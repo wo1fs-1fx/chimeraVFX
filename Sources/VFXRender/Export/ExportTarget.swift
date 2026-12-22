@@ -36,8 +36,7 @@ struct ExportTarget {
             }
             let mine = u.pathExtension.lowercased()
             if let t = fits[mine] { type = t } else {
-                // A wrong ending of ours is replaced; anything else after a dot belongs to the name (“v1.2”).
-                if ["mp4", "m4v", "mov", "gif", "png", "m4a", "wav", "mp3", "webm", "mkv", "avi"].contains(mine) { u.deletePathExtension() }
+                if Exporter.endings.contains(mine) { u.deletePathExtension() }
                 u.appendPathExtension(Exporter.ending(format))
                 type = fits[Exporter.ending(format)] ?? .mp4
             }

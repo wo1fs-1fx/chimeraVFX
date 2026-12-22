@@ -101,7 +101,7 @@ enum Guide {
     - Music makes half of the effect. It starts at 0, and ends with the picture ("end": "end", "fadeOut": 1.5).
     - match_loudness makes voices and music as loud as they should be; duck_music then turns the music down while somebody speaks.
     - voiceBoost makes speech clear, voiceIsolation takes noise and rooms away, lowCut takes rumble out.
-    - Music that is longer than the video: end_with_picture. Cuts that should be on its beats: move_cuts_to_beats.
+    - Music that is longer than the video: end_with_picture. Cuts that should be on its beats: fit_cuts_to_beats.
     - Mute what disturbs: set with "muted": true, or detach_audio to keep only the sound.
 
     ## Is it done?
@@ -233,6 +233,7 @@ enum Guide {
     - Properties: set takes many at once, for one or many clips: {"op": "set", "project": "trip", "clip": "c1, c2", "set": {"scale": 120, "opacity": "50%", "blend": "screen"}}. get_clip lists what a clip has.
       All pictures: position, scale, rotation, opacity, anchor, rotationX, rotationY, depth, skew, cropLeft…, blend, fit, motionBlur. Sound: volume, pan, fadeIn, fadeOut, muted. Text: text, font, size, weight, color, tracking, align, wrap, strokeWidth, strokeColor, boxColor, reveal… Shapes: shape, shapeSize, fill, stroke, strokeWidth, corner, trimEnd… Any clip: name, start, duration, speed, lane, enabled.
     - Effect settings: "glow.amount" or "e5.amount" wherever a property is asked for.
+    - Directions: "direction": "left" (or up, "from the top", horizontal…), or in the name: "wipe up", "slide in left", "fade to white". In degrees 0 is mostly to the right and 90 down.
     - Length: with "duration" or trim, what moves at the end of a clip still does it at its end, and titles come and go as they are designed.
     - Animation: animate moves one property from … to … between two times of the clip (0 is its first moment). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
       A title moves, turns, grows and fades as a whole, whichever of its clips is named. Words, letters, colors and effects are those of the clip that is named.

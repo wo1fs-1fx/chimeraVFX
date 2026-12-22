@@ -12,13 +12,27 @@ struct TextStyle: Hashable {
     let pad: Double?
 
     init(_ v: ParamValues) {
-        text = v.text("text"); font = v.text("font"); align = v.text("align"); casing = v.text("case"); cursor = v.text("cursor")
+        text = TextStyle.readable(v.text("text")); font = v.text("font"); align = v.text("align"); casing = v.text("case"); cursor = v.text("cursor")
         weight = v.within("weight", 1, 1000, 700); width = v.within("width", 10, 400, 100); size = v.within("size", 1, 4000, 96)
         tracking = v.within("tracking", -100, 1000, 0) / 100 * size
         leading = v.within("leading", 1, 1000, 110) / 100 * size
         wrap = v.within("wrap", 0, 100_000, 0)
         italic = v.bool("italic")
         pad = v.color("boxColor").a > 0.001 ? v.within("boxPadding", 0, 10_000, 24) : nil
+    }
+
+    /// Letters that are drawn. A whole book in one title is a mistake, and setting it would take minutes.
+    static let most = 20_000
+    /// The beginning of a text that is longer, and of a letter with thousands of accents.
+    static func readable(_ s: String) -> String {
+        guard s.utf8.count > 2000 else { return s }
+        var out = "", n = 0
+        for c in s {
+            out.append(c.unicodeScalars.count > 40 ? Character(String(String.UnicodeScalarView(c.unicodeScalars.prefix(40)))) : c)
+            n += 1
+            if n == most { break }
+        }
+        return out
     }
 }
 

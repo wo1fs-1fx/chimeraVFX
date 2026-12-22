@@ -257,6 +257,22 @@ struct ClipEditTests {
         #expect(m.comp.clip("t")!.parent == nil && m.comp.clip("c")!.matte != nil && inner.clip("b")!.matte == nil && inner.clips.count == 2)
     }
 
+    /// Pasted into the main lane again and again they come one after the other, as with files from the library. A title stays where the playhead is.
+    @Test func pastedOneAfterAnother() throws {
+        let m = try film()
+        m.select("c")
+        m.copy()
+        m.player.seek(4)
+        m.paste()
+        let first = try #require(m.clip?.id)
+        m.paste()
+        #expect(m.comp.clips.filter { $0.lane == 0 }.sorted { $0.start < $1.start }.map(\.id) == ["a", first, m.clip?.id, "b", "c"] && m.player.time == 12)
+        m.select("t")
+        m.copy()
+        m.paste()
+        #expect(m.clip?.start == 12 && m.player.time == 12)
+    }
+
     /// A transition goes to the edge that was clicked and to no other. The keys for frames then move the cut under it.
     @Test func transitionsAtTheClickedEdge() throws {
         let m = try film(), f = m.comp.frame

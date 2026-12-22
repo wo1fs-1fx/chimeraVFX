@@ -177,6 +177,7 @@ extension AppModel {
     /// The beats are kept with the file and marked wherever it plays. `bpm`: about how fast they should be counted.
     private func findBeats(in list: [MediaItem], near bpm: Double? = nil, then: (@MainActor () -> Void)? = nil) {
         guard let first = list.first else { return }
+        let comp = compID
         find(first.id, "Finding beats", { try Analysis.music(list, project: $1, near: bpm) }) { [weak self] p, r in
             if r == nil, list.count == 1, let i = p.media.firstIndex(where: { $0.id == first.id }) { p.media[i].beats = []; p.media[i].bpm = nil }
             guard let (m, b) = r else { return (list.count == 1 ? "“\(first.name)” has no clear beat." : "Nothing on the timeline has a clear beat.", []) }
@@ -185,7 +186,8 @@ extension AppModel {
             if n > 0, let then { DispatchQueue.main.async { MainActor.assumeIsolated(then) } }
             // Songs can be counted twice as fast, or half as fast: which one is meant, only the person knows.
             let other = [("Half as Many", b.bpm / 2), ("Twice as Many", b.bpm * 2)].filter { (45...240).contains($0.1) }
-            return ("\(b.beats.count) beats at \(Int(b.bpm.rounded())) BPM\(list.count == 1 ? "" : " in “\(m.name)”")\(n > 0 ? ", marked on the timeline" : "")", other.map { name, bpm in .init(title: name) { [weak self] in self?.findBeats(m.id, near: bpm) } })
+            let cuts = n > 0 && p.comp(comp)?.clips.filter { $0.lane == 0 }.count ?? 0 > 1 ? [Toast.Button(title: "Fit Cuts to Them") { [weak self] in self?.fitCuts() }] : []
+            return ("\(b.beats.count) beats at \(Int(b.bpm.rounded())) BPM\(list.count == 1 ? "" : " in “\(m.name)”")\(n > 0 ? ", marked on the timeline" : "")", cuts + other.map { name, bpm in .init(title: name) { [weak self] in self?.findBeats(m.id, near: bpm) } })
         }
     }
 

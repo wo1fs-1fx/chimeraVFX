@@ -8,6 +8,8 @@ enum PanelLine: Hashable {
     case end(Part)
     case heading(PropRef.Owner, String)
     case setting(PropRef.Owner, String)
+    /// A line of a ready-made title, by its number.
+    case words(Int)
     /// What clips have besides their settings.
     case extra(Extra)
     case effect(ID), effectNote(ID), effectEnd(ID), addEffect
@@ -135,7 +137,7 @@ extension Desk {
             var group = p.settings(k.kind).first?.group
             for s in p.settings(k.kind) where !idle(s.id, k) {
                 if s.group != group { group = s.group; out.append(.heading(.clip, s.group)) }
-                out.append(.setting(.clip, s.id))
+                if s.id == "text", let t = title { out += t.preset.fields.indices.map { .words($0) } } else { out.append(.setting(.clip, s.id)) }
             }
             if p == .transform {
                 if k.kind == .video || k.kind == .image || k.kind == .comp { out.append(.extra(.fit)) }
@@ -174,7 +176,10 @@ extension Desk {
         func zero(_ n: String) -> Bool { let p = k.prop(n); return !p.isAnimated && p.value.number == 0 }
         func isOne(_ of: String...) -> Bool { of.contains(k.prop("shape").value.text) }
         switch id {
-        case "fillAngle": return none("fill2")
+        // (What isn't closed has no inside.)
+        case "fill", "fill2", "fillAngle":
+            if isOne("line", "arrow", "arc") || isOne("path") && !k.prop("path").value.outline.closed { return true }
+            return id == "fillAngle" && none("fill2")
         case "strokeColor": return zero("strokeWidth") || k.kind == .text && k.prop("strokeOnly").value.bool
         case "strokeOnly": return zero("strokeWidth")
         case "stroke": return zero("strokeWidth") && !isOne("line", "arrow", "arc")
@@ -212,6 +217,7 @@ extension Desk {
     /// The fields a line can be typed into, in order, for the Tab key.
     func places(_ lines: [PanelLine], _ k: Clip) -> [String] {
         lines.flatMap { l -> [String] in
+            if case .words(let n) = l { return ["words \(n)"] }
             guard case .setting(let o, let id) = l, let s = k.spec(PropRef(k.id, id, o)) else { return [] }
             let n = "\(o) \(id)"
             switch s.kind {

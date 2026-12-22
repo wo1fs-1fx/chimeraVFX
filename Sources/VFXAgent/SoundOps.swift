@@ -13,9 +13,9 @@ extension Op {
             Arg("under", .text, "Who it makes room for: \"voice\" (whoever speaks), or a lane or clip", aliases: ["by", "voice", "for", "behind"]),
             Arg("amount", .number, "Decibels down; what the two recordings need without it", aliases: ["down", "db", "reduce", "reduction"]), .comp,
         ], aliases: ["duck", "duck_under_voice", "auto_duck", "duck_audio", "sidechain", "lower_music", "music_under_voice"], order: ["clip"], example: ["clip": "c6"], run: Loud.duck),
-        Op("move_cuts_to_beats", .structure, .changes, "Moves the cuts of the main lane to the nearest beats of the music. (cut_to_beat makes a whole new montage)", [
-            Arg("clip", .clips, "Only the cuts between these", aliases: ["clips", "id", "ids", "target"]), .comp,
-        ], aliases: ["cuts_to_beats", "snap_cuts", "snap_to_beats", "align_cuts", "sync_cuts", "quantize"], order: ["clip"], example: [:], run: Loud.beats),
+        Op("fit_cuts_to_beats", .structure, .changes, "Moves the cuts of the main lane to the nearest beats of the music. (cut_to_beat makes a whole new montage)", [
+            Arg("clip", .clips, "Only where these end", aliases: ["clips", "id", "ids", "target"]), .comp,
+        ], aliases: ["fit_cuts", "move_cuts_to_beats", "cuts_to_beats", "snap_cuts", "snap_to_beats", "align_cuts", "sync_cuts", "quantize"], order: ["clip"], example: [:], run: Loud.beats),
         Op("end_with_picture", .structure, .changes, "Ends music with the last picture, fading out over two seconds", [.comp],
            aliases: ["end_music", "trim_music", "fit_music", "fade_out_music", "cut_music", "trim_to_picture", "end_with_video"], example: [:], run: Loud.end),
     ]
@@ -155,7 +155,7 @@ enum Loud {
 
     /// Beats that aren't marked yet are found first.
     static func beats(_ call: Call) throws -> CommandResult {
-        let p = try call.project(), f = try call.finder(p), clips = try call.has("clip") ? Set(f.clips().map(\.id)) : nil
+        let p = try call.project(), f = try call.finder(p), clips = try call.has("clip") ? Set(f.clips().map(\.id)) : []
         guard !f.comp.lane(0).locked else { throw CommandError("The main lane is locked. Unlock it first with set_lane.") }
         guard Timeline.lane(0, of: f.comp).count > 1 else { throw CommandError("There are no cuts on the main lane yet.") }
         var found: (item: MediaItem, beats: Analysis.Beats)?
@@ -165,17 +165,17 @@ enum Loud {
             found = try? Analysis.music(files, project: p.id)
             guard found != nil else { throw CommandError("There is no music with a clear beat on the timeline. Add some with add_clip, or mark the beats yourself: add_markers with \"kind\": \"beat\".") }
         }
-        let (cuts, length, new): ((on: Int, of: Int), Double, Project) = try call.edit { p in
+        let ((moved, off), new): ((moved: Int, off: Int), Project) = try call.edit { p in
             if let (m, b) = found {
                 if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = b.beats; p.media[i].bpm = b.bpm }
                 Timeline.markBeats(b.beats, of: m.id, in: &p)
             }
-            let cuts = Timeline.cutsToBeats(clips, comp: f.comp.id, in: &p)
-            return ((cuts, f.comp.duration, p), "Move cuts to beats")
+            let cuts = Timeline.fitCuts(clips, comp: f.comp.id, in: &p)
+            return ((cuts, p), "Fit cuts to beats")
         }
-        let c = new.comp(f.comp.id), left = cuts.of - cuts.on
-        return CommandResult("\(cuts.on) of \(Read.count(cuts.of, "cut")) \(cuts.on == 1 ? "is" : "are") on a beat now\(found.map { " of “\($0.item.name)” (\(Int($0.beats.bpm.rounded())) BPM)" } ?? "").\(left == 0 ? "" : " For the rest the pictures are too short.") The timeline is \(Show.time(c?.duration ?? length)) long.",
-                             data: ["cuts": .number(Double(cuts.of)), "on": .number(Double(cuts.on)), "clips": .array(Timeline.lane(0, of: c ?? f.comp).map { ["clip": .string($0.id), "start": .number($0.start.tidy), "end": .number($0.end.tidy)] })])
+        let c = new.comp(f.comp.id) ?? f.comp, beat = found.map { " of “\($0.item.name)” (\(Int($0.beats.bpm.rounded())) BPM)" } ?? ""
+        return CommandResult((moved == 0 ? "No cut had to move\(beat.isEmpty ? "" : ": the beats\(beat) are marked now")." : "\(Read.count(moved, "cut")) moved to the nearest beat\(beat).") + (off == 0 ? "" : " \(off) \(off == 1 ? "is" : "are") on no beat: none is near enough, or the picture is too short.") + " The timeline is \(Show.time(c.duration)) long.",
+                             data: ["moved": .number(Double(moved)), "off": .number(Double(off)), "clips": .array(Timeline.lane(0, of: c).map { ["clip": .string($0.id), "start": .number($0.start.tidy), "end": .number($0.end.tidy)] })])
     }
 
     static func end(_ call: Call) throws -> CommandResult {

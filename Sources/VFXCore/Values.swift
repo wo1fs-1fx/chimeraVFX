@@ -10,8 +10,8 @@ public struct Vec2: Hashable, Sendable, Codable {
 
     public init(from decoder: Decoder) throws {
         var c = try decoder.unkeyedContainer()
-        x = try c.decode(Double.self)
-        y = try c.decode(Double.self)
+        x = try c.decode(Double.self).sane
+        y = try c.decode(Double.self).sane
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -41,6 +41,13 @@ public extension Double {
         let r = (self * k).rounded() / k
         return r == 0 ? 0 : r
     }
+
+    /// A time from a file. One like 1e30 becomes thirty years: counting its frames or samples would stop the program. (A little more than
+    /// that stays, because clips there are moved along with others.)
+    var asTime: Double { Swift.abs(self) < 2e9 ? self : (self < 0 ? -1e9 : 1e9) }
+
+    /// A number from a file or an expression. With one like 1e300 the next step of any calculation is infinite, and the one after that isn't a number.
+    var sane: Double { Swift.abs(self) < 1e12 ? self : (self > 0 ? 1e12 : (self < 0 ? -1e12 : 0)) }
 
     /// NaN becomes the lower end.
     func clamped(_ lo: Double, _ hi: Double) -> Double { Swift.min(Swift.max(lo, self), hi) }
@@ -131,7 +138,7 @@ public struct PathPoint: Hashable, Sendable, Codable {
     public init(from decoder: Decoder) throws {
         var c = try decoder.unkeyedContainer()
         var v: [Double] = []
-        while !c.isAtEnd { v.append(try c.decode(Double.self)) }
+        while !c.isAtEnd { v.append(try c.decode(Double.self).sane) }
         guard v.count >= 2 else { throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "a path point needs x and y")) }
         p = Vec2(v[0], v[1])
         into = v.count >= 4 ? Vec2(v[2], v[3]) : .zero
@@ -273,14 +280,14 @@ extension Value: Codable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
         if let b = try? c.decode(Bool.self) { self = .bool(b) }
-        else if let d = try? c.decode(Double.self) { self = .number(d) }
+        else if let d = try? c.decode(Double.self) { self = .number(d.sane) }
         // Only what is written exactly as colors are written here, so that a title "#facade" comes back letter by letter.
         else if let s = try? c.decode(String.self) { if Value.isHex(s), let x = RGBA(s), x.hex == s { self = .color(x) } else { self = .text(s) } }
-        else if let p = try? c.decode([Double].self), p.count == 2 { self = .point(Vec2(p[0], p[1])) }
+        else if let p = try? c.decode([Double].self), p.count == 2 { self = .point(Vec2(p[0].sane, p[1].sane)) }
         else if let v = try? c.decode([Vec2].self) { self = .curve(v) }
         else if let p = try? c.decode(Plain.self) { self = .text(p.text) }
         else if let o = try? c.decode(Outline.self) { self = .outline(o) }
-        else if let o = try? c.decode([String: Double].self), let x = o["x"], let y = o["y"] { self = .point(Vec2(x, y)) }
+        else if let o = try? c.decode([String: Double].self), let x = o["x"], let y = o["y"] { self = .point(Vec2(x.sane, y.sane)) }
         else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "not a value") }
     }
 

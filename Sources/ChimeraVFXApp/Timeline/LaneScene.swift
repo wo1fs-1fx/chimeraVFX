@@ -130,7 +130,8 @@ final class Block {
         }
     }
 
-    var symbol: String { Block.isHeld(clip) ? "snowflake" : Theme.symbol(clip.kind) }
+    /// Says what it is, where that can't be seen: a video shows its pictures, a sound its waveform.
+    var symbol: String? { Block.isHeld(clip) ? "snowflake" : clip.kind == .video || clip.kind == .audio ? nil : Theme.symbol(clip.kind) }
     /// It shows one picture, held.
     private static func isHeld(_ k: Clip) -> Bool { let q = k.props["timeRemap"]; return q?.keys.isEmpty == false && q?.expression == nil && q?.keys.allSatisfy { $0.v == q?.keys[0].v } ?? false }
     /// The name, or what it is when it has none.

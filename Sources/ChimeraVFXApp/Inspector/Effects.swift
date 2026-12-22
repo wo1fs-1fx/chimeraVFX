@@ -246,7 +246,7 @@ struct AddEffectRow: View {
                 let layout = columns.width >= 318 || !grade ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 6))
                 layout {
                     AddEffectButton(desk: desk, words: true)
-                    if grade { WideButton(title: "Color Grade with ChimeraFX…", symbol: "camera.filters", busy: desk.grading == k.id) { desk.openStudio(k, nil) }.frame(width: columns.width >= 318 ? 196 : nil).help("Grade the clip’s colors in ChimeraFX Studio") }
+                    if grade { WideButton(title: "Grade in ChimeraFX…", symbol: "camera.filters", busy: desk.grading == k.id) { desk.openStudio(k, nil) }.frame(width: columns.width >= 318 ? 196 : nil).help("Grade the clip’s colors in ChimeraFX Studio") }
                 }
             }
             .padding(.horizontal, Columns.card).padding(.top, k.effects.isEmpty ? 0 : 1)
@@ -379,7 +379,7 @@ extension Desk {
                 // Keyframes stay out: a preset is a state, not a movement.
                 OwnPresets.save(EffectPreset(n, e.params.filter { !$0.value.isAnimated }.mapValues(\.value)), of: d.id)
                 self.presets += 1
-                self.model.say("Saved. You find it under Presets on every \(d.name)")
+                self.model.say("Saved. You find it under Presets on every \(d.name).")
             }
         }
     }
@@ -415,7 +415,7 @@ extension Desk {
         let b = AppModel.clipboard
         b.clearContents()
         b.setString(t, forType: .string)
-        model.say("Copied. Paste it to an agent and say what to change")
+        model.say("Copied. Paste it to an agent and say what to change.")
     }
 }
 

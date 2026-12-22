@@ -35,7 +35,7 @@ final class DriverApplication: NSApplication {
 ///   {"key": "b", "flags": []}                  also "left", "right", "up", "down", "space", "delete", "escape", "return", "tab", "f9"
 ///   {"type": "Hello"}                          types into the field with the focus
 ///   {"use": {"effect": "glow"}, "on": "clip"}  adds a library item: effect, transition, title, motion, media, element, generator; "at": seconds, "lane": 1
-///   {"drop": {"effect": "glow"}, "path": [[x, y], [x, y]], "snap": "file.png", "cancel": true}   drags a library item (or {"files": ["/path"]}) over
+///   {"drop": {"effect": "glow"}, "path": [[x, y], [x, y]], "snap": "file.png", "cancel": true}   drags a library item (or {"files": ["/path"]}; {"promised": …} as Photos gives them) over
 ///                                              the window and lets go at the last point; "snap" is taken just before ("flags": as with "drag")
 ///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
 ///   "in": "popup" (with click, drag, move, scroll)   the points are in the popover that is open. Keys and typing go to it by themselves.
@@ -300,8 +300,9 @@ enum Driver {
         let b = NSPasteboard(name: .init("vfx.driver.drag.\(getpid())"))
         defer { b.releaseGlobally() }
         b.clearContents()
-        if kind == "files" { b.writeObjects((value.strings ?? []).map { NSURL(fileURLWithPath: $0) }) } else { b.writeObjects([Dragged.writer([library(kind, value.text ?? "", s["preset"]?.text)])]) }
+        if kind == "promised" { b.declareTypes([Promised.types[0]], owner: nil) } else if kind == "files" { b.writeObjects((value.strings ?? []).map { NSURL(fileURLWithPath: $0) }) } else { b.writeObjects([Dragged.writer([library(kind, value.text ?? "", s["preset"]?.text)])]) }
         let info = FakeDrag(b, window)
+        if kind == "promised" { info.gives = (value.strings ?? []).map(Giver.init) }
         LanesView.held = flags(s)
         defer { LanesView.held = nil }
         var over: NSView?, allowed: NSDragOperation = []
@@ -340,9 +341,26 @@ enum Driver {
         var draggingFormation = NSDraggingFormation.default
         var animatesToDestination = false
         var numberOfValidItemsForDrop = 1
-        func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+        var gives: [Giver] = []
+        func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {
+            var stop = ObjCBool(false)
+            for (i, g) in gives.enumerated() { block(NSDraggingItem(pasteboardWriter: g), i, &stop) }
+        }
         var springLoadingHighlight: NSSpringLoadingHighlight { .none }
         func resetSpringLoading() {}
+    }
+
+    /// Another program that hands over a file a second after it was let go. (The system's own ones do so only in a real drag.)
+    private final class Giver: NSFilePromiseReceiver, NSPasteboardWriting {
+        private var path = ""
+        convenience init(_ p: String) { self.init(); path = p }
+        override var fileTypes: [String] { [(UTType(filenameExtension: (path as NSString).pathExtension) ?? .data).identifier] }
+        override func receivePromisedFiles(atDestination to: URL, options: [AnyHashable: Any] = [:], operationQueue q: OperationQueue, reader: @escaping (URL, Error?) -> Void) {
+            let from = URL(fileURLWithPath: path), u = to.appendingPathComponent(from.lastPathComponent)
+            q.addOperation { Thread.sleep(forTimeInterval: 1); do { try FileManager.default.copyItem(at: from, to: u); reader(u, nil) } catch { reader(u, error) } }
+        }
+        func writableTypes(for b: NSPasteboard) -> [NSPasteboard.PasteboardType] { [] }
+        func pasteboardPropertyList(forType t: NSPasteboard.PasteboardType) -> Any? { nil }
     }
 
     /// Two fingers moving apart: AppKit has no way to make such an event.
@@ -458,6 +476,12 @@ enum Driver {
             if let cmd = editing[name] { if !(v.delegate?.textView?(v, doCommandBy: cmd) ?? false) { v.doCommand(by: cmd) }; return }
             if name.count == 1 { v.insertText(f.contains(.shift) ? name.uppercased() : name, replacementRange: v.selectedRange()); return }
         }
+        // A letter by itself isn't given to AppKit: it asks the menus first, and to them a made-up F is the globe key and F, full screen, before the eyes of the person at the Mac.
+        // The same are asked as in the app, in the same order, and the menus with what a keyboard sends.
+        if f.isEmpty, letters[c] != nil, front === window, let e = event(.keyDown, c, code, f) {
+            if !(OverlayHost.handle(e, model) || model.start.handle(e) || Shortcuts.handle(e, model) || front.performKeyEquivalent(with: e)) { _ = NSApp.mainMenu?.performKeyEquivalent(with: pressed(c, e) ?? e) }
+            return
+        }
         for t in [NSEvent.EventType.keyDown, .keyUp] {
             guard let e = event(t, c, code, f) else { continue }
             // As in the real app: the single keys come first, then the views of the window, then the menus.
@@ -525,7 +549,7 @@ enum Driver {
         var out: [String] = []
         func walk(_ e: AXUIElement, _ deep: Int) {
             guard deep < 80, out.count < 4000 else { return }
-            let role = words(e, "AXRole") ?? "?", f = frame(e), name = words(e, "AXDescription") ?? words(e, "AXTitle"), value = words(e, "AXValue") ?? words(e, "AXValueDescription") ?? words(e, "AXPlaceholderValue")
+            let role = words(e, "AXRole") ?? "?", f = frame(e), name = words(e, "AXDescription") ?? words(e, "AXTitle"), value = words(e, "AXValueDescription") ?? words(e, "AXValue") ?? words(e, "AXPlaceholderValue")
             if let wanted, name == wanted, found == nil, let d = does(e) { found = (e, d) }
             // The system's own parts know what they are; groups only matter when they have a name.
             if role == "AXScrollBar" || role == "AXSplitter" { return }

@@ -293,11 +293,9 @@ struct NumberField: View {
         .simultaneousGesture(TapGesture().onEnded { begin() })
         .modifier(RingPlace(place: place) { begin() })
         .opacity(enabled ? 1 : 0.55)
-        .accessibilityElement().accessibilityLabel(mark.isEmpty ? name : "\(name) \(mark)").accessibilityValue(shown + (unit.first?.isLetter ?? false ? " " : "") + unit)
-        .accessibilityAction { begin() }
-        .accessibilityAdjustableAction { d in
+        .spokenSlider(mark.isEmpty ? name : "\(name) \(mark)", shown + (unit.first?.isLetter ?? false ? " " : "") + unit, press: { begin() }) { way in
             let wide = range.map { $0.upperBound - $0.lowerBound } ?? 100, by = words != nil ? step ?? 1 : (wide < 10 && !integer ? wide / 20 : 1)
-            change(fit(value + (d == .increment ? by : -by)), true)
+            change(fit(value + way * by), true)
         }
     }
 
@@ -431,10 +429,17 @@ struct SlideBar: View {
             })
         }
         .frame(height: 20).onHover { over = $0 }.opacity(enabled ? 1 : 0.55)
-        .accessibilityElement().accessibilityLabel(name).accessibilityValue(Calc.text(value))
-        .accessibilityAdjustableAction { d in
-            let by = max(integer ? 1 : 0, (range.upperBound - range.lowerBound) / 20)
-            change((value + (d == .increment ? by : -by)).clamped(range.lowerBound, range.upperBound), true)
+        .spokenSlider(name, Calc.text(value)) { change((value + $0 * max(integer ? 1 : 0, (range.upperBound - range.lowerBound) / 20)).clamped(range.lowerBound, range.upperBound), true) }
+    }
+}
+
+extension View {
+    /// VoiceOver finds a slider here, whatever it looks like: its name, its value in words, and one step up or down (1 or -1).
+    func spokenSlider(_ name: String, _ value: String, press: (() -> Void)? = nil, step: @escaping (Double) -> Void) -> some View {
+        accessibilityRepresentation {
+            Slider(value: .constant(0.5)) { Text(name) }.accessibilityValue(value)
+                .accessibilityAdjustableAction { step($0 == .increment ? 1 : -1) }
+                .accessibilityAction { press?() }
         }
     }
 }

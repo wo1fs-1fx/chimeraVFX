@@ -23,7 +23,7 @@ enum CommandWords {
         Recent Exports: render queue
         Save Picture…: frame still snapshot screenshot image photo png thumbnail poster
         Copy Picture: frame still snapshot screenshot image photo
-        Project Format: settings resolution aspect ratio frame rate fps canvas size properties composition sequence dimensions vertical square background length duration
+        Project Format: aspect ratio vertical 9:16 16:9 settings resolution frame rate fps canvas size properties composition sequence dimensions square background length duration
         Rename Project…: name
         Duplicate Project: save as copy version
         Show Project in Finder: reveal folder file
@@ -44,7 +44,7 @@ enum CommandWords {
         Split All Lanes: blade razor cut slice divide
         Trim Start to Playhead: top head cut left before
         Trim End to Playhead: tail end cut right after
-        Speed: slow fast up down slower faster retime motion timelapse
+        Speed: slow motion fast up down slower faster retime timelapse
         Fit to Frame: scale comp canvas
         Fill Frame: scale cover comp canvas
         Center in Frame: align middle position
@@ -63,16 +63,18 @@ enum CommandWords {
         Motion Blur: shutter
         Stagger: sequence layers offset cascade delay one after another
         Enabled: hide disable show visible visibility eye
-        Muted: silence sound
+        Muted: silent off quiet silence
         Solo: only
         Locked: protect unlock
+        Follow a New Null: parent parenting group controller rig camera pick whip
+        Turn Along Its Path: auto orient orientation direction rotate face
         Move to Lane Above: bring forward front up arrange order
         Move to Lane Below: send backward back behind down arrange order
         Sound: audio
         Duck Under Voice: ducking lower music quieter background sidechain voiceover
         Match Loudness: normalize volume level equal gain balance louder
         End with the Picture: music fade out trim song
-        Cut Out Pauses: silence remove jump cut gaps tighten dead air
+        Cut Out Pauses: jump cut silence remove gaps tighten dead air
         Captions from Speech…: subtitles transcribe transcription text srt auto
         Detach Audio: separate extract unlink sound expand
         Link Clips: group sync
@@ -108,7 +110,7 @@ enum CommandWords {
         Select Everything After Playhead: forward right following rest track
         Close Gaps: remove empty space gap
         Find Beats: detect detection music rhythm tempo bpm sync metronome
-        Move Cuts to Beats: cut to the beat music rhythm sync snap align edit montage
+        Fit Cuts to Beats: cut to the beat sync align snap edit music rhythm montage automatic auto move
         Find Scene Cuts: detect detection scenes shots edits
         Range Start: in point mark set work area
         Range End: out point mark set work area
@@ -116,21 +118,19 @@ enum CommandWords {
         Delete Range: extract ripple cut out remove in out
         Next Marker: jump beat
         Previous Marker: jump beat
-        Next Edit: cut jump
-        Previous Edit: cut jump
+        Next Cut: jump edit
+        Previous Cut: jump edit
         Go to Start: home beginning
         Go to End: last
         Play: pause preview
         Loop: repeat cycle
-        Sound While Scrubbing: audio hear
         Playback Quality: preview resolution proxy performance
         Zoom In: closer
         Zoom to Fit: whole timeline back
         Zoom to Selection: closer clip back
         Snapping: magnet
         Skimming: hover scrub
-        Sound While Scrubbing: audio skimming hear
-        Magnetic Main Lane: storyline ripple position
+        Magnetic Lane: storyline ripple position
         Library: browser effects panel sidebar
         Inspector: properties effect controls panel sidebar
         Agent Activity: log ai

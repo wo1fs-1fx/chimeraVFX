@@ -22,7 +22,7 @@ extension AppModel {
     }
     /// The clips an answer names.
     private func clips(_ r: CommandResult, _ key: String) -> [Clip] { let c = comp; return r.data[key]?.array?.compactMap { c.clip(($0["clip"] ?? $0).text) } ?? [] }
-    private var undoing: Toast.Button { .init(title: "Undo") { [weak self] in self?.undo() } }
+    var undoing: Toast.Button { .init(title: "Undo") { [weak self] in self?.undo() } }
     private func words(_ k: [Clip], _ one: String, _ many: String) -> String { k.count == 1 ? "“\(k[0].name)” \(one)" : "\(k.count) clips \(many)" }
 
     // MARK: Music under a voice
@@ -87,22 +87,6 @@ extension AppModel {
         guard !done.isEmpty else { say("The sound that goes on after the picture is locked."); return }
         say("\(words(done.compactMap { c.clip($0) }, "ends with the picture now and fades", "end with the picture now and fade")) out.", [undoing])
     }
-
-    // MARK: Beats
-
-    /// Puts the cuts of the main lane on beats: all of them, or those between the selected clips. The beats are found first when there are none.
-    func moveCutsToBeats() {
-        guard !comp.lane(0).locked else { say("The main lane is locked."); return }
-        guard comp.markers.contains(where: { $0.kind == .beat }) else { findBeats(selected: false) { [weak self] in self?.moveCutsToBeats() }; return }
-        let main = Set(clips.filter { $0.lane == 0 }.map(\.id)), id = compID, before = comp
-        var cuts = (on: 0, of: 0)
-        edit("Move Cuts to Beats") { p in cuts = Timeline.cutsToBeats(main.count > 1 ? main : nil, comp: id, in: &p) }
-        guard cuts.of > 0 else { say("There are no cuts on the main lane yet."); return }
-        let left = cuts.of - cuts.on
-        if comp == before { say(left == 0 ? "\(cuts.of == 1 ? "The cut is" : "All cuts are") on a beat already." : "No cut could be moved: the pictures are too short."); return }
-        say("\(cuts.on) cut\(cuts.on == 1 ? " is" : "s are") on a beat now.\(left == 0 ? "" : " \(left) couldn’t be moved: the pictures are too short.")", [undoing])
-    }
-    var canMoveCuts: Bool { comp.clips.filter { $0.lane == 0 }.count > 1 && (music != nil || comp.markers.contains { $0.kind == .beat }) }
 
     // MARK: Pauses
 
