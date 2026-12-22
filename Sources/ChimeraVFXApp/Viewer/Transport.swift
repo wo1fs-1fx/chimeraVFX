@@ -232,7 +232,7 @@ private struct ClockText: NSViewRepresentable {
 private struct TotalTime: View {
     let look: StageLook
     var body: some View {
-        Text(look.length).font(Theme.digits(11.5).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).fixedSize().help("How long the composition is").accessibilityLabel("Length").accessibilityValue(look.length)
+        Text(look.length).font(Theme.digits(11.5).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).fixedSize().help("How long the timeline is").accessibilityLabel("Length").accessibilityValue(look.length)
     }
 }
 

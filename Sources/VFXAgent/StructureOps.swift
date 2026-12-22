@@ -329,6 +329,8 @@ enum Structure {
         let (cuts, gone, old, comp, new): (Int, Double, Double, ID, Project) = try call.edit { p in
             let g = try call.finder(p), c = p.comp(f.comp.id) ?? g.comp
             let out = pauses(c)
+            // With nothing to cut nothing else changes, either: the music keeps its length.
+            guard !out.isEmpty else { return ((0, 0, c.duration, c.id, p), "Cut out no pauses") }
             Speech.remember(known, in: &p)
             if let shut = c.clips.first(where: { k in (k.locked || c.lane(k.lane).locked) && !keep.contains(k.id) && out.contains { $0.1 > k.start && $0.0 < k.end } }) { throw CommandError("\(shut.label) is locked and lies over pauses that would be cut. Unlock it, or name it in “keep”.") }
             for r in out.reversed() { Timeline.cutOut(r.0, r.1, keep: keep, whole: whole, comp: c.id, in: &p) }

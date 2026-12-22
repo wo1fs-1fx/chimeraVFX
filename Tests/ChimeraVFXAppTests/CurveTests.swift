@@ -60,6 +60,45 @@ import VFXCore
     }
     private static let hill = [Keyframe(0, 0), Keyframe(2, 100), Keyframe(5, 20)]
 
+    /// A move that takes ten minutes, seen from close by: only what shows is drawn, and that is the curve. (With all of it, each picture took ten
+    /// seconds while its value lay behind its speed.)
+    @Test func onlyWhatShowsIsDrawn() throws {
+        for e in ["linear", "easyEase", "whip", "overshoot", "bounce", "steps", "hold"] {
+            let d = try Desk([Keyframe(0, 0), Keyframe(600, 100), Keyframe(1200, 20)], eases: [e, e]), g = d.graph
+            defer { d.close() }
+            g.setScale(-0.5, 1.5)
+            for middle in [0.01, 170, 299, 599.99, 900] {
+                d.m.timeline.perSecond = d.m.zooms.upperBound
+                d.m.timeline.left = d.line.start + middle - 0.2
+                g.refresh()
+                for speed in [false, true] {
+                    let p = g.paths(d.line, speed: speed), all = p.moving.boundingBox
+                    #expect(all.minX >= -31 && all.maxX <= g.bounds.width + 31 && all.width > 400, "\(e) at \(middle): \(all)")
+                    #expect(p.rest.isEmpty || p.rest.boundingBox.width < g.bounds.width + 62)
+                    guard !speed, e != "hold", e != "steps" else { continue }
+                    let end = p.moving.currentPoint, t = g.space.time(end.x) - d.line.start
+                    #expect(abs(end.y - g.point(d.line, t, d.line.track.height(t, 0, speed: false)).y) < 0.01, "\(e) at \(middle): \(end)")
+                }
+            }
+        }
+    }
+
+    /// Somebody works on an effect of their own while its curve shows, and takes the setting out or makes a number of a place.
+    @Test func anEffectThatIsBeingMade() throws {
+        func make(_ params: [ParamSpec]) { EffectRegistry.shared.register([EffectDef("test.made", "Made", .blur, about: "", params: params)]) }
+        defer { EffectRegistry.shared.retire("test.made") }
+        let r = PropRef("c", "middle", .effect("e")), keys = [Keyframe(0, .point(.zero)), Keyframe(2, .point(Vec2(50, 90)))]
+        for new in [[], [ParamSpec.number("middle", "Middle", 0, 0...100)], [.color("middle", "Middle", "#FF0000")]] {
+            make([.spot("middle", "Middle")])
+            let m = try ModelBench.open { x in x.mainComp.clips = [.plain("c", 0, 4) { $0.effects = [Effect(id: "e", type: "test.made", params: ["middle": Prop(.point(.zero), keys: keys)])] }] }, state = CurveState(m)
+            m.select("c")
+            m.timeline.curves = [r]
+            #expect(state.readRows().flatMap(\.rows).map(\.marks) == [["X", "Y"]])
+            make(new)
+            for q in state.readRows().flatMap(\.rows) { #expect(q.marks.count <= q.values.count, "\(new.map(\.kind))") }
+        }
+    }
+
     /// The graph shows what is rendered: values and speeds, whatever the curve.
     @Test func graphsTellTheTruth() throws {
         for e in ["linear", "easyEase", "whip", "overshoot", "bounce", "elastic", "spring", "steps", "hold"] {
@@ -160,6 +199,24 @@ import VFXCore
         #expect(d.prop.keys[1].intoEase == [Ease.easy])
         for _ in 0..<5 { d.m.undo() }
         #expect(d.m.done.isEmpty)
+    }
+
+    /// X slides and Y stays: at the end their handles lie in the same place. It is the one of what moves that is held, in both graphs.
+    @Test(arguments: [false, true]) func handlesInOnePlace(_ speed: Bool) throws {
+        let d = try Desk([Keyframe(0, .point(Vec2(-1300, 0))), Keyframe(2, .point(.zero))], for: "position", eases: ["easyEase"], split: true)
+        defer { d.close() }
+        d.m.panels.curvesSpeed = speed
+        d.graph.refresh()
+        // The keyframe itself, and then the handle while both are selected.
+        try d.click(d.spot(1))
+        #expect(d.graph.knobs.map(\.line.dim) == [0])
+        d.m.keys = [KeyRef(d.ref, 2)]
+        d.state.parts = [:]
+        d.graph.refresh()
+        let all = d.graph.knobs
+        #expect(all.map(\.line.dim) == [1, 0] && all[0].at == all[1].at)
+        try d.drag(all[0].at, by: -20, -30)
+        #expect(d.prop.keys[1].intoEase[0].speed != 0 && d.prop.keys[1].intoEase[1] == Ease.easy)
     }
 
     @Test func selectingAndAdding() throws {

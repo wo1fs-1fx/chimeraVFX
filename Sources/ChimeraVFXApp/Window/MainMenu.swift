@@ -280,8 +280,8 @@ enum MainMenu {
             ActionItem("Rename…", "\r", [], if: some) { m.timeline.renaming = m.lead },
         ])
         menu("Animate", [
-            ActionItem("Show Keyframes", "u", [], if: some, on: { m.lead.map { m.timeline.opened.contains($0) } ?? false }) { toggleRows(m) },
-            ActionItem("Curve Editor", "g", [], on: { m.panels.showCurves }) { m.panels.showCurves.toggle() },
+            ActionItem("Show Keyframes", "u", [], if: some, on: { m.timeline.shown == nil && m.lead.map { m.timeline.opened.contains($0) } ?? false }) { toggleRows(m) },
+            ActionItem("Curve Editor", "g", [], if: open, on: { m.panels.showCurves }) { m.panels.showCurves.toggle() },
             line,
             ActionItem("Add Keyframe", "k", .option, if: some) { m.addKeys() },
             ActionItem("Easy Ease", f(9), [], if: eased) { m.easyEase() },
@@ -348,31 +348,31 @@ enum MainMenu {
             line,
             ActionItem("Play", " ", [], if: { clips() || !(m.library?.pickedFiles.isEmpty ?? true) }, label: { m.player.busy ? "Pause" : "Play" }) { m.player.toggle() },
             ActionItem("Play Around Playhead", "/", [], if: clips) { m.playAround() },
-            ActionItem("Loop", "l", on: { m.player.loop }) { m.player.loop.toggle() },
-            sub("Playback Quality", Player.Quality.allCases.map { q in ActionItem(q.name, on: { m.player.quality == q }) { m.player.quality = q } }),
+            ActionItem("Loop", "l", if: open, on: { m.player.loop }) { m.player.loop.toggle() },
+            sub("Playback Quality", Player.Quality.allCases.map { q in ActionItem(q.name, if: open, on: { m.player.quality == q }) { m.player.quality = q } }),
             line,
-            ActionItem("Zoom In", "=") { m.zoom(by: 1.5) },
-            ActionItem("Zoom Out", "-") { m.zoom(by: 1 / 1.5) },
-            ActionItem("Zoom to Fit", "z", .shift) { m.zoomToFit() },
+            ActionItem("Zoom In", "=", if: open) { m.zoom(by: 1.5) },
+            ActionItem("Zoom Out", "-", if: open) { m.zoom(by: 1 / 1.5) },
+            ActionItem("Zoom to Fit", "z", .shift, if: open) { m.zoomToFit() },
             ActionItem("Zoom to Selection", "z", .option, if: clips) { m.zoomToSelection() },
-            ActionItem("Snapping", "n", [], on: { m.timeline.snapping }) { m.timeline.snapping.toggle() },
-            ActionItem("Skimming", "s", .control, on: { m.timeline.skimming }) { m.timeline.skimming.toggle() },
+            ActionItem("Snapping", "n", [], if: open, on: { m.timeline.snapping }) { m.timeline.snapping.toggle() },
+            ActionItem("Skimming", "s", .control, if: open, on: { m.timeline.skimming }) { m.timeline.skimming.toggle() },
             ActionItem("Magnetic Lane", "n", .option, if: open, on: { m.comp.magnetic }) { m.editComp("Magnetic Lane") { $0.magnetic.toggle(); Timeline.pack(&$0) } },
             line,
-            ActionItem("Library", "1", [.command, .option], on: { m.panels.showLibrary }) { m.panels.showLibrary.toggle() },
+            ActionItem("Library", "1", [.command, .option], if: open, on: { m.panels.showLibrary }) { m.panels.showLibrary.toggle() },
             sub("Browse", PanelState.Library.allCases.map { t in ActionItem(t.name, t.key, if: open, on: { m.panels.showLibrary && m.panels.library == t }) { m.browse(t) } }),
-            ActionItem("Inspector", "2", [.command, .option], on: { m.panels.showInspector }) { m.panels.showInspector.toggle() },
+            ActionItem("Inspector", "2", [.command, .option], if: open, on: { m.panels.showInspector }) { m.panels.showInspector.toggle() },
             ActionItem("Agent Activity", "3", [.command, .option], on: { m.panels.showAgents }) { m.panels.showAgents.toggle() },
             line,
-            ActionItem("Handles on the Picture", "h", .shift, on: { m.viewer.handles }) { m.viewer.handles.toggle() },
-            ActionItem("Snapping on the Picture", on: { m.viewer.snapping }) { m.viewer.snapping.toggle() },
-            ActionItem("Safe Areas", "'", on: { m.viewer.guides }) { m.viewer.guides.toggle() },
-            ActionItem("Grid", "'", [.command, .option], on: { m.viewer.grid }) { m.viewer.grid.toggle() },
-            ActionItem("Checkerboard", on: { m.viewer.checker }) { m.viewer.checker.toggle() },
+            ActionItem("Handles on the Picture", "h", .shift, if: open, on: { m.viewer.handles }) { m.viewer.handles.toggle() },
+            ActionItem("Snapping on the Picture", if: open, on: { m.viewer.snapping }) { m.viewer.snapping.toggle() },
+            ActionItem("Safe Areas", "'", if: open, on: { m.viewer.guides }) { m.viewer.guides.toggle() },
+            ActionItem("Grid", "'", [.command, .option], if: open, on: { m.viewer.grid }) { m.viewer.grid.toggle() },
+            ActionItem("Checkerboard", if: open, on: { m.viewer.checker }) { m.viewer.checker.toggle() },
             line,
             ActionItem("Fit Picture", if: open, on: { m.viewer.zoom == nil }) { m.viewer.show(zoom: nil) },
             ActionItem("Actual Size", if: open, on: { m.viewer.zoom.map { abs($0 - pixel()) < 0.002 } ?? false }) { m.viewer.show(zoom: pixel()) },
-            ActionItem("Picture Only", "f", [.command, .shift], on: { m.viewer.fullScreen }) { m.viewer.fullScreen.toggle() },
+            ActionItem("Picture Only", "f", [.command, .shift], if: open, on: { m.viewer.fullScreen }) { m.viewer.fullScreen.toggle() },
             line,
             system("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ])
@@ -392,8 +392,9 @@ enum MainMenu {
 
     /// U, as in After Effects: the animated properties of the selected clips, or away with them.
     static func toggleRows(_ m: AppModel) {
-        let ids = m.selection
+        // (After P, S, R or T, which show one row, it shows all that move.)
+        let ids = m.selection, some = m.timeline.shown != nil
         m.timeline.shown = nil
-        if ids.isSubset(of: m.timeline.opened) { m.timeline.opened.subtract(ids) } else { m.timeline.opened.formUnion(ids) }
+        if !some, ids.isSubset(of: m.timeline.opened) { m.timeline.opened.subtract(ids) } else { m.timeline.opened.formUnion(ids) }
     }
 }

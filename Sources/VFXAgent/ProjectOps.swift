@@ -251,7 +251,7 @@ extension Op {
             let p = try call.project(), f = try call.finder(p)
             let clips = call.has("clip") ? try f.clips() : nil, t = try f.moment("time") ?? clips?.map(\.start).min()
             let go = { try call.engine.host.show(project: p.id, comp: f.comp.id, time: t, select: clips?.map(\.id)) }
-            if let d = call.draft { d.afterwards { try? go() } } else { try go() }
+            if let d = call.draft { d.afterwards("“\(p.name)” was not brought to the screen", go) } else { try go() }
             return CommandResult("“\(p.name)” is on screen\(t.map { " at \(Show.time($0))" } ?? "")\(clips.map { ", \(Finder.some($0)) selected" } ?? "").")
         },
         batch,
@@ -315,7 +315,7 @@ extension Op {
     private static func undo(_ call: Call, redo: Bool) throws -> CommandResult {
         let id = try call.projectID(), n = try call.integer("steps", 1...30) ?? 1
         var said: [String] = []
-        do { while said.count < n, let what = try call.engine.host.undo(id, redo: redo, who: call.who) { said.append(what.isEmpty ? "a change" : what) } } catch {
+        do { while said.count < n, let what = try call.engine.host.undo(id, redo: redo, who: call.who) { said.append(what) } } catch {
             if said.isEmpty { throw error }
             call.warn("\(error)")
         }

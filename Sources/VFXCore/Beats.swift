@@ -61,8 +61,8 @@ extension Timeline {
         var n = 0, marked: Set<ID> = []
         for (c, clips) in p.comps.map({ ($0, heard(all, of: media, in: $0, p)) }) where !clips.isEmpty {
             // (Two can fall on one frame.)
-            let times = Dictionary(clips.flatMap(\.beats).map { (c.snapToFrame($0.t), ones.contains(all[$0.n])) }, uniquingKeysWith: { $0 || $1 })
-            let marks = times.sorted { $0.key < $1.key }.map { Marker(id: p.newID("b"), t: $0.key, kind: .beat, bar: $0.value ? true : nil) }
+            let times = Dictionary(clips.flatMap(\.beats).map { (c.snapToFrame($0.t), ones.contains(all[$0.n])) }, uniquingKeysWith: { $0 || $1 }).sorted { $0.key < $1.key }
+            let marks = zip(p.newIDs("b", times.count), times).map { Marker(id: $0, t: $1.key, kind: .beat, bar: $1.value ? true : nil) }
             _ = p.edit(c.id) { c in
                 c.markers.removeAll { m in m.kind == .beat && clips.contains { m.t >= $0.clip.start - 0.01 && m.t <= $0.clip.end + 0.01 } }
                 c.markers = (c.markers + marks).sorted { $0.t < $1.t }
@@ -163,13 +163,16 @@ extension Timeline {
                 guard like[b] != nil || !known.contains(b) && open.contains(place.clip), taken.insert(f).inserted else { continue }
                 let was = marks[place].flatMap { used.insert($0.id).inserted ? $0 : nil }
                 var m = was ?? like[b] ?? Marker(id: "", t: 0, kind: .beat)
-                if was == nil { m.id = p.newID("b") }
+                if was == nil { m.id = "" }
                 m.bar = beginsBar(b) ? true : nil
                 // (What was tapped stays exact between two frames: it would drift while a speed is changed step by step.)
                 m.t = b < own || abs(t - whole) < 1e-6 ? whole : t
                 list.append(m)
             }
         }
+        // (All at once: there can be thousands of them, at every step of a drag.)
+        let new = list.indices.filter { list[$0].id.isEmpty }
+        for (i, id) in zip(new, p.newIDs("b", new.count)) { list[i].id = id }
         if Set(list) != Set(c.markers) { p.edit(c.id) { $0.markers = list.sorted { $0.t < $1.t } } }
     }
 
@@ -190,8 +193,9 @@ extension Timeline {
             var done = true
             for inner in p.comps where ids.contains(inner.id) {
                 let was = inner.markers.filter { $0.kind == .beat }
-                let now = over(inner, in: p).sorted { $0.key < $1.key }.enumerated().map { i, b in
-                    Marker(id: i < was.count ? was[i].id : p.newID("b"), t: inner.rate.time(ofFrame: b.key), name: b.value.name, kind: .beat, color: b.value.color, bar: b.value.bar)
+                let there = over(inner, in: p).sorted { $0.key < $1.key }, ids = was.map(\.id) + p.newIDs("b", max(0, there.count - was.count))
+                let now = zip(ids, there).map { id, b in
+                    Marker(id: id, t: inner.rate.time(ofFrame: b.key), name: b.value.name, kind: .beat, color: b.value.color, bar: b.value.bar)
                 }
                 guard now != was else { continue }
                 p.edit(inner.id) { $0.markers = ($0.markers.filter { $0.kind != .beat } + now).sorted { $0.t < $1.t } }

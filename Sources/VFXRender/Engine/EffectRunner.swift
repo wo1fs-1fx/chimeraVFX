@@ -332,6 +332,11 @@ extension FrameContext {
         }
     }
 
+    /// What has to be looked for in a picture. When that fails it is said, and what is made without it isn't kept: the next time it may work.
+    private func seen<R>(_ look: () throws -> R) throws -> R {
+        do { return try look() } catch { guesses += 1; throw CommandError("macOS couldn't look for people in this picture, so it stays as it is here: \(error.localizedDescription)") }
+    }
+
     private func asset(_ a: EffectAsset, _ v: ParamValues, _ pic: Picture, _ moment: EffectMoment, at t: Double, _ source: SourceFrame?, px: Double) throws -> Tex? {
         switch a {
         case .blueNoise: return Tex(engine.blueNoise)
@@ -351,9 +356,9 @@ extension FrameContext {
             if let s = samples?.subject { return s }
             guard let source, let finder = engine.subjects else { return nil }
             expectSubjects(moment, finder)
-            return finder.subject(of: source, device: engine.gpu.device).map { Tex($0) }
+            return try seen { try finder.subject(of: source, device: engine.gpu.device) }.map { Tex($0) }
         case .faces:
-            let list = samples?.faces ?? source.flatMap { engine.subjects?.faces(of: $0, device: engine.gpu.device) } ?? []
+            let list = try samples?.faces ?? source.flatMap { f in try seen { try engine.subjects?.faces(of: f, device: engine.gpu.device) } } ?? []
             guard !list.isEmpty else { return nil }
             var data = [Float16](repeating: 0, count: FaceFinder.most * 8)
             for (i, f) in list.prefix(FaceFinder.most).enumerated() {

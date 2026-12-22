@@ -13,9 +13,9 @@ import Vision
 
     /// Knows where the faces are.
     private final class Finder: SubjectSource, @unchecked Sendable {
-        var list: [FacePlace] = []
+        var list: [FacePlace] = [], fails = false
         func subject(of frame: SourceFrame, device: MTLDevice) -> MTLTexture? { nil }
-        func faces(of frame: SourceFrame, device: MTLDevice) -> [FacePlace] { list }
+        func faces(of frame: SourceFrame, device: MTLDevice) throws -> [FacePlace] { if fails { throw CommandError("Not now.") }; return list }
     }
     /// Thin lines, so that everything that is blurred looks different.
     private static func film(_ look: [String: Prop] = [:]) -> Project {
@@ -68,6 +68,14 @@ import Vision
         who.list = []
         let none = try engine.render(Self.film(), at: 1)
         #expect(Shot(none.texture).data == before.data && none.notes["e"]?.contains("No face") == true, "\(none.notes)")
+
+        // When they can't be looked for, that is said, and the picture isn't kept: as soon as it works again they are hidden.
+        who.fails = true
+        let lost = try engine.render(Self.film(), at: 2)
+        #expect(lost.problems["e"]?.contains("Not now") == true && lost.notes.isEmpty, "\(lost.problems) \(lost.notes)")
+        who.fails = false; who.list = [main]
+        let again = try engine.render(Self.film(), at: 2)
+        #expect(again.problems.isEmpty && changed(Shot(again.texture), main) > 0.97)
     }
 
     /// Who trembles is held still, who moves is followed, and who isn't found for half a second is still there.
@@ -110,38 +118,65 @@ import Vision
         #expect(try #require(head([.leftEye: Vec2(520, 220), .rightEye: Vec2(480, 180)])?.tilt) > 0.7)
     }
 
-    /// The whole way: somebody (of the system's emoji, which Vision takes for a person) walks through a film.
-    @Test func somebodyWalksThrough() throws {
-        let finder = SubjectFinder(), device = GPU.shared.device, w = 960, h = 540
-        func frame(_ n: Int, at x: Double?) throws -> SourceFrame {
-            let c = try #require(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.itur_709)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            c.setFillColor(CGColor(red: 0.45, green: 0.6, blue: 0.5, alpha: 1))
-            c.fill(CGRect(x: 0, y: 0, width: w, height: h))
-            if let x {
-                NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
-                ("\u{1F469}\u{1F3FD}" as NSString).draw(at: NSPoint(x: x, y: 60), withAttributes: [.font: NSFont.systemFont(ofSize: 330)])
-                NSGraphicsContext.current = nil
-            }
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: false)
-            d.storageMode = .shared
-            let t = try #require(device.makeTexture(descriptor: d))
-            t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: try #require(c.data), bytesPerRow: w * 4)
-            var f = SourceFrame(planes: .rgba(t), width: w, height: h, identity: 7000 + n)
-            f.place = (1, n)
-            return f
+    /// Somebody (of the system's emoji, which Vision takes for a person), or nobody.
+    private static func scene(at x: Double?) throws -> CVPixelBuffer {
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 960, 540, kCVPixelFormatType_32BGRA, [kCVPixelBufferCGBitmapContextCompatibilityKey: true] as CFDictionary, &made)
+        let b = try #require(made)
+        CVPixelBufferLockBaseAddress(b, []); defer { CVPixelBufferUnlockBaseAddress(b, []) }
+        let c = try #require(CGContext(data: CVPixelBufferGetBaseAddress(b), width: 960, height: 540, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: CGColorSpace(name: CGColorSpace.itur_709)!,
+                                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
+        c.setFillColor(CGColor(red: 0.45, green: 0.6, blue: 0.5, alpha: 1))
+        c.fill(CGRect(x: 0, y: 0, width: 960, height: 540))
+        if let x {
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+            ("\u{1F469}\u{1F3FD}" as NSString).draw(at: NSPoint(x: x, y: 60), withAttributes: [.font: NSFont.systemFont(ofSize: 330)])
+            NSGraphicsContext.current = nil
         }
-        let first = try #require(finder.faces(of: frame(0, at: 300), device: device).first)
+        return b
+    }
+    private static func frame(_ n: Int, at x: Double?) throws -> SourceFrame {
+        let b = try scene(at: x), d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 960, height: 540, mipmapped: false)
+        d.storageMode = .shared
+        let t = try #require(GPU.shared.device.makeTexture(descriptor: d))
+        CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        t.replace(region: MTLRegionMake2D(0, 0, 960, 540), mipmapLevel: 0, withBytes: try #require(CVPixelBufferGetBaseAddress(b)), bytesPerRow: CVPixelBufferGetBytesPerRow(b))
+        var f = SourceFrame(planes: .rgba(t), width: 960, height: 540, identity: 7000 + n)
+        f.place = (1, n)
+        return f
+    }
+
+    /// Vision doesn't always work. Nobody it didn't look for counts as not there: a face would stay visible, in a photo for good.
+    @Test func whatVisionMissesIsLookedForAgain() throws {
+        let finder = FaceFinder(), points = [UInt8](repeating: 90, count: 64)
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 960, 540, kCVPixelFormatType_14Bayer_BGGR, nil, &made)
+        let odd = try #require(made), there = try Self.scene(at: 300)
+        var photo = try Self.frame(400, at: 300)
+        photo.place = nil
+        #expect(throws: (any Error).self) { try finder.faces(of: photo) { (odd, points) } }
+        #expect(try finder.faces(of: photo) { (there, points) }.count == 1)
+        // In a film they are where they were, for as long as it takes.
+        #expect(try finder.faces(of: Self.frame(0, at: 300)) { (there, points) }.count == 1)
+        for n in 1...40 { #expect(try finder.faces(of: Self.frame(n, at: 300)) { (odd, points) }.count == 1, "\(n)") }
+        #expect(try finder.faces(of: Self.frame(20, at: nil)) { (there, points) }.count == 1)
+    }
+
+    /// The whole way: somebody walks through a film.
+    @Test func somebodyWalksThrough() throws {
+        let finder = SubjectFinder(), device = GPU.shared.device
+        let first = try #require(try finder.faces(of: Self.frame(0, at: 300), device: device).first)
         #expect(first.x > 0.42 && first.x < 0.58 && first.y > 0.45 && first.y < 0.75 && first.across > 0.08, "\(first)")
         for n in 1...5 {
-            let f = try #require(finder.faces(of: frame(n, at: 300 + Double(n) * 20), device: device).first)
-            #expect(abs(f.x - first.x - Double(n) * 20 / Double(w)) < 0.02, "\(n): \(f)")
+            let f = try #require(try finder.faces(of: Self.frame(n, at: 300 + Double(n) * 20), device: device).first)
+            #expect(abs(f.x - first.x - Double(n) * 20 / 960) < 0.02, "\(n): \(f)")
         }
         // Hidden for a moment they are where they were; a jump in the film shows what is there.
-        #expect(try finder.faces(of: frame(6, at: nil), device: device).count == 1)
-        #expect(try finder.faces(of: frame(300, at: nil), device: device).isEmpty)
+        #expect(try finder.faces(of: Self.frame(6, at: nil), device: device).count == 1)
+        #expect(try finder.faces(of: Self.frame(300, at: nil), device: device).isEmpty)
         // A photo has nothing before it.
-        var photo = try frame(301, at: nil)
+        var photo = try Self.frame(301, at: nil)
         photo.place = nil
-        #expect(finder.faces(of: photo, device: device).isEmpty)
+        #expect(try finder.faces(of: photo, device: device).isEmpty)
     }
 }

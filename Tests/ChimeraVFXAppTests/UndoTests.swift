@@ -189,7 +189,7 @@ struct UndoTests {
         m.editClip("a", "Hide") { $0.enabled = false }
         try await Task.detached {
             for who in ["Ada", "Bob"] { try host.edit(id, who: who) { p in p.edit("main") { $0.clips[0].name = who }; return ((), "Name \(who)") } }
-            #expect(try host.undo(id, redo: false, who: "Ada") == "Name Bob by Bob")
+            #expect(try host.undo(id, redo: false, who: "Ada") == "Name Bob (by Bob)")
             #expect(try host.undo(id, redo: false, who: "Ada") == "Name Ada")
             #expect(throws: CommandError.self) { try host.undo(id, redo: false, who: "Ada") }
         }.value

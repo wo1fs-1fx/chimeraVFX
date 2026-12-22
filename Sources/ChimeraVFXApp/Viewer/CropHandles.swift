@@ -18,10 +18,11 @@ final class CropHandles: StageHandles {
     func isUseful(_ s: StageScene) -> Bool { target(s) != nil }
 
     /// While cropping, the viewer draws the clip whole.
-    private var bare: ID?
+    private(set) var bare: ID?
     func follow() {
         let want = model.viewer.tool == .crop && !model.player.playing ? target(view.scene)?.id : nil
-        guard want != bare else { return }
+        // (Again, when the library has tried something else out meanwhile.)
+        guard want != bare || want != nil && !model.player.trying else { return }
         bare = want
         model.player.tryOut(want.map { id in { c in if let i = c.index(id) { for p in ClipProps.crop { c.clips[i].props[p.id] = nil } } } })
     }
