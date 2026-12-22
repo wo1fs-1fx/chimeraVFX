@@ -197,6 +197,9 @@ final class AppModel {
         editComp(name, gesture: gesture) { c in if let i = c.index(id) { change(&c.clips[i]) } }
     }
 
+    /// What Escape gives up before anything else: set by a view while something is dragged there.
+    @ObservationIgnored var giveUp: (@MainActor () -> Void)?
+
     func endGesture() { gesture = nil; base = nil }
     /// Gives a gesture up: everything is as it was before it (Escape during a drag).
     func cancelGesture() {
