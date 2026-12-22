@@ -18,7 +18,7 @@ final class LanesView: NSView {
     var glow = GlowLayers()
     /// Where the pointer was last, while it is over the lanes.
     var lastPointer: Pointer?
-    var bladeSnaps: (revision: Int, snapper: Snapper)?
+    var aims: (revision: Int, playhead: Double, snapper: Snapper)?
     /// What is being dragged over the lanes from elsewhere, and where it was last.
     var incoming: Incoming?
     var dropPoint: (NSPoint, NSEvent.ModifierFlags)?
@@ -112,6 +112,7 @@ final class LanesView: NSView {
         for l in scene.lanes.keys where layout.band(l) == nil { for k in scene.blocks(l, a, b) where !scene.isAway(k) { clip(k, paint) } }
         for k in scene.gliding { if rect(k).intersects(dirty) { clip(k, paint) } }
         for w in scene.transitions where w.end > a && w.start < b && !scene.inHand(w) { if let r = rect(w), r.intersects(dirty) { paint.transition(w, r, look(w)) } }
+        for (b, start) in marked { mark(b, atStart: start, c) }
         for g in ghosts { ghost(g, c, dirty) }
         for t in targets { light(t, c) }
         inHand(c, paint)
@@ -173,6 +174,28 @@ final class LanesView: NSView {
         var l: ClipPainter.Look = state.transition == r ? .selected : []
         if hover.transition == r { l.insert(.hovered) }
         return l
+    }
+
+    /// The ends of clips that “,” and “.” move: one, or both sides of a cut that rolls.
+    var marked: [(block: Block, atStart: Bool)] {
+        guard let e = state.edge, let b = scene.blocks[e.clip], !scene.isAway(b) else { return [] }
+        let other = e.rolls ? Timeline.neighbor(b.clip, after: !e.atStart, in: scene.comp).flatMap { scene.blocks[$0.id] } : nil
+        return [(b, e.atStart)] + (other.map { [($0, !e.atStart)] } ?? [])
+    }
+
+    /// A bracket along the outline of a clip.
+    private func mark(_ b: Block, atStart: Bool, _ c: CGContext) {
+        let r = rect(b), narrow = r.width < 12, wide: CGFloat = narrow ? min(3, r.width) : 9
+        let end = CGRect(x: atStart ? r.minX : r.maxX - wide, y: r.minY, width: wide, height: r.height)
+        c.setFillColor(ClipPainter.brightest.cgColor)
+        guard !narrow else { c.fill(end); return }
+        c.saveGState()
+        c.clip(to: end)
+        c.setStrokeColor(ClipPainter.brightest.cgColor)
+        c.setLineWidth(3)
+        c.addPath(CGPath(roundedRect: r.insetBy(dx: 1.5, dy: 1.5), cornerWidth: 3.5, cornerHeight: 3.5, transform: nil))
+        c.strokePath()
+        c.restoreGState()
     }
 
     /// Clips that are being dragged float over the others.

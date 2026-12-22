@@ -50,10 +50,19 @@ extension Analysis {
         return out
     }
 
-    /// Whether somebody talks in a file, going by its first half minute.
+    /// Whether somebody talks in a file, going by three places in it. (In songs the words are sung.) A few sentences are enough: music and
+    /// noise were never once taken for talk.
     public static func isSpoken(_ item: MediaItem, project: ID) -> Bool {
-        guard let rows = try? listen(item, project: project, window: 1.5, overlap: 0, most: 30).rows else { return false }
-        return rows.filter { $0.kinds["speech"] ?? 0 > 0.6 }.count * 3 > rows.count
+        if let known = item.spoken { return known }
+        let long = item.duration > 75
+        return (long ? [0, item.duration / 2 - 12, item.duration - 25] : [0]).contains { from in
+            guard let rows = try? listen(item, project: project, window: 1.5, overlap: 0, from: from, most: long ? 24 : 75).rows else { return false }
+            let talk = rows.filter { r in
+                func sure(_ kinds: String...) -> Double { kinds.compactMap { r.kinds[$0] }.max() ?? 0 }
+                return sure("speech", "whispering") > max(0.6, sure("music", "singing", "rapping"))
+            }.count
+            return talk > 3 || talk * 4 > rows.count
+        }
     }
 
     /// Stretches where a value goes above one line and stays above a lower one.
@@ -84,7 +93,7 @@ extension Analysis {
         func requestDidComplete(_ request: SNRequest) {}
     }
 
-    private static func listen(_ item: MediaItem, project: ID, window: Double, overlap: Double, most: Double = .infinity) throws -> (rows: [(time: Double, kinds: [String: Double])], seconds: Double) {
+    private static func listen(_ item: MediaItem, project: ID, window: Double, overlap: Double, from: Double = 0, most: Double = .infinity) throws -> (rows: [(time: Double, kinds: [String: Double])], seconds: Double) {
         let rate = 16_000.0
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false) else { throw CommandError("The sound can't be analyzed.") }
         let request = try SNClassifySoundRequest(classifierIdentifier: .version1), seen = Listener(), analyzer = SNAudioStreamAnalyzer(format: format)
@@ -92,7 +101,7 @@ extension Analysis {
         request.overlapFactor = overlap
         try analyzer.add(request, withObserver: seen)
         var at: AVAudioFramePosition = 0
-        try MediaReading.sound(item, project: project, rate: rate) { x in
+        try MediaReading.sound(item, project: project, rate: rate, from: from) { x in
             guard let from = x.baseAddress, let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(x.count)), let to = b.floatChannelData else { return true }
             to[0].update(from: from, count: x.count)
             b.frameLength = AVAudioFrameCount(x.count)
@@ -115,8 +124,10 @@ extension Analysis {
         /// Nobody has been asked yet: `askToTranscribe` does.
         case notAsked
         case refused
-        /// The language isn't on this Mac, or there is none like it.
+        /// The language isn't on this Mac yet.
         case languageMissing(String)
+        /// Nobody can write down this language.
+        case languageUnknown(String)
 
         /// What to do about it, for people and agents. Nil when ready.
         public var advice: String? {
@@ -124,7 +135,7 @@ extension Analysis {
             case .ready: return nil
             case .notAsked: return "Speech recognition hasn't been allowed yet. In chimeraVFX choose “Captions from Speech…” in the menu Clip › Sound once and click Allow; from then on agents can use it too. The sound stays on this Mac."
             case .refused: return "Speech recognition is turned off for chimeraVFX. Turn it on in System Settings › Privacy & Security › Speech Recognition, then try again. The sound stays on this Mac."
-            case .languageMissing(let l): return l
+            case .languageMissing(let l), .languageUnknown(let l): return l
             }
         }
     }
@@ -139,7 +150,7 @@ extension Analysis {
         let locale = speechLocale(language)
         guard let l = locale, let r = SFSpeechRecognizer(locale: l) else {
             let some = Set(SFSpeechRecognizer.supportedLocales().map { $0.identifier.replacingOccurrences(of: "_", with: "-") }).sorted()
-            return .languageMissing("There is no speech recognition for “\(language ?? Locale.current.identifier)”. Give the language as one of: \(some.joined(separator: ", ")).")
+            return .languageUnknown("There is no speech recognition for “\(language ?? Locale.current.identifier)”. Give the language as one of: \(some.joined(separator: ", ")).")
         }
         guard r.supportsOnDeviceRecognition else {
             let name = Locale(identifier: "en").localizedString(forIdentifier: l.identifier) ?? l.identifier

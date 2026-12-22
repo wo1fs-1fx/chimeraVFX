@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import os
 import UniformTypeIdentifiers
 import VFXCore
 import VFXRender
@@ -19,6 +18,8 @@ enum Place: Hashable, Sendable {
     case edge(TransitionRef)
     /// At a point of the picture (from the middle, composition pixels), at the playhead.
     case picture(Vec2)
+
+    var clip: ID? { if case .clip(let id) = self { return id }; return nil }
 }
 
 extension AppModel {
@@ -27,6 +28,7 @@ extension AppModel {
     /// Puts a library item where it belongs. This is what dropping, double-clicking and the menus do.
     func use(_ item: LibraryItem, at place: Place = .playhead) {
         switch item {
+        case .media(let id) where project?.item(id) != nil && place.clip != nil: replace(with: id, in: comp.clips.filter { $0.id == place.clip })
         case .media, .generator:
             guard let list = clips(for: item), let k = list.first else { return }
             insert(placed(list, place), at: place, name: "Add \(k.name)")
@@ -219,8 +221,8 @@ extension AppModel {
 
     /// Adds clips as they are, with new ids; links between them (parents, mattes) are kept. `from` is the project they were copied in.
     /// With a `gesture`, what follows (moving the copies) is part of the same undo step. `above`: over the originals, which stay where they
-    /// are. (The magnetic main lane would make room for a copy.)
-    func insertCopies(_ list: [Clip], comps: [Comp] = [], media: [MediaItem] = [], from: ID? = nil, name: String, linked: Bool = false, gesture: String? = nil, above: Bool = false) {
+    /// are. (The magnetic main lane would make room for a copy.) `splits`: right where they are to go, also in the middle of a main clip.
+    func insertCopies(_ list: [Clip], comps: [Comp] = [], media: [MediaItem] = [], from: ID? = nil, name: String, linked: Bool = false, gesture: String? = nil, above: Bool = false, splits: Bool = false) {
         guard let here = project?.id else { return }
         let list = above && list.contains { $0.lane == 0 } ? list.map { var k = $0; if k.lane >= 0 { k.lane += 1 }; return k } : list
         // The ids of another project mean other things here.
@@ -251,6 +253,7 @@ extension AppModel {
             if fit.isEmpty { p = before; return }
             var clips = p.renewed(fit, files: files, comps: inner, beside: other == nil ? p.comp(compID)?.clips ?? [] : [])
             if linked { let l = p.newID("l"); for i in clips.indices { clips[i].link = l } }
+            if splits, comp.magnetic, !comp.lane(0).locked, let t = clips.filter({ $0.lane == 0 }).map(\.start).min() { Timeline.part(0, at: t, comp: compID, in: &p) }
             made = p.edit(compID) { Timeline.place(clips, in: &$0).map(\.id) } ?? []
         }
         if loops { say("A composition can't play inside itself.") }
@@ -298,24 +301,19 @@ extension AppModel {
 
     /// Adds files, and those in folders, to the project in the background, then hands over their ids. What is already in it isn't added twice.
     /// What `also` does with them belongs to the same undo step, which can have a name of its own.
-    func importFiles(_ urls: [URL], step: String? = nil, then done: (([ID]) -> Void)? = nil, also: ((inout Project, [ID]) -> Void)? = nil) {
+    func importFiles(_ all: [URL], step: String? = nil, then done: (([ID]) -> Void)? = nil, also: ((inout Project, [ID]) -> Void)? = nil) {
+        // Subtitles know their own times.
+        if let c = all.first(where: Intake.isCaptions) { writeCaptions(from: c) }
+        let urls = all.filter { !Intake.isCaptions($0) }
         guard let home = project, !urls.isEmpty else { return }
         importing += urls.count
         DispatchQueue.global(qos: .userInitiated).async {
-            let files = MediaProbe.expand(urls), less = { (n: Int) in DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.importing -= n } } }
-            less(urls.count - files.count)
+            let less = { @Sendable (n: Int) in DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.importing -= n } } }
             // The count goes down with every file. The last one goes when they are all in the project.
-            let looks = AppModel.look(at: files, for: home.id) { less(1) }
-            var found: [MediaItem] = [], failed: [String] = files.isEmpty ? ["There are no videos, pictures or sounds in there."] : [], others: [URL] = []
-            for (u, r) in zip(files, looks) {
-                do { found.append(try r.get()) } catch {
-                    if MediaProbe.converter != nil, MediaProbe.needsConversion(u) { others.append(u) } else { failed.append(MediaWords.why(error, u)) }
-                }
-            }
-            let items = found, problems = failed, foreign = others
+            let looked = Intake(urls, for: home.id, begin: { less(urls.count - $0) }, one: { less(1) }), items = looked.found
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
-                self.importing -= min(1, files.count)
+                self.importing -= min(1, looked.files.count)
                 guard self.project?.id == home.id else { return self.say("“\(home.name)” was closed before its files were ready.", bad: true) }
                 let ids: [ID] = items.isEmpty ? [] : self.meanwhile { p in
                     let ids = items.map { m -> ID in
@@ -328,26 +326,11 @@ extension AppModel {
                     also?(&p, ids)
                     return (ids, step ?? (items.count == 1 ? "Import \(items[0].name)" : "Import \(items.count) Files"))
                 } ?? []
-                if let f = problems.first { self.say(problems.count == 1 ? f : "\(f) (and \(problems.count - 1) more)", bad: true) }
                 if !ids.isEmpty { done?(ids) }
-                if !foreign.isEmpty { self.offerToConvert(foreign) { [weak self] in self?.importFiles($0, step: also == nil ? nil : AppModel.adding($0), then: done, also: also) } }
+                self.tell(looked)
+                if !looked.foreign.isEmpty { self.offerToConvert(looked.foreign) { [weak self] in self?.importFiles($0, step: also == nil ? nil : AppModel.adding($0), then: done, also: also) } }
             } }
         }
-    }
-
-    /// Looks at files, four at a time: opening a video takes a moment. `one` is called after each of them, except for the last.
-    private nonisolated static func look(at urls: [URL], for project: ID, _ one: @escaping @Sendable () -> Void) -> [Result<MediaItem, Error>] {
-        let found = OSAllocatedUnfairLock(initialState: [Int: Result<MediaItem, Error>]()), q = OperationQueue()
-        q.maxConcurrentOperationCount = 4
-        q.qualityOfService = .userInitiated
-        for (i, u) in urls.enumerated() {
-            q.addOperation {
-                let r = Result { try item(from: u, for: project) }
-                if found.withLock({ $0[i] = r; return $0.count }) < urls.count { one() }
-            }
-        }
-        q.waitUntilAllOperationsAreFinished()
-        return found.withLock { f in urls.indices.compactMap { f[$0] } }
     }
 
     /// What the step is called that puts files on the timeline.
@@ -443,8 +426,8 @@ extension AppModel {
         let b = AppModel.clipboard
         if let d = b.data(forType: AppModel.keyType), let k = try? JSONDecoder().decode(KeyClippings.self, from: d) { paste(k); return }
         if let c = clippings, let first = c.clips.map(\.start).min() {
-            let now = comp.snapToFrame(player.time)
-            insertCopies(c.clips.map { var k = $0; k.start += now - first; return k }, comps: c.comps, media: c.media, from: c.project, name: c.clips.count == 1 ? "Paste Clip" : "Paste Clips")
+            let at = comp.snapToFrame(now)
+            insertCopies(c.clips.map { var k = $0; k.start += at - first; return k }, comps: c.comps, media: c.media, from: c.project, name: c.clips.count == 1 ? "Paste Clip" : "Paste Clips", splits: true)
             return
         }
         if let files = b.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty { place(files: files, at: .playhead); return }
@@ -510,8 +493,15 @@ extension AppModel {
 
     /// Gives the selected clips the effects (and, if wanted, the placement and the masks) of the copied one.
     func pasteAttributes(effects: Bool = true, motion: Bool = false) {
-        guard let from = clippings?.clips.first else { return }
-        let ids = Set(unlocked(clips).map(\.id))
+        guard let copied = clippings, let from = copied.clips.first else { return }
+        if !motion, from.effects.isEmpty {
+            let moves = ClipProps.transform.contains { from.props[$0.id] != nil }
+            say("“\(from.name)” has no effects.", moves ? [.init(title: "Paste Its Motion") { [weak self] in self?.pasteAttributes(motion: true) }] : [])
+            return
+        }
+        var ids = Set(unlocked(clips).map(\.id))
+        // With everything selected, the one it comes from is among them: it has all that already.
+        if copied.project == project?.id, ids.count > 1 { ids.remove(from.id) }
         edit(motion ? "Paste Attributes" : "Paste Effects") { p in
             for id in ids {
                 // An effect that works inside a mask brings that one along.

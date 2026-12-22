@@ -161,7 +161,7 @@ final class MaskHandles: StageHandles {
                 let bends = flags.contains(.option)
                 return StageGrip(id: "point \(i)", cursor: bends ? StageCursor.pen(.bend) : .arrow, drag: { [weak self] in bends ? self?.pull(t, i, $0) : self?.move(t, i, $0, s) }, click: { [weak self] q in
                     guard let self else { return }
-                    if bends { self.convert(t, [i]) } else if q.flags.contains(.shift) { self.picked.formSymmetricDifference([i]) } else { self.picked = [i] }
+                    if bends { self.convert(t, [i]) } else if q.flags.adds { self.picked.formSymmetricDifference([i]) } else { self.picked = [i] }
                     self.view.changed()
                 }, menu: { [weak self] in self?.menu(t, i) ?? NSMenu() })
             }

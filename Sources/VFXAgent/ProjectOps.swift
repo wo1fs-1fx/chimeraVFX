@@ -149,7 +149,7 @@ extension Op {
             let p = try call.project(), f = try call.finder(p)
             let full = try call.choice("detail", ["normal", "full"], also: ["true": "full", "high": "full", "all": "full", "brief": "normal", "false": "normal", "json": "full", "outline": "normal"]) == "full"
             let o = Summary(full: full, from: try call["from"].map { try f.time($0, "from") }, to: try call["to"].map { try f.time($0, "to") }, limit: full ? 40 : 60)
-            let bad = Check.structure(p).prefix(6).map(\.text)
+            let bad = Check.structure(p).filter { $0.level == .problem }.prefix(6).map(\.text)
             var text = o.text(p, comp: call.has("comp") ? f.comp.id : nil)
             if let s = f.open { text += "\nopen in the app at \(Show.time(s.playhead))\(s.selection.isEmpty ? "" : ", selected: \(s.selection.joined(separator: ", "))")" }
             if !p.log.isEmpty, full { text += "\nlast changes: " + p.log.suffix(5).map { "\($0.who): \($0.what)" }.joined(separator: "; ") }

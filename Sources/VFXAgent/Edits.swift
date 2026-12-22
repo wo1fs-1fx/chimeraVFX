@@ -51,73 +51,12 @@ enum Edits {
         var k = clip
         k.start = max(0, c.snapToFrame(k.start))
         k.duration = max(c.frame, c.snapToFrame(k.duration))
-        clear(k.lane, k.start, k.end, comp, in: &p)
+        Timeline.clear(k.lane, k.start, k.end, keep: [], comp: comp, in: &p)
         p.edit(comp) { c in
             c.clips.append(k)
             Timeline.pack(&c)
         }
         return p.comp(comp)?.clip(k.id) ?? k
-    }
-
-    /// Time on the main lane in which nothing is shown: a clear clip, so everything after it stays where it is.
-    static func gap(_ start: Double, _ duration: Double, in p: inout Project) -> Clip {
-        var k = Clip(id: p.newID("c"), kind: .solid, name: "Gap", start: start, duration: duration)
-        k.props["color"] = Prop(.color(.clear))
-        return k
-    }
-
-    /// Clear solids carry generators; on their own they are gaps.
-    static func isGap(_ k: Clip) -> Bool { k.kind == .solid && k.effects.isEmpty && k.prop("color").value.color.a <= 0.01 }
-
-    /// Gaps next to each other are one gap, and one at the very end is none.
-    static func joinGaps(_ comp: ID, in p: inout Project) {
-        p.edit(comp) { c in
-            var before: ID?
-            for k in Timeline.lane(0, of: c) {
-                guard isGap(k), k.name == "Gap" else { before = nil; continue }
-                if let b = before, let i = c.index(b) { c.clips[i].duration += k.duration; c.clips.removeAll { $0.id == k.id } } else { before = k.id }
-            }
-            if let b = before { c.clips.removeAll { $0.id == b } }
-        }
-    }
-
-    /// Empties a part of a lane without closing the gap. Clips in `keep` stay whole.
-    static func clear(_ lane: Int, _ a: Double, _ b: Double, _ comp: ID, in p: inout Project, keep: Set<ID> = []) {
-        guard let c = p.comp(comp) else { return }
-        let e = c.frame * 0.51
-        for k in Timeline.lane(lane, of: c) where k.start < b - e && k.end > a + e && !keep.contains(k.id) {
-            let left = k.start < a - e, right = k.end > b + e
-            var gone: ID? = k.id
-            if left, right {
-                gone = Timeline.blade(k.id, at: a, comp: comp, in: &p)
-                if let g = gone { Timeline.blade(g, at: b, comp: comp, in: &p) }
-            } else if left || right {
-                // Only one part stays, so it is still that clip.
-                var n = Timeline.trimmed(k, start: left ? k.start : b, end: left ? a : k.end)
-                if left { n.transitionOut = nil; n.props["fadeOut"] = nil } else { n.transitionIn = nil; n.props["fadeIn"] = nil }
-                change(k.id, comp, in: &p) { $0 = n }
-                gone = nil
-            }
-            if let gone { p.edit(comp) { c in c.clips.removeAll { $0.id == gone }; Timeline.forget([gone], in: &c) } }
-        }
-    }
-
-    /// Takes a stretch of time out of everything and closes the gap. Clips in `keep` (music under it all) stay as they are.
-    static func cutOut(_ from: Double, _ to: Double, keep: Set<ID> = [], _ comp: ID, in p: inout Project) {
-        guard let c = p.comp(comp) else { return }
-        let a = c.snapToFrame(max(0, from)), b = c.snapToFrame(to), d = b - a, e = c.frame * 0.51
-        guard d > e else { return }
-        // Where both ends stay all lanes are cut at once: on each side linked clips are linked to each other then, not across the cut.
-        let middle = Timeline.blade(Set(c.clips.filter { !keep.contains($0.id) && $0.start < a - e && $0.end > b + e }.map(\.id)), at: a, comp: comp, in: &p)
-        Timeline.blade(Set(middle), at: b, comp: comp, in: &p)
-        p.edit(comp) { c in c.clips.removeAll { middle.contains($0.id) } }
-        for l in Set(c.clips.map(\.lane)).sorted() { clear(l, a, b, comp, in: &p, keep: keep) }
-        p.edit(comp) { c in
-            for i in c.clips.indices where !keep.contains(c.clips[i].id) && c.clips[i].start >= b - e { c.clips[i].start = max(0, c.clips[i].start - d) }
-            c.markers.removeAll { $0.t > a + e && $0.t < b - e }
-            for i in c.markers.indices where c.markers[i].t >= b - e { c.markers[i].t = max(0, c.markers[i].t - d) }
-            Timeline.pack(&c)
-        }
     }
 
     /// After an edge of a clip was moved: what moves at its start still does it at its start, and what moves at its end at its end. Else a title that

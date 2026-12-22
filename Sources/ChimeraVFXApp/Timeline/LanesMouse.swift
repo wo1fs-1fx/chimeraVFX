@@ -14,14 +14,14 @@ extension LanesView {
     /// What a click on a clip selects.
     func pick(_ id: ID, _ f: NSEvent.ModifierFlags) {
         let all = family(id, f)
-        if f.contains(.shift) {
+        if f.adds {
             let on = model.selection.contains(id)
             model.select(on ? model.selection.subtracting(all) : model.selection.union(all), lead: on ? nil : id)
-        } else if model.selection != all || model.lead != id || !model.keys.isEmpty || model.transition != nil || model.marker != nil || model.effect != nil || model.mask != nil { model.select(all, lead: id) }
+        } else if model.selection != all || model.lead != id || !model.keys.isEmpty || model.edge != nil || model.transition != nil || model.marker != nil || model.effect != nil || model.mask != nil { model.select(all, lead: id) }
     }
 
     func pick(_ k: KeyRef, _ f: NSEvent.ModifierFlags) {
-        if f.contains(.shift) { if model.keys.contains(k) { model.keys.remove(k) } else { model.keys.insert(k) } } else { model.keys = [k] }
+        if f.adds { if model.keys.contains(k) { model.keys.remove(k) } else { model.keys.insert(k) } } else { model.keys = [k] }
         model.selectOwners()
     }
 
@@ -38,7 +38,9 @@ extension LanesView {
         case .zoom: pane.start(ZoomHold(pane, p), e)
         case .blade: pane.start(nil, e); cut(p)
         case .slip:
-            if let id = spot(at: p.p, [.option]).clip, let b = scene.blocks[id], !isLocked(b.clip) { pick(id, p.flags); pane.start(SlipHold(pane, p, id), e) } else { pane.start(MarqueeHold(pane, p, inRows: false), e) }
+            guard let id = spot(at: p.p, [.option]).clip, let b = scene.blocks[id], !isLocked(b.clip) else { pane.start(MarqueeHold(pane, p, inRows: false), e); break }
+            if !model.selection.contains(id) { pick(id, p.flags.subtracting(.option)) }
+            if p.option { pane.start(SlideHold(pane, p, id, Set(model.clips.filter { $0.lane == b.clip.lane }.map(\.id))), e) } else { pane.start(SlipHold(pane, p, id), e) }
         case .select:
             let s = spot(at: p.p, p.flags)
             if e.clickCount == 2, open(s) { pane.start(nil, e); return }
@@ -52,13 +54,15 @@ extension LanesView {
         case .clip(let id):
             let on = model.selection.contains(id)
             // Dragging one of several selected clips takes them all; only letting go without a drag selects just this one.
-            if !on { pick(id, p.flags) } else if model.lead != id, !p.shift { model.select(model.selection, lead: id) }
+            if !on { pick(id, p.flags) } else if model.lead != id, !p.adds { model.select(model.selection, lead: id) }
             guard let b = scene.blocks[id] else { return nil }
             if isLocked(b.clip) { return LockedHold(pane, p, b.clip) }
-            return MoveHold(pane, p, model.selection, lead: id) { [weak self] in if on { self?.pick(id, p.flags) } }
+            // In a drag Command only keeps things from sticking: a clip that wasn't selected goes by itself then.
+            let ids = !on && p.command && !p.shift ? family(id, p.flags) : model.selection
+            return MoveHold(pane, p, ids, lead: id) { [weak self] in if on { self?.pick(id, p.flags) } }
         case .edge(let id, let start):
             guard let k = scene.blocks[id]?.clip else { return nil }
-            if !model.selection.contains(id) { pick(id, p.flags.subtracting([.option, .shift])) }
+            if !model.selection.contains(id) { pick(id, p.flags.subtracting([.option, .shift, .command])) }
             if p.option, p.shift { return StretchHold(pane, p, id, atStart: start) }
             if p.option, let n = Timeline.neighbor(k, after: !start, in: scene.comp), !isLocked(n) { return RollHold(pane, p, start ? n : k, start ? k : n) }
             return TrimHold(pane, p, id, atStart: start)
@@ -111,13 +115,13 @@ extension LanesView {
 
     // MARK: The blade
 
-    /// Where a cut would go: at the pointer, or at a cut, marker or the playhead nearby.
-    private func bladeTime(_ p: Pointer) -> Double {
-        guard model.timeline.snapping, !p.command else { return scene.comp.snapToFrame(p.time) }
-        if bladeSnaps?.revision != model.revision { bladeSnaps = (model.revision, Snapper(Timeline.snapTargets(scene.comp, keyframes: false))) }
-        let near = 6 / pane.sight.perSecond, head = model.player.time
-        if abs(head - p.time) < near { return head }
-        return bladeSnaps?.snapper.snap([p.time], near).map { p.time + $0.shift } ?? scene.comp.snapToFrame(p.time)
+    /// The time that is pointed at: at the pointer, or at a cut, marker or the playhead nearby.
+    private func aimed(_ p: Pointer) -> (time: Double, at: SnapTarget?) {
+        guard model.timeline.snapping, !p.command else { return (scene.comp.snapToFrame(p.time), nil) }
+        let head = model.player.time
+        if aims?.revision != model.revision || aims?.playhead != head { aims = (model.revision, head, Snapper(Timeline.snapTargets(scene.comp, playhead: head, keyframes: false))) }
+        let s = aims?.snapper.snap([p.time], 6 / pane.sight.perSecond)
+        return (scene.comp.snapToFrame(p.time + (s?.shift ?? 0)), s?.target)
     }
 
     /// The clips a cut goes through: the one under the pointer with those linked to it, or with Shift every one there is.
@@ -130,16 +134,19 @@ extension LanesView {
     }
 
     private func cut(_ p: Pointer) {
-        let t = bladeTime(p), list = bladeClips(p, t), id = model.compID
+        let t = aimed(p).time, list = bladeClips(p, t), id = model.compID
         guard !list.isEmpty else { return }
         model.edit(list.count == 1 ? "Split Clip" : "Split Clips") { q in for k in list { Timeline.blade(k.id, at: t, comp: id, in: &q) } }
         pane.sync()
         aimBlade(p)
     }
 
-    private func aimBlade(_ p: Pointer) {
-        let t = bladeTime(p), list = bladeClips(p, t)
-        guard !list.isEmpty else { pane.overlay.show(bladeAt: nil); return }
+    /// The line the blade shows at the pointer, and what it is lined up with.
+    private func aimBlade(_ p: Pointer?) {
+        let (t, at) = p.map(aimed) ?? (0, nil), list = p.map { bladeClips($0, t) } ?? []
+        let g = list.isEmpty ? nil : at.map { TimelineState.Guide(t: $0.t, label: $0.title) }
+        if model.timeline.guide != g { model.timeline.guide = g }
+        guard let p, !list.isEmpty else { pane.overlay.show(bladeAt: nil); return }
         let boxes = list.compactMap { scene.blocks[$0.id] }.map { rect($0) }, first = boxes[0]
         let r = p.shift ? CGRect(x: 0, y: 0, width: 1, height: bounds.height) : boxes.dropFirst().reduce(first) { $0.union($1) }
         pane.overlay.show(bladeAt: CGFloat(pane.sight.x(t)), r)
@@ -153,32 +160,34 @@ extension LanesView {
         over(p)
     }
 
-    /// The pointer rests or moves over the lanes with no button down.
-    func over(_ p: Pointer) {
+    /// The pointer rests or moves over the lanes with no button down. `again`: it has not moved since.
+    func over(_ p: Pointer, again: Bool = false) {
         lastPointer = p
         guard bounds.contains(p.p) else { return }
         let tool = model.timeline.tool
-        if tool == .blade { aimBlade(p) } else { pane.overlay.show(bladeAt: nil) }
+        aimBlade(tool == .blade ? p : nil)
         show(tool == .select || tool == .slip ? spot(at: p.p, p.flags) : .none)
         cursor(p)
-        // Skimming: the viewer shows what is under the pointer.
-        let skims = model.timeline.skimming && !model.player.playing && scene.project != nil && p.time >= 0
-        pane.overlay.skim(at: skims ? p.p.x : nil)
-        if skims { model.player.peek(p.time) }
+        // Skimming: the viewer shows what is under the pointer, until the playhead goes somewhere by a key.
+        let t = model.timeline, skims = t.skimming && !model.player.playing && scene.project != nil && p.time >= 0 && (!again || t.skim != nil)
+        t.skim = skims ? aimed(p).time : nil
+        pane.overlay.skim(at: t.skim.map { CGFloat(pane.sight.x($0)) })
+        if let at = t.skim { model.player.peek(at) }
     }
 
     override func mouseExited(with e: NSEvent) {
         lastPointer = nil
         guard pane.press == nil else { return }
         show(.none)
-        pane.overlay.show(bladeAt: nil)
+        aimBlade(nil)
         pane.overlay.skim(at: nil)
+        model.timeline.skim = nil
         model.player.peek(nil)
     }
 
     override func flagsChanged(with e: NSEvent) {
         super.flagsChanged(with: e)
-        if pane.press != nil { pane.flagsMoved(e.modifierFlags) } else if let p = lastPointer { over(Pointer(p.p, e.modifierFlags, pane.sight)) }
+        if pane.press != nil { pane.flagsMoved(e.modifierFlags) } else if let p = lastPointer { over(Pointer(p.p, e.modifierFlags, pane.sight), again: true) }
     }
 
     /// Lights up what is under the pointer; only what changes is drawn again.
@@ -193,13 +202,14 @@ extension LanesView {
 
     /// Lights up the edge under the pointer.
     private func light() {
-        if case .edge(let id, let start) = hover, let b = scene.blocks[id] { pane.overlay.light(rect(b), atStart: start) } else { pane.overlay.light(nil) }
+        // (One with a bracket is bright already.)
+        if case .edge(let id, let start) = hover, let b = scene.blocks[id], !marked.contains(where: { $0.block === b && $0.atStart == start }) { pane.overlay.light(rect(b), atStart: start) } else { pane.overlay.light(nil) }
     }
 
     /// The pointer rests, but what is under it has changed or moved.
     func lookAgain() {
         guard pane.press == nil, let p = lastPointer else { return }
-        over(Pointer(p.p, p.flags, pane.sight))
+        over(Pointer(p.p, p.flags, pane.sight), again: true)
         light()
     }
 
@@ -241,7 +251,9 @@ extension LanesView {
             if let m = b.item { words += "\n\((m.path as NSString).lastPathComponent)" }
             if !k.enabled { words += "\nSwitched off" }
             return words
-        case .edge(_, let start): return start ? "Drag to trim the start. Option: move the cut. Option-Shift: change the speed" : "Drag to trim the end. Option: move the cut. Option-Shift: change the speed"
+        case .edge(let id, let start):
+            let k = scene.blocks[id]?.clip, alone = k?.kind == .audio && c.clips.contains { $0.id != id && $0.kind != .audio && $0.link != nil && $0.link == k?.link }
+            return "Drag to trim the \(start ? "start" : "end")\(alone ? " of the sound only" : ""), or click it and use , and . for single frames. Option: move the cut. Option-Shift: change the speed"
         case .fade(_, let start): return start ? "Drag to fade the sound in" : "Drag to fade the sound out"
         case .transition(let t), .transitionEnd(let t, _):
             guard let w = window(t) else { return "" }
@@ -264,7 +276,7 @@ extension LanesView {
     // MARK: The pointer's shape
 
     func toolChanged() {
-        pane.overlay.show(bladeAt: nil)
+        aimBlade(nil)
         if let p = lastPointer { over(p) }
     }
 

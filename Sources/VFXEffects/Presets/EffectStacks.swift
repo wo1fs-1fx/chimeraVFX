@@ -62,16 +62,16 @@ enum EffectStacks {
 
         // Paper and ink
         EffectStack("zinePage", "Zine Page", about: "Copied three times at night in the office, on paper somebody folded.", tags: ["punk", "xerox", "black and white", "diy", "photocopy"], [
-            ("photocopy", ["copies": 3]), ("paper", ["kind": "crumpled", "relief": 48, "print": 35]),
+            ("photocopy", ["copies": 3]), ("paper", ["kind": "crumpled", "relief": 48, "print": 35, "rate": 6]),
         ]),
         EffectStack("streetFlyer", "Street Flyer", about: "Two inks in coarse dots on a wall that has seen many concerts.", tags: ["poster", "halftone", "grunge", "gig", "punk", "print"], [
             ("colorAdjust", ["contrast": 45, "exposure": 0.3]), ("halftone", ["inks": "one", "size": 11, "ink": "#000000", "paper": "#FFFFFF"]), ("duotone", ["dark": "#2A1466", "light": "#FFB52E", "contrast": 0]), ("grunge", ["amount": 60, "cast": 10]),
         ]),
         EffectStack("sundayComics", "Sunday Comics", about: "Ink lines and printed dots on yellowed newspaper.", tags: ["comic", "cartoon", "pop art", "newspaper", "ink"], [
-            ("comicBook", [:]), ("paper", ["kind": "folded", "relief": 32, "print": 25, "color": "#F3E6C4"]),
+            ("comicBook", [:]), ("paper", ["kind": "folded", "relief": 32, "print": 25, "color": "#F3E6C4", "rate": 0]),
         ]),
         EffectStack("foundPostcard", "Found Postcard", about: "Bleached by the sun, worn at the corners, from a drawer at the flea market.", tags: ["vintage", "faded", "paper", "old photo", "travel"], [
-            ("fadedFilm", ["fade": 70, "warmth": 45]), ("dustScratches", ["amount": 55]), ("vignette", ["amount": 40]), ("paper", ["kind": "folded", "worn": 60, "relief": 40, "print": 30]),
+            ("fadedFilm", ["fade": 70, "warmth": 45]), ("dustScratches", ["amount": 55]), ("vignette", ["amount": 40]), ("paper", ["kind": "folded", "worn": 60, "relief": 40, "print": 30, "rate": 0]),
         ]),
         EffectStack("museumWall", "Museum Wall", about: "Thick oil paint under a warm lamp, dark towards the frame.", tags: ["painting", "oil", "art", "canvas", "classic"], [
             ("colorAdjust", ["contrast": 14, "temperature": 12]), ("oilPaint", ["thickness": 60, "canvas": 50]), ("vignette", ["amount": 72]),

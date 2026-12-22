@@ -203,7 +203,7 @@ final class ViewerView: NSView, KeyTaker {
         if model.viewer.picking { return [loupe] }
         if typing.clip != nil { return [typing] }
         switch model.viewer.tool {
-        case .select: return masks.isActive(s) ? [spots, masks] : [spots, masks, paths, box]
+        case .select: return masks.isActive(s) ? [spots, paths, masks] : [spots, masks, paths, box]
         case .crop: return [crop]
         case .rectangle, .ellipse: return [form]
         case .pen: return pen.isDrawing ? [pen] : [masks, pen]
@@ -463,7 +463,7 @@ final class ViewerView: NSView, KeyTaker {
         guard q.count == 1 else { return }
         // Beside the mask: the whole clip again, then whatever was clicked.
         if masks.isActive(s) { while masks.leave() {}; if hits.contains(where: { $0 == model.lead }) { return } }
-        if q.flags.contains(.shift) { if let id = hits.first { model.select(id, extending: true) }; return }
+        if q.flags.adds { if let id = hits.first { model.select(id, extending: true) }; return }
         let again = picked.map { ($0 - q.point).length < 4 } ?? false
         picked = q.point
         guard !hits.isEmpty else { model.clearSelection(); return }

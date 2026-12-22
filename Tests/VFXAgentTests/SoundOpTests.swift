@@ -1,0 +1,152 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+import VFXRender
+
+/// Loudness, music under voices, and the end of the music.
+@Lane3 struct SoundOpTests {
+    /// Eight seconds of a tone, so many decibels under full.
+    private static func tone(_ name: String, _ level: Double, _ f: Double = 440, seconds: Double = 8) -> URL {
+        let u = Material.folder.appendingPathComponent("\(name).wav")
+        if !FileManager.default.fileExists(atPath: u.path) { do { try Material.wav(u, seconds: seconds) { pow(10, level / 20) * sin(2 * .pi * f * $0) } } catch { Issue.record("\(name): \(error)") } }
+        return u
+    }
+    /// Puts a file on the timeline. `spoken`: whether somebody talks in it, as if it had been listened to.
+    private func add(_ b: Bench, _ u: URL, at: Double, lane: Int, duration: Double = 8, spoken: Bool) throws -> ID {
+        let id = try #require(b.ok(["op": "add_clip", "media": .string(u.path), "at": .number(at), "lane": .number(Double(lane)), "duration": .number(duration)]).clips.first)
+        var p = try b.project
+        let m = try #require(p.mainComp.clip(id)?.media)
+        p.media[try #require(p.media.firstIndex { $0.id == m })].spoken = spoken
+        try b.store.save(p)
+        return id
+    }
+    private func level(_ b: Bench, _ id: ID) throws -> Double { try #require(b.engine.tools.mixer.measure(try b.project, comp: "main", clip: id).raw) }
+
+    @Test func clipsBecomeEquallyLoud() throws {
+        let b = try Bench.trip()
+        let loud = try add(b, Self.tone("loud", -3), at: 0, lane: -1, spoken: false), soft = try add(b, Self.tone("soft", -20), at: 8, lane: -1, spoken: false)
+        b.ok(["op": "animate", "clip": .string(soft), "property": "volume", "keyframes": [["time": 0, "value": 50], ["time": 1, "value": 100]]])
+        let r = b.ok(["op": "match_loudness"])
+        #expect(abs(try level(b, loud) + 14) < 0.3 && r.data["clips"]?.array?.count == 2 && r.warnings.isEmpty)
+        // Keyframes keep their proportions.
+        let v = try b.clip(soft).prop("volume").keys.map(\.v.number)
+        #expect(v.count == 2 && abs(v[0] * 2 - v[1]) <= 1.01)
+        #expect(abs(try level(b, soft) + 14) < 0.4)
+        b.ok(["op": "match_loudness", "clip": .string(loud), "loudness": 20])
+        #expect(abs(try level(b, loud) + 20) < 0.3)
+        // Once more changes nothing any more.
+        let before = try b.clip(loud).prop("volume").value.number
+        b.ok(["op": "match_loudness", "clip": .string(loud), "loudness": -20])
+        #expect(abs(try b.clip(loud).prop("volume").value.number - before) <= 1)
+    }
+
+    /// The sound of pictures under music, and music under a voice, are as loud as somebody chose. A faint voice gets help, faint noise doesn't.
+    @Test func whatPlaysBehindStaysThere() throws {
+        let b = try Bench.trip()
+        let voice = try add(b, Self.tone("faintvoice", -38, 300), at: 0, lane: -1, spoken: true), music = try add(b, Self.tone("music", -10), at: 0, lane: -2, spoken: false)
+        let wind = try add(b, Self.tone("wind", -45, 200), at: 10, lane: -1, spoken: false)
+        let r = b.ok(["op": "match_loudness"])
+        #expect(r.data["left"]?.strings == [music] && r.data["lifted"]?.strings == [voice] && r.data["faint"]?.strings == [wind])
+        #expect(try b.clip(voice).effects.map(\.type) == ["voiceBoost"] && b.clip(wind).props["volume"] == nil && b.clip(music).props["volume"] == nil)
+        #expect(abs(try level(b, voice) + 14) < 1)
+        // Asked for by itself, it gets as loud as it goes.
+        let alone = b.ok(["op": "match_loudness", "clip": .string(wind)])
+        #expect(try b.clip(wind).prop("volume").value.number == 400 && alone.message.contains("nearly") && alone.data["short"]?.strings == [wind])
+        // Music that makes room by itself is made as loud as the voice.
+        b.ok(["op": "duck_music"])
+        #expect(b.ok(["op": "match_loudness"]).data["left"]?.strings == [])
+    }
+
+    @Test func musicGoesDownAsFarAsTheVoiceNeedsIt() throws {
+        for (voice, down) in [(-20.0, 24.0), (-30, 34), (-6, 10)] {
+            let b = try Bench.trip()
+            let v = try add(b, Self.tone("voice\(Int(-voice))", voice, 1000), at: 0, lane: -1, spoken: true), other = try add(b, Self.tone("crowd", -20, 500), at: 0, lane: -3, spoken: false)
+            let m = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -2, spoken: false)
+            let r = b.ok(["op": "duck_music", "clip": .string(m)]), e = try #require(try b.clip(m).effects.first)
+            #expect(r.data["over"]?.strings == [v] && e.type == "ducking" && e.params["by"] == nil, "it makes room for who speaks, not for \(other)")
+            #expect(abs((e.params["amount"]?.value.number ?? 0) - down) <= 1, "\(voice): \(e.params["amount"]?.value.number ?? 0)")
+            // Once more with a number: still one effect.
+            b.ok(["op": "duck_music", "clip": .string(m), "amount": 9, "under": .string("lane -3")])
+            let again = try b.clip(m).effects
+            #expect(again.count == 1 && again[0].params["amount"]?.value.number == 9 && again[0].params["by"]?.value == .text("lane -3"))
+        }
+        let b = try Bench.trip()
+        b.no(["op": "duck_music"], "nothing can be heard")
+        _ = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -2, spoken: false)
+        #expect(b.ok(["op": "duck_music"]).warnings.contains { $0.contains("Nobody speaks") })
+    }
+
+    @Test func musicEndsWithThePicture() throws {
+        let b = try Bench.colors()
+        let id = try add(b, Material.song, at: 1, lane: -1, duration: 20, spoken: false)
+        let fix = try #require(b.ok(["op": "check"]).data["items"]?.array?.compactMap { $0["fix"] }.first { $0["op"] == "end_with_picture" })
+        b.ok(fix)
+        let k = try b.clip(id)
+        #expect(abs(k.end - 10) < 1e-6 && k.prop("fadeOut").value.number == 2 && k.sourceIn == 0)
+        #expect(b.ok(["op": "end_with_picture"]).message.contains("nothing to do"))
+        #expect(!b.ok(["op": "check"]).message.contains("black at the end"))
+    }
+
+    /// Too loud, too soft, words that get lost: each with a command that puts it right.
+    @Test func checkListens() throws {
+        let b = try Bench.trip()
+        let id = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -1, spoken: false)
+        b.ok(["op": "set", "clip": .string(id), "volume": 400])
+        func fix(_ words: String) throws -> JSON { let i = b.ok(["op": "check"]).data["items"]?.array ?? []; return try #require(i.first { $0["text"]?.text?.contains(words) ?? false }?["fix"], "\(words): \(i.map { $0["text"]?.text ?? "" })") }
+        b.ok(try fix("pressed flat"))
+        #expect(abs(try level(b, id) + 14) < 0.5)
+        b.ok(["op": "set", "clip": .string(id), "volume": 10])
+        b.ok(try fix("is soft"))
+        #expect(abs(try level(b, id) + 14) < 0.5)
+        _ = try add(b, Self.tone("voice20", -20, 1000), at: 0, lane: -2, spoken: true)
+        b.ok(try fix("words get lost"))
+        #expect(try b.clip(id).effects.map(\.type) == ["ducking"] && !(b.ok(["op": "check"]).message.contains("lost")))
+    }
+
+    /// On sound, words mean something to hear, and names of presets are those presets.
+    @Test func soundEffectsByTheNamesPeopleUse() throws {
+        let b = try Bench.trip(), id = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -1, spoken: false), film = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clips[0]
+        for (word, type, preset) in [("chipmunk", "pitch", "Chipmunk"), ("Underwater", "muffled", "Underwater"), ("deep voice", "pitch", "Deep"), ("remove noise", "voiceIsolation", nil), ("bass boost", "equalizer", "Bass Boost"), ("slowed + reverb", "reverb", "Slowed + Reverb"), ("walkie talkie", "telephone", "Walkie-Talkie"), ("echo", "echo", nil)] {
+            let r = b.ok(["op": "add_effect", "clip": .string(id), "effect": .string(word)]), e = try #require(try b.clip(id).effects.last), d = try #require(EffectRegistry.shared[type])
+            #expect(e.type == type, "\(word): \(r.message)")
+            guard let preset else { continue }
+            let want = try #require(d.presets.first { $0.name == preset }).values.filter { d.param($0.key)?.def != $0.value }
+            #expect(r.message.contains("“\(preset)”") && e.params.mapValues(\.value) == want, "\(word)")
+        }
+        // On a picture the same word is something to see; what only sounds have is found there as well.
+        for (word, type) in [("Underwater", "underwater"), ("remove noise", "reduceNoise"), ("bass boost", "equalizer")] {
+            b.ok(["op": "add_effect", "clip": .string(film), "effect": .string(word)])
+            #expect(try b.clip(film).effects.last?.type == type, "\(word)")
+        }
+    }
+
+    /// Beats show wherever the song plays, also inside groups, and new ones take the place of old ones.
+    @Test func beatsAreMarkedOnceAndEverywhere() throws {
+        let b = try Bench.colors(), id = try add(b, Material.song, at: 0, lane: -1, duration: 10, spoken: false)
+        b.ok(["op": "add_markers", "at": 3.1, "name": "Mine"])
+        b.ok(["op": "analyze_media", "media": "song", "markers": true])
+        func beats() throws -> [Double] { try b.comp.markers.filter { $0.kind == .beat }.map(\.t) }
+        let first = try beats()
+        #expect(first.count == 20 && zip(first, first.dropFirst()).allSatisfy { abs($1 - $0 - 0.5) < 0.04 })
+        b.ok(["op": "analyze_media", "media": "song", "markers": true, "bpm": 60])
+        #expect(try beats().count == 10 && b.comp.markers.contains { $0.name == "Mine" })
+        // Half as fast in a group: the beats are twice as far apart outside, and as they were inside.
+        b.ok(["op": "group_clips", "clips": .array([.string(id)])])
+        let group = try #require(try b.comp.clips.first { $0.kind == .comp })
+        b.ok(["op": "set", "clip": .string(group.id), "speed": 50])
+        b.ok(["op": "analyze_media", "media": "song", "markers": true, "bpm": 120])
+        let out = try beats(), inside = try #require(try b.project.comp(group.comp)).markers.filter { $0.kind == .beat }.map(\.t)
+        #expect(inside.count == 20 && out.count >= 19 && zip(out, out.dropFirst()).allSatisfy { abs($1 - $0 - 1) < 0.04 }, "\(out)")
+    }
+
+    /// The sound that is taken off a video keeps what was done to it.
+    @Test func detachedSoundTakesItsEffectsAlong() throws {
+        let b = try Bench.trip(), film = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clips[0]
+        for e in ["glow", "echo"] { b.ok(["op": "add_effect", "clip": .string(film), "effect": .string(e)]) }
+        b.ok(["op": "set", "clip": .string(film), "volume": 40])
+        let id = b.ok(["op": "detach_audio", "clip": .string(film)]).clips.last ?? ""
+        #expect(try b.clip(id).effects.map(\.type) == ["echo"] && b.clip(id).prop("volume").value.number == 40)
+        #expect(try b.clip(film).effects.map(\.type) == ["glow"] && b.clip(film).muted)
+    }
+}

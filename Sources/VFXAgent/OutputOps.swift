@@ -54,13 +54,15 @@ enum Output {
         let on = c.clips.filter { $0.contains(t) && $0.enabled && !c.lane($0.lane).hidden && $0.kind != .null && !mattes.contains($0.id) && (!solo || $0.solo || $0.kind == .audio) }.sorted { $0.lane > $1.lane }
         let pictures = on.filter { $0.kind != .audio }.map { k -> String in
             let e = Evaluator(project: p, comp: c), o = e.value(k, "opacity", at: t - k.start).number
-            let see = k.spec("opacity") != nil && o < 99 ? ", \(Int(o.rounded()))% visible" : "", fx = k.effects.filter(\.enabled).map { EffectRegistry.shared[$0.type]?.name ?? $0.type }
+            let see = k.spec("opacity") != nil && o < 99 ? ", \(Int(o.rounded()))% visible" : "", fx = k.effects.filter(\.enabled).map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.filter { $0 != k.name }
             let inside = k.matte.flatMap { m in c.clip(m.clip).map { "\(m.inverted ? " outside" : " only inside") \($0.label)" } } ?? ""
             let with = "\(inside.isEmpty ? "" : ", shown\(inside)")\(fx.isEmpty ? "" : ", with \(fx.joined(separator: " + "))")"
             if k.kind == .adjustment { return "\(k.label) changes everything below\(with)" }
             guard let b = Sizing.box(k, p, c, at: t) else { return "\(k.label) (\(k.what), not visible)" }
             let w = b.max.x - b.min.x, h = b.max.y - b.min.y, covers = b.min.x <= -c.size.x / 2 + 2 && b.max.x >= c.size.x / 2 - 2 && b.min.y <= -c.size.y / 2 + 2 && b.max.y >= c.size.y / 2 - 2
-            let place = covers ? "fills the frame" : "\(Int(w.rounded()))×\(Int(h.rounded())) px, \(spot(Vec2((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2), c.size))"
+            // Audio bars or snow are as large as the frame and hide nothing.
+            let through = covers && k.kind == .solid && k.prop("color").value.color.a <= 0.01 && !k.effects.contains { Adding.filling.contains($0.type) }
+            let place = through ? "all over the frame, and what is behind it shows through" : covers ? "fills the frame" : "\(Int(w.rounded()))×\(Int(h.rounded())) px, \(spot(Vec2((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2), c.size))"
             return "\(k.label) (\(k.what)) \(place)\(see)\(with)"
         }
         let sounds = on.filter { k in !k.muted && !c.lane(k.lane).muted && (k.kind == .audio || k.kind == .video && p.item(k.media)?.hasAudio ?? false) }
@@ -74,8 +76,8 @@ enum Output {
         return h.isEmpty && v.isEmpty ? "in the middle" : "at the \([v, h].filter { !$0.isEmpty }.joined(separator: " "))"
     }
 
-    private static func problems(_ list: [ID: String], _ c: Comp, _ call: Call) {
-        for (id, e) in list.sorted(by: { $0.key < $1.key }).prefix(6) { call.warn("\(c.clips.first { $0.id == id || $0.effects.contains { $0.id == id } }?.label ?? id): \(e)") }
+    private static func tell(_ list: [ID: String], _ c: Comp, _ call: Call) {
+        for (id, e) in list.sorted(by: { $0.key < $1.key }).prefix(6) { call.warn("\(Check.whose(id, c).name): \(e)") }
     }
 
     static func frame(_ call: Call) throws -> CommandResult {
@@ -91,9 +93,10 @@ enum Output {
         // The width as asked, also for upright videos up to a sensible height.
         let long = c.width >= c.height ? side : min(1400, side * c.height / c.width)
         let r = try tools.frame(p, c.id, at: t, side: long, transparent: clear)
-        problems(r.problems, c, call)
-        tools.deserted(c.clips, p, c, at: t).forEach(call.warn)
-        var text = "“\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(scene(p, c, at: t))"
+        tell(r.problems, c, call)
+        tell(r.notes, c, call)
+        for k in c.clips where k.enabled && k.contains(t) { for e in k.effects where !p.missing(e, in: c).isEmpty { call.warn("\(k.label), \(Effects.waits(e, p, c).line)") } }
+        var text = "“\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(scene(p, c, at: t)) What can be made out in it: \(Media.words(Analysis.see(r.image)))."
         var data: [String: JSON] = ["time": .number(t.tidy)]
         if let path = try call.text("file") {
             let url = try file(path, "png", overwrite: true, call), full = try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear)
@@ -142,7 +145,7 @@ enum Output {
         var list = Check.structure(q)
         if !quick { list += Check.senses(q, c, call.engine.tools, progress: call.progress) }
         let bad = list.filter { $0.level == .problem }, hints = list.filter { $0.level == .hint }
-        func lines(_ l: [Check.Item]) -> String { l.prefix(20).map { "- \($0.text)" }.joined(separator: "\n") + (l.count > 20 ? "\n- and \(l.count - 20) more" : "") }
+        func lines(_ l: [Check.Item]) -> String { l.prefix(20).map { "- \($0.line)" }.joined(separator: "\n") + (l.count > 20 ? "\n- and \(l.count - 20) more" : "") }
         let head = bad.isEmpty ? "No problems found in “\(p.name)” (\(Show.time(c.duration)), \(Read.count(c.clips.count, "clip")))\(quick ? ", without drawing it" : "")." : "\(Read.count(bad.count, "problem")) in “\(p.name)”:\n\(lines(bad))"
         return CommandResult(head + (hints.isEmpty ? "" : "\nWorth a look:\n\(lines(hints))"), project: p.id, data: ["problems": .num(bad.count), "items": .array(list.prefix(40).map(\.json))])
     }

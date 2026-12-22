@@ -82,6 +82,8 @@ final class AppModel {
     @ObservationIgnored var grouped: (revision: Int, comp: ID, keys: Set<KeyRef>, list: [(prop: PropRef, indexes: [Int])])?
     var transition: TransitionRef?
     var marker: ID?
+    /// The edge that was clicked or dragged last: “,” and “.” move it on by frames.
+    var edge: ClipEdge?
     /// The effect and the mask being worked on, within the lead clip.
     var effect: ID?
     var mask: ID?
@@ -161,7 +163,7 @@ final class AppModel {
         forget()
         project = p
         revision += 1
-        ChimeraFX.prepare(p)
+        ChimeraFX.prepare(p, at: player.time)
         player.seek(0)
         timeline.fit(0, max(10, comp.duration))
         Saved.set("lastProject", p.id)
@@ -447,7 +449,7 @@ final class AppModel {
         p.counter = max(p.counter, project?.counter ?? 0)
         project = p
         revision += 1
-        ChimeraFX.prepare(p)
+        ChimeraFX.prepare(p, at: player.time)
         prune()
         saveSoon()
         player.refresh()
@@ -551,7 +553,7 @@ final class AppModel {
         } else { change(\.selection, [id]); change(\.lead, id) }
     }
     /// Of everything but clips.
-    private func letGo() { change(\.transition, nil); change(\.marker, nil); change(\.keys, []); change(\.effect, nil); change(\.mask, nil) }
+    private func letGo() { change(\.edge, nil); change(\.transition, nil); change(\.marker, nil); change(\.keys, []); change(\.effect, nil); change(\.mask, nil) }
 
     func select(_ ids: Set<ID>, lead l: ID? = nil) {
         leaving()
