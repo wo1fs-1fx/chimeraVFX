@@ -107,7 +107,7 @@ private struct AgentStrip: View {
             HStack(spacing: 10) {
                 AgentNode(state: a.lamp, pitch: 5, last: a.last)
                 VStack(alignment: .leading, spacing: 1.5) {
-                    Text(a.port != nil ? "Agents can connect" : (a.failure != nil ? "Agents can't connect" : "Agents are switched off")).font(Theme.font(12, 580).ui).foregroundStyle(Theme.text.ui)
+                    Text(a.port != nil ? "Agents can connect" : (a.failure != nil ? "Agents can’t connect" : "Agents are switched off")).font(Theme.font(12, 580).ui).foregroundStyle(Theme.text.ui)
                     Text(a.port != nil ? "Claude Code, scripts and local models" : (a.failure != nil ? "Something is in the way" : "Nothing can reach this app")).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui)
                 }
                 Spacer(minLength: 4)
