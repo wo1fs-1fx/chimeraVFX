@@ -134,6 +134,8 @@ final class CurveState {
             guard let r = front, !locked(r), let k = model.comp.clip(r.clip), let t = track(r), let i = t.prop.segment(at: model.player.calm - k.start) else { return [] }
             return [Move(prop: r, index: i)]
         }
+        // Asked for once: with thousands of keyframes it takes a moment.
+        let front = front
         return model.keyGroups.flatMap { g -> [Move] in
             guard !locked(g.prop), let n = track(g.prop)?.prop.keys.count, n > 1 else { return [] }
             return AppModel.moves(g.indexes, of: n).map { Move(prop: g.prop, index: $0) }

@@ -335,8 +335,11 @@ public extension Prop {
 public extension Prop {
     /// The index of the keyframe at a time (within `tolerance` seconds).
     func keyIndex(at t: Double, tolerance: Double = 0.001) -> Int? {
-        guard let i = keys.indices.min(by: { abs(keys[$0].t - t) < abs(keys[$1].t - t) }), abs(keys[i].t - t) <= tolerance else { return nil }
-        return i
+        // They are in order: halving finds the place among thousands at once.
+        var lo = 0, hi = keys.count
+        while lo < hi { let m = (lo + hi) / 2; if keys[m].t < t { lo = m + 1 } else { hi = m } }
+        if lo > 0, lo == keys.count || t - keys[lo - 1].t <= keys[lo].t - t { lo -= 1 }
+        return lo < keys.count && abs(keys[lo].t - t) <= tolerance ? lo : nil
     }
 
     /// Adds a keyframe, or changes the value of the one that is there. A new one between two
