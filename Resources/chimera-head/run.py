@@ -842,12 +842,26 @@ def tool_path():
 class Tool:
     """chimeravfx with a home folder of its own."""
 
+    # What it says when another program stopped the graphics processor or the encoder. That passes.
+    GAVE_UP = re.compile(r"graphics processor|video memory|encoder gave up|couldn't be (?:written|encoded|finished|started)")
+
     def __init__(self, cache, work):
         self.path, self.home, self.work, self.process = tool_path(), os.path.join(cache, "home"), work, None
+        self.attached = None     # the name of the attached picture's file
         os.makedirs(self.home, exist_ok=True)
 
     def run(self, ops, low, high, message):
-        """Runs commands as one step and gives back its answer. Its progress is the part from `low` to `high` of ours."""
+        """Runs commands as one step and gives back the answer. Its progress is the part from `low` to `high` of ours."""
+        j = self.answer(ops, low, high, message)
+        if not j.get("ok") and self.GAVE_UP.search(str(j.get("message"))):
+            # Once more. When it came as far as the video, all else is saved.
+            j = self.answer([o for o in ops if o["op"] == "export_video"] if j.get("exports") else ops, low, high, message)
+        if not j.get("ok"):
+            text = str(j.get("message") or "")
+            raise JobError(plain_error(text, self.attached), retryable=bool(self.GAVE_UP.search(text)))
+        return j
+
+    def answer(self, ops, low, high, message):
         with open(os.path.join(self.work, "ops.json"), "w", encoding="utf-8") as f:
             json.dump(ops, f, ensure_ascii=False)
         note("ops " + json.dumps(ops, ensure_ascii=False)[:6000])
@@ -888,8 +902,6 @@ class Tool:
             note("no answer: " + " ".join(errors)[-1500:])
             raise JobError("chimeraVFX gave up in the middle of it. Try again; if it happens again, last-job.log in this Head's cache says more.", retryable=True)
         note("answer " + str(j.get("message"))[:3000] + " " + " / ".join(j.get("warnings") or [])[:2000])
-        if not j.get("ok"):
-            raise JobError(plain_error(str(j.get("message") or "")), 1)
         return j
 
     def stop(self):
@@ -903,9 +915,9 @@ class Tool:
                 p.wait()
 
 
-def plain_error(text):
+def plain_error(text, attached=None):
     """An error of the tool without what only a program needs."""
-    if re.search(r"“[0-9a-f]{24}\.\w+” can't be read", text):
+    if attached and "“%s” can't be read" % attached in text:
         return "The attached picture can't be read: it is damaged or incomplete. Attach it again, or another one."
     text = re.sub(r"^.*Export \w+ \(“[^”]*”\) failed: ", "", text.strip(), flags=re.S)
     return "chimeraVFX couldn't do it: " + re.sub(r"^Step \d+ \(\w+\) failed: ", "", text).split("\n")[0][:400]
@@ -1691,6 +1703,7 @@ def work_on(request, attachment, out, cache, work):
     progress(0.02, "Reading what you want")
     tool, history, library = Tool(cache, work), History(cache), Library(media_folders())
     picture = save_picture(attachment, cache) if isinstance(attachment, dict) and (attachment.get("data_base64") or attachment.get("name")) else None
+    tool.attached = picture and os.path.basename(picture["path"])
     ask = lambda ops: tool.run(ops, 0.04, 0.08, "Looking up looks and titles")["data"]["steps"]
     plan, base, wish = make_plan(request, picture, library, history, ask)
     for c in plan.get("clips") or []:
