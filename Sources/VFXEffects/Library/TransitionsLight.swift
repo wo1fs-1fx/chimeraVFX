@@ -59,7 +59,7 @@ enum TransitionsLight {
           float2 d = float2(cos(p.angle), sin(p.angle)), q = (fx.pos - fx.size * 0.5) / p.size, push = drift(q * 0.9 + float(p.seed) * 3.7, fx.time * 0.8);
           // Large patches with finer, licking edges; the side it comes from is ahead.
           float ahead = dot((fx.uv - 0.5) * fx.size, d) / dot(abs(d), fx.size), big = fbm(q + push * 0.6 + float2(fx.time * 0.5, float(p.seed) * 7.3), 3), fine = fbm(q * 3.2 + push * 1.8 - float2(fx.time * 1.6, 4.0), 3);
-          float jump = p.flicker * (hash11(floor(fx.time * 24.0) + float(p.seed) * 11.0) - 0.5) * 0.7 * env, hot = env * 2.0 - 1.0 + jump + (big - 0.5) * 2.6 + (fine - 0.5) * 0.7 + ahead * 1.3 * (1.0 - env) + (p.heat - 1.0) * env;
+          float jump = p.flicker * (hash11(floor(fx.time * 24.0) + float(p.seed) * 11.0) - 0.5) * 0.7 * env, hot = env * 2.0 - 1.0 + jump + (big - 0.5) * 2.6 + (fine - 0.5) * 0.7 + ahead * 2.6 * (1.0 - env) + (p.heat - 1.0) * env;
           // From nothing through a deep glow and the color itself to white.
           float3 mid = toLinear(p.color.rgb), deep = mid * mid * 0.4 + mid * 0.04, gold = pow(max(mid, 1e-3), float3(0.3)) * 1.5;
           float3 glow = mix(float3(0.0), deep, smoothstep(-0.5, 0.0, hot)); glow = mix(glow, mid * 1.2, smoothstep(-0.05, 0.4, hot)); glow = mix(glow, gold, smoothstep(0.35, 0.95, hot)); glow = mix(glow, float3(2.6), smoothstep(0.85, 1.7, hot));

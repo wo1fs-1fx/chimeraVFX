@@ -57,7 +57,7 @@ enum TransitionsY2K {
         static float notched(P p) { return mix(0.48, 0.72, clamp((float(p.points) - 5.0) / 6.0, 0.0, 1.0)); }
         static float depth(FX fx, P p, float2 pos, float e, float full) {
           float size = mix(-p.border / fx.size.y - 0.003, full, pow(e, 1.5)), s = max(size, 1e-3), sector = TAU / float(p.points);
-          float2 q = turn(pos / fx.size.y - p.center * float2(fx.aspect, 1.0) + 1e-6, p.turn * (1.0 - e)); float a = abs(fract(atan2(q.x, -q.y) / sector + 0.5) - 0.5) * sector;
+          float2 q = turn(pos / fx.size.y - p.center * float2(fx.aspect, 1.0) + 1e-6, p.turn * (1.0 - e)); float a = abs(fract(clockAngle(q) / sector + 0.5) - 0.5) * sector;
           // The nearest edge runs from a tip to the notch beside it.
           float2 tip = float2(0.0, s), w = length(q) * float2(sin(a), cos(a)) - tip, side = float2(sin(sector * 0.5), cos(sector * 0.5)) * notched(p) * s - tip;
           return ((w.x * side.y - w.y * side.x > 0.0 ? 1.0 : -1.0) * length(w - side * clamp(dot(w, side) / dot(side, side), 0.0, 1.0)) + min(size, 0.0)) * fx.size.y;
@@ -339,12 +339,12 @@ enum TransitionsY2K {
         presets: [EffectPreset("Slide Show", ["flash": 0, "slide": 0, "size": 10]), EffectPreset("Digital Rain", ["way": "upright", "length": 16, "sweep": 65, "color": "#38FF6A", "flash": 160, "size": 14, "slide": 40]), EffectPreset("Wide Bars", ["size": 90, "slide": 120, "flash": 30]), EffectPreset("Comb", ["way": "upright", "size": 40, "slide": 100, "sweep": 50, "flash": 0])],
         shader: kit + """
         float4 effect(FX fx, P p) {
-          bool level = p.way == 0; float2 s = level ? fx.size : fx.size.yx, q = level ? fx.pos : fx.pos.yx; float wide = max(1.0, round(p.size)), bar = floor(q.y / wide), h = hash12(float2(bar, float(p.seed) * 1.7)), len = p.length < 0.995 ? max(p.length * s.x, 4.0) : 1e6;
+          bool level = p.way == 0; float2 s = level ? fx.size : fx.size.yx, q = level ? fx.pos : fx.pos.yx; float wide = max(1.0, p.size), bar = floor(q.y / wide), h = hash12(float2(bar, float(p.seed) * 1.7)), len = p.length < 0.995 ? max(p.length * s.x, 4.0) : 1e6;
           // q.x runs along the bars. Pieces start anywhere on their line.
           float piece = floor(q.x / len + h * 7.0), mid = len < 1e5 ? clamp((piece + 0.5 - h * 7.0) * len / s.x, 0.0, 1.0) : (bar + 0.5) * wide / s.y, order = mix(hash12(float2(bar, piece) + float(p.seed) * 3.1), clamp(mid, 0.0, 1.0) * 0.85 + 0.15 * h, p.sweep);
           const float arrive = 0.22; float k = clamp((within(fx) * (1.0 + arrive) - order) / arrive, 0.0, 1.0), rest = (1.0 - k) * (1.0 - k); if (k <= 0.0) return fx.from(fx.uv); if (k >= 1.0) return fx.to(fx.uv);
           // Every bar comes from its own side and is bright at first.
-          float2 off = float2((hash12(float2(bar, 9.0)) < 0.5 ? -1.0 : 1.0) * rest * p.slide * 0.35, 0.0) * (level ? 1.0 : s.x / s.x); if (!level) off = off.yx; float2 uv = fx.uv + off; float4 b = fx.to(uv, 2) * max(fx.inside(uv), filled(fx).y), c = mix(fx.from(fx.uv), b, smoothstep(0.0, 0.25, k));
+          float2 off = float2((hash12(float2(bar, 9.0)) < 0.5 ? -1.0 : 1.0) * rest * p.slide * 0.35, 0.0); if (!level) off = off.yx; float2 uv = fx.uv + off; float4 b = fx.to(uv, 2) * max(fx.inside(uv), filled(fx).y), c = mix(fx.from(fx.uv), b, smoothstep(0.0, 0.25, k));
           float light = p.flash * rest * smoothstep(0.0, 0.12, k); c.rgb = mix(c.rgb, p.color.rgb * c.a, min(light * 0.55, 1.0)) + p.color.rgb * c.a * light * 0.35; return c;
         }
         """)

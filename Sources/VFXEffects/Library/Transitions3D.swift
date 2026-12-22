@@ -270,14 +270,16 @@ enum Transitions3D {
           float4 v = next ? fx.to(m.xy * 0.5 + 0.5) : fx.from(m.xy * 0.5 + 0.5); v.rgb *= 1.0 - p.shade * (a > 0.0 ? 0.55 : -0.9) * sin(a); return v;
         }
         float4 effect(FX fx, P p) {
-          float2 full = filled(fx); bool in_ = p.move == 0; float eye = eyeAt(p.perspective), open = shutter(fx, p.blur); float4 sum = 0.0; const float wide = PI * 0.52;
+          float2 full = filled(fx); bool in_ = p.move == 0; float eye = eyeAt(p.perspective), open = shutter(fx, p.blur); float4 sum = 0.0;
+          // Turned further than this the picture is outside the viewer's frame: the line of sight along the hinge lies in it.
+          float wide = atan2(eye, p.hinge > 1 ? fx.aspect * 0.5 : 0.5) + 0.02;
           // A title doesn't hide what is behind it, so that has to swing as well.
           bool leaves = !in_ || full.y < 0.5, comes = in_ || full.x < 0.5;
           const int N = 16;
           for (int i = 0; i < N; i++) {
             float3 o = sampleAt(fx, i, N, open); float t = clamp(fx.progress + o.x, 0.0, 1.0); float2 q = fx.centered() + o.yz;
-            // On the way in it is a pendulum that loses its strength, on the way out it picks up speed.
-            float a = leaves ? wide * t * (0.3 + 0.7 * t) : 0.0, b = comes ? wide * pow(1.0 - t, 1.7) * cos(t * PI * (0.5 + float(p.swings))) : 0.0;
+            // On the way in it is a pendulum that starts from rest and loses its strength; wide swings take longer than small ones. On the way out it picks up speed.
+            float a = leaves ? wide * t * (0.3 + 0.7 * t) : 0.0, b = comes ? wide * pow(1.0 - pow(t, 1.5), 2.0) * cos(pow(t, 1.6) * PI * (0.5 + float(p.swings))) : 0.0;
             float4 u = leaves ? hung(fx, p, a, q, eye, false) : fx.from(fx.uv), v = comes ? hung(fx, p, b, q, eye, true) : fx.to(fx.uv);
             // The one that hangs in front throws its shadow on a picture behind it.
             float near = 1.0 - abs(in_ ? b : a) / wide, reach_ = p.hinge > 1 ? fx.uv.x : fx.uv.y; if (p.hinge % 2 == 1) reach_ = 1.0 - reach_;
@@ -446,10 +448,10 @@ enum Transitions3D {
             .choice("order", "Order", "sweep", [("sweep", "Across the picture"), ("middle", "From the middle"), ("random", "Random"), ("rows", "Row by row")], "Which tiles go first"),
             .angle("angle", "Direction", 25, "Which way the wave of turning tiles goes").when("order", "sweep"),
             .percent("stagger", "One by one", 220, 0...800, "0 turns all tiles together"),
-            shade(65), .percent("shine", "Shine", 60, 0...200, "Each tile flashes as it turns"),
+            shade(50), .percent("shine", "Shine", 60, 0...200, "Each tile flashes as it turns"),
             TransitionKit.motionBlur(), TransitionKit.backdrop(),
         ],
-        presets: [EffectPreset("Small Sparkle", ["size": 72, "order": "random", "shine": 130, "stagger": 300]), EffectPreset("From the Middle", ["order": "middle", "axis": "over"]), EffectPreset("Row by Row", ["order": "rows", "size": 120, "stagger": 500]), EffectPreset("Six Big Tiles", ["size": 540, "stagger": 40, "axis": "mixed"])],
+        presets: [EffectPreset("Small Sparkle", ["size": 72, "order": "random", "shine": 130, "stagger": 300]), EffectPreset("From the Middle", ["order": "middle", "axis": "over"]), EffectPreset("Row by Row", ["order": "rows", "size": 120, "stagger": 500]), EffectPreset("Six Big Tiles", ["size": 640, "stagger": 40, "axis": "mixed"])],
         shader: space + """
         float4 effect(FX fx, P p) {
           float2 full = filled(fx), grid = max(float2(1.0), round(fx.size / p.size)), size = fx.size / grid, id = clamp(floor(fx.uv * grid), 0.0, grid - 1.0), mid = (id + 0.5) / grid, d = float2(cos(p.angle), sin(p.angle));
@@ -458,9 +460,9 @@ enum Transitions3D {
           bool flat_ = p.axis == 0 || (p.axis == 2 && hash12(id + 3.0) < 0.5); float2 box = size / size.y * 0.5, q0 = (fx.uv * grid - id - 0.5) * box * 2.0; const float eye = 2.4; float4 sum = 0.0, back = room(fx, p.backdrop, full);
           const int N = 14;
           for (int i = 0; i < N; i++) {
-            float3 o = sampleAt(fx, i, N, open); float u = clamp(t + o.x, 0.0, 1.0), a = PI * easeInOut(u), s = sin(a), c = cos(a); float2 q = q0 + o.yz * fx.size.y / size.y;
-            // Turning, the near edge would leave the tile's place, so the tile steps back by as much.
-            Card k; k.at = float3(0.0, 0.0, (flat_ ? box.x : 0.5) * s * 1.05); k.right = flat_ ? float3(c, 0.0, s) * box.x : float3(box.x, 0.0, 0.0); k.down = flat_ ? float3(0.0, 0.5, 0.0) : float3(0.0, c, s) * 0.5;
+            float3 o = sampleAt(fx, i, N, open); float u = clamp(t + o.x, 0.0, 1.0), a = PI * accent(u, 1.9), s = sin(a), c = cos(a); float2 q = q0 + o.yz * fx.size.y / size.y;
+            // Turning, the near edge would leave the tile's place, so the tile steps back a little.
+            Card k; k.at = float3(0.0, 0.0, (flat_ ? box.x : 0.5) * s * 0.6); k.right = flat_ ? float3(c, 0.0, s) * box.x : float3(box.x, 0.0, 0.0); k.down = flat_ ? float3(0.0, 0.5, 0.0) : float3(0.0, c, s) * 0.5;
             float4 h = meet(k, q, eye); if (!on(h)) { sum += back; continue; }
             float2 at = h.w > 0.0 ? h.xy : h.xy * (flat_ ? float2(-1.0, 1.0) : float2(1.0, -1.0)), uv = (id + clamp(at * 0.5 + 0.5, 0.0, 1.0)) / grid; float4 v = h.w > 0.0 ? fx.from(uv) : fx.to(uv);
             v.rgb *= mix(1.0, 0.25 + 0.75 * abs(c), p.shade); v.rgb += v.a * p.shine * 0.75 * exp(-pow((u - 0.68 - 0.08 * at.y) * 9.0, 2.0)) * s; sum += over(v, back);

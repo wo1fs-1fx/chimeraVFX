@@ -164,7 +164,7 @@ enum TransitionEffects {
         shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), sector = TAU / float(p.hands); float2 q = (fx.uv - p.center) * fx.size; float r = max(length(q), 0.5);
-          float a = (atan2(q.x, -q.y) - p.angle) * (p.reverse ? -1.0 : 1.0); a -= floor(a / sector) * sector;
+          float a = (clockAngle(q) - p.angle) * (p.reverse ? -1.0 : 1.0); a -= floor(a / sector) * sector;
           float soft = max(p.softness * sector * 0.5, 0.6 / r), hand = mix(-soft, sector + soft, t);
           // Where a sector starts, the end of the one before is next to it: mix the two over one pixel.
           float b = a < sector * 0.5 ? sector : 0.0, seam = clamp(0.5 + min(a, sector - a) * r, 0.5, 1.0);
@@ -189,7 +189,7 @@ enum TransitionEffects {
         float2 u = float2(abs(q.x), -q.y) / r; float side = 0.6 / max(u.x - u.y, 1e-6), b = dot(float2(-0.25, -0.15), u);
         return r / (u.x > u.y && side * u.x <= 0.5 ? side : sqrt(b * b + 0.04) - b);
       }
-      float sector = TAU / float(n), a = abs(fract(atan2(q.x, -q.y) / sector + 0.5) - 0.5) * sector;
+      float sector = TAU / float(n), a = abs(fract(clockAngle(q) / sector + 0.5) - 0.5) * sector;
       if (shape == 5) return r * cos(sector * 0.5 - a) / cos(sector * 0.5);
       // The edge runs from a tip (at 1) to the notch beside it.
       float2 tip = float2(0.0, 1.0), e = float2(sin(sector * 0.5), cos(sector * 0.5)) * notch - tip, u = float2(sin(a), cos(a));

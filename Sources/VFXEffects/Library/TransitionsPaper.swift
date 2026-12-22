@@ -113,20 +113,21 @@ enum TransitionsPaper {
         shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx); if (t <= 0.0) return fx.from(fx.uv); if (t >= 1.0) return fx.to(fx.uv);
-          float2 pos = fx.pos - fx.size * 0.5, n = pos / p.size + float(p.seed) * 3.3, d = float2(cos(p.angle), sin(p.angle)); float base, long_;
+          // Small holes have a thin scorched rim, or all of the picture would be brown at once.
+          float rim = min(p.scorch, p.size * 0.2); float2 pos = fx.pos - fx.size * 0.5, n = pos / p.size + float(p.seed) * 3.3, d = float2(cos(p.angle), sin(p.angle)); float base, long_;
           if (p.start == 0) { float2 c = (p.center - 0.5) * fx.size; long_ = length(abs(c) + fx.size * 0.5); base = length(pos - c) / long_; }
           else if (p.start == 1) { long_ = min(fx.size.x, fx.size.y) * 0.5; float2 in_ = min(fx.pos, fx.size - fx.pos); base = min(in_.x, in_.y) / long_; }
           else { long_ = dot(abs(d), fx.size); base = 0.5 - dot(pos, d) / long_; }
           // When each place burns, 0 to 1: the way from the start, and noise with a crumbly edge.
           float2 push = bend(n * 1.3) * 0.35; float noise = clamp((fbm(n * 1.5 + push, 5) - 0.24) / 0.52, 0.0, 1.0), crumbs = fbm(fx.pos / fx.px / 15.0 + float(p.seed), 3) - 0.5;
-          float when_ = mix(base, noise, 0.15 + 0.85 * p.rough), steep = mix(1.0 / long_, 2.6 / p.size, 0.15 + 0.85 * p.rough), room = p.scorch * steep * 1.5; float far = (when_ - mix(-room, 1.0 + room, t)) / steep + crumbs * min(p.scorch, 60.0 * fx.px) * 0.5;
+          float when_ = mix(base, noise, 0.15 + 0.85 * p.rough), steep = mix(1.0 / long_, 2.6 / p.size, 0.15 + 0.85 * p.rough), room = rim * steep * 1.5; float far = (when_ - mix(-room, 1.0 + room, t)) / steep + crumbs * min(rim, 60.0 * fx.px) * 0.5;
           // far: pixels to the fire. Scorched brown, then black, then glowing, then gone.
           float calm = smoothstep(0.0, 0.06, t) * smoothstep(1.0, 0.94, t); float4 a = fx.from(fx.uv), b = fx.to(fx.uv);
-          a.rgb *= mix(float3(1.0), float3(0.62, 0.40, 0.22), smoothstep(p.scorch * 2.4, p.scorch * 0.7, far) * calm) * mix(1.0, 0.03, smoothstep(p.scorch * 1.05, p.scorch * 0.12, far) * calm);
+          a.rgb *= mix(float3(1.0), float3(0.62, 0.40, 0.22), smoothstep(rim * 2.4, rim * 0.7, far) * calm) * mix(1.0, 0.03, smoothstep(rim * 1.05, rim * 0.12, far) * calm);
           b.rgb *= 1.0 - 0.55 * exp(min(far, 0.0) / (34.0 * fx.px)) * calm;
           float gone = clamp(0.5 - far, 0.0, 1.0); float4 c = mix(a, b, gone);
-          float beat = 0.65 + 0.7 * vnoise(float3(fx.pos / fx.px / 38.0, fx.time * 7.0)), thin = max(p.scorch * 0.10, 1.2 * fx.px), hot = exp(-pow(far / thin, 2.0)) + 0.45 * exp(-abs(far) / (thin * 2.6)), veins = pow(1.0 - abs(crumbs) * 2.0, 12.0) * smoothstep(p.scorch, p.scorch * 0.2, far) * step(0.0, far) * 0.55;
-          float3 mid = p.color.rgb, fire = mid * hot * 1.1 + mix(mid, float3(1.0, 0.93, 0.7), 0.7) * pow(hot, 3.0) * 0.8 + mid * veins, haze = mid * 0.22 * exp(-abs(far) / (p.scorch * 1.6)) * (0.3 + 0.7 * gone);
+          float beat = 0.65 + 0.7 * vnoise(float3(fx.pos / fx.px / 38.0, fx.time * 7.0)), thin = max(rim * 0.10, 1.2 * fx.px), hot = exp(-pow(far / thin, 2.0)) + 0.45 * exp(-abs(far) / (thin * 2.6)), veins = pow(1.0 - abs(crumbs) * 2.0, 12.0) * smoothstep(rim, rim * 0.2, far) * step(0.0, far) * 0.55;
+          float3 mid = p.color.rgb, fire = mid * hot * 1.1 + mix(mid, float3(1.0, 0.93, 0.7), 0.7) * pow(hot, 3.0) * 0.8 + mid * veins, haze = mid * 0.22 * exp(-abs(far) / (rim * 1.6)) * (0.3 + 0.7 * gone);
           // Sparks rise from the fire.
           float2 s = fx.pos / fx.px / 74.0 + float2(sin(fx.time * 3.0 + fx.pos.y / fx.px / 90.0) * 0.25, fx.time * 5.5), id = floor(s); float3 h = hash32(id + float(p.seed)); float spark = smoothstep(0.075 * h.z, 0.0, length(fract(s) - 0.25 - 0.5 * h.xy)) * step(0.72, h.z) * smoothstep(190.0 * fx.px, 20.0 * fx.px, abs(far));
           c.rgb += ((fire * a.a + haze * c.a) * beat * p.glow + mix(mid, float3(1.0), 0.4) * spark * 1.6 * min(p.glow, 1.5) * a.a) * calm; return c;
@@ -193,9 +194,9 @@ enum TransitionsPaper {
         ],
         presets: [EffectPreset("Plain", ["lead": 0, "size": 40]), EffectPreset("Pink Diamonds", ["shape": "diamond", "ink": "#FF3D8B", "size": 80]), EffectPreset("Speed Lines", ["shape": "line", "screen": 20, "ink": "#111111", "size": 60]), EffectPreset("Big Blue", ["size": 170, "ink": "#2B6CFF", "spread": 40])],
         shader: kit + """
-        // How far a dot of growth k reaches past a point (positive inside), in cells. At 1 it covers its cell and more.
+        // How far a dot of growth k reaches past a point (positive inside), in cells. At 1 it covers its cell and a little more: spare.
         static float dotAt(int shape, float2 v, float k, float spare) {
-          if (k <= 0.0) return -9.0; v /= 1.0 + spare;
+          if (k <= 0.0) return -9.0; v /= 1.0 + spare * pow(k, 8.0);
           if (shape == 0) return k * 0.73 - length(v);
           if (shape == 1) return (k * 1.03 - abs(v.x) - abs(v.y)) * 0.7071;
           if (shape == 2) return k * 0.52 - max(abs(v.x), abs(v.y));
