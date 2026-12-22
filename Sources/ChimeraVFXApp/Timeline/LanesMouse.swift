@@ -200,7 +200,8 @@ extension LanesView {
 
     /// Lights up the edge under the pointer.
     private func light() {
-        if case .edge(let id, let start) = hover, let b = scene.blocks[id] { pane.overlay.light(rect(b), atStart: start) } else { pane.overlay.light(nil) }
+        // (One with a bracket is bright already.)
+        if case .edge(let id, let start) = hover, let b = scene.blocks[id], !marked.contains(where: { $0.block === b && $0.atStart == start }) { pane.overlay.light(rect(b), atStart: start) } else { pane.overlay.light(nil) }
     }
 
     /// The pointer rests, but what is under it has changed or moved.
