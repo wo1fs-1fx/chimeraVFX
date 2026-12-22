@@ -33,7 +33,7 @@ extension TrippyEffects {
             float x = (float(i) + jitter) / float(n), k = 1.0 - p.blur * 0.55 * (1.0 - x);
             float2 s = turn(q, -turn_ * k) * exp2(-stretch * k);
             float3 w = max(1.0 - p.fringe * abs(x * 3.0 - float3(2.5, 1.5, 0.5)), 0.05);
-            float4 v = fx.src(fx.uncentered(s, p.center), 2);
+            float4 v = look(fx, fx.uncentered(s, p.center));
             c += float4(v.rgb * w, v.a / float(n)); sum += w;
           }
           return float4(c.rgb / sum, c.a);
@@ -67,7 +67,7 @@ extension TrippyEffects {
             float2 q = fx.centered() - far_ * float2(cos(a + 0.6 * sin(t * 0.7)), 0.5 * sin(a + t * 0.9));
             q = turn(q, p.sway * sin(t * 0.8 + a)) * (1.0 - 0.02 * sin(t * 0.6 + a * 2.0));
             float2 uv = fx.uncentered(q, float2(0.5)); float focus = clamp(p.blur / fx.px * 0.5, 0.0, 1.0) * (0.55 + 0.45 * sin(t * 1.1 + a));
-            float4 v = mix(fx.src(uv, 2), fx.prev(uv, 2), focus);
+            float4 v = mix(look(fx, uv), fx.prev(uv, fx.margin ? 0 : 2), focus);
             // The tints of all views add up to white.
             float3 tint = 1.0 + p.color * cos(a + TAU * float3(0.0, 1.0, 2.0) / 3.0);
             v.rgb = p.blend == 0 ? v.rgb * tint : v.rgb * min(tint, 1.0);
@@ -107,7 +107,7 @@ extension TrippyEffects {
           float2 at = fx.pos / (p.size * 9.0); float breath = sin(TAU * (fx.time * p.speed + 1.3 * vnoise(at + 7.0))) + 1.5 * p.beat * hit(fx);
           float2 slope = mix(wave * (1.0 + 0.6 * breath), shape_ * breath, p.follow);
           float2 h = height(fx, p, fx.uv); float up = mix(h.y, (h.x * 2.0 - 1.0) * breath, p.follow);
-          float4 c = fx.src(fx.uv - slope * p.amount / fx.size, 2); float3 v = plain(c);
+          float4 c = look(fx, fx.uv - slope * p.amount / fx.size); float3 v = plain(c);
           v = saturateColor(hueShift(v, p.color * 0.8 * up), 1.0 + p.color * (0.3 + 0.6 * up)) * (1.0 + p.light * (0.55 * dot(slope, float2(-0.6, -0.8)) + 0.3 * up));
           return premul(v, c.a);
         }
