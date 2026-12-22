@@ -465,20 +465,26 @@ extension AppModel {
             }
         }
         if places.count == 1 { select(transition: places[0]) }
+        // It should be seen: the playhead goes to the middle of the nearest one.
+        let now = player.time, made = Timeline.transitions(comp).filter { w in places.contains { $0.clip == w.owner && $0.atStart == w.atStart } }.map { ($0, ($0.start + $0.end) / 2) }
+        if !player.playing, !made.contains(where: { $0.0.contains(now) }), let near = made.map(\.1).min(by: { abs($0 - now) < abs($1 - now) }) { player.seek(near) }
     }
 
-    /// Where a transition goes when no place was given: the selected one, the ends of the selected clips, or the cut nearest to the playhead.
+    /// Where a transition goes when no place was given: the selected one, the cuts between the selected clips and their neighbours, or the cut
+    /// nearest to the playhead. The open ends of clips only count where there is no cut: hardly anybody wants the first picture to come out of the dark.
     var transitionPlaces: [TransitionRef] {
         if let t = transition { return [t] }
-        let s = clips.filter { $0.kind.isVisual || $0.kind == .audio }
-        if !s.isEmpty {
-            // Two neighbours: only the cut between them.
-            if s.count == 2, let a = s.min(by: { $0.start < $1.start }), let b = Timeline.neighbor(a, after: true, in: comp), s.contains(b) { return [TransitionRef(b.id, atStart: true)] }
-            return s.flatMap { k in [TransitionRef(k.id, atStart: true), Timeline.neighbor(k, after: true, in: comp).map { TransitionRef($0.id, atStart: true) } ?? TransitionRef(k.id, atStart: false)] }
+        let c = comp, some = clips.filter { $0.kind.isVisual || $0.kind == .audio }, list = some.isEmpty ? c.clips.filter { $0.kind.isVisual } : some
+        // Of two neighbours only the cut between them.
+        if some.count == 2, let a = some.min(by: { $0.start < $1.start }), let b = Timeline.neighbor(a, after: true, in: c), some.contains(b) { return [TransitionRef(b.id, atStart: true)] }
+        var places: [(t: Double, lane: Int, at: TransitionRef)] = []
+        for k in list {
+            if Timeline.neighbor(k, after: false, in: c) != nil { places.append((k.start, k.lane, TransitionRef(k.id, atStart: true))) }
+            if !some.isEmpty, let n = Timeline.neighbor(k, after: true, in: c), !some.contains(n) { places.append((k.end, k.lane, TransitionRef(n.id, atStart: true))) }
         }
-        let edges = comp.clips.filter { $0.kind.isVisual }.flatMap { k in [(k.start, TransitionRef(k.id, atStart: true)), (k.end, TransitionRef(k.id, atStart: false))] }
-        guard let n = edges.min(by: { (abs($0.0 - player.time), $0.1.atStart ? 0 : 1) < (abs($1.0 - player.time), $1.1.atStart ? 0 : 1) }) else { return [] }
-        return [n.1]
+        if places.isEmpty { places = list.flatMap { k in [(k.start, k.lane, TransitionRef(k.id, atStart: true)), (k.end, k.lane, TransitionRef(k.id, atStart: false))] } }
+        guard some.isEmpty else { return places.map(\.at) }
+        return places.min { (abs($0.t - player.time), abs($0.lane)) < (abs($1.t - player.time), abs($1.lane)) }.map { [$0.at] } ?? []
     }
 
     func removeTransition(_ r: TransitionRef) {

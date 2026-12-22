@@ -328,6 +328,6 @@ final class LibraryState {
         let b = AppModel.clipboard
         b.clearContents()
         b.setString(AgentWords.request(query.trimmingCharacters(in: .whitespaces), transition: tab == .transitions), forType: .string)
-        model.say("Copied. Paste it to your agent: what it writes shows up here")
+        model.say("Copied. Paste it to your agent: what it writes shows up here.")
     }
 }

@@ -69,18 +69,28 @@ struct ColorRow: View {
 /// Text: a big field for what a title says, a small one for the texts of effects.
 struct WordsRow: View {
     let desk: Desk
-    let columns: Columns
     let spec: ParamSpec
     let r: Reading
+    var body: some View {
+        WordsField(desk: desk, text: r.mixed ? "" : r.value.text, prompt: r.mixed ? "Different texts" : "", lines: r.ref.owner == .clip && spec.id == "text", place: "\(r.ref.owner) \(spec.id)") { s, done in
+            if !r.mixed || !s.isEmpty { desk.set(r.ref, .text(s), done) }
+        }
+    }
+}
+
+struct WordsField: View {
+    let desk: Desk
+    let text: String
+    let prompt: String
+    var lines = true
+    let place: String
+    let change: (String, Bool) -> Void
     @State private var typing = false
     @State private var handle = TextBox.Handle()
     @Environment(\.isEnabled) private var enabled
-    var place: String { "\(r.ref.owner) \(spec.id)" }
 
     var body: some View {
-        TextBox(text: r.mixed ? "" : r.value.text, prompt: r.mixed ? "Different texts" : "", lines: r.ref.owner == .clip && spec.id == "text", inset: NSSize(width: 7, height: 3.5), handle: handle, tab: { desk.ring.go(from: place, back: $0) }, focus: { typing = $0 }, giveUp: { desk.giveUp() }) { s, done in
-            if !r.mixed || !s.isEmpty { desk.set(r.ref, .text(s), done) }
-        }
+        TextBox(text: text, prompt: prompt, lines: lines, inset: NSSize(width: 7, height: 3.5), handle: handle, tab: { desk.ring.go(from: place, back: $0) }, focus: { typing = $0 }, giveUp: { desk.giveUp() }, change: change)
         .well(typing, radius: 5)
         .opacity(enabled ? 1 : 0.55)
         .modifier(RingPlace(place: place) { handle.focus() })

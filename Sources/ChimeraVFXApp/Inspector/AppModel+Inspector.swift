@@ -153,7 +153,7 @@ extension AppModel {
         let b = AppModel.clipboard
         b.clearContents()
         b.setData(d, forType: AppModel.clipType)
-        say("Copied. Select clips and choose Paste Effects")
+        say("Copied. Select clips and choose Paste Effects.")
     }
 
     /// Limits an effect to a mask of its clip, or lets it work everywhere.

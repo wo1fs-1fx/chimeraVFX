@@ -379,7 +379,7 @@ extension Desk {
                 // Keyframes stay out: a preset is a state, not a movement.
                 OwnPresets.save(EffectPreset(n, e.params.filter { !$0.value.isAnimated }.mapValues(\.value)), of: d.id)
                 self.presets += 1
-                self.model.say("Saved. You find it under Presets on every \(d.name)")
+                self.model.say("Saved. You find it under Presets on every \(d.name).")
             }
         }
     }
@@ -415,7 +415,7 @@ extension Desk {
         let b = AppModel.clipboard
         b.clearContents()
         b.setString(t, forType: .string)
-        model.say("Copied. Paste it to an agent and say what to change")
+        model.say("Copied. Paste it to an agent and say what to change.")
     }
 }
 

@@ -15,6 +15,13 @@ public struct TitleUse: Sendable {
     /// Its clips, from the lowest lane up.
     public var clips: [ID] { was.values.sorted { $0.lane == $1.lane ? $0.start < $1.start : $0.lane < $1.lane }.map(\.id) }
 
+    /// The clip that shows a field's words as they are: typed into it, the rest of the title follows. nil when only `rewrite` can change them,
+    /// because the field was left out, or its words are cut into pieces.
+    public func clip(of field: Int) -> ID? {
+        guard field < texts.count, let says = texts[field] else { return nil }
+        return was.filter { plan.fields[$0.key] == field && $0.value.says == says && $0.value.prop("text").keys.isEmpty }.values.max { $0.lane < $1.lane }?.id
+    }
+
     private let plan: Plan, comp: Comp, start: Double, duration: Double
     /// Its parts as they are in the composition, and as the design makes them from the same words.
     private let was: [String: Clip], made: [String: Clip]

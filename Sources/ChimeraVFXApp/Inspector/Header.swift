@@ -22,7 +22,7 @@ struct Header: View, Equatable {
                 if others.isEmpty {
                     NameField(clip.name, prompt: Theme.word(clip.kind)) { n in m.editClip(clip.id, "Rename Clip") { $0.name = n } }.disabled(locked)
                 } else {
-                    Text("\(all.count) Clips").font(Theme.font(13, 600).ui).foregroundStyle(Theme.text.ui).padding(.leading, 5).frame(maxWidth: .infinity, alignment: .leading).help(all.map(\.name).prefix(12).joined(separator: "\n"))
+                    Text(desk.title?.preset.name ?? "\(all.count) Clips").font(Theme.font(13, 600).ui).foregroundStyle(Theme.text.ui).padding(.leading, 5).frame(maxWidth: .infinity, alignment: .leading).help(all.map(\.name).prefix(12).joined(separator: "\n"))
                 }
                 HStack(spacing: 0) {
                     flag(\.enabled, all, "eye", "eye.slash", ("Switch Off", "Switch On"), "Switch it off: not shown and not heard (⇧⌘E)", "Switched off. Click to switch it on (⇧⌘E)", rest: true)

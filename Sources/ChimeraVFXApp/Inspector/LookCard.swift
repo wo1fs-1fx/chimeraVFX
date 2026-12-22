@@ -84,7 +84,7 @@ extension Desk {
     private func saveLook(_ json: String, _ name: String) {
         Flyout.shared.show("name look", beside: frame, at: frame, of: window.window, size: NamePanel.size, typing: true) {
             NamePanel(title: "Save This Look with Yours", name: name, used: LookStore.shared.all.filter { $0.origin == .mine }.map(\.name)) { n in
-                self.model.attempt { let l = try LookStore.shared.save(json, name: n); self.model.say("Saved “\(l.name)”. You find it in the library under Looks") }
+                self.model.attempt { let l = try LookStore.shared.save(json, name: n); self.model.say("Saved “\(l.name)”. You find it in the library under Looks.") }
             }
         }
     }

@@ -147,6 +147,8 @@ extension AppModel {
         var clips = inOnePiece(t.build(texts ?? t.fields.map(\.example), .init(comp: comp, start: start, duration: t.duration)), from: lane)
         if case .picture(let p) = place { clips = clips.map { $0.shifted(p) } }
         insertCopies(clips, name: "Add \(t.name)", linked: clips.count > 1)
+        // It comes on slowly, and at its start there would be nothing to see of it.
+        if !player.playing, let from = clips.map(\.start).min() { player.seek(from + t.duration / 2) }
     }
 
     /// The clips of a title, made for lane 1 and up, on the lowest lanes from `lane` on where they have room together.
@@ -582,8 +584,8 @@ extension Project {
 }
 
 extension Clip {
-    /// A moment that shows what it is, past a fade or a transition at its start.
-    var showing: Double { start + min(duration / 2, 1) }
+    /// A moment that shows what it is, past a fade or a transition at its start. Titles take their time to come and go.
+    var showing: Double { start + (kind == .text ? duration / 2 : min(duration / 2, 1)) }
 
     /// Everything measured in composition pixels, `k` times as large.
     mutating func rescale(_ k: Double) {
