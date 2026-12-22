@@ -182,7 +182,7 @@ public struct ParamSpec: Identifiable, Sendable {
             default: return nil
             }
         case .choice:
-            if case .number(let d) = v, Int(d) >= 0, Int(d) < options.count { return .text(options[Int(d)].id) }
+            if case .number(let d) = v, options.indices.contains(d.rounded(.towardZero).whole) { return .text(options[d.rounded(.towardZero).whole].id) }
             let k = Easing.key(v.text)
             if let o = options.first(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }) { return .text(o.id) }
             if let o = options.first(where: { !k.isEmpty && (Easing.key($0.name).hasPrefix(k) || Easing.key($0.id).hasPrefix(k)) }) { return .text(o.id) }
