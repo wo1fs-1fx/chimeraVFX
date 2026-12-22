@@ -104,9 +104,14 @@ final class TimelineState {
 /// How the viewer shows the picture.
 @MainActor @Observable
 final class ViewerState {
-    /// Rectangle, ellipse and pen draw a mask on the selected clip, or a new shape when none is selected.
+    /// Rectangle, ellipse and pen draw a new shape, or a mask on the selected clip.
     enum Tool: String { case select, rectangle, ellipse, pen, text, crop }
-    var tool = Tool.select
+    var tool = Tool.select { didSet { if tool == .select { cuts = ViewerState.usuallyCuts } } }
+    /// Drawing makes a mask on the selected clip. The tools above the picture do what was chosen there last, those of the inspector always do this.
+    private(set) var cuts = ViewerState.usuallyCuts
+    private static var usuallyCuts: Bool { Saved.bool("drawsMasks", false) }
+    func arm(_ t: Tool, cutting: Bool) { tool = t; if t != .select { cuts = cutting } }
+    func draw(masks: Bool) { cuts = masks; Saved.set("drawsMasks", masks) }
     /// Screen points per composition pixel, or nil to fit the space.
     var zoom: Double?
     /// Where the middle of the frame lies, in points from the middle of the view.
