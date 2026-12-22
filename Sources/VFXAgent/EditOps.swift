@@ -16,6 +16,7 @@ extension Op {
         ], aliases: ["set_property", "set_properties", "update_clip", "edit_clip", "modify_clip", "change_clip", "set_clip", "set_text", "update_text", "set_speed", "set_volume", "set_opacity", "set_position", "set_scale"], order: ["clip"], example: ["clip": "c3", "set": ["scale": 120, "opacity": 80]], reading: { given, rest in
             // [{"property": "scale", "value": 120}]
             if let j = given["set"], Call.unpacked(j).object == nil, let o = Spoken.pairs(j) { given["set"] = o }
+            if let d = Editing.others(given, rest) { throw d }
             // {"property": "scale", "value": 120}
             func key(_ names: Set<String>) -> String? { rest.keys.first { names.contains(Easing.key($0)) } }
             guard let k = key(["property", "propertyname", "prop", "attribute", "attributename", "key", "param", "parameter", "field"]), let name = rest[k]?.text, let v = key(["value", "propertyvalue", "attributevalue", "newvalue", "to"]), let value = rest[v] else { return }
@@ -137,6 +138,43 @@ enum Editing {
     static func length(_ old: Double, _ c: Comp?) -> String { c.map { abs($0.duration - old) > 0.004 ? " The timeline is \(Show.time($0.duration)) long now." : "" } ?? "" }
 
     // MARK: set, get_clip
+
+    /// What other commands put on a clip, named as if it were one of its properties: {"effect": "vhs", "preset": "Clean Playback"}, {"scale": 120, "look": "Noir"}.
+    static func others(_ given: [String: JSON], _ rest: [String: JSON]) -> Detour? {
+        let kinds = ["effect": ["effect", "effects", "filter", "filters", "fx"], "look": ["look", "colorlook", "grade", "colorgrade", "lut"], "transition": ["transition"], "motion": ["motion", "animation"], "stack": ["stack", "effectstack"]]
+        var all = rest.merging(given["set"].map(Call.unpacked)?.object ?? [:]) { a, _ in a }
+        let found = kinds.compactMap { kind, names in all.keys.sorted().first { names.contains(Easing.key($0)) }.map { (kind: kind, name: $0) } }.sorted { $0.kind < $1.kind }
+        guard !found.isEmpty, let batch = Op.find("batch"), !(given["clip"]?.array?.contains { $0.object != nil } ?? false) else { return nil }
+        // With a place in time the length is that of the clip, otherwise that of the movement or the transition.
+        let isPlaced = all.keys.contains { ["start", "starttime", "end", "endtime", "in", "out", "speed"].contains(Easing.key($0)) }
+        var steps: [[String: JSON]] = []
+        for x in found {
+            guard var v = all.removeValue(forKey: x.name).map(Call.unpacked) else { continue }
+            var name = ["effect": "set_effect", "look": "apply_look", "transition": "add_transition", "motion": "apply_motion"][x.kind] ?? "apply_stack"
+            if x.kind == "effect" {
+                if v == .null || v == .bool(false) || ["none", "off", "no", ""].contains(v.text?.lowercased() ?? "-") { (name, v) = ("remove_effect", "all") } else if v.text?.contains(",") ?? true { name = "add_effect" }
+            }
+            guard let op = Op.find(name) else { return nil }
+            let d = x.kind == "effect" ? v.text.flatMap { Words.known($0, [.filter, .audio]) } : nil
+            /// Whether something beside it is meant for it, too. What a clip has itself stays with that, unless the effect has a setting of just that name.
+            func belongs(_ k: String, _ w: JSON) -> Bool {
+                let n = Easing.key(k), own = Setter.known.contains(n) || Titles.isCommon(k)
+                if ["duration", "length"].contains(n) { return !isPlaced && op.arg(k) != nil }
+                if own { return !["scale", "position", "rotation"].contains(n) && d?.allParams.contains { Easing.key($0.id) == n || Easing.key($0.name) == n } ?? false }
+                return op.arg(k) != nil || d.flatMap { Settings.named(k, w, $0) } != nil
+            }
+            var step: [String: JSON] = [:]
+            for (k, w) in all where belongs(k, w) { step[k] = w; all[k] = nil }
+            step["op"] = .string(op.name); step[x.kind] = v
+            steps.append(step)
+        }
+        if !all.isEmpty { steps.insert(["op": "set", "set": .object(all)], at: 0) }
+        for i in steps.indices { for n in ["clip", "comp", "at"] { if let v = given[n] { steps[i][n] = v } } }
+        let names = steps.compactMap { $0["op"]?.text }.filter { $0 != "set" }
+        let note = "\(Read.list(found.map { "“\($0.name)”" })) \(found.count == 1 ? "isn't a property" : "aren't properties") of a clip, so \(Read.list(names)) \(names.count == 1 ? "was" : "were") used."
+        guard steps.count == 1, var one = steps.first, let op = one.removeValue(forKey: "op")?.text.flatMap(Op.find) else { return Detour(op: batch, args: ["ops": .array(steps.map { .object($0) })], note: note) }
+        return Detour(op: op, args: one, note: note)
+    }
 
     static func set(_ call: Call) throws -> CommandResult {
         var list = call.takeRest()

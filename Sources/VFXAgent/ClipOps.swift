@@ -349,6 +349,11 @@ public enum Adding {
             return ((ids, comp, p), items.count == 1 ? "Add “\(items[0].name)”" : "Add \(items.count) clips")
         }
         let used = ids.compactMap { new.comp(comp)?.clip($0)?.media }
+        // Who starts all over instead of going on finds everything twice at the end.
+        if call.draft == nil, ids.count == 1, let c = new.comp(comp), let k = c.clip(ids[0]), k.kind.isVisual,
+           let o = c.clips.first(where: { $0.id != k.id && $0.media == k.media && $0.lane == k.lane && abs($0.sourceIn - k.sourceIn) < 0.1 && abs($0.sourceDuration - k.sourceDuration) < 0.1 }) {
+            call.warn("The same part of \(items[0].label) is on the timeline already: \(o.id) at \(Show.span(o)). When that one was meant, take the new one away with \(Show.call("delete_clips", ["clip": .string(k.id)])).")
+        }
         return report(ids, call, comp, new, extra: ["media": .string(used.first ?? "")])
     }
 
