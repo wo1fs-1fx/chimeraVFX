@@ -35,6 +35,8 @@ public protocol CommandHost: AnyObject, Sendable {
     /// Newest first.
     func projects() throws -> [ProjectInfo]
     func load(_ id: ID) throws -> Project
+    /// What was left out or put right when its file was last read.
+    func remarks(_ id: ID) -> [String]
     /// Runs `change` on the newest version of a project and keeps the result as one undo step. `change` also says what it did, in a few
     /// words ("Add 3 clips"), for the undo menu and the activity list. Nothing is kept when it throws.
     @discardableResult func edit<R>(_ id: ID, who: String, _ change: (inout Project) throws -> (R, String)) throws -> R
@@ -48,3 +50,5 @@ public protocol CommandHost: AnyObject, Sendable {
     /// Brings a project, moment or clips on screen. Throws when the app isn't running.
     func show(project: ID?, comp: ID?, time: Double?, select: [ID]?) throws
 }
+
+public extension CommandHost { func remarks(_ id: ID) -> [String] { [] } }

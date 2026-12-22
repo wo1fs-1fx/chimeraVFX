@@ -134,14 +134,17 @@ extension AppModel {
     func addTitle(_ t: TitlePreset, texts: [String]? = nil, at place: Place = .playhead) {
         var start = comp.snapToFrame(player.time), lane = 1
         if case .lane(let l, let at, _) = place { start = at; lane = max(1, l) }
-        let made = t.build(texts ?? t.fields.map(\.example), .init(comp: comp, start: start, duration: t.duration))
-        let c = comp, high = made.map(\.lane).max() ?? 1, end = made.map(\.end).max() ?? start
-        // The whole title goes above everything it plays over, in one piece.
-        while (lane..<(lane + high)).contains(where: { !Timeline.isFree($0, start, end, in: c) }) { lane += 1 }
-        var clips = made
-        for i in clips.indices { clips[i].lane += lane - 1 }
+        var clips = inOnePiece(t.build(texts ?? t.fields.map(\.example), .init(comp: comp, start: start, duration: t.duration)), from: lane)
         if case .picture(let p) = place { clips = clips.map { $0.shifted(p) } }
         insertCopies(clips, name: "Add \(t.name)", linked: clips.count > 1)
+    }
+
+    /// The clips of a title, made for lane 1 and up, on the lowest lanes from `lane` on where they have room together.
+    func inOnePiece(_ made: [Clip], from lane: Int) -> [Clip] {
+        let c = comp, high = made.map(\.lane).max() ?? 1, start = made.map(\.start).min() ?? 0, end = made.map(\.end).max() ?? 0
+        var l = lane
+        while (l..<(l + high)).contains(where: { !Timeline.isFree($0, start, end, in: c) }) { l += 1 }
+        return made.map { k in var n = k; n.lane += l - 1; return n }
     }
 
     /// A new text, shape or helper clip, ready to be placed.
@@ -174,30 +177,38 @@ extension AppModel {
     }
 
     /// Places new clips one after another. They get ids of their own and are selected afterwards.
-    func insert(_ list: [Clip], at place: Place, name: String) {
-        var made: [ID] = []
-        let now = comp.snapToFrame(player.time)
-        edit(name) { p in
-            var t = now, lane: Int?, how = Timeline.Placement.free
-            let c = p.comp(compID)!
-            // The first picture of a project starts the main lane; later ones lie over it at the playhead.
-            let empty = !c.clips.contains { $0.lane == 0 }
-            if case .lane(let l, let at, let h) = place { lane = l; t = at; how = h }
-            for k in list {
+    func insert(_ list: [Clip], at place: Place, name: String, gesture: String? = nil) {
+        var made: [Clip] = []
+        edit(name, gesture: gesture) { p in
+            let new = list.map { k in
                 var n = k
                 n.id = p.newID("c")
                 for i in n.effects.indices { n.effects[i].id = p.newID("e") }
-                n.start = t
-                if let lane { n.lane = lane } else if empty && (k.kind == .video || k.kind == .image || k.kind == .comp || k.kind == .solid) { n.lane = 0; how = .append }
-                // Sound lies below the main lane, wherever it is dropped.
-                let sound = n.lane >= 0 && n.kind == .audio
-                if sound { n.lane = -1 }
-                let put = p.edit(compID) { Timeline.place(n, sound ? .free : how, in: &$0) } ?? n
-                made.append(put.id)
-                t = put.end
+                return n
             }
+            made = p.edit(compID) { self.lineUp(new, at: place, in: &$0) } ?? []
         }
-        select(Set(made))
+        select(Set(made.map(\.id)))
+    }
+
+    /// Puts clips one after another where a drop says, or at the playhead, and gives them back as they lie then. The timeline does the
+    /// same on a copy, to show where they will be.
+    func lineUp(_ list: [Clip], at place: Place, in c: inout Comp) -> [Clip] {
+        var t = c.snapToFrame(player.time), lane: Int?, how = Timeline.Placement.free
+        // The first picture of a project starts the main lane; later ones lie over it at the playhead.
+        let empty = !c.clips.contains { $0.lane == 0 }
+        if case .lane(let l, let at, let h) = place { lane = l; t = at; how = h }
+        return list.map { k in
+            var n = k
+            n.start = t
+            if let lane { n.lane = lane } else if empty && (k.kind == .video || k.kind == .image || k.kind == .comp || k.kind == .solid) { n.lane = 0; how = .append }
+            // Sound lies below the main lane, wherever it is dropped.
+            let sound = n.lane >= 0 && n.kind == .audio
+            if sound { n.lane = -1 }
+            let put = Timeline.place(n, sound ? .free : how, in: &c)
+            t = put.end
+            return put
+        }
     }
 
     /// Adds clips as they are, with new ids; links between them (parents, mattes) are kept. With a `gesture`, what follows (moving the
@@ -240,7 +251,8 @@ extension AppModel {
     // MARK: Files
 
     /// Adds files to the project in the background, then hands over their ids. Files that are already in it aren't added twice.
-    func importFiles(_ urls: [URL], then done: (([ID]) -> Void)? = nil) {
+    /// With a `step`, what `done` changes under the same name belongs to it: one thing to undo.
+    func importFiles(_ urls: [URL], step: String? = nil, then done: (([ID]) -> Void)? = nil) {
         guard project != nil, !urls.isEmpty else { return }
         importing += urls.count
         let list = urls
@@ -253,7 +265,7 @@ extension AppModel {
                 self.importing = max(0, self.importing - list.count)
                 var ids: [ID] = []
                 if !items.isEmpty {
-                    self.edit(items.count == 1 ? "Import \(items[0].name)" : "Import \(items.count) Files") { p in
+                    self.edit(step ?? (items.count == 1 ? "Import \(items[0].name)" : "Import \(items.count) Files"), gesture: step) { p in
                         for var m in items {
                             if let old = p.media.first(where: { $0.path == m.path }) { ids.append(old.id); continue }
                             m.id = p.newID("m")
@@ -264,16 +276,18 @@ extension AppModel {
                 }
                 if let f = problems.first { self.say(problems.count == 1 ? f : "\(f) (and \(problems.count - 1) more)", bad: true) }
                 if !ids.isEmpty { done?(ids) }
+                if step != nil { self.endGesture() }
             } }
         }
     }
 
     /// Files dropped on the timeline or the picture: imported, then placed.
     func place(files: [URL], at place: Place) {
-        importFiles(files) { [weak self] ids in
+        let step = files.count == 1 ? "Add \(files[0].deletingPathExtension().lastPathComponent)" : "Add \(files.count) Clips"
+        importFiles(files, step: step) { [weak self] ids in
             guard let self else { return }
             let list = ids.compactMap { self.project?.item($0) }.map { self.clip(for: $0) }
-            self.insert(self.placed(list, place), at: place, name: list.count == 1 ? "Add \(list[0].name)" : "Add \(list.count) Clips")
+            if !list.isEmpty { self.insert(self.placed(list, place), at: place, name: step, gesture: step) }
         }
     }
 
@@ -287,12 +301,6 @@ extension AppModel {
         if p.runModal() == .OK { importFiles(p.urls); panels.library = .media }
     }
 
-    func removeMedia(_ ids: Set<ID>) {
-        let used = Set(project?.comps.flatMap { $0.clips.compactMap(\.media) } ?? []).intersection(ids)
-        if !used.isEmpty { say(used.count == 1 ? "That file is used on the timeline. Delete its clips first." : "\(used.count) of these files are used on the timeline."); if used == ids { return } }
-        edit("Remove Media") { p in p.media.removeAll { ids.contains($0.id) && !used.contains($0.id) } }
-    }
-
     // MARK: Copy and paste
 
     struct Clippings: Codable { var clips: [Clip]; var media: [MediaItem]; var comps: [Comp] }
@@ -300,7 +308,7 @@ extension AppModel {
     static let clipType = NSPasteboard.PasteboardType("engineering.chimera.vfx.clips")
     static let keyType = NSPasteboard.PasteboardType("engineering.chimera.vfx.keys")
     /// The clipboard. Test runs have one of their own, so they leave the person's alone.
-    static let clipboard = Saved.testing ? NSPasteboard(name: .init("vfx.driver.clipboard")) : NSPasteboard.general
+    static let clipboard = Saved.testing ? NSPasteboard(name: .init("vfx.driver.clipboard.\(getpid())")) : NSPasteboard.general
 
     func copy() {
         let b = AppModel.clipboard

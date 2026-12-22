@@ -306,7 +306,7 @@ enum Transitions3D {
             .seed(),
         ],
         presets: [EffectPreset("Falls Apart", ["force": 12, "fall": 160, "spin": 80]), EffectPreset("Big Chunks", ["pieces": 18, "spin": 35]), EffectPreset("Corner Hit", ["center": .point(Vec2(18, 22)), "force": 90])],
-        passes: [.run("cracks"), .run("leaving"), .run("coming"), .blur(scale: 0.25, input: 1) { _ in 22 }, .run("effect")],
+        passes: [.run("cracks", scale: 0.5), .run("leaving"), .run("coming"), .blur(scale: 0.25, input: 1) { _ in 22 }, .run("effect")],
         shader: space + """
         static float2 struck(FX fx, P p) { return (p.center - 0.5) * float2(fx.aspect, 1.0); }
         // How far the pieces lie around the hit: to the farthest corner.
@@ -326,10 +326,12 @@ enum Transitions3D {
           }
           return float4(float(id), (b - a) * 0.5 / max(distance(at, by), 1e-4), 0.0, 1.0);
         }
-        // How far inside piece i a point is, smooth between the pixels of that step.
+        // How far inside piece i a point is, smooth between the pixels of that step. The four around it are read from the corner they share:
+        // anywhere else the sampler may round to other ones than the weights are for.
         static float inside_(FX fx, float2 uv, int i) {
-          float4 id = fx.passT[0].gather(smpClamp, uv, int2(0), component::x), d = fx.passT[0].gather(smpClamp, uv, int2(0), component::y), s = select(-d, d, abs(id - float(i)) < 0.5);
-          float2 f = fract(uv * fx.size - 0.5); return mix(mix(s.w, s.z, f.x), mix(s.x, s.y, f.x), f.y);
+          float2 size = float2(fx.passT[0].get_width(), fx.passT[0].get_height()), g = uv * size - 0.5, f = fract(g), at = (floor(g) + 1.0) / size;
+          float4 id = fx.passT[0].gather(smpClamp, at, int2(0), component::x), d = fx.passT[0].gather(smpClamp, at, int2(0), component::y), s = select(-d, d, abs(id - float(i)) < 0.5);
+          return mix(mix(s.w, s.z, f.x), mix(s.x, s.y, f.x), f.y);
         }
         // A picture's pieces in flight, over nothing. t: from 0, whole, to 1, all gone.
         static float4 pieces(FX fx, P p, float t, bool next) {

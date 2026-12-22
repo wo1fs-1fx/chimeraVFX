@@ -14,7 +14,7 @@ extension Analysis {
             /// Its average, on the scale of `levels`.
             public let level: Double
         }
-        /// Seconds from one level to the next.
+        /// Seconds from one level to the next: 0.5, more for long files.
         public let step: Double
         /// 0…1: 1 is the loudest part, 0 is silent or 36 decibels below it.
         public let levels: [Double]
@@ -44,7 +44,10 @@ extension Analysis {
             return 10 * log10(Double(sums[a..<b].reduce(0, +)) / Double(b - a) + 1e-10)
         }
         guard let top = level.max(), top > -75 else { return Energy(step: step, levels: level.map { _ in 0 }, sections: [Energy.Section(start: 0, end: Double(sums.count) * block, kind: .quiet, level: 0)]) }
-        return Energy(step: step, levels: level.map { (1 + ($0 - top) / 36).clamped(0, 1) }, sections: sections(level, step, sums, block, top))
+        // Not more levels than somebody can read.
+        let shown = level.map { (1 + ($0 - top) / 36).clamped(0, 1) }, together = (count + 599) / 600
+        let few = stride(from: 0, to: count, by: together).map { i -> Double in let s = shown[i..<min(count, i + together)]; return s.reduce(0, +) / Double(s.count) }
+        return Energy(step: step * Double(together), levels: few.map { ($0 * 100).rounded() / 100 }, sections: sections(level, step, sums, block, top))
     }
 
     private static func sections(_ db: [Double], _ step: Double, _ power: [Float], _ block: Double, _ top: Double) -> [Energy.Section] {
@@ -66,7 +69,7 @@ extension Analysis {
         var i = 0
         while i < n - 1 {
             var k = i, peak = level[i]
-            while k + 1 < n, level[k + 1] > peak - 0.6 { k += 1; if level[k] > peak { peak = level[k] } }
+            while k + 1 < min(n, i + 240), level[k + 1] > peak - 0.6 { k += 1; if level[k] > peak { peak = level[k] } }
             // From where it begins to rise to where it is nearly at the top.
             k = (i...k).first { level[$0] >= peak - 1 } ?? k
             var a = i

@@ -118,6 +118,7 @@ enum Output {
     private static func sheet(_ p: Project, _ c: Comp, _ at: [Double], _ call: Call) throws -> CommandResult {
         let times = at.map { $0.clamped(0, max(0, c.duration - c.frame)) }, wide = c.width >= c.height
         let columns = min(times.count, times.count <= 4 ? (wide ? 2 : 4) : (wide ? 4 : 7))
+        call.progress(0.05, "Drawing \(Read.count(times.count, "picture"))")
         let i = try Exporter.contactSheet(p, comp: c.id, times: times, columns: columns, width: wide ? 1280 : 1120, engine: call.engine.tools.engine)
         let what = times.enumerated().map { n, t in "\(n + 1). \(Show.time(t)) \(c.clips.filter { $0.contains(t) && $0.kind.isVisual && $0.enabled && $0.kind != .adjustment }.sorted { $0.lane < $1.lane }.map(\.label).joined(separator: " + "))" }
         return CommandResult("“\(p.name)” (\(Show.time(c.duration))) in \(times.count) pictures, from left to right and top to bottom:\n\(what.joined(separator: "\n"))", project: p.id, data: ["times": .array(times.map { .number($0.tidy) })], picture: try Tools.encode(i))

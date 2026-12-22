@@ -118,7 +118,7 @@ public enum TextDrawing {
             let slides = still ? [] : motion.slides(t, pieces, states)
             for (i, a) in set.atoms.enumerated() { add(i, still ? .init() : motion.motion(states[a.piece], pivot: pieces[a.piece].pivot, slide: slides[a.first], density: density)) }
             if !t.cursor.isEmpty {
-                let home = TextDrawing.cursor(t, nil, states, turns.list, motion.order), now = still ? home : TextDrawing.cursor(t, pieces, states, turns.list, motion.order)
+                let home = TextDrawing.cursor(t), now = still ? home : TextDrawing.cursor(t, pieces, states, back: motion.order == "backward")
                 add(set.atoms.count, .init(by: Vec2((now.x - home.x) * density.x, (now.y - home.y) * density.y)))
             }
             groups.append(g)
@@ -186,7 +186,7 @@ public enum TextDrawing {
                 }
             }
             if !t.cursor.isEmpty {
-                let home = cursor(t, nil, [], [], "")
+                let home = cursor(t)
                 var s = InkSprite()
                 add(t.cursor.map { TextLayout.Glyph(id: $0.id, face: $0.face, x: $0.x + home.x, y: $0.y + home.y) }, t, to: &s, &shapes)
                 list.append(s)
@@ -231,22 +231,24 @@ public enum TextDrawing {
         for (_, p) in paths.sorted(by: { $0.key < $1.key }) { s.add(p) }
     }
 
-    /// Where the typing cursor stands: behind the newest letter, or before it when the text is written backward. Without pieces, at the end of the text.
-    private static func cursor(_ t: TextLayout, _ pieces: [TextMotion.Piece]?, _ states: [TextMotion.State], _ turns: [Int], _ order: String) -> Vec2 {
-        guard let pieces else {
-            let c = caret(t, at: (t.style.text as NSString).length)
-            return Vec2(Double(c.minX) - (t.lines.last?.rtl == true ? t.cursorWidth : 0), t.lines.last?.baseline ?? 0)
-        }
-        let shown = pieces.indices.filter { states[$0].show >= 0.5 }, back = order == "backward"
+    /// Where the typing cursor stands at rest: at the end of the text.
+    private static func cursor(_ t: TextLayout) -> Vec2 {
+        let c = caret(t, at: (t.style.text as NSString).length)
+        return Vec2(Double(c.minX) - (t.lines.last?.rtl == true ? t.cursorWidth : 0), t.lines.last?.baseline ?? 0)
+    }
+
+    /// Where it stands while letters come and go: behind the newest one, or before it when the text is written backward.
+    private static func cursor(_ t: TextLayout, _ pieces: [TextMotion.Piece], _ states: [TextMotion.State], back: Bool) -> Vec2 {
+        let shown = pieces.indices.filter { states[$0].show >= 0.5 }
         guard let k = back ? shown.first : shown.last else {
             // Nothing yet: where the first letter to come will stand.
-            guard let p = back ? pieces.last : pieces.first, let i = back ? p.clusters.last : p.clusters.first else { return cursor(t, nil, [], [], "") }
+            guard let p = back ? pieces.last : pieces.first, let i = back ? p.clusters.last : p.clusters.first else { return cursor(t) }
             let c = t.clusters[i], start = c.rtl != back
             return Vec2(start ? c.x + c.width - (c.rtl ? t.cursorWidth : 0) : c.x - (back ? t.cursorWidth : 0), t.lines[c.line].baseline)
         }
         guard let i = back ? pieces[k].clusters.first : pieces[k].clusters.last else { return .zero }
         let c = t.clusters[i], right = c.rtl == back
-        return Vec2(right ? c.x + c.width - t.style.tracking : c.x - t.cursorWidth, t.lines[c.line].baseline)
+        return Vec2(right ? c.right : c.x - t.cursorWidth, t.lines[c.line].baseline)
     }
 
     // MARK: Boxes
@@ -261,7 +263,7 @@ public enum TextDrawing {
             let detail = moves ? 4.0 : 1, softness = moves ? m.softness(density) : 0
             let set = try keep(Key(style: t.style, cut: nil, outline: 0, density: density, detail: detail, softness: softness, lines: lines + [perLine ? 1 : 0], round: round)) {
                 var s = InkSprite()
-                s.add(TextBox.path(t, lines: Set(lines), perLine: perLine, round: round))
+                s.add(TextBox.path(t, lines: lines, perLine: perLine, round: round))
                 return Sprites(try InkSheet([s], density: density, detail: detail, softness: softness, painter: painter), [])
             }
             if let p = set.sheet.place(0, motion) { out.append(InkPainter.Group(sheet: set.sheet, boxes: [p])) }

@@ -87,7 +87,7 @@ public final class SoundStore: @unchecked Sendable {
 /// rest of the file. The samples go to a file that is mapped into memory, so whatever is there can be read at any position at once.
 public final class DecodedSound: SampleSource, @unchecked Sendable {
     /// Counts up when the same file would be decoded differently.
-    static let version = 1
+    static let version = 2
     /// Samples in a chunk: 2.7 seconds.
     static let chunk = 1 << 17
     private static let missing: UInt8 = 0, there: UInt8 = 1, lost: UInt8 = 2
@@ -96,7 +96,8 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
     /// The same for the same content.
     public let key: String
     private let place: URL
-    private let store: SoundStore
+    private let near: OperationQueue, rest: OperationQueue
+    private weak var store: SoundStore?
 
     private let gate = NSCondition()
     // Guarded by the gate:
@@ -117,6 +118,7 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
 
     fileprivate init(_ url: URL, key: String, place: URL, store: SoundStore) {
         self.url = url; self.key = key; self.place = place; self.store = store
+        near = store.near; rest = store.rest
         if let f = SampleFile.open(place) { use(f) }
         gate.lock()
         if file == nil || left > 0 { start(urgent: false) }
@@ -204,7 +206,7 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
         tickets += 1
         let ticket = tickets
         work = .queued(ticket, urgent: urgent)
-        (urgent ? store.near : store.rest).addOperation { [self] in run(ticket, urgent) }
+        (urgent ? near : rest).addOperation { [self] in run(ticket, urgent) }
     }
 
     private func run(_ ticket: Int, _ urgent: Bool) {
@@ -249,7 +251,7 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
         if isDone, let f {
             readers = nil
             tracks = nil
-            if unsaved > 0 { f.save(flags); unsaved = 0; store.clean() }
+            if unsaved > 0 { f.save(flags); unsaved = 0; store?.clean() }
         }
         return nil
     }

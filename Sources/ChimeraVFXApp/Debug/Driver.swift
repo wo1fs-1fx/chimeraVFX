@@ -44,6 +44,7 @@ final class DriverApplication: NSApplication {
 ///                                              main thread used in one go, which doesn't depend on how busy the Mac is; "draws": what `Meter` measured)
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
 ///                                              makes that clip a little darker, as an undo step of the agent
+///   {"studio": "document.title"}               runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back
 ///   {"close": true}                            closes the window in front (the settings)
 ///   {"agents": "on"}                           looks as if agents could connect (or says why not) without opening a port; "listen" really lets them in,
 ///                                              with port and token in agent.json in the test's own home
@@ -76,6 +77,7 @@ enum Driver {
             pulse.start()
             Effort.watch()
             for (i, s) in steps.enumerated() { await run(s, i) }
+            AppModel.clipboard.releaseGlobally()
             exit(0)
         }
     }
@@ -99,11 +101,11 @@ enum Driver {
         guard let move = NSEvent.mouseEvent(with: .mouseMoved, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return }
         func tell(_ v: NSView) {
             for a in v.trackingAreas where a.options.contains(.mouseMoved) {
+                let here = (a.options.contains(.inVisibleRect) ? v.visibleRect.intersection(v.bounds) : a.rect).contains(v.convert(p, from: nil))
                 // (The event names its area by address.)
                 let id = Int(bitPattern: Unmanaged.passUnretained(a).toOpaque())
-                guard let o = a.owner as? NSView, let enter = NSEvent.enterExitEvent(with: .mouseEntered, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: id, userData: nil) else { continue }
-                o.mouseEntered(with: enter)
-                o.mouseMoved(with: move)
+                guard let o = a.owner as? NSView, let e = NSEvent.enterExitEvent(with: here ? .mouseEntered : .mouseExited, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: id, userData: nil) else { continue }
+                if here { o.mouseEntered(with: e); o.mouseMoved(with: move) } else { o.mouseExited(with: e) }
             }
             for s in v.subviews where !s.isHidden { tell(s) }
         }
@@ -178,12 +180,25 @@ enum Driver {
             await pause(0.2)
             return
         }
+        if let js = s["studio"]?.text {
+            if let w = StudioWindow.windows.values.first { let r = try? await w.web.evaluateJavaScript(js); print("driver: studio: \(r.map { "\($0)" } ?? "nothing")") } else { print("driver: the studio isn't open") }
+            await pause(0.3)
+        }
         if s["move"] != nil { let p = point(s["move"]); mouse(.mouseMoved, p, flags(s)); hover(p); await pause(0.2) }
         if let a = s["scroll"]?.array?.compactMap(\.double), a.count == 4, let c = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(a[3]), wheel2: Int32(a[2]), wheel3: 0) {
             c.flags = CGEventFlags(rawValue: UInt64(flags(s).rawValue))
             // An event without a window counts its place from the screen's corner, and would otherwise have the one of the person's own pointer.
             c.location = CGPoint(x: a[0], y: (NSScreen.screens.first?.frame.height ?? 0) - front.frame.height + a[1])
-            if let e = NSEvent(cgEvent: c) { hit(NSPoint(x: a[0], y: front.frame.height - a[1]))?.scrollWheel(with: e) }
+            if let e = NSEvent(cgEvent: c), let v = hit(NSPoint(x: a[0], y: front.frame.height - a[1])) {
+                let clip = v.enclosingScrollView?.contentView, before = clip?.bounds.origin
+                v.scrollWheel(with: e)
+                // The system's own scroll views take no notice of it while they are out of sight.
+                if let clip, clip.bounds.origin == before, flags(s).isEmpty {
+                    let to = clip.bounds.offsetBy(dx: -a[2], dy: clip.isFlipped ? -a[3] : a[3])
+                    clip.scroll(to: clip.constrainBoundsRect(to).origin)
+                    clip.enclosingScrollView?.reflectScrolledClipView(clip)
+                }
+            }
             await pause(0.15)
         }
         if let a = s["pinch"]?.array?.compactMap(\.double), a.count == 3 {
@@ -228,7 +243,9 @@ enum Driver {
 
     /// A drag from the library or the Finder, delivered the way AppKit does it.
     private static func drop(_ kind: String, _ value: JSON, _ path: [NSPoint], _ s: JSON) async {
-        let b = NSPasteboard(name: .init("vfx.driver.drag"))
+        // Each test run has its own: with one name for all, runs at the same time would get each other's files.
+        let b = NSPasteboard(name: .init("vfx.driver.drag.\(getpid())"))
+        defer { b.releaseGlobally() }
         b.clearContents()
         if kind == "files" { b.writeObjects((value.strings ?? []).map { NSURL(fileURLWithPath: $0) }) } else { b.writeObjects([Dragged.writer([library(kind, value.text ?? "", s["preset"]?.text)])]) }
         let info = FakeDrag(b, window)

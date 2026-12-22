@@ -129,6 +129,7 @@ struct FileField: View {
     }
 
     private func choose() {
+        guard !Saved.testing else { return }
         let p = NSOpenPanel()
         p.allowedContentTypes = [UTType(filenameExtension: "cube")].compactMap { $0 }
         p.message = "Choose a color table (.cube)"

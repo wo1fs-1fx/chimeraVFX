@@ -164,22 +164,26 @@ extension FrameContext {
         return engine.lineCache[key]
     }
 
-    /// Where a stack of masks lets the picture show: white inside. nil when there are none.
-    func maskCoverage(_ masks: [(mask: Mask, values: ParamValues)], width: Int, height: Int, scale: Double) -> Tex? {
+    /// Where a stack of masks lets a picture show: white inside. nil when there are none. The size is the picture's; masks go on in the
+    /// margin around it.
+    func maskCoverage(_ masks: [(mask: Mask, values: ParamValues)], width: Int, height: Int, scale: Double, margin: Int = 0) -> Tex? {
         guard !masks.isEmpty else { return nil }
         var h = Hasher()
         for m in masks { h.combine(m.mask.shape); h.combine(m.mask.mode); h.combine(m.mask.inverted); h.combine(m.values) }
-        h.combine(width); h.combine(height); h.combine(scale)
+        h.combine(width); h.combine(height); h.combine(scale); h.combine(margin)
         let key = h.finalize()
         if let t = engine.maskCache[key] { return t }
-        let out = pool.take(width, height, .r8Unorm)
+        // No larger than textures get, which is what the picture's own is limited to.
+        let w = min(16384, width + 2 * margin), h2 = min(16384, height + 2 * margin)
+        let out = pool.take(w, h2, .r8Unorm)
         // A stack that starts by cutting away starts from everything.
         let full = masks[0].mask.mode == .subtract || masks[0].mask.mode == .intersect
         clear(out.mtl, full ? MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1) : MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1))
         for m in masks {
-            guard let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { continue }
-            c.translateBy(x: 0, y: CGFloat(height))
-            c.scaleBy(x: 1, y: -1)
+            guard let c = CGContext(data: nil, width: w, height: h2, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { continue }
+            c.translateBy(x: 0, y: CGFloat(h2))
+            c.scaleBy(x: CGFloat(w) / CGFloat(width + 2 * margin), y: -CGFloat(h2) / CGFloat(height + 2 * margin))
+            c.translateBy(x: CGFloat(margin), y: CGFloat(margin))
             let p = Drawing.path(m.mask, m.values, Double(width), Double(height)), grow = m.values["expansion"] * scale
             c.setFillColor(gray: 1, alpha: 1)
             c.addPath(p)
@@ -192,15 +196,15 @@ extension FrameContext {
                 c.strokePath()
             }
             guard let data = c.data else { continue }
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: width, height: height, mipmapped: false)
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: w, height: h2, mipmapped: false)
             d.usage = [.shaderRead, .shaderWrite]
             d.storageMode = .shared
             guard let t = engine.gpu.device.makeTexture(descriptor: d) else { continue }
-            t.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: data, bytesPerRow: c.bytesPerRow)
+            t.replace(region: MTLRegionMake2D(0, 0, w, h2), mipmapLevel: 0, withBytes: data, bytesPerRow: c.bytesPerRow)
             var shape = t
             let soft = m.values["feather"] * scale * 0.5
             if soft > 0.3 {
-                let b = pool.take(width, height, .r8Unorm)
+                let b = pool.take(w, h2, .r8Unorm)
                 let g = MPSImageGaussianBlur(device: engine.gpu.device, sigma: Float(soft))
                 g.edgeMode = .clamp
                 g.encode(commandBuffer: commands, sourceTexture: t, destinationTexture: b.mtl)
