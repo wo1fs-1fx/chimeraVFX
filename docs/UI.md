@@ -70,6 +70,10 @@ clips (playhead, skimmer, guide, tags, glows) is a layer in `TimelineOverlay` or
 A drag is a `Hold`: `begin`, `move` for every step, `end` or `cancel`; which one a click starts is decided in `LanesMouse`. `Spoken.swift` tells
 VoiceOver what is drawn: whoever adds something to see there adds it there too.
 
+What sticks sticks to the same things everywhere, in the lanes, the ruler and the curve editor: `Timeline.snapTargets` lists them with what they are,
+and a `Snapper` picks one (a cut or the playhead before a beat or a keyframe that is hardly nearer) and holds on to it a little. ⌘ held switches it off.
+Commands act at `model.now`, the skimmer while skimming and the playhead otherwise, and on `model.edge`, the edge that was clicked last.
+
 ## The look
 
 Graphite with a breath of violet; one light: purple. Read `Theme.swift`, `Controls.swift` and `Fields.swift` and use them for everything. Never use system
