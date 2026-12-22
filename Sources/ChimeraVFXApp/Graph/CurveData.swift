@@ -208,9 +208,11 @@ final class CurveTrack {
     }
 
     /// How to draw some of its dimensions in a range of their own: the lowest keyframe at 0 and the highest at 1, or the quickest move at 0.6.
-    func fitted(_ dims: [Int], speed: Bool) -> GraphScale {
+    /// What an expression makes of them belongs to that range.
+    func fitted(_ dims: [Int], speed: Bool, expressed: [(t: Double, v: [Double])] = []) -> GraphScale {
         if speed { let most = dims.map { reach.pace[$0] }.max() ?? 0; return GraphScale(scale: most > 1e-9 ? 0.6 / most : 1) }
-        let lo = dims.map { reach.lo[$0] }.min() ?? 0, hi = dims.map { reach.hi[$0] }.max() ?? 0
+        var lo = dims.map { reach.lo[$0] }.min() ?? 0, hi = dims.map { reach.hi[$0] }.max() ?? 0
+        for s in expressed { for d in dims where s.v.count > d { lo = min(lo, s.v[d]); hi = max(hi, s.v[d]) } }
         guard lo.isFinite, hi - lo > 1e-9 else { let v = lo.isFinite ? lo : 0, s = 0.5 / room(at: v); return GraphScale(scale: s, shift: 0.5 - v * s) }
         let own = widened(lo...hi), len = own.upperBound - own.lowerBound
         return GraphScale(scale: 1 / len, shift: -own.lowerBound / len)

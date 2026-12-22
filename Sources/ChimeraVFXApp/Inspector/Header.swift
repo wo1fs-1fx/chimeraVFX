@@ -216,7 +216,7 @@ struct NameField: View {
                 }
                 .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 3)
             } else {
-                Text(name.isEmpty ? prompt : name).font(Theme.font(size, weight).ui).foregroundStyle((name.isEmpty ? Theme.text3 : Theme.text).ui).lineLimit(1).truncationMode(.middle).padding(.horizontal, 5)
+                Text(Theme.spaced(name.isEmpty ? prompt : name, Theme.font(size, weight))).font(Theme.font(size, weight).ui).foregroundStyle((name.isEmpty ? Theme.text3 : Theme.text).ui).lineLimit(1).truncationMode(.middle).padding(.horizontal, 5)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).frame(height: size + 10)

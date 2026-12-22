@@ -86,10 +86,10 @@ struct Ruler {
         // (A kern of 0 would switch off the font's own.)
         if f.tracking != 0 { type[.init(kCTKernAttributeName as String)] = f.tracking }
         self.type = type
-        let gap = ClipProps.wordSpace(ours: f.font == "Archivo", weight: f.weight, width: f.width, tracking: f.tracking)
+        let ours = f.font == "Archivo", gap = ClipProps.wordSpace(ours: ours, weight: f.weight, width: f.width, tracking: f.tracking)
         parts = (f.upper ? text.uppercased() : text).components(separatedBy: "\n").map { row in
             let line = NSMutableAttributedString(string: row, attributes: type)
-            for (i, unit) in row.utf16.enumerated() where unit == 0x20 || unit == 0xA0 { line.addAttribute(.init(kCTKernAttributeName as String), value: gap, range: NSRange(location: i, length: 1)) }
+            WordSpace.open(line, by: gap, tracking: f.tracking, holds: ours)
             return (row, CTTypesetterCreateWithAttributedString(line), line.length)
         }
     }

@@ -165,6 +165,28 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
         }
     }
 
+    /// Kerning pulls letters together that lean away from each other, but not the words of a line: "THANK YOU" stays two of them.
+    @Test func kerningKeepsWordsApart() throws {
+        for (weight, width, tracking) in [(400.0, 100.0, 0.0), (500, 100, 0), (700, 100, -1.5), (900, 75, 0), (800, 125, 3)] {
+            let p: [String: Value] = ["weight": .number(weight), "width": .number(width), "tracking": .number(tracking), "size": 100]
+            func wide(_ t: String) throws -> Double { try #require(TextLayout.of(values(t, p)).lines.first).width }
+            func gap(_ a: String, _ b: String) throws -> Double { try wide(a + " " + b) - wide(a) - wide(b) }
+            let usual = try gap("HH", "HH")
+            for (a, b) in [("KEEP", "YOUR"), ("THANK", "YOU"), ("TOY", "YARD"), ("Thank", "You"), ("OF", "TAPE"), ("A", "V")] {
+                let g = try gap(a, b)
+                #expect(g > usual * 0.8 && g < usual * 1.02, "\(a) \(b): \(g) of \(usual) at weight \(Int(weight))")
+                let measured = Ruler(a + " " + b, Face(weight, width: width, tracking: tracking)).lines()[0], set = try wide(a + " " + b)
+                #expect(abs(measured - set) < 1, "\(measured) and \(set)")
+            }
+        }
+        // Another font sets its words as it was made to.
+        let p: [String: Value] = ["font": "Helvetica Neue", "weight": 700, "size": 100], text = "THANK YOU"
+        let f = CTFontCreateWithFontDescriptor(TextFonts.choose("Helvetica Neue", weight: 700, width: 100, italic: false).descriptor, 100, nil)
+        let own = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): f])), nil, nil, nil)
+        let set = try #require(TextLayout.of(values(text, p)).lines.first).width
+        #expect(abs(set - own) < 0.01)
+    }
+
     @Test func shadowsLieUnderTheLetters() throws {
         let plain = try shot("Snow", ["size": 80]), soft = try shot("Snow", ["size": 80, "shadow": 60])
         // Around the letters it is dark, the letters themselves are as they were.

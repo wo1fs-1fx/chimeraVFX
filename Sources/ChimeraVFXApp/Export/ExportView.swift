@@ -10,13 +10,14 @@ struct ExportView: View {
 
     init(model: AppModel) {
         self.model = model
-        _form = State(initialValue: ExportForm(model.project ?? Project(id: "none", name: "Untitled", width: 16, height: 9, fps: 30), model.comp, model.exports))
+        _form = State(initialValue: ExportView.form(model))
     }
+    private static func form(_ m: AppModel) -> ExportForm { ExportForm(m.project ?? Project(id: "none", name: "Untitled", width: 16, height: 9, fps: 30), m.comp, m.exports) }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ExportStage(model: model, form: form).padding(20).frame(width: 560)
+                ExportStage(model: model, form: form) { model.leave(to: 0); form = ExportView.form(model) }.id(form.comp.id).padding(20).frame(width: 560)
                 Line(vertical: true)
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(spacing: 1) { ForEach(ExportKind.allCases) { k in KindRow(kind: k, on: form.kind == k) { form.kind = k } } }
@@ -117,10 +118,12 @@ private struct ExportOptions: View {
 private struct ExportStage: View {
     let model: AppModel
     let form: ExportForm
+    /// Out of the nested clip that is open.
+    let leave: () -> Void
     @State private var preview = ExportPreview()
     @State private var time: Double
 
-    init(model: AppModel, form: ExportForm) { self.model = model; self.form = form; _time = State(initialValue: min(model.player.time, max(0, form.comp.duration - form.comp.frame))) }
+    init(model: AppModel, form: ExportForm, leave: @escaping () -> Void) { self.model = model; self.form = form; self.leave = leave; _time = State(initialValue: min(model.player.time, max(0, form.comp.duration - form.comp.frame))) }
 
     var body: some View {
         let c = form.comp
@@ -177,6 +180,7 @@ private struct ExportStage: View {
                     note(h.text, h.warns ? "exclamationmark.triangle.fill" : "info.circle", h.warns ? Theme.warn : Theme.text3)
                     if let e = h.end { LinkButton("End with the Picture", size: 11.5) { end(at: e) } }
                     if let c = h.clip { LinkButton("Show", size: 11.5) { model.show(c) } }
+                    if h.inside { LinkButton("Take the Whole Video", size: 11.5, action: leave) }
                 }
             }
         }

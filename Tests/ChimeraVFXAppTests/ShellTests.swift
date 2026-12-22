@@ -70,7 +70,8 @@ struct ShellTests {
         let meant = ["precompose": "Nest Clips", "compound clip": "Nest Clips", "razor": "Blade Tool", "graph editor": "Curve Editor", "render": "Export…", "preferences": "Settings…", "ripple delete": "Delete and Close Gap",
                      "paste attributes": "Paste Effects", "in point": "Range Start", "extract audio": "Detach Audio", "fullscreen": "Picture Only", "claude": "Connect an Agent…", "adjustment layer": "Adjustment Clip",
                      "null object": "Null", "circle": "Ellipse", "love": "Heart", "crossfade": "Cross Dissolve", "hand tool": "Pan Tool", "transparency": "Opacity", "time remapping": "Time Remap", "save": "Save",
-                     "screenshot": "Save Picture…", "aspect ratio": "Project Format", "fps": "Project Format", "mp4": "Export…", "flip horizontal": "Flip Horizontally", "align": "Center in Frame", "volume": "Volume", "title": "Text"]
+                     "screenshot": "Save Picture…", "aspect ratio": "Project Format", "fps": "Project Format", "mp4": "Export…", "flip horizontal": "Flip Horizontally", "align": "Center in Frame", "volume": "Volume", "title": "Text",
+                     "split layer": "Split at Playhead", "toggle hold keyframe": "Hold", "keyframe velocity": "Curve Editor", "time-reverse keyframes": "Reverse Keyframes", "auto-orient": "Turn Along Its Path"]
         for (typed, name) in meant { #expect(found(typed).first == name, "\(typed)") }
         // The usual thing first, however it is typed.
         let usual = ["blur": "Gaussian Blur", "color": "Color Adjust", "colour": "Color Adjust", "colou": "Color Adjust", "film": "Film Grain", "glitch": "Digital Glitch", "dissolve": "Cross Dissolve", "rain": "Rain", "edges": "Neon Edges",
@@ -114,7 +115,8 @@ struct ShellTests {
         // What isn't here gets an honest answer, and nothing else does.
         for q in ["voice over", "Voice-Over", "narration", "record my voice"] { #expect(CommandWords.missing(q)?.contains("recorded") == true, "\(q)") }
         for q in ["stabilize", "Stabilise", "video stabilization"] { #expect(CommandWords.missing(q)?.contains("steady") == true, "\(q)") }
-        for q in ["", "voice", "vinyl record", "shake", "handheld"] { #expect(CommandWords.missing(q) == nil, "\(q)") }
+        for (q, says) in ["track motion": "by hand", "frame blending": "60 fps", "Optical Flow": "longer", "pixel motion blur": "Real Motion Blur", "roving keyframes": "Auto", "expressions": "⌥-click", "track matte": "Matte", "trim paths": "Trim and Dash", "3D layer": "3D"] { #expect(CommandWords.missing(q)?.contains(says) == true, "\(q)") }
+        for q in ["", "voice", "vinyl record", "shake", "handheld", "improve", "camera", "matte", "tracking", "keyframes", "motion blur", "blend mode", "frame rate"] { #expect(CommandWords.missing(q) == nil, "\(q)") }
 
         // In the list of other words stand only names that exist.
         func names(_ menu: NSMenu) -> [String] { menu.items.flatMap { i in [(i as? ActionItem)?.plain ?? i.title] + (i.submenu.map { [$0.title] + names($0) } ?? []) } }
@@ -345,6 +347,19 @@ struct ShellTests {
             if left(one).isEmpty { silent.append(t.name) }
         }
         #expect(silent == ["Word Slam", "Scale Rush", "Stacked Lines", "Follow Button", "Countdown", "Progress Bar"])
+    }
+
+    /// Whoever went into a nested clip to put its words right hears that only this clip would be exported.
+    @Test func aNestedClipIsNotTheWholeVideo() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 4), .plain("b", 4, 12)] }
+        func hints() -> [ExportForm.Hint] { ExportForm(m.project!, m.comp, m.exports).hints }
+        m.select("a")
+        m.nest()
+        #expect(!hints().contains { $0.inside })
+        m.enter(try #require(m.clip?.comp))
+        #expect(hints().first?.inside == true && hints().first?.text.contains(m.comp.name) == true)
+        m.leave(to: 0)
+        #expect(!hints().contains { $0.inside })
     }
 
     /// Whatever watches a model doesn't keep it: hundreds of them, each with its graphics queues, would pile up in these tests.

@@ -421,6 +421,7 @@ enum Structure {
         func wanted(_ f: Finder) throws -> (all: [Clip], list: [Clip]) {
             // (The clips first: those inside a group are found there.)
             let named = try call.has("clip") ? f.editable() : nil, c = f.comp, all = named ?? c.clips.filter { $0.lane == 0 && !$0.locked && !c.lane(0).locked }
+            if let named, !named.isEmpty, named.allSatisfy({ $0.kind == .audio }) { throw CommandError("\(Finder.some(named)) \(named.count == 1 ? "is" : "are") only heard, so there is no picture to fit.") }
             return (all, all.filter { hasBars($0, f.project, c) || style == "crop" && isCropped($0, f.project, c) && $0.props["position"] == nil })
         }
         // What is cropped is looked at first: changes may run on the main thread, which has no time for that.
