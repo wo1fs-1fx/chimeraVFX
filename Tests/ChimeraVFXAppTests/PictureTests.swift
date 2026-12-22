@@ -38,10 +38,16 @@ struct PictureTests {
     @Test func copiesWithoutAGroundWhenTheSquaresShow() async throws {
         let m = try model()
         m.viewer.checker = true
-        AppModel.clipboard.clearContents()
-        m.copyPicture()
-        #expect(await ModelBench.until { m.toast?.text == "Copied this frame, 1280 × 720" })
-        let b = try #require(AppModel.clipboard.data(forType: .png).flatMap { NSBitmapImageRep(data: $0) })
+        var copied: NSBitmapImageRep?
+        // (All suites have one clipboard, and another one may copy something right now: then once more.)
+        for _ in 0..<20 where copied == nil {
+            AppModel.clipboard.clearContents()
+            m.endToast()
+            m.copyPicture()
+            #expect(await ModelBench.until { m.toast?.text == "Copied this frame, 1280 × 720" })
+            copied = AppModel.clipboard.data(forType: .png).flatMap { NSBitmapImageRep(data: $0) }
+        }
+        let b = try #require(copied)
         #expect(color(b, 640, 360) == [0, 255, 0, 255])
         #expect(color(b, 20, 20).last == 0)
     }
