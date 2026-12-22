@@ -61,12 +61,12 @@ public final class EffectPreview: @unchecked Sendable {
     public func suits(_ def: EffectDef) -> Bool {
         guard picture != nil else { return true }
         switch def.stage {
-        case .title: return true
+        case .title, .upright: return true
         case .cutout, .dark: return clear || subject != nil
         case .greenScreen, .face: return subject != nil
         case .close: return true
-        // Nobody wants to see their own picture made worse, and a close-up of it needn't have an edge in it.
-        case .noisy, .flickering, .edge: return false
+        // Nothing walks through a still, nobody wants to see their own picture made worse, and a close-up of it needn't have an edge in it.
+        case .walking, .noisy, .flickering, .edge: return false
         case .picture, .moments: return subject != nil || !def.assets.contains { if case .subject = $0 { return true } else { return false } }
         }
     }
@@ -165,18 +165,22 @@ public final class EffectPreview: @unchecked Sendable {
                     if self.measures { ctx.flush(wait: true) }
                     result = try ctx.apply(fx, def, v, to: a, second: b, moment: m, covers: true, source: nil, earlier: nil)
                 } else {
-                    let edge = self.small ? h / 5 : 0
+                    let slim = on == .upright ? h * 9 / 16 : w, edge = self.small && slim == w ? h / 5 : 0
                     let m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / 10).clamped(0, 1), duration: 10, zero: 0)
                     /// The clip, with clear room around it when it is smaller than the frame.
-                    func input(_ t: Double) throws -> Picture { ctx.withMargin(try self.base(ctx, w - 2 * edge, h - 2 * edge, t, on: on, sways: sways), edge) }
+                    func input(_ t: Double) throws -> Picture {
+                        var p = try self.base(ctx, slim - 2 * edge, h - 2 * edge, t, on: on, sways: sways)
+                        if slim < w { p.scale = scale }
+                        return ctx.withMargin(p, edge)
+                    }
                     let now = try input(t)
                     if self.measures { ctx.flush(wait: true) }
-                    result = try ctx.apply(fx, def, v, to: now, moment: m, covers: ![.cutout, .edge, .dark, .title].contains(on) && !self.small, source: nil) { dt in self.measures ? now : try input(t + dt) }
-                    result = ctx.withMargin(result, edge)
+                    result = try ctx.apply(fx, def, v, to: now, moment: m, covers: ![.cutout, .edge, .dark, .title, .upright].contains(on) && !self.small, source: nil) { dt in self.measures ? now : try input(t + dt) }
+                    result = slim < w ? self.framed(ctx, result, w, h) : ctx.withMargin(result, edge)
                 }
                 if self.measures { let b = ctx.flush(wait: true); self.cost = (b.gpuEndTime - b.gpuStartTime) * 1000 }
             } else {
-                result = try self.base(ctx, w, h, t, on: on)
+                result = on == .upright ? self.framed(ctx, try self.base(ctx, h * 9 / 16, h, t, on: on), w, h) : try self.base(ctx, w, h, t, on: on)
             }
             if result.margin > 0, !self.small { result = ctx.withMargin(result, 0) }
             if near > 1 { result = self.part(ctx, of: result, target.width, target.height, around: self.frame == nil ? Vec2(0.635, 0.53) : self.head) }
@@ -216,7 +220,7 @@ public final class EffectPreview: @unchecked Sendable {
         }
         let all = try frame.map { try fitted(ctx, $0, w, h, t, sways) } ?? SampleScene.picture(ctx, width: w, height: h, at: t, moves: sways != nil)
         switch stage {
-        case .picture, .moments, .face: return all
+        case .picture, .moments, .walking, .face, .upright: return all
         // The scene is drawn sharp at any size; footage that needs sharpening isn't.
         case .close: return frame == nil ? part(ctx, of: try SampleScene.picture(ctx, width: w / 3, height: h / 3, at: t), w, h, around: nil) : all
         case .noisy: return trouble(ctx, all, specks: 0.2, light: 0.85, t)
@@ -277,6 +281,17 @@ public final class EffectPreview: @unchecked Sendable {
             e.setFragmentTexture(full.tex.mtl, index: 0)
         }
         out.margin = 0
+        return out
+    }
+
+    /// The middle of a picture and of the room it has around it, as large as the frame.
+    private func framed(_ ctx: FrameContext, _ p: Picture, _ w: Int, _ h: Int) -> Picture {
+        let out = Picture(tex: ctx.pool.take(w, h), width: w, height: h, margin: 0, scale: p.scale), x = Float(w) / Float(p.tex.width), y = Float(h) / Float(p.tex.height)
+        var u = (SIMD4<Float>((1 - x) / 2, (1 - y) / 2, x, y), SIMD4<Float>(0, 0, 1, 1))
+        ctx.draw(engine.gpu.pipeline("fs_copy"), into: out.tex.mtl) { e in
+            e.setFragmentBytes(&u, length: 32, index: 0)
+            e.setFragmentTexture(p.tex.mtl, index: 0)
+        }
         return out
     }
 

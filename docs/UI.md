@@ -2,13 +2,14 @@
 
 chimeraVFX is a native Mac app: AppKit for the canvases (timeline, curve editor, viewer), SwiftUI for the panels, Metal for the
 picture. It should feel like Final Cut Pro's timeline with After Effects' animation tools: simple to start with, deep when wanted.
-Everything a person can do here, an agent can do through commands (`docs/AGENTS.md`), on the same project, at the same time.
+Everything a person can do here, an agent can do through commands (`AGENTS.md`), on the same project, at the same time.
 
 ## How it hangs together
 
 ```
 Sources/ChimeraVFXApp/
-  Shared/     Theme (colors, fonts, clip tints), Controls (buttons, segments, chips, wells…), Fields (numbers, sliders, menus, switches), Dragging
+  Shared/     Theme (colors, fonts, clip tints), Controls (buttons, segments, chips, wells…), Fields (numbers, sliders, menus, switches), PartStrip
+              (a part of something with two ends to pull), Finder (choosing, saving and showing files), Dragging
   Model/      AppModel (project, selection, undo, saving) + Editing + Adding, States (timeline, viewer, panels), Player, Screen, PropRef, AppHost
   Window/     AppDelegate, MainWindow, MainMenu, Shortcuts, TopBar, Overlay (what lies over the window), CommandPalette, ShortcutSheet, Toasts
   Timeline/  Graph/  Viewer/  Inspector/  Library/  Start/  Export/  Agents/  Studio/
@@ -27,6 +28,9 @@ Sources/ChimeraVFXApp/
   its own, and the drag goes on. Its closure runs twice then. Where that can't be, the drag is over and `drag` returns nil until the mouse is up.
 - What comes back later from another thread first checks that the same project is still open (`project?.id`): ids count from 1 in each,
   so in the next one they are other things. What takes the open project away runs in `whenSaved { … }`: it asks when something can't be saved.
+- What is selected and what is changed should be seen: a click on a clip takes the playhead along when it is on another one, and `visit(clips)`
+  does the same after something was done to clips from elsewhere.
+- Files are chosen, saved and shown in the Finder through `Finder` only: in test runs no window may open on the person's display.
 - Locked clips are looked at, not changed: `unlocked(clips)` gives those that can be, and says why when there are none.
 - `Editing.swift` and `Adding.swift` hold what menus, shortcuts and panels share: `set(ref, value)`, `toggleKey`, `easyEase`, `setCurve`,
   `split`, `trimToPlayhead`, `use(item, at: place)`, `addEffect`, `importFiles`… Look there before writing a change yourself; put new ones
@@ -39,6 +43,9 @@ Sources/ChimeraVFXApp/
 - Keyframes that are added, moved, copied or separated keep the movement around them: `VFXCore/KeyframeShapes.swift` does that (`insertKey`, `moving`,
   `setHandle`, `setCurve` for single dimensions, `setSplit` for a position's x and y). `timeline.curves` holds the properties the curve editor
   shows; empty, it shows what moves in the clip that is worked on. `HeardPart` tells VoiceOver about things that are only drawn.
+- Where an edge of a clip is dragged (`Timeline.trim`, `roll`, `slide`), what the clip does as it arrives keeps to its start and what it does as it
+  leaves to its end (`Clip.keepEnds`); cutting (`trimmed`, `blade`) leaves keyframes at their moment. All of a ready-made title gets longer or
+  shorter with any of its clips (`TitleUse.follow(edges:)`, called by `edit` and `drag`), unless Option is held.
 - Times are seconds (Double). Snap to frames with `comp.snapToFrame`. The playhead is `player.time`; while playing it changes with every
   refresh of the display, so read it only where it is drawn. `player.calm` moves ten times a second: use that for values in panels.
 - `player.peek(t)` shows another frame without moving the playhead (skimming, the edge being trimmed); `player.tryOut { comp in … }` shows a
@@ -53,7 +60,7 @@ Sources/ChimeraVFXApp/
 - `Stage` (VFXRender) knows where clips lie in the picture: size, placement, crop, what is under a point.
 - Dragging from the library: `Dragged.start([item])` / `Dragged.writer`, and `Dragged.load(info)` where it lands.
 - Effects and looks can be new at any time, because agents write them and people save them: lists made from `EffectRegistry` and `LookStore`
-  listen to their `changed` notifications. `CustomEffects.isMine` tells one's own effects from the built-in ones.
+  listen to their `changed` notifications. `CustomEffects.isMine` and `CustomStacks.isMine` tell one's own from the built-in ones.
 
 ### The timeline
 
@@ -71,8 +78,10 @@ blue, default push buttons, default sliders, default pop-up buttons, group boxes
 - Purple means *selected, active, or the main action*. If everything glows, nothing does.
 - Surfaces get darker the deeper they lie: `panel` for panels, `well` for fields, `canvas` for the timeline, `void` around the picture.
 - Text: Archivo (`Theme.font`), 10 for quiet capitals (`Label10`), 11 for rows, 12 for text, 13 for titles. Numbers that change: `Theme.digits`.
+  `text`, `text2` and `text3` can all be read on every surface (4.5 : 1 and more); `faint` is for ticks, tracks and dots, never for words.
 - Corners 7 (fields, buttons), 6 (icon buttons), 5 (clips). Lines one point. Rows 22–26 high. Panels have 10–12 around the edge.
-- Every control has a hover state and a tooltip; tooltips name the shortcut. The pointer's shape says what a drag would do.
+- Every control has a hover state and a tooltip; tooltips name the shortcut. The pointer's shape says what a drag would do. VoiceOver takes the tooltip of a
+  small button as its name; what goes up and down is a slider to it (`spokenSlider`).
 - Things move quickly (0.12–0.2 s, ease out) or not at all. Nothing animates while it is being dragged.
 - Right-click works wherever there is something to do. Empty places say in a sentence what goes there.
 - Words are plain and short, in the user's language: "Drop a video here", not "No media assets found". Buttons and menus in Title Case,

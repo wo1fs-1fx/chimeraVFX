@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import VFXCore
+import VFXEffects
 import VFXRender
 
 /// The columns every line of the panel keeps to, so thirty rows read as one table.
@@ -45,7 +46,8 @@ final class Desk {
             guard let self, let k = self.clip else { return [] }
             if let t = self.transition { return self.places(self.settings(t, k).map { .setting(t.owner, $0.id) }, k) }
             // On the magnetic lane the start can't be typed.
-            return (k.lane == 0 && m.comp.magnetic ? [] : ["start"]) + ["length"] + self.places(self.lines(k), k)
+            let keys = m.keys.isEmpty || self.folds["keys"] == false ? [] : KeySummary(m).places
+            return (k.lane == 0 && m.comp.magnetic ? [] : ["start"]) + ["length"] + keys + self.places(self.lines(k), k)
         }
         m.leaving = { [weak self] in self?.endTyping() }
         for s in Saved.list("inspectorFolds") { folds[String(s.dropFirst())] = s.hasPrefix("+") }
@@ -73,7 +75,7 @@ final class Desk {
 
     /// What is selected, and what it is in. Worked out once for each change, because every line asks for it.
     private struct Sight {
-        let revision: Int, trail: ID?, lead: ID?, selection: Set<ID>, transition: TransitionRef?
+        let revision: Int, trail: ID?, lead: ID?, selection: Set<ID>, transition: TransitionRef?, marker: ID?
         let project: Project?, comp: Comp, clip: Clip?, others: [Clip]
     }
     @ObservationIgnored private var sight: Sight?
@@ -81,10 +83,11 @@ final class Desk {
     private func look() -> Sight {
         // Hidden, the panel stays as it was: nothing in it is worked out, and it is where it was when it comes back.
         if let s = sight, !shows { return s }
-        let r = model.revision, trail = model.trail.last, l = model.lead, all = model.selection, t = model.transition
-        if let s = sight, s.revision == r, s.trail == trail, s.lead == l, s.selection == all, s.transition == t { return s }
+        let r = model.revision, trail = model.trail.last, l = model.lead, all = model.selection, t = model.transition, mark = model.marker
+        if let s = sight, s.revision == r, s.trail == trail, s.lead == l, s.selection == all, s.transition == t, s.marker == mark { return s }
         let comp = model.comp, clip = model.clip ?? comp.clip(t?.clip), others = all.count > 1 ? model.clips.filter { $0.id != clip?.id } : []
-        let s = Sight(revision: r, trail: trail, lead: l, selection: all, transition: t, project: model.project, comp: comp, clip: clip, others: others)
+        let s = Sight(revision: r, trail: trail, lead: l, selection: all, transition: t, marker: mark, project: model.project, comp: comp, clip: clip, others: others)
+        if let was = sight, was.clip?.id != clip?.id || was.transition != t || was.marker != mark { divide() }
         sight = s
         return s
     }
@@ -108,9 +111,61 @@ final class Desk {
         if let b = box, let t = b.window?.firstResponder as? NSTextView, t.isDescendant(of: b) { b.window?.makeFirstResponder(nil) }
     }
 
+    /// The title the selected clips are the parts of, and what they were like when it was found.
+    @ObservationIgnored var found: (parts: [String], title: TitleUse?) = ([], nil)
     /// The lines as they are in the list, whose they are, and how many rows were made so far.
     @ObservationIgnored var placed: (clip: ID?, lines: [PlacedLine], made: Int) = (nil, [], 0)
     @ObservationIgnored var sheet: (kind: ClipKind?, number: Int) = (nil, 0)
+
+    // MARK: One after the other
+
+    /// When the panel comes to be about something else, most of it is made anew, which takes longer than a frame may. So it comes in portions, from the
+    /// top down: this is how many rows still have room in the present one.
+    @ObservationIgnored private var room = Int.max
+    /// Something asked for room since the last portion, and something had to wait.
+    @ObservationIgnored private var asked = false
+    @ObservationIgnored private var refused = false
+    @ObservationIgnored private var patience = 0
+    @ObservationIgnored private var scheduled = false
+    /// Goes up with every portion.
+    private var portions = 0
+
+    private func divide() {
+        (room, asked, refused, patience) = (0, false, false, 5)
+        goOn()
+    }
+    private func goOn() {
+        guard !scheduled else { return }
+        scheduled = true
+        // (Later than the end of this turn: what came has to be drawn first, and clicks and drags get their turn.)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.006) { [weak self] in
+            guard let self else { return }
+            scheduled = false
+            guard room != .max else { return }
+            if refused {
+                (room, asked, refused, patience) = (5, false, false, 5)
+                portions += 1
+            } else if asked || patience == 0 { room = .max; return }
+            patience -= 1
+            goOn()
+        }
+    }
+    /// Whether something new that costs as much as some rows may come right now. Who can't asks again with the next portion.
+    func comes(_ rows: Int = 1) -> Bool {
+        guard room != .max, rows > 0 else { return true }
+        asked = true
+        if room > 0 { room -= rows; return true }
+        _ = portions
+        refused = true
+        return false
+    }
+    /// Somebody clicks into the panel: all of it has to be there by then, so that the click meets what it is meant for.
+    func hurry() {
+        guard room != .max else { return }
+        room = .max
+        portions += 1
+        box?.layoutSubtreeIfNeeded()
+    }
 
     // MARK: Folding
 
@@ -211,6 +266,28 @@ final class Desk {
         if case .effect(let e) = r.owner { pick(effect: e) }
         move("\(r)", done) { model.set(r, v, part: part, gesture: $0) }
     }
+}
+
+/// Something that comes a little later when much has to be made at once. Until then its place stays empty.
+struct Later<Content: View>: View {
+    let desk: Desk
+    let height: CGFloat
+    /// What it costs, in rows.
+    let rows: Int
+    var locked = false
+    @ViewBuilder let content: () -> Content
+    @State private var here = Here()
+
+    /// Whether it is there and locked. Once there, it stays; that it is locked shows when there is room for it, because every control in it changes.
+    @MainActor private final class Here {
+        private var locked: Bool?
+        func now(_ d: Desk, _ rows: Int, _ l: Bool) -> Bool? {
+            if locked != l, d.comes(locked == nil ? rows : 1) { locked = l }
+            return locked
+        }
+    }
+
+    var body: some View { if let l = here.now(desk, rows, locked) { content().disabled(l) } else { Color.clear.frame(height: height) } }
 }
 
 /// The parts of the panel, each with a title that folds it.

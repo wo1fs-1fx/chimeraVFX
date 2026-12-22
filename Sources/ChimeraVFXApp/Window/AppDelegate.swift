@@ -1,7 +1,7 @@
 import AppKit
 import Combine
+import VFXAgent
 import VFXCore
-import VFXEffects
 import VFXRender
 
 @MainActor
@@ -12,9 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var effects: AnyCancellable?
 
     func applicationWillFinishLaunching(_ n: Notification) {
-        Fonts.register(Places.resources)
-        EffectLibrary.install()
-        ChimeraFX.install()
+        _ = CommandEngine.library
         model = AppModel()
         NSApp.mainMenu = MainMenu.build(model, self)
         // Effects that agents write are in its lists too. (Not while a menu is open: the run loop is in another mode then.)
@@ -46,11 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.agents.start(model)
         window.show()
         NSApp.activate(ignoringOtherApps: true)
-        let last = Saved.text("lastProject", ""), store = model.store
-        if !last.isEmpty, store.exists(last) {
-            do { model.open(try store.load(last)) } catch { if let p = store.problems().first(where: { $0.id == last }) { model.start.explain(p) } }
-        }
-        DispatchQueue.global(qos: .background).async { store.emptyTrash() }
+        model.reopen()
+        DispatchQueue.global(qos: .background).async { [store = model.store] in store.emptyTrash() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }

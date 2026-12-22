@@ -59,7 +59,11 @@ extension LanesView {
             if isLocked(b.clip) { return LockedHold(pane, p, b.clip) }
             // In a drag Command only keeps things from sticking: a clip that wasn't selected goes by itself then.
             let ids = !on && p.command && !p.shift ? family(id, p.flags) : model.selection
-            return MoveHold(pane, p, ids, lead: id) { [weak self] in if on { self?.pick(id, p.flags) } }
+            return MoveHold(pane, p, ids, lead: id) { [weak self] in
+                if on { self?.pick(id, p.flags) }
+                // What is selected should be seen: the playhead comes along, unless it is on the clip already.
+                if let self, !p.adds, !self.model.player.playing, let k = self.model.comp.clip(id), !k.contains(self.model.player.time) { self.model.player.seek(p.time) }
+            }
         case .edge(let id, let start):
             guard let k = scene.blocks[id]?.clip else { return nil }
             if !model.selection.contains(id) { pick(id, p.flags.subtracting([.option, .shift, .command])) }
@@ -69,7 +73,8 @@ extension LanesView {
         case .transition(let t), .transitionEnd(let t, _):
             model.select(transition: t)
             if case .transitionEnd(_, let start) = s { return TransitionHold(pane, p, t, atStart: start) }
-            return nil
+            // By its middle the cut under it moves.
+            return cut(under: t).map { RollHold(pane, p, $0, $1, under: t) }
         case .volume(let id): return VolumeHold(pane, p, id, key: nil)
         case .volumeKey(let id, let t): return VolumeHold(pane, p, id, key: t)
         case .fade(let id, let start): return FadeHold(pane, p, id, atStart: start)
@@ -82,6 +87,12 @@ extension LanesView {
         }
     }
 
+    /// The clips on both sides of a transition, when that can be moved between them.
+    private func cut(under t: TransitionRef) -> (Clip, Clip)? {
+        guard let w = window(t), let a = w.from.flatMap({ scene.blocks[$0]?.clip }), let b = w.to.flatMap({ scene.blocks[$0]?.clip }), !isLocked(a), !isLocked(b) else { return nil }
+        return (a, b)
+    }
+
     /// A double click: into a composition, the words of a text, a property's curve, or the keyframe rows. False for what is only clicked.
     func open(_ s: Spot) -> Bool {
         switch s {
@@ -90,7 +101,7 @@ extension LanesView {
             if k.kind == .comp, let c = k.comp { model.enter(c); return true }
             if k.kind == .text {
                 // It has to be on the picture to be typed on.
-                if !k.contains(model.player.time) { model.player.seek(k.start + min(k.duration / 2, 1)) }
+                model.visit([k])
                 pick(id, [.option])
                 model.viewer.typing = id
                 return true
@@ -172,7 +183,7 @@ extension LanesView {
         let t = model.timeline, skims = t.skimming && !model.player.playing && scene.project != nil && p.time >= 0 && (!again || t.skim != nil)
         t.skim = skims ? aimed(p).time : nil
         pane.overlay.skim(at: t.skim.map { CGFloat(pane.sight.x($0)) })
-        if let at = t.skim { model.player.peek(at) }
+        if let at = t.skim { model.player.peek(at, heard: true) }
     }
 
     override func mouseExited(with e: NSEvent) {
@@ -258,7 +269,7 @@ extension LanesView {
         case .transition(let t), .transitionEnd(let t, _):
             guard let w = window(t) else { return "" }
             let name = EffectRegistry.shared[w.transition.type]?.name ?? w.transition.type, short = scene.missing(w) > 1e-3
-            return "\(name), \(c.clock(w.end - w.start))" + (short ? "\nThe clips have no spare frames beyond this cut, so they slow down in it. Trim them a little to keep them going" : "")
+            return "\(name), \(c.clock(w.end - w.start)). Drag an end to change its length\(cut(under: t) == nil ? "" : ", the middle to move the cut")" + (short ? "\nThe clips have no spare frames beyond this cut, so they slow down in it. Trim them a little to keep them going" : "")
         case .key(let r):
             guard let k = scene.blocks[r.prop.clip]?.clip, let s = k.spec(r.prop), let q = k.stored(r.prop), let i = q.keyIndex(at: r.t) else { return "" }
             return "\(k.title(r.prop)) \(s.describe(q.keys[i].v)) at \(c.clock(k.start + r.t))"
@@ -270,7 +281,7 @@ extension LanesView {
     private func badge(_ b: Block, _ r: CGRect, at p: CGPoint) -> String? {
         let bar = ClipPainter.bar(b, r, pane.sight.rows, pane.sight.perSecond)
         guard p.y < bar.maxY else { return nil }
-        return ClipPainter.badges(b, bar, on: scene.comp.lane(b.clip.lane), view: bounds).first { p.x >= $0.x - 2 && p.x <= $0.x + $0.width + 2 }?.badge.help
+        return ClipPainter.badges(b, bar, on: scene.comp.lane(b.clip.lane), view: bounds).signs.first { p.x >= $0.x - 2 && p.x <= $0.x + $0.width + 2 }?.badge.help
     }
 
     // MARK: The pointer's shape
@@ -294,6 +305,7 @@ extension LanesView {
                 let k = scene.blocks[id]?.clip, both = p.option && !p.shift && k.flatMap { Timeline.neighbor($0, after: !start, in: scene.comp) } != nil
                 (both ? NSCursor.resizeLeftRight : Cursors.trim(start)).set()
             case .transitionEnd, .fade: NSCursor.resizeLeftRight.set()
+            case .transition(let t): (cut(under: t) == nil ? NSCursor.arrow : .resizeLeftRight).set()
             case .volume, .volumeKey: NSCursor.resizeUpDown.set()
             default: NSCursor.arrow.set()
             }

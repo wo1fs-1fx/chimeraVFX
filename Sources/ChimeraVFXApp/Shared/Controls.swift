@@ -197,7 +197,7 @@ struct SearchField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.text3.ui)
+            Image(systemName: "magnifyingglass").accessibilityHidden(true).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.text3.ui)
             TextField("", text: $text)
                 .textFieldStyle(.plain).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($focused)
                 .onExitCommand { if text.isEmpty { focused = false } else { text = "" } }
@@ -226,7 +226,7 @@ struct Chip: View {
     var body: some View {
         let label = HStack(spacing: 4) {
             if let symbol { Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold)) }
-            Text(text).font(Theme.font(11, on ? 620 : 500).ui).lineLimit(1)
+            if !text.isEmpty { Text(text).font(Theme.font(11, on ? 620 : 500).ui).lineLimit(1) }
         }
         .foregroundStyle((on ? Theme.accentBright : (over && action != nil ? Theme.text : Theme.text2)).ui)
         .padding(.horizontal, 8).frame(height: 21)
@@ -260,7 +260,7 @@ struct EmptyNote: View {
     let text: String
     var body: some View {
         VStack(spacing: 7) {
-            Image(systemName: symbol).font(.system(size: 22, weight: .light)).foregroundStyle(Theme.text3.ui)
+            Image(systemName: symbol).accessibilityHidden(true).font(.system(size: 22, weight: .light)).foregroundStyle(Theme.text3.ui)
             Text(title).font(Theme.font(12.5, 600).ui).foregroundStyle(Theme.text2.ui)
             Text(text).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineSpacing(2)
         }

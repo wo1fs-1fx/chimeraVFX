@@ -25,10 +25,11 @@ struct Anchor: NSViewRepresentable {
     private final class Spot: NSView { override func hitTest(_ p: NSPoint) -> NSView? { nil } }
 
     /// Where it is in its window, from the top left.
-    @MainActor static func frame(_ name: String) -> CGRect? {
+    @MainActor static func frame(_ name: String) -> CGRect? { place(name)?.frame }
+    @MainActor static func place(_ name: String) -> (frame: CGRect, window: NSWindow)? {
         guard let v = views[name]?.compactMap(\.view).last(where: { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor && $0.bounds.width > 0 }), let w = v.window else { return nil }
         let r = v.convert(v.bounds, to: nil), h = w.contentView?.bounds.height ?? w.frame.height
-        return CGRect(x: r.minX, y: h - r.maxY, width: r.width, height: r.height)
+        return (CGRect(x: r.minX, y: h - r.maxY, width: r.width, height: r.height), w)
     }
 
     /// The text field it lies behind.

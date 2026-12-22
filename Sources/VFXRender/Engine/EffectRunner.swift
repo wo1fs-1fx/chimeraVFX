@@ -18,6 +18,9 @@ struct EffectMoment {
     let zero: Double
     /// For generators on a clip without a picture of its own: where the clip shows (nil is everywhere), and whether this one starts from nothing.
     var ground: (shape: Picture?, empty: Bool)?
+    /// For what fills the room around a clip: the frame's middle and size, seen from the clip's picture. nil is a clip in the middle at its own size.
+    var view: (middle: Vec2, size: Vec2)?
+    var frame: (middle: Vec2, size: Vec2) { view ?? (.zero, comp.size) }
     /// Seconds in the composition.
     var time: Double { zero + t }
 }
@@ -40,7 +43,7 @@ public typealias CustomEffect = @Sendable (CustomCall) throws -> Picture
 
 struct EngineUniforms {
     var size = SIMD4<Float>.zero, pad = SIMD4<Float>.zero, clock = SIMD4<Float>.zero, state = SIMD4<Float>.zero
-    var end = SIMD4<Float>.zero, extra = SIMD4<Float>.zero, room = SIMD4<Float>.zero, beat = SIMD4<Float>.zero
+    var end = SIMD4<Float>.zero, extra = SIMD4<Float>.zero, room = SIMD4<Float>.zero, beat = SIMD4<Float>.zero, frame = SIMD4<Float>.zero
 }
 
 extension FrameContext {
@@ -53,7 +56,10 @@ extension FrameContext {
         let px = input.scale * moment.comp.unit
         var pic = input, fade = 0
         if let m = def.margin, !covers {
-            let need = min(2048, Int((m(values) * px).rounded(.up)))
+            let room = m(values), f = moment.frame
+            /// As far as the frame's edges.
+            func far(_ middle: Double, _ size: Double, _ own: Int) -> Double { (abs(middle) + size / 2) * input.scale - Double(own) / 2 }
+            let need = Int(min(2048, room.isInfinite ? max(0, far(f.middle.x, f.size.x, pic.width), far(f.middle.y, f.size.y, pic.height)) : room * px).rounded(.up))
             if need > 0 {
                 // A little more than it asks for: there, what is left of its light fades out. Rounded up, so that a glow that grows
                 // doesn't need a new size of texture for every frame.
@@ -188,6 +194,8 @@ extension FrameContext {
         let lut = def.params.first { $0.kind == .lut }.flatMap { engine.luts.texture(values.text($0.id), problems: &problems, id: effect.id) }
         u.extra = SIMD4(Float(curves?.mtl.height ?? 1), Float(lut?.width ?? 2), Float(echoes.count), Float(loud))
         u.beat = SIMD4(Float(beat), Float(pic.slack), Float(moment.shutter), Float(beats))
+        let f = moment.frame
+        u.frame = SIMD4(Float(f.size.x * pic.scale), Float(f.size.y * pic.scale), Float(0.5 + f.middle.x * pic.scale / Double(max(1, pic.width))), Float(0.5 + f.middle.y * pic.scale / Double(max(1, pic.height))))
         var raw = EffectProgram.pack(values, def.allParams, px: px)
         let assets = try def.assets.map { try asset($0, values, pic, moment, at: on, source, px: px) }
         let aux = zip(assets, def.assets).map { t, a -> MTLTexture in

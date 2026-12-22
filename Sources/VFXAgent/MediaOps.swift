@@ -9,7 +9,7 @@ extension Arg {
 
 extension Op {
     static let mediaOps: [Op] = [
-        Op("import_media", .media, .changes, "Brings videos, pictures, sound files or whole folders into a project, and says what is in them", [
+        Op("import_media", .media, .changes, "Brings videos, pictures, sound files or whole folders into a project, and says what is in them. add_clip then puts them on the timeline", [
             .need("files", .files, "Full paths of files or folders", aliases: ["file", "path", "paths", "media", "folder", "folders", "source", "sources"]),
             Arg("describe", .flag, "true (default): also looks at the pictures and says what they show"),
             Arg("convert", .flag, "true: also makes copies of files macOS can't open (WebM, MKV…) that work. It can take minutes", aliases: ["transcode"]),
@@ -106,7 +106,7 @@ enum Media {
             if known.count > 1 { throw CommandError("“\(w)” fits \(known.count) media items: \(known.prefix(12).map(\.label).joined(separator: ", ")). Use the id of the one you mean.") }
             guard w.contains("/") || w.hasPrefix("~") else {
                 let old = f.project.comps.flatMap(\.clips).first { $0.id == w }
-                throw CommandError(old == nil ? f.noMedia(w) : "“\(w)” is a clip, not media. To put it on the timeline again use duplicate.")
+                throw CommandError(old.map { "\($0.label) is on the timeline already, at \(Show.span($0)). Change it with set or animate; duplicate makes a second one." } ?? f.noMedia(w))
             }
             return try probe(try Tools.files([w]).files, call)
         }
@@ -126,8 +126,8 @@ enum Media {
         }
         let there = whole.compactMap(here), others = whole.filter { here($0) == nil }
         if others.isEmpty {
-            let next = there.contains { $0.kind == .audio } && there.contains { $0.kind != .audio } ? "cut_to_beat makes a montage of them" : "Use \(there.count == 1 ? "it" : "them"): \(Show.call("add_clip", ["project": .string(id), "media": .string(there.map(\.id).joined(separator: ", "))]))"
-            return CommandResult("Nothing to import: \(there.map(\.label).joined(separator: ", ")) \(there.count == 1 ? "is" : "are") in the project already. \(next).", data: ["media": .list(there.map(\.id))])
+            let next = Show.next(try call.project(), idle: true) ?? "Use \(there.count == 1 ? "it" : "them"): \(Show.call("add_clip", ["project": .string(id), "media": .string(there.map(\.id).joined(separator: ", "))]))."
+            return CommandResult("Nothing to import: \(there.map(\.label).joined(separator: ", ")) \(there.count == 1 ? "is" : "are") in the project already. \(next)", data: ["media": .list(there.map(\.id))])
         }
         if !there.isEmpty { call.warn("\(there.map(\.label).joined(separator: ", ")) \(there.count == 1 ? "is" : "are") in the project already.") }
         let found: (files: [String], skipped: Int, missing: [String])
@@ -152,7 +152,7 @@ enum Media {
             return ((all, p.media.count - n), "Import \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) files")")
         }
         let lines = all.prefix(60).map { m in "  " + Summary.line(m, uses: 1, gone: false) + (old[m.path] == nil ? "" : isKnown(m) ? " (was there already)" : " (was there already; the file was changed since, so it was read again)") }
-        return CommandResult("\(new > 0 ? "Imported \(Read.count(new, "file"))" : changed > 0 ? "Read \(Read.count(changed, "changed file")) again" : "Nothing new: all of it was in the project already"):\n" + lines.joined(separator: "\n") + (all.count > 60 ? "\n  … and \(all.count - 60) more" : ""),
+        return CommandResult("\(new > 0 ? "Imported \(Read.count(new, "file"))" : changed > 0 ? "Read \(Read.count(changed, "changed file")) again" : "Nothing new: all of it was in the project already"):\n" + lines.joined(separator: "\n") + (all.count > 60 ? "\n  … and \(all.count - 60) more" : "") + (Show.next(try call.project(), idle: true).map { "\n\($0)" } ?? ""),
                              data: ["media": .list(all.map(\.id)), "items": .array(all.prefix(60).map { ["id": .string($0.id), "name": .string($0.name), "kind": .string($0.kind.rawValue), "duration": .number($0.duration.tidy)] })])
     }
 
@@ -202,9 +202,11 @@ enum Media {
         for (i, m) in list.prefix(most).enumerated() {
             call.progress(Double(i) / Double(min(most, list.count)), "Looking at \(m.name)")
             let n = m.kind == .image ? 1 : 4, times = (0..<n).map { (Double($0) + 0.5) / Double(n) * m.duration }
-            guard let row = try? Exporter.contactSheet(Tools.stage(m, project: p.id), times: times, columns: 4, width: 960, engine: tools.engine), let middle = try? tools.picture(of: m, project: p.id, at: m.duration / 2) else { call.warn("\(m.label) can't be shown."); continue }
+            guard let row = try? Exporter.contactSheet(Tools.stage(m, project: p.id), times: times, columns: 4, width: 960, engine: tools.engine) else { call.warn("\(m.label) can't be shown."); continue }
             rows.append(row)
-            said.append("\(rows.count). \(Summary.line(m, uses: 1, gone: false)), in the middle \(words(Analysis.see(middle)))")
+            // What it shows is only said when the project doesn't know it yet.
+            let middle = m.labels?.isEmpty == false ? nil : try? tools.picture(of: m, project: p.id, at: m.duration / 2)
+            said.append("\(rows.count). \(Summary.line(m, uses: 1, gone: false))\(middle.map { ", in the middle \(words(Analysis.see($0)))" } ?? "")")
         }
         guard let picture = stack(rows) else { throw CommandError("None of these can be shown.") }
         if list.count > most { call.warn("Only the first \(most) of \(list.count). For the others name them.") }

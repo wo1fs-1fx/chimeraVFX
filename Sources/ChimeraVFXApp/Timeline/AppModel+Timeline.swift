@@ -127,6 +127,8 @@ extension AppModel {
     }
 
     func hasGaps(_ lane: Int) -> Bool {
+        // (The magnetic lane has only gaps that somebody wanted. The menu bar asks with every key.)
+        if lane == 0, comp.magnetic { return comp.clips.contains { $0.lane == 0 && Timeline.isGap($0) } }
         var t = 0.0
         for k in Timeline.lane(lane, of: comp) { if Timeline.isGap(k) || k.start - t > comp.frame * 0.51 { return true }; t = max(t, k.end) }
         return false
@@ -158,6 +160,12 @@ extension AppModel {
     func clips(after t: Double) -> [Clip] { comp.clips.filter { $0.start >= t - 1e-6 && !isLocked($0) } }
 
     func rangeAroundClips() { if let a = clips.map(\.start).min(), let b = clips.map(\.end).max() { setRange(start: .some(a), end: .some(b)) } }
+
+    /// Every cut of the main lane goes to the nearest beat, or those of several selected clips.
+    func fitCuts() {
+        let n = edit("Fit Cuts to Beats") { Timeline.fitCuts(selection, comp: compID, in: &$0) } ?? 0
+        say(n == 0 ? "The cuts are on the beats already." : "\(n) cut\(n == 1 ? "" : "s") moved to the nearest beat.")
+    }
 
     func clearMarkers(beats: Bool) { editComp(beats ? "Remove Beats" : "Remove Markers") { $0.markers.removeAll { ($0.kind == .beat) == beats } } }
 }

@@ -56,7 +56,11 @@ final class MoveHold: Hold {
         }
         let copying = p.option, intoMain = base.magnetic && moving.contains { lane($0, dl) == 0 }
         var hit: SnapTarget?
-        if sticks(p), !intoMain, dt != 0 {
+        if sticks(p), !intoMain, dl != 0, abs(dt) <= reach {
+            // Straight up or down it keeps its time, whatever else is near.
+            dt = 0
+            hit = SnapTarget(held.start, .clipEdge, "where it was", clip: held.id)
+        } else if sticks(p), !intoMain, dt != 0 {
             // The edges of the clip in the hand, and the ends of all that move: the others would only stick by chance.
             var edges = [held.start + dt, held.end + dt]
             if moving.count > 1 { edges += [first + dt, (moving.map(\.end).max() ?? held.end) + dt] }
@@ -70,7 +74,7 @@ final class MoveHold: Hold {
         copies = [:]
         let list = Set(moving.map(\.id)), comp = base.id
         let went: Void? = model.drag(copying ? (list.count == 1 ? "Copy Clip" : "Copy Clips") : (list.count == 1 ? "Move Clip" : "Move Clips"), MoveHold.gesture) { [moving] q in
-            guard copying else { Timeline.move(list, by: dt, lanes: dl, comp: comp, in: &q); return }
+            guard copying else { Timeline.move(list, by: dt, lanes: dl, trading: true, comp: comp, in: &q); return }
             // The copies are linked to each other like the originals; the transitions stay at the cuts of those.
             let new = q.renewed(moving, beside: q.comp(comp)?.clips ?? [])
             for (k, n) in zip(moving, new) { copies[k.id] = n.id }

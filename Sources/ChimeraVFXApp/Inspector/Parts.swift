@@ -280,8 +280,7 @@ struct Dial: View {
         })
         .opacity(enabled ? 1 : 0.55)
         .help("Turn it. Shift turns in steps of 15°")
-        .accessibilityElement().accessibilityLabel(name).accessibilityValue(Calc.text(value, digits: 1) + "°")
-        .accessibilityAdjustableAction { change(value + ($0 == .increment ? 15 : -15), true) }
+        .spokenSlider(name, Calc.text(value, digits: 1) + "°") { change(value + $0 * 15, true) }
     }
 }
 

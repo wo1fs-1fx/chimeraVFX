@@ -163,7 +163,8 @@ extension AppModel {
     }
     var music: ID? { songs(comp.clips).first }
 
-    /// Finds the beat of the music on the timeline: of several sounds it is the first one that has a clear beat. The selected clips' own come first.
+    /// Finds the beat of the music on the timeline: of several sounds it is the first one that has a clear beat. The selected clips' own come first,
+    /// and last those in which somebody only talks.
     func findBeats(selected: Bool = true) {
         let mine = selected ? songs(clips) : [], list = (mine + songs(comp.clips).filter { !mine.contains($0) }).prefix(6).compactMap { project?.item($0) }
         guard let first = list.first, searching[first.id] == nil else { return }
@@ -176,7 +177,10 @@ extension AppModel {
     /// The beats are kept with the file and marked wherever it plays. `bpm`: about how fast they should be counted.
     private func findBeats(in list: [MediaItem], near bpm: Double? = nil) {
         guard let first = list.first else { return }
+        let comp = compID
         find(first.id, "Finding beats", { m, project in
+            let talks = list.map { list.count > 1 && Analysis.isSpoken($0, project: project) }
+            let list = [false, true].flatMap { t in zip(list, talks).filter { $0.1 == t }.map(\.0) }
             for m in list.dropLast() { if let b = try? Analysis.beats(m, project: project, near: bpm), b.found { return (m, b) } }
             return (list.last ?? m, try Analysis.beats(list.last ?? m, project: project, near: bpm))
         }) { [weak self] p, r in
@@ -186,7 +190,8 @@ extension AppModel {
             let n = Timeline.markBeats(b.beats, of: m.id, in: &p)
             // Songs can be counted twice as fast, or half as fast: which one is meant, only the person knows.
             let other = [("Half as Many", b.bpm / 2), ("Twice as Many", b.bpm * 2)].filter { (45...240).contains($0.1) }
-            return ("\(b.beats.count) beats at \(Int(b.bpm.rounded())) BPM\(list.count == 1 ? "" : " in “\(m.name)”")\(n > 0 ? ", marked on the timeline" : "")", other.map { name, bpm in .init(title: name) { [weak self] in self?.findBeats(m.id, near: bpm) } })
+            let cuts = n > 0 && p.comp(comp)?.clips.filter { $0.lane == 0 }.count ?? 0 > 1 ? [Toast.Button(title: "Fit Cuts to Them") { [weak self] in self?.fitCuts() }] : []
+            return ("\(b.beats.count) beats at \(Int(b.bpm.rounded())) BPM\(list.count == 1 ? "" : " in “\(m.name)”")\(n > 0 ? ", marked on the timeline" : "")", cuts + other.map { name, bpm in .init(title: name) { [weak self] in self?.findBeats(m.id, near: bpm) } })
         }
     }
 
@@ -233,7 +238,9 @@ extension LibraryState {
     /// Selects files that were just added.
     func show(files ids: [ID]) {
         if let k = kind, ids.contains(where: { model.project?.item($0)?.kind != k }) { kind = nil }
-        let list = ids.map { "files/media:\($0)" }
+        show(cards: ids.map { "files/media:\($0)" })
+    }
+    func show(cards list: [String]) {
         // The grid gets the new cards first, and the strip below its room.
         DispatchQueue.main.async { [weak self] in
             self?.pick(list)
@@ -247,6 +254,9 @@ extension LibraryState {
         case .look(let id):
             guard c.name != text else { return }
             model.attempt { replace(c.item, by: .look(try LookStore.shared.rename(id, to: text).id)) }
+        case .stack(let id):
+            guard c.name != text else { return }
+            model.attempt { replace(c.item, by: .stack(try CustomStacks.rename(id, to: text))) }
         default: break
         }
     }
@@ -316,7 +326,7 @@ extension LibraryState {
     // MARK: One's own effects
 
     func delete(_ def: EffectDef) {
-        let word = ["generator": "Generator", "transition": "Transition"][def.kind.rawValue] ?? "Effect"
+        let word = def.kind == .generator ? (Adding.filling.contains(def.id) ? "Background" : "Overlay") : def.kind == .transition ? "Transition" : "Effect"
         model.panels.question = Question(title: "Delete “\(def.name)”?", text: "Clips that use it lose it when the app is started again. The file goes to the Trash.", button: "Delete \(word)", danger: true) { [weak self] in
             self?.model.attempt { try CustomEffects.delete(def.id) }
         }

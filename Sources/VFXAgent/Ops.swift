@@ -31,7 +31,9 @@ public struct Arg: Sendable {
     /// The same, but the command can't do without it.
     static func need(_ name: String, _ kind: Kind, _ help: String, aliases: [String] = []) -> Arg { Arg(name, kind, help, required: true, aliases: aliases) }
 
-    func answers(to key: String) -> Bool { Easing.key(name) == key || aliases.contains { Easing.key($0) == key } }
+    func answers(to key: String) -> Bool { rank(key) != nil }
+    /// 0 for its own name; the likelier another name stands for it, the smaller the number.
+    func rank(_ key: String) -> Int? { Easing.key(name) == key ? 0 : aliases.firstIndex { Easing.key($0) == key }.map { $0 + 1 } }
 
     /// For a tool's input. One plain type each: the templates of many local models can't read lists of types or nested schemas.
     var schema: JSON {
@@ -116,8 +118,8 @@ public struct Op: @unchecked Sendable {
     private static let loose: Set<String> = ["add_clip", "add_text", "add_title", "add_shape", "add_solid", "add_adjustment", "add_generator", "set", "add_effect", "set_effect", "apply_look",
                                              "add_mask", "set_mask", "add_transition", "add_captions", "create_effect"]
     /// Words that say nothing new in front of the name of an argument, and behind it.
-    private static let before: Set<String> = ["new", "the", "my", "your", "target", "output", "input", "desired", "final", "video"]
-    private static let behind: Set<String> = ["id", "ids", "name", "names", "type", "value", "path", "file", "text", "string", "list", "number", "param", "time", "title"]
+    private static let before: Set<String> = ["new", "the", "my", "your", "target", "output", "input", "desired", "final", "video", "file", "media", "source", "image", "audio", "clip"]
+    private static let behind: Set<String> = ["id", "ids", "name", "names", "type", "value", "path", "paths", "file", "files", "text", "string", "list", "number", "param", "time", "title"]
 
     /// “split_time” or “splitTime”, in small letters: split, time
     static func words(_ s: String) -> [String] {
@@ -130,8 +132,12 @@ public struct Op: @unchecked Sendable {
         return word.isEmpty ? out : out + [word]
     }
 
-    /// The argument a longer name means: “output_path” is the file, “split_time” the moment. When it could be several, it is the one that is needed.
+    /// The argument another name means: “output_path” is the file, “split_time” the moment. When it could be several, it is the one that is needed.
     func meant(_ name: String, given: [String: JSON]) -> Arg? {
+        longer(name, given) ?? Spoken.argument(name, of: self, given: given, loose: Op.loose.contains(self.name))
+    }
+
+    private func longer(_ name: String, _ given: [String: JSON]) -> Arg? {
         let w = Op.words(name), own = Set(Op.words(self.name))
         guard w.count > 1 else { return nil }
         let tails = (1..<w.count).filter { w[..<$0].allSatisfy { own.contains($0) || Op.before.contains($0) } }.compactMap { arg(w[$0...].joined()) }
@@ -144,7 +150,7 @@ public struct Op: @unchecked Sendable {
 
     // MARK: Describing it
 
-    static let projectHelp = "Project id or name"
+    static let projectHelp = "Id or name"
 
     /// The input of the tool with this name.
     public var schema: JSON { schema(args) }
@@ -153,7 +159,7 @@ public struct Op: @unchecked Sendable {
     func schema(_ args: [Arg]) -> JSON {
         var props: [String: JSON] = [:], need: [String] = []
         if use != .none {
-            props["project"] = ["type": "string", "description": .string(use == .changes ? Op.projectHelp : "\(Op.projectHelp); without it the open or newest one")]
+            props["project"] = ["type": "string", "description": .string(use == .changes ? Op.projectHelp : "\(Op.projectHelp); else the open or newest one")]
             if use == .changes { need.append("project") }
         }
         for a in args {
@@ -191,7 +197,7 @@ public struct Op: @unchecked Sendable {
     /// All about it, for `help <command>`. `project` stands in the example then; without it other names are listed, too.
     public func help(line: Bool = false, project: ID? = nil) -> String {
         var out = ["\(name): \(about)"]
-        let all = (use == .none ? [] : [Arg("project", .text, Op.projectHelp + (use == .changes ? "" : "; without it the open or newest one"), required: use == .changes)]) + args
+        let all = (use == .none ? [] : [Arg("project", .text, Op.projectHelp + (use == .changes ? "" : "; else the open or newest one"), required: use == .changes)]) + args
         let w = all.map(\.name.count).max() ?? 0
         for a in all {
             var h = a.help
@@ -215,7 +221,8 @@ public struct Op: @unchecked Sendable {
         Group.allCases.filter { group == nil || $0 == group }.map { g in
             let list = all.filter { $0.group == g }
             if group == nil { return "\(g.name): \(list.map(\.name).joined(separator: ", "))" }
-            return "\(g.name):\n" + list.map { o in "  \(o.name)(\(o.args.map { $0.required ? $0.name : $0.name + "?" }.joined(separator: ", "))): \(o.about)" }.joined(separator: "\n")
+            // (“comp” is told once, with the values.)
+            return "\(g.name):\n" + list.map { o in "  \(o.name)(\(o.args.filter { $0.name != "comp" }.map { $0.required ? $0.name : $0.name + "?" }.joined(separator: ", "))): \(o.about)" }.joined(separator: "\n")
         }.joined(separator: "\n")
     }
 }

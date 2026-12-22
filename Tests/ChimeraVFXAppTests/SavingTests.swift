@@ -294,6 +294,32 @@ struct SavingTests {
         #expect(await ModelBench.until { m.start.broken.isEmpty })
     }
 
+    /// A project that ends the app as soon as it is opened doesn't do so for ever.
+    @Test func reopeningGivesUp() async throws {
+        let m = try edited(1), id = m.project!.id
+        m.saveNow()
+        // As if the app had started, opened it and died, twice.
+        for _ in 0..<2 {
+            let next = AppModel()
+            next.reopen()
+            #expect(next.project?.id == id)
+            Saved.set("lastProject", id)
+        }
+        let third = AppModel()
+        third.reopen()
+        #expect(third.project == nil && third.toast?.buttons.first?.title == "Open It Anyway")
+        try #require(third.toast?.buttons.first).run()
+        #expect(third.project?.id == id)
+        // After a proper end it opens as always.
+        third.finish()
+        Saved.set("lastProject", id)
+        let fourth = AppModel()
+        fourth.reopen()
+        #expect(fourth.project?.id == id)
+        fourth.finish()
+        Saved.set("lastProject", nil)
+    }
+
     /// The same ids are other things in another project.
     @Test func nothingGoesOnInTheNextProject() throws {
         func change(_ p: inout Project) { p.mainComp.clips = [.plain("a", 0, 4) { $0.effects = [Effect(id: "e1", type: ModelBench.effect)] }] }
@@ -311,6 +337,28 @@ struct SavingTests {
         #expect(m.selection.isEmpty && m.lead == nil && m.effect == nil && m.gesture == nil && m.done.isEmpty)
         #expect(m.timeline.opened.isEmpty && m.timeline.renaming == nil && m.timeline.curves.isEmpty)
         #expect(m.viewer.bypass == nil && m.viewer.typing == nil && !m.viewer.picking && picked == [false])
+    }
+
+    /// What was thrown away on the start screen comes back with ⌘Z, one after the other, the last one first.
+    @Test func undoBringsProjectsBack() async throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open(), names = ["Thrown First", "Thrown Second"], ids = try names.map { try ModelBench.saved($0, m.store).id }
+        let undo = try #require(MainMenu.build(m, AppDelegate()).items.compactMap(\.submenu).first { $0.title == "Edit" }?.items.first as? ActionItem)
+        m.close()
+        func there() -> [String] { (m.start.all ?? []).map(\.name).filter(names.contains).sorted() }
+        m.start.reload()
+        #expect(await ModelBench.until { there() == names } && !undo.ready)
+        for id in ids {
+            m.start.askToTrash(id)
+            m.panels.question?.action()
+            m.panels.question = nil
+            #expect(await ModelBench.until { m.start.thrown.last?.id == id })
+        }
+        #expect(there().isEmpty && undo.ready)
+        undo.fire()
+        #expect(await ModelBench.until { there() == ["Thrown Second"] })
+        undo.fire()
+        #expect(await ModelBench.until { there() == names } && !undo.ready)
     }
 
     /// Renamed on the start screen and opened at once: the open project doesn't bring the old name back.

@@ -147,14 +147,14 @@ final class ZoomHold: Hold {
     override func click(_ p: Pointer) { pane.zoom(by: p.option ? 0.5 : 2, at: Double(p.p.x)) }
 }
 
-/// Drags the playhead along the ruler. It sticks lightly to cuts and markers.
+/// Drags the playhead along the ruler. It sticks lightly to cuts, markers, and the keyframes that are in sight.
 @MainActor
 final class ScrubHold: Hold {
     private var snapper = Snapper([])
     override var scrolls: Ways { .across }
     override var threshold: CGFloat { 0 }
     override func down() {
-        snapper = Snapper(Timeline.snapTargets(model.comp, keyframes: false))
+        snapper = Snapper(Timeline.snapTargets(model.comp, keyframes: !state.opened.isEmpty).filter { [state] in $0.kind != .keyframe || $0.clip.map(state.opened.contains) ?? false })
         go(from, scrubbing: true)
     }
     private func go(_ p: Pointer, scrubbing: Bool) {

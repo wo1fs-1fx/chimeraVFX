@@ -18,7 +18,7 @@ struct RecentProjects: View {
                 if let n = state.all?.count, n > 1 {
                     // With few projects it only shows once letters are typed.
                     let shows = n > 6 || searching || !state.search.isEmpty
-                    MenuButton("arrow.up.arrow.down", "Sort Projects", size: 26) { [.title("Sort By")] + StartState.Order.allCases.map { o in .act(o.title, on: state.order == o) { state.order = o } } }
+                    MenuButton("arrow.up.arrow.down", "Sort projects", size: 26) { [.title("Sort By")] + StartState.Order.allCases.map { o in .act(o.title, on: state.order == o) { state.order = o } } }
                         .opacity(shows ? 1 : 0).allowsHitTesting(shows).accessibilityHidden(!shows)
                     SearchField("Search projects", text: $state.search).frame(width: 210).focused($searching).background(Anchor("projects"))
                         .onSubmit { if let p = state.picked ?? state.shown.first?.id { state.open(p) } }
@@ -116,7 +116,7 @@ private struct ProjectCard: View {
                 if renaming { field } else { Text(project.name).font(Theme.font(12.5, 590).ui).foregroundStyle((picked ? Theme.accentBright : Theme.text).ui).truncationMode(.middle) }
                 Spacer(minLength: 0)
                 if let who = state.posters.agents[project.id] { AgentNode(pitch: 3.4).help("\(who) worked on it last") }
-                if over || picked, !renaming { MenuButton("ellipsis", "Rename, Duplicate and More") { choices } }
+                if over || picked, !renaming { MenuButton("ellipsis", "Rename, duplicate and more") { choices } }
             }
             .frame(height: 20).padding(.top, 8)
             Text(verbatim: "\(Ago.text(project.modified, now: now))  ·  \(project.width) × \(project.height)").font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui)

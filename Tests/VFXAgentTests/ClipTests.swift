@@ -44,7 +44,7 @@ import VFXCore
         b.no(["op": "add_clip"], "media")
         b.no(["op": "add_clip", "media": "beach"], "no media")
         b.no(["op": "add_clip", "media": "/nowhere/beach.mov"], "no file")
-        b.no(["op": "add_clip", "media": .string(Material.beach.deletingLastPathComponent().appendingPathComponent("beech.mov").path)], "Did you mean “beach.mov”")
+        b.no(["op": "add_clip", "media": .string(Material.beach.deletingLastPathComponent().appendingPathComponent("beech.mov").path)], "/beach.mov”?")
         b.no(["op": "add_clip", "media": .string(file), "in": 9], "only")
         b.no(["op": "add_clip", "media": .string(file), "in": 3, "out": 1], "after")
         b.no(["op": "add_clip", "media": .string(file), "after": "c9"], "no clip “c9”")
@@ -101,6 +101,9 @@ import VFXCore
         #expect(try b.clip(g.clip).effects.first?.type == "audioBars")
         // An effect needs a picture, so it lies over all of them.
         #expect(try b.clip(b.ok(["op": "add_generator", "generator": "vhs"]).clip).kind == .adjustment)
+        // With a clip it goes on that, however the clip is named.
+        for n in ["clip", "over"] { b.ok(.object(["op": "add_generator", "generator": "vhs", n: "c1"])) }
+        #expect(try b.clip("c1").effects.map(\.type) == ["vhs", "vhs"])
     }
 
     /// What would hide the video follows it; what the video shows through lies over it.

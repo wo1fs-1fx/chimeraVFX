@@ -3,7 +3,7 @@ import Foundation
 /// Where an effect is filed in the library.
 public enum EffectCategory: String, Sendable, Codable, CaseIterable {
     // In this order everywhere: what people come for, then the tools every editor has, then what arranges and repairs.
-    case retro, print, paint, glitch, y2k, trippy, light, color, blur, distort, stylize, time, frame, key, generate
+    case retro, glitch, y2k, print, paint, trippy, light, color, blur, distort, stylize, time, frame, key, generate
     case audio
     case transition
 
@@ -175,7 +175,7 @@ public struct EffectDef: Sendable, Identifiable {
     public let animated: Bool
     /// With these settings it stands still after all (a speed of 0), so its picture of a photo or title is drawn once.
     public let still: (@Sendable (ParamValues) -> Bool)?
-    /// Room it needs around the picture, in reference pixels (glows, shadows).
+    /// Room it needs around the picture, in reference pixels (glows, shadows). `.infinity` is as far as the frame's edges.
     public let margin: (@Sendable (ParamValues) -> Double)?
     /// Drawn by Swift code in VFXRender (registered under the same id) instead of the shader.
     public let custom: Bool
@@ -203,6 +203,8 @@ public struct EffectDef: Sendable, Identifiable {
         case picture
         /// The same at several moments side by side, for what flashes or goes dark.
         case moments
+        /// The sample scene, for what only shows on things that move by themselves: someone walks there. A person's own picture stands still.
+        case walking
         /// Someone cut out of it, for effects that work around the edges (shadows, outlines).
         case cutout
         /// The same up close, for tools that work on the edges themselves.
@@ -211,6 +213,8 @@ public struct EffectDef: Sendable, Identifiable {
         case dark
         /// A word, for effects that are made for titles.
         case title
+        /// An upright clip in the middle of a wide frame, for what fills the empty room beside it.
+        case upright
         /// Someone in front of a green screen.
         case greenScreen
         /// A close-up that is a little soft, for tools that work on fine detail: a card is too small to show it otherwise.
@@ -226,7 +230,7 @@ public struct EffectDef: Sendable, Identifiable {
         public var compares: Bool {
             switch self {
             case .edge, .greenScreen, .close, .face, .noisy, .flickering: return true
-            case .picture, .moments, .cutout, .dark, .title: return false
+            case .picture, .moments, .walking, .cutout, .dark, .title, .upright: return false
             }
         }
     }
@@ -296,7 +300,7 @@ public final class EffectRegistry: @unchecked Sendable {
         if news { NotificationCenter.default.post(name: EffectRegistry.changed, object: nil) }
     }
 
-    /// Posted, on any thread, when effects are new, changed or taken out.
+    /// Posted, on any thread, when effects or the person's own stacks are new, changed or taken out.
     public static let changed = Notification.Name("vfx.effects.changed")
     /// Goes up at the same time.
     public var changes: Int { lock.lock(); defer { lock.unlock() }; return count }

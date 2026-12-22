@@ -35,7 +35,7 @@ extension ViewerView {
             menu.addItem(.separator())
         }
         if let k = lead, k.kind == .text { menu.addItem(ActionItem("Edit Text", if: can) { [weak self] in self?.typing.write(in: k.id, at: nil) }); menu.addItem(.separator()) }
-        if let k = lead, k.kind == .comp, let c = k.comp { menu.addItem(ActionItem("Open") { m.enter(c) }); menu.addItem(.separator()) }
+        if let k = lead, k.kind == .comp, let c = k.comp { menu.addItem(ActionItem("Open Nested Clip", "]") { m.enter(c) }); menu.addItem(.separator()) }
         if let k = lead, k.kind == .shape, k.prop("shape").value.text == "path" { menu.addItem(ActionItem(k.isBlankShape ? "Draw with the Pen" : "Edit Points", if: can) { [weak self] in self?.openPoints(k) }); menu.addItem(.separator()) }
         // (The same as in the menu bar, with its shortcuts.)
         func bar(_ name: String, _ title: String? = nil) -> NSMenuItem { MainMenu.item("Clip/Transform/\(name)", title) }
@@ -48,7 +48,7 @@ extension ViewerView {
             menu.addItem(sub("Add Mask", [
                 ActionItem("Rectangle", if: can) { m.addMask(.rectangle, on: k.id) },
                 ActionItem("Ellipse", if: can) { m.addMask(.ellipse, on: k.id) },
-                ActionItem("Draw with the Pen", if: can) { m.viewer.tool = .pen },
+                ActionItem("Draw with the Pen", if: can) { m.viewer.arm(.pen, cutting: true) },
             ]))
             if k.spec("cropLeft") != nil { menu.addItem(ActionItem("Crop", if: can) { m.viewer.tool = .crop }) }
             menu.addItem(.separator())
@@ -111,11 +111,8 @@ extension AppModel {
         // The main lane keeps its order: what lies there is the ground for everything else.
         guard k.lane != 0 else { say("The main lane stays at the back. Move the clip up on the timeline first."); return }
         guard n.lane != 0 else { say("Only the main lane is behind “\(title)”."); return }
-        let both: Set<ID> = [k.id, n.id], name = forward ? "Bring Forward" : "Send Backward"
-        guard Timeline.isFree(n.lane, k.start, k.end, in: c, except: both), Timeline.isFree(k.lane, n.start, n.end, in: c, except: both) else { moveLanes(forward ? 1 : -1); return }
-        edit(name) { p in _ = p.edit(id) { c in
-            if let i = c.index(k.id), let j = c.index(n.id) { c.clips[i].lane = n.lane; c.clips[j].lane = k.lane }
-        } }
+        guard !unlocked([k]).isEmpty else { return }
+        edit(forward ? "Bring Forward" : "Send Backward") { Timeline.move([k.id], by: 0, lanes: n.lane - k.lane, trading: true, comp: id, in: &$0) }
     }
 
     /// A mirrored picture is one with a scale below zero, for shapes too.

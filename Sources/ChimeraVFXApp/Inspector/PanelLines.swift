@@ -1,3 +1,4 @@
+import Foundation
 import VFXCore
 import VFXRender
 
@@ -8,18 +9,43 @@ enum PanelLine: Hashable {
     case end(Part)
     case heading(PropRef.Owner, String)
     case setting(PropRef.Owner, String)
+    /// A line of a ready-made title, by its number.
+    case words(Int)
     /// What clips have besides their settings.
     case extra(Extra)
     case effect(ID), effectNote(ID), effectEnd(ID), addEffect
     case mask(ID), maskEnd(ID), noMasks
 
-    enum Extra: Hashable { case fit, parent, blend, matte, matteKind, speed, stretch, reverse, pitch, remap, shutter }
+    enum Extra: Hashable { case fit, bars, parent, blend, matte, matteKind, speed, stretch, reverse, pitch, remap, shutter }
 
     /// The effect whose card it belongs to.
     var card: ID? {
         switch self {
         case .effect(let e), .effectNote(let e), .effectEnd(let e), .setting(.effect(let e), _), .heading(.effect(let e), _): return e
         default: return nil
+        }
+    }
+}
+
+extension PanelLine {
+    /// How high it is, for most of them: what keeps their place until they come.
+    var height: CGFloat {
+        switch self {
+        case .title: return 28
+        case .heading(_, let t): return t.isEmpty ? 11 : 26
+        case .effect, .mask: return 30
+        case .addEffect: return 26
+        case .setting, .words, .extra: return Columns.row
+        // (Words, whose height nobody knows, and ends, which don't wait.)
+        case .effectNote, .noMasks, .end, .effectEnd, .maskEnd: return 0
+        }
+    }
+    /// How much work it is, compared with the row of a setting.
+    var rows: Int {
+        switch self {
+        case .end, .effectEnd, .maskEnd: return 0
+        case .effect, .mask, .addEffect, .effectNote: return 2
+        default: return 1
         }
     }
 }
@@ -97,7 +123,8 @@ extension Desk {
     /// Everything the panel shows for a clip, from top to bottom.
     func lines(_ k: Clip) -> [PanelLine] {
         var out: [PanelLine] = []
-        for p in Part.of(k.kind) {
+        // A gap only has a length, and a color when it should be one.
+        for p in Timeline.isGap(k) ? [.solid] : Part.of(k.kind) {
             out.append(.title(p))
             if isOpen(p, k) { fill(&out, p, k) }
             out.append(.end(p))
@@ -135,10 +162,11 @@ extension Desk {
             var group = p.settings(k.kind).first?.group
             for s in p.settings(k.kind) where !idle(s.id, k) {
                 if s.group != group { group = s.group; out.append(.heading(.clip, s.group)) }
-                out.append(.setting(.clip, s.id))
+                if s.id == "text", let t = title { out += t.preset.fields.indices.map { .words($0) } } else { out.append(.setting(.clip, s.id)) }
             }
             if p == .transform {
                 if k.kind == .video || k.kind == .image || k.kind == .comp { out.append(.extra(.fit)) }
+                if model.hasBars(k) { out.append(.extra(.bars)) }
                 out.append(.extra(.parent))
             }
         }
@@ -174,7 +202,10 @@ extension Desk {
         func zero(_ n: String) -> Bool { let p = k.prop(n); return !p.isAnimated && p.value.number == 0 }
         func isOne(_ of: String...) -> Bool { of.contains(k.prop("shape").value.text) }
         switch id {
-        case "fillAngle": return none("fill2")
+        // (What isn't closed has no inside.)
+        case "fill", "fill2", "fillAngle":
+            if isOne("line", "arrow", "arc") || isOne("path") && !k.prop("path").value.outline.closed { return true }
+            return id == "fillAngle" && none("fill2")
         case "strokeColor": return zero("strokeWidth") || k.kind == .text && k.prop("strokeOnly").value.bool
         case "strokeOnly": return zero("strokeWidth")
         case "stroke": return zero("strokeWidth") && !isOne("line", "arrow", "arc")
@@ -212,6 +243,7 @@ extension Desk {
     /// The fields a line can be typed into, in order, for the Tab key.
     func places(_ lines: [PanelLine], _ k: Clip) -> [String] {
         lines.flatMap { l -> [String] in
+            if case .words(let n) = l { return ["words \(n)"] }
             guard case .setting(let o, let id) = l, let s = k.spec(PropRef(k.id, id, o)) else { return [] }
             let n = "\(o) \(id)"
             switch s.kind {

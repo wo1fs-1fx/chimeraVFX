@@ -1,6 +1,6 @@
 import Foundation
 
-/// docs/AGENTS.md: how to connect, the guide, and tables of all commands. `chimeravfx docs` prints it, so it always fits the version.
+/// AGENTS.md: how to connect, the guide, and tables of all commands. `chimeravfx docs` prints it, so it always fits the version.
 extension Guide {
     static var document: String {
         let tools = { (c: MCPServer.Choice) in c.tools.map { "`\($0.op.name)`" }.joined(separator: ", ") }
@@ -17,7 +17,7 @@ extension Guide {
     private static var tables: String {
         Op.Group.allCases.map { g in
             let rows = Op.all.filter { $0.group == g }.map { o in
-                let args = (o.args.filter(\.required) + o.args.filter { !$0.required }).map { "`\($0.name)\($0.required ? "" : "?")`" }.joined(separator: ", ")
+                let args = (o.args.filter(\.required) + o.args.filter { !$0.required && $0.name != "comp" }).map { "`\($0.name)\($0.required ? "" : "?")`" }.joined(separator: ", ")
                 return "| `\(o.name)` | \(args) | \(o.about) |"
             }
             return "### \(g.name)\n\n| command | arguments | what it does |\n|---|---|---|\n" + rows.joined(separator: "\n")
@@ -116,8 +116,8 @@ extension Guide {
     ## Files
 
     Everything is in `~/Library/Application Support/chimeraVFX`: `Projects/<id>.json` is a project (its media stay where they are),
-    `Projects/<id>.history` the versions for undo, `Effects` your own effects, `Looks` saved color grades. Finished videos go to
-    `~/Movies/chimeraVFX`. Use the commands rather than writing project files: they keep the timeline in order, lock the file against
-    others, and can be undone. A file that was changed by hand is read again; what can't be understood in it is told.
+    `Projects/<id>.history` the versions for undo, `Effects` your own effects, `Stacks` the user's own stacks of effects, `ChimeraFX`
+    saved looks. Finished videos go to `~/Movies/chimeraVFX`. Use the commands rather than writing project files: they keep the timeline
+    in order, lock the file against others, and can be undone. A file that was changed by hand is read again; what can't be understood in it is told.
     """
 }

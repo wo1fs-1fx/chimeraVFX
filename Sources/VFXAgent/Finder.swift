@@ -91,7 +91,9 @@ final class Finder {
 
     func clips(_ j: JSON, strict: Bool = false) throws -> [Clip] {
         var out: [Clip] = [], seen: Set<ID> = []
-        for w in try words(j) {
+        let named = try words(j)
+        // "all, lane 1": more than all there isn't.
+        for w in named.first(where: { Easing.key($0) == "all" }).map({ [$0] }) ?? named {
             let r = try find(w)
             if r.clips.isEmpty { throw CommandError(missing(w)) }
             if r.clips.count > 1 && !r.group {
@@ -245,6 +247,9 @@ final class Finder {
 
     private func number(_ id: ID) -> Int { Int(id.drop { !$0.isNumber }) ?? -1 }
 
+    /// Whether an argument that a command doesn't have names a clip, for what is put over it.
+    static func isClip(_ arg: String) -> Bool { ["clip", "over", "on", "clipid", "above", "ontopof", "during", "target", "targetclip", "overclip", "onclip"].contains(Easing.key(arg)) }
+
     private func missing(_ w: String) -> String {
         let all = comp.clips
         if all.isEmpty { return "There is no clip “\(w)”: \(comp.id == project.main ? "the timeline" : "“\(comp.name)”") is empty. Put something on it first with add_clip or add_text." }
@@ -353,7 +358,9 @@ final class Finder {
         if let m = marks.first(where: { !$0.name.isEmpty && (Easing.key($0.name) == k || "marker" + Easing.key($0.name) == k) }) ?? marks.first(where: { $0.id == s }) { return m.t }
         let l = s.lowercased()
         for (w, part) in [("start of ", 0.0), ("beginning of ", 0), ("before ", 0), ("end of ", 1), ("after ", 1), ("middle of ", 0.5)] where l.hasPrefix(w) {
-            if let c = try? clip(.string(String(s.dropFirst(w.count)))) { return c.start + c.duration * part }
+            let name = String(s.dropFirst(w.count))
+            // (The end of the video isn't that of a clip; a clip that isn't there should be told.)
+            if let c = name.range(of: #"^c\d+$"#, options: .regularExpression) == nil ? try? clip(.string(name)) : try clip(.string(name)) { return c.start + c.duration * part }
         }
         for (w, part) in [(".start", 0.0), (".end", 1), (" start", 0), (" end", 1), ("'s end", 1), ("'s start", 0)] where l.hasSuffix(w) {
             if let c = try? clip(.string(String(s.dropLast(w.count)))) { return c.start + c.duration * part }
@@ -487,12 +494,29 @@ final class Finder {
         return Slot(owner: .effect(e.id), spec: s, name: "\(e.type).\(s.id)")
     }
 
-    /// A setting of an effect. The usual words for "how much" find the one that does that.
+    /// The setting that is meant, with its value: a direction in words goes to whatever the effect has for it, in the numbers it counts in.
+    static func setting(_ name: String, _ value: JSON, _ d: EffectDef, about: String? = nil, taken: Set<String> = [], note: (String) -> Void) -> Settings.Found? {
+        let k = Easing.key(name), own = pick(name, d.allParams)
+        if Way.names.contains(k) || own?.kind == .angle {
+            if let own, own.kind == .choice, value.text.map({ own.coerce(.text($0)) != nil }) ?? true { return Settings.Found(spec: own, value: value) }
+            if var w = value.text.flatMap(Way.read) {
+                if w.lead == nil, w.side != nil { w.lead = k == "from" ? .from : ["to", "towards", "toward"].contains(k) ? .to : nil }
+                if let own, let v = w.value(own) { return Settings.Found(spec: own, value: v, said: w.said(own)) }
+                if Way.names.contains(k), let t = w.values(d).first { return Settings.Found(spec: t.spec, value: t.value, said: w.said(t.spec)) }
+            }
+            // Degrees, for the angle that is its direction.
+            if own == nil, Read.number(value) != nil, let s = d.params.first(where: { $0.kind == .angle && Way(side: Vec2(1, 0)).value($0) != nil }) { return Settings.Found(spec: s, value: value) }
+        }
+        guard let s = Settings.named(name, value, d, about: about, taken: taken) else { return nil }
+        let v = Settings.value(value, s, as: name, note: note)
+        if s.id != own?.id, v == value { note("“\(name)” is called “\(s.id)” here.") }
+        return Settings.Found(spec: s, value: v)
+    }
+
+    /// A setting of an effect, by its name or by what other tools call it.
     static func setting(_ name: String, _ d: EffectDef, note: (String) -> Void) -> ParamSpec? {
-        if let s = pick(name, d.allParams) { return s }
-        let much = ["amount", "strength", "intensity", "level", "power", "force", "opacity", "effect"], k = Easing.key(name)
-        guard much.contains(k), let s = d.params.first(where: { much.contains(Easing.key($0.id)) }) ?? (d.kind == .filter ? ClipProps.mix : nil) else { return nil }
-        note("\(d.name) has no “\(name)”; “\(s.id)” was set.")
+        guard let s = Settings.named(name, nil, d) else { return nil }
+        if s.id != pick(name, d.allParams)?.id { note("“\(name)” is called “\(s.id)” here.") }
         return s
     }
 

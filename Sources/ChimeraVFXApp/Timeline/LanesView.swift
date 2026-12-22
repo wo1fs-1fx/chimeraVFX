@@ -38,7 +38,7 @@ final class LanesView: NSView {
         strips.changed = { [weak self] in self?.needsDisplay = true }
         strips.made.changed = { [weak self] id in if let self, let b = self.scene.blocks[id] { self.setNeedsDisplay(self.rect(b)) } }
         strips.made.rests = { model.player.playing }
-        registerForDraggedTypes([Dragged.type, .fileURL])
+        registerForDraggedTypes([Dragged.type] + Dragged.files)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self))
         setAccessibilityElement(true)
         setAccessibilityRole(.layoutArea)
@@ -164,7 +164,7 @@ final class LanesView: NSView {
         var l: ClipPainter.Look = []
         if incoming?.clips.contains(where: { $0.id == k.id }) ?? false { l.insert(.selected) }
         if state.selection.contains(k.id) { l.insert(.selected); if state.lead == k.id, state.selection.count > 1 { l.insert(.lead) } }
-        if !k.enabled || (lane.hidden && k.kind.isVisual) || (k.kind == .audio && lane.muted) { l.insert(.off) } else if k.kind == .audio, k.muted { l.insert(.silent) }
+        if !k.enabled || b.serves != nil || (lane.hidden && k.kind.isVisual) || (k.kind == .audio && lane.muted) { l.insert(.off) } else if k.kind == .audio, k.muted { l.insert(.silent) }
         if hover.clip == k.id { l.insert(.hovered) }
         if state.opened.contains(k.id) { l.insert(.open) }
         return l
@@ -185,16 +185,17 @@ final class LanesView: NSView {
 
     /// A bracket along the outline of a clip.
     private func mark(_ b: Block, atStart: Bool, _ c: CGContext) {
-        let r = rect(b), narrow = r.width < 12, wide: CGFloat = narrow ? min(3, r.width) : 9
-        let end = CGRect(x: atStart ? r.minX : r.maxX - wide, y: r.minY, width: wide, height: r.height)
-        c.setFillColor(ClipPainter.brightest.cgColor)
-        guard !narrow else { c.fill(end); return }
+        let r = rect(b), line = r.insetBy(dx: 1.5, dy: 1.5), arm = min(9, r.width / 2)
         c.saveGState()
-        c.clip(to: end)
+        c.clip(to: CGRect(x: atStart ? r.minX : r.maxX - arm, y: r.minY, width: arm, height: r.height))
+        c.setFillColor(ClipPainter.brightest.cgColor)
         c.setStrokeColor(ClipPainter.brightest.cgColor)
         c.setLineWidth(3)
-        c.addPath(CGPath(roundedRect: r.insetBy(dx: 1.5, dy: 1.5), cornerWidth: 3.5, cornerHeight: 3.5, transform: nil))
-        c.strokePath()
+        if r.width > 4 {
+            let round = min(3.5, line.width / 2)
+            c.addPath(CGPath(roundedRect: line, cornerWidth: round, cornerHeight: round, transform: nil))
+            c.strokePath()
+        } else { c.fill(r) }
         c.restoreGState()
     }
 
@@ -265,7 +266,7 @@ final class LanesView: NSView {
         c.addPath(CGPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6, cornerHeight: 6, transform: nil))
         c.strokePath()
         c.setLineDash(phase: 0, lengths: [])
-        let l = Ink.line("Drop videos, pictures or music here, or add a text with the buttons above.", Theme.font(12, 500), Theme.text2)
+        let l = Ink.line(model.gist.media.isEmpty ? "Drop videos, pictures or music here, or add a text with the buttons above." : "Drag your files here from the library, or double-click them there.", Theme.font(12, 500), Theme.text2)
         Ink.draw(l, at: CGPoint(x: r.minX + 16, y: Ink.snap(r.midY + 4)), width: r.width - 24, ground: LanesView.mainBand, in: c)
     }
 }

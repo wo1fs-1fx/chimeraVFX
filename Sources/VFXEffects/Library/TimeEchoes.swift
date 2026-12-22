@@ -184,7 +184,7 @@ extension TimeEffects {
         ],
         passes: [.blur(scale: 0.125) { _ in 60 }, .run("sheet", scale: 0.75), .run("small", scale: 0.1875), .run("back", scale: 0.25), .run("search", scale: 0.0625), .run("refine", scale: 0.125), .run("pick", scale: 0.25), .run("effect")],
         memory: .frames { p, _, _ in (1...8).map { -Double($0) * p["time"] / 8 } },
-        margin: { _ in 4 },
+        margin: { _ in 4 }, stage: .walking,
         // Fading from one moment to the next would show moving things twice. So it finds out how they move in between, and puts every spot where it was at its own time.
         // Steps: 0 soft picture (for By Brightness), 1 sheet, 2 small, 3 back, 4 search, 5 refine, 6 pick.
         shader: moments + """

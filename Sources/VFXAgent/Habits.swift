@@ -7,7 +7,7 @@ import VFXRender
 enum Habits {
     /// The command a word stands for; what goes with it is added to the arguments, unless something else was said.
     static func command(_ word: String, _ given: inout [String: JSON]) -> (op: Op, note: String)? {
-        guard let (name, more) = known(Easing.key(word), &given) ?? library(word, given), let op = Op.find(name) else { return nil }
+        guard let (name, more) = known(Easing.key(word), &given) ?? library(word, given) ?? built(word, &given), let op = Op.find(name) else { return nil }
         for (k, v) in more where !given.contains(where: { op.arg(k)?.answers(to: Easing.key($0.key)) ?? (Easing.key($0.key) == Easing.key(k)) }) { given[k] = v }
         let with = more.sorted { $0.key < $1.key }.map { "\"\($0.key)\": \($0.value.string())" }.joined(separator: ", ")
         return (op, "“\(word)” is called \(name) here\(with.isEmpty ? "" : ", with \(with)").")
@@ -27,17 +27,23 @@ enum Habits {
         case "unlock", "unlockclip": return ("set", ["locked": false])
         case "flip", "flipclip", "mirror", "mirrorclip", "fliphorizontal": return ("set", ["flip": "horizontal"])
         case "flipvertical": return ("set", ["flip": "vertical"])
-        case "slowmotion", "slowmo", "slowdown": return ("set", ["speed": 0.5])
-        case "speedup", "fastforward": return ("set", ["speed": 2])
-        case "speed", "changespeed", "setplaybackspeed", "rotate", "rotateclip", "scale", "scaleclip", "resize", "resizeimage", "position", "reposition", "rename", "renameclip", "opacity", "volume",
-             "adjustvolume", "changevolume", "changeopacity", "changetext", "edittext", "styletext", "settextstyle": return ("set", [:])
+        case "slowmotion", "slowmo", "slowdown", "slowdownclip", "slowdownvideo", "slowclip": return ("set", ["speed": 0.5])
+        case "speedup", "fastforward", "speedupclip", "speedupvideo": return ("set", ["speed": 2])
+        case "speed", "rotate", "rotateclip", "scale", "scaleclip", "resize", "resizeimage", "position", "reposition", "rename", "renameclip", "opacity", "volume", "styletext", "settextstyle", "transform": return ("set", [:])
+        case "removeaudio", "removesound", "deleteaudio", "stripaudio": return ("set", ["muted": true])
+        // Without a clip the whole video is meant.
+        case _ where ["fadeout", "fadetoblack", "addfadeout", "endfade"].contains(key) && !has("clip", "clips", "clipid", "clipids", "id", "target"): return ("add_transition", ["clip": "all", "side": "end"])
+        case _ where ["fadein", "fadefromblack", "addfadein"].contains(key) && !has("clip", "clips", "clipid", "clipids", "id", "target"): return ("add_transition", ["clip": "all", "side": "start"])
+        case "audiofadein", "fadeinaudio", "fadeinmusic", "musicfadein", "audiofadeout", "fadeoutaudio", "fadeoutmusic", "musicfadeout", "fadeaudio", "fademusic":
+            let time = given.keys.first { ["duration", "seconds", "length", "time", "value"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) } ?? 1
+            return ("set", [key.contains("in") && !key.contains("out") ? "fadeIn" : "fadeOut": time])
         case "crop", "cropclip", "cropvideo":
             // {"left": 10, "right": 10}: how much goes at each side.
             let sides = given.filter { ["left", "right", "top", "bottom"].contains(Easing.key($0.key)) }
             guard !sides.isEmpty else { return nil }
             for k in sides.keys { given[k] = nil }
             return ("set", ["crop": .object(Dictionary(sides.map { (Easing.key($0.key), $0.value) }, uniquingKeysWith: { a, _ in a }))])
-        case "zoom", "zoomin", "slowzoom", "addzoom", "zoomeffect", "addzoomeffect", "pushin", "zoomout", "pullout":
+        case "zoom", "zoomin", "slowzoom", "addzoom", "zoomeffect", "addzoomeffect", "pushin", "zoomout", "pullout", "zoomto":
             if has("from", "to", "keyframes", "start_scale", "end_scale", "startscale", "endscale") { return ("animate", ["property": "scale"]) }
             return ("apply_motion", ["motion": key == "zoomout" || key == "pullout" ? "Slow Pull Out" : "Slow Push In"])
         case "order", "orderclip", "arrange", "zindex", "setzindex", "zorder", "setlayer", "changelayer", "layerorder", "setlayerorder", "reorderlayers", "changelane": return ("move", [:])
@@ -48,11 +54,115 @@ enum Habits {
              "addbackgroundmusic", "addmusictrack", "addaudiotrack", "addvoiceover", "addsoundeffect": return ("add_clip", [:])
         case "overlay", "addoverlay", "overlayvideo", "overlayimage", "addvideooverlay", "addimageoverlay": return ("add_clip", ["how": "connect"])
         case "pictureinpicture", "addpictureinpicture", "pip", "addpip": return ("add_clip", ["how": "connect", "scale": 32, "position": "bottom right"])
-        case "overlaytext", "textoverlay", "addtextoverlay", "inserttextoverlay", "inserttext", "createtext", "drawtext", "burntext", "addtextclip", "addtextlayer": return ("add_text", [:])
-        case "setbackground", "setbackgroundcolor", "setresolution", "setformat", "setaspectratio", "changeaspectratio", "setfps", "setframerate", "resizeproject": return ("update_project", [:])
+        case "setinout", "setinpoint", "setoutpoint", "setworkarea", "setrange", "setexportrange":
+            func take(_ names: String...) -> String? { given.keys.first { names.contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0)?.text } }
+            let a = take("in", "start", "from", "inpoint", "starttime"), b = take("out", "end", "to", "outpoint", "endtime")
+            return ("update_project", a == nil && b == nil ? [:] : ["range": .string("\(a ?? "0") - \(b ?? "end")")])
         case "removebackground", "removebg", "backgroundremoval": return ("add_effect", ["effect": "cutout"])
-        case "listclips", "getclips", "getprojectinfo", "projectinfo", "getprojectstate", "getstate", "describeproject", "inspectproject", "viewtimeline", "inspecttimeline", "showtimeline": return ("read_project", [:])
+        case "applypreset", "usepreset", "addpreset", "setpreset":
+            // What it is called tells what it is.
+            guard let k = given.keys.first(where: { ["preset", "name", "presetname", "presetid"].contains(Easing.key($0)) }), let name = given[k]?.text, let r = library(name, ["clip": true]) else { return nil }
+            given[k] = nil
+            return r
+        case "panandzoom", "panzoom": return ("apply_motion", ["motion": "Ken Burns"])
+        case "lift", "liftclip": return ("delete_clips", ["ripple": false])
+        case "subclip", "subclipped":
+            // Seconds of the file.
+            for (a, b) in [("start", "in"), ("starttime", "in"), ("tstart", "in"), ("end", "out"), ("endtime", "out"), ("tend", "out")] { if let k = given.keys.first(where: { Easing.key($0) == a }) { given[b] = given.removeValue(forKey: k) } }
+            return ("trim", [:])
         default: return nil
+        }
+    }
+
+    // MARK: Names put together
+
+    /// "create_video", "get_timeline_info", "add_audio_clip": a command by the words of its name. In each line: one of the first words, one of the second (- for none), and what else may be there.
+    /// The first line that has a place for all of them counts.
+    private static let lines: [(op: String, first: Set<String>, second: Set<String>, more: Set<String>)] = """
+    help | help tools commands functions command | - | what can you do me list search find show get available all
+    help | what | can | you i do
+    list_projects | projects | - | list get show all my open recent
+    export_status | status progress check wait | export render rendering job exporting | get for is done
+    contact_sheet | storyboard filmstrip contactsheet | - | get show create make generate render view
+    contact_sheet | timeline video | preview view see | whole
+    render_frame | screenshot thumbnail snapshot | - | get take generate create make capture video
+    render_frame | frame still preview poster image | preview render get show capture grab extract take save export generate create view see make | current single at time
+    export_video | export encode output write save render convert finalize finish | mp4 gif mov prores video videofile file timeline project movie output encode as final render sequence composition | start to disk as the
+    export_video | output encode render | - | final start video
+    undo | undo revert rollback | - | last change changes action step edit
+    create_project | create new make start init initialize begin setup add | project sequence composition comp timeline draft video movie film edit | new empty
+    read_project | get read show list describe inspect view fetch load print current project timeline sequence | project timeline sequence composition edit layers tracks clips details state info information status structure selection selected playhead summary contents | all current clips info time position
+    add_captions | transcribe transcription transcript captions caption subtitles subtitle srt vtt speech | - | generate create make auto automatic automatically add burn write get to text track file audio video from
+    analyze_media | detect find get analyze analyse scene beat silence music audio | scenes scene beats beat tempo bpm silence silences shots detection music song audio video | in changes cuts
+    look_at_media | get read show inspect view probe ffprobe describe understand media video image file | info information metadata details media video image probe ffprobe file | the
+    look_at_media | probe ffprobe metadata mediainfo | - | get read
+    list_media | get list show | media assets asset files footage sources bin | all imported
+    apply_look | load import apply add use | lut cube | file color
+    add_clip | import | add place insert | and to timeline clip media
+    import_media | import upload load bring | media video videos audio image images photo photos clip clips asset assets file files song music footage folder | in
+    import_media | add | asset assets footage | -
+    add_captions | add | captions subtitles | to video
+    add_clip | add insert append place put attach drop use | video videos image images photo photos picture pictures audio music song sound clip clips segment timeline sequence | to on the at file layer
+    trim | trim shorten lengthen extend change adjust | video clip duration length segment | clip of start end
+    delete_range | remove delete cut drop take | segment section part range portion piece stretch | out of the from
+    split | cut razor divide slice chop blade | video clip at in half two playhead cut | the
+    move | change swap sort shuffle rearrange reorder nudge slide shift set drag | order clips clip start position sequence | time of
+    move | nudge rearrange swap | - | -
+    duplicate | loop repeat clone copy | clip video segment audio music clips | -
+    animate | set create add make insert animate value | keyframe keyframes clip text layer property at | time value position scale opacity rotation
+    ease | ease smooth | keyframes keyframe animation | -
+    add_effect | add apply put use insert | fx vfx effect effects filter filters | video image clip visual to audio
+    remove_effect | remove delete clear | fx vfx filter filters effect effects | all from clip video
+    describe_effect | effect filter fx | info information details settings parameters params options | get show describe list
+    set_effect | modify update change set edit adjust configure tweak | effect filter fx | settings parameters params parameter value property
+    list_effects | list get show find search available | effects filters fx presets | all available video
+    add_transition | transition transitions crossfade xfade dissolve | - | add apply set change create insert put between clips two videos make
+    add_title | title intro outro third card opener | - | lower add create make insert screen end opening closing
+    add_text | text heading headline emoji label words | - | add create make insert overlay draw burn write clip layer put on screen
+    add_shape | add draw create insert make | shape rectangle rect circle ellipse arrow line box square star triangle polygon | clip layer
+    add_solid | add create make new insert | solid color background colour | layer clip
+    replace_media | replace swap change | audio music footage media video image photo source song | clip file
+    duck_music | duck ducking sidechain | - | audio music auto under voice
+    set_lane | mute solo hide lock unmute show unlock rename | track lane layer | -
+    show | select seek focus set move go jump | clip clips playhead cursor | to the time
+    add_markers | add set create | chapter chapters cue marker | point at
+    update_project | set change update | background resolution format fps ratio project size | aspect frame rate color video canvas settings the of
+    speed_ramp | ramp ramping | - | speed velocity create add apply
+    reverse | reverse | video clip playback audio | -
+    freeze_frame | freeze | - | add create insert make frame
+    group | create make | compound group nested | clip clips comp composition
+    set | set change adjust update modify edit transform increase decrease | property properties attribute attributes element transform params clip layer | values value of
+    """.split(separator: "\n").map { line in
+        let p = line.split(separator: "|").map { Set($0.split(separator: " ").map(String.init).filter { $0 != "-" }) }
+        return (p[0].first ?? "", p[1], p[2], p[3])
+    }
+
+    private static func built(_ word: String, _ given: inout [String: JSON]) -> (String, [String: JSON])? {
+        let w = Op.words(word), all = Set(w)
+        func has(_ names: String...) -> Bool { given.keys.contains { names.contains(Easing.key($0)) } }
+        // "set_rotation", "adjust_brightness": the rest is the property.
+        if w.count > 1, ["set", "change", "adjust", "update", "modify", "edit"].contains(w[0]), case let name = w.dropFirst().filter({ !["clip", "video", "layer", "the"].contains($0) }).joined(separator: "_"), Setter.known.contains(Easing.key(name)) {
+            guard !has(Easing.key(name)), let v = given.keys.first(where: { ["value", "amount", "level", "percent", "percentage", "factor", "to", "new", "newvalue"].contains(Easing.key($0)) }) else { return ("set", [:]) }
+            return ("set", [name: given.removeValue(forKey: v) ?? .null])
+        }
+        guard !w.isEmpty, let l = lines.first(where: { l in
+            // (Two different words, when both are needed.)
+            all.contains { a in l.first.contains(a) && (l.second.isEmpty || all.contains { $0 != a && l.second.contains($0) }) } && all.allSatisfy { l.first.contains($0) || l.second.contains($0) || l.more.contains($0) }
+        }) else { return nil }
+        switch l.op {
+        case "export_video": return (l.op, all.contains("gif") ? ["format": "gif"] : all.contains("prores") ? ["format": "prores"] : [:])
+        case "analyze_media": return (l.op, all.contains { $0.hasPrefix("beat") || ["tempo", "bpm"].contains($0) } ? ["find": "beats"] : all.contains { $0.hasPrefix("scene") || $0 == "shots" } ? ["find": "scenes"] : all.contains { $0.hasPrefix("silence") } ? ["find": "silence"] : [:])
+        case "delete_range": return (has("clip", "clips", "clipid", "id") && !has("from", "start", "starttime") ? "delete_clips" : l.op, [:])
+        case "split": return (has("start", "from", "starttime") && has("end", "to", "endtime") ? "trim" : l.op, [:])
+        case "animate": return (!has("property", "properties", "keyframes", "from", "to", "values") && has("animation", "motion", "preset", "style", "effect", "type", "name") ? "apply_motion" : l.op, [:])
+        case "add_title":
+            if all.contains("third") { return (l.op, ["title": "Lower Third"]) }
+            return (has("text", "content") && !has("title", "template", "design", "preset", "style") ? "add_text" : l.op, [:])
+        case "add_shape": return (l.op, w.first { !["add", "draw", "create", "insert", "make", "shape", "clip", "layer"].contains($0) }.map { ["shape": .string($0 == "rect" || $0 == "box" ? "rectangle" : $0)] } ?? [:])
+        case "set_lane":
+            let flags: [String: (String, Bool)] = ["mute": ("muted", true), "unmute": ("muted", false), "hide": ("hidden", true), "show": ("hidden", false), "lock": ("locked", true), "unlock": ("locked", false)]
+            return (l.op, all.compactMap { flags[$0] }.first.map { [$0.0: .bool($0.1)] } ?? [:])
+        default: return (l.op, [:])
         }
     }
 
@@ -62,6 +172,7 @@ enum Habits {
         var w = Op.words(word)
         if w.count > 1, ["add", "apply", "make", "use", "do", "put"].contains(w[0]) { w.removeFirst() }
         let kinds = ["effect": "effect", "filter": "effect", "transition": "transition", "motion": "motion", "animation": "motion", "generator": "generator", "title": "title", "look": "look", "grade": "look"]
+        while w.count > 1, ["clip", "clips", "video", "layer"].contains(w[w.count - 1]) { w.removeLast() }
         var kind = w.count > 1 ? kinds[w[w.count - 1]] : nil
         if kind != nil { w.removeLast() } else if given.keys.contains(where: { ["fromclip", "toclip", "between", "side"].contains(Easing.key($0)) }) { kind = "transition" }
         let name = w.joined(separator: " "), k = Easing.key(name)
@@ -73,6 +184,8 @@ enum Habits {
         if want("motion"), PresetRegistry.shared.motions.contains(where: { same($0.id, $0.name) }) { return ("apply_motion", ["motion": .string(name)]) }
         if want("effect"), Words.known(name, [.filter, .audio]) != nil { return ("add_effect", ["effect": .string(name)]) }
         if want("transition"), Words.known(name, [.transition]) != nil { return ("add_transition", ["transition": .string(name)]) }
+        // "slide_in_left", "bounce_in"
+        if want("motion"), onto, let m = MotionWords.sure(name) { return ("apply_motion", ["motion": .string(m)]) }
         if want("generator"), new, Words.known(name, [.generator]) != nil { return ("add_generator", ["generator": .string(name)]) }
         if want("title"), new, Words.allTitles.contains(where: { $0.word == k }) || PresetRegistry.shared.titles.contains(where: { same($0.id, $0.name) }) { return ("add_title", ["title": .string(name)]) }
         if want("stack"), PresetRegistry.shared.stacks.contains(where: { same($0.id, $0.name) }) { return ("apply_stack", ["stack": .string(name)]) }
@@ -80,13 +193,28 @@ enum Habits {
         return nil
     }
 
-    /// What to say about things that work in another way here.
-    static func advice(_ word: String) -> String? {
-        switch Easing.key(word) {
+    /// What to say about things that work in another way here. `what` is an "effect" or a "transition" when it was looked for as one.
+    static func advice(_ word: String, instead what: String? = nil) -> String? {
+        let key = Easing.key(word)
+        if what == "transition" { return nil }
+        switch key {
+        case "stabilize", "stabilise", "stabilizer", "stabilization", "stabilisation", "warpstabilizer", "stabilizevideo", "stabilizeclip", "removeshake", "deshake", "steady":
+            return "Nothing here can steady a shaky shot. Slower it looks calmer (set with “speed”: 0.6), and analyze_media with “find”: “content” shows the calmer parts of it."
+        case "3drotate", "3drotation", "rotate3d", "rotation3d", "3dtilt", "tilt3d", "3dtransform", "basic3d": return "Turning in 3D is a property of a clip: set with rotationX (forward and back) and rotationY (to the side) in degrees; animate moves them."
+        case "fliphorizontal", "flipvertical", "fliph", "flipv", "hflip", "vflip", "horizontalflip", "verticalflip", "mirrorhorizontal", "mirrorvertical": return "Flipping is a property of a clip: set with “flip”: “horizontal” or “vertical”."
+        case "zoom", "zoomeffect", "slowzoom", "zoomin", "zoomout": return what.map { _ in "A slow zoom is a movement: apply_motion with “motion”: “Slow Push In” or “Slow Pull Out”. Any other is animate with “property”: “scale”." }
+        case "opacity", "transparency", "scale", "position", "rotation", "rotate", "resize", "volume", "blendmode": return what.map { _ in "“\(word)” is a property of a clip: set changes it, animate moves it." }
+        case "speed", "slowmotion", "slowmo", "fastforward", "timelapse", "timeremap", "timeremapping": return what.map { _ in "Speed is a property of a clip: set with “speed”: 0.5 for half as fast. speed_ramp changes it on the way." }
         case "crop", "cropclip", "cropvideo": return "Cropping is a property of a clip: set with cropLeft, cropRight, cropTop and cropBottom in percent."
-        case "play", "playvideo", "previewvideo", "watch", "playback": return "A video can't be played for you: contact_sheet shows all of it at a glance, render_frame one moment, and show puts it on the screen of the person."
+        case "caption", "captions", "subtitle", "subtitles", "autocaptions", "closedcaptions": return what.map { _ in "Captions are texts on a lane of their own: add_captions makes them from a list of {start, end, text} or from SRT." }
+        case "play", "playvideo", "previewvideo", "watch", "watchvideo", "playback", "pause", "stop": return "A video can't be played for you: contact_sheet shows all of it at a glance, render_frame one moment, and show puts it on the screen of the person."
         case "addtrack", "createtrack", "newtrack", "addlane", "createlane", "addlayer", "createlayer", "addvideotrack": return "Lanes need not be made: give a clip “lane”: 1 (or 2, -1…) and it is there."
         case "addwatermark", "watermark", "addlogo": return "Use add_text for words or add_clip for a picture, with \"position\": \"bottom right\", “opacity” and, for a picture, “scale”."
+        case "trackmotion", "motiontracking", "track", "tracker", "faceblur", "blurface", "blurfaces", "rotoscope", "facetracking": return "Nothing is tracked by itself here. add_mask with an effect (blur, mosaic) covers a place, and animate moves clips along by hand; add_effect cutout keeps the person."
+        case "addnullobject", "addnull", "nullobject", "createnull", "addcamera": return "It isn't needed: “parent” in set lets clips follow another one, and group makes one clip of several."
+        case "voiceover", "texttospeech", "tts", "generatevoice", "speak", "generatemusic", "generateaudio", "generateimage", "generatevideo", "createimage": return "That can't be made here: bring it as a file with import_media or add_clip. add_generator makes backgrounds, add_text writes."
+        case "swap", "swapclips": return "To change the order of clips: move {\"clip\": \"c3\", \"before\": \"c1\"}."
+        case "closeproject", "close", "publish", "upload", "download", "install": return "Everything is saved already. export_video writes the finished file."
         default: return nil
         }
     }
