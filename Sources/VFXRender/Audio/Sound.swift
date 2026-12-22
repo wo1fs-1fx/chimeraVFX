@@ -1,19 +1,6 @@
 import Foundation
 import VFXCore
 
-/// Mixes the sound of a composition: volumes, fades, speed, effects, lanes, nested compositions, transitions.
-public final class Mixer: SoundSource, SoundMixing, @unchecked Sendable {
-    /// Samples per second everywhere in the app.
-    public static let rate = 48_000.0
-    public init() {}
-
-    /// `count` pairs of left and right samples from `start` seconds on.
-    public func mix(_ project: Project, comp: ID, from start: Double, count: Int) -> [Float] { [Float](repeating: 0, count: count * 2) }
-
-    public func loudness(_ project: Project, comp: ID, at t: Double) -> Double { 0 }
-    public func spectrum(_ project: Project, comp: ID, at t: Double) -> (bands: [Float], wave: [Float]) { ([], []) }
-}
-
 /// Plays a composition's sound and keeps the time while doing so.
 public final class SoundPlayer: @unchecked Sendable {
     public init(mixer: Mixer = Mixer()) {}
