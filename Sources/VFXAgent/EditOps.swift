@@ -644,20 +644,7 @@ enum Editing {
             let f = try call.finder(p), all = try f.editable(), list = all.filter { k in k.kind == .video && p.item(k.media)?.hasAudio ?? false }
             guard !list.isEmpty else { throw CommandError("\(Finder.some(all)) \(all.count == 1 ? "has" : "have") no sound that could be taken off. It works on videos with sound.") }
             if list.count < all.count { call.warn("\(Finder.some(all.filter { k in !list.contains { $0.id == k.id } })) \(all.count - list.count == 1 ? "has" : "have") no sound of a video and stayed as before.") }
-            var new: [ID] = []
-            for k in list {
-                let link = k.link ?? p.newID("l")
-                var a = Clip(id: p.newID("c"), kind: .audio, name: k.name, start: k.start, duration: k.duration)
-                a.media = k.media; a.sourceIn = k.sourceIn; a.speed = k.speed; a.reversed = k.reversed; a.keepPitch = k.keepPitch; a.link = link
-                for s in ClipProps.audio + [ClipProps.timeRemap] { a.props[s.id] = k.props[s.id] }
-                p.edit(f.comp.id) { c in
-                    // (On a muted lane nobody would hear it any more.)
-                    a.lane = Timeline.freeLane(from: c.audible(-1), a.start, a.end, in: c, down: true)
-                    c.clips.append(a)
-                    if let i = c.index(k.id) { c.clips[i].muted = true; c.clips[i].link = link }
-                }
-                new.append(a.id)
-            }
+            let new = Timeline.detachAudio(list, comp: f.comp.id, in: &p)
             return ((new, f.comp.id, p), list.count == 1 ? "Detach the sound of “\(list[0].name)”" : "Detach the sound of \(list.count) clips")
         }
         let list = new.compactMap { p.comp(comp)?.clip($0) }

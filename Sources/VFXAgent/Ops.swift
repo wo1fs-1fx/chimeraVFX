@@ -97,7 +97,7 @@ public struct Op: @unchecked Sendable {
     }
 
     /// Every command, by group.
-    public static let all: [Op] = projectOps + mediaOps + clipOps + editOps + motionOps + effectOps + maskOps + transitionOps + structureOps + outputOps
+    public static let all: [Op] = projectOps + mediaOps + clipOps + editOps + motionOps + effectOps + maskOps + transitionOps + structureOps + soundOps + outputOps
 
     private static let index: [String: Op] = {
         var m: [String: Op] = [:]
