@@ -2,7 +2,7 @@ import VFXCore
 
 /// Effects that look back in time. These two build on their own last picture; TimeEchoes.swift has those that show earlier moments, TimeHolds.swift those that hold and repeat them.
 enum TimeEffects {
-    static let all: [EffectDef] = [trails, echo, longExposure, ghostFrames]
+    static let all: [EffectDef] = [trails, echo, longExposure, slitScan, ghostFrames]
 
     static let trails = EffectDef(
         "trails", "Trails", .time,
@@ -28,8 +28,7 @@ enum TimeEffects {
         passes: [.blur(scale: 0.125) { _ in 45 }, .blur(scale: 0.0625) { _ in 150 }, .run("votes", scale: 0.5), .blur(scale: 0.5) { _ in 5 }, .run("effect")],
         memory: .feedback(warmup: { Int(4 + $0["length"] * 48) }),
         margin: { p in min(600, 10 + (p["drift"] + 4 * max(0, p["grow"])) * p["length"] * 0.6 + 2 * p["soft"]) },
-        shader: """
-        static float most(float4 d) { d = abs(d); return max(max3(d.r, d.g, d.b), d.a); }
+        shader: moments + """
         // How unlike its surroundings, near and far, a color is: things stand out, backgrounds don't.
         static float odd(FX fx, float4 c) { return min(most(c - fx.pass(0, fx.uv)), most(c - fx.pass(1, fx.uv))); }
         // Where the picture just changed, did a thing leave (then what was here stood out), or did one arrive that covers the trail? Neighbors vote together, so edges stay smooth.
