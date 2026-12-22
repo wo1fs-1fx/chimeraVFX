@@ -315,6 +315,15 @@ final class LibraryState {
         } else { use(c) }
     }
 
+    /// Plays the clip a sound effect would go on, or stops. (The space bar does it too, with the pointer on a card.)
+    func listen() {
+        let m = model, list = m.aimed.filter(m.hasSound)
+        if m.player.playing { m.player.pause(); return }
+        guard let k = list.first else { m.say("Select a clip with sound first."); return }
+        if !list.contains(where: { $0.contains(m.player.time) }) { m.player.seek(k.start) }
+        m.player.play()
+    }
+
     /// The selected files.
     var pickedFiles: [ID] { pickedCards.compactMap { c in if case .media(let id) = c.item { return id }; return nil } }
 

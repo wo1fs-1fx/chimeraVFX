@@ -94,6 +94,8 @@ extension LibraryItem {
         default: return nil
         }
     }
+    /// An effect on sounds: there is nothing of it to see in the viewer.
+    var isHeard: Bool { def?.kind == .audio }
 
     var presets: [EffectPreset] { def?.presets ?? [] }
 
