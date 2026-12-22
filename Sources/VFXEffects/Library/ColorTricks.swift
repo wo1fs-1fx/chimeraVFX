@@ -26,7 +26,8 @@ extension ColorEffects {
             .percent("contrast", "Contrast", 25, -50...100),
         ],
         presets: [
-            EffectPreset("White Trees", ["leaves": "#FFFFFF", "rest": 0, "sky": 90, "glow": 70, "contrast": 40]), EffectPreset("Crimson Hills", ["leaves": "#E0243F", "rest": 75, "sky": 65, "glow": 20]),
+            EffectPreset("White Trees", ["leaves": "#FFFFFF", "rest": 0, "sky": 90, "glow": 70, "contrast": 40]),
+            EffectPreset("Crimson Hills", ["leaves": "#E0243F", "rest": 75, "sky": 65, "glow": 20]),
             EffectPreset("Golden Woods", ["leaves": "#FFC94F", "rest": 80, "sky": 75, "glow": 40]), EffectPreset("Violet Meadow", ["leaves": "#B06BFF", "rest": 55, "glow": 80]),
         ],
         passes: [.run("see"), .blur(scale: 0.25, linear: true) { _ in 46 }, .run("effect")],
@@ -123,7 +124,10 @@ extension ColorEffects {
           y *= 1.0 - p.lines * 0.45 * (0.5 + 0.5 * cos(fx.pos.y / max(fx.px * 4.0, 3.0) * TAU));
           float2 s = fx.centered(); float r = min(fx.aspect, 1.0), k = 1.0;
           if (p.view == 1) k = smoothstep(0.485 * r, 0.44 * r, length(s)) * (1.0 - 0.45 * smoothstep(0.2 * r, 0.47 * r, length(s)));
-          if (p.view == 2) { float g = clamp(0.35 + 0.37 * fx.aspect, 0.55, 1.0), w = 0.43 * mix(g, 1.0, 0.5), d = length(float2(abs(s.x) - 0.27 * g, s.y)); k = smoothstep(w, w - 0.045, d) * (1.0 - 0.45 * smoothstep(w * 0.4, w, d)); }
+          if (p.view == 2) {
+            float g = clamp(0.35 + 0.37 * fx.aspect, 0.55, 1.0), w = 0.43 * mix(g, 1.0, 0.5), d = length(float2(abs(s.x) - 0.27 * g, s.y));
+            k = smoothstep(w, w - 0.045, d) * (1.0 - 0.45 * smoothstep(w * 0.4, w, d));
+          }
           y = max(y, 0.0) * k; float3 tint = p.color.rgb / max(max3(p.color.r, p.color.g, p.color.b), 0.05);
           return premul(clamp(tint * y + float3(0.55, 0.45, 0.5) * smoothstep(0.75, 1.5, y) + tint * 0.015 * k, 0.0, 1.0), c.a);
         }
@@ -134,7 +138,8 @@ extension ColorEffects {
         about: "Turns the picture into its negative: all of it, only its brightness while colors stay, or only its colors while light stays.",
         tags: ["negative", "opposite", "x-ray", "film negative", "dark mode"],
         params: [
-            .choice("what", "Invert", "colors", [("colors", "Everything"), ("brightness", "Only Brightness"), ("hue", "Only Colors")], "Only Brightness keeps red things red; Only Colors keeps the light"),
+            .choice("what", "Invert", "colors", [("colors", "Everything"), ("brightness", "Only Brightness"), ("hue", "Only Colors")],
+                    "Only Brightness keeps red things red; Only Colors keeps the light"),
             .color("base", "Film Base", "#FFFFFF", "Colors the negative; orange-brown looks like a real strip of film"),
             .percent("contrast", "Contrast", 0, -100...100),
         ],
@@ -198,7 +203,8 @@ extension ColorEffects {
         ],
         presets: [
             EffectPreset("Red Stencil", ["dark": "#120708", "light": "#F2382C", "smooth": 6]), EffectPreset("Blue Stamp", ["dark": "#1C3FA8", "light": "#F4F1E6", "softness": 12, "smooth": 4]),
-            EffectPreset("Comic Ink", ["local": true, "smooth": 2, "level": 44, "softness": 1, "dark": "#0B0B0F", "light": "#FFFFFF"]), EffectPreset("Acid Night", ["dark": "#0A0F0A", "light": "#C8FF2E", "level": 50, "smooth": 8]),
+            EffectPreset("Comic Ink", ["local": true, "smooth": 2, "level": 44, "softness": 1, "dark": "#0B0B0F", "light": "#FFFFFF"]),
+            EffectPreset("Acid Night", ["dark": "#0A0F0A", "light": "#C8FF2E", "level": 50, "smooth": 8]),
         ],
         passes: [.blur { $0["smooth"] }, .blur(scale: 0.25, input: -1) { $0.bool("local") ? 90 : 0 }, .run("effect")],
         shader: tools + """
@@ -224,8 +230,10 @@ extension ColorEffects {
             .percent("contrast", "Contrast", 35, -50...100),
         ],
         presets: [
-            EffectPreset("Silver Print", ["color": 0, "channels": false, "lines": 80, "contrast": 45]), EffectPreset("Liquid Metal", ["folds": 3, "color": 15, "channels": false, "lines": 30, "smooth": 14, "contrast": 60]),
-            EffectPreset("Acid Trip", ["folds": 3, "color": 160, "lines": 25, "smooth": 10]), EffectPreset("Midnight Chrome", ["folds": 2, "color": 45, "point": 40, "lines": 60, "smooth": 8, "contrast": 55]),
+            EffectPreset("Silver Print", ["color": 0, "channels": false, "lines": 80, "contrast": 45]),
+            EffectPreset("Liquid Metal", ["folds": 3, "color": 15, "channels": false, "lines": 30, "smooth": 14, "contrast": 60]),
+            EffectPreset("Acid Trip", ["folds": 3, "color": 160, "lines": 25, "smooth": 10]),
+            EffectPreset("Midnight Chrome", ["folds": 2, "color": 45, "point": 40, "lines": 60, "smooth": 8, "contrast": 55]),
         ],
         passes: [.blur { max($0["smooth"], $0["folds"] * 3 - 3, 2) }, .run("effect")],
         shader: tools + """
@@ -236,7 +244,8 @@ extension ColorEffects {
           float3 w = p.channels ? folded(v, p.point, p.folds) : v * folded(float3(y), p.point, p.folds) / max(y, 0.02);
           w = contrasted(saturateColor(fitted(w), p.color), p.contrast);
           // The rim follows the line where the picture crosses the turning point, a few pixels wide.
-          float2 d = fx.unit() * 2.0; float gx = luma(fx.prev(fx.uv + float2(d.x, 0)).rgb - fx.prev(fx.uv - float2(d.x, 0)).rgb), gy = luma(fx.prev(fx.uv + float2(0, d.y)).rgb - fx.prev(fx.uv - float2(0, d.y)).rgb);
+          float2 d = fx.unit() * 2.0, right = float2(d.x, 0), down = float2(0, d.y);
+          float gx = luma(fx.prev(fx.uv + right).rgb - fx.prev(fx.uv - right).rgb), gy = luma(fx.prev(fx.uv + down).rgb - fx.prev(fx.uv - down).rgb);
           float slope = length(float2(gx, gy)) / 4.0, off = (luma(plain(b)) - p.point) / max(slope, 1e-4), rim = exp(-off * off / 5.0) * smoothstep(0.002, 0.02, slope) * p.lines;
           return premul(blendScreen(clamp(w, 0.0, 1.0), float3(rim)), c.a);
         }
@@ -255,7 +264,8 @@ extension ColorEffects {
         // Between four of the table's colors, exactly (a filtered texture has only 256 steps): grays stay clean.
         static float3 looked(FX fx, float3 v) {
           float n = fx.lutSize - 1.0; float3 x = clamp(v, 0.0, 1.0) * n, i = min(floor(x), n - 1.0), f = x - i; uint3 o = uint3(i);
-          uint3 most = f.x >= f.y && f.x >= f.z ? uint3(1, 0, 0) : (f.y >= f.z ? uint3(0, 1, 0) : uint3(0, 0, 1)), least = f.z <= f.x && f.z <= f.y ? uint3(0, 0, 1) : (f.y <= f.x ? uint3(0, 1, 0) : uint3(1, 0, 0));
+          uint3 most = f.x >= f.y && f.x >= f.z ? uint3(1, 0, 0) : (f.y >= f.z ? uint3(0, 1, 0) : uint3(0, 0, 1));
+          uint3 least = f.z <= f.x && f.z <= f.y ? uint3(0, 0, 1) : (f.y <= f.x ? uint3(0, 1, 0) : uint3(1, 0, 0));
           float hi = max3(f.x, f.y, f.z), lo = min3(f.x, f.y, f.z), mid = f.x + f.y + f.z - hi - lo;
           return fx.lutT.read(o).rgb * (1.0 - hi) + fx.lutT.read(o + most).rgb * (hi - mid) + fx.lutT.read(o + 1 - least).rgb * (mid - lo) + fx.lutT.read(o + 1).rgb * lo;
         }

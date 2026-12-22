@@ -21,7 +21,8 @@ enum ColorEffects {
     static float3 lab2rgb(float3 c) {
       float3 m = float3(c.x + 0.3963377774 * c.y + 0.2158037573 * c.z, c.x - 0.1055613458 * c.y - 0.0638541728 * c.z, c.x - 0.0894841775 * c.y - 1.2914855480 * c.z);
       m = m * m * m;
-      return toGamma(fitted(float3(dot(m, float3(4.0767416621, -3.3077115913, 0.2309699292)), dot(m, float3(-1.2684380046, 2.6097574011, -0.3413193965)), dot(m, float3(-0.0041960863, -0.7034186147, 1.7076147010)))));
+      float r = dot(m, float3(4.0767416621, -3.3077115913, 0.2309699292)), g = dot(m, float3(-1.2684380046, 2.6097574011, -0.3413193965));
+      return toGamma(fitted(float3(r, g, dot(m, float3(-0.0041960863, -0.7034186147, 1.7076147010)))));
     }
     // Rolls bright light off so that `top` ends at white. Nothing changes when top is 1.
     static float shoulder(float x, float top) {
@@ -322,7 +323,8 @@ enum ColorEffects {
             EffectPreset("Two-Color Film", ["greenFromGreen": 60, "greenFromBlue": 40, "blueFromGreen": 65, "blueFromBlue": 35, "redFromRed": 110, "redFromGreen": -10]),
             EffectPreset("Red and Blue Swapped", ["redFromRed": 0, "redFromBlue": 100, "blueFromRed": 100, "blueFromBlue": 0]),
             EffectPreset("Around the Circle", ["redFromRed": 0, "redFromGreen": 100, "greenFromGreen": 0, "greenFromBlue": 100, "blueFromBlue": 0, "blueFromRed": 100]),
-            EffectPreset("Cleaner Colors", ["redFromRed": 130, "redFromGreen": -20, "redFromBlue": -10, "greenFromRed": -10, "greenFromGreen": 125, "greenFromBlue": -15, "blueFromRed": -5, "blueFromGreen": -25, "blueFromBlue": 130]),
+            EffectPreset("Cleaner Colors", ["redFromRed": 130, "redFromGreen": -20, "redFromBlue": -10,
+                                            "greenFromRed": -10, "greenFromGreen": 125, "greenFromBlue": -15, "blueFromRed": -5, "blueFromGreen": -25, "blueFromBlue": 130]),
         ],
         shader: tools + """
         float4 effect(FX fx, P p) {

@@ -31,7 +31,8 @@ extension KeyEffects {
     float4 restColor(FX fx, P p) { float4 c = fx.src(); return float4(plain(c), 1.0) * c.a * (1.0 - smoothstep(0.05, 0.4, around(fx, 12.0 * fx.px).y)); }
     static float4 cutOut(FX fx, float fine) {
       float4 c = fx.src(), f = fx.pass(1, fx.uv), b = fx.pass(3, fx.uv); float3 v = plain(c), own = plain(f), rest = plain(b), way = own - rest;
-      float m = evened(fx, 2.0 * fx.px), wide = evened(fx, 11.0 * fx.px), far = length(way), along = clamp(dot(v - rest, way) / max(far * far, 1e-4), 0.0, 1.0), off = length(v - rest - way * along) / max(far, 0.05);
+      float m = evened(fx, 2.0 * fx.px), wide = evened(fx, 11.0 * fx.px), far = length(way);
+      float along = clamp(dot(v - rest, way) / max(far * far, 1e-4), 0.0, 1.0), off = length(v - rest - way * along) / max(far, 0.05);
       // The color decides most right at the edge, and only where the two sides differ and the pixel looks like one or a mix of them.
       float trust = fine * smoothstep(0.08, 0.25, far) * exp(-off * off * 5.0) * smoothstep(0.0, 0.02, min(f.a, b.a));
       float a = mix(m, smoothstep(-0.5, 0.5, (2.0 * wide - 1.0) * 1.6 + (2.0 * along - 1.0) * 0.8), trust);
@@ -94,7 +95,9 @@ extension KeyEffects {
             EffectPreset("Milky Dream", ["style": "soft", "blur": 80, "brightness": 45]), EffectPreset("Stage Light", ["blur": 50, "brightness": -60, "color": 20]),
         ],
         // The blur sees the background only: the subject is left out and the gap filled from around it, so it never glows into it.
-        passes: matteSteps + [.run("behind", scale: 0.5) { $0.text("style") == "lens" ? 2 : 1 }, .blur(scale: 0.5) { $0.text("style") == "lens" ? $0["blur"] * 0.12 : $0["blur"] * 1.4 }, .run("finish")], assets: [.subject],
+        passes: matteSteps + [.run("behind", scale: 0.5) { $0.text("style") == "lens" ? 2 : 1 },
+                              .blur(scale: 0.5) { $0["blur"] * ($0.text("style") == "lens" ? 0.12 : 1.4) }, .run("finish")],
+        assets: [.subject],
         shader: matteTools + """
         float4 matte(FX fx, P p) { return cutOut(fx, p.fine); }
         // Bright spots count more than the rest, which makes them discs. They have to stand out: a bright sky keeps its clouds.
@@ -136,7 +139,8 @@ extension KeyEffects {
             .toggle("invert", "Swap", false, "The subject loses its color instead"),
         ],
         presets: [
-            EffectPreset("Night Poster", ["rest": "duo", "dark": "#0A0A2A", "light": "#3FD0FF", "brightness": -10]), EffectPreset("Bubblegum", ["rest": "duo", "dark": "#7A1FA2", "light": "#FFD1E8", "brightness": 10]),
+            EffectPreset("Night Poster", ["rest": "duo", "dark": "#0A0A2A", "light": "#3FD0FF", "brightness": -10]),
+            EffectPreset("Bubblegum", ["rest": "duo", "dark": "#7A1FA2", "light": "#FFD1E8", "brightness": 10]),
             EffectPreset("Faded World", ["amount": 75, "brightness": 25, "contrast": -40]), EffectPreset("Gray Person", ["invert": true, "brightness": 0]),
         ],
         passes: matteSteps + [.blur { $0["feather"] }, .run("finish")], assets: [.subject],
@@ -163,9 +167,9 @@ extension KeyEffects {
             .px("lift", "Lift", 8, 0...100, "How far it hovers over the clip below", slider: 0...40),
             .percent("shine", "Shine", 0, 0...100, "A band of light, as on a glossy sticker that bends"),
             .percent("at", "Shine Position", 45, 0...100, "Keyframe it from 0 to 100 to let the light pass"),
-            .angle("angle", "Shine Angle", 25),
             .percent("foil", "Rainbow Foil", 0, 0...100, "Turns the border into holographic foil"),
-            .choice("shape", "Cut Out", "auto", [("auto", "Automatic"), ("subject", "Subject"), ("clip", "The Clip's Own Shape")], "Automatic keeps the own shape of titles, logos and keyed people, and finds the subject in other clips"),
+            .choice("shape", "Cut Out", "auto", [("auto", "Automatic"), ("subject", "Subject"), ("clip", "The Clip's Own Shape")],
+                    "Automatic keeps the own shape of titles, logos and keyed people, and finds the subject in other clips"),
         ],
         presets: [
             EffectPreset("Glossy", ["shine": 70, "outline": 16]), EffectPreset("Holo Foil", ["foil": 100, "shine": 55, "outline": 20]),
@@ -192,7 +196,7 @@ extension KeyEffects {
         // Cut half way: sharp however soft it was.
         static float cutAt(float v, float level) { return clamp((v - level) / max(fwidth(v), 0.004) + 0.5, 0.0, 1.0); }
         float4 finish(FX fx, P p) {
-          float2 dir = float2(cos(p.angle), sin(p.angle)), q = fx.centered(); float reach = 0.5 * (fx.aspect * abs(dir.x) + abs(dir.y)), d = dot(q, dir) - mix(-1.25, 1.25, p.at) * reach;
+          float2 dir = float2(0.906, 0.423), q = fx.centered(); float reach = 0.5 * (fx.aspect * abs(dir.x) + abs(dir.y)), d = dot(q, dir) - mix(-1.25, 1.25, p.at) * reach;
           // Under the light the sticker bends a little, which shifts what is on it.
           float w = 0.085, bump = exp(-d * d / (w * w)); float2 uv = fx.uv + dir * d / w * bump * p.shine * 7.0 * fx.px / fx.size;
           float edge_ = cutAt(fx.pass(3, uv).r, 0.5); float4 c = fx.pass(1, uv);
@@ -201,7 +205,8 @@ extension KeyEffects {
           // White letters would vanish on white paper: a print of the paper's color gets a thin shade around it.
           float4 near = fx.pass(5, uv); float alike = (1.0 - smoothstep(0.06, 0.3, distance(near.rgb / max(near.a, 1e-3), paper))) * smoothstep(0.02, 0.5, near.a);
           paper = mix(paper, luma(paper) > 0.4 ? paper * 0.55 : paper + 0.3, alike * 0.8);
-          float4 r = over(c, float4(paper, 1.0) * p.color.a * edge_ * (p.outline > 0.05 * fx.px ? 1.0 : 0.0)); r.rgb = mix(r.rgb, blendSoftLight(clamp(r.rgb, 0.0, 1.0), rainbow(hue)), p.foil * 0.35 * r.a);
+          float4 r = over(c, float4(paper, 1.0) * p.color.a * edge_ * (p.outline > 0.05 * fx.px ? 1.0 : 0.0));
+          r.rgb = mix(r.rgb, blendSoftLight(clamp(r.rgb, 0.0, 1.0), rainbow(hue)), p.foil * 0.35 * r.a);
           float light = p.shine * (0.55 * bump + 0.35 * exp(-pow((d + 0.02) / 0.016, 2.0)) - 0.16 * exp(-pow((d - 0.13) / 0.07, 2.0)));
           r.rgb = light > 0.0 ? r.rgb + (r.a - r.rgb) * light : r.rgb * (1.0 + light);
           float s = fx.pass(4, fx.uv - float2(0.35, 1.0) * p.lift / fx.size).r; s = smoothstep(0.0, 1.0, s) * p.shadow * (1.0 - r.a);
