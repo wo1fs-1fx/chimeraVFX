@@ -116,6 +116,24 @@ import VFXRender
         #expect(try b.project.media.count == 1 && m.id == "m1" && m.width == 200 && m.height == 400)
     }
 
+    /// Folders in folders, a list of what stayed out, and copies of what macOS can't open.
+    @Test(.enabled(if: MediaProbe.converter != nil, "needs ffmpeg")) func foreignFilesAreConvertedOnRequest() throws {
+        let b = try Bench.trip(), day = b.folder.appendingPathComponent("Trip/Day 1"), mkv = day.appendingPathComponent("beach.mkv")
+        try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
+        try Material.picture(day.appendingPathComponent("poster.png"), 320, 180, hue: 0.2)
+        try Data("Dear diary".utf8).write(to: b.folder.appendingPathComponent("Trip/diary.txt"))
+        let p = Process()
+        p.executableURL = MediaProbe.converter
+        p.arguments = ["-v", "error", "-nostdin", "-i", Material.beach.path, "-t", "1", "-c", "copy", mkv.path]
+        try p.run()
+        p.waitUntilExit()
+        let r = b.ok(["op": "import_media", "files": .list([b.folder.appendingPathComponent("Trip").path]), "describe": false])
+        #expect(r.message.contains("Imported 1 file") && r.warnings.contains { $0.contains("“beach.mkv”") } && r.warnings.contains { $0.contains("\"convert\": true") } && r.warnings.contains { $0.contains("1 other file") }, "\(r.warnings)")
+        b.no(["op": "import_media", "files": .list([mkv.path])], "“beach.mkv”", "\"convert\": true")
+        let done = b.ok(["op": "import_media", "files": .list([mkv.path]), "convert": true, "describe": false]), m = try #require(try b.project.media.last)
+        #expect(m.path.hasPrefix("asset:") && m.kind == .video && abs(m.duration - 1) < 0.1 && Places.file(m, project: b.id) != nil && done.warnings.contains { $0.contains("was converted") }, "\(m.path) \(done.warnings)")
+    }
+
     @Test func onlyNearNamesAreSuggested() {
         #expect(Words.near("glwo", ["Blur", "Glow", "Glass"]) == "Glow")
         #expect(Words.near("opasity", ["opacity", "position"]) == "opacity")

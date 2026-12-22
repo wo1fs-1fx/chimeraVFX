@@ -151,7 +151,6 @@ final class ZoomHold: Hold {
 @MainActor
 final class ScrubHold: Hold {
     private var snapper = Snapper([])
-    private var last: Double?
     override var scrolls: Ways { .across }
     override var threshold: CGFloat { 0 }
     override func down() {
@@ -159,11 +158,9 @@ final class ScrubHold: Hold {
         go(from, scrubbing: true)
     }
     private func go(_ p: Pointer, scrubbing: Bool) {
-        var t = max(0, p.time), hit: Double?
-        if sticks(p), let s = snapper.snap([t], 5 / state.perSecond) { t += s.shift; hit = s.target.t }
-        if let hit, hit != last { Haptics.tick() }
-        last = hit
-        model.player.seek(t, scrubbing: scrubbing)
+        let t = max(0, p.time), hit = sticks(p) ? snapper.snap([t], 5 / state.perSecond) : nil
+        stick(hit?.target)
+        model.player.seek(t + (hit?.shift ?? 0), scrubbing: scrubbing)
     }
     override func move(_ p: Pointer) { go(p, scrubbing: true) }
     override func end(_ p: Pointer) { go(p, scrubbing: false) }

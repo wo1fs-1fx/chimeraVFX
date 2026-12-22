@@ -33,6 +33,9 @@ struct ImageFile: @unchecked Sendable {
             func at(_ i: Int, _ s: String) -> Bool { i + s.utf8.count <= b.count && b[i...].starts(with: s.utf8) }
             var i = 0
             if number(0, 3) == 0xFFD8FF {
+                // Usually its end is the end of the file. Some have more behind it, like a phone's moving pictures.
+                let tail = min(b.count, 64)
+                if memmem(b.baseAddress! + b.count - tail, tail, [0xFF, 0xD9] as [UInt8], 2) != nil { return false }
                 // From one part to the next. The picture itself goes on to the next mark that isn't one of its own.
                 i = 2
                 while i + 2 <= b.count {

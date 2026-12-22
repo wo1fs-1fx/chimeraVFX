@@ -90,7 +90,8 @@ import VFXRender
 
     @Test func theProjectHasToBeNamed() throws {
         let b = try Bench.colors()
-        #expect(b.engine.run(["op": "add_markers", "at": 1], who: "x").message.contains("needs “project”: which one to change. Projects: trip"))
+        // There can be no doubt with only one.
+        #expect(b.engine.run(["op": "add_markers", "at": 1], who: "x").project == "trip")
         #expect(b.engine.run(["op": "add_markers", "project": "tripp", "at": 1], who: "x").message.contains("Did you mean “Trip”"))
         #expect(b.engine.run(["op": "add_markers", "project": "trip2", "at": 1], who: "x").message.contains("no project “trip2”"))
         for s in ["trip.json", "the Trip project", "/some/where/trip.json"] { #expect(b.engine.run(["op": "add_markers", "project": .string(s), "at": 1], who: "x").ok) }
@@ -98,6 +99,7 @@ import VFXRender
         #expect(b.engine.run(["op": "read_project"], who: "x").project == "trip")
         #expect(b.engine.run(["op": "read_project", "project": "nope"], who: "x").message.contains("no project “nope”"))
         try b.store.create(Project(id: "trip-2", name: "Trip", width: 100, height: 100, fps: 30))
+        #expect(b.engine.run(["op": "add_markers", "at": 1], who: "x").message.contains("needs “project”: which one to change, like \"project\": \"trip"))
         #expect(b.engine.run(["op": "add_markers", "project": "trip", "at": 1], who: "x").project == "trip")
         #expect(b.engine.run(["op": "add_markers", "project": "current", "at": 1], who: "x").message.contains("No project is open"))
         #expect(Bench().engine.run(["op": "read_project"], who: "x").message.contains("no projects yet"))

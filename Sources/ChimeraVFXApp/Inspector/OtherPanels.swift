@@ -225,6 +225,8 @@ struct CompPanel: View {
     let columns: Columns
     /// Keeps what is in the frame in proportion when the frame changes.
     @State private var keeps = Saved.bool("keepProportions", true)
+    /// How many of its parts are there. They come one after the other, in the first few frames: together they would hold up everything else.
+    @State private var parts = 1
 
     struct Format: Identifiable { let id: String; let w: Double; let h: Double; let help: String }
     static let formats = [Format(id: "16:9", w: 16, h: 9, help: "Wide: YouTube, television"), Format(id: "9:16", w: 9, h: 16, help: "Tall: Shorts, Reels, TikTok"), Format(id: "1:1", w: 1, h: 1, help: "Square"), Format(id: "4:5", w: 4, h: 5, help: "Instagram posts"),
@@ -245,16 +247,28 @@ struct CompPanel: View {
                     HStack(spacing: 6) { ForEach(CompPanel.formats) { f in FormatTile(format: f, on: fits(f, c)) { use(f, c) } } }.padding(.horizontal, Columns.edge).padding(.bottom, 7)
                     size(c)
                     PartEnd(open: true)
-                    SmallTitle("Picture")
-                    picture(c)
-                    PartEnd(open: true)
-                    SmallTitle("Timeline")
-                    timeline(c)
-                    PartEnd(open: true)
-                    SmallTitle("In This Project")
-                    holds()
+                    if parts > 1 {
+                        SmallTitle("Picture")
+                        picture(c)
+                        PartEnd(open: true)
+                    }
+                    if parts > 2 {
+                        SmallTitle("Timeline")
+                        timeline(c)
+                        PartEnd(open: true)
+                    }
+                    if parts > 3 {
+                        SmallTitle("In This Project")
+                        holds()
+                    }
                 }
                 .padding(.bottom, 24).background(QuietScroller())
+            }
+        }
+        .task {
+            while parts < 4 {
+                try? await Task.sleep(for: .milliseconds(6))
+                parts += 1
             }
         }
     }
