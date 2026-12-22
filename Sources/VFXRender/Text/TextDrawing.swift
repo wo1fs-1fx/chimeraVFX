@@ -93,11 +93,11 @@ public enum TextDrawing {
         // Colors and the outline.
         var look = InkColors()
         let hollow = v.bool("strokeOnly"), color = v.color("color"), edge = v.color("strokeColor")
-        if !hollow { look.fill(color, v.color("fill2"), angle: v["fillAngle"], across: t.extent, density: density) }
+        if !hollow { look.fill(color, v.color("fill2"), angle: v.within("fillAngle", -36_000, 36_000, 90), across: t.extent, density: density) }
         look.ramp.w = Float(color.a.clamped(0, 1))
         look.line = InkColors.color(edge)
         look.box = InkColors.color(v.color("boxColor"))
-        var outline = edge.a > 0.001 && v["strokeWidth"].isFinite ? v["strokeWidth"].clamped(0, 2000) : 0
+        var outline = edge.a > 0.001 ? v.within("strokeWidth", 0, 2000, 0) : 0
         // Hollow letters without a thickness would be invisible.
         if hollow { outline = max(outline, 1, t.style.size * 0.012) }
         look.frame.w = outline > 0 ? 1 : 0
@@ -252,7 +252,7 @@ public enum TextDrawing {
     // MARK: Boxes
 
     private static func boxes(_ v: ParamValues, _ t: TextLayout, _ by: String, _ pieces: [TextMotion.Piece], _ states: [TextMotion.State], _ m: TextMotion, _ density: Vec2, _ painter: InkPainter) throws -> [InkPainter.Group] {
-        let perLine = v.bool("boxPerLine"), round = v["boxRound"].isFinite ? max(0, v["boxRound"]) : 0, inked = t.lines.indices.filter { t.lines[$0].inked }
+        let perLine = v.bool("boxPerLine"), round = v.within("boxRound", 0, 10_000, 12), inked = t.lines.indices.filter { t.lines[$0].inked }
         guard !inked.isEmpty, !m.isGone else { return [] }
         var out: [InkPainter.Group] = []
         func add(_ lines: [Int], show: Double) throws { try add(lines, .init(show: show), moves: false) }

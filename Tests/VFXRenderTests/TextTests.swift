@@ -336,6 +336,15 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
         }
     }
 
+    /// Letters that come from very large shrink evenly, and a curve that goes too far doesn't make them tiny.
+    @Test func scalesAreEven() {
+        for from in [150.0, 400, 3000] {
+            let m = TextMotion(values("x", ["animScale": .number(from), "revealEase": .text("overshoot"), "reveal": 50]))
+            func size(_ place: Double) -> Double { m.motion(.init(place: place, show: 1), pivot: .zero, density: Vec2(1, 1)).scale }
+            #expect(near(size(0), from / 100, 1e-6) && near(size(1), 1, 1e-9) && near(size(0.25) / size(0.5), size(0.5) / size(0.75), 1e-6) && size(1.1) > 0.7, "\(from)")
+        }
+    }
+
     /// Letters glide: their middle is where it should be, to a small part of a pixel.
     @Test func motionIsSmooth() throws {
         let p: [String: Value] = ["size": 40, "animBy": .text("all"), "animOpacity": 100, "revealEase": .text("linear"), "animOffset": .point(Vec2(3, 5))]
@@ -614,7 +623,7 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
     @Test func extremes() throws {
         for k in ShapeTests.kinds {
             for p in [["shapeSize": .point(Vec2(0, 0))], ["shapeSize": .point(Vec2(-40, 60))], ["shapeSize": .point(Vec2(1, 1)), "strokeWidth": 40], ["inner": 0, "points": 64], ["inner": 100, "round": 9999], ["shapeSize": .point(Vec2(.nan, 50))],
-                      ["strokeWidth": .number(.nan), "round": .number(.nan), "inner": .number(.infinity), "trimStart": .number(.nan), "trimOffset": .number(.nan), "dash": .number(.nan), "gap": .number(.nan)],
+                      ["strokeWidth": .number(.nan), "round": .number(.nan), "inner": .number(.infinity), "points": .number(.nan), "trimStart": .number(.nan), "trimOffset": .number(.nan), "dash": .number(.nan), "gap": .number(.nan)],
                       ["strokeWidth": 300, "round": 50], ["dash": 0.01, "gap": 0.01, "strokeWidth": 1], ["shapeSize": .point(Vec2(20000, 20000)), "strokeWidth": 100]] as [[String: Value]] { _ = try shot(k, line.merging(["fill": .text("#FFFFFF")]) { $1 }.merging(p) { $1 }, 100, 80) }
         }
         // As large as it gets, still exact where one looks.

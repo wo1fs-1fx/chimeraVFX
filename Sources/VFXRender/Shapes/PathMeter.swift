@@ -214,7 +214,7 @@ struct PathMeter {
         }
     }
 
-    /// How an outline is drawn: thickness, ends, and which part of it, as fractions of its length.
+    /// How an outline is drawn: thickness, ends, and which part of it, as fractions of its length (0…1; either end may come first).
     struct Pen {
         var width: Double
         /// Round ends. Dashes and gaps look as long as they should with them, so the shortest dash is a dot.
@@ -227,7 +227,7 @@ struct PathMeter {
 
     /// The lines to draw. With round ends, a line that is still shorter than it is thick is a smaller dot, so lines grow out of nothing.
     func strokes(_ pen: Pen) -> [Stroke] {
-        let s = min(pen.from, pen.to).clamped(0, 1), e = max(pen.from, pen.to).clamped(0, 1), whole = s <= 0 && e >= 1
+        let s = min(pen.from, pen.to), e = max(pen.from, pen.to), whole = s <= 0 && e >= 1
         guard e - s > 1e-9, pen.width > 0 else { return [] }
         let main = CGMutablePath(), width = pen.width, reach = pen.round ? width / 2 : 0
         var dots: [Stroke] = [], joints: [(at: Vec2, into: Vec2, out: Vec2)] = []

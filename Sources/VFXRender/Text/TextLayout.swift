@@ -12,17 +12,13 @@ struct TextStyle: Hashable {
     let pad: Double?
 
     init(_ v: ParamValues) {
-        func number(_ id: String, _ lo: Double, _ hi: Double, _ other: Double) -> Double {
-            let x = v.number(id, other)
-            return x.isFinite ? x.clamped(lo, hi) : other
-        }
         text = v.text("text"); font = v.text("font"); align = v.text("align"); casing = v.text("case"); cursor = v.text("cursor")
-        weight = number("weight", 1, 1000, 700); width = number("width", 10, 400, 100); size = number("size", 1, 4000, 96)
-        tracking = number("tracking", -100, 1000, 0) / 100 * size
-        leading = number("leading", 1, 1000, 110) / 100 * size
-        wrap = number("wrap", 0, 100_000, 0)
+        weight = v.within("weight", 1, 1000, 700); width = v.within("width", 10, 400, 100); size = v.within("size", 1, 4000, 96)
+        tracking = v.within("tracking", -100, 1000, 0) / 100 * size
+        leading = v.within("leading", 1, 1000, 110) / 100 * size
+        wrap = v.within("wrap", 0, 100_000, 0)
         italic = v.bool("italic")
-        pad = v.color("boxColor").a > 0.001 ? number("boxPadding", 0, 10_000, 24) : nil
+        pad = v.color("boxColor").a > 0.001 ? v.within("boxPadding", 0, 10_000, 24) : nil
     }
 }
 

@@ -6,6 +6,14 @@ import MetalPerformanceShaders
 import simd
 import VFXCore
 
+extension ParamValues {
+    /// A setting within its limits; `other` when it is missing or not a number.
+    func within(_ id: String, _ lo: Double, _ hi: Double, _ other: Double) -> Double {
+        let x = number(id, other)
+        return x.isFinite ? x.clamped(lo, hi) : other
+    }
+}
+
 /// Something that moves on its own: a letter, a word, a whole title, a box. Coordinates are composition pixels, y down.
 struct InkSprite {
     struct Sign { let font: CTFont; let glyph: CGGlyph; let at: CGPoint }
@@ -161,7 +169,7 @@ final class InkSheet: @unchecked Sendable {
                 let format: MTLPixelFormat = signs ? .bgra8Unorm : .r8Unorm, pixel = signs ? 4 : 1, step = painter.device.minimumLinearTextureAlignment(for: format)
                 let row = (size.x * pixel + step - 1) / step * step
                 guard let b = painter.device.makeBuffer(length: row * size.y, options: .storageModeShared) else { throw CommandError("There is not enough memory to draw this text. Use a smaller size.") }
-                bytes += row * size.y
+                bytes += row * size.y * (soft ? 2 : 1)
                 area += size.x * size.y
                 buffers.append((p.rawValue, soft, Memory(buffer: b, row: row, size: size, format: format)))
                 for c in list where c.size.x > 0 {
@@ -463,10 +471,10 @@ final class InkPainter: @unchecked Sendable {
     constexpr sampler linear_(filter::linear, address::clamp_to_edge);
 
     /// The sharp picture under one pixel: the exact mean of what the pixel covers, so letters glide without steps and rest without blur.
-    /// Its pixels are read in pairs; between two of them the sampler mixes them by their shares.
+    /// Its pixels are read in pairs; between two of them the sampler mixes them by their shares. Tiny letters skip some.
     static float4 sharply(texture2d<float> t, float2 p, float4 at, float4 cell, float scale) {
       float2 one = 1.0 / float2(t.get_width(), t.get_height()), u = p * at.z + at.xy;
-      float foot = max(1.0, at.z / scale);
+      float foot = clamp(at.z / scale, 1.0, 15.0);
       float2 lo = u - foot * 0.5, hi = u + foot * 0.5, first = floor(lo);
       int n = int(ceil(foot * 0.5 + 0.5));
       float4 sum = 0.0;
