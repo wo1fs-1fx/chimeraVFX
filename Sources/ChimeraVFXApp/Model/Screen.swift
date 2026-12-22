@@ -48,6 +48,10 @@ final class Screen: @unchecked Sendable {
     var onEnd: (@MainActor @Sendable () -> Void)?
     /// Share of the asked resolution that playback manages right now.
     private(set) var ease = 1.0
+    /// How the last playback went: frames shown, frames that were due but never seen, and how long one takes to draw.
+    struct Stats: Sendable { var shown = 0, skipped = 0, drawn = 0; var seconds = 0.0, worst = 0.0; var average: Double { drawn > 0 ? seconds / Double(drawn) : 0 } }
+    private(set) var stats = Stats()
+    private var lastShown: Int?
 
     private let work = DispatchQueue(label: "vfx.screen", qos: .userInteractive)
     private let lock = NSLock()
@@ -199,6 +203,8 @@ final class Screen: @unchecked Sendable {
         plan = p
         wanted = nil
         average = 0
+        stats = Stats()
+        lastShown = nil
         if !p.adapts { ease = 1 }
         for s in slots where s !== shown { s.ready = false; s.frame = .min }
         lock.unlock()
@@ -247,7 +253,13 @@ final class Screen: @unchecked Sendable {
             if let s = shown, let q = pick, s.revision == p.revision, s.frame != .min, abs(s.frame - f) <= abs(q.frame - f) { pick = nil }
         }
         let new = pick !== shown && pick != nil
-        if new { shown = pick }
+        if new, let s = pick {
+            shown = s
+            stats.shown += 1
+            // Frames between the last one and this one that were due (more are due than shown when playing faster than the display).
+            if let l = lastShown, (s.frame - l) * (p.speed < 0 ? -1 : 1) > 1 { stats.skipped += max(0, abs(s.frame - l) - Int(max(1, (abs(p.speed) * p.rate.value * refresh).rounded(.up)))) }
+            lastShown = s.frame
+        }
         lock.unlock()
         if new { present(pick) }
         onTick?(t)
@@ -304,6 +316,7 @@ final class Screen: @unchecked Sendable {
             let took = CACurrentMediaTime() - start
             lock.lock()
             slot.ready = true
+            stats.drawn += 1; stats.seconds += took; stats.worst = max(stats.worst, took)
             if p.adapts { adapt(took, budget: max(1 / p.rate.value / max(1, abs(p.speed)), refresh)) }
             lock.unlock()
         }

@@ -2,6 +2,9 @@ import AppKit
 import SwiftUI
 import VFXCore
 
+/// A SwiftUI view that never takes a click from what is under it.
+final class SeeThrough<V: View>: NSHostingView<V> { override func hitTest(_ p: NSPoint) -> NSView? { nil } }
+
 /// The one window: start screen, or the editor with library, viewer and inspector over the timeline.
 @MainActor
 final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
@@ -31,7 +34,7 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         window = Window(contentRect: NSRect(x: 0, y: 0, width: 1512, height: 920), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         start = NSHostingView(rootView: StartView(model: model))
         editor = EditorController(model)
-        let t = NSHostingView(rootView: ToastView(model: model))
+        let t = SeeThrough(rootView: ToastView(model: model))
         t.sizingOptions = []
         toast = t
         super.init()

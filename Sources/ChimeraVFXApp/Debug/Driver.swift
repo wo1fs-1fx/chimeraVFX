@@ -3,6 +3,14 @@ import AppKit
 import VFXCore
 import VFXRender
 
+/// Believes it has the focus, so clicks and keys work in a window that never really gets it.
+final class DriverApplication: NSApplication {
+    weak var stage: NSWindow?
+    override var isActive: Bool { true }
+    override var keyWindow: NSWindow? { stage?.attachedSheet ?? stage ?? super.keyWindow }
+    override var mainWindow: NSWindow? { stage ?? super.mainWindow }
+}
+
 /// Works the app from a script, for checking the interface: the window stays out of sight and never takes the focus.
 ///
 ///     ChimeraVFXApp --drive script.json
@@ -11,14 +19,14 @@ import VFXRender
 ///   {"size": [1512, 920]}                      the window's size
 ///   {"demo": "edit"}                           opens a made-up project in memory ("edit", "empty", "vertical", "motion")
 ///   {"open": "project-id"}                     opens a saved project
-///   {"click": [x, y], "count": 2, "flags": ["shift"], "right": true}
+///   {"click": [x, y], "count": 2, "flags": ["shift"], "right": true, "who": true}   ("who" prints the views under the pointer)
 ///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png"}   ("snap": a picture just before letting go)
 ///   {"move": [x, y]}   {"scroll": [x, y, dx, dy], "flags": ["command"]}   {"pinch": [x, y, 0.2]}
 ///   {"key": "b", "flags": []}                  also "left", "right", "up", "down", "space", "delete", "escape", "return", "tab", "f9"
 ///   {"type": "Hello"}                          types into the field with the focus
 ///   {"use": {"effect": "glow"}, "on": "clip"}  adds a library item: effect, transition, title, motion, media, element, generator; "at": seconds, "lane": 1
 ///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
-///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}
+///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went)
 /// The app quits after the last step.
 @MainActor
 enum Driver {
@@ -31,6 +39,10 @@ enum Driver {
         NSApp.setActivationPolicy(.accessory)
         guard let d = FileManager.default.contents(atPath: path), let steps = (try? JSON.parse(d))?.array else { print("driver: can't read \(path)"); exit(1) }
         w.window.pretends = true
+        (NSApp as? DriverApplication)?.stage = w.window
+        // AppKit knows better about the focus and would use up each click to "activate" the window: every view takes first clicks here.
+        let first: @convention(block) (NSView, NSEvent?) -> Bool = { _, _ in true }
+        if let m = class_getInstanceMethod(NSView.self, #selector(NSView.acceptsFirstMouse(for:))) { method_setImplementation(m, imp_implementationWithBlock(first)) }
         w.window.setFrame(NSRect(x: -20000, y: -20000, width: 1512, height: 920), display: true)
         w.window.orderFrontRegardless()
         m.player.screen.setVisible(true)
@@ -73,7 +85,9 @@ enum Driver {
         }
         if let m = s["menu"]?.text { menu(m); await pause(0.2) }
         if s["click"] != nil {
-            let p = point(s["click"]), f = flags(s), n = s["count"]?.int ?? 1, right = s["right"]?.bool ?? false
+            let p = point(s["click"]), f = flags(s)
+            let n = s["count"]?.int ?? 1, right = s["right"]?.bool ?? false
+            if s["who"]?.bool ?? false { var v = hit(p); while let x = v { print("driver: under the pointer: \(type(of: x)) \(x.convert(x.bounds, to: nil))"); v = x.superview } }
             for i in 1...max(1, n) { mouse(right ? .rightMouseDown : .leftMouseDown, p, f, count: i); mouse(right ? .rightMouseUp : .leftMouseUp, p, f, count: i) }
             await pause(0.25)
         }
@@ -151,6 +165,8 @@ enum Driver {
         o["left"] = .number(model.timeline.left)
         o["toast"] = model.toast.map { .string($0.text) } ?? .null
         o["problems"] = .object(model.problems.mapValues { .string($0) })
+        let s = model.player.screen.stats
+        o["playback"] = .object(["shown": .number(Double(s.shown)), "skipped": .number(Double(s.skipped)), "drawn": .number(Double(s.drawn)), "averageMs": .number((s.average * 10000).rounded() / 10), "worstMs": .number((s.worst * 10000).rounded() / 10), "resolution": .number((model.player.screen.ease * 100).rounded() / 100)])
         o["comp"] = JSON.from(model.comp)
         try? JSON.object(o).data(pretty: true).write(to: URL(fileURLWithPath: path))
     }

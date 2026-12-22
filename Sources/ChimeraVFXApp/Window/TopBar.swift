@@ -28,7 +28,7 @@ struct TopTitle: View {
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.text3.ui)
                     Button { model.leave(to: i + 1) } label: { Text(p.comp(id)?.name ?? id).font(Theme.font(12.5, 620).ui).foregroundStyle((i == model.trail.count - 1 ? Theme.text : Theme.text2).ui) }.buttonStyle(.plain)
                 }
-                Text("\(model.comp.width) × \(model.comp.height)  ·  \(model.comp.rate.name)").font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui).padding(.leading, 4)
+                Text(verbatim: "\(model.comp.width) × \(model.comp.height)  ·  \(model.comp.rate.name) fps").font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui).padding(.leading, 4)
             }
             .lineLimit(1).padding(.horizontal, 8)
         } else {
