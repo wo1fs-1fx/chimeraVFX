@@ -105,6 +105,26 @@ enum PaintKit {
     }
     """
 
+    /// Separate straight strokes, each with its own slant. Needs `flow`.
+    static let dabs = """
+    // Calls use.wants and use.hit like walk, for strokes scattered over a grid of cells. Each turns up to spread radians away from the flow, less where
+    // the shapes are clear, and is bent up to arc. width and reach (half the length) are in pixels; reach should not be more than twice the cell.
+    template <typename T> static void scatter(FX fx, int field, float cell, float width, float reach, float spread, float arc, float layer, thread T& use) {
+      float2 shift = layer * float2(17.3, 7.9), home = floor(fx.pos / cell + shift);
+      for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+        float2 id = home + float2(x, y); float3 rnd = hash32(id + layer * 91.7 + 13.1);
+        if (!use.wants(rnd)) continue;
+        float2 at = (id + rnd.xy - shift) * cell, to = fx.pos - at;
+        if (dot(to, to) > reach * reach + width * width) continue;
+        float4 f = fx.pass(field, at / fx.size);
+        float2 d = turn(halfAngle(f.xy), (fract(rnd.z * 57.31) - 0.5) * 2.0 * spread * (1.0 - 0.8 * f.z));
+        float2 uv = float2(dot(to, d) / reach, dot(to, float2(-d.y, d.x)) * 2.0 / width);
+        uv.y += (fract(rnd.z * 91.7) - 0.5) * 2.0 * arc * (uv.x * uv.x - 0.4);
+        if (abs(uv.x) < 1.0 && abs(uv.y) < 1.0) use.hit(at, uv, rnd);
+      }
+    }
+    """
+
     /// Canvas and light on paint.
     static let relief = """
     // How high a plain canvas weave stands (0..1), q in threads. It fades to its average when the threads get finer than the pixels.
