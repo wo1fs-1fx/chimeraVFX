@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Foundation
 import Testing
 import VFXAgent
@@ -51,6 +52,61 @@ struct ShellTests {
             #expect(await ModelBench.until { p.open(); return titles(name) == [name] }, "\(name) should be found")
         }
         #expect(titles("zyxomatic").isEmpty)
+    }
+
+    /// People type the word they know from another program, or the one that comes to mind.
+    @Test func thePaletteKnowsOtherPrograms() throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1), .plain("b", 1, 2)] }, app = AppDelegate(), before = NSApp.mainMenu, bar = MainMenu.build(m, app), p = m.palette
+        NSApp.mainMenu = bar
+        defer { NSApp.mainMenu = before }
+        m.select("a")
+        p.open()
+        func found(_ q: String) -> [String] { p.query = q; return p.hits.map(\.entry.title) }
+        let meant = ["precompose": "Nest Clips", "compound clip": "Nest Clips", "razor": "Blade Tool", "graph editor": "Curve Editor", "render": "Export…", "preferences": "Settings…", "ripple delete": "Delete and Close Gap",
+                     "paste attributes": "Paste Effects", "in point": "Range Start", "extract audio": "Detach Audio", "fullscreen": "Picture Only", "claude": "Connect an Agent…", "adjustment layer": "Adjustment Clip",
+                     "null object": "Null", "circle": "Ellipse", "love": "Heart", "crossfade": "Cross Dissolve", "hand tool": "Pan Tool", "transparency": "Opacity", "time remapping": "Time Remap", "save": "Save"]
+        for (typed, name) in meant { #expect(found(typed).first == name, "\(typed)") }
+        #expect(found("transitions").count > 40 && found("subtitles").contains("Plain Subtitle"))
+        // It does nothing without a look, and those are there by their own names.
+        #expect(!found("chimerafx").contains("ChimeraFX Look"))
+
+        // In the list of other words stand only names that exist.
+        func names(_ menu: NSMenu) -> [String] { menu.items.flatMap { i in [(i as? ActionItem)?.plain ?? i.title] + (i.submenu.map { [$0.title] + names($0) } ?? []) } }
+        let there = Set(names(bar))
+        for name in CommandWords.all.keys where !there.contains(name) { #expect(found(name).first == name) }
+
+        // Menus change the title of Undo; it is offered all the same.
+        m.edit("Move Clips") { $0.mainComp.clips[0].name = "Moved" }
+        for i in bar.items { i.submenu?.update() }
+        p.open()
+        #expect(p.hits.contains { $0.entry.title == "Undo Move Clips" })
+        // Every project has a clip with this id: what was used in one isn't offered in the next.
+        _ = found("b")
+        p.run(p.hits.firstIndex { $0.entry.kind == "Clip" })
+        p.open()
+        #expect(p.hits.first?.entry.kind == "Clip")
+        let other = try ModelBench.open { $0.id = "another"; $0.mainComp.clips = [.plain("b", 0, 1)] }
+        other.palette.open()
+        #expect(!other.palette.hits.contains { $0.entry.kind == "Clip" })
+    }
+
+    /// A name that is still being typed counts when the project is closed. (It once came a moment later, when there was no project any more.)
+    @Test func typedNamesAreKept() async throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open(), id = m.project!.id
+        let w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 260, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        // (Saving ends typing in every window, also when another test does it.)
+        for _ in 0..<10 where !(w.firstResponder is NSTextView) {
+            w.contentView = NSHostingView(rootView: NameLine("Test", Theme.font(13, 640)) { if let n = $0 { m.renameProject(n) } })
+            w.contentView?.layoutSubtreeIfNeeded()
+            await ModelBench.until(1) { w.firstResponder is NSTextView }
+        }
+        try #require(w.firstResponder as? NSTextView).insertText("Still Typing", replacementRange: NSRange(location: 0, length: 4))
+        m.close()
+        #expect(m.project == nil)
+        #expect(try ModelBench.file(id).name == "Still Typing")
     }
 
     @Test func filesMakeAProjectThatFitsThem() {

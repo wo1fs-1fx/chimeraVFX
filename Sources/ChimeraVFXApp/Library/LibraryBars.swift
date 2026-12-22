@@ -118,9 +118,10 @@ private struct QueryInput: NSViewRepresentable {
         f.cell?.usesSingleLineMode = true
         f.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         f.delegate = context.coordinator
-        let focused = $focused
-        f.noticed = { focused.wrappedValue = true }
-        context.coordinator.focused = { focused.wrappedValue = $0 }
+        let focused = $focused, state = state
+        let now = { (on: Bool) in focused.wrappedValue = on; state.typing = on }
+        f.noticed = { now(true) }
+        context.coordinator.focused = now
         return f
     }
 

@@ -341,6 +341,8 @@ final class CardSheet: NSView, KeyTaker {
     private func wasUsed() {
         live.spend()
         face(state.picked.last)?.flash()
+        // Type, Return, Space: what a search found can be played and taken back right away. The field would keep Space and ⌘Z for itself.
+        if state.typing { state.takeKeys() }
     }
 
     // MARK: Scrolling

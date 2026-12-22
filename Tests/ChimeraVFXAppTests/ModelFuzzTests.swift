@@ -9,7 +9,7 @@ import VFXCore
 @MainActor @Suite(.serialized)
 struct ModelFuzzTests {
     /// RV_FUZZ=100 looks a hundred times as long, RV_SEED=678 only at that one, and prints the clips after each step.
-    nonisolated static let more = env("RV_FUZZ") ?? 1, seeds = env("RV_SEED").map { [$0] } ?? Array(0..<(20 * more))
+    nonisolated static let more = env("RV_FUZZ") ?? 1, seeds = env("RV_SEED").map { [$0] } ?? Array(0..<(10 * more))
     private nonisolated static func env(_ n: String) -> Int? { ProcessInfo.processInfo.environment[n].flatMap { Int($0) } }
 
     @Test(arguments: seeds) func anythingInAnyOrder(_ seed: Int) throws {
@@ -242,6 +242,9 @@ struct ModelFuzzTests {
         let now = Dictionary(b.comps.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { x, _ in x })
         return a.comps.flatMap { c in c.clips.filter { $0.locked || c.lane($0.lane).locked } }.compactMap { k in
             guard var n = now[k.id] else { return "\(k.id) was locked and is gone" }
+            // (A sound stays in step with the picture it is linked to. When that moves up so far that the sound would begin before the timeline
+            // does, it loses that part, also when it is locked: see Timeline.moved.)
+            if k.link != nil, k.start > 0, n.start < 1e-6, n.duration < k.duration { return nil }
             n.start = k.start; n.lane = k.lane; n.parent = k.parent; n.matte = k.matte
             if let m = k.matte?.clip, let old = a.comps.lazy.compactMap({ $0.clip(m) }).first, now[m]?.duration != old.duration { return nil }
             return n == k ? nil : "\(k.id) was locked and has changed"

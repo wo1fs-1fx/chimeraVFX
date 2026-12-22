@@ -124,6 +124,7 @@ enum MainMenu {
             ActionItem("Export…", "e", if: { open() && clips() }) { m.panels.showExport = true },
             ActionItem("Recent Exports", if: { open() && !m.exports.jobs.isEmpty }) { m.panels.over = .exports },
             line,
+            ActionItem("Save", "s", if: open) { m.saveByHand() },
             ActionItem("Rename Project…", if: open) { m.panels.renaming = true },
             ActionItem("Duplicate Project", if: open) { m.duplicateProject() },
             ActionItem("Show Project in Finder", if: open) { m.revealProject() },
@@ -133,6 +134,7 @@ enum MainMenu {
         menu("Edit", [
             ActionItem("Undo", "z", if: { !m.done.isEmpty || typing() }, label: { m.done.last.map { "Undo \($0.name.gist.typeset)" } ?? "Undo" }, awake: typing) { if !typed(redo: false) { m.undo() } },
             ActionItem("Redo", "z", [.command, .shift], if: { !m.undone.isEmpty || typing() }, label: { m.undone.last.map { "Redo \($0.name.gist.typeset)" } ?? "Redo" }, awake: typing) { if !typed(redo: true) { m.redo() } },
+            ActionItem("History", if: { !m.done.isEmpty || !m.undone.isEmpty }) { m.panels.over = .history },
             line,
             ActionItem("Cut", "x", awake: typing) { if !text(#selector(NSText.cut(_:))) { m.cut() } },
             ActionItem("Copy", "c", awake: typing) { if !text(#selector(NSText.copy(_:))) { m.copy() } },
