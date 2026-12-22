@@ -474,7 +474,8 @@ public enum Timeline {
         func owner(_ k: Clip) -> Clip? {
             guard k.lane != 0 else { return nil }
             // (A matte goes with its picture, whatever else that is linked to.)
-            if let p = groups.pictures[k.id] { return p.lane == 0 ? p : owner(p) }
+            let line = groups.line(k), k = line[line.count - 1]
+            if let m = line.first(where: { $0.lane == 0 }) { return m }
             let h = head(k), t = h.start
             // (Of several first the one it plays together with, or that gives it its shape.)
             func rank(_ m: Clip) -> (Int, Double) { (inStep(m, h) || groups.pictures[m.id]?.id == h.id ? 2 : (groups.isTied(m, to: h) ? 1 : 0), min(h.end, m.end) - max(h.start, m.start)) }
@@ -819,9 +820,15 @@ public enum Timeline {
         }
     }
 
-    /// Moves the cut between two clips that touch: one gets longer, the other shorter.
+    /// The clips that touch a row of others: what gives way when those are slid.
+    public static func beside(_ ids: Set<ID>, in c: Comp) -> [Clip] {
+        let row = c.clips.filter { ids.contains($0.id) }.sorted { $0.start < $1.start }
+        return [row.first.flatMap { neighbor($0, after: false, in: c) }, row.last.flatMap { neighbor($0, after: true, in: c) }].compactMap { $0 }
+    }
+
+    /// Moves the cut between two clips that touch: one gets longer, the other shorter. Not when one of them is locked.
     public static func roll(_ left: ID, _ right: ID, to t: Double, comp: ID, in p: inout Project) {
-        guard let c = p.comp(comp), let a = c.clip(left), let b = c.clip(right), a.lane == b.lane, abs(a.end - b.start) < c.frame * 0.51 else { return }
+        guard let c = p.comp(comp), let a = c.clip(left), let b = c.clip(right), a.lane == b.lane, abs(a.end - b.start) < c.frame * 0.51, !c.isLocked(a), !c.isLocked(b) else { return }
         let f = c.frame, lo = max(a.start + f, earliest(b.start, handles(b, in: p).before, c)), hi = min(b.end - f, latest(a.end, handles(a, in: p).after, c))
         let at = c.snapToFrame(t.clamped(lo, max(lo, hi)))
         p.edit(comp) { c in
@@ -833,7 +840,7 @@ public enum Timeline {
 
     /// Moves clips that lie end to end between the two that touch them: the one before gets longer or shorter at its end, the one after at its
     /// start, and nothing else moves. What is linked to those two and has its edge there too goes along. Returns how far they went: only as far
-    /// as there is source, or room where nothing touches them. Sound that is linked to clips of the magnetic main lane goes with those, and
+    /// as there is source, or room where nothing touches them, and nowhere when one of the two is locked. Sound that is linked to clips of the magnetic main lane goes with those, and
     /// elsewhere clips of a lane that are linked are slid as one.
     @discardableResult
     public static func slide(_ ids: Set<ID>, by d: Double, comp: ID, in p: inout Project) -> Double {
@@ -848,6 +855,7 @@ public enum Timeline {
             return c.clips.filter { x in x.id == n.id || linked(x, n) && !(c.magnetic && !main && x.lane == 0) && !some.contains { linked($0, x) } && abs(after ? x.start - n.start : x.end - n.end) < e }
         }
         let before = touching(first, after: false), after = touching(last, after: true)
+        guard !(before + after).contains(where: c.isLocked) else { return 0 }
         var lo = before.map { $0.start + f - $0.end }.max() ?? ((row.last { $0.end < first.start }?.end ?? 0) - first.start)
         var hi = after.map { $0.end - f - $0.start }.min() ?? ((row.first { $0.start > last.end }?.start ?? .infinity) - last.end)
         for x in before { hi = min(hi, latest(x.end, handles(x, in: p).after, c) - x.end) }

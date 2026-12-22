@@ -546,6 +546,8 @@ public struct Comp: Hashable, Sendable, Identifiable {
     /// The nearest frame boundary.
     public func snapToFrame(_ t: Double) -> Double { rate.time(ofFrame: rate.nearestFrame(t)) }
     public func lane(_ i: Int) -> Lane { lanes[i] ?? Lane() }
+    /// By itself, or with all of its lane.
+    public func isLocked(_ k: Clip) -> Bool { k.locked || lane(k.lane).locked }
     /// The first lane from there on downwards that isn't muted.
     public func audible(_ i: Int) -> Int { var l = i; while lane(l).muted { l -= 1 }; return l }
 }

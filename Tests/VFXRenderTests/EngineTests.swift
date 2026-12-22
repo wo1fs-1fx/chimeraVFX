@@ -861,6 +861,16 @@ final class TestReel: MediaSource, @unchecked Sendable {
         #expect(try shot(project([solid("a", "#FF0000")])).near(100, 50, [255, 0, 0, 255]))
     }
 
+    /// Hundreds of clips that each show through the next: more than the small stack of a queue's thread has room for.
+    @Test(.timeLimit(.minutes(1))) func mattesOfMattes() throws {
+        let n = 400, o = try shot(project((0..<n).map { i in
+            var k = solid("c\(i)", "#FF0000", lane: i, i == n - 1 ? ["cropLeft": 50] : [:])
+            if i + 1 < n { k.matte = Matte(clip: "c\(i + 1)") }
+            return k
+        }))
+        #expect(o.near(150, 50, [255, 0, 0, 255]) && o.near(50, 50, [0, 0, 0, 255]))
+    }
+
     /// A book in one title shows how it begins, and says so.
     @Test(.timeLimit(.minutes(1))) func giganticTexts() throws {
         for s in [String(repeating: "word ", count: 200_000), "e" + String(repeating: "\u{301}", count: 100_000), String(repeating: "\n", count: 100_000)] {
