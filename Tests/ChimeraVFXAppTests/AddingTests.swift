@@ -259,6 +259,34 @@ struct AddingTests {
         #expect(desk.title == nil)
     }
 
+    /// Several texts are written in a field each, in the order they come, and are called what they say. What clips of different kinds have in
+    /// common comes first.
+    @Test func severalTextsAreTypedOneByOne() throws {
+        func text(_ id: ID, _ start: Double, _ says: String) -> Clip { .plain(id, start, start + 2, .text, lane: 1) { $0.name = Clip.title(saying: says); $0.props["text"] = Prop(.text(says)) } }
+        let m = try ModelBench.open { $0.mainComp.clips = [text("b", 3, "Two\nlines"), text("a", 0, "One"), text("c", 6, "Three"), .plain("s", 0, 9, .shape, lane: 2)] }, desk = Desk(m)
+        func lines() throws -> [PanelLine] { desk.lines(try #require(m.clip)) }
+        m.select(["a"])
+        #expect(try lines().contains(.setting(.clip, "text")) && desk.texts.isEmpty)
+        m.select(["a", "b", "c"], lead: "c")
+        let all = try lines()
+        #expect(all.starts(with: [.title(.texts), .text("a"), .text("b"), .text("c"), .end(.texts), .title(.text), .setting(.clip, "font")]) && !all.contains(.setting(.clip, "text")))
+        #expect(desk.places(all, m.clip!).starts(with: ["text a", "text b", "text c"]))
+        m.write("Two words", in: "b")
+        #expect(["a", "b", "c"].map { m.comp.clip($0)?.prop("text").value.text } == ["One", "Two words", "Three"] && m.comp.clip("b")?.name == "Two words")
+        // A name of its own stays.
+        m.edit("Rename") { p in p.mainComp.clips[0].name = "Refrain" }
+        m.write("Other words", in: "b")
+        #expect(m.comp.clip("b")?.name == "Refrain")
+        // Typed in the field of a single text it is the same.
+        m.select(["a"])
+        m.set(PropRef("a", "text"), .text("First"))
+        #expect(m.comp.clip("a")?.name == "First")
+        m.select(["a", "s"], lead: "s")
+        #expect(try lines().first == .title(.transform) && lines().contains(.title(.shape)))
+        m.select(["s"])
+        #expect(try lines().first == .title(.shape))
+    }
+
     /// A length typed for a title is the length of all of it.
     @Test func titlesHaveOneLength() throws {
         let m = try ModelBench.open()

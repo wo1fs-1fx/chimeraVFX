@@ -91,6 +91,11 @@ What sticks sticks to the same things everywhere, in the lanes, the ruler and th
 and a `Snapper` picks one (a cut or the playhead before a beat or a keyframe that is hardly nearer) and holds on to it a little. ⌘ held switches it off.
 Commands act at `model.now`, the skimmer while skimming and the playhead otherwise, and on `model.edge`, the edge that was clicked last.
 
+The lanes draw only what changed: `LaneScene.altered` says which clips a change was about, and `LanesView.redraw(_:)` clears where they were and
+where they are now. So a clip looks the same whichever part of it is drawn (`dirty` is only for leaving things out), and what its look depends on
+has to redraw it when it changes. With `CHIMERAVFX_SEAMS=<folder>` in front of a script every drawing is compared with one of everything: what
+should have been drawn again and wasn't is printed as "seam", and both pictures go into the folder.
+
 ## The look
 
 Graphite with a breath of violet; one light: purple. Read `Theme.swift`, `Controls.swift` and `Fields.swift` and use them for everything. Never use system

@@ -34,9 +34,10 @@ extension AppModel {
             for o in list {
                 guard let i = c.index(o.clip), let s = c.clips[i].spec(o) else { continue }
                 var p = c.clips[i].prop(o)
-                let t = localTime(c.clips[i]), path = p.followsPath(s), wish = o == r ? v : v.passed(on: p.keyed(at: t, path: path), part, by), new = s.coerce(wish) ?? wish
+                let t = localTime(c.clips[i]), path = p.followsPath(s), was = p.keyed(at: t, path: path), wish = o == r ? v : v.passed(on: was, part, by), new = s.coerce(wish) ?? wish
                 if p.keys.isEmpty { p.value = new } else { p.setKey(t, new, path: path, tolerance: near) }
                 c.clips[i].store(o, p)
+                if o.id == "text", o.owner == .clip { c.clips[i].says(new.text, before: was.text) }
             }
         }
     }

@@ -204,6 +204,7 @@ struct LineView: View {
         case .heading(_, let t): heading(t)
         case .setting(let o, let id): SettingRow(desk: desk, columns: columns, owner: o, id: id)
         case .words(let n): TitleWordsRow(desk: desk, columns: columns, field: n)
+        case .text(let id): TextOfRow(desk: desk, columns: columns, id: id)
         case .extra(let e): ExtraRow(desk: desk, columns: columns, what: e)
         case .effect(let id): EffectHead(desk: desk, columns: columns, id: id)
         case .effectNote(let id): EffectNote(desk: desk, columns: columns, id: id)
@@ -258,9 +259,9 @@ struct TitleRow: View {
     let part: Part
     var body: some View {
         if let k = desk.clip {
-            let all = desk.others.count + 1, own = all - desk.others.filter { !Part.of($0.kind).contains(part) }.count
+            let all = desk.others.count + 1, own = part == .texts ? all : all - desk.others.filter { !Part.of($0.kind).contains(part) }.count
             TitleBody(desk: desk, columns: columns, part: part, kind: k.kind, open: desk.isOpen(part, k), used: desk.used(part, k),
-                      count: part == .effects ? k.effects.count : (part == .masks ? k.masks.count : 0), share: own < all ? "\(own) of \(all) clips" : "", blurs: k.motionBlur, locked: desk.isLocked(k)).equatable()
+                      count: part == .effects ? k.effects.count : (part == .masks ? k.masks.count : (part == .texts ? desk.texts.count : 0)), share: own < all ? "\(own) of \(all) clips" : "", blurs: k.motionBlur, locked: desk.isLocked(k)).equatable()
         }
     }
 }
@@ -335,7 +336,7 @@ struct TitleBody: View, Equatable {
 
     private func menu(_ k: Clip) -> [Menus.Item] {
         var out: [Menus.Item] = []
-        if ![.effects, .masks].contains(part) { out += [.act("Reset \(part.title)", enabled: used) { desk.reset(part, k) }, .line] }
+        if ![.texts, .effects, .masks].contains(part) { out += [.act("Reset \(part.title)", enabled: used) { desk.reset(part, k) }, .line] }
         if part == .effects, !k.effects.isEmpty {
             out += [.act("Turn All Off", on: false) { desk.model.editClips("Turn Effects Off") { for i in $0.effects.indices { $0.effects[i].enabled = false } } },
                     .act("Turn All On") { desk.model.editClips("Turn Effects On") { for i in $0.effects.indices { $0.effects[i].enabled = true } } },
