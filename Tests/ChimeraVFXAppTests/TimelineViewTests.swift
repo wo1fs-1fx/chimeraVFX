@@ -315,6 +315,39 @@ import VFXRender
         }
     }
 
+    /// P shows one row. U shows all that move then, and only closes them when it is pressed again.
+    @Test func rowsByKeys() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3) { $0.props["opacity"] = Prop(100, keys: [Keyframe(0, 0), Keyframe(1, 100)]) }] }
+        m.select("a")
+        Shortcuts.show("position", m)
+        #expect(m.timeline.opened == ["a"] && m.timeline.shown == ["position"])
+        MainMenu.toggleRows(m)
+        #expect(m.timeline.opened == ["a"] && m.timeline.shown == nil)
+        MainMenu.toggleRows(m)
+        #expect(m.timeline.opened.isEmpty)
+    }
+
+    /// Option on a row's diamond asks for the expression, as it does in the inspector, which opens it. Without Option it is a keyframe.
+    @Test func diamondsOpenExpressions() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 3) { $0.props["opacity"] = Prop(100, keys: [Keyframe(0, 0), Keyframe(1, 100)]) }, .plain("b", 3, 6)]
+        }
+        let h = Hand(m), r = PropRef("a", "opacity")
+        defer { h.close() }
+        m.timeline.opened = ["a"]
+        m.select("b")
+        m.player.seek(2)
+        h.pane.sync()
+        while h.pane.scene.advance() {}
+        let q = h.pane.heads.place(of: .diamond(0, 0)), at = CGPoint(x: q.midX, y: q.midY)
+        for f in [NSEvent.ModifierFlags.option, []] { for k in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { try h.send(k, at, f, on: h.pane.heads) } }
+        #expect(m.comp.clip("a")?.props["opacity"]?.keys.map(\.t) == [0, 1, 2] && m.done.count == 1)
+        #expect(m.clip?.id == "a" && m.panels.expression == r)
+        let desk = Desk(m)
+        desk.open(expression: r)
+        #expect(desk.expressions == [r] && m.panels.expression == nil)
+    }
+
     /// What looks selected is what is selected, whatever a hand does and whatever comes in between. (A click shows here first, and the model
     /// hears of it a moment later.) After Escape in the middle of a band it is what it was before.
     @Test(arguments: 0..<(3 * ModelFuzzTests.more)) func whatLooksSelectedIs(_ seed: Int) async throws {

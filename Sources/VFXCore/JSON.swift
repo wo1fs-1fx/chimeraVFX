@@ -109,7 +109,26 @@ public enum JSON: Codable, Equatable, Sendable {
     // MARK: Converting
 
     public static func parse(_ data: Data) throws -> JSON {
-        try JSONDecoder().decode(JSON.self, from: data)
+        guard depth(data) <= 64 else { throw CommandError("it is nested more than 64 levels deep") }
+        return try JSONDecoder().decode(JSON.self, from: data)
+    }
+
+    /// How many lists and objects lie in each other at most. Nothing real has many, and a few hundred would take more stack than a thread has.
+    private static func depth(_ data: Data) -> Int {
+        data.withUnsafeBytes { bytes in
+            var now = 0, most = 0, quoted = false, skip = false
+            for b in bytes {
+                if skip { skip = false } else if quoted { if b == UInt8(ascii: "\\") { skip = true } else if b == UInt8(ascii: "\"") { quoted = false } } else {
+                    switch b {
+                    case UInt8(ascii: "\""): quoted = true
+                    case UInt8(ascii: "["), UInt8(ascii: "{"): now += 1; most = max(most, now)
+                    case UInt8(ascii: "]"), UInt8(ascii: "}"): now -= 1
+                    default: break
+                    }
+                }
+            }
+            return most
+        }
     }
 
     public static func parse(_ text: String) throws -> JSON {

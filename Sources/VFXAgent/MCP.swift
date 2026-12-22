@@ -153,7 +153,7 @@ public final class MCPServer: @unchecked Sendable {
         } else { command["op"] = .string(tool) }
         lock.lock(); let who = name ?? (client.isEmpty ? "agent" : client); lock.unlock()
         // Who names no project goes on with the one of the last call, whatever is open in the app.
-        let op = (command["op"]?.text).flatMap(Op.find), forgot = op.map { ($0.use != .none || $0.name == "batch") && !command.keys.contains { ["project", "projectid", "projectname"].contains(Easing.key($0)) } } ?? false
+        let op = (command["op"]?.text).flatMap(Op.find), forgot = op.map { ($0.use != .none && $0.name != "delete_project" || $0.name == "batch") && !command.keys.contains { ["project", "projectid", "projectname"].contains(Easing.key($0)) } } ?? false
         if forgot, let p = echo.project { command["project"] = .string(p) }
         if let op { command = echo.patient(op, command) }
         // (Not in a batch: that is one step, and has its own order.)
@@ -177,11 +177,11 @@ public final class MCPServer: @unchecked Sendable {
         return MCPServer.content(r)
     }
 
-    /// Undoes the last change if it is this one. Another agent may have done something since, which stays.
+    /// Undoes the last change if it is this one. Another agent may have done something since, perhaps the same kind of thing, which stays.
     private func takeBack(_ what: String, _ project: JSON, _ who: String) -> Bool {
         func send(_ op: JSON) -> CommandResult { run(["op": op, "project": project], who) { _, _ in } }
         let r = send("undo")
-        if r.ok, !r.message.hasPrefix("Undid: \(what)") { _ = send("redo"); return false }
+        if r.ok, !r.message.hasPrefix("Undid: \(what)") || r.message.contains(" (by ") { _ = send("redo"); return false }
         return r.ok
     }
 

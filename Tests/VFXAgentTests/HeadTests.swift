@@ -180,6 +180,44 @@ import VFXRender
         #expect(r.ok && r.said.contains("Your project “Harbour Days”") && r.said.contains("“street” of it can't be read from here") && r.said.contains("media-folders.txt"), "\(r.said)")
     }
 
+    /// Each undo goes one version further back, until there is none.
+    @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func undoGoesOnAndOn() throws {
+        #expect(try ask("a 1 second intro that says HI").ok && ask("make it square").ok && ask("now in black and white").said.contains("Black & White"))
+        let one = try ask("undo the last change to the video"), two = try ask("undo the last change to the video"), three = try ask("undo the last change to the video")
+        #expect(one.ok && one.said.contains("square") && !one.said.contains("Black & White"), "\(one.said)")
+        #expect(two.ok && !two.said.contains("square"), "\(two.said)")
+        #expect(three.code == 2 && three.said.contains("no earlier version"), "\(three.said)")
+    }
+
+    /// A clip named afterwards is seen, also when the last video had none, and what can't be done is said.
+    @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func aClipForATitleAndNothingLeft() throws {
+        #expect(try ask("a 1 second intro that says HI").ok)
+        let r = try ask("now with my old lighthouse clip behind it")
+        #expect(r.ok && r.said.contains("“Old_Lighthouse” as a 1-second video") && r.said.contains("“HI”"), "\(r.said)")
+        let none = try ask("my old lighthouse clip without the last 30 seconds")
+        #expect(none.code == 2 && none.said.contains("nothing would be left"), "\(none.said)")
+        // Half an emoji, as it is left where a chat cuts a message.
+        let out = try folder(), half = try answer(start([out.path], input: #"{"request": "a 1 second intro that says HALLO \ud83d", "options": {}}"#, into: out), out)
+        #expect(half.ok && half.said.contains("“HALLO”"), "\(half.said)")
+    }
+
+    /// A song goes under a project of the person's as well, right away or later, and one that can't be read is told.
+    @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func aSongForAProject() throws {
+        let b = Bench(), projects = home.appendingPathComponent("app/Projects")
+        b.ok(["op": "create_project", "name": "Harbour Days", "id": "harbour-days", "width": 320, "height": 180])
+        b.ok(["op": "add_solid", "project": "harbour-days", "color": "red", "duration": 1])
+        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: b.store.file("harbour-days"), to: projects.appendingPathComponent("harbour-days.json"))
+        let r = try ask("export my project harbour days with my song Blue Train")
+        #expect(try r.ok && r.said.contains("“Blue Train” under it") && probe(r.files.first).hasAudio, "\(r.said)")
+        #expect(try ask("without music").ok)
+        let later = try ask("add the song Blue Train to it")
+        #expect(later.ok && later.said.contains("“Blue Train” under it"), "\(later.said)")
+        try Data(repeating: 7, count: 9000).write(to: home.appendingPathComponent("Movies/Harbour/Noise Tune.m4a"))
+        let bad = try ask("the first second of my old lighthouse clip with my song Noise Tune")
+        #expect(bad.ok && bad.said.contains("“Noise Tune” can't be read, so there is no music."), "\(bad.said)")
+    }
+
     @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func whatCanBeWrong() throws {
         let out = try folder(), noJSON = try answer(start([out.path], input: "{", into: out), out)
         #expect(noJSON.code == 2 && noJSON.answer["ok"]?.bool == false)
