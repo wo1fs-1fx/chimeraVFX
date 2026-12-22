@@ -231,20 +231,26 @@ final class MovieWriter: @unchecked Sendable {
     func shot(_ n: Int, _ tick: () throws -> Void) throws -> Shot {
         var b: CVPixelBuffer?, waits = 0
         while true {
-            guard let pool = adaptor?.pixelBufferPool else { throw writer.error ?? CommandError("The export ran out of video memory.") }
+            guard let pool = adaptor?.pixelBufferPool else { throw trouble }
             let r = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, [kCVPixelBufferPoolAllocationThresholdKey: most] as CFDictionary, &b)
             if r == kCVReturnSuccess, let b {
                 CVBufferSetAttachments(b, tags as CFDictionary, .shouldPropagate)
                 gate.change { away += 1 }
                 return Shot(n: n, buffer: b)
             }
-            guard r == kCVReturnWouldExceedAllocationThreshold else { throw writer.error ?? CommandError("The export ran out of video memory.") }
+            guard r == kCVReturnWouldExceedAllocationThreshold else { throw trouble }
             usleep(1000)
             waits += 1
             if waits % 100 == 0 { try check(tick) }
             // An encoder that wants to see more frames before it lets go of the first gets them.
             if waits % 2000 == 0 { most += 2 }
         }
+    }
+
+    /// Why there is no picture to draw into. What went wrong first counts: the writer is closed after it.
+    private var trouble: Error {
+        do { try gate.check() } catch { return error }
+        return writer.error ?? CommandError("The export ran out of video memory.")
     }
 
     /// Hands over a finished frame, or what went wrong with it.
