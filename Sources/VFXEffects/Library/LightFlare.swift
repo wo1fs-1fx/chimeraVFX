@@ -46,8 +46,8 @@ enum LightFlare {
           float d = length(q), a = atan2(q.y, q.x) + 0.9 * at.x; float3 tint = toLinear(p.color.rgb), light = 0.0;
           float k = p.amount * mix(1.0, smoothstep(0.25, 0.85, seen(fx, at)), p.react);
           if (k <= 0.0) return fx.src();
-          // The light itself: a hot middle and a wide veil.
-          float core = 0.0011 / (d * d + 0.00035), veil = 0.34 * exp(-d * 5.5) + 0.05 * exp(-d * 1.8);
+          // The light itself: a hot middle and a wide veil. The widest part only takes contrast from what is there, so clear parts stay clear.
+          float core = 0.0011 / (d * d + 0.00035), veil = 0.34 * exp(-d * 5.5) + 0.05 * exp(-d * 1.8) * fx.src().a;
           light += tint * (veil * 0.9 + min(core, 6.0) * 0.55) + min(core * core, 4.0) * 0.4;
           if (p.rays > 0.0) {
             // Needles of different lengths, equally thin along their way, over soft fans of light.

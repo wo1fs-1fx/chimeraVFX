@@ -122,6 +122,8 @@ enum MainMenu {
             line,
             ActionItem("Select All", "a", awake: typing) { if !text(#selector(NSText.selectAll(_:))) { m.select(Set(m.comp.clips.filter { !$0.locked && !m.comp.lane($0.lane).locked }.map(\.id))) } },
             ActionItem("Deselect All", "a", [.command, .shift]) { m.clearSelection() },
+            line,
+            ActionItem("Find in Library", "f", if: open) { m.panels.find() },
         ])
         // (Lists that mix kinds of items are put together step by step: as one expression they take the compiler forever.)
         var speeds: [NSMenuItem] = []

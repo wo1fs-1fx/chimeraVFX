@@ -101,7 +101,7 @@ extension TrippyEffects {
             EffectPreset("Water Bowl", ["light": 15, "spacing": 60, "amount": 50, "size": 1.4]), EffectPreset("Sound Crystal", ["shape": "figures", "light": 100, "spacing": 150, "amount": 50, "size": 1.2, "hue": 60]),
             EffectPreset("Big Speaker", ["spacing": 190, "amount": 130, "size": 1.5, "light": 45, "hue": -60]),
         ],
-        passes: [.run("waves"), .blur(scale: 0.25) { _ in 30 }, .run("effect")], assets: [.sound], animated: true,
+        passes: [.run("waves"), .blur(scale: 0.25) { _ in 30 }, .run("effect")], assets: [.sound], animated: true, margin: { min(1000, 600 * $0["size"]) },
         shader: kit + """
         static bool silent(FX fx) { return fx.auxT[0].get_width() < 2; }
         // How loud a pitch is, 0 low ... 1 high. Without any sound the waves still breathe a little.
@@ -173,7 +173,7 @@ extension TrippyEffects {
           // Waves bend blue light a little more than red.
           float4 c = look(fx, fx.uv - off); if (p.shape < 2) { c.r = look(fx, fx.uv - off * 0.86).r; c.b = look(fx, fx.uv - off * 1.14).b; c.a = max3(c.a, c.r, c.b); }
           float3 near = fx.pass(0, fx.uv).rgb + fx.prev().rgb * 1.2; c.rgb *= (1.0 + 0.5 * f.w) * (1.0 - 0.28 * p.light) * (1.0 + 1.4 * near);
-          return float4(blendScreen(clamp(c.rgb, 0.0, 1.0), clamp(near, 0.0, 1.0) * (fx.margin ? c.a : 1.0)), c.a);
+          near = clamp(near, 0.0, 1.0) * rim(fx, min(1000.0, 600.0 * p.size)); return float4(blendScreen(clamp(c.rgb, 0.0, 1.0), near), fx.margin ? max(c.a, max3(near.r, near.g, near.b)) : c.a);
         }
         """)
 }

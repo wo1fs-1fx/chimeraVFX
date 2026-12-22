@@ -23,16 +23,14 @@ extension Y2KEffects {
             EffectPreset("Night Sky", ["motion": "twinkle", "shape": "sparkles", "colors": "ice", "amount": 90, "pixel": 5]),
         ],
         animated: true,
-        shader: """
+        shader: arrow + """
         // Drawings, eleven pixels wide, one number per row: star, heart, sparkle, small star, small heart, plus, dot.
         constant ushort art[77] = {
           0x020, 0x020, 0x070, 0x070, 0x7FF, 0x3FE, 0x1FC, 0x0F8, 0x1FC, 0x18C, 0x104,   0x000, 0x18C, 0x3DE, 0x7FF, 0x7FF, 0x7FF, 0x3FE, 0x1FC, 0x0F8, 0x070, 0x020,
           0x020, 0x020, 0x020, 0x070, 0x0F8, 0x7FF, 0x0F8, 0x070, 0x020, 0x020, 0x020,   0x000, 0x000, 0x020, 0x020, 0x1FC, 0x0F8, 0x070, 0x0D8, 0x088, 0x000, 0x000,
           0x000, 0x000, 0x000, 0x0D8, 0x1FC, 0x1FC, 0x0F8, 0x070, 0x020, 0x000, 0x000,   0x000, 0x000, 0x000, 0x020, 0x020, 0x0F8, 0x020, 0x020, 0x000, 0x000, 0x000,
           0x000, 0x000, 0x000, 0x000, 0x000, 0x020, 0x000, 0x000, 0x000, 0x000, 0x000 };
-        constant ushort arrow[17] = { 0x400, 0x600, 0x700, 0x780, 0x7C0, 0x7E0, 0x7F0, 0x7F8, 0x7FC, 0x7FE, 0x7FF, 0x7E0, 0x770, 0x670, 0x438, 0x038, 0x018 };
         static bool on(int sprite, int2 q) { return q.x >= 0 && q.y >= 0 && q.x < 11 && q.y < 11 && ((art[sprite * 11 + q.y] >> (10 - q.x)) & 1) != 0; }
-        static bool on_(int2 q) { return q.x >= 0 && q.y >= 0 && q.x < 11 && q.y < 17 && ((arrow[q.y] >> (10 - q.x)) & 1) != 0; }
         // Draws one: a dark rim, the color, a bright upper left and a darker lower right side.
         static void draw(thread float4 &r, int sprite, int2 q, float3 c) {
           if (any(q < -1) || any(q > 11)) return;
@@ -60,7 +58,7 @@ extension Y2KEffects {
               float n = now - float(i), born = n / rate, age = (t - born) / 1.85; if (age < 0.0 || age > 1.0) continue;
               float3 h = hash32(float2(n, own)); float2 pos = path(fx, born) + (h.xy - 0.5) * float2(16.0, 14.0) * size + float2((h.x - 0.5) * 10.0, 26.0 * age * age) * age * size; draw(r, sprite(p, h.z, age * (0.75 + 0.35 * h.x)), at - int2(floor(pos / size)) + 5, paint(p, hash12(float2(n, own + 5.0))));
             }
-            if (p.pointer) { int2 q = at - int2(floor(path(fx, t) / size)); if (on_(q)) { bool rim = !on_(q - int2(1, 0)) || !on_(q + int2(1, 0)) || !on_(q - int2(0, 1)) || !on_(q + int2(0, 1)); r = float4(float3(rim ? 0.0 : 1.0), 1.0); } }
+            if (p.pointer) r = over(pointer(at - int2(floor(path(fx, t) / size))), r);
           } else {
             float g = p.motion == 1 ? 19.0 : 17.0; float2 cell = floor(float2(at) / g);
             for (int y = -2; y <= 1; y++) for (int x = -1; x <= 1; x++) {

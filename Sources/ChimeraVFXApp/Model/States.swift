@@ -130,6 +130,9 @@ final class PanelState {
     enum Settings: String, CaseIterable { case general, playback, agents, storage, about }
     var settings = Settings.general
     var showSettings = false
+    /// Goes up when ⌘F asks for the library's search field.
+    private(set) var finds = 0
+    func find() { showLibrary = true; finds += 1 }
     /// The project's name in the top bar is being typed.
     var renaming = false
 

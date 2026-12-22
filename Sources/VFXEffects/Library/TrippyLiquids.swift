@@ -20,23 +20,27 @@ extension TrippyEffects {
             EffectPreset("Slow Syrup", ["amount": 45, "size": 800, "layers": 2, "speed": 0.5, "color": 20]), EffectPreset("Marbled", ["amount": 140, "size": 500, "layers": 6, "color": 40, "split": 10]),
             EffectPreset("Peak", ["amount": 110, "size": 320, "layers": 5, "speed": 2, "color": 130, "split": 100]), EffectPreset("Clear Water", ["amount": 35, "size": 260, "layers": 4, "color": 0, "split": 25, "gloss": 90]),
         ],
-        animated: true,
+        animated: true, margin: { min(1000, $0["amount"] * 0.01 * $0["size"] * (0.5 + 0.003 * $0["beat"])) },
         shader: kit + """
+        // Every layer is bent by the ones before it.
+        static float2 flow(P p, float2 q, float surge, float t) {
+          float f = 1.0;
+          for (int i = 0; i < p.layers; i++) { float k = float(i); q += 0.62 * surge / f * float2(sin(q.y * f + t * (1.0 + k * 0.17) + k * 1.9), cos(q.x * f * 0.93 - t * (0.8 + k * 0.23) + k * 2.7)); f *= 1.62; }
+          return q;
+        }
         float4 effect(FX fx, P p) {
-          float t = fx.time * p.speed * 0.45, surge = p.amount * (1.0 + 0.8 * p.beat * hit(fx));
-          float2 s = (fx.pos - fx.size * 0.5) / p.size * TAU * 0.5, q = s; float f = 1.0;
-          // Every layer is bent by the ones before it.
-          for (int i = 0; i < p.layers; i++) {
-            float k = float(i);
-            q += 0.62 * surge / f * float2(sin(q.y * f + t * (1.0 + k * 0.17) + k * 1.9), cos(q.x * f * 0.93 - t * (0.8 + k * 0.23) + k * 2.7)); f *= 1.62;
+          float t = fx.time * p.speed * 0.45, surge = p.amount * (1.0 + 0.8 * p.beat * hit(fx)), unit = TAU * 0.5 / p.size, split = p.split * 0.10;
+          // Straying off a little keeps small swirls from lining up like tiles.
+          float2 s = (fx.pos - fx.size * 0.5) * unit, stray = 2.6 * noise2(float3(s * 0.13, t * 0.1)); float4 c = float4(0.0), along = float4(0.0);
+          // Strong currents squeeze a lot of picture into one pixel, so four samples each.
+          for (int i = 0; i < 4; i++) {
+            float2 o = float2(float(i % 2), float(i / 2)) * 0.5 - 0.25, q = flow(p, s + o * unit + stray, surge, t), push = (q - s - stray) / unit, at = fx.uv + o / fx.size; push = (push - o) / fx.size;
+            float4 r = look(fx, at + push * (1.0 - split)), g = look(fx, at + push), b = look(fx, at + push * (1.0 + split));
+            c += 0.25 * float4(r.r, g.g, b.b, (r.a + g.a + b.a) / 3.0); along[i] = sin(q.x * 0.9 + t) + sin(q.y * 1.1 - t * 0.7);
           }
-          float2 push = (q - s) * p.size / (TAU * 0.5) / fx.size, base = fx.uv; float split = p.split * 0.10;
-          float4 r = look(fx, base + push * (1.0 - split)), g = look(fx, base + push), b = look(fx, base + push * (1.0 + split));
-          float4 c = float4(r.r, g.g, b.b, (r.a + g.a + b.a) / 3.0); float3 v = plain(c);
-          float along = sin(q.x * 0.9 + t) + sin(q.y * 1.1 - t * 0.7);
-          v = hueShift(v, p.color * 0.9 * along); v = saturateColor(v, 1.0 + 0.35 * min(p.color, 1.0));
+          float3 v = hueShift(plain(c), p.color * 0.9 * dot(along, float4(0.25))); v = saturateColor(v, 1.0 + 0.35 * min(p.color, 1.0));
           // The current as a wavy surface with light from above.
-          float2 slope = float2(dfdx(along), dfdy(along)) * p.size / TAU; float3 n = normalize(float3(-slope * 0.55 * min(surge * 2.0, 1.0), 1.0));
+          float2 slope = float2(along.y + along.w - along.x - along.z, along.z + along.w - along.x - along.y) * p.size / TAU; float3 n = normalize(float3(-slope * 0.55 * min(surge * 2.0, 1.0), 1.0));
           float lit = dot(n, normalize(float3(-0.4, -0.7, 0.8))) - 0.704, shine = pow(max(dot(n, normalize(float3(-0.3, -0.5, 1.0))), 0.0), 60.0) - 0.05;
           v = v * (1.0 + p.gloss * 0.7 * lit) + p.gloss * 0.22 * max(shine, 0.0) * smoothstep(0.0, 0.3, length(slope));
           return premul(v, c.a);
@@ -50,7 +54,7 @@ extension TrippyEffects {
         params: [
             .percent("amount", "Amount", 50, 0...100, "How far it has melted; at 0 the picture is untouched"),
             .px("length", "Drip Length", 620, 0...3000, "How far the longest drips reach", slider: 50...1080),
-            .px("width", "Drip Width", 56, 6...400, "", slider: 12...160),
+            .px("width", "Drip Width", 56, 6...240, "", slider: 12...160),
             .percent("sag", "Sag", 45, 0...100, "How much the whole picture slumps"),
             .percent("drips", "Drips", 70, 0...100, "How many there are"),
             .number("speed", "Creep", 1, 0...20, .times, "How fast new drips form; 0 holds still", slider: 0...4),
@@ -61,11 +65,11 @@ extension TrippyEffects {
             EffectPreset("Candle", ["amount": 50, "width": 80, "sag": 80, "length": 420, "drips": 60]), EffectPreset("Fresh Paint", ["amount": 60, "width": 24, "sag": 5, "length": 900, "drips": 90]),
             EffectPreset("Slime", ["amount": 60, "width": 130, "sag": 60, "gloss": 100, "length": 700]), EffectPreset("Going, Gone", ["amount": 90, "width": 50, "sag": 100, "length": 1080, "drips": 100]),
         ],
-        passes: [.blur(scale: 0.25) { _ in 12 }, .run("loose", scale: 0.25), .run("effect")], animated: true,
+        passes: [.blur(scale: 0.25) { _ in 12 }, .run("loose", scale: 0.25), .run("effect")], animated: true, margin: { min(1600, $0["amount"] * 0.011 * $0["length"] + $0["width"]) },
         shader: kit + """
         // Drips hang from the lower edges of things: where the color below is another one.
         float4 loose(FX fx, P p) {
-          float2 e = float2(0.0, 11.0 * fx.unit().y); float4 d = fx.prev(fx.uv - e, 1) - fx.prev(fx.uv + e, 1);
+          float2 e = float2(0.0, 11.0 * fx.unit().y); int edges = fx.margin ? 0 : 1; float4 d = fx.prev(fx.uv - e, edges) - fx.prev(fx.uv + e, edges);
           return float4(smoothstep(0.10, 0.42, length(d.rgb) + abs(d.a)), 0.0, 0.0, 1.0);
         }
         // One drip: `middle` is its axis, `start` the edge it hangs from. Gives how far inside it a point is, and where on its round body.
@@ -77,7 +81,7 @@ extension TrippyEffects {
         float4 effect(FX fx, P p) {
           // The whole picture stretches downwards, more in some places than in others.
           float t = fx.time * p.speed, slump = p.amount * p.sag * (0.10 + 0.95 * smoothstep(0.25, 0.8, fbm(float2(fx.pos.x / (p.width * 7.0), p.seed + t * 0.04), 3))) + pow(p.amount, 6.0) * p.sag * 0.3;
-          float2 at = float2(fx.pos.x, fx.pos.y * (1.0 - min(slump, 0.98))); float4 c = fx.src(at / fx.size, 1);
+          float2 at = float2(fx.pos.x, fx.pos.y * (1.0 - min(slump, 0.98))); int edges = fx.margin ? 0 : 1; float4 c = fx.src(at / fx.size, edges);
           float tall = max(p.length, 60.0 * fx.px), top = 1e9, shade = 1.0;
           for (int k = 0; k < 2; k++) {
             float wide = p.width * (k == 0 ? 1.7 : 0.9), cell = at.x / wide + float(k) * 7.3;
@@ -99,7 +103,7 @@ extension TrippyEffects {
               if (d.x <= -0.5) shade = min(shade, 1.0 - 0.5 * smoothstep(-0.3, 0.6, below.x / radius));
               if (d.x <= -0.5 || start > top) continue;
               // The color comes from the edge. A rounded body lit from the upper left, with a bright streak and a spot of light at the tip.
-              top = start; float body = smoothstep(0.0, radius * 2.5, at.y - start); float4 v = fx.src(float2(at.x, start) / fx.size, 1); float2 q = float2(d.y, d.z);
+              top = start; float body = smoothstep(0.0, radius * 2.5, at.y - start); float4 v = fx.src(float2(at.x, start) / fx.size, edges); float2 q = float2(d.y, d.z);
               float side = dot(q, float2(0.75, 0.65)), streak = exp(-pow((q.x + 0.40) * 5.0, 2.0)) * smoothstep(1.0, 0.3, q.y) + 0.8 * exp(-dot(q - float2(0.32, 0.55), q - float2(0.32, 0.55)) * 24.0);
               v.rgb = v.rgb * (1.0 + p.gloss * body * (0.15 - 0.65 * smoothstep(0.1, 1.1, side))) + p.gloss * body * streak * (0.16 * v.a + 0.35 * v.rgb);
               c = mix(c * float4(float3(mix(1.0, shade, p.gloss)), 1.0), v, clamp(d.x + 0.5, 0.0, 1.0) * smoothstep(0.5, 3.0, radius / fx.px)); shade = 1.0;
@@ -116,9 +120,9 @@ extension TrippyEffects {
         tags: ["iridescent", "rainbow", "petrol", "soap film", "holographic", "interference", "shimmer"],
         params: [
             .percent("amount", "Amount", 75, 0...100, "How strong the film shines"),
-            .number("bands", "Bands", 3, 0.2...12, .none, "How many rainbows fit between thin and thick film", slider: 0.5...6),
+            .number("bands", "Bands", 2, 0.2...12, .none, "How many rainbows fit between thin and thick film", slider: 1...6),
             .px("size", "Swirl Size", 520, 40...4000, "", slider: 120...1500),
-            .percent("follow", "Follow Picture", 50, 0...100, "Bands run along the light and dark of the picture, or swirl on their own"),
+            .percent("follow", "Follow Picture", 35, 0...100, "Bands run along the light and dark of the picture, or swirl on their own"),
             .number("speed", "Speed", 1, 0...20, .times, "", slider: 0...4),
             .choice("on", "Floats On", "all", [("all", "Everything"), ("dark", "Dark Parts"), ("bright", "Bright Parts")]),
             .angle("hue", "Hue", 0),
@@ -126,8 +130,9 @@ extension TrippyEffects {
             .percent("beat", "Beat", 0, 0...100, "The film ripples with beat markers and loud sound"),
         ],
         presets: [
-            EffectPreset("Petrol Puddle", ["on": "dark", "amount": 100, "bands": 3, "follow": 30, "gloss": 60]), EffectPreset("Soap Bubble", ["amount": 55, "bands": 2, "size": 900, "follow": 20, "gloss": 80]),
-            EffectPreset("Contour Rainbow", ["follow": 100, "bands": 5, "speed": 1.5, "amount": 90]), EffectPreset("Beetle Wings", ["on": "bright", "bands": 1.6, "size": 260, "hue": 90, "amount": 90]),
+            EffectPreset("Petrol Puddle", ["on": "dark", "amount": 100, "bands": 3.5, "follow": 30, "gloss": 70]), EffectPreset("Soap Bubble", ["amount": 55, "bands": 2.2, "size": 900, "follow": 20, "gloss": 90]),
+            EffectPreset("Contour Rainbow", ["follow": 100, "bands": 5, "speed": 1.5, "amount": 90]), EffectPreset("Mother of Pearl", ["on": "bright", "bands": 1.6, "size": 260, "amount": 90]),
+            EffectPreset("Beetle Wings", ["on": "dark", "bands": 2.5, "size": 300, "hue": 180, "follow": 80, "gloss": 70, "amount": 100]),
         ],
         passes: [.blur(scale: 0.25) { _ in 30 }, .run("effect")], animated: true,
         shader: kit + """
@@ -148,13 +153,16 @@ extension TrippyEffects {
             float l = 0.40 + 0.0325 * float(i), x = float(i) / 8.0;
             c += max(float3(1.0 - abs(x - 0.80) * 3.4, 1.0 - abs(x - 0.50) * 3.6, 1.0 - abs(x - 0.18) * 4.2), 0.0) * (0.5 - 0.5 * cos(TAU * path / l));
           }
-          c = mix(c / float3(2.35, 2.25, 1.95), rainbow(path * 1.15 + 0.1), 0.45); c = hueShift(clamp(saturateColor(c, 1.25), 0.0, 1.0), p.hue);
-          float4 s = look(fx, fx.uv + clamp(slope, -6.0, 6.0) * p.amount * 0.0025); float3 v = plain(s); float k = luma(v);
+          c = mix(c / float3(2.35, 2.25, 1.95), rainbow(path * 1.15 + 0.1), 0.45); c = clamp(saturateColor(c, 1.25), 0.0, 1.0);
+          // Petrol has teal where a plain rainbow is grass green.
+          c = hueShift(c + max(c.g - max(c.r, c.b), 0.0) * float3(0.05, -0.18, 0.75), p.hue);
+          // Titles and cutouts keep their outline; the film bends only what is inside.
+          float4 s = look(fx, fx.uv + clamp(slope, -6.0, 6.0) * p.amount * 0.0025), o = fx.src(); float3 v = mix(plain(o), plain(s), s.a); float k = luma(v);
           float on = p.amount * (p.on == 0 ? 1.0 : (p.on == 1 ? smoothstep(0.65, 0.15, k) : smoothstep(0.25, 0.65, k)));
           float3 n = normalize(float3(-slope * 0.16, 1.0)); float shine = pow(max(dot(n, normalize(float3(-0.25, -0.45, 1.0))), 0.0), 70.0);
           // The film shines in its own colors, as light as the picture below, which still shows through a little.
           float3 lit = c * (0.20 + 1.05 * k) + v * 0.22;
-          return premul(mix(v, lit, on) + p.gloss * on * shine * 0.45, s.a);
+          return premul(mix(v, lit, on) + p.gloss * on * shine * 0.45, o.a);
         }
         """)
 
@@ -189,12 +197,14 @@ extension TrippyEffects {
           return all[set * 5 + clamp(int(h * 5.0), 0, 4)];
         }
         // Drops that merge: x is how deep inside the liquid a point is (0 on its rim), yz the slope there; the color is what flows together.
-        static float3 drops(float2 q, float t, float seed, float large, float share, int set, thread float3 &color) {
+        // Swarms drift through: in some places drops grow, in others they shrink away. `swarm` 0 is an even spread.
+        static float3 drops(float2 q, float t, float seed, float large, float share, float swarm, int set, thread float3 &color) {
           float2 i = floor(q); float sum = 0.0; float2 slope = float2(0.0); float3 c = float3(0.0);
           for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
             float2 id = i + float2(x, y); float4 h = float4(hash22(id + seed * 7.1), hash22(id * 1.3 + 40.0 + seed));
             if (h.w > share) continue;
-            float2 d = q - id - 0.5 - 0.3 * sin(t * (0.25 + 0.4 * h.yx) + TAU * h.xy); float r = min(large * (0.5 + 0.7 * h.z) * (1.0 + 0.10 * sin(t * 0.7 + h.x * 20.0)), 1.2), k = max(1.0 - dot(d, d) / (r * r), 0.0);
+            float grown = swarm > 0.0 ? smoothstep(0.0, 0.2, share * smoothstep(0.40, 0.62, vnoise(float3(id * swarm, t * 0.09 + seed * 5.0))) - h.w) : 1.0; if (grown <= 0.0) continue;
+            float2 d = q - id - 0.5 - 0.3 * sin(t * (0.25 + 0.4 * h.yx) + TAU * h.xy); float r = min(large * grown * (0.5 + 0.7 * h.z) * (1.0 + 0.10 * sin(t * 0.7 + h.x * 20.0)), 1.2), k = max(1.0 - dot(d, d) / (r * r), 0.0);
             sum += k * k * k; slope -= 6.0 * k * k * d / (r * r); c += k * k * k * log(dye(set, fract(h.x * 3.7 + h.y)) + 0.02);
           }
           color = exp(c / max(sum, 1e-4)); return float3(sum - 0.22, slope);
@@ -206,18 +216,18 @@ extension TrippyEffects {
           float n = fbm(float3(w * 0.45, t * 0.05), 3) * 1.5 - 0.25, m = clamp(n, 0.0, 0.999) * 4.0; int set = p.dyes;
           float3 light = exp(mix(log(dye(set, (floor(m) + 0.5) / 5.0) + 0.02), log(dye(set, (floor(m) + 1.5) / 5.0) + 0.02), smoothstep(0.25, 0.75, fract(m)))), glow = float3(0.0); float2 bend = float2(0.0);
           for (int l = 0; l < 3; l++) {
-            float zoom = l == 0 ? 1.0 : (l == 1 ? 2.3 : 6.0), px = p.size / zoom; float3 c;
-            float share = l == 0 ? 0.85 : p.bubbles * (l == 1 ? 0.55 : 1.0) * smoothstep(0.40, 0.62, vnoise(float3(w * (l == 1 ? 0.9 : 1.6) + float(l) * 9.0, t * 0.12)));
-            float3 d = drops(w * zoom + float(l) * 11.3, t * (1.0 + 0.4 * float(l)), p.seed + float(l), (l == 2 ? 0.62 : 0.95) * (1.0 + 0.22 * push), share, set, c);
+            float zoom = l == 0 ? 1.0 : (l == 1 ? 2.3 : 6.0), px = p.size / zoom, share = l == 0 ? 0.85 : p.bubbles * (l == 1 ? 0.75 : 1.2); float3 c;
+            float3 d = drops(w * zoom + float(l) * 11.3, t * (1.0 + 0.4 * float(l)), p.seed + float(l), (l == 2 ? 0.62 : 0.95) * (1.0 + 0.22 * push), share, l == 0 ? 0.0 : (l == 1 ? 0.39 : 0.27), set, c);
             float steep = length(d.yz), e = d.x / max(steep, 0.35) * px, in_ = clamp(e / fx.px * 0.7 + 0.5, 0.0, 1.0);
             float wide = max((l == 0 ? 5.0 : (l == 1 ? 4.0 : 2.5)) * fx.px, 1.0), dark = exp(-abs(e) / wide * 1.2), bright = exp(-pow((e - wide * 1.9) / wide, 2.0)) + 0.35 * exp(-max(e, 0.0) / (wide * 5.0)) * in_;
             // Thin at the rim and so lighter; the rim gathers the light and leaves a dark line outside.
             light = mix(light, pow(max(c, 0.0), 0.65 + 0.55 * smoothstep(0.0, 0.9, d.x)), in_ * (l == 2 ? 0.75 : 0.95)) * (1.0 - 0.65 * p.rims * dark);
             glow = glow * (1.0 - in_ * 0.8) + p.rims * bright * (c * 0.6 + 0.4) * (l == 2 ? 0.55 : 0.7); bend += in_ * d.yz * (l == 0 ? 1.0 : 0.6) * exp(-max(d.x, 0.0) * 1.5);
           }
-          float4 s = look(fx, fx.uv - bend * p.lens * p.size * 0.10 / fx.size); float3 v = plain(s);
+          // Titles and cutouts keep their outline; the liquid bends only what is inside.
+          float4 s = look(fx, fx.uv - bend * p.lens * p.size * 0.10 / fx.size), o = fx.src(); float3 v = mix(plain(o), plain(s), s.a);
           float3 shown = light * (0.26 + 1.05 * v) + glow * (0.35 + 0.65 * luma(v));
-          return premul(mix(v + glow * 0.5, shown, p.amount), s.a);
+          return premul(mix(v + glow * 0.5, shown, p.amount), o.a);
         }
         """)
 
@@ -226,34 +236,42 @@ extension TrippyEffects {
         about: "Bright parts of the picture smear away along soft invisible currents, like wet paint or a fading dream.",
         tags: ["flow", "smudge", "trail", "wind", "haze", "feedback", "ethereal", "ink", "smoke"],
         params: [
-            .number("length", "Length", 1.6, 0.05...4, .seconds, "How long a smear lives", slider: 0.1...4),
+            .number("length", "Length", 2.4, 0.05...4, .seconds, "How long a smear lives", slider: 0.1...4),
             .choice("what", "Smears", "bright", [("bright", "Bright Parts"), ("dark", "Dark Parts")]),
-            .percent("threshold", "Threshold", 45, 0...100, "Only parts brighter (or darker) than this smear; 0 smears everything"),
-            .px("flow", "Flow", 260, 0...3000, "How far the currents carry it in a second", slider: 0...800),
+            .percent("threshold", "Threshold", 42, 0...100, "Only parts brighter (or darker) than this smear; 0 smears everything"),
+            .px("flow", "Flow", 390, 0...3000, "How far the currents carry it in a second", slider: 0...800),
             .px("size", "Swirl Size", 380, 30...4000, "", slider: 80...1200),
             .angle("drift", "Wind", -90, "The direction everything also drifts in"),
             .percent("wind", "Wind Strength", 25, 0...100),
             .angle("hue", "Color Drift", 40, "How far colors shift in a second on the way"),
-            .percent("haze", "Haze", 30, 0...100, "A soft glow over everything"),
+            .percent("haze", "Haze", 40, 0...100, "A soft glow over everything, and smears dissolve like smoke instead of running like paint"),
         ],
         presets: [
-            EffectPreset("Rising Souls", ["length": 2.5, "flow": 300, "size": 260, "wind": 75, "threshold": 50]), EffectPreset("Painted Air", ["length": 1, "flow": 420, "size": 200, "wind": 0, "threshold": 10, "hue": 0, "haze": 0]),
-            EffectPreset("Ink in Water", ["what": "dark", "length": 2.5, "flow": 200, "size": 300, "drift": 90, "threshold": 60, "hue": 0, "haze": 0]), EffectPreset("Fever", ["length": 3, "flow": 360, "size": 500, "hue": 150, "haze": 60]),
+            EffectPreset("Rising Souls", ["length": 3, "flow": 420, "size": 240, "wind": 75, "threshold": 50, "haze": 60]), EffectPreset("Painted Air", ["length": 1, "flow": 420, "size": 200, "wind": 0, "threshold": 10, "hue": 0, "haze": 0]),
+            EffectPreset("Ink in Water", ["what": "dark", "length": 2.5, "flow": 200, "size": 300, "drift": 90, "threshold": 60, "hue": 0, "haze": 12]), EffectPreset("Fever", ["length": 3.5, "flow": 560, "size": 500, "hue": 150, "haze": 60]),
         ],
         passes: [.blur(scale: 0.25) { _ in 40 }, .run("effect")], memory: .feedback(warmup: { Int($0["length"] * 40) }), animated: true, margin: { min(700, $0["length"] * $0["flow"] * 0.8) },
         shader: kit + loop + """
         static float current(FX fx, P p, float2 at) { return fbm(float3(at / p.size, fx.time * 0.12), 2); }
         static float4 hazy(FX fx, P p, float4 c, float2 uv) { float4 g = fx.prev(uv); return mix(c, float4(blendScreen(c.rgb, g.rgb * 0.55), max(c.a, g.a * 0.55)), p.haze); }
+        static float join(P p, float4 c) { return p.threshold <= 0.0 ? 1.0 : smoothstep(p.threshold - 0.10, p.threshold + 0.12, max3(c.r, c.g, c.b)); }
+        // A smear hardly brighter than what is below lies over it like a thin veil, a much brighter one covers it. And back.
+        static float4 cover(float4 more, float thin) { more = max(more, 0.0); return more * more / (more + thin); }
+        static float4 uncover(float4 seen, float thin) { seen = max(seen, 0.0); return 0.5 * (seen + sqrt(seen * seen + 4.0 * seen * thin)); }
         float4 effect(FX fx, P p) {
           bool dark = p.what == 1; float4 now = flip(hazy(fx, p, fx.src(), fx.uv), dark);
           // Along the contour lines of a noise nothing piles up and nothing tears.
           float e = p.size * 0.06; float2 v = float2(current(fx, p, fx.pos + float2(0, e)) - current(fx, p, fx.pos - float2(0, e)), current(fx, p, fx.pos - float2(e, 0)) - current(fx, p, fx.pos + float2(e, 0))) * 7.0;
           v = v * (1.0 - p.wind * 0.6) + p.wind * float2(cos(p.drift), sin(p.drift));
-          float2 from = fx.uv - v * p.flow / fx.fps / fx.size; float4 old = fx.last(from); old = flip(premul(hueShift(plain(old), p.hue / fx.fps), old.a), dark);
-          // What stood out from the picture is smear already. The picture itself only joins it where it is bright enough.
-          float4 was = flip(hazy(fx, p, fx.before(from), from), dark); float3 more = old.rgb - was.rgb;
-          float smear = smoothstep(0.01, 0.06, max3(more.r, more.g, more.b)), join = p.threshold <= 0.0 ? 1.0 : smoothstep(p.threshold - 0.08, p.threshold + 0.08, max3(was.r, was.g, was.b));
-          return flip(now + max(old * max(smear, join) - now, 0.0) * pow(0.2, 1.0 / max(p.length * fx.fps, 1.0)), dark);
+          // Taken a little softer every time, so that no smear keeps a hard front. What stands out from the picture is smear already; the
+          // picture itself only joins it where it is bright enough.
+          float2 from = fx.uv - v * p.flow / fx.fps / fx.size, soft = 5.0 * p.haze * sqrt(60.0 / fx.fps) * fx.unit(); float4 s = float4(0.0); float thin = 0.15 * p.haze + 1e-3;
+          for (int i = 0; i < 4; i++) {
+            float2 at = from + (float2(float(i % 2), float(i / 2)) * 2.0 - 1.0) * soft; float4 was = flip(hazy(fx, p, fx.before(at), at), dark), more = uncover(flip(fx.last(at), dark) - was, thin);
+            s += 0.25 * max((was + more) * smoothstep(0.01, 0.05, max3(more.r, more.g, more.b)), was * join(p, was));
+          }
+          s = premul(hueShift(plain(s), p.hue / fx.fps), s.a) * pow(0.2, 1.0 / max(p.length * fx.fps, 1.0));
+          return flip(now + cover(s - now, thin), dark);
         }
         """)
 }

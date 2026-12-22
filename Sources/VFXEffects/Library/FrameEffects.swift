@@ -34,7 +34,8 @@ enum FrameEffects {
     // The step from here to an edge that runs through this pixel. Far away means: not known yet.
     static float4 edgeStep(FX fx) {
       float2 e = fx.texel(); int out_ = fx.margin ? 0 : 1; // where the frame cuts something off is no edge
-      float a = fx.src().a, l = fx.src(fx.uv - float2(e.x, 0), out_).a, r = fx.src(fx.uv + float2(e.x, 0), out_).a, u = fx.src(fx.uv - float2(0, e.y), out_).a, d = fx.src(fx.uv + float2(0, e.y), out_).a;
+      float a = fx.src().a, l = fx.src(fx.uv - float2(e.x, 0), out_).a, r = fx.src(fx.uv + float2(e.x, 0), out_).a;
+      float u = fx.src(fx.uv - float2(0, e.y), out_).a, d = fx.src(fx.uv + float2(0, e.y), out_).a;
       float2 g = float2(r - l, d - u) * 0.5; float steep = length(g);
       bool in_ = a >= 0.5, here = in_ != (l >= 0.5) || in_ != (r >= 0.5) || in_ != (u >= 0.5) || in_ != (d >= 0.5);
       if (!here || steep < 1e-3) return float4(9000.0, 9000.0, 0.0, 1.0);
@@ -57,15 +58,16 @@ enum FrameEffects {
         params: [
             .px("distance", "Distance", 26, 0...4000, "How far the shadow falls", slider: 0...200),
             .angle("angle", "Angle", 60, "Where it falls: 0 is right, 90 is straight down"),
-            .px("soft", "Softness", 32, 0...1000, "", slider: 0...200),
-            .percent("opacity", "Opacity", 72, 0...100),
-            .color("color", "Color", "#0B0718"),
+            .px("soft", "Softness", 32, 0...1000, "How blurred the shadow is", slider: 0...200),
+            .percent("opacity", "Opacity", 72, 0...100, "How dark it is"),
+            .color("color", "Color", "#0B0718", "A light color makes it a glow"),
             .percent("spread", "Spread", 0, 0...100, "Makes the shadow fuller and larger"),
             .toggle("only", "Shadow Only", false, "Hides the picture itself"),
         ],
         presets: [
             EffectPreset("Hard", ["soft": 0, "distance": 16, "opacity": 100, "angle": 45]), EffectPreset("Floating", ["distance": 130, "angle": 90, "soft": 130, "opacity": 45]),
-            EffectPreset("Close", ["distance": 6, "soft": 14, "opacity": 70, "angle": 90]), EffectPreset("Halo", ["distance": 0, "soft": 80, "color": "#FFFFFF", "opacity": 90, "spread": 60]),
+            EffectPreset("Close", ["distance": 6, "soft": 14, "opacity": 70, "angle": 90]),
+            EffectPreset("Halo", ["distance": 0, "soft": 80, "color": "#FFFFFF", "opacity": 90, "spread": 60]),
         ],
         passes: [.blur(scale: 0.5, input: -1) { $0["soft"] }, .run("effect")],
         margin: { $0["distance"] + $0["soft"] * 1.5 + 2 },
@@ -85,17 +87,20 @@ enum FrameEffects {
         about: "A straight shadow that reaches far across the picture, or a solid block behind letters: flat posters, icons and retro titles.",
         tags: ["flat design", "extrude", "3d text", "retro", "poster", "icon", "block", "title"],
         params: [
-            .px("length", "Length", 620, 0...2000, "", slider: 0...1200),
+            .px("length", "Length", 620, 0...2000, "How far it reaches", slider: 0...1200),
             .angle("angle", "Angle", 45, "Where it reaches: 0 is right, 90 is straight down"),
-            .color("color", "Color", "#2A1F55"),
-            .percent("opacity", "Opacity", 55, 0...100),
+            .color("color", "Color", "#2A1F55", "Best a darker shade of what is below"),
+            .percent("opacity", "Opacity", 55, 0...100, "How dark it is"),
             .percent("fade", "Fade", 100, 0...100, "Lets the far end disappear"),
-            .choice("paint", "Paint", "color", [("color", "One Color"), ("picture", "Colors of the Edge"), ("shade", "Color, Darker Behind")], "Colors of the Edge pulls the picture itself out into a block"),
+            .choice("paint", "Paint", "color", [("color", "One Color"), ("picture", "Colors of the Edge"), ("shade", "Color, Darker Behind")],
+                    "Colors of the Edge pulls the picture itself out into a block"),
             .toggle("only", "Shadow Only", false, "Hides the picture itself"),
         ],
         presets: [
-            EffectPreset("Flat Icon", ["fade": 0, "length": 2000, "opacity": 26]), EffectPreset("Block Letters", ["length": 46, "fade": 0, "opacity": 100, "color": "#E8458B", "paint": "shade"]),
-            EffectPreset("Pulled Out", ["length": 260, "fade": 100, "opacity": 100, "paint": "picture", "angle": 20]), EffectPreset("Low Sun", ["length": 1400, "angle": 12, "opacity": 50, "color": "#0A0A12"]),
+            EffectPreset("Flat Icon", ["fade": 0, "length": 2000, "opacity": 26]),
+            EffectPreset("Block Letters", ["length": 46, "fade": 0, "opacity": 100, "color": "#E8458B", "paint": "shade"]),
+            EffectPreset("Pulled Out", ["length": 260, "fade": 100, "opacity": 100, "paint": "picture", "angle": 20]),
+            EffectPreset("Low Sun", ["length": 1400, "angle": 12, "opacity": 50, "color": "#0A0A12"]),
         ],
         // Each step looks back towards the light four times as far as the one before, so a few of them cover any length.
         passes: [.run("reach", times: { (doublings($0["length"] / 2) + 1) / 2 }), .run("effect")],
@@ -130,18 +135,20 @@ enum FrameEffects {
         about: "An even line around titles, cutouts and smaller clips, up to very wide ones: stickers, comics and readable captions.",
         tags: ["stroke", "contour", "sticker", "border", "edge", "text", "title", "comic", "cutout"],
         params: [
-            .px("width", "Width", 16, 0...600, "", slider: 0...80),
-            .color("color", "Color", "#FFFFFF"),
-            .choice("place", "Place", "outside", [("outside", "Outside"), ("center", "Centered"), ("inside", "Inside")]),
+            .px("width", "Width", 16, 0...600, "How thick the line is", slider: 0...80),
+            .color("color", "Color", "#FFFFFF", "The color of the line next to the picture"),
+            .choice("place", "Place", "outside", [("outside", "Outside"), ("center", "Centered"), ("inside", "Inside")], "On which side of the edge the line runs"),
             .px("second", "Second Outline", 0, 0...600, "The width of another line next to the first", slider: 0...80),
-            .color("secondColor", "Second Color", "#241A3D"),
+            .color("secondColor", "Second Color", "#241A3D", "The color of the other line"),
             .px("soft", "Softness", 0, 0...300, "Blurs the outer edge", slider: 0...60),
             .px("gap", "Gap", 0, 0...300, "Keeps the line away from the picture", slider: 0...40),
             .toggle("only", "Outline Only", false, "Hides the picture itself"),
         ],
         presets: [
             EffectPreset("Sticker", ["width": 26, "second": 3, "secondColor": "#00000055"]), EffectPreset("Comic", ["width": 9, "color": "#0B0B0F", "second": 12, "secondColor": "#FFE14A"]),
-            EffectPreset("Hollow", ["width": 7, "place": "center", "only": true]), EffectPreset("Echo Line", ["width": 5, "gap": 16, "color": "#FF4FA3"]), EffectPreset("Soft Glow", ["width": 34, "soft": 60, "color": "#7DE7FF"]),
+            EffectPreset("Hollow", ["width": 7, "place": "center", "only": true]),
+            EffectPreset("Echo Line", ["width": 5, "gap": 16, "color": "#FF4FA3"]),
+            EffectPreset("Soft Glow", ["width": 34, "soft": 60, "color": "#7DE7FF"]),
         ],
         passes: [.run("edges"), .run("flood", times: { doublings($0["width"] + $0["second"] + $0["gap"] + $0["soft"] + 4) + 1 }), .run("effect")],
         margin: { $0["width"] + $0["second"] + $0["gap"] + $0["soft"] + 3 },
@@ -172,13 +179,13 @@ enum FrameEffects {
         about: "Rounds the corners of the clip, with an optional border and shadow. Made for picture in picture and app-like layouts.",
         tags: ["radius", "card", "picture in picture", "pip", "mask", "squircle", "border", "webcam"],
         params: [
-            .px("radius", "Radius", 90, 0...4000, "", slider: 0...540),
+            .px("radius", "Radius", 90, 0...4000, "How round they are; the largest values make a pill", slider: 0...540),
             .percent("smooth", "Smooth Corners", 60, 0...100, "Lets the curve begin gently instead of all at once"),
-            .choice("corners", "Corners", "all", [("all", "All"), ("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")]),
+            .choice("corners", "Corners", "all", [("all", "All"), ("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], "Which corners are rounded"),
             .percent("size", "Size", 100, 1...100, "Makes the picture smaller, for instance to give a shadow room"),
-            .px("border", "Border", 0, 0...400, "", slider: 0...40),
-            .color("color", "Border Color", "#FFFFFF"),
-            .percent("shadow", "Shadow", 0, 0...100),
+            .px("border", "Border", 0, 0...400, "A line around the picture", slider: 0...40),
+            .color("color", "Border Color", "#FFFFFF", "The color of the line around it"),
+            .percent("shadow", "Shadow", 0, 0...100, "Falls on what is below, once the picture is smaller than the frame"),
         ],
         presets: [
             EffectPreset("Card", ["size": 86, "radius": 60, "shadow": 65]), EffectPreset("Framed", ["size": 88, "radius": 80, "border": 10, "shadow": 50]),
@@ -206,17 +213,21 @@ enum FrameEffects {
         about: "A frame line around the picture: plain, in two colors, double or dashed, standing still or on the move.",
         tags: ["frame", "stroke", "line", "edge", "dashed", "gradient", "double", "marching ants"],
         params: [
-            .px("width", "Width", 26, 0...1000, "", slider: 0...120),
-            .choice("style", "Style", "gradient", [("solid", "Solid"), ("gradient", "Gradient"), ("double", "Double"), ("dashed", "Dashed"), ("corners", "Corners Only")]),
-            .color("color", "Color", "#FF5F9E"), .color("second", "Second Color", "#6C5CFF").when("style", "gradient", "double"),
+            .px("width", "Width", 26, 0...1000, "How thick the frame is", slider: 0...120),
+            .choice("style", "Style", "gradient", [("solid", "Solid"), ("gradient", "Gradient"), ("double", "Double"), ("dashed", "Dashed"), ("corners", "Corners Only")],
+                    "Corners Only leaves the sides open, like the marks in a camera"),
+            .color("color", "Color", "#FF5F9E", "The color of the line, or where the gradient begins"),
+            .color("second", "Second Color", "#6C5CFF", "Where the gradient ends, or the inner line").when("style", "gradient", "double"),
             .px("inset", "Inset", 0, -1000...2000, "How far inside the picture's edge it runs; below 0 around titles and smaller clips", slider: -60...200),
             .px("radius", "Rounding", 0, 0...2000, "Rounds the frame's corners", slider: 0...200),
-            .px("dash", "Dash Length", 70, 2...2000, "", slider: 10...300).when("style", "dashed", "corners"),
+            .px("dash", "Dash Length", 70, 2...2000, "How long a dash or a corner mark is", slider: 10...300).when("style", "dashed", "corners"),
             .number("speed", "Speed", 0.1, -10...10, .times, "Rounds per second for the gradient, dashes per second", slider: -2...2).when("style", "gradient", "dashed"),
         ],
         presets: [
-            EffectPreset("White Line", ["style": "solid", "width": 6, "inset": 46, "color": "#FFFFFF"]), EffectPreset("Gallery", ["style": "double", "width": 34, "inset": 0, "color": "#F4EFE4", "second": "#8C7B5A"]),
-            EffectPreset("Marching Dashes", ["style": "dashed", "width": 8, "inset": 40, "color": "#FFFFFF", "dash": 44, "speed": 1]), EffectPreset("Focus Corners", ["style": "corners", "width": 8, "inset": 70, "color": "#FFFFFF", "dash": 120]),
+            EffectPreset("White Line", ["style": "solid", "width": 6, "inset": 46, "color": "#FFFFFF"]),
+            EffectPreset("Gallery", ["style": "double", "width": 34, "inset": 0, "color": "#F4EFE4", "second": "#8C7B5A"]),
+            EffectPreset("Marching Dashes", ["style": "dashed", "width": 8, "inset": 40, "color": "#FFFFFF", "dash": 44, "speed": 1]),
+            EffectPreset("Focus Corners", ["style": "corners", "width": 8, "inset": 70, "color": "#FFFFFF", "dash": 120]),
             EffectPreset("Candy", ["style": "gradient", "width": 44, "radius": 60, "color": "#FFB3E6", "second": "#7AE0FF", "speed": 0.25]),
         ],
         animated: true,
@@ -250,18 +261,20 @@ enum FrameEffects {
         about: "A glowing line of light races around the edge of the picture and throws its color on it.",
         tags: ["glow", "light", "led", "border", "animated", "laser", "gaming", "stream", "overlay", "cyber"],
         params: [
-            .color("color", "Color", "#FF2E9A"), .color("second", "Tail Color", "#3B5BFF"),
             .percent("glow", "Glow", 70, 0...200, "How bright and wide the light spreads"),
+            .color("color", "Color", "#FF2E9A", "The color of the light itself"), .color("second", "Tail Color", "#3B5BFF", "What it fades to behind it"),
             .number("speed", "Speed", 0.35, -10...10, .times, "Rounds per second", slider: -2...2),
             .integer("lights", "Lights", 2, 1...12, "How many race after each other"),
             .percent("tail", "Tail", 80, 1...100, "How long each light trails; at 100 the ring is closed"),
-            .px("width", "Line Width", 7, 1...200, "", slider: 1...40),
+            .px("width", "Line Width", 7, 1...200, "How thick the glowing line is", slider: 1...40),
             .px("inset", "Inset", 54, -1000...2000, "How far inside the picture's edge it runs; below 0 around titles and smaller clips", slider: -60...200),
-            .px("radius", "Rounding", 46, 0...2000, "", slider: 0...300),
+            .px("radius", "Rounding", 46, 0...2000, "How round its corners are", slider: 0...300),
         ],
         presets: [
-            EffectPreset("Steady Ring", ["speed": 0.15, "tail": 100, "lights": 1, "second": "#FF7A2E"]), EffectPreset("Comet", ["lights": 1, "tail": 45, "speed": 0.6, "color": "#BFF6FF", "second": "#1466FF", "glow": 110]),
-            EffectPreset("Four Corners", ["lights": 4, "tail": 40, "speed": 0.25, "color": "#B6FF3B", "second": "#00D9A3"]), EffectPreset("Slow Fire", ["lights": 3, "tail": 100, "speed": 0.12, "color": "#FFC23B", "second": "#FF2A1F", "width": 12]),
+            EffectPreset("Steady Ring", ["speed": 0.15, "tail": 100, "lights": 1, "second": "#FF7A2E"]),
+            EffectPreset("Comet", ["lights": 1, "tail": 45, "speed": 0.6, "color": "#BFF6FF", "second": "#1466FF", "glow": 110]),
+            EffectPreset("Four Corners", ["lights": 4, "tail": 40, "speed": 0.25, "color": "#B6FF3B", "second": "#00D9A3"]),
+            EffectPreset("Slow Fire", ["lights": 3, "tail": 100, "speed": 0.12, "color": "#FFC23B", "second": "#FF2A1F", "width": 12]),
         ],
         // The lit line, then its glow near and far. A real blur, so the light also spreads past its own ends.
         passes: [.run("tube", scale: 0.5), .blur(scale: 0.25) { 14 + $0["width"] * 1.5 + $0["glow"] * 0.2 }, .blur(scale: 0.125, input: 0) { 90 + $0["glow"] * 1.6 }, .run("effect")],
@@ -305,16 +318,17 @@ enum FrameEffects {
             .percent("size", "Size", 34, 0...150, "How large the clear middle is"),
             .percent("soft", "Softness", 80, 0...200, "How gently it begins"),
             .percent("round", "Roundness", 50, 0...100, "0 follows the frame, 50 is an oval, 100 a circle"),
-            .color("color", "Color", "#05030B"),
+            .color("color", "Color", "#05030B", "White or a warm tone gives a dream or an old photo"),
             .percent("keep", "Keep Highlights", 25, 0...100, "Bright things stay bright, as in a real lens"),
-            .spot("center", "Center", 50, 50),
+            .spot("center", "Center", 50, 50, "What stays clear"),
         ],
         presets: [
             EffectPreset("Subtle", ["amount": 45, "size": 45, "soft": 100]), EffectPreset("Spotlight", ["amount": 96, "size": 28, "soft": 36, "round": 100, "keep": 0]),
-            EffectPreset("Dreamy White", ["color": "#FFFFFF", "amount": 80, "size": 45, "keep": 0]), EffectPreset("Old Photo", ["color": "#2B1503", "amount": 88, "size": 30, "soft": 95, "keep": 10]),
+            EffectPreset("Dreamy White", ["color": "#FFFFFF", "amount": 80, "size": 45, "keep": 0]),
+            EffectPreset("Old Photo", ["color": "#2B1503", "amount": 88, "size": 30, "soft": 95, "keep": 10]),
             EffectPreset("Tunnel Vision", ["amount": 100, "size": 12, "soft": 60, "round": 70, "keep": 0]),
         ],
-        shader: frames + """
+        shader: """
         float4 effect(FX fx, P p) {
           // From a rounded frame to an oval to a circle; 1 is where the corner is.
           float2 q = (fx.uv - p.center) * 2.0, wide = float2(fx.aspect, 1.0) / length(float2(fx.aspect, 1.0)) * 1.41421;
@@ -332,11 +346,13 @@ enum FrameEffects {
         about: "Bars that give the picture a cinema, television, square or phone shape. Keyframe the amount to slide them in.",
         tags: ["letterbox", "widescreen", "black bars", "aspect ratio", "2.39", "pillarbox", "square", "vertical", "film"],
         params: [
-            .choice("ratio", "Shape", "239", [("239", "2.39 : 1, Wide Cinema"), ("200", "2 : 1, Series"), ("185", "1.85 : 1, Cinema"), ("169", "16 : 9"), ("43", "4 : 3, Old Television"), ("11", "1 : 1, Square"), ("916", "9 : 16, Phone"), ("custom", "Custom")]),
+            .choice("ratio", "Shape", "239", [("239", "2.39 : 1, Wide Cinema"), ("200", "2 : 1, Series"), ("185", "1.85 : 1, Cinema"), ("169", "16 : 9"),
+                                              ("43", "4 : 3, Old Television"), ("11", "1 : 1, Square"), ("916", "9 : 16, Phone"), ("custom", "Custom")],
+                    "The shape that stays open between the bars"),
             .number("custom", "Custom Shape", 2.76, 0.1...10, .none, "Width divided by height", slider: 0.4...4).when("ratio", "custom"),
             .percent("amount", "Slide In", 100, 0...200, "0 is open, 100 the chosen shape, 200 completely closed"),
-            .color("color", "Color", "#000000"),
-            .px("soft", "Softness", 0, 0...600, "", slider: 0...200),
+            .color("color", "Color", "#000000", "What the bars are made of; clear colors let the picture shine through"),
+            .px("soft", "Softness", 0, 0...600, "Fades their edges", slider: 0...200),
             .angle("angle", "Slant", 0, "Tips the bars"),
         ],
         presets: [
@@ -361,17 +377,19 @@ enum FrameEffects {
         about: "Fills the frame with small copies of the picture: a wall of screens, where each one can run a moment later or in another color.",
         tags: ["wall", "screens", "tiles", "repeat", "pop art", "delay", "mosaic", "security camera", "split screen"],
         params: [
-            .integer("columns", "Columns", 3, 1...40), .integer("rows", "Rows", 3, 1...40),
+            .integer("columns", "Columns", 3, 1...40, "Copies side by side"), .integer("rows", "Rows", 3, 1...40, "Copies on top of each other"),
             .number("delay", "Time Step", 0.1, 0...10, .seconds, "Each copy is this much later than the one before it; after nine copies it begins again", slider: 0...1),
             .percent("hue", "Color Step", 0, -50...50, "Each copy goes this much further around the color wheel"),
             .choice("order", "Order", "rows", [("rows", "Row by Row"), ("middle", "From the Middle"), ("random", "Mixed Up")], "Which copy is next"),
             .toggle("mirror", "Mirrored", false, "Every other copy is flipped"),
-            .px("gap", "Gap", 8, 0...400, "", slider: 0...60),
-            .color("color", "Gap Color", "#0A0A0F"),
+            .px("gap", "Gap", 8, 0...400, "Between the copies", slider: 0...60),
+            .color("color", "Gap Color", "#0A0A0F", "What shows between the copies"),
         ],
         presets: [
-            EffectPreset("Pop Art", ["columns": 2, "rows": 2, "hue": 25, "gap": 0, "delay": 0]), EffectPreset("Kaleidoscope Wall", ["columns": 6, "rows": 6, "mirror": true, "gap": 0, "delay": 0.06, "order": "middle"]),
-            EffectPreset("Three in a Row", ["columns": 3, "rows": 1, "gap": 14, "delay": 0.25]), EffectPreset("Control Room", ["columns": 5, "rows": 5, "gap": 12, "delay": 0.8, "order": "random"]),
+            EffectPreset("Pop Art", ["columns": 2, "rows": 2, "hue": 25, "gap": 0, "delay": 0]),
+            EffectPreset("Kaleidoscope Wall", ["columns": 6, "rows": 6, "mirror": true, "gap": 0, "delay": 0.06, "order": "middle"]),
+            EffectPreset("Three in a Row", ["columns": 3, "rows": 1, "gap": 14, "delay": 0.25]),
+            EffectPreset("Control Room", ["columns": 5, "rows": 5, "gap": 12, "delay": 0.8, "order": "random"]),
         ],
         memory: .frames { p, _, _ in (1...8).map { -Double($0) * p["delay"] } },
         shader: frames + """
@@ -400,19 +418,20 @@ enum FrameEffects {
         about: "Cuts the picture into slanted panels that each look at the same thing from another distance, as in music videos and trailers.",
         tags: ["split screen", "panels", "strips", "diagonal", "music video", "zoom", "comic", "multi", "slices"],
         params: [
-            .integer("count", "Panels", 3, 2...6),
+            .integer("count", "Panels", 3, 2...6, "How many pieces the frame is cut into"),
             .angle("slant", "Slant", 14, "Tips the cuts", -70...70),
             .percent("zoom", "Zoom Difference", 90, 0...400, "How much closer some of the panels are"),
             .percent("same", "Same Thing", 65, 0...100, "0: every panel shows its own part of the picture. 100: all of them show the middle"),
             .spot("center", "Look at", 50, 50, "What the panels have in common"),
-            .px("gap", "Gap", 12, 0...400, "", slider: 0...60),
-            .color("color", "Gap Color", "#FFFFFF"),
-            .choice("turn", "Cuts", "upright", [("upright", "Upright"), ("flat", "Lying")]),
+            .px("gap", "Gap", 12, 0...400, "Between the panels", slider: 0...60),
+            .color("color", "Gap Color", "#FFFFFF", "What shows between the panels"),
+            .choice("turn", "Cuts", "upright", [("upright", "Upright"), ("flat", "Lying")], "Whether the cuts run up and down or across"),
             .number("drift", "Drift", 0.12, 0...5, .hertz, "Lets the panels slowly move closer and away", slider: 0...1),
         ],
         presets: [
             EffectPreset("Lying Strips", ["turn": "flat", "count": 3, "slant": -6]), EffectPreset("Six Slices", ["count": 6, "slant": 20, "gap": 0, "zoom": 140]),
-            EffectPreset("Side by Side", ["count": 2, "slant": 0, "same": 100, "zoom": 60, "gap": 6]), EffectPreset("Dark Trailer", ["count": 4, "slant": 24, "gap": 22, "color": "#000000", "zoom": 200]),
+            EffectPreset("Side by Side", ["count": 2, "slant": 0, "same": 100, "zoom": 60, "gap": 6]),
+            EffectPreset("Dark Trailer", ["count": 4, "slant": 24, "gap": 22, "color": "#000000", "zoom": 200]),
         ],
         animated: true,
         shader: frames + """
@@ -445,9 +464,9 @@ enum FrameEffects {
             .number("speed", "Speed", 0.35, -30...30, .times, "Pictures that run by each second", slider: -4...4),
             .percent("stop", "Stop and Go", 60, 0...100, "Holds each picture for a moment before the next one comes"),
             .percent("size", "Picture Size", 72, 10...100, "How large a picture on the film is"),
-            .choice("way", "Runs", "up", [("up", "Up and Down"), ("side", "Sideways")]),
-            .color("film", "Film", "#1B120C"), .color("light", "Light", "#FFF3DC", "Shines through the holes"),
-            .toggle("numbers", "Edge Numbers", true),
+            .choice("way", "Runs", "up", [("up", "Up and Down"), ("side", "Sideways")], "Which way the film moves"),
+            .color("film", "Film", "#1B120C", "Black, brown or orange, as film stocks are"), .color("light", "Light", "#FFF3DC", "Shines through the holes"),
+            .toggle("numbers", "Edge Numbers", true, "Counts the pictures along the edges"),
             .percent("wobble", "Wobble", 35, 0...100, "The film sways and the light flickers a little"),
             .number("delay", "Time Step", 0.25, 0...10, .seconds, "How much later each picture on the film was taken", slider: 0...2),
         ],
@@ -517,43 +536,54 @@ enum FrameEffects {
         about: "The view through a video camera while it records: corner marks, a red REC dot, running time, battery, sound level and focus box.",
         tags: ["rec", "camera", "recording", "camcorder", "overlay", "hud", "vlog", "display", "timecode", "found footage"],
         params: [
-            .color("color", "Color", "#FFFFFF"),
+            .color("color", "Color", "#FFFFFF", "The color of all marks and words"),
             .text("label", "Label", "4K  24p", "Small text at the bottom left"),
             .toggle("rec", "Recording", true, "A blinking red dot and running time"),
             .percent("battery", "Battery", 64, 0...100, "Turns red when it is nearly empty"),
-            .choice("guides", "Guide Lines", "cross", [("none", "None"), ("cross", "Center Cross"), ("thirds", "Thirds"), ("both", "Both")]),
-            .toggle("focus", "Focus Box", true), .spot("at", "Focus at", 63.5, 57),
+            .choice("guides", "Guide Lines", "cross", [("none", "None"), ("cross", "Center Cross"), ("thirds", "Thirds"), ("both", "Both")], "Help lines to compose with"),
+            .toggle("focus", "Focus Box", true, "Hunts for a moment, then turns green"), .spot("at", "Focus at", 63.5, 57, "What the focus box marks"),
             .toggle("meter", "Sound Level", true, "Bars that move with the sound"),
-            .percent("size", "Size", 100, 30...300),
+            .percent("size", "Size", 100, 30...300, "How large marks and words are; more for small screens"),
         ],
         presets: [
-            EffectPreset("Just the Marks", ["rec": false, "focus": false, "meter": false, "label": ""]), EffectPreset("Night Watch", ["color": "#8CFF9E", "label": "NIGHT  +18 dB", "battery": 9, "guides": "none"]),
+            EffectPreset("Just the Marks", ["rec": false, "focus": false, "meter": false, "label": ""]),
+            EffectPreset("Night Watch", ["color": "#8CFF9E", "label": "NIGHT  +18 dB", "battery": 9, "guides": "none"]),
             EffectPreset("Photographer", ["rec": false, "meter": false, "guides": "both", "label": "1/250   f 2.8   ISO 400"]), EffectPreset("Large, for Phones", ["size": 170]),
         ],
+        passes: [.run("marks"), .run("effect")],
         assets: [.lines { p, clock in
             let k: Double = p["size"] / 100, size: Double = 34 * k, on = p.bool("rec"), ink = p.color("color")
             let frames = Int((clock * 24).rounded(.down)), s = max(frames, 0) / 24
             func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
             let time: String = two(s / 3600) + ":" + two(s / 60 % 60) + ":" + two(s % 60) + ":" + two(max(frames, 0) % 24)
             var all: [EffectAsset.Line] = [.init(p.text("label"), at: Vec2(6, 91.5), anchor: Vec2(0, 1), size: size, color: ink, font: "Menlo")]
-            if on { all += [.init("  REC", at: Vec2(6, 8.5), size: size, color: ink, font: "Menlo"), .init(time, at: Vec2(50, 8.5), anchor: Vec2(0.5, 0), size: size, color: ink, font: "Menlo")] }
+            if on {
+                all.append(.init("  REC", at: Vec2(6, 8.5), size: size, color: ink, font: "Menlo"))
+                all.append(.init(time, at: Vec2(50, 8.5), anchor: Vec2(0.5, 0), size: size, color: ink, font: "Menlo"))
+            }
             return all
         }],
         animated: true,
         shader: frames + """
         // Four corners of a box, as long as `arm`.
-        static float corners(float2 q, float2 half_, float arm, float w) { float2 a = abs(q); float2 near = half_ - a; return cover(abs(card(q, half_, 0.0, 0.0)) - w * 0.5) * step(near.x, arm) * step(near.y, arm); }
+        static float corners(float2 q, float2 half_, float arm, float w) {
+          float2 near = half_ - abs(q); return cover(abs(card(q, half_, 0.0, 0.0)) - w * 0.5) * step(near.x, arm) * step(near.y, arm);
+        }
         static float bar(float2 q, float2 half_) { return cover(card(q, half_, 0.0, 0.0)); }
-        float4 effect(FX fx, P p) {
+        // Everything the display shows, over nothing.
+        float4 marks(FX fx, P p) {
           float u = fx.px * p.size, w = max(2.6 * u, 1.0); float2 q = fx.pos - fx.size * 0.5, half_ = fx.size * float2(0.46, 0.45); // the frame marks
           float ink = corners(q, half_, 58.0 * u, w), t = fx.time;
-          if (p.guides == 1 || p.guides == 3) ink = max(ink, bar(float2(abs(q.x) - 26.0 * u, q.y), float2(12.0 * u, w * 0.4)) + bar(float2(q.x, abs(q.y) - 26.0 * u), float2(w * 0.4, 12.0 * u)));
+          if (p.guides == 1 || p.guides == 3) { // a cross that is open in the middle
+            float2 a = abs(q), arm = float2(12.0 * u, w * 0.4); ink = max(ink, bar(a - float2(26.0 * u, 0.0), arm) + bar(a - float2(0.0, 26.0 * u), arm.yx));
+          }
           if (p.guides >= 2) ink = max(ink, 0.45 * max(cover(abs(abs(q.x) - fx.size.x / 6.0) - w * 0.25), cover(abs(abs(q.y) - fx.size.y / 6.0) - w * 0.25)));
           // Battery at the top right: a case, a cap and as many cells as are left.
           float2 b = fx.pos - fx.size * float2(0.94, 0.085) + float2(38.0, -17.0) * u; float full = p.battery * 4.0;
           ink = max(ink, max(cover(abs(card(b, float2(32.0, 15.0) * u, 4.0 * u, 0.0)) - w * 0.45), bar(b - float2(36.5 * u, 0.0), float2(2.5, 6.0) * u)));
-          float cell = floor((b.x + 28.0 * u) / (14.0 * u)), low = step(p.battery, 0.151), cells = cell >= 0.0 && cell < max(ceil(full), 1.0) && cell < 4.0 ? bar(float2(b.x + 28.0 * u - (cell + 0.5) * 14.0 * u, b.y), float2(5.4, 10.5) * u) : 0.0;
-          cells *= low > 0.0 ? step(fract(t * 1.2), 0.6) : 1.0; float red = cells * low; ink = max(ink, cells * (1.0 - low));
+          float from = b.x + 28.0 * u, cell = floor(from / (14.0 * u)); bool on = cell >= 0.0 && cell < clamp(ceil(full), 1.0, 4.0);
+          float cells = on ? bar(float2(from - (cell + 0.5) * 14.0 * u, b.y), float2(5.4, 10.5) * u) : 0.0, low = step(p.battery, 0.151);
+          float red = cells * low * step(fract(t * 1.2), 0.6); ink = max(ink, cells * (1.0 - low)); // the last one blinks
           // Two rows of level bars at the bottom right, green to red.
           float3 color = p.color.rgb; float green = 0.0;
           if (p.meter) {
@@ -570,13 +600,16 @@ enum FrameEffects {
             float c = fmod(t + 1.6, 5.0), hunt = 1.0 + 0.16 * exp(-c * 5.0) * cos(c * 16.0); lock = smoothstep(0.75, 0.8, c) * smoothstep(3.2, 3.0, c);
             focus = corners(fx.pos - p.at * fx.size, float2(132.0, 112.0) * u * hunt, 32.0 * u, w * 1.15);
           }
-          float2 e = float2(1.6 * u) / fx.size; float4 words = fx.aux(0, fx.uv); float shade = fx.aux(0, fx.uv - e).a * 0.5; // a thin shadow keeps the words readable
           if (p.rec) { float2 r = fx.pos - fx.size * float2(0.06, 0.085) - float2(15.0, 20.5) * u; red = max(red, cover(length(r) - 12.0 * u) * step(fract(t), 0.6)); }
-          float4 c = over(float4(0.0, 0.0, 0.0, shade * p.color.a), fx.src());
-          c = over(tint(p.color, clamp(ink, 0.0, 1.0)), c); c = over(words * p.color.a, c);
+          float4 c = over(fx.aux(0, fx.uv) * p.color.a, tint(p.color, clamp(ink, 0.0, 1.0)));
           c = over(tint(float4(mix(p.color.rgb, float3(0.35, 1.0, 0.45), lock), p.color.a), focus), c);
           c = over(tint(float4(1.0, 0.8, 0.25, 1.0), green), c);
           return over(tint(float4(1.0, 0.2, 0.18, 1.0), red), c);
+        }
+        float4 effect(FX fx, P p) {
+          float shade = 0.0; // a thin soft shadow keeps it readable on bright pictures
+          for (int i = 0; i < 8; i++) shade += fx.prev(fx.uv + (float2(cos(float(i) * PI * 0.25), sin(float(i) * PI * 0.25)) * 2.4 - float2(0.6, 1.0)) * p.size * fx.unit()).a;
+          return over(fx.prev(), over(float4(0.0, 0.0, 0.0, min(shade * 0.075, 0.6)), fx.src()));
         }
         """)
 
@@ -616,7 +649,8 @@ enum FrameEffects {
           if (d > -0.5) {
             float x = clamp(d / p.reach, 0.0, 1.0), t = fx.time; float2 at = float2(uv.x, 1.0 - d / size.y);
             // Ripples get wider towards us.
-            float deep = 6.0 + 30.0 * x, waves = sin(d / fx.px / deep * 2.2 - t * 2.4 + 2.0 * vnoise(float2(q.x / fx.px / 160.0, t * 0.5))) + 0.6 * sin(d / fx.px / deep * 3.7 - t * 3.3 + q.x / fx.px * 0.012);
+            float2 r = float2(q.x, d) / fx.px; float down = r.y / (6.0 + 30.0 * x);
+            float waves = sin(down * 2.2 - t * 2.4 + 2.0 * vnoise(float2(r.x / 160.0, t * 0.5))) + 0.6 * sin(down * 3.7 - t * 3.3 + r.x * 0.012);
             at += float2(waves * 0.8, waves * 0.35) * p.ripple * (0.25 + 0.75 * x) * px;
             float in_ = clamp(min(at.x, 1.0 - at.x) * size.x + 0.5, 0.0, 1.0);
             float4 near = fx.src(at, 0), soft = fx.pass(0, at); if (full) { near = fx.src(at) * in_; soft *= in_; }

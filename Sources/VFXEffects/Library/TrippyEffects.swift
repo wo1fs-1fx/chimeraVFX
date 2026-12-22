@@ -9,6 +9,17 @@ enum TrippyEffects {
     static float hit(FX fx) { return max(exp(-fx.beat * 5.0) * smoothstep(-0.04, 0.05, fx.beat), fx.loud * fx.loud * 0.7); }
     // Beyond its edges the picture goes on as in a mirror; titles and cutouts have clear room there.
     static float4 look(FX fx, float2 uv) { return fx.src(uv, fx.margin ? 0 : 2); }
+    // For effects that fill the frame: a smaller clip that is a plain rectangle, not a title or a cutout, is treated like a full one and
+    // the effect stays inside it. Gives 1 where there is something to draw.
+    static float card(thread FX &fx) {
+      if (!fx.margin) return 1.0;
+      if (fx.src(float2(0.02)).a + fx.src(float2(0.98, 0.02)).a + fx.src(float2(0.02, 0.98)).a + fx.src(float2(0.98)).a < 3.5) return 1.0;
+      fx.margin = false; return fx.inside(fx.uv);
+    }
+    // Around titles and cutouts these effects fade away towards the end of the room there.
+    static float rim(FX fx, float room) { return fx.margin ? smoothstep(1.0, 0.4, length(max(max(-fx.uv, fx.uv - 1.0), 0.0) * fx.size) / (room * fx.px)) : 1.0; }
+    // Titles are wide and low: figures as large as they are high would be too small.
+    static float broad(FX fx) { return fx.margin ? max(0.6 * fx.aspect, 1.0) : 1.0; }
 
     """
 
@@ -19,11 +30,10 @@ enum TrippyEffects {
     float4 smaller(FX fx, P p) { return fx.prev(); }
     // The same where `shrink` of its pixels fall on one here.
     static float4 far(FX fx, float2 uv, float shrink) {
-      float2 q = fx.margin ? uv : fx.wrap(uv, 2); float l = clamp(log2(max(shrink, 1.0)), 0.0, 4.0);
-      if (l < 1.0) return mix(fx.src(q), fx.pass(0, q), l);
-      if (l < 2.0) return mix(fx.pass(0, q), fx.pass(1, q), l - 1.0);
-      if (l < 3.0) return mix(fx.pass(1, q), fx.pass(2, q), l - 2.0);
-      return mix(fx.pass(2, q), fx.pass(3, q), l - 3.0);
+      float2 q = fx.margin ? uv : fx.wrap(uv, 2); float l = clamp(log2(max(shrink, 1.0)), 0.0, 4.0); int i = int(l);
+      float4 c = i == 0 ? mix(fx.src(q), fx.pass(0, q), l) : mix(fx.pass(i - 1, q), fx.pass(min(i, 3), q), l - float(i));
+      // The edges of a card have mixed with the clear room around it.
+      return !fx.margin && fx.padO.x > 0.0 ? c / max(c.a, 0.05) : c;
     }
 
     """

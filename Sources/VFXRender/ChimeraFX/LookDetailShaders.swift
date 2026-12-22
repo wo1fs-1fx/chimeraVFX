@@ -69,17 +69,37 @@ extension LookShaders {
       return sum / float((to.x - from.x) * (to.y - from.y));
     }
 
-    // How much a block looks like skin, dark or light. p: pixels a side, how wide a range of hues counts.
-    fragment float4 look_skin(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]]) {
+    // The same for color, premultiplied.
+    fragment float4 look_colors(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]]) {
       int s = int(p[0]);
       int2 from = int2(in.position.xy) * s, to = min(from + s, int2(work.get_width(), work.get_height()));
       float4 sum = float4(0.0);
       for (int y = from.y; y < to.y; y++) for (int x = from.x; x < to.x; x++) sum += premul(work.read(uint2(x, y)));
-      if (sum.a <= 1e-6) return 0.0;
-      float3 c = sum.rgb / sum.a;
+      return sum / float((to.x - from.x) * (to.y - from.y));
+    }
+
+    // Joins blocks to larger ones; those at the right and bottom may be cut off. p: pixels a side of a small one, how many a side to join, the picture's width and height.
+    fragment float4 look_join(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> blocks [[texture(0)]]) {
+      int s = int(p[0]), n = int(p[1]);
+      float4 sum = float4(0.0);
+      float count = 0.0;
+      for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+        int2 b = int2(in.position.xy) * n + int2(x, y), inside = min(int2(p[2], p[3]) - b * s, s);
+        if (inside.x <= 0 || inside.y <= 0) continue;
+        sum += blocks.read(uint2(b)) * float(inside.x * inside.y);
+        count += float(inside.x * inside.y);
+      }
+      return sum / count;
+    }
+
+    // How much a block looks like skin, dark or light. p: how wide a range of hues counts.
+    fragment float4 look_skin(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> colors [[texture(0)]]) {
+      float4 q = colors.read(uint2(in.position.xy));
+      if (q.a <= 1e-6) return 0.0;
+      float3 c = q.rgb / q.a;
       float3 m = pow(max(float3(dot(c, float3(0.4122214708, 0.5363325363, 0.0514459929)), dot(c, float3(0.2119034982, 0.6806995451, 0.1073969566)), dot(c, float3(0.0883024619, 0.2817188376, 0.6299787005))), 0.0), 1.0 / 3.0);
       float3 lab = float3(dot(m, float3(0.2104542553, 0.7936177850, -0.0040720468)), dot(m, float3(1.9779984951, -2.4285922050, 0.4505937099)), dot(m, float3(0.0259040371, 0.7827717662, -0.8086757660)));
-      float hue = atan2(lab.z, lab.y) * 180.0 / PI, chroma = length(lab.yz), wide = max(0.2, p[1]);
+      float hue = atan2(lab.z, lab.y) * 180.0 / PI, chroma = length(lab.yz), wide = max(0.2, p[0]);
       float off = abs(hue - 55.0);
       off = min(off, 360.0 - off);
       return (1.0 - smoothstep(22.0 * wide, 45.0 * wide, off)) * smoothstep(0.015, 0.04, chroma) * (1.0 - smoothstep(0.16, 0.24, chroma))
