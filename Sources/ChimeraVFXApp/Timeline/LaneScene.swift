@@ -18,7 +18,7 @@ final class Block {
         case symbol(String, String)
         case text(String, String)
         var help: String { switch self { case .symbol(_, let h), .text(_, let h): return h } }
-        static let lost = Badge.symbol("exclamationmark.triangle.fill", "Its file can’t be found")
+        static let lost = Badge.symbol("exclamationmark.triangle", "Its file can’t be found")
     }
 
     /// Seconds at its start and end that lie under a transition.
