@@ -401,7 +401,7 @@ struct LibraryPanelTests {
         m.place(files: [film], at: .playhead)
         #expect(await ModelBench.until { m.panels.question?.title == "Convert “Talk.mkv”?" })
         m.panels.question?.action()
-        #expect(await ModelBench.until { !m.comp.clips.isEmpty })
+        #expect(await ModelBench.until { !m.comp.clips.isEmpty }, "\(m.toast?.text ?? "nothing said"), \(m.panels.question?.title ?? "nothing asked"), \(m.importing) being looked at, \(m.conversions.count) being converted")
         #expect(left() == ["Talk.mp4"])
         #expect(m.done.map(\.name) == ["Add Talk"] && m.conversions.isEmpty)
         #expect(m.project?.media.first?.path == "asset:Talk.mp4" && abs((m.comp.clips.first?.duration ?? 0) - 2) < 0.11)

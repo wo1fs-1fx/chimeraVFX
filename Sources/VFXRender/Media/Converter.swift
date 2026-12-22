@@ -28,15 +28,25 @@ extension MediaProbe {
         let workshop = try Workshop(for: out), part = workshop.url.appendingPathComponent(out.lastPathComponent)
         defer { workshop.remove() }
 
+        // The video hardware is quick, but other programs may be using it. ffmpeg mustn't choose by itself: it asks once for the head of the file and
+        // once for the pictures, and with two different answers they don't fit together.
+        var problem: String?
+        for isSafe in [false, true] {
+            problem = try run(ffmpeg, about.input + ["-i", url.path] + about.output(isSafe), part, workshop, about.duration, url, progress)
+            if problem?.contains("videotoolbox") != true { break }
+        }
+        if let problem { throw CommandError("\(quoted(url)) couldn't be converted. ffmpeg says: \(problem.split(separator: "\n").suffix(3).joined(separator: " "))") }
+        do { try FileManager.default.moveItem(at: part, to: out) } catch { throw CommandError("The converted file couldn't be saved at \(out.path): \(error.localizedDescription)") }
+        _ = progress(1)
+        return out
+    }
+
+    /// Runs ffmpeg once. Returns what it says when it didn't work.
+    private static func run(_ ffmpeg: URL, _ how: [String], _ part: URL, _ workshop: Workshop, _ duration: Double, _ url: URL, _ progress: (Double) -> Bool) throws -> String? {
         let p = Process(), report = Pipe(), errors = Pipe()
         p.executableURL = ffmpeg
         // Files only: a playlist must not make it fetch something from the network.
-        var arguments = ["-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe"]
-        arguments += about.input
-        arguments += ["-i", url.path]
-        arguments += about.output
-        arguments += ["-map_metadata", "0", "-progress", "pipe:1", "-nostats", "-y", part.path]
-        p.arguments = arguments
+        p.arguments = ["-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe"] + how + ["-map_metadata", "0", "-progress", "pipe:1", "-nostats", "-y", part.path]
         p.standardOutput = report
         p.standardError = errors
         p.standardInput = FileHandle.nullDevice
@@ -58,19 +68,15 @@ extension MediaProbe {
             while let end = rest.firstIndex(of: "\n") {
                 let line = rest[..<end]
                 rest = String(rest[rest.index(after: end)...])
-                guard !stopped, line.hasPrefix("out_time_us="), let t = Double(line.dropFirst(12)), about.duration > 0 else { continue }
-                if !progress((t / 1e6 / about.duration).clamped(0, 0.99)) { stopped = true; p.terminate() }
+                guard !stopped, line.hasPrefix("out_time_us="), let t = Double(line.dropFirst(12)), duration > 0 else { continue }
+                if !progress((t / 1e6 / duration).clamped(0, 0.99)) { stopped = true; p.terminate() }
             }
         }
         p.waitUntilExit()
         if stopped { throw CommandError("Converting \(quoted(url)) was stopped.") }
-        guard p.terminationStatus == 0, let size = try? part.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 else {
-            let lines = said.withLock { $0 }.split(separator: "\n").suffix(3).joined(separator: " ")
-            throw CommandError("\(quoted(url)) couldn't be converted. ffmpeg says: \(lines.isEmpty ? "error \(p.terminationStatus)" : lines)")
-        }
-        do { try FileManager.default.moveItem(at: part, to: out) } catch { throw CommandError("The converted file couldn't be saved at \(out.path): \(error.localizedDescription)") }
-        _ = progress(1)
-        return out
+        if p.terminationStatus == 0, let size = try? part.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 { return nil }
+        let words = said.withLock { $0 }
+        return words.isEmpty ? "error \(p.terminationStatus)" : words
     }
 
     /// Where to write: never over something that is there.
@@ -153,14 +159,15 @@ extension MediaProbe {
             return a
         }
 
-        var output: [String] {
+        /// - Parameter isSafe: without the video hardware.
+        func output(_ isSafe: Bool) -> [String] {
             var a: [String] = []
             if let v = video {
                 a += ["-map", "0:v:0"]
                 // About what a good camera uses for this many pixels, and a full picture twice a second, so that jumping around stays quick.
                 let megapixels = Double(v.width * v.height) / 1e6 * min(v.fps, 60)
                 let rate = Int((megapixels * 0.32).clamped(6, 150)), group = Int((v.fps / 2).clamped(1, 60).rounded())
-                let common = ["-b:v", "\(rate)M", "-g", "\(group)", "-allow_sw", "1"]
+                let common = ["-b:v", "\(rate)M", "-g", "\(group)", "-require_sw", isSafe ? "1" : "0"]
                 if keepsVideo {
                     a += ["-c:v", "copy"]
                     if v.codec == "hevc" { a += ["-tag:v", "hvc1"] }

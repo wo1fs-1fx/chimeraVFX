@@ -328,8 +328,10 @@ enum Style {
         func what(_ p: Part) -> String { "\(p.words) → \([.grade, .turn].contains(p.kind) ? p.name : "the \(p.kind == .stack ? "effects" : (p.kind == .motion ? "movement" : p.kind.rawValue)) \(p.name)")" }
         guard call.has("clip") else {
             guard !parts.isEmpty else { return CommandResult("Nothing in “\(text)” is a style the library knows.", data: .object(data)) }
-            let ready = Show.call("style", ["project": .string(try call.project().id), "clip": "all", "style": .string(text)])
-            return CommandResult("This fits: \(parts.map(what).joined(separator: "; ")). Nothing was changed: “clip” says where it goes, like \(ready)", data: .object(data))
+            // (What words mean can also be asked before there is a project.)
+            var next: [String: JSON] = ["clip": "all", "style": .string(text)]
+            if let p = try? call.project() { next["project"] = .string(p.id) }
+            return CommandResult("This fits: \(parts.map(what).joined(separator: "; ")). Nothing was changed: “clip” says where it goes, like \(Show.call("style", .object(next)))", data: .object(data))
         }
         guard !parts.isEmpty else { throw CommandError("Nothing in the library fits “\(text)”. Try other words, or look with list_effects.") }
         let p = try call.project(), f = try call.finder(p), clips = try f.clips(), ids = JSON.list(clips.map(\.id)), comp = call["comp"]
