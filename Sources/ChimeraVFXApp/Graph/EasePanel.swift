@@ -224,7 +224,7 @@ private struct EaseShelf: View, Equatable {
             if !off, saved.isEmpty { Text("The + above keeps an ease you like.").font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).padding(.top, 2) }
         }
         .opacity(off ? 0.4 : 1)
-        .allowsHitTesting(!off)
+        .allowsHitTesting(!off).disabled(off)
         .onDisappear { state.tryOut(nil) }
     }
 
@@ -298,6 +298,6 @@ private struct EaseTile: View {
         .contentShape(Rectangle())
         .onHover { h in over = h; if h { began = Date() }; hover(h ? ease : nil) }
         .onTapGesture(perform: action)
-        .accessibilityElement().accessibilityLabel(name).accessibilityAddTraits(.isButton)
+        .accessibilityElement(children: renaming == nil ? .ignore : .contain).accessibilityLabel(name).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction(.default, action)
     }
 }

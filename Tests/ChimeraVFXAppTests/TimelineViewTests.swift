@@ -1,0 +1,152 @@
+import CoreGraphics
+import Foundation
+import Testing
+import VFXCore
+import VFXRender
+@testable import ChimeraVFXApp
+
+/// What can be wrong in the timeline without anyone seeing it at once: where lanes, marks and keyframes lie, and what things stick to.
+@MainActor @Suite(.serialized) struct TimelineViewTests {
+    /// Every lane is found again where it is drawn, those still to come above and below too, and nothing lies over anything else.
+    @Test func lanesAreFoundWhereTheyLie() {
+        let row = LaneLayout.Row(key: "opacity", refs: [PropRef("a", "opacity")])
+        for size in TimelineState.Rows.allCases {
+            for lanes in [[0], [0, -1], [3, 2, 1, 0, -1], [2, 1, 0, -1, -2, -3, -4, -5]] {
+                for open in [[:], [0: [row]], [lanes[0]: [row, row, row], -1: [row, row]]] {
+                    for room in [90, 311, 1400] as [CGFloat] {
+                        let l = LaneLayout(lanes: lanes, rows: open, hints: [1], size: size, room: room), all = [lanes[0] + 1] + lanes + [lanes[lanes.count - 1] - 1]
+                        func bottom(_ n: Int) -> CGFloat { l.top(n) + l.height(n) + (l.band(n)?.open ?? 0) }
+                        for n in all { #expect(l.lane(at: l.top(n) + l.height(n) / 2) == n, "\(size) \(lanes) in \(room): lane \(n)") }
+                        for (a, b) in zip(all, all.dropFirst()) { #expect(bottom(a) <= l.top(b), "\(size) \(lanes) in \(room): \(a) lies over \(b)") }
+                        #expect(l.top(all[0]) >= 0 && bottom(all[all.count - 1]) <= l.height && l.height >= room)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Labels never touch, and every longer mark is one of the shorter ones.
+    @Test func rulerMarks() {
+        for fps in [12, 23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120] {
+            let r = FrameRate(fps)
+            for n in 0..<120 {
+                let per = 0.5 * pow(1.09, Double(n)), s = RulerScale(r, per: per), px = per / r.value
+                #expect(Double(s.label) * px >= 74 || s.label == 14400 * s.base, "\(fps) at \(per): a label every \(s.label)")
+                #expect(Double(s.short) * px >= 6 || s.short == s.label)
+                #expect(s.label % s.long == 0 && s.long % s.short == 0)
+            }
+        }
+    }
+
+    /// The quick search finds what looking at every target would find.
+    @Test func sticksToTheNearest() {
+        var g = Chance(3)
+        for _ in 0..<200 {
+            let all = (0..<g.roll(60)).map { SnapTarget(Double(g.roll(300)) / 30, g.one(of: [.clipEdge, .beat, .marker, .keyframe]) ?? .beat, "t\($0)") }
+            let edges = (0...g.roll(4)).map { _ in g.roll(-1, 11) }, reach = g.roll(0.01, 0.6)
+            let a = Snapper(all).snap(edges, reach), b = Timeline.snap(edges, to: all, tolerance: reach)
+            #expect(a?.shift == b?.shift && a?.target.kind == b?.target.kind)
+        }
+    }
+
+    /// Three clips on lanes of their own, with keyframes on whole frames, and some of those picked.
+    private func animated(_ g: inout Chance) throws -> (m: AppModel, picked: Set<KeyRef>) {
+        var clips: [Clip] = [], picked: Set<KeyRef> = []
+        for n in 0..<3 {
+            var k = Clip.plain("c\(n)", Double(n), Double(n) + 8, lane: n + 1)
+            for id in ["opacity", "rotation"] {
+                let frames = Set((0...g.roll(14)).map { _ in g.roll(241) }).sorted()
+                k.props[id] = Prop(0, keys: frames.map { Keyframe(Double($0) / 30, .number(Double($0))) })
+                for f in frames where g.roll(3) == 0 { picked.insert(KeyRef(PropRef(k.id, id), Double(f) / 30)) }
+            }
+            clips.append(k)
+        }
+        let m = try ModelBench.open { $0.mainComp.clips = clips }
+        m.keys = picked
+        return (m, picked)
+    }
+    private func frame(_ t: Double) -> Int { Int((t * 30).rounded()) }
+    /// Every keyframe there is, by property: at which frame, and which it was (its value tells).
+    private func all(_ m: AppModel) -> [PropRef: [Int: Int]] {
+        var out: [PropRef: [Int: Int]] = [:]
+        for k in m.comp.clips {
+            for (id, p) in k.props {
+                let at = Dictionary(p.keys.map { (frame($0.t), Int($0.v.number)) }, uniquingKeysWith: { a, _ in a })
+                #expect(at.count == p.keys.count, "two keyframes on one frame")
+                out[PropRef(k.id, id)] = at
+            }
+        }
+        return out
+    }
+
+    /// Dragged keyframes keep their distances. Those in their way are replaced, all others stay.
+    @Test func draggedKeyframes() throws {
+        for seed in 0..<30 {
+            var g = Chance(seed)
+            let (m, picked) = try animated(&g), was = all(m), by = g.roll(101) - 50
+            guard !picked.isEmpty else { continue }
+            var due = was
+            for r in was.keys {
+                let mine = Set(picked.filter { $0.prop == r }.map { frame($0.t) }), moved = was[r]!.filter { mine.contains($0.key) }
+                due[r] = was[r]!.filter { !mine.contains($0.key) }.merging(moved.map { ($0.key + by, $0.value) }) { $1 }
+            }
+            // A drag goes over many places on its way; only where it ends counts.
+            for step in [by / 3, by * 2, by] { m.moveKeys(by: Double(step) / 30, from: picked, gesture: "drag") }
+            m.endGesture()
+            #expect(all(m) == due, "seed \(seed), by \(by)")
+            #expect(m.keys.count == picked.count)
+            if by != 0 { m.undo() }
+            #expect(all(m) == was)
+        }
+    }
+
+    /// Stretched keyframes land on frames of their own, inside their clip and in their order.
+    @Test func stretchedKeyframes() throws {
+        for seed in 0..<30 {
+            var g = Chance(100 + seed)
+            let (m, picked) = try animated(&g), was = all(m), k = g.roll(0.05, 2.5)
+            // The last one is dragged while the first stays, or the other way round.
+            let times = picked.map { (m.comp.clip($0.prop.clip)?.start ?? 0) + $0.t }
+            guard let anchor = seed % 2 == 0 ? times.min() : times.max() else { continue }
+            m.stretchKeys(from: picked, around: anchor, by: k, gesture: "drag")
+            for r in was.keys {
+                let mine = Set(picked.filter { $0.prop == r }.map { frame($0.t) }), start = m.comp.clip(r.clip)?.start ?? 0
+                let now = all(m)[r] ?? [:], moved = now.filter { mine.contains($0.value) }
+                // (Its value is the frame a keyframe came from.)
+                for (at, from) in moved {
+                    let to = frame(anchor - start) + Int((Double(from - frame(anchor - start)) * k).rounded())
+                    #expect(abs(at - min(max(to, 0), 240)) <= 1, "seed \(seed): \(from) went to \(at), not \(to)")
+                }
+                let order = moved.sorted { $0.key < $1.key }.map(\.value)
+                #expect(order == order.sorted(), "seed \(seed): out of order")
+                #expect(moved.isEmpty == mine.isEmpty)
+                for (at, from) in was[r]! where !mine.contains(from) { #expect(now[at] == from || moved[at] != nil, "seed \(seed): \(from) is gone") }
+            }
+            m.stretchKeys(from: picked, around: anchor, by: 1, gesture: "drag")
+            m.endGesture()
+            #expect(all(m) == was, "seed \(seed): back at the start, but not as it was")
+        }
+    }
+
+    /// A clip lights up for exactly those things that change it when they are dropped there.
+    @Test func whatGoesOnWhichClip() throws {
+        let p = PresetRegistry.shared
+        for kind in ClipKind.allCases {
+            let m = try ModelBench.open { q in
+                q.media = [MediaItem(id: "m", name: "Take", kind: kind == .image ? .image : (kind == .audio ? .audio : .video), path: "/nowhere", duration: 20, width: 640, height: 360, fps: 30, hasAudio: true)]
+                q.comps.append(Comp(id: "inner", name: "Inner"))
+                q.mainComp.clips = [Clip.plain("c", 0, 4, kind, lane: kind == .audio ? -1 : 1) { k in if kind == .comp { k.comp = "inner" } else if [.video, .image, .audio].contains(kind) { k.media = "m" } }]
+            }
+            var things: [LibraryItem] = [.effect("glow", preset: nil), .effect("reverb", preset: nil), .look("honey-hour")]
+            things += p.stacks.prefix(2).map { .stack($0.id) } + p.motions.map { .motion($0.id) }
+            for i in things {
+                guard let k = m.comp.clip("c") else { continue }
+                m.clearSelection()
+                m.use(i, at: .clip("c"))
+                let changed = m.comp.clip("c") != k
+                #expect(changed == m.goes(i, on: k), "\(i) on \(kind)")
+                if changed { m.undo() }
+            }
+        }
+    }
+}

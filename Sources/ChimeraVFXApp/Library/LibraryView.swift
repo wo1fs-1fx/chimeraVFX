@@ -62,7 +62,7 @@ struct LibraryRoot: View {
                 if tab != .looks || !state.shelves.isEmpty || state.searching { LibraryChips(state: state, most: max(121, g.size.height * 0.34)) }
                 if tab == .looks, !state.searching { LookMaker(state: state) }
                 Line()
-                if model.importing + state.gathering + model.conversions.count > 0 { WorkNote(state: state) }
+                if model.importing + model.conversions.count > 0 { WorkNote(state: state) }
                 if bare { DropNote(state: state).fixedSize(horizontal: false, vertical: true) }
                 ZStack {
                     CardGridHost(state: state)
@@ -88,7 +88,7 @@ private struct WorkNote: View {
         if lasts || c != nil {
             HStack(spacing: 7) {
                 ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
-                Text(c?.words ?? (n == 0 ? "Looking for files…" : "Looking at \(n) file\(n == 1 ? "" : "s")…")).font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle)
+                Text(c?.words ?? "Looking at \(n) file\(n == 1 ? "" : "s")…").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 if let c {
                     Text(c.percent).font(Theme.digits(11, .medium).ui).foregroundStyle(Theme.text2.ui)

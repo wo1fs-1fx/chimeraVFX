@@ -149,4 +149,10 @@ final class Later<T>: @unchecked Sendable {
             lock.wait()
         }
     }
+    /// Waits for it up to that moment of the host's clock.
+    func value(until end: Double) -> T? {
+        lock.lock(); defer { lock.unlock() }
+        while result == nil, Speaker.now < end { lock.wait(until: Date(timeIntervalSinceNow: end - Speaker.now)) }
+        return result
+    }
 }

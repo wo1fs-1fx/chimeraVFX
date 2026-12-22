@@ -36,7 +36,7 @@ enum Invariants {
                 need(k.parent == nil || (k.parent != k.id && c.clip(k.parent) != nil), "the parent of \(k.id) is gone")
                 need(k.matte == nil || (k.matte?.clip != k.id && c.clip(k.matte?.clip) != nil), "the matte of \(k.id) is gone")
                 for x in k.effects { need(x.mask == nil || k.masks.contains { $0.id == x.mask }, "the mask of \(x.id) on \(k.id) is gone") }
-                if let i = k.comp { need(p.comp(i) != nil && i != c.id && !p.comp(i, contains: c.id), "\(k.id) plays a composition that is gone, or its own") }
+                if let i = k.comp { need(p.comp(i) != nil, "\(k.id) plays a composition that is gone"); need(i != c.id && !p.comp(i, contains: c.id), "\(k.id) plays the composition it is in") }
             }
         }
         return out
@@ -324,6 +324,52 @@ struct Dice {
                 let c = p.comps[0], shown = { (k: Clip) in (0...c.rate.nearestFrame(c.duration)).map { n in let t = c.rate.time(ofFrame: n); return k.contains(t) ? FrameRate(29.97).frame(at: k.pictureTime(at: t - k.start, frame: c.frame) + 1e-5) : -1 } }
                 #expect(shown(a) == shown(b), "seed \(seed), \(a.id)")
             }
+        }
+    }
+
+    /// Every place in some JSON, as the way to it.
+    static func places(_ j: JSON, _ way: [String] = []) -> [[String]] {
+        switch j {
+        case .object(let o): return [way] + o.keys.sorted().flatMap { places(o[$0]!, way + [$0]) }
+        case .array(let a): return [way] + a.indices.flatMap { places(a[$0], way + [String($0)]) }
+        default: return [way]
+        }
+    }
+    static func changed(_ j: JSON, at way: ArraySlice<String>, _ f: (JSON) -> [JSON]) -> [JSON] {
+        guard let k = way.first else { return f(j) }
+        switch j {
+        case .object(var o): if let x = o[k] { o[k] = changed(x, at: way.dropFirst(), f).first }; return [.object(o)]
+        case .array(var a): if let i = Int(k), a.indices.contains(i) { a.replaceSubrange(i...i, with: changed(a[i], at: way.dropFirst(), f)) }; return [.array(a)]
+        default: return [j]
+        }
+    }
+
+    /// Files with anything wrong in them: what can be read holds together, can be edited, and is the same when it is written and read again.
+    @Test func anythingCanBeRead() throws {
+        let odd: [JSON] = [.null, true, -1, 0, 0.5, 1e-7, 3.3333, 59, 1e6, 1e15, 1e30, -1e30, "", "x", "#FFFFFF", "c1", "50%", [], [:], [1, 2], [[1, 2]], ["t": 1]]
+        for seed in 1...(ProcessInfo.processInfo.environment["SEEDS"].flatMap(Int.init) ?? 150) {
+            var d = Dice(seed), j = JSON.from(Self.film(&d)), log: [String] = []
+            for _ in 0..<d.int(1...8) {
+                let way = d.pick(Self.places(j)), how = d.int(0...5), new = d.pick(odd)
+                log.append("\(way.joined(separator: " › ")): \(how == 0 ? "gone" : (how == 1 ? "twice" : new.string()))")
+                j = Self.changed(j, at: way[...]) { how == 0 ? [] : (how == 1 ? [$0, $0] : [new]) }.first ?? .null
+            }
+            guard var p = try? j.decode(Project.self) else { continue }
+            /// (Which files there are, and what is in them, only the clips' owner knows.)
+            func faults(_ p: Project) -> [String] { Invariants.faults(p).filter { !$0.contains(" shows ") && !$0.contains("the media of") && !$0.contains("composition that is gone") } }
+            var bad = faults(p)
+            let write = JSONEncoder(), read = JSONDecoder(), notes = ReadingNotes()
+            write.outputFormatting = .sortedKeys
+            read.userInfo[ReadingNotes.key] = notes
+            let text = try write.encode(p), q = try read.decode(Project.self, from: text)
+            bad += notes.lines.filter { !$0.contains("can't show it") }
+            let next = try write.encode(q)
+            if next != text {
+                let n = max(0, zip(text, next).prefix { $0 == $1 }.count - 60), part = { (d: Data) in String(decoding: d.dropFirst(n).prefix(140), as: UTF8.self) }
+                bad.append("read again it was something else: \(part(text)) → \(part(next))")
+            }
+            for _ in 0..<6 where bad.isEmpty && !p.comps[0].clips.isEmpty { let e = Self.edit(&p, &d); log.append(e.what); bad = faults(p) }
+            if !bad.isEmpty { Issue.record("seed \(seed): \(bad.prefix(4).joined(separator: "; "))\nafter \(log.joined(separator: "\n      "))"); return }
         }
     }
 

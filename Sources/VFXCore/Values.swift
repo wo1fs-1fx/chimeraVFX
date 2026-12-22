@@ -36,8 +36,10 @@ public extension Double {
 
     private func rounded(to k: Double) -> Double {
         guard isFinite else { return 0 }
+        // (Too large to have such decimals: it would only get other last digits, each time it is saved.)
+        guard Swift.abs(self) * k < 9e15 else { return self }
         let r = (self * k).rounded() / k
-        return r == 0 ? 0 : (r.isFinite ? r : self)
+        return r == 0 ? 0 : r
     }
 
     /// NaN becomes the lower end.

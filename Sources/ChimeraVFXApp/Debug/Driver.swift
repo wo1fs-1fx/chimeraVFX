@@ -486,7 +486,9 @@ enum Driver {
                 if get(e, "AXEnabled") as? Bool == false { l += " (off)" }
                 var a: CFArray?
                 if AXUIElementCopyActionNames(e, &a) == .success, let a = a as? [String] { l += a.filter { $0.hasPrefix("AX") && $0 != "AXPress" && $0 != "AXShowMenu" && $0 != "AXScrollToVisible" }.map { " +" + $0.dropFirst(2) }.joined() }
-                out.append("\(l)  [\(Int(f.minX - home.minX)), \(Int(f.minY - home.minY)), \(Int(f.width)) × \(Int(f.height))]")
+                // (Something without a place says it is at infinity.)
+                let place = [f.minX - home.minX, f.minY - home.minY, f.width, f.height].map { $0.isFinite ? "\(Int($0.clamped(-1e6, 1e6)))" : "nowhere" }
+                out.append("\(l)  [\(place[0]), \(place[1]), \(place[2]) × \(place[3])]")
             }
             for c in get(e, "AXChildren") as? [AXUIElement] ?? [] { walk(c, deep + 1) }
         }

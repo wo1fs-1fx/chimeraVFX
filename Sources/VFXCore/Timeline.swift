@@ -59,6 +59,25 @@ public enum Timeline {
         return c.clips.first { $0.lane == clip.lane && $0.id != clip.id && abs(after ? $0.start - clip.end : $0.end - clip.start) < e }
     }
 
+    /// The same for many clips: knows which of them start and end where.
+    private struct Edges {
+        private struct Place: Hashable { let lane: Int, frame: Int }
+        private let comp: Comp
+        private var starts: [Place: [Int]] = [:], ends: [Place: [Int]] = [:]
+        init(_ c: Comp) {
+            comp = c
+            for (i, k) in c.clips.enumerated() {
+                starts[Place(lane: k.lane, frame: c.rate.nearestFrame(k.start)), default: []].append(i)
+                ends[Place(lane: k.lane, frame: c.rate.nearestFrame(k.end)), default: []].append(i)
+            }
+        }
+        func neighbor(_ k: Clip, after: Bool) -> Clip? {
+            let edge = after ? k.end : k.start, n = comp.rate.nearestFrame(edge), e = comp.frame * 0.51
+            return (n - 1...n + 1).flatMap { (after ? starts : ends)[Place(lane: k.lane, frame: $0)] ?? [] }.sorted().lazy.map { comp.clips[$0] }
+                .first { $0.id != k.id && abs((after ? $0.start : $0.end) - edge) < e }
+        }
+    }
+
     /// True when nothing on the lane overlaps the span (apart from `except`).
     public static func isFree(_ lane: Int, _ a: Double, _ b: Double, in c: Comp, except: Set<ID> = []) -> Bool {
         let e = c.frame * 0.51
@@ -106,16 +125,22 @@ public enum Timeline {
     // MARK: Transitions
 
     /// Every transition with the clips it mixes. A cut has at most one: the incoming clip's wins over the outgoing one's.
-    public static func transitions(_ c: Comp) -> [TransitionWindow] {
+    /// With `time` only those that can run then.
+    public static func transitions(_ c: Comp, near time: Double? = nil) -> [TransitionWindow] {
         var out: [TransitionWindow] = []
+        /// They reach no farther from their edge than they are long.
+        func matters(_ t: Transition, _ edge: Double) -> Bool { time.map { abs($0 - edge) <= t.duration + c.frame } ?? true }
+        // Going through all clips for each of many would take long.
+        let edges = time == nil && c.clips.reduce(0, { $0 + ($1.transitionIn == nil ? 0 : 1) + ($1.transitionOut == nil ? 0 : 1) }) > 12 ? Edges(c) : nil
+        func neighbor(_ k: Clip, after: Bool, in c: Comp) -> Clip? { edges.map { $0.neighbor(k, after: after) } ?? Timeline.neighbor(k, after: after, in: c) }
         for k in c.clips {
-            if let t = k.transitionIn {
+            if let t = k.transitionIn, matters(t, k.start) {
                 let prev = neighbor(k, after: false, in: c)
                 let d = min(t.duration, k.duration, prev?.duration ?? .infinity)
                 let a = prev == nil || t.align == .start ? k.start : (t.align == .end ? k.start - d : k.start - d / 2)
                 out.append(TransitionWindow(from: prev?.id, to: k.id, start: a, end: a + d, transition: t, owner: k.id, atStart: true))
             }
-            if let t = k.transitionOut {
+            if let t = k.transitionOut, matters(t, k.end) {
                 let next = neighbor(k, after: true, in: c)
                 if next?.transitionIn != nil { continue }
                 let d = min(t.duration, k.duration, next?.duration ?? .infinity)
@@ -763,7 +788,7 @@ public enum Timeline {
     /// picture, and on the magnetic main lane so does what lies over it.
     public static func setSpeed(_ id: ID, _ speed: Double, keepLength: Bool = false, comp: ID, in p: inout Project) {
         guard let c = p.comp(comp), let k = c.clip(id) else { return }
-        let s = speed.clamped(0.01, 100), remapped = !(k.props["timeRemap"]?.keys.isEmpty ?? true)
+        let s = speed.clamped(Clip.speeds.lowerBound, Clip.speeds.upperBound), remapped = !(k.props["timeRemap"]?.keys.isEmpty ?? true)
         // The source there is from the first picture on. (At high speeds whole frames are a lot of it: a clip can seem to use more.)
         let source = sourceLength(k, in: p).map { k.reversed ? min($0, k.sourceIn + k.sourceDuration) : $0 - k.sourceIn } ?? .infinity
         let room = remapped ? .infinity : source / s

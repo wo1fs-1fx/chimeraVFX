@@ -39,8 +39,8 @@ public extension Prop {
         guard dt > 1e-9, let d = move.indices.filter({ dims?.contains($0) ?? true }).max(by: { abs(move[$0]) < abs(move[$1]) }) else { return nil }
         let c = curve(i, d, path: path), dv = move[d], x1 = (c.h0.t - c.t0) / dt, x2 = (c.h1.t - c.t0) / dt
         if c.function != nil { return nil }
-        // Nothing moves: only the influences say something, unless a curve is waiting.
-        guard abs(dv) > 1e-9 else { return waiting(i) ?? CubicEase(x1, 0, x2, 1) }
+        // Nothing moves: only the kinds of the two sides and their influences say something, unless a curve is waiting.
+        guard abs(dv) > 1e-9 else { return waiting(i) ?? CubicEase(x1, keys[i].out == .linear ? x1 : 0, x2, keys[i + 1].into == .linear ? x2 : 1) }
         return CubicEase(x1, (c.h0.v - c.v0) / dv, x2, (c.h1.v - c.v0) / dv)
     }
 
