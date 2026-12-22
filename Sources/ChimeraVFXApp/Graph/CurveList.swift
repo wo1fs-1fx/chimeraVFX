@@ -208,11 +208,14 @@ struct CurveNote: View {
         VStack(spacing: 6) {
             if let k = model.clip {
                 let bare = state.shown.filter { state.track($0)?.isAnimated == false }, quick = (bare.isEmpty ? ["position", "scale", "rotation", "opacity", "volume", "pan"].map { PropRef(k.id, $0) } : bare).filter { k.spec($0)?.animatable ?? false }.prefix(4)
-                Text(bare.count == 1 ? "\(k.title(bare[0])) has no keyframes yet" : "Nothing in \(k.name.count > 40 ? "this clip" : k.name) moves yet").font(Theme.font(12.5, 600).ui).foregroundStyle(Theme.text2.ui).lineLimit(1)
-                Text("A keyframe holds a value at a moment. Two of them make a curve.").font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui)
+                let driven = bare.first { state.track($0)?.prop.expression?.isEmpty == false }
+                Text(driven.map { "\(k.title($0)) follows its expression" } ?? (bare.count == 1 ? "\(k.title(bare[0])) has no keyframes yet" : "Nothing in \(k.name.count > 40 ? "this clip" : k.name) moves yet")).font(Theme.font(12.5, 600).ui).foregroundStyle(Theme.text2.ui).lineLimit(1)
+                Text(driven == nil ? "A keyframe holds a value at a moment. Two of them make a curve." : "As keyframes it does the same, and has a curve to shape.").font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui)
                 HStack(spacing: 6) {
-                    ForEach(Array(quick), id: \.self) { r in
-                        TextButton(bare.count == 1 ? "Add the First Keyframe" : (k.spec(r)?.name ?? r.id), symbol: "plus", height: 24) { state.active = r; model.toggleKey(r) }
+                    if let driven { TextButton("Turn into Keyframes", height: 24) { model.bake(driven) } } else {
+                        ForEach(Array(quick), id: \.self) { r in
+                            TextButton(bare.count == 1 ? "Add the First Keyframe" : (k.spec(r)?.name ?? r.id), symbol: "plus", height: 24) { state.active = r; model.toggleKey(r) }
+                        }
                     }
                 }
                 .padding(.top, 4)
