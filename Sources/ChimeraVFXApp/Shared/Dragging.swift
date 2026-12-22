@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 import VFXCore
 
 /// What is being dragged out of the library right now. Views that take drops look here: the pasteboard only says that it is one of ours.
@@ -8,17 +7,7 @@ enum Dragged {
     static let type = NSPasteboard.PasteboardType(LibraryItem.pasteboard)
     private(set) static var items: [LibraryItem] = []
 
-    /// For SwiftUI: `.onDrag { Dragged.start([item]) }`.
-    static func start(_ list: [LibraryItem]) -> NSItemProvider {
-        items = list
-        let data = try? JSONEncoder().encode(list), p = NSItemProvider()
-        // (Not a closure: in a release build the compiler thinks that what is given to one belongs to the main thread, and warns.)
-        @Sendable func give(_ done: @Sendable (Data?, (any Error)?) -> Void) -> Progress? { done(data, nil); return nil }
-        p.registerDataRepresentation(forTypeIdentifier: LibraryItem.pasteboard, visibility: .ownProcess, loadHandler: give)
-        return p
-    }
-
-    /// For AppKit: what to put on the pasteboard of a dragging session.
+    /// What to put on the pasteboard of a dragging session.
     static func writer(_ list: [LibraryItem]) -> NSPasteboardWriting {
         items = list
         let i = NSPasteboardItem()
