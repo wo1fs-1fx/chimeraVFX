@@ -833,7 +833,12 @@ private let library: Void = EffectLibrary.install()
             #expect(use.color.map { Self.near(Prop(.color($0)), Prop(.color(green))) } ?? !first.contains { k in k.specs.contains { k.prop($0.id).look == .color(green) } }, "\(t.id): \(String(describing: use.color))")
             // Somebody else's clips are where new ones would go.
             p.comps[0].clips.append(Clip(id: p.newID("c"), kind: .solid, lane: first.map(\.lane).max()! + 1, start: 0, duration: 60))
+            let before = p
             use.rewrite(texts, color: other, in: &p, comp: "main")
+            // It is all done then: what follows every change finds nothing left to do.
+            let done = p
+            TitleUse.follow(from: before, to: &p, edges: true)
+            #expect(p.comps[0].clips == done.comps[0].clips, "\(t.id) is laid out a second time")
             #expect(Set(p.comps[0].clips.map(\.id)).count == p.comps[0].clips.count)
             for (i, k) in p.comps[0].clips.enumerated() { #expect(!p.comps[0].clips[..<i].contains { $0.lane == k.lane && $0.start < k.end - 1e-3 && $0.end > k.start + 1e-3 }, "\(t.id): \(k.name) lies over another clip") }
             p.comps[0].clips.removeAll { $0.kind == .solid && $0.lane > 0 }

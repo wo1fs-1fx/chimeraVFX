@@ -90,7 +90,9 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
         guard let k = model.comp.clip(id), k.kind == .text, let w = view.window else { model.viewer.typing = nil; return }
         guard !model.unlocked([k]).isEmpty else { model.viewer.typing = nil; return }
         model.player.pause()
-        if !k.contains(StageScene.shown(model)) { model.player.seek(k.start + min(1, k.duration / 2)) }
+        // Nobody can write what can't be seen: a text that is still arriving, or leaves already, shows where it stands.
+        let now = StageScene.shown(model), good = model.standing(k, near: now)
+        if good != now { model.player.seek(good) }
         if model.selection != [id] { model.select(id) }
         clip = id
         if !fresh { gesture = view.gesture("typing") }
