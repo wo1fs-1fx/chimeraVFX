@@ -148,8 +148,8 @@ struct SettingRow: View {
     let desk: Desk
     let columns: Columns
     let owner: PropRef.Owner
-    let spec: ParamSpec
-    var body: some View { if let r = desk.read(owner, spec) { SettingBody(desk: desk, columns: columns, spec: spec, r: r).equatable() } }
+    let id: String
+    var body: some View { if let s = desk.spec(id, owner), let r = desk.read(owner, s) { SettingBody(desk: desk, columns: columns, spec: s, r: r).equatable() } }
 }
 
 struct SettingBody: View, Equatable {
@@ -174,7 +174,7 @@ struct SettingBody: View, Equatable {
         }
         .contentShape(Rectangle())
         .onHover { over = $0 }
-        .contextMenu { SettingMenu(desk: desk, spec: spec, r: r) }
+        .contextMenu { MenuItems { desk.menu(r, spec) } }
     }
 }
 
