@@ -23,7 +23,7 @@ enum LightPortrait {
             EffectPreset("Campfire", ["angle": 60, "front": 30, "shade": 70, "back": 70, "amount": 150, "color": "#FF9A45", "color2": "#3A3F6B"]),
         ],
         passes: [.run("who", scale: 0.25), .blur(scale: 0.25) { _ in 34 }, .blur(scale: 0.25, input: 0) { _ in 150 }, .run("folds", scale: 0.5), .blur(scale: 0.5) { _ in 10 }, .run("effect")],
-        assets: [.subject],
+        assets: [.subject], showcase: ["amount": 140, "shade": 65, "back": 65],
         shader: LightKit.light + """
         // The person; on a cutout everything that is there. When nobody is found there is nobody to light.
         static float person(FX fx, float2 uv) { return min(fx.src(uv).a, fx.has(0) ? fx.aux(0, clamp(uv, 0.004, 0.996)).r : (fx.margin ? 1.0 : 0.0)); }

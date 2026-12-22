@@ -5,7 +5,7 @@ extension RetroEffects {
     static let pocketConsole = EffectDef(
         "pocketConsole", "Pocket Console", .retro,
         about: "The little screen of an early pocket game: big square dots in four shades of pea green or a few pale colors, with gaps, soft shadows and slow smearing motion.",
-        tags: ["handheld", "game", "8-bit", "pixel art", "dot matrix", "green", "four colors", "retro gaming", "lcd", "dither"],
+        tags: ["handheld", "game", "8-bit", "dot matrix", "green", "four colors", "retro gaming", "lcd", "dither", "video game", "retro game", "art", "1980s", "90s", "bitmap", "screen", "pixel game"],
         params: [
             .px("cell", "Dot Size", 7.5, 2...120, "7.5 gives 144 dots from top to bottom", slider: 3...30),
             .percent("contrast", "Contrast", 90, 0...100, "How far the four shades lie apart, like the wheel on its side"),
@@ -83,7 +83,7 @@ extension RetroEffects {
     static let lcdPixels = EffectDef(
         "lcdPixels", "LCD Close-Up", .retro,
         about: "A flat screen filmed from so near that the picture falls apart into glowing red, green and blue pixels; tilt it for a macro shot with blurred edges.",
-        tags: ["subpixels", "rgb", "macro", "monitor", "phone", "display", "pixels", "led wall", "screen"],
+        tags: ["subpixels", "rgb", "macro", "monitor", "display", "pixels", "led wall", "screen", "moire", "close-up", "tv", "billboard", "phone screen"],
         params: [
             .px("size", "Pixel Size", 16, 2...400, "How near the camera is", slider: 4...90),
             .choice("layout", "Pixel Shape", "bars", [("bars", "Bars"), ("chevrons", "Chevrons"), ("diamonds", "Diamonds"), ("lamps", "Round Lamps")], "Bars and chevrons are monitors, diamonds are phones, round lamps are big stage walls"),
@@ -108,6 +108,8 @@ extension RetroEffects {
         static float bars(float x, float lo, float hi, float w) {
           float2 t = x + float2(0.5, -0.5) * w, f = floor(t) * (hi - lo) + clamp(fract(t) - lo, 0.0, hi - lo); return (f.x - f.y) / w;
         }
+        // How large a lamp or diamond is, as a part of its cell.
+        static float lamp(P p) { return (p.layout == 2 ? 0.30 : 0.215) * (1.0 - p.gap * 0.55); }
         float4 dots(FX fx, P p) {
           // A plane turned about its upright middle, seen from some way off. The camera goes near enough to fill its view.
           float2 q = fx.centered(); float depth = 0.0, near = 1.0, zoom = 1.0;
@@ -116,35 +118,42 @@ extension RetroEffects {
           }
           float cell_ = max(p.size, 1.0) / fx.size.y; float2 g = turn(q, -p.turn) / cell_, at = g;
           float w = 1.0 / (cell_ * fx.size.y / near), soft = abs(depth) * p.blur * 0.055 / cell_; w = clamp(sqrt(w * w + soft * soft), 1e-3, 40.0);
-          float2 cell = floor(at); float3 m; float full, gx = p.gap * 0.42, gy = p.gap * 0.28;
+          float2 cell = floor(at); float3 m = 0.0; float full, r = 0.0, gx = p.gap * 0.42, gy = p.gap * 0.28;
           if (p.layout == 1) at.x += (0.25 - abs(fract(at.y) - 0.5)) * 0.62;
           if (p.layout < 2) {
             float y = bars(at.y, gy * 0.5, 1.0 - gy * 0.5, w);
             for (int k = 0; k < 3; k++) m[k] = bars(at.x, (float(k) + gx * 0.5) / 3.0, (float(k) + 1.0 - gx * 0.5) / 3.0, w) * y;
             full = (1.0 - gx) / 3.0 * (1.0 - gy); cell.x = floor(at.x);
-          } else {
-            float2 f = fract(at); float a = max(w, 0.02), r = p.layout == 2 ? 0.30 * (1.0 - p.gap * 0.55) : 0.215 * (1.0 - p.gap * 0.55);
-            for (int k = 0; k < 3; k++) {
-              float d = 9.0;
-              if (p.layout == 2) { // green between red and blue, which are larger
-                float s = k == 1 ? 0.78 : 1.0; float2 c = k == 0 ? float2(0.25, 0.25) : (k == 2 ? float2(0.75, 0.75) : float2(0.75, 0.25)); float2 e = abs(fract(f - c + 0.5) - 0.5), e2 = abs(fract(f - (1.0 - c.yx) + 0.5) - 0.5);
-                d = (e.x + e.y) - r * 1.15 * s; if (k == 1) d = min(d, (e2.x + e2.y) - r * 1.15 * s);
-              } else { float2 c = k == 0 ? float2(0.27, 0.32) : (k == 1 ? float2(0.73, 0.32) : float2(0.5, 0.71)); d = length(fract(f - c + 0.5) - 0.5) - r; }
-              m[k] = smoothstep(a * 0.6, -a * 0.6, d);
-            }
-            full = p.layout == 2 ? 2.0 * r * r * 1.32 : PI * r * r; float3 share = p.layout == 2 ? float3(1.0, 1.22, 1.0) * full : float3(full); m = mix(m, share, smoothstep(0.35, 0.9, w));
-          }
+          } else { r = lamp(p); full = p.layout == 2 ? 2.0 * r * r * 1.32 : PI * r * r; }
           // The middle of this pixel, in the picture.
           float blend = smoothstep(0.5, 1.6, w); float2 uv = mix(turn((cell + 0.5) * cell_, p.turn), q, blend) * zoom / float2(fx.aspect, 1.0) + 0.5;
           float4 c = fx.pass(0, uv); float3 v = toLinear(plain(c)); v *= 1.0 + 0.10 * (hash12(cell) - 0.5) * (1.0 - blend);
           // A lit third has to be three times as bright. Where that is too much for the screen the gaps fill in.
-          float gain = 1.0 / full; float3 room = clamp((1.0 / max(v, 1e-3) - 1.0) / (gain - 1.0), mix(1.0, 0.16, p.bright), 1.0); v *= mix(float3(1.0), m * gain, room);
+          float gain = 1.0 / full; float3 room = clamp((1.0 / max(v, 1e-3) - 1.0) / (gain - 1.0), mix(1.0, 0.16, p.bright), 1.0);
           // Dots and gaps look darker than their average when a picture is made smaller, so what is too small for them gets a little darker as well.
-          float3 mean = full * pow(1.0 + room * (gain - 1.0), 0.4545) + (1.0 - full) * pow(max(1.0 - room, 0.0), 0.4545); v *= mix(float3(1.0), pow(mean, 0.7), p.layout < 2 ? smoothstep(0.1, 0.7, w) : smoothstep(0.05, 0.4, w));
-          return premul(toGamma(v), c.a);
+          float3 mean = full * pow(1.0 + room * (gain - 1.0), 0.4545) + (1.0 - full) * pow(max(1.0 - room, 0.0), 0.4545);
+          if (p.layout < 2) return premul(toGamma(v * mix(float3(1.0), m * gain, room) * mix(float3(1.0), pow(mean, 0.7), smoothstep(0.1, 0.7, w))), c.a);
+          // Lamps about as small as a pixel are lit in sixteen places of it, or some would slip through and the colors be false.
+          int n = r < w * 1.3 ? 4 : 1; float a = max(w / float(n), 0.02); float3 lit = 0.0;
+          for (int j = 0; j < n * n; j++) {
+            float2 f = fract(at + ((float2(j % n, j / n) + 0.5) / float(n) - 0.5) * w);
+            for (int k = 0; k < 3; k++) {
+              float d;
+              if (p.layout == 2) { // green between red and blue, which are larger
+                float s = k == 1 ? 0.78 : 1.0; float2 o = k == 0 ? float2(0.25, 0.25) : (k == 2 ? float2(0.75, 0.75) : float2(0.75, 0.25)); float2 e = abs(fract(f - o + 0.5) - 0.5), e2 = abs(fract(f - (1.0 - o.yx) + 0.5) - 0.5);
+                d = (e.x + e.y) - r * 1.15 * s; if (k == 1) d = min(d, (e2.x + e2.y) - r * 1.15 * s);
+              } else { float2 o = k == 0 ? float2(0.27, 0.32) : (k == 1 ? float2(0.73, 0.32) : float2(0.5, 0.71)); d = length(fract(f - o + 0.5) - 0.5) - r; }
+              m[k] = smoothstep(a * 0.6, -a * 0.6, d);
+            }
+            lit += toGamma(v * mix(float3(1.0), m * gain, room));
+          }
+          return premul(mix(lit / float(n * n), toGamma(v) * mean, smoothstep(0.7, 1.3, w)), c.a);
         }
         float4 finish(FX fx, P p) {
-          float4 c = fx.pass(1, fx.uv), g = fx.pass(2, fx.uv); float3 halo = toGamma(toLinear(g.rgb) * 0.55 * p.glow), v = toGamma(toLinear(c.rgb) + toLinear(g.rgb) * 0.55 * p.glow);
+          float4 c = fx.pass(1, fx.uv), g = fx.pass(2, fx.uv); float3 spill = toLinear(g.rgb);
+          // Lamps too small to be seen have lost light on the way here; together they give as much as the picture itself.
+          if (p.layout >= 2 && (abs(p.tilt) <= 0.001 || fx.margin)) spill = mix(spill, toLinear(fx.pass(0, fx.uv).rgb), smoothstep(1.7, 1.2, lamp(p) * max(p.size, 1.0)) * c.a);
+          float3 halo = toGamma(spill * 0.55 * p.glow), v = toGamma(toLinear(c.rgb) + spill * 0.55 * p.glow);
           return float4(saturate(v), saturate(max(c.a, max3(halo.r, halo.g, halo.b))));
         }
         """)

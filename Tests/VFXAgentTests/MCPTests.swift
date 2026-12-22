@@ -114,11 +114,15 @@ import VFXCore
     /// Calls arrive while others are at work: each is answered once, and a call that was given up isn't.
     @Test func callsAreAnsweredInOrder() throws {
         let b = try Bench.colors(), t = Talk(b)
+        // (Something that takes its time comes first.)
+        let busy = DispatchSemaphore(value: 0)
+        t.server.work.async { busy.wait() }
         t.server.take(Data("{\"jsonrpc\": \"2.0\", \"id\": 100, \"method\": \"tools/call\", \"params\": {\"name\": \"contact_sheet\", \"arguments\": {\"project\": \"trip\"}}}".utf8))
         for i in 0..<20 { t.server.take(Data("{\"jsonrpc\": \"2.0\", \"id\": \(i), \"method\": \"tools/call\", \"params\": {\"name\": \"add_markers\", \"arguments\": {\"project\": \"trip\", \"at\": \(i % 9)}}}".utf8)) }
         t.server.take(Data("{\"jsonrpc\": \"2.0\", \"method\": \"notifications/cancelled\", \"params\": {\"requestId\": 19}}".utf8))
         // Pings don't wait for the work.
         t.server.take(Data("{\"jsonrpc\": \"2.0\", \"id\": \"ping\", \"method\": \"ping\"}".utf8))
+        busy.signal()
         t.server.drain()
         let ids: [String] = t.said.compactMap { $0["id"]?.string() }, calls: [String] = ids.filter { !$0.contains("ping") }, want: [String] = ["100"] + (0..<19).map { String($0) }
         #expect(calls == want)

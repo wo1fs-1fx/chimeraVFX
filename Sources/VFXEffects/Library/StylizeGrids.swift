@@ -21,7 +21,7 @@ extension StylizeEffects {
     static let pixelate = EffectDef(
         "pixelate", "Pixelate", .stylize,
         about: "Builds the picture from big crisp cells of one color each: squares, hexagons, triangles, diamonds or dots. For a pixel look, or to hide something.",
-        tags: ["mosaic", "censor", "blocks", "8-bit", "hexagon", "low resolution", "hide", "pixels"],
+        tags: ["mosaic", "censor", "blocks", "8-bit", "hexagon", "low resolution", "hide", "pixels", "art", "game"],
         params: [
             .px("size", "Cell Size", 28, 2...400, "How big each cell is", slider: 4...120),
             .choice("shape", "Shape", "squares", [("squares", "Squares"), ("hexagons", "Hexagons"), ("triangles", "Triangles"), ("diamonds", "Diamonds"), ("dots", "Dots")], "The shape of the cells"),
@@ -142,7 +142,7 @@ extension StylizeEffects {
     static let crossStitch = EffectDef(
         "crossStitch", "Cross Stitch", .stylize,
         about: "Embroiders the picture in little crosses of colored thread on woven cloth, like a hand-stitched sampler.",
-        tags: ["embroidery", "thread", "needlework", "sewing", "fabric", "craft", "sampler"],
+        tags: ["embroidery", "thread", "needlework", "sewing", "fabric", "craft", "sampler", "patch", "stitched"],
         params: [
             .px("size", "Stitch Size", 15, 5...120, "How big each cross is", slider: 8...50),
             .percent("thickness", "Thread", 70, 20...100, "How thick the thread is; thin thread lets the cloth show"),

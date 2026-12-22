@@ -6,7 +6,7 @@ struct CurveList: View {
     let state: CurveState
     private var model: AppModel { state.model }
 
-    /// Everything a row shows, so rows that stay the same aren't drawn again while something moves.
+    /// Everything a row shows, so rows that stay the same aren't made again while something moves.
     struct Row: Equatable, Identifiable {
         let id: PropRef
         let name: String
@@ -18,40 +18,10 @@ struct CurveList: View {
         var expression = false
         var error: String?
     }
-    private struct Group: Identifiable { let id: String; let title: String?; var rows: [Row] }
-
-    private var groups: [Group] {
-        let c = model.comp, front = state.front, refs = state.shown, several = Set(refs.map { "\($0.clip) \($0.owner)" }).count > 1, errors = model.evaluator
-        var out: [Group] = []
-        for r in refs {
-            guard let k = c.clip(r.clip), let t = state.track(r) else { continue }
-            let v = model.value(r), u = CurveUnits(t.spec, speed: false), path = state.speed && t.path
-            var row = Row(id: r, name: t.spec?.name ?? r.id, colors: path ? [CurveColor.path] : t.strands.map { CurveColor.of(r, dims: t.dims, strand: $0) })
-            func number(_ x: Double) -> String { u.text(x, step: abs(x * u.factor) < 10 ? 0.1 / u.factor : 1 / u.factor) }
-            if t.nature == .numbers, let n = v.components {
-                row.values = (t.strands.count == 1 ? [n[0]] : n).map(number)
-                if t.strands.count > 1 { row.marks = CurveColor.names(t.dims) }
-            } else if t.nature == .switching { row.values = [t.spec?.describe(v) ?? v.text] }
-            row.hidden = Set((0..<t.dims).filter { state.hidden.contains(CurveID(prop: r, dim: $0)) })
-            row.front = r == front
-            row.keyed = t.isAnimated
-            row.locked = model.isLocked(k)
-            row.position = t.spec?.isPosition ?? false
-            row.split = t.prop.split
-            row.expression = t.prop.expression?.isEmpty == false
-            row.error = row.expression ? errors.errors[k.key(r)] : nil
-            let key = "\(r.clip) \(r.owner)"
-            if out.last?.id != key {
-                let clips = Set(refs.map(\.clip)).count > 1, name = [clips ? k.name : nil, k.owner(r)].compactMap { $0 }.joined(separator: " · ")
-                out.append(Group(id: key, title: several ? (name.isEmpty ? k.name : name) : nil, rows: []))
-            }
-            out[out.count - 1].rows.append(row)
-        }
-        return out
-    }
+    struct Group: Equatable, Identifiable { let id: String; let title: String?; var rows: [Row] }
 
     var body: some View {
-        let all = Meter.measure("curves list") { groups }
+        let all = state.rows
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 1) {
                 if !model.timeline.curves.isEmpty { Only(count: model.timeline.curves.count) { model.timeline.curves = [] } }
@@ -179,6 +149,39 @@ struct CurveList: View {
             }
             .buttonStyle(.plain).onHover { over = $0 }.help(off ? "Show \(name)" : "\(name): \(value). Click to hide it (Option: only this one)")
         }
+    }
+}
+
+extension CurveState {
+    /// The list, clip by clip and effect by effect.
+    func readRows() -> [CurveList.Group] {
+        let c = model.comp, front = front, refs = shown, several = Set(refs.map { "\($0.clip) \($0.owner)" }).count > 1, errors = model.evaluator
+        var out: [CurveList.Group] = []
+        for r in refs {
+            guard let k = c.clip(r.clip), let t = track(r) else { continue }
+            let v = model.value(r), u = CurveUnits(t.spec, speed: false), path = speed && t.path
+            var row = CurveList.Row(id: r, name: t.spec?.name ?? r.id, colors: path ? [CurveColor.path] : t.strands.map { CurveColor.of(r, dims: t.dims, strand: $0) })
+            func number(_ x: Double) -> String { u.text(x, step: abs(x * u.factor) < 10 ? 0.1 / u.factor : 1 / u.factor) }
+            if t.nature == .numbers, let n = v.components {
+                row.values = (t.strands.count == 1 ? [n[0]] : n).map(number)
+                if t.strands.count > 1 { row.marks = CurveColor.names(t.dims) }
+            } else if t.nature == .switching { row.values = [t.spec?.describe(v) ?? v.text] }
+            row.hidden = Set((0..<t.dims).filter { hidden.contains(CurveID(prop: r, dim: $0)) })
+            row.front = r == front
+            row.keyed = t.isAnimated
+            row.locked = model.isLocked(k)
+            row.position = t.spec?.isPosition ?? false
+            row.split = t.prop.split
+            row.expression = t.prop.expression?.isEmpty == false
+            row.error = row.expression ? errors.errors[k.key(r)] : nil
+            let key = "\(r.clip) \(r.owner)"
+            if out.last?.id != key {
+                let clips = Set(refs.map(\.clip)).count > 1, name = [clips ? k.name : nil, k.owner(r)].compactMap { $0 }.joined(separator: " · ")
+                out.append(CurveList.Group(id: key, title: several ? (name.isEmpty ? k.name : name) : nil, rows: []))
+            }
+            out[out.count - 1].rows.append(row)
+        }
+        return out
     }
 }
 

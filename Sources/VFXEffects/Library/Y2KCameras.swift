@@ -5,7 +5,7 @@ extension Y2KEffects {
     static let digicam = EffectDef(
         "digicam", "Early Digicam", .y2k,
         about: "A pocket digital camera of the early 2000s: hard flash that falls off into the dark, burnt-out highlights, a color cast, speckled shadows, oversharpened edges and an orange date.",
-        tags: ["2000s", "flash", "party", "date stamp", "ccd", "point and shoot", "nostalgia", "y2k", "snapshot", "camera"],
+        tags: ["2000s", "flash", "party", "date stamp", "ccd", "point and shoot", "nostalgia", "y2k", "snapshot", "camera", "digital camera", "photo", "flash photo", "old camera", "indie sleaze", "weirdcore", "early 2000s", "night out"],
         params: [
             .percent("flash", "Flash", 60, 0...100, "Light from the camera: bright in the middle, dark behind"),
             .percent("harsh", "Harshness", 55, 0...100, "Hard contrast and highlights that burn out"),
@@ -79,7 +79,7 @@ extension Y2KEffects {
     static let flipPhone = EffectDef(
         "flipPhone", "Flip Phone Camera", .y2k,
         about: "Video from a folding phone of the early 2000s: a tiny, soft, washed-out picture in blocks, with frames that lag and smear. The camera display with battery and signal can be shown over it.",
-        tags: ["2000s", "mobile", "low quality", "3gp", "cell phone", "pixelated", "nostalgia", "y2k", "camera"],
+        tags: ["2000s", "mobile", "low quality", "3gp", "cell phone", "pixelated", "nostalgia", "y2k", "camera", "old phone", "quality loss", "old mobile", "phone video", "first phone", "phone"],
         params: [
             .number("lines", "Resolution", 144, 48...480, .none, "Lines of picture; early phones had 144 or fewer", slider: 72...240),
             .percent("washed", "Washed Out", 65, 0...100, "Pale blacks, weak color and a sickly tint"),
@@ -133,7 +133,7 @@ extension Y2KEffects {
     static let oldWebcam = EffectDef(
         "oldWebcam", "Old Webcam", .y2k,
         about: "A cheap webcam on top of a glowing monitor: small and noisy, lit by the screen, with colors and brightness that never settle and frames that drag. For video diaries and late-night chats.",
-        tags: ["2000s", "chat", "vlog", "video call", "computer", "low quality", "noise", "nostalgia", "y2k", "camera"],
+        tags: ["2000s", "chat", "vlog", "video call", "computer", "low quality", "noise", "nostalgia", "y2k", "camera", "old video", "selfie", "bedroom", "diary", "low light", "stream"],
         params: [
             .number("lines", "Resolution", 200, 60...600, .none, "Lines of picture", slider: 96...360),
             .percent("screen", "Screen Light", 60, 0...100, "Cold light from the monitor; the room behind goes dark"),
@@ -192,7 +192,7 @@ extension Y2KEffects {
     static let downloadedVideo = EffectDef(
         "downloadedVideo", "Downloaded Video", .y2k,
         about: "A postage-stamp video file from the early web, blown up to full size: blocks, few frames, parts that stick in place, and a spinner when the connection runs dry.",
-        tags: ["2000s", "web", "internet", "buffering", "low bitrate", "dial-up", "streaming", "pixelated", "nostalgia", "y2k"],
+        tags: ["2000s", "web", "internet", "buffering", "low bitrate", "dial-up", "streaming", "pixelated", "nostalgia", "y2k", "early internet", "old web video", "old", "quality loss", "loading", "low quality", "stuck", "lag"],
         params: [
             .percent("amount", "Compression", 50, 0...100, "How small the file had to be"),
             .number("lines", "Resolution", 144, 40...480, .none, "Lines of picture", slider: 60...240),

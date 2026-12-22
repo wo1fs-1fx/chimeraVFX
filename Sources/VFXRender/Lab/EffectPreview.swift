@@ -101,9 +101,9 @@ public final class EffectPreview: @unchecked Sendable {
             var sways: Double?
             if let def {
                 if case .none = def.memory {} else { sways = def.poster }
-                // Effects that build on their last frame remember it by clip, so every one of them needs its own.
+                // Effects that build on their last frame remember it by clip, so every one of them needs its own, on every picture.
                 var h = Hasher()
-                h.combine(def.id); h.combine(over); h.combine(self.small); h.combine(self.stage); h.combine(self.picture.map { ObjectIdentifier($0) })
+                h.combine(def.id); h.combine(over); h.combine(self.small); h.combine(self.stage); h.combine(self.frame?.identity)
                 clip = Clip(id: "preview\(h.finalize())", kind: .video, duration: 10)
             }
             var result: Picture

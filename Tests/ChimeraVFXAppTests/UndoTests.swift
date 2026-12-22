@@ -149,6 +149,24 @@ struct UndoTests {
         #expect(m.trail.isEmpty && m.comp.id == "main")
     }
 
+    /// An agent changes a project that isn't open, and the person opens it at that very moment.
+    @Test func openedWhileAnAgentChangesIt() async throws {
+        let m = try ModelBench.open("First"), other = try ModelBench.saved("Second", m.store) { $0.mainComp.clips = [.plain("a", 0, 2)] }.id, host = AppHost(m)
+        try await Task.detached {
+            try host.edit(other, who: "Robot") { p in
+                DispatchQueue.main.sync { MainActor.assumeIsolated { m.open(other) } }
+                p.edit("main") { $0.clips[0].name = "New" }
+                return ((), "Set a name")
+            }
+        }.value
+        #expect(m.project?.id == other && m.comp.clip("a")?.name == "New" && m.done.map(\.who) == ["Robot"])
+        m.editClip("a", "Hide") { $0.enabled = false }
+        #expect(m.saveNow())
+        #expect(try ModelBench.file(other).mainComp.clips[0].name == "New")
+        m.undo(); m.undo()
+        #expect(m.comp.clip("a")?.name == "A")
+    }
+
     @Test func whatChangesNothingLeavesNoStep() async throws {
         let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 4, .video)] }
         m.edit("A") { $0.name = "A" }

@@ -36,6 +36,16 @@ enum MediaWords {
         let long = list.reduce(0) { $0 + $1.duration }, bytes = list.reduce(0) { $0 + ($1.bytes ?? 0) }
         return [kinds.joined(separator: ", "), long > 0 ? length(long) : "", bytes > 0 ? ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) : ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
+
+    /// Why a file can't be taken in. The engine adds a line for the Terminal, which helps agents; people get the short way.
+    static func why(_ e: Error, _ u: URL) -> String {
+        var text = e.localizedDescription
+        if let r = text.range(of: ". Convert it first, for example") {
+            let kind = text.contains("-c:a aac") ? "M4A" : "MP4"
+            text = text[..<r.lowerBound] + ". Convert it to \(kind) first, or install ffmpeg: then chimeraVFX does it for you."
+        }
+        return text.contains(u.lastPathComponent) ? text : "\(u.lastPathComponent): \(text)"
+    }
 }
 
 /// Library items in words an agent can work with.

@@ -4,7 +4,7 @@ extension PrintEffects {
     static let dither = EffectDef(
         "dither", "Dither", .print,
         about: "Draws the picture in crisp square pixels with only a few colors, mixing them in fine patterns like early computers, pocket games and photocopied zines.",
-        tags: ["pixel", "1-bit", "bitmap", "bayer", "error diffusion", "8-bit", "lofi", "palette", "retro", "posterize"],
+        tags: ["1-bit", "bitmap", "bayer", "error diffusion", "8-bit", "lofi", "palette", "retro", "posterize", "art", "pixel art", "dithering", "8 bit", "game", "1 bit", "old computer"],
         params: [
             .percent("amount", "Dithering", 100, 0...100, "How much the colors are mixed; 0 leaves flat areas of the nearest color"),
             .choice("pattern", "Pattern", "ordered4", [
@@ -24,7 +24,7 @@ extension PrintEffects {
             .integer("levels", "Levels", 3, 2...12, "Steps from dark to light in red, green and blue").when("palette", "picture"),
             .percent("brightness", "Brightness", 0, -100...100, "Lighter or darker before the colors are picked"),
             .percent("contrast", "Contrast", 25, -100...100, "Harder or softer before the colors are picked"),
-            .percent("even", "Even light", 25, 0...100, "Lifts dark parts and calms bright ones, so shapes show everywhere"),
+            .percent("even", "Even light", 45, 0...100, "Lifts dark parts and calms bright ones, so shapes show everywhere"),
             .percent("detail", "Detail", 40, 0...200, "Brings out edges first, so small things survive"),
             .percent("gap", "Gaps", 0, 0...50, "Thin lines between the pixels, like on an old display"),
             .number("boil", "Shuffle", 0, 0...30, .fps, "How often a second the pattern changes; 0 keeps it still", slider: 0...15),

@@ -63,7 +63,7 @@ final class Block {
         if k.hasTimeCurve { b.append(.symbol("timelapse", "Time remap: its speed is keyframed")) } else if abs(k.speed - 1) > 1e-4, k.kind.hasSourceTime {
             b.append(.text("\(Int((k.speed * 100).rounded())) %", "Plays at \(Calc.text(k.speed * 100)) % speed"))
         }
-        if k.reversed, !k.hasTimeCurve { b.append(.symbol("backward.fill", "Plays backwards")) }
+        if k.playsBackwards { b.append(.symbol("backward.fill", "Plays backwards")) }
         let on = k.effects.filter(\.enabled).count
         if !k.effects.isEmpty { b.append(.text("fx\u{2009}\(k.effects.count)", on == k.effects.count ? "\(on) effect\(on == 1 ? "" : "s")" : "\(k.effects.count) effects, \(on) switched on")) }
         if !k.masks.isEmpty { b.append(.symbol("circle.dashed", "\(k.masks.count) mask\(k.masks.count == 1 ? "" : "s")")) }
