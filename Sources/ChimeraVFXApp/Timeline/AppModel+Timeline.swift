@@ -55,6 +55,15 @@ extension AppModel {
 
     // MARK: Clips
 
+    /// Whether something from the library can go on this kind of clip.
+    func goes(_ i: LibraryItem, on k: Clip) -> Bool {
+        switch i {
+        case .effect(let type, _) where EffectRegistry.shared[type]?.kind == .audio: return k.kind.hasAudio
+        case .motion(let id): return PresetRegistry.shared.motion(id)?.kinds.contains(k.kind) ?? false
+        default: return k.kind.isVisual
+        }
+    }
+
     /// Clips that are linked are selected, moved and cut together.
     func setLinked(_ on: Bool) {
         let ids = selection

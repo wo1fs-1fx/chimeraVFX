@@ -7,6 +7,7 @@ final class RulerView: NSView {
     static let height: CGFloat = 28
     let model: AppModel
     unowned let pane: TimelinePane
+    let spoken = SpokenParts()
     /// What the pointer is over.
     var hover: Spot?
 
@@ -17,6 +18,9 @@ final class RulerView: NSView {
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.ruler)
+        setAccessibilityLabel("Time")
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override var isFlipped: Bool { true }

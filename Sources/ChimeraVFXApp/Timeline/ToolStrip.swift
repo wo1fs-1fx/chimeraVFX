@@ -27,7 +27,7 @@ struct ToolStrip: View {
             adds.padding(.horizontal, 6)
             Spacer(minLength: 8)
             IconButton("point.bottomleft.forward.to.point.topright.scurvepath", "Curve editor (G)", on: model.panels.showCurves) { model.panels.showCurves.toggle() }
-            Segments(Binding(get: { t.rows }, set: { t.rows = $0 }), [(.small, "S"), (.medium, "M"), (.large, "L")], height: 22).help("Height of the lanes").padding(.horizontal, 6)
+            Segments(words: Binding(get: { t.rows }, set: { t.rows = $0 }), [(.small, "S", "Small lanes: just names"), (.medium, "M", "Medium lanes"), (.large, "L", "Large lanes: big pictures, and the sound under them")], height: 22).padding(.horizontal, 6)
             ZoomControl(model: model).padding(.trailing, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -109,7 +109,7 @@ private struct ZoomControl: View {
         let t = model.timeline, z = model.zooms, lo = log2(z.lowerBound), hi = log2(z.upperBound)
         HStack(spacing: 0) {
             IconButton("minus", "Wider (⌘−)", size: 20, glyph: 9.5) { model.zoom(by: 1 / 1.5) }
-            SlideBar(((log2(t.perSecond) - lo) / max(0.01, hi - lo)).clamped(0, 1), in: 0...1) { v, _ in model.zoom(by: exp2(lo + v * (hi - lo)) / t.perSecond) }.frame(width: 104)
+            SlideBar(((log2(t.perSecond) - lo) / max(0.01, hi - lo)).clamped(0, 1), in: 0...1) { v, _ in model.zoom(by: exp2(lo + v * (hi - lo)) / t.perSecond) }.frame(width: 104).accessibilityLabel("Timeline Zoom")
             IconButton("plus", "Closer (⌘+)", size: 20, glyph: 9.5) { model.zoom(by: 1.5) }
             IconButton("arrow.up.left.and.arrow.down.right", "Everything (⇧Z)", glyph: 11.5) { t.fit(0, max(1, model.comp.duration)) }.padding(.leading, 2)
         }
@@ -140,20 +140,26 @@ struct TimeCorner: View {
                     .padding(.horizontal, 6).frame(height: 21)
                     .background(RoundedRectangle(cornerRadius: 5).fill((over ? Theme.hover.faded(0.6) : .clear).ui))
                     .contentShape(Rectangle())
-                    .onTapGesture { text = now; typing = true; DispatchQueue.main.async { focused = true; DispatchQueue.main.async { (NSApp.keyWindow?.firstResponder as? NSText)?.selectAll(nil) } } }
+                    .onTapGesture { type(now) }
                     .onHover { over = $0 }
                     .help("The playhead's time. Click to type another one")
                     .padding(.leading, 6)
-                    .accessibilityLabel("Playhead").accessibilityValue(now)
+                    .accessibilityElement().accessibilityLabel("Time at the Playhead").accessibilityValue(now).accessibilityAddTraits(.isButton).accessibilityAction { type(now) }
             }
         }
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.void.ui).frame(height: 1) }
     }
 
+    private func type(_ now: String) {
+        text = now
+        typing = true
+        DispatchQueue.main.async { focused = true; DispatchQueue.main.async { (NSApp.keyWindow?.firstResponder as? NSText)?.selectAll(nil) } }
+    }
+
     private func go() {
         let c = model.comp, s = text.trimmingCharacters(in: .whitespaces)
         // "+10" and "-10" go on from here, in frames.
-        if let f = s.first, f == "+" || f == "-", let n = Int(s.dropFirst()) { model.player.step(f == "+" ? n : -n) } else if let t = TimeText.read(.string(s), rate: c.rate, length: c.duration) { model.player.seek(t) }
+        if let f = s.first, f == "+" || f == "-", let n = Int(s.dropFirst()) { model.player.step(f == "+" ? n : -n) } else if let t = TimeText.read(.string(s), rate: c.rate, length: c.duration) { model.player.seek(c.clips.isEmpty ? t : min(t, c.duration)) }
         typing = false
     }
 }

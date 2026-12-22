@@ -8,6 +8,7 @@ final class LanesView: NSView {
     let model: AppModel
     unowned let pane: TimelinePane
     let strips = Strips()
+    let spoken = SpokenParts()
     private(set) var picked = PickedKeys()
     /// What the pointer is over.
     var hover: Spot = .none
@@ -35,8 +36,13 @@ final class LanesView: NSView {
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         clipsToBounds = true
         strips.changed = { [weak self] in self?.needsDisplay = true }
+        strips.made.changed = { [weak self] id in if let self, let b = self.scene.blocks[id] { self.setNeedsDisplay(self.rect(b)) } }
+        strips.made.rests = { model.player.playing }
         registerForDraggedTypes([Dragged.type, .fileURL])
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.layoutArea)
+        setAccessibilityLabel("Clips")
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override var isFlipped: Bool { true }

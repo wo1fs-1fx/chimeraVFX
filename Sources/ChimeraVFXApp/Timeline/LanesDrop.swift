@@ -133,9 +133,13 @@ extension LanesView {
         switch i.kind {
         case .clips: aimClips(i, p)
         case .onClip:
-            let id = spot(at: p.p, [.option]).clip.flatMap { scene.blocks[$0] }.flatMap { isLocked($0.clip) ? nil : $0.clip.id }
-            // On one of the selected clips it goes on all of them.
-            targets = id.map { model.selection.contains($0) ? model.selection.map { .clip($0) } : [.clip($0)] } ?? []
+            // On one of the selected clips it goes on all of them that can have it.
+            func takes(_ id: ID) -> Bool {
+                guard let k = scene.blocks[id]?.clip, !isLocked(k), case .items(let l) = i.load, let one = l.first else { return false }
+                return model.goes(one, on: k)
+            }
+            let id = spot(at: p.p, [.option]).clip.flatMap { takes($0) ? $0 : nil }
+            targets = id.map { model.selection.contains($0) ? model.selection.filter(takes).map { .clip($0) } : [.clip($0)] } ?? []
             i.place = id.map { .clip($0) }
         case .transition:
             let e = nearestEdge(p)
