@@ -334,7 +334,7 @@ private final class Tools: @unchecked Sendable {
             e.endEncoding()
             c.commit()
             c.waitUntilCompleted()
-            if let e = c.error { throw LostFrame(e, "finding the subject") }
+            if let l = LostFrame([c], "finding the subject") { throw l }
         }
     }
 

@@ -20,7 +20,7 @@ import VFXCore
         #expect(draw().warnings.contains { $0.contains("“a 2.png”") } && draw(at: 2).message.contains("a 2.png") && names() == ["a 2.png", "a.png"])
         #expect(try Data(contentsOf: u) == Data("mine".utf8))
         // A name for something else was meant for that: “trip.mp4” is the video.
-        #expect(draw("notes.txt").warnings.contains { $0.contains("Nothing was written to “notes.txt”") } && draw("b.heic").message.contains("b.heic.png") && names() == ["a 2.png", "a.png", "b.heic.png"])
+        #expect(draw("trip.mp4").warnings.contains { $0.contains("Nothing was written to “trip.mp4”") } && draw("b.heic").message.contains("b.heic.png") && names() == ["a 2.png", "a.png", "b.heic.png"])
     }
 
     @Test func blackBehindWhatIsNoPicture() throws {

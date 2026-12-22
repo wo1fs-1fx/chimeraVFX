@@ -4,14 +4,25 @@ import os
 import VFXCore
 
 /// The graphics processor gave up on what it was drawing. Mostly another program brought it to a halt: it starts anew then, and what it was doing
-/// for everybody else is thrown away. Nothing is wrong with such a frame, and drawn again it comes out right. The processor doesn't always
-/// know who it was, so a frame that gets the blame is tried again, too.
+/// for everybody else is thrown away. Nothing is wrong with such a frame, and drawn again it comes out right. Whose fault it was can't be told
+/// for sure, so a frame that may be to blame is tried again, too.
 struct LostFrame: Error {
     let why: Error, what: String
-    init(_ why: Error, _ what: String = "this frame") { self.why = why; self.what = what }
+    /// Another program did it, as far as can be told.
+    let isElsewhere: Bool
 
-    /// Another program did it, as far as is known. (The code is the same as for faults of our own.)
-    var isElsewhere: Bool { why.localizedDescription.contains("InnocentVictim") }
+    /// - Parameter ran: how many seconds it had been at work on it.
+    init(_ why: Error, _ what: String = "this frame", ran: Double = 0) {
+        self.why = why; self.what = what
+        // macOS puts most of them down to another program, also when it was this one. Then it had been drawing for long.
+        isElsewhere = why.localizedDescription.contains("InnocentVictim") && ran < 0.05
+    }
+
+    /// What went wrong with something that was sent, once the graphics processor is done with it.
+    init?(_ sent: [MTLCommandBuffer], _ what: String = "this frame") {
+        guard let b = sent.first(where: { $0.error != nil }), let e = b.error else { return nil }
+        self.init(e, what, ran: b.gpuEndTime - b.gpuStartTime)
+    }
 
     /// It has been tried often enough.
     struct GaveUp: LocalizedError, CustomStringConvertible {

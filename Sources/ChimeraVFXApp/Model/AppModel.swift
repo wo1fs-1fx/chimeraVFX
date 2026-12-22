@@ -80,10 +80,12 @@ final class AppModel {
     var keys: Set<KeyRef> = []
     /// What `keyGroups` gave the last time.
     @ObservationIgnored var grouped: (revision: Int, comp: ID, keys: Set<KeyRef>, list: [(prop: PropRef, indexes: [Int])])?
-    var transition: TransitionRef?
+    var transition: TransitionRef? { didSet { if transition != nil { cutIsNew = true } } }
     var marker: ID?
     /// The edge that was clicked or dragged last: “,” and “.” move it on by frames.
-    var edge: ClipEdge?
+    var edge: ClipEdge? { didSet { if edge != nil { cutIsNew = true } } }
+    /// The playhead hasn't gone anywhere since one of these two was taken hold of.
+    @ObservationIgnored var cutIsNew = false
     /// The effect and the mask being worked on, within the lead clip.
     var effect: ID?
     var mask: ID?

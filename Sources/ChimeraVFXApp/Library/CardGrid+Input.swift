@@ -98,8 +98,9 @@ extension CardSheet {
         case "x": if m.parts[now.id] == nil { return false }; m.parts[now.id] = nil
         case "i", "o", "e", "q", "w", "d", "r":
             // A part that is marked waits: the pointer goes to its place on the timeline first, and then the key is pressed.
-            if !state.picked.contains(c.id) { state.pick([c.id], passing: true) }
-            if key == "i" || key == "o" { m.mark(now.id, start: key == "i", at: now.time) } else { return put(key) }
+            let marks = key == "i" || key == "o"
+            if marks || state.together(now.id) == 1 { state.pick([c.id], passing: true) }
+            if marks { m.mark(now.id, start: key == "i", at: now.time) } else { return put(key) }
         default: return false
         }
         return true

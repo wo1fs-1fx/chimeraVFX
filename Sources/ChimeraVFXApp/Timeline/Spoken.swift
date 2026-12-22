@@ -124,7 +124,7 @@ extension LanesView {
                        press: { $0.model.select(transition: r) }, menu: { $0.model.select(transition: r); return TimelineMenus($0.pane).transition(r) }) { v in
                 guard let w = v.window(r) else { return .init() }
                 let from = w.from.flatMap { v.scene.blocks[$0]?.name }.map { " from \($0)" } ?? "", to = w.to.flatMap { v.scene.blocks[$0]?.name }.map { " to \($0)" } ?? ""
-                return .init(name: EffectRegistry.shared[w.transition.type]?.name ?? w.transition.type, value: "\(v.scene.comp.clock(w.end - w.start)) long" + from + to, selected: v.pane.sight.transition == r)
+                return .init(name: v.scene.name(w), value: "\(v.scene.comp.clock(w.end - w.start)) long" + from + to, selected: v.pane.sight.transition == r)
             }
         }
     }

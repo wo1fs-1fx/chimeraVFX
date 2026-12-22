@@ -295,6 +295,41 @@ struct AddingTests {
         #expect(up.comp.clip("a")?.fit == .fit && up.toast?.buttons.count == 2)
     }
 
+    /// Wide videos in an upright frame: the first ones say what can be done about their bars, those that come later follow their example.
+    @Test func newClipsSitLikeTheOthers() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.width = 1080; p.mainComp.height = 1920
+            p.media = [("wide", 1920, 1080), ("other", 1280, 720), ("tall", 1080, 1920), ("thin", 720, 1600)].map { MediaItem(id: $0.0, name: $0.0, kind: .video, path: "/nowhere/\($0.0).mov", duration: 5, width: $0.1, height: $0.2) }
+        }
+        func last() -> Clip? { m.comp.clips.filter { $0.lane == 0 }.max { $0.start < $1.start } }
+        m.place(media: ["tall"], .append)
+        #expect(m.toast == nil)
+        m.place(media: ["wide", "other"], .append)
+        #expect(m.toast?.text == "2 clips have bars above and below." && m.toast?.buttons.map(\.title) == ["Fill the Frame", "Blurred Bars"])
+        m.endToast()
+        // Whoever leaves them isn't asked again.
+        m.place(media: ["wide"], .append)
+        #expect(m.toast == nil && last()?.fit == .fit)
+        m.undo(); m.undo()
+        m.endToast()
+        m.place(media: ["wide"], .append)
+        m.toast?.buttons.first?.run()
+        m.endToast()
+        #expect(last()?.fit == .fill)
+        m.place(media: ["other"], .append)
+        #expect(m.toast == nil && last()?.fit == .fill)
+        // Of another kind.
+        m.place(media: ["thin"], .append)
+        #expect(m.toast?.text == "“thin” has bars at the sides." && last()?.fit == .fit)
+        m.toast?.buttons.last?.run()
+        m.endToast()
+        m.use(.media("thin"), at: .lane(0, m.comp.duration, .append))
+        #expect(m.toast == nil && last()?.blursBars == true && Set(m.comp.clips.flatMap(\.effects).map(\.id)).count == 2)
+        // Above the others a clip is meant to be smaller.
+        m.use(.media("wide"), at: .lane(3, 0, .free))
+        #expect(m.toast == nil && m.clip?.lane == 3 && m.clip?.fit == .fit)
+    }
+
     /// The lines of a ready-made title are typed one by one, whatever clips it is made of.
     @Test func titlesAreTypedLineByLine() throws {
         let m = try ModelBench.open(), desk = Desk(m)
@@ -543,8 +578,11 @@ struct AddingTests {
 
     /// A screenshot dragged in from its thumbnail lies in a folder that is emptied in a moment.
     @Test func temporaryFilesAreKept() async throws {
-        let m = try ModelBench.open(), u = try ModelBench.picture("Shot")
-        try #require(u.path.contains("/var/folders/"))
+        let there = FileManager.default.temporaryDirectory.appendingPathComponent("passing-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: there, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: there) }
+        func passing(_ name: String) throws -> URL { let u = there.appendingPathComponent("\(name).png"); try FileManager.default.moveItem(at: ModelBench.picture(name), to: u); return u }
+        let m = try ModelBench.open(), u = try passing("Shot")
         m.place(files: [u], at: .playhead)
         #expect(await ModelBench.until { m.importing == 0 })
         try FileManager.default.removeItem(at: u)
@@ -552,11 +590,12 @@ struct AddingTests {
         #expect(Places.file(m.project!.media[0], project: m.project!.id) != nil)
         // The same on the start screen, where files make a project.
         m.close()
-        let v = try ModelBench.picture("Trip")
+        let v = try passing("Trip")
         m.start.start(from: [v])
         #expect(await ModelBench.until { m.project != nil })
         try FileManager.default.removeItem(at: v)
         #expect(Places.file(m.project!.media[0], project: m.project!.id) != nil && m.comp.clips.count == 1)
         #expect(try m.store.load(m.project!.id).media.map(\.path) == ["asset:Trip.png"])
+        #expect(m.toast?.text == "“Trip” has bars at the sides.")
     }
 }

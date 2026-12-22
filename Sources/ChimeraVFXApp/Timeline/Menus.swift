@@ -164,9 +164,7 @@ struct TimelineMenus {
             line,
             ActionItem("Range Start Here") { m.setRange(start: .some(t)) },
             ActionItem("Range End Here") { m.setRange(end: .some(t)) },
-            bar("Mark/Range Around Selected Clips"), bar("Mark/Clear Range"),
-            line,
-        ] + clearing + [bar("View/Zoom to Fit")])
+        ] + (m.selection.isEmpty ? [] : [bar("Mark/Range Around Clips")]) + [bar("Mark/Clear Range"), line] + clearing + [bar("View/Zoom to Fit")])
     }
 
     private var clearing: [NSMenuItem] {

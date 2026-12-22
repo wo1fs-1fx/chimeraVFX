@@ -230,6 +230,12 @@ struct Board {
 
     func says(_ i: Int) -> String? { i < said.count ? said[i] : nil }
 
+    /// Nothing but capitals. In a flowing hand nobody can read that: there they are made to begin words.
+    func shouts(_ i: Int) -> Bool {
+        let t = says(i) ?? ""
+        return t.filter(\.isUppercase).count > 2 && !t.contains(where: \.isLowercase)
+    }
+
     /// Sets a text as large as designed if it fits, in up to `lines` lines, or as many as somebody typed. Longer ones get smaller, and
     /// then more lines. Lines come out about equally long, and no word is cut in two.
     func fit(_ text: String?, _ face: Face, _ size: Double, room: Double? = nil, lines most: Int = 1, height: Double? = nil, least: Double = 0.45) -> Copy? {
