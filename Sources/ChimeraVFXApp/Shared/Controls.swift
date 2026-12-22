@@ -72,16 +72,18 @@ struct TextButton: View {
             .padding(.horizontal, low ? 9 : 12)
             .frame(height: height)
             .background(RoundedRectangle(cornerRadius: r).fill(fill.ui))
-            .overlay(RoundedRectangle(cornerRadius: r).strokeBorder((style == .accent ? NSColor.clear : (over ? Theme.edgeHover : Theme.edge)).ui, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: r).strokeBorder((loud ? NSColor.clear : (over && enabled ? Theme.edgeHover : Theme.edge)).ui, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(enabled ? 1 : 0.4)
+        .opacity(enabled ? 1 : (style == .accent ? 0.6 : 0.4))
         .onHover { over = $0 }
     }
 
-    private var ink: NSColor { style == .accent ? Theme.accentInk : (style == .danger ? Theme.bad : Theme.text) }
-    private var fill: NSColor { style == .accent ? (over ? Theme.accentBright : Theme.accent) : (over ? Theme.hover : Theme.raised) }
+    /// The one button that counts, in violet. While it can't be used it is a quiet one like the others: dark letters on faded violet can't be read.
+    private var loud: Bool { style == .accent && enabled }
+    private var ink: NSColor { loud ? Theme.accentInk : (style == .danger ? Theme.bad : Theme.text) }
+    private var fill: NSColor { loud ? (over ? Theme.accentBright : Theme.accent) : (over && enabled ? Theme.hover : Theme.raised) }
 }
 
 /// A row of choices, one of which is on.
