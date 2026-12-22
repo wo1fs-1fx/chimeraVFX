@@ -213,7 +213,7 @@ enum Structure {
                     each.append(made)
                     continue
                 }
-                var k = Clip(id: p.newID("c"), kind: .text, name: Setter.title(t.text), lane: lane, start: start, duration: d)
+                var k = Clip(id: p.newID("c"), kind: .text, name: Clip.title(saying: t.text), lane: lane, start: start, duration: d)
                 k.notes = note
                 k.props["text"] = Prop(.text(t.text))
                 k.props["size"] = Prop(.number((tall ? 66 : 50) * unit))

@@ -168,9 +168,7 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
         let t = f.string, at = view.scene.local(k), c = model.compID, whole = view.scene.e.project
         model.edit(fresh ? "Add Text" : "Edit Text", gesture: gesture) { p in _ = p.edit(c) { c in
             guard let i = c.index(id) else { return }
-            // The clip is called what it says, until someone gives it a name.
-            let was = c.clips[i].prop("text").keyed(at: at, path: false).text
-            if c.clips[i].name == "Text" || c.clips[i].name == TypingHandles.name(was) { c.clips[i].name = TypingHandles.name(t) }
+            c.clips[i].says(t, before: c.clips[i].prop("text").keyed(at: at, path: false).text)
             // Where it says different things one after the other, the one that shows is written, not another one put in.
             if let keys = c.clips[i].props["text"]?.keys, !keys.isEmpty {
                 c.clips[i].props["text"]?.keys[keys.lastIndex { $0.t <= at + .sameTime } ?? 0].v = .text(t)
@@ -178,11 +176,6 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
             self.hang(id, at, in: &c, of: whole)
         } }
         rest()
-    }
-
-    static func name(_ text: String) -> String {
-        let line = text.split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-        return line.isEmpty ? "Text" : (line.count > 40 ? line.prefix(39) + "…" : line)
     }
 
     func textViewDidChangeSelection(_ n: Notification) {

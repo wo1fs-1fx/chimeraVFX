@@ -292,7 +292,7 @@ struct Later<Content: View>: View {
 
 /// The parts of the panel, each with a title that folds it.
 enum Part: String, CaseIterable {
-    case text, style, animator, shape, trim, solid, effects, transform, depth, crop, masks, blending, time, audio, blur
+    case texts, text, style, animator, shape, trim, solid, effects, transform, depth, crop, masks, blending, time, audio, blur
 
     var title: String {
         switch self {
@@ -347,7 +347,7 @@ enum Part: String, CaseIterable {
         case .crop: return ClipProps.crop
         case .blending: return k == .adjustment ? [ClipProps.opacity] : []
         case .audio: return ClipProps.audio
-        case .effects, .masks, .time, .blur: return []
+        case .texts, .effects, .masks, .time, .blur: return []
         }
     }
     /// What every text needs. The rest is for how it is dressed up.
