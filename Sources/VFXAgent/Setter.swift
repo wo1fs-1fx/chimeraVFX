@@ -204,8 +204,8 @@ struct Setter {
         case "parent", "follow", "follows", "attachto":
             if v == .string("") || v.bool == false || v.text?.lowercased() == "none" { return change("parent", k.parent ?? "none", "none") { $0.parent = nil } }
             let up = try Finder(project: p, comp: c, open: call.open, call: call).clip(v)
-            var seen: Clip? = up
-            while let s = seen { if s.id == k.id { throw CommandError(up.id == k.id ? "A clip can't follow itself." : "\(up.label) already follows \(k.label), so \(k.id) can't follow it too.") }; seen = c.clip(s.parent) }
+            var seen: Clip? = up, past: Set<ID> = []
+            while let s = seen, past.insert(s.id).inserted { if s.id == k.id { throw CommandError(up.id == k.id ? "A clip can't follow itself." : "\(up.label) already follows \(k.label), so \(k.id) can't follow it too.") }; seen = c.clip(s.parent) }
             return change("parent", k.parent ?? "none", up.id) { $0.parent = up.id }
         case "link", "linked", "linkedto":
             guard v == .null || v.bool == false || ["", "none", "off", "no"].contains(v.text?.lowercased() ?? "-") else { throw CommandError("“link” can only be \"none\": then \(k.id) no longer moves together with others. group makes one clip out of several.") }

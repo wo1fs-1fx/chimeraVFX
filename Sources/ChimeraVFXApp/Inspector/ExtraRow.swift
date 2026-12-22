@@ -124,7 +124,10 @@ struct ExtraBody: View, Equatable {
     }
 
     private func mattes(_ k: Clip, _ mine: [Clip]) -> [Menus.Item] {
-        let ids = Set(mine.map(\.id)), list = stack.filter { $0.kind.isVisual && $0.kind != .adjustment && !ids.contains($0.id) }
+        let c = desk.model.comp, ids = Set(mine.map(\.id))
+        // One that shows through this clip can't be its matte too: neither could be seen.
+        func loops(_ o: Clip) -> Bool { var x: Clip? = o, n = 0; while let y = x, n < 200 { if ids.contains(y.id) { return true }; x = c.clip(y.matte?.clip); n += 1 }; return false }
+        let list = stack.filter { $0.kind.isVisual && $0.kind != .adjustment && !loops($0) }
         // The ones that play at the same time are the likely ones.
         let near = list.filter { $0.start < k.end && $0.end > k.start }, far = list.filter { !($0.start < k.end && $0.end > k.start) }
         func use(_ o: Clip) -> Menus.Item { item(o, on: o.id == k.matte?.clip) { edit("Matte") { $0.matte = Matte(clip: o.id, kind: $0.matte?.kind ?? .alpha, inverted: $0.matte?.inverted ?? false) } } }
