@@ -126,8 +126,13 @@ private struct ProjectCard: View {
         }
         .onAppear { state.posters.want(project, model.store) }
         .onChange(of: project.modified) { state.posters.want(project, model.store) }
-        .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+        .accessibilityElement(children: renaming ? .contain : .ignore).accessibilityLabel(renaming ? "" : spoken).accessibilityAddTraits(renaming ? [] : (picked ? [.isButton, .isSelected] : .isButton))
         .accessibilityAction { state.open(project.id) }
+    }
+
+    private var spoken: String {
+        let length = project.duration > 0 ? "\(lengthText(project.duration)) long" : "empty"
+        return [project.name, length, "\(project.width) by \(project.height)", Ago.text(project.modified), state.posters.agents[project.id].map { "\($0) worked on it last" }].compactMap { $0 }.joined(separator: ", ")
     }
 
     private var format: String { "\(project.width) × \(project.height)" }
