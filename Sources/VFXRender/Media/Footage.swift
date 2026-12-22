@@ -20,8 +20,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
     private(set) var decoders: [Decoder] = []
     /// Samples that can't be decoded.
     private var broken: Set<Int> = []
-    /// Samples the file calls starting points, but aren't.
-    var falseStarts: Set<Int> = []
+    /// Samples the file calls starting points, but aren't, and samples nothing is made from although the file doesn't say so.
+    var falseStarts: Set<Int> = [], foundSpare: Set<Int> = []
     /// Nothing in it can be decoded, or it was closed.
     private var hopeless = false
     /// Colors as the decoder reports them, for files that don't say.
@@ -197,6 +197,6 @@ final class Footage: FrameOwner, @unchecked Sendable {
 
     func wait(for sample: Int, now: Double) -> Double {
         let p = Int(table.pictures[sample])
-        return decoders.reduce(now - used + 5) { min($0, $1.wait(for: p) + now - $1.used) }
+        return decoders.reduce(now - used + 5) { min($0, $1.asked.contains(p) ? 0 : $1.wait(for: p) + now - $1.used) }
     }
 }
