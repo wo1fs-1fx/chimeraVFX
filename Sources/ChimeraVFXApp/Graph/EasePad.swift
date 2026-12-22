@@ -23,6 +23,7 @@ final class EasePadView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
+        clipsToBounds = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         for (l, size) in [(dot, 7.0), (rider, 8.0)] {
             l.bounds = CGRect(x: 0, y: 0, width: size, height: size)
@@ -57,14 +58,15 @@ final class EasePadView: NSView {
         for s in [shape].compactMap({ $0 }) + others {
             if case .handles(let c) = s { a = min(a, c.y1, c.y2); b = max(b, c.y1, c.y2) } else { let f = s.curve; for n in 0...60 { let v = f(Double(n) / 60); a = min(a, v); b = max(b, v) } }
         }
-        lo = max(-1.5, min(-0.22, a - 0.12)); hi = min(2.5, max(1.22, b + 0.12))
+        let air = bounds.height < 120 ? 0.1 : 0.2
+        lo = max(-1.5, min(-air, a - 0.1)); hi = min(2.5, max(1 + air, b + 0.1))
     }
     /// The square between the two keyframes; to its right the track of the rider.
-    private var area: NSRect { NSRect(x: 12, y: 6, width: bounds.width - 34, height: bounds.height - 12) }
+    private var area: NSRect { NSRect(x: 11, y: 5, width: bounds.width - 32, height: bounds.height - 10) }
     private func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: area.minX + x * area.width, y: area.maxY - (y - lo) / (hi - lo) * area.height) }
     private func knob(_ out: Bool) -> CGPoint? { if case .handles(let c)? = shape { return out ? at(c.x1, c.y1) : at(c.x2, c.y2) }; return nil }
 
-    override func layout() { super.layout(); needsDisplay = true; if shape != nil, over { run(once: false) } }
+    override func layout() { super.layout(); if held == nil { aim() }; needsDisplay = true; if shape != nil, over { run(once: false) } }
 
     // MARK: Drawing
 

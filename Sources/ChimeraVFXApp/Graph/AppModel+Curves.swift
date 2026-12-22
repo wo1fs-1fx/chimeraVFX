@@ -72,14 +72,6 @@ extension AppModel {
         change(r, on ? "Separate X and Y" : "Join X and Y") { $0.setSplit(on) }
     }
 
-    func copyEase(_ m: CurveState.Move?) {
-        guard let m, let k = comp.clip(m.prop.clip) else { return }
-        let e = EaseShape(k.prop(m.prop), m.index, path: k.followsPath(m.prop)), b = AppModel.clipboard
-        b.clearContents()
-        b.setString(e.text, forType: .string)
-        say("Copied the ease: \(e.curve.name)")
-    }
-
     /// The ease on the pasteboard: one copied here, or a "cubic-bezier(…)" from anywhere.
     var copiedEase: EaseCurve? {
         guard let s = AppModel.clipboard.string(forType: .string), s.count < 80 else { return nil }
