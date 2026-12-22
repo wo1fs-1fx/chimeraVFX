@@ -67,7 +67,7 @@ extension GenerateEffects {
     static let codeRain = EffectDef(
         "codeRain", "Code Rain", .generate, kind: .generator,
         about: "Columns of glowing characters that rain down, bright at the tip and fading behind, for hacker scenes, computer worlds and tech titles.",
-        tags: ["hacker", "digital", "computer", "falling letters", "cyber", "data", "terminal", "glyphs", "green", "overlay", "retro", "matrix"],
+        tags: ["matrix", "hacker", "digital", "computer", "falling letters", "cyber", "data", "terminal", "glyphs", "green", "overlay", "retro"],
         params: [
             .percent("amount", "Amount", 75, 0...100, "How many columns are raining"),
             .px("size", "Letter Size", 28, 8...200, "How large the letters are", slider: 12...80),

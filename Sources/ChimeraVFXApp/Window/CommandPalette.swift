@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Observation
 import SwiftUI
 import VFXCore
@@ -36,9 +37,15 @@ final class CommandList {
 
     @ObservationIgnored private var entries: [Entry] = []
     @ObservationIgnored private var texts: [Matcher.Text] = []
-    /// The library doesn't change while the app runs, or only by a look or an effect now and then.
+    /// The library changes only now and then: when somebody saves a look, or an agent writes an effect.
     @ObservationIgnored private var library: (count: Int, entries: [Entry], texts: [Matcher.Text]) = (-1, [], [])
+    @ObservationIgnored private var ear: AnyCancellable?
     @ObservationIgnored private var recent = Saved.list("paletteRecent")
+
+    init() {
+        let c = NotificationCenter.default
+        ear = c.publisher(for: EffectRegistry.changed).merge(with: c.publisher(for: LookStore.changed)).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.library.count = -1 }
+    }
 
     /// Reads what there is to find. Called when the palette opens.
     func open() {
@@ -107,7 +114,7 @@ final class CommandList {
     }
     private static let symbols = ["chimeraVFX": "gearshape", "File": "doc", "Edit": "pencil", "Clip": "film", "Animate": "diamond", "Insert": "plus", "Mark": "bookmark", "View": "eye", "Window": "macwindow", "Help": "questionmark.circle"]
 
-    /// Everything in the library, read anew when there is more or less of it than before.
+    /// Everything in the library, read anew when something in it has changed. (Looks made in other programs only show in how many there are.)
     private func things() -> (entries: [Entry], texts: [Matcher.Text]) {
         if library.count != CommandList.count {
             let made = read()
@@ -397,7 +404,8 @@ private struct PaletteList: View {
         static let row: CGFloat = 36, edge: CGFloat = 6
         private static let fade: CGFloat = 26
         private let palette: CommandList
-        private var round = -1, picked = -1
+        /// What it shows, kept apart from the palette: a view that reads a model while it draws is drawn twice for every change on newer systems.
+        private var hits: [CommandList.Hit] = [], round = -1, picked = -1
         /// How far it is scrolled down.
         private var offset: CGFloat = 0
         private var pressed: Int?
@@ -411,7 +419,7 @@ private struct PaletteList: View {
         override var isFlipped: Bool { true }
 
         func show() {
-            if palette.round != round { round = palette.round; offset = 0; titles = [:]; pressed = nil }
+            if palette.round != round { round = palette.round; hits = palette.hits; offset = 0; titles = [:]; pressed = nil }
             // What is picked shows with a bit of its neighbor, clear of where the list fades out.
             if palette.picked != picked {
                 picked = palette.picked
@@ -421,7 +429,7 @@ private struct PaletteList: View {
             changed()
         }
         private func changed() { offset = Ink.snap(max(0, min(most, offset))); parts = []; needsDisplay = true }
-        private var most: CGFloat { max(0, CGFloat(palette.hits.count) * Board.row + 2 * Board.edge - bounds.height) }
+        private var most: CGFloat { max(0, CGFloat(hits.count) * Board.row + 2 * Board.edge - bounds.height) }
         private func place(_ i: Int) -> CGRect { CGRect(x: Board.edge, y: Board.edge + CGFloat(i) * Board.row - offset, width: bounds.width - 2 * Board.edge, height: Board.row) }
 
         override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); changed() }
@@ -430,12 +438,12 @@ private struct PaletteList: View {
 
         override func draw(_ dirty: NSRect) {
             guard let c = NSGraphicsContext.current?.cgContext else { return }
-            for i in palette.hits.indices where place(i).intersects(bounds) { draw(palette.hits[i], i, place(i), c) }
+            for i in hits.indices where place(i).intersects(bounds) { draw(hits[i], i, place(i), c) }
             if offset < most - 1 { NSGradient(starting: Theme.panel.faded(0), ending: Theme.panel)?.draw(in: CGRect(x: 0, y: bounds.height - Board.fade, width: bounds.width, height: Board.fade), angle: 90) }
         }
 
         private func draw(_ h: CommandList.Hit, _ i: Int, _ r: CGRect, _ c: CGContext) {
-            let e = h.entry, on = i == palette.picked, able = e.needs == nil, quiet = on ? Theme.text2 : Theme.text3
+            let e = h.entry, on = i == picked, able = e.needs == nil, quiet = on ? Theme.text2 : Theme.text3
             let base = Ink.snap(r.midY + (Board.plain.ascender + Board.plain.descender) / 2)
             if on {
                 (able ? Theme.wash : Theme.hover.faded(0.5)).setFill()
@@ -493,7 +501,7 @@ private struct PaletteList: View {
 
         private func row(_ e: NSEvent) -> Int? {
             let p = convert(e.locationInWindow, from: nil), i = Int(((p.y + offset - Board.edge) / Board.row).rounded(.down))
-            return bounds.contains(p) && palette.hits.indices.contains(i) ? i : nil
+            return bounds.contains(p) && hits.indices.contains(i) ? i : nil
         }
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
@@ -516,12 +524,12 @@ private struct PaletteList: View {
 
         override func accessibilityChildren() -> [Any]? {
             if parts.isEmpty {
-                parts = palette.hits.indices.map { i in
+                parts = hits.indices.map { i in
                     let p = Part(), r = place(i)
                     p.setAccessibilityRole(.button)
-                    p.setAccessibilityLabel(Board.spoken(palette.hits[i].entry))
-                    p.setAccessibilitySelected(i == palette.picked)
-                    p.setAccessibilityEnabled(palette.hits[i].entry.needs == nil)
+                    p.setAccessibilityLabel(Board.spoken(hits[i].entry))
+                    p.setAccessibilitySelected(i == picked)
+                    p.setAccessibilityEnabled(hits[i].entry.needs == nil)
                     p.setAccessibilityParent(self)
                     // (Counted from the bottom, whatever the view does.)
                     p.setAccessibilityFrameInParentSpace(CGRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height))

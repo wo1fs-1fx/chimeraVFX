@@ -5,7 +5,7 @@ extension RetroEffects {
     static let camcorder = EffectDef(
         "camcorder", "Camcorder", .retro,
         about: "A family camcorder of the nineties: hard sharpened edges, cool whites, glowing highlights and the viewfinder's date, time, REC and battery.",
-        tags: ["home video", "date stamp", "timestamp", "rec", "viewfinder", "90s", "2000s", "tape", "video", "party", "found footage", "old", "skate video", "footage", "home movie", "vhs", "backrooms", "liminal", "birthday", "1990s"],
+        tags: ["home video", "date stamp", "timestamp", "rec", "viewfinder", "90s", "2000s", "tape", "video", "party", "found footage", "old", "skate video", "footage", "home movie", "vhs", "backrooms", "liminal", "birthday", "1990s", "recording"],
         params: [
             .percent("strength", "Video Look", 70, 0...100, "Low detail, bleeding color and lifted blacks of a small video camera"),
             .percent("sharpen", "Hard Edges", 60, 0...200, "The dark and bright rims of electronic sharpening"),
@@ -92,7 +92,7 @@ extension RetroEffects {
     static let broadcast80s = EffectDef(
         "broadcast80s", "Eighties Broadcast", .retro,
         about: "The dreamy picture of old studio tube cameras: soft detail, glowing highlights with sparkling stars, and comet tails behind everything bright that moves.",
-        tags: ["tv", "music video", "studio", "tube", "comet tail", "glow", "soft", "star filter", "80s", "disco", "stage", "80s intro", "intro", "vaseline lens", "aerobics", "dreamy", "retro", "trailing lights"],
+        tags: ["tv", "music video", "studio", "tube", "comet tail", "glow", "soft", "star filter", "80s", "disco", "stage", "80s intro", "intro", "vaseline lens", "aerobics", "dreamy", "retro", "trailing lights", "1980s"],
         params: [
             .percent("strength", "Tube Look", 65, 0...100, "Soft, slightly smeared picture in pastel colors"),
             .percent("glow", "Highlight Glow", 60, 0...200, "Soft light around everything bright"),
@@ -153,7 +153,7 @@ extension RetroEffects {
     static let badReception = EffectDef(
         "badReception", "Bad Reception", .retro,
         about: "A television with a poor aerial: snow, ghosts, torn lines, waves of interference, a rolling picture and color that comes and goes.",
-        tags: ["tv", "signal", "antenna", "aerial", "interference", "ghosting", "snow", "analog", "vertical hold", "lost signal", "television", "horror", "rolling picture", "static noise", "lost picture"],
+        tags: ["tv", "signal", "antenna", "aerial", "interference", "ghosting", "snow", "analog", "vertical hold", "lost signal", "television", "horror", "scary", "creepy", "rolling picture", "static noise", "lost picture", "broken tv", "bad tv"],
         params: [
             .percent("amount", "Bad Signal", 50, 0...100, "How weak the signal is. At 100 there is hardly more than snow"),
             .percent("snow", "Snow", 60, 0...100, "White and black specks from an empty channel"),

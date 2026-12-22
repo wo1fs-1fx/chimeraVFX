@@ -23,6 +23,7 @@ extension TimeEffects {
             let gap = max(1 / fps, (p["window"] / 8 * fps).rounded() / fps)
             return [-4, -3, -2, -1, 1, 2, 3, 4].map { Double($0) * gap }
         },
+        stage: .flickering, showcase: ["window": 0.8],
         shader: TimeEffects.moments + """
         // How much light a spot has now, compared with all nine moments, as a power of two. Where something moves by, single moments stand out: the middle ones are counted.
         static float4 lack(FX fx, float2 at, float r) {

@@ -12,6 +12,29 @@ struct Label10: View {
     var body: some View { Text(text.uppercased()).font(Theme.font(10, 600).ui).tracking(0.9).foregroundStyle(color.ui).lineLimit(1) }
 }
 
+private struct TabStopsKey: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    /// Whether our buttons are stops for the Tab key, for people who have the system move it through everything. A panel that scrolls hundreds of
+    /// them says no: SwiftUI works out the order of the whole window again for every one that comes into view.
+    var tabStops: Bool { get { self[TabStopsKey.self] } set { self[TabStopsKey.self] = newValue } }
+}
+
+/// A button that is all label, as SwiftUI's plain ones.
+struct OwnButton: PrimitiveButtonStyle {
+    private struct Face: View {
+        let button: Configuration
+        @State private var down = false
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.tabStops) private var stops
+        var body: some View {
+            if stops || !enabled { Button(button).buttonStyle(.plain) } else {
+                button.label.opacity(down ? 0.75 : 1)._onButtonGesture(pressing: { down = $0 }, perform: { button.trigger() })
+            }
+        }
+    }
+    func makeBody(configuration: Configuration) -> some View { Face(button: configuration) }
+}
+
 /// A square button with a symbol: quiet until the pointer is over it, lit when `on`.
 struct IconButton: View {
     let symbol: String
@@ -37,7 +60,7 @@ struct IconButton: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill((on ? Theme.wash : (over ? Theme.hover.faded(0.7) : .clear)).ui))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .ownButton()
         .opacity(enabled ? 1 : 0.35)
         .onHover { over = $0 }
         .help(help)
@@ -76,7 +99,7 @@ struct TextButton: View {
             .contentShape(Rectangle())
         }
         // (SwiftUI dims a button that can't be pressed by itself.)
-        .buttonStyle(.plain)
+        .ownButton()
         .opacity(enabled || style != .accent ? 1 : 0.7)
         .onHover { over = $0 }
     }
@@ -122,7 +145,7 @@ struct Segments<T: Hashable>: View {
                     .background(RoundedRectangle(cornerRadius: 5).fill((on ? Theme.accentDeep.faded(0.45) : .clear).ui))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .ownButton()
                 .help(it.help)
                 .accessibilityLabel([name, it.help.isEmpty ? (it.title ?? "") : it.help].filter { !$0.isEmpty }.joined(separator: ": ")).accessibilityAddTraits(on ? .isSelected : [])
             }
@@ -148,6 +171,7 @@ extension View {
     func well(_ focused: Bool = false, radius: CGFloat = 7) -> some View { modifier(Well(focused: focused, radius: radius)) }
     /// A menu's label drawn by us, without the system's button around it.
     func plainMenu() -> some View { menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden) }
+    func ownButton() -> some View { buttonStyle(OwnButton()) }
 }
 
 struct SearchField: View {
@@ -164,7 +188,7 @@ struct SearchField: View {
                 .textFieldStyle(.plain).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($focused)
                 .onExitCommand { if text.isEmpty { focused = false } else { text = "" } }
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.text3.ui) }.buttonStyle(.plain).accessibilityLabel("Clear")
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.text3.ui) }.ownButton().accessibilityLabel("Clear")
             }
         }
         .padding(.horizontal, 8).frame(height: 26)
@@ -192,7 +216,7 @@ struct Chip: View {
         .background(Capsule().fill((on ? Theme.accentDeep.faded(0.45) : Theme.raised).ui))
         .overlay(Capsule().strokeBorder((on ? Theme.accent.faded(0.5) : Theme.edge).ui, lineWidth: 0.8))
         .contentShape(Capsule())
-        if let action { Button(action: action) { label }.buttonStyle(.plain).onHover { over = $0 }.accessibilityAddTraits(on ? .isSelected : []) } else { label }
+        if let action { Button(action: action) { label }.ownButton().onHover { over = $0 }.accessibilityAddTraits(on ? .isSelected : []) } else { label }
     }
 }
 

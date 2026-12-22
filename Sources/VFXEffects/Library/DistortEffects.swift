@@ -613,6 +613,7 @@ enum DistortEffects {
         assets: [.blueNoise],
         animated: true,
         margin: { $0["amount"] / 100 * ($0["move"] * 1.2 + $0["turn"] * 16 + $0["zoom"] * 6) },
+        showcase: ["move": 80, "turn": 4, "speed": 6, "blur": 130],
         shader: stagger + """
         static float4 stop_(float i, float seed) { return float4(hash22(float2(i, seed)), hash22(float2(i + 0.5, seed + 9.7))) * 2.0 - 1.0; }
         // A smooth way through random stops, one per unit of time: x, y, turn and zoom.
@@ -854,6 +855,7 @@ enum DistortEffects {
         ],
         assets: [.blueNoise],
         animated: true,
+        showcase: ["x": 58, "y": 32],
         shader: bends + stagger + """
         float4 effect(FX fx, P p) {
           float2 go = float2(cos(p.angle), sin(p.angle)) * p.speed, uv = fx.uv - float2(p.x, p.y) - go * fx.time, smear = go / fx.fps * 0.5 * p.blur;

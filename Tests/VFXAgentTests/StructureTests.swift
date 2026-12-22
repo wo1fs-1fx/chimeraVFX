@@ -7,6 +7,17 @@ import VFXRender
 
 /// Markers, captions, jump cuts, montages: the shape of the whole video.
 @Lane2 struct StructureTests {
+    /// The same limits however the size is written.
+    @Test func framesHaveLimits() throws {
+        let b = try Bench.colors()
+        for size in ["99999x99999", "1e30x1e30", "1920x9000"] {
+            for op in [["op": "create_project", "name": "Big"], ["op": "set_project"]] as [[String: JSON]] { b.no(.object(op.merging(["format": .string(size)]) { $1 }), "16 to 8192") }
+        }
+        for w in [1e30, 8] { b.no(["op": "set_project", "width": .number(w)], "16 to 8192") }
+        let r = b.ok(["op": "set_project", "format": "1281x721"]), c = try b.comp
+        #expect(c.width == 1282 && c.height == 722 && r.warnings.contains { $0.contains("even") })
+    }
+
     @Test func markers() throws {
         let b = try Bench.colors()
         b.ok(["op": "add_markers", "at": "4, 0:08", "name": "Chorus", "color": "red"])
@@ -151,7 +162,6 @@ import VFXRender
         let v = try Bench.trip()
         v.ok(["op": "add_clip", "media": .string(Material.voice.path), "lane": -1])
         let r = v.run(["op": "remove_silence", "clip": "all", "padding": 0.1])
-        if r.message.contains("not built yet") { return }
         #expect(r.ok && r.message.contains("Cut 4 pauses out"), "\(r.message)")
         let end = try v.comp.duration
         #expect(abs(end - 4.7) < 0.25, "\(end)")

@@ -19,19 +19,19 @@ struct ExpressionLine: View {
         let code = draft ?? r.code ?? "", outcome = desk.outcome(of: code, r.ref, spec)
         let result = (try? outcome?.get()).map { "= " + spec.brief($0) }, beside = result.map { fits(code, $0) } ?? true
         VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .top, spacing: 5) {
-                TextBox(text: code, prompt: "wiggle(2, 30)", code: true, handle: handle, focus: { typing = $0 }) { s, done in
+            HStack(alignment: .top, spacing: 0) {
+                TextBox(text: code, prompt: "wiggle(2, 30)", code: true, inset: NSSize(width: 7, height: 4), handle: handle, focus: { typing = $0 }) { s, done in
                     draft = done ? nil : s
                     guard done else { return }
                     // Left empty, it goes away. Not under a click on its own button, though.
                     if s.isEmpty, !choosing { desk.expressions.remove(r.ref) }
                     if s != r.code ?? "" { desk.model.setExpression(r.ref, s) }
                 }
-                .padding(.vertical, 4)
-                if let result, beside { answer(result).fixedSize().padding(.top, 4) }
+                if let result, beside { answer(result).fixedSize().padding(.top, 4).padding(.trailing, 5) }
                 MenuButton("function", "Useful expressions", size: 20, glyph: 11) { desk.recipes(r.ref, spec) }.onHover { choosing = $0 }.padding(.top, 1)
             }
-            .padding(.leading, 7).padding(.trailing, 2)
+            .environment(\.controlName, "Expression of \(spec.name)")
+            .padding(.trailing, 2)
             .well(typing, radius: 5)
             .opacity(enabled ? 1 : 0.55)
             if let result, !beside { answer(result) }

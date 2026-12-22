@@ -23,6 +23,7 @@ enum BlurDetail {
         ],
         passes: [.blur(scale: 0.5) { $0["size"] }, .run("squares", scale: 0.5), .blur(scale: 0.5) { $0["size"] }, .run("fit", scale: 0.5), .blur(scale: 0.5) { $0["size"] },
                  .run("tones", scale: 0.25), .blur(scale: 0.25) { $0["size"] * 8 }, .run("effect")],
+        stage: .face, showcase: ["amount": 100, "size": 24, "even": 85, "texture": 15, "range": 65],
         shader: """
         // How much a color looks like skin: close to the chosen tone in hue and color strength, and not much darker (hair often has the same hue).
         static float skin(P p, float3 v) {
@@ -72,6 +73,7 @@ enum BlurDetail {
             EffectPreset("Color Only", ["amount": 0, "color": 80]),
         ],
         passes: [.blur { $0["size"] * 1.5 }, .run("tint", scale: 0.5), .run("effect")],
+        stage: .noisy, showcase: ["amount": 75, "color": 90, "size": 3],
         shader: """
         // Neighbors are averaged when they look alike in a slightly blurred copy, where the noise can't fool the comparison.
         static float3 ycc(float3 c) { return float3(dot(c, float3(0.25, 0.5, 0.25)), c.r - c.b, c.g - 0.5 * (c.r + c.b)); }
@@ -117,7 +119,7 @@ enum BlurDetail {
             EffectPreset("Cheap Camcorder", ["amount": 260, "radius": 3.5, "halo": 100]),
         ],
         passes: [.blur { $0["radius"] }, .run("effect")],
-        showcase: ["amount": 260, "radius": 3.5],
+        stage: .close, showcase: ["amount": 260, "radius": 3.5],
         shader: """
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 v = plain(c); float y = luma(v), d = y - luma(plain(fx.prev()));

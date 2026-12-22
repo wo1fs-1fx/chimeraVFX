@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import VFXAgent
@@ -24,6 +25,32 @@ struct ShellTests {
         // The letters that light up are counted in letters, whatever they take in bytes.
         #expect(Matcher.marks(Matcher.words("ren"), "Rename…") == [0, 1, 2])
         #expect(Matcher.marks(Matcher.words("lig"), "Café Lights") == [5, 6, 7])
+    }
+
+    @Test func thePaletteFindsWhatIsThere() async throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1) { $0.name = "Lighthouse" }, .plain("b", 1, 2) { $0.name = "Harbor" }] }
+        let p = m.palette, all = EffectRegistry.shared
+        func titles(_ q: String) -> [String] { p.query = q; return p.hits.map(\.entry.title) }
+        defer { all.retire("shellTest") }
+
+        p.open()
+        #expect(titles("lightho").first == "Lighthouse")
+        #expect(titles("gaussian").first == "Gaussian Blur")
+        p.run()
+        #expect(await ModelBench.until { p.query == "gaussian" && m.panels.over == nil })
+        // A clip that is chosen is selected, and the playhead goes there.
+        _ = titles("harbor")
+        p.run()
+        #expect(await ModelBench.until { m.selection == ["b"] && abs(m.player.time - 1) < 0.001 })
+        #expect(titles("0.5 s").first?.hasPrefix("Go to") ?? false)
+
+        // Effects come and get other names while the app runs. (Two steps, because their number stays the same with the second.)
+        for name in ["Zyxomatic", "Quuxerator"] {
+            all.register([EffectDef("shellTest", name, .light, about: "For a test", params: [], shader: "// \(name)")])
+            #expect(await ModelBench.until { p.open(); return titles(name) == [name] }, "\(name) should be found")
+        }
+        #expect(titles("zyxomatic").isEmpty)
     }
 
     @Test func filesMakeAProjectThatFitsThem() {
@@ -63,6 +90,29 @@ struct ShellTests {
         #expect(q.freeName(folder.appendingPathComponent("Trip.mp4")).lastPathComponent == "Trip 3.mp4")
         #expect(q.freeName(folder.appendingPathComponent("Frames")).lastPathComponent == "Frames 2")
         #expect(q.freeName(folder.appendingPathComponent("New.mp4")).lastPathComponent == "New.mp4")
+    }
+
+    @Test func exportsGetNamesThatCanBeFound() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1)] }
+        let f = ExportForm(try #require(m.project), m.comp, m.exports), end = f.ending
+        func file(_ n: String) -> String { f.name = n; return f.file.lastPathComponent }
+        #expect(file(" a/b:c ") == "a-b-c\(end)" && file("Trip\(end.uppercased())") == "Trip\(end)")
+        // A dot in front would hide it, and names can't be endless.
+        #expect(file("..trip") == "trip\(end)" && file(String(repeating: "ü", count: 300)).count > 60)
+        try FileManager.default.createDirectory(at: f.folder, withIntermediateDirectories: true)
+        try Data().write(to: f.file)
+        for n in ["", "  ", "..."] { f.name = n; #expect(!f.canExport) }
+    }
+
+    @Test func theHistoryLeadsBackAndForth() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1)] }
+        for (i, n) in ["Rename Clip", "Added Glow to “Lamp”. It is strongest at 0:13."].enumerated() { m.editComp(n) { $0.clips[0].name = "\(i)" } }
+        m.travel(2)
+        #expect(m.comp.clips[0].name == "A" && m.toast?.text == "Back to how it was opened")
+        m.travel(-1)
+        #expect(m.comp.clips[0].name == "0" && m.toast?.text == "Now at “Rename Clip”")
+        m.travel(-1)
+        #expect(m.comp.clips[0].name == "1" && m.toast?.text == "Now at: Added Glow to “Lamp”")
     }
 
     @Test func exportsOfAgentsShowInTheApp() async throws {

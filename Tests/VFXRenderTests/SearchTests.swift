@@ -1,0 +1,39 @@
+import Testing
+import VFXCore
+import VFXEffects
+
+/// The search of the library, for people and agents alike.
+@Suite struct SearchTests {
+    init() { EffectLibrary.install() }
+
+    /// What people type, and what has to be among the first three.
+    @Test func everydayWordsFindTheRightEffect() {
+        let cases: [(String, String)] = [
+            ("foggy video", "haze"), ("posterized", "posterize"), ("a street poster", "streetPoster"), ("speed up", "velocity"), ("speed ramp", "velocity"), ("x-ray", "invert"), ("neon outline", "neonEdges"), ("censor", "censor"), ("blur face", "censor"),
+            ("motion blur", "realMotionBlur"), ("match colors", "colorMatch"), ("remove flicker", "deflicker"), ("remove noise", "reduceNoise"), ("old tv", "crt"), ("old film scratches", "dustScratches"), ("vhs", "vhs"),
+            ("make it look like an old video tape", "vhs"), ("glitchy", "digitalGlitch"), ("grainy", "filmGrain"), ("grungy", "grunge"), ("blurry background", "backgroundBlur"), ("oil painting", "oilPaint"), ("water color", "watercolor"),
+            ("chroma key", "greenScreen"), ("black and white", "blackWhite"), ("rounded corners", "roundCorners"), ("fade to black", "dipToColor"), ("film burn", "filmBurn"), ("fish eye", "fisheye"), ("fisheye", "fisheye"), ("tilt shift", "tiltShift"),
+            ("lens flare", "lensFlare"), ("teal and orange", "tealOrange"), ("night vision", "nightVision"), ("security camera", "securityCam"), ("polaroid", "instantPhoto"), ("sketch", "pencilSketch"), ("comic book", "comicBook"),
+            ("rgb split", "rgbSplit"), ("ascii", "textArt"), ("earthquake", "shake"), ("old movie", "oldFilm"), ("glowing", "glow"), ("stop motion", "stopMotion"), ("super 8", "homeMovie"), ("reverb", "reverb"), ("robot voice", "robot"),
+        ]
+        for (words, id) in cases {
+            let found = EffectRegistry.shared.search(words).prefix(3).map(\.id)
+            #expect(found.contains(id), "\(words): \(found)")
+        }
+        #expect(EffectRegistry.shared.search("the effect").count > 0 && EffectRegistry.shared.search("qqqq").isEmpty)
+    }
+
+    @Test func wordsAreUnderstoodHoweverTheyAreWritten() {
+        func score(_ q: String, _ t: SearchText) -> Int { t.fit(SearchWords(q)).score }
+        let film = SearchText("Old Film", tags: ["black & white", "8-bit"], about: "During the first years of cinema", groups: ["Film & Tape"])
+        #expect(score("oldfilm", film) > 0 && score("OLD-film!", film) == score("old film", film))
+        #expect(score("black and white", film) >= 10 && score("8 bit", film) == score("8-bit", film) && score("8bit", film) >= 10)
+        #expect(score("film and tape", film) > score("film", film))
+        // Words begin with what is typed; it isn't found in the middle of others.
+        #expect(score("cine", film) > 0 && score("ring", film) == 0)
+        // Filler counts only when there is nothing else.
+        #expect(SearchWords("make it look like the video").list == ["make", "it", "look", "like", "the", "video"] && SearchWords("make it foggy").list == ["foggy"] && SearchWords(" ,! ").isEmpty)
+        #expect(score("foggy", SearchText("Fog")) > 0 && score("noisy", SearchText("Noise")) > 0 && score("flickering", SearchText("Flicker")) > 0)
+        #expect(SearchText("Fog").fit(SearchWords("thick fog")).found == 1)
+    }
+}

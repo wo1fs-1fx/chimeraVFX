@@ -86,6 +86,8 @@ final class StartState {
         let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: f, eventMask: [.write, .rename, .delete], queue: .main)
         s.setEventHandler { [weak self] in MainActor.assumeIsolated {
             guard let self else { return }
+            // The folder itself went away: from now on the one that takes its place counts.
+            if !s.data.isDisjoint(with: [.rename, .delete]) { s.cancel(); self.watch = nil }
             self.pending?.cancel()
             let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.changed() } }
             self.pending = w
@@ -97,6 +99,7 @@ final class StartState {
     }
 
     private func changed() {
+        if watch == nil { follow() }
         guard let m = model, let p = m.project else { return reload() }
         // Unsaved work finds out by itself when it is saved.
         guard !m.unsaved, m.store.changedByOthers(p.id) else { return }
@@ -219,8 +222,9 @@ final class StartState {
         if p.runModal() == .OK { start(from: p.urls) }
     }
 
-    /// Makes a project that fits the first video (size, frame rate, name) with the files on its timeline.
-    func start(from urls: [URL]) {
+    /// Makes a project that fits the first video (size, frame rate, name) with the files on its timeline. Files that were `converted` for it
+    /// lie in a folder that isn't needed any more when the project has its own copies.
+    func start(from urls: [URL], converted: Bool = false) {
         guard !urls.isEmpty, looking == 0 else { return }
         looking = urls.count
         let lines = lines, fps = fps, own = size(format), still = Saved.number("pictureLength", 4)
@@ -243,12 +247,13 @@ final class StartState {
                         for i in p.media.indices { p.media[i].path = Places.path(try AppModel.kept(URL(fileURLWithPath: p.media[i].path), in: p.id), project: p.id) }
                         try m.store.save(p)
                     }
+                    if converted, p.media.allSatisfy({ $0.path.hasPrefix("asset:") }) { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
                     m.open(p)
                 }
                 if let f = problems.first { m.say(problems.count == 1 ? f : "\(f) (and \(problems.count - 1) more)", bad: true) }
                 // What has to be converted joins the others later. Alone, it makes the project when it is ready.
                 if foreign.isEmpty { return }
-                if new == nil { m.offerToConvert(foreign) { [weak self] in self?.start(from: $0) } } else { m.place(files: foreign, at: .playhead) }
+                if new == nil { m.offerToConvert(foreign) { [weak self] in self?.start(from: $0, converted: true) } } else { m.place(files: foreign, at: .playhead) }
             } }
         }
     }

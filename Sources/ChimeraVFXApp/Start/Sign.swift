@@ -102,6 +102,7 @@ struct AgentNode: View {
     var pitch: CGFloat = 5
     /// When something last happened.
     var last: Date?
+    @SwiftUI.State private var flickers = false
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 20, paused: !flickers)) { t in
@@ -120,9 +121,13 @@ struct AgentNode: View {
             }
         }
         .padding(-pitch * 1.5).frame(width: pitch * 3, height: pitch * 3).accessibilityHidden(true)
+        // Only for a moment: the view wouldn't stop being drawn by itself.
+        .task(id: last) {
+            let left = 0.9 - (last.map { Date().timeIntervalSince($0) } ?? 1)
+            flickers = left > 0
+            if left > 0 { try? await Task.sleep(for: .seconds(left)); if !Task.isCancelled { flickers = false } }
+        }
     }
-
-    private var flickers: Bool { last.map { Date().timeIntervalSince($0) < 0.9 } ?? false }
 }
 
 /// The dot matrix behind the start screen's title. It is made of still pictures that the system moves over one another, so the slow

@@ -27,6 +27,8 @@ final class CurveGraph: NSView {
         func up(_ v: Double) -> Double { fit.up(v) }
         func down(_ g: Double) -> Double { fit.down(g) }
         func with(_ t: CurveTrack) -> Line { var l = self; l.track = t; return l }
+        /// The dimensions of a keyframe that a click on this line means. The speed along a path stands for all of them.
+        func own(_ speed: Bool) -> Set<Int> { speed && track.path ? Set(0..<track.dims) : Set(dims) }
     }
 
     /// The bar with the times.
@@ -49,6 +51,7 @@ final class CurveGraph: NSView {
     var note: Tag?
     var edgeTimer: Timer?
     var scrollAxis: NSUserInterfaceLayoutOrientation?
+    let spoken = HeardParts()
 
     /// A thin line that shows what a drag has snapped to.
     struct GuideLine { var time: Double?; var value: Double? }
@@ -80,7 +83,6 @@ final class CurveGraph: NSView {
         for l in [playhead, head] { l.zPosition = 10; layer?.addSublayer(l) }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Curves")
         watchers = [
             Watcher { [weak self] in Meter.measure("curves refresh") { self?.refresh() } },
             Watcher { [weak self] in self?.placePlayhead() },
@@ -124,7 +126,11 @@ final class CurveGraph: NSView {
         rate = c.rate
         markers = c.markers
         state.cache.keep(Set(refs))
-        chosen = Dictionary(model.keyGroups.map { ($0.prop, Set($0.indexes)) }, uniquingKeysWith: { a, _ in a })
+        let picked = Dictionary(model.keyGroups.map { ($0.prop, Set($0.indexes)) }, uniquingKeysWith: { a, _ in a })
+        if picked != chosen {
+            chosen = picked
+            if gesture == nil, NSWorkspace.shared.isVoiceOverEnabled { NSAccessibility.post(element: self, notification: .selectedChildrenChanged) }
+        }
         // While something is dragged or the scale was set by hand, the ranges stay: nothing may move under the pointer by itself.
         let follows = gesture == nil && state.fitting || snapScale
         var list: [Line] = []
@@ -370,6 +376,12 @@ final class CurveGraph: NSView {
         return speed && l.track.path || !d.isDisjoint(with: l.dims)
     }
 
+    /// The selected keyframes of a line in some part of it. (Of thousands that show it is mostly one.)
+    private func chosen(_ l: Line, in r: Range<Int>) -> [Int] {
+        guard let set = chosen[l.ref] else { return [] }
+        return (set.count < r.count ? set.filter(r.contains).sorted() : r.filter(set.contains)).filter { isChosen(l, $0) }
+    }
+
     /// A handle of a selected keyframe.
     struct Knob { let line: CurveID, key: Int, into: Bool; let from: CGPoint, at: CGPoint; let quiet: Bool }
 
@@ -377,9 +389,8 @@ final class CurveGraph: NSView {
         guard !chosen.isEmpty else { return [] }
         var out: [Knob] = []
         for l in lines where !l.locked && l.track.nature != .switching && !(l.track.path && !speed) {
-            guard let set = chosen[l.ref] else { continue }
             let keys = l.track.prop.keys, seen = l.track.around(space.time(-200) - l.start, space.time(bounds.width + 200) - l.start), d = speed && l.track.path ? 0 : l.dim
-            for i in seen where set.contains(i) && isChosen(l, i) {
+            for i in chosen(l, in: seen) {
                 for into in [true, false] {
                     let s = into ? i - 1 : i
                     guard s >= 0, s < keys.count - 1 else { continue }
@@ -730,7 +741,7 @@ final class CurveGraph: NSView {
     private func drawKeys(_ l: Line, _ g: CGContext, chosen on: Bool) {
         guard on || !isCrowded(l) else { return }
         let size = l.front ? 7.0 : 5.0, ink = l.color.faded(l.locked ? 0.4 : (l.front ? 1 : 0.6))
-        for i in seen(l) where isChosen(l, i) == on {
+        for i in on ? chosen(l, in: seen(l)) : seen(l).filter({ !isChosen(l, $0) }) {
             let list = spots(l, i)
             if list.count == 2 {
                 g.setStrokeColor(ink.faded(0.7).cgColor); g.setLineWidth(1)

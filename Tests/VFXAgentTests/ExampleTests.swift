@@ -17,12 +17,9 @@ import VFXCore
             case "delete_custom_effect": b.ok(try JSON.parse(try #require(Op.find("create_effect")).exampleJSON))
             case "redo": b.ok(["op": "add_markers", "at": 1]); b.ok(["op": "undo"])
             case "undo": b.ok(["op": "add_markers", "at": 1])
-            case "add_title": if PresetRegistry.shared.titles.isEmpty { continue }
-            case "apply_stack": if PresetRegistry.shared.stacks.isEmpty { continue }
             default: break
             }
             let r = b.run(.object(j))
-            if r.message.contains("not built yet") { continue }
             #expect(r.ok, "\(o.name): \(r.message)")
             #expect(!r.message.isEmpty)
             #expect(!r.warnings.contains { $0.contains("doesn't take") || $0.contains("had no effect here") || $0.contains("has no setting") }, "\(o.name): \(r.warnings)")

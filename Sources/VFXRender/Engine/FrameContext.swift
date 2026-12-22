@@ -24,6 +24,8 @@ public final class FrameContext {
     var guesses = 0
     /// Alpha pictures of matte clips, drawn once for each moment.
     var mattes: [String: Picture] = [:]
+    /// Mattes being drawn right now, and the clips they are for.
+    var matting: Set<String> = []
     var fingerprintCache: Int?
     /// Stand-ins for previews, where there is no project to take media and subjects from.
     var samples: (media: Tex?, subject: Tex?)?

@@ -64,6 +64,14 @@ struct ClipCommandTests {
         #expect(m.clip?.lane == 2 && inside().lanes == [0: Lane(name: "Draft")])
     }
 
+    /// The title bar and the command palette tell them apart by their names.
+    @Test func nestedClipsHaveNamesOfTheirOwn() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 4), .plain("b", 4, 8)] }
+        m.select("a"); m.nest()
+        m.select("b"); m.nest()
+        #expect(m.comp.clips.map(\.name).sorted() == ["Nested Clip", "Nested Clip 2"] && Set(m.project!.comps.map(\.name)).count == 3)
+    }
+
     /// At 23.976 frames a second two seconds aren't a number of frames.
     @Test func aStillIsAWholeNumberOfFrames() throws {
         let m = try ModelBench.open(fps: 23.976) { p in
@@ -114,6 +122,28 @@ struct ClipCommandTests {
         m.deleteSelection(); m.easyEase(); m.nest(); m.freeze(); m.setSpeed(2); m.remapTime("a"); m.pasteAttributes(motion: true); m.trimToPlayhead(atStart: true); m.split()
         #expect(m.project!.same(as: was) && m.done.count == steps)
         #expect(m.toast?.text.contains("locked") ?? false)
+    }
+
+    /// Neither is a locked clip cut because it is linked to one that is. One that shows through it is: otherwise half of it would be gone.
+    @Test func lockedPartnersStayAsTheyAre() throws {
+        let m = try ModelBench.open { p in
+            p.media = [MediaItem(id: "m1", name: "Walk", kind: .video, path: "/nowhere/walk.mov", duration: 20, hasAudio: true)]
+            p.mainComp.clips = [.plain("a", 0, 6, .video) { $0.media = "m1"; $0.link = "l1" }, .plain("s", 0, 6, .audio, lane: -1) { $0.media = "m1"; $0.link = "l1"; $0.locked = true },
+                                .plain("t", 0, 6, .text, lane: 1) { $0.matte = Matte(clip: "a"); $0.locked = true }]
+        }
+        let was = m.project!
+        m.player.seek(2)
+        for (what, room, act) in [("split", 0.0, { m.split() }), ("freeze", 2, { m.freeze() }), ("insert", 20, { m.place(media: ["m1"], .insert) })] as [(String, Double, () -> Void)] {
+            act()
+            // (It goes along with the longer half.)
+            var sound = m.comp.clip("s")
+            sound?.start = 0
+            #expect(sound == was.mainComp.clip("s") && m.comp.clip("a")?.end == 2, "\(what)")
+            let rest = m.comp.clips.first { $0.lane == 1 && $0.id != "t" }
+            #expect(rest?.start == 2 + room && rest?.end == 6 + room && rest?.locked == true && m.comp.clip(rest?.matte?.clip)?.start == 2 + room, "\(what)")
+            m.undo()
+            #expect(m.project!.same(as: was), "\(what)")
+        }
     }
 
     /// The keys E and D of the library: a locked clip isn't cut and not written over; one that is cut stays whole on both sides.

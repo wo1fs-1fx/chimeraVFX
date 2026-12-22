@@ -132,7 +132,7 @@ struct CurveTile: View {
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((on ? Theme.accent.faded(0.6) : (over ? Theme.edgeHover : Theme.edgeSoft)).ui))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.help("\(curve.name): \(curve.about)").accessibilityLabel(curve.name)
+        .ownButton().onHover { over = $0 }.help("\(curve.name): \(curve.about)").accessibilityLabel(curve.name)
     }
 }
 

@@ -8,7 +8,7 @@ enum CompositeShaders {
       float4 uvA;       // picture uv -> stored uv: a b c d
       float4 uvB;       // offset x, y, taps, bicubic
       float4 yuv0, yuv1, yuv2;  // rows of the YCbCr -> RGB matrix, w is the offset
-      float4 color;     // transfer (0 SDR, 1 HLG, 2 PQ), primaries (0 709, 1 P3, 2 2020), luma scale, chroma scale
+      float4 color;     // transfer (0 SDR, 1 HLG, 2 PQ, 3 sRGB), primaries (0 709, 1 P3, 2 2020), luma scale, chroma scale
       float4 crop;      // left, top, right, bottom as 0..1 of the picture
       float4 cropMore;  // corner radius, feather (pixels), has a mask, sides that are soft (1 left, 2 top, 4 right, 8 bottom)
       float4 size;      // picture width, height, stored width, height
@@ -31,7 +31,10 @@ enum CompositeShaders {
     }
 
     static float3 toneMapped(float3 rgb, constant SourceU& u) {
-      if (u.color.x > 0.5) {
+      if (u.color.x > 2.5) { // the same light, in the numbers video has for it
+        float3 e = clamp(rgb, 0.0, 1.0), l = select(e / 12.92, pow((e + 0.055) / 1.055, 2.4), e > 0.04045);
+        rgb = min(l * 16.0, pow(l, 1.0 / 1.9609375));
+      } else if (u.color.x > 0.5) {
         float3 nits;
         if (u.color.x < 1.5) { // HLG, shown on a 1000-nit display
           float3 e = clamp(rgb, 0.0, 1.0);
@@ -133,6 +136,43 @@ enum CompositeShaders {
       float3 screen = float3(0.13, 0.66, 0.24) * (1.08 - 0.35 * length((in.uv - float2(0.42, 0.40)) * float2(1.0, 0.8)));
       float3 c = t.sample(smpClamp, in.uv).rgb; c = mix(c, float3(c.r, max(c.g, 0.5 * (c.r + c.b)), c.b), 0.25 * near);
       return float4(mix(screen, c, k), 1.0);
+    }
+    // For previews of retouching: a face in the evening light, with spots, blotches and pores. u.x: how wide the picture is for its height
+    fragment Rounded fs_face(VOut in [[stage_in]], constant float4& u [[buffer(0)]]) {
+      float2 p = (in.uv - 0.5) * float2(u.x, 1.0), q = float2(abs(p.x), p.y);
+      float3 back = mix(float3(0.95, 0.45, 0.50), float3(0.33, 0.16, 0.46), smoothstep(-0.8, 0.8, p.x + 0.4 * p.y)), hair = mix(float3(0.17, 0.09, 0.11), float3(0.30, 0.15, 0.17), vnoise(float2(p.x * 60.0, p.y * 3.0)));
+      float3 c = mix(back, hair, smoothstep(0.01, -0.01, length(p / float2(0.64, 0.95)) - 1.0));
+      // Skin: lit from the left, violet on the far side.
+      float2 f = p / float2(0.47 - 0.10 * max(p.y, 0.0), 0.70); float in_ = smoothstep(0.02, -0.02, length(f) - 1.0), far = smoothstep(0.35, 1.0, length(f));
+      float3 skin = float3(0.90, 0.66, 0.52) * (1.02 - 0.10 * p.x - 0.42 * far * smoothstep(-0.3, 0.6, p.x)) + float3(0.16, 0.02, 0.22) * far * smoothstep(0.0, 0.5, p.x);
+      skin *= 1.0 - 0.16 * exp(-pow((q.x - 0.062) / 0.022, 2.0)) * smoothstep(-0.12, 0.10, p.y) * smoothstep(0.20, 0.13, p.y) - 0.16 * exp(-dot((q - float2(0.0, 0.185)) / float2(0.06, 0.012), (q - float2(0.0, 0.185)) / float2(0.06, 0.012)));
+      skin += 0.07 * exp(-pow(q.x / 0.022, 2.0)) * smoothstep(-0.10, 0.0, p.y) * smoothstep(0.16, 0.10, p.y) + 0.05 * exp(-dot((q - float2(0.24, 0.07)) / 0.09, (q - float2(0.24, 0.07)) / 0.09));
+      // What gets retouched.
+      skin = mix(skin, skin * float3(1.02, 0.80, 0.80), 0.7 * smoothstep(0.42, 0.75, fbm(p * 5.0 + 3.0, 3)));
+      for (int i = 0; i < 26; i++) {
+        float2 h = hash21(float(i) * 3.7 + 1.0), at = float2(h.x - 0.5, h.y - 0.5) * float2(0.80, 0.94); float r = mix(0.006, 0.015, hash11(float(i) + 9.0));
+        skin = mix(skin, skin * float3(0.90, 0.50, 0.46), 0.75 * smoothstep(r, 0.35 * r, length(p - at)));
+      }
+      skin *= 1.0 + 0.10 * (vnoise(p * 150.0) - 0.5) + 0.07 * (vnoise(p * 64.0) - 0.5);
+      // Brows, eyes, mouth.
+      float along = (q.x - 0.085) / 0.245, brow = -0.175 - 0.045 * sin(PI * clamp(along * 0.8 + 0.1, 0.0, 1.0));
+      skin = mix(skin, float3(0.24, 0.12, 0.12), 0.85 * smoothstep(0.004, -0.004, abs(p.y - brow) - 0.017 * (1.0 - 0.75 * along)) * step(0.0, along) * step(along, 1.0));
+      float2 e = q - float2(0.205, -0.07); float a = 1.0 - pow(e.x / 0.098, 2.0), top = -0.044 * a, low = 0.027 * a, sight = length(p - float2(sign(p.x) * 0.205, -0.078));
+      float3 eye = mix(float3(0.95, 0.90, 0.92), float3(0.40, 0.24, 0.17), smoothstep(0.037, 0.033, sight)); eye = mix(eye, float3(0.05, 0.03, 0.05), smoothstep(0.019, 0.015, sight));
+      eye = mix(eye, float3(1.0), smoothstep(0.009, 0.006, length(p - float2(sign(p.x) * 0.205 - 0.013, -0.091))));
+      skin = mix(skin, eye, step(0.0, a) * smoothstep(-0.003, 0.003, e.y - top) * smoothstep(0.003, -0.003, e.y - low));
+      skin = mix(skin, float3(0.12, 0.05, 0.07), smoothstep(-0.12, 0.0, a) * smoothstep(0.012, 0.004, abs(e.y - min(top, 0.0)))); skin *= 1.0 - 0.18 * step(0.0, a) * smoothstep(0.010, 0.0, abs(e.y - top + 0.026));
+      float m = 1.0 - pow(p.x / 0.135, 2.0), up = 0.300 - 0.038 * m + 0.014 * exp(-pow(p.x / 0.026, 2.0)), down = 0.300 + 0.050 * m;
+      float3 lips = float3(0.76, 0.33, 0.36) * (1.0 + 0.18 * smoothstep(0.30, 0.325, p.y) * smoothstep(0.35, 0.33, p.y)); lips *= 1.0 - 0.5 * smoothstep(0.007, 0.0, abs(p.y - 0.300 - 0.004 * cos(p.x * 40.0)));
+      skin = mix(skin, lips, step(0.0, m) * smoothstep(-0.004, 0.004, p.y - up) * smoothstep(0.004, -0.004, p.y - down));
+      skin *= 1.0 - 0.55 * smoothstep(0.004, -0.004, length((q - float2(0.036, 0.160)) / float2(1.0, 0.5)) - 0.013);
+      return float4(clamp(mix(c, skin, in_), 0.0, 1.0), 1.0);
+    }
+    // For previews of repairs. u: how many specks, how bright, a number for this moment, the size of a speck
+    fragment Rounded fs_trouble(VOut in [[stage_in]], constant float4& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+      float4 c = t.sample(smpClamp, in.uv); float2 q = floor(in.position.xy / u.w) + 0.5;
+      float3 specks = hash32(q + u.z * 37.0) - 0.5 + 1.2 * (hash12(q + u.z * 53.0 + 91.0) - 0.5);
+      return float4(clamp(c.rgb * u.y + specks * u.x, 0.0, 1.0), c.a);
     }
     struct SquaresU { float4 a, b; };
     fragment Rounded fs_squares(VOut in [[stage_in]], constant SquaresU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {

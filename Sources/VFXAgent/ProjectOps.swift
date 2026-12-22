@@ -33,7 +33,7 @@ enum Format {
         case "219", "cinema", "cinemascope", "ultrawide": return (2560, 1080)
         default:
             guard let n = Read.numbers(.string(s)), n.count == 2, n[0].value >= 16, n[1].value >= 16 else { return nil }
-            return (Int(n[0].value), Int(n[1].value))
+            return (n[0].value.whole, n[1].value.whole)
         }
     }
 
@@ -45,10 +45,10 @@ enum Format {
             out = f
         }
         let w = try call.number("width"), h = try call.number("height")
-        if w == nil && h == nil { return call.has("format") ? out : nil }
+        if w == nil && h == nil && !call.has("format") { return nil }
         let was = out ?? (1920, 1080)
-        var r = (w: Int(w ?? Double(was.w)), h: Int(h ?? Double(was.h)))
-        guard (16...8192).contains(r.w), (16...8192).contains(r.h) else { throw CommandError("The frame can be 16 to 8192 pixels wide and high, not \(r.w)×\(r.h).") }
+        var r = (w: w?.whole ?? was.w, h: h?.whole ?? was.h)
+        guard Comp.sides.contains(r.w), Comp.sides.contains(r.h) else { throw CommandError("The frame can be 16 to 8192 pixels wide and high, not \(r.w)×\(r.h).") }
         // Video files need even sizes.
         if r.w % 2 + r.h % 2 > 0 { r = (r.w + r.w % 2, r.h + r.h % 2); call.warn("Video needs an even width and height, so the frame is \(r.w)×\(r.h).") }
         return r
@@ -159,15 +159,15 @@ extension Op {
                 let f = try call.finder(p)
                 if let n = try call.text("name")?.trimmingCharacters(in: .whitespaces), !n.isEmpty, n != p.name { said.append("name “\(p.name)” → “\(n)” (the id stays \(p.id))"); p.name = String(n.prefix(120)) }
                 if let n = try call.text("notes") { p.notes = n.isEmpty ? nil : n; said.append("notes") }
-                var c = p.mainComp
-                let old = c.size
-                if let s = try Format.read(call, old: (c.width, c.height)), s != (c.width, c.height) {
-                    c.width = s.w; c.height = s.h
-                    Edits.rescale(&c, from: old)
+                let old = p.mainComp.size, before = p
+                if let s = try Format.read(call, old: (p.mainComp.width, p.mainComp.height)), s != (p.mainComp.width, p.mainComp.height) {
+                    Reframe.change(p.main, s.w, s.h, in: &p)
+                    Titles.settle(from: before, p.main, call, in: &p)
                     said.append("frame \(Int(old.x))×\(Int(old.y)) → \(s.w)×\(s.h)")
-                    let bars = c.clips.filter { k in p.item(k.media).map { m in m.width > 0 && k.fit == .fit && Swift.abs(Double(m.width) / Double(m.height) - old.x / old.y) < 0.05 } ?? false }
+                    let bars = p.mainComp.clips.filter { k in p.item(k.media).map { m in m.width > 0 && k.fit == .fit && Swift.abs(Double(m.width) / Double(m.height) - old.x / old.y) < 0.05 } ?? false }
                     if !bars.isEmpty, Swift.abs(old.x / old.y - Double(s.w) / Double(s.h)) > 0.05 { call.warn("\(Read.count(bars.count, "clip")) no longer fill\(bars.count == 1 ? "s" : "") the frame. Use fit_media for a blurred background, or set \"fit\": \"fill\" to crop.") }
                 }
+                var c = p.mainComp
                 if let r = try fps(call), Swift.abs(r - c.fps) > 1e-6 {
                     said.append("\(c.rate.name) → \(FrameRate(r).name) fps")
                     c.setRate(r)

@@ -178,7 +178,7 @@ struct MarkerPanel: View {
                                 Button { m.editMarker(id, "Marker Color") { $0.color = n } } label: {
                                     Circle().fill(color.ui).frame(width: 12, height: 12).padding(2.5).overlay(Circle().strokeBorder(Theme.text.ui, lineWidth: color == now ? 1.5 : 0)).contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).help(n.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "The usual color")
+                                .ownButton().help(n.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "The usual color")
                             }
                         }
                     }
@@ -358,7 +358,7 @@ private struct FormatTile: View {
             .background(RoundedRectangle(cornerRadius: 7).fill((on ? Theme.accentDeep.faded(0.35) : (over ? Theme.hover.faded(0.6) : Theme.well)).ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder((on ? Theme.accent.faded(0.6) : Theme.edgeSoft).ui))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.help(format.help)
+        .ownButton().onHover { over = $0 }.help(format.help)
     }
 }
 

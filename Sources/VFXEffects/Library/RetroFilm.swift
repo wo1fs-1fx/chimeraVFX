@@ -69,7 +69,7 @@ extension RetroEffects {
     static let oldFilm = EffectDef(
         "oldFilm", "Old Film", .retro,
         about: "A film from the early days of cinema: tinted black and white, flicker, scratches, dust and a picture that dances in the gate.",
-        tags: ["silent", "vintage", "1920s", "sepia", "black and white", "scratches", "antique", "projector", "flicker", "movie", "old movie", "silent movie", "slapstick", "hand-cranked", "1910s", "scratched"],
+        tags: ["silent", "vintage", "1920s", "sepia", "black and white", "scratches", "antique", "projector", "flicker", "movie", "old movie", "silent movie", "slapstick", "hand-cranked", "1910s", "scratched", "vintage film"],
         params: [
             .percent("wear", "Wear", 60, 0...100, "How many scratches, specks and hairs the print has collected"),
             .choice("stock", "Stock", "sepia", [("bw", "Black & White"), ("sepia", "Sepia"), ("amber", "Amber Tint"), ("blue", "Night Blue"), ("faded", "Faded Color")], "The kind of film it was printed on"),

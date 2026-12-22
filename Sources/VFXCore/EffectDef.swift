@@ -190,14 +190,34 @@ public struct EffectDef: Sendable, Identifiable {
     public enum Stage: Sendable {
         /// The whole sample picture.
         case picture
+        /// The same at several moments side by side, for what flashes.
+        case moments
         /// Someone cut out of it, for effects that work around the edges (shadows, outlines).
         case cutout
-        /// The same in the dark, for effects made of light (those in the light category stand in the dark anyway).
+        /// The same up close, for tools that work on the edges themselves.
+        case edge
+        /// Someone in the dark, for effects made of light (those in the light category stand in the dark anyway).
         case dark
         /// A word, for effects that are made for titles.
         case title
         /// Someone in front of a green screen.
         case greenScreen
+        /// A close-up that is a little soft, for tools that work on fine detail: a card is too small to show it otherwise.
+        case close
+        /// A face up close, with spots and blotches. (On a picture of someone: their own.)
+        case face
+        /// A close-up full of specks, as from a camera in the dark.
+        case noisy
+        /// Light that jumps from picture to picture.
+        case flickering
+
+        /// What takes something away is best seen next to the picture as it was.
+        public var compares: Bool {
+            switch self {
+            case .edge, .greenScreen, .close, .face, .noisy, .flickering: return true
+            case .picture, .moments, .cutout, .dark, .title: return false
+            }
+        }
     }
 
     public init(_ id: String, _ name: String, _ category: EffectCategory, kind: Kind = .filter, about: String, tags: [String] = [], params: [ParamSpec], presets: [EffectPreset] = [],
@@ -233,6 +253,7 @@ public final class EffectRegistry: @unchecked Sendable {
     private let lock = NSLock()
     private var list: [EffectDef] = []
     private var index: [String: EffectDef] = [:]
+    private var found: [String: (version: Int, text: SearchText)] = [:]
     private var count = 0
 
     public func register(_ defs: [EffectDef]) {
@@ -289,42 +310,21 @@ public final class EffectRegistry: @unchecked Sendable {
 
     /// The same, with how well each one fits. Without words everything fits.
     public func ranked(_ query: String, kinds: Set<EffectDef.Kind>? = nil, category: EffectCategory? = nil) -> [(def: EffectDef, score: Int)] {
-        let words = EffectRegistry.words(query)
+        let words = SearchWords(query)
         let pool = all.filter { (kinds?.contains($0.kind) ?? true) && (category == nil || $0.category == category) }
         if words.isEmpty { return pool.map { ($0, 0) } }
-        var ranked: [(def: EffectDef, score: Int)] = []
-        for d in pool {
-            let s = EffectRegistry.score(d, words)
-            if s > 0 { ranked.append((d, s)) }
-        }
-        ranked.sort { a, b in a.score == b.score ? a.def.name < b.def.name : a.score > b.score }
-        return ranked
+        let hits = zip(pool, texts(pool)).map { (def: $0, fit: $1.fit(words)) }.filter { $0.fit.score > 0 }
+        return hits.sorted { (-$0.fit.score, $0.fit.late, $0.def.name) < (-$1.fit.score, $1.fit.late, $1.def.name) }.map { ($0.def, $0.fit.score) }
     }
 
-    /// The words of a question.
-    public static func words(_ query: String) -> [String] { query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init) }
-
-    private static func score(_ d: EffectDef, _ words: [String]) -> Int {
-        score(words, name: d.name, id: d.id, tags: d.tags, about: d.about, groups: [d.category.name, d.category.rawValue], details: d.params.map(\.name) + d.presets.map(\.name))
-    }
-
-    /// How well words fit anything that has a name: 12 for the name itself down to 1 for a detail, for every word. The rest of the library
-    /// (movements, titles, looks) is judged by this, too, so that all of it can be on one list.
-    public static func score(_ words: [String], name: String, id: String, tags: [String], about: String, groups: [String] = [], details: [String] = []) -> Int {
-        let name = name.lowercased(), id = id.lowercased(), about = about.lowercased()
-        let nameWords: [String] = name.split(separator: " ").map(String.init)
-        let tags: [String] = tags.map { $0.lowercased() }, groups: [String] = groups.map { $0.lowercased() }
-        let details: [String] = details.map { $0.lowercased() }
-        var total = 0
-        for w in words {
-            if name == w || id == w { total += 12 }
-            else if nameWords.contains(where: { $0.hasPrefix(w) }) { total += 8 }
-            else if name.contains(w) || id.contains(w) { total += 6 }
-            else if tags.contains(where: { $0.hasPrefix(w) }) { total += 5 }
-            else if groups.contains(where: { $0.contains(w) }) { total += 3 }
-            else if about.contains(w) { total += 2 }
-            else if details.contains(where: { $0.contains(w) }) { total += 1 }
+    /// What is searched of each, made once.
+    private func texts(_ pool: [EffectDef]) -> [SearchText] {
+        lock.lock(); defer { lock.unlock() }
+        return pool.map { d in
+            if let t = found[d.id], t.version == d.version { return t.text }
+            let t = SearchText(d)
+            found[d.id] = (d.version, t)
+            return t
         }
-        return total
     }
 }

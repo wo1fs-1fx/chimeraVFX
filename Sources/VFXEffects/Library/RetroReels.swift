@@ -5,7 +5,7 @@ extension RetroEffects {
     static let homeMovie = EffectDef(
         "homeMovie", "Home Movie Film", .retro,
         about: "Small-gauge family film from the sixties and seventies: rounded frame, warm faded color, big grain, light leaks and a jumpy picture.",
-        tags: ["8mm", "cine film", "vintage", "family", "summer", "memories", "light leak", "sprocket", "warm", "nostalgia", "super eight", "sixties", "seventies", "1970s", "70s", "60s", "wedding", "retro", "family film"],
+        tags: ["8mm", "super 8", "cine film", "vintage", "family", "summer", "memories", "light leak", "sprocket", "warm", "nostalgia", "super eight", "sixties", "seventies", "1970s", "70s", "60s", "wedding", "retro", "family film"],
         params: [
             .percent("age", "Age", 55, 0...100, "How far the colors have faded and how much dirt there is"),
             .choice("frame", "Frame", "rounded", [("rounded", "Rounded"), ("strip", "Film Strip"), ("none", "None")], "The soft dark edge of the camera's window, or the strip of film with its holes"),
@@ -96,7 +96,7 @@ extension RetroEffects {
             .percent("amount", "Burn", 43, 0...100, "How much of the picture is gone. Keyframe it from 0 to 100"),
             .choice("start", "Starts", "side", [("side", "From a Side"), ("spot", "From a Spot")], "Where the film catches fire"),
             .angle("angle", "Direction", 160, "The way it eats; 0 goes to the right").when("start", "side"),
-            .spot("center", "Center", 56, 46).when("start", "spot"),
+            .spot("center", "Center", 56, 46, "Where the first hole melts open").when("start", "spot"),
             .percent("rough", "Unevenness", 55, 0...100, "How ragged the edge of the burn is"),
             .percent("melt", "Melting", 55, 0...100, "How much the picture runs and bends near the heat"),
             .percent("glow", "Glow", 60, 0...200, "Light from the burning edge"),

@@ -26,7 +26,7 @@ final class Conversion {
     var words: String { files.count == 1 ? "Converting “\(files[0].lastPathComponent)”" : "Converting \(index + 1) of \(files.count)" }
     /// How much of everything is done.
     var whole: Double { (Double(index) + share) / Double(max(1, files.count)) }
-    var percent: String { "\(Int(whole * 100))%" }
+    var percent: String { "\(Int(whole * 100)) %" }
 
     func stop() { stopped.withLock { $0 = true } }
     nonisolated var isStopped: Bool { stopped.withLock { $0 } }
@@ -69,7 +69,7 @@ extension AppModel {
                 } catch { if !c.isStopped { failed.append("\(error)") } }
             }
             // Nobody would find them there.
-            if c.isStopped { for u in made { try? FileManager.default.removeItem(at: u) } }
+            if c.isStopped { for u in c.project == nil ? [folder] : made { try? FileManager.default.removeItem(at: u) } }
             over.signal()
             let ready = made, problems = failed
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in

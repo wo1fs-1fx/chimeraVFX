@@ -111,8 +111,8 @@ enum Ink {
         }
     }
 
-    /// Diagonal lines, repeating: adjustment clips, clips that are switched off.
-    static func stripes(_ color: NSColor, step: CGFloat, line: CGFloat, in r: CGRect, _ c: CGContext) {
+    /// Diagonal lines, repeating: adjustment clips, clips that are switched off. `dirty` is the part that is drawn now.
+    static func stripes(_ color: NSColor, step: CGFloat, line: CGFloat, in r: CGRect, dirty: CGRect, _ c: CGContext) {
         guard let t = tile(.stripes(color, step, line), step, step, { c in
             c.setStrokeColor(color.cgColor)
             c.setLineWidth(line)
@@ -123,10 +123,13 @@ enum Ink {
             }
             c.strokePath()
         }) else { return }
+        let part = r.intersection(dirty)
+        guard !part.isEmpty else { return }
         c.saveGState()
-        c.clip(to: r)
-        // The pattern starts at the clip's corner, so it moves along with it.
-        c.draw(t, in: CGRect(x: r.minX, y: r.minY, width: step, height: step), byTiling: true)
+        c.clip(to: part)
+        // The pattern belongs to the clip's corner, whichever part of it is drawn: it moves along, and has no seams.
+        let n = ((part.minX - r.minX) / step).rounded(.down)
+        c.draw(t, in: CGRect(x: r.minX + n * step, y: r.minY, width: step, height: step), byTiling: true)
         c.restoreGState()
     }
 }

@@ -63,7 +63,7 @@ final class Block {
         if k.hasTimeCurve { b.append(.symbol("timelapse", "Time remap: its speed is keyframed")) } else if abs(k.speed - 1) > 1e-4, k.kind.hasSourceTime {
             b.append(.text("\(Int((k.speed * 100).rounded())) %", "Plays at \(Calc.text(k.speed * 100)) % speed"))
         }
-        if k.reversed, !k.hasTimeCurve { b.append(.symbol("backward.fill", "Plays backwards")) }
+        if k.playsBackwards { b.append(.symbol("backward.fill", "Plays backwards")) }
         let on = k.effects.filter(\.enabled).count
         if !k.effects.isEmpty { b.append(.text("fx\u{2009}\(k.effects.count)", on == k.effects.count ? "\(on) effect\(on == 1 ? "" : "s")" : "\(k.effects.count) effects, \(on) switched on")) }
         if !k.masks.isEmpty { b.append(.symbol("circle.dashed", "\(k.masks.count) mask\(k.masks.count == 1 ? "" : "s")")) }
@@ -128,10 +128,10 @@ final class LaneScene {
     /// While clips are dragged the lanes stay where they are.
     var frozen = false
 
-    struct Place { var start: Double; var top: CGFloat }
+    struct Place { var start: Double; var top: CGFloat; var height: CGFloat }
     /// Clips that show somewhere else than where they are: in the hand, or waiting for the end of a trim.
     var held: [ID: Place] = [:]
-    private struct Glide { let time: Double; let y: CGFloat; let began: Double }
+    private struct Glide { let time: Double; let y: CGFloat; let height: CGFloat; let began: Double }
     private var glides: [ID: Glide] = [:]
     static let pace = 0.18
 
@@ -145,10 +145,16 @@ final class LaneScene {
     /// Where a clip is drawn: its start in seconds, and its top.
     func place(_ b: Block) -> Place {
         if let h = held[b.clip.id] { return h }
-        let y = layout.top(b.clip.lane)
-        guard let g = glides[b.clip.id] else { return Place(start: b.clip.start, top: y) }
+        let p = place(b.clip.lane, b.clip.start)
+        guard let g = glides[b.clip.id] else { return p }
         let u = 1 - LaneScene.eased(g.began)
-        return Place(start: b.clip.start + g.time * Double(u), top: y + g.y * u)
+        return Place(start: p.start + g.time * Double(u), top: p.top + g.y * u, height: p.height + g.height * u)
+    }
+    func place(_ lane: Int, _ start: Double) -> Place { Place(start: start, top: layout.top(lane), height: layout.height(lane)) }
+    /// The way from somewhere else to where a clip is.
+    private func glide(_ k: Clip, from p: Place) -> Glide? {
+        let dt = p.start - k.start, dy = p.top - layout.top(k.lane), dh = p.height - layout.height(k.lane)
+        return abs(dt) < 1e-6 && abs(dy) < 0.5 && abs(dh) < 0.5 ? nil : Glide(time: dt, y: dy, height: dh, began: CACurrentMediaTime())
     }
 
     /// The clips of a lane that touch a span of time, left to right.
@@ -179,13 +185,9 @@ final class LaneScene {
 
     /// Lets go of held clips: they glide to where they are.
     func release() {
-        let now = CACurrentMediaTime(), from = held
+        let from = held
         held = [:]
-        for (id, h) in from {
-            guard let b = blocks[id] else { continue }
-            let dt = h.start - b.clip.start, dy = h.top - layout.top(b.clip.lane)
-            glides[id] = abs(dt) < 1e-6 && abs(dy) < 0.5 ? nil : Glide(time: dt, y: dy, began: now)
-        }
+        for (id, p) in from { if let b = blocks[id] { glides[id] = glide(b.clip, from: p) } }
     }
 
     /// Seconds of a transition for which its clips have no source left: their last picture stands still there.
@@ -203,17 +205,16 @@ final class LaneScene {
         p?.media += media
         let c = next ?? m.comp, same = project?.id == p?.id && comp.id == c.id, soft = soft && same
         // What was just put in, and is selected now, comes into view.
-        let new = soft ? c.clips.filter { blocks[$0.id] == nil && m.selection.contains($0.id) }.min { abs($0.lane) < abs($1.lane) } : nil
+        let new = soft ? c.clips.filter { blocks[$0.id] == nil && m.selection.contains($0.id) } : [], first = new.min { abs($0.lane) < abs($1.lane) }
+        let mark = soft ? c.markers.first { $0.id == m.marker }.flatMap { k in comp.markers.contains { $0.id == k.id } ? nil : k } : nil
         var fresh: [ID: Block] = [:], rows: [Int: [Block]] = [:], moved: [ID: Glide] = [:]
         fresh.reserveCapacity(c.clips.count)
-        let now = CACurrentMediaTime()
         if let p {
             for k in c.clips {
                 let old = blocks[k.id], b: Block
                 if soft, held[k.id] == nil, let old {
                     if old.clip.start != k.start || old.clip.lane != k.lane {
-                        let from = place(old)
-                        moved[k.id] = Glide(time: from.start - k.start, y: from.top - layout.top(k.lane), began: now)
+                        moved[k.id] = glide(k, from: place(old))
                     } else { moved[k.id] = glides[k.id] }
                 }
                 if let old, old.matches(k, p) {
@@ -239,17 +240,21 @@ final class LaneScene {
             if let b = fresh[w.from ?? ""] { b.tail = max(0, b.clip.end - w.start) }
         }
         beats = c.markers.filter { $0.kind == .beat }.map(\.t).sorted()
-        if let k = new, s.x(k.end) < 0 || s.x(k.start) > s.width { m.timeline.reveal(k.start, margin: 60) }
-        return arrange(s, room: room, soft: soft, fresh: !same, seeing: new?.lane)
+        if let k = first, s.x(k.end) < 0 || s.x(k.start) > s.width { m.timeline.reveal(k.start, margin: 60) }
+        if let k = mark, s.x(k.t) < 0 || s.x(k.t) > s.width { m.timeline.reveal(k.t, margin: 60) }
+        return arrange(s, room: room, soft: soft, fresh: !same, seeing: LaneScene.span(new.map(\.lane)))
     }
+
+    /// From the lowest to the highest.
+    static func span(_ lanes: [Int]) -> ClosedRange<Int>? { lanes.min().flatMap { a in lanes.max().map { a...$0 } } }
 
     private var room: CGFloat = 0
     /// How the view was scrolled before it got another height, and how after that: as long as nobody scrolls in between, it finds its way back.
     private var former: (room: CGFloat, top: CGFloat, now: CGFloat)?
 
     /// Works out the lanes and the keyframe rows under them. What someone looks at stays where it is: a lane whose rows open or close,
-    /// else the main lane, or whatever is in the middle. Returns where the view has to be scrolled to for that.
-    func arrange(_ t: Sight, room: CGFloat, soft: Bool, fresh: Bool = false, seeing lane: Int? = nil) -> Double {
+    /// else the main lane, or whatever is in the middle; and `wanted` lanes come into view. Returns where the view has to be scrolled to for that.
+    func arrange(_ t: Sight, room: CGFloat, soft: Bool, fresh: Bool = false, seeing wanted: ClosedRange<Int>? = nil) -> Double {
         guard !frozen else { return t.top }
         var rows: [Int: [LaneLayout.Row]] = [:], hints: Set<Int> = []
         for id in t.opened { if let b = blocks[id] { hints.insert(b.clip.lane) } }
@@ -286,10 +291,13 @@ final class LaneScene {
         if turned == nil { y = (y + eye.height / 2) * (room == was ? 1 : room / was) - (plain.band(eye.lane)?.height ?? 0) / 2 }
         let new = made((eye.lane, y))
         self.room = room
-        guard new != goal || room != was || lane != nil, let band = new.band(eye.lane) else { return t.top }
+        guard new != goal || room != was || wanted != nil, let band = new.band(eye.lane) else { return t.top }
         // All of it in view, or at least its top.
         var after = min(max(band.y - y, band.bottom + 6 - room), band.y - 6)
-        if let b = lane.flatMap({ new.band($0) }) { after = min(max(after, b.bottom + 6 - room), b.y - 6) }
+        if let wanted, let top = new.band(wanted.upperBound), let low = new.band(wanted.lowerBound), let near = new.band(0.clamped(wanted.lowerBound, wanted.upperBound)) {
+            // All of them when there is room, and in any case the one next to the main lane.
+            for (y, bottom) in [(top.y, low.bottom), (near.y, near.bottom)] { after = min(max(after, bottom + 6 - room), y - 6) }
+        }
         if room != was {
             if let f = former, f.room == room, abs(f.now - before) < 0.5 { after = f.top; former = nil } else { former = (was, before, after) }
         }
