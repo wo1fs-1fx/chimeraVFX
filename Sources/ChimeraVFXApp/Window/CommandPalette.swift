@@ -213,8 +213,9 @@ final class CommandList {
         // "add glow", "change the speed": what only says that something is to be done counts where it fits as well.
         let thing = words.filter { !Matcher.filler.contains($0.typed) }
         if !thing.isEmpty, thing.count < words.count {
-            let fewer = ranked(thing, Array(thing.map(\.all).joined(separator: [32])))
-            if let a = fewer.first, a.score > (found.first?.score ?? 0) + 12 { words = thing; found = fewer }
+            // (One that fits all of it and only can't be done now is still what was meant.)
+            let fewer = ranked(thing, Array(thing.map(\.all).joined(separator: [32]))), best = found.map { $0.score + (entries[$0.i].needs == nil ? 0 : 40) }.max() ?? 0
+            if let a = fewer.first, a.score > best + 12 { words = thing; found = fewer }
         }
         hits = moments(q).map { Hit(entry: $0, marks: []) } + found.prefix(60).map { Hit(entry: entries[$0.i], marks: Matcher.marks(words, entries[$0.i].title)) }
     }
