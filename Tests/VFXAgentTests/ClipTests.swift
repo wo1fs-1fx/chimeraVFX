@@ -179,6 +179,12 @@ import VFXCore
         let most = b.ok(["op": "trim", "clip": "c2", "duration": 20])
         #expect(try b.clip("c2").duration == 5.5)
         #expect(most.warnings.contains { $0.contains("no more of its source") })
+        // Nothing begins before the video does.
+        b.ok(["op": "add_title", "texts": ["Rome"], "at": 0.5, "duration": 2])
+        let title = try #require(try b.comp.clips.first { $0.kind == .text }?.id), whole = try b.comp.duration
+        b.no(["op": "trim", "clip": .string(title), "start": "-493"], "can't begin 493 s earlier")
+        b.ok(["op": "trim", "clip": .string(title), "start": "-0.5"])
+        #expect(try b.clip(title).start == 0 && b.comp.duration == whole)
         b.no(["op": "trim", "clip": "c2"], "Say what to trim")
         b.no(["op": "trim", "clip": "c2", "start": 5, "end": 4], "empty")
         b.no(["op": "trim", "clip": "c3", "in": 1], "no file")

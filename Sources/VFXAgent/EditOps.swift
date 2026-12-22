@@ -360,6 +360,8 @@ enum Editing {
         }
         let moved = (start: shifted("start", k.start), end: shifted("end", k.end))
         if moved.start != nil || moved.end != nil { a = moved.start ?? a; b = moved.end ?? b }
+        // (On the magnetic main lane an earlier start makes the clip longer, and all that follows makes room.)
+        if a < -1e-6, k.lane != 0 || !f.comp.magnetic { throw CommandError("\(k.id) begins at \(Show.time(k.start)), so it can't begin \(Show.seconds(k.start - a)) earlier: nothing comes before the start of the timeline.") }
         let first = moved.start == nil ? try call["start"].map { try f.time($0, "start") } : nil, last = moved.end == nil ? try call["end"].map { try f.time($0, "end") } : nil
         // (An earlier start alone is one, when there is footage for it: that is how sound begins before its picture.)
         let earlier = last == nil && first.map { k.start - $0 <= Timeline.handles(k, in: f.project).before + 1e-6 } ?? false
