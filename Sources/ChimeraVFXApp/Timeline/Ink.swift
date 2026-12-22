@@ -1,0 +1,133 @@
+import AppKit
+import VFXCore
+
+/// Words, symbols and patterns for the canvases, worked out once and kept, so that drawing is mostly copying.
+/// All canvases of the timeline are flipped (y runs down); pictures made here are already turned to match.
+@MainActor
+enum Ink {
+    /// Pixels per point. Set when the window comes to another display.
+    static var scale: CGFloat = 2 { didSet { if scale != oldValue { symbols = [:]; tiles = [:] } } }
+
+    // MARK: Words
+
+    struct Line { let text: CTLine; let width: CGFloat }
+    private struct LineKey: Hashable { let text: String; let font: NSFont; let color: NSColor }
+    private static var lines: [LineKey: Line] = [:]
+
+    static func line(_ s: String, _ font: NSFont, _ color: NSColor) -> Line {
+        let key = LineKey(text: s, font: font, color: color)
+        if let l = lines[key] { return l }
+        let t = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: color]))
+        let l = Line(text: t, width: CGFloat(CTLineGetTypographicBounds(t, nil, nil, nil)).rounded(.up))
+        // Zooming and playing make many short-lived ones.
+        if lines.count > 4000 { lines = [:] }
+        lines[key] = l
+        return l
+    }
+
+    /// Draws a line with its left end and baseline at a point. Longer ones than `width` fade out into `ground`.
+    static func draw(_ l: Line, at p: CGPoint, width: CGFloat = .infinity, ground: NSColor? = nil, in c: CGContext) {
+        guard width > 0 else { return }
+        c.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        guard l.width > width else {
+            c.textPosition = p
+            CTLineDraw(l.text, c)
+            return
+        }
+        c.saveGState()
+        c.clip(to: CGRect(x: p.x, y: p.y - 20, width: width, height: 40))
+        c.textPosition = p
+        CTLineDraw(l.text, c)
+        if let ground, let end = fade(ground) {
+            let w = min(16, width)
+            c.draw(end, in: CGRect(x: p.x + width - w, y: p.y - 11, width: w, height: 15))
+        }
+        c.restoreGState()
+    }
+
+    // MARK: Symbols
+
+    struct Symbol { let image: CGImage; let size: CGSize }
+    private struct SymbolKey: Hashable { let name: String; let size: CGFloat; let weight: CGFloat; let color: NSColor }
+    private static var symbols: [SymbolKey: Symbol] = [:]
+
+    static func symbol(_ name: String, _ size: CGFloat, _ color: NSColor, _ weight: NSFont.Weight = .semibold) -> Symbol? {
+        let key = SymbolKey(name: name, size: size, weight: weight.rawValue, color: color)
+        if let s = symbols[key] { return s }
+        let look = NSImage.SymbolConfiguration(pointSize: size, weight: weight).applying(.init(paletteColors: [color]))
+        guard let i = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(look) else { return nil }
+        let w = i.size.width.rounded(.up), h = i.size.height.rounded(.up)
+        guard let image = picture(w, h, { _ in i.draw(in: CGRect(x: 0, y: 0, width: w, height: h), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil) }) else { return nil }
+        let s = Symbol(image: image, size: CGSize(width: w, height: h))
+        symbols[key] = s
+        return s
+    }
+
+    /// Draws a symbol around a point, on whole pixels.
+    static func draw(_ s: Symbol?, around p: CGPoint, alpha: CGFloat = 1, in c: CGContext) {
+        guard let s else { return }
+        let r = CGRect(x: snap(p.x - s.size.width / 2), y: snap(p.y - s.size.height / 2), width: s.size.width, height: s.size.height)
+        if alpha < 1 { c.setAlpha(alpha) }
+        c.draw(s.image, in: r)
+        if alpha < 1 { c.setAlpha(1) }
+    }
+
+    /// The nearest whole pixel.
+    static func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+
+    // MARK: Pictures
+
+    /// A picture `w` by `h` points large, drawn once. It comes out right side up in a flipped canvas.
+    static func picture(_ w: CGFloat, _ h: CGFloat, _ draw: (CGContext) -> Void) -> CGImage? {
+        let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        guard let c = CGContext(data: nil, width: max(1, Int((w * scale).rounded(.up))), height: max(1, Int((h * scale).rounded(.up))), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info) else { return nil }
+        c.scaleBy(x: scale, y: scale)
+        // Drawn unflipped, then shown in a flipped canvas, it would stand on its head: draw it on its head first.
+        c.translateBy(x: 0, y: h)
+        c.scaleBy(x: 1, y: -1)
+        let before = NSGraphicsContext.current
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+        draw(c)
+        NSGraphicsContext.current = before
+        return c.makeImage()
+    }
+
+    private enum TileKey: Hashable { case fade(NSColor), stripes(NSColor, CGFloat, CGFloat) }
+    private static var tiles: [TileKey: CGImage] = [:]
+    private static func tile(_ key: TileKey, _ w: CGFloat, _ h: CGFloat, _ draw: (CGContext) -> Void) -> CGImage? {
+        if let t = tiles[key] { return t }
+        let t = picture(w, h, draw)
+        tiles[key] = t
+        return t
+    }
+
+    /// From clear to a color, left to right: laid over the end of words that don't fit.
+    private static func fade(_ color: NSColor) -> CGImage? {
+        tile(.fade(color), 16, 1) { c in
+            let space = CGColorSpace(name: CGColorSpace.sRGB)
+            if let g = CGGradient(colorsSpace: space, colors: [color.withAlphaComponent(0).cgColor, color.cgColor] as CFArray, locations: [0, 0.85]) {
+                c.drawLinearGradient(g, start: .zero, end: CGPoint(x: 16, y: 0), options: [])
+            }
+        }
+    }
+
+    /// Diagonal lines, repeating: adjustment clips, clips that are switched off.
+    static func stripes(_ color: NSColor, step: CGFloat, line: CGFloat, in r: CGRect, _ c: CGContext) {
+        guard let t = tile(.stripes(color, step, line), step, step, { c in
+            c.setStrokeColor(color.cgColor)
+            c.setLineWidth(line)
+            for k in -1...1 {
+                let x = CGFloat(k) * step
+                c.move(to: CGPoint(x: x - step, y: step * 2))
+                c.addLine(to: CGPoint(x: x + step * 2, y: -step))
+            }
+            c.strokePath()
+        }) else { return }
+        c.saveGState()
+        c.clip(to: r)
+        // The pattern starts at the clip's corner, so it moves along with it.
+        c.draw(t, in: CGRect(x: r.minX, y: r.minY, width: step, height: step), byTiling: true)
+        c.restoreGState()
+    }
+}
