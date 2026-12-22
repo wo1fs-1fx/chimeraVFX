@@ -333,14 +333,14 @@ enum Titles {
     }
 
     /// The same, with a note about it.
-    static func dodge(_ ids: [ID], _ comp: ID, _ call: Call, in p: inout Project) {
+    static func dodge(_ ids: [ID], _ comp: ID, _ call: Call?, in p: inout Project) {
         guard let r = dodge(ids, comp, in: &p), let c = p.comp(comp) else { return }
         let who = ids.count == 1 ? c.clip(ids[0])?.label ?? ids[0] : "The title"
-        call.warn("\(who) stands \(r.below ? "below" : "above") \(Finder.some(r.others, 3)), because both show at the same time. “position” puts it elsewhere.")
+        call?.warn("\(who) stands \(r.below ? "below" : "above") \(Finder.some(r.others, 3)), because both show at the same time. “position” puts it elsewhere.")
     }
 
     /// After the frame got another shape: texts that lie on each other now and didn't before make way, captions first.
-    static func settle(from old: Project, _ comp: ID, _ call: Call, in p: inout Project) {
+    static func settle(from old: Project, _ comp: ID, _ call: Call?, in p: inout Project) {
         guard let a = old.comp(comp), let b = p.comp(comp) else { return }
         var captions: [[ID]] = [], others: [[ID]] = [], seen: Set<ID> = []
         for k in b.clips.sorted(by: { ($0.lane, $1.start) > ($1.lane, $0.start) }) where k.kind == .text && !seen.contains(k.id) {
@@ -354,7 +354,7 @@ enum Titles {
     }
 
     /// Dodging for captions: only those that something else is in the way of go up, and one note tells about all of them.
-    static func dodge(captions: [[ID]], _ comp: ID, _ call: Call, in p: inout Project) {
+    static func dodge(captions: [[ID]], _ comp: ID, _ call: Call?, in p: inout Project) {
         var moved: [ID] = [], below = false, others: [Clip] = []
         for ids in captions {
             guard let r = dodge(ids, comp, in: &p), let first = ids.first else { continue }
@@ -362,7 +362,7 @@ enum Titles {
             for o in r.others where !others.contains(where: { $0.id == o.id }) { others.append(o) }
         }
         if moved.isEmpty { return }
-        call.warn("\(moved.count == captions.count ? "The captions stand" : "\(Read.count(moved.count, "caption")) (\(moved.prefix(4).joined(separator: ", "))\(moved.count > 4 ? "…" : "")) \(moved.count == 1 ? "stands" : "stand")") \(below ? "below" : "above") \(Finder.some(others, 3)), because both show at the same time. “position” puts them elsewhere.")
+        call?.warn("\(moved.count == captions.count ? "The captions stand" : "\(Read.count(moved.count, "caption")) (\(moved.prefix(4).joined(separator: ", "))\(moved.count > 4 ? "…" : "")) \(moved.count == 1 ? "stands" : "stand")") \(below ? "below" : "above") \(Finder.some(others, 3)), because both show at the same time. “position” puts them elsewhere.")
     }
 }
 
