@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        // First, so that the window comes up with the project in it. The start screen would show for a moment otherwise.
+        model.reopen()
         window = MainWindow(model)
         // Scripts and agents end programs with kill: what was done in the last second is saved then, too.
         signal(SIGTERM, SIG_IGN)
@@ -44,7 +46,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.agents.start(model)
         window.show()
         NSApp.activate(ignoringOtherApps: true)
-        model.reopen()
         DispatchQueue.global(qos: .background).async { [store = model.store] in store.emptyTrash() }
     }
 
