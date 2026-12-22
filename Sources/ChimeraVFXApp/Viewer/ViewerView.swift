@@ -511,6 +511,15 @@ final class ViewerView: NSView, KeyTaker {
         model.viewer.pan = kept(pan, new)
     }
 
+    /// Steps back far enough to show the whole frame and something that lies beside it.
+    func show(_ b: StageBox) {
+        let half = map.size * 0.5
+        guard let all = StageBox([half * -1, half, b.low, b.high]) else { return }
+        let z = max(0.02, min((Double(bounds.width) - 72) / all.size.x, (Double(bounds.height) - 64) / all.size.y))
+        model.viewer.zoom = z
+        model.viewer.pan = kept(all.middle * -z, z)
+    }
+
     /// Keeps a part of the picture in sight.
     private func kept(_ pan: Vec2, _ z: Double) -> Vec2 {
         let c = model.comp, w = (Double(c.width) * z + Double(bounds.width)) / 2 - 60, h = (Double(c.height) * z + Double(bounds.height)) / 2 - 60
