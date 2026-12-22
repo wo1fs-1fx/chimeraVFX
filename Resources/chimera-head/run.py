@@ -54,9 +54,11 @@ def note(text):
     LOG.append("%s %s" % (time.strftime("%H:%M:%S"), text))
 
 
-def progress(fraction, message):
-    note("%3d %% %s" % (fraction * 100, message))
-    sys.stderr.write(json.dumps({"event": "progress", "fraction": round(min(1.0, max(0.0, fraction)), 3), "message": message}) + "\n")
+def progress(fraction, message, reached=[0.0]):
+    """Tells Chimera how far it is, which never gets less."""
+    reached[0] = max(reached[0], min(1.0, fraction))
+    note("%3d %% %s" % (reached[0] * 100, message))
+    sys.stderr.write(json.dumps({"event": "progress", "fraction": round(reached[0], 3), "message": message}) + "\n")
     sys.stderr.flush()
 
 
@@ -242,7 +244,10 @@ def read_times(req, wish):
 
 
 SPEEDS = [
-    (r"\b(?:super|very|really|extreme(?:ly)?|ultra)[\s-]+slow[\s-]?(?:motion|mo)?\b", 0.25),
+    # (“A very slow push in” is about the camera, “nice and slow” about the clip.)
+    (r"\b(?:super|very|really|extreme(?:ly)?|ultra)[\s-]+slow(?:[\s-]?(?:motion|mo)\b|\b(?=\s*(?:$|[|,.;!]|and\s+(?:in|make|with|black)\b)))", 0.25),
+    (r"(?:(?<=\band\s)|(?<=\bit\s)|(?<=\bthis\s)|(?<=\bthat\s)|(?<=\bclip\s)|(?<=\bvideo\s)|(?<=\bmovie\s)|(?<=\bfootage\s)|(?<=\beverything\s)|(?<=[|,]\s)|^)slow\b"
+     r"(?=\s*(?:$|[|,.;!]|and\s+(?:in|make|with|black|dreamy|moody|soft|romantic|sad|emotional|cinematic|warm|dark)\b))", 0.5),
     (r"\b(?:in\s+)?slow[\s-]?(?:motion|mo)\b(?!\s+camera)|\bslowed(?:\s+down)?\b|\b(?:at\s+)?half\s+(?:the\s+|its\s+|as\s+)?(?:speed|fast)\b|\bslow\s+(?:it|this|that|them|the\s+\w+|my\s+\w+|everything)\s+down\b|\bslow\s+down\b", 0.5),
     (r"\b(?:time|hyper)[\s-]?lapse\b", 8.0),
     (r"\b(?:twice|two\s+times)\s+(?:as\s+fast|the\s+speed|its\s+speed|faster)\b|\bdouble\s+(?:the\s+|its\s+)?speed\b", 2.0),
@@ -569,12 +574,66 @@ class Library:
 
 
 NOUN = r"(?:clips?|videos?|vids?|photos?|pictures?|pics?|images?|footage|shots?|recordings?|movies?|files?|folder|album|snaps?)"
+PLURAL = r"(?:clips|videos|vids|photos|pictures|pics|images|footage|shots|recordings|movies|files|snaps|folders|albums)"
 MONTAGE = r"\b(?:montages?|slide\s?shows?|compilations?|recaps?|super\s?cuts?|mash\s?ups?|highlights?(?:\s+reel)?|reel|edit\s+(?:of|from)|all\s+(?:of\s+)?(?:my|the))\b"
+
+
+def several(text, start):
+    """The names in “beach, the city and my old harbour”, each with its place."""
+    at = 0
+    for m in [*re.finditer(r"(?i)\s*(?:,|&|\+|\b(?:and|plus)\b)[\s,]*(?:(?:and|plus|also|my|our|the|some)\s+)*", text), None]:
+        end = m.start() if m else len(text)
+        if text[at:end].strip():
+            yield text[at:end].strip(), start + at, start + end
+        at = m.end() if m else end
+
+
+# Where names of clips stand, and how sure that is: 0 it is one, 1 perhaps, 2 only if a file is called just that.
+NAMED = [
+    (r"\b(?:my|our|the|all|these|of|from|with|using|use|in)\s+((?:(?!(?:clips?|videos?|photos?|from|into|with|like|make|that|which)\b)[\w'&.-]+\s+){1,6}?)" + NOUN + r"\b", 0),
+    (r"\b" + NOUN + r"\s+(?:of|from|in|called|named|about)\s+(?:my\s+|the\s+|our\s+)?(?!it\b|this\b|slow|reverse|black)", 0),
+    (r"\b(?:montages?|slide\s?shows?|compilations?|recaps?|super\s?cuts?|mash\s?ups?|highlights?|reel|edit|trailer)\s+(?:of|from|with(?=\s+(?:my|our)\b))\s+(?:my\s+|the\s+|our\s+|all\s+)*", 0),
+    (r"\b(?:montages?|slide\s?shows?|reel|edit|trailer)\s+with\s+(?!my\b|our\b)(?:the\s+|all\s+)*", 2),
+    (r"\b(?:clip|video|photo|picture|folder|file|recording)\s+(?!of\b|from\b|in\b|with\b|that\b|and\b|to\b|look|clip|into\b|which\b)", 2),
+    (r"\b(?:trim|crop|cut|take|use|play|slow\s+down|speed\s+up|reverse|make|turn|put|show|loop|export|give)\s+(?:my\s+|the\s+|our\s+)?", 2),
+]
+
+
+def names_in(text, search, many):
+    """Everything that may be the name of clips: the words, where they are, and how sure that is."""
+    names = []
+    def add(t, a, b, guess):
+        if "|" not in t and any(w not in FILLER for w in words_of(t)):
+            names.append((t, a, b, guess))
+    # “my beach, the city and old harbour clips”: names, if one of them is
+    for m in re.finditer(r"\b(?:my|our|the|these|of|from)\s+((?:(?!" + NOUN + r"\b)[\w'&.-]+,?\s+){2,12}?)" + PLURAL + r"\b", text, re.I):
+        parts = list(several(m.group(1), m.start(1)))
+        if "," in m.group(1) and any(search(t) for t, _, _ in parts):
+            for t, a, b in parts:
+                add(t, a, b, 0)
+    for pattern, guess in NAMED:
+        for m in re.finditer(pattern, text, re.I):
+            if m.groups():
+                # (From the last “my” on: “in and out on my waterfall clip”)
+                skip = max([0] + [x.end() for x in re.finditer(r"(?i)\b(?:my|our|the|these|those|all|of)\s+", m.group(1))])
+                add(m.group(1)[skip:].strip(), m.start(1) + skip, m.end(), guess)
+                continue
+            a, more = m.end(), 0
+            t, more = phrase(text[a:])
+            # “a montage of the beach, the city and harbour” goes on after a comma, when there are names.
+            while t:
+                add(t, a, a + more, 1 if guess and many and " with" not in m.group(0) else guess)
+                comma = re.match(r"(?i)\s*,\s*(?:(?:and|my|the|our)\s+)*", text[a + more:])
+                a += more + (comma.end() if comma else 0)
+                t, more = phrase(text[a:]) if comma else ("", 0)
+                if not any(search(x) for x, _, _ in several(t, 0)):
+                    break
+    return names
 
 
 def read_media(req, wish, library, follow, picture):
     """Which clips, photos and song are meant. A name that nothing answers to goes to wish["lost"]."""
-    lost = []
+    lost, many = [], req.has(MONTAGE)
 
     # The song
     strong = r"\b(?:(?:set|cut|synced?|timed|edited)\s+to|(?:to|with|over|using|use|add|and|put)\s+(?:the\s+|my\s+)?(?:song|music|track|tune|soundtrack|audio|beat)(?:\s+(?:of|from|by|called|named|to))?|(?:song|music|soundtrack|track)\s*(?::|is|by|from|called|named|to))\s+(?:the\s+(?:song|track|beat|music)\s+(?:of\s+)?|my\s+(?:song\s+)?)?"
@@ -610,59 +669,50 @@ def read_media(req, wish, library, follow, picture):
             hits = library.find(name, ("audio",))
             if hits:
                 wish["music"] = {"path": hits[0].path, "name": hits[0].name}
-            elif req.has(r"\b(?:song|music|track)\b"):
+            elif req.has(r"\b(?:song|music|track)\b") or many and req.has(r"\bto\s+(?:the\s+)?" + re.escape(name)):
                 lost.append(("song", name))
+                req.take(r"\bto\s+(?:the\s+)?" + re.escape(name))
         elif req.take(r"\b(?:with|and|add|put|to)\s+(?:some\s+|a\s+|my\s+|the\s+)?(?:nice\s+|good\s+|cool\s+)?(?:background\s+)?(?:music|song|soundtrack|beat)\b"):
             wish["any_music"] = True
 
     # The clips
-    many = req.has(MONTAGE)
     kinds = ("image",) if req.has(r"\b(?:photos?|pictures?|pics?|images?|slide\s?show)\b") and not req.has(r"\b(?:clips?|videos?|footage)\s+(?:of|from|in)\b|\b(?:my|the)\s+[\w\s]{0,30}(?:clips?|videos?|footage)\b") else ("video", "image")
     # A clip called “parrot” rather than a photo of that name, when it says clip.
     moving = req.has(r"\b(?:clips?|videos?|footage|recordings?|movies?)\b")
     search = lambda name: (library.find(name, ("video",)) if moving and "video" in kinds else []) or library.find(name, kinds)
-    names = []
-    for pattern in (r"\b(?:my|our|the|all|these|of|from|with|using|use|in)\s+((?:(?!(?:clips?|videos?|photos?|from|into|with|like|make|that|which)\b)[\w'&.-]+\s+){1,6}?)" + NOUN + r"\b",
-                    r"\b" + NOUN + r"\s+(?:of|from|in|called|named|about)\s+(?:my\s+|the\s+|our\s+)?(?!it\b|this\b|slow|reverse|black)",
-                    r"\b(?:montages?|slide\s?shows?|compilations?|recaps?|super\s?cuts?|mash\s?ups?|highlights?|reel|edit|trailer)\s+(?:of|from|with)\s+(?:my\s+|the\s+|our\s+|all\s+)*",
-                    r"\b(?:clip|video|photo|picture|folder|file|recording)\s+(?!of\b|from\b|in\b|with\b|that\b|and\b|to\b|look|clip|into\b|which\b)",
-                    r"\b(?:trim|crop|cut|take|use|play|slow\s+down|speed\s+up|reverse|make|turn|put|show|loop|export|give)\s+(?:my\s+|the\s+|our\s+)?"):
-        for m in list(re.finditer(pattern, req.left, re.I)):
-            if m.groups():
-                # (From the last “my” on: “in and out on my waterfall clip”)
-                skip = max([0] + [x.end() for x in re.finditer(r"(?i)\b(?:my|our|the|these|those|all|of)\s+", m.group(1))])
-                text, a, b = m.group(1)[skip:].strip(), m.start(1) + skip, m.end()
-            else:
-                text, more = phrase(req.left[m.end():])
-                a, b = m.end(), m.end() + more
-            if "|" in text or not any(w not in FILLER for w in words_of(text)):
-                continue
-            names.append((text, a, b, pattern.startswith(r"\b(?:trim") or pattern.startswith(r"\b(?:clip|")))
-    found, spans = [], []
+    names, found, spans = names_in(req.left, search, many), [], []
     if not (picture and not names):
         for text, a, b in library.spoken(req, kinds) if not picture else ():
             if not any(a < y and x < b for x, y in spans):
                 hits = search(text)
-                if len(text) > 3 and (re.search(r"(?i)\b(?:my|the|of|from|clips?|videos?|called|named|folder|trim|take|use|play|cut|crop|make|and|put|show|with|reverse|export)\s*[\"“']?\s*$|(?:^|\|)\s*$", req.left[:a]) or re.match(r"(?i)[\"”']?\s*(?:\.\w{3,4}\b|" + NOUN + ")", req.left[b:])):
-                    found.append(hits)
-                    spans.append((a, b))
+                noun = re.match(r"(?i)[\"”']?\s*(?:\.\w{3,4}\b|" + NOUN + r"\b)", req.left[b:])
+                if len(text) > 3 and (noun or re.search(r"(?i)\b(?:my|the|of|from|clips?|videos?|called|named|folder|trim|take|use|play|cut|crop|make|and|put|show|with|reverse|export)\s*[\"“']?\s*$|(?:^|\|)\s*$", req.left[:a])):
+                    found.append((a, hits))
+                    spans.append((a, b + (noun.end() if noun else 0)))
         for text, a, b, guess in names:
-            if any(a < y and x < b for x, y in spans):
-                continue
-            hits = search(text)
-            # “make this warmer” is about no file; a name has to be all of a file's there.
-            if guess and hits and hits[0].key != "".join(words_of(text)):
+            taken = any(a < y and x < b for x, y in spans)
+            hits = [] if taken else search(text)
+            # “make this warmer” is about no file.
+            if guess == 2 and hits and hits[0].key != "".join(words_of(text)):
                 hits = []
+            parts = list(several(text, a))
             if hits:
-                found.append(hits)
+                found.append((a, hits))
                 spans.append((a, b))
-            elif not guess and not picture and not follow:
-                lost.append(("clip", text))
+            elif len(parts) > 1:
+                # Two names, rather than one with “and” in it
+                names += [(t, x, y, guess) for t, x, y in parts if any(w not in FILLER for w in words_of(t))]
+            elif not taken and not guess and not picture and not follow:
+                text = re.sub(r"(?i)\s+" + NOUN + r"\b.*", "", text)
+                if ("clip", text) not in lost:
+                    lost.append(("clip", text))
         if not found and not picture and req.option("clips") and any(w not in FILLER for w in words_of(req.option("clips"))):
             hits = library.find(req.option("clips"), kinds)
             if hits:
-                found.append(hits)
+                found.append((0, hits))
                 lost = [x for x in lost if x[0] != "clip"]
+    # In the order they were named
+    found = [hits for _, hits in sorted(found, key=lambda f: f[0])]
     for a, b in sorted(spans, reverse=True):
         req.cut(a, b)
     if found:
@@ -968,6 +1018,8 @@ def understand(wish, steps):
         if not more and not parts:
             wish.setdefault("unknown", []).append(asked)
     wish["parts"], wish["without"] = parts, without
+    # “my beach clips and snow”: that was no clip.
+    wish["lost"] = [x for x in wish.get("lost", []) if not wish.get("clips") or not any(set(words_of(x[1])) <= set(words_of(p["words"])) for p in parts)]
     if wish.get("design"):
         r = steps.pop(0).get("results", [])
         if r:
@@ -1432,10 +1484,14 @@ def prune(cache, history):
 
 # ------------------------------------------------------------------------------------------------------- one job
 
-def lost_text(what, name, folders):
+def lost_text(lost, folders):
+    """Names that nothing answers to, and what to do. (Without the clips the song doesn't matter.)"""
+    what = "clip" if any(w == "clip" for w, _ in lost) else "song"
+    names = ["“%s”" % n[:60] for w, n in lost if w == what][:4]
     where = listed([tilde(f) for f in folders]) or "any of the folders in media-folders.txt"
-    hint = "Write its name as the file is called, or add its folder to media-folders.txt in this Head's folder"
-    return "There is no %s called “%s” in %s. %s." % (what, name[:60], where, hint)
+    if len(names) == 1:
+        return "There is no %s called %s in %s. Write its name as the file is called, or add its folder to media-folders.txt in this Head's folder." % (what, names[0], where)
+    return "There are no %ss called %s in %s. Write their names as the files are called, or add their folder to media-folders.txt in this Head's folder." % (what, listed(names, "or"), where)
 
 
 HELP = "Attach a picture and say what should happen with it (“make this a 6 second vertical clip with a slow push in”), name a clip or folder of yours (“a 20 second montage of my Iceland clips”), or ask for a title (“an intro that says CHIMERA in chrome letters”)."
@@ -1464,7 +1520,7 @@ def make_plan(req, picture, library, history, ask):
     if not plan:
         plan = nothing(req, wish, library, ask)
     if wish.get("lost") and plan["kind"] == "montage" and not wish.get("clips"):
-        raise JobError(lost_text("clip", wish["lost"][0][1], library.folders), 2)
+        raise JobError(lost_text(wish["lost"], library.folders), 2)
     apply_wish(plan, wish, False)
     if wish.get("any_music") and not plan.get("music"):
         songs = [i for i in library.newest(i for i in library.items if i.kind == "audio") if i.size > 300000]
@@ -1487,7 +1543,7 @@ def changed(plan, base, wish, picture, library, history, ask):
         plan["clips"], plan["kind"] = [picture], "scene"
     if not apply_wish(plan, wish, True) and not picture and not wish.get("undo"):
         if wish.get("lost"):
-            raise JobError(lost_text(*wish["lost"][0], library.folders), 2)
+            raise JobError(lost_text(wish["lost"], library.folders), 2)
         change = wish.get("change", [])
         if not plan.get("title") and not wish["parts"] and (any(c.startswith("title") for c in change) or any(k == "design" or k.startswith("title_") for k in wish)):
             raise JobError("There is no title in the last video yet. Say what to write, like “write SALE on it”.", 2)
@@ -1509,9 +1565,8 @@ def nothing(req, wish, library, ask):
             wish["backdrop"] = background(found)
             wish["parts"] = [p for p in wish["parts"] if p["kind"] != "overlay" and not any(w[:5] in r[0].lower() for w in words_of(p["words"]))]
             return {"kind": "title", "looks": [], "motions": [], "overlays": []}
-    missing = [x for x in wish.get("lost", []) if x[0] == "clip"] or wish.get("lost")
-    if missing:
-        raise JobError(lost_text(*missing[0], library.folders), 2)
+    if wish.get("lost"):
+        raise JobError(lost_text(wish["lost"], library.folders), 2)
     wish["title"] = suggested_title(req)
     if wish["title"]:
         return {"kind": "title", "looks": [], "motions": [], "overlays": []}
@@ -1548,7 +1603,7 @@ def summary_of(plan, maker, wish):
     long, pace = short(maker.length), {1: "", 0.5: " at half speed", 0.25: " at a quarter of the speed", 2: " at twice the speed"}.get(speed, " at %g times the speed" % round(speed, 2))
     a = "%s %s-second %s" % ("an" if re.match(r"8|11$|18$", long) else "a", long, shape)
     if kind == "montage":
-        text = "%smontage of %d %s%s" % (a, len(clips), "clips" if any(c["kind"] == "video" for c in clips) else "photos", " from “%s”" % plan["topic"] if plan.get("topic") else "")
+        text = "%smontage of %s%s" % (a, "“%s”" % clips[0]["name"] if len(clips) == 1 else "%d %s" % (len(clips), "clips" if any(c["kind"] == "video" for c in clips) else "photos"), " from “%s”" % plan["topic"] if plan.get("topic") else "")
         text += pace + (", cut to “%s”" % plan["music"]["name"] if plan.get("music") else "")
     elif kind == "title":
         text = a + ("title" if title else "video")
