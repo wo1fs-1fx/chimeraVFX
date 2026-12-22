@@ -217,7 +217,7 @@ enum MainMenu {
             sub("Title", TitlePreset.Group.allCases.map { g in sub(g.name, PresetRegistry.shared.titles.filter { $0.group == g }.map { t in ActionItem(t.name, if: open) { m.use(.title(t.id)) } }) }),
             sub("Generator", EffectRegistry.shared.all.filter { $0.kind == .generator }.sorted { $0.name < $1.name }.map { d in ActionItem(d.name, if: open) { m.use(.generator(d.id, preset: nil)) } }),
             line,
-            ActionItem("Crossfade", "t", if: clips) { m.use(.transition("crossfade", preset: nil)) },
+            ActionItem("Cross Dissolve", "t", if: clips) { m.use(.transition("crossfade", preset: nil)) },
             // On the shelves of the library: in one list they'd be longer than the screen is high.
             sub("Transition", Catalog.shelves(.transitions).map { s in sub(s.title, s.cards.map { c in ActionItem(c.name, if: clips) { m.use(c.item) } }) }),
         ])
