@@ -48,16 +48,16 @@ struct LibraryPanelTests {
         let s = try await library(), flash = LibraryItem.effect("beatFlash", preset: nil), mirrors = LibraryItem.effect("kaleidoscope", preset: nil)
         let dance = try #require(EffectRegistry.shared["kaleidoscope"]?.presets.first { ($0.values["beat"]?.number ?? 0) > 0 })
         #expect(s.lacks(flash) == [.beats] && s.lacks(mirrors).isEmpty && s.lacks(mirrors.with(preset: dance.id)) == [.beats, .sound])
-        #expect(s.lacks(.generator("audioBars", preset: nil)) == [.sound] && s.lacks(.title("headline")).isEmpty && s.music == nil)
+        #expect(s.lacks(.generator("audioBars", preset: nil)) == [.sound] && s.lacks(.title("headline")).isEmpty && s.model.music == nil)
         s.model.edit("Add Music") { p in
             p.media = [MediaItem(id: "v", name: "Video", kind: .video, path: "/v.mp4", duration: 9, hasAudio: true), MediaItem(id: "s", name: "Song", kind: .audio, path: "/s.wav", duration: 9)]
             p.mainComp.clips = [Clip(id: "a", kind: .video, duration: 3), Clip(id: "b", kind: .audio, duration: 3)]
             p.mainComp.clips[0].media = "v"
             p.mainComp.clips[1].media = "s"
         }
-        #expect(s.music == "s" && s.lacks(flash) == [.beats] && s.lacks(mirrors.with(preset: dance.id)).isEmpty)
+        #expect(s.model.music == "s" && s.lacks(flash) == [.beats] && s.lacks(mirrors.with(preset: dance.id)).isEmpty)
         s.model.edit("Mute") { $0.mainComp.clips[1].muted = true }
-        #expect(s.music == "v")
+        #expect(s.model.music == "v")
         s.model.edit("Add Beat") { $0.mainComp.markers = [Marker(id: "m", t: 1, name: "", kind: .beat)] }
         #expect(s.lacks(flash).isEmpty)
     }

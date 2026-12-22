@@ -258,8 +258,8 @@ enum MainMenu {
         menu("Mark", [
             ActionItem("Add Marker", "m", [], if: open) { m.addMarker() },
             ActionItem("Add Beat", "m", .option, if: open) { m.addMarker(.beat) },
-            ActionItem("Find Beats", if: { m.beatFile != nil }) { if let f = m.beatFile { m.findBeats(f) } },
-            ActionItem("Find Scene Cuts", if: { m.clip?.kind == .video }) { if let f = m.clip?.media { m.findScenes(f) } },
+            ActionItem("Find Beats", if: { m.beatFile != nil }) { m.search(m.beatFile, beats: true) },
+            ActionItem("Find Scene Cuts", if: { m.clip?.kind == .video }) { m.search(m.clip?.media, beats: false) },
             line,
             ActionItem("Range Start", "i", [], if: open) { m.setRange(start: .some(m.player.time)) },
             ActionItem("Range End", "o", [], if: open) { m.setRange(end: .some(m.player.time)) },

@@ -145,7 +145,7 @@ enum Catalog {
         case .effects:
             let list = all.filter { ($0.kind == .filter || $0.kind == .audio) && $0.id != ChimeraFX.effect }
             return [mine("My Effects") { $0.kind == .filter ? .effect($0.id, preset: nil) : nil },
-                    shelf("stacks", "Looks & Stacks", "square.stack.3d.up", PresetRegistry.shared.stacks.map { .stack($0.id) })].compactMap { $0 }
+                    shelf("stacks", "Stacks", "square.stack.3d.up", PresetRegistry.shared.stacks.map { .stack($0.id) })].compactMap { $0 }
                 + EffectCategory.allCases.compactMap { c in shelf(c.rawValue, c.name, c.symbol, list.filter { $0.category == c }.map { .effect($0.id, preset: nil) }) }
         case .transitions:
             let list = all.filter { $0.kind == .transition }

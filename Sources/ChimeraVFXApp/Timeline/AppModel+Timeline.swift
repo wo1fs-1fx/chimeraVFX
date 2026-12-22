@@ -5,7 +5,7 @@ import VFXCore
 extension AppModel {
     /// The widest and the closest zoom that make sense: everything in half the view, a frame wide enough to aim at.
     var zooms: ClosedRange<Double> {
-        let near = max(400, comp.rate.value * 60), far = (timeline.width * 0.5 / max(10, comp.duration)).clamped(TimelineState.zooms.lowerBound, 60)
+        let near = max(400, gist.rate.value * 60), far = (timeline.width * 0.5 / max(10, gist.duration)).clamped(TimelineState.zooms.lowerBound, 60)
         return far...near
     }
 

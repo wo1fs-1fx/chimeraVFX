@@ -80,7 +80,7 @@ enum ColorEffects {
     static let colorAdjust = EffectDef(
         "colorAdjust", "Color Adjust", .color,
         about: "The everyday correction for any clip: brighter or darker, warmer or cooler, richer or softer, with highlights that roll off gently instead of clipping.",
-        tags: ["exposure", "brightness", "contrast", "temperature", "warm", "cool", "vibrance", "grade", "correction", "fix", "brighten", "darken", "brighter", "darker", "saturation", "moody", "shadows", "highlights", "overexposed", "underexposed"],
+        tags: ["brightness", "exposure", "contrast", "temperature", "warm", "cool", "vibrance", "grade", "correction", "fix", "brighten", "darken", "brighter", "darker", "saturation", "moody", "shadows", "highlights", "overexposed", "underexposed"],
         params: [
             .number("exposure", "Exposure", 0, -8...8, .none, "In stops: 1 is twice as much light, -1 half", slider: -3...3).in("Light"),
             .percent("contrast", "Contrast", 0, -100...100, "Pulls bright and dark apart, or together").in("Light"),
@@ -166,7 +166,7 @@ enum ColorEffects {
     static let curves = EffectDef(
         "curves", "Curves", .color,
         about: "Bends the tones with a curve for the whole picture and one each for red, green and blue: raise a part of the curve to brighten the tones there.",
-        tags: ["rgb curves", "tone curve", "contrast", "grade", "s-curve", "correction"],
+        tags: ["rgb curves", "tone curve", "contrast", "brightness", "grade", "s-curve", "correction"],
         params: [
             .curve("all", "All", "Brightness: left is dark, right is bright"),
             .curve("red", "Red", "Up adds red, down adds cyan"),
@@ -194,7 +194,7 @@ enum ColorEffects {
     static let levels = EffectDef(
         "levels", "Levels", .color,
         about: "Sets which tone becomes black and which becomes white, and how bright the middle is; the quick cure for flat, hazy or too dark clips.",
-        tags: ["black point", "white point", "gamma", "contrast", "haze", "correction"],
+        tags: ["black point", "white point", "brightness", "gamma", "contrast", "haze", "correction"],
         params: [
             .percent("black", "Black Point", 0, 0...100, "Everything darker than this becomes black"),
             .percent("white", "White Point", 100, 0...100, "Everything brighter than this becomes white"),
@@ -249,7 +249,7 @@ enum ColorEffects {
     static let whiteBalance = EffectDef(
         "whiteBalance", "White Balance", .color,
         about: "Removes a color cast: pick something in the picture that should be white or gray, and the light is corrected so that it is.",
-        tags: ["temperature", "color cast", "neutral", "eyedropper", "gray point", "correction", "yellow light", "orange", "blue", "fix", "white", "indoor"],
+        tags: ["temperature", "warm", "cold", "cool", "color cast", "neutral", "eyedropper", "gray point", "correction", "yellow light", "orange", "blue", "fix", "white", "indoor"],
         params: [
             .color("neutral", "Should Be Gray", "#F2CFA4", "Pick this from the picture: a wall, paper, a white shirt"),
             .percent("strength", "Strength", 100, 0...150, "100 makes the picked color fully neutral"),

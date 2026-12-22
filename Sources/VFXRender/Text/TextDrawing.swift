@@ -104,14 +104,14 @@ public enum TextDrawing {
         // Colors and the outline.
         var look = InkColors()
         let hollow = v.bool("strokeOnly"), color = v.color("color"), edge = v.color("strokeColor")
-        if !hollow { look.fill(color, v.color("fill2"), angle: v.within("fillAngle", -36_000, 36_000, 90), across: t.extent, density: density) }
+        look.fill(color, v.color("fill2"), angle: v.within("fillAngle", -36_000, 36_000, 90), across: t.extent, density: density)
         look.ramp.w = Float(color.a.clamped(0, 1))
         look.line = InkColors.color(edge)
         look.box = InkColors.color(v.color("boxColor"))
-        var outline = edge.a > 0.001 ? v.within("strokeWidth", 0, 2000, 0) : 0
+        var outline = hollow || edge.a > 0.001 ? v.within("strokeWidth", 0, 2000, 0) : 0
         // Hollow letters without a thickness would be invisible.
         if hollow { outline = max(outline, 1, t.style.size * 0.012) }
-        look.frame.w = outline > 0 ? 1 : 0
+        look.frame.w = hollow ? 2 : outline > 0 ? 1 : 0
 
         // The letters, in one piece at rest.
         let by = v.text("animBy"), still = motion.isResting

@@ -78,7 +78,7 @@ enum TitleScreens {
         guard let a = b.fit(0, Face(900, width: 104, tracking: -1, leading: 92, upper: true), 210, lines: 2, height: b.h * 0.24, least: 0.34) else { return }
         let step = a.height + 0.3 * a.capital * (a.lines.count > 1 ? 1.4 : 1)
         for side in [-1.0, 1] {
-            let i = b.type(side < 0 ? "Upper Outline" : "Lower Outline", a, y: 0, .white, ["strokeOnly": true, "strokeColor": .color(.white), "strokeWidth": .number(max(1.5, a.size * 0.016))], from: 0.2)
+            let i = b.type(side < 0 ? "Upper Outline" : "Lower Outline", a, y: 0, .white, ["strokeOnly": true, "strokeWidth": .number(max(1.5, a.size * 0.016))], from: 0.2)
             b.track(i, "position", [(0, .point(.zero), .attack), (0.55, .point(Vec2(0, side * step * 1.06)), .swing), (0.85, .point(Vec2(0, side * step)), .end), (-0.55, .point(Vec2(0, side * step)), .turn), (Board.end, .point(.zero), .end)])
             b.key(i, "opacity", [(0, 0, .fade), (0.15, 100, .end), (-0.12, 100, .fade), (Board.end, 0, .end)])
         }
@@ -178,10 +178,10 @@ enum TitleScreens {
         let thick = max(2, a.size * 0.02)
         let flicker: [(Double, Double, Curve)] = [(0, 0, .step), (0.1, 90, .step), (0.17, 10, .step), (0.3, 70, .step), (0.36, 0, .step), (0.62, 100, .step), (0.68, 35, .step), (0.75, 100, .end), (-1.6, 100, .step), (-1.55, 45, .step), (-1.48, 100, .step),
                                                   (-0.3, 100, .step), (-0.24, 20, .step), (-0.16, 80, .step), (-0.1, 0, .end)]
-        let glow = b.type("Tube", a, y: 0, b.accent, ["strokeOnly": true, "strokeColor": .color(b.accent), "strokeWidth": .number(thick * 2.1)])
+        let glow = b.type("Tube", a, y: 0, b.accent, ["strokeOnly": true, "strokeWidth": .number(thick * 2.1)])
         b.key(glow, "opacity", flicker)
         b.effect(glow, EffectRegistry.shared["neonGlow"] == nil ? "glow" : "neonGlow", ["amount": 210, "radius": .number((60 * a.size / (250 * b.u)).clamped(16, 60).rounded()), "threshold": 0, "outside": 0])
-        let core = b.type("Core", a, y: 0, .white, ["strokeOnly": true, "strokeColor": .color(RGBA(hex: 0xFFF6FF)), "strokeWidth": .number(thick * 0.75)])
+        let core = b.type("Core", a, y: 0, RGBA(hex: 0xFFF6FF), ["strokeOnly": true, "strokeWidth": .number(thick * 0.75)])
         b.key(core, "opacity", flicker)
     }
 

@@ -92,7 +92,7 @@ final class CardPainter: @unchecked Sendable {
     private let engine: RenderEngine
     private let scene: EffectPreview
     private lazy var sounds = SoundPicture()
-    private var own: (key: String, preview: EffectPreview, texture: MTLTexture?, suits: [Int: Bool])?
+    private var own: (key: String, preview: EffectPreview, texture: MTLTexture?, suits: [Int: Bool], plain: [UInt8]?)?
     /// Settings that show what an effect does, by its version.
     private var told: [Int: [String: Value]] = [:]
     /// The little project behind the title or motion that is playing.
@@ -112,7 +112,7 @@ final class CardPainter: @unchecked Sendable {
         if let o = own, o.key == b.key { return o.preview }
         let made = EffectPreview(engine: engine, picture: p)
         made.draft = true
-        own = (b.key, made, nil, [:])
+        own = (b.key, made, nil, [:], nil)
         return made
     }
 
@@ -123,13 +123,17 @@ final class CardPainter: @unchecked Sendable {
         guard mine !== scene else { return scene }
         if let known = own?.suits[def.version] { return known ? mine : scene }
         var good = mine.suits(def)
-        if good, def.stage != .title, ![.picture, .moments].contains(def.stage) || def.category == .key {
-            // What works on fine detail does nothing to a picture that is smaller than a thumbnail.
-            let fine = def.stage.compares, values = def.showcase.isEmpty ? telling(def) : def.showcase
-            mine.stage = def.stage
-            let plain = pixels(nil, [:], on: mine, at: def.poster, fine: fine)
-            mine.stage = nil
-            if let plain, let shown = pixels(def, values, on: mine, at: def.poster, fine: fine) { good = CardPainter.difference(plain, shown) >= 1 }
+        if good, def.stage != .title, def.stage != .moments, !def.needsMovement {
+            // As large as a thumbnail: what works on fine detail does nothing to a smaller one.
+            let whole = def.stage == .picture, values = def.showcase.isEmpty ? telling(def) : def.showcase
+            var plain = whole ? own?.plain : nil
+            if plain == nil {
+                mine.stage = def.stage
+                plain = pixels(nil, [:], on: mine, at: def.poster, fine: true)
+                mine.stage = nil
+                if whole { own?.plain = plain }
+            }
+            if let plain, let shown = pixels(def, values, on: mine, at: def.poster, fine: true) { good = CardPainter.difference(plain, shown) >= 1 }
         }
         own?.suits[def.version] = good
         return good ? mine : scene

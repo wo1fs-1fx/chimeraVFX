@@ -203,8 +203,8 @@ extension CardSheet {
             out.append(ActionItem("Replace File…") { m.replace(one.id, state) })
             if one.kind != .image, !gone {
                 out.append(.separator())
-                if one.hasAudio || one.kind == .audio { out.append(ActionItem("Find Beats", if: { state.busy[one.id] == nil }) { m.findBeats(one.id, state) }) }
-                if one.kind == .video { out.append(ActionItem("Find Scene Cuts", if: { state.busy[one.id] == nil }) { m.findScenes(one.id, state) }) }
+                if one.hasAudio || one.kind == .audio { out.append(ActionItem("Find Beats", if: { m.searching[one.id] == nil }) { m.findBeats(one.id) }) }
+                if one.kind == .video { out.append(ActionItem("Find Scene Cuts", if: { m.searching[one.id] == nil }) { m.findScenes(one.id) }) }
             }
             out += [.separator(), ActionItem("Copy for Agents") { state.copyForAgents(c.item) }]
         }
