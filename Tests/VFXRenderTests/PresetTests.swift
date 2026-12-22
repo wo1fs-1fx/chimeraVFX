@@ -444,6 +444,29 @@ import Testing
         return (Double(sum) / 2.55 / Double(w * h), Double(edge) / 255)
     }
 
+    /// Texts are drawn into pictures of at most 8192 pixels, so the credits of a feature film go into several, line under line.
+    @Test func longCreditsStaySharp() throws {
+        let t = try #require(PresetRegistry.shared.title("rollingCredits"))
+        for (list, columns) in [((1...190).map { $0 % 4 == 0 ? "" : ($0 % 4 == 1 ? "Job \($0): Ada Holm" : ": Name \($0)") }, 2), ((1...300).map { "Name \($0)" }, 1)] {
+            let c = Self.comp((1920, 1080, 30)), clips = t.build(["", list.joined(separator: "\n")], .init(comp: c, start: 0, duration: 60)), texts = clips.filter { $0.kind == .text }
+            #expect(clips.count <= 6 && texts.count > 2)
+            func block(_ k: Clip) -> (top: Double, high: Double, step: Double) {
+                let v = Evaluator(project: Project(id: "p", name: "P"), comp: c).values(k, at: 0), s = TextDrawing.size(v), step = v.number("size") * v.number("leading") / 100
+                #expect(s.y <= 8192, "\(k.name) is \(s.y) high")
+                return (v.point("position").y - Double(v.text("text").components(separatedBy: "\n").count - 1) * step / 2, s.y, step)
+            }
+            for name in columns == 2 ? ["Roles", "Names"] : ["Names"] {
+                let parts = texts.filter { $0.name.hasPrefix(name) }
+                #expect(parts.map { $0.props["text"]?.value.text ?? "" }.joined(separator: "\n").components(separatedBy: "\n").count == list.count)
+                for (a, b) in zip(parts, parts.dropFirst()) {
+                    let x = block(a), y = block(b), lines = Double((a.props["text"]?.value.text ?? "").components(separatedBy: "\n").count)
+                    #expect(abs(x.top + lines * x.step - y.top) < 0.1, "\(b.name) doesn't go on where \(a.name) ends")
+                }
+            }
+            if columns == 2 { for (a, b) in zip(texts.filter { $0.name.hasPrefix("Roles") }, texts.filter { $0.name.hasPrefix("Names") }) { #expect(abs(block(a).top - block(b).top) < 0.1) } }
+        }
+    }
+
     /// At rest nothing touches the frame's edge, whatever is typed; at the first and the last moment there is next to nothing to see.
     @Test func looksRightInTheFrame() throws {
         let engine = RenderEngine()
