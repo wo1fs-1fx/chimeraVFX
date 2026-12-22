@@ -181,7 +181,9 @@ final class Tools: @unchecked Sendable {
                 }
                 guard folder.boolValue, !["app", "photoslibrary", "fcpbundle"].contains(u.pathExtension.lowercased()) else { out.append(u.path); continue }
                 let names = try FileManager.default.contentsOfDirectory(atPath: u.path).filter { !$0.hasPrefix(".") }, media = MediaProbe.expand([u]).map(\.path)
-                skipped += names.filter { n in !media.contains { $0.hasPrefix(u.appendingPathComponent(n).path) } }.count
+                // (A folder counts as one, and only when nothing in it can be used.)
+                let used = Set(media.map { $0.dropFirst(u.path.count).drop { $0 == "/" }.prefix { $0 != "/" } })
+                skipped += names.filter { !used.contains($0[...]) }.count
                 out += media
                 if media.isEmpty, paths.count == 1 { throw CommandError("There is nothing in \(u.path) that can be imported: \(names.isEmpty ? "it is empty" : "\(Read.count(names.count, "other file"))"). Videos, pictures and sound files work.") }
             }

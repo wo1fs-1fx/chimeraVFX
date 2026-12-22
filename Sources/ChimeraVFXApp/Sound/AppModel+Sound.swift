@@ -145,7 +145,8 @@ extension AppModel {
                 guard r.ok else { say(r.message.hasPrefix("No words") ? "No words could be understood. Is it another language?" : r.message, bad: true, r.message.hasPrefix("No words") ? [.init(title: "Choose the Language") { [weak self] in self?.askForCaptions() }] : []); return }
                 let ids = Set(r.data["clips"]?.strings ?? [])
                 select(ids)
-                say("\(r.data["captions"]?.int ?? ids.count) captions, all selected: change their font, size or color together.", [undoing])
+                let n = r.data["captions"]?.int ?? ids.count
+                say(n == 1 ? "1 caption was added." : "\(n) captions, all selected: change their font, size or color together.", [undoing])
             }
         }
     }

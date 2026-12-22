@@ -79,7 +79,7 @@ extension AppModel {
         importFiles(rest) { [weak self] ids in self?.library?.show(files: ids) }
     }
 
-    func chooseFiles() { bring(Finder.choose("Choose videos, pictures, sound, or whole folders", "Import", AppModel.importable + [.folder], several: true)) }
+    func chooseFiles() { bring(Finder.choose("Choose videos, pictures, sound, or whole folders", "Import", AppModel.importable + [.folder] + Intake.captions, several: true)) }
 
     /// The person shows where a missing file is now. Others that are missing are looked for where they must be when it moved with them.
     func locate(_ id: ID) {
