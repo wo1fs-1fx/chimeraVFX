@@ -56,7 +56,7 @@ final class TimelinePane: NSView {
         watchers = [
             Watcher({ _ = (m.revision, m.trail, m.project?.id, t.opened, t.shown, t.rows) }, then: { [weak self] in self?.sync() }),
             Watcher({ _ = (t.left, t.perSecond, t.top) }, then: { [weak self] in self?.moved() }),
-            Watcher({ _ = (m.selection, m.lead, m.transition, m.marker, t.curves, m.panels.showCurves) }, then: { [weak self] in self?.chosen() }),
+            Watcher({ _ = (m.selection, m.lead, m.transition, m.marker, m.edge, t.curves, m.panels.showCurves) }, then: { [weak self] in self?.chosen() }),
             Watcher({ _ = m.keys }, then: { [weak self] in self?.lanes.keysChanged() }),
             Watcher({ _ = m.player.time }, then: { [weak self] in self?.followPlayhead() }),
             Watcher({ _ = m.player.calm }, then: { [weak self] in self?.heads.refresh() }),
@@ -112,11 +112,12 @@ final class TimelinePane: NSView {
         s.lead = model.lead
         s.transition = model.transition
         s.marker = model.marker
+        s.edge = model.edge
         s.curves = model.panels.showCurves ? state.curves : []
         guard s != sight else { return }
         let was = sight
         sight = s
-        if s.transition == was.transition, s.curves == was.curves {
+        if s.transition == was.transition, s.edge == was.edge, s.curves == was.curves {
             let turned = s.selection.symmetricDifference(was.selection).union([s.lead, was.lead].compactMap { $0 })
             lanes.redraw(turned.compactMap { scene.blocks[$0] })
         } else { lanes.needsDisplay = true }
@@ -221,6 +222,7 @@ final class TimelinePane: NSView {
     private func followPlayhead() {
         let t = model.player.time, x = state.x(t), before = state.x(shownTime), w = state.width
         placePlayhead(t)
+        if state.skim == nil { overlay.skim(at: nil) }
         guard t != shownTime else { return }
         shownTime = t
         guard press == nil, x < 0 || x > w else { return }

@@ -13,7 +13,7 @@ final class Incoming {
     private(set) var clips: [Clip] = []
     /// Files that aren't in the project yet.
     private(set) var media: [MediaItem] = []
-    let snapper: Snapper
+    var snapper: Snapper
     /// The kind of transition it is.
     var transition: String? { if case .items(let l) = load, case .transition(let t, _)? = l.first { return t }; return nil }
     /// Where letting go would put it.
@@ -74,6 +74,8 @@ final class Incoming {
     }
 
     var end: Double { clips.map(\.end).max() ?? 0 }
+    /// The one file of the project it is.
+    var file: ID? { if case .items(let l) = load, l.count == 1, case .media(let id)? = l.first { return id }; return nil }
 }
 
 // Drops from the library and the Finder.
@@ -160,6 +162,16 @@ extension LanesView {
         let c = model.comp, per = model.timeline.perSecond, whole = i.end, sticks = model.timeline.snapping && !p.command
         let sound = i.clips.allSatisfy { $0.kind == .audio }, title: Bool
         if case .items(let l) = i.load, case .title? = l.first { title = true } else { title = false }
+        // With Option it goes into the clip under the pointer, in place of what that plays.
+        let under = i.file == nil ? nil : spot(at: p.p, [.option]).clip.flatMap { c.clip($0) }.flatMap { k in !isLocked(k) && (sound ? k.kind == .audio : k.kind == .video || k.kind == .image) ? k : nil }
+        if p.option, let k = under {
+            if i.place != .clip(k.id) { i.place = .clip(k.id); pane.overlay.clear(); pane.preview(nil) }
+            targets = [.clip(k.id)]
+            if model.timeline.guide != nil { model.timeline.guide = nil }
+            pane.overlay.show(tag: [.init(text: "Replace “\(k.name)”", color: Theme.accentBright, small: true)], at: pane.overlay.convert(p.p, from: self))
+            return
+        }
+        targets = []
         // Sound lies below the main lane, titles above it.
         let over = scene.layout.lane(at: p.y), lane = sound ? min(over, -1) : max(title ? 1 : 0, over)
         if i.clips.isEmpty || c.lane(lane).locked {
@@ -185,7 +197,7 @@ extension LanesView {
         }
         let at = scene.blocks[i.clips[0].id]?.clip.start ?? t
         pane.overlay.show(insertionAt: between ? CGFloat(model.timeline.x(cut)) : nil, rect(cut, 1, scene.layout.top(0), scene.layout.height(0)))
-        pane.overlay.show(tag: [.init(text: c.clock(at)), .init(text: c.clock(whole), color: Theme.text2)], at: pane.overlay.convert(p.p, from: self))
+        pane.overlay.show(tag: [.init(text: c.clock(at)), .init(text: c.clock(whole), color: Theme.text2)] + (under == nil ? [] : [.init(text: "\u{2325} replaces", color: Theme.text2, small: true)]), at: pane.overlay.convert(p.p, from: self))
     }
 
     /// The cut or the free end of a clip nearest to the pointer. A cut belongs to the clip after it.

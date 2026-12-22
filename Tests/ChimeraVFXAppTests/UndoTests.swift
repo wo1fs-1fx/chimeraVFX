@@ -174,8 +174,8 @@ struct UndoTests {
         m.player.seek(0)
         m.split()
         #expect(m.done.isEmpty && m.undone.count == 1, "split where nothing can be cut")
-        m.freeze()
-        #expect(m.done.isEmpty && m.undone.count == 1, "freeze at the start of a clip")
+        m.trimToPlayhead(atStart: true)
+        #expect(m.done.isEmpty && m.undone.count == 1, "trim the start to where it is")
         let host = AppHost(m), id = try #require(m.project?.id)
         try await Task.detached { try host.edit(id, who: "Robot") { p in p.edit("main") { $0.clips[0].name = "A" }; return ((), "Set a name") } }.value
         #expect(m.done.isEmpty && m.undone.count == 1, "a command that sets what is there already")

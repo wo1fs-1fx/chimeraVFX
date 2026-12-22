@@ -49,6 +49,7 @@ struct ClipPainter {
 
     /// `grid` is where the first picture of a filmstrip starts, when that isn't the clip's edge (while it is being trimmed).
     func block(_ b: Block, _ r: CGRect, _ look: Look, grid: CGFloat? = nil) {
+        guard !b.isGap else { hole(b, r, look); return }
         guard r.width >= 3 else { sliver(b, r, look); return }
         let round = min(5, r.width / 2)
         let shape = CGPath(roundedRect: r, cornerWidth: round, cornerHeight: round, transform: nil)
@@ -75,6 +76,20 @@ struct ClipPainter {
         }
         c.restoreGState()
         outline(r, round, b.tint, look)
+    }
+
+    /// A gap that somebody wants: nothing, with a dashed line around it.
+    private func hole(_ b: Block, _ r: CGRect, _ look: Look) {
+        guard r.width >= 4 else { return }
+        let selected = look.contains(.selected), round = min(4, r.width / 2)
+        c.setStrokeColor((selected ? Theme.accentBright : Theme.text2.withAlphaComponent(look.contains(.hovered) ? 0.7 : 0.35)).cgColor)
+        c.setLineWidth(selected ? 2 : 1)
+        c.setLineDash(phase: 0, lengths: selected ? [] : [3, 3])
+        c.addPath(CGPath(roundedRect: r.insetBy(dx: 1, dy: 1), cornerWidth: round, cornerHeight: round, transform: nil))
+        c.strokePath()
+        c.setLineDash(phase: 0, lengths: [])
+        let name = Ink.line(b.name, ClipPainter.nameFont, Theme.text2), x = ClipPainter.nameStart(r, view)
+        if r.maxX - x - 6 >= name.width { Ink.draw(name, at: CGPoint(x: x, y: Ink.snap((size == .small ? r.midY : r.minY + size.bar / 2) + 3.6)), in: c) }
     }
 
     /// Too narrow for a shape: the same two tones without one. Hundreds side by side look like one long, calm clip.

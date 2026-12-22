@@ -244,21 +244,30 @@ extension AppModel {
         return unlocked(list)
     }
 
-    /// What an edit at the playhead is for: the selected clips, or the main one there with those linked to it. None that is locked.
-    private func atPlayhead(_ list: [Clip]) -> [Clip] {
-        let free = unlocked(list)
-        guard clips.isEmpty, !free.isEmpty else { return free }
-        let all = Timeline.linked(Set(free.map(\.id)), in: comp)
-        return comp.clips.filter { all.contains($0.id) && !isLocked($0) }
+    /// Where commands act: under the pointer while it looks through the clips, else at the playhead.
+    var now: Double { player.playing ? player.time : timeline.skim ?? player.time }
+
+    /// The clips a cut at `now` is for: the selected ones that run on over it, or when none does the main one there (else the topmost), with
+    /// those linked to it. A selection that was left somewhere else isn't meant. None that is locked.
+    private func running() -> [Clip] {
+        let t = now, through = comp.clips.filter { t > $0.start + tolerance && t < $0.end - tolerance }, some = through.filter { selection.contains($0.id) }
+        if !some.isEmpty { return unlocked(some) }
+        let free = through.filter { !isLocked($0) }
+        guard let k = free.first(where: { $0.lane == 0 }) ?? free.max(by: { $0.lane < $1.lane }) else { return unlocked(through) }
+        let all = Timeline.linked([k.id], in: comp)
+        return free.filter { all.contains($0.id) }
     }
 
-    /// Cuts the selected clips (or the main one) at the playhead. `all` cuts every lane.
+    /// Cuts the clips at the playhead. `all` cuts every lane.
     func split(all: Bool = false) {
-        let t = player.time, list = atPlayhead(all ? comp.clips : aimed), id = compID
-        guard !list.isEmpty || clips.isEmpty else { return }
+        let t = now, id = compID, over = comp.clips.contains { t > $0.start + tolerance && t < $0.end - tolerance }
+        guard over else { say("The playhead isn't inside a clip that can be cut."); return }
+        let list = all ? unlocked(comp.clips.filter { t > $0.start && t < $0.end }) : running(), ids = Set(list.map(\.id))
+        guard !list.isEmpty else { return }
         var new: [ID] = []
-        edit(list.count == 1 ? "Split Clip" : "Split Clips") { p in new = Timeline.blade(Set(list.map(\.id)), at: t, comp: id, in: &p) }
-        if new.isEmpty { say("The playhead isn't over a clip that can be cut there.") } else if !selection.isEmpty { select(Set(new)) }
+        edit(list.count == 1 ? "Split Clip" : "Split Clips") { p in new = Timeline.blade(ids, at: t, comp: id, in: &p) }
+        // Of a clip that was selected the part after the cut is. A selection somewhere else would only be forgotten there.
+        if !selection.isEmpty { select(selection.isDisjoint(with: ids) ? [] : Set(new)) }
     }
 
     func blade(_ clip: ID, at t: Double) {
@@ -278,24 +287,120 @@ extension AppModel {
         edit(ids.count == 1 ? "Delete Clip" : "Delete Clips") { p in Timeline.remove(ids, ripple: ripple, comp: id, in: &p) }
     }
 
-    /// Moves the start or the end of the selected clips to the playhead.
-    func trimToPlayhead(atStart: Bool) {
-        func here(_ k: Clip) -> Bool { k.contains(player.time) || (!atStart && abs(k.end - player.time) < 1e-6) }
-        let t = player.time, list = aimed.filter(here), id = compID
-        guard !list.isEmpty else { say("Put the playhead over the clip to trim."); return }
-        let free = atPlayhead(list).filter(here)
-        guard !free.isEmpty else { return }
-        edit(atStart ? "Trim Start" : "Trim End") { p in Timeline.trim(Set(free.map(\.id)), atStart: atStart, to: t, comp: id, in: &p) }
-        if atStart, let k = free.first(where: { $0.lane == 0 }) ?? free.first, let n = comp.clip(k.id) { player.seek(n.start) }
+    /// Takes the selected clips out and leaves everything else where it is.
+    func deleteLeavingGap() {
+        let ids = Set(unlocked(clips).map(\.id)), id = compID
+        guard !ids.isEmpty else { return }
+        edit("Delete and Leave Gap") { p in Timeline.lift(ids, comp: id, in: &p) }
     }
 
-    /// Moves the selected keyframes or clips by frames.
+    /// Cuts the marked range out of everything and closes up. Music that runs on over it stays whole: it would jump.
+    func deleteRange() {
+        let c = comp, a = c.rangeIn ?? 0, b = min(c.rangeOut ?? c.duration, c.duration), id = compID
+        guard b - a > c.frame / 2 else { return }
+        let keep = Set(c.clips.filter { $0.kind == .audio && $0.link == nil && $0.start < a && $0.end > b }.map(\.id)), hit = c.clips.filter { $0.start < b && $0.end > a && !keep.contains($0.id) }
+        if let k = hit.first(where: isLocked) { _ = unlocked([k]); return }
+        edit("Delete Range") { p in
+            Timeline.cutOut(a, b, keep: keep, comp: id, in: &p)
+            p.edit(id) { $0.rangeIn = nil; $0.rangeOut = nil }
+        }
+        player.seek(a)
+    }
+
+    /// Time in which nothing is shown, between the main clips. One that runs there is cut in two.
+    func addGap(_ seconds: Double = 1) {
+        let t = comp.snapToFrame(now), id = compID
+        guard comp.magnetic else { say("Without the magnet a gap is just empty space: move the clips apart."); return }
+        guard !comp.lane(0).locked else { say("The main lane is locked."); return }
+        var made: ID?
+        edit("Insert Gap") { p in
+            Timeline.part(0, at: t, comp: id, in: &p)
+            let g = Timeline.gap(p.newID("c"), t, seconds)
+            made = g.id
+            p.edit(id) { _ = Timeline.place(g, .insert, in: &$0) }
+        }
+        select(made)
+    }
+
+    /// Moves the start or the end of the clips at the playhead there.
+    func trimToPlayhead(atStart: Bool) {
+        let t = now, id = compID, list = running()
+        guard let first = list.first(where: { $0.lane == 0 }) ?? list.first else {
+            if !comp.clips.contains(where: { t > $0.start + tolerance && t < $0.end - tolerance }) { say("Put the playhead inside the clip to trim.") }
+            return
+        }
+        edit(atStart ? "Trim Start" : "Trim End") { p in Timeline.trim(Set(list.map(\.id)), atStart: atStart, to: t, comp: id, in: &p) }
+        // The playhead stays on the picture that it was on. (Under the pointer it isn't what was meant.)
+        if atStart, timeline.skim == nil, let n = comp.clip(first.id) { player.seek(n.start) }
+    }
+
+    /// Moves what was chosen last by frames: keyframes, an edge, or clips.
     func nudge(_ frames: Int) {
         let d = Double(frames) * comp.frame, id = compID
         if !keys.isEmpty { moveKeys(by: d, from: keys, gesture: "nudge keys"); endGesture(); return }
-        let free = unlocked(clips), ids = Set(free.filter { !($0.lane == 0 && comp.magnetic) }.map(\.id))
-        guard !ids.isEmpty else { if !free.isEmpty { say("Clips on the magnetic lane sit end to end. Drag them, or turn the magnet off.") }; return }
-        edit("Nudge") { p in Timeline.move(ids, by: d, lanes: 0, comp: id, in: &p) }
+        if let e = edge, comp.clip(e.clip) != nil { nudge(e, by: d); return }
+        let free = unlocked(clips), before = comp
+        guard !free.isEmpty else { return }
+        if timeline.tool == .slip {
+            let ids = Timeline.linked(Set(free.map(\.id)), in: comp)
+            edit("Slip Clip") { p in Timeline.slip(ids, by: -d, comp: id, in: &p) }
+            if comp == before { say("There are no more frames in it on that side.") }
+            return
+        }
+        // On the magnetic lane they sit end to end: there a clip moves between its neighbors, and those give way.
+        let main = Set(free.filter { $0.lane == 0 && comp.magnetic }.map(\.id)), rest = Set(free.map(\.id)).subtracting(main)
+        edit("Nudge") { p in
+            if !main.isEmpty { Timeline.slide(main, by: d, comp: id, in: &p) }
+            if main.isEmpty { Timeline.move(rest, by: d, lanes: 0, comp: id, in: &p) }
+        }
+        if comp == before { say("The clip beside it has no spare frames to give way.") }
+    }
+
+    private func nudge(_ e: ClipEdge, by d: Double) {
+        guard let k = comp.clip(e.clip), !unlocked([k]).isEmpty else { return }
+        let id = compID, before = comp, at = (e.atStart ? k.start : k.end) + d
+        if e.rolls, let n = Timeline.neighbor(k, after: !e.atStart, in: comp) {
+            edit("Roll Edit") { p in Timeline.roll(e.atStart ? n.id : k.id, e.atStart ? k.id : n.id, to: at, comp: id, in: &p) }
+        } else {
+            let ids = Set([k.id] + partners(k, atStart: e.atStart).map(\.id))
+            edit(e.atStart ? "Trim Start" : "Trim End") { p in Timeline.trim(ids, atStart: e.atStart, to: at, comp: id, in: &p) }
+        }
+        if comp == before { say("There are no more frames on that side.") }
+        // The picture at the edge is what one looks at.
+        if let n = comp.clip(k.id) { player.seek(e.atStart ? n.start : n.end - comp.frame) }
+    }
+
+    /// Clips that are trimmed with one: selected ones, or what is linked to it, with the same edge at the same time. The sound that was taken off a
+    /// picture goes with that, but can be trimmed by itself: then it is heard before the picture is seen, or after.
+    func partners(_ k: Clip, atStart: Bool) -> [Clip] {
+        let edge = atStart ? k.start : k.end
+        return comp.clips.filter { x in
+            guard x.id != k.id, abs((atStart ? x.start : x.end) - edge) < tolerance, !isLocked(x) else { return false }
+            if x.link != nil, x.link == k.link { return k.kind != .audio || x.kind == .audio }
+            return selection.contains(x.id) && selection.contains(k.id)
+        }
+    }
+
+    /// Sound that goes on after the last picture: the selected one, or any.
+    var overhanging: [Clip] {
+        let end = lastPicture, some = clips.filter { $0.kind == .audio }
+        return end > 0 ? (some.isEmpty ? comp.clips : some).filter { $0.kind == .audio && $0.start < end - comp.frame && $0.end > end + comp.frame && !isLocked($0) } : []
+    }
+    private var lastPicture: Double { comp.clips.filter { $0.kind.isVisual && $0.enabled }.map(\.end).max() ?? 0 }
+
+    /// Ends sound with the last picture. Unless it fades out already, it does then.
+    func endWithPicture() {
+        let list = overhanging, end = lastPicture, id = compID
+        guard !list.isEmpty else { return }
+        edit("End with the Picture") { p in
+            for k in list {
+                Timeline.trim(k.id, atStart: false, to: end, comp: id, in: &p)
+                p.edit(id) { c in
+                    guard let i = c.index(k.id), c.clips[i].prop("fadeOut").value.number <= 0 else { return }
+                    c.clips[i].store(PropRef(k.id, "fadeOut"), Prop(.number(c.snapToFrame(min(2, c.clips[i].duration / 4)))))
+                }
+            }
+        }
     }
 
     func moveLanes(_ by: Int) {
@@ -341,13 +446,14 @@ extension AppModel {
         timeline.curves = [PropRef(id, "timeRemap")]
     }
 
-    /// Holds the frame at the playhead for a while.
+    /// Holds the frame at the playhead for a while. The still is selected then: its edge says how long.
     func freeze(_ seconds: Double = 2) {
-        guard let k = aimed.first(where: { $0.kind.hasSourceTime && $0.kind != .audio }), k.contains(player.time) else { say("Put the playhead over the video to freeze."); return }
+        let t = comp.snapToFrame(now), id = compID, here = comp.clips.filter { ($0.kind == .video || $0.kind == .comp) && $0.contains(t) }
+        guard let k = here.first(where: { selection.contains($0.id) }) ?? here.first(where: { $0.lane == 0 }) ?? here.max(by: { $0.lane < $1.lane }) else { say("Put the playhead over the video to freeze."); return }
         guard !unlocked([k]).isEmpty else { return }
-        let t = player.time, id = compID
-        guard comp.snapToFrame(t) > k.start + 1e-6 else { say("Put the playhead further into the video: the still frame goes in between."); return }
-        edit("Freeze Frame") { p in Timeline.freeze(k.id, at: t, for: seconds, comp: id, in: &p) }
+        var still: ID?
+        edit("Freeze Frame") { p in still = Timeline.freeze(k.id, at: t, for: seconds, comp: id, in: &p)?.still }
+        if let still { select(still) }
     }
 
     /// Puts the sound of the selected videos on a lane of its own; the two stay linked.
@@ -543,7 +649,7 @@ extension AppModel {
     // MARK: Markers and range
 
     func addMarker(_ kind: Marker.Kind = .marker, name: String = "") {
-        let t = comp.snapToFrame(player.time)
+        let t = comp.snapToFrame(now)
         if let m = comp.markers.first(where: { abs($0.t - t) < tolerance && $0.kind == kind }) { marker = m.id; return }
         var id: ID?
         edit("Add Marker") { p in

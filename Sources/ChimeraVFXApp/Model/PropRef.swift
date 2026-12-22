@@ -27,6 +27,14 @@ struct TransitionRef: Hashable, Sendable {
     init(_ clip: ID, atStart: Bool) { self.clip = clip; self.atStart = atStart }
 }
 
+/// One edge of a clip. When it `rolls`, the clip that touches it there gives way.
+struct ClipEdge: Hashable, Sendable {
+    var clip: ID
+    var atStart: Bool
+    var rolls: Bool
+    init(_ clip: ID, atStart: Bool, rolls: Bool = false) { self.clip = clip; self.atStart = atStart; self.rolls = rolls }
+}
+
 extension Clip {
     func effect(_ id: ID) -> Effect? { effects.first { $0.id == id } }
     func mask(_ id: ID) -> Mask? { masks.first { $0.id == id } }

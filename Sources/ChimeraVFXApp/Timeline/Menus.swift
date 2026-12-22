@@ -24,13 +24,14 @@ struct TimelineMenus {
         let m = m
         guard let k = m.comp.clip(id) else { return NSMenu() }
         var list = [bar("Edit/Cut"), bar("Edit/Copy"), bar("Edit/Paste"), bar("Edit/Paste Effects"), bar("Edit/Duplicate"), line,
-                    bar("Clip/Split at Playhead"), bar("Edit/Delete"), bar("Edit/Delete and Close Gap"), line]
+                    bar("Clip/Split at Playhead"), bar("Edit/Delete"), k.lane == 0 && m.comp.magnetic ? bar("Edit/Delete and Leave Gap") : bar("Edit/Delete and Close Gap"), line]
         if m.clips.contains(where: { $0.kind.hasSourceTime }) { list.append(bar("Clip/Speed")) }
         if k.kind.isVisual { list.append(sub("Add Transition", [bar("Insert/Cross Dissolve"), line] + transitions { c in ActionItem(c.name) { m.use(c.item) } })) }
         if m.selection.count > 1 { list.append(bar("Clip/Link Clips")) }
         if m.clips.contains(where: { $0.link != nil }) { list.append(bar("Clip/Unlink Clips")) }
         let heard = k.kind == .video && m.project?.item(k.media)?.hasAudio ?? false
         if heard { list.append(bar("Clip/Detach Audio")) }
+        if k.kind == .audio, !m.overhanging.isEmpty { list.append(bar("Clip/End with the Picture")) }
         list.append(bar("Clip/Nest Clips"))
         if k.kind == .comp, let c = k.comp { list.append(ActionItem("Open Composition") { m.enter(c) }) }
         list += [line, bar("Animate/Show Keyframes"), bar("Clip/Rename…"), bar("Clip/Label Color"), line, bar("Clip/Enabled")]
