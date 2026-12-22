@@ -254,3 +254,30 @@ enum Material {
         if out.status != .completed { throw out.error ?? CommandError("not finished") }
     }
 }
+
+/// A server over a bench, with what it wrote.
+final class Talk: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [JSON] = []
+    private(set) var server: MCPServer!
+    init(_ b: Bench, tools: MCPServer.Choice = .full, agent: String? = nil) {
+        server = MCPServer(tools: tools, agent: agent, write: { [weak self] d in
+            guard let self, d.last == 10, d.dropLast().firstIndex(of: 10) == nil, let j = try? JSON.parse(d) else { Issue.record("not one line of JSON"); return }
+            lock.lock(); lines.append(j); lock.unlock()
+        }, run: { b.engine.run($0, who: $1, progress: $2) })
+    }
+    var said: [JSON] { lock.lock(); defer { lock.unlock() }; return lines }
+    /// What comes back for a line, once everything is done.
+    func say(_ s: String) -> [JSON] {
+        let n = said.count
+        server.take(Data(s.utf8))
+        server.drain()
+        server.drain()
+        return Array(said.dropFirst(n))
+    }
+    func ask(_ method: String, _ params: JSON = [:], id: JSON = 1) -> JSON { say((["jsonrpc": "2.0", "id": id, "method": .string(method), "params": params] as JSON).string()).last ?? .null }
+    func call(_ tool: String, _ args: JSON) -> (text: String, bad: Bool, parts: [JSON]) {
+        let r = ask("tools/call", ["name": .string(tool), "arguments": args])["result"], c = r?["content"]?.array ?? []
+        return (c.first?["text"]?.text ?? "", r?["isError"]?.bool ?? true, c)
+    }
+}

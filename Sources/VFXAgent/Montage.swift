@@ -283,7 +283,7 @@ enum Montage {
 
         let cut = try call.text("transition").flatMap { ["none", "no", "cut", "cuts"].contains($0.lowercased()) ? nil : $0 }.map { try Transitions.def($0) }
         let accent = EffectRegistry.shared["flashCut"]
-        let wanted = try call.names("motion"), still = wanted.first.map(Easing.key) == "none", motions = still ? [] : wanted
+        let wanted = try call.names("motion"), motions = Motion.named(wanted), still = !wanted.isEmpty && motions.isEmpty
         for n in motions { _ = try Motion.preset(n) }
         let grade = try call["look"].flatMap { ["none", ""].contains($0.text?.lowercased() ?? "-") ? Optional<JSON>.none : $0 }.map { try Effects.look(named: $0, call) }
         let sound = try call.flag("keep_sound") ?? false, replace = try call.flag("replace") ?? false

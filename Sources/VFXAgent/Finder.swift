@@ -319,8 +319,15 @@ final class Finder {
 
     /// A moment of the composition, or of a clip (seconds from its start): 3.5, "0:03.5", "12f", "50%", "end", "end-1", "playhead", "beat 8", a marker's name, "end of c3".
     func time(_ j: JSON, _ name: String = "time", in clip: Clip? = nil) throws -> Double {
-        if let t = TimeText.read(j, rate: comp.rate, length: clip?.duration ?? comp.duration) { return t }
         let s = (j.text ?? "").trimmingCharacters(in: .whitespaces)
+        if let t = TimeText.read(j, rate: comp.rate, length: clip?.duration ?? comp.duration) {
+            // "2:00" is two minutes. In a video that is much shorter somebody means two seconds.
+            let whole = clip?.duration ?? comp.duration, parts = s.split(separator: ":").compactMap { Double($0) }
+            guard t >= 60, whole < 60, s.contains(":"), parts.count == 2, parts[0] <= whole + 1, parts[1] < comp.fps else { return t }
+            let v = parts[0] + parts[1] / comp.fps
+            call.warn("“\(name)”: \"\(s)\" is \(Show.seconds(t)), but \(clip.map { "\($0.id) is only \(Show.seconds($0.duration))" } ?? "the video is only \(Show.seconds(whole))") long, so it was read as \(Show.seconds(v)). Plain seconds, like \(v.tidy.short), are always understood.")
+            return v
+        }
         if let t = try word(s) { return t - (clip?.start ?? 0) }
         if let i = s.lastIndex(where: { "+-–−".contains($0) }), i > s.startIndex {
             let tail = JSON.string(String(s[s.index(after: i)...]))
