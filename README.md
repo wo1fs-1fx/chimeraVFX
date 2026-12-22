@@ -132,6 +132,7 @@ A video from a chat opens in the editor, too: the Agents panel has the last ones
 | F9 · ⇧F9 · ⇧⌘F9 | easy ease · in · out |
 | K · ⇧K · ⌥K | next, previous keyframe (while it plays, K stops) · add one |
 | G | curve editor |
+| ⌥click | on the diamond of a setting: write an expression |
 | M · ⌥M | marker · beat |
 | I O · ⌥X | start and end of the range · clear it |
 | N · ⌥N | snapping · magnetic main lane |

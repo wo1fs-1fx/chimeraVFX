@@ -360,6 +360,8 @@ enum Editing {
         }
         let moved = (start: shifted("start", k.start), end: shifted("end", k.end))
         if moved.start != nil || moved.end != nil { a = moved.start ?? a; b = moved.end ?? b }
+        // (On the magnetic main lane an earlier start makes the clip longer, and all that follows makes room.)
+        if a < -1e-6, k.lane != 0 || !f.comp.magnetic { throw CommandError("\(k.id) begins at \(Show.time(k.start)), so it can't begin \(Show.seconds(k.start - a)) earlier: nothing comes before the start of the timeline.") }
         let first = moved.start == nil ? try call["start"].map { try f.time($0, "start") } : nil, last = moved.end == nil ? try call["end"].map { try f.time($0, "end") } : nil
         // (An earlier start alone is one, when there is footage for it: that is how sound begins before its picture.)
         let earlier = last == nil && first.map { k.start - $0 <= Timeline.handles(k, in: f.project).before + 1e-6 } ?? false
@@ -376,7 +378,7 @@ enum Editing {
             if let last { b = last }
         }
         if k.kind.hasSourceTime {
-            let i = try call["in"].map { try f.time($0, "in") }, o = try call["out"].map { try f.time($0, "out") }
+            let i = try shifted("in", k.sourceIn) ?? call["in"].map { try f.time($0, "in") }, o = try shifted("out", k.sourceIn + k.sourceDuration) ?? call["out"].map { try f.time($0, "out") }
             if let i, let long = Timeline.sourceLength(k, in: f.project), i > long - f.comp.frame { throw CommandError("“in” is a second of its file, which is \(Show.seconds(long)) long, so it can't be \(Show.time(i)). Times on the timeline are “start” and “end”, and a new length is “duration”.") }
             if let i { if k.reversed { b = k.end - (i - k.sourceIn) / k.speed } else { a = source(i) } }
             if let o { if k.reversed { a = k.end - (o - k.sourceIn) / k.speed } else { b = source(o) } }
@@ -662,7 +664,8 @@ enum Editing {
             // (These its clips take over.)
             var own = k
             own.enabled = true; own.muted = false; own.parent = nil; own.matte = nil
-            guard let a = Timeline.unnest(k.id, in: c.id, &p) else { throw CommandError("What is in \(k.label) is gone.") }
+            if let n = p.comp(k.comp), Reframe.isOther(n, c) { call.warn("It was made for a frame of \(n.width)×\(n.height): places and sizes of what is in it were changed to fit this one.") }
+            guard let a = Reframe.unnest(k.id, in: c.id, &p) else { throw CommandError("What is in \(k.label) is gone.") }
             if case let x = Show.extras(own, c), !x.isEmpty { call.warn("What was set on the group itself (\(x)) is gone.") }
             if !a.loose.isEmpty { call.warn("\(Finder.some(a.loose)) followed or showed through the group, and stand\(a.loose.count == 1 ? "s" : "") alone now.") }
             if !a.unseen.isEmpty { call.warn("\(Finder.some(a.unseen)) lay outside of the part that was shown, and \(a.unseen.count == 1 ? "is" : "are") gone.") }

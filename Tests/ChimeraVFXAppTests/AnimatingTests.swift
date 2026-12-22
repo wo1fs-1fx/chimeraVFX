@@ -238,6 +238,12 @@ import VFXCore
         #expect(KeySummary(m).places == ["key in", "key in speed", "key out", "key out speed", "key time", "key value"])
         m.keys = [KeyRef(r, 0)]
         #expect(KeySummary(m).places == ["key out", "key out speed", "key time", "key value"])
+        // While it holds there is no speed to set, neither where that begins nor where it ends.
+        m.keys = [KeyRef(r, 1)]
+        m.setSides(.hold)
+        #expect(KeySummary(m).places == ["key in", "key in speed", "key time", "key value"])
+        m.keys = [KeyRef(r, 2)]
+        #expect(KeySummary(m).places == ["key time", "key value"])
     }
 
     /// "Count Up" starts from the number that stands in the text and leaves the words around it.

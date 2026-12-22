@@ -1023,6 +1023,18 @@ extension SoundTests {
         #expect(waves.cached(gone, project: "p")?.peaks.isEmpty == true)
         #expect(throws: CommandError.self) { try waves.load(gone, project: "p") }
     }
+
+    /// Whoever steps through a library asks for many at once. All tasks share a few threads and decoders need one of them, too: when tasks
+    /// waited for their sound themselves, nothing that has to do with sound or video ever went on.
+    @Test func outlinesForManyTasks() async throws {
+        let waves = Waveforms(S.store) { S.folder.appendingPathComponent("Waveforms", isDirectory: true) }
+        let items = try (0..<40).map { i in MediaItem(id: "n\(i)", name: "n\(i).wav", kind: .audio, path: try S.wav("many \(i)", [S.tone(200 + Double(i) * 10, 0.5)]).path, duration: 0.5, hasAudio: true) }
+        let found = await withTaskGroup(of: Int.self) { g in
+            for m in items { g.addTask { await waves.made(m, project: "p")?.peaks.count ?? 0 } }
+            return await g.reduce(into: []) { $0.append($1) }
+        }
+        #expect(found == [Int](repeating: 100, count: 40))
+    }
 }
 
 // MARK: Playing

@@ -44,6 +44,8 @@ enum Transitions {
     @Sendable static func pair(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         // "position": 6 is a time.
         if given["at"] == nil, let v = given["side"], v.text?.contains(where: \.isNumber) ?? true, Read.number(v) != nil || TimeText.read(v, rate: FrameRate(30), length: 0) != nil { (given["at"], given["side"]) = (v, nil) }
+        // How long it takes is no setting of it.
+        if given["duration"] == nil, var s = given["settings"]?.object, let d = s.removeValue(forKey: "duration") { (given["duration"], given["settings"]) = (d, .object(s)) }
         if given["clip"] == nil, let k = rest.keys.first(where: { ["all", "allcuts", "allclips", "everycut"].contains(Easing.key($0)) }), rest[k]?.bool == true { (given["clip"], rest[k]) = ("all", nil); return }
         let firsts: Set<String> = ["from", "first", "1", "a", "left", "outgoing", "start", "before", "previous", "prev", "source"], seconds: Set<String> = ["to", "second", "2", "b", "right", "incoming", "end", "after", "next", "target"]
         var ends: [JSON?] = [nil, nil]
@@ -74,6 +76,8 @@ enum Transitions {
                 call.op.args.forEach { _ = call[$0.name] }
                 return CommandResult("Nothing to change: all cuts are plain ones.")
             }
+            // All of them would go, which is more than was asked.
+            if try call.integer("every", 1...100) ?? 1 > 1 { throw CommandError("“every” is for putting transitions on, so nothing was taken off. Name the clips that lose theirs: \(Show.call("remove_transition", ["clip": "c2, c4"])).") }
             if let x = call.handed(to: "remove_transition", without: "transition", call.has("clip") || call.has("at") ? [:] : ["clip": "all"], "A plain cut is one without a transition, so remove_transition was used.") { throw x }
         }
         let d = try call.detoured("transition") { try def(name, note: call.warn) }, dissolve = try def(nil)
@@ -92,7 +96,7 @@ enum Transitions {
             if small, let given { call.warn("“duration” was read as milliseconds: \(Show.seconds(given)).") }
             let long = given ?? d.length, main = Timeline.lane(0, of: c)
             guard !c.clips.isEmpty else { throw CommandError("The timeline is empty: there is no cut to put a transition on.") }
-            var edges: [Edge] = [], side = asked, whole = false, over: Set<ID> = []
+            var edges: [Edge] = [], side = asked, whole = false, over: Set<ID> = [], d = d
             func cut(_ k: Clip, start: Bool) { let n = start ? nil : Timeline.neighbor(k, after: true, in: c); let e = n.map { Edge(clip: $0.id, start: true) } ?? Edge(clip: k.id, start: start); if !edges.contains(e) { edges.append(e) } }
             /// A title comes and goes with all that can be seen of it.
             func ends(_ list: [Clip]) {
@@ -154,6 +158,14 @@ enum Transitions {
                         if let side, side != near { call.warn("\(Show.time(t)) is the \(near) of \(list[0].id), so the transition is there and not at its \(side).") }
                         side = near
                     }
+                }
+                // The name of a fade tells the side: "fade out" is the end. Over another picture it dissolves; words would turn black before they go.
+                let last = list.max { $0.end < $1.end }.map { Timeline.neighbor($0, after: true, in: c) == nil } ?? false
+                if titles.count == 1, let told = Transitions.side(of: name, d, last: last) {
+                    side = side ?? told
+                    let t = side == "end" ? (list.map(\.end).max() ?? 0) - c.frame : list.map(\.start).min() ?? 0, low = list.map(\.lane).min() ?? 0
+                    let over = c.clips.contains { $0.lane < low && $0.kind.isVisual && $0.enabled && !Timeline.isGap($0) && $0.contains(t) }
+                    if over, !["black", "white"].contains(where: Easing.key(name ?? "").contains) || list.allSatisfy({ isLight($0, p, c, at: t) }) { d = dissolve }
                 }
                 // Nothing comes before the first clip of a lane, so its cut to the next one is meant.
                 if side == nil, list.count == 1, titles[0].title.isEmpty, Timeline.neighbor(list[0], after: false, in: c) == nil, let next = Timeline.neighbor(list[0], after: true, in: c) {
@@ -229,6 +241,15 @@ enum Transitions {
         }
         _ = comp
         return CommandResult(text, data: Editing.data(edges.map(\.clip), ["transition": .string(d.id)]))
+    }
+
+    /// Where a clip fades by the name of it: "fade out" at its end, "fade in" and "from black" at its start. "Fade to black" is its end when no other
+    /// clip follows, and else the cut that leads to it, as with all transitions.
+    private static func side(of name: String?, _ d: EffectDef, last: Bool) -> String? {
+        let k = Easing.key(name ?? "")
+        guard ["crossfade", "dipToColor"].contains(d.id), !k.hasPrefix("dip") else { return nil }
+        if k.hasSuffix("out") || last && (k.contains("toblack") || k.contains("towhite")) { return "end" }
+        return k.hasSuffix("in") || k.contains("fromblack") || k.contains("fromwhite") ? "start" : nil
     }
 
     /// What lies over a picture without hiding it: words, effects, snow, a small picture in the picture.

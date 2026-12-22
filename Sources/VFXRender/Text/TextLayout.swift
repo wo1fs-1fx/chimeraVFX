@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreText
 import Foundation
 import VFXCore
+import VFXEffects
 
 /// What the place of the letters depends on. Colors, outlines and the animator don't move anything at rest.
 struct TextStyle: Hashable {
@@ -138,7 +139,7 @@ final class TextLayout: @unchecked Sendable {
         self.cap = cap; self.room = room
 
         let ours = choice.missing || s.font.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == TextFonts.bundled.lowercased()
-        var setter = Setter(main: main, slanted: choice.italic, style: s, gap: ClipProps.wordSpace(ours: ours, weight: s.weight, width: s.width, tracking: s.tracking / s.size * 100) / 100 * s.size)
+        var setter = Setter(main: main, slanted: choice.italic, style: s, gap: ClipProps.wordSpace(ours: ours, weight: s.weight, width: s.width, tracking: s.tracking / s.size * 100) / 100 * s.size, ours: ours)
         let shown = ShownText(s.text, s.casing)
         var rows = setter.rows(shown)
         /// The box is as high as the font says, so it doesn't change with every word. Scripts that reach farther (Arabic tails, Thai marks) get their room too.
@@ -274,11 +275,13 @@ private struct Setter {
     let style: TextStyle
     /// What a space gets on top of its own width.
     let gap: Double
+    /// The font is the one that comes with the app.
+    let ours: Bool
     private(set) var faces: [TextLayout.Face] = []
     /// How far the letters reach above and below their baseline; measured only when there is a box to fit them in.
     private(set) var high = 0.0, deep = 0.0
 
-    init(main: CTFont, slanted: Bool, style: TextStyle, gap: Double) { self.main = main; self.slanted = slanted; self.style = style; self.gap = gap }
+    init(main: CTFont, slanted: Bool, style: TextStyle, gap: Double, ours: Bool) { self.main = main; self.slanted = slanted; self.style = style; self.gap = gap; self.ours = ours }
 
     mutating func rows(_ s: ShownText) -> [Row] {
         var attributes: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): main]
@@ -294,9 +297,7 @@ private struct Setter {
             while end < s.units.count, !s.letters[s.owner[end]].newline { end += 1 }
             let n = end - start
             let line = NSMutableAttributedString(string: String(decoding: s.units[start..<end], as: UTF16.self), attributes: attributes)
-            if gap != style.tracking {
-                for i in start..<end where s.units[i] == 0x20 || s.units[i] == 0xA0 { line.addAttribute(NSAttributedString.Key(kCTKernAttributeName as String), value: gap, range: NSRange(location: i - start, length: 1)) }
-            }
+            WordSpace.open(line, by: gap, tracking: style.tracking, holds: ours)
             let typesetter = CTTypesetterCreateWithAttributedString(line)
             var at = 0
             repeat {

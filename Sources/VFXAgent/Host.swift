@@ -59,7 +59,8 @@ public extension CommandHost {
 
     /// What a step is called for whoever takes it back: with the name of the agent that made it, when that was another one.
     func called(_ what: String, by author: String?, for who: String) -> String {
+        let what = what.isEmpty ? "a change" : what
         guard let author, !author.isEmpty, CommandEngine.author(author) != CommandEngine.author(who) else { return what }
-        return "\(what.isEmpty ? "a change" : what) (by \(author))"
+        return "\(what) (by \(author))"
     }
 }

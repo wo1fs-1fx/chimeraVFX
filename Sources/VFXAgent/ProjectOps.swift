@@ -321,7 +321,7 @@ extension Op {
         }
         if said.isEmpty { return CommandResult(ok: false, redo ? "There is nothing to bring back." : "There is nothing to undo.") }
         let c = try call.project().mainComp
-        return CommandResult("\(redo ? "Brought back" : "Undid"): \(said.prefix(8).joined(separator: "; "))\(said.count > 8 ? " and \(said.count - 8) more" : "").\(said.count < n ? " There was no more." : "") The timeline has \(Read.count(c.clips.count, "clip")) and is \(Show.time(c.duration)) long.")
+        return CommandResult("\(redo ? "Brought back" : "Undid"): \(said.prefix(8).joined(separator: "; "))\(said.count > 8 ? " and \(said.count - 8) more" : "").\(said.count < n ? " There was no more." : "") The timeline has \(Read.count(c.clips.count, "clip")) and is \(Show.time(c.duration)) long.\(redo || said.count == 1 && !c.clips.isEmpty ? "" : " To bring \(said.count == 1 ? "it" : "all of that") back: \(Show.call("redo", ["project": .string(id), "steps": .num(said.count)]))")")
     }
 
     private static func versions(_ call: Call) throws -> CommandResult {

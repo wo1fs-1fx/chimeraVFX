@@ -18,6 +18,7 @@ final class Block {
         case symbol(String, String)
         case text(String, String)
         var help: String { switch self { case .symbol(_, let h), .text(_, let h): return h } }
+        static let lost = Badge.symbol("exclamationmark.triangle", "Its file can’t be found")
     }
 
     /// Seconds at its start and end that lie under a transition.
@@ -195,6 +196,9 @@ final class LaneScene {
     private(set) var lanes: [Int: [Block]] = [:]
     private(set) var blocks: [ID: Block] = [:]
     private(set) var transitions: [TransitionWindow] = []
+    /// Files that aren't where they were. Clips of them have a sign.
+    var gone: Set<ID> = []
+    func isLost(_ k: Clip) -> Bool { k.media.map(gone.contains) ?? false }
     /// Nothing lay in the composition the last time, apart from what was held over it.
     private var wasEmpty = false
     struct Beat { let t: Double, strong: Bool }

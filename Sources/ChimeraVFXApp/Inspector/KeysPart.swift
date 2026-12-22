@@ -254,10 +254,11 @@ extension Ease {
 }
 
 extension Prop {
-    /// How the value moves at one side of a keyframe, whatever kind of side it is. nil where there is no neighbour.
+    /// How the value moves at one side of a keyframe, whatever kind of side it is. nil where there is no neighbour, and where there is nothing to
+    /// shape: while it holds, or bounces.
     func ease(_ i: Int, into: Bool, _ d: Int = 0, path: Bool) -> Ease? {
         let s = into ? i - 1 : i
-        guard s >= 0, s + 1 < keys.count else { return nil }
+        guard s >= 0, s + 1 < keys.count, keys[s].out != .hold, !isFunction(s) else { return nil }
         let c = curve(s, d, path: path), dt = c.t1 - c.t0
         guard dt > 1e-9 else { return nil }
         let t = into ? c.t1 - c.h1.t : c.h0.t - c.t0, v = into ? c.v1 - c.h1.v : c.h0.v - c.v0
