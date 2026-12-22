@@ -201,7 +201,7 @@ final class RangeHold: Hold {
         }
         model.drag("Set Range", "range") { [base] q in q.edit(base.id) { $0.rangeIn = x; $0.rangeOut = y } }
         pane.sync()
-        overlay.show(tag: [.init(text: "\(base.clock(x)) \u{2013} \(base.clock(y))"), .init(text: base.clock(y - x), color: Theme.text2)], at: CGPoint(x: p.p.x, y: RulerView.height + 26))
+        overlay.show(tag: [.init(text: "\(base.clock(x)) \u{2013} \(base.clock(y))"), .init(text: base.clock(y - x), color: Theme.text2)], at: CGPoint(x: p.p.x, y: RulerView.height + 52))
     }
     override func click(_ p: Pointer) { model.player.seek(p.time) }
 }
@@ -234,6 +234,6 @@ final class MarkerHold: Hold {
         }
         stick(hit)
         pane.sync()
-        overlay.show(tag: [.init(text: base.clock(t)), .init(text: base.change(t - at), color: Theme.text2)], at: CGPoint(x: p.p.x, y: RulerView.height + 26))
+        overlay.show(tag: [.init(text: base.clock(t)), .init(text: base.change(t - at), color: Theme.text2)], at: CGPoint(x: p.p.x, y: RulerView.height + 52))
     }
 }

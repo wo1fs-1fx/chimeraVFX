@@ -55,7 +55,7 @@ struct LaneLayout: Equatable {
         }
         let used = y - LaneLayout.gap, middle = (room - used) / 2
         // Room for one more lane at both ends: a whole one when there is space, at least enough to aim at.
-        let pad = middle.clamped(20, step + 8).rounded()
+        let pad = middle.clamped(20, step + 8).rounded(.down)
         height = max(room, used + 2 * pad)
         var top = middle
         if let keep, let b = bands.first(where: { $0.lane == keep.lane }) { top = keep.y - b.y }
