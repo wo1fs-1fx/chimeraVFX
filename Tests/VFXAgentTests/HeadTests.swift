@@ -117,6 +117,8 @@ import VFXRender
         #expect(r.ok && r.files.map(\.lastPathComponent) == ["harbour.mp4"] && r.said.contains("“HARBOUR” in Chrome Y2K") && r.said.contains("Starfield"), "\(r.said)")
         let film = try probe(r.files.first)
         #expect(film.width == 1920 && film.height == 1080 && abs(film.duration - 2) < 0.1)
+        // The length isn't the name of a lettering.
+        #expect(try ask("a 1 second neon title that says HALLO").said.contains("1-second title: “HALLO” in Neon Sign"))
     }
 
     @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func aMontageOfClipsNamedInTheWords() throws {
@@ -130,6 +132,48 @@ import VFXRender
         // A clip that isn't there: nothing sensible is left.
         let lost = try ask("a montage of my windmill and seagull clips")
         #expect(lost.code == 2 && lost.said.contains("“windmill” or “seagull”") && lost.said.contains("Movies") && lost.said.contains("media-folders.txt") && !lost.said.contains("Lighthouse"), "\(lost.said)")
+    }
+
+    /// A chat as people write it: clips put together as they are, then changed, and then something else altogether.
+    @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func oneWishAfterTheOther() throws {
+        let both = try ask("put fish-market 02.mov and Old_Lighthouse.mov together with rain and the word HARBOUR"), film = try probe(both.files.first)
+        #expect(both.ok && both.said.contains("9-second video of 2 clips") && both.said.contains("“HARBOUR”") && abs(film.duration - 9) < 0.1, "\(both.said)")
+        let turned = try ask("the second clip first, but with snow and without the text, 2 seconds")
+        #expect(turned.ok && turned.said.contains("Snow") && !turned.said.contains("HARBOUR") && turned.said.contains("in this order: “Old_Lighthouse” and “fish-market 02”"), "\(turned.said)")
+        #expect(try ask("the fifth clip first").said == "The last video has only 2 clips.")
+        // This isn't about the clips any more.
+        let new = try ask("a 1 second christmas video that says Merry Christmas")
+        #expect(new.ok && new.said.contains("title: “Merry Christmas”") && !new.said.contains("clips"), "\(new.said)")
+    }
+
+    @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func partsAndRepeats() throws {
+        let r = try ask("cut out the part from 1 to 5 seconds of my old lighthouse clip, play it twice and fade out"), film = try probe(r.files.first)
+        #expect(r.ok && r.said.contains("without what was from 1 to 5 seconds, 2 times in a row, fading out") && abs(film.duration - 4) < 0.1, "\(r.said)")
+        let german = try ask("Mach ein Video aus fish-market 02.mov, 1 Sekunde, schwarz-weiß, mit dem Text FISCH")
+        #expect(german.ok && german.said.contains("1-second") && german.said.contains("Black & White") && german.said.contains("“FISCH”"), "\(german.said)")
+        // What it can't do is said, rather than a copy of the clip made.
+        let no = try ask("add subtitles to my old lighthouse clip")
+        #expect(!no.ok && no.said.contains("Captions") && no.files.isEmpty, "\(no.said)")
+    }
+
+    /// One bad file doesn't spoil the others, and the answer counts what is really in it.
+    @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func aDamagedClipAmongOthers() throws {
+        try Data(repeating: 7, count: 9000).write(to: home.appendingPathComponent("Movies/Harbour/broken.mov"))
+        let r = try ask("a 1 second montage of my harbour clips")
+        #expect(r.ok && r.said.contains("montage of 2 clips") && r.said.contains("“broken” can't be read, so I left it out."), "\(r.said)")
+    }
+
+    /// What is missing in a project is an empty place in its video. Nobody should have to find that out by watching.
+    @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func aProjectWithAMissingFile() throws {
+        let b = Bench(), projects = home.appendingPathComponent("app/Projects"), id = "harbour-days"
+        b.ok(["op": "create_project", "name": "Harbour Days", "id": .string(id), "width": 320, "height": 180])
+        b.ok(["op": "add_clip", "project": .string(id), "media": .string(Material.street.path), "duration": 1])
+        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+        var p = try b.store.load(id)
+        (p.media[0].path, p.media[0].bookmark) = ("/Volumes/Gone/street.mov", nil)
+        try ProjectFile.encode(p).write(to: projects.appendingPathComponent(id + ".json"))
+        let r = try ask("export my project harbour days")
+        #expect(r.ok && r.said.contains("Your project “Harbour Days”") && r.said.contains("“street” of it can't be read from here") && r.said.contains("media-folders.txt"), "\(r.said)")
     }
 
     @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func whatCanBeWrong() throws {
@@ -195,11 +239,12 @@ struct ChimeraHeadTests {
         #expect(head.state == .ready && there("run.py") == "print('new')" && there("media-folders.txt") == "~/Movies")
         // An update brings all that is ours and keeps what is the person's.
         try "/Volumes/Clips".write(to: head.mediaFolders, atomically: true, encoding: .utf8)
+        try "ask for rain".write(to: head.folder.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
         #expect(head.state == .ready)
         try offer("1.10.0", "print('newer')")
         #expect(head.state == .older)
         try head.add()
-        #expect(head.state == .ready && there("run.py") == "print('newer')" && there("media-folders.txt") == "/Volumes/Clips")
+        #expect(head.state == .ready && there("run.py") == "print('newer')" && there("media-folders.txt") == "/Volumes/Clips" && there("notes.txt") == "ask for rain")
         // Nothing is left beside it, not even under a name Chimera skips.
         #expect(try fm.contentsOfDirectory(atPath: chimera.appendingPathComponent("plugins").path) == ["chimeravfx"])
         // The same number with other contents is no longer the same; one from a newer app is fine.
@@ -212,6 +257,17 @@ struct ChimeraHeadTests {
         try head.remove()
         #expect(head.state == .missing && !fm.fileExists(atPath: cache.path) && fm.fileExists(atPath: chimera.path))
         try head.remove()
+    }
+
+    /// A Head by somebody else in a folder of the same name isn't ours to replace or to take away.
+    @Test func anothersHeadStays() throws {
+        try fm.createDirectory(at: head.folder, withIntermediateDirectories: true)
+        try #"{"id": "chimeravfx", "name": "My video helper", "version": "0.1.0"}"#.write(to: head.folder.appendingPathComponent("plugin.json"), atomically: true, encoding: .utf8)
+        try "echo mine".write(to: head.folder.appendingPathComponent("run.py"), atomically: true, encoding: .utf8)
+        #expect(head.state == .other("My video helper"))
+        #expect(throws: CommandError.self) { try head.add() }
+        #expect(throws: CommandError.self) { try head.remove() }
+        #expect(there("run.py") == "echo mine" && there("README.md") == nil)
     }
 
     @Test func allOrNothing() throws {

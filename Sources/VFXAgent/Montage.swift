@@ -271,8 +271,10 @@ enum Montage {
         func room(_ m: MediaItem) -> Double { m.kind == .image ? 1.6 : max(1, m.duration / 1.6) }
         let enough = max(2, items.reduce(0) { $0 + room($1) } * 1.35)
         var shots: [Shot] = []
+        // Without a song a beat is half a second, and every file has its turn if there is that much for each.
+        let evenly = every.map { Double($0) / 2 } ?? 2.1, turns = every == nil ? min(items.count, Int((to - from) * 2)) : 1
         for slow in 0...3 {
-            shots = grid.isEmpty ? even(to - from, max(1, Int(((to - from) / 2.1).rounded()))) : self.shots(grid: grid, bars: bars, from: from, to: to, every: every, energy: energy, slow: slow)
+            shots = grid.isEmpty ? even(to - from, max(1, turns, Int(((to - from) / evenly).rounded()))) : self.shots(grid: grid, bars: bars, from: from, to: to, every: every, energy: energy, slow: slow)
             if every != nil || grid.isEmpty || Double(shots.count) <= enough { break }
         }
 
@@ -362,8 +364,8 @@ enum Montage {
                 guard d > c.frame * 0.5 else { continue }
                 let next = order[i]
                 var m = stock[next]
-                // Too short for this shot: another one that is long enough, if there is.
-                if m.kind == .video, m.duration < need + 0.1, let k = (1..<max(1, stock.count)).first(where: { let x = stock[(next + $0) % stock.count]; return x.kind == .image || x.duration >= need + 0.1 }) { m = stock[(next + k) % stock.count] }
+                // Too short for this shot: another one that is long enough, if there is. But each is shown once, if half its speed is enough for that.
+                if m.kind == .video, m.duration < need + 0.1, times[m.id] != nil || m.duration < need * 0.5 + c.frame, let k = (1..<max(1, stock.count)).first(where: { let x = stock[(next + $0) % stock.count]; return x.kind == .image || x.duration >= need + 0.1 }) { m = stock[(next + k) % stock.count] }
                 var k = Edits.clip(m, id: p.newID("c"), c)
                 k.duration = d
                 k.muted = !sound
@@ -444,7 +446,7 @@ enum Montage {
         let joined = r.joins == 0 ? "" : ", with \(cut?.name ?? accent?.name ?? "a transition") at \(r.joins == clips.count - 1 ? "every cut" : Read.count(r.joins, "cut"))"
         let shown = clips.prefix(24).map { k in "\(k.label) \(Show.seconds(k.duration))\(k.kind == .video ? " from \(Show.time(k.sourceIn))" : "")" }.joined(separator: ", ")
         return CommandResult("Made a montage of \(Show.seconds(end - r.base)): \(Read.count(clips.count, "shot")) from \(Read.count(files, "file"))\(music)\(joined).\(again)\(blurred)\nShots: \(shown)\(clips.count > 24 ? " and \(clips.count - 24) more" : "").\nLook at it with contact_sheet, add a title with add_title, then export_video.",
-                             data: ["clip": .str(r.ids.first), "clips": .list(r.ids), "music": .str(r.music), "duration": .number((end - r.base).tidy), "bpm": .number(((song?.bpm ?? 0) * 10).rounded() / 10), "shots": .num(clips.count)])
+                             data: ["clip": .str(r.ids.first), "clips": .list(r.ids), "music": .str(r.music), "duration": .number((end - r.base).tidy), "bpm": .number(((song?.bpm ?? 0) * 10).rounded() / 10), "shots": .num(clips.count), "files": .num(files)])
     }
 
     /// Movement for a shot: slow zooms on pictures, a little push on calm videos, a hit on the beat where it is loud.

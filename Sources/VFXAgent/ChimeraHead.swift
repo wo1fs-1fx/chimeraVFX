@@ -4,7 +4,8 @@ import VFXCore
 /// The way into the Chimera app: a folder with a small program, a “Head”, that Chimera runs when someone asks for a video in one of its
 /// chats. It comes with this app, and is copied into Chimera's plugins folder only when the person says so.
 public struct ChimeraHead: Sendable {
-    public enum State: Sendable { case missing, older, ready }
+    /// `other`: there is a Head of the same name that isn't ours, called this.
+    public enum State: Sendable, Equatable { case missing, older, ready, other(String) }
 
     private let chimera: URL, source: URL
     /// What the Head keeps for itself: the projects of the last few videos, for changes, and the pictures that came with a message.
@@ -25,6 +26,7 @@ public struct ChimeraHead: Sendable {
 
     public var state: State {
         guard ChimeraHead.exists(folder) else { return .missing }
+        if let name = manifest(folder)?["name"]?.text, name != "chimeraVFX" { return .other(name) }
         // One that can't be read is as good as old, and so is one of the same number that isn't the same.
         guard let there = version(folder), let ours = version(source) else { return .older }
         switch there.compare(ours, options: .numeric) {
@@ -34,24 +36,33 @@ public struct ChimeraHead: Sendable {
         }
     }
 
-    /// Copies the Head into Chimera, or its new version over an old one. The person's own list of media folders stays.
+    /// Copies the Head into Chimera, or its new version over an old one. The person's own list of media folders stays, and what else they have put there.
     public func add() throws {
         let fm = FileManager.default
         guard hasChimera else { throw CommandError("Chimera isn't on this Mac: there is no folder \(chimera.path).") }
+        try leaveOthers()
         // First beside it, under a name that Chimera skips: so it is there as a whole, or as it was before.
         let new = folder.deletingLastPathComponent().appendingPathComponent(".chimeravfx-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: new) }
         try fm.copyItem(at: source, to: new)
         if let list = fm.contents(atPath: mediaFolders.path) { try list.write(to: new.appendingPathComponent(mediaFolders.lastPathComponent)) }
+        for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where name != "__pycache__" && !ChimeraHead.exists(new.appendingPathComponent(name)) {
+            try fm.copyItem(at: folder.appendingPathComponent(name), to: new.appendingPathComponent(name))
+        }
         if ChimeraHead.exists(folder) { _ = try fm.replaceItemAt(folder, withItemAt: new, options: .usingNewMetadataOnly) } else { try fm.moveItem(at: new, to: folder) }
     }
 
-    /// Takes it out of Chimera again, with the videos and plans it kept there.
+    /// Takes it out of Chimera again, with the videos and plans it kept there. The person's list of folders is in the Trash then.
     public func remove() throws {
         guard ChimeraHead.exists(folder) else { return }
-        try FileManager.default.removeItem(at: folder)
+        try leaveOthers()
+        if ProcessInfo.processInfo.environment["CHIMERAVFX_HOME"] == nil { try FileManager.default.trashItem(at: folder, resultingItemURL: nil) } else { try FileManager.default.removeItem(at: folder) }
         try? FileManager.default.removeItem(at: cache)
+    }
+
+    private func leaveOthers() throws {
+        if case .other(let name) = state { throw CommandError("Chimera already has another Head in its folder “chimeravfx”: “\(name)”. It was left as it is. To use this one, first take that folder out of \(folder.deletingLastPathComponent().path).") }
     }
 
     // MARK: Going on by hand
@@ -73,9 +84,8 @@ public struct ChimeraHead: Sendable {
         return p
     }
 
-    private func version(_ folder: URL) -> String? {
-        FileManager.default.contents(atPath: folder.appendingPathComponent("plugin.json").path).flatMap { try? JSON.parse($0) }?["version"]?.text
-    }
+    private func manifest(_ folder: URL) -> JSON? { FileManager.default.contents(atPath: folder.appendingPathComponent("plugin.json").path).flatMap { try? JSON.parse($0) } }
+    private func version(_ folder: URL) -> String? { manifest(folder)?["version"]?.text }
 
     private static func exists(_ u: URL) -> Bool { FileManager.default.fileExists(atPath: u.path) }
 }
