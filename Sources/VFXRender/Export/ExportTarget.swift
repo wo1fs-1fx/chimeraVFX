@@ -90,6 +90,9 @@ struct ExportTarget {
         return all.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
     }
 
+    /// How large it is before it goes to its place.
+    var written: Int { ((try? FileManager.default.attributesOfItem(atPath: temp.path))?[.size] as? Int) ?? 0 }
+
     /// True when a file would be gone once this export is in its place.
     func replaces(_ file: URL) -> Bool {
         let a = file.resolvingSymlinksInPath().path, b = final.resolvingSymlinksInPath().path

@@ -37,11 +37,24 @@ enum Format {
         }
     }
 
+    /// The shape of a picture or video, in a size for videos: about as many pixels as Full HD has, or as it has itself.
+    private static func like(_ path: String, _ call: Call) throws -> (w: Int, h: Int)? {
+        let file = (path as NSString).expandingTildeInPath
+        guard file.hasPrefix("/") else { return nil }
+        guard FileManager.default.fileExists(atPath: file) else { throw CommandError("There is no file \(path) to take the format from.") }
+        let i = try call.engine.tools.probe(file)
+        guard i.width > 0, i.height > 0 else { throw CommandError("\(i.name) has no picture to take the format from.") }
+        let w = Double(i.width), h = Double(i.height), k = min(1920 / max(w, h), 1440 / min(w, h), 1)
+        // Very long and narrow pictures stay a size that players can show.
+        func side(_ v: Double) -> Int { max(64, Int((v * k / 2).rounded()) * 2) }
+        return (side(w), side(h))
+    }
+
     /// The frame from “format”, “width” and “height”. nil when none is given.
     static func read(_ call: Call, old: (w: Int, h: Int)? = nil) throws -> (w: Int, h: Int)? {
         var out = old
         if let s = try call.text("format") {
-            guard let f = size(s) else { throw CommandError("“format” can be \(Read.list(names, "or")), or a size like 1920x1080, not “\(s)”.") }
+            guard let f = try size(s) ?? like(s, call) else { throw CommandError("“format” can be \(Read.list(names, "or")), a size like 1920x1080, or the path of a picture or video to have its shape, not “\(s)”.") }
             out = f
         }
         let w = try call.number("width"), h = try call.number("height")
@@ -56,7 +69,7 @@ enum Format {
 }
 
 extension Op {
-    private static let format = Arg("format", .text, "landscape (1920×1080), vertical (1080×1920), square, portrait (4:5), 4k, or a size like 1280x720", aliases: ["size", "aspect", "aspect_ratio", "resolution", "ratio", "preset", "orientation"])
+    private static let format = Arg("format", .text, "landscape (1920×1080), vertical (1080×1920), square, portrait (4:5), 4k, a size like 1280x720, or a picture's or video's path to have its shape", aliases: ["size", "aspect", "aspect_ratio", "resolution", "ratio", "preset", "orientation"])
     private static let width = Arg("width", .integer, "Frame width in pixels, instead of a format"), height = Arg("height", .integer, "Frame height in pixels")
 
     static let batch = Op("batch", .projects, .none, "Runs several commands as one undo step. A later step can use what an earlier one made: \"$1.clip\", or \"$name.clip\" for a step with \"as\": \"name\"", [

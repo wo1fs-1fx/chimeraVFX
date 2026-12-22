@@ -23,6 +23,7 @@ extension Op {
             Arg("file", .file, "Where to, like /Users/me/Desktop/trip.mp4, or just a name", aliases: ["path", "output", "out", "name", "filename", "to_file"]),
             Arg("format", .choice(["mp4", "hevc", "prores", "prores4444", "gif", "png", "m4a", "wav", "srt", "vtt"]), "mp4 plays everywhere; png is a folder of frames; m4a and wav are sound only, srt and vtt the captions", aliases: ["codec", "type", "container"]),
             quality, Arg("size", .text, "4k, 1080p, 720p, 50% or 1280x720; the project's without it", aliases: ["resolution", "scale", "dimensions"]), Arg("fps", .number, "Frames per second; the project's without it", aliases: ["frame_rate"]),
+            Arg("max_mb", .number, "The most megabytes an mp4 or hevc may have: it gets as good as fits, and smaller when that looks better", aliases: ["max_size", "limit", "megabytes", "mb", "max_megabytes"]),
             Arg("from", .time, "Start of the part to export", aliases: ["start"]), Arg("to", .time, "End of the part to export", aliases: ["end"]), Arg("audio", .flag, "false leaves the sound out", aliases: ["sound", "with_audio"]),
             Arg("transparent", .flag, "Without the background (prores4444, png, gif)", aliases: ["alpha"]), Arg("overwrite", .flag, "Replaces a file that is there already", aliases: ["replace", "force"]),
             Arg("wait", .number, "Seconds to wait for it to be done"), .comp,
@@ -182,6 +183,11 @@ enum Output {
         if let a = s.from, a >= c.duration { throw CommandError("“from” is after the end: the video is \(Show.time(c.duration)) long.") }
         if let b = s.to, b <= s.from ?? 0 { throw CommandError("“to” has to be after “from”.") }
         s.audio = try call.flag("audio") ?? true
+        if let m = try call.number("max_mb") {
+            guard [.h264, .hevc].contains(s.format) else { throw CommandError("“max_mb” works for mp4 and hevc, not for \(format).") }
+            guard m > 0, m < 1e6 else { throw CommandError("“max_mb” is how many megabytes the file may have, like 25.") }
+            s.most = Int(m * 1_000_000)
+        }
         s.transparent = try call.flag("transparent") ?? false
         if s.transparent, ![.prores4444, .png, .gif].contains(s.format) {
             guard named == nil, byFile == nil else { throw CommandError("\(format) can't be transparent. Use prores4444, png or gif.") }
