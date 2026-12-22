@@ -19,7 +19,8 @@ struct CurvePiece {
 
     init(_ p: Prop, _ i: Int, dims: Int, path: Bool) {
         value = (0..<dims).map { p.component(i, $0, path: path) }
-        speed = (0..<(path ? 1 : dims)).map { p.curve(i, $0, path: path) }
+        // (What jumps has no speed.)
+        speed = p.keys[i].v.blends(with: p.keys[i + 1].v) ? (0..<(path ? 1 : dims)).map { p.curve(i, $0, path: path) } : value.compactMap { $0 }
         let m = path ? MotionPath(p.keys[i], p.keys[i + 1]) : nil
         motion = m.flatMap { $0.isStraight ? nil : $0 }
         let along = speed[0], bent = motion
@@ -52,21 +53,30 @@ struct CurvePiece {
     private static func speeds(_ c: SegmentCurve) -> ClosedRange<Double> {
         guard !c.hold, c.t1 - c.t0 > 1e-9 else { return 0...0 }
         var lo = 0.0, hi = 0.0
-        // A curve can be endlessly steep for a moment: such a peak leaves the picture instead of flattening everything else.
-        let most = 7 * abs(c.v1 - c.v0) / (c.t1 - c.t0) + 1e-9
-        for n in 0...24 {
-            let s = c.speed(at: c.t0 + (c.t1 - c.t0) * Double(n) / 24)
-            let most = n == 0 || n == 24 ? max(most, abs(s)) : most
+        // A curve can be endlessly steep for a moment: such a peak leaves the picture instead of flattening everything else. (The quickest
+        // of the ready-made functions is 16 times as fast as the whole move.)
+        let made = c.function != nil, most = (made ? 16 : 7) * abs(c.v1 - c.v0) / (c.t1 - c.t0) + 1e-9
+        for n in 0...(made ? 60 : 24) {
+            let k = Double(n) / (made ? 60 : 24), s = made ? c.calmSpeed(at: c.t0 + (c.t1 - c.t0) * k) : c.speed(at: c.t0 + (c.t1 - c.t0) * k)
+            let most = !made && (n == 0 || n == 24) ? max(most, abs(s)) : most
             lo = min(lo, s.clamped(-most, most)); hi = max(hi, s.clamped(-most, most))
         }
         return lo...hi
     }
 }
 
+private extension SegmentCurve {
+    /// The speed of a function. Where it jumps, as steps do, there is none.
+    func calmSpeed(at t: Double) -> Double {
+        let near = (t1 - t0) * 1e-6, jump = value(at: min(t1, t + near)) - value(at: max(t0, t - near))
+        return abs(jump) > abs(v1 - v0) * 1e-3 ? 0 : speed(at: t)
+    }
+}
+
 /// A property as the graph needs it.
 @MainActor
 final class CurveTrack {
-    /// Numbers have a scale. Outlines and tone curves only have a way to the next keyframe, 0 to 1. Choices and switches jump.
+    /// Numbers have a scale. Outlines and tone curves only have a way from one to the next: each keyframe is a step up. Choices and switches jump.
     enum Nature { case numbers, progress, switching }
 
     let prop: Prop
@@ -98,6 +108,7 @@ final class CurveTrack {
     /// Takes over what a change left as it was: everything but the neighborhood of the keyframes that changed.
     private func reuse(_ old: CurveTrack) {
         let a = prop.keys, b = old.prop.keys
+        guard nature != .progress || a.count == b.count else { return }
         var head = 0, tail = 0
         while head < min(a.count, b.count), a[head] == b[head] { head += 1 }
         while tail < min(a.count, b.count) - head, a[a.count - 1 - tail] == b[b.count - 1 - tail] { tail += 1 }
@@ -128,21 +139,22 @@ final class CurveTrack {
     }
 
     /// A keyframe's place in the value graph.
-    func value(_ i: Int, _ d: Int) -> Double {
-        let v = prop.keys[i].v
-        switch nature {
-        case .numbers: let c = v.components ?? [0]; return c[min(d, c.count - 1)]
-        case .progress: return 0
-        case .switching: return v.number
-        }
+    func value(_ i: Int, _ d: Int) -> Double { nature == .progress ? Double(i) : prop.keys[i].v.part(d) }
+
+    /// How fast it is on average on the way to the next keyframe.
+    func pace(_ i: Int, _ d: Int) -> Double {
+        guard i + 1 < prop.keys.count else { return 0 }
+        let dt = prop.keys[i + 1].t - prop.keys[i].t
+        guard dt > 1e-6, nature == .numbers || prop.keys[i].v != prop.keys[i + 1].v else { return 0 }
+        return (path ? hypot(value(i + 1, 0) - value(i, 0), value(i + 1, 1) - value(i, 1)) : value(i + 1, d) - value(i, d)) / dt
     }
 
     /// The speeds a keyframe is reached and left with.
     func speeds(_ i: Int, _ d: Int) -> (into: Double?, out: Double?) {
         let d = path ? 0 : d
         var into: Double?, out: Double?
-        if i > 0 { let c = piece(i - 1).speed[d]; into = c.hold ? 0 : (c.function != nil ? c.speed(at: c.t1) : (c.v1 - c.h1.v) / max(1e-9, c.t1 - c.h1.t)) }
-        if i < prop.keys.count - 1 { let c = piece(i).speed[d]; out = c.hold ? 0 : (c.function != nil ? c.speed(at: c.t0) : (c.h0.v - c.v0) / max(1e-9, c.h0.t - c.t0)) }
+        if i > 0 { let c = piece(i - 1).speed[d]; into = c.hold ? 0 : (c.function != nil ? c.calmSpeed(at: c.t1) : (c.v1 - c.h1.v) / max(1e-9, c.t1 - c.h1.t)) }
+        if i < prop.keys.count - 1 { let c = piece(i).speed[d]; out = c.hold ? 0 : (c.function != nil ? c.calmSpeed(at: c.t0) : (c.h0.v - c.v0) / max(1e-9, c.h0.t - c.t0)) }
         return (into, out)
     }
 
@@ -159,26 +171,19 @@ final class CurveTrack {
     }
 
     var isAnimated: Bool { !prop.keys.isEmpty }
+    /// On or off.
+    var isToggle: Bool { if case .bool = prop.keys.first?.v ?? prop.value { return true } else { return false } }
 
     /// The range of all keyframes and how fast the quickest move is on average, for each dimension. Worked out once: it looks at every keyframe.
     private lazy var reach: (lo: [Double], hi: [Double], pace: [Double]) = {
         let n = dims, k = prop.keys
-        guard nature != .progress, !k.isEmpty else {
-            let quick = zip(k, k.dropFirst()).map { 1 / max(1e-6, $1.t - $0.t) }.max() ?? 0, still = nature == .progress ? 0 : height(0, 0, speed: false)
-            return (Array(repeating: still, count: n), Array(repeating: nature == .progress ? 1 : still, count: n), Array(repeating: quick, count: n))
+        guard !k.isEmpty else { let still = (0..<n).map { height(0, $0, speed: false) }; return (still, still, Array(repeating: 0, count: n)) }
+        let all = (0..<n).map { d in
+            var lo = Double.infinity, hi = -Double.infinity, most = 0.0
+            for i in k.indices { let v = value(i, d); lo = min(lo, v); hi = max(hi, v); most = max(most, abs(pace(i, d))) }
+            return (lo, hi, most)
         }
-        var lo = Array(repeating: Double.infinity, count: n), hi = Array(repeating: -Double.infinity, count: n), pace = Array(repeating: 0.0, count: n), last: [Double] = []
-        for i in k.indices {
-            let v = nature == .numbers ? k[i].v.components ?? [0] : [k[i].v.number]
-            guard v.count == n else { continue }
-            let dt = i > 0 ? k[i].t - k[i - 1].t : 0
-            for d in 0..<n {
-                lo[d] = min(lo[d], v[d]); hi[d] = max(hi[d], v[d])
-                if dt > 1e-6, last.count == n { pace[d] = max(pace[d], (path ? hypot(v[0] - last[0], v[1] - last[1]) : abs(v[d] - last[d])) / dt) }
-            }
-            last = v
-        }
-        return (lo, hi, pace)
+        return (all.map(\.0), all.map(\.1), all.map(\.2))
     }()
 
     /// How to draw some of its dimensions in a range of their own: the lowest keyframe at 0 and the highest at 1, or the quickest move at 0.6.
@@ -187,6 +192,17 @@ final class CurveTrack {
         let lo = dims.map { reach.lo[$0] }.min() ?? 0, hi = dims.map { reach.hi[$0] }.max() ?? 0
         guard lo.isFinite, hi - lo > 1e-9 else { let s = 1 / max(1, abs(lo.isFinite ? lo : 0)); return GraphScale(scale: s, shift: lo.isFinite ? 0.5 - lo * s : 0) }
         return GraphScale(scale: 1 / (hi - lo), shift: -lo / (hi - lo))
+    }
+}
+
+extension Value {
+    /// One of its numbers, without a list of all of them: thousands of keyframes are asked.
+    func part(_ d: Int) -> Double {
+        switch self {
+        case .point(let p): return d == 0 ? p.x : p.y
+        case .color(let c): return d == 0 ? c.r : (d == 1 ? c.g : (d == 2 ? c.b : c.a))
+        default: return number
+        }
     }
 }
 

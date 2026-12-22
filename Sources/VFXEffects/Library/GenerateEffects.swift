@@ -6,10 +6,10 @@ enum GenerateEffects {
     static let all: [EffectDef] = [
         // Backgrounds
         gradient, meshGradient, clouds, plasma, aurora, starfield, lavaLamp, stripes, checkerboard, dotGrid, gridLines, synthHorizon, tvStatic,
-        smokeBackdrop, silk, blobs, bubblesY2K, paperTexture,
+        smokeBackdrop, silk, blobs, bubblesY2K, paperTexture, poolWater, network, neonTunnel, ninetiesShapes,
         // Overlays
         rain, snow, dust, bokehLights, confetti, sparks, fire, fog, lightning, speedLines, audioBars, audioWave, audioRing, codeRain, petals, hearts,
-        laserBeams, countdown, progressRing, scribbles, burstShapes,
+        laserBeams, countdown, progressRing, scribbles, burstShapes, fireworks, discoLights,
     ]
 
     /// Metal helpers the generators share.
@@ -59,7 +59,7 @@ enum GenerateEffects {
             .color("color4", "Color 4", "#FFF1C9").when("count", "4"),
             .percent("softness", "Softness", 100, 0...100, "0 gives flat steps with hard edges"),
             .number("drift", "Drift", 0.4, 0...5, .times, "How fast the colors sway; 0 stands still", slider: 0...2),
-            .angle("angle", "Angle", 62, "Which way the colors run").in("Position"),
+            .angle("angle", "Angle", 62, "Which way the colors run").when("shape", "linear", "angle", "diamond").in("Position"),
             .spot("center", "Center", 50, 50, "Where the middle of the blend is").in("Position"),
             .percent("size", "Size", 100, 5...400, "How far the colors are spread").in("Position"),
         ],
@@ -203,7 +203,7 @@ enum GenerateEffects {
             .angle("angle", "Angle", 45),
             .number("speed", "Speed", 0.4, -10...10, .times, "Stripes per second; negative goes the other way", slider: -3...3),
             .percent("shade", "Shade", 25, 0...100, "Soft shadows, as if each stripe lay over the next"),
-            .percent("bend", "Bend", 50, 0...100, "How deep the zigzags and waves are; how much rays twist"),
+            .percent("bend", "Bend", 50, 0...100, "How deep the zigzags and waves are; how much rays twist").when("shape", "chevron", "zigzag", "wavy", "rays"),
             .spot("center", "Center", 50, 50, "Where the rays or chevrons meet"),
             .choice("count", "Colors", "3", [("2", "2"), ("3", "3"), ("4", "4")]),
             .color("color1", "Color 1", "#F6E7C8").in("Colors"),
@@ -332,13 +332,13 @@ enum GenerateEffects {
         tags: ["background", "pattern", "halftone", "polka", "points", "wave", "ripple", "modern"],
         params: [
             .percent("wave", "Wave", 80, 0...100, "How much the size changes"),
-            .choice("pattern", "Pattern", "ripple", [("ripple", "Ripple"), ("sweep", "Sweep"), ("drift", "Drift")], "Rings from the middle, a diagonal front, or slow clouds"),
+            .choice("pattern", "Pattern", "ripple", [("ripple", "Ripple"), ("sweep", "Sweep"), ("drift", "Drift")], "Rings from the middle, a diagonal front, or slow clouds").when("wave", over: 0),
             .choice("shape", "Shape", "circle", [("circle", "Circle"), ("square", "Square"), ("diamond", "Diamond"), ("plus", "Plus"), ("ring", "Ring")]),
             .px("spacing", "Spacing", 44, 4...1000, "From dot to dot", slider: 12...160),
             .percent("size", "Size", 70, 2...140, "The largest dots; 100 makes them touch"),
-            .number("speed", "Speed", 1, -10...10, .times, "0 stands still", slider: 0...4),
+            .number("speed", "Speed", 1, -10...10, .times, "0 stands still", slider: 0...4).when("wave", over: 0),
             .color("color1", "Dots", "#FF5A3C"),
-            .color("color2", "Small Dots", "#6A4BFF", "Dots shift toward this color as they shrink"),
+            .color("color2", "Small Dots", "#6A4BFF", "Dots shift toward this color as they shrink").when("wave", over: 0),
             .color("background", "Background", "#120F1D"),
         ],
         presets: [

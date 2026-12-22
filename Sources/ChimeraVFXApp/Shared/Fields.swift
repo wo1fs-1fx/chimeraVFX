@@ -65,7 +65,8 @@ final class FieldRing {
 
     func go(from place: String, back: Bool = false) {
         let all = order()
-        guard let i = all.firstIndex(of: place) else { return }
+        // (From the only field there is nowhere to go: typing just ends.)
+        guard let i = all.firstIndex(of: place), all.count > 1 else { return }
         wanted = all[(i + (back ? all.count - 1 : 1)) % all.count]
     }
 }
@@ -204,7 +205,7 @@ struct NumberField: View {
     @State private var sum = 0.0
     @State private var over = false
     /// What was shown, and what is changed, when typing began: something else may be selected by the time it ends.
-    @State private var began: (value: Double, change: (Double, Bool) -> Void)?
+    @State private var began: (value: Double, text: String, change: (Double, Bool) -> Void)?
     @Environment(\.isEnabled) private var enabled
     @Environment(\.fieldRing) private var ring
 
@@ -264,18 +265,21 @@ struct NumberField: View {
         }.onEnded { _ in if from != nil { from = nil; change(fit(round(sum, fine: Held.keys.contains(.option))), true) } })
         .simultaneousGesture(TapGesture().onEnded { begin() })
         .modifier(RingPlace(place: place) { begin() })
-        .opacity(enabled ? 1 : 0.4)
+        .opacity(enabled ? 1 : 0.55)
         .accessibilityElement().accessibilityValue(shown + unit)
     }
 
     private func begin() {
         guard !typing, enabled else { return }
         text = mixed ? "" : (words?.show(value) ?? Calc.text(value, digits: 4))
-        began = (value, change)
+        began = (value, text, change)
         typing = true
     }
 
-    private func read(_ now: Double) -> Double? {
+    /// What was typed. nil when it isn't a number, or nothing was changed: the text has fewer digits than the value, reading it back would round it.
+    private func read(_ b: (value: Double, text: String, change: (Double, Bool) -> Void)) -> Double? {
+        let now = b.value
+        if text == b.text { return nil }
         if let words { return words.read(text, now).map(fit) }
         // In a field of percents "50%" is fifty, elsewhere it is half of what is there.
         return Calc.value(unit == "%" ? text.replacingOccurrences(of: "%", with: "") : text, now: now).map(fit)
@@ -283,15 +287,16 @@ struct NumberField: View {
 
     private func nudge(_ by: Double) {
         guard let b = began else { return }
-        let v = fit((read(b.value) ?? b.value) + by * (words == nil ? 1 : (step ?? 1)))
+        let v = fit((read(b) ?? b.value) + by * (words == nil ? 1 : (step ?? 1)))
         text = words?.show(v) ?? Calc.text(v, digits: 3)
+        began = (v, text, b.change)
         b.change(v, true)
     }
 
     private func finish(_ how: TypeLine.End) {
         guard typing else { return }
         typing = false
-        if how != .escape, let b = began, let v = read(b.value), v != b.value || mixed { b.change(v, true) }
+        if how != .escape, let b = began, let v = read(b), v != b.value || mixed { b.change(v, true) }
         began = nil
         if let place, how == .tab || how == .backtab { ring?.go(from: place, back: how == .backtab) }
     }
@@ -356,7 +361,7 @@ struct SlideBar: View {
                 if done { done = false } else { change(spot(d.location.x), true) }
             })
         }
-        .frame(height: 20).onHover { over = $0 }.opacity(enabled ? 1 : 0.4)
+        .frame(height: 20).onHover { over = $0 }.opacity(enabled ? 1 : 0.55)
         .accessibilityElement().accessibilityValue(Calc.text(value))
     }
 }
@@ -391,18 +396,18 @@ struct PickMenu<Content: View>: View {
 
 /// An on/off switch.
 struct Switch: View {
+    static let width: CGFloat = 28
     let on: Bool
     let change: (Bool) -> Void
-    @Environment(\.isEnabled) private var enabled
     init(_ on: Bool, change: @escaping (Bool) -> Void) { self.on = on; self.change = change }
     var body: some View {
         Button { change(!on) } label: {
             Capsule().fill((on ? Theme.accentDeep : Theme.well).ui).overlay(Capsule().strokeBorder((on ? Theme.accent.faded(0.6) : Theme.edge).ui))
-                .frame(width: 28, height: 16)
+                .frame(width: Switch.width, height: 16)
                 .overlay(Circle().fill((on ? Theme.accentBright : Theme.text2).ui).frame(width: 10, height: 10).offset(x: on ? 6 : -6))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).animation(.easeOut(duration: 0.12), value: on).opacity(enabled ? 1 : 0.4)
+        .buttonStyle(.plain).animation(.easeOut(duration: 0.12), value: on)
         .accessibilityAddTraits(.isToggle).accessibilityValue(on ? "On" : "Off")
     }
 }

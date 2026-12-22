@@ -17,12 +17,22 @@ enum ColorEffects {
       float lo = min3(c.r, c.g, c.b); at = max(luma(c), 0.1);
       return lo < 0.0 ? at + (c - at) * at / (at - lo) : c;
     }
-    // Oklab to the screen without cutting off strong colors.
-    static float3 lab2rgb(float3 c) {
+    static float3 lab2linear(float3 c) {
       float3 m = float3(c.x + 0.3963377774 * c.y + 0.2158037573 * c.z, c.x - 0.1055613458 * c.y - 0.0638541728 * c.z, c.x - 0.0894841775 * c.y - 1.2914855480 * c.z);
       m = m * m * m;
-      float r = dot(m, float3(4.0767416621, -3.3077115913, 0.2309699292)), g = dot(m, float3(-1.2684380046, 2.6097574011, -0.3413193965));
-      return toGamma(fitted(float3(r, g, dot(m, float3(-0.0041960863, -0.7034186147, 1.7076147010)))));
+      return float3(dot(m, float3(4.0767416621, -3.3077115913, 0.2309699292)), dot(m, float3(-1.2684380046, 2.6097574011, -0.3413193965)), dot(m, float3(-0.0041960863, -0.7034186147, 1.7076147010)));
+    }
+    static bool offScreen(float3 v) { return min3(v.r, v.g, v.b) < -0.001 || max3(v.r, v.g, v.b) > 1.001; }
+    // Oklab to the screen. A color too strong for it keeps its hue and gets paler until it fits, so orange doesn't turn red. A very dark
+    // or very bright one comes a little toward the middle, where the screen has more color to give: teal shadows stay teal.
+    static float3 lab2rgb(float3 c) {
+      c.x = clamp(c.x, 0.0, 1.0); float3 v = lab2linear(c);
+      if (offScreen(v)) {
+        float3 to = float3(mix(c.x, clamp(c.x, 0.45, 0.75), 0.5), 0.0, 0.0); float lo = 0.0, hi = 1.0;
+        for (int i = 0; i < 8; i++) { float k = (lo + hi) * 0.5; if (offScreen(lab2linear(mix(to, c, k)))) hi = k; else lo = k; }
+        v = lab2linear(mix(to, c, lo));
+      }
+      return toGamma(clamp(v, 0.0, 1.0));
     }
     // Rolls bright light off so that `top` ends at white. Nothing changes when top is 1.
     static float shoulder(float x, float top) {
@@ -219,7 +229,7 @@ enum ColorEffects {
             EffectPreset("Vivid", ["saturation": 55]), EffectPreset("Opposite", ["hue": 180]), EffectPreset("Pale", ["saturation": -55, "brightness": 12]),
             EffectPreset("All Blue", ["colorize": true, "color": "#3E7BFF"]), EffectPreset("Third Turn", ["hue": 120, "saturation": 20]),
         ],
-        showcase: ["hue": 130, "saturation": 25],
+        showcase: ["hue": -75, "saturation": 20],
         shader: tools + """
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 lab = rgb2oklab(clamp(plain(c), 0.0, 1.0));
@@ -243,6 +253,7 @@ enum ColorEffects {
         presets: [
             EffectPreset("Candlelight", ["neutral": "#F5A85B", "strength": 85]), EffectPreset("Open Shade", ["neutral": "#C3D3EA"]), EffectPreset("Green Tubes", ["neutral": "#D9E8C4"]),
         ],
+        showcase: ["neutral": "#B0A0E0"],
         shader: tools + """
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 v = plain(c), n = max(toLinear(p.neutral.rgb), 0.01);

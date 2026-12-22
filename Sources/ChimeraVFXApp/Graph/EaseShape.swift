@@ -8,17 +8,12 @@ enum EaseShape: Equatable {
     /// Bounce, spring, steps…: by its id.
     case function(String)
 
-    init(_ p: Prop, _ i: Int, path: Bool) {
-        if p.keys[i].out == .hold { self = .hold } else if let c = p.keys[i].curve.flatMap({ Easing.named($0) }), case .function = c.shape { self = .function(c.id) } else { self = p.handles(of: i, path: path).map(EaseShape.handles) ?? .hold }
+    init(_ p: Prop, _ i: Int, path: Bool, dims: Set<Int>? = nil) {
+        if p.keys[i].out == .hold { self = .hold } else if let c = p.keys[i].curve.flatMap({ Easing.named($0) }), case .function = c.shape { self = .function(c.id) } else { self = p.handles(of: i, path: path, dims: dims).map(EaseShape.handles) ?? .hold }
     }
 
     init(_ c: EaseCurve) {
-        switch c.shape {
-        case .hold: self = .hold
-        case .linear: self = .handles(CubicEase(1.0 / 6, 1.0 / 6, 5.0 / 6, 5.0 / 6))
-        case .bezier(let b): self = .handles(b)
-        case .function: self = .function(c.id)
-        }
+        if let h = c.handles { self = .handles(h) } else if case .hold = c.shape { self = .hold } else { self = .function(c.id) }
     }
 
     var curve: EaseCurve {

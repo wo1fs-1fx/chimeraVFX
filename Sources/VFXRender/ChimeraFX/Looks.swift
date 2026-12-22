@@ -174,7 +174,7 @@ public final class LookStore: @unchecked Sendable {
         }
     }()
 
-    private func forget() { lock.lock(); stamp = nil; lock.unlock() }
+    private func forget() { lock.lock(); stamp = nil; lock.unlock(); Outside.changed() }
 
     /// What there is now. Files are read again only when they changed.
     private func current() -> [Entry] {
@@ -184,6 +184,7 @@ public final class LookStore: @unchecked Sendable {
         seen = now
         let files = mine() + programs(), stamps = files.map { $0.url.path + $0.stamp }
         if stamps == stamp { return entries }
+        if stamp != nil { Outside.changed() }
         stamp = stamps
 
         var list = LookStore.builtIn.map { Entry(look: $0, source: .app) }
@@ -249,7 +250,7 @@ public final class LookStore: @unchecked Sendable {
             var list: [JSON] = []
             if f.url.pathExtension.lowercased() == "cube" { list = [try JSON.parse(ChimeraFX.importCube(f.url))] } else {
                 guard let text = try? String(contentsOf: f.url, encoding: .utf8) else { throw CommandError("it can't be read as text") }
-                let j = try JSON.parse(text)
+                guard let j = try? JSON.parse(text) else { throw CommandError("it isn't valid JSON") }
                 if let l = j["looks"]?.array ?? j.array { list = l; c.single = false } else { list = [j] }
             }
             for item in list {

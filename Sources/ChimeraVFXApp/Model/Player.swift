@@ -22,7 +22,9 @@ final class Player {
     private(set) var speed = 1.0
     var loop = Saved.bool("loop", false) { didSet { Saved.set("loop", loop); if playing { play(speed) } } }
     var quality = Quality(rawValue: Saved.text("quality", "auto")) ?? .auto { didSet { Saved.set("quality", quality.rawValue); refresh() } }
-    var volume = Saved.number("volume", 1) { didSet { Saved.set("volume", volume); sound.volume = Float(volume) } }
+    var volume = Saved.number("volume", 1) { didSet { Saved.set("volume", volume); sound.volume = loudness } }
+    /// Test runs are silent. Everything else about their sound works: the meters, and keeping the time.
+    private var loudness: Float { Saved.testing ? 0 : Float(volume) }
 
     /// The playhead, in seconds of the composition on the timeline. Changes with every refresh of the display while playing.
     private(set) var time = 0.0
@@ -45,7 +47,7 @@ final class Player {
         self.media = media
         screen = Screen(engine: RenderEngine(media: media, sound: mixer, subjects: subjects))
         sound = SoundPlayer(mixer: mixer)
-        sound.volume = Float(volume)
+        sound.volume = loudness
         screen.onProblems = { [weak self] p in if self?.model?.problems != p { self?.model?.problems = p } }
         screen.onEnd = { [weak self] in self?.reachedEnd() }
         let gate = gate
@@ -72,6 +74,7 @@ final class Player {
 
     private func moved(to t: Double) {
         guard playing else { return }
+        let t = max(0, t)
         time = t
         if abs(t - calm) > 0.1 * max(1, abs(speed)) || t < calm { calm = t }
     }
@@ -125,19 +128,14 @@ final class Player {
         scrubbing = false
         peeking = nil
         media.scrubbing = false
-        let from = time, host = CACurrentMediaTime(), sound = sound, wraps = loop, len = r.upperBound - r.lowerBound
+        played = (c.id, r)
+        let from = time, sound = sound
         sound.play(p, comp: c.id, from: from, rate: s, loop: loop ? r : nil)
-        let clock: @Sendable () -> Double = {
-            if let t = sound.time { return t }
-            var t = from + (CACurrentMediaTime() - host) * s
-            if wraps, len > 0 {
-                t = r.lowerBound + (t - r.lowerBound).truncatingRemainder(dividingBy: len)
-                if t < r.lowerBound { t += len }
-            }
-            return min(max(t, r.lowerBound), r.upperBound)
-        }
-        screen.play(.init(project: p, comp: c.id, revision: rev, rate: c.rate, speed: s, range: r, loop: loop, scale: scale, adapts: quality == .auto, clock: clock))
+        // (It has no time only when it doesn't play.)
+        screen.play(.init(project: p, comp: c.id, revision: rev, rate: c.rate, speed: s, range: r, loop: loop, scale: scale, adapts: quality == .auto, clock: { sound.time ?? from }))
     }
+    /// What the sound was started with: it stays with one composition, and repeats the same part of it.
+    @ObservationIgnored private var played: (comp: ID, range: ClosedRange<Double>) = ("", 0...0)
 
     func pause() {
         guard playing else { return }
@@ -204,8 +202,11 @@ final class Player {
         guard let m = model, let (p, rev) = drawn(m) else { return }
         let c = comp
         if playing {
-            sound.update(p)
             let r = range
+            if c.id != played.comp || c.duration <= 0 { return pause() }
+            // What repeats became longer, shorter or another part. (During a drag that can wait: it would stutter.)
+            if loop, r != played.range, m.gesture == nil { return play(speed) }
+            sound.update(p)
             screen.change { $0.project = p; $0.comp = c.id; $0.revision = rev; $0.rate = c.rate; $0.range = r; $0.scale = scale; $0.adapts = quality == .auto }
             return
         }

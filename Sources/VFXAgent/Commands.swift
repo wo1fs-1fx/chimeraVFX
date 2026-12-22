@@ -44,6 +44,9 @@ public final class CommandEngine: @unchecked Sendable {
     public var patience = 20.0
     let tools = Tools()
     let exports = Exports()
+    /// Hears how the exports go that commands start, so that an app can show them. Called from any thread; set it before the first command.
+    public var exportNews: (@Sendable (ExportNews) -> Void)? { get { exports.news } set { exports.news = newValue } }
+    public func stopExport(_ id: String) { exports.stop(id) }
 
     public init(host: CommandHost) {
         self.host = host
@@ -90,8 +93,8 @@ public final class CommandEngine: @unchecked Sendable {
             guard let name = o[k]?.text, k != "name" || o["arguments"] != nil || o["args"] != nil || o["input"] != nil || o["parameters"] != nil else { continue }
             guard let op = Op.find(name) else { throw CommandError(unknown(name)) }
             o[k] = nil
-            // "list_stacks" is list_effects with a kind.
-            if op.name == "list_effects", o["kind"] == nil, let kind = Library.kinds.first(where: { Easing.key("list_" + $0) == Easing.key(name) }) { o["kind"] = .string(kind) }
+            // "list_stacks" is list_effects with a kind. (Its own name says nothing: it looks everywhere.)
+            if op.name == "list_effects", o["kind"] == nil, let kind = Library.kinds.dropFirst().first(where: { Easing.key("list_" + $0) == Easing.key(name) }) { o["kind"] = .string(kind) }
             return (op, o)
         }
         if o.count == 1, let (k, v) = o.first, let op = Op.find(k), let args = Call.unpacked(v).object { return (op, args) }
@@ -103,7 +106,7 @@ public final class CommandEngine: @unchecked Sendable {
         _ = library
         let k = Easing.key(name), all = Op.all.map(\.name)
         let words = name.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count > 2 }
-        let near = Slug.nearest(name, in: all)
+        let near = Words.near(name, all)
         let like = Op.all.filter { o in words.contains { w in o.name.contains(w) || o.aliases.contains { $0.contains(w) } } }.map(\.name)
         let effect = Words.elsewhere(name, except: "")
         let tips = ([near].compactMap { $0 } + like.filter { $0 != near }).prefix(4)
@@ -154,8 +157,7 @@ public final class CommandEngine: @unchecked Sendable {
         if let p = all.first(where: { Easing.key($0.id) == bare }) ?? all.first(where: { Easing.key($0.name) == bare }) { return p.id }
         let part = op.use == .reads && k.count > 2 ? all.filter { Easing.key($0.name).contains(k) } : []
         if part.count == 1 { return part[0].id }
-        let near = Slug.nearest(r, in: all.map(\.name) + all.map(\.id))
-        throw CommandError("There is no project “\(r)”.\(near.map { " Did you mean “\($0)”?" } ?? "") \(try listing())")
+        throw CommandError("There is no project “\(r)”.\(Words.meant(r, all.map(\.name) + all.map(\.id))) \(try listing())")
     }
 
     func listing() throws -> String {

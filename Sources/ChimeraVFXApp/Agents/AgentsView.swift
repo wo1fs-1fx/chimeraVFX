@@ -27,7 +27,7 @@ struct AgentsView: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).disabled(a.log.isEmpty)
+                    .buttonStyle(.plain).allowsHitTesting(!a.log.isEmpty)
                     if open { ConnectAgent(model: model) }
                 }
                 .padding(16)
@@ -111,7 +111,7 @@ private struct AgentRow: View {
             Image(systemName: line.ok ? (reads ? "eye" : "checkmark") : "exclamationmark.triangle.fill").font(.system(size: line.ok ? 9 : 10, weight: .semibold))
                 .foregroundStyle((line.ok ? (reads ? Theme.text3 : Theme.accent) : Theme.bad).ui).frame(width: 14, height: 15)
             VStack(alignment: .leading, spacing: 2) {
-                Text(first).font(Theme.font(12, 500).ui).foregroundStyle((line.ok ? (reads ? Theme.text2 : Theme.text) : Theme.bad).ui)
+                Text(first.typeset).font(Theme.font(12, 500).ui).foregroundStyle((line.ok ? (reads ? Theme.text2 : Theme.text) : Theme.bad).ui)
                 Text(([line.who, line.op] + [elsewhere?.name].compactMap { $0 }).joined(separator: "  ·  ")).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui)
             }
             Spacer(minLength: 4)
@@ -124,7 +124,7 @@ private struct AgentRow: View {
         .lineLimit(1).padding(.horizontal, 8).padding(.vertical, 5).frame(height: 39)
         .background(RoundedRectangle(cornerRadius: 7).fill((over ? Theme.hover.faded(0.5) : .clear).ui))
         .contentShape(Rectangle()).onHover { over = $0 }
-        .help(line.message)
+        .help(line.message.typeset)
         .accessibilityElement(children: .combine)
     }
 

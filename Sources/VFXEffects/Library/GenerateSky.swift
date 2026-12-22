@@ -36,8 +36,9 @@ extension GenerateEffects {
         // x is in cloud sizes, with y from 0 at the flat bottoms to 0.75 at the tops.
         static float cloud(float3 x, float cover, int fine) {
           float h = x.y / 0.75; if (h < 0.0 || h > 1.0) return 0.0;
-          // Wide fields decide where clouds are; puffs with round tops and sharp creases give them their shape.
-          float field = 0.62 * snoise(x * float3(0.72, 0.5, 0.72)) + 0.30 * snoise(x * float3(1.6, 1.1, 1.6) + 7.0);
+          // Wide fields decide where clouds are, longer across the view than along it, or they would seem to stand upright; puffs with
+          // round tops and sharp creases give them their shape.
+          float field = 0.62 * snoise(x * float3(0.58, 0.5, 0.95)) + 0.30 * snoise(x * float3(1.35, 1.1, 2.0) + 7.0);
           float d = field + cover * 2.0 - 1.28 - 0.7 * h * h - 0.35 * smoothstep(0.14, 0.0, h);
           if (d < -0.42) return 0.0;
           float puff = 0.0, a = 0.5; float3 y = x * 3.1;
@@ -52,10 +53,10 @@ extension GenerateEffects {
           float clear_ = 1.0, lit = 0.0, soft = 0.0, far = 0.0;
           for (int i = 0; i < N && clear_ > 0.03; i++) {
             float z = a + (float(i) + dither) * len; float3 x = (dir * z - float3(0.0, 1.0, 0.0)) * scale + move;
-            float d = cloud(x, p.cover, 4); if (d <= 0.0) continue;
+            float d = cloud(x, p.cover, 3); if (d <= 0.0) continue;
             // How much cloud lies between here and the sun.
             float3 s = float3(sun.x, max(sun.y, 0.25), sun.z) * 0.11;
-            float shade = cloud(x + s, p.cover, 2) + cloud(x + s * 2.2, p.cover, 2) * 1.2 + cloud(x + s * 4.0, p.cover, 1) * 1.6;
+            float shade = cloud(x + s, p.cover, 2) + cloud(x + s * 2.2, p.cover, 1) * 1.2 + cloud(x + s * 4.0, p.cover, 1) * 1.6;
             float k = clear_ * (1.0 - exp(-d * len * scale * 16.0)); clear_ -= k;
             // Light that comes straight through, and light that has been scattered around inside.
             lit += k * exp(-shade * 1.1) * (1.0 - 0.5 * exp(-d * 5.0)); soft += k * exp(-shade * 0.28); far += k * z;
@@ -66,7 +67,18 @@ extension GenerateEffects {
           float3 dir = look(fx, fx.uv), sun = look(fx, p.sun); float up = clamp(dir.y, 0.0, 1.0), near = max(dot(dir, sun), 0.0);
           float3 low = toLinear(p.horizon.rgb), high = toLinear(p.sky.rgb), light = toLinear(p.light.rgb);
           float3 c = mix(low, high, pow(smoothstep(0.0, 0.85, up), 0.62));
-          float4 m = fx.pass(1, fx.uv); float disc = length(fx.centered(p.sun)) / 0.026, open = 1.0 - clamp(m.w, 0.0, 1.0);
+          float4 m = fx.pass(1, fx.uv);
+          if (m.w > 0.002 && m.w < 1.2) {
+            // The march sees soft masses only. Fine billows on their underside tear the edges and give the faces a grain.
+            float z = (1.0 + 0.2 * p.size) / dir.y, pixel = z / (fx.size.y * p.size); float2 x = dir.xz * z / p.size
+                + fx.time * p.speed * float2(0.035, 0.05) + float(p.seed) * float2(17.0, 9.0);
+            float n = 0.0, f = 9.0, k = 0.5, edge = m.w * (1.0 - min(m.w, 1.0)) * 4.0;
+            for (int i = 0; i < 4; i++) {
+              n += k * (0.55 - 1.6 * abs(snoise(float3(x * f, float(i) * 5.0 + fx.time * p.speed * 0.05)))) * clamp(1.7 - f * pixel * 1.5 / dir.y, 0.0, 1.0); f *= 2.1; k *= 0.56;
+            }
+            float full = clamp(m.w + n * edge * 0.34, 0.0, 1.0); m.x *= 1.0 + n * 0.24; m *= full / m.w;
+          }
+          float disc = length(fx.centered(p.sun)) / 0.026, open = 1.0 - clamp(m.w, 0.0, 1.0);
           c += light * (4.0 * smoothstep(1.35, 0.7, disc) * open * open + 1.1 * exp(-disc * 0.6) + pow(near, 60.0) * 0.22 + pow(near, 9.0) * 0.10);
           if (m.w > 0.001) {
             m.xyz /= max(m.w, 1e-3); float z = m.z;
@@ -115,11 +127,18 @@ extension GenerateEffects {
           float2 q = plane(fx, fx.uv); float up = (p.ground == 0 ? 0.06 + 0.46 / zoom(fx) : shore(fx, p) * 0.92) - q.y * 0.92;
           if (up < 0.015) return float4(0.0);
           float3 dir = normalize(float3(q.x * 0.95, up, 1.0)), sum = 0.0, low = toLinear(p.low.rgb), high = toLinear(p.high.rgb);
-          float t = fx.time * p.speed, s = float(p.seed) * 13.7, dither = fx.auxTile(0, floor(fx.pos * 0.5) / 128.0).r; const int N = 44;
+          float t = fx.time * p.speed, s = float(p.seed) * 13.7, dither = fx.auxTile(0, floor(fx.pos * 0.5) / 128.0).r; const int N = 44, STEP = 6;
+          float2 last = 0.0, next = 0.0;
           for (int i = 0; i < N; i++) {
             float h = (float(i) + dither) / float(N), z = (1.0 + h * 1.15) / dir.y; if (z > 14.0) break;
-            float2 x = dir.xz * z / p.size * 0.62 + s;
-            float2 w = x + 0.45 * float2(snoise(float3(x * 0.55, t * 0.05)), snoise(float3(x * 0.55 + 23.0, t * 0.05))) + float2(t * 0.012, 0.0);
+            // The wide bends change slowly on the way up: a few looks are enough, with even steps between them.
+            if (i % STEP == 0) {
+              for (int k = i == 0 ? 0 : 1; k < 2; k++) {
+                float2 y = dir.xz * (1.0 + (float(i + k * STEP) + dither) / float(N) * 1.15) / dir.y / p.size * 0.62 + s; last = next;
+                next = 0.45 * float2(snoise(float3(y * 0.55, t * 0.05)), snoise(float3(y * 0.55 + 23.0, t * 0.05)));
+              }
+            }
+            float2 x = dir.xz * z / p.size * 0.62 + s, w = x + mix(last, next, float(i % STEP) / float(STEP)) + float2(t * 0.012, 0.0);
             // wider and fainter far away
             float n = snoise(float3(w * float2(0.42, 0.85), t * 0.035 + 3.0)), line = exp(-n * n * 95.0 / (1.0 + z * z * 0.02)) * exp(-z * 0.16) * 1.15;
             if (line < 0.01) continue;
@@ -254,8 +273,10 @@ extension GenerateEffects {
                 float side = (x - id - 0.15 - 0.7 * e.z) / n * TAU * r, along = max(max(far - r, r - near), 0.0),
                     head = clamp((r - far) / max(near - far, 1e-4), 0.0, 1.0);
                 // Trails get thinner and fainter toward the tail. Stars near the vanishing point wait until their wedge is wide enough for their glow.
-                float size = max(grow * mix(1.0, 0.35 + 0.65 * head, p.streak), unit * 1.15), d2 = side * side + along * along;
-                float bright = smoothstep(1.0, 0.5, z) * smoothstep(0.0, 0.03, z) * (0.25 + 1.5 * e.z * e.z * e.z) * min(grow / size, 1.0)
+                // Thinner than a pixel they fade instead: a line by its width, a dot by its area.
+                float thin = grow * mix(1.0, 0.35 + 0.65 * head, p.streak), size = max(thin, unit * 1.15), d2 = side * side + along * along;
+                float bright = smoothstep(1.0, 0.5, z) * smoothstep(0.0, 0.03, z) * (0.25 + 1.5 * e.z * e.z * e.z)
+                    * pow(thin / size, 2.4 - clamp((near - far) / size * 0.3, 0.0, 1.0))
                     * mix(1.0, 0.12 + 0.88 * head * head, clamp(p.streak * 2.5, 0.0, 1.0)) * smoothstep(3.0, 9.0, TAU * near / n / grow);
                 float3 color = tint(fract(e.y * 7.3), p.color);
                 sum += bright * (color * exp(-d2 / (size * size)) + color * color * 0.12 * exp(-sqrt(d2) / (size * 2.6)));
@@ -299,7 +320,7 @@ extension GenerateEffects {
             .percent("sun", "Sun Size", 100, 0...250, "0 takes it away"),
             .percent("glow", "Glow", 70, 0...200, "How much the neon shines"),
             .color("line", "Grid", "#FF3DF2"),
-            .color("sunTop", "Sun Top", "#FFE45C"),
+            .color("sunTop", "Sun Top", "#FFE45C").when("sun", over: 0),
             .color("sunLow", "Sun Bottom", "#FF2E88"),
             .color("haze", "Horizon", "#B0329A"),
             .color("sky", "Sky", "#0D0524"),

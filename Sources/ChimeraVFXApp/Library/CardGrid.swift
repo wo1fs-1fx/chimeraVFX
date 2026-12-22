@@ -106,7 +106,8 @@ final class CardSheet: NSView, KeyTaker {
             Watcher { [weak self] in guard let self else { return }; _ = self.state.own; _ = self.state.presets; self.redraw() },
             Watcher { [weak self] in guard let self, let j = self.state.jump else { return }; self.go(to: j.shelf) },
             Watcher { [weak self] in guard let self else { return }; let on = self.state.model.player.playing; self.state.thumbs.resting = on },
-            Watcher { [weak self] in guard let self, self.state.used > 0 else { return }; self.wasUsed() },
+            // Later, so it isn't told about every other change of the selection too.
+            Watcher { [weak self] in guard let self, self.state.used > 0 else { return }; DispatchQueue.main.async { [weak self] in self?.wasUsed() } },
             Watcher { [weak self] in guard let self else { return }; self.look(at: self.state.glance) },
         ]
         s.reveal = { [weak self] in self?.reveal($0) }
@@ -142,13 +143,13 @@ final class CardSheet: NSView, KeyTaker {
         let w = clip?.bounds.width ?? 0
         guard w > 40, abs(w - width) > 0.5 else { return }
         width = w
-        keepingPlace { arrange() }
+        keepingPlace(hand: true) { arrange() }
     }
 
     private func show(_ p: LibraryState.Page) {
         guard p != shown || starts.isEmpty else { return }
         let same = p.tab == shown.tab && p.searching == shown.searching && !starts.isEmpty
-        if same, !p.searching { keepingPlace { shown = p; arrange() }; noteShelf(); return }
+        if same, !p.searching { keepingPlace(hand: p.shelves.map(\.id) != shown.shelves.map(\.id)) { shown = p; arrange() }; noteShelf(); return }
         if !shown.searching { spots[shown.tab] = view.minY }
         rest()
         if !same { for (_, f) in faces { put(away: f) }; faces = [:] }
@@ -224,11 +225,15 @@ final class CardSheet: NSView, KeyTaker {
     }
     private final class Words: CATextLayer { override func action(forKey event: String) -> CAAction? { nil } }
 
-    /// Changes the layout without moving what people are looking at.
-    private func keepingPlace(_ change: () -> Void) {
-        let top = view.minY, mark = top > 4 ? slots.first { $0.frame.maxY > top + 4 } : nil
+    /// Changes the layout without moving what people are looking at: the first card in view, or with `hand` the one they point at or work with.
+    /// (The first thing that is used brings the shelf "Recent" to the top: the card that was clicked mustn't jump away from the pointer.)
+    private func keepingPlace(hand: Bool = false, _ change: () -> Void) {
+        let v = view, lead = holdsFocus ? slot(state.picked.last) : nil
+        var marks = hand ? [slotUnderPointer, lead].compactMap { $0 }.filter { v.intersects($0.frame) } : []
+        // At the very top new things may push the others down: they are there to be seen.
+        if v.minY > 4 || !marks.isEmpty { marks += slots[slots(from: v.minY + 4, to: v.maxY)] }
         change()
-        if let mark, let i = places[mark.card.id] { scroll(NSPoint(x: 0, y: max(0, slots[i].frame.minY - (mark.frame.minY - top)))) }
+        if let m = marks.first(where: { places[$0.card.id] != nil }), let i = places[m.card.id] { scroll(NSPoint(x: 0, y: max(0, slots[i].frame.minY - (m.frame.minY - v.minY)))) }
         rest()
         tile()
     }
@@ -420,11 +425,15 @@ final class CardSheet: NSView, KeyTaker {
         if case .media(let id) = s.card.item { files.point(id, f, at: x) } else if case .element = s.card.item {} else { live.enter(s.card, f, at: x) }
     }
 
-    private func lookUnderPointer() {
-        guard let w = window, w.isKeyWindow, let c = clip else { return }
+    private func lookUnderPointer() { if let p = pointer { point(at: p) } }
+
+    /// Where the pointer is, when it is over the cards.
+    private var pointer: NSPoint? {
+        guard let w = window, w.isKeyWindow else { return nil }
         let p = convert(w.mouseLocationOutsideOfEventStream, from: nil)
-        if c.documentVisibleRect.contains(p) { point(at: p) }
+        return view.contains(p) ? p : nil
     }
+    private var slotUnderPointer: Slot? { pointer.flatMap { slot(at: $0) } }
 
     override func mouseMoved(with e: NSEvent) { point(at: convert(e.locationInWindow, from: nil)) }
     override func mouseExited(with e: NSEvent) { rest() }

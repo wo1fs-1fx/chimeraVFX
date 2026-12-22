@@ -257,6 +257,13 @@ public struct Clip: Hashable, Sendable, Identifiable {
 
     /// Seconds of source the clip uses.
     public var sourceDuration: Double { duration * speed }
+
+    /// Changes all its properties, those of its effects and masks too, each with the key its errors and random numbers go by.
+    public mutating func eachProp(_ change: (_ key: String, inout Prop) -> Void) {
+        for x in props.keys { change("\(id).\(x)", &props[x]!) }
+        for i in effects.indices { for x in effects[i].params.keys { change("\(id).\(effects[i].id).\(x)", &effects[i].params[x]!) } }
+        for i in masks.indices { for x in masks[i].props.keys { change("\(id).\(masks[i].id).\(x)", &masks[i].props[x]!) } }
+    }
 }
 
 extension Clip: Codable {
@@ -305,9 +312,9 @@ extension Clip: Codable {
         try c.encodeIfPresent(media, forKey: .media)
         try c.encodeIfPresent(comp, forKey: .comp)
         try c.encode(lane, forKey: .lane)
-        try c.encode(start.tidy, forKey: .start)
-        try c.encode(duration.tidy, forKey: .duration)
-        if sourceIn != 0 { try c.encode(sourceIn.tidy, forKey: .in) }
+        try c.encode(start.tidyTime, forKey: .start)
+        try c.encode(duration.tidyTime, forKey: .duration)
+        if sourceIn != 0 { try c.encode(sourceIn.tidyTime, forKey: .in) }
         if speed != 1 { try c.encode(speed.tidy, forKey: .speed) }
         if reversed { try c.encode(true, forKey: .reversed) }
         if !keepPitch { try c.encode(false, forKey: .keepPitch) }
@@ -499,9 +506,9 @@ extension Comp: Codable {
         if !used.isEmpty { try c.encode(Dictionary(uniqueKeysWithValues: used.map { (String($0.key), $0.value) }), forKey: .lanes) }
         try c.encode(magnetic, forKey: .magnetic)
         if shutter != 180 { try c.encode(shutter, forKey: .shutter) }
-        try c.encodeIfPresent(rangeIn?.tidy, forKey: .rangeIn)
-        try c.encodeIfPresent(rangeOut?.tidy, forKey: .rangeOut)
-        try c.encodeIfPresent(fixedDuration?.tidy, forKey: .fixedDuration)
+        try c.encodeIfPresent(rangeIn?.tidyTime, forKey: .rangeIn)
+        try c.encodeIfPresent(rangeOut?.tidyTime, forKey: .rangeOut)
+        try c.encodeIfPresent(fixedDuration?.tidyTime, forKey: .fixedDuration)
     }
 }
 
@@ -523,7 +530,7 @@ public struct FrameRate: Hashable, Sendable {
     public func time(ofFrame n: Int) -> Double { Double(n) * Double(den) / Double(num) }
     public func nearestFrame(_ t: Double) -> Int { (t * value).whole }
     /// The frame on screen at a time.
-    public func frame(at t: Double) -> Int { (t * value + 1e-4).rounded(.down).whole }
+    public func frame(at t: Double) -> Int { ((t + .sameTime) * value).rounded(.down).whole }
 
     public var name: String { den == 1 ? "\(num)" : (value * 1000).rounded() / 1000 == (value * 100).rounded() / 100 ? String(format: "%.2f", value) : String(format: "%.3f", value) }
 }
@@ -622,6 +629,13 @@ public struct Project: Codable, Hashable, Sendable, Identifiable {
             if seen.insert(i).inserted { open += comp(i)?.clips.compactMap(\.comp) ?? [] }
         }
         return false
+    }
+
+    /// The same, apart from what nobody sees: which ids were given out, the dates and the log.
+    public func same(as o: Project) -> Bool {
+        var x = self
+        x.counter = o.counter; x.modified = o.modified; x.log = o.log
+        return x == o
     }
 
     public mutating func note(_ who: String, _ what: String) {

@@ -10,7 +10,7 @@ struct ExportView: View {
 
     init(model: AppModel) {
         self.model = model
-        _form = State(initialValue: ExportForm(model.project ?? Project(id: "none", name: "Untitled", width: 16, height: 9, fps: 30), model.comp))
+        _form = State(initialValue: ExportForm(model.project ?? Project(id: "none", name: "Untitled", width: 16, height: 9, fps: 30), model.comp, model.exports))
     }
 
     var body: some View {
@@ -45,7 +45,7 @@ private struct KindRow: View {
                 Image(systemName: kind.symbol).font(.system(size: 13, weight: .medium)).foregroundStyle((on ? Theme.accent : Theme.text2).ui).frame(width: 22)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(kind.name).font(Theme.font(12.5, on ? 640 : 560).ui).foregroundStyle(Theme.text.ui)
-                    Text(kind.about).font(Theme.font(11, 450).ui).foregroundStyle((on ? Theme.text2 : Theme.text3).ui)
+                    Text(kind.about).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui)
                 }
                 Spacer(minLength: 4)
                 Text(kind.codec).font(Theme.font(10.5, 520).ui).foregroundStyle((on ? Theme.accentBright : Theme.text3).ui)
@@ -132,8 +132,7 @@ private struct ExportStage: View {
                 Spacer()
                 Text(span).font(Theme.digits(11.5).ui).foregroundStyle(Theme.text2.ui)
             }
-            Spacer(minLength: 0)
-            notes
+            notes.frame(maxHeight: .infinity, alignment: .bottom)
         }
         .onAppear { show() }
         .onChange(of: time) { show() }
@@ -152,11 +151,7 @@ private struct ExportStage: View {
             }
             .frame(width: max(30, w * k), height: max(20, h * k)).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.edgeSoft.ui, lineWidth: 1))
-        } else {
-            Image(systemName: "waveform").font(.system(size: 54, weight: .ultraLight)).foregroundStyle(Theme.accent.faded(0.6).ui)
-                .frame(maxWidth: .infinity).frame(height: 292).background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.void.ui))
-                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.edgeSoft.ui, lineWidth: 1))
-        }
+        } else { SoundBars(form: form) }
     }
 
     private func show() { preview.show(form.project, form.comp, at: time, transparent: form.settings.transparent) }
@@ -169,19 +164,21 @@ private struct ExportStage: View {
 
     private var span: String {
         let c = form.comp, a = form.range?.lowerBound ?? 0, b = form.range?.upperBound ?? c.duration
-        return "\(TimeText.clock(a)) – \(TimeText.clock(b))   \(b - a < 60 ? String(format: "%.1f s", b - a) : lengthText(b - a)) long"
+        return "\(TimeText.clock(a)) – \(TimeText.clock(b))   \(shortText(b - a)) long"
     }
 
     @ViewBuilder private var notes: some View {
         VStack(alignment: .leading, spacing: 5) {
-            if let t = form.trouble { note(t, "xmark.octagon.fill", Theme.bad) }
-            ForEach(form.hints.prefix(3), id: \.self) { h in note(h.text, h.warns ? "exclamationmark.triangle.fill" : "info.circle", h.warns ? Theme.warn : Theme.text3) }
+            // What stops it comes first; there is room for two.
+            let stops = [form.trouble, form.locked ? "Nothing can be saved in “\(form.folder.lastPathComponent)”. Choose another folder." : nil].compactMap { $0 }
+            ForEach(stops, id: \.self) { note($0, "xmark.octagon.fill", Theme.bad) }
+            ForEach(form.hints.prefix(2 - stops.count), id: \.self) { h in note(h.text, h.warns ? "exclamationmark.triangle.fill" : "info.circle", h.warns ? Theme.warn : Theme.text3) }
         }
     }
     private func note(_ t: String, _ symbol: String, _ ink: NSColor) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(ink.ui)
-            Text(t).font(Theme.font(11.5, 460).ui).foregroundStyle((ink == Theme.bad ? Theme.bad : Theme.text2).ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            Text(t).font(Theme.font(11.5, 460).ui).foregroundStyle((ink == Theme.bad ? Theme.bad : Theme.text2).ui).lineSpacing(1.5).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -225,6 +222,28 @@ private struct ExportStage: View {
     private func moment(_ x: CGFloat, _ w: CGFloat, _ d: Double) -> Double { form.comp.snapToFrame(min(max(0, Double(x / max(1, w)) * d), d)) }
 }
 
+/// What will be heard, for exports without a picture. The chosen part is lit.
+private struct SoundBars: View {
+    let form: ExportForm
+    @State private var sound = SoundPreview()
+
+    var body: some View {
+        let d = max(form.comp.frame, form.comp.duration), n = SoundPreview.count, bars = sound.bars, range = form.range
+        Canvas { g, size in
+            let pitch: CGFloat = 4, left = (size.width - CGFloat(n) * pitch + 2) / 2
+            for i in 0..<n {
+                let t = (Double(i) + 0.5) / Double(n) * d, h = max(2, (i < bars.count ? CGFloat(bars[i]) : 0) * 190)
+                let r = CGRect(x: left + CGFloat(i) * pitch, y: ((size.height - h) / 2).rounded(), width: 2, height: h)
+                g.fill(Path(roundedRect: r, cornerRadius: 1), with: .color((range?.contains(t) ?? true ? Theme.accent : Theme.edgeHover).ui))
+            }
+        }
+        .frame(maxWidth: .infinity).frame(height: 292).background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.void.ui))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.edgeSoft.ui, lineWidth: 1))
+        .onAppear { sound.show(form.project, form.comp) }.onDisappear { sound.stop() }
+        .accessibilityHidden(true)
+    }
+}
+
 /// The clips of a composition, tiny: enough to know where one is.
 private struct Blocks: View {
     let comp: Comp
@@ -249,8 +268,9 @@ private struct ExportFooter: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            // A field sets its letters lower than Text does, until it is typed into.
             HStack(spacing: 0) {
-                TextField("", text: $form.name, prompt: Text("Name").foregroundStyle(Theme.text3.ui)).textFieldStyle(.plain).font(Theme.font(12.5, 540).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($typing)
+                TextField("", text: $form.name, prompt: Text("Name").foregroundStyle(Theme.text3.ui)).textFieldStyle(.plain).font(Theme.font(12.5, 540).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($typing).offset(y: typing && !form.name.isEmpty ? 0 : -1.5)
                     .onSubmit { form.start(model) }.onExitCommand { model.panels.showExport = false }
                 if !form.ending.isEmpty { Text(form.ending).font(Theme.font(12.5, 460).ui).foregroundStyle(Theme.text3.ui) }
             }
@@ -266,12 +286,12 @@ private struct ExportFooter: View {
             if let p = form.plan, form.trouble == nil {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("About \(ByteCountFormatter.string(fromByteCount: Int64(form.bytes), countStyle: .file))").font(Theme.digits(12, .medium).ui).foregroundStyle(Theme.text.ui)
-                    Text(verbatim: form.settings.format.hasPicture ? "\(p.width) × \(p.height), \(form.kind == .frames ? "\(p.frames) pictures" : "\(p.rate.name) fps")" : lengthText(p.seconds)).font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui)
+                    Text(verbatim: form.settings.format.hasPicture ? "\(p.width) × \(p.height), \(form.kind == .frames ? "\(p.frames) pictures" : "\(p.rate.name) fps")" : shortText(p.seconds)).font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui)
                 }
                 .padding(.trailing, 6)
             }
             TextButton("Cancel", height: 28) { model.panels.showExport = false }.keyboardShortcut(.cancelAction)
-            TextButton(model.exports.running == nil ? "Export" : "Add to Queue", style: .accent, height: 28) { form.start(model) }.disabled(!form.canExport).keyboardShortcut(.defaultAction)
+            TextButton(model.exports.isBusy ? "Add to Queue" : "Export", style: .accent, height: 28) { form.start(model) }.disabled(!form.canExport).keyboardShortcut(.defaultAction)
         }
         .lineLimit(1)
     }

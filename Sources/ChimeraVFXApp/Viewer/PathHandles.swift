@@ -67,7 +67,14 @@ final class PathHandles: StageHandles {
     // MARK: Drawing
 
     func draw(_ ink: inout StageInk, _ s: StageScene) {
-        for t in tracks(s) {
+        let list = tracks(s)
+        for t in list {
+            // Of several clips only the one the inspector is about shows its path in full: the parts of a title would become a tangle.
+            guard list.count == 1 || t.rig.id == model.lead || t.keys.contains(where: { isPicked(t, $0.index) }) else {
+                for r in t.runs { ink.path(r.line, StageInk.faint, width: 1, rim: 0.3) }
+                for k in t.keys { ink.handle(k.at, 5, 5, fill: StageInk.deep, edge: StageInk.faint, border: 1) }
+                continue
+            }
             for r in t.runs { ink.path(r.line, StageInk.accent, width: 1, rim: 0.4) }
             // Where frames lie close together the dots are smaller, so they can still be told apart.
             for (n, d) in t.dots.enumerated() { ink.dot(d, n > 0 && (d - t.dots[n - 1]).length < 4.5 ? 2 : 3, StageInk.bright, rim: 0.6) }
@@ -117,9 +124,9 @@ final class PathHandles: StageHandles {
                                  click: { [weak self] in if bends { self?.convert(t, [i]) } else { self?.pick(t, i, adding: $0.flags.contains(.shift)) } }, menu: { [weak self] in self?.menu(t, i) ?? NSMenu() })
             }
             if t.path, flags.isDisjoint(with: [.shift, .command]), place(t, p, s) != nil {
-                // Where the path crosses the clip itself, a drag means the clip.
-                let onClip = t.rig.corners.map { BoxHandles.inside(p, $0.map(s.map.view)) } ?? false
-                return StageGrip(id: "path \(t.rig.id)", cursor: StageCursor.pen(.add), drag: { [weak self] q in
+                // Where the path crosses a selected clip, a drag means the clip.
+                let onClip = s.onSelected(p)
+                return StageGrip(id: "path \(t.rig.id)", cursor: StageCursor.pen(.add), follows: true, drag: { [weak self] q in
                     guard let self else { return nil }
                     if onClip { return self.view.moveSelected(q) }
                     return self.insert(t, q.point, s).flatMap { self.moveFresh(t.rig.id, $0, q) }

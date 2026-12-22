@@ -13,6 +13,9 @@ public struct TransitionWindow: Hashable, Sendable {
     public let owner: ID
     public let atStart: Bool
 
+    /// True while it runs (its end belongs to what comes after it).
+    public func contains(_ t: Double) -> Bool { t >= start - .sameTime && t < end - .sameTime }
+
     /// 0…1 through the transition, eased.
     public func progress(at t: Double) -> Double {
         guard end > start else { return 1 }
@@ -230,9 +233,16 @@ public enum Timeline {
         guard !moves.isEmpty else { return }
         for i in c.clips.indices {
             if let s = starts[c.clips[i].id] { c.clips[i].start = s; continue }
-            let s = c.clips[i].start
-            if let m = moves.first(where: { s >= $0.from - 1e-6 && s < $0.to - 1e-6 }) { c.clips[i].start = max(0, s + m.by) }
+            let s = c.clips[i].start, n = last(moves.count) { moves[$0].from <= s + 1e-6 }
+            if let n, s < moves[n].to - 1e-6 { c.clips[i].start = max(0, s + moves[n].by) }
         }
+    }
+
+    /// The last of `count` things in order for which something holds that holds for all before it.
+    private static func last(_ count: Int, _ holds: (Int) -> Bool) -> Int? {
+        var lo = 0, hi = count
+        while lo < hi { let m = (lo + hi) / 2; if holds(m) { lo = m + 1 } else { hi = m } }
+        return lo > 0 ? lo - 1 : nil
     }
 
     // MARK: Cutting and trimming
@@ -244,11 +254,7 @@ public enum Timeline {
         k.start = start
         k.duration = end - start
         if clip.kind.hasSourceTime { k.sourceIn = max(0, clip.sourceIn + (clip.reversed ? tail : head) * clip.speed) }
-        if abs(head) > 1e-9 {
-            for id in k.props.keys { k.props[id]?.shiftKeys(by: -head) }
-            for i in k.effects.indices { for id in k.effects[i].params.keys { k.effects[i].params[id]?.shiftKeys(by: -head) } }
-            for i in k.masks.indices { for id in k.masks[i].props.keys { k.masks[i].props[id]?.shiftKeys(by: -head) } }
-        }
+        if abs(head) > 1e-9 { k.eachProp { $1.shiftKeys(by: -head) } }
         return k
     }
 
@@ -258,6 +264,8 @@ public enum Timeline {
         var a = trimmed(clip, start: clip.start, end: t), b = trimmed(clip, start: t, end: clip.end)
         a.transitionOut = nil
         b.transitionIn = nil
+        // Movements by chance go on in the right part as they were.
+        b.eachProp { if $1.expression != nil, $1.seed == nil { $1.seed = $0 } }
         b.id = id
         if a.props["fadeOut"] != nil { a.props["fadeOut"] = nil }
         if b.props["fadeIn"] != nil { b.props["fadeIn"] = nil }
@@ -384,18 +392,22 @@ public enum Timeline {
             }
             if !main.isEmpty { pack(&rest) }
             // How far main clips really went: others that belong to them go just as far.
-            let went = along.map { k in (clip: k, by: (rest.clip(k.id)?.start ?? k.start) - k.start) }
+            let packed = Dictionary(uniqueKeysWithValues: rest.clips.map { ($0.id, $0.start) })
+            let went = along.map { k in (packed[k.id] ?? k.start) - k.start }
+            let linked = Dictionary(zip(along, went).compactMap { k, by in k.link.map { ($0, by) } }, uniquingKeysWith: { a, _ in a })
+            var taken = Taken(rest)
             for k in c.clips.filter({ (ids.contains($0.id) && !inMain.contains($0.id)) || hanging.contains($0.id) }).sorted(by: { $0.start < $1.start }) {
-                let owner = went.first { m in hangs(k, on: m.clip) || (k.link != nil && k.link == m.clip.link) }
+                let by = k.link.flatMap { linked[$0] } ?? owner(k, along).map { went[$0] } ?? shift
                 let to = hanging.contains(k.id) ? k.lane : landing(k, dl, with: moving)
                 var n = k
-                n.start = max(0, k.start + (owner?.by ?? shift))
-                n.lane = hanging.contains(k.id) && isFree(to, n.start, n.end, in: rest) ? to : freeLane(from: to, n.start, n.end, in: rest, down: to < 0)
+                n.start = max(0, k.start + by)
+                n.lane = hanging.contains(k.id) && taken.isFree(to, n.start, n.end) ? to : taken.freeLane(from: to, n.start, n.end)
+                taken.add(n)
                 rest.clips.append(n)
             }
             // Keeps the order clips had in the file.
             let order = Dictionary(uniqueKeysWithValues: c.clips.enumerated().map { ($1.id, $0) })
-            rest.clips.sort { (order[$0.id] ?? 0) < (order[$1.id] ?? 0) }
+            rest.clips = rest.clips.map { (order[$0.id] ?? 0, $0) }.sorted { $0.0 < $1.0 }.map(\.1)
             c = rest
             untangle(&c)
         }
@@ -404,17 +416,23 @@ public enum Timeline {
     /// True for a clip that belongs to one of the main lane: it starts over it, and at least half of it lies there. Music or a grade that
     /// runs on over many clips belongs to none of them.
     static func hangs(_ k: Clip, on m: Clip) -> Bool { k.lane != 0 && k.start >= m.start - 1e-6 && k.start < m.end - 1e-6 && min(k.end, m.end) - k.start >= k.duration * 0.5 - 1e-6 }
+    /// Which of these main clips, in the order of time, a clip belongs to.
+    private static func owner(_ k: Clip, _ main: [Clip]) -> Int? { last(main.count) { main[$0].start <= k.start + 1e-6 }.flatMap { hangs(k, on: main[$0]) ? $0 : nil } }
     /// What lies over these main clips.
-    static func hangers(_ main: [Clip], in c: Comp) -> Set<ID> { main.isEmpty ? [] : Set(c.clips.filter { k in main.contains { hangs(k, on: $0) } }.map(\.id)) }
+    static func hangers(_ main: [Clip], in c: Comp) -> Set<ID> {
+        let list = main.sorted { $0.start < $1.start }
+        return list.isEmpty ? [] : Set(c.clips.filter { owner($0, list) != nil }.map(\.id))
+    }
 
     /// After main clips have moved, others that went along can come to lie over each other: the later one goes to a free lane.
     static func untangle(_ c: inout Comp) {
         guard c.magnetic else { return }
-        let e = c.frame * 0.51
-        for l in Set(c.clips.map(\.lane)) where l != 0 {
+        let e = c.frame * 0.51, clips = c.clips, lanes = Dictionary(grouping: clips.indices.filter { clips[$0].lane != 0 }) { clips[$0].lane }
+        for (l, list) in lanes.sorted(by: { abs($0.key) < abs($1.key) }) {
             var end = -Double.infinity
-            for k in lane(l, of: c) {
-                if k.start < end - e, let i = c.index(k.id) { c.clips[i].lane = freeLane(from: l, k.start, k.end, in: c, down: l < 0, except: [k.id]) } else { end = max(end, k.end) }
+            for i in list.sorted(by: { clips[$0].start < clips[$1].start }) {
+                let k = clips[i]
+                if k.start < end - e { c.clips[i].lane = freeLane(from: l, k.start, k.end, in: c, down: l < 0, except: [k.id]) } else { end = max(end, k.end) }
             }
         }
     }
@@ -443,13 +461,13 @@ public enum Timeline {
         var n = k
         n.speed = s
         if keepLength {
-            if let len = sourceLength(k, in: p) { n.duration = max(c.frame, min(k.duration, (len - k.sourceIn) / s)) }
+            // A time remap says itself what plays when, and holds its last picture at the end.
+            if !(k.props["timeRemap"]?.keys.isEmpty ?? true) { n.props["timeRemap"]?.stretchKeys(by: k.speed / s) }
+            else if let len = sourceLength(k, in: p) { n.duration = max(c.frame, min(k.duration, (len - k.sourceIn) / s)) }
         } else {
             n.duration = max(c.frame, c.snapToFrame(k.duration * k.speed / s))
             let f = n.duration / k.duration
-            for x in n.props.keys where x != "timeRemap" { n.props[x]?.stretchKeys(by: f) }
-            for i in n.effects.indices { for x in n.effects[i].params.keys { n.effects[i].params[x]?.stretchKeys(by: f) } }
-            for i in n.masks.indices { for x in n.masks[i].props.keys { n.masks[i].props[x]?.stretchKeys(by: f) } }
+            n.eachProp { $1.stretchKeys(by: f) }
         }
         n.duration = c.snapToFrame(n.duration)
         p.edit(comp) { c in
@@ -463,5 +481,28 @@ public enum Timeline {
                 c.clips[i].lane = freeLane(from: k.lane, n.start, n.end, in: c, down: k.lane < 0, except: [id])
             }
         }
+    }
+}
+
+/// Which stretches of the lanes are taken: for placing many clips without going through all the others for each of them.
+struct Taken {
+    private var spans: [Int: [(start: Double, end: Double)]] = [:]
+    private let locked: Set<Int>, e: Double
+
+    init(_ c: Comp) {
+        locked = Set(c.lanes.filter { $0.value.locked }.keys)
+        e = c.frame * 0.51
+        for k in c.clips { add(k) }
+    }
+    mutating func add(_ k: Clip) { spans[k.lane, default: []].append((k.start, k.end)) }
+
+    func isFree(_ lane: Int, _ a: Double, _ b: Double) -> Bool { !(spans[lane] ?? []).contains { $0.start < b - e && $0.end > a + e } }
+
+    /// The nearest lane with room, going away from the main lane.
+    func freeLane(from lane: Int, _ a: Double, _ b: Double) -> Int {
+        let step = lane < 0 ? -1 : 1
+        var l = lane
+        while !isFree(l, a, b) || locked.contains(l) { l += step }
+        return l
     }
 }

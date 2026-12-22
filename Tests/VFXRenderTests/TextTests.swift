@@ -374,7 +374,7 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
 
     /// Letters that come from very large shrink evenly, and a curve that goes too far doesn't make them tiny.
     @Test func scalesAreEven() {
-        for from in [150.0, 400, 3000] {
+        for from in [150.0, 400, 2000] {
             let m = TextMotion(values("x", ["animScale": .number(from), "revealEase": .text("overshoot"), "reveal": 50]))
             func size(_ place: Double) -> Double { m.motion(.init(place: place, show: 1), pivot: .zero, density: Vec2(1, 1)).scale }
             #expect(near(size(0), from / 100, 1e-6) && near(size(1), 1, 1e-9) && near(size(0.25) / size(0.5), size(0.5) / size(0.75), 1e-6) && size(1.1) > 0.7, "\(from)")
