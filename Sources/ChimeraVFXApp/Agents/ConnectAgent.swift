@@ -74,13 +74,16 @@ private struct AddToChimera: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 11).padding(.vertical, 10).well(radius: 8)
-        Remark(line, 11)
-        HStack(spacing: 14) {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            if state == .ready { Image(systemName: "checkmark").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Theme.accent.ui) }
+            Remark(line, 11)
+        }
+        HStack(spacing: 7) {
             if state != .ready { TextButton(state == .older ? "Update" : "Add to Chimera", style: .accent) { change { try head.add() } } }
             if state != .missing {
-                LinkButton("Media Folders…") { NSWorkspace.shared.open(head.mediaFolders) }.help("Where it looks for clips and songs that you name")
+                LinkButton("Media Folders…") { NSWorkspace.shared.open(head.mediaFolders) }.help("Where it looks for clips and songs that you name").padding(.leading, state == .ready ? -7 : 0)
                 Spacer(minLength: 0)
-                LinkButton("Remove", quiet: true) { change { try head.remove() } }
+                LinkButton("Remove", quiet: true) { change { try head.remove() } }.padding(.trailing, -7)
             }
         }
         if let failure { Text(failure).font(Theme.font(11, 480).ui).foregroundStyle(Theme.warn.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true) }
@@ -90,7 +93,7 @@ private struct AddToChimera: View {
         switch state {
         case .missing: return "This copies a small folder, called a Head, into Chimera. Nothing else changes there."
         case .older: return "Chimera has an older version of it. Your list of media folders stays."
-        case .ready: return "It is in Chimera. Within a minute you see it there under Settings → Heads." + (ChimeraHead.findsApp ? "" : " For it to work, chimeraVFX has to be in the Applications folder.")
+        case .ready: return "It is in Chimera. Within a minute you see it there under Settings\u{a0}→\u{a0}Heads." + (ChimeraHead.findsApp ? "" : " For it to work, chimeraVFX has to be in the Applications folder.")
         }
     }
 

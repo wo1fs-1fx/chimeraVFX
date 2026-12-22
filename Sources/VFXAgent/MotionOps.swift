@@ -33,7 +33,7 @@ extension Op {
         ], aliases: ["motion", "add_motion", "apply_animation", "motion_preset", "animate_preset"], order: ["clip", "motion"], example: ["clip": "c3", "motion": "fade in"], run: Motion.apply),
         Op("list_motions", .motion, .none, "The ready-made movements", [Arg("query", .text, "Words, or a group: in, out, accent, camera, loop", aliases: ["search", "group", "filter", "category", "kind"])],
            aliases: ["motions", "motion_presets"], order: ["query"]) { try Library.motions($0) },
-        Op("set_expression", .motion, .changes, "Lets a property be worked out by JavaScript, as in After Effects: wiggle(2, 30), time * 90, value + Math.sin(time * 6) * 10, loopOut(\"cycle\"), 100 + audio() * 40, beat()", [
+        Op("set_expression", .motion, .changes, "Lets a property be worked out by JavaScript, as in After Effects: wiggle(2, 30), time * 90, value * 2, loopOut(\"cycle\"), 100 + audio() * 40, beat()", [
             .clips, .need("property", .text, "Property or effect setting", aliases: ["prop", "param"]), .need("expression", .text, "The JavaScript; empty removes it", aliases: ["code", "expr", "formula", "script"]), .comp,
         ], aliases: ["expression", "add_expression"], order: ["clip", "property", "expression"], example: ["clip": "c3", "property": "rotation", "expression": "wiggle(1.5, 4)"], run: Motion.expression),
         Op("list_easings", .motion, .none, "The named curves between keyframes, and what they feel like", aliases: ["easings", "list_eases", "eases"]) { _ in Library.easings() },

@@ -42,9 +42,9 @@ extension Op {
         Op("apply_stack", .effects, .changes, "Puts several effects that make one look together on clips (list_effects with kind stacks)", [
             .clips, .need("stack", .text, "Name of the stack", aliases: ["name", "preset", "type"]), Arg("replace", .flag, "Removes the effects they had first"), .comp,
         ], aliases: ["add_stack", "apply_effect_stack", "effect_stack"], order: ["clip", "stack"], example: ["clip": "all", "stack": "home video"], run: Effects.stack),
-        Op("style", .effects, .changes, "Gives clips a look or a movement described in plain words: finds the effects, looks, movements and overlays that fit, and puts them on. Without a clip it only says what fits", [
-            .need("style", .text, "What it should be like: \"old camcorder\", \"dreamy, a bit warmer\", \"slow push in, VHS, snow\"", aliases: ["description", "words", "wish", "vibe", "like", "query"]),
-            Arg("clip", .clips, "Which clips; several with commas, or \"all\", \"images\"", aliases: ["clips", "id", "ids", "target", "targets", "clip_id", "clip_ids"]),
+        Op("style", .effects, .changes, "Gives clips a look or a movement in plain words: puts on what fits in the library", [
+            .need("style", .text, "\"old camcorder\", \"dreamy, a bit warmer\", \"slow push in, VHS, snow\"", aliases: ["description", "words", "wish", "vibe", "like", "query"]),
+            Arg("clip", .clips, "Which clips. Without it you only hear what fits", aliases: ["clips", "id", "ids", "target", "targets", "clip_id", "clip_ids"]),
             Arg("replace", .flag, "Removes the effects they had first"),
             Arg("exact", .flag, "Only what the library has by that name; for a whole sentence with other things in it"), .comp,
         ], aliases: ["restyle", "stylize", "apply_style", "add_style", "make_it_look"], order: ["clip", "style"], example: ["clip": "c1", "style": "old camcorder, slow push in"], run: Style.run),

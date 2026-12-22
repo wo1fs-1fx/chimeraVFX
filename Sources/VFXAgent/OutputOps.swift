@@ -19,7 +19,7 @@ extension Op {
         Op("check", .output, .reads, "Looks for problems people would notice: black gaps, unreadable text, missing files, broken effects, distorted sound. Do this before exporting", [
             Arg("quick", .flag, "Only what can be told without drawing the video"), .comp,
         ], aliases: ["validate", "lint", "review", "check_project"], example: ["project": "trip"], run: Output.check),
-        Op("export_video", .output, .reads, "Writes the video to a file, in ~/Movies/chimeraVFX without a path. Goes on in the background when it takes long; export_status tells how far it is", [
+        Op("export_video", .output, .reads, "Writes the video to a file, in ~/Movies/chimeraVFX without a path. A long one goes on in the background: see export_status", [
             Arg("file", .file, "Where to, like /Users/me/Desktop/trip.mp4, or just a name", aliases: ["path", "output", "out", "name", "filename", "to_file"]),
             Arg("format", .choice(["mp4", "hevc", "prores", "prores4444", "gif", "png", "m4a", "wav", "srt", "vtt"]), "mp4 plays everywhere; png is a folder of frames; m4a and wav are sound only, srt and vtt the captions", aliases: ["codec", "type", "container"]),
             quality, Arg("size", .text, "4k, 1080p, 720p, 50% or 1280x720; the project's without it", aliases: ["resolution", "scale", "dimensions"]), Arg("fps", .number, "Frames per second; the project's without it", aliases: ["frame_rate"]),

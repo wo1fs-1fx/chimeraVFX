@@ -150,7 +150,7 @@ struct Segments<T: Hashable>: View {
                 let it = items[i], on = it.id == value
                 Button { value = it.id } label: {
                     Group {
-                        if let s = it.symbol { Image(systemName: s).font(.system(size: 11.5, weight: .medium)) } else { Text(it.title ?? "").font(Theme.font(11, on ? 650 : 520).ui) }
+                        if let s = it.symbol { Image(systemName: s).font(.system(size: 11.5, weight: .medium)) } else { Text(it.title ?? "").font(Theme.font(11, on ? 650 : 520).ui).fixedSize(horizontal: fills, vertical: false) }
                     }
                     .foregroundStyle((on ? Theme.accentBright : Theme.text2).ui)
                     .padding(.horizontal, fills ? 3 : (it.symbol == nil ? 9 : 7))

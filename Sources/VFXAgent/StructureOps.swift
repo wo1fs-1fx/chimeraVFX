@@ -25,7 +25,7 @@ extension Op {
             Arg("threshold", .number, "What counts as silence, in dB, like -38 (-30 cuts more); what suits each recording without it", aliases: ["level", "db"]), Arg("minimum", .time, "Shortest pause to cut; 0.5 seconds without it", aliases: ["min", "min_duration", "min_silence"]),
             Arg("padding", .time, "Quiet that stays around the words; 0.12 seconds without it", aliases: ["margin", "pad"]), Arg("keep", .clips, "Clips that stay whole, like the music"), .comp,
         ], aliases: ["cut_silence", "jump_cut", "jump_cuts", "delete_silence", "tighten"], order: ["clip"], example: ["clip": "c1"], run: Structure.silence),
-        Op("cut_to_beat", .structure, .changes, "Makes a whole montage in one go: cuts photos and videos to the beat of a song, short where it is loud, long where it is calm, with their best moments and gentle movement", [
+        Op("cut_to_beat", .structure, .changes, "Makes a whole montage: photos and videos cut to the beat of a song, short where it is loud, with their best moments and gentle movement", [
             Arg("media", .media, "What it shows, in this order; all videos and pictures of the project without it", aliases: ["clips", "files", "videos", "images", "items", "sources"]),
             Arg("music", .media, "The song: media id, name or path; the one in the project without it", aliases: ["song", "audio", "track", "soundtrack"]),
             Arg("duration", .time, "Seconds; fitting the material without it", aliases: ["length"]), Arg("every", .text, "\"energy\" (default), or cut every so many beats, like 2", aliases: ["beats", "beats_per_cut", "rhythm"]),
@@ -34,7 +34,7 @@ extension Op {
             Arg("fit", .choice(["crop", "blur"]), "Shots of another shape than the frame: crop fills it, blur shows all of the shot over a blurred copy. Without it they are cropped when little is lost", aliases: ["fill"]),
             Arg("keep_sound", .flag, "Keeps the sound of the videos under the music", aliases: ["original_audio", "keep_audio"]), Arg("replace", .flag, "Clears the timeline first", aliases: ["clear", "overwrite"]),
         ], aliases: ["montage", "beat_montage", "make_montage", "beat_sync", "sync_to_beat", "beat_cut"], order: ["music"], example: ["music": "song.mp3", "duration": 30], run: Montage.make),
-        Op("fit_media", .structure, .changes, "Fills the bars around clips with another shape than the frame: with a blurred copy behind them, or by cropping", [
+        Op("fit_media", .structure, .changes, "Fills the bars around clips of another shape: with a blurred copy behind them, or by cropping", [
             Arg("clip", .clips, "Which ones; all that have bars without it", aliases: ["clips", "id", "ids", "target"]),
             Arg("style", .choice(["blur", "crop"]), "blur without it", aliases: ["mode", "how", "type"]), Arg("blur", .number, "How soft, in pixels", aliases: ["radius", "amount"]), .comp,
         ], aliases: ["blur_background", "blurred_background", "fill_frame", "fit_clips"], order: ["clip"], example: ["clip": "all"], run: Structure.fit),

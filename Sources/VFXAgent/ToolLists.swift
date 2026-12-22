@@ -30,6 +30,7 @@ enum ToolLists {
     apply_motion: clip motion
     list_effects: query kind
     add_effect: clip effect settings
+    style: clip style
     apply_look: clip look
     add_transition: transition clip at duration
     render_frame: at
@@ -50,7 +51,7 @@ enum ToolLists {
     import_media: describe
     look_at_media:
     analyze_media: language markers
-    cut_to_beat: keep_sound music_start
+    cut_to_beat: keep_sound music_start fit
     add_clip: how effect
     add_title: scale lane end
     add_text: effect lane
@@ -74,6 +75,7 @@ enum ToolLists {
     add_effect: mask
     set_effect: at mask
     remove_effect:
+    style: exact
     apply_look: fade glow teal_orange
     add_transition: align ease preset
     add_captions: language offset
@@ -83,7 +85,7 @@ enum ToolLists {
     render_frame: transparent width
     contact_sheet: from to
     check: quick
-    export_video: audio fps transparent wait
+    export_video: audio fps transparent wait max_mb
     export_status:
     batch: atomic label
     """) { arg, named in !named.contains(arg.name) && arg.name != "comp" }
