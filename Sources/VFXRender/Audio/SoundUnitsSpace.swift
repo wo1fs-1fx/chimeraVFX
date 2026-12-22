@@ -262,9 +262,9 @@ final class OrbitUnit: SoundUnit {
         // With hardly any strength it goes over into the sound as it was.
         let k = min(1, m.from["distance"] / 15), e = min(1, m.to["distance"] / 15)
         SoundUnit.scale(l, r, 1 - k, 1 - e)
-        for (i, x) in [(0, l), (1, r), (2, l), (3, r)] { SoundUnit.add(paths[i], to: x, 0.6 * k * a[i].gain, 0.6 * e * b[i].gain) }
-        SoundUnit.add(wet.l, to: l, 0.55 * share, 0.55 * shareEnd)
-        SoundUnit.add(wet.r, to: r, 0.55 * share, 0.55 * shareEnd)
+        for (i, x) in [(0, l), (1, r), (2, l), (3, r)] { SoundUnit.add(paths[i], to: x, 0.5 * k * a[i].gain, 0.5 * e * b[i].gain) }
+        SoundUnit.add(wet.l, to: l, 0.45 * share, 0.45 * shareEnd)
+        SoundUnit.add(wet.r, to: r, 0.45 * share, 0.45 * shareEnd)
         return true
     }
 }

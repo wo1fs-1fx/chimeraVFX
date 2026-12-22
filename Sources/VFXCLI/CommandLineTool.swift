@@ -5,7 +5,7 @@ import VFXCore
 /// What the words after `chimeravfx` mean.
 final class CommandLineTool: @unchecked Sendable {
     let router: Router
-    private var words: [String]
+    private let words: [String]
     private let environment: [String: String]
     private var json = false
     private var who: String
@@ -13,6 +13,9 @@ final class CommandLineTool: @unchecked Sendable {
     private let folder = FileManager.default.currentDirectoryPath
     private let isTerminal = isatty(STDERR_FILENO) == 1
     private var line = 0
+    /// Ends the web API, while it is running.
+    private let end = DispatchSemaphore(value: 0)
+    private var serves: Bool { words.first == "serve" }
 
     init(_ arguments: [String], environment e: [String: String]) {
         var words: [String] = [], offline = false, who = e["CHIMERAVFX_AGENT"] ?? "", i = 0
@@ -215,17 +218,16 @@ final class CommandLineTool: @unchecked Sendable {
         router.local.patience = 20
         do { try server.start() } catch { return fail("\(error)") }
         note("Serving http://127.0.0.1:\(server.port ?? 0)/v1/ (port and token are in \(Places.home.appendingPathComponent("agent.json").path)). Ctrl-C ends it.")
-        let end = DispatchSemaphore(value: 0)
-        let watch = [SIGINT, SIGTERM, SIGHUP].map { s -> DispatchSourceSignal in
-            signal(s, SIG_IGN)
-            let w = DispatchSource.makeSignalSource(signal: s, queue: .global())
-            w.setEventHandler { end.signal() }
-            w.resume()
-            return w
-        }
         end.wait()
-        withExtendedLifetime(watch) { server.stop() }
+        server.stop()
         router.cancel()
         return 0
+    }
+
+    /// Gives up what is going on, because someone wants the program to end. False for a server: it ends by itself.
+    func stop() -> Bool {
+        if serves { end.signal(); return false }
+        router.cancel()
+        return true
     }
 }

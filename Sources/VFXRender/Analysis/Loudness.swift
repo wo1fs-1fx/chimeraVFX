@@ -26,7 +26,7 @@ extension Analysis {
         let step = 0.5, block = 0.05
         var sums: [Float] = []
         // Weighted as the ear does it (ITU-R BS.1770): less bass, a little more of the highs.
-        guard var ear = vDSP.Biquad(coefficients: [1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585, 1, -2, 1, -1.99004745483398, 0.99007225036621], channelCount: 1, sectionCount: 2, ofType: Float.self) else {
+        guard var ear = vDSP.Biquad(coefficients: LoudnessMeter.ear, channelCount: 1, sectionCount: 2, ofType: Float.self) else {
             throw CommandError("The sound can't be analyzed.")
         }
         var blocks = Framer(size: Int(block * 48_000), hop: Int(block * 48_000))
@@ -116,11 +116,15 @@ extension Analysis {
         return quiet(l.db, l.seconds, threshold: threshold, minimum: minimum)
     }
 
+    /// How loud it is in a recording while nobody speaks, and while somebody does, in decibels.
+    public static func contrast(_ item: MediaItem, project: ID) throws -> (room: Double, voice: Double) {
+        let sorted = try levels(item, project: project).db.filter { $0 > -90 }.sorted()
+        return sorted.isEmpty ? (-90, -30) : (Double(sorted[sorted.count / 20]), Double(sorted[sorted.count * 9 / 10]))
+    }
+
     /// The threshold that suits a recording: between the noise of the room and the voices. For when −38 decibels finds nothing, or too much.
     public static func quietThreshold(_ item: MediaItem, project: ID) throws -> Double {
-        let sorted = try levels(item, project: project).db.filter { $0 > -90 }.sorted()
-        guard !sorted.isEmpty else { return -38 }
-        let room = Double(sorted[sorted.count / 20]), voice = Double(sorted[sorted.count * 9 / 10])
+        let (room, voice) = try contrast(item, project: project)
         return (room + (voice - room) * 0.4).rounded().clamped(-55, -20)
     }
 

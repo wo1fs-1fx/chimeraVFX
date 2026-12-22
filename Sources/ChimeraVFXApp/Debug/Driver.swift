@@ -527,6 +527,9 @@ enum Driver {
 
     private static func state(_ path: String) {
         var o: [String: JSON] = ["playhead": .number(model.player.time), "playing": .bool(model.player.playing), "selection": .array(model.selection.sorted().map { .string($0) }), "keys": .number(Double(model.keys.count))]
+        // What the viewer shows when it isn't the project at the playhead.
+        o["trying"] = .bool(model.player.trying)
+        o["peeking"] = model.player.peeking.map { .number($0) } ?? .null
         o["undo"] = .array(model.done.map { .string($0.name) })
         o["tool"] = .string(model.timeline.tool.rawValue)
         o["zoom"] = .number(model.timeline.perSecond)
