@@ -47,7 +47,7 @@ extension ViewerView {
 
     override func performDragOperation(_ i: NSDraggingInfo) -> Bool {
         guard let load = Dragged.load(i) else { return false }
-        let p = ViewPoint(convert(i.draggingLocation, from: nil)), d = look(load, at: p, scene)
+        let p = ViewPoint(convert(i.draggingLocation, from: nil)), d = look(load, at: p, freshScene)
         drop = nil
         defer { changed() }
         guard let d else { return false }
@@ -61,11 +61,12 @@ extension ViewerView {
         return true
     }
 
-    /// Sticks to the frame's middle, thirds and edges like anything that is moved.
-    private func spot(_ p: ViewPoint, _ s: StageScene) -> Vec2 {
-        let f = map.stage(p)
-        guard snaps(NSEvent.modifierFlags) else { return f }
-        return (f + StageSnap(s, moving: []).pull(point: f)).whole
+    /// Sticks to the frame's middle, thirds and edges like anything that is moved. What is as large as the frame stays in its middle.
+    private func spot(_ p: ViewPoint, _ s: StageScene, _ size: Vec2? = nil) -> Vec2 {
+        var f = map.stage(p)
+        if snaps(NSEvent.modifierFlags) { f = f + StageSnap(s, moving: []).pull(point: f) }
+        let frame = s.comp.size * 0.95
+        return Vec2((size?.x ?? 0) >= frame.x ? 0 : f.x.rounded(), (size?.y ?? 0) >= frame.y ? 0 : f.y.rounded())
     }
 
     private func look(_ load: Dragged.Load, at p: ViewPoint, _ s: StageScene) -> StageDrop? {
@@ -75,8 +76,9 @@ extension ViewerView {
             guard let x = list.first else { return nil }
             if let new = model.clips(for: x), let k = new.first {
                 guard k.kind != .audio else { return StageDrop(text: "Add \(short(k.name))", at: .zero) }
-                let e = s.e, sizes = new.compactMap { Stage.size($0, e, at: 0) }
-                return StageDrop(text: list.count == 1 ? "Add \(short(k.name))" : "Add \(list.count) Items", at: spot(p, s), size: new.count == 1 ? sizes.first : nil)
+                // The first footage starts the main lane and fills the frame; a title's parts are too many to outline.
+                let first = !s.comp.clips.contains { $0.lane == 0 } && [.video, .image].contains(k.kind), size = k.kind == .adjustment ? s.comp.size : Stage.size(k, s.e, at: 0)
+                return StageDrop(text: list.count == 1 ? "Add \(short(k.name))" : "Add \(list.count) Items", at: first ? .zero : spot(p, s, size), size: new.count == 1 ? size : nil)
             }
             // The rest goes on a clip: the front one here that can take it, or the selected one when it is here too.
             let hits = s.hits(map.stage(p)), id = hits.first { model.selection.contains($0) } ?? hits.first
@@ -96,7 +98,5 @@ extension ViewerView {
         }
     }
 
-    private func short(_ s: String) -> String { s.count > 34 ? s.prefix(33) + "…" : s }
+    func short(_ s: String) -> String { s.count > 34 ? s.prefix(33) + "…" : s }
 }
-
-private extension Vec2 { var whole: Vec2 { Vec2(x.rounded(), y.rounded()) } }

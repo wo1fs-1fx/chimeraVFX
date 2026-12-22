@@ -61,7 +61,9 @@ extension CardSheet {
         case 49:
             guard let c = state.lead, case .media(let id) = c.item, let f = face(c.id) else { return false }
             files.toggle(id, f)
-        case 53: if files.playing { files.stop() } else { window?.makeFirstResponder(nil); return false }
+        case 53:
+            // One thing at a time: what plays here, what is selected here, and only then what is selected on the timeline.
+            if files.playing { files.stop() } else if !state.picked.isEmpty { rest(); state.pick([]) } else { window?.makeFirstResponder(nil); return false }
         case 51, 117: if state.lead?.isFile ?? false { state.model.removeMedia(Set(state.pickedFiles)); return true } else { return false }
         default:
             guard state.lead?.isFile ?? false else { return false }
@@ -158,12 +160,11 @@ extension CardSheet {
         }
         out.append(ActionItem(word) { state.use(c) })
         if case .look(let id) = c.item, let look = LookStore.shared.find(id) {
-            out += [.separator(), ActionItem(look.origin == .mine ? "Edit in ChimeraFX Studio…" : "Edit a Copy in ChimeraFX Studio…") { state.openStudio(look) }]
-            if look.origin == .mine {
-                out.append(ActionItem("Rename") { [weak self] in self?.rename(c) })
-                if let u = m.lookFile(look) { out.append(ActionItem("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }) }
-                out.append(ActionItem("Delete Look…") { state.delete(look) })
-            }
+            let mine = LookStore.shared.canDelete(id)
+            out += [.separator(), ActionItem(mine ? "Edit in ChimeraFX Studio…" : "Edit a Copy in ChimeraFX Studio…") { state.openStudio(look) }]
+            if mine { out.append(ActionItem("Rename") { [weak self] in self?.rename(c) }) }
+            if let u = LookStore.shared.file(id) { out.append(ActionItem("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }) }
+            if mine { out.append(ActionItem("Delete Look…") { state.delete(look) }) }
         }
         if !c.item.presets.isEmpty {
             let i = NSMenuItem(title: "Preset", action: nil, keyEquivalent: ""), sub = NSMenu(title: "Preset")

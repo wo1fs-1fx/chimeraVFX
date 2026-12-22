@@ -5,17 +5,17 @@ extension LookShaders {
 
     constexpr sampler smpMirror(filter::linear, address::mirrored_repeat);
 
-    fragment float4 look_premul(VOut in [[stage_in]], texture2d<float> work [[texture(0)]]) { return premul(work.read(uint2(in.position.xy))); }
+    fragment Rounded look_premul(VOut in [[stage_in]], texture2d<float> work [[texture(0)]]) { return premul(work.read(uint2(in.position.xy))); }
 
     // Half the size, softly, with the picture mirrored at its edges.
-    fragment float4 look_down(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) {
+    fragment Rounded look_down(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) {
       float2 px = 1.0 / float2(t.get_width(), t.get_height()), uv = (floor(in.position.xy) * 2.0 + 1.0) * px, d = 0.75 * px;
       return 0.25 * (t.sample(smpMirror, uv - d) + t.sample(smpMirror, uv + d) + t.sample(smpMirror, uv + float2(d.x, -d.y)) + t.sample(smpMirror, uv + float2(-d.x, d.y)));
     }
 
     // Mixes ready-made blurs, each twice as wide as the one before. p: how many, tilt (else round), centre x, y,
     // then for round: size, softness, roundness; for tilt: the band's direction x, y, half its width, where the blur is full; then size and width of each blur.
-    fragment float4 look_lens(VOut in [[stage_in]], constant At &at [[buffer(0)]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]], array<texture2d<float>, 6> soft [[texture(1)]]) {
+    fragment Rounded look_lens(VOut in [[stage_in]], constant At &at [[buffer(0)]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]], array<texture2d<float>, 6> soft [[texture(1)]]) {
       float4 c = work.read(uint2(in.position.xy));
       float2 centre = float2(p[2], p[3]);
       float t;
@@ -93,7 +93,7 @@ extension LookShaders {
     }
 
     // How much a block looks like skin, dark or light. p: how wide a range of hues counts.
-    fragment float4 look_skin(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> colors [[texture(0)]]) {
+    fragment Rounded look_skin(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> colors [[texture(0)]]) {
       float4 q = colors.read(uint2(in.position.xy));
       if (q.a <= 1e-6) return 0.0;
       float3 c = q.rgb / q.a;
@@ -137,7 +137,7 @@ extension LookShaders {
     }
 
     // p: pixels a side of a block, strength, glow of bright surroundings (for softening), how much only the middle tones get.
-    fragment float4 look_clarity(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]], texture2d<float> tones [[texture(1)]], texture2d<float> lines [[texture(2)]]) {
+    fragment Rounded look_clarity(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]], texture2d<float> tones [[texture(1)]], texture2d<float> lines [[texture(2)]]) {
       uint2 xy = uint2(in.position.xy);
       float4 c = work.read(xy);
       float3 q = lineAt(lines, in.position.xy, p[0]);
@@ -153,7 +153,7 @@ extension LookShaders {
     }
 
     // p: pixels a side of a block, strength.
-    fragment float4 look_smooth(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]], texture2d<float> lines [[texture(1)]]) {
+    fragment Rounded look_smooth(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]], texture2d<float> lines [[texture(1)]]) {
       float4 c = work.read(uint2(in.position.xy));
       float3 q = lineAt(lines, in.position.xy, p[0]);
       float k = p[1] * q.z, l = tone(c.rgb);
@@ -163,13 +163,13 @@ extension LookShaders {
     // ---- sharpening
 
     // Brightness as the eye sees it, times alpha, and alpha.
-    fragment float4 look_root(VOut in [[stage_in]], texture2d<float> work [[texture(0)]]) {
+    fragment Rounded look_root(VOut in [[stage_in]], texture2d<float> work [[texture(0)]]) {
       float4 c = work.read(uint2(in.position.xy));
       return float4(sqrt(max(luma(c.rgb), 0.0)) * c.a, c.a, 0.0, 1.0);
     }
 
     // p: strength, what a small preview makes up for, noise that is left alone.
-    fragment float4 look_sharpen(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]], texture2d<float> soft [[texture(1)]]) {
+    fragment Rounded look_sharpen(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]], texture2d<float> soft [[texture(1)]]) {
       uint2 xy = uint2(in.position.xy);
       float4 c = work.read(xy);
       float2 s = soft.read(xy).rg;

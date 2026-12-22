@@ -14,7 +14,7 @@ struct ShapeForm {
     /// - Parameter line: how thick its line is, for shapes that have to leave room for it.
     init(_ v: ParamValues, size: Vec2, line: Double) {
         let w = max(0, size.x), h = max(0, size.y), box = CGRect(x: 0, y: 0, width: w, height: h)
-        let round = max(0, v["round"]), n = Int(v["points"].rounded().clamped(3, 360)), inner = (v["inner"] / 100).clamped(0, 1)
+        let round = v.within("round", 0, 100_000, 0), n = Int(v.within("points", 3, 360, 5).rounded()), inner = v.within("inner", 0, 100, 45) / 100
         /// A point on the ellipse that fills the box, `out` times as far from its middle, `turn` of the way around from the top.
         func around(_ turn: Double, _ out: Double = 1) -> Vec2 {
             let a = (turn - 0.25) * 2 * .pi
@@ -166,7 +166,7 @@ struct ShapeForm {
     /// An arrow's line and its solid head. The head sits where the drawn part ends and is as large as the line is thick:
     /// open and rounded with round ends, solid and sharp with flat ones. While there is no room for all of it, the whole arrow is smaller.
     static func arrow(_ m: PathMeter, _ pen: PathMeter.Pen) -> (lines: [PathMeter.Stroke], head: CGPath?) {
-        let s = min(pen.from, pen.to).clamped(0, 1), e = max(pen.from, pen.to).clamped(0, 1), whole = s <= 0 && e >= 1
+        let s = min(pen.from, pen.to), e = max(pen.from, pen.to), whole = s <= 0 && e >= 1
         guard let shaft = m.contours.first?.pieces.first, pen.width > 0, e - s > 1e-9 else { return ([], nil) }
         // What runs out at the end comes in at the start, head first. A whole arrow keeps its head at the end, only its dashes move.
         let l = shaft.length, shift = whole ? 0 : pen.offset - pen.offset.rounded(.down), end = e + shift

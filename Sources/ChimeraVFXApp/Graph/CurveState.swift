@@ -19,8 +19,8 @@ final class CurveState {
     var parts: [KeyRef: Set<Int>] = [:]
     /// The scale follows what shows, until someone scrolls or zooms it by hand.
     var fitting = true
-    /// Draws every line in a range of its own, so small movements show next to large ones.
-    var normalized = Saved.bool("curvesNormalized", false) { didSet { Saved.set("curvesNormalized", normalized) } }
+    /// Draws every property in a range of its own, so small movements show next to large ones. Otherwise one scale counts for all.
+    var normalized = Saved.bool("curvesNormalized", true) { didSet { Saved.set("curvesNormalized", normalized) } }
     /// The panel with the eases.
     var showEases = Saved.bool("curvesEases", true) { didSet { Saved.set("curvesEases", showEases) } }
     /// The ease under the pointer: tried out in the viewer and drawn in the graph, without changing anything.
@@ -70,14 +70,16 @@ final class CurveState {
         return Array(out.prefix(CurveState.most))
     }
 
-    /// The property in front: the chosen one while it shows, else the one with selected keyframes, else the first.
+    /// The property in front: the chosen one while it shows, unless keyframes of others are selected and none of its own.
     var front: PropRef? {
-        let s = shown
-        if let a = active, s.contains(a) { return a }
-        return s.first { r in model.keys.contains { $0.prop == r } } ?? s.first
+        let s = shown, a = active.flatMap { s.contains($0) ? $0 : nil }
+        guard !model.keys.isEmpty else { return a ?? s.first }
+        let picked = Set(model.keys.map(\.prop))
+        if let a, picked.contains(a) { return a }
+        return s.first(where: picked.contains) ?? a ?? s.first
     }
 
-    func track(_ r: PropRef) -> Track? { model.comp.clip(r.clip).map { cache.track(r, $0) } }
+    func track(_ r: PropRef) -> CurveTrack? { model.comp.clip(r.clip).map { cache.track(r, $0) } }
 
     func locked(_ r: PropRef) -> Bool { model.comp.clip(r.clip).map { $0.locked || model.comp.lane($0.lane).locked } ?? true }
 
@@ -189,7 +191,7 @@ extension CurveState {
 
     func pasteEase() {
         guard let e = model.copiedEase else { model.say("Copy an ease first: from another move, or a cubic-bezier(…) from anywhere."); return }
-        model.setEase(e, moves)
+        model.setEase(e, moves, pasting: true)
     }
 
     /// F9 and its relatives: for the selected keyframes, or without any for both ends of the move under the playhead.

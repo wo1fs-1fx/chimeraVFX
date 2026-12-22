@@ -96,7 +96,7 @@
   VFX.tools = function () {
     return JSON.stringify(LS.listTools().map(function (d) {
       return {
-        type: d.type, name: d.name, group: d.group, about: d.description, stages: d.stages,
+        type: d.type, name: d.name, group: d.group, kind: d.kind, about: d.description, stages: d.stages,
         settings: d.params.map(function (s) {
           return { key: s.key, name: s.label, kind: s.type, min: s.min, max: s.max, def: s.default, options: s.type === 'lut' ? ownTables() : s.options && s.options.map(function (o) { return o.value; }), help: s.hint };
         })

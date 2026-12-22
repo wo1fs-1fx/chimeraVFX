@@ -18,6 +18,9 @@ enum PrintMetal {
     static float4 cellRead(texture2d<float> t, Cells g, int2 c) {
       return t.read(uint2(clamp(c, int2(0), min(g.count, int2(t.get_width(), t.get_height())) - 1)));
     }
+    // Rounding cells to whole pixels changes how many there are, but what happens to a row or column should stay in its place at every render
+    // size. So those are counted in their exact size: the first and the last whose middle lies in cell `t`, or a last before the first if none.
+    static int2 exactly(int t, float size, float exact) { return int2(ceil((float(t) + float2(0.0, 1.0)) * size / exact - 0.5)) - int2(0, 1); }
     // The picture averaged over a cell, so nothing flickers when it moves.
     static float4 cellColor(FX fx, Cells g, int2 t) {
       int2 n = clamp(int2(ceil(g.size * 0.5)), 1, 16); float2 at = float2(t + g.first) * g.size; float4 c = 0.0;

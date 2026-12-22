@@ -77,15 +77,14 @@ enum Ink {
 
     // MARK: Pictures
 
-    /// A picture `w` by `h` points large, drawn once. It comes out right side up in a flipped canvas.
-    static func picture(_ w: CGFloat, _ h: CGFloat, _ draw: (CGContext) -> Void) -> CGImage? {
+    /// A picture `w` by `h` points large, drawn once. It comes out right side up in a flipped canvas, or with `layer` as the contents of a layer.
+    static func picture(_ w: CGFloat, _ h: CGFloat, layer: Bool = false, _ draw: (CGContext) -> Void) -> CGImage? {
         let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         guard let c = CGContext(data: nil, width: max(1, Int((w * scale).rounded(.up))), height: max(1, Int((h * scale).rounded(.up))), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info) else { return nil }
         c.scaleBy(x: scale, y: scale)
         // Drawn unflipped, then shown in a flipped canvas, it would stand on its head: draw it on its head first.
-        c.translateBy(x: 0, y: h)
-        c.scaleBy(x: 1, y: -1)
+        if !layer { c.translateBy(x: 0, y: h); c.scaleBy(x: 1, y: -1) }
         let before = NSGraphicsContext.current
         NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
         draw(c)

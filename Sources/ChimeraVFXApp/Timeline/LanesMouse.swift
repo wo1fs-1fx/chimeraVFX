@@ -33,11 +33,11 @@ extension LanesView {
         show(.none)
         guard scene.project != nil else { return }
         switch model.timeline.tool {
-        case .hand: pane.start(PanPress(pane, p), e)
-        case .zoom: pane.start(ZoomPress(pane, p), e)
+        case .hand: pane.start(PanHold(pane, p), e)
+        case .zoom: pane.start(ZoomHold(pane, p), e)
         case .blade: pane.start(nil, e); cut(p)
         case .slip:
-            if let id = spot(at: p.p, [.option]).clip, let b = scene.blocks[id], !isLocked(b.clip) { pick(id, p.flags); pane.start(SlipPress(pane, p, id), e) } else { pane.start(MarqueePress(pane, p, inRows: false), e) }
+            if let id = spot(at: p.p, [.option]).clip, let b = scene.blocks[id], !isLocked(b.clip) { pick(id, p.flags); pane.start(SlipHold(pane, p, id), e) } else { pane.start(MarqueeHold(pane, p, inRows: false), e) }
         case .select:
             let s = spot(at: p.p, p.flags)
             if e.clickCount == 2, open(s) { pane.start(nil, e); return }
@@ -46,32 +46,33 @@ extension LanesView {
         cursor(p)
     }
 
-    private func press(_ s: Spot, _ p: Pointer) -> Press? {
+    private func press(_ s: Spot, _ p: Pointer) -> Hold? {
         switch s {
         case .clip(let id):
             let on = model.selection.contains(id)
             // Dragging one of several selected clips takes them all; only letting go without a drag selects just this one.
             if !on { pick(id, p.flags) } else if model.lead != id, !p.shift { model.select(model.selection, lead: id) }
             guard let b = scene.blocks[id], !isLocked(b.clip) else { return nil }
-            return MovePress(pane, p, model.selection, lead: id) { [weak self] in if on { self?.pick(id, p.flags) } }
+            return MoveHold(pane, p, model.selection, lead: id) { [weak self] in if on { self?.pick(id, p.flags) } }
         case .edge(let id, let start):
             guard let k = scene.blocks[id]?.clip else { return nil }
-            if p.option, p.shift { return StretchPress(pane, p, id, atStart: start) }
-            if p.option, let n = Timeline.neighbor(k, after: !start, in: scene.comp), !isLocked(n) { return RollPress(pane, p, start ? n : k, start ? k : n) }
-            return TrimPress(pane, p, id, atStart: start)
+            if !model.selection.contains(id) { pick(id, p.flags.subtracting([.option, .shift])) }
+            if p.option, p.shift { return StretchHold(pane, p, id, atStart: start) }
+            if p.option, let n = Timeline.neighbor(k, after: !start, in: scene.comp), !isLocked(n) { return RollHold(pane, p, start ? n : k, start ? k : n) }
+            return TrimHold(pane, p, id, atStart: start)
         case .transition(let t), .transitionEnd(let t, _):
             model.select(transition: t)
-            if case .transitionEnd(_, let start) = s { return TransitionPress(pane, p, t, atStart: start) }
+            if case .transitionEnd(_, let start) = s { return TransitionHold(pane, p, t, atStart: start) }
             return nil
-        case .volume(let id): return VolumePress(pane, p, id, key: nil)
-        case .volumeKey(let id, let t): return VolumePress(pane, p, id, key: t)
-        case .fade(let id, let start): return FadePress(pane, p, id, atStart: start)
+        case .volume(let id): return VolumeHold(pane, p, id, key: nil)
+        case .volumeKey(let id, let t): return VolumeHold(pane, p, id, key: t)
+        case .fade(let id, let start): return FadeHold(pane, p, id, atStart: start)
         case .key(let k):
             let on = model.keys.contains { $0.prop == k.prop && abs($0.t - k.t) < 1e-4 }
             if !on { pick(k, p.flags) }
-            return KeyPress(pane, p, k) { [weak self] in if on { self?.pick(k, p.flags) } }
-        case .row: return MarqueePress(pane, p, inRows: true)
-        case .none: return MarqueePress(pane, p, inRows: false)
+            return KeyHold(pane, p, k) { [weak self] in if on { self?.pick(k, p.flags) } }
+        case .row: return MarqueeHold(pane, p, inRows: true)
+        case .none: return MarqueeHold(pane, p, inRows: false)
         }
     }
 
@@ -241,9 +242,9 @@ extension LanesView {
 
     /// What the sign under the pointer says.
     private func badge(_ b: Block, _ r: CGRect, at p: CGPoint) -> String? {
-        let size = model.timeline.rows, bar = size == .small ? r.height : size.bar
-        guard p.y < r.minY + bar else { return nil }
-        return ClipPainter.badges(b, r, view: bounds).first { p.x >= $0.x - 2 && p.x <= $0.x + $0.width + 2 }?.badge.help
+        let bar = ClipPainter.bar(b, r, model.timeline.rows, model.timeline.perSecond)
+        guard p.y < bar.maxY else { return nil }
+        return ClipPainter.badges(b, bar, view: bounds).first { p.x >= $0.x - 2 && p.x <= $0.x + $0.width + 2 }?.badge.help
     }
 
     // MARK: The pointer's shape

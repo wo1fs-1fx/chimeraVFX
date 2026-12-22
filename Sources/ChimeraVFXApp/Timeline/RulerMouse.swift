@@ -43,12 +43,12 @@ extension RulerView {
             }
         }
         switch s {
-        case .marker(let id): pane.start(MarkerPress(pane, p, id), e)
-        case .beat(let id) where p.option: pane.start(MarkerPress(pane, p, id), e)
-        case .start: pane.start(RangePress(pane, p, .start), e)
-        case .end: pane.start(RangePress(pane, p, .end), e)
-        case .range: pane.start(RangePress(pane, p, .all), e)
-        default: pane.start(p.shift ? RangePress(pane, p, .new) : ScrubPress(pane, p), e)
+        case .marker(let id): pane.start(MarkerHold(pane, p, id), e)
+        case .beat(let id) where p.option: pane.start(MarkerHold(pane, p, id), e)
+        case .start: pane.start(RangeHold(pane, p, .start), e)
+        case .end: pane.start(RangeHold(pane, p, .end), e)
+        case .range: pane.start(RangeHold(pane, p, .all), e)
+        default: pane.start(p.shift ? RangeHold(pane, p, .new) : ScrubHold(pane, p), e)
         }
     }
     override func mouseDragged(with e: NSEvent) { pane.dragged(e) }
@@ -96,7 +96,7 @@ struct MarkerCard: View {
     let close: () -> Void
     @State private var name = ""
     @FocusState private var focused: Bool
-    static let size = CGSize(width: 268, height: 112)
+    static let size = CGSize(width: 292, height: 112)
 
     private var marker: Marker? { model.comp.markers.first { $0.id == id } }
     private func edit(_ words: String, _ f: @escaping (inout Marker) -> Void) {

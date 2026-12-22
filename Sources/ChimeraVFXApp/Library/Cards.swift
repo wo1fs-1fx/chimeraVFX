@@ -19,7 +19,7 @@ struct Card: Identifiable, Hashable {
 }
 
 /// Cards that belong together, with a title over them.
-struct Shelf: Identifiable, Hashable {
+struct CardShelf: Identifiable, Hashable {
     enum Shape { case cards, tiles, rows }
     let id: String
     let title: String
@@ -116,13 +116,13 @@ enum Catalog {
     }
 
     private static func card(_ l: Look, on shelf: String) -> Card {
-        Card(id: "\(shelf)/look:\(l.id)", item: .look(l.id), name: l.name, about: l.origin == .mine ? "A look of your own, made with ChimeraFX." : "A \(l.category.lowercased()) look from ChimeraFX.", symbol: "camera.filters")
+        Card(id: "\(shelf)/look:\(l.id)", item: .look(l.id), name: l.name, about: "", symbol: "camera.filters")
     }
 
     /// The shelves of a tab. The media tab puts the project's files in front of them.
-    static func shelves(_ tab: Tab) -> [Shelf] {
-        func shelf(_ id: String, _ title: String, _ symbol: String, _ items: [LibraryItem], _ shape: Shelf.Shape = .cards) -> Shelf? {
-            items.isEmpty ? nil : Shelf(id: id, title: title, symbol: symbol, shape: shape, cards: items.compactMap { card($0, on: id) })
+    static func shelves(_ tab: Tab) -> [CardShelf] {
+        func shelf(_ id: String, _ title: String, _ symbol: String, _ items: [LibraryItem], _ shape: CardShelf.Shape = .cards) -> CardShelf? {
+            items.isEmpty ? nil : CardShelf(id: id, title: title, symbol: symbol, shape: shape, cards: items.compactMap { card($0, on: id) })
         }
         let all = EffectRegistry.shared.all
         switch tab {
@@ -135,7 +135,7 @@ enum Catalog {
                 + EffectCategory.allCases.compactMap { c in shelf(c.rawValue, c.name, c.symbol, list.filter { $0.category == c }.map { .effect($0.id, preset: nil) }) }
         case .transitions:
             let list = all.filter { $0.kind == .transition }
-            var filed: Set<String> = [], out: [Shelf?] = []
+            var filed: Set<String> = [], out: [CardShelf?] = []
             for g in transitions {
                 let ids = g.ids.filter { id in list.contains { $0.id == id } }
                 filed.formUnion(ids)
@@ -148,13 +148,11 @@ enum Catalog {
         case .motion:
             return MotionPreset.Group.allCases.compactMap { g in shelf(g.rawValue, g.name, symbol(g), PresetRegistry.shared.motions.filter { $0.group == g }.map { .motion($0.id) }) }
         case .looks:
-            let looks = LookStore.shared.all
-            var names: [String] = [], out: [Shelf] = []
-            for l in looks where l.origin == .builtIn && !names.contains(l.category) { names.append(l.category) }
-            func add(_ id: String, _ title: String, _ symbol: String, _ list: [Look]) { if !list.isEmpty { out.append(Shelf(id: id, title: title, symbol: symbol, cards: list.map { card($0, on: id) })) } }
-            add("mine", "My Looks", "person.crop.circle", looks.filter { $0.origin == .mine })
-            for n in names { add("look." + n, n, "camera.filters", looks.filter { $0.origin == .builtIn && $0.category == n }) }
-            return out
+            let all = LookStore.shared.categories, own = all.filter { $0.looks.contains { $0.origin == .mine } }
+            return (own + all.filter { g in !own.contains { $0.name == g.name } }).map { g in
+                let id = Catalog.shelf(of: g.looks[0])
+                return CardShelf(id: id, title: g.name, symbol: g.looks[0].origin == .mine ? "person.crop.circle" : symbol(look: g.name), cards: g.looks.map { card($0, on: id) })
+            }
         }
     }
 
@@ -207,9 +205,16 @@ enum Catalog {
         Group(id: "space", name: "3D", symbol: "cube", ids: ["cube", "flip", "doors", "pageCurl", "fold", "swing", "glassShatter", "boxes", "mosaicFlip"]),
         Group(id: "light", name: "Light", symbol: "sun.max", ids: ["flashCut", "filmBurnCut", "lightLeakCut", "lensFlareCut"]),
         Group(id: "paper", name: "Paper & Ink", symbol: "doc.plaintext", ids: ["inkBleed", "paintSwipe", "burnThrough", "tornReveal", "halftoneCut", "ditherCut"]),
+        Group(id: "warps", name: "Warps", symbol: "tornado", ids: ["morphFlow", "ripplePool", "swirl", "kaleidoCut", "warpSpeed", "heatWave", "beatPunch"]),
         Group(id: "screens", name: "Screens & Glitch", symbol: "tv", ids: ["pixelMelt", "glitchCut", "rgbSwipe", "tapeRoll", "tubeOff", "staticBurst", "filmRoll"]),
+        Group(id: "y2k", name: EffectCategory.y2k.name, symbol: EffectCategory.y2k.symbol, ids: ["starWipe", "heartWipe", "chromeSweep", "bubblePop", "slideshowSpin", "windowOpen", "matrixDissolve"]),
     ]
 
+    /// The shelf a look stands on.
+    static func shelf(of l: Look) -> String { "look." + l.category }
+    static func symbol(look category: String) -> String {
+        ["Clean": "sun.max", "Warm": "flame", "Cool": "snowflake", "Film": "film", "Night": "moon", "Vintage": "camera", "Black & White": "circle.lefthalf.filled", "Bold": "bolt", "Dreamy": "cloud", "2000s": "opticaldisc"][category] ?? "camera.filters"
+    }
     static func symbol(_ g: MotionPreset.Group) -> String {
         switch g {
         case .enter: return "arrow.right.to.line"

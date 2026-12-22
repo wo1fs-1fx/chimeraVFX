@@ -39,7 +39,7 @@ extension PrintEffects {
             EffectPreset("Newspaper Dots", ["pattern": "dots", "size": 2, "palette": "two", "dark": "#231F20", "light": "#EDE6D6"]),
         ],
         passes: [.blur(scale: 0.25) { _ in 110 }, .run("shrink"), .run("pick", times: { ["diffused", "crisp"].contains($0.text("pattern")) ? 64 : 1 }), .run("show")],
-        assets: [.blueNoise], animated: true,
+        assets: [.blueNoise], animated: true, still: { $0["boil"] == 0 },
         shader: PrintMetal.cells + PrintMetal.shapes + PrintMetal.diffusion + """
 
         // Built-in palettes from dark to light, one after the other, and where each starts and how many colors it has.

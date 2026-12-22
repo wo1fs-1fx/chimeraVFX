@@ -251,6 +251,7 @@ enum MainMenu {
             ActionItem("Handles on the Picture", "h", .shift, on: { m.viewer.handles }) { m.viewer.handles.toggle() },
             ActionItem("Safe Areas", "'", on: { m.viewer.guides }) { m.viewer.guides.toggle() },
             ActionItem("Grid", "'", [.command, .option], on: { m.viewer.grid }) { m.viewer.grid.toggle() },
+            ActionItem("Checkerboard", on: { m.viewer.checker }) { m.viewer.checker.toggle() },
             ActionItem("Picture Only", "f", [.command, .shift], on: { m.viewer.fullScreen }) { m.viewer.fullScreen.toggle() },
             line,
             system("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),

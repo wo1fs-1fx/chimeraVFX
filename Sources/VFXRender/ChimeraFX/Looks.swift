@@ -23,8 +23,10 @@ public final class LookStore: @unchecked Sendable {
     public let folder: URL
     /// A folder for each program that has ChimeraFX in it.
     private let hosts: URL
-    /// Deleted files go to the Trash. Tests turn that off.
-    var trash = true
+    /// Deleted files go to the Trash. Not in tests, which have a home of their own.
+    var trash = ProcessInfo.processInfo.environment["CHIMERAVFX_HOME"] == nil
+    /// How long, in seconds, the folders are not looked at again. Tests don't wait.
+    var rest = 1.0
 
     private enum Source {
         case app
@@ -111,7 +113,9 @@ public final class LookStore: @unchecked Sendable {
             try Data(look.json.utf8).write(to: file, options: .atomic)
         } catch { throw CommandError("The look could not be saved in \(folder.path): \(error.localizedDescription)") }
         forget()
-        guard let kept = current().first(where: { if case .file(let u) = $0.source { return u.path == file.path }; return false }) else { throw CommandError("The look was saved but can't be read back from \(file.path).") }
+        // The folder may be reached through a link; the list has its real place.
+        let place = file.resolvingSymlinksInPath().path
+        guard let kept = current().first(where: { if case .file(let u) = $0.source { return u.resolvingSymlinksInPath().path == place }; return false }) else { throw CommandError("The look was saved but can't be read back from \(file.path).") }
         return kept.look
     }
 
@@ -121,6 +125,22 @@ public final class LookStore: @unchecked Sendable {
         let c = LookStore.read(File(url: file, stamp: "", program: nil))
         if let p = c.problem { throw CommandError(p) }
         return try c.looks.map { try save($0.look.json, name: $0.look.name) }
+    }
+
+    /// The file a look is in, when it lies in the Looks folder.
+    public func file(_ id: String) -> URL? {
+        switch current().first(where: { $0.look.id == id })?.source {
+        case .file(let u), .pack(let u): return u
+        default: return nil
+        }
+    }
+
+    /// Whether `delete` works for a look: it is one of the user's own, and not one that belongs to another program.
+    public func canDelete(_ id: String) -> Bool {
+        switch current().first(where: { $0.look.id == id })?.source {
+        case .file, .studio: return true
+        default: return false
+        }
     }
 
     /// Deletes one of the user's looks. Built-in ones, and those that belong to other programs, stay.
@@ -156,11 +176,11 @@ public final class LookStore: @unchecked Sendable {
 
     private func forget() { lock.lock(); stamp = nil; lock.unlock() }
 
-    /// What there is now. Folders are looked at once a second at most, and files are read again only when they changed.
+    /// What there is now. Files are read again only when they changed.
     private func current() -> [Entry] {
         lock.lock(); defer { lock.unlock() }
         let now = ProcessInfo.processInfo.systemUptime
-        if stamp != nil, now - seen < 1 { return entries }
+        if stamp != nil, now - seen < rest { return entries }
         seen = now
         let files = mine() + programs(), stamps = files.map { $0.url.path + $0.stamp }
         if stamps == stamp { return entries }

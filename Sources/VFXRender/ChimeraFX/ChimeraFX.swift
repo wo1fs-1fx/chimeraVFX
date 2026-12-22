@@ -59,14 +59,28 @@ public enum ChimeraFX {
 
     // MARK: Drawing
 
+    /// The look in an effect's setting, which can also be the name of one.
+    private static func text(_ wanted: String) throws -> String {
+        wanted.drop(while: \.isWhitespace).hasPrefix("{") ? wanted : try LookStore.shared.get(wanted).json
+    }
+
+    /// Gets the looks in a project ready in the background, so that playback never waits for one. For when a project was opened or
+    /// changed; what is ready already costs nothing.
+    public static func prepare(_ project: Project) {
+        let effects = project.comps.flatMap(\.clips).flatMap(\.effects).filter { $0.type == effect && $0.enabled }
+        let looks = Set(effects.compactMap { $0.params["look"]?.value.text }).filter { !$0.allSatisfy(\.isWhitespace) }
+        guard !looks.isEmpty else { return }
+        DispatchQueue.global(qos: .utility).async { for l in looks.prefix(LookPlan.most * 3 / 4) { _ = try? LookPlan.of(text(l)) } }
+    }
+
     /// A clip's picture with its look on it.
     private static func draw(_ call: CustomCall) throws -> Picture {
         let ctx = call.ctx
         let amount = (call.values["strength"] / 100).clamped(0, 1) * (call.values["mix"] / 100).clamped(0, 1)
-        let wanted = call.values.text("look").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard amount > 0, !wanted.isEmpty else { return call.input }
+        let wanted = call.values.text("look")
+        guard amount > 0, !wanted.allSatisfy(\.isWhitespace) else { return call.input }
         do {
-            let plan = try LookPlan.of(wanted.hasPrefix("{") ? wanted : LookStore.shared.get(wanted).json, size: ctx.draft ? LookPlan.small : LookPlan.full)
+            let look = try text(wanted), plan = ctx.draft ? try LookPlan.quick(look) : try LookPlan.of(look)
             let painter = LookPainter(ctx, call.input, frame: call.comp.rate.frame(at: max(0, call.t)))
             let out = painter.paint(plan, amount: amount, mask: ctx.coverage(of: call))
             if !painter.missing.isEmpty { ctx.problems[call.effect.id] = "ChimeraFX Look: this version can't draw \(painter.missing.sorted().joined(separator: ", ")) yet, so “\(plan.name)” is shown without it." }

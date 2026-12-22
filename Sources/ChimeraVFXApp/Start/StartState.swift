@@ -70,6 +70,7 @@ final class StartState {
     /// Called once there is a window.
     func begin() {
         guard let m = model else { return }
+        FrameMemory.apply()
         posters.follow(m)
         watcher = Watcher { [weak self] in
             guard let self, let m = self.model else { return }

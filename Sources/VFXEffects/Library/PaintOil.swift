@@ -34,7 +34,7 @@ extension PaintEffects {
             .run("strokes"),
             .run("light"),
         ],
-        animated: true,
+        animated: true, still: { $0["boil"] == 0 },
         shader: PaintKit.flow + PaintKit.calm + PaintKit.strokes + PaintKit.relief + """
         float4 tensor(FX fx, P p) { return tensorAt(fx, fx.uv, 1.5); }
         float4 field(FX fx, P p) {
