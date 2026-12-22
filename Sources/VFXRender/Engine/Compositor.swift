@@ -105,7 +105,7 @@ extension FrameContext {
 
     /// Transitions that run at a time, in the order they began.
     private func running(_ comp: Comp, at time: Double) -> [TransitionWindow] {
-        Timeline.transitions(comp).filter { $0.contains(time) }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+        Timeline.transitions(comp, near: time).filter { $0.contains(time) }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
     }
 
     /// Transitions that share clips, one after the other: each works on what the one before made of the clip they share.
@@ -192,7 +192,7 @@ extension FrameContext {
         // Effects can ask how long the clip is without moving by themselves.
         if !effects.isEmpty { h.combine(clip.duration); h.combine(comp.fps) }
         for (fx, def, v) in effects {
-            h.combine(fx.id); h.combine(def.id); h.combine(def.version); h.combine(v)
+            h.combine(fx.id); h.combine(fx.ahead); h.combine(fx.seed); h.combine(def.id); h.combine(def.version); h.combine(v)
             if let k = fx.mask, let m = clip.masks.first(where: { $0.id == k }) { h.combine(m.enabled); h.combine(m.shape); h.combine(m.mode); h.combine(m.inverted); h.combine(e.values(m, clip: clip, at: t)) }
             for p in def.params where p.kind == .lut { h.combine(engine.luts.mark(v.text(p.id))) }
             if def.moves(v) { moves = true; hears = hears || def.hears }

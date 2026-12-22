@@ -257,7 +257,7 @@ extension LanesView {
     private func badge(_ b: Block, _ r: CGRect, at p: CGPoint) -> String? {
         let bar = ClipPainter.bar(b, r, pane.sight.rows, pane.sight.perSecond)
         guard p.y < bar.maxY else { return nil }
-        return ClipPainter.badges(b, bar, view: bounds).first { p.x >= $0.x - 2 && p.x <= $0.x + $0.width + 2 }?.badge.help
+        return ClipPainter.badges(b, bar, on: scene.comp.lane(b.clip.lane), view: bounds).first { p.x >= $0.x - 2 && p.x <= $0.x + $0.width + 2 }?.badge.help
     }
 
     // MARK: The pointer's shape

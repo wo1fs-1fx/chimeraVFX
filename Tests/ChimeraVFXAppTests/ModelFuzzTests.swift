@@ -8,10 +8,11 @@ import VFXCore
 /// the beginning and redo to the end, nothing that is selected or opened is gone, and the project stays sound.
 @MainActor @Suite(.serialized)
 struct ModelFuzzTests {
-    /// RV_FUZZ=100 looks a hundred times as long.
-    nonisolated static let more = Int(ProcessInfo.processInfo.environment["RV_FUZZ"] ?? "") ?? 1
+    /// RV_FUZZ=100 looks a hundred times as long, RV_SEED=678 only at that one.
+    nonisolated static let more = env("RV_FUZZ") ?? 1, seeds = env("RV_SEED").map { [$0] } ?? Array(0..<(20 * more))
+    private nonisolated static func env(_ n: String) -> Int? { ProcessInfo.processInfo.environment[n].flatMap { Int($0) } }
 
-    @Test(arguments: 0..<(20 * more)) func anythingInAnyOrder(_ seed: Int) throws {
+    @Test(arguments: seeds) func anythingInAnyOrder(_ seed: Int) throws {
         var d = Chance(seed)
         let m = try ModelBench.open("Fuzz", fps: d.one(of: [30.0, 25, 23.976, 29.97, 60, 12])!) { Self.fill(&$0, &d) }
         let first = m.project!
@@ -224,12 +225,14 @@ struct ModelFuzzTests {
         return out
     }
 
-    /// Locked clips that aren't what they were. (They can go along when others close up, and what they followed can go.)
+    /// Locked clips that aren't what they were. (They can go along when others close up, what they followed can go, and they are cut along with
+    /// what they show through: that can't be seen.)
     private static func unlocked(_ a: Project, _ b: Project) -> [String] {
         let now = Dictionary(b.comps.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { x, _ in x })
         return a.comps.flatMap { c in c.clips.filter { $0.locked || c.lane($0.lane).locked } }.compactMap { k in
             guard var n = now[k.id] else { return "\(k.id) was locked and is gone" }
             n.start = k.start; n.lane = k.lane; n.parent = k.parent; n.matte = k.matte
+            if let m = k.matte?.clip, let old = a.comps.lazy.compactMap({ $0.clip(m) }).first, now[m]?.duration != old.duration { return nil }
             return n == k ? nil : "\(k.id) was locked and has changed"
         }
     }

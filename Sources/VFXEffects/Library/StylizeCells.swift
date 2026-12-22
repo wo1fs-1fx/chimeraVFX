@@ -23,7 +23,7 @@ extension StylizeEffects {
         ],
         passes: [
             .run("turns", scale: 0.5), .blur(scale: 0.25) { $0["size"] * 1.8 + 6 }, .blur(scale: 0.25, input: 0) { $0["size"] * 8 + 60 },
-            .run("anchors", scale: 0.25), .run("lay", scale: 0.25, times: { _ in 18 }), .run("settle", scale: 0.25, times: { _ in 3 }), .blur(scale: 0.5, input: -1) { $0["size"] * 0.4 }, .run("tiles"),
+            .run("anchors", scale: 0.25), .run("lay", scale: 0.25, times: { _ in 18 }), .run("settle", scale: 0.25, times: { _ in 9 }), .blur(scale: 0.5, input: -1) { $0["size"] * 0.4 }, .run("tiles"),
         ],
         showcase: ["size": 46],
         shader: PaintKit.flow + grid + """
@@ -81,35 +81,41 @@ extension StylizeEffects {
           for (int i = 0; i < 2; i++) { float2 c = g.at; g = gridAt(fx, t, texelOf(fx, t, c)); g.at = nearest(g, c, s); }
           return g;
         }
-        // Where the grids of neighbors don't fit together there can be two tiles nearly on top of each other. One of them is kept, everywhere the same.
+        // From here on every spot only keeps the middle and the turn of one tile. Where the grids of neighbors don't fit together there are several nearly on top of
+        // each other: those agree on the one with the highest rank. In the last rounds each spot takes the nearest of the tiles that are left.
+        static float rank(Grid g, float s) { return vnoise(g.at / s * 3.1 + 17.0) + 0.1 * dot(g.at / s, float2(0.37, 1.0)) + 0.4 * dot(g.d, float2(0.6, 0.8)); }
+        static Grid kept(FX fx, texture2d<float> t, float2 x) { return gridAt(fx, t, texelOf(fx, t, x)); }
+        static bool nearer(Grid h, Grid g, float2 x, float s) { return distance(h.at, g.at) < 0.3 * s ? rank(h, s) > rank(g, s) : distance(h.at, x) < distance(g.at, x); }
         float4 settle(FX fx, P p) {
-          float s = size_(p); Grid g = tileAt(fx, fx.prevT, fx.pos, s); float2 first = g.at;
+          float s = size_(p); if (fx.iter == 0) { Grid g = tileAt(fx, fx.prevT, fx.pos, s); return float4(g.at - fx.pos, g.d); }
+          Grid own = kept(fx, fx.prevT, fx.pos), g = own; bool last = fx.iter > 5;
           for (int i = 0; i < 24; i++) {
-            Grid h = tileAt(fx, fx.prevT, first + turn(g.d, float(i) * PI * 0.25) * (0.16 + 0.15 * float(i / 8)) * s, s);
-            if (length(h.at - first) < 0.7 * s && dot(h.at - g.at, float2(0.37, 1.0)) > 0.02 * s) g = h;
+            Grid h = kept(fx, fx.prevT, (last ? fx.pos : own.at) + turn(own.d, (float(i) + 0.5 * float(i / 8)) * PI * 0.25) * (0.28 + 0.27 * float(i / 8)) * s);
+            if (last ? nearer(h, g, fx.pos, s) : distance(h.at, own.at) < 0.52 * s && rank(h, s) > rank(g, s)) g = h;
           }
           return float4(g.at - fx.pos, g.d);
         }
         // How deep inside a tile x is, in tiles: x from its nearest side, y from the next one, zw the way to the nearest side.
-        // The sides are its own four, or the middle between it and a neighbor that came too close.
-        static float4 depth(FX fx, Grid g, float2 x, float s) {
+        // The sides are its own four, or the middle between it and a neighbor that came too close; near: what else was found around here.
+        static float4 depth(FX fx, Grid g, float2 x, float s, float2 near[5]) {
           float2 o = x - g.at, l = float2(dot(o, g.d), dot(o, side(g.d))) / s, q = 0.5 - abs(l), out = q.x < q.y ? g.d * sign(l.x) : side(g.d) * sign(l.y); float a = min(q.x, q.y), b = max(q.x, q.y);
-          for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-            if (i == 0 && j == 0) continue;
-            float2 to = tileAt(fx, fx.passT[5], g.at + s * (g.d * float(i) + side(g.d) * float(j)), s).at - g.at; float far = length(to);
-            if (far < 0.7 * s || far > 1.3 * s) continue;
+          // Where it expects neighbors, closer in between, and what was found around here.
+          for (int i = 0; i < 21; i++) {
+            float r = i < 8 ? (i % 2 == 0 ? 1.0 : 1.414) : 0.62; float2 to = (i < 16 ? kept(fx, fx.passT[5], g.at + turn(g.d, (float(i) + (i < 8 ? 0.0 : 0.5)) * PI * 0.25) * r * s).at : near[i - 16]) - g.at; float far = length(to);
+            if (far < 0.35 * s || far > 1.3 * s) continue;
             float e = (0.5 * far - dot(o, to / far)) / s;
             if (e < a) { b = a; a = e; out = to / far; } else b = min(b, e);
           }
           return float4(a, b, out);
         }
         float4 tiles(FX fx, P p) {
-          float s = size_(p); Grid g = tileAt(fx, fx.passT[5], fx.pos, s); float4 in = depth(fx, g, fx.pos, s);
-          if (in.x < p.grout * 0.5) {
-            // In the grout, or in a neighbor that the grid here knows nothing about.
-            Grid h = tileAt(fx, fx.passT[5], fx.pos + normalize(fx.pos - g.at + 1e-3) * 0.4 * s, s); float4 other = depth(fx, h, fx.pos, s);
-            if (other.x > in.x) { g = h; in = other; }
+          // Close to an edge the grids of both sides are asked, and the tile whose middle is nearer is the one: edges are straight then, wherever grids meet.
+          float s = size_(p), beside = max(0.3 * s, 6.0 * fx.px); Grid g = kept(fx, fx.passT[5], fx.pos); float2 near[5]; near[4] = g.at; float2 first = g.d;
+          for (int i = 0; i < 4; i++) {
+            Grid h = kept(fx, fx.passT[5], fx.pos + turn(first, (float(i) + 0.5) * PI * 0.5) * beside * 1.2); near[i] = h.at;
+            if (nearer(h, g, fx.pos, s)) g = h;
           }
+          float4 in = depth(fx, g, fx.pos, s, near);
           float2 o = fx.pos - g.at, l = float2(dot(o, g.d), dot(o, side(g.d))) / s, out = in.zw;
           // Random numbers from the place of the tile, which hardly differs between its pixels, and not much between a small picture and a large one.
           float2 c = g.at / s * 1.2 + 40.0; float3 rnd = float3(vnoise(c), vnoise(c + 31.7), vnoise(c + 77.1)) - 0.5;

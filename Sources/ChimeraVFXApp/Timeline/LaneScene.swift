@@ -63,7 +63,7 @@ final class Block {
         if k.hasTimeCurve { b.append(.symbol("timelapse", "Time remap: its speed is keyframed")) } else if abs(k.speed - 1) > 1e-4, k.kind.hasSourceTime {
             b.append(.text("\(Int((k.speed * 100).rounded())) %", "Plays at \(Calc.text(k.speed * 100)) % speed"))
         }
-        if k.reversed, !k.hasTimeCurve { b.append(.symbol("backward.fill", "Plays backwards")) }
+        if k.playsBackwards { b.append(.symbol("backward.fill", "Plays backwards")) }
         let on = k.effects.filter(\.enabled).count
         if !k.effects.isEmpty { b.append(.text("fx\u{2009}\(k.effects.count)", on == k.effects.count ? "\(on) effect\(on == 1 ? "" : "s")" : "\(k.effects.count) effects, \(on) switched on")) }
         if !k.masks.isEmpty { b.append(.symbol("circle.dashed", "\(k.masks.count) mask\(k.masks.count == 1 ? "" : "s")")) }
@@ -204,6 +204,7 @@ final class LaneScene {
         let c = next ?? m.comp, same = project?.id == p?.id && comp.id == c.id, soft = soft && same
         // What was just put in, and is selected now, comes into view.
         let new = soft ? c.clips.filter { blocks[$0.id] == nil && m.selection.contains($0.id) }.min { abs($0.lane) < abs($1.lane) } : nil
+        let mark = soft ? c.markers.first { $0.id == m.marker }.flatMap { k in comp.markers.contains { $0.id == k.id } ? nil : k } : nil
         var fresh: [ID: Block] = [:], rows: [Int: [Block]] = [:], moved: [ID: Glide] = [:]
         fresh.reserveCapacity(c.clips.count)
         let now = CACurrentMediaTime()
@@ -240,6 +241,7 @@ final class LaneScene {
         }
         beats = c.markers.filter { $0.kind == .beat }.map(\.t).sorted()
         if let k = new, s.x(k.end) < 0 || s.x(k.start) > s.width { m.timeline.reveal(k.start, margin: 60) }
+        if let k = mark, s.x(k.t) < 0 || s.x(k.t) > s.width { m.timeline.reveal(k.t, margin: 60) }
         return arrange(s, room: room, soft: soft, fresh: !same, seeing: new?.lane)
     }
 

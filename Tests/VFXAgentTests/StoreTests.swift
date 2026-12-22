@@ -78,6 +78,24 @@ import VFXCore
         #expect(try Data(contentsOf: s.file("half")) == half)
     }
 
+    /// 0/0 somewhere must not keep all the rest from being saved.
+    @Test func numbersThatArentAnyCanBeSaved() throws {
+        for x in [Double.nan, .infinity, -.infinity] {
+            let s = store()
+            var p = project("a"), k = Clip(id: "c1", kind: .video, name: "Take", start: 0, duration: 2)
+            p.media = [MediaItem(id: "m1", name: "Take", kind: .video, path: "/a.mov", duration: x, fps: x)]
+            p.media[0].bpm = x; p.media[0].beats = [x, 1]
+            k.media = "m1"; k.speed = x; k.sourceIn = x
+            k.transitionIn = Transition(type: "crossfade", duration: x)
+            k.props = ["opacity": Prop(.number(x), keys: [Keyframe(0, .number(x)), Keyframe(1, 2)]), "position": Prop(.point(Vec2(x, 1)))]
+            p.comps[0].clips = [k]
+            p.comps[0].shutter = x; p.comps[0].fps = x
+            try s.create(p)
+            let q = try s.load("a"), c = q.mainComp
+            #expect(c.clips.map(\.name) == ["Take"] && c.rate.value == 30 && q.media[0].duration == 0 && c.clips[0].prop("opacity").keys.count == 2)
+        }
+    }
+
     @Test func aNewerFormatIsRefusedPolitely() throws {
         let s = store()
         try s.create(project("a", "Future"))

@@ -12,7 +12,12 @@ public struct SourceFrame: @unchecked Sendable {
         /// 8- or 10-bit YCbCr in two planes.
         case yuv(luma: MTLTexture, chroma: MTLTexture)
     }
-    public enum Transfer: Int, Sendable { case sdr, hlg, pq }
+    public enum Transfer: Int, Sendable {
+        case sdr, hlg, pq
+        /// Recordings of the screen.
+        case srgb
+        public var isHDR: Bool { self == .hlg || self == .pq }
+    }
     public enum Primaries: Int, Sendable { case bt709, p3, bt2020 }
     public enum Matrix: Sendable { case bt601, bt709, bt2020 }
 

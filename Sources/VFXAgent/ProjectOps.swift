@@ -33,7 +33,7 @@ enum Format {
         case "219", "cinema", "cinemascope", "ultrawide": return (2560, 1080)
         default:
             guard let n = Read.numbers(.string(s)), n.count == 2, n[0].value >= 16, n[1].value >= 16 else { return nil }
-            return (Int(n[0].value), Int(n[1].value))
+            return (n[0].value.whole, n[1].value.whole)
         }
     }
 
@@ -45,10 +45,10 @@ enum Format {
             out = f
         }
         let w = try call.number("width"), h = try call.number("height")
-        if w == nil && h == nil { return call.has("format") ? out : nil }
+        if w == nil && h == nil && !call.has("format") { return nil }
         let was = out ?? (1920, 1080)
-        var r = (w: Int(w ?? Double(was.w)), h: Int(h ?? Double(was.h)))
-        guard (16...8192).contains(r.w), (16...8192).contains(r.h) else { throw CommandError("The frame can be 16 to 8192 pixels wide and high, not \(r.w)×\(r.h).") }
+        var r = (w: w?.whole ?? was.w, h: h?.whole ?? was.h)
+        guard Comp.sides.contains(r.w), Comp.sides.contains(r.h) else { throw CommandError("The frame can be 16 to 8192 pixels wide and high, not \(r.w)×\(r.h).") }
         // Video files need even sizes.
         if r.w % 2 + r.h % 2 > 0 { r = (r.w + r.w % 2, r.h + r.h % 2); call.warn("Video needs an even width and height, so the frame is \(r.w)×\(r.h).") }
         return r
