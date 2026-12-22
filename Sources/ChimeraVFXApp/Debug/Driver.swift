@@ -459,7 +459,8 @@ enum Driver {
             if name.count == 1 { v.insertText(f.contains(.shift) ? name.uppercased() : name, replacementRange: v.selectedRange()); return }
         }
         for t in [NSEvent.EventType.keyDown, .keyUp] {
-            guard let e = event(t, c, code, f) else { continue }
+            // With the place of the letter on the keyboard: without it the system's own menu items take a plain F for the globe key and F, full screen.
+            guard let e = event(t, c, letters[c] ?? code, f) else { continue }
             // As in the real app: the views of the window are asked first, then the menus.
             if t == .keyDown, !f.intersection([.command, .control]).isEmpty || code == 101, front.performKeyEquivalent(with: e) || NSApp.mainMenu?.performKeyEquivalent(with: pressed(name, f) ?? e) ?? false { return }
             NSApp.postEvent(e, atStart: false)
