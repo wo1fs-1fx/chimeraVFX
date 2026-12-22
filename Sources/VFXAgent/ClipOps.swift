@@ -91,7 +91,7 @@ extension Op {
             Adding.timed(&given, &rest)
         }, run: Adding.solid),
         Op("add_adjustment", .clips, .changes, "Puts an adjustment clip on top: its effects change everything below it", [
-            .effect, .at, .duration, .end, .lane, .comp,
+            .effect, Arg("look", .value, "One grade over everything: a look, as in apply_look", aliases: ["grade", "lut"]), .at, .duration, .end, .lane, .comp,
         ], aliases: ["add_adjustment_layer", "adjustment_layer", "adjustment"], order: ["effect"], example: ["effect": "filmGrain"], reading: Adding.timed, run: Adding.adjustment),
         Op("add_generator", .clips, .changes, "Puts a moving picture on the timeline that needs no file: gradient, clouds, aurora, starfield, synthHorizon, neonTunnel, confetti, audioBars, countdown… (list_effects, kind generator)", [
             .need("generator", .text, "Which one, like \"aurora\"", aliases: ["type", "effect", "name", "kind"]),
@@ -508,11 +508,14 @@ public enum Adding {
             k = p.edit(c.id) { Timeline.place(k, .free, in: &$0) } ?? k
             // Settings are for the effect that comes with it.
             let own = more.filter { k.spec($0.name) != nil || ["name", "blend", "opacity"].contains(Easing.key($0.name)) }, rest = more.filter { m in !own.contains { $0.name == m.name } }
-            let list = try Effects.wanted(call), names = list.map(\.name)
+            // A look is an effect that is known by its own name, also when it is asked for as one.
+            var graded: String?
+            func look(_ j: JSON) throws -> Effects.Wanted { let l = try Effects.look(named: j, call); graded = l.name; return Effects.Wanted(name: ChimeraFX.effect, settings: ["look": .string(l.json)]) }
+            let list = try (call["look"].map { [try look($0)] } ?? []) + Effects.wanted(call).map { w in Words.known(w.name, [.filter, .audio]) == nil && Words.look(w.name) != nil ? try look(.string(w.name)) : w }, names = list.map(\.name)
             for (i, w) in list.enumerated() { try Effects.add(w.name, i == 0 ? w.settings.merging(rest.map { ($0.name, $0.value) }) { a, _ in a } : w.settings, preset: w.preset, to: k.id, c.id, call, in: &p) }
             if names.isEmpty { call.warn("An adjustment clip does nothing until it has an effect: add_effect or apply_look on \(k.id).") }
             if !own.isEmpty || (names.isEmpty && !rest.isEmpty) { try Setter(call: call, comp: c.id).apply(names.isEmpty ? more : own, to: [k.id], lenient: true, in: &p) }
-            if !names.isEmpty { Edits.change(k.id, c.id, in: &p) { x in if x.name == "Adjustment", let e = x.effects.first { x.name = EffectRegistry.shared[e.type]?.name ?? x.name } } }
+            if !names.isEmpty { Edits.change(k.id, c.id, in: &p) { x in if x.name == "Adjustment", let e = x.effects.first { x.name = graded ?? EffectRegistry.shared[e.type]?.name ?? x.name } } }
             return ((k.id, c.id, p), "Add an adjustment clip")
         }
         return report([id], call, comp, new, extra: ["effect": .str(new.comp(comp)?.clip(id)?.effects.last?.id)])
@@ -599,7 +602,7 @@ public enum Adding {
             let set = Setter(call: call, comp: f.comp.id), small = p
             try set.apply(place.filter { $0.name == "scale" }, to: ids, in: &p)
             if let c = small.comp(f.comp.id), case let parts = ids.compactMap({ c.clip($0) }), let b = Titles.box(parts, small, c) {
-                let most = min(c.size.x / max(1, b.max.x - b.min.x), c.size.y / max(1, b.max.y - b.min.y)), now = p.comp(c.id)
+                let most = Titles.room(b, c), now = p.comp(c.id)
                 let grown = parts.map { k in (now?.clip(k.id)?.prop("scale").value.point.x ?? 0) / max(1e-6, k.prop("scale").value.point.x) }.max() ?? 1
                 if most >= 1, grown > most {
                     p = small

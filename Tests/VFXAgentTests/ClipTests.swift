@@ -39,6 +39,15 @@ import VFXCore
         #expect(try b.clip("c2").sourceIn == 2)
     }
 
+    /// Where in its file a clip starts is worth a word when it isn't the beginning.
+    @Test func anOutlineSaysWhereInTheFile() throws {
+        let b = try Bench.trip(), file = Material.beach.path
+        b.ok(["op": "add_clip", "media": .string(file), "in": 1, "out": 3])
+        b.ok(["op": "add_clip", "media": .string(file), "duration": 1])
+        let lines = b.ok(["op": "read_project"]).message.split(separator: "\n")
+        #expect(lines.contains { $0.contains("c2") && $0.contains("from 0:01.00 of its file") } && !lines.contains { $0.contains("c3 ") && $0.contains("of its file") }, "\(lines)")
+    }
+
     @Test func addingSaysWhatIsWrong() throws {
         let b = try Bench.trip(), file = Material.beach.path
         b.no(["op": "add_clip"], "media")
@@ -97,6 +106,11 @@ import VFXCore
         #expect(shape.kind == .shape && shape.props["shapeSize"]?.value == .point(Vec2(120, 120)) && shape.props["fill"]?.value.color == RGBA("red"))
         b.no(["op": "add_shape", "shape": "blob"], "blob")
         #expect(try b.clip(b.ok(["op": "add_adjustment", "effect": "vhs"]).clip).effects.first?.type == "vhs")
+        // One grade over everything is one call, also when a look is asked for like an effect.
+        for call: JSON in [["op": "add_adjustment", "look": "Teal Punch", "strength": 70], ["op": "add_adjustment", "effect": "teal punch", "strength": 70]] {
+            let k = try b.clip(b.ok(call).clip), look = try #require(k.effects.first)
+            #expect(k.name == "Teal Punch" && look.type == "chimeraFX" && look.params["strength"]?.value.number == 70 && look.params["look"]?.value.text.contains("Teal Punch") == true, "\(k)")
+        }
         let g = b.ok(["op": "add_generator", "generator": "audio visualizer", "duration": 3])
         #expect(try b.clip(g.clip).effects.first?.type == "audioBars")
         // An effect needs a picture, so it lies over all of them.

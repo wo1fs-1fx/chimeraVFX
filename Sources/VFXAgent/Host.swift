@@ -56,4 +56,10 @@ public protocol CommandHost: AnyObject, Sendable {
 public extension CommandHost {
     var store: ProjectStore { ProjectStore() }
     func remarks(_ id: ID) -> [String] { [] }
+
+    /// What a step is called for whoever takes it back: with the name of the agent that made it, when that was another one.
+    func called(_ what: String, by author: String?, for who: String) -> String {
+        guard let author, !author.isEmpty, CommandEngine.author(author) != CommandEngine.author(who) else { return what }
+        return "\(what.isEmpty ? "a change" : what) by \(author)"
+    }
 }

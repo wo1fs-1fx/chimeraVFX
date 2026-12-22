@@ -15,7 +15,9 @@ public enum Reference {
         if let o { return o.help(line: line) }
         _ = CommandEngine.library
         // Only by its name: "vhs" is an effect, but help for "speed up" isn't help for some effect that has to do with it.
-        return EffectRegistry.shared.all.first { Easing.key($0.id) == k || Easing.key($0.name) == k }.map(Library.describe)
+        if let d = EffectRegistry.shared.all.first(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }) { return Library.describe(d) }
+        // What a command is called elsewhere works, so there is help for it as well.
+        return Habits.op(s).map { "“\(s)” is called \($0.name) here.\n\($0.help(line: line))" }
     }
 
     /// Commands from a file: JSON, or one command on each line.
