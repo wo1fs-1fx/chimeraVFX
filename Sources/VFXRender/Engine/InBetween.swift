@@ -4,9 +4,9 @@ import VFXCore
 
 /// How everything gets from one picture of a video to the next, for new pictures between them (`Clip.SlowMotion.opticalFlow`).
 ///
-/// It is found once for each pair, there and back, in small pictures from coarse to fine: about 5 ms of the graphics processor. Every moment
-/// between the two then takes about 1 ms: all spots go their part of the way, and each pixel of the new picture is fetched from both
-/// pictures along the way that fits it best, or from the one that shows it where something was covered.
+/// It is found once for each pair, there and back, in small pictures from coarse to fine: 3 to 4 ms on an M4 Max. Every moment between the two
+/// then takes 1.5 ms in 1080p: all spots go their part of the way, and each pixel of the new picture is fetched from both pictures along the way
+/// that fits it best, or from the one that shows it where something was covered.
 final class Ways {
     fileprivate let key: Int
     /// What they are measured in: the size of the pictures they were found in.
@@ -28,7 +28,7 @@ final class WayMemory {
     func clear() { list = []; arrivals = nil }
 }
 
-/// The compiled shaders. The first who needs them waits about a fifth of a second; `GPU.prepare` does that ahead.
+/// The compiled shaders. On a new Mac the first who needs them waits about a third of a second; `GPU.prepare` does that ahead.
 final class WayTools: @unchecked Sendable {
     static let shared = WayTools(GPU.shared.device)
     private let steps: [String: MTLComputePipelineState]
@@ -53,8 +53,8 @@ private struct WaySteps {
         for (i, t) in textures.enumerated() { encoder.setTexture(t, index: i) }
         encoder.setBytes(&u, length: MemoryLayout<WayUniforms>.stride, index: 0)
         if let buffer { encoder.setBuffer(buffer, offset: offset, index: 1) }
-        let w = p.threadExecutionWidth
-        encoder.dispatchThreads(MTLSizeMake(size.w, size.h, 1), threadsPerThreadgroup: MTLSizeMake(w, size.h == 1 ? 1 : p.maxTotalThreadsPerThreadgroup / w, 1))
+        // In small groups: some spots take much longer than others, and a group is done when its last one is.
+        encoder.dispatchThreads(MTLSizeMake(size.w, size.h, 1), threadsPerThreadgroup: size.h == 1 ? MTLSizeMake(p.threadExecutionWidth, 1, 1) : MTLSizeMake(8, 8, 1))
     }
 }
 
