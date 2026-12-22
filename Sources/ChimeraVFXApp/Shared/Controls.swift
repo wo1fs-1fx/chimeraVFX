@@ -35,6 +35,20 @@ struct OwnButton: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Face(button: configuration) }
 }
 
+/// The same for what is there once in every line of a long panel: it takes half as long to appear.
+struct LightButton<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+    @State private var down = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.tabStops) private var stops
+    var body: some View {
+        if stops || !enabled { Button(action: action, label: label).buttonStyle(.plain) } else {
+            label().opacity(down ? 0.75 : 1)._onButtonGesture(pressing: { down = $0 }, perform: action).accessibilityElement().accessibilityAddTraits(.isButton).accessibilityAction(.default, action)
+        }
+    }
+}
+
 /// A square button with a symbol: quiet until the pointer is over it, lit when `on`.
 struct IconButton: View {
     let symbol: String
