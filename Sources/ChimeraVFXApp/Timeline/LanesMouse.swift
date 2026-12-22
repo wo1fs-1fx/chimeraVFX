@@ -22,6 +22,7 @@ extension LanesView {
 
     func pick(_ k: KeyRef, _ f: NSEvent.ModifierFlags) {
         if f.contains(.shift) { if model.keys.contains(k) { model.keys.remove(k) } else { model.keys.insert(k) } } else { model.keys = [k] }
+        model.selectOwners()
     }
 
     // MARK: Pressing

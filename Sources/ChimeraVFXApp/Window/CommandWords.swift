@@ -59,6 +59,7 @@ enum CommandWords {
         Blend Mode: blending composite
         Label Color: tag
         Motion Blur: shutter
+        Stagger: sequence layers offset cascade delay one after another
         Enabled: hide disable show visible visibility eye
         Muted: silence sound
         Solo: only
@@ -74,6 +75,7 @@ enum CommandWords {
         Rename…: name
         Show Keyframes: reveal animated properties
         Curve Editor: graph speed value velocity bezier
+        Add Keyframe: set stopwatch record
         Easy Ease: smooth bezier
         Smooth: bezier auto continuous
         Linear: straight

@@ -33,6 +33,7 @@ struct Header: View, Equatable {
             }
             .frame(height: 28)
             HStack(spacing: 6) { times(all); Spacer(minLength: 0); Outside(desk: desk, clip: clip) }.frame(height: 24).padding(.leading, 1)
+            if !others.isEmpty { stagger(all) }
             LockNote(desk: desk, clip: clip)
             if let p = m.problems[clip.id] { Note(symbol: "exclamationmark.triangle.fill", text: p, tint: Theme.warn) }
         }
@@ -59,6 +60,40 @@ struct Header: View, Equatable {
             .disabled(locked).environment(\.controlName, "Length").help("How long it plays: minutes, seconds, frames")
     }
 
+    /// Several clips can start one after another.
+    @ViewBuilder private func stagger(_ all: [Clip]) -> some View {
+        let turns = AppModel.turns(all, in: comp).map(\.at)
+        if turns.count > 1 {
+            HStack(spacing: 6) {
+                Text("Stagger").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
+                StaggerField(desk: desk, starts: turns, comp: comp)
+                Spacer(minLength: 0)
+            }
+            .frame(height: 24).padding(.leading, 1)
+        }
+    }
+}
+
+/// How much later each one starts than the one before, and a button that puts each on a beat.
+struct StaggerField: View {
+    let desk: Desk
+    let starts: [Double]
+    let comp: Comp
+    /// The keyframes as they were when a drag began.
+    @State private var from: Set<KeyRef>?
+
+    var body: some View {
+        let gap = AppModel.gap(starts, comp.frame), rate = comp.rate
+        HStack(spacing: 4) {
+            NumberField(gap ?? 0, range: -60...60, step: 0.005, width: 62, mixed: gap == nil, words: .init(show: { Calc.text($0, digits: 2) + " s" }, read: { Times.read($0, now: $1, rate) })) { v, done in
+                let keys = from ?? desk.model.keys
+                from = done ? nil : keys
+                desk.move("stagger", done) { desk.model.stagger(by: (v * 100).rounded() / 100, from: keys, gesture: $0) }
+            }
+            .environment(\.controlName, "Stagger").help("Each starts this much later than the one before, from the lowest lane up. Below zero from the top down. “3f” is three frames")
+            IconButton("metronome", "Start each on a beat of its own", size: 22, glyph: 10.5, tint: Theme.text3) { desk.model.staggerOnBeats() }
+        }
+    }
 }
 
 /// Says why nothing can be changed, with the button that ends it.

@@ -476,25 +476,30 @@ public extension Prop {
         if let out { keys[i].out = out; if out != .bezier { keys[i].outEase = [] }; keys[i].curve = nil }
     }
 
-    /// Plays the animation backwards between its first and last keyframe.
-    mutating func reverseKeys(path: Bool) {
+    /// Plays the animation backwards: all of it, or only a part, from one keyframe to another.
+    mutating func reverseKeys(path: Bool, _ part: ClosedRange<Int>? = nil) {
         guard keys.count > 1 else { return }
-        let a = keys[0].t, b = keys[keys.count - 1].t
+        let part = part ?? 0...keys.count - 1, lo = part.lowerBound, hi = part.upperBound
+        guard lo >= 0, lo < hi, hi < keys.count else { return }
+        let a = keys[lo].t, b = keys[hi].t
         // Values run the other way, so their speeds change sign; distance along a path still grows, and so does the way from one outline
         // to the next.
         let grows = path || keys[0].v.components == nil
         func flip(_ e: [Ease]) -> [Ease] { grows ? e : e.map { Ease(speed: -$0.speed, influence: $0.influence) } }
         let old = keys
-        keys = old.indices.reversed().map { i in
+        keys.replaceSubrange(part, with: part.reversed().map { i in
             let k = old[i]
             var n = Keyframe(a + b - k.t, k.v, into: k.out == .hold ? .linear : k.out, out: k.into, intoEase: flip(k.outEase), outEase: flip(k.intoEase))
             n.pathIn = k.pathOut
             n.pathOut = k.pathIn
-            if i > 0 {
+            if i > lo {
                 n.curve = old[i - 1].curve.map(Easing.backwards)
                 if old[i - 1].out == .hold { n.out = .hold }
             }
             return n
-        }
+        })
+        // The moves that lead to a part and away from it are not of it.
+        if lo > 0 { keys[lo].into = old[lo].into; keys[lo].intoEase = old[lo].intoEase; keys[lo].pathIn = old[lo].pathIn }
+        if hi < keys.count - 1 { keys[hi].out = old[hi].out; keys[hi].outEase = old[hi].outEase; keys[hi].curve = old[hi].curve; keys[hi].pathOut = old[hi].pathOut }
     }
 }

@@ -50,11 +50,18 @@ import VFXCore
             #expect(o.about.count < 260 && !o.about.hasSuffix("."), "\(o.name)")
             #expect((s["required"]?.strings?.contains("project") ?? false) == (o.use == .changes), "\(o.name)")
         }
-        func tokens(_ c: MCPServer.Choice) -> Int { JSON.array(c.ops.map(MCPServer.tool)).data(pretty: false).count / 4 }
-        #expect((14...17).contains(MCPServer.Choice.basic.ops.count))
-        #expect((30...40).contains(MCPServer.Choice.full.ops.count))
-        #expect(tokens(.basic) < 4500, "\(tokens(.basic)) tokens for the small set")
-        #expect(tokens(.full) < 11000, "\(tokens(.full)) tokens for the usual set")
+    }
+
+    /// What a model has in its head with every step: small models have room for few words.
+    @Test func toolListsAreShort() {
+        func size(_ c: MCPServer.Choice) -> Int { JSON.array(c.tools.map(MCPServer.tool)).data(pretty: false).count }
+        #expect(size(.basic) < 14500, "\(size(.basic)) characters for the small set")
+        #expect(size(.full) < 30500, "\(size(.full)) characters for the usual set")
+        // Everything the guide's first page speaks of is in the small set, too.
+        let shown = Set(ToolLists.basic.map(\.op.name)), named = Op.all.map(\.name).filter { n in Guide.start.contains(try! Regex("\\b\(n)\\b")) && !["ease", "reverse", "group"].contains(n) }
+        #expect(named.count > 20 && named.allSatisfy(shown.contains), "\(named.filter { !shown.contains($0) }) can't be called with the small set")
+        #expect(shown.isSubset(of: ToolLists.full.map(\.op.name)))
+        for (op, args) in ToolLists.basic + ToolLists.full { for a in op.args where a.required { #expect(args.contains { $0.name == a.name }, "\(op.name) needs \(a.name)") } }
     }
 
     @Test func helpNamesEverything() {
