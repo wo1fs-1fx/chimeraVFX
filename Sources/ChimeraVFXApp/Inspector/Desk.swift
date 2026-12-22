@@ -41,7 +41,9 @@ final class Desk {
         colors.side = { [weak self] in self?.frame ?? .zero }
         ring.order = { [weak self] in
             guard let self, let k = self.clip else { return [] }
-            return self.places(self.transition.map { t in self.settings(t, k).map { .setting(t.owner, $0.id) } } ?? self.lines(k), k)
+            if let t = self.transition { return self.places(self.settings(t, k).map { .setting(t.owner, $0.id) }, k) }
+            // On the magnetic lane the start can't be typed.
+            return (k.lane == 0 && m.comp.magnetic ? [] : ["start"]) + ["length"] + self.places(self.lines(k), k)
         }
         for s in Saved.list("inspectorFolds") { folds[String(s.dropFirst())] = s.hasPrefix("+") }
     }
@@ -83,6 +85,8 @@ final class Desk {
     var folded: Set<ID> = []
     /// Expressions that show under their settings.
     var expressions: Set<PropRef> = []
+    /// Goes up when a preset of one's own is saved or deleted.
+    var presets = 0
     /// Goes up when a small picture that was asked for is ready.
     var pictures = 0
     /// Widths and heights that are changed separately, or together when that isn't usual for them.
