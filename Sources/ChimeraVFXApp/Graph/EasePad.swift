@@ -106,7 +106,7 @@ final class EasePadView: NSView {
         g.setStrokeColor(Theme.edge.cgColor); g.setLineWidth(1)
         g.move(to: CGPoint(x: bounds.width - 10, y: at(0, 0).y)); g.addLine(to: CGPoint(x: bounds.width - 10, y: at(0, 1).y)); g.strokePath()
         g.setLineWidth(1)
-        for o in others { g.setStrokeColor(Theme.text3.faded(0.6).cgColor); g.addPath(path(o)); g.strokePath() }
+        for o in others { g.setStrokeColor(Theme.faint.faded(0.6).cgColor); g.addPath(path(o)); g.strokePath() }
         if case .handles(let c) = s {
             for (k, end, on) in [(at(c.x1, c.y1), at(0, 0), hot == true || held?.out == true), (at(c.x2, c.y2), at(1, 1), hot == false || held?.out == false)] {
                 g.setStrokeColor(Theme.accentBright.faded(on ? 0.95 : 0.6).cgColor); g.setLineWidth(1)

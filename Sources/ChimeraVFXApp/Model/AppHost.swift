@@ -7,13 +7,14 @@ import VFXCore
 /// Projects that aren't open are changed as files.
 final class AppHost: CommandHost, @unchecked Sendable {
     private weak var model: AppModel?
-    private let store: ProjectStore
-    private let files = NSLock()
+    let store: ProjectStore
+    /// For the projects that aren't open.
+    private let files: FileHost
     /// Works for the person at the Mac: what it changes is their own change, called `name`.
     private let forPerson: Bool
     @MainActor var name = ""
 
-    @MainActor init(_ model: AppModel, forPerson: Bool = false) { self.model = model; store = model.store; self.forPerson = forPerson }
+    @MainActor init(_ model: AppModel, forPerson: Bool = false) { self.model = model; store = model.store; files = FileHost(store: store); self.forPerson = forPerson }
 
     private func onMain<R>(_ f: @MainActor () throws -> R) rethrows -> R {
         if Thread.isMainThread { return try MainActor.assumeIsolated { try f() } }
@@ -50,32 +51,33 @@ final class AppHost: CommandHost, @unchecked Sendable {
                 return r
             }
         }
-        files.lock(); defer { files.unlock() }
-        let old = try store.load(id)
-        var p = old
-        let (r, what) = try change(&p)
-        guard !p.same(as: old) else { return r }
-        if !forPerson { p.note(who, what) }
-        try store.save(p)
+        var new: (Project, String)?
+        let r = try files.edit(id, who: who) { p in
+            let (r, what) = try change(&p)
+            new = (p, what)
+            return (r, what)
+        }
         // The person may have opened it in the meantime.
-        onMain { model?.received(from: who, what, p) }
+        if let (p, what) = new { onMain { model?.received(from: who, what, p) } }
         return r
     }
 
-    func create(_ project: Project, who: String) throws { try store.save(project) }
+    func create(_ project: Project, who: String) throws { try files.create(project, who: who) }
 
-    func remove(_ id: ID) throws {
-        try onMain {
-            if model?.project?.id == id { throw CommandError("“\(id)” is open in the app right now. Ask the person to close it first, or show another project.") }
-        }
-        try store.remove(id)
+    @discardableResult func remove(_ id: ID, who: String) throws -> ProjectStore.Removed {
+        if onMain({ model?.project?.id == id }) { throw CommandError("“\(id)” is open in the app right now. Ask the person to close it first, or show another project.") }
+        let r = try store.remove(id)
+        onMain { model?.start.removed(r, by: who) }
+        return r
     }
 
+    /// Takes back what agents did. The person's own steps are the person's to undo.
     func undo(_ id: ID, redo: Bool, who: String) throws -> String? {
         try needHands()
+        guard onMain({ model?.project?.id == id }) else { return try files.undo(id, redo: redo, who: who) }
         return try onMain {
-            guard let m = model, m.project?.id == id else { throw CommandError("Only the project open in the app can be undone from here. Show it first.") }
-            guard let s = redo ? m.undone.last : m.done.last else { return nil }
+            guard let m = model, let s = redo ? m.undone.last : m.done.last else { return nil }
+            guard s.who != nil else { throw CommandError("The last change (“\(s.name)”) was made by the person at the Mac, who can \(redo ? "bring it back with Shift-Command-Z" : "take it back with Command-Z"). It isn't yours to \(redo ? "redo" : "undo"): change what you made with other commands.") }
             if redo { m.redo() } else { m.undo() }
             return s.name
         }

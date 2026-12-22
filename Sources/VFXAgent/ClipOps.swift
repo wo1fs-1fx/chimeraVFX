@@ -418,17 +418,19 @@ enum Adding {
         var settings = call["settings"]?.object ?? [:], own: [(name: String, value: JSON)] = []
         for r in call.takeRest() { if Finder.setting(r.name, def, note: { _ in }) != nil { settings[r.name] = r.value } else { own.append(r) } }
         let preset = try call.text("preset")
+        let clear = settings.values.contains { ["clear", "none", "transparent"].contains(Easing.key($0.text ?? "")) } || own.contains { ["opacity", "blend", "scale", "size"].contains(Easing.key($0.name)) }
+        // One that would hide the video follows it, unless it is told where to go.
+        let follows = filling.contains(def.id) && !clear && !call.has("at") && !call.has("lane") && !call.has("how")
         let (id, comp, new): (ID, ID, Project) = try call.edit { p in
             let f = try call.finder(p), c = f.comp, end = Edits.pictureEnd(c), empty = c.clips.isEmpty || end == 0, at = try f.moment("at")
             // Over the video it lasts as long as the video, in the row with the others only a while.
-            let row = empty || call.has("after") || call.has("before") || call["lane"].flatMap { Setter.lane($0, c) } == 0 || (at ?? 0) >= end - c.frame
+            let row = empty || follows || call.has("after") || call.has("before") || call["lane"].flatMap { Setter.lane($0, c) } == 0 || (at ?? 0) >= end - c.frame
             var k = Clip(id: p.newID("c"), kind: .solid, name: def.name, duration: try length(call, f, usual: row ? 5 : max(c.frame, end - (at ?? 0)), start: at ?? 0, clip: false))
             k.props["color"] = Prop(.color(.clear))
             k = try Spot.place(k, row ? .main : .above, call, f, in: &p)
-            if !empty, k.lane == 0, !call.has("after"), !call.has("before") { call.warn("On the main lane it plays after the clips there, not together with them. To lay it over the whole video: \(Show.call("move", ["clip": .string(k.id), "lane": 1, "to": 0])).") }
+            if !empty, k.lane == 0, !filling.contains(def.id), !call.has("after"), !call.has("before") { call.warn("On the main lane it plays after the clips there, not together with them. To lay it over the whole video: \(Show.call("move", ["clip": .string(k.id), "lane": 1, "to": 0])).") }
             _ = try Effects.add(def.id, settings, preset: preset, kinds: [.generator], to: k.id, c.id, call, in: &p)
             try finish([k.id], own, call, c.id, in: &p)
-            let clear = settings.values.contains { ["clear", "none", "transparent"].contains(Easing.key($0.text ?? "")) } || own.contains { ["opacity", "blend", "scale", "size"].contains(Easing.key($0.name)) }
             if k.lane > 0, !clear, filling.contains(def.id), Timeline.lane(0, of: c).contains(where: { !Edits.isGap($0) && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 }) {
                 call.warn("\(def.name) fills the frame, so it hides the main lane from \(Show.time(k.start)) to \(Show.time(min(k.end, end))). To see both: \(Show.call("set", ["clip": .string(k.id), "set": ["blend": "screen", "opacity": 60]])). To show it between the clips instead: undo, then add_generator with “after” and a clip of the main lane.")
             }

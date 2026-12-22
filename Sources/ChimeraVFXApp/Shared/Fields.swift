@@ -269,23 +269,15 @@ struct NumberField: View {
     }
 
     var body: some View {
-        ZStack {
-            if typing {
-                TypeLine(text: $text, step: { nudge($0) }) { finish($0) }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
-            } else {
-                HStack(spacing: 1.5) {
-                    if !mark.isEmpty { Text(mark).font(Theme.font(10, 550).ui).foregroundStyle(Theme.text3.ui) }
-                    Spacer(minLength: 0)
-                    Text(shown).font(Theme.digits(11, .medium).ui).foregroundStyle((mixed ? Theme.text2 : (lit ? Theme.accentBright : Theme.text)).ui)
-                    if !unit.isEmpty, !mixed { Text(unit).font(Theme.font(9.5, 500).ui).foregroundStyle(Theme.text3.ui) }
-                }
-                .lineLimit(1).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 6)
-            }
+        let shown = shown, held = over || from != nil
+        Canvas { c, size in
+            let edge = typing ? 1.2 : 1, box = CGRect(origin: .zero, size: size)
+            c.fill(Path(roundedRect: box, cornerRadius: 5), with: .color((typing || held ? Theme.well : Theme.well.faded(0.55)).ui))
+            c.stroke(Path(roundedRect: box.insetBy(dx: edge / 2, dy: edge / 2), cornerRadius: 5 - edge / 2), with: .color((typing ? Theme.accent : (held ? Theme.edgeHover : Theme.edgeSoft)).ui), lineWidth: edge)
+            if !typing { write(shown, &c, size) }
         }
+        .overlay { if typing { TypeLine(text: $text, step: { nudge($0) }) { finish($0) }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4) } }
         .frame(width: width, height: 21)
-        .background(RoundedRectangle(cornerRadius: 5).fill((typing || over || from != nil ? Theme.well : Theme.well.faded(0.55)).ui))
-        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((typing ? Theme.accent : (over || from != nil ? Theme.edgeHover : Theme.edgeSoft)).ui, lineWidth: typing ? 1.2 : 1))
         .contentShape(Rectangle())
         .onHover { over = $0 }
         .cursor(enabled && !typing ? .resizeLeftRight : nil)
@@ -306,6 +298,23 @@ struct NumberField: View {
         .accessibilityAdjustableAction { d in
             let wide = range.map { $0.upperBound - $0.lowerBound } ?? 100, by = words != nil ? step ?? 1 : (wide < 10 && !integer ? wide / 20 : 1)
             change(fit(value + (d == .increment ? by : -by)), true)
+        }
+    }
+
+    /// The letter, the number and its unit. (Panels have many of these fields. Drawn as one picture they take half as long to appear as made of texts and shapes.)
+    private func write(_ shown: String, _ c: inout GraphicsContext, _ size: CGSize) {
+        let letter = mark.isEmpty ? nil : c.resolve(Text(mark).font(Theme.font(10, 550).ui).foregroundStyle(Theme.text3.ui))
+        let number = c.resolve(Text(shown).font(Theme.digits(11, .medium).ui).foregroundStyle((mixed ? Theme.text2 : (lit ? Theme.accentBright : Theme.text)).ui))
+        let unit = unit.isEmpty || mixed ? nil : c.resolve(Text(unit).font(Theme.font(9.5, 500).ui).foregroundStyle(Theme.text3.ui))
+        let all = [letter, number, unit].compactMap { $0 }.map { ($0, $0.measure(in: CGSize(width: 1000, height: 100))) }, room = size.width - 12
+        // Too long for the field: all of it a little smaller.
+        let k = min(1, max(0.7, room / max(1, all.reduce(0) { $0 + $1.1.width } + 1.5 * CGFloat(all.count - 1)))), dot = 1 / c.environment.displayScale
+        var x = size.width - 6
+        for (i, (t, s)) in all.enumerated().reversed() {
+            let w = s.width * k, h = s.height * k
+            let r = CGRect(x: letter != nil && i == 0 ? 6 : x - w, y: (size.height - h) / 2, width: w, height: h)
+            c.draw(t, in: CGRect(x: (r.minX / dot).rounded() * dot, y: (r.minY / dot).rounded() * dot, width: w, height: h))
+            x -= w + 1.5
         }
     }
 
@@ -387,21 +396,25 @@ struct SlideBar: View {
             let w = max(1, g.size.width - 10), len = max(1e-9, range.upperBound - range.lowerBound)
             let at = { (v: Double) -> CGFloat in 5 + w * CGFloat(min(max((v - range.lowerBound) / len, 0), 1)) }
             let x = at(value), o = at(range.contains(origin ?? 0) && (range.lowerBound < 0) ? (origin ?? 0) : range.lowerBound)
-            let fill = dragging || over ? (lit || dragging ? Theme.accentBright : Theme.text2) : (lit ? Theme.accent : Theme.text3)
+            let fill = dragging || over ? (lit || dragging ? Theme.accentBright : Theme.text2) : (lit ? Theme.accent : Theme.faint)
             let spot = { (x: CGFloat) -> Double in
                 let v = range.lowerBound + Double((x - 5) / w).clamped(0, 1) * len
                 if integer { return v.rounded() }
                 if let o = origin, abs(at(o) - x) < 3, Held.keys.isDisjoint(with: [.command, .option]) { return o }
                 return v
             }
-            ZStack(alignment: .topLeading) {
-                Capsule().fill(Theme.edge.ui).frame(width: w, height: 3).offset(x: 5, y: g.size.height / 2 - 1.5)
-                Capsule().fill(fill.ui).frame(width: max(0, abs(x - o)), height: 3).offset(x: min(x, o), y: g.size.height / 2 - 1.5)
-                if let d = origin, range.contains(d), abs(at(d) - x) > 7 { Capsule().fill(Theme.text3.ui).frame(width: 1.5, height: 7).offset(x: at(d) - 0.75, y: g.size.height / 2 - 3.5) }
-                Circle().fill((dragging ? Theme.accentBright : Theme.text).ui).frame(width: dragging || over ? 11 : 9, height: dragging || over ? 11 : 9)
-                    .shadow(color: .black.opacity(0.4), radius: 1.5, y: 0.5)
-                    .position(x: x, y: g.size.height / 2)
+            // One picture, as a number field is. The knob's shadow reaches a little over the edge.
+            Canvas { c, size in
+                c.translateBy(x: 4, y: size.height / 2)
+                func bar(_ x: CGFloat, _ w: CGFloat, _ h: CGFloat, _ ink: NSColor) { c.fill(Path(roundedRect: CGRect(x: x, y: -h / 2, width: w, height: h), cornerRadius: min(w, h) / 2), with: .color(ink.ui)) }
+                bar(5, w, 3, Theme.edge)
+                bar(min(x, o), abs(x - o), 3, fill)
+                if let d = origin, range.contains(d), abs(at(d) - x) > 7 { bar(at(d) - 0.75, 1.5, 7, Theme.faint) }
+                let r: CGFloat = dragging || over ? 5.5 : 4.5, dot = 1 / c.environment.displayScale
+                c.addFilter(.shadow(color: .black.opacity(0.4), radius: 1.5, y: 0.5))
+                c.fill(Path(ellipseIn: CGRect(x: ((x - r) / dot).rounded() * dot, y: -r, width: 2 * r, height: 2 * r)), with: .color((dragging ? Theme.accentBright : Theme.text).ui))
             }
+            .padding(.horizontal, -4)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { d in
                 if !dragging, let o = origin, let e = NSApp.currentEvent, e.type == .leftMouseDown, e.clickCount == 2 { done = true; change(o, true) }

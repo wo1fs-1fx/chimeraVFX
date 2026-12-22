@@ -198,7 +198,7 @@ private struct ExportStage: View {
                 Theme.void.faded(0.62).ui.frame(width: max(0, a)).clipShape(RoundedRectangle(cornerRadius: 5))
                 Theme.void.faded(0.62).ui.frame(width: max(0, w - b)).clipShape(RoundedRectangle(cornerRadius: 5)).offset(x: b)
                 RoundedRectangle(cornerRadius: 5).strokeBorder((form.range == nil ? Theme.edgeHover : Theme.accent).ui, lineWidth: form.range == nil ? 1 : 1.5).frame(width: max(4, b - a)).offset(x: a)
-                ForEach([a + 4, b - 7], id: \.self) { h in Capsule().fill((form.range == nil ? Theme.text3 : Theme.accent).ui).frame(width: 3, height: 14).offset(x: h, y: 13) }
+                ForEach([a + 4, b - 7], id: \.self) { h in Capsule().fill((form.range == nil ? Theme.faint : Theme.accent).ui).frame(width: 3, height: 14).offset(x: h, y: 13) }
                 Rectangle().fill(Theme.text.ui).frame(width: 1.5, height: 48).offset(x: min(w - 1.5, max(0, px - 0.75)), y: -4)
             }
             .contentShape(Rectangle())

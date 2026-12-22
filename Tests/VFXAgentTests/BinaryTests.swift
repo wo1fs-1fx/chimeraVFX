@@ -212,5 +212,10 @@ import VFXRender
         // Gone: the files are changed directly again, also when a note was left behind.
         try Data("{\"port\": \(port), \"token\": \"old\", \"pid\": \(s.p.processIdentifier), \"version\": \"1\"}".utf8).write(to: note)
         #expect(try tool("add_solid", "trip", "duration=1").out.contains("Added c2"))
+        // Ctrl-C ends it just as well.
+        let again = try Run(["serve"], home: home)
+        #expect(again.hears("Serving http://127.0.0.1:"))
+        kill(again.p.processIdentifier, SIGINT)
+        #expect(again.end().code == 0 && !FileManager.default.fileExists(atPath: note.path))
     }
 }
