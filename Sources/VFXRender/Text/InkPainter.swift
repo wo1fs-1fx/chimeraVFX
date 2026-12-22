@@ -37,7 +37,7 @@ struct InkPlace {
     var sharp = SIMD4<Float>.zero, sharpCell = SIMD4<Float>.zero
     var soft = SIMD4<Float>.zero, softCell = SIMD4<Float>.zero
     var softer = SIMD4<Float>.zero, softerCell = SIMD4<Float>.zero
-    /// Its scale, and what it is: 0 letters, 1 a box.
+    /// Its scale.
     var more = SIMD4<Float>(1, 0, 0, 0)
 
     /// The pixels it can touch, with its blur: left, top, right, bottom.
@@ -265,7 +265,7 @@ final class InkPainter: @unchecked Sendable {
     let device: MTLDevice
     private let queue: MTLCommandQueue
     private let letters: [MTLRenderPipelineState], signs: [MTLRenderPipelineState]
-    private let under: MTLRenderPipelineState, shape: MTLRenderPipelineState
+    private let boxes: MTLRenderPipelineState, under: MTLRenderPipelineState, shape: MTLRenderPipelineState
     private static let full = CommandError("There is not enough graphics memory to draw this text. Use a smaller size.")
 
     private init(_ d: MTLDevice) throws {
@@ -274,7 +274,7 @@ final class InkPainter: @unchecked Sendable {
         queue = q
         let library = try d.makeLibrary(source: InkPainter.source, options: GPU.options)
         /// `layered` pipelines also note what fills, outlines and boxes cover, for `fs_under`.
-        func pipeline(_ vertex: String, _ fragment: String, layered: Bool = false, over: MTLBlendFactor?) throws -> MTLRenderPipelineState {
+        func pipeline(_ vertex: String, _ fragment: String, layered: Bool = false, over: MTLBlendFactor?, joined: Bool = false) throws -> MTLRenderPipelineState {
             let p = MTLRenderPipelineDescriptor(), set = MTLFunctionConstantValues()
             var on = layered
             set.setConstantValue(&on, type: .bool, index: 0)
@@ -290,11 +290,14 @@ final class InkPainter: @unchecked Sendable {
                 a.sourceAlphaBlendFactor = .one
                 a.destinationRGBBlendFactor = i == 1 ? .oneMinusSourceColor : over
                 a.destinationAlphaBlendFactor = over
+                // Where two of them lie over each other there is no more than the stronger one.
+                if joined, i == 1 { a.rgbBlendOperation = .max }
             }
             return try d.makeRenderPipelineState(descriptor: p)
         }
         letters = try [false, true].map { try pipeline("vs_place", "fs_letters", layered: $0, over: .oneMinusSourceAlpha) }
         signs = try [false, true].map { try pipeline("vs_place", "fs_signs", layered: $0, over: .oneMinusSourceAlpha) }
+        boxes = try pipeline("vs_place", "fs_box", layered: true, over: .oneMinusSourceAlpha, joined: true)
         under = try pipeline("vs_whole", "fs_under", over: .one)
         shape = try pipeline("vs_whole", "fs_shape", over: nil)
     }
@@ -353,13 +356,15 @@ final class InkPainter: @unchecked Sendable {
     }
 
     /// Sprites that are drawn from one sheet.
-    struct Group { let sheet: InkSheet; var letters: [InkPlace] = []; var signs: [InkPlace] = [] }
+    struct Group { let sheet: InkSheet; var letters: [InkPlace] = []; var signs: [InkPlace] = []; var boxes: [InkPlace] = [] }
 
     /// Draws sprites: fills over outlines over boxes, whatever order they come in.
-    /// - Parameter most: sprites farther out than this many pixels are cut off.
+    /// - Parameters:
+    ///   - layered: there are outlines or boxes.
+    ///   - most: sprites farther out than this many pixels are cut off.
     func paint(_ groups: [Group], _ colors: InkColors, width: Int, height: Int, density: Double, layered: Bool, most: Double = .infinity, _ ctx: FrameContext) -> Picture {
         var out: Float = 2
-        for g in groups { for p in g.letters + g.signs { let r = p.reach; out = max(out, -r.x, -r.y, r.z - Float(width), r.w - Float(height)) } }
+        for g in groups { for p in g.letters + g.signs + g.boxes { let r = p.reach; out = max(out, -r.x, -r.y, r.z - Float(width), r.w - Float(height)) } }
         let margin = InkPainter.margin(min(Double(out), most), width, height)
         let w = width + 2 * margin, h = height + 2 * margin
         let picture = Picture(tex: ctx.pool.take(w, h), width: width, height: height, margin: margin, scale: density)
@@ -380,11 +385,12 @@ final class InkPainter: @unchecked Sendable {
         e.setVertexBytes(&k, length: MemoryLayout<InkColors>.stride, index: 1)
         e.setFragmentBytes(&k, length: MemoryLayout<InkColors>.stride, index: 1)
         // Emoji come last, so letters never cover them.
-        let draws = groups.map { ($0.letters, letters, InkSheet.Plane.fill, $0.sheet) } + groups.map { ($0.signs, signs, InkSheet.Plane.signs, $0.sheet) }
-        for (sprites, states, plane, sheet) in draws {
+        let kind = layered ? 1 : 0
+        let draws = groups.map { ($0.boxes, boxes, InkSheet.Plane.fill, $0.sheet) } + groups.map { ($0.letters, letters[kind], .fill, $0.sheet) } + groups.map { ($0.signs, signs[kind], .signs, $0.sheet) }
+        for (sprites, state, plane, sheet) in draws {
             guard !sprites.isEmpty, let sharp = sheet.sharp[plane.rawValue], let b = device.makeBuffer(bytes: sprites, length: MemoryLayout<InkPlace>.stride * sprites.count, options: .storageModeShared) else { continue }
             let soft = sheet.soft[plane.rawValue] ?? sharp, line = plane == .fill ? 1 : plane.rawValue
-            e.setRenderPipelineState(states[layered ? 1 : 0])
+            e.setRenderPipelineState(state)
             e.setVertexBuffer(b, offset: 0, index: 0)
             e.setFragmentBuffer(b, offset: 0, index: 0)
             e.setFragmentTexture(sharp, index: 0)
@@ -489,13 +495,15 @@ final class InkPainter: @unchecked Sendable {
       constant Place& s = list[in.i];
       float f = spread(sharp, soft, in.p, s).r;
       Paint o;
-      if (s.more.y > 0.5) {
-        o.color = 0.0;
-        if (layered) o.cover = float4(0.0, 0.0, f, 0.0);
-        return o;
-      }
       o.color = ink(k, in.p) * f;
       if (layered) o.cover = float4(f, k.frame.w > 0.5 ? spread(lineSharp, lineSoft, in.p, s).r : f, 0.0, o.color.a);
+      return o;
+    }
+
+    fragment Paint fs_box(Moved in [[stage_in]], constant Place* list [[buffer(0)]], texture2d<float> sharp [[texture(0)]], texture2d<float> soft [[texture(1)]]) {
+      Paint o;
+      o.color = 0.0;
+      if (layered) o.cover = float4(0.0, 0.0, spread(sharp, soft, in.p, list[in.i]).r, 0.0);
       return o;
     }
 
