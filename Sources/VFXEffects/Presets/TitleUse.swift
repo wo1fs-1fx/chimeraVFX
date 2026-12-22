@@ -166,18 +166,29 @@ public struct TitleUse: Sendable {
     /// for that time. Its parts don't come and go all at once, and words that take turns share the time. What was changed by hand keeps to
     /// its edge. A clip that begins or ends in the middle of the title only changes itself.
     private func stretch(in p: inout Project, _ id: ID) -> [ID] {
-        guard let c = p.comp(id), let from = was.values.map(\.start).min(), let to = was.values.map(\.end).max() else { return [] }
-        let near = max(0.3, (to - from) * 0.1), list = was.compactMap { part, k in c.clip(k.id).map { (part: part, old: k, now: $0) } }
-        guard list.count == was.count, !list.contains(where: { c.isLocked($0.now) }) else { return [] }
-        func isFirst(_ k: Clip) -> Bool { k.start - from < near }
-        func isLast(_ k: Clip) -> Bool { to - k.end < near }
+        let list = was.values.compactMap { k in p.comp(id)?.clip(k.id).map { (old: k, now: $0) } }
         let heads = list.filter { abs($0.now.end - $0.old.end) < .sameTime && abs($0.now.start - $0.old.start) > .sameTime && isFirst($0.old) }
         let tails = list.filter { abs($0.now.start - $0.old.start) < .sameTime && abs($0.now.end - $0.old.end) > .sameTime && isLast($0.old) }
-        var late = heads.min { $0.old.start < $1.old.start }.map { $0.now.start - $0.old.start } ?? 0, more = tails.max { $0.old.end < $1.old.end }.map { $0.now.end - $0.old.end } ?? 0
-        guard late != 0 || more != 0 else { return [] }
+        return layOut(late: heads.min { $0.old.start < $1.old.start }.map { $0.now.start - $0.old.start } ?? 0, more: tails.max { $0.old.end < $1.old.end }.map { $0.now.end - $0.old.end } ?? 0, in: &p, id)
+    }
 
-        let mine = Set(clips), end = abs(start + duration - to) < near ? start + duration : to
-        var new: [Clip] = []
+    /// Makes all of it last that long, from the start of its first clip to the end of its last.
+    @discardableResult
+    public func setLength(_ s: Double, in p: inout Project, comp: ID) -> [ID] { layOut(late: 0, more: s - (span.to - span.from), in: &p, comp) }
+
+    private var span: (from: Double, to: Double) { (was.values.map(\.start).min() ?? start, was.values.map(\.end).max() ?? start) }
+    /// So near to the start or the end that a clip begins or ends with the title.
+    private var near: Double { max(0.3, (span.to - span.from) * 0.1) }
+    private func isFirst(_ k: Clip) -> Bool { k.start - span.from < near }
+    private func isLast(_ k: Clip) -> Bool { span.to - k.end < near }
+
+    /// Lays it out anew: it begins `late` seconds later and ends `more` seconds later.
+    private func layOut(late: Double, more: Double, in p: inout Project, _ id: ID) -> [ID] {
+        guard late != 0 || more != 0, let c = p.comp(id) else { return [] }
+        let list = was.compactMap { part, k in c.clip(k.id).map { (part: part, old: k, now: $0) } }
+        guard list.count == was.count, !list.contains(where: { c.isLocked($0.now) }) else { return [] }
+        let mine = Set(clips), end = abs(start + duration - span.to) < near ? start + duration : span.to
+        var new: [Clip] = [], late = late, more = more
         // Where one of them has less room than the one that was dragged, all of them stop there.
         for _ in 0..<4 {
             let next = TitleUse.design(preset, plan, texts, .init(comp: c, start: start + late, duration: end + more - start - late, color: color == Board.purple ? nil : color))

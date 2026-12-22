@@ -124,6 +124,24 @@ struct HandleTests {
         }
     }
 
+    /// One end of a line goes where it is dragged, the other one stays, also for turned and stretched lines within a parent.
+    @Test func draggingAnEndOfALine() throws {
+        var tried = 0
+        for n in 0..<200 {
+            var (c, id, d) = scene(n)
+            let r = try rig(c, id), left = Vec2(r.low.x, r.anchor.y), right = Vec2(r.high.x, r.anchor.y), to = d.point(-400, 400)
+            for (moves, stays) in [(right, left), (left, right)] {
+                guard let h = r.picture.seen(stays), let s = r.spanned(moves, to: to, still: stays, at: h, exact: true) else { continue }
+                let w = try written(c, r, s), k = r.resizes ? w.size.x / r.size.x : 1
+                #expect(apart(w.picture.seen(Vec2(moves.x * k, moves.y)), to) < 0.5, "the end, case \(n)")
+                #expect(apart(w.picture.seen(Vec2(stays.x * k, stays.y)), h) < 0.5, "what stays, case \(n)")
+                tried += 1
+            }
+            c.clips = []
+        }
+        #expect(tried > 100)
+    }
+
     @Test func movingTheAnchorLeavesThePicture() throws {
         for n in 0..<200 {
             var (c, id, d) = scene(n)

@@ -92,7 +92,7 @@ enum MainMenu {
             return i
         }
         var line: NSMenuItem { .separator() }
-        let open = { m.project != nil }, some = { !m.selection.isEmpty }, keyed = { !m.keys.isEmpty }, clips = { !m.comp.clips.isEmpty }, thrown = { m.project == nil ? m.start.thrown.last : nil }
+        let open = { m.project != nil }, some = { !m.selection.isEmpty }, keyed = { !m.keys.isEmpty }, eased = { !m.easable.isEmpty }, clips = { !m.comp.clips.isEmpty }, thrown = { m.project == nil ? m.start.thrown.last : nil }
         // Pictures and titles have no speed.
         let timed = { m.clips.contains { $0.kind.hasSourceTime } }
         // While text is being edited, Cut, Copy, Paste and Undo belong to the text (Undo only as long as there is typing to take back).
@@ -254,14 +254,14 @@ enum MainMenu {
             ActionItem("Curve Editor", "g", [], on: { m.panels.showCurves }) { m.panels.showCurves.toggle() },
             line,
             ActionItem("Add Keyframe", "k", .option, if: some) { m.addKeys() },
-            ActionItem("Easy Ease", f(9), [], if: keyed) { m.easyEase() },
-            ActionItem("Easy Ease In", f(9), .shift, if: keyed) { m.easyEase(out: false) },
-            ActionItem("Easy Ease Out", f(9), [.command, .shift], if: keyed) { m.easyEase(into: false) },
-            ActionItem("Linear", if: keyed) { m.setSides(.linear) },
-            ActionItem("Smooth", if: keyed) { m.setSides(.auto) },
+            ActionItem("Easy Ease", f(9), [], if: eased) { m.easyEase() },
+            ActionItem("Easy Ease In", f(9), .shift, if: eased) { m.easyEase(out: false) },
+            ActionItem("Easy Ease Out", f(9), [.command, .shift], if: eased) { m.easyEase(into: false) },
+            ActionItem("Linear", if: eased) { m.setSides(.linear) },
+            ActionItem("Smooth", if: eased) { m.setSides(.auto) },
             // (With ⌘ it is the system's: Hide Others.)
-            ActionItem("Hold", "h", .option, if: keyed) { m.setSides(.hold) },
-            sub("Curve", Easing.all.map { c in ActionItem(c.name, if: keyed) { m.setCurve(c) } }),
+            ActionItem("Hold", "h", .option, if: eased) { m.setSides(.hold) },
+            sub("Curve", Easing.all.map { c in ActionItem(c.name, if: eased) { m.setCurve(c) } }),
             ActionItem("Reverse Keyframes", if: keyed) { m.reverseKeys() },
             ActionItem("Turn Along Its Path", if: { m.canTurnAlongPath }, on: { m.turnsAlongPath }) { m.turnAlongPath() },
             line,
