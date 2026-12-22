@@ -1,0 +1,246 @@
+import AppKit
+import SwiftUI
+import VFXCore
+import VFXRender
+
+/// A line of the panel: something left of the label, the label, and a control on the right.
+struct Row<Mark: View, Content: View>: View {
+    let columns: Columns
+    let label: String
+    var help = ""
+    /// Something about it was changed: the label is a little brighter.
+    var changed = false
+    var reset: (() -> Void)?
+    @ViewBuilder let mark: () -> Mark
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ZStack { mark() }.frame(width: Columns.start, height: Columns.row)
+            Text(label).font(Theme.font(11, 480).ui).foregroundStyle((changed ? Theme.text : Theme.text2).ui).lineLimit(1).truncationMode(.tail)
+                .frame(width: columns.label, height: Columns.row, alignment: .leading).contentShape(Rectangle())
+                .help(help.isEmpty ? label : "\(label): \(help)")
+                .onTapGesture(count: 2) { reset?() }
+            content().frame(width: columns.wide, alignment: .trailing).padding(.leading, Columns.gap)
+        }
+        .frame(width: columns.width, alignment: .leading)
+        .frame(minHeight: Columns.row)
+    }
+}
+
+extension Row where Mark == EmptyView {
+    init(_ label: String, _ columns: Columns, help: String = "", changed: Bool = false, reset: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.init(columns: columns, label: label, help: help, changed: changed, reset: reset, mark: { EmptyView() }, content: content)
+    }
+}
+
+/// The diamond beside a setting: empty when it can move, full on a keyframe, half when its keyframes are elsewhere.
+/// Click it to set or remove a keyframe; ⌥-click it to write an expression.
+struct KeyMark: View {
+    let desk: Desk
+    let r: Reading
+    /// The pointer is over the row.
+    let over: Bool
+    @State private var hot = false
+
+    var body: some View {
+        if r.mark != .fixed {
+            ZStack {
+                Button { if Held.keys.contains(.option) { desk.toggleExpression(r.ref) } else { desk.model.toggleKey(r.ref) } } label: {
+                    Diamond(mark: r.mark).stroke(ink.ui, lineWidth: 1).background(Diamond(mark: r.mark).fill(ink.ui))
+                        .frame(width: 8, height: 8).frame(width: 15, height: 20).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).onHover { hot = $0 }
+                .help(r.mark == .here ? "Remove the keyframe here" : "Set a keyframe here. ⌥-click for an expression")
+                .accessibilityLabel(r.mark == .here ? "Remove Keyframe" : "Add Keyframe")
+                if over, r.before || r.after {
+                    arrow("chevron.compact.left", -1, "Previous keyframe").offset(x: -8).opacity(r.before ? 1 : 0.25).disabled(!r.before)
+                    arrow("chevron.compact.right", 1, "Next keyframe").offset(x: 8).opacity(r.after ? 1 : 0.25).disabled(!r.after)
+                }
+            }
+            .offset(x: 1.5)
+        }
+    }
+
+    private var ink: NSColor {
+        switch r.mark {
+        case .here, .elsewhere: return hot ? Theme.accentBright : Theme.accent
+        default: return hot ? Theme.text : (over ? Theme.text2 : Theme.text3.faded(0.75))
+        }
+    }
+    private func arrow(_ s: String, _ by: Int, _ help: String) -> some View {
+        Button { desk.model.jumpKey(r.ref, by) } label: { Image(systemName: s).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.text2.ui).frame(width: 6, height: 20).contentShape(Rectangle()) }
+            .buttonStyle(.plain).help(help).accessibilityLabel(help)
+    }
+
+    /// Both the outline and what is filled of it.
+    struct Diamond: Shape {
+        let mark: Reading.Mark
+        func path(in r: CGRect) -> Path { Path { p in p.move(to: CGPoint(x: r.midX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.midY)); p.addLine(to: CGPoint(x: r.midX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.midY)); p.closeSubpath() } }
+        func fill(_ c: Color) -> some View { Part(mark: mark).fill(c) }
+        private struct Part: Shape {
+            let mark: Reading.Mark
+            func path(in r: CGRect) -> Path {
+                guard mark == .here || mark == .elsewhere else { return Path() }
+                return Path { p in
+                    p.move(to: CGPoint(x: r.midX, y: r.minY))
+                    if mark == .here { p.addLine(to: CGPoint(x: r.maxX, y: r.midY)) }
+                    p.addLine(to: CGPoint(x: r.midX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.midY)); p.closeSubpath()
+                }
+            }
+        }
+    }
+}
+
+/// One setting of the clip that shows, or of an effect, mask or transition on it.
+struct SettingRow: View {
+    let desk: Desk
+    let columns: Columns
+    let owner: PropRef.Owner
+    let spec: ParamSpec
+    var body: some View { if let r = desk.read(owner, spec) { SettingBody(desk: desk, columns: columns, spec: spec, r: r).equatable() } }
+}
+
+struct SettingBody: View, Equatable {
+    let desk: Desk
+    let columns: Columns
+    let spec: ParamSpec
+    let r: Reading
+    @State private var over = false
+
+    nonisolated static func == (a: SettingBody, b: SettingBody) -> Bool { a.r == b.r && a.columns == b.columns && a.spec.name == b.spec.name && a.spec.kind == b.spec.kind }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Row(columns: columns, label: spec.name, help: spec.help, changed: r.changed, reset: { desk.model.reset([r.ref], "Reset \(spec.name)") }) { KeyMark(desk: desk, r: r, over: over) } content: {
+                SettingControl(desk: desk, columns: columns, spec: spec, r: r)
+            }
+            if spec.kind == .curve {
+                ToneField(points: r.value.curve, lit: r.changed) { v, done in desk.set(r.ref, .curve(v), done) }
+                    .frame(width: columns.full, height: 142).well().padding(.leading, Columns.start).padding(.bottom, 6)
+            }
+            if r.open || r.code != nil { ExpressionLine(desk: desk, columns: columns, spec: spec, r: r) }
+        }
+        .contentShape(Rectangle())
+        .onHover { over = $0 }
+        .contextMenu { SettingMenu(desk: desk, spec: spec, r: r) }
+    }
+}
+
+/// The control for a setting, by what kind of value it has.
+struct SettingControl: View {
+    let desk: Desk
+    let columns: Columns
+    let spec: ParamSpec
+    let r: Reading
+
+    private func set(_ v: Value, _ done: Bool = true) { desk.set(r.ref, v, done) }
+    private var place: String { "\(r.ref.owner) \(spec.id)" }
+
+    var body: some View {
+        switch spec.kind {
+        case .number: number
+        case .angle:
+            HStack(spacing: Columns.gap) {
+                Dial(value: r.value.number, up: ["rotation", "rotationX", "rotationY"].contains(spec.id), lit: r.changed) { set(.number(spec.fit($0)), $1) }
+                field(r.value.number, "") { set(.number($0), $1) }
+            }
+        case .point: if spec.isLinked || PointRow.sizes.contains(spec.id) { PointRow(desk: desk, columns: columns, spec: spec, r: r) } else { pair }
+        case .color: ColorRow(desk: desk, spec: spec, r: r)
+        case .toggle: Switch(r.value.bool) { set(.bool($0)) }.opacity(r.mixed ? 0.5 : 1)
+        case .choice: choice
+        case .text: WordsRow(desk: desk, columns: columns, spec: spec, r: r)
+        case .font: FontField(desk: desk, spec: spec, r: r)
+        case .curve: if r.changed { IconButton("arrow.uturn.backward", "Straight again", size: 20, glyph: 10) { desk.model.reset([r.ref], "Reset \(spec.name)") } }
+        case .outline: TextButton("Edit on the Picture", symbol: "pencil.and.outline", height: 21) { desk.editOutline(r.ref) }
+        case .lut: FileField(desk: desk, spec: spec, r: r)
+        case .media: MediaField(desk: desk, spec: spec, r: r)
+        case .look: EmptyView()
+        }
+    }
+
+    @ViewBuilder private var number: some View {
+        HStack(spacing: Columns.gap) {
+            if spec.isSeed {
+                IconButton("dice", "Another one at random", size: 21, glyph: 12) { set(.number(Double(Int.random(in: Int(spec.range?.lowerBound ?? 0)...Int(min(9999, spec.range?.upperBound ?? 9999)))))) }
+            } else if let s = spec.slider {
+                SlideBar(r.value.number, in: s, origin: spec.def.number, integer: spec.integer, lit: r.changed) { set(.number(spec.round($0)), $1) }.padding(.horizontal, -1)
+            }
+            field(r.value.number, "") { set(.number($0), $1) }
+        }
+    }
+
+    private func field(_ v: Double, _ mark: String, width: CGFloat? = Columns.value, _ change: @escaping (Double, Bool) -> Void) -> some View {
+        NumberField(v, range: spec.range, step: spec.step, unit: spec.unit.rawValue, digits: spec.digits, integer: spec.integer, width: width, lit: r.lit, mark: mark, mixed: r.mixed, place: place + mark, change: change)
+    }
+
+    private var pair: some View {
+        let p = r.value.point
+        return HStack(spacing: 6) {
+            field(p.x, "X", width: nil) { set(.point(Vec2($0, p.y)), $1) }
+            field(p.y, "Y", width: nil) { set(.point(Vec2(p.x, $0)), $1) }
+        }
+    }
+
+    private var choice: some View {
+        ChoiceField(options: spec.options, value: r.mixed ? "" : r.value.text, room: columns.wide, symbols: spec.symbols, lit: r.lit, tryOut: { desk.tryOut(r.ref, $0.map { .text($0) }) }) { set(.text($0)) }
+    }
+}
+
+/// A choice: words side by side while they fit, else a menu. What the pointer is on in the menu shows in the viewer already.
+struct ChoiceField: View {
+    let options: [ParamSpec.Option]
+    /// Empty when several things are selected and differ.
+    let value: String
+    let room: CGFloat
+    var symbols: [String]?
+    var lit = false
+    var tryOut: (String?) -> Void = { _ in }
+    let choose: (String) -> Void
+
+    var body: some View {
+        let pick = Binding<String> { value } set: { if $0 != value { choose($0) } }
+        if let symbols { Segments(symbols: pick, zip(options, symbols).map { ($0.id, $1, $0.name) }, height: 22) } else if fits {
+            Segments(pick, options.map { ($0.id, $0.name) }, height: 22)
+        } else {
+            MenuField(value.isEmpty ? "–" : (options.first { $0.id == value }?.name ?? value), lit: lit, left: { tryOut(nil) }) {
+                options.map { o in var i = Menus.Item.act(o.name, on: o.id == value) { choose(o.id) }; i.over = { tryOut(o.id) }; return i }
+            }
+        }
+    }
+
+    /// Up to four words that fit side by side.
+    private var fits: Bool {
+        guard options.count <= 4 else { return false }
+        let font = Theme.font(11, 650)
+        let words = options.reduce(CGFloat(4)) { $0 + ($1.name as NSString).size(withAttributes: [.font: font]).width + 20 }
+        return words <= room
+    }
+}
+
+extension ParamSpec {
+    var isSeed: Bool { integer && (id == "seed" || id.hasSuffix("Seed")) }
+    /// Digits after the point: enough to see a small step of the slider.
+    var digits: Int {
+        guard !integer, let s = slider ?? range else { return integer ? 0 : 1 }
+        let span = s.upperBound - s.lowerBound
+        return span <= 3 ? 3 : (span <= 20 ? 2 : 1)
+    }
+    /// What a point of dragging in the field changes: a round number that crosses the slider's range in a few hundred points.
+    var step: Double {
+        guard let s = slider ?? range else { return 1 }
+        let span = s.upperBound - s.lowerBound
+        if integer { return max(0.05, min(1, span / 200)) }
+        return [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5].first { $0 >= span / 320 } ?? 1
+    }
+    func round(_ v: Double) -> Double { let k = pow(10, Double(span100 ? 0 : digits)); return (v * k).rounded() / k }
+    /// Sliders over a hundred or more give whole numbers.
+    private var span100: Bool { (slider ?? range).map { $0.upperBound - $0.lowerBound >= 100 } ?? false }
+    func fit(_ v: Double) -> Double { range.map { v.clamped($0.lowerBound, $0.upperBound) } ?? v }
+
+    /// Choices everybody knows as symbols.
+    var symbols: [String]? {
+        guard id == "align", options.count == 4 else { return nil }
+        return ["text.alignleft", "text.aligncenter", "text.alignright", "text.justify"]
+    }
+}

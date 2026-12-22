@@ -20,7 +20,7 @@ public final class FrameContext {
     var mattes: [String: Picture] = [:]
     var fingerprintCache: Int?
     /// Stand-ins for previews, where there is no project to take media and subjects from.
-    var samples: (media: MTLTexture?, subject: MTLTexture?)?
+    var samples: (media: Tex?, subject: Tex?)?
     /// Kept alive until the GPU is done with this frame: decoder memory, pictures that are not from the pool.
     private var held: [Any] = []
     private var evaluators: [ID: Evaluator] = [:]
@@ -139,12 +139,16 @@ public final class FrameContext {
             input = pool.take(source.width, source.height)
             draw(engine.gpu.pipeline("fs_toLinear"), into: input.mtl, label: "linear") { $0.setFragmentTexture(source.mtl, index: 0) }
         }
-        // Wide blurs run on a smaller picture: same look, a fraction of the work.
+        func half(_ t: Tex) -> Tex {
+            let small = pool.take(max(1, (t.width + 1) / 2), max(1, (t.height + 1) / 2))
+            draw(engine.gpu.pipeline("fs_scale"), into: small.mtl, label: "shrink") { $0.setFragmentTexture(t.mtl, index: 0) }
+            return small
+        }
+        // Wide blurs, and blurs with a small result, run on a smaller picture: same look, a fraction of the work.
         var sigma = max(0, radius) * 0.5
-        while sigma > 24, min(input.width, input.height) > 96 {
-            let small = pool.take(max(1, (input.width + 1) / 2), max(1, (input.height + 1) / 2))
+        while min(input.width, input.height) > 96, sigma > 24 || (sigma > 5 && Double(input.width) > Double(w) * 1.9) {
+            let small = half(input)
             sigma *= Double(small.width) / Double(input.width)
-            draw(engine.gpu.pipeline("fs_scale"), into: small.mtl, label: "shrink") { $0.setFragmentTexture(input.mtl, index: 0) }
             input = small
         }
         var out = input
@@ -154,6 +158,8 @@ public final class FrameContext {
             g.edgeMode = clampEdges ? .clamp : .zero
             g.encode(commandBuffer: commands, sourceTexture: input.mtl, destinationTexture: out.mtl)
         }
+        // Down to the wanted size in halves, so no pixel is skipped.
+        while Double(out.width) > Double(w) * 1.9, min(out.width, out.height) > 1 { out = half(out) }
         if linear {
             let gamma = pool.take(out.width, out.height)
             draw(engine.gpu.pipeline("fs_toGamma"), into: gamma.mtl, label: "gamma") { $0.setFragmentTexture(out.mtl, index: 0) }

@@ -1,0 +1,338 @@
+import AppKit
+import CoreVideo
+import Metal
+import QuartzCore
+import VFXCore
+import VFXRender
+
+/// Draws frames for the viewer on a thread of its own and puts them on the display. While playing, a few frames are drawn ahead
+/// and shown by a display link, so a busy window or one slow frame doesn't make the picture stutter.
+final class Screen: @unchecked Sendable {
+    /// A frame to draw.
+    struct Shot {
+        var project: Project
+        var comp: ID
+        var revision: Int
+        var time: Double
+        /// Pixels per composition pixel.
+        var scale: Double
+        var draft: Bool
+    }
+
+    /// What playback needs to know.
+    struct Plan {
+        var project: Project
+        var comp: ID
+        var revision: Int
+        var rate: FrameRate
+        /// 1 forward, 2 double speed, -1 backwards.
+        var speed: Double
+        var range: ClosedRange<Double>
+        var loop: Bool
+        var scale: Double
+        /// Lowers the resolution when the Mac can't keep up.
+        var adapts: Bool
+        /// The moment that is heard now.
+        var clock: @Sendable () -> Double
+    }
+
+    private final class Slot { var texture: MTLTexture?; var frame = Int.min; var revision = -1; var ready = false; var time = 0.0 }
+
+    let layer = CAMetalLayer()
+    let engine: RenderEngine
+    /// Called on the main thread after a still frame: what couldn't be drawn, by clip or effect.
+    var onProblems: (@MainActor @Sendable ([ID: String]) -> Void)?
+    /// Called for each refresh of the display while playing, on the display's thread.
+    var onTick: (@Sendable (Double) -> Void)?
+    /// Called on the main thread when playback reaches the end.
+    var onEnd: (@MainActor @Sendable () -> Void)?
+    /// Share of the asked resolution that playback manages right now.
+    private(set) var ease = 1.0
+    /// How the last playback went: frames shown, frames that were due but never seen, and how long one takes to draw.
+    struct Stats: Sendable { var shown = 0, skipped = 0, drawn = 0; var seconds = 0.0, worst = 0.0; var average: Double { drawn > 0 ? seconds / Double(drawn) : 0 } }
+    private(set) var stats = Stats()
+    private var lastShown: Int?
+
+    private let work = DispatchQueue(label: "vfx.screen", qos: .userInteractive)
+    private let lock = NSLock()
+    /// Held while something is put on the display.
+    private let glass = NSLock()
+    private var slots = (0..<6).map { _ in Slot() }
+    private var shown: Slot?
+    private var wanted: Shot?
+    private var busy = false
+    private var plan: Plan?
+    private var filling = false
+    private var average = 0.0
+    private var link: CVDisplayLink?
+    private var refresh = 1.0 / 60
+    private var frame = CGRect.zero
+    private var pixelated = false
+    private var seeThrough = false
+    private var visible = true
+    private let queue: MTLCommandQueue
+    private let quad: MTLRenderPipelineState
+
+    init(engine: RenderEngine) {
+        self.engine = engine
+        let d = engine.gpu.device
+        queue = d.makeCommandQueue()!
+        let source = """
+        #include <metal_stdlib>
+        using namespace metal;
+        struct V { float4 p [[position]]; float2 uv; };
+        vertex V vs(uint i [[vertex_id]], constant float4 &r [[buffer(0)]]) {
+            float2 c = float2(i & 1, i >> 1);
+            return { float4(r.x + c.x * r.z, r.y - c.y * r.w, 0, 1), c };
+        }
+        fragment float4 fs(V in [[stage_in]], texture2d<float> t [[texture(0)]], constant bool &blocky [[buffer(0)]], constant float &squares [[buffer(1)]]) {
+            constexpr sampler smooth(filter::linear, address::clamp_to_edge), blocks(filter::nearest, address::clamp_to_edge);
+            float4 c = blocky ? t.sample(blocks, in.uv) : t.sample(smooth, in.uv);
+            if (squares <= 0) return float4(c.rgb, 1);
+            int2 q = int2(floor(in.p.xy / squares));
+            return float4(c.rgb + (1 - c.a) * ((q.x + q.y) % 2 == 0 ? 0.42 : 0.52), 1);
+        }
+        """
+        let lib = try! d.makeLibrary(source: source, options: nil)
+        let p = MTLRenderPipelineDescriptor()
+        p.vertexFunction = lib.makeFunction(name: "vs")
+        p.fragmentFunction = lib.makeFunction(name: "fs")
+        p.colorAttachments[0].pixelFormat = .bgra8Unorm
+        quad = try! d.makeRenderPipelineState(descriptor: p)
+        layer.device = d
+        layer.pixelFormat = .bgra8Unorm
+        layer.colorspace = RenderEngine.colorSpace
+        layer.framebufferOnly = true
+        layer.isOpaque = true
+        layer.maximumDrawableCount = 3
+    }
+
+    // MARK: The view
+
+    /// Where the picture lies in the layer, in pixels from its top left corner.
+    func place(_ r: CGRect, in size: CGSize, pixelated blocky: Bool) {
+        lock.lock()
+        let changed = frame != r || layer.drawableSize != size || pixelated != blocky
+        frame = r; pixelated = blocky
+        if layer.drawableSize != size, size.width >= 1, size.height >= 1 { layer.drawableSize = size }
+        let s = shown
+        lock.unlock()
+        if changed { present(s) }
+    }
+
+    /// Whether squares show where the picture is transparent. The next frame that is drawn has it.
+    var checker: Bool { get { lock.lock(); defer { lock.unlock() }; return seeThrough } set { lock.lock(); seeThrough = newValue; lock.unlock() } }
+
+    /// A hidden window has no drawables to give: nothing is presented while it is.
+    func setVisible(_ v: Bool) {
+        lock.lock(); visible = v; let s = shown; lock.unlock()
+        if v { present(s) }
+    }
+
+    /// The picture on screen, for the color picker and for saving a frame.
+    var picture: MTLTexture? { lock.lock(); defer { lock.unlock() }; return shown?.texture }
+
+    // MARK: Stills
+
+    /// Draws a frame and shows it. When asked faster than it can draw, only the newest is drawn.
+    func show(_ s: Shot) {
+        lock.lock()
+        wanted = s
+        let start = !busy
+        busy = true
+        lock.unlock()
+        if start { work.async { self.drain() } }
+    }
+
+    private func drain() {
+        while true {
+            lock.lock()
+            guard let s = wanted, plan == nil else { busy = false; lock.unlock(); return }
+            wanted = nil
+            let slot = slots.first { $0 !== shown }!
+            slot.ready = false
+            lock.unlock()
+            let problems = draw(s, into: slot)
+            lock.lock()
+            slot.ready = true
+            slot.revision = s.revision
+            slot.frame = .min
+            let late = plan != nil
+            if !late { shown = slot }
+            lock.unlock()
+            if late { continue }
+            present(slot)
+            if let f = onProblems { DispatchQueue.main.async { MainActor.assumeIsolated { f(problems) } } }
+        }
+    }
+
+    private func draw(_ s: Shot, into slot: Slot) -> [ID: String] {
+        guard let c = s.project.comp(s.comp) else { return [:] }
+        let w = max(1, Int((Double(c.width) * s.scale).rounded())), h = max(1, Int((Double(c.height) * s.scale).rounded()))
+        if slot.texture?.width != w || slot.texture?.height != h {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+            d.usage = [.renderTarget, .shaderRead]
+            d.storageMode = .shared
+            slot.texture = engine.gpu.device.makeTexture(descriptor: d)
+        }
+        slot.time = s.time
+        do { return try engine.render(s.project, comp: s.comp, at: s.time, scale: s.scale, draft: s.draft, into: slot.texture, transparent: checker).problems } catch { return [s.comp: "\(error)"] }
+    }
+
+    private func present(_ slot: Slot?) {
+        glass.lock(); defer { glass.unlock() }
+        lock.lock()
+        let r = frame, size = layer.drawableSize, on = visible, tex = slot?.texture
+        var blocky = pixelated, squares: Float = seeThrough ? Float(8 * layer.contentsScale) : 0
+        lock.unlock()
+        guard on, let tex, r.width > 0, size.width >= 1, let d = layer.nextDrawable(), let b = queue.makeCommandBuffer() else { return }
+        let p = MTLRenderPassDescriptor()
+        p.colorAttachments[0].texture = d.texture
+        p.colorAttachments[0].loadAction = .clear
+        p.colorAttachments[0].storeAction = .store
+        p.colorAttachments[0].clearColor = MTLClearColor(red: 0.059, green: 0.055, blue: 0.075, alpha: 1)
+        guard let e = b.makeRenderCommandEncoder(descriptor: p) else { return }
+        var q = SIMD4<Float>(Float(r.minX / size.width * 2 - 1), Float(1 - r.minY / size.height * 2), Float(r.width / size.width * 2), Float(r.height / size.height * 2))
+        e.setRenderPipelineState(quad)
+        e.setVertexBytes(&q, length: 16, index: 0)
+        e.setFragmentBytes(&blocky, length: 1, index: 0)
+        e.setFragmentBytes(&squares, length: 4, index: 1)
+        e.setFragmentTexture(tex, index: 0)
+        e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        e.endEncoding()
+        b.present(d)
+        b.commit()
+    }
+
+    // MARK: Playing
+
+    func play(_ p: Plan) {
+        lock.lock()
+        plan = p
+        wanted = nil
+        average = 0
+        stats = Stats()
+        lastShown = nil
+        if !p.adapts { ease = 1 }
+        for s in slots where s !== shown { s.ready = false; s.frame = .min }
+        lock.unlock()
+        startLink()
+        wake()
+    }
+
+    /// An edited project, or another size, while playing.
+    func change(_ edit: (inout Plan) -> Void) {
+        lock.lock()
+        if plan != nil { edit(&plan!) }
+        lock.unlock()
+        wake()
+    }
+
+    func stop() {
+        lock.lock(); plan = nil; lock.unlock()
+        if let l = link, CVDisplayLinkIsRunning(l) { CVDisplayLinkStop(l) }
+    }
+
+    private func startLink() {
+        if link == nil {
+            CVDisplayLinkCreateWithActiveCGDisplays(&link)
+            guard let l = link else { return }
+            CVDisplayLinkSetOutputHandler(l) { [weak self] _, _, _, _, _ in self?.tick(); return kCVReturnSuccess }
+        }
+        guard let l = link else { return }
+        let t = CVDisplayLinkGetNominalOutputVideoRefreshPeriod(l)
+        if t.timeScale > 0, t.timeValue > 0 { refresh = Double(t.timeValue) / Double(t.timeScale) }
+        if !CVDisplayLinkIsRunning(l) { CVDisplayLinkStart(l) }
+    }
+
+    /// Follows the window to another display.
+    func moved(to display: CGDirectDisplayID) { if let l = link { CVDisplayLinkSetCurrentCGDisplay(l, display) } }
+
+    private func tick() {
+        lock.lock()
+        guard let p = plan else { lock.unlock(); return }
+        let t = p.clock(), f = p.rate.frame(at: t)
+        let ready = slots.filter { $0.ready && $0.revision == p.revision && $0.frame != .min }
+        var pick = ready.first { $0.frame == f }
+        if pick == nil {
+            // Late: the nearest frame that has just passed is better than none.
+            let past = ready.filter { p.speed >= 0 ? $0.frame < f && $0.frame > f - 12 : $0.frame > f && $0.frame < f + 12 }
+            pick = past.min { abs($0.frame - f) < abs($1.frame - f) }
+            if let s = shown, let q = pick, s.revision == p.revision, s.frame != .min, abs(s.frame - f) <= abs(q.frame - f) { pick = nil }
+        }
+        let new = pick !== shown && pick != nil
+        if new, let s = pick {
+            shown = s
+            stats.shown += 1
+            // Frames between the last one and this one that were due (more are due than shown when playing faster than the display).
+            if let l = lastShown, (s.frame - l) * (p.speed < 0 ? -1 : 1) > 1 { stats.skipped += max(0, abs(s.frame - l) - Int(max(1, (abs(p.speed) * p.rate.value * refresh).rounded(.up)))) }
+            lastShown = s.frame
+        }
+        lock.unlock()
+        if new { present(pick) }
+        onTick?(t)
+        let over = p.speed >= 0 ? t >= p.range.upperBound - 1e-4 : t <= p.range.lowerBound + 1e-4
+        if over, !p.loop {
+            lock.lock(); let still = plan != nil; plan = nil; lock.unlock()
+            if still, let done = onEnd { DispatchQueue.main.async { MainActor.assumeIsolated { done() } } }
+            return
+        }
+        wake()
+    }
+
+    private func wake() {
+        lock.lock()
+        let start = plan != nil && !filling
+        if start { filling = true }
+        lock.unlock()
+        if start { work.async { self.fill() } }
+    }
+
+    /// The frames that will be needed next, the nearest first.
+    private func upcoming(_ p: Plan) -> [Int] {
+        let now = p.clock(), len = p.range.upperBound - p.range.lowerBound
+        let step = max(1 / p.rate.value, refresh * abs(p.speed)) * (p.speed < 0 ? -1 : 1)
+        var out: [Int] = []
+        for k in 0..<(slots.count - 1) {
+            var t = now + Double(k) * step
+            if t >= p.range.upperBound - 1e-6 || t < p.range.lowerBound {
+                guard p.loop, len > 0 else { break }
+                t = p.range.lowerBound + (t - p.range.lowerBound).truncatingRemainder(dividingBy: len)
+                if t < p.range.lowerBound { t += len }
+            }
+            let f = p.rate.frame(at: t)
+            if !out.contains(f) { out.append(f) }
+        }
+        return out
+    }
+
+    private func fill() {
+        while true {
+            lock.lock()
+            guard let p = plan else { filling = false; lock.unlock(); return }
+            let need = upcoming(p)
+            func has(_ s: Slot, _ f: Int) -> Bool { s.frame == f && s.revision == p.revision && s.ready }
+            guard let f = need.first(where: { f in !slots.contains { has($0, f) } }),
+                  let slot = slots.first(where: { s in s !== shown && !need.contains { has(s, $0) } }) else { filling = false; lock.unlock(); return }
+            slot.ready = false
+            slot.frame = f
+            slot.revision = p.revision
+            let scale = p.scale * (p.adapts ? ease : 1)
+            lock.unlock()
+            let start = CACurrentMediaTime()
+            _ = draw(Shot(project: p.project, comp: p.comp, revision: p.revision, time: p.rate.time(ofFrame: f), scale: scale, draft: true), into: slot)
+            let took = CACurrentMediaTime() - start
+            lock.lock()
+            slot.ready = true
+            stats.drawn += 1; stats.seconds += took; stats.worst = max(stats.worst, took)
+            if p.adapts { adapt(took, budget: max(1 / p.rate.value / max(1, abs(p.speed)), refresh)) }
+            lock.unlock()
+        }
+    }
+
+    /// Finds the resolution this Mac can play at: down quickly when frames take too long, up again slowly.
+    private func adapt(_ took: Double, budget: Double) {
+        average = average == 0 ? took : average * 0.85 + took * 0.15
+        if average > budget * 0.92, ease > 0.34 { ease = max(0.34, ease * 0.8); average = 0 } else if average > 0, average < budget * 0.42, ease < 1 { ease = min(1, ease * 1.06); average *= 1.1 }
+    }
+}

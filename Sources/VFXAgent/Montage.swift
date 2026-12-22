@@ -1,0 +1,378 @@
+import Foundation
+import VFXCore
+import VFXRender
+
+/// A whole montage from a song and some pictures: which part of the music, where to cut, what to show, how it moves.
+enum Montage {
+    /// One picture between two cuts, in seconds of the video.
+    struct Shot: Equatable {
+        var start: Double
+        var end: Double
+        /// 0 calm … 1 loud.
+        var level: Double
+        /// The music gets louder right here.
+        var drop = false
+        /// The first one of eight beats.
+        var phrase = false
+        var length: Double { end - start }
+    }
+
+    /// A good place in a video.
+    struct Moment {
+        /// Its middle, in seconds of the file.
+        var t: Double
+        /// How good it looks: light, contrast, sharpness.
+        var score: Double
+        /// How much moves, 0…1.
+        var motion: Double
+    }
+
+    // MARK: Rhythm
+
+    /// Beats that are neither too fast to cut on nor too slow to feel.
+    static func grid(_ beats: [Double], bars: [Double]) -> [Double] {
+        guard beats.count > 3 else { return beats }
+        let gap = median(beats)
+        if gap < 0.36 {
+            // Every other one, starting on a bar.
+            let first = bars.first.flatMap { b in beats.firstIndex { abs($0 - b) < gap * 0.3 } } ?? 0
+            return beats.enumerated().filter { ($0.offset - first) % 2 == 0 }.map(\.element)
+        }
+        if gap > 0.86 {
+            let between = zip(beats, beats.dropFirst()).map { (a: Double, b: Double) in (a + b) / 2 }
+            return (beats + between).sorted()
+        }
+        return beats
+    }
+
+    private static func median(_ b: [Double]) -> Double { let d = zip(b.dropFirst(), b).map { $0 - $1 }.sorted(); return d.isEmpty ? 0.5 : d[d.count / 2] }
+
+    /// Beats all through a stretch of the music, also where none were heard (a quiet start, a break).
+    static func filled(_ beats: [Double], from: Double, to: Double) -> [Double] {
+        guard beats.count > 1 else { return stride(from: from, through: to, by: 0.5).map { $0 } }
+        let gap = median(beats)
+        var out: [Double] = []
+        for b in beats {
+            if let l = out.last, b - l > gap * 1.6 {
+                let n = max(1, Int(((b - l) / gap).rounded())), step = (b - l) / Double(n)
+                for i in 1..<max(2, n) where i < n { out.append(l + step * Double(i)) }
+            }
+            out.append(b)
+        }
+        while let f = out.first, f - gap > from - gap * 0.25 { out.insert(f - gap, at: 0) }
+        while let l = out.last, l + gap < to + gap * 0.25 { out.append(l + gap) }
+        return out.filter { $0 > from - gap * 0.25 && $0 < to + gap * 0.25 }
+    }
+
+    /// The part of a song that carries a video of some length best: it starts on a bar, and it is loud or gets loud soon.
+    static func window(_ length: Double, of total: Double, starts: [Double], energy: Energy?) -> Double {
+        guard total > length + 1, let e = energy, !e.curve.isEmpty else { return starts.first.map { $0 < 2 ? $0 : 0 } ?? 0 }
+        func mean(_ a: Double, _ b: Double) -> Double {
+            let i = Int(a * 4).clamped(0, e.curve.count - 1), j = Int(b * 4).clamped(i, e.curve.count - 1), part = e.curve[i...j]
+            return part.reduce(0, +) / Double(part.count)
+        }
+        let places = starts.filter { $0 + length <= total + 0.05 }
+        guard !places.isEmpty else { return 0 }
+        func worth(_ t: Double) -> Double {
+            let third = length / 3, rise = (mean(t + third, t + length) - mean(t, t + third)).clamped(-0.4, 0.4)
+            // Of two that are as good the earlier one: songs are known by their beginnings.
+            return mean(t, t + length) + rise * 0.35 - (mean(t, min(t + 1, total)) < 0.08 ? 0.3 : 0) - t / total * 0.04
+        }
+        return places.max { worth($0) < worth($1) } ?? 0
+    }
+
+    /// Cuts between two moments of the music, always on a beat: few long shots where it is calm, more where it is loud.
+    /// `slow` 1, 2… makes all of it calmer, for when there is little to show.
+    static func shots(grid: [Double], bars: [Double], from: Double, to: Double, every: Int?, energy: Energy?, slow: Int = 0) -> [Shot] {
+        let b = filled(grid, from: from, to: to)
+        guard b.count > 1 else { return [Shot(start: 0, end: to - from, level: 0.6)] }
+        let gap = median(b), bar = bars.first { $0 > from - gap * 0.3 } ?? from
+        let zero = b.indices.min { abs(b[$0] - bar) < abs(b[$1] - bar) } ?? 0
+        func level(_ i: Int) -> Double {
+            guard let e = energy else { return 0.6 }
+            // Looks ahead over the next beats: a cut announces what comes.
+            let v = (0..<4).map { e.level(at: b[i] + Double($0) * gap + 0.05) }
+            return v.reduce(0, +) / 4
+        }
+        // Places in a phrase of eight beats where it cuts, from calm to loud.
+        let patterns: [Set<Int>] = [[0], [0, 4], [0, 4, 6], [0, 2, 4, 5, 6]]
+        var out: [Shot] = [], start = from, now = level(0), last = -1
+        var first = (drop: false, phrase: true)
+        for i in b.indices.dropFirst() where b[i] < to - 0.3 {
+            let l = level(i), at = ((i - zero) % 8 + 8) % 8, before = level(max(0, i - 4))
+            let drop = energy != nil && l > 0.74 && before < 0.6 && at % 2 == 0 && i - last > 8
+            let loud = l > 0.74 ? 3 : (l > 0.45 ? 2 : 1), row = patterns[max(0, loud - slow)]
+            let cut = every.map { ((i - zero) % $0 + $0) % $0 == 0 } ?? (row.contains(at) || drop)
+            guard cut, b[i] - start >= 0.34 else { continue }
+            out.append(Shot(start: start - from, end: b[i] - from, level: now, drop: first.drop, phrase: first.phrase))
+            start = b[i]
+            now = l
+            first = (drop, at == 0)
+            if drop { last = i }
+        }
+        // What is left over at the end is too short for a picture of its own.
+        if to - start < 0.5, let l = out.popLast() { start = l.start + from; now = l.level; first = (l.drop, l.phrase) }
+        out.append(Shot(start: start - from, end: to - from, level: now, drop: first.drop, phrase: first.phrase))
+        return out
+    }
+
+    /// Even cuts without music.
+    static func even(_ length: Double, _ n: Int) -> [Shot] { (0..<max(1, n)).map { Shot(start: length * Double($0) / Double(n), end: length * Double($0 + 1) / Double(n), level: 0.5) } }
+
+    // MARK: Moments
+
+    /// Good places in a video, by looking at small frames all over it. Also says where it cuts, when it does.
+    static func look(_ m: MediaItem, project: ID, tools: Tools, until end: Date) -> (moments: [Moment], cuts: [Double]) {
+        let edge = min(0.4, m.duration * 0.06), n = max(3, min(18, Int(m.duration / 0.7)))
+        var seen: [(t: Double, a: Glance, move: Double)] = []
+        for i in 0..<n where Date() < end {
+            let t = edge + (Double(i) + 0.5) / Double(n) * (m.duration - 2 * edge)
+            guard let a = (try? tools.picture(of: m, project: project, at: t, side: 160)).flatMap({ Glance($0) }) else { continue }
+            let b = (try? tools.picture(of: m, project: project, at: min(m.duration - 0.05, t + 0.2), side: 160)).flatMap { Glance($0) }
+            seen.append((t, a, b.map { a.change(to: $0) } ?? 0))
+        }
+        guard !seen.isEmpty else { return ([], m.scenes ?? []) }
+        let sharp = max(1e-6, seen.map(\.a.detail).max() ?? 1), lively = max(0.004, seen.map(\.move).max() ?? 1)
+        let list = seen.map { s -> Moment in
+            let off = (s.a.mean - 0.46) / 0.46, light = 1 - min(1, off * off * 1.3), contrast = min(1, s.a.spread / 0.2)
+            var v = 0.35 * light + 0.25 * contrast + 0.4 * (s.a.detail / sharp)
+            // Everything changes at once: the camera is being swung around, or it cuts there.
+            if s.move > 0.16 { v -= 0.35 }
+            if s.a.brightest < 0.08 { v -= 1 }
+            return Moment(t: s.t, score: v, motion: min(1, s.move / lively))
+        }
+        var cuts = m.scenes ?? []
+        // Only files that seem to be edited already are searched for their cuts, which takes longer.
+        if m.scenes == nil, Date() < end, zip(seen, seen.dropFirst()).contains(where: { $0.a.change(to: $1.a) > 0.22 }) { cuts = (try? Analysis.scenes(m, project: project)) ?? [] }
+        return (list, cuts)
+    }
+
+    /// Where a shot of some length starts in a video: around the best moment that isn't used yet, not over a cut, livelier when it is loud.
+    static func pick(_ length: Double, in duration: Double, _ moments: [Moment], cuts: [Double], used: [ClosedRange<Double>], level: Double, spare: Double) -> Double {
+        let most = max(0, duration - length)
+        // Room for transitions on both sides, when there is.
+        let lo = min(spare, most / 2), hi = max(lo, most - spare)
+        let list = moments.isEmpty ? (0..<8).map { Moment(t: (Double($0) + 0.5) / 8 * duration, score: 0.5, motion: 0.5) } : moments
+        var best = (at: ((lo + hi) / 2), worth: -Double.infinity)
+        for m in list {
+            var a = (m.t - length * 0.45).clamped(lo, hi)
+            if let c = cuts.first(where: { $0 > a + 0.02 && $0 < a + length - 0.02 }) {
+                // Beside the cut, on the side the moment is on.
+                a = m.t < c ? c - length - 0.04 : c + 0.04
+                if a < 0 || a > most || cuts.contains(where: { $0 > a + 0.02 && $0 < a + length - 0.02 }) { continue }
+            }
+            let over = used.reduce(0.0) { $0 + max(0, min(a + length, $1.upperBound) - max(a, $1.lowerBound)) } / length
+            // The very first good moments before later ones: videos are told in their order.
+            let worth = m.score + (1 - abs(m.motion - level)) * 0.3 - over * 2.5 - m.t / max(1, duration) * 0.05
+            if worth > best.worth { best = (a, worth) }
+        }
+        return best.at.clamped(0, most)
+    }
+
+    // MARK: The command
+
+    static func make(_ call: Call) throws -> CommandResult {
+        let before = try call.project(), f = try call.finder(before), tools = call.engine.tools
+        // The music.
+        var song = try call["music"].map { j -> MediaItem in
+            // A clip on the timeline stands for its file.
+            if let s = j.text, let k = before.mainComp.clip(s), let m = before.item(k.media) { return m }
+            let m = try Media.sources(j, call, f)
+            guard m.count == 1 else { throw CommandError("“music” is one file: \(Read.quoted(j)) is \(m.count).") }
+            return m[0]
+        }
+        if song == nil {
+            let used = before.mainComp.clips.filter { $0.kind == .audio }.max { $0.duration < $1.duration }.flatMap { before.item($0.media) }, all = before.media.filter { $0.kind == .audio }
+            song = used ?? (all.count == 1 ? all[0] : all.max { $0.duration < $1.duration })
+            if all.count > 1, used == nil, let s = song { call.warn("No “music” was named; “\(s.name)” is the longest sound in the project.") }
+        }
+        if let s = song, s.kind != .audio, !s.hasAudio { throw CommandError("\(s.label) has no sound. “music” is a sound file.") }
+        // What it shows.
+        var items = try call["media"].map { try Media.sources($0, call, f) } ?? before.media
+        // (Files that aren't in the project yet have no id.)
+        func isSong(_ m: MediaItem) -> Bool { song.map { m.path == $0.path } ?? false }
+        let sounds = items.filter { $0.kind == .audio }
+        items = items.filter { $0.kind != .audio && !isSong($0) }
+        if call.has("media"), sounds.contains(where: { !isSong($0) }) { call.warn("\(Read.list(sounds.filter { !isSong($0) }.map(\.name))) \(sounds.count == 1 ? "is" : "are") sound and can't be shown.") }
+        guard !items.isEmpty else { throw CommandError("There are no videos or pictures to show. Bring some in with import_media, or name files in “media”.") }
+
+        var notes: [String] = [], energy: Energy?, beats: [Double] = [], bars: [Double] = []
+        if let s = song {
+            call.progress(0.02, "Listening to \(s.name)")
+            do {
+                let b = try Analysis.beats(s, project: before.id)
+                beats = b.beats; bars = b.bars
+                song?.beats = b.beats; song?.bpm = b.bpm
+            } catch { if let known = s.beats, known.count > 3 { beats = known } else { call.warn("The beat of “\(s.name)” could not be found (\(error)), so it cuts evenly.") } }
+            energy = try? Energy(s, project: before.id)
+            if beats.count < 8 { beats = [] }
+        }
+        // How long it gets: about two seconds for each picture, a bit more of videos.
+        let natural = items.reduce(0.0) { $0 + ($1.kind == .image ? 1.9 : min(5, max(1.5, $1.duration * 0.4))) }
+        let asked = try f.length("duration"), total = song.map { $0.duration > 0 ? $0.duration : 600 } ?? 600
+        var length = asked ?? natural.clamped(8, 40)
+        if length > total + 0.05 { if asked != nil { call.warn("The music is only \(Show.time(total)) long, so the montage is too.") }; length = total }
+        let everyText = try call.text("every").map { Easing.key($0) }
+        let every: Int? = try everyText.flatMap { t in
+            if ["energy", "auto", "music", "default"].contains(t) { return nil }
+            if ["beat", "everybeat"].contains(t) { return 1 }
+            if ["bar", "everybar", "measure"].contains(t) { return 4 }
+            guard let n = Int(t.filter(\.isNumber)), (1...32).contains(n) else { throw CommandError("“every” is \"energy\" or a number of beats from 1 to 32, not “\(t)”.") }
+            return n
+        }
+        let grid = every == nil ? Montage.grid(beats, bars: bars) : beats
+        if bars.isEmpty, let g = grid.first { bars = stride(from: 0, to: grid.count, by: 4).map { grid[$0] }; if bars.isEmpty { bars = [g] } }
+        var from = 0.0
+        if let j = call["music_start"], !["best", "auto"].contains(Easing.key(j.text ?? "")) {
+            guard let t = TimeText.read(j, rate: before.mainComp.rate, length: total), t >= 0, t < total - 1 else { throw CommandError("“music_start” is a second of the song (\(Show.time(total)) long), not \(Read.quoted(j)).") }
+            // A hair beside the beat would be off all the way.
+            from = grid.min { abs($0 - t) < abs($1 - t) }.flatMap { abs($0 - t) < 0.3 ? $0 : nil } ?? t
+            length = min(length, total - from)
+        } else if !grid.isEmpty { from = window(length, of: total, starts: bars, energy: energy) }
+        var to = min(total, from + length)
+        // It ends on a beat as well, unless the song ends there.
+        if let e = grid.min(by: { abs($0 - to) < abs($1 - to) }), abs(e - to) < 1.2, e - from > 2, to < total - 0.3 { to = e }
+
+        // Fewer cuts when there is little to show.
+        func room(_ m: MediaItem) -> Double { m.kind == .image ? 1.6 : max(1, m.duration / 1.6) }
+        let enough = max(2, items.reduce(0) { $0 + room($1) } * 1.35)
+        var shots: [Shot] = []
+        for slow in 0...3 {
+            shots = grid.isEmpty ? even(to - from, max(1, Int(((to - from) / 2.1).rounded()))) : self.shots(grid: grid, bars: bars, from: from, to: to, every: every, energy: energy, slow: slow)
+            if every != nil || grid.isEmpty || Double(shots.count) <= enough { break }
+        }
+
+        // Which part of each video.
+        let videos = items.filter { $0.kind == .video && $0.duration > 0 }, until = Date().addingTimeInterval(min(40, 8 + Double(videos.count) * 2))
+        final class Count: @unchecked Sendable { var n = 0; let lock = NSLock(); func next() -> Int { lock.lock(); defer { lock.unlock() }; n += 1; return n } }
+        let count = Count(), all = Double(max(1, videos.count)), project = before.id
+        let looks = Tools.parallel(videos, width: 3) { m -> (String, (moments: [Moment], cuts: [Double])) in
+            let r = look(m, project: project, tools: tools, until: until)
+            call.progress(0.1 + 0.8 * Double(count.next()) / all, "Looking for good moments in \(m.name)")
+            return (m.path, r)
+        }
+        let known = Dictionary(looks, uniquingKeysWith: { a, _ in a })
+        if !videos.isEmpty, known.values.allSatisfy({ $0.moments.isEmpty }) { notes.append("The videos could not be looked at, so evenly spread parts of them were used.") }
+
+        let cut = try call.text("transition").flatMap { ["none", "no", "cut", "cuts"].contains($0.lowercased()) ? nil : $0 }.map { try Transitions.def($0) }
+        let accent = ["flash", "whiteFlash", "lightFlash", "dipToWhite", "flashWhite"].compactMap { EffectRegistry.shared[$0] }.first { $0.kind == .transition }
+        let still = Easing.key(try call.text("motion") ?? "") == "none", motions = still ? [] : call["motion"]?.strings ?? []
+        for n in motions { _ = try Motion.preset(n) }
+        let grade = try call["look"].flatMap { ["none", ""].contains($0.text?.lowercased() ?? "-") ? Optional<JSON>.none : $0 }.map { try Effects.look(named: $0, call) }
+        let sound = try call.flag("keep_sound") ?? false, replace = try call.flag("replace") ?? false
+        call.progress(0.95, "Putting it together")
+
+        let r: (ids: [ID], music: ID?, base: Double, markers: Int, joins: Int, project: Project) = try call.edit { p in
+            if replace { p.mainComp.clips = []; p.mainComp.markers = [] }
+            let c = p.mainComp, base = Edits.pictureEnd(c)
+            if base > 0, !replace { call.warn("The timeline had \(Read.count(c.clips.count, "clip")) already; the montage comes after them, at \(Show.time(base)). With \"replace\": true it takes their place.") }
+            let stock = items.map { Edits.media($0, in: &p) }
+            var used: [ID: [ClosedRange<Double>]] = [:], times: [ID: Int] = [:], ids: [ID] = [], row: [Clip] = []
+            // Whole frames, counted from the start, so rounding never adds up.
+            let marks = shots.map { c.snapToFrame($0.start) } + [c.snapToFrame(shots.last?.end ?? 0)]
+            var next = 0
+            for (i, s) in shots.enumerated() {
+                let d = marks[i + 1] - marks[i]
+                guard d > c.frame * 0.5 else { continue }
+                var m = stock[next % stock.count]
+                // Too short for this shot: another one that is long enough, if there is.
+                if m.kind == .video, m.duration < d + 0.1, let k = (1..<max(1, stock.count)).first(where: { let x = stock[(next + $0) % stock.count]; return x.kind == .image || x.duration >= d + 0.1 }) { m = stock[(next + k) % stock.count] }
+                next += 1
+                var k = Edits.clip(m, id: p.newID("c"), c)
+                k.duration = d
+                k.muted = !sound
+                let turn = times[m.id] ?? 0
+                times[m.id] = turn + 1
+                if m.kind == .video {
+                    let info = known[m.path], had = used[m.id] ?? []
+                    if m.duration < d { k.speed = max(0.2, (m.duration - c.frame) / d) }
+                    k.sourceIn = pick(d * k.speed, in: m.duration, info?.moments ?? [], cuts: info?.cuts ?? m.scenes ?? [], used: had, level: s.level, spare: cut == nil && accent == nil ? 0 : 0.35)
+                    used[m.id] = had + [k.sourceIn...(k.sourceIn + d * k.speed)]
+                }
+                // A little cropping is fine; more than a third off would lose the subject.
+                let n = Sizing.natural(k, p, c), share = min(n.x / c.size.x, n.y / c.size.y)
+                if share < 0.97, share > 0.62 { k.fit = .fill }
+                if motions.isEmpty, !still { move(&k, s, turn: turn + i, c) }
+                row.append(k)
+                ids.append(k.id)
+            }
+            p.edit(c.id) { c in
+                var t = base
+                for k in row { var k = k; k.start = t; t += k.duration; c.clips.append(k) }
+                Timeline.pack(&c)
+            }
+            for id in ids {
+                for n in motions { if let k = p.comp(c.id)?.clip(id), try Motion.preset(n).kinds.contains(k.kind) { _ = try Motion.apply(n, to: id, c.id, call, in: &p) } }
+            }
+            // Transitions where shots are long enough to see them.
+            var joins = 0
+            for (i, id) in ids.enumerated().dropFirst() {
+                let s = shots[min(i, shots.count - 1)], short = min(row[i].duration, row[i - 1].duration)
+                if let d = cut, short >= 0.6 { Edits.change(id, c.id, in: &p) { $0.transitionIn = Transition(type: d.id, duration: min(0.5, short * 0.45)) }; joins += 1 }
+                else if cut == nil, s.drop, let d = accent { Edits.change(id, c.id, in: &p) { $0.transitionIn = Transition(type: d.id, duration: 0.3) }; joins += 1 }
+            }
+            for id in ids { if let k = p.comp(c.id)?.clip(id), Structure.hasBars(k, p, c) { Structure.backdrop(id, c.id, in: &p) } }
+            let end = p.comp(c.id).map(Edits.pictureEnd) ?? base
+            var music: ID?, markers = 0
+            if let s = song {
+                let m = Edits.media(s, in: &p)
+                if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = s.beats ?? m.beats; p.media[i].bpm = s.bpm ?? m.bpm }
+                // The song may lie there already, from trying it out.
+                p.edit(c.id) { c in c.clips.removeAll { $0.kind == .audio && $0.media == m.id && $0.start >= base - 0.01 } }
+                if base == 0 { p.edit(c.id) { c in c.clips.removeAll { $0.kind == .audio && $0.media == m.id } } }
+                var k = Edits.clip(m, id: p.newID("c"), c)
+                k.kind = .audio
+                k.start = base
+                k.sourceIn = from
+                k.duration = min(end - base, m.duration > 0 ? m.duration - from : end - base)
+                if from > 0.05 { k.props["fadeIn"] = Prop(.number(0.03)) }
+                if from + k.duration < m.duration - 0.2 { k.props["fadeOut"] = Prop(.number(min(1.6, k.duration * 0.12).tidy)) }
+                p.edit(c.id) { c in
+                    k.lane = Timeline.freeLane(from: -1, k.start, k.end, in: c, down: true)
+                    c.clips.append(k)
+                }
+                music = k.id
+                if let b = s.beats, !b.isEmpty { markers = Media.markBeats(b, of: m.id, in: &p) }
+                // The picture goes out with the music.
+                if end - base > 6, let d = EffectRegistry.shared["crossfade"], let last = ids.last { Edits.change(last, c.id, in: &p) { $0.transitionOut = Transition(type: d.id, duration: 0.6, ease: "linear") } }
+            }
+            if let grade, let d = EffectRegistry.shared[ChimeraFX.effect] {
+                var k = Clip(id: p.newID("c"), kind: .adjustment, name: grade.name, start: base, duration: end - base)
+                k.effects = [Effect(id: p.newID("e"), type: d.id, params: ["look": Prop(.text(grade.json))])]
+                p.edit(c.id) { c in k.lane = Edits.top(c); c.clips.append(k) }
+            }
+            return ((ids, music, base, markers, joins, p), "Montage\(song.map { " to “\($0.name)”" } ?? "")")
+        }
+
+        let c = r.project.mainComp, clips = r.ids.compactMap { c.clip($0) }, end = clips.last?.end ?? 0, files = Set(clips.compactMap(\.media)).count
+        let music = song.map { s in " on \(beats.isEmpty ? "even cuts over" : "the beats of") “\(s.name)”\(beats.isEmpty ? "" : " (\(Int((s.bpm ?? 0).rounded())) bpm)"), from \(Show.time(from)) of the song" } ?? " with even cuts; with “music” it follows the beat"
+        let again = clips.count > files * 2 ? " Each file is shown about \(Int((Double(clips.count) / Double(files)).rounded())) times; more material makes it livelier." : ""
+        notes.forEach(call.warn)
+        let shown = clips.prefix(24).map { k in "\(k.label) \(Show.seconds(k.duration))\(k.kind == .video ? " from \(Show.time(k.sourceIn))" : "")" }.joined(separator: ", ")
+        return CommandResult("Made a montage of \(Show.seconds(end - r.base)): \(Read.count(clips.count, "shot")) from \(Read.count(files, "file"))\(music).\(again)\nShots: \(shown)\(clips.count > 24 ? " and \(clips.count - 24) more" : "").\nLook at it with contact_sheet, add a title with add_title, then export_video.",
+                             data: ["clip": .str(r.ids.first), "clips": .list(r.ids), "music": .str(r.music), "duration": .number((end - r.base).tidy), "bpm": .number(((song?.bpm ?? 0) * 10).rounded() / 10), "shots": .num(clips.count)])
+    }
+
+    /// Movement for a shot: slow zooms on pictures, a little push on calm videos, a hit on the beat where it is loud.
+    static func move(_ k: inout Clip, _ s: Shot, turn: Int, _ c: Comp) {
+        let spec = ClipProps.scale
+        func zoom(_ a: Double, _ b: Double, _ ease: String, over d: Double) {
+            var q = Prop(spec.def)
+            Edits.animate(&q, spec, [(0, .point(Vec2(a, a)), Easing.named(ease) ?? Easing.all[0]), (d, .point(Vec2(b, b)), Easing.named(ease) ?? Easing.all[0])])
+            k.props["scale"] = q
+        }
+        if k.kind == .image {
+            if s.level > 0.74, s.length < 1.4 { zoom(turn % 2 == 0 ? 116 : 110, turn % 2 == 0 ? 104 : 103, "easeOut", over: k.duration); return }
+            let far = min(16, 5 + s.length * 3)
+            // In and out by turns, drifting a little to alternate sides. Even speed: a zoom that stops looks like a mistake.
+            if turn % 2 == 0 { zoom(102, 102 + far, "linear", over: k.duration) } else { zoom(102 + far, 102, "linear", over: k.duration) }
+            let side = Double([-1, 1, 1, -1][turn % 4]) * c.size.x * 0.012
+            var q = Prop(ClipProps.position.def)
+            Edits.animate(&q, ClipProps.position, [(0, .point(Vec2(-side, 0)), Easing.named("linear") ?? Easing.all[0]), (k.duration, .point(Vec2(side, 0)), Easing.named("linear") ?? Easing.all[0])])
+            if k.fit == .fill { k.props["position"] = q }
+            return
+        }
+        if s.level > 0.74, s.drop || s.phrase || turn % 2 == 0 { zoom(s.drop ? 114 : 108, 100, "easeOut", over: min(0.35, k.duration * 0.7)); return }
+        if s.level < 0.5, s.length > 1.5 { zoom(100, 105, "linear", over: k.duration) }
+    }
+}

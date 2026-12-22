@@ -14,18 +14,18 @@ public struct CubicEase: Hashable, Sendable {
         return CubicEase.bezier(u, 0, y1, y2, 1)
     }
 
-    static func bezier(_ u: Double, _ a: Double, _ b: Double, _ c: Double, _ d: Double) -> Double {
+    public static func bezier(_ u: Double, _ a: Double, _ b: Double, _ c: Double, _ d: Double) -> Double {
         let v = 1 - u
         return v * v * v * a + 3 * v * v * u * b + 3 * v * u * u * c + u * u * u * d
     }
 
-    static func slope(_ u: Double, _ a: Double, _ b: Double, _ c: Double, _ d: Double) -> Double {
+    public static func slope(_ u: Double, _ a: Double, _ b: Double, _ c: Double, _ d: Double) -> Double {
         let v = 1 - u
         return 3 * v * v * (b - a) + 6 * v * u * (c - b) + 3 * u * u * (d - c)
     }
 
     /// The curve parameter where x is reached (x1 and x2 in 0…1, so x never goes back).
-    static func solve(_ x: Double, _ x1: Double, _ x2: Double) -> Double {
+    public static func solve(_ x: Double, _ x1: Double, _ x2: Double) -> Double {
         var u = x
         for _ in 0..<8 {
             let e = bezier(u, 0, x1, x2, 1) - x
@@ -58,6 +58,8 @@ public struct EaseCurve: Identifiable, Sendable {
     public let name: String
     public let about: String
     public let shape: Shape
+
+    public init(id: String, name: String, about: String = "", shape: Shape) { self.id = id; self.name = name; self.about = about; self.shape = shape }
 
     public func callAsFunction(_ x: Double) -> Double {
         switch shape {

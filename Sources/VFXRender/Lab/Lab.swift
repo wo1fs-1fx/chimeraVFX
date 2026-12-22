@@ -12,12 +12,17 @@ public enum Lab {
         --presets       also every preset        --width 480     width of each picture
         --columns 4     pictures side by side    --time 1.5      moment shown (seconds)
         --image p.jpg   on a picture of yours    --bare          without the original
+        --poster        as the library shows them (their own moment and settings)
     fxlab view <effect> --out a.png       one effect, large
         --width 1920  --height 1080  --time 1  --progress 0.5  --preset name  --set id=value (as often as needed)  --image p.jpg
         --crop x,y,w,h  only this part, in percent, enlarged
+        --small         on a clip smaller than the frame: does light around it end softly?
+        --on picture    what it is shown on: picture, cutout, dark (a cutout in the dark), title or greenScreen, whatever the effect asks for
     fxlab strip <effect> --out a.png      one effect at several moments (a transition: from 0 to 1)
         --steps 8  --from 0  --to 2
-    fxlab time [effects]                  milliseconds on the GPU at 1920×1080 and 3840×2160
+    fxlab time [effects]                  milliseconds on the GPU at 1920×1080 and 3840×2160 (--preset, --set, --small and --on work here too)
+    fxlab audit [effects]                 every setting at both ends, every preset, two sizes: lists what does nothing, breaks, depends on the size or is slow
+        --all           also the effects nothing stands out about
     fxlab list                            ids, names and settings
 
     [effects] is ids, categories (color, retro…) or "all", separated by spaces.
@@ -34,7 +39,7 @@ public enum Lab {
             while i < a.count {
                 if a[i].hasPrefix("--") {
                     let k = String(a[i].dropFirst(2))
-                    if ["presets", "bare"].contains(k) { flags[k] = ["1"] } else if i + 1 < a.count { flags[k, default: []].append(a[i + 1]); i += 1 }
+                    if ["presets", "bare", "small", "poster", "all"].contains(k) { flags[k] = ["1"] } else if i + 1 < a.count { flags[k, default: []].append(a[i + 1]); i += 1 }
                 } else { words.append(a[i]) }
                 i += 1
             }
@@ -58,6 +63,13 @@ public enum Lab {
         let o = Options(Array(args.dropFirst()))
         let preview = EffectPreview(picture: try o["image"].map(load))
         let t = o.number("time", 1.5)
+        Fonts.register(Places.resources)
+        preview.small = o["small"] != nil
+        if let s = o["on"] {
+            let stages: [String: EffectDef.Stage] = ["picture": .picture, "cutout": .cutout, "dark": .dark, "title": .title, "greenScreen": .greenScreen]
+            guard let on = stages[s] else { throw CommandError("--on is picture, cutout, dark, title or greenScreen") }
+            preview.stage = on
+        }
         switch verb {
         case "list":
             for d in EffectRegistry.shared.all { print("\(d.id)  “\(d.name)”  [\(d.category.rawValue)]  \(d.params.map { "\($0.id)=\($0.describe($0.def))" }.joined(separator: " "))") }
@@ -70,14 +82,25 @@ public enum Lab {
         case "time":
             for d in try effects(o.words) where d.kind != .audio {
                 var line = d.id.padding(toLength: 28, withPad: " ", startingAt: 0)
+                let v = try settings(d, o)
                 for (w, h) in [(1920, 1080), (3840, 2160)] {
                     let target = RenderEngine.target(GPU.shared.device, w, h)
                     var best = Double.infinity
                     preview.measures = true
-                    for i in 0..<4 { try preview.draw(d, into: target, at: t + Double(i) / 30, progress: 0.5); best = min(best, preview.cost) }
+                    for i in 0..<4 { try preview.draw(d, values: v, into: target, at: t + Double(i) / 30, progress: 0.5); best = min(best, preview.cost) }
                     line += String(format: "%4dp %7.2f ms   ", h, best)
                 }
                 print(line)
+            }
+            return 0
+        case "audit":
+            let audit = Audit(preview: preview)
+            for d in try effects(o.words) where d.kind != .audio && !d.custom {
+                do {
+                    let r = try audit.run(d)
+                    if r.notes.isEmpty, o["all"] == nil { continue }
+                    print(d.id.padding(toLength: 22, withPad: " ", startingAt: 0) + String(format: "%5.1f %%  %4.1f ms", r.strength, r.cost) + (r.notes.isEmpty ? "" : "\n    " + r.notes.joined(separator: "\n    ")))
+                } catch { print("\(d.id): \(error)") }
             }
             return 0
         case "view":
@@ -90,17 +113,17 @@ public enum Lab {
         case "strip":
             guard let d = try effects(o.words).first, let out = o["out"] else { print(help); return 1 }
             let n = max(2, Int(o.number("steps", 8))), w = Int(o.number("width", 480)), a = o.number("from", 0), b = o.number("to", d.kind == .transition ? 1 : 2)
-            let v = try settings(d, o)
+            let v = try settings(d, o), h = Int(o.number("height", Double(w * 9 / 16)))
             let cells = try (0..<n).map { i -> (String, CGImage) in
                 let x = a + (b - a) * Double(i) / Double(n - 1)
-                return (d.kind == .transition ? "\(Int((x * 100).rounded())) %" : "\(x.short) s", try preview.image(d, values: v, width: w, height: w * 9 / 16, at: d.kind == .transition ? t + x : x, progress: d.kind == .transition ? x : nil))
+                return (d.kind == .transition ? "\(Int((x * 100).rounded())) %" : "\(x.short) s", try preview.image(d, values: v, width: w, height: h, at: d.kind == .transition ? t + x : x, progress: d.kind == .transition ? x : nil))
             }
             try save(try sheet(cells, columns: Int(o.number("columns", 4))), out)
             print(out)
             return 0
         case "sheet":
             guard let out = o["out"] else { print(help); return 1 }
-            let w = Int(o.number("width", 480)), h = w * 9 / 16
+            let w = Int(o.number("width", 480)), h = Int(o.number("height", Double(w * 9 / 16)))
             var cells: [(String, CGImage)] = []
             if o["bare"] == nil {
                 let target = RenderEngine.target(GPU.shared.device, w, h)
@@ -109,7 +132,7 @@ public enum Lab {
             }
             for d in try effects(o.words) where d.kind != .audio {
                 do {
-                    cells.append((d.id, try preview.image(d, width: w, height: h, at: t, progress: 0.5)))
+                    cells.append((d.id, o["poster"] != nil ? try preview.poster(d, width: w, height: h) : try preview.image(d, width: w, height: h, at: t, progress: 0.5)))
                     if o["presets"] != nil { for p in d.presets { cells.append(("\(d.id): \(p.name)", try preview.image(d, values: p.values, width: w, height: h, at: t, progress: 0.5))) } }
                 } catch { print("\(d.id): \(error)") }
             }
@@ -129,7 +152,7 @@ public enum Lab {
             v = q.values
         }
         for s in o.flags["set"] ?? [] {
-            let kv = s.split(separator: "=", maxSplits: 1).map(String.init)
+            let kv = s.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             guard kv.count == 2, let spec = d.param(kv[0]) else { throw CommandError("no setting “\(kv.first ?? s)”: \(d.params.map(\.id).joined(separator: ", "))") }
             guard let x = spec.coerce(.text(kv[1])) else { throw CommandError("\(kv[0]) can't be “\(kv[1])”") }
             v[kv[0]] = x
@@ -150,6 +173,7 @@ public enum Lab {
             if let c = p.condition, d.param(c.param) == nil { out.append("\(p.id) depends on “\(c.param)”, which doesn't exist") }
             if p.kind == .choice, p.options.count < 2 { out.append("\(p.id) needs at least two options") }
         }
+        for (k, v) in d.showcase where d.param(k)?.coerce(v) != v { out.append("the showcase sets \(k) to something it can't be") }
         for p in d.presets { for (k, v) in p.values {
             guard let s = d.param(k) else { out.append("preset \(p.name) sets “\(k)”, which doesn't exist"); continue }
             if s.coerce(v) != v { out.append("preset \(p.name): \(k) can't be \(v.text)") }
@@ -193,8 +217,12 @@ public enum Lab {
             }
             if let m = d.margin, m(a) != m(b) { return true }
             for s in d.assets {
+                var s = s
+                while case .when(let needed, let inner) = s { if needed(a) != needed(b) { return true }; s = inner }
+                let now = EffectAsset.Moment(time: 1, duration: 4, progress: 0.25, aspect: 16.0 / 9)
                 switch s {
                 case .lines(let f): if f(a, 1) != f(b, 1) { return true }
+                case .linesAt(let f): if f(a, now) != f(b, now) { return true }
                 case .glyphs(let f): if f(a) != f(b) { return true }
                 default: break
                 }

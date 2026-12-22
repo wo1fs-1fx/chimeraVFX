@@ -1,0 +1,190 @@
+import AppKit
+import SwiftUI
+import VFXCore
+
+/// Every shortcut there is, from the menus and from `Shortcuts.list`, in columns that can be searched.
+struct ShortcutSheet: View {
+    let model: AppModel
+    @State private var query = ""
+    @State private var groups: [ShortcutGroup] = []
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Text("Keyboard Shortcuts").font(Theme.font(16, 680, width: 106).ui).foregroundStyle(Theme.text.ui)
+                Spacer()
+                SearchField("Search", text: $query).frame(width: 220).focused($typing)
+                IconButton("xmark", "Close (Esc)", glyph: 11) { model.panels.over = nil }
+            }
+            .padding(.horizontal, 22).frame(height: 58)
+            Line()
+            let shown = found
+            if shown.isEmpty { EmptyNote(symbol: "keyboard", title: "No shortcut for “\(query)”", text: "⌘K finds every command, also those without one.") } else {
+                ScrollView { ShortcutBoard(groups: shown).padding(22) }
+            }
+        }
+        .frame(maxWidth: 940, maxHeight: 640)
+        .panelShape(14).padding(30)
+        .onAppear { groups = ShortcutGroup.all(); DispatchQueue.main.async { typing = true } }
+        .transition(.scale(scale: 0.985).combined(with: .opacity))
+    }
+
+    private var found: [ShortcutGroup] {
+        let words = Matcher.words(query)
+        guard !words.isEmpty else { return groups }
+        var seen: Set<[[String]]> = []
+        return groups.compactMap { g in
+            // A group whose name fits shows all it has. What two groups have is found once.
+            let all = Matcher.score(words, Matcher.Text(g.name, "")) ?? 0 > 80
+            let l = g.lines.filter { (all || Matcher.score(words, Matcher.Text($0.words, $0.keys.joined(separator: " "))) ?? 0 > 20) && seen.insert($0.ways).inserted }
+            return l.isEmpty ? nil : ShortcutGroup(name: g.name, lines: l)
+        }
+    }
+}
+
+/// The groups in three columns, drawn in one go: some hundred lines with their key caps are too many views to open in an instant.
+private struct ShortcutBoard: NSViewRepresentable {
+    let groups: [ShortcutGroup]
+    func makeNSView(context: Context) -> Board { Board() }
+    func updateNSView(_ v: Board, context: Context) { v.show(groups) }
+    func sizeThatFits(_ p: ProposedViewSize, nsView v: Board, context: Context) -> CGSize? {
+        guard let w = p.width, w.isFinite, w > 100 else { return nil }
+        return CGSize(width: w, height: v.arrange(w))
+    }
+
+    final class Board: NSView {
+        private struct Words { let text: NSAttributedString; let rect: CGRect }
+        private var groups: [ShortcutGroup] = []
+        private var arranged: CGFloat = 0
+        private var tall: CGFloat = 0
+        private var words: [Words] = []
+        private var caps: [CGRect] = []
+        /// Each line for VoiceOver.
+        private var spoken: [(text: String, rect: CGRect)] = []
+
+        override var isFlipped: Bool { true }
+
+        func show(_ g: [ShortcutGroup]) {
+            guard g.map(\.id) != groups.map(\.id) || g.map(\.lines.count) != groups.map(\.lines.count) else { return }
+            groups = g
+            arranged = 0
+            needsDisplay = true
+        }
+
+        private static let title: [NSAttributedString.Key: Any] = [.font: Theme.font(10, 600), .kern: 0.9, .foregroundColor: Theme.accent]
+        private static let plain: [NSAttributedString.Key: Any] = [.font: Theme.font(12, 480), .foregroundColor: Theme.text]
+        private static let key: [NSAttributedString.Key: Any] = [.font: Theme.font(10.5, 560), .foregroundColor: Theme.text2]
+
+        /// Finds everything its place and says how tall it all is.
+        func arrange(_ width: CGFloat) -> CGFloat {
+            guard width != arranged else { return tall }
+            arranged = width
+            words = []; caps = []; spoken = []
+            let gap: CGFloat = 34, column = ((width - 2 * gap) / 3).rounded(.down)
+            // The next group goes where there is most room, so the columns end at about the same height.
+            var ends: [CGFloat] = [0, 0, 0]
+            for g in groups {
+                let i = ends.indices.min { ends[$0] < ends[$1] } ?? 0, x = CGFloat(i) * (column + gap)
+                var y = ends[i] == 0 ? 0 : ends[i] + 22
+                words.append(Words(text: NSAttributedString(string: g.name.uppercased(), attributes: Board.title), rect: CGRect(x: x, y: y, width: column, height: 13)))
+                y += 19
+                for l in g.lines { y = line(l, x, y, column) }
+                ends[i] = y
+            }
+            tall = ends.max() ?? 0
+            setAccessibilityChildren(nil)
+            return tall
+        }
+
+        private func line(_ l: ShortcutGroup.Line, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat) -> CGFloat {
+            let keys = l.ways.map { $0.map { NSAttributedString(string: $0, attributes: Board.key) } }
+            let sizes = keys.map { $0.map { $0.size() } }
+            func cap(_ s: CGSize) -> CGFloat { max(19, (s.width + 11).rounded(.up)) }
+            // Caps of one shortcut stand 3 points apart, another way to do the same 7.
+            var taken: CGFloat = -7
+            for way in sizes { taken += 4; for s in way { taken += cap(s) + 3 } }
+            let text = NSAttributedString(string: l.words, attributes: Board.plain), room = max(40, width - taken - 14), one = text.size()
+            // What doesn't fit takes a second line.
+            let high = one.width <= room ? one.height : min(one.height * 2, text.boundingRect(with: CGSize(width: room, height: 100), options: .usesLineFragmentOrigin).height)
+            let row = max(26, high + 8), middle = y + row / 2
+            words.append(Words(text: text, rect: CGRect(x: x, y: (middle - high / 2).rounded(), width: room, height: high + 1)))
+            var kx = x + width - taken
+            for (w, way) in keys.enumerated() {
+                for (k, t) in way.enumerated() {
+                    let s = sizes[w][k], r = CGRect(x: kx, y: (middle - 9.5).rounded(), width: cap(s), height: 19)
+                    caps.append(r)
+                    words.append(Words(text: t, rect: CGRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width + 1, height: s.height)))
+                    kx += r.width + 3
+                }
+                kx += 4
+            }
+            spoken.append(("\(l.words): \(l.ways.map { $0.joined(separator: " ") }.joined(separator: ", "))", CGRect(x: x, y: y, width: width, height: row)))
+            return y + row
+        }
+
+        override func draw(_ dirty: NSRect) {
+            for r in caps where r.intersects(dirty) {
+                Theme.void.faded(0.55).setFill()
+                NSBezierPath(roundedRect: r.offsetBy(dx: 0, dy: 1), xRadius: 5, yRadius: 5).fill()
+                Theme.raised.setFill()
+                NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill()
+                Theme.edge.setStroke()
+                NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4.5, yRadius: 4.5).stroke()
+            }
+            for w in words where w.rect.intersects(dirty) { w.text.draw(with: w.rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]) }
+        }
+
+        override func accessibilityChildren() -> [Any]? {
+            spoken.map { s in NSAccessibilityElement.element(withRole: .staticText, frame: NSAccessibility.screenRect(fromView: self, rect: s.rect), label: s.text, parent: self) }
+        }
+    }
+}
+
+struct ShortcutGroup: Identifiable {
+    struct Line: Identifiable {
+        let words: String
+        /// One or more shortcuts, each key by key.
+        let ways: [[String]]
+        var id: String { words + keys.joined() }
+        var keys: [String] { ways.flatMap { $0 } }
+    }
+    let name: String
+    let lines: [Line]
+    var id: String { name }
+
+    /// The keys that work outside of menus first, then menu by menu.
+    @MainActor static func all() -> [ShortcutGroup] {
+        var menus: [ShortcutGroup] = [], known: Set<String> = []
+        func walk(_ m: NSMenu, _ out: inout [Line]) {
+            for i in m.items where !i.isSeparatorItem {
+                if let s = i.submenu { walk(s, &out); continue }
+                let k = Keycaps.of(i)
+                guard !k.isEmpty else { continue }
+                known.insert(k.joined())
+                out.append(Line(words: (i as? ActionItem)?.plain ?? i.title, ways: [k]))
+            }
+        }
+        for top in NSApp.mainMenu?.items ?? [] {
+            guard let s = top.submenu else { continue }
+            var l: [Line] = []
+            walk(s, &l)
+            if !l.isEmpty { menus.append(ShortcutGroup(name: s.title == "chimeraVFX" ? "App" : s.title, lines: l)) }
+        }
+        // The app's own menu has the least to do with editing.
+        if menus.first?.name == "App" { menus.append(menus.removeFirst()) }
+        let single = Shortcuts.list.compactMap { g -> ShortcutGroup? in
+            var l = g.items.map { keys, words in Line(words: words, ways: keys.components(separatedBy: "  ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != "or" }.map(split)) }
+            // What a menu has as well is left to the menu.
+            l.removeAll { $0.ways.allSatisfy { known.contains($0.joined()) } }
+            return l.isEmpty ? nil : ShortcutGroup(name: g.group, lines: l)
+        }
+        return single + menus
+    }
+
+    /// "⇧←" → ⇧, ←
+    private static func split(_ k: String) -> [String] {
+        let mods = k.prefix { "⌃⌥⇧⌘".contains($0) }.map(String.init), rest = String(k.drop { "⌃⌥⇧⌘".contains($0) })
+        return mods + (rest.isEmpty ? [] : [rest])
+    }
+}

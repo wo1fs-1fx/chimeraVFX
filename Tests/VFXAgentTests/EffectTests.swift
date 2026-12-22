@@ -1,0 +1,260 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+import VFXRender
+
+/// Effects, looks, masks, movement and transitions, called the way agents call them.
+@Lane3 struct EffectTests {
+    // MARK: Finding things
+
+    @Test func everydayWordsLeadToTheRightThing() {
+        _ = CommandEngine.library
+        for (w, id, kind) in Words.all { #expect(EffectRegistry.shared[id]?.kind == kind, "“\(w)” leads to \(id)") }
+        for (w, n) in Words.allLooks { #expect(LookStore.shared.all.contains { $0.name == n }, "“\(w)” leads to the look “\(n)”") }
+        let filters: [String: String] = ["blur": "gaussianBlur", "Film Grain": "filmGrain", "grain": "filmGrain", "vhs": "vhs", "VHS effect": "vhs", "glitch": "digitalGlitch", "drop-shadow": "dropShadow", "Black & White": "blackWhite", "chroma key": "greenScreen", "letterbox": "cinemaBars", "colorAdjust": "colorAdjust"]
+        for (w, id) in filters { #expect(Words.find(w, kinds: [.filter])?.id == id, "\(w)") }
+        let cuts = ["fade": "crossfade", "cross dissolve": "crossfade", "fade to black": "dipToColor", "whip pan": "whipPan", "glitch transition": "glitchCut", "zoom": "zoomThrough"]
+        for (w, id) in cuts { #expect(Words.find(w, kinds: [.transition])?.id == id, "\(w)") }
+        #expect(Words.find("", kinds: nil) == nil)
+        #expect(Words.look("cinematic")?.name == "Golden Reel" && Words.look("nothing like it") == nil)
+    }
+
+    @Test func listsAreShortEnoughToRead() throws {
+        let b = try Bench.trip()
+        for j in [["op": "list_effects"], ["op": "list_effects", "query": "glow"], ["op": "list_generators"], ["op": "list_transitions"], ["op": "list_motions"], ["op": "list_looks"], ["op": "list_easings"], ["op": "list_effects", "category": "retro"], ["op": "list_effects", "kind": "sounds", "query": "voice"]] as [JSON] {
+            let r = b.ok(j)
+            #expect(r.message.count < 7000, "\(j.string()): \(r.message.count) characters")
+            #expect(r.warnings.isEmpty)
+        }
+        #expect(b.ok(["op": "list_effects", "query": "blur"]).data["results"]?.strings?.first == "gaussianBlur")
+        #expect(b.ok(["op": "list_transitions", "query": "whip"]).message.contains("whipPan"))
+        b.no(["op": "list_effects", "category": "sideways"], "Categories")
+        #expect(b.ok(["op": "list_effects", "query": "xyzzy"]).message.contains("No effect fits") )
+        let d = b.ok(["op": "describe_effect", "effect": "VHS Tape"])
+        for w in ["tracking", "presets: ", "example: {\"op\": \"add_effect\"", "mix"] { #expect(d.message.contains(w)) }
+        b.no(["op": "describe_effect", "effect": "Slow Push In"], "use apply_motion")
+        b.no(["op": "describe_effect", "effect": "Golden Reel"], "use apply_look")
+    }
+
+    /// Every example that describe_effect shows works as it stands.
+    @Test func examplesOfEveryEffectWork() throws {
+        let b = try Bench.full()
+        for d in EffectRegistry.shared.all where d.id != ChimeraFX.effect && !CustomEffects.isMine(d.id) {
+            let line = try #require(Library.describe(d).components(separatedBy: "\n").last)
+            #expect(line.hasPrefix("example: "))
+            var j = try JSON.parse(String(line.dropFirst(9))).object ?? [:]
+            if d.kind == .audio { j["clip"] = "c6" }
+            let r = b.run(.object(j))
+            #expect(r.ok && r.warnings.allSatisfy { !$0.contains("no setting") && !$0.contains("goes from") && !$0.contains("was read as") }, "\(d.id): \(r.all)")
+            _ = b.run(["op": "undo"])
+        }
+    }
+
+    // MARK: Effects on clips
+
+    @Test func effectsGoOnAndChange() throws {
+        let b = try Bench.colors()
+        let r = b.ok(["op": "add_effect", "clip": "c1", "effect": "glow", "amount": "80%", "Radius": 60, "sparkle": 4])
+        let e = try #require(try b.clip("c1").effects.first)
+        #expect(e.type == "glow" && e.params["amount"]?.value == .number(80) && e.params["radius"]?.value == .number(60))
+        #expect(r.data["effect"]?.text == e.id)
+        #expect(r.warnings.contains { $0.contains("no setting “sparkle”") })
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["amount": 20]])
+        #expect(try b.clip("c1").effects.first?.params["amount"]?.value == .number(20))
+        // Effect settings are properties like any other.
+        b.ok(["op": "set", "clip": "c1", "set": ["glow.amount": 33]])
+        #expect(try b.clip("c1").effects.first?.params["amount"]?.value == .number(33))
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "enabled": false])
+        #expect(try b.clip("c1").effects.first?.enabled == false)
+        let twice = b.ok(["op": "add_effect", "clip": "c1", "effect": "Glow"])
+        #expect(twice.warnings.contains { $0.contains("already had Glow") })
+        b.ok(["op": "remove_effect", "clip": "c1", "effect": "glow"])
+        b.ok(["op": "remove_effect", "clip": "c1", "effect": "all"])
+        #expect(try b.clip("c1").effects.isEmpty)
+        b.no(["op": "remove_effect", "clip": "c1"], "no effects")
+        b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "amount": 3], "has no effect")
+        b.no(["op": "add_effect", "clip": "c1", "effect": "sparkledust"], "There is no effect “sparkledust”")
+        b.no(["op": "add_effect", "clip": "c1", "effect": "whip pan"], "use add_transition")
+        b.no(["op": "add_effect", "clip": "c1"], "effect")
+    }
+
+    @Test func presetsAndSeveralAtOnce() throws {
+        let b = try Bench.full()
+        let r = b.ok(["op": "add_effect", "clip": "all", "effect": "vhs", "preset": "Tracking Trouble"])
+        #expect(r.warnings.contains { $0.contains("c6 “song”") })
+        for id in ["c1", "c2", "c3", "c5", "c7", "c4"] { #expect(try b.clip(id).effects.last?.type == "vhs") }
+        b.no(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"], "Presets: ")
+        b.no(["op": "add_effect", "clip": "c6", "effect": "vhs"], "changes pictures")
+        b.ok(["op": "add_effect", "clip": "c6", "effect": "reverb"])
+        #expect(try b.clip("c6").effects.map(\.type) == ["reverb"])
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "grain, vignette"])
+        #expect(try b.clip("c2").effects.map(\.type) == ["vhs", "filmGrain", "vignette"])
+        b.ok(["op": "reorder_effects", "clip": "c2", "effect": "vignette", "to": "first"])
+        #expect(try b.clip("c2").effects.map(\.type) == ["vignette", "vhs", "filmGrain"])
+        b.ok(["op": "copy_effects", "from": "c2", "to": "c3, c5"])
+        #expect(try b.clip("c3").effects.map(\.type) == ["vhs", "vignette", "vhs", "filmGrain"])
+        b.ok(["op": "copy_effects", "from": "c2", "to": "c3", "replace": true])
+        #expect(try b.clip("c3").effects.map(\.type) == ["vignette", "vhs", "filmGrain"])
+        let ids = try b.comp.clips.flatMap { $0.effects.map(\.id) }
+        #expect(Set(ids).count == ids.count)
+    }
+
+    @Test func shortcutsPutEffectsOn() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set", "clip": "c6", "set": ["shadow": true, "blur": 12]])
+        #expect(try b.clip("c6").effects.map(\.type).sorted() == ["dropShadow", "gaussianBlur"])
+        b.ok(["op": "set", "clip": "c6", "set": ["blur": 30]])
+        #expect(try b.clip("c6").effects.first { $0.type == "gaussianBlur" }?.params["radius"]?.value == .number(30))
+        b.ok(["op": "set", "clip": "c6", "set": ["shadow": false]])
+        #expect(try b.clip("c6").effects.map(\.type) == ["gaussianBlur"])
+        b.ok(["op": "set", "clip": "c1", "set": ["saturation": -40, "contrast": 20]])
+        #expect(try b.clip("c1").effects.map(\.type) == ["colorAdjust"])
+    }
+
+    // MARK: Looks
+
+    @Test func looksByNameValuesAndStrength() throws {
+        let b = try Bench.full()
+        let r = b.ok(["op": "apply_look", "clip": "all", "look": "Golden Reel", "strength": 60])
+        // Footage and groups get it; the title keeps its colors.
+        #expect(r.warnings.contains { $0.contains("c4 “Hello” kept its colors") })
+        for id in ["c1", "c2", "c3", "c5", "c7"] {
+            let e = try #require(try b.clip(id).effects.last)
+            #expect(e.type == ChimeraFX.effect && e.params["strength"]?.value == .number(60) && e.params["look"]?.value.text.contains("Golden Reel") == true)
+        }
+        b.ok(["op": "apply_look", "clip": "c1", "look": "black and white"])
+        let e = try #require(try b.clip("c1").effects.last)
+        #expect(try b.clip("c1").effects.count == 3 && e.params["strength"] == nil && e.params["look"]?.value.text.contains("Silver") == true)
+        #expect(b.ok(["op": "get_clip", "clip": "c1"]).message.contains("look “Silver”"))
+        let v = b.ok(["op": "apply_look", "clip": "c4", "exposure": 0.5, "warmth": 20, "contrast": 0.2])
+        #expect(v.message.contains("Exposure (+0.50 stops)") && v.warnings.contains { $0.contains("read as stops") } && v.warnings.contains { $0.contains("“contrast” goes to 100") })
+        b.ok(["op": "apply_look", "clip": "c4", "strength": 40])
+        #expect(try b.clip("c4").effects.last?.params["strength"]?.value == .number(40))
+        b.no(["op": "apply_look", "clip": "c1", "look": "Neverland"], "There are: ")
+        b.no(["op": "apply_look", "clip": "c1", "look": "vhs"], "use add_effect")
+        b.no(["op": "apply_look", "clip": "c1"], "list_looks")
+        b.no(["op": "apply_look", "clip": "c6", "look": "Silver"], "sound")
+        // Named alone, a title is graded too.
+        b.ok(["op": "apply_look", "clip": "c4", "look": ["exposure": 10, "grain": 20]])
+    }
+
+    // MARK: Masks and mattes
+
+    @Test func masks() throws {
+        let b = try Bench.colors()
+        let m = b.ok(["op": "add_mask", "clip": "c1", "shape": "circle", "size": "40%", "softness": 30]).data["mask"]?.text ?? ""
+        var k = try #require(try b.clip("c1").masks.first)
+        #expect(k.id == m && k.shape == .ellipse && k.props["size"]?.value == .point(Vec2(40, 40)) && k.props["feather"]?.value == .number(30))
+        b.ok(["op": "set_mask", "clip": "c1", "set": ["center": "30%, 40%", "inverted": true], "feather": 5])
+        k = try #require(try b.clip("c1").masks.first)
+        #expect(k.inverted && k.props["center"]?.value == .point(Vec2(30, 40)) && k.props["feather"]?.value == .number(5))
+        // Parts of one are parts, not percent.
+        #expect(b.ok(["op": "set_mask", "clip": "c1", "size": [0.5, 0.25]]).warnings.contains { $0.contains("percent") })
+        #expect(try b.clip("c1").masks.first?.props["size"]?.value == .point(Vec2(50, 25)))
+        b.ok(["op": "add_mask", "clip": "c1", "path": [[10, 10], [90, 10], [50, 90]]])
+        #expect(try b.clip("c1").masks.last?.shape == .path)
+        b.no(["op": "add_mask", "clip": "c1", "shape": "path"], "corners")
+        b.no(["op": "add_mask", "clip": "c1", "shape": "hexagon"], "ellipse, rectangle or path")
+        // For one effect only.
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "blur"])
+        b.ok(["op": "add_mask", "clip": "c2", "effect": "blur"])
+        #expect(try b.clip("c2").effects.first?.mask == b.clip("c2").masks.first?.id)
+        b.ok(["op": "remove_mask", "clip": "c1"])
+        #expect(try b.clip("c1").masks.isEmpty)
+        b.no(["op": "set_mask", "clip": "c1", "feather": 2], "no mask")
+    }
+
+    @Test func mattes() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set_matte", "clip": "c1", "by": "Hello"])
+        #expect(try b.clip("c1").matte == Matte(clip: "c6", kind: .alpha, inverted: false))
+        b.no(["op": "set_matte", "clip": "c1", "by": "c1"], "own matte")
+        b.ok(["op": "set_matte", "clip": "c1", "by": "none"])
+        #expect(try b.clip("c1").matte == nil)
+        #expect(b.ok(["op": "set_matte", "clip": "c5", "by": "c6"]).warnings.contains { $0.contains("where there is no matte") })
+    }
+
+    // MARK: Movement
+
+    @Test func animates() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "animate", "clip": "c1", "property": "scale", "from": "80%", "to": 120, "ease": "snappy"])
+        var q = try #require(try b.clip("c1").props["scale"])
+        #expect(q.keys.map(\.t) == [0, 2] && q.keys.map(\.v.point.x) == [80, 120])
+        // From what it is now, backwards from the end, by its name on an effect, one coordinate.
+        b.ok(["op": "animate", "clip": "c1", "property": "opacity", "to": 0, "start": -0.5])
+        q = try #require(try b.clip("c1").props["opacity"])
+        #expect(q.keys.map(\.t) == [1.5, 2] && q.keys.map(\.v.number) == [100, 0])
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "glow"])
+        b.ok(["op": "animate", "clip": "c1", "property": "glow.amount", "from": 0, "to": 90, "duration": 1])
+        #expect(try b.clip("c1").effects.first?.params["amount"]?.keys.count == 2)
+        b.ok(["op": "animate", "clip": "c1", "property": "x", "keyframes": [["time": 0, "value": -100], ["time": "50%", "value": 0, "ease": "hold"], ["time": 2, "value": 50]]])
+        #expect(try b.clip("c1").props["position"]?.keys.map(\.v.point) == [Vec2(-100, 0), Vec2(0, 0), Vec2(50, 0)])
+        // An ease on the last keyframe is for the way there.
+        let last = b.ok(["op": "animate", "clip": "c2", "property": "rotation", "keyframes": [[0, 0], [1, 90, "bounce"]]])
+        #expect(last.message.contains("bounce") && last.warnings.contains { $0.contains("way to its keyframe") })
+        #expect(try b.clip("c2").props["rotation"]?.keys.first?.curve == "bounce")
+        // Times on the timeline are understood where the clip has no such second.
+        let far = b.ok(["op": "animate", "clip": "c3", "property": "opacity", "from": 0, "to": 100, "start": 4.5, "end": 5])
+        #expect(far.warnings.contains { $0.contains("counts from the start of c3") })
+        #expect(try b.clip("c3").props["opacity"]?.keys.map(\.t) == [0.5, 1])
+        b.no(["op": "animate", "clip": "c1", "property": "blurriness", "to": 3], "has no “blurriness”")
+        b.no(["op": "animate", "clip": "c1", "property": "scale"], "Say the values")
+        b.no(["op": "animate", "clip": "c1", "property": "scale", "to": 3, "ease": "wobbly"], "Did you mean “wobble”")
+        b.no(["op": "animate", "clip": "c1", "property": "scale", "from": 1, "to": 3, "start": 1, "end": 0.5], "end after it starts")
+    }
+
+    @Test func easesAndExpressions() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "animate", "clip": "c1", "property": "opacity", "from": 0, "to": 100, "ease": "linear"])
+        b.ok(["op": "ease", "clip": "c1", "ease": "0.2, 0.9, 0.1, 1"])
+        #expect(try b.clip("c1").props["opacity"]?.keys.first?.out == .bezier)
+        b.ok(["op": "ease", "clip": "c1", "influence": 80, "side": "in", "keyframe": -1])
+        #expect(try b.clip("c1").props["opacity"]?.keys.last?.intoEase.first?.influence == 80)
+        b.no(["op": "ease", "clip": "c2", "ease": "snappy"], "no movement")
+        b.ok(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": "time * 90"])
+        #expect(b.ok(["op": "get_clip", "clip": "c1"]).message.contains("time * 90"))
+        b.no(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": "wiggle(2,"], "doesn't work")
+        #expect(try b.clip("c1").props["rotation"]?.expression == "time * 90")
+        b.ok(["op": "clear_animation", "clip": "c1"])
+        #expect(try b.clip("c1").props["rotation"]?.expression == nil && b.clip("c1").props["opacity"]?.keys.isEmpty == true)
+    }
+
+    @Test func readyMadeMovement() throws {
+        let b = try Bench.colors()
+        let r = b.ok(["op": "apply_motion", "clip": "c6", "motion": "fade in, fade out", "duration": 0.4])
+        #expect(r.message.contains("Fade In (0.4 s)") && r.message.contains("Fade Out (0.4 s)"))
+        #expect(try b.clip("c6").props["opacity"]?.keys.map(\.t) == [0, 0.4, 1.6, 2])
+        b.ok(["op": "apply_motion", "clip": "main lane", "motion": "Ken Burns"])
+        #expect(try b.clip("c3").props["scale"]?.keys.isEmpty == false)
+        b.no(["op": "apply_motion", "clip": "c1", "motion": "vhs"], "use add_effect")
+        b.no(["op": "apply_motion", "clip": "c1", "motion": "slow psh in"], "Did you mean “Slow Push In”")
+        b.no(["op": "apply_motion", "clip": "c1", "motion": "typewriter"], "text")
+    }
+
+    // MARK: Transitions
+
+    @Test func transitions() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_transition", "clip": "c2", "duration": 0.6])
+        #expect(try b.clip("c2").transitionIn == Transition(type: "crossfade", duration: 0.6, align: .center, ease: "easyEase", params: [:]))
+        b.ok(["op": "add_transition", "clip": "all", "transition": "whip", "ease": "0.3, 0, 0.1, 1"])
+        #expect(try ["c2", "c3", "c4", "c5"].allSatisfy { try b.clip($0).transitionIn?.type == "whipPan" } && b.clip("c1").transitionIn == nil)
+        // The renderer reads its curve from the same text.
+        #expect(Easing.named(try b.clip("c3").transitionIn?.ease ?? "") != nil)
+        b.ok(["op": "add_transition", "clip": "c1, c2", "transition": "slide"])
+        #expect(try b.clip("c2").transitionIn?.type == "slide" && b.clip("c3").transitionIn?.type == "whipPan")
+        b.ok(["op": "add_transition", "at": 4.1, "transition": "fade to white"])
+        #expect(try b.clip("c3").transitionIn?.type == "dipToColor" && b.clip("c3").transitionIn?.params["color"]?.value.color == RGBA("white"))
+        b.ok(["op": "add_transition", "clip": "c5", "transition": "fade", "side": "end", "duration": 1])
+        #expect(try b.clip("c5").transitionOut?.type == "crossfade")
+        let long = b.ok(["op": "add_transition", "clip": "c4", "duration": 9])
+        #expect(try (b.clip("c4").transitionIn?.duration ?? 9) <= 2 && long.warnings.contains { $0.contains("can't be longer") })
+        b.no(["op": "add_transition", "clip": "c2", "transition": "Golden Reel"], "use apply_look")
+        b.ok(["op": "remove_transition", "clip": "all"])
+        #expect(try b.comp.clips.allSatisfy { $0.transitionIn == nil && $0.transitionOut == nil })
+        b.no(["op": "remove_transition", "clip": "all"], "None of these 6 clips")
+        try Bench.full().no(["op": "add_transition", "at": 2.5], "no cut near")
+    }
+}

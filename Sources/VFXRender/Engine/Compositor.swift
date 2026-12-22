@@ -49,7 +49,7 @@ extension FrameContext {
 
         var items: [(lane: Int, start: Double, item: Item, clips: [ID])] = []
         var flat: [ID: Picture] = [:]
-        for win in Timeline.transitions(comp).sorted(by: { $0.start < $1.start }) where time >= win.start - 1e-9 && time < win.end - 1e-9 {
+        for win in Timeline.transitions(comp).sorted(by: { $0.start < $1.start }) where time >= win.start - .sameTime && time < win.end - .sameTime {
             let a = comp.clip(win.from).flatMap { shows($0) ? $0 : nil }, b = comp.clip(win.to).flatMap { shows($0) ? $0 : nil }
             guard let lead = b ?? a else { continue }
             let ids = [a?.id, b?.id].compactMap { $0 }
@@ -162,8 +162,11 @@ extension FrameContext {
         for (fx, def, v) in effects {
             h.combine(fx.id); h.combine(fx.type); h.combine(v)
             if let k = fx.mask, let m = clip.masks.first(where: { $0.id == k }) { h.combine(m.shape); h.combine(m.inverted); h.combine(e.values(m, clip: clip, at: t)) }
-            if def.moves { moves = true }
+            if def.moves(v) { moves = true }
         }
+        // A solid carries generators: they take its place, and its color only shows behind them when someone chose one.
+        let carrier = clip.kind == .solid && effects.contains { $0.1.kind == .generator }, colored = clip.props["color"] != nil
+        if carrier { h.combine(colored) }
         if moves { h.combine(t); h.combine(fingerprint) }
         let key = h.finalize(), slot = "\(comp.id)/\(clip.id)/\(depth)"
         if limit == nil, let hit = engine.pictures.get(slot, key) { return (hit.picture, content.size) }
@@ -171,8 +174,14 @@ extension FrameContext {
         var pic = try content.draw(masks.isEmpty ? nil : maskCoverage(masks, width: content.width, height: content.height, scale: content.density))
         let covers = content.opaque && masks.isEmpty && alwaysCovers(clip, content.size, comp, e)
         let list = clip.effects
+        var shape: Picture?, started = false
         for (fx, def, v) in effects {
-            let m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start)
+            var m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start)
+            if carrier, def.kind == .generator {
+                if !started, !content.opaque || !masks.isEmpty { shape = pic }
+                m.ground = (shape, !started && !colored)
+                started = true
+            }
             let i = list.firstIndex { $0.id == fx.id } ?? 0
             do {
                 pic = try apply(fx, def, v, to: pic, moment: m, covers: covers, source: content.frame) { dt in
@@ -541,14 +550,18 @@ extension FrameContext {
 
 extension EffectDef {
     /// The result depends on when it is drawn, not only on its settings and the picture it gets.
-    var moves: Bool {
-        if animated { return true }
+    func moves(_ v: ParamValues) -> Bool {
+        let rests = still?(v) ?? false
+        if animated, !rests { return true }
         if case .none = memory {} else { return true }
-        return assets.contains { a in
+        func moving(_ a: EffectAsset) -> Bool {
             switch a {
-            case .lines, .sound, .media, .subject: return true
+            case .lines, .linesAt: return !rests
+            case .sound, .media, .subject: return true
             case .glyphs, .blueNoise: return false
+            case .when(let needed, let b): return needed(v) && moving(b)
             }
         }
+        return assets.contains(where: moving)
     }
 }

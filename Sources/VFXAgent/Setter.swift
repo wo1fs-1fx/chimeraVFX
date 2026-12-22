@@ -1,0 +1,316 @@
+import Foundation
+import VFXCore
+import VFXRender
+
+/// Sets properties and flags of clips by name, however they are written, and says what changed.
+struct Setter {
+    let call: Call
+    let comp: ID
+
+    /// Applies settings to clips. Gives one line for each clip that changed.
+    /// For new clips it is `lenient`: a property that doesn't exist is no reason to make nothing at all.
+    @discardableResult func apply(_ settings: [(name: String, value: JSON)], to ids: [ID], lenient: Bool = false, in p: inout Project) throws -> [(clip: ID, changes: [String])] {
+        var out: [(ID, [String])] = [], failures: [(clip: ID, error: Error)] = []
+        let list = Setter.ordered(settings)
+        for id in ids {
+            var changes: [String] = []
+            for s in list {
+                do { if let t = try set(id, s.name, s.value, in: &p) { changes.append(t) } } catch let e as UnknownProperty where lenient { call.warn(e.short) } catch {
+                    if ids.count == 1 { throw error }
+                    failures.append((id, error))
+                }
+            }
+            if !changes.isEmpty { out.append((id, changes)) }
+        }
+        if out.isEmpty, let f = failures.first { throw f.error }
+        for f in failures { let m = "\(f.error)"; call.warn(m.contains(f.clip) ? m : "\(f.clip): \(m)") }
+        return out.map { (clip: $0.0, changes: $0.1) }
+    }
+
+    /// Flat pairs, in the order they have to be applied: "top right" depends on the size, the size on the text; time comes last.
+    static func ordered(_ settings: [(name: String, value: JSON)]) -> [(name: String, value: JSON)] {
+        var flat: [(name: String, value: JSON)] = []
+        for s in settings {
+            let v = Call.unpacked(s.value)
+            if ["props", "properties", "style", "transform", "settings", "set", "values"].contains(Easing.key(s.name)), let o = v.object { flat += ordered(o.map { ($0.key, $0.value) }) } else { flat.append((s.name, v)) }
+        }
+        // A new place is both at once: on the way there another clip could be in the way.
+        if let l = flat.lastIndex(where: { ["lane", "track", "layer"].contains(Easing.key($0.name)) }), let s = flat.lastIndex(where: { ["start", "at", "starttime"].contains(Easing.key($0.name)) }) {
+            flat[s].value = ["time": flat[s].value, "lane": flat[l].value]
+            flat.remove(at: l)
+        }
+        func rank(_ n: String) -> Int {
+            let k = Easing.key(n)
+            if ["text", "font", "content"].contains(k) { return 0 }
+            if ["position", "pos", "x", "y", "positionx", "positiony", "location", "xy", "left", "top"].contains(k) { return 3 }
+            if let i = ["speed", "in", "out", "sourcein", "sourceout", "duration", "length", "end", "start", "at", "lane", "track", "layer"].firstIndex(of: k) { return 4 + i }
+            return k.contains("size") || k.contains("scale") || k == "wrap" || k == "fit" ? 2 : 1
+        }
+        return flat.sorted { (rank($0.name), $0.name) < (rank($1.name), $1.name) }
+    }
+
+    /// One setting of one clip. nil when it was like that already.
+    func set(_ id: ID, _ name: String, _ value: JSON, in p: inout Project) throws -> String? {
+        guard let c = p.comp(comp), let k = c.clip(id) else { return nil }
+        if let r = try flag(k, name, value, c, in: &p) { return r.isEmpty ? nil : r }
+        let f = Finder(project: p, comp: c, open: call.open, call: call)
+        if let r = try shortcut(k, Easing.key(name), value, f, in: &p) { return r.isEmpty ? nil : r }
+        let slot = try f.slot(name, k, value: value)
+        if slot.spec.id == "timeRemap" { throw CommandError("“timeRemap” only works with keyframes. For slow motion set “speed”; for ramps and freezes use speed_ramp and freeze_frame.") }
+        var prop = slot.prop(k)
+        let old = prop.keys.isEmpty ? prop.value : prop.keyed(at: 0, path: false)
+        let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), note: call.warn), over: old)
+        if !prop.keys.isEmpty {
+            call.warn("\(slot.name) of \(id) had \(Read.count(prop.keys.count, "keyframe")); they were removed so that \(slot.show(new)) holds for the whole clip. To change a movement use animate; undo brings it back.")
+        } else if prop.expression != nil { call.warn("\(slot.name) of \(id) also has an expression, which still runs on top of the new value (clear_animation removes it).") }
+        let was = prop
+        prop.keys = []
+        prop.value = new
+        if prop == was { return nil }
+        Edits.change(id, comp, in: &p) { x in
+            slot.set(prop, in: &x)
+            // A text clip is named after what it says until someone gives it a name.
+            if slot.spec.id == "text", slot.owner == .clip, x.name.isEmpty || x.name == Setter.title(old.text) { x.name = Setter.title(new.text) }
+        }
+        return slot.spec.kind == .text ? "\(slot.name) is now “\(new.text.replacingOccurrences(of: "\n", with: " / "))”" : "\(slot.name) \(slot.show(old)) → \(slot.show(new))"
+    }
+
+    /// The name of a clip that says this.
+    static func title(_ s: String) -> String { String(s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(40)) }
+
+    // MARK: Flags and places in time
+
+    /// Things of a clip that aren't properties. nil when the name isn't one of them, "" when nothing changed.
+    private func flag(_ k: Clip, _ name: String, _ v: JSON, _ c: Comp, in p: inout Project) throws -> String? {
+        let key = Easing.key(name)
+        func change(_ what: String, _ a: String, _ b: String, _ f: (inout Clip) -> Void) -> String {
+            if a == b { return "" }
+            Edits.change(k.id, comp, in: &p, f)
+            return "\(what) \(a) → \(b)"
+        }
+        func toggle(_ what: String, _ now: Bool, inverted: Bool = false, _ f: (inout Clip, Bool) -> Void) throws -> String {
+            guard let b = v.bool else { throw CommandError("“\(name)” is on or off: use true or false, not \(Read.quoted(v)).") }
+            let new = inverted ? !b : b
+            return change(what, now ? "on" : "off", new ? "on" : "off") { f(&$0, new) }
+        }
+        func word<T: RawRepresentable & CaseIterable>(_: T.Type, also: [String: T] = [:]) throws -> T where T.RawValue == String {
+            let s = Easing.key(v.text ?? "")
+            if let x = T.allCases.first(where: { Easing.key($0.rawValue) == s }) ?? also[s] { return x }
+            let all = T.allCases.map(\.rawValue)
+            throw CommandError("“\(name)” can be \(Read.list(all, "or")), not \(Read.quoted(v)).\(Slug.nearest(s, in: all).map { " Did you mean “\($0)”?" } ?? "")")
+        }
+        func lane(_ j: JSON) throws -> Int {
+            guard let n = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            return n
+        }
+        switch key {
+        case "name",
+             "title" where k.kind != .text:
+            guard let n = v.text else { throw CommandError("“name” is text.") }
+            return change("name", "“\(k.name)”", "“\(n)”") { $0.name = String(n.prefix(120)) }
+        case "blend", "blendmode", "blending", "mode":
+            let b = try word(BlendMode.self, also: ["none": .normal, "plus": .add, "lineardodge": .add, "burn": .colorBurn, "dodge": .colorDodge])
+            guard k.kind.isVisual else { throw CommandError("\(k.label) is sound: it has no blend mode.") }
+            return change("blend", k.blend.rawValue, b.rawValue) { $0.blend = b }
+        case "fit", "fitmode", "objectfit":
+            guard [.video, .image, .comp].contains(k.kind) else { throw CommandError("\(k.label) is \(k.kind.article) clip: “fit” is for videos and pictures.") }
+            let m = try word(FitMode.self, also: ["cover": .fill, "crop": .fill, "contain": .fit, "original": .none, "actual": .none])
+            return change("fit", k.fit.rawValue, m.rawValue) { $0.fit = m }
+        case "label", "tag", "clipcolor", "labelcolor",
+             "color" where k.spec("color") == nil && k.spec("fill") == nil:
+            if v == .string("") || v.text?.lowercased() == "none" { return change("label", k.color ?? "none", "none") { $0.color = nil } }
+            guard let s = v.text?.lowercased(), let n = Palette.names.first(where: { $0 == s }) ?? ["red": "brick", "purple": "violet", "blue": "ice", "yellow": "amber", "orange": "amber", "pink": "rose", "gray": "slate", "grey": "slate"][s] else {
+                throw CommandError("“\(name)” is the color of the clip on the timeline: \(Read.list(Palette.names, "or")). To color the picture use an effect or a look (apply_look).")
+            }
+            return change("label", k.color ?? "none", n) { $0.color = n }
+        case "enabled", "visible", "shown", "active", "show": return try toggle("enabled", k.enabled) { $0.enabled = $1 }
+        case "hidden", "disabled", "hide": return try toggle("enabled", k.enabled, inverted: true) { $0.enabled = $1 }
+        case "locked", "lock": return try toggle("locked", k.locked) { $0.locked = $1 }
+        case "muted", "mute":
+            guard k.kind.hasAudio else { throw CommandError("\(k.label) is \(k.kind.article) clip and has no sound.") }
+            return try toggle("muted", k.muted) { $0.muted = $1 }
+        case "solo": return try toggle("solo", k.solo) { $0.solo = $1 }
+        case "motionblur": return try toggle("motion blur", k.motionBlur) { $0.motionBlur = $1 }
+        case "reversed", "reverse", "backwards":
+            guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.kind.article) clip: only video, sound and nested compositions can play backwards.") }
+            return try toggle("reversed", k.reversed) { $0.reversed = $1 }
+        case "keeppitch", "preservepitch", "pitch": return try toggle("keep pitch", k.keepPitch) { $0.keepPitch = $1 }
+        case "notes", "note", "comment":
+            guard let n = v.text else { throw CommandError("“notes” is text.") }
+            return change("notes", "“\(k.notes ?? "")”", "“\(n)”") { $0.notes = n.isEmpty ? nil : n }
+        case "parent", "follow", "follows", "attachto":
+            if v == .string("") || v.bool == false || v.text?.lowercased() == "none" { return change("parent", k.parent ?? "none", "none") { $0.parent = nil } }
+            let up = try Finder(project: p, comp: c, open: call.open, call: call).clip(v)
+            var seen: Clip? = up
+            while let s = seen { if s.id == k.id { throw CommandError(up.id == k.id ? "A clip can't follow itself." : "\(up.label) already follows \(k.label), so \(k.id) can't follow it too.") }; seen = c.clip(s.parent) }
+            return change("parent", k.parent ?? "none", up.id) { $0.parent = up.id }
+        case "speed", "playbackspeed", "rate":
+            return try speed(k, try Setter.speed(v, note: call.warn), in: &p)
+        case "in", "sourcein", "inpoint", "sourcestart",
+             "trimstart" where k.spec("trimStart") == nil:
+            guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.kind.article) clip: it has no source to start later in.") }
+            guard let t = TimeText.read(v, rate: c.rate, length: Timeline.sourceLength(k, in: p) ?? 0) else { throw CommandError("“\(name)” is a time in the source, not \(Read.quoted(v)).") }
+            Timeline.slip(k.id, by: (t - k.sourceIn) / k.speed, comp: comp, in: &p)
+            let now = p.comp(comp)?.clip(k.id)?.sourceIn ?? t
+            if abs(now - t) > c.frame { call.warn("\(k.id) can only start at \(Show.time(now)) of its source: otherwise it would run out before the clip ends.") }
+            return abs(now - k.sourceIn) < 1e-6 ? "" : "source from \(Show.time(k.sourceIn)) → \(Show.time(now))"
+        case "duration", "length", "end", "out", "sourceout", "outpoint",
+             "trimend" where k.spec("trimEnd") == nil:
+            let f = Finder(project: p, comp: c, open: call.open, call: call)
+            var t = try f.time(v, name)
+            if key == "duration" || key == "length" { guard t > 0 else { throw CommandError("“\(name)” has to be more than 0 seconds.") }; t += k.start }
+            if key == "out" || key == "sourceout" || key == "outpoint" { t = k.start + (t - k.sourceIn) / k.speed }
+            return try Setter.trim(k, atStart: false, to: t, call, comp, in: &p) ?? ""
+        case "start", "at", "starttime":
+            let t = try Finder(project: p, comp: c, open: call.open, call: call).time(v["time"] ?? v, name)
+            return Setter.move(k, to: t, lane: try v["lane"].map(lane), call, comp, in: &p) ?? ""
+        case "lane", "track", "layer":
+            let n = try lane(v)
+            return Setter.move(k, to: k.start, lane: n, call, comp, in: &p) ?? ""
+        default: return nil
+        }
+    }
+
+    /// Words that stand for a combination of properties.
+    private func shortcut(_ k: Clip, _ key: String, _ v: JSON, _ f: Finder, in p: inout Project) throws -> String? {
+        func each(_ list: [(String, JSON)]) throws -> String { try list.compactMap { try set(k.id, $0.0, $0.1, in: &p) }.joined(separator: ", ") }
+        switch key {
+        case "crop" where k.spec("cropLeft") != nil:
+            if let o = v.object { return try each(o.sorted { $0.key < $1.key }.map { ("crop" + $0.key.prefix(1).uppercased() + $0.key.dropFirst(), $0.value) }) }
+            return try each(["cropLeft", "cropRight", "cropTop", "cropBottom"].map { ($0, v) })
+        case "flip", "mirror", "fliphorizontal", "flipvertical", "fliph", "flipv":
+            guard k.spec("scale") != nil else { return nil }
+            let s = k.prop("scale").value.point, word = Easing.key(v.text ?? "")
+            let up = key.hasSuffix("v") || key.hasSuffix("vertical") || word.hasPrefix("v") || word == "y", both = word == "both"
+            if v.bool == false { return try each([("scale.x", .number(abs(s.x))), ("scale.y", .number(abs(s.y)))]) }
+            return try each((up ? [] : [("scale.x", .string("\(-s.x)%"))]) + (up || both ? [("scale.y", .string("\(-s.y)%"))] : []))
+        case "width", "height", "w", "h":
+            // Pictures are sized by their scale; an agent that thinks in pixels gets what it asks for.
+            guard k.spec("width") == nil, k.spec("scale") != nil, k.spec("shapeSize") == nil, let n = Read.number(v), n.value > 0 else { return nil }
+            let size = Sizing.natural(k, p, f.comp), wide = key.hasPrefix("w")
+            let px = n.unit == "%" ? n.value / 100 * (wide ? f.comp.size.x : f.comp.size.y) : n.value
+            let s = px / max(1, wide ? size.x : size.y) * 100
+            return try set(k.id, "scale", .string("\(s.tidy)%"), in: &p).map { "\($0) (\(Int((size.x * s / 100).rounded()))×\(Int((size.y * s / 100).rounded())) px)" } ?? ""
+        case "fadein", "fadeout":
+            // Sound has these as settings; pictures fade by their opacity.
+            guard k.spec("fadeIn") == nil, k.spec("opacity") != nil else {
+                if k.kind == .video || k.kind == .comp { call.warn("“\(key == "fadein" ? "fadeIn" : "fadeOut")” fades the sound of \(k.id). For its picture use add_transition at its \(key == "fadein" ? "start" : "end").") }
+                return nil
+            }
+            guard let d = TimeText.read(v, rate: f.comp.rate, length: k.duration), d >= 0 else { throw CommandError("“\(key == "fadein" ? "fadeIn" : "fadeOut")” is a number of seconds, not \(Read.quoted(v)).") }
+            let long = min(d, k.duration / 2), full = Value.number(k.prop("opacity").keys.map(\.v.number).max() ?? k.prop("opacity").value.number), ease = Easing.named("easyEase") ?? Easing.all[2]
+            guard long > 0 else { return "" }
+            Edits.change(k.id, comp, in: &p) { c in
+                var o = c.prop("opacity")
+                let none = Value.number(0), out = key == "fadeout"
+                Edits.animate(&o, ClipProps.opacity, [(out ? c.duration - long : 0, out ? full : none, ease), (out ? c.duration : long, out ? none : full, ease)])
+                c.props["opacity"] = o
+            }
+            return "\(key == "fadein" ? "fades in" : "fades out") over \(Show.seconds(long)) (opacity keyframes)"
+        case "pan", "balance":
+            guard k.spec("pan") != nil, let side = ["left": -100.0, "l": -100, "right": 100, "r": 100, "center": 0, "centre": 0, "middle": 0, "c": 0][Easing.key(v.text ?? "")] else { return nil }
+            return try set(k.id, "pan", .number(side), in: &p) ?? ""
+        case "transparency", "transparent":
+            guard k.spec("opacity") != nil, let n = Read.number(v), n.value >= 0, n.value <= 100 else { return nil }
+            let part = n.unit.isEmpty && n.value > 0 && n.value < 1 ? n.value * 100 : n.value
+            return try set(k.id, "opacity", .string("\(100 - part)%"), in: &p) ?? ""
+        case "center", "centered", "centre":
+            guard k.spec("position") != nil, v.bool != false else { return nil }
+            return try set(k.id, "position", "center", in: &p) ?? ""
+        case "bold" where k.kind == .text: return try set(k.id, "weight", v, in: &p) ?? ""
+        case _ where Setter.effects[key] != nil && k.kind.isVisual && k.spec(key) == nil: return try effect(k, key, v, f, in: &p)
+        default: return nil
+        }
+    }
+
+    /// What people ask for like a property though an effect does it, and the setting that a bare number is for.
+    private static let effects: [String: (id: String, amount: String)] = [
+        "shadow": ("dropShadow", "opacity"), "dropshadow": ("dropShadow", "opacity"), "textshadow": ("dropShadow", "opacity"), "boxshadow": ("dropShadow", "opacity"), "glow": ("glow", "amount"), "blur": ("gaussianBlur", "radius"),
+        "vignette": ("vignette", "amount"), "grain": ("filmGrain", "amount"), "sharpen": ("sharpen", "amount"), "exposure": ("colorAdjust", "exposure"), "brightness": ("colorAdjust", "exposure"), "contrast": ("colorAdjust", "contrast"),
+        "saturation": ("colorAdjust", "saturation"), "temperature": ("colorAdjust", "temperature"), "highlights": ("colorAdjust", "highlights"), "shadows": ("colorAdjust", "shadows"), "vibrance": ("colorAdjust", "vibrance"),
+    ]
+
+    /// "shadow": true, "blur": 20, "saturation": -30: puts the effect on, or changes the one that is there.
+    private func effect(_ k: Clip, _ key: String, _ v: JSON, _ f: Finder, in p: inout Project) throws -> String? {
+        guard let e = Setter.effects[key], let d = EffectRegistry.shared[e.id] else { return nil }
+        let old = k.effects.last { $0.type == d.id }, number = Read.number(v)
+        if v == .bool(false) || ["none", "off", "no"].contains(v.text?.lowercased() ?? "") {
+            guard let old else { return "" }
+            Edits.change(k.id, comp, in: &p) { x in x.effects.removeAll { $0.id == old.id } }
+            return "without \(d.name)"
+        }
+        var settings = v.object ?? [:]
+        // "shadow": 1 only says that there should be one.
+        let plain = v == .bool(true) || v.text == "true" || (number?.value == 1 && number?.unit == "" && e.id != "colorAdjust")
+        if v.object == nil, !plain {
+            // Brightness is in stops there, but nobody means 20 stops.
+            if key == "brightness" || key == "exposure", let n = number, abs(n.value) > 3 { settings[e.amount] = .number(n.value / 50); call.warn("“\(key)” is in stops: \(n.value.short) was read as \((n.value / 50).short), where 1 is twice as bright.") }
+            else if number != nil { settings[e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
+        }
+        if let old { return try settings.sorted { $0.key < $1.key }.compactMap { try set(k.id, "\(old.id).\($0.key)", $0.value, in: &p) }.joined(separator: ", ") }
+        return "with the effect " + (try Effects.add(d.id, settings, preset: nil, to: k.id, comp, call, in: &p).text)
+    }
+
+    // MARK: Shared with other commands
+
+    static func lane(_ j: JSON, _ c: Comp) -> Int? {
+        if let i = j.int { return i.clamped(-99, 99) }
+        switch Easing.key(j.text ?? "") {
+        case "main", "mainlane", "primary": return 0
+        case "top", "front", "above", "new", "newlane": return Edits.top(c)
+        case "bottom", "back", "behind", "below": return min(0, c.clips.map(\.lane).min() ?? 0) - 1
+        default: return (j.text ?? "").split(whereSeparator: { !$0.isNumber && $0 != "-" }).first.flatMap { Int($0) }?.clamped(-99, 99)
+        }
+    }
+
+    /// 2, "2x", "200%", "half": how fast something plays.
+    static func speed(_ v: JSON, note: (String) -> Void) throws -> Double {
+        if let w = ["half": 0.5, "double": 2, "normal": 1, "slow": 0.5, "slowmotion": 0.4, "slowmo": 0.4, "fast": 2][Easing.key(v.text ?? "")] { return w }
+        guard let n = Read.number(v), n.value != 0 else { throw CommandError("“speed” is a factor: 2 is twice as fast, 0.5 half speed. \(Read.quoted(v)) isn't one.") }
+        if n.value < 0 { throw CommandError("“speed” has to be more than 0. To play backwards use reverse (or \"reversed\": true).") }
+        var s = n.unit == "%" ? n.value / 100 : n.value
+        if n.unit.isEmpty, s > 16 { note("“speed” is a factor: \(n.value.short) was read as \(n.value.short)%, which is \((s / 100).short)×."); s /= 100 }
+        let r = s.clamped(0.05, 32)
+        if r != s { note("“speed” goes from 0.05 to 32, so \(s.short) became \(r.short).") }
+        return r
+    }
+
+    func speed(_ k: Clip, _ s: Double, in p: inout Project) throws -> String {
+        guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.kind.article) clip: only video, sound and nested compositions have a speed. Change its “duration” instead.") }
+        guard k.props["timeRemap"]?.keys.isEmpty ?? true else { throw CommandError("\(k.label) has a speed ramp. Remove it first with clear_animation (\"property\": \"timeRemap\"), or make a new one with speed_ramp.") }
+        if abs(k.speed - s) < 1e-9 { return "" }
+        Timeline.setSpeed(k.id, s, comp: comp, in: &p)
+        let now = p.comp(comp)?.clip(k.id) ?? k
+        return "speed \(k.speed.short)× → \(s.short)× (now \(Show.seconds(now.duration)) long)"
+    }
+
+    /// Moves one edge of a clip as far as its source and neighbors let it. nil when nothing changed.
+    static func trim(_ k: Clip, atStart: Bool, to t: Double, ripple: Bool = false, _ call: Call, _ comp: ID, in p: inout Project) throws -> String? {
+        guard let c = p.comp(comp) else { return nil }
+        guard atStart ? t < k.end - c.frame * 0.5 : t > k.start + c.frame * 0.5 else { throw CommandError("\(k.label) runs from \(Show.time(k.start)) to \(Show.time(k.end)); \(atStart ? "its start can't go to" : "its end can't go to") \(Show.time(t)). To remove it use delete_clips.") }
+        Timeline.trim(k.id, atStart: atStart, to: t, ripple: ripple, comp: comp, in: &p)
+        guard let n = p.comp(comp)?.clip(k.id) else { return nil }
+        let want = abs(atStart ? k.end - t : t - k.start)
+        if abs(n.duration - want) > c.frame * 0.6 {
+            let room = Timeline.handles(k, in: p), out = atStart ? want > k.duration + room.before + c.frame : want > k.duration + room.after + c.frame
+            call.warn(out ? "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): there is no more of its source. Slow it down (speed) or freeze its last frame to fill the time." : "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): the next clip on lane \(k.lane) is in the way.")
+        }
+        return abs(n.duration - k.duration) < 1e-6 ? nil : "\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long (\(Show.span(n)))"
+    }
+
+    /// Moves a clip and says where it ended up. nil when it stayed.
+    static func move(_ k: Clip, to t: Double, lane: Int?, _ call: Call, _ comp: ID, in p: inout Project) -> String? {
+        guard let c = p.comp(comp) else { return nil }
+        let at = max(0, t)
+        Timeline.move([k.id], by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp: comp, in: &p)
+        guard let n = p.comp(comp)?.clip(k.id) else { return nil }
+        if let lane, n.lane != lane { call.warn("Lane \(lane) has no room there, so \(k.id) went to lane \(n.lane).") }
+        if c.magnetic, n.lane == 0, abs(n.start - at) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(n.start)), not \(Show.time(at)). Clips on other lanes can be anywhere.") }
+        if n.start == k.start && n.lane == k.lane { return nil }
+        return "moved to \(Show.span(n)) on \(Show.lane(n.lane))"
+    }
+}
+
+extension Int {
+    func clamped(_ a: Int, _ b: Int) -> Int { Swift.min(Swift.max(self, a), b) }
+}

@@ -1,5 +1,6 @@
 import Foundation
 import VFXCore
+import VFXEffects
 import VFXRender
 
 /// The answer to a command.
@@ -15,13 +16,271 @@ public struct CommandResult: Sendable {
     public init(ok: Bool = true, _ message: String, project: ID? = nil, data: JSON = .null, warnings: [String] = [], picture: Data? = nil) {
         self.ok = ok; self.message = message; self.project = project; self.data = data; self.warnings = warnings; self.picture = picture
     }
+
+    /// "image/png" or "image/jpeg"
+    public var pictureType: String? { picture.map { $0.first == 0x89 ? "image/png" : "image/jpeg" } }
+
+    /// `{"ok", "message", "project", "data", "warnings"}`, with the picture as base64 when asked for.
+    public func json(picture withPicture: Bool = false) -> JSON {
+        var o: [String: JSON] = ["ok": .bool(ok), "message": .string(message), "project": .str(project), "data": data, "warnings": .list(warnings)]
+        if withPicture, let p = picture { o["picture"] = ["type": .str(pictureType), "base64": .string(p.base64EncodedString())] }
+        return .object(o)
+    }
+
+    /// An answer that came over the network.
+    public init(json j: JSON) {
+        let b64 = j["picture"]?["base64"]?.text
+        self.init(ok: j["ok"]?.bool ?? false, j["message"]?.text ?? "The answer could not be read.", project: j["project"]?.text, data: j["data"] ?? .null,
+                  warnings: j["warnings"]?.array?.compactMap(\.text) ?? [], picture: b64.flatMap { Data(base64Encoded: $0) })
+    }
 }
 
 /// Runs the commands that people's scripts and AI agents send, over any of the ways in (command line, MCP, HTTP, the app).
 public final class CommandEngine: @unchecked Sendable {
+    public typealias Progress = @Sendable (Double, String) -> Void
+
     public let host: CommandHost
-    public init(host: CommandHost) { self.host = host }
+    /// Seconds an export is waited for before the answer says that it goes on in the background.
+    public var patience = 20.0
+    let tools = Tools()
+    let exports = Exports()
+
+    public init(host: CommandHost) {
+        self.host = host
+        _ = CommandEngine.library
+    }
+
+    /// The effects, looks and fonts, made known once.
+    static let library: Void = {
+        Fonts.register(Places.resources)
+        if EffectRegistry.shared.all.isEmpty { EffectLibrary.install() }
+        ChimeraFX.install()
+        // The effect that shows a look, should the library not have brought it along.
+        if EffectRegistry.shared[ChimeraFX.effect] == nil {
+            EffectRegistry.shared.register([EffectDef(ChimeraFX.effect, "ChimeraFX Look", .color, about: "Grades the picture with a ChimeraFX look: color, film grain, halation, glow and lens softness in one step.", tags: ["look", "grade", "lut", "cinematic"],
+                                                      params: [ParamSpec(id: "look", name: "Look", kind: .look, def: .text(""), help: "A look as JSON, or the name of one"), .percent("strength", "Strength", 100, 0...100, "How much of the look shows")], animated: true, custom: true)])
+        }
+        CustomEffects.load()
+    }()
 
     /// One command: `{"op": "add_text", "project": "…", …}`. Never throws: errors come back as results.
-    public func run(_ command: JSON, who: String) -> CommandResult { CommandResult(ok: false, "Commands are not built yet.") }
+    public func run(_ command: JSON, who: String) -> CommandResult { run(command, who: who) { _, _ in } }
+
+    /// The same, with news about long work (0…1 and a few words) while it goes on.
+    public func run(_ command: JSON, who: String, progress: @escaping Progress) -> CommandResult {
+        do {
+            let (op, args) = try CommandEngine.understand(command)
+            return perform(op, args, who: CommandEngine.author(who), draft: nil, progress: progress)
+        } catch { return CommandResult(ok: false, "\(error)") }
+    }
+
+    static func author(_ s: String) -> String {
+        let t = s.components(separatedBy: .controlCharacters).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? "agent" : String(t.prefix(40))
+    }
+
+    /// The command in what arrived. Models wrap calls in many ways: {"tool": …, "arguments": {…}}, {"add_text": {…}}, a list of commands.
+    static func understand(_ j: JSON) throws -> (Op, [String: JSON]) {
+        let u = Call.unpacked(j)
+        if case .array(let list) = u { return (Op.batch, ["ops": .array(list)]) }
+        if case .string(let line) = u { return try understand(.object(try Line.command(Line.split(line)))) }
+        guard var o = u.object else { throw CommandError("A command is a JSON object like \(Op.find("add_text")?.exampleJSON ?? "{\"op\": …}").") }
+        if let f = o["function"]?.object { o = f }
+        for k in ["op", "command", "tool", "action", "cmd", "name"] {
+            guard let name = o[k]?.text, k != "name" || o["arguments"] != nil || o["args"] != nil || o["input"] != nil || o["parameters"] != nil else { continue }
+            guard let op = Op.find(name) else { throw CommandError(unknown(name)) }
+            o[k] = nil
+            // "list_stacks" is list_effects with a kind.
+            if op.name == "list_effects", o["kind"] == nil, let kind = Library.kinds.first(where: { Easing.key("list_" + $0) == Easing.key(name) }) { o["kind"] = .string(kind) }
+            return (op, o)
+        }
+        if o.count == 1, let (k, v) = o.first, let op = Op.find(k), let args = Call.unpacked(v).object { return (op, args) }
+        if o["ops"] != nil || o["commands"] != nil || o["steps"] != nil { return (Op.batch, o) }
+        throw CommandError("Which command? Put its name in “op”, like \(Op.find("add_text")?.exampleJSON ?? ""). Commands:\n\(Op.overview())")
+    }
+
+    static func unknown(_ name: String) -> String {
+        _ = library
+        let k = Easing.key(name), all = Op.all.map(\.name)
+        let words = name.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count > 2 }
+        let near = Slug.nearest(name, in: all)
+        let like = Op.all.filter { o in words.contains { w in o.name.contains(w) || o.aliases.contains { $0.contains(w) } } }.map(\.name)
+        let effect = Words.elsewhere(name, except: "")
+        let tips = ([near].compactMap { $0 } + like.filter { $0 != near }).prefix(4)
+        return "There is no command “\(name)”.\(effect)\(tips.isEmpty || k.isEmpty ? " \"help\" lists them all." : " Did you mean \(Read.list(Array(tips), "or"))?")"
+    }
+
+    func perform(_ op: Op, _ args: [String: JSON], who: String, draft: Draft?, progress: @escaping Progress) -> CommandResult {
+        var call: Call?
+        do {
+            let c = try Call(op, args, engine: self, who: who, draft: draft, progress: progress)
+            call = c
+            var r = try op.run(c)
+            c.settle()
+            if draft == nil, let id = c.found { for m in host.remarks(id).prefix(5) { c.warn("In the project file: \(m).") } }
+            r.warnings = Read.joined(c.warnings + r.warnings.filter { !c.warnings.contains($0) })
+            r.project = r.project ?? c.found
+            return r
+        } catch {
+            return CommandResult(ok: false, "\(error)", project: call?.found, warnings: Read.joined(call?.warnings ?? []))
+        }
+    }
+
+    // MARK: Which project
+
+    /// The project a word stands for.
+    func projectID(_ ref: String?, for op: Op, draft: Draft?) throws -> ID {
+        let open = host.open?.project
+        guard let r = ref, !r.isEmpty else {
+            if op.use == .reads, let id = try draft?.new.last?.id ?? open ?? host.projects().first?.id { return id }
+            if op.use == .reads { throw CommandError("There are no projects yet. Make one: {\"op\": \"create_project\", \"name\": \"My video\"}.") }
+            throw CommandError("\(op.name) needs “project”: which one to change. \(try listing())")
+        }
+        if draft?.has(r) == true { return r }
+        let k = Easing.key(r)
+        if let p = draft?.new.first(where: { Easing.key($0.name) == k || Easing.key($0.id) == k }) { return p.id }
+        let all = try host.projects()
+        if let p = all.first(where: { $0.id == r }) { return p.id }
+        let same = all.filter { Easing.key($0.id) == k || Easing.key($0.name) == k }
+        if same.count == 1 || same.count > 1 && same.contains(where: { Easing.key($0.id) == k }) { return (same.first { Easing.key($0.id) == k } ?? same[0]).id }
+        if same.count > 1 { throw CommandError("\(same.count) projects are called “\(r)”: \(same.map { "\($0.id) (changed \(Show.ago($0.modified)))" }.joined(separator: ", ")). Use the id.") }
+        if ["open", "current", "this", "active"].contains(k) {
+            if let open { return open }
+            throw CommandError("No project is open in the app. \(try listing())")
+        }
+        if ["last", "latest", "newest", "recent"].contains(k), let p = all.first { return p.id }
+        // "trip.json", "the trip project". For looking a part of the name will do; changes only go where they are sent.
+        let bare = ((r as NSString).lastPathComponent.lowercased().replacingOccurrences(of: ".json", with: "")).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).filter { !["the", "project"].contains($0) }.joined()
+        if let p = all.first(where: { Easing.key($0.id) == bare }) ?? all.first(where: { Easing.key($0.name) == bare }) { return p.id }
+        let part = op.use == .reads && k.count > 2 ? all.filter { Easing.key($0.name).contains(k) } : []
+        if part.count == 1 { return part[0].id }
+        let near = Slug.nearest(r, in: all.map(\.name) + all.map(\.id))
+        throw CommandError("There is no project “\(r)”.\(near.map { " Did you mean “\($0)”?" } ?? "") \(try listing())")
+    }
+
+    func listing() throws -> String {
+        let all = try host.projects()
+        if all.isEmpty { return "There are no projects yet: make one with create_project." }
+        return "Projects: " + all.prefix(12).map { "\($0.id)\(Easing.key($0.id) == Easing.key($0.name) ? "" : " (“\($0.name)”)")" }.joined(separator: ", ") + (all.count > 12 ? " and \(all.count - 12) more" : "") + "."
+    }
+
+    // MARK: Several commands as one
+
+    /// Runs commands on copies of the projects and keeps the result as one step, or nothing at all when one fails.
+    func batch(_ call: Call) throws -> CommandResult {
+        guard let list = call["ops"]?.array, !list.isEmpty else { throw CommandError("“ops” is a list of commands: [{\"op\": \"add_clip\", …}, {\"op\": \"add_text\", …}].") }
+        let all = try call.flag("atomic") ?? true, name = try call.text("label")
+        // Someone may change the project while a long batch works on its copy; then it is worked out again from the new version.
+        for n in 0..<16 {
+            // Two that keep getting in each other's way are kept apart by waits of uneven length.
+            if n > 0 { Thread.sleep(forTimeInterval: Double.random(in: 0.002...0.02) * Double(min(n, 8))) }
+            let draft = Draft()
+            let r = try steps(list, call, draft, all: all)
+            if !r.ok { return r }
+            do { try draft.commit(host, who: call.who, name: name) } catch is Draft.Stale { continue }
+            draft.after.forEach { $0() }
+            return r
+        }
+        throw CommandError("The project kept being changed by someone else, so the batch could not be saved. Try again in a moment.")
+    }
+
+    private func steps(_ list: [JSON], _ call: Call, _ draft: Draft, all: Bool) throws -> CommandResult {
+        var refs = References(), lines: [String] = [], warnings: [String] = [], data: [JSON] = [], picture: Data?, failed = 0
+        var project = try call.text("project").map { try projectID($0, for: call.op, draft: draft) }
+        for (i, j) in list.enumerated() {
+            let n = i + 1
+            var name = "?", r: CommandResult, tag: String?
+            do {
+                var (op, args) = try CommandEngine.understand(j)
+                name = op.name
+                if ["batch", "undo", "redo", "delete_project"].contains(name) { throw CommandError("\(name) can't be part of a batch. Send it on its own.") }
+                tag = args["as"]?.text
+                args = try refs.filled(args, op)
+                if op.use != .none, args["project"] == nil, let project { args["project"] = .string(project) }
+                r = perform(op, args, who: call.who, draft: draft) { k, s in call.progress((Double(i) + k) / Double(list.count), "\(n)/\(list.count) \(s)") }
+                if op.name == "create_project" || project == nil, let id = r.project { project = id }
+            } catch { r = CommandResult(ok: false, "\(error)") }
+            warnings += r.warnings.map { "step \(n): \($0)" }
+            if !r.ok {
+                failed += 1
+                if all { return CommandResult(ok: false, "Step \(n) (\(name)) failed: \(r.message)\nNothing was changed. Correct that step and send the whole batch again.", project: draft.isNew(project) ? nil : project, data: ["failed": .num(n)], warnings: warnings) }
+            }
+            refs.add(r, step: n, tag: tag)
+            picture = r.picture ?? picture
+            lines.append("\(n). \(r.ok ? "" : "FAILED ")\(name): \(r.message.count > 420 ? String(r.message.prefix(417)) + "…" : r.message)")
+            data.append(r.ok ? r.data : ["error": .string(r.message)])
+            call.progress(Double(n) / Double(list.count), "\(n) of \(list.count): \(name)")
+        }
+        warnings += Read.joined(draft.barsLeft(project))
+        let done = list.count - failed
+        let head = failed == 0 ? "\(Read.count(list.count, "step")) done, saved as one change:" : "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:"
+        return CommandResult(ok: done > 0, head + "\n" + lines.joined(separator: "\n"), project: project, data: ["steps": .array(data)], warnings: warnings, picture: picture)
+    }
+}
+
+/// What the steps of a batch made, for the ones after them: "$1.clip", "$title.clip", or just "title" where a clip is asked for.
+struct References {
+    private var made: [String: JSON] = [:]
+
+    mutating func add(_ r: CommandResult, step: Int, tag: String?) {
+        guard r.ok else { return }
+        var d = r.data.object ?? [:]
+        if let p = r.project { d["project"] = .string(p) }
+        made[String(step)] = .object(d)
+        made["last"] = .object(d)
+        if let tag { made[tag.hasPrefix("$") ? String(tag.dropFirst()) : tag] = .object(d) }
+    }
+
+    /// Words that are shown to people are left as they are: "$5" in a title is a price.
+    private static let plain: Set<String> = ["text", "texts", "name", "notes", "fields", "label", "srt", "shader", "expression", "about"]
+
+    func filled(_ args: [String: JSON], _ op: Op) throws -> [String: JSON] {
+        var out: [String: JSON] = [:]
+        for (k, v) in args where k != "as" {
+            let a = op.arg(k)
+            if References.plain.contains(a?.name ?? k) { out[k] = v; continue }
+            if let a, [.clip, .clips, .media].contains(a.kind), let s = v.text, let m = made[s], Int(s) == nil { out[k] = main(m) ?? v; continue }
+            out[k] = try fill(v)
+        }
+        return out
+    }
+
+    private func fill(_ v: JSON) throws -> JSON {
+        switch v {
+        case .array(let a): return .array(try a.map(fill))
+        case .object(let o): return .object(Dictionary(uniqueKeysWithValues: try o.map { ($0, References.plain.contains($0) ? $1 : try fill($1)) }))
+        case .string(let s) where s.contains("$"): return try fill(s)
+        default: return v
+        }
+    }
+
+    private func fill(_ s: String) throws -> JSON {
+        var out = "", rest = Substring(s)
+        while let i = rest.firstIndex(of: "$") {
+            out += rest[..<i]
+            rest = rest[rest.index(after: i)...]
+            let name = String(rest.prefix { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" })
+            guard !name.isEmpty else { out += "$"; continue }
+            guard var at = made[name] else {
+                throw CommandError("“$\(name)” doesn't stand for anything yet. Steps are $1, $2… in their order (up to $\(made.keys.compactMap(Int.init).max() ?? 0) here), or $name for a step with \"as\": \"name\".")
+            }
+            rest = rest.dropFirst(name.count)
+            var used = false
+            while rest.first == "." {
+                let part = String(rest.dropFirst().prefix { $0.isLetter || $0.isNumber || $0 == "_" })
+                let next = Int(part).flatMap { n in at.array.flatMap { $0.indices.contains(n) ? $0[n] : nil } } ?? at[part]
+                guard let next else { break }
+                at = next
+                used = true
+                rest = rest.dropFirst(part.count + 1)
+            }
+            let v = used ? at : main(at) ?? .null
+            if out.isEmpty, rest.isEmpty { return v }
+            out += v.text ?? v.strings?.joined(separator: ", ") ?? ""
+        }
+        return .string(out + rest)
+    }
+
+    /// The thing a step made, when none of its results is named.
+    private func main(_ d: JSON) -> JSON? { d.first("clip", "clips", "media", "effect", "mask", "marker", "file", "project") }
 }

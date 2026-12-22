@@ -54,6 +54,8 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     /// The app's menu commands are for the video. Pressed here, only those about windows and text go through to the menu, and only
     /// after the page had its turn.
     private final class Panel: NSWindow {
+        // Tests stay off the display.
+        override func constrainFrameRect(_ r: NSRect, to s: NSScreen?) -> NSRect { Saved.testing ? r : super.constrainFrameRect(r, to: s) }
         override func performKeyEquivalent(with e: NSEvent) -> Bool {
             if super.performKeyEquivalent(with: e) { return true }
             guard e.modifierFlags.contains(.command), !e.modifierFlags.contains(.control) else { return false }
@@ -97,7 +99,7 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         window.delegate = self
         web.navigationDelegate = self
         web.uiDelegate = self
-        if !window.setFrameUsingName(StudioWindow.place) { window.center() }
+        if Saved.testing { window.setFrameOrigin(NSPoint(x: -20000, y: -20000)) } else if !window.setFrameUsingName(StudioWindow.place) { window.center() }
         if let other = StudioWindow.windows.values.first(where: { $0.window.frame.origin == window.frame.origin }) {
             window.setFrameOrigin(NSPoint(x: other.window.frame.minX + 24, y: other.window.frame.minY - 24))
         }
@@ -180,8 +182,9 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         window.contentView = nil
     }
 
-    func windowDidMove(_ n: Notification) { window.saveFrame(usingName: StudioWindow.place) }
-    func windowDidEndLiveResize(_ n: Notification) { window.saveFrame(usingName: StudioWindow.place) }
+    func windowDidMove(_ n: Notification) { keepPlace() }
+    func windowDidEndLiveResize(_ n: Notification) { keepPlace() }
+    private func keepPlace() { if !Saved.testing { window.saveFrame(usingName: StudioWindow.place) } }
 
     // MARK: The page
 

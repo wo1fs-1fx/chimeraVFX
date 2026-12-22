@@ -27,6 +27,8 @@ public final class RenderEngine: @unchecked Sendable {
     private var glyphCache: [String: MTLTexture] = [:]
     /// One clear pixel, and a LUT that changes nothing: what empty slots are filled with.
     let clear: MTLTexture
+    /// What effects that follow the sound get when there is none.
+    let silence: MTLTexture
     let noLUT: MTLTexture
     private let turn = NSRecursiveLock()
 
@@ -41,6 +43,11 @@ public final class RenderEngine: @unchecked Sendable {
         one.usage = .shaderRead
         one.storageMode = .shared
         clear = d.makeTexture(descriptor: one)!
+        let line = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: 64, height: 2, mipmapped: false)
+        line.usage = .shaderRead
+        line.storageMode = .shared
+        silence = d.makeTexture(descriptor: line)!
+        silence.replace(region: MTLRegionMake2D(0, 0, 64, 2), mipmapLevel: 0, withBytes: [Float](repeating: 0, count: 64) + [Float](repeating: 0.5, count: 64), bytesPerRow: 256)
         clear.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [UInt8](repeating: 0, count: 4), bytesPerRow: 4)
         noLUT = LUTStore.texture(size: 2, [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(1, 1, 0), SIMD3(0, 0, 1), SIMD3(1, 0, 1), SIMD3(0, 1, 1), SIMD3(1, 1, 1)])!
     }
@@ -112,8 +119,9 @@ public final class RenderEngine: @unchecked Sendable {
                        bitmapInfo: CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue), provider: p, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
-    /// What the numbers in our pictures mean: HD video.
-    public static let colorSpace = CGColorSpace(name: CGColorSpace.itur_709)!
+    /// What the numbers in our pictures mean: HD video, the way QuickTime shows it. (With the space called ITU-R 709 the system shows still pictures
+    /// darker and Metal layers lighter than that. The name is written out because the constant asks for macOS 15.)
+    public static let colorSpace = CGColorSpace(name: "kCGColorSpaceCoreMedia709" as CFString) ?? CGColorSpace(name: CGColorSpace.itur_709)!
 
     /// Writes an image file: PNG, or JPEG when the name says so.
     public static func write(_ image: CGImage, to url: URL, quality: Double = 0.9) throws {

@@ -1,0 +1,502 @@
+import Foundation
+import VFXCore
+import VFXRender
+
+/// Something of a clip that can be set and animated: one of its own properties, or a setting of one of its effects or masks.
+struct Slot {
+    enum Owner: Equatable { case clip, effect(ID), mask(ID) }
+    let owner: Owner
+    let spec: ParamSpec
+    /// Only the x (0) or the y (1) of a point.
+    var part: Int?
+    /// What it is called in messages: scale, scale.x, glow.amount.
+    let name: String
+
+    func prop(_ c: Clip) -> Prop {
+        switch owner {
+        case .clip: return c.prop(spec.id)
+        case .effect(let id): return c.effects.first { $0.id == id }?.params[spec.id] ?? Prop(spec.def)
+        case .mask(let id): return c.masks.first { $0.id == id }?.props[spec.id] ?? Prop(spec.def)
+        }
+    }
+
+    func set(_ p: Prop, in c: inout Clip) {
+        // Only what differs from the default is stored.
+        let kept: Prop? = p == Prop(spec.def) ? nil : p
+        switch owner {
+        case .clip: c.props[spec.id] = kept
+        case .effect(let id): if let i = c.effects.firstIndex(where: { $0.id == id }) { c.effects[i].params[spec.id] = kept }
+        case .mask(let id): if let i = c.masks.firstIndex(where: { $0.id == id }) { c.masks[i].props[spec.id] = kept }
+        }
+    }
+
+    /// The same value with only this slot's part replaced.
+    func merged(_ new: Value, over old: Value) -> Value {
+        guard let part else { return new }
+        let p = old.point
+        return .point(part == 0 ? Vec2(new.number, p.y) : Vec2(p.x, new.number))
+    }
+
+    /// Describes and reads one part of a point as a plain number.
+    var reading: ParamSpec {
+        guard part != nil else { return spec }
+        return ParamSpec(id: spec.id, name: spec.name, kind: .number, def: .number(spec.def.point.x), range: spec.range, unit: spec.unit, help: spec.help)
+    }
+
+    /// The value, or only this slot's part of it.
+    func reading(_ v: Value) -> Value { part.map { .number($0 == 0 ? v.point.x : v.point.y) } ?? v }
+
+    func show(_ v: Value) -> String { part.map { reading.describe(.number($0 == 0 ? v.point.x : v.point.y)) } ?? Show.value(v, spec) }
+}
+
+/// Finds what a command talks about in a project: clips by id, name, lane or kind, media, moments, properties.
+final class Finder {
+    let project: Project
+    /// The composition the clips are in. Clips in nested compositions are found too, and then it is that one.
+    private(set) var comp: Comp
+    let open: OpenState?
+    private let call: Call
+    private var settled = false
+
+    init(project: Project, comp: Comp, open: OpenState?, call: Call) { self.project = project; self.comp = comp; self.open = open; self.call = call }
+
+    // MARK: Clips
+
+    /// The clips an argument names, in the order given. With `strict` a name that fits several clips is an error instead of all of them.
+    func clips(_ arg: String = "clip", strict: Bool = false) throws -> [Clip] {
+        guard let j = call[arg] else { throw CommandError("Say which clip. \(roster())") }
+        return try clips(j, strict: strict)
+    }
+
+    func clip(_ arg: String = "clip") throws -> Clip {
+        guard let j = call[arg] else { throw CommandError("Say which clip. \(roster())") }
+        return try clip(j)
+    }
+
+    func clip(_ j: JSON) throws -> Clip {
+        let all = try clips(j, strict: true)
+        guard all.count == 1 else { throw CommandError("This works on one clip at a time, and \(Read.quoted(j)) is \(all.count): \(Finder.some(all)). Name one of them.") }
+        return all[0]
+    }
+
+    func clips(_ j: JSON, strict: Bool = false) throws -> [Clip] {
+        var out: [Clip] = [], seen: Set<ID> = []
+        for w in try words(j) {
+            let r = try find(w)
+            if r.clips.isEmpty { throw CommandError(missing(w)) }
+            if r.clips.count > 1 && !r.group {
+                let list = r.clips.prefix(12).map { "\($0.id) at \(TimeText.clock($0.start))" }.joined(separator: ", ")
+                if strict { throw CommandError("“\(w)” fits \(r.clips.count) clips: \(list). Use the id of the one you mean.") }
+                call.warn("“\(w)” fits \(r.clips.count) clips (\(list)); all of them were used. Use ids to pick.")
+            }
+            for c in r.clips where seen.insert(c.id).inserted { out.append(c) }
+        }
+        return out
+    }
+
+    /// Clips that can be changed: people lock what is finished.
+    func editable(_ arg: String = "clip", strict: Bool = false) throws -> [Clip] { try unlocked(try clips(arg, strict: strict)) }
+    func editable(one arg: String) throws -> Clip { try unlocked([try clip(arg)])[0] }
+
+    func unlocked(_ list: [Clip]) throws -> [Clip] {
+        let free = list.filter { !$0.locked && !comp.lane($0.lane).locked }
+        if free.count == list.count { return list }
+        let shut = list.filter { c in !free.contains { $0.id == c.id } }
+        let what = shut.allSatisfy(\.locked) ? "locked" : "on a locked lane"
+        if free.isEmpty { throw CommandError("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what), to keep \(shut.count == 1 ? "it" : "them") from being changed. Unlock with set (\"set\": {\"locked\": false}) or set_lane, if that is wanted.") }
+        call.warn("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what) and stayed as \(shut.count == 1 ? "it was" : "they were").")
+        return free
+    }
+
+    private func words(_ j: JSON) throws -> [String] {
+        switch j {
+        case .array(let a): return try a.flatMap { try words($0) }
+        case .object: return j.first("id", "clip", "name").flatMap(\.text).map { [$0] } ?? []
+        default:
+            let s = (j.text ?? "").trimmingCharacters(in: .whitespaces)
+            // "c1 c2", "c1, c2 and c3", "c1-c4": ids can't be anything else.
+            let parts = s.split(whereSeparator: { " ,&+;".contains($0) }).map(String.init).filter { $0.lowercased() != "and" }
+            func isID(_ w: String) -> Bool { w.range(of: #"^[cC]\d+$"#, options: .regularExpression) != nil }
+            if parts.count > 1, parts.allSatisfy(isID) { return parts }
+            if let r = s.range(of: #"^[cC]\d+\s*(-|–|to|\.\.+)\s*[cC]\d+$"#, options: .regularExpression), !r.isEmpty {
+                let ends = s.components(separatedBy: CharacterSet.alphanumerics.inverted).flatMap { $0.components(separatedBy: "to") }.filter(isID)
+                if ends.count == 2, let a = try byID(ends[0]), let b = try byID(ends[1]), a.lane == b.lane { return Timeline.lane(a.lane, of: comp).filter { $0.start >= min(a.start, b.start) && $0.start <= max(a.start, b.start) }.map(\.id) }
+            }
+            // A name can have a comma in it.
+            if !s.contains(",") { return s.isEmpty ? [] : [s] }
+            if let r = try? find(s), !r.clips.isEmpty { return [s] }
+            return try s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.flatMap { try words(.string($0)) }
+        }
+    }
+
+    private static let kinds: [String: ClipKind] = [
+        "video": .video, "image": .image, "photo": .image, "picture": .image, "audio": .audio, "sound": .audio, "music": .audio, "song": .audio, "text": .text, "title": .text, "shape": .shape,
+        "solid": .solid, "adjustment": .adjustment, "adjustmentlayer": .adjustment, "comp": .comp, "composition": .comp, "group": .comp, "null": .null,
+    ]
+
+    /// What a word stands for. `group` is true when it means several clips by itself.
+    private func find(_ word: String) throws -> (clips: [Clip], group: Bool) {
+        if let c = try byID(word) { return ([c], false) }
+        let k = Easing.key(word), clips = comp.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
+        if k.isEmpty { return ([], false) }
+        switch k {
+        case "all", "everything", "allclips", "every": return (clips, true)
+        case "selected", "selection", "selectedclip", "selectedclips":
+            guard let o = open else { throw CommandError("Nothing is selected: this project isn't open in the app. \(roster())") }
+            guard !o.selection.isEmpty else { throw CommandError("Nothing is selected in the app. \(roster())") }
+            if let c = project.comp(o.comp) { try enter(c) }
+            return (o.selection.compactMap { comp.clip($0) }, true)
+        case "last", "newest", "latest", "lastclip", "it", "that":
+            guard let c = project.comps.flatMap(\.clips).max(by: { number($0.id) < number($1.id) }) else { return ([], false) }
+            if let home = project.comps.first(where: { $0.clip(c.id) != nil }) { try enter(home) }
+            return ([c], false)
+        case "first", "firstclip": return ((Timeline.lane(0, of: comp).first ?? clips.first).map { [$0] } ?? [], false)
+        case "playhead", "current", "atplayhead":
+            guard let t = open?.playhead else { break }
+            return (clips.filter { $0.contains(t) && $0.kind.isVisual }.max { $0.lane < $1.lane }.map { [$0] } ?? [], false)
+        case "main", "mainlane", "maintrack", "primary", "storyline": return (Timeline.lane(0, of: comp), true)
+        case "overlays", "above": return (clips.filter { $0.lane > 0 }, true)
+        default: break
+        }
+        // "lane 1", "track -1", "lane:2"
+        for w in ["lane", "track", "layer"] where k.hasPrefix(w) {
+            let n = word.lowercased().drop { !$0.isNumber && $0 != "-" }
+            if let i = Int(n.trimmingCharacters(in: .whitespaces)) { return (Timeline.lane(i, of: comp), true) }
+        }
+        if let kind = Finder.kinds[k] { let m = clips.filter { $0.kind == kind }; if m.count == 1 { return (m, true) } else if !m.isEmpty { return (m, false) } }
+        if k.hasSuffix("s"), let kind = Finder.kinds[String(k.dropLast())] { return (clips.filter { $0.kind == kind }, true) }
+        if k == "music" || k == "sounds" { return (clips.filter { $0.kind == .audio }, true) }
+        // "3", "#3", "clip 3"
+        if let n = Int(k.hasPrefix("clip") ? String(k.dropFirst(4)) : k), let c = try byID("c\(n)") { return ([c], false) }
+        // A line of an outline: the id comes first.
+        if let head = word.split(whereSeparator: { " :“\"".contains($0) }).first, head.count < word.count, let c = try byID(String(head)) { return ([c], false) }
+        let m = named(k, clips)
+        if !m.isEmpty { return (m, false) }
+        for c in project.comps where c.id != comp.id && !settled {
+            let m = named(k, c.clips)
+            if !m.isEmpty { try enter(c); return (m, false) }
+        }
+        return ([], false)
+    }
+
+    private func named(_ k: String, _ list: [Clip]) -> [Clip] {
+        func bare(_ s: String) -> String { Easing.key((s as NSString).deletingPathExtension) }
+        let exact = list.filter { Easing.key($0.name) == k || bare($0.name) == k || $0.media == k }
+        if !exact.isEmpty { return exact }
+        let items = Set(project.media.filter { Easing.key($0.id) == k || Easing.key($0.name) == k || bare($0.name) == k || Finder.file($0) == k }.map(\.id))
+        let used = list.filter { $0.media.map(items.contains) ?? false }
+        if !used.isEmpty { return used }
+        let part = list.filter { k.count > 1 && (Easing.key($0.name).contains(k) || Easing.key($0.props["text"]?.value.text ?? "").contains(k)) }
+        return part
+    }
+
+    /// The name of an item's file with its ending. Items are called without it, but it is what people see in a folder.
+    private static func file(_ m: MediaItem) -> String { Easing.key((m.path as NSString).lastPathComponent) }
+
+    private func byID(_ s: String) throws -> Clip? {
+        if let c = comp.clip(s) ?? comp.clip(s.lowercased()) { return c }
+        guard let c = project.comps.first(where: { $0.clip(s) != nil }) else { return nil }
+        try enter(c)
+        return comp.clip(s)
+    }
+
+    /// Clips found so far decide which composition a command works in.
+    private func enter(_ c: Comp) throws {
+        if c.id == comp.id { return }
+        if settled { throw CommandError("These clips are in different compositions (“\(comp.name)” and “\(c.name)”). Change them one composition at a time.") }
+        comp = c
+        settled = true
+    }
+
+    private func number(_ id: ID) -> Int { Int(id.drop { !$0.isNumber }) ?? -1 }
+
+    private func missing(_ w: String) -> String {
+        let all = comp.clips
+        if all.isEmpty { return "There is no clip “\(w)”: \(comp.id == project.main ? "the timeline" : "“\(comp.name)”") is empty. Put something on it first with add_clip or add_text." }
+        let near = Slug.nearest(w, in: all.map(\.name) + all.map(\.id)).flatMap { n in all.first { $0.name == n || $0.id == n } }
+        return "There is no clip “\(w)”.\(near.map { " Did you mean \($0.label)?" } ?? "") \(roster())"
+    }
+
+    func roster() -> String {
+        comp.clips.isEmpty ? "The timeline is empty: add something with add_clip or add_text." : "Clips: \(Finder.some(comp.clips.sorted { $0.start < $1.start })). Lanes (\"lane 1\"), kinds (\"texts\") and \"all\" work too."
+    }
+
+    /// "c1 “beach.mov”, c2 “walk.mov” and 9 more"
+    static func some(_ list: [Clip], _ limit: Int = 14) -> String {
+        list.count > limit ? list.prefix(limit - 1).map(\.label).joined(separator: ", ") + " and \(list.count - limit + 1) more" : Read.list(list.map(\.label))
+    }
+
+    // MARK: Media
+
+    /// Media items by id, name, file or "all".
+    func media(_ j: JSON) throws -> [MediaItem] {
+        var out: [MediaItem] = []
+        let whole = j.text.map { [$0] } ?? []
+        let words = !whole.isEmpty && !item(whole[0]).isEmpty ? whole : (j.strings ?? j.object?["id"]?.text.map { [$0] } ?? [])
+        for w in words {
+            let m = item(w)
+            if m.isEmpty { throw CommandError(noMedia(w)) }
+            if m.count > 1, !["all", "videos", "images", "photos", "audio", "sounds", "music"].contains(Easing.key(w)) { throw CommandError("“\(w)” fits \(m.count) media items: \(m.prefix(12).map(\.label).joined(separator: ", ")). Use the id of the one you mean.") }
+            for x in m where !out.contains(where: { $0.id == x.id }) { out.append(x) }
+        }
+        if out.isEmpty { throw CommandError("Say which media. \(stock())") }
+        return out
+    }
+
+    func item(_ w: String) -> [MediaItem] {
+        let all = project.media, k = Easing.key(w)
+        func bare(_ s: String) -> String { Easing.key((s as NSString).deletingPathExtension) }
+        if let m = all.first(where: { $0.id == w }) { return [m] }
+        switch k {
+        case "": return []
+        case "all", "everything": return all
+        case "videos": return all.filter { $0.kind == .video }
+        case "images", "photos", "pictures": return all.filter { $0.kind == .image }
+        case "audio", "sounds", "music": let m = all.filter { $0.kind == .audio }; if !m.isEmpty { return m }
+        case "last", "newest", "latest": return all.last.map { [$0] } ?? []
+        default: break
+        }
+        if w.contains("/") { let p = URL(fileURLWithPath: (w as NSString).expandingTildeInPath).standardizedFileURL.path; return all.filter { $0.path == p } }
+        for test in [{ $0.id.lowercased() == w.lowercased() }, { Easing.key($0.name) == k }, { bare($0.name) == k }, { Finder.file($0) == k }, { bare($0.name) == bare(w) }, { "m\(k)" == $0.id }, { k.count > 1 && Easing.key($0.name).contains(k) }] as [(MediaItem) -> Bool] {
+            let m = all.filter(test)
+            if !m.isEmpty { return m }
+        }
+        return []
+    }
+
+    func noMedia(_ w: String) -> String {
+        let near = Slug.nearest(w, in: project.media.map(\.name))
+        return "There is no media “\(w)” in this project.\(near.map { " Did you mean “\($0)”?" } ?? "") \(stock())"
+    }
+
+    func stock() -> String {
+        let m = project.media
+        if m.isEmpty { return "The project has no media yet: give the full path of a file, or bring files in with import_media." }
+        return "Media: \(m.prefix(20).map(\.label).joined(separator: ", "))\(m.count > 20 ? " and \(m.count - 20) more" : ""). A full path works too."
+    }
+
+    // MARK: Moments
+
+    /// A moment of the composition, or of a clip (seconds from its start): 3.5, "0:03.5", "12f", "50%", "end", "end-1", "playhead", "beat 8", a marker's name, "end of c3".
+    func time(_ j: JSON, _ name: String = "time", in clip: Clip? = nil) throws -> Double {
+        if let t = TimeText.read(j, rate: comp.rate, length: clip?.duration ?? comp.duration) { return t }
+        let s = (j.text ?? "").trimmingCharacters(in: .whitespaces)
+        if let t = try word(s) { return t - (clip?.start ?? 0) }
+        if let i = s.lastIndex(where: { "+-–−".contains($0) }), i > s.startIndex {
+            let tail = JSON.string(String(s[s.index(after: i)...]))
+            if let d = TimeText.read(tail, rate: comp.rate, length: comp.duration), let base = try? time(.string(String(s[..<i])), name, in: clip) { return s[i] == "+" ? base + d : base - d }
+        }
+        throw CommandError("“\(name)” is a time, and \(Read.quoted(j)) isn't one. Use seconds (3.5), \"0:03.5\", \"12f\" for frames, \"50%\", \"start\", \"end\", \"end-1\", \"beat 8\", the name of a marker or \"end of c3\".")
+    }
+
+    private func word(_ s: String) throws -> Double? {
+        let k = Easing.key(s)
+        if k.isEmpty { return nil }
+        if ["playhead", "now", "here", "current", "cursor"].contains(k) {
+            guard let t = open?.playhead else { throw CommandError("There is no playhead: this project isn't open in the app. Give a time in seconds.") }
+            return t
+        }
+        let marks = comp.markers.sorted { $0.t < $1.t }
+        if s.range(of: #"^beat\s*#?\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil, let n = Int(k.dropFirst(4)) {
+            let beats = marks.filter { $0.kind == .beat }
+            guard !beats.isEmpty else { throw CommandError("There are no beats on the timeline yet. Find them first: {\"op\": \"analyze_media\", \"media\": \"the song\", \"markers\": true}.") }
+            guard n >= 1, n <= beats.count else { throw CommandError("There is no beat \(n): the timeline has \(beats.count).") }
+            return beats[n - 1].t
+        }
+        if let m = marks.first(where: { !$0.name.isEmpty && (Easing.key($0.name) == k || "marker" + Easing.key($0.name) == k) }) ?? marks.first(where: { $0.id == s }) { return m.t }
+        let l = s.lowercased()
+        for (w, part) in [("start of ", 0.0), ("beginning of ", 0), ("before ", 0), ("end of ", 1), ("after ", 1), ("middle of ", 0.5)] where l.hasPrefix(w) {
+            if let c = try? clip(.string(String(s.dropFirst(w.count)))) { return c.start + c.duration * part }
+        }
+        for (w, part) in [(".start", 0.0), (".end", 1), (" start", 0), (" end", 1), ("'s end", 1), ("'s start", 0)] where l.hasSuffix(w) {
+            if let c = try? clip(.string(String(s.dropLast(w.count)))) { return c.start + c.duration * part }
+        }
+        if let c = comp.clip(s) { return c.start }
+        return nil
+    }
+
+    /// The moment in an argument, not before the start of the timeline.
+    func moment(_ arg: String) throws -> Double? {
+        guard let j = call[arg] else { return nil }
+        let t = try time(j, arg)
+        guard t > -1e-6 else { throw CommandError("“\(arg)” is before the start: times count from 0. For a moment before the end write \"end-\((-t).short)\".") }
+        return max(0, t)
+    }
+
+    /// A length in an argument: more than nothing.
+    func length(_ arg: String) throws -> Double? {
+        guard let j = call[arg] else { return nil }
+        let t = try time(j, arg)
+        guard t > 0 else { throw CommandError("“\(arg)” is a length in seconds and has to be more than 0.") }
+        return t
+    }
+
+    // MARK: Properties
+
+    /// The property, effect setting or mask setting a name stands for on a clip: opacity, x, scale.y, glow.amount, e5.amount, mask.feather.
+    /// `value` helps where a word means two things: an outline of 4 is its width, an outline of "red" its color.
+    func slot(_ name: String, _ c: Clip, value: JSON? = nil) throws -> Slot {
+        if let s = Finder.slot(name, c, value: value, note: call.warn) { return s }
+        var words = c.specs.map(\.id)
+        for e in c.effects { if let d = EffectRegistry.shared[e.type] { words += d.allParams.map { "\(e.type).\($0.id)" } } }
+        if let m = c.masks.first { words += ClipProps.mask.map { "\(m.id).\($0.id)" } }
+        let tail = name.split(separator: ".").last.map(String.init) ?? name
+        let near = Slug.nearest(name, in: words) ?? words.first { $0.hasSuffix("." + tail) }
+        if name.contains("."), c.effects.isEmpty, near == nil || !name.lowercased().hasPrefix("mask") {
+            throw CommandError("\(c.label) has no effects, so there is no “\(name)”. Add one first with add_effect. Its own properties: \(c.specs.map(\.id).joined(separator: ", ")).")
+        }
+        throw UnknownProperty(clip: c, name: name, near: near, all: words)
+    }
+
+    static func slot(_ name: String, _ c: Clip, value: JSON? = nil, note: (String) -> Void) -> Slot? {
+        var parts = name.split(whereSeparator: { ".›/:".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }
+        if parts.count > 1, ["effect", "effects", "fx", "mask", "masks", "clip", "transform", "props", "properties", "text", "audio", "shape", "crop"].contains(Easing.key(parts[0])) {
+            let head = Easing.key(parts[0])
+            if head.hasPrefix("mask"), parts.count == 2, let m = c.masks.first { return of(m, parts[1]) }
+            if head == "crop", let s = c.spec("crop" + parts[1].prefix(1).uppercased() + parts[1].dropFirst()) { return Slot(owner: .clip, spec: s, name: s.id) }
+            if head.hasPrefix("effect") || head == "fx", parts.count == 2, c.effects.count == 1 { return of(c.effects[0], parts[1], note: note) }
+            parts.removeFirst()
+        }
+        guard let last = parts.last else { return nil }
+        if parts.count > 1 {
+            let head = parts.dropLast().joined(separator: " ")
+            // scale.x, position.y, size.width
+            if let i = side(last), let s = own(head, c, value: nil), s.spec.kind == .point { return Slot(owner: s.owner, spec: s.spec, part: i, name: "\(s.spec.id).\(i == 0 ? "x" : "y")") }
+            if let e = effect(head, c) { return of(e, last, note: note) }
+            if let m = c.masks.first(where: { $0.id == head || Easing.key($0.name) == Easing.key(head) }) { return of(m, last) }
+            return nil
+        }
+        if let s = own(last, c, value: value) { return s }
+        // "glow amount", or just "threshold" when only one effect has such a setting.
+        let k = Easing.key(last)
+        for e in c.effects where k.hasPrefix(Easing.key(e.type)) && k.count > Easing.key(e.type).count {
+            if let s = of(e, String(k.dropFirst(Easing.key(e.type).count)), note: { _ in }) { return s }
+        }
+        let hits = c.effects.compactMap { e in EffectRegistry.shared[e.type].flatMap { d in pick(last, d.params) }.map { Slot(owner: .effect(e.id), spec: $0, name: "\(e.type).\($0.id)") } }
+        return hits.count == 1 ? hits[0] : nil
+    }
+
+    private static func side(_ s: String) -> Int? { ["x": 0, "width": 0, "w": 0, "horizontal": 0, "y": 1, "height": 1, "h": 1, "vertical": 1][s.lowercased()] }
+
+    static func pick(_ name: String, _ specs: [ParamSpec]) -> ParamSpec? {
+        let k = Easing.key(name)
+        return specs.first { $0.id == name } ?? specs.first { Easing.key($0.id) == k } ?? specs.first { Easing.key($0.name) == k }
+    }
+
+    /// One of the clip's own properties.
+    private static func own(_ name: String, _ c: Clip, value: JSON?) -> Slot? {
+        func slot(_ id: String, _ part: Int? = nil) -> Slot? { c.spec(id).map { Slot(owner: .clip, spec: $0, part: part, name: part.map { "\(id).\($0 == 0 ? "x" : "y")" } ?? id) } }
+        let k = Easing.key(name)
+        // A few words mean something else on some kinds of clip.
+        switch (c.kind, k) {
+        case (.shape, "size"): return slot("shapeSize")
+        case (.shape, "width"), (.shape, "w"): return slot("shapeSize", 0)
+        case (.shape, "height"), (.shape, "h"): return slot("shapeSize", 1)
+        case (.shape, "color"), (.shape, "background"), (.shape, "backgroundcolor"), (.shape, "colour"): return slot("fill")
+        case (.shape, "strokecolor"), (.shape, "outlinecolor"), (.shape, "bordercolor"): return slot("stroke")
+        case (.shape, "stroke"), (.shape, "outline"), (.shape, "border"): return slot(isColor(value) ? "stroke" : "strokeWidth")
+        case (.text, "stroke"), (.text, "outline"), (.text, "border"): return slot(isColor(value) ? "strokeColor" : "strokeWidth")
+        case (.text, "bordercolor"): return slot("strokeColor")
+        case (.text, "fill"), (.text, "colour"): return slot("color")
+        case (.text, "background"), (.text, "box"), (.text, "bg"): return slot("boxColor")
+        case (.solid, "fill"), (.solid, "background"), (.solid, "backgroundcolor"), (.solid, "colour"): return slot("color")
+        case (.video, "round"), (.image, "round"), (.comp, "round"), (.solid, "round"): return slot("cropRound")
+        default: break
+        }
+        if let s = pick(name, c.specs) { return slot(s.id) }
+        if let a = ClipProps.aliases[k], let s = slot(a) { return s }
+        if ClipProps.aliases[k] == "round", let s = slot("cropRound") { return s }
+        if k == "feather" || k == "softedge", let s = slot("cropFeather") { return s }
+        for (w, i) in [("x", 0), ("y", 1), ("width", 0), ("height", 1)] where k.hasSuffix(w) {
+            let head = String(k.dropLast(w.count))
+            if head.isEmpty, w.count == 1 { return slot("position", i) }
+            if ["scale", "position", "pos", "anchor", "offset"].contains(head), let s = slot(["pos": "position", "offset": "position"][head] ?? head, i) { return s }
+        }
+        // xPosition, y_scale
+        if let i = ["x": 0, "y": 1][k.prefix(1)], let id = ["position": "position", "pos": "position", "offset": "position", "scale": "scale", "anchor": "anchor"][k.dropFirst()] { return slot(id, i) }
+        if k == "left" || k == "top" { return slot("position", k == "left" ? 0 : 1) }
+        return nil
+    }
+
+    private static func isColor(_ v: JSON?) -> Bool { v.map { Read.number($0) == nil && Read.color($0) != nil } ?? false }
+
+    /// An effect of a clip by its id, type or name.
+    static func effect(_ s: String, _ c: Clip) -> Effect? {
+        let k = Easing.key(s)
+        if let e = c.effects.first(where: { $0.id == s || $0.id == s.lowercased() }) { return e }
+        // The one added last is the one people talk about.
+        if let e = c.effects.last(where: { Easing.key($0.type) == k || Easing.key(EffectRegistry.shared[$0.type]?.name ?? "") == k }) { return e }
+        if ["last", "effect", "it"].contains(k) { return c.effects.last }
+        if let d = Words.find(s, kinds: [.filter, .audio]), let e = c.effects.last(where: { $0.type == d.id }) { return e }
+        return k.count > 2 ? c.effects.last { Easing.key(EffectRegistry.shared[$0.type]?.name ?? $0.type).contains(k) } : nil
+    }
+
+    static func of(_ e: Effect, _ name: String, note: (String) -> Void) -> Slot? {
+        guard let d = EffectRegistry.shared[e.type], let s = setting(name, d, note: note) else { return nil }
+        return Slot(owner: .effect(e.id), spec: s, name: "\(e.type).\(s.id)")
+    }
+
+    /// A setting of an effect. The usual words for "how much" find the one that does that.
+    static func setting(_ name: String, _ d: EffectDef, note: (String) -> Void) -> ParamSpec? {
+        if let s = pick(name, d.allParams) { return s }
+        let much = ["amount", "strength", "intensity", "level", "power", "force", "opacity", "effect"], k = Easing.key(name)
+        guard much.contains(k), let s = d.params.first(where: { much.contains(Easing.key($0.id)) }) ?? (d.kind == .filter ? ClipProps.mix : nil) else { return nil }
+        note("\(d.name) has no “\(name)”; “\(s.id)” was set.")
+        return s
+    }
+
+    private static func of(_ m: Mask, _ name: String) -> Slot? {
+        let more = ["position": "center", "x": "center", "y": "center", "scale": "size", "width": "size", "height": "size", "softness": "feather", "soft": "feather", "blur": "feather", "grow": "expansion", "expand": "expansion", "radius": "round"]
+        let k = Easing.key(name)
+        guard let s = pick(name, ClipProps.mask) ?? more[k].flatMap({ pick($0, ClipProps.mask) }) else { return nil }
+        let i = s.kind == .point ? side(k) : nil
+        return Slot(owner: .mask(m.id), spec: s, part: i, name: "\(m.id).\(s.id)")
+    }
+
+    /// What values of a clip depend on: the frame, how large the clip is shown, its length.
+    func scene(_ c: Clip, at t: Double = 0) -> Read.Scene {
+        Read.Scene(frame: comp.size, size: Sizing.shown(c, project, comp, at: t), rate: comp.rate, length: c.duration, media: { [self] w in
+            let m = item(w)
+            guard m.count == 1 else { throw CommandError(m.isEmpty ? noMedia(w) : "“\(w)” fits \(m.count) media items: \(m.prefix(8).map(\.label).joined(separator: ", ")).") }
+            return m[0].id
+        })
+    }
+}
+
+/// How large clips are.
+enum Sizing {
+    /// A clip's picture at 100 %, in composition pixels.
+    static func natural(_ c: Clip, _ p: Project, _ comp: Comp, at t: Double = 0) -> Vec2 {
+        switch c.kind {
+        case .video, .image:
+            guard let m = p.item(c.media), m.width > 0 else { return comp.size }
+            return Geometry.fitted(Double(m.width), Double(m.height), c.fit, in: comp.size)
+        case .comp: return p.comp(c.comp).map { Geometry.fitted(Double($0.width), Double($0.height), c.fit, in: comp.size) } ?? comp.size
+        case .text: return TextDrawing.size(Evaluator(project: p, comp: comp).values(c, at: t))
+        case .shape: return ShapeDrawing.size(Evaluator(project: p, comp: comp).values(c, at: t))
+        case .solid, .adjustment: return comp.size
+        case .audio, .null: return .zero
+        }
+    }
+
+    /// The same with its scale.
+    static func shown(_ c: Clip, _ p: Project, _ comp: Comp, at t: Double = 0) -> Vec2 {
+        let n = natural(c, p, comp, at: t), s = Evaluator(project: p, comp: comp).value(c, "scale", at: t).point
+        return c.spec("scale") == nil ? n : Vec2(n.x * abs(s.x) / 100, n.y * abs(s.y) / 100)
+    }
+
+    /// The box around a clip in the frame (left, top, right, bottom from the frame's middle), with parents and turns. nil when it isn't there.
+    static func box(_ c: Clip, _ p: Project, _ comp: Comp, at time: Double) -> (min: Vec2, max: Vec2)? {
+        let e = Evaluator(project: p, comp: comp)
+        guard let q = Geometry.placement(c, size: natural(c, p, comp, at: time - c.start), e, time: time).corners else { return nil }
+        let x = q.map(\.x), y = q.map(\.y)
+        return (Vec2(x.min() ?? 0, y.min() ?? 0), Vec2(x.max() ?? 0, y.max() ?? 0))
+    }
+}
+
+/// A clip has nothing by this name. Commands that make clips go on without it.
+struct UnknownProperty: Error, CustomStringConvertible {
+    let clip: Clip, name: String, near: String?, all: [String]
+    var description: String { "\(clip.label) is \(clip.kind.article) clip and has no “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "") It has: \(all.joined(separator: ", "))." }
+    var short: String { "“\(name)” isn't a property of \(clip.kind.article) clip, so it was ignored.\(near.map { " Did you mean “\($0)”?" } ?? "") get_clip shows them all." }
+}

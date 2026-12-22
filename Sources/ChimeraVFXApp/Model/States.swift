@@ -1,0 +1,186 @@
+import Foundation
+import Observation
+import VFXCore
+
+/// How the timeline looks and behaves right now. Shared by the timeline, the keyframe rows and the curve editor, so they stay lined up.
+@MainActor @Observable
+final class TimelineState {
+    enum Tool: String, CaseIterable {
+        case select, blade, slip, hand, zoom
+        var symbol: String {
+            switch self {
+            case .select: return "cursorarrow"
+            case .blade: return "scissors"
+            case .slip: return "arrow.left.and.right.square"
+            case .hand: return "hand.raised"
+            case .zoom: return "magnifyingglass"
+            }
+        }
+        var help: String {
+            switch self {
+            case .select: return "Select and move (V)"
+            case .blade: return "Blade: cut clips (B)"
+            case .slip: return "Slip: show another part of a clip (Y)"
+            case .hand: return "Pan (H)"
+            case .zoom: return "Zoom (Z)"
+            }
+        }
+    }
+    enum Rows: String, CaseIterable { case small, medium, large }
+
+    /// What a drag is lined up with at this moment: where, and in words.
+    struct Guide: Equatable { var t: Double; var label: String; var lanes: ClosedRange<Int>? }
+
+    /// Width of the column with the lanes' names. The curve editor's list has the same width, so both share the time axis to its right.
+    static let header = 148.0
+
+    var tool = Tool.select
+    /// The viewer shows the frame under the pointer while it moves over the timeline.
+    var skimming = Saved.bool("skimming", false) { didSet { Saved.set("skimming", skimming) } }
+    var snapping = Saved.bool("snapping", true) { didSet { Saved.set("snapping", snapping) } }
+    var rows = Rows(rawValue: Saved.text("rows", "medium")) ?? .medium { didSet { Saved.set("rows", rows.rawValue) } }
+    /// Points for each second: the zoom.
+    var perSecond = 90.0
+    /// The time at the left edge.
+    var left = 0.0
+    /// Points scrolled down.
+    var top = 0.0
+    /// The size of the visible part, set by the timeline.
+    var width = 1000.0
+    /// Clips whose keyframe rows are showing.
+    var opened: Set<ID> = []
+    /// Only these properties in the rows (after pressing P, S, R, T), or all animated ones.
+    var shown: Set<String>?
+    /// The properties the curve editor shows, when they aren't simply the animated ones of the selected clip.
+    var curves: Set<PropRef> = []
+    var guide: Guide?
+    /// Set to type another name for a clip on the timeline.
+    var renaming: ID?
+
+    func x(_ t: Double) -> Double { (t - left) * perSecond }
+    func time(_ x: Double) -> Double { left + x / perSecond }
+    /// As far to the left as it goes: a little before the start, so that the first clip and the playhead on it are free of the edge.
+    var leftmost: Double { -12 / perSecond }
+    /// Zooms so that the time under `x` stays there.
+    func zoom(by k: Double, at x: Double) { zoom(to: perSecond * k, at: x) }
+    func zoom(to p: Double, at x: Double) {
+        let t = time(x)
+        perSecond = p.clamped(0.5, 6000)
+        left = max(leftmost, t - x / perSecond)
+    }
+    /// Shows a span of time, with a little air around it.
+    func fit(_ a: Double, _ b: Double) {
+        let len = max(0.1, b - a)
+        perSecond = (max(100, width - 48) / len).clamped(0.5, 6000)
+        left = max(leftmost, a - 24 / perSecond)
+    }
+    /// Scrolls just enough to show a time.
+    func reveal(_ t: Double, margin: Double = 40) {
+        let x = x(t)
+        if x < margin { left = max(leftmost, t - margin / perSecond) } else if x > width - margin { left = max(leftmost, t - (width - margin) / perSecond) }
+    }
+}
+
+/// How the viewer shows the picture.
+@MainActor @Observable
+final class ViewerState {
+    /// Rectangle, ellipse and pen draw a mask on the selected clip, or a new shape when none is selected.
+    enum Tool: String { case select, rectangle, ellipse, pen, text, crop }
+    var tool = Tool.select
+    /// Screen points per composition pixel, or nil to fit the space.
+    var zoom: Double?
+    /// Where the middle of the frame lies, in points from the middle of the view.
+    var pan = Vec2.zero
+    var handles = Saved.bool("handles", true) { didSet { Saved.set("handles", handles) } }
+    var guides = Saved.bool("guides", false) { didSet { Saved.set("guides", guides) } }
+    var grid = Saved.bool("grid", false) { didSet { Saved.set("grid", grid) } }
+    /// Moved things stick to the frame's edges and middle, and to other clips.
+    var snapping = Saved.bool("viewerSnapping", true) { didSet { Saved.set("viewerSnapping", snapping) } }
+    /// Squares show through where the picture is transparent, instead of the composition's background.
+    var checker = Saved.bool("checker", false) { didSet { Saved.set("checker", checker) } }
+    /// How the transport writes times.
+    enum Clock: String, CaseIterable { case timecode, seconds, frames }
+    var clock = Clock(rawValue: Saved.text("clock", "timecode")) ?? .timecode { didSet { Saved.set("clock", clock.rawValue) } }
+    /// Only the picture, over everything.
+    var fullScreen = false
+    /// Shows the picture without this effect, or without any effect of this clip, to compare: set while a button is held.
+    var bypass: ID?
+    /// Text being typed on the picture.
+    var typing: ID?
+    /// Set to pick a color from the picture: the next click hands it over (nil when Escape is pressed).
+    @ObservationIgnored private(set) var picked: ((RGBA?) -> Void)?
+    private(set) var picking = false
+    func pick(_ done: @escaping (RGBA?) -> Void) { picked?(nil); picked = done; picking = true }
+    func endPick(_ c: RGBA?) { let f = picked; picked = nil; picking = false; f?(c) }
+}
+
+/// What the panels show.
+@MainActor @Observable
+final class PanelState {
+    enum Library: String, CaseIterable {
+        case media, effects, transitions, titles, motion, looks
+        var symbol: String {
+            switch self {
+            case .media: return "photo.on.rectangle.angled"
+            case .effects: return "wand.and.stars"
+            case .transitions: return "rectangle.righthalf.inset.filled.arrow.right"
+            case .titles: return "textformat"
+            case .motion: return "point.topleft.down.to.point.bottomright.curvepath"
+            case .looks: return "camera.filters"
+            }
+        }
+        var name: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    }
+    var library = Library(rawValue: Saved.text("library", "media")) ?? .media { didSet { Saved.set("library", library.rawValue) } }
+    var showLibrary = Saved.bool("showLibrary", true) { didSet { Saved.set("showLibrary", showLibrary) } }
+    var showInspector = Saved.bool("showInspector", true) { didSet { Saved.set("showInspector", showInspector) } }
+    /// The curve editor under the timeline.
+    var showCurves = false
+    var curvesSpeed = Saved.bool("curvesSpeed", false) { didSet { Saved.set("curvesSpeed", curvesSpeed) } }
+    var showExport = false
+    enum Settings: String, CaseIterable { case general, playback, agents, storage, about }
+    var settings = Settings.general
+    var showSettings = false
+    /// Goes up when ⌘F asks for the library's search field.
+    private(set) var finds = 0
+    func find() { showLibrary = true; finds += 1 }
+    /// The project's name in the top bar is being typed.
+    var renaming = false
+
+    /// What lies over the window. There is only ever one of them, so opening one closes the other.
+    enum Over: String { case palette, shortcuts, tour, agents, history, exports, custom
+        /// These take the keyboard, so the menus' shortcuts rest while they are open. The others are bubbles the work goes on around.
+        var isModal: Bool { self == .palette || self == .shortcuts || self == .tour }
+    }
+    var over: Over?
+    var showAgents: Bool { get { over == .agents } set { if newValue { over = .agents } else if over == .agents { over = nil } } }
+    func toggle(_ o: Over) { over = over == o ? nil : o }
+    /// Something to answer before anything else goes on.
+    var question: Question?
+    /// The window rests, darkened, behind what lies over it.
+    var dimmed: Bool { question != nil || over?.isModal ?? false }
+}
+
+/// "Move “Harbor Nights” to the Trash?"
+struct Question {
+    var title: String
+    var text: String
+    var button: String
+    var danger = false
+    let action: @MainActor () -> Void
+}
+
+/// Small choices that last between launches. (Runs of the test driver neither see nor change them.)
+@MainActor
+enum Saved {
+    static let testing = CommandLine.arguments.contains("--drive")
+    private static var memory: [String: Any] = [:]
+    private static func get(_ k: String) -> Any? { testing ? memory[k] : UserDefaults.standard.object(forKey: k) }
+    static func bool(_ k: String, _ fallback: Bool) -> Bool { get(k) as? Bool ?? fallback }
+    static func number(_ k: String, _ fallback: Double) -> Double { get(k) as? Double ?? fallback }
+    static func text(_ k: String, _ fallback: String) -> String { get(k) as? String ?? fallback }
+    static func list(_ k: String) -> [String] { get(k) as? [String] ?? [] }
+    static func set(_ k: String, _ v: Any?) { if testing { memory[k] = v } else { UserDefaults.standard.set(v, forKey: k) } }
+    /// Where views keep their own layout (split views, windows): nil in tests.
+    static func autosave(_ name: String) -> String? { testing ? nil : name }
+}
