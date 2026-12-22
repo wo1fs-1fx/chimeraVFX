@@ -247,11 +247,7 @@ public enum Timeline {
         k.start = start
         k.duration = end - start
         if clip.kind.hasSourceTime { k.sourceIn = max(0, clip.sourceIn + (clip.reversed ? tail : head) * clip.speed) }
-        if abs(head) > 1e-9 {
-            for id in k.props.keys { k.props[id]?.shiftKeys(by: -head) }
-            for i in k.effects.indices { for id in k.effects[i].params.keys { k.effects[i].params[id]?.shiftKeys(by: -head) } }
-            for i in k.masks.indices { for id in k.masks[i].props.keys { k.masks[i].props[id]?.shiftKeys(by: -head) } }
-        }
+        if abs(head) > 1e-9 { k.eachProp { $1.shiftKeys(by: -head) } }
         return k
     }
 
@@ -261,6 +257,8 @@ public enum Timeline {
         var a = trimmed(clip, start: clip.start, end: t), b = trimmed(clip, start: t, end: clip.end)
         a.transitionOut = nil
         b.transitionIn = nil
+        // Movements by chance go on in the right part as they were.
+        b.eachProp { if $1.expression != nil, $1.seed == nil { $1.seed = $0 } }
         b.id = id
         if a.props["fadeOut"] != nil { a.props["fadeOut"] = nil }
         if b.props["fadeIn"] != nil { b.props["fadeIn"] = nil }
@@ -452,9 +450,7 @@ public enum Timeline {
         } else {
             n.duration = max(c.frame, c.snapToFrame(k.duration * k.speed / s))
             let f = n.duration / k.duration
-            for x in n.props.keys { n.props[x]?.stretchKeys(by: f) }
-            for i in n.effects.indices { for x in n.effects[i].params.keys { n.effects[i].params[x]?.stretchKeys(by: f) } }
-            for i in n.masks.indices { for x in n.masks[i].props.keys { n.masks[i].props[x]?.stretchKeys(by: f) } }
+            n.eachProp { $1.stretchKeys(by: f) }
         }
         n.duration = c.snapToFrame(n.duration)
         p.edit(comp) { c in

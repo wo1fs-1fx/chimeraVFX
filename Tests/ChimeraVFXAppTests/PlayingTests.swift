@@ -1,0 +1,75 @@
+import Foundation
+import Testing
+import VFXCore
+@testable import ChimeraVFXApp
+
+/// Playing, while the project changes and while nobody sees it.
+@MainActor @Suite(.serialized)
+struct PlayingTests {
+    @Test func playsOnWhenTheEndMovesAway() async throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1)] }
+        m.player.play()
+        #expect(await ModelBench.until { m.player.time > 0.2 })
+        m.select("a")
+        m.duplicate()
+        #expect(await ModelBench.until(8) { !m.player.playing })
+        #expect(m.player.time > 1.5)
+    }
+
+    /// The loop is what it is now, not what it was when Play was pressed.
+    @Test func aLoopThatChanges() async throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 20)]; $0.mainComp.rangeIn = 1; $0.mainComp.rangeOut = 1.5 }
+        m.player.loop = true
+        defer { m.player.loop = false }
+        m.player.play()
+        #expect(await ModelBench.until { m.player.time > 1.2 })
+        // Not while it is dragged: that would stutter.
+        m.edit("Range", gesture: "g") { p in p.edit("main") { $0.rangeOut = 5 } }
+        try await Task.sleep(for: .seconds(0.7))
+        #expect(m.player.time < 1.6)
+        m.endGesture()
+        #expect(await ModelBench.until { m.player.time > 1.8 })
+        // The part where the playhead was is gone: from the start of what is left.
+        m.edit("Range") { p in p.edit("main") { $0.rangeIn = 0; $0.rangeOut = 0.5 } }
+        #expect(await ModelBench.until { m.player.time < 0.5 })
+        try await Task.sleep(for: .seconds(0.7))
+        #expect(m.player.playing && m.player.time < 0.6)
+        m.player.pause()
+    }
+
+    /// Nothing left to play, or another composition on the timeline (Undo leads there): it stops.
+    @Test func stopsWhenThereIsNothingToPlay() async throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 20)]
+            p.comps.append(Comp(id: "comp2", name: "Other"))
+            p.comps[1].clips = [.plain("b", 0, 20)]
+        }
+        for loop in [false, true] {
+            m.player.loop = loop
+            m.player.play()
+            m.edit("Clear") { $0.mainComp.clips = [] }
+            #expect(await ModelBench.until(3) { !m.player.playing })
+            m.undo()
+        }
+        m.player.loop = false
+        m.enter("comp2")
+        m.editComp("Rename") { $0.clips[0].name = "B2" }
+        m.leave(to: 0)
+        m.player.play()
+        m.undo()
+        #expect(!m.player.playing && m.compID == "comp2")
+        #expect(m.player.time <= m.comp.duration)
+    }
+
+    @Test func nothingIsDrawnWhileNobodySeesIt() async throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 60)] }
+        m.player.screen.setVisible(false)
+        m.player.play()
+        #expect(await ModelBench.until { m.player.time > 0.5 })
+        #expect(m.player.screen.stats.drawn == 0)
+        // It goes on with the picture as soon as it is seen.
+        m.player.screen.setVisible(true)
+        #expect(await ModelBench.until { m.player.screen.stats.shown > 3 })
+        m.player.pause()
+    }
+}

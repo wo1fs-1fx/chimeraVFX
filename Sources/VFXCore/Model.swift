@@ -257,6 +257,13 @@ public struct Clip: Hashable, Sendable, Identifiable {
 
     /// Seconds of source the clip uses.
     public var sourceDuration: Double { duration * speed }
+
+    /// Changes all its properties, those of its effects and masks too, each with the key its errors and random numbers go by.
+    public mutating func eachProp(_ change: (_ key: String, inout Prop) -> Void) {
+        for x in props.keys { change("\(id).\(x)", &props[x]!) }
+        for i in effects.indices { for x in effects[i].params.keys { change("\(id).\(effects[i].id).\(x)", &effects[i].params[x]!) } }
+        for i in masks.indices { for x in masks[i].props.keys { change("\(id).\(masks[i].id).\(x)", &masks[i].props[x]!) } }
+    }
 }
 
 extension Clip: Codable {

@@ -160,9 +160,14 @@ extension GenerateEffects {
           return (0.54 + 0.62 * layers(a, 1.15, 0.5, 3, t * 0.04, pixel)) * (0.875 + 1.05 * layers(a, 2.6, 0.30, 5, t * 0.05, pixel));
         }
         float4 smoke(FX fx, P p) {
-          float2 q = fx.centered() / p.size + float(p.seed) * 7.7, to = fx.centered(p.light); float t = fx.time * p.speed;
+          float2 q = fx.centered() / p.size + float(p.seed) * 7.7, to = fx.centered(p.light), sum = 0.0; float t = fx.time * p.speed;
           float veil = 0.5 + 0.5 * sfbm(float3(q * 0.8 + float2(40.0, t * 0.03), t * 0.05), 3);
-          return float4(puffs(q, t), puffs(q - to / max(length(to), 0.1) * 0.05, t), veil, 1.0);
+          // The threads would break into beads in a small picture, which has time for four looks into each pixel.
+          int n = fx.size.y < 541.0 ? 4 : 1; to = to / max(length(to), 0.1) * 0.05;
+          for (int i = 0; i < n; i++) {
+            float2 at = q + (n == 1 ? float2(0.0) : (float2(i & 1, i >> 1) - 0.5) / fx.size.y / p.size); sum += float2(puffs(at, t), puffs(at - to, t));
+          }
+          return float4(sum / float(n), veil, 1.0);
         }
         float4 light_(FX fx, P p) {
           float3 m = fx.pass(0, fx.uv).rgb; float2 q = fx.centered(p.light) / p.spread; float r = length(q);
@@ -347,7 +352,7 @@ extension GenerateEffects {
             .percent("color", "Color Noise", 12, 0...100, "Colored specks in the snow"),
             .percent("lines", "Scan Lines", 35, 0...100),
             .percent("roll", "Rolling Band", 50, 0...100, "A lighter band wanders through the picture"),
-            .percent("shake", "Jitter", 20, 0...100, "Lines slip sideways now and then"),
+            .percent("shake", "Jitter", 20, 0...100, "Lines slip sideways now and then").when("behind", "bars"),
             .number("rate", "Changes", 30, 1...60, .none, "New patterns per second"),
         ],
         presets: [
@@ -391,7 +396,8 @@ extension GenerateEffects {
           // The band: hum from the mains that is never quite in step with the picture.
           float y = fract(fx.uv.y * 0.8 - fx.time * 0.19), band = smoothstep(0.0, 0.16, y) * smoothstep(0.42, 0.20, y);
           c = c * (1.0 + (0.45 * band - 0.14) * p.roll) + 0.05 * band * p.roll;
-          float gap = max(4.0 * fx.px, 2.0), lines_ = 0.5 + 0.5 * cos(fx.pos.y / gap * TAU); c *= 1.0 - p.lines * 0.62 * lines_ * smoothstep(1.4, 2.6, gap);
+          // Too fine to show, the lines leave their average behind.
+          float gap = 4.0 * fx.px, lines_ = 0.5 + 0.5 * cos(fx.pos.y / gap * TAU) * smoothstep(1.6, 3.0, gap); c *= 1.0 - p.lines * 0.62 * lines_;
           float2 e = fx.uv * 2.0 - 1.0; c *= 1.0 - 0.11 * dot(e * e, e * e);
           return float4(clamp(c, 0.0, 1.0), 1.0);
         }

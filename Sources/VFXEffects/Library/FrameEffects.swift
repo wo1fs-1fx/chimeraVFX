@@ -159,7 +159,7 @@ enum FrameEffects {
         ],
         passes: [.run("edges"), .run("flood", times: { doublings($0["width"] + $0["second"] + $0["gap"] + $0["soft"] + 4) + 1 }), .run("effect")],
         margin: { $0["width"] + $0["second"] + $0["gap"] + $0["soft"] + 3 },
-        stage: .cutout,
+        stage: .dark,
         shader: frames + distances + """
         float4 edges(FX fx, P p) { return edgeStep(fx); }
         float4 flood(FX fx, P p) { return askAround(fx, p.width + p.second + p.gap + p.soft + 4.0); }
