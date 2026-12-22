@@ -1,0 +1,115 @@
+import AVFoundation
+import Foundation
+import VFXCore
+
+/// Where an export goes. It is made in a folder of its own next to its place and moved out at the end, so a broken file never
+/// appears there, and whatever the system leaves behind while writing goes away with the folder.
+struct ExportTarget {
+    let final: URL
+    /// The file (or folder of frames) while it is being made.
+    let temp: URL
+    let type: AVFileType
+    private let workshop: URL
+
+    /// Settles the name, makes the folder and checks that there is room.
+    init(_ url: URL, name: String, _ format: ExportSettings.Format, bytes: Int) throws {
+        let fm = FileManager.default
+        var u = url.standardizedFileURL
+        guard u.isFileURL else { throw CommandError("An export goes to a file on this Mac, not to \(url.absoluteString).") }
+        let isFolder = ExportTarget.isFolder(u)
+        let ext = u.pathExtension.lowercased()
+        var type = AVFileType.mp4
+        switch format {
+        case .png:
+            if !isFolder, ext == "png" { u.deletePathExtension() }
+            // Only a folder with nothing but our own frames is replaced; in any other one they get a folder of their own.
+            if !ExportTarget.isFolder(u) { u = Exporter.freeName(u) } else if !ExportTarget.holdsOnlyFrames(u) { u = Exporter.freeName(u.appendingPathComponent(name)) }
+        default:
+            if isFolder { u = Exporter.freeName(u.appendingPathComponent(name)) }
+            var fits: [String: AVFileType] = [:]
+            switch format {
+            case .h264, .hevc: fits = ["mp4": .mp4, "m4v": .mp4, "mov": .mov]
+            case .prores422, .prores4444: fits = ["mov": .mov]
+            case .m4a: fits = ["m4a": .m4a]
+            case .wav: fits = ["wav": .wav, "wave": .wav]
+            default: fits = ["gif": .mp4]
+            }
+            let mine = u.pathExtension.lowercased()
+            if let t = fits[mine] { type = t } else {
+                // A wrong ending of ours is replaced; anything else after a dot belongs to the name (“v1.2”).
+                if ["mp4", "m4v", "mov", "gif", "png", "m4a", "wav", "mp3", "webm", "mkv", "avi"].contains(mine) { u.deletePathExtension() }
+                u.appendPathExtension(Exporter.ending(format))
+                type = fits[Exporter.ending(format)] ?? .mp4
+            }
+        }
+        final = u
+        self.type = type
+        let folder = u.deletingLastPathComponent()
+        workshop = folder.appendingPathComponent("\(u.lastPathComponent).\(String(UInt32.random(in: 0x1000...0xFFFF), radix: 16)).unfinished", isDirectory: true)
+        temp = workshop.appendingPathComponent(u.lastPathComponent)
+        if !fm.fileExists(atPath: folder.path) {
+            do { try fm.createDirectory(at: folder, withIntermediateDirectories: true) } catch {
+                throw CommandError("The folder \(folder.path) doesn't exist and can't be made. If it is on another disk, connect that; otherwise choose another place, such as ~/Movies.")
+            }
+        }
+        guard ExportTarget.isFolder(folder) else { throw CommandError("\(folder.path) is a file, not a folder. Choose another place, such as ~/Movies.") }
+        try ExportTarget.checkRoom(folder, bytes)
+        // Trying is the only sure way to know: privacy settings and read-only disks don't show in the permissions.
+        do { try fm.createDirectory(at: workshop, withIntermediateDirectories: false) } catch { throw ExportTarget.explain(error, u) }
+    }
+
+    private static func noEntry(_ folder: URL) -> CommandError {
+        CommandError("Can't write to the folder \(folder.path). Choose another one, such as ~/Movies, or allow it: in the Finder's Get Info window for the folder, or under System Settings > Privacy & Security > Files and Folders.")
+    }
+
+    private static func isFolder(_ u: URL) -> Bool {
+        var d: ObjCBool = false
+        return FileManager.default.fileExists(atPath: u.path, isDirectory: &d) && d.boolValue
+    }
+
+    private static func holdsOnlyFrames(_ u: URL) -> Bool {
+        guard let all = try? FileManager.default.contentsOfDirectory(atPath: u.path) else { return false }
+        let start = u.lastPathComponent + "_"
+        return all.allSatisfy { f in f == ".DS_Store" || (f.hasPrefix(start) && f.hasSuffix(".png") && f.dropFirst(start.count).dropLast(4).allSatisfy(\.isNumber)) }
+    }
+
+    private static func checkRoom(_ folder: URL, _ bytes: Int) throws {
+        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey, .volumeLocalizedNameKey]
+        guard let v = try? folder.resourceValues(forKeys: keys) else { return }
+        // The first one counts what macOS can clear by itself, but is 0 on disks that don't know it.
+        let free = max(v.volumeAvailableCapacityForImportantUsage ?? 0, Int64(v.volumeAvailableCapacity ?? 0)), need = Int64(Double(bytes) * 1.1) + 20_000_000
+        guard free > 0, free < need else { return }
+        func text(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
+        throw CommandError("There is not enough room on “\(v.volumeLocalizedName ?? "the disk")”: the export needs about \(text(need)) and \(text(free)) is free. Clear some space, choose another disk, or export smaller.")
+    }
+
+    var bytes: Int {
+        let fm = FileManager.default
+        guard ExportTarget.isFolder(final) else { return ((try? fm.attributesOfItem(atPath: final.path))?[.size] as? Int) ?? 0 }
+        let all = (try? fm.contentsOfDirectory(at: final, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return all.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
+    }
+
+    /// Puts the finished file in its place, over an older one of the same name.
+    func finish() throws {
+        if ExportTarget.isFolder(final) { _ = try FileManager.default.replaceItemAt(final, withItemAt: temp) } else if rename(temp.path, final.path) != 0 {
+            throw CommandError("The finished file couldn't be put at \(final.path): \(String(cString: strerror(errno))).")
+        }
+        discard()
+    }
+
+    func discard() { try? FileManager.default.removeItem(at: workshop) }
+
+    /// What went wrong, in words that help.
+    static func explain(_ error: Error, _ url: URL) -> CommandError {
+        if let e = error as? CommandError { return e }
+        let e = error as NSError, inner = e.userInfo[NSUnderlyingErrorKey] as? NSError
+        let codes = [e, inner].compactMap { $0 }
+        if codes.contains(where: { ($0.domain == AVFoundationErrorDomain && $0.code == AVError.diskFull.rawValue) || ($0.domain == NSPOSIXErrorDomain && $0.code == Int(ENOSPC)) || ($0.domain == NSCocoaErrorDomain && $0.code == NSFileWriteOutOfSpaceError) }) {
+            return CommandError("The disk is full. Clear some space or choose another disk, then export again.")
+        }
+        if codes.contains(where: { ($0.domain == NSPOSIXErrorDomain && [EACCES, EPERM, EROFS].map(Int.init).contains($0.code)) || ($0.domain == NSCocoaErrorDomain && $0.code == NSFileWriteNoPermissionError) }) { return noEntry(url.deletingLastPathComponent()) }
+        let why = [e.localizedDescription, e.localizedFailureReason, inner.map { "\($0.domain) \($0.code)" }].compactMap { $0 }.joined(separator: " ")
+        return CommandError("“\(url.lastPathComponent)” couldn't be written: \(why)")
+    }
+}

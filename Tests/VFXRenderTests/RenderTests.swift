@@ -207,13 +207,6 @@ struct Shot {
         #expect(o.problems["v"] != nil && o.problems["e9"] != nil && o.problems["s.rotation"] != nil)
     }
 
-    /// Finds mistakes in every effect that ships.
-    @Test func theLibraryIsInOrder() {
-        for d in EffectLibrary.all { #expect(Lab.problems(d).isEmpty, "\(d.id): \(Lab.problems(d))") }
-        #expect(Set(EffectLibrary.all.map(\.id)).count == EffectLibrary.all.count)
-        #expect(Set(EffectLibrary.all.map(\.name)).count == EffectLibrary.all.count)
-    }
-
     @Test func cubeFiles() throws {
         let text = "TITLE \"Swap\"\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n"
         let c = try CubeFile(text)

@@ -23,6 +23,8 @@ final class ActionItem: NSMenuItem, NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if let label { title = label() }
         if let mark { state = mark() ? .on : .off }
+        // Menus get keys before text fields do: while something is typed, plain letters (M, I, O, U, G, K) belong to the text.
+        if !keyEquivalent.isEmpty, keyEquivalentModifierMask.isDisjoint(with: [.command, .control]), NSApp.keyWindow?.firstResponder is NSText { return false }
         return can()
     }
 }
@@ -92,6 +94,8 @@ enum MainMenu {
             line,
             ActionItem("Select All", "a") { if !text(#selector(NSText.selectAll(_:))) { m.select(Set(m.comp.clips.filter { !$0.locked && !m.comp.lane($0.lane).locked }.map(\.id))) } },
             ActionItem("Deselect All", "a", [.command, .shift]) { m.clearSelection() },
+            line,
+            ActionItem("Find in Library", "f", if: open) { m.panels.find() },
         ])
         menu("Clip", [
             ActionItem("Split at Playhead", "b", if: clips) { m.split() },

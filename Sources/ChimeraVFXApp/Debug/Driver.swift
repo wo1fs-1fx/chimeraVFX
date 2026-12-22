@@ -23,6 +23,7 @@ final class DriverApplication: NSApplication {
 ///   {"open": "project-id"}                     opens a saved project
 ///   {"click": [x, y], "count": 2, "flags": ["shift"], "right": true, "who": true}   ("who" prints the views under the pointer)
 ///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png"}   ("snap": a picture just before letting go)
+///   {"context": [x, y], "choose": "Rename"}    the right-click menu there, without opening it: prints it, and does one of its items ("Sort By/Name" in a submenu)
 ///   {"move": [x, y]}   {"scroll": [x, y, dx, dy], "flags": ["command"]}   {"pinch": [x, y, 0.2]}
 ///   {"key": "b", "flags": []}                  also "left", "right", "up", "down", "space", "delete", "escape", "return", "tab", "f9"
 ///   {"type": "Hello"}                          types into the field with the focus
@@ -107,6 +108,7 @@ enum Driver {
             for i in 1...max(1, n) { mouse(right ? .rightMouseDown : .leftMouseDown, p, f, count: i); mouse(right ? .rightMouseUp : .leftMouseUp, p, f, count: i) }
             await pause(0.25)
         }
+        if s["context"] != nil { context(point(s["context"]), choose: s["choose"]?.text); await pause(0.25) }
         if let path = s["drag"]?.array, path.count > 1 {
             let f = flags(s), steps = max(1, s["steps"]?.int ?? 12), pts = path.map { point($0) }
             mouse(.leftMouseDown, pts[0], f)
@@ -236,14 +238,30 @@ enum Driver {
         }
     }
 
-    private static func menu(_ path: String) {
-        var m = NSApp.mainMenu
+    private static func menu(_ path: String) { choose(path, in: NSApp.mainMenu) }
+
+    private static func choose(_ path: String, in menu: NSMenu?) {
+        var m = menu
         let parts = path.split(separator: "/").map(String.init)
         for (i, p) in parts.enumerated() {
             m?.update()
             guard let item = m?.items.first(where: { $0.title == p || $0.submenu?.title == p || $0.title.hasPrefix(p) }) else { print("driver: no menu item \(p)"); return }
             if i == parts.count - 1 { if item.isEnabled, let a = item.action { NSApp.sendAction(a, to: item.target, from: item) } else { print("driver: \(path) is disabled") } } else { m = item.submenu }
         }
+    }
+
+    /// A right-click menu would open on the person's display, so it is only read here.
+    private static func context(_ p: NSPoint, choose path: String?) {
+        guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+        var v = hit(p), menu: NSMenu?
+        while let x = v, menu == nil { menu = x.menu(for: e); v = x.superview }
+        guard let menu else { print("driver: no menu there"); return }
+        func words(_ m: NSMenu) -> String {
+            m.update()
+            return m.items.map { i in i.isSeparatorItem ? "|" : (i.state == .on ? "✓" : "") + i.title + (i.isEnabled ? "" : " (off)") + (i.submenu.map { " [" + words($0) + "]" } ?? "") }.joined(separator: ", ")
+        }
+        print("driver: menu: \(words(menu))")
+        if let path { choose(path, in: menu) }
     }
 
     /// The window as it would look on the display.
