@@ -43,7 +43,7 @@ enum Habits {
         case "removeaudio", "removesound", "deleteaudio", "stripaudio": return ("set", ["muted": true])
         // Without a clip the whole video is meant.
         case _ where ["fadeout", "fadetoblack", "addfadeout", "endfade"].contains(key) && !has("clip", "clips", "clipid", "clipids", "id", "target"): return ("add_transition", ["clip": "all", "side": "end"])
-        case _ where ["fadein", "fadefromblack", "addfadein"].contains(key) && !has("clip", "clips", "clipid", "clipids", "id", "target"): return ("add_transition", ["clip": "all", "side": "start"])
+        case _ where ["fadein", "fadefromblack", "addfadein"].contains(key) && !has("clip", "clips", "clipid", "clipids", "id", "target"): return ("add_transition", ["at": 0])
         case "audiofadein", "fadeinaudio", "fadeinmusic", "musicfadein", "audiofadeout", "fadeoutaudio", "fadeoutmusic", "musicfadeout", "fadeaudio", "fademusic":
             let time = given.keys.first { ["duration", "seconds", "length", "time", "value"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) } ?? 1
             return ("set", [key.contains("in") && !key.contains("out") ? "fadeIn" : "fadeOut": time])

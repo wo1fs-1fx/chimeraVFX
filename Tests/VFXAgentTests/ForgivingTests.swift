@@ -101,6 +101,11 @@ import VFXCore
         let b = try Bench.colors(), r = b.ok(["op": "add_transition", "every": 2, "transition": "glitch cut"])
         #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() == ["c3", "c5"] && r.warnings.isEmpty, "\(r.all)")
         b.no(["op": "add_transition", "clip": "all", "every": 9], "only 4 cuts")
+        // The usual side, said together with all clips: their cuts, and not the start of the video.
+        for (call, those) in [(["clip": "all", "side": "start"], ["c2", "c3", "c4", "c5"]), (["every": 2, "side": "start"], ["c3", "c5"]), (["side": "start"], ["c1", "c6"])] as [(JSON, [ID])] {
+            let b = try Bench.colors(), r = b.ok(.object(["op": "add_transition", "transition": "glitch cut"].merging(call.object ?? [:]) { a, _ in a }))
+            #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() == those, "\(call) \(r.all)")
+        }
         // After all of them had it, the others lose it.
         #expect(b.ok(["op": "add_transition", "clip": "all", "transition": "crossfade"]).message.hasSuffix("the same with \"every\": 2."))
         #expect(b.ok(["op": "add_transition", "every": 2, "transition": "crossfade"]).warnings.contains { $0.contains("taken off there: c2 and c4") })
@@ -330,6 +335,15 @@ import VFXCore
         #expect(!message("holiday.mp4").contains("private") && !message("holiday.mp4").contains("taxes") && message("holiday.mp4").contains("no video, picture or sound"))
         try FileManager.default.copyItem(at: Material.tower, to: folder.appendingPathComponent("tower.png"))
         #expect(message("holiday.mp4").contains("there is tower.png") && b.no(["op": "import_media", "files": [.string(b.folder.path + "/clip/tower.png")]]).message.contains("/clips/tower.png”"))
+    }
+
+    @Test func timesInTheWrongUnit() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]])
+        // Seconds of the timeline for those of the file.
+        b.no(["op": "trim", "clip": "street", "in": 60, "out": 62], "is a second of its file")
+        let r = b.ok(["op": "add_transition", "clip": "all", "transition": "crossfade", "duration": "300"])
+        #expect(r.message.contains("0.3 s") && r.warnings.contains { $0.contains("milliseconds") }, "\(r.all)")
     }
 
     @Test func forgottenFiles() throws {
