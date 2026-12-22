@@ -86,7 +86,7 @@ enum LightEdge {
         passes: [.run("found", scale: 0.004), .run("mask", scale: 0.5), .blur(scale: 0.5) { $0["width"] },
                  .blur(scale: 0.5, input: 1) { $0["width"] * 0.3 + 1 }, .run("lit"),
                  .blur(scale: 0.25) { 24 + $0["width"] * 1.6 }, .run("effect")],
-        assets: [.subject], margin: { 40 + $0["width"] * 2 }, stage: .cutout,
+        assets: [.when({ $0.text("shape") != "clip" }, .subject)], margin: { 40 + $0["width"] * 2 }, stage: .cutout,
         shader: LightKit.light + """
         // 1 when there is a subject to light: chosen by hand, or found on a clip that fills the frame.
         float4 found(FX fx, P p) {
