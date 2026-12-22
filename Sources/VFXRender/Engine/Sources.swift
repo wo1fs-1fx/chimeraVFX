@@ -42,6 +42,8 @@ public struct SourceFrame: @unchecked Sendable {
     public var primaries = Primaries.bt709
     /// The same for the same picture: media and frame number. Lets the engine reuse work.
     public var identity: Int
+    /// The film it is from and its number there, for what goes on from the frame before. Pictures have none.
+    public var place: (film: Int, number: Int)?
     /// Not the picture that was asked for, only one near it, because that one takes longer (while scrubbing). What is made with it isn't kept.
     public var isStandIn = false
     /// Keeps the decoder's memory alive while the picture is used.
@@ -80,10 +82,13 @@ public protocol SoundSource: AnyObject, Sendable {
 public protocol SubjectSource: AnyObject, Sendable {
     /// White where the subject is, or nil when nothing was found.
     func subject(of frame: SourceFrame, device: MTLDevice) -> MTLTexture?
+    /// Every face in it, the largest first.
+    func faces(of frame: SourceFrame, device: MTLDevice) -> [FacePlace]
     /// This one will be asked for in a moment: there is time to look at it before.
     func expect(_ frame: SourceFrame, device: MTLDevice)
 }
 public extension SubjectSource {
+    func faces(of frame: SourceFrame, device: MTLDevice) -> [FacePlace] { [] }
     func expect(_ frame: SourceFrame, device: MTLDevice) {}
 }
 

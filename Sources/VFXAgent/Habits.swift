@@ -43,7 +43,7 @@ enum Habits {
         case "removeaudio", "removesound", "deleteaudio", "stripaudio": return ("set", ["muted": true])
         // Without a clip the whole video is meant.
         case _ where ["fadeout", "fadetoblack", "addfadeout", "endfade"].contains(key) && !has("clip", "clips", "clipid", "clipids", "id", "target"): return ("add_transition", ["clip": "all", "side": "end"])
-        case _ where ["fadein", "fadefromblack", "addfadein"].contains(key) && !has("clip", "clips", "clipid", "clipids", "id", "target"): return ("add_transition", ["clip": "all", "side": "start"])
+        case _ where ["fadein", "fadefromblack", "addfadein"].contains(key) && !has("clip", "clips", "clipid", "clipids", "id", "target"): return ("add_transition", ["at": 0])
         case "audiofadein", "fadeinaudio", "fadeinmusic", "musicfadein", "audiofadeout", "fadeoutaudio", "fadeoutmusic", "musicfadeout", "fadeaudio", "fademusic":
             let time = given.keys.first { ["duration", "seconds", "length", "time", "value"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) } ?? 1
             return ("set", [key.contains("in") && !key.contains("out") ? "fadeIn" : "fadeOut": time])
@@ -235,7 +235,8 @@ enum Habits {
         case "play", "playvideo", "previewvideo", "watch", "watchvideo", "playback", "pause", "stop": return "A video can't be played for you: contact_sheet shows all of it at a glance, render_frame one moment, and show puts it on the screen of the person."
         case "addtrack", "createtrack", "newtrack", "addlane", "createlane", "addlayer", "createlayer", "addvideotrack": return "Lanes need not be made: give a clip “lane”: 1 (or 2, -1…) and it is there."
         case "addwatermark", "watermark", "addlogo": return "Use add_text for words or add_clip for a picture, with \"position\": \"bottom right\", “opacity” and, for a picture, “scale”."
-        case "trackmotion", "motiontracking", "track", "tracker", "faceblur", "blurface", "blurfaces", "rotoscope", "facetracking": return "Nothing is tracked by itself here. add_mask with an effect (blur, mosaic) covers a place, and animate moves clips along by hand; add_effect cutout keeps the person."
+        case "faceblur", "blurface", "blurfaces", "hideface", "hidefaces", "facetracking", "trackface", "anonymize": return "add_effect with “effect”: “hideFaces” finds every face by itself and stays on it."
+        case "trackmotion", "motiontracking", "track", "tracker", "rotoscope": return "Things aren't tracked by themselves here, only faces (add_effect hideFaces) and the main person (add_effect cutout). add_mask with an effect (blur, mosaic) covers a place, and animate moves clips along by hand."
         case "addnullobject", "addnull", "nullobject", "createnull", "addcamera": return "It isn't needed: “parent” in set lets clips follow another one, and group makes one clip of several."
         case "voiceover", "texttospeech", "tts", "generatevoice", "speak", "generatemusic", "generateaudio", "generateimage", "generatevideo", "createimage": return "That can't be made here: bring it as a file with import_media or add_clip. add_generator makes backgrounds, add_text writes."
         case "swap", "swapclips": return "Two clips change places with move {\"clip\": \"c1\", \"swap\": \"c3\"}; another order is move {\"clip\": \"c3\", \"before\": \"c1\"}."

@@ -105,6 +105,13 @@ import VFXEffects
         #expect(b.ok(["op": "delete_clips", "clip": "titles"]).ok && b.c.clips.map(\.id) == ["c5"])
     }
 
+    /// Words that follow each other are told in their order, whichever is the largest.
+    @Test func wordsInARowKeepTheirOrder() throws {
+        let b = try Bench.trip(), said = b.ok(["op": "add_title", "title": "Word Slam", "texts": ["LOOK A LITTLE CLOSER"]]).message
+        let at = ["“LOOK”", "“A”", "“LITTLE”", "“CLOSER”"].compactMap { said.range(of: $0)?.lowerBound }
+        #expect(at.count == 4 && at == at.sorted(), "\(said)")
+    }
+
     /// Answers name a title once, with the time and the lanes of all of it.
     @Test func answersNameATitleOnce() throws {
         let b = try bench()

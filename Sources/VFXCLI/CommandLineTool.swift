@@ -269,6 +269,7 @@ final class CommandLineTool: @unchecked Sendable {
         } catch { return fail(error.localizedDescription) }
         switch head.state {
         case .missing: return show(CommandResult(head.hasChimera ? "It isn't in Chimera. “chimeravfx chimera add” puts it there." : "Chimera isn't on this Mac."), "chimera")
+        case .other(let name): return show(CommandResult("It isn't in Chimera, which has another Head of the same name there: “\(name)”, in \(head.folder.path)."), "chimera")
         case .older: return show(CommandResult("Chimera has an older version of it. “chimeravfx chimera add” brings it up to date."), "chimera")
         case .ready: return show(CommandResult("It is in Chimera: ask for a video in any chat. Chimera lists it under Settings → Heads. The folders with your clips and songs are in \(head.mediaFolders.path)."), "chimera")
         }

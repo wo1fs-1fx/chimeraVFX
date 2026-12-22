@@ -725,7 +725,7 @@ extension EffectDef {
         func moving(_ a: EffectAsset) -> Bool {
             switch a {
             case .lines, .linesAt: return !rests
-            case .sound, .media, .subject: return true
+            case .sound, .media, .subject, .faces: return true
             case .glyphs, .blueNoise: return false
             case .when(let needed, let b): return needed(v) && moving(b)
             }

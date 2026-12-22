@@ -83,14 +83,14 @@ private struct AddToChimera: View {
             Remark(line, 11)
         }
         HStack(spacing: 7) {
-            if state != .ready { TextButton(state == .older ? "Update" : "Add to Chimera", style: .accent) { change { try head.add() } } }
-            if state != .missing {
+            if state == .missing || state == .older { TextButton(state == .older ? "Update" : "Add to Chimera", style: .accent) { change { try head.add() } } }
+            if state == .ready || state == .older {
                 LinkButton("Media Folders…") { NSWorkspace.shared.open(head.mediaFolders) }.help("Where it looks for clips and songs that you name").padding(.leading, state == .ready ? -7 : 0)
                 Spacer(minLength: 0)
                 LinkButton("Remove", quiet: true) { change { try head.remove() } }.padding(.trailing, -7)
             }
         }
-        if state != .missing, !videos.isEmpty {
+        if state == .ready || state == .older, !videos.isEmpty {
             VStack(alignment: .leading, spacing: 7) {
                 Remark("Made in your chats lately. Open one to go on with it here:", 11)
                 ForEach(videos.prefix(4)) { v in
@@ -109,6 +109,7 @@ private struct AddToChimera: View {
         switch state {
         case .missing: return "This copies a small folder, called a Head, into Chimera. Nothing else changes there."
         case .older: return "Chimera has an older version of it. Your list of media folders stays."
+        case .other(let name): return "Chimera already has another Head in its folder “chimeravfx”: “\(name)”. Take that folder out of Chimera's plugins folder first, then add this one."
         case .ready: return "It is in Chimera. Within a minute you see it there under Settings\u{a0}→\u{a0}Heads." + (ChimeraHead.findsApp ? "" : " For it to work, chimeraVFX has to be in the Applications folder.")
         }
     }

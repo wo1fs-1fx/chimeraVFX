@@ -465,7 +465,7 @@ final class ViewerView: NSView, KeyTaker {
     /// Selects the front clip under the pointer; again at the same place, the one below it.
     private func click(_ q: StagePress) {
         let s = scene, hits = s.hits(q.at)
-        if q.count == 2 { open(hits, q); return }
+        if q.count == 2 { open(hits); return }
         guard q.count == 1 else { return }
         // Beside the mask: the whole clip again, then whatever was clicked.
         if masks.isActive(s) { while masks.leave() {}; if hits.contains(where: { $0 == model.lead }) { return } }
@@ -485,9 +485,10 @@ final class ViewerView: NSView, KeyTaker {
     private func opens(_ id: ID) -> Bool { model.comp.clip(id).map { $0.kind == .text || $0.kind == .comp || ($0.kind == .shape && $0.prop("shape").value.text == "path") } ?? false }
 
     /// A double click: text can be typed, a nested composition opens.
-    private func open(_ hits: [ID], _ q: StagePress) {
+    private func open(_ hits: [ID]) {
         guard let id = model.lead.flatMap({ hits.contains($0) ? $0 : nil }) ?? hits.first, let k = model.comp.clip(id) else { return }
-        if k.kind == .text { typing.write(in: id, at: q.at) } else if k.kind == .comp, let c = k.comp { model.enter(c) } else if k.kind == .shape, k.prop("shape").value.text == "path" { openPoints(k) }
+        // (All of a text is selected then: most write another one. The next click puts the cursor between the letters.)
+        if k.kind == .text { typing.write(in: id, at: nil) } else if k.kind == .comp, let c = k.comp { model.enter(c) } else if k.kind == .shape, k.prop("shape").value.text == "path" { openPoints(k) }
     }
 
     /// Shows the points of a drawn shape. When there are none yet, they are drawn.
