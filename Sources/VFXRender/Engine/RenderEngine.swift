@@ -67,6 +67,8 @@ public final class RenderEngine: @unchecked Sendable {
         public let problems: [ID: String]
         /// What isn't wrong and still surprises, by effect id.
         public let notes: [ID: String]
+        /// It was drawn in a hurry, with a look that isn't ready. `ChimeraFX.ready` tells when to draw it again.
+        public let unfinished: Bool
         public let commands: MTLCommandBuffer
         /// Everything that was sent for the frame; `commands` are the last of them.
         fileprivate let sent: [MTLCommandBuffer]
@@ -79,11 +81,12 @@ public final class RenderEngine: @unchecked Sendable {
     ///   - scale: pixels per composition pixel; 0.5 is a half-size preview.
     ///   - target: the texture to draw into; when nil an 8-bit BGRA one is made.
     ///   - transparent: leaves out the background color.
+    ///   - hurry: somebody waits for this frame. See `Output.unfinished`.
     ///   - wait: returns once the picture is finished. Without it, wait for `commands` before reading the texture on the CPU.
     @discardableResult
-    public func render(_ project: Project, comp: ID? = nil, at t: Double, scale: Double = 1, draft: Bool = false, into target: MTLTexture? = nil, transparent: Bool = false, wait: Bool = true) throws -> Output {
+    public func render(_ project: Project, comp: ID? = nil, at t: Double, scale: Double = 1, draft: Bool = false, hurry: Bool = false, into target: MTLTexture? = nil, transparent: Bool = false, wait: Bool = true) throws -> Output {
         guard let c = project.comp(comp ?? project.main) else { throw CommandError("There is no composition “\(comp ?? "")”.") }
-        return try frame(project, scale, draft) { ctx in
+        return try frame(project, scale, draft, hurry) { ctx in
             // It plays or is played with: other clips come up soon.
             if draft, planned != project.comps { planned = project.comps; gpu.prepare(project) }
             let pic = try ctx.compose(c, at: t, scale: scale)
@@ -94,7 +97,7 @@ public final class RenderEngine: @unchecked Sendable {
             let b = ctx.flush(wait: wait)
             if pool.ranOut() { throw CommandError("There is not enough memory for this frame.") }
             if wait, let e = ctx.error { throw CommandError("The graphics processor gave up on this frame: \(e.localizedDescription)") }
-            return Output(texture: out, problems: problems, notes: ctx.notes, commands: b, sent: ctx.sent)
+            return Output(texture: out, problems: problems, notes: ctx.notes, unfinished: ctx.unfinished, commands: b, sent: ctx.sent)
         }
     }
 
@@ -108,13 +111,13 @@ public final class RenderEngine: @unchecked Sendable {
         }
     }
 
-    private func frame<R>(_ project: Project, _ scale: Double, _ draft: Bool, _ work: (FrameContext) throws -> R) rethrows -> R {
+    private func frame<R>(_ project: Project, _ scale: Double, _ draft: Bool, _ hurry: Bool = false, _ work: (FrameContext) throws -> R) rethrows -> R {
         turn.lock(); defer { turn.unlock() }
         if failed.withLock({ f in defer { f = false }; return f }) { forget() }
         return try autoreleasepool {
             pictures.tick(); memory.tick(); pool.tick()
             // Pictures are kept while they are only planned. When a frame is given up, some of them will never be drawn.
-            do { return try work(FrameContext(self, project: project, scale: scale, draft: draft)) } catch { forget(); throw error }
+            do { return try work(FrameContext(self, project: project, scale: scale, draft: draft, hurry: hurry)) } catch { forget(); throw error }
         }
     }
 

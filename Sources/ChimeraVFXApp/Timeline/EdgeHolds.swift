@@ -30,6 +30,7 @@ final class TrimHold: Hold {
     override func begin() {
         guard let p = model.project, let k = model.comp.clip(id) else { return }
         super.begin()
+        model.edge = ClipEdge(id, atStart: atStart)
         clip = k
         ripples = base.magnetic && k.lane == 0
         let e = base.frame * 0.51
@@ -90,7 +91,6 @@ final class TrimHold: Hold {
     }
 
     override func click(_ p: Pointer) { pane.lanes.pick(id, p.flags); model.edge = ClipEdge(id, atStart: atStart) }
-    override func end(_ p: Pointer) { super.end(p); model.edge = ClipEdge(id, atStart: atStart) }
 }
 
 /// Moves the cut between two clips: one gets longer, the other shorter.
@@ -105,6 +105,7 @@ final class RollHold: Hold {
 
     override func begin() {
         super.begin()
+        click(from)
         grip = from.time - right.start
         snapper = Snapper(Timeline.snapTargets(base, playhead: model.player.time, moving: [left.id, right.id]))
         scene.frozen = true
@@ -128,7 +129,6 @@ final class RollHold: Hold {
     }
 
     override func click(_ p: Pointer) { model.edge = ClipEdge(right.id, atStart: true, rolls: true) }
-    override func end(_ p: Pointer) { super.end(p); model.edge = ClipEdge(right.id, atStart: true, rolls: true) }
 }
 
 /// Moves clips between their two neighbors: what comes before gets longer or shorter, what comes after starts later or earlier.
@@ -319,7 +319,7 @@ final class VolumeHold: Hold {
     override func move(_ p: Pointer) {
         guard rect.height > 0, let k = base.clip(id) else { return }
         // Fine steps with Option; full volume holds on lightly.
-        let dy = (p.p.y - from.p.y) * (p.option ? 0.2 : 1), at = ClipPainter.height(ofVolume: start, in: rect) + dy
+        let dy = (p.p.y - from.p.y) * (p.option ? 0.2 : 1), at = ClipPainter.height(ofVolume: start, in: rect, most: 400) + dy
         var v = ClipPainter.volume(atHeight: at, in: rect).rounded()
         if !p.command, abs(ClipPainter.height(ofVolume: 100, in: rect) - at) < 2 { v = 100 }
         let gain = v - start, here = from.time - k.start

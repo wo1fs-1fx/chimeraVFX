@@ -65,19 +65,26 @@ public enum ChimeraFX {
         wanted.drop(while: \.isWhitespace).hasPrefix("{") ? wanted : try LookStore.shared.get(wanted).json
     }
 
+    /// Posted when a look is ready that a still frame was drawn without: `RenderEngine.Output.unfinished`.
+    public static let ready = Notification.Name("ChimeraFX.ready")
+
     static let background = DispatchQueue(label: "ChimeraFX", qos: .utility)
     private static let calls = OSAllocatedUnfairLock(initialState: 0)
 
     /// Gets the looks and the shaders of a project ready in the background, and the list of looks to choose from, so that neither playback
-    /// nor a menu has to wait for them. For when a project was opened or changed; what is ready already costs nothing.
-    public static func prepare(_ project: Project) {
+    /// nor a menu has to wait for them. For when a project was opened or changed; what is ready already costs nothing. What shows near `t` comes first.
+    public static func prepare(_ project: Project, at t: Double = 0) {
         let call = calls.withLock { n in n += 1; return n }
         background.async {
             // (In the middle of a drag the next call is there already.)
             guard call == calls.withLock({ $0 }) else { return }
             GPU.shared.prepare(project)
-            let effects = project.comps.flatMap(\.clips).flatMap(\.effects).filter { $0.type == effect && $0.enabled }
-            let looks = Set(effects.compactMap { $0.params["look"]?.value.text }).filter { !$0.allSatisfy(\.isWhitespace) }
+            var clips: [(effects: [Effect], far: Double)] = []
+            for c in project.comps { for k in c.clips where !k.effects.isEmpty { clips.append((k.effects, c.id == project.main ? max(0, k.start - t, (t - k.end) * 4) : 1e9)) } }
+            var looks: [String] = []
+            for e in clips.sorted(by: { $0.far < $1.far }).flatMap(\.effects) where e.type == effect && e.enabled {
+                if let l = e.params["look"]?.value.text, !looks.contains(l), !l.allSatisfy(\.isWhitespace) { looks.append(l) }
+            }
             // The first time after an installation, the shaders have to be compiled.
             if !looks.isEmpty { _ = LookShaders.pipeline("look_step") }
             for l in looks.prefix(LookPlan.most * 3 / 4) {
@@ -97,7 +104,8 @@ public enum ChimeraFX {
         let wanted = call.values.text("look")
         guard amount > 0, !wanted.allSatisfy(\.isWhitespace) else { return call.input }
         do {
-            let look = try text(wanted), plan = ctx.draft ? try LookPlan.quick(look) : try LookPlan.of(look)
+            let look = try text(wanted), plan = ctx.draft || ctx.hurry ? try LookPlan.quick(look, soon: !ctx.draft) : try LookPlan.of(look)
+            if !ctx.draft, plan.size < LookPlan.full { ctx.unfinished = true; ctx.guesses += 1 }
             let painter = LookPainter(ctx, call.input, frame: call.comp.rate.frame(at: max(0, call.t + call.effect.ahead)))
             let out = painter.paint(plan, amount: amount, mask: ctx.coverage(of: call))
             if !painter.missing.isEmpty { ctx.problems[call.effect.id] = "ChimeraFX Look: this version can't draw \(painter.missing.sorted().joined(separator: ", ")) yet, so “\(plan.name)” is shown without it." }

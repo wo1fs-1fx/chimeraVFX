@@ -16,7 +16,7 @@ struct ExportView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ExportStage(form: form, start: model.player.time).padding(20).frame(width: 560)
+                ExportStage(model: model, form: form).padding(20).frame(width: 560)
                 Line(vertical: true)
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(spacing: 1) { ForEach(ExportKind.allCases) { k in KindRow(kind: k, on: form.kind == k) { form.kind = k } } }
@@ -115,12 +115,13 @@ private struct ExportOptions: View {
 
 /// The picture, and under it the timeline as a strip: move over it to look around, drag its ends to take only a part.
 private struct ExportStage: View {
+    let model: AppModel
     let form: ExportForm
     @State private var preview = ExportPreview()
     @State private var time: Double
     @State private var grabbed: Bool?
 
-    init(form: ExportForm, start: Double) { self.form = form; _time = State(initialValue: min(start, max(0, form.comp.duration - form.comp.frame))) }
+    init(model: AppModel, form: ExportForm) { self.model = model; self.form = form; _time = State(initialValue: min(model.player.time, max(0, form.comp.duration - form.comp.frame))) }
 
     var body: some View {
         let c = form.comp
@@ -175,10 +176,16 @@ private struct ExportStage: View {
             ForEach(form.hints.prefix(2 - stops.count), id: \.self) { h in
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     note(h.text, h.warns ? "exclamationmark.triangle.fill" : "info.circle", h.warns ? Theme.warn : Theme.text3)
-                    if let e = h.end { LinkButton("End with the Picture", size: 11.5) { form.range = (form.range?.lowerBound ?? 0)...e } }
+                    if let e = h.end { LinkButton("End with the Picture", size: 11.5) { end(at: e) } }
                 }
             }
         }
+    }
+    /// Music gets a fade there. What else goes on just isn't exported.
+    private func end(at t: Double) {
+        if model.outlasts { model.endWithPicture() }
+        if let p = model.project { form.changed(p, model.comp) }
+        if model.comp.duration > t + model.comp.frame / 2 { form.range = (form.range?.lowerBound ?? 0)...t }
     }
     private func note(_ t: String, _ symbol: String, _ ink: NSColor) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {

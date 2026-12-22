@@ -162,12 +162,14 @@ import VFXRender
     }
 
     @Test func generatorsInTheRow() throws {
-        let b = try Bench.trip()
-        b.ok(["op": "add_generator", "generator": "clouds", "duration": 3])
-        let second = b.ok(["op": "add_generator", "generator": "snow", "after": "c1"])
-        #expect(try b.clip(second.clip).start == 3 && second.warnings.contains { $0.contains("move {") && $0.contains("\"lane\": 1") }, "\(second.all)")
-        let over = b.ok(["op": "add_generator", "generator": "sunburst", "at": 0, "lane": 1, "duration": 1])
-        #expect(over.warnings.contains { $0.contains("hides the main lane") } == Adding.filling.contains("sunburst"), "\(over.all)")
+        let b = try Bench.colors(), end = try #require(try b.comp.clips.filter { $0.lane == 0 }.map(\.end).max())
+        // One that fills the frame goes on where the others end; it doesn't hide them.
+        let next = b.ok(["op": "add_generator", "generator": "clouds", "duration": 3])
+        #expect(try b.clip(next.clip).start == end && next.warnings.isEmpty, "\(next.all)")
+        let snow = b.ok(["op": "add_generator", "generator": "snow", "lane": 0])
+        #expect(try b.clip(snow.clip).start == end + 3 && snow.warnings.contains { $0.contains("move {") && $0.contains("\"lane\": 1") }, "\(snow.all)")
+        let over = b.ok(["op": "add_generator", "generator": "clouds", "at": 0, "lane": 1, "duration": 1])
+        #expect(over.warnings.contains { $0.contains("hides the main lane") }, "\(over.all)")
     }
 
     // MARK: Going in circles
