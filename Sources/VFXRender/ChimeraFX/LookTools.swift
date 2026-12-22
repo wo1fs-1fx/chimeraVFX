@@ -3,7 +3,7 @@ import simd
 import VFXCore
 
 /// Draws one tool of a look: a picture in linear light goes in, a new one comes out.
-typealias LookTool = @Sendable (LookPainter, Tex, LookNumbers, UInt32) throws -> Tex
+typealias LookTool = @Sendable (LookPainter, Tex, LookNumbers, UInt32) -> Tex
 
 /// The tools of ChimeraFX that look at where a pixel is or at its neighbors, as shaders.
 /// The numbers are ChimeraFX's own; where they come from is explained in its engine.
@@ -426,6 +426,19 @@ enum LookTools {
         return half.map { $0 / sum }
     }
 
+    /// Averages of blocks of `s` pixels a side, made in steps of at most 4.
+    private static func blocks(_ l: LookPainter, _ shader: String, _ inputs: [Tex], _ s: Int) -> Tex {
+        let w = inputs[0].width, h = inputs[0].height
+        var side = min(s, 4)
+        var t = l.pass(shader, inputs, [Float(side)], width: (w + side - 1) / side, height: (h + side - 1) / side, .rgba32Float)
+        while side < s {
+            let n = min(s / side, 4), next = side * n
+            t = l.pass("look_join", [t], [Float(side), Float(n), Float(w), Float(h)], width: (w + next - 1) / next, height: (h + next - 1) / next, .rgba32Float)
+            side = next
+        }
+        return t
+    }
+
     /// The edge-aware blur behind clarity and skin smoothing: a line for each block of pixels, and the size of the blocks.
     private static func lines(_ l: LookPainter, _ t: Tex, _ tones: Tex, sigma: Double, edge: Double, extra: ((Int) -> Tex)?) -> (Tex, Int) {
         var s = 1
@@ -436,9 +449,8 @@ enum LookTools {
             let across = l.pass("look_exact", [u], [1, 0, Float(k.count)], weights: w, .rgba32Float)
             return l.pass("look_exact", [across], [0, 1, Float(k.count)], weights: w, .rgba32Float)
         }
-        let blocks = blurred(l.pass("look_blocks", [tones, t], [Float(s)], width: (t.width + s - 1) / s, height: (t.height + s - 1) / s, .rgba32Float))
-        let more = extra?(s)
-        return (blurred(l.pass("look_lines", [blocks, more ?? blocks], [Float(edge), more == nil ? 0 : 1], .rgba32Float)), s)
+        let means = blurred(blocks(l, "look_blocks", [tones, t], s)), more = extra?(s)
+        return (blurred(l.pass("look_lines", [means, more ?? means], [Float(edge), more == nil ? 0 : 1], .rgba32Float)), s)
     }
 
     @Sendable private static func clarity(_ l: LookPainter, _ t: Tex, _ p: LookNumbers, _ seed: UInt32) -> Tex {
@@ -455,7 +467,7 @@ enum LookTools {
         guard p["amount"] > 0 else { return t }
         let tones = l.pass("look_tone", [t], [0], .r32Float)
         let (q, s) = lines(l, t, tones, sigma: p["detail"] * l.unit, edge: 0.06) { s in
-            l.pass("look_skin", [t], floats(Double(s), p["range"]), width: (t.width + s - 1) / s, height: (t.height + s - 1) / s, .r16Float)
+            l.pass("look_skin", [blocks(l, "look_colors", [t], s)], floats(p["range"]), .r16Float)
         }
         return l.pass("look_smooth", [t, q], floats(Double(s), p["amount"]))
     }

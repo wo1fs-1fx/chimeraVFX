@@ -72,7 +72,10 @@ struct FrameTable: Sendable {
     // MARK: Making one
 
     /// Reads it from a track: about 0.1 ms for a thousand pictures. Empty when the track doesn't tell.
-    init(_ track: AVAssetTrack) {
+    /// - Parameters:
+    ///   - trustsSpare: whether what the file says about samples nothing is made from is true for this codec.
+    ///   - group: treat this many pictures as a group although each stands alone, where starting to read is slow.
+    init(_ track: AVAssetTrack, trustsSpare: Bool = true, group: Int = 1) {
         guard let c = track.makeSampleCursorAtFirstSampleInDecodeOrder() else { self.init(stamps: [], scale: 1, starts: []); return }
         var stamps: [Int64] = [], spare: [Bool] = [], starts: [Int32] = [], empty: Set<Int> = [], scale: Int32 = 0
         repeat {
@@ -80,8 +83,8 @@ struct FrameTable: Sendable {
             let i = stamps.count
             if scale == 0 { scale = max(1, t.timescale) }
             stamps.append(t.timescale == scale ? t.value : CMTimeConvertScale(t, timescale: scale, method: .default).value)
-            spare.append(info.sampleIsDroppable.boolValue)
-            if info.sampleIsFullSync.boolValue || info.sampleIsPartialSync.boolValue { starts.append(Int32(i)) }
+            spare.append(trustsSpare && info.sampleIsDroppable.boolValue)
+            if i % group == 0, info.sampleIsFullSync.boolValue || info.sampleIsPartialSync.boolValue { starts.append(Int32(i)) }
             if place.offset >= 0, place.length == 0 { empty.insert(i) }
         } while c.stepInDecodeOrder(byCount: 1) == 1
         let segments: [AVAssetTrackSegment] = track.now("segments") ?? []

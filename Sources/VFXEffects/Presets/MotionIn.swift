@@ -124,9 +124,10 @@ enum Letter {
     static func lines(_ c: Clip) -> Int { max(1, text(c).split(separator: "\n", omittingEmptySubsequences: false).count) }
     static func size(_ s: Stage) -> Double { s.clip.prop("size").value.number }
 
-    /// The overlap that gives each of `n` pieces about this many seconds of the whole time.
-    static func overlap(_ n: Int, _ own: Double, _ s: Stage) -> Value {
-        let one = 1 / Double(max(1, n)), share = (own / max(s.duration, 0.01)).clamped(one, 1)
-        return .number(n < 2 ? 100 : ((share - one) / (1 - one) * 100).rounded())
+    /// The overlap that gives each of `n` pieces about this many seconds of the whole time. At 0 they take turns; at 100 each takes 92 % of it.
+    static func overlap(_ n: Int, _ own: Double, _ s: Stage) -> Value { overlap(n, own, of: s.duration) }
+    static func overlap(_ n: Int, _ own: Double, of whole: Double) -> Value {
+        let one = 1 / Double(max(1, n)), share = own / max(whole, 0.01)
+        return .number(n < 2 ? 100 : ((share - one) / (0.92 - one) * 100).rounded().clamped(0, 100))
     }
 }

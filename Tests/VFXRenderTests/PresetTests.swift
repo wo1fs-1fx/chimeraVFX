@@ -108,7 +108,7 @@ import Testing
             for plain in [true, false] {
                 let c = Self.clip(kind, plain: plain), k = Self.comp(c), x = Self.apply(m, c, k)
                 #expect(Self.problems(x).isEmpty, "\(m.id): \(Self.problems(x))")
-                let times = x.props.values.flatMap { $0.keys.map(\.t) }, start = times.min() ?? 0
+                let times = x.props.filter { $0.key != "cursor" }.values.flatMap { $0.keys.map(\.t) }, start = times.min() ?? 0
                 #expect(times.max() == c.duration, "\(m.id) ends at \(times.max() ?? -1)")
                 #expect(start > 1, "\(m.id)")
                 for t in [0, start * 0.5, start] { #expect(Self.far(Self.look(x, k, at: t), Self.look(c, k, at: t)) < 1e-6, "\(m.id) on \(kind) at \(t)") }
@@ -248,6 +248,23 @@ import Testing
                         }
                         #expect(e.errors.isEmpty)
                     }
+                }
+            }
+        }
+    }
+
+    /// Footage that fills the frame shakes, turns, hops and rocks without an edge coming into view, and is as large as before afterwards.
+    @Test func fullFramesStayFull() {
+        for (w, h) in [(1920, 1080), (1080, 1920), (1080, 1080)] {
+            for photo in [Vec2(Double(w), Double(h)), Vec2(Double(max(w, h)) * 1.5, Double(max(w, h)))] {
+                let c = Self.clip(.video, plain: true), k = Self.comp(c, w, h)
+                for m in Self.moves(.emphasis, .video) + Self.moves(.loop, .video) where !["spin", "marquee"].contains(m.id) {
+                    let x = Self.apply(m, c, k, at: 1.2, size: photo)
+                    var full = k
+                    full.clips = [x]
+                    let e = Evaluator(project: Project(id: "p", name: "P"), comp: full)
+                    for i in 0...120 { #expect(Geometry.placement(x, size: photo, e, time: 1 + Double(i) / 30).covers(k.size), "\(m.id) on \(photo.x)×\(photo.y) in \(w)×\(h) at \(Double(i) / 30)") }
+                    if m.group == .emphasis { #expect(Pose(x, at: 3.9).scale == Vec2(100, 100)) }
                 }
             }
         }

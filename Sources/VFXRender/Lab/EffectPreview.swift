@@ -42,7 +42,7 @@ public final class EffectPreview: @unchecked Sendable {
             if let def {
                 ctx.samples = (nil, nil)
                 for a in def.assets {
-                    if case .subject = a, self.picture == nil { ctx.samples?.subject = try SampleScene.picture(ctx, width: w, height: h, at: t, part: "person").tex.mtl }
+                    if case .subject = a, self.picture == nil { ctx.samples?.subject = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte").tex.mtl }
                     if case .media = a { ctx.samples?.media = try self.other(ctx, w, h, t).tex.mtl }
                 }
                 let v = def.values(over), fx = Effect(id: "preview", type: def.id)
@@ -106,7 +106,7 @@ public final class EffectPreview: @unchecked Sendable {
         }
         let all = try SampleScene.picture(ctx, width: w, height: h, at: t)
         guard cut else { return all }
-        let man = try SampleScene.picture(ctx, width: w, height: h, at: t, part: "person")
+        let man = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte")
         var out = all
         out.tex = ctx.pool.take(w, h)
         ctx.draw(engine.gpu.pipeline("fs_times"), into: out.tex.mtl) { e in

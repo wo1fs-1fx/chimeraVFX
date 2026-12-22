@@ -29,7 +29,7 @@ extension PaintEffects {
         animated: true,
         shader: PaintKit.flow + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(p.angle + 0.3 * (vnoise(fx.pos / fx.px / 260.0) - 0.5)), p.follow, negative(p.pencil, p.paper)); }
-        float4 edges(FX fx, P p) { return across(fx, p.weight * 0.9, negative(p.pencil, p.paper)); }
+        float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight * 0.9, negative(p.pencil, p.paper)); }
         struct Graphite {
           texture2d<float> field; float2 origin, uvPerPixel, was; float amount, sum;
           bool wants(float3 rnd) const thread { return true; }
@@ -93,7 +93,7 @@ extension PaintEffects {
         animated: true,
         shader: PaintKit.flow + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(p.angle + 0.5 * (vnoise(fx.pos / fx.px / 260.0) - 0.5)), p.follow, false); }
-        float4 edges(FX fx, P p) { return across(fx, p.weight * 0.8 + 0.8 * fx.px, false); }
+        float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight * 0.8 + 0.8 * fx.px, false); }
         // How much of each color a pigment swallows.
         static float3 pigment(float3 c, float3 rnd, float variety) {
           float3 lab = rgb2oklab(c);
@@ -163,7 +163,7 @@ extension PaintEffects {
         animated: true,
         shader: PaintKit.flow + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(-0.8 + 0.6 * (vnoise(fx.pos / fx.px / 300.0) - 0.5)), 0.75, negative(p.coal, p.paper)); }
-        float4 edges(FX fx, P p) { return across(fx, 4.0 * fx.px + p.size * 0.12, negative(p.coal, p.paper)); }
+        float4 edges(FX fx, P p) { return across(fx, fx.srcT, 4.0 * fx.px + p.size * 0.12, negative(p.coal, p.paper)); }
         struct Stick {
           texture2d<float> field; float2 origin, uvPerPixel, was; float amount, chalk, sum, white;
           bool wants(float3 rnd) const thread { return true; }
@@ -225,7 +225,7 @@ extension PaintEffects {
         animated: true,
         shader: PaintKit.flow + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(-0.75 + 0.5 * (vnoise(fx.pos / fx.px / 300.0) - 0.5)), 0.45, true); }
-        float4 edges(FX fx, P p) { return across(fx, p.weight * 0.8, true); }
+        float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight * 0.8, true); }
         // How much chalk goes where: on the lights, and on bright colors when there is colored chalk.
         static float lit(float light, float4 c, float color) { float3 v = plain(c); return c.a * pow(max(0.0, light + 0.55 * color * (max3(v.r, v.g, v.b) - min3(v.r, v.g, v.b)) - 0.2) / 0.8, 1.4); }
         struct Sides {

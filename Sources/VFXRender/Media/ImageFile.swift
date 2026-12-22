@@ -99,7 +99,9 @@ struct ImageFile: @unchecked Sendable {
         let scale = 10_000.0
         var stamps: [Int64] = [], t = 0.0
         for d in delays { stamps.append(Int64((t * scale).rounded())); t += d }
-        return FrameTable(stamps: stamps, scale: scale, starts: stamps.indices.map { Int32($0) }, edits: [.init(source: 0, length: t, start: 0)])
+        // Pictures build on the ones before, and ImageIO starts at the beginning whenever it doesn't go on where it was. Going back
+        // in groups makes that rare.
+        return FrameTable(stamps: stamps, scale: scale, starts: stride(from: 0, to: stamps.count, by: 16).map { Int32($0) }, edits: [.init(source: 0, length: t, start: 0)])
     }
 
     /// The animation as a moving picture, like a video.
@@ -113,7 +115,7 @@ struct ImageFile: @unchecked Sendable {
 private final class AnimationDecoder: Decoder, @unchecked Sendable {
     private let file: ImageFile
     init(_ footage: Footage, viewer: ID, file: ImageFile) { self.file = file; super.init(footage, viewer: viewer) }
-    override func feed(_ sample: Int, run: Int, jump: Bool) { arrived(sample, file.picture(at: sample), run: run) }
+    override func feed(_ job: Job) { arrived(job, file.picture(at: job.sample)) }
 }
 
 /// An image in use, decoded about as large as it is needed.

@@ -171,13 +171,17 @@ extension TrippyEffects {
           float2 z = times(power, float2(log(r), atan2(q.y, q.x))) - grow * fract(fall);
           // How large a frame around the middle has to be to reach a point: 1 on the picture's edge, rounder the softer the blend.
           float2 before = middle * float2(fx.aspect, 1.0), after = (1.0 - middle) * float2(fx.aspect, 1.0);
-          float round_ = smoothstep(0.0, 0.3, p.blend), soft = max(p.blend * (1.0 - p.size), 3.0 / fx.size.y);
-          float4 c = float4(0.0); float n = ceil(-z.x / grow.x) + 2.0;
-          for (int i = 0; i < 7 && c.a < 0.995; i++, n -= 1.0) {
-            float2 s = cexp(z + grow * n), e = max(s / after, -s / before); float side = max(e.x, e.y);
+          float round_ = smoothstep(0.0, 0.3, p.blend), soft = max(p.blend * (1.0 - p.size), 3.0 / fx.size.y), least = fx.margin ? 0.4 : 0.01;
+          // From the first copy that could reach this far to larger and larger ones, until nothing below can be seen.
+          float reach = length(max(before, after)); if (fx.margin) reach = min(reach, 60.0 * r / length(power));
+          float4 c = float4(0.0); float n = ceil((log(reach) - z.x) / grow.x);
+          for (int i = 0; i < 100 && c.a < 0.995; i++, n -= 1.0) {
+            float2 s = cexp(z + grow * n), e = max(s / after, -s / before); float side = max(e.x, e.y), shrink = length(power) * length(s) / r;
+            if (shrink < least) break;
+            if (side >= 1.0) continue;
             float m = mix(side, side * pow(pow(e.x / side, 2.6) + pow(e.y / side, 2.6), 1.0 / 2.6), round_);
             // A title has no frame: its copies float over each other, and the largest ones fade away.
-            float shrink = length(power) * length(s) / r, there = fx.margin ? smoothstep(0.4, 0.8, shrink) : smoothstep(1.0, 1.0 - soft, m);
+            float there = fx.margin ? smoothstep(0.4, 0.8, shrink) : smoothstep(1.0, 1.0 - soft, m);
             if (there > 0.0) c += far(fx, fx.uncentered(s, middle), shrink) * (1.0 - c.a) * there;
           }
           return c * shown;
