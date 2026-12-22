@@ -299,7 +299,7 @@ struct SavingTests {
         let m = try ModelBench.open("Newer"), id = m.project!.id, u = m.store.file(id)
         var j = try #require(JSON.parse(Data(contentsOf: u)).object)
         j["version"] = 99
-        let theirs = try JSON.object(j).data(pretty: true)
+        let theirs = JSON.object(j).data(pretty: true)
         try theirs.write(to: u)
         m.edit("Notes") { $0.notes = "mine" }
         #expect(m.saveNow() && m.toast?.bad == true)

@@ -32,7 +32,7 @@ public enum CustomEffects {
         let def = try read(j)
         if !isMine(def.id), let d = EffectRegistry.shared.all.first(where: { $0.id == def.id }) { throw CommandError("“\(d.id)” is the built-in effect \(d.name). Give yours another name.") }
         try check(def)
-        let time = try GPU.shared.trial(def), to = file(def.id), new = try j.data(pretty: true)
+        let time = try GPU.shared.trial(def), to = file(def.id), new = j.data(pretty: true)
         var before: URL?
         if let old = try? Data(contentsOf: to), old != new {
             let u = Files.aside("\(def.id) before", ".json", in: Places.projects.appendingPathComponent(".trash", isDirectory: true))
