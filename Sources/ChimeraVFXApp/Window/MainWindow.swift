@@ -32,7 +32,7 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
     init(_ model: AppModel) {
         self.model = model
         window = Window(contentRect: NSRect(x: 0, y: 0, width: 1512, height: 920), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        start = NSHostingView(rootView: StartView(model: model))
+        start = NSHostingView(rootView: StartView(model: model).tint(Theme.accent.ui))
         editor = EditorController(model)
         let t = SeeThrough(rootView: ToastView(model: model))
         t.sizingOptions = []
@@ -105,7 +105,7 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
     private func showSheet(_ on: Bool) {
         if on, sheet == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: ExportView(model: model)))
+            let w = NSWindow(contentViewController: NSHostingController(rootView: ExportView(model: model).tint(Theme.accent.ui)))
             w.styleMask = [.titled, .fullSizeContentView]
             w.appearance = window.appearance
             w.backgroundColor = Theme.panel
@@ -120,7 +120,7 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
     private func openSettings() {
         model.panels.showSettings = false
         if settings == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model).tint(Theme.accent.ui)))
             w.title = "Settings"
             w.styleMask = [.titled, .closable, .fullSizeContentView]
             w.titlebarAppearsTransparent = true
@@ -185,7 +185,7 @@ final class EditorController: NSSplitViewController {
             return i
         }
         func hosted<V: View>(_ v: V) -> NSView {
-            let h = NSHostingView(rootView: v)
+            let h = NSHostingView(rootView: v.tint(Theme.accent.ui))
             h.sizingOptions = []
             return h
         }

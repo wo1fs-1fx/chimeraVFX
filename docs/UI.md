@@ -8,7 +8,7 @@ Everything a person can do here, an agent can do through commands (`docs/AGENTS.
 
 ```
 Sources/ChimeraVFXApp/
-  Shared/     Theme (colors, fonts, clip tints), Controls (buttons, segments, chips, wells…), Dragging
+  Shared/     Theme (colors, fonts, clip tints), Controls (buttons, segments, chips, wells…), Fields (numbers, sliders, menus, switches), Dragging
   Model/      AppModel (project, selection, undo, saving) + Editing + Adding, States (timeline, viewer, panels), Player, Screen, PropRef, AppHost
   Window/     AppDelegate, MainWindow, MainMenu, Shortcuts, TopBar
   Timeline/  Graph/  Viewer/  Inspector/  Library/  Start/  Export/  Agents/  Studio/
@@ -35,7 +35,7 @@ Sources/ChimeraVFXApp/
 
 ## The look
 
-Graphite with a breath of violet; one light: purple. Read `Theme.swift` and `Controls.swift` and use them for everything. Never use system
+Graphite with a breath of violet; one light: purple. Read `Theme.swift`, `Controls.swift` and `Fields.swift` and use them for everything. Never use system
 blue, default push buttons, default sliders, default pop-up buttons, group boxes or list styles.
 
 - Purple means *selected, active, or the main action*. If everything glows, nothing does.
@@ -57,7 +57,7 @@ blue, default push buttons, default sliders, default pop-up buttons, group boxes
   says in words what it stuck to, and clicks softly in the trackpad (`NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)`).
   Holding ⌘ turns sticking off for the moment.
 - Shift constrains, Option copies or does the other thing, Escape gives up. A click never does anything that can't be undone.
-- Values can always be typed as well as dragged.
+- Values can always be typed as well as dragged (`NumberField` takes arithmetic: `1920/2`, `*2`, `50%`).
 
 ## Trying it
 

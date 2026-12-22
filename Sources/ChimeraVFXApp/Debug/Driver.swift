@@ -207,6 +207,17 @@ enum Driver {
             "tab": ("\t", 48), "home": ("\u{F729}", 115), "end": ("\u{F72B}", 119), "f9": ("\u{F70C}", 101),
         ]
         let (c, code) = special[name] ?? (name, 0xFFF)
+        // While text is typed, editing keys go through the input system, which only works in the active app: they are given to the text directly.
+        if let v = window.firstResponder as? NSTextView, f.intersection([.command, .control]).isEmpty {
+            let editing: [String: Selector] = [
+                "return": #selector(NSResponder.insertNewline(_:)), "tab": #selector(NSResponder.insertTab(_:)), "escape": #selector(NSResponder.cancelOperation(_:)), "delete": #selector(NSResponder.deleteBackward(_:)),
+                "left": #selector(NSResponder.moveLeft(_:)), "right": #selector(NSResponder.moveRight(_:)), "up": #selector(NSResponder.moveUp(_:)), "down": #selector(NSResponder.moveDown(_:)),
+                "home": #selector(NSResponder.moveToBeginningOfLine(_:)), "end": #selector(NSResponder.moveToEndOfLine(_:)), "space": #selector(NSResponder.insertText(_:)),
+            ]
+            if name == "space" { v.insertText(" ", replacementRange: v.selectedRange()); return }
+            if let cmd = editing[name] { if !(v.delegate?.textView?(v, doCommandBy: cmd) ?? false) { v.doCommand(by: cmd) }; return }
+            if name.count == 1 { v.insertText(f.contains(.shift) ? name.uppercased() : name, replacementRange: v.selectedRange()); return }
+        }
         for t in [NSEvent.EventType.keyDown, .keyUp] {
             guard let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code) else { continue }
             if t == .keyDown, !f.intersection([.command, .control]).isEmpty || code == 101, NSApp.mainMenu?.performKeyEquivalent(with: e) ?? false { return }
