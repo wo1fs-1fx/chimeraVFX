@@ -55,6 +55,7 @@ enum KeyEffects {
         // The person's own colors are spread outward the same way (2 and 3). At the edge every pixel is then a mix of two known colors.
         passes: [.run("screen", scale: 0.25), .blur(scale: 0.25) { _ in 48 }, .run("solid", scale: 0.25), .blur(scale: 0.25) { _ in 70 },
                  .run("cut"), .run("shrunk", times: rounds), .blur { $0["soften"] }, .run("finish")],
+        stage: .greenScreen,
         shader: tools + """
         static float hiOf(float3 c) { return max3(c.r, c.g, c.b); }
         static float3 channel(P p) { float3 k = p.key.rgb; return k.g >= max(k.r, k.b) ? float3(0, 1, 0) : (k.b >= k.r ? float3(0, 0, 1) : float3(1, 0, 0)); }

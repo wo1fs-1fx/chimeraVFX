@@ -78,6 +78,7 @@ enum ColorEffects {
         // Highlights and shadows change whole areas: the first four steps find them, following edges (a guided filter),
         // so the detail inside keeps its contrast.
         passes: [.run("measure", scale: 0.25), .blur(scale: 0.25) { _ in 90 }, .run("follow", scale: 0.25), .blur(scale: 0.25) { _ in 60 }, .run("adjust")],
+        showcase: ["exposure": 0.45, "temperature": 45, "contrast": 12, "shadows": 40, "vibrance": 40],
         shader: tools + """
         float4 measure(FX fx, P p) {
           float2 d = fx.texel(); float4 c = 0.25 * (fx.src(fx.uv + d) + fx.src(fx.uv - d) + fx.src(fx.uv + float2(d.x, -d.y)) + fx.src(fx.uv - float2(d.x, -d.y)));
@@ -133,6 +134,7 @@ enum ColorEffects {
             EffectPreset("Green Dream", ["shadows": "#0F6B4F", "shadowsAmount": 55, "highlights": "#E8F2A0", "highlightsAmount": 60, "gain": 1.08]),
             EffectPreset("Violet Hour", ["shadows": "#3B2BB8", "shadowsAmount": 60, "midtones": "#C86BFF", "midtonesAmount": 25, "highlights": "#FFC2B0", "highlightsAmount": 60]),
         ],
+        showcase: ["shadows": "#0B5C7A", "shadowsAmount": 90, "highlights": "#FF9A4A", "highlightsAmount": 80],
         shader: tools + """
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 v = plain(c) * p.gain;
@@ -164,6 +166,7 @@ enum ColorEffects {
                                         "blue": .curve([Vec2(0, 0.12), Vec2(0.5, 0.48), Vec2(1, 0.86)])]),
             EffectPreset("Turned Over", ["all": .curve([Vec2(0, 0.05), Vec2(0.45, 0.95), Vec2(0.7, 0.35), Vec2(1, 1)])]),
         ],
+        showcase: ["all": .curve([Vec2(0, 0), Vec2(0.25, 0.12), Vec2(0.7, 0.9), Vec2(1, 1)])],
         shader: tools + """
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 v = clamp(plain(c), 0.0, 1.0);
@@ -191,6 +194,7 @@ enum ColorEffects {
             EffectPreset("Faded", ["darkest": 14, "brightest": 93]),
             EffectPreset("Hard", ["black": 22, "white": 76]),
         ],
+        showcase: ["middle": 1.7, "black": 4, "white": 82],
         shader: """
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 v = plain(c);
@@ -215,6 +219,7 @@ enum ColorEffects {
             EffectPreset("Vivid", ["saturation": 55]), EffectPreset("Opposite", ["hue": 180]), EffectPreset("Pale", ["saturation": -55, "brightness": 12]),
             EffectPreset("All Blue", ["colorize": true, "color": "#3E7BFF"]), EffectPreset("Third Turn", ["hue": 120, "saturation": 20]),
         ],
+        showcase: ["hue": 130, "saturation": 25],
         shader: tools + """
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 lab = rgb2oklab(clamp(plain(c), 0.0, 1.0));
@@ -343,6 +348,7 @@ enum ColorEffects {
             EffectPreset("Cleaner Colors", ["redFromRed": 130, "redFromGreen": -20, "redFromBlue": -10,
                                             "greenFromRed": -10, "greenFromGreen": 125, "greenFromBlue": -15, "blueFromRed": -5, "blueFromGreen": -25, "blueFromBlue": 130]),
         ],
+        showcase: ["redFromRed": 0, "redFromBlue": 100, "blueFromRed": 100, "blueFromBlue": 0],
         shader: tools + """
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 v = plain(c);
