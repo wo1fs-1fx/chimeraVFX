@@ -744,15 +744,30 @@ public struct Project: Codable, Hashable, Sendable, Identifiable {
 
     /// A new short id: clips c1, c2…, effects e3…, media m4… One counter, so no two things share a number.
     public mutating func newID(_ prefix: String) -> ID {
-        counter += 1
-        while isUsed("\(prefix)\(counter)") { counter += 1 }
-        return "\(prefix)\(counter)"
+        while true {
+            counter += 1
+            let id = "\(prefix)\(counter)"
+            if !hasID(where: { $0 == id }) { return id }
+        }
     }
 
-    private func isUsed(_ id: ID) -> Bool {
-        media.contains { $0.id == id } || comps.contains { c in
+    /// Many new ids at once. The project is looked through only once for them.
+    public mutating func newIDs(_ prefix: String, _ n: Int) -> [ID] {
+        guard n > 1 else { return n == 1 ? [newID(prefix)] : [] }
+        var used: Set<ID> = []
+        _ = hasID { used.insert($0); return false }
+        return (0..<n).map { _ in
+            repeat { counter += 1 } while used.contains("\(prefix)\(counter)")
+            return "\(prefix)\(counter)"
+        }
+    }
+
+    private func hasID(where isIt: (ID) -> Bool) -> Bool {
+        media.contains { isIt($0.id) } || comps.contains { c in
             // (Also the file or composition of a clip that is missing: a new one with that id would play in it.)
-            c.id == id || c.markers.contains { $0.id == id } || c.clips.contains { k in k.id == id || k.link == id || k.media == id || k.comp == id || k.effects.contains { $0.id == id } || k.masks.contains { $0.id == id } }
+            isIt(c.id) || c.markers.contains { isIt($0.id) } || c.clips.contains { k in
+                isIt(k.id) || k.link.map(isIt) ?? false || k.media.map(isIt) ?? false || k.comp.map(isIt) ?? false || k.effects.contains { isIt($0.id) } || k.masks.contains { isIt($0.id) }
+            }
         }
     }
 
