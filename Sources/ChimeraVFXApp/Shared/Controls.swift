@@ -75,8 +75,9 @@ struct TextButton: View {
             .overlay(RoundedRectangle(cornerRadius: r).strokeBorder((main ? NSColor.clear : (over ? Theme.edgeHover : Theme.edge)).ui, lineWidth: 1))
             .contentShape(Rectangle())
         }
+        // (SwiftUI dims a button that can't be pressed by itself.)
         .buttonStyle(.plain)
-        .opacity(enabled ? 1 : (style == .accent ? 0.7 : 0.4))
+        .opacity(enabled || style != .accent ? 1 : 0.7)
         .onHover { over = $0 }
     }
 
