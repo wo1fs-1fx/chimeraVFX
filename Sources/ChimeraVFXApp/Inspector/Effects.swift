@@ -54,6 +54,7 @@ struct Tick: View {
     var help = ""
     let change: (Bool) -> Void
     @State private var over = false
+    @Environment(\.controlName) private var name
     var body: some View {
         Button { change(!on) } label: {
             RoundedRectangle(cornerRadius: 4).fill((on ? Theme.accentDeep : Theme.well).ui)
@@ -62,7 +63,7 @@ struct Tick: View {
                 .frame(width: 13, height: 13).frame(width: 19, height: 22).contentShape(Rectangle())
         }
         .ownButton().onHover { over = $0 }.help(help)
-        .accessibilityAddTraits(.isToggle).accessibilityLabel(help).accessibilityValue(on ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle).accessibilityLabel(name.isEmpty ? help : name).accessibilityValue(on ? "On" : "Off")
     }
 }
 
@@ -74,69 +75,91 @@ struct CompareButton: View {
     /// Goes back by itself, also when the press is broken off (another app comes to the front).
     @GestureState private var down = false
     @State private var over = false
+    /// Who can't hold it switches it.
+    @State private var kept = false
     var body: some View {
         Image(systemName: symbol).font(.system(size: 10.5, weight: .medium)).foregroundStyle((down ? Theme.accentBright : (over ? Theme.text : Theme.text3)).ui)
             .frame(width: 20, height: 20).background(RoundedRectangle(cornerRadius: 6).fill((down ? Theme.wash : (over ? Theme.hover.faded(0.7) : .clear)).ui)).contentShape(Rectangle())
             .onHover { over = $0 }
             .gesture(DragGesture(minimumDistance: 0).updating($down) { _, d, _ in d = true })
             .onChange(of: down) { hold(down) }
-            .onDisappear { if down { hold(false) } }
-            .help(help).accessibilityLabel(help)
+            .onDisappear { if down || kept { hold(false) } }
+            .help(help).accessibilityElement().accessibilityLabel(help).accessibilityAddTraits(.isToggle).accessibilityValue(kept ? "On" : "Off").accessibilityAction { kept.toggle(); hold(kept) }
     }
 }
 
-/// The top of an effect's card. It can be dragged to another place among the effects.
+/// The top of an effect's card.
 struct EffectHead: View {
     let desk: Desk
     let columns: Columns
     let id: ID
+    var body: some View {
+        if let k = desk.clip, let i = k.effects.firstIndex(where: { $0.id == id }) {
+            let e = k.effects[i], limit = e.mask.map { m in k.mask(m).map { "Only inside the mask “\($0.name)”. Click to select it" } ?? "Its mask is gone" }
+            HeadBody(desk: desk, columns: columns, effect: e, place: i, limit: limit, open: !desk.folded.contains(id)).equatable()
+        }
+    }
+}
+
+/// It can be dragged to another place among the effects. A value that changes in another card leaves it alone.
+struct HeadBody: View, Equatable {
+    let desk: Desk
+    let columns: Columns
+    let effect: Effect
+    let place: Int
+    /// What is said about the mask it is limited to.
+    let limit: String?
+    let open: Bool
     @State private var over = false
     /// Goes back by itself when the press ends, whatever ended it.
     @GestureState private var held = false
+    private var id: ID { effect.id }
+
+    nonisolated static func == (a: HeadBody, b: HeadBody) -> Bool { a.effect == b.effect && a.place == b.place && a.limit == b.limit && a.open == b.open && a.columns == b.columns }
 
     var body: some View {
-        if let k = desk.clip, let i = k.effects.firstIndex(where: { $0.id == id }) {
-            let e = k.effects[i], d = EffectRegistry.shared[e.type], open = !desk.folded.contains(id)
-            line(k, e, d, open)
-                .frame(width: columns.width, height: 30)
-                .background { CardPiece(place: open ? .top : .whole, on: desk.model.effect == id) }
-                .contentShape(Rectangle())
-                .onHover { over = $0 }
-                .overlay(alignment: .top) { if desk.landing == .effect(i) { DropLine().offset(y: -3.5) } }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(PanelRoot.space)) } action: { desk.heads[id] = $0 }
-                .onDisappear { desk.heads[id] = nil }
-                .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .named(PanelRoot.space)).updating($held) { _, h, _ in h = true }.onChanged { drag($0.location) }.onEnded { _ in drop(k) })
-                .onChange(of: held) { if held { lift() } else { letGo() } }
-                .simultaneousGesture(TapGesture().onEnded { desk.pick(effect: id) })
-                .contextMenu { MenuItems(items: desk.menu(e, d, k)) }
-                .padding(.bottom, open ? 0 : 5)
-        }
+        let d = EffectRegistry.shared[effect.type]
+        line(effect, d)
+            .accessibilityElement(children: .contain).accessibilityLabel(d?.name ?? effect.type)
+            .frame(width: columns.width, height: 30)
+            .background { CardPiece(place: open ? .top : .whole, on: desk.model.effect == id) }
+            .contentShape(Rectangle())
+            .onHover { over = $0 }
+            .overlay(alignment: .top) { if desk.landing == .effect(place) { DropLine().offset(y: -3.5) } }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(PanelRoot.space)) } action: { desk.heads[id] = $0 }
+            .onDisappear { desk.heads[id] = nil }
+            .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .named(PanelRoot.space)).updating($held) { _, h, _ in h = true }.onChanged { drag($0.location) }.onEnded { _ in drop() })
+            .onChange(of: held) { if held { lift() } else { letGo() } }
+            .simultaneousGesture(TapGesture().onEnded { desk.pick(effect: id) })
+            .contextMenu { MenuItems { desk.menu(effect: id) } }
+            .padding(.bottom, open ? 0 : 5)
     }
 
-    private func line(_ k: Clip, _ e: Effect, _ d: EffectDef?, _ open: Bool) -> some View {
+    private func line(_ e: Effect, _ d: EffectDef?) -> some View {
         HStack(spacing: 0) {
             Button {
-                let all = Held.keys.contains(.option), ids = all ? Set(k.effects.map(\.id)) : [id]
+                let all = Held.keys.contains(.option), ids = all ? Set((desk.clip?.effects ?? []).map(\.id)) : [id]
                 withAnimation(.easeOut(duration: 0.14)) { if open { desk.folded.formUnion(ids) } else { desk.folded.subtract(ids) } }
             } label: {
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).rotationEffect(.degrees(open ? 90 : 0))
                     .frame(width: 17, height: 24).contentShape(Rectangle())
             }
-            .ownButton().padding(.leading, 7).help("\(open ? "Fold" : "Open"). ⌥-click for all effects").accessibilityLabel(open ? "Fold" : "Open")
+            .ownButton().padding(.leading, 7).help("\(open ? "Fold" : "Open"). ⌥-click for all effects").accessibilityLabel("\(open ? "Fold" : "Open") \(d?.name ?? e.type)")
             Tick(on: e.enabled, help: e.enabled ? "Switch it off" : "Switch it on") { on in desk.model.editEffects(id, on ? "Switch On Effect" : "Switch Off Effect") { $0.enabled = on } }
+                .environment(\.controlName, d?.name ?? e.type)
             Text(d?.name ?? e.type).font(Theme.font(12, 600).ui).foregroundStyle((d == nil ? Theme.warn : (e.enabled ? Theme.text : Theme.text3)).ui).lineLimit(1).padding(.leading, 5).layoutPriority(1)
                 .help(d?.about ?? "This version doesn’t know this effect")
             if let p = d.flatMap({ desk.preset(of: e, $0) }) { Text(p).font(Theme.font(11, 480).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).padding(.leading, 6) }
             Spacer(minLength: 4)
-            if let m = e.mask {
-                IconButton("circle.dashed.inset.filled", k.mask(m).map { "Only inside the mask “\($0.name)”. Click to select it" } ?? "Its mask is gone", size: 20, glyph: 10.5, tint: Theme.rose) { desk.pick(mask: m); desk.fold(Part.masks.rawValue, true) }
+            if let m = e.mask, let limit {
+                IconButton("circle.dashed.inset.filled", limit, size: 20, glyph: 10.5, tint: Theme.rose) { desk.pick(mask: m); desk.fold(Part.masks.rawValue, true) }
             }
             if d != nil {
                 CompareButton(symbol: "circle.lefthalf.filled", help: "Hold to \(d?.kind == .audio ? "hear" : "see") the clip without it") { down in desk.model.viewer.bypass = down ? id : nil; desk.model.player.refresh() }
                 // Looks are chosen in the card itself.
-                if e.type != ChimeraFX.effect { MenuButton("swatchpalette", "Presets", size: 20, glyph: 10.5, tint: Theme.text3, left: { desk.model.player.tryOut(nil) }) { desk.presets(e, k) } }
+                if e.type != ChimeraFX.effect { MenuButton("swatchpalette", "Presets", size: 20, glyph: 10.5, tint: Theme.text3, left: { desk.model.player.tryOut(nil) }) { desk.presets(effect: id) } }
             }
-            MenuButton("ellipsis", "More", size: 20, glyph: 11, tint: Theme.text3) { desk.menu(e, d, k) }
+            MenuButton("ellipsis", "More", size: 20, glyph: 11, tint: Theme.text3) { desk.menu(effect: id) }
         }
         .padding(.trailing, 10)
     }
@@ -158,8 +181,8 @@ struct EffectHead: View {
         desk.landing = .effect(n)
         if was != desk.landing { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
     }
-    private func drop(_ k: Clip) {
-        guard desk.lifted == id, case .effect(let n)? = desk.landing, let i = k.effects.firstIndex(where: { $0.id == id }), n != i, n != i + 1 else { return }
+    private func drop() {
+        guard let k = desk.clip, desk.lifted == id, case .effect(let n)? = desk.landing, let i = k.effects.firstIndex(where: { $0.id == id }), n != i, n != i + 1 else { return }
         desk.model.moveEffect(id, on: k.id, to: n)
     }
 }
@@ -330,8 +353,8 @@ extension Desk {
         return (d.presets + OwnPresets.of(d.id)).first(where: same)?.name
     }
 
-    func presets(_ e: Effect, _ k: Clip) -> [Menus.Item] {
-        guard let d = EffectRegistry.shared[e.type] else { return [] }
+    func presets(effect id: ID) -> [Menus.Item] {
+        guard let k = clip, let e = k.effect(id), let d = EffectRegistry.shared[e.type] else { return [] }
         let now = preset(of: e, d), own = OwnPresets.of(d.id)
         func item(_ p: EffectPreset) -> Menus.Item {
             var i = Menus.Item.act(p.name, on: p.name == now) { self.model.applyPreset(p, to: e.id, on: k.id) }
@@ -361,8 +384,9 @@ extension Desk {
 
     // MARK: The menu of a card
 
-    func menu(_ e: Effect, _ d: EffectDef?, _ k: Clip) -> [Menus.Item] {
-        let i = k.effects.firstIndex { $0.id == e.id } ?? 0, last = k.effects.count - 1, m = model
+    func menu(effect id: ID) -> [Menus.Item] {
+        guard let k = clip, let i = k.effects.firstIndex(where: { $0.id == id }) else { return [] }
+        let e = k.effects[i], d = EffectRegistry.shared[e.type], last = k.effects.count - 1, m = model
         var out: [Menus.Item] = []
         if let d {
             var limits: [Menus.Item] = [.act("The Whole Picture", on: e.mask == nil) { m.limit(e.id, to: nil) }]

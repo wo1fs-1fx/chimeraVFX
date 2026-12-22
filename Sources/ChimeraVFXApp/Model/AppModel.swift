@@ -285,9 +285,9 @@ final class AppModel {
         guard let before = project else { return nil }
         var p = before
         let r = try change(&p)
-        guard !p.same(as: before) else { return r }
-        // Boxes, lines and sizes of ready-made titles follow their words.
+        // Boxes, lines and sizes of ready-made titles follow their words. (That can also put back what was just typed.)
         TitleUse.follow(from: before, to: &p)
+        guard !p.same(as: before) else { return r }
         if g == nil || g != gesture {
             breakGesture()
             let ahead = undone

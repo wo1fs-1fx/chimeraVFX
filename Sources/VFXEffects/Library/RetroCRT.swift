@@ -6,7 +6,7 @@ extension RetroEffects {
     static let crt = EffectDef(
         "crt", "CRT Screen", .retro,
         about: "Shows the picture on an old tube screen, with glowing scan lines, a phosphor mask and curved glass.",
-        tags: ["tv", "television", "monitor", "scanlines", "arcade", "phosphor", "tube", "retro", "80s", "90s", "game", "curved", "old tv", "lines", "scan lines", "computer monitor", "video game"],
+        tags: ["tv", "television", "monitor", "scanlines", "arcade", "phosphor", "tube", "retro", "80s", "90s", "game", "curved", "old tv", "lines", "scan lines", "computer monitor", "video game", "retro tv", "1980s"],
         params: [
             .percent("scanlines", "Scan Lines", 70, 0...100, "How dark it gets between the lines the beam draws"),
             .integer("lines", "Line Count", 240, 40...1080, "240 is a television or an arcade game, 480 and more a monitor, 80 a close-up"),

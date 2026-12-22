@@ -54,6 +54,7 @@ struct TextMotion {
     var isResting: Bool { reveal >= 1 && conceal <= 0 }
     /// Everything has left again.
     var isGone: Bool { conceal >= 1 }
+    var leaves: Bool { conceal > 0 }
 
     /// How far the piece with this turn is. All pieces take equally long and start at even distances; `overlap` says how much of the time they share.
     func state(turn: Int, last: Int) -> State {

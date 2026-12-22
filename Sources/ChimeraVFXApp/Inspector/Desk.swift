@@ -58,20 +58,26 @@ final class Desk {
     // MARK: The clip that shows
 
     /// Worked out once for each change, because every line asks for it.
-    @ObservationIgnored private var cached: (revision: Int, comp: ID?, lead: ID?, selection: Set<ID>, transition: TransitionRef?, clip: Clip?, others: [Clip])?
+    @ObservationIgnored private var cached: (revision: Int, trail: ID?, lead: ID?, selection: Set<ID>, transition: TransitionRef?, clip: Clip?, others: [Clip], comp: Comp)?
 
-    private func look() -> (clip: Clip?, others: [Clip]) {
+    private func look() -> (clip: Clip?, others: [Clip], comp: Comp) {
+        // Hidden, the panel stays as it was: nothing in it is worked out, and it is where it was when it comes back.
+        if let k = cached, !shows { return (k.clip, k.others, k.comp) }
         let r = model.revision, c = model.trail.last, l = model.lead, s = model.selection, t = model.transition
-        if let k = cached, k.revision == r, k.comp == c, k.lead == l, k.selection == s, k.transition == t { return (k.clip, k.others) }
-        let clip = model.clip ?? model.comp.clip(t?.clip), others = s.count > 1 ? model.clips.filter { $0.id != clip?.id } : []
-        cached = (r, c, l, s, t, clip, others)
-        return (clip, others)
+        if let k = cached, k.revision == r, k.trail == c, k.lead == l, k.selection == s, k.transition == t { return (k.clip, k.others, k.comp) }
+        let comp = model.comp, clip = model.clip ?? comp.clip(t?.clip), others = s.count > 1 ? model.clips.filter { $0.id != clip?.id } : []
+        cached = (r, c, l, s, t, clip, others, comp)
+        return (clip, others, comp)
     }
+    /// False while the panel is hidden, or only the picture shows.
+    var shows: Bool { model.panels.showInspector && !model.viewer.fullScreen }
     /// The transition whose settings show: no clip is selected then.
     var transition: TransitionRef? { model.selection.isEmpty ? model.transition : nil }
     var clip: Clip? { look().clip }
     /// The other selected clips: changes go to them too.
     var others: [Clip] { look().others }
+    /// The composition they are in.
+    var comp: Comp { look().comp }
 
     // MARK: Folding
 
@@ -245,7 +251,7 @@ struct Reading: Equatable {
 }
 
 extension Desk {
-    func isLocked(_ k: Clip) -> Bool { model.isLocked(k) }
+    func isLocked(_ k: Clip) -> Bool { k.locked || comp.lane(k.lane).locked }
     func spec(_ id: String, _ owner: PropRef.Owner) -> ParamSpec? { clip.flatMap { $0.spec(PropRef($0.id, id, owner)) } }
 
     /// Shows a value in the viewer without setting it; nil takes it away.
@@ -261,7 +267,7 @@ extension Desk {
 
     /// Reads a setting at the playhead.
     func read(_ owner: PropRef.Owner, _ s: ParamSpec) -> Reading? {
-        let (clip, others) = look()
+        let (clip, others, _) = look()
         guard let k = clip else { return nil }
         let ref = PropRef(k.id, s.id, owner)
         var r = Reading(ref: ref, value: s.def, mark: s.animatable ? .still : .fixed)
@@ -269,7 +275,7 @@ extension Desk {
         if let p = k.stored(ref) {
             r.changed = true
             if p.isAnimated {
-                let t = model.localTime(k)
+                let t = shows ? model.localTime(k) : 0
                 r.value = model.evaluator.value(p, s, clip: k, at: t, key: k.key(ref))
                 r.code = p.expression
                 r.problem = p.expression == nil ? nil : model.evaluator.errors[k.key(ref)]

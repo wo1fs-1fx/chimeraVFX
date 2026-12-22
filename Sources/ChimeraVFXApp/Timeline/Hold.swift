@@ -89,15 +89,26 @@ struct Snapper {
     private let targets: [SnapTarget]
     init(_ t: [SnapTarget]) { targets = t.sorted { $0.t < $1.t } }
 
-    /// The nearest target within `tolerance` seconds of any of the edges.
+    /// The nearest target within `tolerance` seconds of any of the edges. Beats and keyframes that lie closer together than one can aim are left
+    /// out: one of them would always be nearer than the cut beside them.
     func snap(_ edges: [Double], _ tolerance: Double) -> (shift: Double, target: SnapTarget)? {
         var near: [SnapTarget] = []
         for e in edges {
             var lo = 0, hi = targets.count
             while lo < hi { let m = (lo + hi) / 2; if targets[m].t < e - tolerance { lo = m + 1 } else { hi = m } }
-            while lo < targets.count, targets[lo].t <= e + tolerance { near.append(targets[lo]); lo += 1 }
+            let first = lo
+            while lo < targets.count, targets[lo].t <= e + tolerance { lo += 1 }
+            let here = targets[first..<lo], dense = [.beat, .keyframe].filter { kind in Snapper.isDense(here.lazy.filter { $0.kind == kind }) }
+            near += dense.isEmpty ? Array(here) : here.filter { !dense.contains($0.kind) }
         }
         return Timeline.snap(edges, to: near, tolerance: tolerance)
+    }
+
+    /// More than three moments within reach.
+    static func isDense(_ all: some Sequence<SnapTarget>) -> Bool {
+        var n = 0, last = -Double.infinity
+        for t in all where t.t - last > 1e-3 { n += 1; last = t.t; if n > 3 { return true } }
+        return false
     }
 }
 

@@ -23,6 +23,7 @@ struct DetailStrip: View {
             }
             .frame(height: 24)
             Text(about).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).lineLimit(card.isFile ? 1...2 : 2...3).padding(.top, 4).help(told?.card == card ? told?.detail ?? about : about)
+            Waiting(state: state, item: state.item(card))
             extras(files).frame(height: 22).padding(.top, 7)
         }
         .padding(.top, 9).padding(.bottom, 10)
@@ -60,7 +61,7 @@ struct DetailStrip: View {
         case .media(let id):
             if let word = state.busy[id] {
                 HStack(spacing: 7) { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14); Text(word + "…").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui) }
-            } else if state.missing.contains(id) { TextButton("Locate…", style: .accent, height: 22) { state.model.locate(id, state) } } else { ways }
+            } else if state.missing.contains(id) { TextButton("Locate…", style: .accent, height: 22) { state.takeKeys(); state.model.locate(id, state) } } else { ways }
         case .motion(let id): if let m = PresetRegistry.shared.motion(id) { pace(m) }
         case .title(let id): if let t = PresetRegistry.shared.title(id) { note("\(t.fields.count == 1 ? "One line" : "\(t.fields.count) lines") to type: \(t.fields.map(\.name).joined(separator: ", ")) · \(Calc.text(t.duration)) s") }
         case .stack(let id): if let s = PresetRegistry.shared.stack(id) { note(s.effects.compactMap { EffectRegistry.shared[$0.type]?.name }.joined(separator: " · ")) }
@@ -109,6 +110,27 @@ struct DetailStrip: View {
             Text("Strength").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui).padding(.leading, 6)
             NumberField(p.amount * 100, range: 0...400, step: 1, unit: "%", digits: 0, width: 60) { v, _ in state.paces[m.id] = .init(duration: p.duration, amount: v / 100) }
             if state.paces[m.id] != nil { IconButton("arrow.counterclockwise", "Back to the Defaults", size: 21, glyph: 10) { state.paces[m.id] = nil } }
+        }
+    }
+}
+
+/// An effect that follows beats or sound does nothing without any, and looks broken. This says so before it's used, and marks the beats where
+/// there is music.
+private struct Waiting: View {
+    let state: LibraryState
+    let item: LibraryItem
+
+    var body: some View {
+        let lacks = state.lacks(item)
+        if !lacks.isEmpty {
+            HStack(spacing: 7) {
+                Image(systemName: lacks.contains(.beats) ? "metronome" : "waveform").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.warn.ui)
+                Text(EffectNeed.tell(lacks)).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).frame(maxWidth: .infinity, alignment: .leading)
+                if lacks.contains(.beats), let song = state.music {
+                    if state.busy[song] == nil { TextButton("Find Beats", height: 21) { state.takeKeys(); state.model.findBeats(song, state) }.help("Listens to the music on the timeline and marks its beats") } else { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 40, height: 21) }
+                }
+            }
+            .padding(.top, 7)
         }
     }
 }

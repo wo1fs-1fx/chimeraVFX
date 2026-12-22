@@ -10,7 +10,8 @@ enum Ink {
 
     // MARK: Words
 
-    struct Line { let text: CTLine; let width: CGFloat }
+    /// `up` and `down` from the baseline.
+    struct Line { let text: CTLine; let width: CGFloat; let up: CGFloat; let down: CGFloat }
     private struct LineKey: Hashable { let text: String; let font: NSFont; let color: NSColor }
     private static var lines: [LineKey: Line] = [:]
 
@@ -18,7 +19,8 @@ enum Ink {
         let key = LineKey(text: s, font: font, color: color)
         if let l = lines[key] { return l }
         let t = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: color]))
-        let l = Line(text: t, width: CGFloat(CTLineGetTypographicBounds(t, nil, nil, nil)).rounded(.up))
+        var up: CGFloat = 0, down: CGFloat = 0
+        let l = Line(text: t, width: CGFloat(CTLineGetTypographicBounds(t, &up, &down, nil)).rounded(.up), up: up, down: down)
         // Zooming and playing make many short-lived ones.
         if lines.count > 4000 { lines = [:] }
         lines[key] = l
@@ -35,12 +37,12 @@ enum Ink {
             return
         }
         c.saveGState()
-        c.clip(to: CGRect(x: p.x, y: p.y - 20, width: width, height: 40))
+        c.clip(to: CGRect(x: p.x, y: p.y - l.up - 2, width: width, height: l.up + l.down + 4))
         c.textPosition = p
         CTLineDraw(l.text, c)
         if let ground, let end = fade(ground) {
-            let w = min(16, width)
-            c.draw(end, in: CGRect(x: p.x + width - w, y: p.y - 11, width: w, height: 15))
+            let w = min(max(16, l.up), width)
+            c.draw(end, in: CGRect(x: p.x + width - w, y: p.y - l.up, width: w, height: l.up + l.down))
         }
         c.restoreGState()
     }

@@ -22,6 +22,8 @@ struct ClipPainter {
         static let selected = Look(rawValue: 1), lead = Look(rawValue: 2), off = Look(rawValue: 4), silent = Look(rawValue: 8), hovered = Look(rawValue: 16), held = Look(rawValue: 32), open = Look(rawValue: 64)
     }
 
+    /// Narrower than this a clip shows neither pictures nor its volume line, and that can't be grabbed.
+    static let slit: CGFloat = 20
     static let nameFont = Theme.font(10.5, 560)
     private static let badgeFont = Theme.font(9, 640)
     static let brightest = Theme.hex(0xF1E8FF)
@@ -47,12 +49,7 @@ struct ClipPainter {
 
     /// `grid` is where the first picture of a filmstrip starts, when that isn't the clip's edge (while it is being trimmed).
     func block(_ b: Block, _ r: CGRect, _ look: Look, grid: CGFloat? = nil) {
-        guard r.width >= 3 else {
-            // Too thin for a shape: a line in its color.
-            c.setFillColor((look.contains(.selected) ? Theme.accentBright : b.tint.edge).cgColor)
-            c.fill(CGRect(x: r.minX, y: r.minY, width: max(1 / Ink.scale, r.width), height: r.height))
-            return
-        }
+        guard r.width >= 3 else { sliver(b, r, look); return }
         let round = min(5, r.width / 2)
         let shape = CGPath(roundedRect: r, cornerWidth: round, cornerHeight: round, transform: nil)
         let inner = ClipPainter.content(r, size)
@@ -78,6 +75,23 @@ struct ClipPainter {
         }
         c.restoreGState()
         outline(r, round, b.tint, look)
+    }
+
+    /// Too narrow for a shape: the same two tones without one. Hundreds side by side look like one long, calm clip.
+    private func sliver(_ b: Block, _ r: CGRect, _ look: Look) {
+        let r = CGRect(x: r.minX, y: r.minY, width: max(1 / Ink.scale, r.width), height: r.height)
+        guard !look.contains(.selected) else {
+            c.setFillColor(Theme.accentBright.cgColor)
+            c.fill(r)
+            return
+        }
+        let bar = size == .small ? r.height : size.bar, tones = b.narrow
+        if look.contains(.off) { c.setAlpha(0.45) }
+        c.setFillColor(tones.bar)
+        c.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: bar))
+        c.setFillColor(tones.body)
+        c.fill(CGRect(x: r.minX, y: r.minY + bar, width: r.width, height: r.height - bar))
+        if look.contains(.off) { c.setAlpha(1) }
     }
 
     private func outline(_ r: CGRect, _ round: CGFloat, _ tint: Theme.Tint, _ look: Look) {
@@ -145,7 +159,9 @@ struct ClipPainter {
             }
             right = g.x - 6
         }
-        Ink.draw(Ink.line(b.name, ClipPainter.nameFont, ink), at: CGPoint(x: x, y: Ink.snap(mid + 3.6)), width: right - x, ground: b.tint.bar, in: c)
+        // A single letter, cut off, says nothing.
+        let name = Ink.line(b.name, ClipPainter.nameFont, ink)
+        if right - x >= min(name.width, 22) { Ink.draw(name, at: CGPoint(x: x, y: Ink.snap(mid + 3.6)), width: right - x, ground: b.tint.bar, in: c) }
     }
 
     /// Where the keyframes of a clip are, while its rows are closed.
@@ -259,7 +275,7 @@ struct ClipPainter {
     /// Pictures side by side. `picture` gets a moment of the clip, and how many seconds lie between two of them.
     private func film(_ b: Block, _ r: CGRect, grid: CGFloat, wide: Double, _ picture: (Double, Double) -> CGImage?) {
         let w = max(12, Ink.snap(r.height * CGFloat(wide.clamped(0.5, 2.4)))), from = max(r.minX, dirty.minX), to = min(r.maxX, dirty.maxX)
-        guard to > from else { return }
+        guard to > from, r.width >= ClipPainter.slit else { return }
         // Seconds of the clip at the grid's start: not 0 while its start is being trimmed.
         let zero = Double(grid - r.minX) / per
         var n = ((from - grid) / w).rounded(.down)
@@ -286,6 +302,7 @@ struct ClipPainter {
         let f = Fonts.font(text("font"), size: Double(high), weight: number("weight"), width: number("width"), italic: k.prop("italic").value.bool) as NSFont
         let l = Ink.line(String(s.prefix(200)), f, b.tint.ink.withAlphaComponent(0.92))
         let x = max(r.minX, min(view.minX, r.maxX - 40)) + 7
+        guard r.maxX - x - 3 >= min(l.width, high * 1.3) else { return }
         // Centered between the name and the keyframes at the bottom.
         let y = r.midY + f.capHeight / 2 - (b.hasKeys ? 2 : 0.5)
         Ink.draw(l, at: CGPoint(x: x, y: Ink.snap(y)), width: r.maxX - x - 3, ground: b.tint.body, in: c)
@@ -372,7 +389,7 @@ struct ClipPainter {
             c.addPath(line)
             c.strokePath()
         }
-        guard r.width > 14, r.height > 14 else { return }
+        guard r.width >= ClipPainter.slit, r.height > 14 else { return }
         let q = k.prop("volume"), from = max(r.minX, dirty.minX - 2), to = min(r.maxX, dirty.maxX + 2)
         guard to > from else { return }
         c.setStrokeColor((active ? ClipPainter.brightest : ink).withAlphaComponent(active ? 0.95 : 0.55).cgColor)

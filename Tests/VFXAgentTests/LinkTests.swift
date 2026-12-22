@@ -118,16 +118,17 @@ import VFXCore
 
     @Test func titlesStayWhole() throws {
         let b = try film()
+        // Times are those of the whole title, whichever part is named: an outline shows only those.
         b.ok(["op": "move", "clip": "u", "to": 1.5])
-        #expect(try b.clip("t").start == 1 && b.clip("u").start == 1.5)
+        #expect(try b.clip("t").start == 1.5 && b.clip("u").start == 2)
         b.ok(["op": "set", "clip": "t", "set": ["duration": 3]])
-        #expect(try b.clip("t").end == 4 && b.clip("u").end == 4)
+        #expect(try b.clip("t").end == 4.5 && b.clip("u").end == 4.5)
         let r = b.ok(["op": "duplicate", "clip": "t", "to": 8]), c = try b.comp, copy = try #require(c.clip(r.clip)), other = try #require(c.clips.first { $0.link == copy.link && $0.id != copy.id })
-        #expect(r.clips.count == 1 && copy.start == 8 && other.start == 8.5 && copy.link != "l2" && other.kind == .shape && other.lane > copy.lane)
+        #expect(r.clips.count == 2 && copy.start == 8 && other.start == 8.5 && copy.link != "l2" && other.kind == .shape && other.lane > copy.lane)
         // A part that is locked stays, whatever happens to the rest.
         b.ok(["op": "set", "clip": "u", "set": ["locked": true]])
-        b.ok(["op": "move", "clip": "t", "to": 0])
-        #expect(try b.clip("t").start == 0 && b.clip("u").start == 1.5)
+        #expect(b.ok(["op": "move", "clip": "t", "to": 0]).warnings.contains { $0.contains("u “Clip u” is locked") })
+        #expect(try b.clip("t").start == 0 && b.clip("u").start == 2)
     }
 
     /// In the row of the main lane clips go where they are sent, and what lies over them stays on its lane.

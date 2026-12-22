@@ -5,7 +5,7 @@ extension RetroEffects {
     static let tapePause = EffectDef(
         "tapePause", "Tape Pause", .retro,
         about: "The trembling still of a paused video tape: a held picture that shakes between two fields, with bars of noise and a PAUSE sign.",
-        tags: ["freeze", "still", "vcr", "video", "vhs", "80s", "noise bar", "hold", "frame hold", "pause screen", "paused", "screen", "tape"],
+        tags: ["freeze", "still", "video", "vhs", "80s", "noise bar", "hold", "frame hold", "pause screen", "paused", "screen", "tape", "vcr pause"],
         params: [
             .percent("noise", "Noise Bars", 60, 0...100, "How much of the picture the recorder can't read"),
             .integer("bars", "Number of Bars", 1, 1...6, "How many bands of noise cross the picture").when("noise", over: 0),
@@ -74,7 +74,7 @@ extension RetroEffects {
     static let tapeRewind = EffectDef(
         "tapeRewind", "Tape Rewind", .retro,
         about: "A video tape wound with the picture on: rows of noise bars run through, the stripes between them show different moments and the color comes and goes.",
-        tags: ["fast forward", "search", "vcr", "vhs", "video", "scrub", "80s", "flashback", "rewinding", "wind back", "tape"],
+        tags: ["fast forward", "search", "vhs", "video", "scrub", "80s", "flashback", "rewinding", "wind back", "tape", "vcr rewind"],
         params: [
             .percent("amount", "Damage", 65, 0...100, "How rough the bars and the noise are"),
             .choice("way", "Direction", "back", [("back", "Rewind"), ("ahead", "Fast Forward")], "The way the bars run, and what the sign says. Play the clip backwards or fast to go with it"),

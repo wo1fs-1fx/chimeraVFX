@@ -244,7 +244,7 @@ extension GenerateEffects {
         ],
         passes: [.run("bolts"), .blur(scale: 0.5) { 7 * $0["size"] / 100 + 3 }, .blur(scale: 0.25, input: 0) { _ in 90 }, .run("show")],
         animated: true,
-        poster: 1.5, shader: kit + """
+        poster: 1.5, follows: { $0.text("when") == "beat" ? [.beats] : [] }, shader: kit + """
         // Seconds since the last strike, and its number.
         static float2 strike(FX fx, P p) {
           if (p.when == 1) return float2(fx.beat, fx.beats);

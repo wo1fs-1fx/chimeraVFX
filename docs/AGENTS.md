@@ -91,7 +91,7 @@ A project is one video. Its timeline has lanes:
 - Lanes 1, 2, 3 lie on top of it: titles, logos, picture in picture.
 - Lanes -1, -2 lie below it: music and voice.
 
-Times are seconds. "0:03.5", "50%", "end", "end-2", "beat 8" and "end of c2" work too. Positions are pixels from the middle of the frame, y goes down; "top right" works too. Every reply names what it made: c1 is a clip, m1 a file, e1 an effect. Clips also go by their name, or "all", "main lane", "lane 1", "images", "texts", "captions", "last". An error says how to put it right, a Note says what was ignored. Every change can be undone.
+Times are seconds. "0:03.5", "50%", "end", "end-2", "beat 8" and "end of c2" work too. Positions are pixels from the middle of the frame, y goes down; "top right" works too. Every reply names what it made: c1 is a clip, m1 a file, e1 an effect. Clips also go by their name, or "all", "main lane", "lane 1", "images", "texts", "captions", "last". A title is several clips that belong together, like c2–c5: naming one of them is enough to place, animate, trim or delete all of it. An error says how to put it right, a Note says what was ignored. Every change can be undone.
 
 ### Way of working
 1. START: create_project with a name and a format (landscape, vertical, square). To go on with an old one: list_projects, read_project.
@@ -141,6 +141,7 @@ batch runs commands as one step: all of them, or none when one fails. "as" gives
 - Big: a headline is about 10 percent of the frame's height, small lines not under 4 percent.
 - Readable: over a calm part of the picture, or with "boxColor": "#000000B0" or a shadow (effect dropShadow).
 - Room at the edges. In vertical videos keep the lowest quarter and the right edge free: the apps put their buttons there.
+- Never on top of each other. A text or title without a "position" goes below what can be read there at that time, or above it.
 - One font, two weights. add_title has finished designs (list_titles) that beat most of what can be built by hand.
 
 ### Movement
@@ -276,11 +277,13 @@ The same clip twice with the text between them; from the copy in front everythin
 Names are read leniently: add_clip, addClip and "add clip" are the same, and so are many other words for a thing. Effects, motions and transitions work as commands too: {"op": "vhs", "project": "trip", "clip": "c1"}. What isn't understood is told, never dropped.
 
 - Times: 3.5, "3.5", "0:03.5", "12f" (frames), "50%", "end", "end-2", "beat 8", "start of c3", "end of c3", the name of a marker.
-- Clips: an id (c3), a name, several with commas, or "all", "main lane", "lane 1", "videos", "images", "texts", "music", "captions", "first", "last", "selected" (in the app).
+- Clips: an id (c3), a name, several with commas, a title (c2–c5, or one of its clips), or "all", "main lane", "lane 1", "videos", "images", "texts", "music", "captions", "first", "last", "selected" (in the app).
 - Properties: set takes many at once, for one or many clips: {"op": "set", "project": "trip", "clip": "c1, c2", "set": {"scale": 120, "opacity": "50%", "blend": "screen"}}. get_clip lists what a clip has.
   All pictures: position, scale, rotation, opacity, anchor, rotationX, rotationY, depth, skew, cropLeft…, blend, fit, motionBlur. Sound: volume, pan, fadeIn, fadeOut, muted. Text: text, font, size, weight, color, tracking, align, wrap, strokeWidth, strokeColor, boxColor, reveal… Shapes: shape, shapeSize, fill, stroke, strokeWidth, corner, trimEnd… Any clip: name, start, duration, speed, lane, enabled.
 - Effect settings: "glow.amount" or "e5.amount" wherever a property is asked for.
+- Length: with "duration" or trim, what moves at the end of a clip still does it at its end, and titles come and go as they are designed.
 - Animation: animate moves one property from … to … between two times of the clip (0 is its first moment). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
+  A title moves, turns, grows and fades as a whole, whichever of its clips is named. Words, letters, colors and effects are those of the clip that is named.
 - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
 - Colors: names (gold, hot pink) or "#RRGGBB", with two more digits for how opaque.
 - Places: "center", "top left", "bottom", "x, y" in pixels from the middle (y goes down), or "50%, 80%" from the top left corner.
@@ -322,7 +325,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 |---|---|---|
 | `add_clip` | `media`, `at?`, `after?`, `before?`, `lane?`, `how?`, `in?`, `out?`, `duration?`, `end?`, `speed?`, `volume?`, `fit?`, `motion?`, `effect?`, `comp?` | Puts media on the timeline: at the end of the main lane, or where you say. Several files follow each other. Sound goes below, from the start. Properties like scale or opacity can be given too |
 | `add_text` | `text`, `at?`, `duration?`, `end?`, `position?`, `size?`, `color?`, `font?`, `motion?`, `lane?`, `effect?`, `comp?` | Puts text over the video. Any text property can be given: size, font, weight, color, position, strokeWidth, boxColor… |
-| `add_title` | `title?`, `texts?`, `at?`, `duration?`, `end?`, `color?`, `lane?`, `comp?` | Puts a designed, animated title on the video: lower thirds, openers, captions, credits (list_titles) |
+| `add_title` | `title?`, `texts?`, `at?`, `duration?`, `end?`, `position?`, `scale?`, `color?`, `lane?`, `comp?` | Puts a designed, animated title on the video: lower thirds, openers, captions, credits (list_titles) |
 | `list_titles` | `query?` | The title designs with their fields |
 | `add_shape` | `shape?`, `at?`, `duration?`, `end?`, `position?`, `size?`, `from?`, `to?`, `fill?`, `stroke?`, `strokeWidth?`, `motion?`, `lane?`, `comp?` | Puts a shape over the video: rectangle, ellipse, line, arrow, star, heart, bubble… Any shape property can be given |
 | `add_solid` | `color?`, `duration?`, `at?`, `after?`, `before?`, `lane?`, `how?`, `end?`, `comp?` | Puts a full frame of one color on the timeline, for backgrounds and pauses |
@@ -331,7 +334,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `set` | `clip`, `set?`, `at?`, `comp?` | Changes properties of one or many clips: position, scale, rotation, opacity, volume, crop…, text and shape properties, name, blend, fit, speed, start, duration, lane, muted, enabled, parent… |
 | `get_clip` | `clip`, `comp?` | Everything about a clip: times, source, all properties with units, keyframes, effects with their settings |
 | `split` | `at`, `clip?`, `comp?` | Cuts clips in two at one or more times. The left part keeps its id |
-| `trim` | `clip`, `start?`, `end?`, `duration?`, `in?`, `out?`, `ripple?`, `comp?` | Cuts something off the start or end of a clip, or gives it another length. Later clips on the main lane follow |
+| `trim` | `clip`, `start?`, `end?`, `duration?`, `in?`, `out?`, `ripple?`, `comp?` | Cuts something off the start or end of a clip, or gives it another length. Later clips on the main lane follow, and fades stay at its ends |
 | `move` | `clip`, `to?`, `by?`, `after?`, `before?`, `lane?`, `comp?` | Moves clips to another time, place in the row or lane |
 | `delete_clips` | `clip`, `ripple?`, `comp?` | Removes clips. The main lane closes the gap |
 | `delete_range` | `from`, `to`, `keep?`, `comp?` | Takes a stretch of time out of the whole timeline, on all lanes, and closes the gap |

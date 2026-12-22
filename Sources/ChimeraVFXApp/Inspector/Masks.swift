@@ -16,8 +16,9 @@ struct MaskHead: View {
                 Button { desk.pick(mask: on ? nil : id) } label: {
                     Image(systemName: m.shape.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle((m.enabled ? (on || over ? Theme.rose : Theme.rose.faded(0.75)) : Theme.text3).ui).frame(width: 19, height: 24).contentShape(Rectangle())
                 }
-                .ownButton().padding(.leading, 6).help(on ? "Close its settings" : "Open its settings, and show its handles").accessibilityLabel(on ? "Close" : "Open")
+                .ownButton().padding(.leading, 6).help(on ? "Close its settings" : "Open its settings, and show its handles").accessibilityLabel("\(on ? "Fold" : "Open") \(m.name)")
                 Tick(on: m.enabled, help: m.enabled ? "Switch it off" : "Switch it on") { on in desk.model.editMask(id, on ? "Switch On Mask" : "Switch Off Mask") { $0.enabled = on } }
+                    .environment(\.controlName, m.name)
                 NameField(m.name, prompt: "Mask", size: 12, weight: 580, ready: on) { n in desk.model.editMask(id, "Rename Mask") { $0.name = n } }.opacity(m.enabled ? 1 : 0.5)
                 if uses > 0 { Image(systemName: "wand.and.stars").font(.system(size: 9.5)).foregroundStyle(Theme.text3.ui).padding(.horizontal, 4).help(uses == 1 ? "An effect works only inside it" : "\(uses) effects work only inside it") }
                 MenuField(m.mode.name, width: 78, left: { desk.tryOut(nil) }) {
@@ -27,17 +28,18 @@ struct MaskHead: View {
                         return i
                     }
                 }
-                .help("How it goes together with the masks above it")
+                .environment(\.controlName, "Mode").help("How it goes together with the masks above it")
                 IconButton("circle.lefthalf.filled.inverse", m.inverted ? "Inverted: outside shows. Click for inside" : "Invert it: show what is outside", on: m.inverted, size: 20, glyph: 10.5, tint: Theme.text3) { desk.model.editMask(id, "Invert Mask") { $0.inverted.toggle() } }.padding(.leading, 3)
                 MenuButton("ellipsis", "More", size: 20, glyph: 11, tint: Theme.text3) { menu(m, i, k) }
             }
+            .accessibilityElement(children: .contain).accessibilityLabel(m.name)
             .padding(.trailing, 10)
             .frame(width: columns.width, height: 30)
             .background { CardPiece(place: on ? .top : .whole, on: on) }
             .contentShape(Rectangle())
             .onHover { over = $0 }
             .onTapGesture { desk.pick(mask: id) }
-            .contextMenu { MenuItems(items: menu(m, i, k)) }
+            .contextMenu { MenuItems { menu(m, i, k) } }
             .padding(.bottom, on ? 0 : 5)
         }
     }

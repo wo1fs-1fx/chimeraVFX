@@ -59,7 +59,7 @@ final class LanesView: NSView {
     /// Where a clip is drawn, in this view.
     func rect(_ b: Block) -> CGRect {
         let p = scene.place(b)
-        return rect(p.start, b.clip.duration, p.top, scene.layout.height(b.clip.lane))
+        return rect(p.start, b.clip.duration, p.top, p.height)
     }
     func rect(_ start: Double, _ duration: Double, _ top: CGFloat, _ height: CGFloat) -> CGRect {
         let a = Ink.snap(CGFloat(state.x(start))), b = Ink.snap(CGFloat(state.x(start + duration)))
@@ -70,8 +70,8 @@ final class LanesView: NSView {
     /// A transition's place over its cut: below the names, over the pictures.
     func rect(_ w: TransitionWindow) -> CGRect? {
         guard let b = scene.blocks[w.owner] else { return nil }
-        let p = scene.place(b), h = scene.layout.height(b.clip.lane), shift = p.start - b.clip.start
-        let r = rect(w.start + shift, w.end - w.start, p.top, h)
+        let p = scene.place(b), shift = p.start - b.clip.start
+        let r = rect(w.start + shift, w.end - w.start, p.top, p.height)
         return ClipPainter.content(r, state.rows)
     }
     func window(_ t: TransitionRef) -> TransitionWindow? { scene.transitions.first { $0.owner == t.clip && $0.atStart == t.atStart } }

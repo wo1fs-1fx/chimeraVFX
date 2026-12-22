@@ -12,19 +12,39 @@ struct Setter {
     /// Applies settings to clips. Gives one line for each clip that changed.
     /// For new clips it is `lenient`: a property that doesn't exist is no reason to make nothing at all.
     @discardableResult func apply(_ settings: [(name: String, value: JSON)], to ids: [ID], lenient: Bool = false, in p: inout Project) throws -> [(clip: ID, changes: [String])] {
-        var out: [(ID, [String])] = [], failures: [(clip: ID, error: Error)] = []
-        let list = Setter.ordered(settings), one = Setter(call: call, comp: comp, own: own.union(ids))
+        var out: [(ID, [String])] = [], failures: [(clip: ID, error: Error)] = [], titles: Set<ID> = []
+        let all = Setter.ordered(settings), some = all.contains { Titles.isCommon($0.name) }, one = Setter(call: call, comp: comp, own: own.union(ids))
+        // New words for "the title" are for its main line.
+        let words = Easing.key(call["clip"]?.text ?? "").hasPrefix("title") ? Set(all.map(\.name).filter { ["text", "content", "words", "caption", "title"].contains(Easing.key($0)) }) : []
+        var kept: [Clip] = []
         for id in ids {
             var changes: [String] = []
+            let title = some ? p.comp(comp).map { Titles.parts(id, $0) } ?? [] : [], list = title.isEmpty ? all : all.filter { !Titles.isCommon($0.name) }
+            if !title.isEmpty, titles.isDisjoint(with: title.map(\.id)) {
+                titles.formUnion(title.map(\.id))
+                let named = ids.filter { i in title.contains { $0.id == i } }
+                do {
+                    let done = try all.filter { Titles.isCommon($0.name) }.compactMap { try Titles.set($0.name, $0.value, title, named: named, one, in: &p) }.filter { !$0.isEmpty }
+                    if !done.isEmpty {
+                        out += title.map { ($0.id, done) }
+                        if !lenient { Titles.tell(title, named, "changed", call) }
+                    }
+                } catch { if ids.count == title.count || ids.count == 1 { throw error }; failures.append((id, error)) }
+            }
+            let lines = words.isEmpty ? [] : p.comp(comp).map { Titles.parts(id, $0) } ?? []
             for s in list {
+                if words.contains(s.name), let main = Titles.main(lines), main.id != id, ids.contains(main.id), let k = lines.first(where: { $0.id == id }) { kept.append(k); continue }
                 do { if let t = try one.set(id, s.name, s.value, in: &p) { changes.append(t) } } catch let e as UnknownProperty where lenient { call.warn(e.short) } catch {
                     if ids.count == 1 { throw error }
+                    // (What moves a title has nothing else, and nobody meant it when all clips are named.)
+                    if let k = p.comp(comp)?.clip(id), Carrier.isOne(k) { continue }
                     failures.append((id, error))
                 }
             }
-            if !changes.isEmpty { out.append((id, changes)) }
+            if let i = out.firstIndex(where: { $0.0 == id }) { out[i].1 += changes } else if !changes.isEmpty { out.append((id, changes)) }
         }
         if out.isEmpty, let f = failures.first { throw f.error }
+        if !kept.isEmpty { call.warn("The new words are those of the main line. \(Finder.some(kept)) \(kept.count == 1 ? "stays" : "stay") as before; name \(kept[0].id) to change \(kept.count == 1 ? "it" : "that one").") }
         for f in failures { let m = "\(f.error)"; call.warn(m.contains(f.clip) ? m : "\(f.clip): \(m)") }
         return out.map { (clip: $0.0, changes: $0.1) }
     }
@@ -80,7 +100,7 @@ struct Setter {
         if slot.spec.id == "timeRemap" { throw CommandError("“timeRemap” only works with keyframes. For slow motion set “speed”; for ramps and freezes use speed_ramp and freeze_frame.") }
         var prop = slot.prop(k)
         let old = prop.keys.isEmpty ? prop.value : prop.keyed(at: 0, path: false)
-        let value = slot.spec.id == "position" && slot.part == nil && slot.owner == .clip ? corner(value, k, f) ?? value : value
+        let value = slot.spec.id == "position" && slot.part == nil && slot.owner == .clip ? corner(value, size: f.scene(k).size, letters: k.kind == .text, c) ?? value : value
         let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), note: call.warn), over: old)
         if !prop.keys.isEmpty {
             call.warn("\(slot.name) of \(id) had \(Read.count(prop.keys.count, "keyframe")); they were removed so that \(slot.show(new)) holds for the whole clip. To change a movement use animate; undo brings it back.")
@@ -98,17 +118,20 @@ struct Setter {
     }
 
     /// A place measured from the top left corner, as web pages do it, where only that makes sense: from the middle most of the clip would be outside the frame.
-    private func corner(_ v: JSON, _ k: Clip, _ f: Finder) -> JSON? {
+    func corner(_ v: JSON, size: Vec2, letters: Bool, _ c: Comp) -> JSON? {
         guard let n = Read.numbers(v), n.count == 2, n.allSatisfy({ ["", "px"].contains($0.unit) }) else { return nil }
-        let x = n[0].value, y = n[1].value, w = f.comp.size.x, h = f.comp.size.y, size = f.scene(k).size
+        let x = n[0].value, y = n[1].value, w = c.size.x, h = c.size.y
         guard x >= 0, y >= 0, x <= w, y <= h, size.x > 0, size.y > 0 else { return nil }
         /// How much of the clip is inside the frame with its middle at a place that counts from the frame's middle.
         func seen(_ at: Double, _ size: Double, _ frame: Double) -> Double { max(0, min(at + size / 2, frame / 2) - max(at - size / 2, -frame / 2)) / min(size, frame) }
-        guard seen(x, size.x, w) * seen(y, size.y, h) < (k.kind == .text ? 0.75 : 0.5) else { return nil }
+        guard seen(x, size.x, w) * seen(y, size.y, h) < (letters ? 0.75 : 0.5) else { return nil }
         let a = x - w / 2, b = y - h / 2
         call.warn("“position” counts from the middle of the frame. \(x.short), \(y.short) would be outside, so it was counted from the top left corner instead: \(a.short), \(b.short).")
         return .array([.number(a), .number(b)])
     }
+
+    /// Whether a name is that of a place with two numbers, not of only its x or y.
+    static func isPoint(_ name: String) -> Bool { ["position", "pos", "xy", "location", "translate"].contains(Easing.key(name)) }
 
     /// The name of a clip that says this.
     static func title(_ s: String) -> String { String(s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(40)) }
@@ -184,6 +207,12 @@ struct Setter {
             var seen: Clip? = up
             while let s = seen { if s.id == k.id { throw CommandError(up.id == k.id ? "A clip can't follow itself." : "\(up.label) already follows \(k.label), so \(k.id) can't follow it too.") }; seen = c.clip(s.parent) }
             return change("parent", k.parent ?? "none", up.id) { $0.parent = up.id }
+        case "link", "linked", "linkedto":
+            guard v == .null || v.bool == false || ["", "none", "off", "no"].contains(v.text?.lowercased() ?? "-") else { throw CommandError("“link” can only be \"none\": then \(k.id) no longer moves together with others. group makes one clip out of several.") }
+            return change("link", k.link == nil ? "none" : "with \(Read.list(c.clips.filter { $0.link == k.link && $0.id != k.id }.map(\.id)))", "none") { x in
+                x.link = nil
+                if let up = c.clip(k.parent), Carrier.isOne(up) { x.parent = nil }
+            }
         case "speed", "playbackspeed", "rate":
             return try speed(k, try Setter.speed(v, note: call.warn), in: &p)
         case "in", "sourcein", "inpoint", "sourcestart",
@@ -324,9 +353,9 @@ struct Setter {
         guard let n = Read.number(v), n.value != 0 else { throw CommandError("“speed” is a factor: 2 is twice as fast, 0.5 half speed. \(Read.quoted(v)) isn't one.") }
         if n.value < 0 { throw CommandError("“speed” has to be more than 0. To play backwards use reverse (or \"reversed\": true).") }
         var s = n.unit == "%" ? n.value / 100 : n.value
-        if n.unit.isEmpty, s > 16 { note("“speed” is a factor: \(n.value.short) was read as \(n.value.short)%, which is \((s / 100).short)×."); s /= 100 }
-        let r = s.clamped(0.05, 32)
-        if r != s { note("“speed” goes from 0.05 to 32, so \(s.short) became \(r.short).") }
+        if n.unit.isEmpty, s > 16 { note("“speed” is a factor: \(n.value.short) was read as \(n.value.short)%, which is \((s / 100).short)×. For \(n.value.short) times as fast write \"\(n.value.short)x\"."); s /= 100 }
+        let all = Clip.speeds, r = s.clamped(all.lowerBound, all.upperBound)
+        if r != s { note("“speed” goes from \(all.lowerBound.short) to \(all.upperBound.short), so \(s.short) became \(r.short).") }
         return r
     }
 
@@ -355,7 +384,18 @@ struct Setter {
             let room = Timeline.handles(k, in: p), out = atStart ? want > k.duration + room.before + c.frame : want > k.duration + room.after + c.frame
             call.warn(out ? "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): there is no more of its source. Slow it down (speed) or freeze its last frame to fill the time." : "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): the next clip on lane \(k.lane) is in the way.")
         }
-        return abs(n.duration - k.duration) < 1e-6 ? nil : "\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long (\(Show.span(n)))"
+        if abs(n.duration - k.duration) < 1e-6 { return nil }
+        // The words of a title design come and go by its length, any other movement goes along with the edge it is at.
+        var carried = false
+        for x in c.clips where x.id == k.id || more.contains(x.id) {
+            guard let n = p.comp(comp)?.clip(x.id), case let head = atStart ? x.duration - n.duration : 0 else { continue }
+            var y = n
+            if let d = Titles.designed([x], start: n.start, duration: n.duration, head: head, c)?[x.id] { y.props = d.props; y.effects = d.effects } else { Edits.carry(&y, from: x.duration, head: head, frame: c.frame) }
+            if y == n { continue }
+            Edits.change(x.id, comp, in: &p) { $0 = y }
+            if x.id == k.id { carried = true }
+        }
+        return "\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long (\(Show.span(n)))\(carried ? ", its movement goes along" : "")"
     }
 
     /// Moves a clip, with what is linked to it, and says where it ended up. nil when it stayed.
