@@ -105,10 +105,10 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
     }
 
     private let heads = FaceFinder()
-    public func faces(of frame: SourceFrame, device: MTLDevice) -> [FacePlace] {
-        heads.faces(of: frame) {
-            let (w, h) = Self.size(frame), (pixels, small) = try tools(device).upright(frame, w, h)
-            return (pixels, Self.look(small))
+    public func faces(of frame: SourceFrame, film: FilmPictures?, quick: Bool, device: MTLDevice) -> (list: [FacePlace], isSure: Bool) {
+        heads.faces(of: frame, film: film, quick: quick) { [self] f in
+            let (w, h) = Self.size(f), (pixels, small) = try tools(device).upright(f, w, h)
+            return (pixels, Self.small(small))
         }
     }
 
@@ -291,10 +291,25 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
         return (main, labels.map { $0 > 0 && main.contains($0) })
     }
 
-    /// A frame at a few hundred points, to tell shots apart.
-    private static func look(_ t: MTLTexture) -> [UInt8] {
+    private static func bytes(_ t: MTLTexture) -> [UInt8] {
         var all = [UInt8](repeating: 0, count: t.width * t.height * 4)
         t.getBytes(&all, bytesPerRow: t.width * 4, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0)
+        return all
+    }
+
+    private static func small(_ t: MTLTexture) -> SmallPicture {
+        var all = bytes(t), gray = [UInt8](repeating: 0, count: t.width * t.height)
+        let points = look(t, all), size = (h: vImagePixelCount(t.height), w: vImagePixelCount(t.width))
+        all.withUnsafeMutableBytes { a in gray.withUnsafeMutableBytes { g in
+            var from = vImage_Buffer(data: a.baseAddress, height: size.h, width: size.w, rowBytes: t.width * 4), to = vImage_Buffer(data: g.baseAddress, height: size.h, width: size.w, rowBytes: t.width)
+            _ = vImageMatrixMultiply_ARGB8888ToPlanar8(&from, &to, [54, 183, 19, 0], 256, nil, 0, vImage_Flags(kvImageNoFlags))
+        } }
+        return SmallPicture(width: t.width, height: t.height, gray: gray, points: points)
+    }
+
+    /// A frame at a few hundred points, to tell shots apart.
+    private static func look(_ t: MTLTexture, _ all: [UInt8]? = nil) -> [UInt8] {
+        let all = all ?? bytes(t)
         var out: [UInt8] = []
         for y in 0..<18 { for x in 0..<32 {
             let i = ((y * 2 + 1) * t.height / 36 * t.width + (x * 2 + 1) * t.width / 64) * 4

@@ -332,6 +332,17 @@ extension FrameContext {
         }
     }
 
+    /// The faces of a frame. While it plays or is scrubbed through nobody waits for the frames around it: those ahead are looked at meanwhile.
+    private func faces(_ frame: SourceFrame, _ m: EffectMoment) -> [FacePlace] {
+        guard let finder = engine.subjects else { return [] }
+        var film: FilmPictures?
+        // (With a decoder of its own, which runs ahead of the one that shows the clip.)
+        if let media = engine.media, let item = project.item(m.clip.media) { film = { [id = project.id, viewer = "\(m.comp.id).\(m.clip.id).faces"] in media.frame(item, project: id, number: $0, viewer: viewer) } }
+        let r = finder.faces(of: frame, film: film, quick: draft, device: engine.gpu.device)
+        if !r.isSure { guesses += 1 }
+        return r.list
+    }
+
     private func asset(_ a: EffectAsset, _ v: ParamValues, _ pic: Picture, _ moment: EffectMoment, at t: Double, _ source: SourceFrame?, px: Double) throws -> Tex? {
         switch a {
         case .blueNoise: return Tex(engine.blueNoise)
@@ -353,7 +364,7 @@ extension FrameContext {
             expectSubjects(moment, finder)
             return finder.subject(of: source, device: engine.gpu.device).map { Tex($0) }
         case .faces:
-            let list = samples?.faces ?? source.flatMap { engine.subjects?.faces(of: $0, device: engine.gpu.device) } ?? []
+            let list = samples?.faces ?? source.map { faces($0, moment) } ?? []
             guard !list.isEmpty else { return nil }
             var data = [Float16](repeating: 0, count: FaceFinder.most * 8)
             for (i, f) in list.prefix(FaceFinder.most).enumerated() {
