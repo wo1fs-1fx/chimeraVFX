@@ -1,0 +1,93 @@
+import AVFoundation
+import VFXCore
+import VideoToolbox
+
+/// How the numbers of a picture are meant.
+struct ColorInfo: Sendable, Equatable {
+    var matrix: SourceFrame.Matrix
+    var primaries: SourceFrame.Primaries
+    var transfer: SourceFrame.Transfer
+
+    /// Reads the tags of a video or of a decoded picture (they use the same names). nil when there are none, or only guesses.
+    init?(_ tags: [String: Any]) {
+        guard tags["ColorInfoGuessedBy"] == nil else { return nil }
+        func tag(_ key: CFString) -> CFString? { (tags[key as String] as? String).map { $0 as CFString } }
+        let m = tag(kCVImageBufferYCbCrMatrixKey), p = tag(kCVImageBufferColorPrimariesKey), t = tag(kCVImageBufferTransferFunctionKey)
+        guard m != nil || p != nil || t != nil else { return nil }
+        transfer = t == kCVImageBufferTransferFunction_ITU_R_2100_HLG ? .hlg : t == kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ ? .pq : .sdr
+        // What is missing follows from the rest.
+        let isWide = transfer != .sdr || m == kCVImageBufferYCbCrMatrix_ITU_R_2020
+        let isOld = p == kCVImageBufferColorPrimaries_SMPTE_C || p == kCVImageBufferColorPrimaries_EBU_3213
+        let isP3 = p == kCVImageBufferColorPrimaries_P3_D65 || p == kCVImageBufferColorPrimaries_DCI_P3
+        primaries = isP3 ? .p3 : p == kCVImageBufferColorPrimaries_ITU_R_2020 || (p == nil && isWide) ? .bt2020 : .bt709
+        if let m { matrix = m == kCVImageBufferYCbCrMatrix_ITU_R_2020 ? .bt2020 : m == kCVImageBufferYCbCrMatrix_ITU_R_601_4 ? .bt601 : .bt709 } else {
+            matrix = primaries == .bt2020 ? .bt2020 : isOld ? .bt601 : .bt709
+        }
+    }
+
+    private init(_ m: SourceFrame.Matrix) { matrix = m; primaries = .bt709; transfer = .sdr }
+
+    /// Pictures that were converted to the renderer's colors already.
+    static let ours = ColorInfo(.bt709)
+
+    /// What video without tags is: standard definition uses the older matrix.
+    static func usual(width: Int, height: Int) -> ColorInfo { ColorInfo(max(width, height) >= 1280 || min(width, height) > 576 ? .bt709 : .bt601) }
+}
+
+/// An open video file: what is in it, and when each picture is shown. Doesn't change once it is read.
+final class VideoFile: @unchecked Sendable {
+    let url: URL
+    let asset: AVURLAsset
+    let track: AVAssetTrack
+    let format: CMFormatDescription
+    let table: FrameTable
+    /// Quarter turns clockwise, then a flip left to right, that show it as it was meant.
+    let turns: Int
+    let mirrored: Bool
+    /// The size people see: upright, with square pixels.
+    let shownWidth: Int
+    let shownHeight: Int
+    let hasAlpha: Bool
+    /// nil when the file doesn't say.
+    let colors: ColorInfo?
+
+    var codec: CMVideoCodecType { CMFormatDescriptionGetMediaSubType(format) }
+
+    /// Codecs macOS only offers when asked for them. Runs once.
+    private static let moreCodecs: Void = {
+        VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9)
+        VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_AV1)
+        VTRegisterProfessionalVideoWorkflowVideoDecoders()
+    }()
+
+    /// nil when there is no video in it (or it is no media file at all).
+    init?(_ url: URL) {
+        _ = VideoFile.moreCodecs
+        self.url = url
+        asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let tracks: [AVAssetTrack] = asset.now("tracks") ?? []
+        // Phones can add a second video track (depth, a thumbnail): the first one that is on is the picture.
+        let videos = tracks.filter { $0.mediaType == .video }
+        guard let track = videos.first(where: { $0.now("enabled") ?? true }) ?? videos.first,
+              let format = track.makeSampleCursorAtFirstSampleInDecodeOrder()?.copyCurrentSampleFormatDescription() else { return nil }
+        self.track = track
+        self.format = format
+        table = FrameTable(track)
+        guard table.count > 0 else { return nil }
+
+        var t = CGAffineTransform.identity
+        (track.now("preferredTransform") as NSValue?)?.getValue(&t, size: MemoryLayout<CGAffineTransform>.size)
+        mirrored = t.a * t.d - t.b * t.c < 0
+        // Undo the flip; what is left is a turn.
+        let quarter = (atan2(t.b, mirrored ? -t.a : t.a) / (.pi / 2)).rounded()
+        turns = ((Int(quarter) % 4) + 4) % 4
+        let size = (track.now("naturalSize") as NSValue?)?.sizeValue ?? .zero
+        let w = max(1, Int(size.width.rounded())), h = max(1, Int(size.height.rounded()))
+        shownWidth = turns % 2 == 0 ? w : h
+        shownHeight = turns % 2 == 0 ? h : w
+
+        let tags = CMFormatDescriptionGetExtensions(format) as? [String: Any] ?? [:]
+        hasAlpha = tags[kCMFormatDescriptionExtension_ContainsAlphaChannel as String] as? Bool ?? false
+        colors = ColorInfo(tags)
+    }
+}
