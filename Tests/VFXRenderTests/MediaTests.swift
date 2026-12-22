@@ -143,6 +143,15 @@ private final class Stage {
         return try #require(c.makeImage())
     }
 
+    /// Red, green and blue near the corners of an image: upper left, upper right, lower left, lower right.
+    static func corners(of i: CGImage) -> [[Int]] {
+        let w = i.width, h = i.height
+        guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return [] }
+        c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let d = c.data else { return [] }
+        return [(3, 3), (w - 4, 3), (3, h - 4), (w - 4, h - 4)].map { x, y in (0..<3).map { Int(d.load(fromByteOffset: (y * w + x) * 4 + $0, as: UInt8.self)) } }
+    }
+
     static func write(_ images: [CGImage], _ type: UTType, to url: URL, _ about: [[CFString: Any]] = [], all: [CFString: Any] = [:]) throws {
         let d = try #require(CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, images.count, nil))
         CGImageDestinationSetProperties(d, all as CFDictionary)
@@ -276,7 +285,7 @@ private func soon(_ limit: Double = 10, _ test: () -> Bool) async throws -> Bool
     // MARK: How pictures are meant
 
     @Test func turnedAndMirrored() async throws {
-        let w = CGFloat(Stage.width), h = CGFloat(Stage.height), engine = RenderEngine(media: pool)
+        let w = CGFloat(Stage.width), h = CGFloat(Stage.height), engine = RenderEngine(media: pool), strips = Filmstrips(folder: stage.file("thumbs"))
         let red = [255, 0, 0, 255], green = [0, 255, 0, 255], blue = [0, 0, 255, 255], white = [255, 255, 255, 255]
         // What is upper left, upper right, lower left, lower right after each transform.
         let cases: [(CGAffineTransform, Int, Bool, [[Int]])] = [
@@ -289,7 +298,7 @@ private func soon(_ limit: Double = 10, _ test: () -> Bool) async throws -> Bool
         ]
         let picture = try Stage.corners(Stage.width, Stage.height)
         for (i, (turn, turns, mirrored, corners)) in cases.enumerated() {
-            let m = try await stage.film("t\(i).mov", times: beat(2), format: kCVPixelFormatType_32BGRA, turn: turn, more: Stage.rec709) { b, _ in
+            let m = try await stage.film("t\(i).mov", times: beat(2, from: 1), format: kCVPixelFormatType_32BGRA, turn: turn, more: Stage.rec709) { b, _ in
                 let c = CGContext(data: CVPixelBufferGetBaseAddress(b), width: Stage.width, height: Stage.height, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
                 c?.draw(picture, in: CGRect(x: 0, y: 0, width: w, height: h))
             }
@@ -297,6 +306,13 @@ private func soon(_ limit: Double = 10, _ test: () -> Bool) async throws -> Bool
             #expect(f.turns == turns && f.mirrored == mirrored && f.uprightWidth == m.width && m.width == (turns % 2 == 0 ? 320 : 180), "\(i)")
             let s = try shot(m, engine)
             #expect([(4, 4), (s.w - 5, 4), (4, s.h - 5), (s.w - 5, s.h - 5)].enumerated().allSatisfy { s.near($1.0, $1.1, corners[$0], 12) }, "\(i)")
+            // Thumbnails too. macOS makes the one at 1 s, but none before the first picture: that one comes from our decoder.
+            for t in [0.0, 1] {
+                strips.request(m, project: "p", at: t, height: 96) {}
+                #expect(try await soon { strips.cached(m, project: "p", at: t, height: 96) != nil }, "\(i)")
+                let small = try #require(strips.cached(m, project: "p", at: t, height: 96)), got = Stage.corners(of: small)
+                #expect(small.height == 96 && zip(got, corners).allSatisfy { zip($0, $1).allSatisfy { abs($0 - $1) < 30 } }, "\(i) at \(t): \(got)")
+            }
         }
     }
 
@@ -723,6 +739,29 @@ private func soon(_ limit: Double = 10, _ test: () -> Bool) async throws -> Bool
             return sizes.reduce(0, +)
         }
         #expect(try await soon { number(small.cached(m, project: "p", at: 0, height: 160)) < 8 && total() <= 60_000 })
+    }
+
+    @Test func hundredsOfThumbnails() async throws {
+        // Long, with few pictures: many places to ask for. The newest come first, and the oldest of hundreds are dropped.
+        let m = try await stage.film("long.mp4", times: (0..<200).map { CMTime(value: Int64($0) * 2, timescale: 1) }, group: 10), strips = Filmstrips(folder: stage.file("thumbs"))
+        let photos = try (0..<20).map { i -> MediaItem in
+            try Stage.write([try Stage.corners(64, 36)], .png, to: stage.file("\(i).png"))
+            return try stage.item(stage.file("\(i).png"))
+        }
+        let whole = await Counter(), moments = await Counter()
+        for p in photos { strips.request(p, project: "p", at: 0, height: 90) { whole.hit() } }
+        strips.request(m, project: "p", at: Filmstrips.poster, height: 90) { whole.hit() }
+        for i in 0..<900 { strips.request(m, project: "p", at: Double(i % 400), height: [40, 90, 150][i / 400]) { moments.hit() } }
+        // But whoever asked for the one picture of a file gets it.
+        #expect(try await soon { photos.allSatisfy { strips.cached($0, project: "p", at: 0, height: 90) != nil } && strips.cached(m, project: "p", at: Filmstrips.poster, height: 90) != nil })
+        var (one, many, before) = (0, 0, -1)
+        while many != before {
+            before = many
+            try await Task.sleep(nanoseconds: 200_000_000)
+            (one, many) = await (whole.calls, moments.calls)
+        }
+        #expect(one == 21 && many >= 300 && many < 600, "\(one) \(many)")
+        #expect((49...50).contains(number(strips.cached(m, project: "p", at: 99, height: 150))))
     }
 
     @Test func posters() async throws {

@@ -51,7 +51,7 @@ extension ChimeraFX {
         Ingredient("highlightAmount", 0...100, "How much of it (40)", also: ["highlightColorAmount"]),
         Ingredient("tealOrange", 0...100, "Cool shadows against warm skin", also: ["tealAndOrange", "orangeTeal"]) { [("tealOrange", ["amount": n($0)])] },
         Ingredient("bleach", 0...100, "Hard, silvery, little color", also: ["bleachBypass"]) { [("bleachBypass", ["amount": n($0)])] },
-        Ingredient("blackAndWhite", nil, "true, or a color filter: neutral, red, orange, yellow, green, blue", also: ["blackWhite", "bw", "monochrome", "grayscale", "greyscale"]),
+        Ingredient("blackAndWhite", nil, "true, how much, or a color filter: neutral, red, orange, yellow, green, blue", also: ["blackWhite", "bw", "monochrome", "grayscale", "greyscale"]),
         Ingredient("sepia", 0...100, "Brown and cream") { [("blackWhite", ["amount": n($0)]), ("duotone", ["shadowColor": "#1E130C", "highlightColor": "#F6E7CC", "useMid": true, "midColor": "#A2846A", "amount": n($0)])] },
         Ingredient("film", nil, "A kind of film: neutral, tungsten500, daylight50, portrait400, slide100, cineTeal, crossProcess, vintage70s", also: ["filmStock", "stock"]),
         Ingredient("print", nil, "A kind of cinema print: standard, warm, cool, highContrast, lowContrast, bleach", also: ["filmPrint"]),
@@ -92,6 +92,11 @@ extension ChimeraFX {
                 }
             }
         }
+        // 20, "20" and "20%" are the same.
+        func number(_ v: JSON) -> Double? {
+            let d = v.double ?? v.text.flatMap { Double($0.replacingOccurrences(of: "%", with: "").trimmingCharacters(in: .whitespaces)) }
+            return d.flatMap { $0.isFinite ? $0 : nil }
+        }
         var words: [String: JSON] = [:], amounts: [(item: Ingredient, value: Double)] = []
         for (key, value) in given.sorted(by: { $0.key < $1.key }) where !value.isNull {
             let k = word(key)
@@ -100,7 +105,7 @@ extension ChimeraFX {
                 throw CommandError("A look has no “\(key)”.\(near.map { $0.1 <= 3 ? " Did you mean “\($0.0)”?" : "" } ?? "") It can have: \(ingredients.map(\.key).joined(separator: ", ")). For anything else, write the look itself (format chimerafx.look).")
             }
             guard let r = item.range else { words[item.key] = value; continue }
-            guard let v = value.double ?? value.text.flatMap({ Double($0.replacingOccurrences(of: "%", with: "").trimmingCharacters(in: .whitespaces)) }) ?? value.bool.map({ $0 ? 50 : 0 }) else {
+            guard let v = number(value) ?? value.bool.map({ $0 ? 50 : 0 }) else {
                 throw CommandError("“\(item.key)” is a number from \(r.lowerBound.short) to \(r.upperBound.short), not \(value.string()).")
             }
             amounts.append((item, v.clamped(r.lowerBound, r.upperBound) / 100))
@@ -124,9 +129,11 @@ extension ChimeraFX {
             add("threeWay", .object([part: ["angle": n(hue), "amount": n(amount(one + "Amount") ?? 0.4)]]))
         }
         for (key, type, setting) in [("film", "filmStock", "stock"), ("print", "filmPrint", "print"), ("blackAndWhite", "blackWhite", "filter")] {
-            guard let w = words[key], w.bool != false else { continue }
-            let known = try options(type, setting), wanted = w.bool == true && key == "blackAndWhite" ? "neutral" : w.text ?? ""
-            guard let o = known.first(where: { Easing.key($0) == Easing.key(wanted) }) else { throw CommandError("“\(key)” is one of \(known.filter { $0 != "custom" }.joined(separator: ", ")), not \(w.string()).") }
+            guard let w = words[key] else { continue }
+            if type == "blackWhite", let v = w.bool.map({ $0 ? 100 : 0 }) ?? number(w) { add(type, ["amount": n(v.clamped(0, 100) / 100)]); continue }
+            if w.bool == false { continue }
+            let known = try options(type, setting), wanted = Easing.key(w.text ?? "")
+            guard let o = known.first(where: { Easing.key($0) == wanted }) else { throw CommandError("“\(key)” is one of \(known.filter { $0 != "custom" }.joined(separator: ", ")), not \(w.string()).") }
             add(type, .object([setting: .string(o)]))
         }
         if let w = words["lut"] {

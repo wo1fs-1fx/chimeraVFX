@@ -12,6 +12,7 @@ struct FontList: View {
     let now: String
     @State private var query = ""
     @State private var all: [String] = FontPictures.shared.names
+    /// Where the arrow keys went.
     @State private var at: String?
     @State private var over: String?
 
@@ -29,19 +30,19 @@ struct FontList: View {
     }
 
     var body: some View {
-        let recent = recent, found = found
+        let recent = recent, found = found, here = at ?? (query.isEmpty ? nil : found.first)
         VStack(spacing: 0) {
-            FindField(prompt: "Find a font", text: $query, move: { step($0, recent, found) }, enter: { if let n = at ?? found.first { choose(n) } }).padding(10)
+            FindField(prompt: "Find a font", text: $query, move: { step($0, from: here, found) }, enter: { if let n = here { choose(n) } }).padding(10)
             Line()
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if !recent.isEmpty {
                             Label10("Recent", color: Theme.text3).padding(.horizontal, 12).padding(.top, 9).padding(.bottom, 3)
-                            ForEach(recent, id: \.self) { row($0, "recent " + $0) }
+                            ForEach(recent, id: \.self) { row($0, "recent " + $0, here) }
                             Label10("All", color: Theme.text3).padding(.horizontal, 12).padding(.top, 9).padding(.bottom, 3)
                         }
-                        ForEach(found, id: \.self) { row($0, $0) }
+                        ForEach(found, id: \.self) { row($0, $0, here) }
                     }
                     .padding(.vertical, 4)
                 }
@@ -51,10 +52,10 @@ struct FontList: View {
             .overlay { if found.isEmpty { Text(all.isEmpty ? "Looking at your fonts…" : "No font is called that").font(Theme.font(11.5, 480).ui).foregroundStyle(Theme.text3.ui) } }
         }
         .task { all = await FontPictures.shared.load() }
-        .onChange(of: query) { at = found.first }
+        .onChange(of: query) { at = nil }
     }
 
-    private func row(_ n: String, _ id: String) -> some View {
+    private func row(_ n: String, _ id: String, _ here: String?) -> some View {
         Button { choose(n) } label: {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.accent.ui).opacity(n == now ? 1 : 0).frame(width: 12)
@@ -62,7 +63,7 @@ struct FontList: View {
                 Spacer(minLength: 0)
             }
             .padding(.leading, 8).padding(.trailing, 10).frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 6).fill((n == at ? Theme.wash : (id == over ? Theme.hover.faded(0.6) : .clear)).ui).padding(.horizontal, 5))
+            .background(RoundedRectangle(cornerRadius: 6).fill((n == here ? Theme.wash : (id == over ? Theme.hover.faded(0.6) : .clear)).ui).padding(.horizontal, 5))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).id(id)
@@ -70,9 +71,9 @@ struct FontList: View {
         .accessibilityLabel(n)
     }
 
-    private func step(_ by: Int, _ recent: [String], _ found: [String]) {
+    private func step(_ by: Int, from here: String?, _ found: [String]) {
         guard !found.isEmpty else { return }
-        let i = at.flatMap { found.firstIndex(of: $0) } ?? (found.firstIndex(of: now) ?? -1)
+        let i = found.firstIndex(of: here ?? now) ?? -1
         at = found[min(max(0, i + by), found.count - 1)]
         if let at { tryOut(at) }
     }
@@ -95,11 +96,13 @@ struct FindField: View {
     var symbol = "magnifyingglass"
     let move: (Int) -> Void
     let enter: () -> Void
+    /// What Escape does. Without it, it empties the field first and then closes the popover.
+    var escape: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 6) {
             if !symbol.isEmpty { Image(systemName: symbol).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.text3.ui) }
-            Finder(text: $text, prompt: prompt, move: move, enter: enter).fixedSize(horizontal: false, vertical: true)
+            Finder(text: $text, prompt: prompt, move: move, enter: enter, escape: escape).fixedSize(horizontal: false, vertical: true)
                 // The field's own prompt stands lower than what is typed.
                 .background(alignment: .leading) { if text.isEmpty { Text(prompt).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).fixedSize().padding(.leading, 2) } }
             if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.text3.ui) }.buttonStyle(.plain).accessibilityLabel("Clear") }
@@ -112,6 +115,7 @@ struct FindField: View {
         let prompt: String
         let move: (Int) -> Void
         let enter: () -> Void
+        let escape: (() -> Void)?
         final class Field: NSTextField {
             override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); DispatchQueue.main.async { [weak self] in guard let self, let w = self.window else { return }; w.makeFirstResponder(self); (self.currentEditor() as? NSTextView)?.inOurColors() } }
         }
@@ -126,7 +130,7 @@ struct FindField: View {
                 case #selector(NSResponder.scrollPageDown(_:)), #selector(NSResponder.pageDown(_:)): parent.move(10)
                 case #selector(NSResponder.scrollPageUp(_:)), #selector(NSResponder.pageUp(_:)): parent.move(-10)
                 case #selector(NSResponder.insertNewline(_:)): parent.enter()
-                case #selector(NSResponder.cancelOperation(_:)): if parent.text.isEmpty { Flyout.shared.close() } else { parent.text = "" }
+                case #selector(NSResponder.cancelOperation(_:)): if let e = parent.escape { e() } else if parent.text.isEmpty { Flyout.shared.close() } else { parent.text = "" }
                 default: return false
                 }
                 return true

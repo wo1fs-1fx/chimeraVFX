@@ -28,7 +28,7 @@ extension LanesView {
     /// The part of a clip that shows its sound, when that can be worked on: not in the smallest lanes.
     func soundRect(_ b: Block, _ r: CGRect) -> CGRect? { model.timeline.rows == .small ? nil : ClipPainter.sound(b, r, model.timeline.rows) }
 
-    func isLocked(_ k: Clip) -> Bool { k.locked || scene.comp.lane(k.lane).locked }
+    func isLocked(_ k: Clip) -> Bool { model.isLocked(k) }
 
     func spot(at p: CGPoint, _ flags: NSEvent.ModifierFlags = []) -> Spot {
         let t = model.timeline, y = p.y + CGFloat(t.top), layout = scene.layout

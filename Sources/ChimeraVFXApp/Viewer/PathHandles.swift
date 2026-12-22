@@ -76,9 +76,11 @@ final class PathHandles: StageHandles {
                 ink.line(h.key, h.at, StageInk.bright, width: 0.5)
                 ink.dot(h.at, 7, view.grip?.id == h.id ? StageInk.white : StageInk.bright, edge: StageInk.deep, border: 1)
             }
-            for k in t.keys {
+            for (n, k) in t.keys.enumerated() {
                 let on = isPicked(t, k.index), lit = view.grip?.id == "key \(t.rig.id) \(k.index)"
-                ink.handle(k.at, on || lit ? 8 : 7, on || lit ? 8 : 7, fill: on ? StageInk.white : (lit ? StageInk.bright : StageInk.deep), edge: on ? StageInk.accent : StageInk.bright, border: 1)
+                // Tracked motion has a keyframe on every frame: smaller squares, so they don't become a band.
+                let room = min(n > 0 ? (k.at - t.keys[n - 1].at).length : 9, n + 1 < t.keys.count ? (k.at - t.keys[n + 1].at).length : 9), size = on || lit ? 8 : (room < 9 ? max(3, (room * 0.7).rounded(.down)) : 7)
+                ink.handle(k.at, size, size, fill: on ? StageInk.white : (lit ? StageInk.bright : StageInk.deep), edge: on ? StageInk.accent : StageInk.bright, border: 1)
             }
             // Where a click would add a keyframe.
             if let g = view.grip, g.id == "path \(t.rig.id)", let p = view.pointer, let spot = place(t, p, s) { ink.handle(spot.at, 7, 7, fill: StageInk.none, edge: StageInk.white, border: 1) }
@@ -115,9 +117,12 @@ final class PathHandles: StageHandles {
                                  click: { [weak self] in if bends { self?.convert(t, [i]) } else { self?.pick(t, i, adding: $0.flags.contains(.shift)) } }, menu: { [weak self] in self?.menu(t, i) ?? NSMenu() })
             }
             if t.path, flags.isDisjoint(with: [.shift, .command]), place(t, p, s) != nil {
+                // Where the path crosses the clip itself, a drag means the clip.
+                let onClip = t.rig.corners.map { BoxHandles.inside(p, $0.map(s.map.view)) } ?? false
                 return StageGrip(id: "path \(t.rig.id)", cursor: StageCursor.pen(.add), drag: { [weak self] q in
-                    guard let self, let i = self.insert(t, q.point, s) else { return nil }
-                    return self.moveFresh(t.rig.id, i, q)
+                    guard let self else { return nil }
+                    if onClip { return self.view.moveSelected(q) }
+                    return self.insert(t, q.point, s).flatMap { self.moveFresh(t.rig.id, $0, q) }
                 }, click: { [weak self] q in _ = self?.insert(t, q.point, s); self?.model.endGesture() })
             }
         }
@@ -138,7 +143,7 @@ final class PathHandles: StageHandles {
 
     private func move(_ t: Track, _ i: Int, _ press: StagePress, _ s: StageScene) -> StageDrag? {
         if !isPicked(t, i) { pick(t, i, adding: press.flags.contains(.shift)) }
-        let list = t.prop.keys.indices.filter { isPicked(t, $0) }, v = t.prop.keys[i].v.point, g = view.gesture("key"), snap = StageSnap(s, moving: [])
+        let list = t.prop.keys.indices.filter { isPicked(t, $0) }, v = t.prop.keys[i].v.point, g = view.gesture("key"), snap = StageSnap(s, moving: [t.rig.id], stops: t.rig.stops(around: t.prop.keys[i].t, but: Set(list)))
         guard let from = t.ground.seen(v) else { return nil }
         return StageDrag(move: { [weak self] to, flags in
             guard let self else { return }

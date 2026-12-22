@@ -264,7 +264,7 @@ struct NumberField: View {
         }.onEnded { _ in if from != nil { from = nil; change(fit(round(sum, fine: Held.keys.contains(.option))), true) } })
         .simultaneousGesture(TapGesture().onEnded { begin() })
         .modifier(RingPlace(place: place) { begin() })
-        .opacity(enabled ? 1 : 0.4)
+        .opacity(enabled ? 1 : 0.55)
         .accessibilityElement().accessibilityValue(shown + unit)
     }
 
@@ -356,7 +356,7 @@ struct SlideBar: View {
                 if done { done = false } else { change(spot(d.location.x), true) }
             })
         }
-        .frame(height: 20).onHover { over = $0 }.opacity(enabled ? 1 : 0.4)
+        .frame(height: 20).onHover { over = $0 }.opacity(enabled ? 1 : 0.55)
         .accessibilityElement().accessibilityValue(Calc.text(value))
     }
 }
@@ -391,18 +391,18 @@ struct PickMenu<Content: View>: View {
 
 /// An on/off switch.
 struct Switch: View {
+    static let width: CGFloat = 28
     let on: Bool
     let change: (Bool) -> Void
-    @Environment(\.isEnabled) private var enabled
     init(_ on: Bool, change: @escaping (Bool) -> Void) { self.on = on; self.change = change }
     var body: some View {
         Button { change(!on) } label: {
             Capsule().fill((on ? Theme.accentDeep : Theme.well).ui).overlay(Capsule().strokeBorder((on ? Theme.accent.faded(0.6) : Theme.edge).ui))
-                .frame(width: 28, height: 16)
+                .frame(width: Switch.width, height: 16)
                 .overlay(Circle().fill((on ? Theme.accentBright : Theme.text2).ui).frame(width: 10, height: 10).offset(x: on ? 6 : -6))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).animation(.easeOut(duration: 0.12), value: on).opacity(enabled ? 1 : 0.4)
+        .buttonStyle(.plain).animation(.easeOut(duration: 0.12), value: on)
         .accessibilityAddTraits(.isToggle).accessibilityValue(on ? "On" : "Off")
     }
 }

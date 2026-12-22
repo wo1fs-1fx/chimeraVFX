@@ -159,6 +159,8 @@ struct SignBoard: NSViewRepresentable {
             halo.startPoint = CGPoint(x: 0.5, y: 0.5)
             halo.endPoint = CGPoint(x: 1, y: 1)
             band.colors = [0, 1, 0].map { NSColor.white.withAlphaComponent($0).cgColor }
+            // It leans, so it has to be dark well before the layer's sides, or they'd show as a hard edge.
+            band.locations = [0.25, 0.5, 0.75]
             band.startPoint = CGPoint(x: 0, y: 0.3)
             band.endPoint = CGPoint(x: 1, y: 0.7)
             sheen.mask = band
@@ -270,7 +272,7 @@ struct SignBoard: NSViewRepresentable {
             for l in [band, halo] { l.removeAllAnimations() }
             twinkles.forEach { $0.removeFromSuperlayer() }
             twinkles = []
-            band.frame = CGRect(x: -bounds.width, y: 0, width: bounds.width * 0.9, height: bounds.height)
+            band.frame = CGRect(x: -bounds.width * 1.8, y: 0, width: bounds.width * 1.8, height: bounds.height)
             guard !still else { return }
 
             // A band of light crosses the board and stays away for a while.

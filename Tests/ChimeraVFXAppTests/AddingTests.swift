@@ -104,4 +104,28 @@ struct AddingTests {
         #expect(m.project?.media.isEmpty ?? false && m.comp.clips.isEmpty)
         #expect(m.project?.id != a && m.toast?.text.contains("A") ?? false)
     }
+
+    /// They come in while something else is dragged: one step of their own, and the drag goes on.
+    @Test func filesThatAreReadyDuringADrag() async throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 4), .plain("t", 1, 3, .text, lane: 1)] }, u = try ModelBench.picture()
+        m.select("t")
+        func drag(_ by: Double) { m.drag("Move", "g") { Timeline.move(["t"], by: by, lanes: 0, comp: "main", in: &$0) } }
+        m.place(files: [u], at: .lane(2, 0, .free))
+        drag(1)
+        #expect(await ModelBench.until { m.importing == 0 })
+        drag(2)
+        m.endGesture()
+        #expect(m.comp.clip("t")?.start == 3 && m.comp.clips.count == 3 && m.selection == ["t"])
+        #expect(m.done.map(\.name) == ["Add \(u.deletingPathExtension().lastPathComponent)", "Move"])
+        // Without one they are selected.
+        m.place(files: [u], at: .lane(2, 6, .free))
+        #expect(await ModelBench.until { m.importing == 0 })
+        #expect(m.clip?.start == 6 && m.project?.media.count == 1 && m.done.count == 3)
+        // On another composition's timeline by then: only in the library.
+        m.edit("Comp") { $0.comps.append(Comp(id: "comp9", name: "Other")) }
+        m.place(files: [try ModelBench.picture("other")], at: .playhead)
+        m.enter("comp9")
+        #expect(await ModelBench.until { m.importing == 0 })
+        #expect(m.comp.clips.isEmpty && m.project?.media.count == 2 && m.project?.mainComp.clips.count == 4)
+    }
 }

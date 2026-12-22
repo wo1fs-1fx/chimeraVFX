@@ -198,6 +198,27 @@ private func gap(_ a: Prop, _ b: Prop, path: Bool = false, from: Double = 0, to:
         #expect(b.keys.count == 4 && gapSplit(b, bent, 2) < 1, "\(b.keys.count) keyframes, off by \(gapSplit(b, bent, 2))")
     }
 
+    /// y on its own: x keeps its curve, whatever is done to the ease of y.
+    @Test func oneDimension() {
+        var p = Prop(.point(.zero), keys: [Keyframe(0, .point(Vec2(0, 0))), Keyframe(1, .point(Vec2(100, 50))), Keyframe(3, .point(Vec2(-40, 90)))])
+        if let c = Easing.named("glide") { p.setCurve(0, c, path: false) }
+        p.setSide(1, into: .auto, out: .auto)
+        func off(_ q: Prop, _ d: Int) -> Double { (0...60).map { n in let t = Double(n) / 20; return abs((q.keyed(at: t, path: false).components?[d] ?? 0) - (p.keyed(at: t, path: false).components?[d] ?? 0)) }.max() ?? 0 }
+        for e in ["linear", "easyEase", "overshoot"] {
+            guard let c = Easing.named(e), let h = c.handles else { continue }
+            var q = p
+            q.setCurve(0, c, path: false, dims: [1])
+            #expect(off(q, 0) < 1e-6 && off(q, 1) > 1, "\(e)")
+            if let g = q.handles(of: 0, path: false, dims: [1]) { #expect(abs(g.x1 - h.x1) < 1e-3 && abs(g.y1 - h.y1) < 1e-3 && abs(g.x2 - h.x2) < 1e-3 && abs(g.y2 - h.y2) < 1e-3, "\(e)") } else { Issue.record("no handles") }
+        }
+        var q = p
+        q.setSides(1, .linear, path: false, dims: [1])
+        #expect(off(q, 0) < 1e-6 && abs((q.keyed(at: 2, path: false).components?[1] ?? 0) - 70) < 0.5)
+        // What only exists for a whole keyframe changes both.
+        if let c = Easing.named("bounce") { q.setCurve(0, c, path: false, dims: [1]) }
+        #expect(q.isFunction(0) && off(q, 0) > 1)
+    }
+
     /// The largest distance between a position with separate x and y and one that moves along a path.
     private func gapSplit(_ a: Prop, _ b: Prop, _ to: Double) -> Double {
         var worst = 0.0

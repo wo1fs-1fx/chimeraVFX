@@ -14,6 +14,14 @@ enum PanelLine: Hashable {
     case mask(ID), maskEnd(ID), noMasks
 
     enum Extra: Hashable { case fit, parent, blend, matte, matteKind, speed, stretch, reverse, pitch, remap, shutter }
+
+    /// The effect whose card it belongs to.
+    var card: ID? {
+        switch self {
+        case .effect(let e), .effectNote(let e), .effectEnd(let e), .setting(.effect(let e), _), .heading(.effect(let e), _): return e
+        default: return nil
+        }
+    }
 }
 
 extension Desk {
@@ -91,6 +99,8 @@ extension Desk {
         if d.id == ChimeraFX.effect || model.problems[e.id] != nil || explained.contains(e.id) { out.append(.effectNote(e.id)) }
         var group = ""
         for s in d.allParams where s.kind != .look && holds(s.condition, owner, k) {
+            // A look has a strength of its own: its mix would be the same again.
+            if s.id == "mix", d.id == ChimeraFX.effect, e.params["mix"] == nil { continue }
             // The mix belongs to the effect as a whole, so it leaves the last group.
             if s.group != group, s.id != "mix" { group = s.group; if !group.isEmpty { out.append(.heading(owner, group)) } }
             if s.id == "mix", !group.isEmpty { out.append(.heading(owner, "")) }

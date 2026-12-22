@@ -46,10 +46,10 @@ struct Header: View {
         let c = desk.model.comp, words = Times.words(c.rate), first = all.map(\.start).min() ?? clip.start
         let fixed = all.allSatisfy { $0.lane == 0 && c.magnetic }, long = all.contains { abs($0.duration - clip.duration) > c.frame / 2 }
         Text("Start").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
-        NumberField(first, range: 0...86400, step: c.frame, width: 62, words: words) { v, done in desk.move("start", done) { desk.model.setStart(v, gesture: $0) } }
+        NumberField(first, range: 0...86400, step: c.frame, width: 62, words: words, place: "start") { v, done in desk.move("start", done) { desk.model.setStart(v, gesture: $0) } }
             .disabled(fixed || desk.isLocked(clip)).help(fixed ? "Clips on the magnetic lane sit end to end: their start follows from the clips before them" : "When it starts: minutes, seconds, frames. “+10f” moves it by ten frames")
         Text("Length").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui).padding(.leading, 6)
-        NumberField(clip.duration, range: c.frame...86400, step: c.frame, width: 62, mixed: long, words: words) { v, done in desk.move("length", done) { desk.model.setLength(v, gesture: $0) } }
+        NumberField(clip.duration, range: c.frame...86400, step: c.frame, width: 62, mixed: long, words: words, place: "length") { v, done in desk.move("length", done) { desk.model.setLength(v, gesture: $0) } }
             .disabled(desk.isLocked(clip)).help("How long it plays: minutes, seconds, frames")
     }
 
@@ -142,6 +142,8 @@ struct NameField: View {
     var prompt = ""
     var size: CGFloat = 13
     var weight = 600.0
+    /// False while a click is for something else, such as selecting what has the name.
+    var ready = true
     let change: (String) -> Void
     @State private var typing = false
     @State private var text = ""
@@ -150,9 +152,10 @@ struct NameField: View {
     @State private var began: ((String) -> Void)?
     @Environment(\.isEnabled) private var enabled
 
-    init(_ name: String, prompt: String = "", size: CGFloat = 13, weight: Double = 600, change: @escaping (String) -> Void) { self.name = name; self.prompt = prompt; self.size = size; self.weight = weight; self.change = change }
+    init(_ name: String, prompt: String = "", size: CGFloat = 13, weight: Double = 600, ready: Bool = true, change: @escaping (String) -> Void) { self.name = name; self.prompt = prompt; self.size = size; self.weight = weight; self.ready = ready; self.change = change }
 
     var body: some View {
+        let can = enabled && ready
         ZStack(alignment: .leading) {
             if typing {
                 TypeLine(text: $text, font: Theme.font(size, weight), align: .left) { how in
@@ -167,11 +170,12 @@ struct NameField: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).frame(height: size + 10)
-        .background(RoundedRectangle(cornerRadius: 5).fill((typing ? Theme.well : (over && enabled ? Theme.hover.faded(0.5) : .clear)).ui))
+        .background(RoundedRectangle(cornerRadius: 5).fill((typing ? Theme.well : (over && can ? Theme.hover.faded(0.5) : .clear)).ui))
         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((typing ? Theme.accent : .clear).ui, lineWidth: 1))
         .contentShape(Rectangle())
         .onHover { over = $0 }
-        .onTapGesture { if !typing, enabled { text = name; began = change; typing = true } }
+        .onTapGesture { if !typing { text = name; began = change; typing = true } }
         .help(name.isEmpty ? "Click to name it" : name)
+        .allowsHitTesting(can)
     }
 }

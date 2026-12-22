@@ -41,20 +41,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The person knows that an export stops.
     private var leaves = false
 
+    /// Quitting waits for an answer when work can't be saved, or while something is being exported.
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
-        if !leaves, let x = model.exports.running {
+        model.player.pause()
+        let saved = model.saveNow()
+        if saved, leaves || model.exports.running == nil {
+            model.agents.stop()
+            return .terminateNow
+        }
+        window?.window.makeKeyAndOrderFront(nil)
+        if !saved { model.askAboutSaving { NSApp.terminate(nil) } } else if let x = model.exports.running {
             model.panels.showExport = false
             model.panels.question = Question(title: "Quit while “\(x.name)” is being exported?", text: "The export stops, and the unfinished file is deleted.", button: "Quit Anyway", danger: true) { [weak self] in self?.leave() }
-            return .terminateCancel
         }
-        model.player.pause()
-        guard model.saveNow() else {
-            window?.window.makeKeyAndOrderFront(nil)
-            model.askAboutSaving { NSApp.terminate(nil) }
-            return .terminateCancel
-        }
-        model.agents.stop()
-        return .terminateNow
+        return .terminateCancel
     }
 
     /// Gives the export a moment to tidy up behind itself.
