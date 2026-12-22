@@ -225,19 +225,6 @@ private struct Blocks: View {
     }
 }
 
-/// What shows through a see-through picture.
-struct Checkers: View {
-    var size: CGFloat = 8
-    var body: some View {
-        Canvas { g, s in
-            g.fill(Path(CGRect(origin: .zero, size: s)), with: .color(Theme.hex(0x3A3843).ui))
-            var p = Path()
-            for y in 0...Int(s.height / size) { for x in 0...Int(s.width / size) where (x + y) % 2 == 0 { p.addRect(CGRect(x: CGFloat(x) * size, y: CGFloat(y) * size, width: size, height: size)) } }
-            g.fill(p, with: .color(Theme.hex(0x2C2A34).ui))
-        }
-    }
-}
-
 /// Where it goes, how large it gets, and the button.
 private struct ExportFooter: View {
     let model: AppModel

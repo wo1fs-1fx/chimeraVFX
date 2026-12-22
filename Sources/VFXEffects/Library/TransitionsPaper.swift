@@ -243,7 +243,7 @@ enum TransitionsPaper {
         """)
 
     static let pixelMelt = EffectDef(
-        "pixelMelt", "Pixelate", .transition, kind: .transition,
+        "pixelMelt", "Pixel Melt", .transition, kind: .transition,
         about: "The picture turns into larger and larger blocks, changes, and sharpens into the next one, for games, reveals and censored jokes.",
         tags: ["pixels", "mosaic", "blocks", "censor", "8-bit", "low resolution"],
         params: [

@@ -143,7 +143,7 @@ enum TransitionsScreen {
             TransitionKit.backdrop("#000000"),
         ],
         presets: [EffectPreset("Switch Off", ["order": "off"]), EffectPreset("Switch On", ["order": "on"]), EffectPreset("Green Screen", ["color": "#7CFFB0", "glow": 150]), EffectPreset("Long Pause", ["dark": 45])],
-        shader: kit + """
+        poster: 0.3, shader: kit + """
         // The picture on its way to nothing: x its width, y its height, z how much of its light is left.
         static float3 squeezed(P p, float u) {
           float y = mix(1.0, 0.004, easeInOut(u / 0.55)), x = mix(1.0, p.width, easeInOut(u / 0.55)) * mix(1.0, 0.004, easeInOut((u - 0.5) / 0.38));
@@ -181,7 +181,7 @@ enum TransitionsScreen {
             .seed(),
         ],
         presets: [EffectPreset("Quick Zap", ["hold": 0, "tear": 90]), EffectPreset("Colorful", ["color": 90, "grain": 6]), EffectPreset("Half There", ["amount": 60, "hold": 40]), EffectPreset("Coarse", ["grain": 12, "light": 130])],
-        shader: kit + """
+        poster: 0.32, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), k = clamp(min(t, 1.0 - t) / max(0.5 - 0.5 * p.hold, 0.02), 0.0, 1.0); if (k <= 0.0) return t < 0.5 ? fx.from(fx.uv) : fx.to(fx.uv);
           float2 full = filled(fx); float tick = floor(fx.time * 30.0) + float(p.seed) * 13.0, line = floor(fx.pos.y / max(p.grain, 1.0));

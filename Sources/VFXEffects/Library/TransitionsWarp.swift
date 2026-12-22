@@ -214,7 +214,7 @@ enum TransitionsWarp {
             TransitionKit.motionBlur(150),
         ],
         presets: [EffectPreset("Soft Bump", ["zoom": 9, "shake": 0, "flash": 0, "split": 0]), EffectPreset("Earthquake", ["shake": 90, "zoom": 35, "split": 34, "settle": 2]), EffectPreset("Strobe Hit", ["flash": 100, "zoom": 12, "settle": 4]), EffectPreset("Pop Out", ["zoom": -22, "shake": 8])],
-        shader: kit + """
+        poster: 0.35, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx); bool hit = t >= p.when && t > 0.0; float2 full = filled(fx);
           // Before the cut the old picture leans in a little; after it everything dies away.

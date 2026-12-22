@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import VFXCore
 import VFXEffects
@@ -18,5 +19,21 @@ import VFXEffects
         let all = EffectLibrary.all
         #expect(Set(all.map(\.id)).count == all.count)
         #expect(Set(all.map(\.name)).count == all.count)
+    }
+
+    /// Half of the transitions each, side by side.
+    @Test(arguments: [0, 1]) func transitionsBeginAndEndClean(_ half: Int) throws {
+        let preview = EffectPreview(), all = EffectLibrary.all.filter { $0.kind == .transition }.enumerated().filter { $0.offset % 2 == half }.map(\.element)
+        guard let fade = EffectRegistry.shared["crossfade"] else { Issue.record("no crossfade"); return }
+        func bytes(_ d: EffectDef, _ progress: Double, _ values: [String: Value] = [:]) throws -> [UInt8] {
+            let i = try preview.image(d, values: values, width: 192, height: 108, at: 2, progress: progress)
+            return [UInt8](try #require(i.dataProvider?.data) as Data)
+        }
+        // At its ends a crossfade is one picture alone.
+        let ends = [(0.0, try bytes(fade, 0)), (1.0, try bytes(fade, 1))]
+        for d in all { for v in [[:]] + d.presets.map(\.values) { for (at, clean) in ends {
+            let far = zip(try bytes(d, at, v), clean).map { abs(Int($0) - Int($1)) }.max() ?? 0
+            #expect(far <= 3, "\(d.id) \(v) is not clean at \(at): off by \(far)")
+        } } }
     }
 }

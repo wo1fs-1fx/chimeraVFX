@@ -53,7 +53,7 @@ enum TransitionsLight {
             .seed(),
         ],
         presets: [EffectPreset("Slow Embers", ["heat": 70, "flicker": 15, "size": 1000]), EffectPreset("Blue Ice", ["color": "#2A7BFF"]), EffectPreset("Magenta Leak", ["color": "#FF2A8C", "size": 900, "angle": 0]), EffectPreset("Jumpy Reel", ["flicker": 100, "size": 380, "heat": 130])],
-        shader: kit + """
+        poster: 0.4, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), env = smoothstep(0.0, 0.5, t) * smoothstep(1.0, 0.5, t); float4 c = mix(fx.from(fx.uv), fx.to(fx.uv), smoothstep(0.47, 0.53, t)); if (env <= 0.0) return c;
           float2 d = float2(cos(p.angle), sin(p.angle)), q = (fx.pos - fx.size * 0.5) / p.size, push = drift(q * 0.9 + float(p.seed) * 3.7, fx.time * 0.8);

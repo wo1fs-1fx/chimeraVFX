@@ -182,7 +182,7 @@ struct ColorPanel: View {
                     Rectangle().fill((first ?? now).ns.ui).onTapGesture { if let f = first { take(f) } }.help("How it was. Click to go back")
                     Rectangle().fill(now.ns.ui)
                 }
-                .background(Checkers()).clipShape(RoundedRectangle(cornerRadius: 5)).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.white.opacity(0.16))).frame(width: 40, height: 21)
+                .background(Checkers(size: 4, light: true)).clipShape(RoundedRectangle(cornerRadius: 5)).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.white.opacity(0.16))).frame(width: 40, height: 21)
                 hex
                 IconButton("eyedropper", "Pick from the picture", on: source.model?.viewer.picking ?? false, size: 21, glyph: 11) { pick() }
                 IconButton("eyedropper.halffull", "Pick from anywhere on the screen", size: 21, glyph: 11) { NSColorSampler().show { c in MainActor.assumeIsolated { if let c { take(RGBA(c)) } } } }
@@ -240,7 +240,7 @@ struct ColorPanel: View {
         GeometryReader { r in
             let w = r.size.width - 12
             ZStack {
-                if checkers { Checkers().clipShape(Capsule()) }
+                if checkers { Checkers(size: 4, light: true).clipShape(Capsule()) }
                 Capsule().fill(LinearGradient(gradient: g, startPoint: .leading, endPoint: .trailing))
             }
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.08)))

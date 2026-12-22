@@ -184,19 +184,6 @@ struct Dial: View {
     }
 }
 
-/// The checkers behind colors that let something through.
-struct Checkers: View {
-    var size: CGFloat = 4
-    var body: some View {
-        Canvas { c, s in
-            c.fill(Path(CGRect(origin: .zero, size: s)), with: .color(Color(white: 0.42)))
-            var p = Path()
-            for y in 0..<Int((s.height / size).rounded(.up)) { for x in 0..<Int((s.width / size).rounded(.up)) where (x + y) % 2 == 0 { p.addRect(CGRect(x: CGFloat(x) * size, y: CGFloat(y) * size, width: size, height: size)) } }
-            c.fill(p, with: .color(Color(white: 0.62)))
-        }
-    }
-}
-
 /// A color as a small rounded field; half of it shows it solid when it is see-through.
 struct Swatch: View {
     let color: RGBA
@@ -205,7 +192,7 @@ struct Swatch: View {
     var body: some View {
         ZStack {
             if color.a < 0.999 {
-                Checkers()
+                Checkers(size: 4, light: true)
                 Rectangle().fill(color.ns.ui)
                 if color.a > 0 { Triangle().fill(color.opacity(1 / max(color.a, 1e-6)).ns.ui) }
             } else { Rectangle().fill(color.ns.ui) }

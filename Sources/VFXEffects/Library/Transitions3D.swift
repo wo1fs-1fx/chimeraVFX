@@ -92,7 +92,7 @@ enum Transitions3D {
             perspective, shade(), TransitionKit.motionBlur(), TransitionKit.backdrop(),
         ],
         presets: [EffectPreset("Up", ["way": "up"]), EffectPreset("Coin", ["turns": 1, "distance": 90, "shine": 120, "thick": 40]), EffectPreset("Close-up", ["distance": 5, "perspective": 80]), EffectPreset("Flat", ["perspective": 0, "shine": 0, "shade": 30, "thick": 0])],
-        shader: space + """
+        poster: 0.34, shader: space + """
         float4 effect(FX fx, P p) {
           float2 full = filled(fx); bool flat_ = p.way < 2; float eye = eyeAt(p.perspective), half_ = 1.0 + 2.0 * float(p.turns), open = shutter(fx, p.blur), dir = p.way % 2 == 0 ? 1.0 : -1.0;
           float thick = max(p.thick / fx.size.y, 1e-4) * 0.5; float4 sum = 0.0, back = room(fx, p.backdrop, full);
