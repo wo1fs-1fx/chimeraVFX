@@ -165,7 +165,7 @@ final class ExportQueue {
             var buttons = [AppModel.Toast.Button(title: "Show in Finder") { Finder.show([u]) }]
             if j.settings.format != .png { buttons.append(.init(title: "Play") { Finder.open(u) }) }
             model?.say(text, bad: trouble > 0, buttons)
-            if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+            if let app = NSApp, !app.isActive, !Saved.testing { app.requestUserAttention(.informationalRequest) }
         case .failed:
             // The bubble says why.
             let m = model, open = m?.panels.over == .exports
