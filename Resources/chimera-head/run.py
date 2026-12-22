@@ -799,7 +799,7 @@ def size_of(data):
 
 
 def save_picture(att, cache):
-    """The attached picture as a file, named by its contents: the same picture is there once."""
+    """The attached picture as a file, in a folder named by its contents: the same picture is there once."""
     try:
         data = base64.b64decode(att.get("data_base64") or "", validate=False)
     except (ValueError, TypeError):
@@ -812,14 +812,15 @@ def save_picture(att, cache):
     if w * h > 130000000 or max(w, h) > 24000:
         raise JobError("The attached picture is %d × %d pixels, which is too large. Attach one of at most 12000 pixels a side." % (w, h), 2)
     digest = hashlib.sha256(data).hexdigest()
-    path = os.path.join(cache, "pictures", digest[:24] + "." + kind)
+    name = os.path.splitext(os.path.basename(str(att.get("name") or "")))[0]
+    # (Its name is what the clip is called when somebody opens the video in the editor.)
+    path = os.path.join(cache, "pictures", digest[:24], (" ".join(re.findall(r"[\w-]+", name))[:40] or "Picture") + "." + kind)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     if not os.path.isfile(path) or os.path.getsize(path) != len(data):
         with open(path + ".part", "wb") as f:
             f.write(data)
         os.replace(path + ".part", path)
     os.utime(path)
-    name = os.path.splitext(os.path.basename(str(att.get("name") or "")))[0]
     if re.fullmatch(r"(?i)(?:image|img|photo|picture|pic|attachment|screenshot|clipboard|untitled|file|dsc|dscf|pxl)?[\W_\d]*(?:at[\W\d]*)?", name) or len(name) > 40:
         name = ""
     return {"path": path, "name": name, "kind": "video" if kind == "mp4" else "image", "attached": True, "digest": digest}
@@ -1462,9 +1463,9 @@ def prune(cache, history):
         if os.path.splitext(name)[0] not in kept:
             path = os.path.join(projects, name)
             shutil.rmtree(path, ignore_errors=True) if os.path.isdir(path) else os.remove(path)
-    for path in glob.glob(os.path.join(cache, "pictures", "*")):
+    for path in glob.glob(os.path.join(cache, "pictures", "*", "*")):
         if path not in used and time.time() - os.path.getmtime(path) > 3600:
-            os.remove(path)
+            shutil.rmtree(os.path.dirname(path), ignore_errors=True)
     files = []
     for folder, _, names in os.walk(cache):
         for n in names:
