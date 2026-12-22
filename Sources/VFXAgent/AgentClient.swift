@@ -164,7 +164,10 @@ public final class Router: @unchecked Sendable {
     /// Stops them and takes away what was half written.
     public func cancel() {
         lock.lock(); let e = engine; lock.unlock()
-        for j in e?.exports.all ?? [] where !j.isOver { e?.exports.cancel(j.id) }
+        let some = e?.exports.all.filter { !$0.isOver } ?? []
+        for j in some { e?.exports.stop(j.id) }
+        // Not for long: the first frame of a video can take seconds, and who ends a program doesn't wait for that.
+        for j in some { e?.exports.wait(j.id, 0.5) }
         Exporter.clearAway()
     }
 }
