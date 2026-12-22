@@ -96,4 +96,30 @@ import VFXCore
         #expect(Check.overFace(k, Vec2(0.35, 0.8), Vec2(0.65, 0.9), [face], p, p.mainComp, at: 2) == nil)
         #expect(Check.overFace(k, Vec2(0, 0.02), Vec2(1, 0.98), [face], p, p.mainComp, at: 2)?.text.contains("smaller") == true)
     }
+
+    /// White words on a white shirt are lost, also when most of the picture is dark.
+    @Test func wordsThatGetLost() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_solid", "color": "#202020", "duration": 4])
+        b.ok(["op": "add_text", "text": "Hello", "at": 0, "duration": 4, "color": "#FFFFFF"])
+        let p = try b.project, k = try #require(p.mainComp.clips.last)
+        /// A dark picture with something light in it from the left on, up to a part of its width.
+        func picture(_ part: Int) -> Glance { Glance(width: 100, height: 50, luma: (0..<5000).map { $0 % 100 < part ? 0.92 : 0.1 }) }
+        func said(_ g: Glance, _ change: (inout Clip) -> Void = { _ in }) -> Check.Item? { var k = k; change(&k); return Check.pale(k, g, Vec2(0, 0), Vec2(1, 1), p, at: 2) }
+        #expect(said(picture(0)) == nil && said(picture(15)) == nil)
+        let some = try #require(said(picture(40))), all = try #require(said(picture(100)))
+        #expect(some.text.contains("light letters over light places") && some.fix?["set"]?["shadow"]?.double == 80, "\(some.line)")
+        #expect(all.text.contains("light letters on a light picture") && all.fix?["set"]?["boxColor"]?.text == "#000000B0", "\(all.line)")
+        // With a shadow, an outline or a box it can be read; dark letters need something light.
+        #expect(said(picture(40)) { $0.props["shadow"] = 80 } == nil && said(picture(100)) { $0.props["strokeWidth"] = 6 } == nil)
+        #expect(said(picture(40)) { $0.props["color"] = Prop(.color(RGBA("#101010")!)) }?.fix?["set"]?["boxColor"]?.text == "#FFFFFFD0")
+        // Each picture behind it is looked at.
+        b.ok(["op": "add_solid", "color": "#F3EAD8", "duration": 4])
+        b.ok(["op": "set", "clip": .string(k.id), "duration": 7])
+        #expect(Check.moments(try b.clip(k.id), try b.project.mainComp) == [3.5, 5.5])
+        let drawn = lines(b, quick: false)
+        #expect(drawn.contains("“Hello” is hard to read at 0:05.50: light letters on a light picture"), "\(drawn)")
+        b.ok(["op": "set", "clip": .string(k.id), "set": ["shadow": 80]])
+        #expect(!lines(b, quick: false).contains("hard to read"))
+    }
 }

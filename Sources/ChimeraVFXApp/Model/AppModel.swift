@@ -160,6 +160,14 @@ final class AppModel {
     /// Runs something that can fail and says why when it does.
     func attempt(_ work: () throws -> Void) { do { try work() } catch { say("\(error.localizedDescription)", bad: true) } }
 
+    /// The same for what may take a while: it is done away from the main thread, and what comes of it is used here.
+    func attempt<R>(_ work: @escaping () throws -> R, then: @escaping @MainActor (R) throws -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = Result { try work() }
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.attempt { try then(r.get()) } } }
+        }
+    }
+
     // MARK: Opening and saving
 
     /// Opens a project from its file. The one that is open already stays as it is: it can be newer than its file.

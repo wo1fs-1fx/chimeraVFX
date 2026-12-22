@@ -246,11 +246,12 @@ final class CommandList {
         return e
     }
 
-    /// What the menus can do to a video right now, for the search in the library. (What the Insert menu has, the library has, too.)
+    /// What the menus can do to a video right now, for the search in the library. (What the Insert menu has, the library has, too.) And where
+    /// help is, or the settings: people type that into the first field they see.
     struct Menus { let entries: [Entry], texts: [Matcher.Text] }
     func menus() -> Menus {
         // (Who wants to cut a video doesn't look for ⌘X.)
-        let all = commands().filter { e in !e.aside && e.title != "Cut" && ["File", "Edit", "Clip", "Animate", "Mark", "On the Picture", "Keyframes"].contains { e.detail.hasPrefix($0) } || e.title == "Blade Tool" }
+        let all = commands().filter { e in !e.aside && e.title != "Cut" && ["File", "Edit", "Clip", "Animate", "Mark", "On the Picture", "Keyframes"].contains { e.detail.hasPrefix($0) } || ["Blade Tool", "Settings…", "Keyboard Shortcuts", "Show Me Around", "Connect an Agent…"].contains(e.title) }
         return Menus(entries: all, texts: all.map(\.text))
     }
 

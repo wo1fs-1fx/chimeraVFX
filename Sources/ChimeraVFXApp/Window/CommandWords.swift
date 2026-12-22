@@ -30,7 +30,7 @@ enum CommandWords {
 
     private static let list = """
         About chimeraVFX: version license credits
-        Settings…: preferences prefs options
+        Settings…: settings, preferences, options; prefs
         New Project: create sequence composition
         New Project from Files…: create import open
         Projects…: open home start screen recent browse
@@ -188,7 +188,7 @@ enum CommandWords {
         Picture Only: full screen fullscreen theater
         Enter Full Screen: fullscreen
         Keyboard Shortcuts: hotkeys keys
-        Show Me Around: tour tutorial guide intro
+        Show Me Around: help, tutorial, how to, tour; guide intro learn
         Connect an Agent…: ai claude mcp assistant codex llm
         Select Tool: selection pointer arrow
         Blade Tool: razor cut split knife

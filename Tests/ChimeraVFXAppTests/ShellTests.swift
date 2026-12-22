@@ -313,6 +313,32 @@ struct ShellTests {
         for n in ["", "  ", "..."] { f.name = n; #expect(!f.canExport) }
     }
 
+    /// A line of a ready-made title that nobody wrote is said before it gets into the finished video.
+    @Test func sampleWordsAreSaid() throws {
+        func left(_ m: AppModel, _ part: ClosedRange<Double>? = nil) -> [String] { ExportForm.samples(m.project!, m.comp, part)?.texts ?? [] }
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 12)] }
+        #expect(left(m).isEmpty)
+        m.addTitle(try #require(PresetRegistry.shared.title("cleanTitle")))
+        #expect(left(m) == ["Made by Hand", "A short film about paper"])
+        m.write("Our Trip", in: try #require(m.comp.clips.first { $0.prop("text").value.text == "Made by Hand" }).id)
+        #expect(left(m) == ["A short film about paper"] && left(m, 10...12).isEmpty)
+        let form = ExportForm(try #require(m.project), m.comp, m.exports), h = try #require(form.hints.first), place = try #require(h.clip)
+        #expect(h.warns && h.text == "“A short film about paper” is still the sample text of a title.")
+        // The button beside it leads there.
+        m.panels.showExport = true
+        m.select(nil)
+        m.show(place)
+        #expect(!m.panels.showExport && m.selection.contains(place.id) && m.comp.clip(place.id)!.contains(m.player.time))
+        // Of the designs whose words are cut into pieces nothing is said, nor of words that do as they are.
+        var silent: [String] = []
+        for t in PresetRegistry.shared.titles {
+            let one = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 12)] }
+            one.addTitle(t)
+            if left(one).isEmpty { silent.append(t.name) }
+        }
+        #expect(silent == ["Word Slam", "Scale Rush", "Stacked Lines", "Follow Button", "Countdown", "Progress Bar"])
+    }
+
     @Test func theHistoryLeadsBackAndForth() throws {
         let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1)] }
         for (i, n) in ["Rename Clip", "Added Glow to “Lamp”. It is strongest at 0:13."].enumerated() { m.editComp(n) { $0.clips[0].name = "\(i)" } }

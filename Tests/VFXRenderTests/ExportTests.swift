@@ -543,6 +543,20 @@ import VideoToolbox
         }
     }
 
+    /// Whoever exports all day, like an agent, doesn't fill the memory with what the exports were drawn with.
+    @Test func enginesAreLetGo() async throws {
+        let p = project([solid("a", "#204080", duration: 1), solid("b", "#B48EF7", lane: 1, duration: 1, ["scale": 25])], 128, 72, sound: true)
+        weak var drew: RenderEngine?
+        try autoreleasepool {
+            let e = RenderEngine(media: NoMedia(), sound: Tone(), subjects: nil), url = folder.appendingPathComponent("let go.mov")
+            drew = e
+            _ = try e.image(p, at: 0.5)
+            try MovieExport.run(FrameMaker(p, try ExportPlan(p, settings(.h264)), e), to: url, .mov, sound: Tone(), { _ in })
+        }
+        for _ in 0..<100 where drew != nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(drew == nil)
+    }
+
     // MARK: Other formats
 
     @Test func gifs() throws {

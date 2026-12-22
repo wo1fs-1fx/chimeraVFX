@@ -570,10 +570,11 @@ final class TestReel: MediaSource, @unchecked Sendable {
         var k = solid("a", "#FFFFFF")
         k.effects = [Effect(id: "e", type: "t7")]
         let ear = Ear(), hearing = RenderEngine(sound: ear), p = project([k])
-        func gray() throws -> UInt8 { let o = try hearing.image(p, at: 1).image, d = try #require(o.dataProvider?.data) as Data; return d[(o.height / 2) * o.bytesPerRow + (o.width / 2) * 4] }
-        #expect(try gray() == 0)
+        func gray() throws -> UInt8? { let o = try hearing.image(p, at: 1).image; return (o.dataProvider?.data as Data?)?[(o.height / 2) * o.bytesPerRow + (o.width / 2) * 4] }
+        let quiet = try gray()
         ear.level = 1
-        #expect(try gray() == 255)
+        let loud = try gray()
+        #expect(quiet == 0 && loud == 255)
     }
 
     @Test func aFrameThatFailsLeavesNothingBehind() throws {

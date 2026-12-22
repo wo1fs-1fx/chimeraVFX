@@ -267,7 +267,7 @@ extension LibraryState {
         case .media(let id): model.edit("Rename File") { p in if let i = p.media.firstIndex(where: { $0.id == id }) { p.media[i].name = text } }
         case .look(let id):
             guard c.name != text else { return }
-            model.attempt { replace(c.item, by: .look(try LookStore.shared.rename(id, to: text).id)) }
+            model.attempt({ try LookStore.shared.rename(id, to: text) }) { [weak self] in self?.replace(c.item, by: .look($0.id)) }
         case .stack(let id):
             guard c.name != text else { return }
             model.attempt { replace(c.item, by: .stack(try CustomStacks.rename(id, to: text))) }

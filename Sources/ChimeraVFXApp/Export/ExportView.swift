@@ -176,6 +176,7 @@ private struct ExportStage: View {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     note(h.text, h.warns ? "exclamationmark.triangle.fill" : "info.circle", h.warns ? Theme.warn : Theme.text3)
                     if let e = h.end { LinkButton("End with the Picture", size: 11.5) { end(at: e) } }
+                    if let c = h.clip { LinkButton("Show", size: 11.5) { model.show(c) } }
                 }
             }
         }
@@ -276,5 +277,15 @@ private struct ExportFooter: View {
             TextButton(model.exports.isBusy ? "Add to Queue" : "Export", style: .accent, height: 28) { form.start(model) }.disabled(!form.canExport).keyboardShortcut(.defaultAction)
         }
         .lineLimit(1)
+    }
+}
+
+extension AppModel {
+    /// Leaves the sheet for a clip that something is the matter with.
+    func show(_ c: ExportForm.Hint.Place) {
+        panels.showExport = false
+        go(to: c.comp)
+        select(c.id)
+        player.seek(c.time)
     }
 }

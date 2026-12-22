@@ -162,7 +162,7 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         switch await a.beginSheetModal(for: window) {
         case .alertFirstButtonReturn:
             guard let text = await ask("JSON.stringify(ChimeraFXUI.state.look)") as? String else { return }
-            do { try relay.apply(ChimeraFX.validate(text)); leave() } catch { await NSAlert(error: error).beginSheetModal(for: window) }
+            do { try relay.apply(await Task.detached { try ChimeraFX.validate(text) }.value); leave() } catch { await NSAlert(error: error).beginSheetModal(for: window) }
         case .alertThirdButtonReturn: leave()
         default: break
         }

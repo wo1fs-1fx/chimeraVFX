@@ -25,7 +25,10 @@ struct TopLeft: View {
     }
 
     private func tip(_ word: String, _ key: String, _ s: AppModel.Step?) -> String {
-        let what = s.map { "\(word) \($0.name.gist.typeset)" + ($0.who.map { " by \($0)" } ?? "") + " (\(key))" } ?? "\(word) (\(key))"
+        var what = word
+        if let s { what += " \(s.name.gist.typeset)" }
+        if let who = s?.who { what += " by \(who)" }
+        what += " (\(key))"
         return word == "Undo" ? "\(what)\nHold for the history" : what
     }
 }

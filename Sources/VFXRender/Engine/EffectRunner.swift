@@ -353,7 +353,7 @@ extension FrameContext {
             expectSubjects(moment, finder)
             return finder.subject(of: source, device: engine.gpu.device).map { Tex($0) }
         case .faces:
-            let list = try samples?.faces ?? source.flatMap { engine.subjects?.faces(of: $0, device: engine.gpu.device) } ?? []
+            let list = samples?.faces ?? source.flatMap { engine.subjects?.faces(of: $0, device: engine.gpu.device) } ?? []
             guard !list.isEmpty else { return nil }
             var data = [Float16](repeating: 0, count: FaceFinder.most * 8)
             for (i, f) in list.prefix(FaceFinder.most).enumerated() {

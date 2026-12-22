@@ -309,13 +309,17 @@ enum Check {
         }
         let step = max(1, list.count / 10)
         return stride(from: 0, to: list.count, by: step).flatMap { i -> [Item] in
-            let k = list[i], t = settled(k)
-            var q = p
+            let k = list[i]
+            var q = p, face: Item?, faint: Item?
             // All that belongs to the title goes, so that only what is behind it is left.
             for id in Titles.parts(k.id, c).map(\.id) + [k.id] { Edits.change(id, c.id, in: &q) { $0.enabled = false } }
-            guard let b = Sizing.box(k, p, c, at: t), let r = try? tools.frame(q, c.id, at: t, side: 640) else { return [] }
-            let half = Vec2(c.size.x / 2, c.size.y / 2), from = Vec2((b.min.x + half.x) / c.size.x, (b.min.y + half.y) / c.size.y), to = Vec2((b.max.x + half.x) / c.size.x, (b.max.y + half.y) / c.size.y)
-            return [overFace(k, from, to, faces(r.image), p, c, at: t), pale(k, r.image, from, to, p, at: t)].compactMap { $0 }
+            for t in moments(k, c) where face == nil || faint == nil {
+                guard let b = Sizing.box(k, p, c, at: t), let r = try? tools.frame(q, c.id, at: t, side: 640) else { continue }
+                let half = Vec2(c.size.x / 2, c.size.y / 2), from = Vec2((b.min.x + half.x) / c.size.x, (b.min.y + half.y) / c.size.y), to = Vec2((b.max.x + half.x) / c.size.x, (b.max.y + half.y) / c.size.y)
+                face = face ?? overFace(k, from, to, faces(r.image), p, c, at: t)
+                faint = faint ?? Glance(r.image, width: 192).flatMap { pale(k, $0, from, to, p, at: t) }
+            }
+            return [face, faint].compactMap { $0 }
         }
     }
 
@@ -348,13 +352,31 @@ enum Check {
         return Item(text: "\(k.label) lies over a face at \(Show.time(t)). Move it\(free.map { $0 > 0.5 ? " down" : " up" } ?? " or make it smaller").", clips: [k.id], time: t, fix: fix)
     }
 
-    private static func pale(_ k: Clip, _ i: CGImage, _ a: Vec2, _ b: Vec2, _ p: Project, at t: Double) -> Item? {
-        guard k.effects.isEmpty, k.prop("strokeWidth").value.number < 2, k.prop("boxColor").value.color.a < 0.4, let tone = Glance(i, width: 192)?.tone(a, b) else { return nil }
-        let ink = k.prop("color").value.color, letters = 0.2126 * ink.r + 0.7152 * ink.g + 0.0722 * ink.b
+    /// Letters that can't be told from the picture behind them, everywhere or in some places: half a word on a white shirt is lost, however dark
+    /// the rest is.
+    static func pale(_ k: Clip, _ g: Glance, _ a: Vec2, _ b: Vec2, _ p: Project, at t: Double) -> Item? {
+        let v = g.values(a, b), ink = k.prop("color").value.color, letters = 0.2126 * ink.r + 0.7152 * ink.g + 0.0722 * ink.b
+        guard !v.isEmpty, k.effects.isEmpty, k.prop("strokeWidth").value.number < 2, k.prop("boxColor").value.color.a < 0.4, letters < 0.5 || k.prop("shadow").value.number < 40 else { return nil }
         func light(_ v: Double) -> Double { pow(max(0, v), 2.2) + 0.05 }
-        let x = light(letters), m = light(tone.mean)
-        guard max(x, m) / min(x, m) < 1.8 else { return nil }
-        return Item(text: "\(k.label) is hard to read at \(Show.time(t)): \(letters > 0.5 ? "light" : "dark") letters on a \(tone.mean > 0.5 ? "light" : "dark") picture. Give it a box, an outline or another color.", clips: [k.id], time: t,
-                    fix: ["op": "set", "project": .string(p.id), "clip": .string(k.id), "set": ["boxColor": letters > 0.5 ? "#000000B0" : "#FFFFFFD0"]])
+        let own = light(letters), mean = Double(v.reduce(0, +)) / Double(v.count)
+        func contrast(_ v: Double) -> Double { let m = light(v); return max(own, m) / min(own, m) }
+        let all = contrast(mean) < 1.8, lost = Double(v.filter { contrast(Double($0)) < 1.5 }.count) / Double(v.count)
+        guard all || lost > 0.22 else { return nil }
+        let kind = letters > 0.5 ? "light" : "dark", place = all ? "on a \(mean > 0.5 ? "light" : "dark") picture" : "over \(kind) places in the picture"
+        // A shadow leaves the picture as it is, and is enough where only a part is lost. (It is dark, and of no use to dark letters.)
+        let fix: JSON = all || letters < 0.5 ? ["boxColor": letters > 0.5 ? "#000000B0" : "#FFFFFFD0"] : ["shadow": 80]
+        return Item(text: "\(k.label) is hard to read at \(Show.time(t)): \(kind) letters \(place). Give it \(all ? "a box" : (letters > 0.5 ? "a shadow, a box" : "a box")), an outline or another color.", clips: [k.id], time: t,
+                    fix: ["op": "set", "project": .string(p.id), "clip": .string(k.id), "set": fix])
+    }
+
+    /// When a text is looked at: in its middle, and while each of the other pictures behind it shows.
+    static func moments(_ k: Clip, _ c: Comp) -> [Double] {
+        let t = settled(k)
+        var others: [Double] = []
+        for o in c.clips where o.enabled && o.lane < k.lane && [.video, .image, .solid, .comp].contains(o.kind) && !o.contains(t) && !Timeline.isGap(o) {
+            let from = max(o.start, k.start), to = min(o.end, k.end)
+            if to - from > 0.5 { others.append((from + to) / 2) }
+        }
+        return [t] + others.sorted().prefix(4)
     }
 }
