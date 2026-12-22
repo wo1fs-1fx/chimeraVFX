@@ -78,7 +78,7 @@ extension ViewerView {
             return m == nil || m?.shape == .path ? "Click the line to add a point, ⌥-click a point to curve it, Esc to finish" : "Drag the mask by its handles, Esc to finish"
         case .rectangle, .ellipse: return name.map { "Drag to draw a mask on \($0)" } ?? "Drag to draw a shape"
         case .pen: return (k?.isBlankShape ?? false ? "Draw the shape" : name.map { "Mask on \($0)" } ?? "New shape") + ": click for corners, drag for curves"
-        case .text: return "Click where the text should go"
+        case .text: return "Click where the text should go, or drag to set its width"
         case .crop: return name.map { "Crop \($0), then press ↩" }
         }
     }
