@@ -23,6 +23,11 @@ final class FrameConverter: @unchecked Sendable {
             default: return kCVPixelFormatType_32BGRA
             }
         }
+
+        /// Memory for a pixel.
+        var bits: Int {
+            switch self { case .yuv420: return 12; case .yuv420ten: return 24; case .yuv422, .rgba8, .plain8: return 32; case .ayuv, .rgba16: return 64 }
+        }
     }
 
     private struct Uniforms {
