@@ -48,7 +48,7 @@ extension CurveGraph {
                 curves += g.list.map { c in ActionItem(c.name, if: { eases }) { m.setEase(c, moves) } }
             }
             add(sub("Curve", curves), .separator(),
-                ActionItem("Copy Ease", if: { !moves.isEmpty }) { m.copyEase(moves.first) },
+                ActionItem("Copy Ease", if: { !moves.isEmpty }) { state.copyEase() },
                 ActionItem("Paste Ease", if: { !moves.isEmpty && m.copiedEase != nil }) { if let c = m.copiedEase { m.setEase(c, moves, pasting: true) } },
                 ActionItem("Flatten Speed") { m.flattenKeys() },
                 ActionItem("Reverse Keyframes") { m.reverseKeys() }, .separator())

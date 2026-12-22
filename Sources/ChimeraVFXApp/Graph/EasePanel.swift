@@ -11,27 +11,53 @@ struct EasePanel: View {
         let moves = state.moves, shapes = moves.prefix(200).compactMap { state.shape($0) }, first = shapes.first
         let others = shapes.dropFirst().reduce(into: [EaseShape]()) { out, s in if let f = first, !s.isNear(f), !out.contains(s), out.count < 6 { out.append(s) } }
         GeometryReader { g in
-            let tall = g.size.height > 430
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 8) {
-                    if tall {
-                        EasePad(state: state, shape: first, others: others).frame(height: 156)
-                        HStack(alignment: .top, spacing: 8) { Facts(state: state, shape: first, mixed: !others.isEmpty, moves: moves); Spacer(minLength: 0); EaseSides(state: state, off: moves.isEmpty && model.keys.isEmpty) }
-                    } else {
-                        HStack(alignment: .top, spacing: 8) {
-                            EasePad(state: state, shape: first, others: others).frame(width: 108, height: 100)
-                            VStack(alignment: .leading, spacing: 8) { EaseSides(state: state, off: moves.isEmpty && model.keys.isEmpty); Facts(state: state, shape: first, mixed: !others.isEmpty, moves: moves) }
+            // The pad stays where it is as long as that leaves the shelf some rows.
+            let stays = g.size.height > 230
+            let pad = Pad(state: state, shape: first, others: others, moves: moves, tall: g.size.height > 380)
+            ScrollViewReader { scroll in
+                VStack(spacing: 0) {
+                    if stays { pad.padding(10); Line() }
+                    ScrollView(.vertical) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if !stays { pad }
+                            EaseShelf(state: state, on: others.isEmpty ? first : nil, off: moves.isEmpty || shapes.isEmpty, saved: state.saved).equatable()
                         }
+                        .padding(10)
                     }
-                    EaseShelf(state: state, on: others.isEmpty ? first : nil, off: moves.isEmpty || shapes.isEmpty, saved: state.saved).equatable()
+                    .scrollIndicators(.automatic)
                 }
-                .padding(10)
+                // An ease that was just saved shows, ready to get its name.
+                .onChange(of: state.naming) { if let n = state.naming { withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo("yours \(n)", anchor: UnitPoint(x: 0.5, y: 0.92)) } } }
             }
-            .scrollIndicators(.automatic)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.panel.ui)
         .overlay(alignment: .leading) { Line(vertical: true) }
+    }
+
+    /// The ease of the moves, with the kinds of keyframes next to it or below.
+    private struct Pad: View {
+        let state: CurveState
+        let shape: EaseShape?
+        let others: [EaseShape]
+        let moves: [CurveState.Move]
+        let tall: Bool
+
+        var body: some View {
+            let pad = EasePad(state: state, shape: shape, others: others), sides = EaseSides(state: state, off: moves.isEmpty && state.model.keys.isEmpty)
+            let facts = Facts(state: state, shape: shape, mixed: !others.isEmpty, moves: moves, short: !tall)
+            if tall {
+                VStack(spacing: 8) {
+                    pad.frame(height: 144)
+                    HStack(alignment: .top, spacing: 8) { facts; Spacer(minLength: 0); sides }
+                }
+            } else {
+                HStack(alignment: .top, spacing: 8) {
+                    pad.frame(width: 118, height: 88)
+                    VStack(alignment: .leading, spacing: 8) { sides; facts }
+                }
+            }
+        }
     }
 
     /// What the ease is called, and how many moves it is for.
@@ -40,18 +66,19 @@ struct EasePanel: View {
         let shape: EaseShape?
         let mixed: Bool
         let moves: [CurveState.Move]
+        let short: Bool
 
         var body: some View {
             VStack(alignment: .leading, spacing: 2) {
                 if let shape {
-                    Text(mixed ? "Different" : name(shape)).font(Theme.font(11.5, 620).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
+                    Text(mixed ? "Different" : state.name(shape) ?? "Custom").font(Theme.font(11.5, 620).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
                     Text(moves.count == 1 ? (state.model.keys.isEmpty ? "at the playhead" : "1 move") : "\(moves.count) moves").font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
                 } else {
-                    Text(moves.isEmpty ? "Select two keyframes, or put the playhead between them." : "It jumps at the keyframe: nothing to ease.").font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    let why = moves.isEmpty ? "Select two keyframes, or put the playhead between them." : "It jumps at the keyframe: nothing to ease."
+                    Text(!short ? why : (moves.isEmpty ? "Select two keyframes" : "Nothing to ease: it jumps")).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(3).fixedSize(horizontal: false, vertical: true).help(why)
                 }
             }
         }
-        private func name(_ s: EaseShape) -> String { s.named?.name ?? state.saved.first { $0.curve.map { EaseShape($0).isNear(s) } ?? false }?.name ?? "Custom" }
     }
 }
 
@@ -60,9 +87,9 @@ struct EaseActions: View {
     let state: CurveState
     var body: some View {
         let off = state.moves.isEmpty
-        IconButton("doc.on.doc", "Copy this ease", size: 22, glyph: 10) { state.model.copyEase(state.moves.first) }.disabled(off)
+        IconButton("doc.on.doc", "Copy this ease", size: 22, glyph: 10) { state.copyEase() }.disabled(off)
         IconButton("doc.on.clipboard", "Paste an ease here", size: 22, glyph: 10) { state.pasteEase() }.disabled(off)
-        IconButton("plus", "Save this ease: it appears under Yours", size: 22, glyph: 11) { state.saveEase() }.disabled(off)
+        IconButton("plus", "Keep this ease: it joins the others at the end", size: 22, glyph: 11) { state.saveEase() }.disabled(off)
     }
 }
 
@@ -84,7 +111,7 @@ private struct EaseSides: View {
                 button(.smooth, "Smooth: passes the keyframe without slowing down") { state.side(.auto) }
             }
         }
-        .frame(width: 94)
+        .frame(width: 86)
         .disabled(off)
     }
 
@@ -97,7 +124,7 @@ private struct EaseSides: View {
         @Environment(\.isEnabled) private var enabled
         var body: some View {
             Button(action: action) {
-                Glyph(kind: kind).frame(width: 22, height: 13)
+                Glyph(kind: kind).frame(width: 19, height: 12)
                     .foregroundStyle((over ? Theme.accentBright : Theme.text2).ui)
                     .frame(maxWidth: .infinity).frame(height: 22)
                     .background(RoundedRectangle(cornerRadius: 5).fill((over ? Theme.hover : Theme.raised).ui))
@@ -143,7 +170,6 @@ private struct EaseShelf: View, Equatable {
     let on: EaseShape?
     let off: Bool
     let saved: [SavedEase]
-    @State private var renaming: Int?
     static func == (a: EaseShelf, b: EaseShelf) -> Bool { a.on == b.on && a.off == b.off && a.saved == b.saved }
 
     private let grid = Array(repeating: GridItem(.flexible(), spacing: 5), count: 3)
@@ -161,9 +187,10 @@ private struct EaseShelf: View, Equatable {
                 LazyVGrid(columns: grid, spacing: 5) {
                     ForEach(saved) { s in
                         if let e = s.curve {
-                            EaseTile(ease: e, name: s.name, on: on?.isNear(EaseShape(e)) ?? false, renaming: renaming == s.id ? { rename(s, $0) } : nil, hover: hover) { use(e) }
+                            EaseTile(ease: e, name: s.name, on: on?.isNear(EaseShape(e)) ?? false, renaming: state.naming == s.id ? { rename(s, $0) } : nil, hover: hover) { use(e) }
                                 .help("\(s.name): \(s.code)")
-                                .contextMenu { Button("Rename") { renaming = s.id }; Button("Delete") { state.saved.removeAll { $0.id == s.id } } }
+                                .contextMenu { Button("Rename") { state.naming = s.id }; Button("Delete") { state.saved.removeAll { $0.id == s.id } } }
+                                .id("yours \(s.id)")
                         }
                     }
                 }
@@ -188,7 +215,7 @@ private struct EaseShelf: View, Equatable {
 
     private func use(_ e: EaseCurve) { state.model.setEase(e, state.moves) }
     private func rename(_ s: SavedEase, _ name: String?) {
-        renaming = nil
+        if state.naming == s.id { state.naming = nil }
         let n = name?.trimmingCharacters(in: .whitespaces) ?? ""
         if !n.isEmpty, let i = state.saved.firstIndex(where: { $0.id == s.id }) { state.saved[i].name = n }
     }
@@ -213,14 +240,16 @@ private struct EaseTile: View {
         VStack(spacing: 1) {
             TimelineView(.animation(paused: !over)) { t in
                 Canvas { c, s in
-                    let box = CGRect(x: 7, y: 8, width: s.width - 14, height: s.height - 14), f = EaseShape(ease)
-                    func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: box.minX + box.width * x, y: box.maxY - box.height * y) }
+                    // Room for what goes past the start or the end.
+                    let box = CGRect(x: 7, y: 7, width: s.width - 14, height: s.height - 12), f = EaseShape(ease), ys = (0...72).map { ease(Double($0) / 72) }
+                    let lo = min(0, ys.min() ?? 0), hi = max(1, ys.max() ?? 1)
+                    func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: box.minX + box.width * x, y: box.maxY - box.height * (y - lo) / (hi - lo)) }
                     var p = Path()
                     p.move(to: at(0, 0))
                     switch f {
                     case .hold: p.addLine(to: at(1, 0)); p.addLine(to: at(1, 1))
                     case .handles(let b): p.addCurve(to: at(1, 1), control1: at(b.x1, b.y1), control2: at(b.x2, b.y2))
-                    case .function: for n in 1...72 { p.addLine(to: at(Double(n) / 72, ease(Double(n) / 72))) }
+                    case .function: for (n, y) in ys.enumerated() { p.addLine(to: at(Double(n) / 72, y)) }
                     }
                     c.stroke(p, with: .color((on ? Theme.accentBright : (over ? Theme.text : Theme.text2)).ui), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
                     if over {
@@ -231,10 +260,10 @@ private struct EaseTile: View {
             }
             .frame(height: 34)
             if let renaming {
-                TextField("", text: $text).textFieldStyle(.plain).font(Theme.font(10, 520).ui).multilineTextAlignment(.center).focused($focused).padding(.horizontal, 4)
+                TextField("", text: $text).textFieldStyle(.plain).font(Theme.font(10, 520).ui).multilineTextAlignment(.center).focused($focused).padding(.horizontal, 4).frame(height: 13)
                     .onAppear { text = name; focused = true }
                     .onSubmit { renaming(text) }.onExitCommand { renaming(nil) }.onChange(of: focused) { if !focused { renaming(text) } }
-            } else { Text(name).font(Theme.font(10, on ? 620 : 500).ui).foregroundStyle((on ? Theme.accentBright : (over ? Theme.text : Theme.text2)).ui).lineLimit(1).minimumScaleFactor(0.85).padding(.horizontal, 3) }
+            } else { Text(name).font(Theme.font(10, on ? 620 : 500).ui).foregroundStyle((on ? Theme.accentBright : (over ? Theme.text : Theme.text2)).ui).lineLimit(1).minimumScaleFactor(0.85).padding(.horizontal, 3).frame(height: 13) }
         }
         .padding(.bottom, 5)
         .frame(maxWidth: .infinity)

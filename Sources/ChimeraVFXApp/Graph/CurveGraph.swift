@@ -64,7 +64,8 @@ final class CurveGraph: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
-        layer?.masksToBounds = true
+        // (Also so that it hears of the pointer only over itself.)
+        clipsToBounds = true
         // The timeline's playhead goes on through the curves.
         playhead.backgroundColor = ClipPainter.brightest.cgColor
         head.fillColor = ClipPainter.brightest.cgColor
