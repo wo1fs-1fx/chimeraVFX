@@ -36,6 +36,7 @@ enum CommandWords {
         Duplicate: copy clone
         Delete: remove erase lift
         Delete and Close Gap: ripple remove extract
+        Delete and Leave Gap: lift replace with gap remove
         Select All: everything
         Deselect All: none unselect
         Find in Library: search browser
@@ -73,7 +74,7 @@ enum CommandWords {
         End with the Picture: music fade out trim song
         Cut Out Pauses: silence remove jump cut gaps tighten dead air
         Captions from Speech…: subtitles transcribe transcription text srt auto
-        Detach Audio: separate extract unlink sound
+        Detach Audio: separate extract unlink sound expand
         Link Clips: group sync
         Unlink Clips: ungroup separate
         Nest Clips: precompose pre-compose precomp compound group composition combine merge
@@ -98,6 +99,7 @@ enum CommandWords {
         Solid: layer
         Adjustment Clip: layer
         Null: object layer
+        Gap: empty black space pause slug
         Add Marker: flag note bookmark
         Add Beat: rhythm music
         Remove All Markers: delete clear
@@ -110,6 +112,9 @@ enum CommandWords {
         Range Start: in point mark set work area
         Range End: out point mark set work area
         Clear Range: in out points work area
+        Delete Range: extract ripple cut out remove in out
+        Next Marker: jump beat
+        Previous Marker: jump beat
         Next Edit: jump cut
         Previous Edit: jump cut
         Go to Start: home beginning
@@ -119,7 +124,8 @@ enum CommandWords {
         Sound While Scrubbing: audio hear
         Playback Quality: preview resolution proxy performance
         Zoom In: closer
-        Zoom to Fit: whole timeline
+        Zoom to Fit: whole timeline back
+        Zoom to Selection: closer clip back
         Snapping: magnet
         Skimming: hover scrub
         Magnetic Main Lane: storyline ripple position
@@ -140,6 +146,7 @@ enum CommandWords {
         Connect an Agent…: ai claude mcp assistant codex llm
         Select Tool: selection pointer arrow
         Blade Tool: razor cut split knife
+        Slip Tool: slide move between trim
         Pan Tool: hand scroll
         Zoom Tool: magnify
         Rectangle Tool: draw mask square box shape

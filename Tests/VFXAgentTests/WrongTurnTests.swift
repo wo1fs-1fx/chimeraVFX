@@ -1,0 +1,204 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+import VFXRender
+
+/// Wrong turns that small models really took. The call that nearly fits is done, or the answer leads back in one step.
+@Lane1 struct WrongTurnTests {
+    // MARK: Names of another kind
+
+    @Test func whatHasTheNameIsUsed() throws {
+        let b = try Bench.colors()
+        // A generator instead of an effect: over the clip, as long as it.
+        let snow = b.ok(["op": "add_effect", "clip": "c6", "effect": "Snow"]), k = try b.clip(snow.clip)
+        #expect(k.kind == .solid && k.effects.map(\.type) == ["snow"] && k.lane > 0 && snow.warnings.contains { $0.contains("is a generator") }, "\(snow.all)")
+        // Clips of one color can show it themselves.
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "generator", "settings": ["kind": "clouds"]])
+        #expect(try b.clip("c1").effects.map(\.type) == ["clouds"])
+        #expect(b.ok(["op": "apply_motion", "clip": "c2", "motion": "glow"]).warnings.contains { $0.contains("add_effect was used") })
+        #expect(b.ok(["op": "apply_look", "clip": "c2", "look": "vhs"]).warnings.contains { $0.contains("add_effect was used") })
+        #expect(try b.clip("c2").effects.map(\.type) == ["glow", "vhs"])
+        #expect(b.ok(["op": "add_effect", "clip": "c3", "effect": "whip pan"]).warnings.contains { $0.contains("add_transition was used") })
+        #expect(try b.clip("c3").transitionIn?.type == "whipPan")
+        #expect(b.ok(["op": "add_transition", "clip": "c3", "transition": "Golden Reel"]).warnings.contains { $0.contains("apply_look was used") })
+        #expect(b.ok(["op": "add_effect", "clip": "c4", "effect": "bounce in"]).warnings.contains { $0.contains("apply_motion was used") })
+        // What can't be done without more is refused with where it belongs.
+        b.no(["op": "add_effect", "effect": "whip pan"], "needs “clip”")
+        // One undo step for each.
+        let n = try b.project.log.count
+        b.ok(["op": "add_effect", "clip": "c5", "effect": "slow push in"])
+        #expect(try b.project.log.count == n + 1)
+    }
+
+    @Test func settingsAreTold() throws {
+        let b = try Bench.colors(), r = b.ok(["op": "add_effect", "clip": "c1", "effect": "vhs", "settings": ["tracking": 90]])
+        #expect(r.message.contains("tracking 90%") && r.message.contains("Presets: "), "\(r.message)")
+    }
+
+    // MARK: Transitions
+
+    @Test func transitionsFindTheirCut() throws {
+        let b = try Bench.colors()
+        func on(_ r: CommandResult) throws -> [ID] { let c = try b.comp; defer { b.ok(["op": "undo"]) }; return c.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() }
+        // A clip and a time: the side of the clip that is nearer to it.
+        #expect(try on(b.ok(["op": "add_transition", "clip": "c2", "at": 4])) == ["c3"])
+        #expect(try on(b.ok(["op": "add_transition", "clip": "c2", "at": 2])) == ["c2"])
+        // The first clip has only the cut at its end.
+        let first = b.ok(["op": "add_transition", "clip": "c1"])
+        #expect(first.message.contains("c1 → c2 at 0:02.00") && first.message.contains("1 of the 4 cuts"), "\(first.message)")
+        #expect(try on(first) == ["c2"])
+        #expect(try on(b.ok(["op": "add_transition", "at": "2, 6, 8"])) == ["c2", "c4", "c5"])
+        // The whole video starts and ends with a fade when that is asked for.
+        #expect(try on(b.ok(["op": "add_transition", "clip": "c1", "side": "start"])) == ["c1"])
+    }
+
+    // MARK: Projects
+
+    @Test func aProjectThatWasJustMadeComesBack() throws {
+        let b = Bench()
+        func make(_ who: String, _ more: [String: JSON] = [:]) -> CommandResult { b.engine.run(.object(["op": "create_project", "name": "City Night"].merging(more) { a, _ in a }), who: who) }
+        let one = make("small"), two = make("small", ["format": "vertical"])
+        #expect(one.project == two.project && two.message.contains("1080×1920"), "\(two.message)")
+        _ = b.engine.run(["op": "add_text", "project": .str(one.project), "text": "Hi"], who: "small")
+        let three = make("small")
+        #expect(three.project == one.project && three.message.contains("c1"), "\(three.message)")
+        // Somebody else's of the same name stays theirs.
+        #expect(make("other").project != one.project)
+        #expect(try b.store.list().count == 2)
+    }
+
+    @Test func aBatchKnowsTheOnlyProject() throws {
+        let b = try Bench.colors()
+        #expect(b.engine.run(["op": "batch", "ops": [["op": "set", "clip": "c1", "opacity": 50]]], who: "x").project == "trip")
+    }
+
+    // MARK: Cutting
+
+    @Test func trimmingWhenAPartShouldGo() throws {
+        let b = try Bench.colors()
+        let r = b.ok(["op": "trim", "clip": "c2", "start": 2.5, "end": 3.5])
+        #expect(r.warnings.contains { $0.contains("undo, then delete_range {\"from\": 2.5, \"to\": 3.5}") }, "\(r.warnings)")
+        b.ok(["op": "undo"])
+        b.no(["op": "trim", "start": 2, "end": 3.5], "delete_range {")
+        b.no(["op": "trim", "clip": "all", "start": 2, "end": 3.5], "delete_range {\"from\": 2, \"to\": 3.5}")
+        b.no(["op": "trim", "clip": "c2", "start": 3, "end": 3], "delete_clips {\"clip\": \"c2\"}")
+        // Commands can be sent back as they are written in answers.
+        #expect(b.run(.string("delete_range {\"project\": \"trip\", \"from\": 2.5, \"to\": 3.5}")).ok)
+        #expect(try b.comp.duration == 9)
+    }
+
+    @Test func anEmptyLaneSaysWhereTheClipsAre() throws {
+        let b = try Bench.colors()
+        b.no(["op": "set", "clip": "lane 3", "opacity": 50], "nothing on lane 3", "main lane: c1", "lane 1: c6")
+    }
+
+    // MARK: Times and values
+
+    @Test func minutesInAShortVideo() throws {
+        let b = try Bench.colors(), t = try b.clip(b.ok(["op": "add_text", "text": "Hi", "at": "2:00", "duration": "1:15"]).clip)
+        #expect(t.start == 2 && t.duration == 1.5)
+        b.ok(["op": "animate", "clip": "c1", "property": "opacity", "from": 100, "to": 0, "start": "1:00", "end": "2:00"])
+        #expect(try b.clip("c1").props["opacity"]?.keys.map(\.t) == [1, 2])
+        // An hour long, a minute is a minute.
+        b.ok(["op": "set", "clip": "c5", "duration": 300])
+        #expect(try b.clip(b.ok(["op": "add_text", "text": "Hi", "at": "2:00"]).clip).start == 120)
+    }
+
+    @Test func valuesForAllAreForThoseThatHaveThem() throws {
+        let b = try Bench.full()
+        let r = b.ok(["op": "set", "clip": "all", "fit": "fill"])
+        #expect(!r.warnings.contains { $0.contains("fit") }, "\(r.warnings)")
+        #expect(try b.clip("c1").fit == .fill && b.clip("c3").fit == .fill)
+        b.no(["op": "set", "clip": "c6", "fit": "fill"], "“fit” is for videos and pictures")
+        b.no(["op": "set", "clip": "texts", "fit": "fill"], "“fit” is for videos and pictures")
+        // Less than silent can only be decibels.
+        let v = b.ok(["op": "set", "clip": "c6", "volume": -6])
+        #expect(try abs(b.clip("c6").prop("volume").value.number - 50.1) < 0.1 && v.warnings.contains { $0.contains("-6 dB") })
+    }
+
+    // MARK: Movement
+
+    @Test func zoomsAsTheyAreMeant() throws {
+        let b = try Bench.colors()
+        let own = b.ok(["op": "apply_motion", "clip": "c1", "motion": "zoom", "from": 100, "to": 120, "duration": 2])
+        #expect(own.warnings.contains { $0.contains("animate was used") })
+        #expect(try b.clip("c1").props["scale"]?.keys.map(\.v) == [.point(Vec2(100, 100)), .point(Vec2(120, 120))])
+        b.ok(["op": "set", "clip": "c2", "duration": 6])
+        let slow = b.ok(["op": "apply_motion", "clip": "c2", "motion": "zoom in", "duration": 6])
+        #expect(slow.message.contains("Slow Push In over the whole clip"), "\(slow.message)")
+        #expect(b.ok(["op": "apply_motion", "clip": "c2", "motion": "zoom in"]).warnings.contains { $0.contains("\"motion\": \"Slow Push In\"") })
+        // One keyframe moves nothing; the start and the goal beside it do.
+        b.ok(["op": "animate", "clip": "c3", "property": "opacity", "from": 100, "to": 0, "keyframes": [["time": 2, "value": 0]]])
+        #expect(try b.clip("c3").props["opacity"]?.keys.map(\.v.number) == [100, 0])
+    }
+
+    // MARK: Files
+
+    @Test func filesThatAreThereAlready() throws {
+        let b = try Bench.full()
+        let r = b.ok(["op": "import_media", "files": ["/Users/me/Desktop/beach.mov", "sunset.jpg"]])
+        #expect(r.message.contains("m1 “beach.mov”") && r.message.contains("in the project already") && r.message.contains("add_clip {"), "\(r.message)")
+        b.no(["op": "import_media", "files": ["/Users/me/Desktop/nothing.mov"]], "In the project already: m1")
+    }
+
+    // MARK: Generators
+
+    /// Which ones cover what is under them is a list, because an answer can't wait for a picture. This looks at all of them.
+    @Test func whichGeneratorsFillTheFrame() throws {
+        let b = try Bench.trip(width: 160, height: 90), all = EffectRegistry.shared.all.filter { $0.kind == .generator && !CustomEffects.isMine($0.id) }
+        #expect(all.count > 30)
+        let g = try #require(CGContext(data: nil, width: 160, height: 90, bitsPerComponent: 8, bytesPerRow: 640, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        for d in all {
+            let k = b.ok(["op": "add_generator", "generator": .string(d.id), "at": 0, "duration": 4, "lane": 1])
+            let i = try b.engine.tools.frame(b.project, b.comp.id, at: 2, side: 160, transparent: true).image
+            g.clear(CGRect(x: 0, y: 0, width: 160, height: 90))
+            g.draw(i, in: CGRect(x: 0, y: 0, width: 160, height: 90))
+            let px = try #require(g.data).assumingMemoryBound(to: UInt8.self), covered = (0..<160 * 90).reduce(0) { $0 + (px[$1 * 4 + 3] > 245 ? 1 : 0) }
+            #expect((covered > 160 * 90 * 97 / 100) == Adding.filling.contains(d.id), "\(d.id) covers \(covered * 100 / (160 * 90)) % of the frame")
+            b.ok(["op": "delete_clips", "clip": .string(k.clip)])
+        }
+    }
+
+    @Test func generatorsInTheRow() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_generator", "generator": "clouds", "duration": 3])
+        let second = b.ok(["op": "add_generator", "generator": "snow", "after": "c1"])
+        #expect(try b.clip(second.clip).start == 3 && second.warnings.contains { $0.contains("move {") && $0.contains("\"lane\": 1") }, "\(second.all)")
+        let over = b.ok(["op": "add_generator", "generator": "sunburst", "at": 0, "lane": 1, "duration": 1])
+        #expect(over.warnings.contains { $0.contains("hides the main lane") } == Adding.filling.contains("sunburst"), "\(over.all)")
+    }
+
+    // MARK: Going in circles
+
+    @Test func theSameCallAgain() throws {
+        let t = Talk(try Bench.colors()), wrong: JSON = ["project": "trip", "clip": "c9", "opacity": 50]
+        let first = t.call("set", wrong), again = t.call("set", wrong)
+        #expect(first.bad && !first.text.contains("sent before"))
+        #expect(again.bad && again.text.contains("sent before") && again.text.contains("Example: {\"op\": \"set\", \"project\": \"trip\"") && again.text.contains("main lane:"), "\(again.text)")
+        // Another mistake is a new one.
+        #expect(!t.call("set", ["project": "trip", "clip": "c8", "opacity": 50]).text.contains("sent before"))
+        let look: JSON = ["project": "trip", "at": 1, "width": 160]
+        #expect(t.call("render_frame", look).parts.count == 2)
+        #expect(t.call("render_frame", look).text.contains("Nothing was changed"))
+        let third = t.call("render_frame", look)
+        #expect(third.parts.count == 1 && third.text.contains("third time") && third.text.contains("export_video"), "\(third.text)")
+        // After a change it is a new question.
+        _ = t.call("set", ["project": "trip", "clip": "c1", "opacity": 50])
+        #expect(t.call("render_frame", look).parts.count == 2)
+        let text: JSON = ["project": "trip", "text": "Twice", "at": 3]
+        #expect(!t.call("add_text", text).text.contains("done twice") && t.call("add_text", text).text.contains("done twice"))
+    }
+
+    @Test func aForgottenProject() throws {
+        let b = try Bench.colors(), t = Talk(b)
+        try b.store.create(Project(id: "later", name: "Later", width: 100, height: 100, fps: 30))
+        #expect(t.call("set", ["clip": "c1", "opacity": 50]).text.contains("needs “project”"))
+        _ = t.call("read_project", ["project": "trip"])
+        let one = t.call("set", ["clip": "c1", "opacity": 50]), two = t.call("set", ["clip": "c1", "opacity": 60])
+        #expect(!one.bad && one.text.contains("goes on with “trip”") && !two.bad && !two.text.contains("goes on"), "\(one.text) \(two.text)")
+        #expect(!t.call("batch", ["ops": [["op": "set", "clip": "c1", "opacity": 70]]]).bad)
+        #expect(try b.clip("c1").prop("opacity").value.number == 70)
+    }
+}

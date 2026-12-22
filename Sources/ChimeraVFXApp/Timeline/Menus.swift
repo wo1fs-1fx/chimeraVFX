@@ -24,7 +24,7 @@ struct TimelineMenus {
         let m = m
         guard let k = m.comp.clip(id) else { return NSMenu() }
         var list = [bar("Edit/Cut"), bar("Edit/Copy"), bar("Edit/Paste"), bar("Edit/Paste Effects"), bar("Edit/Duplicate"), line,
-                    bar("Clip/Split at Playhead"), bar("Edit/Delete"), bar("Edit/Delete and Close Gap"), line]
+                    bar("Clip/Split at Playhead"), bar("Edit/Delete"), k.lane == 0 && m.comp.magnetic ? bar("Edit/Delete and Leave Gap") : bar("Edit/Delete and Close Gap"), line]
         if m.clips.contains(where: { $0.kind.hasSourceTime }) { list.append(bar("Clip/Speed")) }
         let heard = k.kind == .audio || k.kind == .comp || k.kind == .video && m.project?.item(k.media)?.hasAudio ?? false
         if heard { list.append(bar("Clip/Sound")) }
