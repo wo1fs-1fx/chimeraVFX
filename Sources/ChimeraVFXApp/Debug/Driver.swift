@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import UniformTypeIdentifiers
 import VFXAgent
 import VFXCore
 import VFXRender
@@ -213,7 +214,14 @@ enum Driver {
         if kind == "files" { b.writeObjects((value.strings ?? []).map { NSURL(fileURLWithPath: $0) }) } else { b.writeObjects([Dragged.writer([library(kind, value.text ?? "", s["preset"]?.text)])]) }
         let info = FakeDrag(b, window)
         var over: NSView?, allowed: NSDragOperation = []
-        func target(_ p: NSPoint) -> NSView? { var v = hit(p); while let x = v { if !Set(x.registeredDraggedTypes).isDisjoint(with: b.types ?? []) { return x }; v = x.superview }; return nil }
+        let kinds = (b.types ?? []).compactMap { UTType($0.rawValue) }
+        func takes(_ v: NSView) -> Bool { v.registeredDraggedTypes.contains { t in b.types?.contains(t) ?? false || UTType(t.rawValue).map { u in kinds.contains { $0.conforms(to: u) } } ?? false } }
+        // SwiftUI takes drops with a view of its own that lies beside what is seen, so not only the one under the pointer counts.
+        func under(_ v: NSView, _ p: NSPoint) -> NSView? {
+            guard !v.isHidden, v.convert(v.bounds, to: nil).contains(p) else { return nil }
+            return v.subviews.reversed().lazy.compactMap { under($0, p) }.first ?? (takes(v) ? v : nil)
+        }
+        func target(_ p: NSPoint) -> NSView? { var v = hit(p); while let x = v { if takes(x) { return x }; v = x.superview }; return window.contentView.flatMap { under($0, p) } }
         var points = [path[0]]
         for i in path.indices.dropFirst() { for k in 1...10 { let u = CGFloat(k) / 10; points.append(NSPoint(x: path[i - 1].x + (path[i].x - path[i - 1].x) * u, y: path[i - 1].y + (path[i].y - path[i - 1].y) * u)) } }
         for p in points {
