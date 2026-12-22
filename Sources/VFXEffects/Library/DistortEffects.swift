@@ -118,7 +118,7 @@ enum DistortEffects {
         params: [
             .px("height", "Height", 30, 0...500, "How far the rings push the picture", slider: 0...120),
             .px("length", "Ring Width", 210, 4...4000, "From one ring to the next", slider: 20...600),
-            .spot("center", "Center", 50, 50),
+            .spot("center", "Center", 50, 50, "Where the rings begin"),
             .px("reach", "Reach", 1300, 10...10000, "How far the rings get before they have faded", slider: 100...2500),
             .number("speed", "Speed", 1.2, -20...20, .times, "Rings per second", slider: 0...6),
             .choice("when", "When", "always", [("always", "Always"), ("start", "Once, at the Start"), ("beat", "On Every Beat")], "Beats are the beat markers on the timeline"),
@@ -163,7 +163,7 @@ enum DistortEffects {
             .angle("angle", "Angle", 210, "How far the middle is turned; negative goes the other way"),
             .percent("size", "Size", 150, 1...1000, "Across, compared with the picture's shorter side"),
             .percent("tight", "Tightness", 30, 0...100, "Keeps the turning near the middle"),
-            .spot("center", "Center", 50, 50),
+            .spot("center", "Center", 50, 50, "What it turns around"),
             .edges(),
         ],
         presets: [
@@ -185,11 +185,14 @@ enum DistortEffects {
         params: [
             .percent("amount", "Amount", 60, -100...100, "Above 0 it swells, below 0 it shrinks"),
             .percent("size", "Size", 130, 1...1000, "Across, compared with the picture's shorter side"),
-            .spot("center", "Center", 50, 50),
+            .spot("center", "Center", 50, 50, "What swells or shrinks"),
             .choice("shape", "Shape", "round", [("round", "Round"), ("picture", "Like the Picture")], "A circle, or an oval as wide as the picture"),
             .edges(),
         ],
-        presets: [EffectPreset("Balloon", ["amount": 85, "size": 110]), EffectPreset("Pinch", ["amount": -70, "size": 150]), EffectPreset("Slight Swell", ["amount": 28, "size": 130, "shape": "picture"])],
+        presets: [
+            EffectPreset("Balloon", ["amount": 85, "size": 110]), EffectPreset("Pinch", ["amount": -70, "size": 150]),
+            EffectPreset("Slight Swell", ["amount": 28, "size": 130, "shape": "picture"]),
+        ],
         shader: bends + """
         // Both keep the rim where it is and leave it without a crease. One is the exact opposite of the other.
         static float swelled(float r, float k) { float x = 1.0 - r * r * r; return r * (1.0 - k * x * x); }
@@ -214,14 +217,15 @@ enum DistortEffects {
         params: [
             .percent("amount", "Amount", 80, 0...100, "How wide the lens is"),
             .choice("corners", "Corners", "dark", [("filled", "Filled"), ("dark", "Dark"), ("clear", "Clear")], "Filled stretches the picture into them; otherwise the lens is round"),
-            .percent("circle", "Lens Circle", 62, -80...150, "How large the round picture is: at 0 it touches the nearest edges, at 100 it reaches the corners").when("corners", "dark", "clear"),
+            .percent("circle", "Lens Circle", 62, -80...150, "How large the round picture is: 0 touches the nearest edges, 100 reaches the corners").when("corners", "dark", "clear"),
             .percent("soft", "Edge Softness", 20, 0...100, "How gently the round picture ends").when("corners", "dark", "clear"),
             .percent("fringe", "Color Fringe", 40, 0...100, "Red and blue rims towards the edge, as real glass has"),
             .percent("zoom", "Zoom", 100, 20...400, "Below 100 more of the picture shows"),
         ],
         presets: [
             EffectPreset("Skate Video", ["amount": 92, "circle": 42, "soft": 10, "fringe": 60]), EffectPreset("Action Camera", ["amount": 75, "corners": "filled", "fringe": 12]),
-            EffectPreset("Peephole", ["amount": 100, "circle": -12, "soft": 34, "fringe": 70]), EffectPreset("Round Cutout", ["amount": 85, "corners": "clear", "circle": -6, "soft": 0, "fringe": 20]),
+            EffectPreset("Peephole", ["amount": 100, "circle": -12, "soft": 34, "fringe": 70]),
+            EffectPreset("Round Cutout", ["amount": 85, "corners": "clear", "circle": -6, "soft": 0, "fringe": 20]),
         ],
         shader: bends + """
         float4 effect(FX fx, P p) {
@@ -287,9 +291,9 @@ enum DistortEffects {
         about: "Shows one half of the picture twice, mirrored along a line, or one quarter four times.",
         tags: ["reflect", "symmetry", "flip", "kaleidoscope", "half", "copy"],
         params: [
-            .choice("sides", "Mirror", "leftRight", [("leftRight", "Left and Right"), ("topBottom", "Top and Bottom"), ("both", "Both")]),
+            .choice("sides", "Mirror", "leftRight", [("leftRight", "Left and Right"), ("topBottom", "Top and Bottom"), ("both", "Both")], "Which way the picture is flipped"),
             .choice("keep", "Keep", "second", [("first", "Left or Top"), ("second", "Right or Bottom")], "The half that is shown twice"),
-            .spot("center", "Line at", 50, 50),
+            .spot("center", "Line at", 50, 50, "Where the two halves meet"),
             .angle("angle", "Turn", 0, "Slants the line"),
         ],
         presets: [
@@ -319,7 +323,8 @@ enum DistortEffects {
             .seed(),
         ],
         presets: [
-            EffectPreset("Slow Melt", ["amount": 130, "size": 700, "detail": 2, "speed": 0.15]), EffectPreset("Liquid", ["amount": 100, "size": 520, "detail": 2, "kind": "swirls", "speed": 0.4]),
+            EffectPreset("Slow Melt", ["amount": 130, "size": 700, "detail": 2, "speed": 0.15]),
+            EffectPreset("Liquid", ["amount": 100, "size": 520, "detail": 2, "kind": "swirls", "speed": 0.4]),
             EffectPreset("Rough Edges", ["amount": 9, "size": 26, "detail": 3, "speed": 0]), EffectPreset("Hand Drawn", ["amount": 7, "size": 90, "detail": 2, "speed": 6]),
             EffectPreset("Up in Smoke", ["amount": 240, "size": 520, "detail": 5, "kind": "upDown", "speed": 0.25]),
         ],
@@ -347,7 +352,8 @@ enum DistortEffects {
         params: [
             ParamSpec(id: "map", name: "Map", kind: .media, def: "", help: "The image or video that does the pushing"),
             .px("amount", "Amount", 70, -4000...4000, "How far the strongest parts push", slider: -300...300),
-            .choice("use", "Push By", "relief", [("relief", "Relief"), ("brightness", "Brightness"), ("colors", "Red and Green")], "Relief: slopes refract like glass. Brightness: bright one way, dark the other. Red pushes sideways, green up and down"),
+            .choice("use", "Push By", "relief", [("relief", "Relief"), ("brightness", "Brightness"), ("colors", "Red and Green")],
+                    "Relief: slopes refract like glass. Brightness: bright one way, dark the other. Red pushes sideways, green up and down"),
             .angle("angle", "Direction", 0, "Where bright parts push").when("use", "brightness"),
             .px("smooth", "Smoothing", 20, 0...400, "Softens the map, so the picture bends instead of breaking up", slider: 0...100),
             .percent("shine", "Shine", 60, 0...100, "Light on the map's relief"),
@@ -355,7 +361,8 @@ enum DistortEffects {
         ],
         presets: [
             EffectPreset("Carved Glass", ["amount": 110, "smooth": 9, "shine": 100]), EffectPreset("Thick Glass", ["amount": 160, "smooth": 60, "shine": 70]),
-            EffectPreset("Push Right", ["use": "brightness", "amount": 160, "smooth": 40, "shine": 0]), EffectPreset("Color Driven", ["use": "colors", "amount": 160, "smooth": 50, "shine": 0]),
+            EffectPreset("Push Right", ["use": "brightness", "amount": 160, "smooth": 40, "shine": 0]),
+            EffectPreset("Color Driven", ["use": "colors", "amount": 160, "smooth": 50, "shine": 0]),
         ],
         passes: [.run("map", scale: 0.5), .blur(scale: 0.5) { $0["smooth"] }, .run("effect")],
         assets: [.media("map")],
@@ -384,7 +391,8 @@ enum DistortEffects {
         tags: ["little planet", "tiny planet", "tunnel", "circle", "globe", "unwrap", "panorama", "roll"],
         params: [
             .percent("amount", "Amount", 100, 0...100, "0 is the flat picture, 100 a closed circle"),
-            .choice("shape", "Shape", "planet", [("planet", "Little Planet"), ("tunnel", "Tunnel"), ("unroll", "Unroll")], "Planet: the ground is in the middle. Tunnel: the sky is. Unroll goes back"),
+            .choice("shape", "Shape", "planet", [("planet", "Little Planet"), ("tunnel", "Tunnel"), ("unroll", "Unroll")],
+                    "Planet: the ground is in the middle. Tunnel: the sky is. Unroll goes back"),
             .percent("size", "Size", 68, 2...400, "How large the planet or the tunnel's end is"),
             .angle("turn", "Turn", 0, "Rolls it around"),
             .percent("seam", "Seam Blend", 14, 0...100, "How softly the two ends of the picture meet"),
@@ -429,8 +437,8 @@ enum DistortEffects {
         about: "Drags the picture by its four corners in true perspective: onto a screen, a sign or a wall. Straighten does the opposite.",
         tags: ["perspective", "distort", "screen replacement", "skew", "four corners", "keystone", "billboard", "quad"],
         params: [
-            .spot("topLeft", "Top Left", 12, 14), .spot("topRight", "Top Right", 94, 3),
-            .spot("bottomRight", "Bottom Right", 94, 97), .spot("bottomLeft", "Bottom Left", 12, 86),
+            .spot("topLeft", "Top Left", 12, 14, "Where the picture's top left corner goes"), .spot("topRight", "Top Right", 94, 3, "Where its top right corner goes"),
+            .spot("bottomRight", "Bottom Right", 94, 97, "Where its bottom right corner goes"), .spot("bottomLeft", "Bottom Left", 12, 86, "Where its bottom left corner goes"),
             .choice("mode", "Mode", "pin", [("pin", "Pin"), ("straighten", "Straighten")], "Pin moves the picture's corners there. Straighten pulls the marked part to the whole frame"),
             .px("soft", "Soft Edge", 0, 0...400, "Fades the borders", slider: 0...60).when("mode", "pin"),
         ],
@@ -478,7 +486,7 @@ enum DistortEffects {
             .angle("amount", "Bend", 70, "How far it is bent: 360 closes an arc to a circle. Negative goes the other way", -360...360),
             .choice("style", "Style", "arc", [("arc", "Arc"), ("arch", "Arch"), ("fan", "Fan"), ("rise", "Rise"), ("waist", "Waist"), ("column", "Column")],
                     "Arc turns the sides, Arch only lifts them, Fan keeps the bottom straight, Rise is an S, Waist narrows the middle, Column wraps it around a cylinder"),
-            .choice("axis", "Along", "width", [("width", "Width"), ("height", "Height")]),
+            .choice("axis", "Along", "width", [("width", "Width"), ("height", "Height")], "Which side of the picture is bent"),
             .percent("zoom", "Zoom", 100, 10...400, "Makes up for what the bend pushes out of the frame"),
             .edges(),
         ],
@@ -523,31 +531,31 @@ enum DistortEffects {
 
     static let shake = EffectDef(
         "shake", "Camera Shake", .distort,
-        about: "Makes the camera move as if someone held it, an engine ran beside it or something exploded. No edges show.",
+        about: "Makes the camera move as if someone held it, the ground shook or something exploded. No edges show.",
         tags: ["handheld", "earthquake", "impact", "wiggle", "jitter", "tremble", "explosion", "hit", "beat", "documentary"],
         params: [
             .percent("amount", "Amount", 100, 0...500, "Strength of everything together; keyframe this one"),
             .px("move", "Movement", 26, 0...1000, "How far the picture moves", slider: 0...150),
             .angle("turn", "Rotation", 1, "How far it tilts", 0...45),
             .percent("zoom", "Zoom", 3, 0...100, "How much it moves in and out"),
-            .number("speed", "Frequency", 2.5, 0...60, .hertz, "Moves per second", slider: 0...20),
-            .percent("rough", "Jitter", 30, 0...100, "Adds a quick tremble to the slow movement"),
+            .number("speed", "Frequency", 2.5, 0...60, .hertz, "Moves per second: slow ones sway smoothly, fast ones tremble", slider: 0...20),
             .percent("blur", "Motion Blur", 60, 0...300, "Smears fast moves, as a real shutter does"),
             .choice("when", "When", "always", [("always", "Always"), ("start", "Once, at the Start"), ("beat", "On Every Beat")], "A single hit fades out"),
             .number("fade", "Fade", 0.5, 0.02...20, .seconds, "How long a hit lasts", slider: 0.05...3).when("when", "start", "beat"),
             .choice("edges", "Edges", "zoom", [("zoom", "Zoom In"), ("mirror", "Mirror"), ("clear", "Clear")], "How the borders are kept out of sight. Titles and smaller clips just move"),
         ],
         presets: [
-            EffectPreset("Handheld", ["move": 20, "turn": 0.9, "zoom": 2, "speed": 0.9, "rough": 22, "blur": 40]), EffectPreset("Earthquake", ["move": 60, "turn": 2.2, "zoom": 6, "speed": 8, "rough": 80, "blur": 110]),
-            EffectPreset("Impact", ["move": 120, "turn": 4, "zoom": 18, "speed": 11, "rough": 60, "blur": 130, "when": "start", "fade": 0.7]),
-            EffectPreset("Engine Rumble", ["move": 5, "turn": 0.15, "zoom": 0, "speed": 18, "rough": 90, "blur": 60]), EffectPreset("Beat Kick", ["move": 60, "turn": 2, "zoom": 10, "speed": 9, "when": "beat", "fade": 0.35]),
-            EffectPreset("Seasick", ["move": 90, "turn": 7, "zoom": 8, "speed": 0.35, "rough": 0, "blur": 0]),
+            EffectPreset("Handheld", ["move": 20, "turn": 0.9, "zoom": 2, "speed": 0.9, "blur": 40]),
+            EffectPreset("Earthquake", ["move": 60, "turn": 2.2, "zoom": 6, "speed": 8, "blur": 110]),
+            EffectPreset("Impact", ["move": 120, "turn": 4, "zoom": 18, "speed": 11, "blur": 130, "when": "start", "fade": 0.7]),
+            EffectPreset("Beat Kick", ["move": 60, "turn": 2, "zoom": 10, "speed": 9, "when": "beat", "fade": 0.35]),
+            EffectPreset("Seasick", ["move": 90, "turn": 7, "zoom": 8, "speed": 0.35, "blur": 0]),
         ],
         // The first step works out the way the camera takes while the shutter is open, from left to right in a tiny picture.
         passes: [.run("way", scale: 0.02), .run("effect")],
         animated: true,
         margin: { $0["amount"] / 100 * ($0["move"] * 1.2 + $0["turn"] * 16 + $0["zoom"] * 6) },
-        shader: bends + """
+        shader: """
         static float4 stop_(float i, float seed) { return float4(hash22(float2(i, seed)), hash22(float2(i + 0.5, seed + 9.7))) * 2.0 - 1.0; }
         // A smooth way through random stops, one per unit of time: x, y, turn and zoom.
         static float4 wander(float t, float seed) {
@@ -560,8 +568,8 @@ enum DistortEffects {
           return p.amount * exp(-3.5 * max(t, 0.0) / p.fade);
         }
         float4 way(FX fx, P p) {
-          float late = (fx.uv.x - 0.5) * p.blur * 0.5 / fx.fps * 2.0, t = (fx.time + late) * p.speed, s = floor(fx.seed);
-          float4 w = (wander(t, s) + 0.4 * wander(t * 2.3 + 5.0, s + 31.0) + p.rough * 0.7 * wander(t * 5.7 + 9.0, s + 57.0)) / (1.4 + 0.7 * p.rough);
+          float late = (fx.uv.x - 0.5) * p.blur / fx.fps, t = (fx.time + late) * p.speed, s = floor(fx.seed), rough = 0.7 * p.speed / (p.speed + 4.0);
+          float4 w = (wander(t, s) + 0.4 * wander(t * 2.3 + 5.0, s + 31.0) + rough * wander(t * 5.7 + 9.0, s + 57.0)) / (1.4 + rough);
           return w * hit(fx, p, late);
         }
         float4 effect(FX fx, P p) {
@@ -592,9 +600,10 @@ enum DistortEffects {
             .percent("blur", "Zoom Blur", 45, 0...200, "Smears the punch outwards"),
             .px("shake", "Kick", 0, 0...400, "Throws the picture to a random side", slider: 0...80),
             .percent("flash", "Flash", 0, 0...200, "Brightens the hit"),
-            .choice("follow", "Follow", "beats", [("beats", "Beat Markers"), ("tempo", "Steady Tempo"), ("loud", "Loudness")], "Beat markers come from the timeline: put them there by hand or let the app find them in the music"),
+            .choice("follow", "Follow", "beats", [("beats", "Beat Markers"), ("tempo", "Steady Tempo"), ("loud", "Loudness")],
+                    "Beat markers come from the timeline: put them there by hand or let the app find them in the music"),
             .number("tempo", "Tempo", 120, 10...400, .none, "Beats per minute", slider: 60...200).when("follow", "tempo"),
-            .spot("center", "Center", 50, 50),
+            .spot("center", "Center", 50, 50, "What it zooms in on"),
         ],
         presets: [
             EffectPreset("Gentle", ["amount": 5, "split": 3, "blur": 15, "fade": 0.5]), EffectPreset("Club", ["amount": 22, "split": 26, "blur": 80, "flash": 35, "fade": 0.4]),
@@ -602,7 +611,7 @@ enum DistortEffects {
         ],
         animated: true,
         margin: { abs($0["amount"]) * 6 + $0["split"] + $0["shake"] },
-        shader: bends + """
+        shader: """
         float4 effect(FX fx, P p) {
           float len = 60.0 / p.tempo, beat = p.follow == 1 ? fract(fx.time / len) * len : fx.beat;
           float k = p.follow == 2 ? pow(fx.loud, 1.6) : exp(-3.5 * beat / p.fade); k = k < 0.002 ? 0.0 : k;
@@ -668,12 +677,14 @@ enum DistortEffects {
             .percent("rays", "Light Shafts", 65, 0...200, "Sunlight falling in from above"),
             .percent("web", "Dancing Light", 60, 0...200, "The net of light that waves throw on things"),
             .percent("specks", "Specks", 45, 0...100, "Small things that float by"),
-            .color("color", "Water", "#0C86A8"),
-            .number("speed", "Speed", 1, 0...10, .times, "", slider: 0...3),
+            .color("color", "Water", "#0C86A8", "The color far things take on"),
+            .number("speed", "Speed", 1, 0...10, .times, "How fast everything sways", slider: 0...3),
         ],
         presets: [
-            EffectPreset("Lagoon", ["depth": 34, "color": "#19C2BC", "web": 130, "rays": 45, "specks": 20]), EffectPreset("Deep Sea", ["depth": 95, "color": "#0A4A7E", "rays": 50, "web": 10, "specks": 90, "sway": 14]),
-            EffectPreset("Swamp", ["depth": 80, "color": "#5E7A2A", "rays": 45, "web": 25, "specks": 100]), EffectPreset("Just the Bend", ["depth": 0, "rays": 0, "web": 0, "specks": 0, "sway": 34]),
+            EffectPreset("Lagoon", ["depth": 34, "color": "#19C2BC", "web": 130, "rays": 45, "specks": 20]),
+            EffectPreset("Deep Sea", ["depth": 95, "color": "#0A4A7E", "rays": 50, "web": 10, "specks": 90, "sway": 14]),
+            EffectPreset("Swamp", ["depth": 80, "color": "#5E7A2A", "rays": 45, "web": 25, "specks": 100]),
+            EffectPreset("Just the Bend", ["depth": 0, "rays": 0, "web": 0, "specks": 0, "sway": 34]),
         ],
         // Light needs no detail, so it is drawn small. The soft copy of the picture is what gets lost in the water.
         passes: [.run("light", scale: 0.25), .blur(scale: 0.25) { _ in 5 }, .blur(scale: 0.5, input: -1) { 4 + $0["depth"] * 0.22 }, .run("effect")],
@@ -732,11 +743,11 @@ enum DistortEffects {
         about: "Pulls the pixels along a line out into long stripes of color. Looks great on people and cars; keyframe the line to wipe it in.",
         tags: ["smear", "drag", "stripes", "slit scan", "speed", "streak", "stretch", "graphic"],
         params: [
+            .percent("length", "Length", 100, 0...100, "How far the stripes reach; after that the picture goes on"),
             .spot("center", "Line at", 62, 50, "Everything beyond this line is stretched out of it"),
             .angle("angle", "Direction", 0, "Where the stripes run: 0 is right, 90 is down"),
-            .percent("length", "Length", 100, 0...100, "How far they reach; after that the picture goes on"),
             .percent("bend", "Bend", 0, -200...200, "Lets the stripes flow away in a curve"),
-            .choice("sides", "Sides", "one", [("one", "One"), ("both", "Both")]),
+            .choice("sides", "Sides", "one", [("one", "One"), ("both", "Both")], "Both stretches away from a part in the middle"),
             .px("keep", "Middle", 300, 0...8000, "The part that stays between the two sides", slider: 0...1920).when("sides", "both"),
             .px("soft", "Smooth", 3, 0...200, "Melts fine stripes into broad ones", slider: 0...40),
             .percent("fade", "Fade", 0, 0...100, "Lets the stripes fade into the picture"),
@@ -746,7 +757,7 @@ enum DistortEffects {
             EffectPreset("Fast Lane", ["angle": 180, "fade": 80, "center": .point(Vec2(55, 50))]), EffectPreset("Slice", ["sides": "both", "keep": 420, "soft": 2]),
         ],
         margin: { $0["length"] * 6 },
-        shader: bends + """
+        shader: """
         float4 effect(FX fx, P p) {
           float2 dir = float2(cos(p.angle), sin(p.angle)), side = float2(-dir.y, dir.x), q = fx.pos - p.center * fx.size;
           float d = dot(q, dir), way = 1.0, reach = dot(abs(dir), fx.size) * p.length;
@@ -769,7 +780,7 @@ enum DistortEffects {
         params: [
             .number("speed", "Speed", 20, -2000...2000, .percent, "How much of the picture goes by each second; 0 stands still", slider: -200...200),
             .angle("angle", "Direction", 180, "Where it moves: 180 is left, 270 is up"),
-            .percent("x", "Shift Right", 0, -10000...10000, "A fixed shift; keyframe it for moves of your own"), .percent("y", "Shift Down", 0, -10000...10000),
+            .percent("x", "Shift Right", 0, -10000...10000, "A fixed shift; keyframe it for moves of your own"), .percent("y", "Shift Down", 0, -10000...10000, "The same, up and down"),
             .choice("wrap", "Joins", "tile", [("tile", "Repeat"), ("mirror", "Mirror")], "Mirrored copies meet without a seam"),
             .percent("blur", "Motion Blur", 50, 0...300, "Smears it along the way"),
         ],
@@ -797,11 +808,11 @@ enum DistortEffects {
             .percent("size", "Size", 40, 2...400, "How large each copy is"),
             .toggle("mirror", "Mirrored", true, "Every other copy is flipped, so the edges fit"),
             .percent("phase", "Shift Rows", 0, -1000...1000, "Moves every other row sideways; 50 is like bricks"),
-            .choice("along", "Shift Along", "rows", [("rows", "Rows"), ("columns", "Columns")]),
-            .angle("turn", "Turn", 0),
+            .choice("along", "Shift Along", "rows", [("rows", "Rows"), ("columns", "Columns")], "Whether rows move sideways or columns move up and down"),
+            .angle("turn", "Turn", 0, "Turns the whole pattern"),
             .number("speed", "Speed", 0, -1000...1000, .percent, "Copies that go by each second", slider: -200...200),
             .angle("angle", "Direction", 180, "Where the copies move"),
-            .spot("center", "Center", 50, 50),
+            .spot("center", "Center", 50, 50, "Where the first copy sits"),
         ],
         presets: [
             EffectPreset("Bricks", ["mirror": false, "phase": 50, "size": 30]), EffectPreset("Wallpaper", ["size": 14, "turn": 30]),
