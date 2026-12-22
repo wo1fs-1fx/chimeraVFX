@@ -392,7 +392,7 @@ extension AppModel {
         }
     }
 
-    func pictureItems() -> [NSMenuItem] { [ActionItem("Save Picture…") { [weak self] in self?.savePicture() }, ActionItem("Copy Picture") { [weak self] in self?.copyPicture() }] }
+    func pictureItems() -> [NSMenuItem] { [MainMenu.item("File/Save Picture…"), MainMenu.item("File/Copy Picture")] }
 
     func copyPicture() {
         takePicture { [weak self] i in

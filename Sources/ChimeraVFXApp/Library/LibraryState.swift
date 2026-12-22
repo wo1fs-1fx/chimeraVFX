@@ -247,12 +247,6 @@ final class LibraryState {
         return p.missing(Effect(id: "", type: d.id, params: values.mapValues { Prop($0) }), in: model.comp)
     }
 
-    /// The file on the timeline to find beats in: music rather than the sound of a video.
-    var music: ID? {
-        let heard = model.comp.clips.filter { k in k.enabled && !k.muted && model.project?.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false }
-        return (heard.first { $0.kind == .audio } ?? heard.first)?.media
-    }
-
     // MARK: Using
 
     /// The effect that was just added from here. Going through its presets changes it instead of adding one after the other.

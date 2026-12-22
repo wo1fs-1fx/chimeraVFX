@@ -107,7 +107,7 @@ struct TopTitle: View {
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.text3.ui).padding(.horizontal, 4)
                     Crumb(name: p.comp(id)?.name ?? id, here: i == model.trail.count - 1) { model.leave(to: i + 1) }
                 }
-                FormatNote(comp: model.comp) { model.clearSelection(); model.panels.showInspector = true }.padding(.leading, 9)
+                FormatNote(comp: model.comp) { model.showFormat() }.padding(.leading, 9)
             }
             .lineLimit(1).padding(.horizontal, 8).rests(model.panels.dimmed)
         } else { Color.clear.frame(width: 1, height: 24) }
@@ -185,7 +185,7 @@ private struct FormatNote: View {
         Button(action: action) {
             Text(verbatim: "\(comp.width) × \(comp.height)  ·  \(comp.rate.name) fps").font(Theme.digits(11).ui).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).fixedSize().frame(height: 24).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.help("Size, frame rate and background")
+        .buttonStyle(.plain).onHover { over = $0 }.help("Size, frame rate and background (⌘J)")
     }
 }
 

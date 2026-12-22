@@ -94,6 +94,8 @@ final class ViewerState {
     var zoom: Double?
     /// Where the middle of the frame lies, in points from the middle of the view.
     var pan = Vec2.zero
+    /// Another size, or nil to fit. What is in the middle of the view stays there.
+    func show(zoom new: Double?) { pan = new.flatMap { n in zoom.map { pan * (n / $0) } } ?? .zero; zoom = new }
     var handles = Saved.bool("handles", true) { didSet { Saved.set("handles", handles) } }
     var guides = Saved.bool("guides", false) { didSet { Saved.set("guides", guides) } }
     var grid = Saved.bool("grid", false) { didSet { Saved.set("grid", grid) } }

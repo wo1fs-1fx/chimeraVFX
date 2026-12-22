@@ -126,7 +126,7 @@ private struct Waiting: View {
             HStack(spacing: 7) {
                 Image(systemName: lacks.contains(.beats) ? "metronome" : "waveform").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.warn.ui)
                 Text(EffectNeed.tell(lacks)).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).frame(maxWidth: .infinity, alignment: .leading)
-                if lacks.contains(.beats), let song = state.music {
+                if lacks.contains(.beats), let song = state.model.music {
                     if state.busy[song] == nil { TextButton("Find Beats", height: 21) { state.takeKeys(); state.model.findBeats(song, state) }.help("Listens to the music on the timeline and marks its beats") } else { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 40, height: 21) }
                 }
             }
