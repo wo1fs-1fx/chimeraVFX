@@ -1,8 +1,10 @@
 import VFXCore
 
 enum TransitionEffects {
-    static let all: [EffectDef] = [crossfade, dipToColor, additiveDissolve, lumaDissolve, blurDissolve, wipe, clockWipe, iris, barnDoors, blinds, checkerWipe, slide, push, split,
-                                   zoomThrough, crossZoom, whipPan, spin, stretchPan]
+    static let all: [EffectDef] = classic + Transitions3D.all
+
+    private static let classic: [EffectDef] = [crossfade, dipToColor, additiveDissolve, lumaDissolve, blurDissolve, wipe, clockWipe, iris, barnDoors, blinds, checkerWipe, slide, push, split,
+                                               zoomThrough, crossZoom, whipPan, spin, stretchPan]
 
     private static let kit = TransitionKit.shader
 
