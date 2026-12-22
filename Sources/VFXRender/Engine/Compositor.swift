@@ -49,7 +49,7 @@ extension FrameContext {
 
         var items: [(lane: Int, start: Double, item: Item, clips: [ID])] = []
         var flat: [ID: Picture] = [:]
-        for win in Timeline.transitions(comp).sorted(by: { $0.start < $1.start }) where time >= win.start - 1e-9 && time < win.end - 1e-9 {
+        for win in Timeline.transitions(comp).sorted(by: { $0.start < $1.start }) where time >= win.start - .sameTime && time < win.end - .sameTime {
             let a = comp.clip(win.from).flatMap { shows($0) ? $0 : nil }, b = comp.clip(win.to).flatMap { shows($0) ? $0 : nil }
             guard let lead = b ?? a else { continue }
             let ids = [a?.id, b?.id].compactMap { $0 }

@@ -68,19 +68,19 @@ public struct Keyframe: Hashable, Sendable {
 }
 
 extension Keyframe: Codable {
-    enum CodingKeys: String, CodingKey { case t, v, `in`, out, inEase, outEase, curve, pathIn, pathOut }
+    enum CodingKeys: String, CodingKey, CaseIterable { case t, v, `in`, out, inEase, outEase, curve, pathIn, pathOut }
 
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        t = try c.decode(Double.self, forKey: .t)
-        v = try c.decode(Value.self, forKey: .v)
-        into = (try? c.decodeIfPresent(Side.self, forKey: .in)) ?? .linear
-        out = (try? c.decodeIfPresent(Side.self, forKey: .out)) ?? .linear
-        intoEase = try c.decodeIfPresent([Ease].self, forKey: .inEase) ?? []
-        outEase = try c.decodeIfPresent([Ease].self, forKey: .outEase) ?? []
-        curve = try c.decodeIfPresent(String.self, forKey: .curve)
-        pathIn = try c.decodeIfPresent(Vec2.self, forKey: .pathIn)
-        pathOut = try c.decodeIfPresent(Vec2.self, forKey: .pathOut)
+        let f = try Fields<CodingKeys>(decoder)
+        t = try f.need(Double.self, .t)
+        v = try f.need(Value.self, .v)
+        into = f.opt(Side.self, .in) ?? .linear
+        out = f.opt(Side.self, .out) ?? .linear
+        intoEase = f.opt([Ease].self, .inEase) ?? []
+        outEase = f.opt([Ease].self, .outEase) ?? []
+        curve = f.opt(String.self, .curve)
+        pathIn = f.opt(Vec2.self, .pathIn)
+        pathOut = f.opt(Vec2.self, .pathOut)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -119,19 +119,10 @@ public struct Prop: Hashable, Sendable {
 }
 
 extension Prop: Codable {
-    enum CodingKeys: String, CodingKey { case value, keys, expression, split }
+    enum CodingKeys: String, CodingKey, CaseIterable { case value, keys, expression, split }
 
     /// Just the value when nothing is animated, else {"value", "keys", "expression", "split"}.
-    public init(from decoder: Decoder) throws {
-        if let c = try? decoder.container(keyedBy: CodingKeys.self), c.contains(.keys) || c.contains(.value) || c.contains(.expression) {
-            let k = (try c.decodeIfPresent([Keyframe].self, forKey: .keys) ?? []).sorted { $0.t < $1.t }
-            let v = try c.decodeIfPresent(Value.self, forKey: .value)
-            self.init(v ?? k.first?.v ?? .number(0), keys: k, expression: try c.decodeIfPresent(String.self, forKey: .expression),
-                      split: try c.decodeIfPresent(Bool.self, forKey: .split) ?? false)
-        } else {
-            self.init(try decoder.singleValueContainer().decode(Value.self))
-        }
-    }
+    public init(from decoder: Decoder) throws { self = try PropInFile(from: decoder).prop }
 
     public func encode(to encoder: Encoder) throws {
         if !isAnimated && !split {
@@ -218,7 +209,7 @@ public struct SegmentCurve {
     public let hold: Bool
 
     public func value(at t: Double) -> Double {
-        if hold { return t >= t1 ? v1 : v0 }
+        if hold { return t >= t1 - .sameTime ? v1 : v0 }
         let dt = t1 - t0
         guard dt > 1e-9 else { return v1 }
         let x = ((t - t0) / dt).clamped(0, 1)
@@ -309,7 +300,9 @@ public extension Prop {
         if t >= last.t { return last.v }
         guard let i = segment(at: t) else { return last.v }
         let a = keys[i], b = keys[i + 1]
-        if a.out == .hold { return a.v }
+        // Where a value jumps, a frame next to the keyframe has the new one already: times come out of sums and files a hair off.
+        let there = b.t - t < .sameTime
+        if a.out == .hold { return there ? b.v : a.v }
         if path {
             let p = MotionPath(a, b)
             return .point(p.at(curve(i, 0, path: true).value(at: t)))
@@ -318,7 +311,7 @@ public extension Prop {
             return a.v.with(components: (0..<c.count).map { curve(i, $0, path: false).value(at: t) })
         }
         // Curves and outlines blend by a 0…1 progress; text and choices switch at the next keyframe.
-        return Value.mix(a.v, b.v, curve(i, 0, path: false).value(at: t))
+        return there ? b.v : Value.mix(a.v, b.v, curve(i, 0, path: false).value(at: t))
     }
 
     /// Speed at a time: one number for a path or a number, one for each dimension otherwise.

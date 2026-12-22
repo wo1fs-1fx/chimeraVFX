@@ -33,6 +33,9 @@ final class AppHost: CommandHost, @unchecked Sendable {
         return try store.load(id)
     }
 
+    /// The person was told about those of the open one.
+    func remarks(_ id: ID) -> [String] { onMain { model?.project?.id == id } ? [] : store.remarks(id) }
+
     func edit<R>(_ id: ID, who: String, _ change: (inout Project) throws -> (R, String)) throws -> R {
         if onMain({ model?.project?.id == id }) {
             waitForHands()
