@@ -78,7 +78,7 @@ final class LookPainter {
 
     /// One full-picture shader. Shaders find `numbers` in p, `weights` in w and the picture's place in `at`.
     func pass(_ shader: String, _ inputs: [Tex], _ numbers: [Float] = [], weights: [SIMD2<Float>] = [], width: Int? = nil, height: Int? = nil, _ format: MTLPixelFormat = .rgba16Float) -> Tex {
-        let out = ctx.pool.take(width ?? inputs[0].width, height ?? inputs[0].height, format)
+        let out = ctx.pool.take(width ?? inputs.first?.width ?? pic.tex.width, height ?? inputs.first?.height ?? pic.tex.height, format)
         var at = (SIMD4<Float>(Float(pic.margin), Float(pic.margin), Float(pic.width), Float(pic.height)), SIMD4<Float>(Float(unit), Float(pic.scale), 0, 0))
         let p = numbers.isEmpty ? [0] : numbers, w = weights.isEmpty ? [.zero] : weights
         ctx.draw(LookShaders.pipeline(shader, format), into: out.mtl, label: shader) { e in
@@ -87,6 +87,20 @@ final class LookPainter {
             e.setFragmentBytes(w, length: w.count * 8, index: 2)
             for (i, t) in inputs.enumerated() { e.setFragmentTexture(t.mtl, index: i) }
         }
+        return out
+    }
+
+    /// A shader that works along whole rows or columns: one thread for each.
+    func kernel(_ shader: String, _ inputs: [Tex], outputs: Int, _ numbers: [Float], threads: Int) -> [Tex] {
+        let out = (0..<outputs).map { _ in ctx.pool.take(inputs[0].width, inputs[0].height) }
+        guard let e = ctx.commands.makeComputeCommandEncoder() else { return out }
+        let k = LookShaders.kernel(shader)
+        e.label = shader
+        e.setComputePipelineState(k)
+        e.setBytes(numbers, length: numbers.count * 4, index: 1)
+        for (i, t) in (inputs + out).enumerated() { e.setTexture(t.mtl, index: i) }
+        e.dispatchThreads(MTLSize(width: threads, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: min(threads, k.threadExecutionWidth), height: 1, depth: 1))
+        e.endEncoding()
         return out
     }
 }

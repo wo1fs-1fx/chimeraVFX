@@ -112,18 +112,25 @@ struct Pixels {
         ("letterbox", [:]), ("letterbox", ["aspect": "custom", "custom": 1.33, "color": "#304050", "opacity": 0.6, "offset": 0.1]),
         ("chromaticAberration", ["amount": 1]), ("chromaticAberration", ["amount": 1, "red": 1, "green": 0.4, "blue": -1, "falloff": 0.5]),
         ("lensDistortion", ["amount": 0.8]), ("lensDistortion", ["amount": -0.9]), ("lensDistortion", ["amount": 0.5, "autoScale": false, "zoom": 0.8]), ("lensDistortion", ["amount": 0, "zoom": 1.4]),
+        ("halation", [:]), ("halation", ["size": 0.06, "threshold": 0.6, "intensity": 2]),
+        ("glow", [:]), ("glow", ["size": 0.2, "intensity": 1.5, "threshold": 0.5]), ("glow", ["size": 0.006, "knee": 0]),
+        ("diffusion", ["strength": 0.8]), ("diffusion", ["mode": "black", "strength": 1, "size": 0.1]), ("diffusion", ["mode": "soft", "strength": 0.6, "size": 0.01, "tint": "#ffd0a0"]), ("diffusion", ["strength": 1, "highlights": 0]),
+        ("starFilter", [:]), ("starFilter", ["points": "6", "length": 0.4, "intensity": 1.5]), ("starFilter", ["points": "8", "angle": 0]),
+        ("shutterStreak", ["intensity": 1.5]), ("shutterStreak", ["intensity": 1, "angle": 35, "length": 0.8]),
+        ("grain", ["amount": 1]), ("grain", ["amount": 0.8, "size": 6, "color": 0, "response": "flat"]), ("grain", ["amount": 0.6, "size": 3, "color": 1, "response": "shadows"]), ("grain", ["amount": 0.6, "size": 0.5, "response": "highlights"]),
     ]
 
     @Test func toolsMatch() throws {
         let only = ProcessInfo.processInfo.environment["TOOL"]
         for (type, params) in Self.spatial where only == nil || only == type {
             guard LookTools.all[type] != nil else { continue }
+            var line = "\(type) \(params.string())"
             for (alpha, scale) in [(false, 1.0), (true, 1.0), (false, 0.5)] {
                 let p = Pixels.scene(480, 270, alpha: alpha, lights: 2), look = Self.look([(type, params)])
-                let d = try gpu(look, p, scale: scale).difference(try cpu(look, p, scale: scale))
-                let changed = try cpu(look, p, scale: scale).difference(p)
-                print("\(type) \(params.string()) alpha \(alpha) scale \(scale): max \(d.max) mean \(d.mean) at \(d.x),\(d.y); changes \(changed.max) \(changed.mean)")
+                let right = try cpu(look, p, scale: scale), d = try gpu(look, p, scale: scale).difference(right), c = right.difference(p)
+                line += String(format: " | %.4f %.5f at %d,%d of %.2f %.4f", d.max, d.mean, d.x, d.y, c.max, c.mean)
             }
+            print(line)
         }
     }
 }
