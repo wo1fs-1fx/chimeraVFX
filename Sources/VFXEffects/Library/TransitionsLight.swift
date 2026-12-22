@@ -14,7 +14,7 @@ enum TransitionsLight {
 
     static let flashCut = EffectDef(
         "flashCut", "Flash", .transition, kind: .transition,
-        about: "A camera flash overexposes the picture to white, and the next one appears as the light fades. For photos, beats and red-carpet moments.",
+        about: "A camera flash overexposes the picture to white and the next one appears as the light fades, for photos, beats and red-carpet moments.",
         tags: ["white", "camera", "photo", "strobe", "exposure", "paparazzi", "beat"],
         params: [
             .percent("strength", "Strength", 100, 0...200, "How bright it gets"),
@@ -22,7 +22,7 @@ enum TransitionsLight {
             .percent("when", "Peak", 32, 5...95, "When the flash is brightest, which is also when the picture changes"),
             .number("fade", "Fade", 2.2, 0.5...8, .none, "High values fade quickly at first and linger at the end", slider: 1...5),
             .percent("bloom", "Bloom", 80, 0...300, "Light that spills out of bright parts"),
-            .px("radius", "Bloom size", 90, 4...500, "", slider: 10...250),
+            .px("radius", "Bloom size", 90, 4...500, "How far the glow of bright parts reaches", slider: 10...250),
         ],
         presets: [EffectPreset("Quick Pop", ["when": 20, "fade": 4, "strength": 80]), EffectPreset("Warm", ["color": "#FFD9A0", "bloom": 140]), EffectPreset("Dreamy", ["when": 50, "fade": 1.4, "bloom": 200, "radius": 180]), EffectPreset("Red Alert", ["color": "#FF2A2A", "bloom": 40])],
         passes: [.run("bright", scale: 0.25), .blur(scale: 0.25, linear: true) { $0["radius"] }, .run("effect")],
@@ -48,7 +48,7 @@ enum TransitionsLight {
             .percent("heat", "Heat", 100, 20...200, "How strongly it burns"),
             .color("color", "Color", "#FF6414", "The glow; it runs from a dark tone of this to white"),
             .angle("angle", "Comes from", 180, "The side it starts at: 0 right, 90 below, 180 left"),
-            .px("size", "Size of patches", 620, 60...3000, "", slider: 150...1500),
+            .px("size", "Size of patches", 620, 60...3000, "Large patches are calm, small ones restless", slider: 150...1500),
             .percent("flicker", "Flicker", 45, 0...100, "The light jumps from frame to frame, as in a projector"),
             .seed(),
         ],
@@ -59,7 +59,7 @@ enum TransitionsLight {
           float2 d = float2(cos(p.angle), sin(p.angle)), q = (fx.pos - fx.size * 0.5) / p.size, push = drift(q * 0.9 + float(p.seed) * 3.7, fx.time * 0.8);
           // Large patches with finer, licking edges; the side it comes from is ahead.
           float ahead = dot((fx.uv - 0.5) * fx.size, d) / dot(abs(d), fx.size), big = fbm(q + push * 0.6 + float2(fx.time * 0.5, float(p.seed) * 7.3), 3), fine = fbm(q * 3.2 + push * 1.8 - float2(fx.time * 1.6, 4.0), 3);
-          float jump = p.flicker * (hash11(floor(fx.time * 24.0) + float(p.seed) * 11.0) - 0.5) * 0.7 * env, hot = env * 2.0 - 1.0 + jump + (big - 0.5) * 2.6 + (fine - 0.5) * 0.7 + ahead * 1.3 * (1.0 - env) + (p.heat - 1.0) * env;
+          float jump = p.flicker * (hash11(floor(fx.time * 24.0) + float(p.seed) * 11.0) - 0.5) * 0.7 * env, hot = env * 2.0 - 1.0 + jump + (big - 0.5) * 2.6 + (fine - 0.5) * 0.7 + ahead * 2.6 * (1.0 - env) + (p.heat - 1.0) * env;
           // From nothing through a deep glow and the color itself to white.
           float3 mid = toLinear(p.color.rgb), deep = mid * mid * 0.4 + mid * 0.04, gold = pow(max(mid, 1e-3), float3(0.3)) * 1.5;
           float3 glow = mix(float3(0.0), deep, smoothstep(-0.5, 0.0, hot)); glow = mix(glow, mid * 1.2, smoothstep(-0.05, 0.4, hot)); glow = mix(glow, gold, smoothstep(0.35, 0.95, hot)); glow = mix(glow, float3(2.6), smoothstep(0.85, 1.7, hot));
@@ -71,7 +71,7 @@ enum TransitionsLight {
 
     static let lightLeakCut = EffectDef(
         "lightLeakCut", "Light Leak Cut", .transition, kind: .transition,
-        about: "Soft, warm light spills in from the side and drifts across the frame while one picture dissolves into the next. Dreamy, for weddings, travel and memories.",
+        about: "Soft, warm light spills in from the side and drifts across the frame while one picture dissolves into the next, dreamy for weddings, travel and memories.",
         tags: ["leak", "soft", "warm", "wedding", "dream", "glow", "analog", "sun"],
         params: [
             .percent("light", "Light", 100, 0...250, "How bright the leak gets"),
@@ -101,7 +101,7 @@ enum TransitionsLight {
 
     static let lensFlareCut = EffectDef(
         "lensFlareCut", "Flare Sweep", .transition, kind: .transition,
-        about: "A bright light with a long horizontal streak sweeps across the lens and leaves the next picture behind it. For titles, trailers and sport.",
+        about: "A bright light with a long horizontal streak sweeps across the lens and leaves the next picture behind it, for titles, trailers and sport.",
         tags: ["lens flare", "anamorphic", "sweep", "light", "trailer", "shine", "sci-fi"],
         params: [
             .percent("light", "Brightness", 100, 0...300, "How strong the flare is"),
@@ -110,7 +110,7 @@ enum TransitionsLight {
             .percent("height", "Path", 0, -100...100, "Moves the light's path off the middle"),
             .percent("streak", "Streak", 100, 0...300, "Length and strength of the horizontal line"),
             .percent("ghosts", "Reflections", 70, 0...200, "Colored discs that move against the light"),
-            .px("softness", "Edge softness", 160, 2...1500, "", slider: 10...600),
+            .px("softness", "Edge softness", 160, 2...1500, "Width of the blend between the pictures behind the light", slider: 10...600),
         ],
         presets: [EffectPreset("Sunrise", ["color": "#FFB057", "height": -30, "ghosts": 120]), EffectPreset("Thin Blue Line", ["streak": 240, "ghosts": 0, "light": 80]), EffectPreset("Back Again", ["angle": 180, "color": "#C79BFF"]), EffectPreset("Rising", ["angle": -90, "color": "#9CFFE0"])],
         shader: kit + """

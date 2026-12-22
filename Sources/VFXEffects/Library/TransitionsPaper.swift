@@ -16,7 +16,7 @@ enum TransitionsPaper {
         about: "Drops of ink spread through paper with feathery edges and dark rims, and the next picture is inside them.",
         tags: ["ink", "watercolor", "spread", "paper", "drops", "organic", "stain", "matte"],
         params: [
-            .integer("drops", "Drops", 5, 1...14),
+            .integer("drops", "Drops", 5, 1...14, "How many spots the ink starts from"),
             .percent("rough", "Feathering", 100, 0...250, "How far the ink runs along the fibers of the paper"),
             .px("rim", "Rim", 46, 0...400, "Width of the dark edge", slider: 0...160),
             .color("ink", "Ink", "#141026", "Color of the rim"),
@@ -54,7 +54,7 @@ enum TransitionsPaper {
         about: "Broad brush strokes sweep back and forth and paint the next picture over the old one, with bristle marks and thick wet paint.",
         tags: ["brush", "stroke", "paint", "art", "bristles", "creative", "hand made"],
         params: [
-            .integer("strokes", "Strokes", 5, 1...16),
+            .integer("strokes", "Strokes", 5, 1...16, "How many strokes it takes to cover the picture"),
             TransitionKit.direction(-8, "Which way the first stroke goes"),
             .toggle("zigzag", "Back and forth", true, "Every other stroke comes from the other side"),
             .percent("dry", "Dry brush", 60, 0...100, "Gaps between the bristles at the front of a stroke"),
@@ -103,9 +103,9 @@ enum TransitionsPaper {
             .color("color", "Glow color", "#FF6A14"),
             .px("scorch", "Charred edge", 46, 2...400, "Width of the black, scorched rim", slider: 6...150),
             .percent("rough", "Raggedness", 50, 0...100, "0 burns in a clean shape, 100 anywhere at random"),
-            .px("size", "Size of holes", 420, 40...2500, "", slider: 80...1200),
-            .choice("start", "Starts", "middle", [("middle", "At a point"), ("edges", "At the edges"), ("side", "At one side")]),
-            .spot("center", "Point", 50, 55).when("start", "middle"),
+            .px("size", "Size of holes", 420, 40...2500, "Small values burn many small holes", slider: 80...1200),
+            .choice("start", "Starts", "middle", [("middle", "At a point"), ("edges", "At the edges"), ("side", "At one side")], "Where the fire begins"),
+            .spot("center", "Point", 50, 55, "The place the fire begins at").when("start", "middle"),
             .angle("angle", "Side", 90, "Where the fire starts: 90 below, 180 left").when("start", "side"),
             .seed(),
         ],
@@ -113,36 +113,39 @@ enum TransitionsPaper {
         shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx); if (t <= 0.0) return fx.from(fx.uv); if (t >= 1.0) return fx.to(fx.uv);
-          float2 pos = fx.pos - fx.size * 0.5, n = pos / p.size + float(p.seed) * 3.3, d = float2(cos(p.angle), sin(p.angle)); float base, long_;
+          // Small holes have a thin scorched rim, or all of the picture would be brown at once.
+          float rim = min(p.scorch, p.size * 0.2); float2 pos = fx.pos - fx.size * 0.5, n = pos / p.size + float(p.seed) * 3.3, d = float2(cos(p.angle), sin(p.angle)); float base, long_;
           if (p.start == 0) { float2 c = (p.center - 0.5) * fx.size; long_ = length(abs(c) + fx.size * 0.5); base = length(pos - c) / long_; }
           else if (p.start == 1) { long_ = min(fx.size.x, fx.size.y) * 0.5; float2 in_ = min(fx.pos, fx.size - fx.pos); base = min(in_.x, in_.y) / long_; }
           else { long_ = dot(abs(d), fx.size); base = 0.5 - dot(pos, d) / long_; }
           // When each place burns, 0 to 1: the way from the start, and noise with a crumbly edge.
           float2 push = bend(n * 1.3) * 0.35; float noise = clamp((fbm(n * 1.5 + push, 5) - 0.24) / 0.52, 0.0, 1.0), crumbs = fbm(fx.pos / fx.px / 15.0 + float(p.seed), 3) - 0.5;
-          float when_ = mix(base, noise, 0.15 + 0.85 * p.rough), steep = mix(1.0 / long_, 2.6 / p.size, 0.15 + 0.85 * p.rough), room = p.scorch * steep * 1.5; float far = (when_ - mix(-room, 1.0 + room, t)) / steep + crumbs * min(p.scorch, 60.0 * fx.px) * 0.5;
+          float when_ = mix(base, noise, 0.15 + 0.85 * p.rough), steep = mix(1.0 / long_, 2.6 / p.size, 0.15 + 0.85 * p.rough), room = rim * steep * 1.5; float far = (when_ - mix(-room, 1.0 + room, t)) / steep + crumbs * min(rim, 60.0 * fx.px) * 0.5;
           // far: pixels to the fire. Scorched brown, then black, then glowing, then gone.
           float calm = smoothstep(0.0, 0.06, t) * smoothstep(1.0, 0.94, t); float4 a = fx.from(fx.uv), b = fx.to(fx.uv);
-          a.rgb *= mix(float3(1.0), float3(0.62, 0.40, 0.22), smoothstep(p.scorch * 2.4, p.scorch * 0.7, far) * calm) * mix(1.0, 0.03, smoothstep(p.scorch * 1.05, p.scorch * 0.12, far) * calm);
+          a.rgb *= mix(float3(1.0), float3(0.62, 0.40, 0.22), smoothstep(rim * 2.4, rim * 0.7, far) * calm) * mix(1.0, 0.03, smoothstep(rim * 1.05, rim * 0.12, far) * calm);
           b.rgb *= 1.0 - 0.55 * exp(min(far, 0.0) / (34.0 * fx.px)) * calm;
           float gone = clamp(0.5 - far, 0.0, 1.0); float4 c = mix(a, b, gone);
-          float beat = 0.65 + 0.7 * vnoise(float3(fx.pos / fx.px / 38.0, fx.time * 7.0)), thin = max(p.scorch * 0.10, 1.2 * fx.px), hot = exp(-pow(far / thin, 2.0)) + 0.45 * exp(-abs(far) / (thin * 2.6)), veins = pow(1.0 - abs(crumbs) * 2.0, 12.0) * smoothstep(p.scorch, p.scorch * 0.2, far) * step(0.0, far) * 0.55;
-          float3 mid = p.color.rgb, fire = mid * hot * 1.1 + mix(mid, float3(1.0, 0.93, 0.7), 0.7) * pow(hot, 3.0) * 0.8 + mid * veins, haze = mid * 0.22 * exp(-abs(far) / (p.scorch * 1.6)) * (0.3 + 0.7 * gone);
+          float beat = 0.65 + 0.7 * vnoise(float3(fx.pos / fx.px / 38.0, fx.time * 7.0)), thin = max(rim * 0.10, 1.2 * fx.px), hot = exp(-pow(far / thin, 2.0)) + 0.45 * exp(-abs(far) / (thin * 2.6)), veins = pow(1.0 - abs(crumbs) * 2.0, 12.0) * smoothstep(rim, rim * 0.2, far) * step(0.0, far) * 0.55;
+          float3 mid = p.color.rgb, fire = mid * hot * 1.1 + mix(mid, float3(1.0, 0.93, 0.7), 0.7) * pow(hot, 3.0) * 0.8 + mid * veins, haze = mid * 0.22 * exp(-abs(far) / (rim * 1.6)) * (0.3 + 0.7 * gone);
           // Sparks rise from the fire.
           float2 s = fx.pos / fx.px / 74.0 + float2(sin(fx.time * 3.0 + fx.pos.y / fx.px / 90.0) * 0.25, fx.time * 5.5), id = floor(s); float3 h = hash32(id + float(p.seed)); float spark = smoothstep(0.075 * h.z, 0.0, length(fract(s) - 0.25 - 0.5 * h.xy)) * step(0.72, h.z) * smoothstep(190.0 * fx.px, 20.0 * fx.px, abs(far));
-          c.rgb += ((fire * a.a + haze * c.a) * beat * p.glow + mix(mid, float3(1.0), 0.4) * spark * 1.6 * min(p.glow, 1.5) * a.a) * calm; return c;
+          float body = max(a.a, b.a); float3 light = ((fire * body + haze * c.a) * beat * p.glow + mix(mid, float3(1.0), 0.4) * spark * 1.6 * min(p.glow, 1.5) * body) * calm;
+          // Around titles the fire hides what lies below, or it would turn white on bright pictures.
+          return float4(c.rgb + light, c.a + (1.0 - c.a) * min(max(light.r, max(light.g, light.b)), 1.0));
         }
         """)
 
     static let tornReveal = EffectDef(
         "tornReveal", "Torn Paper Reveal", .transition, kind: .transition,
-        about: "The picture is a sheet of paper that rips in two. The halves part with white, fibrous edges and show the next picture.",
+        about: "The picture is a sheet of paper that rips in two, and its halves part with white, fibrous edges to show the next picture.",
         tags: ["rip", "tear", "paper", "collage", "scrapbook", "split", "reveal"],
         params: [
             .angle("angle", "Tear", 78, "Which way the tear runs: 90 from top to bottom, 0 from left to right"),
             .percent("rough", "Raggedness", 100, 0...300, "How crooked the tear is"),
             .px("edge", "White edge", 26, 0...200, "How much of the bare paper shows", slider: 0...80),
             .color("paper", "Paper", "#F7F3EA"),
-            .percent("shadow", "Shadow", 70, 0...100),
+            .percent("shadow", "Shadow", 70, 0...100, "What the lifted paper throws on the next picture"),
             .percent("lift", "Turning", 60, 0...300, "How much the halves turn as they are pulled away"),
             .seed(),
         ],
@@ -180,11 +183,11 @@ enum TransitionsPaper {
 
     static let halftoneCut = EffectDef(
         "halftoneCut", "Halftone Dots", .transition, kind: .transition,
-        about: "Printed dots swell across the picture until they join, first in one color, then with the next picture in them. Comic, pop and magazine style.",
+        about: "Printed dots swell across the picture until they join, first in one color, then with the next picture in them, for a comic, pop or magazine style.",
         tags: ["dots", "comic", "print", "pop art", "raster", "circles", "manga"],
         params: [
-            .px("size", "Dot distance", 54, 6...600, "", slider: 14...200),
-            .choice("shape", "Shape", "circle", [("circle", "Circles"), ("diamond", "Diamonds"), ("square", "Squares"), ("line", "Lines")]),
+            .px("size", "Dot distance", 54, 6...600, "From one dot to the next", slider: 14...200),
+            .choice("shape", "Shape", "circle", [("circle", "Circles"), ("diamond", "Diamonds"), ("square", "Squares"), ("line", "Lines")], "What the dots look like"),
             .angle("angle", "Direction", 20, "Which way the dots spread"),
             .percent("spread", "Gradient", 90, 0...400, "From small to large dots across the frame; 0 lets all grow together"),
             .angle("screen", "Grid angle", 30, "Turns the grid of dots"),
@@ -193,9 +196,9 @@ enum TransitionsPaper {
         ],
         presets: [EffectPreset("Plain", ["lead": 0, "size": 40]), EffectPreset("Pink Diamonds", ["shape": "diamond", "ink": "#FF3D8B", "size": 80]), EffectPreset("Speed Lines", ["shape": "line", "screen": 20, "ink": "#111111", "size": 60]), EffectPreset("Big Blue", ["size": 170, "ink": "#2B6CFF", "spread": 40])],
         shader: kit + """
-        // How far a dot of growth k reaches past a point (positive inside), in cells. At 1 it covers its cell and more.
+        // How far a dot of growth k reaches past a point (positive inside), in cells. At 1 it covers its cell and a little more: spare.
         static float dotAt(int shape, float2 v, float k, float spare) {
-          if (k <= 0.0) return -9.0; v /= 1.0 + spare;
+          if (k <= 0.0) return -9.0; v /= 1.0 + spare * pow(k, 8.0);
           if (shape == 0) return k * 0.73 - length(v);
           if (shape == 1) return (k * 1.03 - abs(v.x) - abs(v.y)) * 0.7071;
           if (shape == 2) return k * 0.52 - max(abs(v.x), abs(v.y));
@@ -218,8 +221,8 @@ enum TransitionsPaper {
         about: "The next picture arrives pixel by pixel in a fine pattern, as old computers and handheld games faded their screens.",
         tags: ["pixels", "8-bit", "pattern", "retro game", "dissolve", "bitmap", "ordered"],
         params: [
-            .px("size", "Pixel size", 9, 1...160, "", slider: 2...50),
-            .choice("pattern", "Pattern", "grid", [("grid", "Grid"), ("soft", "Even"), ("random", "Random"), ("lines", "Lines")]),
+            .px("size", "Pixel size", 9, 1...160, "Length of a pixel's side", slider: 2...50),
+            .choice("pattern", "Pattern", "grid", [("grid", "Grid"), ("soft", "Even"), ("random", "Random"), ("lines", "Lines")], "The order in which neighboring pixels change"),
             .percent("spread", "Sweep", 120, 0...500, "0 changes the whole frame at once, more lets the change cross it"),
             TransitionKit.direction(90, "Which way the change crosses the frame"),
             .toggle("chunky", "Pixel picture", true, "The pictures break into pixels as well while they change"),
@@ -241,11 +244,11 @@ enum TransitionsPaper {
 
     static let pixelMelt = EffectDef(
         "pixelMelt", "Pixelate", .transition, kind: .transition,
-        about: "The picture turns into larger and larger blocks, changes, and sharpens into the next one. For games, reveals and censored jokes.",
+        about: "The picture turns into larger and larger blocks, changes, and sharpens into the next one, for games, reveals and censored jokes.",
         tags: ["pixels", "mosaic", "blocks", "censor", "8-bit", "low resolution"],
         params: [
             .px("size", "Block size", 130, 4...1080, "The largest blocks, in the middle", slider: 20...400),
-            .choice("shape", "Shape", "square", [("square", "Squares"), ("hexagon", "Hexagons")]),
+            .choice("shape", "Shape", "square", [("square", "Squares"), ("hexagon", "Hexagons")], "What the blocks look like"),
             .toggle("steps", "In steps", true, "Blocks double in size in jumps instead of growing smoothly"),
             .percent("shuffle", "One by one", 60, 0...100, "Blocks change at random moments instead of fading together"),
             .percent("lines", "Grid lines", 0, 0...100, "Dark seams between the blocks"),
