@@ -371,6 +371,7 @@ enum Editing {
         }
         if k.kind.hasSourceTime {
             let i = try call["in"].map { try f.time($0, "in") }, o = try call["out"].map { try f.time($0, "out") }
+            if let i, let long = Timeline.sourceLength(k, in: f.project), i > long - f.comp.frame { throw CommandError("“in” is a second of its file, which is \(Show.seconds(long)) long, so it can't be \(Show.time(i)). Times on the timeline are “start” and “end”, and a new length is “duration”.") }
             if let i { if k.reversed { b = k.end - (i - k.sourceIn) / k.speed } else { a = source(i) } }
             if let o { if k.reversed { a = k.end - (o - k.sourceIn) / k.speed } else { b = source(o) } }
         } else if call.has("in") || call.has("out") { throw CommandError("\(k.label) is \(k.article) clip: it has no file to trim in time. Use “duration”.") }

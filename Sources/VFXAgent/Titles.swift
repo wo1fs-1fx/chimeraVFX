@@ -52,10 +52,11 @@ enum Titles {
         call.warn("\(ids(title)) are one title, so all of it \(what). To change \(named.count == 1 ? named[0] : "a part of it") alone, take it out first with set {\"link\": \"none\"}.")
     }
 
-    /// What a title says above all: its largest text, the first one of them.
+    /// What a title says above all: its largest text, the first one of them. Of words that come one after the other it is the first.
     static func main(_ parts: [Clip]) -> Clip? {
         func size(_ x: Clip) -> Double { x.prop("size").value.number * abs(x.prop("scale").value.point.y) }
-        let texts = parts.filter { $0.kind == .text }, most = texts.map(size).max() ?? 0
+        let texts = parts.filter { $0.kind == .text }, most = texts.map(size).max() ?? 0, row = texts.sorted { $0.start < $1.start }
+        if zip(row, row.dropFirst()).allSatisfy({ $0.end < $1.start + 0.01 }) { return row.first }
         return texts.first { size($0) > most * 0.95 }
     }
 
