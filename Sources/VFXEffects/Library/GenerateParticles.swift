@@ -28,7 +28,7 @@ extension GenerateEffects {
     static let confetti = EffectDef(
         "confetti", "Confetti", .generate, kind: .generator,
         about: "Tumbling paper confetti and streamers that rain down, burst from a point or shoot out of both lower corners, for birthdays, wins and grand finales.",
-        tags: ["party", "celebration", "birthday", "winner", "new year", "burst", "streamers", "particles", "overlay", "year's eve", "graduation", "money", "cash", "dollars", "make it rain", "jackpot"],
+        tags: ["party", "celebration", "birthday", "winner", "new year", "burst", "streamers", "particles", "overlay", "year's eve", "graduation", "money", "cash", "dollars", "make it rain", "jackpot", "rain of money"],
         params: [
             .percent("amount", "Amount", 60, 0...100, "How many pieces"),
             .choice("mode", "From", "fall", [("fall", "Falling"), ("burst", "Burst"), ("cannons", "Two Cannons")]),

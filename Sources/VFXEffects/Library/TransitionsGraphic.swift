@@ -9,7 +9,7 @@ enum TransitionsGraphic {
     static let colorLayers = EffectDef(
         "colorLayers", "Color Layers", .transition, kind: .transition,
         about: "Bands of flat color sweep over the picture one after another, with the next picture behind the last, as in logo stings, sports graphics and channel trailers.",
-        tags: ["motion graphics", "flat", "shapes", "stinger", "sting", "sports", "channel", "logo", "corporate", "colorful", "swoosh", "drip", "circle", "shape", "mask", "liquid shapes"],
+        tags: ["motion graphics", "flat", "shapes", "stinger", "sting", "sports", "channel", "logo", "corporate", "colorful", "swoosh", "drips", "circle", "shape", "mask", "liquid shapes", "paint"],
         params: [
             .choice("shape", "Edge", "curve", [("straight", "Straight"), ("curve", "Curve"), ("waves", "Waves"), ("zigzag", "Zigzag"), ("drips", "Drips"), ("circle", "Growing Circle")], "What the front of each layer looks like"),
             .integer("count", "Layers", 3, 1...3, "Bands of color before the next picture"),
@@ -65,7 +65,7 @@ enum TransitionsGraphic {
     static let stripSlide = EffectDef(
         "stripSlide", "Sliding Strips", .transition, kind: .transition,
         about: "The picture is cut into strips that shoot off in turn to the left and the right and pull the next picture in behind them, quick and graphic for sports, fashion and beats.",
-        tags: ["strips", "slices", "slide", "push", "alternating", "sliced", "bars", "motion graphics", "sports", "fast", "dynamic"],
+        tags: ["strips", "slices", "slide", "push", "alternating", "sliced", "bars", "motion graphics", "sports", "fast", "dynamic", "slot machine"],
         params: [
             .integer("count", "Strips", 6, 2...60, slider: 2...20),
             .choice("way", "Strips Lie", "level", [("level", "Level"), ("upright", "Upright")]),

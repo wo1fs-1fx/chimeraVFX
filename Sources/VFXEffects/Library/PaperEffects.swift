@@ -72,7 +72,7 @@ enum PaperEffects {
     static let tornPaper = EffectDef(
         "tornPaper", "Torn Paper", .frame,
         about: "The picture is torn out of a magazine: a rough white paper edge with fibers and a shadow, around cutouts and whole pictures alike.",
-        tags: ["ripped", "collage", "cutout", "scrapbook", "stop motion", "sticker", "magazine", "edge", "paper", "rip"],
+        tags: ["ripped", "collage", "cutout", "scrapbook", "stop motion", "sticker", "magazine", "edges", "paper", "rip"],
         params: [
             .px("width", "Edge Width", 24, 0...300, "How much bare paper shows", slider: 0...100),
             .percent("rough", "Roughness", 60, 0...200, "How wild the tear is"),

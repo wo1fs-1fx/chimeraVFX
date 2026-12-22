@@ -127,7 +127,7 @@ enum FrameObjects {
     static let shapeFrame = EffectDef(
         "shapeFrame", "Shape Cutout", .frame,
         about: "Cuts the picture out as a circle, heart, star, flower, arch or cloud with a border and a shadow, for facecams, cute edits and scrapbooks.",
-        tags: ["mask", "shape mask", "circle", "heart", "star", "flower", "cloud", "arch", "blob", "hexagon", "facecam", "webcam", "picture in picture", "pip", "sticker", "crop", "cute", "inset"],
+        tags: ["mask", "shape mask", "circle", "heart", "star", "flower", "cloud", "arch", "blob", "hexagon", "facecam", "webcam", "picture in picture", "pip", "sticker", "crop", "cute", "inset", "round", "video shape"],
         params: [
             .choice("shape", "Shape", "circle", [("circle", "Circle"), ("heart", "Heart"), ("star", "Star"), ("flower", "Flower"), ("arch", "Arch"), ("cloud", "Cloud"), ("hexagon", "Hexagon"), ("blob", "Moving Blob")]),
             .percent("size", "Size", 86, 5...300, "Its height in the frame", slider: 20...150),
