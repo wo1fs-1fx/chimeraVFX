@@ -97,7 +97,7 @@ private struct QueryInput: NSViewRepresentable {
             switch s {
             case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertTab(_:)): state.focusGrid()
             case #selector(NSResponder.insertNewline(_:)):
-                if let l = state.lead { state.use(l) } else if let best = state.hits.max(by: { $0.value < $1.value }), best.value > 0 { state.model.panels.library = best.key } else if let c = state.commands.first { state.run(c) }
+                if let l = state.lead { state.use(l) } else if let c = state.commands.first { state.run(c) }
             case #selector(NSResponder.cancelOperation(_:)): if state.query.isEmpty { c.window?.makeFirstResponder(nil) } else { state.query = "" }
             default: return false
             }
@@ -269,8 +269,8 @@ struct LibraryChips: View {
         let here = state.hits[state.tab] ?? 0, others = PanelState.Library.allCases.filter { $0 != state.tab && state.hits[$0] ?? 0 > 0 }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 5) {
-                if here > 0 { Text("\(here) found").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui).padding(.trailing, 3) }
-                ForEach(others, id: \.self) { t in Chip("\(state.hits[t] ?? 0)\(here > 0 ? " more" : "") in \(t.name)", symbol: t.symbol) { state.model.browse(t) } }
+                if here > 0 || !others.isEmpty { Text(here > 0 ? "\(here) found" : "Not in \(state.tab.name), but in other tabs:").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui).padding(.trailing, 3) }
+                if here > 0 { ForEach(others, id: \.self) { t in Chip("\(state.hits[t] ?? 0) more in \(t.name)", symbol: t.symbol) { state.model.browse(t) } } }
             }
             .frame(height: 21).padding(.horizontal, 10)
         }

@@ -63,10 +63,11 @@ public enum Leash {
 
 extension GPU {
     /// Tries an effect from outside before anybody uses it: first on a tiny picture with loops that end early, then with longer loops and on larger
-    /// pictures, each only when the one before was quick. What would stop the whole screen is found out while it is still small.
+    /// pictures, each only when the one before was quick. What would stop the whole screen is found out while it is still small: macOS starts the
+    /// graphics processor anew when something keeps it for about 100 ms, and then all programs lose what it was drawing for them.
     /// Returns how long one picture in HD takes, in milliseconds.
     public func trial(_ def: EffectDef) throws -> Double {
-        let preview = EffectPreview(), tooLong = CommandError("The shader takes too long: seconds for one picture in HD, and nothing else on the screen moves meanwhile. Fewer and shorter loops help. (A loop ends by itself after \(Leash.most) rounds.)")
+        let preview = EffectPreview(), tooLong = CommandError("The shader takes too long: a second or more for one picture in HD, and nothing else on the screen moves meanwhile. Fewer and shorter loops help. (A loop ends by itself after \(Leash.most) rounds.)")
         preview.measures = true
         func time(_ w: Int, _ h: Int, _ most: Double) throws -> Double {
             let target = RenderEngine.target(device, w, h)
@@ -82,10 +83,18 @@ extension GPU {
             return best
         }
         if def.shader.range(of: "\\b(for|while)\\b", options: .regularExpression) != nil {
-            // (Three loops in one another take eight times as long with twice the rounds. In larger steps the first one that is too slow stops everything.)
-            for rounds in [16, 32, 64, 128, 256, 512, 1024] { try trying(def, rounds: rounds) { _ = try time(8, 8, 4) } }
+            // Loops in loops multiply, also those that a #define hides: nobody can tell from the text how much longer a few more rounds take. But what
+            // these took says how deep they can be at most, because no round is shorter than a nanosecond.
+            var rounds = 2
+            while true {
+                var ms = 0.0
+                try trying(def, rounds: rounds) { ms = max(0.02, try time(8, 8, 4)) }
+                if rounds == 1024 { break }
+                let deep = log(ms * 1e6) / log(Double(rounds))
+                rounds = min(1024, max(rounds + 1, Int(Double(rounds) * pow(20 / ms, 1 / deep))))
+            }
         }
-        for side in [8, 32, 128] { _ = try time(side, side, 40) }
-        return try time(480, 270, 100) * 16
+        for side in [8, 16, 32, 64, 128] { _ = try time(side, side, 12) }
+        return try time(480, 270, 50) * 16
     }
 }

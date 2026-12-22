@@ -304,11 +304,13 @@ final class StartState {
                     p.name = self.freeName(p.name)
                     p.id = m.store.freeID(p.name)
                     m.attempt {
-                        for i in p.media.indices { p.media[i].path = Places.path(try AppModel.kept(URL(fileURLWithPath: p.media[i].path), in: p.id), project: p.id) }
+                        for i in p.media.indices { p.media[i].path = Places.path(try Places.kept(URL(fileURLWithPath: p.media[i].path), project: p.id), project: p.id) }
                         try m.store.save(p)
                     }
                     if converted, p.media.allSatisfy({ $0.path.hasPrefix("asset:") }) { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
                     m.open(p)
+                    let bars = { [weak m, p] in if let m, m.project?.id == p.id { m.tellBars(Set(p.mainComp.clips.map(\.id))) } }
+                    if m.tour.isKnown { bars() } else { m.tour.then = bars }
                     if let c = Intake.captions(in: urls) { m.writeCaptions(from: c) }
                 }
                 m.tell(looked)

@@ -28,6 +28,29 @@ public enum Places {
         return path.hasPrefix(own) ? "asset:" + path.dropFirst(own.count) : path
     }
 
+    /// The file itself, or a copy that stays, in the project's own folder: what lies in a folder for temporary things is gone in a few days, or
+    /// when the Mac starts again (a screenshot dragged in from its thumbnail, a picture out of a mail, what an agent has just made).
+    public static func kept(_ file: URL, project: ID) throws -> URL {
+        let p = file.standardized.path, passes = p.contains("/var/folders/") || ["/tmp/", "/var/tmp/"].contains { p.hasPrefix($0) || p.hasPrefix("/private" + $0) }
+        // (What lies beside the projects stays as long as they do.)
+        return passes && !p.hasPrefix(home.standardized.path + "/") ? try copy(file, to: project) : file
+    }
+
+    /// Copies a file into a project's own folder, once: a copy that is there is used again.
+    public static func copy(_ file: URL, to project: ID) throws -> URL {
+        let fm = FileManager.default, own = assets(project), name = file.deletingPathExtension().lastPathComponent
+        try fm.createDirectory(at: own, withIntermediateDirectories: true)
+        var to = own.appendingPathComponent(file.lastPathComponent), n = 2
+        while true {
+            if fm.contentsEqual(atPath: file.path, andPath: to.path) { return to }
+            // (Somebody else may take the name in this very moment.)
+            do { try fm.copyItem(at: file, to: to); return to } catch CocoaError.fileWriteFileExists {
+                to = own.appendingPathComponent("\(name) \(n)").appendingPathExtension(file.pathExtension)
+                n += 1
+            }
+        }
+    }
+
     /// A media item's file, found again through its bookmark when it was moved. nil when it is gone.
     public static func file(_ item: MediaItem, project: ID) -> URL? {
         if item.path.hasPrefix("asset:") {

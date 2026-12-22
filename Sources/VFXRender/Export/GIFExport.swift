@@ -276,7 +276,7 @@ final class PaletteMapper {
                 e.setBytes(&list, length: list.count * 16, index: 2)
             }
         }
-        c.addCompletedHandler { done($0.error.map { LostFrame($0, "a frame") }) }
+        c.addCompletedHandler { done(LostFrame([$0], "a frame")) }
         c.commit()
     }
 

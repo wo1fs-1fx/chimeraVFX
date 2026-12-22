@@ -300,6 +300,8 @@ import VFXCore
         #expect(try texts(["name": "lower third", "texts": ["Ada", "Coder"]]) == ["Ada", "Coder"])
         #expect(try texts(["title": "lower third", "Name": "Ada", "Role": "Coder"]) == ["Ada", "Coder"])
         #expect(try texts(["text": "Just words"]) == ["Just words"])
+        // More texts than the design has fields: none is lost.
+        #expect(try texts(["title": "big headline", "texts": ["Opening", "Night"]]) == ["Opening\nNight"])
         #expect(b.ok(["op": "add_title", "text": "Just words"]).warnings.contains { $0.contains("Clean Title") })
         b.no(["op": "add_title", "title": "Wobble Title", "text": "Hello"], "There is no title “Wobble Title”", "Neon Sign")
         b.no(["op": "add_title", "title": "lower third"], "What should it say?")

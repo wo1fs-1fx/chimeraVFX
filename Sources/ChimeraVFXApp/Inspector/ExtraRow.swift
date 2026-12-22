@@ -1,4 +1,5 @@
 import SwiftUI
+import VFXAgent
 import VFXCore
 
 /// What clips have besides their settings: how they are fitted, whom they follow, how they mix with what is below, how fast they play.

@@ -20,16 +20,21 @@ final class Tour {
     var stop: Stop { Tour.stops[at] }
 
     func start() { at = 0; Saved.set("toured", true); model?.panels.over = .tour }
+    /// What there is to say about the new project waits until this is over.
+    @ObservationIgnored var then: (() -> Void)?
+    func end() { model?.panels.over = nil; then?(); then = nil }
 
+    /// Somebody has seen it on this Mac. (Tests never do, and are never asked to.)
+    var isKnown: Bool { Saved.testing || Saved.bool("toured", false) }
     /// The first project ever opened on this Mac.
     func startOnce() {
-        guard !Saved.testing, !Saved.bool("toured", false) else { return }
+        guard !isKnown else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in MainActor.assumeIsolated { if let m = self?.model, m.project != nil, m.panels.over == nil { self?.start() } } }
     }
 
     func move(_ by: Int) {
         let n = at + by
-        guard n < Tour.stops.count else { model?.panels.over = nil; return }
+        guard n < Tour.stops.count else { return end() }
         at = max(0, n)
         // The settings and the handles of a clip only show when one is selected.
         if ["viewer", "inspector"].contains(stop.area), let m = model, m.selection.isEmpty, let k = m.aimed.first { m.select(k.id) }
@@ -37,7 +42,7 @@ final class Tour {
 
     func handle(_ e: NSEvent) -> Bool {
         switch Int(e.keyCode) {
-        case 53: model?.panels.over = nil
+        case 53: end()
         case 36, 76, 124, 49: move(1)
         case 123: move(-1)
         default: return e.modifierFlags.isDisjoint(with: .command)
@@ -83,7 +88,7 @@ struct TourView: View {
             HStack(spacing: 6) {
                 HStack(spacing: 5) { ForEach(Tour.stops.indices, id: \.self) { i in Circle().fill((i == tour.at ? Theme.accent : Theme.edgeHover).ui).frame(width: 6, height: 6) } }
                 Spacer()
-                if tour.at < Tour.stops.count - 1 { LinkButton("Skip", quiet: true) { tour.model?.panels.over = nil } }
+                if tour.at < Tour.stops.count - 1 { LinkButton("Skip", quiet: true) { tour.end() } }
                 TextButton(tour.at < Tour.stops.count - 1 ? "Next" : "Start Editing", style: .accent) { tour.move(1) }
             }
         }

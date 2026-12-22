@@ -297,15 +297,13 @@ final class InkPainter: @unchecked Sendable {
     static let shared = Result { try InkPainter(GPU.shared.device) }
 
     let device: MTLDevice
-    private let queue: MTLCommandQueue
+    private let queue = GPUQueue()
     private let letters: [MTLRenderPipelineState], signs: [MTLRenderPipelineState]
     private let boxes: MTLRenderPipelineState, under: MTLRenderPipelineState, shape: MTLRenderPipelineState
     static let full = CommandError("There is not enough memory to draw this text or shape. Make it smaller.")
 
     private init(_ d: MTLDevice) throws {
         device = d
-        guard let q = d.makeCommandQueue() else { throw InkPainter.full }
-        queue = q
         let library = try d.makeLibrary(source: InkPainter.source, options: GPU.options)
         /// `layered` pipelines also note what fills, outlines and boxes cover, for `fs_under`.
         func pipeline(_ vertex: String, _ fragment: String, layered: Bool = false, over: MTLBlendFactor?, joined: Bool = false) throws -> MTLRenderPipelineState {
@@ -375,7 +373,7 @@ final class InkPainter: @unchecked Sendable {
         let g = MPSImageGaussianBlur(device: device, sigma: Float(sigma))
         g.edgeMode = .zero
         return try LostFrame.again {
-            guard let c = queue.makeCommandBuffer() else { throw InkPainter.full }
+            guard let c = queue.commands() else { throw InkPainter.full }
             let out = try list.map { m -> MTLTexture in
                 let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: m.format == .r8Unorm ? .r16Float : .rgba16Float, width: m.size.x, height: m.size.y, mipmapped: false)
                 d.usage = [.shaderRead, .shaderWrite]
@@ -386,7 +384,7 @@ final class InkPainter: @unchecked Sendable {
             }
             c.commit()
             c.waitUntilCompleted()
-            if let e = c.error { throw LostFrame(e) }
+            if let l = LostFrame([c]) { throw l }
             return out
         }
     }
