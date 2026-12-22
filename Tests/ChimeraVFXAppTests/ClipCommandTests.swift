@@ -64,6 +64,14 @@ struct ClipCommandTests {
         #expect(m.clip?.lane == 2 && inside().lanes == [0: Lane(name: "Draft")])
     }
 
+    /// The title bar and the command palette tell them apart by their names.
+    @Test func nestedClipsHaveNamesOfTheirOwn() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 4), .plain("b", 4, 8)] }
+        m.select("a"); m.nest()
+        m.select("b"); m.nest()
+        #expect(m.comp.clips.map(\.name).sorted() == ["Nested Clip", "Nested Clip 2"] && Set(m.project!.comps.map(\.name)).count == 3)
+    }
+
     /// At 23.976 frames a second two seconds aren't a number of frames.
     @Test func aStillIsAWholeNumberOfFrames() throws {
         let m = try ModelBench.open(fps: 23.976) { p in
