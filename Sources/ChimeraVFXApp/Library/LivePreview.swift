@@ -166,7 +166,9 @@ final class LivePreview {
         let m = state.model
         switch item {
         case .effect, .stack, .look:
-            let clips = m.aimed.filter { (item.isHeard ? m.hasSound($0) : $0.kind.isVisual && $0.kind != .null) && !m.isLocked($0) }, ids = Set(clips.map(\.id)), made = CardTrial.effects(item)
+            var clips = m.aimed.filter { (item.isHeard ? m.hasSound($0) : $0.kind.isVisual && $0.kind != .null) && !m.isLocked($0) }
+            if case .look = item { clips = AppModel.graded(clips) }
+            let ids = Set(clips.map(\.id)), made = CardTrial.effects(item)
             guard !ids.isEmpty, !made.isEmpty else { return }
             trying = true
             // Presets of an effect that was just added are tried on that one, not on top of it.

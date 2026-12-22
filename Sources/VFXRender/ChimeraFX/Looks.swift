@@ -81,7 +81,7 @@ public final class LookStore: @unchecked Sendable {
     /// The user's own come before built-in ones of the same name.
     public func find(_ q: String) -> Look? {
         let list = all, word = q.trimmingCharacters(in: .whitespacesAndNewlines), key = Easing.key(word)
-        guard !key.isEmpty else { return nil }
+        guard !key.isEmpty, key.utf8.count < 400 else { return nil }
         if let l = list.first(where: { $0.id == word }) { return l }
         let names = (list.filter { $0.origin == .mine } + list.filter { $0.origin == .builtIn }).map { (look: $0, key: Easing.key($0.name)) }
         if let l = names.first(where: { $0.key == key || Easing.key($0.look.id) == key }) { return l.look }

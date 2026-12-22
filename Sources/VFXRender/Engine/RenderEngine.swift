@@ -90,14 +90,8 @@ public final class RenderEngine: @unchecked Sendable {
     ///   - wait: returns once the picture is finished. Without it, wait for `commands` before reading the texture on the CPU.
     @discardableResult
     public func render(_ project: Project, comp: ID? = nil, at t: Double, scale: Double = 1, draft: Bool = false, hurry: Bool = false, into target: MTLTexture? = nil, transparent: Bool = false, wait: Bool = true) throws -> Output {
-        func once() throws -> Output { try draw(project, comp, t, scale, draft, hurry, target, transparent, wait) }
-        // Another program can stop the graphics processor for a moment, and with it whatever is being drawn.
-        do { return try once() } catch is LostFrame { return try once() }
-    }
-
-    private func draw(_ project: Project, _ comp: ID?, _ t: Double, _ scale: Double, _ draft: Bool, _ hurry: Bool, _ target: MTLTexture?, _ transparent: Bool, _ wait: Bool) throws -> Output {
         guard let c = project.comp(comp ?? project.main) else { throw CommandError("There is no composition “\(comp ?? "")”.") }
-        return try frame(project, scale, draft, hurry) { ctx in
+        return try LostFrame.again { try frame(project, scale, draft, hurry) { ctx in
             // It plays or is played with: other clips come up soon.
             if draft, planned != project.comps { planned = project.comps; gpu.prepare(project) }
             let pic = try ctx.compose(c, at: t, scale: scale)
@@ -107,19 +101,19 @@ public final class RenderEngine: @unchecked Sendable {
             for (k, m) in ctx.expressionErrors { problems[k] = "expression: \(m)" }
             let b = ctx.flush(wait: wait)
             if pool.ranOut() { throw CommandError("There is not enough memory for this frame.") }
-            if wait, let e = ctx.error { throw LostFrame(why: e) }
+            if wait, let e = ctx.error { throw LostFrame.reason(e) }
             return Output(texture: out, problems: problems, notes: ctx.notes, unfinished: ctx.unfinished, commands: b, sent: ctx.sent)
-        }
+        } }
     }
 
     /// Runs drawing code of your own with this engine: thumbnails of effects, analysis.
-    public func draw<R>(_ project: Project, scale: Double = 1, draft: Bool = false, _ work: (FrameContext) throws -> R) rethrows -> R {
-        try frame(project, scale, draft) { ctx in
+    public func draw<R>(_ project: Project, scale: Double = 1, draft: Bool = false, _ work: (FrameContext) throws -> R) throws -> R {
+        try LostFrame.again { try frame(project, scale, draft) { ctx in
             let r = try work(ctx)
             ctx.flush(wait: true)
-            if ctx.error != nil { forget() }
+            if let e = ctx.error { throw LostFrame.reason(e) }
             return r
-        }
+        } }
     }
 
     private func frame<R>(_ project: Project, _ scale: Double, _ draft: Bool, _ hurry: Bool = false, _ work: (FrameContext) throws -> R) rethrows -> R {
@@ -205,14 +199,6 @@ public final class RenderEngine: @unchecked Sendable {
         glyphCache[key] = t
         return t
     }
-}
-
-/// The graphics processor gave up on a frame. Usually another program is to blame, and drawn once more it is there.
-struct LostFrame: LocalizedError, CustomStringConvertible {
-    let why: Error
-    var frame: Int?
-    var description: String { "The graphics processor gave up on \(frame.map { "frame \($0 + 1)" } ?? "this frame"): \(why.localizedDescription)" }
-    var errorDescription: String? { description }
 }
 
 /// What feedback effects (trails, video feedback) made last: each frame of theirs builds on the one before.

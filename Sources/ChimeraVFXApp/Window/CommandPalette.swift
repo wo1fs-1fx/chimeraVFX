@@ -49,6 +49,8 @@ final class CommandList {
     @ObservationIgnored private var texts: [Matcher.Text] = []
     /// The library changes only now and then: when somebody saves a look, or an agent writes an effect.
     @ObservationIgnored private var library: (count: Int, entries: [Entry], texts: [Matcher.Text]) = (-1, [], [])
+    /// How often it was read.
+    @ObservationIgnored private(set) var readings = 0
     @ObservationIgnored private var ear: AnyCancellable?
     @ObservationIgnored private var recent = Saved.list("paletteRecent")
 
@@ -153,6 +155,9 @@ final class CommandList {
     }
 
     private func read() -> (count: Int, entries: [Entry], words: [(title: String, more: String, group: String, kind: String, presets: String)]) {
+        // (Of now, and not how many come out: some of what is there isn't offered.)
+        let count = CommandList.count
+        readings += 1
         var out: [Entry] = [], words: [(String, String, String, String, String)] = [], places: [String: Double] = [:]
         func add(_ item: LibraryItem, _ id: String, _ title: String, _ detail: String, _ kind: String, _ symbol: String, _ tags: [String] = [], in group: String? = nil, presets: [EffectPreset] = [], keys: [String] = []) {
             let group = group ?? detail, place = places[kind + group, default: 0]
@@ -176,7 +181,7 @@ final class CommandList {
         for x in r.motions { add(.motion(x.id), x.id, x.name, x.name.hasSuffix(" " + x.group.name) ? "" : x.group.name, "Motion", PanelState.Library.motion.symbol, x.tags, in: x.group.name) }
         for x in r.stacks { add(.stack(x.id), x.id, x.name, "Several effects at once", "Stack", "square.stack.3d.down.right", x.tags) }
         for x in LookStore.shared.all { add(.look(x.id), x.id, x.name, x.category, "Look", "camera.filters") }
-        return (out.count, out, words)
+        return (count, out, words)
     }
 
     private func clips() -> [Entry] {
@@ -222,7 +227,7 @@ final class CommandList {
         let thing = words.filter { !Matcher.filler.contains($0.typed) }
         if !thing.isEmpty, thing.count < words.count {
             // (One that fits all of it and only can't be done now is still what was meant: "extract audio" is Detach Audio.)
-            let fewer = ranked(thing, Array(thing.map(\.all).joined(separator: [32]))), best = found.map { $0.score + (entries[$0.i].needs == nil ? 0 : Self.notNow) }.max() ?? 0
+            let fewer = ranked(thing, Array(thing.map(\.all.bytes).joined(separator: [32]))), best = found.map { $0.score + (entries[$0.i].needs == nil ? 0 : Self.notNow) }.max() ?? 0
             if let a = fewer.first, a.score > best + 12 { words = thing; found = fewer }
         }
         let preset = EffectDef.presets(meant: q)
@@ -248,7 +253,7 @@ final class CommandList {
     /// What in the menus is called just that, the best first: there is no effect for slow motion, and who looks for one should find it all the same.
     static func called(_ q: String, in menus: Menus) -> [Entry] {
         let all = Matcher.words(q), thing = all.filter { !Matcher.filler.contains($0.typed) }, words = thing.isEmpty ? all : thing
-        let found = menus.texts.indices.compactMap { i in Matcher.score(words, menus.texts[i]).map { (score: $0 + Double(menus.texts[i].title.count) * Matcher.length - (menus.entries[i].place ?? 0), i: i) } }
+        let found = menus.texts.indices.compactMap { i in Matcher.score(words, menus.texts[i]).map { (score: $0 + Double(menus.texts[i].title.bytes.count) * Matcher.length - (menus.entries[i].place ?? 0), i: i) } }
         return found.filter { $0.score > 86 }.sorted { ($1.score, $0.i) < ($0.score, $1.i) }.prefix(3).map { menus.entries[$0.i] }
     }
 
@@ -263,7 +268,7 @@ final class CommandList {
             // Used before: a little ahead of its neighbors.
             if let n = used[entries[i].id] { s += 14 - Double(n) * 0.5 }
             let e = entries[i]
-            if let place = e.place { s += Double(texts[i].title.count) * Matcher.length - place }
+            if let place = e.place { s += Double(texts[i].title.bytes.count) * Matcher.length - place }
             if e.aside { s -= 5 } else if e.kind.isEmpty { s += 6 }
             // What can't be done now comes after what can, unless that only fits by a word on the side. But whoever types just its name should
             // read what it needs, and not get another command with Return.
@@ -336,31 +341,36 @@ final class CommandList {
 
 /// Fuzzy matching on plain bytes, quick enough to look at thousands of names for every letter typed.
 enum Matcher {
+    /// What is written somewhere, and which letters occur in it at all: that rules most of it out at once.
+    struct Part {
+        let bytes: [UInt8], letters: UInt64
+        init(_ b: [UInt8]) { bytes = b; letters = Matcher.mask(b) }
+        init(_ s: String) { self.init(s.isEmpty ? [] : Matcher.bytes(s)) }
+    }
     struct Text {
-        let title: [UInt8]
+        let title: Part
         /// Other names for it.
-        let names: [UInt8]
-        let more: [UInt8]
+        let names: Part
+        let more: Part
         /// The name of what it belongs to, and that of its menu, or of all things of its kind.
-        let group: [UInt8], menu: [UInt8]
+        let group: Part, menu: Part
         /// What its presets are called.
-        let presets: [UInt8]
-        /// Which letters occur at all: rules most names out at once.
+        let presets: Part
+        /// Those of all but the group.
         let letters: UInt64
         init(_ t: String, _ m: String, names n: String = "", group g: String = "", menu u: String = "", presets p: String = "") {
-            func read(_ s: String) -> [UInt8] { s.isEmpty ? [] : Matcher.bytes(s) }
-            title = read(t); names = read(n); more = read(m); group = read(g); menu = read(u); presets = read(p)
-            letters = [title, names, more, menu, presets].reduce(0) { $0 | Matcher.mask($1) }
+            title = Part(t); names = Part(n); more = Part(m); group = Part(g); menu = Part(u); presets = Part(p)
+            letters = title.letters | names.letters | more.letters | menu.letters | presets.letters
         }
         /// It is called just that, but for the “…” of a command.
-        func isAll(_ q: [UInt8]) -> Bool { title.starts(with: q) && (title.count == q.count || title.count == q.count + 3 && title[q.count] == Matcher.sign) }
+        func isAll(_ q: [UInt8]) -> Bool { let t = title.bytes; return t.starts(with: q) && (t.count == q.count || t.count == q.count + 3 && t[q.count] == Matcher.sign) }
     }
 
     static func bytes(_ s: String) -> [UInt8] { Array(s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).utf8) }
     /// A word that was typed, and how else it may stand in a name: "transitions" finds a transition, "remapping" what is called "remap", "colour" a color.
     struct Word {
-        let typed: String, all: [UInt8], other: [UInt8]?
-        init(_ s: String) { typed = s; all = Array(s.utf8); other = SearchWords.other(s).map { Array($0.utf8) } }
+        let typed: String, all: Part, other: Part?
+        init(_ s: String) { typed = s; all = Part(Array(s.utf8)); other = SearchWords.other(s).map { Part(Array($0.utf8)) } }
     }
     static func words(_ q: String) -> [Word] {
         let all = bytes(q).split(separator: 32).map { String(decoding: $0, as: UTF8.self) }, some = all.filter { $0 != "and" }
@@ -383,29 +393,32 @@ enum Matcher {
             guard let s = typed.map({ max($0, other ?? 0) }) ?? other else { return nil }
             sum += s
         }
-        return sum / Double(max(1, q.count)) - Double(t.title.count) * length
+        return sum / Double(max(1, q.count)) - Double(t.title.bytes.count) * length
     }
     /// Of two that fit alike, the shorter name is the better guess: what each letter costs.
     static let length = 0.12
 
     /// The name counts most, and another name as much once it is typed in full: until then nobody would know why it is found.
     /// What is known besides counts less, but a whole word there says more than a few letters somewhere in a name.
-    private static func fit(_ q: [UInt8], _ t: Text, loose: Bool = true) -> Double? {
-        let need = mask(q)
-        guard need & t.letters == need else { return nil }
+    private static func fit(_ q: Part, _ t: Text, loose: Bool = true) -> Double? {
+        guard q.letters & t.letters == q.letters else { return nil }
         var best = fit(q, t.title, loose: loose, isName: true)?.score
         // (What also belongs to a group called like that is the most typical: Film Grain is one of Retro & Film.)
         if let best, best > 60 { return best + (fit(q, t.group, loose: false) == nil ? 0 : 3) }
         // (The first of them is worth 109, like a name that begins with the word, and each further one 6 less. "Stagger" is as good a name for
         // all that is in the menu Stagger, in its order.)
-        for t in [t.menu, t.names] { if let f = fit(q, t, loose: false) { best = max(best ?? 0, f.whole ? 2 * f.score - 109 : f.score * 0.45) } }
+        func called(_ f: (score: Double, whole: Bool)?) { if let f { best = max(best ?? 0, f.whole ? 2 * f.score - 109 : f.score * 0.45) } }
+        called(fit(q, t.menu, loose: false))
+        called(fit(q, t.names, loose: false))
         if let f = fit(q, t.more, loose: false) { best = max(best ?? 0, (f.score + (f.whole ? 18 : 0)) * 0.45) }
         return best ?? fit(q, t.presets, loose: false).map { $0.score * 0.3 }
     }
 
     /// The start of a word is best, then the first letters of several words, then a part of a word, then letters in the right order.
     /// Words further back count a little less, but the last one of a name is as good as the first: a Gaussian Blur is a blur.
-    private static func fit(_ q: [UInt8], _ t: [UInt8], loose: Bool, isName: Bool = false) -> (score: Double, whole: Bool)? {
+    private static func fit(_ q: Part, _ t: Part, loose: Bool, isName: Bool = false) -> (score: Double, whole: Bool)? {
+        guard q.letters & t.letters == q.letters else { return nil }
+        let q = q.bytes, t = t.bytes
         guard !q.isEmpty, q.count <= t.count else { return nil }
         var best: Double?, word = 0
         for i in 0...(t.count - q.count) {
@@ -463,13 +476,14 @@ enum Matcher {
             t = parts.flatMap { $0 }
             letter = parts.indices.flatMap { i in parts[i].map { _ in i } }
         }
-        func place(_ w: [UInt8]) -> Range<Int>? {
+        func place(_ p: Part) -> Range<Int>? {
+            let w = p.bytes
             guard !w.isEmpty, w.count <= t.count else { return nil }
             let all = (0...(t.count - w.count)).filter { i in t[i..<(i + w.count)].elementsEqual(w) }
             return (all.first { $0 == 0 || !isWord(t[$0 - 1]) } ?? all.first).map { $0..<($0 + w.count) }
         }
         var out: Set<Int> = []
-        for w in q { if let r = place(w.all) { out.formUnion(r) } else if let l = letters(w.all, t) { out.formUnion(l.at) } else if let r = w.other.flatMap(place) { out.formUnion(r) } }
+        for w in q { if let r = place(w.all) { out.formUnion(r) } else if let l = letters(w.all.bytes, t) { out.formUnion(l.at) } else if let r = w.other.flatMap(place) { out.formUnion(r) } }
         return Set(out.map { letter[$0] }).sorted()
     }
 }
@@ -496,10 +510,14 @@ struct CommandPalette: View {
             }
             .padding(.horizontal, 17).frame(height: 52)
             Line()
-            if palette.hits.isEmpty {
+            if let note = CommandWords.missing(palette.query) {
+                SearchNote(text: note).padding(.horizontal, 19)
+                if !palette.hits.isEmpty { Line() }
+            } else if palette.hits.isEmpty {
                 Text("Nothing is called “\(palette.query)”.").font(Theme.font(12.5, 460).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle).padding(.horizontal, 20)
                     .frame(maxWidth: .infinity).frame(height: 84)
-            } else { PaletteList(palette: palette) }
+            }
+            if !palette.hits.isEmpty { PaletteList(palette: palette) }
         }
         .frame(width: 620)
         .panelShape(14)

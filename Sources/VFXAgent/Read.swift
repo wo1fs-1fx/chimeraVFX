@@ -157,7 +157,7 @@ enum Read {
             // Shells and some models send the two characters \ and n for a new line.
             return .text(t.replacingOccurrences(of: "\\n", with: "\n"))
         case .font:
-            guard let t = j.text else { throw fail("is the name of a font") }
+            guard let t = j.text, t.utf8.count < 400 else { throw fail("is the name of a font") }
             return .text(font(t, note: note))
         case .lut:
             guard let t = j.text else { throw fail("is the path of a .cube file") }
@@ -269,6 +269,16 @@ enum Read {
         if let t = j.text ?? j.array?.compactMap(\.text).joined(separator: " "), let spot = ParamSpec.namedSpot(t) {
             if s.isPosition { return .point(place(spot, scene)) }
             if s.unit == .percent, !s.isLinked { return .point(spot) }
+        }
+        // {"x": "center", "y": 200}: a word for one side or both.
+        let sides = j.array ?? [j.first("x"), j.first("y")].compactMap { $0 }
+        if sides.count == 2, sides.contains(where: { $0.text.flatMap(ParamSpec.namedSpot) != nil }) {
+            func side(_ i: Int) -> JSON {
+                guard let spot = sides[i].text.flatMap(ParamSpec.namedSpot) else { return sides[i] }
+                let v = s.isPosition ? place(spot, scene) : spot
+                return .string((i == 0 ? v.x : v.y).tidy.short + (s.isPosition ? "px" : "%"))
+            }
+            return try point(.array([side(0), side(1)]), s, name, scene, note: note)
         }
         guard let n = numbers(j), n.count <= 2 else {
             if s.isPosition, number(j) != nil { throw CommandError("“\(name)” needs two numbers: x and y in pixels from the middle of the frame, or a place like \"top right\". For one of them use “x” or “y”, for a time “at”.") }

@@ -165,6 +165,10 @@ import VFXCore
             let body = "{\"op\": \"status\"}"
             let r = try raw(port, "POST /v1/command HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer \(token)\r\nExpect: 100-continue\r\nContent-Length: \(body.utf8.count)\r\n\r\n", until: "Continue\r\n\r\n")
             #expect(r.hasPrefix("HTTP/1.1 100"))
+            // Far more than it takes in at once.
+            let health = "GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\nX: \(String(repeating: "x", count: 900))\r\n"
+            let many = try raw(port, String(repeating: health + "\r\n", count: 700) + health + "Connection: close\r\n\r\n")
+            #expect(many.components(separatedBy: "HTTP/1.1 200").count == 702)
         }
     }
 

@@ -43,7 +43,7 @@ enum Transitions {
     /// "from_clip" and "to_clip" name the cut between them.
     @Sendable static func pair(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         // "position": 6 is a time.
-        if given["at"] == nil, let v = given["side"], Read.number(v) != nil || TimeText.read(v, rate: FrameRate(30), length: 0) != nil { (given["at"], given["side"]) = (v, nil) }
+        if given["at"] == nil, let v = given["side"], v.text?.contains(where: \.isNumber) ?? true, Read.number(v) != nil || TimeText.read(v, rate: FrameRate(30), length: 0) != nil { (given["at"], given["side"]) = (v, nil) }
         if given["clip"] == nil, let k = rest.keys.first(where: { ["all", "allcuts", "allclips", "everycut"].contains(Easing.key($0)) }), rest[k]?.bool == true { (given["clip"], rest[k]) = ("all", nil); return }
         let firsts: Set<String> = ["from", "first", "1", "a", "left", "outgoing", "start", "before", "previous", "prev", "source"], seconds: Set<String> = ["to", "second", "2", "b", "right", "incoming", "end", "after", "next", "target"]
         var ends: [JSON?] = [nil, nil]
@@ -150,7 +150,13 @@ enum Transitions {
                     // Every cut between clips that touch; the two ends of the video stay clean.
                     for k in pictures { if let n = Timeline.neighbor(k, after: false, in: c), pictures.contains(where: { $0.id == n.id }) { cut(k, start: true) } }
                     if edges.isEmpty { throw CommandError("There are no cuts between these clips: \(Finder.some(list)). To let the whole video fade out at its end: \(Show.call("add_transition", ["project": .string(p.id), "clip": "all", "side": "end", "transition": .string(d.id)]))") }
-                } else { ends(pictures) }
+                } else {
+                    ends(pictures)
+                    // Of several clips the cuts are meant, and not the start of the first one in the video.
+                    func joins(_ e: Edge) -> Bool { c.clip(e.clip).flatMap { Timeline.neighbor($0, after: !e.start, in: c) } != nil }
+                    let inner = edges.filter(joins)
+                    if list.count > 1, list.allSatisfy({ $0.lane == 0 }), !inner.isEmpty { edges = inner }
+                }
             } else {
                 for k in main.dropFirst() where Timeline.neighbor(k, after: false, in: c) != nil { cut(k, start: true) }
                 guard !edges.isEmpty else { throw CommandError("Say which “clip” the transition leads to. \(f.roster())") }
@@ -158,6 +164,12 @@ enum Transitions {
             }
             guard edges.count >= every else { throw CommandError("There \(edges.count == 1 ? "is only one cut" : "are only \(edges.count) cuts") here, so “every” can't be \(every).") }
             edges = edges.enumerated().filter { ($0.offset + 1) % every == 0 }.map(\.element)
+            // Where every cut had it before, "every": 2 can only mean that the others lose it.
+            if every > 1 {
+                let spare = cuts(c).filter { x in !edges.contains { $0.clip == x.clip.id } && (x.clip.transitionIn?.type == d.id) }.map(\.clip.id)
+                for id in spare { Edits.change(id, c.id, in: &p) { $0.transitionIn = nil } }
+                if !spare.isEmpty { call.warn("The other cuts had \(d.name) as well; it was taken off there: \(Read.list(spare)).") }
+            }
             var made = Effect(id: "", type: d.id)
             // "Slide from the left" and "fade to white" say something about the settings, too.
             let own = try Effects.fill(&made, d, settings, Read.Scene(frame: c.size, rate: c.rate), name: name ?? "", call).map(\.text)
@@ -188,10 +200,10 @@ enum Transitions {
             }
             if !short.isEmpty { call.warn("Shorter than \(Show.seconds(long)) at \(short.joined(separator: ", ")): a transition can't be longer than the clips it joins.") }
             if !tight.isEmpty { call.warn("The files have no more footage beyond the cut at \(tight.prefix(8).joined(separator: ", "))\(tight.count > 8 ? "…" : ""), so the pictures run slower during the transition. That is fine as it is; clips cut \(Show.seconds(lack)) shorter there would keep their speed.") }
-            let what = "\(d.name) (\(([Show.seconds(longest)] + own).joined(separator: ", ")))"
+            let took = Show.seconds(longest) + (given == nil ? ", its usual “duration”" : ""), what = "\(d.name) (\(([took] + own).joined(separator: ", ")))"
             // After one of several cuts: how it is with the others, for whoever wanted all of them.
             let joints = p.comp(c.id).map(cuts) ?? [], with = joints.filter(\.joined).count
-            let rest = edges.count == 1 && with > 0 && with < joints.count ? " \(with) of the \(joints.count) cuts on the main lane \(with == 1 ? "has" : "have") one now; \"clip\": \"all\" is for every cut." : ""
+            let rest = edges.count == 1 && with > 0 && with < joints.count ? " \(with) of the \(joints.count) cuts on the main lane \(with == 1 ? "has" : "have") one now; \"clip\": \"all\" is for every cut, with \"every\": 2 for every second one." : ""
             return (("\(what) on \(said.count == 1 ? said[0] : "\(said.count) places: \(said.prefix(16).joined(separator: ", "))\(said.count > 16 ? "…" : "")").\(rest)", edges, c.id), "Add \(d.name)")
         }
         _ = comp

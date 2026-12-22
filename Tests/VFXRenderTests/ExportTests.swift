@@ -427,8 +427,8 @@ import Testing
         #expect(abs(r.bytes - 288_000) < 5000)
     }
 
-    /// Players start before the whole file is there, and nothing about the maker is in it.
-    @Test func theIndexIsInFrontAndOnlyTheTitleIsInside() async throws {
+    /// Players start before the whole file is there, and nothing about the maker or the project is in it: files travel further than people think.
+    @Test func theIndexIsInFrontAndNothingElseIsInside() async throws {
         let p = project([solid("a", "#B48EF7", duration: 1)], sound: true)
         for (f, ending) in [(ExportSettings.Format.h264, "mp4"), (.hevc, "mov"), (.m4a, "m4a")] {
             let url = try export(p, "i.\(ending)", settings(f), sound: Tone { sinf(Float($0 * 2764)) / 2 }).url, d = try Data(contentsOf: url)
@@ -436,7 +436,8 @@ import Testing
             #expect(index.lowerBound < media.lowerBound && index.lowerBound < 100)
             let m = try await read(url)
             // (Sound files also say how much silence their coder added.)
-            #expect(m.title.filter { !$0.hasPrefix(" 00000000 ") } == ["Harbor Nights"], "\(m.title)")
+            #expect(m.title.allSatisfy { $0.hasPrefix(" 00000000 ") }, "\(m.title)")
+            #expect(d.range(of: Data("Harbor".utf8)) == nil && d.range(of: Data(NSUserName().utf8)) == nil && d.range(of: Data("/Users/".utf8)) == nil)
             #expect(m.stills.count == (f == .m4a ? 0 : 30) && m.sound.count > 47_000)
             #expect(abs((m.sound.map(abs).max() ?? 0) - 0.5) < 0.02)
         }
@@ -475,9 +476,9 @@ import Testing
     @Test func lostFramesAreDrawnAgain() async throws {
         final class Shaky: FrameMaker {
             var loses: [Int] = [], drawn = 0
-            override func draw(_ n: Int, _ use: (MTLTexture, MTLCommandBuffer) throws -> Void, done: @escaping @Sendable (LostFrame?) -> Void) throws {
+            override func draw(_ n: Int, _ use: (MTLTexture, MTLCommandBuffer) throws -> Void, done: @escaping @Sendable (Error?) -> Void) throws {
                 drawn += 1
-                let i = loses.firstIndex(of: n), error = i.map { _ in LostFrame(why: NSError(domain: MTLCommandBufferErrorDomain, code: 3), frame: n) }
+                let i = loses.firstIndex(of: n), error = i.map { _ in LostFrame.reason(NSError(domain: MTLCommandBufferErrorDomain, code: 3), "frame \(n + 1)") }
                 if let i { loses.remove(at: i) }
                 try super.draw(n, use) { done(error ?? $0) }
             }
@@ -487,7 +488,7 @@ import Testing
         func run(_ name: String, _ loses: [Int]) throws -> (URL, Int) {
             let url = folder.appendingPathComponent(name), f = Shaky(p, try ExportPlan(p, settings(.prores422)), RenderEngine(media: NoMedia(), sound: Tone(), subjects: nil))
             f.loses = loses
-            try MovieExport.run(f, to: url, .mov, sound: Tone(), title: "", { _ in })
+            try MovieExport.run(f, to: url, .mov, sound: Tone(), { _ in })
             return (url, f.drawn)
         }
         let whole = try await read(try run("whole.mov", []).0)

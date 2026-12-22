@@ -32,7 +32,7 @@ struct FieldTests {
         func leave() async { window.makeFirstResponder(nil); await gone() }
         /// (The field goes with the next picture of the window.)
         func gone() async { await ModelBench.until(8) { editor == nil && !hasField(window.contentView) } }
-        private func hasField(_ v: NSView?) -> Bool { v is NSTextField || v?.subviews.contains(where: hasField) ?? false }
+        private func hasField(_ v: NSView?) -> Bool { v is NSTextField || v is NSTextView || v?.subviews.contains(where: hasField) ?? false }
     }
     private func number(_ v: Double, words: NumberField.Words? = nil, mixed: Bool = false) -> Desk<Double> {
         Desk { NumberField(v, mixed: mixed, words: words, place: "a", change: $0) }
@@ -122,6 +122,25 @@ struct FieldTests {
         d.type("7")
         await d.leave()
         #expect(d.changes == [6, 7])
+    }
+
+    /// Undo takes back letters in the text someone types in. The window keeps none of them: they would outlive the text's view, and Undo would crash.
+    @Test func undoInTextAfterOtherText() async {
+        let h = TextBox.Handle()
+        let d = Desk<String> { TextBox(text: "", handle: h, change: $0).modifier(RingPlace(place: "a") { h.focus() }) }
+        for t in ["one", "two"] { _ = await d.begin(); d.type(t); await d.leave() }
+        #expect(d.changes.last == "two" && d.window.undoManager?.canUndo != true)
+        _ = await d.begin()
+        #expect(d.editor?.undoManager?.canUndo == false)
+        d.type("three")
+        d.editor?.undoManager?.undo()
+        #expect(d.editor?.string == "" && d.changes.last == "")
+        // Also when typing begins again in the same moment.
+        d.type("four")
+        d.window.makeFirstResponder(nil)
+        _ = await d.begin()
+        #expect(d.editor?.string == "four" && d.editor?.undoManager?.canUndo == false)
+        await d.leave()
     }
 
     @Test func readingAColorDoesntChangeIt() async {

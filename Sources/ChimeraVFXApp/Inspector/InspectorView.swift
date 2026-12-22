@@ -261,7 +261,7 @@ struct TitleRow: View {
         if let k = desk.clip {
             let all = desk.others.count + 1, own = part == .texts ? all : all - desk.others.filter { !Part.of($0.kind).contains(part) }.count
             TitleBody(desk: desk, columns: columns, part: part, kind: k.kind, open: desk.isOpen(part, k), used: desk.used(part, k),
-                      count: part == .effects ? k.effects.count : (part == .masks ? k.masks.count : (part == .texts ? desk.texts.count : 0)), share: own < all ? "\(own) of \(all) clips" : "", blurs: k.motionBlur, locked: desk.isLocked(k)).equatable()
+                      count: part == .effects ? k.effects.count : (part == .masks ? k.masks.count : (part == .texts ? desk.texts.count : 0)), share: own < all && desk.title == nil ? "\(own) of \(all) clips" : "", blurs: k.motionBlur, locked: desk.isLocked(k)).equatable()
         }
     }
 }

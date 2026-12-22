@@ -111,31 +111,29 @@ public final class Exporter: @unchecked Sendable {
         do {
             guard progress(0) else { throw stopped }
             let engine = RenderEngine(media: media, sound: sound, subjects: subjects)
-            var frames = FrameMaker(project, plan, engine)
             let stop = plan.frames > 0 ? ChimeraFX.workAhead(project, plan.comp.id, from: plan.start) : {}
             defer { stop() }
             // The last bit is for closing the file.
             func tick(_ x: Double) throws { guard progress(min(x, 0.99)) else { throw stopped } }
-            // A movie goes on from a frame that was lost. These are short: they start again.
-            func again(_ work: () throws -> Void) throws {
-                for _ in 0..<2 { do { return try work() } catch is LostFrame { engine.forget(); try? FileManager.default.removeItem(at: target.temp) } }
-                try work()
-            }
-            switch plan.format {
-            case .gif: try again { try GIFExport.run(frames, to: target.temp, tick) }
-            case .png: try again { try PNGExport.run(frames, to: target.temp, name: target.final.lastPathComponent, tick) }
-            default:
-                try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
-                // Encoders don't promise the rate they are given. A file that got too large is written again with less.
-                while let most = settings.most, target.written > most, plan.tighten(Double(most) / Double(target.written)) {
+            // Frames that need the one before them can't be drawn again alone, so after a loss the whole file is. (Movies go back to that frame.)
+            func write() throws -> [ID: String] {
+                try LostFrame.again {
                     try? FileManager.default.removeItem(at: target.temp)
-                    frames = FrameMaker(project, plan, engine)
-                    try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
+                    let frames = FrameMaker(project, plan, engine)
+                    switch plan.format {
+                    case .gif: try GIFExport.run(frames, to: target.temp, tick)
+                    case .png: try PNGExport.run(frames, to: target.temp, name: target.final.lastPathComponent, tick)
+                    default: try MovieExport.run(frames, to: target.temp, target.type, sound: sound, tick)
+                    }
+                    return frames.problems
                 }
             }
+            var problems = try write()
+            // Encoders don't promise the rate they are given. A file that got too large is written again with less.
+            while let most = settings.most, target.written > most, plan.tighten(Double(most) / Double(target.written)) { problems = try write() }
             try target.finish()
             _ = progress(1)
-            return Result(url: target.final, bytes: target.bytes, seconds: plan.seconds, problems: frames.problems, notes: plan.notes, took: Date().timeIntervalSince(began))
+            return Result(url: target.final, bytes: target.bytes, seconds: plan.seconds, problems: problems, notes: plan.notes, took: Date().timeIntervalSince(began))
         } catch {
             target.discard()
             throw ExportTarget.explain(error, target.final)
@@ -284,9 +282,9 @@ public struct ExportPlan: Sendable {
     /// bits, twice the frames half as many again.
     private static func rate(_ mega: Double, pixels: Double, fps: Double) -> Double { mega * 1_000_000 * pow(pixels / 2_073_600, 0.8) * pow(fps / 30, 0.6) }
 
-    /// Less room, because the file got larger than planned. False when that has been tried often enough.
+    /// Less room, because the file got larger than planned. False when that has been tried often enough, or doesn't change anything.
     mutating func tighten(_ k: Double) -> Bool {
-        guard tries < 3 else { return false }
+        guard tries < 3, format != .gif, format != .png else { return false }
         tries += 1
         room = Double(bitRate) * min(k, 1) * 0.94
         return true

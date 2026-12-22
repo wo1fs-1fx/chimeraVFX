@@ -16,7 +16,7 @@ class FrameMaker {
     init(_ project: Project, _ plan: ExportPlan, _ engine: RenderEngine) { self.project = project; self.plan = plan; self.engine = engine }
 
     /// Draws a frame. `use` adds what happens to it on the GPU; `done` is called from another thread when that is finished.
-    func draw(_ n: Int, _ use: (MTLTexture, MTLCommandBuffer) throws -> Void, done: @escaping @Sendable (LostFrame?) -> Void) throws {
+    func draw(_ n: Int, _ use: (MTLTexture, MTLCommandBuffer) throws -> Void, done: @escaping @Sendable (Error?) -> Void) throws {
         try autoreleasepool {
             // Files that show within the next second are opened now, not when it is their turn.
             (engine.media as? MediaPool)?.prepare(project, comp: plan.comp.id, at: plan.time(n), ahead: 1)
@@ -25,7 +25,7 @@ class FrameMaker {
             // The same queue runs everything in order, so the canvas can be used again right away.
             guard let c = engine.queue.makeCommandBuffer() else { throw CommandError("The graphics processor is not available.") }
             try use(o.texture, c)
-            c.addCompletedHandler { done((o.error ?? $0.error).map { LostFrame(why: $0, frame: n) }) }
+            c.addCompletedHandler { done((o.error ?? $0.error).map { LostFrame.reason($0, "frame \(n + 1)") }) }
             c.commit()
         }
     }
@@ -33,9 +33,9 @@ class FrameMaker {
 
 /// Movies and sound files.
 enum MovieExport {
-    static func run(_ frames: FrameMaker, to url: URL, _ type: AVFileType, sound: SoundMixing, title: String, _ tick: (Double) throws -> Void) throws {
+    static func run(_ frames: FrameMaker, to url: URL, _ type: AVFileType, sound: SoundMixing, _ tick: (Double) throws -> Void) throws {
         let plan = frames.plan, project = frames.project
-        let writer = try MovieWriter(url, type, plan, title: title) { start, count in
+        let writer = try MovieWriter(url, type, plan) { start, count in
             sound.mix(project, comp: plan.comp.id, from: plan.start + Double(start) / Mixer.rate, count: count)
         }
         do {
@@ -47,11 +47,11 @@ enum MovieExport {
                     try tick(far)
                     // Another program can stop the GPU for a moment. The export goes back to there: what was drawn since may show parts of
                     // the frame that was lost.
-                    if let (at, why) = try writer.lost(n == plan.frames, { try tick(far) }) {
-                        lost = (at, at == lost.n ? lost.times + 1 : 1)
-                        guard lost.times < 3 else { throw why }
+                    if let l = try writer.lost(n == plan.frames, { try tick(far) }) {
+                        lost = (l.n, l.n == lost.n ? lost.times + 1 : 1)
+                        guard lost.times < 3 else { throw l.why }
                         frames.engine.forget()
-                        n = at
+                        n = l.n
                     }
                     guard n < plan.frames else { break }
                     let shot = try writer.shot(n) { try tick(far) }
@@ -171,11 +171,11 @@ final class MovieWriter: @unchecked Sendable {
     private var ready: [Int: Shot] = [:]
     private var taken = 0, mixed = 0, busy = 0
     /// Frames on the GPU, and the first one it gave up on.
-    private var away = 0, failed: (n: Int, why: LostFrame)?
+    private var away = 0, failed: (n: Int, why: Error)?
     /// There is more to come of the picture, of the sound.
     private var shows = false, sounds = false
 
-    init(_ url: URL, _ type: AVFileType, _ plan: ExportPlan, title: String, mix: @escaping (Int, Int) -> [Float]) throws {
+    init(_ url: URL, _ type: AVFileType, _ plan: ExportPlan, mix: @escaping (Int, Int) -> [Float]) throws {
         self.plan = plan
         self.mix = mix
         most = min(16, max(6, 400_000_000 / max(1, plan.width * plan.height * MovieExport.layout(plan).bits / 8)))
@@ -183,12 +183,6 @@ final class MovieWriter: @unchecked Sendable {
         // Fine enough for whole frames and whole samples alike.
         let scale = MovieWriter.common(plan.rate.num, Int(Mixer.rate))
         if type != .wav { writer.movieTimeScale = CMTimeScale(scale <= 1_000_000 ? scale : 90_000) }
-        if !title.isEmpty, type != .wav {
-            let m = AVMutableMetadataItem()
-            m.identifier = .commonIdentifierTitle
-            m.value = title as NSString
-            writer.metadata = [m]
-        }
         var tags: [CFString: Any] = [kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2, kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2]
         if plan.frames > 0 {
             let settings = MovieExport.videoSettings(plan), format = MovieExport.layout(plan).pixelFormat
@@ -237,14 +231,14 @@ final class MovieWriter: @unchecked Sendable {
     func shot(_ n: Int, _ tick: () throws -> Void) throws -> Shot {
         var b: CVPixelBuffer?, waits = 0
         while true {
-            guard let pool = adaptor?.pixelBufferPool else { throw writer.error ?? CommandError("The export ran out of video memory.") }
+            guard let pool = adaptor?.pixelBufferPool else { throw trouble }
             let r = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, [kCVPixelBufferPoolAllocationThresholdKey: most] as CFDictionary, &b)
             if r == kCVReturnSuccess, let b {
                 CVBufferSetAttachments(b, tags as CFDictionary, .shouldPropagate)
                 gate.change { away += 1 }
                 return Shot(n: n, buffer: b)
             }
-            guard r == kCVReturnWouldExceedAllocationThreshold else { throw writer.error ?? CommandError("The export ran out of video memory.") }
+            guard r == kCVReturnWouldExceedAllocationThreshold else { throw trouble }
             usleep(1000)
             waits += 1
             if waits % 100 == 0 { try check(tick) }
@@ -253,8 +247,14 @@ final class MovieWriter: @unchecked Sendable {
         }
     }
 
+    /// Why there is no picture to draw into. What went wrong first counts: the writer is closed after it.
+    private var trouble: Error {
+        do { try gate.check() } catch { return error }
+        return writer.error ?? CommandError("The export ran out of video memory.")
+    }
+
     /// Hands over a finished frame, or what went wrong with it.
-    func put(_ s: Shot, _ error: LostFrame?) {
+    func put(_ s: Shot, _ error: Error?) {
         gate.change {
             away -= 1
             if let error { if s.n < failed?.n ?? .max { failed = (s.n, error) } } else { ready[s.n] = s }
@@ -263,7 +263,7 @@ final class MovieWriter: @unchecked Sendable {
 
     /// The first frame the GPU gave up on, if it did. From there on all have to be made again.
     /// - Parameter all: waits until every frame is back.
-    func lost(_ all: Bool, _ tick: () throws -> Void) throws -> (n: Int, why: LostFrame)? {
+    func lost(_ all: Bool, _ tick: () throws -> Void) throws -> (n: Int, why: Error)? {
         guard all || gate.look({ failed != nil }) else { return nil }
         try gate.wait({ try check(tick) }) { away == 0 ? () : nil }
         return gate.change {

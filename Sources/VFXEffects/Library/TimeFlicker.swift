@@ -5,7 +5,7 @@ extension TimeEffects {
     static let deflicker = EffectDef(
         "deflicker", "Remove Flicker", .time,
         about: "Calms light that flickers: time-lapses that jump in brightness from picture to picture, pulsing lamps, screens and old films. Every frame gets the light its neighbors have on average.",
-        tags: ["deflicker", "flicker", "flickering", "time-lapse", "timelapse", "stabilize", "led", "lamp", "screen", "banding", "pumping", "exposure", "brightness", "even", "smooth", "old film", "repair", "fix"],
+        tags: ["deflicker", "flicker", "flickering", "time-lapse", "timelapse", "led", "lamp", "screen", "banding", "pumping", "exposure", "brightness", "even", "smooth", "old film", "repair", "fix"],
         params: [
             .percent("amount", "Amount", 100, 0...100, "How much of the flicker is taken away"),
             .number("window", "Smooth Over", 0.35, 0.05...6, .seconds, "The time that gets the same light. Longer for slow pulsing, shorter if real changes of light should stay", slider: 0.1...2),
