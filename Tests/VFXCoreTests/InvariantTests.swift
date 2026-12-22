@@ -325,6 +325,7 @@ struct Dice {
             let parts = [n] + b.clips.filter { e.what.hasPrefix("freeze") && $0.lane == 0 && (a.clip($0.id) == nil && $0.contains(x.start) || $0.link != nil && $0.link == x.link) }
             // (And of sound over several pictures each part keeps to one of them.)
             if e.what.hasPrefix("freeze"), k.link != nil, k.kind.hasSourceTime, m.kind.hasSourceTime {
+                if k.speed != m.speed { continue }
                 let mine = [x] + b.clips.filter { a.clip($0.id) == nil && $0.kind == k.kind && $0.media == k.media }
                 if mine.contains(where: { x in parts.contains { abs(Invariants.step(x, $0) - Invariants.step(k, m)) < b.frame } }) { continue }
             }

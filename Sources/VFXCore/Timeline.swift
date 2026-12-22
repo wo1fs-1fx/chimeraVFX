@@ -931,7 +931,7 @@ public enum Timeline {
             // A start can only be on a frame, and at some speeds that is a bit off. The source makes up for it, or it would add up. The end
             // goes to the frame nearest to where it is now, too: where the two ended together they still do.
             for k in list {
-                guard let x = partner(k, in: list), (x.start, x.id) < (k.start, k.id), inStep(x, k), k.props["timeRemap"] == nil, x.props["timeRemap"] == nil,
+                guard let x = partner(k, in: list), (x.start, x.id) < (k.start, k.id), inStep(x, k), x.speed == k.speed, k.props["timeRemap"] == nil, x.props["timeRemap"] == nil,
                       let i = c.index(k.id), let now = c.clip(x.id), case let n = c.clips[i], n.speed == now.speed else { continue }
                 let was = k.sourceTime(at: 0) - x.sourceTime(at: k.start - x.start), most = max((lengths[k.id] ?? .infinity) + c.frame / 2 * n.speed, n.sourceIn + n.sourceDuration)
                 func fitted(_ n: Clip) -> Clip? {
