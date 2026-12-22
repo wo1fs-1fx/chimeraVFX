@@ -128,6 +128,32 @@ import VFXRender
         }
     }
 
+    /// Empty lanes go, and the others move in with their names and switches: nothing else changes, and nothing lies on lane 0 that didn't before.
+    @Test func removedLanes() throws {
+        for seed in 0..<60 {
+            var g = Chance(200 + seed)
+            let used = Set((0...g.roll(5)).map { _ in g.roll(15) - 6 })
+            let m = try ModelBench.open { p in
+                p.mainComp.magnetic = false
+                p.mainComp.clips = used.map { Clip.plain("c\($0)", 1, 3, lane: $0) }
+                for l in -8...10 where g.roll(2) == 0 { p.mainComp.lanes[l] = Lane(name: "\(l)", hidden: g.roll(2) == 0) }
+            }
+            let was = m.comp, empty = m.emptyLanes, out = g.roll(2) == 0 ? empty : empty.filter { _ in g.roll(2) == 0 }
+            #expect(empty == Set(min(0, used.min() ?? 0)...max(0, used.max() ?? 0)).subtracting(used).subtracting([0]))
+            // Not one with clips on it, whoever asks.
+            m.removeLanes(out.union(used).union([0]))
+            #expect(m.emptyLanes.count == empty.count - out.count, "seed \(seed)")
+            let order = was.clips.sorted { $0.lane < $1.lane }.map(\.id)
+            #expect(m.comp.clips.sorted { $0.lane < $1.lane }.map(\.id) == order && Set(m.comp.clips.map(\.lane)).count == used.count)
+            for k in was.clips {
+                let now = m.comp.clip(k.id)?.lane ?? 99
+                #expect(now.signum() == k.lane.signum() && m.comp.lane(now) == was.lane(k.lane), "seed \(seed): \(k.lane) went to \(now)")
+            }
+            if !out.isEmpty { m.undo() }
+            #expect(m.comp == was)
+        }
+    }
+
     /// A clip lights up for exactly those things that change it when they are dropped there.
     @Test func whatGoesOnWhichClip() throws {
         let p = PresetRegistry.shared
