@@ -569,8 +569,9 @@ enum Editing {
             guard k.kind == .comp, var inner = p.comp(k.comp) else { throw CommandError("\(k.label) is \(k.kind.article) clip, not a group.") }
             guard k.speed == 1, !k.reversed, k.props["timeRemap"]?.keys.isEmpty ?? true else { throw CommandError("\(k.label) plays at another speed. Set its speed to 1 first, or keep it as a group.") }
             if !k.props.isEmpty || !k.effects.isEmpty || !k.masks.isEmpty { call.warn("What was set on the group itself (\(Show.extras(k, c))) is gone.") }
-            // (A group can play in several places, and then parts of it are out here already.)
-            let others = p.comps.filter { $0.id != inner.id }.flatMap(\.clips), links = Set(others.compactMap(\.link))
+            // (A group can play in several places. Then it stays, and its clips keep their ids for themselves.)
+            let stays = inner.id == p.main || p.comps.contains { $0.clips.contains { $0.comp == inner.id && $0.id != k.id } }
+            let others = p.comps.filter { stays || $0.id != inner.id }.flatMap(\.clips), links = Set(others.compactMap(\.link))
             var ids: [ID] = [], used = Set(others.map(\.id)), names: [ID: ID] = [:], linked: [ID: ID] = [:]
             for x in inner.clips {
                 names[x.id] = used.contains(x.id) ? p.newID("c") : x.id; used.insert(names[x.id] ?? x.id)
@@ -611,7 +612,7 @@ enum Editing {
                 }
                 Timeline.pack(&c)
             }
-            if !p.comps.contains(where: { $0.clips.contains { $0.comp == inner.id } }) { p.comps.removeAll { $0.id == inner.id && $0.id != p.main } }
+            if !stays { p.comps.removeAll { $0.id == inner.id } }
             return ((ids, c.id, p), "Ungroup “\(k.name)”")
         }
         return CommandResult("Took the group apart: \(Finder.some(ids.compactMap { p.comp(comp)?.clip($0) })).", data: data(ids))

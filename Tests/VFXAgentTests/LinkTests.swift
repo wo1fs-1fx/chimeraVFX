@@ -155,11 +155,29 @@ import VFXCore
             p.comps[0].clips[1].effects = [Effect(id: "e1", type: "gaussianBlur", mask: "k1")]
         }
         let g = b.ok(["op": "group", "clip": "b, s, t, u"]).clip, copy = b.ok(["op": "duplicate", "clip": .string(g)]).clip
-        for i in [g, copy] { b.ok(["op": "ungroup", "clip": .string(i)]) }
+        for i in [g, copy] {
+            b.ok(["op": "ungroup", "clip": .string(i)])
+            // (While the other one still plays, too: all compositions share their ids.)
+            let all = try b.project.comps.flatMap(\.clips).map(\.id)
+            #expect(Set(all).count == all.count && b.store.remarks(b.id) == [], "\(all)")
+        }
         let c = try b.comp, ids = c.clips.flatMap { [$0.id] + $0.effects.map(\.id) + $0.masks.map(\.id) }, families = Dictionary(grouping: c.clips.filter { $0.link != nil }) { $0.link! }
         #expect(c.clips.count == 10 && Set(ids).count == ids.count && families.count == 4 && families.values.allSatisfy { $0.count == 2 }, "\(ids), \(families.mapValues { $0.map(\.id) })")
         #expect(c.clips.allSatisfy { k in k.effects.allSatisfy { e in k.masks.contains { $0.id == e.mask } } } && b.store.remarks(b.id) == [])
         try check(b, pairs: 2, "both")
+    }
+
+    /// A file that is in use only goes with its clips, wherever they play, and nothing hangs on to those that are gone.
+    @Test func filesInUse() throws {
+        let b = try film { p in p.comps[0].clips[4].parent = "a"; p.comps[0].clips[5].matte = Matte(clip: "c") }
+        b.ok(["op": "group", "clip": "b, s", "name": "Inside"])
+        #expect(try b.no(["op": "remove_media", "media": "m1"]).message.contains("clips") && b.project.media.count == 1)
+        b.ok(["op": "remove_media", "media": "m1", "clips": true])
+        let p = try b.project
+        #expect(p.media.isEmpty && p.comps.allSatisfy { c in c.clips.allSatisfy { $0.media == nil } } && b.store.remarks(b.id) == [])
+        // (The group closes up to the start, and its title with it.)
+        let t = try b.clip("t"), u = try b.clip("u")
+        #expect(t.parent == nil && t.start == 1 && u.matte == nil && u.start == 1.5)
     }
 
     /// Taken apart in a timeline with another frame rate, the clips lie on its frames, and what was hidden or silent inside still is.
