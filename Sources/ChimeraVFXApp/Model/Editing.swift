@@ -650,13 +650,16 @@ extension AppModel {
 
     /// Where a transition goes when no place was given: the selected one, the edge clicked last, the cuts between the selected clips and their
     /// neighbours, or the cut nearest to the playhead. The open ends of clips only count where there is no cut: hardly anybody wants the first
-    /// picture to come out of the dark.
+    /// picture to come out of the dark. A title that was just added is still selected, but it comes and goes by itself: a cut is meant.
     var transitionPlaces: [TransitionRef] {
         if let t = transition { return [t] }
         let c = comp
         // (At a cut it belongs to the clip after it.)
         if let e = edge, let k = c.clip(e.clip) { return [(e.atStart ? nil : Timeline.neighbor(k, after: true, in: c)).map { TransitionRef($0.id, atStart: true) } ?? TransitionRef(k.id, atStart: e.atStart)] }
-        let some = clips.filter { $0.kind.isVisual || $0.kind == .audio }, list = some.isEmpty ? c.clips.filter { $0.kind.isVisual } : some
+        func cuts(_ k: Clip) -> Bool { [false, true].contains { Timeline.neighbor(k, after: $0, in: c) != nil } }
+        var some = clips.filter { $0.kind.isVisual || $0.kind == .audio }
+        if some.contains(where: { $0.props.values.contains(where: \.isAnimated) }), some.allSatisfy({ [.text, .shape].contains($0.kind) && !cuts($0) }), c.clips.contains(where: { $0.kind.isVisual && cuts($0) }) { some = [] }
+        let list = some.isEmpty ? c.clips.filter { $0.kind.isVisual } : some
         // Of two neighbours only the cut between them.
         if some.count == 2, let a = some.min(by: { $0.start < $1.start }), let b = Timeline.neighbor(a, after: true, in: c), some.contains(b) { return [TransitionRef(b.id, atStart: true)] }
         var places: [(t: Double, lane: Int, at: TransitionRef)] = []
