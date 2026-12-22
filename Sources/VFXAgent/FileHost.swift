@@ -61,8 +61,14 @@ public final class FileHost: CommandHost, @unchecked Sendable {
                 return nil
             }
             try store.write(try h.data(to), id: id)
-            return (redo ? to : now).head.what
+            let step = (redo ? to : now).head
+            return FileHost.called(step.what, by: step.who, for: who)
         }
+    }
+
+    /// The name of a step, with its author when that is somebody else: all share one history, and whoever takes back work of others has to know it.
+    public static func called(_ what: String, by author: String?, for who: String) -> String {
+        (what.isEmpty ? "a change" : what) + (author.map { $0.isEmpty || $0 == who ? "" : " (by \($0))" } ?? "")
     }
 
     private static let back = "The command versions shows how the project was earlier, and goes back there."

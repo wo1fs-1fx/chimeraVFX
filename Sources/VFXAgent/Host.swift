@@ -45,7 +45,7 @@ public protocol CommandHost: AnyObject, Sendable {
     func create(_ project: Project, who: String) throws
     /// Moves a project to the Trash.
     @discardableResult func remove(_ id: ID, who: String) throws -> ProjectStore.Removed
-    /// Takes back the last change (or brings it back) and says which it was; nil when there is none.
+    /// Takes back the last change (or brings it back) and says which it was, and whose (`called`); nil when there is none.
     func undo(_ id: ID, redo: Bool, who: String) throws -> String?
     /// nil when no window is open.
     var open: OpenState? { get }
