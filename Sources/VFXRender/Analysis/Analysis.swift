@@ -1,7 +1,4 @@
-import CoreGraphics
 import Foundation
-import Metal
-import VFXCore
 
 /// Finds things in media: beats, cuts, silence, what is in the picture.
 public enum Analysis {
@@ -16,11 +13,4 @@ public enum Analysis {
         /// Speech, noise and free playing have no beat: then the tempo is 0 and the lists are empty.
         public var found: Bool { !beats.isEmpty }
     }
-
-}
-
-/// Finds the person or main subject of a picture with Vision.
-public final class SubjectFinder: SubjectSource, @unchecked Sendable {
-    public init() {}
-    public func subject(of frame: SourceFrame, device: MTLDevice) -> MTLTexture? { nil }
 }

@@ -38,24 +38,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
-    /// The person knows that an export stops, or that something could not be saved.
+    /// The person knows that an export stops.
     private var leaves = false
 
+    /// Quitting waits for an answer when work can't be saved, or while something is being exported.
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         model.player.pause()
         let saved = model.saveNow()
-        if !leaves, !saved || model.exports.running != nil {
-            model.panels.showExport = false
-            ask(saved ? "Quit while “\(model.exports.running?.name ?? "")” is being exported?" : "Quit without saving?",
-                saved ? "The export stops, and the unfinished file is deleted." : "The last changes to “\(model.project?.name ?? "")” could not be saved.")
-            return .terminateCancel
+        if saved, leaves || model.exports.running == nil {
+            model.agents.stop()
+            return .terminateNow
         }
-        model.agents.stop()
-        return .terminateNow
-    }
-
-    private func ask(_ title: String, _ text: String) {
-        model.panels.question = Question(title: title, text: text, button: "Quit Anyway", danger: true) { [weak self] in self?.leave() }
+        window?.window.makeKeyAndOrderFront(nil)
+        if !saved { model.askAboutSaving { NSApp.terminate(nil) } } else if let x = model.exports.running {
+            model.panels.showExport = false
+            model.panels.question = Question(title: "Quit while “\(x.name)” is being exported?", text: "The export stops, and the unfinished file is deleted.", button: "Quit Anyway", danger: true) { [weak self] in self?.leave() }
+        }
+        return .terminateCancel
     }
 
     /// Gives the export a moment to tidy up behind itself.

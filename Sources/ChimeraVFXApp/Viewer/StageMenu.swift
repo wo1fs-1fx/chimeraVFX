@@ -11,11 +11,11 @@ extension ViewerView {
         let p = ViewPoint(convert(e.locationInWindow, from: nil)), s = freshScene
         for h in active(s) { if let g = h.grip(at: p, e.modifierFlags, s), let m = g.menu { return m() } }
         guard model.viewer.tool == .select else { return pictureMenu() }
-        // What is selected already keeps being meant, also when something lies in front of it.
-        let hits = s.hits(map.stage(p))
-        if !hits.contains(where: { model.selection.contains($0) }) { if let id = hits.first { model.select(id) } else { model.clearSelection() } }
+        // What is selected already keeps being meant, also when something lies in front of it or when it is locked.
+        let hits = s.hits(map.stage(p)), stays = s.rigs.contains { $0.corners.map { BoxHandles.inside(p, $0.map(map.view)) } ?? false }
+        if !stays { if let id = hits.first { model.select(id) } else { model.clearSelection() } }
         changed()
-        return hits.isEmpty ? pictureMenu() : clipMenu(hits)
+        return hits.isEmpty && !stays ? pictureMenu() : clipMenu(hits)
     }
 
     private func sub(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
@@ -35,7 +35,7 @@ extension ViewerView {
         }
         if let k = lead, k.kind == .text { menu.addItem(ActionItem("Edit Text", if: can) { [weak self] in self?.typing.write(in: k.id, at: nil) }); menu.addItem(.separator()) }
         if let k = lead, k.kind == .comp, let c = k.comp { menu.addItem(ActionItem("Open") { m.enter(c) }); menu.addItem(.separator()) }
-        if let k = lead, k.kind == .shape, k.prop("shape").value.text == "path" { menu.addItem(ActionItem("Edit Points", if: can) { [weak self] in m.select(k.id); self?.masks.shaping = k.id }); menu.addItem(.separator()) }
+        if let k = lead, k.kind == .shape, k.prop("shape").value.text == "path" { menu.addItem(ActionItem(k.isBlankShape ? "Draw with the Pen" : "Edit Points", if: can) { [weak self] in self?.openPoints(k) }); menu.addItem(.separator()) }
         menu.addItem(ActionItem("Fit to Frame", if: can) { [weak self] in self?.arrange("Fit to Frame") { $0.filling(s.comp.size, whole: true) } })
         menu.addItem(ActionItem("Fill Frame", if: can) { [weak self] in self?.arrange("Fill Frame") { $0.filling(s.comp.size, whole: false) } })
         menu.addItem(sub("Center", [
@@ -66,7 +66,11 @@ extension ViewerView {
             if k.spec("cropLeft") != nil { menu.addItem(ActionItem("Crop", if: can) { m.viewer.tool = .crop }) }
             menu.addItem(.separator())
         }
-        if s.rigs.contains(where: { $0.clip.locked }) { menu.addItem(ActionItem("Unlock") { m.toggle(\.locked, "Lock") }); menu.addItem(.separator()) }
+        if s.rigs.contains(where: { $0.clip.locked }) {
+            menu.addItem(ActionItem("Unlock") { let ids = m.selection; m.editComp("Unlock") { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].locked = false } } })
+            menu.addItem(.separator())
+        }
+        if let k = lead, s.comp.lane(k.lane).locked { menu.addItem(ActionItem("Unlock Lane") { m.editComp("Unlock Lane") { $0.lanes[k.lane]?.locked = false } }); menu.addItem(.separator()) }
         menu.addItem(ActionItem("Copy", "c") { m.copy() })
         menu.addItem(ActionItem("Paste", "v", if: { m.canPaste }) { m.paste() })
         menu.addItem(ActionItem("Duplicate", "d") { m.duplicate() })

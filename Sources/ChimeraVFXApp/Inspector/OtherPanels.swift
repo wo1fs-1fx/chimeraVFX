@@ -51,6 +51,7 @@ struct TransitionPanel: View {
             let d = EffectRegistry.shared[t.type], before = ref.atStart ? Timeline.neighbor(k, after: false, in: m.comp) : nil
             VStack(spacing: 0) {
                 Top(symbol: "rectangle.righthalf.inset.filled.arrow.right", tint: Theme.accent, below: before.map { "\($0.title) → \(k.title)" } ?? (ref.atStart ? "Start of \(k.title)" : "End of \(k.title)")) { Words(text: d?.name ?? t.type) }
+                LockNote(desk: desk, clip: k).padding(.horizontal, 9).padding(.top, 2)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if d == nil { Note(symbol: "questionmark.circle.fill", text: "This version doesn’t know this transition. It plays as a cut, and stays in the project.", tint: Theme.warn).padding(.horizontal, 10).padding(.bottom, 4) }

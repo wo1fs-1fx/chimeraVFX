@@ -29,16 +29,22 @@ public struct Vec2: Hashable, Sendable, Codable {
 
 public extension Double {
     /// Rounded to what is worth storing (six decimals), so files don't fill with 0.30000000000000004.
-    var tidy: Double {
+    var tidy: Double { rounded(to: 1e6) }
+
+    /// The same for times. They keep nine decimals: the lengths of clips add up along the timeline, and their errors with them.
+    var tidyTime: Double { rounded(to: 1e9) }
+
+    private func rounded(to k: Double) -> Double {
         guard isFinite else { return 0 }
-        let r = (self * 1e6).rounded() / 1e6
-        return r == 0 ? 0 : r
+        let r = (self * k).rounded() / k
+        return r == 0 ? 0 : (r.isFinite ? r : self)
     }
 
-    func clamped(_ lo: Double, _ hi: Double) -> Double { Swift.min(Swift.max(self, lo), hi) }
+    /// NaN becomes the lower end.
+    func clamped(_ lo: Double, _ hi: Double) -> Double { Swift.min(Swift.max(lo, self), hi) }
 
-    /// Times closer than this are the same moment: files keep six decimals, people and agents often write three. (The shortest frame
-    /// lasts 0.0042 s.)
+    /// Times closer than this are the same moment: files round them, people and agents often write three decimals, and moving clips adds to
+    /// that. Without it a cut or a keyframe a hair after its frame would show one frame late. (The shortest frame lasts 0.0042 s.)
     static let sameTime = 0.00051
 
     /// The nearest whole number. Never stops the program: 0 for what isn't a number, a very large one for what is too large.
@@ -259,6 +265,9 @@ public enum Value: Hashable, Sendable {
 }
 
 extension Value: Codable {
+    /// A text that looks like a color in a file, "#FF00AA", is kept as {"text": "#FF00AA"} so it stays a text.
+    private struct Plain: Codable { let text: String }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
         if let b = try? c.decode(Bool.self) { self = .bool(b) }
@@ -267,6 +276,7 @@ extension Value: Codable {
         else if let s = try? c.decode(String.self) { if Value.isHex(s), let x = RGBA(s), x.hex == s { self = .color(x) } else { self = .text(s) } }
         else if let p = try? c.decode([Double].self), p.count == 2 { self = .point(Vec2(p[0], p[1])) }
         else if let v = try? c.decode([Vec2].self) { self = .curve(v) }
+        else if let p = try? c.decode(Plain.self) { self = .text(p.text) }
         else if let o = try? c.decode(Outline.self) { self = .outline(o) }
         else if let o = try? c.decode([String: Double].self), let x = o["x"], let y = o["y"] { self = .point(Vec2(x, y)) }
         else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "not a value") }
@@ -283,7 +293,7 @@ extension Value: Codable {
         case .bool(let b): try c.encode(b)
         case .point(let p): try c.encode(p)
         case .color(let x): try c.encode(x.hex)
-        case .text(let s): try c.encode(s)
+        case .text(let s): if Value.isHex(s) { try c.encode(Plain(text: s)) } else { try c.encode(s) }
         case .curve(let v): try c.encode(v)
         case .outline(let o): try c.encode(o)
         }

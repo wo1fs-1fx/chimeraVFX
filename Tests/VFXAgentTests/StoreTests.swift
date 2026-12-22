@@ -46,6 +46,20 @@ import VFXCore
         #expect(throws: ProjectChanged.self) { try ProjectStore(folder: a.folder).save(mine) }
     }
 
+    /// Someone broke the file of a project that is open: the good version can be saved, the broken one is kept.
+    @Test func aBrokenFileDoesntStopSaving() throws {
+        let s = store(), broken = Data("{ \"name\": \"Half".utf8)
+        try s.create(project("a"))
+        try broken.write(to: s.file("a"))
+        // It may be half written at this moment.
+        #expect(throws: ProjectChanged.self) { try s.save(project("a", "Mine")) }
+        try FileManager.default.setAttributes([.modificationDate: Date() - 10], ofItemAtPath: s.file("a").path)
+        try s.save(project("a", "Mine"))
+        #expect(try s.load("a").name == "Mine")
+        let kept = try FileManager.default.contentsOfDirectory(at: s.trash, includingPropertiesForKeys: nil)
+        #expect(try kept.map { try Data(contentsOf: $0) } == [broken])
+    }
+
     @Test func damagedFilesAreReportedAndLeftAlone() throws {
         let s = store()
         try s.create(project("good"))
@@ -121,6 +135,23 @@ import VFXCore
         let p = try s.duplicate("a", name: "A second")
         #expect(p.id == "a-second")
         #expect(FileManager.default.fileExists(atPath: s.assets("a-second").appendingPathComponent("x.txt").path))
+    }
+
+    /// Also when the original names a file in its own folder with the full path: that one goes when the original goes.
+    @Test func aCopyDoesntNeedTheOriginal() throws {
+        let b = try Bench.trip()
+        try FileManager.default.createDirectory(at: b.store.assets("trip"), withIntermediateDirectories: true)
+        let u = b.store.assets("trip").appendingPathComponent("x.png")
+        try Data("x".utf8).write(to: u)
+        try b.engine.host.edit("trip", who: "t") { p in p.media = [MediaItem(id: "m1", name: "x", kind: .image, path: u.path), MediaItem(id: "m2", name: "y", kind: .image, path: "/y.png")]; return ((), "Import") }
+        #expect(try b.store.duplicate("trip", name: "One").media.map(\.path) == ["asset:x.png", "/y.png"])
+        b.ok(["op": "duplicate_project", "name": "Two"])
+        #expect(try b.store.load("two").media.map(\.path) == ["asset:x.png", "/y.png"])
+        // A folder that can't be copied leaves no copy without its files.
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: u.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: u.path) }
+        #expect(throws: (any Error).self) { try b.store.duplicate("trip", name: "Three") }
+        #expect(!b.store.exists("three") && !FileManager.default.fileExists(atPath: b.store.assets("three").path))
     }
 
     // MARK: Undo

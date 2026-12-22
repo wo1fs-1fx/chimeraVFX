@@ -44,8 +44,7 @@ extension Op {
 enum Motion {
     static func curve(_ s: String) throws -> EaseCurve {
         if let e = Easing.named(s) { return e }
-        let near = Slug.nearest(s, in: Easing.all.map(\.id))
-        throw CommandError("There is no ease “\(s)”.\(near.map { " Did you mean “\($0)”?" } ?? "") Use \(Easing.all.map(\.id).joined(separator: ", ")), or a cubic bezier like \"0.2, 0.9, 0.1, 1\".")
+        throw CommandError("There is no ease “\(s)”.\(Words.meant(s, Easing.all.map(\.id))) Use \(Easing.all.map(\.id).joined(separator: ", ")), or a cubic bezier like \"0.2, 0.9, 0.1, 1\".")
     }
 
     /// Seconds from a clip's start. Times on the timeline are recognized when they can't be meant from the clip's start.
@@ -260,9 +259,9 @@ enum Motion {
         let all = PresetRegistry.shared.motions, k = Easing.key(name)
         if let m = PresetRegistry.shared.motion(name) ?? all.first(where: { $0.tags.contains { Easing.key($0) == k } }) { return m }
         if all.isEmpty { throw CommandError("There are no ready-made motions in this version. Use animate with from and to instead.") }
-        let near = Slug.nearest(name, in: all.map(\.name) + all.map(\.id)), other = Words.elsewhere(name, except: "apply_motion")
+        let other = Words.elsewhere(name, except: "apply_motion")
         if !other.isEmpty { throw CommandError("There is no motion “\(name)”.\(other)") }
-        throw CommandError("There is no motion “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "") \(MotionPreset.Group.allCases.map { g in "\(g.name): \(all.filter { $0.group == g }.map(\.name).joined(separator: ", "))" }.joined(separator: ". ")).")
+        throw CommandError("There is no motion “\(name)”.\(Words.meant(name, all.map(\.name) + all.map(\.id))) \(MotionPreset.Group.allCases.map { g in "\(g.name): \(all.filter { $0.group == g }.map(\.name).joined(separator: ", "))" }.joined(separator: ". ")).")
     }
 
     /// Puts a ready-made movement on a clip and says what it did.

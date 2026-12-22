@@ -8,11 +8,11 @@ import VFXRender
 // MARK: - Values and keyframes
 
 extension AppModel {
-    /// The clips a change to a property applies to: the one shown, and the other selected ones that have the same property.
+    /// The clips a change to a property applies to: the one shown, and the other selected ones that have the same property and aren't locked.
     private func targets(_ r: PropRef) -> [PropRef] {
         guard selection.count > 1, selection.contains(r.clip), let from = comp.clip(r.clip) else { return [r] }
         var out = [r]
-        for k in clips where k.id != r.clip {
+        for k in clips where k.id != r.clip && !isLocked(k) {
             switch r.owner {
             case .clip: if k.spec(r.id) != nil { out.append(PropRef(k.id, r.id)) }
             case .effect(let e): if let type = from.effect(e)?.type, let twin = k.effects.first(where: { $0.type == type }) { out.append(PropRef(k.id, r.id, .effect(twin.id))) }
@@ -231,6 +231,12 @@ extension AppModel {
         return free
     }
 
+    /// Clips to put something on. When there are none it says why: `hint` when there was nothing to begin with.
+    func changeable(_ list: [Clip], hint: String) -> [Clip] {
+        if list.isEmpty { say(hint) }
+        return unlocked(list)
+    }
+
     /// Cuts the selected clips (or the main one) at the playhead. `all` cuts every lane.
     func split(all: Bool = false) {
         let t = player.time, list = unlocked(all ? comp.clips : aimed), id = compID
@@ -307,6 +313,7 @@ extension AppModel {
     func freeze(_ seconds: Double = 2) {
         guard let k = aimed.first(where: { $0.kind.hasSourceTime && $0.kind != .audio }), k.contains(player.time) else { say("Put the playhead over the video to freeze."); return }
         let t = comp.snapToFrame(player.time), at = k.sourceTime(at: t - k.start), id = compID
+        guard t > k.start + 1e-6 else { say("Put the playhead further into the video: the still frame goes in between."); return }
         edit("Freeze Frame") { p in
             let right = Timeline.blade(k.id, at: t, comp: id, in: &p)
             var f = k
@@ -360,11 +367,15 @@ extension AppModel {
             let c = p.comp(id)!, ids = Set(list.map(\.id)), base = list.map(\.lane).min()!, onMain = list.contains { $0.lane == 0 }
             var inner = Comp(id: p.newID("comp"), name: name, width: c.width, height: c.height, fps: c.fps)
             inner.background = .clear
-            inner.magnetic = false
             inner.shutter = c.shutter
             inner.clips = list.map { var k = $0; k.start -= a; k.lane = list.contains { $0.lane >= 0 } ? k.lane - max(0, base) : k.lane - base; return k }
-            p.comps.append(inner)
             var k = Clip(id: p.newID("c"), kind: .comp, name: name, lane: onMain ? 0 : list.map(\.lane).max()!, start: a, duration: b - a)
+            // The main lane stays magnetic when that moves nothing, and transitions to clips that aren't in it stay outside.
+            let row = Timeline.lane(0, of: inner), starts = [0] + row.map(\.end)
+            inner.magnetic = c.magnetic && onMain && zip(row, starts).allSatisfy { abs($0.start - $1) < c.frame / 2 }
+            if onMain, let f = row.first, f.start < c.frame / 2, let i = inner.index(f.id) { k.transitionIn = f.transitionIn; inner.clips[i].transitionIn = nil }
+            if onMain, let l = row.last, l.end > b - a - c.frame / 2, let i = inner.index(l.id) { k.transitionOut = l.transitionOut; inner.clips[i].transitionOut = nil }
+            p.comps.append(inner)
             k.comp = inner.id
             made = k.id
             _ = p.edit(id) { c in
@@ -381,6 +392,8 @@ extension AppModel {
 
     func addTransition(_ type: String, preset: String? = nil, at places: [TransitionRef], duration: Double = 0.5) {
         guard let def = EffectRegistry.shared[type] else { return }
+        let ids = Set(changeable(places.compactMap { comp.clip($0.clip) }, hint: "Select a clip first.").map(\.id)), places = places.filter { ids.contains($0.clip) }
+        guard !places.isEmpty else { return }
         let params = def.presets.first { $0.id == preset || $0.name == preset }?.values.mapValues { Prop($0) } ?? [:]
         editComp("Add \(def.name)") { c in
             for r in places {
@@ -429,8 +442,8 @@ extension AppModel {
     @discardableResult
     func addEffect(_ type: String, preset: String? = nil, params: [String: Value] = [:], to ids: [ID]? = nil) -> [ID] {
         guard let def = EffectRegistry.shared[type] else { say("There is no effect “\(type)”.", bad: true); return [] }
-        let list = (ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }
-        guard !list.isEmpty else { say(def.kind == .audio ? "Select a clip with sound first." : "Select a clip first."); return [] }
+        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : "Select a clip first.")
+        guard !list.isEmpty else { return [] }
         var values = def.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
         values.merge(params) { $1 }
         var made: [ID] = []

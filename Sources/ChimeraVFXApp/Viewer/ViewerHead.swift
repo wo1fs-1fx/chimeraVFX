@@ -72,9 +72,12 @@ extension ViewerView {
         if model.viewer.picking { return "Click a color" }
         if model.viewer.typing != nil { return "⌘↩ or a click elsewhere when you are done" }
         switch model.viewer.tool {
-        case .select: return model.mask != nil ? "Esc goes back to the clip" : nil
+        case .select:
+            let m = model.mask.flatMap { k?.mask($0) }
+            guard m != nil || model.viewer.shaping != nil else { return nil }
+            return m == nil || m?.shape == .path ? "Click the line to add a point, ⌥-click a point to curve it, Esc to finish" : "Drag the mask by its handles, Esc to finish"
         case .rectangle, .ellipse: return name.map { "Drag to draw a mask on \($0)" } ?? "Drag to draw a shape"
-        case .pen: return (name.map { "Mask on \($0)" } ?? "New shape") + ": click for corners, drag for curves"
+        case .pen: return (k?.isBlankShape ?? false ? "Draw the shape" : name.map { "Mask on \($0)" } ?? "New shape") + ": click for corners, drag for curves"
         case .text: return "Click where the text should go"
         case .crop: return name.map { "Crop \($0), then press ↩" }
         }

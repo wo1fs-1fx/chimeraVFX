@@ -51,7 +51,9 @@ final class CommandList {
     /// Every menu command. (Effects, titles and the like come from the library, with their kind.)
     private func commands() -> [Entry] {
         var out: [Entry] = []
-        let missing = ["Clip": "Select a clip first", "Animate": model?.selection.isEmpty ?? true ? "Select a clip or keyframes first" : "Select keyframes first"]
+        let none = model?.selection.isEmpty ?? true
+        let missing = ["Clip": none ? "Select a clip first" : "Not possible with this clip", "Animate": none ? "Select a clip or keyframes first" : "Select keyframes first",
+                       "Open Nested Clip": "Select a nested clip first", "Leave Nested Clip": "This isn’t a nested clip"]
         let skip: Set<String> = ["Effects", "Title", "Generator", "Transition", "Services", "Bring In", "Send Out"]
         let groups = Set(MotionPreset.Group.allCases.map(\.name))
         func walk(_ m: NSMenu, _ path: [String]) {
@@ -62,7 +64,7 @@ final class CommandList {
                 if let mine = i as? ActionItem {
                     title = mine.words
                     on = mine.isOn
-                    if !mine.ready { needs = missing[path[0]] ?? "Not possible right now" }
+                    if !mine.ready { needs = missing[i.title] ?? missing[path[0]] ?? "Not possible right now" }
                 } else if NSApp.target(forAction: a, to: i.target, from: i) == nil { continue }
                 guard title != "Command Palette…" else { continue }
                 let item = i
@@ -290,14 +292,19 @@ enum Matcher {
 
     /// The letters of a name that were matched, for lighting them up.
     static func marks(_ q: [[UInt8]], _ title: String) -> [Int] {
-        let t = bytes(title)
-        guard t.count == title.count else { return [] }
+        var t = bytes(title), letter = Array(t.indices)
+        if t.count != title.count {
+            // Letters of several bytes, like “…”: the letter each byte belongs to.
+            let parts = title.map { bytes(String($0)) }
+            t = parts.flatMap { $0 }
+            letter = parts.indices.flatMap { i in parts[i].map { _ in i } }
+        }
         var out: Set<Int> = []
         for w in q where w.count <= t.count {
             let places = (0...(t.count - w.count)).filter { i in t[i..<(i + w.count)].elementsEqual(w) }
             if let i = places.first(where: { $0 == 0 || !isWord(t[$0 - 1]) }) ?? places.first { out.formUnion(i..<(i + w.count)) } else if let l = letters(w, t) { out.formUnion(l.at) }
         }
-        return out.sorted()
+        return Set(out.map { letter[$0] }).sorted()
     }
 }
 
@@ -434,6 +441,9 @@ struct Keycaps: View {
         case NSHomeFunctionKey: return "Home"
         case NSEndFunctionKey: return "End"
         case NSBackspaceCharacter, NSDeleteCharacter: return "⌫"
+        case NSCarriageReturnCharacter, NSEnterCharacter: return "↩"
+        case NSTabCharacter: return "⇥"
+        case 27: return "esc"
         case 32: return "Space"
         case NSF1FunctionKey...NSF1FunctionKey + 19: return "F\(Int(u.value) - NSF1FunctionKey + 1)"
         default: return k.uppercased()

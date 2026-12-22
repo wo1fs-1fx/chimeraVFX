@@ -10,6 +10,11 @@ extension ColorEffects {
       for (int y = 0; y < 14; y++) for (int x = 0; x < 24; x++) { float4 c = fx.src((float2(x, y) + 0.5) / float2(24.0, 14.0)); float l = luma(plain(c)); s += float2(l, l * l) * c.a; n += c.a; }
       s /= max(n, 1e-3); return float4(s.x, sqrt(max(s.y - s.x * s.x, 0.0)), 0.0, 1.0);
     }
+    // Where a tone (or a color's brightness) lies among those the picture has: 0 black, 0.5 its middle, 1 white; `tone` is the way back.
+    // With m from the meter, a level or a number of steps fits a dark clip as well as a bright one.
+    static float2 ends(float2 m) { float w = max(m.y * 1.25, 0.08); float2 k = (float2(0.0, 1.0) - m.x) / w; return k / (1.0 + abs(k)); }
+    static float placeOf(float v, float2 m) { float2 e = ends(m); float k = (v - m.x) / max(m.y * 1.25, 0.08); return (k / (1.0 + abs(k)) - e.x) / (e.y - e.x); }
+    static float toneAt(float at, float2 m) { float2 e = ends(m); float k = clamp(mix(e.x, e.y, at), -0.97, 0.97); return clamp(m.x + k / (1.0 - abs(k)) * max(m.y * 1.25, 0.08), 0.0, 1.0); }
 
     """
 
@@ -23,7 +28,7 @@ extension ColorEffects {
             .percent("sky", "Dark Sky", 50, 0...100, "Deepens blue parts"),
             .percent("rest", "Color of the Rest", 60, 0...100, "0 makes everything but the leaves black and white"),
             .percent("glow", "Glow", 45, 0...150, "Bright leaves spill light around them"),
-            .percent("contrast", "Contrast", 25, -50...100),
+            .percent("contrast", "Contrast", 25, -50...100, "Harder or softer light and shade"),
         ],
         presets: [
             EffectPreset("White Trees", ["leaves": "#FFFFFF", "rest": 0, "sky": 90, "glow": 70, "contrast": 40]),
@@ -36,7 +41,7 @@ extension ColorEffects {
         // but orange flowers aren't. In the dark that is hard to tell.
         static float leafAt(FX fx, P p) {
           float3 v = clamp(fx.pass(0, fx.uv).rgb, 0.0, 1.0); float sum = v.r + v.g + v.b + 0.12;
-          return smoothstep(0.0, 0.24, min((2.0 * v.g - v.r - v.b) / sum + 0.04, (v.g - v.b) / sum * 1.6)) * smoothstep(-0.14, -0.06, (v.g - v.r) / sum) * p.strength;
+          return smoothstep(0.0, 0.24, min((2.0 * v.g - v.r - v.b) / sum + 0.04, (v.g - v.b) / sum * 1.6)) * smoothstep(-0.21, -0.12, (v.g - v.r) / sum) * p.strength;
         }
         float4 see(FX fx, P p) {
           float4 c = fx.src(); float3 v = clamp(plain(c), 0.0, 1.0); float sum = v.r + v.g + v.b + 0.06, leaf = leafAt(fx, p);
@@ -45,7 +50,7 @@ extension ColorEffects {
           float3 lab = rgb2oklab(v * (y + 1e-3) / (luma(v) + 1e-3)); lab.yz *= p.rest;
           float3 rest = contrasted(lab2rgb(lab), p.contrast);
           // The leaves are far brighter than they look, and keep their light and shade.
-          float ir = contrasted(clamp(0.22 + 1.25 * pow(luma(v), 0.8), 0.0, 1.0), p.contrast); float3 tint = rgb2oklab(p.leaves.rgb);
+          float ir = contrasted(clamp(0.24 + 1.35 * pow(luma(v), 0.75), 0.0, 1.0), p.contrast); float3 tint = rgb2oklab(p.leaves.rgb);
           float3 k = float3(mix(tint.x * ir * 1.15, 1.0, 0.75 * smoothstep(0.72, 1.05, ir)), tint.yz * mix(min(ir * 1.5, 1.0), 0.25, smoothstep(0.65, 1.05, ir)));
           return float4(mix(rest, lab2rgb(k), leaf) * c.a, c.a);
         }
@@ -61,7 +66,7 @@ extension ColorEffects {
         about: "Looks like a heat camera: cold parts are blue and black, warm ones glow orange to white, with the soft picture of such a sensor.",
         tags: ["thermal", "heat vision", "temperature", "infrared", "surveillance", "false color"],
         params: [
-            .choice("palette", "Colors", "iron", [("iron", "Glowing Iron"), ("rainbow", "Rainbow"), ("ice", "Ice and Fire"), ("white", "White Is Hot"), ("black", "Black Is Hot")]),
+            .choice("palette", "Colors", "iron", [("iron", "Glowing Iron"), ("rainbow", "Rainbow"), ("ice", "Ice and Fire"), ("white", "White Is Hot"), ("black", "Black Is Hot")], "From cold to hot: the scale the camera shows"),
             .percent("heat", "Heat", 0, -100...100, "Makes everything colder or hotter"),
             .percent("range", "Range", 55, 0...100, "Low shows only small differences, high spreads them over all colors"),
             .percent("skin", "Warm Colors", 45, 0...100, "Counts skin, fire and other warm colors as hot, not only bright parts"),
@@ -130,7 +135,7 @@ extension ColorEffects {
           float2 s = fx.centered(); float r = min(fx.aspect, 1.0), k = 1.0;
           if (p.view == 1) k = smoothstep(0.485 * r, 0.44 * r, length(s)) * (1.0 - 0.45 * smoothstep(0.2 * r, 0.47 * r, length(s)));
           if (p.view == 2) {
-            float g = clamp(0.35 + 0.37 * fx.aspect, 0.55, 1.0), w = 0.43 * mix(g, 1.0, 0.5), d = length(float2(abs(s.x) - 0.27 * g, s.y));
+            float g = clamp(0.35 + 0.37 * fx.aspect, 0.55, 1.0), w = 0.485 * mix(g, 1.0, 0.5), d = length(float2(abs(s.x) - 0.33 * g, s.y));
             k = smoothstep(w, w - 0.045, d) * (1.0 - 0.45 * smoothstep(w * 0.4, w, d));
           }
           y = max(y, 0.0) * k; float3 tint = p.color.rgb / max(max3(p.color.r, p.color.g, p.color.b), 0.05);
@@ -146,7 +151,7 @@ extension ColorEffects {
             .choice("what", "Invert", "colors", [("colors", "Everything"), ("brightness", "Only Brightness"), ("hue", "Only Colors")],
                     "Only Brightness keeps red things red; Only Colors keeps the light"),
             .color("base", "Film Base", "#FFFFFF", "Colors the negative; orange-brown looks like a real strip of film"),
-            .percent("contrast", "Contrast", 0, -100...100),
+            .percent("contrast", "Contrast", 0, -100...100, "Harder or softer tones after turning them over"),
         ],
         presets: [EffectPreset("Film Negative", ["base": "#F0A468", "contrast": -25]), EffectPreset("Dark Mode", ["what": "brightness"]), EffectPreset("Other World", ["what": "hue"])],
         shader: tools + """
@@ -163,9 +168,9 @@ extension ColorEffects {
         about: "Reduces the picture to a few flat tones with clean edges, like a screen-printed poster or a vector drawing.",
         tags: ["poster", "flat", "steps", "banding", "vector", "pop art", "reduce colors"],
         params: [
-            .integer("steps", "Steps", 6, 2...24, "How many tones are left"),
+            .integer("steps", "Steps", 7, 2...24, "How many tones are left", slider: 2...12),
             .choice("by", "Steps Of", "light", [("light", "Light and Hue"), ("channels", "Red, Green, Blue")], "The first stays close to the real colors; the second mixes louder ones"),
-            .px("smooth", "Smoothing", 8, 0...40, "Melts small detail first, so areas are clean", slider: 0...20),
+            .px("smooth", "Smoothing", 10, 0...40, "Melts small detail first, so areas are clean", slider: 0...24),
             .percent("color", "Color", 25, -100...150, "Paler or louder"),
             .percent("softness", "Soft Edges", 0, 0...100, "Blends the steps into each other"),
         ],
@@ -173,8 +178,8 @@ extension ColorEffects {
             EffectPreset("Three Tones", ["steps": 3, "smooth": 12, "color": 50]), EffectPreset("Loud", ["by": "channels", "steps": 3, "smooth": 6, "color": 40]),
             EffectPreset("Old Computer", ["by": "channels", "steps": 4, "smooth": 0, "color": 0]), EffectPreset("Gentle", ["steps": 9, "smooth": 9, "softness": 50, "color": 10]),
         ],
-        passes: [.run("melt", scale: 0.5) { _ in 3 }, .run("effect")],
-        shader: tools + """
+        passes: [.run("meter", scale: 0.02), .run("melt", scale: 0.5, input: -1) { _ in 3 }, .run("effect")],
+        shader: tools + meter + """
         // Averages with neighbors of a similar color: areas get flat, edges stay.
         float4 melt(FX fx, P p) {
           float4 c = fx.prev(), sum = c; float n = 1.0; if (p.smooth < 0.5) return c;
@@ -184,12 +189,30 @@ extension ColorEffects {
           }
           return sum / n;
         }
-        // Rounded to whole steps, with edges one pixel wide so they don't look jagged.
-        static float3 stepped(float3 t, float soft) { float3 f = fract(t), w = clamp(max(fwidth(t), soft), 0.0, 1.0) * 0.5 + 1e-4; return floor(t) + smoothstep(0.5 - w, 0.5 + w, f); }
+        // Rounded to whole steps, with edges one pixel wide so they don't look jagged. `wide` is how far t goes in one pixel.
+        static float3 stepped(float3 t, float3 wide, float soft) { float3 w = clamp(max(wide, soft), 0.0, 1.0) * 0.5 + 1e-4; return floor(t) + smoothstep(0.5 - w, 0.5 + w, fract(t)); }
+        // The melted picture is half as large. Among its nearest pixels the ones that look like the sharp picture count, so outlines stay crisp.
+        static float3 melted(FX fx, float3 own) {
+          float3 sum = 0.0; float n = 0.0;
+          for (int i = 0; i < 4; i++) { float3 s = plain(fx.prev(fx.uv + (float2(i % 2, i / 2) * 2.0 - 1.0) * fx.texel())), d = s - own; float w = 1.0 / (0.0004 + dot(d, d)); sum += s * w; n += w; }
+          return clamp(sum / n, 0.0, 1.0);
+        }
         float4 effect(FX fx, P p) {
-          float4 c = fx.src(); float3 v = clamp(plain(fx.prev()), 0.0, 1.0); float n = float(p.steps) - 1.0;
-          if (p.by == 1) v = stepped(v * n, p.softness) / n;
-          float3 lab = rgb2oklab(v); if (p.by == 0) lab = stepped(lab * float3(n, 17.0, 17.0), p.softness) / float3(n, 17.0, 17.0);
+          float4 c = fx.src(); float3 v = melted(fx, plain(c)); float n = float(p.steps) - 1.0;
+          if (p.by == 1) v = stepped(v * n, fwidth(v * n), p.softness) / n;
+          float3 lab = rgb2oklab(v);
+          if (p.by == 0) {
+            // The steps lie where the picture has its tones, so a dark clip doesn't end up in two of them, and each step gets the tone from
+            // its middle, moved a little toward even distances like the inks of a poster. Colors keep to a number of hues and strengths, so
+            // a thing in light and shade stays one color.
+            float2 m = fx.pass(0, float2(0.5)).xy, a = lab.yz; float strong = length(a), top = float(p.steps) - 1.0;
+            float3 t = float3(clamp(placeOf(toGamma(lab.x * lab.x * lab.x), m) * (top + 1.0) - 0.5, 0.0, top), strong * 20.0, (atan2(a.y, a.x) / TAU + 0.5) * 30.0);
+            float across = (abs(a.x * dfdx(a.y) - a.y * dfdx(a.x)) + abs(a.x * dfdy(a.y) - a.y * dfdy(a.x))) / max(strong * strong, 1e-5);
+            float3 w = stepped(t, float3(fwidth(t.x), fwidth(t.y), across / TAU * 30.0), p.softness); float hue = (w.z / 30.0 - 0.5) * TAU, low = floor(t.x);
+            float2 at = (float2(low, low + 1.0) + 0.5) / (top + 1.0); at = 0.5 + (at - 0.5) * (1.0 + 0.6 / top);
+            float2 tone = mix(float2(toneAt(at.x, m), toneAt(at.y, m)), at, 0.4);
+            lab.x = pow(toLinear(mix(tone.x, tone.y, w.x - low)), 1.0 / 3.0); lab.yz = float2(cos(hue), sin(hue)) * w.y / 20.0;
+          }
           return premul(lab2rgb(float3(lab.x, lab.yz * (1.0 + p.color))), c.a);
         }
         """)
@@ -199,11 +222,11 @@ extension ColorEffects {
         about: "Only two colors are left: everything darker than a level gets one, everything brighter the other, like a stencil, a photocopy or a stamp.",
         tags: ["stencil", "black and white", "two color", "ink", "photocopy", "cutout", "high contrast"],
         params: [
-            .percent("level", "Level", 42, 0...100, "Brighter parts than this get the bright color"),
+            .percent("level", "Level", 50, 0...100, "Brighter parts than this get the bright color; 50 is the middle tone of the picture"),
             .percent("softness", "Softness", 4, 0...100, "Width of the change between the two"),
             .px("smooth", "Smoothing", 3, 0...60, "Rounds the shapes and removes specks", slider: 0...20),
-            .color("dark", "Dark Color", "#14121A"),
-            .color("light", "Light Color", "#FFF4E2"),
+            .color("dark", "Dark Color", "#14121A", "What the darker parts turn into; transparent leaves only the bright shapes"),
+            .color("light", "Light Color", "#FFF4E2", "What the brighter parts turn into; transparent leaves only the dark shapes"),
             .toggle("local", "Adapt to Each Area", false, "Compares with the surroundings instead of one level: keeps shapes in dark and in bright areas"),
         ],
         presets: [
@@ -211,10 +234,10 @@ extension ColorEffects {
             EffectPreset("Comic Ink", ["local": true, "smooth": 2, "level": 44, "softness": 1, "dark": "#0B0B0F", "light": "#FFFFFF"]),
             EffectPreset("Acid Night", ["dark": "#0A0F0A", "light": "#C8FF2E", "level": 50, "smooth": 8]),
         ],
-        passes: [.blur { $0["smooth"] }, .blur(scale: 0.25, input: -1) { $0.bool("local") ? 90 : 0 }, .run("effect")],
-        shader: tools + """
+        passes: [.run("meter", scale: 0.02), .blur(input: -1) { $0["smooth"] }, .blur(scale: 0.25, input: -1) { $0.bool("local") ? 90 : 0 }, .run("effect")],
+        shader: tools + meter + """
         float4 effect(FX fx, P p) {
-          float4 c = fx.src(); float y = luma(plain(fx.pass(0, fx.uv))), at = p.level;
+          float4 c = fx.src(); float y = luma(plain(fx.pass(1, fx.uv))), at = toneAt(p.level, fx.pass(0, float2(0.5)).xy);
           if (p.local) at = clamp(luma(plain(fx.prev())) + (p.level - 0.5) * 0.5, 0.04, 0.96);
           float w = max(p.softness * 0.5, fwidth(y) * 0.75) + 1e-4;
           return mix(premul(p.dark), premul(p.light), smoothstep(at - w, at + w, y)) * c.a;
@@ -232,7 +255,7 @@ extension ColorEffects {
             .toggle("channels", "Each Color by Itself", true, "Red, green and blue turn separately and make new hues; off keeps the hues"),
             .percent("lines", "Edge Lines", 45, 0...100, "The bright rim where tones turn"),
             .px("smooth", "Smoothing", 0, 0...80, "Melts detail first, so tones flow like metal; many turns get a little by themselves", slider: 0...40),
-            .percent("contrast", "Contrast", 35, -50...100),
+            .percent("contrast", "Contrast", 35, -50...100, "Harder or softer tones after the turn"),
         ],
         presets: [
             EffectPreset("Silver Print", ["color": 0, "channels": false, "lines": 80, "contrast": 45]),

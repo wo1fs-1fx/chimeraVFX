@@ -24,7 +24,7 @@ enum TitleMotion {
     private static let slam: TitlePreset = .make(
         "wordSlam", "Word Slam", .kinetic, "One word at a time hits the frame, as large as it fits, each one pushed out by the next.",
         tags: ["type", "impact", "trailer", "fast", "hype", "beat"], [("Text", "Less talk more clay")], duration: 3, least: 1.4) { b in
-        let parts = Board.parts(b.says(0) ?? "", (b.duration / 0.12).clamped(1, 6).whole), t = beats(parts, b.duration)
+        let parts = Board.parts(b.says(0) ?? "", Int((b.duration / 0.12).clamped(1, 6))), t = beats(parts, b.duration)
         var first: Int?
         for (n, word) in parts.enumerated() {
             let last = n == parts.count - 1, c = b.fit(word, poster, 460, room: b.inner * 1.04, height: b.h * 0.6, least: 0.02)
@@ -43,7 +43,7 @@ enum TitleMotion {
     private static let rush: TitlePreset = .make(
         "scaleRush", "Scale Rush", .kinetic, "Words fly at the camera out of the distance and past it, one chasing the other.",
         tags: ["type", "zoom", "fast", "tunnel", "intro", "energy"], [("Text", "Ready or not here we come")], duration: 3, least: 1.4) { b in
-        let parts = Board.parts(b.says(0) ?? "", (b.duration / 0.24).clamped(1, 5).whole), t = beats(parts, b.duration)
+        let parts = Board.parts(b.says(0) ?? "", Int((b.duration / 0.24).clamped(1, 5))), t = beats(parts, b.duration)
         var made: [Int?] = []
         for (n, word) in parts.enumerated() {
             let last = n == parts.count - 1, c = b.fit(word, poster, 300, room: b.inner, height: b.h * 0.6, least: 0.02)
@@ -96,16 +96,16 @@ enum TitleMotion {
     }
 
     private static let stack: TitlePreset = .make(
-        "stackedLines", "Stacked Lines", .kinetic, "Every line as wide as the others, so short words get huge. They shoot in from both sides.",
+        "stackedLines", "Stacked Lines", .kinetic, "Every line as wide as the others, so short words get huge. They shoot in from both sides. Line breaks you type are kept.",
         tags: ["type", "poster", "justified", "block", "bold", "stack"], [("Text", "Do it once more with feeling")], duration: 4) { b in
         guard let text = b.says(0) else { return }
-        let face = Face(900, width: 92, tracking: -1.5, leading: 100, upper: true), words = Letter.words(in: text).count
+        let face = Face(900, width: 92, tracking: -1.5, leading: 100, upper: true), words = Letter.words(in: text).count, typed = text.split(separator: "\n").count
         let gap: Double = 22 * b.u, high: Double = b.h * (b.tall ? 0.62 : 0.76)
         func tall(_ list: [Copy]) -> Double { list.reduce(gap * Double(list.count - 1)) { $0 + $1.capital } }
         func set(_ lines: Int, _ wide: Double) -> [Copy] { Board.parts(text, lines).map { b.fill($0, face, width: wide) } }
-        // As many lines as fill the frame best.
+        // As many lines as fill the frame best, unless somebody broke them.
         var best: [Copy] = [], reach = 0.0
-        for n in 1...max(1, min(6, words)) {
+        for n in typed > 1 ? typed...typed : 1...max(1, min(6, words)) {
             let list = set(n, b.inner), sum = tall(list), part = min(1, high / sum), area = part * part * sum
             if area > reach * 1.02 { reach = area; best = part < 1 ? set(n, b.inner * part) : list }
         }
@@ -121,6 +121,15 @@ enum TitleMotion {
 
     // MARK: Credits
 
+    /// The list of the credits as people type it, from its two columns.
+    static func rows(roles: String, names: String) -> String {
+        let a = roles.components(separatedBy: "\n"), b = names.components(separatedBy: "\n")
+        return (0..<max(a.count, b.count)).map { i in
+            let role = i < a.count ? a[i] : "", name = i < b.count ? b[i] : ""
+            return role.isEmpty ? name : "\(role): \(name)"
+        }.joined(separator: "\n")
+    }
+
     private static let credits: TitlePreset = .make(
         "rollingCredits", "Rolling Credits", .credits, "Names roll up the frame at a steady pace. Write “Role: Name” on each line; a longer clip rolls more slowly.",
         tags: ["end", "names", "scroll", "film", "cast", "crew"],
@@ -131,13 +140,13 @@ enum TitleMotion {
         }
         let some = b.says(1) != nil, gap = 46 * b.u, half = (b.inner - gap) / 2, one = Face(400, leading: 172), two = Face(700, leading: 172)
         func column(_ list: [String], _ f: Face, _ size: Double, _ room: Double) -> Copy? { b.fit(list.joined(separator: "\n"), f, size, room: room, lines: list.count, height: .infinity) }
-        var left = some && rows.contains { !$0.role.isEmpty } ? column(rows.map(\.role), one, 46, half) : nil, right = some ? column(rows.map(\.name), two, 46, left == nil ? b.inner : half) : nil
+        var left = some && rows.contains { !$0.role.isEmpty } ? column(rows.map(\.role), one, 46, half) : nil, right = some ? column(rows.map(\.name), two, left == nil ? 44 : 46, left == nil ? b.inner : half) : nil
         if let l = left, let r = right {
             let size = min(l.size, r.size) / b.u
             if size < 26 {
                 // Too long to stand side by side: each name below its role.
                 left = nil
-                right = column(rows.flatMap { $0.role.isEmpty ? [$0.name] : ["", $0.role, $0.name] }, two, 42, b.inner)
+                right = column(rows.flatMap { $0.role.isEmpty ? [$0.name] : ["", $0.role, $0.name] }, two, 44, b.inner)
             } else { left = column(rows.map(\.role), one, size, half); right = column(rows.map(\.name), two, size, half) }
         }
         let title = b.fit(0, Face(800, tracking: -1, leading: 104), 110, lines: 3), space = title == nil || right == nil ? 0 : 130 * b.u
@@ -169,7 +178,7 @@ enum TitleMotion {
     // MARK: Social
 
     private static let follow: TitlePreset = .make(
-        "followButton", "Follow Button", .social, "A button pops up, a pointer clicks it, and its text changes.",
+        "followButton", "Follow Button", .social, "A button pops up, a pointer clicks it, and it says something else.",
         tags: ["subscribe", "like", "click", "cursor", "channel", "button"], [("Before", "Follow"), ("After", "Following")], duration: 4, least: 3) { b in
         // One size and one line for both, whatever they say.
         let face = Face(800, tracking: -0.5, leading: 110), room = b.inner - 160 * b.u
@@ -181,12 +190,8 @@ enum TitleMotion {
         b.track(button, "shapeSize", [(click, pill(a), .attack), (click + 0.22, pill(c), .end)])
         b.track(button, "fill", [(click, .color(b.accent), .fade), (click + 0.12, .color(more), .end)])
         b.key(button, "scale", [(0, 0, .attack), (0.24, 109, .swing), (0.44, 97.5, .swing), (0.6, 100, .end), (click - 0.06, 100, .turn), (click + 0.02, 90, .attack), (click + 0.2, 105, .swing), (click + 0.4, 100, .end), (-0.32, 100, .turn), (-0.2, 107, .depart), (Board.end, 0, .end)])
-        var both = a
-        both.room = max(a.width, c.width) * 1.1 + 8
-        let text = b.type("Text", both, y: 0, Board.ink(on: b.accent))
-        b.track(text, "text", [(0, .text(a.text), .step), (click, .text(c.text), .end)])
-        b.track(text, "color", [(0, .color(Board.ink(on: b.accent)), .step), (click, .color(dark), .end)])
-        b.attach(text, to: button)
+        b.attach(b.type("Before", a, y: 0, Board.ink(on: b.accent), until: b.design(b.duration) - click), to: button)
+        b.attach(b.type("After", c, y: 0, dark, from: click), to: button)
         // Where the pointer clicks, and a ring that spreads from there.
         let spot = Vec2(min(a.width, c.width) * 0.5 + 6 * u, y + high * 0.2), ring = b.add(.shape, "Click", at: spot, size: Vec2(210, 210) * u, ["shape": "ellipse", "fill": .color(.clear), "stroke": .color(.white), "strokeWidth": .number(6 * u)], from: click, until: 0.4)
         b.key(ring, "scale", [(0, 12, .settle), (0.55, 100, .end)])
@@ -246,7 +251,7 @@ enum TitleMotion {
 
     private static let countdown: TitlePreset = .make(
         "countdownNumber", "Countdown", .social, "Counts down to one while a ring runs out, with a last word if you like. The clip's length is shared evenly.",
-        tags: ["timer", "3 2 1", "number", "seconds", "start", "ring"], [("From", "3"), ("At the End", "Go!")], duration: 4, least: 0.1) { b in
+        tags: ["timer", "3 2 1", "number", "seconds", "start", "ring"], [("Number", "3"), ("Last Word", "Go!")], duration: 4, least: 0.1) { b in
         let last = b.says(1), most = max(1, Int(b.duration / 0.12) - (last == nil ? 0 : 1)), n = (Int((b.says(0) ?? "3").filter(\.isNumber)) ?? 3).limited(1, min(99, most)), steps = n + (last == nil ? 0 : 1)
         let step = b.duration / Double(steps), size = min(b.w, b.h) * 0.46, line = 16 * b.u, face = Face(900, tracking: -3, leading: 100), inside = size - 4 * line
         func at(_ k: Int, _ more: Double = 0) -> Double { b.design(Double(k) * step + min(more, step * 0.8)) }
@@ -258,14 +263,16 @@ enum TitleMotion {
             b.key(i, "scale", grow)
             b.key(i, "opacity", light)
         }
-        let texts = (0..<n).map { String(n - $0) } + (last.map { [$0] } ?? [])
-        let number = b.fit(String(repeating: "8", count: String(n).count), face, 330, room: inside * 0.86), word = last.flatMap { b.fit($0, face, 330, room: b.inner, height: b.h * 0.5, least: 0.1) }
-        guard let number, let i = b.type("Number", Copy(text: texts[0], face: face, size: number.size, room: b.w, lines: number.lines, capital: number.capital), y: 0) else { return }
-        b.track(i, "text", texts.enumerated().map { (at($0), .text($1), .step) })
-        if let word, abs(word.size - number.size) > 1 { b.key(i, "size", [(0, number.size, .step), (at(n), word.size, .end)]) }
-        // Each one lands and slowly draws back until the next.
-        b.key(i, "scale", texts.indices.flatMap { k -> [(Double, Double, Curve)] in [(at(k), 142, .settle), (at(k, 0.3), 100, .even)] } + [(Board.end, 94, .end)])
-        b.key(i, "opacity", [(0, 0, .fade), (min(0.1, at(0, 0.1)), 100, .end), (-0.12, 100, .fade), (Board.end, 0, .end)])
+        // Each one lands and slowly draws back until the next. All numbers are as large as the widest.
+        let eights = b.fit(String(repeating: "8", count: String(n).count), face, 330, room: inside * 0.86)
+        let i = b.type("Number", eights.map { Copy(text: String(n), face: face, size: $0.size, room: b.w, lines: $0.lines, capital: $0.capital) }, y: 0, until: last == nil ? 0 : b.design(b.duration) - at(n))
+        b.track(i, "text", (0..<n).map { (at($0), .text(String(n - $0)), .step) })
+        b.key(i, "scale", (0..<n).flatMap { k -> [(Double, Double, Curve)] in [(at(k), 142, .settle), (at(k, 0.3), 100, .even)] } + [(Board.end, last == nil ? 94 : 142, .end)])
+        let light: [(Double, Double, Curve)] = [(0, 0, .fade), (min(0.1, at(0, 0.1)), 100, .end)], dark: [(Double, Double, Curve)] = [(-0.12, 100, .fade), (Board.end, 0, .end)]
+        b.key(i, "opacity", last == nil ? light + dark : light)
+        let word = b.type("Last Word", b.fit(1, face, 330, height: b.h * 0.5, least: 0.1), y: 0, from: at(n))
+        b.key(word, "scale", [(0, 142, .settle), (min(0.3, b.design(step * 0.8)), 100, .even), (Board.end, 94, .end)])
+        b.key(word, "opacity", dark)
     }
 
     private static let progress: TitlePreset = .make(
@@ -293,16 +300,11 @@ enum TitleMotion {
         b.slide(page, from: Vec2(0, b.h * 1.02), 0.85, out: 0.5)
         for n in 0..<2 {
             let side = Double(n) - 0.5, at = b.tall ? Vec2(0, top + text + space + size.y / 2 + Double(n) * (size.y + gap)) : Vec2(side * (wide + gap), whole / 2 - size.y / 2)
-            let i = b.bar("Video \(n + 1)", at: at, size: size, RGBA(1, 1, 1, 0.07), round: 22 * b.u, ["stroke": .color(n == 0 ? b.accent : RGBA(1, 1, 1, 0.4)), "strokeWidth": .number(4 * b.u)], from: 0.5 + 0.12 * Double(n), until: 0.3, in: .move("softPop", 0.7), out: .move("fadeOut", 0.3))
-            _ = i
+            b.bar("Video \(n + 1)", at: at, size: size, RGBA(1, 1, 1, 0.07), round: 22 * b.u, ["stroke": .color(n == 0 ? b.accent : RGBA(1, 1, 1, 0.4)), "strokeWidth": .number(4 * b.u)], from: 0.5 + 0.12 * Double(n), until: 0.3, in: .move("softPop", 0.7), out: .move("fadeOut", 0.3))
         }
         b.type("Title", a, y: y[0], from: 0.3, until: 0.25, in: .type(.words(0, 0.5, own: 0.9, gap: 0.08)), out: .move("fadeOut", 0.3))
         b.type("Line", c, y: y[1], soft, from: 0.55, until: 0.3, in: .move("fadeIn", 0.7), out: .move("fadeOut", 0.25))
     }
-}
-
-private extension Double {
-    var whole: Int { Int(self) }
 }
 
 private extension Int {

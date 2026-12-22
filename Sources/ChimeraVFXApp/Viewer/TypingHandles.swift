@@ -70,7 +70,7 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
 
     private func begin(_ id: ID) {
         guard let k = model.comp.clip(id), k.kind == .text, let w = view.window else { model.viewer.typing = nil; return }
-        guard !k.locked, !model.comp.lane(k.lane).locked else { model.viewer.typing = nil; model.say("This text is locked."); return }
+        guard !model.unlocked([k]).isEmpty else { model.viewer.typing = nil; return }
         model.player.pause()
         if !k.contains(StageScene.shown(model)) { model.player.seek(k.start + min(1, k.duration / 2)) }
         if model.selection != [id] { model.select(id) }

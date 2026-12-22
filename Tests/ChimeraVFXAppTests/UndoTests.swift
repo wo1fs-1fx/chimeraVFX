@@ -1,0 +1,169 @@
+import Foundation
+import Testing
+import VFXAgent
+import VFXCore
+@testable import ChimeraVFXApp
+
+/// Undo, redo, drags, and what is selected afterwards.
+@MainActor @Suite(.serialized)
+struct UndoTests {
+    @Test func undoneIDsAreNotGivenOutAgain() throws {
+        let m = try ModelBench.open()
+        m.use(.element("text"))
+        let a = try #require(m.lead)
+        m.undo()
+        m.use(.element("solid"))
+        #expect(m.lead != a)
+        // The same with a drag that is given up.
+        var made: ID?
+        m.drag("Copy", "g") { p in made = p.newID("c"); p.notes = "x" }
+        m.cancelGesture()
+        m.use(.element("solid"))
+        #expect(m.lead != made)
+    }
+
+    @Test func deleteTakesTheClipThatWasClicked() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 4), .plain("b", 4, 8)] }
+        m.select("a")
+        m.addEffect(ModelBench.effect)
+        m.select("a")
+        m.deleteSelection()
+        #expect(m.comp.clip("a") == nil)
+        // All of them.
+        m.undo()
+        m.select("a")
+        m.addEffect(ModelBench.effect)
+        m.select(["a", "b"], lead: "a")
+        m.deleteSelection()
+        #expect(m.comp.clips.isEmpty)
+    }
+
+    @Test func deleteAfterUndoTakesTheClip() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 4), .plain("b", 4, 8)]
+            p.mainComp.markers = [Marker(id: "m9", t: 1)]
+        }
+        m.select("b")
+        m.editComp("Blend") { $0.clips[1].blend = .screen }
+        m.select(marker: "m9")
+        m.undo()
+        #expect(m.selection == ["b"])
+        m.deleteSelection()
+        #expect(m.comp.clip("b") == nil && m.comp.markers.count == 1)
+        // And back to a marker that was selected.
+        m.select(marker: "m9")
+        m.editComp("Rename") { $0.markers[0].name = "Drop" }
+        m.select("a")
+        m.undo()
+        #expect(m.marker == "m9" && m.selection.isEmpty)
+    }
+
+    /// A shape that is made larger and larger, `k` times what it was when the drag began.
+    private func shape() throws -> AppModel {
+        try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 4, .shape) { $0.props["shapeSize"] = Prop(.point(Vec2(400, 400))) }] }
+    }
+    private func resize(_ m: AppModel, _ k: Double) {
+        m.drag("Resize", "g") { p in p.edit("main") { c in let v = c.clips[0].prop("shapeSize").value.point; c.clips[0].props["shapeSize"] = Prop(.point(v * k)) } }
+    }
+    private func width(_ m: AppModel) -> Double { m.comp.clips[0].prop("shapeSize").value.point.x }
+
+    /// Files that are ready and agents don't disturb a drag, and the drag doesn't disturb them.
+    @Test func aChangeInTheMiddleOfADrag() throws {
+        let m = try shape(), first = try #require(m.project)
+        resize(m, 1.5)
+        let id = m.meanwhile { p in let id = p.newID("m"); p.media.append(MediaItem(id: id, name: "x", kind: .image, path: "/x.png")); return (id, "Import x") }
+        #expect(width(m) == 600 && m.project?.item(id) != nil)
+        m.meanwhile(who: "Robot") { p in p.edit("main") { $0.clips[0].blend = .screen }; return ((), "Blend") }
+        resize(m, 2)
+        m.endGesture()
+        #expect(width(m) == 800 && m.project?.item(id) != nil && m.comp.clips[0].blend == .screen)
+        #expect(m.done.map(\.name) == ["Import x", "Blend", "Resize"])
+        m.undo()
+        #expect(width(m) == 400 && m.comp.clips[0].blend == .screen)
+        m.undo(); m.undo()
+        #expect(m.project?.same(as: first) ?? false)
+        // Given up, it leaves the other change alone.
+        resize(m, 1.5)
+        m.meanwhile { $0.name = "New"; return ((), "Rename") }
+        m.cancelGesture()
+        #expect(width(m) == 400 && m.project?.name == "New" && m.done.map(\.name) == ["Rename"])
+    }
+
+    /// What can't be done without the drag ends it, and so does Undo. What is left of the drag does nothing.
+    @Test func aDragThatIsInterrupted() throws {
+        struct Gone: Error {}
+        let m = try shape()
+        resize(m, 1.5)
+        try m.meanwhile { p in
+            guard p.mainComp.clips[0].prop("shapeSize").value.point.x == 600 else { throw Gone() }
+            p.name = "Wide"
+            return ((), "Rename")
+        }
+        resize(m, 2)
+        #expect(width(m) == 600 && m.done.map(\.name) == ["Resize", "Rename"])
+        m.endGesture()
+        // The next one is a new one, also with the same name.
+        resize(m, 2)
+        #expect(width(m) == 1200)
+        m.undo()
+        resize(m, 3)
+        #expect(width(m) == 600)
+        m.endGesture()
+        m.undo()
+        #expect(m.project?.name == "Test" && width(m) == 600)
+    }
+
+    @Test func givingUpADragBringsRedoBack() throws {
+        let m = try ModelBench.open()
+        for n in ["A", "B", "C"] { m.edit(n) { $0.name = n } }
+        m.undo(); m.undo()
+        m.edit("Move", gesture: "g") { $0.name += "x" }
+        m.cancelGesture()
+        #expect(m.project?.name == "A" && m.undone.count == 2)
+        m.redo(); m.redo()
+        #expect(m.project?.name == "C")
+    }
+
+    /// Undo shows where the change was made.
+    @Test func undoGoesBackToTheComposition() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 60)]
+            p.comps.append(Comp(id: "comp2", name: "Other"))
+            p.comps[1].clips = [.plain("b", 0, 4)]
+        }
+        m.enter("comp2")
+        m.player.seek(3)
+        m.select("b")
+        m.deleteSelection()
+        m.leave(to: 0)
+        m.player.seek(50)
+        m.undo()
+        #expect(m.compID == "comp2" && m.player.time == 3 && m.selection == ["b"])
+        m.redo()
+        #expect(m.comp.clips.isEmpty && m.selection.isEmpty)
+        // One that is gone after it isn't on the timeline any more.
+        m.leave(to: 0)
+        m.edit("New") { $0.comps.append(Comp(id: "comp3", name: "New")) }
+        m.enter("comp3")
+        m.undo()
+        #expect(m.trail.isEmpty && m.comp.id == "main")
+    }
+
+    @Test func whatChangesNothingLeavesNoStep() async throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 4, .video)] }
+        m.edit("A") { $0.name = "A" }
+        m.undo()
+        m.player.seek(0)
+        m.split()
+        #expect(m.done.isEmpty && m.undone.count == 1, "split where nothing can be cut")
+        m.freeze()
+        #expect(m.done.isEmpty && m.undone.count == 1, "freeze at the start of a clip")
+        let host = AppHost(m), id = try #require(m.project?.id)
+        try await Task.detached { try host.edit(id, who: "Robot") { p in p.edit("main") { $0.clips[0].name = "A" }; return ((), "Set a name") } }.value
+        #expect(m.done.isEmpty && m.undone.count == 1, "a command that sets what is there already")
+        m.edit("Move", gesture: "g") { $0.name = "Elsewhere" }
+        m.edit("Move", gesture: "g") { $0.name = "Test" }
+        m.endGesture()
+        #expect(m.done.isEmpty && m.undone.count == 1, "a drag that ends where it began")
+    }
+}

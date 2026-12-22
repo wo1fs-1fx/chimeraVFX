@@ -48,7 +48,7 @@ extension Analysis {
         return (s.labels.map(\.name), s.text, s.faces)
     }
 
-    /// Looks at a picture: what is in it, what can be read, its colors, light and sharpness.
+    /// Looks at a picture: what is in it, what can be read, its colors, light and sharpness. Takes about a tenth of a second.
     public static func see(_ image: CGImage) -> Seen {
         var out = Seen()
         let classify = VNClassifyImageRequest(), read = VNRecognizeTextRequest(), faces = VNDetectFaceRectanglesRequest(), people = VNDetectHumanRectanglesRequest(), eye = VNGenerateAttentionBasedSaliencyImageRequest()
@@ -93,7 +93,7 @@ extension Analysis {
     private static let broad: Set<String> = ["animal", "mammal", "plant", "food", "vehicle", "sport", "clothing", "furniture", "appliance", "fruit", "vegetable", "dessert", "drink", "toy", "tool", "music", "canine", "feline", "office_supplies", "sports_equipment"]
     private static let plain: [String: String] = [
         "adult": "person", "interior_room": "room", "house_single": "house", "road_other": "road", "chair_other": "chair", "snake_other": "snake", "candy_other": "candy", "glove_other": "glove", "train_real": "train", "train_toy": "toy train",
-        "printed_page": "printed page", "adult_cat": "cat", "wood_natural": "wood", "crane_construction": "crane", "cricket_sport": "cricket", "sunset_sunrise": "sunset or sunrise", "people": "people",
+        "adult_cat": "cat", "wood_natural": "wood", "crane_construction": "crane", "cricket_sport": "cricket", "sunset_sunrise": "sunset or sunrise",
     ]
 
     private static func words(_ all: [VNClassificationObservation]) -> [Seen.Label] {
@@ -119,8 +119,8 @@ extension Analysis {
     /// The main colors, and how bright it is altogether.
     static func colors(_ image: CGImage) -> (hex: [String], brightness: Double) {
         let n = 64
-        var px = [UInt8](repeating: 0, count: n * n * 4)
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let c = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return ([], 0) }
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let c = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let px = c.data?.assumingMemoryBound(to: UInt8.self) else { return ([], 0) }
         c.interpolationQuality = .medium
         c.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
         // Oklab: distances in it are distances for the eye.
@@ -186,12 +186,11 @@ extension Analysis {
 
     // MARK: Sharpness
 
-    /// From how wide the edges are: an edge changes little when a sharp picture is blurred less than it is already, and much when it was sharp.
+    /// From the width of the edges: a little more blur flattens sharp edges, and hardly changes soft ones.
     static func sharpness(_ image: CGImage) -> Double {
         let w = min(1280, image.width), h = max(1, Int((Double(image.height) * Double(w) / Double(max(1, image.width))).rounded()))
         guard w > 32, h > 32 else { return 0 }
-        var gray = [UInt8](repeating: 0, count: w * h)
-        guard let c = CGContext(data: &gray, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return 0 }
+        guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue), let gray = c.data?.assumingMemoryBound(to: UInt8.self) else { return 0 }
         c.interpolationQuality = .high
         c.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         var x = [Float](repeating: 0, count: w * h)
@@ -229,7 +228,9 @@ extension Analysis {
     }
 
     private static func blurred(_ x: [Float], _ w: Int, _ h: Int, _ sigma: Double) -> [Float] {
-        let r = Int((sigma * 3).rounded(.up)), raw = (-r...r).map { exp(-Double($0 * $0) / (2 * sigma * sigma)) }, sum = raw.reduce(0, +), kernel = raw.map { Float($0 / sum) }
+        let r = Int((sigma * 3).rounded(.up)), wide: Double = 2 * sigma * sigma
+        let raw = (-r...r).map { i -> Double in let d = Double(i); return exp(-d * d / wide) }
+        let sum = raw.reduce(0, +), kernel = raw.map { v -> Float in Float(v / sum) }
         var from = x, to = x
         from.withUnsafeMutableBytes { f in to.withUnsafeMutableBytes { t in
             var s = vImage_Buffer(data: f.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4), d = vImage_Buffer(data: t.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
