@@ -27,8 +27,8 @@ struct TimelineMenus {
                     bar("Clip/Split at Playhead"), bar("Edit/Delete"), bar("Edit/Delete and Close Gap"), line]
         if m.clips.contains(where: { $0.kind.hasSourceTime }) { list.append(bar("Clip/Speed")) }
         if k.kind.isVisual { list.append(sub("Add Transition", [bar("Insert/Cross Dissolve"), line] + transitions { c in ActionItem(c.name) { m.use(c.item) } })) }
-        if m.selection.count > 1 { list.append(ActionItem("Link Clips") { m.setLinked(true) }) }
-        if m.clips.contains(where: { $0.link != nil }) { list.append(ActionItem("Unlink Clips") { m.setLinked(false) }) }
+        if m.selection.count > 1 { list += [bar("Clip/Stagger"), bar("Clip/Link Clips")] }
+        if m.clips.contains(where: { $0.link != nil }) { list.append(bar("Clip/Unlink Clips")) }
         let heard = k.kind == .video && m.project?.item(k.media)?.hasAudio ?? false
         if heard { list.append(bar("Clip/Detach Audio")) }
         list.append(bar("Clip/Nest Clips"))
@@ -37,7 +37,7 @@ struct TimelineMenus {
         if heard || k.kind == .audio || k.kind == .comp { list.append(bar("Clip/Muted")) }
         list += [bar("Clip/Solo"), bar("Clip/Locked")]
         if let p = m.project, let i = p.item(k.media), let u = Places.file(i, project: p.id) {
-            list += [line, ActionItem("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }]
+            list += [line, ActionItem("Show in Finder") { Finder.show([u]) }]
         }
         return menu(list)
     }
@@ -92,8 +92,8 @@ struct TimelineMenus {
     func keys(_ r: PropRef) -> NSMenu {
         menu([
             bar("Animate/Easy Ease"), bar("Animate/Easy Ease In"), bar("Animate/Easy Ease Out"), bar("Animate/Linear"), bar("Animate/Hold"), bar("Animate/Smooth"), bar("Animate/Curve"), line,
-            bar("Edit/Copy"), bar("Edit/Paste"), bar("Animate/Reverse Keyframes"), bar("Edit/Delete"), line,
-        ] + rows(r))
+            bar("Edit/Copy"), bar("Edit/Paste"), bar("Animate/Reverse Keyframes"),
+        ] + (m.canStagger ? [bar("Clip/Stagger")] : []) + [bar("Edit/Delete"), line] + rows(r))
     }
 
     /// A row of keyframes, away from them.
@@ -101,7 +101,7 @@ struct TimelineMenus {
         let m = m
         guard let k = m.comp.clip(r.clip) else { return NSMenu() }
         let title = k.title(r), on = { m.key(r) != nil }, inside = { k.contains(m.player.time) }
-        return menu([ActionItem("Keyframe at the Playhead", if: inside, on: on) { m.toggleKey(r) }, bar("Edit/Paste"), line] + rows(r) + [
+        return menu([ActionItem("Keyframe at the Playhead", if: inside, on: on) { m.toggleKey(r) }, ActionItem("Paste Keyframes", if: { m.canPasteKeys(on: r) }) { m.pasteKeys(on: r) }, line] + rows(r) + [
             line, ActionItem("Stop Animating \(title)", if: { !(m.comp.clip(r.clip)?.stored(r)?.keys.isEmpty ?? true) }) { m.toggleAnimation(r) },
         ])
     }
@@ -110,7 +110,7 @@ struct TimelineMenus {
         let m = m, pane = pane, keys = m.comp.clip(r.clip)?.stored(r)?.keys ?? []
         var list: [NSMenuItem] = []
         if let k = m.keys.first(where: { $0.prop == r }), m.keys.count == 1, let c = m.comp.clip(r.clip) { list.append(ActionItem("Go to Keyframe") { m.player.seek(c.start + k.t) }) }
-        list += [ActionItem("Select All of This Property", if: { !keys.isEmpty }) { m.keys = Set(keys.map { KeyRef(r, $0.t) }) },
+        list += [ActionItem("Select Its Keyframes", if: { !keys.isEmpty }) { m.keys = Set(keys.map { KeyRef(r, $0.t) }) },
                  ActionItem("Show in Curve Editor") { pane.heads.showCurve(r) }]
         return list
     }

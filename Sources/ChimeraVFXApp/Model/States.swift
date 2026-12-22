@@ -1,4 +1,4 @@
-import Foundation
+import AVFoundation
 import Observation
 import VFXCore
 
@@ -99,6 +99,8 @@ final class ViewerState {
     var zoom: Double?
     /// Where the middle of the frame lies, in points from the middle of the view.
     var pan = Vec2.zero
+    /// Another size, or nil to fit. What is in the middle of the view stays there.
+    func show(zoom new: Double?) { pan = new.flatMap { n in zoom.map { pan * (n / $0) } } ?? .zero; zoom = new }
     var handles = Saved.bool("handles", true) { didSet { Saved.set("handles", handles) } }
     var guides = Saved.bool("guides", false) { didSet { Saved.set("guides", guides) } }
     var grid = Saved.bool("grid", false) { didSet { Saved.set("grid", grid) } }
@@ -111,6 +113,8 @@ final class ViewerState {
     var clock = Clock(rawValue: Saved.text("clock", "timecode")) ?? .timecode { didSet { Saved.set("clock", clock.rawValue) } }
     /// Only the picture, over everything.
     var fullScreen = false
+    /// A file of the library that plays over the picture.
+    var film: AVPlayer?
     /// Shows the picture without this effect, or without any effect of this clip, to compare: set while a button is held.
     var bypass: ID?
     /// Text being typed on the picture.
@@ -158,11 +162,13 @@ final class PanelState {
     var renaming = false
 
     /// What lies over the window. There is only ever one of them, so opening one closes the other.
-    enum Over: String { case palette, shortcuts, tour, agents, history, exports, custom
+    enum Over: String { case palette, shortcuts, tour, captions, agents, history, exports, custom
         /// These take the keyboard, so the menus' shortcuts rest while they are open. The others are bubbles the work goes on around.
-        var isModal: Bool { self == .palette || self == .shortcuts || self == .tour }
+        var isModal: Bool { [.palette, .shortcuts, .tour, .captions].contains(self) }
     }
     var over: Over?
+    /// The history opens at the earlier versions.
+    var toVersions = false
     var showAgents: Bool { get { over == .agents } set { if newValue { over = .agents } else if over == .agents { over = nil } } }
     func toggle(_ o: Over) { over = over == o ? nil : o }
     /// Something to answer before anything else goes on.
@@ -180,7 +186,7 @@ struct Question {
     var cancel = "Cancel"
     var danger = false
     /// A third way out besides Cancel, on the left.
-    struct Other { let button: String; let action: @MainActor () -> Void }
+    struct Other { let button: String; var danger = true; let action: @MainActor () -> Void }
     var other: Other?
     let action: @MainActor () -> Void
 }

@@ -103,6 +103,19 @@ import VFXRender
 
 /// How words are understood when they aren't quite right.
 @Lane3 struct WordingTests {
+    /// Bringing a file in again that was changed on disk reads it again: its clips would go on with the old size and length.
+    @Test func changedFilesAreReadAgain() throws {
+        let b = try Bench.trip(), u = b.folder.appendingPathComponent("poster.png")
+        try Material.picture(u, 320, 180, hue: 0.2)
+        let add: JSON = ["op": "import_media", "files": .list([u.path]), "describe": false]
+        #expect(b.ok(add).message.contains("Imported 1 file"))
+        #expect(b.ok(add).message.contains("Nothing new"))
+        try Material.picture(u, 200, 400, hue: 0.6)
+        #expect(b.ok(add).message.contains("Read 1 changed file again"))
+        let m = try #require(try b.project.media.first)
+        #expect(try b.project.media.count == 1 && m.id == "m1" && m.width == 200 && m.height == 400)
+    }
+
     @Test func onlyNearNamesAreSuggested() {
         #expect(Words.near("glwo", ["Blur", "Glow", "Glass"]) == "Glow")
         #expect(Words.near("opasity", ["opacity", "position"]) == "opacity")

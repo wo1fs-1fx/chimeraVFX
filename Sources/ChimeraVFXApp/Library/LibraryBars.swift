@@ -152,7 +152,7 @@ struct LibraryTools: View {
         case .media:
             IconButton("arrow.up.arrow.down", "Sort Files", on: state.sort != .added || state.backwards) { Anchor.open(orders, under: "library.sort") }.background(Anchor("library.sort"))
             IconButton(state.asList ? "square.grid.2x2" : "list.bullet", state.asList ? "Show as Pictures" : "Show as List") { state.asList.toggle() }
-            IconButton("plus", "Import Files or Folders (⌘I)", tint: Theme.accent) { state.model.chooseMedia(state) }
+            IconButton("plus", "Import Files or Folders (⌘I)", tint: Theme.accent) { state.model.chooseFiles() }
         case .effects, .transitions, .motion, .looks:
             if state.tab != .transitions { IconButton("film", state.own ? "Showing Them on Your Clip" : "Show Them on Your Clip", on: state.own) { state.own.toggle() } }
             tryButton

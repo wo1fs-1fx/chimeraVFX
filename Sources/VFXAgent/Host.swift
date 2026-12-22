@@ -32,6 +32,8 @@ public struct OpenState: Codable, Hashable, Sendable {
 /// Where commands find projects and leave their changes: the running app (the project on screen changes live and can be undone),
 /// or the files when the app is closed. Every method can be called from any thread.
 public protocol CommandHost: AnyObject, Sendable {
+    /// The files of the projects.
+    var store: ProjectStore { get }
     /// Newest first.
     func projects() throws -> [ProjectInfo]
     func load(_ id: ID) throws -> Project
@@ -41,8 +43,8 @@ public protocol CommandHost: AnyObject, Sendable {
     /// words ("Add 3 clips"), for the undo menu and the activity list. Nothing is kept when it throws.
     @discardableResult func edit<R>(_ id: ID, who: String, _ change: (inout Project) throws -> (R, String)) throws -> R
     func create(_ project: Project, who: String) throws
-    /// Moves a project to the trash folder.
-    func remove(_ id: ID) throws
+    /// Moves a project to the Trash.
+    @discardableResult func remove(_ id: ID, who: String) throws -> ProjectStore.Removed
     /// Takes back the last change (or brings it back) and says which it was; nil when there is none.
     func undo(_ id: ID, redo: Bool, who: String) throws -> String?
     /// nil when no window is open.
@@ -51,4 +53,7 @@ public protocol CommandHost: AnyObject, Sendable {
     func show(project: ID?, comp: ID?, time: Double?, select: [ID]?) throws
 }
 
-public extension CommandHost { func remarks(_ id: ID) -> [String] { [] } }
+public extension CommandHost {
+    var store: ProjectStore { ProjectStore() }
+    func remarks(_ id: ID) -> [String] { [] }
+}
