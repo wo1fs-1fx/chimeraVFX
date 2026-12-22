@@ -251,7 +251,7 @@ enum Montage {
             if ["beat", "everybeat"].contains(t) { return 1 }
             if ["bar", "everybar", "measure", "bars", "downbeat", "downbeats"].contains(t) { return bars.count > 1 && beats.count > 1 ? max(2, Int(((bars[1] - bars[0]) / median(beats)).rounded())) : 4 }
             if t.contains("other") || t.contains("second") { return 2 }
-            guard let n = Int(t.filter(\.isNumber)), (1...32).contains(n) else { throw CommandError("“every” is \"energy\" or a number of beats from 1 to 32, not “\(t)”.") }
+            guard let n = Int(t.filter(\.isNumber)), (1...32).contains(n) else { throw CommandError("“every” is \"energy\" or a number of beats from 1 to 32, not \(call["every"].map(Read.quoted) ?? "").") }
             return n
         }
         let grid = every == nil ? Montage.grid(beats, bars: bars) : beats

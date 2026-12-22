@@ -79,7 +79,7 @@ enum Structure {
                 guard t >= 0 else { throw CommandError("A marker can't be before the start.") }
                 out.append(Marker(id: p.newID("m"), t: t.tidy, name: n, kind: k, color: color))
             }
-            for m in call["markers"]?.array ?? [] {
+            for m in call["markers"].map(Read.several) ?? [] {
                 let bare: JSON? = m.object == nil ? m : .none
                 guard let t = m.field("time", "at", "t", "start", "start_time", "timestamp", "position") ?? bare else { throw CommandError("Every marker needs a “time”, like {\"time\": 4, \"name\": \"Chorus\"}.") }
                 try add(t, m.field("name", "text", "title", "label")?.text ?? name, m["kind"]?.text.flatMap { Marker.Kind(rawValue: $0.lowercased()) } ?? kind)
@@ -88,6 +88,7 @@ enum Structure {
                 let list = Read.several(j)
                 for (i, x) in list.enumerated() { try add(x, list.count > 1 && !name.isEmpty ? "\(name) \(i + 1)" : name, kind) }
             }
+            guard !out.isEmpty else { throw CommandError("There is no time in \(Read.quoted(call["markers"] ?? call["at"] ?? .null)), so nothing was marked. Example: \(call.op.exampleJSON)") }
             if let t = out.map(\.t).max(), t > f.comp.duration + f.comp.frame { call.warn("The timeline ends at \(Show.time(f.comp.duration)), so \(Show.time(t)) is after its end.") }
             p.edit(f.comp.id) { c in c.markers += out; c.markers.sort { $0.t < $1.t } }
             return (out, out.count == 1 ? "Add a marker" : "Add \(out.count) markers")
@@ -313,7 +314,7 @@ enum Structure {
         var still = Speech.voices(usual, before).filter { k in !talk.isEmpty && !talk.contains { $0.id == k.id } }
         if !named, found.values.contains(where: { $0.talk == true }) { still += list.filter(silent); list.removeAll(where: silent) }
         // Music beds go on under the cuts instead of jumping with them.
-        let kept = Set(try call["keep"].map { try f.clips($0).map(\.id) } ?? []), voices = list
+        let kept = try f.kept(), voices = list
         let beds = f.comp.clips.filter { k in
             kept.contains(k.id) || k.kind == .audio && !voices.contains { $0.lane == k.lane } && (k.link == nil || !voices.contains { $0.link == k.link }) && k.duration > min(10, f.comp.duration * 0.5)
         }
