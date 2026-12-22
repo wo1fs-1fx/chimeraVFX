@@ -103,10 +103,10 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
     }
 
     private let heads = FaceFinder()
-    public func faces(of frame: SourceFrame, device: MTLDevice) throws -> [FacePlace] {
-        try heads.faces(of: frame) {
-            let (w, h) = Self.size(frame), (pixels, small) = try tools(device).upright(frame, w, h)
-            return (pixels, Self.look(small))
+    public func faces(of frame: SourceFrame, film: FilmPictures?, quick: Bool, device: MTLDevice) throws -> (list: [FacePlace], isSure: Bool) {
+        try heads.faces(of: frame, film: film, quick: quick) { [self] f in
+            let (w, h) = Self.size(f), (pixels, small) = try tools(device).upright(f, w, h)
+            return (pixels, Self.small(small))
         }
     }
 
@@ -289,12 +289,27 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
         return (main, labels.map { $0 > 0 && main.contains($0) })
     }
 
+    private static func bytes(_ t: MTLTexture) -> [UInt8] {
+        var all = [UInt8](repeating: 0, count: t.width * t.height * 4)
+        t.getBytes(&all, bytesPerRow: t.width * 4, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0)
+        return all
+    }
+
+    private static func small(_ t: MTLTexture) -> SmallPicture {
+        var all = bytes(t), gray = [UInt8](repeating: 0, count: t.width * t.height)
+        let points = look(t, all), size = (h: vImagePixelCount(t.height), w: vImagePixelCount(t.width))
+        all.withUnsafeMutableBytes { a in gray.withUnsafeMutableBytes { g in
+            var from = vImage_Buffer(data: a.baseAddress, height: size.h, width: size.w, rowBytes: t.width * 4), to = vImage_Buffer(data: g.baseAddress, height: size.h, width: size.w, rowBytes: t.width)
+            _ = vImageMatrixMultiply_ARGB8888ToPlanar8(&from, &to, [54, 183, 19, 0], 256, nil, 0, vImage_Flags(kvImageNoFlags))
+        } }
+        return SmallPicture(width: t.width, height: t.height, gray: gray, points: points)
+    }
+
     /// The colors of a frame in a few hundred places, to tell shots apart. Averages: of single pixels hardly one stays the same when a camera
     /// shakes in front of leaves or windows, and that is no other shot.
-    private static func look(_ t: MTLTexture) -> [UInt8] {
-        let w = t.width, h = t.height
-        var all = [UInt8](repeating: 0, count: w * h * 4), sums = [Int](repeating: 0, count: 32 * 18 * 3), counts = [Int](repeating: 0, count: 32 * 18)
-        t.getBytes(&all, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+    private static func look(_ t: MTLTexture, _ all: [UInt8]? = nil) -> [UInt8] {
+        let w = t.width, h = t.height, all = all ?? bytes(t)
+        var sums = [Int](repeating: 0, count: 32 * 18 * 3), counts = [Int](repeating: 0, count: 32 * 18)
         for y in 0..<h { for x in 0..<w {
             let c = y * 18 / h * 32 + x * 32 / w, i = (y * w + x) * 4
             for k in 0..<3 { sums[c * 3 + k] += Int(all[i + k]) }
