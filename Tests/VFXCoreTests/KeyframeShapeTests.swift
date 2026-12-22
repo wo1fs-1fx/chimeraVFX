@@ -184,6 +184,12 @@ private func gap(_ a: Prop, _ b: Prop, path: Bool = false, from: Double = 0, to:
             #expect(abs(o.keyed(at: t, path: false).outline.points[0].p.x - (100 + up * 200)) < 1e-6)
         }
         #expect(o.speed(at: 1, path: false)[0] > 0.9)
+        // Two that are the same are a step, too, in the shape of the curve that waits there. What has no in between jumps.
+        o.keys[1].v = box(0)
+        if let e = Easing.named("overshoot") { o.setCurve(0, e, path: false) }
+        if let c = o.component(0, 0, path: false) { #expect(c.v0 == 0 && c.v1 == 1 && c.value(at: 0.8) > 1) } else { Issue.record("no curve") }
+        o.keys[1].v = .outline(Outline([PathPoint(.zero), PathPoint(Vec2(9, 9))]))
+        #expect(o.component(0, 0, path: false)?.value(at: 0.9) == 0)
         // What only switches is a step.
         let s = Prop(false, keys: [Keyframe(0, false), Keyframe(1, true)])
         #expect(s.component(0, 0, path: false)?.value(at: 0.9) == 0 && s.component(0, 0, path: false)?.value(at: 1) == 1)

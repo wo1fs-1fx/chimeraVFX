@@ -87,8 +87,9 @@ public extension Prop {
             return SegmentCurve(t0: c.t0, t1: c.t1, v0: a.number, v1: keys[i + 1].v.number, h0: c.h0, h1: c.h1, function: nil, hold: true)
         }
         if !path, a.components == nil {
-            let up = Double(i)
-            return SegmentCurve(t0: c.t0, t1: c.t1, v0: c.v0 + up, v1: c.v1 + up, h0: (c.h0.t, c.h0.v + up), h1: (c.h1.t, c.h1.v + up), function: c.function, hold: c.hold)
+            // Between two that are the same nothing moves. The step says how it would.
+            let up = Double(i), h = handles(of: i, path: false) ?? CubicEase(0, 0, 1, 1)
+            return SegmentCurve(t0: c.t0, t1: c.t1, v0: up, v1: up + 1, h0: (c.h0.t, up + h.y1), h1: (c.h1.t, up + h.y2), function: c.function, hold: c.hold || !a.blends(with: keys[i + 1].v))
         }
         guard path else { return c }
         let p = MotionPath(keys[i], keys[i + 1])
