@@ -8,7 +8,7 @@ struct TopLeft: View {
     var body: some View {
         HStack(spacing: 4) {
             // (The toolbar complains about items without a size.)
-            Color.clear.frame(width: 1, height: 24).accessibilityHidden(true)
+            Color.clear.frame(width: 1, height: 24)
             if model.project != nil {
                 IconButton("square.grid.2x2", "All projects (⌘O)") { model.close() }
                 IconButton("sidebar.left", "Library (⌥⌘1)", on: model.panels.showLibrary) { model.panels.showLibrary.toggle() }
@@ -24,7 +24,7 @@ struct TopLeft: View {
     }
 
     private func tip(_ word: String, _ key: String, _ s: AppModel.Step?) -> String {
-        let what = s.map { "\(word) \($0.name)" + ($0.who.map { " by \($0)" } ?? "") + " (\(key))" } ?? "\(word) (\(key))"
+        let what = s.map { "\(word) \($0.name.gist.typeset)" + ($0.who.map { " by \($0)" } ?? "") + " (\(key))" } ?? "\(word) (\(key))"
         return word == "Undo" ? "\(what)\nHold for the history" : what
     }
 }
@@ -110,7 +110,7 @@ struct TopTitle: View {
                 FormatNote(comp: model.comp) { model.clearSelection(); model.panels.showInspector = true }.padding(.leading, 9)
             }
             .lineLimit(1).padding(.horizontal, 8).rests(model.panels.dimmed)
-        } else { Color.clear.frame(width: 1, height: 24).accessibilityHidden(true) }
+        } else { Color.clear.frame(width: 1, height: 24) }
     }
 }
 
@@ -190,7 +190,7 @@ struct TopRight: View {
     var body: some View {
         let panels = model.panels, dim = panels.dimmed
         HStack(spacing: 8) {
-            Color.clear.frame(width: 1, height: 24).accessibilityHidden(true)
+            Color.clear.frame(width: 1, height: 24)
             if model.project != nil {
                 // (The tour points at it.)
                 AgentPill(model: model).rests(dim && !(panels.over == .tour && model.tour.stop.area == "agents"))
@@ -217,7 +217,7 @@ private struct AgentPill: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain).onHover { over = $0 }.background(Anchor("agents"))
-        .help(a.failure ?? (a.port == nil ? "Agents are switched off" : "What AI agents are doing, and how to connect one"))
+        .help(a.failure ?? (a.port == nil ? "Agents are switched off" : "What AI agents are doing, and how to connect one")).accessibilityValue(a.port == nil ? "Off" : "On")
     }
 }
 
@@ -239,7 +239,7 @@ private struct ExportButton: View {
                     .background(RoundedRectangle(cornerRadius: 7).fill((over ? Theme.hover : Theme.raised).ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.accent.faded(0.45).ui, lineWidth: 1))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).onHover { over = $0 }.help("Exporting “\(j.name)”")
+                .buttonStyle(.plain).onHover { over = $0 }.help("Exporting “\(j.name)”").accessibilityLabel("Exporting “\(j.name)”, \(Int(j.progress * 100)) percent")
             } else {
                 TextButton("Export", symbol: "square.and.arrow.up", style: .accent, height: 24) { model.panels.showExport = true }.disabled(model.comp.clips.isEmpty)
                     .help(model.comp.clips.isEmpty ? "There is nothing on the timeline yet" : "Make a video of it (⌘E)")
