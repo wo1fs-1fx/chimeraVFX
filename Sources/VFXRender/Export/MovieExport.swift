@@ -82,8 +82,9 @@ enum MovieExport {
             var c: [String: Any] = [
                 AVVideoAverageBitRateKey: p.bitRate,
                 // Only a hint. With a quarter of the real rate the encoder spends more on the first frame, which it otherwise makes
-                // worse than the rest (41 dB instead of 61, plain colors off by 3). The file gets no larger.
-                AVVideoExpectedSourceFrameRateKey: max(1, (p.rate.value / 4).rounded()),
+                // worse than the rest (41 dB instead of 61, plain colors off by 3). The file gets no larger, or hardly: where each
+                // byte counts it is told the truth.
+                AVVideoExpectedSourceFrameRateKey: max(1, (p.rate.value / (p.room == nil ? 4 : 1)).rounded()),
                 AVVideoMaxKeyFrameIntervalKey: max(1, Int((2 * p.rate.value).rounded())),
                 AVVideoMaxKeyFrameIntervalDurationKey: 2,
                 // The best picture for the size, however long it takes. (See `expectsMediaDataInRealTime`.)
