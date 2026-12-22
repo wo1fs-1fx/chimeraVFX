@@ -26,6 +26,8 @@ final class CommandList {
         var aside = false
         /// How far down it stands among its kind. In menus and in the library the usual things come first, so a shorter name says nothing there.
         var place: Double?
+        /// The menu inside a menu that it is in.
+        var menu = ""
         /// What else it is called, and more words to find it by.
         var names = "", tags = ""
         let run: @MainActor () -> Void
@@ -56,7 +58,7 @@ final class CommandList {
         let own = commands() + clips() + projects()
         let lib = model?.project == nil ? (entries: [], texts: []) : things()
         entries = own + lib.entries
-        texts = own.map { Matcher.Text($0.title, "\($0.tags) \($0.detail)", names: $0.names) } + lib.texts
+        texts = own.map { Matcher.Text($0.title, "\($0.tags) \($0.detail)", names: $0.names, menu: $0.menu) } + lib.texts
         query = ""
         search()
     }
@@ -83,8 +85,10 @@ final class CommandList {
                        "Edit": none ? "Select a clip first" : "Not possible with this clip", "Undo": "Nothing to undo", "Redo": "Nothing to redo", "Paste Effects": "Copy a clip first", "Paste Effects and Motion": "Copy a clip first",
                        "Open Nested Clip": "Select a nested clip first", "Leave Nested Clip": "This isn’t a nested clip", "Recent Exports": "Nothing was exported yet",
                        "Transform": none ? "Select a clip first" : "Put the playhead on the clip first", "Link Clips": "Select several clips first", "Unlink Clips": none ? "Select a clip first" : "This clip isn’t linked",
-                       "Sound": "No sound on the timeline yet", "End with the Picture": "No sound goes on after the last picture", "Detach Audio": "Select a video first", "Find Beats": "No sound on the timeline yet", "Find Scene Cuts": "Select a video first", "Close Gaps": "There are no gaps here", "Range Around Selected Clips": "Select a clip first",
-                       "Remove All Markers": "There are no markers", "Remove All Beats": "There are no beats", "Clear Range": "There is no range", "Select Everything After Playhead": "Nothing comes after the playhead",
+                       "Sound": "No sound on the timeline yet", "End with the Picture": "No sound goes on after the last picture", "Detach Audio": "Select a video first",
+                       "Find Beats": "No sound on the timeline yet", "Find Scene Cuts": "Select a video first", "Close Gaps": "There are no gaps here", "Range Around Selected Clips": "Select a clip first",
+                       "Remove All Markers": "There are no markers", "Next Marker": "There are no markers", "Previous Marker": "There are no markers", "Remove All Beats": "There are no beats",
+                       "Clear Range": "There is no range", "Delete Range": "There is no range", "Stagger": "Select several clips first", "Select Everything After Playhead": "Nothing comes after the playhead",
                        "Save Picture…": "Nothing on the timeline yet", "Copy Picture": "Nothing on the timeline yet", "Export…": "Nothing on the timeline yet"]
         let values: Set<String> = ["Blend Mode", "Label Color", "Playback Quality", "Curve"]
         let skip: Set<String> = ["Effects", "Title", "Generator", "Transition", "Services", "Bring In", "Send Out"]
@@ -103,7 +107,7 @@ final class CommandList {
                 guard name != "Command Palette…", name != "Cross Dissolve", !said.contains(name) else { continue }
                 let item = i
                 out.append(Entry(id: "menu:" + (path + [name]).joined(separator: "/"), title: mine?.words ?? name, detail: path.joined(separator: " ▸ "), kind: "", symbol: element?.symbol ?? CommandList.symbols[path[0]] ?? "command",
-                                 keys: Keycaps.of(i), on: mine?.isOn ?? false, needs: needs, aside: mine == nil || values.contains(path[path.count - 1]), place: 0, names: CommandWords.of([name] + path), tags: (element?.tags ?? []).joined(separator: " ")) { [weak self] in
+                                 keys: Keycaps.of(i), on: mine?.isOn ?? false, needs: needs, aside: mine == nil || values.contains(path[path.count - 1]), place: 0, menu: path.count > 1 ? path[path.count - 1] : "", names: CommandWords.of([name] + path), tags: (element?.tags ?? []).joined(separator: " ")) { [weak self] in
                     if let needs { self?.model?.say(needs + ".") } else if let mine { mine.fire() } else { NSApp.sendAction(a, to: item.target, from: item) }
                 })
             }
@@ -229,9 +233,9 @@ final class CommandList {
             let e = entries[i]
             if let place = e.place { s += Double(texts[i].title.count) * Matcher.length - place }
             if e.aside { s -= 5 } else if e.kind.isEmpty { s += 6 }
-            if texts[i].isAll(whole) { s += e.aside ? 4 : (e.kind.isEmpty ? 10 : 8) }
-            // What can't be done now comes after what can, unless that only fits by a word on the side.
-            if e.needs != nil { s -= 40 }
+            // What can't be done now comes after what can, unless that only fits by a word on the side. But whoever types just its name should
+            // read what it needs, and not get another command with Return.
+            if texts[i].isAll(whole) { s += e.aside ? 4 : (e.kind.isEmpty ? 10 : 8) } else if e.needs != nil { s -= 40 }
             // With something selected, what changes it is likelier than what adds something new. (Not by the name of a look: "After the Rain" isn't rain.)
             if (chosen ? ["Effect", "Stack", "Motion"] : ["Title", "Generator"]).contains(e.kind) { s += 4 }
             found.append((s, i))
@@ -303,13 +307,13 @@ enum Matcher {
         /// Other names for it.
         let names: [UInt8]
         let more: [UInt8]
-        /// The name of what it belongs to.
-        let group: [UInt8]
+        /// The name of what it belongs to, and that of its menu.
+        let group: [UInt8], menu: [UInt8]
         /// Which letters occur at all: rules most names out at once.
         let letters: UInt64
-        init(_ t: String, _ m: String, names n: String = "", group g: String = "") {
-            title = Matcher.bytes(t); names = n.isEmpty ? [] : Matcher.bytes(n); more = Matcher.bytes(m); group = g.isEmpty ? [] : Matcher.bytes(g)
-            letters = Matcher.mask(title) | Matcher.mask(names) | Matcher.mask(more)
+        init(_ t: String, _ m: String, names n: String = "", group g: String = "", menu u: String = "") {
+            title = Matcher.bytes(t); names = n.isEmpty ? [] : Matcher.bytes(n); more = Matcher.bytes(m); group = g.isEmpty ? [] : Matcher.bytes(g); menu = u.isEmpty ? [] : Matcher.bytes(u)
+            letters = Matcher.mask(title) | Matcher.mask(names) | Matcher.mask(more) | Matcher.mask(menu)
         }
         /// It is called just that, but for the “…” of a command.
         func isAll(_ q: [UInt8]) -> Bool { title.starts(with: q) && (title.count == q.count || title.count == q.count + 3 && title[q.count] == Matcher.sign) }
@@ -355,8 +359,9 @@ enum Matcher {
         var best = fit(q, t.title, loose: loose, isName: true)?.score
         // (What also belongs to a group called like that is the most typical: Film Grain is one of Retro & Film.)
         if let best, best > 60 { return best + (fit(q, t.group, loose: false) == nil ? 0 : 3) }
-        // (The first of them is worth 109, like a name that begins with the word, and each further one 6 less.)
-        if let f = fit(q, t.names, loose: false) { best = max(best ?? 0, f.whole ? 2 * f.score - 109 : f.score * 0.45) }
+        // (The first of them is worth 109, like a name that begins with the word, and each further one 6 less. "Stagger" is as good a name for
+        // all that is in the menu Stagger, in its order.)
+        for t in [t.menu, t.names] { if let f = fit(q, t, loose: false) { best = max(best ?? 0, f.whole ? 2 * f.score - 109 : f.score * 0.45) } }
         if let f = fit(q, t.more, loose: false) { best = max(best ?? 0, (f.score + (f.whole ? 18 : 0)) * 0.45) }
         return best
     }
@@ -628,6 +633,10 @@ private struct PaletteList: View {
 /// A shortcut, drawn as the keys to press.
 @MainActor enum Keycaps {
     static let font = Theme.font(10.5, 560)
+    /// What the signs are called, by VoiceOver and by who types them.
+    static let called = ["⌘": "command cmd", "⇧": "shift", "⌥": "option alt", "⌃": "control ctrl", "⌫": "delete backspace", "↩": "return enter", "⇥": "tab",
+                         "esc": "escape esc", "←": "left arrow", "→": "right arrow", "↑": "up arrow", "↓": "down arrow"]
+    static func spoken(_ k: String) -> String { called[k]?.components(separatedBy: " ").first ?? k }
 
     /// How wide the cap of a key is that takes `words` to write.
     static func width(_ words: CGFloat) -> CGFloat { max(19, (words + 11).rounded(.up)) }
