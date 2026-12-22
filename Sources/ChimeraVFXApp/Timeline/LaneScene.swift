@@ -151,7 +151,8 @@ final class LaneScene {
     var held: [ID: Place] = [:]
     private struct Glide { let time: Double; let y: CGFloat; let height: CGFloat; let began: Double }
     private var glides: [ID: Glide] = [:]
-    static let pace = 0.18
+    /// Seconds on the way to another place: next to none for people who have asked the system for less movement.
+    static var pace: Double { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.001 : 0.18 }
 
     private static func eased(_ since: Double) -> CGFloat {
         let u = ((CACurrentMediaTime() - since) / pace).clamped(0, 1), v = 1 - u
@@ -208,7 +209,7 @@ final class LaneScene {
         for (id, p) in from { if let b = blocks[id] { glides[id] = glide(b.clip, from: p) } }
     }
 
-    /// Seconds of a transition for which its clips have no source left: their last picture stands still there.
+    /// Seconds of a transition for which its clips have no source left: they slow down there.
     func missing(_ w: TransitionWindow) -> Double {
         guard let p = project, let a = blocks[w.from ?? ""]?.clip, let b = blocks[w.to ?? ""]?.clip else { return 0 }
         return max(0, w.end - a.end - Timeline.handles(a, in: p).after) + max(0, b.start - w.start - Timeline.handles(b, in: p).before)

@@ -53,7 +53,7 @@ enum TransitionsY2K {
             move, TransitionKit.center(),
         ],
         presets: [EffectPreset("Silver Disco", ["color": "#D6E2F5", "sparkles": 230, "points": 8, "turn": 120]), EffectPreset("Bubblegum", ["color": "#FF5DB1", "border": 120]), EffectPreset("Plain Star", ["border": 0, "sparkles": 0]), EffectPreset("Closing Star", ["move": "close", "turn": 144])],
-        shader: bordered + """
+        length: 1, shader: bordered + """
         static float notched(P p) { return mix(0.48, 0.72, clamp((float(p.points) - 5.0) / 6.0, 0.0, 1.0)); }
         static float depth(FX fx, P p, float2 pos, float e, float full) {
           float size = mix(-p.border / fx.size.y - 0.003, full, pow(e, 1.5)), s = max(size, 1e-3), sector = TAU / float(p.points);
@@ -92,7 +92,7 @@ enum TransitionsY2K {
             move, TransitionKit.center(),
         ],
         presets: [EffectPreset("Wedding", ["color": "#FFD9E4", "border": 34, "glow": 100, "beat": 40]), EffectPreset("Neon", ["color": "#FF2BD0", "border": 14, "glow": 200, "hearts": 0]), EffectPreset("Red Velvet", ["color": "#C20E2C", "border": 110, "hearts": 40]), EffectPreset("The End", ["move": "close"])],
-        shader: bordered + """
+        length: 1, shader: bordered + """
         static float depth(FX fx, P p, float2 pos, float e, float full) {
           float2 x = (e - float2(0.30, 0.42)) / 0.042, y = (e - float2(0.64, 0.76)) / 0.042; float beat = dot(exp(-x * x), float2(1.0, 0.7)) + dot(exp(-y * y), float2(0.8, 0.5));
           float size = mix(-p.border / fx.size.y - 0.003, full, pow(e, 1.4)) * (1.0 + 0.16 * p.beat * beat), s = max(size, 1e-3); float2 q = pos / fx.size.y - p.center * float2(fx.aspect, 1.0);
@@ -136,7 +136,7 @@ enum TransitionsY2K {
             TransitionKit.motionBlur(30),
         ],
         presets: [EffectPreset("Gold", ["color": "#FFC445", "angle": -20]), EffectPreset("Blue Metal", ["color": "#5F92E8", "shape": "three", "width": 260]), EffectPreset("Razor", ["shape": "blade", "width": 90, "flare": 170, "angle": 30]), EffectPreset("Falling Bar", ["angle": 90, "shape": "tube", "width": 160])],
-        shader: kit + """
+        length: 0.9, shader: kit + """
         // The metal at x, -1 to 1 across the bar: which way it faces there (-1 to 1), and how deep it lies in a groove (w: 0 in the open, 1 in the gap).
         static float2 profile(int shape, float x) {
           float a = abs(x), v = x, gap = smoothstep(0.93, 1.0, a);
@@ -180,7 +180,7 @@ enum TransitionsY2K {
             .seed(),
         ],
         presets: [EffectPreset("Soap", ["color": "#FFFFFF", "film": 160, "gloss": 80]), EffectPreset("Candy", ["color": "#FF8AD0", "size": 240, "from": "random"]), EffectPreset("Fizz", ["size": 120, "color": "#FFE39A", "film": 20]), EffectPreset("Giant Drops", ["size": 680, "lens": 140, "from": "middle"])],
-        shader: kit + """
+        length: 1.2, shader: kit + """
         struct Bubble { float2 at; float r, z, born, pop; };
         // Bubbles sit on a shaken honeycomb, close enough to cover everything when all are there. Small ones float on top.
         static Bubble bubble(FX fx, P p, float2 id, float gap, float t) {
@@ -231,7 +231,7 @@ enum TransitionsY2K {
             TransitionKit.motionBlur(45), TransitionKit.center("Where it comes from, or goes to"),
         ],
         presets: [EffectPreset("Slow Computer", ["steps": 9, "turns": 1, "border": 0]), EffectPreset("Newspaper", ["turns": 4, "border": 0, "shadow": 100]), EffectPreset("Photo Print", ["turns": 0.5, "border": 40]), EffectPreset("Throw It Away", ["move": "out", "turns": -1.5, "center": .point(Vec2(84, 80))])],
-        shader: kit + """
+        length: 0.9, shader: kit + """
         // It whirls while it is small and has nearly straightened up when it lands.
         static float whirl(P p, float s) { return p.turns * TAU * pow(max(1.0 - s, 0.0), 1.6); }
         // The picture as a card: s from 0, gone, to 1, fills the frame.
@@ -273,7 +273,7 @@ enum TransitionsY2K {
         ],
         presets: [EffectPreset("Office Computer", ["look": "classic", "color": "#0B2A83"]), EffectPreset("Pink Dream", ["look": "classic", "color": "#FF5FC4", "title": "a e s t h e t i c", "size": 46]), EffectPreset("Lime", ["color": "#58B51F"]), EffectPreset("Night Mode", ["look": "flat", "color": "#23262F", "pointer": false])],
         assets: [.lines { p, _ in [.init(p.text("title"), at: Vec2(0, 50), anchor: Vec2(0, 0.5), size: 27, weight: 650)] }],
-        shader: kit + """
+        length: 0.9, shader: kit + """
         // A box from its middle and half its size.
         static float box(float2 pos, float4 b) { return sdBox(pos - b.xy, b.zw, 0.0); }
         // One of three signs, about 1 large: 0 line, 1 frame, 2 cross.
@@ -339,7 +339,7 @@ enum TransitionsY2K {
             .seed(),
         ],
         presets: [EffectPreset("Slide Show", ["flash": 0, "slide": 0, "size": 10]), EffectPreset("Green Rain", ["way": "upright", "length": 16, "sweep": 65, "color": "#38FF6A", "flash": 160, "size": 14, "slide": 40]), EffectPreset("Wide Bars", ["size": 90, "slide": 120, "flash": 30]), EffectPreset("Comb", ["way": "upright", "size": 40, "slide": 100, "sweep": 50, "flash": 0])],
-        shader: kit + """
+        length: 0.8, shader: kit + """
         float4 effect(FX fx, P p) {
           bool level = p.way == 0; float2 s = level ? fx.size : fx.size.yx, q = level ? fx.pos : fx.pos.yx; float wide = max(1.0, p.size), bar = floor(q.y / wide), h = hash12(float2(bar, float(p.seed) * 1.7)), len = p.length < 0.995 ? max(p.length * s.x, 4.0) : 1e6;
           // q.x runs along the bars. Pieces start anywhere on their line.
