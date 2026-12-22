@@ -266,13 +266,13 @@ import VFXCore
         let b = try bench()
         #expect(b.ok(["op": "delete_clips", "clip": "c2, c3", "ripple": false]).message.contains("nothing there now"))
         // One gap where two clips were, and "last" is a clip somebody made.
-        #expect(try b.comp.clips.filter(Edits.isGap).map { [$0.start, $0.duration] } == [[2, 4]] && b.comp.duration == 10)
+        #expect(try b.comp.clips.filter(Timeline.isGap).map { [$0.start, $0.duration] } == [[2, 4]] && b.comp.duration == 10)
         #expect(b.ok(["op": "get_clip", "clip": "last"]).message.hasPrefix("c6"))
         b.ok(["op": "delete_clips", "clip": "c4", "ripple": false])
-        #expect(try b.comp.clips.filter(Edits.isGap).map(\.duration) == [6])
+        #expect(try b.comp.clips.filter(Timeline.isGap).map(\.duration) == [6])
         // At the end there is nothing to hold open.
         b.ok(["op": "delete_clips", "clip": "c5", "ripple": false])
-        #expect(try b.comp.clips.filter(Edits.isGap).isEmpty && b.comp.duration == 2)
+        #expect(try b.comp.clips.filter(Timeline.isGap).isEmpty && b.comp.duration == 2)
     }
 
     @Test func frontAndBack() throws {

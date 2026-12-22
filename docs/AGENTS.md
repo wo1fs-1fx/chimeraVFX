@@ -313,7 +313,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 
 | command | arguments | what it does |
 |---|---|---|
-| `import_media` | `files`, `describe?` | Brings videos, pictures, sound files or whole folders into a project, and says what is in them |
+| `import_media` | `files`, `describe?`, `convert?` | Brings videos, pictures, sound files or whole folders into a project, and says what is in them |
 | `list_media` | `query?` | The media of a project with sizes, lengths and what they show |
 | `look_at_media` | `media`, `time?`, `count?` | A picture of a media file: frames from all of a video side by side, or one moment. Look before you cut |
 | `analyze_media` | `media`, `find?`, `language?`, `markers?`, `bpm?` | Finds the beats and loud parts of music; the shots of a video, what they show and its best moments; pauses, speech and what is said |

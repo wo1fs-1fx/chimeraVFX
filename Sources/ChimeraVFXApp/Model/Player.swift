@@ -131,6 +131,7 @@ final class Player {
         let c = comp, to = c.snapToFrame(t.clamped(0, max(c.duration, Player.farthest)))
         scrubbing = s
         peeking = nil
+        model?.timeline.skim = nil
         lookBack()
         media.scrubbing = s
         time = to
@@ -150,14 +151,23 @@ final class Player {
         hear()
     }
 
-    /// The next or previous cut, marker or keyframe-free edit point.
+    /// The next or previous cut: of the main lane and of the lanes with something selected, or of all when nothing is on the main lane.
     func jump(_ direction: Int) {
-        let c = comp, e = c.frame * 0.5
-        let all = Set(c.clips.flatMap { [$0.start, $0.end] } + c.markers.map(\.t) + [0, c.duration]).sorted()
-        if let t = direction > 0 ? all.first(where: { $0 > time + e }) : all.last(where: { $0 < time - e }) { seek(t) }
+        let c = comp, on = Set(model?.clips.map(\.lane) ?? []).union([0]), some = c.clips.filter { on.contains($0.lane) }
+        go(direction, to: (some.contains { $0.lane == 0 } ? some : c.clips).flatMap { [$0.start, $0.end] } + [0, c.duration])
+    }
+    /// The next or previous marker or beat.
+    func jumpMarker(_ direction: Int) { go(direction, to: comp.markers.map(\.t)) }
+
+    private func go(_ direction: Int, to all: [Double]) {
+        let e = comp.frame * 0.5
+        if let t = direction > 0 ? all.filter({ $0 > time + e }).min() : all.filter({ $0 < time - e }).max() { seek(t) }
     }
 
     // MARK: Playing
+
+    /// When it was stopped. The key that does it goes on to the next keyframe as well: not for somebody who only presses it twice.
+    @ObservationIgnored private(set) var stopped = Date.distantPast
 
     func toggle() { if playing { pause() } else { play() } }
 
@@ -172,6 +182,8 @@ final class Player {
     func play(_ s: Double = 1) {
         guard let m = model, let (p, rev) = drawn(m), comp.duration > 0 else { return }
         let c = comp, r = range
+        // While the pointer looks through the clips, from there on.
+        if !playing, let t = m.timeline.skim { time = t; m.timeline.skim = nil }
         speed = s
         if s > 0, time >= r.upperBound - c.frame * 0.5 || time < r.lowerBound { time = r.lowerBound }
         if s < 0, time <= r.lowerBound + c.frame * 0.5 { time = r.upperBound }
@@ -192,6 +204,7 @@ final class Player {
     func pause() {
         guard playing else { return }
         playing = false
+        stopped = .now
         screen.stop()
         sound.stop()
         time = comp.snapToFrame(max(0, time))

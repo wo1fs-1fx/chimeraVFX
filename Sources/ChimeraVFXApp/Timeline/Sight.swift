@@ -8,7 +8,7 @@ struct Sight: Equatable {
     var rows = TimelineState.Rows.medium
     var opened: Set<ID> = [], shown: Set<String>?
     var selection: Set<ID> = [], lead: ID?
-    var transition: TransitionRef?, marker: ID?
+    var transition: TransitionRef?, marker: ID?, edge: ClipEdge?
     /// Properties whose curves are open.
     var curves: Set<PropRef> = []
 

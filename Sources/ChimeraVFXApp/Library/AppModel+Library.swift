@@ -38,9 +38,7 @@ extension AppModel {
                 n.lane = k.kind == .audio ? below : 0
                 n.start = next[n.lane] ?? now
                 // Right at the playhead, also in the middle of a clip: that one is cut in two, with what is linked to it and not locked.
-                if how == .insert, let c = p.comp(compID), let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start && $0.end > n.start }) {
-                    Timeline.blade(Timeline.linked([under.id], in: c).filter { i in c.clip(i).map { !isLocked($0) } ?? false }, at: n.start, comp: compID, in: &p)
-                }
+                if how == .insert { Timeline.part(n.lane, at: n.start, comp: compID, in: &p) }
                 // One that goes on after what is written over it is cut there first: then its other half has all it needs.
                 if how == .overwrite, let c = p.comp(compID), case let t = n.start + max(c.frame, c.snapToFrame(n.duration)),
                    let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start - e && $0.end > t + e }) { Timeline.blade(under.id, at: t, comp: compID, in: &p) }
@@ -79,7 +77,7 @@ extension AppModel {
         importFiles(rest) { [weak self] ids in self?.library?.show(files: ids) }
     }
 
-    func chooseFiles() { bring(Finder.choose("Choose videos, pictures, sound, or whole folders", "Import", AppModel.importable + [.folder], several: true)) }
+    func chooseFiles() { bring(Finder.choose("Choose videos, pictures, sound, or whole folders", "Import", AppModel.importable + [.folder] + Intake.captions, several: true)) }
 
     /// The person shows where a missing file is now. Others that are missing are looked for where they must be when it moved with them.
     func locate(_ id: ID) {
