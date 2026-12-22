@@ -294,6 +294,19 @@ private let library: Void = EffectLibrary.install()
     }
 
     /// Keyframes and expressions people made stay: an accent lies on top of them and takes itself off again.
+    /// A filled shape isn't there before its outline has drawn itself, whether it has one of its own or not. An open line stays as it is.
+    @Test func shapesFillUpLast() throws {
+        for (shape, line, fills) in [("star", 0.0, true), ("star", 12, true), ("arc", 24, false)] {
+            var c = Self.clip(.shape, plain: true)
+            c.props = ["shape": .init(.text(shape)), "fill": "#B48EF7", "strokeWidth": Prop(.number(line))]
+            let k = Self.comp(c), on = Self.apply(try #require(PresetRegistry.shared.motions.first { $0.id == "drawOn" }), c, k), off = Self.apply(try #require(PresetRegistry.shared.motions.first { $0.id == "drawOff" }), c, k)
+            func filled(_ x: Clip, _ t: Double) -> Double { x.prop("fill").keyed(at: t, path: false).color.a }
+            #expect(filled(on, 0.3) == (fills ? 0 : 1) && filled(on, 1.1) == 1, "\(shape) \(line)")
+            #expect(filled(off, 1) == 1 && filled(off, c.duration - 0.2) == (fills ? 0 : 1), "\(shape) \(line)")
+            #expect(on.prop("strokeWidth").keyed(at: 0.3, path: false).number > 0 && (line == 0 || on.props["strokeWidth"] == c.props["strokeWidth"]))
+        }
+    }
+
     @Test func keepsWhatIsThere() throws {
         var c = Self.clip(.image)
         var p = Prop(.point(Vec2(0, 0)), keys: [Keyframe(0.5, .point(Vec2(-300, 0))), Keyframe(1.6, .point(Vec2(100, 80))), Keyframe(3, .point(Vec2(400, -50)))])

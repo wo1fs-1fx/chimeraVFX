@@ -378,6 +378,12 @@ enum Structure {
         return b.id
     }
 
+    /// The blurred copies behind these clips. Without them they have nothing left to do.
+    static func backdrops(of ids: Set<ID>, _ c: Comp) -> [Clip] {
+        let fronts = c.clips.filter { ids.contains($0.id) && $0.link != nil && $0.kind.isVisual }
+        return fronts.isEmpty ? [] : c.clips.filter { b in !b.locked && b.muted && b.fit == .fill && fronts.contains { $0.link == b.link && $0.kind == b.kind && $0.media == b.media && $0.comp == b.comp && $0.lane > b.lane } }
+    }
+
     /// Where the eye goes first in some clips, by their media. One that can't be looked at isn't in it.
     static func focus(_ clips: [Clip], _ p: Project, _ tools: Tools) -> [ID: [Double]] {
         let until = Date().addingTimeInterval(10), id = p.id

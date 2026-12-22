@@ -26,20 +26,27 @@ struct StartView: View {
 /// Holds the start screen and takes files that are dropped on it. (SwiftUI's own way knows nothing of files that other programs promise.)
 final class StartBox: NSView {
     private let state: StartState
-    private let inside: NSView
+    private var inside: NSView?
 
     init(_ model: AppModel) {
         state = model.start
-        let host = NSHostingView(rootView: StartView(model: model).tint(Theme.accent.ui))
-        host.sizingOptions = []
-        inside = host
         super.init(frame: .zero)
-        addSubview(inside)
         registerForDraggedTypes(Dragged.files)
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
 
-    override func layout() { super.layout(); inside.frame = bounds }
+    /// What it shows is made when it shows for the first time. Usually the last project opens by itself, and it doesn't.
+    override func layout() {
+        super.layout()
+        if inside == nil, !isHidden, let model = state.model {
+            let host = NSHostingView(rootView: StartView(model: model).tint(Theme.accent.ui))
+            host.sizingOptions = []
+            addSubview(host)
+            inside = host
+        }
+        inside?.frame = bounds
+    }
+    override var isHidden: Bool { didSet { if !isHidden { needsLayout = true } } }
 
     override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation {
         switch Dragged.load(s) { case .files?, .promised?: state.hovering = true; default: state.hovering = false }
