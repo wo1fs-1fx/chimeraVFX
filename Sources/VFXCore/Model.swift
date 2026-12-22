@@ -621,6 +621,7 @@ extension Comp: Codable {
     /// Another frame rate. Clips go to the nearest of its frames, each end on its own, so that those that touched still do.
     public mutating func setRate(_ rate: Double) {
         fps = rate
+        (rangeIn, rangeOut, fixedDuration) = (rangeIn.map(snapToFrame), rangeOut.map(snapToFrame), fixedDuration.map(snapToFrame))
         settle(magnetic: magnetic, nil, [])
     }
 

@@ -428,6 +428,18 @@ import Testing
         #expect(seen(p).map(\.matte?.clip) == ["t1", "t1"] && p.comps[0].clip("t1")?.end == 3 && Invariants.faults(p) == [])
     }
 
+    /// The part that is marked for the export stays the same pictures when something before it is cut out.
+    @Test func theMarkedRangeGoesAlong() {
+        func range(_ a: Double?, _ b: Double?, cut: ClosedRange<Double>) -> [Double?] {
+            var p = project()
+            (p.comps[0].rangeIn, p.comps[0].rangeOut) = (a, b)
+            Timeline.cutOut(cut.lowerBound, cut.upperBound, comp: "main", in: &p)
+            return [p.comps[0].rangeIn, p.comps[0].rangeOut]
+        }
+        #expect(range(6, 10, cut: 1...3) == [4, 8] && range(6, 10, cut: 5...7) == [5, 8] && range(6, nil, cut: 1...3) == [4, nil])
+        #expect(range(2, 4, cut: 6...8) == [2, 4] && range(6, 7, cut: 5...8) == [nil, nil])
+    }
+
     /// Music that stays where a range is cut out isn't laid over by what comes after it.
     @Test func whatStaysKeepsItsPlace() {
         var p = project(magnetic: false)
@@ -580,9 +592,11 @@ import Testing
             var p = detached(magnetic: magnetic)
             // Two that are shorter than a frame will be.
             p.comps[0].clips += (0..<2).map { Clip(id: "s\($0)", kind: .solid, lane: 1, start: 9 + Double($0) / 30, duration: 1.0 / 30) }
+            (p.comps[0].rangeIn, p.comps[0].rangeOut, p.comps[0].fixedDuration) = (31.0 / 30, 121.0 / 30, 271.0 / 30)
             for fps in [29.97, 25, 12, 23.976] {
                 p.comps[0].setRate(fps)
                 let c = p.comps[0], row = Timeline.lane(0, of: c)
+                #expect([c.rangeIn, c.rangeOut, c.fixedDuration].allSatisfy { $0.map { $0 == c.snapToFrame($0) } ?? false })
                 #expect(Invariants.faults(p) == [] && c.fps == fps && c.magnetic == magnetic && c.clips.count == 7)
                 #expect(zip(row, row.dropFirst()).allSatisfy { abs($0.end - $1.start) < 1e-9 } && c.clip("a2")!.start == c.clip("c2")!.start && off(p) < 1e-6)
             }
