@@ -1,0 +1,122 @@
+import SwiftUI
+import VFXCore
+
+/// What clips have besides their settings: how they are fitted, whom they follow, how they mix with what is below, how fast they play.
+struct ExtraRow: View {
+    let desk: Desk
+    let columns: Columns
+    let what: PanelLine.Extra
+
+    var body: some View {
+        if let k = desk.clip { row(k, desk.others) }
+    }
+
+    private func edit(_ name: String, _ f: @escaping (inout Clip) -> Void) { desk.model.editClips(name, f) }
+    private func differ<V: Equatable>(_ k: Clip, _ others: [Clip], _ f: (Clip) -> V) -> Bool { let v = f(k); return others.contains { f($0) != v } }
+
+    @ViewBuilder private func row(_ k: Clip, _ others: [Clip]) -> some View {
+        switch what {
+        case .fit:
+            Row("Fit", columns, help: "How the picture fills the frame at 100 %", changed: k.fit != .fit, reset: { edit("Fit") { $0.fit = .fit } }) {
+                ChoiceField(options: ExtraRow.fits, value: differ(k, others, \.fit) ? "" : k.fit.rawValue, room: columns.wide, tryOut: { v in desk.tryOut(v.flatMap { FitMode(rawValue: $0) }.map { f in { $0.fit = f } }) }) { v in if let f = FitMode(rawValue: v) { edit("Fit") { $0.fit = f } } }
+            }
+        case .parent:
+            Row("Follows", columns, help: "Another clip (its parent) that this one moves, turns and scales with", changed: k.parent != nil, reset: { edit("Follow Nothing") { $0.parent = nil } }) {
+                let p = desk.model.comp.clip(k.parent)
+                MenuField(differ(k, others, \.parent) ? "–" : (k.parent == nil ? "Nothing" : (p?.title ?? "Missing")), symbol: p.map { Theme.symbol($0.kind) }) { parents(k, [k] + others) }
+            }
+        case .blend:
+            Row("Blend Mode", columns, help: "How it mixes with what is below it", changed: k.blend != .normal, reset: { edit("Normal Blend") { $0.blend = .normal } }) {
+                MenuField(differ(k, others, \.blend) ? "–" : k.blend.name, left: { desk.tryOut(nil) }) { blends(k.blend) }
+            }
+        case .matte:
+            Row("Matte", columns, help: "Another clip whose picture decides where this one shows. It is not shown itself", changed: k.matte != nil, reset: { edit("Remove Matte") { $0.matte = nil } }) {
+                let m = desk.model.comp.clip(k.matte?.clip)
+                MenuField(differ(k, others, \.matte?.clip) ? "–" : (k.matte == nil ? "None" : (m?.title ?? "Missing")), symbol: m.map { Theme.symbol($0.kind) }) { mattes(k, [k] + others) }
+            }
+        case .matteKind:
+            Row("Matte Uses", columns, help: "Alpha: this shows where the other one is solid. Luma: where it is bright") {
+                HStack(spacing: 5) {
+                    Segments(Binding<Matte.Kind> { k.matte?.kind ?? .alpha } set: { v in edit("Matte") { $0.matte?.kind = v } }, [(.alpha, "Alpha"), (.luma, "Luma")], height: 22)
+                    IconButton("circle.lefthalf.filled.inverse", "The other way around: show it where the matte is not", on: k.matte?.inverted ?? false, size: 22, glyph: 11) { let on = !(k.matte?.inverted ?? false); edit("Invert Matte") { $0.matte?.inverted = on } }
+                }
+            }
+        case .speed:
+            Row("Speed", columns, help: "200 % plays twice as fast. The clip gets shorter or longer to show the same part", changed: k.speed != 1, reset: { desk.model.setSpeed(1, during: "speed"); desk.model.endGesture() }) {
+                let set = { (v: Double, done: Bool) in desk.move("speed", done) { desk.model.setSpeed(v, during: $0) } }
+                HStack(spacing: Columns.gap) {
+                    // Half as fast and twice as fast are equally far from the middle.
+                    SlideBar(log2(max(0.01, k.speed)), in: -3...3, origin: 0, lit: k.speed != 1) { v, done in set(ExtraRow.speed(v), done) }.padding(.horizontal, -1)
+                    NumberField(k.speed * 100, range: 1...10000, step: 0.5, unit: "%", width: Columns.value, mixed: differ(k, others, \.speed)) { v, done in set(v / 100, done) }
+                }
+            }
+        case .stretch:
+            Row("Stretch To", columns, help: "Plays the same part of the source in another length") {
+                NumberField(k.duration, range: desk.model.comp.frame...86400, step: desk.model.comp.frame, width: Columns.value, mixed: differ(k, others, \.duration), words: Times.words(desk.model.comp.rate)) { v, done in desk.move("stretch", done) { desk.model.stretch(to: v, gesture: $0) } }
+            }
+        case .reverse:
+            Row("Reverse", columns, help: "Plays it backwards", changed: k.reversed, reset: { edit("Forwards") { $0.reversed = false } }) { Switch(k.reversed) { on in edit("Reverse") { $0.reversed = on } } }
+        case .pitch:
+            Row("Keep Pitch", columns, help: "Voices stay at their pitch when the speed changes", changed: !k.keepPitch, reset: { edit("Keep Pitch") { $0.keepPitch = true } }) { Switch(k.keepPitch) { on in edit("Keep Pitch") { $0.keepPitch = on } } }
+        case .remap:
+            let on = !(k.props["timeRemap"]?.keys.isEmpty ?? true)
+            Row("Time Remap", columns, help: "Speed ramps and freezes: keyframes say which second of the source shows", changed: on) {
+                HStack(spacing: 6) {
+                    if on { TextButton("Speed Curve", height: 21) { desk.model.timeline.opened.insert(k.id); desk.showCurves([PropRef(k.id, "timeRemap")]) } }
+                    Switch(on) { _ in desk.model.remapTime(k.id) }
+                }
+            }
+        case .shutter:
+            let s = desk.model.comp.shutter
+            Row("Shutter", columns, help: "How long the shutter is open, for all clips with motion blur in this composition. 180° looks like film", changed: s != 180, reset: { desk.model.editComp("Shutter Angle") { $0.shutter = 180 } }) {
+                let set = { (v: Double, done: Bool) in desk.move("shutter", done) { g in desk.model.editComp("Shutter Angle", gesture: g) { $0.shutter = v } } }
+                HStack(spacing: Columns.gap) {
+                    SlideBar(s, in: 0...720, origin: 180, lit: s != 180) { v, done in set(v.rounded(), done) }.padding(.horizontal, -1)
+                    NumberField(s, range: 0...720, step: 1, unit: "°", digits: 0, width: Columns.value, change: set)
+                }
+            }
+        }
+    }
+
+    static let fits: [ParamSpec.Option] = [.init("fit", "Fit"), .init("fill", "Fill"), .init("stretch", "Stretch"), .init("none", "1:1")]
+    /// The slider's place as a speed, in round percents.
+    static func speed(_ v: Double) -> Double { let p = pow(2, v) * 100; return (p < 100 ? p.rounded() : (p / 5).rounded() * 5) / 100 }
+
+    private func blends(_ now: VFXCore.BlendMode) -> [Menus.Item] {
+        // As painters know them: darker, lighter, more contrast, comparing, color, cutting out.
+        let first: Set<VFXCore.BlendMode> = [.darken, .lighten, .overlay, .difference, .hue, .stencil]
+        return VFXCore.BlendMode.allCases.flatMap { b -> [Menus.Item] in
+            var i = Menus.Item.act(b.name, on: b == now) { edit("\(b.name) Blend") { $0.blend = b } }
+            i.over = { desk.tryOut { $0.blend = b } }
+            return first.contains(b) ? [.line, i] : [i]
+        }
+    }
+
+    private func item(_ o: Clip, on: Bool, _ run: @escaping @MainActor () -> Void) -> Menus.Item { .act(o.title, on: on, image: Menus.symbol(Theme.symbol(o.kind)), run) }
+    /// Front to back, as the timeline shows them.
+    private var stack: [Clip] { desk.model.comp.clips.sorted { ($1.lane, $0.start) < ($0.lane, $1.start) } }
+
+    private func parents(_ k: Clip, _ mine: [Clip]) -> [Menus.Item] {
+        let c = desk.model.comp, ids = Set(mine.map(\.id))
+        // A clip can't follow one that follows it.
+        func loops(_ o: Clip) -> Bool { var x: Clip? = o, n = 0; while let y = x, n < 200 { if ids.contains(y.id) { return true }; x = c.clip(y.parent); n += 1 }; return false }
+        let list = stack.filter { $0.kind != .audio && !loops($0) }
+        return [.act("Nothing", on: k.parent == nil) { edit("Follow Nothing") { $0.parent = nil } }] + (list.isEmpty ? [] : [.line]) + list.map { o in item(o, on: o.id == k.parent) { edit("Follow \(o.title)") { $0.parent = o.id } } }
+    }
+
+    private func mattes(_ k: Clip, _ mine: [Clip]) -> [Menus.Item] {
+        let ids = Set(mine.map(\.id)), list = stack.filter { $0.kind.isVisual && $0.kind != .adjustment && !ids.contains($0.id) }
+        // The ones that play at the same time are the likely ones.
+        let near = list.filter { $0.start < k.end && $0.end > k.start }, far = list.filter { !($0.start < k.end && $0.end > k.start) }
+        func use(_ o: Clip) -> Menus.Item { item(o, on: o.id == k.matte?.clip) { edit("Matte") { $0.matte = Matte(clip: o.id, kind: $0.matte?.kind ?? .alpha, inverted: $0.matte?.inverted ?? false) } } }
+        var out: [Menus.Item] = [.act("None", on: k.matte == nil) { edit("Remove Matte") { $0.matte = nil } }]
+        if !near.isEmpty { out += [.line] + near.map(use) }
+        if !far.isEmpty { out += [.title("At Other Times")] + far.map(use) }
+        return out
+    }
+}
+
+extension Clip {
+    /// Its name, or what it is.
+    var title: String { name.isEmpty ? "\(Theme.word(kind)) \(id)" : name }
+}

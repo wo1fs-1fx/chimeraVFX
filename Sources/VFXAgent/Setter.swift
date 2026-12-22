@@ -7,17 +7,15 @@ struct Setter {
     let call: Call
     let comp: ID
 
-    /// Clips that lack something are skipped when others have it.
-    private struct Skipped { var list: [String: [ID]] = [:] }
-
     /// Applies settings to clips. Gives one line for each clip that changed.
-    func apply(_ settings: [(name: String, value: JSON)], to ids: [ID], in p: inout Project) throws -> [(clip: ID, changes: [String])] {
+    /// For new clips it is `lenient`: a property that doesn't exist is no reason to make nothing at all.
+    @discardableResult func apply(_ settings: [(name: String, value: JSON)], to ids: [ID], lenient: Bool = false, in p: inout Project) throws -> [(clip: ID, changes: [String])] {
         var out: [(ID, [String])] = [], failures: [(clip: ID, error: Error)] = []
         let list = Setter.ordered(settings)
         for id in ids {
             var changes: [String] = []
             for s in list {
-                do { if let t = try set(id, s.name, s.value, in: &p) { changes.append(t) } } catch {
+                do { if let t = try set(id, s.name, s.value, in: &p) { changes.append(t) } } catch let e as UnknownProperty where lenient { call.warn(e.short) } catch {
                     if ids.count == 1 { throw error }
                     failures.append((id, error))
                 }
@@ -206,8 +204,37 @@ struct Setter {
             guard k.spec("position") != nil, v.bool != false else { return nil }
             return try set(k.id, "position", "center", in: &p) ?? ""
         case "bold" where k.kind == .text: return try set(k.id, "weight", v, in: &p) ?? ""
+        case _ where Setter.effects[key] != nil && k.kind.isVisual && k.spec(key) == nil: return try effect(k, key, v, f, in: &p)
         default: return nil
         }
+    }
+
+    /// What people ask for like a property though an effect does it, and the setting that a bare number is for.
+    private static let effects: [String: (id: String, amount: String)] = [
+        "shadow": ("dropShadow", "opacity"), "dropshadow": ("dropShadow", "opacity"), "textshadow": ("dropShadow", "opacity"), "boxshadow": ("dropShadow", "opacity"), "glow": ("glow", "amount"), "blur": ("gaussianBlur", "radius"),
+        "vignette": ("vignette", "amount"), "grain": ("filmGrain", "amount"), "sharpen": ("sharpen", "amount"), "exposure": ("colorAdjust", "exposure"), "brightness": ("colorAdjust", "exposure"), "contrast": ("colorAdjust", "contrast"),
+        "saturation": ("colorAdjust", "saturation"), "temperature": ("colorAdjust", "temperature"), "highlights": ("colorAdjust", "highlights"), "shadows": ("colorAdjust", "shadows"), "vibrance": ("colorAdjust", "vibrance"),
+    ]
+
+    /// "shadow": true, "blur": 20, "saturation": -30: puts the effect on, or changes the one that is there.
+    private func effect(_ k: Clip, _ key: String, _ v: JSON, _ f: Finder, in p: inout Project) throws -> String? {
+        guard let e = Setter.effects[key], let d = EffectRegistry.shared[e.id] else { return nil }
+        let old = k.effects.last { $0.type == d.id }, number = Read.number(v)
+        if v == .bool(false) || ["none", "off", "no"].contains(v.text?.lowercased() ?? "") {
+            guard let old else { return "" }
+            Edits.change(k.id, comp, in: &p) { x in x.effects.removeAll { $0.id == old.id } }
+            return "without \(d.name)"
+        }
+        var settings = v.object ?? [:]
+        // "shadow": 1 only says that there should be one.
+        let plain = v == .bool(true) || v.text == "true" || (number?.value == 1 && number?.unit == "" && e.id != "colorAdjust")
+        if v.object == nil, !plain {
+            // Brightness is in stops there, but nobody means 20 stops.
+            if key == "brightness" || key == "exposure", let n = number, abs(n.value) > 3 { settings[e.amount] = .number(n.value / 50); call.warn("“\(key)” is in stops: \(n.value.short) was read as \((n.value / 50).short), where 1 is twice as bright.") }
+            else if number != nil { settings[e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
+        }
+        if let old { return try settings.sorted { $0.key < $1.key }.compactMap { try set(k.id, "\(old.id).\($0.key)", $0.value, in: &p) }.joined(separator: ", ") }
+        return "with the effect " + (try Effects.add(d.id, settings, preset: nil, to: k.id, comp, call, in: &p).text)
     }
 
     // MARK: Shared with other commands

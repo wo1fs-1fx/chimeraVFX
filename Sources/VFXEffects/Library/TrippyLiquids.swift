@@ -67,15 +67,16 @@ extension TrippyEffects {
         ],
         passes: [.blur(scale: 0.25) { _ in 12 }, .run("loose", scale: 0.25), .run("effect")], animated: true, margin: { min(1600, $0["amount"] * 0.011 * $0["length"] + $0["width"]) },
         shader: kit + """
-        // Drips hang from the lower edges of things: where the color below is another one.
+        // Drips hang from the lower edges of things: where the color below is another one, or nothing.
         float4 loose(FX fx, P p) {
-          float2 e = float2(0.0, 11.0 * fx.unit().y); int edges = fx.margin ? 0 : 1; float4 d = fx.prev(fx.uv - e, edges) - fx.prev(fx.uv + e, edges);
-          return float4(smoothstep(0.10, 0.42, length(d.rgb) + abs(d.a)), 0.0, 0.0, 1.0);
+          float2 e = float2(0.0, 11.0 * fx.unit().y); int edges = fx.margin ? 0 : 1; float4 above = fx.prev(fx.uv - e, edges), d = above - fx.prev(fx.uv + e, edges);
+          return float4(smoothstep(0.10, 0.42, (length(d.rgb) + max(d.a, 0.0)) * above.a), 0.0, 0.0, 1.0);
         }
-        // One drip: `middle` is its axis, `start` the edge it hangs from. Gives how far inside it a point is, and where on its round body.
-        static float3 drip(float2 at, float middle, float start, float reach, float radius) {
+        // One drip: `middle` is its axis, `start` the edge it hangs from, `flare` how wide it begins. Gives how far inside it a point is, and where on its
+        // round body.
+        static float3 drip(float2 at, float middle, float start, float reach, float radius, float flare) {
           float up = at.y - start, tip = reach - up, x = at.x - middle;
-          float w = radius * (tip < radius ? sqrt(max(1.0 - pow(1.0 - tip / radius, 2.0), 0.0)) : 1.0) * mix(0.68, 1.0, smoothstep(3.4, 1.0, tip / radius)) + radius * 1.1 * exp(-max(up, 0.0) * 1.6 / radius);
+          float w = radius * (tip < radius ? sqrt(max(1.0 - pow(1.0 - tip / radius, 2.0), 0.0)) : 1.0) * mix(0.68, 1.0, smoothstep(3.4, 1.0, tip / radius)) + radius * flare * exp(-max(up, 0.0) * 1.6 / radius);
           return float3(tip < 0.0 || up < 0.0 ? -radius : w - abs(x), x / max(w, 1.0), clamp(1.0 - tip / radius, 0.0, 1.0));
         }
         float4 effect(FX fx, P p) {
@@ -91,22 +92,31 @@ extension TrippyEffects {
               float2 h = hash22(id + float(k) * 17.0 + p.seed * 3.1); float life = h.x * 7.0 + t * (0.05 + 0.08 * h.y), age = fract(life);
               float4 r = float4(hash32(id + floor(life) * 31.0 + float(k) * 3.0), hash12(id * 1.7 + floor(life) * 5.0 + p.seed));
               float radius = p.width * (k == 0 ? 0.36 : 0.19) * (0.65 + 0.7 * r.y) * (1.0 - smoothstep(0.85, 1.0, age)), middle = (col + 0.25 + 0.5 * r.x - float(k) * 7.3) * wide;
-              if (r.w > p.drips || radius < 0.5 || abs(at.x - middle) > radius * 2.2) continue;
+              if (r.w > p.drips || radius < 0.5 || abs(at.x - middle) > radius * 2.8) continue;
               float start = 0.0, best = 0.12; const int n = 20;
               for (int m = 0; m < n; m++) {
                 float y = (id.y - shift_ + (float(m) + 0.5) / float(n)) * tall; if (y < 0.0 || y > fx.size.y) continue;
                 float e = fx.pass(1, float2(middle, y) / fx.size).x * (0.45 + 0.55 * hash12(float2(float(m), r.x * 91.0))); if (e > best) { best = e; start = y; }
               }
               if (start <= 0.0) continue;
+              float4 paint = fx.pass(0, float2(at.x, start) / fx.size); float flare = 1.1;
+              if (fx.margin) {
+                // On titles and cutouts it is solid, begins inside of them and fits the stroke it hangs from.
+                start -= 14.0 * fx.px; paint = fx.pass(0, float2(middle, start) / fx.size); if (paint.a < 0.25) continue;
+                float a = fx.pass(0, float2(middle - radius, start) / fx.size).a, b = fx.pass(0, float2(middle + radius, start) / fx.size).a;
+                middle += radius * 0.6 * (b - a); radius *= 0.55 + 0.45 * smoothstep(0.2, 0.8, max(a, b)); flare *= smoothstep(0.35, 0.8, fx.pass(0, float2(at.x, start) / fx.size).a);
+              }
               float reach = tall * p.amount * (0.15 + 0.95 * r.z * r.z) * (0.25 + 0.75 * smoothstep(0.0, 0.8, age)) + radius;
-              float3 d = drip(at, middle, start, reach, radius), below = drip(at - radius * float2(0.35, 0.55), middle, start, reach, radius);
+              float3 d = drip(at, middle, start, reach, radius, flare), below = drip(at - radius * float2(0.35, 0.55), middle, start, reach, radius, flare);
               if (d.x <= -0.5) shade = min(shade, 1.0 - 0.5 * smoothstep(-0.3, 0.6, below.x / radius));
               if (d.x <= -0.5 || start > top) continue;
               // The color comes from the edge. A rounded body lit from the upper left, with a bright streak and a spot of light at the tip.
               top = start; float body = smoothstep(0.0, radius * 2.5, at.y - start); float4 v = fx.src(float2(at.x, start) / fx.size, edges); float2 q = float2(d.y, d.z);
+              // Further down it has mixed to one color, like paint does.
+              v = mix(v, float4(plain(paint), 1.0), max(0.9 * smoothstep(0.0, radius * 1.2, at.y - start), fx.margin ? smoothstep(1.0, 0.8, v.a) : 0.0));
               float side = dot(q, float2(0.75, 0.65)), streak = exp(-pow((q.x + 0.40) * 5.0, 2.0)) * smoothstep(1.0, 0.3, q.y) + 0.8 * exp(-dot(q - float2(0.32, 0.55), q - float2(0.32, 0.55)) * 24.0);
               v.rgb = v.rgb * (1.0 + p.gloss * body * (0.15 - 0.65 * smoothstep(0.1, 1.1, side))) + p.gloss * body * streak * (0.16 * v.a + 0.35 * v.rgb);
-              c = mix(c * float4(float3(mix(1.0, shade, p.gloss)), 1.0), v, clamp(d.x + 0.5, 0.0, 1.0) * smoothstep(0.5, 3.0, radius / fx.px)); shade = 1.0;
+              c = mix(c * float4(float3(mix(1.0, shade, p.gloss)), 1.0), v, clamp(d.x + 0.5, 0.0, 1.0) * smoothstep(0.5, 3.0, radius / fx.px) * smoothstep(0.98, 0.9, age)); shade = 1.0;
             }
           }
           c.rgb *= mix(1.0, shade, p.gloss);
@@ -263,15 +273,16 @@ extension TrippyEffects {
           // Along the contour lines of a noise nothing piles up and nothing tears.
           float e = p.size * 0.06; float2 v = float2(current(fx, p, fx.pos + float2(0, e)) - current(fx, p, fx.pos - float2(0, e)), current(fx, p, fx.pos - float2(e, 0)) - current(fx, p, fx.pos + float2(e, 0))) * 7.0;
           v = v * (1.0 - p.wind * 0.6) + p.wind * float2(cos(p.drift), sin(p.drift));
-          // Taken a little softer every time, so that no smear keeps a hard front. What stands out from the picture is smear already; the
-          // picture itself only joins it where it is bright enough.
+          // Taken a little softer every time, so that no smear keeps a hard front; from other sides every time, so that no pattern builds up.
+          // What stands out from the picture is smear already; the picture itself only joins it where it is bright enough.
           float2 from = fx.uv - v * p.flow / fx.fps / fx.size, soft = 5.0 * p.haze * sqrt(60.0 / fx.fps) * fx.unit(); float4 s = float4(0.0); float thin = 0.15 * p.haze + 1e-3;
           for (int i = 0; i < 4; i++) {
-            float2 at = from + (float2(float(i % 2), float(i / 2)) * 2.0 - 1.0) * soft; float4 was = flip(hazy(fx, p, fx.before(at), at), dark), more = uncover(flip(fx.last(at), dark) - was, thin);
+            float2 at = from + turn(float2(float(i % 2), float(i / 2)) * 2.0 - 1.0, fx.frame * 2.4) * soft; float4 was = flip(hazy(fx, p, fx.before(at), at), dark), more = uncover(flip(fx.last(at), dark) - was, thin);
             s += 0.25 * max((was + more) * smoothstep(0.01, 0.05, max3(more.r, more.g, more.b)), was * join(p, was));
           }
-          s = premul(hueShift(plain(s), p.hue / fx.fps), s.a) * pow(0.2, 1.0 / max(p.length * fx.fps, 1.0));
-          return flip(now + cover(s - now, thin), dark);
+          // It fades to what is below, so that a white smear gets thin and never gray.
+          s = premul(hueShift(plain(s), p.hue / fx.fps), s.a);
+          return flip(now + cover((s - now) * pow(0.06, 1.0 / max(p.length * fx.fps, 1.0)), thin), dark);
         }
         """)
 }

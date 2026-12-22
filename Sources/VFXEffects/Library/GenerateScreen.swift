@@ -32,7 +32,7 @@ extension GenerateEffects {
           float2 q = fx.centered(); float t = fx.time * p.speed, unit = 1.0 / fx.size.y, since = fx.beat, nth;
           float3 sum = 0.0, a = toLinear(p.color1.rgb), b = toLinear(p.color2.rgb);
           // Without beat markers it goes on by itself, twice a second.
-          if (since > 4.0) { since = fmod(fx.time, 0.5); nth = floor(fx.time * 2.0 + 1e-4); } else nth = floor((fx.time - since) * 8.0 + 0.5);
+          if (since > 4.0) { since = fmod(fx.time, 0.5); nth = floor(fx.time * 2.0 + 1e-4); } else nth = fx.beats;
           float smoke = 0.5 + 0.55 * snoise(float3(q * 2.1 + float2(t * 0.10, 0.0), t * 0.13))
               + 0.34 * snoise(float3(q * 5.3 + float2(t * 0.16, 3.0), t * 0.2)) + 0.18 * snoise(float3(q * 12.0 + float2(t * 0.22, 9.0), t * 0.3));
           smoke = mix(1.0, max(smoke, 0.06) * 1.55, p.haze);
@@ -204,7 +204,8 @@ extension GenerateEffects {
         tags: ["percent", "loading", "bar", "circle", "chart", "infographic", "counter", "meter", "gauge", "statistics", "overlay"],
         params: [
             .percent("amount", "Amount", 72, 0...100, "How full it is"),
-            .number("fill", "Fills Up In", 1.2, 0...60, .seconds, "At the start of the clip; 0 is full at once", slider: 0...10),
+            .choice("over", "Fills Up", "start", [("start", "At the Start"), ("clip", "Over the Whole Clip")], "Over the whole clip shows how far the video is, at 100%"),
+            .number("fill", "Fills Up In", 1.2, 0...60, .seconds, "0 is full at once", slider: 0...10).when("over", "start"),
             .choice("shape", "Shape", "ring", [("ring", "Ring"), ("half", "Half Ring"), ("bar", "Bar")]),
             .percent("size", "Size", 50, 5...150),
             .percent("thickness", "Thickness", 20, 1...100, "100 turns the ring into a pie"),
@@ -221,14 +222,15 @@ extension GenerateEffects {
             EffectPreset("Thin White", ["thickness": 6, "color1": "#FFFFFF", "color2": "#FFFFFF", "glow": 0]),
             EffectPreset("Fuel Gauge", ["shape": "half", "parts": 24, "color1": "#38E07B", "color2": "#FFC93C", "thickness": 34, "size": 62]),
             EffectPreset("Loading Bar", ["shape": "bar", "size": 60, "thickness": 24, "color1": "#19D3C5", "color2": "#5BFF9B", "fill": 4, "amount": 100]),
+            EffectPreset("Video Progress", ["shape": "bar", "over": "clip", "amount": 100, "size": 150, "thickness": 6, "position": .point(Vec2(50, 95)), "number": false, "color1": "#FFFFFF", "color2": "#FFFFFF", "glow": 0]),
             EffectPreset("Retro Blocks", ["shape": "bar", "parts": 20, "size": 66, "thickness": 40, "color1": "#2F6BFF", "color2": "#2F6BFF",
                 "track": "#00000066", "glow": 0]),
             EffectPreset("Sunset Ring", ["color1": "#FFC24D", "color2": "#FF3D77", "thickness": 34, "glow": 90]),
         ],
         passes: glowPasses(),
-        assets: [.lines { p, clock in
+        assets: [.linesAt { p, clip in
             guard p.bool("number") else { return [] }
-            let t = p["fill"] > 0.01 ? min(clock / p["fill"], 1) : 1, now = p["amount"] * (1 - (1 - t) * (1 - t) * (1 - t))
+            let t = p["fill"] > 0.01 ? min(clip.time / p["fill"], 1) : 1, now = p["amount"] * (p.text("over") == "clip" ? clip.progress : 1 - (1 - t) * (1 - t) * (1 - t))
             let shape = p.text("shape"), size = p["size"], tall = size * (shape == "bar" ? 1.25 : (shape == "half" ? 2.5 : 2.3))
             // Above the bar, in the middle of the ring, or on the ground line of the half ring.
             let anchor = shape == "bar" ? 1.0 + 0.0126 * p["thickness"] * size / tall / 1.2 : (shape == "half" ? 0.90 : 0.492)
@@ -260,7 +262,7 @@ extension GenerateEffects {
           return float2(d, u);
         }
         static bool rounded(P p) { return p.shape == 2 || p.thickness < 0.7; }
-        static float full(FX fx, P p) { float t = p.fill > 0.01 ? 1.0 - min(fx.time / p.fill, 1.0) : 0.0; return p.amount * (1.0 - t * t * t); }
+        static float full(FX fx, P p) { if (p.over == 1) return p.amount * fx.progress; float t = p.fill > 0.01 ? 1.0 - min(fx.time / p.fill, 1.0) : 0.0; return p.amount * (1.0 - t * t * t); }
         // The block of a cut ring or bar that this pixel is in.
         static float2 block(FX fx, P p) {
           float n = float(p.parts), u = piece(fx, p, 0.0, 1.0, false).y, k = clamp(floor(u * n), 0.0, n - 1.0), gap = 0.16;

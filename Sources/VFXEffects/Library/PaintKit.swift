@@ -89,20 +89,24 @@ enum PaintKit {
       int n = clamp(int(ceil(reach / h)), 1, 24);
       h = reach / float(n);
       for (int side = 0; side < 2; side++) {
-        float2 x = fx.pos, d = flowAt(fx, field, x) * (side == 0 ? 1.0 : -1.0);
-        for (int i = 0; i < n; i++) {
-          float2 e = flowAt(fx, field, x + d * h * 0.5), was = d; float turned = dot(e, d) < 0.0 ? -1.0 : 1.0;
+        float2 x = fx.pos, d = flowAt(fx, field, x) * (side == 0 ? 1.0 : -1.0), id = 1e6, at = 0.0, uv = 0.0; float3 rnd = 0.0; bool found = false;
+        for (int i = 0; i <= n; i++) {
+          float2 was = d, e = i < n ? flowAt(fx, field, x + d * h * 0.5) : d; float turned = dot(e, d) < 0.0 ? -1.0 : 1.0;
           d = e * turned;
-          float2 mid = x + d * h * 0.5, id = floor(mid / cell + shift); float3 rnd = hash32(id + layer * 91.7 + 13.1);
-          float bend = i == 0 ? 0.0 : (was.x * d.y - was.y * d.x) / h;
+          // Both ways begin on the line across the flow, and a step ends on the line that halves the angle to the next one (if that looks into the
+          // same cell). So no seed slips through where the path bends, and none turns up twice.
+          float2 on = i == 0 ? was : was + d, mid = x + d * h * 0.5, next = floor(mid / cell + shift); bool same = i == 0 || i == n || all(next == id);
+          if (found && (!same || dot(at - x, on) < 0.0)) use.hit(at, uv, rnd);
+          if (i == n) break;
+          id = next; rnd = hash32(id + layer * 91.7 + 13.1); found = false;
+          if (use.wants(rnd)) {
+            // Seeds keep so far from the edges of their cell that a stroke is never looked for next door.
+            at = (id + 0.5 + (rnd.xy - 0.5) * (1.0 - 1.15 * width / cell) - shift) * cell; float2 to = mid - at;
+            float along = dot(to, d), bend = (was.x * d.y - was.y * d.x) / (i == 0 ? 0.5 * h : h), v = (dot(to, float2(-d.y, d.x)) - 0.5 * bend * (0.25 * h * h - along * along)) / r;
+            found = abs(v) <= 1.0 && abs(along) < h * 0.5 + r && (!same || dot(at - x, on) >= 0.0);
+            uv = float2((along - (float(i) + 0.5) * h) / reach, v) * turned;
+          }
           x += d * h;
-          if (!use.wants(rnd)) continue;
-          float2 at = (id + 0.5 + (rnd.xy - 0.5) * (1.0 - width / cell) - shift) * cell, to = mid - at;
-          float along = dot(to, d), v = (dot(to, float2(-d.y, d.x)) + 0.5 * bend * along * along) / r;
-          // A little more than half a step, so that none slips through where the path bends; it may turn up twice then, one step after the other.
-          if (along < (i == 0 ? -0.5 : -0.55) * h || along > h * 0.55 || abs(v) > 1.0) continue;
-          float u = ((float(i) + 0.5) * h - along) * (side == 0 ? 1.0 : -1.0);
-          use.hit(at, float2(u / reach, v) * turned, rnd);
         }
       }
     }

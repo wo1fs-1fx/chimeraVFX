@@ -92,13 +92,13 @@ struct FontList: View {
 struct FindField: View {
     let prompt: String
     @Binding var text: String
+    var symbol = "magnifyingglass"
     let move: (Int) -> Void
     let enter: () -> Void
-    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.text3.ui)
+            if !symbol.isEmpty { Image(systemName: symbol).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.text3.ui) }
             Finder(text: $text, prompt: prompt, move: move, enter: enter).frame(height: 16)
             if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.text3.ui) }.buttonStyle(.plain).accessibilityLabel("Clear") }
         }

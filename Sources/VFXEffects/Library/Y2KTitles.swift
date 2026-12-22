@@ -5,7 +5,7 @@ extension Y2KEffects {
     /// A cushion blown up inside the outline, like a balloon letter: a soap film's equation, solved first in wide steps, then in ever finer ones.
     /// Where a stroke is a straight strip, the result is exactly half a pipe. `cushion` is its height squared in reference pixels;
     /// red holds the coarse part and green the rest, so 16-bit numbers are exact enough for clean reflections.
-    static let inflatePasses: [Pass] = [.run("inflate", scale: 0.5, times: { _ in 70 }), .run("smoothed", scale: 0.5, times: { _ in 3 })]
+    static func inflatePasses(smooth: Int) -> [Pass] { [.run("inflate", scale: 0.5, times: { _ in 70 }), .run("smoothed", scale: 0.5, times: { _ in smooth })] }
     static let inflate = """
     float4 inflate(FX fx, P p) {
       float a = fx.iter == 0 ? fx.src().a : fx.prev().a; if (a < 0.004) return float4(0.0, 0.0, 0.0, a);
@@ -24,10 +24,10 @@ extension Y2KEffects {
       float h = (s.r + s.g) / 16.0, high = floor(h / 32.0) * 32.0; return float4(high, h - high, 0.0, s.a / 16.0);
     }
     static float cushion(FX fx, float2 uv) { float4 c = fx.pass(1, uv); return c.r + c.g; }
-    // How steep the cushion is, in pixels per pixel; endless at the outline, as on a real balloon.
-    static float2 steep(FX fx, float2 uv) {
-      float2 e = 2.0 * fx.unit(); float h = cushion(fx, uv);
-      return float2(cushion(fx, uv + float2(e.x, 0.0)) - cushion(fx, uv - float2(e.x, 0.0)), cushion(fx, uv + float2(0.0, e.y)) - cushion(fx, uv - float2(0.0, e.y))) / (8.0 * sqrt(max(h, 0.0) + 5.0));
+    // How steep the cushion is, in pixels per pixel, measured over `reach` pixels to each side; endless at the outline, as on a real balloon.
+    static float2 steep(FX fx, float2 uv, float reach) {
+      float2 e = reach * fx.unit(); float h = cushion(fx, uv);
+      return float2(cushion(fx, uv + float2(e.x, 0.0)) - cushion(fx, uv - float2(e.x, 0.0)), cushion(fx, uv + float2(0.0, e.y)) - cushion(fx, uv - float2(0.0, e.y))) / (4.0 * reach * sqrt(max(h, 0.0) + 5.0));
     }
 
     """
@@ -54,18 +54,16 @@ extension Y2KEffects {
             EffectPreset("Frozen Blue", ["metal": "blue", "ripples": 55, "size": 140, "speed": 0.2]),
             EffectPreset("Black Chrome", ["metal": "black", "contrast": 90, "ripples": 30]),
         ],
-        passes: inflatePasses + [.blur(scale: 0.5, input: -1) { _ in 8 }, .blur(scale: 0.25, input: -1) { _ in 26 }, .run("chrome")],
+        passes: inflatePasses(smooth: 3) + [.blur(scale: 0.5, input: -1) { _ in 8 }, .blur(scale: 0.25, input: -1) { _ in 26 }, .run("chrome")],
         animated: true, stage: .cutout,
         shader: inflate + """
-        static float2 hills(FX fx, float2 uv) {
-          float2 e = 5.0 * fx.unit(), f = 18.0 * fx.unit();
-          float2 fine = float2(luma(fx.pass(2, uv + float2(e.x, 0.0)).rgb) - luma(fx.pass(2, uv - float2(e.x, 0.0)).rgb), luma(fx.pass(2, uv + float2(0.0, e.y)).rgb) - luma(fx.pass(2, uv - float2(0.0, e.y)).rgb));
-          float2 wide = float2(luma(fx.pass(3, uv + float2(f.x, 0.0)).rgb) - luma(fx.pass(3, uv - float2(f.x, 0.0)).rgb), luma(fx.pass(3, uv + float2(0.0, f.y)).rgb) - luma(fx.pass(3, uv - float2(0.0, f.y)).rgb));
-          return fine * 3.0 + wide * 3.8;
-        }
-        // The room in the mirror, as brightness: a sky that glows at the horizon, a dark floor that catches light again further down, white panels and a black screen.
+        // The slopes of light and dark inside the picture. The outline of a letter is no slope: the cushion takes care of that.
+        static float light(FX fx, int i, float2 uv) { return luma(plain(fx.pass(i, uv))); }
+        static float2 slope(FX fx, int i, float2 uv, float2 e) { return float2(light(fx, i, uv + float2(e.x, 0.0)) - light(fx, i, uv - float2(e.x, 0.0)), light(fx, i, uv + float2(0.0, e.y)) - light(fx, i, uv - float2(0.0, e.y))); }
+        static float2 hills(FX fx, float2 uv) { return slope(fx, 2, uv, 5.0 * fx.unit()) * 3.0 + slope(fx, 3, uv, 18.0 * fx.unit()) * 3.8; }
+        // The room in the mirror, as brightness: a sky that glows at the horizon, a dark floor that catches light further down and dims again at our feet, white panels and a black screen.
         static float room(float3 r, float soft) {
-          float y = r.y, sky = mix(1.0, 0.30, pow(clamp(y, 0.0, 1.0), 0.75)), floor_ = 0.03 + 0.90 * smoothstep(0.04, 0.58, -y);
+          float y = r.y, sky = mix(1.0, 0.30, pow(clamp(y, 0.0, 1.0), 0.75)), floor_ = 0.03 + 0.92 * smoothstep(0.04, 0.52, -y) * (1.0 - 0.58 * smoothstep(0.50, 1.0, -y));
           float v = mix(floor_, sky, smoothstep(-soft, soft, y - 0.02));
           float panel = smoothstep(soft, -soft, max(abs(r.x + 0.42) - 0.24, abs(y - 0.60) - 0.17)), strip = smoothstep(soft, -soft, max(abs(r.x - 0.60) - 0.05, abs(y - 0.18) - 0.62)), screen = smoothstep(soft, -soft, abs(y - 0.27) - 0.035);
           return max(v * (1.0 - 0.78 * screen), max(panel * 1.12, strip));
@@ -74,26 +72,31 @@ extension Y2KEffects {
           float4 s = fx.src(); if (s.a < 0.002) return 0.0;
           // Inside a picture of its own shape the cushion gives the form; the picture adds relief, and slow waves run through it all.
           float2 q = fx.pos / fx.px, w = noise2(float3(q / p.size * fx.px, fx.time * p.speed)) + 0.45 * noise2(float3(q / p.size * fx.px * 2.3 + 9.0, fx.time * p.speed * 1.4));
-          float2 g = steep(fx, fx.uv) * p.round - hills(fx, fx.uv) * p.relief * 1.5 + w * p.ripples * 0.34;
-          float3 n = normalize(float3(-g.x, g.y, 1.0)), r = float3(2.0 * n.z * n.xy, 2.0 * n.z * n.z - 1.0); r.xy = turn(r.xy, p.turn);
-          // Flat parts see another height of the room at every height of the picture, so the horizon runs through the middle of a word.
-          r.xy += float2(-0.12, -0.74) * (fx.uv - float2(0.5, 0.52)) * n.z * n.z + w.yx * p.ripples * 0.12;
-          float soft = mix(0.30, 0.018, sqrt(p.contrast)), v = room(r, soft + 0.02 * length(g) * 0.3);
-          // Where the surface turns away it mirrors the dark behind it.
-          v *= mix(1.0, 0.42, pow(1.0 - n.z, 3.0));
+          float2 waves = w * p.ripples * 0.34 - hills(fx, fx.uv) * p.relief * 1.5; float soft = mix(0.30, 0.018, sqrt(p.contrast));
           // A whole picture keeps some of its own light and dark, to stay readable.
-          if (!fx.margin) v *= mix(1.0, 0.30 + 1.05 * luma(fx.pass(2, fx.uv).rgb), 0.8 * p.relief);
-          v = clamp((v - 0.5) * (0.75 + 0.45 * p.contrast) + 0.5, 0.0, 1.0);
+          float own = fx.margin ? 1.0 : mix(1.0, 0.30 + 1.05 * luma(fx.pass(2, fx.uv).rgb), 0.8 * p.relief);
           float3 low = float3(0.035, 0.04, 0.075), mid = float3(0.50, 0.55, 0.66), high = float3(1.0);
           if (p.metal == 1) { low = float3(0.0, 0.03, 0.17); mid = float3(0.22, 0.50, 0.93); high = float3(0.94, 1.0, 1.0); }
           if (p.metal == 2) { low = float3(0.20, 0.0, 0.12); mid = float3(0.96, 0.36, 0.68); high = float3(1.0, 0.95, 0.98); }
           if (p.metal == 3) { low = float3(0.17, 0.055, 0.0); mid = float3(0.86, 0.56, 0.13); high = float3(1.0, 0.97, 0.78); }
           if (p.metal == 4) { low = float3(0.0); mid = float3(0.07, 0.07, 0.10); high = float3(0.86, 0.90, 1.0); }
           if (p.metal == 5) { low = p.color.rgb * 0.12; mid = p.color.rgb * 0.85; high = mix(p.color.rgb, float3(1.0), 0.88); }
-          float3 col = v < 0.5 ? mix(low, mid, v * 2.0) : mix(mid, high, v * 2.0 - 1.0);
-          // A breath of the opposite color low in the reflection keeps silver from looking gray.
-          if (p.metal == 0) col += float3(0.07, 0.015, -0.035) * smoothstep(0.1, -0.7, r.y) * v + float3(-0.03, 0.0, 0.05) * smoothstep(0.1, 0.8, r.y);
-          return premul(clamp(col, 0.0, 1.0), s.a);
+          // Where a stroke folds, a single pixel mirrors half the room, so four places inside it are looked at.
+          float3 sum = 0.0;
+          for (int i = 0; i < 4; i++) {
+            float2 uv = fx.uv + turn(float2(i & 1, i >> 1) - 0.5, 0.46) * 0.56 / fx.size, g = steep(fx, uv, 2.0) * p.round + waves;
+            float3 n = normalize(float3(-g.x, g.y, 1.0)), r = float3(2.0 * n.z * n.xy, 2.0 * n.z * n.z - 1.0); r.xy = turn(r.xy, p.turn);
+            // Flat parts see another height of the room at every height of the picture, so the horizon runs through the middle of a word.
+            r.xy += float2(-0.12, -0.74) * (uv - float2(0.5, 0.52)) * n.z * n.z + w.yx * p.ripples * 0.12;
+            // Where the surface turns away it mirrors the dark behind it.
+            float v = room(r, soft + 0.006 * length(g)) * mix(1.0, 0.42, pow(1.0 - n.z, 3.0)) * own;
+            v = clamp((v - 0.5) * (0.75 + 0.45 * p.contrast) + 0.5, 0.0, 1.0);
+            float3 c = v < 0.5 ? mix(low, mid, v * 2.0) : mix(mid, high, v * 2.0 - 1.0);
+            // A breath of the opposite color low in the reflection keeps silver from looking gray.
+            if (p.metal == 0) c += float3(0.07, 0.015, -0.035) * smoothstep(0.1, -0.7, r.y) * v + float3(-0.03, 0.0, 0.05) * smoothstep(0.1, 0.8, r.y);
+            sum += clamp(c, 0.0, 1.0) * 0.25;
+          }
+          return premul(sum, s.a);
         }
         """)
 
@@ -118,7 +121,7 @@ extension Y2KEffects {
             EffectPreset("Grape", ["color": "#8A3BFF", "edge": 75]),
             EffectPreset("Clear Water", ["color": "#9FE4FF", "clear": 80, "edge": 40, "shine": 100, "shadow": 30]),
         ],
-        passes: inflatePasses + [.blur(scale: 0.25, input: -1) { _ in 15 }, .run("gel")],
+        passes: inflatePasses(smooth: 1) + [.blur(scale: 0.25, input: -1) { _ in 15 }, .run("gel")],
         margin: { $0["shadow"] > 0 ? 70 : 10 }, stage: .cutout,
         shader: inflate + """
         // A picture that fills the frame: a plate of glass with round corners, bright along its upper half.
@@ -134,7 +137,8 @@ extension Y2KEffects {
         }
         float4 gel(FX fx, P p) {
           if (!fx.margin) return plate(fx, p);
-          float4 s = fx.src(); float2 g = steep(fx, fx.uv) * p.round; float3 n = normalize(float3(-g.x, g.y, 1.0)); float high = sqrt(max(cushion(fx, fx.uv), 0.0)), l = luma(plain(s)), up = n.y;
+          // In small previews letters are only a few pixels wide, so there the slope is taken close by.
+          float4 s = fx.src(); float2 g = steep(fx, fx.uv, 1.0 + smoothstep(0.10, 0.35, fx.px)) * p.round; float3 n = normalize(float3(-g.x, g.y, 1.0)); float high = sqrt(max(cushion(fx, fx.uv), 0.0)), l = luma(plain(s)), up = n.y;
           float3 c = mix(p.color.rgb * mix(1.0, 0.45 + 0.75 * l, 0.6), plain(s), p.own), deep = c * c * 0.62 + c * 0.10, pale = mix(c, float3(1.0), 0.50) + 0.05;
           // Deep color where light comes in, pale where it gathers after passing through.
           float3 v = mix(c, deep, smoothstep(-0.25, 0.85, up)); float pool = smoothstep(0.0, 0.92, -up) * smoothstep(1.0, 0.80, -up * 0.98); v = mix(v, pale, clamp(pool * 0.95 + 0.20 * smoothstep(0.35, -0.3, up), 0.0, 1.0) * p.glow);

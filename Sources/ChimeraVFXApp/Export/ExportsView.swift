@@ -15,7 +15,7 @@ struct ExportsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Label10("Next").padding(.bottom, 4)
                     ForEach(q.waiting) { j in
-                        HStack { Text(j.name).font(Theme.font(12, 500).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle); Spacer(minLength: 6); IconButton("xmark", "Don't export this one", size: 20, glyph: 9) { q.stop(j) } }
+                        HStack { Text(j.name).font(Theme.font(12, 500).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle); Spacer(minLength: 6); IconButton("xmark", "Don’t export this one", size: 20, glyph: 9) { q.stop(j) } }
                     }
                 }
                 .padding(14)

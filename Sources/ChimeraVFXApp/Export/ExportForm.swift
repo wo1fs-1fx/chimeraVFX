@@ -186,11 +186,11 @@ final class ExportForm {
             plan = p
             bytes = Exporter.estimate(project, comp: comp.id, s)
             hints = p.notes
-            if s.format == .gif, p.seconds > 15 { hints.append("GIFs of more than 15 seconds get very large, and many apps won't play them. Take a shorter part, or a video.") }
+            if s.format == .gif, p.seconds > 15 { hints.append("GIFs of more than 15 seconds get very large, and many apps won’t play them. Take a shorter part, or a video.") }
             if s.format.hasSound, !p.audio, s.audio { if s.format.hasPicture { hints.append("There is nothing to hear on the timeline, so the file has no sound.") } else { trouble = "There is nothing to hear on the timeline." } }
         } catch { plan = nil; bytes = 0; trouble = error.localizedDescription }
         if !missing.isEmpty, s.format.hasPicture || s.format.hasSound {
-            hints.insert(missing.count == 1 ? "“\(missing[0])” can't be found: its clips will be empty. Find the file again in the library first." : "\(missing.count) files can't be found (“\(missing[0])” and others): their clips will be empty.", at: 0)
+            hints.insert(missing.count == 1 ? "“\(missing[0])” can’t be found: its clips will be empty. Find the file again in the library first." : "\(missing.count) files can’t be found (“\(missing[0])” and others): their clips will be empty.", at: 0)
         }
         check()
     }

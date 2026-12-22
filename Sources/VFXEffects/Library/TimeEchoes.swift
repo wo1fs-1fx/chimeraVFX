@@ -3,6 +3,13 @@ import VFXCore
 
 /// Effects that show several moments at once.
 extension TimeEffects {
+    /// Moment 0 is now, moment i is the i-th earlier picture.
+    static let moments = """
+    static float most(float4 d) { d = abs(d); return max(max3(d.r, d.g, d.b), d.a); }
+    static float4 moment(FX fx, int i, float2 at) { return i == 0 ? fx.src(at) : fx.echo(i - 1, at); }
+
+    """
+
     static let echo = EffectDef(
         "motionEcho", "Motion Echo", .time,
         about: "Up to 8 earlier copies of what moves stand behind it, like a sports photo that shows a whole jump in one picture; the copies can fade, grow, wander off and take on colors.",
@@ -29,11 +36,9 @@ extension TimeEffects {
         passes: [.run("calm", scale: 0.125), .blur(scale: 0.125) { _ in 95 }, .run("plate", scale: 0.125, times: { $0.text("blend") == "moving" ? 30 : 1 }), .run("still"), .run("moved", scale: 0.25, times: { _ in 2 }), .run("moved2", scale: 0.25, times: { _ in 2 }), .run("moved3", scale: 0.25, times: { _ in 2 }), .run("effect")],
         memory: .frames { p, _, _ in (1...(p.text("blend") == "moving" ? 8 : max(1, Int(p["copies"])))).map { -Double($0) * p["delay"] } },
         margin: { p in min(1200, 4 + p["copies"] * p["shift"] + 300 * max(0, pow(1 + p["grow"] / 100, p["copies"]) - 1)) },
-        shader: """
-        static float most(float4 d) { d = abs(d); return max(max3(d.r, d.g, d.b), d.a); }
+        shader: moments + """
         // Something cut out has clear corners; a picture fills them.
         static bool cutout(FX fx) { return fx.margin && fx.src(float2(0.02)).a + fx.src(float2(0.98)).a + fx.src(float2(0.02, 0.98)).a + fx.src(float2(0.98, 0.02)).a < 3.0; }
-        static float4 moment(FX fx, int i, float2 at) { return i == 0 ? fx.src(at) : fx.echo(i - 1, at); }
         static float4 coarse(FX fx, int i) { float2 r = 2.0 * fx.texel(); return 0.25 * (moment(fx, i, fx.uv + r) + moment(fx, i, fx.uv - r) + moment(fx, i, fx.uv + float2(r.x, -r.y)) + moment(fx, i, fx.uv - float2(r.x, -r.y))); }
         // The picture where nothing moves; alpha says how still it is there.
         float4 calm(FX fx, P p) {
@@ -134,6 +139,103 @@ extension TimeEffects {
           // Today's things stand in front of the copies. Where the camera moves too, nothing is calm: then lighten.
           s = mix(s, c, solid(fx, 0, fx.uv));
           float calm_ = 0.0; for (int k = 0; k < 9; k++) calm_ += fx.pass(1, (float2(k % 3, k / 3) + 0.5) / 3.0).a / 9.0; return mix(light, s, smoothstep(0.25, 0.45, calm_));
+        }
+        """)
+
+    static let slitScan = EffectDef(
+        "slitScan", "Slit Scan", .time,
+        about: "Different parts of the picture show different moments, so whatever moves bends, twists and stretches like rubber while still things stay as they are.",
+        tags: ["time displacement", "time warp", "rolling shutter", "twist", "corkscrew", "stretch", "delay", "wave", "bars", "surreal"],
+        params: [
+            .number("time", "Time Span", 0.8, 0.05...8, .seconds, "How long ago the oldest part of the picture is", slider: 0.1...3),
+            .choice("shape", "Shape", "lines", [("lines", "Lines"), ("rings", "Rings"), ("fan", "Fan"), ("light", "By Brightness"), ("clouds", "Clouds")], "How the moments are spread over the picture; with By Brightness dark places lag behind"),
+            .angle("angle", "Direction", 90, "Lines: where the past lies, 90 is below. Fan: where it starts").when("shape", "lines", "fan"),
+            .integer("waves", "Waves", 0, 0...12, "How often time runs there and back; at 0 it runs through once"),
+            .number("speed", "Travel", 0.25, -4...4, .times, "How fast waves and clouds travel", slider: -1...1),
+            .integer("strips", "Strips", 0, 0...80, "Cuts the picture into strips with one moment each; 0 is smooth"),
+            .toggle("flip", "Turn Around", false, "The past comes first"),
+        ],
+        presets: [
+            EffectPreset("Corkscrew", ["time": 1.2]),
+            EffectPreset("Rubber Waves", ["time": 0.6, "waves": 3, "speed": 0.4]),
+            EffectPreset("Ripples in Time", ["time": 0.7, "shape": "rings", "waves": 3, "speed": 0.5]),
+            EffectPreset("Time Bars", ["time": 1.4, "angle": 0, "strips": 9]),
+            EffectPreset("Melting", ["time": 0.8, "shape": "light"]),
+        ],
+        passes: [.blur(scale: 0.125) { _ in 60 }, .run("sheet", scale: 0.75), .run("small", scale: 0.1875), .run("back", scale: 0.25), .run("search", scale: 0.0625), .run("refine", scale: 0.125), .run("pick", scale: 0.25), .run("effect")],
+        memory: .frames { p, _, _ in (1...8).map { -Double($0) * p["time"] / 8 } },
+        margin: { _ in 4 },
+        // Fading from one moment to the next would show moving things twice. So it finds out how they move in between, and puts every spot where it was at its own time.
+        // Steps: 0 soft picture (for By Brightness), 1 sheet, 2 small, 3 back, 4 search, 5 refine, 6 pick.
+        shader: moments + """
+        // Which moment this spot shows, 0 (now) to 8.
+        static float when(FX fx, P p) {
+          float2 q = fx.centered(), d = float2(cos(p.angle), sin(p.angle)); float aspect = fx.size.x / fx.size.y, u;
+          if (p.shape == 0) u = 0.5 + dot(q, d) / (abs(d.x) * aspect + abs(d.y));
+          else if (p.shape == 1) u = length(q) / length(float2(0.5 * aspect, 0.5));
+          else if (p.shape == 2) u = fract((atan2(q.y, q.x) - p.angle) / TAU);
+          else if (p.shape == 3) u = 1.0 - luma(fx.pass(0, fx.uv).rgb);
+          else u = smoothstep(0.25, 0.75, fbm(q * 2.6 + float2(0.0, fx.time * p.speed * 0.4) + fract(fx.seed * 0.137) * 20.0, 3));
+          u = saturate(u); if (p.strips > 0) u = p.strips == 1 ? 0.5 : floor(min(u, 0.9999) * float(p.strips)) / float(p.strips - 1);
+          if (p.waves > 0) u = 0.5 - 0.5 * cos(TAU * (float(p.waves) * u - (p.shape == 4 ? 0.0 : fx.time * p.speed)));
+          return 8.0 * (p.flip ? 1.0 - u : u);
+        }
+        // All 9 moments small, side by side in one picture, to find out how things move. Every tile starts on a whole pixel, so still things look exactly alike in all of them.
+        struct Tile { int i; float2 at, r; }; // which moment, where in it, and a quarter of a pixel
+        static Tile tile(FX fx) { float2 t = fx.map(fx.uv), n = round(1.0 / float2(dfdx(t.x), dfdy(t.y))), one = floor(n / 3.0), at = floor(t * n), k = min(floor(at / one), 2.0); return {int(k.x + 3.0 * k.y), ((at - k * one + 0.5) / one - fx.padO) / fx.padS, 0.25 / one / fx.padS}; }
+        static float4 seen(FX fx, int sheet_, int i, float2 at) {
+          float2 n = float2(fx.passT[sheet_].get_width(), fx.passT[sheet_].get_height()), one = floor(n / 3.0);
+          return fx.passT[sheet_].sample(smpClamp, (clamp(fx.map(at) * one, 0.5, one - 0.5) + float2(i % 3, i / 3) * one) / n);
+        }
+        static float4 oneOf(FX fx, int i, float2 at) { for (int j = 0; j < 9; j++) if (j == i) return moment(fx, j, at); return 0.0; } // faster than an index that differs from pixel to pixel
+        float4 sheet(FX fx, P p) { Tile t = tile(fx); float2 q = float2(t.r.x, -t.r.y); return 0.25 * (oneOf(fx, t.i, t.at + t.r) + oneOf(fx, t.i, t.at - t.r) + oneOf(fx, t.i, t.at + q) + oneOf(fx, t.i, t.at - q)); }
+        float4 small(FX fx, P p) { Tile t = tile(fx); float2 q = float2(t.r.x, -t.r.y); return 0.25 * (seen(fx, 1, t.i, t.at + t.r) + seen(fx, 1, t.i, t.at - t.r) + seen(fx, 1, t.i, t.at + q) + seen(fx, 1, t.i, t.at - q)); }
+        // The background: what stands here most of the time.
+        float4 back(FX fx, P p) {
+          float4 c[9]; float best = -1.0; int t = 0; for (int i = 0; i < 9; i++) c[i] = seen(fx, 1, i, fx.uv);
+          for (int i = 0; i < 9; i++) { float s = 0.0; for (int j = 0; j < 9; j++) s += saturate(1.0 - 8.0 * most(c[i] - c[j])); if (s > best) { best = s; t = i; } }
+          return c[t];
+        }
+        constant float2 AROUND[9] = {{0, 0}, {0.7, 0.7}, {-0.7, 0.7}, {-0.7, -0.7}, {0.7, -0.7}, {1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+        // Finds out how things move here from one moment to the next (in reference pixels), so that each spot can show the time in between.
+        struct Move {
+          FX fx; int k, from; float f, low_; float2 wide; float3 best;
+          Move(FX fx, P p, int from, float r): fx(fx), from(from), low_(9.0), wide(r * fx.unit()), best(0.0) { float m = when(fx, p); k = min(int(m), 7); f = m - float(k); }
+          void take(float s, float3 way) { if (s < low_) { low_ = s; best = way; } }
+          // A way is good if both moments show the same along it. If that is not the background, a thing passes here and stands in front of all else.
+          void test(float2 v) {
+            float miss = 0.0, thing = 0.0; float2 a = fx.uv - v * f * fx.unit(), b = fx.uv + v * (1.0 - f) * fx.unit();
+            for (int j = 0; j < 5; j++) { float2 o = AROUND[j] * wide; float4 c = seen(fx, from, k, a + o), d = seen(fx, from, k + 1, b + o); miss += 0.2 * most(c - d); thing += 0.2 * min(most(c - fx.pass(3, a + o)), most(d - fx.pass(3, b + o))); }
+            take(miss + 0.0002 * length(v) + mix(dot(v, v) > 0.0 ? 0.06 : 0.0, -0.3, smoothstep(0.0, 0.06, thing - 1.5 * miss)), float3(v, 0.0));
+          }
+          // A spot that something just left or is about to cover: only one of the two moments shows the background.
+          void bare() { float4 c = fx.pass(3, fx.uv); float a = most(seen(fx, from, k, fx.uv) - c), b = most(seen(fx, from, k + 1, fx.uv) - c); take(0.04 + min(a, b), float3(0.0, 0.0, a < b ? -1.0 : 1.0)); }
+        };
+        // The way, first roughly over a wide area, then finer from the best ways around, last for every few pixels. The third number says that only one moment is right (-1 the nearer, 1 the older).
+        float4 search(FX fx, P p) {
+          Move m(fx, p, 2, 20.0); m.test(0.0);
+          for (int y = -5; y <= 5; y++) for (int x = -5; x <= 5; x++) { float2 i = float2(x, y); if (dot(i, i) < 32.0) m.test(i * (14.0 + 3.0 * abs(i))); }
+          return float4(m.best, 1.0);
+        }
+        static float2 found(FX fx, int step_, float2 off) { return fx.passT[step_].sample(smpNearest, fx.map(fx.uv + off * fx.unit())).xy; }
+        float4 refine(FX fx, P p) {
+          Move m(fx, p, 1, 12.0); m.test(0.0); for (int j = 0; j < 5; j++) m.test(found(fx, 4, AROUND[j] * 14.0));
+          for (int r = 0; r < 4; r++) { float2 from = m.best.xy; for (int j = 1; j < 5; j++) m.test(from + AROUND[r & 1 ? j + 4 : j] * 12.0 / float(1 << r)); }
+          return float4(m.best, 1.0);
+        }
+        float4 pick(FX fx, P p) { Move m(fx, p, 1, 5.0); m.test(0.0); for (int j = 1; j < 9; j++) m.test(found(fx, 5, AROUND[j] * (j < 5 ? 6.0 : 14.0))); m.bare(); return float4(m.best, 1.0); }
+        // What a spot shows if things move that way, and how well both moments agree.
+        static float4 shown(FX fx, int k, float f, float3 v, thread float& fits) {
+          v.xy *= fx.unit(); float4 a = oneOf(fx, k, fx.uv - v.xy * f), b = oneOf(fx, k + 1, fx.uv + v.xy * (1.0 - f));
+          fits = v.z == 0.0 ? exp(-10.0 * most(a - b)) : 0.5; return mix(a, b, v.z == 0.0 ? smoothstep(0.2, 0.8, f) : step(0.0, v.z));
+        }
+        float4 effect(FX fx, P p) {
+          float m = when(fx, p); int k = min(int(m), 7); float f = m - float(k), fits, all_ = 0.0; if (f < 0.002) return oneOf(fx, k, fx.uv); if (f > 0.998) return oneOf(fx, k + 1, fx.uv);
+          texture2d<float> t = fx.passT[6]; float2 n = float2(t.get_width(), t.get_height()), at = fx.map(fx.uv) * n - 0.5, i = floor(at), w = at - i; float4 s = 0.0;
+          float3 v[4]; for (int j = 0; j < 4; j++) v[j] = t.sample(smpNearest, (i + float2(j & 1, j >> 1) + 0.5) / n).xyz;
+          if (all(v[0] == v[1]) && all(v[0] == v[2]) && all(v[0] == v[3])) return shown(fx, k, f, v[0], fits);
+          for (int j = 0; j < 4; j++) { float4 c = shown(fx, k, f, v[j], fits); float near = (j & 1 ? w.x : 1.0 - w.x) * (j >> 1 ? w.y : 1.0 - w.y) * fits + 1e-4; s += near * c; all_ += near; }
+          return s / all_;
         }
         """)
 

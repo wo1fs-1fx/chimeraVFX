@@ -78,7 +78,7 @@ enum GlitchEffects {
             .seed(),
         ],
         presets: [
-            EffectPreset("Small Twitches", ["amount": 30, "often": 35, "size": 24, "damage": 10]),
+            EffectPreset("Small Twitches", ["amount": 30, "often": 35, "size": 24, "damage": 10, "seed": 12]),
             EffectPreset("System Failure", ["amount": 95, "often": 90, "size": 70, "damage": 75, "colors": 90]),
             EffectPreset("Thin Lines", ["amount": 70, "often": 70, "size": 10, "damage": 20, "speed": 18]),
             EffectPreset("Big Blocks", ["amount": 75, "often": 65, "size": 150, "damage": 30, "speed": 7]),

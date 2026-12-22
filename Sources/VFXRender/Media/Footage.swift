@@ -112,16 +112,21 @@ final class Footage: FrameOwner, @unchecked Sendable {
             store.lock.wait(until: Date(timeIntervalSinceNow: tell == nil ? 1 : 0.005))
         }
         decoder?.forget(wanted, picture)
-        let sample = Int(table.samples[picture]), c = colors ?? found ?? .usual(width: result?.width ?? 0, height: result?.height ?? 0)
+        let c = colors ?? found ?? .usual(width: result?.width ?? 0, height: result?.height ?? 0)
         store.lock.unlock()
 
-        var h = Hasher()
-        h.combine(seed); h.combine(sample)
-        guard var f = result?.source(c, identity: h.finalize()) else { return nil }
+        guard var f = result?.source(c, identity: identity(picture)) else { return nil }
         f.turns = turns
         f.mirrored = mirrored
         f.hasAlpha = hasAlpha
         return f
+    }
+
+    /// The same number for the same picture, as long as the file stays as it is.
+    func identity(_ picture: Int) -> Int {
+        var h = Hasher()
+        h.combine(seed); h.combine(table.samples[picture])
+        return h.finalize()
     }
 
     /// Gets ready to show a time soon, without waiting.
