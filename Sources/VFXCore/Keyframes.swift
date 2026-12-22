@@ -273,7 +273,7 @@ public extension Prop {
     func travel(_ i: Int, path: Bool) -> [Double] {
         guard i >= 0, i + 1 < keys.count else { return [0] }
         if path { return [MotionPath(keys[i], keys[i + 1]).length] }
-        guard let a = keys[i].v.components, let b = keys[i + 1].v.components, a.count == b.count else { return [1] }
+        guard let a = keys[i].v.components, let b = keys[i + 1].v.components, a.count == b.count else { return [keys[i].v == keys[i + 1].v ? 0 : 1] }
         return zip(a, b).map { $1 - $0 }
     }
 
@@ -486,8 +486,10 @@ public extension Prop {
     mutating func reverseKeys(path: Bool) {
         guard keys.count > 1 else { return }
         let a = keys[0].t, b = keys[keys.count - 1].t
-        // Values run the other way, so their speeds change sign; distance along a path still grows.
-        func flip(_ e: [Ease]) -> [Ease] { path ? e : e.map { Ease(speed: -$0.speed, influence: $0.influence) } }
+        // Values run the other way, so their speeds change sign; distance along a path still grows, and so does the way from one outline
+        // to the next.
+        let grows = path || keys[0].v.components == nil
+        func flip(_ e: [Ease]) -> [Ease] { grows ? e : e.map { Ease(speed: -$0.speed, influence: $0.influence) } }
         let old = keys
         keys = old.indices.reversed().map { i in
             let k = old[i]
