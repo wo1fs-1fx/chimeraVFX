@@ -73,17 +73,26 @@ extension GPU {
             var best = Double.infinity
             // The graphics processor has other work as well: the shortest of a few counts.
             for _ in 0..<4 where best > most / 4 {
-                try preview.draw(def, into: target, at: 1, progress: 0.4)
+                do { try preview.draw(def, into: target, at: 1, progress: 0.4) } catch where "\(error)".contains("gave up on") { break }
                 best = min(best, preview.cost)
                 if best > most * 8 { break }
             }
-            guard best <= most else { throw CommandError("The shader takes too long: seconds for one picture in HD, and nothing else on the screen moves meanwhile. Fewer and shorter loops help. (A loop ends by itself after \(Leash.most) rounds.)") }
+            guard best <= most else { throw CommandError("The shader takes too long: a second or more for one picture in HD, and nothing else on the screen moves meanwhile. Fewer and shorter loops help. (A loop ends by itself after \(Leash.most) rounds.)") }
             return best
         }
         if def.shader.range(of: "\\b(for|while)\\b", options: .regularExpression) != nil {
-            for rounds in [16, 64, 256, 1024] { try trying(def, rounds: rounds) { _ = try time(8, 8, 4) } }
+            // Loops in loops multiply, also those that a #define hides: nobody can tell from the text how much longer a few more rounds take. But what
+            // these took says how deep they can be at most, because no round is shorter than a nanosecond.
+            var rounds = 2
+            while true {
+                var ms = 0.0
+                try trying(def, rounds: rounds) { ms = max(0.02, try time(8, 8, 4)) }
+                if rounds == 1024 { break }
+                let deep = log(ms * 1e6) / log(Double(rounds))
+                rounds = min(1024, max(rounds + 1, Int(Double(rounds) * pow(20 / ms, 1 / deep))))
+            }
         }
-        for side in [8, 32, 128] { _ = try time(side, side, 40) }
-        return try time(480, 270, 100) * 16
+        for side in [8, 32, 128] { _ = try time(side, side, 20) }
+        return try time(480, 270, 50) * 16
     }
 }

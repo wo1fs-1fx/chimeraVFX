@@ -503,8 +503,11 @@ struct AddingTests {
 
     /// A screenshot dragged in from its thumbnail lies in a folder that is emptied in a moment.
     @Test func temporaryFilesAreKept() async throws {
-        let m = try ModelBench.open(), u = try ModelBench.picture("Shot")
-        try #require(u.path.contains("/var/folders/"))
+        let there = FileManager.default.temporaryDirectory.appendingPathComponent("passing-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: there, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: there) }
+        func passing(_ name: String) throws -> URL { let u = there.appendingPathComponent("\(name).png"); try FileManager.default.moveItem(at: ModelBench.picture(name), to: u); return u }
+        let m = try ModelBench.open(), u = try passing("Shot")
         m.place(files: [u], at: .playhead)
         #expect(await ModelBench.until { m.importing == 0 })
         try FileManager.default.removeItem(at: u)
@@ -512,7 +515,7 @@ struct AddingTests {
         #expect(Places.file(m.project!.media[0], project: m.project!.id) != nil)
         // The same on the start screen, where files make a project.
         m.close()
-        let v = try ModelBench.picture("Trip")
+        let v = try passing("Trip")
         m.start.start(from: [v])
         #expect(await ModelBench.until { m.project != nil })
         try FileManager.default.removeItem(at: v)
