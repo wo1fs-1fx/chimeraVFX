@@ -78,7 +78,8 @@ should have been drawn again and wasn't is printed as "seam", and both pictures 
 
 What sticks sticks to the same things everywhere, in the lanes, the ruler and the curve editor: `Timeline.snapTargets` lists them with what they are,
 and a `Snapper` picks one (a cut or the playhead before a beat or a keyframe that is hardly nearer) and holds on to it a little. ⌘ held switches it off.
-Commands act at `model.now`, the skimmer while skimming and the playhead otherwise, and on `model.edge`, the edge that was clicked last.
+Commands act at `model.now`, the skimmer while skimming and the playhead otherwise, and on `model.edge`, the edge that was clicked last. `/` plays
+two seconds around that edge, or around `model.now` when the playhead has gone somewhere since (`cutIsNew`), and goes back there.
 
 ### The inspector
 

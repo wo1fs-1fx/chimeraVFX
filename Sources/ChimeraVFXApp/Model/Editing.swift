@@ -463,6 +463,12 @@ extension AppModel {
     /// The edge that was clicked last, or the cut under the transition that was.
     var chosenEdge: ClipEdge? { (edge ?? transition.map { ClipEdge($0.clip, atStart: $0.atStart, rolls: true) }).flatMap { comp.clip($0.clip) == nil ? nil : $0 } }
 
+    /// Plays around the cut that was just worked on, or else around where commands act. Again while it does: from the start.
+    func playAround() {
+        let cut = cutIsNew && timeline.skim == nil ? chosenEdge.flatMap { e in comp.clip(e.clip).map { e.atStart ? $0.start : $0.end } } : nil
+        player.play(around: player.around ?? cut ?? now)
+    }
+
     /// It goes to where commands act: the clip gets longer or shorter there.
     func trimEdgeToPlayhead() {
         guard let e = chosenEdge, let k = comp.clip(e.clip) else { return }

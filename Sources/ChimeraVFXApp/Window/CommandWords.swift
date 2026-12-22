@@ -148,6 +148,7 @@ enum CommandWords {
         Go to Start: home beginning
         Go to End: last
         Play: pause preview
+        Play Around Playhead: preview review check cut edit transition seconds before after
         Loop: repeat cycle
         Playback Quality: preview resolution proxy performance
         Zoom In: closer
