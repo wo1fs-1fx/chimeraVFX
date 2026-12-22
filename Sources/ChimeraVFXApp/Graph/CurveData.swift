@@ -186,12 +186,26 @@ final class CurveTrack {
         return (all.map(\.0), all.map(\.1), all.map(\.2))
     }()
 
+    /// How far a line without ups and downs can see above and below itself: far enough to drag its keyframes somewhere.
+    func room(at v: Double) -> Double {
+        guard nature == .numbers else { return 0.5 }
+        let least = spec?.isPosition ?? false ? 50 : min(10, spec?.range.map { ($0.upperBound - $0.lowerBound) * 0.1 } ?? 10)
+        return max(abs(v) * 0.15, least, 1e-3)
+    }
+
+    /// A range that is a little wider when almost nothing happens in it: a difference nobody would see doesn't fill the whole height.
+    func widened(_ r: ClosedRange<Double>) -> ClosedRange<Double> {
+        let mid = (r.lowerBound + r.upperBound) / 2, half = r.upperBound > r.lowerBound ? room(at: mid) * 0.1 : 0
+        return min(r.lowerBound, mid - half)...max(r.upperBound, mid + half)
+    }
+
     /// How to draw some of its dimensions in a range of their own: the lowest keyframe at 0 and the highest at 1, or the quickest move at 0.6.
     func fitted(_ dims: [Int], speed: Bool) -> GraphScale {
         if speed { let most = dims.map { reach.pace[$0] }.max() ?? 0; return GraphScale(scale: most > 1e-9 ? 0.6 / most : 1) }
         let lo = dims.map { reach.lo[$0] }.min() ?? 0, hi = dims.map { reach.hi[$0] }.max() ?? 0
-        guard lo.isFinite, hi - lo > 1e-9 else { let s = 1 / max(1, abs(lo.isFinite ? lo : 0)); return GraphScale(scale: s, shift: lo.isFinite ? 0.5 - lo * s : 0) }
-        return GraphScale(scale: 1 / (hi - lo), shift: -lo / (hi - lo))
+        guard lo.isFinite, hi - lo > 1e-9 else { let v = lo.isFinite ? lo : 0, s = 0.5 / room(at: v); return GraphScale(scale: s, shift: 0.5 - v * s) }
+        let own = widened(lo...hi), len = own.upperBound - own.lowerBound
+        return GraphScale(scale: 1 / len, shift: -own.lowerBound / len)
     }
 }
 
