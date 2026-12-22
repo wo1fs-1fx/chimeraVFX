@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Metal
+import os
 import VFXCore
 
 /// ChimeraFX in this app: the effect that puts a look on a clip, and what people and agents need to work with looks.
@@ -64,13 +65,24 @@ public enum ChimeraFX {
         wanted.drop(while: \.isWhitespace).hasPrefix("{") ? wanted : try LookStore.shared.get(wanted).json
     }
 
-    /// Gets the looks in a project ready in the background, so that playback never waits for one. For when a project was opened or
-    /// changed; what is ready already costs nothing.
+    static let background = DispatchQueue(label: "ChimeraFX", qos: .utility)
+    private static let calls = OSAllocatedUnfairLock(initialState: 0)
+
+    /// Gets the looks in a project ready in the background, and the list of looks to choose from, so that neither playback nor a menu has
+    /// to wait for them. For when a project was opened or changed; what is ready already costs nothing.
     public static func prepare(_ project: Project) {
-        let effects = project.comps.flatMap(\.clips).flatMap(\.effects).filter { $0.type == effect && $0.enabled }
-        let looks = Set(effects.compactMap { $0.params["look"]?.value.text }).filter { !$0.allSatisfy(\.isWhitespace) }
-        guard !looks.isEmpty else { return }
-        DispatchQueue.global(qos: .utility).async { for l in looks.prefix(LookPlan.most * 3 / 4) { _ = try? LookPlan.of(text(l)) } }
+        let call = calls.withLock { n in n += 1; return n }
+        background.async {
+            let effects = project.comps.flatMap(\.clips).flatMap(\.effects).filter { $0.type == effect && $0.enabled }
+            let looks = Set(effects.compactMap { $0.params["look"]?.value.text }).filter { !$0.allSatisfy(\.isWhitespace) }
+            for l in looks.prefix(LookPlan.most * 3 / 4) {
+                // When the project has changed again, there is another call for that.
+                guard call == calls.withLock({ $0 }) else { return }
+                _ = try? LookPlan.of(text(l))
+            }
+            // Large LUTs in the look folders take a moment to read.
+            _ = LookStore.shared.all
+        }
     }
 
     /// A clip's picture with its look on it.

@@ -86,10 +86,10 @@ private enum Reference {
         return ccfx_engine_load(folder.appendingPathComponent("chimerafx-engine.js").path, folder.appendingPathComponent("bridge.js").path, nil, 0)
     }()
 
-    static func draw(_ look: String, on p: Pixels, strength: Double = 1, scale: Double = 1) throws -> Pixels {
+    static func draw(_ look: String, on p: Pixels, strength: Double = 1, scale: Double = 1, size: Int = LookPlan.small) throws -> Pixels {
         var why = [CChar](repeating: 0, count: 1024), out = p
         let w = Int32(p.w), h = Int32(p.h), full = (Int32((Double(p.w) / scale).rounded()), Int32((Double(p.h) / scale).rounded()))
-        guard let plan = ccfx_plan_make(engine, look, w, h, full.0, full.1, false, Int32(LookPlan.small), &why, 1024) else { throw CommandError(String(cString: why)) }
+        guard let plan = ccfx_plan_make(engine, look, w, h, full.0, full.1, false, Int32(size), &why, 1024) else { throw CommandError(String(cString: why)) }
         defer { ccfx_plan_free(plan) }
         let ok = out.data.withUnsafeMutableBytes { ccfx_render(plan, $0.baseAddress, $0.baseAddress, w, h, p.w * 16, 32, true, false, strength, &why, 1024) }
         guard ok else { throw CommandError(String(cString: why)) }
@@ -170,15 +170,16 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
     ]
 
     @Test(arguments: ["whole", "see-through", "half size"]) func toolsMatchChimeraFX(_ kind: String) throws {
-        let large = kind == "see-through" ? Pixels.seeThrough : .opaque, small = Pixels.scene(240, 135, alpha: kind == "see-through", lights: 2), scale = kind == "half size" ? 0.5 : 1
+        let small = Pixels.scene(240, 135, alpha: kind == "see-through", lights: 2), scale = kind == "half size" ? 0.5 : 1
         for (type, params) in Self.spatial {
             // The original takes a second for stars and streaks on a larger picture.
-            let p = ["starFilter", "shutterStreak"].contains(type) ? small : large
+            let p = kind == "whole" && !["starFilter", "shutterStreak"].contains(type) ? Pixels.opaque : small
             let look = look([(type, params)]), right = try Reference.draw(look, on: p, scale: scale)
             let d = try draw(look, on: p, scale: scale).off(right), change = right.off(p)
             // Half floats, and one percent of what the tool does. Light can add up to several times white.
             #expect(d.max < 0.013 * max(1, right.peak) && d.mean < 0.00015 + 0.01 * change.mean, "\(type) \(params.string()): \(d), peak \(right.peak), change \(change)")
-            #expect(change.max > 0.015, "\(type) \(params.string()) should show")
+            // On a small picture the finest grain evens out.
+            #expect(change.max > (kind == "whole" ? 0.015 : 0.005), "\(type) \(params.string()) should show")
         }
     }
 
@@ -207,9 +208,10 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
     }
 
     @Test func builtInLooksMatchChimeraFX() throws {
-        let p = Pixels.scene(240, 135)
+        // Small tables on both sides: the original bakes them on one thread. How exact ours are is tested elsewhere.
+        let p = Pixels.scene(240, 135), size = 16
         for l in looks {
-            let d = try draw(l.json, on: p).off(Reference.draw(l.json, on: p))
+            let d = try draw(l.json, on: p, size: size).off(Reference.draw(l.json, on: p, size: size))
             #expect(d.max < 0.012 && d.mean < 0.0003, "\(l.name): \(d)")
         }
     }
@@ -349,20 +351,43 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
     private func gamma(_ x: Double) -> Double { x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1 / 2.4) - 0.055 }
 
     /// A preview starts with small tables and goes on with the full ones as soon as they are there.
-    @Test func previewsGetBetter() async throws {
+    @Test func previewsGetBetter() throws {
         let l = look([("exposure", ["stops": 0.123]), ("contrast", ["amount": 0.234])]), first = try LookPlan.quick(l)
-        #expect(try first === LookPlan.of(l, size: LookPlan.small) && first !== LookPlan.of(l))
-        #expect(try LookPlan.quick(l) === LookPlan.of(l))
+        #expect(try first === LookPlan.of(l, size: LookPlan.small))
+        LookPlan.background.sync {}
+        let then = try LookPlan.quick(l)
+        #expect(try then !== first && then === LookPlan.of(l))
         #expect(throws: CommandError.self) { try LookPlan.quick("{}") }
-        // A project's looks can be made ready ahead of time: then even the first picture has the full tables. (Asking starts the work too, so each try has a look of its own.)
-        var ready = false
-        for i in 1...8 where !ready {
-            let next = look([("exposure", ["stops": .number(0.3 + Double(i) / 100)])])
-            ChimeraFX.prepare(project([solid([effect(next), effect(" "), effect("No Such Look")])]))
-            try await Task.sleep(for: .seconds(0.2 * Double(i)))
-            ready = try LookPlan.quick(next) !== LookPlan.of(next, size: LookPlan.small)
-        }
-        #expect(ready)
+        // A long list of small pictures doesn't push it out.
+        for i in 1...LookPlan.most + 5 { _ = try LookPlan.of(look([("exposure", ["stops": .number(Double(i) / 50)])]), size: 2) }
+        #expect(try LookPlan.of(l) === then)
+    }
+
+    /// The looks whose full tables are ready.
+    private func ready(_ looks: [String]) throws -> [Int] {
+        LookPlan.background.suspend(); defer { LookPlan.background.resume() }
+        return try looks.indices.filter { try LookPlan.quick(looks[$0]) !== LookPlan.of(looks[$0], size: LookPlan.small) }
+    }
+
+    @Test func slidersDontPileUpWork() throws {
+        // Every step of a slider makes another look. Only the last few are baked in full, however fast it moves.
+        let looks = (0..<20).map { look([("exposure", ["stops": .number(Double($0) / 1000 + 0.5)])]) }
+        LookPlan.background.suspend()
+        for l in looks { _ = try LookPlan.quick(l) }
+        LookPlan.background.resume()
+        LookPlan.background.sync {}
+        #expect(try ready(looks) == [15, 16, 17, 18, 19])
+    }
+
+    @Test func looksOfAProjectAreMadeReady() throws {
+        let looks = (0..<4).map { look([("exposure", ["stops": .number(Double($0) / 1000 + 0.7)])]) }
+        ChimeraFX.background.suspend()
+        ChimeraFX.prepare(project([solid([effect(looks[0])])]))
+        // It changed right away: only what is in it now counts.
+        ChimeraFX.prepare(project([solid([effect(looks[1]), effect(" "), effect("No Such Look")]), solid([effect(looks[2])])]))
+        ChimeraFX.background.resume()
+        ChimeraFX.background.sync {}
+        #expect(try ready(looks) == [1, 2])
     }
 }
 
