@@ -84,9 +84,9 @@ extension StylizeEffects {
         params: [
             .percent("amount", "Amount", 30, 0...100, "0 is the whole picture, 100 is all gone"),
             .choice("from", "From", "right", [("left", "Left"), ("right", "Right"), ("top", "Top"), ("bottom", "Bottom"), ("outside", "Outside In"), ("burst", "Burst")], "Which part flies away first"),
-            .spot("at", "Center", 50, 50).when("from", "outside", "burst"),
+            .spot("at", "Center", 50, 50, "Where the pieces fly apart from").when("from", "outside", "burst"),
             .px("size", "Piece Size", 13, 2...200, "How big the pieces are", slider: 4...60),
-            .choice("shape", "Pieces", "squares", [("squares", "Squares"), ("triangles", "Triangles"), ("dots", "Dots")]),
+            .choice("shape", "Pieces", "squares", [("squares", "Squares"), ("triangles", "Triangles"), ("dots", "Dots")], "The shape of each piece"),
             .px("distance", "Distance", 420, 0...3000, "How far the pieces fly", slider: 50...1200),
             .percent("spread", "Loose Part", 55, 5...150, "How much of the picture is in the air at once"),
             .percent("wild", "Tumble", 55, 0...100, "Pieces that spin, turn over and drift sideways"),
