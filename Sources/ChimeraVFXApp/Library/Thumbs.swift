@@ -60,7 +60,7 @@ final class Thumbs {
         /// Ones that can't be drawn aren't tried again.
         private var broken: Set<String> = []
         private let queue = DispatchQueue(label: "vfx.library.thumbs", qos: .utility)
-        private lazy var painter = Painter()
+        private lazy var painter = CardPainter()
         private let folder = Places.caches.appendingPathComponent("Library", isDirectory: true)
 
         init() { queue.asyncAfter(deadline: .now() + 6) { [self] in tidy() } }
@@ -108,7 +108,7 @@ final class Thumbs {
 
         /// The build, what is shown, and on which picture. A changed effect gets a new name, and so do all after an update of the app.
         private static func name(_ w: Wish) -> String {
-            var text = "\(build)|\(w.key)|\(Painter.width)"
+            var text = "\(build)|\(w.key)|\(CardPainter.width)"
             if let d = w.item.def { text += "|\(d.shader)|\(d.params.map { "\($0.id)=\($0.def.json)" })|\(d.presets.map { $0.values.map { "\($0)=\($1.json)" }.sorted() })" }
             if case .look(let id) = w.item { text += "|\(LookStore.shared.find(id)?.json ?? "")" }
             return SHA256.hash(data: Data(text.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()

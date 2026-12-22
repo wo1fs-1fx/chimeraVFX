@@ -31,25 +31,6 @@ extension AppModel {
 
     // MARK: Files and folders
 
-    /// Files and everything in folders that can be imported, in the order Finder shows them.
-    nonisolated static func readable(_ urls: [URL]) -> [URL] {
-        let fm = FileManager.default
-        func fits(_ u: URL) -> Bool {
-            let e = u.pathExtension.lowercased()
-            if !MediaProbe.extensions.isEmpty { return MediaProbe.extensions.contains(e) }
-            guard let t = UTType(filenameExtension: e) else { return false }
-            return t.conforms(to: .movie) || t.conforms(to: .image) || t.conforms(to: .audio)
-        }
-        var out: [URL] = []
-        for u in urls {
-            guard (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false else { out.append(u); continue }
-            guard let walk = fm.enumerator(at: u, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
-            let found = walk.compactMap { $0 as? URL }.filter(fits)
-            out += found.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
-        }
-        return out
-    }
-
     /// Imports files and folders, and shows them in the library.
     func bring(_ urls: [URL], _ s: LibraryState) {
         let looks = urls.filter { $0.pathExtension.lowercased() == "json" }
@@ -57,7 +38,7 @@ extension AppModel {
         let rest = urls.filter { $0.pathExtension.lowercased() != "json" }
         guard !rest.isEmpty else { return }
         DispatchQueue.global(qos: .userInitiated).async {
-            let list = AppModel.readable(rest)
+            let list = MediaProbe.expand(rest)
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
                 guard !list.isEmpty else { self.say("There are no videos, pictures or sounds in there."); return }

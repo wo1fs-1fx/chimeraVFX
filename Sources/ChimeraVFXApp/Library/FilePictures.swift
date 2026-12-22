@@ -7,7 +7,7 @@ import VFXRender
 /// and one of them playing in place.
 @MainActor
 final class FilePictures {
-    private static let height = Painter.height
+    private static let height = CardPainter.height
     private let state: LibraryState
     /// A file has a new picture.
     var arrived: (ID) -> Void = { _ in }
@@ -45,9 +45,6 @@ final class FilePictures {
 
     func poster(_ id: ID) -> CGImage? { project?.item(id).flatMap { posters[key($0)] } }
 
-    /// A second or so in: the first frame is often black.
-    private func moment(_ m: MediaItem) -> Double { m.kind == .image ? 0 : min(2, m.duration * 0.12) }
-
     func want(_ ids: [ID]) {
         guard let p = project else { return }
         for id in ids {
@@ -55,10 +52,10 @@ final class FilePictures {
             let k = key(m)
             asked.insert(k)
             if m.kind == .audio { wave(m, k); continue }
-            let t = moment(m)
-            if let i = Filmstrips.shared.cached(m, project: p.id, at: t, height: FilePictures.height) { posters[k] = i; arrived(id); continue }
-            Filmstrips.shared.request(m, project: p.id, at: t, height: FilePictures.height) { [weak self] in
-                guard let self, let i = Filmstrips.shared.cached(m, project: p.id, at: t, height: FilePictures.height) else { return }
+            let whole = Filmstrips.poster
+            if let i = Filmstrips.shared.cached(m, project: p.id, at: whole, height: FilePictures.height) { posters[k] = i; arrived(id); continue }
+            Filmstrips.shared.request(m, project: p.id, at: whole, height: FilePictures.height) { [weak self] in
+                guard let self, let i = Filmstrips.shared.cached(m, project: p.id, at: whole, height: FilePictures.height) else { return }
                 self.posters[k] = i
                 self.arrived(id)
             }
@@ -77,7 +74,7 @@ final class FilePictures {
 
     /// Bars around the middle, as loud as the file is there.
     nonisolated private static func draw(_ w: Waveform, _ color: CGColor, _ ground: CGColor) -> CGImage? {
-        let wide = Painter.width, high = Painter.height, step = 6
+        let wide = CardPainter.width, high = CardPainter.height, step = 6
         guard !w.peaks.isEmpty, let c = CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue) else { return nil }
         c.setFillColor(ground)
         c.fill(CGRect(x: 0, y: 0, width: wide, height: high))

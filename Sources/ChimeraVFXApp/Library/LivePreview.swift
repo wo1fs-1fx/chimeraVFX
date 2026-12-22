@@ -7,7 +7,7 @@ import VFXRender
 final class LivePreview {
     private let state: LibraryState
     private let own: OwnPicture
-    private let painter = Painter()
+    private let painter = CardPainter()
     private let queue = DispatchQueue(label: "vfx.library.live", qos: .userInitiated)
     private(set) var card: Card?
     private weak var face: CardFace?
@@ -135,11 +135,12 @@ final class LivePreview {
         guard let item else { return }
         let turn = turn, painter = painter, b = backdrop
         queue.async {
-            let i = autoreleasepool { try? painter.without(item, on: b) }
+            let pair = autoreleasepool { try? (without: painter.without(item, on: b), with: painter.frame(item, on: b, at: 0)) }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                guard let self, self.turn == turn, case .compares = self.manner, let i else { return }
-                self.plain = i
-                self.face?.compare(i, self.x)
+                guard let self, self.turn == turn, case .compares = self.manner, let pair else { return }
+                self.plain = pair.without
+                self.face?.move(pair.with)
+                self.face?.compare(pair.without, self.x)
             } }
         }
     }

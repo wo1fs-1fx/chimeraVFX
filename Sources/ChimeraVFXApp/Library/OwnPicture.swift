@@ -53,7 +53,7 @@ final class OwnPicture {
     /// The picture changed.
     var changed: () -> Void = {}
     private let state: LibraryState
-    private let painter = Painter()
+    private let painter = CardPainter()
     private let queue = DispatchQueue(label: "vfx.library.shot", qos: .utility)
     private var watcher: Watcher?
     private var waiting: DispatchWorkItem?
@@ -91,12 +91,12 @@ final class OwnPicture {
         let turn = turn, painter = painter
         queue.async {
             let picture = autoreleasepool { try? painter.picture(shot) }
-            let tiny = picture.map(Painter.sample) ?? [], key = picture.map(OwnPicture.name) ?? ""
+            let tiny = picture.map(CardPainter.sample) ?? [], key = picture.map(OwnPicture.name) ?? ""
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self, self.turn == turn, self.state.own else { return }
                 // Black frames and plain colors would show nothing.
-                guard let picture, !Painter.plain(tiny) else { self.show(.scene, []); return }
-                if self.backdrop.picture != nil, Painter.difference(tiny, self.tiny) < 3 { return }
+                guard let picture, !CardPainter.plain(tiny) else { self.show(.scene, []); return }
+                if self.backdrop.picture != nil, CardPainter.difference(tiny, self.tiny) < 3 { return }
                 self.show(Backdrop(key: key, picture: picture), tiny)
             } }
         }

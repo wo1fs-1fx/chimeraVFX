@@ -162,19 +162,19 @@ enum Catalog {
 
     /// The best hits first. Files are searched by the media tab itself.
     static func search(_ query: String, _ tab: Tab) -> [LibraryItem] {
-        let words = Finder.words(query)
+        let words = WordSearch.words(query)
         guard !words.isEmpty else { return [] }
         let effects = EffectRegistry.shared, presets = PresetRegistry.shared
         switch tab {
         case .media:
-            return Finder.rank(elements, words) { ($0.name, $0.tags, $0.about, "elements") }.map { .element($0.id) } + effects.search(query, kinds: [.generator]).map { .generator($0.id, preset: nil) }
+            return WordSearch.rank(elements, words) { ($0.name, $0.tags, $0.about, "elements") }.map { .element($0.id) } + effects.search(query, kinds: [.generator]).map { .generator($0.id, preset: nil) }
         case .effects:
-            return Finder.rank(presets.stacks, words) { ($0.name, $0.tags, $0.about, "stack") }.map { .stack($0.id) }
+            return WordSearch.rank(presets.stacks, words) { ($0.name, $0.tags, $0.about, "stack") }.map { .stack($0.id) }
                 + effects.search(query, kinds: [.filter, .audio]).filter { $0.id != ChimeraFX.effect }.map { .effect($0.id, preset: nil) }
         case .transitions: return effects.search(query, kinds: [.transition]).map { .transition($0.id, preset: nil) }
-        case .titles: return Finder.rank(presets.titles, words) { ($0.name, $0.tags, $0.about, $0.group.name) }.map { .title($0.id) }
-        case .motion: return Finder.rank(presets.motions, words) { ($0.name, $0.tags, $0.about, $0.group.name) }.map { .motion($0.id) }
-        case .looks: return Finder.rank(LookStore.shared.all, words) { ($0.name, [], "", $0.category) }.map { .look($0.id) }
+        case .titles: return WordSearch.rank(presets.titles, words) { ($0.name, $0.tags, $0.about, $0.group.name) }.map { .title($0.id) }
+        case .motion: return WordSearch.rank(presets.motions, words) { ($0.name, $0.tags, $0.about, $0.group.name) }.map { .motion($0.id) }
+        case .looks: return WordSearch.rank(LookStore.shared.all, words) { ($0.name, [], "", $0.category) }.map { .look($0.id) }
         }
     }
 
@@ -233,7 +233,7 @@ enum Catalog {
 }
 
 /// Ranks things by words the way `EffectRegistry.search` does: the name counts most, then tags, then the description.
-enum Finder {
+enum WordSearch {
     static func words(_ q: String) -> [String] { q.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init) }
 
     static func rank<T>(_ list: [T], _ words: [String], _ about: (T) -> (name: String, tags: [String], about: String, group: String)) -> [T] {

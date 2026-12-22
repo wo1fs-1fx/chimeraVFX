@@ -64,7 +64,7 @@ final class LibraryState {
 
     private func build() {
         _ = looks
-        let tab = model.panels.library, words = Finder.words(query), searching = !words.isEmpty
+        let tab = model.panels.library, words = WordSearch.words(query), searching = !words.isEmpty
         let made = Page(tab: tab, searching: searching, shelves: searching ? found(tab, words) : filed(tab)), now = searching ? "\(tab) \(query)" : ""
         if made != page { page = made }
         let counts = searching ? Dictionary(uniqueKeysWithValues: Tab.allCases.map { ($0, count($0)) }) : [:]
@@ -110,7 +110,7 @@ final class LibraryState {
         return cards.isEmpty ? [] : [Shelf(id: "found", title: "", symbol: "magnifyingglass", cards: cards)]
     }
 
-    private func count(_ t: Tab) -> Int { Catalog.search(query, t).count + (t == .media ? matching(Finder.words(query)).count : 0) }
+    private func count(_ t: Tab) -> Int { Catalog.search(query, t).count + (t == .media ? matching(WordSearch.words(query)).count : 0) }
 
     // MARK: Files
 
@@ -132,7 +132,7 @@ final class LibraryState {
     }
 
     private func matching(_ words: [String]) -> [MediaItem] {
-        Finder.rank(model.project?.media ?? [], words) { ($0.name, $0.labels ?? [], $0.notes ?? "", $0.kind == .image ? "pictures photo image" : ($0.kind == .audio ? "sound audio music" : "video movie")) }
+        WordSearch.rank(model.project?.media ?? [], words) { ($0.name, $0.labels ?? [], $0.notes ?? "", $0.kind == .image ? "pictures photo image" : ($0.kind == .audio ? "sound audio music" : "video movie")) }
     }
 
     private func fileCard(_ m: MediaItem, on shelf: String) -> Card {
