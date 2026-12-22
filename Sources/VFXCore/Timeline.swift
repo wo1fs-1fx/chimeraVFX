@@ -194,8 +194,13 @@ public enum Timeline {
 
     /// Moves the clips of a lane that start at or after `t` (and what is attached above them, on the main lane).
     static func shift(after t: Double, lane: Int, by d: Double, in c: inout Comp) {
-        let e = c.frame * 0.51
-        for i in c.clips.indices where c.clips[i].start >= t - e && (c.clips[i].lane == lane || (lane == 0 && c.magnetic)) { c.clips[i].start = max(0, c.clips[i].start + d) }
+        let e = c.frame * 0.51, all = lane == 0 && c.magnetic
+        // Music from the very start stays there when a clip goes in before the first one.
+        let first = all && t < e ? self.lane(0, of: c).first : nil
+        for i in c.clips.indices where c.clips[i].start >= t - e && (c.clips[i].lane == lane || all) {
+            if let first, c.clips[i].lane != 0, c.clips[i].start < e, !hangs(c.clips[i], on: first) { continue }
+            c.clips[i].start = max(0, c.clips[i].start + d)
+        }
     }
 
     /// Removes what a lane shows between two times, trimming or splitting clips at the edges.
@@ -299,6 +304,7 @@ public enum Timeline {
         let follow = ripple || (c.magnetic && k.lane == 0)
         let lim = trimLimits(k, atStart: atStart, ripple: follow, comp: c, in: p)
         let at = c.snapToFrame(t).clamped(lim.lowerBound, lim.upperBound)
+        let hanging = atStart && c.magnetic && k.lane == 0 ? hangers([k], in: c) : []
         p.edit(comp) { c in
             guard let i = c.index(id) else { return }
             if atStart {
@@ -306,11 +312,14 @@ public enum Timeline {
                 if follow { n.start = k.start }
                 c.clips[i] = n
                 if follow { shiftOthers(id, after: k.end, by: k.start - at, in: &c) }
+                // What lies over it stays with the moment it was put on.
+                for j in c.clips.indices where hanging.contains(c.clips[j].id) { c.clips[j].start = max(k.start, c.clips[j].start + k.start - at) }
             } else {
                 c.clips[i] = trimmed(k, start: k.start, end: at)
                 if follow { shiftOthers(id, after: k.end, by: at - k.end, in: &c) }
             }
             pack(&c)
+            untangle(&c)
         }
     }
 
@@ -343,41 +352,69 @@ public enum Timeline {
 
     // MARK: Moving and removing
 
+    /// The lane a clip goes to when `moving` ones go `dl` lanes up. Sound stays below the main lane, and on its own lane when pictures
+    /// move along with it.
+    public static func landing(_ k: Clip, _ dl: Int, with moving: [Clip]) -> Int {
+        guard k.kind == .audio, k.lane < 0 else { return k.lane + dl }
+        return moving.contains { $0.kind != .audio } ? k.lane : min(-1, k.lane + dl)
+    }
+
     /// Moves clips by a time and a number of lanes, keeping their arrangement. Where they would cover other clips they go to free lanes.
-    /// On the magnetic main lane a clip takes the place it is dropped at and the others close up.
+    /// On the magnetic main lane a clip goes in at the cut nearest to its start and the others close up. What lies over it, and what is
+    /// linked to it, stays with it.
     public static func move(_ ids: Set<ID>, by d: Double, lanes dl: Int, comp: ID, in p: inout Project) {
         p.edit(comp) { c in
-            let moving = c.clips.filter { ids.contains($0.id) }
-            guard let first = moving.map(\.start).min() else { return }
+            let moving = c.clips.filter { ids.contains($0.id) }.sorted { $0.start < $1.start }
+            guard let first = moving.first?.start else { return }
             let shift = c.snapToFrame(max(-first, d))
-            let magnetic = c.magnetic
-            // Where a clip lands is judged by the arrangement on screen, before the others close up.
-            let shown = lane(0, of: c).filter { !ids.contains($0.id) }
-            var landed = 0
+            let main = c.magnetic ? moving.filter { landing($0, dl, with: moving) == 0 } : [], along = main.filter { $0.lane == 0 }
+            let inMain = Set(main.map(\.id)), hanging = hangers(along, in: c).subtracting(ids)
             var rest = c
-            rest.clips.removeAll { ids.contains($0.id) }
-            if magnetic && moving.contains(where: { $0.lane == 0 }) { pack(&rest) }
-            for k in moving.sorted(by: { $0.start < $1.start }) {
+            rest.clips.removeAll { ids.contains($0.id) || hanging.contains($0.id) }
+            if !main.isEmpty || (c.magnetic && moving.contains { $0.lane == 0 }) { pack(&rest) }
+            for k in main {
+                // With the others closed up, its old place is a cut too: a clip that hasn't moved stays.
+                let held = max(0, k.start + shift), cuts = [0] + lane(0, of: rest).map(\.end)
                 var n = k
-                n.lane += dl
-                n.start = max(0, k.start + shift)
-                if magnetic && n.lane == 0 {
-                    // Takes the place among the main clips where its middle was dropped.
-                    let mid = n.start + n.duration / 2, main = lane(0, of: rest)
-                    let place = shown.filter { $0.start + $0.duration / 2 <= mid }.count + landed
-                    n.start = place < main.count ? main[place].start : (main.last?.end ?? 0)
-                    landed += 1
-                    Timeline.shift(after: n.start, lane: 0, by: n.duration, in: &rest)
-                } else {
-                    n.lane = freeLane(from: n.lane, n.start, n.end, in: rest, down: n.lane < 0)
-                }
+                n.lane = 0
+                n.start = cuts.min { abs($0 - held) < abs($1 - held) } ?? 0
+                Timeline.shift(after: n.start, lane: 0, by: n.duration, in: &rest)
                 rest.clips.append(n)
             }
-            if magnetic { pack(&rest) }
+            if !main.isEmpty { pack(&rest) }
+            // How far main clips really went: others that belong to them go just as far.
+            let went = along.map { k in (clip: k, by: (rest.clip(k.id)?.start ?? k.start) - k.start) }
+            for k in c.clips.filter({ (ids.contains($0.id) && !inMain.contains($0.id)) || hanging.contains($0.id) }).sorted(by: { $0.start < $1.start }) {
+                let owner = went.first { m in hangs(k, on: m.clip) || (k.link != nil && k.link == m.clip.link) }
+                let to = hanging.contains(k.id) ? k.lane : landing(k, dl, with: moving)
+                var n = k
+                n.start = max(0, k.start + (owner?.by ?? shift))
+                n.lane = hanging.contains(k.id) && isFree(to, n.start, n.end, in: rest) ? to : freeLane(from: to, n.start, n.end, in: rest, down: to < 0)
+                rest.clips.append(n)
+            }
             // Keeps the order clips had in the file.
             let order = Dictionary(uniqueKeysWithValues: c.clips.enumerated().map { ($1.id, $0) })
             rest.clips.sort { (order[$0.id] ?? 0) < (order[$1.id] ?? 0) }
             c = rest
+            untangle(&c)
+        }
+    }
+
+    /// True for a clip that belongs to one of the main lane: it starts over it, and at least half of it lies there. Music or a grade that
+    /// runs on over many clips belongs to none of them.
+    static func hangs(_ k: Clip, on m: Clip) -> Bool { k.lane != 0 && k.start >= m.start - 1e-6 && k.start < m.end - 1e-6 && min(k.end, m.end) - k.start >= k.duration * 0.5 - 1e-6 }
+    /// What lies over these main clips.
+    static func hangers(_ main: [Clip], in c: Comp) -> Set<ID> { main.isEmpty ? [] : Set(c.clips.filter { k in main.contains { hangs(k, on: $0) } }.map(\.id)) }
+
+    /// After main clips have moved, others that went along can come to lie over each other: the later one goes to a free lane.
+    static func untangle(_ c: inout Comp) {
+        guard c.magnetic else { return }
+        let e = c.frame * 0.51
+        for l in Set(c.clips.map(\.lane)) where l != 0 {
+            var end = -Double.infinity
+            for k in lane(l, of: c) {
+                if k.start < end - e, let i = c.index(k.id) { c.clips[i].lane = freeLane(from: l, k.start, k.end, in: c, down: l < 0, except: [k.id]) } else { end = max(end, k.end) }
+            }
         }
     }
 
@@ -394,6 +431,7 @@ public enum Timeline {
                 for i in c.clips.indices where c.clips[i].lane == k.lane && c.clips[i].start >= k.end - 1e-6 { c.clips[i].start = max(0, c.clips[i].start - k.duration) }
             }
             pack(&c)
+            untangle(&c)
         }
     }
 
@@ -419,6 +457,7 @@ public enum Timeline {
             if c.magnetic && k.lane == 0 {
                 shiftOthers(id, after: k.end, by: n.duration - k.duration, in: &c)
                 pack(&c)
+                untangle(&c)
             } else if !isFree(k.lane, n.start, n.end, in: c, except: [id]) {
                 c.clips[i].lane = freeLane(from: k.lane, n.start, n.end, in: c, down: k.lane < 0, except: [id])
             }
