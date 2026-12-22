@@ -147,7 +147,8 @@ enum KeyEffects {
             EffectPreset("Black Paper", ["color": "#000000", "tolerance": 22, "softness": 40, "brightness": 100]),
             EffectPreset("Blue Sky", ["color": "#5B93D6", "tolerance": 30, "softness": 35, "brightness": 25]),
         ],
-        passes: [.run("cut"), .run("shrunk", times: rounds), .run("finish")], stage: .cutout,
+        passes: [.run("cut"), .run("shrunk", times: rounds), .run("finish")],
+        showcase: ["color": "#D9527A", "tolerance": 40, "softness": 35],
         shader: tools + """
         float4 cut(FX fx, P p) {
           float4 c = fx.src(); float3 v = plain(c), a = rgb2oklab(clamp(v, 0.0, 1.0)), b = rgb2oklab(p.color.rgb), d = a - b;
@@ -166,7 +167,7 @@ enum KeyEffects {
         about: "Makes the bright or the dark parts of the picture clear, for ink on paper, silhouettes, smoke and titles filmed off a wall.",
         tags: ["brightness", "transparent", "matte", "white background", "black background", "silhouette"],
         params: [
-            .choice("remove", "Remove", "bright", [("bright", "Bright Parts"), ("dark", "Dark Parts")]),
+            .choice("remove", "Remove", "bright", [("bright", "Bright Parts"), ("dark", "Dark Parts")], "Which parts become clear"),
             .percent("level", "Level", 40, 0...100, "The brightness where parts start to disappear"),
             .percent("softness", "Softness", 20, 0...100, "How gradually they do"),
             .px("smooth", "Smoothing", 1, 0...60, "Evens out noise in the edge", slider: 0...12),
@@ -201,7 +202,7 @@ enum KeyEffects {
             .percent("color", "Color", 0, -100...100, "Paler or stronger colors"),
         ],
         presets: [EffectPreset("Solid Fire", ["strength": 190, "black": 4]), EffectPreset("Dirty Black", ["black": 12]), EffectPreset("Faint Dust", ["strength": 60, "color": -100, "black": 5])],
-        stage: .cutout,
+        showcase: ["black": 14, "strength": 160],
         shader: """
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 v = max(plain(c) - p.black, 0.0) / (1.0 - p.black);
@@ -228,6 +229,7 @@ enum KeyEffects {
             EffectPreset("Thicker", ["shrink": -6, "soften": 1]), EffectPreset("Tidy Key", ["shrink": 1, "soften": 1.5, "clear": 12, "solid": 15]),
         ],
         passes: [.run("levels"), .run("shrunk", times: rounds), .blur { $0["soften"] }, .run("finish")], margin: { max(0, -$0["shrink"]) + $0["soften"] }, stage: .cutout,
+        showcase: ["shrink": 9, "soften": 30],
         shader: tools + """
         float4 levels(FX fx, P p) {
           float4 c = fx.src(); float lo = p.clear * 0.98, a = clamp((c.a - lo) / max(1.0 - p.solid * 0.98 - lo, 0.02), 0.0, 1.0);

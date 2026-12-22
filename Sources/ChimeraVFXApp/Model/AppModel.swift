@@ -131,9 +131,13 @@ final class AppModel {
     /// Back to the start screen.
     func close() { whenSaved { [weak self] in self?.forget() } }
 
-    /// Lets go of the open project, saved or not.
+    /// Lets go of the open project, saved or not, and of what was going on in it: in the next one the same ids are other things.
     private func forget() {
         player.pause()
+        player.tryOut(nil)
+        viewer.endPick(nil)
+        viewer.bypass = nil; viewer.typing = nil; viewer.fullScreen = false
+        Flyout.shared.close()
         saving?.cancel()
         unsaved = false; saveProblem = nil
         project = nil
@@ -142,7 +146,7 @@ final class AppModel {
         undone = []; done = []
         clearSelection()
         problems = [:]
-        timeline.opened = []
+        timeline.opened = []; timeline.curves = []; timeline.renaming = nil
         Saved.set("lastProject", nil)
     }
 
@@ -217,12 +221,16 @@ final class AppModel {
     /// both versions are here now.
     @discardableResult
     func saveNow() -> Bool {
+        endTyping()
         guard unsaved, let p = project else { return true }
         let store = store
         // (A version that is being written at this moment comes first.)
         saved(revision, disk.sync { Result { try store.save(p) } })
         return !unsaved
     }
+
+    /// A value that is being typed is taken over, as with a click elsewhere: it would be lost, or missing in what is made of the project.
+    func endTyping() { for w in NSApplication.shared.windows where w.firstResponder is NSText { w.makeFirstResponder(nil) } }
 
     /// Runs what takes the open project away once all of it is on disk. When it can't be saved it stays, and the person is asked.
     func whenSaved(_ next: @escaping @MainActor () -> Void) { if saveNow() { next() } else { askAboutSaving(next) } }

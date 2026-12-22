@@ -169,9 +169,9 @@ extension PrintEffects {
           if (p.palette == 14) { int l = p.levels; c = float3(i % l, (i / l) % l, i / (l * l)) / float(l - 1); } else c = ink(p, i);
           float a = cellRead(fx.passT[1], g, t).a;
           if (a < 0.999) a = step(0.5 + (threshold(fx, p, shuffled(p, fx, t + g.first)) - 0.5) * p.amount, a);
-          // Gaps are whole pixels wide too; a gap thinner than one is drawn fainter, and pixels too small to have one lose it.
+          // Gaps are whole pixels wide too; a gap thinner than one is drawn fainter, and pixels too small to have one take on what it would add.
           float2 in = fx.pos - floor(fx.pos / g.size) * g.size; float wide = p.gap * g.size.x, line = max(1.0, floor(wide + 0.25));
-          float k = step(g.size.x - line, max(in.x, in.y)) * min(1.0, wide) * step(2.5, g.size.x);
+          float k = g.size.x < 2.5 ? 1.0 - (1.0 - p.gap) * (1.0 - p.gap) : step(g.size.x - line, max(in.x, in.y)) * min(1.0, wide);
           c = mix(c, p.palette == 4 ? ink(p, 3) : (p.palette == 14 ? c * 0.3 : ink(p, 0)), k * 0.8);
           return premul(c, a);
         }

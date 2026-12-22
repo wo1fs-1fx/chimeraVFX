@@ -177,7 +177,7 @@ private struct AgentSettings: View {
                 if a.port != nil {
                     Setting("Token", "Programs that send web requests need it. A new one shuts them out; Claude Code and the command line tool find it by themselves.") {
                         TextButton(renewed ? "Done" : "New Token", height: 24) { a.renewToken(); renewed = true; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { renewed = false } }
-                            .frame(width: 84, alignment: .trailing)
+                            .fixedSize().frame(width: 92, alignment: .trailing)
                     }
                 }
             }

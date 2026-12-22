@@ -102,6 +102,7 @@ extension StylizeEffects {
             .blur(scale: 0.25, linear: true, input: 1) { $0["pitch"] * 3 + 14 },
             .run("wall"),
         ],
+        showcase: ["pitch": 34],
         shader: grid + """
         // Panels are never quite alike.
         static float3 panelTint(float2 cell, float n, float seams) { return 1.0 + (hash32(floor(cell / n) + 7.0) - 0.5) * 0.14 * seams; }
@@ -157,6 +158,7 @@ extension StylizeEffects {
             EffectPreset("On Black", ["cloth": "#16161B", "bare": 30]),
         ],
         passes: [.blur(scale: 0.5) { $0["size"] * 0.55 }, .run("effect")],
+        showcase: ["size": 44],
         shader: PaintKit.relief + grid + """
         // One thread of a cross, running along d through the middle of the cell: x how much of the pixel it covers, y how much light it gets, z how far along it this is.
         static float3 strand(float2 f, float2 d, float width, float size, float relief) {
@@ -206,6 +208,7 @@ extension StylizeEffects {
             EffectPreset("Holiday Sweater", ["size": 22, "steps": 4]),
         ],
         passes: [.blur(scale: 0.5) { $0["size"] * 0.5 }, .run("effect")],
+        showcase: ["size": 60],
         shader: grid + """
         float4 effect(FX fx, P p) {
           float size = max(p.size, 4.0), tall = 0.76; float2 q = (fx.pos - fx.size * 0.5) / size;
@@ -236,7 +239,7 @@ extension StylizeEffects {
           }
           // Between the stitches it is dark.
           float3 flat_ = fewer(plain(base), float(p.steps)), rgb = found.rgb + flat_ * mix(0.8, 0.22, p.relief) * (1.0 - cover);
-          return premul(mix(flat_ * (1.0 - 0.22 * p.relief), rgb, fine), base.a);
+          return premul(mix(flat_ * (1.0 - 0.36 * p.relief), rgb, fine), base.a);
         }
         """)
 
@@ -259,6 +262,7 @@ extension StylizeEffects {
             EffectPreset("Gray Set", ["colors": "gray", "gloss": 35]),
         ],
         passes: [.blur(scale: 0.5) { $0["size"] * 0.5 }, .run("sort", scale: 0.25), .run("build")],
+        showcase: ["size": 62],
         shader: grid + """
         // What is in the box.
         constant float3 toys[] = {
@@ -313,7 +317,7 @@ extension StylizeEffects {
           // A window reflected in the plastic.
           float shine = exp(-dot(o - l * n * 0.30, o - l * n * 0.30) * 5.0) * 0.16 + in * exp(-dot(f - l * 0.15, f - l * 0.15) * 70.0) * 0.45;
           rgb += (0.35 + 0.65 * c.rgb) * shine * p.gloss;
-          return premul(mix(c.rgb * 0.95, clamp(rgb, 0.0, 1.0), 0.35 + 0.65 * fine), c.a);
+          return premul(mix(c.rgb * 0.97 + 0.045, clamp(rgb, 0.0, 1.0), 0.35 + 0.65 * fine), c.a);
         }
         """)
 }

@@ -19,25 +19,29 @@ extension PaintEffects {
             EffectPreset("Fine Pen", ["weight": 1.8, "detail": 75, "blacks": 20, "rough": 10]),
             EffectPreset("Bold Brush", ["weight": 8, "detail": 40, "blacks": 60, "rough": 80]),
             EffectPreset("Ink and Wash", ["weight": 3, "blacks": 25, "wash": 75, "rough": 50]),
-            EffectPreset("White on Black", ["blacks": 30, "ink": "#F4F1E8", "paper": "#101014"]),
+            EffectPreset("White on Black", ["blacks": 52, "detail": 80, "ink": "#F4F1E8", "paper": "#101014"]),
             EffectPreset("Trembling Line", ["weight": 4, "detail": 60, "shake": 65]),
         ],
         passes: PaintKit.study { $0["weight"] * 1.4 + 5 } + [.run("draw")],
         animated: true, still: { $0["shake"] == 0 },
+        showcase: ["weight": 6],
         shader: PaintKit.flow + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, float2(1, 0), 1.0, negative(p.ink, p.paper)); }
         float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight, negative(p.ink, p.paper)); }
         float4 draw(FX fx, P p) {
           float2 q = fx.pos / fx.px, off = tremble(fx, p.shake) + hand(q, 3.0) * 1.5 * fx.px;
           float4 t = fx.pass(5, fx.uv + off / fx.size);
-          // A dark picture gets more black than a light one.
-          float more = 0.45 * (around(fx) - 0.42), dark = mix(t.x, fx.pass(3, fx.uv + off / fx.size).w, 0.5) + (negative(p.ink, p.paper) ? -more : more), high = tooth(q, fx.px);
+          // Dark places get more black than light ones.
+          float more = 0.15 * (around(fx) - 0.45), dark = mix(t.x, fx.pass(3, fx.uv + off / fx.size).w, 0.5) + (negative(p.ink, p.paper) ? -more : more), high = tooth(q, fx.px);
           // Shadows turn black, and edges long before them.
-          float ink = 1.12 * dark + mix(3.0, 14.0, p.detail) * (t.y - 0.6 * t.z), mark = 1.12 - 0.95 * p.blacks;
+          float ink = 1.12 * dark + mix(3.0, 14.0, p.detail) * mix(0.4, 1.0, faint(p.weight)) * (t.y - 0.6 * t.z), mark = 1.12 - 0.95 * p.blacks;
           // Bristles run along the shapes.
           float2 on = shapeAt(fx, fx.pos + off) * 1.5 * fx.px;
-          mark += p.rough * ((t.w + fx.pass(5, fx.uv + (off + on) / fx.size).w - 1.0) * 1.1 + (high - 0.5) * 0.10);
-          float soft = max(fwidth(ink - mark) * 0.7, 0.02), k = smoothstep(mark - soft, mark + soft, ink);
+          // Smoothed over fewer of its grains, as in a small preview, noise is stronger.
+          float even = sqrt(min(1.0, max(1.0, 3.0 * fx.px) / max(2.4 * fx.px, 1.5) / 1.25));
+          mark += p.rough * ((t.w + fx.pass(5, fx.uv + (off + on) / fx.size).w - 1.0) * 1.1 * even + (high - 0.5) * 0.10);
+          // In a small preview the finest shapes blend with the paper between them.
+          float soft = max(fwidth(ink - mark) * 0.7, 0.02) + 0.12 * max(0.0, 0.8 - fx.px), k = smoothstep(mark - soft, mark + soft, ink);
           // Three tones of thinned ink, each with a darker rim.
           float tone = fx.pass(3, fx.uv + (hand(q * 0.7, 9.0) * 6.0 * fx.px + off) / fx.size).w + (vnoise(q / 90.0) - 0.5) * 0.14, wash = 0.0;
           for (int i = 0; i < 3; i++) {
@@ -71,11 +75,13 @@ extension PaintEffects {
             EffectPreset("Blueprint", ["ink": "#DDEBFF", "paper": "#1D4C97", "outline": 80, "hand": 15, "darkness": 40]),
         ],
         passes: PaintKit.study { _ in 9 } + [.run("draw")],
+        showcase: ["gap": 22],
         shader: PaintKit.flow + PaintKit.paper + PaintKit.lines + """
         float4 field(FX fx, P p) { return drawnField(fx, float2(1, 0), 1.0, negative(p.ink, p.paper)); }
         float4 edges(FX fx, P p) { return across(fx, fx.srcT, max(p.gap * 0.38, 1.5 * fx.px), negative(p.ink, p.paper)); }
-        // One set of pen lines, gap pixels apart: thicker where it is darker (0..1). Returns how much ink lies here.
-        static float penLines(float2 pos, float angle, float gap, float dark, float loose, float seed) {
+        // One set of pen lines, gap pixels apart: thicker where it is darker (0..1). Returns how much ink lies here. seen: how much of the lines there is;
+        // the rest is the gray they make together.
+        static float penLines(float2 pos, float angle, float gap, float dark, float loose, float seed, float seen) {
           float2 m = turn(pos, -angle); float ink = 0.0;
           for (int k = -1; k <= 1; k++) {
             float row = floor(m.y / gap) + float(k), r = hash12(float2(row, seed)), s = m.x / (gap * mix(60.0, 16.0, loose)) + r * 9.0, t = fract(s); float2 rnd = hash22(float2(row, floor(s) + seed * 31.7));
@@ -86,21 +92,21 @@ extension PaintEffects {
             // Thinner than a pixel: paler instead.
             ink = max(ink, clamp(thick * 0.5 - abs(m.y - y) + 0.5, 0.0, 1.0) * min(1.0, thick * 1.2));
           }
-          return ink;
+          return seen < 1.0 ? mix((0.14 + 0.50 * dark) * smoothstep(0.0, 0.12, dark) * mix(1.0, 0.62 + 0.2 * dark, step(0.01, loose)), ink, seen) : ink;
         }
         float4 draw(FX fx, P p) {
           float2 q = fx.pos / fx.px;
           float soft = fx.pass(3, fx.uv).w, wide = around(fx);
-          float dark = smoothstep(0.12, 1.0, mix(soft, fx.pass(5, fx.uv).x, 0.6)) * (0.45 + 0.9 * p.darkness), gap = max(p.gap, 3.0), ink = 0.0;
+          float dark = smoothstep(0.12, 1.0, mix(soft, fx.pass(5, fx.uv).x, 0.6)) * (0.45 + 0.9 * p.darkness), gap = max(p.gap, 3.0), seen = mix(0.4, 1.0, smoothstep(1.4, 3.2, p.gap)), ink = 0.0;
           float2 pos = fx.pos - float2(sin(p.angle), -cos(p.angle)) * p.bend * (soft * 0.6 + 0.4 * wide) * 46.0 * fx.px;
           // Along, across, and the two diagonals between, each from a darker tone on.
           for (int i = 0; i < p.directions; i++) {
             float from = p.directions == 1 ? 0.0 : float(i) * 0.24, a = p.angle + (i == 0 ? 0.0 : (i == 1 ? 1.35 : (i == 2 ? 0.70 : -0.62)));
             float k = clamp((dark - 0.03 - from) / (p.directions == 1 ? 0.9 : 0.42), 0.0, 1.0);
-            if (k > 0.0) ink = 1.0 - (1.0 - ink) * (1.0 - penLines(pos, a, gap * (1.0 + 0.07 * float(i)), k * (p.directions == 1 ? 1.35 : 0.75), p.hand, 3.0 + float(i) * 7.0));
+            if (k > 0.0) ink = 1.0 - (1.0 - ink) * (1.0 - penLines(pos, a, gap * (1.0 + 0.07 * float(i)), k * (p.directions == 1 ? 1.35 : 0.75), p.hand, 3.0 + float(i) * 7.0, seen));
           }
           float2 off = hand(q, 5.0) * 4.0 * p.hand * fx.unit(); float4 t = fx.pass(5, fx.uv + off);
-          float low = mix(0.045, 0.006, p.outline), line = smoothstep(low, low + mix(0.05, 0.02, p.outline), t.y * (0.7 + 0.6 * vnoise(q / 40.0))) * smoothstep(0.0, 0.1, p.outline);
+          float low = mix(0.045, 0.006, p.outline), line = smoothstep(low, low + mix(0.05, 0.02, p.outline), t.y * (0.7 + 0.6 * vnoise(q / 40.0))) * smoothstep(0.0, 0.1, p.outline) * faint(p.gap * 0.38);
           ink = max(ink, line);
           return inked(p.ink.rgb, ink * 0.96, p.paper, p.paper.rgb * (0.965 + 0.05 * tooth(q, fx.px)), fx.src(fx.uv).a);
         }
@@ -194,10 +200,10 @@ extension PaintEffects {
             .percent("rough", "Irregular", 45, 0...100, "Threads of different thickness, slubs and knots"),
             .angle("light", "Light Angle", -125, "Where the light comes from; -90 is above"),
             .percent("worn", "Worn Paint", 0, 0...100, "Color rubbed off the high threads, down to the cloth"),
-            .color("cloth", "Cloth Color", "#E3D8C3", "What shows where the paint is worn off"),
+            .color("cloth", "Cloth Color", "#E3D8C3", "What shows where the paint is worn off").when("worn", over: 0),
         ],
         presets: [
-            EffectPreset("Fine Linen", ["size": 4, "depth": 45, "rough": 70]),
+            EffectPreset("Fine Linen", ["size": 4.5, "depth": 100, "rough": 70]),
             EffectPreset("Coarse Burlap", ["size": 16, "depth": 90, "rough": 90]),
             EffectPreset("Old Banner", ["size": 8, "depth": 60, "worn": 60, "rough": 60]),
         ],

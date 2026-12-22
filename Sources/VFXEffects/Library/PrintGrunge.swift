@@ -67,7 +67,7 @@ extension PrintEffects {
           float worn = s.r, corner = sqrt(p.edges) * exp(-max(side(fx, q), 0.0) / 42.0);
           // Flakes come off in pieces: the pieces, how worn the place is and a crumbly fractal decide together.
           float3 big = plates(q / 74.0 + jag * 0.42), small = plates(q / 21.0 + jag * 0.9 + 5.0);
-          float crumb = grit(q * 0.085 + jag, 3), grain = grit(q * 0.55, 3);
+          float crumb = grit(q * 0.085 + jag, 3);
           float hold = (worn - 0.5) * 1.5 + (hash12(big.yz) - 0.5) * 0.20 + (hash12(small.yz + 3.0) - 0.5) * 0.13 + (s.a - 0.5) * 0.35
               + (crumb - 0.5) * 0.30;
           float need = max(p.chips > 0.001 ? mix(-0.62, 0.14, p.chips) : -2.0, mix(-0.90, 0.55, corner) - (p.edges > 0.001 ? 0.0 : 2.0));
@@ -76,7 +76,7 @@ extension PrintEffects {
           float coat = clamp((left + rim) / soft + 0.5, 0.0, 1.0);
           // Around the holes and along the sides the paint is rubbed thin: the ground comes through in grains.
           float rub = smoothstep(0.20, 0.0, left) * 0.17 + corner * 0.10;
-          rub = smoothstep(0.02, 0.10, rub) * smoothstep(0.70 - rub, 0.78 - rub, grain);
+          if (rub > 0.02) { float grain = grit(q * 0.55, 3); rub = smoothstep(0.02, 0.10, rub) * smoothstep(0.70 - rub, 0.78 - rub, grain); } else rub = 0.0;
           // Cracks run between large plates and stop somewhere; finer ones branch off where it is worn.
           float3 wide = plates(q / 330.0 + jag * 0.085 + 9.0);
           float d = wide.x * 330.0, run = smoothstep(0.70 - 0.50 * p.cracks, 0.80 - 0.40 * p.cracks, vnoise(q * 0.0049 + 31.0) * 0.7 + worn * 0.35);
@@ -108,7 +108,8 @@ extension PrintEffects {
           float3 grimy = mix(float3(1.0), float3(0.34, 0.28, 0.22), dirt * 0.9) * (1.0 - 0.8 * speck); c *= grimy;
           // Light comes from the top left: the broken rim of the paint catches it, and throws a thin shadow on the ground.
           float2 e = fx.unit() * 1.2; float lit = fx.pass(1, fx.uv + e).r - fx.pass(1, fx.uv - e).r;
-          float3 base = ground(p.under, q) * mix(float3(1.0), p.tint.rgb * 1.15, p.cast * 0.6),
+          // The ground is a lot of work, and only seen through holes and thin places.
+          float3 base = (r.r < 1.0 || r.a > 0.0 ? ground(p.under, q) : float3(0.5)) * mix(float3(1.0), p.tint.rgb * 1.15, p.cast * 0.6),
               coat = mix(base, float3(0.90, 0.88, 0.83), 0.6) * (0.90 + 0.14 * g);
           base *= (1.0 - 0.45 * smoothstep(0.25, 0.95, near.r)) * mix(float3(1.0), grimy, 0.6); coat *= mix(float3(1.0), grimy, 0.5);
           if (p.under == 3) c *= mix(float3(1.0), float3(0.80, 0.48, 0.26), clamp((1.0 - near.r) * 1.3, 0.0, 0.8) * r.r);

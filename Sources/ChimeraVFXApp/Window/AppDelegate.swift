@@ -1,5 +1,4 @@
 import AppKit
-import VFXAgent
 import VFXCore
 import VFXEffects
 import VFXRender
@@ -28,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         #endif
         NSApp.setActivationPolicy(.regular)
-        model.agents.start(CommandEngine(host: AppHost(model)))
+        model.agents.start(model)
         window.show()
         NSApp.activate(ignoringOtherApps: true)
         let last = Saved.text("lastProject", "")
@@ -45,12 +44,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         model.player.pause()
         let saved = model.saveNow()
-        if saved, leaves || model.exports.running == nil {
+        if saved, leaves || model.exports.running.isEmpty {
             model.agents.stop()
             return .terminateNow
         }
         window?.window.makeKeyAndOrderFront(nil)
-        if !saved { model.askAboutSaving { NSApp.terminate(nil) } } else if let x = model.exports.running {
+        if !saved { model.askAboutSaving { NSApp.terminate(nil) } } else if let x = model.exports.running.first {
             model.panels.showExport = false
             model.panels.question = Question(title: "Quit while “\(x.name)” is being exported?", text: "The export stops, and the unfinished file is deleted.", button: "Quit Anyway", danger: true) { [weak self] in self?.leave() }
         }
@@ -61,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func leave(_ tries: Int = 20) {
         leaves = true
         model.exports.stopAll()
-        if model.exports.running == nil || tries == 0 { NSApp.terminate(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.leave(tries - 1) } }
+        if model.exports.running.isEmpty || tries == 0 { NSApp.terminate(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.leave(tries - 1) } }
     }
 
     /// Files dropped on the app's icon, or opened with it.

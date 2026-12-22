@@ -102,7 +102,7 @@ final class FormTool: StageHandles {
     /// A click without a drag makes one of a usual size.
     private func place(_ press: StagePress, _ s: StageScene) {
         let sheet = StageSheet(s), size = sheet.rig.map { min($0.size.x, $0.size.y) * 0.25 } ?? min(s.comp.size.x, s.comp.size.y) * 0.15
-        if let c = sheet.under(press.at) { make(StageForm(center: c, half: Vec2(size, size), angle: 0, ellipse: ellipse), sheet) }
+        if let c = sheet.under(aim.land(press.at, s, sticks: view.snaps(press.flags)).at) { make(StageForm(center: c, half: Vec2(size, size), angle: 0, ellipse: ellipse), sheet) }
     }
 
     private func make(_ f: StageForm, _ sheet: StageSheet) {
@@ -261,25 +261,36 @@ final class TextTool: StageHandles {
     private var model: AppModel { view.model }
     init(_ view: ViewerView) { self.view = view }
     private var band: StageBox?
+    private let aim = StageAim()
 
     func draw(_ ink: inout StageInk, _ s: StageScene) {
+        if view.grip?.id == "text", !view.isDragging, let p = view.pointer { view.lines(&ink, aim.land(s.map.stage(p), s, sticks: view.snaps(view.held)).guides) }
         if let id = view.grip.flatMap({ $0.id.hasPrefix("text ") ? String($0.id.dropFirst(5)) : nil }), let k = s.comp.clip(id), let c = Rig(k, s.e, time: s.time)?.corners { ink.path(c.map(s.map.view), closed: true, StageInk.accent, ends: .square) }
         if let b = band { ink.path(b.corners.map(s.map.view), closed: true, StageInk.accent, ends: .square) }
     }
 
     func grip(at p: ViewPoint, _ flags: NSEvent.ModifierFlags, _ s: StageScene) -> StageGrip? {
         if let id = s.hits(s.map.stage(p)).first(where: { s.comp.clip($0)?.kind == .text }) { return StageGrip(id: "text \(id)", cursor: .iBeam, click: { [weak self] q in self?.view.typing.write(in: id, at: q.at) }) }
-        return StageGrip(id: "text", cursor: .iBeam, drag: { [weak self] in self?.draw($0) }, click: { [weak self] q in self?.view.typing.write(at: q.at, wrap: nil) })
+        return StageGrip(id: "text", cursor: .iBeam, follows: true, drag: { [weak self] in self?.draw($0, s) }, click: { [weak self] q in
+            guard let self else { return }
+            self.view.typing.write(at: self.aim.land(q.at, s, sticks: self.view.snaps(q.flags)).at)
+        })
     }
 
-    private func draw(_ press: StagePress) -> StageDrag? {
-        StageDrag(move: { [weak self] to, _ in
-            self?.band = StageBox([press.at, to])
-            self?.view.note = self?.band.map { "\(BoxHandles.round($0.size.x)) wide" }
+    /// A drag says how wide the text may get before it breaks into lines.
+    private func draw(_ press: StagePress, _ s: StageScene) -> StageDrag? {
+        let snap = StageSnap(s, moving: []), first = view.snaps(press.flags) ? press.at + snap.pull(point: press.at) : press.at
+        return StageDrag(move: { [weak self] to, flags in
+            guard let self else { return }
+            var f = to
+            if self.view.snaps(flags) { f = f + snap.pull(point: f) } else { snap.clear() }
+            self.band = StageBox([first, f])
+            self.view.guides = snap.guides
+            self.view.note = self.band.map { "\(BoxHandles.round($0.size.x.rounded())) wide" }
         }, end: { [weak self] in
             guard let self, let b = self.band else { return }
             self.band = nil
-            self.view.typing.write(at: b.middle, wrap: b.size.x > 20 ? b.size.x : nil)
+            if b.size.x > 20 { self.view.typing.write(in: b) } else { self.view.typing.write(at: b.middle) }
         }, cancel: { [weak self] in self?.band = nil })
     }
 }

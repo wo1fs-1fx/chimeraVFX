@@ -79,6 +79,33 @@ import Testing
     /// What is in the folder now.
     var files: [String] { ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() }
 
+    /// An edge between two colors stays in its place, also when a video goes in and out several times.
+    @Test func colorsStayInPlaceOverGenerations() async throws {
+        /// Where red turns into blue, in pixels, over the middle row.
+        func edge(_ url: URL) async throws -> Double {
+            let s = try #require(try await read(url).stills.first)
+            let v = (0..<s.w).map { x -> Double in let c = s.at(x, s.h / 2); return Double(c[0] - c[2]) }
+            let l = v[20], r = v[s.w - 20]
+            return v.reduce(0) { $0 + ($1 - r) / (l - r) }
+        }
+        for f in [ExportSettings.Format.h264, .prores422] {
+            let ending = f == .h264 ? "mp4" : "mov"
+            var p = project([solid("a", "#D02020", lane: 1, duration: 0.2, ["cropRight": Prop(.number(50))])], background: RGBA("#2050E0") ?? .black)
+            var places: [Double] = []
+            for turn in 0..<4 {
+                let url = folder.appendingPathComponent("\(f.rawValue)-\(turn).\(ending)")
+                let r = try Exporter.export(p, to: url, settings(f), media: MediaPool(), sound: Tone(), subjects: nil) { _ in true }
+                #expect(r.problems.isEmpty, "\(r.problems)")
+                places.append(try await edge(url))
+                p = project([Clip(id: "v", kind: .video, name: "v", duration: 0.2)])
+                p.media = [MediaItem(id: "m", name: "m", kind: .video, path: url.path, duration: 0.2, width: 320, height: 180, fps: 30)]
+                p.edit("main") { $0.clips[0].media = "m" }
+            }
+            // Half a pixel each time is what goes wrong when color samples are read as if they sat in the middle.
+            #expect(places.allSatisfy { abs($0 - 160) < 0.3 } && abs(places[3] - places[0]) < 0.15, "\(f.rawValue): \(places)")
+        }
+    }
+
     // MARK: Reading back
 
     struct Still {

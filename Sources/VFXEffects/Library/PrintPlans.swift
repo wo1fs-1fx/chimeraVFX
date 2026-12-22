@@ -51,8 +51,8 @@ extension PrintEffects {
 
         // An outline runs where that passes 0 while the picture itself rises by more than `need`. Dividing by the slope gives a line of even width.
         static float outline(float v, float2 rise, float width, float need) {
-          float2 slope = float2(dfdx(v), dfdy(v)); float off = abs(v) / max(length(slope), 1e-6);
-          return smoothstep(0.5 * width + 0.7, 0.5 * width - 0.5, off) * smoothstep(need, need * 1.7, length(rise)) * step(0.0, dot(slope, rise));
+          float2 slope = float2(dfdx(v), dfdy(v)); float off = abs(v) / max(length(slope), 1e-6), thin = min(width, 1.0); width = max(width, 1.0);
+          return thin * smoothstep(0.5 * width + 0.7, 0.5 * width - 0.5, off) * smoothstep(need, need * 1.7, length(rise)) * step(0.0, dot(slope, rise));
         }
 
         float4 draw(FX fx, P p) {
@@ -78,15 +78,16 @@ extension PrintEffects {
           for (int i = 0; i < 2; i++) {
             float y = dot(q, i == 0 ? float2(0.7071, 0.7071) : float2(0.7071, -0.7071)) / 9.0 + 0.15 * vnoise(q * 0.02),
                 d = abs(fract(y) - 0.5) * 9.0;
-            hatch = max(hatch, smoothstep(1.15, 0.35, d) * smoothstep(i == 0 ? 0.46 : 0.72, i == 0 ? 0.62 : 0.84, v) * (0.45 + 0.35 * v));
+            // Too fine to be seen: the tint it would give.
+            hatch = max(hatch, mix(0.17, smoothstep(1.15, 0.35, d), smoothstep(0.22, 0.45, fx.px)) * smoothstep(i == 0 ? 0.46 : 0.72, i == 0 ? 0.62 : 0.84, v) * (0.45 + 0.35 * v));
           }
-          hatch *= p.shade * smoothstep(0.3, 0.6, fx.px * 1.4);
+          hatch *= p.shade;
           // The grid starts in the middle; every fifth line is stronger.
           float cell = p.grid / fx.px;
           float2 g = (q - 0.5 * fx.size / fx.px) / cell, near = abs(g - round(g)) * cell,
               strong = step(abs(round(g) - 5.0 * round(g / 5.0)), float2(0.5));
           float half_ = max(0.5, 0.55 / fx.px);
-          float2 w = smoothstep(half_ * (1.0 + 0.7 * strong) + 0.35, half_ * (1.0 + 0.7 * strong) - 0.35, near) * (0.42 + 0.58 * strong);
+          float2 w = smoothstep(half_ * (1.0 + 0.7 * strong) + 0.35, half_ * (1.0 + 0.7 * strong) - 0.35, near) * (0.42 + 0.58 * strong) * (0.55 / half_);
           float grid = max(w.x, w.y) * p.gridShow * 0.75;
           if (p.frame) {
             float2 r = min(q, fx.size / fx.px - q); float d = min(r.x, r.y); grid *= step(46.0, d); hatch *= step(46.0, d); line *= step(46.0, d);
