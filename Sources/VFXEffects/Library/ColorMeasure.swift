@@ -42,7 +42,7 @@ extension ColorEffects {
         params: [
             .percent("amount", "Amount", 100, 0...150, "Everything together: 0 is the original", slider: 0...100),
             .percent("light", "Light", 60, 0...150, "How far dark, dull and harsh pictures are brought to a good exposure", slider: 0...100).in("What It Does"),
-            .percent("cast", "Remove Color Cast", 45, 0...100, "Makes white things white again; sunsets and colored light keep most of their mood").in("What It Does"),
+            .percent("cast", "Color Cast", 45, 0...100, "Makes white things white again; sunsets and colored light keep most of their mood").in("What It Does"),
             .percent("color", "Livelier Colors", 45, 0...200, "Strengthens pale colors; those that are strong already stay as they are", slider: 0...100).in("What It Does"),
             .percent("detail", "Detail", 30, 0...150, "Brings out structure without halos", slider: 0...100).in("What It Does"),
             .percent("bias", "Darker or Brighter", 0, -100...100, "If you want it darker or brighter than the measured result").in("Taste"),
@@ -101,7 +101,7 @@ extension ColorEffects {
             .percent("amount", "Colors", 85, 0...100, "How much of its colors the clip takes on"),
             .percent("light", "Light", 50, 0...100, "How much of its brightness and contrast the clip takes on"),
             .percent("rich", "Color Strength", 100, 0...200, "Paler or richer than in the other picture"),
-            .percent("clean", "Clean Black & White", 40, 0...100, "Keeps the darkest and brightest parts free of color"),
+            .percent("clean", "Clean Grays", 40, 0...100, "Keeps the darkest and brightest parts free of color"),
         ],
         presets: [
             EffectPreset("Full Match", ["amount": 100, "light": 100, "clean": 0]),
