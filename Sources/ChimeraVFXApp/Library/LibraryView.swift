@@ -205,10 +205,9 @@ private struct NothingHere: View {
     let state: LibraryState
     var body: some View {
         if state.searching {
-            let others = PanelState.Library.allCases.filter { state.hits[$0] ?? 0 > 0 }.map(\.name), some = others.dropLast().joined(separator: ", ")
             VStack(spacing: 0) {
-                EmptyNote(symbol: "magnifyingglass", title: "Nothing like “\(state.query)” in \(state.tab.name)",
-                          text: others.isEmpty ? (state.commands.isEmpty ? "Try another word: search looks at names, descriptions and what things are good for." : "But the menus have something: see above.") : "There is something in \(some.isEmpty ? "" : some + " and ")\(others.last ?? "").")
+                EmptyNote(symbol: "magnifyingglass", title: "Nothing like “\(state.query)”",
+                          text: state.commands.isEmpty ? "Try another word: search looks at names, descriptions and what things are good for." : "But the menus have something: see above.")
                     .fixedSize(horizontal: false, vertical: true)
                 if state.commands.isEmpty, state.tab == .effects || state.tab == .transitions {
                     TextButton("Ask an Agent to Make It", symbol: "sparkles") { state.askForIt() }
