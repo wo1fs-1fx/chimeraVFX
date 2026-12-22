@@ -30,7 +30,7 @@ public final class MCPServer: @unchecked Sendable {
             switch self {
             case .basic: names = ["guide", "list_projects", "create_project", "read_project", "import_media", "add_clip", "add_text", "set", "delete_clips", "animate", "list_effects", "add_effect", "add_transition", "cut_to_beat", "render_frame", "export_video", "batch"]
             case .full: names = ["guide", "help", "list_projects", "create_project", "read_project", "undo", "import_media", "look_at_media", "analyze_media", "add_clip", "add_text", "add_title", "add_shape", "add_generator", "get_clip", "set", "split", "trim", "move", "delete_clips",
-                                 "speed_ramp", "animate", "apply_motion", "list_effects", "describe_effect", "add_effect", "set_effect", "remove_effect", "apply_look", "add_transition", "add_captions", "remove_silence", "match_loudness", "duck_music", "cut_to_beat", "render_frame", "contact_sheet", "check", "export_video", "export_status", "batch"]
+                                 "speed_ramp", "animate", "apply_motion", "list_effects", "describe_effect", "add_effect", "set_effect", "remove_effect", "apply_look", "add_transition", "add_captions", "remove_silence", "duck_music", "cut_to_beat", "render_frame", "contact_sheet", "check", "export_video", "export_status", "batch"]
             case .all: return Op.all
             case .these(let n): names = n
             }

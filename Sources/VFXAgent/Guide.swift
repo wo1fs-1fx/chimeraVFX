@@ -152,7 +152,7 @@ enum Guide {
       {"op": "add_effect", "clip": "main lane", "effect": "voiceBoost"},
       {"op": "add_title", "title": "Clean Line", "texts": ["Ada Lovelace", "Mathematician"], "at": 1, "duration": 3},
       {"op": "add_clip", "media": "/Users/me/music/song.mp3", "end": "end", "fadeOut": 2},
-      {"op": "match_loudness"},
+      {"op": "match_loudness", "clip": "main lane"},
       {"op": "duck_music"},
       {"op": "render_frame", "at": 2}
     ]}

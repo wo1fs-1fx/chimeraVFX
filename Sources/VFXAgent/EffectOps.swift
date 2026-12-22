@@ -96,10 +96,10 @@ enum Effects {
         throw CommandError("There is no \(what) “\(name)”.\(Words.meant(name, all.map(\.name) + all.map(\.id)))\(list)")
     }
 
-    /// The effect a word stands for on a clip. On one that can only be heard it is a sound effect, and also where no picture effect is called so.
-    private static func def(_ name: String, _ kinds: Set<EffectDef.Kind>?, _ what: String, on k: Clip, note: ((String) -> Void)? = nil) throws -> EffectDef {
-        if k.kind.hasAudio, !k.kind.isVisual || Words.find(name, kinds: kinds) == nil, let d = Words.sound(name)?.def { return d }
-        return try def(name, kinds, what, note: note)
+    /// The effect a word stands for on clips. On ones that can only be heard it is a sound effect, and also where nothing else is called so.
+    private static func def(_ name: String, _ kinds: Set<EffectDef.Kind>, on clips: [Clip], note: ((String) -> Void)? = nil) throws -> EffectDef {
+        if kinds.contains(.audio), clips.contains(where: { $0.kind.hasAudio }), !clips.contains(where: { $0.kind.isVisual }) || Words.find(name, kinds: kinds) == nil, let d = Words.sound(name)?.def { return d }
+        return try def(name, kinds, "effect", note: note)
     }
     /// The preset that was meant when an effect was asked for by the name of one: “Chipmunk” is Pitch.
     private static func own(_ name: String, _ d: EffectDef) -> EffectPreset? { d.kind == .audio ? Words.sound(name).flatMap { $0.def.id == d.id ? $0.preset : nil } : nil }
@@ -142,9 +142,9 @@ enum Effects {
 
     /// Adds an effect to a clip. Says which settings it has.
     @discardableResult
-    static func add(_ name: String, _ settings: [String: JSON], preset wanted: String?, mask: ID? = nil, kinds: Set<EffectDef.Kind> = [.filter, .audio], to id: ID, _ comp: ID, _ call: Call, in p: inout Project) throws -> (id: ID, text: String) {
+    static func add(_ name: String, _ settings: [String: JSON], preset wanted: String?, mask: ID? = nil, kinds: Set<EffectDef.Kind> = [.filter, .audio], as d: EffectDef? = nil, to id: ID, _ comp: ID, _ call: Call, in p: inout Project) throws -> (id: ID, text: String) {
         guard let c = p.comp(comp), let k = c.clip(id) else { return ("", "") }
-        let d = try def(name, kinds, "effect", on: k, note: call.warn)
+        let d = try d ?? def(name, kinds, on: [k], note: call.warn)
         if d.kind == .audio { guard k.kind.hasAudio else { throw CommandError("“\(d.name)” is a sound effect, and \(k.label) is \(k.kind.article) clip without sound.") } }
         else { guard k.kind.isVisual else { throw CommandError("“\(d.name)” changes pictures, and \(k.label) is \(k.kind == .audio ? "sound" : "an empty clip").\(k.kind == .audio ? " Sound effects: list_effects with kind “sounds”." : "")") } }
         if d.id == ChimeraFX.effect, settings["look"] == nil, wanted == nil { throw CommandError("A ChimeraFX look needs to know which one: use apply_look with a name or simple values.") }
@@ -192,14 +192,14 @@ enum Effects {
             for k in clips {
                 var said: [String] = []
                 for w in list {
-                    let d = try def(w.name, [.filter, .audio], "effect", on: k)
+                    let d = try def(w.name, [.filter, .audio], on: clips)
                     // With "all" the ones it can't work on are left out.
                     if clips.count > 1, d.kind == .audio ? !k.kind.hasAudio : !k.kind.isVisual { odd.append(k); continue }
                     let m = try mask.map { m -> ID in
                         guard let x = k.masks.first(where: { $0.id == m || Easing.key($0.name) == Easing.key(m) }) else { throw CommandError("\(k.label) has no mask “\(m)”.\(k.masks.isEmpty ? " Add one with add_mask." : " It has: \(k.masks.map(\.id).joined(separator: ", ")).")") }
                         return x.id
                     }
-                    let r = try add(w.name, w.settings.merging(settings) { a, _ in a }, preset: w.preset ?? preset, mask: m, to: k.id, f.comp.id, call, in: &p)
+                    let r = try add(w.name, w.settings.merging(settings) { a, _ in a }, preset: w.preset ?? preset, mask: m, as: d, to: k.id, f.comp.id, call, in: &p)
                     said.append(r.text)
                     ids.append(r.id)
                     if !used.contains(where: { $0.id == d.id }) { used.append(d) }

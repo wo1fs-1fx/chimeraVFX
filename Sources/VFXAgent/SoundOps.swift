@@ -12,7 +12,7 @@ extension Op {
             Arg("clip", .clips, "The music; all sounds that aren't a voice without it", aliases: ["clips", "id", "ids", "target", "music"]),
             Arg("under", .text, "Who it makes room for: \"voice\" (whoever speaks), a lane number, or the name of a clip or lane", aliases: ["by", "voice", "for", "behind"]),
             Arg("amount", .number, "Decibels down; what the two recordings need without it", aliases: ["down", "db", "reduce", "reduction"]), .comp,
-        ], aliases: ["duck", "duck_under_voice", "auto_duck", "duck_audio", "sidechain", "lower_music", "music_under_voice"], order: ["clip"], example: ["clip": "c4"], run: Loud.duck),
+        ], aliases: ["duck", "duck_under_voice", "auto_duck", "duck_audio", "sidechain", "lower_music", "music_under_voice"], order: ["clip"], example: ["clip": "c6"], run: Loud.duck),
         Op("end_with_picture", .structure, .changes, "Lets music that goes on after the last picture end with it, fading out over two seconds", [.comp],
            aliases: ["end_music", "trim_music", "fit_music", "fade_out_music", "cut_music", "trim_to_picture", "end_with_video"], example: [:], run: Loud.end),
     ]
@@ -154,9 +154,9 @@ enum Loud {
         let (list, at): ([Clip], Double) = try call.edit { p in
             let c = try call.finder(p).comp, end = Timeline.pictureEnd(c), done = Timeline.endWithPicture(comp: c.id, in: &p).compactMap { p.comp(c.id)?.clip($0) }
             guard end > 0 else { throw CommandError("There is no picture on the timeline yet.") }
-            guard !done.isEmpty else { throw CommandError("No sound goes on after the last picture, which ends at \(Show.time(end)).") }
             return ((done, end), "End with the picture")
         }
+        guard !list.isEmpty else { return CommandResult("There is nothing to do: no sound goes on after the last picture, which ends at \(Show.time(at)).", data: ["clips": .array([]), "end": .number(at.tidy)]) }
         return CommandResult("\(Finder.some(list)) \(list.count == 1 ? "ends" : "end") with the last picture at \(Show.time(at)) now, fading out over \(Read.list(Set(list.map { $0.prop("fadeOut").value.number }).sorted().map(Show.seconds))).", data: ["clips": .array(list.map { .string($0.id) }), "end": .number(at.tidy)])
     }
 

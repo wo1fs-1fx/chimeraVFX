@@ -400,5 +400,6 @@ enum Words {
     }
 
     /// Every entry these words lead to, for a test that they all exist.
-    static var all: [(word: String, id: String, kind: EffectDef.Kind)] { tables.flatMap { t in t.value.map { ($0.key, $0.value, t.key) } } }
+    static var all: [(word: String, id: String, kind: EffectDef.Kind)] { tables.flatMap { t in t.value.map { ($0.key, String($0.value.prefix { $0 != " " }), t.key) } } }
+    static var allPresets: [(word: String, preset: String)] { (tables[.audio] ?? [:]).filter { $0.value.contains(" ") }.map { ($0.key, String($0.value.drop { $0 != " " }.dropFirst())) } }
 }

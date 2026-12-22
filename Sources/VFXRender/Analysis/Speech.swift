@@ -50,13 +50,18 @@ extension Analysis {
         return out
     }
 
-    /// Whether somebody talks in a file, going by three places in it. (In songs the words are sung.)
+    /// Whether somebody talks in a file, going by three places in it. (In songs the words are sung.) A few sentences are enough: music and
+    /// noise were never once taken for talk.
     public static func isSpoken(_ item: MediaItem, project: ID) -> Bool {
         if let known = item.spoken { return known }
         let long = item.duration > 75
         return (long ? [0, item.duration / 2 - 12, item.duration - 25] : [0]).contains { from in
             guard let rows = try? listen(item, project: project, window: 1.5, overlap: 0, from: from, most: long ? 24 : 75).rows else { return false }
-            return rows.filter { r in let s = r.kinds["speech"] ?? 0; return s > 0.6 && s > max(r.kinds["music"] ?? 0, r.kinds["singing"] ?? 0) }.count * 3 > rows.count
+            let talk = rows.filter { r in
+                func sure(_ kinds: String...) -> Double { kinds.compactMap { r.kinds[$0] }.max() ?? 0 }
+                return sure("speech", "whispering") > max(0.6, sure("music", "singing", "rapping"))
+            }.count
+            return talk > 3 || talk * 4 > rows.count
         }
     }
 
