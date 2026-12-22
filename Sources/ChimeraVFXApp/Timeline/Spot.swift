@@ -72,7 +72,7 @@ extension LanesView {
     }
 
     private func volumeSpot(_ b: Block, _ s: CGRect, _ p: CGPoint) -> Spot? {
-        guard s.contains(p) else { return nil }
+        guard s.contains(p), s.width >= ClipPainter.slit else { return nil }
         let q = b.clip.prop("volume"), per = CGFloat(pane.sight.perSecond)
         for k in q.keys {
             let at = CGPoint(x: s.minX + CGFloat(k.t) * per, y: ClipPainter.height(ofVolume: k.v.number, in: s))
