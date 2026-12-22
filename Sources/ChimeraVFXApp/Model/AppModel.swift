@@ -371,15 +371,16 @@ final class AppModel {
     }
 
     /// Every change goes through here. Changes with the same `gesture` are one undo step until `endGesture()`. What changes nothing leaves none.
-    /// When a clip of a ready-made title gets another length, all of the title does, unless `edges` is false.
+    /// When a clip of a ready-made title gets another length, all of the title does, unless `edges` is false. The beats of a song go along with
+    /// it, unless `beats` is false.
     @discardableResult
-    func edit<R>(_ name: String, gesture g: String? = nil, who: String? = nil, edges: Bool = true, _ change: (inout Project) throws -> R) rethrows -> R? {
+    func edit<R>(_ name: String, gesture g: String? = nil, who: String? = nil, edges: Bool = true, beats: Bool = true, _ change: (inout Project) throws -> R) rethrows -> R? {
         guard let before = project else { return nil }
         var p = before
         let r = try change(&p)
         // Boxes, lines and sizes of ready-made titles follow their words. (That can also put back what was just typed.)
         TitleUse.follow(from: before, to: &p, edges: edges)
-        Timeline.beatsFollow(from: before, to: &p)
+        if beats { Timeline.beatsFollow(from: before, to: &p) }
         guard !p.same(as: before) else { return r }
         if g == nil || g != gesture {
             breakGesture()
@@ -398,7 +399,8 @@ final class AppModel {
         // (Some drags always have the same name. After a rest it is a new one.)
         if let b = broken, b.name == g, CACurrentMediaTime() - b.at < 2 { broken?.at = CACurrentMediaTime(); return nil }
         let from = gesture == g ? base : nil
-        return try edit(name, gesture: g, edges: false) { p in
+        // (Beats only go by where it began: one that was taken off would come back when a drag goes over it and back.)
+        return try edit(name, gesture: g, edges: false, beats: false) { p in
             if let from { p = from }
             let start = p, r = try change(&p)
             TitleUse.follow(from: start, to: &p, edges: edges)

@@ -86,7 +86,11 @@ enum Transitions {
         if let n = try call.text("preset") { settings["preset"] = .string(n) }
         let every = try call.integer("every", 1...100) ?? 1
         let (text, edges, comp): (String, [Edge], ID) = try call.edit { p in
-            let f = try call.finder(p), list = try call.has("clip") ? f.editable() : [], c = f.comp, given = try f.length("duration"), long = given ?? d.length, main = Timeline.lane(0, of: c)
+            let f = try call.finder(p), list = try call.has("clip") ? f.editable() : [], c = f.comp, wish = try f.length("duration")
+            // No transition lasts that long: 500 means milliseconds.
+            let small = wish.map { w in w >= 50 && call["duration"].flatMap { $0.double ?? $0.text.flatMap(Double.init) } == w } ?? false, given = small ? wish.map { $0 / 1000 } : wish
+            if small, let given { call.warn("“duration” was read as milliseconds: \(Show.seconds(given)).") }
+            let long = given ?? d.length, main = Timeline.lane(0, of: c)
             guard !c.clips.isEmpty else { throw CommandError("The timeline is empty: there is no cut to put a transition on.") }
             var edges: [Edge] = [], side = asked
             func cut(_ k: Clip, start: Bool) { let n = start ? nil : Timeline.neighbor(k, after: true, in: c); let e = n.map { Edge(clip: $0.id, start: true) } ?? Edge(clip: k.id, start: start); if !edges.contains(e) { edges.append(e) } }
@@ -115,6 +119,9 @@ enum Transitions {
                 if edges.isEmpty { throw CommandError("Nothing can be seen at the \(start ? "start" : "end") of the video.") }
             }
             let titles = Titles.each(list, c), all = list.isEmpty || ["all", "everything", "main", "mainlane", "lane0"].contains(Easing.key(call["clip"]?.text ?? ""))
+            // “start” is the usual side: said with all clips, or with every second one, it means their cuts and not the start of the video.
+            let asked = all && asked == "start" && (call.has("clip") || call.has("every")) && !cuts(c).isEmpty ? nil : asked
+            side = asked
             // Several clips and a moment: the cut there is meant.
             if let j = call["at"], list.isEmpty || titles.count > 1 {
                 let near = list.isEmpty ? c.clips.filter { $0.lane == 0 || main.isEmpty } : list, end = c.clips.filter(\.kind.isVisual).map(\.end).max() ?? 0
@@ -203,7 +210,8 @@ enum Transitions {
             let took = Show.seconds(longest) + (given == nil ? ", its usual “duration”" : ""), what = "\(d.name) (\(([took] + own).joined(separator: ", ")))"
             // After one of several cuts: how it is with the others, for whoever wanted all of them.
             let joints = p.comp(c.id).map(cuts) ?? [], with = joints.filter(\.joined).count
-            let rest = edges.count == 1 && with > 0 && with < joints.count ? " \(with) of the \(joints.count) cuts on the main lane \(with == 1 ? "has" : "have") one now; \"clip\": \"all\" is for every cut, with \"every\": 2 for every second one." : ""
+            let rest = edges.count == 1 && with > 0 && with < joints.count ? " \(with) of the \(joints.count) cuts on the main lane \(with == 1 ? "has" : "have") one now; \"clip\": \"all\" is for every cut, with \"every\": 2 for every second one."
+                : edges.count > 2 && !call.has("every") ? " For every second cut only: the same with \"every\": 2." : ""
             return (("\(what) on \(said.count == 1 ? said[0] : "\(said.count) places: \(said.prefix(16).joined(separator: ", "))\(said.count > 16 ? "…" : "")").\(rest)", edges, c.id), "Add \(d.name)")
         }
         _ = comp

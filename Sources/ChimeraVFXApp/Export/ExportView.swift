@@ -266,7 +266,8 @@ private struct ExportFooter: View {
             Spacer(minLength: 10)
             if let p = form.plan, form.trouble == nil {
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text("About \(ByteCountFormatter.string(fromByteCount: Int64(form.bytes), countStyle: .file))").font(Theme.digits(12, .medium).ui).foregroundStyle(Theme.text.ui)
+                    // (Pictures of flat graphics get far smaller than those of a video.)
+                    Text("\(form.settings.format == .png ? "Up to" : "About") \(ByteCountFormatter.string(fromByteCount: Int64(form.bytes), countStyle: .file))").font(Theme.digits(12, .medium).ui).foregroundStyle(Theme.text.ui)
                     Text(verbatim: form.settings.format.hasPicture ? "\(p.width) × \(p.height), \(form.kind == .frames ? "\(p.frames) pictures" : "\(p.rate.name) fps")" : shortText(p.seconds)).font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui)
                 }
                 .padding(.trailing, 6)

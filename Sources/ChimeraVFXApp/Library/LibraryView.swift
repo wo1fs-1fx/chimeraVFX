@@ -71,7 +71,7 @@ struct LibraryRoot: View {
                 if bare { DropNote(state: state).fixedSize(horizontal: false, vertical: true) }
                 if let note = state.note { SearchNote(text: note).padding(.horizontal, 13); Line() }
                 if !state.commands.isEmpty {
-                    VStack(spacing: 0) { ForEach(state.commands) { CommandRow(state: state, command: $0, meant: state.lead == nil && $0.id == state.commands[0].id) } }.padding(5)
+                    VStack(spacing: 0) { ForEach(state.commands) { CommandRow(state: state, command: $0, meant: state.lead == nil && $0.id == state.commands.first?.id) } }.padding(5)
                     Line()
                 }
                 ZStack {

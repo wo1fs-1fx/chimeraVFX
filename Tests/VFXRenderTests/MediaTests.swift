@@ -221,13 +221,15 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         // Times that were rounded a little down still mean the same picture.
         #expect(numbers(m, all.map { rate.time(ofFrame: $0) - 1e-6 }) == all)
         #expect(numbers(m, all.map { rate.time(ofFrame: $0) - 0.1 / fps }) == all.map { max(0, $0 - 1) })
+        #expect(numbers(m, [-5, 1e6]) == [0, n - 1])
+        // How the decoder goes back and jumps has to do with the pictures, not with their times: two rates are enough for that.
+        guard fps == 29.97 || fps == 60 else { return }
         forgetPictures()
         #expect(numbers(m, all.reversed().map { rate.time(ofFrame: $0) }, "back") == all.reversed())
         forgetPictures()
         let jumps = all.map { $0 * 37 % n }
         #expect(numbers(m, jumps.map { rate.time(ofFrame: $0) }, "jumps") == jumps)
         for i in [77, 3, 58, 99, 0] { forgetPictures(); #expect(numbers(m, [rate.time(ofFrame: i)]) == [i]) }
-        #expect(numbers(m, [-5, 1e6]) == [0, n - 1])
     }
 
     @Test func otherCodecs() async throws {

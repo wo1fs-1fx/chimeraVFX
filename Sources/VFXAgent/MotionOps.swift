@@ -81,13 +81,18 @@ enum Motion {
         }
         func far(_ t: Double) -> Bool { t > k.duration + 0.02 }
         func there(_ t: Double) -> Bool { t >= k.start - 1e-6 && t <= k.end + 0.02 }
-        let plain = read.filter(\.plain).map(\.t), all = plain.allSatisfy(there), moved = read.map { $0.plain && there($0.t) && (far($0.t) || all && plain.contains(where: far)) }
+        let plain = read.filter(\.plain).map(\.t), all = plain.allSatisfy(there)
+        var moved = read.map { $0.plain && there($0.t) && (far($0.t) || all && plain.contains(where: far)) }
+        func out() -> [Double] { zip(read, moved).map { r, m in m ? r.t - k.start : r.t < 0 ? r.t + k.duration : r.t } }
+        // One end for clips of different lengths: where a shorter one begins on the timeline, nothing would be left of its movement. That isn't meant.
+        let o = out()
+        if moved.indices.contains(where: { i in moved[i] && (i > 0 ? o[i] < o[i - 1] + 1e-6 && read[i].t > read[i - 1].t : list[i].name == "end" && o[i] < 1e-6) }) { moved = moved.map { _ in false } }
         if let i = moved.firstIndex(of: true) {
             let t = zip(read, moved).filter(\.1).map(\.0.t), own = "counts from the start of \(k.id), which is only \(Show.seconds(k.duration)) long."
             note(t.count == 1 ? "“\(list[i].name)” \(own) \(Show.time(t[0])) was read as a time on the timeline: \(Show.seconds(t[0] - k.start)) into the clip."
                               : "Time in a clip \(own) \(Read.list(t.map(Show.time))) were read as times on the timeline: \(Read.list(t.map { Show.seconds($0 - k.start) })) into the clip.")
         }
-        return zip(read, moved).map { r, m in m ? r.t - k.start : r.t < 0 ? r.t + k.duration : r.t }
+        return out()
     }
 
     private static func slot(_ name: String, _ k: Clip, _ f: Finder, value: JSON? = nil) throws -> Slot {

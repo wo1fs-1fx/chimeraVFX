@@ -211,14 +211,15 @@ enum Material {
         guard out.startWriting() else { throw out.error ?? CommandError("not started") }
         out.startSession(atSourceTime: .zero)
         let frames = Int(seconds * Double(fps)), all = DispatchGroup()
-        var i = 0, at = 0
-        all.enter()
-        v.requestMediaDataWhenReady(on: DispatchQueue(label: "picture")) {
-            while v.isReadyForMoreMediaData {
-                guard i < frames, let pool = fit.pixelBufferPool else { v.markAsFinished(); all.leave(); return }
+        // Asked again and again. (To be told when it wants more is what it offers, but once in a hundred films that call never came.)
+        func wants(_ i: AVAssetWriterInput) -> Bool { while !i.isReadyForMoreMediaData { if out.status != .writing { return false }; usleep(500) }; return true }
+        DispatchQueue(label: "picture").async(group: all) {
+            defer { v.markAsFinished() }
+            for i in 0..<frames where wants(v) {
+                guard let pool = fit.pixelBufferPool else { return }
                 var b: CVPixelBuffer?
                 CVPixelBufferPoolCreatePixelBuffer(nil, pool, &b)
-                guard let b else { continue }
+                guard let b else { return }
                 CVPixelBufferLockBaseAddress(b, [])
                 if let g = CGContext(data: CVPixelBufferGetBaseAddress(b), width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) {
                     let k = Double(i) / Double(frames)
@@ -226,7 +227,6 @@ enum Material {
                 }
                 CVPixelBufferUnlockBaseAddress(b, [])
                 fit.append(b, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: CMTimeScale(fps)))
-                i += 1
             }
         }
         if sound {
@@ -235,18 +235,16 @@ enum Material {
             CMAudioFormatDescriptionCreate(allocator: nil, asbd: &d, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &f)
             guard let f else { throw CommandError("no sound format") }
             let count = Int(seconds * 48000)
-            all.enter()
-            a.requestMediaDataWhenReady(on: DispatchQueue(label: "sound")) {
-                while a.isReadyForMoreMediaData {
-                    guard at < count else { a.markAsFinished(); all.leave(); return }
+            DispatchQueue(label: "sound").async(group: all) {
+                defer { a.markAsFinished() }
+                for at in stride(from: 0, to: count, by: 4800) where wants(a) {
                     let n = min(4800, count - at), v = (0..<n).map { Float(tone(Double(at + $0) / 48000)) }
                     var block: CMBlockBuffer?, s: CMSampleBuffer?
                     CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: n * 4, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: n * 4, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
-                    guard let block else { continue }
+                    guard let block else { return }
                     v.withUnsafeBytes { raw in if let b = raw.baseAddress { _ = CMBlockBufferReplaceDataBytes(with: b, blockBuffer: block, offsetIntoDestination: 0, dataLength: n * 4) } }
                     CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: f, sampleCount: n, presentationTimeStamp: CMTime(value: CMTimeValue(at), timescale: 48000), packetDescriptions: nil, sampleBufferOut: &s)
                     if let s { a.append(s) }
-                    at += n
                 }
             }
         }

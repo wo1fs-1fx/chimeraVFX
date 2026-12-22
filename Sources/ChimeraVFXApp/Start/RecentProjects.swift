@@ -66,12 +66,12 @@ private struct ProjectGrid: View {
     }
 
     private func cards(_ n: Int) -> some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 20), count: n)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 20), count: n), picked = state.picked, renaming = state.renaming
         return TimelineView(.everyMinute) { t in
             LazyVGrid(columns: columns, spacing: 22) {
                 // What can't be opened comes first: it was somebody's work.
                 if state.search.isEmpty { ForEach(state.broken) { p in BrokenCard(project: p, now: t.date, state: state) } }
-                ForEach(list) { p in ProjectCard(project: p, now: t.date, model: model, state: state).id(p.id) }
+                ForEach(list) { p in ProjectCard(project: p, picked: picked == p.id, renaming: renaming == p.id, now: t.date, model: model, state: state).id(p.id) }
             }
         }
             .padding(.horizontal, 36)
@@ -99,6 +99,8 @@ private struct FirstTime: View {
 
 private struct ProjectCard: View {
     let project: ProjectInfo
+    // (Handed over: a card that looked it up would be drawn again with every letter that is typed.)
+    let picked: Bool, renaming: Bool
     let now: Date
     let model: AppModel
     let state: StartState
@@ -106,7 +108,6 @@ private struct ProjectCard: View {
     @State private var tapped = Date.distantPast
 
     var body: some View {
-        let picked = state.picked == project.id, renaming = state.renaming == project.id
         VStack(alignment: .leading, spacing: 0) {
             Poster(posters: state.posters, project: project)
                 .overlay(alignment: .bottomTrailing) { if project.duration > 0 { Text(lengthText(project.duration)).font(Theme.digits(10, .medium).ui).foregroundStyle(.white).padding(.horizontal, 5).frame(height: 16).background(RoundedRectangle(cornerRadius: 4).fill(.black.opacity(0.62))).padding(7) } }

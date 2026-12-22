@@ -86,7 +86,7 @@ struct Echo {
             if op.name == "create_project" {
                 guard times > 2, let id = r.project else { return r }
                 // The next step as a call, and nothing that sounds like a mistake: that would be a reason to begin once more.
-                let fill = "The next step is to fill it. Call add_generator with \(Show.call("add_generator", ["project": .string(id), "generator": "aurora", "duration": 5]).drop { $0 != "{" }), or another generator (gradient, starfield, synthHorizon, neonTunnel…). Files go on it with add_clip."
+                let next = now?.data["next"]?.text ?? "", fill = next.hasPrefix("Next: ") ? "The next step is to fill it. Call \(next.dropFirst(6))" : "The next step is to fill it. Call add_generator with \(Show.call("add_generator", ["project": .string(id), "generator": "aurora", "duration": 5]).drop { $0 != "{" }), or another generator (gradient, starfield, synthHorizon, neonTunnel…). Files go on it with add_clip."
                 out.message = "Creating the project is finished: \(id) is ready. \(empty ? fill : "Go on with a change: add_clip, set, add_title…")"
                 return out
             }

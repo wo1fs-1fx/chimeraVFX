@@ -1037,6 +1037,45 @@ private let library: Void = EffectLibrary.install()
             }
         }
     }
+
+    /// With clips on the magnetic lane a title follows as far as their neighbours allow: there is never a gap, and what comes after moves along.
+    @Test(arguments: TitlePresets.all.map(\.id)) func onTheMagneticLane(_ id: String) throws {
+        let t = try #require(PresetRegistry.shared.title(id))
+        var whole = try Self.add(t, [])
+        let mine = Set(Self.title(whole).map(\.id)), low = try #require(Self.title(whole).map(\.lane).min()), rest = whole.newID("c")
+        whole.comps[0].clips.removeAll { !mine.contains($0.id) }
+        for i in whole.comps[0].clips.indices { whole.comps[0].clips[i].start -= 2; whole.comps[0].clips[i].lane -= low }
+        whole.comps[0].clips.append(Clip(id: rest, kind: .solid, name: "Rest", start: 40, duration: 5))
+        Timeline.pack(&whole.comps[0])
+        var cut = whole
+        Timeline.blade(mine, at: t.duration * 0.7, comp: "main", in: &cut)
+        for p in [whole, cut] {
+            let all = p.comps[0].clips.filter { $0.id != rest }, row = all.filter { $0.lane == 0 }.sorted { $0.start < $1.start }, step = max(1, all.count / 2)
+            #expect(Self.isClosed(p))
+            for (i, k) in ([row[0], row[row.count - 1]] + all.enumerated().filter { $0.offset % step == 0 }.map(\.element)).enumerated() {
+                var q = p
+                let by = i % 2 == 0 ? -0.4 : 0.5
+                Timeline.trim(k.id, atStart: false, to: k.end + by, comp: "main", in: &q)
+                TitleUse.follow(from: p, to: &q, edges: true)
+                #expect(Self.isSound(q) && Self.isClosed(q), "\(k.name), its end by \(by)")
+            }
+            // As a whole it gets any length there, too.
+            guard p == whole, row.count == 1, let use = TitleUse.find(all[0].id, in: p.comps[0]) else { continue }
+            for by in [-0.4, 0.5] {
+                var q = p
+                let end = try #require(all.map(\.end).max()), next = try #require(p.comps[0].clip(rest)).start
+                use.setLength(end + by, in: &q, comp: "main")
+                let now = try #require(q.comps[0].clips.filter { $0.id != rest }.map(\.end).max()), then = try #require(q.comps[0].clip(rest)).start
+                #expect(abs(now - end - by) < 0.04 && Self.isSound(q) && Self.isClosed(q), "all of it by \(by): \(now - end)")
+                // (One that ended before the title did, and not where the design has it, keeps its end.)
+                #expect(abs(then - next - by) < 0.1 || row[0].end < end - 0.1 && then == next, "all of it by \(by), what comes after by \(then - next)")
+            }
+        }
+    }
+    static func isClosed(_ p: Project) -> Bool {
+        var t = 0.0
+        return Timeline.lane(0, of: p.comps[0]).allSatisfy { k in defer { t = k.end }; return abs(k.start - t) < p.comps[0].frame / 2 }
+    }
     static func isSound(_ p: Project) -> Bool {
         let c = p.comps[0]
         return Timeline.lanes(c).allSatisfy { l in

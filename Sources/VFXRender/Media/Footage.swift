@@ -137,6 +137,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
         f?.turns = turns
         f?.mirrored = mirrored
         f?.hasAlpha = hasAlpha
+        f?.place = (seed, picture)
         return f
     }
 
