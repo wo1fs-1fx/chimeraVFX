@@ -92,6 +92,8 @@ enum TransitionsGraphic {
           float first = p.order == 0 ? i / max(n - 1.0, 1.0) : (p.order == 1 ? abs(i - 0.5 * (n - 1.0)) / max(0.5 * (n - 1.0), 1.0) : hash11(i * 3.1 + 7.0)), u = t * (1.0 + p.stagger) - p.stagger * first;
           float d = p.move == 0 ? (fmod(i, 2.0) < 0.5 ? 1.0 : -1.0) : (p.move == 1 ? 1.0 : (p.move == 2 ? -1.0 : (hash11(i * 5.7 + 1.0) < 0.5 ? 1.0 : -1.0))); return d * gone(u, p.bounce);
         }
+        // How far apart two strips lie. Those that are through, to either side, are at the same place again.
+        static float apart(float a, float b) { return min(abs(a - b), max(abs(1.0 - abs(a)), abs(1.0 - abs(b)))); }
         float4 effect(FX fx, P p) {
           float2 full = filled(fx); bool level = p.way == 0; float n = float(p.count), s = (level ? fx.uv.y : fx.uv.x) * n, i = clamp(floor(s), 0.0, n - 1.0), f = s - i, t = within(fx), open = shutter(fx, p.blur), size = (level ? fx.size.y : fx.size.x) / n; float4 sum = 0.0;
           const int N = 14;
@@ -103,7 +105,7 @@ enum TransitionsGraphic {
           sum /= float(N);
           // Where neighbors have come farther or less far, one lies in the shadow of the other.
           if (p.shadow > 0.0) {
-            float mine = place(p, i, n, t), up = i > 0.0 ? abs(place(p, i - 1.0, n, t) - mine) : 0.0, down = i < n - 1.0 ? abs(place(p, i + 1.0, n, t) - mine) : 0.0, wide = min(26.0 * fx.px, size * 0.5);
+            float mine = place(p, i, n, t), up = i > 0.0 ? apart(place(p, i - 1.0, n, t), mine) : 0.0, down = i < n - 1.0 ? apart(place(p, i + 1.0, n, t), mine) : 0.0, wide = min(26.0 * fx.px, size * 0.5);
             float dark = fmod(i, 2.0) < 0.5 ? 0.0 : max(min(up * 6.0, 1.0) * smoothstep(wide, 0.0, f * size), min(down * 6.0, 1.0) * smoothstep(wide, 0.0, (1.0 - f) * size)); sum.rgb *= 1.0 - dark * p.shadow * 0.7;
           }
           return sum;
