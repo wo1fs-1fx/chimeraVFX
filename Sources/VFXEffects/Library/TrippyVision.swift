@@ -186,25 +186,27 @@ extension TrippyEffects {
           float3 l = rgb2oklab(c); l.yz += rgb2oklab(hint).yz * 0.15; float k = length(l.yz); l.yz = turn(l.yz * max(k, 0.13) / max(k, 1e-4), turn_); return oklab2rgb(float3(0.42 + 0.36 * l.x, l.yz));
         }
         float4 effect(FX fx, P p) {
+          // As high as in a wide frame, but never cut off by a narrow one.
+          float size = p.size * min(fx.aspect * 0.74, 1.0);
           float t = fx.time * p.speed, push = p.beat * hit(fx), blink = fract(t / 4.7 + 0.6);
           float lids = p.open * (1.0 - smoothstep(0.0, 0.012, blink) * smoothstep(0.05, 0.02, blink)) * (0.95 + 0.05 * sin(t * 0.9)), pupil = 0.42 + 0.05 * sin(t * 0.7) + 0.13 * push;
           float2 gaze = 0.09 * lids * float2(sin(t * 0.43) + 0.4 * sin(t * 1.1), 0.4 * sin(t * 0.61)); const float half_ = 0.62, iris = 0.27;
           float2 at = fx.centered(float2(0.5)), middle = (p.center - 0.5) * float2(fx.aspect, 1.0); float shrink = 1.0, left = 1.0; float4 sum = float4(0.0);
           for (int i = 0; i <= p.depth; i++) {
             // One picture with its eye; what falls into the pupil goes on to the next one.
-            float2 q = (at - middle) / p.size; float px = shrink / (fx.size.y * p.size), x = q.x / half_, arch = max(1.0 - x * x, 0.0), curve = lids * arch * (0.75 + 0.25 * arch);
+            float2 q = (at - middle) / size; float px = shrink / (fx.size.y * size), x = q.x / half_, arch = max(1.0 - x * x, 0.0), curve = lids * arch * (0.75 + 0.25 * arch);
             float up = q.y + curve * 0.36, low = curve * 0.27 - q.y, slope = lids * 0.32 * abs(x) * (1.5 + arch) / half_, inside = min(up, low) * mix(1.0 / sqrt(1.0 + slope * slope), 1.0, smoothstep(0.7, 1.0, abs(x)));
             float show = smoothstep(-0.75 * px, 0.75 * px, inside) * step(abs(x), 1.0), away = abs(x) < 1.0 ? max(-inside, 0.0) : length(float2((abs(x) - 1.0) * half_, q.y));
             // Outside, the picture is pushed apart by the lids. They glow, and beams of light come from behind them.
             float2 s = float2(q.x, sign(q.y) * max(abs(q.y) - curve * (q.y < 0.0 ? 0.36 : 0.27) * exp(-away * 2.2), 0.0));
-            float4 c = far(fx, fx.uncentered(s * p.size + middle, float2(0.5)), shrink); float a = atan2(q.y, q.x);
+            float4 c = far(fx, fx.uncentered(s * size + middle, float2(0.5)), shrink); float a = atan2(q.y, q.x);
             float beam = pow(0.5 + 0.5 * cos(a * 24.0 + t * 0.5), 14.0) * (0.55 + 0.45 * cos(a * 6.0 - t * 0.3)) + 0.5 * pow(0.5 + 0.5 * cos(a * 40.0 - t * 0.35), 20.0);
             float light = 1.1 * exp(-away * 60.0) + 0.35 * exp(-away * 9.0) + 0.55 * exp(-abs(away - 0.045) * 260.0) * smoothstep(0.0, 0.25, arch) + p.rays * (0.7 + push) * beam * exp(-away * 3.2) * smoothstep(0.02, 0.12, away);
             c.rgb *= 1.0 - 0.45 * p.open * exp(-away * 7.0); c.rgb += p.glow.rgb * light * min(lids * 3.0, 1.0);
             // The eyeball: a pale rim, the iris cut from the picture like a kaleidoscope, fine fibers, a wet highlight.
             float2 g = q - gaze; float d = length(g) / iris, b = atan2(g.y, g.x), fold = abs(fract(b * 9.0 / TAU + t * 0.01) * 2.0 - 1.0) * PI / 9.0, e = 1.5 * px / iris;
             float2 look = turn(float2(cos(fold), sin(fold)) * (0.10 + 0.30 * d), t * 0.07); float fiber = fbm(float2(b * 22.0, d * 2.4 - t * 0.05), 3) * 0.6 + 0.4 * fbm(float2(b * 60.0, d * 3.0), 2);
-            float3 v = vivid(plain(far(fx, fx.uncentered(look, float2(0.5)), shrink * 1.2 / p.size)), p.glow.rgb, p.hue + 0.6 * sin(d * 5.0));
+            float3 v = vivid(plain(far(fx, fx.uncentered(look, float2(0.5)), shrink * 1.2 / size)), p.glow.rgb, p.hue + 0.6 * sin(d * 5.0));
             v *= (0.45 + 1.2 * smoothstep(0.30, 0.72, fiber)) * mix(1.4, 0.85, smoothstep(pupil, 0.95, d));
             v = (v + p.glow.rgb * 0.5 * exp(-abs(d - pupil - 0.05) * 16.0)) * (1.0 - 0.85 * smoothstep(0.80, 1.0, d));
             float3 white = mix(float3(0.94, 0.90, 0.88), p.glow.rgb, 0.2) * (0.45 + 0.55 * smoothstep(0.0, 0.13, min(up, low + 0.03)));
@@ -215,7 +217,7 @@ extension TrippyEffects {
             hole = last ? 0.0 : hole * (1.0 - wet);
             sum += c * left * (1.0 - hole); left *= hole;
             if (left < 0.004) break;
-            float k = 0.52 / (iris * pupil); at = g * k; shrink *= k / p.size;
+            float k = 0.52 / (iris * pupil); at = g * k; shrink *= k / size;
           }
           return sum * rim(fx, min(1200.0, 500.0 * p.size));
         }
