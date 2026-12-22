@@ -98,11 +98,11 @@ enum Driver {
         guard let move = NSEvent.mouseEvent(with: .mouseMoved, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return }
         func tell(_ v: NSView) {
             for a in v.trackingAreas where a.options.contains(.mouseMoved) {
+                let here = (a.options.contains(.inVisibleRect) ? v.visibleRect.intersection(v.bounds) : a.rect).contains(v.convert(p, from: nil))
                 // (The event names its area by address.)
                 let id = Int(bitPattern: Unmanaged.passUnretained(a).toOpaque())
-                guard let o = a.owner as? NSView, let enter = NSEvent.enterExitEvent(with: .mouseEntered, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: id, userData: nil) else { continue }
-                o.mouseEntered(with: enter)
-                o.mouseMoved(with: move)
+                guard let o = a.owner as? NSView, let e = NSEvent.enterExitEvent(with: here ? .mouseEntered : .mouseExited, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: id, userData: nil) else { continue }
+                if here { o.mouseEntered(with: e); o.mouseMoved(with: move) } else { o.mouseExited(with: e) }
             }
             for s in v.subviews where !s.isHidden { tell(s) }
         }
