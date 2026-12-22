@@ -1006,18 +1006,29 @@ public enum Timeline {
         }
     }
 
-    /// Takes a stretch of time out of everything and closes the gap. Clips in `keep` (music under it all) stay as they are.
-    public static func cutOut(_ from: Double, _ to: Double, keep: Set<ID> = [], comp: ID, in p: inout Project) {
+    /// Takes a stretch of time out of everything and closes the gap. Clips in `keep` (music under it all) stay as they are. Those in `whole`
+    /// aren't cut in two: they begin with what they began with, and get shorter at their end.
+    public static func cutOut(_ from: Double, _ to: Double, keep: Set<ID> = [], whole: Set<ID> = [], comp: ID, in p: inout Project) {
         guard let c = p.comp(comp) else { return }
-        let a = c.snapToFrame(max(0, from)), b = c.snapToFrame(to), d = b - a, e = c.frame * 0.51
+        let a = c.snapToFrame(max(0, from)), b = c.snapToFrame(to), d = b - a, e = c.frame * 0.51, spared = keep.union(whole)
         guard d > e else { return }
         // Where both ends stay all lanes are cut at once: on each side linked clips are linked to each other then, not across the cut.
-        let middle = blade(Set(c.clips.filter { !keep.contains($0.id) && $0.start < a - e && $0.end > b + e }.map(\.id)), at: a, comp: comp, in: &p)
+        let middle = blade(Set(c.clips.filter { !spared.contains($0.id) && $0.start < a - e && $0.end > b + e }.map(\.id)), at: a, comp: comp, in: &p)
         blade(Set(middle), at: b, comp: comp, in: &p)
         p.edit(comp) { c in c.clips.removeAll { middle.contains($0.id) } }
-        for l in Set(c.clips.map(\.lane)).sorted() { clear(l, a, b, keep: keep, comp: comp, in: &p) }
+        for l in Set(c.clips.map(\.lane)).sorted() { clear(l, a, b, keep: spared, comp: comp, in: &p) }
         p.edit(comp) { c in
-            for i in c.clips.indices where !keep.contains(c.clips[i].id) && c.clips[i].start >= b - e { c.clips[i].start = max(0, c.clips[i].start - d) }
+            func now(_ t: Double) -> Double { t < b - e ? min(t, a) : max(0, t - d) }
+            var gone: Set<ID> = []
+            for i in c.clips.indices where !keep.contains(c.clips[i].id) && c.clips[i].end > a + e {
+                let k = c.clips[i], length = c.snapToFrame(now(k.end) - now(k.start))
+                if whole.contains(k.id), length < k.duration - e {
+                    if length < e { gone.insert(k.id); continue }
+                    c.clips[i] = trimmed(k, start: k.start, end: k.start + length)
+                }
+                c.clips[i].start = now(k.start)
+            }
+            if !gone.isEmpty { c.clips.removeAll { gone.contains($0.id) }; forget(gone, in: &c) }
             c.markers.removeAll { $0.t > a + e && $0.t < b - e }
             for i in c.markers.indices where c.markers[i].t >= b - e { c.markers[i].t = max(0, c.markers[i].t - d) }
             pack(&c)

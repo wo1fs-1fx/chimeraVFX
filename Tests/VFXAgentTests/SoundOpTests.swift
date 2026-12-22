@@ -121,6 +121,26 @@ import VFXRender
         }
     }
 
+    /// Pictures and titles over a voice begin with the same words as before and aren't cut to pieces. What was filmed with it is cut with it.
+    @Test func picturesStayWholeWherePausesGo() throws {
+        // Words at 0–1, 2–3, 4–5 and 6–7.
+        let b = try Bench.colors(), id = try add(b, Material.voice, at: 0, lane: -1, spoken: true)
+        let main = try Timeline.lane(0, of: b.comp), r = b.ok(["op": "remove_silence", "padding": 0.1])
+        let now = try Timeline.lane(0, of: b.comp), voice = try Timeline.lane(-1, of: b.comp)
+        #expect(r.message.contains("Cut 4 pauses") && r.message.contains("in one piece"), "\(r.message)")
+        #expect(voice.count == 4 && now.map(\.id) == Array(main.map(\.id).prefix(now.count)), "\(now.map(\.id)) \(main.map(\.id))")
+        // Each begins where its word is now, right after the one before it.
+        #expect(zip(now, now.dropFirst()).allSatisfy { abs($0.end - $1.start) < 0.001 } && now.allSatisfy { k in main.first { $0.id == k.id }?.sourceIn == k.sourceIn })
+        let text = try b.comp.clips.filter { $0.kind == .text }
+        #expect(try text.count == 1 && text[0].start == 0 && text[0].duration < 1.4 && b.clip(id).start == 0, "\(text.map(\.duration))")
+        // Somebody speaks in this video, too: a camera that ran along.
+        let v = try Bench.trip(), film = try add(v, Material.beach, at: 0, lane: 0, duration: 3, spoken: true)
+        v.ok(["op": "set", "clip": .string(film), "muted": true])
+        _ = try add(v, Material.voice, at: 0, lane: -1, spoken: true)
+        v.ok(["op": "remove_silence", "padding": 0.1])
+        #expect(try Timeline.lane(0, of: v.comp).count == 2)
+    }
+
     /// The words of the song under a voice aren't what somebody wants to read. Where nobody speaks they are.
     @Test func captionsAreWhatIsSaid() throws {
         let b = try Bench.colors(), id = try add(b, Self.tone("lead", -20), at: 1, lane: -1, spoken: true), song = try add(b, Self.tone("chorus", -20), at: 0, lane: -2, spoken: false)
