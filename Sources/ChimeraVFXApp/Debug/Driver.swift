@@ -46,7 +46,8 @@ final class DriverApplication: NSApplication {
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
 ///                                              makes that clip a little darker, as an undo step of the agent
 ///   {"close": true}                            closes the window in front (the settings)
-///   {"agents": "on"}                           looks as if agents could connect (or says why not) without opening a port
+///   {"agents": "on"}                           looks as if agents could connect (or says why not) without opening a port; "listen" really lets them in,
+///                                              with port and token in agent.json in the test's own home
 ///   {"start": "rename", "project": "id"}       what the start screen's context menu does: rename, duplicate, trash
 /// Points belong to the window in front: a sheet or the settings while one is open. The app quits after the last step.
 @MainActor
@@ -134,7 +135,7 @@ enum Driver {
         }
         if let m = s["menu"]?.text { menu(m); await pause(0.2) }
         if s["close"] != nil { front.close(); await pause(0.2) }
-        if let a = s["agents"]?.text { model.agents.pretend(a == "on" ? nil : a) }
+        if let a = s["agents"]?.text { if a == "listen" { model.agents.start(CommandEngine(host: AppHost(model))) } else { model.agents.pretend(a == "on" ? nil : a) } }
         if let who = s["agent"]?.text { agent(who, s); await pause(0.2) }
         if let what = s["start"]?.text, let id = s["project"]?.text {
             switch what {
