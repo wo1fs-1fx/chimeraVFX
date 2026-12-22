@@ -299,8 +299,8 @@ extension AppModel {
     struct KeyClippings: Codable { struct Row: Codable { var id: String; var effect: String?; var keys: [Keyframe] }; var rows: [Row] }
     static let clipType = NSPasteboard.PasteboardType("engineering.chimera.vfx.clips")
     static let keyType = NSPasteboard.PasteboardType("engineering.chimera.vfx.keys")
-    /// The clipboard. Test runs have one of their own, so they leave the person's alone.
-    static let clipboard = Saved.testing ? NSPasteboard(name: .init("vfx.driver.clipboard")) : NSPasteboard.general
+    /// The clipboard. Each test run has one of its own, so it leaves the person's and those of other runs alone.
+    static let clipboard = Saved.testing ? NSPasteboard(name: .init("vfx.testing.\(getpid())")) : NSPasteboard.general
 
     func copy() {
         let b = AppModel.clipboard
