@@ -386,7 +386,7 @@ final class InkPainter: @unchecked Sendable {
             }
             c.commit()
             c.waitUntilCompleted()
-            if let e = c.error { throw LostFrame.reason(e) }
+            if let e = c.error { throw LostFrame(e) }
             return out
         }
     }

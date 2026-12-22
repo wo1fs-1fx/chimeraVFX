@@ -591,14 +591,12 @@ final class TestReel: MediaSource, @unchecked Sendable {
         let theirs = error("Discarded (victim of GPU error/recovery) (00000005:kIOGPUCommandBufferCallbackErrorInnocentVictim)")
         let ours = error("Caused GPU Timeout Error (00000002:kIOGPUCommandBufferCallbackErrorTimeout)")
         var tries = 0
-        #expect(try LostFrame.again { tries += 1; if tries < 3 { throw LostFrame.reason(theirs) }; return tries } == 3)
-        tries = 0
-        #expect(throws: CommandError.self) { try LostFrame.again { tries += 1; throw LostFrame.reason(theirs) } }
-        #expect(tries == 3)
-        // Our own fault would only happen again.
-        tries = 0
-        #expect(throws: CommandError.self) { try LostFrame.again { tries += 1; throw LostFrame.reason(ours) } }
-        #expect(tries == 1)
+        #expect(try LostFrame.again(0.001) { tries += 1; if tries < 5 { throw LostFrame(theirs) }; return tries } == 5)
+        for (e, most) in [(theirs, 6), (ours, 3)] {
+            tries = 0
+            #expect { try LostFrame.again(0.001) { tries += 1; throw LostFrame(e) } } throws: { $0 is LostFrame.GaveUp }
+            #expect(tries == most)
+        }
     }
 
     @Test func oneBadClipDoesntSpoilTheFrame() throws {

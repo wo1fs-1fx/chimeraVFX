@@ -64,6 +64,24 @@ struct ClipEditTests {
         #expect(m.comp.clips.count == 5 && m.done.isEmpty && m.project?.counter == 100)
     }
 
+    /// Layers start or end where the playhead is, each lane with its order and what is linked with its sound. The magnetic lane has its own.
+    @Test func toThePlayhead() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 10), .plain("b", 1, 3, .shape, lane: 1), .plain("c", 4, 6, .shape, lane: 1), .plain("d", 2, 6, .video, lane: 2) { $0.link = "l" }, .plain("e", 1.5, 6, .audio, lane: -1) { $0.link = "l" }]
+        }
+        func starts() -> [Double] { ["b", "c", "d", "e"].map { m.comp.clip($0)?.start ?? -1 } }
+        m.player.seek(5)
+        m.select(["a", "b", "c", "d", "e"])
+        m.moveToPlayhead(atStart: true)
+        #expect(starts() == [5, 8, 5, 4.5] && m.comp.clip("a")?.start == 0 && m.done.count == 1)
+        m.undo()
+        m.moveToPlayhead(atStart: false)
+        #expect(starts() == [0, 3, 1, 0.5] && m.comp.clips.map(\.lane) == [0, 1, 1, 2, -1])
+        m.select("a")
+        m.moveToPlayhead(atStart: true)
+        #expect(m.done.count == 1)
+    }
+
     @Test func stills() throws {
         let m = try film(fps: 29.97)
         m.player.seek(6)

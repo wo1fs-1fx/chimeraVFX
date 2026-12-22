@@ -416,6 +416,22 @@ extension AppModel {
         if atStart, timeline.skim == nil, let n = comp.clip(first.id) { player.seek(n.start) }
     }
 
+    /// Moves the selected clips so that they start at the playhead, or end there. Several on one lane stay one behind the other.
+    func moveToPlayhead(atStart: Bool) {
+        let t = now, id = compID, list = AppModel.turns(clips, in: comp)
+        guard !list.isEmpty else {
+            if !unlocked(clips).isEmpty { say("Clips on the magnetic lane follow each other. Turn it off with ⌥N to put them anywhere.") }
+            return
+        }
+        edit("Move to Playhead") { p in
+            for (_, row) in Dictionary(grouping: list, by: { $0.items[0].lane }).sorted(by: { $0.key < $1.key }) {
+                // (What is linked to a clip comes along.)
+                let own = row.map { $0.items[0] }, at = atStart ? own.map(\.start).min() : own.map(\.end).max()
+                Timeline.move(Set(row.flatMap(\.items).map(\.id)), by: t - (at ?? t), lanes: 0, comp: id, in: &p)
+            }
+        }
+    }
+
     /// Moves what was chosen last by frames: keyframes, an edge, the cut under a transition, or clips.
     func nudge(_ frames: Int) {
         let d = Double(frames) * comp.frame, id = compID

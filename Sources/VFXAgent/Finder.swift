@@ -327,7 +327,7 @@ final class Finder {
 
     // MARK: Moments
 
-    /// A moment of the composition, or of a clip (seconds from its start): 3.5, "0:03.5", "12f", "50%", "end", "end-1", "playhead", "beat 8", a marker's name, "end of c3".
+    /// A moment of the composition, or of a clip (seconds from its start): 3.5, "0:03.5", "12f", "50%", "end", "end-1", "playhead", "beat 8", "bar 3", a marker's name, "end of c3".
     func time(_ j: JSON, _ name: String = "time", in clip: Clip? = nil) throws -> Double {
         let s = (j.text ?? "").trimmingCharacters(in: .whitespaces)
         if let t = TimeText.read(j, rate: comp.rate, length: clip?.duration ?? comp.duration) {
@@ -354,9 +354,9 @@ final class Finder {
             return t
         }
         let marks = comp.markers.sorted { $0.t < $1.t }
-        if s.range(of: #"^beat\s*#?\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil, let n = Int(k.dropFirst(4)) {
-            let beats = try beats(s)
-            guard n >= 1, n <= beats.count else { throw CommandError("There is no beat \(n): the timeline has \(beats.count).") }
+        if s.range(of: #"^(beat|bar)\s*#?\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil, let n = Int(k.filter(\.isNumber)) {
+            let bar = k.hasPrefix("bar"), beats = try beats(s, bars: bar)
+            guard n >= 1, n <= beats.count else { throw CommandError("There is no \(bar ? "bar" : "beat") \(n): the timeline has \(beats.count).") }
             return beats[n - 1]
         }
         if let m = marks.first(where: { !$0.name.isEmpty && (Easing.key($0.name) == k || "marker" + Easing.key($0.name) == k) }) ?? marks.first(where: { $0.id == s }) { return m.t }
@@ -374,9 +374,9 @@ final class Finder {
     }
 
     /// The beats on the timeline: those that are marked, or those of the music that is there.
-    func beats(_ asked: String) throws -> [Double] {
-        let marks = comp.markers.filter { $0.kind == .beat }.map(\.t).sorted(), all = marks.isEmpty ? call.beats[comp.id] ?? [] : marks
-        if !all.isEmpty { return all }
+    func beats(_ asked: String, bars: Bool = false) throws -> [Double] {
+        let marks = comp.markers.filter { $0.kind == .beat }.sorted { $0.t < $1.t }, all = marks.isEmpty ? call.beats[comp.id] ?? [] : marks
+        if !all.isEmpty { return bars ? Timeline.bars(all) : all.map(\.t) }
         let song = project.media.first { m in m.kind == .audio && !comp.clips.contains { $0.media == m.id } }
         throw CommandError("There is no music with a clear beat on the timeline, so “\(asked)” isn't known.\(song.map { " “\($0.name)” isn't on it yet: \(Show.call("add_clip", ["media": .string($0.id), "end": "end"]))." } ?? " Give the time in seconds, like 4.")")
     }

@@ -190,7 +190,7 @@ final class AppModel {
         player.pause()
         player.tryOut(nil)
         viewer.endPick(nil)
-        viewer.bypass = nil; viewer.typing = nil; viewer.shaping = nil; viewer.fullScreen = false
+        viewer.bypass = []; viewer.typing = nil; viewer.shaping = nil; viewer.fullScreen = false
         Flyout.shared.close()
         StudioWindow.close()
         saving?.cancel()
