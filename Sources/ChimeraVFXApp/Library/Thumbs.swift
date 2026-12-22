@@ -45,9 +45,11 @@ final class Thumbs {
     }
 
     /// Asks for pictures: these and no others. The first one is drawn first.
-    /// - Parameter later: drawn into the cache when there is nothing else to do. The first time an effect is drawn, its shader has to be
-    ///   compiled, and that is what takes so long; from then on it is a matter of milliseconds.
-    func want(_ list: [Wish], later: [Wish] = []) { shop.want(list.filter { kept[$0.key] == nil }, later) }
+    func want(_ list: [Wish]) { shop.want(list.filter { kept[$0.key] == nil }) }
+
+    /// Pictures for the cache, drawn when nothing else is to do. The first time an effect is drawn its shader has to be compiled, and that is
+    /// what takes so long; from then on it is a matter of milliseconds.
+    func stock(_ list: [Wish]) { shop.stock(list) }
 
     /// Playing comes first: nothing is drawn meanwhile.
     var resting = false { didSet { if resting != oldValue { shop.rest(resting) } } }
@@ -71,10 +73,15 @@ final class Thumbs {
 
         init() { DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 6) { [weak self] in self?.tidy() } }
 
-        func want(_ list: [Wish], _ rest: [Wish]) {
+        func want(_ list: [Wish]) {
             lock.lock(); defer { lock.unlock() }
             wishes = list.filter { !broken.contains($0.key) && !underway.contains($0.key) }
-            later = rest.filter { !broken.contains($0.key) && !stocked.contains($0.key) }
+            start()
+        }
+
+        func stock(_ list: [Wish]) {
+            lock.lock(); defer { lock.unlock() }
+            later = list.filter { !broken.contains($0.key) && !stocked.contains($0.key) }
             start()
         }
 
