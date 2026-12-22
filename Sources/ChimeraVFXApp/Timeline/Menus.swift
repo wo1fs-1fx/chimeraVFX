@@ -31,6 +31,7 @@ struct TimelineMenus {
         if m.clips.contains(where: { $0.link != nil }) { list.append(bar("Clip/Unlink Clips")) }
         let heard = k.kind == .video && m.project?.item(k.media)?.hasAudio ?? false
         if heard { list.append(bar("Clip/Detach Audio")) }
+        if k.kind == .audio { list.append(bar("Mark/Find Beats")) }
         list.append(bar("Clip/Nest Clips"))
         if k.kind == .comp, let c = k.comp { list.append(ActionItem("Open Composition") { m.enter(c) }) }
         list += [line, bar("Animate/Show Keyframes"), bar("Clip/Rename…"), bar("Clip/Label Color"), line, bar("Clip/Enabled")]

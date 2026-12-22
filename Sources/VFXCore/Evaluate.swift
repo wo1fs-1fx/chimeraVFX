@@ -100,6 +100,13 @@ public final class Evaluator: @unchecked Sendable {
     fileprivate func place(named s: String) -> Int? { places[s] ?? names[s] }
     /// Seconds since the last beat marker.
     fileprivate func sinceBeat(_ t: Double) -> Double { beats.last { $0 <= t + .sameTime }.map { max(0, t - $0) } ?? 1e9 }
+    /// How many beats have been since a moment, the last one counting in over `rise` seconds: 2.5 is halfway into the third. Where nothing
+    /// has a beat, all of them are over: what waits for them would never come.
+    fileprivate func beatCount(from a: Double, to t: Double, rise: Double) -> Double {
+        if beats.isEmpty { return 1e9 }
+        let been = beats.filter { $0 >= a - .sameTime && $0 <= t + .sameTime }
+        return been.last.map { Double(been.count - 1) + (rise > 0 ? min(1, max(0, t - $0) / rise) : 1) } ?? 0
+    }
 
     /// The moment of the source `t` seconds into a clip. Not `Clip.sourceTime(at:)`: a time remap can have an expression.
     public func sourceTime(_ clip: Clip, at t: Double) -> Double {
@@ -286,8 +293,9 @@ public final class Expressions: @unchecked Sendable {
                 return v.isFinite ? v : 0
             }
             let beat: @convention(block) (Double) -> Double = { [unowned self] t in evaluator?.sinceBeat(begin + t) ?? 1e9 }
+            let beats: @convention(block) (Double, Double) -> Double = { [unowned self] t, rise in evaluator?.beatCount(from: begin, to: begin + t, rise: rise) ?? 1e9 }
             let wrong: @convention(block) (String) -> Void = { [unowned self] m in error = m }
-            let tools: [Any] = [at, speed, key, find, other, about, loud, beat, wrong]
+            let tools: [Any] = [at, speed, key, find, other, about, loud, beat, beats, wrong]
             run = ctx.evaluateScript(Expressions.prelude).call(withArguments: tools.map { JSValue(object: $0, in: ctx) as Any })
             arm()
         }
@@ -433,7 +441,7 @@ public final class Expressions: @unchecked Sendable {
     /// Everything an expression can use. What it runs in is one function with all words as its own names: whatever it does to them ends with
     /// it. Names out here begin with __, so that none is changed by accident.
     static let prelude = """
-    (function (__at, __speed, __keyframe, __find, __other, __about, __loud, __beat, __wrong) {
+    (function (__at, __speed, __keyframe, __find, __other, __about, __loud, __beat, __beats, __wrong) {
       for (var __i of Object.getOwnPropertyNames(globalThis)) { try { Object.defineProperty(globalThis, __i, { writable: false, configurable: false }); } catch (e) {} }
       Object.defineProperty(Array.prototype, Symbol.toPrimitive, { value: function (hint) {
         if (hint === 'string') return this.join(',');
@@ -513,6 +521,7 @@ public final class Expressions: @unchecked Sendable {
       function audio(t) { t = t === undefined ? __s.see(0) : t; return __aside(function () { return __loud(t); }); }
       function sinceBeat() { return __beat(__s.see(0)); }
       function beat(decay) { return Math.exp(-sinceBeat() / (decay || 0.15)); }
+      function beats(rise) { return __beats(__s.see(0), rise || 0); }
 
       function __sweep(keep) { for (var n in globalThis) { if (keep) keep[n] = globalThis[n]; delete globalThis[n]; } return keep; }
       // For what other expressions may have to run in between: all that belongs to this one is put aside and comes back.
@@ -530,7 +539,7 @@ public final class Expressions: @unchecked Sendable {
       var __property = Object.freeze({ get value() { return __s.value; }, get numKeys() { return __s.keys; }, valueAtTime: valueAtTime, velocityAtTime: velocityAtTime, key: key });
 
       function __run(__code, time, value, numKeys, index, inPoint, outPoint, Math, thisComp, thisLayer, transform, thisProperty, add, sub, mul, div, length, clamp, mix, linear, ease, easeIn, easeOut,
-                     degreesToRadians, radiansToDegrees, timeToFrames, framesToTime, noise, seedRandom, random, wiggle, valueAtTime, velocityAtTime, key, loopOut, loopIn, audio, sinceBeat, beat) {
+                     degreesToRadians, radiansToDegrees, timeToFrames, framesToTime, noise, seedRandom, random, wiggle, valueAtTime, velocityAtTime, key, loopOut, loopIn, audio, sinceBeat, beat, beats) {
         __s.see = function (__i) { return __i ? value : time; };
         return eval(__code);
       }
@@ -541,7 +550,7 @@ public final class Expressions: @unchecked Sendable {
         // (An error that leaves the script makes JavaScriptCore look up the names of all functions on the way: that takes longer than drawing a frame.)
         try {
           return __run(code, time, value, numKeys, index, inPoint, outPoint, __math, __comp, __self, __self, __property, add, sub, mul, div, length, clamp, mix, linear, ease, easeIn, easeOut,
-                       degreesToRadians, radiansToDegrees, timeToFrames, framesToTime, noise, seedRandom, random, wiggle, valueAtTime, velocityAtTime, key, loopOut, loopIn, audio, sinceBeat, beat);
+                       degreesToRadians, radiansToDegrees, timeToFrames, framesToTime, noise, seedRandom, random, wiggle, valueAtTime, velocityAtTime, key, loopOut, loopIn, audio, sinceBeat, beat, beats);
         } catch (e) { __wrong(String(e)); }
       };
     })
