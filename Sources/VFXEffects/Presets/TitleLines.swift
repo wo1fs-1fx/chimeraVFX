@@ -113,7 +113,7 @@ enum TitleLines {
             b.clips[i].props["position"] = Prop(.point(Vec2(b.left + size.x / 2, y) + tip))
             b.key(i, "scale", [(0, 0, .attack), (0.26, 108, .swing), (0.46, 97.5, .swing), (0.62, 100, .end), (-0.28, 100, .turn), (-0.18, 106, .depart), (Board.end, 0, .end)])
             b.key(i, "rotation", [(0, -14, .attack), (0.3, 2.5, .swing), (0.56, 0, .end)])
-            b.attach(b.type("Text", a, x: 0, y: -size.y * 0.1, dark, in: .type(.words(0, 0.2, own: 0.35, gap: 0.05))), to: i)
+            b.attach(b.type("Speech", a, x: 0, y: -size.y * 0.1, dark, in: .type(.words(0, 0.2, own: 0.35, gap: 0.05))), to: i)
         }
         let at = bubble == nil ? Vec2(b.left + (n?.width ?? 0) / 2 + 24 * b.u, b.ground) : Vec2(-size.x / 2 + 40 * b.u + (n?.width ?? 0) / 2, -size.y / 2)
         let t = b.type("Name", n?.tight, x: at.x, y: at.y, Board.ink(on: b.accent), ["boxColor": .color(b.accent), "boxPadding": .number(18 * b.u), "boxRound": .number(40 * b.u)], from: 0.22, in: "popIn", out: bubble == nil ? "popOut" : nil)
