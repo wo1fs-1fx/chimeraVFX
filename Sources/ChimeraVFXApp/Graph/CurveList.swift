@@ -25,7 +25,7 @@ struct CurveList: View {
         var out: [Group] = []
         for r in refs {
             guard let k = c.clip(r.clip), let t = state.track(r) else { continue }
-            let v = model.value(r), u = Units(t.spec, speed: false), path = state.speed && t.path
+            let v = model.value(r), u = CurveUnits(t.spec, speed: false), path = state.speed && t.path
             var row = Row(id: r, name: t.spec?.name ?? r.id, colors: path ? [CurveColor.path] : t.strands.map { CurveColor.of(r, dims: t.dims, strand: $0) })
             func number(_ x: Double) -> String { u.text(x, step: abs(x * u.factor) < 10 ? 0.1 / u.factor : 1 / u.factor) }
             if t.nature == .numbers, let n = v.components {
@@ -51,7 +51,7 @@ struct CurveList: View {
     }
 
     var body: some View {
-        let all = groups
+        let all = Meter.measure("curves list") { groups }
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 1) {
                 if !model.timeline.curves.isEmpty { Only(count: model.timeline.curves.count) { model.timeline.curves = [] } }
