@@ -197,6 +197,6 @@ final class Footage: FrameOwner, @unchecked Sendable {
 
     func wait(for sample: Int, now: Double) -> Double {
         let p = Int(table.pictures[sample])
-        return decoders.reduce(now - used + 5) { min($0, $1.wait(for: p) + now - $1.used) }
+        return decoders.reduce(now - used + 5) { min($0, $1.asked.contains(p) ? 0 : $1.wait(for: p) + now - $1.used) }
     }
 }

@@ -16,14 +16,16 @@ class Decoder: @unchecked Sendable {
     // Only with the store's lock held:
     var viewer: ID
     private(set) var used = 0.0
-    /// The picture that is furthest ahead of those looked at lately, and which way they go.
+    /// The picture that leads, and which way things go.
     private(set) var front = -1
     private var forward = true
-    /// The last pictures looked at. More than one belong to the same moment when effects show earlier ones too (echoes): up to nine.
+    /// The last pictures looked at. Several can belong to one moment, as effects show earlier ones too (echoes): up to nine.
     private var looks: [Int] = []
+    /// Moves in a row in one direction: up counts forward, down backward.
+    private var trend = 0
+    private var stride = 1, lastStep = 1
     /// How many pictures behind the front are still looked at.
     private var trail = 0, lag = 0
-    private var stride = 1, lastStep = 1
     /// Pictures somebody waits for. They come first.
     private(set) var asked: [Int] = []
     /// Counts the samples that came back.
@@ -67,25 +69,31 @@ class Decoder: @unchecked Sendable {
         used = now
         guard picture != looks.last else { return wake() }
         if isNear(picture), let lo = looks.min(), let hi = looks.max() {
-            // Only the one in front tells where things are going.
-            if picture > hi { move(picture - hi, forward: true) } else if picture < lo { move(lo - picture, forward: false) } else { lag = max(lag, abs(front - picture)) }
+            if picture > hi { move(to: picture, by: picture - hi) } else if picture < lo { move(to: picture, by: picture - lo) }
+            // Something between those of late: an echo when it is still here, a step back when it isn't.
+            else if footage?.isHere(picture) == true { lag = max(lag, abs(front - picture)) } else { looks = []; front = picture }
         } else {
             looks = []
+            front = picture
             forward = true
+            trend = 0
             stride = 1; lastStep = 1
             trail = 0; lag = 0
         }
         looks.append(picture)
         if looks.count > 12 { looks.removeFirst() }
-        front = (forward ? looks.max() : looks.min()) ?? picture
         fuel = 2 * table.longestGroup + 32
         wake()
     }
 
-    private func move(_ step: Int, forward f: Bool) {
+    private func move(to picture: Int, by step: Int) {
+        front = picture
+        trend = step > 0 ? max(0, trend) + 1 : min(0, trend) - 1
+        // One step back is a correction, several are playing backwards.
+        let f = trend > 0 || (forward && trend > -3)
         // A single large step is a dropped picture, not a change of speed.
-        stride = max(1, min(16, step, lastStep))
-        lastStep = step
+        stride = max(1, min(16, abs(step), lastStep))
+        lastStep = abs(step)
         trail = f == forward ? lag : 0
         lag = 0
         forward = f
