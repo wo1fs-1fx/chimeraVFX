@@ -883,12 +883,13 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
 
     @Test func filesInFolders() throws {
         let fm = FileManager.default
-        for d in ["b/deep/er", ".hidden", "Trip.photoslibrary"] { try fm.createDirectory(at: stage.file(d), withIntermediateDirectories: true) }
-        for f in ["clip10.mp4", "clip9.MP4", "Clip 1.mov", "notes.txt", ".secret.mp4", "b/z.wav", "b/deep/er/x.heic", ".hidden/x.mp4", "Trip.photoslibrary/x.jpg", "old.mkv"] { try Data([1]).write(to: stage.file(f)) }
+        // (A camera's small pictures and copies aren't meant.)
+        for d in ["b/deep/er", ".hidden", "Trip.photoslibrary", "M4ROOT/THMBNL", "M4ROOT/SUB"] { try fm.createDirectory(at: stage.file(d), withIntermediateDirectories: true) }
+        for f in ["clip10.mp4", "clip9.MP4", "Clip 1.mov", "notes.txt", ".secret.mp4", "b/z.wav", "b/deep/er/x.heic", ".hidden/x.mp4", "Trip.photoslibrary/x.jpg", "old.mkv", "M4ROOT/THMBNL/C1T01.JPG", "M4ROOT/SUB/C1S03.MP4", "M4ROOT/C1.MP4"] { try Data([1]).write(to: stage.file(f)) }
         try Data("let a = 1".utf8).write(to: stage.file("code.ts"))
         try Data([0x47, 0x40]).write(to: stage.file("real.ts"))
         let names = { (urls: [URL]) in urls.map { $0.path.replacingOccurrences(of: stage.folder.path + "/", with: "") } }
-        #expect(names(MediaProbe.expand([stage.folder])) == ["b/deep/er/x.heic", "b/z.wav", "Clip 1.mov", "clip9.MP4", "clip10.mp4", "old.mkv", "real.ts"])
+        #expect(names(MediaProbe.expand([stage.folder])) == ["b/deep/er/x.heic", "b/z.wav", "Clip 1.mov", "clip9.MP4", "clip10.mp4", "M4ROOT/C1.MP4", "old.mkv", "real.ts"])
         // Files are taken as they are, and nothing comes twice.
         #expect(names(MediaProbe.expand([stage.file("notes.txt"), stage.file("clip10.mp4"), stage.folder], depth: 0)) == ["notes.txt", "clip10.mp4", "Clip 1.mov", "clip9.MP4", "old.mkv", "real.ts"])
     }

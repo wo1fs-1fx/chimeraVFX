@@ -21,7 +21,9 @@ struct Intake: Sendable {
     ///   - begin: hears how many files there are.
     ///   - one: runs after each of them, except for the last.
     init(_ urls: [URL], for project: ID?, begin: (Int) -> Void = { _ in }, one: @escaping @Sendable () -> Void = {}) {
-        files = MediaProbe.expand(urls)
+        // (Someone who drags all that lies on a camera's card doesn't mean those.)
+        let all = MediaProbe.expand(urls), meant = all.filter { !MediaProbe.sidecars.contains($0.pathExtension.lowercased()) }
+        files = meant.isEmpty ? all : meant
         begin(files.count)
         if files.isEmpty { problems = ["There are no videos, pictures or sounds in there."] }
         // Four at a time: opening a video takes a moment.
@@ -53,6 +55,8 @@ struct Intake: Sendable {
     /// Files with subtitles.
     static func isCaptions(_ u: URL) -> Bool { ["srt", "vtt"].contains(u.pathExtension.lowercased()) }
     static let captions = ["srt", "vtt"].compactMap { UTType(filenameExtension: $0) }
+    /// The subtitles among some files. A drone's notes about its flight are none, but someone who brings only them hears that.
+    static func captions(in all: [URL]) -> URL? { all.first { isCaptions($0) && (all.count == 1 || !Captions.isFlightLog($0)) } }
 }
 
 extension AppModel {

@@ -73,7 +73,16 @@ public struct Captions: Sendable, Hashable, Codable {
             if !c.text.isEmpty { out.append(c) }
         }
         guard !out.isEmpty else { throw CommandError("\(name) has no captions in it. An .srt or .vtt file has lines like “00:00:01,000 --> 00:00:03,500” with the text below them.") }
+        guard !Captions.isFlightLog(out.prefix(12).map(\.text).joined(separator: "\n")) else { throw CommandError("\(name) is what a drone wrote about its flight, not subtitles.") }
         cues = out.enumerated().sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }.map(\.element)
+    }
+
+    /// Drones put an .srt beside each video, with height, place and exposure for every frame: thousands of captions nobody wants.
+    static func isFlightLog(_ text: String) -> Bool { text.range(of: #"\b(FrameCnt|SrtCnt) ?:|\bGPS ?\([-\d. ,]+\)|\brel_alt ?:|\[iso ?: ?\d"#, options: [.regularExpression, .caseInsensitive]) != nil }
+    public static func isFlightLog(_ file: URL) -> Bool {
+        guard let f = try? FileHandle(forReadingFrom: file) else { return false }
+        defer { try? f.close() }
+        return isFlightLog(text((try? f.read(upToCount: 4096)) ?? Data()))
     }
 
     private static let white = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}\u{200B}"))

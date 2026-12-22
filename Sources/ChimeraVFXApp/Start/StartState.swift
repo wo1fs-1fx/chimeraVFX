@@ -269,7 +269,7 @@ final class StartState {
                     }
                     if converted, p.media.allSatisfy({ $0.path.hasPrefix("asset:") }) { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
                     m.open(p)
-                    if let c = urls.first(where: Intake.isCaptions) { m.writeCaptions(from: c) }
+                    if let c = Intake.captions(in: urls) { m.writeCaptions(from: c) }
                 }
                 m.tell(looked)
                 // What has to be converted joins the others later. Alone, it makes the project when it is ready.
