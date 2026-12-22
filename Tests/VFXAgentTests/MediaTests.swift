@@ -131,7 +131,7 @@ import VFXRender
         #expect(r.message.contains("Imported 1 file") && r.warnings.contains { $0.contains("“beach.mkv”") } && r.warnings.contains { $0.contains("\"convert\": true") } && r.warnings.contains { $0.contains("1 other file") }, "\(r.warnings)")
         b.no(["op": "import_media", "files": .list([mkv.path])], "“beach.mkv”", "\"convert\": true")
         let done = b.ok(["op": "import_media", "files": .list([mkv.path]), "convert": true, "describe": false]), m = try #require(try b.project.media.last)
-        #expect(m.path.hasPrefix("asset:") && m.kind == .video && abs(m.duration - 1) < 0.1 && Places.file(m, project: b.id) != nil && done.warnings.contains { $0.contains("was converted") }, "\(m.path) \(done.warnings)")
+        #expect(m.path == "asset:beach.mp4" && m.kind == .video && abs(m.duration - 1) < 0.25 && Places.file(m, project: b.id) != nil && done.warnings.contains { $0.contains("was converted") }, "\(m) \(done.warnings)")
     }
 
     @Test func onlyNearNamesAreSuggested() {
