@@ -160,7 +160,7 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
 
     private func draw(_ look: String, on p: Pixels, amount: Double = 1, frame: Int = 0, scale: Double = 1, margin: Int = 0, size: Int = LookPlan.small) throws -> Pixels {
         let plan = try LookPlan.of(look, size: size)
-        return engine.draw(Project(id: "x", name: "x", width: 64, height: 64, fps: 30)) { ctx in
+        return try engine.draw(Project(id: "x", name: "x", width: 64, height: 64, fps: 30)) { ctx in
             var pic = Picture(tex: p.texture(ctx), width: p.w - 2 * margin, height: p.h - 2 * margin, scale: scale)
             pic.margin = margin
             let painter = LookPainter(ctx, pic, frame: frame), out = painter.paint(plan, amount: amount, mask: nil)
@@ -651,6 +651,7 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
                      tools(1, #"{"type":"exposure","params":{"stops":1e999}}"#), tools(1, #"{"type":"exposure","params":{"stops":"NaN","__proto__":{"a":1}}}"#),
                      tools(1, #"{"type":"lut","params":{"lut":{"size":100000,"data":"AAAA"},"strength":1}}"#), tools(1, #"{"type":"lut","params":{"lut":{"size":-3,"data":"\#(String(repeating: "A", count: 3_000_000))"}}}"#),
                      String(repeating: "[", count: 100_000), String(repeating: #"{"passes":["#, count: 5_000), "null", "[]", "{}", tools(0, "")]
+        #expect { try ChimeraFX.check(looks[0]) } throws: { "\($0)".contains("500 is the most") }
         let engine = RenderEngine()
         for (i, l) in looks.enumerated() {
             let from = Date()

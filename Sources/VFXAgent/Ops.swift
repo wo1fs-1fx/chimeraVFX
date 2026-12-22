@@ -79,6 +79,15 @@ public struct Op: @unchecked Sendable {
         case changes
     }
 
+    /// It only looks at something, or tells something.
+    public var onlyLooks: Bool {
+        switch use {
+        case .changes: false
+        case .reads: name != "export_video"
+        case .none: !["batch", "create_project", "cancel_export", "create_effect", "delete_custom_effect"].contains(name)
+        }
+    }
+
     public let name: String
     public let group: Group
     public let use: Use

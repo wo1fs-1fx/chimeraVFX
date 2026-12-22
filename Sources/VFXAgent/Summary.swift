@@ -32,6 +32,19 @@ extension MediaItem {
 
 /// How things are written in answers: short, and in words people and small models read easily.
 enum Show {
+    /// Names are quoted in answers, and strangers' files have some that are as long as a book: of those the beginning has to do.
+    static func brief(_ s: String) -> String {
+        guard s.utf8.count > 5000 else { return s }
+        var out = "", rest = s[...]
+        while let a = rest.firstIndex(of: "“") {
+            let b = rest[a...].firstIndex(of: "”") ?? rest.endIndex
+            out += rest[..<a]
+            out += rest.utf8.distance(from: a, to: b) > 4000 ? rest[a...].prefix(200) + "…" : rest[a..<b]
+            rest = rest[b...]
+        }
+        return out + rest
+    }
+
     /// An error in words. The system's own ones say it well too, but only when they are asked for their description.
     static func error(_ e: Error) -> String {
         if e is DecodingError { return ReadingNotes.explain(e) }
@@ -85,7 +98,7 @@ enum Show {
     /// JSON with the spaces people put in.
     private static func spaced(_ j: JSON) -> String {
         switch j {
-        case .object(let o): return "{\(o.sorted { $0.key < $1.key }.map { "\"\($0.key)\": \(spaced($0.value))" }.joined(separator: ", "))}"
+        case .object(let o): return "{\(o.filter { $0.value != .null }.sorted { $0.key < $1.key }.map { "\"\($0.key)\": \(spaced($0.value))" }.joined(separator: ", "))}"
         case .array(let a): return "[\(a.map(spaced).joined(separator: ", "))]"
         default: return j.string()
         }
@@ -209,6 +222,9 @@ struct Summary {
         var titles: [ID: [Clip]] = [:], parts: Set<ID> = []
         if !full { for t in Titles.all(c) { titles[t[0].id] = t; parts.formUnion(t.dropFirst().map(\.id)) } }
         func end(_ k: Clip) -> Double { titles[k.id]?.map(\.end).max() ?? k.end }
+        // A blurred copy that fills the bars belongs to its picture.
+        var copies: [ID: ID] = [:]
+        if !full { for k in c.clips where k.link != nil { if let b = Structure.backdrops(of: [k.id], c).first { copies[k.id] = b.id; parts.insert(b.id) } } }
         for l in c.clips.isEmpty ? [] : Timeline.lanes(c) {
             let all = Timeline.lane(l, of: c).filter { !parts.contains($0.id) }, list = all.filter { (end($0) > from ?? -1) && ($0.start < to ?? .infinity) }
             let s = c.lane(l)
@@ -220,7 +236,7 @@ struct Summary {
                 if let t = last, k.start > t + c.frame * 0.6 { out.append("    gap \(Show.span(t, k.start))") }
                 if l == 0 { last = max(last ?? 0, k.end) }
                 if let t = titles[k.id] { out.append("    " + Titles.line(t)); continue }
-                var s = "    " + Show.line(k, c, full: full)
+                var s = "    " + Show.line(k, c, full: full) + (copies[k.id].map { " with a blurred copy behind it (\($0))" } ?? "")
                 for w in windows where w.owner == k.id {
                     let n = EffectRegistry.shared[w.transition.type]?.name ?? w.transition.type
                     s += " <\(w.atStart ? (w.from == nil ? "starts with" : "from \(w.from ?? "") with") : (w.to == nil ? "ends with" : "to \(w.to ?? "") with")) \(n) \(Show.seconds(w.end - w.start))>"

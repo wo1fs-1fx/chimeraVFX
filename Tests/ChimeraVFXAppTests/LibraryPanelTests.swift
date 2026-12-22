@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import VFXAgent
 import VFXCore
@@ -162,6 +163,13 @@ struct LibraryPanelTests {
         s.favor(dusk)
         for x in CustomStacks.all { try CustomStacks.delete(x.id) }
         #expect(await ModelBench.until { !s.shelves.contains { $0.id == "mystacks" } })
+    }
+
+    /// Rows of categories stay as they are, whichever is chosen.
+    @Test func chosenOnesAreNotWider() {
+        for t in ["Paint & Sketch", "Dither, Print & Grunge", "Default"] {
+            #expect(NSHostingView(rootView: Chip(t, on: true) {}).fittingSize == NSHostingView(rootView: Chip(t) {}).fittingSize)
+        }
     }
 
     @Test func remembers() async throws {

@@ -111,30 +111,35 @@ public final class Exporter: @unchecked Sendable {
         do {
             guard progress(0) else { throw stopped }
             let engine = RenderEngine(media: media, sound: sound, subjects: subjects)
-            var frames = FrameMaker(project, plan, engine)
             let stop = plan.frames > 0 ? ChimeraFX.workAhead(project, plan.comp.id, from: plan.start) : {}
             defer { stop() }
             // The last bit is for closing the file.
-            let tick = { (x: Double) in guard progress(min(x, 0.99)) else { throw stopped } }
-            switch plan.format {
-            case .gif: try GIFExport.run(frames, to: target.temp, tick)
-            case .png: try PNGExport.run(frames, to: target.temp, name: target.final.lastPathComponent, tick)
-            default:
-                try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
-                // Encoders don't promise the rate they are given, and can't keep to it at all when a picture is nothing but noise. A file
-                // that got too large is written again with less room, and so with a smaller picture at some point.
-                var share = 1.0
-                while let most = settings.most, target.written > most {
-                    share *= Double(most) / Double(target.written) * 0.94
-                    plan = try ExportPlan(project, comp: comp, settings, share: share)
+            func tick(_ x: Double) throws { guard progress(min(x, 0.99)) else { throw stopped } }
+            // Frames that need the one before them can't be drawn again alone, so after a loss the whole file is. (Movies go back to that frame.)
+            func write() throws -> [ID: String] {
+                try LostFrame.again {
                     try? FileManager.default.removeItem(at: target.temp)
-                    frames = FrameMaker(project, plan, engine)
-                    try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
+                    let frames = FrameMaker(project, plan, engine)
+                    switch plan.format {
+                    case .gif: try GIFExport.run(frames, to: target.temp, tick)
+                    case .png: try PNGExport.run(frames, to: target.temp, name: target.final.lastPathComponent, tick)
+                    default: try MovieExport.run(frames, to: target.temp, target.type, sound: sound, tick)
+                    }
+                    return frames.problems
                 }
+            }
+            var problems = try write()
+            // Encoders don't promise the rate they are given, and can't keep to it at all when a picture is nothing but noise. A file that got
+            // too large is written again with less room, and so with a smaller picture at some point.
+            var share = 1.0
+            while let most = settings.most, plan.room != nil, target.written > most {
+                share *= Double(most) / Double(target.written) * 0.94
+                plan = try ExportPlan(project, comp: comp, settings, share: share)
+                problems = try write()
             }
             try target.finish()
             _ = progress(1)
-            return Result(url: target.final, bytes: target.bytes, seconds: plan.seconds, problems: frames.problems, notes: plan.notes, took: Date().timeIntervalSince(began))
+            return Result(url: target.final, bytes: target.bytes, seconds: plan.seconds, problems: problems, notes: plan.notes, took: Date().timeIntervalSince(began))
         } catch {
             target.discard()
             throw ExportTarget.explain(error, target.final)

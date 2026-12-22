@@ -89,7 +89,8 @@ final class AppModel {
     var mask: ID?
 
     var clip: Clip? { comp.clip(lead) }
-    var clips: [Clip] { comp.clips.filter { selection.contains($0.id) } }
+    /// What is selected. (Asked for by dozens of menu commands at once.)
+    var clips: [Clip] { selection.isEmpty ? [] : comp.clips.filter { selection.contains($0.id) } }
 
     // MARK: Sound (Sound/)
 
@@ -170,7 +171,7 @@ final class AppModel {
         player.refresh()
         if !store.exists(p.id) { saveSoon() }
         let odd = store.remarks(p.id)
-        if let first = odd.first { say("This file has mistakes: \(first)\(odd.count > 1 ? " (and \(odd.count - 1) more)" : ""). It is kept in the trash folder as it was when you change it.", bad: true) }
+        if let first = odd.first { say("Not all of this file could be used: \(first)\(odd.count > 1 ? " (and \((odd.count - 1).formatted()) more)" : ""). When you change the project, the file as it was goes to the trash folder.", bad: true) }
     }
 
     /// Back to the start screen.
@@ -249,7 +250,7 @@ final class AppModel {
                 guard self.project?.id == p.id else { return self.saveSoon() }
                 let first = self.saveProblem == nil
                 self.saved(version, r)
-                if first, let why = self.saveProblem { self.say("“\(p.name)” is not saved. \(why)", bad: true); self.complaint = self.toast }
+                if first, let why = self.saveProblem, why != AppModel.half { self.say("“\(p.name)” is not saved. \(why)", bad: true); self.complaint = self.toast }
             } }
         }
     }
@@ -258,18 +259,22 @@ final class AppModel {
     private func saved(_ version: Int, _ r: Result<Void, Error>) {
         var problem: Error?
         if case .failure(let e) = r { problem = e }
+        let half = (problem as? ProjectChanged)?.isHalf ?? false
         // Somebody else saved it since it was read here: both versions stay, theirs on screen and this one an undo away.
-        if problem is ProjectChanged, let id = project?.id, let theirs = try? store.load(id) { takeOver(theirs); problem = nil }
+        if !half, problem is ProjectChanged, let id = project?.id, let theirs = try? store.load(id) { takeOver(theirs); problem = nil }
         if (problem as? Unreadable)?.isNewer == true, goOnInACopy() { return }
         if let m = problem?.localizedDescription {
-            saveProblem = m.hasPrefix(Files.full) ? "The disk is full." : (m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") ? "Its folder can't be changed." : m)
+            saveProblem = half ? AppModel.half : m.hasPrefix(Files.full) ? "The disk is full." : (m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") ? "Its folder can't be changed." : m)
         } else if saveProblem != nil {
             saveProblem = nil
             if let c = complaint, toast == c { endToast() }
         }
         unsavedSince = Date()
-        if problem != nil { save(in: saveDelay.again) } else if version == revision { saving?.cancel(); unsaved = false } else { save(in: saveDelay.rest) }
+        if problem != nil { save(in: half ? 3.5 : saveDelay.again) } else if version == revision { saving?.cancel(); unsaved = false } else { save(in: saveDelay.rest) }
     }
+
+    /// Half a file is there. In a moment it is whole, or nobody is writing it and it is replaced: nothing to worry anybody about.
+    private static let half = "Another program is writing its file at the moment."
 
     /// Waits until everything is on disk. False when it can't be: `saveProblem` says why, or another program had changed the file and
     /// both versions are here now.

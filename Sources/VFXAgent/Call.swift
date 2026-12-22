@@ -1,5 +1,6 @@
 import Foundation
 import VFXCore
+import VFXRender
 import VFXEffects
 
 /// A command while it runs: what it was given, the project it works on, and what there is to say about it.
@@ -28,8 +29,10 @@ final class Call {
             // Some models put the arguments in a box of their own.
             if ["args", "arguments", "params", "parameters", "input", "kwargs"].contains(Easing.key(k)), op.arg(k) == nil, let o = Call.unpacked(v).object { flat.merge(o) { a, _ in a } } else { flat[k] = v }
         }
-        func take(_ a: Arg, _ k: String, _ v: JSON) {
-            let value = [.list, .object, .files, .clips, .value, .media].contains(a.kind) ? Call.unpacked(v) : v
+        func take(_ a: Arg, _ k: String, _ v: JSON) throws {
+            let loose = [.list, .object, .files, .clips, .value, .media].contains(a.kind), value = loose ? Call.unpacked(v) : v
+            // A page of text isn't the name of anything, and looking for what it could mean takes very long.
+            if !loose, let n = v.text?.utf8.count, n > 4000, !["text", "expression", "notes", "name", "label", "markers"].contains(a.name) { throw CommandError("“\(a.name)” is far too long: \(n) letters.") }
             guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { given[a.name] = value; return }
             // "generator": "stars", "name": "Sky" is what it is and what the new clip is called.
             if Easing.key(k) == "name", op.name.hasPrefix("add_"), op.group == .clips { rest["name"] = v } else { warn("“\(k)” means the same as “\(a.name)”, which was given too, so it was ignored.") }
@@ -42,12 +45,12 @@ final class Call {
             if v == .null || v == .string("null") { continue }
             if op.use != .none, ["project", "projectid", "projectname"].contains(key) { ref = v.text?.trimmingCharacters(in: .whitespaces); continue }
             guard let a = op.arg(k) else {
-                if let u = Call.unit(k, v), let a = op.arg(u.name) { take(a, k, u.value) } else { rest[k] = v }
+                if let u = Call.unit(k, v), let a = op.arg(u.name) { try take(a, k, u.value) } else { rest[k] = v }
                 continue
             }
             // Many models fill in every argument, empty where they have nothing to say.
             if v == .string(""), !["text", "expression", "notes"].contains(a.name) { continue }
-            take(a, k, v)
+            try take(a, k, v)
         }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
@@ -61,7 +64,7 @@ final class Call {
             let u = Call.unit(k, v)
             guard let a = op.meant(u?.name ?? k, given: given) else { continue }
             rest[k] = nil
-            take(a, k, u?.value ?? v)
+            try take(a, k, u?.value ?? v)
             warn("“\(k)” was taken as “\(a.name)”.")
         }
         let missing = op.args.filter { $0.required && given[$0.name] == nil }
@@ -69,6 +72,19 @@ final class Call {
             let odd = rest.isEmpty ? "" : " It doesn't know \(Read.list(rest.keys.sorted().map { "“\($0)”" }))."
             throw CommandError("\(op.name) needs \(missing.map { "“\($0.name)” (\($0.help))" }.joined(separator: " and ")).\(odd) Example: \(op.exampleJSON)")
         }
+    }
+
+    /// The beats of the music in each composition, for times like "beat 8" when nobody has marked them.
+    private(set) var beats: [ID: [Double]] = [:]
+
+    /// Finds them before the project is held for a change, because listening to a long song takes a while.
+    func listen() {
+        func asks(_ j: JSON) -> Bool { j.text.map { Easing.key($0).range(of: #"^(every)?beats?(\d.*)?$"#, options: .regularExpression) != nil } ?? j.array?.contains(where: asks) ?? j.object?.values.contains(where: asks) ?? false }
+        guard op.use == .changes, given.values.contains(where: asks) || rest.values.contains(where: asks), var p = try? project(), !p.comps.contains(where: { $0.markers.contains { $0.kind == .beat } }) else { return }
+        let files = p.heardFiles(p.mainComp.clips, in: p.mainComp).compactMap { p.item($0) }.sorted { ($0.kind == .audio ? 0 : 1, -$0.duration, $0.id) < ($1.kind == .audio ? 0 : 1, -$1.duration, $1.id) }
+        guard let (m, b) = try? Analysis.music(files, project: p.id) else { return }
+        Timeline.markBeats(b.beats, of: m.id, in: &p)
+        for c in p.comps { beats[c.id] = c.markers.filter { $0.kind == .beat }.map(\.t) }
     }
 
     /// "start_ms": 1500 is a start of 1.5 seconds: a unit at the end of a name belongs to the value.
@@ -312,9 +328,13 @@ final class Draft {
     /// Notes about them, if no later step changed that.
     func barsLeft(_ id: ID?) -> [String] {
         guard let p = id.flatMap({ entries[$0]?.now }) else { return [] }
+        // (They are new together, so none of them is told to be like the others.)
+        let new = Set(bars.map(\.clip))
         return bars.compactMap { b in
             guard let c = p.comp(b.comp), let k = c.clip(b.clip), let m = p.item(k.media), !c.clips.contains(where: { $0.link != nil && $0.link == k.link && $0.id != k.id && $0.fit == .fill }) else { return nil }
-            return Adding.barsNote(k, m, c)
+            var old = c
+            old.clips.removeAll { new.contains($0.id) }
+            return Adding.barsNote(k, m, old, p)
         }
     }
 

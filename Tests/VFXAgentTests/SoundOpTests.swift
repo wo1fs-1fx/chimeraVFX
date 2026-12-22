@@ -121,6 +121,17 @@ import VFXRender
         }
     }
 
+    /// A reverb can only make a song deeper. That "slowed" also means slower is said once, with the speed that fits.
+    @Test func slowedMeansSlowerToo() throws {
+        let b = try Bench.trip(), id = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -1, spoken: false), r = b.ok(["op": "add_effect", "clip": .string(id), "effect": "slowed + reverb"])
+        #expect(try Timeline.slowedSpeed(b.clip(id)) == 0.84 && r.warnings.contains { $0.contains("\"speed\": 0.84") }, "\(r.warnings)")
+        b.ok(["op": "set", "clip": .string(id), "speed": 0.84])
+        #expect(try Timeline.slowedSpeed(b.clip(id)) == nil)
+        b.ok(["op": "set", "clip": .string(id), "speed": 1])
+        b.ok(["op": "set_effect", "clip": .string(id), "effect": "reverb", "settings": ["drop": 0]])
+        #expect(try Timeline.slowedSpeed(b.clip(id)) == nil)
+    }
+
     /// Pictures and titles over a voice begin with the same words as before and aren't cut to pieces. What was filmed with it is cut with it.
     @Test func picturesStayWholeWherePausesGo() throws {
         // Words at 0–1, 2–3, 4–5 and 6–7.

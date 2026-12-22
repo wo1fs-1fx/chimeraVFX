@@ -372,20 +372,23 @@ final class InkPainter: @unchecked Sendable {
     /// Blurred copies. They are finished when this returns, so any queue can use them.
     func blurred(_ list: [InkSheet.Memory], sigma: Double) throws -> [MTLTexture] {
         guard !list.isEmpty else { return [] }
-        guard let c = queue.makeCommandBuffer() else { throw InkPainter.full }
         let g = MPSImageGaussianBlur(device: device, sigma: Float(sigma))
         g.edgeMode = .zero
-        let out = try list.map { m -> MTLTexture in
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: m.format == .r8Unorm ? .r16Float : .rgba16Float, width: m.size.x, height: m.size.y, mipmapped: false)
-            d.usage = [.shaderRead, .shaderWrite]
-            d.storageMode = .private
-            guard let t = device.makeTexture(descriptor: d) else { throw InkPainter.full }
-            g.encode(commandBuffer: c, sourceTexture: try texture(m), destinationTexture: t)
-            return t
+        return try LostFrame.again {
+            guard let c = queue.makeCommandBuffer() else { throw InkPainter.full }
+            let out = try list.map { m -> MTLTexture in
+                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: m.format == .r8Unorm ? .r16Float : .rgba16Float, width: m.size.x, height: m.size.y, mipmapped: false)
+                d.usage = [.shaderRead, .shaderWrite]
+                d.storageMode = .private
+                guard let t = device.makeTexture(descriptor: d) else { throw InkPainter.full }
+                g.encode(commandBuffer: c, sourceTexture: try texture(m), destinationTexture: t)
+                return t
+            }
+            c.commit()
+            c.waitUntilCompleted()
+            if let e = c.error { throw LostFrame.reason(e) }
+            return out
         }
-        c.commit()
-        c.waitUntilCompleted()
-        return out
     }
 
     /// Sprites that are drawn from one sheet.
