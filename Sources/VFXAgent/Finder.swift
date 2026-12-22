@@ -469,12 +469,29 @@ final class Finder {
         return Slot(owner: .effect(e.id), spec: s, name: "\(e.type).\(s.id)")
     }
 
-    /// A setting of an effect. The usual words for "how much" find the one that does that.
+    /// The setting that is meant, with its value: a direction in words goes to whatever the effect has for it, in the numbers it counts in.
+    static func setting(_ name: String, _ value: JSON, _ d: EffectDef, about: String? = nil, taken: Set<String> = [], note: (String) -> Void) -> Settings.Found? {
+        let k = Easing.key(name), own = pick(name, d.allParams)
+        if Way.names.contains(k) || own?.kind == .angle {
+            if let own, own.kind == .choice, value.text.map({ own.coerce(.text($0)) != nil }) ?? true { return Settings.Found(spec: own, value: value) }
+            if var w = value.text.flatMap(Way.read) {
+                if w.lead == nil, w.side != nil { w.lead = k == "from" ? .from : ["to", "towards", "toward"].contains(k) ? .to : nil }
+                if let own, let v = w.value(own) { return Settings.Found(spec: own, value: v, said: w.said(own)) }
+                if Way.names.contains(k), let t = w.values(d).first { return Settings.Found(spec: t.spec, value: t.value, said: w.said(t.spec)) }
+            }
+            // Degrees, for the angle that is its direction.
+            if own == nil, Read.number(value) != nil, let s = d.params.first(where: { $0.kind == .angle && Way(side: Vec2(1, 0)).value($0) != nil }) { return Settings.Found(spec: s, value: value) }
+        }
+        guard let s = Settings.named(name, value, d, about: about, taken: taken) else { return nil }
+        let v = Settings.value(value, s, as: name, note: note)
+        if s.id != own?.id, v == value { note("“\(name)” is called “\(s.id)” here.") }
+        return Settings.Found(spec: s, value: v)
+    }
+
+    /// A setting of an effect, by its name or by what other tools call it.
     static func setting(_ name: String, _ d: EffectDef, note: (String) -> Void) -> ParamSpec? {
-        if let s = pick(name, d.allParams) { return s }
-        let much = ["amount", "strength", "intensity", "level", "power", "force", "opacity", "effect"], k = Easing.key(name)
-        guard much.contains(k), let s = d.params.first(where: { much.contains(Easing.key($0.id)) }) ?? (d.kind == .filter ? ClipProps.mix : nil) else { return nil }
-        note("\(d.name) has no “\(name)”; “\(s.id)” was set.")
+        guard let s = Settings.named(name, nil, d) else { return nil }
+        if s.id != pick(name, d.allParams)?.id { note("“\(name)” is called “\(s.id)” here.") }
         return s
     }
 

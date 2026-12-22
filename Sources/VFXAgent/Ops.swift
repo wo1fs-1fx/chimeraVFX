@@ -31,7 +31,9 @@ public struct Arg: Sendable {
     /// The same, but the command can't do without it.
     static func need(_ name: String, _ kind: Kind, _ help: String, aliases: [String] = []) -> Arg { Arg(name, kind, help, required: true, aliases: aliases) }
 
-    func answers(to key: String) -> Bool { Easing.key(name) == key || aliases.contains { Easing.key($0) == key } }
+    func answers(to key: String) -> Bool { rank(key) != nil }
+    /// 0 for its own name; the likelier another name stands for it, the smaller the number.
+    func rank(_ key: String) -> Int? { Easing.key(name) == key ? 0 : aliases.firstIndex { Easing.key($0) == key }.map { $0 + 1 } }
 
     /// For a tool's input. One plain type each: the templates of many local models can't read lists of types or nested schemas.
     var schema: JSON {

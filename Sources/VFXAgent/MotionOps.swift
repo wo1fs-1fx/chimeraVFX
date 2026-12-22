@@ -42,10 +42,13 @@ extension Op {
 
 /// Commands about movement.
 enum Motion {
-    static func curve(_ s: String) throws -> EaseCurve {
-        if let e = Easing.named(s) { return e }
+    static func curve(_ s: String, note: ((String) -> Void)? = nil) throws -> EaseCurve {
+        if let e = Words.curve(s, note: note) { return e }
         throw CommandError("There is no ease “\(s)”.\(Words.meant(s, Easing.all.map(\.id))) Use \(Easing.all.map(\.id).joined(separator: ", ")), or a cubic bezier like \"0.2, 0.9, 0.1, 1\".")
     }
+
+    /// A curve in a sentence. The ones of other tools keep the name they have there.
+    private static func said(_ c: EaseCurve) -> String { c.id != "custom" ? c.name.lowercased() : c.name == "Custom" ? "your curve" : c.name }
 
     /// Seconds from a clip's start. Times on the timeline are recognized when they can't be meant from the clip's start.
     private static func time(_ j: JSON, _ name: String, _ k: Clip, _ f: Finder, note: (String) -> Void) throws -> Double {
@@ -90,7 +93,7 @@ enum Motion {
         let names = try call.names("property")
         guard !names.isEmpty else { throw CommandError("Say which property.") }
         guard call.has("from") || call.has("to") || call.has("keyframes") else { throw CommandError("Say the values: “from” and “to”, or “keyframes” with a time and a value each. Example: \(call.op.exampleJSON)") }
-        let usual = try call.text("ease").map(curve) ?? curve("easyEase"), loop = try call.choice("loop", ["no", "cycle", "pingpong"], also: ["true": "cycle", "yes": "cycle", "repeat": "cycle", "yoyo": "pingpong", "alternate": "pingpong", "false": "no", "none": "no"]) ?? "no"
+        let usual = try call.text("ease").map { try curve($0, note: call.warn) } ?? curve("easyEase"), loop = try call.choice("loop", ["no", "cycle", "pingpong"], also: ["true": "cycle", "yes": "cycle", "repeat": "cycle", "yoyo": "pingpong", "alternate": "pingpong", "false": "no", "none": "no"]) ?? "no"
         let (done, keys, comp, p): ([(clip: ID, changes: [String])], [JSON], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
             var done: [(clip: ID, changes: [String])] = [], keys: [JSON] = []
@@ -146,7 +149,7 @@ enum Motion {
                 given[given.count - 1].ease = nil
                 call.warn("“ease” belongs to the way on from a keyframe. The last one had one and the first had none, so each was used for the way to its keyframe.")
             }
-            list = try given.map { x in let t = try time(x.time, "time", k, f, note: call.warn); return (t, try value(x.value, at: t), try x.ease.map(curve) ?? usual) }
+            list = try given.map { x in let t = try time(x.time, "time", k, f, note: call.warn); return (t, try value(x.value, at: t), try x.ease.map { try curve($0, note: call.warn) } ?? usual) }
             if start != nil || goal != nil { call.warn("“keyframes” were given, so “from” and “to” were ignored.") }
         } else {
             let a = try call["start"].map { try time($0, "start", k, f, note: call.warn) } ?? 0
@@ -168,8 +171,8 @@ enum Motion {
         var text = "\(s.name) "
         if row.count > 2 { text += row.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ") }
         else { text += "\(s.show(q.keyed(at: first, path: path))) → \(s.show(q.keyed(at: last, path: path))), \(Show.time(first))–\(Show.time(last)) of the clip" }
-        let ways = row.dropLast().map(\.ease.name), same = Set(ways).count < 2
-        text += ", \(same ? (ways.first ?? usual.name).lowercased() : ways.map { $0.lowercased() }.joined(separator: ", then "))" + (loop == "no" ? "" : loop == "cycle" ? ", repeating" : ", back and forth")
+        let ways = row.dropLast().map { said($0.ease) }, same = Set(ways).count < 2
+        text += ", \(same ? ways.first ?? said(usual) : ways.joined(separator: ", then "))" + (loop == "no" ? "" : loop == "cycle" ? ", repeating" : ", back and forth")
         if before > 0, q.keys.count > list.count { text += " (now \(q.keys.count) keyframes: \(q.keys.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ")))" }
         return (text, .array(q.keys.map { ["time": .number($0.t.tidy), "value": s.reading($0.v).json] }))
     }
@@ -290,7 +293,7 @@ enum Motion {
     }
 
     static func ease(_ call: Call) throws -> CommandResult {
-        let c = try call.text("ease").map(curve), influence = try call.number("influence"), speed = try call.number("speed"), side = try call.choice("side", ["both", "in", "out"], also: ["into": "in", "incoming": "in", "outgoing": "out", "arrive": "in", "leave": "out"]) ?? "both"
+        let c = try call.text("ease").map { try curve($0, note: call.warn) }, influence = try call.number("influence"), speed = try call.number("speed"), side = try call.choice("side", ["both", "in", "out"], also: ["into": "in", "incoming": "in", "outgoing": "out", "arrive": "in", "leave": "out"]) ?? "both"
         guard c != nil || influence != nil || speed != nil else { throw CommandError("Say which “ease”: \(Easing.all.prefix(10).map(\.id).joined(separator: ", "))…, a cubic bezier like \"0.2, 0.9, 0.1, 1\", or “influence” and “speed”.") }
         if c != nil, influence != nil || speed != nil { call.warn("“ease” was used; “influence” and “speed” are for setting the curve by hand and were ignored.") }
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
@@ -320,7 +323,7 @@ enum Motion {
                     }
                     Edits.change(k.id, f.comp.id, in: &p) { s.set(q, in: &$0) }
                 }
-                done.append((k.id, ["\(list.map(\.name).joined(separator: ", ")) \(list.count == 1 ? "moves" : "move") with \(c.map { $0.id == "custom" ? "your curve" : "\($0.name) (\($0.about))" } ?? "influence \((influence ?? 100.0 / 3).short) %, speed \((speed ?? 0).short)")"]))
+                done.append((k.id, ["\(list.map(\.name).joined(separator: ", ")) \(list.count == 1 ? "moves" : "move") with \(c.map { $0.id == "custom" ? said($0) : "\($0.name) (\($0.about))" } ?? "influence \((influence ?? 100.0 / 3).short) %, speed \((speed ?? 0).short)")"]))
             }
             if done.isEmpty { throw CommandError("\(Finder.some(still)) \(still.count == 1 ? "has" : "have") no movement to ease. Make some with animate or apply_motion.") }
             if !still.isEmpty { call.warn("\(Finder.some(still)) \(still.count == 1 ? "has" : "have") no keyframes and stayed as before.") }
@@ -370,10 +373,17 @@ enum Motion {
 
     static func preset(_ name: String) throws -> MotionPreset {
         let all = PresetRegistry.shared.motions, k = Easing.key(name)
-        if let m = PresetRegistry.shared.motion(name) ?? all.first(where: { $0.tags.contains { Easing.key($0) == k } }) { return m }
+        func called(_ n: String) -> MotionPreset? { all.first { Easing.key($0.name) == Easing.key(n) || Easing.key($0.id) == Easing.key(n) } }
+        if let m = called(name) ?? Words.motion(name).flatMap(called) ?? Words.travel(name).flatMap(called) { return m }
         if all.isEmpty { throw CommandError("There are no ready-made motions in this version. Use animate with from and to instead.") }
+        if let (from, to) = Words.unclear(name) { throw CommandError("“\(name)” can mean two movements: “\(from)” brings a clip in from there, “\(to)” sends it off there. Say which.") }
+        // The shortest name with these words in it, then what it is tagged with.
+        let words = Set(Op.words(name)), named = k.count > 2 ? all.filter { words.isSubset(of: Op.words($0.name)) }.min { $0.name.count < $1.name.count } : nil
+        if let m = named ?? all.first(where: { $0.tags.contains { Easing.key($0) == k } }) { return m }
         let other = Words.elsewhere(name, except: "apply_motion")
         if !other.isEmpty { throw CommandError("There is no motion “\(name)”.\(other)") }
+        // Part of a name; very short words are in too many of them.
+        if k.count > 3, let m = PresetRegistry.shared.motion(name) { return m }
         throw CommandError("There is no motion “\(name)”.\(Words.meant(name, all.map(\.name) + all.map(\.id))) \(MotionPreset.Group.allCases.map { g in "\(g.name): \(all.filter { $0.group == g }.map(\.name).joined(separator: ", "))" }.joined(separator: ". ")).")
     }
 
@@ -392,6 +402,11 @@ enum Motion {
         // Coming and going together take at most the whole clip.
         let long = whole ? k.duration : min(duration ?? m.duration, k.duration * (m.group == .emphasis ? 1 : 0.5))
         if let duration, !whole, duration > long + 1e-6 { call.warn("“\(m.name)” takes \(Show.seconds(long)) instead of \(Show.seconds(duration)): \(k.id) is only \(Show.seconds(k.duration)) long.") }
+        // Who zooms in on a photo often means the slow way.
+        if ["zoomIn", "zoomOut"].contains(m.id), k.lane == 0, [.video, .image, .comp].contains(k.kind) {
+            let slow = m.id == "zoomIn" ? "Slow Push In" : "Slow Pull Out"
+            call.warn("“\(m.name)” is a way to arrive: \(k.id) \(m.id == "zoomIn" ? "flies in from far away" : "starts too big and falls into place") within \(Show.seconds(long)). A slow zoom over the whole shot is “\(slow)”.")
+        }
         let size = Sizing.natural(k, p, c), t = at ?? max(0, k.duration / 2 - long / 2)
         var n = k
         m.apply(&n, MotionPreset.Context(comp: c, size: size, duration: max(c.frame, long), amount: amount.clamped(0, 10), at: min(t, max(0, k.duration - c.frame))))

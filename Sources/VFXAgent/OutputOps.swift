@@ -138,7 +138,7 @@ enum Output {
         guard !c.clips.isEmpty else { throw CommandError("“\(p.name)” is empty: there is nothing to check yet.") }
         var q = p
         q.main = c.id
-        var list = Check.structure(q)
+        var list = Check.structure(q) + Effects.waiting(from: nil, to: q).map { Check.Item(level: .hint, text: $0) }
         if !quick { list += Check.senses(q, c, call.engine.tools, progress: call.progress) }
         let bad = list.filter { $0.level == .problem }, hints = list.filter { $0.level == .hint }
         func lines(_ l: [Check.Item]) -> String { l.prefix(20).map { "- \($0.text)" }.joined(separator: "\n") + (l.count > 20 ? "\n- and \(l.count - 20) more" : "") }

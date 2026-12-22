@@ -127,7 +127,10 @@ enum Read {
             }
             // "x": "center", "y": "bottom"
             if s.id == "position", let spot = j.text.flatMap(ParamSpec.namedSpot) { let at = place(spot, scene); return .number(name.hasSuffix(".y") ? at.y : at.x) }
-            guard let n = number(j) else { throw fail("is a number\(bounds(s).map { " \($0)" } ?? "")") }
+            // "angle": "left", for angles that are a direction.
+            let way = Way(side: Vec2(-1, 0)).value(s) != nil
+            if way, let d = j.text.flatMap(Way.read)?.value(s)?.double { return .number(d) }
+            guard let n = number(j) else { throw fail(way ? "is a direction: left, right, up, down, or degrees" : "is a number\(bounds(s).map { " \($0)" } ?? "")") }
             return limited(scaled(n, s, name, scene, note: note), s, name, note: note)
         case .point:
             return try point(j, s, name, scene, note: note)
@@ -138,7 +141,7 @@ enum Read {
             if let b = j.bool { return .bool(b) }
             throw fail("is on or off: use true or false")
         case .choice:
-            if let v = j.text.flatMap({ s.coerce(.text($0)) }) ?? j.double.flatMap({ s.coerce(.number($0)) }) { return v }
+            if let v = option(j, s) ?? j.text.flatMap({ s.coerce(.text($0)) }) ?? j.double.flatMap({ s.coerce(.number($0)) }) ?? j.text.flatMap(Way.read)?.value(s)?.text.map({ .text($0) }) { return v }
             throw CommandError("“\(name)” can be \(list(s.options.map(\.id), "or")), not \(quoted(j)).\(Words.meant(j.text ?? "", s.options.map(\.id)))")
         case .text:
             guard let t = j.text ?? j.array?.compactMap(\.text).joined(separator: "\n") else { throw fail("is text") }
@@ -217,6 +220,19 @@ enum Read {
         guard n.unit.isEmpty, n.value != 0, abs(n.value) <= most else { return n.value }
         note("“\(name)” is in percent: \(n.value.short) was read as \((n.value * 100).short)%. For \(n.value.short)% write \"\(n.value.short)%\".")
         return n.value * 100
+    }
+
+    /// A choice that is a number or a shape, by the one that is nearly it: "2.35:1" is 2.39 : 1, and 1.78 is 16 : 9.
+    private static func option(_ j: JSON, _ s: ParamSpec) -> Value? {
+        func size(_ t: String) -> Double? {
+            let n = t.split(separator: ",")[0].split(whereSeparator: { ":/x×".contains($0) }).map { Double($0.trimmingCharacters(in: .whitespaces)) }
+            guard let a = n.first ?? nil, n.count < 3 else { return nil }
+            if n.count < 2 { return a }
+            return n[1].flatMap { $0 > 0 ? a / $0 : nil }
+        }
+        guard let t = j.text, !t.isEmpty, t.first != ",", !s.options.contains(where: { Easing.key($0.id) == Easing.key(t) }), let n = size(t) else { return nil }
+        let all = s.options.compactMap { o in size(o.name).map { (id: o.id, off: abs($0 - n)) } }
+        return all.min { $0.off < $1.off }.flatMap { $0.off <= abs(n) * 0.04 ? .text($0.id) : nil }
     }
 
     private static func limited(_ d: Double, _ s: ParamSpec, _ name: String, note: (String) -> Void) -> Value {

@@ -75,7 +75,7 @@ extension Op {
             .need("generator", .text, "Which one", aliases: ["type", "effect", "name", "kind"]),
             Arg("settings", .object, "Its settings, like {\"speed\": 2}", aliases: ["params", "values", "options"]), Arg("preset", .text, "One of its presets"),
             .at, .duration, .end, .after, .before, .lane, .how, .comp,
-        ], aliases: ["generator", "add_generated"], order: ["generator"], example: ["generator": "gradient", "duration": 5], reading: Adding.timed, run: Adding.generator),
+        ], aliases: ["generator", "add_generated"], order: ["generator"], example: ["generator": "gradient", "duration": 5], reading: Adding.drawn, run: Adding.generator),
     ]
 }
 
@@ -137,12 +137,21 @@ struct Spot {
 
 /// Commands that make clips.
 enum Adding {
-    /// "position": 5 or "end" can only be a time: places have two numbers.
+    /// "position": 5 or "end" can only be a time: places have two numbers. And "from": 1, "to": 3 is a start and an end.
     @Sendable static func timed(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         guard given["at"] == nil, given["after"] == nil, given["before"] == nil else { return }
-        func time(_ v: JSON) -> Bool { Read.number(v) != nil || ["start", "end", "beginning"].contains(Easing.key(v.text ?? "")) }
-        if let v = given["position"], time(v) { (given["at"], given["position"]) = (v, nil) }
+        func time(_ v: JSON) -> Bool { Read.number(v) != nil || ["start", "end", "beginning"].contains(Easing.key(v.text ?? "")) || v.text?.range(of: #"^\d+(:\d+)+(\.\d+)?$"#, options: .regularExpression) != nil }
+        if let v = given["from"], time(v), let z = given["to"], time(z) { (given["at"], given["end"], given["from"], given["to"]) = (v, z, nil, nil) }
+        else if let k = rest.keys.first(where: { Easing.key($0) == "from" }), let v = rest[k], time(v) { (given["at"], rest[k]) = (v, nil) }
+        else if let v = given["position"], time(v) { (given["at"], given["position"]) = (v, nil) }
         else if let k = rest.keys.first(where: { Easing.key($0) == "position" }), let v = rest[k], time(v) { (given["at"], rest[k]) = (v, nil) }
+    }
+
+    /// A gradient "from" one color "to" another: both words are times for all else.
+    @Sendable static func drawn(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
+        for (n, to) in [("at", "start_color"), ("end", "end_color")] { if let v = given[n], Settings.isColor(v) { (rest[to], given[n]) = (v, nil) } }
+        if let v = rest.keys.first(where: { Easing.key($0) == "from" }), let c = rest[v], Settings.isColor(c) { (rest["start_color"], rest[v]) = (c, nil) }
+        timed(&given, &rest)
     }
 
     /// Lines as drawing programs write them: x1, y1, x2, y2, or a start and an end that are places.
@@ -410,19 +419,27 @@ enum Adding {
     static func generator(_ call: Call) throws -> CommandResult {
         let name = try call.text("generator") ?? "", def = try Effects.def(name, [.generator], "generator")
         var settings = call["settings"]?.object ?? [:], own: [(name: String, value: JSON)] = []
-        for r in call.takeRest() { if Finder.setting(r.name, def, note: { _ in }) != nil { settings[r.name] = r.value } else { own.append(r) } }
+        // Its own settings go first, then what any clip has ("scale"), then what a setting is called elsewhere.
+        let plain = Clip(id: "", kind: .solid, name: "", duration: 1)
+        for r in call.takeRest() {
+            // (The clip under it is clear: a color can only be one of the picture.)
+            let clips = Setter.flags.contains(Easing.key(r.name)) || !Settings.isColor(r.value) && Finder.slot(r.name, plain, note: { _ in }) != nil
+            if Finder.pick(r.name, def.allParams) != nil || !clips && !Settings.read([r.name: r.value], def, note: { _ in }).isEmpty { settings[r.name] = r.value } else { own.append(r) }
+        }
         let preset = try call.text("preset")
-        let (id, comp, new): (ID, ID, Project) = try call.edit { p in
+        let (id, said, comp, new): (ID, String, ID, Project) = try call.edit { p in
             let f = try call.finder(p), c = f.comp, empty = c.clips.isEmpty || Edits.pictureEnd(c) == 0
             let long = empty ? 5 : max(c.frame, Edits.pictureEnd(c) - (try f.moment("at") ?? 0))
             var k = Clip(id: p.newID("c"), kind: .solid, name: def.name, duration: try length(call, f, usual: long, start: try f.moment("at") ?? 0, clip: false))
             k.props["color"] = Prop(.color(.clear))
             k = try Spot.place(k, empty || call.has("after") || call.has("before") ? .main : .above, call, f, in: &p)
-            _ = try Effects.add(def.id, settings, preset: preset, kinds: [.generator], to: k.id, c.id, call, in: &p)
+            let made = try Effects.add(name, settings, preset: preset, kinds: [.generator], to: k.id, c.id, call, in: &p)
             try finish([k.id], own, call, c.id, in: &p)
-            return ((k.id, c.id, p), "Add \(def.name)")
+            return ((k.id, made.text, c.id, p), "Add \(def.name)")
         }
-        return report([id], call, comp, new, extra: ["effect": .str(new.comp(comp)?.clip(id)?.effects.first?.id)])
+        var r = report([id], call, comp, new, extra: ["effect": .str(new.comp(comp)?.clip(id)?.effects.first?.id)])
+        if let with = said.range(of: " with ") { r.message += " It has \(said[with.upperBound...])." }
+        return r
     }
 
     // MARK: Titles
