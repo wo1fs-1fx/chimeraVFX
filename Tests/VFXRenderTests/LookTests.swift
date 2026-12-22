@@ -104,8 +104,8 @@ private struct Pixels {
 /// ChimeraFX's own renderer, which runs on the CPU: what our shaders are held against. It gets the picture as the Studio does.
 private enum Reference {
     nonisolated(unsafe) static let engine: OpaquePointer? = {
-        let folder = Places.resources.appendingPathComponent("chimerafx")
-        return ccfx_engine_load(folder.appendingPathComponent("chimerafx-engine.js").path, folder.appendingPathComponent("bridge.js").path, nil, 0)
+        let bridge = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../CCFX/bridge.js").standardized
+        return ccfx_engine_load(Places.resources.appendingPathComponent("chimerafx/chimerafx-engine.js").path, bridge.path, nil, 0)
     }()
 
     static func draw(_ look: String, on p: Pixels, strength: Double = 1, scale: Double = 1, size: Int = LookPlan.small) throws -> Pixels {

@@ -2,7 +2,7 @@ import Foundation
 import Metal
 import VFXCore
 
-/// The Metal code that draws looks. It follows ChimeraFX's own renderer (Sources/CCFX) step by step,
+/// The Metal code that draws looks. It follows ChimeraFX's own renderer (Tests/CCFX) step by step,
 /// so a look is the same picture here as in ChimeraFX; the tests compare the two.
 enum LookShaders {
     private static let library = Result { try GPU.shared.device.makeLibrary(source: Prelude.source + common + color + place + light + detail, options: GPU.options) }
