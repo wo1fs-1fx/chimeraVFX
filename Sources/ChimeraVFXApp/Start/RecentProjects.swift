@@ -33,7 +33,7 @@ struct RecentProjects: View {
 
     @ViewBuilder private var content: some View {
         let list = state.shown
-        if state.all?.isEmpty ?? false {
+        if state.all?.isEmpty ?? false, state.broken.isEmpty {
             FirstTime(state: state).padding(.horizontal, 36).padding(.top, 18).padding(.bottom, 36)
         } else if list.isEmpty, !state.search.isEmpty {
             EmptyNote(symbol: "magnifyingglass", title: "No project is called “\(state.search)”", text: "Press Escape to see all of them.")
@@ -68,7 +68,11 @@ private struct ProjectGrid: View {
     private func cards(_ n: Int) -> some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 20), count: n)
         return TimelineView(.everyMinute) { t in
-            LazyVGrid(columns: columns, spacing: 22) { ForEach(list) { p in ProjectCard(project: p, now: t.date, model: model, state: state).id(p.id) } }
+            LazyVGrid(columns: columns, spacing: 22) {
+                // What can't be opened comes first: it was somebody's work.
+                if state.search.isEmpty { ForEach(state.broken) { p in BrokenCard(project: p, now: t.date, state: state) } }
+                ForEach(list) { p in ProjectCard(project: p, now: t.date, model: model, state: state).id(p.id) }
+            }
         }
             .padding(.horizontal, 36)
             // A click beside the cards lets go of the picked one.
@@ -147,6 +151,42 @@ private struct ProjectCard: View {
     private var field: some View {
         NameLine(project.name, Theme.font(12.5, 590)) { new in if let new { state.rename(project.id, new) } else { state.renaming = nil } }
             .padding(.horizontal, 5).frame(height: 20).well(true, radius: 5).padding(.leading, -5)
+    }
+}
+
+/// A project that can't be opened. A click says why, and what can be done.
+private struct BrokenCard: View {
+    let project: ProjectProblem
+    let now: Date
+    let state: StartState
+    @State private var over = false
+
+    var body: some View {
+        Button { state.explain(project) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Theme.well.ui.aspectRatio(16 / 9, contentMode: .fit)
+                    .overlay {
+                        VStack(spacing: 7) {
+                            Image(systemName: project.isNewer ? "arrow.up.circle" : "exclamationmark.triangle").font(.system(size: 22, weight: .light)).foregroundStyle(Theme.warn.ui)
+                            Text("What Happened?").font(Theme.font(11, 560).ui).foregroundStyle((over ? Theme.text : Theme.text2).ui)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder((over ? Theme.warn : Theme.edgeSoft).ui, lineWidth: 1))
+                Text(project.name).font(Theme.font(12.5, 590).ui).foregroundStyle(Theme.text.ui).truncationMode(.middle).frame(height: 20).padding(.top, 8)
+                Text(verbatim: "\(project.isNewer ? "Needs a newer chimeraVFX" : "Can’t be opened")  ·  \(Ago.text(project.modified, now: now))").font(Theme.font(11, 450).ui).foregroundStyle(Theme.warn.ui)
+            }
+            .lineLimit(1).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { over = $0 }
+        .contextMenu {
+            Button("What Happened?") { state.explain(project) }
+            Button("Show in Finder") { state.reveal(project.id) }
+            Divider()
+            Button("Move to Trash…") { state.askToTrash(project.id) }
+        }
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(project.name), \(project.isNewer ? "needs a newer chimeraVFX" : "can't be opened")").accessibilityAddTraits(.isButton)
+        .accessibilityAction { state.explain(project) }
     }
 }
 

@@ -37,6 +37,8 @@ final class StartState {
 
     /// Newest first. nil until they have been read for the first time.
     private(set) var all: [ProjectInfo]?
+    /// Those that can't be opened. They show too: a project that is just gone would be the worst news of all.
+    private(set) var broken: [ProjectProblem] = []
     var search = "" { didSet { if search != oldValue { picked = search.isEmpty ? nil : shown.first?.id } } }
     var picked: ID?
     var renaming: ID?
@@ -59,10 +61,11 @@ final class StartState {
     func reload() {
         guard let store = model?.store else { return }
         DispatchQueue.global(qos: .userInitiated).async {
-            let list = store.list()
+            let found = store.scan(), list = found.infos.sorted { $0.modified > $1.modified }, bad = found.problems.sorted { $0.modified > $1.modified }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
                 if self.all != list { self.all = list }
+                if self.broken != bad { self.broken = bad }
                 if let p = self.picked, !list.contains(where: { $0.id == p }) { self.picked = nil }
             } }
         }
@@ -155,37 +158,39 @@ final class StartState {
     func reveal(_ id: ID) { Finder.show([Places.projects.appendingPathComponent("\(id).json")]) }
 
     func askToTrash(_ id: ID) {
-        guard let p = all?.first(where: { $0.id == id }) else { return }
-        model?.panels.question = Question(title: "Move “\(p.name)” to the Trash?", text: "The videos, pictures and sound it uses stay where they are.", button: "Move to Trash", danger: true) { [weak self] in self?.trash(id) }
+        guard let name = all?.first(where: { $0.id == id })?.name ?? broken.first(where: { $0.id == id })?.name else { return }
+        model?.panels.question = Question(title: "Move “\(name)” to the Trash?", text: "The videos, pictures and sound it uses stay where they are.", button: "Move to Trash", danger: true) { [weak self] in self?.trash(id) }
     }
 
-    /// A file in the Trash, and where it was.
-    private struct Trashed: Sendable { let was: URL; let now: URL }
-
     private func trash(_ id: ID) {
-        let name = all?.first { $0.id == id }?.name ?? id
         // The next one is picked, so several can go one after another.
         if let i = shown.firstIndex(where: { $0.id == id }) { let rest = shown.filter { $0.id != id }; picked = picked == nil || rest.isEmpty ? nil : rest[min(i, rest.count - 1)].id }
-        all?.removeAll { $0.id == id }
-        posters.forget(id)
-        let testing = Saved.testing
-        work({ s -> [Trashed] in
-            let fm = FileManager.default, parts = [s.file(id), s.assets(id), s.folder.appendingPathComponent("\(id).history")].filter { fm.fileExists(atPath: $0.path) }
-            // Tests leave the person's Trash alone.
-            if testing { let bin = try s.remove(id); return parts.map { Trashed(was: $0, now: bin.appendingPathComponent($0.lastPathComponent)) } }
-            return try parts.map { u in
-                var at: NSURL?
-                try fm.trashItem(at: u, resultingItemURL: &at)
-                return Trashed(was: u, now: at as URL? ?? u)
-            }
-        }) { [weak self] files in
-            self?.model?.say("“\(name)” is in the Trash.", [.init(title: "Undo") { self?.bringBack(files, id) }])
+        all?.removeAll { $0.id == id }; broken.removeAll { $0.id == id }
+        work({ s in try s.remove(id) }) { [weak self] in self?.removed($0) }
+    }
+
+    /// A project is in the Trash now, by an agent's hand or the person's own.
+    func removed(_ r: ProjectStore.Removed, by who: String? = nil) {
+        posters.forget(r.id)
+        model?.say(who.map { "\($0) moved “\(r.name)” to the Trash." } ?? "“\(r.name)” is in the Trash.", [.init(title: "Undo") { [weak self] in
+            self?.work({ s in try s.bringBack(r) }) { self?.picked = $0 }
+        }])
+    }
+
+    /// Says why a project can't be opened, and what can be done about it.
+    func explain(_ p: ProjectProblem) {
+        let show = { [weak self] in self?.reveal(p.id) ?? () }
+        if p.isNewer {
+            model?.panels.question = Question(title: "“\(p.name)” needs a newer chimeraVFX", text: "It was last saved with a newer version of the app. Nothing is wrong with it: update chimeraVFX, then it opens.", button: "Show in Finder", action: show)
+        } else if let v = p.last {
+            model?.panels.question = Question(title: "“\(p.name)” is damaged", text: "Its file can't be read: \(p.why).\n\nThere is a version of it from \(Ago.at(v.head.at)): \(clipsText(v.head.clips)), \(lengthText(v.head.duration)) long. The damaged file is kept, too.", button: "Open That Version",
+                                              other: .init(button: "Show in Finder", danger: false, action: show)) { [weak self] in self?.repair(p.id) }
+        } else {
+            model?.panels.question = Question(title: "“\(p.name)” is damaged", text: "Its file can't be read: \(p.why).\n\nNo earlier version of it was kept. If you have a backup, from Time Machine for example, put the file from there in its place.", button: "Show in Finder", action: show)
         }
     }
 
-    private func bringBack(_ files: [Trashed], _ id: ID) {
-        work({ _ in for f in files where !FileManager.default.fileExists(atPath: f.was.path) { try FileManager.default.moveItem(at: f.now, to: f.was) } }) { [weak self] in self?.picked = id }
-    }
+    private func repair(_ id: ID) { work({ s in try s.repair(id) }) { [weak self] _ in self?.open(id) } }
 
     // MARK: New projects
 
@@ -373,6 +378,32 @@ enum Ago {
         return s < 10 ? "now" : (s < 60 ? "\(s) s" : (s < 3600 ? "\(s / 60) min" : (s < 86400 ? "\(s / 3600) h" : "\(s / 86400) d")))
     }
 }
+
+extension Ago {
+    private static func format(_ day: String) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.setLocalizedDateFormatFromTemplate(day)
+        return f
+    }
+    private static let time = { let f = format(""); f.dateStyle = .none; f.timeStyle = .short; return f }()
+    private static let day = format("EEEEMMMd"), year = format("yMMMd")
+
+    /// "Today, 2:20 PM", "Yesterday, 11:05 AM", "Monday, Dec 14, 9:12 AM".
+    static func moment(_ d: Date, now: Date = Date()) -> String {
+        let c = Calendar.current, t = time.string(from: d)
+        if c.isDate(d, inSameDayAs: now) { return "Today, \(t)" }
+        if let y = c.date(byAdding: .day, value: -1, to: now), c.isDate(d, inSameDayAs: y) { return "Yesterday, \(t)" }
+        return "\((c.isDate(d, equalTo: now, toGranularity: .year) ? day : year).string(from: d)), \(t)"
+    }
+    /// In the middle of a sentence: "today at 2:20 PM".
+    static func at(_ d: Date) -> String {
+        let m = moment(d), i = m.range(of: ", ", options: .backwards), s = i.map { m.replacingCharacters(in: $0, with: " at ") } ?? m
+        return ["Today", "Yesterday"].contains { s.hasPrefix($0) } ? s.prefix(1).lowercased() + s.dropFirst() : s
+    }
+}
+
+func clipsText(_ n: Int) -> String { n == 1 ? "1 clip" : "\(n) clips" }
 
 /// "0:15", "1:02:10": how long something is.
 func lengthText(_ t: Double) -> String {

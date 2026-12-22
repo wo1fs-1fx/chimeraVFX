@@ -93,6 +93,14 @@ enum Driver {
         }
     }
 
+    /// Seconds since this program was started.
+    private static var age: Double {
+        var i = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride, name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        sysctl(&name, 4, &i, &size, nil, 0)
+        let t = i.kp_proc.p_starttime
+        return Date().timeIntervalSince1970 - Double(t.tv_sec) - Double(t.tv_usec) / 1e6
+    }
+
     private static func pause(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
 
     private static func flags(_ s: JSON) -> NSEvent.ModifierFlags {
@@ -567,7 +575,14 @@ enum Driver {
         play["averageMs"] = ms(s.average)
         play["worstMs"] = ms(s.worst)
         play["resolution"] = .number((model.player.screen.ease * 100).rounded() / 100)
+        play["lowestResolution"] = .number(s.lowest)
+        // From pressing Play until there is another picture.
+        play["firstMs"] = ms(s.first)
         o["playback"] = .object(play)
+        // Still frames, from being asked for to being seen; and how long ago the app was started.
+        let still = model.player.screen.takeStills()
+        o["stills"] = .object(["shown": .number(Double(still.shown)), "averageMs": ms(still.seconds / Double(max(1, still.shown))), "worstMs": ms(still.worst)])
+        o["sinceStartMs"] = ms(Driver.age)
         o["comp"] = JSON.from(model.comp)
         try? JSON.object(o).data(pretty: true).write(to: URL(fileURLWithPath: path))
         // Writing this down is no work of the interface.

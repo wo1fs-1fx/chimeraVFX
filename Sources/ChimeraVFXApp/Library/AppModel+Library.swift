@@ -158,14 +158,13 @@ extension AppModel {
     func lacks(_ e: Effect) -> Set<EffectNeed> { project?.missing(e, in: comp) ?? [] }
 
     /// The file on the timeline to find beats in: music rather than the sound of a video.
-    var music: ID? {
-        let heard = comp.clips.filter { $0.enabled && !$0.muted && hasSound($0) }
+    var music: ID? { music(comp.clips) }
+    private func music(_ list: [Clip]) -> ID? {
+        let heard = list.filter { k in k.enabled && !k.muted && project?.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false }
         return (heard.first { $0.kind == .audio } ?? heard.first)?.media
     }
-    private func hasSound(_ k: Clip) -> Bool { project?.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false }
-
-    /// What the menu bar looks for beats in: the sound of a selected clip, else the music.
-    var beatFile: ID? { clips.first(where: hasSound)?.media ?? music }
+    /// What the menu bar looks for beats in: the sound of what is selected, if that has any.
+    var beatFile: ID? { music(clips) ?? music }
     /// From the menu bar the file may not be in sight, so it is also said.
     func search(_ id: ID?, beats: Bool) {
         guard let id, let m = project?.item(id) else { return }

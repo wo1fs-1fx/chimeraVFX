@@ -159,7 +159,7 @@ struct ClipEditTests {
         #expect(starts(m) == ["b": 0, "s": 0, "c": 4, "t": 5])
         check(m, pairs: 1)
         m.edit("Remove") { Timeline.remove(["b", "s"], comp: "main", in: &$0) }
-        m.closeGaps(0)
+        m.closeGaps([0])
         #expect(starts(m)["c"] == 0 && !m.hasGaps(0))
     }
 

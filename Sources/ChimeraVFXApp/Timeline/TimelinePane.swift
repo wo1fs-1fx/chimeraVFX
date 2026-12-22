@@ -163,6 +163,7 @@ final class TimelinePane: NSView {
         ruler.needsDisplay = true
         navigator.changed()
         scroller.follow()
+        lanes.glow.place(lanes)
     }
 
     /// Shows clips and lanes on their way to new places.
@@ -174,6 +175,7 @@ final class TimelinePane: NSView {
             self.lanes.needsDisplay = true
             self.heads.needsDisplay = true
             self.scroller.follow()
+            self.lanes.glow.place(self.lanes)
             return more
         }
     }

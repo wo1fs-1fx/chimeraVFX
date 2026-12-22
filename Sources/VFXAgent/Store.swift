@@ -22,7 +22,32 @@ public struct ProjectChanged: Error, CustomStringConvertible, LocalizedError {
     public var errorDescription: String? { description }
 }
 
-/// Projects as files: one JSON file each in `Places.projects`, next to a folder with the files they own.
+/// A file that no project can be read from, and why. It is never written over before a copy of it is in the trash folder.
+public struct Unreadable: Error, CustomStringConvertible, LocalizedError {
+    /// The project's name, or its file's when that can't be read either.
+    public let name: String
+    /// A chimeraVFX that is newer than this one made it: nothing is wrong with it.
+    public let isNewer: Bool
+    public let why: String
+    public var description: String {
+        isNewer ? "“\(name)” was made with a newer chimeraVFX (\(why)). Update chimeraVFX to open it. The file was left as it is." :
+            "\(name) is damaged and can't be opened: \(why). It was left as it is; undo brings back the last version that was kept, if there is one."
+    }
+    public var errorDescription: String? { description }
+}
+
+/// A project in the folder that can't be opened.
+public struct ProjectProblem: Hashable, Sendable, Identifiable {
+    public let id: ID
+    public let name: String
+    public let isNewer: Bool
+    public let why: String
+    public let modified: Date
+    /// The last version that was kept: what `repair` brings back.
+    public let last: Version?
+}
+
+/// Projects as files: one JSON file each in `Places.projects`, next to a folder with the files they own and one with earlier versions.
 /// Safe to use from several threads and several programs at once: writers take turns with a lock file.
 public final class ProjectStore: @unchecked Sendable {
     public let folder: URL
@@ -31,6 +56,9 @@ public final class ProjectStore: @unchecked Sendable {
     private var seen: [ID: Stamp] = [:]
     private var infos: [ID: (stamp: Stamp, info: ProjectInfo)] = [:]
     private var left: [ID: (remarks: [String], kept: Bool)] = [:]
+    /// What led to what is in a file, and when a version of it was last kept here (in seconds of the clock that never jumps).
+    private var last: [ID: (what: String, who: String, kept: Double)] = [:]
+    private var swept = false
 
     public init(folder: URL = Places.projects) { self.folder = folder }
 
@@ -52,10 +80,12 @@ public final class ProjectStore: @unchecked Sendable {
     func history(_ id: ID) -> URL { folder.appendingPathComponent("\(id).history", isDirectory: true) }
     public var trash: URL { folder.appendingPathComponent(".trash", isDirectory: true) }
 
-    /// Ids become file names, so they can't lead anywhere else.
+    /// Ids become file names, so they can't lead anywhere else. (Copies that the Finder or a cloud drive made have spaces and more in theirs.)
     static func isID(_ id: ID) -> Bool {
-        !id.isEmpty && id.count <= 120 && !id.hasPrefix(".") && id.allSatisfy { $0.isLetter || $0.isNumber || "-_.".contains($0) }
+        !id.isEmpty && id.utf8.count <= 240 && !id.hasPrefix(".") && !id.unicodeScalars.contains { $0 == "/" || $0.value < 32 || $0.value == 127 }
     }
+    /// What new ones are made of.
+    static func isPlain(_ id: ID) -> Bool { isID(id) && id.count <= 120 && id.allSatisfy { $0.isLetter || $0.isNumber || "-_.".contains($0) } }
 
     public func exists(_ id: ID) -> Bool { ProjectStore.isID(id) && FileManager.default.fileExists(atPath: file(id).path) }
 
@@ -65,11 +95,12 @@ public final class ProjectStore: @unchecked Sendable {
     public func list() -> [ProjectInfo] { scan().infos.sorted { $0.modified > $1.modified } }
 
     /// Files in the folder that can't be opened, and why.
-    public func problems() -> [(id: ID, message: String)] { scan().problems.sorted { $0.id < $1.id } }
+    public func problems() -> [ProjectProblem] { scan().problems.sorted { $0.id < $1.id } }
 
-    private func scan() -> (infos: [ProjectInfo], problems: [(id: ID, message: String)]) {
+    /// Both at once.
+    public func scan() -> (infos: [ProjectInfo], problems: [ProjectProblem]) {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        var out: [ProjectInfo] = [], bad: [(id: ID, message: String)] = []
+        var out: [ProjectInfo] = [], bad: [ProjectProblem] = []
         for n in names where n.hasSuffix(".json") && !n.hasPrefix(".") {
             let id = String(n.dropLast(5))
             guard let stamp = Stamp(file(id)) else { continue }
@@ -85,7 +116,11 @@ public final class ProjectStore: @unchecked Sendable {
                 info.modified = stamp.date
                 lock.lock(); infos[id] = (stamp, info); lock.unlock()
                 out.append(info)
-            } catch { bad.append((id, Show.error(error))) }
+            } catch {
+                let e = error as? Unreadable ?? Unreadable(name: n, isNewer: false, why: Show.error(error))
+                let last = History(history(id)).list().last
+                bad.append(ProjectProblem(id: id, name: e.name == n ? last?.head.name ?? id : e.name, isNewer: e.isNewer, why: e.why, modified: stamp.date, last: last))
+            }
         }
         return (out, bad)
     }
@@ -108,7 +143,7 @@ public final class ProjectStore: @unchecked Sendable {
         var p = try ProjectFile.decode(data, name: "\(id).json", notes: notes)
         // The file name is the id, also when someone copied or renamed the file.
         p.id = id
-        lock.lock(); seen[id] = stamp; left[id] = notes.lines.isEmpty ? nil : (notes.lines, false); lock.unlock()
+        lock.lock(); seen[id] = stamp; last[id] = nil; left[id] = notes.lines.isEmpty ? nil : (notes.lines, false); lock.unlock()
         return (p, data)
     }
 
@@ -122,28 +157,35 @@ public final class ProjectStore: @unchecked Sendable {
     // MARK: Writing
 
     /// Writes the file in one piece, so a crash never leaves half of one. Throws `ProjectChanged` when someone else changed the
-    /// file since it was loaded here, so nobody's work is lost.
-    public func save(_ project: Project) throws {
+    /// file since it was loaded here, so nobody's work is lost. `what` led to this state, and `who` when it was an agent.
+    public func save(_ project: Project, what: String = "", who: String = "") throws {
+        guard ProjectStore.isID(project.id) else { throw CommandError("“\(project.id)” can't be a project id.") }
         try locked(project.id) {
-            if exists(project.id) {
-                lock.lock()
-                let known = seen[project.id]
-                lock.unlock()
-                if let now = Stamp(file(project.id)), now != known {
-                    // What nobody can read, and nobody is writing any more, doesn't stop this version. `write` keeps it in the trash folder.
-                    guard now.date < Date() - 3, let d = try? Data(contentsOf: file(project.id)), (try? ProjectFile.decode(d, name: "")) == nil else { throw ProjectChanged(id: project.id) }
-                    lock.lock(); left[project.id] = (["it couldn't be read"], false); lock.unlock()
+            let id = project.id, now = Stamp(file(id))
+            lock.lock()
+            let known = seen[id], note = last[id]
+            lock.unlock()
+            if let now, now != known {
+                do { _ = try ProjectFile.decode(try Data(contentsOf: file(id)), name: id); throw ProjectChanged(id: id) } catch let e as Unreadable {
+                    // What nobody can read, and nobody is writing at this moment, doesn't stop this version. `write` keeps it in the trash folder.
+                    guard !e.isNewer, abs(now.date.timeIntervalSinceNow) > 3 else { throw e.isNewer ? e : ProjectChanged(id: id) }
+                    lock.lock(); left[id] = (["it couldn't be read"], false); lock.unlock()
                 }
             }
+            // The file as it was until now is a version to go back to: after opening it, then every ten minutes, and when an agent takes over.
+            let up = ProcessInfo.processInfo.systemUptime, rest = note.map { up - $0.kept } ?? .infinity
+            let old = rest > 600 || rest > 60 && note?.who.isEmpty ?? true && !who.isEmpty ? try? Data(contentsOf: file(id)) : nil
             var p = project
             p.modified = Date()
-            try write(ProjectFile.encode(p), id: p.id)
+            try write(ProjectFile.encode(p), id: id)
+            if let old, let now { keep(old, id, what: note?.what ?? "", who: note?.who ?? "", at: now.date) }
+            lock.lock(); last[id] = (what, who, old == nil ? note?.kept ?? up : up); lock.unlock()
         }
     }
 
     /// Saves a new project. Throws `ProjectExists` when the id is taken.
     public func create(_ project: Project) throws {
-        guard ProjectStore.isID(project.id) else { throw CommandError("“\(project.id)” can't be a project id: use letters, digits and dashes.") }
+        guard ProjectStore.isPlain(project.id) else { throw CommandError("“\(project.id)” can't be a project id: use letters, digits and dashes.") }
         try locked(project.id) {
             guard !exists(project.id) else { throw ProjectExists(id: project.id) }
             try write(ProjectFile.encode(project), id: project.id)
@@ -156,13 +198,78 @@ public final class ProjectStore: @unchecked Sendable {
         let losing = left[id]?.kept == false
         left[id]?.kept = true
         lock.unlock()
-        if losing {
-            // What couldn't be read is about to be gone for good: the file as it was goes to the trash folder.
-            try? FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
-            try? FileManager.default.copyItem(at: file(id), to: trash.appendingPathComponent("\(id) before \(Int(Date().timeIntervalSince1970)).json"))
-        }
+        // What couldn't be read is about to be gone for good: the file as it was goes to the trash folder.
+        if losing { try? FileManager.default.copyItem(at: file(id), to: aside("\(id) before", ".json")) }
         try Files.write(data, to: file(id))
-        lock.lock(); seen[id] = Stamp(file(id)); lock.unlock()
+        lock.lock(); seen[id] = Stamp(file(id)); let first = !swept; swept = true; lock.unlock()
+        if first { Files.sweep(folder) }
+    }
+
+    /// A free place in the trash folder: “trip damaged 2026-12-22 08.30.00.json”.
+    private func aside(_ name: String, _ ending: String = "") -> URL {
+        let f = DateFormatter(), fm = FileManager.default
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        try? fm.createDirectory(at: trash, withIntermediateDirectories: true)
+        let base = "\(name) \(f.string(from: Date()))"
+        var to = trash.appendingPathComponent(base + ending), n = 2
+        while fm.fileExists(atPath: to.path) { to = trash.appendingPathComponent("\(base) \(n)\(ending)"); n += 1 }
+        return to
+    }
+
+    // MARK: Earlier versions
+
+    /// What there is to go back to, newest first.
+    public func versions(_ id: ID) -> [Version] { ProjectStore.isID(id) ? History(history(id)).list().reversed() : [] }
+
+    public func version(_ v: Version, of id: ID) throws -> Project {
+        var p = try ProjectFile.decode(try History(history(id)).data(v), name: "This version")
+        p.id = id
+        return p
+    }
+
+    /// Keeps what is in the file now, for when it is closed: whatever happens to the file later, this is still there.
+    public func keep(_ id: ID) {
+        guard exists(id) else { return }
+        _ = try? locked(id, limit: 2) {
+            guard let now = Stamp(file(id)), let d = try? Data(contentsOf: file(id)) else { return }
+            lock.lock(); let note = last[id]; lock.unlock()
+            keep(d, id, what: note?.what ?? "", who: note?.who ?? "", at: now.date)
+        }
+    }
+
+    /// Keeps a state that isn't in the file any more.
+    public func keep(_ p: Project, what: String, who: String = "") {
+        _ = try? locked(p.id, limit: 2) { keep(try ProjectFile.encode(p), p.id, what: what, who: who, at: p.modified) }
+    }
+
+    /// (The project itself is safe already: a full disk only costs the version.) A project without anything in it is no loss.
+    private func keep(_ d: Data, _ id: ID, what: String, who: String, at: Date) {
+        guard let p = try? ProjectFile.decode(d, name: id), !p.media.isEmpty || p.comps.contains(where: { !$0.clips.isEmpty }) else { return }
+        try? History(history(id)).keep(d, p, who: who, what: what, at: at)
+    }
+
+    /// Brings back the last version of a project whose file is damaged. The damaged file goes to the trash folder.
+    @discardableResult public func repair(_ id: ID) throws -> (version: Version, damaged: URL) { try locked(id) { try repaired(id) } }
+
+    /// Call inside `locked`.
+    func repaired(_ id: ID) throws -> (version: Version, damaged: URL) {
+        let h = History(history(id))
+        for v in h.list().reversed() {
+            // (Whatever damaged the file may have been at the versions, too.)
+            guard let d = try? h.data(v), (try? ProjectFile.decode(d, name: id)) != nil else { continue }
+            let to = aside("\(id) damaged", ".json")
+            try FileManager.default.moveItem(at: file(id), to: to)
+            try write(d, id: id)
+            return (v, to)
+        }
+        throw CommandError("There is no earlier version of “\(id)” that could be brought back.")
+    }
+
+    /// Throws away for good what has been in the trash folder for two months.
+    public func emptyTrash() {
+        let all = (try? FileManager.default.contentsOfDirectory(at: trash, includingPropertiesForKeys: [.addedToDirectoryDateKey])) ?? []
+        for u in all { if let d = try? u.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate, d < Date() - 60 * 86400 { try? FileManager.default.removeItem(at: u) } }
     }
 
     /// Runs `work` while no other thread or program can change the project. Waits for its turn, at most `limit` seconds.
@@ -170,10 +277,10 @@ public final class ProjectStore: @unchecked Sendable {
     @discardableResult func locked<R>(_ id: ID, limit: Double = 20, _ work: () throws -> R) throws -> R {
         let dir = folder.appendingPathComponent(".locks", isDirectory: true)
         do { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) } catch {
-            throw CommandError("Can't write in \(folder.path): \(error.localizedDescription)")
+            throw (error as NSError).code == NSFileWriteOutOfSpaceError ? CommandError("\(Files.full): can't write in \(folder.path).") : CommandError("Can't write in \(folder.path): \(error.localizedDescription)")
         }
         let fd = open(dir.appendingPathComponent(id).path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw CommandError("Can't write in \(folder.path): \(String(cString: strerror(errno)))") }
+        guard fd >= 0 else { throw Files.failure("in \(folder.path)") }
         defer { close(fd) }
         let end = Date().addingTimeInterval(limit)
         while flock(fd, LOCK_EX | LOCK_NB) != 0 {
@@ -192,25 +299,50 @@ public final class ProjectStore: @unchecked Sendable {
         let base = Slug.make(name)
         var id = base, n = 2
         let fm = FileManager.default
-        while [file(id), assets(id)].contains(where: { fm.fileExists(atPath: $0.path) }) { id = "\(base)-\(n)"; n += 1 }
+        while parts(id).contains(where: { fm.fileExists(atPath: $0.path) }) { id = "\(base)-\(n)"; n += 1 }
         return id
     }
 
-    /// Moves a project and everything that belongs to it to the trash folder, and says where it is now.
-    @discardableResult public func remove(_ id: ID) throws -> URL {
+    /// Everything that belongs to a project.
+    private func parts(_ id: ID) -> [URL] { [file(id), assets(id), history(id)] }
+
+    /// A project that was removed: where its parts were, and where they are now.
+    public struct Removed: Sendable {
+        public let id: ID, name: String
+        let parts: [(was: URL, now: URL)]
+        /// In words, for an agent.
+        public let place: String
+    }
+
+    /// Moves a project and everything that belongs to it to the Trash. (With a home of its own, as in tests, to the trash folder there.)
+    @discardableResult public func remove(_ id: ID) throws -> Removed {
         guard exists(id) else { throw ProjectMissing(id: id) }
+        let name = (try? load(id).name) ?? id, finder = ProcessInfo.processInfo.environment["CHIMERAVFX_HOME"]?.isEmpty ?? true
         return try locked(id) {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US_POSIX")
-            f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-            let fm = FileManager.default
-            var to = trash.appendingPathComponent("\(id) \(f.string(from: Date()))", isDirectory: true), n = 2
-            while fm.fileExists(atPath: to.path) { to = trash.appendingPathComponent("\(id) \(f.string(from: Date())) \(n)", isDirectory: true); n += 1 }
-            try fm.createDirectory(at: to, withIntermediateDirectories: true)
-            for u in [file(id), assets(id), history(id)] where fm.fileExists(atPath: u.path) { try fm.moveItem(at: u, to: to.appendingPathComponent(u.lastPathComponent)) }
-            lock.lock(); seen[id] = nil; infos[id] = nil; lock.unlock()
-            return to
+            let fm = FileManager.default, to = finder ? nil : aside(id)
+            if let to { try fm.createDirectory(at: to, withIntermediateDirectories: true) }
+            var done: [(was: URL, now: URL)] = []
+            do {
+                for u in parts(id) where fm.fileExists(atPath: u.path) {
+                    if let n = to?.appendingPathComponent(u.lastPathComponent) { try fm.moveItem(at: u, to: n); done.append((u, n)) } else {
+                        var n: NSURL?
+                        try fm.trashItem(at: u, resultingItemURL: &n)
+                        done.append((u, n as URL? ?? u))
+                    }
+                }
+            } catch { for d in done { try? fm.moveItem(at: d.now, to: d.was) }; throw error }
+            lock.lock(); seen[id] = nil; infos[id] = nil; last[id] = nil; lock.unlock()
+            return Removed(id: id, name: name, parts: done, place: to?.path ?? "the Trash")
         }
+    }
+
+    /// Puts a removed project back. It gets another id when there is a new one with the old id by now.
+    @discardableResult public func bringBack(_ r: Removed) throws -> ID {
+        let fm = FileManager.default, id = parts(r.id).contains { fm.fileExists(atPath: $0.path) } ? freeID(r.name) : r.id
+        for p in r.parts { try fm.moveItem(at: p.now, to: folder.appendingPathComponent(id + p.was.lastPathComponent.dropFirst(r.id.count))) }
+        // (The folder they were in goes when it is empty.)
+        if let u = r.parts.first?.now.deletingLastPathComponent(), u.deletingLastPathComponent() == trash { rmdir(u.path) }
+        return id
     }
 
     /// A copy with a new name, with its own copy of the files the project keeps.
@@ -287,10 +419,10 @@ enum ProjectFile {
             return ISO.date(s) ?? fine.date(from: s) ?? .distantPast
         }
         if let h = try? d.decode(Head.self, from: data), let v = h.version, v > Project.formatVersion {
-            throw CommandError("“\(h.name ?? name)” was made with a newer chimeraVFX (file format \(v); this one reads up to \(Project.formatVersion)). Update chimeraVFX to open it. The file was left as it is.")
+            throw Unreadable(name: h.name ?? name, isNewer: true, why: "file format \(v); this one reads up to \(Project.formatVersion)")
         }
         do { return try d.decode(Project.self, from: data) } catch {
-            throw CommandError("\(name) is damaged and can't be opened: \(data.isEmpty ? "the file is empty" : explain(error)). It was left as it is; undo brings back the last version saved by a command, if there is one.")
+            throw Unreadable(name: name, isNewer: false, why: data.isEmpty ? "the file is empty" : explain(error))
         }
     }
 
@@ -304,10 +436,16 @@ enum ProjectFile {
     static func explain(_ error: Error) -> String { ReadingNotes.explain(error) }
 }
 
-enum Files {
+public enum Files {
+    /// How the message begins when there is no room.
+    public static let full = "The disk is full"
+    static func failure(_ place: String) -> CommandError {
+        CommandError(errno == ENOSPC || errno == EDQUOT ? "\(full): can't write \(place). Nothing was changed." : "Can't write \(place): \(String(cString: strerror(errno)))")
+    }
+
     /// Writes a file in one piece: after a crash or a power cut there is the old one or the new one, never half of it.
     static func write(_ data: Data, to url: URL, mode: mode_t = 0o644) throws {
-        func fail() -> CommandError { CommandError("Can't write \(url.path): \(String(cString: strerror(errno)))") }
+        func fail() -> CommandError { failure(url.path) }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let temp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(getpid()).\(UInt32.random(in: 0...UInt32.max))")
         let fd = open(temp.path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, mode)
@@ -321,10 +459,21 @@ enum Files {
                     done += n
                 }
             }
-            guard fsync(fd) == 0 else { throw fail() }
+            // The disk writes it before the new name, also when the power goes. (Not every disk knows how; then in its own order.)
+            guard fcntl(fd, F_BARRIERFSYNC) == 0 || fsync(fd) == 0 else { throw fail() }
         } catch { close(fd); unlink(temp.path); throw error }
         close(fd)
         guard rename(temp.path, url.path) == 0 else { let e = fail(); unlink(temp.path); throw e }
+    }
+
+    /// Clears away what `write` left of files in a folder when its program was killed in the middle. (Another Mac may be writing in a shared folder.)
+    static func sweep(_ folder: URL) {
+        for n in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where n.hasPrefix(".") {
+            let parts = n.split(separator: "."), u = folder.appendingPathComponent(n)
+            guard parts.count > 2, UInt32(parts[parts.count - 1]) != nil, let id = pid_t(parts[parts.count - 2]), id > 0, kill(id, 0) != 0, errno == ESRCH,
+                  let d = try? FileManager.default.attributesOfItem(atPath: u.path)[.modificationDate] as? Date, abs(d.timeIntervalSinceNow) > 60 else { continue }
+            unlink(u.path)
+        }
     }
 
     /// Runs work that a permission dialog or a sleeping disk can hold up, and stops waiting for it after a while.

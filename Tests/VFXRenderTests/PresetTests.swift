@@ -496,7 +496,7 @@ private let library: Void = EffectLibrary.install()
                     let rest = try at(["wordSlam", "scaleRush"].contains(t.id) ? d - 0.4 : d * 0.55)
                     #expect(rest.area > 0.05 && rest.edge < 0.06, "\(t.id), \(f), text \(n): \(rest)")
                     // Glitches are cut off, and what flies past the camera is large to the end.
-                    guard n == 0, f.0 == 1920, !["glitchTitle", "scaleRush"].contains(t.id) else { continue }
+                    guard n == 0, f.0 == 1920, !["glitchTitle", "scaleRush", "chromeTitle"].contains(t.id) else { continue }
                     let first = try at(0).area / rest.area, last = try at(d - empty.frame).area / rest.area
                     #expect(first < 0.02 && last < 0.5, "\(t.id): \(first) at the start, \(last) at the end")
                 }

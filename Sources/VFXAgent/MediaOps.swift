@@ -12,6 +12,7 @@ extension Op {
         Op("import_media", .media, .changes, "Brings videos, pictures, sound files or whole folders into a project, and says what is in them", [
             .need("files", .files, "Full paths of files or folders", aliases: ["file", "path", "paths", "media", "folder", "folders", "source", "sources"]),
             Arg("describe", .flag, "true (default): also looks at the pictures and says what they show"),
+            Arg("convert", .flag, "true: also makes copies of files macOS can't open (WebM, MKV…) that work. It can take minutes", aliases: ["transcode"]),
         ], aliases: ["import", "add_media", "import_files", "import_file", "load_media"], order: ["files"], example: ["files": ["/Users/me/Movies/Rome", "/Users/me/Music/song.mp3"]], run: Media.importFiles),
         Op("list_media", .media, .reads, "The media of a project with sizes, lengths and what they show", [
             Arg("query", .text, "Only those with this in their name or in what they show, or a kind: video, image, audio", aliases: ["search", "filter", "kind", "type"]),
@@ -54,10 +55,27 @@ enum Media {
             case .failure(let e): bad.append("\(e)")
             }
         }
-        if out.isEmpty, let e = bad.first { throw CommandError(bad.count == 1 ? e : "None of the \(bad.count) files could be brought in. \(e)") }
+        let hint = MediaProbe.converter != nil && paths.contains { MediaProbe.needsConversion(URL(fileURLWithPath: $0)) } ? "import_media with \"convert\": true makes a copy that works." : nil
+        if out.isEmpty, let e = bad.first { throw CommandError((bad.count == 1 ? e : "None of the \(bad.count) files could be brought in. \(e)") + (hint.map { " Or: \($0)" } ?? "")) }
         bad.prefix(8).forEach(call.warn)
-        if bad.count > 8 { call.warn("\(bad.count - 8) more files could not be read.") }
+        if bad.count > 8 { call.warn("\(bad.count - 8) more files could not be read either.") }
+        if let hint { call.warn(hint) }
+        for m in out { if let f = MediaProbe.flaw(m, project: "") { call.warn(f) } }
         return out
+    }
+
+    /// Copies that work, in the project's folder, in place of files macOS can't open.
+    private static func converted(_ paths: [String], _ call: Call, project: ID) throws -> [String] {
+        let odd = paths.filter { MediaProbe.needsConversion(URL(fileURLWithPath: $0)) }, folder = Places.assets(project)
+        guard !odd.isEmpty else { return paths }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return try paths.map { p in
+            guard let i = odd.firstIndex(of: p) else { return p }
+            let u = URL(fileURLWithPath: p)
+            let new = try MediaProbe.convert(u, to: folder) { call.progress((Double(i) + $0) / Double(odd.count), "Converting \(u.lastPathComponent)"); return true }
+            call.warn("“\(u.lastPathComponent)” was converted: the project uses a copy in its own folder.")
+            return new.path
+        }
     }
 
     /// Fills in what pictures show, as long as there is time.
@@ -102,7 +120,7 @@ enum Media {
         if found.skipped > 0 { call.warn("\(Read.count(found.skipped, "other file")) in the folder can't be used in a video and stayed out.") }
         if found.files.count > 500 { throw CommandError("That is \(found.files.count) files. Import at most 500 at a time.") }
         let old = Dictionary(try call.project().media.map { ($0.path, $0.bytes) }, uniquingKeysWith: { a, _ in a })
-        var items = try probe(found.files, call)
+        var items = try probe(try call.flag("convert") ?? false ? converted(found.files, call, project: id) : found.files, call)
         func isKnown(_ m: MediaItem) -> Bool { old[m.path] == .some(m.bytes) }
         let changed = items.filter { old[$0.path] != nil && !isKnown($0) }.count
         if try call.flag("describe") ?? true { items = describe(items.filter { !isKnown($0) }, call, project: id) + items.filter(isKnown) }

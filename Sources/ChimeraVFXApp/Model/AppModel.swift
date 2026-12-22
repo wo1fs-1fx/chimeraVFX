@@ -176,6 +176,7 @@ final class AppModel {
 
     /// Lets go of the open project, saved or not, and of what was going on in it: in the next one the same ids are other things.
     private func forget() {
+        keepVersion()
         player.pause()
         player.tryOut(nil)
         viewer.endPick(nil)
@@ -208,7 +209,7 @@ final class AppModel {
     /// The message that said so.
     @ObservationIgnored private var complaint: Toast?
     /// Seconds: how long the work rests before it is saved, how long it waits for that at most, how long until the next try after a failure.
-    @ObservationIgnored var saveDelay = (rest: 0.8, most: 5.0, again: 10.0)
+    @ObservationIgnored var saveDelay = (rest: 0.4, most: 2.0, again: 10.0)
     @ObservationIgnored private var saving: DispatchWorkItem?
     @ObservationIgnored private var unsavedSince = Date()
     @ObservationIgnored private var writing = false
@@ -226,13 +227,19 @@ final class AppModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
     }
 
+    /// Writes a version of the project, with what led to it.
+    private func writer(_ p: Project) -> @Sendable () -> Result<Void, Error> {
+        let store = store, what = done.last?.name ?? "", who = done.last?.who ?? ""
+        return { Result { try store.save(p, what: what, who: who) } }
+    }
+
     /// Writes the project in the background. Another program can hold the file for a while: no second one waits for it then.
     private func save() {
         guard unsaved, !writing, let p = project else { return }
         writing = true
-        let version = revision, store = store
+        let version = revision, write = writer(p)
         disk.async {
-            let r = Result { try store.save(p) }
+            let r = write()
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
                 self.writing = false
@@ -252,7 +259,7 @@ final class AppModel {
         // Somebody else saved it since it was read here: both versions stay, theirs on screen and this one an undo away.
         if problem is ProjectChanged, let id = project?.id, let theirs = try? store.load(id) { takeOver(theirs); problem = nil }
         if let m = problem?.localizedDescription {
-            saveProblem = m.contains("No space left") ? "The disk is full." : (m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") ? "Its folder can't be changed." : m)
+            saveProblem = m.hasPrefix(Files.full) ? "The disk is full." : (m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") ? "Its folder can't be changed." : m)
         } else if saveProblem != nil {
             saveProblem = nil
             if let c = complaint, toast == c { endToast() }
@@ -267,11 +274,19 @@ final class AppModel {
     func saveNow() -> Bool {
         endTyping()
         guard unsaved, let p = project else { return true }
-        let store = store
         // (A version that is being written at this moment comes first.)
-        saved(revision, disk.sync { Result { try store.save(p) } })
+        saved(revision, disk.sync(execute: writer(p)))
         return !unsaved
     }
+
+    /// What is in the file when the project is closed can be gone back to, whatever happens to the file later.
+    private func keepVersion() {
+        guard let id = project?.id else { return }
+        disk.async { [store] in store.keep(id) }
+    }
+
+    /// Before the app quits: waits for what is still being written.
+    func finish() { keepVersion(); disk.sync {} }
 
     /// A value that is being typed is taken over, as with a click elsewhere: it would be lost, or missing in what is made of the project.
     func endTyping() { for w in NSApplication.shared.windows where w.firstResponder is NSText { w.makeFirstResponder(nil) } }
@@ -311,6 +326,8 @@ final class AppModel {
         Step(name: name, who: who, before: before, selection: selection, lead: lead, keys: keys, transition: transition, marker: marker, effect: effect, mask: mask, trail: trail, playhead: player.time)
     }
     private func record(_ s: Step) {
+        // Several steps were taken back, and Redo won't bring them back after this: how it was with them stays as a version.
+        if undone.count > 2, let top = undone.first { disk.async { [store] in store.keep(top.before, what: top.name, who: top.who ?? "") } }
         done.append(s)
         if done.count > 300 { done.removeFirst(done.count - 300) }
         undone = []
@@ -514,8 +531,8 @@ final class AppModel {
 
     /// Clips that someone else changed glow for a moment.
     private func glow(from before: Project, to p: Project) {
-        let old = Dictionary(before.comps.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), now = Date()
-        for k in p.comps.flatMap(\.clips) where old[k.id] != k { glowing[k.id] = now }
+        let now = Date()
+        for c in p.comps { for id in before.comp(c.id).map(c.changed) ?? Set(c.clips.map(\.id)) { glowing[id] = now } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in MainActor.assumeIsolated { self?.glowing = self?.glowing.filter { $0.value > now } ?? [:] } }
     }
 
