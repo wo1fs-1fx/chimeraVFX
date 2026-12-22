@@ -357,7 +357,8 @@ struct Move: Sendable {
     let id: String, name: String, group: Group, about: String, tags: [String], kinds: Set<ClipKind>
     /// Seconds it takes unless told otherwise.
     let duration: Double
-    /// Fast enough to need motion blur.
+    /// Fast enough to need motion blur: a corner of a full frame goes more than some 50 pixels from one picture to the next. Without it the
+    /// first pictures are a row of stills.
     var blur = false
     var cover = Cover.no
     /// The first track covers the whole time; the others may be shorter.

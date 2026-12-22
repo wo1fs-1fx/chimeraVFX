@@ -581,10 +581,12 @@ MONTAGE = r"\b(?:montages?|slide\s?shows?|compilations?|recaps?|super\s?cuts?|ma
 def several(text, start):
     """The names in “beach, the city and my old harbour”, each with its place."""
     at = 0
-    for m in [*re.finditer(r"(?i)\s*(?:,|&|\+|\b(?:and|plus)\b)[\s,]*(?:(?:and|plus|also|my|our|the|some)\s+)*", text), None]:
+    for m in [*re.finditer(r"(?i)\s*(?:,|&|\+|\b(?:and|plus)\b)", text), None]:
         end = m.start() if m else len(text)
-        if text[at:end].strip():
-            yield text[at:end].strip(), start + at, start + end
+        at += re.match(r"(?i)\s*(?:(?:and|plus|also|my|our|the|some)\s+)*", text[at:end]).end()
+        name = text[at:end].rstrip()
+        if name:
+            yield name, start + at, start + at + len(name)
         at = m.end() if m else end
 
 
@@ -799,7 +801,7 @@ def size_of(data):
 
 
 def save_picture(att, cache):
-    """The attached picture as a file, named by its contents: the same picture is there once."""
+    """The attached picture as a file, in a folder named by its contents: the same picture is there once."""
     try:
         data = base64.b64decode(att.get("data_base64") or "", validate=False)
     except (ValueError, TypeError):
@@ -812,14 +814,15 @@ def save_picture(att, cache):
     if w * h > 130000000 or max(w, h) > 24000:
         raise JobError("The attached picture is %d × %d pixels, which is too large. Attach one of at most 12000 pixels a side." % (w, h), 2)
     digest = hashlib.sha256(data).hexdigest()
-    path = os.path.join(cache, "pictures", digest[:24] + "." + kind)
+    name = os.path.splitext(os.path.basename(str(att.get("name") or "")))[0]
+    # (Its name is what the clip is called when somebody opens the video in the editor.)
+    path = os.path.join(cache, "pictures", digest[:24], (" ".join(re.findall(r"[\w-]+", name))[:40] or "Picture") + "." + kind)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     if not os.path.isfile(path) or os.path.getsize(path) != len(data):
         with open(path + ".part", "wb") as f:
             f.write(data)
         os.replace(path + ".part", path)
     os.utime(path)
-    name = os.path.splitext(os.path.basename(str(att.get("name") or "")))[0]
     if re.fullmatch(r"(?i)(?:image|img|photo|picture|pic|attachment|screenshot|clipboard|untitled|file|dsc|dscf|pxl)?[\W_\d]*(?:at[\W\d]*)?", name) or len(name) > 40:
         name = ""
     return {"path": path, "name": name, "kind": "video" if kind == "mp4" else "image", "attached": True, "digest": digest}
@@ -1462,9 +1465,9 @@ def prune(cache, history):
         if os.path.splitext(name)[0] not in kept:
             path = os.path.join(projects, name)
             shutil.rmtree(path, ignore_errors=True) if os.path.isdir(path) else os.remove(path)
-    for path in glob.glob(os.path.join(cache, "pictures", "*")):
+    for path in glob.glob(os.path.join(cache, "pictures", "*", "*")):
         if path not in used and time.time() - os.path.getmtime(path) > 3600:
-            os.remove(path)
+            shutil.rmtree(os.path.dirname(path), ignore_errors=True)
     files = []
     for folder, _, names in os.walk(cache):
         for n in names:
@@ -1484,14 +1487,16 @@ def prune(cache, history):
 
 # ------------------------------------------------------------------------------------------------------- one job
 
-def lost_text(lost, folders):
-    """Names that nothing answers to, and what to do. (Without the clips the song doesn't matter.)"""
+def lost_text(lost, folders=None):
+    """Names that nothing answers to, and what to do. `folders`: there is no video without them, so it matters where they were looked for."""
     what = "clip" if any(w == "clip" for w, _ in lost) else "song"
-    names = ["“%s”" % n[:60] for w, n in lost if w == what][:4]
-    where = listed([tilde(f) for f in folders]) or "any of the folders in media-folders.txt"
-    if len(names) == 1:
-        return "There is no %s called %s in %s. Write its name as the file is called, or add its folder to media-folders.txt in this Head's folder." % (what, names[0], where)
-    return "There are no %ss called %s in %s. Write their names as the files are called, or add their folder to media-folders.txt in this Head's folder." % (what, listed(names, "or"), where)
+    names, one = ["“%s”" % n[:60] for w, n in lost if w == what][:4], sum(w == what for w, _ in lost) == 1
+    text = "%s called %s" % ("no " + what if one else "no %ss" % what, listed(names, "or"))
+    if folders is None:
+        text = "I found " + text
+    else:
+        text = "There %s %s in %s" % ("is" if one else "are", text, listed([tilde(f) for f in folders]) or "any of the folders in media-folders.txt")
+    return text + (". Write its name as the file is called, or add its folder" if one else ". Write their names as the files are called, or add their folder") + " to media-folders.txt in this Head's folder."
 
 
 HELP = "Attach a picture and say what should happen with it (“make this a 6 second vertical clip with a slow push in”), name a clip or folder of yours (“a 20 second montage of my Iceland clips”), or ask for a title (“an intro that says CHIMERA in chrome letters”)."
@@ -1644,8 +1649,8 @@ def summary_of(plan, maker, wish):
         said.append("No song was named, so I took your newest, “%s”." % wish["took"])
     if wish.get("silent"):
         said.append("I found no song, so there is no music.")
-    for what, name in wish.get("lost", []):
-        said.append("I found no %s called “%s”: write its name as the file is called, or add its folder to media-folders.txt in this Head's folder." % (what, name[:60]))
+    if wish.get("lost"):
+        said.append(lost_text(wish["lost"]))
     if wish.get("unknown"):
         said.append("I know no look like “%s”." % wish["unknown"][0])
     if wish.get("no_design"):

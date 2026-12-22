@@ -67,6 +67,13 @@ extension Desk {
         return found.title
     }
 
+    /// Puts the cursor into the first line of a title that was just added.
+    func beginTitle() {
+        model.panels.writes = false
+        fold(Part.text.rawValue, true)
+        ring.wanted = title == nil ? "clip text" : "words 0"
+    }
+
     /// Other words for one of its lines. The rest of the title makes room for them.
     func type(_ s: String, field n: Int, _ done: Bool) {
         guard let t = title else { return }

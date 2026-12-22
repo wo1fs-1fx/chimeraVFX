@@ -23,7 +23,7 @@ struct ConnectAgent: View {
                 Remark(r.intro, 12)
                 CodeBox(r.code)
                 Remark(r.note, 11).textSelection(.enabled)
-            } else { AddToChimera(head) }
+            } else { AddToChimera(head, model) }
         }
     }
 
@@ -61,13 +61,17 @@ private struct Remark: View {
 
 /// Puts the Head into the Chimera app and takes it out again. Nothing is copied without a click here.
 private struct AddToChimera: View {
-    let head: ChimeraHead
+    let head: ChimeraHead, model: AppModel
     @State private var state: ChimeraHead.State
+    @State private var videos: [ProjectInfo] = []
     @State private var failure: String?
-    init(_ head: ChimeraHead) { self.head = head; _state = State(initialValue: head.state) }
+    init(_ head: ChimeraHead, _ model: AppModel) { self.head = head; self.model = model; _state = State(initialValue: head.state) }
 
     var body: some View {
         Remark("Any chat in Chimera can then make videos with this app: from words, an attached picture, or your own clips and songs. Just ask, for example:", 12)
+            .onAppear { look() }
+            // Back from a chat, perhaps with a new one.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in look() }
         VStack(alignment: .leading, spacing: 7) {
             ForEach(["Make this picture a 6 second clip with a slow push in and a VHS look", "A 30 second montage of my Iceland clips to Wraith, with quick cuts"], id: \.self) {
                 Text("“\($0)”").font(Theme.font(12, 500).ui).foregroundStyle(Theme.text.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
@@ -86,6 +90,18 @@ private struct AddToChimera: View {
                 LinkButton("Remove", quiet: true) { change { try head.remove() } }.padding(.trailing, -7)
             }
         }
+        if state != .missing, !videos.isEmpty {
+            VStack(alignment: .leading, spacing: 7) {
+                Remark("Made in your chats lately. Open one to go on with it here:", 11)
+                ForEach(videos.prefix(4)) { v in
+                    HStack(spacing: 8) {
+                        TextButton(v.name, symbol: "film", height: 21) { change { model.open(try head.take(v.id, into: model.store)) } }.lineLimit(1).help("Make “\(v.name)” a project of yours")
+                        Remark("\(Ago.text(v.modified)), \(Int(v.duration.rounded())) s", 10.5).lineLimit(1).layoutPriority(1)
+                    }
+                }
+            }
+            .padding(.top, 4)
+        }
         if let failure { Text(failure).font(Theme.font(11, 480).ui).foregroundStyle(Theme.warn.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true) }
     }
 
@@ -99,8 +115,9 @@ private struct AddToChimera: View {
 
     private func change(_ f: () throws -> Void) {
         do { try f(); failure = nil } catch { failure = error.localizedDescription }
-        state = head.state
+        look()
     }
+    private func look() { state = head.state; videos = head.videos }
 }
 
 enum Connect {
