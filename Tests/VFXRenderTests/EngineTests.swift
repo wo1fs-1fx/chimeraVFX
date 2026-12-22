@@ -591,14 +591,12 @@ final class TestReel: MediaSource, @unchecked Sendable {
         let theirs = error("Discarded (victim of GPU error/recovery) (00000005:kIOGPUCommandBufferCallbackErrorInnocentVictim)")
         let ours = error("Caused GPU Timeout Error (00000002:kIOGPUCommandBufferCallbackErrorTimeout)")
         var tries = 0
-        #expect(try LostFrame.again { tries += 1; if tries < 3 { throw LostFrame.reason(theirs) }; return tries } == 3)
-        tries = 0
-        #expect(throws: CommandError.self) { try LostFrame.again { tries += 1; throw LostFrame.reason(theirs) } }
-        #expect(tries == 3)
-        // Our own fault would only happen again.
-        tries = 0
-        #expect(throws: CommandError.self) { try LostFrame.again { tries += 1; throw LostFrame.reason(ours) } }
-        #expect(tries == 1)
+        #expect(try LostFrame.again(0.001) { tries += 1; if tries < 5 { throw LostFrame(theirs) }; return tries } == 5)
+        for (e, most) in [(theirs, 6), (ours, 3)] {
+            tries = 0
+            #expect { try LostFrame.again(0.001) { tries += 1; throw LostFrame(e) } } throws: { $0 is LostFrame.GaveUp }
+            #expect(tries == most)
+        }
     }
 
     @Test func oneBadClipDoesntSpoilTheFrame() throws {
@@ -859,6 +857,16 @@ final class TestReel: MediaSource, @unchecked Sendable {
         many.effects = (0..<12).map { Effect(id: "e\($0)", type: "trails") }
         #expect { try engine.render(project([many]), at: 1) } throws: { "\($0)".contains("takes too long to draw") }
         #expect(try shot(project([solid("a", "#FF0000")])).near(100, 50, [255, 0, 0, 255]))
+    }
+
+    /// Hundreds of clips that each show through the next: more than the small stack of a queue's thread has room for.
+    @Test(.timeLimit(.minutes(1))) func mattesOfMattes() throws {
+        let n = 400, o = try shot(project((0..<n).map { i in
+            var k = solid("c\(i)", "#FF0000", lane: i, i == n - 1 ? ["cropLeft": 50] : [:])
+            if i + 1 < n { k.matte = Matte(clip: "c\(i + 1)") }
+            return k
+        }))
+        #expect(o.near(150, 50, [255, 0, 0, 255]) && o.near(50, 50, [0, 0, 0, 255]))
     }
 
     /// A book in one title shows how it begins, and says so.

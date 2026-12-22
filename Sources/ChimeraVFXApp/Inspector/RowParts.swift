@@ -92,7 +92,7 @@ struct WordsField: View {
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        TextBox(text: text, prompt: prompt, lines: lines, inset: NSSize(width: 7, height: 3.5), handle: handle, tab: { desk.ring.go(from: place, back: $0) }, focus: { typing = $0; if $0 { begins() } }, giveUp: { desk.giveUp() }, change: change)
+        TextBox(text: text, prompt: prompt, lines: lines, inset: NSSize(width: 7, height: 3.5), handle: handle, tab: { desk.ring.go(from: place, back: $0) }, focus: { typing = $0; if $0 { begins() } }, play: lines ? { desk.model.player.toggle() } : nil, giveUp: { desk.giveUp() }, change: change)
         .well(typing, radius: 5)
         .opacity(enabled ? 1 : 0.55)
         .modifier(RingPlace(place: place) { handle.focus() })

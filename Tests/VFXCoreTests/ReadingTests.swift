@@ -238,7 +238,7 @@ import Testing
     @Test func whatTheAppWritesIsReadWithoutRemarks() throws {
         var p = TimelineTests().project()
         p.edit("main") { c in
-            c.markers = [Marker(id: "b1", t: 1.2345, kind: .beat), Marker(id: "m9", t: 2, name: "Here", color: "rose")]
+            c.markers = [Marker(id: "b1", t: 1.2345, kind: .beat, bar: true), Marker(id: "m9", t: 2, name: "Here", color: "rose")]
             c.lanes = [1: Lane(name: "Titles", locked: true)]
             c.rangeIn = 1; c.rangeOut = 3; c.fixedDuration = 20; c.shutter = 90; c.background = .clear
             c.clips[0].effects = [Effect(id: "e1", type: "glow", enabled: false, params: ["a": Prop(1, keys: [Keyframe(0, 1, into: .bezier, out: .hold, intoEase: [Ease(speed: 2, influence: 40)], curve: "bounce")])], mask: "k1")]

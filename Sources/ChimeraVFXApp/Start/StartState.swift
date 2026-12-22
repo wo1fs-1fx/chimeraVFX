@@ -58,6 +58,8 @@ final class StartState {
     }
 
     @ObservationIgnored private var readings = 0
+    /// Work on files that isn't done yet. What is read meanwhile can be from before it: a project just thrown away would show again for a moment.
+    @ObservationIgnored private var busy = 0
     /// Reads the list again, away from the main thread.
     func reload() {
         guard let store = model?.store else { return }
@@ -67,7 +69,7 @@ final class StartState {
             let found = store.scan(), list = found.infos.sorted { $0.modified > $1.modified }, bad = found.problems.sorted { $0.modified > $1.modified }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 // (One that began earlier can end later, and knows less.)
-                guard let self, mine == self.readings else { return }
+                guard let self, mine == self.readings, self.busy == 0 else { return }
                 if self.all != list { self.all = list }
                 if self.broken != bad { self.broken = bad }
                 if let p = self.picked, !list.contains(where: { $0.id == p }) { self.picked = nil }
@@ -158,9 +160,11 @@ final class StartState {
         // (With a store of its own: should the person open the project in the meantime, the model's store sees that the file is newer.)
         guard let folder = model?.store.folder else { return }
         let store = ProjectStore(folder: folder)
+        busy += 1
         files.async {
             let r = Result { try f(store) }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                self?.busy -= 1
                 switch r {
                 case .success(let v): done(v)
                 case .failure(let e): self?.model?.say(e.localizedDescription, bad: true)
@@ -219,10 +223,10 @@ final class StartState {
         if p.isNewer {
             model?.panels.question = Question(title: "“\(p.name)” needs a newer chimeraVFX", text: "It was last saved with a newer version of the app. Nothing is wrong with it: update chimeraVFX, then it opens.", button: "Show in Finder", action: show)
         } else if let v = p.last {
-            model?.panels.question = Question(title: "“\(p.name)” is damaged", text: "Its file can't be read: \(p.why).\n\nThere is a version of it from \(Ago.at(v.head.at)): \(clipsText(v.head.clips)), \(lengthText(v.head.duration)) long. The damaged file is kept, too.", button: "Open That Version",
+            model?.panels.question = Question(title: "“\(p.name)” is damaged", text: "Its file can’t be read: \(p.why).\n\nThere is a version of it from \(Ago.at(v.head.at)): \(clipsText(v.head.clips)), \(lengthText(v.head.duration)) long. The damaged file is kept, too.", button: "Open That Version",
                                               other: .init(button: "Show in Finder", danger: false, action: show)) { [weak self] in self?.repair(p.id) }
         } else {
-            model?.panels.question = Question(title: "“\(p.name)” is damaged", text: "Its file can't be read: \(p.why).\n\nNo earlier version of it was kept. If you have a backup, from Time Machine for example, put the file from there in its place.", button: "Show in Finder", action: show)
+            model?.panels.question = Question(title: "“\(p.name)” is damaged", text: "Its file can’t be read: \(p.why).\n\nNo earlier version of it was kept. If you have a backup, from Time Machine for example, put the file from there in its place.", button: "Show in Finder", action: show)
         }
     }
 

@@ -75,16 +75,16 @@ final class Call {
     }
 
     /// The beats of the music in each composition, for times like "beat 8" when nobody has marked them.
-    private(set) var beats: [ID: [Double]] = [:]
+    private(set) var beats: [ID: [Marker]] = [:]
 
     /// Finds them before the project is held for a change, because listening to a long song takes a while.
     func listen() {
-        func asks(_ j: JSON) -> Bool { j.text.map { Easing.key($0).range(of: #"^(every)?beats?(\d.*)?$"#, options: .regularExpression) != nil } ?? j.array?.contains(where: asks) ?? j.object?.values.contains(where: asks) ?? false }
+        func asks(_ j: JSON) -> Bool { j.text.map { Easing.key($0).range(of: #"^(every)?(beat|bar)s?(\d.*)?$"#, options: .regularExpression) != nil } ?? j.array?.contains(where: asks) ?? j.object?.values.contains(where: asks) ?? false }
         guard op.use == .changes, given.values.contains(where: asks) || rest.values.contains(where: asks), var p = try? project(), !p.comps.contains(where: { $0.markers.contains { $0.kind == .beat } }) else { return }
         let files = p.heardFiles(p.mainComp.clips, in: p.mainComp).compactMap { p.item($0) }.sorted { ($0.kind == .audio ? 0 : 1, -$0.duration, $0.id) < ($1.kind == .audio ? 0 : 1, -$1.duration, $1.id) }
         guard let (m, b) = try? Analysis.music(files, project: p.id) else { return }
-        Timeline.markBeats(b.beats, of: m.id, in: &p)
-        for c in p.comps { beats[c.id] = c.markers.filter { $0.kind == .beat }.map(\.t) }
+        Timeline.markBeats(b.beats, bars: b.bars, of: m.id, in: &p)
+        for c in p.comps { beats[c.id] = c.markers.filter { $0.kind == .beat } }
     }
 
     /// "start_ms": 1500 is a start of 1.5 seconds: a unit at the end of a name belongs to the value.

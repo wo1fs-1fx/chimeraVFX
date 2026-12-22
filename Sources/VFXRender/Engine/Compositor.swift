@@ -624,8 +624,8 @@ extension FrameContext {
         let before = matting
         matting.formUnion(["\(comp.id)/\(c.id)", "\(comp.id)/\(clip.id)"])
         defer { matting = before }
-        if !changes.isEmpty { p = try run(changes, comp, at: time, scale: scale, nothing: nil) { try flatten($0, comp, at: time, scale: scale) } }
-        else if shows { p = try flatten(c, comp, at: time, scale: scale) }
+        if !changes.isEmpty { p = try Stack.roomy { [self] in try run(changes, comp, at: time, scale: scale, nothing: nil) { try flatten($0, comp, at: time, scale: scale) } } }
+        else if shows { p = try Stack.roomy { [self] in try flatten(c, comp, at: time, scale: scale) } }
         else { p = Picture(tex: Tex(engine.clear), width: 1, height: 1, margin: 0, scale: scale) }
         mattes[key] = p
         return (p, kind)

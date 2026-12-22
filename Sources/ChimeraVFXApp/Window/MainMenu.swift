@@ -201,7 +201,7 @@ enum MainMenu {
         // One pixel of the screen, in points.
         let pixel = { 1 / Double(NSApp.mainWindow?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2) }
         // What the picture's own menu does, too.
-        let there = { m.canArrange }
+        let there = { !m.arrangeable.isEmpty }
         var arranging: [NSMenuItem] = [
             ActionItem("Fit to Frame", "f", [.command, .option], if: there) { m.arrange("Fit to Frame") { $0.filling($1, whole: true) } },
             ActionItem("Fill Frame", if: there) { m.arrange("Fill Frame") { $0.filling($1, whole: false) } },
@@ -212,6 +212,7 @@ enum MainMenu {
             ActionItem("Center Horizontally", if: there) { m.arrange("Center Horizontally") { r, _ in r.centered(y: false) } },
             ActionItem("Center Vertically", if: there) { m.arrange("Center Vertically") { r, _ in r.centered(x: false) } },
             ActionItem("Center Anchor", key(NSHomeFunctionKey), [.command, .option], if: there) { m.centerAnchor() },
+            sub("Line Up", Lineup.allCases.flatMap { w in (w.begins ? [line] : []) + [ActionItem(w.name, if: { m.arrangeable.count >= w.least }) { m.lineUp(w) }] }),
             line,
             ActionItem("Flip Horizontally", if: there) { m.flip(Vec2(-1, 1)) },
             ActionItem("Flip Vertically", if: there) { m.flip(Vec2(1, -1)) },
@@ -248,6 +249,8 @@ enum MainMenu {
             ActionItem("Split All Lanes", "b", [.command, .shift], if: clips) { m.split(all: true) },
             ActionItem("Trim Start to Playhead", "[", .option, if: clips) { m.trimToPlayhead(atStart: true) },
             ActionItem("Trim End to Playhead", "]", .option, if: clips) { m.trimToPlayhead(atStart: false) },
+            ActionItem("Move Start to Playhead", "[", [], if: some) { m.moveToPlayhead(atStart: true) },
+            ActionItem("Move End to Playhead", "]", [], if: some) { m.moveToPlayhead(atStart: false) },
             line,
             sub("Speed", speeds),
             sub("Sound", hearing),
@@ -257,10 +260,10 @@ enum MainMenu {
             ActionItem("Motion Blur", if: some, on: { m.clip?.motionBlur ?? false }) { m.toggle(\.motionBlur, "Motion Blur") },
             sub("Stagger", turns),
             line,
-            ActionItem("Enabled", "e", [.command, .shift], if: some, on: { m.clip?.enabled ?? false }) { m.toggle(\.enabled, "Enable") },
-            ActionItem("Muted", "m", [.command, .shift], if: some, on: { m.clip?.muted ?? false }) { m.toggle(\.muted, "Mute") },
-            ActionItem("Solo", "s", .option, if: some, on: { m.clip?.solo ?? false }) { m.toggle(\.solo, "Solo") },
-            ActionItem("Locked", "l", [.command, .option], if: some, on: { m.clip?.locked ?? false }) { m.toggle(\.locked, "Lock") },
+            ActionItem("Enabled", "e", [.command, .shift], if: some, on: { m.clip?.enabled ?? false }) { m.toggle(\.enabled, "Switch On", "Switch Off") },
+            ActionItem("Muted", "m", [.command, .shift], if: some, on: { m.clip?.muted ?? false }) { m.toggle(\.muted, "Mute", "Unmute") },
+            ActionItem("Solo", "s", .option, if: some, on: { m.clip?.solo ?? false }) { m.toggle(\.solo, "Solo", "End Solo") },
+            ActionItem("Locked", "l", [.command, .option], if: some, on: { m.clip?.locked ?? false }) { m.toggle(\.locked, "Lock", "Unlock") },
             line,
             ActionItem("Move to Lane Above", key(NSUpArrowFunctionKey), .option, if: some) { m.moveLanes(1) },
             ActionItem("Move to Lane Below", key(NSDownArrowFunctionKey), .option, if: some) { m.moveLanes(-1) },
@@ -355,7 +358,7 @@ enum MainMenu {
             ActionItem("Magnetic Lane", "n", .option, if: open, on: { m.comp.magnetic }) { m.editComp("Magnetic Lane") { $0.magnetic.toggle(); Timeline.pack(&$0) } },
             line,
             ActionItem("Library", "1", [.command, .option], on: { m.panels.showLibrary }) { m.panels.showLibrary.toggle() },
-            sub("Browse", PanelState.Library.allCases.map { t in ActionItem(t.name, t.key, if: open, on: { m.panels.showLibrary && m.panels.library == t }) { m.panels.library = t; m.panels.showLibrary = true } }),
+            sub("Browse", PanelState.Library.allCases.map { t in ActionItem(t.name, t.key, if: open, on: { m.panels.showLibrary && m.panels.library == t }) { m.browse(t) } }),
             ActionItem("Inspector", "2", [.command, .option], on: { m.panels.showInspector }) { m.panels.showInspector.toggle() },
             ActionItem("Agent Activity", "3", [.command, .option], on: { m.panels.showAgents }) { m.panels.showAgents.toggle() },
             line,

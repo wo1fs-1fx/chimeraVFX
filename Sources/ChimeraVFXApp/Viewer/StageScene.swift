@@ -30,7 +30,7 @@ final class StageScene {
         return end > 0 && abs(at - end) < c.frame * 0.5 ? max(0, end - c.frame) : at
     }
 
-    func isLocked(_ k: Clip) -> Bool { k.locked || comp.lane(k.lane).locked }
+    func isLocked(_ k: Clip) -> Bool { comp.isLocked(k) }
     func local(_ k: Clip) -> Double { (time - k.start).clamped(0, max(0, k.duration)) }
 
     /// Clips that only give another one its shape.
@@ -64,12 +64,7 @@ final class StageScene {
     /// Selected clips a movement applies to: not locked ones, and not those that follow a selected parent anyway.
     var movable: [Rig] {
         let chosen = Set(rigs.map(\.id))
-        return rigs.filter { r in
-            guard !r.fixed, !isLocked(r.clip) else { return false }
-            var up = r.clip.parent, seen: Set<ID> = []
-            while let id = up, !seen.contains(id) { if chosen.contains(id) { return false }; seen.insert(id); up = comp.clip(id)?.parent }
-            return true
-        }
+        return rigs.filter { !$0.fixed && !isLocked($0.clip) && !comp.follows($0.clip, chosen) }
     }
 }
 
@@ -116,6 +111,13 @@ protocol StageHandles: AnyObject {
 extension StageHandles { func key(_ e: NSEvent) -> Bool { false } }
 
 extension Comp {
+    /// Whether a clip follows one of these, or one that does.
+    func follows(_ k: Clip, _ others: Set<ID>) -> Bool {
+        var up = k.parent, seen: Set<ID> = []
+        while let id = up, !seen.contains(id) { if others.contains(id) { return true }; seen.insert(id); up = clip(id)?.parent }
+        return false
+    }
+
     /// Gives a property a value the way `AppModel.set` does: in a keyframe when it has some, else for the whole clip. `t` is seconds
     /// into the clip. `was` is what showed before: under an expression, only the difference is stored.
     mutating func put(_ r: PropRef, _ v: Value, was: Value? = nil, at t: Double) {

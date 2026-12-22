@@ -119,8 +119,11 @@ struct MarkerCard: View {
                 }
                 Segments(Binding(get: { m.kind }, set: { k in edit("Marker Kind") { $0.kind = k } }), [(.marker, "Marker"), (.beat, "Beat"), (.chapter, "Chapter"), (.todo, "To Do")], height: 22, fills: true)
                 HStack(spacing: 5) {
-                    ForEach([nil] + Palette.names.map { Optional($0) }, id: \.self) { n in
-                        dot(n, on: m.color == n)
+                    // The usual color of its kind comes first, and isn't there a second time.
+                    let usual = RulerView.color(Marker(id: "", t: 0, kind: m.kind)), now = RulerView.color(m)
+                    ForEach([String?.none] + Palette.names.filter { Theme.color(named: $0) != usual }, id: \.self) { n in
+                        let color = Theme.color(named: n) ?? usual
+                        dot(n, color, on: color == now)
                     }
                     Spacer()
                     IconButton("trash", "Remove the marker", size: 22, glyph: 11) { model.deleteMarker(id); close() }
@@ -134,12 +137,9 @@ struct MarkerCard: View {
         }
     }
 
-    private func dot(_ n: String?, on: Bool) -> some View {
-        let color = n.flatMap { Theme.color(named: $0) } ?? RulerView.color(Marker(id: "", t: 0, kind: marker?.kind ?? .marker))
-        return Button { edit("Marker Color") { $0.color = n } } label: {
-            Circle().fill(color.ui).frame(width: 12, height: 12)
-                .overlay { if n == nil { Circle().fill(Theme.panel.ui).frame(width: 5, height: 5) } }
-                .padding(3)
+    private func dot(_ n: String?, _ color: NSColor, on: Bool) -> some View {
+        Button { edit("Marker Color") { $0.color = n } } label: {
+            Circle().fill(color.ui).frame(width: 12, height: 12).padding(3)
                 .overlay(Circle().strokeBorder((on ? Theme.text : .clear).ui, lineWidth: 1.5))
                 .contentShape(Rectangle())
         }
