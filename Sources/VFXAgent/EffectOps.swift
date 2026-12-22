@@ -100,21 +100,22 @@ enum Effects {
         // An echo on a clip without sound is one of its picture.
         let pictures = (kinds ?? [.filter]).intersection([.filter, .generator]), fit: Set<EffectDef.Kind>? = pictures.contains(.filter) ? k.flatMap { $0.kind == .audio ? [.audio] : $0.kind.hasAudio ? nil : pictures } : nil
         // (By its own name it is what it is, though: VHS isn't taken for a sound because the clip is one.)
-        if let d = Words.known(name, fit ?? kinds) ?? all.first(where: { Easing.key($0.id) == key || Easing.key($0.name) == key }) { return d }
+        if let d = Words.known(name, fit ?? kinds) ?? (fit == [.audio] ? Words.preset(name, [.audio]) : nil) ?? all.first(where: { Easing.key($0.id) == key || Easing.key($0.name) == key }) { return d }
         if let a = Habits.advice(name, instead: what) { throw CommandError("There is no \(what) “\(name)”. \(a)") }
         let turned = Words.turned(name, fit ?? kinds, note: note)
         if cuts, let turned { return turned }
         // Something else that is really called that goes before what only has to do with the word, and that before what only sounds like it.
         // (At a cut any transition that has to do with it is nearer than a clip or an effect of that name.)
-        let mine = cuts ? "add_transition" : kinds == [.generator] ? "add_generator" : "add_effect", place = Words.place(name, except: mine)
-        let elsewhere = place.map { Elsewhere(place: $0, description: "There is no \(what) “\(name)”.\(Words.elsewhere(name, except: mine, over: k))") }
-        if let elsewhere, place?.exact ?? false, kinds != nil, !cuts { throw elsewhere }
+        let mine = cuts ? "add_transition" : kinds == [.generator] ? "add_generator" : "add_effect", place = Words.place(name, except: mine, onto: k != nil)
+        let elsewhere = place.map { Elsewhere(place: $0, description: "There is no \(what) “\(name)”. \($0.hint)") }
+        if let elsewhere, place?.sure ?? false, kinds != nil, !cuts { throw elsewhere }
         if let d = turned ?? tagged(fit ?? kinds) ?? (fit == nil ? nil : Words.known(name, kinds) ?? tagged(kinds)) { return d }
         if let elsewhere { throw elsewhere }
         if let d = Words.find(name, kinds: kinds, note: note) { return d }
         if all.isEmpty { throw CommandError("There are no \(what)s in this version.") }
         let like = EffectRegistry.shared.search(name, kinds: kinds).prefix(6).map(\.id)
-        let list = all.count <= 24 ? " There are: \(all.map(\.id).joined(separator: ", "))." : (like.isEmpty ? " Search with list_effects." : " These may fit: \(like.joined(separator: ", ")).")
+        let usual = kinds == [.transition] ? " Often used: crossfade, dipToColor, wipe, slide, push, zoomThrough, whipPan, glitchCut, lightLeakCut, flashCut. All of them: list_transitions." : " Look for others: \(Show.call("list_effects", kinds == [.generator] ? ["kind": "generators"] : ["query": "old film"]))."
+        let list = all.count <= 24 ? " There are: \(all.map(\.id).joined(separator: ", "))." : (like.isEmpty ? usual : " These may fit: \(like.joined(separator: ", ")).")
         throw CommandError("There is no \(what) “\(name)”.\(Words.meant(name, all.map(\.name) + all.map(\.id)))\(list)")
     }
 
@@ -172,7 +173,8 @@ enum Effects {
             call.warn("\(d.name) changes nothing until something is set\(some): with set_effect, or a preset.")
         }
         if around.contains(d.id), bare(k, p, c) { call.warn("\(k.id) fills the frame, so there is no room for \(d.name) around it. It shows on a smaller picture (set “scale”), a text, or somebody cut out (add_effect “cutout”).") }
-        return (e.id, "\(d.name) (\(e.id))\(said.isEmpty ? "" : " with \(said.map(\.text).joined(separator: ", "))")", said.map(\.id))
+        let ready = said.first { $0.id == "preset" }?.text, own = said.filter { $0.id != "preset" }.map(\.text)
+        return (e.id, "\(d.name)\(ready.map { " " + $0 } ?? "") (\(e.id))\(own.isEmpty ? "" : " with \(own.joined(separator: ", "))")", said.map(\.id))
     }
 
     /// Sets settings of an effect or transition that isn't in the project yet: first what its name says about them, then what was asked for.
@@ -180,7 +182,7 @@ enum Effects {
         var said: [(id: String, text: String)] = [], settings = settings, implied = Words.more(name, d)
         func take(_ key: String) -> JSON? { settings.keys.first { Easing.key($0) == key }.flatMap { settings.removeValue(forKey: $0) } }
         let ready = implied.removeValue(forKey: "preset"), wanted = try (take("preset") ?? ready)?.text.map { try preset($0, d) }
-        if let p = wanted { e.params = p.values.mapValues { Prop($0) }; said.append(("preset", "preset \(p.name)")) }
+        if let p = wanted { e.params = p.values.mapValues { Prop($0) }; said.append(("preset", "“\(p.name)”")) }
         for k in ["enabled", "on"] where d.param(k) == nil { if let b = take(k)?.bool { e.enabled = b } }
         let about = Words.about(name, d)
         // Forty of "cool" is forty to the cool side.

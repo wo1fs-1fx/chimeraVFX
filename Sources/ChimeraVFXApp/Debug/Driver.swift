@@ -49,6 +49,8 @@ final class DriverApplication: NSApplication {
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
 ///                                              makes that clip a little darker, as an undo step of the agent
 ///   {"run": {"op": "add_text", "text": "Hi"}}  an agent's command, really run; prints the answer
+///   {"words": "Hello there", "macOS": "ask"}   what speech recognition would write down, a word every 0.4 s, and what macOS says to it: "ask", "no",
+///                                              "missing" (the language), or else it is allowed. The real one is never asked
 ///   {"front": true}                            as if the person came back from another program
 ///   {"studio": "document.title", "page": "file.png"}   runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back;
 ///                                              "page": then a picture of the page, which "snap" can't take of a window out of sight
@@ -91,6 +93,14 @@ enum Driver {
             AppModel.clipboard.releaseGlobally()
             exit(0)
         }
+    }
+
+    /// Seconds since this program was started.
+    private static var age: Double {
+        var i = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride, name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        sysctl(&name, 4, &i, &size, nil, 0)
+        let t = i.kp_proc.p_starttime
+        return Date().timeIntervalSince1970 - Double(t.tv_sec) - Double(t.tv_usec) / 1e6
     }
 
     private static func pause(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
@@ -171,6 +181,10 @@ enum Driver {
             let r = await Task.detached { e.run(c, who: "Test") }.value
             print("driver: \(r.ok ? "" : "failed: ")\(r.message)")
             await pause(0.2)
+        }
+        if let w = s["words"]?.text {
+            model.helper.engine.pretend(w.split(separator: " ").enumerated().map { i, w in .init(start: 0.5 + Double(i) * 0.4, end: 0.86 + Double(i) * 0.4, text: String(w)) })
+            CaptionsForm.pretended = ["ask": .notAsked, "no": .refused, "missing": .languageMissing("Speech recognition for German isn't on this Mac yet. Turn on Dictation in System Settings › Keyboard and add the language there; macOS then downloads it.")][s["macOS"]?.text ?? ""] ?? .ready
         }
         if s["front"] != nil { NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp); await pause(0.2) }
         if let what = s["start"]?.text, let id = s["project"]?.text {
@@ -567,7 +581,14 @@ enum Driver {
         play["averageMs"] = ms(s.average)
         play["worstMs"] = ms(s.worst)
         play["resolution"] = .number((model.player.screen.ease * 100).rounded() / 100)
+        play["lowestResolution"] = .number(s.lowest)
+        // From pressing Play until there is another picture.
+        play["firstMs"] = ms(s.first)
         o["playback"] = .object(play)
+        // Still frames, from being asked for to being seen; and how long ago the app was started.
+        let still = model.player.screen.takeStills()
+        o["stills"] = .object(["shown": .number(Double(still.shown)), "averageMs": ms(still.seconds / Double(max(1, still.shown))), "worstMs": ms(still.worst)])
+        o["sinceStartMs"] = ms(Driver.age)
         o["comp"] = JSON.from(model.comp)
         try? JSON.object(o).data(pretty: true).write(to: URL(fileURLWithPath: path))
         // Writing this down is no work of the interface.

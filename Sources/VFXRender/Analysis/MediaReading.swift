@@ -5,31 +5,21 @@ import VFXCore
 
 /// Opens media files for analysis, front to back and as fast as they can be read. Apart from the player's decoders, so it doesn't disturb them.
 enum MediaReading {
-    static func open(_ item: MediaItem, project: ID) throws -> AVURLAsset {
+    static func open(_ item: MediaItem, project: ID) throws -> AVAsset {
         guard let u = Places.file(item, project: project) else {
             throw CommandError("The file of “\(item.name)” is missing: \(item.path). Relink it, or put it back where it was.")
         }
         FileMark.wake(u)
-        return AVURLAsset(url: u, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        return .opened(u)
     }
 
-    static func tracks(_ a: AVURLAsset, _ type: AVMediaType) throws -> [AVAssetTrack] {
-        let done = DispatchSemaphore(value: 0)
-        nonisolated(unsafe) var found: [AVAssetTrack]?
-        a.loadTracks(withMediaType: type) { t, _ in
-            found = t
-            done.signal()
-        }
-        done.wait()
-        guard let found else { throw CommandError("“\(a.url.lastPathComponent)” can't be opened: it is damaged, or of a kind macOS doesn't read (WebM or MKV, for example). Convert it to MP4 or MOV and import that.") }
-        return found
-    }
+    static func tracks(_ a: AVAsset, _ type: AVMediaType) -> [AVAssetTrack] { ((a.now("tracks") ?? []) as [AVAssetTrack]).filter { $0.mediaType == type } }
 
     /// How long the picture lasts, in seconds: as the project knows it, else from the times of the frames.
     static func length(_ item: MediaItem, project: ID) throws -> Double {
         if item.duration > 0 { return item.duration }
         let a = try open(item, project: project)
-        guard let t = try tracks(a, .video).first else { return 0 }
+        guard let t = tracks(a, .video).first else { return 0 }
         let r = try AVAssetReader(asset: a), o = AVAssetReaderTrackOutput(track: t, outputSettings: nil)
         guard r.canAdd(o) else { return 0 }
         r.add(o)
@@ -43,7 +33,7 @@ enum MediaReading {
     }
 
     /// Makes single frames, upright and no larger than this.
-    static func stills(_ a: AVURLAsset, _ size: CGFloat) -> AVAssetImageGenerator {
+    static func stills(_ a: AVAsset, _ size: CGFloat) -> AVAssetImageGenerator {
         let g = AVAssetImageGenerator(asset: a)
         g.appliesPreferredTrackTransform = true
         g.maximumSize = CGSize(width: size, height: size)
@@ -56,8 +46,8 @@ enum MediaReading {
 
     /// The sound of a file, all its tracks and channels in one, as blocks of samples that follow each other without a gap.
     /// `use` returns false when it has heard enough.
-    static func sound(_ item: MediaItem, project: ID, rate: Double, _ use: (UnsafeBufferPointer<Float>) throws -> Bool) throws {
-        let a = try open(item, project: project), t = try tracks(a, .audio)
+    static func sound(_ item: MediaItem, project: ID, rate: Double, from: Double = 0, _ use: (UnsafeBufferPointer<Float>) throws -> Bool) throws {
+        let a = try open(item, project: project), t = tracks(a, .audio)
         guard !t.isEmpty else { throw CommandError("“\(item.name)” has no sound.") }
         let r = try AVAssetReader(asset: a)
         let o = AVAssetReaderAudioMixOutput(audioTracks: t, audioSettings: [
@@ -66,6 +56,7 @@ enum MediaReading {
         o.alwaysCopiesSampleData = false
         guard r.canAdd(o) else { throw CommandError("The sound of “\(item.name)” can't be read.") }
         r.add(o)
+        if from > 0 { r.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 48_000), duration: .positiveInfinity) }
         guard r.startReading() else { throw broken(item, r) }
         defer { r.cancelReading() }
         var at = 0, mono: [Float] = []
@@ -107,7 +98,7 @@ enum MediaReading {
     /// The frames of a video, small, with their times. `use` returns false to stop.
     static func pictures(_ item: MediaItem, project: ID, width: Int, height: Int, from: Double = 0, to: Double = .infinity, _ use: (CVPixelBuffer, Double) throws -> Bool) throws {
         let a = try open(item, project: project)
-        guard let t = try tracks(a, .video).first else { throw CommandError("“\(item.name)” has no picture.") }
+        guard let t = tracks(a, .video).first else { throw CommandError("“\(item.name)” has no picture.") }
         let r = try AVAssetReader(asset: a)
         let o = AVAssetReaderTrackOutput(track: t, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,

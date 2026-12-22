@@ -205,7 +205,7 @@ enum Adding {
     static func finish(_ ids: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ comp: ID, in p: inout Project) throws {
         if !more.isEmpty { try Setter(call: call, comp: comp).apply(more, to: ids, lenient: true, in: &p) }
         if call.op.arg("effect") != nil { for w in try Effects.wanted(call) { for id in ids { try Effects.add(w.name, w.settings, preset: w.preset, to: id, comp, call, in: &p) } } }
-        if call.op.arg("motion") != nil { for n in try call.names("motion") { for id in ids { _ = try Motion.apply(n, to: id, comp, call, in: &p) } } }
+        if call.op.arg("motion") != nil { for n in Motion.named(try call.names("motion")) { for id in ids { _ = try Motion.apply(n, to: id, comp, call, in: &p) } } }
     }
 
     /// Where the new clips are and what that did to the video.
@@ -427,7 +427,14 @@ enum Adding {
                                        "plasma", "poolWater", "sampleCity", "silk", "smokeBackdrop", "starfield", "stripes", "synthHorizon", "tvStatic"]
 
     static func generator(_ call: Call) throws -> CommandResult {
-        let name = try call.text("generator") ?? "", def = try call.detoured("generator") { try Effects.def(name, [.generator], "generator") }
+        let name = try call.text("generator") ?? ""
+        if Words.known(name, [.generator]) == nil {
+            if ["solid", "color", "solidcolor", "plaincolor", "plain", "colorsolid", "solidbackground"].contains(Easing.key(name)), let d = call.handed(to: "add_solid", without: "generator", [:], "A plain color is add_solid.") { throw d }
+            // An effect needs a picture: without a clip it lies over all of them.
+            if !call.has("clip"), Words.place(name, except: "add_generator", onto: true)?.command == "add_effect" || Words.find(name, kinds: [.generator]) == nil, let e = Words.known(name, [.filter]),
+               let d = call.handed(to: "add_adjustment", without: "generator", ["effect": .string(name)], "“\(e.name)” is an effect. It needs a picture, so it lies over the video as an adjustment clip.") { throw d }
+        }
+        let def = try call.detoured("generator") { try Effects.def(name, [.generator], "generator") }
         var settings = call["settings"]?.object ?? [:], own: [(name: String, value: JSON)] = []
         // Its own settings go first, then what any clip has ("scale"), then what a setting is called elsewhere.
         let plain = Clip(id: "", kind: .solid, name: "", duration: 1)
@@ -437,18 +444,20 @@ enum Adding {
             if Finder.pick(r.name, def.allParams) != nil || !clips && !Settings.read([r.name: r.value], def, note: { _ in }).isEmpty { settings[r.name] = r.value } else { own.append(r) }
         }
         let preset = try call.text("preset")
+        let clear = settings.values.contains { ["clear", "none", "transparent"].contains(Easing.key($0.text ?? "")) } || own.contains { ["opacity", "blend", "scale", "size"].contains(Easing.key($0.name)) }
+        // One that would hide the video follows it, unless it is told where to go.
+        let follows = filling.contains(def.id) && !clear && !call.has("at") && !call.has("lane") && !call.has("how")
         let (id, said, comp, new): (ID, String, ID, Project) = try call.edit { p in
             let f = try call.finder(p), c = f.comp, end = Edits.pictureEnd(c), empty = c.clips.isEmpty || end == 0, at = try f.moment("at")
             // Over the video it lasts as long as the video, in the row with the others only a while.
-            let row = empty || call.has("after") || call.has("before") || call["lane"].flatMap { Setter.lane($0, c) } == 0 || (at ?? 0) >= end - c.frame
+            let row = empty || follows || call.has("after") || call.has("before") || call["lane"].flatMap { Setter.lane($0, c) } == 0 || (at ?? 0) >= end - c.frame
             var k = Clip(id: p.newID("c"), kind: .solid, name: def.name, duration: try length(call, f, usual: row ? 5 : max(c.frame, end - (at ?? 0)), start: at ?? 0, clip: false))
             k.props["color"] = Prop(.color(.clear))
             k = try Spot.place(k, row ? .main : .above, call, f, in: &p)
-            if !empty, k.lane == 0, !call.has("after"), !call.has("before") { call.warn("On the main lane it plays after the clips there, not together with them. To lay it over the whole video: \(Show.call("move", ["clip": .string(k.id), "lane": 1, "to": 0])).") }
+            if !empty, k.lane == 0, !filling.contains(def.id), !call.has("after"), !call.has("before") { call.warn("On the main lane it plays after the clips there, not together with them. To lay it over the whole video: \(Show.call("move", ["clip": .string(k.id), "lane": 1, "to": 0])).") }
             let made = try Effects.add(name, settings, preset: preset, kinds: [.generator], to: k.id, c.id, call, in: &p)
             try finish([k.id], own, call, c.id, in: &p)
-            let clear = settings.values.contains { ["clear", "none", "transparent"].contains(Easing.key($0.text ?? "")) } || own.contains { ["opacity", "blend", "scale", "size"].contains(Easing.key($0.name)) }
-            if k.lane > 0, !clear, filling.contains(def.id), Timeline.lane(0, of: c).contains(where: { !Edits.isGap($0) && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 }) {
+            if k.lane > 0, !clear, filling.contains(def.id), Timeline.lane(0, of: c).contains(where: { !Timeline.isGap($0) && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 }) {
                 call.warn("\(def.name) fills the frame, so it hides the main lane from \(Show.time(k.start)) to \(Show.time(min(k.end, end))). To see both: \(Show.call("set", ["clip": .string(k.id), "set": ["blend": "screen", "opacity": 60]])). To show it between the clips instead: undo, then add_generator with “after” and a clip of the main lane.")
             }
             return ((k.id, made.text, c.id, p), "Add \(def.name)")

@@ -94,6 +94,8 @@ struct RowPainter {
     let hot: KeyRef?
 
     private static let noteFont = Theme.font(10, 460)
+    /// What an opened clip without keyframes says: the longest that fits.
+    private static let notes = ["No keyframes yet. Press P, S, R or T for a property, then its diamond.", "No keyframes yet. Press P, S, R or T.", "No keyframes yet"]
     private func x(_ t: Double) -> CGFloat { CGFloat((t - left) * per) }
 
     /// `top` is where the view starts, from the top of all lanes. Opened clips show as drawers under their lane.
@@ -112,7 +114,9 @@ struct RowPainter {
             c.addPath(CGPath(roundedRect: r, cornerWidth: min(4, r.width / 2), cornerHeight: 4, transform: nil))
             c.fillPath()
             if b.hint {
-                Ink.draw(Ink.line("No keyframes yet. Press P, S, R or T for a property, then its diamond.", RowPainter.noteFont, Theme.text2), at: CGPoint(x: max(a, view.minX) + 8, y: y0 + 12), width: e - max(a, view.minX) - 14, ground: Theme.canvas, in: c)
+                let start = max(a, view.minX) + 8, room = min(e, view.maxX) - start - 6
+                let lines = RowPainter.notes.map { Ink.line($0, RowPainter.noteFont, Theme.text2) }
+                if room > 22, let l = lines.first(where: { $0.width <= room }) ?? lines.last { Ink.draw(l, at: CGPoint(x: start, y: y0 + 12), width: room, in: c) }
             }
         }
         for (i, row) in b.rows.enumerated() {
@@ -129,7 +133,7 @@ struct RowPainter {
         let k = b.clip, x0 = x(k.start), x1 = x(k.end)
         guard let p = k.stored(r), !p.keys.isEmpty else {
             if let e = k.stored(r)?.expression {
-                Ink.draw(Ink.line("ƒ  " + e.replacingOccurrences(of: "\n", with: " "), Theme.digits(9.5), Theme.accent.withAlphaComponent(0.8)), at: CGPoint(x: max(x0, view.minX) + 8, y: y + 3.4), width: x1 - max(x0, view.minX) - 12, ground: Theme.canvas, in: c)
+                Ink.draw(Ink.line("ƒ  " + e.replacingOccurrences(of: "\n", with: " "), Theme.digits(9.5), Theme.accent.withAlphaComponent(0.8)), at: CGPoint(x: max(x0, view.minX) + 8, y: y + 3.4), width: x1 - max(x0, view.minX) - 12, in: c)
                 return
             }
             // One value all the way through.

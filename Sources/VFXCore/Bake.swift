@@ -17,7 +17,7 @@ public extension Evaluator {
             out.keys = Fit(list, near: near).keys(step) { all[$0].with(components: list[$0]) }
         } else {
             // What can't be half way changes from one frame to the next.
-            out.keys = all.indices.filter { $0 == 0 || all[$0] != all[$0 - 1] }.map { Keyframe(Double($0) * step, all[$0], out: .hold) }
+            for i in 0..<count where i == 0 || all[i] != all[i - 1] { out.keys.append(Keyframe(Double(i) * step, all[i], out: .hold)) }
         }
         if out.keys.count == 1 || out.keys.allSatisfy({ $0.v == all[0] }) { out.keys = [] }
         return out
@@ -30,9 +30,14 @@ private struct Fit {
     /// For each sample the next one, itself included, after which the value jumps. No curve goes over a jump.
     private var ends: [Int]
 
-    init(_ v: [[Double]], near: Double) {
-        self.v = v; self.near = near
-        let ways = zip(v, v.dropFirst()).map { a, b in zip(a, b).map { abs($0 - $1) }.max() ?? 0 }
+    init(_ all: [[Double]], near: Double) {
+        self.near = near
+        var v = all
+        func way(_ i: Int) -> Double { zip(v[i], v[i + 1]).map { abs($0 - $1) }.max() ?? 0 }
+        // The very end of a clip isn't shown any more: when it jumps just there, nobody sees it.
+        if v.count > 3, way(v.count - 2) > 4 * way(v.count - 3) + 4 * near { v.removeLast() }
+        self.v = v
+        let ways = v.indices.dropLast().map(way)
         ends = Array(repeating: v.count - 1, count: v.count)
         for i in ways.indices.reversed() {
             // By much more than just before and just after it.
@@ -62,6 +67,9 @@ private struct Fit {
             rested = s.straight && v[at] == v[s.to]
             at = s.to
         }
+        // Before the first keyframe and after the last it rests anyway.
+        if rested { keys.removeLast() }
+        if keys.count > 1, keys[0].out == .linear, keys[0].v == keys[1].v { keys.removeFirst() }
         return keys
     }
 

@@ -49,6 +49,7 @@ struct ClipPainter {
 
     /// `grid` is where the first picture of a filmstrip starts, when that isn't the clip's edge (while it is being trimmed).
     func block(_ b: Block, _ r: CGRect, _ look: Look, grid: CGFloat? = nil) {
+        guard !b.isGap else { hole(b, r, look); return }
         guard r.width >= 3 else { sliver(b, r, look); return }
         let round = min(5, r.width / 2)
         let shape = CGPath(roundedRect: r, cornerWidth: round, cornerHeight: round, transform: nil)
@@ -63,7 +64,6 @@ struct ClipPainter {
             c.setFillColor(b.tint.bar.cgColor)
             c.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: size.bar))
         }
-        title(b, r)
         if r.width >= 8, !look.contains(.open), b.hasKeys { diamonds(b, r) }
         if look.contains(.off) {
             c.setFillColor(Theme.canvas.withAlphaComponent(0.62).cgColor)
@@ -73,8 +73,23 @@ struct ClipPainter {
             c.setFillColor(Theme.canvas.withAlphaComponent(0.5).cgColor)
             c.fill(inner)
         }
+        title(b, r, look)
         c.restoreGState()
         outline(r, round, b.tint, look)
+    }
+
+    /// A gap that somebody wants: nothing, with a dashed line around it.
+    private func hole(_ b: Block, _ r: CGRect, _ look: Look) {
+        guard r.width >= 4 else { return }
+        let selected = look.contains(.selected), round = min(4, r.width / 2)
+        c.setStrokeColor((selected ? Theme.accentBright : Theme.text2.withAlphaComponent(look.contains(.hovered) ? 0.7 : 0.35)).cgColor)
+        c.setLineWidth(selected ? 2 : 1)
+        c.setLineDash(phase: 0, lengths: selected ? [] : [3, 3])
+        c.addPath(CGPath(roundedRect: r.insetBy(dx: 1, dy: 1), cornerWidth: round, cornerHeight: round, transform: nil))
+        c.strokePath()
+        c.setLineDash(phase: 0, lengths: [])
+        let name = Ink.line(b.name, ClipPainter.nameFont, Theme.text2), x = ClipPainter.nameStart(r, view)
+        if r.maxX - x - 6 >= name.width { Ink.draw(name, at: CGPoint(x: x, y: Ink.snap((size == .small ? r.midY : r.minY + size.bar / 2) + 3.6)), in: c) }
     }
 
     /// Too narrow for a shape: the same two tones without one. Hundreds side by side look like one long, calm clip.
@@ -140,20 +155,21 @@ struct ClipPainter {
         return out
     }
 
-    /// The kind's symbol, the name, and the signs.
-    private func title(_ b: Block, _ whole: CGRect) {
+    /// The kind's symbol, the name, and the signs: over everything else, so that clips that are off can be read too.
+    private func title(_ b: Block, _ whole: CGRect, _ look: Look) {
         let r = ClipPainter.bar(b, whole, size, per), ink = b.tint.ink, mid = r.midY
+        let off = look.contains(.off), light: CGFloat = off ? 0.6 : 1
         guard r.width >= 16 else { return }
         var x = ClipPainter.nameStart(r, view), right = min(r.maxX, max(view.maxX, r.minX + 60)) - 6
         if right - x > 40 {
-            Ink.draw(Ink.symbol(b.symbol, 8.5, ink.withAlphaComponent(0.75)), around: CGPoint(x: x + 5.5, y: mid), in: c)
+            Ink.draw(Ink.symbol(b.symbol, 8.5, ink.withAlphaComponent(0.75)), around: CGPoint(x: x + 5.5, y: mid), alpha: light, in: c)
             x += 15
         }
         for g in ClipPainter.badges(b, r, on: scene.comp.lane(b.clip.lane), view: view) {
             switch g.badge {
-            case .symbol(let s, _): Ink.draw(Ink.symbol(s, 8, ink), around: CGPoint(x: g.x + g.width / 2, y: mid), alpha: 0.8, in: c)
+            case .symbol(let s, _): Ink.draw(Ink.symbol(s, 8, ink), around: CGPoint(x: g.x + g.width / 2, y: mid), alpha: 0.8 * light, in: c)
             case .text(let s, _):
-                c.setAlpha(0.8)
+                c.setAlpha(0.8 * light)
                 Ink.draw(Ink.line(s, ClipPainter.badgeFont, ink), at: CGPoint(x: g.x, y: mid + 3.2), in: c)
                 c.setAlpha(1)
             }
@@ -161,7 +177,11 @@ struct ClipPainter {
         }
         // A single letter, cut off, says nothing.
         let name = Ink.line(b.name, ClipPainter.nameFont, ink)
-        if right - x >= min(name.width, 22) { Ink.draw(name, at: CGPoint(x: x, y: Ink.snap(mid + 3.6)), width: right - x, ground: b.tint.bar, in: c) }
+        guard right - x >= min(name.width, 22) else { return }
+        c.setAlpha(light)
+        let plain = !off && !(size == .small && look.contains(.silent))
+        Ink.draw(name, at: CGPoint(x: x, y: Ink.snap(mid + 3.6)), width: right - x, ground: plain ? b.tint.bar : nil, in: c)
+        c.setAlpha(1)
     }
 
     /// Where the keyframes of a clip are, while its rows are closed.
@@ -343,11 +363,12 @@ struct ClipPainter {
 
     // MARK: Sound
 
-    /// Where a volume lies in the sound's part of a clip. 100 % is at two thirds, so there is room to go louder.
-    static func height(ofVolume v: Double, in r: CGRect) -> CGFloat { r.maxY - 2 - (r.height - 5) * CGFloat((v.clamped(0, 200) / 200).squareRoot()) }
+    /// Where a volume lies in the sound's part of a clip. 100 % is at two thirds, so there is room to go louder. More than 200 % is above it:
+    /// the line is drawn at the top then, and dragging goes on from where it would be.
+    static func height(ofVolume v: Double, in r: CGRect, most: Double = 200) -> CGFloat { r.maxY - 2 - (r.height - 5) * CGFloat((v.clamped(0, most) / 200).squareRoot()) }
     static func volume(atHeight y: CGFloat, in r: CGRect) -> Double {
-        let u = Double((r.maxY - 2 - y) / max(1, r.height - 5)).clamped(0, 1)
-        return 200 * u * u
+        let u = max(0, Double((r.maxY - 2 - y) / max(1, r.height - 5)))
+        return min(400, 200 * u * u)
     }
 
     /// How loud the volume setting makes a clip at a time, with its fades. 1 is as recorded.

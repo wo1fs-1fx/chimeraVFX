@@ -281,6 +281,56 @@ import Testing
         #expect(s.target.kind == .beat && abs(s.shift - 0.03) < 1e-9)
         #expect(Timeline.snap([2.0], to: t, tolerance: 0.1) == nil)
         #expect(Timeline.snap([7.95], to: t, tolerance: 0.1)?.target.kind == .clipEdge)
+        // The ends of a transition count, unless one of its clips is moving.
+        p.comps[0].clips[1].transitionIn = Transition(type: "crossfade", duration: 1)
+        func ends(_ moving: Set<ID>) -> [Double] { Timeline.snapTargets(p.comps[0], moving: moving).filter { $0.kind == .transition }.map(\.t) }
+        #expect(ends(["t1"]) == [3.5, 4.5] && ends(["c1"]).isEmpty)
+    }
+
+    @Test func slideBetweenNeighbors() {
+        var p = project()
+        p.comps[0].clips.append(Clip(id: "t2", kind: .text, name: "Later", lane: 1, start: 9, duration: 1))
+        for (n, l) in [("c1", "l1"), ("c2", "l2")] {
+            let k = p.comps[0].clip(n)!, i = p.comps[0].index(n)!
+            var s = Clip(id: "s" + n, kind: .audio, lane: -1, start: k.start, duration: k.duration)
+            s.media = "m1"; s.sourceIn = k.sourceIn; s.link = l
+            p.comps[0].clips[i].link = l
+            p.comps[0].clips.append(s)
+        }
+        let was = p
+        #expect(Timeline.slide(["c2"], by: 1, comp: "main", in: &p) == 1)
+        // The one before gets longer with its sound, the one after starts later in its source. Its own title and sound go along, that of the next stays.
+        #expect(starts(p) == ["c1": 0, "c2": 5, "c3": 9, "t1": 6, "t2": 9, "sc1": 0, "sc2": 5])
+        let c = p.comps[0]
+        #expect(c.clip("c1")!.duration == 5 && c.clip("sc1")!.duration == 5 && c.clip("c2")!.sourceIn == 5 && c.clip("c3")!.sourceIn == 6 && c.duration == 12)
+        // As far as there is source, and a frame of each stays. The first one has nothing before it.
+        p = was
+        #expect(abs(Timeline.slide(["c2"], by: -10, comp: "main", in: &p) + 4 - 1.0 / 30) < 1e-6)
+        p = was
+        #expect(Timeline.slide(["c3"], by: 20, comp: "main", in: &p) == 11 && Timeline.slide(["c1"], by: 1, comp: "main", in: &p) == 0)
+        p = was
+        #expect(Timeline.slide(["c2", "c3"], by: 1, comp: "main", in: &p) == 1 && p.comps[0].clip("c3")!.start == 9 && p.comps[0].clip("c3")!.duration == 4)
+    }
+
+    @Test func liftLeavesAGap() {
+        var p = project()
+        Timeline.lift(["c2"], comp: "main", in: &p)
+        let g = p.comps[0].clips.filter(Timeline.isGap)
+        #expect(g.map(\.start) == [4] && g.map(\.duration) == [4])
+        #expect(p.comps[0].clip("c3")?.start == 8 && p.comps[0].clip("t1")?.start == 5)
+        // At the end there is nothing to keep apart.
+        Timeline.lift(["c3"], comp: "main", in: &p)
+        #expect(starts(p) == ["c1": 0, "t1": 5])
+    }
+
+    @Test func anotherFileInTheSamePlace() {
+        var p = project()
+        p.media.append(MediaItem(id: "m2", name: "Short", kind: .video, path: "/s.mov", duration: 6, width: 1920, height: 1080, fps: 30))
+        p.comps[0].clips[1].effects = [Effect(id: "e9", type: "blur")]
+        Timeline.swap("c2", to: p.media[1], from: 3, comp: "main", in: &p)
+        let k = p.comps[0].clip("c2")!
+        // From second 3 on it has only 3 seconds left: what comes after moves up.
+        #expect(k.media == "m2" && k.sourceIn == 3 && k.duration == 3 && k.effects.count == 1 && p.comps[0].clip("c3")!.start == 7)
     }
 
     @Test func projectFilesRoundTrip() throws {

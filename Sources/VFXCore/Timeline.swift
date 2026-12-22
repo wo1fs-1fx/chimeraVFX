@@ -33,8 +33,9 @@ public struct TransitionWindow: Hashable, Sendable {
 
 /// A time things can snap to, and what it is.
 public struct SnapTarget: Hashable, Sendable {
+    /// What people aim at first comes first.
     public enum Kind: Int, Sendable, Comparable {
-        case playhead = 0, clipEdge, beat, marker, keyframe, range, boundary, sameLength
+        case playhead = 0, clipEdge, marker, range, boundary, beat, transition, keyframe
         public static func < (a: Kind, b: Kind) -> Bool { a.rawValue < b.rawValue }
     }
     public let t: Double
@@ -188,6 +189,11 @@ public enum Timeline {
             var once: Set<Int> = []
             for q in all { for key in q.keys where key.t > 0 && key.t < k.duration && once.insert(Int(key.t * 1000)).inserted { out.append(SnapTarget(k.start + key.t, .keyframe, name, clip: k.id)) } }
         }
+        for w in transitions(c) where ![w.owner, w.from, w.to].contains(where: { $0.map(moving.contains) ?? false }) {
+            let name = EffectRegistry.shared[w.transition.type]?.name ?? "transition"
+            out.append(SnapTarget(w.start, .transition, "start of \(name)", clip: w.owner))
+            out.append(SnapTarget(w.end, .transition, "end of \(name)", clip: w.owner))
+        }
         var beat = 0
         for m in c.markers.sorted(by: { $0.t < $1.t }) {
             if m.kind == .beat { beat += 1 }
@@ -196,6 +202,7 @@ public enum Timeline {
         if let a = c.rangeIn { out.append(SnapTarget(a, .range, "range start")) }
         if let b = c.rangeOut { out.append(SnapTarget(b, .range, "range end")) }
         out.append(SnapTarget(0, .boundary, "start"))
+        if let d = c.fixedDuration { out.append(SnapTarget(d, .boundary, "end")) }
         return out
     }
 
@@ -271,7 +278,7 @@ public enum Timeline {
             for k in insert(new, in: &c) { put[k.id] = k }
             rest = clips.filter { put[$0.id] == nil }.map { k in
                 let m = row.owner(k) ?? main.last { $0.start <= row.head(k).start } ?? first
-                return moved(k, to: k.start + (put[m.id]?.start ?? m.start) - m.start, with: m, c)
+                return moved(k, to: k.start + (put[m.id]?.start ?? m.start) - m.start, cut: row.groups.keepsStep(k, with: m), c)
             }
         }
         for k in lay(rest, in: &c) { put[k.id] = k }
@@ -367,24 +374,38 @@ public enum Timeline {
     /// The names of groups that stay together, by clip: their link, or one of its own for a clip and its matte.
     struct Groups {
         private var names: [ID: ID] = [:]
-        /// What shows through a clip that is only there for that. The picture leads: its matte goes where it goes.
+        /// What shows through a clip that is only there for that. The picture leads: its matte goes where it goes, and so does the sound that
+        /// is linked to the matte. (Not that of a clip on the magnetic main lane, which has a place of its own.)
         private(set) var pictures: [ID: Clip] = [:]
 
-        init(_ all: [Clip]) {
+        init(_ all: [Clip], magnetic: Bool = true) {
             let users = Dictionary(grouping: all.filter { $0.matte != nil }) { $0.matte?.clip ?? "" }
             for m in all {
-                guard let k = users[m.id].flatMap({ only($0, through: m) }) else { continue }
                 // (Two that show through each other have no first one.)
-                var x: Clip? = k
-                while let y = x, y.id != m.id { x = pictures[y.id] }
-                if x != nil { continue }
-                let name = k.link ?? "matte \(m.id)"
+                guard let k = users[m.id].flatMap({ only($0, through: m) }), !line(k).contains(where: { $0.id == m.id }) else { continue }
+                let name = self[k] ?? "matte \(m.id)"
+                if let l = self[m], l != name { for x in all where self[x] == l { names[x.id] = name } }
                 names[k.id] = name; names[m.id] = name
                 pictures[m.id] = k
-                if let l = m.link, l != name { for x in all where x.link == l { names[x.id] = name } }
+            }
+            for m in all where m.link != nil && !(magnetic && m.lane == 0) {
+                guard let k = pictures[m.id] else { continue }
+                let family = all.filter { linked($0, m) }
+                for x in family where pictures[x.id] == nil && inStep(x, m) && partner(x, in: family)?.id == m.id && !line(k).contains(where: { $0.id == x.id }) { pictures[x.id] = k }
             }
         }
         subscript(_ k: Clip) -> ID? { names[k.id] ?? k.link }
+
+        /// A clip, what shows through it, what shows through that, and so on. The last one says where all of them go.
+        func line(_ k: Clip) -> [Clip] {
+            var all = [k]
+            while let x = pictures[all[all.count - 1].id] { all.append(x) }
+            return all
+        }
+        /// True for a clip that has to stay with the very pictures of another one: its sound, or what gives it its shape.
+        func isTied(_ k: Clip, to m: Clip) -> Bool { line(k).contains { $0.id == m.id || inStep($0, m) } }
+        /// The same for all that can go along with a clip: if it would begin before the start of the timeline, it loses that part.
+        func keepsStep(_ k: Clip, with m: Clip) -> Bool { pictures[k.id] != nil || inStep(k, m) }
     }
 
     /// The main lane as the clips of other lanes see it.
@@ -394,30 +415,44 @@ public enum Timeline {
         let groups: Groups
         /// Main clips by their group, and of the other groups the first: all of them go where it goes.
         private var mains: [ID: [Clip]] = [:], firsts: [ID: Clip] = [:]
+        /// Linked clips by their link.
+        let families: [ID: [Clip]]
 
-        init(_ all: [Clip]) {
+        init(_ all: [Clip], magnetic: Bool = true) {
             clips = all.filter { $0.lane == 0 }.sorted { $0.start < $1.start }
-            groups = Groups(all)
+            groups = Groups(all, magnetic: magnetic)
+            families = Dictionary(grouping: all.filter { $0.link != nil }) { $0.link ?? "" }
             for k in clips { if let l = groups[k] { mains[l, default: []].append(k) } }
             func rank(_ k: Clip) -> (Int, Double, ID) { (groups.pictures[k.id] == nil ? 0 : 1, k.start, k.id) }
             for k in all { if let l = groups[k], k.lane != 0, mains[l] == nil, firsts[l].map({ rank(k) < rank($0) }) ?? true { firsts[l] = k } }
         }
 
-        /// The clip that says where another one belongs: itself, or the first of its group.
-        func head(_ k: Clip) -> Clip { groups[k].flatMap { firsts[$0] } ?? k }
+        /// The clip that says where another one belongs: the first of its group. In the group of a main clip each goes by itself, but a picture,
+        /// its sound and what gives it its shape as one.
+        func head(_ k: Clip) -> Clip {
+            guard let l = groups[k] else { return k }
+            if let first = firsts[l] { return first }
+            let x = groups.line(k).last { $0.lane != 0 } ?? k
+            guard let y = partner(x, in: families[x.link ?? ""] ?? []), y.lane != 0, inStep(x, y) else { return x }
+            return (x.start, x.id) < (y.start, y.id) ? x : y
+        }
 
         /// The main clip another one belongs to: the one of its group, or else the one it starts over.
         func owner(_ k: Clip) -> Clip? {
             guard k.lane != 0 else { return nil }
             // (A matte goes with its picture, whatever else that is linked to.)
             if let p = groups.pictures[k.id] { return p.lane == 0 ? p : owner(p) }
-            func over(_ m: Clip) -> Double { min(k.end, m.end) - max(k.start, m.start) }
-            if let l = groups[k], let m = mains[l]?.max(by: { over($0) < over($1) }) { return m }
-            let t = head(k).start
+            let h = head(k), t = h.start
+            // (Of several first the one it plays together with, or that gives it its shape.)
+            func rank(_ m: Clip) -> (Int, Double) { (inStep(m, h) || groups.pictures[m.id]?.id == h.id ? 2 : (groups.isTied(m, to: h) ? 1 : 0), min(h.end, m.end) - max(h.start, m.start)) }
+            if let l = groups[k], let m = mains[l]?.max(by: { rank($0) < rank($1) }) { return m }
             var lo = 0, hi = clips.count
             while lo < hi { let m = (lo + hi) / 2; if clips[m].start <= t + 1e-6 { lo = m + 1 } else { hi = m } }
             return lo > 0 && t < clips[lo - 1].end - 1e-6 ? clips[lo - 1] : nil
         }
+
+        /// True for main clips and what is of a group with one: nothing but the main lane says where they are.
+        func holds(_ k: Clip) -> Bool { k.lane == 0 || groups[k].map { mains[$0] != nil } ?? false }
 
         /// True when it is taken along when that main clip goes elsewhere: because it is of its group, or lies over it by at least half.
         /// Music or a grade that runs on over many clips belongs to none of them.
@@ -434,16 +469,20 @@ public enum Timeline {
         return all.filter { $0.id != k.id && linked($0, k) && over($0) > 1e-6 }.max { over($0) < over($1) }
     }
 
-    /// A clip at another time, with the clip it goes along with. There is nothing before the start of the timeline: what has to stay in step
-    /// with that loses what would lie there, and so does its matte; anything else waits at the start.
-    private static func moved(_ k: Clip, to t: Double, with m: Clip?, _ c: Comp) -> Clip {
+    /// A clip at another time. There is nothing before the start of the timeline: what has to stay in step with others loses what would lie
+    /// there (`cut`), anything else waits at the start.
+    private static func moved(_ k: Clip, to t: Double, cut: Bool, _ c: Comp) -> Clip {
         guard abs(t - k.start) > 1e-9 else { return k }
         let e = c.frame * 0.51
         var n = k
-        if t < -e, k.duration + t > e, let m, inStep(k, m) || m.matte?.clip == k.id { n = trimmed(k, start: k.start - t, end: k.end); n.duration = c.snapToFrame(n.duration) }
+        if cut, t < -e, k.duration + t > e { n = trimmed(k, start: k.start - t, end: k.end); n.duration = c.snapToFrame(n.duration) }
         n.start = max(0, c.snapToFrame(t))
         return n
     }
+
+    /// A clip that a main clip takes along, when the one that says where it belongs (`h`) gets to `at`. All of a group go by the same number of
+    /// frames, also when that one has to wait at the start of the timeline.
+    private static func led(_ k: Clip, by h: Clip, to at: Double, cut: Bool, wait: Bool, _ c: Comp) -> Clip { moved(k, to: (wait ? max(0, at) : at) + k.start - h.start, cut: cut, c) }
 
     /// Puts the clips of the magnetic main lane end to end. (On the exact times of frames, like every edit: with sums a clip would be at
     /// another time in the last digit, and that counts as a change.)
@@ -468,26 +507,24 @@ public enum Timeline {
             let k = c.clips[i], h = row.head(k)
             if let m = row.owner(k) {
                 guard let start = now[m.id], !away.contains(m.id), h.start > e || row.hangs(k, on: m) else { continue }
-                // (All of a group by the same number of frames.)
-                c.clips[i] = moved(k, to: c.snapToFrame(start + moment(m, h, h.start - m.start)) + k.start - h.start, with: row.groups.pictures[k.id] ?? m, c)
+                c.clips[i] = led(k, by: h, to: c.snapToFrame(start + moment(m, h, h.start - m.start)), cut: row.groups.keepsStep(k, with: m), wait: !row.groups.keepsStep(h, with: m), c)
             } else if h.start > end - e, let stop = new.map(\.end).max() {
-                c.clips[i] = moved(k, to: k.start + stop - last.end, with: nil, c)
+                c.clips[i] = moved(k, to: k.start + stop - last.end, cut: row.groups.pictures[k.id] != nil, c)
             }
         }
     }
 
     /// Moves what comes after some times on some lanes. A linked clip goes along with the one it played together with (`old` is how it was),
     /// by the most any of the two has to, but not to before the start of the timeline; and a matte with its picture. The clips of the magnetic
-    /// main lane stay, and so does what is linked to one of them or shows through it.
+    /// main lane stay, and so does what is of a group with one of them.
     private static func push(_ old: Comp, _ rows: [(lane: Int, after: Double, by: Double)], except: Set<ID> = [], in c: inout Comp) {
-        let e = c.frame * 0.51, all = Groups(old.clips), pictures = all.pictures, groups = Dictionary(grouping: old.clips.filter { $0.link != nil }) { $0.link ?? "" }
-        let held = c.magnetic ? Set(old.clips.filter { $0.lane == 0 }.compactMap { all[$0] }) : []
+        let e = c.frame * 0.51, row = Row(old.clips, magnetic: old.magnetic)
         func own(_ k: Clip) -> Double { except.contains(k.id) ? 0 : rows.reduce(0) { $0 + ($1.lane == k.lane && k.start >= $1.after - e ? $1.by : 0) } }
         for i in c.clips.indices where !except.contains(c.clips[i].id) {
-            let k = c.clips[i], lead = pictures[k.id] ?? k, group = lead.link.flatMap { groups[$0] } ?? [lead]
-            if c.magnetic && k.lane == 0 || all[k].map(held.contains) ?? false { continue }
+            let k = c.clips[i], lead = row.groups.line(k).last ?? k, group = lead.link.flatMap { row.families[$0] } ?? [lead]
+            if c.magnetic, row.holds(k) { continue }
             let x = partner(lead, in: group), d = [own(lead), x.map(own) ?? 0].max { abs($0) < abs($1) } ?? 0
-            c.clips[i] = moved(k, to: k.start + max(d, -min(lead.start, x?.start ?? lead.start)), with: lead, c)
+            c.clips[i] = moved(k, to: k.start + max(d, -min(lead.start, x?.start ?? lead.start)), cut: k.id != lead.id, c)
         }
     }
 
@@ -623,6 +660,12 @@ public enum Timeline {
         return p.comp(comp)?.clips.map(\.id).filter { !old.contains($0) } ?? []
     }
 
+    /// Makes sure that nothing on a lane runs on over a time: the clip there is cut in two, with what is linked to it and isn't locked.
+    public static func part(_ lane: Int, at t: Double, comp: ID, in p: inout Project) {
+        guard let c = p.comp(comp), let k = c.clips.first(where: { $0.lane == lane && $0.start < t - 1e-6 && $0.end > t + 1e-6 }) else { return }
+        blade(linked([k.id], in: c).filter { i in c.clip(i).map { !$0.locked && !c.lane($0.lane).locked } ?? false }, at: t, comp: comp, in: &p)
+    }
+
     /// Holds a picture for some time. The clip is cut there, with what is linked to it and not locked, and a still goes in between: what comes
     /// after makes room. At its start or end nothing has to be cut. Returns the still and the clip that goes on after it.
     @discardableResult
@@ -698,9 +741,9 @@ public enum Timeline {
 
     private static func trim(_ id: ID, with others: Set<ID>, atStart: Bool, to t: Double, ripple: Bool, comp: ID, in p: inout Project) {
         guard let c = p.comp(comp), let k = c.clip(id) else { return }
-        let main = c.magnetic && k.lane == 0, list = [k] + c.clips.filter { others.contains($0.id) }, all = Set(list.map(\.id)), pictures = Groups(c.clips).pictures
-        // What is linked to a clip of the magnetic lane can't leave it, so there the start itself moves.
-        let held = atStart && c.magnetic && c.clips.contains { m in m.lane == 0 && list.contains { linked($0, m) || pictures[$0.id]?.id == m.id } }
+        let main = c.magnetic && k.lane == 0, list = [k] + c.clips.filter { others.contains($0.id) }, all = Set(list.map(\.id)), row = Row(c.clips, magnetic: c.magnetic), groups = row.groups
+        // What belongs together with a clip of the magnetic lane can't leave it, so there the start itself moves.
+        let held = atStart && c.magnetic && list.contains(where: row.holds)
         let follows = main || (ripple && !held)
         func edge(_ x: Clip) -> Double {
             let l = trimLimits(x, atStart: atStart, ripple: follows, comp: c, in: p)
@@ -716,18 +759,20 @@ public enum Timeline {
             if atStart, follows { n.start = max(0, c.snapToFrame(k.start + to - at)) }
             return n
         }
+        /// Where something goes that lies `t` after a clip whose start is trimmed. It stays with the moment it was put on; when that is gone it
+        /// waits at the start. What begins before the clip stays there, unless it has to keep to the pictures.
+        func there(_ t: Double, tied: Bool) -> Double { tied ? t + longer : (t < -c.frame * 0.51 ? t : max(0, t + longer)) }
         p.edit(comp) { c in
             let old = c
             for n in new { if let i = c.index(n.id) { c.clips[i] = n } }
             guard follows else { return }
             if main {
                 layOut(&c)
-                // What lies over it stays with the moment it was put on; when that is gone it waits at the start.
-                follow(old, in: &c, except: others) { m, x, t in atStart && m.id == id ? (inStep(m, x) ? t + longer : max(0, t + longer)) : t }
+                follow(old, in: &c, except: others) { m, x, t in atStart && m.id == id ? there(t, tied: groups.isTied(x, to: m)) : t }
             } else {
-                let along = atStart ? c.clips.filter { x in let lead = pictures[x.id] ?? x; return !all.contains(x.id) && list.contains { linked($0, lead) || $0.id == lead.id } } : []
+                let along = atStart ? c.clips.filter { x in !all.contains(x.id) && groups.line(x).contains { y in list.contains { $0.id == y.id || linked($0, y) } } } : []
                 push(old, Dictionary(list.map { ($0.lane, $0.end) }, uniquingKeysWith: min).map { ($0.key, $0.value, longer) }, except: all.union(along.map(\.id)), in: &c)
-                for x in along { if let i = c.index(x.id) { c.clips[i] = moved(x, to: inStep(pictures[x.id] ?? x, k) ? x.start + longer : max(k.start, x.start + longer), with: pictures[x.id] ?? k, c) } }
+                for x in along { if let i = c.index(x.id) { let tied = list.contains { groups.isTied(x, to: $0) }; c.clips[i] = moved(x, to: k.start + there(x.start - k.start, tied: tied), cut: tied, c) } }
             }
             untangle(&c)
         }
@@ -744,6 +789,42 @@ public enum Timeline {
                 if let i = c.index(n.id) { c.clips[i] = n }
             }
         }
+    }
+
+    /// Moves clips that lie end to end between the two that touch them: the one before gets longer or shorter at its end, the one after at its
+    /// start, and nothing else moves. What is linked to those two and has its edge there too goes along. Returns how far they went: only as far
+    /// as there is source, or room where nothing touches them.
+    @discardableResult
+    public static func slide(_ ids: Set<ID>, by d: Double, comp: ID, in p: inout Project) -> Double {
+        guard let c = p.comp(comp), let l = c.clips.first(where: { ids.contains($0.id) })?.lane else { return 0 }
+        let f = c.frame, e = f * 0.51, main = c.magnetic && l == 0, row = lane(l, of: c), some = row.filter { ids.contains($0.id) }
+        guard let first = some.first, let last = some.last, zip(some, some.dropFirst()).allSatisfy({ abs($0.end - $1.start) < e }) else { return 0 }
+        func touching(_ k: Clip, after: Bool) -> [Clip] {
+            guard let n = neighbor(k, after: after, in: c) else { return [] }
+            return c.clips.filter { x in x.id == n.id || linked(x, n) && !some.contains { linked($0, x) } && abs(after ? x.start - n.start : x.end - n.end) < e }
+        }
+        let before = touching(first, after: false), after = touching(last, after: true)
+        var lo = before.map { $0.start + f - $0.end }.max() ?? ((row.last { $0.end < first.start }?.end ?? 0) - first.start)
+        var hi = after.map { $0.end - f - $0.start }.min() ?? ((row.first { $0.start > last.end }?.start ?? .infinity) - last.end)
+        for x in before { hi = min(hi, latest(x.end, handles(x, in: p).after, c) - x.end) }
+        for x in after { lo = max(lo, earliest(x.start, handles(x, in: p).before, c) - x.start) }
+        // (The first clip of the magnetic lane begins at the start.)
+        if main, before.isEmpty { hi = 0 }
+        let by = c.snapToFrame(d.clamped(min(lo, 0), max(hi, 0)))
+        guard abs(by) > e else { return 0 }
+        p.edit(comp) { c in
+            let old = c, along = main ? Set(some.map(\.id)) : linked(Set(some.map(\.id)), in: c), later = Set(after.map(\.id))
+            for x in before + after {
+                var n = later.contains(x.id) ? trimmed(x, start: x.start + by, end: x.end) : trimmed(x, start: x.start, end: x.end + by)
+                n.start = c.snapToFrame(n.start); n.duration = c.snapToFrame(n.duration)
+                if let i = c.index(x.id) { c.clips[i] = n }
+            }
+            for i in c.clips.indices where along.contains(c.clips[i].id) { c.clips[i].start = max(0, c.snapToFrame(c.clips[i].start + by)) }
+            // What lies over the one after them stays where it is: that one only starts at another moment.
+            if main { layOut(&c); follow(old, in: &c, except: Set(before.map(\.id)).union(later)) { m, _, t in later.contains(m.id) ? t - by : t } }
+            untangle(&c)
+        }
+        return by
     }
 
     /// Shows an earlier or later part of the source without moving the clip.
@@ -816,13 +897,16 @@ public enum Timeline {
     /// The common part of both: `order` puts those that go into the main lane between the rest of it. Without `shift` the others move as far
     /// as the first of those.
     private static func carry(_ moving: [Clip], by shift: Double?, lanes dl: Int, in c: inout Comp, order: (_ main: [Clip], _ rest: [Clip]) -> [Clip]) {
-        let old = c, ids = Set(moving.map(\.id)), row = Row(c.clips)
+        let old = c, ids = Set(moving.map(\.id)), row = Row(c.clips, magnetic: c.magnetic)
         let main = c.magnetic ? moving.filter { landing($0, dl, with: moving) == 0 } : [], inMain = Set(main.map(\.id)), new = main.filter { $0.lane != 0 && row.groups[$0] != nil }
+        let leaving = main.isEmpty ? [] : moving.filter { $0.lane == 0 && !inMain.contains($0.id) }
+        /// What leaves the main lane, for its sound: that goes where it goes.
+        func picture(_ k: Clip) -> Clip? { k.lane == 0 ? nil : partner(k, in: leaving).flatMap { inStep($0, k) ? $0 : nil } }
         /// The main clip that takes another one along.
         func taker(_ k: Clip) -> Clip? {
             guard !main.isEmpty else { return nil }
             if let m = row.owner(k), inMain.contains(m.id), row.hangs(k, on: m) { return m }
-            return partner(k, in: new) ?? new.first { linked(k, $0) || $0.id == row.groups.pictures[k.id]?.id }
+            return partner(k, in: new) ?? new.first { n in linked(k, n) || row.groups.line(k).contains { $0.id == n.id } } ?? picture(k).flatMap(taker)
         }
         let along = c.clips.filter { $0.lane != 0 && !ids.contains($0.id) && taker($0) != nil }, taken = ids.union(along.map(\.id))
         c.clips.removeAll { taken.contains($0.id) }
@@ -839,7 +923,11 @@ public enum Timeline {
         // (Not to before the start of the timeline: they keep their arrangement there.)
         let loose = moving.filter { !inMain.contains($0.id) && taker($0) == nil }, first: Double = loose.map(\.start).min() ?? 0
         let far: Double = max(shift ?? main.first.map(went) ?? 0, -first)
-        func there(_ k: Clip) -> Clip { let m = taker(k); return moved(k, to: k.start + (m.map(went) ?? far), with: m, c) }
+        func there(_ k: Clip) -> Clip {
+            guard let m = taker(k) else { return moved(k, to: k.start + far, cut: false, c) }
+            let p = picture(k) ?? k, h = row.head(p)
+            return led(k, by: h, to: h.start + went(m), cut: row.groups.keepsStep(p, with: m), wait: !row.groups.keepsStep(h, with: m), c)
+        }
         // What is taken along keeps its lanes, and `untangle` makes room. What was asked for goes where there is room.
         c.clips += along.map(there)
         lay(moving.filter { !inMain.contains($0.id) }.map { k in var n = there(k); n.lane = landing(k, dl, with: moving); return n }, in: &c)
@@ -863,6 +951,80 @@ public enum Timeline {
             if magnetic || ripple { untangle(&c) }
         }
     }
+
+    // MARK: Gaps
+
+    /// Time on the magnetic main lane in which nothing is shown, on purpose: a clear clip, so what comes after it stays where it is.
+    public static func gap(_ id: ID, _ start: Double, _ duration: Double) -> Clip {
+        var k = Clip(id: id, kind: .solid, name: "Gap", start: start, duration: duration)
+        k.props["color"] = Prop(.color(.clear))
+        return k
+    }
+
+    /// Clear solids carry generators; on their own they are gaps.
+    public static func isGap(_ k: Clip) -> Bool { k.kind == .solid && k.effects.isEmpty && k.prop("color").value.color.a <= 0.01 }
+
+    /// Gaps next to each other are one gap, and one at the very end is none.
+    public static func joinGaps(_ c: inout Comp) {
+        var before: ID?
+        for k in lane(0, of: c) {
+            guard isGap(k), k.name == "Gap" else { before = nil; continue }
+            if let b = before, let i = c.index(b) { c.clips[i].duration += k.duration; c.clips.removeAll { $0.id == k.id } } else { before = k.id }
+        }
+        if let b = before { c.clips.removeAll { $0.id == b } }
+    }
+
+    /// Takes clips out and leaves everything else where it is, also on the magnetic main lane: there a gap takes their place.
+    public static func lift(_ ids: Set<ID>, comp: ID, in p: inout Project) {
+        guard let c = p.comp(comp) else { return }
+        let gaps = Dictionary(uniqueKeysWithValues: c.clips.filter { c.magnetic && $0.lane == 0 && ids.contains($0.id) }.map { ($0.id, gap(p.newID("c"), $0.start, $0.duration)) })
+        p.edit(comp) { c in
+            c.clips = c.clips.compactMap { gaps[$0.id] ?? (ids.contains($0.id) ? nil : $0) }
+            forget(ids, in: &c)
+            joinGaps(&c)
+        }
+    }
+
+    /// Empties a part of a lane without closing it. Clips in `keep` stay whole.
+    public static func clear(_ lane: Int, _ a: Double, _ b: Double, keep: Set<ID>, comp: ID, in p: inout Project) {
+        guard let c = p.comp(comp) else { return }
+        let e = c.frame * 0.51
+        for k in Timeline.lane(lane, of: c) where k.start < b - e && k.end > a + e && !keep.contains(k.id) {
+            let left = k.start < a - e, right = k.end > b + e
+            var gone: ID? = k.id
+            if left, right {
+                gone = blade(k.id, at: a, comp: comp, in: &p)
+                if let g = gone { blade(g, at: b, comp: comp, in: &p) }
+            } else if left || right {
+                // Only one part stays, so it is still that clip.
+                var n = trimmed(k, start: left ? k.start : b, end: left ? a : k.end)
+                if left { n.transitionOut = nil; n.props["fadeOut"] = nil } else { n.transitionIn = nil; n.props["fadeIn"] = nil }
+                p.edit(comp) { c in if let i = c.index(k.id) { c.clips[i] = n } }
+                gone = nil
+            }
+            if let gone { p.edit(comp) { c in c.clips.removeAll { $0.id == gone }; forget([gone], in: &c) } }
+        }
+    }
+
+    /// Takes a stretch of time out of everything and closes the gap. Clips in `keep` (music under it all) stay as they are.
+    public static func cutOut(_ from: Double, _ to: Double, keep: Set<ID> = [], comp: ID, in p: inout Project) {
+        guard let c = p.comp(comp) else { return }
+        let a = c.snapToFrame(max(0, from)), b = c.snapToFrame(to), d = b - a, e = c.frame * 0.51
+        guard d > e else { return }
+        // Where both ends stay all lanes are cut at once: on each side linked clips are linked to each other then, not across the cut.
+        let middle = blade(Set(c.clips.filter { !keep.contains($0.id) && $0.start < a - e && $0.end > b + e }.map(\.id)), at: a, comp: comp, in: &p)
+        blade(Set(middle), at: b, comp: comp, in: &p)
+        p.edit(comp) { c in c.clips.removeAll { middle.contains($0.id) } }
+        for l in Set(c.clips.map(\.lane)).sorted() { clear(l, a, b, keep: keep, comp: comp, in: &p) }
+        p.edit(comp) { c in
+            for i in c.clips.indices where !keep.contains(c.clips[i].id) && c.clips[i].start >= b - e { c.clips[i].start = max(0, c.clips[i].start - d) }
+            c.markers.removeAll { $0.t > a + e && $0.t < b - e }
+            for i in c.markers.indices where c.markers[i].t >= b - e { c.markers[i].t = max(0, c.markers[i].t - d) }
+            pack(&c)
+        }
+    }
+
+    // MARK: Speed and length
 
     /// Changes how fast a clip plays; it gets shorter or longer to show the same part of the source. Its keyframes keep their place in the
     /// picture, and on the magnetic main lane so does what lies over it.
@@ -908,19 +1070,29 @@ public enum Timeline {
     }
 
     /// Shows another file in a clip, from some second of it on. Its place, movement and effects stay, and so does its length as far as there
-    /// is enough of the file.
+    /// is enough of the file. Sound that is heard before its picture may begin before the file does (`from` below 0): it starts later then.
     public static func swap(_ id: ID, to m: MediaItem, from: Double = 0, comp: ID, in p: inout Project) {
         guard let c = p.comp(comp), let k = c.clip(id) else { return }
         var n = k
-        n.kind = m.kind == .video ? .video : (m.kind == .image ? .image : .audio)
+        // (Sound that was taken off a video stays sound.)
+        n.kind = k.kind == .audio || m.kind == .audio ? .audio : (m.kind == .video ? .video : .image)
         n.media = m.id
         if k.name == p.item(k.media)?.name { n.name = m.name }
         n.props = k.props.filter { n.spec($0.key) != nil && $0.key != "timeRemap" }
         n.reversed = false
-        n.sourceIn = m.kind == .image ? 0 : from
-        if m.kind == .image { n.speed = 1 }
+        n.sourceIn = 0
+        if m.kind == .image { n.speed = 1 } else {
+            // (A frame stays, also where there is nothing of the file.)
+            n.sourceIn = m.duration > 0 ? min(from, max(0, m.duration - c.frame * n.speed)) : from
+            if from < 0, !(c.magnetic && k.lane == 0) {
+                let late = c.rate.time(ofFrame: Int((-from / n.speed / c.frame - 0.01).rounded(.up)))
+                n = trimmed(n, start: c.snapToFrame(min(k.start + late, k.end - c.frame)), end: k.end)
+                n.duration = c.snapToFrame(n.duration)
+            }
+            n.sourceIn = max(0, n.sourceIn)
+        }
         p.edit(comp) { c in if let i = c.index(id) { c.clips[i] = n } }
-        if m.kind != .image, case let room = (m.duration - from) / n.speed, room < k.duration - c.frame { setLength(id, c.rate.time(ofFrame: c.rate.frame(at: room)), comp: comp, in: &p) }
+        if let all = sourceLength(n, in: p), case let room = (all - n.sourceIn) / n.speed, room < n.duration - c.frame { setLength(id, c.rate.time(ofFrame: c.rate.frame(at: room)), comp: comp, in: &p) }
     }
 
     /// A clip whose length has changed. On the magnetic main lane the others make room, and what lies over it goes where its `moment` is now.

@@ -49,7 +49,7 @@ enum Check {
         if let o = k.props["opacity"], o.keys.isEmpty, o.expression == nil, o.value.number <= 0 { return false }
         switch k.kind {
         case .video, .image, .comp: return true
-        case .solid: return !Edits.isGap(k)
+        case .solid: return !Timeline.isGap(k)
         default: return false
         }
     }
@@ -68,7 +68,7 @@ enum Check {
         let end = c.fixedDuration ?? c.duration
         if end > last + c.frame * 1.01 {
             let late = c.clips.filter { $0.end > last + c.frame && $0.enabled }.sorted { $0.end > $1.end }
-            let fix: JSON? = late.count == 1 ? ["op": "trim", "project": .string(p.id), "clip": .string(late[0].id), "end": .number(last.tidy)] : .none
+            let fix: JSON? = late.contains { $0.kind == .audio } && late.allSatisfy { $0.kind == .audio && $0.start < last - c.frame } ? ["op": "end_with_picture", "project": .string(p.id), "comp": .string(c.id)] : late.count == 1 ? ["op": "trim", "project": .string(p.id), "clip": .string(late[0].id), "end": .number(last.tidy)] : .none
             out.append(Item(text: "The picture ends at \(Show.time(last)), but \(late.isEmpty ? "the video" : Finder.some(late, 4)) \(late.count > 1 ? "go" : "goes") on until \(Show.time(end)): black at the end.", clips: late.map(\.id), time: last, fix: fix))
         }
         return out
@@ -145,7 +145,7 @@ enum Check {
     private static func apart(_ a: Clip, _ b: Clip, _ p: Project, _ c: Comp) -> Bool {
         let t = (max(a.start, b.start) + min(a.end, b.end)) / 2, low = min(a.lane, b.lane), high = max(a.lane, b.lane)
         return c.clips.contains { m in
-            guard m.lane > low, m.lane < high, m.contains(t), m.enabled, !c.lane(m.lane).hidden, [.video, .image, .solid].contains(m.kind), m.effects.isEmpty, m.masks.isEmpty, m.matte == nil, m.blend == .normal, !Edits.isGap(m),
+            guard m.lane > low, m.lane < high, m.contains(t), m.enabled, !c.lane(m.lane).hidden, [.video, .image, .solid].contains(m.kind), m.effects.isEmpty, m.masks.isEmpty, m.matte == nil, m.blend == .normal, !Timeline.isGap(m),
                   Evaluator(project: p, comp: c).value(m, "opacity", at: t - m.start).number > 95, let r = Sizing.box(m, p, c, at: t) else { return false }
             return r.min.x < 2 - c.size.x / 2 && r.min.y < 2 - c.size.y / 2 && r.max.x > c.size.x / 2 - 2 && r.max.y > c.size.y / 2 - 2
         }

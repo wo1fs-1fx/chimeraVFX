@@ -15,7 +15,7 @@ final class Call {
     private var given: [String: JSON] = [:]
     private var used: Set<String> = []
     /// What no argument is called: properties of the clip for some commands, mistakes for others.
-    private var rest: [String: JSON] = [:]
+    private(set) var rest: [String: JSON] = [:]
     private(set) var warnings: [String] = []
     /// The project as it was named, and the one that turned out to be.
     private var ref: String?
@@ -190,19 +190,25 @@ final class Call {
     }
 
     /// This call for the command that puts something of this name in place, when it is in the library as another kind of thing.
-    func detour(_ arg: String, _ name: String) -> Detour? { Words.place(name, except: op.name).flatMap { detour(arg, $0) } }
+    func detour(_ arg: String, _ name: String) -> Detour? { Words.place(name, except: op.name, onto: given["clip"] != nil).flatMap { detour(arg, $0) } }
 
     func detour(_ arg: String, _ x: Words.Place) -> Detour? {
-        guard let other = Op.find(x.command) else { return nil }
+        var more = [x.arg: JSON.string(x.said)]
+        // An end of a clip is meant when no other clip was named; and a title without words would say those of its design.
+        if x.command == "add_transition", given["side"] == nil, op.name == "apply_motion" { more["side"] = Op.words(x.said).contains { ["out", "exit"].contains($0) } ? "end" : "start" }
+        if x.command == "add_title", let texts = Op.find(x.command)?.arg("texts"), !(Array(given.keys) + rest.keys).contains(where: { texts.answers(to: Easing.key($0)) }) { return nil }
+        return handed(to: x.command, without: arg, more, "“\(x.name)” is \(x.what), so \(x.command) was used.")
+    }
+
+    /// This call for another command, with something else in place of one argument.
+    func handed(to name: String, without arg: String, _ more: [String: JSON], _ note: String) -> Detour? {
+        guard let other = Op.find(name) else { return nil }
         var args = given.merging(rest) { a, _ in a }
         args[arg] = nil
-        args[x.arg] = .string(x.said)
+        args.merge(more) { _, b in b }
         args["project"] = ref.map { .string($0) }
-        // An end of a clip is meant when no other clip was named; and a title without words would say those of its design.
-        if x.command == "add_transition", args["side"] == nil, op.name == "apply_motion" { args["side"] = Op.words(x.said).contains { ["out", "exit"].contains($0) } ? "end" : "start" }
-        if x.command == "add_title", let texts = other.arg("texts"), !args.keys.contains(where: { texts.answers(to: Easing.key($0)) }) { return nil }
         guard other.args.allSatisfy({ a in !a.required || args.keys.contains { a.answers(to: Easing.key($0)) } }) else { return nil }
-        return Detour(op: other, args: args, note: "“\(x.name)” is \(x.what), so \(x.command) was used.")
+        return Detour(op: other, args: args, note: note)
     }
 
     /// What `find` finds for an argument. Is it there as something else, the command that puts that in place takes over.

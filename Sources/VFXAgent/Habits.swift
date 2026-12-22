@@ -74,7 +74,7 @@ enum Habits {
         if want("effect"), Words.known(name, [.filter, .audio]) != nil { return ("add_effect", ["effect": .string(name)]) }
         if want("transition"), Words.known(name, [.transition]) != nil { return ("add_transition", ["transition": .string(name)]) }
         // "slide_in_left", "bounce_in"
-        if want("motion"), onto, let m = Words.motion(name) ?? Words.travel(name) { return ("apply_motion", ["motion": .string(m)]) }
+        if want("motion"), onto, let m = MotionWords.sure(name) { return ("apply_motion", ["motion": .string(m)]) }
         if want("generator"), new, Words.known(name, [.generator]) != nil { return ("add_generator", ["generator": .string(name)]) }
         if want("title"), new, Words.allTitles.contains(where: { $0.word == k }) || PresetRegistry.shared.titles.contains(where: { same($0.id, $0.name) }) { return ("add_title", ["title": .string(name)]) }
         if want("stack"), PresetRegistry.shared.stacks.contains(where: { same($0.id, $0.name) }) { return ("apply_stack", ["stack": .string(name)]) }
@@ -85,10 +85,7 @@ enum Habits {
     /// What to say about things that work in another way here. `what` is an "effect" or a "transition" when it was looked for as one.
     static func advice(_ word: String, instead what: String? = nil) -> String? {
         let key = Easing.key(word)
-        if what == "transition" {
-            guard ["cut", "none", "no", "notransition", "jumpcut", "smashcut", "hardcut", "straightcut", "simplecut", "plaincut", "matchcut", "nothing"].contains(key) else { return nil }
-            return "A plain cut needs none: clips that touch cut from one to the next. remove_transition takes a transition off a cut."
-        }
+        if what == "transition" { return nil }
         switch key {
         case "stabilize", "stabilise", "stabilizer", "stabilization", "stabilisation", "warpstabilizer", "stabilizevideo", "deshake", "steady":
             return "Nothing here can steady a shaky shot. look_at_media and analyze_media with “find”: “content” show calmer parts of it."

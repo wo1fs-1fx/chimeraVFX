@@ -9,6 +9,8 @@ final class TrimHold: Hold {
     private var clip = Clip(id: "", kind: .null)
     /// Clips that are trimmed with it: selected ones, or linked ones, whose edge is at the same time.
     private var others: [ID] = []
+    /// Another clip touches it there, so it can only get shorter.
+    private var blocked = false
     private var limits = 0.0...0.0
     private var snapper = Snapper([])
     private var grip = 0.0
@@ -30,12 +32,10 @@ final class TrimHold: Hold {
         super.begin()
         clip = k
         ripples = base.magnetic && k.lane == 0
-        let edge = atStart ? k.start : k.end, e = base.frame * 0.51
-        grip = from.time - edge
-        others = base.clips.filter { x in
-            guard x.id != id, abs((atStart ? x.start : x.end) - edge) < e, !pane.lanes.isLocked(x), !from.option else { return false }
-            return (model.selection.contains(x.id) && model.selection.contains(id)) || (x.link != nil && x.link == k.link)
-        }.map(\.id)
+        let e = base.frame * 0.51
+        grip = from.time - (atStart ? k.start : k.end)
+        others = from.option ? [] : model.partners(k, atStart: atStart).map(\.id)
+        blocked = !ripples && !from.option && Timeline.neighbor(k, after: !atStart, in: base) != nil
         limits = Timeline.trimLimits(k, atStart: atStart, ripple: ripples, comp: base, in: p)
         for o in others {
             guard let x = base.clip(o) else { continue }
@@ -85,11 +85,12 @@ final class TrimHold: Hold {
         }
         let long = atStart ? clip.end - to : to - clip.start
         var parts = [TagLayer.Part(text: base.change(d)), .init(text: base.clock(long), color: Theme.text2)]
-        if dry { parts.append(.init(text: "No more source", color: Theme.bad, small: true)) }
+        if dry { parts.append(.init(text: "No more source", color: Theme.bad, small: true)) } else if stopped, blocked { parts.append(.init(text: "\u{2325} moves the cut", color: Theme.accentBright, small: true)) }
         tag(parts, p)
     }
 
-    override func click(_ p: Pointer) { pane.lanes.pick(id, p.flags) }
+    override func click(_ p: Pointer) { pane.lanes.pick(id, p.flags); model.edge = ClipEdge(id, atStart: atStart) }
+    override func end(_ p: Pointer) { super.end(p); model.edge = ClipEdge(id, atStart: atStart) }
 }
 
 /// Moves the cut between two clips: one gets longer, the other shorter.
@@ -121,9 +122,54 @@ final class RollHold: Hold {
         stick(hit)
         model.player.peek(now.start)
         if let k = scene.blocks[b] { var r = pane.lanes.rect(k); r.origin.x -= 2; overlay.light(r, atStart: true, color: dry ? Theme.bad : Theme.accentBright) }
-        tag([.init(text: "Roll", color: Theme.accentBright, small: true), .init(text: base.change(now.start - right.start))], p)
+        var parts = [TagLayer.Part(text: "Roll", color: Theme.accentBright, small: true), .init(text: base.change(now.start - right.start))]
+        if dry { parts.append(.init(text: "No more source", color: Theme.bad, small: true)) }
+        tag(parts, p)
     }
 
+    override func click(_ p: Pointer) { model.edge = ClipEdge(right.id, atStart: true, rolls: true) }
+    override func end(_ p: Pointer) { super.end(p); model.edge = ClipEdge(right.id, atStart: true, rolls: true) }
+}
+
+/// Moves clips between their two neighbors: what comes before gets longer or shorter, what comes after starts later or earlier.
+@MainActor
+final class SlideHold: Hold {
+    private let id: ID, ids: Set<ID>
+    private var first = 0.0, last = 0.0
+    private var snapper = Snapper([])
+    init(_ pane: TimelinePane, _ from: Pointer, _ id: ID, _ ids: Set<ID>) { self.id = id; self.ids = ids; super.init(pane, from) }
+    override var scrolls: Ways { .across }
+    override var softens: Bool { false }
+
+    override func begin() {
+        super.begin()
+        let list = base.clips.filter { ids.contains($0.id) }, l = base.clip(id)?.lane, e = base.frame * 0.51
+        first = list.map(\.start).min() ?? 0
+        last = list.map(\.end).max() ?? 0
+        // The two that give way are nothing to line up with.
+        let beside = base.clips.filter { $0.lane == l && (abs($0.end - first) < e || abs($0.start - last) < e) }.map(\.id)
+        snapper = Snapper(Timeline.snapTargets(base, playhead: model.player.time, moving: ids.union(beside)))
+        scene.frozen = true
+        NSCursor.closedHand.set()
+    }
+
+    override func move(_ p: Pointer) {
+        var d = p.time - from.time, hit: SnapTarget?
+        if sticks(p), let s = snapper.snap([first + d, last + d], reach) { d += s.shift; hit = s.target }
+        let ids = ids, comp = base.id
+        var went = 0.0
+        model.drag("Slide Clip", "slide") { q in went = Timeline.slide(ids, by: d, comp: comp, in: &q) }
+        pane.sync()
+        let stopped = abs(went - base.snapToFrame(d)) > base.frame * 0.51
+        stick(stopped ? nil : hit)
+        // The picture it is cut to now.
+        model.player.peek(max(0, first + went - base.frame))
+        var parts = [TagLayer.Part(text: "Slide", color: Theme.accentBright, small: true), .init(text: base.change(went))]
+        if stopped { parts.append(.init(text: "No more source beside it", color: Theme.bad, small: true)) }
+        tag(parts, p)
+    }
+
+    override func click(_ p: Pointer) { pane.lanes.pick(id, p.flags.subtracting(.option)) }
 }
 
 /// Shows an earlier or later part of the source; the clip stays where it is.
@@ -213,15 +259,22 @@ final class StretchHold: Hold {
 final class TransitionHold: Hold {
     private let ref: TransitionRef
     private let atStart: Bool?
-    private var window: TransitionWindow?
+    private var window: TransitionWindow?, snapper = Snapper([])
     /// `atStart` is the end that is dragged; nil when it is only clicked.
     init(_ pane: TimelinePane, _ from: Pointer, _ ref: TransitionRef, atStart: Bool?) { self.ref = ref; self.atStart = atStart; super.init(pane, from) }
     override var softens: Bool { false }
-    override func begin() { super.begin(); window = pane.lanes.window(ref); model.select(transition: ref) }
+    override func begin() {
+        super.begin()
+        window = pane.lanes.window(ref)
+        snapper = Snapper(Timeline.snapTargets(base, playhead: model.player.time, moving: Set([window?.from, window?.to].compactMap { $0 })))
+        model.select(transition: ref)
+    }
 
     override func move(_ p: Pointer) {
         guard let atStart, let w = window else { return }
-        let cut = w.from != nil && w.to != nil, d = (p.time - from.time) * (atStart ? -1 : 1)
+        let edge = atStart ? w.start : w.end, hit = sticks(p) ? snapper.snap([edge + p.time - from.time], reach) : nil
+        stick(hit?.target)
+        let cut = w.from != nil && w.to != nil, d = (p.time - from.time + (hit?.shift ?? 0)) * (atStart ? -1 : 1)
         // One that starts or ends at its cut, or at the free end of a clip, grows on one side only.
         let both = cut && w.transition.align == .center
         let longest = min(base.clip(w.from)?.duration ?? .infinity, base.clip(w.to)?.duration ?? .infinity), f = base.frame
@@ -245,7 +298,7 @@ final class TransitionHold: Hold {
 final class VolumeHold: Hold {
     private let id: ID
     private let key: Double?
-    private var prop = Prop(.number(100)), rect = CGRect.zero, start = 100.0, duration = 0.0
+    private var prop = Prop(.number(100)), rect = CGRect.zero, start = 100.0, duration = 0.0, snapper = Snapper([])
     init(_ pane: TimelinePane, _ from: Pointer, _ id: ID, key: Double?) { self.id = id; self.key = key; super.init(pane, from) }
     override var softens: Bool { false }
 
@@ -256,20 +309,26 @@ final class VolumeHold: Hold {
         rect = s
         duration = b.clip.duration
         start = key.flatMap { k in prop.keyIndex(at: k).map { prop.keys[$0].v.number } } ?? prop.keyed(at: from.time - b.clip.start, path: false).number
+        if let key {
+            let at = b.clip.start + key
+            snapper = Snapper(Timeline.snapTargets(base, playhead: model.player.time).filter { $0.kind != .keyframe || abs($0.t - at) > 1e-3 })
+        }
         NSCursor.resizeUpDown.set()
     }
 
     override func move(_ p: Pointer) {
         guard rect.height > 0, let k = base.clip(id) else { return }
         // Fine steps with Option; full volume holds on lightly.
-        let dy = (p.p.y - from.p.y) * (p.option ? 0.2 : 1), at = ClipPainter.height(ofVolume: start, in: rect) + dy
+        let dy = (p.p.y - from.p.y) * (p.option ? 0.2 : 1), at = ClipPainter.height(ofVolume: start, in: rect, most: 400) + dy
         var v = ClipPainter.volume(atHeight: at, in: rect).rounded()
         if !p.command, abs(ClipPainter.height(ofVolume: 100, in: rect) - at) < 2 { v = 100 }
         let gain = v - start, here = from.time - k.start
         var q = prop
         if let key, let i = q.keyIndex(at: key) {
             q.keys[i].v = .number(v)
-            let t = p.shift ? key : base.snapToFrame(k.start + key + p.time - from.time) - k.start
+            let to = k.start + key + p.time - from.time, hit = sticks(p) && !p.shift ? snapper.snap([to], reach) : nil
+            stick(hit?.target)
+            let t = p.shift ? key : base.snapToFrame(to + (hit?.shift ?? 0)) - k.start
             let lo = i > 0 ? q.keys[i - 1].t + base.frame : 0, hi = i + 1 < q.keys.count ? q.keys[i + 1].t - base.frame : duration
             q.keys[i].t = t.clamped(lo, max(lo, hi))
         } else if q.keys.isEmpty { q.value = .number(v) } else {
@@ -303,17 +362,24 @@ final class VolumeHold: Hold {
 final class FadeHold: Hold {
     private let id: ID
     private let atStart: Bool
+    private var snapper = Snapper([])
     init(_ pane: TimelinePane, _ from: Pointer, _ id: ID, atStart: Bool) { self.id = id; self.atStart = atStart; super.init(pane, from) }
     override var softens: Bool { false }
     override var threshold: CGFloat { 1 }
-    override func begin() { super.begin(); NSCursor.resizeLeftRight.set() }
+    override func begin() {
+        super.begin()
+        // (The end of what the fade begins with is no fade at all.)
+        snapper = Snapper(Timeline.snapTargets(base, playhead: model.player.time, moving: [id]))
+        NSCursor.resizeLeftRight.set()
+    }
 
     override func move(_ p: Pointer) {
         guard let k = base.clip(id) else { return }
         let other = k.prop(atStart ? "fadeOut" : "fadeIn").value.number
-        let raw = atStart ? p.time - k.start : k.end - p.time
         // The first few points mean none at all.
-        let t = raw * state.perSecond < 7 ? 0 : base.snapToFrame(raw).clamped(0, max(0, k.duration - other))
+        let none = (atStart ? p.time - k.start : k.end - p.time) * state.perSecond < 7, hit = sticks(p) && !none ? snapper.snap([p.time], reach) : nil
+        stick(hit?.target)
+        let at = p.time + (hit?.shift ?? 0), t = none ? 0 : base.snapToFrame(atStart ? at - k.start : k.end - at).clamped(0, max(0, k.duration - other))
         let name = atStart ? "fadeIn" : "fadeOut", id = id, comp = base.id
         model.drag(atStart ? "Fade In" : "Fade Out", "fade") { q in q.edit(comp) { c in if let i = c.index(id) { c.clips[i].store(PropRef(id, name), Prop(.number(t))) } } }
         pane.sync()

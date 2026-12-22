@@ -16,7 +16,7 @@ enum Words {
         colorAdjust.temperature: temperature, color temperature, warmth
         colorAdjust.temperature=30: warm, warmer, warm tone, warm filter, warming, summer, sunny, autumn
         colorAdjust.temperature=-30: cool, cooler, cold, colder, cool tone, cooling, winter, wintry, icy
-        colorWheels: wheels, three way, lift gamma gain
+        colorWheels: wheels, three way, lift gamma gain, color balance
         levels: levels adjust
         levels.middle: gamma, gamma correction
         hueSaturation: hsl, hsv
@@ -41,7 +41,7 @@ enum Words {
         lensBlur: bokeh, bokeh blur, camera blur
         tiltShift: miniature
         softFocus: diffusion, pro mist, promist, dreamy, dream, romantic
-        smoothSkin: skin, beauty, retouch
+        smoothSkin: skin, beauty, retouch, skin smoothing, skin smoother
         reduceNoise: denoise, denoiser, noise reduction, remove noise, noise removal, remove grain
         sharpen: sharp, sharpness, unsharp mask
         neonEdges: neon, neon glow, glowing edges
@@ -64,8 +64,8 @@ enum Words {
         cartoon: anime, toon, cel shading
         comicBook: comic, comics, pop art
         pixelate: pixel, pixels, pixelated, mosaic, 8 bit, pixel art, pixelize, pixelise, pixelation
-        censor: blur face, hide face, pixelate face, blur faces, anonymize
-        findEdges: edges, edge detection
+        censor: blur face, face blur, hide face, pixelate face, blur faces, anonymize
+        findEdges: edges, edge detection, edge detect
         textArt: ascii, ascii art
         oilPaint: oil, oil painting, painting, painted, paint
         watercolor: water color, watercolour, aquarelle
@@ -110,30 +110,47 @@ enum Words {
         haze: fog, foggy, mist, misty, smoke, smog
         """
     private static let sounds = """
+        voiceIsolation: remove noise, noise removal, noise reduction, reduce noise, denoise, denoiser, background noise, remove background noise, hiss, hum, noise, isolate voice, isolation, clean up, clean up voice, clean voice, clean audio
+        voiceIsolation Without the Voice: karaoke, remove vocals, instrumental, remove voice, vocal remover
+        voiceBoost: voice, voice enhance, enhance voice, speech, podcast, studio voice, louder, better voice
         equalizer: eq
-        voiceBoost: voice, voice enhance, enhance voice, speech, podcast
-        noiseGate: gate, noise removal, remove noise, remove background noise, denoise, noise reduction
-        lowCut: high pass, highpass, rumble
-        ducking: duck, auto duck, sidechain
-        muffled: low pass, lowpass
-        telephone: phone, radio, walkie talkie
-        pan8D: 8d, 8d audio
-        pitch: pitch shift
-        tapeWobble: lofi, lo-fi, wow and flutter
-        vinyl: record, crackle
+        equalizer Bass Boost: bass, more bass, bass booster
         compressor: limiter, compression, compress
         robot: robot voice, vocoder
-        reverb: room, hall, church
-        echo: delay
-        stereoWidth: stereo, widen
+        noiseGate: gate
+        lowCut: high pass, highpass, rumble
+        lowCut Wind: wind, wind noise
+        ducking: duck, auto duck, sidechain
+        muffled: low pass, lowpass
+        muffled Next Room: next door, through a wall, other room
+        muffled Outside the Club: club next door, club, party next door
+        telephone: phone, phone call, walkie talkie
+        telephone Radio: radio, old radio, am radio
+        telephone Laptop Speaker: small speaker, tiny speaker
+        reverb: room
+        reverb Slowed + Reverb: slowed reverb, slowed and reverb
+        reverb Hall: hall, stadium, arena, concert hall
+        reverb Cathedral: church
+        echo: echo sound, delay
+        pan8D: 8d, 8d audio
+        pitch: pitch shift
+        pitch Deep: deep voice, deeper, low voice
+        pitch Chipmunk: high voice, squeaky
+        tapeWobble: wow and flutter, tape
+        tapeWobble Lo-Fi Beats: lofi, lo-fi
+        stereoWidth: stereo
+        stereoWidth Wide: widen, wider
+        vinyl: record, crackle
         """
     private static let transitions = """
-        crossfade: fade, dissolve, cross dissolve, mix, blend, smooth, default
-        dipToColor: dip, fade to black, fade through black, dip to black, black, fade from black, fade out, fade in, fade to white, dip to white, fade through white, fadegrays
+        crossfade: fade, dissolve, cross dissolve, mix, blend, smooth, default, distance, simple
+        dipToColor: dip, fade to black, fade through black, dip to black, black, fade from black, fade out, fade in, fade to white, dip to white, fade through white
+        dipToColor.color=#808080: fadegrays
         blurDissolve: blur, cross blur, motion blur, blur fade, hblur
         wipe: linear wipe, swipe, soft wipe, smooth wipe, gradient wipe, fade wipe
+        wipe.angle=45: diagonal, diagonal wipe
         clockWipe: clock, radial wipe
-        iris: circle, circle wipe, circle open, iris wipe, circle crop, round wipe, rectcrop
+        iris: circle, circle wipe, circle open, circle close, iris wipe, circle crop, round wipe, rectcrop
         zoomThrough: zoom, zoom in, smooth zoom, zoom out, seamless zoom, push in
         crossZoom: zoom blur, radial blur
         whipPan: whip, pan, fast pan, camera pan, swish, swish pan, whoosh, swoosh
@@ -145,13 +162,14 @@ enum Words {
         filmBurnCut: film burn, burn
         lightLeakCut: light leak, leak
         lensFlareCut: flare, lens flare
-        inkBleed: ink
+        inkBleed: ink, smoke
         paintSwipe: paint, brush
         cube: 3d cube, cube spin, cube turn, cube rotate, rotating cube
         flip: card flip, flip over, turn over
         pageCurl: page, page turn, page flip, page peel
         glassShatter: shatter, glass, break
-        doors: door
+        doors: door, doorway
+        tubeOff: tv off, turn off, power off, switch off, crt off
         split: split screen
         morphFlow: morph, morph cut
         pixelMelt: pixels, pixelate, pixel, pixelize, pixelise
@@ -161,12 +179,12 @@ enum Words {
         heartWipe: heart
         warpSpeed: warp
         matrixDissolve: matrix
-        slide: cover, uncover, reveal
-        blinds: venetian blinds, venetian
+        slide: cover, uncover, reveal, slide over
+        blinds: venetian blinds, venetian, shutters, slices, slice, hlslice, hrslice, vuslice, vdslice
         cameraShutter: shutter
         barnDoors: barn door, curtain, curtains, horzopen, vertopen, horzclose, vertclose
-        lumaDissolve: luma fade, luma wipe, luminance
-        stripSlide: strips, slices, slice, hlslice, hrslice, vuslice, vdslice
+        lumaDissolve: luma, luma fade, luma wipe, luminance
+        stripSlide: strips
         flickerCut: flicker, strobe, stutter
         ripplePool: ripple, water, water drop
         stretchPan: stretch, squeeze, rubber, squeezeh, squeezev
@@ -174,12 +192,12 @@ enum Words {
         additiveDissolve: film dissolve
         """
     private static let generators = """
-        gradient: color gradient, background gradient, linear gradient, radial gradient
+        gradient: color gradient, background gradient, gradient background, linear gradient, radial gradient
         meshGradient: mesh, animated gradient, moving gradient
         clouds: fractal noise, perlin noise, sky
         starfield: stars, space, galaxy, night sky
         confetti: party
-        sparks: embers, particles, particle
+        sparks: embers, particles, particle, sparkles, sparkle
         bokehLights: bokeh, lights
         dust: dust particles
         snow: snowfall, snowflakes
@@ -189,11 +207,13 @@ enum Words {
         audioBars: visualizer, audio visualizer, music visualizer, spectrum, audio spectrum, equalizer, bars
         audioWave: waveform, audio waveform, oscilloscope, wave
         audioRing: circle visualizer, radial visualizer
-        countdown: timer, count down
+        countdown: timer, count down, clock, stopwatch, film leader
+        lavaLamp: lava
+        bubblesY2K: bubbles, bubble
         progressRing: progress
-        codeRain: matrix, digital rain
-        synthHorizon: synthwave, retrowave, outrun
-        tvStatic: static, tv noise, noise
+        codeRain: matrix, matrix rain, digital rain, green code
+        synthHorizon: synthwave, retrowave, outrun, retro sun, synthwave sunset, vaporwave sunset, mountains
+        tvStatic: static, tv noise, noise, noise texture, snow noise
         paperTexture: paper
         lightning: electricity, thunder
         laserBeams: lasers, laser
@@ -206,14 +226,17 @@ enum Words {
         """
 
     private static let looks = """
-        Golden Reel: cinematic, cinema, movie, film look, filmic, kodak
+        Golden Reel: cinematic, warm cinematic, cinematic warm, cinema, movie, film look, filmic, kodak, 90s, 1990s
         Soft Negative: fuji, portrait film, analog, analogue
         Teal Punch: teal and orange, orange and teal, teal orange, blockbuster, action, hollywood
         Honey Hour: golden hour, golden, sunset, sunny, summer
         North Light: cold, blue, winter, icy
-        Quiet Natural: neutral, natural, subtle
-        Clear Morning: bright, fresh, airy
-        Neon Alley: neon, cyberpunk, city night
+        Quiet Natural: neutral, natural, subtle, documentary, low contrast, desaturated, muted
+        Clear Morning: bright, fresh, airy, instagram
+        Neon Alley: neon, cyberpunk, city night, 80s, 1980s, synthwave
+        Midnight Blue: dark, moody, horror, scary, thriller, night, day for night
+        Terracotta: autumn, fall, earthy, desert
+        Office Green: matrix, green, toxic
         Old Postcard: retro, old, old photo, 70s, nostalgic
         Attic Reel: old film, super 8, 60s
         Faded Denim: faded, matte, washed out
@@ -222,7 +245,7 @@ enum Words {
         Tea Stain: sepia
         Cloud Nine: dream, soft, romantic, wedding
         Party Flash: y2k, flash, disposable camera, digicam
-        Carnival: vivid, vibrant, colorful, colourful, pop
+        Carnival: vivid, vibrant, colorful, colourful, saturated, pop
         """
 
     private static let titles = """
@@ -285,8 +308,9 @@ enum Words {
         Dial-Up Video: low quality, bad quality, compressed, early internet, low res, webcam
         """
 
-    /// Lines of "id: words". An effect can have the setting a word is about after a dot, with what it has to be: "colorAdjust.temperature=30: warm".
-    private static func read(_ s: String) -> [String: String] {
+    /// Lines of "id: words". An effect can have the setting a word is about after a dot, with what it has to be ("colorAdjust.temperature=30: warm"),
+    /// or the preset that is meant after a space ("reverb Cathedral: church").
+    static func read(_ s: String) -> [String: String] {
         var out: [String: String] = [:]
         for l in s.split(separator: "\n") {
             let p = l.split(separator: ":", maxSplits: 1).map(String.init)
@@ -301,13 +325,17 @@ enum Words {
     static func find(_ name: String, kinds: Set<EffectDef.Kind>? = nil, note: ((String) -> Void)? = nil) -> EffectDef? {
         guard !Easing.key(name).isEmpty else { return nil }
         if let d = known(name, kinds) ?? turned(name, kinds, note: note) { return d }
-        // "creepy fog": a preset that just one of them has
-        let k = Easing.key(name), preset = EffectRegistry.shared.all.filter { d in kinds?.contains(d.kind) ?? true && d.presets.contains { Easing.key($0.name) == k } }
-        if preset.count == 1 { return preset[0] }
+        if let d = preset(name, kinds) { return d }
         guard let d = EffectRegistry.shared.find(name, kinds: kinds) else { return nil }
         let others = EffectRegistry.shared.search(name, kinds: kinds).filter { $0.id != d.id }.prefix(5)
         if !others.isEmpty { note?("“\(name)” fits several, and \(d.id) was used. Others: \(others.map(\.id).joined(separator: ", ")).") }
         return d
+    }
+
+    /// The entry that has a preset of this name, when it is just one: "creepy fog", "chipmunk".
+    static func preset(_ name: String, _ kinds: Set<EffectDef.Kind>?) -> EffectDef? {
+        let k = Easing.key(name), all = EffectRegistry.shared.all.filter { d in kinds?.contains(d.kind) ?? true && d.presets.contains { Easing.key($0.name) == k } }
+        return all.count == 1 ? all[0] : nil
     }
 
     /// The entry of this name, or the one people mean by it.
@@ -354,6 +382,7 @@ enum Words {
     static func more(_ name: String, _ d: EffectDef) -> [String: JSON] {
         let k = Easing.key(name)
         if let a = about(name, d), let v = a.value { return [a.setting: .string(v)] }
+        if let e = entry(name, [d.kind]), e.def.id == d.id, e.more.hasPrefix(" ") { return ["preset": .string(String(e.more.dropFirst()))] }
         guard Easing.key(d.id) != k, Easing.key(d.name) != k, d.kind == .transition || !d.tags.contains(where: { Easing.key($0) == k }) || d.presets.contains(where: { Easing.key($0.name) == k }) else { return [:] }
         if let p = d.presets.first(where: { Easing.key($0.name) == k }) { return ["preset": .string(p.name)] }
         let (rest, way, color) = parts(name), own = Set(Way.words(d.name) + Way.words(d.id))
@@ -370,8 +399,8 @@ enum Words {
         let name: String, what: String, command: String
         /// What to ask that command for: as it was written when there is a direction, a color or a preset in it.
         let said: String
-        /// It is really called that, and not only by some.
-        var exact = true
+        /// It is really called that, or a word that hardly means anything else.
+        var sure = true
         /// The argument of the command that names it.
         var arg: String { command.drop { $0 != "_" }.dropFirst().description }
         /// “Rise” is a motion: use apply_motion.
@@ -379,8 +408,8 @@ enum Words {
     }
 
     /// Where something is that was looked for in the wrong place: “Rise” is a motion, for apply_motion. What is really called that goes first, then
-    /// what people call that: one word can mean something on several lists.
-    static func place(_ name: String, except command: String) -> Place? {
+    /// what people call that: one word can mean something on several lists. `onto` a clip no title goes, as it is a clip of its own.
+    static func place(_ name: String, except command: String, onto: Bool = false) -> Place? {
         let key = Easing.key(name), r = PresetRegistry.shared
         guard !key.isEmpty else { return nil }
         func same(_ id: String, _ n: String) -> Bool { Easing.key(id) == key || Easing.key(n) == key }
@@ -390,36 +419,38 @@ enum Words {
         func found(_ d: EffectDef?) -> Place? { d.flatMap { d in how[d.kind].map { Place(name: d.name, what: $0.what, command: $0.command, said: more(name, d).isEmpty ? d.name : name) } } }
         func entry(_ kinds: Set<EffectDef.Kind>) -> Place? { found(EffectRegistry.shared.all.first { kinds.contains($0.kind) && same($0.id, $0.name) }) }
         func other(_ n: String?, _ what: String, _ c: String) -> Place? { c == command ? nil : n.map { Place(name: $0, what: what, command: c, said: $0) } }
-        if let p = entry(others.subtracting(cuts)) ?? other(r.motions.first(where: { same($0.id, $0.name) })?.name, "a motion", "apply_motion") ?? other(r.titles.first(where: { same($0.id, $0.name) })?.name, "a title", "add_title") { return p }
-        if let p = other(r.stacks.first(where: { same($0.id, $0.name) })?.name, "a stack of effects", "apply_stack") ?? other(look(name)?.name, "a look", "apply_look") ?? entry(others.intersection(cuts)) { return p }
+        if let p = entry(others.subtracting(cuts)) ?? other(r.motions.first { same($0.id, $0.name) }?.name, "a motion", "apply_motion") ?? (onto ? nil : other(r.titles.first { same($0.id, $0.name) }?.name, "a title", "add_title")) { return p }
+        if let p = other(r.stacks.first { same($0.id, $0.name) }?.name, "a stack of effects", "apply_stack") ?? other(LookStore.shared.all.first { same($0.id, $0.name) }?.name, "a look", "apply_look") ?? entry(others.intersection(cuts)) { return p }
+        if let p = found(effect(name, others.subtracting(cuts))) ?? other(looksByWord[key], "a look", "apply_look") ?? other(stacksByWord[key], "a stack of effects", "apply_stack") { return p }
         let head = parts(name).rest.joined(separator: " ")
-        var meant = found(effect(name, others.subtracting(cuts))) ?? other(motion(name) ?? travel(name), "a motion", "apply_motion") ?? other(titlesByWord[key], "a title", "add_title") ?? found(effect(name, others) ?? known(head, others))
-        meant?.exact = false
+        var meant = other(MotionWords.meant(name).first, "a motion", "apply_motion") ?? other(titlesByWord[key], "a title", "add_title") ?? other(look(name)?.name, "a look", "apply_look") ?? found(effect(name, others) ?? known(head, others))
+        meant?.sure = false
         return meant
     }
 
-    /// The same as a sentence, or nothing: " “Rise” is a motion: use apply_motion." With the clip it was meant for, the whole command for a picture
-    /// that goes on top of it.
-    static func elsewhere(_ name: String, except command: String, over k: Clip? = nil) -> String {
-        guard let p = place(name, except: command) else { return "" }
-        guard p.command == "add_generator", let k else { return " " + p.hint }
-        return " “\(p.name)” is \(p.what). Over \(k.id): \(Show.call("add_generator", ["generator": .string(known(p.name, [.generator])?.id ?? p.name), "at": .number(k.start), "duration": .number(k.duration)]))."
-    }
+    /// The same as a sentence, or nothing: " “Rise” is a motion: use apply_motion."
+    static func elsewhere(_ name: String, except command: String) -> String { place(name, except: command).map { " " + $0.hint } ?? "" }
 
     /// The entry that is usually meant by a word.
     static func effect(_ word: String, _ kinds: Set<EffectDef.Kind>?) -> EffectDef? { entry(word, kinds)?.def }
 
-    private static func entry(_ word: String, _ kinds: Set<EffectDef.Kind>?) -> (def: EffectDef, about: Substring?)? {
+    /// With what its line says after the id: ".temperature=30" or " Cathedral".
+    private static func entry(_ word: String, _ kinds: Set<EffectDef.Kind>?) -> (def: EffectDef, more: Substring)? {
         for kind in [EffectDef.Kind.filter, .audio, .transition, .generator] where kinds?.contains(kind) ?? true {
-            for w in forms(word) { if let p = tables[kind]?[w]?.split(separator: ".", maxSplits: 1), let d = EffectRegistry.shared[String(p[0])] { return (d, p.count > 1 ? p[1] : nil) } }
+            for w in forms(word) { if let l = tables[kind]?[w], case let id = l.prefix(while: { $0 != "." && $0 != " " }), let d = EffectRegistry.shared[String(id)] { return (d, l.dropFirst(id.count)) } }
         }
         return nil
     }
 
     /// The setting an effect was named by ("contrast", "warm"), with what it has to be for that.
     static func about(_ name: String, _ d: EffectDef) -> (setting: String, value: String?)? {
-        guard let e = entry(name, [d.kind]), e.def.id == d.id, let p = e.about?.split(separator: "=").map(String.init), let s = p.first else { return nil }
+        guard let e = entry(name, [d.kind]), e.def.id == d.id, e.more.hasPrefix("."), case let p = e.more.dropFirst().split(separator: "=").map(String.init), let s = p.first else { return nil }
         return (s, p.count > 1 ? p[1] : nil)
+    }
+
+    /// What a word means to the ear: a sound effect, and the preset of it that goes by that name, like “Chipmunk” or “Next Room”.
+    static func sound(_ name: String) -> (def: EffectDef, preset: EffectPreset?)? {
+        find(name, kinds: [.audio]).map { d in (d, more(name, d)["preset"]?.text.flatMap { n in d.presets.first { $0.name == n } }) }
     }
 
     /// The word as it is, and without what goes without saying ("VHS effect", "whip transition", "dust and scratches") or a small ending ("glitchy", "sparkles").
@@ -438,7 +469,9 @@ enum Words {
         for w in [k, k.hasSuffix("look") ? String(k.dropLast(4)) : k] {
             if let l = all.first(where: { Easing.key($0.name) == w || Easing.key($0.id) == w }) ?? looksByWord[w].flatMap({ n in all.first { $0.name == n } }) { return l }
         }
-        return nil
+        // "dark and moody", "warm vintage": the first word that says something.
+        let parts = Op.words(word)
+        return parts.count > 1 && parts.count < 5 ? parts.lazy.compactMap { looksByWord[$0] }.first.flatMap { n in all.first { $0.name == n } } : nil
     }
 
     private static let titlesByWord = read(titles), stacksByWord = read(stacks)
@@ -458,96 +491,6 @@ enum Words {
     static func stack(_ word: String) -> EffectStack? {
         pick(word, PresetRegistry.shared.stacks, stacksByWord, \.id, \.name, \.tags, ["stack", "look", "style", "effect", "effects", "preset", "vibe"]) ?? PresetRegistry.shared.stack(word)
     }
-
-    // MARK: Movements
-
-    private static let motions = """
-        Fade In: in, intro, fade on, soft in
-        Fade Out: out, outro, fade away, vanish
-        Rise: rise in, reveal
-        Drop: fall in
-        Slide from Left: slide, slide in, swipe, swipe in, glide in, move in
-        Slide to Left: slide out, swipe out, glide out, move out
-        Whip In: whoosh, swoosh, swish, light speed in
-        Whip Out: whoosh out, swoosh out, light speed out
-        Soft Pop: scale, scale in, scale up, grow, grow in, back in
-        Soft Shrink: scale out, scale down, back out, shrink out
-        Pop: bounce in, pop up, spring up
-        Pop Out: bounce out
-        Elastic: spring in, springy
-        Zoom Out: stomp, slam, slam in
-        Spin In: rotate in, roll in, twirl in
-        Spin Out: rotate out, roll out, twirl out
-        Spin 360: rotate 360, full spin, full turn
-        Flip In: flip in x, flip in y, card flip
-        Flip Out: flip out x, flip out y
-        Unfold: open up
-        Blur In: focus in, come into focus
-        Blur Out: focus out, defocus
-        Typewriter: type, type on, type in, letter by letter
-        Delete Text: type off, backspace
-        Words Pop: word by word, karaoke
-        Draw On: write on, draw, draw in
-        Draw Off: draw out
-        Shake: shake x, shake y, jitter, vibrate, vibration, rattle, tremble
-        Wiggle: head shake, shake head
-        Rubber Band: jello, jelly
-        Pulse: glow pulse, throb, pulsate
-        Punch Zoom: punch in, zoom punch, kick, impact
-        Jump: hop
-        Look Here: attention, attention seeker
-        Slow Push In: push, slow zoom, slow zoom in, zoom in slowly, slowly zoom in, camera zoom, camera zoom in, dolly in, camera push in
-        Slow Pull Out: slow zoom out, zoom out slowly, slowly zoom out, camera zoom out, dolly out, pull back, camera pull out
-        Pan Right: pan, camera pan
-        Handheld: shaky cam, shaky camera
-        Drift: drifting, slow drift
-        Float: floating, levitate, hovering, bobbing
-        Sway: swaying, pendulum
-        Breathe: breathing
-        Spin: spinning, rotating, keep spinning, spin forever
-        Beat Pulse: beat, pulse to the beat, bounce to the beat, audio pulse
-        Blink: blinking
-        Marquee: crawl, news ticker
-        """
-    private static let motionsByWord = read(motions)
-
-    /// The movement that is usually meant by a word.
-    static func motion(_ word: String) -> String? {
-        let k = Easing.key(word)
-        return ([k] + ["animation", "effect", "motion"].filter { k.hasSuffix($0) && k.count > $0.count }.map { String(k.dropLast($0.count)) }).compactMap { motionsByWord[$0] }.first
-    }
-
-    /// "slideInLeft", "fly out to the top", "fade in up": what comes from somewhere or goes somewhere, in the words of other tools.
-    static func travel(_ name: String) -> String? {
-        let (rest, found) = Way.take(Way.words(name)), quiet: Set<String> = ["the", "text", "title", "clip", "camera", "animation", "motion", "effect", "smooth", "smoothly", "slow", "slowly", "fast", "quick", "quickly", "gently", "big", "speed"]
-        let verbs = rest.filter { !quiet.contains($0) }
-        guard let way = found, let v = way.going, verbs.count < 2, v.x == 0 || v.y == 0 else { return nil }
-        let out = way.opens == false, from = v.x < 0 ? "Right" : v.x > 0 ? "Left" : v.y < 0 ? "Bottom" : "Top", to = v.x < 0 ? "Left" : v.x > 0 ? "Right" : v.y < 0 ? "Top" : "Bottom"
-        let verb = verbs.first ?? "slide"
-        if v.x == 0, ["fade", "rise", "float", "drop", "fall", "appear"].contains(verb) { return v.y < 0 ? (out ? "Rise Out" : "Rise") : out ? "Drop Out" : "Drop" }
-        if verb == "bounce", v.y > 0, !out { return "Bounce Drop" }
-        switch verb {
-        case "pan": return "Pan \(v.y < 0 ? "Up" : v.y > 0 ? "Down" : to)"
-        case "zoom": return way.opens == nil ? nil : out ? "Zoom Away" : "Zoom In"
-        case "spin", "rotate", "roll", "twirl": return way.opens == nil ? nil : out ? "Spin Out" : "Spin In"
-        case "flip": return way.opens == nil ? nil : out ? "Flip Out" : "Flip In"
-        case "slide", "fly", "move", "swipe", "sweep", "glide", "push", "come", "go", "shift", "whip", "light", "fade", "bounce", "back":
-            if way.opens == nil, way.lead == nil { return way.goes && v.x == 0 ? (v.y < 0 ? "Rise" : "Drop") : nil }
-            return out || (way.opens == nil && way.lead == .to) ? "Slide to \(to)" : "Slide from \(from)"
-        default: return nil
-        }
-    }
-
-    /// "slide left" can be coming in or going out: which movements it could be.
-    static func unclear(_ name: String) -> (from: String, to: String)? {
-        let (rest, way) = Way.take(Way.words(name))
-        guard let w = way, let v = w.side, w.lead == nil, w.opens == nil, travel(name) == nil, rest.count < 2, rest.first.map({ ["slide", "fly", "move", "swipe", "sweep", "glide", "push", "whip", "bounce", "fade"].contains($0) }) ?? true, v.x == 0 || v.y == 0 else { return nil }
-        let side = v.x < 0 ? "Left" : v.x > 0 ? "Right" : v.y < 0 ? "Top" : "Bottom"
-        return ("Slide from \(side)", "Slide to \(side)")
-    }
-
-    /// What these words lead to, for a test that all of it exists.
-    static var allMotions: [(word: String, name: String)] { motionsByWord.map { ($0.key, $0.value) } }
 
     // MARK: Curves
 
@@ -606,6 +549,8 @@ enum Words {
         return nil
     }
 
+    /// The presets of sound effects, too.
+    static var allPresets: [(word: String, name: String)] { (tables[.audio] ?? [:]).compactMap { w, l in l.firstIndex(of: " ").map { (w, String(l[l.index(after: $0)...])) } } }
     /// The same for the other words.
     static var allLooks: [(word: String, name: String)] { looksByWord.map { ($0.key, $0.value) } }
     static var allTitles: [(word: String, name: String)] { titlesByWord.map { ($0.key, $0.value) } }
@@ -635,5 +580,5 @@ enum Words {
     }
 
     /// Every entry these words lead to, for a test that they all exist.
-    static var all: [(word: String, id: String, kind: EffectDef.Kind)] { tables.flatMap { t in t.value.map { ($0.key, String($0.value.prefix { $0 != "." }), t.key) } } }
+    static var all: [(word: String, id: String, kind: EffectDef.Kind)] { tables.flatMap { t in t.value.map { ($0.key, String($0.value.prefix { $0 != "." && $0 != " " }), t.key) } } }
 }

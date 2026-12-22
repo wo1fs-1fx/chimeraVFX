@@ -8,7 +8,7 @@ import VFXRender
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var model: AppModel!
     private var window: MainWindow!
-    private var keys: Any?
+    private var ends: DispatchSourceSignal?
     private var effects: AnyCancellable?
 
     func applicationWillFinishLaunching(_ n: Notification) {
@@ -26,6 +26,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         window = MainWindow(model)
+        // Scripts and agents end programs with kill: what was done in the last second is saved then, too.
+        signal(SIGTERM, SIG_IGN)
+        ends = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        ends?.setEventHandler { [weak self] in MainActor.assumeIsolated {
+            guard let self else { return }
+            self.model.saveNow(); self.model.finish(); self.model.agents.stop()
+            Exporter.clearAway()
+            exit(0)
+        } }
+        ends?.resume()
         #if DEBUG
         if let i = CommandLine.arguments.firstIndex(of: "--drive"), i + 1 < CommandLine.arguments.count {
             Driver.start(CommandLine.arguments[i + 1], model, window)

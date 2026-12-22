@@ -48,7 +48,9 @@ enum Transitions {
     }
 
     static func add(_ call: Call) throws -> CommandResult {
-        let name = try call.text("transition"), d = try call.detoured("transition") { try def(name, note: call.warn) }
+        let name = try call.text("transition")
+        if ["none", "no", "off", "nothing", "notransition", "cut", "hardcut", "plaincut", "straightcut", "simplecut", "jumpcut", "smashcut", "matchcut"].contains(Easing.key(name ?? "")), let x = call.handed(to: "remove_transition", without: "transition", call.has("clip") || call.has("at") ? [:] : ["clip": "all"], "A plain cut is one without a transition, so remove_transition was used.") { throw x }
+        let d = try call.detoured("transition") { try def(name, note: call.warn) }
         let curve = try call.text("ease").map { try Motion.curve($0, note: call.warn) }, align = try call.choice("align", ["center", "start", "end"], also: ["middle": "center"])
         // A curve that has no name in the project is kept in numbers.
         let ease = curve.map { c in if c.id == "custom", case .bezier(let b) = c.shape { return "\(b.x1.tidy), \(b.y1.tidy), \(b.x2.tidy), \(b.y2.tidy)" } else { return c.id } } ?? d.curve

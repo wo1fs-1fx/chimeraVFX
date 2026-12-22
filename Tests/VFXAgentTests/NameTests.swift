@@ -19,14 +19,14 @@ import VFXRender
             if let v = a.value { #expect(s?.coerce(.text(v)) != nil, "“\(w)” sets \(id).\(a.setting) to \(v)") }
         }
         #expect(about > 20)
-        #expect(Words.allMotions.count > 100)
-        for (w, n) in Words.allMotions { #expect(PresetRegistry.shared.motions.contains { $0.name == n }, "“\(w)” leads to the motion “\(n)”") }
+        #expect(MotionWords.all.count > 100)
+        for (w, n) in MotionWords.all { #expect(PresetRegistry.shared.motions.contains { $0.name == n }, "“\(w)” leads to the motion “\(n)”") }
     }
 
     /// An effect has to be found by its own name, whatever words others have.
     @Test func everythingIsFoundByItsOwnName() {
         _ = CommandEngine.library
-        for d in EffectRegistry.shared.all where d.id != "chimeraFX" {
+        for d in EffectRegistry.shared.all where d.id != "chimeraFX" && !CustomEffects.isMine(d.id) {
             for n in [d.id, d.name, d.name.lowercased()] {
                 let got = try? Effects.def(n, [d.kind], "effect")
                 #expect(got.map { $0.id == d.id || Easing.key($0.name) == Easing.key(d.name) } ?? false, "“\(n)” leads to \(got?.id ?? "nothing")")
@@ -111,8 +111,10 @@ import VFXRender
         b.ok(["op": "add_transition", "clip": "c2", "transition": "fade to white"])
         #expect(b.k("c2").transitionIn?.params["color"]?.value == .color(RGBA(1, 1, 1, 1)))
         // A cut is what there is without one.
-        for n in ["cut", "jump cut", "none"] { b.no(["op": "add_transition", "clip": "c3", "transition": .string(n)], "plain cut needs none") }
-        #expect(b.k("c3").transitionIn == nil)
+        for n in ["cut", "jump cut", "none"] {
+            b.ok(["op": "add_transition", "clip": "c3", "transition": "wipe"])
+            #expect(b.ok(["op": "add_transition", "clip": "c3", "transition": .string(n)]).warnings.contains { $0.contains("remove_transition was used") } && b.k("c3").transitionIn == nil, "\(n)")
+        }
         b.no(["op": "add_transition", "clip": "c3", "transition": "gaussian blurrr"], "no transition")
     }
 
@@ -127,11 +129,18 @@ import VFXRender
             let r = b.ok(["op": "apply_motion", "clip": "c6", "motion": .string(n)])
             #expect(r.message.contains(m), "“\(n)”: \(r.message)")
         }
-        // Coming or going? Both are named, and nothing is guessed.
-        b.no(["op": "apply_motion", "clip": "c6", "motion": "slide left"], "Slide from Left", "Slide to Left")
-        // What isn't a movement says where it is.
-        b.no(["op": "apply_motion", "clip": "c6", "motion": "camera shake"], "add_effect")
-        b.no(["op": "apply_motion", "clip": "c6", "motion": "whip pan"], "add_transition")
+        // Words that only say how, and other endings.
+        for (n, m) in [("gentle float", "Float"), ("handheld camera", "Handheld"), ("slides in from below", "Slide from Bottom"), ("flies in from the left", "Slide from Left"), ("fading out", "Fade Out"), ("slide up", "Slide from Bottom"), ("flip", "Flip In")] {
+            #expect(try Motion.preset(n).name == m, "\(n)")
+        }
+        // Coming or going? The likelier one, and the other is named.
+        #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": "slide left"]).warnings.contains { $0.contains("“Slide from Left”") && $0.contains("“Slide to Left”") })
+        // What isn't a movement is done by the command it belongs to.
+        b.ok(["op": "apply_motion", "clip": "c6", "motion": "camera shake"])
+        b.ok(["op": "apply_motion", "clip": "c6", "motion": "whip pan right"])
+        #expect(b.k("c6").effects.map(\.type) == ["shake"] && b.k("c6").transitionIn?.type == "whipPan" && b.k("c6").transitionIn?.params["angle"]?.value.number == 0)
+        // Of these alone nobody can tell.
+        for n in ["text", "smooth", "animation"] { b.no(["op": "apply_motion", "clip": "c6", "motion": .string(n)], "Slide from Left", "Slow Push In") }
     }
 
     @Test func easesByOtherNames() throws {
@@ -155,20 +164,22 @@ import VFXRender
         #expect(Words.curve("cubic-bezier(.17,.67,.83,.67)") != nil && Words.curve("sideways") == nil)
     }
 
-    /// Rain is no effect on a clip but a picture of its own. The command to send instead is in the answer, and it works.
-    @Test func picturesOfTheirOwnComeWithTheCommand() throws {
+    /// Rain is no effect on a clip but a picture of its own: it goes over the clip, or into one that has nothing but a color.
+    @Test func whatIsNoEffectIsDoneAnotherWay() throws {
         let b = try Bench.colors()
         for (n, id) in [("rain", "rain"), ("snowfall", "snow"), ("fire", "fire"), ("stars", "starfield"), ("matrix", "codeRain"), ("confetti", "confetti")] {
-            let r = b.no(["op": "add_effect", "clip": "c2", "effect": .string(n)], "add_generator")
-            guard let a = r.message.firstIndex(of: "{"), let z = r.message.lastIndex(of: "}"), var j = try JSON.parse(String(r.message[a...z])).object else { Issue.record("no command in \(r.message)"); continue }
-            j["op"] = "add_generator"
-            let k = b.k(b.ok(.object(j)).clip)
-            #expect(k.effects.first?.type == id && k.start == 2 && k.duration == 2 && k.lane > 0, "\(n): \(k.start), \(k.duration)")
+            let k = b.k(b.ok(["op": "add_effect", "clip": "c6", "effect": .string(n)]).clip), under = b.k("c6")
+            #expect(k.id != "c6" && k.effects.first?.type == id && k.start == under.start && k.duration == under.duration && k.lane > under.lane, "\(n): \(k.start), \(k.duration)")
+            b.ok(["op": "add_effect", "clip": "c2", "effect": .string(n)])
+            #expect(b.k("c2").effects.last?.type == id)
         }
-        for (n, words) in [("wiggle", "apply_motion"), ("slide in left", "apply_motion"), ("whip pan left", "add_transition"), ("lower third", "add_title"), ("subtitles", "add_captions"), ("crop", "cropLeft"), ("speed", "speed"), ("autotune", "list_effects")] {
-            b.no(["op": "add_effect", "clip": "c2", "effect": .string(n)], words)
-        }
-        #expect(b.k("c2").effects.isEmpty)
+        func told(_ n: String, _ command: String) { #expect(b.ok(["op": "add_effect", "clip": "c6", "effect": .string(n)]).warnings.contains { $0.contains("\(command) was used") }, "\(n)") }
+        told("wiggle", "apply_motion"); told("slide in left", "apply_motion"); told("whip pan right", "add_transition"); told("neon alley", "apply_look"); told("dark and moody", "apply_look")
+        #expect(b.k("c6").transitionIn?.params["angle"]?.value.number == 0)
+        // Where something is missing for that, or nothing fits, the answer says how to go on.
+        let n = b.k("c6").effects.count
+        for (w, words) in [("lower third", "add_title"), ("subtitles", "add_captions"), ("crop", "cropLeft"), ("speed", "speed"), ("quarterly report", "list_effects")] { b.no(["op": "add_effect", "clip": "c6", "effect": .string(w)], words) }
+        #expect(b.k("c6").effects.count == n)
     }
 
     /// Names with a color, a preset or a style in them.
@@ -322,8 +333,10 @@ import VFXRender
         #expect(b.k("c2").effects.last?.type == "motionEcho" && b.k(m).effects.isEmpty)
         b.ok(["op": "add_effect", "clip": .string(m), "effect": "echo"])
         #expect(b.k(m).effects.map(\.type) == ["echo"])
-        // By its own name nothing else is meant, even where it can't be.
-        b.no(["op": "add_effect", "clip": .string(m), "effect": "vhs"], "changes pictures")
+        // On sound alone the word is a sound, here a preset of one; what sounds have nothing like is refused.
+        b.ok(["op": "add_effect", "clip": .string(m), "effect": "vhs"])
+        #expect(b.k(m).effects.map(\.type) == ["echo", "tapeWobble"])
+        b.no(["op": "add_effect", "clip": .string(m), "effect": "gaussian blur"], "changes pictures")
     }
 
     // MARK: Effects that wait or change nothing
