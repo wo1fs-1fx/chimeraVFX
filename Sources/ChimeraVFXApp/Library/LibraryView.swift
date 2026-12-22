@@ -60,9 +60,9 @@ struct LibraryRoot: View {
                 LibraryTabs(state: state, named: g.size.width >= 312)
                 HStack(spacing: 3) { QueryField(state: state).padding(.trailing, 2); LibraryTools(state: state) }.padding(.leading, 10).padding(.trailing, 7).padding(.bottom, 8)
                 if tab != .looks || !state.shelves.isEmpty || state.searching { LibraryChips(state: state, most: max(121, g.size.height * 0.34)) }
+                if tab == .looks, !state.searching { LookMaker(state: state) }
                 Line()
                 if model.importing > 0 { ImportNote(count: model.importing) }
-                if tab == .looks, !state.searching { LookMaker(state: state) }
                 if bare { DropNote(state: state) }
                 ZStack {
                     CardGridHost(state: state)
@@ -149,7 +149,7 @@ private struct LookMaker: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { over = $0 }.help("Grade the picture at the playhead. The look is kept here and put on the clip.")
-        .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 4)
+        .padding(.horizontal, 10).padding(.top, 1).padding(.bottom, 9)
     }
 
     /// The long words where there is room for them.
