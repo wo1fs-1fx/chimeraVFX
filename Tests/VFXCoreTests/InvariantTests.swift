@@ -341,6 +341,8 @@ struct Dice {
         let row = Timeline.Row(a.clips), after = Timeline.Groups(b.clips)
         for k in a.clips where k.lane != 0 && !e.ids.contains(k.id) && row.head(k).id == k.id {
             guard let m = row.owner(k), let n = b.clip(m.id), n.lane == 0, let x = b.clip(k.id), !(e.changes && e.ids.contains(m.id)) else { continue }
+            // (What was between the two is gone.)
+            if row.groups.line(k).contains(where: { b.clip($0.id) == nil }) { continue }
             if !row.hangs(k, on: m), row.head(k).start < a.frame / 2 || e.ids.contains(m.id) && e.what.hasPrefix("move") { if x.start != k.start, !(e.takes && x.duration < k.duration) { out.append("\(k.id) belongs to nothing but went from \(k.start) to \(x.start)") }; continue }
             // (Cut off: it waits at the start. Or something was laid over its own start.)
             if abs(x.start - n.start) < 1e-6 || x.start == 0 || e.takes && x.duration < k.duration { continue }
