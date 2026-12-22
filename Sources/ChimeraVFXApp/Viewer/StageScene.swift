@@ -168,6 +168,13 @@ extension Rig {
         return n
     }
 
+    /// Where the clip is at the keyframes next to a time, two on each side.
+    func stops(around t: Double, but list: Set<Int> = []) -> [Vec2] {
+        guard let keys = clip.props["position"]?.keys, !keys.isEmpty else { return [] }
+        let free = keys.indices.filter { !list.contains($0) && abs(keys[$0].t - t) > 1e-3 }, after = free.firstIndex { keys[$0].t > t } ?? free.count
+        return free[max(0, after - 2)..<min(free.count, after + 2)].compactMap { ground.seen(keys[$0].v.point) }
+    }
+
     /// Dragging the handles changes the shape's own size instead of its scale, unless the scale is what is animated.
     var resizes: Bool { clip.kind == .shape && !(clip.props["scale"]?.isAnimated ?? false) && !(clip.props["anchor"]?.isAnimated ?? false) }
 }
