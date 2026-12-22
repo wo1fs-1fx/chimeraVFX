@@ -149,7 +149,7 @@ final class AppModel {
 
     // MARK: Changing things
 
-    struct Step { let name: String; let who: String?; let before: Project; let selection: Set<ID>; let lead: ID?; let trail: [ID]; let playhead: Double }
+    struct Step { let name: String; let who: String?; let before: Project; let selection: Set<ID>; let lead: ID?; let keys: Set<KeyRef>; let trail: [ID]; let playhead: Double }
     private(set) var done: [Step] = []
     private(set) var undone: [Step] = []
     /// A drag or slider move in progress: its many small changes become one undo step.
@@ -165,7 +165,7 @@ final class AppModel {
         let r = try change(&p)
         guard p != before else { return r }
         if g == nil || g != gesture {
-            done.append(Step(name: name, who: who, before: before, selection: selection, lead: lead, trail: trail, playhead: player.time))
+            done.append(Step(name: name, who: who, before: before, selection: selection, lead: lead, keys: keys, trail: trail, playhead: player.time))
             if done.count > 300 { done.removeFirst(done.count - 300) }
             gesture = g
             base = g == nil ? nil : before
@@ -222,11 +222,12 @@ final class AppModel {
     private func step(from: ReferenceWritableKeyPath<AppModel, [Step]>, to: ReferenceWritableKeyPath<AppModel, [Step]>, _ word: String) {
         endGesture()
         guard let now = project, let s = self[keyPath: from].popLast() else { return }
-        self[keyPath: to].append(Step(name: s.name, who: s.who, before: now, selection: selection, lead: lead, trail: trail, playhead: player.time))
+        self[keyPath: to].append(Step(name: s.name, who: s.who, before: now, selection: selection, lead: lead, keys: keys, trail: trail, playhead: player.time))
         trail = s.trail
         take(s.before)
         selection = s.selection
         lead = s.lead
+        keys = s.keys
         prune()
         say(s.who.map { "\(word) \(s.name) by \($0)" } ?? "\(word) \(s.name)")
     }
@@ -251,7 +252,7 @@ final class AppModel {
     func received(from who: String, _ name: String, _ p: Project) {
         guard let before = project, before.id == p.id, p != before else { return }
         endGesture()
-        done.append(Step(name: name, who: who, before: before, selection: selection, lead: lead, trail: trail, playhead: player.time))
+        done.append(Step(name: name, who: who, before: before, selection: selection, lead: lead, keys: keys, trail: trail, playhead: player.time))
         undone = []
         let old = Dictionary(before.comps.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let changed = p.comps.flatMap(\.clips).filter { old[$0.id] != $0 }.map(\.id)
