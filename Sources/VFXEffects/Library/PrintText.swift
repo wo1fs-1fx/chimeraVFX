@@ -40,7 +40,8 @@ extension PrintEffects {
         presets: [
             EffectPreset("Green Terminal", ["colors": "one", "behind": 0, "paper": "#03100A", "size": 16]),
             EffectPreset("Typewriter", ["colors": "one", "ink": "#23201D", "paper": "#F1EADB", "behind": 0, "size": 14]),
-            EffectPreset("Falling Code", ["set": "kana", "colors": "two", "ink": "#C8FFD8", "low": "#16B058", "paper": "#010503", "behind": 0, "size": 22, "rain": 80, "change": 5]),
+            EffectPreset("Falling Code", ["set": "kana", "colors": "two", "ink": "#C8FFD8", "low": "#22D873", "paper": "#010503", "behind": 0,
+                                          "size": 22, "contrast": 90, "rain": 65, "change": 5]),
             EffectPreset("Love Letter", ["set": "own", "own": "with all my love ", "size": 20, "paper": "#1A0710", "contrast": 60]),
             EffectPreset("Text Mode", ["set": "blocks", "size": 16, "behind": 45]),
             EffectPreset("Hearts and Stars", ["set": "symbols", "size": 22, "paper": "#20123A", "behind": 25]),
