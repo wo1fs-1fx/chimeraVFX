@@ -165,8 +165,12 @@ final class AppModel {
         let store = store
         let job = DispatchWorkItem {
             do { try store.save(p) } catch {
-                let m = error.localizedDescription
-                DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.unsaved = true; self?.say("Not saved: \(m)", bad: true) } }
+                // Somebody else saved it since it was read here: both versions stay, theirs on screen and this one an undo away.
+                let theirs = error is ProjectChanged ? try? store.load(p.id) : nil, m = error.localizedDescription
+                DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                    self?.unsaved = true
+                    if let theirs { self?.takeOver(theirs) } else { self?.say("Not saved: \(m)", bad: true) }
+                } }
             }
         }
         disk.async(execute: job)

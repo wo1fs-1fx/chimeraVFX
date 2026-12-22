@@ -139,18 +139,18 @@ extension AppModel {
 
     /// A new text, shape or helper clip, ready to be placed.
     func element(_ kind: String) -> Clip {
-        let u = comp.unit
+        let u = comp.unit, length = Saved.number("titleLength", 4)
         switch kind {
         case "text":
-            var k = Clip(id: "1", kind: .text, name: "Text", lane: 1, duration: 4)
+            var k = Clip(id: "1", kind: .text, name: "Text", lane: 1, duration: length)
             k.props = ["text": Prop(.text("Your Text")), "size": Prop(.number((110 * u).rounded()))]
             return k
-        case "solid": return Clip(id: "1", kind: .solid, name: "Solid", lane: 1, duration: 4)
-        case "adjustment": return Clip(id: "1", kind: .adjustment, name: "Adjustment", lane: 1, duration: 4)
-        case "null": return Clip(id: "1", kind: .null, name: "Null", lane: 1, duration: 4)
+        case "solid": return Clip(id: "1", kind: .solid, name: "Solid", lane: 1, duration: length)
+        case "adjustment": return Clip(id: "1", kind: .adjustment, name: "Adjustment", lane: 1, duration: length)
+        case "null": return Clip(id: "1", kind: .null, name: "Null", lane: 1, duration: length)
         default:
             let o = ClipProps.shapes.first { $0.id == kind } ?? ClipProps.shapes[0]
-            var k = Clip(id: "1", kind: .shape, name: o.name, lane: 1, duration: 4)
+            var k = Clip(id: "1", kind: .shape, name: o.name, lane: 1, duration: length)
             let flat = o.id == "line" || o.id == "arrow"
             k.props = ["shape": Prop(.text(o.id)), "shapeSize": Prop(.point(flat ? Vec2(600 * u, 120 * u) : Vec2(400 * u, 400 * u)))]
             if flat { k.props["strokeWidth"] = Prop(.number(16 * u)); k.props["stroke"] = Prop(.color(RGBA(hex: 0xB48EF7))) }
@@ -161,7 +161,7 @@ extension AppModel {
     /// A clip that plays a media item from its start.
     func clip(for m: MediaItem) -> Clip {
         let kind: ClipKind = m.kind == .video ? .video : (m.kind == .image ? .image : .audio)
-        var k = Clip(id: "1", kind: kind, name: m.name, lane: kind == .audio ? -1 : 1, duration: m.duration > 0 ? m.duration : 4)
+        var k = Clip(id: "1", kind: kind, name: m.name, lane: kind == .audio ? -1 : 1, duration: m.duration > 0 ? m.duration : Saved.number("pictureLength", 4))
         k.media = m.id
         return k
     }
