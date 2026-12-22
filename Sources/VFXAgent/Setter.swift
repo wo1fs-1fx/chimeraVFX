@@ -302,7 +302,7 @@ struct Setter {
     static func move(_ k: Clip, to t: Double, lane: Int?, _ call: Call, _ comp: ID, in p: inout Project) -> String? {
         guard let c = p.comp(comp) else { return nil }
         let at = max(0, t)
-        Edits.move([k.id], by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp, in: &p)
+        Timeline.move([k.id], by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp: comp, in: &p)
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
         if let lane, n.lane != lane { call.warn("Lane \(lane) has no room there, so \(k.id) went to lane \(n.lane).") }
         if c.magnetic, n.lane == 0, abs(n.start - at) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(n.start)), not \(Show.time(at)). Clips on other lanes can be anywhere.") }

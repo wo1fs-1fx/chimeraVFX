@@ -38,16 +38,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
+    /// The person knows that an export stops.
+    private var leaves = false
+
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         model.player.pause()
-        model.saveNow()
+        guard model.saveNow() else {
+            window?.window.makeKeyAndOrderFront(nil)
+            model.askAboutSaving { NSApp.terminate(nil) }
+            return .terminateCancel
+        }
+        if !leaves, let e = model.exports.running {
+            model.panels.showExport = false
+            ask("Quit while “\(e.name)” is being exported?", "The export stops, and the unfinished file is deleted.")
+            return .terminateCancel
+        }
         model.agents.stop()
         return .terminateNow
     }
 
+    private func ask(_ title: String, _ text: String) {
+        model.panels.question = Question(title: title, text: text, button: "Quit Anyway", danger: true) { [weak self] in self?.leave() }
+    }
+
+    /// Gives the export a moment to tidy up behind itself.
+    private func leave(_ tries: Int = 20) {
+        leaves = true
+        model.exports.stopAll()
+        if model.exports.running == nil || tries == 0 { NSApp.terminate(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.leave(tries - 1) } }
+    }
+
     /// Files dropped on the app's icon, or opened with it.
     func application(_ app: NSApplication, open urls: [URL]) {
-        if model.project == nil { model.create(urls[0].deletingPathExtension().lastPathComponent, width: 1920, height: 1080, fps: 30) }
-        model.place(files: urls, at: .playhead)
+        if model.project == nil { model.start.start(from: urls) } else { model.place(files: urls, at: .playhead) }
     }
 }

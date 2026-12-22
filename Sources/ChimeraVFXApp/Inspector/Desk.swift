@@ -291,14 +291,16 @@ extension Desk {
         return false
     }
 
-    /// True while a setting's condition holds: the choice or switch it belongs to has one of the right values.
+    /// True while a setting's condition holds: the choice, switch or slider it belongs to has a right value. (A moving slider counts all the
+    /// time, or rows would come and go during playback.)
     func holds(_ c: ParamSpec.Condition?, _ owner: PropRef.Owner, _ k: Clip) -> Bool {
         guard let c else { return true }
         let r = PropRef(k.id, c.param, owner)
         guard let s = k.spec(r) else { return true }
         var v = s.def
         if let p = k.stored(r) { v = p.isAnimated ? model.evaluator.value(p, s, clip: k, at: model.localTime(k), key: k.key(r)) : p.value }
-        return c.values.contains(v.text)
+        if c.over != nil, k.stored(r)?.isAnimated == true { return true }
+        return c.holds(v)
     }
 }
 

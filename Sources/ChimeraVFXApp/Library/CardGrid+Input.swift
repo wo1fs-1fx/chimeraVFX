@@ -64,7 +64,7 @@ extension CardSheet {
         case 53:
             // One thing at a time: what plays here, what is selected here, and only then what is selected on the timeline.
             if files.playing { files.stop() } else if !state.picked.isEmpty { rest(); state.pick([]) } else { window?.makeFirstResponder(nil); return false }
-        case 51, 117: if state.lead?.isFile ?? false { state.model.removeMedia(Set(state.pickedFiles)); return true } else { return false }
+        case 51, 117: if state.lead?.isFile ?? false { state.model.remove(files: Set(state.pickedFiles)); return true } else { return false }
         default:
             guard state.lead?.isFile ?? false else { return false }
             switch e.charactersIgnoringModifiers?.lowercased() {
@@ -202,7 +202,7 @@ extension CardSheet {
             out += [.separator(), ActionItem("Copy for Agents") { state.copyForAgents(c.item) }]
         }
         out.append(.separator())
-        out.append(ActionItem(ids.count > 1 ? "Remove \(ids.count) Files" : "Remove from Project", "\u{8}", []) { m.removeMedia(Set(ids)) })
+        out.append(ActionItem(ids.count > 1 ? "Remove \(ids.count) Files" : "Remove from Project", "\u{8}", []) { m.remove(files: Set(ids)) })
         return out
     }
 
@@ -212,8 +212,8 @@ extension CardSheet {
         guard let s = slot(c.id), let f = face(c.id) else { return }
         reveal(c.id)
         field?.finish(false)
-        let r = f.nameFrame.offsetBy(dx: s.frame.minX, dy: s.frame.minY).insetBy(dx: -3, dy: -3)
-        let n = RenameField(c.name, r) { [weak self] text in
+        let r = f.nameFrame.offsetBy(dx: s.frame.minX, dy: s.frame.minY).insetBy(dx: -4, dy: -2)
+        let n = RenameField(c.name, r, size: f.shape == .rows ? 12 : 11) { [weak self] text in
             self?.field = nil
             if let text { self?.state.rename(c, text) }
             if let self { self.window?.makeFirstResponder(self) }
@@ -222,6 +222,7 @@ extension CardSheet {
         field = n
         window?.makeFirstResponder(n)
         n.currentEditor()?.selectAll(nil)
+        DispatchQueue.main.async { (n.currentEditor() as? NSTextView)?.inOurColors() }
     }
 }
 
@@ -236,11 +237,24 @@ extension CardSheet: NSDraggingSource {
 final class RenameField: NSTextField, NSTextFieldDelegate {
     private var done: ((String?) -> Void)?
 
-    init(_ text: String, _ r: NSRect, _ done: @escaping (String?) -> Void) {
+    /// Puts what is typed where the name stood.
+    private final class Middle: NSTextFieldCell {
+        private func inner(_ r: NSRect) -> NSRect {
+            let h = cellSize(forBounds: r).height
+            return NSRect(x: r.minX + 2, y: r.minY + ((r.height - h) / 2).rounded(), width: r.width - 4, height: h)
+        }
+        override func drawingRect(forBounds r: NSRect) -> NSRect { super.drawingRect(forBounds: inner(r)) }
+        override func edit(withFrame r: NSRect, in v: NSView, editor t: NSText, delegate d: Any?, event e: NSEvent?) { super.edit(withFrame: inner(r), in: v, editor: t, delegate: d, event: e) }
+        override func select(withFrame r: NSRect, in v: NSView, editor t: NSText, delegate d: Any?, start: Int, length: Int) { super.select(withFrame: inner(r), in: v, editor: t, delegate: d, start: start, length: length) }
+    }
+
+    init(_ text: String, _ r: NSRect, size: CGFloat, _ done: @escaping (String?) -> Void) {
         self.done = done
         super.init(frame: r)
-        stringValue = text
-        font = Theme.font(11, 520)
+        cell = Middle(textCell: text)
+        isEditable = true
+        isSelectable = true
+        font = Theme.font(size, 520)
         textColor = Theme.text
         isBordered = false
         drawsBackground = false

@@ -76,7 +76,7 @@ private struct QueryInput: NSViewRepresentable {
         var noticed: () -> Void = {}
         override func becomeFirstResponder() -> Bool {
             guard super.becomeFirstResponder() else { return false }
-            (currentEditor() as? NSTextView)?.insertionPointColor = Theme.accent
+            (currentEditor() as? NSTextView)?.inOurColors()
             noticed()
             return true
         }
@@ -92,6 +92,8 @@ private struct QueryInput: NSViewRepresentable {
         func controlTextDidChange(_ n: Notification) { if let f = n.object as? NSTextField { state.query = f.stringValue } }
         func controlTextDidEndEditing(_ n: Notification) { focused(false) }
         func control(_ c: NSControl, textView: NSTextView, doCommandBy s: Selector) -> Bool {
+            // Return right after the last letter means the best hit too.
+            state.follow()
             switch s {
             case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertTab(_:)): state.focusGrid()
             case #selector(NSResponder.insertNewline(_:)):
@@ -137,17 +139,12 @@ private struct QueryInput: NSViewRepresentable {
 
 /// The small switches next to the search field.
 struct LibraryTools: View {
-    @Bindable var state: LibraryState
+    let state: LibraryState
 
     var body: some View {
         switch state.tab {
         case .media:
-            Menu {
-                Picker("Sort By", selection: $state.sort) { ForEach(LibraryState.Sort.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.inline)
-                Divider()
-                Toggle("Other Way Around", isOn: $state.backwards)
-            } label: { IconFace("arrow.up.arrow.down", on: state.sort != .added || state.backwards) }
-                .plainMenu().help("Sort Files").accessibilityLabel("Sort Files")
+            IconButton("arrow.up.arrow.down", "Sort Files", on: state.sort != .added || state.backwards) { Anchor.open(orders, under: "library.sort") }.background(Anchor("library.sort"))
             IconButton(state.asList ? "square.grid.2x2" : "list.bullet", state.asList ? "Show as Pictures" : "Show as List") { state.asList.toggle() }
             IconButton("plus", "Import Files or Folders (⌘I)", tint: Theme.accent) { state.model.chooseMedia(state) }
         case .effects, .transitions, .motion, .looks:
@@ -157,22 +154,11 @@ struct LibraryTools: View {
         }
     }
 
-    private var tryButton: some View { IconButton("eye", state.trying ? "Trying in the Viewer What You Point At" : "Try in the Viewer What You Point At", on: state.trying) { state.trying.toggle() } }
-}
-
-/// How an `IconButton` looks, for the labels of menus.
-private struct IconFace: View {
-    let symbol: String
-    let on: Bool
-    @State private var over = false
-    init(_ s: String, on: Bool) { symbol = s; self.on = on }
-    var body: some View {
-        Image(systemName: symbol).font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle((on ? Theme.accent : (over ? Theme.text : Theme.text2)).ui)
-            .frame(width: 24, height: 24)
-            .background(RoundedRectangle(cornerRadius: 6).fill((on ? Theme.wash : (over ? Theme.hover.faded(0.7) : .clear)).ui))
-            .contentShape(Rectangle()).onHover { over = $0 }
+    private var orders: [Menus.Item] {
+        [.title("Sort By")] + LibraryState.Sort.allCases.map { s in .act(s.title, on: state.sort == s) { state.sort = s } } + [.line, .act("Other Way Around", on: state.backwards) { state.backwards.toggle() }]
     }
+
+    private var tryButton: some View { IconButton("eye", state.trying ? "Trying in the Viewer What You Point At" : "Try in the Viewer What You Point At", on: state.trying) { state.trying.toggle() } }
 }
 
 // MARK: - Chips

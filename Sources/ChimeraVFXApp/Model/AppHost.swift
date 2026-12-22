@@ -17,10 +17,13 @@ final class AppHost: CommandHost, @unchecked Sendable {
         return try DispatchQueue.main.sync { try MainActor.assumeIsolated { try f() } }
     }
 
-    /// Waits while the person is in the middle of a drag, so the two don't undo each other's work.
-    private func waitForHands() {
-        for _ in 0..<250 where onMain({ model?.gesture != nil }) { Thread.sleep(forTimeInterval: 0.02) }
+    /// Waits while the person is in the middle of a drag, so that nothing jumps under their hand. False when that takes longer than five seconds.
+    @discardableResult private func waitForHands() -> Bool {
+        for _ in 0..<250 { if !onMain({ model?.gesture != nil }) { return true }; Thread.sleep(forTimeInterval: 0.02) }
+        return false
     }
+    /// For what can't be done in the middle of a drag.
+    private func needHands() throws { if !waitForHands() { throw CommandError("The person at the Mac is in the middle of a drag or of typing. Try again in a moment.") } }
 
     func projects() throws -> [ProjectInfo] {
         let live = onMain { model?.project }.map { ProjectInfo($0) }
@@ -33,23 +36,26 @@ final class AppHost: CommandHost, @unchecked Sendable {
         return try store.load(id)
     }
 
+    /// The person was told about those of the open one.
+    func remarks(_ id: ID) -> [String] { onMain { model?.project?.id == id } ? [] : store.remarks(id) }
+
     func edit<R>(_ id: ID, who: String, _ change: (inout Project) throws -> (R, String)) throws -> R {
         if onMain({ model?.project?.id == id }) {
             waitForHands()
             return try onMain {
-                guard var p = model?.project, p.id == id else { throw CommandError("The project was closed.") }
-                let (r, what) = try change(&p)
-                p.note(who, what)
-                model?.received(from: who, what, p)
+                guard let m = model, m.project?.id == id, let r = try m.meanwhile(who: who, change) else { throw CommandError("The project was closed.") }
                 return r
             }
         }
         files.lock(); defer { files.unlock() }
-        var p = try store.load(id)
+        let old = try store.load(id)
+        var p = old
         let (r, what) = try change(&p)
+        guard !p.same(as: old) else { return r }
         p.note(who, what)
-        p.modified = Date()
         try store.save(p)
+        // The person may have opened it in the meantime.
+        onMain { model?.received(from: who, what, p) }
         return r
     }
 
@@ -63,7 +69,8 @@ final class AppHost: CommandHost, @unchecked Sendable {
     }
 
     func undo(_ id: ID, redo: Bool, who: String) throws -> String? {
-        try onMain {
+        try needHands()
+        return try onMain {
             guard let m = model, m.project?.id == id else { throw CommandError("Only the project open in the app can be undone from here. Show it first.") }
             guard let s = redo ? m.undone.last : m.done.last else { return nil }
             if redo { m.redo() } else { m.undo() }
@@ -79,9 +86,13 @@ final class AppHost: CommandHost, @unchecked Sendable {
     }
 
     func show(project: ID?, comp: ID?, time: Double?, select: [ID]?) throws {
+        try needHands()
         try onMain {
             guard let m = model else { throw CommandError("The app is closing.") }
-            if let project, m.project?.id != project { m.open(try store.load(project)) }
+            if let project, m.project?.id != project {
+                guard m.saveNow() else { throw CommandError("“\(m.project?.name ?? "")” is open in the app and can't be saved at the moment, so it stays there. \(m.saveProblem?.localizedDescription ?? "Another program changed its file.") Try again, or ask the person to close it.") }
+                m.open(try store.load(project))
+            }
             guard m.project != nil else { throw CommandError("No project is open. Say which one to show.") }
             if let comp, comp != m.compID { if comp == m.project?.main { m.leave(to: 0) } else { m.enter(comp) } }
             if let time { m.player.seek(time) }

@@ -195,5 +195,6 @@ enum Alpha {
         defer { CVPixelBufferUnlockBaseAddress(image, []) }
         var b = vImage_Buffer(data: CVPixelBufferGetBaseAddress(image), height: vImagePixelCount(CVPixelBufferGetHeight(image)), width: vImagePixelCount(CVPixelBufferGetWidth(image)), rowBytes: CVPixelBufferGetBytesPerRow(image))
         vImagePremultiplyData_RGBA16F(&b, &b, vImage_Flags(kvImageNoFlags))
+        CVBufferSetAttachment(image, kCVImageBufferAlphaChannelModeKey, kCVImageBufferAlphaChannelMode_PremultipliedAlpha, .shouldPropagate)
     }
 }

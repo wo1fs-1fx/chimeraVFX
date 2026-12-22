@@ -25,10 +25,14 @@ extension CurveGraph {
         var hidesBox = false
         /// Begins with the button already, not only after the first few points.
         var atOnce = false
+        /// Past an edge the graph scrolls on under it. (Not under the hand: that moves the graph itself.)
+        var follows = true
         var moved: (NSPoint, NSEvent.ModifierFlags) -> Void
         /// Gets whether the pointer has moved: without that it was a click.
         var ended: (Bool) -> Void = { _ in }
         var started = false
+        /// It can't get any further up or down.
+        var stuck = false
         /// To go back to on Escape.
         var keys: Set<KeyRef> = [], parts: [KeyRef: Set<Int>] = [:]
     }
@@ -38,7 +42,8 @@ extension CurveGraph {
     func hit(_ p: NSPoint) -> Hit {
         if p.y < CurveGraph.ruler { return .ruler }
         var best = 8.0, found = Hit.nothing
-        func offer(_ at: CGPoint, _ h: Hit, _ liked: Double) { let d = hypot(at.x - p.x, at.y - p.y) - liked; if d < best { best = d; found = h } }
+        // Of two in the same place it is the later one, which lies on top.
+        func offer(_ at: CGPoint, _ h: Hit, _ liked: Double) { let d = hypot(at.x - p.x, at.y - p.y) - liked; if d <= best { best = d; found = h } }
         for l in lines where !l.locked {
             let a = l.track.first(from: space.time(p.x - 9) - l.start), b = l.track.first(from: space.time(p.x + 9) - l.start)
             // In a crowd too dense to aim at, the line is hit instead.
@@ -67,7 +72,7 @@ extension CurveGraph {
                     let v = CGPoint(x: q.x - o.x, y: q.y - o.y), len = v.x * v.x + v.y * v.y
                     let u = len > 0 ? min(1, max(0, ((p.x - o.x) * v.x + (p.y - o.y) * v.y) / len)) : 0
                     let d = hypot(o.x + v.x * u - p.x, o.y + v.y * u - p.y) - (l.front ? 1.5 : 0)
-                    if d < best { best = d; found = (l.id, (space.time(p.x) - l.start).clamped(a, b - 1e-6)) }
+                    if d <= best { best = d; found = (l.id, (space.time(p.x) - l.start).clamped(a, b - 1e-6)) }
                 }
                 last = q
             }
@@ -130,15 +135,24 @@ extension CurveGraph {
             guard hypot(p.x - g.from.x, p.y - g.from.y) >= 3 else { return }
             gesture?.started = true
         } else if let n = g.name, model.gesture != nil, model.gesture != n { return }
-        g.moved(p, f)
-        followEdge(p)
+        g.moved(g.follows ? inside(p) : p, f)
+        if g.follows { followEdge(p) }
         needsDisplay = true
+    }
+
+    /// The nearest point of the graph: what is dragged stays in sight at the edge.
+    private func inside(_ p: NSPoint) -> NSPoint { NSPoint(x: p.x.clamped(6, max(6, bounds.width - 6)), y: p.y.clamped(space.top + 6, max(space.top + 6, bounds.height - 6))) }
+
+    /// How hard a drag pulls at the edges, -1 to 1: more the farther out it is, as in the lanes above. Sideways it begins a little before the edge,
+    /// because that may be the edge of the screen.
+    private func pull(_ p: NSPoint) -> (x: Double, y: Double) {
+        func out(_ v: CGFloat, _ a: CGFloat, _ b: CGFloat) -> Double { let k = Double((v < a ? v - a : max(0, v - b)) / 50).clamped(-1, 1); return k * abs(k) }
+        return (out(p.x, 18, bounds.width - 18), out(p.y, space.top + 6, bounds.height - 6))
     }
 
     /// Past the edges of the graph, a drag scrolls it.
     private func followEdge(_ p: NSPoint) {
-        let x = p.x < 0 ? p.x : max(0, p.x - bounds.width), y = p.y < space.top ? p.y - space.top : max(0, p.y - bounds.height)
-        guard x != 0 || y != 0, gesture?.atOnce != true else { edgeTimer?.invalidate(); edgeTimer = nil; return }
+        guard pull(p) != (0, 0) else { edgeTimer?.invalidate(); edgeTimer = nil; return }
         guard edgeTimer == nil else { return }
         let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.edgeStep() } }
         RunLoop.main.add(t, forMode: .common)
@@ -147,10 +161,14 @@ extension CurveGraph {
 
     private func edgeStep() {
         guard let g = gesture, g.started else { edgeTimer?.invalidate(); edgeTimer = nil; return }
-        let p = last.p, x = p.x < 0 ? p.x : max(0, p.x - bounds.width), y = p.y < space.top ? p.y - space.top : max(0, p.y - bounds.height)
-        if x != 0 { model.timeline.left = max(model.timeline.leftmost, model.timeline.left + Double(x).clamped(-60, 60) * 0.35 / space.perSecond) }
-        scrolled(left: model.timeline.left, by: Double(-y).clamped(-60, 60) * 0.2)
-        g.moved(p, last.flags)
+        let out = pull(last.p)
+        if out.x != 0 {
+            let now = model.timeline.left, end = max(model.comp.duration, lines.map { $0.start + $0.duration }.max() ?? 0) + (60 - bounds.width) / space.perSecond
+            model.timeline.left = (now + out.x * 15 / space.perSecond).clamped(model.timeline.leftmost, max(now, end))
+        }
+        // Up and down only while that gets it further: a value at its limit stays there, and a frame has nothing to find where everything shows.
+        scrolled(left: model.timeline.left, by: g.stuck || marquee != nil && state.fitting ? 0 : -out.y * 7)
+        g.moved(inside(last.p), last.flags)
         needsDisplay = true
     }
 
@@ -212,7 +230,7 @@ extension CurveGraph {
     /// Option-click: a corner becomes smooth, and a smooth keyframe a corner.
     private func turnCorner(_ l: Line, _ i: Int) {
         let k = l.track.prop.keys[i], sharp = (i == 0 || k.into == .linear) && (i == l.track.prop.keys.count - 1 || k.out == .linear || k.out == .hold)
-        model.setSides(sharp ? .auto : .linear)
+        state.side(sharp ? .auto : .linear)
     }
 
     /// A new keyframe where the curve is, which doesn't change it.
@@ -252,13 +270,13 @@ extension CurveGraph {
     private func scrub(_ p: NSPoint) -> Gesture {
         Gesture(from: p, atOnce: true, moved: { [weak self] q, _ in
             guard let self else { return }
-            self.model.player.seek(self.space.time(max(0, q.x)), scrubbing: true)
-        }, ended: { [weak self] _ in if let m = self?.model { m.player.seek(m.player.time) } })
+            self.model.player.seek(self.space.time(q.x), scrubbing: true)
+        }, ended: { [weak self] _ in if let m = self?.model { m.player.seek(m.player.time) } }, stuck: true)
     }
 
     private func pan(_ p: NSPoint) -> Gesture {
         let left = model.timeline.left, lo = space.lo, hi = space.hi, k = space.perPoint
-        return Gesture(from: p, moved: { [weak self] q, _ in
+        return Gesture(from: p, follows: false, moved: { [weak self] q, _ in
             guard let self else { return }
             self.model.timeline.left = max(self.model.timeline.leftmost, left - (q.x - p.x) / self.space.perSecond)
             if abs(q.y - p.y) > 4 || !self.state.fitting { self.setScale(lo + (q.y - p.y) * k, hi + (q.y - p.y) * k) }
@@ -299,7 +317,10 @@ extension CurveGraph {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
-    override func mouseMoved(with e: NSEvent) { look(convert(e.locationInWindow, from: nil)) }
+    override func mouseMoved(with e: NSEvent) {
+        // The button is up: should the graph have missed that, the drag ends now.
+        if gesture != nil { mouseUp(with: e) } else { look(convert(e.locationInWindow, from: nil)) }
+    }
     override func mouseExited(with e: NSEvent) { if gesture == nil { pointer = nil; under = .nothing; note = nil; needsDisplay = true; NSCursor.arrow.set() } }
 
     /// Shows what a press would take hold of.
@@ -351,9 +372,9 @@ extension CurveGraph {
         let u = CurveUnits(l.track.spec, l.track.nature, speed: true)
         return "\(into ? "In" : "Out")  \(Calc.text(x.influence, digits: 1))%   \(u.speed(x.speed))"
     }
-    /// The size of a step that is still visible: values are rounded to it while they are dragged.
+    /// The smallest round step that can be seen: values stick to it while they are dragged, so they come out as 80 and not as 79.8.
     private func tidy(_ l: Line) -> Double {
-        let k = pow(10, log10(max(1e-9, space.perPoint / abs(l.scale))).rounded(.down))
+        let k = CurveUnits(l.track.spec, l.track.nature, speed: speed).step(least: space.perPoint / abs(l.scale))
         return l.track.spec?.integer ?? false && !speed ? max(1, k) : k
     }
 
@@ -497,8 +518,9 @@ extension CurveGraph {
                 dg = (s.v - v0) * l.scale
                 // They keep their shape: the first one at its limit stops them all.
                 let most = list.map(\.room.up).min() ?? 0, least = list.map(\.room.down).max() ?? 0, held = dg.clamped(least, most)
+                self.gesture?.stuck = held != dg
                 if held != dg { dg = held } else if let w = s.word { lines.append(GuideLine(value: l.up(s.v))); said.append(w) }
-            } else { dg = 0 }
+            } else { dg = 0; self.gesture?.stuck = l.track.nature != .numbers }
             self.show(lines)
             self.put(name, copying ? "Copy Keyframes" : "Move Keyframes", list) { h, c in
                 var to: [Int: (t: Double, v: Value)] = [:], times: [Double] = []
@@ -563,7 +585,7 @@ extension CurveGraph {
         let other = into ? keys[i].out : keys[i].into, there = into ? i < keys.count - 1 : i > 0, o = base.eases(i, into: !into, path: path)
         let joined = there && (other == .bezier || other == .auto) && abs(o[min(l.dim, o.count - 1)].speed - was.speed) < 1e-3 + abs(was.speed) * 1e-3
         // An outline starts each move at 0 and ends it at 1.
-        let v0 = l.track.nature == .progress && into ? 1 : (speed ? 0 : l.track.value(i, l.dim))
+        let v0 = l.track.nature == .progress && into ? 1 : (speed ? 0 : l.track.value(i, l.dim)), units = CurveUnits(l.track.spec, l.track.nature, speed: true)
         state.active = l.ref
         return changing(p, { [weak self] name, q, f in
             guard let self else { return }
@@ -586,7 +608,7 @@ extension CurveGraph {
                 speed = rise / (reach * dt)
             }
             // As exact as a point of the way, not more: 40, not 39.911308.
-            let fine = pow(10, log10(max(1e-9, self.space.perPoint / abs(l.scale) / (self.speed ? 1 : reach * dt))).rounded(.down))
+            let fine = units.step(least: self.space.perPoint / abs(l.scale) / (self.speed ? 1 : reach * dt)) / (free ? 10 : 1)
             speed = ((speed / fine).rounded() * fine).tidy
             self.show(lines)
             var n = base
@@ -594,8 +616,8 @@ extension CurveGraph {
             if joined, !f.contains(.option) { n.setEase(i, into: !into, dims: dims, speed: speed, path: path) }
             let id = self.model.compID
             self.model.drag("Change Ease", name) { p in p.edit(id) { c in if let k = c.index(l.ref.clip) { c.clips[k].store(l.ref, n) } } }
-            let u = CurveUnits(l.track.spec, l.track.nature, speed: true), x = keys[i].t + reach * dt * (into ? -1 : 1), y = self.speed ? speed : v0 + speed * reach * dt * (into ? -1 : 1)
-            self.note = Tag(text: ["\(Calc.text(reach * 100, digits: 1))%", u.speed(speed)], at: self.point(l, x, y))
+            let x = keys[i].t + reach * dt * (into ? -1 : 1), y = self.speed ? speed : v0 + speed * reach * dt * (into ? -1 : 1)
+            self.note = Tag(text: ["\(Calc.text(reach * 100, digits: 1))%", units.speed(speed)], at: self.point(l, x, y))
         })
     }
 
@@ -618,7 +640,7 @@ extension CurveGraph {
         guard let b = box?.insetBy(dx: 11, dy: 11) else { return nil }
         let a = space.time(b.minX), z = space.time(b.maxX), lo = space.value(b.maxY), hi = space.value(b.minY), list = held()
         let edge = NSPoint(x: x < 0 ? b.minX : b.maxX, y: y < 0 ? b.minY : b.maxY), off = NSPoint(x: edge.x - p.x, y: edge.y - p.y), stops = stops(Set(list.flatMap { h in h.list.map { h.start + h.prop.keys[$0.i].t } }))
-        return changing(p, { [weak self] name, q, f in
+        var g = changing(p, { [weak self] name, q, f in
             guard let self else { return }
             let mid = f.contains(.option), t0 = mid ? (a + z) / 2 : (x < 0 ? z : a), v0 = mid ? (lo + hi) / 2 : (y < 0 ? lo : hi), t1 = x < 0 ? a : z, v1 = y < 0 ? hi : lo
             var kx = 1.0, ky = 1.0, lines: [GuideLine] = [], said: [String] = []
@@ -656,6 +678,8 @@ extension CurveGraph {
             }
             self.note = Tag(text: [[x != 0 ? "\(Calc.text(kx * 100, digits: 0))% time" : "", y != 0 ? "\(Calc.text(ky * 100, digits: 0))% value" : ""].filter { !$0.isEmpty }.joined(separator: ", "), said.joined(separator: ", ")], at: q)
         })
+        g.stuck = y == 0 || list.contains { $0.spec?.range != nil }
+        return g
     }
 
     // MARK: Keys
@@ -681,7 +705,12 @@ extension CurveGraph {
 
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
         // Select All means the keyframes that show, while the graph is being worked in.
-        if window?.firstResponder === self, e.modifierFlags.intersection([.command, .shift, .option, .control]) == .command, e.charactersIgnoringModifiers == "a" { chooseAll(); return true }
+        guard window?.firstResponder === self else { return super.performKeyEquivalent(with: e) }
+        let f = e.modifierFlags.intersection([.command, .shift, .option, .control])
+        if f == .command, e.charactersIgnoringModifiers == "a" { chooseAll(); return true }
+        // F9 without selected keyframes is for the move under the playhead, like the panel with the eases, and it leaves x alone where only y is
+        // selected. (The rest the menu does.)
+        if e.keyCode == 101, model.keys.isEmpty ? !state.moves.isEmpty : state.inPart, [[], .shift, [.command, .shift]].contains(f) { state.ease(into: f != [.command, .shift], out: f != .shift); return true }
         return super.performKeyEquivalent(with: e)
     }
 

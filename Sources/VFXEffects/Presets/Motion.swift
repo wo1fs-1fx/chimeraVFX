@@ -109,7 +109,7 @@ struct Stage: Sendable {
     /// The clip's picture at 100 %, in composition pixels.
     let size: Vec2
     /// Seconds it takes.
-    let duration: Double
+    var duration: Double
     let amount: Double
     let clip: Clip
     /// Where the clip is when it doesn't move.
@@ -354,6 +354,8 @@ struct Move: Sendable {
     var hide: [(Double, Curve)] = []
     /// Its own change of size becomes stronger for that.
     var grows = false
+    /// Where its keyframes lie in it, or how many there are, depends on how long it takes.
+    var varies = false
     /// Settings of the text animator that go with it.
     var letters: (@Sendable (Stage) -> [String: Value])?
     /// How long it takes by itself, when that depends on the clip: a long text takes longer to type.
@@ -411,18 +413,24 @@ struct Layer: Sendable {
     /// times and curves may not.
     static func find(_ group: Move.Group, in clip: Clip, _ ctx: MotionPreset.Context) -> [Layer] {
         guard clip.props.values.contains(where: { $0.keys.count > 1 }) || clip.effects.contains(where: { $0.params.values.contains { $0.keys.count > 1 } }) else { return [] }
-        var found: [(layer: Layer, score: Int)] = []
+        var found: [(layer: Layer, score: Int)] = [], stage = Stage(clip, ctx, duration: 1, restsAt: 0)
         for m in Motion.moves where m.group == group && m.kinds.contains(clip.kind) && m.code == nil {
-            guard let lead = m.tracks(Stage(clip, ctx, duration: m.duration, restsAt: 0)).first, let p = Motion.prop(lead.target, clip), p.keys.count > 1 else { continue }
-            let last = p.keys.count - 1
+            stage.duration = m.duration
+            guard let lead = m.tracks(stage).first, let p = Motion.prop(lead.target, clip), p.keys.count > 1 else { continue }
+            let want = lead.keys.keys.map(\.t), last = p.keys.count - 1, n = want.count - 1, slack = ctx.comp.frame * 0.52
             let spans: [(Int, Int)]
             switch group {
-            case .enter: spans = (1...min(last, 12)).map { (0, $0) }
-            case .leave: spans = (max(0, last - 12)..<last).map { ($0, last) }
+            case .enter: spans = [(0, n)]
+            case .leave: spans = [(last - n, last)]
             case .camera: spans = [(0, last)]
-            default: spans = (0..<last).flatMap { a in (a + 1...min(last, a + 110)).map { (a, $0) } }
+            default: spans = (0..<last).flatMap { a in m.varies ? (a + 1...min(last, a + 110)).map { (a, $0) } : [(a, a + n)] }
             }
-            for (a, b) in spans { if let f = m.fits(clip, ctx, from: a, count: b - a + 1) { found.append(f) } }
+            for (a, b) in spans where a >= 0 && b <= last {
+                // Most are ruled out by their times.
+                let t = p.keys[a].t, long = p.keys[b].t - t
+                if !m.varies, zip(a...b, want).contains(where: { abs(p.keys[$0].t - t - $1 * long) > slack }) { continue }
+                if let f = m.fits(clip, ctx, p, from: a, count: b - a + 1) { found.append(f) }
+            }
         }
         // One movement can look like a part of another: the one that explains most is the right one, then the one with the values it would make.
         var out: [Layer] = []
@@ -432,9 +440,8 @@ struct Layer: Sendable {
 }
 
 private extension Move {
-    /// This movement where the keyframes of its main track lie, if it can have made them, and how many keyframes it explains.
-    func fits(_ clip: Clip, _ ctx: MotionPreset.Context, from first: Int, count: Int) -> (layer: Layer, score: Int)? {
-        guard let main = tracks(Stage(clip, ctx, duration: duration, restsAt: 0)).first, let p = Motion.prop(main.target, clip) else { return nil }
+    /// This movement where the keyframes `p` of its main track lie, if it can have made them, and how many keyframes it explains.
+    func fits(_ clip: Clip, _ ctx: MotionPreset.Context, _ p: Prop, from first: Int, count: Int) -> (layer: Layer, score: Int)? {
         var out = Layer(move: self, start: p.keys[first].t, length: p.keys[first + count - 1].t - p.keys[first].t)
         guard out.length > 1e-6 else { return nil }
         let stage = Stage(clip, ctx, duration: out.length, restsAt: group == .enter ? out.end : out.start), slack = ctx.comp.frame * 0.52

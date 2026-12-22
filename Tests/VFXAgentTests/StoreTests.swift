@@ -4,7 +4,7 @@ import Testing
 import VFXCore
 
 /// Project files: whole or not at all, never lost, never overwritten by accident.
-struct StoreTests {
+@Lane4 struct StoreTests {
     private func store() -> ProjectStore { ProjectStore(folder: Bench.home.appendingPathComponent(UUID().uuidString, isDirectory: true)) }
     private func project(_ id: ID, _ name: String = "A") -> Project { Project(id: id, name: name, width: 640, height: 360) }
 
@@ -44,6 +44,20 @@ struct StoreTests {
         #expect(try b.load("a").name == "Mine")
         // A file nobody has read here isn't written over either.
         #expect(throws: ProjectChanged.self) { try ProjectStore(folder: a.folder).save(mine) }
+    }
+
+    /// Someone broke the file of a project that is open: the good version can be saved, the broken one is kept.
+    @Test func aBrokenFileDoesntStopSaving() throws {
+        let s = store(), broken = Data("{ \"name\": \"Half".utf8)
+        try s.create(project("a"))
+        try broken.write(to: s.file("a"))
+        // It may be half written at this moment.
+        #expect(throws: ProjectChanged.self) { try s.save(project("a", "Mine")) }
+        try FileManager.default.setAttributes([.modificationDate: Date() - 10], ofItemAtPath: s.file("a").path)
+        try s.save(project("a", "Mine"))
+        #expect(try s.load("a").name == "Mine")
+        let kept = try FileManager.default.contentsOfDirectory(at: s.trash, includingPropertiesForKeys: nil)
+        #expect(try kept.map { try Data(contentsOf: $0) } == [broken])
     }
 
     @Test func damagedFilesAreReportedAndLeftAlone() throws {
@@ -216,10 +230,10 @@ struct StoreTests {
     }
 
     @Test func onlyOneOfManyMakesAProject() throws {
-        let folder = store().folder, lock = NSLock()
+        let folder = store().folder, lock = NSLock(), new = project("a")
         var made = 0
         DispatchQueue.concurrentPerform(iterations: 8) { _ in
-            if (try? ProjectStore(folder: folder).create(project("a"))) != nil { lock.lock(); made += 1; lock.unlock() }
+            if (try? ProjectStore(folder: folder).create(new)) != nil { lock.lock(); made += 1; lock.unlock() }
         }
         #expect(made == 1)
     }

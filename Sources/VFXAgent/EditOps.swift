@@ -304,7 +304,7 @@ enum Editing {
                     t += d
                 }
                 if t < 0 { call.warn("Nothing can start before 0, so it starts at 0."); t = 0 }
-                Edits.move(set, by: t - first.start, lanes: (lane ?? first.lane) - first.lane, c.id, in: &p)
+                Timeline.move(set, by: t - first.start, lanes: (lane ?? first.lane) - first.lane, comp: c.id, in: &p)
                 if clips.count == 1, let k = p.comp(c.id)?.clip(first.id) {
                     if k.lane == 0, c.magnetic, abs(k.start - t) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(k.start)), not \(Show.time(t)). Clips on other lanes can be anywhere.") }
                     if let lane, k.lane != lane { call.warn("Lane \(lane) has no room there, so \(k.id) went to lane \(k.lane).") }

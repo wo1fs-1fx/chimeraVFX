@@ -97,7 +97,11 @@ struct TopTitle: View {
     var body: some View {
         if let p = model.project {
             HStack(spacing: 0) {
-                Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "")
+                if let e = model.saveProblem {
+                    LinkButton("Not saved", symbol: "exclamationmark.triangle.fill", size: 11) { model.whenSaved {} }.padding(.trailing, 2).help("\(e.localizedDescription) Click to try again.")
+                } else {
+                    Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "")
+                }
                 ProjectName(model: model, name: p.name)
                 ForEach(Array(model.trail.enumerated()), id: \.offset) { i, id in
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.text3.ui).padding(.horizontal, 4)

@@ -22,7 +22,9 @@ final class Player {
     private(set) var speed = 1.0
     var loop = Saved.bool("loop", false) { didSet { Saved.set("loop", loop); if playing { play(speed) } } }
     var quality = Quality(rawValue: Saved.text("quality", "auto")) ?? .auto { didSet { Saved.set("quality", quality.rawValue); refresh() } }
-    var volume = Saved.number("volume", 1) { didSet { Saved.set("volume", volume); sound.volume = Float(volume) } }
+    var volume = Saved.number("volume", 1) { didSet { Saved.set("volume", volume); sound.volume = loudness } }
+    /// Test runs are silent. Everything else about their sound works: the meters, and keeping the time.
+    private var loudness: Float { Saved.testing ? 0 : Float(volume) }
 
     /// The playhead, in seconds of the composition on the timeline. Changes with every refresh of the display while playing.
     private(set) var time = 0.0
@@ -45,7 +47,7 @@ final class Player {
         self.media = media
         screen = Screen(engine: RenderEngine(media: media, sound: mixer, subjects: subjects))
         sound = SoundPlayer(mixer: mixer)
-        sound.volume = Float(volume)
+        sound.volume = loudness
         screen.onProblems = { [weak self] p in if self?.model?.problems != p { self?.model?.problems = p } }
         screen.onEnd = { [weak self] in self?.reachedEnd() }
         let gate = gate

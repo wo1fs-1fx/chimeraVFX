@@ -140,8 +140,14 @@ final class MixSession {
     /// Mixes the next block and adds it. False when something in it isn't decoded yet and was left silent.
     func next(_ l: Samples, _ r: Samples) -> Bool {
         begin()
+        let at = position, waits = waits
+        // Several clips are worked out side by side, and then added up in the same order each time. Expressions stay on this thread,
+        // which has a JavaScript context for them.
+        let free = active.filter { !$0.hasExpressions }
+        if free.count > 2 { DispatchQueue.concurrentPerform(iterations: free.count) { free[$0].render(at, wait: waits) } } else { for v in free { v.render(at, wait: waits) } }
+        for v in active where v.hasExpressions { v.render(at, wait: waits) }
         var whole = true
-        for v in active where !v.add(position, l, r, wait: waits) { whole = false }
+        for v in active where !v.add(at, l, r) { whole = false }
         position += MixSession.size
         active.removeAll { $0.last <= position }
         return whole

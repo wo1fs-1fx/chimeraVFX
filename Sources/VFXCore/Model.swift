@@ -64,6 +64,12 @@ public struct Matte: Codable, Hashable, Sendable {
     public var kind: Kind
     public var inverted: Bool
     public init(clip: ID, kind: Kind = .alpha, inverted: Bool = false) { self.clip = clip; self.kind = kind; self.inverted = inverted }
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case clip, kind, inverted }
+    public init(from decoder: Decoder) throws {
+        let f = try Fields<CodingKeys>(decoder)
+        self.init(clip: try f.need(ID.self, .clip), kind: f.opt(Kind.self, .kind) ?? .alpha, inverted: f.opt(Bool.self, .inverted) ?? false)
+    }
 }
 
 public struct Mask: Codable, Hashable, Sendable, Identifiable {
@@ -83,13 +89,12 @@ public struct Mask: Codable, Hashable, Sendable, Identifiable {
         self.id = id; self.name = name; self.shape = shape; self.mode = mode; self.inverted = inverted; self.enabled = enabled; self.props = props
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, shape, mode, inverted, enabled, props }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, shape, mode, inverted, enabled, props }
+    /// Without an id it gets one from the project.
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(id: try c.decode(ID.self, forKey: .id), name: (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Mask",
-                  shape: (try? c.decodeIfPresent(Shape.self, forKey: .shape)) ?? .ellipse, mode: (try? c.decodeIfPresent(Mode.self, forKey: .mode)) ?? .add,
-                  inverted: (try? c.decodeIfPresent(Bool.self, forKey: .inverted)) ?? false, enabled: (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true,
-                  props: (try? c.decodeIfPresent([String: Prop].self, forKey: .props)) ?? [:])
+        let f = try Fields<CodingKeys>(decoder)
+        self.init(id: f.opt(ID.self, .id) ?? "", name: f.opt(String.self, .name) ?? "Mask", shape: f.opt(Shape.self, .shape) ?? .ellipse, mode: f.opt(Mode.self, .mode) ?? .add,
+                  inverted: f.opt(Bool.self, .inverted) ?? false, enabled: f.opt(Bool.self, .enabled) ?? true, props: f.props(.props) { ClipProps.maskIndex[$0] })
     }
 }
 
@@ -107,11 +112,11 @@ public struct Effect: Codable, Hashable, Sendable, Identifiable {
         self.id = id; self.type = type; self.enabled = enabled; self.params = params; self.mask = mask
     }
 
-    enum CodingKeys: String, CodingKey { case id, type, enabled, params, mask }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, type, enabled, params, mask }
+    /// Without an id it gets one from the project.
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(id: try c.decode(ID.self, forKey: .id), type: try c.decode(String.self, forKey: .type), enabled: (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true,
-                  params: (try? c.decodeIfPresent([String: Prop].self, forKey: .params)) ?? [:], mask: try? c.decodeIfPresent(ID.self, forKey: .mask))
+        let f = try Fields<CodingKeys>(decoder), type = try f.need(String.self, .type), def = EffectRegistry.shared[type]
+        self.init(id: f.opt(ID.self, .id) ?? "", type: type, enabled: f.opt(Bool.self, .enabled) ?? true, params: f.props(.params) { def?.param($0) }, mask: f.opt(ID.self, .mask))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -147,12 +152,11 @@ public struct Transition: Codable, Hashable, Sendable {
         self.type = type; self.duration = duration; self.align = align; self.ease = ease; self.params = params
     }
 
-    enum CodingKeys: String, CodingKey { case type, duration, align, ease, params }
+    enum CodingKeys: String, CodingKey, CaseIterable { case type, duration, align, ease, params }
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(type: try c.decode(String.self, forKey: .type), duration: (try? c.decodeIfPresent(Double.self, forKey: .duration)) ?? 0.5,
-                  align: (try? c.decodeIfPresent(Align.self, forKey: .align)) ?? .center, ease: (try? c.decodeIfPresent(String.self, forKey: .ease)) ?? "easyEase",
-                  params: (try? c.decodeIfPresent([String: Prop].self, forKey: .params)) ?? [:])
+        let f = try Fields<CodingKeys>(decoder), type = try f.need(String.self, .type), def = EffectRegistry.shared[type]
+        self.init(type: type, duration: f.opt(Double.self, .duration) ?? 0.5, align: f.opt(Align.self, .align) ?? .center, ease: f.opt(String.self, .ease) ?? "easyEase",
+                  params: f.props(.params) { def?.param($0) })
     }
 }
 
@@ -169,11 +173,11 @@ public struct Marker: Codable, Hashable, Sendable, Identifiable {
         self.id = id; self.t = t; self.name = name; self.kind = kind; self.color = color
     }
 
-    enum CodingKeys: String, CodingKey { case id, t, name, kind, color }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, t, name, kind, color }
+    /// Without an id it gets one from the project.
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(id: try c.decode(ID.self, forKey: .id), t: try c.decode(Double.self, forKey: .t), name: (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "",
-                  kind: (try? c.decodeIfPresent(Kind.self, forKey: .kind)) ?? .marker, color: try? c.decodeIfPresent(String.self, forKey: .color))
+        let f = try Fields<CodingKeys>(decoder)
+        self.init(id: f.opt(ID.self, .id) ?? "", t: try f.need(Double.self, .t), name: f.opt(String.self, .name) ?? "", kind: f.opt(Kind.self, .kind) ?? .marker, color: f.opt(String.self, .color))
     }
 }
 
@@ -236,7 +240,7 @@ public struct Clip: Hashable, Sendable, Identifiable {
     public var end: Double { start + duration }
 
     /// True while the clip is on screen (its end belongs to the next clip).
-    public func contains(_ t: Double) -> Bool { t >= start - 1e-9 && t < end - 1e-9 }
+    public func contains(_ t: Double) -> Bool { t >= start - .sameTime && t < end - .sameTime }
 
     /// The setting a property id stands for, on this kind of clip.
     public func spec(_ id: String) -> ParamSpec? { ClipProps.spec(id, kind) }
@@ -256,21 +260,23 @@ public struct Clip: Hashable, Sendable, Identifiable {
 }
 
 extension Clip: Codable {
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, name, kind, media, comp, lane, start, duration, `in`, speed, reversed, keepPitch, enabled, locked, muted, solo, color, parent, blend, fit, matte, motionBlur
         case props, masks, effects, transitionIn, transitionOut, link, notes
     }
 
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { try? c.decodeIfPresent(type, forKey: k) }
-        self.init(id: try c.decode(ID.self, forKey: .id), kind: try c.decode(ClipKind.self, forKey: .kind), name: opt(String.self, .name) ?? "",
-                  lane: opt(Int.self, .lane) ?? 0, start: try c.decode(Double.self, forKey: .start), duration: try c.decode(Double.self, forKey: .duration))
+        let f = try Fields<CodingKeys>(decoder)
+        func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { f.opt(type, k) }
+        self.init(id: try f.need(ID.self, .id), kind: try f.need(ClipKind.self, .kind), name: opt(String.self, .name) ?? "",
+                  lane: opt(Int.self, .lane) ?? 0, start: try f.need(Double.self, .start), duration: try f.need(Double.self, .duration))
         media = opt(ID.self, .media)
         comp = opt(ID.self, .comp)
-        sourceIn = opt(Double.self, .in) ?? 0
-        speed = max(0.001, opt(Double.self, .speed) ?? 1)
-        reversed = opt(Bool.self, .reversed) ?? false
+        sourceIn = max(0, opt(Double.self, .in) ?? 0)
+        // -1 is how others write backwards.
+        let pace = opt(Double.self, .speed) ?? 1
+        speed = max(0.001, abs(pace))
+        reversed = opt(Bool.self, .reversed) ?? false || pace < 0
         keepPitch = opt(Bool.self, .keepPitch) ?? true
         enabled = opt(Bool.self, .enabled) ?? true
         locked = opt(Bool.self, .locked) ?? false
@@ -282,9 +288,9 @@ extension Clip: Codable {
         fit = opt(FitMode.self, .fit) ?? .fit
         matte = opt(Matte.self, .matte)
         motionBlur = opt(Bool.self, .motionBlur) ?? false
-        props = opt([String: Prop].self, .props) ?? [:]
-        masks = opt([Mask].self, .masks) ?? []
-        effects = opt([Effect].self, .effects) ?? []
+        props = f.props(.props) { [kind] in ClipProps.spec($0, kind) }
+        masks = f.list(Mask.self, .masks)
+        effects = f.list(Effect.self, .effects)
         transitionIn = opt(Transition.self, .transitionIn)
         transitionOut = opt(Transition.self, .transitionOut)
         link = opt(ID.self, .link)
@@ -361,11 +367,11 @@ public struct MediaItem: Codable, Hashable, Sendable, Identifiable {
         self.hasAudio = hasAudio; hdr = false
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, kind, path, bookmark, duration, width, height, fps, hasAudio, hdr, codec, bytes, beats, bpm, scenes, labels, notes }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, kind, path, bookmark, duration, width, height, fps, hasAudio, hdr, codec, bytes, beats, bpm, scenes, labels, notes }
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { try? c.decodeIfPresent(type, forKey: k) }
-        self.init(id: try c.decode(ID.self, forKey: .id), name: opt(String.self, .name) ?? "", kind: try c.decode(MediaKind.self, forKey: .kind), path: try c.decode(String.self, forKey: .path),
+        let f = try Fields<CodingKeys>(decoder)
+        func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { f.opt(type, k) }
+        self.init(id: try f.need(ID.self, .id), name: opt(String.self, .name) ?? "", kind: try f.need(MediaKind.self, .kind), path: try f.need(String.self, .path),
                   duration: opt(Double.self, .duration) ?? 0, width: opt(Int.self, .width) ?? 0, height: opt(Int.self, .height) ?? 0, fps: opt(Double.self, .fps) ?? 0, hasAudio: opt(Bool.self, .hasAudio) ?? false)
         bookmark = opt(Data.self, .bookmark)
         hdr = opt(Bool.self, .hdr) ?? false
@@ -389,11 +395,10 @@ public struct Lane: Codable, Hashable, Sendable {
     public var locked: Bool
     public init(name: String? = nil, muted: Bool = false, hidden: Bool = false, locked: Bool = false) { self.name = name; self.muted = muted; self.hidden = hidden; self.locked = locked }
 
-    enum CodingKeys: String, CodingKey { case name, muted, hidden, locked }
+    enum CodingKeys: String, CodingKey, CaseIterable { case name, muted, hidden, locked }
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(name: try? c.decodeIfPresent(String.self, forKey: .name), muted: (try? c.decodeIfPresent(Bool.self, forKey: .muted)) ?? false,
-                  hidden: (try? c.decodeIfPresent(Bool.self, forKey: .hidden)) ?? false, locked: (try? c.decodeIfPresent(Bool.self, forKey: .locked)) ?? false)
+        let f = try Fields<CodingKeys>(decoder)
+        self.init(name: f.opt(String.self, .name), muted: f.opt(Bool.self, .muted) ?? false, hidden: f.opt(Bool.self, .hidden) ?? false, locked: f.opt(Bool.self, .locked) ?? false)
     }
 }
 
@@ -438,24 +443,46 @@ public struct Comp: Hashable, Sendable, Identifiable {
 
     /// The nearest frame boundary.
     public func snapToFrame(_ t: Double) -> Double { rate.time(ofFrame: rate.nearestFrame(t)) }
+    /// A time as it was before a file rounded it: exactly on the frame it is next to. Others stay as they are.
+    func unrounded(_ t: Double) -> Double { let s = snapToFrame(t); return abs(s - t) < .sameTime ? s : t }
     public func lane(_ i: Int) -> Lane { lanes[i] ?? Lane() }
 }
 
 extension Comp: Codable {
-    enum CodingKeys: String, CodingKey { case id, name, width, height, fps, background, clips, markers, lanes, magnetic, shutter, rangeIn, rangeOut, fixedDuration }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, width, height, fps, background, clips, markers, lanes, magnetic, shutter, rangeIn, rangeOut, fixedDuration }
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { try? c.decodeIfPresent(type, forKey: k) }
-        self.init(id: try c.decode(ID.self, forKey: .id), name: opt(String.self, .name) ?? "Main", width: opt(Int.self, .width) ?? 1920, height: opt(Int.self, .height) ?? 1080, fps: opt(Double.self, .fps) ?? 30)
+        let f = try Fields<CodingKeys>(decoder)
+        func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { f.opt(type, k) }
+        self.init(id: try f.need(ID.self, .id), name: opt(String.self, .name) ?? "Main", width: opt(Int.self, .width) ?? 1920, height: opt(Int.self, .height) ?? 1080, fps: opt(Double.self, .fps) ?? 30)
         background = opt(String.self, .background).flatMap { RGBA($0) } ?? .black
-        clips = try c.decodeIfPresent([Clip].self, forKey: .clips) ?? []
-        markers = opt([Marker].self, .markers) ?? []
+        clips = try f.c.decodeIfPresent([Clip].self, forKey: .clips) ?? []
+        markers = f.list(Marker.self, .markers)
         lanes = Dictionary((opt([String: Lane].self, .lanes) ?? [:]).compactMap { k, v in Int(k).map { ($0, v) } }, uniquingKeysWith: { a, _ in a })
-        magnetic = opt(Bool.self, .magnetic) ?? true
         shutter = opt(Double.self, .shutter) ?? 180
-        rangeIn = opt(Double.self, .rangeIn)
-        rangeOut = opt(Double.self, .rangeOut)
-        fixedDuration = opt(Double.self, .fixedDuration)
+        rangeIn = opt(Double.self, .rangeIn).map { snapToFrame($0) }
+        rangeOut = opt(Double.self, .rangeOut).map { snapToFrame($0) }
+        fixedDuration = opt(Double.self, .fixedDuration).map { max(frame, snapToFrame($0)) }
+        settle(magnetic: opt(Bool.self, .magnetic), f.notes, decoder.codingPath)
+        // On its own; in a project all compositions share their ids.
+        if decoder.codingPath.isEmpty { var c = [self], m: [MediaItem] = []; _ = Comp.putRight(&c, media: &m, main: id, counter: 0, notes: f.notes); self = c[0] }
+    }
+
+    /// Puts what was read on whole frames, both ends of a clip on their own, so that clips that touched still do. Files round times
+    /// (to six decimals here, to three or two where people and agents write them), and sums of rounded times drift.
+    private mutating func settle(magnetic wanted: Bool?, _ notes: ReadingNotes?, _ path: [CodingKey]) {
+        var odd = 0
+        for i in clips.indices {
+            let k = clips[i], a = max(0, rate.nearestFrame(k.start)), b = max(a + 1, rate.nearestFrame(k.end))
+            clips[i].start = rate.time(ofFrame: a)
+            clips[i].duration = rate.time(ofFrame: b - a)
+            if abs(clips[i].start - k.start) > .sameTime || abs(clips[i].end - k.end) > 2 * .sameTime { odd += 1 }
+        }
+        if odd > 0 { notes?.add(path, "\(odd == 1 ? "a clip was" : "\(odd) clips were") between two frames, before the start or shorter than a frame, and \(odd == 1 ? "was" : "were") put on whole frames") }
+        // Gaps on the main lane are meant, unless the file says that it closes them.
+        let row = Timeline.lane(0, of: self), gaps = zip([0] + row.map(\.end), row).contains { abs($1.start - $0) > frame / 2 }
+        magnetic = wanted ?? !gaps
+        Timeline.pack(&self)
+        if magnetic, gaps { notes?.add(path, "the main lane of a magnetic timeline has no gaps, so its clips were moved together") }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -494,9 +521,9 @@ public struct FrameRate: Hashable, Sendable {
 
     public var value: Double { Double(num) / Double(den) }
     public func time(ofFrame n: Int) -> Double { Double(n) * Double(den) / Double(num) }
-    public func nearestFrame(_ t: Double) -> Int { Int((t * value).rounded()) }
+    public func nearestFrame(_ t: Double) -> Int { (t * value).whole }
     /// The frame on screen at a time.
-    public func frame(at t: Double) -> Int { Int((t * value + 1e-4).rounded(.down)) }
+    public func frame(at t: Double) -> Int { (t * value + 1e-4).rounded(.down).whole }
 
     public var name: String { den == 1 ? "\(num)" : (value * 1000).rounded() / 1000 == (value * 100).rounded() / 100 ? String(format: "%.2f", value) : String(format: "%.3f", value) }
 }
@@ -541,22 +568,23 @@ public struct Project: Codable, Hashable, Sendable, Identifiable {
         log = []
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, version, created, modified, media, comps, main, notes, counter, log }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, version, created, modified, media, comps, main, notes, counter, log }
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { try? c.decodeIfPresent(type, forKey: k) }
+        let f = try Fields<CodingKeys>(decoder)
+        func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { f.opt(type, k) }
         self.init(id: opt(ID.self, .id) ?? "project", name: opt(String.self, .name) ?? "Untitled")
         version = opt(Int.self, .version) ?? 1
         created = opt(Date.self, .created) ?? Date()
         modified = opt(Date.self, .modified) ?? created
-        media = try c.decodeIfPresent([MediaItem].self, forKey: .media) ?? []
-        comps = try c.decodeIfPresent([Comp].self, forKey: .comps) ?? comps
+        media = try f.c.decodeIfPresent([MediaItem].self, forKey: .media) ?? []
+        comps = try f.c.decodeIfPresent([Comp].self, forKey: .comps) ?? comps
         if comps.isEmpty { comps = [Comp(id: "main", name: "Main")] }
         main = opt(ID.self, .main) ?? comps[0].id
         if !comps.contains(where: { $0.id == main }) { main = comps[0].id }
         notes = opt(String.self, .notes)
         counter = opt(Int.self, .counter) ?? 0
-        log = opt([LogLine].self, .log) ?? []
+        log = f.list(LogLine.self, .log)
+        counter = Comp.putRight(&comps, media: &media, main: main, counter: counter, notes: f.notes)
     }
 
     public var mainComp: Comp {
@@ -588,9 +616,19 @@ public struct Project: Codable, Hashable, Sendable, Identifiable {
 
     /// True when `inner` is, or plays, `outer` somewhere inside (nesting it there would never end).
     public func comp(_ inner: ID, contains outer: ID) -> Bool {
-        if inner == outer { return true }
-        guard let c = comp(inner) else { return false }
-        return c.clips.contains { $0.comp.map { comp($0, contains: outer) } ?? false }
+        var seen: Set<ID> = [], open = [inner]
+        while let i = open.popLast() {
+            if i == outer { return true }
+            if seen.insert(i).inserted { open += comp(i)?.clips.compactMap(\.comp) ?? [] }
+        }
+        return false
+    }
+
+    /// The same, apart from what nobody sees: which ids were given out, the dates and the log.
+    public func same(as o: Project) -> Bool {
+        var x = self
+        x.counter = o.counter; x.modified = o.modified; x.log = o.log
+        return x == o
     }
 
     public mutating func note(_ who: String, _ what: String) {

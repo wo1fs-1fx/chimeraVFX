@@ -34,10 +34,21 @@ public struct ParamSpec: Identifiable, Sendable {
         public init(_ id: String, _ name: String) { self.id = id; self.name = titled(name) }
     }
 
-    /// Only shown when another setting has one of these values.
+    /// Only shown when another setting has one of these values, or is a number away from 0.
     public struct Condition: Sendable, Hashable {
         public let param: String
         public let values: [String]
+        /// For numbers: how far from 0 they have to be.
+        public let over: Double?
+        public init(param: String, values: [String] = [], over: Double? = nil) { self.param = param; self.values = values; self.over = over }
+
+        public func holds(_ v: Value) -> Bool {
+            guard let over else { return values.contains(v.text) }
+            if case .point(let p) = v { return max(abs(p.x), abs(p.y)) > over }
+            return abs(v.number) > over
+        }
+        /// In words, after "with": "mode soft or hard", "drift other than 0".
+        public var words: String { over.map { $0 == 0 ? "\(param) other than 0" : "\(param) over \($0.short)" } ?? "\(param) \(values.joined(separator: " or "))" }
     }
 
     public let id: String
@@ -133,6 +144,8 @@ public struct ParamSpec: Identifiable, Sendable {
 
     /// Shown only when `param` (a choice or an on/off setting) has one of `values`.
     public func when(_ param: String, _ values: String...) -> ParamSpec { var s = self; s.condition = Condition(param: param, values: values); return s }
+    /// Shown only while the number `param` is away from 0 (further than `limit`): for settings that do nothing until another slider is moved.
+    public func when(_ param: String, over limit: Double) -> ParamSpec { var s = self; s.condition = Condition(param: param, over: limit); return s }
 
     // MARK: Reading values
 
@@ -182,7 +195,7 @@ public struct ParamSpec: Identifiable, Sendable {
             default: return nil
             }
         case .choice:
-            if case .number(let d) = v, Int(d) >= 0, Int(d) < options.count { return .text(options[Int(d)].id) }
+            if case .number(let d) = v, options.indices.contains(d.rounded(.towardZero).whole) { return .text(options[d.rounded(.towardZero).whole].id) }
             let k = Easing.key(v.text)
             if let o = options.first(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }) { return .text(o.id) }
             if let o = options.first(where: { !k.isEmpty && (Easing.key($0.name).hasPrefix(k) || Easing.key($0.id).hasPrefix(k)) }) { return .text(o.id) }

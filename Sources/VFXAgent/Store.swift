@@ -30,6 +30,7 @@ public final class ProjectStore: @unchecked Sendable {
     /// How each file was when it was last read or written here, to notice changes made by others.
     private var seen: [ID: Stamp] = [:]
     private var infos: [ID: (stamp: Stamp, info: ProjectInfo)] = [:]
+    private var left: [ID: (remarks: [String], kept: Bool)] = [:]
 
     public init(folder: URL = Places.projects) { self.folder = folder }
 
@@ -91,16 +92,23 @@ public final class ProjectStore: @unchecked Sendable {
 
     public func load(_ id: ID) throws -> Project { try read(id).project }
 
+    /// What was left out or put right when a project was last read here: mistakes in files written by hand.
+    public func remarks(_ id: ID) -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        return left[id]?.remarks ?? []
+    }
+
     /// The project and the bytes it was read from.
     func read(_ id: ID) throws -> (project: Project, data: Data) {
         guard exists(id) else { throw ProjectMissing(id: id) }
         let stamp = Stamp(file(id))
         let data: Data
         do { data = try Data(contentsOf: file(id)) } catch { throw CommandError("Can't read \(file(id).path): \(error.localizedDescription)") }
-        var p = try ProjectFile.decode(data, name: "\(id).json")
+        let notes = ReadingNotes()
+        var p = try ProjectFile.decode(data, name: "\(id).json", notes: notes)
         // The file name is the id, also when someone copied or renamed the file.
         p.id = id
-        lock.lock(); seen[id] = stamp; lock.unlock()
+        lock.lock(); seen[id] = stamp; left[id] = notes.lines.isEmpty ? nil : (notes.lines, false); lock.unlock()
         return (p, data)
     }
 
@@ -121,7 +129,11 @@ public final class ProjectStore: @unchecked Sendable {
                 lock.lock()
                 let known = seen[project.id]
                 lock.unlock()
-                guard known == Stamp(file(project.id)) else { throw ProjectChanged(id: project.id) }
+                if let now = Stamp(file(project.id)), now != known {
+                    // What nobody can read, and nobody is writing any more, doesn't stop this version. `write` keeps it in the trash folder.
+                    guard now.date < Date() - 3, let d = try? Data(contentsOf: file(project.id)), (try? ProjectFile.decode(d, name: "")) == nil else { throw ProjectChanged(id: project.id) }
+                    lock.lock(); left[project.id] = (["it couldn't be read"], false); lock.unlock()
+                }
             }
             var p = project
             p.modified = Date()
@@ -140,6 +152,15 @@ public final class ProjectStore: @unchecked Sendable {
 
     /// Call inside `locked`.
     func write(_ data: Data, id: ID) throws {
+        lock.lock()
+        let losing = left[id]?.kept == false
+        left[id]?.kept = true
+        lock.unlock()
+        if losing {
+            // What couldn't be read is about to be gone for good: the file as it was goes to the trash folder.
+            try? FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+            try? FileManager.default.copyItem(at: file(id), to: trash.appendingPathComponent("\(id) before \(Int(Date().timeIntervalSince1970)).json"))
+        }
         try Files.write(data, to: file(id))
         lock.lock(); seen[id] = Stamp(file(id)); lock.unlock()
     }
@@ -218,9 +239,11 @@ enum ProjectFile {
     }
 
     /// Throws what is wrong with a file and what can be done, in words people understand.
-    static func decode(_ data: Data, name: String) throws -> Project {
+    /// `notes` gets what could be left out or put right.
+    static func decode(_ data: Data, name: String, notes: ReadingNotes? = nil) throws -> Project {
         struct Head: Decodable { var version: Int?; var name: String? }
         let d = JSONDecoder()
+        d.userInfo[ReadingNotes.key] = notes
         d.dateDecodingStrategy = .custom { x in
             let s = try x.singleValueContainer().decode(String.self)
             return ISO.date(s) ?? fine.date(from: s) ?? .distantPast
@@ -240,18 +263,7 @@ enum ProjectFile {
     }()
 
     /// What a decoding error means and where it is: "comps › 0 › clips › 3: “start” is missing".
-    static func explain(_ error: Error) -> String {
-        func path(_ c: DecodingError.Context) -> String { c.codingPath.map { k in k.intValue.map(String.init) ?? k.stringValue }.joined(separator: " › ") }
-        func at(_ c: DecodingError.Context, _ what: String) -> String { c.codingPath.isEmpty ? what : "\(path(c)): \(what)" }
-        switch error {
-        case DecodingError.keyNotFound(let k, let c): return at(c, "“\(k.stringValue)” is missing")
-        case DecodingError.typeMismatch(_, let c), DecodingError.valueNotFound(_, let c): return at(c, "it isn't what it should be")
-        case DecodingError.dataCorrupted(let c):
-            let detail = (c.underlyingError as NSError?)?.userInfo["NSDebugDescription"] as? String
-            return at(c, (detail ?? c.debugDescription).trimmingCharacters(in: CharacterSet(charactersIn: ".")))
-        default: return error.localizedDescription
-        }
-    }
+    static func explain(_ error: Error) -> String { ReadingNotes.explain(error) }
 }
 
 enum Files {

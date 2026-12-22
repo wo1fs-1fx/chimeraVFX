@@ -4,7 +4,7 @@ import Testing
 import VFXCore
 
 /// The examples are what small models copy, so every one of them has to work.
-struct ExampleTests {
+@Lane1 struct ExampleTests {
     @Test func everyExampleWorks() throws {
         for o in Op.all where !["export_status", "cancel_export", "show"].contains(o.name) {
             let b = try Bench.full()

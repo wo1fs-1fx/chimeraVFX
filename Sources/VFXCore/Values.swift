@@ -37,6 +37,13 @@ public extension Double {
 
     func clamped(_ lo: Double, _ hi: Double) -> Double { Swift.min(Swift.max(self, lo), hi) }
 
+    /// Times closer than this are the same moment: files keep six decimals, people and agents often write three. (The shortest frame
+    /// lasts 0.0042 s.)
+    static let sameTime = 0.00051
+
+    /// The nearest whole number. Never stops the program: 0 for what isn't a number, a very large one for what is too large.
+    var whole: Int { isNaN ? 0 : Int(rounded().clamped(-1e15, 1e15)) }
+
     /// A short decimal text: 12, 12.5, 0.333.
     var short: String {
         guard isFinite else { return "0" }
@@ -85,7 +92,7 @@ public struct RGBA: Hashable, Sendable {
     }
 
     public var hex: String {
-        func b(_ v: Double) -> Int { Int((v.clamped(0, 1) * 255).rounded()) }
+        func b(_ v: Double) -> Int { (v.clamped(0, 1) * 255).whole }
         let s = String(format: "#%02X%02X%02X", b(r), b(g), b(b_))
         return a >= 0.9985 ? s : s + String(format: "%02X", b(a))
     }
@@ -140,7 +147,8 @@ public struct Outline: Hashable, Sendable, Codable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         closed = try c.decodeIfPresent(Bool.self, forKey: .closed) ?? true
-        points = try c.decodeIfPresent([PathPoint].self, forKey: .points) ?? []
+        // Any object would do otherwise, and become an empty outline.
+        points = try c.decode([PathPoint].self, forKey: .points)
     }
 }
 
@@ -255,10 +263,12 @@ extension Value: Codable {
         let c = try decoder.singleValueContainer()
         if let b = try? c.decode(Bool.self) { self = .bool(b) }
         else if let d = try? c.decode(Double.self) { self = .number(d) }
-        else if let s = try? c.decode(String.self) { self = Value.isHex(s) ? .color(RGBA(s)!) : .text(s) }
+        // Only what is written exactly as colors are written here, so that a title "#facade" comes back letter by letter.
+        else if let s = try? c.decode(String.self) { if Value.isHex(s), let x = RGBA(s), x.hex == s { self = .color(x) } else { self = .text(s) } }
         else if let p = try? c.decode([Double].self), p.count == 2 { self = .point(Vec2(p[0], p[1])) }
         else if let v = try? c.decode([Vec2].self) { self = .curve(v) }
         else if let o = try? c.decode(Outline.self) { self = .outline(o) }
+        else if let o = try? c.decode([String: Double].self), let x = o["x"], let y = o["y"] { self = .point(Vec2(x, y)) }
         else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "not a value") }
     }
 
