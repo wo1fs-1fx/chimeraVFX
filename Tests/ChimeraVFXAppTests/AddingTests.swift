@@ -65,6 +65,18 @@ struct AddingTests {
             #expect(m.clip!.effects.map(\.type) == before.dropLast() + [ChimeraFX.effect, "cinemaBars"] && m.effect == m.clip!.effects.dropLast().last?.id)
         }
         #expect(m.clip!.ungraded.effects.map(\.type) == Array(before.dropLast()))
+        // Copied to a clip that has another look, it is the only one there, too.
+        m.edit("Two Clips") { p in p.mainComp.clips = [m.clip!, .plain("b", 3, 3)] }
+        m.select("b")
+        m.use(.look(looks[2].id))
+        m.addEffect("filmGrain")
+        m.select("a")
+        m.edit("Only the Look") { p in p.mainComp.clips[0].effects.removeAll { $0.type != ChimeraFX.effect } }
+        m.copy()
+        m.select("b")
+        m.pasteAttributes()
+        #expect(m.clip!.effects.map(\.type) == [ChimeraFX.effect, "filmGrain"])
+        #expect(m.clip!.effects[0].params == m.comp.clip("a")!.effects[0].params)
     }
 
     /// Who adds a title wants to see it, not the nothing it begins with.

@@ -103,7 +103,7 @@ extension AppModel {
             for k in list {
                 let new = s.effects.filter { EffectRegistry.shared[$0.type] != nil }.map { Effect(id: p.newID("e"), type: $0.type, params: $0.params.mapValues { Prop($0) }) }
                 made += new.map(\.id)
-                _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].effects += new } }
+                _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].add(new) } }
             }
         }
         if selection.isEmpty, let k = list.first { select(k.id) }
@@ -122,7 +122,7 @@ extension AppModel {
                     _ = p.edit(compID) { c in if let i = c.index(k.id), let j = c.clips[i].effects.firstIndex(where: { $0.id == e.id }) { c.clips[i].effects[j].params["look"] = v; c.clips[i].effects[j].enabled = true } }
                 } else {
                     let e = Effect(id: p.newID("e"), type: ChimeraFX.effect, params: ["look": v])
-                    _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].add(look: e) } }
+                    _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].add([e]) } }
                 }
             }
         }
@@ -535,7 +535,7 @@ extension AppModel {
                 let fresh = from.effects.map { e in var n = e.copy(p.newID("e")); n.mask = e.mask.flatMap { names[$0] }; return n }
                 _ = p.edit(compID) { c in
                     guard let i = c.index(id) else { return }
-                    if effects { c.clips[i].effects += fresh.filter { e in EffectRegistry.shared[e.type].map { $0.kind == .audio ? c.clips[i].kind.hasAudio : c.clips[i].kind.isVisual } ?? false } }
+                    if effects { c.clips[i].add(fresh.filter { e in EffectRegistry.shared[e.type].map { $0.kind == .audio ? c.clips[i].kind.hasAudio : c.clips[i].kind.isVisual } ?? false }) }
                     if c.clips[i].kind.isVisual { c.clips[i].masks += masks }
                     if motion { for s in ClipProps.transform where c.clips[i].spec(s.id) != nil { c.clips[i].props[s.id] = from.props[s.id] }; c.clips[i].blend = from.blend }
                 }
