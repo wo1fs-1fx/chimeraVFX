@@ -123,7 +123,8 @@ extension Desk {
     /// Everything the panel shows for a clip, from top to bottom.
     func lines(_ k: Clip) -> [PanelLine] {
         var out: [PanelLine] = []
-        for p in Part.of(k.kind) {
+        // A gap only has a length, and a color when it should be one.
+        for p in Timeline.isGap(k) ? [.solid] : Part.of(k.kind) {
             out.append(.title(p))
             if isOpen(p, k) { fill(&out, p, k) }
             out.append(.end(p))
