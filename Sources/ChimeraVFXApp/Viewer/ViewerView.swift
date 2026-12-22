@@ -101,6 +101,7 @@ final class ViewerView: NSView, KeyTaker {
         }
         typing.follow()
         crop.follow()
+        loupe.follow()
         if model.viewer.tool != .pen, pen.isDrawing { pen.finish() }
         if let id = masks.shaping, model.selection != [id] { masks.shaping = nil }
         if let p = pointer, drag == nil { look(at: p, NSEvent.modifierFlags) }
@@ -251,7 +252,7 @@ final class ViewerView: NSView, KeyTaker {
                 ink.line(a - d, a + d, StageInk.bright, width: 0.5); ink.line(b - d, b + d, StageInk.bright, width: 0.5)
             }
             if let n = g.distance, (b - a).length > 8 {
-                ink.word(BoxHandles.round(n), .guide, at: (a + b) * 0.5 + (upright ? ViewPoint(6, 0) : ViewPoint(0, 6)), hang: upright ? (0, 0.5) : (0.5, 0))
+                ink.word("\(Int(n.rounded()))", .guide, at: (a + b) * 0.5 + (upright ? ViewPoint(6, 0) : ViewPoint(0, 6)), hang: upright ? (0, 0.5) : (0.5, 0))
             }
             if let n = g.name { ink.word(n.count > 22 ? n.prefix(21) + "…" : n, .guide, at: upright ? ViewPoint(a.x, max(4, a.y) + 5) : ViewPoint(max(4, a.x) + 5, a.y), hang: upright ? (0.5, 0) : (0, 0.5)) }
         }
@@ -289,7 +290,7 @@ final class ViewerView: NSView, KeyTaker {
         let was = (grip?.id, over)
         grip = grip(at: p, flags)
         over = grip == nil && picks && showsHandles && !masks.isActive(scene) ? scene.hits(map.stage(p)).first : nil
-        if was != (grip?.id, over) { redraw() }
+        if was != (grip?.id, over) || model.viewer.picking { redraw() }
         cursor.set()
     }
 

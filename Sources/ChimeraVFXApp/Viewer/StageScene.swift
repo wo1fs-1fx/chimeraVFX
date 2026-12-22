@@ -113,6 +113,7 @@ extension Comp {
             v = v.with(components: new.indices.map { under[$0] + new[$0] - old[$0] })
         }
         v = s.coerce(v) ?? v
+        if case .outline(let o) = v { v = .outline(o.mapped({ $0.tidied }, { $0.tidied })) }
         if p.keys.isEmpty { p.value = v } else { p.setKey(t, v, path: path, tolerance: frame * 0.51) }
         clips[i].store(r, p)
     }
