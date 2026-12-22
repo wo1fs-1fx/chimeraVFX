@@ -98,13 +98,16 @@ extension AppModel {
     private func add(stack s: EffectStack) {
         let list = changeable(aimed.filter { $0.kind.isVisual }, hint: "Select a clip first.")
         guard !list.isEmpty else { return }
+        var made: [ID] = []
         edit("Add \(s.name)") { p in
             for k in list {
                 let new = s.effects.filter { EffectRegistry.shared[$0.type] != nil }.map { Effect(id: p.newID("e"), type: $0.type, params: $0.params.mapValues { Prop($0) }) }
+                made += new.map(\.id)
                 _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].effects += new } }
             }
         }
         if selection.isEmpty, let k = list.first { select(k.id) }
+        effect = clip?.effects.first { made.contains($0.id) }?.id
         visit(list)
     }
 
@@ -119,11 +122,13 @@ extension AppModel {
                     _ = p.edit(compID) { c in if let i = c.index(k.id), let j = c.clips[i].effects.firstIndex(where: { $0.id == e.id }) { c.clips[i].effects[j].params["look"] = v; c.clips[i].effects[j].enabled = true } }
                 } else {
                     let e = Effect(id: p.newID("e"), type: ChimeraFX.effect, params: ["look": v])
-                    _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].effects.append(e) } }
+                    _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].add(look: e) } }
                 }
             }
         }
         if selection.isEmpty, let k = list.first { select(k.id) }
+        // Its strength is what people change next.
+        effect = clip?.effects.first { $0.type == ChimeraFX.effect }?.id
         visit(list)
     }
 

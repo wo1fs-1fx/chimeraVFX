@@ -192,7 +192,7 @@ extension AppModel {
             let new = p.newID("e")
             _ = p.edit(comp) { c in
                 for i in c.clips.indices where ids.contains(c.clips[i].id) {
-                    if let j = c.clips[i].effects.firstIndex(where: { $0.type == ChimeraFX.effect }) { c.clips[i].effects[j].params["look"] = Prop(.text(look.json)) } else { c.clips[i].effects.append(Effect(id: new, type: ChimeraFX.effect, params: ["look": Prop(.text(look.json))])) }
+                    if let j = c.clips[i].effects.firstIndex(where: { $0.type == ChimeraFX.effect }) { c.clips[i].effects[j].params["look"] = Prop(.text(look.json)) } else { c.clips[i].add(look: Effect(id: new, type: ChimeraFX.effect, params: ["look": Prop(.text(look.json))])) }
                 }
             }
         }

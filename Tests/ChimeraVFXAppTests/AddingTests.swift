@@ -52,6 +52,21 @@ struct AddingTests {
         #expect(m.toast?.text.contains("beats") == true)
     }
 
+    /// The inspector shows what a stack or a look brought. A look goes under cinema bars at the end, so that they stay black, and takes the place of another one where that is.
+    @Test func stacksAndLooksShowUp() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3)] }, looks = LookStore.shared.all
+        m.select("a")
+        m.addEffect("crt")
+        m.use(.stack(try #require(PresetRegistry.shared.stacks.first { $0.effects.last?.type == "cinemaBars" }).id))
+        #expect(m.effect == m.clip?.effects[1].id)
+        let before = m.clip!.effects.map(\.type)
+        for l in looks.prefix(2) {
+            m.use(.look(l.id))
+            #expect(m.clip!.effects.map(\.type) == before.dropLast() + [ChimeraFX.effect, "cinemaBars"] && m.effect == m.clip!.effects.dropLast().last?.id)
+        }
+        #expect(m.clip!.ungraded.effects.map(\.type) == Array(before.dropLast()))
+    }
+
     /// Who adds a title wants to see it, not the nothing it begins with.
     @Test func titlesShowAtOnce() throws {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }
