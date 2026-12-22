@@ -21,6 +21,8 @@ import VFXEffects
             #expect(found.contains(id), "\(words): \(found)")
         }
         #expect(EffectRegistry.shared.search("the effect").count > 0 && EffectRegistry.shared.search("qqqq").isEmpty)
+        // Of several that have the word in their name, the typical one comes first.
+        for (words, id) in [("painting", "oilPaint"), ("paint", "oilPaint"), ("grain", "filmGrain"), ("grey", "blackWhite")] { #expect(EffectRegistry.shared.search(words).first?.id == id, "\(words)") }
     }
 
     @Test func wordsAreUnderstoodHoweverTheyAreWritten() {
@@ -35,5 +37,9 @@ import VFXEffects
         #expect(SearchWords("make it look like the video").list == ["make", "it", "look", "like", "the", "video"] && SearchWords("make it foggy").list == ["foggy"] && SearchWords(" ,! ").isEmpty)
         #expect(score("foggy", SearchText("Fog")) > 0 && score("noisy", SearchText("Noise")) > 0 && score("flickering", SearchText("Flicker")) > 0)
         #expect(SearchText("Fog").fit(SearchWords("thick fog")).found == 1)
+        for (here, there) in [("gray", "grey"), ("color change", "colour change"), ("center", "centres"), ("stabilize", "stabilise")] {
+            let t = SearchText("Something", tags: [here])
+            #expect(score(there, t) > 0 && score(there, t) >= score(here, t) - 1, "\(there)")
+        }
     }
 }
