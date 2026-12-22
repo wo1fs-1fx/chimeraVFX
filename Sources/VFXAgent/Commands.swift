@@ -44,6 +44,9 @@ public final class CommandEngine: @unchecked Sendable {
     public var patience = 20.0
     let tools = Tools()
     let exports = Exports()
+    /// Hears how the exports go that commands start, so that an app can show them. Called from any thread; set it before the first command.
+    public var exportNews: (@Sendable (ExportNews) -> Void)? { get { exports.news } set { exports.news = newValue } }
+    public func stopExport(_ id: String) { exports.stop(id) }
 
     public init(host: CommandHost) {
         self.host = host

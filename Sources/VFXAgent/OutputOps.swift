@@ -195,10 +195,10 @@ enum Output {
         if let d = call.draft {
             // Nothing leaves the house before the whole batch is safe.
             let id = Exports.newID()
-            d.afterwards { [url, s] in _ = x.start((try? call.engine.host.load(p.id)) ?? p, comp: c.id, to: url, s, id: id) }
+            d.afterwards { [url, s] in _ = x.start((try? call.engine.host.load(p.id)) ?? p, comp: c.id, to: url, s, who: call.who, id: id) }
             return CommandResult("Export \(id) starts when the batch is saved. It will be \(url.path); export_status tells how far it is.", project: p.id, data: ["export": .string(id), "file": .string(url.path)])
         }
-        let job = x.start(p, comp: c.id, to: url, s), now = x.wait(job.id, wait, news: call.progress) ?? job
+        let job = x.start(p, comp: c.id, to: url, s, who: call.who), now = x.wait(job.id, wait, news: call.progress) ?? job
         return report(now, call, p.id)
     }
 
