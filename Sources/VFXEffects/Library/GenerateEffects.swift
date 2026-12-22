@@ -3,7 +3,8 @@ import VFXCore
 /// Pictures made from nothing: backgrounds that fill the frame, and overlays that return alpha to lie over other clips.
 /// The larger families have files of their own (Generate….swift).
 enum GenerateEffects {
-    static let all: [EffectDef] = [gradient, meshGradient, clouds, aurora, starfield, synthHorizon, plasma, lavaLamp, stripes, checkerboard, dotGrid, gridLines, tvStatic, smokeBackdrop, silk, blobs, bubblesY2K, paperTexture]
+    static let all: [EffectDef] = [gradient, meshGradient, clouds, aurora, starfield, synthHorizon, plasma, lavaLamp, stripes, checkerboard, dotGrid, gridLines, tvStatic, smokeBackdrop, silk, blobs, bubblesY2K, paperTexture,
+                                       rain, snow, dust, bokehLights, confetti, sparks, fire, fog, lightning, petals, hearts]
 
     /// Metal helpers the generators share.
     static let kit = """
