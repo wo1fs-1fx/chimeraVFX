@@ -414,8 +414,8 @@ enum Driver {
         let (c, code) = special[name] ?? (name, 0xFFF)
         // What lies over the window and the start screen take their keys before text and menus do, as in the real app.
         if front === window, code != 0xFFF || f.contains(.command), let e = event(.keyDown, c, code, f), f.isEmpty && OverlayHost.handle(e, model) || model.start.handle(e) { return }
-        // Escape stands for the Cancel button of a sheet, whatever has the focus in it.
-        if front !== window, code == 53, let e = event(.keyDown, c, code, f), front.performKeyEquivalent(with: e) { return }
+        // Escape stands for the Cancel button of a sheet and Return for its main one, whatever has the focus in it.
+        if front !== window, code == 53 || code == 36, let e = event(.keyDown, c, code, f), front.performKeyEquivalent(with: e) { return }
         // While text is typed, editing keys go through the input system, which only works in the active app: they are given to the text directly.
         if let v = front.firstResponder as? NSTextView, f.intersection([.command, .control]).isEmpty {
             let editing: [String: Selector] = [

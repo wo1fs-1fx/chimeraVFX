@@ -685,7 +685,11 @@ extension EffectDef {
     func moves(_ v: ParamValues) -> Bool {
         let rests = still?(v) ?? false
         if animated, !rests { return true }
-        if case .none = memory {} else { return true }
+        switch memory {
+        case .none: break
+        case .held(let rate): if rate(v) > 0 { return true }
+        default: return true
+        }
         func moving(_ a: EffectAsset) -> Bool {
             switch a {
             case .lines, .linesAt: return !rests

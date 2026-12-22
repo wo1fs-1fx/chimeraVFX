@@ -5,7 +5,7 @@ extension RetroEffects {
     static let camcorder = EffectDef(
         "camcorder", "Camcorder", .retro,
         about: "A family camcorder of the nineties: hard sharpened edges, cool whites, glowing highlights and the viewfinder's date, time, REC and battery.",
-        tags: ["home video", "date stamp", "timestamp", "rec", "viewfinder", "90s", "2000s", "tape", "video", "party", "found footage", "old", "skate video", "footage", "home movie", "vhs", "backrooms", "liminal", "birthday", "1990s", "recording"],
+        tags: ["home video", "date stamp", "timestamp", "rec", "viewfinder", "handycam", "90s", "2000s", "tape", "video", "party", "found footage", "old", "skate video", "footage", "home movie", "vhs", "backrooms", "liminal", "birthday", "1990s", "recording"],
         params: [
             .percent("strength", "Video Look", 70, 0...100, "Low detail, bleeding color and lifted blacks of a small video camera"),
             .percent("sharpen", "Hard Edges", 60, 0...200, "The dark and bright rims of electronic sharpening"),
