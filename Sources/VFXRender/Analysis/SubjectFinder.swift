@@ -6,11 +6,34 @@ import VFXCore
 import Vision
 
 /// Finds the person or main subject of a picture with Vision: a mask with soft edges that stays steady from frame to frame.
-/// A new frame takes about 20 ms, one it knows nothing. Safe from every thread.
+/// A new frame takes about 20 ms, one it was told to expect a tenth of that, and one it knows nothing. Safe from every thread.
 public final class SubjectFinder: SubjectSource, @unchecked Sendable {
     private struct Key: Hashable {
         let identity: Int, width: Int, height: Int
         init(_ f: SourceFrame) { identity = f.identity; width = f.width; height = f.height }
+    }
+
+    /// What a frame shows by itself. This takes nearly all of the time, and several can be looked at side by side.
+    private struct Sight {
+        let look: [UInt8], small: MTLTexture, width: Int, height: Int
+        /// The things in it with where they are, and those of them that are the subject unless the frame before says something else.
+        var things: (found: VNInstanceMaskObservation, handler: VNImageRequestHandler)?, main = IndexSet()
+        var mask: MTLTexture?
+    }
+
+    /// A frame somebody will ask for. Whoever comes first looks at it, the other waits.
+    private final class Coming: @unchecked Sendable {
+        let key: Key
+        private let lock = NSLock()
+        private var sight: Sight?
+        init(_ k: Key) { key = k }
+        func sight(_ look: () throws -> Sight) rethrows -> Sight {
+            lock.lock(); defer { lock.unlock() }
+            if let sight { return sight }
+            let s = try look()
+            sight = s
+            return s
+        }
     }
 
     /// The last frame of a clip: what is still in the same place keeps its mask.
@@ -26,8 +49,11 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
     private static let longest = 1920
     private static let memory = 96_000_000
 
-    /// `lock` for what is known; `work` for finding, one frame after the other because each helps the next.
+    /// `lock` for what is known; `work` for the masks, one frame after the other because each helps the next.
     private let lock = NSLock(), work = NSLock()
+    /// Three at a time are twice as fast as one after the other, more bring nothing.
+    private let ahead: OperationQueue = { let q = OperationQueue(); q.name = "vfx.subjects"; q.maxConcurrentOperationCount = 3; q.qualityOfService = .userInitiated; return q }()
+    private var coming: [Coming] = []
     private var known: [Key: MTLTexture?] = [:], order: [Key] = [], bytes = 0
     private var past: [Past] = []
     private var tools: Tools?
@@ -41,10 +67,41 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
         defer { work.unlock() }
         if let m = remembered(key) { return m }
         do {
-            let m = try autoreleasepool { try find(frame, device) }
+            let m = try autoreleasepool {
+                let t = try tools(device), c = take(key) ?? Coming(key)
+                return try mask(c.sight { try look(frame, t) }, t)
+            }
             remember(m, key)
             return m
         } catch { return nil } // Not remembered: the next time it may work.
+    }
+
+    public func expect(_ frame: SourceFrame, device: MTLDevice) {
+        let c = Coming(Key(frame))
+        lock.lock()
+        let isNew = known[c.key] == nil && coming.count < 12 && !coming.contains { $0.key == c.key }
+        if isNew { coming.append(c) }
+        lock.unlock()
+        guard isNew else { return }
+        ahead.addOperation { [self] in
+            lock.lock()
+            let isWanted = coming.contains { $0 === c }
+            lock.unlock()
+            if isWanted { autoreleasepool { _ = try? c.sight { try look(frame, tools(device)) } } }
+        }
+        // Nobody comes for it when playing stops or jumps, and it holds a large picture.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3) { [weak self] in _ = self?.take(c.key) }
+    }
+
+    /// The one that was expected, which nobody else gets then.
+    private func take(_ k: Key) -> Coming? { lock.lock(); defer { lock.unlock() }; return coming.firstIndex { $0.key == k }.map { coming.remove(at: $0) } }
+
+    private func tools(_ device: MTLDevice) throws -> Tools {
+        lock.lock(); defer { lock.unlock() }
+        if let tools, tools.device === device { return tools }
+        let t = try Tools(device)
+        tools = t
+        return t
     }
 
     /// True when the answer for this frame is known, so that asking for it takes no time.
@@ -68,31 +125,38 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
 
     // MARK: Finding
 
-    private func find(_ frame: SourceFrame, _ device: MTLDevice) throws -> MTLTexture? {
-        let t: Tools
-        if let have = tools, have.device === device { t = have } else { t = try Tools(device); tools = t; past = [] }
+    private func look(_ frame: SourceFrame, _ t: Tools) throws -> Sight {
         let shrink = min(1, Double(Self.longest) / Double(max(frame.uprightWidth, frame.uprightHeight, 1)))
         let w = max(16, Int((Double(frame.uprightWidth) * shrink).rounded())), h = max(16, Int((Double(frame.uprightHeight) * shrink).rounded()))
         let (pixels, small) = try t.upright(frame, w, h)
-
-        // The same shot as before, if a frame looks about the same.
-        let look = Self.look(small)
-        var before: Past?
-        if let (i, d) = past.enumerated().map({ ($0.offset, Self.difference($0.element.look, look)) }).min(by: { $0.1 < $1.1 }), d < 15 { before = past.remove(at: i) }
-
+        var s = Sight(look: Self.look(small), small: small, width: w, height: h)
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels), things = VNGenerateForegroundInstanceMaskRequest()
         try handler.perform([things])
-        var raw: MTLTexture?, place = [Bool](repeating: false, count: Self.grid * Self.grid)
-        if let found = things.results?.first {
-            let (main, spot) = Self.main(found, before?.place)
-            if !main.isEmpty { raw = try t.texture(try found.generateScaledMaskForImage(forInstances: main, from: handler)); place = spot }
+        if let found = things.results?.first, !found.allInstances.isEmpty {
+            s.things = (found, handler)
+            s.main = Self.main(found, nil).0
+            s.mask = try t.texture(try found.generateScaledMaskForImage(forInstances: s.main, from: handler))
+        } else { s.mask = try people(handler, t) }
+        return s
+    }
+
+    /// The mask of a frame, steadied with the one before.
+    private func mask(_ s: Sight, _ t: Tools) throws -> MTLTexture? {
+        past.removeAll { $0.mask.device !== t.device }
+        // The same shot as before, if a frame looks about the same.
+        var before: Past?
+        if let (i, d) = past.enumerated().map({ ($0.offset, Self.difference($0.element.look, s.look)) }).min(by: { $0.1 < $1.1 }), d < 15 { before = past.remove(at: i) }
+        var raw = s.mask, place = [Bool](repeating: false, count: Self.grid * Self.grid)
+        if let (found, handler) = s.things {
+            let main: IndexSet
+            (main, place) = Self.main(found, before?.place)
+            if main != s.main { raw = try t.texture(try found.generateScaledMaskForImage(forInstances: main, from: handler)) }
         }
-        if raw == nil { raw = try people(handler, t) }
         // It can be missed for a moment: where nothing changed the mask then goes away softly, or not at all.
         let missing = raw == nil ? (before?.missing ?? 99) + 1 : 0
         guard missing < 6 else { return nil }
-        let mask = try t.steady(raw, small, before.map { ($0.picture, $0.mask) }, w, h)
-        past.append(Past(look: look, picture: small, mask: mask, place: raw == nil ? before?.place ?? place : place, missing: missing))
+        let mask = try t.steady(raw, s.small, before.map { ($0.picture, $0.mask) }, s.width, s.height)
+        past.append(Past(look: s.look, picture: s.small, mask: mask, place: raw == nil ? before?.place ?? place : place, missing: missing))
         if past.count > 6 { past.removeFirst() }
         return mask
     }
@@ -166,9 +230,10 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
     }
 }
 
-/// The parts of finding a subject that run on the GPU.
-private final class Tools {
+/// The parts of finding a subject that run on the GPU. Safe from every thread.
+private final class Tools: @unchecked Sendable {
     let device: MTLDevice
+    private let lock = NSLock()
     private let queue: MTLCommandQueue
     private let upright, shrink, steady: MTLComputePipelineState
     private var buffers: (width: Int, height: Int, pool: CVPixelBufferPool)?
@@ -211,13 +276,16 @@ private final class Tools {
 
     /// The picture as Vision wants it, upright, and a small copy of it.
     func upright(_ f: SourceFrame, _ w: Int, _ h: Int) throws -> (CVPixelBuffer, MTLTexture) {
+        lock.lock()
         if buffers?.width != w || buffers?.height != h {
             var p: CVPixelBufferPool?
             CVPixelBufferPoolCreate(nil, nil, [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey: w, kCVPixelBufferHeightKey: h, kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &p)
             buffers = p.map { (w, h, $0) }
         }
+        let pool = buffers?.pool
+        lock.unlock()
         var made: CVPixelBuffer?
-        if let p = buffers?.pool { CVPixelBufferPoolCreatePixelBuffer(nil, p, &made) }
+        if let pool { CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made) }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
         d.usage = [.shaderRead, .shaderWrite]
         guard let b = made, let s = CVPixelBufferGetIOSurface(b)?.takeUnretainedValue(), let out = device.makeTexture(descriptor: d, iosurface: s, plane: 0) else { throw CommandError("There is no memory left for a picture.") }

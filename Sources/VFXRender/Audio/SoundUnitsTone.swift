@@ -34,14 +34,18 @@ final class LowCutUnit: SoundUnit {
 
 final class MuffledUnit: SoundUnit {
     private let filters = Filters(3), dry = Stereo(SoundUnit.size)
+    /// Where the amount is. A jump, like the one from muffled to clear when the beat drops, takes 40 ms: it goes through eight octaves, and all of
+    /// them at once would crack.
+    private var amount: Double?
 
     override func run(_ l: Samples, _ r: Samples, _ m: Moment) -> Bool {
-        let n = SoundUnit.size
+        let n = SoundUnit.size, start = amount ?? m.from["amount"], end = start + min(14, max(-14, m.to["amount"] - start))
+        amount = end
         // Fully there from 3 % on; at 0 nothing is touched.
-        let a = min(1, m.from["amount"] / 3), b = min(1, m.to["amount"] / 3)
+        let a = min(1, start / 3), b = min(1, end / 3)
         dry.l.copy(l, n); dry.r.copy(r, n)
         func row(_ p: ParamValues, _ i: Int) -> [Biquad] {
-            let amount = p["amount"] / 100, t = Double(i) / Mixer.rate
+            let amount = end / 100, t = Double(i) / Mixer.rate
             // Two slow waves that never meet again the same way, up to an octave each way.
             let swing = (0.6 * sin(2 * .pi * 0.21 * t) + 0.4 * sin(2 * .pi * 0.57 * t + 1)) * p["wobble"] / 100
             // 22 kHz at 0, 870 Hz at 60 %, 100 Hz at 100 %.
@@ -176,10 +180,15 @@ private func blend(_ l: Samples, _ r: Samples, _ dry: Past, _ delay: Int, _ m: S
 }
 
 final class CrusherUnit: SoundUnit {
-    private let filters = Filters(2), dry = Past(1)
+    private let filters = Filters(2), dry = Past(1), scale = Samples.allocate(capacity: SoundUnit.size)
     private var held: (Float, Float) = (0, 0)
+    /// The loudest of each block of the last half second. The steps of level are parts of the loudest of these: a quiet voice would otherwise lie
+    /// below the first one and be gone. (What is far below everything still goes, like the noise between words.)
+    private var peaks = [Float](repeating: 0, count: 96), top = CrusherUnit.least
+    private static let least: Float = 0.06
+    deinit { scale.deallocate() }
 
-    override func memory(_ p: ParamValues) -> Double { 0.03 }
+    override func memory(_ p: ParamValues) -> Double { 0.53 }
 
     override func run(_ l: Samples, _ r: Samples, _ m: Moment) -> Bool {
         let n = SoundUnit.size
@@ -195,11 +204,17 @@ final class CrusherUnit: SoundUnit {
             }
         }
         // Steps of level, with silence as one of them.
-        var steps = Float(pow(2, m.to["bits"] - 1)), size = 1 / steps, half: Float = 0.5, count = Int32(n)
+        let k = m.clock / n % peaks.count
+        peaks[k < 0 ? k + peaks.count : k] = max(vDSP.maximumMagnitude(UnsafeBufferPointer(start: l, count: n)), vDSP.maximumMagnitude(UnsafeBufferPointer(start: r, count: n)))
+        let loud = max(CrusherUnit.least, vDSP.maximum(peaks)), parts = Float(pow(2, m.to["bits"] - 1))
+        var first = top / parts, last = loud / parts, half: Float = 0.5, count = Int32(n)
+        top = loud
+        vDSP_vgen(&first, &last, scale, 1, vDSP_Length(n))
         for x in [l, r] {
-            vDSP_vsmsa(x, 1, &steps, &half, x, 1, vDSP_Length(n))
+            vDSP_vdiv(scale, 1, x, 1, x, 1, vDSP_Length(n))
+            vDSP_vsadd(x, 1, &half, x, 1, vDSP_Length(n))
             vvfloorf(x, x, &count)
-            vDSP_vsmul(x, 1, &size, x, 1, vDSP_Length(n))
+            vDSP_vmul(x, 1, scale, 1, x, 1, vDSP_Length(n))
         }
         filters.set(m) { p in p.bool("smooth") ? Biquad.qs[2, default: []].map { .lowPass(p["rate"] * 0.42, q: $0) } : [.none, .none] }
         filters.run(l, r)

@@ -19,6 +19,10 @@ struct DetailStrip: View {
                     IconButton(on ? "star.fill" : "star", on ? "Remove from favorites" : "Add to favorites", size: 22, glyph: 11, tint: on ? Theme.warn : Theme.text3) { state.favor(card.item) }
                 }
                 Spacer(minLength: 8)
+                if card.item.isHeard {
+                    TextButton(state.model.player.playing ? "Stop" : "Listen", height: 23) { state.listen() }.onHover { glance(state.preset(card), $0) }.padding(.trailing, 5)
+                        .help("Plays your clip. While the pointer is here, or on a card or preset, it has the effect.")
+                }
                 if !card.isFile { TextButton(card.item.verb, style: .accent, height: 23) { state.use(card) }.help("\(card.item.verb) (Return, or double-click the card)") }
                 if files.isEmpty, let m = state.file(card.item), case let n = state.uses(m.id), n > 0 {
                     TextButton(n == 1 ? "Used Once" : "Used \(n) Times", height: 21) { state.model.showUse(of: m.id) }.help(n == 1 ? "Go to where it is on the timeline" : "Go to where it is on the timeline. Click again for the next place.")

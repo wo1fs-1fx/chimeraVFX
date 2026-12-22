@@ -124,7 +124,7 @@ extension Desk {
     func lines(_ k: Clip) -> [PanelLine] {
         var out: [PanelLine] = []
         // A gap only has a length, and a color when it should be one.
-        for p in Timeline.isGap(k) ? [.solid] : Part.of(k.kind) {
+        for p in Timeline.isGap(k) ? [.solid] : Part.of(k.kind, mixed: model.clips.contains { $0.kind != k.kind }) {
             out.append(.title(p))
             if isOpen(p, k) { fill(&out, p, k) }
             out.append(.end(p))
@@ -193,7 +193,7 @@ extension Desk {
     /// The beats or the sound an effect waits for that the timeline doesn't have yet.
     func lacks(_ e: Effect) -> Set<EffectNeed> { project?.missing(e, in: comp) ?? [] }
 
-    func hasSound(_ k: Clip) -> Bool { k.kind == .audio || (model.project?.item(k.media)?.hasAudio ?? false) || k.kind == .comp }
+    func hasSound(_ k: Clip) -> Bool { model.hasSound(k) }
 
     /// Settings that do nothing as things are: the angle of a gradient without a second color, the corners of a box that isn't there.
     private func idle(_ id: String, _ k: Clip) -> Bool {

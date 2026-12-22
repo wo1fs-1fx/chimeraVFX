@@ -249,7 +249,8 @@ enum Montage {
         let every: Int? = try everyText.flatMap { t in
             if ["energy", "auto", "music", "default"].contains(t) { return nil }
             if ["beat", "everybeat"].contains(t) { return 1 }
-            if ["bar", "everybar", "measure"].contains(t) { return 4 }
+            if ["bar", "everybar", "measure", "bars", "downbeat", "downbeats"].contains(t) { return 4 }
+            if t.contains("other") || t.contains("second") { return 2 }
             guard let n = Int(t.filter(\.isNumber)), (1...32).contains(n) else { throw CommandError("“every” is \"energy\" or a number of beats from 1 to 32, not “\(t)”.") }
             return n
         }

@@ -49,7 +49,8 @@ public enum TimeText {
         if let d = Double(raw) { return d }
         if raw.hasSuffix("%"), let d = Double(raw.dropLast().trimmingCharacters(in: .whitespaces)) { return length * d / 100 }
         if raw.contains(":") {
-            let p = raw.split(separator: ":", omittingEmptySubsequences: false).map { Double($0) }
+            // (00:00:02,500 as in files with subtitles.)
+            let p = raw.split(separator: ":", omittingEmptySubsequences: false).map { Double($0) ?? Double($0.replacingOccurrences(of: ",", with: ".")) }
             guard p.allSatisfy({ $0 != nil }) else { return nil }
             let v = p.map { $0! }
             switch v.count {

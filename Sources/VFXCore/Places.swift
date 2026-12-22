@@ -30,16 +30,33 @@ public enum Places {
 
     /// A media item's file, found again through its bookmark when it was moved. nil when it is gone.
     public static func file(_ item: MediaItem, project: ID) -> URL? {
-        let fm = FileManager.default
         if item.path.hasPrefix("asset:") {
             let u = assets(project).appendingPathComponent(String(item.path.dropFirst(6)))
-            return fm.fileExists(atPath: u.path) ? u : nil
+            return isFile(u) ? u : nil
         }
         let u = URL(fileURLWithPath: (item.path as NSString).expandingTildeInPath)
-        if fm.fileExists(atPath: u.path) { return u }
+        if isFile(u) { return u }
         var stale = false
-        if let b = item.bookmark, let r = try? URL(resolvingBookmarkData: b, options: [.withoutUI, .withoutMounting], relativeTo: nil, bookmarkDataIsStale: &stale), fm.fileExists(atPath: r.path) { return r }
+        if let b = item.bookmark, let r = try? URL(resolvingBookmarkData: b, options: [.withoutUI, .withoutMounting], relativeTo: nil, bookmarkDataIsStale: &stale), isFile(r) { return r }
         return nil
+    }
+
+    /// There is a file, and not something else that a project may name: a folder, or a device, which could be read for ever.
+    private static func isFile(_ u: URL) -> Bool { [S_IFREG, S_IFIFO].contains(kind(u)?.mode) }
+    private static func kind(_ u: URL) -> (mode: mode_t, size: Int)? {
+        var s = stat()
+        return stat(u.path, &s) == 0 ? (s.st_mode & S_IFMT, Int(s.st_size)) : nil
+    }
+
+    /// A whole file that somebody else made, unless it is far larger than any of its kind.
+    public static func read(_ u: URL, most: Int = 100_000_000) throws -> Data {
+        guard let (mode, size) = kind(u), mode == S_IFREG else { throw CommandError("There is no file at \(u.path).") }
+        guard size <= most else { throw CommandError("\(u.lastPathComponent) is \(size / 1_000_000) MB large. That is too much for a file of its kind.") }
+        do { return try Data(contentsOf: u) } catch { throw CommandError("Can't read \(u.path). May chimeraVFX open it?") }
+    }
+    public static func text(_ u: URL, most: Int = 100_000_000) throws -> String {
+        let d = try read(u, most: most)
+        return String(data: d, encoding: .utf8) ?? String(data: d, encoding: .isoLatin1) ?? ""
     }
 
     /// The running program itself, also when it was started through a link.

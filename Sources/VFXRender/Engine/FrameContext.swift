@@ -32,6 +32,8 @@ public final class FrameContext {
     /// Mattes being drawn right now, and the clips they are for.
     var matting: Set<String> = []
     var fingerprintCache: Int?
+    /// Clips whose subject was already looked for in the frames to come.
+    var lookedAhead: Set<String> = []
     /// Stand-ins for previews, where there is no project to take media and subjects from.
     var samples: (media: Tex?, subject: Tex?)?
     /// Kept alive until the GPU is done with this frame: decoder memory, pictures that are not from the pool.

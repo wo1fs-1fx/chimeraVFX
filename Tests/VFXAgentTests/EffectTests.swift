@@ -167,7 +167,7 @@ import VFXRender
     @Test func presetsAndSeveralAtOnce() throws {
         let b = try Bench.full()
         let r = b.ok(["op": "add_effect", "clip": "all", "effect": "vhs", "preset": "Tracking Trouble"])
-        #expect(r.warnings.contains { $0.contains("c6 “song”") })
+        #expect(r.warnings.isEmpty && b.k("c6").effects.isEmpty, "\(r.warnings)")
         for id in ["c1", "c2", "c3", "c5", "c7", "c4"] { #expect(try b.clip(id).effects.last?.type == "vhs") }
         b.no(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"], "Presets: ")
         b.no(["op": "add_effect", "clip": "c6", "effect": "glow"], "changes pictures")
@@ -237,6 +237,9 @@ import VFXRender
         b.ok(["op": "remove_effect", "clip": "c2", "effect": "chimeraFX"])
         b.ok(["op": "apply_look", "clip": "c2", "look": "Golden Reel"])
         #expect(try b.clip("c2").effects.map(\.type).suffix(2) == ["chimeraFX", "cinemaBars"])
+        // Copied, it takes the place of the look that is there.
+        b.ok(["op": "copy_effects", "from": "c1", "to": "c2", "effects": "chimeraFX"])
+        #expect(try b.clip("c2").effects.map(\.type).suffix(2) == ["chimeraFX", "cinemaBars"] && b.clip("c2").effects.filter { $0.type == ChimeraFX.effect }.map { $0.params["look"] } == [e.params["look"]])
         b.no(["op": "apply_look", "clip": "c1", "look": "Neverland"], "There are: ")
         b.no(["op": "apply_look", "clip": "c1"], "list_looks")
         b.no(["op": "apply_look", "clip": "c6", "look": "Silver"], "sound")

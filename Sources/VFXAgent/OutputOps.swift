@@ -37,6 +37,7 @@ extension Op {
                 for (k, v) in o { if let a = op.arg(k) { given[a.name] = given[a.name] ?? v } else { rest[k] = rest[k] ?? v } }
             }
             if given["size"] == nil, let w = rest.keys.first(where: { Easing.key($0) == "width" }), let h = rest.keys.first(where: { Easing.key($0) == "height" }), let x = rest[w]?.text, let y = rest[h]?.text { (given["size"], rest[w], rest[h]) = (.string("\(x)x\(y)"), nil, nil) }
+            else if given["size"] == nil, let one = rest.keys.first(where: { ["width", "height"].contains(Easing.key($0)) }), let x = rest[one].flatMap(Read.number) { (given["size"], rest[one]) = (.string("\(Int(x.value)) \(Easing.key(one) == "width" ? "wide" : "high")"), nil) }
             // "quality": "1080p" is a size.
             if given["size"] == nil, let q = given["quality"]?.text, q.contains(where: \.isNumber), Format.size(q) != nil || q.lowercased().hasSuffix("p") { (given["size"], given["quality"]) = (.string(q), nil) }
         }, run: Output.export),
@@ -146,8 +147,12 @@ enum Output {
         let i = try Exporter.contactSheet(p, comp: c.id, times: times, columns: columns, width: wide ? 1280 : 1120, engine: call.engine.tools.engine)
         // The lines and boxes of a title go without saying.
         let extras = Set(Titles.all(c).joined().filter { $0.kind != .text }.map(\.id))
-        let what = times.enumerated().map { n, t in "\(n + 1). \(Show.time(t)) \(c.clips.filter { $0.contains(t) && $0.kind.isVisual && $0.enabled && $0.kind != .adjustment && !extras.contains($0.id) }.sorted { $0.lane < $1.lane }.map(\.label).joined(separator: " + "))" }
-        return CommandResult("“\(p.name)” (\(Show.time(c.duration))) in \(times.count) pictures, from left to right and top to bottom:\n\(what.joined(separator: "\n"))", project: p.id, data: ["times": .array(times.map { .number($0.tidy) })], picture: try Tools.encode(i))
+        func seen(_ t: Double) -> String { c.clips.filter { $0.contains(t) && $0.kind.isVisual && $0.enabled && $0.kind != .adjustment && !extras.contains($0.id) }.sorted { $0.lane < $1.lane }.map(\.label).joined(separator: " + ") }
+        // Pictures of the same clips in a row are one line.
+        var what: [(from: Int, to: Int, what: String)] = []
+        for (n, t) in times.enumerated() { let s = seen(t); if let l = what.last, l.what == s { what[what.count - 1].to = n } else { what.append((n, n, s)) } }
+        let lines = what.map { w -> String in "\(w.from + 1)\(w.to > w.from ? "–\(w.to + 1)" : ""). \(Show.time(times[w.from]))\(w.to > w.from ? "–\(Show.time(times[w.to]))" : "") \(w.what.isEmpty ? "nothing" : w.what)" }
+        return CommandResult("“\(p.name)” (\(Show.time(c.duration))) in \(times.count) pictures, from left to right and top to bottom:\n\(lines.joined(separator: "\n"))", project: p.id, data: ["times": .array(times.map { .number($0.tidy) })], picture: try Tools.encode(i))
     }
 
     // MARK: check
@@ -222,9 +227,9 @@ enum Output {
         }
         url = try free(url, named: path != nil, call)
         let bad = Check.structure(p).filter { $0.level == .problem }
-        bad.prefix(4).forEach { call.warn($0.text) }
+        bad.prefix(4).forEach { call.warn($0.line) }
         if bad.count > 4 { call.warn("There are \(bad.count - 4) more problems; check lists them all.") }
-        Check.unused(p).map { call.warn($0.text) }
+        Check.unused(p).map { call.warn($0.line) }
         let wait = try call.number("wait") ?? call.engine.patience, x = call.engine.exports
         if let d = call.draft {
             // Nothing leaves the house before the whole batch is safe.
@@ -283,6 +288,8 @@ enum Output {
         if ["hd", "fullhd"].contains(k) { return by(1080 / short) }
         if ["2k", "1440p", "qhd"].contains(k) { return by(1440 / short) }
         if k == "half" { return by(0.5) }
+        // "640 wide" keeps the shape.
+        for (word, full) in [("wide", c.width), ("high", c.height)] { if k.hasSuffix(word), let n = Double(k.dropLast(4)), n >= 16, n <= 8192 { return by(n / Double(full)) } }
         if k.hasSuffix("p"), let n = Double(k.dropLast()), n >= 100 { return by(n / short) }
         if let n = Read.numbers(.string(s)), let a = n.first {
             if n.count == 1, a.unit == "%" { return by((a.value / 100).clamped(0.05, 4)) }

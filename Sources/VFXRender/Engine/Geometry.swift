@@ -108,7 +108,10 @@ public enum Geometry {
         switch mode {
         case .none: return Vec2(w, h)
         case .stretch: return frame
-        case .fit: let k = min(frame.x / w, frame.y / h); return Vec2(w * k, h * k)
+        case .fit:
+            // Almost the frame's shape, like 854×480 or 1366×768: it fills it. Else two edges would show a dark line.
+            let a = min(frame.x / w, frame.y / h), b = max(frame.x / w, frame.y / h), k = b < a * 1.01 ? b : a
+            return Vec2(w * k, h * k)
         case .fill: let k = max(frame.x / w, frame.y / h); return Vec2(w * k, h * k)
         }
     }

@@ -136,6 +136,39 @@ struct Shot {
         #expect(try shot(project([solid("a", "#FF0000"), c]), 0.5).near(100, 50, [128, 128, 0, 255], 5))
     }
 
+    @Test func almostTheSameShapeFillsTheFrame() {
+        // 854×480 isn't quite 16:9: it would leave a dark line above and below.
+        for (w, h) in [(854.0, 480.0), (1366, 768), (426, 240), (848, 480), (720.6, 1280)] {
+            let frame = w > h ? Vec2(1920, 1080) : Vec2(1080, 1920), s = Geometry.fitted(w, h, .fit, in: frame)
+            #expect(s.x > frame.x - 1e-6 && s.y > frame.y - 1e-6 && s.x < frame.x * 1.01 && s.y < frame.y * 1.01, "\(w)×\(h): \(s)")
+        }
+        // Other shapes are shown whole.
+        #expect(Geometry.fitted(1440, 1080, .fit, in: Vec2(1920, 1080)) == Vec2(1440, 1080) && Geometry.fitted(2048, 1080, .fit, in: Vec2(1920, 1080)).y < 1015)
+    }
+
+    /// Where a film begins and ends there is only one picture: a dip comes out of its color or ends in it, and light fades by itself. Over another
+    /// clip that one takes part.
+    @Test func transitionsFromAndToNothing() throws {
+        func look(_ type: String, _ t: Double, _ params: [String: Prop] = [:], over: Bool = false) throws -> [Int] {
+            var c = solid("c", "#336699", lane: 1)
+            c.transitionIn = Transition(type: type, duration: 1, ease: "linear", params: params); c.transitionOut = c.transitionIn
+            // (On average: snow is dark here and bright there.)
+            let s = try shot(project((over ? [solid("a", "#FF0000")] : []) + [c]), t), row = (0..<190).map { s.at($0 + 5, 20) }
+            return (0..<3).map { i in row.reduce(0) { $0 + $1[i] } / row.count }
+        }
+        let white: [String: Prop] = ["color": "#FFFFFF"], red = [255, 0, 0]
+        for (t, over, want) in [(0, false, [255, 255, 255]), (3.99, false, [255, 255, 255]), (2, false, [51, 102, 153]), (0, true, red), (0.5, true, [255, 255, 255]), (3.5, true, [255, 255, 255]), (3.99, true, red)] {
+            let c = try look("dipToColor", t, white, over: over)
+            #expect(zip(c, want).allSatisfy { abs($0 - $1) < 12 }, "white at \(t)\(over ? " over red" : ""): \(c)")
+        }
+        for type in ["flashCut", "filmBurnCut", "warpSpeed", "staticBurst"] {
+            let light = try [3.55, 3.75, 3.99].map { try look(type, $0).reduce(0, +) }
+            #expect(light[0] > 200 && light[1] > 8 && light[2] < 25, "\(type) goes out like \(light)")
+        }
+        // A television that switches off has no second picture to switch on.
+        #expect(try look("tubeOff", 3.8) == [0, 0, 0] && look("tubeOff", 0.2) == [0, 0, 0])
+    }
+
     @Test func nestedCompositionsMatch() throws {
         var p = project([solid("a", "#336699", ["scale": 50, "position": Prop(.point(Vec2(30, 10)))])])
         let direct = try shot(p)
