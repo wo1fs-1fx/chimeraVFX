@@ -11,8 +11,11 @@ extension Clip {
     /// c3 “beach.mov”. A text goes by what it says: in a video with many of them all are called “Caption”.
     var label: String {
         let n = kind == .text && !says.isEmpty ? says : name
-        return n.isEmpty ? "\(id) (\(kind.rawValue))" : "\(id) “\(n.count > 32 ? String(n.prefix(30)) + "…" : n)”"
+        return n.isEmpty ? "\(id) (\(what))" : "\(id) “\(n.count > 32 ? String(n.prefix(30)) + "…" : n)”"
     }
+
+    /// What it is, in a word: a clip of one color that shows a generator is that generator.
+    var what: String { kind == .solid && effects.contains { $0.enabled && EffectRegistry.shared[$0.type]?.kind == .generator } ? "generator" : kind.rawValue }
 
     /// The words of a text, at its start, on one line.
     var says: String {
@@ -55,6 +58,18 @@ enum Show {
     static func size(_ bytes: Int) -> String {
         let b = Double(bytes)
         return b >= 1e9 ? String(format: "%.1f GB", b / 1e9) : (b >= 1e6 ? String(format: "%.1f MB", b / 1e6) : "\(max(1, Int(b / 1000))) kB")
+    }
+
+    /// A command to copy: trim {"clip": "c2", "duration": 3}. It works as a line, too.
+    static func call(_ op: String, _ args: JSON) -> String { "\(op) \(spaced(args))" }
+
+    /// JSON with the spaces people put in.
+    private static func spaced(_ j: JSON) -> String {
+        switch j {
+        case .object(let o): return "{\(o.sorted { $0.key < $1.key }.map { "\"\($0.key)\": \(spaced($0.value))" }.joined(separator: ", "))}"
+        case .array(let a): return "[\(a.map(spaced).joined(separator: ", "))]"
+        default: return j.string()
+        }
     }
 
     static func lane(_ i: Int) -> String { i == 0 ? "the main lane" : "lane \(i)" }
@@ -126,7 +141,7 @@ enum Show {
 
     /// One line for a clip: "c3 video “beach.mov” 0:02.00–0:05.50 [effects: …] {…}".
     static func line(_ c: Clip, _ comp: Comp, full: Bool = false) -> String {
-        var s = "\(c.id) \(c.kind.rawValue)"
+        var s = "\(c.id) \(c.what)"
         if c.kind == .text { s += " “\(c.props["text"] == nil ? "Title" : c.says.prefix(full ? 300 : 60))”" } else if !c.name.isEmpty { s += " “\(c.name)”" }
         s += " \(span(c))"
         if full, c.kind.hasSourceTime { s += " (source from \(time(c.sourceIn)))" }

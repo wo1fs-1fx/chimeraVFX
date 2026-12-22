@@ -169,7 +169,7 @@ enum Media {
         let times = (0..<n).map { (Double($0) + 0.5) / Double(n) * m.duration }, columns = m.width >= m.height ? 4 : 6
         let sheet = try Exporter.contactSheet(s, times: times, columns: min(columns, n), width: 1200, engine: tools.engine)
         var said = "", data: [String: JSON] = ["media": .string(m.id), "times": .array(times.map { .number(($0 * 100).rounded() / 100) })]
-        if m.duration <= 180, let f = try? Analysis.describe(m, project: p.id) {
+        if m.duration <= 180, let f = try? tools.footage(of: m, project: p.id) {
             said = words(f, 12)
             data["best"] = .array(f.best.map { .number($0.time.tidy) })
         } else {
@@ -209,6 +209,9 @@ enum Media {
         if want("beats", m.kind == .audio) {
             let b = try Analysis.beats(m, project: p.id)
             new.beats = b.beats; new.bpm = b.found ? b.bpm : nil
+            // Models look for the beat of the pictures, when it is the song's that counts.
+            let songs = p.media.filter { $0.kind == .audio && $0.id != m.id }
+            if m.kind == .video, asked.contains("beats"), let s = songs.first { call.warn("\(m.label) is a video. The beat to cut to is the one of the music: \(Show.call("analyze_media", ["project": .string(p.id), "media": .string(s.id), "find": "beats"])).") }
             said.append(!b.found ? "No beat was found, as in speech or free playing" : "\(Int(b.bpm.rounded())) bpm: \(b.beats.count) beats, the first at \(Show.time(b.beats[0]))\(b.bars.first.map { ", bars start at \(Show.time($0))" } ?? "")")
             data["bpm"] = .number((b.bpm * 10).rounded() / 10)
             data["beats"] = .num(b.beats.count)
@@ -231,9 +234,10 @@ enum Media {
             if let n = found.note { said.append("It \(n)") }
             data["silence"] = .array(s.prefix(200).map { [.number($0.lowerBound.tidy), .number($0.upperBound.tidy)] })
         }
+        if let bpm = new.bpm, m.kind == .audio, !p.media.allSatisfy({ $0.kind == .audio }) { said.append("To cut the videos to it: \(Show.call("cut_to_beat", ["project": .string(p.id), "music": .string(m.id), "every": 4])) for a new shot every 4 beats (\(Show.seconds(240 / bpm)))") }
         if want("content", m.kind == .video && m.duration <= 300) {
             call.progress(0.3, "Looking at \(m.name)")
-            let f = try Analysis.describe(new, project: p.id)
+            let f = try call.engine.tools.footage(of: new, project: p.id)
             lists.append(words(f, 40))
             new.labels = f.labels.isEmpty ? new.labels : Array(f.labels.prefix(8))
             data["best"] = .array(f.best.map { ["time": .number($0.time.tidy), "score": .number($0.score), "why": .string($0.why)] })

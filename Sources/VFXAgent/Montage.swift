@@ -212,6 +212,13 @@ enum Montage {
         func isSong(_ m: MediaItem) -> Bool { song.map { m.path == $0.path } ?? false }
         let sounds = items.filter { $0.kind == .audio }
         items = items.filter { $0.kind != .audio && !isSong($0) }
+        // Only the song was named: then all there is to see is meant.
+        if items.isEmpty, call.has("media"), case let all = before.media.filter({ $0.kind != .audio && !isSong($0) }), !all.isEmpty {
+            items = all
+            call.warn("“media” is what the montage shows, and only sound was named there. All \(Read.count(all.count, "picture")) of the project were taken.")
+        }
+        let idle = before.media.filter { m in m.kind != .audio && !isSong(m) && !items.contains { $0.path == m.path } }
+        if call.has("media"), !idle.isEmpty, items.count < 4 { call.warn("It only shows what “media” names. The project also has \(Read.list(idle.prefix(8).map(\.label))). For a montage of all of them: \(Show.call("cut_to_beat", ["project": .string(before.id), "replace": true])).") }
         if call.has("media"), sounds.contains(where: { !isSong($0) }) { call.warn("\(Read.list(sounds.filter { !isSong($0) }.map(\.name))) \(sounds.count == 1 ? "is" : "are") sound and can't be shown.") }
         guard !items.isEmpty else { throw CommandError("There are no videos or pictures to show. Bring some in with import_media, or name files in “media”.") }
 

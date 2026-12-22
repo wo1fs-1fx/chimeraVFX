@@ -14,8 +14,13 @@ enum Words {
         oldPhoto: sepia
         tealOrange: teal and orange, orange teal, orange and teal, blockbuster
         invert: negative, inverted
+        autoEnhance: enhance, auto color, auto colour, auto levels, auto contrast, auto tone, auto correct
+        colorMatch: match color, match colour, match colors, shot match
+        dehaze: defog, remove haze, haze removal
+        deflicker: remove flicker, flicker removal, anti flicker
         gaussianBlur: blur, blurry, blurred, gaussian, defocus
-        directionalBlur: motion blur, linear blur
+        directionalBlur: linear blur
+        realMotionBlur: motion blur, shutter
         zoomBlur: radial blur
         spinBlur: rotation blur, circular blur
         lensBlur: bokeh, bokeh blur, camera blur
@@ -25,6 +30,7 @@ enum Words {
         reduceNoise: denoise, denoiser, noise reduction, remove noise
         sharpen: sharp, sharpness, unsharp mask
         neonEdges: neon, neon glow, glowing edges
+        portraitLight: relight, relighting, face light, studio light
         lightRays: god rays, rays, volumetric light, sunbeams, sun rays
         lensFlare: flare, lens flares, sun flare
         lightLeak: leak, leaks, light leaks
@@ -42,7 +48,8 @@ enum Words {
         motionTile: tile, tiles
         cartoon: anime, toon, cel shading
         comicBook: comic, comics, pop art
-        pixelate: pixel, pixels, pixelated, mosaic, 8 bit, 8-bit, pixel art, censor
+        pixelate: pixel, pixels, pixelated, mosaic, 8 bit, 8-bit, pixel art
+        censor: blur face, hide face, pixelate face, blur faces, anonymize
         findEdges: edges, edge detection
         textArt: ascii, ascii art
         oilPaint: oil, oil painting, painting, painted, paint
@@ -69,6 +76,8 @@ enum Words {
         backgroundBlur: blur background, blurred background, portrait mode, portrait, depth of field
         motionEcho: echo
         trails: trail, motion trails, light trails
+        velocity: speed ramp, time remap, time remapping, velocity edit
+        motionExtraction: motion detection, extract motion
         stopMotion: claymation, low frame rate, low fps, posterize time
         dropShadow: shadow, shadows
         outline: stroke, contour
@@ -267,24 +276,33 @@ enum Words {
         return effect(name, kinds)
     }
 
-    /// Where something is found that was looked for in the wrong place: " “Rise” is a motion: use apply_motion."
-    static func elsewhere(_ name: String, except command: String) -> String {
-        let k = Easing.key(name)
-        func same(_ id: String, _ n: String) -> Bool { !k.isEmpty && (Easing.key(id) == k || Easing.key(n) == k) }
-        let r = PresetRegistry.shared
-        var found: (name: String, what: String, command: String)?
-        if let d = EffectRegistry.shared.all.first(where: { same($0.id, $0.name) }) {
-            let how: [EffectDef.Kind: (String, String)] = [.filter: ("an effect", "add_effect"), .audio: ("a sound effect", "add_effect"), .generator: ("a generator, which makes a picture of its own", "add_generator"), .transition: ("a transition for a cut", "add_transition")]
-            if let h = how[d.kind] { found = (d.name, h.0, h.1) }
-        }
-        if found?.command == command { found = nil }
-        if let m = r.motions.first(where: { same($0.id, $0.name) }), found == nil { found = (m.name, "a motion", "apply_motion") }
-        if let t = r.titles.first(where: { same($0.id, $0.name) }), found == nil { found = (t.name, "a title", "add_title") }
-        if let s = r.stacks.first(where: { same($0.id, $0.name) }), found == nil { found = (s.name, "a stack of effects", "apply_stack") }
-        if let l = LookStore.shared.all.first(where: { same($0.id, $0.name) }), found == nil { found = (l.name, "a look", "apply_look") }
-        guard let f = found, f.command != command else { return "" }
-        return " “\(f.name)” is \(f.what): use \(f.command)."
+    /// Something of the library that another command puts in place.
+    struct Place {
+        let name: String, what: String, command: String
+        /// The argument of the command that names it.
+        var arg: String { command.drop { $0 != "_" }.dropFirst().description }
     }
+
+    /// Where something is that was looked for in the wrong place: “Rise” is a motion, for apply_motion.
+    static func place(_ name: String, except command: String) -> Place? {
+        let k = Easing.key(name), r = PresetRegistry.shared
+        guard !k.isEmpty else { return nil }
+        var all: [Place] = []
+        func look(_ list: [(id: String, name: String)], _ what: String, _ command: String) {
+            all += list.filter { Easing.key($0.id) == k || Easing.key($0.name) == k }.map { Place(name: $0.name, what: what, command: command) }
+        }
+        for (kind, what, c) in [(EffectDef.Kind.filter, "an effect", "add_effect"), (.audio, "a sound effect", "add_effect"), (.generator, "a generator, which makes a picture of its own", "add_generator"), (.transition, "a transition for a cut", "add_transition")] {
+            look(EffectRegistry.shared.all.filter { $0.kind == kind }.map { ($0.id, $0.name) }, what, c)
+        }
+        look(r.motions.map { ($0.id, $0.name) }, "a motion", "apply_motion")
+        look(r.titles.map { ($0.id, $0.name) }, "a title", "add_title")
+        look(r.stacks.map { ($0.id, $0.name) }, "a stack of effects", "apply_stack")
+        look(LookStore.shared.all.map { ($0.id, $0.name) }, "a look", "apply_look")
+        return all.first { $0.command != command }
+    }
+
+    /// The same as a sentence, or nothing: " “Rise” is a motion: use apply_motion."
+    static func elsewhere(_ name: String, except command: String) -> String { place(name, except: command).map { " “\($0.name)” is \($0.what): use \($0.command)." } ?? "" }
 
     /// The entry that is usually meant by a word.
     static func effect(_ word: String, _ kinds: Set<EffectDef.Kind>?) -> EffectDef? {
@@ -294,10 +312,10 @@ enum Words {
         return nil
     }
 
-    /// The word as it is, and without what goes without saying: "VHS effect", "whip transition".
+    /// The word as it is, without what goes without saying ("VHS effect", "whip transition"), and without a small ending ("glitchy", "sparkles").
     private static func forms(_ s: String) -> [String] {
-        let k = Easing.key(s)
-        return [k] + ["effect", "effects", "filter", "transition", "generator"].filter { k.hasSuffix($0) && k.count > $0.count }.map { String(k.dropLast($0.count)) }
+        let k = Easing.key(s), bare = [k] + ["effect", "effects", "filter", "transition", "generator"].filter { k.hasSuffix($0) && k.count > $0.count }.map { String(k.dropLast($0.count)) }
+        return bare + bare.filter { $0.count > 4 && ($0.hasSuffix("y") || $0.hasSuffix("s")) }.map { String($0.dropLast()) }
     }
 
     private static let looksByWord = read(looks)
