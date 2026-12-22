@@ -136,7 +136,12 @@ struct LineList: View, Equatable {
             // What was added or chosen elsewhere comes into view; what was clicked here is in view already.
             .onChange(of: desk.model.effect) { _, e in if let e, !desk.quiet { desk.fold(Part.effects.rawValue, true); desk.folded.remove(e); reveal(.effect(e), to: .effectEnd(e), scroll) } }
             .onChange(of: desk.model.mask) { _, m in if let m, !desk.quiet { desk.fold(Part.masks.rawValue, true); reveal(.mask(m), to: .maskEnd(m), scroll) } }
-            .onChange(of: desk.ring.wanted) { _, w in if let w, let l = desk.line(of: w, in: rows.map(\.line)) { go(l, scroll) } }
+            .onChange(of: desk.ring.wanted) { _, w in
+                let all = rows.map(\.line)
+                guard let w, let l = desk.line(of: w, in: all), let i = all.firstIndex(of: l) else { return }
+                // (The first setting comes with the title above it.)
+                if i == 1 { go(all[0], scroll, .top) } else { go(l, scroll) }
+            }
         }
     }
 

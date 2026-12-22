@@ -126,7 +126,6 @@ public final class EffectPreview: @unchecked Sendable {
         // A close-up is a part of a picture that is larger.
         let on = stage ?? def?.stage ?? .picture, near = frame == nil ? ([.close, .noisy, .edge].contains(on) ? 3 : 1) : ([.close, .face].contains(on) ? 2 : 1)
         let w = target.width * near, h = target.height * near
-        var last: MTLCommandBuffer?
         cost = 0
         try engine.draw(project, draft: draft) { ctx in
             let scale = Double(min(w, h)) / 1080
@@ -188,9 +187,7 @@ public final class EffectPreview: @unchecked Sendable {
             let light = [.cutout, .edge, .title].contains(on) && def?.category != .light
             result.tex = self.squares(ctx, below: result.tex, size: Double(min(target.width, target.height)) / 24, light: light)
             ctx.output(result.tex, into: target, background: .black, frame: 0)
-            last = ctx.flush(wait: true)
         }
-        if let e = last?.error { throw CommandError("\(e.localizedDescription)") }
     }
 
     /// Puts something behind the clear parts of a picture.
