@@ -158,7 +158,6 @@ extension AppModel {
                 m.apply(&c.clips[i], .init(comp: c, size: size, duration: duration ?? m.duration, amount: amount, at: t))
             }
         }
-        for k in list { timeline.opened.insert(k.id) }
         if selection.isEmpty, let k = list.first { select(k.id) }
         visit(list)
         if let lacks = project?.missing(m.needs, in: comp), !lacks.isEmpty { say(EffectNeed.tell(lacks)) }
