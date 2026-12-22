@@ -121,8 +121,13 @@ public final class Exporter: @unchecked Sendable {
             case .png: try PNGExport.run(frames, to: target.temp, name: target.final.lastPathComponent, tick)
             default:
                 try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
-                // Encoders don't promise the rate they are given. A file that got too large is written again with less.
-                while let most = settings.most, target.written > most, plan.tighten(Double(most) / Double(target.written)) {
+                // Encoders don't promise the rate they are given. A file that got too large is written again with less, and with fewer
+                // pixels when it was far too large: snow and noise take what they need.
+                var less: ExportPlan.Less?
+                while let most = settings.most, target.written > most, less?.tries ?? 0 < 4 {
+                    let k = Double(most) / Double(target.written) * 0.94
+                    less = ExportPlan.Less(room: Double(plan.bitRate) * k, pixels: (less?.pixels ?? 1) * (less != nil || k < 0.88 ? k : 1), tries: (less?.tries ?? 0) + 1)
+                    plan = try ExportPlan(project, comp: comp, settings, less: less)
                     try? FileManager.default.removeItem(at: target.temp)
                     frames = FrameMaker(project, plan, engine)
                     try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
@@ -168,12 +173,16 @@ public struct ExportPlan: Sendable {
     /// The picture misses the frame by a pixel or two (odd sizes): its edge is repeated, so no line shows.
     let snug: Bool
     /// Bits a second there is room for, when the file has to stay small.
-    private(set) var room: Double?
-    private var tries = 0
+    let room: Double?
     let soundRate: Int
     private let first: Int
 
-    public init(_ project: Project, comp id: ID? = nil, _ s: ExportSettings) throws {
+    /// What is left for another try, when the file got too large: bits a second, and a share of the pixels.
+    struct Less { let room: Double, pixels: Double, tries: Int }
+
+    public init(_ project: Project, comp id: ID? = nil, _ s: ExportSettings) throws { try self.init(project, comp: id, s, less: nil) }
+
+    init(_ project: Project, comp id: ID? = nil, _ s: ExportSettings, less: Less?) throws {
         guard let c = project.comp(id ?? project.main) else {
             throw CommandError("There is no composition “\(id ?? "")”. This project has: \(project.comps.map(\.id).joined(separator: ", ")).")
         }
@@ -209,14 +218,15 @@ public struct ExportPlan: Sendable {
         audio = s.format.hasSound && (s.audio || !s.format.hasPicture) && (!s.format.hasPicture || project.isHeard(c))
 
         // What a limit for the file leaves for sound and pictures
-        var bits = ExportPlan.soundRate
+        var bits = ExportPlan.soundRate, left: Double?
         if let most = s.most, [.h264, .hevc].contains(s.format) {
             let all = Double(most) * 8 * 0.95 / seconds
             if audio { bits = [192_000, 128_000, 96_000].first { Double($0) < all * 0.12 } ?? 64_000 }
-            room = all - (audio ? Double(bits) : 0)
-            guard let r = room, r > 60_000 else { throw CommandError("\(seconds.short) seconds don't fit into a file of \(ByteCountFormatter.string(fromByteCount: Int64(most), countStyle: .file)). Allow a larger one, or export a shorter part.") }
+            let r = less?.room ?? all - (audio ? Double(bits) : 0)
+            guard r > 60_000 else { throw CommandError("\(seconds.short) seconds don't fit into a file of \(ByteCountFormatter.string(fromByteCount: Int64(most), countStyle: .file)). Allow a larger one, or export a shorter part.") }
+            left = r
         }
-        soundRate = bits
+        soundRate = bits; room = left
 
         // How large
         let even = [.h264, .hevc, .prores422].contains(s.format)
@@ -224,10 +234,10 @@ public struct ExportPlan: Sendable {
         var w = given(s.width), h = given(s.height)
         let cw = Double(max(1, c.width)), ch = Double(max(1, c.height))
         if s.format == .gif, w == nil, h == nil { if cw >= ch { w = min(640, cw) } else { h = min(640, ch) } }
-        if let room {
+        if let left {
             // Few pixels that are clean look better than many that are not.
             let fit = min(w.map { $0 / cw } ?? .infinity, h.map { $0 / ch } ?? .infinity), f = fit.isFinite ? fit : 1
-            let k = sqrt(pow(room / ExportPlan.rate(s.format == .h264 ? 4.5 : 2.8, pixels: cw * ch * f * f, fps: rate.value), 1.25))
+            let k = min(1, sqrt(pow(left / ExportPlan.rate(s.format == .h264 ? 4.5 : 2.8, pixels: cw * ch * f * f, fps: rate.value), 1.25))) * sqrt(less?.pixels ?? 1)
             if k < 1 {
                 if w == nil, h == nil { if cw >= ch { w = cw * k } else { h = ch * k } } else { w = w.map { $0 * k }; h = h.map { $0 * k } }
                 w = w.map { max(64, ($0 / 8).rounded() * 8) }; h = h.map { max(64, ($0 / 8).rounded() * 8) }
@@ -241,7 +251,7 @@ public struct ExportPlan: Sendable {
         snug = width - pw <= 2 && height - ph <= 2
         x = (width - pw) / 2; y = (height - ph) / 2
         let asked = (s.width ?? (s.height == nil ? c.width : width), s.height ?? (s.width == nil ? c.height : height))
-        if room != nil, width < asked.0 - 1 || height < asked.1 - 1 { said.append("The picture is \(width) × \(height), so that the file stays small enough.") }
+        if left != nil, width < asked.0 - 1 || height < asked.1 - 1 { said.append("The picture is \(width) × \(height), so that the file stays small enough.") }
         else if s.format.hasPicture, even, asked != (width, height) { said.append("The size is \(width) × \(height) instead of \(asked.0) × \(asked.1): this format needs even numbers.") }
         if s.format.hasPicture {
             let long = max(width, height), short = min(width, height)
@@ -278,14 +288,6 @@ public struct ExportPlan: Sendable {
     /// Bits a second that keep the quality of so many megabits for 1080p at 30 frames: four times the pixels need about three times the
     /// bits, twice the frames half as many again.
     private static func rate(_ mega: Double, pixels: Double, fps: Double) -> Double { mega * 1_000_000 * pow(pixels / 2_073_600, 0.8) * pow(fps / 30, 0.6) }
-
-    /// Less room, because the file got larger than planned. False when that has been tried often enough.
-    mutating func tighten(_ k: Double) -> Bool {
-        guard tries < 3 else { return false }
-        tries += 1
-        room = Double(bitRate) * min(k, 1) * 0.94
-        return true
-    }
 
     /// Bits a second for the pictures.
     var bitRate: Int {

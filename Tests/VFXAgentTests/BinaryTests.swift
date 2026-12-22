@@ -167,7 +167,7 @@ import VFXRender
         #expect(r.code == 0 && r.out.contains(to.path), "\(r.out) \(r.err)")
         #expect(abs(try MediaProbe.inspect(to).duration - 1) < 0.1)
         // Ctrl-C in the middle leaves nothing behind.
-        try tool("set", "trip", "c1", "duration=5", "speed=0.1")
+        #expect(try tool("set", "trip", "all", "duration=5", "speed=0.1").code == 0)
         try tool("add_effect", "trip", "all", "vhs")
         try tool("update_project", "trip", "width=3840", "height=2160")
         let long = home.appendingPathComponent("long.mov"), x = try Run(["export_video", "trip", "file=\(long.path)", "format=prores"], home: home)
