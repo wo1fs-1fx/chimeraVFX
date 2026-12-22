@@ -10,6 +10,7 @@ final class Block {
     /// The composition it plays, for the little picture of what is inside.
     let inner: Comp?
     let tint: Theme.Tint
+    let tones: Tones
     let badges: [Badge]
     let hasSound: Bool
 
@@ -24,14 +25,31 @@ final class Block {
     /// The clip it is the matte of. Then it isn't shown itself.
     fileprivate(set) var serves: String?
 
-    private static var narrow: [String: (bar: CGColor, body: CGColor)] = [:]
-    /// Its colors when it is too narrow for a shape: with the light in them that the outline would add.
-    var narrow: (bar: CGColor, body: CGColor) {
-        let key = clip.color ?? clip.kind.rawValue
-        if let n = Block.narrow[key] { return n }
-        func lit(_ c: NSColor) -> CGColor { (c.blended(withFraction: 0.32, of: tint.edge) ?? c).cgColor }
-        let n = (lit(tint.bar), lit(tint.body))
-        Block.narrow[key] = n
+    /// Where it was drawn last, in the view.
+    var drawn: CGRect?
+
+    /// A tint, ready to draw with. (Asked for a color, AppKit makes a new one each time, and that takes longer than filling with it.)
+    struct Tones {
+        let bar, body, ink: CGColor
+        /// The outline, as it is and under the pointer; the peaks of a sound, its wave in the smallest lanes, and what lies under a wave over pictures.
+        let line, lit, peaks, quiet, veil: CGColor
+        /// For a clip too narrow for a shape: with the light in them that the outline would add.
+        let slimBar, slimBody: CGColor
+
+        init(_ t: Theme.Tint) {
+            func edge(_ a: CGFloat) -> CGColor { t.edge.withAlphaComponent(a).cgColor }
+            func slim(_ c: NSColor) -> CGColor { (c.blended(withFraction: 0.32, of: t.edge) ?? c).cgColor }
+            bar = t.bar.cgColor; body = t.body.cgColor; ink = t.ink.cgColor
+            line = edge(0.32); lit = edge(0.95); peaks = edge(0.5); quiet = edge(0.35); veil = t.body.withAlphaComponent(0.8).cgColor
+            slimBar = slim(t.bar); slimBody = slim(t.body)
+        }
+    }
+    private static var tones: [String: Tones] = [:]
+    private static func tones(_ k: Clip, _ t: Theme.Tint) -> Tones {
+        let key = k.color.flatMap { Theme.palette[$0] == nil ? nil : $0 } ?? k.kind.rawValue
+        if let n = tones[key] { return n }
+        let n = Tones(t)
+        tones[key] = n
         return n
     }
 
@@ -40,6 +58,7 @@ final class Block {
         item = p.item(k.media)
         inner = k.kind == .comp ? p.comp(k.comp) : nil
         tint = Theme.tint(k)
+        tones = Block.tones(k, tint)
         hasSound = k.kind == .audio || (k.kind == .video && item?.hasAudio ?? false) || k.kind == .comp
         badges = Block.badges(k)
     }
@@ -131,11 +150,40 @@ final class Block {
     }
 
     /// Says what it is, where that can't be seen: a video shows its pictures, a sound its waveform.
-    var symbol: String? { Block.isHeld(clip) ? "snowflake" : clip.kind == .video || clip.kind == .audio ? nil : Theme.symbol(clip.kind) }
+    private(set) lazy var symbol: String? = Block.isHeld(clip) ? "snowflake" : clip.kind == .video || clip.kind == .audio ? nil : Theme.symbol(clip.kind)
     /// It shows one picture, held.
     private static func isHeld(_ k: Clip) -> Bool { let q = k.props["timeRemap"]; return q?.keys.isEmpty == false && q?.expression == nil && q?.keys.allSatisfy { $0.v == q?.keys[0].v } ?? false }
     /// The name, or what it is when it has none.
     var name: String { clip.name.isEmpty ? Theme.word(clip.kind) : clip.name }
+    private(set) lazy var title = Ink.line(name, ClipPainter.nameFont, tint.ink)
+
+    private var said: (high: CGFloat, line: Ink.Line, up: CGFloat)?
+    /// The words of a text in their own font, `high` points large, and how high its capitals are. nil when there are none.
+    func words(_ high: CGFloat) -> (line: Ink.Line, up: CGFloat)? {
+        if let s = said, s.high == high { return (s.line, s.up) }
+        let k = clip
+        func text(_ id: String) -> String { k.prop(id).keyed(at: 0, path: false).text }
+        func number(_ id: String) -> Double { k.prop(id).keyed(at: 0, path: false).number }
+        var s = text("text").replacingOccurrences(of: "\n", with: " ")
+        guard !s.isEmpty else { return nil }
+        if text("case") == "upper" { s = s.uppercased() } else if text("case") == "lower" { s = s.lowercased() }
+        let f = Fonts.font(text("font"), size: Double(high), weight: number("weight"), width: number("width"), italic: k.prop("italic").value.bool) as NSFont
+        let l = Ink.line(String(s.prefix(200)), f, tint.ink.withAlphaComponent(0.92))
+        said = (high, l, f.capHeight)
+        return (l, f.capHeight)
+    }
+
+    private var figured: (high: CGFloat, scale: CGFloat, sign: Ink.Symbol?)?
+    /// The symbol of a shape in its color.
+    func figure(_ high: CGFloat) -> Ink.Symbol? {
+        if let f = figured, f.high == high, f.scale == Ink.scale { return f.sign }
+        let k = clip, id = k.prop("shape").value.text
+        let fill = k.prop("fill").keyed(at: 0, path: false).color, line = k.prop("stroke").keyed(at: 0, path: false).color
+        let color = (id == "line" || id == "arrow" || fill.a < 0.05 ? line : fill).ns.withAlphaComponent(1)
+        let s = Ink.symbol(ClipPainter.figures[id] ?? "square.fill", high, color)
+        figured = (high, Ink.scale, s)
+        return s
+    }
 }
 
 /// What is on the lanes and where it shows right now. Worked out once for each change; everything that draws or is clicked reads it.
@@ -166,16 +214,18 @@ final class LaneScene {
     /// While clips are dragged the lanes stay where they are.
     var frozen = false
 
-    struct Place { var start: Double; var top: CGFloat; var height: CGFloat }
+    struct Place: Equatable { var start: Double; var top: CGFloat; var height: CGFloat }
     /// Clips that show somewhere else than where they are: in the hand, or waiting for the end of a trim.
     var held: [ID: Place] = [:]
     private struct Glide { let time: Double; let y: CGFloat; let height: CGFloat; let began: Double }
     private var glides: [ID: Glide] = [:]
     /// Seconds on the way to another place: next to none for people who have asked the system for less movement.
     static var pace: Double { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.001 : 0.18 }
+    /// The moment that shows: the same for all that moves, from one step to the next.
+    private var moment = 0.0
 
-    private static func eased(_ since: Double) -> CGFloat {
-        let u = ((CACurrentMediaTime() - since) / pace).clamped(0, 1), v = 1 - u
+    private func eased(_ since: Double) -> CGFloat {
+        let u = ((moment - since) / LaneScene.pace).clamped(0, 1), v = 1 - u
         return CGFloat(1 - v * v * v)
     }
 
@@ -186,7 +236,7 @@ final class LaneScene {
         if let h = held[b.clip.id] { return h }
         let p = place(b.clip.lane, b.clip.start)
         guard let g = glides[b.clip.id] else { return p }
-        let u = 1 - LaneScene.eased(g.began)
+        let u = 1 - eased(g.began)
         return Place(start: p.start + g.time * Double(u), top: p.top + g.y * u, height: p.height + g.height * u)
     }
     func place(_ lane: Int, _ start: Double) -> Place { Place(start: start, top: layout.top(lane), height: layout.height(lane)) }
@@ -216,9 +266,9 @@ final class LaneScene {
 
     /// Goes on with what is moving. False when everything has arrived.
     func advance() -> Bool {
-        if layout != goal { layout = LaneLayout.between(origin, goal, LaneScene.eased(began)) }
-        let now = CACurrentMediaTime()
-        if !glides.isEmpty { glides = glides.filter { now - $0.value.began < LaneScene.pace } }
+        moment = CACurrentMediaTime()
+        if layout != goal { layout = LaneLayout.between(origin, goal, eased(began)) }
+        if !glides.isEmpty { glides = glides.filter { moment - $0.value.began < LaneScene.pace } }
         return isMoving
     }
 
@@ -240,9 +290,10 @@ final class LaneScene {
     /// With `soft`, clips that changed places glide there. Clips in the hand don't. `next` is shown instead of what is there now: how it
     /// would be after a drop, with `media` that the project doesn't have yet. Returns where the view has to be scrolled to.
     func update(_ m: AppModel, _ s: Sight, showing next: Comp? = nil, _ media: [MediaItem] = [], room: CGFloat, soft: Bool) -> Double {
+        let was = goal
         if next == nil, let p = m.project, let some = replace(p, m.comp) {
-            let was = goal, top = arrange(s, room: room, soft: soft)
-            altered = goal == was ? some : nil
+            let top = arrange(s, room: room, soft: soft)
+            altered = goal == was ? (some, false) : nil
             return top
         }
         altered = nil
@@ -253,25 +304,30 @@ final class LaneScene {
         let new = soft ? c.clips.filter { blocks[$0.id] == nil && m.selection.contains($0.id) } : [], first = new.min { abs($0.lane) < abs($1.lane) }
         let mark = soft ? c.markers.first { $0.id == m.marker }.flatMap { k in comp.markers.contains { $0.id == k.id } ? nil : k } : nil
         var fresh: [ID: Block] = [:], rows: [Int: [Block]] = [:], moved: [ID: Glide] = [:]
+        // The clips that are new, gone, different or elsewhere, as long as nothing but clips is different: the end is where it was, too.
+        var changed: [Block]? = next == nil && same && c.duration == comp.duration && LaneScene.bare(c) == LaneScene.bare(comp) ? [] : nil
         fresh.reserveCapacity(c.clips.count)
         if let p {
             for k in c.clips {
-                let old = blocks[k.id], b: Block
-                if soft, held[k.id] == nil, let old {
-                    if old.clip.start != k.start || old.clip.lane != k.lane {
-                        moved[k.id] = glide(k, from: place(old))
-                    } else { moved[k.id] = glides[k.id] }
-                }
+                let old = blocks[k.id], stays = old.map { $0.clip.start == k.start && $0.clip.lane == k.lane } ?? false, b: Block
+                if soft, held[k.id] == nil, let old { moved[k.id] = stays ? glides[k.id] : glide(k, from: place(old)) }
                 if let old, old.matches(k, p) {
                     b = old
                     b.clip.start = k.start
                     b.clip.lane = k.lane
-                } else { b = Block(k, p) }
+                    if !stays { changed?.append(b) }
+                } else {
+                    b = Block(k, p)
+                    b.drawn = old?.drawn
+                    changed?.append(b)
+                }
                 fresh[k.id] = b
                 rows[k.lane, default: []].append(b)
             }
         }
         for l in rows.keys { rows[l]?.sort { $0.clip.start < $1.clip.start } }
+        // (Also those that were on their way and are there at once now.)
+        if changed != nil { changed? += blocks.values.filter { fresh[$0.clip.id] == nil } + glides.keys.compactMap { moved[$0] == nil ? fresh[$0] : nil } }
         project = p
         comp = c
         blocks = fresh
@@ -280,10 +336,16 @@ final class LaneScene {
         if !held.isEmpty { held = held.filter { fresh[$0.key] != nil } }
         transitions = Timeline.transitions(c)
         let served = Dictionary(c.clips.compactMap { k in k.matte.map { ($0.clip, k.name.isEmpty ? Theme.word(k.kind) : k.name) } }, uniquingKeysWith: { a, _ in a })
-        for b in fresh.values { b.head = 0; b.tail = 0; b.serves = served[b.clip.id] }
+        var heads: [ID: Double] = [:], tails: [ID: Double] = [:]
         for w in transitions {
-            if let b = fresh[w.to ?? ""] { b.head = max(0, w.end - b.clip.start) }
-            if let b = fresh[w.from ?? ""] { b.tail = max(0, b.clip.end - w.start) }
+            if let k = fresh[w.to ?? ""]?.clip { heads[k.id] = max(0, w.end - k.start) }
+            if let k = fresh[w.from ?? ""]?.clip { tails[k.id] = max(0, k.end - w.start) }
+        }
+        for b in fresh.values {
+            let now = (heads[b.clip.id] ?? 0, tails[b.clip.id] ?? 0, served[b.clip.id])
+            guard now != (b.head, b.tail, b.serves) else { continue }
+            (b.head, b.tail, b.serves) = now
+            changed?.append(b)
         }
         beats = c.markers.filter { $0.kind == .beat }.map(\.t).sorted()
         // The first ones of all come into view as a whole.
@@ -294,20 +356,24 @@ final class LaneScene {
         }
         if let k = first, s.x(k.end) < 0 || s.x(k.start) > s.width { m.timeline.reveal(k.start, margin: 60) }
         if let k = mark, s.x(k.t) < 0 || s.x(k.t) > s.width { m.timeline.reveal(k.t, margin: 60) }
-        return arrange(s, room: room, soft: soft, fresh: !same, seeing: LaneScene.span(new.map(\.lane)))
+        let top = arrange(s, room: room, soft: soft, fresh: !same, seeing: LaneScene.span(new.map(\.lane)))
+        if let changed, goal == was { altered = (changed, true) }
+        return top
     }
 
-    /// The clips that the last update changed where they lie. nil when there was more to it, and everything has to be drawn again.
-    private(set) var altered: [Block]?
+    /// The clips that the last update changed, also those that are gone; `moved` when they may lie elsewhere now, not just look different.
+    /// nil when there was more to it, and everything has to be drawn again.
+    private(set) var altered: (clips: [Block], moved: Bool)?
+
+    /// A composition without its clips: lanes, markers, range, length.
+    private static func bare(_ c: Comp) -> Comp { var c = c; c.clips = []; return c }
 
     /// The short way for what changes only something inside of clips, like each step of a drag on the picture or of a slider: all others stay
     /// as they are. nil when anything is in another place.
     private func replace(_ p: Project, _ c: Comp) -> [Block]? {
         guard let old = project, old.id == p.id, comp.id == c.id, held.isEmpty, glides.isEmpty, c.clips.count == comp.clips.count, p.media == old.media,
               p.comps.count == old.comps.count, zip(p.comps, old.comps).allSatisfy({ $0.id == c.id || $0 == $1 }) else { return nil }
-        var a = comp, b = c
-        a.clips = []; b.clips = []
-        guard a == b else { return nil }
+        guard LaneScene.bare(comp) == LaneScene.bare(c) else { return nil }
         var new: [(Block, lane: Int, at: Int)] = []
         for i in c.clips.indices where c.clips[i] != comp.clips[i] {
             let k = c.clips[i]
@@ -315,7 +381,7 @@ final class LaneScene {
             still.props = k.props; still.effects = k.effects; still.masks = k.masks
             guard still == k, comp.clips[i].props["timeRemap"] == k.props["timeRemap"], let was = blocks[k.id], let at = lanes[k.lane]?.firstIndex(where: { $0 === was }) else { return nil }
             let b = Block(k, p)
-            b.head = was.head; b.tail = was.tail; b.serves = was.serves
+            b.head = was.head; b.tail = was.tail; b.serves = was.serves; b.drawn = was.drawn
             new.append((b, k.lane, at))
         }
         for (b, lane, at) in new { blocks[b.clip.id] = b; lanes[lane]?[at] = b }

@@ -75,6 +75,27 @@ struct TypingTests {
         }
     }
 
+    /// Return is how many finish what they type. An empty last line isn't kept: it would push the others up, and a subtitle into its title.
+    @Test func anEmptyLastLineIsNotKept() throws {
+        let d = try Desk { c in c.clips = [.plain("t", 1, 8, .text) { $0.props["text"] = Prop(.text("Hello")) }] }
+        d.m.player.seek(2)
+        d.view.typing.write(in: "t", at: nil)
+        d.type("Two\nlines\n")
+        #expect(d.text("t")?.value.text == "Two\nlines\n")
+        d.view.typing.end()
+        #expect(d.text("t")?.value.text == "Two\nlines" && d.m.viewer.typing == nil)
+        d.m.undo()
+        #expect(d.text("t")?.value.text == "Hello")
+        // Typed in the inspector, it doesn't even move the picture.
+        var said: [String] = []
+        let k = TextBox.Keeper(TextBox(text: "Summer", lines: true) { s, _ in said.append(s) }), v = NSTextView()
+        k.begin()
+        v.string = "Summer 2026\n"
+        k.textDidChange(Notification(name: NSText.didChangeNotification, object: v))
+        k.end()
+        #expect(said == ["Summer 2026", "Summer 2026"])
+    }
+
     /// A text without letters can't be found on the picture again, so it goes, and one undo brings it back with what it said.
     @Test func anEmptiedTextGoes() throws {
         func desk(lane: Int = 1, _ text: Prop = Prop(.text("Hello"))) throws -> Desk {
