@@ -17,7 +17,7 @@ enum ModelBench {
         EffectLibrary.install()
         atexit {
             try? FileManager.default.removeItem(at: ModelBench.home)
-            AppModel.clipboard.releaseGlobally()
+            NSPasteboard(name: .init("vfx.driver.clipboard.\(getpid())")).releaseGlobally()
         }
         return u
     }()

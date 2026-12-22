@@ -48,7 +48,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateCancel
         }
         model.player.pause()
-        model.saveNow()
+        guard model.saveNow() else {
+            window?.window.makeKeyAndOrderFront(nil)
+            model.askAboutSaving { NSApp.terminate(nil) }
+            return .terminateCancel
+        }
         model.agents.stop()
         return .terminateNow
     }

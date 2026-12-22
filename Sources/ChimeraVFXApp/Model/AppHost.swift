@@ -84,7 +84,10 @@ final class AppHost: CommandHost, @unchecked Sendable {
     func show(project: ID?, comp: ID?, time: Double?, select: [ID]?) throws {
         try onMain {
             guard let m = model else { throw CommandError("The app is closing.") }
-            if let project, m.project?.id != project { m.open(try store.load(project)) }
+            if let project, m.project?.id != project {
+                guard m.saveNow() else { throw CommandError("“\(m.project?.name ?? "")” is open in the app and can't be saved at the moment, so it stays there. \(m.saveProblem?.localizedDescription ?? "Another program changed its file.") Try again, or ask the person to close it.") }
+                m.open(try store.load(project))
+            }
             guard m.project != nil else { throw CommandError("No project is open. Say which one to show.") }
             if let comp, comp != m.compID { if comp == m.project?.main { m.leave(to: 0) } else { m.enter(comp) } }
             if let time { m.player.seek(time) }

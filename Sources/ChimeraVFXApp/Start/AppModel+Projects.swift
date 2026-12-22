@@ -13,12 +13,13 @@ extension AppModel {
 
     /// Makes a copy and goes on in it.
     func duplicateProject() {
-        guard let p = project else { return }
-        saveNow()
-        attempt {
-            let c = try store.duplicate(p.id, name: start.freeName(p.name + " Copy"))
-            open(c)
-            say("This is “\(c.name)” now. “\(p.name)” stays as it was.")
+        whenSaved { [weak self] in
+            guard let self, let p = self.project else { return }
+            self.attempt {
+                let c = try self.store.duplicate(p.id, name: self.start.freeName(p.name + " Copy"))
+                self.open(c)
+                self.say("This is “\(c.name)” now. “\(p.name)” stays as it was.")
+            }
         }
     }
 

@@ -167,6 +167,9 @@ struct Question {
     var text: String
     var button: String
     var danger = false
+    /// A third way out besides Cancel, on the left.
+    struct Other { let button: String; let action: @MainActor () -> Void }
+    var other: Other?
     let action: @MainActor () -> Void
 }
 

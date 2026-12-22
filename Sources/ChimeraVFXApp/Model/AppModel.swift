@@ -108,75 +108,124 @@ final class AppModel {
 
     // MARK: Opening and saving
 
-    func open(_ id: ID) { attempt { open(try store.load(id)) } }
+    /// Opens a project from its file. The one that is open already stays as it is: it can be newer than its file.
+    func open(_ id: ID) {
+        if project?.id != id { whenSaved { [weak self] in guard let self else { return }; self.attempt { self.begin(try self.store.load(id)) } } }
+    }
 
-    func open(_ p: Project) {
-        saveNow()
-        player.pause()
+    func open(_ p: Project) { whenSaved { [weak self] in self?.begin(p) } }
+
+    private func begin(_ p: Project) {
+        forget()
         project = p
         revision += 1
-        trail = []
-        undone = []; done = []; gesture = nil
-        clearSelection()
-        problems = [:]
-        timeline.opened = []
         player.seek(0)
         timeline.fit(0, max(10, comp.duration))
         Saved.set("lastProject", p.id)
         player.refresh()
+        if !store.exists(p.id) { saveSoon() }
         let odd = store.remarks(p.id)
         if let first = odd.first { say("This file has mistakes: \(first)\(odd.count > 1 ? " (and \(odd.count - 1) more)" : ""). It is kept in the trash folder as it was when you change it.", bad: true) }
     }
 
     /// Back to the start screen.
-    func close() {
-        saveNow()
+    func close() { whenSaved { [weak self] in self?.forget() } }
+
+    /// Lets go of the open project, saved or not.
+    private func forget() {
         player.pause()
+        saving?.cancel()
+        unsaved = false; saveProblem = nil
         project = nil
         trail = []
+        undone = []; done = []; endGesture()
         clearSelection()
+        problems = [:]
+        timeline.opened = []
         Saved.set("lastProject", nil)
     }
 
     @discardableResult
     func create(_ name: String, width: Int, height: Int, fps: Double) -> Project {
         let p = Project(id: store.freeID(name), name: name, width: width, height: height, fps: fps)
-        attempt { try store.save(p) }
-        open(p)
+        whenSaved { [weak self] in guard let self else { return }; self.attempt { try self.store.save(p) }; self.begin(p) }
         return p
     }
 
-    @ObservationIgnored private var saving: DispatchWorkItem?
-    @ObservationIgnored private let disk = DispatchQueue(label: "vfx.save", qos: .utility)
+    /// There are changes that aren't on disk yet.
     private(set) var unsaved = false
+    /// Why they can't be saved. It is tried again and again.
+    private(set) var saveProblem: Error?
+    /// Seconds: how long the work rests before it is saved, how long it waits for that at most, how long until the next try after a failure.
+    @ObservationIgnored var saveDelay = (rest: 0.8, most: 5.0, again: 10.0)
+    @ObservationIgnored private var saving: DispatchWorkItem?
+    @ObservationIgnored private var unsavedSince = Date()
+    @ObservationIgnored private var writing = false
+    @ObservationIgnored private let disk = DispatchQueue(label: "vfx.save", qos: .utility)
 
     private func saveSoon() {
-        unsaved = true
-        saving?.cancel()
-        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.save(wait: false) } }
-        saving = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: w)
+        if !unsaved { unsaved = true; unsavedSince = Date() }
+        save(in: min(saveDelay.rest, max(0, saveDelay.most - Date().timeIntervalSince(unsavedSince))))
     }
 
-    func saveNow() { save(wait: true) }
+    private func save(in seconds: Double) {
+        saving?.cancel()
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.save() } }
+        saving = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
+    }
 
-    private func save(wait: Bool) {
-        saving?.cancel(); saving = nil
-        guard unsaved, let p = project else { return }
-        unsaved = false
-        let store = store
-        let job = DispatchWorkItem {
-            do { try store.save(p) } catch {
-                // Somebody else saved it since it was read here: both versions stay, theirs on screen and this one an undo away.
-                let theirs = error is ProjectChanged ? try? store.load(p.id) : nil, m = error.localizedDescription
-                DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                    self?.unsaved = true
-                    if let theirs { self?.takeOver(theirs) } else { self?.say("Not saved: \(m)", bad: true) }
-                } }
-            }
+    /// Writes the project in the background. Another program can hold the file for a while: no second one waits for it then.
+    private func save() {
+        guard unsaved, !writing, let p = project else { return }
+        writing = true
+        let version = revision, store = store
+        disk.async {
+            let r = Result { try store.save(p) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                guard let self else { return }
+                self.writing = false
+                guard self.unsaved else { return }
+                guard self.project?.id == p.id else { return self.saveSoon() }
+                let first = self.saveProblem == nil
+                self.saved(version, r)
+                if first, let e = self.saveProblem { self.say("Not saved: \(e.localizedDescription)", bad: true) }
+            } }
         }
-        disk.async(execute: job)
-        if wait { job.wait() }
+    }
+
+    /// What became of a version of the project that was to be written.
+    private func saved(_ version: Int, _ r: Result<Void, Error>) {
+        var problem: Error?
+        if case .failure(let e) = r { problem = e }
+        // Somebody else saved it since it was read here: both versions stay, theirs on screen and this one an undo away.
+        if problem is ProjectChanged, let id = project?.id, let theirs = try? store.load(id) { takeOver(theirs); problem = nil }
+        if problem != nil || saveProblem != nil { saveProblem = problem }
+        unsavedSince = Date()
+        if problem != nil { save(in: saveDelay.again) } else if version == revision { saving?.cancel(); unsaved = false } else { save(in: saveDelay.rest) }
+    }
+
+    /// Waits until everything is on disk. False when it can't be: `saveProblem` says why, or another program had changed the file and
+    /// both versions are here now.
+    @discardableResult
+    func saveNow() -> Bool {
+        guard unsaved, let p = project else { return true }
+        let store = store
+        // (A version that is being written at this moment comes first.)
+        saved(revision, disk.sync { Result { try store.save(p) } })
+        return !unsaved
+    }
+
+    /// Runs what takes the open project away once all of it is on disk. When it can't be saved it stays, and the person is asked.
+    func whenSaved(_ next: @escaping @MainActor () -> Void) { if saveNow() { next() } else { askAboutSaving(next) } }
+
+    /// For when `saveNow()` said no.
+    func askAboutSaving(_ next: @escaping @MainActor () -> Void) {
+        // (With two versions there is nothing to ask: a message offers the other one.)
+        guard let p = project, let e = saveProblem else { return }
+        panels.over = nil; panels.showExport = false
+        panels.question = Question(title: "“\(p.name)” can't be saved", text: "\(e.localizedDescription)\n\nWhat you changed since it was last saved is only here.", button: "Try Again",
+                                   other: .init(button: "Discard Changes") { [weak self] in self?.forget(); next() }) { [weak self] in self?.whenSaved(next) }
     }
 
     // MARK: Changing things
