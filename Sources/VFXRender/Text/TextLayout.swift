@@ -123,7 +123,8 @@ final class TextLayout: @unchecked Sendable {
         let room = max(descent, ascent - cap, 0.1 * s.size)
         self.cap = cap; self.room = room
 
-        var setter = Setter(main: main, slanted: choice.italic, style: s)
+        let ours = choice.missing || s.font.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == TextFonts.bundled.lowercased()
+        var setter = Setter(main: main, slanted: choice.italic, style: s, gap: ClipProps.wordSpace(ours: ours, weight: s.weight, width: s.width, tracking: s.tracking / s.size * 100) / 100 * s.size)
         let shown = ShownText(s.text, s.casing)
         var rows = setter.rows(shown)
         /// The box is as high as the font says, so it doesn't change with every word. Scripts that reach farther (Arabic tails, Thai marks) get their room too.
@@ -257,11 +258,13 @@ private struct Setter {
     let main: CTFont
     let slanted: Bool
     let style: TextStyle
+    /// What a space gets on top of its own width.
+    let gap: Double
     private(set) var faces: [TextLayout.Face] = []
     /// How far the letters reach above and below their baseline; measured only when there is a box to fit them in.
     private(set) var high = 0.0, deep = 0.0
 
-    init(main: CTFont, slanted: Bool, style: TextStyle) { self.main = main; self.slanted = slanted; self.style = style }
+    init(main: CTFont, slanted: Bool, style: TextStyle, gap: Double) { self.main = main; self.slanted = slanted; self.style = style; self.gap = gap }
 
     mutating func rows(_ s: ShownText) -> [Row] {
         var attributes: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): main]
@@ -276,7 +279,11 @@ private struct Setter {
             var end = start
             while end < s.units.count, !s.letters[s.owner[end]].newline { end += 1 }
             let n = end - start
-            let typesetter = CTTypesetterCreateWithAttributedString(NSAttributedString(string: String(decoding: s.units[start..<end], as: UTF16.self), attributes: attributes))
+            let line = NSMutableAttributedString(string: String(decoding: s.units[start..<end], as: UTF16.self), attributes: attributes)
+            if gap != style.tracking {
+                for i in start..<end where s.units[i] == 0x20 || s.units[i] == 0xA0 { line.addAttribute(NSAttributedString.Key(kCTKernAttributeName as String), value: gap, range: NSRange(location: i - start, length: 1)) }
+            }
+            let typesetter = CTTypesetterCreateWithAttributedString(line)
             var at = 0
             repeat {
                 var count = n - at
@@ -339,7 +346,7 @@ private struct Setter {
             CTRunGetAdvances(run, CFRange(), &steps)
             CTRunGetStringIndices(run, CFRange(), &from)
             var own = steps
-            if style.tracking != 0 { CTFontGetAdvancesForGlyphs(faces[f].font, .horizontal, ids, &own, n) }
+            if style.tracking != 0 || gap != 0 { CTFontGetAdvancesForGlyphs(faces[f].font, .horizontal, ids, &own, n) }
             if style.pad != nil, !faces[f].color {
                 var boxes = [CGRect](repeating: .zero, count: n)
                 CTFontGetBoundingRectsForGlyphs(faces[f].font, .horizontal, ids, &boxes, n)

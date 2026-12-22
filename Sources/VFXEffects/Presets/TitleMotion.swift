@@ -5,7 +5,7 @@ import VFXCore
 enum TitleMotion {
     static let all: [TitlePreset] = [slam, rush, roll, stack, credits, card, follow, place, quote, countdown, progress, end]
 
-    private static let soft = RGBA(1, 1, 1, 0.78), dark = RGBA(hex: 0x15131A)
+    private static let soft = RGBA(1, 1, 1, 0.9), dark = RGBA(hex: 0x15131A)
     private static let poster = Face(900, width: 100, tracking: -2, leading: 90, upper: true)
 
     // MARK: Kinetic
@@ -73,11 +73,11 @@ enum TitleMotion {
         let a = b.fit(one, face, size, lines: most, height: b.h * 0.34, least: 0.02), c = b.fit(list, face, size, lines: max(1, n), height: .infinity, least: 0.02)
         let both = a != nil && c != nil, first: Double = a?.width ?? 0, second: Double = c?.width ?? 0, whole: Double = first + second + (both ? gap : 0)
         let apart: Double = both && two ? gap * 0.6 + (c?.capital ?? 0) / 2 : 0, x: Double = two ? 0 : whole / 2 - second / 2
-        b.type("Start", a, x: two ? 0 : -whole / 2, y: -apart, edge: two ? .middle : .left, in: .type(.words(0, 0.4)), out: .move("fadeOut", 0.3))
+        b.type("Start", a, x: two ? 0 : -whole / 2, y: -apart, edge: two ? .middle : .left, free: true, in: .type(.words(0, 0.4)), out: .move("fadeOut", 0.3))
         guard let c else { return }
         let y: Double = both && two ? (a?.height ?? 0) / 2 + gap * 0.6 : 0
         let window = b.bar("Window", at: Vec2(x, y), size: Vec2(second + c.size, c.leading), .white, from: 0.15)
-        guard let i = b.type("Words", c, x: two ? 0 : x - second / 2, y: y, edge: two ? .middle : .left, b.accent, from: 0.15) else { return }
+        guard let i = b.type("Words", c, x: two ? 0 : x - second / 2, y: y, edge: two ? .middle : .left, b.accent, free: true, from: 0.15) else { return }
         b.cut(i, by: window)
         // The wheel turns by one word at a time, a little too far and back.
         let rest = b.clips[i].prop("position").value.point, middle = Double(n - 1) / 2
@@ -112,7 +112,7 @@ enum TitleMotion {
         var y: Double = -tall(best) / 2
         for (n, c) in best.enumerated() {
             let last = best.count > 1 && n == best.count - 1, side: Double = n % 2 == 0 ? -1 : 1, away: Double = b.w / 2 + c.width / 2 + 30 * b.u
-            let i = b.type(c.text, c, y: y + c.capital / 2, last ? b.accent : .white, from: Double(n) * 0.07, until: Double(n) * 0.04)
+            let i = b.type(c.text, c, y: y + c.capital / 2, last ? b.accent : .white, free: true, from: Double(n) * 0.07, until: Double(n) * 0.04)
             b.slide(i, from: Vec2(side * away, 0), 0.75, out: 0.42)
             if let i { b.clips[i].motionBlur = true }
             y += c.capital + gap
@@ -166,11 +166,11 @@ enum TitleMotion {
     private static let card: TitlePreset = .make(
         "creditCard", "Credit Card", .credits, "One credit in the middle of the frame: small job, large name. Put several behind each other for opening credits.",
         tags: ["opening", "directed by", "name", "film", "single"], [("Job", "Directed by"), ("Name", "Ada Holm")], duration: 4, least: 2.6) { b in
-        let a = b.fit(0, Face(500, tracking: 14, leading: 140, upper: true), 32, lines: 2), c = b.fit(1, Face(600, width: 108, tracking: -0.5, leading: 108), 112, lines: 3)
-        let y = b.stack([a, c], gaps: [50])
+        let a = b.fit(0, Face(650, tracking: 14, leading: 140, upper: true), 40, lines: 2), c = b.fit(1, Face(650, width: 108, tracking: -0.5, leading: 108), 120, lines: 3)
+        let y = b.stack([a, c], gaps: [54])
         // Both come a little closer all the time, so the still card feels alive.
         for (name, copy, at, color, wait) in [("Job", a, y[0], soft, 0.0), ("Name", c, y[1], RGBA.white, 0.25)] {
-            let i = b.type(name, copy, y: at, color, from: wait, until: wait * 0.5, in: .move("blurIn", 1.2), out: .move("fadeOut", 0.7))
+            let i = b.type(name, copy, y: at, color, free: true, from: wait, until: wait * 0.5, in: .move("blurIn", 1.2), out: .move("fadeOut", 0.7))
             b.key(i, "scale", [(0, 97, .even), (Board.end, 102, .end)])
         }
     }
@@ -211,11 +211,11 @@ enum TitleMotion {
         "locationTag", "Location", .social, "A map pin drops in and the place's name comes out of it.",
         tags: ["map", "pin", "travel", "city", "where", "vlog"], [("Place", "Lisbon"), ("Region", "Portugal")], duration: 4) { b in
         let high = 118 * b.u, wide = high * 0.74, gap = 30 * b.u, room = b.inner - wide - gap
-        let a = b.fit(0, Face(800, tracking: -1, leading: 102), 76, room: room, lines: 2), c = b.fit(1, Face(500, leading: 125), 38, room: room, lines: 2), list = [a, c].compactMap { $0 }
+        let a = b.fit(0, Face(800, tracking: -1, leading: 102), 76, room: room, lines: 2), c = b.fit(1, Face(600, leading: 125), 44, room: room, lines: 2), list = [a, c].compactMap { $0 }
         let tall = list.map(\.height).reduce(0, +) + (list.count > 1 ? 26 * b.u : 0), y = b.ground - max(high, tall) / 2, at = b.stack([a, c], gaps: [26], y: y), x = b.left + wide / 2
         let drop = Outline([PathPoint(Vec2(50, 100), into: Vec2(9, -13), out: Vec2(-9, -13)), PathPoint(Vec2(0, 37), into: Vec2(0, 23), out: Vec2(0, -20.4)), PathPoint(Vec2(50, 0), into: Vec2(-27.6, 0), out: Vec2(27.6, 0)), PathPoint(Vec2(100, 37), into: Vec2(0, -20.4), out: Vec2(0, 23))])
-        b.type("Place", a, x: x + wide / 2 + gap, y: at[0], edge: .left, from: 0.35, until: 0.12, in: .type(.letters(-0.5, 0, own: 0.6, gap: 0.03)), out: .type(.letters(-0.3, 0, own: 0.3, gap: 0.012) { $0.ease = "easeOut" }))
-        b.type("Region", c, x: x + wide / 2 + gap, y: at[1], edge: .left, soft, from: 0.55, until: 0.2, in: .move("fadeIn", 0.5), out: .move("fadeOut", 0.25))
+        b.type("Place", a, x: x + wide / 2 + gap, y: at[0], edge: .left, free: true, from: 0.35, until: 0.12, in: .type(.letters(-0.5, 0, own: 0.6, gap: 0.03)), out: .type(.letters(-0.3, 0, own: 0.3, gap: 0.012) { $0.ease = "easeOut" }))
+        b.type("Region", c, x: x + wide / 2 + gap, y: at[1], edge: .left, soft, free: true, from: 0.55, until: 0.2, in: .move("fadeIn", 0.5), out: .move("fadeOut", 0.25))
         let pin = b.add(.shape, "Pin", at: Vec2(x, y), size: Vec2(wide, high), ["shape": "path", "path": .outline(drop), "fill": .color(b.accent)])
         // It falls onto its tip, gives in and straightens up again.
         b.clips[pin].props["anchor"] = Prop(.point(Vec2(0, high / 2)))
@@ -285,13 +285,13 @@ enum TitleMotion {
         let i = b.bar("Progress", at: Vec2(0, y), size: size, b.accent, round: thick / 2, out: .move("fadeOut", 0.2))
         b.track(i, "shapeSize", [(0, .point(Vec2(0, thick)), .even), (Board.end, .point(size), .end)])
         b.track(i, "position", [(0, .point(Vec2(b.left, y)), .even), (Board.end, .point(Vec2(0, y)), .end)])
-        b.type("Label", b.fit(0, Face(700, leading: 120), 34, lines: 2), x: b.left, y: y + (b.tall ? 52 : -46) * b.u, edge: .left, from: 0.2, in: .move("fadeIn", 0.4), out: .move("fadeOut", 0.2))
+        b.type("Label", b.fit(0, Face(700, leading: 120), 42, lines: 2), x: b.left, y: y + (b.tall ? 58 : -52) * b.u, edge: .left, free: true, from: 0.2, in: .move("fadeIn", 0.4), out: .move("fadeOut", 0.2))
     }
 
     private static let end: TitlePreset = .make(
         "endCard", "End Card", .social, "A dark last page with a thank-you and two empty frames for your next videos.",
         tags: ["outro", "end screen", "thanks", "next video", "channel"], [("Title", "Thanks for watching"), ("Line", "A new film every Sunday")], duration: 8, least: 2.4) { b in
-        let a = b.fit(0, Face(800, tracking: -1.5, leading: 100), 108, lines: 2), c = b.fit(1, Face(400, leading: 125), 44, lines: 2), gap = 44 * b.u
+        let a = b.fit(0, Face(800, tracking: -1.5, leading: 100), 108, lines: 2), c = b.fit(1, Face(500, leading: 125), 50, lines: 2), gap = 44 * b.u
         let text = [a, c].compactMap { $0 }.map(\.height).reduce(0, +) + (a != nil && c != nil ? 40 * b.u : 0), space = text > 0 ? 84 * b.u : 0
         // Side by side, or below each other in tall frames, and never larger than there is room.
         let most = (b.h * (b.tall ? 0.8 : 0.84) - text - space - (b.tall ? gap : 0)) / (b.tall ? 2 : 1), wide = min(b.tall ? b.inner : (b.inner - gap) / 2, max(10, most) * 16 / 9), size = Vec2(wide, wide * 9 / 16)

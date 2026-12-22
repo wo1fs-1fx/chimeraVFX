@@ -50,7 +50,8 @@ final class DriverApplication: NSApplication {
 ///                                              makes that clip a little darker, as an undo step of the agent
 ///   {"run": {"op": "add_text", "text": "Hi"}}  an agent's command, really run; prints the answer
 ///   {"front": true}                            as if the person came back from another program
-///   {"studio": "document.title"}               runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back
+///   {"studio": "document.title", "page": "file.png"}   runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back;
+///                                              "page": then a picture of the page, which "snap" can't take of a window out of sight
 ///   {"spoken": "/path/file.txt"}               writes what VoiceOver finds in the front window, a line for each thing: kind, name, value, what else
 ///                                              can be done with it, and where it is. What has no name shows as "?"
 ///                                              "press": "Ferry" then does what it does for someone who can't see it, with the first thing of that name
@@ -213,6 +214,11 @@ enum Driver {
             if let w = StudioWindow.windows.values.first {
                 let r = await withCheckedContinuation { c in w.web.evaluateJavaScript(js) { v, _ in c.resume(returning: v.map { "\($0)" } ?? "nothing") } }
                 print("driver: studio: \(r)")
+                if let path = s["page"]?.text {
+                    await pause(0.6)
+                    let i = await withCheckedContinuation { c in w.web.takeSnapshot(with: nil) { i, _ in c.resume(returning: i?.cgImage(forProposedRect: nil, context: nil, hints: nil)) } }
+                    if let i { do { try RenderEngine.write(i, to: URL(fileURLWithPath: path)); print("driver: \(path) \(i.width)×\(i.height)") } catch { print("driver: \(error)") } } else { print("driver: no picture of the page") }
+                }
             } else { print("driver: the studio isn't open") }
             await pause(0.3)
         }

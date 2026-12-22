@@ -11,7 +11,6 @@ final class NavigatorView: NSView {
     private enum Part { case left, middle, right, outside }
     private var over: Part? { didSet { if over != oldValue { colors() } } }
     private var grab: (part: Part, x: CGFloat, left: Double, right: Double)?
-    private var watcher: Watcher?
 
     init(_ model: AppModel, _ pane: TimelinePane) {
         self.model = model
@@ -37,7 +36,6 @@ final class NavigatorView: NSView {
         setAccessibilityRole(.scrollBar)
         setAccessibilityOrientation(.horizontal)
         setAccessibilityLabel("Part of the Time in View")
-        watcher = Watcher({ _ = model.selection }, then: { [weak self] in self?.read() })
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override var isFlipped: Bool { true }
@@ -113,8 +111,8 @@ final class NavigatorView: NSView {
     /// "Length 15:00" for all of it, "2 clips 5:18" for what is selected.
     private struct Length: Equatable { let of: String, time: String }
     private var length: Length?
-    private func read() {
-        let c = model.comp, list = model.clips
+    func read() {
+        let c = pane.scene.comp, chosen = pane.sight.selection, list = chosen.isEmpty ? [] : c.clips.filter { chosen.contains($0.id) }
         let new: Length?
         if let a = list.map(\.start).min(), let b = list.map(\.end).max() { new = Length(of: list.count == 1 ? "Selected" : "\(list.count) clips", time: c.clock(b - a)) } else { new = c.clips.isEmpty ? nil : Length(of: "Length", time: c.clock(c.duration)) }
         guard new != length else { return }
