@@ -146,6 +146,19 @@ import VFXCore
         #expect(m.comp.clip("t")?.props["reveal"] == nil)
     }
 
+    /// With all clips selected, the one that was copied doesn't get its own effects twice. One without effects says so.
+    @Test func effectsAndMotionForOtherClips() throws {
+        let m = try model([.plain("a", 0, 4) { $0.props["scale"] = at(.point(Vec2(100, 100)), 0); $0.effects = [Effect(id: "e1", type: "glow")] }, .plain("b", 4, 8), .plain("c", 8, 12)])
+        m.select(["a"]); m.copy()
+        m.select(["a", "b", "c"])
+        m.pasteAttributes(motion: true)
+        #expect(["a", "b", "c"].map { m.comp.clip($0)?.effects.count } == [1, 1, 1] && m.comp.clip("c")?.props["scale"] != nil)
+        m.select(["b"]); m.editClip("b", "Off") { $0.effects = [] }; m.copy(); m.select(["c"])
+        let was = m.done.count
+        m.pasteAttributes()
+        #expect(m.done.count == was && m.toast?.buttons.first?.title == "Paste Its Motion")
+    }
+
     /// An expression becomes keyframes that move the same way, and one undo brings it back.
     @Test func expressionsBecomeKeyframes() throws {
         let m = try model([.plain("a", 0, 4) { $0.props["rotation"] = Prop(0, expression: "Math.sin(time * 3) * 40") }]), r = PropRef("a", "rotation")
