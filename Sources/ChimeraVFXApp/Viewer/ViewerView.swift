@@ -44,7 +44,8 @@ final class ViewerView: NSView, KeyTaker {
     private(set) lazy var typing = TypingHandles(self)
     private(set) lazy var loupe = Loupe(self)
 
-    /// What a drop would do here, while something is dragged over the picture.
+    /// What is being dragged over the picture, and what a drop would do here.
+    var goods: StageGoods?
     var drop: StageDrop?
 
     init(_ model: AppModel) {
@@ -213,8 +214,8 @@ final class ViewerView: NSView, KeyTaker {
                 ink.area(c, StageInk.color(Theme.accent, 0.1))
                 ink.path(c, closed: true, StageInk.accent, width: 0.5, ends: .square)
             }
-            lines(&ink)
         }
+        lines(&ink)
         drop?.draw(&ink, scene)
         if let t = note, let p = pointer { ink.word(t, .value, at: p + ViewPoint(16, 20), hang: (0, 0)) }
         glass.show(ink)

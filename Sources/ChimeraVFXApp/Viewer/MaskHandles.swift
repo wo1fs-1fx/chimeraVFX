@@ -121,9 +121,13 @@ final class MaskHandles: StageHandles {
     private func knob(_ t: Target, _ s: StageScene) -> (foot: ViewPoint, at: ViewPoint, way: ViewPoint, scale: Double)? {
         let line = t.line, wide = t.grown(1)
         guard line.count > 2, let top = line.indices.max(by: { line[$0].x - line[$0].y < line[$1].x - line[$1].y }) else { return nil }
-        // Between the handles of the side and of the corner there is room.
-        let p = t.form.map { f in f.out(f.ellipse ? Vec2(f.half.x * 0.5, -f.half.y * 0.866) : Vec2(f.half.x * 0.5, -f.half.y)) } ?? line[top]
-        let q = t.form.map { f in f.out(Vec2(f.half.x * 0.5, -f.half.y * (f.ellipse ? 0.866 : 1) - 1)) } ?? wide.min { ($0 - p).length < ($1 - p).length } ?? p
+        var p = line[top], q = p
+        if let f = t.form {
+            // Between the handles of the side and of the corner there is room.
+            let x = f.half.x * 0.5, y = -f.half.y * (f.ellipse ? 0.866 : 1)
+            p = f.out(Vec2(x, y))
+            q = f.out(Vec2(x, y - 1))
+        } else if let near = wide.min(by: { ($0 - p).length < ($1 - p).length }) { q = near }
         guard let a = t.rig.picture.seen(p).map(s.map.view), let b = t.rig.picture.seen(q).map(s.map.view), (b - a).length > 1e-9 else { return nil }
         let way = (b - a).unit, scale = (b - a).length
         return (a, a + way * (18 + max(0, t.expansion + t.feather) * scale), way, scale)
