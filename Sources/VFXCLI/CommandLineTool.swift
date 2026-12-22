@@ -114,6 +114,8 @@ final class CommandLineTool: @unchecked Sendable {
     func run() -> Int32 {
         guard let first = words.first else { say(CommandLineTool.usage); return 0 }
         let rest = Array(words.dropFirst())
+        // As with other tools, after a command it is about that one.
+        if first != "help", let w = rest.last, ["--help", "-h"].contains(w) { return help(first) }
         switch first {
         case "--version", "-v", "-V", "version": say("chimeravfx \(About.version)"); return 0
         case "--help", "-h": say(CommandLineTool.usage); return 0
@@ -195,7 +197,9 @@ final class CommandLineTool: @unchecked Sendable {
     }
 
     private func help(_ name: String) -> Int32 {
-        guard let t = Reference.help(name) else { return show(router.run(["op": "help", "command": .string(name)], who: who), "help") }
+        // mcp, serve and the like aren't commands but words of this tool: each has a line above.
+        let own = CommandLineTool.usage.split(separator: "\n").first { $0.contains("chimeravfx \(name) ") || $0.contains("chimeravfx \(name))") }
+        guard let t = Reference.help(name) ?? own?.trimmingCharacters(in: .whitespaces) else { return show(router.run(["op": "help", "command": .string(name)], who: who), "help") }
         say(t)
         return 0
     }

@@ -336,6 +336,11 @@ extension AppModel {
     private func running() -> [Clip] {
         let t = now, through = comp.clips.filter { t > $0.start + tolerance && t < $0.end - tolerance }, some = through.filter { selection.contains($0.id) }
         if !some.isEmpty { return unlocked(some) }
+        // Where a main one begins it is cut already. With the key pressed twice, a title or the music there isn't meant.
+        if !through.isEmpty, comp.clips.contains(where: { $0.lane == 0 && abs(t - $0.start) <= tolerance && !isLocked($0) }) {
+            say("There is a cut here already. To change another clip, select it first.")
+            return []
+        }
         let free = through.filter { !isLocked($0) }
         guard let k = free.first(where: { $0.lane == 0 }) ?? free.max(by: { $0.lane < $1.lane }) else { return unlocked(through) }
         let all = Timeline.linked([k.id], in: comp)

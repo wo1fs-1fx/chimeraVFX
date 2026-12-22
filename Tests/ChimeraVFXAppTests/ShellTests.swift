@@ -347,6 +347,19 @@ struct ShellTests {
         #expect(silent == ["Word Slam", "Scale Rush", "Stacked Lines", "Follow Button", "Countdown", "Progress Bar"])
     }
 
+    /// Whoever went into a nested clip to put its words right hears that only this clip would be exported.
+    @Test func aNestedClipIsNotTheWholeVideo() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 4), .plain("b", 4, 12)] }
+        func hints() -> [ExportForm.Hint] { ExportForm(m.project!, m.comp, m.exports).hints }
+        m.select("a")
+        m.nest()
+        #expect(!hints().contains { $0.inside })
+        m.enter(try #require(m.clip?.comp))
+        #expect(hints().first?.inside == true && hints().first?.text.contains(m.comp.name) == true)
+        m.leave(to: 0)
+        #expect(!hints().contains { $0.inside })
+    }
+
     /// Whatever watches a model doesn't keep it: hundreds of them, each with its graphics queues, would pile up in these tests.
     @Test func modelsAreLetGo() async throws {
         weak var kept: AppModel?

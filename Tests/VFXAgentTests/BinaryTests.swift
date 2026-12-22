@@ -96,6 +96,9 @@ import VFXRender
         #expect(h.contains("Example: chimeravfx add_text") && h.contains("text"))
         #expect(try tool("help", "motion").out.contains("animate") && tool("help", "nonsense").code == 1)
         #expect(try tool("help", "VHS").out.contains("presets"))
+        // The usage names more than commands. After one, --help is about that one.
+        for w in ["mcp", "serve", "chimera", "apply", "completion"] { #expect(try tool("help", w).out.contains("chimeravfx \(w)") && tool(w, "--help").out == tool("help", w).out, "\(w)") }
+        #expect(try tool("add_text", "trip", "--help").out == h && tool("--help").out == tool().out)
         #expect(try JSON.parse(tool("ops", "--json").out).array?.count == Op.all.count)
     }
 
