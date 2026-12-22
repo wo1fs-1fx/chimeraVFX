@@ -46,6 +46,8 @@ public final class LookStore: @unchecked Sendable {
     private struct Contents { let stamp: String; var looks: [(look: Look, key: String?)] = []; var single = true; var problem: String? }
 
     private let lock = NSLock()
+    /// Held while My Looks is read, changed and written: looks are saved from several threads.
+    private let writing = NSLock()
     private var entries: [Entry] = []
     private var contents: [String: Contents] = [:]
     private var stamp: [String]?
@@ -153,6 +155,7 @@ public final class LookStore: @unchecked Sendable {
 
     /// What can't be read is not written over.
     private func change(_ u: URL, _ how: (inout [JSON]) -> Void) throws {
+        writing.lock(); defer { writing.unlock() }
         var list: [JSON] = []
         if FileManager.default.fileExists(atPath: u.path) {
             guard let l = try? JSON.parse(String(contentsOf: u, encoding: .utf8)).array else { throw CommandError("My Looks can't be read from \(u.path).") }

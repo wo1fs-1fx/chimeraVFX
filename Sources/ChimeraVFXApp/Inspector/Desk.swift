@@ -52,7 +52,7 @@ final class Desk {
         m.leaving = { [weak self] in self?.endTyping() }
         for s in Saved.list("inspectorFolds") { folds[String(s.dropFirst())] = s.hasPrefix("+") }
         var open: ID?
-        meeting = Watcher({ open = m.project?.id }, then: { [weak self] in self?.meet(open) })
+        meeting = Watcher({ [weak m] in open = m?.project?.id }, then: { [weak self] in self?.meet(open) })
     }
 
     /// The project that what is folded and opened belongs to. In another one the same ids are other things.

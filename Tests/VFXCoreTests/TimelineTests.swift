@@ -87,6 +87,22 @@ import Testing
         #expect(times([0, 0.5, 3.5, 4], [0, 9, 9, 0], end: -3.5) == [0, 0.25, 0.25, 0.5])
     }
 
+    /// One half of a clip that was cut in two, dragged out to where the other one was: it comes and goes as it did before the cut.
+    @Test func whatWasCutOffComesBack() {
+        for left in [true, false] {
+            var p = project()
+            p.comps[0].clips[3] = Clip(id: "t1", kind: .text, name: "Title", lane: 1, start: 5, duration: 5)
+            let fade = zip([0, 0.5, 4.5, 5], [0, 100, 100, 0]).map { Keyframe($0, .number($1)) }
+            p.comps[0].clips[3].props["opacity"] = Prop(100, keys: fade)
+            guard let right = Timeline.blade("t1", at: 8, comp: "main", in: &p) else { Issue.record("not cut"); return }
+            let id = left ? "t1" : right
+            Timeline.lift([left ? right : "t1"], comp: "main", in: &p)
+            Timeline.trim(id, atStart: !left, to: left ? 10 : 5, comp: "main", in: &p)
+            let k = p.comps[0].clip(id)
+            #expect(k?.start == 5 && k?.end == 10 && zip(k?.prop("opacity").keys ?? [], fade).allSatisfy { abs($0.t - $1.t) < 1e-9 && $0.v == $1.v }, "\(left)")
+        }
+    }
+
     @Test func trimStopsAtSourceAndNeighbours() {
         var p = project(magnetic: false)
         Timeline.trim("c1", atStart: false, to: 30, comp: "main", in: &p)

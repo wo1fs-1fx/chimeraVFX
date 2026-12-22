@@ -167,6 +167,15 @@ import VFXRender
         #expect(try Timeline.lane(0, of: v.comp).count == 2)
     }
 
+    /// Nobody pauses: nothing is cut, and the music that goes on after the last picture keeps its length.
+    @Test func withoutPausesNothingChanges() throws {
+        let b = try Bench.colors()
+        _ = try add(b, Self.tone("lead", -20), at: 0, lane: -1, spoken: true)
+        let song = try add(b, Material.song, at: 0, lane: -2, duration: 20, spoken: false), before = try b.comp
+        #expect(b.ok(["op": "remove_silence"]).message.hasPrefix("No pause of"))
+        #expect(try b.comp == before && b.clip(song).duration == 20)
+    }
+
     /// The words of the song under a voice aren't what somebody wants to read. Where nobody speaks they are.
     @Test func captionsAreWhatIsSaid() throws {
         let b = try Bench.colors(), id = try add(b, Self.tone("lead", -20), at: 1, lane: -1, spoken: true), song = try add(b, Self.tone("chorus", -20), at: 0, lane: -2, spoken: false)

@@ -292,12 +292,18 @@ struct SearchNote: View {
 
 /// Watches observable state from AppKit: runs `apply` now, and again after anything it read has changed.
 @MainActor final class Watcher {
+    private let apply: @MainActor () -> Void, act: @MainActor () -> Void
     private var alive = true
     /// `act` runs after `apply` every time, but what it reads isn't watched.
-    init(_ apply: @escaping @MainActor () -> Void, then act: @escaping @MainActor () -> Void = {}) { run(apply, act) }
-    private func run(_ apply: @escaping @MainActor () -> Void, _ act: @escaping @MainActor () -> Void) {
+    init(_ apply: @escaping @MainActor () -> Void, then act: @escaping @MainActor () -> Void = {}) {
+        self.apply = apply
+        self.act = act
+        run()
+    }
+    private func run() {
         guard alive else { return }
-        withObservationTracking { apply() } onChange: { DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.run(apply, act) } } }
+        // (What is watched keeps this until it changes. So there is nothing in it that would be kept, too.)
+        withObservationTracking { apply() } onChange: { [weak self] in DispatchQueue.main.async { MainActor.assumeIsolated { self?.run() } } }
         act()
     }
     func stop() { alive = false }

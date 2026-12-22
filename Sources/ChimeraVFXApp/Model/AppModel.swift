@@ -146,14 +146,14 @@ final class AppModel {
         let t = Toast(text: text, bad: bad, id: toasts, buttons: buttons, busy: busy)
         toast = t
         toastHeld = false
-        if !busy { endToast(t, after: buttons.isEmpty ? (bad ? 6 : 3) : 9) }
+        if !busy { endToast(t.id, after: buttons.isEmpty ? (bad ? 6 : 3) : 9) }
     }
 
     func endToast() { toast = nil; toastHeld = false }
-    private func endToast(_ t: Toast, after s: Double) {
+    private func endToast(_ id: Int, after s: Double) {
         DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in MainActor.assumeIsolated {
-            guard let self, self.toast == t else { return }
-            if self.toastHeld { self.endToast(t, after: 1) } else { self.endToast() }
+            guard let self, self.toast?.id == id else { return }
+            if self.toastHeld { self.endToast(id, after: 1) } else { self.endToast() }
         } }
     }
 

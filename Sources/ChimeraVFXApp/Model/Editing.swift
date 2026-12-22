@@ -213,15 +213,14 @@ extension AppModel {
 
     /// Moves the selected keyframes in time by a number of seconds (from where they were when the drag began).
     func moveKeys(by dt: Double, from start: Set<KeyRef>, gesture: String) {
-        let c0 = comp, rate = c0.rate
-        var moved: Set<KeyRef> = []
-        let groups = Dictionary(grouping: start, by: \.prop)
+        let c0 = comp, rate = c0.rate, groups = Dictionary(grouping: start, by: \.prop)
         // The first one goes to a frame and the others keep their distance, also where it is less than a frame.
         let first = groups.compactMap { r, list in c0.clip(r.clip).flatMap { k in list.map { k.start + $0.t }.min() } }.min() ?? 0
         func snapped(_ t: Double) -> Double { rate.time(ofFrame: rate.nearestFrame(t)) }
         let by = snapped(first + dt) - first
         func landed(_ t: Double, _ start: Double) -> Double { let x = start + t + by, s = snapped(x); return (abs(s - x) < 0.0005 ? s : x) - start }
-        drag("Move Keyframes", gesture) { p in
+        let moved = drag("Move Keyframes", gesture) { p -> Set<KeyRef> in
+            var moved: Set<KeyRef> = []
             p.edit(c0.id) { c in
                 for (r, list) in groups {
                     guard let i = c.index(r.clip) else { continue }
@@ -231,8 +230,10 @@ extension AppModel {
                     for t in times.values { moved.insert(KeyRef(r, t)) }
                 }
             }
+            return moved
         }
-        keys = moved
+        // (None when another change came in between: then those that are selected stay it.)
+        if let moved { keys = moved }
     }
 }
 
@@ -614,18 +615,20 @@ extension AppModel {
     func unnest() {
         let list = changeable(unnestable, hint: "Select a nested clip first."), id = compID
         guard !list.isEmpty else { return }
-        var made: [ID] = [], alone: [Clip] = [], own = false
+        var made: [ID] = [], alone: [Clip] = [], unseen: [Clip] = [], own = false
         edit(list.count == 1 ? "Unnest “\(list[0].name)”" : "Unnest Clips") { p in
             for k in list {
                 guard let a = Timeline.unnest(k.id, in: id, &p) else { continue }
-                made += a.clips; alone += a.loose
+                made += a.clips; alone += a.loose; unseen += a.unseen
                 own = own || !k.effects.isEmpty || !k.masks.isEmpty || k.blend != .normal || k.specs.contains { s in k.props[s.id].map { $0.isAnimated || $0.value != s.def } ?? false }
             }
         }
         select(Set(made).intersection(comp.clips.map(\.id)))
         alone.removeAll { k in list.contains { $0.id == k.id } }
         let ties = alone.isEmpty ? "" : " \(alone.count == 1 ? "“\(alone[0].name)” doesn't" : "\(alone.count) clips don't") follow or show through \(list.count == 1 ? "it" : "them") any more."
-        if own || !ties.isEmpty { say((own ? "Effects and settings of the nested clip itself are gone." : "") + ties) }
+        let cut = unseen.isEmpty ? "" : " \(unseen.count == 1 ? "“\(unseen[0].name)” lay outside of the part that was shown, and is" : "\(unseen.count) clips lay outside of the part that was shown, and are") gone."
+        let words = ((own ? "Effects and settings of the nested clip itself are gone." : "") + ties + cut).trimmingCharacters(in: .whitespaces)
+        if !words.isEmpty { say(words) }
     }
 
     // MARK: Transitions
