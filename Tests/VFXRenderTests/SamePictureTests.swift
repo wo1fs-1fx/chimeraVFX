@@ -103,8 +103,9 @@ import Testing
         return e
     }
 
-    static func clip(_ id: ID, _ d: inout Dice, comps: [ID], all: Bool, frames: Int, kind: ClipKind? = nil) -> Clip {
-        var kind = kind ?? d.pick(kinds)
+    /// - Parameter rich: always with effects, and more often with masks.
+    static func clip(_ id: ID, _ d: inout Dice, comps: [ID], all: Bool, frames: Int, rich: Bool = false) -> Clip {
+        var kind = d.pick(kinds)
         if kind == .comp, comps.isEmpty { kind = .solid }
         var c = Clip(id: id, kind: kind, lane: d.upTo(5) - 1, start: d.pick([0, 0, 0, 6, 11]) / 30, duration: Double(d.pick([frames, frames, frames / 2, 7])) / 30)
         switch kind {
@@ -121,14 +122,14 @@ import Testing
             let s = d.pick(specs), r = near[s.id]
             c.props[s.id] = prop(r.map { ParamSpec(id: s.id, name: s.name, kind: s.kind, def: s.def, range: s.range, slider: $0) } ?? s, &d, frames: frames)
         }
-        if d.chance(0.25) {
+        if d.chance(rich ? 0.5 : 0.25) {
             for i in 0...d.upTo(2) {
                 var m = Mask(id: "\(id)m\(i)", shape: d.pick([.rectangle, .ellipse]), mode: d.pick(Mask.Mode.allCases), inverted: d.chance(0.3))
                 for _ in 0..<d.upTo(4) { let s = d.pick(ClipProps.mask); m.props[s.id] = prop(s, &d, frames: frames) }
                 c.masks.append(m)
             }
         }
-        for i in 0..<d.pick(kind == .adjustment ? [1, 1, 2] : [0, 0, 1, 1, 2]) {
+        for i in 0..<d.pick(kind == .adjustment || rich ? [1, 1, 2] : [0, 0, 1, 1, 2]) {
             var e = effect("\(id)e\(i)", &d, all: all, frames: frames)
             if let m = c.masks.first, d.chance(0.3) { e.mask = m.id }
             c.effects.append(e)
@@ -144,10 +145,10 @@ import Testing
         Transition(type: d.pick(transitions), duration: Double(d.pick([4, 9, 14])) / 30, align: d.pick(Transition.Align.allCases))
     }
 
-    static func comp(_ id: ID, _ d: inout Dice, inner: [ID], all: Bool, size: (Int, Int), frames: Int = 20) -> Comp {
+    static func comp(_ id: ID, _ d: inout Dice, inner: [ID], all: Bool, size: (Int, Int), few: Bool, frames: Int = 20) -> Comp {
         var c = Comp(id: id, name: id, width: size.0, height: size.1, fps: d.pick([30, 30, 30, 24, 60]))
         c.background = d.pick([.black, .white, RGBA(0.2, 0.4, 0.6)])
-        for i in 0..<(2 + d.upTo(4)) { c.clips.append(clip("\(id)\(i)", &d, comps: inner, all: all, frames: frames)) }
+        for i in 0..<(few ? 1 + d.upTo(2) : 2 + d.upTo(4)) { c.clips.append(clip("\(id)\(i)", &d, comps: inner, all: all, frames: frames, rich: few)) }
         for i in c.clips.indices {
             if d.chance(0.15) { let other = d.pick(c.clips).id; if other != c.clips[i].id { c.clips[i].matte = Matte(clip: other, kind: d.pick([.alpha, .luma]), inverted: d.chance(0.4)) } }
             if d.chance(0.15) { let other = d.pick(c.clips).id; if other != c.clips[i].id { c.clips[i].parent = other } }
@@ -156,12 +157,12 @@ import Testing
         return c
     }
 
-    static func project(_ d: inout Dice, all: Bool, size: (Int, Int) = (96, 54)) -> Project {
+    static func project(_ d: inout Dice, all: Bool, few: Bool = false, size: (Int, Int) = (96, 54)) -> Project {
         var p = Project(id: "f", name: "F", width: size.0, height: size.1, fps: 30)
         p.media = [MediaItem(id: "v1", name: "V1", kind: .video, path: "/v1.mov", duration: 20, width: 96, height: 54), MediaItem(id: "v2", name: "V2", kind: .video, path: "/v2.mov", duration: 20, width: 40, height: 60),
                    MediaItem(id: "i1", name: "I1", kind: .image, path: "/i1.jpg", width: 120, height: 50), MediaItem(id: "i2", name: "I2", kind: .image, path: "/i2.png", width: 60, height: 60)]
-        let inner = comp("n", &d, inner: [], all: all, size: d.pick([size, (size.0 / 2, size.1), (size.1, size.1)]))
-        let main = comp("main", &d, inner: ["n"], all: all, size: size)
+        let inner = comp("n", &d, inner: [], all: all, size: d.pick([size, (size.0 / 2, size.1), (size.1, size.1)]), few: few)
+        let main = comp("main", &d, inner: ["n"], all: all, size: size, few: few)
         p.comps = [main, inner]
         p.main = "main"
         return p
@@ -254,13 +255,17 @@ import Testing
 
     @Test func anEngineInUseDrawsLikeANewOne() throws {
         let reel = Reel(), rounds = SamePictureTests.more
-        for seed in 0..<max(5, rounds * 8) {
-            var d = Dice(seed), p = SamePictureTests.project(&d, all: rounds > 0), steps: [Step] = []
+        // Of the first five hundred projects, those that an earlier engine drew wrong, with things it had kept.
+        for seed in rounds > 0 ? Array(0..<rounds * 8) : [25, 44, 166, 233, 265, 416] {
+            // Every other one is a small project where one thing after the other is changed while the playhead mostly stays: what is
+            // kept is used most then.
+            let few = seed % 2 == 0
+            var d = Dice(seed), p = SamePictureTests.project(&d, all: rounds > 0, few: few), steps: [Step] = []
             let used = RenderEngine(media: reel)
             for n in 0..<10 {
-                if d.chance(0.6) { SamePictureTests.edit(&p, &d, all: rounds > 0, n: n) }
+                if d.chance(few ? 0.9 : 0.6) { SamePictureTests.edit(&p, &d, all: rounds > 0, n: n) }
                 let before = steps.last?.t ?? 0
-                let t = d.chance(0.5) ? before + d.pick([0, 1, 1, 1, 2, -1]) / 30 : d.chance(0.7) ? Double(d.upTo(22)) / 30 : d.number(0, 0.7)
+                let t = few && n > 0 && d.chance(0.7) ? before : d.chance(0.5) ? before + d.pick([0, 1, 1, 1, 2, -1]) / 30 : d.chance(0.7) ? Double(d.upTo(22)) / 30 : d.number(0, 0.7)
                 steps.append(Step(p: p, t: max(0, t), scale: d.pick([1, 1, 1, 0.5]), draft: d.chance(0.3)))
                 let s = steps[n], a = try used.render(s.p, at: s.t, scale: s.scale, draft: s.draft)
                 guard !s.draft else { continue }
@@ -292,6 +297,43 @@ import Testing
         }
     }
     private func draw(_ p: Project, _ t: Double, _ reel: Reel) throws -> Shot { Shot(try RenderEngine(media: reel).render(p, at: t).texture) }
+
+    /// The numbers a frame is made of, before they are rounded for the screen: red, green, blue and alpha, times how much there is.
+    private func numbers(_ p: Project, _ t: Double, _ engine: RenderEngine) throws -> [Float16] {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: p.mainComp.width, height: p.mainComp.height, mipmapped: false)
+        d.storageMode = .shared
+        let out = try #require(engine.gpu.device.makeTexture(descriptor: d))
+        try engine.draw(p) { ctx in
+            let c = try ctx.compose(p.mainComp, at: t, scale: 1), b = try #require(ctx.commands.makeBlitCommandEncoder())
+            b.copy(from: c.tex.mtl, to: out)
+            b.endEncoding()
+        }
+        var a = [Float16](repeating: 0, count: d.width * d.height * 4)
+        out.getBytes(&a, bytesPerRow: d.width * 8, from: MTLRegionMake2D(0, 0, d.width, d.height), mipmapLevel: 0)
+        return a
+    }
+
+    @Test func numbersStaySane() throws {
+        let engine = RenderEngine(media: Reel()), rounds = SamePictureTests.more
+        var d = Dice(77)
+        for def in SamePictureTests.effects(rounds > 0) {
+            for n in 0..<max(3, rounds) {
+                // One with holes that leaves room around it, one that fills the frame.
+                var p = SamePictureTests.project(&d, all: true), k = Clip(id: "k", kind: n % 2 == 0 ? .image : .video, duration: 2), e = Effect(id: "e", type: def.id)
+                k.media = n % 2 == 0 ? "i2" : "v1"
+                if n % 2 == 0 { k.props["scale"] = 70 }
+                for s in def.allParams where n > 0 && d.chance(0.6) {
+                    // Also what sliders don't reach.
+                    let far = ParamSpec(id: s.id, name: s.name, kind: s.kind, def: s.def, range: s.range, slider: d.chance(0.5) ? nil : s.slider, unit: s.unit, options: s.options, integer: s.integer)
+                    if let v = SamePictureTests.value(far, &d) { e.params[s.id] = Prop(v) }
+                }
+                k.effects = [e]
+                p.comps[0].clips = [k]
+                let a = try numbers(p, 0.5, engine), alpha = stride(from: 3, to: a.count, by: 4).map { a[$0] }
+                #expect(a.allSatisfy { $0.isFinite && $0 > -0.5 && $0 < 16 } && alpha.allSatisfy { $0 > -0.01 && $0 < 1.1 }, "\(def.id) \(e.params.mapValues(\.value.text)): \(a.min()!)…\(a.max()!), alpha up to \(alpha.max()!)")
+            }
+        }
+    }
 
     @Test func nestedOnceMoreItIsTheSame() throws {
         try compare("nested", { p, _ in p.comps[0].fps = 30; p.comps[0].fixedDuration = 2 }) { p, t, reel in
