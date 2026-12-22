@@ -36,6 +36,25 @@ extension AppModel {
         }
         if let id = id ?? nil { select([id]) }
     }
+
+    // MARK: Turning along a path
+
+    static let alongPath = "value + pathAngle()"
+    private func turns(_ k: Clip) -> Bool { k.props["rotation"]?.expression?.contains("pathAngle(") ?? false }
+    /// The selected clips that go somewhere.
+    private var movers: [Clip] { clips.filter { $0.props["position"]?.isAnimated ?? false } }
+    var canTurnAlongPath: Bool { !movers.isEmpty }
+    var turnsAlongPath: Bool { !movers.isEmpty && movers.allSatisfy(turns) }
+
+    /// The selected clips turn the way they go, like a car on its road, or stop doing that. Their own rotation comes on top.
+    func turnAlongPath() {
+        let off = turnsAlongPath, list = unlocked(movers.filter { off || !turns($0) })
+        if !off, let k = list.first(where: { $0.props["rotation"]?.expression != nil }) { say("“\(k.title)” has an expression at Rotation already. Add “+ pathAngle()” to it."); return }
+        guard !list.isEmpty else { return }
+        editComp(off ? "Don’t Turn Along the Path" : "Turn Along the Path") { c in
+            for k in list { if let i = c.index(k.id) { var p = k.prop("rotation"); p.expression = off ? nil : AppModel.alongPath; c.clips[i].store(PropRef(k.id, "rotation"), p) } }
+        }
+    }
 }
 
 private extension Evaluator {

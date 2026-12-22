@@ -52,6 +52,24 @@ struct AddingTests {
         #expect(m.toast?.text.contains("beats") == true)
     }
 
+    /// Who adds a title wants to see it, not the nothing it begins with.
+    @Test func titlesShowAtOnce() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }
+        m.player.seek(1)
+        for t in PresetRegistry.shared.titles {
+            m.player.seek(1)
+            m.addTitle(t)
+            let now = m.player.time, texts = m.clips.filter { $0.kind == .text }
+            #expect(now > 1 && now < 1 + t.duration * 0.75, "\(t.id) shows at \(now)")
+            #expect(texts.contains { $0.contains(now) && m.evaluator.value($0, "opacity", at: now - $0.start).number > 60 && m.evaluator.value($0, "reveal", at: now - $0.start).number > 90 }, "\(t.id): nothing to read at \(now)")
+            m.undo()
+        }
+        // Also where it was dropped on the timeline.
+        m.player.seek(1)
+        m.addTitle(try #require(PresetRegistry.shared.title("cleanTitle")), at: .lane(2, 6, .free))
+        #expect(m.player.time > 6 && m.player.time < 9)
+    }
+
     /// The end of any clip of a title, dragged, is the end of the title. From where the drag began nothing adds up, and it is one step to undo.
     @Test func titlesAreDraggedAsAWhole() throws {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }

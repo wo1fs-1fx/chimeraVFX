@@ -33,6 +33,7 @@ enum CommandWords {
         Earlier Versions…: history backup backups restore recover revert autosave time machine
         Paste Effects: attributes copy
         Paste Effects and Motion: attributes copy keyframes
+        Save Effects as Stack…: preset keep own favorite look combination
         Duplicate: copy clone
         Delete: remove erase lift
         Delete and Close Gap: ripple remove extract
@@ -69,6 +70,7 @@ enum CommandWords {
         Solo: only
         Locked: protect unlock
         Follow a New Null: parent parenting group controller rig camera pick whip
+        Turn Along Its Path: auto orient orientation direction rotate face
         Move to Lane Above: bring forward front up arrange order
         Move to Lane Below: send backward back behind down arrange order
         Sound: audio
@@ -110,8 +112,8 @@ enum CommandWords {
         Range Around Selected Clips: mark in out clip selection work area
         Select Everything After Playhead: forward right following rest track
         Close Gaps: remove empty space gap
-        Find Beats: detect detection music rhythm tempo bpm sync
-        Fit Cuts to Beats: sync align snap edit music rhythm automatic auto beat
+        Find Beats: detect detection music rhythm tempo bpm sync metronome
+        Fit Cuts to Beats: cut to the beat sync align snap edit music rhythm montage automatic auto move
         Find Scene Cuts: detect detection scenes shots edits
         Range Start: in point mark set work area
         Range End: out point mark set work area

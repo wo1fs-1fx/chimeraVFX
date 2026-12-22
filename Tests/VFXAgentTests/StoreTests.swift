@@ -363,6 +363,24 @@ import VFXCore
         #expect(try Data(contentsOf: s.file("a")) == Data("[1".utf8))
     }
 
+    /// An agent hears what is wrong with a damaged project instead of that there is none, and brings it back.
+    @Test func agentsRepairDamagedProjects() throws {
+        for back in [["op": "undo", "project": "trip"], ["op": "versions", "project": "trip", "restore": 3]] as [JSON] {
+            let b = try Bench.colors()
+            try Data("{\"half\": ".utf8).write(to: b.store.file("trip"))
+            for op in ["read_project", "add_markers", "render_frame"] {
+                let r = b.engine.run(["op": .string(op), "project": "Trip", "at": 1], who: "t")
+                #expect(!r.ok && r.message.contains("trip.json is damaged") && r.message.contains("undo brings back"), "\(r.message)")
+            }
+            let all = b.engine.run(["op": "list_projects"], who: "t")
+            #expect(all.message.contains("None of the projects can be opened") && all.warnings.contains { $0.contains("trip.json is damaged") }, "\(all.message) \(all.warnings)")
+            #expect(b.engine.run(["op": "versions", "project": "trip"], who: "t").message.contains("Earlier versions of trip"))
+            let r = b.engine.run(back, who: "t")
+            #expect(try r.ok && b.comp.clips.count == (back["restore"] == nil ? 6 : 2), "\(r.message)")
+            #expect(b.store.problems().isEmpty)
+        }
+    }
+
     /// A file that a newer version of the app wrote in the meantime: it is neither written over nor taken for a damaged one.
     @Test func newerFilesAreLeftAlone() throws {
         let s = store(), h = FileHost(store: s)

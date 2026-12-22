@@ -175,7 +175,7 @@ struct Dice {
         var ids: Set<ID> = [k.id]
         while d.chance(0.4) { ids.insert(d.pick(c.clips).id) }
         let family = Timeline.linked(ids, in: c), mine = Timeline.linked([k.id], in: c), t = d.number(-1...end + 2)
-        switch d.int(0...(more ? 38 : 22)) {
+        switch d.int(0...(more ? 41 : 22)) {
         case 23, 24, 25:
             // Another file in a clip, and in the sound that was taken off it, as the app does it.
             guard [.video, .image, .audio].contains(k.kind) else { return Edit(what: "nothing") }
@@ -214,6 +214,16 @@ struct Dice {
         case 38:
             Timeline.part(k.lane, at: c.snapToFrame(t), comp: c.id, in: &p)
             return Edit(what: "part lane \(k.lane) at \(t)")
+        case 39, 40:
+            let by = d.chance(0.5) ? 0 : d.number(-4...4), dl = d.pick([1, -1, 2, -2])
+            Timeline.move(family, by: by, lanes: dl, trading: true, comp: c.id, in: &p)
+            return Edit(what: "move \(family.sorted()) by \(by), \(dl) lanes, trading", ids: family)
+        case 41:
+            // (With beats all over the film.)
+            let every = d.number(0.2...0.9)
+            for i in 0..<min(60, Int(end / every)) { let id = p.newID("b"); p.edit(c.id) { $0.markers.append(Marker(id: id, t: $0.snapToFrame(Double(i) * every), kind: .beat)) } }
+            let n = Timeline.fitCuts(d.chance(0.5) ? family : [], comp: c.id, in: &p)
+            return Edit(what: "\(n) cuts to beats \(every) apart", ids: Set(c.clips.filter { $0.lane == 0 }.map(\.id)), pushes: true)
         case 0, 1, 2, 3:
             let s = d.chance(0.5), at = d.number((s ? k.start : k.end) - 2...(s ? k.start : k.end) + 2), r = d.chance(0.25), alone = d.chance(0.5)
             // Linked clips that have the same edge go with it, and those that also lie at that time.
@@ -407,7 +417,7 @@ struct Dice {
 
     /// The same where titles show through the main clip under them.
     @Test func mattesOnTheMainLane() throws {
-        try search(60, known: [4394, 5567, 6878, 8469, 12147, 14484, 15711, 17407, 33515, 53337]) { c in
+        try search(60, known: [4394, 5567, 6878, 8469, 12147, 14484, 15711, 17407, 33515, 53337, 102194, 103800]) { c in
             for i in c.clips.indices where c.clips[i].kind == .text && c.clips[i].matte == nil {
                 let used = Set(c.clips.compactMap { $0.matte?.clip }), t = c.clips[i].start
                 c.clips[i].matte = c.clips.first { $0.lane == 0 && $0.kind != .audio && $0.matte == nil && !used.contains($0.id) && $0.contains(t) }.map { Matte(clip: $0.id) }

@@ -60,7 +60,7 @@ Sources/ChimeraVFXApp/
 - `Stage` (VFXRender) knows where clips lie in the picture: size, placement, crop, what is under a point.
 - Dragging from the library: `Dragged.start([item])` / `Dragged.writer`, and `Dragged.load(info)` where it lands.
 - Effects and looks can be new at any time, because agents write them and people save them: lists made from `EffectRegistry` and `LookStore`
-  listen to their `changed` notifications. `CustomEffects.isMine` tells one's own effects from the built-in ones.
+  listen to their `changed` notifications. `CustomEffects.isMine` and `CustomStacks.isMine` tell one's own from the built-in ones.
 
 ### The timeline
 

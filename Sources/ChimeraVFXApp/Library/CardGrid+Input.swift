@@ -204,6 +204,9 @@ extension CardSheet {
         if let def = c.item.def, CustomEffects.isMine(def.id) {
             out += [.separator(), ActionItem("Show in Finder") { Finder.show([CustomEffects.file(def.id)]) }, ActionItem("Delete…") { state.delete(def) }]
         }
+        if case .stack(let id) = c.item, CustomStacks.isMine(id) {
+            out += [.separator(), ActionItem("Rename") { [weak self] in self?.rename(c) }, ActionItem("Show in Finder") { Finder.show([CustomStacks.file(id)]) }, ActionItem("Delete…") { state.delete(stack: c) }]
+        }
         return out
     }
 

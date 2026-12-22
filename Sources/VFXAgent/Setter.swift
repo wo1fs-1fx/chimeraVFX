@@ -66,7 +66,7 @@ struct Setter {
             let v = Call.unpacked(s.value)
             // {"text": {"content": "Hello", "color": "gold"}}
             if ["text", "caption", "title"].contains(Easing.key(s.name)), let o = v.object { flat += ordered(o.map { (["content", "value", "string"].contains(Easing.key($0.key)) ? "text" : $0.key, $0.value) }); continue }
-            if ["props", "properties", "style", "transform", "settings", "set", "values"].contains(Easing.key(s.name)), let o = v.object { flat += ordered(o.map { ($0.key, $0.value) }) } else { flat.append((s.name, v)) }
+            if let all = Spoken.several(s.name, v) { flat += ordered(all) } else { flat.append((Spoken.property(s.name), v)) }
         }
         // Width and height together are one size: each alone would undo the other.
         if let w = flat.firstIndex(where: { ["width", "w"].contains(Easing.key($0.name)) }), let h = flat.firstIndex(where: { ["height", "h"].contains(Easing.key($0.name)) }) {
@@ -363,6 +363,10 @@ struct Setter {
         "saturation": ("colorAdjust", "saturation"), "temperature": ("colorAdjust", "temperature"), "highlights": ("colorAdjust", "highlights"), "shadows": ("colorAdjust", "shadows"), "vibrance": ("colorAdjust", "vibrance"),
     ]
 
+    /// Names that `set` has a use for, whatever kind of clip it is, in small letters.
+    static let known = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.map { Easing.key($0.id) } + effects.keys + ["speed", "playbackspeed", "start", "starttime", "duration", "length", "name", "blend", "blendmode", "fit", "lane", "track", "muted", "locked", "enabled",
+                                   "visible", "parent", "crop", "flip", "width", "height", "color", "font", "fontsize", "size", "text", "textcolor", "fontfamily", "fadein", "fadeout", "gain", "motionblur", "transparency"])
+
     /// "shadow": true, "blur": 20, "saturation": -30: puts the effect on, or changes the one that is there.
     private func effect(_ k: Clip, _ key: String, _ v: JSON, _ f: Finder, in p: inout Project) throws -> String? {
         guard let e = Setter.effects[key], let d = EffectRegistry.shared[e.id] else { return nil }
@@ -386,10 +390,16 @@ struct Setter {
 
     static func lane(_ j: JSON, _ c: Comp) -> Int? {
         if let i = j.int { return i.clamped(-99, 99) }
-        switch Easing.key(j.text ?? "") {
-        case "main", "mainlane", "primary": return 0
-        case "top", "front", "above", "new", "newlane": return Edits.top(c)
+        let k = Easing.key(j.text ?? "")
+        switch k {
+        case "main", "mainlane", "primary", "video", "base": return 0
+        case "top", "front", "above", "new", "newlane", "overlay", "overlays", "text", "titles", "graphics": return Edits.top(c)
         case "bottom", "back", "behind", "below": return min(0, c.clips.map(\.lane).min() ?? 0) - 1
+        case "audio", "sound", "music", "voice", "voiceover", "sfx": return -1
+        // V1 is the main lane in other programs, V2 the first above it, A1 the first sound.
+        case _ where k.range(of: #"^(v|video|videotrack|a|audio|audiotrack)[1-9]\d?$"#, options: .regularExpression) != nil:
+            let n = Int(k.drop { !$0.isNumber }) ?? 1
+            return k.hasPrefix("v") ? n - 1 : -n
         default: return (j.text ?? "").split(whereSeparator: { !$0.isNumber && $0 != "-" }).first.flatMap { Int($0) }?.clamped(-99, 99)
         }
     }

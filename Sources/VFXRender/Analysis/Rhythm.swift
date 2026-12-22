@@ -194,6 +194,20 @@ extension Analysis {
     /// The beat of a piece of music, as seconds into the file. Without a beat the lists are empty and the tempo is 0. Songs can be counted twice as
     /// fast or half as fast; `bpm` says which way it should be.
     public static func beats(_ item: MediaItem, project: ID, near bpm: Double? = nil) throws -> Beats { Rhythm.beats(try SoundShape(item, project: project), near: bpm) }
+
+    /// The first of these files that has a clear beat. People who talk can seem to have one, too: they come last.
+    public static func music(_ files: [MediaItem], project: ID, near bpm: Double? = nil) throws -> (item: MediaItem, beats: Beats)? {
+        var spare: (item: MediaItem, beats: Beats)?
+        for m in files {
+            // (One that can't be read is a problem only when it is the only one.)
+            let b: Beats
+            do { b = try beats(m, project: project, near: bpm) } catch { if files.count == 1 { throw error } else { continue } }
+            guard b.found else { continue }
+            if files.count == 1 || !isSpoken(m, project: project) { return (m, b) }
+            spare = spare ?? (m, b)
+        }
+        return spare
+    }
 }
 
 /// Finds the pulse: its tempo from how the sound repeats itself, then the beats along the hits.

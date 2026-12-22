@@ -160,7 +160,7 @@ batch runs commands as one step: all of them, or none when one fails. "as" gives
 - Music makes half of the effect. It starts at 0, and ends with the picture ("end": "end", "fadeOut": 1.5).
 - match_loudness makes voices and music as loud as they should be; duck_music then turns the music down while somebody speaks.
 - voiceBoost makes speech clear, voiceIsolation takes noise and rooms away, lowCut takes rumble out.
-- Music that is longer than the video: end_with_picture.
+- Music that is longer than the video: end_with_picture. Cuts that should be on its beats: fit_cuts_to_beats.
 - Mute what disturbs: set with "muted": true, or detach_audio to keep only the sound.
 
 ### Is it done?
@@ -401,11 +401,12 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `add_markers` | `at?`, `name?`, `kind?`, `color?`, `markers?` | Marks moments on the timeline, to find them again ("at": "Chorus") or as chapters |
 | `remove_markers` | `markers` | Takes markers off the timeline |
 | `add_captions` | `captions?`, `style?`, `words?`, `clip?`, `language?`, `offset?`, `replace?` | Puts subtitles on the video, from an SRT or VTT file, its text, a list, or from what is said in it. Text properties like size, color or position can be given |
-| `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?` | Cuts the pauses out of speech (jump cuts), on all lanes. Music under it stays whole |
+| `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?` | Cuts the pauses out of speech (jump cuts), on all lanes. Music under it and pictures put over it stay whole |
 | `cut_to_beat` | `media?`, `music?`, `duration?`, `every?`, `music_start?`, `transition?`, `motion?`, `look?`, `keep_sound?`, `replace?` | Makes a whole montage in one go: cuts photos and videos to the beat of a song, short where it is loud, long where it is calm, with their best moments and gentle movement |
 | `fit_media` | `clip?`, `style?`, `blur?` | Fills the bars around clips with another shape than the frame: with a blurred copy behind them, or by cropping |
 | `match_loudness` | `clip?`, `loudness?` | Makes clips equally loud, as loud as videos on the web play: listens to each and sets its volume |
 | `duck_music` | `clip?`, `under?`, `amount?` | Turns music down while somebody speaks, as far as every word needs it, and up again in the pauses |
+| `fit_cuts_to_beats` | `clip?` | Moves the cuts of the main lane to the nearest beats of the music. (cut_to_beat makes a whole new montage) |
 | `end_with_picture` |  | Ends music with the last picture, fading out over two seconds |
 
 ### Seeing and exporting
@@ -450,6 +451,6 @@ The function gives the color of the pixel at fx.uv, multiplied by its alpha.
 ## Files
 
 Everything is in `~/Library/Application Support/chimeraVFX`: `Projects/<id>.json` is a project (its media stay where they are),
-`Projects/<id>.history` the versions for undo, `Effects` your own effects, `Looks` saved color grades. Finished videos go to
-`~/Movies/chimeraVFX`. Use the commands rather than writing project files: they keep the timeline in order, lock the file against
-others, and can be undone. A file that was changed by hand is read again; what can't be understood in it is told.
+`Projects/<id>.history` the versions for undo, `Effects` your own effects, `Stacks` the user's own stacks of effects, `ChimeraFX`
+saved looks. Finished videos go to `~/Movies/chimeraVFX`. Use the commands rather than writing project files: they keep the timeline
+in order, lock the file against others, and can be undone. A file that was changed by hand is read again; what can't be understood in it is told.
