@@ -1108,6 +1108,25 @@ public enum Timeline {
         p.edit(comp) { $0 = c }
     }
 
+    /// Takes a stretch of time out of everything. Two clips that still meet keep the transition between them; those that lost theirs are given back.
+    @discardableResult public static func deleteRange(_ from: Double, _ to: Double, keep: Set<ID> = [], comp: ID, in p: inout Project) -> [(left: ID, right: ID)] {
+        guard let c = p.comp(comp) else { return [] }
+        let joined = c.clips.filter { $0.start > from - 0.01 && $0.start < to + 0.01 }.compactMap { k -> (left: ID, right: ID, how: Transition)? in
+            guard let l = neighbor(k, after: false, in: c), let t = k.transitionIn ?? l.transitionOut else { return nil }
+            return (l.id, k.id, t)
+        }
+        cutOut(from, to, keep: keep, comp: comp, in: &p)
+        var lost: [(left: ID, right: ID)] = []
+        for x in joined {
+            guard let c = p.comp(comp), let l = c.clip(x.left), let r = c.clip(x.right), abs(l.end - r.start) < 0.01 else { lost.append((x.left, x.right)); continue }
+            guard l.transitionOut == nil, r.transitionIn == nil else { continue }
+            var t = x.how
+            t.duration = min(t.duration, l.duration, r.duration)
+            p.edit(comp) { c in if let i = c.index(r.id) { c.clips[i].transitionIn = t } }
+        }
+        return lost
+    }
+
     /// Takes a stretch of time out of everything and closes the gap. Clips in `keep` (music under it all) stay as they are. Those in `whole`
     /// aren't cut in two: they begin with what they began with, and get shorter at their end. Their sound, and what gives them their shape,
     /// stays with them.
