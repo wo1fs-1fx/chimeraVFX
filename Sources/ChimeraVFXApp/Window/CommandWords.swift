@@ -23,6 +23,7 @@ enum CommandWords {
         Recent Exports: render queue
         Save Picture…: frame still snapshot screenshot image photo png thumbnail poster
         Copy Picture: frame still snapshot screenshot image photo
+        Save Captions…: export subtitles srt vtt closed
         Project Format: aspect ratio vertical 9:16 16:9 settings resolution frame rate fps canvas size properties composition sequence dimensions square background length duration
         Rename Project…: name
         Duplicate Project: save as copy version

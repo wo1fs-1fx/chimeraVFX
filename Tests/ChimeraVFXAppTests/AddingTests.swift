@@ -369,6 +369,12 @@ struct AddingTests {
         #expect(await ModelBench.until { m.importing == 0 && m.comp.clips.count == 2 })
         let k = try #require(m.comp.clips.first { $0.kind == .text })
         #expect(k.start == 0.5 && k.end == 2 && k.prop("text").value.text == "Hello there" && m.project?.media.count == 1)
+        // And they can go out the same way.
+        let out = ModelBench.home.appendingPathComponent("out.srt")
+        #expect(await ModelBench.until { m.hasCaptions && m.helper.doing == nil })
+        m.saveCaptions(to: out)
+        #expect(await ModelBench.until { m.toast?.text == "Saved out.srt" })
+        #expect(try String(contentsOf: out, encoding: .utf8) == String(contentsOf: u, encoding: .utf8))
         // All that lies on a drone's card: its notes about the flight and small copies don't come along, and nobody hears about them.
         let shot = try ModelBench.picture("DJI_1"), folder = shot.deletingLastPathComponent(), log = folder.appendingPathComponent("DJI_1.SRT")
         try "1\n00:00:00,000 --> 00:00:00,033\nFrameCnt: 1 [iso: 100]\n".write(to: log, atomically: true, encoding: .utf8)
