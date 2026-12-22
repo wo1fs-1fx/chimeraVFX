@@ -203,7 +203,11 @@ extension FrameContext {
         // Effects have no room around a clip that fills the frame: nobody sees its edges.
         let covers = masks.isEmpty && effects.contains { $0.1.margin != nil } && alwaysCovers(clip, content.size, comp, e)
         h.combine(colored); h.combine(covers)
-        if moves { h.combine(t); h.combine(fingerprint); h.combine(e.loudness?(clip.start + t)) }
+        if moves {
+            h.combine(t); h.combine(fingerprint); h.combine(e.loudness?(clip.start + t))
+            // Sound that is still being worked out is silent at first.
+            if effects.contains(where: { $0.1.hears }), let s = spectrum(comp.id, at: clip.start + t) { h.combine(s.bands); h.combine(s.wave) }
+        }
         let key = h.finalize(), slot = "\(path)\(comp.id)/\(clip.id)/\(depth)"
         if limit == nil, let hit = engine.pictures.get(slot, key, draft: draft) {
             problems.merge(hit.problems) { $1 }
@@ -635,6 +639,18 @@ extension FrameContext {
 }
 
 extension EffectDef {
+    /// It draws what the sound looks like.
+    var hears: Bool {
+        func hearing(_ a: EffectAsset) -> Bool {
+            switch a {
+            case .sound: return true
+            case .when(_, let b): return hearing(b)
+            default: return false
+            }
+        }
+        return assets.contains(where: hearing)
+    }
+
     /// The result depends on when it is drawn, not only on its settings and the picture it gets.
     func moves(_ v: ParamValues) -> Bool {
         let rests = still?(v) ?? false

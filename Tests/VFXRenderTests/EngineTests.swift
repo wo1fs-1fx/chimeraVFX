@@ -441,6 +441,23 @@ final class TestReel: MediaSource, @unchecked Sendable {
         #expect(try shot(project([k])).near(100, 50, [255, 255, 255, 255]))
     }
 
+    @Test func picturesFollowTheSoundTheyHear() throws {
+        // Sound may still be on its way when a frame is drawn: the picture without it isn't the one to show later.
+        final class Ear: SoundSource, @unchecked Sendable {
+            var level: Float = 0
+            func loudness(_ project: Project, comp: ID, at t: Double) -> Double { 0 }
+            func spectrum(_ project: Project, comp: ID, at t: Double) -> (bands: [Float], wave: [Float]) { ([Float](repeating: level, count: 64), [Float](repeating: 0, count: 64)) }
+        }
+        EffectRegistry.shared.register([EffectDef("t5", "T5", .stylize, about: "", params: [], passes: [.run("effect")], assets: [.sound], shader: "float4 effect(FX fx, P p) { return float4(float3(fx.auxT[0].read(uint2(20, 0)).r), 1.0); }")])
+        var k = solid("a", "#FFFFFF")
+        k.effects = [Effect(id: "e", type: "t5")]
+        let ear = Ear(), hearing = RenderEngine(sound: ear), p = project([k])
+        func gray() throws -> UInt8 { let o = try hearing.image(p, at: 1).image, d = try #require(o.dataProvider?.data as Data?); return d[(o.height / 2) * o.bytesPerRow + (o.width / 2) * 4] }
+        #expect(try gray() == 0)
+        ear.level = 1
+        #expect(try gray() == 255)
+    }
+
     @Test func aFrameThatFailsLeavesNothingBehind() throws {
         let p = project([solid("a", "#FF0000")])
         #expect(throws: CommandError.self) {
