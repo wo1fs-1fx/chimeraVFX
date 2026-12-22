@@ -159,7 +159,12 @@ final class Player {
 
     // MARK: Playing
 
-    func toggle() { if playing { pause() } else { play() } }
+    /// Play or pause what the viewer shows: that can be a file of the library, and while the timeline is empty it is the selected one.
+    func toggle() {
+        if playing { pause() } else if model?.viewer.film != nil { model?.library?.play(nil) } else if let l = model?.library, comp.clips.isEmpty, let f = l.pickedFiles.last { l.play(f) } else { play() }
+    }
+    /// Something plays, on the timeline or from the library.
+    var busy: Bool { playing || model?.viewer.film != nil }
 
     /// What is played: the marked range when looping, else everything.
     private var range: ClosedRange<Double> {

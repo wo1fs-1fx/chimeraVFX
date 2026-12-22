@@ -215,6 +215,12 @@ final class LibraryState {
     @ObservationIgnored var typing = false
     @ObservationIgnored var focusGrid: () -> Void = {}
     @ObservationIgnored var reveal: (String) -> Void = { _ in }
+    // Also set by the grid: the strip below it points at a moment of a file (nil when the pointer has gone), and a file plays (nil: none).
+    @ObservationIgnored var look: (ID, Double?) -> Void = { _, _ in }
+    @ObservationIgnored var play: (ID?) -> Void = { _ in }
+    /// The moment of a file that is under the pointer or playing.
+    struct Moment: Equatable { let file: ID; let time: Double }
+    var moment: Moment?
 
     func card(_ id: String) -> Card? { shelves.lazy.flatMap(\.cards).first { $0.id == id } }
 

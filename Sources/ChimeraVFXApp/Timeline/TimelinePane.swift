@@ -63,6 +63,8 @@ final class TimelinePane: NSView {
             Watcher({ _ = t.guide }, then: { [weak self] in self?.guide = t.guide }),
             Watcher({ _ = m.glowing }, then: { [weak self] in if let self { self.lanes.glow.follow(m.glowing, self.lanes) } }),
             Watcher({ _ = t.tool }, then: { [weak self] in self?.lanes.toolChanged() }),
+            // What the empty timeline says to do next.
+            Watcher({ _ = m.gist }, then: { [weak self] in if let self, m.comp.clips.isEmpty { self.lanes.needsDisplay = true } }),
             Watcher({ _ = m.panels.showCurves }, then: { [weak self] in
                 let on = m.panels.showCurves
                 guard let self, self.divider.isHidden == on else { return }
