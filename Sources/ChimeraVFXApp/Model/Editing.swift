@@ -599,6 +599,29 @@ extension AppModel {
         transition = nil
     }
 
+    /// The other cuts of its lane, where the same one could be, too. None for a fade at an open end.
+    func cutsBeside(_ r: TransitionRef) -> [TransitionRef] {
+        let c = comp
+        guard let k = c.clip(r.clip), let other = Timeline.neighbor(k, after: !r.atStart, in: c) else { return [] }
+        let own = r.atStart ? k.id : other.id
+        return c.clips.filter { $0.lane == k.lane && $0.id != own && Timeline.neighbor($0, after: false, in: c) != nil }.map { TransitionRef($0.id, atStart: true) }
+    }
+
+    /// Every cut of the lane gets it as it is, in place of what is there. Each clip keeps half of its time for the next one.
+    func useOnAllCuts(_ r: TransitionRef) {
+        guard let k = comp.clip(r.clip), let t = r.atStart ? k.transitionIn : k.transitionOut else { return }
+        let ids = unlocked(cutsBeside(r).compactMap { comp.clip($0.clip) }).map(\.id)
+        guard !ids.isEmpty else { return }
+        editComp("Use \(EffectRegistry.shared[t.type]?.name ?? "Transition") on All Cuts") { c in
+            for id in ids {
+                guard let i = c.index(id), let before = Timeline.neighbor(c.clips[i], after: false, in: c) else { continue }
+                var t = t
+                t.duration = min(t.duration, min(c.clips[i].duration, before.duration) / 2)
+                c.clips[i].transitionIn = t
+            }
+        }
+    }
+
     func editTransition(_ r: TransitionRef, _ name: String, gesture: String? = nil, _ f: (inout Transition) -> Void) {
         editClip(r.clip, name, gesture: gesture) { k in
             if r.atStart { if k.transitionIn != nil { f(&k.transitionIn!) } } else if k.transitionOut != nil { f(&k.transitionOut!) }
