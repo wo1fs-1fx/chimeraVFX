@@ -210,7 +210,7 @@ public struct ExportPlan: Sendable {
             let long = max(width, height), short = min(width, height)
             let most = s.format == .png ? (16384, 16384) : (s.format == .gif ? (4096, 4096) : (8192, 4320))
             guard long <= most.0, short <= most.1 else { throw CommandError("\(width) × \(height) is too large for this format: \(most.0) × \(most.1) is the most. Set a smaller width or height.") }
-            if s.format == .h264, long > 4096 || short > 2304 { said.append("Many players can't show H.264 larger than 4096 × 2304. HEVC is made for this size.") }
+            if s.format == .h264, long > 4096 || short > 2304 { said.append("H.264 larger than 4096 × 2304 takes very long to make, and many players can't show it. HEVC is made for this size.") }
         }
 
         transparent = s.transparent && s.format.canBeTransparent
