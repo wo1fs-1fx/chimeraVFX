@@ -92,7 +92,8 @@ struct ClipPainter {
         if r.maxX - x - 6 >= name.width { Ink.draw(name, at: CGPoint(x: x, y: Ink.snap((size == .small ? r.midY : r.minY + size.bar / 2) + 3.6)), in: c) }
     }
 
-    /// Too narrow for a shape: the same two tones without one. Hundreds side by side look like one long, calm clip.
+    /// Too narrow for a shape: the same two tones without one. Hundreds side by side look like one long, calm clip, and the cuts in it come out
+    /// little by little when there is more room between them.
     private func sliver(_ b: Block, _ r: CGRect, _ look: Look) {
         let r = CGRect(x: r.minX, y: r.minY, width: max(1 / Ink.scale, r.width), height: r.height)
         guard !look.contains(.selected) else {
@@ -106,6 +107,10 @@ struct ClipPainter {
         c.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: bar))
         c.setFillColor(tones.body)
         c.fill(CGRect(x: r.minX, y: r.minY + bar, width: r.width, height: r.height - bar))
+        if r.width > 1 {
+            c.setFillColor(Theme.canvas.withAlphaComponent((r.width - 1) * 0.3).cgColor)
+            c.fill(CGRect(x: r.minX, y: r.minY, width: 1 / Ink.scale, height: r.height))
+        }
         if look.contains(.off) { c.setAlpha(1) }
     }
 
