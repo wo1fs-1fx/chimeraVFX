@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import VFXCore
 import VFXRender
 
@@ -75,7 +76,7 @@ final class ViewerView: NSView, KeyTaker {
                 _ = (m.revision, m.compID, m.selection, m.lead, m.keys, m.effect, m.mask)
                 _ = (v.tool, v.handles, v.guides, v.grid, v.fullScreen, v.typing, v.shaping, v.picking, m.timeline.tool)
                 // While playing and trying out there are no handles, so nothing has to follow the playhead.
-                if !m.player.playing, !m.player.trying { _ = (m.player.calm, m.player.peeking) }
+                if !m.player.playing, !m.player.trying { _ = (m.player.calm, m.player.peeking, m.player.looking) }
                 self.changed()
             },
             Watcher { [weak self] in
@@ -84,6 +85,7 @@ final class ViewerView: NSView, KeyTaker {
                 if m.player.screen.checker != on { m.player.screen.checker = on; m.player.refresh() }
             },
             Watcher { [weak self] in self?.tell() },
+            Watcher { [weak self] in if let self { self.show(film: self.model.viewer.film) } },
             // Others ask for typing and cropping too: the inspector, the menus.
             Watcher { [weak self] in
                 guard let self else { return }
@@ -106,6 +108,17 @@ final class ViewerView: NSView, KeyTaker {
         if look.length != length { look.length = length }
         if look.hint != hint { look.hint = hint }
         if look.affected != affected { look.affected = affected }
+    }
+
+    /// A file of the library plays where the picture is.
+    private var film: AVPlayerLayer?
+    private func show(film p: AVPlayer?) {
+        film?.removeFromSuperlayer()
+        film = p.map { AVPlayerLayer(player: $0) }
+        guard let film else { return }
+        film.backgroundColor = .black
+        film.frame = map.frame
+        layer?.insertSublayer(film, below: glass.layer)
     }
 
     /// Brings the tools in line with what the rest of the app says.
@@ -146,6 +159,7 @@ final class ViewerView: NSView, KeyTaker {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for l in [screen.layer, glass.layer] { l.frame = bounds; l.contentsScale = k }
+        film?.frame = map.frame
         CATransaction.commit()
         screen.place(CGRect(x: x * k, y: y * k, width: w * k, height: h * k), in: CGSize(width: Double(bounds.width) * k, height: Double(bounds.height) * k), pixelated: z * k >= 3)
         model.player.density = z * k
@@ -178,7 +192,7 @@ final class ViewerView: NSView, KeyTaker {
     private(set) var isMoving = false
     /// Handles can be hidden, but not what a tool needs. While playing there is only the picture, and while something is tried out.
     private var showsHandles: Bool {
-        guard model.project != nil, !model.player.playing else { return false }
+        guard model.project != nil, !model.player.playing, model.player.looking == nil, model.viewer.film == nil else { return false }
         if model.viewer.picking || typing.clip != nil { return true }
         return !model.player.trying && !model.viewer.fullScreen && (model.viewer.handles || model.viewer.tool != .select)
     }

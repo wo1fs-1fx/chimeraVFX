@@ -45,9 +45,7 @@ final class CardFace {
     let root = QuietLayer()
     private let ground = QuietLayer(), still = QuietLayer(), moving = QuietLayer(), before = QuietLayer(), cut = QuietLayer(), line = QuietLayer(), edge = QuietLayer(), glyph = QuietLayer(), star = QuietLayer(), done = QuietLayer(), pill = QuietLayer()
     private let name = QuietText(), badge = QuietText(), value = QuietText(), valuePill = QuietLayer()
-    private let used = QuietShape()
-    /// Where a preview player puts its own layer.
-    let stage = QuietLayer()
+    private let used = QuietShape(), aside = QuietShape(), ends = QuietShape()
 
     private(set) var card: Card?
     private(set) var shape = CardShelf.Shape.cards
@@ -63,23 +61,25 @@ final class CardFace {
     var missing = false { didSet { if missing != oldValue { dress() } } }
 
     init() {
-        for l in [ground, still, moving, before, line, used, glyph, stage, pill, valuePill, edge, star, done] { root.addSublayer(l) }
+        for l in [ground, still, moving, before, aside, ends, line, used, glyph, pill, valuePill, edge, star, done] { root.addSublayer(l) }
         root.addSublayer(name)
         pill.addSublayer(badge)
         valuePill.addSublayer(value)
         ground.backgroundColor = Theme.raised.cgColor
-        for l in [ground, still, moving, before, edge, stage] { l.cornerRadius = CardFace.round; l.cornerCurve = .continuous }
-        for l in [still, moving, before, stage] { l.masksToBounds = true; l.contentsGravity = .resizeAspectFill; l.isHidden = true }
+        for l in [ground, still, moving, before, edge, aside] { l.cornerRadius = CardFace.round; l.cornerCurve = .continuous }
+        for l in [still, moving, before, aside] { l.masksToBounds = true; l.contentsGravity = .resizeAspectFill; l.isHidden = true }
         for l in [glyph, star, done] { l.contentsGravity = .center }
         before.mask = cut
         cut.backgroundColor = .black
         line.backgroundColor = NSColor.white.cgColor
         line.shadowOpacity = 0.6; line.shadowRadius = 1.5; line.shadowOffset = .zero
-        for l in [line, valuePill, star, done, used] { l.isHidden = true }
+        for l in [line, valuePill, star, done, used, ends] { l.isHidden = true }
         for p in [pill, valuePill] { p.backgroundColor = NSColor.black.withAlphaComponent(0.62).cgColor; p.cornerRadius = 4 }
         star.cornerRadius = 11
         done.backgroundColor = Theme.accent.cgColor; done.cornerRadius = 13
         used.fillColor = nil; used.lineWidth = 2; used.strokeColor = Theme.accent.cgColor; used.lineCap = .round
+        aside.fillColor = Theme.void.faded(0.7).cgColor
+        ends.fillColor = nil; ends.lineWidth = 2; ends.strokeColor = Theme.accentBright.cgColor; ends.lineJoin = .round; ends.lineCap = .round
     }
 
     // MARK: Content
@@ -88,7 +88,7 @@ final class CardFace {
         let same = card == c && shape == s && scale == k && root.frame.size == r.size
         root.frame = r
         guard !same else { return }
-        if card?.id != c.id { picture = nil; moving.isHidden = true; before.isHidden = true; line.isHidden = true; valuePill.isHidden = true; done.isHidden = true; marks = []; over = false }
+        if card?.id != c.id { picture = nil; moving.isHidden = true; before.isHidden = true; line.isHidden = true; valuePill.isHidden = true; done.isHidden = true; marks = []; part = nil; over = false }
         card = c; shape = s; scale = k
         for l in [name, badge, value] { l.contentsScale = k }
         for l in [glyph, star, done] { l.contentsScale = k }
@@ -103,13 +103,14 @@ final class CardFace {
         case .tiles: frame = CGRect(x: 0, y: 0, width: b.width, height: b.height)
         case .rows: frame = CGRect(x: 4, y: 4, width: ((b.height - 8) * 16 / 9).rounded(), height: b.height - 8)
         }
-        for l in [ground, still, moving, before, stage] { l.frame = frame }
+        for l in [ground, still, moving, before, aside, ends] { l.frame = frame }
         edge.frame = shape == .rows ? b : frame
         cut.frame = CGRect(x: 0, y: 0, width: 0, height: frame.height)
         glyph.frame = shape == .tiles ? CGRect(x: 0, y: 5, width: frame.width, height: frame.height - 21) : frame
         star.frame = CGRect(x: frame.maxX - 26, y: frame.minY + 4, width: 22, height: 22)
         done.frame = CGRect(x: frame.midX - 13, y: frame.midY - 13, width: 26, height: 26)
         used.frame = frame
+        drawPart()
         guard let card else { return }
         switch shape {
         case .cards:
@@ -122,8 +123,16 @@ final class CardFace {
             name.frame = CGRect(x: frame.maxX + 8, y: (b.height - 15) / 2, width: max(10, b.width - frame.maxX - (card.badge.isEmpty ? 16 : 62)), height: 16)
             name.alignmentMode = .left
         }
-        write(badge, card.badge, shape == .rows ? 11 : 10, 500, shape == .rows ? Theme.text3 : .white, digits: true)
-        let w = card.badge.isEmpty ? 0 : ceil(badge.preferredFrameSize().width)
+        writeBadge()
+        drawMarks()
+    }
+
+    /// How long a file is, or the part of it that is marked.
+    private func writeBadge() {
+        guard let card else { return }
+        let b = root.bounds, text = part?.length ?? card.badge
+        write(badge, text, shape == .rows ? 11 : 10, 500, part != nil ? Theme.accentBright : (shape == .rows ? Theme.text3 : .white), digits: true)
+        let w = text.isEmpty ? 0 : ceil(badge.preferredFrameSize().width)
         if shape == .rows {
             pill.backgroundColor = nil
             pill.frame = CGRect(x: b.width - w - 8, y: (b.height - 14) / 2, width: w, height: 14)
@@ -133,8 +142,7 @@ final class CardFace {
             pill.frame = CGRect(x: frame.maxX - w - 12, y: frame.maxY - 20, width: w + 8, height: 16)
             badge.frame = CGRect(x: 4, y: 1.5, width: w, height: 14)
         }
-        pill.isHidden = card.badge.isEmpty
-        drawMarks()
+        pill.isHidden = text.isEmpty
     }
 
     private func write(_ l: CATextLayer, _ s: String, _ size: CGFloat, _ weight: Double, _ color: NSColor, digits: Bool = false) {
@@ -249,6 +257,23 @@ final class CardFace {
         used.path = p
     }
 
+    /// The part of a file that is marked for use: the rest steps back.
+    struct Part: Equatable { let range: ClosedRange<Double>; let length: String }
+    var part: Part? { didSet { if part != oldValue { drawPart(); writeBadge() } } }
+    private func drawPart() {
+        aside.isHidden = part == nil
+        ends.isHidden = part == nil
+        guard let r = part?.range else { return }
+        let w = frame.width, h = frame.height, a = min(w - 4, (w * r.lowerBound).rounded()), b = max(a + 4, (w * r.upperBound).rounded()), dark = CGMutablePath(), p = CGMutablePath()
+        dark.addRect(CGRect(x: 0, y: 0, width: a, height: h))
+        dark.addRect(CGRect(x: b, y: 0, width: w - b, height: h))
+        aside.path = dark
+        for (x, foot) in [(a + 1, min(5, b - a - 2)), (b - 1, -min(5, b - a - 2))] {
+            p.move(to: CGPoint(x: x + foot, y: 1)); p.addLine(to: CGPoint(x: x, y: 1)); p.addLine(to: CGPoint(x: x, y: h - 1)); p.addLine(to: CGPoint(x: x + foot, y: h - 1))
+        }
+        ends.path = p
+    }
+
     /// Says that it was used: a check mark comes and goes.
     func flash() {
         done.contents = Glyphs.image("checkmark", 12, Theme.accentInk, weight: .bold, scale: scale)
@@ -269,8 +294,6 @@ final class CardFace {
         move(nil)
         compare(nil, 0)
         note(nil)
-        stage.isHidden = true
-        stage.sublayers?.forEach { $0.removeFromSuperlayer() }
     }
 
     /// The picture for a drag, as large as it is on screen.

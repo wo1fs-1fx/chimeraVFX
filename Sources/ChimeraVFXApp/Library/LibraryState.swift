@@ -296,6 +296,13 @@ final class LibraryState {
         if model.revision != before { used += 1 }
     }
 
+    /// Puts the selected file into the selected clip.
+    func replace() {
+        let before = model.revision
+        if let id = pickedFiles.last { model.replace(with: id) }
+        if model.revision != before { used += 1 }
+    }
+
     /// How many clips use a file.
     func uses(_ id: ID) -> Int { model.project?.comps.reduce(0) { $0 + $1.clips.reduce(0) { $0 + ($1.media == id ? 1 : 0) } } ?? 0 }
 

@@ -11,7 +11,9 @@ extension AppModel {
     func place(media ids: [ID], _ how: Timeline.Placement) {
         let list = ids.compactMap { project?.item($0) }.map { clip(for: $0) }
         guard !list.isEmpty else { return }
-        let name = list.count == 1 ? "Add \(list[0].name)" : "Add \(list.count) Clips", now = comp.snapToFrame(player.time)
+        let name = list.count == 1 ? "Add \(list[0].name)" : "Add \(list.count) Clips", now = comp.snapToFrame(player.time), before = revision
+        // On to the end of what was put in, so that the next one goes after it. (Music under it all says nothing about where one goes on.)
+        defer { if clips.contains(where: { $0.kind != .audio }), revision != before, let end = clips.map(\.end).max() { player.seek(end); timeline.reveal(end) } }
         if how == .free { insert(list, at: .playhead, name: name); return }
         if comp.lane(0).locked, list.contains(where: { $0.kind != .audio }) {
             say("The main lane is locked.", [.init(title: "Unlock") { [weak self] in self?.editComp("Unlock Lane") { $0.lanes[0]?.locked = false } }])
@@ -48,6 +50,18 @@ extension AppModel {
             }
         }
         select(made)
+    }
+
+    /// Goes to a clip that plays a file, and from there to the next one.
+    func showUse(of id: ID) {
+        let list = comp.clips.filter { $0.media == id }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
+        guard let k = list.firstIndex(where: { $0.id == lead }).map({ list[($0 + 1) % list.count] }) ?? list.first(where: { $0.start >= player.time - tolerance }) ?? list.first else {
+            if let c = project?.comps.first(where: { $0.clips.contains { $0.media == id } }) { say("It is used in “\(c.name)”, not on this timeline.") }
+            return
+        }
+        select(k.id)
+        player.seek(k.start)
+        timeline.reveal(k.start)
     }
 
     // MARK: Files and folders
