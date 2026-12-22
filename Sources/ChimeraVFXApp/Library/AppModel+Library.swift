@@ -36,10 +36,10 @@ extension AppModel {
                 n.lane = k.kind == .audio ? below : 0
                 n.start = next[n.lane] ?? now
                 // Right at the playhead, also in the middle of a clip: that one is cut in two.
-                if how == .insert || how == .overwrite, let c = p.comp(compID) {
-                    let t = how == .insert ? n.start : n.start + max(c.frame, c.snapToFrame(n.duration))
-                    if let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start - e && $0.end > t + e }) { Timeline.blade(under.id, at: t, comp: compID, in: &p) }
-                }
+                if how == .insert, let c = p.comp(compID), let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start && $0.end > n.start }) { Timeline.blade(Timeline.linked([under.id], in: c), at: n.start, comp: compID, in: &p) }
+                // One that goes on after what is written over it is cut there first: then its other half has all it needs.
+                if how == .overwrite, let c = p.comp(compID), case let t = n.start + max(c.frame, c.snapToFrame(n.duration)),
+                   let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start - e && $0.end > t + e }) { Timeline.blade(under.id, at: t, comp: compID, in: &p) }
                 let put = p.edit(compID) { Timeline.place(n, how, in: &$0) } ?? n
                 next[n.lane] = put.end
                 made.insert(put.id)
@@ -195,7 +195,7 @@ extension AppModel {
                         let name = kind == .marker ? "Cut" : ""
                         var marks: [Marker] = []
                         guard let c = p.comp(comp) else { return }
-                        for k in c.clips where k.media == id && k.speed > 0 && !k.reversed {
+                        for k in c.clips where k.media == id && k.speed > 0 && !k.reversed && k.props["timeRemap"]?.keys.isEmpty ?? true {
                             for t in times where t >= k.sourceIn - 1e-6 && t < k.sourceIn + k.sourceDuration - 1e-6 {
                                 let at = c.snapToFrame(k.start + (t - k.sourceIn) / k.speed)
                                 if !(c.markers + marks).contains(where: { abs($0.t - at) < c.frame * 0.51 && $0.kind == kind }) { marks.append(Marker(id: "", t: at, name: name, kind: kind)) }

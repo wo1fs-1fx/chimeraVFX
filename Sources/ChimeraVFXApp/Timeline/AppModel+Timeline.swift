@@ -76,7 +76,7 @@ extension AppModel {
     /// Closes the empty stretch of a lane at a time: what comes after it moves up.
     func closeGap(_ lane: Int, at t: Double) {
         guard let g = gap(lane, at: t) else { return }
-        editComp("Close Gap") { c in for i in c.clips.indices where c.clips[i].lane == lane && c.clips[i].start >= g.upperBound - 1e-6 { c.clips[i].start -= g.upperBound - g.lowerBound } }
+        editComp("Close Gap") { Timeline.close(g, lane: lane, in: &$0) }
     }
 
     /// The empty stretch between two clips of a lane, or before its first one.
@@ -97,7 +97,10 @@ extension AppModel {
     func closeGaps(_ lane: Int) {
         editComp("Close Gaps") { c in
             var t = 0.0
-            for k in Timeline.lane(lane, of: c) { if let i = c.index(k.id) { c.clips[i].start = t; t += k.duration } }
+            for id in Timeline.lane(lane, of: c).map(\.id) {
+                if let k = c.clip(id), k.start - t > c.frame * 0.51 { Timeline.close(t...k.start, lane: lane, in: &c) }
+                t = max(t, c.clip(id)?.end ?? t)
+            }
         }
     }
 }
