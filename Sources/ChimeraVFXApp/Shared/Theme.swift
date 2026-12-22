@@ -40,16 +40,26 @@ enum Theme {
 
     /// Archivo for words, at the family's sizes: 10 labels, 11 rows, 12 text, 13 titles.
     static func font(_ size: CGFloat = 12, _ weight: Double = 500, width: Double = 100) -> NSFont {
-        let key = "\(size) \(weight) \(width)"
-        if let f = fonts[key] { return f }
-        let f = Fonts.font("Archivo", size: Double(size), weight: weight, width: width) as NSFont
-        fonts[key] = f
-        return f
+        found(Cut(size: size, weight: weight, width: width)) { Fonts.font("Archivo", size: Double(size), weight: weight, width: width) as NSFont }
     }
-    nonisolated(unsafe) private static var fonts: [String: NSFont] = [:]
 
     /// Numbers that don't dance while they change.
-    static func digits(_ size: CGFloat = 11, _ weight: NSFont.Weight = .regular) -> NSFont { NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight) }
+    static func digits(_ size: CGFloat = 11, _ weight: NSFont.Weight = .regular) -> NSFont {
+        found(Cut(size: size, weight: Double(weight.rawValue), width: nil)) { .monospacedDigitSystemFont(ofSize: size, weight: weight) }
+    }
+
+    /// Every number and word asks for its font whenever it is drawn, and making one takes far longer than finding it again. (Pictures are drawn on other threads, too.)
+    private static func found(_ c: Cut, _ make: () -> NSFont) -> NSFont {
+        fontLock.lock()
+        defer { fontLock.unlock() }
+        if let f = fonts[c] { return f }
+        let f = make()
+        fonts[c] = f
+        return f
+    }
+    private struct Cut: Hashable { let size: CGFloat, weight: Double, width: Double? }
+    nonisolated(unsafe) private static var fonts: [Cut: NSFont] = [:]
+    private static let fontLock = NSLock()
 
     /// The colors of a clip on the timeline.
     struct Tint {

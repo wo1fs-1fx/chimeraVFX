@@ -250,6 +250,7 @@ final class TrackCache {
         return t
     }
 
+    func clear() { tracks = [:] }
     func keep(_ used: Set<PropRef>) { if tracks.count > used.count + 40 { tracks = tracks.filter { used.contains($0.key) } } }
 }
 
