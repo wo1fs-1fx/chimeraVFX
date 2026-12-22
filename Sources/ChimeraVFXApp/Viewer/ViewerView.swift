@@ -14,8 +14,9 @@ final class ViewerView: NSView, KeyTaker {
     private(set) var map = StageMap()
     /// How large that is, for the bars around the picture.
     let look = StageLook()
-    /// The pointer, while it is over the view.
+    /// The pointer, while it is over the view, and the keys that were held when it was last looked at.
     private(set) var pointer: ViewPoint?
+    private(set) var held: NSEvent.ModifierFlags = []
     /// The handle under the pointer, and otherwise the clip.
     private(set) var grip: StageGrip?
     private(set) var over: ID?
@@ -69,7 +70,7 @@ final class ViewerView: NSView, KeyTaker {
                 guard let self else { return }
                 let m = self.model, v = m.viewer
                 _ = (m.revision, m.compID, m.selection, m.lead, m.keys, m.effect, m.mask)
-                _ = (v.tool, v.handles, v.guides, v.grid, v.fullScreen, v.typing, v.picking, m.timeline.tool)
+                _ = (v.tool, v.handles, v.guides, v.grid, v.fullScreen, v.typing, v.shaping, v.picking, m.timeline.tool)
                 // While playing there are no handles, so nothing has to follow the playhead.
                 if !m.player.playing { _ = (m.player.calm, m.player.peeking) }
                 self.changed()
@@ -215,7 +216,7 @@ final class ViewerView: NSView, KeyTaker {
                 ink.path(c, closed: true, StageInk.accent, width: 0.5, ends: .square)
             }
         }
-        lines(&ink)
+        lines(&ink, guides)
         drop?.draw(&ink, scene)
         if let t = note, let p = pointer { ink.word(t, .value, at: p + ViewPoint(16, 20), hang: (0, 0)) }
         glass.show(ink)
@@ -243,10 +244,11 @@ final class ViewerView: NSView, KeyTaker {
         }
     }
 
-    /// What the moving thing sticks to.
-    private func lines(_ ink: inout StageInk) {
+    /// What a thing sticks to.
+    func lines(_ ink: inout StageInk, _ list: [StageGuide]) {
+        guard !list.isEmpty else { return }
         ink.raise()
-        for g in guides {
+        for g in list {
             let a = map.view(g.a), b = map.view(g.b), upright = abs(b.y - a.y) >= abs(b.x - a.x)
             if (b - a).length < 0.5 { ink.dot(a, 11, StageInk.none, edge: StageInk.bright, border: 1.5); continue }
             ink.line(a, b, StageInk.bright, width: 0.5, rim: 0.5)
@@ -291,11 +293,11 @@ final class ViewerView: NSView, KeyTaker {
 
     /// Finds what is under the pointer.
     private func look(at p: ViewPoint, _ flags: NSEvent.ModifierFlags) {
-        pointer = p
+        pointer = p; held = flags
         let was = (grip?.id, over)
         grip = grip(at: p, flags)
         over = grip == nil && picks && showsHandles && !masks.isActive(scene) ? scene.hits(map.stage(p)).first : nil
-        if was != (grip?.id, over) || model.viewer.picking { redraw() }
+        if was != (grip?.id, over) || grip?.follows ?? false { redraw() }
         showCursor()
     }
 
@@ -446,7 +448,13 @@ final class ViewerView: NSView, KeyTaker {
     /// A double click: text can be typed, a nested composition opens.
     private func open(_ hits: [ID], _ q: StagePress) {
         guard let id = model.lead.flatMap({ hits.contains($0) ? $0 : nil }) ?? hits.first, let k = model.comp.clip(id) else { return }
-        if k.kind == .text { typing.write(in: id, at: q.at) } else if k.kind == .comp, let c = k.comp { model.enter(c) } else if k.kind == .shape, k.prop("shape").value.text == "path" { model.select(id); masks.shaping = id }
+        if k.kind == .text { typing.write(in: id, at: q.at) } else if k.kind == .comp, let c = k.comp { model.enter(c) } else if k.kind == .shape, k.prop("shape").value.text == "path" { openPoints(k) }
+    }
+
+    /// Shows the points of a drawn shape. When there are none yet, they are drawn.
+    func openPoints(_ k: Clip) {
+        model.select(k.id)
+        if k.isBlankShape { model.viewer.tool = .pen } else { masks.shaping = k.id }
     }
 
     // MARK: Keys

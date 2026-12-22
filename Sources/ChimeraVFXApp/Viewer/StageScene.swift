@@ -85,6 +85,8 @@ struct StageGrip {
     var cursor: NSCursor
     /// Starts at once, not after the pointer has moved a little.
     var quick = false
+    /// It shows something at the pointer, which has to be drawn again with every movement.
+    var follows = false
     var drag: (@MainActor (StagePress) -> StageDrag?)?
     /// The button went up where it went down.
     var click: (@MainActor (StagePress) -> Void)?

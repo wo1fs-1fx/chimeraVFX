@@ -126,7 +126,7 @@ final class PathHandles: StageHandles {
             if t.path, flags.isDisjoint(with: [.shift, .command]), place(t, p, s) != nil {
                 // Where the path crosses the clip itself, a drag means the clip.
                 let onClip = t.rig.corners.map { BoxHandles.inside(p, $0.map(s.map.view)) } ?? false
-                return StageGrip(id: "path \(t.rig.id)", cursor: StageCursor.pen(.add), drag: { [weak self] q in
+                return StageGrip(id: "path \(t.rig.id)", cursor: StageCursor.pen(.add), follows: true, drag: { [weak self] q in
                     guard let self else { return nil }
                     if onClip { return self.view.moveSelected(q) }
                     return self.insert(t, q.point, s).flatMap { self.moveFresh(t.rig.id, $0, q) }

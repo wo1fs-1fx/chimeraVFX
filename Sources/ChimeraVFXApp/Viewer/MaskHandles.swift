@@ -11,7 +11,10 @@ final class MaskHandles: StageHandles {
     init(_ view: ViewerView) { self.view = view }
 
     /// The drawn shape whose points show instead of its frame.
-    var shaping: ID? { didSet { if shaping != oldValue { picked = [] } } }
+    var shaping: ID? {
+        get { model.viewer.shaping }
+        set { if newValue != shaping { model.viewer.shaping = newValue; picked = [] } }
+    }
     /// The selected points of the outline.
     private var picked: Set<Int> = []
     private var pickedOn: PropRef?
@@ -179,7 +182,7 @@ final class MaskHandles: StageHandles {
                 return StageGrip(id: "mask turn \(i)", cursor: StageCursor.turning(away), drag: { [weak self] in self?.turn(t, f, $0, away) })
             }
         } else if flags.isDisjoint(with: [.shift, .command]), spot(t, p, s) != nil {
-            return StageGrip(id: "outline", cursor: StageCursor.pen(.add), drag: { [weak self] q in
+            return StageGrip(id: "outline", cursor: StageCursor.pen(.add), follows: true, drag: { [weak self] q in
                 guard let self, let i = self.insert(t, q.point, s), let now = self.target(self.view.freshScene) else { return nil }
                 return self.move(now, i, q, self.view.scene, adding: true)
             }, click: { [weak self] q in _ = self?.insert(t, q.point, s); self?.model.endGesture() })
