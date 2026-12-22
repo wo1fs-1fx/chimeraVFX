@@ -487,7 +487,7 @@ import Testing
         func run(_ name: String, _ loses: [Int]) throws -> (URL, Int) {
             let url = folder.appendingPathComponent(name), f = Shaky(p, try ExportPlan(p, settings(.prores422)), RenderEngine(media: NoMedia(), sound: Tone(), subjects: nil))
             f.loses = loses
-            try MovieExport.run(f, to: url, .mov, sound: Tone(), title: "", { _ in })
+            try MovieExport.run(f, to: url, .mov, sound: Tone(), { _ in })
             return (url, f.drawn)
         }
         let whole = try await read(try run("whole.mov", []).0)
