@@ -64,7 +64,7 @@ final class CompressorUnit: SoundUnit {
         let threshold = isManual ? p["threshold"] : -8 - 26 * amount, ratio = isManual ? p["ratio"] : 1 + 5 * amount
         let attack = Dynamics.pace(p["attack"]), release = Dynamics.pace(p["release"])
         // What usual peaks lose is given back.
-        let up = -0.8 * Dynamics.squeeze(-10, threshold: threshold, ratio: ratio)
+        let up = -Dynamics.squeeze(-10, threshold: threshold, ratio: ratio)
         dynamics.run(l, r) { level in
             let goal = Dynamics.squeeze(level, threshold: threshold, ratio: ratio)
             now += (goal - now) * (goal < now ? attack : release)
@@ -102,10 +102,17 @@ final class VoiceUnit: SoundUnit {
     private let filters = Filters(5), sharp = Filters(2), dynamics = Dynamics(), hiss = Stereo(SoundUnit.size)
     /// The level of the last second or so, and what the compressor and the de-esser change, in dB.
     private var slow = VoiceUnit.goal, fast = 0.0, soft = 0.0
-    private static let goal = -20.0
+    /// What brings the whole recording to the right loudness, in dB.
+    private(set) var lift = 0.0
+    private static let goal = -14.0
 
     override var delay: Int { Dynamics.delay }
     override func memory(_ p: ParamValues) -> Double { 3 }
+
+    override func meet(_ voice: Voice, _ p: ParamValues, in plan: SoundPlan, _ pool: SourcePool, waits: Bool) { lift = VoiceUnit.lift(voice, in: plan, pool, waits: waits) }
+    static func lift(_ voice: Voice, in plan: SoundPlan, _ pool: SourcePool, waits: Bool) -> Double {
+        pool.speech(voice, in: plan, waits: waits).map { (goal - $0).clamped(-12, 32) } ?? 0
+    }
 
     override func run(_ l: Samples, _ r: Samples, _ m: Moment) -> Bool {
         let n = SoundUnit.size
@@ -120,19 +127,21 @@ final class VoiceUnit: SoundUnit {
         sharp.set(Biquad.qs[2, default: []].map { .highPass(5200, q: $0) })
         sharp.run(hiss.l, hiss.r)
         let high = Dynamics.power(hiss.l, n) + Dynamics.power(hiss.r, n), all = Dynamics.power(l, n) + Dynamics.power(r, n)
-        let share = Double(high / (all + 1e-9)), isLoud = Dynamics.decibels(high / 2) > -48
+        let share = Double(high / (all + 1e-9)), isLoud = Dynamics.decibels(high / 2) + lift > -44
         let sharpness = isLoud ? ((share - 0.25) / 0.35).clamped(0, 1) : 0, wanted = -14 * m.to["deEss"] / 100 * sharpness, before = soft
         soft += (wanted - soft) * (wanted < soft ? 0.8 : 0.25)
         for (x, y) in [(hiss.l, l), (hiss.r, r)] { SoundUnit.add(x, to: y, SoundUnit.gain(before) - 1, SoundUnit.gain(soft) - 1) }
 
-        let leveling = m.to["leveling"] / 100, pace = Dynamics.pace(0.5), attack = Dynamics.pace(0.005), release = Dynamics.pace(0.12)
+        let leveling = m.to["leveling"] / 100, pace = Dynamics.pace(0.5), attack = Dynamics.pace(0.005), release = Dynamics.pace(0.12), goal = VoiceUnit.goal, lift = lift
         dynamics.run(l, r) { level in
+            let level = level + lift
             // Between words it goes back to doing nothing, so that it doesn't bring up the room.
-            slow += ((level > -48 ? level : VoiceUnit.goal) - slow) * pace
-            let ride = ((VoiceUnit.goal - slow) * leveling).clamped(-12, 14)
-            let goal = Dynamics.squeeze(level + ride, threshold: -20, ratio: 1 + 3 * leveling)
-            fast += (goal - fast) * (goal < fast ? attack : release)
-            return ride + fast + 4 * leveling
+            slow += ((level > goal - 26 ? level : goal) - slow) * pace
+            let ride = ((goal - slow) * leveling).clamped(-12, 14)
+            let less = Dynamics.squeeze(level + ride, threshold: goal, ratio: 1 + 3 * leveling)
+            fast += (less - fast) * (less < fast ? attack : release)
+            // What that takes from the words is given back.
+            return lift + ride + fast + 4 * leveling
         }
         SoundUnit.scale(l, r, SoundUnit.gain(m.from["gain"]), SoundUnit.gain(m.to["gain"]))
         return true
@@ -141,18 +150,38 @@ final class VoiceUnit: SoundUnit {
 
 // MARK: Ducking
 
+public enum Voices {
+    /// The words that make something a voice.
+    private static let words: Set<String> = ["voice", "voiceover", "vo", "narration", "narrator", "dialog", "dialogue", "speech", "interview", "talk", "talking", "podcast", "mic", "speaker"]
+
+    /// Whether somebody speaks in a clip, going by the effects it has and what it, its lane or its file is called.
+    public static func isVoice(_ k: Clip, _ c: Comp, _ p: Project) -> Bool {
+        if k.effects.contains(where: { $0.type == "voiceBoost" || $0.type == "voiceIsolation" && $0.params["keep"]?.value != .text("rest") }) { return true }
+        return [k.name, c.lane(k.lane).name, p.item(k.media)?.name].contains { n in n?.lowercased().split { !$0.isLetter }.contains { words.contains(String($0)) } ?? false }
+    }
+}
+
 /// How loud a clip is, for others that make room for it. Worked out in pieces and kept.
 final class Envelope {
     static let step = SoundUnit.size
     /// Steps in a piece.
     private static let piece = 128
+    /// Effects that change when there is something to hear: a faint voice that is lifted, a loud room that is gone. (Echoes and the like don't
+    /// matter, and what makes room itself could go round in circles.)
+    private static let telling: Set<String> = ["voiceIsolation", "voiceBoost", "noiseGate", "compressor", "equalizer", "lowCut"]
 
-    private let voice: Voice, reader: ClipReader, evaluator: Evaluator
+    private let voice: Voice, make: (Voice) -> (VoicePlayer?, faint: Double)
+    /// What plays it, and how many decibels fainter than usual the recording is: it counts as if it were not.
+    private lazy var source = make(voice)
     private let lock = NSLock()
     private var pieces: [Int: [Float]] = [:]
     private let sound = Stereo(step * piece)
 
-    init(_ voice: Voice, _ reader: ClipReader, _ evaluator: Evaluator) { self.voice = voice; self.reader = reader; self.evaluator = evaluator }
+    init(_ voice: Voice, _ make: @escaping (Voice) -> (VoicePlayer?, faint: Double)) {
+        var v = voice
+        v.clip.effects.removeAll { !Envelope.telling.contains($0.type) }
+        self.voice = v; self.make = make
+    }
 
     /// The level in dB of the steps from number `first` on. False when some of it isn't decoded yet.
     func levels(_ first: Int, _ count: Int, wait: Bool) -> ([Float], Bool) {
@@ -173,16 +202,14 @@ final class Envelope {
     private func levels(piece k: Int, _ wait: Bool) -> ([Float], Bool) {
         if let p = pieces[k] { return (p, true) }
         let step = Envelope.step, size = step * Envelope.piece, at = k * size
-        let a = min(max(voice.first - at, 0), size), b = max(a, min(voice.last - at, size))
         var row = [Float](repeating: -120, count: Envelope.piece), whole = true
-        if b > a {
+        if at < voice.last, at + size > voice.first, let player = source.0 {
             sound.clear()
-            whole = reader.read(at + a, b - a, sound.l + a, sound.r + a, wait: wait)
-            for i in (a / step)..<((b + step - 1) / step) {
-                let volume = evaluator.value(voice.clip, "volume", at: Double(at + i * step - voice.start) / Mixer.rate).number / 100
-                let power = max(Dynamics.power(sound.l + i * step, step), Dynamics.power(sound.r + i * step, step))
-                row[i] = Float(Dynamics.decibels(power * Float(volume * volume)))
+            for i in stride(from: 0, to: size, by: MixSession.size) {
+                player.render(at + i, wait: wait)
+                if !player.add(at + i, sound.l + i, sound.r + i) { whole = false }
             }
+            for i in row.indices { row[i] = Float(Dynamics.decibels(max(Dynamics.power(sound.l + i * step, step), Dynamics.power(sound.r + i * step, step))) + source.faint) }
         }
         if whole {
             if pieces.count > 200 { pieces.removeAll() }
@@ -199,12 +226,9 @@ final class DuckingUnit: SoundUnit {
     private var weights: [Float] = [], timing: [Double] = []
     private var last: Double?
 
-    /// The words that make something a voice when nothing is said about it.
-    private static let words = ["voice", "vo", "narration", "narrator", "dialog", "dialogue", "speech", "interview", "talk", "talking", "podcast", "mic", "speaker"]
-
     override func meet(_ voice: Voice, _ p: ParamValues, in plan: SoundPlan, _ pool: SourcePool, waits: Bool) {
         self.waits = waits
-        others = DuckingUnit.sources(p.text("by"), for: voice, in: plan).compactMap { pool.envelope($0, in: plan, waits: waits) }
+        others = DuckingUnit.sources(p.text("by"), for: voice, in: plan).map { pool.envelope($0, in: plan, waits: waits) }
     }
 
     /// The clips a clip makes room for.
@@ -213,10 +237,7 @@ final class DuckingUnit: SoundUnit {
         let word = by.trimmingCharacters(in: .whitespaces).lowercased()
         func names(_ v: Voice) -> [String] { [v.clip.name, plan.comp.lane(v.clip.lane).name ?? "", plan.project.item(v.clip.media)?.name ?? "", v.clip.id].map { $0.lowercased() } }
         if word.isEmpty || word == "voice" || word == "voices" {
-            let spoken = all.filter { v in
-                if v.clip.effects.contains(where: { $0.type == "voiceBoost" }) { return true }
-                return names(v).dropLast().contains { n in !words.filter(Set(n.split(whereSeparator: { !$0.isLetter }).map(String.init)).contains).isEmpty }
-            }
+            let spoken = all.filter { Voices.isVoice($0.clip, plan.comp, plan.project) }
             // Nobody said which one it is: whatever else can be heard, but not other music that makes room itself.
             return spoken.isEmpty ? all.filter { v in v.clip.lane != voice.clip.lane && !v.clip.effects.contains { $0.type == "ducking" } } : spoken
         }

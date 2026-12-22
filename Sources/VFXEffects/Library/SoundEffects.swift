@@ -3,7 +3,7 @@ import VFXCore
 /// Effects for the sound of clips. They have no shader: VFXRender/Audio/SoundUnits.swift has a class for each id that does the work.
 enum SoundEffects {
     static let all: [EffectDef] = [
-        equalizer, voiceBoost, compressor, noiseGate, lowCut, ducking,
+        voiceIsolation, voiceBoost, ducking, equalizer, compressor, noiseGate, lowCut,
         reverb, echo, chorus, stereoWidth, pan8D,
         pitch, robot, telephone, muffled,
         distortion, bitCrusher, tapeWobble, vinyl,
@@ -17,6 +17,20 @@ enum SoundEffects {
     private static let ringOut = ParamSpec.toggle("ringOut", "Ring Out", true, "Goes on after the clip has ended, when nothing follows it on its lane")
 
     // MARK: Cleaning up and leveling
+
+    static let voiceIsolation = effect(
+        "voiceIsolation", "Voice Isolation",
+        about: "Keeps the voice and takes away what is behind it: fans, traffic, wind, hiss, even music.",
+        tags: ["remove noise", "noise removal", "noise reduction", "denoise", "background noise", "clean audio", "clean up", "hiss", "hum", "wind", "static", "vocals", "acapella", "karaoke", "remove vocals", "instrumental"],
+        params: [
+            .percent("amount", "Amount", 80, 0...100, "At 100 nothing else is left. Around 50 a little of the room stays, which sounds more natural"),
+            .choice("keep", "Keep", "voice", [("voice", "The Voice"), ("rest", "Everything Else")], "Everything else is a song without its singer, or a street without the people who talk"),
+        ],
+        presets: [
+            EffectPreset("Natural", ["amount": 50]),
+            EffectPreset("Only the Voice", ["amount": 100]),
+            EffectPreset("Without the Voice", ["amount": 100, "keep": "rest"]),
+        ])
 
     static let equalizer = effect(
         "equalizer", "Equalizer",
@@ -42,8 +56,8 @@ enum SoundEffects {
 
     static let voiceBoost = effect(
         "voiceBoost", "Voice Boost",
-        about: "Makes speech clear and evenly loud: it cuts rumble, lifts quiet words, tames sharp S sounds and brings out the consonants.",
-        tags: ["speech", "dialogue", "podcast", "clarity", "leveling", "enhance", "vocals", "talking", "interview", "voice over"],
+        about: "Makes speech clear, and as loud as in other videos: it cuts rumble, lifts quiet words, tames sharp S sounds and brings out the consonants.",
+        tags: ["make my voice better", "enhance voice", "speech", "dialogue", "podcast", "clarity", "leveling", "louder", "vocals", "talking", "interview", "voice over", "de-ess", "de-esser", "sibilance", "clean audio", "quiet voice"],
         params: [
             .percent("clarity", "Clarity", 50, 0...100, "Less mud, more consonants and air"),
             .percent("leveling", "Leveling", 60, 0...100, "How much quiet and loud words come closer together"),
@@ -53,14 +67,14 @@ enum SoundEffects {
         presets: [
             EffectPreset("Podcast", ["clarity": 55, "leveling": 75, "deEss": 45]),
             EffectPreset("Interview", ["clarity": 45, "leveling": 60]),
-            EffectPreset("Far From the Mic", ["clarity": 80, "leveling": 90, "deEss": 30, "gain": 2]),
+            EffectPreset("Far From the Mic", ["clarity": 80, "leveling": 90, "deEss": 30]),
             EffectPreset("Gentle", ["clarity": 25, "leveling": 30, "deEss": 20]),
         ])
 
     static let compressor = effect(
         "compressor", "Compressor",
         about: "Brings loud and quiet parts closer together, so that a sound stays present without jumping out.",
-        tags: ["dynamics", "leveling", "punch", "glue", "loudness", "squash", "even"],
+        tags: ["dynamics", "leveling", "punch", "glue", "loudness", "louder", "limiter", "maximizer", "normalize", "squash", "even"],
         params: [
             .percent("amount", "Amount", 40, 0...100, "How much it evens out. 40 suits most voices").when("manual", "false"),
             .number("gain", "Output", 0, -24...24, .decibels, "The level at the end, on top of what it makes up by itself", slider: -12...12),
@@ -74,7 +88,7 @@ enum SoundEffects {
             EffectPreset("Voice", ["amount": 45]),
             EffectPreset("Gentle", ["amount": 20, "attack": 0.02, "release": 0.3]),
             EffectPreset("Punchy Drums", ["manual": true, "threshold": -18, "ratio": 4, "attack": 0.025, "release": 0.09]),
-            EffectPreset("Loud and Dense", ["amount": 85, "attack": 0.003, "release": 0.12]),
+            EffectPreset("Loud and Dense", ["amount": 85, "attack": 0.003, "release": 0.12, "gain": 2]),
         ])
 
     static let noiseGate = effect(
@@ -97,7 +111,7 @@ enum SoundEffects {
     static let lowCut = effect(
         "lowCut", "Low Cut",
         about: "Takes away rumble, wind and handling noise below the sound that matters.",
-        tags: ["high pass", "highpass", "rumble", "wind", "hum", "traffic", "clean up"],
+        tags: ["high pass", "highpass", "rumble", "wind", "hum", "traffic", "pops", "popping", "plosives", "clean up"],
         params: [
             .number("frequency", "Below", 80, 10...4000, .hertz, "Everything lower than this goes away. 80 to 100 is right for voices", slider: 20...500),
             .choice("steepness", "Steepness", "normal", [("soft", "Soft"), ("normal", "Normal"), ("steep", "Steep")], "How suddenly the lows end: 12, 24 or 48 dB per octave"),
@@ -112,7 +126,7 @@ enum SoundEffects {
     static let ducking = effect(
         "ducking", "Ducking",
         about: "Turns this clip down while someone speaks or another clip or lane has sound, like music under a voice.",
-        tags: ["sidechain", "duck", "music under voice", "voice over", "pump", "auto volume", "lower"],
+        tags: ["sidechain", "duck", "music under voice", "lower music", "voice over", "pump", "auto volume"],
         params: [
             .text("by", "Makes Room For", "voice", "\"voice\", a lane number like 1 or -2, or the name of a clip or lane"),
             .number("amount", "Turn Down By", 12, 0...60, .decibels, "12 leaves the music in the background, 20 nearly takes it away", slider: 0...30),
@@ -133,7 +147,7 @@ enum SoundEffects {
     static let reverb = effect(
         "reverb", "Reverb",
         about: "Puts the sound into a room, a hall or a cathedral.",
-        tags: ["room", "hall", "church", "space", "ambience", "slowed", "slowed and reverb", "dreamy", "distance"],
+        tags: ["room", "hall", "church", "cathedral", "cave", "concert", "stadium", "bathroom", "space", "ambience", "slowed", "slowed and reverb", "dreamy", "distance"],
         params: [
             .percent("amount", "Amount", 30, 0...100, "50 is as much room as sound, 100 only the room"),
             .percent("size", "Size", 50, 0...100, "From a bathroom to a cathedral"),
@@ -191,7 +205,7 @@ enum SoundEffects {
     static let stereoWidth = effect(
         "stereoWidth", "Stereo Width",
         about: "Makes a sound narrower, down to mono, or wider than it was recorded.",
-        tags: ["mono", "wide", "stereo", "spread", "mid side", "narrow"],
+        tags: ["mono", "wide", "stereo", "spread", "mid side", "narrow", "both ears", "one side"],
         params: [
             .percent("width", "Width", 140, 0...300, "0 is mono, 100 as recorded, 200 twice as wide"),
             .number("monoBelow", "Mono Below", 120, 0...1000, .hertz, "Keeps the bass in the middle, where it is strongest. 0 leaves it as it is", slider: 0...400),
@@ -242,7 +256,7 @@ enum SoundEffects {
     static let robot = effect(
         "robot", "Robot",
         about: "Turns a voice into a machine that speaks on one note.",
-        tags: ["android", "vocoder", "machine", "alien", "computer voice", "monotone", "sci-fi"],
+        tags: ["android", "vocoder", "autotune", "machine", "alien", "computer voice", "monotone", "sci-fi"],
         params: [
             .number("note", "Note", 105, 40...500, .hertz, "The pitch it speaks at", slider: 60...300),
             .percent("metal", "Metal", 30, 0...100, "A ringing, hollow body"),
@@ -259,7 +273,7 @@ enum SoundEffects {
     static let telephone = effect(
         "telephone", "Telephone",
         about: "Sounds like a phone call, a small radio or a megaphone.",
-        tags: ["phone", "radio", "megaphone", "walkie talkie", "band pass", "intercom", "small speaker", "call"],
+        tags: ["phone", "phone call", "radio", "old radio", "megaphone", "walkie talkie", "band pass", "intercom", "small speaker", "laptop"],
         params: [
             .number("low", "Low End", 350, 20...2000, .hertz, "Nothing below this gets through", slider: 80...1000),
             .number("high", "High End", 3300, 500...16_000, .hertz, "Nothing above this gets through", slider: 1500...9000),
@@ -309,8 +323,8 @@ enum SoundEffects {
         presets: [
             EffectPreset("A Little Warmth", ["drive": 18, "kind": "warm", "tone": 14_000]),
             EffectPreset("Overdrive", ["drive": 55, "kind": "warm", "tone": 7000]),
-            EffectPreset("Blown Speaker", ["drive": 70, "kind": "hard", "tone": 3500]),
-            EffectPreset("Fuzz", ["drive": 85, "kind": "fuzz", "tone": 6000]),
+            EffectPreset("Blown Speaker", ["drive": 70, "kind": "hard", "tone": 3500, "gain": -1.5]),
+            EffectPreset("Fuzz", ["drive": 85, "kind": "fuzz", "tone": 6000, "gain": -3]),
         ])
 
     static let bitCrusher = effect(
