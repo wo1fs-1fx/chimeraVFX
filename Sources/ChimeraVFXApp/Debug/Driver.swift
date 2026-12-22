@@ -322,7 +322,8 @@ enum Driver {
         }
         for t in [NSEvent.EventType.keyDown, .keyUp] {
             guard let e = event(t, c, code, f) else { continue }
-            if t == .keyDown, !f.intersection([.command, .control]).isEmpty || code == 101, NSApp.mainMenu?.performKeyEquivalent(with: e) ?? false { return }
+            // The window's views are asked first, then the menus: as in the real app.
+            if t == .keyDown, !f.intersection([.command, .control]).isEmpty || code == 101, front.performKeyEquivalent(with: e) || NSApp.mainMenu?.performKeyEquivalent(with: e) ?? false { return }
             NSApp.postEvent(e, atStart: false)
         }
     }
