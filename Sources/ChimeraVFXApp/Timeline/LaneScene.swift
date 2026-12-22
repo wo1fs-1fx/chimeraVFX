@@ -197,12 +197,21 @@ final class LaneScene {
     private(set) var transitions: [TransitionWindow] = []
     /// Nothing lay in the composition the last time, apart from what was held over it.
     private var wasEmpty = false
-    /// The beats, and those that begin a bar.
-    private(set) var beats: [Double] = [], bars: [Double] = []
-    /// The beats that lie at least so many points apart at a zoom: all of them, those that begin a bar, those of every fourth bar, or none.
-    func beats(per: Double, apart: Double = 5) -> [Double] {
-        func fit(_ x: [Double]) -> Bool { x.count < 2 || (x[x.count - 1] - x[0]) / Double(x.count - 1) * per >= apart }
-        return fit(beats) ? beats : [bars, stride(from: 0, to: bars.count, by: 4).map { bars[$0] }].first(where: fit) ?? []
+    struct Beat { let t: Double, bar: Bool }
+    /// All beats, and those that begin a bar. The other markers. Each in order.
+    private var beats: [Beat] = [], bars: [Beat] = []
+    private(set) var flags: [Marker] = []
+    /// The beats between two times that lie at least so many points apart at a zoom: all of them, those that begin a bar, those of every fourth
+    /// bar, or none. And how far apart these are.
+    func beats(from t0: Double, to t1: Double, per: Double, apart: Double = 5) -> (list: [Beat], room: Double) {
+        for (all, step) in [(beats, 1), (bars, 1), (bars, 4)] where !all.isEmpty {
+            let room = all.count < 2 ? Double.infinity : (all[all.count - 1].t - all[0].t) / Double(all.count - 1) * Double(step) * per
+            guard room >= apart else { continue }
+            var lo = 0, hi = all.count
+            while lo < hi { let m = (lo + hi) / 2; if all[m].t < t0 { lo = m + 1 } else { hi = m } }
+            return (stride(from: (lo + step - 1) / step * step, to: all.count, by: step).lazy.map { all[$0] }.prefix { $0.t <= t1 }.map { $0 }, room)
+        }
+        return ([], 0)
     }
 
     /// The layout as it shows now, on its way to `goal`.
@@ -301,7 +310,7 @@ final class LaneScene {
         let c = next ?? m.comp, same = project?.id == p?.id && comp.id == c.id, soft = soft && same
         // What was just put in, and is selected now, comes into view.
         let new = soft ? c.clips.filter { blocks[$0.id] == nil && m.selection.contains($0.id) } : [], first = new.min { abs($0.lane) < abs($1.lane) }
-        let mark = soft ? c.markers.first { $0.id == m.marker }.flatMap { k in comp.markers.contains { $0.id == k.id } ? nil : k } : nil
+        let marked = c.markers != comp.markers, mark = soft ? c.markers.first { $0.id == m.marker }.flatMap { k in comp.markers.contains { $0.id == k.id } ? nil : k } : nil
         var fresh: [ID: Block] = [:], rows: [Int: [Block]] = [:], moved: [ID: Glide] = [:]
         // The clips that are new, gone, different or elsewhere, as long as nothing but clips is different: the end is where it was, too.
         var changed: [Block]? = next == nil && same && c.duration == comp.duration && LaneScene.bare(c) == LaneScene.bare(comp) ? [] : nil
@@ -346,8 +355,12 @@ final class LaneScene {
             (b.head, b.tail, b.serves) = now
             changed?.append(b)
         }
-        let marks = c.markers.filter { $0.kind == .beat }.sorted { $0.t < $1.t }
-        (beats, bars) = (marks.map(\.t), Timeline.bars(marks))
+        if marked {
+            let all = c.markers.sorted { $0.t < $1.t }, some = all.filter { $0.kind == .beat }, ones = Set(Timeline.bars(some))
+            beats = some.map { Beat(t: $0.t, bar: ones.contains($0.t)) }
+            bars = beats.filter(\.bar)
+            flags = all.filter { $0.kind != .beat }
+        }
         // The first ones of all come into view as a whole.
         if next == nil {
             if m.timeline.length != c.duration { m.timeline.length = c.duration }
