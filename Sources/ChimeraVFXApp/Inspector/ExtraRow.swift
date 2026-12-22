@@ -10,7 +10,7 @@ struct ExtraRow: View {
     var body: some View {
         if let k = desk.clip {
             let c = desk.comp, partner = what == .parent ? c.clip(k.parent) : (what == .matte ? c.clip(k.matte?.clip) : nil)
-            ExtraBody(desk: desk, columns: columns, what: what, clip: k.bare, others: desk.others.map(\.bare), partner: partner?.bare, comp: c.bare).equatable()
+            ExtraBody(desk: desk, columns: columns, what: what, clip: k.bare, others: desk.others.map(\.bare), partner: partner?.bare, comp: c.bare, blurred: what == .bars ? k.blursBars : false).equatable()
         }
     }
 
@@ -29,9 +29,11 @@ struct ExtraBody: View, Equatable {
     /// The clip it follows, or that is its matte.
     let partner: Clip?
     let comp: Comp
+    /// Whether it has a blurred copy of itself beside it.
+    let blurred: Bool
 
     nonisolated static func == (a: ExtraBody, b: ExtraBody) -> Bool {
-        a.what == b.what && a.clip == b.clip && a.others == b.others && a.partner == b.partner && a.comp == b.comp && a.columns == b.columns
+        a.what == b.what && a.clip == b.clip && a.others == b.others && a.partner == b.partner && a.comp == b.comp && a.blurred == b.blurred && a.columns == b.columns
     }
 
     var body: some View { row(clip, others) }
@@ -44,6 +46,14 @@ struct ExtraBody: View, Equatable {
         case .fit:
             Row("Fit", columns, help: "How the picture fills the frame at 100 %", changed: k.fit != .fit, reset: { edit("Fit") { $0.fit = .fit } }) {
                 ChoiceField(options: ExtraRow.fits, value: differ(k, others, \.fit) ? "" : k.fit.rawValue, room: columns.wide, tryOut: { v in desk.tryOut(v.flatMap { FitMode(rawValue: $0) }.map { f in { $0.fit = f } }) }) { v in if let f = FitMode(rawValue: v) { edit("Fit") { $0.fit = f } } }
+            }
+        case .bars:
+            let set = { (on: Bool) in
+                let m = desk.model, ids = m.unlocked(m.clips.filter(m.hasBars)).map(\.id)
+                if !ids.isEmpty { m.seat(ids, blurred: on, on ? "Blurred Bars" : comp.bars) }
+            }
+            Row("Bars", columns, help: "What shows beside the picture: the background, or a soft, larger copy of it", changed: blurred, reset: { set(false) }) {
+                ChoiceField(options: [.init("plain", String(comp.bars.prefix(5))), .init("blurred", "Blurred")], value: blurred ? "blurred" : "plain", room: columns.wide, tryOut: { v in desk.tryOut(v.map { v in { $0.blurBars(v == "blurred", "try") } }) }) { set($0 == "blurred") }
             }
         case .parent:
             Row("Follows", columns, help: "Another clip (its parent) that this one moves, turns and scales with", changed: k.parent != nil, reset: { desk.model.follow(nil) }) {

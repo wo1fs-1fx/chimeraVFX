@@ -100,8 +100,6 @@ extension LanesView {
             guard let k = scene.blocks[id]?.clip else { return false }
             if k.kind == .comp, let c = k.comp { model.enter(c); return true }
             if k.kind == .text {
-                // It has to be on the picture to be typed on.
-                model.visit([k])
                 pick(id, [.option])
                 model.viewer.typing = id
                 return true

@@ -26,9 +26,11 @@ import VFXRender
     /// An effect has to be found by its own name, whatever words others have.
     @Test func everythingIsFoundByItsOwnName() {
         _ = CommandEngine.library
-        for d in EffectRegistry.shared.all where d.id != "chimeraFX" && !CustomEffects.isMine(d.id) {
+        for d in EffectRegistry.shared.all where d.id != "chimeraFX" {
             for n in [d.id, d.name, d.name.lowercased()] {
                 let got = try? Effects.def(n, [d.kind], "effect")
+                // (Another test makes effects of its own and deletes them meanwhile.)
+                if EffectRegistry.shared[d.id] == nil { continue }
                 #expect(got.map { $0.id == d.id || Easing.key($0.name) == Easing.key(d.name) } ?? false, "“\(n)” leads to \(got?.id ?? "nothing")")
             }
         }

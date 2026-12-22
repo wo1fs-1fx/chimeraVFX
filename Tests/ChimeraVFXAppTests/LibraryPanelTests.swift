@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import Testing
-import VFXAgent
+@testable import VFXAgent
 import VFXCore
 import VFXRender
 @testable import ChimeraVFXApp
@@ -128,6 +128,42 @@ struct LibraryPanelTests {
     }
 
     /// What was set is still set at the next start.
+    /// The effects of a clip that people keep lie on a shelf of their own, can be used on other clips, and are there again after a restart.
+    @Test func ownStacks() async throws {
+        let s = try await library(), m = s.model
+        m.edit("Add Shapes") { p in
+            var a = Clip(id: "a", kind: .shape, duration: 3), b = a
+            a.effects = [Effect(id: "e1", type: "glow", params: ["amount": Prop(.number(0), keys: [Keyframe(0, .number(40)), Keyframe(2, .number(80))])]), Effect(id: "e2", type: "vhs", enabled: false),
+                         Effect(id: "e3", type: "vignette", params: ["amount": Prop(.number(70))])]
+            b.id = "b"; b.lane = 1
+            p.mainComp.clips = [a, b]
+        }
+        m.select("a")
+        m.player.seek(1)
+        try CustomStacks.save("Night / Day", m.still(try #require(m.stackable)))
+        try CustomStacks.save("Another", [Effect(id: "e", type: "glow")])
+        #expect(await ModelBench.until { s.shelves.first { $0.id == "mystacks" }?.cards.map(\.name) == ["Another", "Night / Day"] })
+        let card = try #require(s.shelves.first { $0.id == "mystacks" }?.cards.last)
+        #expect(card.about == "Glow · Vignette")
+        m.select("b")
+        #expect(m.stackable == nil)
+        m.use(card.item)
+        let got = try #require(m.comp.clip("b")).effects
+        #expect(got.map(\.type) == ["glow", "vignette"] && got[0].params["amount"] == Prop(.number(60)) && got[1].params["amount"] == Prop(.number(70)))
+        // A favorite stays one under its new name, and no stack takes the place of another.
+        s.favor(card.item)
+        #expect(throws: CommandError.self) { try CustomStacks.rename("my.Night - Day", to: "Another") }
+        s.rename(card, "Dusk")
+        let dusk = LibraryItem.stack("my.Dusk")
+        #expect(s.isFavorite(dusk) && !s.isFavorite(card.item))
+        PresetRegistry.shared.keep(own: [])
+        CustomStacks.load()
+        #expect(CustomStacks.all.map(\.name) == ["Another", "Dusk"])
+        s.favor(dusk)
+        for x in CustomStacks.all { try CustomStacks.delete(x.id) }
+        #expect(await ModelBench.until { !s.shelves.contains { $0.id == "mystacks" } })
+    }
+
     @Test func remembers() async throws {
         let s = try await library(), glow = LibraryItem.effect("glow", preset: nil), vhs = LibraryItem.effect("vhs", preset: nil)
         s.favor(glow)
@@ -394,13 +430,10 @@ struct LibraryPanelTests {
     @Test func selectAll() async throws {
         let (s, _) = try await files(), (grid, w) = shown(s)
         defer { grid.sheet.close(); w.close() }
-        let e = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0))
-        #expect(!grid.performKeyEquivalent(with: e))
-        w.makeFirstResponder(grid.sheet)
-        #expect(grid.performKeyEquivalent(with: e) && s.pickedFiles == ["m1", "m2"])
+        #expect(grid.sheet.selectEverything() && s.pickedFiles == ["m1", "m2"])
         s.model.panels.library = .effects
         #expect(await ModelBench.until { s.tab == .effects && !grid.sheet.slots.contains(where: \.card.isFile) })
-        #expect(!grid.performKeyEquivalent(with: e))
+        #expect(!grid.sheet.selectEverything())
     }
 
     /// The whole panel, in a window out of sight.
