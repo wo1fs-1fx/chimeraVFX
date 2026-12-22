@@ -43,7 +43,7 @@ enum TransitionsWarp {
         """)
 
     static let ripplePool = EffectDef(
-        "ripplePool", "Ripple", .transition, kind: .transition,
+        "ripplePool", "Ripple Pool", .transition, kind: .transition,
         about: "A drop falls into the picture and its rings run outwards, bending the light. Behind them lies the next picture.",
         tags: ["water", "drop", "waves", "rings", "pond", "liquid", "calm"],
         params: [
@@ -103,7 +103,7 @@ enum TransitionsWarp {
         """)
 
     static let kaleidoCut = EffectDef(
-        "kaleidoCut", "Kaleidoscope", .transition, kind: .transition,
+        "kaleidoCut", "Kaleidoscope Cut", .transition, kind: .transition,
         about: "Mirrors close in from outside and fold the picture into a turning pattern, then open again on the next one. For parties, music and trippy moments.",
         tags: ["mirror", "pattern", "trippy", "symmetry", "psychedelic", "fold", "disco"],
         params: [
