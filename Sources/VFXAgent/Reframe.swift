@@ -14,14 +14,15 @@ enum Reframe {
             let t = Titles.parts(x.id, old), parts = t.isEmpty ? [x] : t, new = Titles.designed(parts, old, in: c)
             if new == nil, parts.count < 2 { continue }
             done.formUnion(parts.map(\.id))
-            func move(_ f: (Prop, Clip) -> Prop) { for x in parts where x.parent == nil { if let i = c.index(x.id) { c.clips[i].props["position"] = f(c.clips[i].prop("position"), x) } } }
-            if let new {
-                for (id, x) in new.clips { if let i = c.index(id) { c.clips[i].props = x.props; c.clips[i].effects = x.effects } }
-                if !new.moved { continue }
-            } else {
+            let carrier = Carrier.of(parts)
+            /// Changes those that don't hang on another one of it.
+            func move(_ f: (Prop, Clip) -> Prop) { for x in parts where x.parent == nil || x.parent == carrier?.id { if x.id != carrier?.id, let i = c.index(x.id) { c.clips[i].props["position"] = f(c.clips[i].prop("position"), x) } } }
+            if let new { for (id, x) in new.clips { if let i = c.index(id) { c.clips[i].props = x.props; c.clips[i].effects = x.effects } } } else {
                 // Whatever it is made of stays together.
                 move { _, was in was.prop("position").grown(k) }
             }
+            if let carrier, let i = c.index(carrier.id) { Carrier.reframe(&c.clips[i], parts, before, old, to, in: c) }
+            if let new, !new.moved { continue }
             // One that was put into a corner by hand goes to that corner.
             guard let a = Titles.box(parts, before, old), isInside(a, old.size), let b = Titles.box(parts.compactMap { c.clip($0.id) }, before, c), case let by = way(a, b, old.size, c.size) else { continue }
             move { q, _ in q.grown(1, by) }
