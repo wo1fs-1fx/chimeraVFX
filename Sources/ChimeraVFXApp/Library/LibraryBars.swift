@@ -182,8 +182,9 @@ struct LibraryChips: View {
 
     private var titled: [CardShelf] { state.shelves.filter { !$0.title.isEmpty } }
 
+    /// When all of them are shown, only their names: they take a row less, and the symbols stand in front of the shelves.
     @ViewBuilder private var shelves: some View {
-        ForEach(titled) { s in Chip(s.title, on: state.current == s.id, symbol: s.symbol) { state.go(to: s.id) }.id(s.id) }
+        ForEach(titled) { s in Chip(s.title, on: state.current == s.id, symbol: state.allChips ? nil : s.symbol) { state.go(to: s.id) }.id(s.id) }
     }
 
     private var row: some View {
@@ -208,10 +209,11 @@ struct LibraryChips: View {
     }
 
     private var all: some View {
-        HStack(alignment: .top, spacing: 0) {
+        ZStack(alignment: .topTrailing) {
             following {
                 ScrollView(.vertical, showsIndicators: false) {
-                    ChipFlow(gap: 5) { shelves }.padding(.leading, 10).frame(maxWidth: .infinity, alignment: .leading)
+                    // Only the first row makes room for the button.
+                    ChipFlow(gap: 5, corner: 22) { shelves }.padding(.horizontal, 10).frame(maxWidth: .infinity, alignment: .leading)
                         .background(GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { tall = g.size.height } })
                 }
                 .scrollBounceBehavior(.basedOnSize).frame(height: min(tall, most))
@@ -259,6 +261,8 @@ struct LibraryChips: View {
 /// Puts views next to each other, and goes on in the next row where the width ends.
 struct ChipFlow: Layout {
     var gap: CGFloat = 5
+    /// Kept free at the end of the first row.
+    var corner: CGFloat = 0
 
     func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let r = place(subviews, p.width ?? .infinity)
@@ -271,7 +275,7 @@ struct ChipFlow: Layout {
         var out: [CGRect] = [], x: CGFloat = 0, y: CGFloat = 0, high: CGFloat = 0
         for v in list {
             let s = v.sizeThatFits(.unspecified)
-            if x > 0, x + s.width > width { x = 0; y += high + gap; high = 0 }
+            if x > 0, x + s.width > (y == 0 ? width - corner : width) { x = 0; y += high + gap; high = 0 }
             out.append(CGRect(origin: CGPoint(x: x, y: y), size: s))
             x += s.width + gap
             high = max(high, s.height)

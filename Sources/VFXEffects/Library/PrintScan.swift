@@ -8,12 +8,12 @@ extension PrintEffects {
         params: [
             .percent("drag", "Movement", 55, 0...100, "How far the page is pushed and turned while it is scanned"),
             .percent("smear", "Smears", 55, 0...100, "Parts that travel along with the light and stretch into streaks"),
-            .percent("fringe", "Rainbow edges", 55, 0...100, "Red, green and blue are read one after the other, so they come apart where the page moves"),
+            .percent("fringe", "Rainbow Edges", 55, 0...100, "Red, green and blue are read one after the other, so they come apart where the page moves"),
             .percent("lamp", "Light", 65, 0...100, "The bright bar that moves over the picture"),
             .number("speed", "Speed", 0.3, 0...4, .times, "Scans per second; 0 stops the light", slider: 0...1.5),
-            .percent("dust", "Dust and lines", 35, 0...100, "Hairs and specks on the glass, thin lines from dirt on the sensor"),
-            .choice("lid", "Around the page", "white", [("white", "White lid"), ("dark", "Open lid, dark"), ("none", "Nothing, fill the frame")], "What shows where the page doesn't reach"),
-            .choice("direction", "Direction", "down", [("down", "Downwards"), ("right", "To the right")], "The way the light travels"),
+            .percent("dust", "Dust and Lines", 35, 0...100, "Hairs and specks on the glass, thin lines from dirt on the sensor"),
+            .choice("lid", "Around the Page", "white", [("white", "White Lid"), ("dark", "Open Lid, Dark"), ("none", "Nothing, Fill the Frame")], "What shows where the page doesn't reach"),
+            .choice("direction", "Direction", "down", [("down", "Downwards"), ("right", "To the Right")], "The way the light travels"),
             .seed(),
         ],
         presets: [
