@@ -37,7 +37,7 @@ extension Op {
             Arg("keep", .clips, "Clips that stay as they are, like the music", aliases: ["except"]), .comp,
         ], aliases: ["cut_out", "remove_range", "extract", "ripple_delete"], order: ["from", "to"], example: ["from": 12, "to": 15.5], run: Editing.deleteRange),
         Op("duplicate", .clips, .changes, "Copies clips with everything on them", [
-            .clips, Arg("to", .time, "Start of the copy; right after the original without it", aliases: ["at", "start", "time"]), Arg("count", .integer, "How many copies", aliases: ["times", "copies", "n"]), .lane, .comp,
+            .clips, Arg("to", .time, "Start of the copy. Without it right after the original, or over it when “lane” is another one", aliases: ["at", "start", "time"]), Arg("count", .integer, "How many copies", aliases: ["times", "copies", "n"]), .lane, .comp,
         ], aliases: ["duplicate_clip", "duplicate_clips", "copy_clip", "copy_clips", "clone"], order: ["clip", "to"], example: ["clip": "c4", "to": 12], run: Editing.duplicate),
         Op("slip", .clips, .changes, "Shows an earlier or later part of the file without moving the clip", [
             .clip, Arg("by", .text, "Seconds later in the file; negative is earlier", aliases: ["offset", "delta", "seconds"]), Arg("in", .time, "Or: the first second of the file it should show", aliases: ["source_in", "to"]), .comp,
@@ -358,24 +358,31 @@ enum Editing {
         let (new, comp, p): ([ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.clips().sorted { $0.start < $1.start }, c = f.comp, set = Set(clips.map(\.id))
             guard let first = clips.first, let end = clips.map(\.end).max() else { throw CommandError("Say which clip.") }
-            let span = end - first.start, to = try f.moment("to"), lane = call["lane"].flatMap { Setter.lane($0, c) }
-            var new: [ID] = []
+            let span = end - first.start, lane = call["lane"].flatMap { Setter.lane($0, c) }
+            // A copy for another lane is meant to lie over the original, or under it.
+            let to = try f.moment("to") ?? (n == 1 && lane != nil && lane != first.lane ? first.start : nil)
+            var new: [ID] = [], quiet: [ID] = []
             for i in 0..<n {
                 var ids: [ID: ID] = [:]
                 for k in clips { ids[k.id] = p.newID("c") }
                 let start = (to ?? end) + span * Double(i)
+                var seeds = ids
                 for k in clips {
                     var x = Edits.fresh(k, id: ids[k.id] ?? "", in: &p)
+                    x.reseed(&seeds)
                     x.start = start + k.start - first.start
                     x.lane = k.lane + (lane.map { $0 - first.lane } ?? 0)
                     x.locked = false
                     if let q = x.parent, set.contains(q) { x.parent = ids[q] }
                     if let m = x.matte, set.contains(m.clip) { x.matte?.clip = ids[m.clip] ?? m.clip }
                     if let l = x.link { x.link = ids[l] ?? nil }
+                    // At the same moment its sound would play twice.
+                    if [.video, .comp].contains(x.kind), !x.muted, !k.muted, abs(x.start - k.start) < c.frame / 2 { x.muted = true; quiet.append(x.id) }
                     let placed = p.edit(c.id) { Timeline.place(x, x.lane == 0 ? .insert : .free, in: &$0) } ?? x
                     new.append(placed.id)
                 }
             }
+            if !quiet.isEmpty { call.warn("\(quiet.joined(separator: ", ")) \(quiet.count == 1 ? "is" : "are") muted, because the sound would play twice.") }
             return ((new, c.id, p), clips.count * n == 1 ? "Duplicate “\(first.name)”" : "Duplicate clips")
         }
         let c = p.comp(comp), list = new.compactMap { c?.clip($0) }
@@ -538,15 +545,10 @@ enum Editing {
             if !(t >= k.start - 1e-6 && t <= k.end + 1e-6), t < k.duration { call.warn("\(k.id) runs from \(Show.time(k.start)) to \(Show.time(k.end)), so \(Show.time(t)) was counted from its start."); t += k.start }
             guard t >= k.start - 1e-6, t <= k.end + 1e-6 else { throw CommandError("\(k.label) runs from \(Show.time(k.start)) to \(Show.time(k.end)); \(Show.time(t)) isn't in it.") }
             let long = max(c.frame, c.snapToFrame(try f.length("duration") ?? 2)), at = c.snapToFrame(t).clamped(k.start, k.end)
-            // The last frame, when the end is meant.
-            let shown = k.sourceTime(at: min(at - k.start, k.duration - c.frame * 0.5)), right = Timeline.blade(k.id, at: at, comp: c.id, in: &p)
-            var n = Edits.fresh(k, id: p.newID("c"), in: &p)
+            let still = Evaluator(project: p, comp: c).still(k, at: at - k.start), right = Timeline.blade(k.id, at: at, comp: c.id, in: &p)
+            var n = Edits.fresh(still, id: p.newID("c"), in: &p)
             n.name = k.name + " (still)"
             n.duration = long
-            for s in k.specs { if let q = k.props[s.id] { n.props[s.id] = Edits.frozen(q, s, at: at - k.start) } }
-            for i in n.effects.indices { for (x, q) in n.effects[i].params { n.effects[i].params[x] = Edits.frozen(q, EffectRegistry.shared[n.effects[i].type]?.param(x), at: at - k.start) } }
-            n.props["timeRemap"] = Prop(.number(shown), keys: [Keyframe(0, .number(shown))])
-            n.sourceIn = 0; n.speed = 1; n.reversed = false
             n.muted = true
             n.transitionIn = nil; n.transitionOut = nil
             Edits.insert(n, at: at, c.id, in: &p)
@@ -563,7 +565,7 @@ enum Editing {
             for k in clips {
                 if k.props["timeRemap"]?.keys.isEmpty ?? true { if let t = try s.set(k.id, "reversed", .bool(on ?? !k.reversed), in: &p) { done.append((k.id, [t])) } } else {
                     // A ramp runs backwards by itself.
-                    Edits.change(k.id, f.comp.id, in: &p) { $0.props["timeRemap"]?.reverseKeys(path: false) }
+                    Edits.change(k.id, f.comp.id, in: &p) { $0.reverse() }
                     done.append((k.id, ["speed ramp turned round"]))
                 }
             }
@@ -645,7 +647,8 @@ enum Editing {
             return ((k.id, c.id, k.duration, words, p), "Speed ramp on “\(k.name)”")
         }
         let k = p.comp(comp)?.clip(id)
-        if k?.kind != .audio, k?.muted == false, p.item(k?.media)?.hasAudio ?? false { call.warn("Its sound changes speed too. Mute it with set (\"muted\": true) if music plays.") }
+        let heard = k.map { x in !x.muted && (x.prop("volume").isAnimated || x.prop("volume").value.number > 0) } ?? false
+        if k?.kind != .audio, heard, p.item(k?.media)?.hasAudio ?? false { call.warn("Its sound changes speed too. Mute it with set (\"muted\": true) if music plays.") }
         return CommandResult("\(k?.label ?? id) now runs at \(speeds). It is \(Show.seconds(k?.duration ?? 0)) long (was \(Show.seconds(was))).", data: data([id], ["duration": .number((k?.duration ?? 0).tidy)]))
     }
 

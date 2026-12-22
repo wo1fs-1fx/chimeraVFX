@@ -10,18 +10,21 @@ struct Row<Mark: View, Content: View>: View {
     var help = ""
     /// Something about it was changed: the label is a little brighter.
     var changed = false
+    /// How wide the control is when it doesn't fill its column: the label may run on up to it.
+    var small: CGFloat?
     var reset: (() -> Void)?
     @ViewBuilder let mark: () -> Mark
     @ViewBuilder let content: () -> Content
 
     var body: some View {
+        let room = columns.wide - (small ?? columns.wide)
         HStack(spacing: 0) {
             ZStack { mark() }.frame(width: Columns.start, height: Columns.row)
             Text(label).font(Theme.font(11, 480).ui).foregroundStyle((changed ? Theme.text : Theme.text2).ui).lineLimit(1).truncationMode(.tail)
-                .frame(width: columns.label, height: Columns.row, alignment: .leading).contentShape(Rectangle())
+                .frame(width: columns.label + room, height: Columns.row, alignment: .leading).contentShape(Rectangle())
                 .help(help.isEmpty ? label : "\(label): \(help)")
                 .onTapGesture(count: 2) { reset?() }
-            content().frame(width: columns.wide, alignment: .trailing).padding(.leading, Columns.gap)
+            content().frame(width: columns.wide - room, alignment: .trailing).padding(.leading, Columns.gap)
         }
         .frame(width: columns.width, alignment: .leading)
         .frame(minHeight: Columns.row)
@@ -29,8 +32,8 @@ struct Row<Mark: View, Content: View>: View {
 }
 
 extension Row where Mark == EmptyView {
-    init(_ label: String, _ columns: Columns, help: String = "", changed: Bool = false, reset: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
-        self.init(columns: columns, label: label, help: help, changed: changed, reset: reset, mark: { EmptyView() }, content: content)
+    init(_ label: String, _ columns: Columns, help: String = "", changed: Bool = false, small: CGFloat? = nil, reset: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.init(columns: columns, label: label, help: help, changed: changed, small: small, reset: reset, mark: { EmptyView() }, content: content)
     }
 }
 
@@ -112,12 +115,12 @@ struct SettingBody: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Row(columns: columns, label: spec.name, help: spec.help, changed: r.changed, reset: { desk.model.reset([r.ref], "Reset \(spec.name)") }) { KeyMark(desk: desk, r: r, over: over) } content: {
+            Row(columns: columns, label: spec.name, help: spec.help, changed: r.changed, small: spec.small, reset: { desk.model.reset([r.ref], "Reset \(spec.name)") }) { KeyMark(desk: desk, r: r, over: over) } content: {
                 SettingControl(desk: desk, columns: columns, spec: spec, r: r)
             }
-            if spec.kind == .curve {
-                ToneField(points: r.value.curve, lit: r.changed) { v, done in desk.set(r.ref, .curve(v), done) }
-                    .frame(width: columns.full, height: 142).well().padding(.leading, Columns.start).padding(.bottom, 6)
+            if r.large {
+                ToneField(points: r.value.curve, ink: spec.toneInk(r.changed), tones: spec.tones) { v, done in desk.set(r.ref, .curve(v), done) }
+                    .frame(width: columns.full, height: 142).well().padding(.leading, Columns.start).padding(.top, 2).padding(.bottom, 6)
             }
             if r.open || r.code != nil { ExpressionLine(desk: desk, columns: columns, spec: spec, r: r) }
         }
@@ -151,7 +154,7 @@ struct SettingControl: View {
         case .choice: choice
         case .text: WordsRow(desk: desk, columns: columns, spec: spec, r: r)
         case .font: FontField(desk: desk, spec: spec, r: r)
-        case .curve: if r.changed { IconButton("arrow.uturn.backward", "Straight again", size: 20, glyph: 10) { desk.model.reset([r.ref], "Reset \(spec.name)") } }
+        case .curve: curve
         case .outline: TextButton("Edit on the Picture", symbol: "pencil.and.outline", height: 21) { desk.editOutline(r.ref) }
         case .lut: FileField(desk: desk, spec: spec, r: r)
         case .media: MediaField(desk: desk, spec: spec, r: r)
@@ -179,6 +182,20 @@ struct SettingControl: View {
         return HStack(spacing: 6) {
             field(p.x, "X", width: nil) { set(.point(Vec2($0, p.y)), $1) }
             field(p.y, "Y", width: nil) { set(.point(Vec2(p.x, $0)), $1) }
+        }
+    }
+
+    private var curve: some View {
+        HStack(spacing: 4) {
+            if r.changed {
+                IconButton("arrow.uturn.backward", "Straight again", size: 20, glyph: 10) {
+                    // It stays open: the next thing to do is to bend it anew.
+                    desk.curves[r.ref] = r.large
+                    desk.model.reset([r.ref], "Reset \(spec.name)")
+                }
+            }
+            ToneButton(points: r.value.curve, ink: spec.toneInk(r.changed), open: r.large) { withAnimation(.easeOut(duration: 0.14)) { desk.curves[r.ref] = !r.large } }
+                .environment(\.isEnabled, true)
         }
     }
 
@@ -219,6 +236,17 @@ struct ChoiceField: View {
 }
 
 extension ParamSpec {
+    /// How wide its control is, when that is less than the column for it.
+    var small: CGFloat? {
+        switch kind {
+        case .toggle: return Switch.width
+        case .angle: return 21 + Columns.gap + Columns.value
+        case .number: return isSeed ? 21 + Columns.gap + Columns.value : nil
+        case .color: return ColorWell.swatch + Columns.gap + Columns.value
+        case .curve: return 24 + Columns.value
+        default: return nil
+        }
+    }
     var isSeed: Bool { integer && (id == "seed" || id.hasSuffix("Seed")) }
     /// Digits after the point: enough to see a small step of the slider.
     var digits: Int {

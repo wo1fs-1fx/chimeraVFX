@@ -144,7 +144,7 @@ private struct NewProject: View {
                     FormatCard(name: f.name, ratio: f.ratio, size: s, last: state.format == f.id, large: large) { state.create(f.id) }.help(f.use)
                     Spacer(minLength: 6)
                 }
-                FormatCard(name: "Custom", ratio: nil, size: (state.customWidth, state.customHeight), last: state.format == "custom", large: large) { state.model?.panels.toggle(.custom) }
+                FormatCard(name: "Custom", ratio: nil, size: (state.customWidth, state.customHeight), last: state.format == "custom", large: large, open: state.model?.panels.over == .custom) { state.model?.panels.toggle(.custom) }
                     .background(Anchor("custom")).help("Any width, height and frame rate")
             }
         }
@@ -167,11 +167,13 @@ private struct FormatCard: View {
     /// ⌘N makes this one.
     let last: Bool
     let large: Bool
+    /// Its bubble is open.
+    var open = false
     let action: () -> Void
-    @State private var over = false
+    @State private var hovered = false
 
     var body: some View {
-        let f = frame
+        let f = frame, over = hovered || open
         Button(action: action) {
             VStack(spacing: 0) {
                 ZStack {
@@ -192,7 +194,7 @@ private struct FormatCard: View {
             }
             .lineLimit(1).fixedSize().contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle()).onHover { over = $0 }
+        .buttonStyle(PressStyle()).onHover { hovered = $0 }
         .accessibilityLabel("New project, \(name), \(size.width) by \(size.height)")
     }
 

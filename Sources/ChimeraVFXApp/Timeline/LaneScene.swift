@@ -10,10 +10,6 @@ final class Block {
     /// The composition it plays, for the little picture of what is inside.
     let inner: Comp?
     let tint: Theme.Tint
-    /// When any of its properties has a keyframe, in seconds of the clip.
-    let keys: [Double]
-    /// The same without those that show on a sound's volume line.
-    let plainKeys: [Double]
     let badges: [Badge]
     let hasSound: Bool
 
@@ -32,15 +28,25 @@ final class Block {
         inner = k.kind == .comp ? p.comp(k.comp) : nil
         tint = Theme.tint(k)
         hasSound = k.kind == .audio || (k.kind == .video && item?.hasAudio ?? false) || k.kind == .comp
-        var t: [Double] = []
-        for (id, q) in k.props where k.kind != .audio || id != "volume" { for x in q.keys { t.append(x.t) } }
-        for e in k.effects { for q in e.params.values { for x in q.keys { t.append(x.t) } } }
-        for m in k.masks { for q in m.props.values { for x in q.keys { t.append(x.t) } } }
-        plainKeys = Block.once(t)
-        let loud = k.kind == .audio ? k.props["volume"]?.keys ?? [] : []
-        keys = loud.isEmpty ? plainKeys : Block.once(t + loud.map(\.t))
         badges = Block.badges(k)
     }
+
+    private var animations: [Prop] { Array(clip.props.values) + clip.effects.flatMap { Array($0.params.values) } + clip.masks.flatMap { Array($0.props.values) } }
+    /// Whether it has keyframes at all: that is quicker to say than when.
+    private(set) lazy var hasKeys = animations.contains { !$0.keys.isEmpty }
+    /// When any of its properties has a keyframe, in seconds of the clip.
+    private(set) lazy var keys: [Double] = {
+        let loud = clip.kind == .audio ? clip.props["volume"]?.keys ?? [] : []
+        return loud.isEmpty ? plainKeys : Block.once(plainKeys + loud.map(\.t))
+    }()
+    /// The same without those that show on a sound's volume line.
+    private(set) lazy var plainKeys: [Double] = {
+        var t: [Double] = []
+        for (id, q) in clip.props where clip.kind != .audio || id != "volume" { t += q.keys.map(\.t) }
+        for e in clip.effects { for q in e.params.values { t += q.keys.map(\.t) } }
+        for m in clip.masks { for q in m.props.values { t += q.keys.map(\.t) } }
+        return Block.once(t)
+    }()
 
     /// In order, each time once.
     private static func once(_ t: [Double]) -> [Double] {
@@ -183,9 +189,14 @@ final class LaneScene {
 
     // MARK: Taking in changes
 
-    /// With `soft`, clips that changed places glide there. Clips in the hand don't.
-    func update(_ m: AppModel, room: CGFloat, soft: Bool) {
-        let p = m.project, c = m.comp, same = project?.id == p?.id && comp.id == c.id, soft = soft && same
+    /// With `soft`, clips that changed places glide there. Clips in the hand don't. `next` is shown instead of what is there now: how it
+    /// would be after a drop, with `media` that the project doesn't have yet. Returns where the view has to be scrolled to.
+    func update(_ m: AppModel, _ s: Sight, showing next: Comp? = nil, _ media: [MediaItem] = [], room: CGFloat, soft: Bool) -> Double {
+        var p = m.project
+        p?.media += media
+        let c = next ?? m.comp, same = project?.id == p?.id && comp.id == c.id, soft = soft && same
+        // What was just put in, and is selected now, comes into view.
+        let new = soft ? c.clips.filter { blocks[$0.id] == nil && m.selection.contains($0.id) }.min { abs($0.lane) < abs($1.lane) } : nil
         var fresh: [ID: Block] = [:], rows: [Int: [Block]] = [:], moved: [ID: Glide] = [:]
         fresh.reserveCapacity(c.clips.count)
         let now = CACurrentMediaTime()
@@ -221,16 +232,18 @@ final class LaneScene {
             if let b = fresh[w.from ?? ""] { b.tail = max(0, b.clip.end - w.start) }
         }
         beats = c.markers.filter { $0.kind == .beat }.map(\.t).sorted()
-        arrange(m, room: room, soft: soft, fresh: !same)
+        if let k = new, s.x(k.end) < 0 || s.x(k.start) > s.width { m.timeline.reveal(k.start, margin: 60) }
+        return arrange(s, room: room, soft: soft, fresh: !same, seeing: new?.lane)
     }
 
     private var room: CGFloat = 0
+    /// How the view was scrolled before it got another height, and how after that: as long as nobody scrolls in between, it finds its way back.
+    private var former: (room: CGFloat, top: CGFloat, now: CGFloat)?
 
     /// Works out the lanes and the keyframe rows under them. What someone looks at stays where it is: a lane whose rows open or close,
-    /// else the main lane, or whatever is in the middle.
-    func arrange(_ m: AppModel, room: CGFloat, soft: Bool, fresh: Bool = false) {
-        guard !frozen else { return }
-        let t = m.timeline
+    /// else the main lane, or whatever is in the middle. Returns where the view has to be scrolled to for that.
+    func arrange(_ t: Sight, room: CGFloat, soft: Bool, fresh: Bool = false, seeing lane: Int? = nil) -> Double {
+        guard !frozen else { return t.top }
         var rows: [Int: [LaneLayout.Row]] = [:], hints: Set<Int> = []
         for id in t.opened { if let b = blocks[id] { hints.insert(b.clip.lane) } }
         for l in hints {
@@ -252,28 +265,33 @@ final class LaneScene {
             self.room = room
             goal = made(nil)
             layout = goal
-            t.top = Double(before.clamped(0, max(0, goal.height - room)))
-            return
+            return Double(before.clamped(0, max(0, goal.height - room)))
         }
         let plain = made(nil), turned = plain.bands.first { b in goal.band(b.lane).map { $0.open != b.open } ?? false }
         let there = goal.bands.filter { $0.bottom > before && $0.y < before + was && plain.band($0.lane) != nil }
         let eye: LaneLayout.Band
         if let b = turned.flatMap({ goal.band($0.lane) }) { eye = b }
         // When the view gets another height, what is being worked on stays in it.
-        else if room != was, let l = blocks[m.lead ?? ""]?.clip.lane, let b = there.first(where: { $0.lane == l }) { eye = b }
+        else if room != was, let l = blocks[t.lead ?? ""]?.clip.lane, let b = there.first(where: { $0.lane == l }) { eye = b }
         else { eye = there.first { $0.lane == 0 } ?? there.min { abs($0.y + $0.height / 2 - before - was / 2) < abs($1.y + $1.height / 2 - before - was / 2) } ?? main }
         var y = eye.y - before
         // Lanes grow and shrink around their middle, and keep their share of the view.
         if turned == nil { y = (y + eye.height / 2) * (room == was ? 1 : room / was) - (plain.band(eye.lane)?.height ?? 0) / 2 }
         let new = made((eye.lane, y))
         self.room = room
-        guard new != goal || room != was, let band = new.band(eye.lane) else { return }
+        guard new != goal || room != was || lane != nil, let band = new.band(eye.lane) else { return t.top }
         // All of it in view, or at least its top.
-        let after = min(max(band.y - y, band.bottom + 6 - room), band.y - 6).clamped(0, max(0, new.height - room))
+        var after = min(max(band.y - y, band.bottom + 6 - room), band.y - 6)
+        if let b = lane.flatMap({ new.band($0) }) { after = min(max(after, b.bottom + 6 - room), b.y - 6) }
+        if room != was {
+            if let f = former, f.room == room, abs(f.now - before) < 0.5 { after = f.top; former = nil } else { former = (was, before, after) }
+        }
+        after = after.clamped(0, max(0, new.height - room))
+        former?.now = after
         origin = layout
         goal = new
         began = CACurrentMediaTime()
         if soft { origin.shift(after - before); layout = origin } else { layout = new }
-        t.top = Double(after)
+        return Double(after)
     }
 }

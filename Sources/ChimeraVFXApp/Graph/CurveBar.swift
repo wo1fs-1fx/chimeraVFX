@@ -85,13 +85,21 @@ private struct CurveGraphPicker: View {
 /// With nothing selected: what is in front, and for a position on a path the one thing worth knowing about it.
 private struct CurveFront: View {
     let state: CurveState
+
+    private func about(_ r: PropRef, _ t: CurveTrack) -> String {
+        if t.nature == .switching { return state.speed ? "It jumps at its keyframes, so it has no speed." : "It jumps at each keyframe. Drag them to change when." }
+        if !state.speed, t.nature == .progress { return "Each keyframe is one step up. The curve shows how it gets from one to the next." }
+        if !state.speed { return "Drag keyframes and handles. Double-click a curve to add a keyframe." }
+        if r.id == "timeRemap" { return "How fast it plays: 1× is normal, 0× a still picture, below that it runs backwards." }
+        return "How fast it changes: at 0 it stands still. Drag a handle up for more speed, sideways for a longer ease."
+    }
+
     var body: some View {
         if let r = state.front, let k = state.model.comp.clip(r.clip), let t = state.track(r) {
             HStack(spacing: 8) {
                 Text(k.title(r)).font(Theme.font(11.5, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
                 if t.spec?.isPosition ?? false, t.isAnimated { CurvePathNote(state: state, prop: r, split: t.prop.split) } else if t.isAnimated {
-                    Text(state.speed ? "How fast it changes: at 0 it stands still. Drag a handle up for more speed, sideways for a longer ease." : "Drag keyframes and handles. Double-click a curve to add a keyframe.")
-                        .font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
+                    Text(about(r, t)).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
                 }
             }
         }
@@ -108,7 +116,7 @@ private struct CurvePathNote: View {
     var body: some View {
         HStack(spacing: 8) {
             if !short { Text(split ? "X and Y have an ease each." : (state.speed ? "How fast it moves along its path: at 0 it stands still." : "X and Y share one ease along the path. Shape it in the speed graph, or")).font(Theme.font(11, 450).ui).foregroundStyle((glow ? Theme.accentBright : Theme.text3).ui).lineLimit(1) }
-            Button { state.model.separate(prop, !split) } label: {
+            Button { glow = false; state.model.separate(prop, !split) } label: {
                 Text(split ? "Join X and Y" : (short || state.speed ? "Separate X and Y" : "separate X and Y")).font(Theme.font(11, 560).ui).foregroundStyle((glow ? Theme.accentInk : Theme.text).ui)
                     .padding(.horizontal, 8).frame(height: 19)
                     .background(RoundedRectangle(cornerRadius: 5).fill((glow ? Theme.accent : Theme.raised).ui))
@@ -137,6 +145,8 @@ private struct CurveKeyFields: View {
         var into: Ease?, out: Ease?
         var intoMixed = (speed: false, influence: false), outMixed = (speed: false, influence: false)
         var several = false
+        /// Which of the dimensions the eases belong to, where they can have different ones.
+        var part = ""
     }
 
     private var facts: Facts? {
@@ -151,11 +161,12 @@ private struct CurveKeyFields: View {
         f.values = t.prop.keys[a].v.components ?? []
         f.mixed = f.values.indices.map { d in list.contains { abs((t.prop.keys[$0].v.components?[d] ?? 0) - f.values[d]) > 1e-9 } }
         guard t.nature != .switching else { return f }
-        let d = t.path ? 0 : (state.parts[KeyRef(first.prop, t.prop.keys[a].t)]?.min() ?? 0)
+        let all = Set(0..<t.dims), parts = list.map { i in t.path ? [0] : (state.parts[KeyRef(first.prop, t.prop.keys[i].t)] ?? all) }
+        if let p = parts.first, !t.path, p.count == 1, t.dims > 1, parts.allSatisfy({ $0 == p }) { f.part = CurveColor.names(t.dims)[p.first ?? 0] }
         for into in [true, false] {
             // Sides without a move, and moves without handles, have nothing to set.
-            let own = list.filter { i in let s = into ? i - 1 : i; return s >= 0 && s < t.prop.keys.count - 1 && t.prop.keys[s].out != .hold && !t.prop.isFunction(s) }
-            let e = own.map { i -> Ease in let e = t.prop.eases(i, into: into, path: t.path); return e[min(d, e.count - 1)] }
+            let own = zip(list, parts).filter { i, _ in let s = into ? i - 1 : i; return s >= 0 && s < t.prop.keys.count - 1 && t.prop.keys[s].out != .hold && !t.prop.isFunction(s) }
+            let e = own.flatMap { i, p -> [Ease] in let e = t.prop.eases(i, into: into, path: t.path); return p.sorted().map { e[min($0, e.count - 1)] } }
             guard let x = e.first else { continue }
             let mixed = (speed: e.contains { abs($0.speed - x.speed) > 1e-6 }, influence: e.contains { abs($0.influence - x.influence) > 1e-6 })
             if into { f.into = x; f.intoMixed = mixed } else { f.out = x; f.outMixed = mixed }
@@ -165,7 +176,7 @@ private struct CurveKeyFields: View {
 
     var body: some View {
         if let f = facts {
-            let title = f.several ? "\(model.keys.count) keyframes" : (model.comp.clip(f.ref.clip)?.title(f.ref) ?? ""), n = f.several || f.track.nature != .numbers ? 0 : f.values.count
+            let title = f.several ? "\(model.keys.count) keyframes" : (model.comp.clip(f.ref.clip)?.title(f.ref) ?? "") + (f.part.isEmpty ? "" : " " + f.part), n = f.several || f.track.nature != .numbers ? 0 : f.values.count
             // The widths of the parts below.
             let sides: CGFloat = f.several ? 0 : (f.into == nil ? 0 : 87) + (f.out == nil ? 0 : 95), name = min(150, (title as NSString).size(withAttributes: [.font: Theme.font(11.5, 600)]).width + 2)
             let base = name + 104 + CGFloat(n) * 80 + 8, places = base + sides + (sides > 0 ? 172 : 0)

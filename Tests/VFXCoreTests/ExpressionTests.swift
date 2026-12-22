@@ -1,0 +1,291 @@
+import Foundation
+import Testing
+@testable import VFXCore
+
+private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a - b) <= e }
+
+/// Expressions: what they see, what they may do, and what happens when one of them is wrong.
+@Suite struct ExpressionTests {
+    /// Something to ask a composition with these clips.
+    private func scene(_ clips: Clip...) -> Evaluator {
+        var p = Project(id: "p", name: "P")
+        p.comps[0].clips = clips
+        return Evaluator(project: p, comp: p.mainComp)
+    }
+    private func solid(_ id: ID = "c1", _ props: [String: Prop] = [:], start: Double = 0, duration: Double = 4) -> Clip {
+        var c = Clip(id: id, kind: .solid, name: id.uppercased(), start: start, duration: duration)
+        c.props = props
+        return c
+    }
+    /// What a rotation of 0 becomes by an expression.
+    private func turn(_ code: String, at t: Double = 0, _ from: Prop = 0) -> (value: Double, error: String?) {
+        var p = from
+        p.expression = code
+        let c = solid("c1", ["rotation": p]), e = scene(c)
+        return (e.value(c, "rotation", at: t).number, e.errors["c1.rotation"])
+    }
+
+    // MARK: Cutting
+
+    /// After a cut, or with a new start, an expression goes on where it was instead of beginning again.
+    @Test func runsOnThroughACut() throws {
+        let keys = [Keyframe(0, 0), Keyframe(1.5, 90), Keyframe(3, 20)]
+        for code in ["time * 90", "value + time / 8 * 360", "wiggle(2, 30)", "random(100)", "noise(time * 3) * 50", "loopOut('cycle')", "loopOut('offset', 1)", "valueAtTime(time - 0.5)", "velocityAtTime(time)",
+                     "key(2).time * 10 + key(2).value", "timeToFrames()", "thisComp.time * 10", "thisProperty.valueAtTime(time)", "thisLayer.startTime + time"] {
+            let c = solid("c1", ["rotation": Prop(0, keys: code.contains("value +") ? [] : keys, expression: code)], start: 3)
+            let (a, b) = try #require(Timeline.split(c, at: 5, id: "c2")), later = Timeline.trimmed(c, start: 4, end: 7), again = try #require(Timeline.split(b, at: 6, id: "c3")).1
+            let e = scene(c), after = scene(a, b), third = scene(again)
+            for t in [0.0, 0.3, 0.9] {
+                let want = e.value(c, "rotation", at: 2 + t).number
+                #expect(near(after.value(b, "rotation", at: t).number, want), "\(code): \(want) turned into \(after.value(b, "rotation", at: t).number)")
+                #expect(near(e.value(later, "rotation", at: 1 + t).number, want), "\(code), trimmed")
+                #expect(near(after.value(a, "rotation", at: t).number, e.value(c, "rotation", at: t).number), "\(code), left part")
+                #expect(near(third.value(again, "rotation", at: t).number, e.value(c, "rotation", at: 3 + t).number), "\(code), cut twice")
+            }
+            #expect(e.errors.isEmpty && after.errors.isEmpty, "\(code): \(e.errors)")
+        }
+        // Each part still knows where it begins and ends itself, to fade in or out.
+        let c = solid("c1", ["rotation": Prop(0, expression: "(time - inPoint) * 10 + outPoint - time"), "opacity": Prop(0, expression: "time - thisLayer.inPoint")], start: 3)
+        let (a, b) = try #require(Timeline.split(c, at: 4, id: "c2")), e = scene(a, b)
+        #expect(near(e.value(a, "rotation", at: 0.5).number, 5.5) && near(e.value(b, "rotation", at: 0.5).number, 7.5) && near(e.value(b, "opacity", at: 0.5).number, 0.5))
+    }
+
+    // MARK: Lists
+
+    /// Lists are added like numbers or refused with a word about it, never glued together as text.
+    @Test func listsAreNotText() {
+        for (code, want) in [("value + [5, 5]", Vec2(15, 25)), ("value - [5, 5]", Vec2(5, 15)), ("value * 2", Vec2(20, 40)), ("value / 2", Vec2(5, 10)), ("add(value, [5, 5])", Vec2(15, 25)), ("mul(value, 2)", Vec2(20, 40)),
+                             ("thisComp.layer('C1').anchor + [50, 0]", Vec2(50, 0)), ("var a = value; a += [1, 1]; a", Vec2(11, 21))] {
+            let c = solid("c1", ["position": Prop(.point(Vec2(10, 20)), expression: code)]), e = scene(c)
+            let v = e.value(c, "position", at: 0).point
+            #expect(v == want || e.errors["c1.position"] != nil, "\(code) gave \(v)")
+        }
+        // Text is no number, even when digits are in it.
+        for code in ["'12, 13'", "'a' + 3", "'5%'", "''"] { #expect(turn(code).error != nil, "\(code) gave \(turn(code).value)") }
+        #expect(turn("(time * 2).toFixed(1)", at: 0.77).value == 1.5)
+        // Lists can still become text on purpose.
+        var t = Clip(id: "t", kind: .text, duration: 2)
+        t.props["text"] = Prop("", expression: "'at ' + [1, 2].join(':') + ' ' + String([3, 4])")
+        #expect(scene(t).value(t, "text", at: 0) == .text("at 1:2 3,4"))
+    }
+
+    // MARK: Never ending
+
+    /// An expression that never ends is stopped, says so, and isn't tried again for every frame.
+    @Test func neverEnding() {
+        for code in ["while (true) {}", "var i = 0; while (i < 10) {} i", "while (time > 2) {} 5", "function f() { return f() } f()", "for (;;) { try { while (true) {} } catch (x) {} }"] {
+            let c = solid("c1", ["rotation": Prop(7, expression: code)]), e = scene(c), done = DispatchSemaphore(value: 0)
+            nonisolated(unsafe) var got: [Double] = [], took = 0.0
+            let thread = Thread {
+                let from = Date()
+                for n in 0..<20 { got.append(e.value(c, "rotation", at: 3 + Double(n) / 30).number) }
+                took = Date().timeIntervalSince(from)
+                done.signal()
+            }
+            thread.start()
+            guard done.wait(timeout: .now() + 10) == .success else { Issue.record("\(code) hangs"); return }
+            #expect(got.allSatisfy { $0 == 7 } && e.errors["c1.rotation"] != nil, "\(code): \(got.first ?? 0) \(e.errors)")
+            #expect(took < 3, "\(code) took \(took) s for 20 frames")
+        }
+        // Others still work afterwards, in the same thread.
+        #expect(turn("time + 1", at: 1).value == 2)
+    }
+
+    /// Whoever only looks at a clip that never ends isn't to blame.
+    @Test func neverEndingElsewhere() {
+        func pair(_ code: String) -> (Clip, Evaluator) {
+            let a = solid("a", ["rotation": Prop(0, expression: "var x = 1; var y = thisComp.layer('B').rotation; freq = 2; y + x + time + freq")]), b = solid("b", ["rotation": Prop(7, expression: code)])
+            return (a, scene(a, b))
+        }
+        for n in 0..<3 {
+            let (a, e) = pair("while (true) { /* \(n) */ }")
+            #expect(e.value(a, "rotation", at: 1).number == 11 && e.errors["a.rotation"] == nil && e.errors["b.rotation"] != nil, "\(e.value(a, "rotation", at: 1).number) \(e.errors)")
+            // The one in the middle of three isn't, either.
+            let last = solid("z", ["rotation": Prop(1, expression: "thisComp.layer('A').rotation * 2")]), g = scene(last, a, solid("b", ["rotation": Prop(7, expression: "for (;;) { /* \(n) */ }")]))
+            #expect(g.value(last, "rotation", at: 1).number == 22 && g.errors.count == 1 && g.errors["b.rotation"] != nil, "\(g.value(last, "rotation", at: 1).number) \(g.errors)")
+            let (c, f) = pair("value * 2")
+            #expect(f.value(c, "rotation", at: 1).number == 18 && f.errors.isEmpty, "\(f.errors)")
+        }
+    }
+
+    // MARK: One doesn't change another
+
+    /// Looking at another clip's expression leaves the own time, value and random numbers alone.
+    @Test func othersKeepTheirOwnWords() {
+        let b = solid("b", ["rotation": Prop(0, expression: "time * 90"), "opacity": Prop(40, expression: "value / 2 + random(1)")], start: 5)
+        var a = solid("a", ["rotation": Prop(0, expression: "thisComp.layer('B').rotation + time * 10")], start: 0, duration: 9)
+        let e = scene(a, b)
+        #expect(near(e.value(a, "rotation", at: 6).number, 150))
+        a.props["rotation"] = Prop(3, keys: [Keyframe(0, 3), Keyframe(1, 4)], expression: "var x = thisComp.layer('B').opacity; value * 1000 + numKeys * 100 + index * 10")
+        #expect(near(scene(a, b).value(a, "rotation", at: 6).number, 4210))
+        // The own random numbers are the same with and without a look at B.
+        a.props["rotation"] = Prop(0, expression: "random(100)")
+        let alone = scene(a, b).value(a, "rotation", at: 6).number
+        a.props["rotation"]?.expression = "thisComp.layer('B').opacity; random(100)"
+        #expect(near(scene(a, b).value(a, "rotation", at: 6).number, alone))
+        // Names without "var" too, whether B's expression makes some itself or not.
+        for other in ["freq = 7; k = 1; time", "time", "for (freq in [1, 2]) {} time"] {
+            var b = b
+            b.props["rotation"]?.expression = other
+            a.props["rotation"]?.expression = "freq = 2; var x = thisComp.layer('B').rotation; freq * 100 + (typeof k === 'undefined' ? 0 : 1000) + x"
+            #expect(near(scene(a, b).value(a, "rotation", at: 6).number, 201), "\(other): \(scene(a, b).value(a, "rotation", at: 6).number)")
+        }
+        // Listening can make others run as well: the mixer works out their volume.
+        a.props["rotation"]?.expression = "freq = 2; var was = random(); var x = audio(time); freq * 100 + x * 10 + time + (random() === was ? 1000 : 0)"
+        let f = scene(a, b), deep = scene(b)
+        f.loudness = { _ in deep.value(b, "rotation", at: 0.01).number }
+        #expect(near(f.value(a, "rotation", at: 6).number, 215), "\(f.value(a, "rotation", at: 6).number) \(f.errors)")
+    }
+
+    /// Names an expression makes up are gone after it, whatever they are called and however it makes them.
+    @Test func namesDontStay() {
+        let c = solid("c1"), e = scene(c), s = ClipProps.rotation
+        func ask(_ code: String, _ t: Double) -> Double { e.value(Prop(0, expression: code), s, clip: c, at: t, key: "k") .number }
+        for code in ["var beat = beat(0.2); 100 + beat * 20", "beat = beat(0.2); 100 + beat * 20", "var time = time || 1; var value = 5; value * 20", "Math = 3; 100", "function clamp() { return 9 } 100", "random = 1; noise = 2; 100", "var add = 1, wiggle = 2, key = 3; 100"] {
+            for t in [0, 0.1, 0.2] { #expect(near(ask(code, t), 100, 0.01), "\(code) at \(t): \(e.errors)") }
+            #expect(near(ask("beat(0.2) + clamp(500, 0, 50) + Math.max(1, 2) + add(1, 2)", 0.1), 55, 0.01), "after \(code): \(e.errors)")
+            #expect(near(ask("time", 0.5), 0.5) && near(ask("value", 0.5), 0) && e.errors.isEmpty, "after \(code): \(e.errors)")
+        }
+        for made in ["var boost = 50", "boost = 50"] {
+            let code = "if (time > 2) { \(made) } value + (typeof boost === 'undefined' ? 0 : boost)"
+            #expect(ask(code, 1) == 0 && ask(code, 3) == 50 && ask(code, 1) == 0, "\(made)")
+        }
+        // Names given without "var", as in old After Effects expressions, work.
+        #expect(ask("freq = 2; amp = 30; amp * freq", 0) == 60)
+        #expect(ask("typeof amp === 'undefined' ? 1 : 2", 0) == 1)
+        #expect(ask("for (i = 0; i < 4; i++) {} i", 0) == 4 && ask("typeof i === 'undefined' ? 1 : 2", 0) == 1)
+    }
+
+    // MARK: Mistakes
+
+    /// What isn't there, or isn't the right kind of value, is an error, never a 0 that looks like an answer.
+    @Test func mistakesAreErrors() {
+        var title = Clip(id: "t9", kind: .text, name: "Title", duration: 4)
+        title.props = ["size": 96, "text": "Hello"]
+        for (id, code) in [("position", "thisComp.layer('Nobody').position"), ("position", "thisComp.layer(9).position"), ("position", "thisComp.layer(0).position"), ("rotation", "thisComp.layer('Title').cornerPin"),
+                           ("rotation", "thisComp.layer('Title').transform.nothing"), ("rotation", "'fast'"), ("rotation", "({a: 1})"), ("rotation", "[]"), ("rotation", "key(3).value"), ("position", "'here'"), ("position", "[1, 'b']"),
+                           ("rotation", "undefined"), ("rotation", "1 / 0"), ("position", "[0 / 0, 1]"), ("color", "5"), ("color", "'blurple'"), ("position", "value[0]"), ("rotation", "[1, 2]"), ("rotation", "thisComp.layer('Title').text * 2")] {
+            let c = solid("c1", [id: Prop(id == "position" ? .point(Vec2(300, 0)) : (id == "color" ? "#112233" : 33), expression: code)]), e = scene(c, title)
+            let v = e.value(c, id, at: 0)
+            #expect(e.errors["c1.\(id)"] != nil, "\(id) = \(code) gave \(v) without a word")
+            #expect(v == c.props[id]?.value, "\(id) = \(code): \(v)")
+        }
+    }
+
+    /// Other clips by name, id or number, and their properties by their own names first.
+    @Test func otherClips() {
+        var title = Clip(id: "t9", kind: .text, name: "Title", duration: 4)
+        title.props = ["size": 80, "text": "Hello", "scale": Prop(.point(Vec2(50, 60))), "position": Prop(.point(Vec2(7, 8)))]
+        func ask(_ id: String, _ code: String) -> (Value, [String: String]) {
+            var c = Clip(id: "c1", kind: .text, name: "C1", duration: 4)
+            c.props[id] = Prop(c.prop(id).value, expression: code)
+            let e = scene(title, c)
+            return (e.value(c, id, at: 0), e.errors)
+        }
+        for (id, code, want) in [("size", "thisComp.layer('Title').size", Value.number(80)), ("size", "thisComp.layer('t9').fontSize", 80), ("size", "thisComp.layer(index - 1).size", 80), ("size", "thisComp.layer(1).size", 80),
+                                 ("text", "thisComp.layer('Title').text", "Hello"), ("text", "thisComp.layer('Title').text.sourceText", "Hello"), ("text", "thisComp.layer('Title').text.sourceText + '!'", "Hello!"),
+                                 ("text", "thisComp.layer('Title').text.length", "5"), ("scale", "thisComp.layer('Title').transform.scale", .point(Vec2(50, 60))), ("position", "thisComp.layer('Title').transform.position", .point(Vec2(7, 8))),
+                                 ("position", "[thisComp.layer('Title').position[0], 0]", .point(Vec2(7, 0))), ("opacity", "thisComp.layer('Title').transform.opacity", 100)] {
+            let (v, errors) = ask(id, code)
+            #expect(v == want && errors.isEmpty, "\(code) gave \(v) \(errors)")
+        }
+        // A list of three is a place with a depth, as After Effects writes it: x and y count.
+        let c = solid("c1", ["position": Prop(.point(.zero), expression: "[100, 200, 0]"), "color": Prop("#000000", expression: "[1, 0, 0.5]")]), e = scene(c)
+        #expect(e.value(c, "position", at: 0) == .point(Vec2(100, 200)))
+        #expect(e.value(c, "color", at: 0) == .color(RGBA(1, 0, 0.5)))
+        #expect(e.errors.isEmpty)
+    }
+
+    // MARK: Speeds of positions
+
+    /// The speed of a position is a direction, so carrying on goes straight ahead.
+    @Test func speedsAlongAPath() {
+        func at(_ code: String, _ t: Double, to: Vec2 = Vec2(200, 0), split: Bool = false, in k: Vec2? = nil) -> Vec2 {
+            let c = solid("c1", ["position": Prop(.point(.zero), keys: [Keyframe(0, .point(.zero), pathOut: k), Keyframe(1, .point(to))], expression: code, split: split)]), e = scene(c), v = e.value(c, "position", at: t).point
+            #expect(e.errors.isEmpty, "\(code): \(e.errors)")
+            return v
+        }
+        for (to, want) in [(Vec2(200, 0), Vec2(400, 0)), (Vec2(-200, 0), Vec2(-400, 0)), (Vec2(30, -90), Vec2(60, -180))] {
+            for split in [false, true] {
+                #expect((at("loopOut('continue')", 2, to: to, split: split) - want).length < 0.1, "to \(to): \(at("loopOut('continue')", 2, to: to, split: split))")
+                #expect((at("velocityAtTime(0.5)", 0, to: to, split: split) - to).length < 0.1)
+                #expect((at("loopIn('continue')", -1, to: to, split: split) + to).length < 0.1)
+            }
+        }
+        // A bent path is left the way it is going there.
+        let v = at("velocityAtTime(0.001)", 0, in: Vec2(0, -300))
+        #expect(v.y < -200 && abs(v.x) < 60, "\(v)")
+    }
+
+    // MARK: Random numbers
+
+    @Test func timelessRandom() {
+        #expect(turn("seedRandom(1, true); random(-20, 20)", at: 1).value == turn("seedRandom(1, true); random(-20, 20)", at: 2).value)
+        #expect(turn("seedRandom(1, false); random(-20, 20)", at: 1).value != turn("seedRandom(1, false); random(-20, 20)", at: 2).value)
+        #expect(turn("seedRandom(1); random(-20, 20)", at: 1).value != turn("seedRandom(1); random(-20, 20)", at: 2).value)
+        #expect(turn("seedRandom(1, true); random(-20, 20)", at: 1).value != turn("seedRandom(2, true); random(-20, 20)", at: 1).value)
+        // Two in a row are different ones.
+        #expect(turn("seedRandom(1, true); random() - random()").value != 0)
+        // The same moment gives the same picture every time, Math.random included.
+        #expect(turn("Math.random() * 1000", at: 1).value == turn("Math.random() * 1000", at: 1).value)
+    }
+
+    // MARK: Chains and circles
+
+    /// Each clip follows the one before it, however long the row is.
+    @Test func longChains() {
+        for (n, code) in [(10, "thisComp.layer('X').rotation + 10"), (450, "function f(x) { return x + 10 } f(thisComp.layer('X').rotation)"), (30, "(thisComp.layer('X').rotation + thisComp.layer('X').rotation) / 2 + 10")] {
+            var clips = [solid("k0")]
+            for i in 1..<n { clips.append(solid("k\(i)", ["rotation": Prop(0, expression: code.replacingOccurrences(of: "X", with: "k\(i - 1)"))])) }
+            var p = Project(id: "p", name: "P")
+            p.comps[0].clips = clips
+            let e = Evaluator(project: p, comp: p.mainComp), from = Date()
+            #expect(near(e.value(clips[n - 1], "rotation", at: 0).number, Double(n - 1) * 10), "\(n) clips: \(e.value(clips[n - 1], "rotation", at: 0).number)")
+            #expect(e.errors.isEmpty, "\(e.errors.values.first ?? "")")
+            #expect(Date().timeIntervalSince(from) < 1, "\(n) clips took \(Date().timeIntervalSince(from)) s")
+        }
+    }
+
+    @Test func circlesAreErrors() {
+        let a = solid("a", ["rotation": Prop(1, expression: "thisComp.layer('B').rotation + 1")]), b = solid("b", ["rotation": Prop(2, expression: "thisComp.layer('A').rotation + 1")]), e = scene(a, b)
+        #expect(e.value(a, "rotation", at: 0).number == 1 && e.errors["a.rotation"] != nil, "\(e.errors)")
+        #expect(e.value(b, "rotation", at: 0).number == 2 && e.errors["b.rotation"] != nil)
+        // Its own property is what it was before the expression, as in After Effects: no circle.
+        for code in ["thisComp.layer('A').rotation + 1", "thisLayer.rotation + 1", "transform.rotation + 1", "thisComp.layer(index).transform.rotation + 1"] {
+            let own = solid("a", ["rotation": Prop(0, keys: [Keyframe(0, 0), Keyframe(2, 20)], expression: code)]), f = scene(own)
+            #expect(f.value(own, "rotation", at: 1).number == 11 && f.errors.isEmpty, "\(code): \(f.errors)")
+        }
+        // Looking at another property of the same clip is no circle.
+        let two = solid("a", ["rotation": Prop(1, expression: "thisComp.layer('A').opacity / 2"), "opacity": Prop(100, expression: "value - 20")]), g = scene(two)
+        #expect(g.value(two, "rotation", at: 0).number == 40 && g.errors.isEmpty)
+    }
+
+    /// A loop goes on with what was done to the value before it: ready-made movements stand in front of a person's own code.
+    @Test func loopsKeepWhatWasAdded() {
+        let keys = Prop(0, keys: [Keyframe(0, 0), Keyframe(2, 20)])
+        for (code, want) in [("value = add(value, 5); loopOut('cycle')", [5.0, 15, 10]), ("value = value + time; loopOut('offset')", [0, 11, 27.5]), ("value = value * 2; loopOut('continue')", [0, 20, 45])] {
+            for (t, v) in zip([0.0, 1, 2.5], want) { #expect(near(turn(code, at: t, keys).value, v, 0.05), "\(code) at \(t): \(turn(code, at: t, keys))") }
+        }
+    }
+
+    // MARK: Threads
+
+    /// Many threads ask for the same frames in different orders and get the same answers.
+    @Test func sameOnEveryThread() {
+        let b = solid("b", ["rotation": Prop(0, keys: [Keyframe(0, 0), Keyframe(2, 90)], expression: "k = 3; loopOut('pingpong') + wiggle(3, 10, 2) - value + k")], duration: 9)
+        let a = solid("a", ["rotation": Prop(5, expression: "var k = thisComp.layer('B').rotation; k + random(10) + value"), "position": Prop(.point(.zero), expression: "wiggle(1, 50)")], start: 1, duration: 7)
+        let e = scene(a, b), times = (0..<60).map { Double($0) / 10 }
+        let want = times.map { [e.value(a, "rotation", at: $0).number] + (e.value(a, "position", at: $0).components ?? []) }
+        #expect(e.errors.isEmpty && Set(want.map { $0[0] }).count > 50)
+        let lock = NSLock()
+        nonisolated(unsafe) var wrong = 0
+        DispatchQueue.concurrentPerform(iterations: 8) { n in
+            let own = scene(a, b)
+            for i in times.indices.map({ ($0 * 7 + n * 13) % times.count }) {
+                let v = [own.value(a, "rotation", at: times[i]).number] + (own.value(a, "position", at: times[i]).components ?? [])
+                if v != want[i] { lock.lock(); wrong += 1; lock.unlock() }
+            }
+        }
+        #expect(wrong == 0)
+    }
+}

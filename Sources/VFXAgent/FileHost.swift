@@ -14,16 +14,18 @@ public final class FileHost: CommandHost, @unchecked Sendable {
     @discardableResult public func edit<R>(_ id: ID, who: String, _ change: (inout Project) throws -> (R, String)) throws -> R {
         guard store.exists(id) else { throw ProjectMissing(id: id) }
         return try store.locked(id) {
-            let old = try store.read(id)
+            let old = try store.read(id), history = History(store.history(id))
             var p = old.project
+            // Ids that were given out before an undo aren't given out again.
+            p.counter = max(p.counter, history.list().compactMap(\.head.counter).max() ?? 0)
             let (r, what) = try change(&p)
             // A command that changes nothing leaves no undo step.
-            guard p != old.project else { return r }
+            guard !p.same(as: old.project) else { return r }
             p.modified = Date()
             p.note(who, what)
             let new = try ProjectFile.encode(p)
             // First the history: should this stop halfway, the project is still as it was.
-            try History(store.history(id)).add(before: old.data, after: new, who: who, what: what)
+            try history.add(before: old.data, after: new, who: who, what: what, counter: p.counter)
             try store.write(new, id: id)
             return r
         }
@@ -78,6 +80,8 @@ struct History {
         var at: Date
         /// SHA-256 of the project file.
         var hash: String
+        /// The last number given out for an id.
+        var counter: Int?
     }
     struct Version { let url: URL; let number: Int; let head: Head }
 
@@ -108,7 +112,7 @@ struct History {
     }
 
     /// Notes a change. What was undone before it is gone, as in every undo menu.
-    func add(before: Data, after: Data, who: String, what: String) throws {
+    func add(before: Data, after: Data, who: String, what: String, counter: Int? = nil) throws {
         var versions = list(), next = (versions.last?.number ?? 0) + 1
         if let i = versions.lastIndex(where: { $0.head.hash == History.hash(before) }) {
             for v in versions[(i + 1)...] { try? FileManager.default.removeItem(at: v.url) }
@@ -117,12 +121,12 @@ struct History {
             versions.append(try write(next, before, who: "", what: versions.isEmpty ? "" : "Changes in the app or by hand"))
             next += 1
         }
-        versions.append(try write(next, after, who: who, what: what))
+        versions.append(try write(next, after, who: who, what: what, counter: counter))
         for v in versions.dropLast(History.limit) { try? FileManager.default.removeItem(at: v.url) }
     }
 
-    private func write(_ n: Int, _ data: Data, who: String, what: String) throws -> Version {
-        let head = Head(what: String(what.prefix(300)), who: String(who.prefix(60)), at: Date(), hash: History.hash(data)), url = folder.appendingPathComponent(String(n))
+    private func write(_ n: Int, _ data: Data, who: String, what: String, counter: Int? = nil) throws -> Version {
+        let head = Head(what: String(what.prefix(300)), who: String(who.prefix(60)), at: Date(), hash: History.hash(data), counter: counter), url = folder.appendingPathComponent(String(n))
         var d = try JSONEncoder().encode(head)
         d.append(10)
         d.append(try (data as NSData).compressed(using: .lzfse) as Data)

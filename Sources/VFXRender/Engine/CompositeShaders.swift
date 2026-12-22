@@ -12,6 +12,7 @@ enum CompositeShaders {
       float4 crop;      // left, top, right, bottom as 0..1 of the picture
       float4 cropMore;  // corner radius, feather (pixels), has a mask, sides that are soft (1 left, 2 top, 4 right, 8 bottom)
       float4 size;      // picture width, height, stored width, height
+      float4 chroma;    // where color samples are looked up: offset x, y from where brightness is
       float4 pad;       // as in EngineU
     };
 
@@ -82,11 +83,11 @@ enum CompositeShaders {
       int n = max(1, int(u.uvB.z)); float3 sum = 0.0;
       if (u.uvB.w > 0.5) {
         float2 s = stored(uv, u);
-        sum = float3(bicubic(yT, s).r, cT.sample(smpClamp, s).rg);
+        sum = float3(bicubic(yT, s).r, cT.sample(smpClamp, s + u.chroma.xy).rg);
       } else {
         for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
           float2 s = stored(uv + ((float2(x, y) + 0.5) / float(n) - 0.5) / u.size.xy, u);
-          sum += float3(yT.sample(smpClamp, s).r, cT.sample(smpClamp, s).rg);
+          sum += float3(yT.sample(smpClamp, s).r, cT.sample(smpClamp, s + u.chroma.xy).rg);
         }
         sum /= float(n * n);
       }
@@ -128,7 +129,7 @@ enum CompositeShaders {
     // The second sample picture for transition previews: the scene mirrored, in cool colors.
     // For previews: someone in front of a screen that is lit a little unevenly, with its green light on them.
     fragment float4 fs_greenScreen(VOut in [[stage_in]], texture2d<float> t [[texture(0)]], texture2d<float> man [[texture(1)]]) {
-      float k = man.sample(smpClamp, in.uv).a, near = smoothstep(0.0, 1.0, man.sample(smpClamp, in.uv, level(0)).a);
+      float k = man.sample(smpClamp, in.uv).r, near = smoothstep(0.0, 1.0, man.sample(smpClamp, in.uv, level(0)).r);
       float3 screen = float3(0.13, 0.66, 0.24) * (1.08 - 0.35 * length((in.uv - float2(0.42, 0.40)) * float2(1.0, 0.8)));
       float3 c = t.sample(smpClamp, in.uv).rgb; c = mix(c, float3(c.r, max(c.g, 0.5 * (c.r + c.b)), c.b), 0.25 * near);
       return float4(mix(screen, c, k), 1.0);

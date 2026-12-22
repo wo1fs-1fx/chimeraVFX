@@ -110,19 +110,21 @@ final class LivePreview {
     /// Draws the next picture for the card, one at a time.
     private func draw() {
         guard let item, !drawing else { again = true; return }
-        let turn = turn, painter = painter, b = backdrop, t = CACurrentMediaTime() - began
-        var over: [String: Value] = [:], words: String?
-        if case .sweeps(let p) = manner, let def = item.def {
-            let start = (try? painter.settings(item).1[p.id]) ?? p.def
-            let v = Value.number(def.swept(p, Double(x), from: start.number))
-            over[p.id] = v
-            words = "\(p.name) \(p.describe(v))"
-        }
+        let turn = turn, painter = painter, b = backdrop, t = CACurrentMediaTime() - began, x = Double(x)
+        var sweep: ParamSpec?
+        if case .sweeps(let p) = manner { sweep = p }
         drawing = true
         again = false
-        let values = over, note = words
+        let setting = sweep
+        // (The painter is only touched here, on its queue.)
         queue.async {
-            let i = autoreleasepool { try? painter.frame(item, on: b, at: t, over: values) }
+            var over: [String: Value] = [:], words: String?
+            if let p = setting, let (def, values) = try? painter.settings(item) {
+                let v = Value.number(def.swept(p, x, from: (values[p.id] ?? p.def).number))
+                over[p.id] = v
+                words = "\(p.name) \(p.describe(v))"
+            }
+            let i = autoreleasepool { try? painter.frame(item, on: b, at: t, over: over) }, note = words
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
                 self.drawing = false
@@ -159,7 +161,7 @@ final class LivePreview {
         switch item {
         case .effect where item.def?.kind == .audio: break
         case .effect, .stack, .look:
-            let ids = Set(m.aimed.filter { $0.kind.isVisual && $0.kind != .null }.map(\.id)), made = CardTrial.effects(item)
+            let ids = Set(m.aimed.filter { $0.kind.isVisual && $0.kind != .null && !m.isLocked($0) }.map(\.id)), made = CardTrial.effects(item)
             guard !ids.isEmpty, !made.isEmpty else { return }
             trying = true
             // Presets of an effect that was just added are tried on that one, not on top of it.
@@ -227,7 +229,7 @@ enum CardTrial {
             let m = s.model, c = m.comp
             switch item {
             case .motion(let id):
-                guard let p = PresetRegistry.shared.motions.first(where: { $0.id == id }), let k = m.aimed.first(where: { p.kinds.contains($0.kind) }) else { return nil }
+                guard let p = PresetRegistry.shared.motions.first(where: { $0.id == id }), let k = m.aimed.first(where: { p.kinds.contains($0.kind) && !m.isLocked($0) }) else { return nil }
                 let e = m.evaluator, now = m.player.time, at = (now - k.start).clamped(0, k.duration), size = Stage.size(k, e, at: at) ?? c.size, pace = s.pace(p), d = min(pace.duration, k.duration)
                 m.player.tryOut { c in if let i = c.index(k.id) { p.apply(&c.clips[i], .init(comp: c, size: size, duration: d, amount: pace.amount, at: at)) } }
                 let from: Double
@@ -239,7 +241,7 @@ enum CardTrial {
                 length = max(0.3, min(k.end - from, p.group == .enter || p.group == .leave || p.group == .emphasis ? d + 0.5 : 6) - c.frame)
                 show = { $0.peek(from + $1) }
             case .transition(let id, let preset):
-                guard let def = EffectRegistry.shared[id], let r = m.transitionPlaces.first, let k = c.clip(r.clip) else { return nil }
+                guard let def = EffectRegistry.shared[id], let r = m.transitionPlaces.first, let k = c.clip(r.clip), !m.isLocked(k) else { return nil }
                 let d = min(0.8, k.duration), cut = r.atStart ? k.start : k.end, from = max(0, cut - d / 2 - 0.35), to = min(cut + d / 2 + 0.35, c.duration - c.frame)
                 guard to > from else { return nil }
                 let params = def.presets.first { $0.id == preset }?.values.mapValues { Prop($0) } ?? [:]

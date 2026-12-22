@@ -12,7 +12,10 @@ extension AppModel {
         guard !list.isEmpty else { return }
         let name = list.count == 1 ? "Add \(list[0].name)" : "Add \(list.count) Clips", now = comp.snapToFrame(player.time)
         if how == .free { insert(list, at: .playhead, name: name); return }
-        if comp.lane(0).locked, list.contains(where: { $0.kind != .audio }) { say("The main lane is locked."); return }
+        if comp.lane(0).locked, list.contains(where: { $0.kind != .audio }) {
+            say("The main lane is locked.", [.init(title: "Unlock") { [weak self] in self?.editComp("Unlock Lane") { $0.lanes[0]?.locked = false } }])
+            return
+        }
         // Sound goes to the first lane below that is open.
         let below = (1...).lazy.map { -$0 }.first { !self.comp.lane($0).locked } ?? -1
         var made: Set<ID> = []
@@ -38,8 +41,7 @@ extension AppModel {
 
     /// Imports files and folders, and shows them in the library.
     func bring(_ urls: [URL], _ s: LibraryState) {
-        func isLook(_ u: URL) -> Bool { ["json", "cfxlook", "cfxlooks", "gfxrlook", "cube"].contains(u.pathExtension.lowercased()) }
-        let looks = urls.filter(isLook), rest = urls.filter { !isLook($0) }
+        let looks = urls.filter(LibraryState.isLook), rest = urls.filter { !LibraryState.isLook($0) }
         if !looks.isEmpty { s.addLooks(looks) }
         guard !rest.isEmpty else { return }
         // The new files will be selected, and E or Q puts them on the timeline.
@@ -99,15 +101,17 @@ extension AppModel {
     }
 
     private func swap(_ moves: [ID: URL], _ name: String, _ s: LibraryState, _ words: @escaping (Int) -> String) {
+        guard let project = project?.id else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             var found: [ID: MediaItem] = [:], problem: String?
             for (id, u) in moves { do { found[id] = try MediaProbe.inspect(u) } catch { problem = "\(u.lastPathComponent): \(error.localizedDescription)" } }
             let items = found, failed = problem
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                guard let self else { return }
+                // (The same ids are other files in another project.)
+                guard let self, self.project?.id == project else { return }
                 if let failed { self.say(failed, bad: true) }
                 guard !items.isEmpty else { return }
-                self.edit(name) { p in
+                self.meanwhile { p in
                     for i in p.media.indices {
                         guard var n = items[p.media[i].id] else { continue }
                         n.id = p.media[i].id
@@ -115,6 +119,7 @@ extension AppModel {
                         if name == "Locate Files" { n.name = p.media[i].name; n.notes = p.media[i].notes }
                         p.media[i] = n
                     }
+                    return ((), name)
                 }
                 s.lookAgain()
                 self.say(words(items.count))
@@ -225,16 +230,24 @@ extension LibraryState {
 
     // MARK: Looks
 
+    static func isLook(_ u: URL) -> Bool { ["json", "cfxlook", "cfxlooks", "gfxrlook", "cube"].contains(u.pathExtension.lowercased()) }
+
     /// Look files and LUTs that were dropped or chosen.
     func addLooks(_ urls: [URL]) {
-        var added: [Look] = [], problem: String?
-        for u in urls { do { added += try LookStore.shared.add(u) } catch { problem = "\(error)" } }
-        if let problem { model.say(problem, bad: true) }
+        var added: [Look] = [], problems: [String] = []
+        for u in urls {
+            do { added += try LookStore.shared.add(u) } catch {
+                let why = "\(error)".replacingOccurrences(of: u.path + ": ", with: "").replacingOccurrences(of: u.path, with: u.lastPathComponent)
+                problems.append("“\(u.lastPathComponent)” could not be added: \(why)")
+            }
+        }
+        let news = added.isEmpty ? nil : (added.count == 1 ? "Added “\(added[0].name)” to your looks" : "Added \(added.count) looks")
+        let trouble = problems.count > 1 ? "\(problems.count) files could not be added" : problems.first
+        model.say([news, trouble].compactMap { $0 }.joined(separator: ". "), bad: added.isEmpty)
         guard let last = added.last else { return }
         looksChanged()
         model.panels.library = .looks
         query = ""
-        if problem == nil { model.say(added.count == 1 ? "Added “\(last.name)” to your looks" : "Added \(added.count) looks") }
         show(look: last)
     }
 

@@ -24,7 +24,15 @@ struct TextBox: NSViewRepresentable {
 
     @MainActor final class Handle {
         fileprivate(set) weak var view: NSTextView?
-        func focus() { view.map { v in _ = v.window?.makeFirstResponder(v); v.selectAll(nil) } }
+        /// Asked for before the field was in the window: it takes the cursor as soon as it is.
+        private var waits = false
+        func focus() {
+            guard let v = view, let w = v.window else { waits = true; return }
+            waits = false
+            w.makeFirstResponder(v)
+            v.selectAll(nil)
+        }
+        fileprivate func arrived() { if waits { DispatchQueue.main.async { if self.waits { self.focus() } } } }
     }
 
     static let mono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -47,6 +55,7 @@ struct TextBox: NSViewRepresentable {
         v.delegate = context.coordinator
         v.leave = { [weak k = context.coordinator] in k?.end() }
         v.enter = { [weak k = context.coordinator] in k?.begin() }
+        v.arrive = { [weak handle] in handle?.arrived() }
         handle?.view = v
         return v
     }
@@ -68,7 +77,7 @@ struct TextBox: NSViewRepresentable {
 
     final class Writer: NSTextView {
         var prompt = ""
-        var leave: () -> Void = {}, enter: () -> Void = {}
+        var leave: () -> Void = {}, enter: () -> Void = {}, arrive: () -> Void = {}
         private var outside: Any?
 
         override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
@@ -83,7 +92,10 @@ struct TextBox: NSViewRepresentable {
             setSelectedRange(NSRange(location: 0, length: 0))
             return super.resignFirstResponder()
         }
-        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { listen(false); leave() } }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { listen(false); leave() } else { arrive() }
+        }
 
         /// Ends typing when something else is clicked, before that click does what it does.
         private func listen(_ on: Bool) {
@@ -185,7 +197,7 @@ struct Dial: View {
             if let t = turn, abs(t.sum - value) > 1e-9 { change(round(t.sum), true) }
             turn = nil
         })
-        .opacity(enabled ? 1 : 0.4)
+        .opacity(enabled ? 1 : 0.55)
         .help("Turn it. Shift turns in steps of 15°")
     }
 }
@@ -210,99 +222,5 @@ struct Swatch: View {
 
     private struct Triangle: Shape {
         func path(in r: CGRect) -> Path { Path { p in p.move(to: CGPoint(x: r.minX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY)); p.addLine(to: CGPoint(x: r.minX, y: r.maxY)); p.closeSubpath() } }
-    }
-}
-
-/// A tone curve: brightness in along the bottom, out up the side. Click to add a point, drag it, pull it out of the square to remove it.
-struct ToneField: View {
-    let points: [Vec2]
-    var lit = false
-    let change: ([Vec2], Bool) -> Void
-    @State private var held: Int?
-    @State private var start: [Vec2] = []
-    @State private var over: Int?
-    @State private var inside = false
-
-    /// Around the square, for the points on its edges.
-    private static let rim: CGFloat = 7
-
-    private func area(_ s: CGSize) -> CGRect { CGRect(origin: .zero, size: s).insetBy(dx: ToneField.rim, dy: ToneField.rim) }
-    private func spot(_ p: Vec2, _ s: CGSize) -> CGPoint { let a = area(s); return CGPoint(x: a.minX + p.x * a.width, y: a.maxY - p.y * a.height) }
-    private func value(_ p: CGPoint, _ s: CGSize) -> Vec2 { let a = area(s); return Vec2(Double((p.x - a.minX) / a.width).clamped(0, 1), Double((a.maxY - p.y) / a.height).clamped(0, 1)) }
-    private func near(_ p: CGPoint, _ s: CGSize) -> Int? {
-        func away(_ i: Int) -> CGFloat { let q = spot(points[i], s); return hypot(q.x - p.x, q.y - p.y) }
-        guard let i = points.indices.min(by: { away($0) < away($1) }), away(i) < 11 else { return nil }
-        return i
-    }
-
-    var body: some View {
-        GeometryReader { g in
-            let s = g.size
-            Canvas { c, size in draw(&c, size) }
-                .contentShape(Rectangle())
-                .onContinuousHover { h in
-                    if case .active(let p) = h { inside = true; if held == nil { over = near(p, s) } } else { inside = false; over = nil }
-                }
-                .gesture(DragGesture(minimumDistance: 0).onChanged { d in drag(d, s) }.onEnded { _ in
-                    if held != nil { change(points, true) }
-                    held = nil
-                })
-        }
-    }
-
-    private func drag(_ d: DragGesture.Value, _ s: CGSize) {
-        var list: [Vec2]
-        if held == nil {
-            start = points
-            if let i = near(d.startLocation, s) { held = i } else {
-                let v = value(d.startLocation, s)
-                let i = start.firstIndex { $0.x > v.x } ?? start.count
-                start.insert(v, at: i)
-                held = i
-            }
-        }
-        guard let i = held, start.indices.contains(i) else { return }
-        list = start
-        let ends = i == 0 || i == start.count - 1
-        let out = !CGRect(origin: .zero, size: s).insetBy(dx: -20, dy: -20).contains(d.location)
-        if out, !ends { list.remove(at: i) } else {
-            var v = value(d.location, s)
-            let lo = i > 0 ? start[i - 1].x + 0.01 : 0, hi = i < start.count - 1 ? start[i + 1].x - 0.01 : 1
-            v.x = min(max(v.x, lo), max(lo, hi))
-            if Held.keys.contains(.shift) { v = straight(v, from: start[i]) }
-            list[i] = Vec2((v.x * 1000).rounded() / 1000, (v.y * 1000).rounded() / 1000)
-        }
-        if list != points { change(list, false) }
-    }
-    /// Shift: only sideways, or only up and down.
-    private func straight(_ v: Vec2, from o: Vec2) -> Vec2 { abs(v.x - o.x) > abs(v.y - o.y) ? Vec2(v.x, o.y) : Vec2(o.x, v.y) }
-
-    private func draw(_ c: inout GraphicsContext, _ s: CGSize) {
-        let a = area(s)
-        var grid = Path()
-        for i in 0...4 {
-            let x = (a.minX + a.width * CGFloat(i) / 4).rounded(.down) + 0.5, y = (a.minY + a.height * CGFloat(i) / 4).rounded(.down) + 0.5
-            grid.move(to: CGPoint(x: x, y: a.minY)); grid.addLine(to: CGPoint(x: x, y: a.maxY))
-            grid.move(to: CGPoint(x: a.minX, y: y)); grid.addLine(to: CGPoint(x: a.maxX, y: y))
-        }
-        c.stroke(grid, with: .color(Theme.edgeSoft.ui), lineWidth: 1)
-        c.stroke(Path { $0.move(to: CGPoint(x: a.minX, y: a.maxY)); $0.addLine(to: CGPoint(x: a.maxX, y: a.minY)) }, with: .color(Theme.edge.ui), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-        var line = Path()
-        let steps = max(2, Int(a.width / 2))
-        for i in 0...steps {
-            let x = Double(i) / Double(steps), p = spot(Vec2(x, ToneCurve.value(points, x).clamped(0, 1)), s)
-            if i == 0 { line.move(to: p) } else { line.addLine(to: p) }
-        }
-        let ink = lit || held != nil ? Theme.accentBright : Theme.text2
-        var under = line
-        under.addLine(to: CGPoint(x: a.maxX, y: a.maxY)); under.addLine(to: CGPoint(x: a.minX, y: a.maxY)); under.closeSubpath()
-        c.fill(under, with: .color(ink.faded(0.07).ui))
-        c.stroke(line, with: .color(ink.ui), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-        for i in points.indices {
-            let p = spot(points[i], s), r: CGFloat = i == held || i == over ? 4.5 : 3.5
-            let dot = Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2))
-            c.fill(dot, with: .color((i == held ? Theme.accentBright : Theme.well).ui))
-            c.stroke(dot, with: .color((i == held || i == over ? Theme.accentBright : ink).ui), lineWidth: 1.4)
-        }
     }
 }

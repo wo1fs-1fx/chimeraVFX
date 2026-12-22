@@ -44,7 +44,7 @@ struct EasePanel: View {
         let tall: Bool
 
         var body: some View {
-            let pad = EasePad(state: state, shape: shape, others: others), sides = EaseSides(state: state, off: moves.isEmpty && state.model.keys.isEmpty)
+            let pad = EasePad(state: state, shape: shape, others: others), sides = EaseSides(state: state, off: shape == nil && (state.model.keys.isEmpty || !moves.isEmpty))
             let facts = Facts(state: state, shape: shape, mixed: !others.isEmpty, moves: moves, short: !tall)
             if tall {
                 VStack(spacing: 8) {
@@ -74,8 +74,9 @@ struct EasePanel: View {
                     Text(mixed ? "Different" : state.name(shape) ?? "Custom").font(Theme.font(11.5, 620).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
                     Text(moves.count == 1 ? (state.model.keys.isEmpty ? "at the playhead" : "1 move") : "\(moves.count) moves").font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
                 } else {
-                    let why = moves.isEmpty ? "Select two keyframes, or put the playhead between them." : "It jumps at the keyframe: nothing to ease."
-                    Text(!short ? why : (moves.isEmpty ? "Select two keyframes" : "Nothing to ease: it jumps")).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(3).fixedSize(horizontal: false, vertical: true).help(why)
+                    let locked = moves.isEmpty && (state.front.map(state.locked) ?? false)
+                    let why = locked ? "Locked: its keyframes can be looked at, not changed." : (moves.isEmpty ? "Select two keyframes, or put the playhead between them." : "It jumps at the keyframe: nothing to ease.")
+                    Text(!short ? why : (locked ? "Locked" : (moves.isEmpty ? "Select two keyframes" : "Nothing to ease: it jumps"))).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(3).fixedSize(horizontal: false, vertical: true).help(why)
                 }
             }
         }
@@ -86,7 +87,7 @@ struct EasePanel: View {
 struct EaseActions: View {
     let state: CurveState
     var body: some View {
-        let off = state.moves.isEmpty
+        let off = !state.moves.contains { state.shape($0) != nil }
         IconButton("doc.on.doc", "Copy this ease", size: 22, glyph: 10) { state.copyEase() }.disabled(off)
         IconButton("doc.on.clipboard", "Paste an ease here", size: 22, glyph: 10) { state.pasteEase() }.disabled(off)
         IconButton("plus", "Keep this ease: it joins the others at the end", size: 22, glyph: 11) { state.saveEase() }.disabled(off)
@@ -107,7 +108,7 @@ private struct EaseSides: View {
             }
             HStack(spacing: 3) {
                 button(.linear, "Linear: the same speed all the way") { state.side(.linear) }
-                button(.hold, "Hold: stays, then jumps (⌥⌘H)") { state.side(.hold) }
+                button(.hold, "Hold: stays, then jumps (⌥H)") { state.side(.hold) }
                 button(.smooth, "Smooth: passes the keyframe without slowing down") { state.side(.auto) }
             }
         }

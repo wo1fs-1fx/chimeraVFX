@@ -44,8 +44,7 @@ extension Op {
 enum Motion {
     static func curve(_ s: String) throws -> EaseCurve {
         if let e = Easing.named(s) { return e }
-        let near = Slug.nearest(s, in: Easing.all.map(\.id))
-        throw CommandError("There is no ease “\(s)”.\(near.map { " Did you mean “\($0)”?" } ?? "") Use \(Easing.all.map(\.id).joined(separator: ", ")), or a cubic bezier like \"0.2, 0.9, 0.1, 1\".")
+        throw CommandError("There is no ease “\(s)”.\(Words.meant(s, Easing.all.map(\.id))) Use \(Easing.all.map(\.id).joined(separator: ", ")), or a cubic bezier like \"0.2, 0.9, 0.1, 1\".")
     }
 
     /// Seconds from a clip's start. Times on the timeline are recognized when they can't be meant from the clip's start.
@@ -260,9 +259,9 @@ enum Motion {
         let all = PresetRegistry.shared.motions, k = Easing.key(name)
         if let m = PresetRegistry.shared.motion(name) ?? all.first(where: { $0.tags.contains { Easing.key($0) == k } }) { return m }
         if all.isEmpty { throw CommandError("There are no ready-made motions in this version. Use animate with from and to instead.") }
-        let near = Slug.nearest(name, in: all.map(\.name) + all.map(\.id)), other = Words.elsewhere(name, except: "apply_motion")
+        let other = Words.elsewhere(name, except: "apply_motion")
         if !other.isEmpty { throw CommandError("There is no motion “\(name)”.\(other)") }
-        throw CommandError("There is no motion “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "") \(MotionPreset.Group.allCases.map { g in "\(g.name): \(all.filter { $0.group == g }.map(\.name).joined(separator: ", "))" }.joined(separator: ". ")).")
+        throw CommandError("There is no motion “\(name)”.\(Words.meant(name, all.map(\.name) + all.map(\.id))) \(MotionPreset.Group.allCases.map { g in "\(g.name): \(all.filter { $0.group == g }.map(\.name).joined(separator: ", "))" }.joined(separator: ". ")).")
     }
 
     /// Puts a ready-made movement on a clip and says what it did.
@@ -319,9 +318,12 @@ enum Motion {
                 if code.isEmpty { done.append((k.id, ["\(s.name) has no expression now"])); continue }
                 guard let c = p.comp(f.comp.id), let n = c.clip(k.id) else { continue }
                 // Tried out at once, so a mistake is found here and not in the export.
-                let e = Evaluator(project: p, comp: c), times = [0, k.duration / 2, max(0, k.duration - c.frame)]
-                let v = times.map { e.value(q, s.spec, clip: n, at: $0, key: "try") }
-                if let bad = e.errors.first?.value { throw CommandError("The expression doesn't work: \(bad). It knows time, value, wiggle(freq, amp), loopOut(\"cycle\"), linear(t, t1, t2, v1, v2), ease(…), random(), clamp(v, lo, hi), valueAtTime(t), thisComp.layer(\"name\"), audio(), beat(), and all of JavaScript's Math.") }
+                let e = Evaluator(project: p, comp: c), times = [0, k.duration / 2, max(0, k.duration - c.frame)], key = s.key(k.id)
+                let v = times.map { t in s.owner == .clip && s.spec.id == "timeRemap" ? .number(e.sourceTime(n, at: t)) : e.value(q, s.spec, clip: n, at: t, key: key) }
+                if let bad = e.errors[key] ?? e.errors.first?.value { throw CommandError("The expression doesn't work: \(bad). It knows time, value, wiggle(freq, amp), loopOut(\"cycle\"), linear(t, t1, t2, v1, v2), ease(…), random(), clamp(v, lo, hi), valueAtTime(t), thisComp.layer(\"name\"), audio(), beat(), and all of JavaScript's Math.") }
+                if abs(q.ahead) > 1e-6, code.contains("time") {
+                    call.warn("“time” begins at \(Show.seconds(q.ahead)) on \(k.id): it was cut off a longer clip, and expressions run on through a cut. time - inPoint begins at 0.")
+                }
                 done.append((k.id, ["\(s.name) is \(v.map(s.show).joined(separator: ", ")) at start, middle and end"]))
             }
             return ((done, f.comp.id, p), code.isEmpty ? "Remove an expression" : "Expression on \(name)")

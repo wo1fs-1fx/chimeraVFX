@@ -23,7 +23,7 @@ final class FrameMaker {
             // The same queue runs everything in order, so the canvas can be used again right away.
             guard let c = engine.queue.makeCommandBuffer() else { throw CommandError("The graphics processor is not available.") }
             try use(o.texture, c)
-            c.addCompletedHandler { done(o.commands.error ?? $0.error) }
+            c.addCompletedHandler { done(o.error ?? $0.error) }
             c.commit()
         }
     }

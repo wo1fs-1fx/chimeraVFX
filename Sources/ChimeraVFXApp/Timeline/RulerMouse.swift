@@ -7,7 +7,7 @@ extension RulerView {
     enum Spot: Equatable { case time, marker(ID), beat(ID), start, end, range }
 
     func spot(at p: CGPoint) -> Spot {
-        let comp = pane.scene.comp, t = model.timeline
+        let comp = pane.scene.comp, t = pane.sight
         if comp.rangeIn != nil || comp.rangeOut != nil, p.y < 12 {
             let a = CGFloat(t.x(comp.rangeIn ?? 0)), b = CGFloat(t.x(comp.rangeOut ?? comp.duration)), near: CGFloat = min(6, max(3, (b - a) / 3))
             if abs(p.x - a) < near { return .start }
@@ -116,7 +116,7 @@ struct MarkerCard: View {
                         .padding(.horizontal, 7).frame(height: 24).well(focused, radius: 6)
                     Text(model.comp.clock(m.t)).font(Theme.digits(11).ui).foregroundStyle(Theme.text2.ui)
                 }
-                Segments(Binding(get: { m.kind }, set: { k in edit("Marker Kind") { $0.kind = k } }), [(.marker, "Marker"), (.beat, "Beat"), (.chapter, "Chapter"), (.todo, "To do")], height: 22, fills: true)
+                Segments(Binding(get: { m.kind }, set: { k in edit("Marker Kind") { $0.kind = k } }), [(.marker, "Marker"), (.beat, "Beat"), (.chapter, "Chapter"), (.todo, "To Do")], height: 22, fills: true)
                 HStack(spacing: 5) {
                     ForEach([nil] + Palette.names.map { Optional($0) }, id: \.self) { n in
                         dot(n, on: m.color == n)

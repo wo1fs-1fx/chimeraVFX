@@ -6,6 +6,8 @@
 #   scripts/build-app.sh            release build
 #   CONFIG=debug scripts/build-app.sh
 #
+# SCRATCH=folder keeps the build somewhere else than .build; JOBS=4 limits how much of the machine building takes.
+#
 # Needs the Xcode Command Line Tools (swift, codesign). Signs ad hoc.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,6 +16,7 @@ VERSION="$(cat VERSION 2>/dev/null || echo 0.1.0)"
 CONFIG="${CONFIG:-release}"
 BUILD=(swift build -c "$CONFIG")
 [ -n "${SCRATCH:-}" ] && BUILD+=(--scratch-path "$SCRATCH")
+[ -n "${JOBS:-}" ] && BUILD+=(-j "$JOBS")
 
 "${BUILD[@]}" --product ChimeraVFXApp
 "${BUILD[@]}" --product chimeravfx

@@ -7,15 +7,15 @@ extension PrintEffects {
         tags: ["dots", "comic", "pop art", "cmyk", "magazine", "print", "screen", "duotone"],
         params: [
             .px("size", "Dot size", 12, 2...200, "From one dot to the next", slider: 4...48),
-            .choice("inks", "Inks", "four", [("four", "Four colors"), ("two", "Two colors"), ("one", "One color")]),
+            .choice("inks", "Inks", "four", [("four", "Four colors"), ("two", "Two colors"), ("one", "One color")], "How many inks the picture is printed with"),
             .color("ink", "Ink", "#241C46").when("inks", "one", "two"),
             .color("second", "Second ink", "#FF5A6E", "Prints the middle tones").when("inks", "two"),
-            .choice("shape", "Shape", "round", [("round", "Round"), ("diamond", "Diamond"), ("line", "Line"), ("square", "Square")]),
+            .choice("shape", "Shape", "round", [("round", "Round"), ("diamond", "Diamond"), ("line", "Line"), ("square", "Square")], "What a single dot looks like"),
             .angle("angle", "Angle", 0, "Turns all screens together"),
             .percent("weight", "Ink amount", 0, -100...100, "Thinner or fatter dots"),
             .percent("detail", "Sharpness", 35, 0...100, "Lets edges in the picture cut through the dots; 0 keeps every dot whole"),
             .percent("softness", "Softness", 6, 0...100, "Blurs the edge of each dot"),
-            .px("shift", "Misregistration", 2, 0...80, "How far the inks slip apart", slider: 0...20),
+            .px("shift", "Misregistration", 2, 0...80, "How far the inks slip apart", slider: 0...20).when("inks", "four", "two"),
             .color("paper", "Paper", "#FBF6EA", "Make it clear to keep only the ink"),
         ],
         presets: [
@@ -26,6 +26,7 @@ extension PrintEffects {
             EffectPreset("Giant Dots", ["size": 44, "shift": 8]),
         ],
         passes: [.blur(scale: 0.5) { $0["size"] * 0.6 }, .run("effect")],
+        showcase: ["size": 19, "shift": 3],
         shader: PrintMetal.screens + """
 
         constant float3 process[4] = { float3(0.0, 0.62, 0.89), float3(0.91, 0.06, 0.50), float3(1.0, 0.89, 0.04), float3(0.10, 0.09, 0.12) };

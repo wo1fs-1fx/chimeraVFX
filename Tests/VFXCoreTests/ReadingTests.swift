@@ -76,7 +76,7 @@ import Testing
         for t in [Double.infinity, -.infinity, .nan, 1e300, -1e300] {
             #expect(c.snapToFrame(t).isFinite && abs(r.frame(at: t)) <= 1_000_000_000_000_000)
             #expect(!TimeText.clock(t).isEmpty && !TimeText.timecode(t, r).isEmpty && RGBA(t, 0, 0).hex.count == 7)
-            #expect(ParamSpec.choice("a", "A", "x", [("x", "X"), ("y", "Y")]).coerce(.number(t)) == (t.isNaN ? .text("x") : nil))
+            #expect(ParamSpec.choice("a", "A", "x", [("x", "X"), ("y", "Y")]).coerce(.number(t)) == nil)
         }
         #expect(c.rate.frame(at: .nan) == 0)
     }

@@ -97,7 +97,7 @@ struct Setter {
             let s = Easing.key(v.text ?? "")
             if let x = T.allCases.first(where: { Easing.key($0.rawValue) == s }) ?? also[s] { return x }
             let all = T.allCases.map(\.rawValue)
-            throw CommandError("“\(name)” can be \(Read.list(all, "or")), not \(Read.quoted(v)).\(Slug.nearest(s, in: all).map { " Did you mean “\($0)”?" } ?? "")")
+            throw CommandError("“\(name)” can be \(Read.list(all, "or")), not \(Read.quoted(v)).\(Words.meant(s, all))")
         }
         func lane(_ j: JSON) throws -> Int {
             guard let n = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }

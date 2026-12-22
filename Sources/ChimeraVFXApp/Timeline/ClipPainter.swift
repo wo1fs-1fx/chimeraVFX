@@ -22,7 +22,7 @@ struct ClipPainter {
         static let selected = Look(rawValue: 1), lead = Look(rawValue: 2), off = Look(rawValue: 4), silent = Look(rawValue: 8), hovered = Look(rawValue: 16), held = Look(rawValue: 32), open = Look(rawValue: 64)
     }
 
-    private static let nameFont = Theme.font(10.5, 560)
+    static let nameFont = Theme.font(10.5, 560)
     private static let badgeFont = Theme.font(9, 640)
     static let brightest = Theme.hex(0xF1E8FF)
     private static let shade = Theme.hex(0x0F0E13, 0.55)
@@ -67,7 +67,7 @@ struct ClipPainter {
             c.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: size.bar))
         }
         title(b, r)
-        if r.width >= 8, !look.contains(.open), !(size == .small ? b.keys : b.plainKeys).isEmpty { diamonds(b, r) }
+        if r.width >= 8, !look.contains(.open), b.hasKeys { diamonds(b, r) }
         if look.contains(.off) {
             c.setFillColor(Theme.canvas.withAlphaComponent(0.62).cgColor)
             c.fill(r)
@@ -99,8 +99,11 @@ struct ClipPainter {
         return CGRect(x: r.minX + head, y: r.minY, width: max(0, r.width - head - tail), height: r.height)
     }
 
-    /// Where the name begins: at the clip's edge, or at the view's when the clip begins further left.
+    /// Where the symbol before the name begins: at the clip's edge, or at the view's when the clip begins further left.
     private static func nameStart(_ r: CGRect, _ view: CGRect) -> CGFloat { max(r.minX, min(view.minX, r.maxX - 60)) + 6 }
+
+    /// Where a clip's name is, for a field that takes its place.
+    static func nameLeft(_ r: CGRect, view: CGRect) -> CGFloat { nameStart(r, view) + (r.width > 60 ? 15 : 0) }
 
     struct Sign { let badge: Block.Badge; let x: CGFloat; let width: CGFloat }
     /// The small signs at the right end of a clip's name, as many as leave the name enough room. `r` is its `bar`.
@@ -231,20 +234,27 @@ struct ClipPainter {
         }
     }
 
+    /// Which second of its source a clip shows at a time, also when an expression says it.
+    private func source(_ k: Clip) -> (Double) -> Double {
+        guard k.props["timeRemap"]?.expression != nil, let p = scene.project else { return k.sourceTime }
+        let e = Evaluator(project: p, comp: scene.comp)
+        return { e.sourceTime(k, at: $0) }
+    }
+
     private func film(_ b: Block, _ r: CGRect, grid: CGFloat) {
         guard let m = b.item, let p = scene.project, m.width > 0, m.height > 0, r.height > 8 else { return }
         let k = b.clip
         let w = max(12, Ink.snap(r.height * CGFloat((Double(m.width) / Double(m.height)).clamped(0.5, 2.4))))
         let from = max(r.minX, dirty.minX), to = min(r.maxX, dirty.maxX)
         guard to > from else { return }
-        let spacing = Double(w) / per * k.speed, still = k.kind == .image
+        let spacing = Double(w) / per * k.speed, still = k.kind == .image, source = source(k)
         // Seconds of the clip at the grid's start: not 0 while its start is being trimmed.
         let zero = Double(grid - r.minX) / per
         var n = ((from - grid) / w).rounded(.down)
         while grid + n * w < to {
             let x = grid + n * w
             let t = (zero + (Double(n) + 0.5) * Double(w) / per).clamped(0, k.duration)
-            if let i = strips.picture(m, p.id, at: still ? 0 : k.sourceTime(at: t), spacing: spacing, height: r.height) {
+            if let i = strips.picture(m, p.id, at: still ? 0 : source(t), spacing: spacing, height: r.height) {
                 c.draw(i, in: CGRect(x: Ink.snap(x), y: r.minY, width: w, height: r.height))
                 c.setFillColor(ClipPainter.shade.cgColor)
                 c.fill(CGRect(x: Ink.snap(x), y: r.minY, width: 1 / Ink.scale, height: r.height))
@@ -265,7 +275,7 @@ struct ClipPainter {
         let l = Ink.line(String(s.prefix(200)), f, b.tint.ink.withAlphaComponent(0.92))
         let x = max(r.minX, min(view.minX, r.maxX - 40)) + 7
         // Centered between the name and the keyframes at the bottom.
-        let y = r.midY + f.capHeight / 2 - (b.keys.isEmpty ? 0.5 : 2)
+        let y = r.midY + f.capHeight / 2 - (b.hasKeys ? 2 : 0.5)
         Ink.draw(l, at: CGPoint(x: x, y: Ink.snap(y)), width: r.maxX - x - 3, ground: b.tint.body, in: c)
     }
 
@@ -281,7 +291,7 @@ struct ClipPainter {
         let color = (id == "line" || id == "arrow" || fill.a < 0.05 ? line : fill).ns.withAlphaComponent(1)
         let s = Ink.symbol(ClipPainter.figures[id] ?? "square.fill", (r.height * 0.5).clamped(9, 24), color)
         let x = max(r.minX, min(view.minX, r.maxX - 24)) + 7 + (s?.size.width ?? 12) / 2
-        Ink.draw(s, around: CGPoint(x: x, y: r.midY - (b.keys.isEmpty ? 0 : 1)), in: c)
+        Ink.draw(s, around: CGPoint(x: x, y: r.midY - (b.hasKeys ? 1 : 0)), in: c)
     }
 
     /// A nested composition: the clips inside, as lines.
@@ -398,7 +408,7 @@ struct ClipPainter {
             c.fill(CGRect(x: from, y: r.maxY - 3, width: to - from, height: 1))
             return
         }
-        let volume = k.props["volume"], remapped = !(k.props["timeRemap"]?.keys.isEmpty ?? true)
+        let volume = k.props["volume"], remapped = k.props["timeRemap"]?.isAnimated ?? false, source = source(k)
         let plain = (volume?.keys.isEmpty ?? true) && k.props["fadeIn"] == nil && k.props["fadeOut"] == nil
         let still = gain(k, volume, k.duration / 2)
         let high = r.height - 3, base = r.maxY
@@ -407,15 +417,23 @@ struct ClipPainter {
         body.move(to: CGPoint(x: from, y: base))
         let count = w.peaks.count
         w.peaks.withUnsafeBufferPointer { top in w.levels.withUnsafeBufferPointer { mean in
-            var x = from
+            var x = from, next = remapped ? source(Double(from - r.minX) / per) : 0
             while x < to {
                 let t = Double(x - r.minX) / per, u = t + 1 / per
                 let s0: Double, s1: Double
-                if remapped { s0 = k.sourceTime(at: t); s1 = k.sourceTime(at: u) } else if k.reversed { s0 = k.sourceIn + (k.duration - u) * k.speed; s1 = s0 + k.speed / per } else { s0 = k.sourceIn + t * k.speed; s1 = s0 + k.speed / per }
-                let a = Int(min(s0, s1) * Waveform.rate).clamped(0, count - 1), n = max(1, min(count - a, Int((abs(s1 - s0) * Waveform.rate).rounded(.up))))
+                if remapped { s0 = next; s1 = source(u); next = s1 } else if k.reversed { s0 = k.sourceIn + (k.duration - u) * k.speed; s1 = s0 + k.speed / per } else { s0 = k.sourceIn + t * k.speed; s1 = s0 + k.speed / per }
+                let span = abs(s1 - s0) * Waveform.rate
                 var hi: Float = 0, avg: Float = 0
-                if let q = top.baseAddress { vDSP_maxv(q + a, 1, &hi, vDSP_Length(n)) }
-                if let q = mean.baseAddress, a + n <= mean.count { vDSP_meanv(q + a, 1, &avg, vDSP_Length(n)) }
+                if span < 1 {
+                    // Closer than the values are apart: a line from one to the next instead of steps.
+                    let at = max(0, (s0 + s1) / 2 * Waveform.rate - 0.5), a = min(Int(at), count - 1), n = min(a + 1, count - 1), f = Float(min(1, at - Double(a)))
+                    hi = top[a] + (top[n] - top[a]) * f
+                    if n < mean.count { avg = mean[a] + (mean[n] - mean[a]) * f }
+                } else {
+                    let a = Int(min(s0, s1) * Waveform.rate).clamped(0, count - 1), n = max(1, min(count - a, Int(span.rounded(.up))))
+                    if let q = top.baseAddress { vDSP_maxv(q + a, 1, &hi, vDSP_Length(n)) }
+                    if let q = mean.baseAddress, a + n <= mean.count { vDSP_meanv(q + a, 1, &avg, vDSP_Length(n)) }
+                }
                 let g = plain ? still : gain(k, volume, t), h = Double(hi) * g
                 peaks.addLine(to: CGPoint(x: x, y: base - max(0.5, ClipPainter.loudness(h) * high)))
                 body.addLine(to: CGPoint(x: x, y: base - max(0.5, ClipPainter.loudness(Double(avg) * g) * high)))

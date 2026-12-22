@@ -97,7 +97,11 @@ struct TopTitle: View {
     var body: some View {
         if let p = model.project {
             HStack(spacing: 0) {
-                Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "")
+                if let why = model.saveProblem {
+                    LinkButton("Not saved", symbol: "exclamationmark.triangle.fill", size: 11, warns: true) { model.whenSaved {} }.padding(.trailing, 2).help("\(why.typeset) Click to try again.")
+                } else {
+                    Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "")
+                }
                 ProjectName(model: model, name: p.name)
                 ForEach(Array(model.trail.enumerated()), id: \.offset) { i, id in
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.text3.ui).padding(.horizontal, 4)
@@ -163,7 +167,7 @@ private struct Crumb: View {
     @State private var over = false
     var body: some View {
         Button(action: action) { Text(name).font(Theme.font(13, here ? 640 : 560).ui).foregroundStyle((here || over ? Theme.text : Theme.text2).ui).truncationMode(.middle).frame(maxWidth: 150).fixedSize(horizontal: name.count < 18, vertical: false).frame(height: 24).contentShape(Rectangle()) }
-            .buttonStyle(.plain).onHover { over = $0 }.disabled(here)
+            .buttonStyle(.plain).onHover { over = $0 }.allowsHitTesting(!here).help("Back to “\(name)”")
     }
 }
 
@@ -192,7 +196,7 @@ struct TopRight: View {
                 AgentPill(model: model).rests(dim && !(panels.over == .tour && model.tour.stop.area == "agents"))
                 IconButton("sidebar.right", "Inspector (⌥⌘2)", on: panels.showInspector) { panels.showInspector.toggle() }.rests(dim)
                 ExportButton(model: model).rests(dim)
-            } else if model.exports.running != nil { ExportButton(model: model).rests(dim) }
+            } else if !model.exports.running.isEmpty { ExportButton(model: model).rests(dim) }
         }
         .padding(.horizontal, 4)
     }
@@ -225,7 +229,7 @@ private struct ExportButton: View {
     var body: some View {
         let q = model.exports
         ZStack {
-            if let j = q.running {
+            if let j = q.running.first {
                 Button { model.panels.toggle(.exports) } label: {
                     HStack(spacing: 7) {
                         Ring(value: j.progress, size: 13)
@@ -297,7 +301,7 @@ private struct HistoryRow: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Circle().fill((state == .here ? Theme.accent : (over ? Theme.edgeHover : Theme.edge)).ui).frame(width: 6, height: 6)
-                Text(name).font(Theme.font(12, state == .here ? 620 : 500).ui).foregroundStyle((state == .here ? Theme.text : (state == .ahead ? Theme.text3 : (over ? Theme.text : Theme.text2))).ui)
+                Text(name.gist.typeset).font(Theme.font(12, state == .here ? 620 : 500).ui).foregroundStyle((state == .here ? Theme.text : (state == .ahead ? Theme.text3 : (over ? Theme.text : Theme.text2))).ui)
                 Spacer(minLength: 6)
                 if let who { Text(who).font(Theme.font(10.5, 540).ui).foregroundStyle(Theme.accent.faded(state == .ahead ? 0.5 : 1).ui) }
             }
@@ -305,7 +309,7 @@ private struct HistoryRow: View {
             .background(RoundedRectangle(cornerRadius: 6).fill((state == .here ? Theme.wash : (over ? Theme.hover.faded(0.7) : .clear)).ui))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.help(who.map { "\(name), by \($0)" } ?? name)
+        .buttonStyle(.plain).onHover { over = $0 }.help(who.map { "\(name.typeset)\nBy \($0)" } ?? name.typeset)
     }
 }
 
