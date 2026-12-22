@@ -287,7 +287,7 @@ enum DistortEffects {
             EffectPreset("Fringe Only", ["amount": 0, "fringe": 70]),
         ],
         margin: { abs($0["amount"]) * 2 },
-        showcase: ["amount": 100, "corners": 80, "fringe": 100],
+        showcase: ["amount": 75, "corners": 20, "fringe": 100, "fill": false],
         shader: bends + """
         // How far from the middle (1 is the corner) the lens fetches what it shows at r.
         static float through(float r, float2 k) { float r2 = r * r; return r * (1.0 + k.x * r2 + k.y * r2 * r2); }
