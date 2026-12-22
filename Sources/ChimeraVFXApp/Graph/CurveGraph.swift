@@ -141,7 +141,7 @@ final class CurveGraph: NSView {
             let t = state.cache.track(r, k), path = speed && t.path, names = CurveColor.names(t.dims), locked = model.isLocked(k)
             let strands = (path ? [Array(0..<t.dims)] : t.strands).filter { s in !s.allSatisfy { hidden.contains(CurveID(prop: r, dim: $0)) } }
             guard !strands.isEmpty else { continue }
-            if follows || fits[r] == nil { goals[r] = normal ? t.fitted(strands.flatMap { $0 }, speed: speed) : GraphScale() }
+            if follows || fits[r] == nil { goals[r] = normal ? t.fitted(strands.flatMap { $0 }, speed: speed, expressed: t.prop.expression == nil ? [] : expressed[r] ?? []) : GraphScale() }
             if fits[r] == nil { fits[r] = goals[r] }
             for s in strands {
                 list.append(Line(id: CurveID(prop: r, dim: s[0]), dims: s, track: t, start: k.start, duration: k.duration, color: path ? CurveColor.path : CurveColor.of(r, dims: t.dims, strand: s),
@@ -167,8 +167,8 @@ final class CurveGraph: NSView {
         space.perSecond = model.timeline.perSecond
         space.top = CurveGraph.ruler
         space.bottom = bounds.height
-        aim()
         sampleExpressions()
+        aim()
         // What was under the pointer may have moved away from it.
         if let p = pointer { look(p) }
         redraw()
@@ -340,10 +340,8 @@ final class CurveGraph: NSView {
                     guard let self else { return }
                     self.working = false
                     self.expressed = out
-                    self.aim()
-                    self.redraw()
-                    // Something may have changed in the meantime.
-                    self.sampleExpressions()
+                    // (It asks again when something has changed in the meantime.)
+                    self.refresh()
                 }
             }
         }
