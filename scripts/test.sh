@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # test.sh — builds the tests once, then runs the suites side by side: project model, rendering (with a check of every effect's
-# settings, presets and shader), agent commands.
+# settings, presets and shader), agent commands, handles on the picture.
 #
 #   scripts/test.sh                 everything
 #   scripts/test.sh VFXCoreTests    one part (a target, a suite or a test)
@@ -14,7 +14,7 @@ FLAGS=()
 [ -n "${SCRATCH:-}" ] && FLAGS+=(--scratch-path "$SCRATCH")
 [ -n "${JOBS:-}" ] && FLAGS+=(-j "$JOBS")
 PARTS=("$@")
-[ ${#PARTS[@]} -eq 0 ] && PARTS=(VFXCoreTests VFXRenderTests VFXAgentTests)
+[ ${#PARTS[@]} -eq 0 ] && PARTS=(VFXCoreTests VFXRenderTests VFXAgentTests ChimeraVFXAppTests)
 
 swift build ${FLAGS[@]+"${FLAGS[@]}"} --build-tests 2>&1 | grep -E "error:|Build complete" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "The build failed."; exit 1; }
