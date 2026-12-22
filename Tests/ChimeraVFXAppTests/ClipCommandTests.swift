@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import VFXAgent
+@testable import VFXAgent
 import VFXCore
 import VFXRender
 @testable import ChimeraVFXApp
@@ -155,6 +155,44 @@ struct ClipCommandTests {
         o.editClip("n2", "Test") { $0.props["timeRemap"] = Prop(0, expression: "time * 2") }
         o.select("n2")
         #expect(o.unnestable.isEmpty)
+    }
+
+    /// The format was changed while they were nested. Taken out they are laid out for the new one: a title would stand beside the frame.
+    @Test func unnestingInAnotherFormat() throws {
+        func make(_ w: Int, _ h: Int, twice: Bool = false, _ fit: FitMode = .fit) throws -> AppModel {
+            try ModelBench.open { p in
+                var inner = Comp(id: "inner", name: "Inner", width: 1920, height: 1080, fps: 30)
+                p.media.append(MediaItem(id: "film", name: "Film", kind: .video, path: "/nowhere/film.mp4", duration: 10, width: 1920, height: 1080, fps: 30))
+                inner.clips = [.plain("back", 0, 4, .video) { $0.media = "film" }, .plain("title", 0, 4, .text, lane: 1) { $0.props = ["text": Prop(.text("Hello there")), "size": 120, "position": Prop(.point(Vec2(-500, -300)))] },
+                               .plain("star", 0, 4, .shape, lane: 2) { $0.props = ["size": Prop(.point(Vec2(300, 300))), "position": Prop(.point(Vec2(500, 250)))] }]
+                p.comps.append(inner)
+                p.edit(p.main) { $0.width = w; $0.height = h; $0.clips = [.plain("n", 0, 4, .comp) { $0.comp = "inner"; $0.fit = fit }] + (twice ? [.plain("n2", 4, 8, .comp) { $0.comp = "inner" }] : []) }
+            }
+        }
+        func box(_ id: ID, _ c: ID, _ p: Project) throws -> [Double] {
+            let c = try #require(p.comp(c)), k = try #require(c.clip(id)), b = try #require(Sizing.box(k, p, c, at: 2))
+            return [b.min.x / c.size.x, b.min.y / c.size.y, b.max.x / c.size.x, b.max.y / c.size.y]
+        }
+        // In the same shape of another size it is the same picture.
+        for (w, h) in [(1920, 1080), (1280, 720), (3840, 2160)] {
+            let m = try make(w, h), was = try #require(m.project)
+            m.select("n"); m.unnest()
+            for id in ["back", "title", "star"] { let a = try box(id, "inner", was), b = try box(id, "main", m.project!); #expect(zip(a, b).allSatisfy { abs($0 - $1) < 0.004 }, "\(id) in \(w)×\(h): \(a) and \(b)") }
+        }
+        // In another shape everything is in the frame. Where it still plays it is as it was.
+        for twice in [false, true] {
+            let m = try make(1080, 1920, twice: twice), was = try #require(m.project)
+            m.select("n"); m.unnest()
+            for k in m.comp.clips where [.text, .shape].contains(k.kind) { let b = try box(k.id, "main", m.project!); #expect(b[0] > -0.5 && b[1] > -0.5 && b[2] < 0.5 && b[3] < 0.5, "\(k.id): \(b)") }
+            #expect(m.comp.clips.count == (twice ? 4 : 3) && m.project!.comp("inner") == (twice ? was.comp("inner") : nil))
+            #expect(try remarks(m) == [])
+        }
+        // What it plays has bars where it had them itself, and fills the frame where it did.
+        for fit in [FitMode.fit, .fill] {
+            let m = try make(1080, 1920, fit)
+            m.select("n"); m.unnest()
+            #expect(m.comp.clip("back")?.fit == fit)
+        }
     }
 
     /// At 23.976 frames a second two seconds aren't a number of frames.

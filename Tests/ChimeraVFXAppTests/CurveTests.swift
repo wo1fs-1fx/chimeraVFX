@@ -60,6 +60,25 @@ import VFXCore
     }
     private static let hill = [Keyframe(0, 0), Keyframe(2, 100), Keyframe(5, 20)]
 
+    /// Another setting goes far up by an expression: that doesn't press this curve flat. With "Normalize" each of them fills the height.
+    @Test func expressionsHaveTheirOwnHeight() async throws {
+        let d = try Desk(Self.hill), r = PropRef("c", "rotation")
+        defer { d.close() }
+        // (Out of sight the scale doesn't glide.)
+        d.graph.isHidden = true
+        func high(_ p: PropRef) throws -> Double { let l = try #require(d.graph.lines.first { $0.ref == p }); return abs(l.up(100) - l.up(0)) / (d.graph.space.hi - d.graph.space.lo) }
+        let before = try high(d.ref)
+        d.m.setExpression(r, "time * 1000")
+        d.graph.refresh()
+        // It is worked out on the side.
+        for _ in 0..<300 where try high(r) > 0.03 { try await Task.sleep(for: .milliseconds(10)) }
+        let turning = try high(r), beside = try high(d.ref)
+        #expect(turning < 0.03 && beside > before * 0.9)
+        d.m.setExpression(r, "")
+        d.graph.refresh()
+        #expect(abs(try high(d.ref) - before) < 0.01)
+    }
+
     /// A move that takes ten minutes, seen from close by: only what shows is drawn, and that is the curve. (With all of it, each picture took ten
     /// seconds while its value lay behind its speed.)
     @Test func onlyWhatShowsIsDrawn() throws {

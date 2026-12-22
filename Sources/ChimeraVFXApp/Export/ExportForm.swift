@@ -113,6 +113,8 @@ final class ExportForm {
         var end: Double?
         /// The clip it is about.
         var clip: Place?
+        /// It is about a nested clip that is open: there is more around it.
+        var inside = false
         struct Place: Hashable { let comp: ID, id: ID, time: Double }
     }
     /// The file that is already there under this name.
@@ -233,6 +235,8 @@ final class ExportForm {
             let then = !s.format.hasPicture || gone.allSatisfy { $0.kind == .audio } ? "won’t be heard" : "will show as stripes"
             hints.insert(Hint(text: "\(who) can’t be found and \(then). Find \(one ? "it" : "them") in the library first.", warns: true), at: 0)
         }
+        // Whoever went in to put something right may take this for the whole video.
+        if comp.id != project.main { hints.insert(Hint(text: "This is only the nested clip “\(comp.name)”.", inside: true), at: 0) }
         check()
     }
 

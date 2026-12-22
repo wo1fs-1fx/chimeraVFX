@@ -59,6 +59,19 @@ public enum Reframe {
         }
     }
 
+    /// Takes a nested clip apart. What was laid out in there for a frame of another size is laid out for this one first, as if it had been here when
+    /// the format was changed: its titles would stand beside the frame.
+    public static func unnest(_ id: ID, in comp: ID, _ p: inout Project) -> Timeline.Apart? {
+        guard let c = p.comp(comp), let k = c.clip(id), Timeline.isPlain(k), let inner = p.comp(k.comp), isOther(inner, c) else { return Timeline.unnest(id, in: comp, &p) }
+        let cut = fit(inner.id, c.width, c.height, in: &p).cut
+        // Where it had bars itself, the pictures in it have them.
+        if k.fit != .fill { p.edit(inner.id) { n in for i in n.clips.indices where cut.contains(n.clips[i].id) { n.clips[i].fit = inner.clip(n.clips[i].id)?.fit ?? .fit } } }
+        // (Where else it plays it stays as it was.)
+        defer { p.edit(inner.id) { $0 = inner } }
+        return Timeline.unnest(id, in: comp, &p)
+    }
+    static func isOther(_ a: Comp, _ b: Comp) -> Bool { a.width != b.width || a.height != b.height }
+
     static func change(_ id: ID, _ width: Int, _ height: Int, in p: inout Project) {
         guard let old = p.comp(id), old.width != width || old.height != height, case let before = p else { return }
         var c = old, done: Set<ID> = []

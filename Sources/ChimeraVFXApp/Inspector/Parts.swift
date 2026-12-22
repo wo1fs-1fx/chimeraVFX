@@ -80,7 +80,9 @@ struct TextBox: NSViewRepresentable {
         private static func lay(_ s: String, _ f: NSFont, _ c: NSColor, _ width: CGFloat) {
             page.size.width = width
             // (Not all of a text as long as a book: this is done for every picture.)
-            storage.setAttributedString(NSAttributedString(string: String(s.prefix(6000)), attributes: [.font: f, .foregroundColor: c]))
+            let words = NSMutableAttributedString(string: String(s.prefix(6000)), attributes: [.font: f, .foregroundColor: c])
+            Theme.spaced(words, f)
+            storage.setAttributedString(words)
             layout.ensureLayout(for: page)
         }
         static func height(_ s: String, _ f: NSFont, _ width: CGFloat) -> CGFloat {
@@ -214,6 +216,18 @@ struct TextBox: NSViewRepresentable {
             string = text; prompt = hint
             keeper = k; delegate = k
         }
+
+        /// The words are as far apart as in what is only drawn. (Not while an input method puts a letter together.)
+        private func space() {
+            guard let s = textStorage, let f = font, s.length < 6000, !hasMarkedText() else { return }
+            s.beginEditing()
+            s.removeAttribute(.kern, range: NSRange(location: 0, length: s.length))
+            Theme.spaced(s, f)
+            s.endEditing()
+            typingAttributes[.kern] = nil
+        }
+        override func didChangeText() { super.didChangeText(); space() }
+        override var string: String { didSet { space() } }
 
         override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
         override func becomeFirstResponder() -> Bool {

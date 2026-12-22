@@ -60,7 +60,7 @@ struct TransportBar: View {
         return GlyphMenu(symbol: "ellipsis", name: "More") {
             var list: [NSMenuItem] = []
             if !r.cuts { list += [ActionItem("To the Start") { p.seek(0) }, ActionItem("Previous Cut") { p.jump(-1) }, ActionItem("Next Cut") { p.jump(1) }, .separator()] }
-            list += [.sectionHeader(title: "While playing")] + QualityMenu.choices(p)
+            list += [.sectionHeader(title: "While Playing")] + QualityMenu.choices(p)
             if !r.extras { list += [.separator(), ActionItem("Snapping on the Picture", on: { v.snapping }) { v.snapping.toggle() }, .separator()] + m.pictureItems() }
             return list
         }

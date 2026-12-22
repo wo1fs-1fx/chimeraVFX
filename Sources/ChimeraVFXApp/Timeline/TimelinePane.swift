@@ -65,6 +65,7 @@ final class TimelinePane: NSView {
             Watcher({ _ = t.guide }, then: { [weak self] in self?.guide = t.guide }),
             Watcher({ _ = m.glowing }, then: { [weak self] in if let self { self.lanes.glow.follow(m.glowing, self.lanes) } }),
             Watcher({ _ = m.files.changes }, then: { [weak self] in self?.lanes.strips.askAgain() }),
+            Watcher({ _ = m.files.missing }, then: { [weak self] in self?.scene.gone = m.files.missing; self?.lanes.needsDisplay = true }),
             Watcher({ _ = t.tool }, then: { [weak self] in self?.lanes.toolChanged() }),
             // What the empty timeline says to do next.
             Watcher({ _ = m.gist }, then: { [weak self] in if let self, m.comp.clips.isEmpty { self.lanes.needsDisplay = true } }),
