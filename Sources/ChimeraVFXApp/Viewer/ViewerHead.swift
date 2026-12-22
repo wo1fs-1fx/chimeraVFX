@@ -138,13 +138,16 @@ private struct ProblemList: View {
                     .padding(.horizontal, 8).padding(.vertical, 5).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 6).fill((over == p.id && p.clip != nil ? Theme.hover : .clear).ui)).contentShape(Rectangle())
                     .onHover { over = $0 ? p.id : nil }
-                    .onTapGesture { if let id = p.clip { model.select(id); Flyout.shared.close() } }
+                    .onTapGesture { choose(p) }
                     .help(p.clip == nil ? "" : "Select this clip")
+                    .accessibilityElement(children: .combine).accessibilityAddTraits(p.clip == nil ? [] : .isButton).accessibilityAction { choose(p) }
                 }
             }
             .padding(6)
         }
     }
+
+    private func choose(_ p: Problem) { if let id = p.clip { model.select(id); Flyout.shared.close() } }
 }
 
 // MARK: Before and after
@@ -171,7 +174,9 @@ private struct BeforeButton: View {
         .onDisappear { if down { hold(nil) } }
         .opacity(id == nil ? 0.35 : 1)
         .help(id == nil ? "Hold to see the selected clip without its effects (it has none)" : "Hold to see the selected clip without its effects")
-        .accessibilityLabel("Before")
+        // Where nothing can be held, it stays until the next press.
+        .accessibilityElement().accessibilityLabel("Before: without the effects of the selected clip").accessibilityAddTraits(down ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { down = !down && id != nil; hold(down ? id : nil) }
     }
 
     private func hold(_ id: ID?) { model.viewer.bypass = id; model.player.refresh() }

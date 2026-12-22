@@ -5,6 +5,8 @@ import SwiftUI
 struct MenuPad: NSViewRepresentable {
     let name: String
     var help: String?
+    /// What is chosen now, for VoiceOver: it reads this instead of the label.
+    var value: String?
     @Binding var over: Bool
     let items: @MainActor () -> [NSMenuItem]
 
@@ -15,6 +17,8 @@ struct MenuPad: NSViewRepresentable {
         v.isOn = context.environment.isEnabled
         v.toolTip = help ?? name
         v.setAccessibilityLabel(name)
+        v.setAccessibilityValue(value)
+        v.setAccessibilityEnabled(v.isOn)
     }
 
     final class Pad: NSView {
@@ -58,7 +62,7 @@ struct GlyphMenu: View {
     @State private var over = false
 
     var body: some View {
-        Image(systemName: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle((on ? Theme.accent : (over ? Theme.text : Theme.text2)).ui)
+        Image(systemName: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle((on ? Theme.accent : (over ? Theme.text : Theme.text2)).ui).accessibilityHidden(true)
             .frame(width: 24, height: 24).background(RoundedRectangle(cornerRadius: 6).fill((on ? Theme.wash : (over ? Theme.hover.faded(0.7) : .clear)).ui))
             .overlay(MenuPad(name: name, over: $over, items: items))
     }

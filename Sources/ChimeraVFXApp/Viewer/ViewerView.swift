@@ -34,6 +34,9 @@ final class ViewerView: NSView, KeyTaker {
     var guides: [StageGuide] = []
     var dragCursor: NSCursor?
 
+    /// The clips as VoiceOver finds them.
+    var parts: [StagePart] = []
+
     private(set) lazy var box = BoxHandles(self)
     private(set) lazy var paths = PathHandles(self)
     private(set) lazy var masks = MaskHandles(self)
