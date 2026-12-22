@@ -163,6 +163,8 @@ final class PanelState {
         var isModal: Bool { self == .palette || self == .shortcuts || self == .tour }
     }
     var over: Over?
+    /// The history opens at the earlier versions.
+    var toVersions = false
     var showAgents: Bool { get { over == .agents } set { if newValue { over = .agents } else if over == .agents { over = nil } } }
     func toggle(_ o: Over) { over = over == o ? nil : o }
     /// Something to answer before anything else goes on.
@@ -180,7 +182,7 @@ struct Question {
     var cancel = "Cancel"
     var danger = false
     /// A third way out besides Cancel, on the left.
-    struct Other { let button: String; let action: @MainActor () -> Void }
+    struct Other { let button: String; var danger = true; let action: @MainActor () -> Void }
     var other: Other?
     let action: @MainActor () -> Void
 }

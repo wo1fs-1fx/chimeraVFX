@@ -96,8 +96,7 @@ extension Op {
             let list = all.filter { q == nil || Easing.key($0.name).contains(q ?? "") || Easing.key($0.id).contains(q ?? "") }
             guard !list.isEmpty else { return CommandResult(all.isEmpty ? "There are no projects yet. Make one with create_project." : "No project has “\(q ?? "")” in its name. \(try call.engine.listing())", data: ["projects": []]) }
             let lines = list.prefix(40).map { p in "\(p.id)\(Easing.key(p.id) == Easing.key(p.name) ? "" : " “\(p.name)”") \(p.width)×\(p.height) \(Show.time(p.duration)), \(Read.count(p.clips, "clip")), changed \(Show.ago(p.modified))\(p.id == open ? ", open in the app" : "")" }
-            var bad: [String] = []
-            if let f = call.engine.host as? FileHost { bad = f.store.problems().map(\.message) }
+            let bad = call.engine.host.store.problems().map { Unreadable(name: $0.isNewer ? $0.name : "\($0.id).json", isNewer: $0.isNewer, why: $0.why).description }
             return CommandResult("\(Read.count(list.count, "project")):\n" + lines.joined(separator: "\n") + (list.count > 40 ? "\n… and \(list.count - 40) more; narrow it down with “query”" : ""),
                                  data: ["projects": .array(list.prefix(40).map { ["id": .string($0.id), "name": .string($0.name)] })], warnings: bad)
         },
@@ -121,7 +120,7 @@ extension Op {
                 return CommandResult("“\(e.name)” (project \(e.id)) was there already and is still empty, so it is used: \(size.w)×\(size.h).", project: e.id, data: ["project": .string(e.id)])
             }
             if !same.isEmpty { call.warn("There already is a project called “\(name)” (\(same.map(\.id).joined(separator: ", "))). This is a second one; use its id.") }
-            let store = (call.engine.host as? FileHost)?.store ?? ProjectStore()
+            let store = call.engine.host.store
             for _ in 0..<50 {
                 p.id = store.freeID(name)
                 var n = 2
@@ -193,7 +192,7 @@ extension Op {
         Op("duplicate_project", .projects, .changes, "Copies a project, to try something without touching the original", [Arg("name", .text, "Name of the copy", aliases: ["title", "new_name"])], aliases: ["copy_project"], order: ["name"], example: ["name": "Trip, short version"]) { call in
             if call.draft != nil { throw CommandError("duplicate_project can't be part of a batch. Send it on its own.") }
             var p = try call.project()
-            let from = p.id, name = try call.text("name") ?? p.name + " copy", store = (call.engine.host as? FileHost)?.store ?? ProjectStore()
+            let from = p.id, name = try call.text("name") ?? p.name + " copy", store = call.engine.host.store
             p.name = name
             p.created = Date()
             p.modified = p.created
@@ -203,10 +202,9 @@ extension Op {
             try store.copyFiles(from: from, to: p.id)
             return CommandResult("Copied to “\(p.name)” (project \(p.id)).", project: p.id, data: ["project": .string(p.id)])
         },
-        Op("delete_project", .projects, .changes, "Moves a project to the trash folder of chimeraVFX. Media files stay where they are", aliases: ["remove_project"]) { call in
-            let id = try call.projectID(), name = try call.project().name
-            try call.engine.host.remove(id)
-            return CommandResult("Moved “\(name)” to \(ProjectStore().trash.path). To get it back, move its files up into the Projects folder.", project: id)
+        Op("delete_project", .projects, .changes, "Moves a project to the Trash. Media files stay where they are", aliases: ["remove_project"]) { call in
+            let r = try call.engine.host.remove(try call.projectID(), who: call.who)
+            return CommandResult("Moved “\(r.name)” to \(r.place). To get it back, move its files (\(r.id).json and what else begins with \(r.id).) to \(call.engine.host.store.folder.path).", project: r.id)
         },
         Op("save", .projects, .reads, "Not needed: every change is saved at once and can be undone", aliases: ["save_project", "save_changes", "commit"], example: ["project": "trip"]) { call in
             let p = try call.project()
@@ -214,6 +212,9 @@ extension Op {
         },
         Op("undo", .projects, .changes, "Takes back the last change (or several)", [Arg("steps", .integer, "How many; 1 without it", aliases: ["count", "times", "n"])], order: ["steps"]) { try undo($0, redo: false) },
         Op("redo", .projects, .changes, "Brings back what was undone", [Arg("steps", .integer, "How many; 1 without it", aliases: ["count", "times", "n"])], order: ["steps"]) { try undo($0, redo: true) },
+        Op("versions", .projects, .changes, "How the project was earlier, further back than undo reaches, and going back there", [
+            Arg("restore", .integer, "The number of the version to go back to; undo takes that back. Without it they are listed", aliases: ["number", "version", "to", "go_back_to"]),
+        ], aliases: ["history", "list_versions", "restore_version", "backups"], order: ["restore"], example: ["project": "trip"]) { try versions($0) },
         Op("show", .projects, .reads, "Brings a project, a moment or clips to the screen in the app, for the person watching", [
             Arg("time", .time, "Moves the playhead there", aliases: ["at", "playhead"]), Arg("clip", .clips, "Selects these clips", aliases: ["clips", "select", "selection", "ids"]), Arg("comp", .text, "Opens this composition", aliases: ["composition"]),
         ], aliases: ["open", "open_project", "select", "seek", "goto"], example: ["project": "trip", "time": 3.5]) { call in
@@ -251,9 +252,36 @@ extension Op {
     private static func undo(_ call: Call, redo: Bool) throws -> CommandResult {
         let id = try call.projectID(), n = try call.integer("steps", 1...30) ?? 1
         var said: [String] = []
-        for _ in 0..<n { guard let what = try call.engine.host.undo(id, redo: redo, who: call.who) else { break }; said.append(what) }
+        do { while said.count < n, let what = try call.engine.host.undo(id, redo: redo, who: call.who) { said.append(what.isEmpty ? "a change" : what) } } catch {
+            if said.isEmpty { throw error }
+            call.warn("\(error)")
+        }
         if said.isEmpty { return CommandResult(ok: false, redo ? "There is nothing to bring back." : "There is nothing to undo.") }
         let c = try call.project().mainComp
         return CommandResult("\(redo ? "Brought back" : "Undid"): \(said.prefix(8).joined(separator: "; "))\(said.count > 8 ? " and \(said.count - 8) more" : "").\(said.count < n ? " There was no more." : "") The timeline has \(Read.count(c.clips.count, "clip")) and is \(Show.time(c.duration)) long.")
+    }
+
+    private static func versions(_ call: Call) throws -> CommandResult {
+        let id = try call.projectID(), store = call.engine.host.store, all = store.versions(id)
+        guard let n = try call.integer("restore", 0...1_000_000) else {
+            if all.isEmpty { return CommandResult("There are no earlier versions of this project yet. They are kept by themselves while it is changed.", project: id) }
+            let lines = all.prefix(40).map { v in "\(v.number): \(Show.ago(v.head.at)), \(Read.count(v.head.clips, "clip")), \(Show.time(v.head.duration))\(v.head.what.isEmpty ? "" : ", after “\(v.head.what)”")\(v.head.who.isEmpty ? "" : " by \(v.head.who)")" }
+            return CommandResult("Earlier versions of \(id), the newest first:\n" + lines.joined(separator: "\n") + "\nTo go back to one: {\"op\": \"versions\", \"project\": \"\(id)\", \"restore\": \(all[0].number)}. That can be undone.", project: id,
+                                 data: ["versions": .array(all.prefix(40).map { ["number": .num($0.number), "at": .string(ISO.string($0.head.at)), "clips": .num($0.head.clips), "duration": .number($0.head.duration.tidy)] })])
+        }
+        guard let v = all.first(where: { $0.number == n }) else { throw CommandError("There is no version \(n). versions without “restore” lists them.") }
+        let old = try store.version(v, of: id)
+        let c = try call.edit { p in p.goBack(to: old); return (p.mainComp, "Go back to how it was \(Show.ago(v.head.at))") }
+        return CommandResult("The project is as it was \(Show.ago(v.head.at)): \(Read.count(c.clips.count, "clip")), \(Show.time(c.duration)). undo takes this back.", project: id)
+    }
+}
+
+public extension Project {
+    /// Becomes an earlier version of itself. Its name and the list of who did what stay.
+    mutating func goBack(to old: Project) {
+        var p = old
+        p.id = id; p.name = name; p.log = log
+        p.counter = max(counter, old.counter)
+        self = p
     }
 }

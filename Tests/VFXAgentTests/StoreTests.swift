@@ -70,8 +70,7 @@ import VFXCore
         #expect(s.list().map(\.id) == ["good"])
         let bad = s.problems()
         #expect(bad.map(\.id) == ["empty", "half", "odd"])
-        #expect(bad[0].message.contains("empty"))
-        #expect(bad[1].message.contains("damaged"))
+        #expect(bad[0].why.contains("empty") && bad.allSatisfy { !$0.isNewer && $0.last == nil })
         let host = FileHost(store: s)
         #expect(throws: (any Error).self) { try host.edit("half", who: "t") { p in p.name = "X"; return ((), "x") } }
         #expect(throws: (any Error).self) { try s.save(project("half")) }
@@ -138,11 +137,16 @@ import VFXCore
         try FileManager.default.createDirectory(at: s.assets("a"), withIntermediateDirectories: true)
         try Data("x".utf8).write(to: s.assets("a").appendingPathComponent("x.txt"))
         try FileHost(store: s).edit("a", who: "t") { p in p.name = "B"; return ((), "Rename") }
-        let to = try s.remove("a")
+        let r = try s.remove("a")
         #expect(!s.exists("a"))
         #expect(s.list().isEmpty)
-        #expect(Set(try FileManager.default.contentsOfDirectory(atPath: to.path)) == ["a.json", "a.assets", "a.history"])
+        #expect(Set(try FileManager.default.contentsOfDirectory(atPath: r.place)) == ["a.json", "a.assets", "a.history"])
         #expect(throws: ProjectMissing.self) { try s.remove("a") }
+        // It comes back whole, also when there is a new one with its id by now.
+        try s.create(project("a", "New"))
+        #expect(try s.bringBack(r) == "b")
+        #expect(try s.load("b").name == "B" && s.load("a").name == "New" && s.versions("b").count == 2 && s.versions("a").isEmpty)
+        #expect(FileManager.default.fileExists(atPath: s.assets("b").appendingPathComponent("x.txt").path) && !FileManager.default.fileExists(atPath: r.place))
     }
 
     @Test func aCopyHasItsOwnFiles() throws {
@@ -210,21 +214,87 @@ import VFXCore
         #expect(try s.load("a").name == "0")
     }
 
-    @Test func changesFromElsewhereArePartOfTheHistory() throws {
+    /// What a person did can't be taken back by a command. It is a version to go back to.
+    @Test func undoStopsAtTheWorkOfPeople() throws {
         let s = store(), h = FileHost(store: s)
         try h.create(project("a", "0"), who: "t")
         try h.edit("a", who: "t") { p in p.name = "1"; return ((), "Name 1") }
         var p = try s.load("a")
         p.name = "by hand"
         try s.save(p)
-        // The last change wasn't a command's: it says so instead of throwing it away.
         #expect(throws: (any Error).self) { try h.undo("a", redo: false, who: "t") }
         #expect(try s.load("a").name == "by hand")
         try h.edit("a", who: "t") { p in p.name = "2"; return ((), "Name 2") }
         #expect(try h.undo("a", redo: false, who: "t") == "Name 2")
+        #expect(throws: (any Error).self) { try h.undo("a", redo: false, who: "t") }
         #expect(try s.load("a").name == "by hand")
-        #expect(try h.undo("a", redo: false, who: "t") == "Changes in the app or by hand")
-        #expect(try s.load("a").name == "1")
+        // Another line of changes: the one before it is no longer brought back with redo, but it is still there.
+        try h.edit("a", who: "t") { p in p.name = "3"; return ((), "Name 3") }
+        #expect(try h.undo("a", redo: true, who: "t") == nil)
+        #expect(try s.versions("a").map { try s.version($0, of: "a").name } == ["3", "2", "by hand", "1", "0"])
+        #expect(s.versions("a").map(\.head.what) == ["Name 3", "Name 2", "", "Name 1", ""])
+    }
+
+    /// A person works on it with the app: what is in the file is kept when it was just opened, and when it is closed.
+    @Test func savingKeepsVersions() throws {
+        let s = store()
+        func names() throws -> [String] { try s.versions("a").map { try s.version($0, of: "a").name } }
+        try s.save(project("a", "empty"))
+        #expect(s.versions("a").isEmpty)
+        var p = try s.load("a")
+        p.mainComp.clips = [Clip(id: "c1", kind: .solid, name: "x", start: 0, duration: 2)]
+        for n in ["1", "2", "3"] { p.name = n; try s.save(p, what: "Name \(n)") }
+        #expect(try names() == [], "there was nothing in it")
+        s.keep("a"); s.keep("a")
+        #expect(try names() == ["3"] && s.versions("a")[0].head.what == "Name 3" && s.versions("a")[0].head.clips == 1 && s.versions("a")[0].head.duration == 2)
+        // The next time it is opened, somebody has changed it in between.
+        try FileHost(store: ProjectStore(folder: s.folder)).edit("a", who: "t") { p in p.name = "4"; return ((), "Name 4") }
+        p = try s.load("a")
+        for n in ["5", "6"] { p.name = n; try s.save(p) }
+        #expect(try names() == ["4", "3"])
+        p.name = "never saved"
+        s.keep(p, what: "Lost")
+        #expect(try names() == ["never saved", "4", "3"] && s.load("a").name == "6")
+    }
+
+    /// Many versions over a long time: the last ones are all there, of the older ones fewer and fewer, for each who made them.
+    @Test func olderVersionsAreFewer() throws {
+        let s = store(), h = History(s.history("a")), start = Date() - 100 * 86400
+        for n in 0..<400 {
+            let p = project("a", "\(n)")
+            try h.keep(try ProjectFile.encode(p), p, who: n % 3 == 0 ? "" : "Robot", what: "\(n)", at: start + Double(n) * 21600)
+        }
+        let all = h.list(), ages = all.map { Date().timeIntervalSince($0.head.at) / 86400 }
+        #expect(all.suffix(History.steps).map(\.head.what) == (400 - History.steps..<400).map(String.init))
+        #expect(all.count < 180 && ages.contains { $0 > 60 } && all.contains { $0.head.who.isEmpty && Date().timeIntervalSince($0.head.at) > 86400 * 30 }, "\(all.count) versions")
+        #expect(zip(all, all.dropFirst()).allSatisfy { $0.number < $1.number && $0.head.at < $1.head.at })
+    }
+
+    /// Copies that the Finder or a cloud drive made have spaces and brackets in their names.
+    @Test func copiesMadeByOthersOpen() throws {
+        let s = store()
+        try s.create(project("a"))
+        for n in ["a copy", "a 2", "a (conflicted copy, Mac's)", "Ä-é"] {
+            try FileManager.default.copyItem(at: s.file("a"), to: s.file(n))
+            var p = try s.load(n)
+            p.name = n
+            try s.save(p)
+            #expect(try s.load(n).name == n)
+        }
+        #expect(s.list().count == 5)
+        for n in ["../a", ".a", "a/b", "", "a\0b", "a\nb"] { #expect(!s.exists(n)); #expect(throws: (any Error).self) { try s.save(project(n)) } }
+    }
+
+    /// Writers that were killed leave half a file behind. The next one clears it away, but not what somebody is writing at this moment.
+    @Test func leftoversAreClearedAway() throws {
+        let s = store(), fm = FileManager.default
+        try s.create(project("a"))
+        func left(_ n: String, _ age: Double) throws { let u = s.folder.appendingPathComponent(n); try Data("x".utf8).write(to: u); try fm.setAttributes([.modificationDate: Date() - age], ofItemAtPath: u.path) }
+        // (No process has this number: the largest is 99998.)
+        try left(".a.json.123456.42", 100); try left(".b.json.123456.42", 5); try left(".c.json.\(getpid()).42", 100); try left(".d.json", 100)
+        let t = ProjectStore(folder: s.folder)
+        try t.save(try t.load("a"))
+        #expect(Set(try fm.contentsOfDirectory(atPath: s.folder.path)) == ["a.json", ".locks", ".b.json.123456.42", ".c.json.\(getpid()).42", ".d.json"])
     }
 
     @Test func theHistoryStaysSmall() throws {
@@ -234,12 +304,12 @@ import VFXCore
         try h.create(p, who: "t")
         for i in 0..<40 { try h.edit("a", who: "t") { p in p.name = String(i); return ((), "Name \(i)") } }
         let folder = s.history("a"), files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
-        #expect(files.count == History.limit)
+        #expect(files.count <= History.steps + 2)
         let bytes = try files.reduce(0) { try $0 + Data(contentsOf: folder.appendingPathComponent($1)).count }, one = try Data(contentsOf: s.file("a")).count
         #expect(bytes < one * 4, "\(bytes) bytes for \(files.count) versions of \(one)")
-        for _ in 0..<(History.limit - 1) { #expect(try h.undo("a", redo: false, who: "t") != nil) }
-        #expect(try h.undo("a", redo: false, who: "t") == nil)
-        #expect(try s.load("a").name == "9")
+        var n = 0
+        while try h.undo("a", redo: false, who: "t") != nil { n += 1 }
+        #expect(try n >= History.steps - 1 && s.load("a").name == "\(39 - n)")
     }
 
     @Test func undoRepairsADamagedFile() throws {
@@ -248,8 +318,37 @@ import VFXCore
         try h.edit("a", who: "t") { p in p.name = "1"; return ((), "Name 1") }
         try Data("{\"half\": ".utf8).write(to: s.file("a"))
         #expect(throws: (any Error).self) { try s.load("a") }
+        #expect(s.problems().first?.last?.head.what == "Name 1")
         #expect(try h.undo("a", redo: false, who: "t")?.contains("damage") == true)
         #expect(try s.load("a").name == "1")
+        // The last version is damaged as well: then it is the one before. And with none at all the file stays as it is.
+        try Data().write(to: s.file("a"))
+        try Data("x".utf8).write(to: s.history("a").appendingPathComponent("\(s.versions("a")[0].number)"))
+        #expect(try s.repair("a").version.head.what == "" && s.load("a").name == "0")
+        try FileManager.default.removeItem(at: s.history("a"))
+        try Data("[1".utf8).write(to: s.file("a"))
+        #expect(throws: (any Error).self) { try s.repair("a") }
+        #expect(try Data(contentsOf: s.file("a")) == Data("[1".utf8))
+    }
+
+    /// A file that a newer version of the app wrote in the meantime: it is neither written over nor taken for a damaged one.
+    @Test func newerFilesAreLeftAlone() throws {
+        let s = store(), h = FileHost(store: s)
+        try h.create(project("a", "Old"), who: "t")
+        try h.edit("a", who: "t") { p in p.notes = "x"; return ((), "Notes") }
+        let mine = try s.load("a"), new = Data("{\"version\": \(Project.formatVersion + 1), \"name\": \"New\"}".utf8)
+        try new.write(to: s.file("a"))
+        for date in [Date(), Date() - 1000, Date() + 86400] {
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: s.file("a").path)
+            #expect(throws: Unreadable.self) { try s.save(mine) }
+            #expect(throws: (any Error).self) { try h.undo("a", redo: false, who: "t") }
+        }
+        #expect(try Data(contentsOf: s.file("a")) == new && s.problems().first?.isNewer == true)
+        // A damaged one from the future (the clock was wrong) doesn't stop anybody.
+        try Data("{".utf8).write(to: s.file("a"))
+        try FileManager.default.setAttributes([.modificationDate: Date() + 86400], ofItemAtPath: s.file("a").path)
+        try s.save(mine)
+        #expect(try s.load("a").name == "Old")
     }
 
     @Test func aChangeThatThrowsOrDoesNothingLeavesNoTrace() throws {

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import VFXAgent
 import VFXCore
 
 /// Left of the title: back to the projects, the library, undo and redo, import.
@@ -272,12 +273,14 @@ struct Ring: View {
 
 // MARK: The history
 
-/// The last steps with who made them, newest on top; what was undone lies above, dimmed. A click goes to the project as it was right after that step.
+/// The last steps with who made them, newest on top; what was undone lies above, dimmed. A click goes to the project as it was right after that
+/// step. Below them, how the project was before it was opened, and at times since then.
 struct HistoryView: View {
     let model: AppModel
+    @State private var versions: [Version] = []
 
     var body: some View {
-        let back = Array(model.done.suffix(40)), ahead = model.undone, first = model.done.count - back.count
+        let back = Array(model.done.suffix(40)), ahead = model.undone, first = model.done.count - back.count, steps = ahead.count + back.count + (first == 0 ? 1 : 0)
         VStack(alignment: .leading, spacing: 0) {
             Label10("History").padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 7)
             ScrollViewReader { scroll in
@@ -286,13 +289,48 @@ struct HistoryView: View {
                         ForEach(ahead.indices, id: \.self) { i in HistoryRow(name: ahead[i].name, who: ahead[i].who, state: .ahead) { model.travel(-(ahead.count - i)) } }
                         ForEach(back.indices.reversed(), id: \.self) { i in HistoryRow(name: back[i].name, who: back[i].who, state: i == back.count - 1 ? .here : .back) { model.travel(back.count - 1 - i) }.id(i == back.count - 1 ? "here" : "\(i)") }
                         if first == 0 { HistoryRow(name: "Opened", who: nil, state: back.isEmpty ? .here : .back) { model.travel(back.count) } }
+                        if !versions.isEmpty {
+                            Label10("Earlier Versions").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 5).id("versions")
+                            ForEach(versions) { v in VersionRow(version: v) { model.goBack(to: v) } }
+                        }
                     }
                     .padding(.horizontal, 6).padding(.bottom, 6)
                 }
-                .frame(height: min(364, CGFloat(ahead.count + back.count + (first == 0 ? 1 : 0)) * 26 + 6))
+                .frame(height: min(364, CGFloat(steps + versions.count) * 26 + (versions.isEmpty ? 6 : 36)))
                 .onAppear { if ahead.count > 6 { scroll.scrollTo("here", anchor: .center) } }
+                .onChange(of: versions) { was, _ in if was.isEmpty, model.panels.toVersions { scroll.scrollTo("versions", anchor: .top) } }
             }
         }
+        // (Again after every step: going back keeps what was there as a version, too.)
+        .task(id: model.done.count) {
+            guard let id = model.project?.id else { return }
+            versions = await Task.detached { [store = model.store] in AppModel.versions(id, store) }.value
+        }
+        .onDisappear { model.panels.toVersions = false }
+    }
+}
+
+private struct VersionRow: View {
+    let version: Version
+    let action: () -> Void
+    @State private var over = false
+
+    var body: some View {
+        let h = version.head, by = h.who.isEmpty ? "" : " by \(h.who)"
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "clock").font(.system(size: 9.5, weight: .medium)).foregroundStyle((over ? Theme.accent : Theme.text3).ui).frame(width: 10)
+                Text(Ago.moment(h.at)).font(Theme.font(12, 500).ui).foregroundStyle((over ? Theme.text : Theme.text2).ui)
+                Spacer(minLength: 6)
+                if !h.who.isEmpty { Text(h.who).font(Theme.font(10.5, 540).ui).foregroundStyle(Theme.accent.ui) }
+                Text(verbatim: "\(clipsText(h.clips))  ·  \(lengthText(h.duration))").font(Theme.font(10.5, 480).ui).monospacedDigit().foregroundStyle(Theme.text3.ui)
+            }
+            .lineLimit(1).padding(.horizontal, 7).frame(height: 25)
+            .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.7) : .clear).ui))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { over = $0 }
+        .help("Goes back to how it was then\(h.what.isEmpty ? "" : ", after “\(h.what.gist.typeset)”\(by)"). Undo brings back what is there now.")
     }
 }
 
