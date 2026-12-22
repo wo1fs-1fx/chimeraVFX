@@ -305,6 +305,12 @@ final class StartState {
         return true
     }
 
+    /// After a click on a project the keys are about it, no longer about the search.
+    func pick(_ id: ID) {
+        picked = id
+        if let f = Anchor.field("projects"), f.currentEditor() != nil { f.window?.makeFirstResponder(nil) }
+    }
+
     /// Goes to the search field, and types a letter behind what is there.
     private func find(_ letter: String?) -> Bool {
         guard let f = Anchor.field("projects"), f.window?.makeFirstResponder(f) ?? false, let t = f.currentEditor() as? NSTextView else { return false }

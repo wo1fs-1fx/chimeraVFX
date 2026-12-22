@@ -113,7 +113,7 @@ private struct ProjectCard: View {
         .onHover { over = $0 }
         .onTapGesture {
             // Two taps in a row open it; the first one shows at once.
-            if Date().timeIntervalSince(tapped) < NSEvent.doubleClickInterval, picked { state.open(project.id) } else { state.picked = project.id; tapped = Date() }
+            if Date().timeIntervalSince(tapped) < NSEvent.doubleClickInterval, picked { state.open(project.id) } else { state.pick(project.id); tapped = Date() }
         }
         .contextMenu {
             Button("Open") { state.open(project.id) }
