@@ -105,7 +105,9 @@ import VFXRender
         for seed in 0..<30 {
             var g = Chance(100 + seed)
             let (m, picked) = try animated(&g), was = all(m), k = g.roll(0.05, 2.5)
-            guard let anchor = picked.map({ (m.comp.clip($0.prop.clip)?.start ?? 0) + $0.t }).min() else { continue }
+            // The last one is dragged while the first stays, or the other way round.
+            let times = picked.map { (m.comp.clip($0.prop.clip)?.start ?? 0) + $0.t }
+            guard let anchor = seed % 2 == 0 ? times.min() : times.max() else { continue }
             m.stretchKeys(from: picked, around: anchor, by: k, gesture: "drag")
             for r in was.keys {
                 let mine = Set(picked.filter { $0.prop == r }.map { frame($0.t) }), start = m.comp.clip(r.clip)?.start ?? 0
