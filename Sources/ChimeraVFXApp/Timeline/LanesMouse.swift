@@ -229,7 +229,7 @@ extension LanesView {
             guard let b = scene.blocks[id] else { return "" }
             let k = b.clip, r = rect(b)
             if let g = badge(b, r, at: point) { return g }
-            if !b.keys.isEmpty, point.y > r.maxY - 11 {
+            if b.hasKeys, point.y > r.maxY - 11 {
                 let t = pane.sight.time(Double(point.x)) - k.start, near = 5 / pane.sight.perSecond
                 if let key = b.keys.min(by: { abs($0 - t) < abs($1 - t) }), abs(key - t) < near {
                     let names = k.animated.filter { r in k.prop(r).keys.contains { abs($0.t - key) < 1e-3 } }.map { k.title($0) }
