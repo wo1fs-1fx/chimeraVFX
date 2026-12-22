@@ -46,7 +46,7 @@ struct CurveList: View {
             HStack(spacing: 4) {
                 Text("Chosen only").font(Theme.font(10.5, 520).ui).foregroundStyle(Theme.accentBright.ui).lineLimit(1)
                 Spacer(minLength: 0)
-                Button("Show all", action: action).buttonStyle(.plain).font(Theme.font(10.5, 600).ui).foregroundStyle(Theme.text.ui).fixedSize()
+                Button("Show All", action: action).buttonStyle(.plain).font(Theme.font(10.5, 600).ui).foregroundStyle(Theme.text.ui).fixedSize()
             }
             .padding(.horizontal, 6).frame(height: 21).background(RoundedRectangle(cornerRadius: 5).fill(Theme.wash.ui)).padding(.bottom, 2)
         }

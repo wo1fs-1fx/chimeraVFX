@@ -112,7 +112,7 @@ extension LanesView {
                        more: [("Move the Playhead to It", { v in if let k = v.scene.blocks[id]?.clip { v.model.player.seek(k.start) } }), (opens, { _ = $0.open(.clip(id)) })]) { v in
                 guard let b = v.scene.blocks[id] else { return .init() }
                 let c = v.scene.comp, k = b.clip
-                let words = ["\(c.clock(k.start)) to \(c.clock(k.end))"] + b.badges.map(\.help) + (b.hasKeys ? ["Has keyframes"] : []) + (k.enabled ? [] : ["Switched off"])
+                let words = ["\(c.clock(k.start)) to \(c.clock(k.end))"] + (v.scene.isLost(k) ? [Block.Badge.lost.help] : []) + b.badges.map(\.help) + (b.hasKeys ? ["Has keyframes"] : []) + (k.enabled ? [] : ["Switched off"])
                 return .init(name: b.name, value: words.joined(separator: ". "), selected: v.pane.sight.selection.contains(id), enabled: !v.isLocked(k))
             }
         }

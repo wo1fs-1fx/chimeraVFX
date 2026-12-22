@@ -250,6 +250,28 @@ import VFXRender
         }
     }
 
+    /// A clip whose file is gone has a sign for it, before its other ones, until the file is back.
+    @Test func clipsOfMissingFilesHaveASign() async throws {
+        let there = ModelBench.home.appendingPathComponent("Gone \(UUID().uuidString).png")
+        let m = try ModelBench.open { p in
+            p.media = [MediaItem(id: "m", name: "Gone", kind: .image, path: there.path, width: 40, height: 30)]
+            p.mainComp.clips = [Clip.plain("a", 0, 4, .image) { $0.media = "m"; $0.locked = true }, .plain("b", 4, 8)]
+        }
+        let pane = TimelinePane(m)
+        pane.sync()
+        func signs(_ id: ID) -> [String] {
+            guard let b = pane.scene.blocks[id] else { return [] }
+            let r = CGRect(x: 0, y: 0, width: 400, height: 40)
+            return ClipPainter.badges(b, r, in: pane.scene, view: r).signs.map(\.badge.help)
+        }
+        m.files.look(again: true)
+        #expect(await ModelBench.until { signs("a") == ["Its file can’t be found", "Locked"] })
+        #expect(signs("b") == [])
+        try ModelBench.png().write(to: there)
+        m.files.look(again: true)
+        #expect(await ModelBench.until { signs("a") == ["Locked"] })
+    }
+
     // MARK: A hand on it
 
     /// The timeline in a window that is never shown, worked with the mouse.
