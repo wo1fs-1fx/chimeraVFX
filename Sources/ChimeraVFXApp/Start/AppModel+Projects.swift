@@ -13,22 +13,20 @@ extension AppModel {
 
     /// Makes a copy and goes on in it.
     func duplicateProject() {
-        guard let p = project else { return }
-        saveNow()
-        attempt {
-            let c = try store.duplicate(p.id, name: start.freeName(p.name + " Copy"))
-            open(c)
-            say("This is “\(c.name)” now. “\(p.name)” stays as it was.")
+        whenSaved { [weak self] in
+            guard let self, let p = self.project else { return }
+            self.attempt {
+                let c = try self.store.duplicate(p.id, name: self.start.freeName(p.name + " Copy"))
+                self.open(c)
+                self.say("This is “\(c.name)” now. “\(p.name)” stays as it was.")
+            }
         }
     }
 
     /// Another program saved this project while it is open here: its version shows, and Undo brings back the one from here.
     func takeOver(_ p: Project) {
-        guard let mine = project, mine.id == p.id else { return }
-        var theirs = p
-        theirs.modified = mine.modified
-        guard theirs != mine else { return }
-        received(from: "another program", "Changes From Outside", theirs)
+        guard let mine = project, mine.id == p.id, !p.same(as: mine) else { return }
+        received(from: "another program", "Changes From Outside", p)
         say("Another program changed “\(p.name)”. This is the new version.", [.init(title: "Keep Mine") { [weak self] in self?.undo() }])
     }
 

@@ -624,6 +624,13 @@ public struct Project: Codable, Hashable, Sendable, Identifiable {
         return false
     }
 
+    /// The same, apart from what nobody sees: which ids were given out, the dates and the log.
+    public func same(as o: Project) -> Bool {
+        var x = self
+        x.counter = o.counter; x.modified = o.modified; x.log = o.log
+        return x == o
+    }
+
     public mutating func note(_ who: String, _ what: String) {
         log.append(LogLine(who: who, what: String(what.prefix(400))))
         if log.count > 200 { log.removeFirst(log.count - 200) }

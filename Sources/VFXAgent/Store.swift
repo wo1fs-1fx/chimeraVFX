@@ -129,7 +129,11 @@ public final class ProjectStore: @unchecked Sendable {
                 lock.lock()
                 let known = seen[project.id]
                 lock.unlock()
-                guard known == Stamp(file(project.id)) else { throw ProjectChanged(id: project.id) }
+                if let now = Stamp(file(project.id)), now != known {
+                    // What nobody can read, and nobody is writing any more, doesn't stop this version. `write` keeps it in the trash folder.
+                    guard now.date < Date() - 3, let d = try? Data(contentsOf: file(project.id)), (try? ProjectFile.decode(d, name: "")) == nil else { throw ProjectChanged(id: project.id) }
+                    lock.lock(); left[project.id] = (["it couldn't be read"], false); lock.unlock()
+                }
             }
             var p = project
             p.modified = Date()

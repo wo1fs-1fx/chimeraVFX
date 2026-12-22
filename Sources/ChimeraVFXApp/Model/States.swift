@@ -169,13 +169,16 @@ struct Question {
     var text: String
     var button: String
     var danger = false
+    /// A third way out besides Cancel, on the left.
+    struct Other { let button: String; let action: @MainActor () -> Void }
+    var other: Other?
     let action: @MainActor () -> Void
 }
 
-/// Small choices that last between launches. (Runs of the test driver neither see nor change them.)
+/// Small choices that last between launches. (Test runs, of the driver and of the test suites, neither see nor change them.)
 @MainActor
 enum Saved {
-    static let testing = CommandLine.arguments.contains("--drive")
+    static let testing = CommandLine.arguments.contains { $0 == "--drive" || $0.contains(".xctest") }
     private static var memory: [String: Any] = [:]
     private static func get(_ k: String) -> Any? { testing ? memory[k] : UserDefaults.standard.object(forKey: k) }
     static func bool(_ k: String, _ fallback: Bool) -> Bool { get(k) as? Bool ?? fallback }

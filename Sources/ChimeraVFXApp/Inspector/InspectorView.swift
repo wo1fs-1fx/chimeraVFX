@@ -35,7 +35,20 @@ final class PanelBox: NSView {
     private final class Host: NSHostingView<PanelRoot> { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
 
     override func layout() { super.layout(); inside.frame = bounds }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); desk.window.window = window }
+
+    private var clicks: Any?
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        desk.window.window = window
+        if let clicks { NSEvent.removeMonitor(clicks); self.clicks = nil }
+        guard window != nil else { return }
+        // A click in the panel ends typing in a field elsewhere, such as a clip's name on the timeline.
+        clicks = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
+            if let self, let w = self.window, e.window === w, self.bounds.contains(self.convert(e.locationInWindow, from: nil)),
+               let t = w.firstResponder as? NSTextView, t.isFieldEditor, !t.isDescendant(of: self) { w.makeFirstResponder(nil) }
+            return e
+        }
+    }
 
     // MARK: Dropping
 
@@ -64,7 +77,7 @@ struct PanelRoot: View {
             let c = Columns(width: g.size.width)
             Group {
                 let m = desk.model
-                if let t = desk.transition { TransitionPanel(desk: desk, columns: c, ref: t) } else if let k = desk.clip { ClipPanel(desk: desk, columns: c, clip: k) } else if let i = m.marker { MarkerPanel(desk: desk, columns: c, id: i) } else if !m.keys.isEmpty { KeysPart(desk: desk, columns: c) } else if m.project != nil { CompPanel(desk: desk, columns: c) }
+                if let t = desk.transition { TransitionPanel(desk: desk, columns: c, ref: t).overlay { LandingGlow(desk: desk) } } else if let k = desk.clip { ClipPanel(desk: desk, columns: c, clip: k) } else if let i = m.marker { MarkerPanel(desk: desk, columns: c, id: i) } else if !m.keys.isEmpty { KeysPart(desk: desk, columns: c) } else if m.project != nil { CompPanel(desk: desk, columns: c) }
             }
             .frame(width: g.size.width, height: g.size.height, alignment: .top)
         }
@@ -100,13 +113,21 @@ struct ClipPanel: View {
                 .onChange(of: desk.model.mask) { _, m in if let m, !desk.quiet { desk.fold(Part.masks.rawValue, true); reveal(.mask(m), scroll) } }
                 .onChange(of: desk.ring.wanted) { _, w in if let w, let l = desk.line(of: w, in: lines) { scroll.scrollTo(l) } }
             }
-            .overlay { if desk.landing == .clip { RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accent.ui, lineWidth: 1.5).background(RoundedRectangle(cornerRadius: 8).fill(Theme.wash.ui)).padding(3).allowsHitTesting(false) } }
+            .overlay { LandingGlow(desk: desk) }
         }
     }
 
     private func reveal(_ l: PanelLine, _ scroll: ScrollViewProxy) {
         // The lines may only just have come: they are laid out by the next turn.
         DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.18)) { scroll.scrollTo(l) } }
+    }
+}
+
+/// What is dragged will land on all that shows.
+struct LandingGlow: View {
+    let desk: Desk
+    var body: some View {
+        if desk.landing == .clip { RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accent.ui, lineWidth: 1.5).background(RoundedRectangle(cornerRadius: 8).fill(Theme.wash.ui)).padding(3).allowsHitTesting(false) }
     }
 }
 
@@ -131,7 +152,10 @@ struct LineView: View {
     let columns: Columns
     let line: PanelLine
 
-    var body: some View { content.simultaneousGesture(TapGesture().onEnded { desk.touched(line) }) }
+    var body: some View {
+        let e = line.card
+        content.opacity(e != nil && desk.lifted == e ? 0.4 : 1).simultaneousGesture(TapGesture().onEnded { desk.touched(line) })
+    }
 
     @ViewBuilder private var content: some View {
         switch line {

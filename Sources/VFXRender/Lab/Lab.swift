@@ -23,6 +23,7 @@ public enum Lab {
     fxlab time [effects]                  milliseconds on the GPU at 1920×1080 and 3840×2160 (--preset, --set, --small and --on work here too)
     fxlab audit [effects]                 every setting at both ends, every preset, two sizes: lists what does nothing, breaks, depends on the size or is slow
         --all           also the effects nothing stands out about
+    fxlab find <words>                    what people and agents get who search for that ("old camcorder")
     fxlab list                            ids, names and settings
 
     [effects] is ids, categories (color, retro…) or "all", separated by spaces.
@@ -73,6 +74,11 @@ public enum Lab {
         switch verb {
         case "list":
             for d in EffectRegistry.shared.all { print("\(d.id)  “\(d.name)”  [\(d.category.rawValue)]  \(d.params.map { "\($0.id)=\($0.describe($0.def))" }.joined(separator: " "))") }
+            return 0
+        case "find":
+            let found = EffectRegistry.shared.search(o.words.joined(separator: " "))
+            for d in found.prefix(10) { print("\(d.id)  “\(d.name)”  [\(d.category.rawValue)]  \(d.about)") }
+            if found.isEmpty { print("nothing") } else if found.count > 10 { print("… and \(found.count - 10) more") }
             return 0
         case "check":
             var bad = 0

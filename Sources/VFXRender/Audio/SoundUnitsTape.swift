@@ -123,7 +123,7 @@ final class VinylUnit: SoundUnit {
         let warmth = m.from["warmth"] / 100, warmthEnd = m.to["warmth"] / 100
         for x in [l, r] { Bend.warm(x, n, 0.25 + 0.9 * warmth, 0.25 + 0.9 * warmthEnd, lean: 0.12) }
 
-        let age = m.to["age"] / 100, a = m.from["noise"] / 100, b = m.to["noise"] / 100
+        let old = m.from["age"] / 100, age = m.to["age"] / 100, a = m.from["noise"] / 100, b = m.to["noise"] / 100
         if a > 0 || b > 0 {
             Noise.white(m.clock, 51, noise.l); Noise.white(m.clock, 52, noise.r)
             rumble.l.copy(noise.l, n); rumble.r.copy(noise.r, n)
@@ -132,7 +132,7 @@ final class VinylUnit: SoundUnit {
             motor.set([.highPass(18), .lowPass(42)])
             motor.run(rumble.l, rumble.r)
             for (x, y, out) in [(noise.l, rumble.l, l), (noise.r, rumble.r, r)] {
-                SoundUnit.add(x, to: out, 0.028 * a * a * (1 + age) * m.presence.0, 0.028 * b * b * (1 + age) * m.presence.1)
+                SoundUnit.add(x, to: out, 0.028 * a * a * (1 + old) * m.presence.0, 0.028 * b * b * (1 + age) * m.presence.1)
                 SoundUnit.add(y, to: out, 0.25 * a * a * m.presence.0, 0.25 * b * b * m.presence.1)
             }
         }
@@ -154,11 +154,12 @@ final class VinylUnit: SoundUnit {
         }
         tone.run(l, r)
         // Old records have one channel.
-        if age > 0 {
-            let cross = min(1, age * 1.5) / 2
+        if old > 0 || age > 0 {
+            let cross = min(1, old * 1.5) / 2, crossEnd = min(1, age * 1.5) / 2
             dust.l.copy(l, n); dust.r.copy(r, n)
-            SoundUnit.scale(l, r, 1 - cross, 1 - cross)
-            l.add(dust.r, n, gain: Float(cross)); r.add(dust.l, n, gain: Float(cross))
+            SoundUnit.scale(l, r, 1 - cross, 1 - crossEnd)
+            SoundUnit.add(dust.r, to: l, cross, crossEnd)
+            SoundUnit.add(dust.l, to: r, cross, crossEnd)
         }
         return true
     }
@@ -203,21 +204,22 @@ final class RobotUnit: SoundUnit {
         x.copy(sum.l, n)
         sum.drop(n)
 
-        let metal = m.to["metal"] / 100
+        let metal = m.from["metal"] / 100, metalEnd = m.to["metal"] / 100
         pipes.step()
         for (p, back) in [(pipes.l, 347), (pipes.r, 461)] {
             p.copy(x, n)
-            p.add(p - back, n, gain: Float(0.82 * min(1, metal * 1.6)))
+            SoundUnit.add(p - back, to: p, 0.82 * min(1, metal * 1.6), 0.82 * min(1, metalEnd * 1.6))
         }
-        x.scale(Float(1 - 0.6 * metal), n)
-        x.add(pipes.l, n, gain: Float(0.45 * metal))
-        x.add(pipes.r, n, gain: Float(-0.4 * metal))
+        var gain = Float(1 - 0.6 * metal), step2 = Float(-0.6 * (metalEnd - metal) / Double(n))
+        vDSP_vrampmul(x, 1, &gain, &step2, x, 1, vDSP_Length(n))
+        SoundUnit.add(pipes.l, to: x, 0.45 * metal, 0.45 * metalEnd)
+        SoundUnit.add(pipes.r, to: x, -0.4 * metal, -0.4 * metalEnd)
 
-        let a = m.from["buzz"], b = m.to["buzz"]
+        let a = min(1, m.from["buzz"] / 5), b = min(1, m.to["buzz"] / 5)
         if a > 0 || b > 0 {
-            let (s, e) = m.turns("buzz"), k = min(1, b / 5)
+            let (s, e) = m.turns("buzz")
             for i in 0..<n {
-                let t = s + (e - s) * Double(i) / Double(n)
+                let u = Double(i) / Double(n), t = s + (e - s) * u, k = a + (b - a) * u
                 x[i] *= Float(1 - k + k * 1.35 * sin(2 * .pi * (t - t.rounded(.down))))
             }
         }

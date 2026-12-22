@@ -54,7 +54,6 @@ struct Tick: View {
     var help = ""
     let change: (Bool) -> Void
     @State private var over = false
-    @Environment(\.isEnabled) private var enabled
     var body: some View {
         Button { change(!on) } label: {
             RoundedRectangle(cornerRadius: 4).fill((on ? Theme.accentDeep : Theme.well).ui)
@@ -62,7 +61,7 @@ struct Tick: View {
                 .overlay { if on { Image(systemName: "checkmark").font(.system(size: 7.5, weight: .heavy)).foregroundStyle(Theme.accentBright.ui) } }
                 .frame(width: 13, height: 13).frame(width: 19, height: 22).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.opacity(enabled ? 1 : 0.4).help(help)
+        .buttonStyle(.plain).onHover { over = $0 }.help(help)
         .accessibilityAddTraits(.isToggle).accessibilityLabel(help).accessibilityValue(on ? "On" : "Off")
     }
 }
@@ -72,13 +71,15 @@ struct CompareButton: View {
     let symbol: String
     let help: String
     let hold: (Bool) -> Void
-    @State private var down = false
+    /// Goes back by itself, also when the press is broken off (another app comes to the front).
+    @GestureState private var down = false
     @State private var over = false
     var body: some View {
         Image(systemName: symbol).font(.system(size: 10.5, weight: .medium)).foregroundStyle((down ? Theme.accentBright : (over ? Theme.text : Theme.text3)).ui)
             .frame(width: 20, height: 20).background(RoundedRectangle(cornerRadius: 6).fill((down ? Theme.wash : (over ? Theme.hover.faded(0.7) : .clear)).ui)).contentShape(Rectangle())
             .onHover { over = $0 }
-            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in if !down { down = true; hold(true) } }.onEnded { _ in down = false; hold(false) })
+            .gesture(DragGesture(minimumDistance: 0).updating($down) { _, d, _ in d = true })
+            .onChange(of: down) { hold(down) }
             .onDisappear { if down { hold(false) } }
             .help(help).accessibilityLabel(help)
     }
@@ -90,7 +91,8 @@ struct EffectHead: View {
     let columns: Columns
     let id: ID
     @State private var over = false
-    @State private var escape: Any?
+    /// Goes back by itself when the press ends, whatever ended it.
+    @GestureState private var held = false
 
     var body: some View {
         if let k = desk.clip, let i = k.effects.firstIndex(where: { $0.id == id }) {
@@ -100,11 +102,11 @@ struct EffectHead: View {
                 .background { CardPiece(place: open ? .top : .whole, on: desk.model.effect == id) }
                 .contentShape(Rectangle())
                 .onHover { over = $0 }
-                .opacity(desk.lifted == id ? 0.35 : 1)
                 .overlay(alignment: .top) { if desk.landing == .effect(i) { DropLine().offset(y: -3.5) } }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(PanelRoot.space)) } action: { desk.heads[id] = $0 }
                 .onDisappear { desk.heads[id] = nil }
-                .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .named(PanelRoot.space)).onChanged { drag($0.location) }.onEnded { drop($0.location, k) })
+                .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .named(PanelRoot.space)).updating($held) { _, h, _ in h = true }.onChanged { drag($0.location) }.onEnded { _ in drop(k) })
+                .onChange(of: held) { if held { lift() } else { letGo() } }
                 .simultaneousGesture(TapGesture().onEnded { desk.pick(effect: id) })
                 .contextMenu { MenuItems(items: desk.menu(e, d, k)) }
                 .padding(.bottom, open ? 0 : 5)
@@ -131,7 +133,8 @@ struct EffectHead: View {
             }
             if d != nil {
                 CompareButton(symbol: "circle.lefthalf.filled", help: "Hold to see the clip without it") { down in desk.model.viewer.bypass = down ? id : nil; desk.model.player.refresh() }
-                MenuButton("swatchpalette", "Presets", size: 20, glyph: 10.5, tint: Theme.text3, left: { desk.model.player.tryOut(nil) }) { desk.presets(e, k) }
+                // Looks are chosen in the card itself.
+                if e.type != ChimeraFX.effect { MenuButton("swatchpalette", "Presets", size: 20, glyph: 10.5, tint: Theme.text3, left: { desk.model.player.tryOut(nil) }) { desk.presets(e, k) } }
             }
             MenuButton("ellipsis", "More", size: 20, glyph: 11, tint: Theme.text3) { desk.menu(e, d, k) }
         }
@@ -140,27 +143,24 @@ struct EffectHead: View {
 
     // MARK: Moving it
 
+    private func lift() {
+        desk.lifted = id
+        desk.model.giveUp = { desk.lifted = nil; desk.landing = nil }
+    }
+    private func letGo() {
+        guard desk.lifted == id else { return }
+        desk.lifted = nil; desk.landing = nil
+        desk.model.giveUp = nil
+    }
     private func drag(_ p: CGPoint) {
-        if escape == nil {
-            desk.lifted = id
-            escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
-                guard e.keyCode == 53 else { return e }
-                desk.lifted = nil; desk.landing = nil
-                return nil
-            }
-        }
         guard desk.lifted == id else { return }
         let n = desk.gap(at: p.y), was = desk.landing
         desk.landing = .effect(n)
         if was != desk.landing { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
     }
-    private func drop(_ p: CGPoint, _ k: Clip) {
-        if let m = escape { NSEvent.removeMonitor(m); escape = nil }
-        let to = desk.landing
-        desk.landing = nil
-        guard desk.lifted == id else { return }
-        desk.lifted = nil
-        if case .effect(let n)? = to, let i = k.effects.firstIndex(where: { $0.id == id }), n != i, n != i + 1 { desk.model.moveEffect(id, on: k.id, to: n) }
+    private func drop(_ k: Clip) {
+        guard desk.lifted == id, case .effect(let n)? = desk.landing, let i = k.effects.firstIndex(where: { $0.id == id }), n != i, n != i + 1 else { return }
+        desk.model.moveEffect(id, on: k.id, to: n)
     }
 }
 
@@ -237,6 +237,8 @@ struct WideButton: View {
     let title: String
     let symbol: String
     var busy = false
+    /// As low as the fields beside it.
+    var low = false
     let action: () -> Void
     @State private var over = false
     var body: some View {
@@ -245,8 +247,8 @@ struct WideButton: View {
                 if busy { ProgressView().controlSize(.mini).scaleEffect(0.8).frame(width: 12, height: 12) } else { Image(systemName: symbol).font(.system(size: 10.5, weight: .semibold)).foregroundStyle((over ? Theme.accentBright : Theme.accent).ui) }
                 Text(title).font(Theme.font(11, 560).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
             }
-            .frame(maxWidth: .infinity).frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: 7).fill((over ? Theme.hover : Theme.raised).ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder((over ? Theme.edgeHover : Theme.edge).ui))
+            .frame(maxWidth: .infinity).frame(height: low ? 21 : 26)
+            .background(RoundedRectangle(cornerRadius: low ? 5 : 7).fill((over ? Theme.hover : Theme.raised).ui)).overlay(RoundedRectangle(cornerRadius: low ? 5 : 7).strokeBorder((over ? Theme.edgeHover : Theme.edge).ui))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(busy).onHover { over = $0 }
@@ -289,6 +291,8 @@ extension Desk {
     /// What a thing from the library would do here. nil when it has no business with the clip.
     func landing(of s: NSDraggingInfo, at p: CGPoint) -> Landing? {
         guard let k = clip, !isLocked(k), case .items(let items)? = Dragged.load(s), let first = items.first else { return nil }
+        // Over a transition's settings only another transition makes sense: it takes its place.
+        if transition != nil { if case .transition = first { return .clip } else { return nil } }
         switch first {
         case .effect(let type, _):
             guard let d = EffectRegistry.shared[type], d.kind == .audio ? k.kind.hasAudio : k.kind.isVisual else { return nil }
@@ -301,6 +305,11 @@ extension Desk {
 
     func drop(_ i: LibraryItem, _ to: Landing) {
         guard let k = clip else { return }
+        if let t = transition, case .transition(let type, let preset) = i, let d = EffectRegistry.shared[type] {
+            let values = d.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
+            model.editTransition(t, "\(d.name) Transition") { $0.type = d.id; $0.params = values.mapValues { Prop($0) } }
+            return
+        }
         if case .effect(let type, let preset) = i, case .effect(let n) = to, model.selection.count < 2 { model.addEffect(type, preset: preset, at: n, on: k.id) } else { model.use(i, at: .clip(k.id)) }
     }
 
@@ -308,6 +317,7 @@ extension Desk {
 
     /// The name of the preset whose settings an effect has.
     func preset(of e: Effect, _ d: EffectDef) -> String? {
+        _ = presets
         guard !e.params.isEmpty, !e.params.values.contains(where: \.isAnimated) else { return nil }
         func same(_ p: EffectPreset) -> Bool {
             let ids = Set(p.values.keys).union(e.params.keys)
@@ -332,7 +342,7 @@ extension Desk {
         if !d.presets.isEmpty { out += [.line] + d.presets.map(item) }
         if !own.isEmpty { out += [.title("Yours")] + own.map(item) }
         out += [.line, .act("Save as Preset…", enabled: !e.params.isEmpty) { self.askName(e, d) }]
-        if !own.isEmpty { out.append(.more("Delete Preset", own.map { p in .act(p.name) { OwnPresets.remove(p.name, of: d.id) } })) }
+        if !own.isEmpty { out.append(.more("Delete Preset", own.map { p in .act(p.name) { OwnPresets.remove(p.name, of: d.id); self.presets += 1 } })) }
         return out
     }
 
@@ -342,6 +352,7 @@ extension Desk {
             NamePanel(title: "Save “\(d.name)” as a Preset", used: OwnPresets.of(d.id).map(\.name)) { n in
                 // Keyframes stay out: a preset is a state, not a movement.
                 OwnPresets.save(EffectPreset(n, e.params.filter { !$0.value.isAnimated }.mapValues(\.value)), of: d.id)
+                self.presets += 1
                 self.model.say("Saved. You find it under Presets on every \(d.name)")
             }
         }
@@ -356,11 +367,11 @@ extension Desk {
             var limits: [Menus.Item] = [.act("The Whole Picture", on: e.mask == nil) { m.limit(e.id, to: nil) }]
             if !k.masks.isEmpty { limits += [.line] + k.masks.map { x in .act(x.name, on: e.mask == x.id, image: Menus.symbol(x.shape.symbol)) { m.limit(e.id, to: x.id) } } }
             limits += [.line] + [(Mask.Shape.rectangle, "New Rectangle"), (.ellipse, "New Ellipse")].map { s, n in .act(n, image: Menus.symbol(s.symbol)) { m.limit(e.id, toNew: s) } }
-            out += [.act("Duplicate") { m.duplicateEffect(e.id, on: k.id) }, .act("Copy") { m.copyEffect(e.id) }]
+            out += [.act("Duplicate") { m.duplicate(effect: e.id, on: k.id) }, .act("Copy") { m.copyEffect(e.id) }]
             if d.kind == .filter { out.append(.more("Limit To", limits)) }
         }
         out += [.act("Move Up", enabled: i > 0) { m.moveEffect(e.id, on: k.id, to: i - 1) }, .act("Move Down", enabled: i < last) { m.moveEffect(e.id, on: k.id, to: i + 2) }, .line]
-        if let d {
+        if let d, d.id != ChimeraFX.effect {
             out += [.act("Reset", enabled: !e.params.isEmpty) { m.applyPreset(nil, to: e.id, on: k.id) }, .act("Save as Preset…", enabled: !e.params.isEmpty) { self.askName(e, d) }, .line,
                     .act("What It Does") { self.folded.remove(e.id); self.explained.insert(e.id) }, .act("Show in Library") { m.panels.library = .effects; m.panels.showLibrary = true; m.panels.find() }]
         }
@@ -414,17 +425,19 @@ enum OwnPresets {
 
 /// Asks for a name.
 struct NamePanel: View {
-    static let size = CGSize(width: 260, height: 116)
+    static let size = CGSize(width: 260, height: 107)
     let title: String
     let used: [String]
     let save: (String) -> Void
-    @State private var name = ""
+    @State private var name: String
+
+    init(title: String, name: String = "", used: [String], save: @escaping (String) -> Void) { self.title = title; self.used = used; self.save = save; _name = State(wrappedValue: name) }
 
     var body: some View {
         let n = name.trimmingCharacters(in: .whitespaces)
         VStack(alignment: .leading, spacing: 9) {
             Text(title).font(Theme.font(12, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
-            FindField(prompt: "Name", text: $name, symbol: "", move: { _ in }, enter: { if !n.isEmpty { done(n) } })
+            FindField(prompt: "Name", text: $name, symbol: "", move: { _ in }, enter: { if !n.isEmpty { done(n) } }, escape: { Flyout.shared.close() })
             HStack(spacing: 7) {
                 if used.contains(n) { Text("Replaces yours").font(Theme.font(11, 480).ui).foregroundStyle(Theme.warn.ui) }
                 Spacer(minLength: 0)

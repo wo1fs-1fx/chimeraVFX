@@ -17,7 +17,7 @@ enum MotionAccents {
                 // A full turn looks like none, so it can jump back to where it was in the last frame.
                 let last = max(0.6, 1 - s.frame / s.duration)
                 return [.turn([(0, 0, .turn), (last * 0.76, 368, .swing), (last, 360, .step), (1, 0, .end)], fixed: true)]
-            }.set { $0.blur = true; $0.hide = [(0, .attack), (0.27, .swing), (0.45, .swing), (0.72, .swing), (0.95, .swing), (1, .end)] },
+            }.set { $0.blur = true; $0.varies = true; $0.hide = [(0, .attack), (0.27, .swing), (0.45, .swing), (0.72, .swing), (0.95, .swing), (1, .end)] },
         Move("jump", "Jump", .emphasis, 0.8, "Crouches, hops up and lands with a squash.", tags: ["hop", "bounce", "cartoon", "playful"], kinds: Move.anything)
             .keys { s in
                 let up = 110 * s.u
@@ -57,5 +57,5 @@ enum MotionAccents {
                 lean.append((t, sin(a * 1.7) * power * 1.6, curve))
             }
             return [.move(way), .turn(lean)]
-        }.set { $0.blur = true; $0.hide = [(0, .attack), (0.07, .relax), (1, .end)] }
+        }.set { $0.blur = true; $0.varies = true; $0.hide = [(0, .attack), (0.07, .relax), (1, .end)] }
 }
