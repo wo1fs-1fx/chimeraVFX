@@ -56,8 +56,8 @@ public final class GPU: @unchecked Sendable {
     /// An effect's shaders, compiled the first time it is used (about 30 ms) and when it was changed. Others who need them meanwhile wait.
     func program(_ def: EffectDef) throws -> EffectProgram {
         lock.lock()
-        if let p = trials[def.version] { lock.unlock(); return p }
         if stopped.contains(def.version) { lock.unlock(); throw CommandError("\(def.name) kept the graphics processor busy for too long. It is off until chimeraVFX starts again.") }
+        if let p = trials[def.version] { lock.unlock(); return p }
         while building.contains(def.id) { lock.wait() }
         if let p = programs[def.id], p.version == def.version { lock.unlock(); return try p.result.get() }
         building.insert(def.id)
