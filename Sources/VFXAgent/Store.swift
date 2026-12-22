@@ -188,10 +188,11 @@ public final class ProjectStore: @unchecked Sendable {
     // MARK: Writing
 
     /// Writes the file in one piece, so a crash never leaves half of one. Throws `ProjectChanged` when someone else changed the
-    /// file since it was loaded here, so nobody's work is lost. `what` led to this state, and `who` when it was an agent.
-    public func save(_ project: Project, what: String = "", who: String = "") throws {
+    /// file since it was loaded here, so nobody's work is lost. `what` led to this state, and `who` when it was an agent. Waits so many seconds for
+    /// other programs to be done with the file.
+    public func save(_ project: Project, what: String = "", who: String = "", patience: Double = 20) throws {
         guard ProjectStore.isID(project.id) else { throw CommandError("“\(project.id)” can't be a project id.") }
-        try locked(project.id) {
+        try locked(project.id, limit: patience) {
             let id = project.id, now = Stamp(file(id))
             lock.lock()
             let known = seen[id], note = last[id]
@@ -367,8 +368,11 @@ public final class ProjectStore: @unchecked Sendable {
     }
 
     /// A copy with a new name, with its own copy of the files the project keeps.
-    public func duplicate(_ id: ID, name: String) throws -> Project {
-        var p = try load(id)
+    public func duplicate(_ id: ID, name: String) throws -> Project { try duplicate(load(id), name: name) }
+    /// The same of a project as it is here, whatever its file is like.
+    public func duplicate(_ project: Project, name: String) throws -> Project {
+        var p = project
+        let id = p.id
         p.name = name
         p.created = Date()
         p.modified = p.created

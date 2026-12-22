@@ -110,15 +110,25 @@ final class StartState {
         watch = s
     }
 
-    private func changed() {
+    /// - Parameter sure: it was like this a moment ago already.
+    private func changed(sure: Bool = false) {
         if watch == nil { follow() }
         guard let m = model, let p = m.project else { return reload() }
         // Unsaved work finds out by itself when it is saved.
         guard !m.unsaved, m.store.changedByOthers(p.id) else { return }
         let store = m.store
         DispatchQueue.global(qos: .userInitiated).async {
-            guard let new = try? store.load(p.id) else { return }
-            DispatchQueue.main.async { MainActor.assumeIsolated { m.takeOver(new) } }
+            let r = Result { try store.load(p.id) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                switch r {
+                case .success(let new): m.takeOver(new)
+                // (What a newer version wrote is fine. The first change here goes into a copy.)
+                case .failure(let e) where (e as? Unreadable)?.isNewer == true: break
+                case .failure where sure: if m.project?.id == p.id { m.saveAgain() }
+                // Somebody may be in the middle of putting another one there.
+                case .failure: DispatchQueue.main.asyncAfter(deadline: .now() + 4) { MainActor.assumeIsolated { self?.changed(sure: true) } }
+                }
+            } }
         }
     }
 
