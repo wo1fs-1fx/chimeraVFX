@@ -181,7 +181,8 @@ import VFXRender
         #expect(ids("c1 c3") == ["c1", "c3"] && ids("c1, c3 and c5") == ["c1", "c3", "c5"] && ids("c2-c4") == ["c2", "c3", "c4"] && ids("c2 to c4") == ["c2", "c3", "c4"])
         #expect(ids(["c2", "Hello"]) == ["c2", "c6"] && ids([["id": "c2"]]) == ["c2"] && ids("c6 “Hello” 0:00–0:02") == ["c6"])
         #expect(ids("main") == ["c1", "c2", "c3", "c4", "c5"] && ids("first") == ["c1"] && ids("solids").count == 5 && ids("overlays") == ["c6"] && ids("3") == ["c3"])
-        #expect(ids("c9") == ["none"] && ids("") == [] && ids("nothing") == ["none"])
+        // Whoever names no clip has made a mistake: it doesn't mean all of them, and not "do nothing" either.
+        #expect(ids("c9") == ["none"] && ids("") == ["none"] && ids([]) == ["none"] && ids("nothing") == ["none"])
     }
 
     @Test func momentsAreUnderstood() throws {
