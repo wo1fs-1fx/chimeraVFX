@@ -163,14 +163,16 @@ public struct Transition: Codable, Hashable, Sendable {
     public var ease: String
     public var params: [String: Prop]
 
-    public init(type: String, duration: Double = 0.5, align: Align = .center, ease: String = "easyEase", params: [String: Prop] = [:]) {
-        self.type = type; self.duration = duration; self.align = align; self.ease = ease; self.params = params
+    /// Without a length or a curve it takes those its kind usually has.
+    public init(type: String, duration: Double? = nil, align: Align = .center, ease: String? = nil, params: [String: Prop] = [:]) {
+        let def = duration == nil || ease == nil ? EffectRegistry.shared[type] : nil
+        self.type = type; self.duration = duration ?? def?.length ?? 0.5; self.align = align; self.ease = ease ?? def?.curve ?? "easyEase"; self.params = params
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable { case type, duration, align, ease, params }
     public init(from decoder: Decoder) throws {
         let f = try Fields<CodingKeys>(decoder), type = try f.need(String.self, .type), def = EffectRegistry.shared[type]
-        self.init(type: type, duration: max(0, f.opt(Double.self, .duration) ?? 0.5), align: f.opt(Align.self, .align) ?? .center, ease: f.opt(String.self, .ease) ?? "easyEase",
+        self.init(type: type, duration: f.opt(Double.self, .duration).map { max(0, $0) }, align: f.opt(Align.self, .align) ?? .center, ease: f.opt(String.self, .ease),
                   params: f.props(.params) { def?.param($0) })
     }
 }

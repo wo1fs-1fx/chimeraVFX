@@ -210,7 +210,7 @@ final class LanesView: NSView {
             // Where the transition will lie. Far out it would hardly be seen, so it is at least 12 points wide.
             guard let i = scene.comp.index(e.clip) else { return }
             var next = scene.comp
-            let new = model.transition("", at: e, of: next.clips[i])
+            let new = Timeline.newTransition(incoming?.transition ?? "", on: next.clips[i], atStart: e.atStart, in: next)
             if e.atStart { next.clips[i].transitionIn = new } else { next.clips[i].transitionOut = new }
             guard let w = Timeline.transitions(next).first(where: { $0.owner == e.clip && $0.atStart == e.atStart }), let q = rect(w) else { return }
             r = q.width < 12 ? CGRect(x: q.midX - 6, y: q.minY, width: 12, height: q.height) : q

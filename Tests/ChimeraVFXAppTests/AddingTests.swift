@@ -39,6 +39,25 @@ struct AddingTests {
         #expect(try Data(contentsOf: #require(Places.file(m.project!.media[0], project: there.id))) == picture)
     }
 
+    /// A new transition is as long as its kind usually is, and leaves each clip half of its time. Put in the place of another one it takes
+    /// over what somebody chose for that, and only that.
+    @Test func transitionsHaveTheirUsualLength() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 4), .plain("b", 4, 8), .plain("c", 8, 8.6), .plain("d", 8.6, 12.6)] }
+        func now(_ id: ID) -> Transition? { m.comp.clip(id)?.transitionIn }
+        let fade = EffectRegistry.shared["crossfade"]!, slide = EffectRegistry.shared["slide"]!, whip = EffectRegistry.shared["whipPan"]!
+        #expect(fade.length != slide.length && slide.curve != fade.curve && whip.length != fade.length)
+        m.addTransition("crossfade", at: ["b", "c"].map { TransitionRef($0, atStart: true) })
+        #expect(now("b")?.duration == fade.length && now("b")?.ease == fade.curve && abs((now("c")?.duration ?? 0) - 0.3) < 1e-6)
+        m.addTransition("slide", at: ["b", "c"].map { TransitionRef($0, atStart: true) })
+        #expect(now("b")?.duration == slide.length && now("b")?.ease == slide.curve && abs((now("c")?.duration ?? 0) - 0.3) < 1e-6)
+        m.editTransition(TransitionRef("b", atStart: true), "Length") { $0.duration = 1.4; $0.align = .end }
+        m.addTransition("whipPan", at: [TransitionRef("b", atStart: true)])
+        #expect(now("b")?.duration == 1.4 && now("b")?.align == .end && now("b")?.ease == whip.curve)
+        m.editTransition(TransitionRef("b", atStart: true), "Curve") { $0.duration = whip.length; $0.ease = "bounce" }
+        m.addTransition("slide", at: [TransitionRef("b", atStart: true)])
+        #expect(now("b")?.duration == slide.length && now("b")?.ease == "bounce")
+    }
+
     @Test func aCompositionDoesntPlayInItself() throws {
         let from = beach(), m = try ModelBench.open { p in p.media = from.media; p.comps = from.comps; p.counter = 20 }
         m.select("c5")

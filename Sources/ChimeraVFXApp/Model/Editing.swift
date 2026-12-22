@@ -419,7 +419,7 @@ extension AppModel {
 
     // MARK: Transitions
 
-    func addTransition(_ type: String, preset: String? = nil, at places: [TransitionRef], duration: Double = 0.5) {
+    func addTransition(_ type: String, preset: String? = nil, at places: [TransitionRef], duration: Double? = nil) {
         guard let def = EffectRegistry.shared[type] else { return }
         let ids = Set(changeable(places.compactMap { comp.clip($0.clip) }, hint: "Select a clip first.").map(\.id)), places = places.filter { ids.contains($0.clip) }
         guard !places.isEmpty else { return }
@@ -427,17 +427,11 @@ extension AppModel {
         editComp("Add \(def.name)") { c in
             for r in places {
                 guard let i = c.index(r.clip) else { continue }
-                let t = transition(def.id, at: r, of: c.clips[i], duration: duration, params: params)
+                let t = Timeline.newTransition(def.id, on: c.clips[i], atStart: r.atStart, duration: duration, params: params, in: c)
                 if r.atStart { c.clips[i].transitionIn = t } else { c.clips[i].transitionOut = t }
             }
         }
         if places.count == 1 { select(transition: places[0]) }
-    }
-
-    /// A new transition for an end of a clip. It takes over the length and place of the one that is there.
-    func transition(_ type: String, at r: TransitionRef, of k: Clip, duration: Double = 0.5, params: [String: Prop] = [:]) -> Transition {
-        let old = r.atStart ? k.transitionIn : k.transitionOut
-        return Transition(type: type, duration: min(old?.duration ?? duration, k.duration), align: old?.align ?? .center, ease: old?.ease ?? "easyEase", params: params)
     }
 
     /// Where a transition goes when no place was given: the selected one, the ends of the selected clips, or the cut nearest to the playhead.
