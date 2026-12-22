@@ -108,7 +108,7 @@ extension RetroEffects {
             EffectPreset("Evening News", ["strength": 45, "glow": 25, "stars": 0, "tails": 50, "fringes": 70, "warmth": 5]),
             EffectPreset("Dream Sequence", ["strength": 100, "glow": 180, "stars": 80, "tails": 95, "warmth": 25]),
         ],
-        passes: [.run("tubes"), .run("glints", scale: 0.5), .blur(scale: 0.5, input: 1) { _ in 4 }, .blur(scale: 0.25, input: 1) { _ in 46 }, .run("rays", scale: 0.5), .run("show")],
+        passes: [.run("tubes"), .run("glints", scale: 0.5), .blur(scale: 0.5, input: 1) { _ in 4 }, .blur(scale: 0.25, input: 1) { _ in 46 }, .run("rays", scale: 0.5), .blur(scale: 0.25, linear: true, input: 0) { _ in 84 }, .run("show")],
         memory: .feedback(warmup: { Int(10 + $0["tails"] * 0.7) }),
         margin: { 10 + ($0["stars"] > 0 ? 190 : ($0["glow"] > 0 ? 100 : 0)) },
         shader: """
@@ -120,7 +120,7 @@ extension RetroEffects {
             c += float4(fx.src(at + off).r, g.g, fx.src(at - off).b, g.a) * w; n += w;
           }
           c /= n; float a = c.a; float3 v = plain(c);
-          v = mix(v, 0.05 + 0.93 * pow(max(v, 0.0), 0.92), p.strength); v = saturateColor(v, 1.0 - 0.16 * p.strength); v = mix(v, v + float3(0.02, -0.005, 0.03) * (1.0 - luma(v)), p.strength);
+          v = mix(v, 0.05 + 0.93 * pow(max(v, 0.0), 0.90), p.strength); v = saturateColor(v, 1.0 - 0.10 * p.strength); v = mix(v, v + float3(0.045, -0.004, 0.060) * (1.0 - luma(v)) * (1.0 - luma(v)), p.strength);
           return premul(saturate(v * (1.0 + p.warmth * float3(0.10, 0.015, -0.14))), a);
         }
         float4 glints(FX fx, P p) { float4 c = fx.pass(0, fx.uv); float l = max3(c.r, c.g, c.b); return float4(c.rgb * smoothstep(0.52, 0.95, l), 0.0); }
@@ -136,6 +136,11 @@ extension RetroEffects {
         }
         float4 show(FX fx, P p) {
           float2 b = 1.4 * fx.unit(); float4 c = fx.pass(0, fx.uv), last = 0.25 * (fx.last(fx.uv + b) + fx.last(fx.uv - b) + fx.last(fx.uv + b * float2(1, -1)) + fx.last(fx.uv - b * float2(1, -1))); float3 v = c.rgb, glow = fx.pass(3, fx.uv).rgb, ray = fx.pass(4, fx.uv).rgb;
+          // These cameras drew a thin light and dark line along every edge to make up for their soft tubes.
+          float2 e = fx.unit() * float2(3.6, 2.6); float4 near_ = fx.pass(0, fx.uv + float2(e.x, 0.0)) + fx.pass(0, fx.uv - float2(e.x, 0.0)) + fx.pass(0, fx.uv + float2(0.0, e.y)) + fx.pass(0, fx.uv - float2(0.0, e.y));
+          v = max(v + clamp((luma(plain(c)) - luma(plain(near_))) * 1.7, -0.13, 0.16) * p.strength * c.a, 0.0);
+          // Gauze in front of the lens spreads a part of all light, not only of lamps.
+          v = toGamma(mix(toLinear(v), toLinear(plain(fx.pass(5, fx.uv))) * 1.12 * c.a, 0.5 * (1.0 - exp(-1.05 * p.glow))));
           v = blendScreen(saturate(v), saturate(glow * p.glow * (1.15 - 0.85 * saturate(luma(v))))); v = blendScreen(v, saturate(ray * p.stars)); v = min(v, 1.0);
           // Too much light can't be read out at once: what was bright a moment ago is still there, red the longest.
           float3 keep = exp(-1.0 / (fx.fps * max(p.tails * float3(0.52, 0.27, 0.20), 1e-3))); float was = max3(last.r, last.g, last.b);

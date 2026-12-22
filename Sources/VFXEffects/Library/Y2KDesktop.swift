@@ -68,9 +68,10 @@ extension Y2KEffects {
             let theme = p.text("theme"), em = p["ui"] / 100 * 3
             let font = ["blue": "Trebuchet MS", "silver": "Lucida Grande", "pink": "Chalkboard SE"][theme] ?? "Tahoma", small = theme == "blue" ? "Tahoma" : font
             let seconds = Int(max(0, clock)), time = "\(seconds / 60):" + (seconds % 60 < 10 ? "0" : "") + "\(seconds % 60)"
-            return [
+            // Only the metal window has its title in the middle; it stands two lines lower, out of reach of the tallest title bar.
+            let central: [EffectAsset.Line] = theme == "silver" ? [.init("\n\n" + p.text("title"), at: Vec2(50, 0), anchor: Vec2(0.5, 0), size: 12.5 * em, font: font, weight: 700)] : []
+            return central + [
                 .init(p.text("title"), at: Vec2(0, 0), size: 12.5 * em, font: font, weight: 700),
-                .init("\n" + p.text("title"), at: Vec2(50, 0), anchor: Vec2(0.5, 0), size: 12.5 * em, font: font, weight: 700),
                 .init("File    Edit    View    Play    Help", at: Vec2(0, 100), anchor: Vec2(0, 1), size: 11.5 * em, font: small, weight: 400),
                 .init("My Stuff\nPictures\nMusic\nCrushes\nTrash", at: Vec2(50, 50), anchor: Vec2(0.5, 0.5), size: 10.5 * em, font: small, weight: 400),
                 .init(time, at: Vec2(100, 100), anchor: Vec2(1, 1), size: 12.5 * em, font: small, weight: 700),
@@ -135,7 +136,7 @@ extension Y2KEffects {
           }
           // Title: on the left, or in the middle of the metal one if that is wide enough.
           float em = 12.5 * u, mid = theme == 0 ? 13.2 : top * 0.5 + (theme == 3 ? 1.0 : 0.0); float3 paper = theme == 2 ? float3(0.12, 0.13, 0.17) : float3(1.0), under = theme == 2 ? float3(1.0) : (theme == 3 ? float3(0.80, 0.14, 0.44) : float3(0.0, 0.05, 0.30)); float4 bar = theme == 2 ? float4(side + 58.0, 3.0, win.x - side, top - 2.0) : float4(side, 1.0, win.x - side - 62.0, top - 1.0);
-          bool central = theme == 2 && win.x > 300.0; float2 to = float2(central ? win.x * 0.5 : (theme == 0 ? 8.0 : (theme == 2 ? side + 64.0 : 11.0)), mid), from = central ? float2(fx.size.x * 0.5, 1.8 * em) : float2(0.0, 0.6 * em); float2 low = theme == 3 ? float2(0.0, 1.3) : float2(theme == 2 ? 0.0 : 1.0, 1.0);
+          bool central = theme == 2 && win.x > 300.0; float2 to = float2(central ? win.x * 0.5 : (theme == 0 ? 8.0 : (theme == 2 ? side + 64.0 : 11.0)), mid), from = central ? float2(fx.size.x * 0.5, 3.0 * em) : float2(0.0, 0.6 * em); float2 low = theme == 3 ? float2(0.0, 1.3) : float2(theme == 2 ? 0.0 : 1.0, 1.0);
           if (theme > 0) c = mix(c, under, (theme == 2 ? 0.7 : 0.75) * words(fx, q - low, to, from, bar, u)); c = mix(c, paper, words(fx, q, to, from, bar, u));
           // Three buttons.
           for (int i = 0; i < 3; i++) {
@@ -174,7 +175,7 @@ extension Y2KEffects {
           }
           r = over(premul(clamp(c, 0.0, 1.0), cover), r);
           if (p.pointer) { float t = fx.time; float2 m = win * float2(0.60 + 0.07 * sin(t * 0.9), 0.60 + 0.09 * sin(t * 0.63 + 1.0)); r = over(pointer(int2(floor(q - round(m * u) / u))), r); }
-          return r;
+          return fx.margin ? r * fx.inside(fx.uv) : r; // another effect may have made room around the clip: the desktop ends where the clip does
         }
         """)
 }
