@@ -124,9 +124,9 @@ final class CardPainter: @unchecked Sendable {
             // What works on fine detail does nothing to a picture that is smaller than a thumbnail.
             let fine = def.stage.compares, values = def.showcase.isEmpty ? telling(def) : def.showcase
             mine.stage = def.stage
-            let plain = pixels(nil, [:], on: mine, fine: fine)
+            let plain = pixels(nil, [:], on: mine, at: def.poster, fine: fine)
             mine.stage = nil
-            if let plain, let shown = pixels(def, values, on: mine, fine: fine) { good = CardPainter.difference(plain, shown) >= 1 }
+            if let plain, let shown = pixels(def, values, on: mine, at: def.poster, fine: fine) { good = CardPainter.difference(plain, shown) >= 1 }
         }
         own?.suits[def.version] = good
         return good ? mine : scene
@@ -217,17 +217,18 @@ final class CardPainter: @unchecked Sendable {
     private func telling(_ def: EffectDef) -> [String: Value] {
         if let t = told[def.version] { return t }
         var out: [String: Value] = [:]
-        if def.kind == .filter, !def.presets.isEmpty, let plain = pixels(nil, [:], on: scene), let start = pixels(def, [:], on: scene), CardPainter.difference(plain, start) < 2 {
-            out = def.presets.first { p in pixels(def, p.values, on: scene).map { CardPainter.difference(plain, $0) >= 2 } ?? false }?.values ?? [:]
+        if def.kind == .filter, !def.needsMovement, !def.presets.isEmpty,
+           let plain = pixels(nil, [:], on: scene, at: def.poster), let start = pixels(def, [:], on: scene, at: def.poster), CardPainter.difference(plain, start) < 2 {
+            out = def.presets.first { p in pixels(def, p.values, on: scene, at: def.poster).map { CardPainter.difference(plain, $0) >= 2 } ?? false }?.values ?? [:]
         }
         told[def.version] = out
         return out
     }
 
     /// The pixels of a tiny picture, to measure them (of one as large as a thumbnail when it's about `fine` detail).
-    private func pixels(_ def: EffectDef?, _ values: [String: Value], on p: EffectPreview, fine: Bool = false) -> [UInt8]? {
+    private func pixels(_ def: EffectDef?, _ values: [String: Value], on p: EffectPreview, at time: Double, fine: Bool = false) -> [UInt8]? {
         let w = fine ? CardPainter.width : 64, h = fine ? CardPainter.height : 36, t = CardPainter.target(w, h)
-        guard (try? p.draw(def, values: values, into: t, at: CardPainter.moment)) != nil else { return nil }
+        guard (try? p.draw(def, values: values, into: t, at: time)) != nil else { return nil }
         var bytes = [UInt8](repeating: 0, count: w * h * 4)
         t.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
         return bytes
