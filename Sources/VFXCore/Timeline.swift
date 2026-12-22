@@ -624,6 +624,14 @@ public enum Timeline {
         return k
     }
 
+    /// The same for an edge that somebody drags: what the clip does as it arrives and as it leaves goes along with its ends.
+    private static func resized(_ clip: Clip, start: Double, end: Double, _ c: Comp) -> Clip {
+        var k = trimmed(clip, start: start, end: end)
+        k.duration = c.snapToFrame(k.duration)
+        k.keepEnds(from: clip.duration, head: start - clip.start, frame: c.frame)
+        return k
+    }
+
     /// Two clips from one, or nil when the time isn't inside it. The left part keeps the id.
     public static func split(_ clip: Clip, at t: Double, id: ID) -> (Clip, Clip)? {
         guard t > clip.start + 1e-6, t < clip.end - 1e-6 else { return nil }
@@ -788,8 +796,7 @@ public enum Timeline {
         let new = list.map { x in
             // (Nothing can start before 0 when it goes along with the first clip. And a frame of it always stays.)
             let to = x.id == id ? at : (atStart && follows ? min(max(edge(x), at - k.start), x.end - c.frame) : edge(x))
-            var n = atStart ? trimmed(x, start: to, end: x.end) : trimmed(x, start: x.start, end: to)
-            n.duration = c.snapToFrame(n.duration)
+            var n = atStart ? resized(x, start: to, end: x.end, c) : resized(x, start: x.start, end: to, c)
             // When the rest follows, the start stays and the source moves under it.
             if atStart, follows { n.start = max(0, c.snapToFrame(k.start + to - at)) }
             return n
@@ -819,8 +826,7 @@ public enum Timeline {
         let f = c.frame, lo = max(a.start + f, earliest(b.start, handles(b, in: p).before, c)), hi = min(b.end - f, latest(a.end, handles(a, in: p).after, c))
         let at = c.snapToFrame(t.clamped(lo, max(lo, hi)))
         p.edit(comp) { c in
-            for var n in [trimmed(a, start: a.start, end: at), trimmed(b, start: at, end: b.end)] {
-                n.duration = c.snapToFrame(n.duration)
+            for n in [resized(a, start: a.start, end: at, c), resized(b, start: at, end: b.end, c)] {
                 if let i = c.index(n.id) { c.clips[i] = n }
             }
         }
@@ -852,8 +858,8 @@ public enum Timeline {
         p.edit(comp) { c in
             let old = c, along = main ? Set(some.map(\.id)) : linked(Set(some.map(\.id)), in: c), later = Set(after.map(\.id))
             for x in before + after {
-                var n = later.contains(x.id) ? trimmed(x, start: x.start + by, end: x.end) : trimmed(x, start: x.start, end: x.end + by)
-                n.start = c.snapToFrame(n.start); n.duration = c.snapToFrame(n.duration)
+                var n = later.contains(x.id) ? resized(x, start: x.start + by, end: x.end, c) : resized(x, start: x.start, end: x.end + by, c)
+                n.start = c.snapToFrame(n.start)
                 if let i = c.index(x.id) { c.clips[i] = n }
             }
             for i in c.clips.indices where along.contains(c.clips[i].id) { c.clips[i].start = max(0, c.snapToFrame(c.clips[i].start + by)) }
