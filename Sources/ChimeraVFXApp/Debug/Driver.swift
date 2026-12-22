@@ -36,7 +36,7 @@ final class DriverApplication: NSApplication {
 ///   {"type": "Hello"}                          types into the field with the focus
 ///   {"use": {"effect": "glow"}, "on": "clip"}  adds a library item: effect, transition, title, motion, media, element, generator; "at": seconds, "lane": 1
 ///   {"drop": {"effect": "glow"}, "path": [[x, y], [x, y]], "snap": "file.png", "cancel": true}   drags a library item (or {"files": ["/path"]}) over
-///                                              the window and lets go at the last point; "snap" is taken just before
+///                                              the window and lets go at the last point; "snap" is taken just before ("flags": as with "drag")
 ///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
 ///   "in": "popup" (with click, drag, move, scroll)   the points are in the popover that is open. Keys and typing go to it by themselves.
 ///   "choose": "Reset" (with click)              what to choose in the menu that the click opens: "Item" or "Submenu/Item"
@@ -296,6 +296,8 @@ enum Driver {
         b.clearContents()
         if kind == "files" { b.writeObjects((value.strings ?? []).map { NSURL(fileURLWithPath: $0) }) } else { b.writeObjects([Dragged.writer([library(kind, value.text ?? "", s["preset"]?.text)])]) }
         let info = FakeDrag(b, window)
+        LanesView.held = flags(s)
+        defer { LanesView.held = nil }
         var over: NSView?, allowed: NSDragOperation = []
         let kinds = (b.types ?? []).compactMap { UTType($0.rawValue) }
         func takes(_ v: NSView) -> Bool { v.registeredDraggedTypes.contains { t in b.types?.contains(t) ?? false || UTType(t.rawValue).map { u in kinds.contains { $0.conforms(to: u) } } ?? false } }
@@ -420,6 +422,15 @@ enum Driver {
         return NSEvent.keyEvent(with: t, location: .zero, modifierFlags: fn ? f.union(.function) : f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)
     }
 
+    /// A letter as the keyboard sends it. Menus tell only those apart for sure: a made-up ⌃S is ⌃⇧S to them.
+    private static func pressed(_ c: String, _ f: NSEvent.ModifierFlags) -> NSEvent? {
+        guard let code = letters[c], let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true) else { return nil }
+        e.flags = CGEventFlags(rawValue: UInt64(f.rawValue))
+        return NSEvent(cgEvent: e)
+    }
+    /// Where they are on it.
+    private static let letters: [String: UInt16] = ["a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46]
+
     private static func key(_ name: String, _ f: NSEvent.ModifierFlags) {
         let special: [String: (String, UInt16)] = [
             "left": ("\u{F702}", 123), "right": ("\u{F703}", 124), "down": ("\u{F701}", 125), "up": ("\u{F700}", 126), "space": (" ", 49), "delete": ("\u{7F}", 51), "escape": ("\u{1B}", 53), "return": ("\r", 36),
@@ -444,7 +455,7 @@ enum Driver {
         for t in [NSEvent.EventType.keyDown, .keyUp] {
             guard let e = event(t, c, code, f) else { continue }
             // As in the real app: the views of the window are asked first, then the menus.
-            if t == .keyDown, !f.intersection([.command, .control]).isEmpty || code == 101, front.performKeyEquivalent(with: e) || NSApp.mainMenu?.performKeyEquivalent(with: e) ?? false { return }
+            if t == .keyDown, !f.intersection([.command, .control]).isEmpty || code == 101, front.performKeyEquivalent(with: e) || NSApp.mainMenu?.performKeyEquivalent(with: pressed(name, f) ?? e) ?? false { return }
             NSApp.postEvent(e, atStart: false)
         }
     }
