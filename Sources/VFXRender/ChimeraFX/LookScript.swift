@@ -8,8 +8,10 @@ final class LookScript {
     private let api: JSValue
 
     static var folder: URL { Places.resources.appendingPathComponent("chimerafx", isDirectory: true) }
+    /// The engine and how it reads LUT files here. The Studio's page gets the same, so both always agree.
+    static let engine = ["chimerafx-engine.js", "video.js"]
     private static let sources = Result {
-        try ["chimerafx-engine.js", "vfx.js"].map { name -> (URL, String) in
+        try (engine + ["vfx.js"]).map { name -> (URL, String) in
             let u = LookScript.folder.appendingPathComponent(name)
             guard let s = try? String(contentsOf: u, encoding: .utf8) else { throw CommandError("ChimeraFX is missing from this copy of the app: can't read \(u.path).") }
             return (u, s)
