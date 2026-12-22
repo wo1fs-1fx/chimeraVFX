@@ -77,6 +77,7 @@ final class CommandLineTool: @unchecked Sendable {
       chimeravfx '{"op": …}'                        a command as JSON, or a list of them
       chimeravfx mcp [--tools basic|full|all]       MCP server on standard input and output, for AI agents
       chimeravfx serve                              the local web API, without the app
+      chimeravfx chimera [add|remove]               lets chats in the Chimera app make videos with it
 
     Options: --json (answer as JSON), --progress (how far it is, as lines of JSON on standard error),
              --agent NAME (who makes the changes), --offline (don't use the running app), --home FOLDER,
@@ -101,6 +102,7 @@ final class CommandLineTool: @unchecked Sendable {
         case "ops", "commands": return ops(rest.first)
         case "mcp": return mcp(rest)
         case "serve": return serve(rest)
+        case "chimera": return chimera(rest.first)
         case "docs": say(Reference.document()); return 0
         case "apply": return apply(rest)
         default: break
@@ -228,6 +230,24 @@ final class CommandLineTool: @unchecked Sendable {
         server.stop()
         router.cancel()
         return 0
+    }
+
+    /// The Head that lets chats in the Chimera app make videos.
+    private func chimera(_ what: String?) -> Int32 {
+        let head = ChimeraHead()
+        do {
+            switch what {
+            case nil: break
+            case "add": try head.add()
+            case "remove": try head.remove()
+            case .some(let w): return fail("chimera takes add or remove, not “\(w)”.")
+            }
+        } catch { return fail(error.localizedDescription) }
+        switch head.state {
+        case .missing: return show(CommandResult(head.hasChimera ? "It isn't in Chimera. “chimeravfx chimera add” puts it there." : "Chimera isn't on this Mac."), "chimera")
+        case .older: return show(CommandResult("Chimera has an older version of it. “chimeravfx chimera add” brings it up to date."), "chimera")
+        case .ready: return show(CommandResult("It is in Chimera: ask for a video in any chat. Chimera lists it under Settings → Heads. The folders with your clips and songs are in \(head.mediaFolders.path)."), "chimera")
+        }
     }
 
     /// Gives up what is going on, because someone wants the program to end. False for a server: it ends by itself.
