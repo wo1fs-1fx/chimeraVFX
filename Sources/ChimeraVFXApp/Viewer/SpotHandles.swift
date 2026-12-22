@@ -18,7 +18,7 @@ final class SpotHandles: StageHandles {
         let t = s.local(r.clip)
         func ref(_ p: ParamSpec) -> PropRef { PropRef(r.id, p.id, .effect(id)) }
         // Only settings that count now: others are hidden in the inspector too.
-        let live = def.params.filter { p in p.condition.map { c in c.values.contains(model.value(PropRef(r.id, c.param, .effect(id)), at: t).text) } ?? true }
+        let live = def.params.filter { p in p.condition.map { c in c.holds(model.value(PropRef(r.id, c.param, .effect(id)), at: t)) } ?? true }
         let points = live.filter { $0.kind == .point }.compactMap { p -> Target? in
             let v = model.value(ref(p), at: t).point
             guard let f = r.picture.seen(p.unit == .percent ? r.point(percent: v) : v * s.comp.unit) else { return nil }

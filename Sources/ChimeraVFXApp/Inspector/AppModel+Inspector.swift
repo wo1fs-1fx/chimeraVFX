@@ -77,6 +77,13 @@ extension AppModel {
         if effect == e { effect = nil }
     }
 
+    /// The copy comes after the original and is worked on from then on.
+    func duplicate(effect e: ID, on clip: ID) {
+        duplicateEffect(e, on: clip)
+        guard let list = comp.clip(clip)?.effects, let i = list.firstIndex(where: { $0.id == e }), list.indices.contains(i + 1) else { return }
+        effect = list[i + 1].id
+    }
+
     /// Puts an effect at a place among the others of its clip.
     @discardableResult
     func addEffect(_ type: String, preset: String? = nil, at index: Int, on clip: ID) -> ID? {

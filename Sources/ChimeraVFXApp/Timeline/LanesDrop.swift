@@ -131,11 +131,13 @@ extension LanesView {
     }
 
     private func aimClips(_ i: Incoming, _ p: Pointer) {
-        guard let first = i.clips.first?.clip else { return }
+        guard !i.clips.isEmpty else { return }
         let c = scene.comp, per = model.timeline.perSecond, whole = i.end, sticks = model.timeline.snapping && !p.command
         var lane = scene.layout.lane(at: p.y)
-        let sound = i.clips.allSatisfy { $0.clip.kind == .audio }
-        if sound { lane = min(lane, -1) } else if case .items(let l) = i.load, case .title? = l.first { lane = max(1, lane) } else if lane < 0 { lane = 0 }
+        let sound = i.clips.allSatisfy { $0.clip.kind == .audio }, title: Bool
+        if case .items(let l) = i.load, case .title? = l.first { title = true } else { title = false }
+        // Sound lies below the main lane, titles above it.
+        lane = sound ? min(lane, -1) : max(title ? 1 : 0, lane)
         if c.lane(lane).locked { ghosts = []; pane.overlay.clear(); return }
         // The pointer holds them near their start.
         var t = max(0, p.time - 14 / per), hit: SnapTarget?
@@ -146,25 +148,21 @@ extension LanesView {
         let g = hit.map { TimelineState.Guide(t: $0.t, label: $0.title) }
         if model.timeline.guide != g { if g != nil { Haptics.tick() }; model.timeline.guide = g }
 
-        // Where each will lie, with the ones before it already there.
-        var after = c, list: [Ghost] = []
+        // The ghosts lie where the clips will be; what goes into the main lane stays in the hand.
+        var list: [Clip]
         if between {
             i.place = .lane(0, cut, .insert)
-            for n in i.clips { list.append(Ghost(lane: n.clip.kind == .audio ? -1 : 0, start: t + n.clip.start, duration: n.clip.duration, clip: n.clip, item: n.item)) }
+            list = i.clips.map { x in var k = x.clip; k.start += t; k.lane = k.kind == .audio ? -1 : 0; return k }
             pane.overlay.show(insertionAt: CGFloat(model.timeline.x(cut)), rect(cut, 1, scene.layout.top(0), scene.layout.height(0)))
         } else {
-            i.place = .lane(lane, t, .free)
+            let to = Place.lane(lane, t, .free)
+            i.place = to
             pane.overlay.show(insertionAt: nil)
-            for (n, x) in i.clips.enumerated() {
-                var k = x.clip
-                k.id = "drop\(n)"
-                k.start += t
-                k.lane = k.kind == .audio && !sound ? -1 : (i.clips.count > 1 && x.clip.lane > first.lane ? lane + x.clip.lane - first.lane : lane)
-                k = Timeline.place(k, .free, in: &after)
-                list.append(Ghost(lane: k.lane, start: k.start, duration: k.duration, clip: x.clip, item: x.item))
-            }
+            list = i.clips.enumerated().map { n, x in var k = x.clip; k.id = "drop\(n)"; k.start += t; return k }
+            var after = c
+            list = title ? model.inOnePiece(list, from: lane) : model.lineUp(list, at: to, in: &after)
         }
-        ghosts = list
+        ghosts = zip(list, i.clips).map { k, x in Ghost(lane: k.lane, start: k.start, duration: k.duration, clip: x.clip, item: x.item) }
         let at = between ? cut : t
         pane.overlay.show(tag: [.init(text: c.clock(at)), .init(text: c.clock(whole), color: Theme.text2)], at: pane.overlay.convert(p.p, from: self))
     }

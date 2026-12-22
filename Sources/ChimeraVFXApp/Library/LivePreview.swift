@@ -23,6 +23,8 @@ final class LivePreview {
     /// The picture without the effect, for comparing.
     private var plain: CGImage?
     private var trial: DispatchWorkItem?, trying = false
+    /// The card has shown it: its shaders are compiled.
+    private var seen = false
     /// After something was used its card keeps still until the pointer goes to another one: what it does is on the clip now.
     private var spent: String?
 
@@ -55,10 +57,14 @@ final class LivePreview {
         case .compares: before()
         case .sweeps, .stands: draw()
         }
-        guard state.trying else { return }
+        seen = false
+        if state.trying { tryOut(in: 0.25) }
+    }
+
+    private func tryOut(in seconds: Double) {
         let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.tryOut() } }
         trial = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
     }
 
     func move(to x: CGFloat) {
@@ -121,7 +127,7 @@ final class LivePreview {
                 guard let self else { return }
                 self.drawing = false
                 guard self.turn == turn else { if self.again { self.draw() }; return }
-                if let i { self.face?.move(i); self.face?.note(note) }
+                if let i { self.face?.move(i); self.face?.note(note); self.seen = true }
                 if self.again, self.clock == nil { self.draw() }
             } }
         }
@@ -134,6 +140,7 @@ final class LivePreview {
             let pair = autoreleasepool { try? (without: painter.without(item, on: b), with: painter.frame(item, on: b, at: 0)) }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self, self.turn == turn, case .compares = self.manner, let pair else { return }
+                self.seen = true
                 self.plain = pair.without
                 self.face?.move(pair.with)
                 self.face?.compare(pair.without, self.x)
@@ -146,6 +153,8 @@ final class LivePreview {
     /// Shows in the viewer what using the card would do.
     private func tryOut() {
         guard let item, card != nil else { return }
+        // Playback mustn't wait for a shader.
+        if player.playing, !seen { tryOut(in: 0.1); return }
         let m = state.model
         switch item {
         case .effect where item.def?.kind == .audio: break

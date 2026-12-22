@@ -103,15 +103,15 @@ struct CurveList: View {
                 }
                 .frame(height: 20)
                 if !row.keyed {
-                    HStack(spacing: 4) {
-                        Text("no keyframes yet").font(Theme.font(10, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
+                    HStack(spacing: 2) {
+                        Text("no keyframes yet").font(Theme.font(10, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).allowsTightening(true)
                         Spacer(minLength: 0)
                         Button { state.active = row.id; state.model.toggleKey(row.id) } label: {
-                            Text("Add").font(Theme.font(10, 600).ui).foregroundStyle(Theme.accentBright.ui).padding(.horizontal, 7).frame(height: 16).background(Capsule().fill(Theme.wash.ui)).contentShape(Capsule())
+                            Text("Add").font(Theme.font(10, 600).ui).foregroundStyle(Theme.accentBright.ui).padding(.horizontal, 6).frame(height: 16).background(Capsule().fill(Theme.wash.ui)).contentShape(Capsule())
                         }
                         .buttonStyle(.plain).disabled(row.locked).help("Adds the first keyframe at the playhead")
                     }
-                    .padding(.leading, 19).padding(.bottom, 4)
+                    .padding(.leading, 17).padding(.bottom, 4)
                 } else if !row.marks.isEmpty {
                     HStack(spacing: 3) { ForEach(row.marks.indices, id: \.self) { d in Part(name: row.marks[d], value: row.values[d], color: row.colors.count > d ? row.colors[d] : CurveColor.path, off: row.hidden.contains(d), narrow: row.marks.count > 2) { state.toggle(row.id, [d], only: (NSApp.currentEvent?.modifierFlags ?? []).contains(.option)) } } }
                         .padding(.leading, row.marks.count > 2 ? 2 : 17).padding(.bottom, 4)
@@ -122,7 +122,7 @@ struct CurveList: View {
             .contentShape(Rectangle())
             .onHover { over = $0 }
             .onTapGesture {
-                let f = (NSApp.currentEvent?.modifierFlags ?? [])
+                let f = NSApp.currentEvent?.modifierFlags ?? []
                 state.active = row.id
                 if row.locked { state.model.say("\(state.model.comp.clip(row.id.clip)?.name ?? "The clip") is locked."); return }
                 if (NSApp.currentEvent?.clickCount ?? 1) == 2 { state.toggle(row.id, dims, only: true) } else { state.pickAll(row.id, adding: f.contains(.shift) || f.contains(.command)) }

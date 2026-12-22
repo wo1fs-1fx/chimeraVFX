@@ -156,26 +156,6 @@ enum Catalog {
         }
     }
 
-    // MARK: Searching
-
-    /// The best hits first. Files are searched by the media tab itself.
-    static func search(_ query: String, _ tab: Tab) -> [LibraryItem] {
-        let words = WordSearch.words(query)
-        guard !words.isEmpty else { return [] }
-        let effects = EffectRegistry.shared, presets = PresetRegistry.shared
-        switch tab {
-        case .media:
-            return WordSearch.rank(elements, words) { ($0.name, $0.tags, $0.about, "elements") }.map { .element($0.id) } + effects.search(query, kinds: [.generator]).map { .generator($0.id, preset: nil) }
-        case .effects:
-            return WordSearch.rank(presets.stacks, words) { ($0.name, $0.tags, $0.about, "stack") }.map { .stack($0.id) }
-                + effects.search(query, kinds: [.filter, .audio]).filter { $0.id != ChimeraFX.effect }.map { .effect($0.id, preset: nil) }
-        case .transitions: return effects.search(query, kinds: [.transition]).map { .transition($0.id, preset: nil) }
-        case .titles: return WordSearch.rank(presets.titles, words) { ($0.name, $0.tags, $0.about, $0.group.name) }.map { .title($0.id) }
-        case .motion: return WordSearch.rank(presets.motions, words) { ($0.name, $0.tags, $0.about, $0.group.name) }.map { .motion($0.id) }
-        case .looks: return WordSearch.rank(LookStore.shared.all, words) { ($0.name, [], "", $0.category) }.map { .look($0.id) }
-        }
-    }
-
     // MARK: How things are filed
 
     struct Element { let id, name, symbol, about: String; let tags: [String] }
@@ -233,32 +213,6 @@ enum Catalog {
         case .kinetic: return "bolt"
         case .credits: return "list.bullet"
         case .social: return "at"
-        }
-    }
-}
-
-/// Ranks things by words the way `EffectRegistry.search` does: the name counts most, then tags, then the description.
-enum WordSearch {
-    static func words(_ q: String) -> [String] { q.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init) }
-
-    static func rank<T>(_ list: [T], _ words: [String], _ about: (T) -> (name: String, tags: [String], about: String, group: String)) -> [T] {
-        var hits: [(item: T, score: Int, place: Int)] = []
-        for (i, x) in list.enumerated() {
-            let a = about(x), s = score(a.name.lowercased(), a.tags.map { $0.lowercased() }, a.about.lowercased(), a.group.lowercased(), words)
-            if s > 0 { hits.append((x, s, i)) }
-        }
-        return hits.sorted { $0.score == $1.score ? $0.place < $1.place : $0.score > $1.score }.map(\.item)
-    }
-
-    private static func score(_ name: String, _ tags: [String], _ about: String, _ group: String, _ words: [String]) -> Int {
-        let parts = name.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-        return words.reduce(0) { sum, w in
-            if name == w { return sum + 12 }
-            if parts.contains(where: { $0.hasPrefix(w) }) { return sum + 8 }
-            if name.contains(w) { return sum + 6 }
-            if tags.contains(where: { $0.hasPrefix(w) }) { return sum + 5 }
-            if group.contains(w) { return sum + 3 }
-            return about.contains(w) ? sum + 2 : sum
         }
     }
 }
