@@ -345,7 +345,7 @@ enum Words {
         return effect(name, kinds)
     }
 
-    private static let colors: Set<String> = ["black", "white", "gray", "grey", "red", "orange", "yellow", "gold", "green", "teal", "cyan", "blue", "navy", "purple", "violet", "pink", "magenta", "brown", "silver"]
+    static let colors: Set<String> = ["black", "white", "gray", "grey", "red", "orange", "yellow", "gold", "green", "teal", "cyan", "blue", "navy", "purple", "violet", "pink", "magenta", "brown", "silver"]
     private static let fillers: Set<String> = ["to", "through", "from", "into", "via", "the", "a", "with", "in"]
 
     /// The words of a name without the direction and the color in it, and what those are.

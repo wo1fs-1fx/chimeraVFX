@@ -103,6 +103,7 @@ of for from with and or in on at to by as is are be into over under using use ta
 video videos vid vids clip clips movie movies film films footage shot shots recording recordings photo photos picture pictures pic pics image images snap snaps snapshot snapshots file files folder album media stuff
 song songs track tracks music tune audio sound soundtrack montage slideshow reel recap compilation supercut trailer intro outro title titles text words caption second seconds minute minutes min sec long
 vertical square landscape portrait short quick fast slow motion faster slower backwards look looks style effect effects black white start end first up down out off loop looping looped""".split())
+WEATHER = set("snow snowfall rain fog mist fire flames smoke lightning thunder storm leaves petals confetti sparks sparkles bubbles hearts stars clouds dust glitter fireworks bokeh water blizzard".split())
 ACRONYMS = set("VHS CRT TV MP4 GIF PNG JPG JPEG HD UHD FPS BPM DJ RGB LED LCD LEGO AI MOV POV ASCII HDR DSLR LSD DIY OK USB FX VFX SD IG YT 3D 2D 4K 8K Y2K HEIC".split())
 
 
@@ -309,6 +310,8 @@ SAYS = r"""(?ix)\b(?:(?:that\s+|which\s+)?(?:says|saying|reads|reading|spells|sp
  |(?:change|set|switch)\s+(?:the\s+)?(?:title|text|words?|caption|headline)\s+to|titled|captioned|entitled|(?:title|text|caption|headline)(?:\s*[:=]|\s+is)|(?:title|call|caption)\s+it|write)\s*:?\s+"""
 INTRO = r"""(?ix)\b(?:intro|outro|opener|opening|title(?:\s+card)?|end\s?card|logo|bumper)\s+(?:video\s+|card\s+|animation\s+|sequence\s+|clip\s+|screen\s+)?for\s+(?:my\s+|our\s+|the\s+|a\s+)?(?:new\s+)?
  (?:(?:you\s?tube\s+)?(?:channel|show|podcast|series|video|band|company|brand|business|shop|store|game|app|stream|blog|film|movie|project)\s+)?(?:called\s+|named\s+)?"""
+# “… and below it Mathematician”, “with the subtitle a new beginning”
+BELOW = r"(?:\b(?:[Aa]nd|[Ww]ith)\s+)?(?:\b(?:below|under|underneath|beneath)\s+(?:it|that)\s+(?:(?:it\s+)?(?:says?|saying|reads?)\s+|the\s+(?:words?|text)\s+|(?=[A-Z0-9]))|\b(?:the\s+|a\s+)?sub\s?title\b\s*(?:(?:that\s+)?(?:says?|saying|reads?)\s+|(?:to|is|of)\s+|:\s*)?(?=\w))"
 NAMES_BEFORE = r"(?i)\b(?:clips?|videos?|photos?|pictures?|footage|folder|file|songs?|track|music|projects?|montage|slideshow)\s+(?:of\s+|from\s+|to\s+|with\s+|called\s+|named\s+)?(?:my\s+|the\s+)?$|\b(?:of|from|to|by|use|using)\s+(?:my\s+|the\s+)?$"
 SHOUT = r"[A-Z0-9][A-Z0-9'&!?.:%$€£+-]*(?:\s+[A-Z0-9&!?+-][A-Z0-9'&!?.:%$€£+-]*)*(?=\s|[,;|)]|$)"
 
@@ -350,7 +353,8 @@ def read_title(req, wish, alone, follow):
                     continue
                 big = None if loud else shouted(rest)
                 text, end = (big.group(0), big.end()) if big else phrase(rest)
-                if len(text.strip(" .")) > 0 and not re.fullmatch(r"(?i)(?:something|it|this|that|text|a title|title|words|music|clips?|videos?)", text):
+                # (“… and the letters red” is about their color.)
+                if len(text.strip(" .")) > 0 and not re.fullmatch(r"(?i)(?:something|it|this|that|text|a title|title|words|music|clips?|videos?)", text) and not (follow and text.lower() in COLORS):
                     lines.append(text.rstrip(" .,"))
                     req.cut(m.start(), m.end() + end)
                     break
@@ -372,6 +376,18 @@ def read_title(req, wish, alone, follow):
                 break
     if not lines and cued and not follow:
         lines = suggested_title(req)
+    if len(lines) == 1 or follow and not lines:
+        m = re.search(BELOW, req.left)
+        text, end = phrase(req.left[m.end():]) if m else ("", 0)
+        if m and not text:
+            # “from all of us”: a word that ends a phrase elsewhere may begin this one.
+            text, end = (lambda t: (t.strip(), len(t)))(re.match(r"[^,;|]*", req.left[m.end():]).group(0))
+        if text and lines:
+            lines.append(text)
+        elif text:
+            wish["title_below"] = text[:160]
+        if text:
+            req.cut(m.start(), m.end() + end)
     if lines:
         wish["title"] = [" ".join(t.split())[:160] for t in lines[:3]]
 
@@ -396,7 +412,7 @@ def read_title_style(req, wish, has_title):
     kinds, about = [], r"(?:titles?|text|words?|letters?|captions?|headline|it)"
     # “make the letters neon”
     changed = r"\b(?:make|turn|set|change)\s+(?:the\s+)?%s\s+(?:to\s+|into\s+)?((?:(?!(?:to|the|an?|at|on|in|and|with|bigger|larger|smaller|say|says|read|come|appear|go|stay|last|longer|shorter|start|end|move|fade|slide|a)\b)[\w'-]+\s*){1,3})(?=[,.;!|]|\band\b|$)" % about.replace("|it", "")
-    for pattern in (changed if has_title else r"(?!)", r"\|\s*in\s+(?:an?\s+|the\s+)?((?:[\w'-]+\s+){1,3}?)(?:style|look)\b",
+    for pattern in (changed if has_title else r"(?!)", r"\b(?:the|its)\s+%s\s+(%s)\b" % (about.replace("|it", ""), "|".join(COLORS)) if has_title else r"(?!)", r"\|\s*in\s+(?:an?\s+|the\s+)?((?:[\w'-]+\s+){1,3}?)(?:style|look)\b",
                     r"\b(?:in|with|as|using)\s+(?:an?\s+|the\s+|some\s+)?((?:[\w'-]+\s+){1,4}?)(?:letters?|lettering|text|type|font|typeface|writing|script|handwriting|titles?|captions?|headline)\b",
                     r"\b(?:an?|the|with|some)\s+((?:(?!(?:with|the|that|of|and|for|to|in|on|at|my|an?)\b)[\w'-]+\s+){1,3}?)(?:letters?|lettering|font|typeface|titles?|text|captions?|headline)\b"):
         m = re.search(pattern, req.left, re.I)
@@ -437,6 +453,10 @@ def read_title_style(req, wish, has_title):
     if m:
         up = {"upper": "top", "lower": "bottom", "middle": "center", "centre": "center"}.get(m.group(1).lower(), m.group(1).lower())
         wish["title_where"] = up + (" " + m.group(2).lower() if m.group(2) else "")
+    else:
+        m = req.take(r"\b(?:(?:on|at)\s+the|(?<=text )to\s+the|(?<=title )to\s+the|(?<=words )to\s+the)\s+(left|right)(?:\s+(?:hand\s+)?side)?\b(?:\s+of\s+(?:it|the\s+(?:video|picture|clip|frame|screen)))?")
+        if m:
+            wish["title_where"] = m.group(1).lower()
     m = req.take(r"\b(?:bigger|larger|smaller)(?:\s+%s)?\b" % about)
     if m:
         wish["change"] = wish.get("change", []) + ["title smaller" if "smaller" in m.group(0).lower() else "title bigger"]
@@ -450,9 +470,25 @@ def read_output(req, wish):
         wish["output"] = "picture"
 
 
-def read_backdrop(req, wish):
-    """What a title stands on: “over something 2000s”, “on a starfield”, “with a red background”"""
-    m = re.search(r"\b(?:over|on|in\s+front\s+of|against|with)\s+(?:an?\s+|the\s+|some\s+)?((?:[\w'-]+\s+){1,5}?)(?:background|backdrop)\b|\b(?:over|on\s+top\s+of|in\s+front\s+of|against|on)\s+(?:an?\s+|the\s+|some\s+)?(?!it\b|this\b|top\b|my\b|youtube\b)", req.left, re.I)
+MISSING = r"(?i)(?<!for )\bmy\b|\b(?:make|turn|give|put|change|let|animate|edit)\s+(?:it|this|that|these|them|the)\b"     # about something that has to be there already
+OTHERS = ["aurora", "silk", "starfield", "lavaLamp", "poolWater", "clouds", "meshGradient", "smokeBackdrop"]
+
+
+def read_backdrop(req, wish, last=None):
+    """What a title stands on: “over something 2000s”, “on a starfield”, “with a red background”, “a tv static background that says …”. `last`: the plan of the video that gets another one."""
+    if last and last["kind"] != "title":
+        wish["no_ground"] = req.has(r"\b(?:background|backdrop)\b(?!\s+(?:music|songs?|sounds?|tracks?)\b)")
+        return
+    if not last and not wish.get("title") and re.search(MISSING, req.text):
+        return
+    to = r"\s+(?:(?:in)?to|with|by|for|as|look\s+like)\s+"
+    if last and req.take(r"\b(?:change|switch|swap|replace)\s+(?:the\s+|its\s+)?(?:background|backdrop)\b(?!%s)|\b(?:another|different|new|other)\s+(?:background|backdrop)\b" % to):
+        now = (last.get("backdrop") or {}).get("generator")
+        wish["backdrop"] = OTHERS[(OTHERS.index(now) + 1) % len(OTHERS) if now in OTHERS else 0]
+        return
+    m = re.search(r"\b(?:change|switch|swap|replace|make|set|turn)\s+(?:the\s+|its\s+)?(?:background|backdrop)(?:%s|\s+)(?:an?\s+|the\s+|some\s+)?()" % to, req.left, re.I) if last else None
+    m = m or re.search(r"\b(?:with|and|add|put|use)\s+(?:an?\s+|the\s+|some\s+)?((?:[\w'-]+\s+){1,5}?)(?:behind(?:\s+(?:it|them|the\s+\w+))?|in\s+the\s+background|as\s+(?:the\s+|a\s+|its\s+)?(?:background|backdrop))\b", req.left, re.I)
+    m = m or re.search(r"\b(?:(?:on|over|with|against)\s+)?(?:an?\s+|the\s+)?(?:background|backdrop)\s+(?:of|made\s+of)\s+(?:an?\s+|the\s+|some\s+)?()", req.left, re.I) or re.search(r"\b(?:an?|some)\s+((?:[\w'-]+\s+){1,4}?)(?:background|backdrop)\b(?!\s+(?:music|songs?|sounds?|tracks?)\b)", req.left, re.I) or re.search(r"\b(?:over|on|in\s+front\s+of|against|with)\s+(?:an?\s+|the\s+|some\s+)?((?:[\w'-]+\s+){1,5}?)(?:background|backdrop)\b|\b(?:over|on\s+top\s+of|in\s+front\s+of|against|on)\s+(?:an?\s+|the\s+|some\s+)?(?!it\b|this\b|top\b|my\b|youtube\b)", req.left, re.I)
     if not m:
         return
     if m.group(1):
@@ -460,9 +496,12 @@ def read_backdrop(req, wish):
     else:
         text, more = phrase(req.left[m.end():])
         end = m.end() + more
-    text = re.sub(r"(?i)^(?:something|anything)\b\s*(?:like\s+)?(?:an?\s+)?", "", text.strip())
+    text = re.sub(r"(?i)^(?:something|anything)\b\s*(?:like\s+)?(?:an?\s+)?|\b(?:animated|moving|looping|video|nice|cool|beautiful|great|good)\b\s*", "", text.strip())
     if text:
         wish["backdrop"] = text
+        # (In a change “on” and “over” may be about something else.)
+        if last:
+            wish["least"] = 8
         req.cut(m.start(), end)
 
 
@@ -688,6 +727,9 @@ def read_media(req, wish, library, follow, picture):
             if not any(a < y and x < b for x, y in spans):
                 hits = search(text)
                 noun = re.match(r"(?i)[\"”']?\s*(?:\.\w{3,4}\b|" + NOUN + r"\b)", req.left[b:])
+                # “With rain” is the weather, also when there is a rain.mp4.
+                if not noun and set(words_of(text)) <= WEATHER and not re.search(r"(?i)\bmy\s+$", req.left[:a]):
+                    continue
                 if len(text) > 3 and (noun or re.search(r"(?i)\b(?:my|the|of|from|clips?|videos?|called|named|folder|trim|take|use|play|cut|crop|make|and|put|show|with|reverse|export)\s*[\"“']?\s*$|(?:^|\|)\s*$", req.left[:a])):
                     found.append((a, hits))
                     spans.append((a, b + (noun.end() if noun else 0)))
@@ -719,7 +761,7 @@ def read_media(req, wish, library, follow, picture):
         req.cut(a, b)
     if found:
         lost = [x for x in lost if x[0] != "clip" or not any(set(words_of(x[1])) & {*h[0].words, *h[0].folders} for h in found)]
-    elif not picture and not [x for x in lost if x[0] == "clip"] and (many or req.has(r"\b(?:my|the)\s+(?:(?:latest|newest|last|recent|own|new|best|favou?rite|\w+)\s+){0,2}" + NOUN)) and not (follow and not many):
+    elif not picture and not [x for x in lost if x[0] == "clip"] and (many or req.has(r"(?<!for )\b(?:my|the)\s+(?:(?:latest|newest|last|recent|own|new|best|favou?rite|\w+)\s+){0,2}" + NOUN)) and not (follow and not many):
         # “a montage of my latest clips”
         hits = library.newest(i for i in library.items if i.kind in kinds and "chimeravfx" not in i.folders)
         hits = [i for i in hits if moving and i.kind == "video"] or hits
@@ -968,13 +1010,13 @@ def read_wish(req, library, picture=None, last=None):
     read_output(req, wish)
     if "project" not in wish:
         read_media(req, wish, library, follow, picture)
-    if "clips" not in wish and not picture and not follow and "project" not in wish and not wish.get("lost"):
-        read_backdrop(req, wish)
+    if "clips" not in wish and not picture and "project" not in wish and not wish.get("lost"):
+        read_backdrop(req, wish, last)
     if req.take(r"\b(?:undo(?:\s+(?:that|it|this))?|revert|go\s+back(?:\s+to\s+\w+(?:\s+\w+){0,3})?|(?:back\s+to\s+)?(?:the\s+)?(?:previous|earlier)\s+(?:version|one))\b"):
         wish["undo"] = True
-    if req.take(r"\b(?:no|without|remove|delete|drop|lose|take\s+(?:away|off|out))\s+(?:the\s+|any\s+)?(?:titles?|text|words|captions?|headline|writing)\b"):
+    if req.take(r"\b(?:no|without|remove|delete|drop|lose|get\s+rid\s+of|take\s+(?:away|off|out))\s+(?:the\s+|any\s+)?(?:titles?|text|words|captions?|headline|writing)\b|\btake\s+the\s+(?:title|text|words|caption|headline|writing)\s+(?:away|off|out)\b"):
         wish["title"] = None
-    if req.take(r"\b(?:no|without|remove|delete|drop)\s+(?:the\s+|any\s+|all\s+)?(?:effects?|looks?|filters?)\b|\b(?:original|normal)\s+(?:look|colou?rs)\b"):
+    if req.take(r"\b(?:no|without|remove|delete|drop|get\s+rid\s+of|take\s+(?:away|off|out))\s+(?:the\s+|any\s+|all\s+)?(?:effects?|looks?|filters?)\b|\b(?:original|normal)\s+(?:look|colou?rs)\b"):
         wish["plain"] = True
     if req.take(r"\b(?:hold|keep)\s+(?:it\s+)?still\b|\b(?:no|without)\s+(?:the\s+|any\s+)?(?:movement|motion|zoom|camera\s+move\w*)\b|\bdon't\s+move\b|\bstatic\b"):
         wish["still"] = True
@@ -1011,13 +1053,40 @@ def look_ups(wish):
 
 
 REDRAWN = {"paint", "print", "stylize", "retro", "glitch", "y2k", "trippy", "stack"}     # looks of which one is enough
-OVER = {"snow", "rain", "confetti", "petals", "hearts", "fire", "sparks", "fog", "dust", "bokehLights", "lightning", "fireworks", "burstShapes", "laserBeams", "speedLines", "discoLights", "codeRain", "scribbles", "vignetteLight"}
+
+
+# What is behind things one can see through: snow falls at night, leaves in the evening sun. (Generator/preset, or a color.)
+GROUNDS = {"snow": "clouds/Moonlit", "fog": "clouds/Moonlit", "rain": "clouds/Storm", "lightning": "clouds/Storm", "fireworks": "starfield/Quiet Night", "fire": "smokeBackdrop/Ember", "sparks": "smokeBackdrop/Ember",
+           "petals": "meshGradient/Peach Sky", "petals/Autumn Leaves": "clouds/Golden Hour", "petals/White Wedding": "silk/Champagne", "petals/Rose Petals": "silk/Black Satin", "hearts": "meshGradient/Peach Sky",
+           "confetti": "meshGradient", "bokehLights": "silk/Midnight", "dust": "silk/Midnight", "scribbles": "paperTexture", "burstShapes": "paperTexture", "speedLines": "paperTexture"}
 
 
 def background(found):
-    """The best generator an answer has. Those one can see through get a dark ground."""
-    first, name = found["results"][0], found["names"][0]
-    return {"generator": "smokeBackdrop", "over": first, "name": name} if first in OVER else {"generator": first, "name": name}
+    """The best generator an answer has, and what is behind it."""
+    first, name, preset = found["results"][0], found["names"][0], found["presets"][0]
+    return behind(first, preset, preset if " " in preset else "%s (%s)" % (name, preset) if preset else name, first in found["overlays"])
+
+
+def standing_on(p):
+    """The same for what is laid over a picture: falling snow."""
+    return behind(p["ops"][0]["generator"], p["ops"][0].get("preset", ""), p["name"], True)
+
+
+def behind(generator, preset, name, clear):
+    """What a title stands on. `clear`: one can see through it."""
+    b = {"generator": generator, "preset": preset, "name": name}
+    return dict(b, on=GROUNDS.get(generator + "/" + preset) or GROUNDS.get(generator, "#07060D")) if clear else b
+
+
+def cleared(b):
+    """The same without what falls in front of it."""
+    name, _, preset = b["on"].partition("/")
+    return {"color": name} if name[0] == "#" else {"generator": name, "preset": preset, "name": preset or re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name).title()}
+
+
+def same(p, q):
+    """The same thing of the library, perhaps another kind of it: a blizzard is snow."""
+    return p["name"] == q["name"] or p["kind"] == q["kind"] == "overlay" and p["ops"][0]["generator"] == q["ops"][0]["generator"]
 
 
 def understand(wish, steps):
@@ -1029,7 +1098,7 @@ def understand(wish, steps):
     for asked in wish["ask"]:
         more = steps.pop(0).get("parts", [])
         # Only when no name was in the words. (One wish for a look is enough of a guess.)
-        parts += [p for p in more if p["kind"] == "motion" and not any(q["kind"] == "motion" for q in parts)] + (looks(more)[:1] if not looks(parts) else [])
+        parts += [dict(p, guess=True) for p in ([p for p in more if p["kind"] == "motion" and not any(q["kind"] == "motion" for q in parts)] + (looks(more)[:1] if not looks(parts) else []))]
         if not more and not parts:
             wish.setdefault("unknown", []).append(asked)
     wish["parts"], wish["without"] = parts, without
@@ -1052,8 +1121,10 @@ def understand(wish, steps):
         color = next((c for c in words_of(words) if c in COLORS), None)
         if color and not [w for w in words_of(words) if w not in COLORS and w not in ("plain", "solid", "simple", "flat", "bright", "dark", "light", "deep")]:
             wish["backdrop"] = {"color": color}
-        elif r:
+        elif r and found["fits"][0] >= wish.get("least", 0):
             wish["backdrop"] = background(found)
+            # “over rain and lightning”: both of them
+            wish["parts"] += [p for p in more if p["kind"] == "overlay" and p["ops"][0]["generator"] != r[0]]
         elif color:
             wish["backdrop"] = {"color": color}
         else:
@@ -1090,7 +1161,9 @@ def apply_wish(plan, wish, follow):
         plan["looks"], plan["overlays"] = [], []
     for p in wish.get("without", []):
         for key in ("looks", "motions", "overlays"):
-            plan[key] = [q for q in plan[key] if q["name"] != p["name"]]
+            plan[key] = [q for q in plan[key] if not same(p, q)]
+        if p["kind"] == "overlay" and (plan.get("backdrop") or {}).get("on") and plan["backdrop"]["generator"] == p["ops"][0]["generator"]:
+            plan["backdrop"] = cleared(plan["backdrop"])
     motions = [p for p in wish["parts"] if p["kind"] == "motion"]
     looks = [p for p in wish["parts"] if p["kind"] not in ("motion", "overlay")]
     if motions:
@@ -1105,11 +1178,21 @@ def apply_wish(plan, wish, follow):
             plan["looks"] = [q for q in plan["looks"] if q["category"] not in REDRAWN]
         plan["looks"] = [q for q in plan["looks"] if q["name"] != p["name"]] + [p]
     for p in wish["parts"]:
-        if p["kind"] == "overlay" and p["name"] not in [q["name"] for q in plan["overlays"]]:
-            plan["overlays"].append(p)
+        if p["kind"] == "overlay" and (plan.get("backdrop") or {}).get("generator") == p["ops"][0]["generator"]:
+            plan["backdrop"] = standing_on(p)
+        elif p["kind"] == "overlay":
+            plan["overlays"] = [q for q in plan["overlays"] if not same(p, q)] + [p]
     if "title" in wish:
+        (plan.get("title") or {}).pop("made", None)
         plan["title"] = {**(plan.get("title") or {}), "lines": wish["title"]} if wish["title"] else None
     if plan.get("title"):
+        if wish.get("without") or wish.get("plain"):
+            # The letters may have come from the look that goes.
+            plan["title"].pop("made", None)
+        if wish.get("title_below"):
+            # (Letters for one line don't suit two.)
+            plan["title"]["lines"] = plan["title"]["lines"][:1] + [wish["title_below"]]
+            plan["title"].pop("made", None)
         for key in ("when", "where", "color", "scale"):
             if "title_" + key in wish:
                 plan["title"][key] = wish["title_" + key]
@@ -1157,7 +1240,7 @@ def change(plan, what, follow):
 
 DESIGN_FOR = [   # a title that suits the look, when none was asked for
     (r"Mall Photo Booth|Digicam|Flip Phone|Bubblegum|After School", "Chrome Y2K"), (r"Glitch|Signal|Datamosh|Corrupt|RGB", "Glitch Title"), (r"Neon|Cyber", "Neon Sign"),
-    (r"Matinee|Golden Reel|Hard Shadow|Midnight|Flicker", "Cinematic"), (r"Silent|Old Film|Typew", "Typewriter"), (r"Pocket Console|Home Computer|Dither|Pixel", "Arcade"), (r"Blush|Dream|Soft", "Thin and Wide"),
+    (r"Matinee|Golden Reel|Hard Shadow|Midnight|Flicker", "Cinematic"), (r"Silent|Old Film|Typew", "Typewriter"), (r"Pocket Console|Home Computer|Dither|Pixel", "Arcade"), (r"Blush|Dream|Soft|Wedding", "Thin and Wide"),
 ]
 BACKDROP_FOR = {"Chrome Y2K": "bubblesY2K", "Cinematic": "smokeBackdrop", "Neon Sign": "smokeBackdrop", "Retro Sunset": "synthHorizon", "Arcade": "starfield", "Typewriter": "paperTexture",
                 "Paper Label": "paperTexture", "Glitch Title": "tvStatic", "Thin and Wide": "silk", "News Banner": "network"}
@@ -1345,11 +1428,13 @@ class Maker:
         plan = self.plan
         self.length = plan.get("seconds") or (6.0 if plan.get("title") else 8.0)
         b = plan.get("backdrop") or {"generator": BACKDROP_FOR.get(self.design(), "meshGradient")}
-        if b.get("color"):
-            return [{"op": "add_solid", "color": b["color"], "duration": self.length, "as": "main"}]
-        ops = [{"op": "add_generator", "generator": b["generator"], "duration": self.length, "as": "main"}]
-        if b.get("over"):
-            ops.append({"op": "add_generator", "generator": b["over"], "at": 0, "duration": self.length, "how": "connect"})
+        layers = [b["on"]] if b.get("on") else []
+        layers.append(b.get("color") or b["generator"] + ("/" + b["preset"] if b.get("preset") else ""))
+        ops = []
+        for x in layers:
+            name, _, preset = x.partition("/")
+            what = {"op": "add_solid", "color": x} if x == b.get("color") or x[0] == "#" else {"op": "add_generator", "generator": name, **({"preset": preset} if preset else {})}
+            ops.append({**what, "duration": self.length, **({"at": 0, "how": "connect"} if ops else {"as": "main"})})
         return ops
 
     def project(self, info):
@@ -1366,17 +1451,20 @@ class Maker:
         t = self.plan.get("title")
         if not t:
             return None
-        if t.get("design"):
-            return t["design"]
-        text = " ".join(p["name"] for p in self.plan["looks"]) + " " + str((self.plan.get("backdrop") or {}).get("generator") or "")
+        if t.get("design") or t.get("made"):
+            return t.get("design") or t["made"]
+        text = " ".join([p["name"] for p in self.plan["looks"]] + [str((self.plan.get("backdrop") or {}).get(k) or "") for k in ("generator", "name")])
         fits = next((d for pattern, d in DESIGN_FOR if re.search(pattern, text, re.I)), None)
         if (self.plan.get("backdrop") or {}).get("generator") in BACKDROP_FOR.values() and not fits:
             fits = next(d for d, g in BACKDROP_FOR.items() if g == self.plan["backdrop"]["generator"])
         long = max(len(x) for x in t["lines"])
         if long > 40 or fits in ("Neon Sign", "Chrome Y2K", "Glitch Title", "Retro Sunset", "Arcade") and long > 22:
             fits = "Clean Title"
-        # (Three words and more would be a tower of three lines.)
-        return fits or ("Big Headline" if long <= 16 and len(t["lines"]) == 1 and len(t["lines"][0].split()) < 3 else "Cinematic" if self.plan["kind"] == "title" else "Clean Title")
+        # (On a picture three words and more would be a tower that hides it.)
+        alone = self.plan["kind"] == "title"
+        big = len(t["lines"]) == 1 and (long <= 26 if alone else long <= 16 and len(re.findall(r"\w+", t["lines"][0])) < 3)
+        # (The fine letters of a film need a quiet ground.)
+        return fits or ("Big Headline" if big else "Cinematic" if alone and not self.plan.get("backdrop") else "Clean Title")
 
     def title(self):
         t = self.plan.get("title")
@@ -1391,7 +1479,9 @@ class Maker:
         else:
             at = min(0.3, total * 0.05)
             long = total - at
-        op = {"op": "add_title", "title": self.design(), "texts": t["lines"], "at": round(at, 2), "duration": round(long, 2)}
+        # (A change of something else later leaves the letters as they are.)
+        t["made"] = self.design()
+        op = {"op": "add_title", "title": t["made"], "texts": t["lines"], "at": round(at, 2), "duration": round(long, 2)}
         if t.get("where"):
             op["position"] = t["where"]
         elif self.plan["kind"] == "scene" and op["title"] in LOW:
@@ -1399,8 +1489,14 @@ class Maker:
             op["position"] = "bottom"
         if t.get("color"):
             op["color"] = t["color"]
-        if t.get("scale"):
-            op["scale"] = round(100 * t["scale"])
+        scale = t.get("scale") or 1
+        if re.search("left|right", t.get("where") or ""):
+            scale *= 0.6
+        elif self.plan["kind"] == "title" and t["made"] in ("Cinematic", "Clean Title"):
+            # Quiet designs that have the frame to themselves may be larger, to be read in a small player.
+            scale *= min(1.4, max(1, 16 / len(t["lines"][0])))
+        if scale != 1:
+            op["scale"] = round(100 * scale)
         self.titled = at + long * 0.55
         return [op]
 
@@ -1479,7 +1575,9 @@ def prune(cache, history):
             shutil.rmtree(path, ignore_errors=True) if os.path.isdir(path) else os.remove(path)
     for path in glob.glob(os.path.join(cache, "pictures", "*", "*")):
         if path not in used and time.time() - os.path.getmtime(path) > 3600:
-            shutil.rmtree(os.path.dirname(path), ignore_errors=True)
+            os.remove(path)
+            if not os.listdir(os.path.dirname(path)):
+                os.rmdir(os.path.dirname(path))
     files = []
     for folder, _, names in os.walk(cache):
         for n in names:
@@ -1502,7 +1600,7 @@ def prune(cache, history):
 def lost_text(lost, folders=None):
     """Names that nothing answers to, and what to do. `folders`: there is no video without them, so it matters where they were looked for."""
     what = "clip" if any(w == "clip" for w, _ in lost) else "song"
-    names, one = ["“%s”" % n[:60] for w, n in lost if w == what][:4], sum(w == what for w, _ in lost) == 1
+    names, one = ["“%s”" % re.sub(r"(?i)^(?:an?|the|some)\s+", "", n)[:60] for w, n in lost if w == what][:4], sum(w == what for w, _ in lost) == 1
     text = "%s called %s" % ("no " + what if one else "no %ss" % what, listed(names, "or"))
     if folders is None:
         text = "I found " + text
@@ -1519,7 +1617,8 @@ def make_plan(req, picture, library, history, ask):
     base = history.of_file(picture["digest"]) if picture else history.newest()
     same = not base and picture and req.has(r"\b(?:the\s+)?same\b|\blikewise\b|\bthis\s+one\s+too\b") and history.newest()
     text = req.left
-    if same or base and (picture or re.search(FOLLOW, text)) and not re.search(r"(?i)\b(?:make|create|give\s+me|i\s+want|i\s+need|an?)\s+(?:[\w-]+\s+){0,6}(?:intro|outro|montage|slideshow|title\s+card|opener)\b", text):
+    about = base and (picture or re.search(FOLLOW, text) or base["plan"]["kind"] == "title" and re.match(r"(?i)\W*(?:on|over|with|in\s+front\s+of|against)\b", text))
+    if same or about and not re.search(r"(?i)\b(?:make|create|give\s+me|i\s+want|i\s+need|an?)\s+(?:[\w-]+\s+){0,6}(?:intro|outro|montage|slideshow|title\s+card|opener)\b", text):
         plan = json.loads(json.dumps((same or base)["plan"]))
         wish = read_wish(req, library, picture if same else None, plan)
         # A clip or project of its own makes it something new, even when it says “it”.
@@ -1536,6 +1635,13 @@ def make_plan(req, picture, library, history, ask):
     understand(wish, ask(look_ups(wish)))
     if not plan:
         plan = nothing(req, wish, library, ask)
+    elif plan["kind"] == "title" and not wish.get("backdrop"):
+        falls = next((p for p in wish["parts"] if p["kind"] == "overlay" and len(p["ops"]) == 1 and not p.get("guess")), None)
+        if falls:
+            wish["backdrop"] = standing_on(falls)
+            wish["parts"].remove(falls)
+        else:
+            themed(req, wish, ask)
     if wish.get("lost") and plan["kind"] == "montage" and not wish.get("clips"):
         raise JobError(lost_text(wish["lost"], library.folders), 2)
     apply_wish(plan, wish, False)
@@ -1566,22 +1672,38 @@ def changed(plan, base, wish, picture, library, history, ask):
             raise JobError("There is no title in the last video yet. Say what to write, like “write SALE on it”.", 2)
         if not plan.get("music") and ("louder" in change or "quieter" in change):
             raise JobError("There is no music in the last video yet. Name a song of yours, like “with Wraith under it”.", 2)
-        if not wish["parts"] and not any(k in wish for k in SETTINGS + ("title", "seconds", "speed", "music", "clips")):
+        if wish.get("no_ground") and not wish["parts"]:
+            raise JobError("I can only change the background of a title, not what is behind a picture or in a clip.", 2)
+        if not wish["parts"] and not any(k in SETTINGS + ("title", "design", "seconds", "speed", "music", "clips") or k.startswith("title_") for k in wish):
             raise JobError("I couldn't tell what to change about the last video. Say it like “make it faster”, “now in black and white”, “add snow”, “put the title at the end” or “make it vertical”.", 2)
         wish["same"] = True
     return plan, base, wish
 
 
+def themed(req, wish, ask):
+    """A background that the words name without saying so: “a halloween intro”, “northern lights with the title ALASKA”, “a video of falling leaves”."""
+    words = words_of(req.left + " " + " ".join(n for _, n in wish.get("lost", [])))
+    sure = [p for p in wish["parts"] if p["kind"] != "overlay" and not p.get("guess")]
+    used = {w for p in sure for w in words_of(p["words"])} | {"background", "backdrop", "animated", "animation", "moving"}
+    own = [w for w, after in zip(words, words[1:] + [""]) if (w not in FILLER or w == "new" and after == "year") and w not in used and len(w) > 2]
+    found = ask([{"op": "list_effects", "kind": "generators", "query": " ".join(own)}])[0] if own else {}
+    # (Many words fit many things a little. Those for music show nothing without it.)
+    if not found.get("results") or found["fits"][0] < max(8, 4 * len(own)) or found["results"][0].startswith("audio"):
+        return False
+    wish["backdrop"] = b = background(found)
+    def twice(p):
+        """What the background shows already isn't put over it as well."""
+        said = set(words_of(p["words"]))
+        return p.get("guess") and said <= set(own) or (p["ops"][0]["generator"] == b["generator"] if p["kind"] == "overlay" else said & set(words_of(b["name"])))
+    wish["parts"] = [p for p in wish["parts"] if not twice(p)]
+    wish.pop("lost", None)
+    return True
+
+
 def nothing(req, wish, library, ask):
     """What to do when no picture, clip or title is there: a moving background, if the words name one, else say what is missing."""
-    own = [w for w in words_of(req.left) if w not in FILLER and len(w) > 3]
-    if own and not wish.get("lost") and req.has(r"\b(?:videos?|clip|loop\w*|background|backdrop|animat\w+|wallpaper|make|create|show|give)\b"):
-        found = ask([{"op": "list_effects", "kind": "generators", "query": " ".join(own)}])[0]
-        r = found.get("results", [])
-        if r and any(w[:5] in r[0].lower() for w in own):
-            wish["backdrop"] = background(found)
-            wish["parts"] = [p for p in wish["parts"] if p["kind"] != "overlay" and not any(w[:5] in r[0].lower() for w in words_of(p["words"]))]
-            return {"kind": "title", "looks": [], "motions": [], "overlays": []}
+    if req.has(r"\b(?:videos?|clip|loop\w*|background|backdrop|animat\w+|wallpaper|make|create|show|give)\b") and not re.search(MISSING, req.text) and themed(req, wish, ask):
+        return {"kind": "title", "looks": [], "motions": [], "overlays": []}
     if wish.get("lost"):
         raise JobError(lost_text(wish["lost"], library.folders), 2)
     wish["title"] = suggested_title(req)

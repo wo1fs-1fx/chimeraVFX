@@ -159,11 +159,15 @@ public struct SearchText: Sendable {
 }
 
 public extension EffectDef {
+    /// Falling, burning or glowing things on nothing, to lie over a picture.
+    var isOverlay: Bool { kind == .generator && tags.contains("overlay") }
+
     /// The preset that is called what somebody looks for: "chipmunk" brings Pitch with “Chipmunk”, "soft glow" Glow with “Soft”.
     /// nil when the words only say what the effect is.
     func preset(for words: SearchWords) -> EffectPreset? {
         func split(_ s: String) -> [String] { SearchWords.plain(s).split(separator: " ").map(String.init) }
-        let all = words.list, own = split(name), left = all.filter { !own.contains($0) }
+        // (All that lies over a picture falls or floats: “falling snow” is no “Falling Ash”.)
+        let all = words.list, own = split(name) + (isOverlay ? ["falling", "flying", "floating"] : []), left = all.filter { !own.contains($0) }
         guard !left.isEmpty else { return nil }
         let named = presets.map { (preset: $0, words: split($0.name)) }
         return named.first { SearchWords.whole($0.preset.name.lowercased()) == words.whole }?.preset

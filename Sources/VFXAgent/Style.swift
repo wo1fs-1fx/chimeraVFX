@@ -104,14 +104,23 @@ enum Style {
         effect softFocus: softer, soft, soft light
         effect filmGrain: grainier, more grain
         overlay snow: snow, snowing, falling snow, snow falling, snowy, christmas, winter wonderland
+        overlay snow/Blizzard: blizzard, snowstorm, snow storm, heavy snow
+        overlay snow/Falling Ash: falling ash, ash falling
         overlay rain: rain, raining, rainy, falling rain, rain falling
+        overlay rain/Cloudburst: heavy rain, pouring rain, downpour
         overlay rain + overlay lightning: storm, stormy, thunderstorm
         overlay confetti: confetti, falling confetti, birthday, celebration
+        overlay confetti/Gold: gold confetti, golden confetti
+        overlay confetti/Money Rain: money rain, raining money, rain of money, falling money, flying money
         overlay petals: petals, falling petals, flower petals, cherry blossoms, cherry blossom, sakura
+        overlay petals/Autumn Leaves: falling leaves, leaves falling, autumn leaves, falling autumn leaves, fall leaves, leaves
+        overlay petals/Rose Petals: rose petals, falling rose petals, red petals
+        overlay hearts/Soap Bubbles: soap bubbles, floating bubbles, bubbles
         overlay hearts: hearts, floating hearts, valentine, valentines, valentines day
         overlay fire: fire, flames, burning, on fire, in flames
         overlay sparks: sparks, embers, flying sparks
         overlay fog: fog, foggy, mist, misty, smoke, smoky
+        overlay dust/Fairy Dust: fairy dust, pixie dust
         overlay dust: dust, dust particles, floating dust, dusty
         overlay bokehLights: bokeh lights
         overlay lightning: lightning, thunder
@@ -151,7 +160,7 @@ enum Style {
     private static let common: Set<String> = Set("""
         old film movie trailer night party snow rain fire dust fog mist smoke storm dark light bright warm cool cold blue pink pop action summer winter autumn sunset sunny christmas birthday halloween
         valentine valentines newyear newyearseve celebration wedding love hearts heart petals flowers club dream memory cute clean better nicer professional soft sharp golden gold ice water paper poster
-        stamp sticker page border frame framing grid mirror wave waves ripple bend tile tiles scan wall noise grain paint painting drawing sketch illustration musicvideo homevideo oldvideo oldphoto oldpicture
+        stamp sticker bubbles blizzard leaves page border frame framing grid mirror wave waves ripple bend tile tiles scan wall noise grain paint painting drawing sketch illustration musicvideo homevideo oldvideo oldphoto oldpicture
         oldphotograph oldmovie movietrailer antique color colour colors skin face key keying echo trail trails velocity shadow shadows outline stroke contour round rounded reflection portrait perspective pinch
         sphere negative temperature tint warmth exposure contrast brightness saturation adjust adjustment wheels gray grey dots monitor television tv tape pixel pixels news game gaming fashion modern
         natural nature neutral fresh city citynight space sky stars star magic magical epic depth alive push 3d matrix meme club hacker fish radio record speech voice phone gate
@@ -192,13 +201,17 @@ enum Style {
         return out
     }()
 
-    /// "effect vhs", "grade exposure 30"
+    /// "effect vhs", "grade exposure 30", "overlay petals/Autumn Leaves"
     private static func part(_ s: String) -> Part? {
         let w = s.split(separator: " ", maxSplits: 1).map(String.init)
         guard w.count == 2, let kind = Kind(rawValue: w[0]) else { return nil }
         switch kind {
         case .effect: return EffectRegistry.shared[w[1]].map(effect)
-        case .overlay: return EffectRegistry.shared[w[1]].map(overlay)
+        case .overlay:
+            let n = w[1].components(separatedBy: "/")
+            guard let d = EffectRegistry.shared[n[0]] else { return nil }
+            guard n.count > 1 else { return overlay(d) }
+            return d.presets.first { $0.name == n[1] }.map { overlay(d, $0) }
         case .stack: return PresetRegistry.shared.stack(w[1]).map(stack)
         case .look: return Words.look(w[1]).map(look)
         case .motion: return PresetRegistry.shared.motion(w[1]).map(motion)
@@ -212,7 +225,19 @@ enum Style {
     }
 
     private static func effect(_ d: EffectDef) -> Part { Part(words: "", kind: .effect, name: d.name, ops: [["op": "add_effect", "effect": .string(d.id)]]) }
-    private static func overlay(_ d: EffectDef) -> Part { Part(words: "", kind: .overlay, name: d.name, ops: [["op": "add_generator", "generator": .string(d.id)]]) }
+    private static func overlay(_ d: EffectDef, _ p: EffectPreset? = nil) -> Part {
+        var o: [String: JSON] = ["op": "add_generator", "generator": .string(d.id)]
+        if let p { o["preset"] = .string(p.name) }
+        // (“Gold” alone doesn't say what is falling.)
+        return Part(words: "", kind: .overlay, name: p.map { $0.name.contains(" ") ? $0.name : "\(d.name) (\($0.name))" } ?? d.name, ops: [o])
+    }
+    /// Two words, of which the first says which kind it is: white petals, neon rain.
+    private static func overlay(_ word: String, _ k: String) -> Part? {
+        guard !filler.contains(word), let p = table[k], p.kind == .overlay, p.ops.count == 1, p.ops[0]["preset"] == nil, let d = p.ops[0]["generator"]?.text.flatMap({ EffectRegistry.shared[$0] }), let s = d.preset(for: SearchWords(word)) else { return nil }
+        var kind = overlay(d, s)
+        kind.isCommon = p.isCommon
+        return kind
+    }
     private static func stack(_ s: EffectStack) -> Part { Part(words: "", kind: .stack, name: s.name, ops: [["op": "apply_stack", "stack": .string(s.name)]]) }
     private static func look(_ l: Look) -> Part { Part(words: "", kind: .look, name: l.name, ops: [["op": "apply_look", "look": .string(l.name)]]) }
     private static func motion(_ m: MotionPreset) -> Part { Part(words: "", kind: .motion, name: m.name, ops: [["op": "apply_motion", "motion": .string(m.name)]]) }
@@ -239,7 +264,8 @@ enum Style {
         if let h = EffectRegistry.shared.ranked(words, kinds: [.filter]).first { hits.append((effect(h.def), h.score)) }
         if let h = SearchText.ranked(r.stacks.map { ($0, SearchText($0)) }, q).first { hits.append((stack(h.item), h.fit.score)) }
         if let h = SearchText.ranked(LookStore.shared.all.map { ($0, SearchText($0.name, id: $0.id, groups: [$0.category])) }, q).first { hits.append((look(h.item), h.fit.score)) }
-        // (“Upside down” is no pan down: a movement has to have all of the words.)
+        // (“Upside down” is no pan down, and northern lights are no bokeh lights: these have to have all of the words.)
+        if let h = SearchText.ranked(EffectRegistry.shared.all.filter(\.isOverlay).map { ($0, SearchText($0)) }, q).first, h.fit.found == q.count { hits.append((overlay(h.item, h.item.preset(for: q)), h.fit.score)) }
         if let h = SearchText.ranked(r.motions.filter { [.camera, .loop].contains($0.group) }.map { ($0, SearchText($0)) }, q).first, h.fit.found == q.count { hits.append((motion(h.item), h.fit.score)) }
         // At least one of the words is a name or a tag; a word somewhere in a description is not enough.
         return hits.filter { $0.score >= 8 }.max { $0.score < $1.score }?.part
@@ -255,22 +281,26 @@ enum Style {
         let plain = text.lowercased().replacingOccurrences(of: "[’'`]", with: "", options: .regularExpression)
         for phrase in plain.components(separatedBy: CharacterSet(charactersIn: ",;.!?:()[]{}\"“”„\n/+|")) {
             let w = phrase.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "&" }).map(String.init), and: Set = ["and", "with", "plus"]
+            var i = 0, from = 0, rest: [String] = [], found = false, used: Set<Int> = []
+            /// What these words stand for.
+            func means(_ r: Range<Int>) -> Part? { named(w[r].joined()) ?? (r.count == 2 ? overlay(w[r.lowerBound], w[r.lowerBound + 1]) : nil) }
             /// Says something of its own, and is no other style: “with snow and rain”.
-            func isOther(_ j: Int) -> Bool { !filler.contains(w[j]) && !(named(w[j]) != nil && (j > 0 && and.contains(w[j - 1]) || j + 1 < w.count && and.contains(w[j + 1]))) }
-            var i = 0, from = 0, rest: [String] = [], found = false
+            func isOther(_ j: Int) -> Bool { !used.contains(j) && !filler.contains(w[j]) && !Words.colors.contains(w[j]) && !(named(w[j]) != nil && (j > 0 && and.contains(w[j - 1]) || j + 1 < w.count && and.contains(w[j + 1]))) }
             while i < w.count {
                 let n = (1...min(6, w.count - i)).reversed().first { n in
                     // “a soft glow” is a glow: a word for how much is no style of its own in front of one.
-                    n > 1 ? named(w[i..<i + n].joined()) != nil : !((few.contains(w[i]) || many.contains(w[i])) && i + 1 < w.count && named(w[i + 1]) != nil) && named(w[i]) != nil
+                    n > 1 ? means(i..<i + n) != nil : !((few.contains(w[i]) || many.contains(w[i])) && i + 1 < w.count && named(w[i + 1]) != nil) && named(w[i]) != nil
                 }
                 // “A cool edit” isn't about colors.
-                guard let n, n > 1 || w[i] != "cool", var p = named(w[i..<i + n].joined()) else { rest.append(w[i]); i += 1; continue }
+                guard let n, n > 1 || w[i] != "cool", var p = means(i..<i + n) else { rest.append(w[i]); i += 1; continue }
                 let lead = Array(w[from..<i].suffix(5)), next = i + n < w.count ? w[i + n] : ""
                 // “It looks old” is a style, an old camcorder is a camcorder.
                 if n == 1, w[i] == "old" && !next.isEmpty && !after.contains(next) || found && lead.isEmpty && kinds.contains(w[i]) { i += 1; from = i; continue }
                 // Alone between two commas it can only be the style, unless it is what the video is of or made from.
                 let alone = !(0..<i).contains { isOther($0) || ["of", "from", "my", "our"].contains(w[$0]) } && !(i + n..<w.count).contains(where: isOther) && !things.contains(next)
-                let no = lead.contains(where: not.contains) && p.ops[0]["effect"] != "cutout"
+                // “No snow”, “take the snow out”, “get rid of the snow”
+                let gone = lead.contains(where: not.contains) || lead.contains(where: ["take", "turn", "switch", "get"].contains) && ["out", "off", "away", "rid"].contains { $0 == next || lead.contains($0) }
+                let no = gone && p.ops[0]["effect"] != "cutout"
                 if exact, p.isCommon, !alone, !no, !said(lead, next) { i += n; continue }
                 p.words = w[i..<i + n].joined(separator: " ")
                 if no { without.append(p) } else {
@@ -278,6 +308,7 @@ enum Style {
                     add(p)
                 }
                 found = true
+                used.formUnion(i..<i + n)
                 i += n
                 from = i
             }
