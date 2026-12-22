@@ -668,8 +668,8 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
     /// Each tool is quick, and five hundred of the slowest take eight minutes of the processor for one table. They are stopped by what they take all together.
     @Test(.timeLimit(.minutes(1))) func manySlowTools() throws {
         func look(_ n: Int) -> String { #"{"format":"chimerafx.look","version":2,"name":"x","passes":[{"name":"p","tools":["# + Array(repeating: #"{"type":"tealOrange","params":{"strength":50}}"#, count: n).joined(separator: ",") + "]}]}" }
-        #expect { try LookScript.bake(look(500), tables: 1, size: 17, most: 10) } throws: { "\($0)".contains("takes too long") }
-        #expect(try LookScript.bake(look(3), tables: 1, size: 17, most: 10).count == 17 * 17 * 17)
+        #expect { try LookScript.bake(look(500), tables: 1, size: 17, most: 100) } throws: { "\($0)".contains("takes too long") }
+        #expect(try LookScript.bake(look(3), tables: 1, size: 17, most: 100).count == 17 * 17 * 17)
     }
 
     /// What a project names as a LUT can be a device or a pipe: that would be read until the memory is full.
