@@ -63,11 +63,14 @@ final class Rack {
     var end: Int { last + tail }
 
     func add(_ unit: SoundUnit, _ e: Effect, _ def: EffectDef, _ plan: SoundPlan, _ pool: SourcePool, waits: Bool) {
-        let p = evaluator.values(e, def, clip: voice.clip, at: voice.clip.duration), isFixed = !e.params.values.contains { $0.isAnimated }
+        let end = voice.clip.duration, p = evaluator.values(e, def, clip: voice.clip, at: end), isFixed = !e.params.values.contains { $0.isAnimated }
         unit.meet(voice, p, in: plan, pool, waits: waits)
         stations.append(Station(unit: unit, effect: e, def: def, fixed: isFixed ? p : nil, before: delay))
         delay += unit.delay
-        memory += Int(unit.memory(p) * Mixer.rate)
+        // Settings that move: as long as it takes with any of them.
+        let times = isFixed ? [] : e.params.values.flatMap { $0.keys.map(\.t) } + stride(from: 0, to: end, by: max(0.1, end / 16))
+        let longest = times.map { unit.memory(evaluator.values(e, def, clip: voice.clip, at: $0)) }.reduce(unit.memory(p), max)
+        memory += Int(longest * Mixer.rate)
         tail += Int(unit.tail(p) * Mixer.rate)
     }
 
@@ -167,9 +170,13 @@ final class VoicePlayer {
     private let waits: Bool, rings: Bool
     /// Where it can no longer be heard, with what rings on.
     let last: Int
+    /// The block that was worked out last, whether any of it can be heard, and whether nothing is missing in it.
     private let buffer = Stereo(MixSession.size)
+    private var isHeard = false, isWhole = true
     /// How much of each side goes to each side, when that never changes.
     private let steady: [Float]?
+    /// Whether expressions move its effects.
+    let hasExpressions: Bool
 
     /// nil when its file can't be read.
     init?(_ v: Voice, _ evaluator: Evaluator, _ plan: SoundPlan, _ pool: SourcePool, waits: Bool) {
@@ -200,6 +207,7 @@ final class VoicePlayer {
         last = v.last + (rings ? tail : 0)
         let isLevel = !v.clip.prop("volume").isAnimated && !v.clip.prop("pan").isAnimated
         steady = isLevel ? VoicePlayer.gains(v, v.start, evaluator) : nil
+        hasExpressions = v.clip.effects.contains { $0.params.values.contains { $0.expression?.isEmpty == false } }
     }
 
     /// Asks for the start of its file early, so that it is there in time.
@@ -207,23 +215,25 @@ final class VoicePlayer {
         _ = reader.read(max(voice.first, block), 1, buffer.l, buffer.r, wait: false)
     }
 
-    /// Adds a block of the composition. False when something is missing for now.
-    func add(_ n: Int, _ l: Samples, _ r: Samples, wait: Bool) -> Bool {
+    /// Works out a block of the composition.
+    func render(_ n: Int, wait: Bool) {
         let size = VoicePlayer.size
-        guard n + rack.delay + size > voice.first else { return true }
-        let whole = rack.render(n, buffer.l, buffer.r, wait)
-        guard n + size > voice.first else { return whole }
+        isHeard = false
+        isWhole = true
+        guard n + rack.delay + size > voice.first else { return }
+        isWhole = rack.render(n, buffer.l, buffer.r, wait)
+        guard n + size > voice.first else { return }
+        isHeard = true
         Fader.apply(voice.opening, n, size, buffer.l, buffer.r)
         // What rings on ends by itself; the last bit is faded out so that the end is really silent.
         if rings { Fader.apply(Fade(from: last - (last - voice.last) / 4, to: last, rises: false), n, size, buffer.l, buffer.r) }
         else { Fader.apply(voice.closing, n, size, buffer.l, buffer.r) }
         for f in voice.more { Fader.apply(f, n, size, buffer.l, buffer.r) }
-        level(n, l, r)
-        return whole
     }
 
-    /// Adds the block at the clip's volume and place.
-    private func level(_ n: Int, _ l: Samples, _ r: Samples) {
+    /// Adds the block that was worked out, at the clip's volume and place. False when something is missing in it for now.
+    func add(_ n: Int, _ l: Samples, _ r: Samples) -> Bool {
+        guard isHeard else { return isWhole }
         let size = VoicePlayer.size, step = VoicePlayer.step
         var a = steady ?? VoicePlayer.gains(voice, n, evaluator)
         for k in stride(from: 0, to: size, by: steady == nil ? step : size) {
@@ -233,6 +243,7 @@ final class VoicePlayer {
             }
             a = b
         }
+        return isWhole
     }
 
     private static func gains(_ v: Voice, _ sample: Int, _ e: Evaluator) -> [Float] {

@@ -1,0 +1,144 @@
+import AppKit
+import Foundation
+import Testing
+import VFXAgent
+import VFXCore
+@testable import ChimeraVFXApp
+
+/// Nothing that was made gets lost: closing, quitting, other programs, slow disks.
+@MainActor @Suite(.serialized)
+struct SavingTests {
+    /// Another program changes the file of a project.
+    private func changeOutside(_ id: ID) throws {
+        let other = ProjectStore()
+        var p = try other.load(id)
+        p.notes = "from outside"
+        try other.save(p)
+    }
+
+    /// While a folder lies where the lock file should be, nothing can be written.
+    private func block(_ id: ID, _ on: Bool) throws {
+        let u = Places.projects.appendingPathComponent(".locks/\(id)")
+        try? FileManager.default.removeItem(at: u)
+        if on { try FileManager.default.createDirectory(at: u, withIntermediateDirectories: true) }
+    }
+
+    @Test func closingKeepsWhatCouldNotBeSaved() throws {
+        let m = try ModelBench.open(), id = m.project!.id
+        try changeOutside(id)
+        m.edit("Rename") { $0.name = "Mine" }
+        m.close()
+        // Both versions are here: theirs on screen, mine an undo away.
+        #expect(m.project?.notes == "from outside")
+        m.undo()
+        #expect(m.project?.name == "Mine")
+        m.close()
+        #expect(m.project == nil)
+        #expect(try ModelBench.file(id).name == "Mine")
+    }
+
+    @Test func openingAnotherKeepsWhatCouldNotBeSaved() throws {
+        let m = try ModelBench.open(), id = m.project!.id, other = try ModelBench.saved("Other")
+        try changeOutside(id)
+        m.edit("Rename") { $0.name = "Mine" }
+        m.open(other.id)
+        #expect(m.project?.id == id)
+        m.undo()
+        #expect(m.project?.name == "Mine")
+    }
+
+    @Test func asksWhenNothingCanBeWritten() throws {
+        let m = try ModelBench.open(), id = m.project!.id, other = try ModelBench.saved("Other")
+        try block(id, true)
+        m.edit("Rename") { $0.name = "Mine" }
+        m.open(other.id)
+        #expect(m.project?.name == "Mine")
+        m.panels.question?.action()     // "Try Again", too early
+        #expect(m.project?.name == "Mine")
+        try block(id, false)
+        try #require(m.panels.question).action()
+        #expect(m.project?.id == other.id)
+        #expect(try ModelBench.file(id).name == "Mine")
+    }
+
+    @Test func discardingGoesOn() throws {
+        let m = try ModelBench.open(), id = m.project!.id
+        try block(id, true)
+        m.edit("Rename") { $0.name = "Mine" }
+        m.close()
+        try #require(m.panels.question?.other).action()
+        #expect(m.project == nil && !m.unsaved)
+    }
+
+    @Test func quittingAsks() throws {
+        _ = NSApplication.shared
+        let d = AppDelegate()
+        d.applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification))
+        d.model.open(try ModelBench.saved("Quitting", d.model.store))
+        try block(d.model.project!.id, true)
+        d.model.edit("Rename") { $0.name = "Mine" }
+        #expect(d.applicationShouldTerminate(NSApplication.shared) == .terminateCancel)
+        #expect(d.model.panels.question != nil)
+        try block(d.model.project!.id, false)
+        #expect(d.applicationShouldTerminate(NSApplication.shared) == .terminateNow)
+    }
+
+    @Test func triesAgainByItself() async throws {
+        let m = try ModelBench.open(), id = m.project!.id
+        m.saveDelay = (0.02, 0.2, 0.05)
+        try block(id, true)
+        m.edit("Rename") { $0.name = "Mine" }
+        #expect(await ModelBench.until { m.saveProblem != nil })
+        try block(id, false)
+        #expect(await ModelBench.until { !m.unsaved })
+        #expect(m.saveProblem == nil)
+        #expect(try ModelBench.file(id).name == "Mine")
+    }
+
+    /// (A project without a file: the disk was full when it was made.)
+    @Test func aProjectWithoutAFileGetsOne() async throws {
+        let m = try ModelBench.open()
+        m.saveDelay = (0.02, 0.2, 0.05)
+        let p = Project(id: m.store.freeID("Without"), name: "Without", width: 100, height: 100, fps: 30)
+        m.open(p)
+        #expect(await ModelBench.until { !m.unsaved })
+        #expect(m.store.exists(p.id))
+    }
+
+    @Test func savingNowWaitsForTheSaveThatIsRunning() async throws {
+        let m = try ModelBench.open()
+        m.saveDelay = (0.01, 0.2, 0.05)
+        m.edit("Fill") { p in for i in 0..<5000 { p.media.append(MediaItem(id: "m\(i)", name: "x", kind: .image, path: "/x\(i)")) } }
+        // Some of these find it being written.
+        for i in 0..<12 {
+            m.edit("Count") { $0.notes = "\(i)" }
+            try await Task.sleep(nanoseconds: UInt64(8 + i * 4) * 1_000_000)
+            m.saveNow()
+            #expect(!m.unsaved)
+            #expect(try ModelBench.file(m.project!.id).notes == "\(i)")
+        }
+        #expect(try ModelBench.file(m.project!.id).media.count == 5000)
+    }
+
+    @Test func changesWithoutAPauseAreSavedToo() async throws {
+        let m = try ModelBench.open(), id = m.project!.id
+        m.saveDelay = (0.5, 0.8, 10)
+        var n = 0
+        // (Never half a second of rest.)
+        #expect(await ModelBench.until {
+            n += 1
+            m.edit("Count") { $0.notes = "\(n)" }
+            return (try? ModelBench.file(id))?.notes != nil
+        })
+        #expect(m.unsaved)
+    }
+
+    @Test func openingTheOpenProjectAgainKeepsTheLastChange() throws {
+        let m = try ModelBench.open()
+        m.edit("Rename") { $0.name = "Newer" }
+        m.open(m.project!.id)
+        #expect(m.project?.name == "Newer")
+        m.close()
+        #expect(try ModelBench.file(m.store.list().first { $0.name == "Newer" }!.id).name == "Newer")
+    }
+}

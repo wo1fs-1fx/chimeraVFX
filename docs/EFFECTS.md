@@ -50,8 +50,9 @@ Short forms make the usual kinds. The shader gets them ready to use, as members 
 | `.text(…)`, `ParamSpec(id:, kind: .media / .lut / .font…)` | not in `p`; used by assets |
 | `.edges("mirror")`, `.seed()` | `p.edges` for `fx.src(uv, p.edges)`; `p.seed` |
 
-`range` is what is allowed, `slider` the part people usually want. Add `.in("Group")` to put settings under a heading, and
-`.when("mode", "a", "b")` to show one only when a choice or switch has certain values. Every number, point, angle and color can be
+`range` is what is allowed, `slider` the part people usually want. Add `.in("Group")` to put settings under a heading. A setting that does nothing
+until another one is changed is confusing, so it stays hidden until then: `.when("mode", "a", "b")` shows it with certain values of a choice or
+switch (`"true"`), `.when("drift", over: 0)` while a number is away from 0. Every number, point, angle and color can be
 keyframed. Filters and generators get a `mix` setting from the engine; don't add one. A setting named like a Metal word gets an underscore (`p.half_`).
 
 Closures in Swift (`margin:`, `times:`, assets) get the settings as `p`: `p["size"]` is a number, `p.bool("on")` a switch, `p.text("mode") == "soft"` a choice.

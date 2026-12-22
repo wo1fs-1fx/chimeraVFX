@@ -97,19 +97,25 @@ enum FrameEffects {
             .toggle("only", "Shadow Only", false, "Hides the picture itself"),
         ],
         presets: [
-            EffectPreset("Flat Icon", ["fade": 0, "length": 2000, "opacity": 26]),
+            EffectPreset("Flat Icon", ["fade": 0, "length": 1550, "opacity": 26]),
             EffectPreset("Block Letters", ["length": 46, "fade": 0, "opacity": 100, "color": "#E8458B", "paint": "shade"]),
             EffectPreset("Pulled Out", ["length": 260, "fade": 100, "opacity": 100, "paint": "picture", "angle": 20]),
-            EffectPreset("Low Sun", ["length": 1400, "angle": 12, "opacity": 50, "color": "#0A0A12"]),
+            EffectPreset("Low Sun", ["length": 1100, "angle": 12, "opacity": 50, "color": "#0A0A12"]),
         ],
         // Each step looks back towards the light four times as far as the one before, so a few of them cover any length.
         passes: [.run("reach", times: { (doublings($0["length"] / 2) + 1) / 2 }), .run("effect")],
         margin: { $0["length"] },
         stage: .cutout,
         shader: frames + """
+        // Whether looking back towards the light meets the clip at all. There is room on every side of it, but the shadow needs only one.
+        static bool shaded(FX fx, float2 way) {
+          way = select(way, float2(1e-6), abs(way) < 1e-6); float2 e = 2.0 * fx.texel(), a = (fx.uv + e) / way, b = (fx.uv - 1.0 - e) / way, near = min(a, b), far = max(a, b);
+          return max(max(near.x, near.y), 0.0) <= min(min(far.x, far.y), 1.0);
+        }
         // x: how covered the thing is that throws the shadow here, y: how far away it is (0…1 of the length).
         float4 reach(FX fx, P p) {
           float2 way = float2(cos(p.angle), sin(p.angle)) * p.length / fx.size, best = 0.0; float most = 0.0, part = exp2(2.0 * float(fx.iter - fx.iters));
+          if (!shaded(fx, way)) return float4(0.0, 0.0, 0.0, 1.0);
           for (int i = 0; i < 4; i++) {
             float d = part * float(i); float2 at = fx.uv - way * d, t = fx.iter == 0 ? float2(fx.src(at).a, 0.0) : fx.prev(at).xy; t.y += d;
             float weight = t.x * (1.0 - 0.5 * t.y); if (weight > most) { most = weight; best.y = t.y; } // the nearest thing that covers well
@@ -118,7 +124,8 @@ enum FrameEffects {
           return float4(best, 0.0, 1.0);
         }
         float4 effect(FX fx, P p) {
-          float4 s = fx.prev(), c = fx.src(); float2 dir = float2(cos(p.angle), sin(p.angle));
+          float2 dir = float2(cos(p.angle), sin(p.angle)); if (!shaded(fx, dir * p.length / fx.size)) return 0.0;
+          float4 s = fx.prev(), c = fx.src();
           float4 ink = p.color;
           if (p.paint == 1) { // a little inside the edge, where the colors are full
             float4 sum = 0.0; for (int i = 1; i < 5; i++) sum += fx.src(fx.uv - dir * (s.y * p.length + float(i) * 2.0 * fx.px) / fx.size);
@@ -192,7 +199,7 @@ enum FrameEffects {
             EffectPreset("Pill", ["radius": 4000, "smooth": 0]), EffectPreset("Subtle", ["radius": 28]),
         ],
         margin: { $0["border"] + $0["shadow"] * 1.2 },
-        shader: frames + """
+        shader: DistortEffects.room + frames + """
         float4 effect(FX fx, P p) {
           float2 q = fx.pos - fx.size * 0.5, half_ = fx.size * 0.5 * p.size;
           bool on = p.corners == 0 || (p.corners == 1 && q.y < 0.0) || (p.corners == 2 && q.y > 0.0) || (p.corners == 3 && q.x < 0.0) || (p.corners == 4 && q.x > 0.0);
@@ -204,6 +211,7 @@ enum FrameEffects {
             back.a = p.shadow * 0.7 * exp(-max(s + 20.0 * fx.px, 0.0) / reach * 2.2) * (fx.margin || p.size < 0.999 ? 1.0 : 0.0);
           }
           if (p.border > 0.0) back = over(tint(p.color, cover(d - p.border)), back);
+          if (p.size > 0.999 && outside(fx.uv) && loose(fx)) return over(fx.src(), back); // the outline or shadow of a title is not part of the card
           return over(c * cover(d), back);
         }
         """)
@@ -368,7 +376,7 @@ enum FrameEffects {
           float2 q = turn(fx.pos - fx.size * 0.5, -p.angle); float d = abs(flat ? q.y : q.x) - half_;
           float k = p.soft < 1.0 ? cover(-d) : smoothstep(-p.soft, p.soft, d);
           if (want == fx.aspect && p.amount <= 1.0 && p.angle == 0.0) k = 0.0;
-          float4 c = fx.src(); return mix(c, float4(p.color.rgb, 1.0), k * p.color.a);
+          return mix(fx.src(), float4(p.color.rgb, 1.0), k * p.color.a * fx.inside(fx.uv)); // not in the room a shadow may have made around the picture
         }
         """)
 
@@ -392,8 +400,9 @@ enum FrameEffects {
             EffectPreset("Control Room", ["columns": 5, "rows": 5, "gap": 12, "delay": 0.8, "order": "random"]),
         ],
         memory: .frames { p, _, _ in (1...8).map { -Double($0) * p["delay"] } },
-        shader: frames + """
+        shader: DistortEffects.room + frames + """
         float4 effect(FX fx, P p) {
+          bool keep = framed(fx); if (outside(fx.uv)) return keep ? fx.src() : 0.0;
           float2 n = float2(p.columns, p.rows), cell = fx.uv * n, i = clamp(floor(cell), 0.0, n - 1.0), s = cell - i; int k = int(i.y * n.x + i.x);
           if (p.order == 1) k = int(round(length(i + 0.5 - n * 0.5) * 1.6));
           if (p.order == 2) k = int(hash12(i + 3.0) * 97.0);
@@ -401,9 +410,9 @@ enum FrameEffects {
           if (p.mirror) s = mix(s, 1.0 - s, i - 2.0 * floor(i * 0.5));
           // A copy keeps the picture's shape: what doesn't fit is cut off.
           float zoom = max(box.x / fx.size.x, box.y / fx.size.y); float2 fit = box / (fx.size * zoom);
-          int taps = clamp(int(1.0 / zoom + 0.5), 1, 6), moment = k - 9 * (k / 9); float4 c = 0.0;
+          int taps = clamp(int(ceil(0.62 / zoom)), 1, 6), moment = k - 9 * (k / 9); float4 c = 0.0; // each sample blends about two pixels each way
           for (int y = 0; y < taps; y++) for (int x = 0; x < taps; x++) {
-            float2 o = (float2(x, y) + 0.5) / float(taps) - 0.5, uv = clamp((s - 0.5) * fit + 0.5, 0.0, 1.0) + o / (fx.size * zoom);
+            float2 o = (float2(x, y) + 0.5) / float(taps) - 0.5, uv = fx.wrap((s - 0.5) * fit + 0.5 + o / (fx.size * zoom), 1);
             c += moment == 0 ? fx.src(uv) : fx.echo(moment - 1, uv);
           }
           c /= float(taps * taps);
@@ -434,7 +443,7 @@ enum FrameEffects {
             EffectPreset("Dark Trailer", ["count": 4, "slant": 24, "gap": 22, "color": "#000000", "zoom": 200]),
         ],
         animated: true,
-        shader: frames + """
+        shader: DistortEffects.room + frames + """
         // What panel i shows at q, pixels from the middle. Lying panels are upright ones with x and y swapped.
         static float4 panel(FX fx, P p, float i, float2 q, float2 size, float wide) {
           float near[6] = { 0.45, 0.0, 1.0, 0.25, 0.75, 0.1 }; // neighbors differ most
@@ -443,9 +452,10 @@ enum FrameEffects {
           // The part it shows stays inside the picture as long as it fits.
           float2 reach = float2(wide * 0.5 + abs(tan(p.slant)) * size.y * 0.5, size.y * 0.5) / zoom, room = max(size * 0.5 - reach, 0.0);
           float2 at = clamp(mix(mid, look, p.same), -room, room) + (q - mid) / zoom; if (p.turn == 1) at = at.yx;
-          return fx.src(at / fx.size + 0.5, 2);
+          return beyond(fx, at / fx.size + 0.5, 2);
         }
         float4 effect(FX fx, P p) {
+          bool keep = framed(fx); if (outside(fx.uv)) return keep ? fx.src() : 0.0;
           float2 q = fx.pos - fx.size * 0.5, size = fx.size; if (p.turn == 1) { q = q.yx; size = size.yx; }
           float n = float(p.count), wide = size.x / n, u = (q.x + tan(p.slant) * q.y) / wide + n * 0.5, i = clamp(floor(u), 0.0, n - 1.0);
           float cut_ = clamp(round(u), 1.0, n - 1.0), d = abs(u - cut_) * wide * cos(p.slant), right = step(cut_, u); // to the nearest cut
@@ -478,7 +488,7 @@ enum FrameEffects {
         assets: [.glyphs { _ in (letters: "0123456789A▶", font: "Menlo") }],
         memory: .frames { p, _, _ in (1...3).map { -Double($0) * p["delay"] } },
         animated: true,
-        shader: frames + """
+        shader: DistortEffects.room + frames + """
         // One sign of the edge print; q runs from 0 to 1 across it.
         static float sign_(FX fx, float2 q, int g) { return any(abs(q - 0.5) > 0.5) ? 0.0 : fx.aux(0, float2((float(g) + clamp(q.x, 0.02, 0.98)) / 12.0, q.y)).a; }
         // How many pictures have run by at this time.
@@ -499,7 +509,7 @@ enum FrameEffects {
 
           // The picture itself, each one taken a little later than the last.
           float2 at = side ? float2(f, x) : float2(x, f), uv = at / frame_ + 0.5; int k = int(i) & 3; float2 e = 0.25 / frame_; float4 c = 0.0;
-          for (int j = 0; j < 4; j++) { float2 u = clamp(uv + e * float2(j < 2 ? -1.0 : 1.0, j % 2 == 0 ? -1.0 : 1.0), 0.0, 1.0); c += (k == 0 ? fx.src(u) : fx.echo(k - 1, u)) * 0.25; }
+          for (int j = 0; j < 4; j++) { float2 u = fx.wrap(uv + e * float2(j < 2 ? -1.0 : 1.0, j % 2 == 0 ? -1.0 : 1.0), 1); c += (k == 0 ? fx.src(u) : fx.echo(k - 1, u)) * 0.25; }
           float d = card(at, frame_ * 0.5, 0.022 * min(A, L), 0.0); c.rgb *= 1.0 + (hash11(floor(t * 18.0)) - 0.5) * 0.09 * p.wobble;
 
           // The film: a dark, slightly shiny base with a row of holes along each side.
@@ -524,6 +534,7 @@ enum FrameEffects {
         }
         // The faster it runs, the more it smears, as for a real camera.
         float4 effect(FX fx, P p) {
+          bool keep = framed(fx); if (outside(fx.uv)) return keep ? fx.src() : 0.0;
           float e = 0.25 / fx.fps, d = (ran(p, fx.time + e) - ran(p, fx.time - e)) * sizes(fx, p).z; int n = clamp(int(abs(d) / 2.0), 1, 40);
           float2 way = (p.way == 1 ? float2(d, 0.0) : float2(0.0, d)) / fx.size; float4 c = 0.0;
           for (int i = 0; i < n; i++) c += fx.prev(fx.uv + way * ((float(i) + 0.5) / float(n) - 0.5), 1);

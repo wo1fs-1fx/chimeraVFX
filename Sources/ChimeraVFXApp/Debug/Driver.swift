@@ -44,6 +44,7 @@ final class DriverApplication: NSApplication {
 ///                                              main thread used in one go, which doesn't depend on how busy the Mac is; "draws": what `Meter` measured)
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
 ///                                              makes that clip a little darker, as an undo step of the agent
+///   {"studio": "document.title"}               runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back
 ///   {"close": true}                            closes the window in front (the settings)
 ///   {"agents": "on"}                           looks as if agents could connect (or says why not) without opening a port; "listen" really lets them in,
 ///                                              with port and token in agent.json in the test's own home
@@ -122,7 +123,13 @@ enum Driver {
             window.contentView?.layoutSubtreeIfNeeded()
             await pause(0.2)
         }
-        if let n = s["demo"]?.text { model.open(Demo.project(n)); await pause(0.4) }
+        if let n = s["demo"]?.text {
+            // One that an earlier run left behind is written over.
+            let p = Demo.project(n)
+            _ = try? model.store.load(p.id)
+            model.open(p)
+            await pause(0.4)
+        }
         if let id = s["open"]?.text { model.open(id); await pause(0.6) }
         if let ids = s["select"]?.strings { model.select(Set(ids), lead: ids.last) }
         if let t = s["seek"]?.double { model.player.seek(t); await pause(0.15) }
@@ -172,6 +179,10 @@ enum Driver {
             if !(s["hold"]?.bool ?? false) { mouse(.leftMouseUp, pts[pts.count - 1], f) }
             await pause(0.2)
             return
+        }
+        if let js = s["studio"]?.text {
+            if let w = StudioWindow.windows.values.first { let r = try? await w.web.evaluateJavaScript(js); print("driver: studio: \(r.map { "\($0)" } ?? "nothing")") } else { print("driver: the studio isn't open") }
+            await pause(0.3)
         }
         if s["move"] != nil { let p = point(s["move"]); mouse(.mouseMoved, p, flags(s)); hover(p); await pause(0.2) }
         if let a = s["scroll"]?.array?.compactMap(\.double), a.count == 4, let c = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(a[3]), wheel2: Int32(a[2]), wheel3: 0) {

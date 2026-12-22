@@ -92,6 +92,8 @@ private struct QueryInput: NSViewRepresentable {
         func controlTextDidChange(_ n: Notification) { if let f = n.object as? NSTextField { state.query = f.stringValue } }
         func controlTextDidEndEditing(_ n: Notification) { focused(false) }
         func control(_ c: NSControl, textView: NSTextView, doCommandBy s: Selector) -> Bool {
+            // Return right after the last letter means the best hit too.
+            state.follow()
             switch s {
             case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertTab(_:)): state.focusGrid()
             case #selector(NSResponder.insertNewline(_:)):

@@ -236,6 +236,7 @@ extension FrameContext {
             e.setFragmentBytes(&u, length: 16, index: 0)
             e.setFragmentTexture(top.tex.mtl, index: 0)
             e.setFragmentTexture(mask?.mtl ?? engine.clear, index: 1)
+            e.setFragmentTexture(engine.clear, index: 2)
         }
         return r
     }
@@ -244,10 +245,7 @@ extension FrameContext {
     private func coverage(of effect: Effect, _ moment: EffectMoment, _ pic: Picture) -> Tex? {
         guard let id = effect.mask, let m = moment.clip.masks.first(where: { $0.id == id }), m.enabled else { return nil }
         let v = evaluator(moment.comp).values(m, clip: moment.clip, at: moment.t)
-        guard let c = maskCoverage([(m, v)], width: pic.width, height: pic.height, scale: pic.scale) else { return nil }
-        if pic.margin == 0 { return c }
-        let full = Picture(tex: c, width: pic.width, height: pic.height, margin: 0, scale: pic.scale)
-        return withMargin(full, pic.margin).tex
+        return maskCoverage([(m, v)], width: pic.width, height: pic.height, scale: pic.scale, margin: pic.margin)
     }
 
     private func curveTexture(_ v: ParamValues, _ def: EffectDef) throws -> Tex? {
