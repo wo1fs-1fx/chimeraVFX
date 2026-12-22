@@ -327,6 +327,7 @@ enum MainMenu {
             ActionItem("Magnetic Lane", "n", .option, if: open, on: { m.comp.magnetic }) { m.editComp("Magnetic Lane") { $0.magnetic.toggle(); Timeline.pack(&$0) } },
             line,
             ActionItem("Library", "1", [.command, .option], on: { m.panels.showLibrary }) { m.panels.showLibrary.toggle() },
+            sub("Browse", PanelState.Library.allCases.map { t in ActionItem(t.name, t.key, if: open, on: { m.panels.showLibrary && m.panels.library == t }) { m.panels.library = t; m.panels.showLibrary = true } }),
             ActionItem("Inspector", "2", [.command, .option], on: { m.panels.showInspector }) { m.panels.showInspector.toggle() },
             ActionItem("Agent Activity", "3", [.command, .option], on: { m.panels.showAgents }) { m.panels.showAgents.toggle() },
             line,

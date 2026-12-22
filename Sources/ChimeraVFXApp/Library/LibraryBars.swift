@@ -42,7 +42,7 @@ private struct LibraryTab: View {
         }
         .buttonStyle(.plain)
         .onHover { over = $0 }
-        .help(tab.name)
+        .help("\(tab.name) (⌘\(tab.key))")
         .accessibilityLabel(tab.name)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
