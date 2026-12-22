@@ -99,6 +99,9 @@ import VFXRender
         #expect(r.warnings.contains { $0.contains("trip 2.srt") })
         #expect(try String(contentsOf: b.folder.appendingPathComponent("trip 2.srt"), encoding: .utf8).contains("00:00:00,000 --> 00:00:00,500"))
         #expect(b.ok(["op": "export_video", "file": .string(srt.path), "format": "vtt"]).message.contains("trip.vtt"))
+        // An address is a place like a path.
+        let more = b.folder.appendingPathComponent("a trip.srt")
+        #expect(b.ok(["op": "export_video", "file": .string(more.absoluteString)]).message.contains(more.path) && FileManager.default.fileExists(atPath: more.path))
     }
 }
 
