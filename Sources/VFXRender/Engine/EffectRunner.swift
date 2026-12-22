@@ -156,7 +156,12 @@ extension FrameContext {
         u.extra = SIMD4(Float(curves?.mtl.height ?? 1), Float(lut?.width ?? 2), Float(echoes.count), Float(loud))
         u.beat = SIMD4(Float(beat), Float(pic.tex.width), Float(pic.tex.height), Float(beats))
         var raw = EffectProgram.pack(values, def.allParams, px: px)
-        let assets = try def.assets.map { try asset($0, values, pic, moment, source, px: px) }, aux = assets.map { $0?.mtl ?? empty }
+        let assets = try def.assets.map { try asset($0, values, pic, moment, source, px: px) }
+        let aux = zip(assets, def.assets).map { t, a -> MTLTexture in
+            // Silence is a flat line in the middle, not one at the bottom.
+            if t == nil, case .sound = a { return engine.silence }
+            return t?.mtl ?? empty
+        }
         let there = assets.enumerated().reduce(0) { $1.element == nil ? $0 : $0 | 1 << $1.offset }
         u.room = SIMD4(Float(pic.tex.width), Float(pic.tex.height), Float(fade), Float(there))
 

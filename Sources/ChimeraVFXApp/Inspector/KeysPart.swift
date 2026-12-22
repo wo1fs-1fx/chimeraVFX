@@ -40,7 +40,7 @@ struct KeysPart: View {
 
     private func title(_ k: KeySummary, _ open: Bool) -> some View {
         HStack(spacing: 0) {
-            Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).rotationEffect(.degrees(open ? 90 : 0)).frame(width: Columns.start)
+            Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).rotationEffect(.degrees(open ? 90 : 0)).offset(x: 1.5).frame(width: Columns.start)
             Label10(k.count == 1 ? "Keyframe" : "\(k.count) Keyframes", color: Theme.accentBright)
             Spacer(minLength: 8)
             Text(k.names).font(Theme.font(11, 500).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle).help(k.list)
@@ -57,7 +57,7 @@ struct KeysPart: View {
         let half = ((columns.wide - 6) / 2).rounded(.down)
         HStack(spacing: 6) {
             Spacer(minLength: 0)
-            Text("Reaches").frame(width: half, alignment: .trailing)
+            Text("Influence").frame(width: half, alignment: .trailing)
             Text("Speed").frame(width: half, alignment: .trailing)
         }
         .font(Theme.font(10, 480).ui).foregroundStyle(Theme.text3.ui).padding(.trailing, Columns.edge + 6).frame(width: columns.width, height: 13)
@@ -117,12 +117,12 @@ struct CurveTile: View {
     var body: some View {
         Button(action: action) {
             Canvas { c, s in
-                // Room above and below for curves that go past their ends.
-                let box = CGRect(x: 5, y: s.height * 0.27, width: s.width - 10, height: s.height * 0.46)
+                // Curves that go past their ends are drawn smaller, so that all of them fits.
+                let ys = (0...60).map { curve(Double($0) / 60) }, lo = min(-0.12, ys.min() ?? 0), hi = max(1.12, ys.max() ?? 1)
+                let box = CGRect(x: 6, y: 4.5, width: s.width - 12, height: s.height - 9)
                 var p = Path()
-                for i in 0...40 {
-                    let x = Double(i) / 40, y = curve(x)
-                    let q = CGPoint(x: box.minX + CGFloat(x) * box.width, y: box.maxY - CGFloat(y) * box.height)
+                for (i, y) in ys.enumerated() {
+                    let q = CGPoint(x: box.minX + CGFloat(i) / 60 * box.width, y: box.maxY - CGFloat((y - lo) / (hi - lo)) * box.height)
                     if i == 0 { p.move(to: q) } else { p.addLine(to: q) }
                 }
                 c.stroke(p, with: .color((on || over ? Theme.accentBright : Theme.text2).ui), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
@@ -197,7 +197,7 @@ struct KeySummary {
         let groups = m.keyGroups.sorted { a, b in (order[a.prop.clip] ?? 0, a.prop.id) < (order[b.prop.clip] ?? 0, b.prop.id) }
         props = groups.map(\.prop)
         count = groups.reduce(0) { $0 + $1.indexes.count }
-        var titles: [String] = [], sides: Set<Keyframe.Side> = [], mixedSides = false, begun = false, curves: Set<String> = []
+        var titles: [String] = [], sides: Set<Keyframe.Side> = [], mixedSides = false, begun = false, curves: Set<String> = [], made = false
         time = .infinity
         for g in groups {
             guard let k = comp.clip(g.prop.clip) else { continue }
@@ -205,13 +205,16 @@ struct KeySummary {
             if !titles.contains(title) { titles.append(title) }
             locked = locked || k.locked || comp.lane(k.lane).locked
             if !begun { spec = s } else if spec?.id != s?.id || spec?.kind != s?.kind { spec = nil }
+            // The moves that a ready-made curve would change: between selected keyframes, or to a single one.
+            let ends = g.indexes.dropFirst(), between = zip(g.indexes, ends).filter { $0 + 1 == $1 }.map(\.0)
+            for i in between.isEmpty ? g.indexes.map({ max(0, $0 - 1) }) : between where i + 1 < p.keys.count { curves.insert(p.keys[i].curve ?? p.curveName(i, path: path) ?? "") }
             for i in g.indexes {
                 let key = p.keys[i]
+                made = made || key.curve != nil
                 time = min(time, k.start + key.t)
                 // The first keyframe has nothing before it, the last nothing after it: that side doesn't count.
                 let a = i > 0 ? key.into : key.out, b = i < p.keys.count - 1 ? key.out : key.into
                 if key.out == .hold { sides.insert(.hold) } else if a == b || p.keys.count == 1 { sides.insert(b) } else { mixedSides = true }
-                if i < p.keys.count - 1, key.curve != nil || g.indexes.contains(i + 1) { curves.insert(key.curve ?? p.curveName(i, path: path) ?? "") }
                 guard begun else { first = key; into = p.ease(i, into: true, path: path); out = p.ease(i, into: false, path: path); begun = true; continue }
                 if mixedInto, mixedOut, mixedValue { continue }
                 if key.v != first?.v { mixedValue = true }
@@ -220,7 +223,7 @@ struct KeySummary {
             }
         }
         if !time.isFinite { time = 0 }
-        side = mixedSides || sides.count != 1 || !(curves.isEmpty || curves == [""] || curves == ["easyEase"]) ? nil : sides.first
+        side = mixedSides || sides.count != 1 || made ? nil : sides.first
         curve = curves.count == 1 ? curves.first : nil
         names = titles.count == 1 ? titles[0] : (titles.isEmpty ? "" : "\(titles.count) settings")
         list = titles.prefix(20).joined(separator: "\n")

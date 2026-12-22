@@ -20,7 +20,7 @@ final class TimelinePane: NSView {
     private var watchers: [Watcher] = []
     private let mover = Ticker()
 
-    private static let stripHeight: CGFloat = 30, navigatorHeight: CGFloat = 17
+    private static let stripHeight: CGFloat = 30, navigatorHeight: CGFloat = 18
     private var state: TimelineState { model.timeline }
 
     init(_ model: AppModel) {
@@ -325,7 +325,7 @@ final class TimelinePane: NSView {
     // MARK: Dragging
 
     /// What is being done with the button down.
-    private(set) var press: Press?
+    private(set) var press: Hold?
     private var dragging = false
     private var latest: NSPoint = .zero, flags: NSEvent.ModifierFlags = []
     private let roller = Ticker()
@@ -333,7 +333,7 @@ final class TimelinePane: NSView {
     private func pointer() -> Pointer { Pointer(lanes.convert(latest, from: nil), flags, state) }
     func pointer(_ e: NSEvent) -> Pointer { Pointer(lanes.convert(e.locationInWindow, from: nil), e.modifierFlags, state) }
 
-    func start(_ p: Press?, _ e: NSEvent) {
+    func start(_ p: Hold?, _ e: NSEvent) {
         press = p
         dragging = false
         latest = e.locationInWindow

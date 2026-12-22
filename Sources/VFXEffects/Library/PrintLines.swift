@@ -23,6 +23,7 @@ extension PrintEffects {
             EffectPreset("Diagonal Red", ["angle": 45, "size": 10, "ink": "#D3202B", "bend": 0]),
         ],
         passes: [.blur(scale: 0.25) { _ in 120 }, .blur(scale: 0.5, input: -1) { max(2, $0["size"] * 0.55) }, .blur(scale: 0.25) { 10 + $0["size"] * 2 }, .run("effect")],
+        showcase: ["size": 30, "bend": 60],
         shader: PrintMetal.shapes + """
 
         static float shade(FX fx, P p, int i, float2 uv) {

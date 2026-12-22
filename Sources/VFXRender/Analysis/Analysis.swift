@@ -10,15 +10,15 @@ public enum Analysis {
         public let beats: [Double]
         /// The first beat of each bar.
         public let bars: [Double]
-        public init(bpm: Double, beats: [Double], bars: [Double]) { self.bpm = bpm; self.beats = beats; self.bars = bars }
+        /// How clearly the sound repeats with the beat, 0…1: about 0.05 for speech and noise, 0.3 to 1 for music.
+        public let confidence: Double
+        public init(bpm: Double, beats: [Double], bars: [Double], confidence: Double = 1) { self.bpm = bpm; self.beats = beats; self.bars = bars; self.confidence = confidence }
+        /// Speech, noise and free playing have no beat: then the tempo is 0 and the lists are empty.
+        public var found: Bool { !beats.isEmpty }
     }
 
-    /// The beat of a piece of music, as seconds into the file.
-    public static func beats(_ item: MediaItem, project: ID) throws -> Beats { throw CommandError("Beat detection is not built yet.") }
     /// Where a video cuts to another shot, as seconds into the file. `sensitivity` 0…1.
     public static func scenes(_ item: MediaItem, project: ID, sensitivity: Double = 0.5) throws -> [Double] { throw CommandError("Scene detection is not built yet.") }
-    /// Quiet parts at least `minimum` seconds long, below `threshold` decibels.
-    public static func silences(_ item: MediaItem, project: ID, threshold: Double = -38, minimum: Double = 0.5) throws -> [ClosedRange<Double>] { throw CommandError("Silence detection is not built yet.") }
     /// What a picture shows, in a few words, most certain first ("beach", "person", "dog"), with any text that can be read in it.
     public static func describe(_ image: CGImage) -> (labels: [String], text: [String], faces: Int) { ([], [], 0) }
 }

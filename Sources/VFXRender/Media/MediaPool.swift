@@ -18,6 +18,13 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
 
     public init() {}
 
+    /// How many bytes of decoded pictures are kept, by all pools together. nil goes back to what suits this Mac.
+    public static var memory: Int? {
+        get { let s = FrameStore.shared; s.lock.lock(); defer { s.lock.unlock() }; return s.most == FrameStore.usualLimit ? nil : s.most }
+        set { let s = FrameStore.shared; s.lock.lock(); s.most = newValue ?? FrameStore.usualLimit; s.lock.unlock() }
+    }
+    public static let usualMemory = FrameStore.usualLimit
+
     /// While someone drags the playhead: a frame close to the asked one is fine when it comes sooner.
     public var scrubbing: Bool {
         get { state.withLockUnchecked { $0.scrubbing } }
@@ -60,7 +67,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                     return true
                 }
                 guard isNew else { continue }
-                let time = clip.kind == .image ? 0 : clip.sourceTime(at: clip.start), longSide = max(comp.width, comp.height)
+                let time = clip.kind == .image ? 0 : clip.sourceTime(at: 0), longSide = max(comp.width, comp.height)
                 DispatchQueue.global(qos: .userInitiated).async {
                     switch OpenFiles.shared.open(item, project: project.id) {
                     case .footage(let f): f.prepare(time, viewer: viewer)
@@ -70,7 +77,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                 }
             case .comp:
                 guard let inner = project.comp(clip.comp) else { continue }
-                let from = clip.sourceTime(at: max(a, clip.start)), to = clip.sourceTime(at: min(b, clip.end))
+                let from = clip.sourceTime(at: max(0, a - clip.start)), to = clip.sourceTime(at: min(b, clip.end) - clip.start)
                 // A nested composition that isn't showing yet: what it starts with has to be ready too.
                 let early = clip.start > a ? 1e-3 : 0
                 prepare(project, inner, from: min(from, to) - early, to: max(from, to), depth: depth + 1)

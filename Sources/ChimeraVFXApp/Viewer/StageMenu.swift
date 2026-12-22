@@ -8,7 +8,7 @@ extension ViewerView {
     override func menu(for e: NSEvent) -> NSMenu? {
         guard model.project != nil, !model.player.playing, !isDragging, !model.viewer.picking else { return nil }
         window?.makeFirstResponder(self)
-        let p = ViewPoint(convert(e.locationInWindow, from: nil)), s = scene
+        let p = ViewPoint(convert(e.locationInWindow, from: nil)), s = freshScene
         for h in active(s) { if let g = h.grip(at: p, e.modifierFlags, s), let m = g.menu { return m() } }
         guard model.viewer.tool == .select else { return pictureMenu() }
         // What is selected already keeps being meant, also when something lies in front of it.
@@ -95,7 +95,7 @@ extension ViewerView {
 
     /// Brings each selected clip into another state, all in one step.
     private func arrange(_ name: String, _ change: (Rig) -> Rig?) {
-        let s = scene, list = s.movable.compactMap { r in change(r).map { (from: r, to: $0) } }
+        let s = freshScene, list = s.movable.compactMap { r in change(r).map { (from: r, to: $0) } }
         model.place(list, name, gesture("arrange"), time: s.time)
         model.endGesture()
         changed()
@@ -103,7 +103,7 @@ extension ViewerView {
 
     /// A mirrored picture is one with a scale below zero, for shapes too.
     private func flip(_ k: Vec2) {
-        let s = scene, id = model.compID, list = s.movable
+        let s = freshScene, id = model.compID, list = s.movable
         model.edit(k.x < 0 ? "Flip Horizontally" : "Flip Vertically") { p in _ = p.edit(id) { c in
             for r in list {
                 let middle = (r.low + r.high) * 0.5, new = Vec2(r.scale.x * k.x, r.scale.y * k.y), t = s.local(r.clip)
@@ -117,7 +117,7 @@ extension ViewerView {
 
     private func resetTransform() {
         let ids = ["position", "scale", "rotation", "anchor", "rotationX", "rotationY", "depth", "skew"]
-        model.reset(scene.movable.flatMap { r in ids.filter { r.clip.props[$0] != nil }.map { PropRef(r.id, $0) } }, "Reset Transform")
+        model.reset(freshScene.movable.flatMap { r in ids.filter { r.clip.props[$0] != nil }.map { PropRef(r.id, $0) } }, "Reset Transform")
         changed()
     }
 }

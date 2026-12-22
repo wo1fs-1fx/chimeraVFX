@@ -204,7 +204,7 @@ extension TrippyEffects {
             .percent("beat", "Beat", 0, 0...100, "A ring of light shoots down the tunnel on every beat"),
         ],
         presets: [
-            EffectPreset("Star Gate", ["shape": "star", "around": 5, "twist": 60, "speed": 2, "end": "#FFF4E0", "beat": 60]), EffectPreset("Corridor", ["shape": "square", "around": 4, "twist": 0, "bend": 0, "speed": 0.6]),
+            EffectPreset("Flying Star", ["shape": "star", "around": 5, "twist": 60, "speed": 2, "end": "#FFF4E0", "beat": 60]), EffectPreset("Corridor", ["shape": "square", "around": 4, "twist": 0, "bend": 0, "speed": 0.6]),
             EffectPreset("Wormhole", ["around": 3, "twist": 120, "bend": 100, "speed": 2.5, "fog": 30]), EffectPreset("Into the Light", ["around": 2, "twist": 15, "bend": 20, "end": "#FFE9C8", "fog": 65, "speed": 0.7]),
         ],
         passes: smaller + [.run("effect")], animated: true, margin: { _ in 500 },

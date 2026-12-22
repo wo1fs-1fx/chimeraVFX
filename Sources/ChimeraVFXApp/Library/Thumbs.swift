@@ -12,8 +12,8 @@ final class Thumbs {
         let item: LibraryItem
         let backdrop: Backdrop
         var key: String { "\(item.key)#\(item.preset ?? "")@\(onScene ? "scene" : backdrop.key)" }
-        /// Titles stand on their own ground, and generators cover what is below them.
-        private var onScene: Bool { switch item { case .title, .generator: return true; default: return false } }
+        /// Titles stand on their own ground, generators cover what is below them, and sound has no picture.
+        private var onScene: Bool { switch item { case .title, .generator: return true; case .effect: return item.def?.kind == .audio; default: return false } }
         static func == (a: Wish, b: Wish) -> Bool { a.key == b.key }
         func hash(into h: inout Hasher) { h.combine(key) }
     }
@@ -45,63 +45,86 @@ final class Thumbs {
     }
 
     /// Asks for pictures: these and no others. The first one is drawn first.
-    func want(_ list: [Wish]) { shop.want(list.filter { kept[$0.key] == nil }) }
+    /// - Parameter later: drawn into the cache when there is nothing else to do. The first time an effect is drawn, its shader has to be
+    ///   compiled, and that is what takes so long; from then on it is a matter of milliseconds.
+    func want(_ list: [Wish], later: [Wish] = []) { shop.want(list.filter { kept[$0.key] == nil }, later) }
 
     /// Playing comes first: nothing is drawn meanwhile.
     var resting = false { didSet { if resting != oldValue { shop.rest(resting) } } }
 
     // MARK: -
 
-    /// Works through the wishes on a queue of its own.
+    /// Works through the wishes, two at a time: most of the wait is for shaders being compiled.
     private final class Shop: @unchecked Sendable {
+        private final class Bench: @unchecked Sendable {
+            let queue = DispatchQueue(label: "vfx.library.thumbs", qos: .utility)
+            lazy var painter = CardPainter()
+        }
         var done: (String, CGImage) -> Void = { _, _ in }
         private let lock = NSLock()
-        private var wishes: [Wish] = [], working = false, resting = false
+        private var wishes: [Wish] = [], later: [Wish] = [], resting = false, free = [Bench(), Bench()]
+        /// Being drawn right now, and drawn into the cache ahead of time.
+        private var underway: Set<String> = [], stocked: Set<String> = []
         /// Ones that can't be drawn aren't tried again.
         private var broken: Set<String> = []
-        private let queue = DispatchQueue(label: "vfx.library.thumbs", qos: .utility)
-        private lazy var painter = CardPainter()
         private let folder = Places.caches.appendingPathComponent("Library", isDirectory: true)
 
-        init() { queue.asyncAfter(deadline: .now() + 6) { [self] in tidy() } }
+        init() { DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 6) { [weak self] in self?.tidy() } }
 
-        func want(_ list: [Wish]) {
-            lock.lock()
-            wishes = list.filter { !broken.contains($0.key) }
-            let start = !working && !resting && !wishes.isEmpty
-            if start { working = true }
-            lock.unlock()
-            if start { queue.async { self.work() } }
+        func want(_ list: [Wish], _ rest: [Wish]) {
+            lock.lock(); defer { lock.unlock() }
+            wishes = list.filter { !broken.contains($0.key) && !underway.contains($0.key) }
+            later = rest.filter { !broken.contains($0.key) && !stocked.contains($0.key) }
+            start()
         }
 
         func rest(_ on: Bool) {
-            lock.lock()
-            resting = on
-            let start = !on && !working && !wishes.isEmpty
-            if start { working = true }
-            lock.unlock()
-            if start { queue.async { self.work() } }
-        }
-
-        private func next() -> Wish? {
             lock.lock(); defer { lock.unlock() }
-            guard !resting, !wishes.isEmpty else { working = false; return nil }
-            return wishes.removeFirst()
+            resting = on
+            start()
         }
 
-        private func work() {
-            while let w = next() {
+        /// Puts the free ones to work. The lock is held.
+        private func start() {
+            guard !resting else { return }
+            for _ in 0..<min(free.count, wishes.count + later.count) {
+                let b = free.removeLast()
+                b.queue.async { self.work(b) }
+            }
+        }
+
+        private func next(_ b: Bench) -> (wish: Wish, now: Bool)? {
+            lock.lock(); defer { lock.unlock() }
+            guard !resting, !wishes.isEmpty || !later.isEmpty else { free.append(b); return nil }
+            let now = !wishes.isEmpty, w = now ? wishes.removeFirst() : later.removeFirst()
+            if now { underway.insert(w.key) } else { stocked.insert(w.key) }
+            return (w, now)
+        }
+
+        private func work(_ b: Bench) {
+            while let (w, now) = next(b) {
                 autoreleasepool {
                     let file = folder.appendingPathComponent(Shop.name(w) + ".jpg")
-                    if let i = Shop.read(file) { done(w.key, i); return }
-                    do {
-                        let i = try painter.still(w.item, on: w.backdrop)
-                        done(w.key, i)
-                        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                        try? RenderEngine.write(i, to: file, quality: 0.88)
-                    } catch {
-                        lock.lock(); broken.insert(w.key); lock.unlock()
+                    if !now, FileManager.default.fileExists(atPath: file.path) { return }
+                    var made = Shop.read(file), failed = false
+                    if made == nil {
+                        do {
+                            let i = try b.painter.still(w.item, on: w.backdrop)
+                            made = i
+                            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                            try? RenderEngine.write(i, to: file, quality: 0.88)
+                        } catch {
+                            failed = true
+                            #if DEBUG
+                            print("library: no picture for \(w.key): \(error)")
+                            #endif
+                        }
                     }
+                    if now, let made { done(w.key, made) }
+                    lock.lock()
+                    underway.remove(w.key)
+                    if failed { broken.insert(w.key) }
+                    lock.unlock()
                 }
             }
         }

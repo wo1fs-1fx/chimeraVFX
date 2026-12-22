@@ -3,7 +3,7 @@ import VFXCore
 
 /// Drags an edge of a clip: more or less of its source shows. On the magnetic lane what follows comes along.
 @MainActor
-final class TrimPress: Press {
+final class TrimHold: Hold {
     private let id: ID
     private let atStart: Bool
     private var clip = Clip(id: "", kind: .null)
@@ -52,6 +52,8 @@ final class TrimPress: Press {
         scene.frozen = true
     }
 
+    override var isStill: Bool { model.comp.clip(id).map { abs(atStart ? $0.duration - clip.duration : $0.end - clip.end) < base.frame * 0.5 } ?? true }
+
     /// Pictures stay where they are on the timeline while the start moves over them.
     override func filmStart(_ i: ID) -> Double? { atStart && (i == id || others.contains(i)) && clip.kind == .video ? clip.start : nil }
 
@@ -92,7 +94,7 @@ final class TrimPress: Press {
 
 /// Moves the cut between two clips: one gets longer, the other shorter.
 @MainActor
-final class RollPress: Press {
+final class RollHold: Hold {
     private let left: Clip, right: Clip
     private var snapper = Snapper([]), grip = 0.0
 
@@ -126,7 +128,7 @@ final class RollPress: Press {
 
 /// Shows an earlier or later part of the source; the clip stays where it is.
 @MainActor
-final class SlipPress: Press {
+final class SlipHold: Hold {
     private let id: ID
     private var all: [Clip] = []
     init(_ pane: TimelinePane, _ from: Pointer, _ id: ID) { self.id = id; super.init(pane, from) }
@@ -159,7 +161,7 @@ final class SlipPress: Press {
 
 /// Stretches a clip in time: the same part of its source plays slower or faster.
 @MainActor
-final class StretchPress: Press {
+final class StretchHold: Hold {
     private let id: ID
     private let atStart: Bool
     private var clip = Clip(id: "", kind: .null), snapper = Snapper([]), grip = 0.0
@@ -203,7 +205,7 @@ final class StretchPress: Press {
 
 /// Changes how long a transition takes. Centered ones grow on both sides of the cut.
 @MainActor
-final class TransitionPress: Press {
+final class TransitionHold: Hold {
     private let ref: TransitionRef
     private let atStart: Bool?
     private var window: TransitionWindow?
@@ -237,7 +239,7 @@ final class TransitionPress: Press {
 
 /// The volume line of a sound: up is louder. A keyframe on it moves by itself, the line between two takes both along.
 @MainActor
-final class VolumePress: Press {
+final class VolumeHold: Hold {
     private let id: ID
     private let key: Double?
     private var prop = Prop(.number(100)), rect = CGRect.zero, start = 100.0, duration = 0.0
@@ -275,7 +277,7 @@ final class VolumePress: Press {
         let id = id, comp = base.id
         model.drag("Change Volume", "volume") { r in r.edit(comp) { c in if let i = c.index(id) { c.clips[i].store(PropRef(id, "volume"), q) } } }
         pane.sync()
-        tag([.init(text: "\(Int(v)) %"), .init(text: VolumePress.decibels(v), color: Theme.text2)], p)
+        tag([.init(text: "\(Int(v)) %"), .init(text: VolumeHold.decibels(v), color: Theme.text2)], p)
     }
 
     static func decibels(_ percent: Double) -> String {
@@ -295,7 +297,7 @@ final class VolumePress: Press {
 
 /// How long a sound takes to come up or go away.
 @MainActor
-final class FadePress: Press {
+final class FadeHold: Hold {
     private let id: ID
     private let atStart: Bool
     init(_ pane: TimelinePane, _ from: Pointer, _ id: ID, atStart: Bool) { self.id = id; self.atStart = atStart; super.init(pane, from) }

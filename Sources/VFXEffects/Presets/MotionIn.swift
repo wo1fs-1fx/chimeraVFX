@@ -120,9 +120,35 @@ enum Letter {
     }
     static func text(_ c: Clip) -> String { c.prop("text").value.text }
     static func count(_ c: Clip) -> Int { max(1, text(c).count) }
-    static func words(_ c: Clip) -> Int { max(1, text(c).split(whereSeparator: \.isWhitespace).count) }
-    static func lines(_ c: Clip) -> Int { max(1, text(c).split(separator: "\n", omittingEmptySubsequences: false).count) }
+    static func words(_ c: Clip) -> Int { max(1, words(in: text(c)).count) }
+    static func lines(_ c: Clip) -> Int {
+        let size = c.prop("size").value.number, wrap = c.prop("wrap").value.number
+        return max(1, wrap > 0 && size > 0 ? Ruler(text(c), Face(c)).lines(wrap / size * 100).count : text(c).components(separatedBy: "\n").count)
+    }
     static func size(_ s: Stage) -> Double { s.clip.prop("size").value.number }
+
+    /// The words of a text, and whether something separates each from the one before. Chinese, Japanese and Thai are written
+    /// without spaces: there the system's dictionary knows where words begin, as in the renderer.
+    static func words(in text: String) -> [(word: String, spaced: Bool)] {
+        text.split(whereSeparator: \.isWhitespace).flatMap { part -> [(word: String, spaced: Bool)] in
+            let w = String(part), ns = w as NSString
+            guard w.unicodeScalars.contains(where: unspaced), let t = CFStringTokenizerCreate(nil, w as CFString, CFRange(location: 0, length: ns.length), kCFStringTokenizerUnitWord, nil) else { return [(w, true)] }
+            var cuts = [0]
+            while CFStringTokenizerAdvanceToNextToken(t) != [] {
+                let r = CFStringTokenizerGetCurrentTokenRange(t)
+                guard r.location != kCFNotFound, r.location < ns.length else { break }
+                let first = ns.substring(with: ns.rangeOfComposedCharacterSequence(at: r.location)).unicodeScalars.first
+                if let f = first, r.location > 0, !CharacterSet.punctuationCharacters.contains(f), !CharacterSet.symbols.contains(f) { cuts.append(r.location) }
+            }
+            return cuts.indices.map { i in (ns.substring(with: NSRange(location: cuts[i], length: (i + 1 < cuts.count ? cuts[i + 1] : ns.length) - cuts[i])), i == 0) }
+        }
+    }
+    static func unspaced(_ u: Unicode.Scalar) -> Bool {
+        switch u.value {
+        case 0x0E00...0x0EFF, 0x1000...0x109F, 0x1780...0x17FF, 0x3000...0x30FF, 0x3400...0x9FFF, 0xF900...0xFAFF, 0xFF00...0xFFEF, 0x20000...0x323AF: return true
+        default: return false
+        }
+    }
 
     /// The overlap that gives each of `n` pieces about this many seconds of the whole time. At 0 they take turns; at 100 each takes 92 % of it.
     static func overlap(_ n: Int, _ own: Double, _ s: Stage) -> Value { overlap(n, own, of: s.duration) }

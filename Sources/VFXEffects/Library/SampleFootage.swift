@@ -9,6 +9,7 @@ enum SampleFootage {
         tags: ["placeholder", "sample", "test", "demo", "footage", "stand-in", "skyline", "sunset", "harbor", "person", "neon"],
         params: [
             .choice("show", "Show", "all", [("all", "Everything"), ("city", "Only the City"), ("person", "Only the Person"), ("matte", "The Person as a Matte")], "Without the background, the person can stand in front of anything"),
+            .percent("sway", "Moves", 0, 0...100, "The person goes from side to side: something to follow for trails, echoes and motion blur"),
             .toggle("night", "Cool Night", false, "The same place in teal and blue"),
             .toggle("mirror", "Mirrored", false),
         ],
@@ -81,7 +82,8 @@ enum SampleFootage {
           float2 q = float2((fx.uv.x - 0.5) * (fx.aspect < 1.7 ? fx.aspect : wide), (fx.uv.y - 0.5) * (fx.aspect > 1.7778 ? wide / fx.aspect : 1.0));
           q.x = (p.mirror ? -q.x : q.x) + look;
           float aa = 1.2 / fx.size.y, t = fx.time;
-          float2 man = person(q, t); float inside = smoothstep(aa, -aa, man.x);
+          float2 at = q - float2(p.sway * 0.46 * sin((t - 1.0) * 3.0), 0.0);
+          float2 man = person(at, t); float inside = smoothstep(aa, -aa, man.x);
           if (p.show == 3) return float4(inside);
           float horizon = 0.12; float3 c;
           if (q.y < horizon) c = view(float2(q.x, horizon - q.y), t);
@@ -97,13 +99,13 @@ enum SampleFootage {
           }
           // The person, lit from the left by the sun and from the right by the neon.
           float3 cloth[6] = { float3(0.085, 0.055, 0.075), float3(0.55, 0.34, 0.28), float3(0.40, 0.25, 0.62), float3(0.33, 0.20, 0.53), float3(0.90, 0.90, 0.93), float3(0.93, 0.93, 0.96) };
-          float e = 0.004; float2 g = float2(person(q + float2(e, 0), t).x - person(q - float2(e, 0), t).x, person(q + float2(0, e), t).x - person(q - float2(0, e), t).x) / (2.0 * e);
-          float edge_ = smoothstep(-0.055, 0.0, man.x), fold = fbm(float2(q.x * 14.0 + q.y * 5.0, q.y * 11.0), 4);
+          float e = 0.004; float2 g = float2(person(at + float2(e, 0), t).x - person(at - float2(e, 0), t).x, person(at + float2(0, e), t).x - person(at - float2(0, e), t).x) / (2.0 * e);
+          float edge_ = smoothstep(-0.055, 0.0, man.x), fold = fbm(float2(at.x * 14.0 + q.y * 5.0, q.y * 11.0), 4);
           float3 b = cloth[int(man.y)] * (0.55 + 0.35 * fold + 0.25 * smoothstep(0.4, -0.2, q.y));
-          if (int(man.y) == 0) b += 0.07 * fbm(float2(q.x * 120.0 + sin(q.y * 30.0), q.y * 9.0), 3);
+          if (int(man.y) == 0) b += 0.07 * fbm(float2(at.x * 120.0 + sin(q.y * 30.0), q.y * 9.0), 3);
           b += float3(1.0, 0.52, 0.28) * edge_ * edge_ * max(0.0, -g.x) * 1.05 + float3(0.95, 0.25, 0.75) * edge_ * edge_ * max(0.0, g.x) * 0.55 + float3(0.9, 0.5, 0.5) * edge_ * edge_ * max(0.0, -g.y) * 0.25;
           // A small patch on the back of the jacket: three lit dots.
-          float2 z = q - float2(0.24, 0.40); float dots = min(min(length(z - float2(0.0, -0.030)), length(z - float2(-0.030, 0.022))), length(z - float2(0.030, 0.022))) - 0.0105;
+          float2 z = at - float2(0.24, 0.40); float dots = min(min(length(z - float2(0.0, -0.030)), length(z - float2(-0.030, 0.022))), length(z - float2(0.030, 0.022))) - 0.0105;
           if (man.y == 2.0) b = mix(b, float3(0.93, 0.86, 1.0), smoothstep(aa, -aa, dots));
           if (p.night) { c = hueShift(c, -1.75) * float3(0.95, 1.03, 1.05); b = hueShift(b, -1.75) * float3(0.95, 1.03, 1.05); }
           if (p.show == 1) return float4(clamp(c, 0.0, 1.0), 1.0);

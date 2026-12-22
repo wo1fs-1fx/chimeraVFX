@@ -16,13 +16,13 @@ struct Header: View {
                 if others.isEmpty {
                     NameField(clip.name, prompt: Theme.word(clip.kind)) { n in m.editClip(clip.id, "Rename Clip") { $0.name = n } }.disabled(desk.isLocked(clip))
                 } else {
-                    Text("\(all.count) Clips").font(Theme.font(13, 600).ui).foregroundStyle(Theme.text.ui).frame(maxWidth: .infinity, alignment: .leading).help(all.map(\.name).prefix(12).joined(separator: "\n"))
+                    Text("\(all.count) Clips").font(Theme.font(13, 600).ui).foregroundStyle(Theme.text.ui).padding(.leading, 5).frame(maxWidth: .infinity, alignment: .leading).help(all.map(\.name).prefix(12).joined(separator: "\n"))
                 }
                 HStack(spacing: 0) {
-                    flag(\.enabled, all, "eye", "eye.slash", "Shown and heard. Click to switch it off (E)", "Switched off. Click to switch it on (E)", rest: true)
-                    if all.contains(where: { $0.kind.hasAudio }) { flag(\.muted, all, "speaker.wave.2", "speaker.slash", "Mute", "Muted. Click to hear it", rest: false) }
-                    flag(\.solo, all, "headphones", "headphones", "Solo: only this one plays", "Only solo clips play. Click to end it", rest: false)
-                    flag(\.locked, all, "lock.open", "lock.fill", "Lock it, so nothing changes it by accident", "Locked. Click to unlock it", rest: false)
+                    flag(\.enabled, all, "eye", "eye.slash", "Switch it off: not shown and not heard (⇧⌘E)", "Switched off. Click to switch it on (⇧⌘E)", rest: true)
+                    if all.contains(where: { $0.kind.hasAudio }) { flag(\.muted, all, "speaker.wave.2", "speaker.slash", "Mute (⇧⌘M)", "Muted. Click to hear it (⇧⌘M)", rest: false) }
+                    flag(\.solo, all, "headphones", "headphones", "Solo: only this one plays (⌥S)", "Only solo clips play. Click to end it (⌥S)", rest: false)
+                    flag(\.locked, all, "lock.open", "lock.fill", "Lock it, so nothing changes it by accident (⌥⌘L)", "Locked. Click to unlock it (⌥⌘L)", rest: false)
                 }
             }
             .frame(height: 28)
@@ -168,7 +168,7 @@ struct NameField: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading).frame(height: size + 10)
         .background(RoundedRectangle(cornerRadius: 5).fill((typing ? Theme.well : (over && enabled ? Theme.hover.faded(0.5) : .clear)).ui))
-        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((typing ? Theme.accent : .clear).ui, lineWidth: 1.2))
+        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((typing ? Theme.accent : .clear).ui, lineWidth: 1))
         .contentShape(Rectangle())
         .onHover { over = $0 }
         .onTapGesture { if !typing, enabled { text = name; began = change; typing = true } }

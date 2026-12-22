@@ -20,8 +20,8 @@ extension Op {
         Op("add_clip", .clips, .changes, "Puts media on the timeline: at the end of the main lane, or where you say. Several files follow each other. Sound goes below, from the start. Properties like scale or opacity can be given too", [
             .need("media", .media, "Media id, name or full path of a file; several with commas", aliases: ["file", "path", "source", "src", "item", "media_id", "files", "clip", "filename"]),
             .at, .after, .before, .lane, .how,
-            Arg("in", .time, "First second of the file that is used", aliases: ["source_in", "from", "source_start", "in_point", "trim_start", "clip_start"]),
-            Arg("out", .time, "Last second of the file that is used", aliases: ["source_out", "source_end", "out_point", "trim_end", "clip_end"]),
+            Arg("in", .time, "First second of the file that is used", aliases: ["source_in", "from", "source_start", "in_point", "trim_start", "clip_start", "start_from", "media_start", "file_start", "start_offset", "trim_in"]),
+            Arg("out", .time, "Last second of the file that is used", aliases: ["source_out", "source_end", "out_point", "trim_end", "clip_end", "media_end", "file_end", "trim_out"]),
             .duration, .end,
             Arg("speed", .number, "2 is twice as fast, 0.5 half speed"),
             Arg("volume", .number, "Sound in percent: 100 as recorded, 0 silent"),
@@ -234,10 +234,17 @@ enum Adding {
 
     /// Tells about bars at the sides, which few people want.
     private static func bars(_ k: Clip, _ m: MediaItem, _ c: Comp, _ call: Call) {
-        guard m.width > 0, k.fit == .fit, !call.has("fit"), k.lane == 0 else { return }
+        guard !call.has("fit"), let s = barsNote(k, m, c) else { return }
+        // In a batch a later step often takes care of it.
+        if let d = call.draft { d.bars.append((c.id, k.id)) } else { call.warn(s) }
+    }
+
+    /// What there is to say about a clip that leaves bars in the frame.
+    static func barsNote(_ k: Clip, _ m: MediaItem, _ c: Comp) -> String? {
+        guard m.width > 0, k.fit == .fit, k.lane == 0 else { return nil }
         let a = Double(m.width) / Double(m.height), b = c.size.x / c.size.y
-        guard abs(a / b - 1) > 0.03 else { return }
-        call.warn("\(k.label) has another shape than the frame (\(m.width)×\(m.height) in \(c.width)×\(c.height)), so there are bars \(a > b ? "above and below" : "at the sides"). Fill the frame with set (\"fit\": \"fill\"), or put a blurred copy behind it with fit_media.")
+        guard abs(a / b - 1) > 0.03 else { return nil }
+        return "\(k.label) (\(m.width)×\(m.height)) has another shape than the frame, so there are bars \(a > b ? "above and below" : "at the sides"). Fill the frame with set (\"fit\": \"fill\"), or put a blurred copy behind with fit_media."
     }
 
     // MARK: Text, shapes, colors
@@ -352,7 +359,7 @@ enum Adding {
             var k = Clip(id: p.newID("c"), kind: .solid, name: def.name, duration: try length(call, f, usual: long, start: try f.moment("at") ?? 0, clip: false))
             k.props["color"] = Prop(.color(.clear))
             k = try Spot.place(k, empty || call.has("after") || call.has("before") ? .main : .above, call, f, in: &p)
-            _ = try Effects.add(def.id, settings, preset: preset, to: k.id, c.id, call, in: &p)
+            _ = try Effects.add(def.id, settings, preset: preset, kinds: [.generator], to: k.id, c.id, call, in: &p)
             try finish([k.id], own, call, c.id, in: &p)
             return ((k.id, c.id, p), "Add \(def.name)")
         }
@@ -364,6 +371,8 @@ enum Adding {
     static func title(_ call: Call) throws -> CommandResult {
         let name = try call.text("title") ?? "", all = PresetRegistry.shared.titles
         guard let t = PresetRegistry.shared.title(name) ?? all.first(where: { $0.tags.contains { Easing.key($0) == Easing.key(name) } }) ?? all.first(where: { Easing.key($0.group.name).hasPrefix(Easing.key(name)) }) else {
+            let other = Words.elsewhere(name, except: "add_title")
+            if !other.isEmpty { throw CommandError("There is no title “\(name)”.\(other)") }
             throw CommandError(all.isEmpty ? "There are no title designs in this version. Use add_text with a motion instead." : "There is no title “\(name)”.\(Slug.nearest(name, in: all.map(\.name)).map { " Did you mean “\($0)”?" } ?? "") Titles: \(all.map(\.name).joined(separator: ", ")).")
         }
         let texts = try lines(call["texts"], t, call), color = try call["color"].map { j -> RGBA in

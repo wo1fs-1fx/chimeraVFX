@@ -40,7 +40,8 @@ extension PrintEffects {
         presets: [
             EffectPreset("Green Terminal", ["colors": "one", "behind": 0, "paper": "#03100A", "size": 16]),
             EffectPreset("Typewriter", ["colors": "one", "ink": "#23201D", "paper": "#F1EADB", "behind": 0, "size": 14]),
-            EffectPreset("Falling Code", ["set": "kana", "colors": "two", "ink": "#C8FFD8", "low": "#16B058", "paper": "#010503", "behind": 0, "size": 22, "rain": 80, "change": 5]),
+            EffectPreset("Falling Code", ["set": "kana", "colors": "two", "ink": "#C8FFD8", "low": "#22D873", "paper": "#010503", "behind": 0,
+                                          "size": 22, "contrast": 90, "rain": 65, "change": 5]),
             EffectPreset("Love Letter", ["set": "own", "own": "with all my love ", "size": 20, "paper": "#1A0710", "contrast": 60]),
             EffectPreset("Text Mode", ["set": "blocks", "size": 16, "behind": 45]),
             EffectPreset("Hearts and Stars", ["set": "symbols", "size": 22, "paper": "#20123A", "behind": 25]),
@@ -49,7 +50,7 @@ extension PrintEffects {
             .blur(scale: 0.25) { _ in 120 }, .run("fit", scale: 0.25), .run("measure", scale: 0.5), .run("most", scale: 0.25),
             .run("average", scale: 0.5), .run("choose", scale: 0.5), .run("type"),
         ],
-        assets: [.glyphs { (letters: letters($0), font: "Menlo") }], animated: true,
+        assets: [.glyphs { (letters: letters($0), font: "Menlo") }], animated: true, still: { $0["change"] == 0 && $0["rain"] == 0 },
         shader: PrintMetal.cells + PrintMetal.shapes + """
 
         static int letterCount(FX fx) { return max(1, int(fx.auxT[0].get_width()) / 64); }

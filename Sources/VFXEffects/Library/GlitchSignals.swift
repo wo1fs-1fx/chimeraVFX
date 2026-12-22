@@ -136,7 +136,7 @@ extension GlitchEffects {
             EffectPreset("Clean Display", ["flicker": 0, "line": 4, "own": 35, "base": 0, "seeThrough": 30]),
         ],
         passes: [.run("shape", scale: 0.5), .blur(scale: 0.5, input: 0) { _ in 7 }, .blur(scale: 0.25, input: 0) { _ in 44 }, .run("light")],
-        animated: true, margin: { $0["base"] > 0 ? 90 : 60 }, stage: .cutout,
+        animated: true, margin: { $0["base"] > 0 ? 90 : 60 }, stage: .dark,
         shader: tools + """
         float4 shape(FX fx, P p) { float4 c = fx.src(); return float4(luma(c.rgb) * float3(1.0), c.a); }
         float4 light(FX fx, P p) {
