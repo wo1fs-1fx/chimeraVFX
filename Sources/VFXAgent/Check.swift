@@ -192,7 +192,7 @@ enum Check {
         for k in main.filter({ !$0.effects.isEmpty }).prefix(60) { out += tools.deserted([k], p, c, at: settled(k)).map { Item(text: $0, clips: [k.id], time: settled(k)) } }
         out += contrast(p, c, tools)
         progress(0.8, "Listening")
-        out += sound(p, c, tools)
+        out += Loud.check(p, c, tools)
         return out
     }
 
@@ -219,27 +219,5 @@ enum Check {
             return Item(text: "\(k.label) is hard to read at \(Show.time(t)): \(letters > 0.5 ? "light" : "dark") letters on a \(tone.mean > 0.5 ? "light" : "dark") picture. Give it a box, an outline or another color.", clips: [k.id], time: t,
                         fix: ["op": "set", "project": .string(p.id), "clip": .string(k.id), "set": ["boxColor": letters > 0.5 ? "#000000B0" : "#FFFFFFD0"]])
         }
-    }
-
-    /// Too loud, too quiet, or no sound at all.
-    private static func sound(_ p: Project, _ c: Comp, _ tools: Tools) -> [Item] {
-        let loud = c.clips.filter { k in k.enabled && !k.muted && !c.lane(k.lane).muted && (k.kind == .audio || k.kind == .comp || k.kind == .video && p.item(k.media)?.hasAudio ?? false) }
-        guard !loud.isEmpty else { return c.duration > 3 ? [Item(level: .hint, text: "The video has no sound. Music makes a big difference: add_clip with a sound file.")] : [] }
-        let rate = 48_000, seconds = 5.0, end = min(c.duration, 600)
-        var peak: Float = 0, at = 0.0, energy = 0.0, count = 0.0, t = 0.0
-        while t < end {
-            let v = tools.mixer.mix(p, comp: c.id, from: t, count: Int(min(seconds, end - t) * Double(rate)))
-            guard !v.isEmpty else { break }
-            for (i, x) in v.enumerated() where abs(x) > peak { peak = abs(x); at = t + Double(i / 2) / Double(rate) }
-            energy += v.reduce(0.0) { $0 + Double($1 * $1) }
-            count += Double(v.count)
-            t += seconds
-        }
-        guard count > 0 else { return [] }
-        let level = 10 * log10(max(1e-12, energy / count))
-        let there = loud.filter { $0.contains(at) }
-        if peak > 1.02 { return [Item(text: "The sound is too loud and distorts, most at \(Show.time(at)) (\((20 * log10(Double(peak))).rounded().short) dB over). Lower the “volume” of \(there.isEmpty ? "the clips there" : Finder.some(there, 4)) to about \(Int(100 / Double(peak) * 0.9)) % of what it is.", clips: there.map(\.id), time: at)] }
-        if level < -70 { return [Item(level: .hint, text: "The sound is silent from start to end.")] }
-        return level < -34 ? [Item(level: .hint, text: "The sound is very quiet (\(Int(level.rounded())) dB on average). Raise the “volume” of the music or the voice.")] : []
     }
 }

@@ -173,8 +173,18 @@ extension AppModel {
 
     /// The file on the timeline to find beats in: music rather than the sound of a video.
     var music: ID? {
-        let heard = comp.clips.filter { k in k.enabled && !k.muted && project?.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false }
+        let heard = comp.clips.filter { $0.enabled && !$0.muted && hasSound($0) }
         return (heard.first { $0.kind == .audio } ?? heard.first)?.media
+    }
+    private func hasSound(_ k: Clip) -> Bool { project?.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false }
+
+    /// What the menu bar looks for beats in: the sound of a selected clip, else the music.
+    var beatFile: ID? { clips.first(where: hasSound)?.media ?? music }
+    /// From the menu bar the file may not be in sight, so it is also said.
+    func search(_ id: ID?, beats: Bool) {
+        guard let id, let m = project?.item(id) else { return }
+        say("\(beats ? "Listening to" : "Looking through") “\(m.name)”…")
+        if beats { findBeats(id) } else { findScenes(id) }
     }
 
     /// The beat of a file, kept with it and marked on the timeline wherever it plays.
