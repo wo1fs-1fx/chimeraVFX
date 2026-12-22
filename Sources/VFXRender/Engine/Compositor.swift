@@ -188,14 +188,14 @@ extension FrameContext {
         var h = Hasher()
         h.combine(clip.id); h.combine(content.identity); h.combine(content.width); h.combine(content.height); h.combine(content.density); h.combine(comp.unit)
         for m in masks { h.combine(m.mask.shape); h.combine(m.mask.mode); h.combine(m.mask.inverted); h.combine(m.values) }
-        var moves = false
+        var moves = false, hears = false
         // Effects can ask how long the clip is without moving by themselves.
         if !effects.isEmpty { h.combine(clip.duration); h.combine(comp.fps) }
         for (fx, def, v) in effects {
             h.combine(fx.id); h.combine(def.id); h.combine(def.version); h.combine(v)
             if let k = fx.mask, let m = clip.masks.first(where: { $0.id == k }) { h.combine(m.enabled); h.combine(m.shape); h.combine(m.mode); h.combine(m.inverted); h.combine(e.values(m, clip: clip, at: t)) }
             for p in def.params where p.kind == .lut { h.combine(engine.luts.mark(v.text(p.id))) }
-            if def.moves(v) { moves = true }
+            if def.moves(v) { moves = true; hears = hears || def.hears }
         }
         // A solid carries generators: they take its place, and its color only shows behind them when someone chose one.
         let carrier = clip.kind == .solid && effects.contains { $0.1.kind == .generator }
@@ -203,7 +203,8 @@ extension FrameContext {
         // Effects have no room around a clip that fills the frame: nobody sees its edges.
         let covers = masks.isEmpty && effects.contains { $0.1.margin != nil } && alwaysCovers(clip, content.size, comp, e)
         h.combine(colored); h.combine(covers)
-        if moves { h.combine(t); h.combine(fingerprint); h.combine(e.loudness?(clip.start + t)) }
+        if moves { h.combine(t); h.combine(fingerprint) }
+        if hears { h.combine(e.loudness?(clip.start + t)) }
         let key = h.finalize(), slot = "\(path)\(comp.id)/\(clip.id)/\(depth)"
         if limit == nil, let hit = engine.pictures.get(slot, key, draft: draft) {
             problems.merge(hit.problems) { $1 }
@@ -580,7 +581,10 @@ extension FrameContext {
         func run(_ input: Picture, at t: Double, upTo n: Int) throws -> Picture {
             var p = input
             for (i, fx) in list where i < n {
-                guard let def = EffectRegistry.shared[fx.type], def.kind == .filter || def.kind == .generator else { problems[fx.id] = "There is no effect “\(fx.type)” in this version."; continue }
+                guard let def = EffectRegistry.shared[fx.type], def.kind == .filter || def.kind == .generator else {
+                    if EffectRegistry.shared[fx.type] == nil { problems[fx.id] = "There is no effect “\(fx.type)” in this version." }
+                    continue
+                }
                 let v = e.values(fx, def, clip: clip, at: t)
                 let m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start)
                 do {

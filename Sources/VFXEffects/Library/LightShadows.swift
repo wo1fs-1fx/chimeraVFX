@@ -5,7 +5,7 @@ enum LightShadows {
     static let windowShadows = EffectDef(
         "windowShadows", "Window Shadows", .light,
         about: "Sunlight falls through a window or leaves onto the picture and leaves soft shadows, as if the scene were a sunny room.",
-        tags: ["gobo", "blinds", "leaves", "palm", "plants", "sunlight", "overlay", "noir", "projection", "aesthetic", "cozy"],
+        tags: ["gobo", "blinds", "leaves", "palm", "plants", "sunlight", "overlay", "noir", "projection", "aesthetic", "cozy", "window light", "shadow", "sunny", "venetian", "tree"],
         params: [
             .percent("amount", "Shadow Strength", 72, 0...100, "How dark the shadows are"),
             .choice("pattern", "Pattern", "blinds", [("blinds", "Blinds"), ("panes", "Window Panes"), ("leaves", "Leaves"), ("palm", "Palm Leaves"), ("slats", "Wooden Slats")], "What the light comes through"),
@@ -105,7 +105,7 @@ enum LightShadows {
     static let waterLight = EffectDef(
         "waterLight", "Water Light", .light,
         about: "Moving nets of light dance over the picture, as at the bottom of a pool or on a wall next to water.",
-        tags: ["caustics", "pool", "underwater", "sea", "ripples", "reflection", "summer", "aquarium", "shimmer"],
+        tags: ["caustics", "pool", "underwater", "sea", "ripples", "reflection", "summer", "aquarium", "shimmer", "ocean", "swimming", "water"],
         params: [
             .percent("amount", "Amount", 100, 0...300, "How bright the nets of light are"),
             .px("size", "Size", 210, 20...2000, "How large the meshes are", slider: 60...600),

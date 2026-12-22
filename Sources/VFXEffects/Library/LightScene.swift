@@ -5,7 +5,7 @@ enum LightScene {
     static let lightLeak = EffectDef(
         "lightLeak", "Light Leak", .light,
         about: "Warm light leaks in from the side and drifts over the picture, as in an old film camera with a loose back.",
-        tags: ["film", "burn", "analog", "vintage", "orange", "overlay", "summer", "memories", "retro"],
+        tags: ["film", "burn", "analog", "vintage", "orange", "overlay", "summer", "memories", "retro", "film burn", "warm", "sunny", "old film"],
         params: [
             .percent("amount", "Amount", 100, 0...300, "How bright the leaks are"),
             .choice("type", "Type", "edge", [("edge", "From the Edge"), ("bands", "Bands"), ("spots", "Soft Spots"), ("burn", "Film Burn"), ("prism", "Prism")], "The shape of the light"),
@@ -122,7 +122,7 @@ enum LightScene {
     static let goldenHour = EffectDef(
         "goldenHour", "Golden Hour", .light,
         about: "The light of a low evening sun from one side: warm highlights, long soft gradients, glowing haze and cooler shadows.",
-        tags: ["sunset", "sunrise", "warm", "evening", "summer", "sun", "romantic", "dreamy", "relight"],
+        tags: ["sunset", "sunrise", "warm", "evening", "summer", "sun", "romantic", "dreamy", "sunny", "aesthetic", "glow", "sunlight"],
         params: [
             .percent("amount", "Amount", 100, 0...200, "How strong the sunlight is"),
             .spot("sun", "Sun", -6, 26, "Where the sun stands; it may lie outside the picture"),
@@ -162,7 +162,7 @@ enum LightScene {
     static let haze = EffectDef(
         "haze", "Haze", .light,
         about: "Fog and hazy air with drifting wisps lie over the scene, glow around its lights and take on their color.",
-        tags: ["fog", "mist", "smoke", "atmosphere", "depth", "clouds", "morning", "mystery", "horror"],
+        tags: ["fog", "mist", "smoke", "atmosphere", "depth", "clouds", "morning", "mystery", "horror", "foggy", "smoky", "misty", "fog machine", "spooky"],
         params: [
             .percent("amount", "Density", 55, 0...100, "How thick the fog is"),
             .choice("place", "Where", "ground", [("ground", "On the Ground"), ("horizon", "Around the Horizon"), ("everywhere", "Everywhere")], "Where the fog lies"),

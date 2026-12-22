@@ -24,7 +24,7 @@ struct Row<Mark: View, Content: View>: View {
                 .frame(width: columns.label + room, height: Columns.row, alignment: .leading).contentShape(Rectangle())
                 .help(help.isEmpty ? label : "\(label): \(help)")
                 .onTapGesture(count: 2) { reset?() }
-            content().frame(width: columns.wide - room, alignment: .trailing).padding(.leading, Columns.gap)
+            content().environment(\.controlName, label).frame(width: columns.wide - room, alignment: .trailing).padding(.leading, Columns.gap)
         }
         .frame(width: columns.width, alignment: .leading)
         .frame(minHeight: Columns.row)
