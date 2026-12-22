@@ -77,10 +77,10 @@ extension GenerateEffects {
             .px("outline", "Outline", 12, 0...80, slider: 0...40).in("Print"),
             .percent("shadow", "Shadow", 60, 0...100).in("Print"),
             .number("pop", "Pops Up In", 0.35, 0...3, .seconds, "0 is there at once").in("Motion"),
-            .number("boil", "Flicker", 5, 0...24, .none, "New drawings per second; 0 stands still").in("Motion"),
+            .number("boil", "Flicker", 5, 0...24, .none, "New drawings per second; 0 stands still").when("uneven", over: 0).in("Motion"),
             .color("color1", "Rim", "#FF4326").in("Colors"),
             .color("color2", "Middle", "#FFD91A").in("Colors"),
-            .color("line", "Lines", "#17120F").in("Colors"),
+            .color("line", "Lines", "#17120F").when("outline", over: 0).in("Colors"),
         ],
         presets: [
             EffectPreset("Cloud Boom", ["shape": "cloud", "points": 11, "color1": "#9BD8FF", "color2": "#FFFFFF", "dots": 80, "wide": 140, "uneven": 70]),
@@ -256,10 +256,10 @@ extension GenerateEffects {
           float s = float(j) / float(DOTS - 1), again = float(min(stroke, 1)),
               frame = floor(fx.time * p.boil) * 3.0 + float(stroke) * 17.0 + float(i) * 5.0 + float(p.seed) * 2.0;
           float4 o = pen(m.shape, s);
-          // A slow drift of the hand, and a finer tremble; each time over the line it lands a little beside the last.
-          float3 at = float3(o.xy * 1.3 + o.z * 3.0, frame * 7.7);
-          float2 slip = hash22(float2(frame, 3.0)) - 0.5, shake = float2(snoise(at), snoise(at + 30.0)) * 0.090
-              + float2(snoise(at * float3(3.0, 3.0, 1.0) + 9.0), snoise(at * float3(3.0, 3.0, 1.0) + 40.0)) * 0.014;
+          // A slow drift of the hand, and a finer tremble that only a shaky one has; each time over the line it lands a little beside the last.
+          float3 at = float3(o.xy * 0.62 + o.z * 3.0, frame * 7.7);
+          float2 slip = hash22(float2(frame, 3.0)) - 0.5, shake = float2(snoise(at), snoise(at + 30.0)) * 0.105
+              + float2(snoise(at * float3(5.0, 5.0, 1.0) + 9.0), snoise(at * float3(5.0, 5.0, 1.0) + 40.0)) * 0.020 * p.wobble;
           float2 q = (turn(o.xy, slip.y * again * (m.shape == 14 ? 0.7 : 0.12)) * (1.0 + slip.x * 0.10 * again) + slip * 0.07 * again) * m.half_
               + shake * p.wobble * 1.6 * mix(min(m.half_.x, m.half_.y), max(m.half_.x, m.half_.y), 0.3);
           float press = mix(0.35, 1.0, smoothstep(0.0, 0.10, o.w) * smoothstep(1.0, 0.82, o.w)) * (0.86 + 0.34 * snoise(float3(s * 5.0, frame, 2.0)));
