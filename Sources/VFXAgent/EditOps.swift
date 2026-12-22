@@ -368,7 +368,7 @@ enum Editing {
             let i = try call["in"].map { try f.time($0, "in") }, o = try call["out"].map { try f.time($0, "out") }
             if let i { if k.reversed { b = k.end - (i - k.sourceIn) / k.speed } else { a = source(i) } }
             if let o { if k.reversed { a = k.end - (o - k.sourceIn) / k.speed } else { b = source(o) } }
-        } else if call.has("in") || call.has("out") { throw CommandError("\(k.label) is \(k.kind.article) clip: it has no file to trim in time. Use “duration”.") }
+        } else if call.has("in") || call.has("out") { throw CommandError("\(k.label) is \(k.article) clip: it has no file to trim in time. Use “duration”.") }
         if let d = try f.length("duration") { b = a + d }
         return (a, b)
     }
@@ -559,7 +559,7 @@ enum Editing {
     static func slip(_ call: Call) throws -> CommandResult {
         let (id, along, old, comp, p): (ID, [ID], Double, ID, Project) = try call.edit { p in
             let f = try call.finder(p), k = try f.editable(one: "clip"), along = Edits.source(k, f.comp)
-            guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.kind.article) clip: only video, sound and groups have a source to slip.") }
+            guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only video, sound and groups have a source to slip.") }
             guard k.props["timeRemap"]?.keys.isEmpty ?? true else { throw CommandError("\(k.label) has a speed ramp, so it can't be slipped. Remove the ramp first (clear_animation, \"property\": \"timeRemap\").") }
             var d = 0.0
             if let j = call["in"] { d = try f.time(j, "in") - k.sourceIn } else if let j = call["by"] {
@@ -642,7 +642,7 @@ enum Editing {
     static func ungroup(_ call: Call) throws -> CommandResult {
         let (ids, comp, p): ([ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), k = try f.editable(one: "clip"), c = f.comp
-            guard k.kind == .comp else { throw CommandError("\(k.label) is \(k.kind.article) clip, not a group.") }
+            guard k.kind == .comp else { throw CommandError("\(k.label) is \(k.article) clip, not a group.") }
             guard Timeline.isPlain(k) else { throw CommandError("\(k.label) plays at another speed. Set its speed to 1 first, or keep it as a group.") }
             // (These its clips take over.)
             var own = k
@@ -677,7 +677,10 @@ enum Editing {
     static func freeze(_ call: Call) throws -> CommandResult {
         let (id, rest, comp, p): (ID, ID?, ID, Project) = try call.edit { p in
             let f = try call.finder(p), k = try f.editable(one: "clip"), c = f.comp
-            guard k.kind == .video || k.kind == .comp else { throw CommandError("\(k.label) is \(k.kind.article) clip: only videos and groups have frames to hold.") }
+            guard k.kind == .video || k.kind == .comp else {
+                let own = JSON.string(k.id)
+                throw CommandError("\(k.label) is \(k.article) clip: only videos and groups have frames to hold. " + (k.kind == .image ? "It stands still already; to show it longer: \(Show.call("set", ["project": .string(p.id), "clip": own, "duration": .number(k.duration.rounded() + 2)]))." : "In a group it can be held, too: \(Show.call("group", ["project": .string(p.id), "clip": own])), then freeze_frame with the group."))
+            }
             guard var t = try f.moment("at") else { throw CommandError("Say which moment to hold in “at”.") }
             if let n = call["duration"].flatMap(Read.number), n.unit == "%", n.value > 0 { throw CommandError("“duration” is how many seconds the picture stands still. To play it at \(n.value.short)% of its speed: \(Show.call("set", ["project": .string(p.id), "clip": .string(k.id), "set": ["speed": .number((n.value / 100).tidy)]])).") }
             if !(t >= k.start - 1e-6 && t <= k.end + 1e-6), t < k.duration { call.warn("\(k.id) runs from \(Show.time(k.start)) to \(Show.time(k.end)), so \(Show.time(t)) was counted from its start."); t += k.start }
@@ -707,7 +710,7 @@ enum Editing {
         if let v = given.first, given.count == points.count, given.allSatisfy({ $0 == v }), let x = call.handed(to: "set", without: "points", ["set": ["speed": .number(v)], "style": .null, "smooth": .null], "All points have the same speed, so it is the speed of the whole clip.") { throw x }
         let (id, comp, was, speeds, p): (ID, ID, Double, String, Project) = try call.edit { p in
             let f = try call.finder(p), k = try f.editable(one: "clip"), c = f.comp
-            guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.kind.article) clip: only videos, sound and groups have a speed.") }
+            guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only videos, sound and groups have a speed.") }
             let full = Timeline.sourceLength(k, in: p) ?? .infinity
             // Without the ramp it may have now.
             let from = k.props["timeRemap"]?.keys.first?.v.number ?? k.sourceIn, to = min(full, k.props["timeRemap"]?.keys.last?.v.number ?? k.sourceIn + k.sourceDuration)
@@ -801,8 +804,8 @@ enum Editing {
         guard items.count == 1 else { throw CommandError("One file at a time.") }
         let (text, id): (String, ID) = try call.edit { p in
             let f = try call.finder(p), k = try f.editable(one: "clip"), m = Edits.media(items[0], in: &p), c = f.comp
-            guard [.video, .image, .audio].contains(k.kind) else { throw CommandError("\(k.label) is \(k.kind.article) clip: only clips that show a file can get another one.") }
-            guard (k.kind == .audio) == (m.kind == .audio) else { throw CommandError("\(k.label) is \(k.kind.article) clip and \(m.label) is \(m.kind.rawValue). Sound can only be swapped for sound, and pictures for pictures or videos.") }
+            guard [.video, .image, .audio].contains(k.kind) else { throw CommandError("\(k.label) is \(k.article) clip: only clips that show a file can get another one.") }
+            guard (k.kind == .audio) == (m.kind == .audio) else { throw CommandError("\(k.label) is \(k.article) clip and \(m.label) is \(m.kind.rawValue). Sound can only be swapped for sound, and pictures for pictures or videos.") }
             let from = m.kind == .image ? 0 : try call["in"].map { try f.time($0, "in") } ?? 0
             if m.kind != .image {
                 guard from < m.duration - 0.01 else { throw CommandError("“in” is \(Show.time(from)), but \(m.label) is only \(Show.time(m.duration)) long.") }
