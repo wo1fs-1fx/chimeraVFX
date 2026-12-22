@@ -558,7 +558,7 @@ enum Effects {
         if let s = u.text, s.contains("/") || s.lowercased().hasSuffix(".cube") {
             let url = URL(fileURLWithPath: (s as NSString).expandingTildeInPath)
             if s.lowercased().hasSuffix(".cube") { return (try Files.patiently(s) { try ChimeraFX.importCube(url) }, url.deletingPathExtension().lastPathComponent) }
-            guard let d = try? Data(contentsOf: url), let x = try? JSON.parse(d) else { throw CommandError("There is no look in \(url.path). It can be a .cube file, or a look saved as JSON.") }
+            guard let d = try? Files.patiently(s, { try Places.read(url) }), let x = try? JSON.parse(d) else { throw CommandError("There is no look in \(url.path). It can be a .cube file, or a look saved as JSON.") }
             u = x
         }
         if u.object != nil || u.array != nil {

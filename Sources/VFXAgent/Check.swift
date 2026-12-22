@@ -249,8 +249,10 @@ enum Check {
         }
         let main = c.clips.filter { $0.enabled && $0.kind.isVisual && $0.kind != .null && $0.kind != .adjustment && !c.lane($0.lane).hidden }.sorted { $0.start < $1.start }
         let step = max(1, main.count / 28), looking = main.filter { k in k.effects.contains { Effects.needs($0).contains(.subject) } }.prefix(20)
-        let times = Set(stride(from: 0, to: main.count, by: step).map { settled(main[$0]) } + looking.map(settled)).sorted()
+        let times = Set(stride(from: 0, to: main.count, by: step).map { settled(main[$0]) } + looking.map(settled)).sorted(), end = Date() + 25
         for (i, t) in times.enumerated() {
+            // Whoever asked waits for an answer.
+            if i > 2, Date() > end { out.append(Item(level: .hint, text: "The frames take long to draw, so only \(i) of \(times.count) moments were looked at, up to \(Show.time(times[i - 1])).")); break }
             progress(Double(i) / Double(max(1, times.count)) * 0.6, "Looking at \(Show.time(t))")
             do {
                 let r = try tools.frame(p, c.id, at: t, side: 256)

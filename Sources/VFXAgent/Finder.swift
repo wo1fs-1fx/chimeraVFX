@@ -60,7 +60,7 @@ struct Slot {
 /// Finds what a command talks about in a project: clips by id, name, lane or kind, media, moments, properties.
 final class Finder {
     let project: Project
-    /// The composition the clips are in. Clips in nested compositions are found too, and then it is that one.
+    /// The composition the clips are in. Clips in nested compositions are found too, and then it is that one: ask for the clips first.
     private(set) var comp: Comp
     let open: OpenState?
     private let call: Call

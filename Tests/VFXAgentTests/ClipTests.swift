@@ -249,6 +249,25 @@ import VFXCore
         b.no(["op": "ungroup", "clip": "c1"])
     }
 
+    /// Commands work on a clip in a group as on any other, without being told which group it is in.
+    @Test func clipsInGroupsAreInReach() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "group", "clip": "c2, c3, c4", "name": "Middle"])
+        func inside() throws -> String { try #require(b.project.comps.last).clips.sorted { ($0.start, $0.id) < ($1.start, $1.id) }.map { "\($0.id) \($0.start.short)-\($0.end.short)" }.joined(separator: ", ") }
+        #expect(try inside() == "c2 0-2, c3 2-4, c4 4-6")
+        let copy = b.ok(["op": "duplicate", "clip": "c2"]).clip
+        #expect(try inside().contains(copy))
+        b.ok(["op": "delete_clips", "clip": .string(copy)])
+        #expect(try inside() == "c2 0-2, c3 2-4, c4 4-6")
+        b.ok(["op": "move", "clip": "c4", "to": 0])
+        #expect(try inside() == "c2 0-2, c4 0-2, c3 2-4")
+        b.ok(["op": "add_transition", "clip": "c3", "transition": "dissolve"])
+        #expect(try b.project.comps.last?.clip("c3")?.transitionIn?.type == "dissolve")
+        b.ok(["op": "group", "clip": "c2, c3", "name": "Inner"])
+        #expect(try b.project.comps.count == 3 && b.project.comps.last?.clips.map(\.id).sorted() == ["c2", "c3"])
+        b.no(["op": "delete_clips", "clip": "c1, c2"], "different compositions")
+    }
+
     /// What follows a clip that stays outside stands alone in the group, and the other way round; the file has no loose ends then.
     @Test func groupsLetGoOfTheRest() throws {
         let b = try Bench.colors()
