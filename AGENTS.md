@@ -279,7 +279,7 @@ The same clip twice with the text between them; from the copy in front everythin
 
 Names are read leniently: add_clip, addClip and "add clip" are the same, like many other words for a thing. Effects, motions and transitions work as commands, too: {"op": "vhs", "project": "trip", "clip": "c1"}. What isn't understood is told.
 
-- Times: 3.5, "0:03.5", "12f" (frames), "50%", "end", "end-2", "beat 8", "start of c3", "end of c3", the name of a marker.
+- Times: 3.5, "0:03.5", "12f" (frames), "50%", "end", "end-2", "beat 8", "bar 3", "start of c3", "end of c3", the name of a marker.
 - Clips: an id (c3), a name, several with commas, a title (c2–c5, or one of its clips), or "all", "main lane", "lane 1", "videos", "images", "texts", "music", "captions", "first", "last", "selected" (in the app).
 - Properties: set takes many at once, for one or many clips: {"op": "set", "project": "trip", "clip": "c1, c2", "set": {"scale": 120, "opacity": "50%", "blend": "screen"}}. get_clip lists what a clip has.
   All pictures: position, scale, rotation, opacity, anchor, rotationX, rotationY, depth, skew, cropLeft…, blend, fit, motionBlur. Sound: volume, pan, fadeIn, fadeOut, muted. Text: text, font, size, weight, color, tracking, align, wrap, strokeWidth, strokeColor, boxColor, reveal… Shapes: shape, shapeSize, fill, stroke, strokeWidth, corner, trimEnd… Any clip: name, start, duration, speed, lane, enabled.

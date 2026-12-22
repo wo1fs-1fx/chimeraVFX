@@ -201,7 +201,11 @@ enum Driver {
             let p = point(s["click"]), f = flags(s)
             let n = s["count"]?.int ?? 1, right = s["right"]?.bool ?? false
             if s["who"]?.bool ?? false { var v = front.contentView?.superview?.hitTest(p); while let x = v { print("driver: under the pointer: \(type(of: x)) \(x.convert(x.bounds, to: nil))"); v = x.superview } }
-            for i in 1...max(1, n) { mouse(right ? .rightMouseDown : .leftMouseDown, p, f, count: i); mouse(right ? .rightMouseUp : .leftMouseUp, p, f, count: i) }
+            for i in 1...max(1, n) {
+                // (A hand needs a moment between two clicks, and SwiftUI loses those that come in the same instant.)
+                if i > 1 { await pause(0.06) }
+                mouse(right ? .rightMouseDown : .leftMouseDown, p, f, count: i); mouse(right ? .rightMouseUp : .leftMouseUp, p, f, count: i)
+            }
             await pause(0.25)
         }
         if s["context"] != nil { context(point(s["context"]), flags(s), choose: s["choose"]?.text); await pause(0.25) }

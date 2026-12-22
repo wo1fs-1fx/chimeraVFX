@@ -56,14 +56,16 @@ enum Settings {
         }) { $0 + $1 }
 
     /// Effects whose first setting isn't the one they are about.
-    private static let mains = ["pitch": "semitones", "lowCut": "frequency", "noiseGate": "threshold", "greenScreen": "tolerance", "colorKey": "tolerance", "posterize": "steps", "spinBlur": "turn"]
+    private static let mains = ["digicam": "mix", "pitch": "semitones", "lowCut": "frequency", "noiseGate": "threshold", "greenScreen": "tolerance", "colorKey": "tolerance", "posterize": "steps", "spinBlur": "turn"]
+    /// First settings that are no more or less of an effect.
+    private static let others: Set<String> = ["speed", "rate", "zoom", "tilt"]
 
     /// The setting that “amount” or “strength” is for: the one the effect was named by ("contrast"), the one called like that, or the first one, which
     /// is what the effect is about. Where that is only a size or a color, it is how much of the effect shows.
     static func main(_ d: EffectDef, about: String? = nil) -> ParamSpec? {
         if let s = about.flatMap(d.param), s.kind == .number || s.kind == .angle { return s }
         if let s = d.params.first(where: { much.contains(Easing.key($0.id)) || $0.id == "opacity" }) ?? mains[d.id].flatMap(d.param) { return s }
-        if let s = d.params.first, !s.integer, d.category != .color {
+        if let s = d.params.first, !s.integer, d.category != .color, !others.contains(s.id) {
             let drawn = [.print, .paint].contains(d.category)
             if s.kind == .number, s.unit == .percent || [.px, .seconds, .times].contains(s.unit) && !drawn { return s }
             if s.kind == .angle, d.kind == .filter { return s }
@@ -102,7 +104,7 @@ enum Settings {
 
     private static func fits(_ s: ParamSpec, _ v: JSON) -> Bool {
         switch s.kind {
-        case .number, .angle: if case .bool = v { return false }; return Read.number(v) != nil
+        case .number, .angle: if case .bool = v { return false }; return Read.number(v) != nil || v.text.map { Read.degrees[Easing.key($0)] != nil } ?? false
         case .color: return isColor(v)
         case .toggle: return v.bool != nil
         case .choice: return s.coerce(.text(v.text ?? "")) != nil || v.double.flatMap { s.coerce(.number($0)) } != nil
@@ -219,8 +221,9 @@ enum Settings {
         if s.unit == .percent, s.def.number == 0, let r = s.range, r.lowerBound < 0, n.unit == "x" || n.unit.isEmpty && n.value > 1 && n.value <= 3 { return told((n.value - 1) * 100, "counts from 0, where nothing changes") }
         // 1.5 of something in percent is half as much again, where that much is possible: 1.5% of it can't be seen.
         if s.unit == .percent, n.unit.isEmpty, n.value > 1, n.value < 3, n.value != n.value.rounded(), let top = s.range?.upperBound, top >= n.value * 100 { return told(n.value * 100, "is in percent") }
-        // A part of a setting in pixels or degrees is a part of what is usual there.
-        let some = !words.isDisjoint(with: much), share = percent ? n.value / 100 : n.unit.isEmpty && a <= 1 && some ? n.value : nil
+        // A part of a setting in pixels or degrees is a part of what is usual there. So is a strength of 40 where 3 seconds are the most.
+        let some = !words.isDisjoint(with: much), over = [.times, .seconds].contains(s.unit) && a <= 100 && a > s.range?.upperBound ?? .infinity
+        let share = percent || some && n.unit.isEmpty && over ? n.value / 100 : n.unit.isEmpty && a <= 1 && some ? n.value : nil
         guard let share, [.px, .degrees, .times, .seconds].contains(s.unit), some || !["size", "width", "reach", "x", "y"].contains(s.id), let top = (s.slider ?? s.range)?.upperBound, top < 10_000 else { return v }
         return told(share * top, "goes to about \(top.short) \(s.unit.rawValue) here")
     }

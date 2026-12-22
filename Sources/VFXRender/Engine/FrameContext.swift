@@ -70,7 +70,7 @@ public final class FrameContext {
             guard let e = b.error else { return }
             engine?.failed.withLock { $0 = true }
             // (macOS mostly puts it down to another program, also when it was this one. Then it had been drawing for long.)
-            if !e.isElsewhere || b.gpuEndTime - b.gpuStartTime > 0.05 { GPU.shared.stop(foreign) }
+            if !LostFrame(e).isElsewhere || b.gpuEndTime - b.gpuStartTime > 0.05 { GPU.shared.blame(foreign) }
         }
         c.commit()
         sent.append(c)

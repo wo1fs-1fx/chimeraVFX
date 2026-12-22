@@ -354,15 +354,33 @@ import Testing
         #expect(Timeline.slide(["c3"], by: 20, comp: "main", in: &p) == 11 && Timeline.slide(["c1"], by: 1, comp: "main", in: &p) == 0)
         p = was
         #expect(Timeline.slide(["c2", "c3"], by: 1, comp: "main", in: &p) == 1 && p.comps[0].clip("c3")!.start == 9 && p.comps[0].clip("c3")!.duration == 4)
-        // A locked one doesn't give way. When only its sound is, that stays.
+        // A locked neighbor doesn't give way, and its cut stays where it is.
         p = was
         p.comps[0].clips[p.comps[0].index("c3")!].locked = true
-        var locked = p
-        #expect(Timeline.slide(["c2"], by: 1, comp: "main", in: &p) == 0 && p == locked)
+        let locked = p
+        #expect(Timeline.slide(["c2"], by: 1, comp: "main", in: &p) == 0 && Timeline.slide(["c1", "c2"], by: 1, comp: "main", in: &p) == 0)
+        Timeline.roll("c2", "c3", to: 7, comp: "main", in: &p)
+        #expect(p == locked && Timeline.beside(["c2"], in: p.comps[0]).map(\.id) == ["c1", "c3"])
+        // When only the sound of one is locked, that stays.
         p = was
         p.comps[0].clips[p.comps[0].index("sc1")!].locked = true
-        locked = p
-        #expect(Timeline.slide(["c2"], by: 1, comp: "main", in: &p) == 1 && p.comps[0].clip("sc1") == locked.comps[0].clip("sc1") && p.comps[0].clip("c1")!.duration == 5)
+        let sound = p.comps[0].clip("sc1")
+        #expect(Timeline.slide(["c2"], by: 1, comp: "main", in: &p) == 1 && p.comps[0].clip("sc1") == sound && p.comps[0].clip("c1")!.duration == 5)
+    }
+
+    /// Thousands of clips that show through each other are more than calls inside of calls can follow.
+    @Test func aLongChainOfMattes() async {
+        await Task.detached {
+            let n = 3000
+            var c = Comp(id: "main", name: "Main", width: 64, height: 36, fps: 30)
+            c.clips = (0..<n).map { i in
+                var k = Clip(id: "c\(i)", kind: .shape, lane: i, start: 0, duration: 4)
+                if i + 1 < n { k.matte = Matte(clip: "c\(i + 1)") }
+                return k
+            }
+            let row = Timeline.Row(c.clips)
+            #expect(row.owner(c.clips[n - 1])?.id == "c0" && row.owner(c.clips[1])?.id == "c0" && row.owner(c.clips[0]) == nil)
+        }.value
     }
 
     @Test func liftLeavesAGap() {

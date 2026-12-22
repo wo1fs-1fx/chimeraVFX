@@ -11,12 +11,14 @@ extension AppModel {
     func place(media ids: [ID], _ how: Timeline.Placement) {
         let list = ids.compactMap { project?.item($0) }.map { clip(for: $0) }
         guard !list.isEmpty else { return }
-        let name = list.count == 1 ? "Add \(list[0].name)" : "Add \(list.count) Clips", now = comp.snapToFrame(player.time), before = revision
+        let name = list.count == 1 ? "Add \(list[0].name)" : "Add \(list.count) Clips", now = comp.snapToFrame(now), before = revision
         // On to the end of what was put in, so that the next one goes after it. (Music under it all says nothing about where one goes on.)
         defer { if clips.contains(where: { $0.kind != .audio }), revision != before, let end = clips.map(\.end).max() { player.seek(end); timeline.reveal(end) } }
         if how == .free { insert(list, at: .playhead, name: name); return }
         if comp.lane(0).locked, list.contains(where: { $0.kind != .audio }) {
-            say("The main lane is locked.", [.init(title: "Unlock") { [weak self] in self?.editComp("Unlock Lane") { $0.lanes[0]?.locked = false } }])
+            say("The main lane is locked.", [.init(title: "Unlock", fits: { [weak self] in self?.comp.lane(0).locked ?? false }) { [weak self] in
+                self?.editComp("Unlock Lane") { $0.lanes[0]?.locked = false }
+            }])
             return
         }
         // Sound goes to the first lane below that is open.
@@ -60,6 +62,24 @@ extension AppModel {
         select(k.id)
         player.seek(k.start)
         timeline.reveal(k.start)
+    }
+
+    /// A tab of the library was chosen. One in which the search finds nothing shows all it has: whoever goes there has finished searching.
+    func browse(_ t: PanelState.Library) {
+        if let l = library, l.searching, l.hits[t] ?? 0 == 0 { l.query = "" }
+        panels.library = t
+        panels.showLibrary = true
+    }
+
+    /// Shows where something stands in the library.
+    func browse(to i: LibraryItem, in t: PanelState.Library) {
+        library?.query = ""
+        browse(t)
+        // (A library that was hidden all the time is made first.)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            guard let l = self?.library, let c = l.shelves.lazy.filter({ !["recent", "favorites"].contains($0.id) }).flatMap(\.cards).first(where: { $0.item.key == i.key }) else { return }
+            l.show(cards: [c.id])
+        }
     }
 
     // MARK: Files and folders
@@ -182,7 +202,7 @@ extension AppModel {
             if r == nil, list.count == 1, let i = p.media.firstIndex(where: { $0.id == first.id }) { p.media[i].beats = []; p.media[i].bpm = nil }
             guard let (m, b) = r else { return (list.count == 1 ? "“\(first.name)” has no clear beat." : "Nothing on the timeline has a clear beat.", []) }
             if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = b.beats; p.media[i].bpm = b.bpm }
-            let n = Timeline.markBeats(b.beats, of: m.id, in: &p)
+            let n = Timeline.markBeats(b.beats, bars: b.bars, of: m.id, in: &p)
             if n > 0, let then { DispatchQueue.main.async { MainActor.assumeIsolated(then) } }
             // Songs can be counted twice as fast, or half as fast: which one is meant, only the person knows.
             let other = [("Half as Many", b.bpm / 2), ("Twice as Many", b.bpm * 2)].filter { (45...240).contains($0.1) }

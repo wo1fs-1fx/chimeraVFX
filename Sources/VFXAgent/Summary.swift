@@ -3,11 +3,6 @@ import VFXCore
 import VFXEffects
 import VFXRender
 
-extension ClipKind {
-    /// "a video", "an image": for sentences like "c3 is an image clip".
-    var article: String { ("aeiou".contains(rawValue.prefix(1)) ? "an " : "a ") + rawValue }
-}
-
 extension Clip {
     /// c3 “beach.mov”. A text goes by what it says: in a video with many of them all are called “Caption”.
     var label: String {
@@ -17,6 +12,9 @@ extension Clip {
 
     /// What it is, in a word: a clip of one color that shows a generator is that generator.
     var what: String { kind == .solid && effects.contains { $0.enabled && EffectRegistry.shared[$0.type]?.kind == .generator } ? "generator" : kind.rawValue }
+
+    /// "a video", "an image": for sentences like "c3 is an image clip".
+    var article: String { ("aeiou".contains(what.prefix(1)) ? "an " : "a ") + what }
 
     /// The words of a text, at its start, on one line.
     var says: String {

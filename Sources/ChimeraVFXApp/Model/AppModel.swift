@@ -101,7 +101,12 @@ final class AppModel {
     // MARK: Messages
 
     struct Toast: Equatable {
-        struct Button { let title: String; let run: @MainActor () -> Void }
+        struct Button {
+            let title: String
+            /// Whether it still does what is meant: asked after every change of the project. When it doesn't, the message goes away.
+            var fits: (@MainActor () -> Bool)?
+            let run: @MainActor () -> Void
+        }
         let text: String
         let bad: Bool
         let id: Int
@@ -120,6 +125,8 @@ final class AppModel {
     /// Clips an agent changed a moment ago: they glow.
     private(set) var glowing: [ID: Date] = [:]
     @ObservationIgnored private var toasts = 0
+    /// Counts the undo steps that were made.
+    @ObservationIgnored private(set) var steps = 0
     /// Files being looked at before they appear in the project.
     var importing = 0
     /// Files that are being listened to or looked through, with the word for it.
@@ -264,7 +271,7 @@ final class AppModel {
         if !half, problem is ProjectChanged, let id = project?.id, let theirs = try? store.load(id) { takeOver(theirs); problem = nil }
         if (problem as? Unreadable)?.isNewer == true, goOnInACopy() { return }
         if let m = problem?.localizedDescription {
-            saveProblem = half ? AppModel.half : m.hasPrefix(Files.full) ? "The disk is full." : (m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") ? "Its folder can't be changed." : m)
+            saveProblem = half ? AppModel.half : m.hasPrefix(Files.full) ? "The disk is full." : (m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") ? "Its folder can’t be changed." : m)
         } else if saveProblem != nil {
             saveProblem = nil
             if let c = complaint, toast == c { endToast() }
@@ -298,7 +305,7 @@ final class AppModel {
     private func goOnInACopy() -> Bool {
         guard let mine = project, let copy = try? store.duplicate(mine, name: start.freeName(mine.name + " Copy")) else { return false }
         begin(copy)
-        say("“\(mine.name)” was changed with a newer chimeraVFX, which this one can't open. What you have here is “\(copy.name)” now.", bad: true)
+        say("“\(mine.name)” was changed with a newer chimeraVFX, which this one can’t open. What you have here is “\(copy.name)” now.", bad: true)
         return true
     }
 
@@ -326,7 +333,7 @@ final class AppModel {
         // (With two versions there is nothing to ask: a message offers the other one.)
         guard let p = project, let why = saveProblem else { return }
         panels.over = nil; panels.showExport = false
-        panels.question = Question(title: "“\(p.name)” can't be saved", text: "\(why)\n\nWhat you changed since it was last saved is only here.", button: "Try Again",
+        panels.question = Question(title: "“\(p.name)” can’t be saved", text: "\(why)\n\nWhat you changed since it was last saved is only here.", button: "Try Again",
                                    other: .init(button: "Discard Changes") { [weak self] in self?.forget(); next() }) { [weak self] in self?.whenSaved(next) }
     }
 
@@ -356,6 +363,7 @@ final class AppModel {
         // Several steps were taken back, and Redo won't bring them back after this: how it was with them stays as a version.
         if undone.count > 2, let top = undone.first { disk.async { [store] in store.keep(top.before, what: top.name, who: top.who ?? "") } }
         done.append(s)
+        steps += 1
         if done.count > 300 { done.removeFirst(done.count - 300) }
         undone = []
     }
@@ -475,6 +483,7 @@ final class AppModel {
         p.counter = max(p.counter, project?.counter ?? 0)
         project = p
         revision += 1
+        if let t = toast, t.buttons.contains(where: { !($0.fits?() ?? true) }) { endToast() }
         ChimeraFX.prepare(p, at: player.time)
         prune()
         saveSoon()
