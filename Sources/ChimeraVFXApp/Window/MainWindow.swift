@@ -209,7 +209,8 @@ final class EditorController: NSSplitViewController {
         top.addSplitViewItem(inspector)
         let above = NSSplitViewItem(viewController: top)
         above.minimumThickness = 260
-        above.holdingPriority = .init(240)
+        // (The same as the timeline has: a lower window takes from both.)
+        above.holdingPriority = .init(250)
         addSplitViewItem(above)
         let below = item(TimelinePane(model), 180, 250)
         addSplitViewItem(below)

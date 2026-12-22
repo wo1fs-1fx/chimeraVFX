@@ -48,6 +48,8 @@ enum CommandWords {
         Speed: slow motion fast up down slower faster retime timelapse
         Fit to Frame: scale comp canvas
         Fill Frame: scale cover comp canvas
+        Picture in Picture: pip small corner inset overlay facecam webcam reaction floating
+        Split Screen: side by side splitscreen collage grid duet dual two half halves both layout
         Center in Frame: align middle position
         Flip Horizontally: mirror horizontal
         Flip Vertically: mirror vertical upside
