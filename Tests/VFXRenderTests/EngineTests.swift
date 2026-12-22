@@ -626,6 +626,22 @@ final class TestReel: MediaSource, @unchecked Sendable {
         #expect(reel.asked.count < 10, "\(reel.asked.count)")
     }
 
+    @Test func trailsStayBehindCutouts() throws {
+        // A gray box that goes over nothing to the right and back.
+        var box = Clip(id: "b", kind: .shape, duration: 4), k = Clip(id: "k", kind: .comp, duration: 4), p = project([])
+        box.props = ["shapeSize": Prop(.point(Vec2(60, 60))), "fill": "#404040", "position": Prop(.point(Vec2(0, 0)), keys: [Keyframe(0, .point(Vec2(-60, 0))), Keyframe(0.5, .point(Vec2(60, 0))), Keyframe(1, .point(Vec2(-60, 0)))])]
+        var inner = p.mainComp
+        inner.id = "in"; inner.clips = [box]
+        p.comps.append(inner)
+        k.comp = "in"
+        k.effects = [Effect(id: "e", type: "trails", params: ["drift": 60, "angle": 90])]
+        p.edit("main") { $0.clips = [k]; $0.background = RGBA(1, 1, 1) }
+        let s = try shot(p, 0.75)
+        // It is in the middle now, and all of it is as gray as without the trail.
+        for (x, y) in [(75, 25), (75, 50), (75, 75), (100, 25), (100, 75), (125, 25), (125, 50), (125, 75)] { #expect(s.near(x, y, [64, 64, 64, 255], 3), "\(x), \(y): \(s.at(x, y))") }
+        #expect(s.at(150, 50)[0] < 235, "\(s.at(150, 50))")
+    }
+
     @Test func largePicturesDontGoOnFromTinyOnes() throws {
         // The library draws an effect tiny first, to see whether it changes anything, and then its thumbnail.
         let def = try #require(EffectRegistry.shared["trails"]), used = EffectPreview(), new = EffectPreview()
