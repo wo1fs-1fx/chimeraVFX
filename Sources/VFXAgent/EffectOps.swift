@@ -13,7 +13,7 @@ extension Op {
             Arg("query", .text, "Words like \"old tape\", \"neon\", \"zoom\"", aliases: ["search", "q", "name", "filter", "text"]),
             Arg("kind", .choice(Library.kinds), "What to look through; effects without it", aliases: ["type", "what", "library"]),
             Arg("category", .text, "Only this category: color, blur, light, distort, stylize, paint, retro, print, glitch, y2k, trippy, key, time, frame", aliases: ["group"]),
-        ], aliases: Library.kinds.map { "list_" + $0 } + ["effects", "search_effects", "find_effect", "search", "library", "search_library", "find_effects"], order: ["query"], example: ["query": "old tape"], run: Library.list),
+        ], aliases: ["list_generators", "list_sounds", "list_stacks", "effects", "search_effects", "find_effect", "search", "library", "search_library", "find_effects"], order: ["query"], example: ["query": "old tape"], run: Library.list),
         Op("describe_effect", .effects, .none, "All settings of an effect, generator or transition with their ranges, its presets, and an example", [
             .need("effect", .text, "Id or name", aliases: ["name", "id", "type", "transition", "generator"]),
         ], aliases: ["effect_info", "get_effect", "help_effect", "effect_help", "describe"], order: ["effect"], example: ["effect": "glow"]) { call in
@@ -96,8 +96,8 @@ enum Effects {
 
     /// Adds an effect to a clip. Says which settings it has.
     @discardableResult
-    static func add(_ name: String, _ settings: [String: JSON], preset wanted: String?, mask: ID? = nil, to id: ID, _ comp: ID, _ call: Call, in p: inout Project) throws -> (id: ID, text: String) {
-        let d = try def(name, [.filter, .audio], "effect", note: call.warn)
+    static func add(_ name: String, _ settings: [String: JSON], preset wanted: String?, mask: ID? = nil, kinds: Set<EffectDef.Kind> = [.filter, .audio], to id: ID, _ comp: ID, _ call: Call, in p: inout Project) throws -> (id: ID, text: String) {
+        let d = try def(name, kinds, "effect", note: call.warn)
         guard let c = p.comp(comp), let k = c.clip(id) else { return ("", "") }
         if d.kind == .audio { guard k.kind.hasAudio else { throw CommandError("“\(d.name)” is a sound effect, and \(k.label) is \(k.kind.article) clip without sound.") } }
         else { guard k.kind.isVisual else { throw CommandError("“\(d.name)” changes pictures, and \(k.label) is \(k.kind == .audio ? "sound" : "an empty clip").\(k.kind == .audio ? " Sound effects: list_effects with kind “sounds”." : "")") } }

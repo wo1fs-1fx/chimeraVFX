@@ -183,12 +183,15 @@ final class Finder {
         func bare(_ s: String) -> String { Easing.key((s as NSString).deletingPathExtension) }
         let exact = list.filter { Easing.key($0.name) == k || bare($0.name) == k || $0.media == k }
         if !exact.isEmpty { return exact }
-        let items = Set(project.media.filter { Easing.key($0.id) == k || Easing.key($0.name) == k || bare($0.name) == k }.map(\.id))
+        let items = Set(project.media.filter { Easing.key($0.id) == k || Easing.key($0.name) == k || bare($0.name) == k || Finder.file($0) == k }.map(\.id))
         let used = list.filter { $0.media.map(items.contains) ?? false }
         if !used.isEmpty { return used }
         let part = list.filter { k.count > 1 && (Easing.key($0.name).contains(k) || Easing.key($0.props["text"]?.value.text ?? "").contains(k)) }
         return part
     }
+
+    /// The name of an item's file with its ending. Items are called without it, but it is what people see in a folder.
+    private static func file(_ m: MediaItem) -> String { Easing.key((m.path as NSString).lastPathComponent) }
 
     private func byID(_ s: String) throws -> Clip? {
         if let c = comp.clip(s) ?? comp.clip(s.lowercased()) { return c }
@@ -254,7 +257,7 @@ final class Finder {
         default: break
         }
         if w.contains("/") { let p = URL(fileURLWithPath: (w as NSString).expandingTildeInPath).standardizedFileURL.path; return all.filter { $0.path == p } }
-        for test in [{ $0.id.lowercased() == w.lowercased() }, { Easing.key($0.name) == k }, { bare($0.name) == k }, { "m\(k)" == $0.id }, { k.count > 1 && Easing.key($0.name).contains(k) }] as [(MediaItem) -> Bool] {
+        for test in [{ $0.id.lowercased() == w.lowercased() }, { Easing.key($0.name) == k }, { bare($0.name) == k }, { Finder.file($0) == k }, { bare($0.name) == bare(w) }, { "m\(k)" == $0.id }, { k.count > 1 && Easing.key($0.name).contains(k) }] as [(MediaItem) -> Bool] {
             let m = all.filter(test)
             if !m.isEmpty { return m }
         }
@@ -409,6 +412,8 @@ final class Finder {
             if head.isEmpty, w.count == 1 { return slot("position", i) }
             if ["scale", "position", "pos", "anchor", "offset"].contains(head), let s = slot(["pos": "position", "offset": "position"][head] ?? head, i) { return s }
         }
+        // xPosition, y_scale
+        if let i = ["x": 0, "y": 1][k.prefix(1)], let id = ["position": "position", "pos": "position", "offset": "position", "scale": "scale", "anchor": "anchor"][k.dropFirst()] { return slot(id, i) }
         if k == "left" || k == "top" { return slot("position", k == "left" ? 0 : 1) }
         return nil
     }

@@ -20,8 +20,8 @@ extension Op {
         Op("add_clip", .clips, .changes, "Puts media on the timeline: at the end of the main lane, or where you say. Several files follow each other. Sound goes below, from the start. Properties like scale or opacity can be given too", [
             .need("media", .media, "Media id, name or full path of a file; several with commas", aliases: ["file", "path", "source", "src", "item", "media_id", "files", "clip", "filename"]),
             .at, .after, .before, .lane, .how,
-            Arg("in", .time, "First second of the file that is used", aliases: ["source_in", "from", "source_start", "in_point", "trim_start", "clip_start"]),
-            Arg("out", .time, "Last second of the file that is used", aliases: ["source_out", "source_end", "out_point", "trim_end", "clip_end"]),
+            Arg("in", .time, "First second of the file that is used", aliases: ["source_in", "from", "source_start", "in_point", "trim_start", "clip_start", "start_from", "media_start", "file_start", "start_offset", "trim_in"]),
+            Arg("out", .time, "Last second of the file that is used", aliases: ["source_out", "source_end", "out_point", "trim_end", "clip_end", "media_end", "file_end", "trim_out"]),
             .duration, .end,
             Arg("speed", .number, "2 is twice as fast, 0.5 half speed"),
             Arg("volume", .number, "Sound in percent: 100 as recorded, 0 silent"),
@@ -359,7 +359,7 @@ enum Adding {
             var k = Clip(id: p.newID("c"), kind: .solid, name: def.name, duration: try length(call, f, usual: long, start: try f.moment("at") ?? 0, clip: false))
             k.props["color"] = Prop(.color(.clear))
             k = try Spot.place(k, empty || call.has("after") || call.has("before") ? .main : .above, call, f, in: &p)
-            _ = try Effects.add(def.id, settings, preset: preset, to: k.id, c.id, call, in: &p)
+            _ = try Effects.add(def.id, settings, preset: preset, kinds: [.generator], to: k.id, c.id, call, in: &p)
             try finish([k.id], own, call, c.id, in: &p)
             return ((k.id, c.id, p), "Add \(def.name)")
         }

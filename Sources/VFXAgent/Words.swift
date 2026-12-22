@@ -192,9 +192,10 @@ enum Words {
 
     /// The entry a name stands for: by its id or name, then by what people call it, then by the words it is tagged with.
     static func find(_ name: String, kinds: Set<EffectDef.Kind>? = nil, note: ((String) -> Void)? = nil) -> EffectDef? {
-        let k = Easing.key(name)
-        guard !k.isEmpty else { return nil }
-        if let d = EffectRegistry.shared.all.first(where: { (kinds?.contains($0.kind) ?? true) && (Easing.key($0.id) == k || Easing.key($0.name) == k) }) ?? effect(name, kinds) { return d }
+        guard !Easing.key(name).isEmpty else { return nil }
+        let pool = EffectRegistry.shared.all.filter { kinds?.contains($0.kind) ?? true }
+        for k in forms(name) { if let d = pool.first(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }) { return d } }
+        if let d = effect(name, kinds) { return d }
         guard let d = EffectRegistry.shared.find(name, kinds: kinds) else { return nil }
         let others = EffectRegistry.shared.search(name, kinds: kinds).filter { $0.id != d.id }.prefix(5)
         if !others.isEmpty { note?("“\(name)” fits several, and \(d.id) was used. Others: \(others.map(\.id).joined(separator: ", ")).") }
@@ -222,14 +223,16 @@ enum Words {
 
     /// The entry that is usually meant by a word.
     static func effect(_ word: String, _ kinds: Set<EffectDef.Kind>?) -> EffectDef? {
-        let k = Easing.key(word)
         for kind in [EffectDef.Kind.filter, .audio, .transition, .generator] where kinds?.contains(kind) ?? true {
-            // "glitch effect", "the blur"
-            for w in [k, k.hasSuffix("effect") ? String(k.dropLast(6)) : k, k.hasSuffix("transition") ? String(k.dropLast(10)) : k] {
-                if let id = tables[kind]?[w], let d = EffectRegistry.shared[id] { return d }
-            }
+            for w in forms(word) { if let id = tables[kind]?[w], let d = EffectRegistry.shared[id] { return d } }
         }
         return nil
+    }
+
+    /// The word as it is, and without what goes without saying: "VHS effect", "whip transition".
+    private static func forms(_ s: String) -> [String] {
+        let k = Easing.key(s)
+        return [k] + ["effect", "effects", "filter", "transition", "generator"].filter { k.hasSuffix($0) && k.count > $0.count }.map { String(k.dropLast($0.count)) }
     }
 
     private static let looksByWord = read(looks)

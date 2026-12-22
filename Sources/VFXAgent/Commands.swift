@@ -148,7 +148,10 @@ public final class CommandEngine: @unchecked Sendable {
             throw CommandError("No project is open in the app. \(try listing())")
         }
         if ["last", "latest", "newest", "recent"].contains(k), let p = all.first { return p.id }
-        let part = k.count > 2 ? all.filter { Easing.key($0.name).contains(k) || k.contains(Easing.key($0.id)) } : []
+        // "trip.json", "the trip project". For looking a part of the name will do; changes only go where they are sent.
+        let bare = ((r as NSString).lastPathComponent.lowercased().replacingOccurrences(of: ".json", with: "")).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).filter { !["the", "project"].contains($0) }.joined()
+        if let p = all.first(where: { Easing.key($0.id) == bare }) ?? all.first(where: { Easing.key($0.name) == bare }) { return p.id }
+        let part = op.use == .reads && k.count > 2 ? all.filter { Easing.key($0.name).contains(k) } : []
         if part.count == 1 { return part[0].id }
         let near = Slug.nearest(r, in: all.map(\.name) + all.map(\.id))
         throw CommandError("There is no project “\(r)”.\(near.map { " Did you mean “\($0)”?" } ?? "") \(try listing())")
@@ -167,7 +170,9 @@ public final class CommandEngine: @unchecked Sendable {
         guard let list = call["ops"]?.array, !list.isEmpty else { throw CommandError("“ops” is a list of commands: [{\"op\": \"add_clip\", …}, {\"op\": \"add_text\", …}].") }
         let all = try call.flag("atomic") ?? true, name = try call.text("label")
         // Someone may change the project while a long batch works on its copy; then it is worked out again from the new version.
-        for _ in 0..<5 {
+        for n in 0..<16 {
+            // Two that keep getting in each other's way are kept apart by waits of uneven length.
+            if n > 0 { Thread.sleep(forTimeInterval: Double.random(in: 0.002...0.02) * Double(min(n, 8))) }
             let draft = Draft()
             let r = try steps(list, call, draft, all: all)
             if !r.ok { return r }
@@ -242,7 +247,7 @@ struct References {
     private func fill(_ v: JSON) throws -> JSON {
         switch v {
         case .array(let a): return .array(try a.map(fill))
-        case .object(let o): return .object(try o.mapValues(fill))
+        case .object(let o): return .object(Dictionary(uniqueKeysWithValues: try o.map { ($0, References.plain.contains($0) ? $1 : try fill($1)) }))
         case .string(let s) where s.contains("$"): return try fill(s)
         default: return v
         }

@@ -100,7 +100,6 @@ public struct Op: @unchecked Sendable {
     private static let index: [String: Op] = {
         var m: [String: Op] = [:]
         for o in all { m[Easing.key(o.name)] = o }
-        // list_motions and the like are commands of their own; what has none (list_stacks) is a part of list_effects.
         for o in all { for a in o.aliases where m[Easing.key(a)] == nil { m[Easing.key(a)] = o } }
         return m
     }()
