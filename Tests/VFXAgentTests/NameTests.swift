@@ -111,6 +111,8 @@ import VFXRender
         b.ok(["op": "add_transition", "clip": "c2", "transition": "fade to white"])
         #expect(b.k("c2").transitionIn?.params["color"]?.value == .color(RGBA(1, 1, 1, 1)))
         // A cut is what there is without one.
+        b.ok(["op": "remove_transition", "clip": "all"])
+        #expect(b.ok(["op": "add_transition", "clip": "c3", "transition": "cut"]).message.contains("Nothing to change"))
         for n in ["cut", "jump cut", "none"] {
             b.ok(["op": "add_transition", "clip": "c3", "transition": "wipe"])
             #expect(b.ok(["op": "add_transition", "clip": "c3", "transition": .string(n)]).warnings.contains { $0.contains("remove_transition was used") } && b.k("c3").transitionIn == nil, "\(n)")
