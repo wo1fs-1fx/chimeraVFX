@@ -19,6 +19,8 @@ final class CommandList {
         var keys: [String] = []
         /// A switch that is on.
         var on = false
+        /// What it takes to use it, when that isn't possible right now.
+        var needs: String?
         let run: @MainActor () -> Void
     }
     struct Hit: Identifiable { let entry: Entry; let marks: [Int]; var id: String { entry.id } }
@@ -46,25 +48,26 @@ final class CommandList {
 
     // MARK: What there is
 
-    /// Every menu command that can be used right now. (Effects, titles and the like come from the library, with their kind.)
+    /// Every menu command. (Effects, titles and the like come from the library, with their kind.)
     private func commands() -> [Entry] {
         var out: [Entry] = []
+        let missing = ["Clip": "Select a clip first", "Animate": model?.selection.isEmpty ?? true ? "Select a clip or keyframes first" : "Select keyframes first"]
         let skip: Set<String> = ["Effects", "Title", "Generator", "Transition", "Services", "Bring In", "Send Out"]
         let groups = Set(MotionPreset.Group.allCases.map(\.name))
         func walk(_ m: NSMenu, _ path: [String]) {
             for i in m.items where !i.isSeparatorItem && !i.isHidden {
                 if let s = i.submenu { if !skip.contains(s.title), !(path == ["Animate"] && groups.contains(s.title)) { walk(s, path + [s.title]) }; continue }
                 guard let a = i.action else { continue }
-                var title = i.title, on = false
+                var title = i.title, on = false, needs: String?
                 if let mine = i as? ActionItem {
-                    guard mine.ready else { continue }
                     title = mine.words
                     on = mine.isOn
+                    if !mine.ready { needs = missing[path[0]] ?? "Not possible right now" }
                 } else if NSApp.target(forAction: a, to: i.target, from: i) == nil { continue }
                 guard title != "Command Palette…" else { continue }
                 let item = i
-                out.append(Entry(id: "menu:" + (path + [i.title]).joined(separator: "/"), title: title, detail: path.joined(separator: " ▸ "), kind: "", symbol: CommandList.symbols[path[0]] ?? "command", keys: Keycaps.of(i), on: on) {
-                    if let mine = item as? ActionItem { mine.fire() } else { NSApp.sendAction(a, to: item.target, from: item) }
+                out.append(Entry(id: "menu:" + (path + [i.title]).joined(separator: "/"), title: title, detail: path.joined(separator: " ▸ "), kind: "", symbol: CommandList.symbols[path[0]] ?? "command", keys: Keycaps.of(i), on: on, needs: needs) { [weak self] in
+                    if let needs { self?.model?.say(needs + ".") } else if let mine = item as? ActionItem { mine.fire() } else { NSApp.sendAction(a, to: item.target, from: item) }
                 })
             }
         }
@@ -140,27 +143,39 @@ final class CommandList {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { hits = suggestions(); return }
         var found: [(score: Double, i: Int)] = []
-        let words = Matcher.words(q), used = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let words = Matcher.words(q), chosen = !(model?.selection.isEmpty ?? true), used = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         for i in texts.indices {
             guard var s = Matcher.score(words, texts[i]) else { continue }
             // Used before: a little ahead of its neighbors.
             if let n = used[entries[i].id] { s += 14 - Double(n) * 0.5 }
-            if entries[i].kind.isEmpty { s += 3 }
+            let e = entries[i]
+            if e.kind.isEmpty { s += 3 }
+            // What can't be done now comes after what can, unless that only fits by a word on the side.
+            if e.needs != nil { s -= 40 }
+            // With something selected, what changes it is likelier than what adds something new.
+            if (chosen ? ["Effect", "Motion", "Look"] : ["Title", "Generator"]).contains(e.kind) { s += 4 }
             found.append((s, i))
         }
         found.sort { $0.score > $1.score || ($0.score == $1.score && entries[$0.i].title.count < entries[$1.i].title.count) }
-        hits = (moment(q).map { [Hit(entry: $0, marks: [])] } ?? []) + found.prefix(60).map { Hit(entry: entries[$0.i], marks: Matcher.marks(words, entries[$0.i].title)) }
+        hits = moments(q).map { Hit(entry: $0, marks: []) } + found.prefix(60).map { Hit(entry: entries[$0.i], marks: Matcher.marks(words, entries[$0.i].title)) }
     }
 
-    /// "1:20", "90f", "12.5 s": go there.
-    private func moment(_ q: String) -> Entry? {
-        guard let m = model, m.project != nil, q.contains(where: \.isNumber), let t = TimeText.read(.string(q), rate: m.comp.rate, length: m.comp.duration), t >= 0, t < 86400 else { return nil }
-        return Entry(id: "time", title: "Go to \(TimeText.clock(m.comp.snapToFrame(t)))", detail: TimeText.timecode(m.comp.snapToFrame(t), m.comp.rate), kind: "Time", symbol: "clock") { [weak m] in m?.player.seek(t); m?.timeline.reveal(t) }
+    /// "1:20", "90f", "12.5 s": go there. In a short composition "3:15" means 3 seconds and 15 frames, as editors write it.
+    private func moments(_ q: String) -> [Entry] {
+        guard let m = model, m.project != nil, q.contains(where: \.isNumber) else { return [] }
+        let c = m.comp, parts = q.split(separator: ":", omittingEmptySubsequences: false).map { Int($0) }
+        var times = [TimeText.read(.string(q), rate: c.rate, length: c.duration)].compactMap { $0 }
+        if parts.count == 2, let s = parts[0], let f = parts[1], Double(f) < c.fps, f >= 0 { times.append(Double(s) + Double(f) / c.fps) }
+        times = times.map(c.snapToFrame).filter { $0 >= 0 && $0 < 86400 }
+        let inside = times.filter { $0 <= c.duration }
+        return (inside.isEmpty ? Array(times.prefix(1)) : inside).enumerated().map { i, t in
+            Entry(id: "time:\(i)", title: "Go to \(TimeText.clock(t))", detail: TimeText.timecode(t, c.rate), kind: "Time", symbol: "clock") { [weak m] in m?.player.seek(t); m?.timeline.reveal(t) }
+        }
     }
 
     /// Before anything is typed: what was used last, then what is often wanted.
     private func suggestions() -> [Hit] {
-        let byID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let byID = Dictionary(entries.filter { $0.needs == nil }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let usual = ["Edit/Undo", "Clip/Split at Playhead", "File/Import Media…", "Insert/Text", "Animate/Easy Ease", "Animate/Curve Editor", "Mark/Add Marker", "File/Export…", "File/New Project", "File/New Project from Files…", "chimeraVFX/Settings…", "Help/Keyboard Shortcuts"].map { "menu:" + $0 }
         var seen: Set<String> = []
         return (recent.prefix(5) + usual).compactMap { id in seen.insert(id).inserted ? byID[id].map { Hit(entry: $0, marks: []) } : nil }
@@ -173,7 +188,7 @@ final class CommandList {
         guard hits.indices.contains(n) else { return }
         let e = hits[n].entry
         model?.panels.over = nil
-        if e.id != "time" {
+        if e.kind != "Time" {
             recent = Array(([e.id] + recent.filter { $0 != e.id }).prefix(24))
             Saved.set("paletteRecent", recent)
         }
@@ -243,8 +258,9 @@ enum Matcher {
             if start { return 100 - Double(word) * 3 + (whole ? 12 : 0) }
             best = 52
         }
-        if best != nil || !loose { return best }
-        return letters(q, t)?.score
+        // (Of what is known besides the name only the starts of words count: "ease" isn't about creased paper.)
+        guard loose else { return nil }
+        return best ?? letters(q, t)?.score
     }
 
     /// Letters in the right order, preferably at the starts of words: "gbl" finds Gaussian Blur.
@@ -308,7 +324,8 @@ struct CommandPalette: View {
             .padding(.horizontal, 17).frame(height: 52)
             Line()
             if palette.hits.isEmpty {
-                Text("Nothing is called “\(palette.query)”.").font(Theme.font(12.5, 460).ui).foregroundStyle(Theme.text3.ui).frame(maxWidth: .infinity).frame(height: 84)
+                Text("Nothing is called “\(palette.query)”.").font(Theme.font(12.5, 460).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle).padding(.horizontal, 20)
+                    .frame(maxWidth: .infinity).frame(height: 84)
             } else { list }
         }
         .frame(width: 620)
@@ -346,15 +363,15 @@ private struct PaletteRow: View {
     var body: some View {
         let e = hit.entry
         HStack(spacing: 10) {
-            Image(systemName: e.symbol).font(.system(size: 12, weight: .medium)).foregroundStyle((picked ? Theme.accent : Theme.text2).ui).frame(width: 20)
+            Image(systemName: e.symbol).font(.system(size: 12, weight: .medium)).foregroundStyle((e.needs != nil ? Theme.text3 : (picked ? Theme.accent : Theme.text2)).ui).frame(width: 20)
             title.frame(maxWidth: 400, alignment: .leading).fixedSize(horizontal: e.title.count < 44, vertical: false)
             if !e.detail.isEmpty { Text(e.detail).font(Theme.font(11.5, 450).ui).foregroundStyle(Theme.text3.ui) }
             Spacer(minLength: 8)
             if e.on { Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Theme.accent.ui) }
-            if !e.keys.isEmpty { Keycaps(e.keys) } else if !e.kind.isEmpty { Text(e.kind).font(Theme.font(11, 500).ui).foregroundStyle((picked ? Theme.text2 : Theme.text3).ui).fixedSize() }
+            if let n = e.needs { Text(n).font(Theme.font(11, 500).ui).foregroundStyle((picked ? Theme.text2 : Theme.text3).ui).fixedSize() } else if !e.keys.isEmpty { Keycaps(e.keys) } else if !e.kind.isEmpty { Text(e.kind).font(Theme.font(11, 500).ui).foregroundStyle((picked ? Theme.text2 : Theme.text3).ui).fixedSize() }
         }
         .lineLimit(1).truncationMode(.middle).padding(.horizontal, 10).frame(height: 36)
-        .background(RoundedRectangle(cornerRadius: 8).fill((picked ? Theme.wash : .clear).ui))
+        .background(RoundedRectangle(cornerRadius: 8).fill((picked ? (e.needs == nil ? Theme.wash : Theme.hover.faded(0.5)) : .clear).ui))
         .contentShape(Rectangle())
         // Only a pointer that moves picks: one that rests while the list changes under it doesn't.
         .onContinuousHover { p in if case .active = p, NSApp.currentEvent?.type == .mouseMoved, !picked { over() } }
@@ -364,6 +381,7 @@ private struct PaletteRow: View {
 
     private var title: Text {
         let marks = Set(hit.marks), letters = Array(hit.entry.title)
+        guard hit.entry.needs == nil else { return Text(hit.entry.title).font(Theme.font(13, 520).ui).foregroundStyle(Theme.text3.ui) }
         guard !marks.isEmpty else { return Text(hit.entry.title).font(Theme.font(13, 520).ui).foregroundStyle(Theme.text.ui) }
         // Runs of matched and other letters.
         var t = Text(""), i = 0
