@@ -52,7 +52,9 @@ extension PaintEffects {
           return float4(c.rgb, c.a > 0.0 ? smoothstep(0.015, 0.16, f.w) : -1.0);
         }
 
-        struct Stroke { float z; float2 uv; float2 at; float rnd; float width; };
+        struct Stroke { float z, slope; float2 uv, at; float rnd, width; };
+        // How much of a stroke's half width its edge takes: never less than the pixels can show.
+        static float rim(float width) { return clamp(3.2 / width, 0.15, 0.5); }
         // Keeps the two strokes that lie on top.
         struct Pile {
           Stroke a, b;
@@ -69,7 +71,9 @@ extension PaintEffects {
             float4 c = colors.sample(smpClamp, origin + at * uvPerPixel);
             if (c.a < 0.0) return;
             // Strokes of a color that doesn't fit here lose, so the picture's shapes stay clear.
-            Stroke s = { rank(rnd) + fuss * c.a - exact * length(c.rgb - here) - smoothstep(0.85, 1.0, v) - smoothstep(0.88, 1.0, u), uv, at, rnd.z, width };
+            // At its sides and ends it sinks below the others, so steeply (in ranks per pixel).
+            float edge = rim(width), slope = max(0.02, 2.0 * max(step(1.0 - edge, v) / edge, step(0.88, u) / 0.36) / width);
+            Stroke s = { rank(rnd) + fuss * c.a - exact * length(c.rgb - here) - smoothstep(1.0 - edge, 1.0, v) - smoothstep(0.88, 1.0, u), slope, uv, at, rnd.z, width };
             if (s.z > a.z) { b = a; a = s; } else if (s.z > b.z) b = s;
           }
         };
@@ -83,19 +87,20 @@ extension PaintEffects {
           c = mix(c, beside, 0.7 * exp(-8.0 * length(c - beside)));
           float fine = smoothstep(0.35, 0.9, fx.px), broad = 3.0 + 0.085 * p.size / fx.px;
           float streak = vnoise(float2(y / broad + s.rnd * 371.0, x / 90.0 + s.rnd * 17.0)), hair = vnoise(float2(y / 2.4 + s.rnd * 131.0, x / 60.0));
-          float bristle = mix(streak, streak * 0.6 + hair * 0.4, fine), ridge = smoothstep(0.45, 0.85, v) * (1.0 - smoothstep(0.85, 1.0, v));
+          float bristle = mix(streak, streak * 0.6 + hair * 0.4, fine), edge = rim(s.width), ridge = smoothstep(0.6 - edge, 1.0 - edge, v) * (1.0 - smoothstep(1.0 - edge, 1.0, v));
           float3 lab = rgb2oklab(c), rnd = hash31(s.rnd * 733.0);
           lab.x *= 1.0 + ((rnd.x - 0.5) * 0.22 + (streak - 0.5) * 0.18) * (0.4 + p.richness);
           lab.yz = lab.yz * (1.0 + 0.45 * p.richness) + (rnd.yz - 0.5) * 0.05 * p.richness;
-          // Light colors are laid on thick, darks are thin and let the canvas through.
-          return float4(oklab2rgb(lab), (0.4 + 0.65 * lab.x) * (0.30 * rnd.y + 0.45 * bristle + 0.45 * ridge));
+          // Light colors are laid on thick, darks are thin and let the canvas through. A small brush holds less paint.
+          float thick = (0.4 + 0.65 * lab.x) * mix(0.55, 1.0, smoothstep(6.0, 28.0, s.width / fx.px));
+          return float4(oklab2rgb(lab), thick * (0.30 * rnd.y + 0.45 * bristle + 0.45 * ridge));
         }
         float4 strokes(FX fx, P p) {
           float4 base = fx.prev();
           float w = p.size;
           Pile k;
           // Where no stroke comes close to the color, the finest dabs do.
-          k.a = { -0.9, float2(0), float2(0), 0, 0 }; k.b = k.a;
+          k.a = { -0.9, 0, float2(0), float2(0), 0, 0 }; k.b = k.a;
           k.colors = fx.passT[5]; k.origin = fx.padO; k.uvPerPixel = fx.padS / fx.size; k.here = base.rgb;
           k.exact = (1.5 + 8.0 * p.detail) * 0.6 / (0.25 + luma(base.rgb)); k.clock = fx.time * p.boil * 0.4;
           k.width = w; k.lift = 0.0; k.fuss = 0.0;
@@ -103,7 +108,9 @@ extension PaintEffects {
           // Small strokes on top where there is detail.
           k.width = w * 0.42; k.lift = -0.7; k.fuss = 1.0;
           walk(fx, 4, w * 0.42, w * 1.7, 1.0, k);
-          float4 under = float4(base.rgb, 0.2), c = mix(paintOf(fx, p, k.b, under), paintOf(fx, p, k.a, under), smoothstep(-0.05, 0.05, k.a.z - k.b.z));
+          float4 under = float4(base.rgb, 0.2);
+          // One pixel of both where two strokes meet.
+          float edge = 0.8 * max(k.a.slope, k.b.slope); float4 c = mix(paintOf(fx, p, k.b, under), paintOf(fx, p, k.a, under), smoothstep(-edge, edge, k.a.z - k.b.z));
           // Thick paint fills the weave.
           float thread_ = 7.0 * fx.px;
           c.a += p.canvas * weave(fx.pos / thread_, thread_) * exp(-6.0 * c.a);
@@ -112,12 +119,14 @@ extension PaintEffects {
         float4 light(FX fx, P p) {
           float2 e = max(fx.unit(), fx.texel());
           float4 c = fx.prev(), l = fx.prev(fx.uv - float2(e.x, 0)), r = fx.prev(fx.uv + float2(e.x, 0)), t = fx.prev(fx.uv - float2(0, e.y)), b = fx.prev(fx.uv + float2(0, e.y));
-          float2 slope = float2(r.a - l.a, b.a - t.a) * sqrt(min(1.0, fx.px));
+          float4 lt = fx.prev(fx.uv - e), rb = fx.prev(fx.uv + e), rt = fx.prev(fx.uv + float2(e.x, -e.y)), lb = fx.prev(fx.uv + float2(-e.x, e.y));
+          // The slope over three rows, so that the edges of strokes catch the light without steps.
+          float2 slope = (float2(r.a - l.a, b.a - t.a) * 2.0 + float2(rt.a + rb.a - lt.a - lb.a, lb.a + rb.a - lt.a - rt.a)) * 0.27 * sqrt(min(1.0, fx.px));
           float3 from = lightFrom(p.light, 1.1), n = normalize(float3(-slope * p.thickness * 2.6, 1.0));
           float2 g = gloss(n, from, 36.0);
           // Ridges keep the light off what lies behind them.
           float behind = clamp((fx.prev(fx.uv + from.xy * 4.0 * e).a - c.a) * p.thickness * 1.5, 0.0, 1.0);
-          float3 rgb = c.rgb * 0.6 + (l.rgb + r.rgb + t.rgb + b.rgb) * 0.1;
+          float3 rgb = c.rgb * 0.44 + (l.rgb + r.rgb + t.rgb + b.rgb) * 0.1 + (lt.rgb + rt.rgb + lb.rgb + rb.rgb) * 0.04;
           rgb = rgb * mix(1.0, g.x, 0.75) * (1.0 - 0.35 * behind) + g.y * 0.45 * (0.25 + c.a);
           // On titles and cutouts the brush runs a little over the edge.
           float2 over_ = flowAt(fx, 4, fx.pos) * (c.a - 0.45) * p.size * 0.35;
