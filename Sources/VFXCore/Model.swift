@@ -163,14 +163,16 @@ public struct Transition: Codable, Hashable, Sendable {
     public var ease: String
     public var params: [String: Prop]
 
-    public init(type: String, duration: Double = 0.5, align: Align = .center, ease: String = "easyEase", params: [String: Prop] = [:]) {
-        self.type = type; self.duration = duration; self.align = align; self.ease = ease; self.params = params
+    /// Without a length or a curve it takes those its kind usually has.
+    public init(type: String, duration: Double? = nil, align: Align = .center, ease: String? = nil, params: [String: Prop] = [:]) {
+        let def = duration == nil || ease == nil ? EffectRegistry.shared[type] : nil
+        self.type = type; self.duration = duration ?? def?.length ?? 0.5; self.align = align; self.ease = ease ?? def?.curve ?? "easyEase"; self.params = params
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable { case type, duration, align, ease, params }
     public init(from decoder: Decoder) throws {
         let f = try Fields<CodingKeys>(decoder), type = try f.need(String.self, .type), def = EffectRegistry.shared[type]
-        self.init(type: type, duration: max(0, f.opt(Double.self, .duration) ?? 0.5), align: f.opt(Align.self, .align) ?? .center, ease: f.opt(String.self, .ease) ?? "easyEase",
+        self.init(type: type, duration: f.opt(Double.self, .duration).map { max(0, $0) }, align: f.opt(Align.self, .align) ?? .center, ease: f.opt(String.self, .ease),
                   params: f.props(.params) { def?.param($0) })
     }
 }
@@ -455,6 +457,15 @@ public struct MediaItem: Codable, Hashable, Sendable, Identifiable {
     public init(id: ID, name: String, kind: MediaKind, path: String, duration: Double = 0, width: Int = 0, height: Int = 0, fps: Double = 0, hasAudio: Bool = false) {
         self.id = id; self.name = name; self.kind = kind; self.path = path; self.duration = duration; self.width = width; self.height = height; self.fps = fps
         self.hasAudio = hasAudio; hdr = false
+    }
+
+    /// This item with another file, or with its own after that was changed. What was found out about the old one (beats, cuts, what it shows)
+    /// only stays when the new one is as large and as long.
+    public func playing(_ file: MediaItem) -> MediaItem {
+        var m = file
+        m.id = id; m.name = name; m.notes = notes
+        if file.bytes == bytes, abs(file.duration - duration) < 1e-3 { m.beats = beats; m.bpm = bpm; m.scenes = scenes; m.labels = labels }
+        return m
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable { case id, name, kind, path, bookmark, duration, width, height, fps, hasAudio, hdr, codec, bytes, beats, bpm, scenes, labels, notes }

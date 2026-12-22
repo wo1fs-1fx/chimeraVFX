@@ -137,7 +137,8 @@ struct Spot {
 
 /// Commands that make clips.
 enum Adding {
-    /// "position": 5 or "end" can only be a time: places have two numbers. And "from": 1, "to": 3 is a start and an end.
+    /// "position": 5 or "end" can only be a time: places have two numbers. "from": 1, "to": 3 is a start and an end. And "clip": "c2" is what it
+    /// lies over: from the start of that clip, for as long as it lasts.
     @Sendable static func timed(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         guard given["at"] == nil, given["after"] == nil, given["before"] == nil else { return }
         func time(_ v: JSON) -> Bool { Read.number(v) != nil || ["start", "end", "beginning"].contains(Easing.key(v.text ?? "")) || v.text?.range(of: #"^\d+(:\d+)+(\.\d+)?$"#, options: .regularExpression) != nil }
@@ -145,6 +146,11 @@ enum Adding {
         else if let k = rest.keys.first(where: { Easing.key($0) == "from" }), let v = rest[k], time(v) { (given["at"], rest[k]) = (v, nil) }
         else if let v = given["position"], time(v) { (given["at"], given["position"]) = (v, nil) }
         else if let k = rest.keys.first(where: { Easing.key($0) == "position" }), let v = rest[k], time(v) { (given["at"], rest[k]) = (v, nil) }
+        else if let k = rest.keys.first(where: { ["clip", "over", "on", "clipid", "above", "ontopof", "during", "target", "targetclip", "overclip", "onclip"].contains(Easing.key($0)) }), let v = rest[k]?.text, !v.contains(","), Easing.key(v) != "all" {
+            (given["at"], rest[k]) = (.string("start of \(v)"), nil)
+            // (A file has a length of its own.)
+            if given["duration"] == nil, given["end"] == nil, given["media"] == nil { given["end"] = .string("end of \(v)") }
+        }
     }
 
     /// A gradient "from" one color "to" another: both words are times for all else.
@@ -216,7 +222,7 @@ enum Adding {
         } else if let title { text = "Added the title “\(title)”: \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." } else { text = clips.count == 1 ? "Added \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." : "Added \(Read.count(clips.count, "clip")): \(list) on \(Show.lane(first.lane))." }
         let pictures = Edits.pictureEnd(c)
         text += " The timeline is \(Show.time(c.duration)) long."
-        if pictures > 0, first.lane != 0, end > pictures + c.frame, end > c.duration - c.frame { call.warn("\(clips.count == 1 ? "It goes" : "They go") on \(Show.seconds(end - pictures)) after the last picture on the main lane; the background is \(c.background == .black ? "black" : "empty") there. \(first.kind == .audio ? "To end with the picture: {\"op\": \"trim\", \"clip\": \"\(first.id)\", \"end\": \(pictures.short)}." : "")".trimmingCharacters(in: .whitespaces)) }
+        if pictures > 0, first.lane != 0, end > pictures + c.frame, end > c.duration - c.frame { call.warn("\(clips.count == 1 ? "It goes" : "They go") on \(Show.seconds(end - pictures)) after the last picture on the main lane; the background is \(c.background == .black ? "black" : "empty") there. \(first.kind == .audio ? "To end with the picture: \(Show.call("trim", ["clip": .string(first.id), "end": .number(pictures.tidy)]))." : "")".trimmingCharacters(in: .whitespaces)) }
         var d: [String: JSON] = ["clip": .string(first.id), "clips": .list(clips.map(\.id)), "start": .number(start.tidy), "end": .number(end.tidy), "lane": .num(first.lane)]
         d.merge(extra) { _, b in b }
         return CommandResult(text, data: .object(d))
@@ -309,7 +315,7 @@ enum Adding {
         guard m.width > 0, k.fit == .fit, k.lane == 0 else { return nil }
         let a = Double(m.width) / Double(m.height), b = c.size.x / c.size.y
         guard abs(a / b - 1) > 0.03 else { return nil }
-        return "\(k.label) (\(m.width)×\(m.height)) has another shape than the frame, so there are bars \(a > b ? "above and below" : "at the sides"). Fill the frame with set (\"fit\": \"fill\"), or put a blurred copy behind with fit_media."
+        return "\(k.label) (\(m.width)×\(m.height)) has another shape than the frame, so there are bars \(a > b ? "above and below" : "at the sides"). To fill the frame: \(Show.call("set", ["clip": .string(k.id), "set": ["fit": "fill"]])). For a blurred copy behind it: \(Show.call("fit_media", ["clip": .string(k.id)]))."
     }
 
     // MARK: Text, shapes, colors
@@ -416,8 +422,12 @@ enum Adding {
         return report([id], call, comp, new, extra: ["effect": .str(new.comp(comp)?.clip(id)?.effects.last?.id)])
     }
 
+    /// Generators that fill the whole frame; through the others the picture below shows. (A test draws them all.)
+    static let filling: Set<String> = ["aurora", "blobs", "bubblesY2K", "checkerboard", "clouds", "countdown", "dotGrid", "gradient", "gridLines", "lavaLamp", "meshGradient", "neonTunnel", "network", "ninetiesShapes", "paperTexture",
+                                       "plasma", "poolWater", "sampleCity", "silk", "smokeBackdrop", "starfield", "stripes", "synthHorizon", "tvStatic"]
+
     static func generator(_ call: Call) throws -> CommandResult {
-        let name = try call.text("generator") ?? "", def = try Effects.def(name, [.generator], "generator")
+        let name = try call.text("generator") ?? "", def = try call.detoured("generator") { try Effects.def(name, [.generator], "generator") }
         var settings = call["settings"]?.object ?? [:], own: [(name: String, value: JSON)] = []
         // Its own settings go first, then what any clip has ("scale"), then what a setting is called elsewhere.
         let plain = Clip(id: "", kind: .solid, name: "", duration: 1)
@@ -428,13 +438,19 @@ enum Adding {
         }
         let preset = try call.text("preset")
         let (id, said, comp, new): (ID, String, ID, Project) = try call.edit { p in
-            let f = try call.finder(p), c = f.comp, empty = c.clips.isEmpty || Edits.pictureEnd(c) == 0
-            let long = empty ? 5 : max(c.frame, Edits.pictureEnd(c) - (try f.moment("at") ?? 0))
-            var k = Clip(id: p.newID("c"), kind: .solid, name: def.name, duration: try length(call, f, usual: long, start: try f.moment("at") ?? 0, clip: false))
+            let f = try call.finder(p), c = f.comp, end = Edits.pictureEnd(c), empty = c.clips.isEmpty || end == 0, at = try f.moment("at")
+            // Over the video it lasts as long as the video, in the row with the others only a while.
+            let row = empty || call.has("after") || call.has("before") || call["lane"].flatMap { Setter.lane($0, c) } == 0 || (at ?? 0) >= end - c.frame
+            var k = Clip(id: p.newID("c"), kind: .solid, name: def.name, duration: try length(call, f, usual: row ? 5 : max(c.frame, end - (at ?? 0)), start: at ?? 0, clip: false))
             k.props["color"] = Prop(.color(.clear))
-            k = try Spot.place(k, empty || call.has("after") || call.has("before") ? .main : .above, call, f, in: &p)
+            k = try Spot.place(k, row ? .main : .above, call, f, in: &p)
+            if !empty, k.lane == 0, !call.has("after"), !call.has("before") { call.warn("On the main lane it plays after the clips there, not together with them. To lay it over the whole video: \(Show.call("move", ["clip": .string(k.id), "lane": 1, "to": 0])).") }
             let made = try Effects.add(name, settings, preset: preset, kinds: [.generator], to: k.id, c.id, call, in: &p)
             try finish([k.id], own, call, c.id, in: &p)
+            let clear = settings.values.contains { ["clear", "none", "transparent"].contains(Easing.key($0.text ?? "")) } || own.contains { ["opacity", "blend", "scale", "size"].contains(Easing.key($0.name)) }
+            if k.lane > 0, !clear, filling.contains(def.id), Timeline.lane(0, of: c).contains(where: { !Edits.isGap($0) && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 }) {
+                call.warn("\(def.name) fills the frame, so it hides the main lane from \(Show.time(k.start)) to \(Show.time(min(k.end, end))). To see both: \(Show.call("set", ["clip": .string(k.id), "set": ["blend": "screen", "opacity": 60]])). To show it between the clips instead: undo, then add_generator with “after” and a clip of the main lane.")
+            }
             return ((k.id, made.text, c.id, p), "Add \(def.name)")
         }
         var r = report([id], call, comp, new, extra: ["effect": .str(new.comp(comp)?.clip(id)?.effects.first?.id)])
@@ -459,6 +475,7 @@ enum Adding {
         let all = PresetRegistry.shared.titles, name = try call.text("title") ?? "Clean Title"
         if !call.has("title") { call.warn("No design was named, so it is \(name). list_titles shows the others.") }
         guard let t = Words.title(name) else {
+            if let d = call.detour("title", name) { throw d }
             let other = Words.elsewhere(name, except: "add_title")
             if !other.isEmpty { throw CommandError("There is no title “\(name)”.\(other)") }
             throw CommandError(all.isEmpty ? "There are no title designs in this version. Use add_text with a motion instead." : "There is no title “\(name)”.\(Words.meant(name, all.map(\.name))) Titles: \(all.map(\.name).joined(separator: ", ")).")

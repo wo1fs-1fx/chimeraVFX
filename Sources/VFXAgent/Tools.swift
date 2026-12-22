@@ -103,6 +103,18 @@ final class Tools: @unchecked Sendable {
         return out
     }
 
+    private var seen: [String: (stamp: ProjectStore.Stamp, footage: Analysis.Footage)] = [:]
+
+    /// What a file shows, and its best moments. That takes seconds, so the same file is only looked through once.
+    func footage(of m: MediaItem, project: ID) throws -> Analysis.Footage {
+        guard let url = Places.file(m, project: project), let stamp = ProjectStore.Stamp(url) else { return try Analysis.describe(m, project: project) }
+        lock.lock(); let known = seen[url.path]; lock.unlock()
+        if let known, known.stamp == stamp { return known.footage }
+        let f = try Analysis.describe(m, project: project)
+        lock.lock(); seen[url.path] = (stamp, f); lock.unlock()
+        return f
+    }
+
     // MARK: Speech
 
     /// Writes down what is said in a file. Tests put in ears of their own.

@@ -38,6 +38,26 @@ struct SavingTests {
         #expect(try ModelBench.file(id).name == "Mine")
     }
 
+    /// ⌘S writes at once, and says so only the first time. When it can't it says why, every time.
+    @Test func savingByHand() throws {
+        let m = try ModelBench.open(), id = m.project!.id
+        Saved.set("knowsSaving", nil)
+        for (name, says) in [("One", true), ("Two", false)] {
+            m.edit("Rename") { $0.name = name }
+            m.saveByHand()
+            #expect(!m.unsaved && (m.toast != nil) == says)
+            #expect(try ModelBench.file(id).name == name)
+            m.endToast()
+        }
+        try block(id, true)
+        m.edit("Rename") { $0.name = "Three" }
+        m.saveByHand()
+        #expect(m.unsaved && m.toast?.bad == true)
+        try block(id, false)
+        m.saveByHand()
+        #expect(try ModelBench.file(id).name == "Three")
+    }
+
     @Test func openingAnotherKeepsWhatCouldNotBeSaved() throws {
         let m = try ModelBench.open(), id = m.project!.id, other = try ModelBench.saved("Other")
         try changeOutside(id)
@@ -180,6 +200,98 @@ struct SavingTests {
         m.close()
         #expect(m.project == nil)
         #expect(try m.store.load(id).notes == "25.0")
+    }
+
+    // MARK: Earlier versions
+
+    /// A project with one clip, `n` steps later.
+    private func edited(_ n: Int) throws -> AppModel {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 4)] }
+        for i in 1..<(n + 1) { m.editClip("a", "Step \(i)") { $0.name = "\(i)" } }
+        return m
+    }
+    private func names(_ m: AppModel, _ id: ID) throws -> [String] { try AppModel.versions(id, m.store).map { try m.store.version($0, of: id).mainComp.clips[0].name } }
+
+    /// How it was opened and how it was closed can be gone back to, as a step that Undo takes back.
+    @Test func closingKeepsAVersion() async throws {
+        let m = try edited(3), id = m.project!.id
+        m.saveNow()
+        m.close()
+        #expect(await ModelBench.until { (try? self.names(m, id)) == ["3"] })
+        m.open(id)
+        m.editClip("a", "Worse") { $0.name = "worse" }
+        m.goBack(to: try #require(AppModel.versions(id, m.store).first { $0.head.what == "Step 3" }))
+        #expect(m.comp.clips[0].name == "3" && m.toast?.buttons.count == 1)
+        m.undo()
+        #expect(m.comp.clips[0].name == "worse")
+        m.redo()
+        #expect(m.comp.clips[0].name == "3")
+        // The same once more is no step.
+        let steps = m.done.count
+        m.goBack(to: try #require(AppModel.versions(id, m.store).first { $0.head.what == "Step 3" }))
+        #expect(m.done.count == steps)
+        #expect(m.store.versions(id).contains { $0.head.what == "Worse" })
+    }
+
+    /// Ten steps back to look at something, a click in the wrong place, and Redo is empty: what was there is still there.
+    @Test func whatRedoCantBringBackIsAVersion() async throws {
+        let m = try edited(10), id = m.project!.id
+        for _ in 0..<7 { m.undo() }
+        m.editClip("a", "Slip") { $0.enabled = false }
+        #expect(m.undone.isEmpty)
+        #expect(await ModelBench.until { m.store.versions(id).contains { $0.head.what == "Step 10" } })
+        m.goBack(to: try #require(m.store.versions(id).first { $0.head.what == "Step 10" }))
+        #expect(m.comp.clips[0].name == "10" && m.comp.clips[0].enabled)
+        // One step back is no loss.
+        m.undo(); m.editClip("a", "Slip 2") { $0.enabled = false }
+        m.finish()
+        #expect(!m.store.versions(id).contains { $0.head.what.hasPrefix("Go Back") })
+    }
+
+    /// Agents take back what agents did, never what the person did. In projects that aren't open they have the same steps as without the app.
+    @Test func agentsUndoOnlyTheirOwn() async throws {
+        let m = try edited(1), id = m.project!.id, host = AppHost(m), other = try ModelBench.saved("Other", m.store) { $0.mainComp.clips = [.plain("a", 0, 4)] }.id
+        func agent<R: Sendable>(_ f: @escaping @Sendable () throws -> R) async throws -> R { try await Task.detached { try f() }.value }
+        for (p, n) in [(id, "A"), (id, "B"), (other, "C"), (other, "D")] { try await agent { try host.edit(p, who: "Robot") { p in p.edit("main") { $0.clips[0].name = n }; return ((), n) } } }
+        #expect(try await agent { try host.undo(id, redo: false, who: "Robot") } == "B")
+        #expect(try await agent { try host.undo(id, redo: false, who: "Robot") } == "A")
+        await #expect(throws: CommandError.self) { try await agent { try host.undo(id, redo: false, who: "Robot") } }
+        #expect(m.comp.clips[0].name == "1" && m.undone.count == 2)
+        #expect(try await agent { try host.undo(id, redo: true, who: "Robot") } == "A")
+        #expect(try await agent { try host.undo(other, redo: false, who: "Robot") } == "D")
+        #expect(try ModelBench.file(other).mainComp.clips[0].name == "C")
+        #expect(try await agent { try host.undo(other, redo: true, who: "Robot") } == "D")
+        #expect(try ModelBench.file(other).mainComp.clips[0].name == "D")
+        // Two agents that make a project of the same name get two projects.
+        let new = Project(id: other, name: "Other")
+        await #expect(throws: ProjectExists.self) { try await agent { try host.create(new, who: "Robot") } }
+        #expect(try ModelBench.file(other).mainComp.clips[0].name == "D")
+    }
+
+    /// An agent throws a project away: the person is told, and gets it back with a click.
+    @Test func whatAgentsThrowAwayComesBack() async throws {
+        let m = try ModelBench.open(), other = try ModelBench.saved("Precious", m.store).id, host = AppHost(m)
+        _ = try await Task.detached { try host.remove(other, who: "Robot") }.value
+        #expect(!m.store.exists(other) && m.toast?.text == "Robot moved “Precious” to the Trash.")
+        try #require(m.toast?.buttons.first).run()
+        #expect(await ModelBench.until { m.store.exists(other) })
+        #expect(try ModelBench.file(other).name == "Precious")
+    }
+
+    /// The file of a project was damaged while the app was closed: it shows, with why, and the last version opens.
+    @Test func damagedProjectsAreShownAndRepaired() async throws {
+        let m = try edited(2), id = m.project!.id
+        m.close()
+        m.finish()
+        try Data("{\"comps\": [".utf8).write(to: m.store.file(id))
+        m.start.reload()
+        #expect(await ModelBench.until { m.start.broken.contains { $0.id == id } })
+        #expect(m.start.all?.contains { $0.id == id } == false)
+        m.start.explain(try #require(m.start.broken.first { $0.id == id }))
+        try #require(m.panels.question).action()
+        #expect(await ModelBench.until { m.project?.id == id })
+        #expect(m.comp.clips[0].name == "2")
+        #expect(await ModelBench.until { m.start.broken.isEmpty })
     }
 
     /// The same ids are other things in another project.

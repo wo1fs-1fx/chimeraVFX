@@ -21,7 +21,7 @@ extension TimeEffects {
         about: "Plays like a puppet film taken picture by picture: movement goes in steps, and camera, light and outlines shift a little each time, as if someone had touched the set.",
         tags: ["choppy", "low frame rate", "animation", "clay", "puppet", "paper", "handmade", "jerky", "boil", "on twos", "fps", "low fps", "frame rate", "12 fps", "claymation", "laggy", "cartoon"],
         params: [
-            .number("rate", "Pictures per Second", 8, 1...30, .fps, "Real puppet films use 8 to 12", slider: 2...16),
+            .number("rate", "Frame Rate", 8, 1...30, .fps, "Real puppet films use 8 to 12", slider: 2...16),
             .px("shake", "Camera Jitter", 3, 0...100, "How far the camera slips from one picture to the next", slider: 0...20),
             .percent("flicker", "Light Flicker", 35, 0...100, "The light changes a little in every picture, and comes from another side"),
             .percent("boil", "Wobbly Shapes", 25, 0...100, "Outlines and surfaces shift in every picture, like clay that was touched or a drawing that was made again"),
@@ -103,7 +103,7 @@ extension TimeEffects {
         about: "Like dancing under a strobe light: every flash freezes the picture for a moment, then it sinks into the dark until the next one.",
         tags: ["strobe", "flash", "freeze", "club", "disco", "blink", "party", "dark", "lightning", "beat", "frame", "freeze frame", "stop", "stroboscope"],
         params: [
-            .number("rate", "Flashes per Second", 4, 0.25...30, .times, "More than 3 a second can be dangerous for people with photosensitive epilepsy, so warn your viewers", slider: 0.5...15),
+            .number("rate", "Flash Rate", 4, 0.25...30, .times, "More than 3 a second can be dangerous for people with photosensitive epilepsy, so warn your viewers", slider: 0.5...15),
             .percent("dark", "Darkness", 92, 0...100, "How dark it gets between the flashes"),
             .percent("glow", "Afterglow", 45, 0...100, "How slowly the light goes out; at 100 it lasts until the next flash"),
             .percent("bright", "Flash Brightness", 35, 0...200, "How much the flash burns out the lights"),

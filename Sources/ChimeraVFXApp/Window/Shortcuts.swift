@@ -15,6 +15,7 @@ enum Shortcuts {
     /// For the shortcut sheet.
     static let list: [(group: String, items: [(String, String)])] = [
         ("Playing", [("Space", "Play or pause"), ("J  K  L", "Backwards, stop, forwards"), ("←  →", "One frame"), ("⇧←  ⇧→", "Ten frames"), ("↑  ↓", "Previous and next cut")]),
+        ("A file in the library, pointed at", [("I  O", "Mark the part to use"), ("X", "Clear the marks"), ("Space", "Play it"), ("E", "Append at the end"), ("W", "Insert at the playhead"), ("Q", "Connect over the playhead"), ("D", "Overwrite at the playhead"), ("R", "Replace the selected clip")]),
         ("Tools", [("V  or  A", "Select"), ("B", "Blade"), ("Y", "Slip"), ("H", "Pan"), ("Z", "Zoom"), ("N", "Snapping on or off")]),
         ("On the picture", [("Q", "Draw a rectangle or an ellipse"), ("W", "Pen"), ("C", "Crop"), ("⌘ arrows", "Move by a pixel, with ⇧ by ten"), ("⌥ drag", "Move a copy"), ("⌘ held", "Without snapping"), ("⇧⌘F", "Only the picture")]),
         ("Properties", [("P", "Position"), ("S", "Scale"), ("R", "Rotation"), ("T", "Opacity"), ("U", "Everything animated"), ("G", "Curve editor"), ("F9", "Easy ease")]),
@@ -25,6 +26,7 @@ enum Shortcuts {
     /// True when the key was used.
     static func handle(_ e: NSEvent, _ m: AppModel) -> Bool {
         guard m.project != nil, !(e.window?.firstResponder is NSText), e.modifierFlags.intersection([.command, .control]).isEmpty else { return false }
+        if m.looked?(e) ?? false { return true }
         if let v = e.window?.firstResponder as? KeyTaker, v.take(e) { return true }
         let shift = e.modifierFlags.contains(.shift), option = e.modifierFlags.contains(.option)
         switch Int(e.keyCode) {
@@ -60,7 +62,7 @@ enum Shortcuts {
     }
 
     /// Shows a property's row under the selected clips; with Shift next to the ones that are there.
-    private static func show(_ id: String, _ m: AppModel, adding: Bool) {
+    static func show(_ id: String, _ m: AppModel, adding: Bool = false) {
         let ids = Set(m.clips.filter { $0.spec(id) != nil }.map(\.id))
         guard !ids.isEmpty else { m.say("Select a clip first."); return }
         if adding, var s = m.timeline.shown { if s.contains(id) { s.remove(id) } else { s.insert(id) }; m.timeline.shown = s } else if m.timeline.shown == [id], ids.isSubset(of: m.timeline.opened) {

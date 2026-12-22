@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Foundation
 import Testing
 import VFXAgent
@@ -53,6 +54,94 @@ struct ShellTests {
         #expect(titles("zyxomatic").isEmpty)
     }
 
+    /// People type the word they know from another program, or the one that comes to mind.
+    @Test func thePaletteKnowsOtherPrograms() throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1), .plain("b", 1, 2)] }, app = AppDelegate(), before = NSApp.mainMenu, bar = MainMenu.build(m, app), p = m.palette
+        NSApp.mainMenu = bar
+        defer { NSApp.mainMenu = before }
+        m.select("a")
+        p.open()
+        func found(_ q: String) -> [String] { p.query = q; return p.hits.map(\.entry.title) }
+        let meant = ["precompose": "Nest Clips", "compound clip": "Nest Clips", "razor": "Blade Tool", "graph editor": "Curve Editor", "render": "Export…", "preferences": "Settings…", "ripple delete": "Delete and Close Gap",
+                     "paste attributes": "Paste Effects", "in point": "Range Start", "extract audio": "Detach Audio", "fullscreen": "Picture Only", "claude": "Connect an Agent…", "adjustment layer": "Adjustment Clip",
+                     "null object": "Null", "circle": "Ellipse", "love": "Heart", "crossfade": "Cross Dissolve", "hand tool": "Pan Tool", "transparency": "Opacity", "time remapping": "Time Remap", "save": "Save",
+                     "screenshot": "Save Picture…", "aspect ratio": "Project Format", "fps": "Project Format", "mp4": "Export…", "flip horizontal": "Flip Horizontally", "align": "Center in Frame", "volume": "Volume", "title": "Text"]
+        for (typed, name) in meant { #expect(found(typed).first == name, "\(typed)") }
+        // The usual thing first, however it is typed.
+        let usual = ["blur": "Gaussian Blur", "color": "Color Adjust", "colour": "Color Adjust", "colou": "Color Adjust", "film": "Film Grain", "glitch": "Digital Glitch", "dissolve": "Cross Dissolve", "rain": "Rain", "edges": "Neon Edges",
+                     "saturation": "Hue & Saturation", "black and white": "Black & White", "Add Glow": "Glow", "add a marker": "Add Marker", "apply the blur": "Gaussian Blur", "go to end": "Go to End", "turn off snapping": "Snapping"]
+        for (typed, name) in usual { #expect(found(typed).first == name, "\(typed)") }
+        #expect(found("grey").prefix(2).contains("Black & White") && found("blur").prefix(6).contains("Motion Blur"))
+        #expect(found("transitions").count > 40 && found("subtitles").contains("Plain Subtitle"))
+        // It does nothing without a look, and those are there by their own names.
+        #expect(!found("chimerafx").contains("ChimeraFX Look"))
+
+        // In the list of other words stand only names that exist.
+        func names(_ menu: NSMenu) -> [String] { menu.items.flatMap { i in [(i as? ActionItem)?.plain ?? i.title] + (i.submenu.map { [$0.title] + names($0) } ?? []) } }
+        let there = Set(names(bar))
+        for name in CommandWords.all.keys where !there.contains(name) { #expect(found(name).first == name) }
+
+        // Menus change the title of Undo; it is offered all the same.
+        m.edit("Move Clips") { $0.mainComp.clips[0].name = "Moved" }
+        for i in bar.items { i.submenu?.update() }
+        p.open()
+        #expect(p.hits.contains { $0.entry.title == "Undo Move Clips" })
+        // Every project has a clip with this id: what was used in one isn't offered in the next.
+        _ = found("b")
+        p.run(p.hits.firstIndex { $0.entry.kind == "Clip" })
+        p.open()
+        #expect(p.hits.first?.entry.kind == "Clip")
+        let other = try ModelBench.open { $0.id = "another"; $0.mainComp.clips = [.plain("b", 0, 1)] }
+        other.palette.open()
+        #expect(!other.palette.hits.contains { $0.entry.kind == "Clip" })
+    }
+
+    /// What the menu under the right mouse button on the picture does is in the menu bar too, and works without the picture.
+    @Test func clipsAreArrangedFromTheMenuBar() throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1), .plain("b", 0, 1, lane: 1) { $0.props["position"] = Prop(.point(Vec2(200, 100))) }, .plain("c", 2, 3, lane: 1)] }, bar = MainMenu.build(m, AppDelegate())
+        func item(_ name: String) throws -> ActionItem { try #require(bar.items.compactMap(\.submenu).first { $0.title == "Clip" }?.items.first { $0.title == "Transform" }?.submenu?.items.first { $0.title == name } as? ActionItem) }
+        func at(_ id: ID, _ prop: ID) -> Vec2? { m.comp.clip(id)?.props[prop]?.value.point }
+        #expect(try !item("Flip Horizontally").ready)
+        m.select("c")
+        // It isn't on the picture now.
+        #expect(try !item("Flip Horizontally").ready)
+        m.select("b")
+        #expect(try item("Flip Horizontally").ready)
+        try item("Flip Horizontally").fire()
+        #expect(at("b", "scale") == Vec2(-100, 100) && at("b", "position") == Vec2(200, 100))
+        try item("Center Horizontally").fire()
+        #expect(at("b", "position") == Vec2(0, 100))
+        try item("Rotate 90° Right").fire()
+        #expect(abs(m.comp.clip("b")?.props["rotation"]?.value.number ?? 0) == 90)
+        #expect(m.done.map(\.name) == ["Flip Horizontally", "Center Horizontally", "Rotate"])
+        try item("Reset Transform").fire()
+        #expect(at("b", "scale") == nil && at("b", "position") == nil)
+        for _ in 0..<4 { m.undo() }
+        #expect(at("b", "position") == Vec2(200, 100) && at("b", "scale") == nil)
+        m.edit("Lock") { $0.mainComp.clips[1].locked = true }
+        #expect(try !item("Fit to Frame").ready)
+    }
+
+    /// A name that is still being typed counts when the project is closed. (It once came a moment later, when there was no project any more.)
+    @Test func typedNamesAreKept() async throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open(), id = m.project!.id
+        let w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 260, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        // (Saving ends typing in every window, also when another test does it.)
+        for _ in 0..<10 where !(w.firstResponder is NSTextView) {
+            w.contentView = NSHostingView(rootView: NameLine("Test", Theme.font(13, 640)) { if let n = $0 { m.renameProject(n) } })
+            w.contentView?.layoutSubtreeIfNeeded()
+            await ModelBench.until(1) { w.firstResponder is NSTextView }
+        }
+        try #require(w.firstResponder as? NSTextView).insertText("Still Typing", replacementRange: NSRange(location: 0, length: 4))
+        m.close()
+        #expect(m.project == nil)
+        #expect(try ModelBench.file(id).name == "Still Typing")
+    }
+
     @Test func filesMakeAProjectThatFitsThem() {
         let photo = MediaItem(id: "a", name: "sunset.jpg", kind: .image, path: "/a", width: 4000, height: 3000)
         let video = MediaItem(id: "b", name: "summer_trip-01.MOV", kind: .video, path: "/b", duration: 7, width: 1081, height: 1920, fps: 23.976, hasAudio: true)
@@ -80,16 +169,6 @@ struct ShellTests {
         #expect(Ago.text(now - 5, now: now) == "just now" && Ago.text(now - 7200, now: now) == "2 hours ago")
         #expect(lengthText(15.2) == "0:15" && lengthText(4000) == "1:06:40")
         #expect(StartState.title("") == "Untitled" && StartState.title("IMG_0042.HEIC") == "IMG 0042")
-    }
-
-    @Test func exportsNeverTakeANameThatIsTaken() throws {
-        let folder = ModelBench.home.appendingPathComponent("Names", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for n in ["Trip.mp4", "Trip 2.mp4", "Frames"] { try Data().write(to: folder.appendingPathComponent(n)) }
-        let q = ExportQueue()
-        #expect(q.freeName(folder.appendingPathComponent("Trip.mp4")).lastPathComponent == "Trip 3.mp4")
-        #expect(q.freeName(folder.appendingPathComponent("Frames")).lastPathComponent == "Frames 2")
-        #expect(q.freeName(folder.appendingPathComponent("New.mp4")).lastPathComponent == "New.mp4")
     }
 
     @Test func exportsGetNamesThatCanBeFound() throws {

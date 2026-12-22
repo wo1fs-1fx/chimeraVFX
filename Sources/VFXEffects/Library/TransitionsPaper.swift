@@ -24,7 +24,7 @@ enum TransitionsPaper {
             .seed(),
         ],
         presets: [EffectPreset("One Drop", ["drops": 1, "rim": 70]), EffectPreset("Watercolor", ["ink": "#2E6BA8", "soft": 90, "rim": 110, "drops": 7]), EffectPreset("Coffee", ["ink": "#5A2D0C", "rough": 45, "rim": 30, "drops": 3]), EffectPreset("Spatter", ["drops": 14, "rough": 160, "rim": 26])],
-        shader: kit + """
+        length: 1.2, shader: kit + """
         // Drop i: where it falls (xy), when (z), and how fast it spreads (w).
         static float4 drop(FX fx, P p, int i) {
           float2 c = fract(0.5 + float(i) * float2(0.7548777, 0.5698403) + (i == 0 ? 0.12 : 1.0) * (hash21(float(p.seed) * 3.7 + float(i)) - 0.5) * 0.5); float2 h = hash21(float(i) * 5.1 + float(p.seed) * 1.9);
@@ -64,7 +64,7 @@ enum TransitionsPaper {
             .seed(),
         ],
         presets: [EffectPreset("One Big Brush", ["strokes": 1, "dry": 80]), EffectPreset("Roller", ["dry": 10, "zigzag": false, "strokes": 4, "angle": 90, "relief": 30]), EffectPreset("Bold Red", ["paint": "#E8223A", "coat": 80, "strokes": 4, "angle": 14]), EffectPreset("Quick Sketch", ["strokes": 12, "dry": 100, "coat": 10])],
-        shader: kit + """
+        length: 1, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx); if (t <= 0.0) return fx.from(fx.uv); if (t >= 1.0) return fx.to(fx.uv);
           float2 d = float2(cos(p.angle), sin(p.angle)), n = float2(-d.y, d.x), q = fx.pos - fx.size * 0.5; float len = dot(abs(d), fx.size), wide = dot(abs(n), fx.size), step_ = wide / float(p.strokes), x = dot(q, d) / len + 0.5, y = (dot(q, n) + wide * 0.5) / step_;
@@ -110,7 +110,7 @@ enum TransitionsPaper {
             .seed(),
         ],
         presets: [EffectPreset("From the Edges", ["start": "edges"]), EffectPreset("Rising Fire", ["start": "side", "angle": 90, "rough": 40, "glow": 150]), EffectPreset("Moth Holes", ["rough": 100, "size": 220, "scorch": 26]), EffectPreset("Cold Fire", ["color": "#3FA9FF", "glow": 180])],
-        shader: kit + """
+        length: 1.2, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx); if (t <= 0.0) return fx.from(fx.uv); if (t >= 1.0) return fx.to(fx.uv);
           // Small holes have a thin scorched rim, or all of the picture would be brown at once.
@@ -150,7 +150,7 @@ enum TransitionsPaper {
             .seed(),
         ],
         presets: [EffectPreset("Across", ["angle": 5]), EffectPreset("Clean Rip", ["rough": 35, "edge": 10]), EffectPreset("Rough Cardboard", ["rough": 180, "edge": 54, "paper": "#C9A67A"]), EffectPreset("Diagonal", ["angle": 32, "lift": 120])],
-        shader: kit + """
+        length: 0.9, shader: kit + """
         // A torn sheet, t from 0, whole, to 1, gone. free_: how far the nearest paper is, open: how far apart the halves are here.
         static float4 torn(FX fx, P p, float t, bool next, thread float& free_, thread float& open) {
           float2 d = float2(cos(p.angle), sin(p.angle)), n = float2(-d.y, d.x), q = fx.pos - fx.size * 0.5; float len = dot(abs(d), fx.size) * 0.5, wide = dot(abs(n), fx.size) * 0.5, px = fx.px, seed = float(p.seed) * 5.7; float4 top = 0.0; free_ = 1e5; open = 0.0;
@@ -195,7 +195,7 @@ enum TransitionsPaper {
             .percent("lead", "Ink First", 35, 0...100, "How far the colored dots run ahead of the picture; 0 leaves them out"),
         ],
         presets: [EffectPreset("Plain", ["lead": 0, "size": 40]), EffectPreset("Pink Diamonds", ["shape": "diamond", "ink": "#FF3D8B", "size": 80]), EffectPreset("Speed Lines", ["shape": "line", "screen": 20, "ink": "#111111", "size": 60]), EffectPreset("Big Blue", ["size": 170, "ink": "#2B6CFF", "spread": 40])],
-        shader: kit + """
+        length: 0.8, shader: kit + """
         // How far a dot of growth k reaches past a point (positive inside), in cells. At 1 it covers its cell and a little more: spare.
         static float dotAt(int shape, float2 v, float k, float spare) {
           if (k <= 0.0) return -9.0; v /= 1.0 + spare * pow(k, 8.0);
@@ -230,7 +230,7 @@ enum TransitionsPaper {
         ],
         presets: [EffectPreset("Fine Fade", ["size": 3, "spread": 0, "shades": 0, "chunky": false, "pattern": "soft"]), EffectPreset("Chunky", ["size": 26, "shades": 90]), EffectPreset("Sand", ["pattern": "random", "size": 4, "spread": 200, "angle": 0, "shades": 0]), EffectPreset("Scan", ["pattern": "lines", "size": 8, "spread": 60])],
         assets: [.blueNoise],
-        shader: kit + """
+        length: 0.7, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), size = max(p.size, 1.0); float2 cell = floor(fx.pos / size), mid = (cell + 0.5) * size / fx.size, d = float2(cos(p.angle), sin(p.angle));
           float along = dot((mid - 0.5) * fx.size, d) / (dot(abs(d), fx.size) + size * 2.0) + 0.5, k = clamp(t * (1.0 + p.spread) - p.spread * along, 0.0, 1.0);
@@ -255,7 +255,7 @@ enum TransitionsPaper {
             .seed(),
         ],
         presets: [EffectPreset("Honeycomb", ["shape": "hexagon", "steps": false, "lines": 40]), EffectPreset("Tiny", ["size": 36]), EffectPreset("Giant Blocks", ["size": 360, "shuffle": 100]), EffectPreset("Smooth", ["steps": false, "shuffle": 0])],
-        shader: kit + """
+        length: 0.7, shader: kit + """
         // The middle of the six-sided cell a point is in, for cells 1 wide.
         static float2 hexagon(float2 q) { const float2 r = float2(1.0, 1.7320508); float2 a = (floor(q / r) + 0.5) * r, b = (floor(q / r + 0.5)) * r; return distance_squared(q, a) < distance_squared(q, b) ? a : b; }
         float4 effect(FX fx, P p) {

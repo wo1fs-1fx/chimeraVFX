@@ -25,10 +25,51 @@ struct LibraryPanelTests {
         }
         let shown = Set([PanelState.Library.media, .effects, .transitions].flatMap { Catalog.shelves($0).flatMap(\.cards).map(\.item.name) })
         for d in EffectRegistry.shared.all where d.id != ChimeraFX.effect { #expect(shown.contains(d.id), "\(d.id) is on no shelf") }
+        #expect(Catalog.shelves(.transitions).first?.id == "basics" && !Catalog.shelves(.transitions).contains { $0.id == "more" }, "a transition has no place")
         let r = PresetRegistry.shared
         #expect(Catalog.shelves(.titles).flatMap(\.cards).count == r.titles.count)
         #expect(Catalog.shelves(.motion).flatMap(\.cards).count == r.motions.count)
         #expect(Catalog.shelves(.looks).flatMap(\.cards).count == LookStore.shared.all.count)
+    }
+
+    /// Nobody should have to guess the end of a setting's name: it has room beside its slider in a panel of the usual width.
+    @Test func settingNamesFit() {
+        let room = Columns(width: 313).label, font = Theme.font(11, 480)
+        for d in EffectRegistry.shared.all { for p in d.params where !p.name.isEmpty {
+            let w = (p.label as NSString).size(withAttributes: [.font: font]).width, free = p.small.map { Columns(width: 313).wide - $0 } ?? 0
+            #expect(w <= room + free, "\(d.id).\(p.id) “\(p.name)” is \(Int((w - room - free).rounded(.up))) points too long")
+        } }
+    }
+
+    /// Under the pointer a card plays, compares or turns a setting, whichever explains most. For people whose Mac dims flashing lights nothing flashes.
+    @Test func cardsExplainThemselves() {
+        _ = ModelBench.home
+        func manner(_ id: String, calm: Bool = false) -> String {
+            switch CardManner.of(.effect(id, preset: nil), calm: calm) { case .plays: "plays"; case .compares: "compares"; case .sweeps(let p): p.id; case .stands: "stands" }
+        }
+        #expect(["strobe", "strobeFrames", "flicker", "deflicker", "trails"].map { manner($0) } == Array(repeating: "plays", count: 5))
+        #expect(["strobe", "strobeFrames", "flicker", "deflicker", "trails"].map { manner($0, calm: true) } == ["stands", "stands", "stands", "compares", "plays"])
+        #expect(["sharpen", "smoothSkin", "reduceNoise", "matteCleanup", "greenScreen", "levels"].map { manner($0) } == Array(repeating: "compares", count: 6))
+        #expect(manner("gaussianBlur") == "radius")
+    }
+
+    /// An effect that waits for beats says so as long as there are none, and knows the music they can be found in.
+    @Test func effectsSayWhatTheyWaitFor() async throws {
+        let s = try await library(), flash = LibraryItem.effect("beatFlash", preset: nil), mirrors = LibraryItem.effect("kaleidoscope", preset: nil)
+        let dance = try #require(EffectRegistry.shared["kaleidoscope"]?.presets.first { ($0.values["beat"]?.number ?? 0) > 0 })
+        #expect(s.lacks(flash) == [.beats] && s.lacks(mirrors).isEmpty && s.lacks(mirrors.with(preset: dance.id)) == [.beats, .sound])
+        #expect(s.lacks(.generator("audioBars", preset: nil)) == [.sound] && s.lacks(.title("headline")).isEmpty && s.model.music == nil)
+        s.model.edit("Add Music") { p in
+            p.media = [MediaItem(id: "v", name: "Video", kind: .video, path: "/v.mp4", duration: 9, hasAudio: true), MediaItem(id: "s", name: "Song", kind: .audio, path: "/s.wav", duration: 9)]
+            p.mainComp.clips = [Clip(id: "a", kind: .video, duration: 3), Clip(id: "b", kind: .audio, duration: 3)]
+            p.mainComp.clips[0].media = "v"
+            p.mainComp.clips[1].media = "s"
+        }
+        #expect(s.model.music == "s" && s.lacks(flash) == [.beats] && s.lacks(mirrors.with(preset: dance.id)).isEmpty)
+        s.model.edit("Mute") { $0.mainComp.clips[1].muted = true }
+        #expect(s.model.music == "v")
+        s.model.edit("Add Beat") { $0.mainComp.markers = [Marker(id: "m", t: 1, name: "", kind: .beat)] }
+        #expect(s.lacks(flash).isEmpty)
     }
 
     @Test func searchUnderstandsPeople() async throws {
@@ -151,12 +192,38 @@ struct LibraryPanelTests {
         let (s, urls) = try await files(), there = ModelBench.home.appendingPathComponent("Moved \(UUID().uuidString)", isDirectory: true)
         s.model.edit("Rename File") { $0.media[0].name = "Best Shot" }
         try FileManager.default.moveItem(at: urls[0].deletingLastPathComponent(), to: there)
-        s.lookAgain()
+        s.model.files.look(again: true)
         #expect(await ModelBench.until { s.missing == ["m1", "m2"] })
-        s.model.relink("m1", to: there.appendingPathComponent("One.png"), s)
+        s.model.relink("m1", to: there.appendingPathComponent("One.png"))
         #expect(await ModelBench.until { s.missing.isEmpty })
         let p = try #require(s.model.project)
         #expect(p.media.map(\.name) == ["Best Shot", "Two"] && p.media.map(\.id) == ["m1", "m2"] && p.media.allSatisfy { Places.file($0, project: p.id) != nil })
+    }
+
+    /// A picture that was drawn again and one that was moved in the Finder are taken as they are now. That is no step for Undo, and Undo doesn't
+    /// bring the old facts back.
+    @Test func filesThatChangeMeanwhile() async throws {
+        let (s, urls) = try await files(), m = s.model, there = urls[1].deletingLastPathComponent().appendingPathComponent("Elsewhere.png")
+        try m.meanwhile { p in
+            p.media = try urls.enumerated().map { i, u in var n = try MediaProbe.inspect(u); n.id = "m\(i + 1)"; n.notes = "mine"; return n }
+            return ((), "Media")
+        }
+        m.edit("Rename File") { $0.media[0].name = "Best Shot" }
+        #expect(await ModelBench.until { s.missing.isEmpty && m.files.changes == 0 })
+        try ModelBench.png(80, 50).write(to: urls[0])
+        try FileManager.default.moveItem(at: urls[1], to: there)
+        m.files.look(again: true)
+        #expect(await ModelBench.until { m.project?.media.first?.width == 80 && m.files.changes > 0 })
+        #expect(m.project?.media.map(\.name) == ["Best Shot", "Two"] && m.project?.media.map(\.notes) == ["mine", "mine"])
+        #expect(m.project?.media[1].path.hasSuffix("/Elsewhere.png") == true && s.missing.isEmpty)
+        m.undo()
+        #expect(m.project?.media[0].name == "One" && m.project?.media[0].width == 80 && m.project?.media[1].path.hasSuffix("/Elsewhere.png") == true)
+        try FileManager.default.removeItem(at: urls[0])
+        m.files.look(again: true)
+        #expect(await ModelBench.until { s.missing == ["m1"] })
+        try ModelBench.png(80, 50).write(to: urls[0])
+        m.files.look(again: true)
+        #expect(await ModelBench.until { s.missing.isEmpty })
     }
 
     /// Clips that use a file go with it, after a question.
@@ -180,18 +247,18 @@ struct LibraryPanelTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for n in names { try ModelBench.png().write(to: folder.appendingPathComponent("\(n).png")) }
         try "no picture".write(to: folder.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
-        m.bring([folder], s)
+        m.bring([folder])
         #expect(m.importing == 1)
         #expect(await ModelBench.until { m.project?.media.count == 12 })
         #expect(m.project?.media.map(\.name) == names && m.importing == 0 && m.done.map(\.name) == ["Import 12 Files"])
         #expect(await ModelBench.until { s.pickedFiles.count == 12 })
         // Again: nothing new, and nothing to undo.
-        m.bring([folder], s)
+        m.bring([folder])
         #expect(await ModelBench.until { m.importing == 0 })
         #expect(m.project?.media.count == 12 && m.done.count == 1)
         let empty = folder.appendingPathComponent("Empty", isDirectory: true)
         try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
-        m.bring([empty], s)
+        m.bring([empty])
         #expect(await ModelBench.until { m.toast != nil })
         #expect(m.toast?.text == "There are no videos, pictures or sounds in there." && m.importing == 0)
     }
@@ -279,6 +346,28 @@ struct LibraryPanelTests {
         s.model.panels.library = .effects
         #expect(await ModelBench.until { s.tab == .effects && !grid.sheet.slots.contains(where: \.card.isFile) })
         #expect(!grid.performKeyEquivalent(with: e))
+    }
+
+    /// Type, Return, ⌘Z: when something was used the keys leave the search field, which would undo letters.
+    @Test func keysAfterASearch() async throws {
+        let s = try await library(), w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 330, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
+        defer { w.contentView = nil; w.close() }
+        w.isReleasedWhenClosed = false
+        w.contentView = LibraryBox(s)
+        w.contentView?.layoutSubtreeIfNeeded()
+        func find<T: NSView>(_ v: NSView?, _ kind: T.Type) -> T? { guard let v else { return nil }; return (v as? T) ?? v.subviews.lazy.compactMap { find($0, kind) }.first }
+        #expect(await ModelBench.until { find(w.contentView, NSTextField.self) != nil && find(w.contentView, CardSheet.self) != nil })
+        let field = try #require(find(w.contentView, NSTextField.self)), cards = try #require(find(w.contentView, CardSheet.self))
+        s.model.edit("Add Shape") { $0.mainComp.clips = [Clip(id: "a", kind: .shape, duration: 3)] }
+        s.model.select("a")
+        w.makeFirstResponder(field)
+        #expect(s.typing)
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.insertText("glow", replacementRange: editor.selectedRange())
+        #expect(w.firstResponder === editor && s.query == "glow")
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(s.model.comp.clip("a")?.effects.map(\.type) == ["glow"])
+        #expect(await ModelBench.until(5) { w.firstResponder === cards } && !s.typing)
     }
 
     /// VoiceOver finds titles and cards, those out of sight too, and can use them.

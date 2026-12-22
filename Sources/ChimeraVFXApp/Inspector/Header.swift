@@ -2,19 +2,25 @@ import AppKit
 import SwiftUI
 import VFXCore
 
-/// What is selected: its kind, its name, when it plays, and its switches.
-struct Header: View {
+/// What is selected: its kind, its name, when it plays, and its switches. It gets the clips and the composition without what doesn't show here:
+/// while a setting is dragged, nothing in it is drawn again.
+struct Header: View, Equatable {
     let desk: Desk
     let columns: Columns
     let clip: Clip
+    let others: [Clip]
+    let comp: Comp
+    let locked: Bool
+
+    nonisolated static func == (a: Header, b: Header) -> Bool { a.clip == b.clip && a.others == b.others && a.comp == b.comp && a.locked == b.locked && a.columns == b.columns }
 
     var body: some View {
-        let others = desk.others, all = [clip] + others, m = desk.model
+        let all = [clip] + others, m = desk.model
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 KindTile(desk: desk, clip: clip, many: !others.isEmpty)
                 if others.isEmpty {
-                    NameField(clip.name, prompt: Theme.word(clip.kind)) { n in m.editClip(clip.id, "Rename Clip") { $0.name = n } }.disabled(desk.isLocked(clip))
+                    NameField(clip.name, prompt: Theme.word(clip.kind)) { n in m.editClip(clip.id, "Rename Clip") { $0.name = n } }.disabled(locked)
                 } else {
                     Text("\(all.count) Clips").font(Theme.font(13, 600).ui).foregroundStyle(Theme.text.ui).padding(.leading, 5).frame(maxWidth: .infinity, alignment: .leading).help(all.map(\.name).prefix(12).joined(separator: "\n"))
                 }
@@ -27,6 +33,7 @@ struct Header: View {
             }
             .frame(height: 28)
             HStack(spacing: 6) { times(all); Spacer(minLength: 0); Outside(desk: desk, clip: clip) }.frame(height: 24).padding(.leading, 1)
+            if !others.isEmpty { stagger(all) }
             LockNote(desk: desk, clip: clip)
             if let p = m.problems[clip.id] { Note(symbol: "exclamationmark.triangle.fill", text: p, tint: Theme.warn) }
         }
@@ -43,16 +50,50 @@ struct Header: View {
     }
 
     @ViewBuilder private func times(_ all: [Clip]) -> some View {
-        let c = desk.model.comp, words = Times.words(c.rate), first = all.map(\.start).min() ?? clip.start
+        let c = comp, words = Times.words(c.rate), first = all.map(\.start).min() ?? clip.start
         let fixed = all.allSatisfy { $0.lane == 0 && c.magnetic }, long = all.contains { abs($0.duration - clip.duration) > c.frame / 2 }
         Text("Start").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
         NumberField(first, range: 0...86400, step: c.frame, width: 62, words: words, place: "start") { v, done in desk.move("start", done) { desk.model.setStart(v, gesture: $0) } }
-            .disabled(fixed || desk.isLocked(clip)).environment(\.controlName, "Start").help(fixed ? "Clips on the magnetic lane sit end to end: their start follows from the clips before them" : "When it starts: minutes, seconds, frames. “+10f” moves it by ten frames")
+            .disabled(fixed || locked).environment(\.controlName, "Start").help(fixed ? "Clips on the magnetic lane sit end to end: their start follows from the clips before them" : "When it starts: minutes, seconds, frames. “+10f” moves it by ten frames")
         Text("Length").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui).padding(.leading, 6)
         NumberField(clip.duration, range: c.frame...86400, step: c.frame, width: 62, mixed: long, words: words, place: "length") { v, done in desk.move("length", done) { desk.model.setLength(v, gesture: $0) } }
-            .disabled(desk.isLocked(clip)).environment(\.controlName, "Length").help("How long it plays: minutes, seconds, frames")
+            .disabled(locked).environment(\.controlName, "Length").help("How long it plays: minutes, seconds, frames")
     }
 
+    /// Several clips can start one after another.
+    @ViewBuilder private func stagger(_ all: [Clip]) -> some View {
+        let turns = AppModel.turns(all, in: comp).map(\.at)
+        if turns.count > 1 {
+            HStack(spacing: 6) {
+                Text("Stagger").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
+                StaggerField(desk: desk, starts: turns, comp: comp)
+                Spacer(minLength: 0)
+            }
+            .frame(height: 24).padding(.leading, 1)
+        }
+    }
+}
+
+/// How much later each one starts than the one before, and a button that puts each on a beat.
+struct StaggerField: View {
+    let desk: Desk
+    let starts: [Double]
+    let comp: Comp
+    /// The keyframes as they were when a drag began.
+    @State private var from: Set<KeyRef>?
+
+    var body: some View {
+        let gap = AppModel.gap(starts, comp.frame), rate = comp.rate
+        HStack(spacing: 4) {
+            NumberField(gap ?? 0, range: -60...60, step: 0.005, width: 62, mixed: gap == nil, words: .init(show: { Calc.text($0, digits: 2) + " s" }, read: { Times.read($0, now: $1, rate) })) { v, done in
+                let keys = from ?? desk.model.keys
+                from = done ? nil : keys
+                desk.move("stagger", done) { desk.model.stagger(by: (v * 100).rounded() / 100, from: keys, gesture: $0) }
+            }
+            .environment(\.controlName, "Stagger").help("Each starts this much later than the one before, from the lowest lane up. Below zero from the top down. “3f” is three frames")
+            IconButton("metronome", "Start each on a beat of its own", size: 22, glyph: 10.5, tint: Theme.text3) { desk.model.staggerOnBeats() }
+        }
+    }
 }
 
 /// Says why nothing can be changed, with the button that ends it.
@@ -65,7 +106,7 @@ struct LockNote: View {
             Note(symbol: "lock.fill", text: "Locked, so nothing here changes.", action: "Unlock") {
                 if m.selection.contains(clip.id) { m.set(\.locked, false, "Unlock") } else { m.editClip(clip.id, "Unlock") { $0.locked = false } }
             }
-        } else if m.comp.lane(clip.lane).locked {
+        } else if desk.comp.lane(clip.lane).locked {
             Note(symbol: "lock.fill", text: "Its lane is locked.", action: "Unlock Lane") { m.editComp("Unlock Lane") { c in var l = c.lane(clip.lane); l.locked = false; c.lanes[clip.lane] = l } }
         }
     }
@@ -97,7 +138,7 @@ private struct Outside: View {
     let desk: Desk
     let clip: Clip
     var body: some View {
-        let t = desk.model.player.calm, before = t < clip.start - 1e-6
+        let t = desk.shows ? desk.model.player.calm : clip.start, before = t < clip.start - 1e-6
         if before || t > clip.end - 1e-6 {
             IconButton(before ? "arrow.right.to.line" : "arrow.left.to.line", "The playhead is outside this clip. Click to go to it", size: 22, glyph: 10.5, tint: Theme.text3) {
                 desk.model.player.seek(before ? clip.start : max(clip.start, clip.end - desk.model.comp.frame))

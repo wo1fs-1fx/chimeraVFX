@@ -377,11 +377,14 @@ enum Motion {
         if let m = called(name) ?? Words.motion(name).flatMap(called) ?? Words.travel(name).flatMap(called) { return m }
         if all.isEmpty { throw CommandError("There are no ready-made motions in this version. Use animate with from and to instead.") }
         if let (from, to) = Words.unclear(name) { throw CommandError("“\(name)” can mean two movements: “\(from)” brings a clip in from there, “\(to)” sends it off there. Say which.") }
-        // The shortest name with these words in it, then what it is tagged with.
-        let words = Set(Op.words(name)), named = k.count > 2 ? all.filter { words.isSubset(of: Op.words($0.name)) }.min { $0.name.count < $1.name.count } : nil
-        if let m = named ?? all.first(where: { $0.tags.contains { Easing.key($0) == k } }) { return m }
-        let other = Words.elsewhere(name, except: "apply_motion")
-        if !other.isEmpty { throw CommandError("There is no motion “\(name)”.\(other)") }
+        // The shortest name with these words in it.
+        let words = Set(Op.words(name))
+        if k.count > 2, let m = all.filter({ words.isSubset(of: Op.words($0.name)) }).min(by: { $0.name.count < $1.name.count }) { return m }
+        // Something else that is really called that goes before motions that only have to do with the word.
+        let other = Words.place(name, except: "apply_motion"), elsewhere = other.map { Elsewhere(place: $0, description: "There is no motion “\(name)”. \($0.hint)") }
+        if let elsewhere, other?.exact ?? false { throw elsewhere }
+        if let m = all.first(where: { $0.tags.contains { Easing.key($0) == k } }) { return m }
+        if let elsewhere { throw elsewhere }
         // Part of a name; very short words are in too many of them.
         if k.count > 3, let m = PresetRegistry.shared.motion(name) { return m }
         throw CommandError("There is no motion “\(name)”.\(Words.meant(name, all.map(\.name) + all.map(\.id))) \(MotionPreset.Group.allCases.map { g in "\(g.name): \(all.filter { $0.group == g }.map(\.name).joined(separator: ", "))" }.joined(separator: ". ")).")
@@ -402,21 +405,24 @@ enum Motion {
         // Coming and going together take at most the whole clip.
         let long = whole ? k.duration : min(duration ?? m.duration, k.duration * (m.group == .emphasis ? 1 : 0.5))
         if let duration, !whole, duration > long + 1e-6 { call.warn("“\(m.name)” takes \(Show.seconds(long)) instead of \(Show.seconds(duration)): \(k.id) is only \(Show.seconds(k.duration)) long.") }
-        // Who zooms in on a photo often means the slow way.
-        if ["zoomIn", "zoomOut"].contains(m.id), k.lane == 0, [.video, .image, .comp].contains(k.kind) {
-            let slow = m.id == "zoomIn" ? "Slow Push In" : "Slow Pull Out"
-            call.warn("“\(m.name)” is a way to arrive: \(k.id) \(m.id == "zoomIn" ? "flies in from far away" : "starts too big and falls into place") within \(Show.seconds(long)). A slow zoom over the whole shot is “\(slow)”.")
-        }
         let size = Sizing.natural(k, p, c), t = at ?? max(0, k.duration / 2 - long / 2)
         var n = k
         m.apply(&n, MotionPreset.Context(comp: c, size: size, duration: max(c.frame, long), amount: amount.clamped(0, 10), at: min(t, max(0, k.duration - c.frame))))
         Edits.change(id, comp, in: &p) { $0 = n }
-        return "\(m.name)\(whole ? " over the whole clip" : " (\(Show.seconds(long))\(m.group == .emphasis ? " at \(Show.time(t))" : ""))")"
+        // “Zoom In” is a way to arrive. A slow zoom is something else.
+        if m.group == .enter, m.name.hasPrefix("Zoom"), k.kind != .text, k.duration > 2.5, duration == nil { call.warn("“\(m.name)” is how \(k.id) arrives. For a slow zoom while it plays: \(Show.call("apply_motion", ["clip": .string(k.id), "motion": m.name == "Zoom In" ? "Slow Push In" : "Slow Pull Out"])), or animate “scale”.") }
+        switch m.group {
+        case .enter: return "arrives with \(m.name) (its first \(Show.seconds(long)))"
+        case .leave: return "leaves with \(m.name) (its last \(Show.seconds(long)))"
+        case .emphasis: return "\(m.name) (\(Show.seconds(long)) at \(Show.time(t)))"
+        case .camera, .loop: return "\(m.name) over the whole clip"
+        }
     }
 
     static func apply(_ call: Call) throws -> CommandResult {
         let names = try call.names("motion"), amount = try call.number("amount") ?? 1
         guard !names.isEmpty else { throw CommandError("Say which motion; list_motions shows them.") }
+        if names.count == 1 { _ = try call.detoured("motion") { try preset(names[0]) } }
         let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), long = try f.length("duration")
             var done: [(clip: ID, changes: [String])] = [], odd: [Clip] = []

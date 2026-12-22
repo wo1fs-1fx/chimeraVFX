@@ -34,6 +34,8 @@ final class Desk {
     @ObservationIgnored let colors = ColorSource()
     @ObservationIgnored let window = WindowBox()
     @ObservationIgnored weak var box: NSView?
+    /// What the lines of a clip scroll in.
+    @ObservationIgnored weak var scroller: NSScrollView?
 
     init(_ m: AppModel) {
         model = m
@@ -45,6 +47,7 @@ final class Desk {
             // On the magnetic lane the start can't be typed.
             return (k.lane == 0 && m.comp.magnetic ? [] : ["start"]) + ["length"] + self.places(self.lines(k), k)
         }
+        m.leaving = { [weak self] in self?.endTyping() }
         for s in Saved.list("inspectorFolds") { folds[String(s.dropFirst())] = s.hasPrefix("+") }
     }
 
@@ -57,23 +60,51 @@ final class Desk {
 
     // MARK: The clip that shows
 
-    /// Worked out once for each change, because every line asks for it.
-    @ObservationIgnored private var cached: (revision: Int, comp: ID?, lead: ID?, selection: Set<ID>, transition: TransitionRef?, clip: Clip?, others: [Clip])?
-
-    private func look() -> (clip: Clip?, others: [Clip]) {
-        let r = model.revision, c = model.trail.last, l = model.lead, s = model.selection, t = model.transition
-        if let k = cached, k.revision == r, k.comp == c, k.lead == l, k.selection == s, k.transition == t { return (k.clip, k.others) }
-        let clip = model.clip ?? model.comp.clip(t?.clip), others = s.count > 1 ? model.clips.filter { $0.id != clip?.id } : []
-        cached = (r, c, l, s, t, clip, others)
-        return (clip, others)
+    /// What is selected, and what it is in. Worked out once for each change, because every line asks for it.
+    private struct Sight {
+        let revision: Int, trail: ID?, lead: ID?, selection: Set<ID>, transition: TransitionRef?
+        let project: Project?, comp: Comp, clip: Clip?, others: [Clip]
     }
+    @ObservationIgnored private var sight: Sight?
+
+    private func look() -> Sight {
+        // Hidden, the panel stays as it was: nothing in it is worked out, and it is where it was when it comes back.
+        if let s = sight, !shows { return s }
+        let r = model.revision, trail = model.trail.last, l = model.lead, all = model.selection, t = model.transition
+        if let s = sight, s.revision == r, s.trail == trail, s.lead == l, s.selection == all, s.transition == t { return s }
+        let comp = model.comp, clip = model.clip ?? comp.clip(t?.clip), others = all.count > 1 ? model.clips.filter { $0.id != clip?.id } : []
+        let s = Sight(revision: r, trail: trail, lead: l, selection: all, transition: t, project: model.project, comp: comp, clip: clip, others: others)
+        sight = s
+        return s
+    }
+    /// False while the panel is hidden, or only the picture shows.
+    var shows: Bool { model.panels.showInspector && !model.viewer.fullScreen }
     /// The transition whose settings show: no clip is selected then.
     var transition: TransitionRef? { model.selection.isEmpty ? model.transition : nil }
     var clip: Clip? { look().clip }
     /// The other selected clips: changes go to them too.
     var others: [Clip] { look().others }
+    /// The composition they are in.
+    var comp: Comp { look().comp }
+    var project: Project? { look().project }
+    /// Another one when the panel comes to be about something else.
+    var subject: String {
+        if let t = transition { return "\(t)" }
+        if let k = clip { return "clip \(k.id)" }
+        return "\(model.marker ?? "") \(comp.id)"
+    }
+    private func endTyping() {
+        if let b = box, let t = b.window?.firstResponder as? NSTextView, t.isDescendant(of: b) { b.window?.makeFirstResponder(nil) }
+    }
+
+    /// The lines as they are in the list, whose they are, and how many rows were made so far.
+    @ObservationIgnored var placed: (clip: ID?, lines: [PlacedLine], made: Int) = (nil, [], 0)
+    @ObservationIgnored var sheet: (kind: ClipKind?, number: Int) = (nil, 0)
 
     // MARK: Folding
+
+    /// How parts open and the list moves. Not at all for people who asked the system for less movement.
+    static var glide: Animation? { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeOut(duration: 0.15) }
 
     /// Sections somebody opened (true) or folded (false). The rest open by themselves when they are used.
     private(set) var folds: [String: Bool] = [:]
@@ -164,9 +195,10 @@ final class Desk {
     /// Everything as it was before typing or a drag began.
     func giveUp() { model.cancelGesture(); running = nil }
 
-    func set(_ r: PropRef, _ v: Value, _ done: Bool = true) {
+    /// `part`: only the first or the second number of a point is meant.
+    func set(_ r: PropRef, _ v: Value, part: Int? = nil, _ done: Bool = true) {
         if case .effect(let e) = r.owner { pick(effect: e) }
-        move("\(r)", done) { model.set(r, v, gesture: $0) }
+        move("\(r)", done) { model.set(r, v, part: part, gesture: $0) }
     }
 }
 
@@ -245,7 +277,7 @@ struct Reading: Equatable {
 }
 
 extension Desk {
-    func isLocked(_ k: Clip) -> Bool { model.isLocked(k) }
+    func isLocked(_ k: Clip) -> Bool { k.locked || comp.lane(k.lane).locked }
     func spec(_ id: String, _ owner: PropRef.Owner) -> ParamSpec? { clip.flatMap { $0.spec(PropRef($0.id, id, owner)) } }
 
     /// Shows a value in the viewer without setting it; nil takes it away.
@@ -261,7 +293,7 @@ extension Desk {
 
     /// Reads a setting at the playhead.
     func read(_ owner: PropRef.Owner, _ s: ParamSpec) -> Reading? {
-        let (clip, others) = look()
+        let now = look(), clip = now.clip, others = now.others
         guard let k = clip else { return nil }
         let ref = PropRef(k.id, s.id, owner)
         var r = Reading(ref: ref, value: s.def, mark: s.animatable ? .still : .fixed)
@@ -269,7 +301,7 @@ extension Desk {
         if let p = k.stored(ref) {
             r.changed = true
             if p.isAnimated {
-                let t = model.localTime(k)
+                let t = shows ? model.localTime(k) : 0
                 r.value = model.evaluator.value(p, s, clip: k, at: t, key: k.key(ref))
                 r.code = p.expression
                 r.problem = p.expression == nil ? nil : model.evaluator.errors[k.key(ref)]

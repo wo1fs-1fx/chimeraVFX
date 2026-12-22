@@ -43,7 +43,7 @@ final class LibraryState {
     var own = Saved.bool("ownPicture", true) { didSet { Saved.set("ownPicture", own) } }
     /// What the pointer rests on is tried on the selected clip in the viewer.
     var trying = Saved.bool("tryOut", true) { didSet { Saved.set("tryOut", trying) } }
-    var allChips = Saved.bool("allChips", false) { didSet { Saved.set("allChips", allChips) } }
+    var allChips = Saved.bool("allChips", true) { didSet { Saved.set("allChips", allChips) } }
     var asList = Saved.bool("mediaList", false) { didSet { Saved.set("mediaList", asList) } }
     var sort = Sort(rawValue: Saved.text("mediaSort", "added")) ?? .added { didSet { Saved.set("mediaSort", sort.rawValue) } }
     var backwards = Saved.bool("mediaBackwards", false) { didSet { Saved.set("mediaBackwards", backwards) } }
@@ -53,16 +53,16 @@ final class LibraryState {
     init(_ model: AppModel) {
         self.model = model
         page = Page(tab: model.panels.library)
+        model.library = self
         watchers = [
             Watcher { [weak self] in self?.build() },
-            Watcher { [weak self] in self?.lookForMissing() },
         ]
         let c = NotificationCenter.default
         ears = [
             // An agent wrote an effect, or a look was saved in the inspector.
             c.publisher(for: EffectRegistry.changed).merge(with: c.publisher(for: LookStore.changed)).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.storesChanged() },
-            // Files may have been moved in the Finder meanwhile, and looks made in the ChimeraFX app.
-            c.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.lookAgain(); self?.storesChanged() },
+            // Looks may have been made in the ChimeraFX app meanwhile.
+            c.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.storesChanged() },
         ]
         LibraryIndex.prepare()
     }
@@ -77,7 +77,7 @@ final class LibraryState {
     private func build() {
         _ = stores
         let tab = model.panels.library, words = SearchWords(query), searching = !words.isEmpty, found = searching ? search(words) : [:]
-        let made = Page(tab: tab, searching: searching, shelves: searching ? shelf(found: found[tab] ?? []) : filed(tab)), now = searching ? "\(tab) \(query)" : ""
+        let made = Page(tab: tab, searching: searching, shelves: searching ? shelf(found: found[tab] ?? []) : filed(tab)), now = wanted
         if made != page { page = made }
         let counts = found.mapValues(\.count)
         if counts != hits { hits = counts }
@@ -89,8 +89,9 @@ final class LibraryState {
         following = w
         DispatchQueue.main.asyncAfter(deadline: .now() + (searching ? 0.15 : 0), execute: w)
     }
-    /// The search the grid shows.
+    /// The search the grid shows, and the one that was typed.
     @ObservationIgnored private var asked = ""
+    private var wanted: String { SearchWords(query).isEmpty ? "" : "\(model.panels.library) \(query)" }
     @ObservationIgnored private var following: DispatchWorkItem?
 
     /// The hit that was selected by itself, and what was selected before the search.
@@ -100,6 +101,8 @@ final class LibraryState {
     /// The best hit is selected, so Return uses it. Back in the shelves, a hit that was picked or used is shown where it belongs; otherwise
     /// everything is as it was before the search.
     func follow() {
+        // Return can come before what was typed last is looked for.
+        if asked != wanted { build() }
         guard let w = following else { return }
         w.cancel()
         following = nil
@@ -141,7 +144,7 @@ final class LibraryState {
     /// but not everything that is soft.
     private func search(_ words: SearchWords) -> [Tab: [LibraryItem]] {
         var all = Dictionary(uniqueKeysWithValues: Tab.allCases.map { ($0, LibraryIndex.hits(words, $0)) })
-        let files = (model.project?.media ?? []).map { m -> (item: LibraryItem, text: SearchText) in
+        let files = model.gist.media.map { m -> (item: LibraryItem, text: SearchText) in
             let kind = [MediaKind.image: "pictures photo image", .audio: "sound audio music", .video: "video movie"][m.kind] ?? ""
             return (.media(m.id), SearchText(m.name, tags: m.labels ?? [], about: m.notes ?? "", groups: [kind]))
         }
@@ -158,12 +161,10 @@ final class LibraryState {
     // MARK: Files
 
     /// Files that aren't where they were.
-    private(set) var missing: Set<ID> = []
-    /// Files being analyzed, and for what.
-    var busy: [ID: String] = [:]
+    var missing: Set<ID> { model.files.missing }
 
     private var files: [Card] {
-        var list = (model.project?.media ?? []).filter { kind == nil || $0.kind == kind }
+        var list = model.gist.media.filter { kind == nil || $0.kind == kind }
         switch sort {
         case .added: break
         case .name: list.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -180,21 +181,7 @@ final class LibraryState {
         return Card(id: "\(shelf)/media:\(m.id)", item: .media(m.id), name: m.name, about: MediaWords.about(m), symbol: MediaWords.symbol(m.kind), badge: m.duration > 0 ? MediaWords.length(m.duration) : "", stamp: h.finalize())
     }
 
-    func file(_ item: LibraryItem) -> MediaItem? { if case .media(let id) = item { return model.project?.item(id) }; return nil }
-
-    /// Looks on disk, in the background: at the start, when files change and when the app comes back to the front.
-    func lookForMissing() {
-        guard let p = model.project else { return }
-        let media = p.media, id = p.id
-        guard media != looked else { return }
-        looked = media
-        DispatchQueue.global(qos: .utility).async {
-            let gone = Set(media.filter { Places.file($0, project: id) == nil }.map(\.id))
-            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in if self?.missing != gone { self?.missing = gone } } }
-        }
-    }
-    @ObservationIgnored private var looked: [MediaItem]?
-    func lookAgain() { looked = nil; lookForMissing() }
+    func file(_ item: LibraryItem) -> MediaItem? { if case .media(let id) = item { return model.gist.media.first { $0.id == id } }; return nil }
 
     // MARK: Selecting
 
@@ -207,8 +194,10 @@ final class LibraryState {
         let all = Dictionary(shelves.flatMap(\.cards).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return picked.compactMap { all[$0] }
     }
-    // Set by the grid: puts the keys on it, the same and selects something, scrolls to a card.
+    // Set by the grid: puts the keys on it (so ⌘Z means the project and not the letters of a search), the same and selects something, scrolls to a card.
     @ObservationIgnored var takeKeys: () -> Void = {}
+    /// The search field has the keys.
+    @ObservationIgnored var typing = false
     @ObservationIgnored var focusGrid: () -> Void = {}
     @ObservationIgnored var reveal: (String) -> Void = { _ in }
 
@@ -233,6 +222,13 @@ final class LibraryState {
     var paces: [ID: Pace] = [:]
     struct Pace: Equatable { var duration: Double; var amount = 1.0 }
     func pace(_ m: MotionPreset) -> Pace { paces[m.id] ?? Pace(duration: m.duration) }
+
+    /// The beats or the sound an effect waits for that the timeline doesn't have yet. (Most count on neither, and don't look at the project.)
+    func lacks(_ item: LibraryItem) -> Set<EffectNeed> {
+        guard let d = item.def else { return [] }
+        let values = d.presets.first { $0.id == item.preset }?.values ?? [:]
+        return d.needs(d.values(values)).isSubset(of: [.subject]) ? [] : model.lacks(Effect(id: "", type: d.id, params: values.mapValues { Prop($0) }))
+    }
 
     // MARK: Using
 
@@ -282,6 +278,13 @@ final class LibraryState {
     func place(_ how: Timeline.Placement) {
         let before = model.revision
         model.place(media: pickedFiles, how)
+        if model.revision != before { used += 1 }
+    }
+
+    /// Puts the selected file into the selected clip.
+    func replace() {
+        let before = model.revision
+        if let id = pickedFiles.last { model.replace(with: id) }
         if model.revision != before { used += 1 }
     }
 

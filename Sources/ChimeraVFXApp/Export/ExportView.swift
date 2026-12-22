@@ -172,7 +172,12 @@ private struct ExportStage: View {
             // What stops it comes first; there is room for two.
             let stops = [form.trouble, form.locked ? "Nothing can be saved in “\(form.folder.lastPathComponent)”. Choose another folder." : nil].compactMap { $0 }
             ForEach(stops, id: \.self) { note($0, "xmark.octagon.fill", Theme.bad) }
-            ForEach(form.hints.prefix(2 - stops.count), id: \.self) { h in note(h.text, h.warns ? "exclamationmark.triangle.fill" : "info.circle", h.warns ? Theme.warn : Theme.text3) }
+            ForEach(form.hints.prefix(2 - stops.count), id: \.self) { h in
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    note(h.text, h.warns ? "exclamationmark.triangle.fill" : "info.circle", h.warns ? Theme.warn : Theme.text3)
+                    if let e = h.end { LinkButton("End with the Picture", size: 11.5) { form.range = (form.range?.lowerBound ?? 0)...e } }
+                }
+            }
         }
     }
     private func note(_ t: String, _ symbol: String, _ ink: NSColor) -> some View {
@@ -193,7 +198,7 @@ private struct ExportStage: View {
                 Theme.void.faded(0.62).ui.frame(width: max(0, a)).clipShape(RoundedRectangle(cornerRadius: 5))
                 Theme.void.faded(0.62).ui.frame(width: max(0, w - b)).clipShape(RoundedRectangle(cornerRadius: 5)).offset(x: b)
                 RoundedRectangle(cornerRadius: 5).strokeBorder((form.range == nil ? Theme.edgeHover : Theme.accent).ui, lineWidth: form.range == nil ? 1 : 1.5).frame(width: max(4, b - a)).offset(x: a)
-                ForEach([a + 4, b - 7], id: \.self) { h in Capsule().fill((form.range == nil ? Theme.text3 : Theme.accent).ui).frame(width: 3, height: 14).offset(x: h, y: 13) }
+                ForEach([a + 4, b - 7], id: \.self) { h in Capsule().fill((form.range == nil ? Theme.faint : Theme.accent).ui).frame(width: 3, height: 14).offset(x: h, y: 13) }
                 Rectangle().fill(Theme.text.ui).frame(width: 1.5, height: 48).offset(x: min(w - 1.5, max(0, px - 0.75)), y: -4)
             }
             .contentShape(Rectangle())

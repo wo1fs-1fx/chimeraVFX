@@ -130,8 +130,8 @@ enum StageClock {
 
 private extension Character { var isASCIIDigit: Bool { isASCII && isNumber } }
 
-/// The time at the playhead. A click types another one, the menu behind it changes how times are written.
-private struct ClockField: View {
+/// The time at the playhead, here and in the corner of the timeline. A click types another one, the menu behind it changes how times are written.
+struct ClockField: View {
     let model: AppModel
     @State private var typing = false
     @State private var text = ""
@@ -201,7 +201,7 @@ private struct ClockText: NSViewRepresentable {
             setAccessibilityLabel("Time")
             watcher = Watcher { [weak self] in
                 guard let self else { return }
-                let m = self.model, t = StageClock.show(m.player.peeking ?? m.player.time, m.viewer.clock, m.comp.rate)
+                let m = self.model, t = StageClock.show(m.player.peeking ?? m.player.time, m.viewer.clock, m.gist.rate)
                 if t != self.text { self.text = t; self.setAccessibilityValue(t); self.needsDisplay = true }
             }
         }
@@ -392,7 +392,7 @@ extension AppModel {
         }
     }
 
-    func pictureItems() -> [NSMenuItem] { [ActionItem("Save Picture…") { [weak self] in self?.savePicture() }, ActionItem("Copy Picture") { [weak self] in self?.copyPicture() }] }
+    func pictureItems() -> [NSMenuItem] { [MainMenu.item("File/Save Picture…"), MainMenu.item("File/Copy Picture")] }
 
     func copyPicture() {
         takePicture { [weak self] i in
@@ -406,20 +406,15 @@ extension AppModel {
 
     func savePicture() {
         guard let p = project else { return }
-        let time = TimeText.timecode(StageScene.shown(self), comp.rate).replacingOccurrences(of: ":", with: "."), panel = NSSavePanel()
-        panel.nameFieldStringValue = "\(p.name.replacingOccurrences(of: "/", with: "-")) \(time).png"
-        panel.allowedContentTypes = [.png]
-        panel.canCreateDirectories = true
-        panel.message = "This frame as a picture"
-        guard panel.runModal() == .OK, let u = panel.url else { return }
-        savePicture(to: u)
+        let time = TimeText.timecode(StageScene.shown(self), comp.rate).replacingOccurrences(of: ":", with: ".")
+        if let u = Finder.save("\(p.name.replacingOccurrences(of: "/", with: "-")) \(time).png", "This frame as a picture", .png) { savePicture(to: u) }
     }
 
     func savePicture(to u: URL) {
         takePicture { [weak self] i in
             self?.attempt {
                 try RenderEngine.write(i, to: u)
-                self?.say("Saved \(u.lastPathComponent)", [.init(title: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }])
+                self?.say("Saved \(u.lastPathComponent)", [.init(title: "Show in Finder") { Finder.show([u]) }])
             }
         }
     }

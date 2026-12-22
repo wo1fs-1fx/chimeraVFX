@@ -2,11 +2,12 @@ import SwiftUI
 import VFXAgent
 import VFXCore
 
-/// The projects on this Mac, newest first.
+/// The projects on this Mac.
 struct RecentProjects: View {
     let model: AppModel
     @Bindable var state: StartState
     @FocusState private var searching: Bool
+    @State private var window = WindowBox()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -17,6 +18,8 @@ struct RecentProjects: View {
                 if let n = state.all?.count, n > 1 {
                     // With few projects it only shows once letters are typed.
                     let shows = n > 6 || searching || !state.search.isEmpty
+                    MenuButton("arrow.up.arrow.down", "Sort Projects", size: 26) { [.title("Sort By")] + StartState.Order.allCases.map { o in .act(o.title, on: state.order == o) { state.order = o } } }
+                        .opacity(shows ? 1 : 0).allowsHitTesting(shows).accessibilityHidden(!shows)
                     SearchField("Search projects", text: $state.search).frame(width: 210).focused($searching).background(Anchor("projects"))
                         .onSubmit { if let p = state.picked ?? state.shown.first?.id { state.open(p) } }
                         .opacity(shows ? 1 : 0).allowsHitTesting(shows).accessibilityHidden(!shows)
@@ -25,11 +28,12 @@ struct RecentProjects: View {
             .frame(height: 26).padding(.horizontal, 36).padding(.top, 30)
             content
         }
+        .background(WindowReader(box: window)).environment(\.hostWindow, window)
     }
 
     @ViewBuilder private var content: some View {
         let list = state.shown
-        if state.all?.isEmpty ?? false {
+        if state.all?.isEmpty ?? false, state.broken.isEmpty {
             FirstTime(state: state).padding(.horizontal, 36).padding(.top, 18).padding(.bottom, 36)
         } else if list.isEmpty, !state.search.isEmpty {
             EmptyNote(symbol: "magnifyingglass", title: "No project is called “\(state.search)”", text: "Press Escape to see all of them.")
@@ -64,7 +68,11 @@ private struct ProjectGrid: View {
     private func cards(_ n: Int) -> some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 20), count: n)
         return TimelineView(.everyMinute) { t in
-            LazyVGrid(columns: columns, spacing: 22) { ForEach(list) { p in ProjectCard(project: p, now: t.date, model: model, state: state).id(p.id) } }
+            LazyVGrid(columns: columns, spacing: 22) {
+                // What can't be opened comes first: it was somebody's work.
+                if state.search.isEmpty { ForEach(state.broken) { p in BrokenCard(project: p, now: t.date, state: state) } }
+                ForEach(list) { p in ProjectCard(project: p, now: t.date, model: model, state: state).id(p.id) }
+            }
         }
             .padding(.horizontal, 36)
             // A click beside the cards lets go of the picked one.
@@ -77,7 +85,7 @@ private struct FirstTime: View {
     let state: StartState
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: "film.stack").font(.system(size: 26, weight: .light)).foregroundStyle(Theme.text3.ui).padding(.bottom, 4)
+            Image(systemName: "film.stack").accessibilityHidden(true).font(.system(size: 26, weight: .light)).foregroundStyle(Theme.text3.ui).padding(.bottom, 4)
             Text("Your projects will be here").font(Theme.font(14, 620).ui).foregroundStyle(Theme.text2.ui)
             Text("Pick a format above, or drop videos, pictures and music anywhere in this window.\nEverything is saved by itself, on this Mac.")
                 .font(Theme.font(12, 450).ui).foregroundStyle(Theme.text3.ui).multilineTextAlignment(.center).lineSpacing(3)
@@ -96,8 +104,6 @@ private struct ProjectCard: View {
     let state: StartState
     @State private var over = false
     @State private var tapped = Date.distantPast
-    @State private var name = ""
-    @FocusState private var typing: Bool
 
     var body: some View {
         let picked = state.picked == project.id, renaming = state.renaming == project.id
@@ -110,30 +116,31 @@ private struct ProjectCard: View {
                 if renaming { field } else { Text(project.name).font(Theme.font(12.5, 590).ui).foregroundStyle((picked ? Theme.accentBright : Theme.text).ui).truncationMode(.middle) }
                 Spacer(minLength: 0)
                 if let who = state.posters.agents[project.id] { AgentNode(pitch: 3.4).help("\(who) worked on it last") }
+                if over || picked, !renaming { MenuButton("ellipsis", "Rename, Duplicate and More") { choices } }
             }
             .frame(height: 20).padding(.top, 8)
             Text(verbatim: "\(Ago.text(project.modified, now: now))  ·  \(project.width) × \(project.height)").font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui)
         }
         .lineLimit(1)
         .contentShape(Rectangle())
+        .help("Double-click to open")
         .onHover { over = $0 }
         .onTapGesture {
             // Two taps in a row open it; the first one shows at once.
             if Date().timeIntervalSince(tapped) < NSEvent.doubleClickInterval, picked { state.open(project.id) } else { state.pick(project.id); tapped = Date() }
         }
-        .contextMenu {
-            Button("Open") { state.open(project.id) }
-            Divider()
-            Button("Rename") { state.picked = project.id; state.renaming = project.id }
-            Button("Duplicate") { state.duplicate(project.id) }
-            Button("Show in Finder") { state.reveal(project.id) }
-            Divider()
-            Button("Move to Trash…") { state.askToTrash(project.id) }
-        }
+        .contextMenu { ForEach(Array(choices.enumerated()), id: \.offset) { _, c in if c.line { Divider() } else { Button(c.title) { c.run?() } } } }
         .onAppear { state.posters.want(project, model.store) }
         .onChange(of: project.modified) { state.posters.want(project, model.store) }
         .accessibilityElement(children: renaming ? .contain : .ignore).accessibilityLabel(renaming ? "" : spoken).accessibilityAddTraits(renaming ? [] : (picked ? [.isButton, .isSelected] : .isButton))
         .accessibilityAction { state.open(project.id) }
+    }
+
+    /// What can be done with it: on a right-click and behind the three dots.
+    private var choices: [Menus.Item] {
+        [.act("Open") { state.open(project.id) }, .line,
+         .act("Rename") { state.picked = project.id; state.renaming = project.id }, .act("Duplicate") { state.duplicate(project.id) }, .act("Show in Finder") { state.reveal(project.id) }, .line,
+         .act("Move to Trash…") { state.askToTrash(project.id) }]
     }
 
     private var spoken: String {
@@ -142,12 +149,44 @@ private struct ProjectCard: View {
     }
 
     private var field: some View {
-        TextField("", text: $name).textFieldStyle(.plain).font(Theme.font(12.5, 590).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($typing)
+        NameLine(project.name, Theme.font(12.5, 590)) { new in if let new { state.rename(project.id, new) } else { state.renaming = nil } }
             .padding(.horizontal, 5).frame(height: 20).well(true, radius: 5).padding(.leading, -5)
-            .onAppear { name = project.name; DispatchQueue.main.async { typing = true } }
-            .onSubmit { state.rename(project.id, name) }
-            .onExitCommand { state.renaming = nil }
-            .onChange(of: typing) { if !typing, state.renaming == project.id { state.rename(project.id, name) } }
+    }
+}
+
+/// A project that can't be opened. A click says why, and what can be done.
+private struct BrokenCard: View {
+    let project: ProjectProblem
+    let now: Date
+    let state: StartState
+    @State private var over = false
+
+    var body: some View {
+        Button { state.explain(project) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Theme.well.ui.aspectRatio(16 / 9, contentMode: .fit)
+                    .overlay {
+                        VStack(spacing: 7) {
+                            Image(systemName: project.isNewer ? "arrow.up.circle" : "exclamationmark.triangle").font(.system(size: 22, weight: .light)).foregroundStyle(Theme.warn.ui)
+                            Text("What Happened?").font(Theme.font(11, 560).ui).foregroundStyle((over ? Theme.text : Theme.text2).ui)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder((over ? Theme.warn : Theme.edgeSoft).ui, lineWidth: 1))
+                Text(project.name).font(Theme.font(12.5, 590).ui).foregroundStyle(Theme.text.ui).truncationMode(.middle).frame(height: 20).padding(.top, 8)
+                Text(verbatim: "\(project.isNewer ? "Needs a newer chimeraVFX" : "Can’t be opened")  ·  \(Ago.text(project.modified, now: now))").font(Theme.font(11, 450).ui).foregroundStyle(Theme.warn.ui)
+            }
+            .lineLimit(1).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { over = $0 }
+        .contextMenu {
+            Button("What Happened?") { state.explain(project) }
+            Button("Show in Finder") { state.reveal(project.id) }
+            Divider()
+            Button("Move to Trash…") { state.askToTrash(project.id) }
+        }
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(project.name), \(project.isNewer ? "needs a newer chimeraVFX" : "can't be opened")").accessibilityAddTraits(.isButton)
+        .accessibilityAction { state.explain(project) }
     }
 }
 

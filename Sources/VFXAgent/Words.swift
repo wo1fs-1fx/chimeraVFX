@@ -29,8 +29,13 @@ enum Words {
         liquidChrome: chrome, metallic, metal, liquid metal
         tealOrange: teal and orange, orange teal, orange and teal, blockbuster
         invert: negative, inverted
+        autoEnhance: enhance, auto color, auto colour, auto levels, auto contrast, auto tone, auto correct
+        colorMatch: match color, match colour, match colors, shot match
+        dehaze: defog, remove haze, haze removal
+        deflicker: remove flicker, flicker removal, anti flicker
         gaussianBlur: blur, blurry, blurred, gaussian, defocus, box blur, fast box blur, fast blur, soft blur
-        directionalBlur: motion blur, linear blur
+        directionalBlur: linear blur
+        realMotionBlur: motion blur, shutter
         zoomBlur: radial blur
         spinBlur: rotation blur, circular blur
         lensBlur: bokeh, bokeh blur, camera blur
@@ -40,6 +45,7 @@ enum Words {
         reduceNoise: denoise, denoiser, noise reduction, remove noise, noise removal, remove grain
         sharpen: sharp, sharpness, unsharp mask
         neonEdges: neon, neon glow, glowing edges
+        portraitLight: relight, relighting, face light, studio light
         lightRays: god rays, rays, volumetric light, sunbeams, sun rays
         lensFlare: flare, lens flares, sun flare
         lightLeak: leak, leaks, light leaks
@@ -57,7 +63,8 @@ enum Words {
         motionTile: tile, tiles
         cartoon: anime, toon, cel shading
         comicBook: comic, comics, pop art
-        pixelate: pixel, pixels, pixelated, mosaic, 8 bit, 8-bit, pixel art, censor, pixelize, pixelise, pixelation
+        pixelate: pixel, pixels, pixelated, mosaic, 8 bit, pixel art, pixelize, pixelise, pixelation
+        censor: blur face, hide face, pixelate face, blur faces, anonymize
         findEdges: edges, edge detection
         textArt: ascii, ascii art
         oilPaint: oil, oil painting, painting, painted, paint
@@ -87,6 +94,8 @@ enum Words {
         backgroundBlur: blur background, blurred background, portrait mode, portrait, depth of field
         motionEcho: echo
         trails: trail, motion trails, light trails, ghosting
+        velocity: speed ramp, time remap, time remapping, velocity edit
+        motionExtraction: motion detection, extract motion
         stopMotion: claymation, low frame rate, low fps, posterize time
         dropShadow: shadow, shadows
         outline: stroke, contour
@@ -328,11 +337,17 @@ enum Words {
         }
         guard let way, !head.isEmpty else { return nil }
         // (A soft wipe is "smooth left" for some.)
-        let found = [head, "\(head) wipe"].compactMap { known($0, kinds) ?? (cuts ? EffectRegistry.shared.find($0, kinds: kinds) : nil) }
+        let found = [head, "\(head) wipe", head == "motion blur" ? "linear blur" : ""].compactMap { known($0, kinds) ?? (cuts ? EffectRegistry.shared.find($0, kinds: kinds) : nil) }
         if let d = found.first(where: { !way.values($0).isEmpty }) { return d }
         guard let d = found.first, cuts || way.side != nil || way.level != nil else { return nil }
         if way.side != nil || way.level != nil { note?("“\(d.name)” has no direction, so that part of “\(name)” was ignored.") }
         return d
+    }
+
+    /// Motion blur follows what moves in the picture. Who gives an angle or a length means the one that goes in a direction.
+    static func fitting(_ name: String, _ settings: [String: JSON]) -> String {
+        let way: Set<String> = ["angle", "direction", "length", "distance"]
+        return Easing.key(name) == "motionblur" && settings.keys.contains { way.contains(Easing.key($0)) } ? "linear blur" : name
     }
 
     /// What a name says about the settings of the entry it leads to: "slide from left", "iris out", "fade to white", "star iris", or one of its presets.
@@ -350,27 +365,45 @@ enum Words {
         return out
     }
 
-    /// Where something is found that was looked for in the wrong place: " “Rise” is a motion: use apply_motion." With the clip it was meant for,
-    /// the whole command for a picture that goes on top of it.
-    static func elsewhere(_ name: String, except command: String, over k: Clip? = nil) -> String {
-        let key = Easing.key(name)
-        func same(_ id: String, _ n: String) -> Bool { !key.isEmpty && (Easing.key(id) == key || Easing.key(n) == key) }
-        typealias Found = (name: String, what: String, command: String)
+    /// Something of the library that another command puts in place.
+    struct Place {
+        let name: String, what: String, command: String
+        /// What to ask that command for: as it was written when there is a direction, a color or a preset in it.
+        let said: String
+        /// It is really called that, and not only by some.
+        var exact = true
+        /// The argument of the command that names it.
+        var arg: String { command.drop { $0 != "_" }.dropFirst().description }
+        /// “Rise” is a motion: use apply_motion.
+        var hint: String { "“\(name)” is \(what): use \(command)." }
+    }
+
+    /// Where something is that was looked for in the wrong place: “Rise” is a motion, for apply_motion. What is really called that goes first, then
+    /// what people call that: one word can mean something on several lists.
+    static func place(_ name: String, except command: String) -> Place? {
+        let key = Easing.key(name), r = PresetRegistry.shared
+        guard !key.isEmpty else { return nil }
+        func same(_ id: String, _ n: String) -> Bool { Easing.key(id) == key || Easing.key(n) == key }
         let how: [EffectDef.Kind: (what: String, command: String)] = [.filter: ("an effect", "add_effect"), .audio: ("a sound effect", "add_effect"), .generator: ("a generator, which makes a picture of its own", "add_generator"), .transition: ("a transition for a cut", "add_transition")]
         // (A cut comes last: on a clip a flash is rather a movement.)
-        let cuts: Set<EffectDef.Kind> = [.transition], others = Set(how.filter { $0.value.command != command }.keys), r = PresetRegistry.shared
-        func found(_ d: EffectDef?) -> Found? { d.flatMap { d in how[d.kind].map { (d.name, $0.what, $0.command) } } }
-        func entry(_ kinds: Set<EffectDef.Kind>) -> Found? { found(EffectRegistry.shared.all.first { kinds.contains($0.kind) && same($0.id, $0.name) }) }
-        func other(_ name: String?, _ what: String, _ c: String) -> Found? { c == command ? nil : name.map { ($0, what, c) } }
-        let named = entry(others.subtracting(cuts)) ?? other(r.motions.first { same($0.id, $0.name) }?.name, "a motion", "apply_motion") ?? other(r.titles.first { same($0.id, $0.name) }?.name, "a title", "add_title")
-            ?? other(r.stacks.first { same($0.id, $0.name) }?.name, "a stack of effects", "apply_stack") ?? other(look(name)?.name, "a look", "apply_look") ?? entry(others.intersection(cuts))
-        // By what people call it, only then: one word can mean something on several lists.
+        let cuts: Set<EffectDef.Kind> = [.transition], others = Set(how.filter { $0.value.command != command }.keys)
+        func found(_ d: EffectDef?) -> Place? { d.flatMap { d in how[d.kind].map { Place(name: d.name, what: $0.what, command: $0.command, said: more(name, d).isEmpty ? d.name : name) } } }
+        func entry(_ kinds: Set<EffectDef.Kind>) -> Place? { found(EffectRegistry.shared.all.first { kinds.contains($0.kind) && same($0.id, $0.name) }) }
+        func other(_ n: String?, _ what: String, _ c: String) -> Place? { c == command ? nil : n.map { Place(name: $0, what: what, command: c, said: $0) } }
+        if let p = entry(others.subtracting(cuts)) ?? other(r.motions.first(where: { same($0.id, $0.name) })?.name, "a motion", "apply_motion") ?? other(r.titles.first(where: { same($0.id, $0.name) })?.name, "a title", "add_title") { return p }
+        if let p = other(r.stacks.first(where: { same($0.id, $0.name) })?.name, "a stack of effects", "apply_stack") ?? other(look(name)?.name, "a look", "apply_look") ?? entry(others.intersection(cuts)) { return p }
         let head = parts(name).rest.joined(separator: " ")
-        let meant = named ?? found(effect(name, others.subtracting(cuts))) ?? other(motion(name) ?? travel(name), "a motion", "apply_motion") ?? other(titlesByWord[key], "a title", "add_title") ?? found(effect(name, others) ?? known(head, others))
-        guard let f = meant else { return "" }
-        if command == "apply_motion", f.command == "add_transition" { return " “\(f.name)” is a transition: add_transition puts it on a cut or, with “side”: “start” or “end”, on one end of a clip." }
-        guard f.command == "add_generator", let k else { return " “\(f.name)” is \(f.what): use \(f.command)." }
-        return " “\(f.name)” is \(f.what). Over \(k.id) it goes with add_generator: {\"generator\": \"\(known(f.name, [.generator])?.id ?? f.name)\", \"at\": \(k.start.short), \"duration\": \(k.duration.short)}."
+        var meant = found(effect(name, others.subtracting(cuts))) ?? other(motion(name) ?? travel(name), "a motion", "apply_motion") ?? other(titlesByWord[key], "a title", "add_title") ?? found(effect(name, others) ?? known(head, others))
+        meant?.exact = false
+        return meant
+    }
+
+    /// The same as a sentence, or nothing: " “Rise” is a motion: use apply_motion." With the clip it was meant for, the whole command for a picture
+    /// that goes on top of it.
+    static func elsewhere(_ name: String, except command: String, over k: Clip? = nil) -> String {
+        guard let p = place(name, except: command) else { return "" }
+        guard p.command == "add_generator", let k else { return " " + p.hint }
+        return " “\(p.name)” is \(p.what). Over \(k.id): \(Show.call("add_generator", ["generator": .string(known(p.name, [.generator])?.id ?? p.name), "at": .number(k.start), "duration": .number(k.duration)]))."
     }
 
     /// The entry that is usually meant by a word.
@@ -389,11 +422,12 @@ enum Words {
         return (s, p.count > 1 ? p[1] : nil)
     }
 
-    /// The word as it is, and without what goes without saying: "VHS effect", "whip transition", "dust and scratches".
+    /// The word as it is, and without what goes without saying ("VHS effect", "whip transition", "dust and scratches") or a small ending ("glitchy", "sparkles").
     private static func forms(_ s: String) -> [String] {
         let k = Easing.key(s), bare = Op.words(s).filter { !["and", "a", "the", "add", "some"].contains($0) }.joined()
         let ends = ["effect", "effects", "filter", "transition", "generator"].filter { k.hasSuffix($0) && k.count > $0.count }.map { String(k.dropLast($0.count)) }
-        return [k] + ends + (bare == k || bare.isEmpty ? [] : [bare])
+        let all = [k] + ends + (bare == k || bare.isEmpty ? [] : [bare])
+        return all + all.filter { $0.count > 4 && ($0.hasSuffix("y") || $0.hasSuffix("s")) }.map { String($0.dropLast()) }
     }
 
     private static let looksByWord = read(looks)

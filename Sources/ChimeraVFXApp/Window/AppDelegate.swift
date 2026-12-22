@@ -36,8 +36,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.agents.start(model)
         window.show()
         NSApp.activate(ignoringOtherApps: true)
-        let last = Saved.text("lastProject", "")
-        if !last.isEmpty, let p = try? model.store.load(last) { model.open(p) }
+        let last = Saved.text("lastProject", ""), store = model.store
+        if !last.isEmpty, store.exists(last) {
+            do { model.open(try store.load(last)) } catch { if let p = store.problems().first(where: { $0.id == last }) { model.start.explain(p) } }
+        }
+        DispatchQueue.global(qos: .background).async { store.emptyTrash() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
@@ -50,17 +53,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         model.player.pause()
         let saved = model.saveNow()
+        model.start.settle()
         if saved, leaves || model.exports.running.isEmpty {
             model.agents.stop()
+            model.finish()
             return .terminateNow
         }
         window?.window.makeKeyAndOrderFront(nil)
-        if !saved { model.askAboutSaving { NSApp.terminate(nil) } } else if let x = model.exports.running.first {
+        if !saved { model.askAboutSaving { NSApp.terminate(nil) } } else {
+            let all = model.exports.running + model.exports.waiting, one = all.count == 1
             model.panels.showExport = false
-            model.panels.question = Question(title: "Quit while “\(x.name)” is being exported?", text: "The export stops, and the unfinished file is deleted.", button: "Quit Anyway", danger: true) { [weak self] in self?.leave() }
+            model.panels.question = Question(title: "Quit while \(one ? "“\(all[0].name)” is" : "\(all.count) files are") being exported?", text: one ? "The export stops, and the unfinished file is deleted." : "The exports stop, and what is unfinished is deleted.",
+                                             button: "Quit", cancel: "Keep Exporting", danger: true) { [weak self] in self?.leave() }
         }
         return .terminateCancel
     }
+
+    func applicationWillTerminate(_ n: Notification) { Exporter.clearAway() }
 
     /// Gives the export a moment to tidy up behind itself.
     private func leave(_ tries: Int = 20) {

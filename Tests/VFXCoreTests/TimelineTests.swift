@@ -234,6 +234,45 @@ import Testing
         #expect(w.contains { $0.from == "c3" && $0.to == nil && $0.end == 12 })
     }
 
+    /// Two whole files side by side: a transition between them shows more of both than there is. Their pictures slow down for it. They
+    /// never stop where there is a way left, jump or go back, and are where they always were before and after it.
+    @Test func transitionsWithoutFootageBeyondTheCut() {
+        let f = 1.0 / 30
+        for align in Transition.Align.allCases { for reversed in [false, true] { for nested in [false, true] {
+            var p = project()
+            p.comps[0].fps = 30
+            p.media[0].duration = 4
+            var inner = Comp(id: "in", name: "In")
+            inner.clips = [Clip(id: "s", kind: .solid, name: "", lane: 0, start: 0, duration: 4)]
+            p.comps.append(inner)
+            for i in 0..<3 { p.comps[0].clips[i].sourceIn = 0; p.comps[0].clips[i].reversed = reversed; if nested { p.comps[0].clips[i].kind = .comp; p.comps[0].clips[i].comp = "in" } }
+            let was = Evaluator(project: p, comp: p.comps[0])
+            p.comps[0].clips[1].transitionIn = Transition(type: "dissolve", duration: 1, align: align)
+            let c = p.comps[0], e = Evaluator(project: p, comp: c), w = Timeline.transitions(c)[0]
+            for k in c.clips.prefix(2) {
+                let times = (80..<160).map { Double($0) * f }.filter { k.contains($0) || w.contains($0) }
+                let shown = times.map { e.pictureTime(k, at: $0 - k.start) }, steps = zip(shown, shown.dropFirst()).map { reversed ? $0 - $1 : $1 - $0 }
+                #expect(steps.allSatisfy { $0 > -1e-9 && $0 < f + 1e-9 } && shown.allSatisfy { $0 > -1e-9 && $0 < 4 - f + 1e-9 }, "\(align) \(reversed) \(k.id): \(steps)")
+                if align == .center { #expect(zip(times, steps).allSatisfy { !w.contains($0) || $0 > w.end - f * 1.5 || $1 > 0 }, "\(k.id) stops: \(steps)") }
+                for (t, s) in zip(times, shown) where !w.contains(t) { #expect(s == was.pictureTime(k, at: t - k.start), "\(k.id) at \(t)") }
+            }
+        } } }
+        // With footage to spare they go on as they are.
+        var p = project()
+        p.comps[0].clips[1].transitionIn = Transition(type: "dissolve", duration: 1)
+        let e = Evaluator(project: p, comp: p.comps[0])
+        #expect(e.spread(p.comps[0].clips[0], at: 3.8) == nil && e.spread(p.comps[0].clips[1], at: -0.3) == nil && e.pictureTime(p.comps[0].clips[1], at: -0.3) == 4.7)
+    }
+
+    /// What passes in half a frame, whatever the curve; nothing where it stands still or jumps.
+    @Test func shutters() {
+        func window(_ ease: String) -> TransitionWindow { TransitionWindow(from: "a", to: "b", start: 2, end: 3, transition: Transition(type: "x", duration: 1, ease: ease), owner: "b", atStart: true) }
+        let f = 1.0 / 30
+        #expect(abs(window("linear").shutter(at: 2.5, frame: f) - f / 2) < 1e-6 && abs(window("easyEase").shutter(at: 2.5, frame: f) - f * 0.75) < 1e-4)
+        #expect(window("smooth").shutter(at: 2.5, frame: f) > f && window("snappy").shutter(at: 2, frame: f) == 0 && window("easyEase").shutter(at: 3, frame: f) == 0)
+        #expect(stride(from: 2.0, to: 3, by: f).allSatisfy { window("steps").shutter(at: $0, frame: f) == 0 })
+    }
+
     @Test func snapping() {
         var p = project()
         p.comps[0].markers = [Marker(id: "k1", t: 6.03, kind: .beat)]

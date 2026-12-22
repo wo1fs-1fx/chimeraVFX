@@ -111,7 +111,36 @@ public final class Evaluator: @unchecked Sendable {
 
     /// The moment of the source whose picture shows for the frame that begins `t` seconds into a clip.
     public func pictureTime(_ clip: Clip, at t: Double) -> Double {
-        clip.props["timeRemap"] == nil ? clip.pictureTime(at: t, frame: comp.frame) : Clip.picture(at: t, comp.frame) { sourceTime(clip, at: $0) }
+        let t = spread(clip, at: t) ?? t
+        return clip.props["timeRemap"] == nil ? clip.pictureTime(at: t, frame: comp.frame) : Clip.picture(at: t, comp.frame) { sourceTime(clip, at: $0) }
+    }
+
+    /// A transition can show a clip for longer than its file goes on beyond the cut. Its picture then doesn't stop there: from the start of
+    /// the transition on it slows down towards its last frame, or it gathers speed from its first one. This is the time in the clip that
+    /// it has got to; nil when there is no need for it.
+    public func spread(_ clip: Clip, at t: Double) -> Double? {
+        guard clip.kind.hasSourceTime else { return nil }
+        let has = Timeline.handles(clip, in: project), now = clip.start + t
+        guard has.before.isFinite || has.after.isFinite else { return nil }
+        for w in running(at: now) {
+            let long = w.end - w.start, x = ((now - w.start) / long).clamped(0, 1)
+            if w.from == clip.id, w.end - clip.end > has.after + comp.frame / 2 {
+                let first = w.start - clip.start, way = clip.end + has.after - comp.frame - w.start
+                return way > 1e-6 ? first + way * (1 - pow(1 - x, long / way)) : first + way
+            }
+            if w.to == clip.id, clip.start - w.start > has.before + comp.frame / 2 {
+                let last = w.end - clip.start, way = last + has.before
+                return way > 1e-6 ? last - way * (1 - pow(x, long / way)) : last - way
+            }
+        }
+        return nil
+    }
+
+    /// The transitions at work at a time, kept for the other clips of the same frame.
+    private var latest: (time: Double, list: [TransitionWindow]) = (.nan, [])
+    private func running(at time: Double) -> [TransitionWindow] {
+        if !(abs(latest.time - time) < 1e-9) { latest = (time, Timeline.transitions(comp, near: time).filter { $0.contains(time) }) }
+        return latest.list
     }
 
     /// A clip as it looks at a moment, for a still of it: every setting keeps what it is then, and the picture stands still too.
@@ -257,7 +286,8 @@ public final class Expressions: @unchecked Sendable {
                 return v.isFinite ? v : 0
             }
             let beat: @convention(block) (Double) -> Double = { [unowned self] t in evaluator?.sinceBeat(begin + t) ?? 1e9 }
-            let tools: [Any] = [at, speed, key, find, other, about, loud, beat]
+            let wrong: @convention(block) (String) -> Void = { [unowned self] m in error = m }
+            let tools: [Any] = [at, speed, key, find, other, about, loud, beat, wrong]
             run = ctx.evaluateScript(Expressions.prelude).call(withArguments: tools.map { JSValue(object: $0, in: ctx) as Any })
             arm()
         }
@@ -403,7 +433,7 @@ public final class Expressions: @unchecked Sendable {
     /// Everything an expression can use. What it runs in is one function with all words as its own names: whatever it does to them ends with
     /// it. Names out here begin with __, so that none is changed by accident.
     static let prelude = """
-    (function (__at, __speed, __keyframe, __find, __other, __about, __loud, __beat) {
+    (function (__at, __speed, __keyframe, __find, __other, __about, __loud, __beat, __wrong) {
       for (var __i of Object.getOwnPropertyNames(globalThis)) { try { Object.defineProperty(globalThis, __i, { writable: false, configurable: false }); } catch (e) {} }
       Object.defineProperty(Array.prototype, Symbol.toPrimitive, { value: function (hint) {
         if (hint === 'string') return this.join(',');
@@ -508,8 +538,11 @@ public final class Expressions: @unchecked Sendable {
         if (__left) __sweep();
         __left = assigns;
         __s = { time: time, value: value, keys: numKeys, first: first, last: last, seed: seed, fps: fps, count: 0, timeless: false, see: null };
-        return __run(code, time, value, numKeys, index, inPoint, outPoint, __math, __comp, __self, __self, __property, add, sub, mul, div, length, clamp, mix, linear, ease, easeIn, easeOut,
-                     degreesToRadians, radiansToDegrees, timeToFrames, framesToTime, noise, seedRandom, random, wiggle, valueAtTime, velocityAtTime, key, loopOut, loopIn, audio, sinceBeat, beat);
+        // (An error that leaves the script makes JavaScriptCore look up the names of all functions on the way: that takes longer than drawing a frame.)
+        try {
+          return __run(code, time, value, numKeys, index, inPoint, outPoint, __math, __comp, __self, __self, __property, add, sub, mul, div, length, clamp, mix, linear, ease, easeIn, easeOut,
+                       degreesToRadians, radiansToDegrees, timeToFrames, framesToTime, noise, seedRandom, random, wiggle, valueAtTime, velocityAtTime, key, loopOut, loopIn, audio, sinceBeat, beat);
+        } catch (e) { __wrong(String(e)); }
       };
     })
     """

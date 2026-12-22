@@ -139,7 +139,7 @@ batch runs commands as one step: all of them, or none when one fails. "as" gives
 - One idea, up to six words. Nobody reads two texts at once.
 - Time to read: one second plus 0.3 seconds for each word. It arrives in half a second and leaves faster than it came.
 - Big: a headline is about 10 percent of the frame's height, small lines not under 4 percent.
-- Readable: over a calm part of the picture, or with "boxColor": "#000000B0" or a shadow (effect dropShadow).
+- Readable: over a calm part of the picture, or with "boxColor": "#000000B0" or "shadow": 60.
 - Room at the edges. In vertical videos keep the lowest quarter and the right edge free: the apps put their buttons there.
 - Never on top of each other. A text or title without a "position" goes below what can be read there at that time, or above it.
 - One font, two weights. add_title has finished designs (list_titles) that beat most of what can be built by hand.
@@ -302,10 +302,11 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `read_project` | `comp?`, `detail?`, `from?`, `to?` | The timeline as text: lanes from top to bottom with their clips, effects, animation, markers, media and problems |
 | `update_project` | `name?`, `format?`, `width?`, `height?`, `fps?`, `background?`, `range?`, `notes?`, `magnetic?`, `shutter?` | Changes the name, frame size, frame rate, background, export range or notes of a project |
 | `duplicate_project` | `name?` | Copies a project, to try something without touching the original |
-| `delete_project` |  | Moves a project to the trash folder of chimeraVFX. Media files stay where they are |
+| `delete_project` |  | Moves a project to the Trash. Media files stay where they are |
 | `save` |  | Not needed: every change is saved at once and can be undone |
 | `undo` | `steps?` | Takes back the last change (or several) |
 | `redo` | `steps?` | Brings back what was undone |
+| `versions` | `restore?` | How the project was earlier, further back than undo reaches, and going back there |
 | `show` | `time?`, `clip?`, `comp?` | Brings a project, a moment or clips to the screen in the app, for the person watching |
 | `batch` | `ops`, `project?`, `atomic?`, `label?` | Runs several commands as one undo step. A later step can use what an earlier one made: "$1.clip", or "$name.clip" for a step with "as": "name" |
 
@@ -344,7 +345,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `set_lane` | `lane`, `name?`, `hidden?`, `muted?`, `locked?`, `comp?` | Names, hides, mutes or locks a whole lane |
 | `group` | `clip`, `name?`, `comp?` | Puts clips into one clip (a nested composition), to move, animate or grade them together |
 | `ungroup` | `clip`, `comp?` | Takes a group apart again |
-| `detach_audio` | `clip`, `comp?` | Puts the sound of videos on a lane of its own, to cut or move it apart from the picture |
+| `detach_audio` | `clip`, `comp?` | Puts the sound of videos on a lane of its own. Named by itself it is cut or moved alone; edits of the picture take it along |
 | `freeze_frame` | `clip`, `at`, `duration?`, `comp?` | Holds one frame of a video for a while; the rest plays on after it |
 | `reverse` | `clip`, `on?`, `comp?` | Plays clips backwards, or forwards again |
 | `speed_ramp` | `clip`, `style?`, `points?`, `smooth?`, `comp?` | Changes the speed of a video while it plays: fast, then slow motion, then fast again |
@@ -397,6 +398,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `remove_markers` | `markers`, `comp?` | Takes markers off the timeline |
 | `add_captions` | `captions?`, `style?`, `words?`, `clip?`, `language?`, `offset?`, `replace?`, `comp?` | Puts subtitles on the video, from an SRT or VTT file, its text, a list, or from what is said in it. Text properties like size, color or position can be given |
 | `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?`, `comp?` | Cuts the pauses out of speech (jump cuts), on all lanes. Music under it stays whole |
+| `match_loudness` | `clip?`, `loudness?`, `comp?` | Makes clips equally loud, as loud as videos on the web play: it listens to each and sets its volume. Do this before mixing a voice with music |
 | `cut_to_beat` | `media?`, `music?`, `duration?`, `every?`, `music_start?`, `transition?`, `motion?`, `look?`, `keep_sound?`, `replace?` | Makes a whole montage in one go: cuts photos and videos to the beat of a song, short where it is loud, long where it is calm, with their best moments and gentle movement |
 | `fit_media` | `clip?`, `style?`, `blur?`, `comp?` | Fills the bars around clips with another shape than the frame: with a blurred copy behind them, or by cropping |
 

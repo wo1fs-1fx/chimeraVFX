@@ -84,7 +84,13 @@ public final class CommandEngine: @unchecked Sendable {
     static func understand(_ j: JSON) throws -> (op: Op, args: [String: JSON], note: String?) {
         let u = Call.unpacked(j)
         if case .array(let list) = u { return (Op.batch, ["ops": .array(list)], nil) }
-        if case .string(let line) = u { return try understand(.object(try Line.command(Line.split(line)))) }
+        if case .string(let line) = u {
+            // set {"clip": "c5", "fit": "fill"}: as commands are written in answers.
+            if let i = line.firstIndex(of: "{"), case let name = line[..<i].trimmingCharacters(in: .whitespaces), !name.isEmpty, !name.contains(" "), let args = Call.unpacked(.string(String(line[i...]))).object {
+                return try understand(.object(args.merging(["op": .string(name)]) { a, _ in a }))
+            }
+            return try understand(.object(try Line.command(Line.split(line))))
+        }
         guard var o = u.object else { throw CommandError("A command is a JSON object like \(Op.find("add_text")?.exampleJSON ?? "{\"op\": …}").") }
         // {"command": {"op": …}}: a command in a box.
         for k in ["function", "command", "op", "tool", "call"] { if let inner = o[k].map({ Call.unpacked($0) })?.object { o[k] = nil; return try understand(.object(inner.merging(o) { a, _ in a })) } }
@@ -123,7 +129,7 @@ public final class CommandEngine: @unchecked Sendable {
         return "There is no command “\(name)”.\(effect)\(tips.isEmpty || k.isEmpty ? " \"help\" lists them all." : " Did you mean \(Read.list(Array(tips), "or"))?")"
     }
 
-    func perform(_ op: Op, _ args: [String: JSON], who: String, draft: Draft?, progress: @escaping Progress) -> CommandResult {
+    func perform(_ op: Op, _ args: [String: JSON], who: String, draft: Draft?, progress: @escaping Progress, again: Bool = true) -> CommandResult {
         var call: Call?
         do {
             let c = try Call(op, args, engine: self, who: who, draft: draft, progress: progress)
@@ -133,6 +139,10 @@ public final class CommandEngine: @unchecked Sendable {
             if draft == nil, let id = c.found { for m in host.remarks(id).prefix(5) { c.warn("In the project file: \(m).") } }
             r.warnings = Read.joined(c.warnings + r.warnings.filter { !c.warnings.contains($0) })
             r.project = r.project ?? c.found
+            return r
+        } catch let d as Detour where again {
+            var r = perform(d.op, d.args, who: who, draft: draft, progress: progress, again: false)
+            r.warnings.insert(d.note, at: 0)
             return r
         } catch {
             return CommandResult(ok: false, Show.error(error), project: call?.found, warnings: Read.joined(call?.warnings ?? []))
@@ -146,8 +156,11 @@ public final class CommandEngine: @unchecked Sendable {
         let open = host.open?.project
         guard let r = ref, !r.isEmpty else {
             if op.use == .reads, let id = try draft?.new.last?.id ?? open ?? host.projects().first?.id { return id }
-            if op.use == .reads { throw CommandError("There are no projects yet. Make one: {\"op\": \"create_project\", \"name\": \"My video\"}.") }
-            throw CommandError("\(op.name) needs “project”: which one to change. \(try listing())")
+            if op.use == .reads { throw CommandError("There are no projects yet. Make one: \(Show.call("create_project", ["name": "My video"])).") }
+            // There can be no doubt when there is only one.
+            let all = try host.projects()
+            if all.count == 1, draft?.new.isEmpty ?? true { return all[0].id }
+            throw CommandError("\(op.name) needs “project”: which one to change\(all.first.map { ", like \"project\": \"\($0.id)\"" } ?? ""). \(try listing())")
         }
         if draft?.has(r) == true { return r }
         let k = Easing.key(r)

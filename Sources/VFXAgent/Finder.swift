@@ -113,7 +113,7 @@ final class Finder {
         if free.count == list.count { return list }
         let shut = list.filter { c in !free.contains { $0.id == c.id } }
         let what = shut.allSatisfy(\.locked) ? "locked" : "on a locked lane"
-        if free.isEmpty { throw CommandError("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what), to keep \(shut.count == 1 ? "it" : "them") from being changed. Unlock with set (\"set\": {\"locked\": false}) or set_lane, if that is wanted.") }
+        if free.isEmpty { throw CommandError("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what), to keep \(shut.count == 1 ? "it" : "them") from being changed. Unlock with \(Show.call("set", ["clip": .string(shut[0].id), "set": ["locked": false]])) or set_lane, if that is wanted.") }
         call.warn("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what) and stayed as \(shut.count == 1 ? "it was" : "they were").")
         return free
     }
@@ -186,13 +186,18 @@ final class Finder {
         // "lane 1", "track -1", "lane:2"
         for w in ["lane", "track", "layer"] where k.hasPrefix(w) {
             let n = word.lowercased().drop { !$0.isNumber && $0 != "-" }
-            if let i = Int(n.trimmingCharacters(in: .whitespaces)) { return (Timeline.lane(i, of: comp), true) }
+            if let i = Int(n.trimmingCharacters(in: .whitespaces)) {
+                let m = Timeline.lane(i, of: comp)
+                if m.isEmpty, !clips.isEmpty { throw CommandError("There is nothing on \(Show.lane(i)). \(lanes())") }
+                return (m, true)
+            }
         }
         // One title is one thing, whatever it is made of. Captions aren't meant by the word.
         if ["title", "titles", "thetitle", "maintitle"].contains(k) {
             let all = clips.filter { $0.kind == .text && $0.notes != Structure.note }, made = all.filter { !Titles.parts($0.id, comp).isEmpty }, m = made.isEmpty ? all : made
             if !m.isEmpty { return (m, k == "titles" || Titles.each(m, comp).count == 1) }
         }
+        if ["generator", "generators"].contains(k), case let m = clips.filter({ $0.what == "generator" }), !m.isEmpty { return (m, k == "generators" || m.count == 1) }
         if let kind = Finder.kinds[k] { let m = clips.filter { $0.kind == kind }; if m.count == 1 { return (m, true) } else if !m.isEmpty { return (m, false) } }
         if k.hasSuffix("s"), let kind = Finder.kinds[String(k.dropLast())] { return (clips.filter { $0.kind == kind }, true) }
         if k == "music" || k == "sounds" { return (clips.filter { $0.kind == .audio }, true) }
@@ -249,6 +254,12 @@ final class Finder {
 
     func roster() -> String {
         comp.clips.isEmpty ? "The timeline is empty: add something with add_clip or add_text." : "Clips: \(Finder.some(comp.clips.sorted { $0.start < $1.start })). Lanes (\"lane 1\"), kinds (\"texts\") and \"all\" work too."
+    }
+
+    /// What lies where: "On the main lane: c1 “beach”, c2 “walk”; on lane 1: c5 “Hello”."
+    private func lanes() -> String {
+        let all = Set(comp.clips.map(\.lane)).sorted { ($0 == 0 ? 0 : 1, $0) < ($1 == 0 ? 0 : 1, $1) }
+        return "On " + all.prefix(6).map { "\(Show.lane($0)): \(Finder.some(Timeline.lane($0, of: comp), 8))" }.joined(separator: "; on ") + "."
     }
 
     /// "c1 “beach.mov”, c2 “walk.mov” and 9 more"
@@ -328,14 +339,16 @@ final class Finder {
         let marks = comp.markers.sorted { $0.t < $1.t }
         if s.range(of: #"^beat\s*#?\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil, let n = Int(k.dropFirst(4)) {
             let beats = marks.filter { $0.kind == .beat }
-            guard !beats.isEmpty else { throw CommandError("There are no beats on the timeline yet. Find them first: {\"op\": \"analyze_media\", \"media\": \"the song\", \"markers\": true}.") }
+            guard !beats.isEmpty else { throw CommandError("There are no beats on the timeline yet. Find them first: \(Show.call("analyze_media", ["media": .string(project.media.first { $0.kind == .audio }?.id ?? "the song"), "markers": true])).") }
             guard n >= 1, n <= beats.count else { throw CommandError("There is no beat \(n): the timeline has \(beats.count).") }
             return beats[n - 1].t
         }
         if let m = marks.first(where: { !$0.name.isEmpty && (Easing.key($0.name) == k || "marker" + Easing.key($0.name) == k) }) ?? marks.first(where: { $0.id == s }) { return m.t }
         let l = s.lowercased()
         for (w, part) in [("start of ", 0.0), ("beginning of ", 0), ("before ", 0), ("end of ", 1), ("after ", 1), ("middle of ", 0.5)] where l.hasPrefix(w) {
-            if let c = try? clip(.string(String(s.dropFirst(w.count)))) { return c.start + c.duration * part }
+            let name = String(s.dropFirst(w.count))
+            // (The end of the video isn't that of a clip; a clip that isn't there should be told.)
+            if let c = name.range(of: #"^c\d+$"#, options: .regularExpression) == nil ? try? clip(.string(name)) : try clip(.string(name)) { return c.start + c.duration * part }
         }
         for (w, part) in [(".start", 0.0), (".end", 1), (" start", 0), (" end", 1), ("'s end", 1), ("'s start", 0)] where l.hasSuffix(w) {
             if let c = try? clip(.string(String(s.dropLast(w.count)))) { return c.start + c.duration * part }

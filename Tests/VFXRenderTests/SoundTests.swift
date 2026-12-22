@@ -54,6 +54,7 @@ enum Studio {
 
     /// Uncompressed, one row for each channel.
     static func wav(_ name: String, _ channels: [[Float]], rate: Double = 48_000, layout: AudioChannelLayoutTag? = nil) throws -> URL {
+        // (Made once: every sound needs a name of its own.)
         let url = folder.appendingPathComponent(name + ".wav")
         if FileManager.default.fileExists(atPath: url.path) { return url }
         let shape = try #require(AVAudioChannelLayout(layoutTag: layout ?? (channels.count == 1 ? kAudioChannelLayoutTag_Mono : kAudioChannelLayoutTag_Stereo)))
@@ -339,6 +340,8 @@ enum Studio {
         store.clean(now: true)
         store.waitForCleaning()
         #expect(try FileManager.default.contentsOfDirectory(atPath: place.path).filter { $0.hasSuffix("pcm") }.count == 2)
+        // On a disk that is nearly full there is less room for them.
+        #expect(SoundStore.room(4 << 30, free: 8 << 30, used: 0) == 1 << 30 && SoundStore.room(4 << 30, free: 400 << 30, used: 1) == 4 << 30)
     }
 }
 
@@ -364,6 +367,16 @@ extension SoundTests {
         var gone = try project([clip("a", url, 0, 1)])
         gone.media[0].path = "/nowhere/gone.wav"
         #expect(S.peak(mix(gone, 0, 1).l[...]) == 0)
+    }
+
+    /// Exported again under the same name, as long as before.
+    @Test func filesThatWereChanged() throws {
+        let url = try S.wav("changed", [S.tone(440, 2, 0.3)]), other = try S.wav("changed to", [S.tone(440, 2, 0.1)])
+        let p = try project([clip("a", url, 0, 2)])
+        #expect(abs(S.peak(mix(p, 0.5, 0.6).l[...]) - 0.3) < 0.01)
+        _ = try FileManager.default.replaceItemAt(url, withItemAt: other)
+        mixer.forget()
+        #expect(abs(S.peak(mix(p, 0.5, 0.6).l[...]) - 0.1) < 0.01)
     }
 
     @Test func howItIsCutIntoBlocksDoesNotMatter() throws {
@@ -475,6 +488,24 @@ extension SoundTests {
             // Different sounds are as loud together as each of them alone.
             for t in stride(from: first + 0.1, to: last, by: 0.1) { let l = levels(t); #expect(abs((l.0 * l.0 + l.1 * l.1).squareRoot() - 0.3) < 0.015) }
         }
+    }
+
+    /// As loud in the middle as before, whatever the two have to spare: with nothing on either side it is a plain cut. A clip that was
+    /// only cut in two goes on as if nothing had happened.
+    @Test func transitionsKeepTheLoudness() throws {
+        let a = try S.wav("rustle", [S.noise(6)]), b = try S.wav("rustle2", [S.noise(6, seed: 7)]), dissolve = Transition(type: "dissolve", duration: 1)
+        func loudness(_ x: Clip, _ y: Clip) throws -> [Double] {
+            var y = y
+            y.transitionIn = dissolve
+            let m = mix(try project([x, y]), 0, 4).l
+            return stride(from: 1.4, to: 2.6, by: 0.1).map { t in let i = Int(t * 48_000); return S.dB(S.rms(m[i..<(i + 4800)]) / 0.1155) }
+        }
+        for (x, y) in [(1.0, 1.0), (4, 0), (4, 1), (1, 0), (3.8, 0.2)] {
+            let l = try loudness(clip("a", a, 0, 2, in: x), clip("b", b, 2, 2, in: y))
+            #expect(l.allSatisfy { abs($0) < 0.8 }, "\(x) \(y): \(l)")
+        }
+        let m = try loudness(clip("a", a, 0, 2, in: 1), clip("b", a, 2, 2, in: 3))
+        #expect(m.allSatisfy { abs($0) < 0.4 }, "\(m)")
     }
 
     /// At the very beginning or end, and next to a gap, a transition is a fade.
@@ -648,10 +679,10 @@ extension SoundTests {
     @Test func theSumDoesNotClip() throws {
         let url = try S.wav("tone", [S.tone(440, 6)]), x = S.tone(440, 6)
         func stack(_ n: Int) throws -> [Float] { mix(try project((0..<n).map { clip("c\($0)", url, 0, 2, lane: $0) }), 0, 2).l }
-        // Under -1 dB nothing is changed.
+        // Under -2 dB nothing is changed.
         #expect(S.apart(try stack(2)[200..<90_000], vDSP.multiply(2, x)[200..<90_000]) < 1e-6)
         let loud = try stack(10)
-        #expect(S.peak(loud[...]) <= 0.98 && S.level(loud[9600..<57_600], 440) > 0.9)
+        #expect(S.peak(loud[...]) <= 0.891 && S.level(loud[9600..<57_600], 440) > 0.86)
         // Turned down as a whole, not cut off.
         for k in [2.0, 3, 5] { #expect(S.level(loud[9600..<57_600], 440 * k) < 0.003) }
     }
@@ -855,7 +886,8 @@ extension SoundTests {
                 let p = try project([clip("a", url, 0, 1.2, in: 0.3) { $0.effects = [try! effect(d.id, preset: name)] }]), y = mix(p, 0, 1.2)
                 let change = S.dB(S.rms(y.l[4800..<52_800]) / level), what = "\(d.id) \(name ?? "")"
                 #expect(S.rms(y.l[...]).isFinite && S.rms(y.r[...]).isFinite && S.peak(y.l[...]) <= 0.98 && S.peak(y.r[...]) <= 0.98, "\(what)")
-                #expect(change > -14 && change < 6, "\(what): \(change) dB")
+                // (This is no voice.)
+                if d.id == "voiceIsolation", name != "Without the Voice" { #expect(change < -10, "\(what): \(change) dB") } else { #expect(change > -14 && change < 6, "\(what): \(change) dB") }
                 // Another mixer that starts in the middle gets the same.
                 let late = Mixer(store: S.store).mix(p, comp: "main", from: 0.7, count: 4800)
                 #expect(S.apart(S.side(0, of: late)[...], y.l[33_600..<38_400]) < 1e-3, "\(what)")

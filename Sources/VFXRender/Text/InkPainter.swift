@@ -85,7 +85,7 @@ struct InkPlace {
 
 /// Colors and measures of a whole text or shape, as the shaders read them. Colors are premultiplied.
 struct InkColors {
-    /// Width and height of the picture, its margin, and 1 when there is an outline.
+    /// Width and height of the picture, its margin, and 1 when there is an outline, 2 when there is nothing else: it gets the fill then.
     var frame = SIMD4<Float>.zero
     var a = SIMD4<Float>.zero, b = SIMD4<Float>.zero
     /// The gradient at a point p is dot(p, xy) + z. The last number is how much emoji show.
@@ -454,12 +454,13 @@ final class InkPainter: @unchecked Sendable {
         }
     }
 
-    /// A margin with room for `reach`. It grows in steps, so moving letters don't need a new size of texture for every frame.
+    /// A margin with room for `reach`. It grows in steps, so moving letters don't need a new size of texture for every frame. A multiple of 4:
+    /// drawn half or a quarter as large, whole pixels stay whole.
     static func margin(_ reach: Double, _ w: Int, _ h: Int) -> Int {
         var m = 8.0
         while m < reach { m = (m * 1.4 / 8).rounded(.up) * 8 }
         let most = (16384 - max(w, h)) / 2
-        return max(1, min(Int(min(reach < 5 ? reach.rounded(.up) : m, 16384)), most))
+        return max(1, min(Int(min(reach < 5 ? 4 : m, 16384)), most))
     }
 
     // MARK: Shaders
@@ -535,7 +536,7 @@ final class InkPainter: @unchecked Sendable {
       constant Place& s = list[in.i];
       float f = spread(sharp, soft, in.p, s).r;
       Paint o;
-      o.color = ink(k, in.p) * f;
+      o.color = k.frame.w > 1.5 ? float4(0.0) : ink(k, in.p) * f;
       if (layered) o.cover = float4(f, k.frame.w > 0.5 ? spread(lineSharp, lineSoft, in.p, s).r : f, 0.0, o.color.a);
       return o;
     }
@@ -558,7 +559,7 @@ final class InkPainter: @unchecked Sendable {
     /// What lies below the letters: outlines where no letter is, and boxes. Added to the picture, so it leaves out what is hidden.
     fragment float4 fs_under(Whole in [[stage_in]], constant Colors& k [[buffer(1)]], texture2d<float> cover [[texture(0)]]) {
       float4 c = cover.read(uint2(in.at.xy));
-      float4 line = k.line * max(0.0, c.y - c.x);
+      float4 line = (k.frame.w > 1.5 ? ink(k, in.at.xy - k.frame.z) : k.line) * max(0.0, c.y - c.x);
       return line + k.box * c.z * max(0.0, 1.0 - c.a - line.a);
     }
 

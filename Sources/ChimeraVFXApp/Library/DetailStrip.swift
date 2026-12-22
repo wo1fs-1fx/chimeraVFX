@@ -20,9 +20,13 @@ struct DetailStrip: View {
                 }
                 Spacer(minLength: 8)
                 if !card.isFile { TextButton(card.item.verb, style: .accent, height: 23) { state.use(card) }.help("\(card.item.verb) (Return, or double-click the card)") }
+                if files.isEmpty, let m = state.file(card.item), case let n = state.uses(m.id), n > 0 {
+                    TextButton(n == 1 ? "Used Once" : "Used \(n) Times", height: 21) { state.model.showUse(of: m.id) }.help(n == 1 ? "Go to where it is on the timeline" : "Go to where it is on the timeline. Click again for the next place.")
+                }
             }
             .frame(height: 24)
             Text(about).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).lineLimit(card.isFile ? 1...2 : 2...3).padding(.top, 4).help(told?.card == card ? told?.detail ?? about : about)
+            Waiting(state: state, item: state.item(card))
             extras(files).frame(height: 22).padding(.top, 7)
         }
         .padding(.top, 9).padding(.bottom, 10)
@@ -43,14 +47,14 @@ struct DetailStrip: View {
         if !files.isEmpty { return MediaWords.about(files) }
         guard let m = state.file(card.item) else { return card.about }
         if state.missing.contains(m.id) { return "This file isn't where it was: \((m.path as NSString).abbreviatingWithTildeInPath)" }
-        let used = state.uses(m.id)
-        return card.about + (used == 0 ? "" : " · used \(used == 1 ? "once" : "\(used) times")")
+        guard state.model.parts[m.id] != nil, case let p = state.model.part(of: m) else { return card.about }
+        return "\(MediaWords.exact(p.upperBound - p.lowerBound)) marked, from \(MediaWords.exact(p.lowerBound)) to \(MediaWords.exact(p.upperBound)). X clears the marks."
     }
 
     /// The selected files, when there is more than one.
     private var several: [MediaItem] {
         guard card.isFile, state.picked.count > 1 else { return [] }
-        let ids = Set(state.pickedFiles), list = (state.model.project?.media ?? []).filter { ids.contains($0.id) }
+        let ids = Set(state.pickedFiles), list = state.model.gist.media.filter { ids.contains($0.id) }
         return list.count > 1 ? list : []
     }
 
@@ -58,9 +62,9 @@ struct DetailStrip: View {
         switch card.item {
         case .media where !files.isEmpty: ways
         case .media(let id):
-            if let word = state.busy[id] {
+            if let word = state.model.searching[id] {
                 HStack(spacing: 7) { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14); Text(word + "…").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui) }
-            } else if state.missing.contains(id) { TextButton("Locate…", style: .accent, height: 22) { state.model.locate(id, state) } } else { ways }
+            } else if state.missing.contains(id) { TextButton("Locate…", style: .accent, height: 22) { state.takeKeys(); state.model.locate(id) } } else { ways }
         case .motion(let id): if let m = PresetRegistry.shared.motion(id) { pace(m) }
         case .title(let id): if let t = PresetRegistry.shared.title(id) { note("\(t.fields.count == 1 ? "One line" : "\(t.fields.count) lines") to type: \(t.fields.map(\.name).joined(separator: ", ")) · \(Calc.text(t.duration)) s") }
         case .stack(let id): if let s = PresetRegistry.shared.stack(id) { note(s.effects.compactMap { EffectRegistry.shared[$0.type]?.name }.joined(separator: " · ")) }
@@ -109,6 +113,27 @@ struct DetailStrip: View {
             Text("Strength").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui).padding(.leading, 6)
             NumberField(p.amount * 100, range: 0...400, step: 1, unit: "%", digits: 0, width: 60) { v, _ in state.paces[m.id] = .init(duration: p.duration, amount: v / 100) }
             if state.paces[m.id] != nil { IconButton("arrow.counterclockwise", "Back to the Defaults", size: 21, glyph: 10) { state.paces[m.id] = nil } }
+        }
+    }
+}
+
+/// An effect that follows beats or sound does nothing without any, and looks broken. This says so before it's used, and marks the beats where
+/// there is music.
+private struct Waiting: View {
+    let state: LibraryState
+    let item: LibraryItem
+
+    var body: some View {
+        let lacks = state.lacks(item)
+        if !lacks.isEmpty {
+            HStack(spacing: 7) {
+                Image(systemName: lacks.contains(.beats) ? "metronome" : "waveform").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.warn.ui)
+                Text(EffectNeed.tell(lacks)).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).frame(maxWidth: .infinity, alignment: .leading)
+                if lacks.contains(.beats), let song = state.model.music {
+                    if state.model.searching[song] == nil { TextButton("Find Beats", height: 21) { state.takeKeys(); state.model.findBeats(song) }.help("Listens to the music on the timeline and marks its beats") } else { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 40, height: 21) }
+                }
+            }
+            .padding(.top, 7)
         }
     }
 }

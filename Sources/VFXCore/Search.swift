@@ -10,8 +10,8 @@ public struct SearchWords: Sendable {
     public init(_ query: String) {
         let words = SearchWords.telling(SearchWords.plain(query)), long = words.filter { $0.count > 1 || $0.first!.isNumber }
         // (The x of "x-ray" is in many words.)
-        parts = (long.isEmpty ? words : long).map { ($0, SearchWords.stem($0)) }
-        whole = SearchWords.whole(words)
+        parts = (long.isEmpty ? words : long).map { ($0, SearchWords.other($0)) }
+        whole = SearchWords.whole(words.map(SearchWords.american))
         areSeveral = words.count > 1
     }
 
@@ -36,13 +36,44 @@ public struct SearchWords: Sendable {
     static func whole(_ plain: String) -> String { whole(telling(plain)) }
     private static func whole(_ words: [String]) -> String { let s = words.joined(); return s.count > 3 && s.hasSuffix("s") ? String(s.dropLast()) : s }
 
+    /// How else a word may stand there: without its ending, or the American way. nil: only as it was typed.
+    public static func other(_ w: String) -> String? {
+        let here = american(w)
+        return stem(here) ?? (here == w ? nil : here)
+    }
+
+    /// The library is written the American way.
+    private static func american(_ w: String) -> String {
+        for (a, b) in [("colour", "color"), ("grey", "gray"), ("centre", "center"), ("favour", "favor"), ("theatre", "theater"), ("posteris", "posteriz"), ("solaris", "solariz"), ("pixelis", "pixeliz"),
+                       ("stabilis", "stabiliz"), ("equalis", "equaliz")] {
+            if w.contains(a) { return w.replacingOccurrences(of: a, with: b) }
+            // (While it is typed: "colou". "gre" may become "green".)
+            if w.count > 3, a.hasPrefix(w), !b.hasPrefix(w) { return b }
+        }
+        return w
+    }
+
     /// What a word begins like without its ending: "foggy" and "fogs" as "fog", "flickering" as "flicker", "noisy" as "nois", which "noise" begins with, too.
-    static func stem(_ w: String) -> String? {
-        guard let end = ["ing", "ed", "y", "s"].first(where: { w.hasSuffix($0) && w.count > $0.count + 2 }) else { return nil }
+    /// (In "speed" and "bleed" there is no ending.)
+    private static func stem(_ w: String) -> String? {
+        guard !w.hasSuffix("eed"), let end = ["ing", "ed", "y", "s"].first(where: { w.hasSuffix($0) && w.count > $0.count + 2 }) else { return nil }
         var s = w.dropLast(end.count)
+        // (The y of "gray" and "x-ray" belongs to the word.)
+        if end == "y", let l = s.last, "aeou".contains(l) { return nil }
         if s.count > 3, let l = s.last, s.dropLast().last == l, !"aeiouls".contains(l) { s.removeLast() }
         return String(s)
     }
+}
+
+/// How well something fits a search. Sorted, what fits best comes first.
+public struct SearchFit: Comparable, Sendable {
+    /// How many of the words are in it, and how much it is what they say.
+    public let found: Int, score: Int
+    /// Tells apart what fits equally well: what is typical for the word comes before what only has it in its name, and the first tags say
+    /// best what something is.
+    let late: Int
+
+    public static func < (a: SearchFit, b: SearchFit) -> Bool { (b.score, a.late) < (a.score, b.late) }
 }
 
 /// What can be found of anything that has a name: effects, titles, movements, looks, files. App and agents search by this.
@@ -67,27 +98,43 @@ public struct SearchText: Sendable {
         self.init(d.name, id: d.id, tags: d.tags, about: d.about, groups: [d.category.name, d.category.rawValue], more: d.params.map(\.name) + d.presets.map(\.name))
     }
 
-    /// How many of the words are in it, and how well it fits: the name counts most, then what people call it, then the description.
-    /// `late` tells apart what fits equally well: the name and the first tags say best what it is.
-    public func fit(_ q: SearchWords) -> (found: Int, score: Int, late: Int) {
+    public init(_ m: MotionPreset) { self.init(m.name, id: m.id, tags: m.tags, about: m.about, groups: [m.group.name]) }
+    public init(_ t: TitlePreset) { self.init(t.name, id: t.id, tags: t.tags, about: t.about, groups: [t.group.name]) }
+    public init(_ s: EffectStack) { self.init(s.name, id: s.id, tags: s.tags, about: s.about, groups: ["stacks"]) }
+
+    /// What of a list fits, the best first. What fits equally well stays in the list's order.
+    public static func ranked<T>(_ list: [(item: T, text: SearchText)], _ q: SearchWords) -> [(item: T, fit: SearchFit)] {
+        let hits = list.enumerated().map { (place: $0.offset, item: $0.element.item, fit: $0.element.text.fit(q)) }.filter { $0.fit.found > 0 }
+        return hits.sorted { $0.fit < $1.fit || !($1.fit < $0.fit) && $0.place < $1.place }.map { ($0.item, $0.fit) }
+    }
+
+    /// The name counts most, then what people call it, then the description.
+    public func fit(_ q: SearchWords) -> SearchFit {
         var found = 0, score = 0, late = 0
         for w in q.parts {
             let s = max(weight(w.word), w.stem.map { weight($0) - 1 } ?? 0)
             guard s > 0 else { continue }
             let like = [w.word] + (w.stem.map { [$0] } ?? [])
             found += 1; score += s
-            late += like.contains { begins(name, $0) } ? 0 : (tags.firstIndex { t in like.contains { begins(t, $0) } } ?? tags.count) + 1
+            if like.contains(where: wholeGroups.contains) { continue }
+            late += like.contains { begins(name, $0) } ? (like.contains { begins(group, $0) } ? 0 : 1) : (tags.firstIndex { t in like.contains { begins(t, $0) } } ?? tags.count) + 2
         }
         // The more of the words the better, and best when all of them together are the name, a group or a tag.
         score += 3 * max(0, found - 1)
         let whole = wholeName == q.whole ? 16 : (wholeGroups.contains(q.whole) ? 14 : (wholeTags.contains(q.whole) ? 10 : 0))
         if whole > 0, found == 0 || q.areSeveral { found = q.parts.count; score += whole }
-        return (found, score, late)
+        return SearchFit(found: found, score: score, late: late)
     }
+
+    private static let endings: Set<String> = ["s", "es", "e", "y", "ed", "er", "ing", "ate", "ize"]
 
     private func weight(_ w: String) -> Int {
         if name == w || id == w { return 12 }
+        // The same word in another form: "Pixelate" for "pixel", "Trails" for "trail".
+        if name.hasPrefix(w), SearchText.endings.contains(String(name.dropFirst(w.count))) { return 10 }
         if words(name, w) { return 9 }
+        // The name of a group means all that is in it.
+        if wholeGroups.contains(w) { return 9 }
         if tags.contains(w) { return 8 }
         if begins(name, w) { return 7 }
         if name.contains(w) || id.contains(w) { return 6 }

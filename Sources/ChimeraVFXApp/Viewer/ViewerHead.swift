@@ -77,6 +77,7 @@ extension ViewerView {
     var hint: String? {
         let k = model.clip.flatMap { $0.kind.isVisual && !$0.locked ? $0 : nil }, name = k.map { "“\($0.name.count > 24 ? $0.name.prefix(23) + "…" : $0.name)”" }
         if model.viewer.picking { return "Click a color, Esc to cancel" }
+        if let f = model.player.looking.flatMap({ i in model.gist.media.first { $0.id == i } }) { return "“\(f.name)”: " + (f.kind == .image ? "E puts it at the end, W at the playhead" : "I and O mark the part to use, E puts it at the end") }
         if model.viewer.typing != nil { return "⌘↩ or a click elsewhere when you are done" }
         switch model.viewer.tool {
         case .select:

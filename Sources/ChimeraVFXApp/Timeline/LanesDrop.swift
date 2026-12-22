@@ -14,6 +14,8 @@ final class Incoming {
     /// Files that aren't in the project yet.
     private(set) var media: [MediaItem] = []
     let snapper: Snapper
+    /// The kind of transition it is.
+    var transition: String? { if case .items(let l) = load, case .transition(let t, _)? = l.first { return t }; return nil }
     /// Where letting go would put it.
     var place: Place?
 

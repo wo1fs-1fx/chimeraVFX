@@ -24,14 +24,18 @@ final class AppModel {
     let agents = AgentState()
     let start = StartState()
     let exports = ExportQueue()
+    let files = FileWatch()
     let palette = CommandList()
     let tour = Tour()
+    /// What the library shows and what is selected in it, while there is one.
+    @ObservationIgnored weak var library: LibraryState?
 
     init() {
         player = Player(media: media, mixer: mixer, subjects: subjects)
         player.model = self
         start.model = self
         exports.model = self
+        files.follow(self)
         palette.model = self
         tour.model = self
     }
@@ -39,11 +43,28 @@ final class AppModel {
     // MARK: The project
 
     /// nil while the start screen shows.
-    private(set) var project: Project?
+    private(set) var project: Project? { didSet { sum() } }
     /// Goes up with every change.
     private(set) var revision = 0
     /// Compositions opened inside one another; the last one is on the timeline. Empty for the main one.
-    private(set) var trail: [ID] = []
+    private(set) var trail: [ID] = [] { didSet { sum() } }
+
+    /// What the bars and lists around the timeline show of the project. `project` is a new one with every step of a drag and wakes everything
+    /// that reads it; this is only set when something in it is different.
+    struct Gist: Equatable {
+        /// nil while the start screen shows.
+        var id: ID?, name = "", media: [MediaItem] = []
+        /// The names of the compositions in `trail`.
+        var path: [String] = []
+        // The composition on the timeline.
+        var width = 0, height = 0, rate = FrameRate(30), duration = 0.0, magnetic = true, isEmpty = true
+    }
+    private(set) var gist = Gist()
+    private func sum() {
+        let p = project, c = comp
+        let g = Gist(id: p?.id, name: p?.name ?? "", media: p?.media ?? [], path: trail.map { p?.comp($0)?.name ?? $0 }, width: c.width, height: c.height, rate: c.rate, duration: c.duration, magnetic: c.magnetic, isEmpty: c.clips.isEmpty)
+        if g != gist { gist = g }
+    }
 
     /// The composition on the timeline.
     var comp: Comp { project?.comp(trail.last) ?? project?.mainComp ?? AppModel.nothing }
@@ -68,6 +89,12 @@ final class AppModel {
     var clip: Clip? { comp.clip(lead) }
     var clips: [Clip] { comp.clips.filter { selection.contains($0.id) } }
 
+    // MARK: Sound (Sound/)
+
+    /// What listens to files for the person.
+    @ObservationIgnored private(set) lazy var helper = Helper(self)
+    @ObservationIgnored private(set) lazy var captions = CaptionsForm()
+
     // MARK: Messages
 
     struct Toast: Equatable {
@@ -76,6 +103,8 @@ final class AppModel {
         let bad: Bool
         let id: Int
         var buttons: [Button] = []
+        /// Something is being done, and this says what: it stays until that is over.
+        var busy = false
         static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
     }
     private(set) var toast: Toast?
@@ -83,21 +112,29 @@ final class AppModel {
     var toastHeld = false
     /// What the renderer couldn't draw as it should, by clip or effect.
     var problems: [ID: String] = [:]
+    /// What effects looked for in the picture and didn't find. Nothing is wrong with it: a person may come later.
+    var notes: [ID: String] = [:]
     /// Clips an agent changed a moment ago: they glow.
     private(set) var glowing: [ID: Date] = [:]
     @ObservationIgnored private var toasts = 0
     /// Files being looked at before they appear in the project.
     var importing = 0
+    /// Files that are being listened to or looked through, with the word for it.
+    var searching: [ID: String] = [:]
     /// Copies being made of files macOS can't open, one after another. (Library/Converting.swift)
     var conversions: [Conversion] = []
+    /// The parts of files that are marked for use. (Looking.swift)
+    var parts: [ID: MarkedPart] = [:]
+    /// Keys for the file in the library that the viewer shows. They come first: people mean what they look at.
+    @ObservationIgnored var looked: ((NSEvent) -> Bool)?
 
     /// A short message at the bottom of the window, with buttons for what one may want to do next ("Undo", "Show in Finder").
-    func say(_ text: String, bad: Bool = false, _ buttons: [Toast.Button] = []) {
+    func say(_ text: String, bad: Bool = false, busy: Bool = false, _ buttons: [Toast.Button] = []) {
         toasts += 1
-        let t = Toast(text: text, bad: bad, id: toasts, buttons: buttons)
+        let t = Toast(text: text, bad: bad, id: toasts, buttons: buttons, busy: busy)
         toast = t
         toastHeld = false
-        endToast(t, after: buttons.isEmpty ? (bad ? 6 : 3) : 9)
+        if !busy { endToast(t, after: buttons.isEmpty ? (bad ? 6 : 3) : 9) }
     }
 
     func endToast() { toast = nil; toastHeld = false }
@@ -139,6 +176,7 @@ final class AppModel {
 
     /// Lets go of the open project, saved or not, and of what was going on in it: in the next one the same ids are other things.
     private func forget() {
+        keepVersion()
         player.pause()
         player.tryOut(nil)
         viewer.endPick(nil)
@@ -152,7 +190,7 @@ final class AppModel {
         breakGesture()
         undone = []; done = []
         clearSelection()
-        problems = [:]
+        problems = [:]; notes = [:]; parts = [:]
         timeline.opened = []; timeline.curves = []; timeline.renaming = nil
         Saved.set("lastProject", nil)
     }
@@ -189,13 +227,19 @@ final class AppModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
     }
 
+    /// Writes a version of the project, with what led to it.
+    private func writer(_ p: Project) -> @Sendable () -> Result<Void, Error> {
+        let store = store, what = done.last?.name ?? "", who = done.last?.who ?? ""
+        return { Result { try store.save(p, what: what, who: who) } }
+    }
+
     /// Writes the project in the background. Another program can hold the file for a while: no second one waits for it then.
     private func save() {
         guard unsaved, !writing, let p = project else { return }
         writing = true
-        let version = revision, store = store
+        let version = revision, write = writer(p)
         disk.async {
-            let r = Result { try store.save(p) }
+            let r = write()
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
                 self.writing = false
@@ -230,11 +274,19 @@ final class AppModel {
     func saveNow() -> Bool {
         endTyping()
         guard unsaved, let p = project else { return true }
-        let store = store
         // (A version that is being written at this moment comes first.)
-        saved(revision, disk.sync { Result { try store.save(p) } })
+        saved(revision, disk.sync(execute: writer(p)))
         return !unsaved
     }
+
+    /// What is in the file when the project is closed can be gone back to, whatever happens to the file later.
+    private func keepVersion() {
+        guard let id = project?.id else { return }
+        disk.async { [store] in store.keep(id) }
+    }
+
+    /// Before the app quits: waits for what is still being written.
+    func finish() { keepVersion(); disk.sync {} }
 
     /// A value that is being typed is taken over, as with a click elsewhere: it would be lost, or missing in what is made of the project.
     func endTyping() { for w in NSApplication.shared.windows where w.firstResponder is NSText { w.makeFirstResponder(nil) } }
@@ -274,6 +326,8 @@ final class AppModel {
         Step(name: name, who: who, before: before, selection: selection, lead: lead, keys: keys, transition: transition, marker: marker, effect: effect, mask: mask, trail: trail, playhead: player.time)
     }
     private func record(_ s: Step) {
+        // Several steps were taken back, and Redo won't bring them back after this: how it was with them stays as a version.
+        if undone.count > 2, let top = undone.first { disk.async { [store] in store.keep(top.before, what: top.name, who: top.who ?? "") } }
         done.append(s)
         if done.count > 300 { done.removeFirst(done.count - 300) }
         undone = []
@@ -399,6 +453,20 @@ final class AppModel {
         player.refresh()
     }
 
+    /// What has become of files on disk is written down in every version of the project: Undo has nothing to do with it.
+    func learn(_ facts: [MediaItem]) {
+        guard let now = project else { return }
+        let new = Dictionary(facts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), was = Dictionary(now.media.map { ($0.id, $0.path) }, uniquingKeysWith: { a, _ in a })
+        func told(_ p: Project) -> Project {
+            var p = p
+            for i in p.media.indices { if let n = new[p.media[i].id], p.media[i].path == was[n.id] { p.media[i] = p.media[i].playing(n) } }
+            return p
+        }
+        func told(_ list: [Step]) -> [Step] { list.map { var s = $0; s.before = told(s.before); return s } }
+        (done, undone, redoable, base) = (told(done), told(undone), told(redoable), base.map(told))
+        take(told(now))
+    }
+
     func undo() { step(from: \.done, to: \.undone, "Undid") }
     func redo() { step(from: \.undone, to: \.done, "Redid") }
 
@@ -419,14 +487,17 @@ final class AppModel {
 
     /// What was selected at a step is selected again.
     private func reselect(_ s: Step) {
-        selection = s.selection; lead = s.lead; keys = s.keys
-        transition = s.transition; marker = s.marker; effect = s.effect; mask = s.mask
+        change(\.selection, s.selection); change(\.lead, s.lead); change(\.keys, s.keys)
+        change(\.transition, s.transition); change(\.marker, s.marker); change(\.effect, s.effect); change(\.mask, s.mask)
         prune()
     }
 
+    /// Sets what is different. Setting the same once more would wake everything that shows it.
+    private func change<V: Equatable>(_ p: ReferenceWritableKeyPath<AppModel, V>, _ v: V) { if self[keyPath: p] != v { self[keyPath: p] = v } }
+
     /// Lets go of selected things that are gone, and of what is inside clips that are locked now.
     private func prune() {
-        trail = trail.filter { project?.comp($0) != nil }
+        change(\.trail, trail.filter { project?.comp($0) != nil })
         let c = comp, ids = Set(c.clips.map(\.id))
         for k in StudioWindow.windows.keys where project?.comps.contains(where: { $0.clip(k) != nil }) != true { StudioWindow.close(k) }
         if !selection.isSubset(of: ids) { selection.formIntersection(ids) }
@@ -467,21 +538,26 @@ final class AppModel {
 
     // MARK: Selecting
 
+    /// Called before something else is selected (by an agent, too): a value that is being typed goes to what it was typed for.
+    @ObservationIgnored var leaving: @MainActor () -> Void = {}
+
     /// Clips are selected by themselves: an effect, a mask or a marker that was worked on isn't meant any more.
     func select(_ id: ID?, extending: Bool = false) {
-        transition = nil; marker = nil; keys = []; effect = nil; mask = nil
+        leaving()
+        letGo()
         guard let id else { if !extending { clearSelection() }; return }
         if extending {
             if selection.contains(id) { selection.remove(id); if lead == id { lead = selection.first } } else { selection.insert(id); lead = id }
-        } else {
-            selection = [id]; lead = id
-        }
+        } else { change(\.selection, [id]); change(\.lead, id) }
     }
+    /// Of everything but clips.
+    private func letGo() { change(\.transition, nil); change(\.marker, nil); change(\.keys, []); change(\.effect, nil); change(\.mask, nil) }
 
     func select(_ ids: Set<ID>, lead l: ID? = nil) {
-        transition = nil; marker = nil; keys = []; effect = nil; mask = nil
-        selection = ids
-        lead = l ?? (lead.flatMap { ids.contains($0) ? $0 : nil } ?? comp.clips.first { ids.contains($0.id) }?.id)
+        leaving()
+        letGo()
+        change(\.selection, ids)
+        change(\.lead, l ?? lead.flatMap { ids.contains($0) ? $0 : nil } ?? comp.clips.first { ids.contains($0.id) }?.id)
         prune()
     }
 
@@ -489,8 +565,9 @@ final class AppModel {
     func select(marker m: ID?) { clearSelection(); marker = m }
 
     func clearSelection() {
-        if !selection.isEmpty { selection = [] }
-        lead = nil; keys = []; transition = nil; marker = nil; effect = nil; mask = nil
+        leaving()
+        letGo()
+        change(\.selection, []); change(\.lead, nil)
     }
 
     // MARK: Nested compositions
@@ -516,6 +593,7 @@ final class AppModel {
     /// Back out, to the `level`th composition (0 is the main one). The playhead stays on the same picture, and the clip that shows it is selected.
     func leave(to level: Int) {
         guard level < trail.count else { return }
+        leaving()
         player.pause()
         var t = player.time, door: Clip?
         while trail.count > level {

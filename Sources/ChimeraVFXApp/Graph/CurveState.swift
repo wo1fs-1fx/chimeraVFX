@@ -21,7 +21,7 @@ final class CurveState {
         var open: ID?
         watchers = [
             settle(\.rows) { $0.readRows() }, settle(\.numbers) { $0.readNumbers() }, settle(\.easing) { $0.readEase() },
-            Watcher({ open = model.project?.id }, then: { [weak self] in self?.meet(open) }),
+            Watcher({ open = model.gist.id }, then: { [weak self] in self?.meet(open) }),
         ]
     }
     @ObservationIgnored private var watchers: [Watcher] = []
@@ -211,6 +211,7 @@ extension CurveState {
         trying = e
         model.player.tryOut { c in AppModel.change(&c, list) { p, m, path in p.setCurve(m.index, e, path: path, dims: m.dims) } }
         guard !model.player.playing else { return }
+        model.player.peek(span.lowerBound)
         // A short rest at both ends, so the start and the landing can be seen.
         let began = CACurrentMediaTime(), rest = 0.25, len = max(span.upperBound - span.lowerBound, model.comp.frame)
         let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in

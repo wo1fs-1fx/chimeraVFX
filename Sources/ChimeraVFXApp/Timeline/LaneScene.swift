@@ -129,6 +129,8 @@ final class LaneScene {
     private(set) var lanes: [Int: [Block]] = [:]
     private(set) var blocks: [ID: Block] = [:]
     private(set) var transitions: [TransitionWindow] = []
+    /// Nothing lay in the composition the last time, apart from what was held over it.
+    private var wasEmpty = false
     private(set) var beats: [Double] = []
     /// The beats that can be told apart at a zoom: all of them, every fourth, every sixteenth, or none.
     func beats(per: Double) -> [Double] {
@@ -151,7 +153,8 @@ final class LaneScene {
     var held: [ID: Place] = [:]
     private struct Glide { let time: Double; let y: CGFloat; let height: CGFloat; let began: Double }
     private var glides: [ID: Glide] = [:]
-    static let pace = 0.18
+    /// Seconds on the way to another place: next to none for people who have asked the system for less movement.
+    static var pace: Double { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.001 : 0.18 }
 
     private static func eased(_ since: Double) -> CGFloat {
         let u = ((CACurrentMediaTime() - since) / pace).clamped(0, 1), v = 1 - u
@@ -208,7 +211,7 @@ final class LaneScene {
         for (id, p) in from { if let b = blocks[id] { glides[id] = glide(b.clip, from: p) } }
     }
 
-    /// Seconds of a transition for which its clips have no source left: their last picture stands still there.
+    /// Seconds of a transition for which its clips have no source left: they slow down there.
     func missing(_ w: TransitionWindow) -> Double {
         guard let p = project, let a = blocks[w.from ?? ""]?.clip, let b = blocks[w.to ?? ""]?.clip else { return 0 }
         return max(0, w.end - a.end - Timeline.handles(a, in: p).after) + max(0, b.start - w.start - Timeline.handles(b, in: p).before)
@@ -219,6 +222,12 @@ final class LaneScene {
     /// With `soft`, clips that changed places glide there. Clips in the hand don't. `next` is shown instead of what is there now: how it
     /// would be after a drop, with `media` that the project doesn't have yet. Returns where the view has to be scrolled to.
     func update(_ m: AppModel, _ s: Sight, showing next: Comp? = nil, _ media: [MediaItem] = [], room: CGFloat, soft: Bool) -> Double {
+        if next == nil, let p = m.project, let some = replace(p, m.comp) {
+            let was = goal, top = arrange(s, room: room, soft: soft)
+            altered = goal == was ? some : nil
+            return top
+        }
+        altered = nil
         var p = m.project
         p?.media += media
         let c = next ?? m.comp, same = project?.id == p?.id && comp.id == c.id, soft = soft && same
@@ -258,9 +267,42 @@ final class LaneScene {
             if let b = fresh[w.from ?? ""] { b.tail = max(0, b.clip.end - w.start) }
         }
         beats = c.markers.filter { $0.kind == .beat }.map(\.t).sorted()
+        // The first ones of all come into view as a whole.
+        if next == nil {
+            if m.timeline.length != c.duration { m.timeline.length = c.duration }
+            if soft, wasEmpty, c.duration > 0, s.x(c.duration) > s.width { m.timeline.fit(0, c.duration) }
+            wasEmpty = c.clips.isEmpty
+        }
         if let k = first, s.x(k.end) < 0 || s.x(k.start) > s.width { m.timeline.reveal(k.start, margin: 60) }
         if let k = mark, s.x(k.t) < 0 || s.x(k.t) > s.width { m.timeline.reveal(k.t, margin: 60) }
         return arrange(s, room: room, soft: soft, fresh: !same, seeing: LaneScene.span(new.map(\.lane)))
+    }
+
+    /// The clips that the last update changed where they lie. nil when there was more to it, and everything has to be drawn again.
+    private(set) var altered: [Block]?
+
+    /// The short way for what changes only something inside of clips, like each step of a drag on the picture or of a slider: all others stay
+    /// as they are. nil when anything is in another place.
+    private func replace(_ p: Project, _ c: Comp) -> [Block]? {
+        guard let old = project, old.id == p.id, comp.id == c.id, held.isEmpty, glides.isEmpty, c.clips.count == comp.clips.count, p.media == old.media,
+              p.comps.count == old.comps.count, zip(p.comps, old.comps).allSatisfy({ $0.id == c.id || $0 == $1 }) else { return nil }
+        var a = comp, b = c
+        a.clips = []; b.clips = []
+        guard a == b else { return nil }
+        var new: [(Block, lane: Int, at: Int)] = []
+        for i in c.clips.indices where c.clips[i] != comp.clips[i] {
+            let k = c.clips[i]
+            var still = comp.clips[i]
+            still.props = k.props; still.effects = k.effects; still.masks = k.masks
+            guard still == k, comp.clips[i].props["timeRemap"] == k.props["timeRemap"], let was = blocks[k.id], let at = lanes[k.lane]?.firstIndex(where: { $0 === was }) else { return nil }
+            let b = Block(k, p)
+            b.head = was.head; b.tail = was.tail
+            new.append((b, k.lane, at))
+        }
+        for (b, lane, at) in new { blocks[b.clip.id] = b; lanes[lane]?[at] = b }
+        project = p
+        comp = c
+        return new.map(\.0)
     }
 
     /// From the lowest to the highest.

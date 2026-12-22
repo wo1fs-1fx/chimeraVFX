@@ -234,6 +234,7 @@ public enum Lab {
                 }
             }
             switch d.memory {
+            case .held(let f): if f(a) != f(b) { return true }
             case .frames(let f): if f(a, 30, 1.234) != f(b, 30, 1.234) { return true }
             case .feedback(let f): if f(a) != f(b) { return true }
             default: break
