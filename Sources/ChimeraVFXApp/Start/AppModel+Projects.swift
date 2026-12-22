@@ -85,7 +85,7 @@ extension AppModel {
             store.keep(now.id)
             edit("Go Back to \(Ago.moment(v.head.at))") { $0.goBack(to: old) }
             if revision == was { return say("That is how it is now.") }
-            say("This is how it was \(Ago.at(v.head.at)).", [.init(title: "Undo") { [weak self] in self?.undo() }])
+            say("This is how it was \(Ago.at(v.head.at)).", [undoing])
         }
     }
 

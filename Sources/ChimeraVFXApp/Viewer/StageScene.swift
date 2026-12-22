@@ -30,7 +30,7 @@ final class StageScene {
         return end > 0 && abs(at - end) < c.frame * 0.5 ? max(0, end - c.frame) : at
     }
 
-    func isLocked(_ k: Clip) -> Bool { k.locked || comp.lane(k.lane).locked }
+    func isLocked(_ k: Clip) -> Bool { comp.isLocked(k) }
     func local(_ k: Clip) -> Double { (time - k.start).clamped(0, max(0, k.duration)) }
 
     /// Clips that only give another one its shape.

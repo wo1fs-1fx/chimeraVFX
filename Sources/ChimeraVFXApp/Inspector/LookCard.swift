@@ -78,7 +78,7 @@ extension Desk {
         let groups = LookStore.shared.categories
         guard !groups.isEmpty else { return [.act("No looks were found", enabled: false) {}] }
         let own = e.params["look"]?.value.text ?? ""
-        return groups.map { g in .more(g.name, g.looks.map(item)) } + [.line, .act("Save This Look…", enabled: own.hasPrefix("{")) { self.saveLook(own, now ?? "Look") }, .act("Show All Looks in the Library") { self.model.panels.library = .looks; self.model.panels.showLibrary = true }]
+        return groups.map { g in .more(g.name, g.looks.map(item)) } + [.line, .act("Save This Look…", enabled: own.hasPrefix("{")) { self.saveLook(own, now ?? "Look") }, .act("Show All Looks in the Library") { self.model.browse(.looks) }]
     }
 
     private func saveLook(_ json: String, _ name: String) {

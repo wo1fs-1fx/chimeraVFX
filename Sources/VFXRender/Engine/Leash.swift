@@ -66,19 +66,19 @@ extension GPU {
     /// pictures, each only when the one before was quick. What would stop the whole screen is found out while it is still small.
     /// Returns how long one picture in HD takes, in milliseconds.
     public func trial(_ def: EffectDef) throws -> Double {
-        let preview = EffectPreview()
+        let preview = EffectPreview(), tooLong = CommandError("The shader takes too long: seconds for one picture in HD, and nothing else on the screen moves meanwhile. Fewer and shorter loops help. (A loop ends by itself after \(Leash.most) rounds.)")
         preview.measures = true
         func time(_ w: Int, _ h: Int, _ most: Double) throws -> Double {
-            let target = RenderEngine.target(device, w, h), slow = CommandError("The shader takes too long: seconds for one picture in HD, and nothing else on the screen moves meanwhile. Fewer and shorter loops help. (A loop ends by itself after \(Leash.most) rounds.)")
+            let target = RenderEngine.target(device, w, h)
             var best = Double.infinity
             // The graphics processor has other work as well: the shortest of a few counts.
             for _ in 0..<4 where best > most / 4 {
                 // What stops the graphics processor with a picture this small is this shader, whoever gets the blame.
-                do { try preview.draw(def, into: target, at: 1, progress: 0.4) } catch where LostFrame.tells(error) { throw slow }
+                do { try preview.draw(def, into: target, at: 1, progress: 0.4) } catch { throw isOff(def) || error is LostFrame.GaveUp ? tooLong : error }
                 best = min(best, preview.cost)
                 if best > most * 8 { break }
             }
-            guard best <= most else { throw slow }
+            guard best <= most else { throw tooLong }
             return best
         }
         if def.shader.range(of: "\\b(for|while)\\b", options: .regularExpression) != nil {

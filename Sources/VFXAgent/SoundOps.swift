@@ -168,7 +168,7 @@ enum Loud {
         let ((moved, off), new): ((moved: Int, off: Int), Project) = try call.edit { p in
             if let (m, b) = found {
                 if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = b.beats; p.media[i].bpm = b.bpm }
-                Timeline.markBeats(b.beats, of: m.id, in: &p)
+                Timeline.markBeats(b.beats, bars: b.bars, of: m.id, in: &p)
             }
             let cuts = Timeline.fitCuts(clips, comp: f.comp.id, in: &p)
             return ((cuts, p), "Fit cuts to beats")

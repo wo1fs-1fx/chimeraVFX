@@ -88,7 +88,7 @@ struct ModelFuzzTests {
     // MARK: What can happen
 
     /// What is done how often.
-    private static let work = "select 8, select several 2, seek 9, split 5, split all, delete 2, delete ripple, trim 3, nudge 2, lanes 2, hide, lock, lock lane, speed 2, freeze 4, nest 2, enter 3, leave 2, duplicate, copy 2, paste 3, cut, effect, double effect, work on 2, mask, marker, media 3, library 6, type 3, reverse, transition 2, keys 4, key 2, stopwatch, set, ease 2, curve, reverse keys, move keys 2, detach, parent, matte, range, undo 3, redo 4, agent, drag 9"
+    private static let work = "select 8, select several 2, seek 9, split 5, split all, delete 2, delete ripple, trim 3, nudge 2, nudge an edge 2, slip, lanes 2, hide, lock, lock lane, speed 2, freeze 4, nest 2, enter 3, leave 2, duplicate, copy 2, paste 3, cut, effect, double effect, work on 2, mask, marker, media 3, library 6, type 3, reverse, transition 2, keys 4, key 2, stopwatch, set, ease 2, curve, reverse keys, move keys 2, detach, parent, matte, range, undo 3, redo 4, agent, drag 9"
         .components(separatedBy: ", ").flatMap { w -> [String] in
             let n = w.split(separator: " ").last.flatMap { Int($0) }
             return Array(repeating: n == nil ? w : w.components(separatedBy: " ").dropLast().joined(separator: " "), count: n ?? 1)
@@ -116,6 +116,8 @@ struct ModelFuzzTests {
         case "delete ripple": m.deleteSelection(ripple: true)
         case "trim": m.trimToPlayhead(atStart: yes); return ("trim the \(yes ? "start" : "end")", nil)
         case "nudge": let n = d.roll(21) - 10; m.nudge(n); return ("nudge \(n)", nil)
+        case "nudge an edge": if let k { m.edge = ClipEdge(k.id, atStart: yes, rolls: d.chance(0.5)); let n = d.roll(41) - 20; m.nudge(n); return ("nudge the \(yes ? "start" : "end") of \(k.id) \(n)\(m.edge?.rolls ?? false ? ", with the cut" : "")", nil) }
+        case "slip": m.timeline.tool = .slip; defer { m.timeline.tool = .select }; let n = d.roll(41) - 20; m.nudge(n); return ("slip \(n)", nil)
         case "lanes": m.moveLanes(yes ? 1 : -1); return ("lanes \(yes ? 1 : -1)", nil)
         case "hide": m.toggle(\.enabled, "Hide")
         case "lock": m.toggle(\.locked, "Lock")
