@@ -75,6 +75,9 @@ public final class Exporter: @unchecked Sendable {
         }
     }
 
+    /// Endings that say what a file is. One that doesn't fit is replaced; anything else after a dot belongs to the name (“v1.2”).
+    public static let endings = MediaProbe.convertible.union(["mp4", "m4v", "mov", "avi", "mpg", "mpeg", "mts", "3gp", "gif", "png", "m4a", "mp3", "aac", "wav", "wave", "aif", "aiff", "flac", "ogg", "opus"])
+
     /// The name to suggest for a file: the project's, and the composition's when it isn't the main one.
     public static func fileName(_ project: Project, comp: ID? = nil, _ settings: ExportSettings) -> String {
         var name = project.name
@@ -109,6 +112,8 @@ public final class Exporter: @unchecked Sendable {
             guard progress(0) else { throw stopped }
             let engine = RenderEngine(media: media, sound: sound, subjects: subjects)
             var frames = FrameMaker(project, plan, engine)
+            let stop = plan.frames > 0 ? ChimeraFX.workAhead(project, plan.comp.id, from: plan.start) : {}
+            defer { stop() }
             // The last bit is for closing the file.
             let tick = { (x: Double) in guard progress(min(x, 0.99)) else { throw stopped } }
             switch plan.format {
@@ -300,7 +305,7 @@ public struct ExportPlan: Sendable {
         let pixels = Double(width * height * frames)
         switch format {
         // Between flat graphics (a fifth of it) and photos in motion (half as much again).
-        case .gif: return Int(pixels * quality.pick(0.25, 0.32, 0.4, 0.4))
+        case .gif: return Int(pixels * quality.pick(0.3, 0.38, 0.48, 0.48))
         case .png: return Int(pixels * (quality == .best ? 2.8 : 1.2))
         case .m4a: return Int(seconds * Double(MovieExport.soundRate(quality)) / 8)
         case .wav: return Int(seconds * Mixer.rate) * 6

@@ -26,6 +26,20 @@ import VFXRender
         #expect(try b.comp.clips.count == 7)
     }
 
+    /// The numbers of ids that were taken back stay taken. That isn't a change by someone else, which would keep the batch from being saved.
+    @Test func aBatchAfterAnUndoIsSavedWithNewIDs() throws {
+        let b = try Bench.colors(), steps: JSON = [["op": "add_text", "text": "Rome"], ["op": "set", "clip": "$1.clip", "set": ["opacity": 50]]]
+        func made() -> ID { b.ok(["op": "batch", "ops": steps]).data["steps"]?.array?.first?["clip"]?.text ?? "" }
+        var seen: Set<ID> = []
+        for _ in 0..<3 {
+            let id = made()
+            #expect(b.k(id).name == "Rome" && b.k(id).props["opacity"]?.value == .number(50))
+            #expect(seen.insert(id).inserted, "\(id) was given out twice")
+            b.ok(["op": "undo"])
+            #expect(b.c.clip(id) == nil)
+        }
+    }
+
     @Test func allOrNothing() throws {
         let b = try Bench.colors(), before = try b.project
         let r = b.no(["op": "batch", "ops": [["op": "add_solid"], ["op": "set", "clip": "$1.clip", "set": ["nonsense": 3]], ["op": "add_solid"]]], "Step 2 (set) failed", "Nothing was changed")

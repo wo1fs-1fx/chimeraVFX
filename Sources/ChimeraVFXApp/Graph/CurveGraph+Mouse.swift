@@ -277,10 +277,15 @@ extension CurveGraph {
 
     // MARK: Moving around
 
+    /// Drags the playhead. It sticks lightly to the cuts and to the keyframes of these curves.
     private func scrub(_ p: NSPoint) -> Gesture {
-        Gesture(from: p, atOnce: true, moved: { [weak self] q, _ in
+        let clips = Set(lines.map(\.ref.clip))
+        var aims = Snapper(Timeline.snapTargets(model.comp).filter { $0.kind != .keyframe || $0.clip.map(clips.contains) ?? false })
+        return Gesture(from: p, atOnce: true, moved: { [weak self] q, f in
             guard let self else { return }
-            self.model.player.seek(self.space.time(q.x), scrubbing: true)
+            let t = self.space.time(q.x), hit = self.model.timeline.snapping && !f.contains(.command) ? aims.snap([t], 5 / self.space.perSecond) : nil
+            self.show(hit.map { [GuideLine(time: $0.target.t)] } ?? [])
+            self.model.player.seek(hit?.target.t ?? t, scrubbing: true)
         }, ended: { [weak self] _ in if let m = self?.model { m.player.seek(m.player.time) } }, stuck: true)
     }
 
@@ -404,32 +409,20 @@ extension CurveGraph {
 
     // MARK: Snapping
 
-    /// A time something dragged can stick to.
-    private struct Stop { let t: Double, word: String, own: Bool }
-
-    /// All of them in order, as they are when a drag begins: the playhead, both ends of the clips, markers, beats, keyframes.
-    private func stops(_ own: Set<Double>) -> [Stop] {
-        guard model.timeline.snapping else { return [] }
-        let c = model.comp
-        var out = [Stop(t: model.player.time, word: "Playhead", own: false)]
-        for k in Set(lines.map(\.ref.clip)).compactMap({ c.clip($0) }) { out += [Stop(t: k.start, word: "Start of the clip", own: false), Stop(t: k.end, word: "End of the clip", own: false)] }
-        out += c.markers.map { Stop(t: $0.t, word: $0.kind == .beat ? "Beat" : ($0.name.isEmpty ? "Marker" : $0.name), own: false) }
-        for r in Set(lines.map(\.ref)) { if let l = lines.first(where: { $0.ref == r }) { out += l.track.prop.keys.map { Stop(t: l.start + $0.t, word: "Keyframe", own: own.contains(l.start + $0.t)) } } }
-        // Where several come together, the first of this list gives its name.
-        return out.enumerated().sorted { ($0.element.t, $0.offset) < ($1.element.t, $1.offset) }.map(\.element)
+    /// What times stick to while keyframes are dragged: the same things as in the lanes. Where they come from themselves counts only for copies.
+    private func aims(_ list: [Held]) -> (moved: Snapper, copied: Snapper) {
+        func ms(_ t: Double) -> Int { Int((t * 1000).rounded()) }
+        let all = Timeline.snapTargets(model.comp, playhead: model.player.time), own = Set(list.flatMap { h in h.list.map { ms(h.start + h.prop.keys[$0.i].t) } })
+        return (Snapper(all.filter { $0.kind != .keyframe || !own.contains(ms($0.t)) }), Snapper(all))
     }
 
-    /// The nearest stop, or the nearest frame. `own` is where it came from: that counts too, and so do the dragged keyframes when they are copied.
-    private func stick(_ t: Double, _ list: [Stop], own: Double, free: Bool, copying: Bool = false) -> (t: Double, word: String?) {
-        let c = model.comp, reach = 6 / space.perSecond
-        guard !free else { return (c.snapToFrame(t), nil) }
-        var best = reach, at = c.snapToFrame(t), word: String?
-        func offer(_ x: Double, _ w: String?) { let d = abs(x - t); if d < best - 1e-9 { best = d; at = x; word = w } }
-        if model.timeline.snapping { offer(own, nil) }
-        var i = 0, end = list.count
-        while i < end { let m = (i + end) / 2; if list[m].t < t - reach { i = m + 1 } else { end = m } }
-        while i < list.count, list[i].t <= t + reach { if copying || !list[i].own { offer(list[i].t, list[i].word) }; i += 1 }
-        return (c.snapToFrame(at), word)
+    /// The time to stick to, or the nearest frame. Where it was counts too: going up or down doesn't change the time by the way.
+    private func stick(_ t: Double, _ aims: inout Snapper, own: Double, free: Bool) -> (t: Double, word: String?) {
+        let c = model.comp, reach = 8 / space.perSecond
+        guard !free, model.timeline.snapping else { return (c.snapToFrame(t), nil) }
+        let hit = aims.snap([t], reach)
+        if abs(own - t) <= min(reach, hit.map { abs($0.shift) } ?? reach) { return (c.snapToFrame(own), nil) }
+        return (c.snapToFrame(hit?.target.t ?? t), hit?.target.title)
     }
 
     /// The nearest value worth sticking to: where it was, zero, the default, other keyframes. Otherwise a round one.
@@ -449,7 +442,7 @@ extension CurveGraph {
 
     /// A tick in the trackpad when something new is lined up.
     private func show(_ g: [GuideLine]) {
-        if g.count != guides.count || zip(g, guides).contains(where: { $0.time != $1.time || $0.value != $1.value }), !g.isEmpty { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+        if g.count != guides.count || zip(g, guides).contains(where: { $0.time != $1.time || $0.value != $1.value }), !g.isEmpty { Haptics.tick() }
         guides = g
     }
 
@@ -462,19 +455,23 @@ extension CurveGraph {
         let list: [(i: Int, dims: [Int])]
         /// From values to the graph's.
         let fit: GraphScale
+        /// How much lower and higher all of them can go together: the first one at its limit stops them, so they keep their shape.
+        let room: ClosedRange<Double>
+
+        init(ref: PropRef, prop: Prop, spec: ParamSpec?, path: Bool, start: Double, list: [(i: Int, dims: [Int])], fit: GraphScale) {
+            (self.ref, self.prop, self.spec, self.path, self.start, self.list, self.fit) = (ref, prop, spec, path, start, list, fit)
+            var a = -Double.infinity, b = Double.infinity
+            if let r = spec?.range {
+                for x in list {
+                    let v = prop.keys[x.i].v.components ?? []
+                    for d in x.dims where v.indices.contains(d) { a = max(a, r.lowerBound - v[d]); b = min(b, r.upperBound - v[d]) }
+                }
+            }
+            room = min(a, 0)...max(b, 0)
+        }
 
         func up(_ i: Int, _ d: Int) -> Double { let c = prop.keys[i].v.components ?? [0]; return fit.up(c[min(d, c.count - 1)]) }
-
-        /// How much higher (or lower) all of them can go together: the first one at its limit stops them, so they keep their shape.
-        func reach(_ dv: Double) -> Double {
-            guard let r = spec?.range else { return dv }
-            var a = -Double.infinity, b = Double.infinity
-            for x in list {
-                let v = prop.keys[x.i].v.components ?? []
-                for d in x.dims where v.indices.contains(d) { a = max(a, r.lowerBound - v[d]); b = min(b, r.upperBound - v[d]) }
-            }
-            return dv.clamped(min(a, 0), max(b, 0))
-        }
+        func reach(_ dv: Double) -> Double { dv.clamped(room.lowerBound, room.upperBound) }
     }
 
     private func held() -> [Held] {
@@ -534,7 +531,7 @@ extension CurveGraph {
 
     /// Moves the selected keyframes in time and value; in the speed graph, up and down changes how fast they are passed.
     private func move(_ p: NSPoint, _ grabbed: (line: Line, key: Int, side: Bool?)?, clicked: @escaping () -> Void) -> Gesture {
-        var list: [Held] = [], stops: [Stop] = [], base: (line: Line, key: Int)?
+        var list: [Held] = [], aims = (moved: Snapper([]), copied: Snapper([])), base: (line: Line, key: Int)?
         let t0 = space.time(p.x), g0 = space.value(p.y), byHand = grabbed != nil
         return changing(p, { [weak self] name, q, f in
             guard let self else { return }
@@ -542,7 +539,7 @@ extension CurveGraph {
             if list.isEmpty {
                 self.refresh()
                 list = self.held()
-                stops = self.stops(Set(list.flatMap { h in h.list.map { h.start + h.prop.keys[$0.i].t } }))
+                aims = self.aims(list)
                 let front = list.first { $0.ref == self.state.front } ?? list.first
                 base = grabbed.map { ($0.line, $0.key) } ?? self.lines.last { $0.ref == front?.ref }.map { ($0, front?.list.first?.i ?? 0) }
             }
@@ -553,7 +550,7 @@ extension CurveGraph {
             var lines: [GuideLine] = [], said: [String] = []
             let was = l.start + l.track.prop.keys[min(i, l.track.prop.keys.count - 1)].t
             if dt != 0 {
-                let s = self.stick(was + dt, stops, own: was, free: free, copying: copying)
+                let s = copying ? self.stick(was + dt, &aims.copied, own: was, free: free) : self.stick(was + dt, &aims.moved, own: was, free: free)
                 dt = s.t - was
                 if let w = s.word { lines.append(GuideLine(time: s.t)); said.append(w) }
                 self.model.timeline.guide = s.word.map { TimelineState.Guide(t: s.t, label: $0, lanes: nil) }
@@ -688,13 +685,14 @@ extension CurveGraph {
     private func stretch(_ x: Int, _ y: Int, _ p: NSPoint) -> Gesture? {
         guard let b = box?.insetBy(dx: 11, dy: 11) else { return nil }
         let a = space.time(b.minX), z = space.time(b.maxX), lo = space.value(b.maxY), hi = space.value(b.minY), list = held()
-        let edge = NSPoint(x: x < 0 ? b.minX : b.maxX, y: y < 0 ? b.minY : b.maxY), off = NSPoint(x: edge.x - p.x, y: edge.y - p.y), stops = stops(Set(list.flatMap { h in h.list.map { h.start + h.prop.keys[$0.i].t } }))
+        let edge = NSPoint(x: x < 0 ? b.minX : b.maxX, y: y < 0 ? b.minY : b.maxY), off = NSPoint(x: edge.x - p.x, y: edge.y - p.y)
+        var aims = aims(list).moved
         var g = changing(p, { [weak self] name, q, f in
             guard let self else { return }
             let mid = f.contains(.option), t0 = mid ? (a + z) / 2 : (x < 0 ? z : a), v0 = mid ? (lo + hi) / 2 : (y < 0 ? lo : hi), t1 = x < 0 ? a : z, v1 = y < 0 ? hi : lo
             var kx = 1.0, ky = 1.0, lines: [GuideLine] = [], said: [String] = []
             if x != 0, abs(t1 - t0) > 1e-9 {
-                let s = self.stick(self.space.time(q.x + off.x), stops, own: t1, free: f.contains(.command))
+                let s = self.stick(self.space.time(q.x + off.x), &aims, own: t1, free: f.contains(.command))
                 kx = max(0, (s.t - t0) / (t1 - t0))
                 if let w = s.word { lines.append(GuideLine(time: s.t)); said.append(w) }
             }

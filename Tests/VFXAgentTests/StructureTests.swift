@@ -319,11 +319,11 @@ import VFXRender
         let c = try b.comp, back = try #require(c.clips.first { $0.name.contains("(background)") })
         #expect(back.lane < 0 && back.fit == .fill && back.muted && back.start == 13 && back.duration == 4 && back.effects.first?.type == "gaussianBlur" && back.link == c.clip("c5")?.link)
         #expect(b.ok(["op": "fit_media"]).message.contains("Nothing to do"))
-        b.no(["op": "fit_media", "clip": "c1"], "already fills the frame")
+        #expect(b.ok(["op": "fit_media", "clip": "c1"]).message.contains("c1 “beach” fills the frame already"))
         b.ok(["op": "undo"])
         b.ok(["op": "fit_media", "clip": "c5", "style": "crop"])
         #expect(try b.clip("c5").fit == .fill)
-        b.no(["op": "fit_media"], "Nothing on the main lane has bars")
+        #expect(b.ok(["op": "fit_media"]).message.contains("Nothing to do: all clips on the main lane fill the frame"))
     }
 
     // MARK: Pictures as numbers

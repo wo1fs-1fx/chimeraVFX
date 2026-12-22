@@ -281,19 +281,34 @@ enum Montage {
         let known = Dictionary(looks, uniquingKeysWith: { a, _ in a })
         if !videos.isEmpty, known.values.allSatisfy({ $0.moments.isEmpty }) { notes.append("The videos could not be looked at, so evenly spread parts of them were used.") }
 
-        let cut = try call.text("transition").flatMap { ["none", "no", "cut", "cuts"].contains($0.lowercased()) ? nil : $0 }.map { try Transitions.def($0) }
+        var change = try call.text("transition"), style = call["look"]
+        // "look": "crossfade" is no look.
+        if let w = style?.text, LookStore.shared.find(w) == nil, Words.look(w) == nil, let d = Words.known(w, [.transition]) {
+            call.warn("“\(w)” is a transition and no look, so \(change == nil ? "it was put between the shots" : "it was ignored").")
+            (change, style) = (change ?? d.id, nil)
+        }
+        let cut = try change.flatMap { ["none", "no", "cut", "cuts"].contains($0.lowercased()) ? nil : $0 }.map { try Transitions.def($0) }
         let accent = EffectRegistry.shared["flashCut"]
         let wanted = try call.names("motion"), motions = Motion.named(wanted), still = !wanted.isEmpty && motions.isEmpty
         for n in motions { _ = try Motion.preset(n) }
-        let grade = try call["look"].flatMap { ["none", ""].contains($0.text?.lowercased() ?? "-") ? Optional<JSON>.none : $0 }.map { try Effects.look(named: $0, call) }
+        let grade = try style.flatMap { ["none", ""].contains($0.text?.lowercased() ?? "-") ? Optional<JSON>.none : $0 }.map { try Effects.look(named: $0, call) }
         let shape = try call.choice("fit", ["crop", "blur"], also: ["fill": "crop", "cover": "crop", "fit": "blur", "contain": "blur", "whole": "blur"])
-        let sound = try call.flag("keep_sound") ?? false, replace = try call.flag("replace") ?? false
+        let sound = try call.flag("keep_sound") ?? false, wish = try call.flag("replace"), mine = Set((items + [song].compactMap { $0 }).map(\.path))
+        /// The files as they are, one after the other: whoever put them there meant them for this.
+        func isRaw(_ c: Comp, _ p: Project) -> Bool {
+            c.clips.allSatisfy { k in
+                guard let m = p.item(k.media), mine.contains(m.path) else { return false }
+                return k.effects.isEmpty && k.masks.isEmpty && k.transitionIn == nil && k.transitionOut == nil && k.speed == 1 && !k.props.values.contains(where: \.isAnimated) && (m.kind == .image || abs(k.sourceDuration - m.duration) < 0.1)
+            }
+        }
         call.progress(0.95, "Putting it together")
 
         let r: (ids: [ID], music: ID?, base: Double, markers: Int, joins: Int, project: Project) = try call.edit { p in
+            let raw = wish == nil && !p.mainComp.clips.isEmpty && isRaw(p.mainComp, p), replace = wish ?? raw
+            if raw { call.warn("The timeline only had these files as they are, uncut, so the montage took their place. With \"replace\": false it comes after them.") }
             if replace { p.mainComp.clips = []; p.mainComp.markers = [] }
             let c = p.mainComp, base = Edits.pictureEnd(c)
-            if base > 0, !replace { call.warn("The timeline had \(Read.count(c.clips.count, "clip")) already; the montage comes after them, at \(Show.time(base)). With \"replace\": true it takes their place.") }
+            if base > 0 { call.warn("The timeline had \(Read.count(c.clips.count, "clip")) already; the montage comes after them, at \(Show.time(base)). With \"replace\": true it takes their place.") }
             let stock = items.map { Edits.media($0, in: &p) }
             var used: [ID: [ClosedRange<Double>]] = [:], times: [ID: Int] = [:], ids: [ID] = [], row: [Clip] = []
             // Whole frames, counted from the start, so rounding never adds up.

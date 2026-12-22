@@ -379,11 +379,11 @@ extension AppModel {
         if atStart, timeline.skim == nil, let n = comp.clip(first.id) { player.seek(n.start) }
     }
 
-    /// Moves what was chosen last by frames: keyframes, an edge, or clips.
+    /// Moves what was chosen last by frames: keyframes, an edge, the cut under a transition, or clips.
     func nudge(_ frames: Int) {
         let d = Double(frames) * comp.frame, id = compID
         if !keys.isEmpty { moveKeys(by: d, from: keys, gesture: "nudge keys"); endGesture(); return }
-        if let e = edge, comp.clip(e.clip) != nil { nudge(e, by: d); return }
+        if let e = edge ?? transition.map({ ClipEdge($0.clip, atStart: $0.atStart, rolls: true) }), comp.clip(e.clip) != nil { nudge(e, by: d); return }
         let free = unlocked(clips), before = comp
         guard !free.isEmpty else { return }
         if timeline.tool == .slip {
@@ -429,7 +429,7 @@ extension AppModel {
     func moveLanes(_ by: Int) {
         let ids = Set(unlocked(clips).map(\.id)), id = compID
         guard !ids.isEmpty else { return }
-        edit(by > 0 ? "Move Up" : "Move Down") { p in Timeline.move(ids, by: 0, lanes: by, comp: id, in: &p) }
+        edit(by > 0 ? "Move Up" : "Move Down") { p in Timeline.move(ids, by: 0, lanes: by, trading: true, comp: id, in: &p) }
     }
 
     /// Changes flags of the selected clips together: when some have it and some don't, all get it.
@@ -546,18 +546,24 @@ extension AppModel {
         if places.count == 1 { select(transition: places[0]) }
     }
 
-    /// Where a transition goes when no place was given: the selected one, the ends of the selected clips, or the cut nearest to the playhead.
+    /// Where a transition goes when no place was given: the selected one, the edge clicked last, the ends of the selected clips, or the cut
+    /// nearest to the playhead.
     var transitionPlaces: [TransitionRef] {
         if let t = transition { return [t] }
+        // (At a cut it belongs to the clip after it.)
+        if let e = edge, let k = comp.clip(e.clip) {
+            let next = e.atStart ? nil : Timeline.neighbor(k, after: true, in: comp)
+            return [next.map { TransitionRef($0.id, atStart: true) } ?? TransitionRef(k.id, atStart: e.atStart)]
+        }
         let s = clips.filter { $0.kind.isVisual || $0.kind == .audio }
         if !s.isEmpty {
             // Two neighbours: only the cut between them.
             if s.count == 2, let a = s.min(by: { $0.start < $1.start }), let b = Timeline.neighbor(a, after: true, in: comp), s.contains(b) { return [TransitionRef(b.id, atStart: true)] }
             return s.flatMap { k in [TransitionRef(k.id, atStart: true), Timeline.neighbor(k, after: true, in: comp).map { TransitionRef($0.id, atStart: true) } ?? TransitionRef(k.id, atStart: false)] }
         }
-        let edges = comp.clips.filter { $0.kind.isVisual }.flatMap { k in [(k.start, TransitionRef(k.id, atStart: true)), (k.end, TransitionRef(k.id, atStart: false))] }
-        guard let n = edges.min(by: { (abs($0.0 - player.time), $0.1.atStart ? 0 : 1) < (abs($1.0 - player.time), $1.1.atStart ? 0 : 1) }) else { return [] }
-        return [n.1]
+        // (Of several at the same time the one of the main lane.)
+        let t = now, edges = comp.clips.filter { $0.kind.isVisual }.flatMap { k in [true, false].map { (far: abs(($0 ? k.start : k.end) - t), after: (k.lane == 0 ? 0 : 2) + ($0 ? 0 : 1), ref: TransitionRef(k.id, atStart: $0)) } }
+        return edges.min { ($0.far, $0.after) < ($1.far, $1.after) }.map { [$0.ref] } ?? []
     }
 
     func removeTransition(_ r: TransitionRef) {
@@ -577,7 +583,7 @@ extension AppModel {
     @discardableResult
     func addEffect(_ type: String, preset: String? = nil, params: [String: Value] = [:], to ids: [ID]? = nil) -> [ID] {
         guard let def = EffectRegistry.shared[type] else { say("There is no effect “\(type)”.", bad: true); return [] }
-        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : "Select a clip first.")
+        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : onlySounds ? "“\(def.name)” changes pictures. Select a clip that has one." : "Select a clip first.")
         guard !list.isEmpty else { return [] }
         var values = def.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
         values.merge(params) { $1 }

@@ -93,12 +93,24 @@ enum MovieExport {
             if hevc {
                 c[AVVideoProfileLevelKey] = (p.quality == .best ? kVTProfileLevel_HEVC_Main10_AutoLevel : kVTProfileLevel_HEVC_Main_AutoLevel) as String
             } else {
-                c[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
+                c[AVVideoProfileLevelKey] = level(p)
                 c[AVVideoH264EntropyModeKey] = AVVideoH264EntropyModeCABAC
             }
             s[AVVideoCompressionPropertiesKey] = c
         }
         return s
+    }
+
+    /// What the file asks of a player, as H.264 defines it: at most this many blocks in a frame, blocks and bits in a second. (With the hint
+    /// above the encoder would say 4.0 for 60 frames a second, and players that believe it might give up.)
+    private static func level(_ p: ExportPlan) -> String {
+        let frame = (p.width + 15) / 16 * ((p.height + 15) / 16), second = Double(frame) * p.rate.value
+        let all: [(CFString, frame: Int, second: Double, bits: Int)] = [
+            (kVTProfileLevel_H264_High_3_0, 1620, 40_500, 12_500_000), (kVTProfileLevel_H264_High_3_1, 3600, 108_000, 17_500_000), (kVTProfileLevel_H264_High_3_2, 5120, 216_000, 25_000_000),
+            (kVTProfileLevel_H264_High_4_0, 8192, 245_760, 25_000_000), (kVTProfileLevel_H264_High_4_1, 8192, 245_760, 62_500_000), (kVTProfileLevel_H264_High_4_2, 8704, 522_240, 62_500_000),
+            (kVTProfileLevel_H264_High_5_0, 22_080, 589_824, 168_750_000), (kVTProfileLevel_H264_High_5_1, 36_864, 983_040, 300_000_000), (kVTProfileLevel_H264_High_5_2, 36_864, 2_073_600, 300_000_000),
+        ]
+        return (all.first { frame <= $0.frame && second <= $0.second && p.bitRate <= $0.bits }?.0 ?? kVTProfileLevel_H264_High_AutoLevel) as String
     }
 
     static func soundSettings(_ p: ExportPlan) -> [String: Any] {

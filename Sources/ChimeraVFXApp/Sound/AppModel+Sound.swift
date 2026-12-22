@@ -8,6 +8,8 @@ import VFXRender
 extension AppModel {
     /// Something can be heard on the timeline.
     var sounds: Bool { project?.isHeard(comp) ?? false }
+    /// All that is selected can only be heard: nothing that changes pictures fits.
+    var onlySounds: Bool { !clips.isEmpty && clips.allSatisfy { $0.kind == .audio } }
 
     /// The clips a command about sound is for: the selected ones that can be heard. nil means all.
     private var heard: [Clip]? {

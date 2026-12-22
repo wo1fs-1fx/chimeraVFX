@@ -24,12 +24,15 @@ enum Dragged {
         return i
     }
 
-    /// What a drop brings: library items, or files from the Finder.
-    enum Load { case items([LibraryItem]), files([URL]) }
+    /// What files are dragged as.
+    static let files = [NSPasteboard.PasteboardType.fileURL] + Promised.types
+
+    /// What a drop brings: library items, files from the Finder, or files that another program has yet to make.
+    enum Load { case items([LibraryItem]), files([URL]), promised(Promised) }
     static func load(_ info: NSDraggingInfo) -> Load? {
         let b = info.draggingPasteboard
         if b.types?.contains(type) ?? false { return items.isEmpty ? nil : .items(items) }
         if let u = b.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !u.isEmpty { return .files(u) }
-        return nil
+        return Promised(info).map(Load.promised)
     }
 }

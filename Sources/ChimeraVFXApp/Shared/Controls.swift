@@ -226,7 +226,7 @@ struct Chip: View {
     var body: some View {
         let label = HStack(spacing: 4) {
             if let symbol { Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold)) }
-            Text(text).font(Theme.font(11, on ? 620 : 500).ui).lineLimit(1)
+            if !text.isEmpty { Text(text).font(Theme.font(11, on ? 620 : 500).ui).lineLimit(1) }
         }
         .foregroundStyle((on ? Theme.accentBright : (over && action != nil ? Theme.text : Theme.text2)).ui)
         .padding(.horizontal, 8).frame(height: 21)

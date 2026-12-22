@@ -96,9 +96,9 @@ import VFXCore
     }
 
     @Test func theDocumentIsUpToDate() throws {
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("docs/AGENTS.md")
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("AGENTS.md")
         let text = try String(contentsOf: file, encoding: .utf8)
-        #expect(text == Guide.document + "\n", "docs/AGENTS.md is older than the commands. Write it again: chimeravfx docs > docs/AGENTS.md")
+        #expect(text == Guide.document + "\n", "AGENTS.md is older than the commands. Write it again: chimeravfx docs > AGENTS.md")
         for o in Op.all { #expect(text.contains("| `\(o.name)` |")) }
     }
 }

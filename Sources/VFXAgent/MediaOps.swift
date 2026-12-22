@@ -106,7 +106,7 @@ enum Media {
             if known.count > 1 { throw CommandError("“\(w)” fits \(known.count) media items: \(known.prefix(12).map(\.label).joined(separator: ", ")). Use the id of the one you mean.") }
             guard w.contains("/") || w.hasPrefix("~") else {
                 let old = f.project.comps.flatMap(\.clips).first { $0.id == w }
-                throw CommandError(old == nil ? f.noMedia(w) : "“\(w)” is a clip, not media. To put it on the timeline again use duplicate.")
+                throw CommandError(old.map { "\($0.label) is on the timeline already, at \(Show.span($0)). Change it with set or animate; duplicate makes a second one." } ?? f.noMedia(w))
             }
             return try probe(try Tools.files([w]).files, call)
         }
@@ -202,9 +202,11 @@ enum Media {
         for (i, m) in list.prefix(most).enumerated() {
             call.progress(Double(i) / Double(min(most, list.count)), "Looking at \(m.name)")
             let n = m.kind == .image ? 1 : 4, times = (0..<n).map { (Double($0) + 0.5) / Double(n) * m.duration }
-            guard let row = try? Exporter.contactSheet(Tools.stage(m, project: p.id), times: times, columns: 4, width: 960, engine: tools.engine), let middle = try? tools.picture(of: m, project: p.id, at: m.duration / 2) else { call.warn("\(m.label) can't be shown."); continue }
+            guard let row = try? Exporter.contactSheet(Tools.stage(m, project: p.id), times: times, columns: 4, width: 960, engine: tools.engine) else { call.warn("\(m.label) can't be shown."); continue }
             rows.append(row)
-            said.append("\(rows.count). \(Summary.line(m, uses: 1, gone: false)), in the middle \(words(Analysis.see(middle)))")
+            // What it shows is only said when the project doesn't know it yet.
+            let middle = m.labels?.isEmpty == false ? nil : try? tools.picture(of: m, project: p.id, at: m.duration / 2)
+            said.append("\(rows.count). \(Summary.line(m, uses: 1, gone: false))\(middle.map { ", in the middle \(words(Analysis.see($0)))" } ?? "")")
         }
         guard let picture = stack(rows) else { throw CommandError("None of these can be shown.") }
         if list.count > most { call.warn("Only the first \(most) of \(list.count). For the others name them.") }

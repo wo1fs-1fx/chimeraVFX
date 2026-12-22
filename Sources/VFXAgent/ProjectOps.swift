@@ -32,8 +32,15 @@ enum Format {
         case "43", "classic", "vhs": return (1440, 1080)
         case "219", "cinema", "cinemascope", "ultrawide": return (2560, 1080)
         default:
-            guard let n = Read.numbers(.string(s)), n.count == 2, n[0].value >= 16, n[1].value >= 16 else { return nil }
-            return (n[0].value.whole, n[1].value.whole)
+            if let n = Read.numbers(.string(s)), n.count == 2, n[0].value >= 16, n[1].value >= 16 { return (n[0].value.whole, n[1].value.whole) }
+            // "vertical (1080x1920)": the size in it.
+            if let r = s.range(of: #"\d{2,5}\s*[x×X*]\s*\d{2,5}"#, options: .regularExpression), r != s.startIndex..<s.endIndex { return size(String(s[r])) }
+            // "Full HD portrait", "4K 9:16": one word says the shape, another how fine it is.
+            let words = s.split { !$0.isLetter && !$0.isNumber && $0 != ":" }.map(String.init)
+            let all = words.count > 1 ? words.compactMap(size) : [], wide = all.first { $0.w > $0.h }
+            guard let tall = all.first(where: { $0.w <= $0.h }) else { return wide }
+            let fine = Double(wide?.h ?? 1080) / 1080
+            return ((Double(tall.w) * fine).whole, (Double(tall.h) * fine).whole)
         }
     }
 
