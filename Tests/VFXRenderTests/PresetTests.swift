@@ -6,9 +6,12 @@ import Testing
 @testable import VFXEffects
 @testable import VFXRender
 
+/// Makes effects and presets known once; the tests here have some hundred cases.
+private let library: Void = EffectLibrary.install()
+
 /// Ready-made movement: every preset on every kind of clip it is for, on clips of all lengths, sizes and places, alone and together.
 @Suite struct MotionPresetTests {
-    init() { EffectLibrary.install() }
+    init() { _ = library }
 
     static let kinds: [ClipKind] = [.video, .image, .text, .shape, .solid, .comp, .null, .adjustment]
 
@@ -326,7 +329,7 @@ import Testing
 
 /// Titles: what they are made of, in all formats and lengths, with short, long, odd and missing texts, and how they look.
 @Suite struct TitlePresetTests {
-    init() { EffectLibrary.install() }
+    init() { _ = library }
 
     static let formats: [(Int, Int, Double)] = [(1920, 1080, 30), (1080, 1920, 30), (1080, 1080, 60), (3840, 2160, 24000.0 / 1001), (640, 360, 25)]
     static let long = "The complete and slightly embarrassing history of a small ceramics workshop by the sea that nobody expected to survive its second winter"
@@ -495,7 +498,7 @@ import Testing
 
 /// Looks: what they are made of exists and takes their settings, and each of them does something to a picture without leaving holes in it.
 @Suite struct EffectStackTests {
-    init() { EffectLibrary.install() }
+    init() { _ = library }
 
     @Test func settingsFit() {
         let all = PresetRegistry.shared.stacks
