@@ -787,6 +787,15 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
 
     // MARK: Finding out what a file is
 
+    /// Settings from real files: two camcorder-like ones, one with its own tables, and three that aren't interlaced.
+    @Test func h264SaysWhetherItIsInterlaced() {
+        func says(_ hex: String) -> Bool { Interlaced.h264(stride(from: 0, to: hex.count, by: 2).map { i in UInt8(hex.dropFirst(i).prefix(2), radix: 16)! }) }
+        #expect(says("67640029acd94078044fde0220000003002000000643e2c5b2c0"))
+        #expect(says("67640028ace8078044fde02dc0808190000003001000000303c1f162ea"))
+        for progressive in ["67640028acb403c0113f2e02dc0808190000030001000003003c0f1832a0", "6742c028d900780227e5c05b81010320000003002000000781e30649",
+                            "677a0028b6cd940780227e27016e04040c80000003008000001e078c18cb", "67", ""] { #expect(!says(progressive), "\(progressive)") }
+    }
+
     @Test func whatAFileIs() async throws {
         let m = try await stage.film("My clip.v2.mp4", times: beat(45, 29.97), sound: true)
         #expect(m.name == "My clip.v2" && m.path == stage.file("My clip.v2.mp4").path && m.kind == .video && m.hasAudio && m.fps == 29.97 && abs(m.duration - 1.5015) < 0.03 && m.bookmark != nil && m.bytes ?? 0 > 1000)

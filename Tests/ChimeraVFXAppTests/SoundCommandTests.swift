@@ -98,6 +98,50 @@ struct SoundCommandTests {
         #expect(beats().isEmpty)
     }
 
+    /// They are listened to first, and go only where there is something to hear.
+    @Test func soundEffectsAreHeardOnTheClip() throws {
+        let m = try film(), s = LibraryState(m)
+        m.select("a")
+        s.listen()
+        #expect(!m.player.playing && m.toast?.text == "Select a clip with sound first.")
+        let silent = try #require(m.comp.clip("a"))
+        #expect(m.addEffect("echo").isEmpty && !m.goes(.effect("echo", preset: nil), on: silent) && m.done.isEmpty)
+        m.select("talk")
+        m.player.seek(14)
+        s.listen()
+        // (It lies from 0 to 12: the playhead goes there.)
+        #expect(m.player.playing && m.player.time < 1)
+        s.listen()
+        #expect(!m.player.playing && m.addEffect("echo").count == 1)
+    }
+
+    /// Their cards show the words as they are, in gray, and then with the effect: in every one something is different.
+    @Test func soundEffectsHaveAPicture() throws {
+        _ = ModelBench.home
+        let painter = SoundPicture()
+        func bytes(_ i: CGImage, from: Double, to: Double) throws -> [Int] {
+            let d = try #require(i.dataProvider?.data as Data?), n = i.bytesPerRow
+            return stride(from: Int(Double(i.width) * from) * 4, to: Int(Double(i.width) * to) * 4, by: 4).flatMap { x in (0..<i.height * 3).map { y in Int(d[y / 3 * n + x + y % 3]) } }
+        }
+        for def in EffectRegistry.shared.all where def.kind == .audio && def.id != "voiceIsolation" {
+            let v = painter.settings(def), with = try painter.draw(def, v, width: 88, height: 50), without = try painter.draw(def, v, without: true, width: 88, height: 50)
+            #expect(try bytes(with, from: 0, to: 0.27) == bytes(without, from: 0, to: 0.27), "\(def.id)")
+            let a = try bytes(with, from: 0.3, to: 1), b = try bytes(without, from: 0.3, to: 1), apart = Double(zip(a, b).reduce(0) { $0 + abs($1.0 - $1.1) }) / Double(a.count)
+            #expect(apart > 2.5, "\(def.id) looks like nothing: \(apart)")
+        }
+    }
+
+    @Test func cutsGoToTheBeats() async throws {
+        let m = try film { $0.mainComp.clips[0].duration = 4.8; $0.mainComp.clips[1].start = 4.8 }
+        // The beats are found on the way.
+        m.fitCuts()
+        #expect(await ModelBench.until { m.done.last?.name == "Fit Cuts to Beats" })
+        #expect(abs((m.comp.clip("b")?.start ?? 0) - 5) < 0.04 && m.done.map(\.name) == ["Find Beats", "Fit Cuts to Beats"] && m.toast?.buttons.map(\.title) == ["Undo"], "\(m.toast?.text ?? "")")
+        m.fitCuts()
+        #expect(m.toast?.text == "The cuts are on the beats already." && m.done.count == 2)
+        #expect(m.comp.clip("song")?.start == 0 && m.comp.clip("talk")?.start == 0)
+    }
+
     /// Nothing is recognized here, and macOS isn't asked: the words are made up, and so is what macOS says.
     @Test func captionsFromSpeech() async throws {
         let m = try film(), f = m.captions

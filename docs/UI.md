@@ -60,7 +60,7 @@ Sources/ChimeraVFXApp/
 - `Stage` (VFXRender) knows where clips lie in the picture: size, placement, crop, what is under a point.
 - Dragging from the library: `Dragged.start([item])` / `Dragged.writer`, and `Dragged.load(info)` where it lands.
 - Effects and looks can be new at any time, because agents write them and people save them: lists made from `EffectRegistry` and `LookStore`
-  listen to their `changed` notifications. `CustomEffects.isMine` tells one's own effects from the built-in ones.
+  listen to their `changed` notifications. `CustomEffects.isMine` and `CustomStacks.isMine` tell one's own from the built-in ones.
 
 ### The timeline
 
@@ -68,7 +68,20 @@ Sources/ChimeraVFXApp/
 everything worked out once, `LaneLayout` where lanes and keyframe rows lie. `ClipPainter` and `RowPainter` only draw. Whatever moves without the
 clips (playhead, skimmer, guide, tags, glows) is a layer in `TimelineOverlay` or `GlowLayers`, so playing and skimming draw nothing.
 A drag is a `Hold`: `begin`, `move` for every step, `end` or `cancel`; which one a click starts is decided in `LanesMouse`. `Spoken.swift` tells
-VoiceOver what is drawn: whoever adds something to see there adds it there too.
+VoiceOver what is drawn: whoever adds something to see there adds it there too. No `draw` or `layout` reads the model: from macOS 26 on AppKit
+draws such a view again whenever something it read is set, so they read the copies made in `sync()`.
+
+### Playing
+
+`Screen` draws up to five frames ahead on a thread of its own and puts each on the display when its time comes. When this Mac can't keep up (`adapt`),
+the picture gets softer; where that doesn't help or isn't enough, every second frame is drawn, or every third, evenly. The quality menu shows it.
+A still frame doesn't wait for a look that is new: it is drawn with a coarse one (`Output.unfinished`) and again when `ChimeraFX.ready` says so.
+What takes longer than a frame is begun before it is needed: files (`MediaPool.prepare`), shaders (`GPU.prepare`), looks (`ChimeraFX.prepare`; finished
+tables stay in the caches folder), somebody to be cut out (`SubjectSource.expect`). Anything new that is slow needs the same.
+
+What sticks sticks to the same things everywhere, in the lanes, the ruler and the curve editor: `Timeline.snapTargets` lists them with what they are,
+and a `Snapper` picks one (a cut or the playhead before a beat or a keyframe that is hardly nearer) and holds on to it a little. ⌘ held switches it off.
+Commands act at `model.now`, the skimmer while skimming and the playhead otherwise, and on `model.edge`, the edge that was clicked last.
 
 ## The look
 

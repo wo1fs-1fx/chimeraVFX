@@ -27,7 +27,12 @@ extension Op {
             Arg("volume", .number, "Sound in percent: 100 as recorded, 0 silent"),
             Arg("fit", .choice(["fit", "fill", "stretch", "none"]), "fit: all of it shows, maybe with bars; fill: covers the frame"),
             .motion, .effect, .comp,
-        ], aliases: ["add_video", "add_image", "add_audio", "add_music", "add_photo", "insert_clip", "place_clip", "append_clip", "add_media_to_timeline", "add_to_timeline", "add_sound"], order: ["media", "at"], example: ["media": "beach.mov", "in": 2, "duration": 4], reading: Adding.timed, run: Adding.media),
+        ], aliases: ["add_video", "add_image", "add_audio", "add_music", "add_photo", "insert_clip", "place_clip", "append_clip", "add_media_to_timeline", "add_to_timeline", "add_sound"], order: ["media", "at"], example: ["media": "beach.mov", "in": 2, "duration": 4], reading: { given, rest in
+            Adding.placed(&given, &rest)
+            // "from": 2, "to": 6 is a part of the file.
+            if given["in"] != nil, given["at"] == nil, given["out"] == nil, given["duration"] == nil, let b = given["end"], Easing.key(b.text ?? "") != "end" { (given["out"], given["end"]) = (b, nil) }
+            if let d = Adding.several(given, rest) { throw d }
+        }, run: Adding.media),
         Op("add_text", .clips, .changes, "Puts text over the video. Any text property can be given: size, font, weight, color, position, strokeWidth, boxColor…", [
             .need("text", .text, "What it says; \\n starts a new line", aliases: ["content", "caption", "title", "string", "message"]),
             .at, .duration, .end,
@@ -36,8 +41,10 @@ extension Op {
             Arg("color", .value, "Letter color, like white or #FFCC00", aliases: ["text_color", "font_color"]),
             Arg("font", .text, "Font family; Archivo without it", aliases: ["font_family"]),
             .motion, .lane, .effect, .comp,
-        ], aliases: ["text", "add_caption", "add_subtitle", "add_label"], order: ["text", "at"], example: ["text": "Rome, 1962", "at": 1, "duration": 3, "position": "bottom left", "size": 72], reading: { given, rest in
-            Adding.timed(&given, &rest)
+        ], aliases: ["text", "add_label"], order: ["text", "at"], example: ["text": "Rome, 1962", "at": 1, "duration": 3, "position": "bottom left", "size": 72], reading: { given, rest in
+            Adding.placed(&given, &rest)
+            // "anchor": "bottom": a place
+            if given["position"] == nil, let k = rest.keys.first(where: { ["anchor", "placement", "gravity", "verticalalign", "valign", "verticalposition", "screenposition"].contains(Easing.key($0)) && rest[$0]?.text.flatMap(ParamSpec.namedSpot) != nil }) { given["position"] = rest.removeValue(forKey: k) }
             // {"text": {"content": "Hello", "color": "gold"}}
             guard let o = given["text"].map({ Call.unpacked($0) })?.object, let k = o.keys.first(where: { ["content", "text", "value", "string"].contains(Easing.key($0)) }) else { return }
             given["text"] = o[k]
@@ -48,7 +55,7 @@ extension Op {
             Arg("texts", .list, "What it says: a list of lines, the main one first", aliases: ["text", "fields", "lines", "content"]),
             .at, .duration, .end, Arg("position", .value, "Where, like \"top\" or \"0, -600\" (from the middle); where the design has it without it", aliases: ["pos", "xy"]),
             Arg("scale", .number, "How large, in percent of the design", aliases: ["zoom"]), Arg("color", .value, "Main color, instead of the design's own"), .lane, .comp,
-        ], aliases: ["add_lower_third", "apply_title", "title"], order: ["title", "texts", "at"], example: ["title": "lower third", "texts": ["Ada Lovelace", "Mathematician"], "at": 2], reading: { given, rest in
+        ], aliases: ["apply_title", "title"], order: ["title", "texts", "at"], example: ["title": "lower third", "texts": ["Ada Lovelace", "Mathematician"], "at": 2], reading: { given, rest in
             Adding.timed(&given, &rest)
             Adding.design(&given, &rest)
         }, run: Adding.title),
@@ -67,12 +74,24 @@ extension Op {
         ], aliases: ["shape", "add_rectangle", "add_circle", "draw_shape", "add_line", "add_box"], order: ["shape", "at"], example: ["shape": "ellipse", "size": "300, 300", "fill": "gold", "position": "top right"], reading: Adding.ends, run: Adding.shape),
         Op("add_solid", .clips, .changes, "Puts a full frame of one color on the timeline, for backgrounds and pauses", [
             Arg("color", .value, "Like navy or #101820", aliases: ["fill", "background"]), .duration, .at, .after, .before, .lane, .how, .end, .comp,
-        ], aliases: ["add_color", "add_background", "solid", "add_black"], order: ["color"], example: ["color": "#101820", "duration": 3], reading: Adding.timed, run: Adding.solid),
+        ], aliases: ["add_color", "add_background", "solid", "add_black"], order: ["color"], example: ["color": "#101820", "duration": 3], reading: { given, rest in
+            // "type": "gradient", "colors": ["pink", "navy"]: a background that is more than one color.
+            let kind = rest.keys.first { ["type", "kind", "style", "generator", "background"].contains(Easing.key($0)) }, colors = rest.first { Easing.key($0.key) == "colors" }.map { Call.unpacked($0.value).array?.count ?? 0 } ?? 0
+            let name = kind.flatMap { rest[$0]?.text }.flatMap { Words.known($0, [.generator])?.id } ?? given["color"]?.text.flatMap { Read.color(.string($0)) == nil ? Words.known($0, [.generator])?.id : nil }
+            if let g = name ?? (colors > 1 ? "gradient" : nil), let op = Op.find("add_generator") {
+                var args = given.merging(rest) { a, _ in a }
+                if let kind { args[kind] = nil }
+                if given["color"]?.text.map({ Read.color(.string($0)) == nil }) ?? false { args["color"] = nil }
+                args["generator"] = .string(g)
+                throw Detour(op: op, args: args, note: "A solid has one color, so add_generator was used.")
+            }
+            Adding.timed(&given, &rest)
+        }, run: Adding.solid),
         Op("add_adjustment", .clips, .changes, "Puts an adjustment clip on top: its effects change everything below it", [
             .effect, .at, .duration, .end, .lane, .comp,
         ], aliases: ["add_adjustment_layer", "adjustment_layer", "adjustment"], order: ["effect"], example: ["effect": "filmGrain"], reading: Adding.timed, run: Adding.adjustment),
-        Op("add_generator", .clips, .changes, "Puts a generated picture on the timeline: gradients, particles, audio bars, countdowns… (list_effects with kind generator)", [
-            .need("generator", .text, "Which one", aliases: ["type", "effect", "name", "kind"]),
+        Op("add_generator", .clips, .changes, "Puts a moving picture on the timeline that needs no file: gradient, clouds, aurora, starfield, synthHorizon, neonTunnel, confetti, audioBars, countdown… (list_effects with kind generator)", [
+            .need("generator", .text, "Which one, like \"aurora\"", aliases: ["type", "effect", "name", "kind"]),
             Arg("settings", .object, "Its settings, like {\"speed\": 2}", aliases: ["params", "values", "options"]), Arg("preset", .text, "One of its presets"),
             .at, .duration, .end, .after, .before, .lane, .how, .comp,
         ], aliases: ["generator", "add_generated"], order: ["generator"], example: ["generator": "gradient", "duration": 5], reading: Adding.drawn, run: Adding.generator),
@@ -135,7 +154,7 @@ struct Spot {
             if placed.lane == 0, c.magnetic, want.start > placed.start { call.warn("The main lane has no gaps, so it starts right after the clip before it, at \(Show.time(placed.start)), not at \(Show.time(want.start)).") }
             else { call.warn("\(Show.time(want.start)) is inside another clip, so it went in at the nearest cut, \(Show.time(placed.start)). Use split first to cut there, or how=connect to lay it on top.") }
         }
-        if let lane, placed.lane != lane { call.warn("Lane \(lane) is taken there, so it went to lane \(placed.lane).") }
+        if let lane, placed.lane != lane, call["lane"].map({ Read.number($0) != nil }) ?? false { call.warn("Lane \(lane) is taken there, so it went to lane \(placed.lane).") }
         return placed
     }
 }
@@ -166,9 +185,43 @@ public enum Adding {
         if given["generator"]?.text.map({ Words.known($0, [.generator]) != nil }) ?? true { timed(&given, &rest) }
     }
 
+    /// The same for clips that can move: "animation_in": "fade", "exit": "slide left" say how they arrive and leave.
+    @Sendable static func placed(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
+        timed(&given, &rest)
+        let leaves: Set<String> = ["exit", "outro", "animationout", "outanimation", "animateout", "motionout", "exitanimation", "exitmotion", "leave", "transitionout"]
+        let arrives: Set<String> = ["entrance", "entry", "intro", "animationin", "inanimation", "animatein", "motionin", "enteranimation", "entranceanimation", "entryanimation", "appear", "transitionin"]
+        var ways: [String] = []
+        for k in rest.keys.sorted() {
+            let out = leaves.contains(Easing.key(k))
+            guard out || arrives.contains(Easing.key(k)), let s = rest[k]?.text else { continue }
+            rest[k] = nil
+            if !MotionWords.isNone(s) { ways.append(out && !Op.words(s).contains("out") ? s + " out" : s) }
+        }
+        if !ways.isEmpty { given["motion"] = .list((given["motion"].flatMap { Call.unpacked($0).strings } ?? []) + ways) }
+    }
+
+    /// "clips": [{"path": "a.mp4", "start": 0, "end": 3}, …]: a clip for each of them, one after the other.
+    static func several(_ given: [String: JSON], _ rest: [String: JSON]) -> Detour? {
+        guard let list = given["media"]?.array, list.contains(where: { $0.object != nil }), let op = Op.find("add_clip"), let batch = Op.find("batch") else { return nil }
+        let starts = list.compactMap { $0.field("start", "start_time", "begin").flatMap(Read.number)?.value }
+        // Starts that go on from clip to clip are places on the timeline; otherwise they are seconds of each file.
+        let row = starts.count == list.count && zip(starts, starts.dropFirst()).allSatisfy { $0 < $1 }
+        let steps = list.map { j -> JSON in
+            var o = given.merging(rest) { a, _ in a }
+            o["media"] = nil
+            for (k, v) in j.object ?? ["media": j] {
+                let name = op.arg(k)?.name ?? k
+                o[!row && name == "at" ? "in" : !row && name == "end" ? "out" : name] = v
+            }
+            o["op"] = "add_clip"
+            return .object(o)
+        }
+        return Detour(op: batch, args: ["ops": .array(steps)], note: "A list of clips is an add_clip for each of them.")
+    }
+
     /// Lines as drawing programs write them: x1, y1, x2, y2, or a start and an end that are places.
     @Sendable static func ends(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
-        timed(&given, &rest)
+        placed(&given, &rest)
         for (to, x, y, time) in [("from", "x1", "y1", "at"), ("to", "x2", "y2", "end")] where given[to] == nil {
             if let a = rest.keys.first(where: { Easing.key($0) == x }), let b = rest.keys.first(where: { Easing.key($0) == y }), let p = rest[a], let q = rest[b] {
                 (given[to], rest[a], rest[b]) = (.array([p, q]), nil, nil)
@@ -199,7 +252,8 @@ public enum Adding {
     /// “duration”, or the time until “end”. A length that isn't given is the usual one, cut short where the video ends.
     static func length(_ call: Call, _ f: Finder, usual: Double, start: Double, clip: Bool = true) throws -> Double {
         if let d = try f.length("duration") { return d }
-        if let e = try f.moment("end") {
+        // "end": "end" on an empty timeline is all of it.
+        if let e = try f.moment("end"), e > start || Easing.key(call["end"]?.text ?? "") != "end" {
             guard e > start else { throw CommandError("“end” (\(Show.time(e))) has to be after the start (\(Show.time(start))).") }
             return e - start
         }
@@ -261,6 +315,12 @@ public enum Adding {
                 } else { placed = try Spot.place(k, m.kind == .audio ? .sound : .main, call, f, in: &p) }
                 last = placed.id
                 ids.append(placed.id)
+                if !call.has("fit"), hasBars(placed, m, f.comp), let like = filled(f.comp) {
+                    // As it was done with the others.
+                    placed.fit = .fill
+                    Edits.change(placed.id, comp, in: &p) { $0.fit = .fill }
+                    call.warn("\(ids.count == 1 ? "It fills" : "They fill") the frame like \(like) (“fit”: “fill”).")
+                }
                 bars(placed, m, f.comp, call)
                 // What is laid on top hides what is below; people mean that less often than it happens.
                 if placed.lane > 0, m.kind != .audio, !more.contains(where: { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) }),
@@ -293,7 +353,13 @@ public enum Adding {
         }
         k.speed = try call["speed"].map { try Setter.speed($0, note: call.warn) } ?? 1
         k.sourceIn = try at("in") ?? 0
-        guard k.sourceIn < m.duration - 0.01 else { throw CommandError("“in” is \(Show.time(k.sourceIn)), but \(m.label) is only \(Show.time(m.duration)) long.") }
+        guard k.sourceIn < m.duration - 0.01 else {
+            // Taken for the place on the timeline: “in” 6 and “out” 11 of a file of 5 seconds.
+            let end = try at("out"), from = k.sourceIn
+            if !f.comp.clips.isEmpty, !call.has("at"), let d = call.handed(to: "add_clip", without: "in", ["at": .number(from), "out": .null].merging(end.map { ["duration": .number($0 - from)] } ?? [:]) { a, _ in a },
+                                                                         "“in” and “out” are seconds of the file, and \(m.label) is only \(Show.time(m.duration)) long. So \(Show.time(from)) was taken as its place on the timeline (“at”).") { throw d }
+            throw CommandError("“in” is \(Show.time(from)), but \(m.label) is only \(Show.time(m.duration)) long.")
+        }
         var out = try at("out") ?? m.duration
         if out > m.duration + 0.02 { call.warn("\(m.label) is only \(Show.time(m.duration)) long, so it plays to its end."); out = m.duration }
         guard out > k.sourceIn else { throw CommandError("“out” (\(Show.time(out))) has to be after “in” (\(Show.time(k.sourceIn))).") }
@@ -317,11 +383,20 @@ public enum Adding {
         if let d = call.draft { d.bars.append((c.id, k.id)) } else { call.warn(s) }
     }
 
+    private static func hasBars(_ k: Clip, _ m: MediaItem, _ c: Comp) -> Bool {
+        m.width > 0 && k.fit == .fit && k.lane == 0 && abs(Double(m.width) / Double(m.height) / (c.size.x / c.size.y) - 1) > 0.03
+    }
+
+    /// A clip on the main lane that was made to fill the frame, when at least half of those with another shape were.
+    private static func filled(_ c: Comp) -> ID? {
+        let all = Timeline.lane(0, of: c).filter { [.video, .image].contains($0.kind) }, full = all.filter { $0.fit == .fill }
+        return full.count * 2 >= all.count ? full.last?.id : nil
+    }
+
     /// What there is to say about a clip that leaves bars in the frame.
     static func barsNote(_ k: Clip, _ m: MediaItem, _ c: Comp) -> String? {
-        guard m.width > 0, k.fit == .fit, k.lane == 0 else { return nil }
+        guard hasBars(k, m, c) else { return nil }
         let a = Double(m.width) / Double(m.height), b = c.size.x / c.size.y
-        guard abs(a / b - 1) > 0.03 else { return nil }
         return "\(k.label) (\(m.width)×\(m.height)) has another shape than the frame, so there are bars \(a > b ? "above and below" : "at the sides"). To fill the frame: \(Show.call("set", ["clip": .string(k.id), "set": ["fit": "fill"]])). For a blurred copy behind it: \(Show.call("fit_media", ["clip": .string(k.id)]))."
     }
 

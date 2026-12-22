@@ -235,8 +235,13 @@ final class LibraryState {
 
     func card(_ id: String) -> Card? { shelves.lazy.flatMap(\.cards).first { $0.id == id } }
 
-    func pick(_ ids: [String]) {
+    /// The card a key used while it was only pointed at. The strip below doesn't open for it, so the cards stay where they are under the pointer.
+    private(set) var passing: String?
+
+    func pick(_ ids: [String], passing: Bool = false) {
         guess = nil
+        let open = lead.map { $0.id != self.passing } ?? false
+        self.passing = passing && !open ? ids.last : nil
         guard ids != picked else { return }
         chosen[tab] = ids
         added = nil
@@ -313,6 +318,15 @@ final class LibraryState {
             }
             used += 1
         } else { use(c) }
+    }
+
+    /// Plays the clip a sound effect would go on, or stops. (The space bar does it too, with the pointer on a card.)
+    func listen() {
+        let m = model, list = m.aimed.filter(m.hasSound)
+        if m.player.playing { m.player.pause(); return }
+        guard let k = list.first else { m.say("Select a clip with sound first."); return }
+        if !list.contains(where: { $0.contains(m.player.time) }) { m.player.seek(k.start) }
+        m.player.play()
     }
 
     /// The selected files.

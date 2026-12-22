@@ -98,13 +98,16 @@ extension AppModel {
     private func add(stack s: EffectStack) {
         let list = changeable(aimed.filter { $0.kind.isVisual }, hint: "Select a clip first.")
         guard !list.isEmpty else { return }
+        var made: [ID] = []
         edit("Add \(s.name)") { p in
             for k in list {
                 let new = s.effects.filter { EffectRegistry.shared[$0.type] != nil }.map { Effect(id: p.newID("e"), type: $0.type, params: $0.params.mapValues { Prop($0) }) }
+                made += new.map(\.id)
                 _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].effects += new } }
             }
         }
         if selection.isEmpty, let k = list.first { select(k.id) }
+        effect = clip?.effects.first { made.contains($0.id) }?.id
         visit(list)
     }
 
@@ -119,11 +122,13 @@ extension AppModel {
                     _ = p.edit(compID) { c in if let i = c.index(k.id), let j = c.clips[i].effects.firstIndex(where: { $0.id == e.id }) { c.clips[i].effects[j].params["look"] = v; c.clips[i].effects[j].enabled = true } }
                 } else {
                     let e = Effect(id: p.newID("e"), type: ChimeraFX.effect, params: ["look": v])
-                    _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].effects.append(e) } }
+                    _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].add(look: e) } }
                 }
             }
         }
         if selection.isEmpty, let k = list.first { select(k.id) }
+        // Its strength is what people change next.
+        effect = clip?.effects.first { $0.type == ChimeraFX.effect }?.id
         visit(list)
     }
 
@@ -274,7 +279,8 @@ extension AppModel {
             made = p.edit(compID) { Timeline.place(clips, in: &$0).map(\.id) } ?? []
         }
         if loops { say("A composition can't play inside itself.") }
-        if !made.isEmpty { select(Set(made)) }
+        // (Of a title its words lead: the inspector shows them to be typed. Its lowest clip is often a line or a box.)
+        if !made.isEmpty { select(Set(made), lead: linked ? made.first { comp.clip($0)?.kind == .text } : nil) }
     }
 
     /// A file of another project for this one. What lies in the other project's own folder is copied: it goes when that project goes.
@@ -560,26 +566,46 @@ extension AppModel {
         // What was offered for the shape before is out of place now.
         if toast?.busy == false { endToast() }
         let ids = r.cut.isEmpty ? r.barred : r.cut, clips = ids.count == 1 ? "One clip" : "\(ids.count) clips"
-        func instead(_ name: String, _ fit: FitMode, blurred: Bool = false) -> Toast.Button {
-            .init(title: name) { [weak self] in
-                self?.edit(name) { p in
-                    for k in ids {
-                        let fill = Effect(id: p.newID("e"), type: "fillBars")
-                        p.edit(id) { c in
-                            guard let i = c.clips.firstIndex(where: { $0.id == k }) else { return }
-                            c.clips[i].fit = fit
-                            if blurred, !c.clips[i].effects.contains(where: { $0.type == fill.type }) { c.clips[i].effects.append(fill) }
-                        }
-                    }
-                }
-            }
-        }
+        func instead(_ name: String, _ fit: FitMode, blurred: Bool = false) -> Toast.Button { .init(title: name) { [weak self] in self?.seat(ids, fit, blurred: blurred, name) } }
         let blurred = instead("Blurred Bars", .fit, blurred: true)
         if !r.cut.isEmpty {
-            say("\(clips) \(ids.count == 1 ? "was" : "were") cropped to fill the new frame.", [instead("Black Bars", .fit), blurred])
+            say("\(clips) \(ids.count == 1 ? "was" : "were") cropped to fill the new frame.", [instead(comp.bars, .fit), blurred])
         } else if !ids.isEmpty {
             say("\(clips) \(ids.count == 1 ? "has" : "have") bars at the sides now.", [instead("Fill the Frame", .fill), blurred])
         }
+    }
+
+    /// How clips of another shape than the frame sit in it: cut to fill it, or with bars that are black or a blurred copy of the clip.
+    func seat(_ ids: [ID], _ fit: FitMode? = nil, blurred: Bool, _ name: String) {
+        let comp = compID
+        edit(name) { p in
+            for k in ids {
+                let new = p.newID("e")
+                p.edit(comp) { c in if let i = c.index(k) { if let fit { c.clips[i].fit = fit }; c.clips[i].blurBars(blurred, new) } }
+            }
+        }
+    }
+
+    /// Whether a clip leaves bars in the frame, or has its blurred copy there. (Above other clips it is those that show beside it.)
+    func hasBars(_ k: Clip) -> Bool {
+        if k.blursBars { return true }
+        guard k.lane == 0, [.video, .image, .comp].contains(k.kind), let s = Stage.size(k, evaluator, at: 0) else { return false }
+        return s.x < comp.size.x * 0.97 || s.y < comp.size.y * 0.97
+    }
+}
+
+extension Comp {
+    /// The background beside a clip of another shape, as people call it.
+    var bars: String { background == .black ? "Black Bars" : "Plain Bars" }
+}
+
+extension Clip {
+    private static let bars = "fillBars"
+    /// Whether what it leaves free in the frame is filled with a soft copy of it.
+    var blursBars: Bool { effects.contains { $0.type == Clip.bars } }
+    /// `new`: an id for the effect that does it.
+    mutating func blurBars(_ on: Bool, _ new: ID) {
+        if !on { effects.removeAll { $0.type == Clip.bars } } else if !blursBars { effects.append(Effect(id: new, type: Clip.bars)) }
     }
 }
 

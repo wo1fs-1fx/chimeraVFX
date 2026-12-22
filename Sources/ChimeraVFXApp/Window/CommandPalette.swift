@@ -71,7 +71,7 @@ final class CommandList {
     func prepare() async {
         await Task.detached(priority: .userInitiated) { _ = LookStore.shared.all; _ = CommandWords.all }.value
         let made = read()
-        library = (made.count, made.entries, await Task.detached(priority: .userInitiated) { made.words.map { Matcher.Text($0, $1, group: $2, presets: $3) } }.value)
+        library = (made.count, made.entries, await Task.detached(priority: .userInitiated) { made.words.map { Matcher.Text($0, $1, group: $2, menu: $3, presets: $4) } }.value)
         for s in Set(made.entries.map(\.symbol) + CommandList.symbols.values + CommandList.elements.values.map(\.symbol) + ClipKind.allCases.map(Theme.symbol) + ["film.stack"]) {
             try? await Task.sleep(for: .milliseconds(30))
             for c in [Theme.text2, Theme.accent] { _ = Ink.symbol(s, 12, c, .medium) }
@@ -85,15 +85,15 @@ final class CommandList {
         var out: [Entry] = []
         let none = model?.selection.isEmpty ?? true, closed = model?.project == nil
         // By the item, or else by its menu.
-        let missing = ["Clip": none ? "Select a clip first" : "Not possible with this clip", "Animate": none ? "Select a clip or keyframes first" : "Select keyframes first",
-                       "Edit": none ? "Select a clip first" : "Not possible with this clip", "Undo": "Nothing to undo", "Redo": "Nothing to redo", "Paste Effects": "Copy a clip first", "Paste Effects and Motion": "Copy a clip first",
-                       "Open Nested Clip": "Select a nested clip first", "Leave Nested Clip": "This isn’t a nested clip", "Recent Exports": "Nothing was exported yet",
+        let missing = ["Clip": none ? "Select a clip first" : "Not possible with this clip", "Animate": none ? "Select a clip or keyframes first" : "Select keyframes first, or put the playhead on one", "Reverse Keyframes": "Select keyframes first",
+                       "Edit": none ? "Select a clip first" : "Not possible with this clip", "Undo": "Nothing to undo", "Redo": "Nothing to redo", "Paste Effects": "Copy a clip first", "Save Effects as Stack…": none ? "Select a clip first" : "The clip needs two effects or more", "Paste Effects and Motion": "Copy a clip first",
+                       "Unnest Clips": (model?.clips.contains { $0.kind == .comp } ?? false) ? "It plays at another speed" : "Select a nested clip first", "Open Nested Clip": "Select a nested clip first", "Leave Nested Clip": "This isn’t a nested clip", "Recent Exports": "Nothing was exported yet",
                        "Transform": none ? "Select a clip first" : "Put the playhead on the clip first", "Link Clips": "Select several clips first", "Unlink Clips": none ? "Select a clip first" : "This clip isn’t linked",
                        "Sound": "No sound on the timeline yet", "End with the Picture": "No sound goes on after the last picture", "Detach Audio": "Select a video first",
-                       "Find Beats": "No sound on the timeline yet", "Fit Cuts to Beats": "Find or add beats first", "Find Scene Cuts": "Select a video first", "Close Gaps": "There are no gaps here", "Range Around Selected Clips": "Select a clip first",
+                       "Find Beats": "No sound on the timeline yet", "Fit Cuts to Beats": "Put some clips on the main lane and music below them first", "Find Scene Cuts": "Select a video first", "Close Gaps": "There are no gaps here", "Range Around Selected Clips": "Select a clip first",
                        "Remove All Markers": "There are no markers", "Next Marker": "There are no markers", "Previous Marker": "There are no markers", "Remove All Beats": "There are no beats",
                        "Clear Range": "There is no range", "Delete Range": "There is no range", "Stagger": "Select several clips first", "Turn Along Its Path": none ? "Select a clip first" : "This clip doesn’t move yet", "Select Everything After Playhead": "Nothing comes after the playhead",
-                       "Save Picture…": "Nothing on the timeline yet", "Copy Picture": "Nothing on the timeline yet", "Export…": "Nothing on the timeline yet"]
+                       "Save Picture…": "Nothing on the timeline yet", "Copy Picture": "Nothing on the timeline yet", "Export…": "Nothing on the timeline yet", "Save Captions…": "There are no captions yet"]
         let values: Set<String> = ["Blend Mode", "Label Color", "Playback Quality", "Curve"]
         let skip: Set<String> = ["Effects", "Title", "Background", "Overlay", "Transition", "Services", "Bring In", "Send Out"]
         let groups = Set(MotionPreset.Group.allCases.map(\.name))
@@ -111,7 +111,7 @@ final class CommandList {
                 guard name != "Command Palette…", name != "Cross Dissolve", !said.contains(name) else { continue }
                 let item = i
                 out.append(Entry(id: "menu:" + (path + [name]).joined(separator: "/"), title: mine?.words ?? name, detail: path.joined(separator: " ▸ "), kind: "", symbol: element?.symbol ?? CommandList.symbols[path[0]] ?? "command",
-                                 keys: Keycaps.of(i), on: mine?.isOn ?? false, needs: needs, aside: mine == nil || values.contains(path[path.count - 1]), place: 0, menu: path.count > 1 ? path[path.count - 1] : "", names: CommandWords.of([name] + path), tags: (element?.tags ?? []).joined(separator: " ")) { [weak self] in
+                                 keys: Keycaps.of(i), on: mine?.isOn ?? false, needs: needs, aside: mine == nil || values.contains(path[path.count - 1]), place: 0, menu: path.count > 1 ? path[path.count - 1] : "", names: CommandWords.of([name] + path), tags: (element.map { $0.tags + ["element"] } ?? []).joined(separator: " ")) { [weak self] in
                     if let needs { self?.model?.say(needs + ".") } else if let mine { mine.fire() } else { NSApp.sendAction(a, to: item.target, from: item) }
                 })
             }
@@ -143,7 +143,7 @@ final class CommandList {
     private func things() -> (entries: [Entry], texts: [Matcher.Text]) {
         if library.count != CommandList.count {
             let made = read()
-            library = (made.count, made.entries, made.words.map { Matcher.Text($0, $1, group: $2, presets: $3) })
+            library = (made.count, made.entries, made.words.map { Matcher.Text($0, $1, group: $2, menu: $3, presets: $4) })
         }
         return (library.entries, library.texts)
     }
@@ -152,13 +152,13 @@ final class CommandList {
         return EffectRegistry.shared.all.count + r.motions.count + r.titles.count + r.stacks.count + LookStore.shared.all.count
     }
 
-    private func read() -> (count: Int, entries: [Entry], words: [(title: String, more: String, group: String, presets: String)]) {
-        var out: [Entry] = [], words: [(String, String, String, String)] = [], places: [String: Double] = [:]
+    private func read() -> (count: Int, entries: [Entry], words: [(title: String, more: String, group: String, kind: String, presets: String)]) {
+        var out: [Entry] = [], words: [(String, String, String, String, String)] = [], places: [String: Double] = [:]
         func add(_ item: LibraryItem, _ id: String, _ title: String, _ detail: String, _ kind: String, _ symbol: String, _ tags: [String] = [], in group: String? = nil, presets: [EffectPreset] = [], keys: [String] = []) {
             let group = group ?? detail, place = places[kind + group, default: 0]
             places[kind + group] = place + 0.25
             out.append(Entry(id: "\(kind):\(id)", title: title, detail: detail, kind: kind, symbol: symbol, keys: keys, place: min(3, place), item: item) { [weak model] in model?.use(item) })
-            words.append((title, ([kind, detail] + tags).joined(separator: " "), group, presets.map(\.name).joined(separator: " ")))
+            words.append((title, ([detail] + tags).joined(separator: " "), group, kind, presets.map(\.name).joined(separator: " ")))
         }
         let r = PresetRegistry.shared
         // (The effect behind the looks does nothing without one.)
@@ -186,7 +186,7 @@ final class CommandList {
             // (With the project: what was used is remembered, and every project has a clip c1.)
             let here = c.id == m.compID, at = "\(p.id)/\(c.id)"
             for k in c.clips {
-                out.append(Entry(id: "clip:\(at)/\(k.id)", title: k.name, detail: here ? TimeText.clock(k.start) : "\(TimeText.clock(k.start)) in “\(c.name)”", kind: "Clip", symbol: Theme.symbol(k.kind)) { [weak m] in
+                out.append(Entry(id: "clip:\(at)/\(k.id)", title: k.name, detail: here ? c.clock(k.start) : "\(c.clock(k.start)) in “\(c.name)”", kind: "Clip", symbol: Theme.symbol(k.kind)) { [weak m] in
                     guard let m else { return }
                     m.go(to: c.id)
                     m.select(k.id)
@@ -195,7 +195,7 @@ final class CommandList {
                 })
             }
             for x in c.markers where !x.name.isEmpty {
-                out.append(Entry(id: "marker:\(at)/\(x.id)", title: x.name, detail: TimeText.clock(x.t), kind: "Marker", symbol: "bookmark.fill") { [weak m] in m?.go(to: c.id); m?.player.seek(x.t); m?.timeline.reveal(x.t) })
+                out.append(Entry(id: "marker:\(at)/\(x.id)", title: x.name, detail: c.clock(x.t), kind: "Marker", symbol: "bookmark.fill") { [weak m] in m?.go(to: c.id); m?.player.seek(x.t); m?.timeline.reveal(x.t) })
             }
             if !here, c.id != p.main || !m.trail.isEmpty { out.append(Entry(id: "comp:\(at)", title: c.name, detail: "\(c.clips.count) clips", kind: "Composition", symbol: Theme.symbol(.comp)) { [weak m] in m?.go(to: c.id) }) }
         }
@@ -340,7 +340,7 @@ enum Matcher {
         /// Other names for it.
         let names: [UInt8]
         let more: [UInt8]
-        /// The name of what it belongs to, and that of its menu.
+        /// The name of what it belongs to, and that of its menu, or of all things of its kind.
         let group: [UInt8], menu: [UInt8]
         /// What its presets are called.
         let presets: [UInt8]

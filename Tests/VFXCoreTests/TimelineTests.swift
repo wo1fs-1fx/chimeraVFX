@@ -43,7 +43,6 @@ import Testing
         #expect(starts(p) == ["c1": 0, "c2": 2, "c3": 6, "t1": 3])
     }
 
-    /// What a clip does as it arrives and as it leaves goes along with its edges. What happens in between, or follows something in the picture, stays.
     /// When a clip can be seen as it is meant to be.
     @Test func knowsWhereClipsStand() {
         func clip(_ props: [String: [(Double, Double)]], long: Double = 4) -> Clip {
@@ -64,6 +63,7 @@ import Testing
         #expect(stands(clip(["opacity": [(0, 0), (0.4, 100)], "rotation": [(0.1, 0), (0.5, 9)]], long: 0.5)) == [0.25, 0.25])
     }
 
+    /// What a clip does as it arrives and as it leaves goes along with its edges. What happens in between, or follows something in the picture, stays.
     @Test func movementsKeepToTheirEdges() {
         /// When its keyframes are after the edges were dragged by this much.
         func times(_ t: [Double], _ v: [Double], start: Double = 0, end: Double = 0) -> [Double] {

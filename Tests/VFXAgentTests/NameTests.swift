@@ -26,9 +26,11 @@ import VFXRender
     /// An effect has to be found by its own name, whatever words others have.
     @Test func everythingIsFoundByItsOwnName() {
         _ = CommandEngine.library
-        for d in EffectRegistry.shared.all where d.id != "chimeraFX" && !CustomEffects.isMine(d.id) {
+        for d in EffectRegistry.shared.all where d.id != "chimeraFX" {
             for n in [d.id, d.name, d.name.lowercased()] {
                 let got = try? Effects.def(n, [d.kind], "effect")
+                // (Another test makes effects of its own and deletes them meanwhile.)
+                if EffectRegistry.shared[d.id] == nil { continue }
                 #expect(got.map { $0.id == d.id || Easing.key($0.name) == Easing.key(d.name) } ?? false, "“\(n)” leads to \(got?.id ?? "nothing")")
             }
         }
@@ -330,7 +332,7 @@ import VFXRender
         let b = try Bench.colors()
         let m = b.ok(["op": "add_clip", "media": .string(Material.song.path), "at": 0]).clip
         let r = b.ok(["op": "add_effect", "clip": "all", "effect": "vhs"])
-        #expect(b.k(m).effects.isEmpty && b.k("c1").effects.first?.type == "vhs" && r.all.contains("can't have it"), "\(r.all)")
+        #expect(b.k(m).effects.isEmpty && b.k("c1").effects.first?.type == "vhs" && r.warnings.isEmpty, "\(r.all)")
         b.ok(["op": "add_effect", "clip": .list(["c2", m]), "effect": "echo"])
         #expect(b.k("c2").effects.last?.type == "motionEcho" && b.k(m).effects.isEmpty)
         b.ok(["op": "add_effect", "clip": .string(m), "effect": "echo"])

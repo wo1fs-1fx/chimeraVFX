@@ -26,14 +26,21 @@ public enum CustomEffects {
         }
     }
 
-    /// Checks an effect, saves it and makes it known.
-    static func save(_ j: JSON) throws -> EffectDef {
+    /// Checks an effect, tries it out, saves it and makes it known. Also returns how long a picture in HD takes, in milliseconds, and where the
+    /// one it takes the place of is kept.
+    static func save(_ j: JSON) throws -> (def: EffectDef, time: Double, before: URL?) {
         let def = try read(j)
         if !isMine(def.id), let d = EffectRegistry.shared.all.first(where: { $0.id == def.id }) { throw CommandError("“\(d.id)” is the built-in effect \(d.name). Give yours another name.") }
         try check(def)
-        try Files.write(j.data(pretty: true), to: file(def.id))
+        let time = try GPU.shared.trial(def), to = file(def.id), new = try j.data(pretty: true)
+        var before: URL?
+        if let old = try? Data(contentsOf: to), old != new {
+            let u = Files.aside("\(def.id) before", ".json", in: Places.projects.appendingPathComponent(".trash", isDirectory: true))
+            if (try? old.write(to: u)) != nil { before = u }
+        }
+        try Files.write(new, to: to)
         add(def)
-        return def
+        return (def, time, before)
     }
 
     /// Moves one to the Trash. Clips that have it keep it until the app is started again. (What tests make doesn't go to the person's Trash.)
@@ -47,8 +54,11 @@ public enum CustomEffects {
 
     /// Compiles it. What comes out is kept for when it is used.
     private static func check(_ def: EffectDef) throws {
-        guard let e = GPU.shared.check(def) else { return }
-        let lines = e.replacingOccurrences(of: "\(def.id): the shader does not compile: ", with: "").components(separatedBy: " | ").map { $0.hasPrefix("\(def.id):") ? "shader" + $0.dropFirst(def.id.count) : $0 }
+        guard var e = GPU.shared.check(def) else { return }
+        e = String(e.dropFirst("\(def.id): ".count))
+        let start = "the shader does not compile: "
+        guard e.hasPrefix(start) else { throw CommandError("\(e) Nothing was saved.") }
+        let lines = e.dropFirst(start.count).components(separatedBy: " | ").map { $0.hasPrefix("\(def.id):") ? "shader" + $0.dropFirst(def.id.count) : $0 }
         let source = def.shader.components(separatedBy: "\n")
         // "shader:3:12: error: …" with the line it is about.
         let shown = lines.map { l -> String in
@@ -72,6 +82,7 @@ public enum CustomEffects {
         } ?? .filter
         let category = try word(j["category"], EffectCategory.self, "category") ?? (kind == .transition ? .transition : (kind == .generator ? .generate : .stylize))
         let params = try (Call.unpacked(j.first("params", "settings", "parameters") ?? .array([])).array ?? []).map(param)
+        guard name.count <= 80 else { throw CommandError("The name of an effect can have at most 80 letters.") }
         if let twice = Dictionary(grouping: params, by: \.id).first(where: { $0.value.count > 1 })?.key { throw CommandError("Two settings are called “\(twice)”.") }
         let ids = params.map(\.id)
         /// A number, or a setting that holds it.
@@ -102,7 +113,7 @@ public enum CustomEffects {
         let clock = ["fx.time", "fx.frame", "fx.beat", "fx.loud", "fx.progress"].contains { shader.contains($0) }
         return EffectDef(id, name, category, kind: kind, about: j.first("about", "description")?.text ?? "\(name), made with create_effect.", tags: j["tags"]?.strings ?? [], params: params, presets: presets,
                          passes: passes, assets: try (j["assets"]?.strings ?? []).map(asset), memory: try memory(j["memory"], source), animated: j["animated"]?.bool ?? clock,
-                         margin: try source(j["margin"], "“margin”"), follows: { [needs = EffectDef.reads(shader)] _ in needs }, shader: shader)
+                         margin: try source(j["margin"], "“margin”"), follows: { [needs = EffectDef.reads(shader)] _ in needs }, foreign: true, shader: shader)
     }
 
     /// "Heat Wave" → heatWave
@@ -150,7 +161,7 @@ public enum CustomEffects {
         let def = j.first("default", "def", "value"), range = j["range"]?.array?.compactMap(\.double) ?? []
         let k = Easing.key(j.first("kind", "type")?.text ?? (def?.object != nil || def?.array != nil ? "spot" : (def.map { if case .bool = $0 { return "toggle" } else if case .string(let s) = $0, RGBA(s) != nil { return "color" } else { return "number" } } ?? "number")))
         func bounds(_ lo: Double, _ hi: Double) throws -> ClosedRange<Double> {
-            let a = j["min"]?.double ?? range.first ?? lo, b = j["max"]?.double ?? range.last ?? hi
+            let a = (j["min"]?.double ?? range.first ?? lo).clamped(-1e9, 1e9), b = (j["max"]?.double ?? range.last ?? hi).clamped(-1e9, 1e9)
             guard a < b else { throw CommandError("“\(id)”: min has to be smaller than max.") }
             return a...b
         }
@@ -160,18 +171,18 @@ public enum CustomEffects {
         case "integer", "int": let r = try bounds(0, max(10, def?.double ?? 10)); return .integer(id, name, Int(number(r.lowerBound, r)), Int(r.lowerBound)...Int(r.upperBound), help)
         case "percent", "percentage": let r = try bounds(0, 100); return .percent(id, name, number(50, r), r, help)
         case "px", "pixels", "size", "length": let r = try bounds(0, 500); return .px(id, name, number(20, r), r, help)
-        case "angle", "degrees", "rotation": return .angle(id, name, def?.double ?? 0, help, try bounds(-36000, 36000))
+        case "angle", "degrees", "rotation": let r = try bounds(-36000, 36000); return .angle(id, name, number(0, r), help, r)
         case "spot", "point", "position", "center":
-            let p = def.flatMap(Read.numbers) ?? [(50, ""), (50, "")]
-            return .spot(id, name, p[0].value, p.last?.value ?? 50, help)
+            let p = (def.flatMap(Read.numbers) ?? []).map { $0.value.clamped(-1000, 1000) }
+            return .spot(id, name, p.first ?? 50, p.last ?? 50, help)
         case "color", "colour": let c = def.flatMap(Read.color) ?? .white; return .color(id, name, c.hex, help)
         case "toggle", "bool", "boolean", "switch", "flag": return .toggle(id, name, def?.bool ?? false, help)
         case "choice", "enum", "select", "options":
             let o = (j.first("options", "values", "choices") ?? .null).strings ?? []
             guard o.count > 1 else { throw CommandError("“\(id)” needs “options”: at least two words.") }
-            return .choice(id, name, def?.text ?? o[0], o.map { ($0, $0.prefix(1).uppercased() + $0.dropFirst()) }, help)
+            return .choice(id, name, def?.text.flatMap { o.contains($0) ? $0 : nil } ?? o[0], o.map { ($0, $0.prefix(1).uppercased() + $0.dropFirst()) }, help)
         case "curve": return .curve(id, name, help)
-        case "seed": return .integer(id, name, def?.int ?? 1, 0...9999, help)
+        case "seed": return .integer(id, name, Int(number(1, 0...9999)), 0...9999, help)
         default: throw CommandError("“\(id)”: the kind can be number, integer, percent, px, angle, spot, color, toggle, choice or curve, not “\(k)”.")
         }
     }

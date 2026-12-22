@@ -68,8 +68,8 @@ struct KeysPart: View {
 
     private func ease(_ k: KeySummary, into: Bool, _ half: CGFloat) -> some View {
         let e = into ? k.into : k.out, mixed = into ? k.mixedInto : k.mixedOut, unit = k.spec.map { $0.unit == .none ? "" : $0.unit.rawValue } ?? ""
-        return Row(columns: columns, label: into ? "Arrives" : "Leaves", help: into ? "How the value comes to the keyframe: with which speed, and how much of the way there that speed shapes (After Effects: incoming velocity and influence)"
-            : "How the value leaves the keyframe: with which speed, and how much of the way that speed shapes (After Effects: outgoing velocity and influence)", mark: {
+        return Row(columns: columns, label: into ? "Arrives" : "Leaves", help: into ? "How the value comes to the keyframe: with which speed, and how much of the way there that speed shapes (also known as incoming velocity and influence)"
+            : "How the value leaves the keyframe: with which speed, and how much of the way that speed shapes (also known as outgoing velocity and influence)", mark: {
                 IconButton(into ? "arrow.down.right" : "arrow.up.right", into ? "Ease in: come to rest at the keyframe (⇧F9)" : "Ease out: start slowly from the keyframe (⇧⌘F9)", size: 19, glyph: 9, tint: Theme.text3) { desk.model.easyEase(into: into, out: !into) }
             }) {
             HStack(spacing: 6) {

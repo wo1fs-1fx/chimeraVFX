@@ -13,6 +13,10 @@ public final class GPU: @unchecked Sendable {
     private var pipelines: [String: MTLRenderPipelineState] = [:]
     private var programs: [String: (version: Int, result: Result<EffectProgram, CommandError>)] = [:]
     private var building: Set<String> = []
+    /// What an effect on trial is drawn with, by its version.
+    private var trials: [Int: EffectProgram] = [:]
+    /// Versions of effects from outside that the graphics processor gave up on.
+    private var stopped: Set<Int> = []
     private let ahead = DispatchQueue(label: "vfx.shaders", qos: .userInitiated)
 
     private init() {
@@ -52,6 +56,8 @@ public final class GPU: @unchecked Sendable {
     /// An effect's shaders, compiled the first time it is used (about 30 ms) and when it was changed. Others who need them meanwhile wait.
     func program(_ def: EffectDef) throws -> EffectProgram {
         lock.lock()
+        if let p = trials[def.version] { lock.unlock(); return p }
+        if stopped.contains(def.version) { lock.unlock(); throw CommandError("\(def.name) kept the graphics processor busy for too long. It is off until chimeraVFX starts again.") }
         while building.contains(def.id) { lock.wait() }
         if let p = programs[def.id], p.version == def.version { lock.unlock(); return try p.result.get() }
         building.insert(def.id)
@@ -64,6 +70,18 @@ public final class GPU: @unchecked Sendable {
         lock.unlock()
         return try r.get()
     }
+
+    /// Draws with loops that end after so many rounds.
+    func trying(_ def: EffectDef, rounds: Int, _ work: () throws -> Void) throws {
+        let p = try EffectProgram(def, device, rounds: rounds)
+        lock.withLock { trials[def.version] = p }
+        defer { lock.withLock { trials[def.version] = nil } }
+        try work()
+    }
+
+    /// The graphics processor gave up on a frame. It would do the same with the next one, and nothing else on the screen moves meanwhile: what
+    /// may be to blame isn't drawn again.
+    func stop(_ defs: [EffectDef]) { lock.withLock { stopped.formUnion(defs.map(\.version)) } }
 
     /// Compiles what a project uses in the background, so that playing doesn't stop where an effect shows for the first time.
     func prepare(_ project: Project) {
@@ -86,13 +104,17 @@ final class EffectProgram: @unchecked Sendable {
     /// One for each pass; nil for passes the engine does itself (blurs).
     let steps: [MTLRenderPipelineState?]
 
-    init(_ def: EffectDef, _ device: MTLDevice) throws {
+    init(_ def: EffectDef, _ device: MTLDevice, rounds: Int = Leash.most) throws {
         self.def = def
         var functions: [Int: String] = [:]
         for (i, p) in def.passes.enumerated() { if case .shader(let f) = p.work { functions[i] = f } }
         guard !functions.isEmpty else { steps = def.passes.map { _ in nil }; return }
         guard def.passes.count <= 8 else { throw CommandError("\(def.id): an effect can have at most 8 steps") }
-        var source = Prelude.source + EffectProgram.settings(def.allParams) + "\n#line 1 \"\(def.id)\"\n" + def.shader
+        if def.foreign {
+            if let no = Leash.refusal(def.shader) { throw CommandError("\(def.id): \(no)") }
+            guard def.allParams.count <= Leash.settings else { throw CommandError("\(def.id): an effect can have at most \(Leash.settings) settings") }
+        }
+        var source = Prelude.source + EffectProgram.settings(def.allParams) + (def.foreign ? Leash.loops(rounds) : "") + "\n#line 1 \"\(def.id)\"\n" + def.shader
         for (i, f) in functions.sorted(by: { $0.key < $1.key }) { source += Prelude.entry(i, f) }
         let lib: MTLLibrary
         do { lib = try device.makeLibrary(source: source, options: GPU.options) } catch {

@@ -17,11 +17,11 @@ struct FrameFormat: Identifiable, Hashable {
     let use: String
 
     static let all = [
-        FrameFormat(id: "landscape", name: "Landscape", ratio: "16:9", width: 1920, height: 1080, use: "YouTube, TV, presentations"),
-        FrameFormat(id: "vertical", name: "Vertical", ratio: "9:16", width: 1080, height: 1920, use: "Reels, Shorts, TikTok, stories"),
-        FrameFormat(id: "square", name: "Square", ratio: "1:1", width: 1080, height: 1080, use: "Posts and album covers"),
-        FrameFormat(id: "portrait", name: "Portrait", ratio: "4:5", width: 1080, height: 1350, use: "Posts that fill more of a phone"),
-        FrameFormat(id: "cinema", name: "Cinema", ratio: "21:9", width: 2560, height: 1080, use: "Film and music videos"),
+        FrameFormat(id: "landscape", name: "Landscape", ratio: "16:9", width: 1920, height: 1080, use: "For television, computers and video sites"),
+        FrameFormat(id: "vertical", name: "Vertical", ratio: "9:16", width: 1080, height: 1920, use: "For phones: stories and short videos"),
+        FrameFormat(id: "square", name: "Square", ratio: "1:1", width: 1080, height: 1080, use: "For posts and album covers"),
+        FrameFormat(id: "portrait", name: "Portrait", ratio: "4:5", width: 1080, height: 1350, use: "For posts that fill more of a phone"),
+        FrameFormat(id: "cinema", name: "Cinema", ratio: "21:9", width: 2560, height: 1080, use: "For films and music videos"),
     ]
 
     func size(lines: Int) -> (width: Int, height: Int) { (width * lines / 1080, height * lines / 1080) }
@@ -57,13 +57,17 @@ final class StartState {
         return order == .edited ? found : found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    @ObservationIgnored private var readings = 0
     /// Reads the list again, away from the main thread.
     func reload() {
         guard let store = model?.store else { return }
+        readings += 1
+        let mine = readings
         DispatchQueue.global(qos: .userInitiated).async {
             let found = store.scan(), list = found.infos.sorted { $0.modified > $1.modified }, bad = found.problems.sorted { $0.modified > $1.modified }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                guard let self else { return }
+                // (One that began earlier can end later, and knows less.)
+                guard let self, mine == self.readings else { return }
                 if self.all != list { self.all = list }
                 if self.broken != bad { self.broken = bad }
                 if let p = self.picked, !list.contains(where: { $0.id == p }) { self.picked = nil }

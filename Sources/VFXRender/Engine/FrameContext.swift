@@ -32,6 +32,8 @@ public final class FrameContext {
     /// Mattes being drawn right now, and the clips they are for.
     var matting: Set<String> = []
     var fingerprintCache: Int?
+    /// Clips whose subject was already looked for in the frames to come.
+    var lookedAhead: Set<String> = []
     /// Stand-ins for previews, where there is no project to take media and subjects from.
     var samples: (media: Tex?, subject: Tex?)?
     /// Kept alive until the GPU is done with this frame: decoder memory, pictures that are not from the pool.
@@ -40,6 +42,8 @@ public final class FrameContext {
     private var steps = 0
     private let began = DispatchTime.now().uptimeNanoseconds
     private(set) var sent: [MTLCommandBuffer] = []
+    /// Effects in this frame that the app doesn't come with.
+    var foreign: [EffectDef] = []
     private var evaluators: [ID: Evaluator] = [:]
     private var sound: [String: (bands: [Float], wave: [Float])] = [:]
     var pool: TexturePool { engine.pool }
@@ -62,7 +66,11 @@ public final class FrameContext {
             c.addCompletedHandler { _ in withExtendedLifetime(keep) {} }
             held = []
         }
-        c.addCompletedHandler { [weak engine] b in if b.error != nil { engine?.failed.withLock { $0 = true } } }
+        c.addCompletedHandler { [weak engine, foreign] b in
+            guard b.error != nil else { return }
+            engine?.failed.withLock { $0 = true }
+            GPU.shared.stop(foreign)
+        }
         c.commit()
         sent.append(c)
         if wait { c.waitUntilCompleted() }

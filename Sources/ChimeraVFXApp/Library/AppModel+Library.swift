@@ -163,31 +163,27 @@ extension AppModel {
     }
     var music: ID? { songs(comp.clips).first }
 
-    /// Finds the beat of the music on the timeline: of several sounds it is the first one that has a clear beat. The selected clips' own come first,
-    /// and last those in which somebody only talks.
-    func findBeats(selected: Bool = true) {
+    /// Finds the beat of the music on the timeline: of several sounds it is the first one that has a clear beat. The selected clips' own come first.
+    /// `then` happens once they are marked.
+    func findBeats(selected: Bool = true, then: (@MainActor () -> Void)? = nil) {
         let mine = selected ? songs(clips) : [], list = (mine + songs(comp.clips).filter { !mine.contains($0) }).prefix(6).compactMap { project?.item($0) }
         guard let first = list.first, searching[first.id] == nil else { return }
         // (The file may not be in sight.)
         say("Listening to \(list.count == 1 ? "“\(first.name)”" : "the music")…", busy: true)
-        findBeats(in: list)
+        findBeats(in: list, then: then)
     }
     func findBeats(_ id: ID, near bpm: Double? = nil) { if let m = project?.item(id) { findBeats(in: [m], near: bpm) } }
 
     /// The beats are kept with the file and marked wherever it plays. `bpm`: about how fast they should be counted.
-    private func findBeats(in list: [MediaItem], near bpm: Double? = nil) {
+    private func findBeats(in list: [MediaItem], near bpm: Double? = nil, then: (@MainActor () -> Void)? = nil) {
         guard let first = list.first else { return }
         let comp = compID
-        find(first.id, "Finding beats", { m, project in
-            let talks = list.map { list.count > 1 && Analysis.isSpoken($0, project: project) }
-            let list = [false, true].flatMap { t in zip(list, talks).filter { $0.1 == t }.map(\.0) }
-            for m in list.dropLast() { if let b = try? Analysis.beats(m, project: project, near: bpm), b.found { return (m, b) } }
-            return (list.last ?? m, try Analysis.beats(list.last ?? m, project: project, near: bpm))
-        }) { [weak self] p, r in
-            let (m, b) = r
-            if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = b.beats; p.media[i].bpm = b.found ? b.bpm : nil }
-            guard b.found else { return (list.count == 1 ? "“\(m.name)” has no clear beat." : "Nothing on the timeline has a clear beat.", []) }
+        find(first.id, "Finding beats", { try Analysis.music(list, project: $1, near: bpm) }) { [weak self] p, r in
+            if r == nil, list.count == 1, let i = p.media.firstIndex(where: { $0.id == first.id }) { p.media[i].beats = []; p.media[i].bpm = nil }
+            guard let (m, b) = r else { return (list.count == 1 ? "“\(first.name)” has no clear beat." : "Nothing on the timeline has a clear beat.", []) }
+            if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = b.beats; p.media[i].bpm = b.bpm }
             let n = Timeline.markBeats(b.beats, of: m.id, in: &p)
+            if n > 0, let then { DispatchQueue.main.async { MainActor.assumeIsolated(then) } }
             // Songs can be counted twice as fast, or half as fast: which one is meant, only the person knows.
             let other = [("Half as Many", b.bpm / 2), ("Twice as Many", b.bpm * 2)].filter { (45...240).contains($0.1) }
             let cuts = n > 0 && p.comp(comp)?.clips.filter { $0.lane == 0 }.count ?? 0 > 1 ? [Toast.Button(title: "Fit Cuts to Them") { [weak self] in self?.fitCuts() }] : []
@@ -238,7 +234,9 @@ extension LibraryState {
     /// Selects files that were just added.
     func show(files ids: [ID]) {
         if let k = kind, ids.contains(where: { model.project?.item($0)?.kind != k }) { kind = nil }
-        let list = ids.map { "files/media:\($0)" }
+        show(cards: ids.map { "files/media:\($0)" })
+    }
+    func show(cards list: [String]) {
         // The grid gets the new cards first, and the strip below its room.
         DispatchQueue.main.async { [weak self] in
             self?.pick(list)
@@ -252,6 +250,9 @@ extension LibraryState {
         case .look(let id):
             guard c.name != text else { return }
             model.attempt { replace(c.item, by: .look(try LookStore.shared.rename(id, to: text).id)) }
+        case .stack(let id):
+            guard c.name != text else { return }
+            model.attempt { replace(c.item, by: .stack(try CustomStacks.rename(id, to: text))) }
         default: break
         }
     }
@@ -305,9 +306,7 @@ extension LibraryState {
 
     /// A clip at the playhead without the look it has, so a new one starts from the footage. nil when it is gone or has no picture.
     private func footage(_ id: ID, _ comp: ID, _ project: ID) async throws -> CGImage? {
-        guard let p = model.project, p.id == project, let c = p.comp(comp), var k = c.clip(id) else { return nil }
-        k.effects.removeAll { $0.type == ChimeraFX.effect }
-        guard let shot = OwnShot(k, in: p, comp: c, at: model.player.time) else { return nil }
+        guard let p = model.project, p.id == project, let c = p.comp(comp), let k = c.clip(id), let shot = OwnShot(k.ungraded, in: p, comp: c, at: model.player.time) else { return nil }
         let engine = RenderEngine(media: model.media), size = Double(max(1, max(shot.width, c.width)))
         return try await Task.detached(priority: .userInitiated) { try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, 1920 / size)).image }.value
     }
@@ -321,7 +320,7 @@ extension LibraryState {
     // MARK: One's own effects
 
     func delete(_ def: EffectDef) {
-        let word = ["generator": "Generator", "transition": "Transition"][def.kind.rawValue] ?? "Effect"
+        let word = def.kind == .generator ? (Adding.filling.contains(def.id) ? "Background" : "Overlay") : def.kind == .transition ? "Transition" : "Effect"
         model.panels.question = Question(title: "Delete “\(def.name)”?", text: "Clips that use it lose it when the app is started again. The file goes to the Trash.", button: "Delete \(word)", danger: true) { [weak self] in
             self?.model.attempt { try CustomEffects.delete(def.id) }
         }

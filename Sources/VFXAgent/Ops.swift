@@ -118,8 +118,8 @@ public struct Op: @unchecked Sendable {
     private static let loose: Set<String> = ["add_clip", "add_text", "add_title", "add_shape", "add_solid", "add_adjustment", "add_generator", "set", "add_effect", "set_effect", "apply_look",
                                              "add_mask", "set_mask", "add_transition", "add_captions", "create_effect"]
     /// Words that say nothing new in front of the name of an argument, and behind it.
-    private static let before: Set<String> = ["new", "the", "my", "your", "target", "output", "input", "desired", "final", "video"]
-    private static let behind: Set<String> = ["id", "ids", "name", "names", "type", "value", "path", "file", "text", "string", "list", "number", "param", "time", "title"]
+    private static let before: Set<String> = ["new", "the", "my", "your", "target", "output", "input", "desired", "final", "video", "file", "media", "source", "image", "audio", "clip"]
+    private static let behind: Set<String> = ["id", "ids", "name", "names", "type", "value", "path", "paths", "file", "files", "text", "string", "list", "number", "param", "time", "title"]
 
     /// “split_time” or “splitTime”, in small letters: split, time
     static func words(_ s: String) -> [String] {
@@ -132,8 +132,12 @@ public struct Op: @unchecked Sendable {
         return word.isEmpty ? out : out + [word]
     }
 
-    /// The argument a longer name means: “output_path” is the file, “split_time” the moment. When it could be several, it is the one that is needed.
+    /// The argument another name means: “output_path” is the file, “split_time” the moment. When it could be several, it is the one that is needed.
     func meant(_ name: String, given: [String: JSON]) -> Arg? {
+        longer(name, given) ?? Spoken.argument(name, of: self, given: given, loose: Op.loose.contains(self.name))
+    }
+
+    private func longer(_ name: String, _ given: [String: JSON]) -> Arg? {
         let w = Op.words(name), own = Set(Op.words(self.name))
         guard w.count > 1 else { return nil }
         let tails = (1..<w.count).filter { w[..<$0].allSatisfy { own.contains($0) || Op.before.contains($0) } }.compactMap { arg(w[$0...].joined()) }
