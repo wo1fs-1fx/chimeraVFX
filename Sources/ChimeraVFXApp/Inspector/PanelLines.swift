@@ -16,7 +16,7 @@ enum PanelLine: Hashable {
     case effect(ID), effectNote(ID), effectEnd(ID), addEffect
     case mask(ID), maskEnd(ID), noMasks
 
-    enum Extra: Hashable { case fit, parent, blend, matte, matteKind, speed, stretch, reverse, pitch, remap, shutter }
+    enum Extra: Hashable { case fit, bars, parent, blend, matte, matteKind, speed, stretch, reverse, pitch, remap, shutter }
 
     /// The effect whose card it belongs to.
     var card: ID? {
@@ -123,7 +123,8 @@ extension Desk {
     /// Everything the panel shows for a clip, from top to bottom.
     func lines(_ k: Clip) -> [PanelLine] {
         var out: [PanelLine] = []
-        for p in Part.of(k.kind) {
+        // A gap only has a length, and a color when it should be one.
+        for p in Timeline.isGap(k) ? [.solid] : Part.of(k.kind) {
             out.append(.title(p))
             if isOpen(p, k) { fill(&out, p, k) }
             out.append(.end(p))
@@ -165,6 +166,7 @@ extension Desk {
             }
             if p == .transform {
                 if k.kind == .video || k.kind == .image || k.kind == .comp { out.append(.extra(.fit)) }
+                if model.hasBars(k) { out.append(.extra(.bars)) }
                 out.append(.extra(.parent))
             }
         }

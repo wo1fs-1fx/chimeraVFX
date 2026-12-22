@@ -53,12 +53,13 @@ public final class CommandEngine: @unchecked Sendable {
         _ = CommandEngine.library
     }
 
-    /// The effects, looks and fonts, made known once.
-    static let library: Void = {
+    /// The effects, looks and fonts, and what the person has made of them, made known once.
+    public static let library: Void = {
         Fonts.register(Places.resources)
         if EffectRegistry.shared.all.isEmpty { EffectLibrary.install() }
         ChimeraFX.install()
         CustomEffects.load()
+        CustomStacks.load()
     }()
 
     /// One command: `{"op": "add_text", "project": "…", …}`. Never throws: errors come back as results.
@@ -200,6 +201,8 @@ public final class CommandEngine: @unchecked Sendable {
     func batch(_ call: Call) throws -> CommandResult {
         guard let list = call["ops"]?.array, !list.isEmpty else { throw CommandError("“ops” is a list of commands: [{\"op\": \"add_clip\", …}, {\"op\": \"add_text\", …}].") }
         let all = try call.flag("atomic") ?? true, name = try call.text("label")
+        // (A step that turned out to be several.)
+        if let draft = call.draft { return try steps(list, call, draft, all: true) }
         // Someone may change the project while a long batch works on its copy; then it is worked out again from the new version.
         for n in 0..<16 {
             // Two that keep getting in each other's way are kept apart by waits of uneven length.

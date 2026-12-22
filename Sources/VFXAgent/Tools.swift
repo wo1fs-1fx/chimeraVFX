@@ -120,7 +120,7 @@ final class Tools: @unchecked Sendable {
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL
         return try Files.patiently("“\(url.lastPathComponent)”") { [self] in
             guard let stamp = ProjectStore.Stamp(url) else {
-                throw CommandError(errno == EPERM || errno == EACCES ? "macOS doesn't allow reading \(url.path). Allow it in System Settings, Privacy & Security, Files and Folders." : "There is no file at \(url.path).\(Tools.near(url).map { " Did you mean “\($0)”?" } ?? "")")
+                throw CommandError(errno == EPERM || errno == EACCES ? "macOS doesn't allow reading \(url.path). Allow it in System Settings, Privacy & Security, Files and Folders." : "There is no file at \(url.path).\(Tools.near(url))")
             }
             lock.lock()
             let known = probed[url.path]
@@ -136,10 +136,23 @@ final class Tools: @unchecked Sendable {
         }
     }
 
-    /// A file with almost the same name in the same folder.
-    private static func near(_ url: URL) -> String? {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path))?.filter { !$0.hasPrefix(".") } ?? []
-        return Words.near(url.lastPathComponent, names)
+    /// What to say about a file that isn't there: one with almost the same name, what there is instead, or that it can be made here.
+    private static func near(_ url: URL) -> String {
+        let p = url.pathComponents, files = FileManager.default
+        // "/Users/me/…", as in examples.
+        if p.count > 2, p[1] == "Users", !files.fileExists(atPath: "/Users/\(p[2])") { return " There is no “\(p[2])” on this Mac: files of its user are in \(NSHomeDirectory())." + made(url) }
+        var folder = url.deletingLastPathComponent(), name = url.lastPathComponent
+        while folder.path != "/", !files.fileExists(atPath: folder.path) { name = folder.lastPathComponent; folder.deleteLastPathComponent() }
+        let all = ((try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []).filter { MediaProbe.extensions.contains($0.pathExtension.lowercased()) || (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+        let names = all.map(\.lastPathComponent).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        if let n = Words.near(name, names) { return " Did you mean “\(folder.appendingPathComponent(n).path)”?" }
+        return (names.isEmpty || folder.path == "/" ? "" : " In \(folder.path) there \(names.count == 1 ? "is" : "are") \(names.prefix(12).joined(separator: ", "))\(names.count > 12 ? " and \(names.count - 12) more" : "").") + made(url)
+    }
+
+    /// Models make up files like "synthwave_background.mp4". Some of that needs no file.
+    private static func made(_ url: URL) -> String {
+        guard let d = Op.words(url.deletingPathExtension().lastPathComponent).lazy.compactMap({ Words.known($0, [.generator]) }).first else { return "" }
+        return " A picture like that needs no file: \(Show.call("add_generator", ["generator": .string(d.id), "duration": 5]))."
     }
 
     /// Files in what was named: folders are opened with those in them, in the order Finder shows them, other files taken as they are.
@@ -154,7 +167,7 @@ final class Tools: @unchecked Sendable {
                     // "~/Movies/*.mov"
                     let star = u.lastPathComponent
                     if let to = try? FileManager.default.destinationOfSymbolicLink(atPath: u.path) { missing.append("“\(star)” is a link to \(to), and there is nothing."); continue }
-                    guard star.contains("*"), let all = try? FileManager.default.contentsOfDirectory(atPath: u.deletingLastPathComponent().path) else { missing.append("There is no file or folder at \(u.path).\(near(u).map { " Did you mean “\($0)”?" } ?? "")"); continue }
+                    guard star.contains("*"), let all = try? FileManager.default.contentsOfDirectory(atPath: u.deletingLastPathComponent().path) else { missing.append("There is no file or folder at \(u.path).\(near(u))"); continue }
                     let hits = all.filter { fnmatch(star, $0, FNM_CASEFOLD) == 0 && !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
                     if hits.isEmpty { missing.append("No file fits \(u.path).") }
                     out += hits.map { u.deletingLastPathComponent().appendingPathComponent($0).path }

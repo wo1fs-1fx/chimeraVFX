@@ -148,13 +148,17 @@ enum MainMenu {
             ActionItem("Paste", "v", awake: typing) { if !text(#selector(NSText.paste(_:))) { m.paste() } },
             ActionItem("Paste Effects", "v", [.command, .shift], if: { m.canPasteEffects }) { m.pasteAttributes() },
             ActionItem("Paste Effects and Motion", "v", [.command, .option], if: { m.canPasteEffects }) { m.pasteAttributes(motion: true) },
+            ActionItem("Save Effects as Stack…", if: { m.stackable != nil }) { m.saveStack() },
             ActionItem("Duplicate", "d", if: some) { m.duplicate() },
             line,
             ActionItem("Delete", key(NSBackspaceCharacter), [], if: { some() || keyed() || m.transition != nil || m.marker != nil }) { m.deleteSelection() },
             ActionItem("Delete and Close Gap", key(NSBackspaceCharacter), .shift, if: some) { m.deleteSelection(ripple: true) },
             ActionItem("Delete and Leave Gap", key(NSBackspaceCharacter), .option, if: some) { m.deleteLeavingGap() },
             line,
-            ActionItem("Select All", "a", awake: typing) { if !text(#selector(NSText.selectAll(_:))) { m.select(Set(m.comp.clips.filter { !$0.locked && !m.comp.lane($0.lane).locked }.map(\.id))) } },
+            ActionItem("Select All", "a", awake: typing) {
+                if text(#selector(NSText.selectAll(_:))) || (NSApp.keyWindow?.firstResponder as? KeyTaker)?.selectEverything() ?? false { return }
+                m.select(Set(m.comp.clips.filter { !$0.locked && !m.comp.lane($0.lane).locked }.map(\.id)))
+            },
             ActionItem("Deselect All", "a", [.command, .shift]) { m.clearSelection() },
             ActionItem("Select Everything After Playhead", "a", [.command, .option], if: { let t = m.now; return m.comp.clips.contains { $0.start >= t - 1e-6 } }) { m.select(after: m.now) },
             line,

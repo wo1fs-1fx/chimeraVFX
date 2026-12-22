@@ -64,6 +64,24 @@ enum Show {
     /// A command to copy: trim {"clip": "c2", "duration": 3}. It works as a line, too.
     static func call(_ op: String, _ args: JSON) -> String { "\(op) \(spaced(args))" }
 
+    /// How to go on while nothing is on the timeline: calls that only have to be filled in.
+    /// - Parameter idle: also when some files of the project aren't on it.
+    static func next(_ p: Project, idle: Bool = false) -> String? {
+        let id = JSON.string(p.id), seen = p.media.filter { $0.kind != .audio }
+        guard p.mainComp.clips.isEmpty else {
+            let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), rest = p.media.filter { !used.contains($0.id) }
+            guard idle, !rest.isEmpty else { return nil }
+            return "Not on the timeline yet: \(rest.prefix(8).map(\.label).joined(separator: ", "))\(rest.count > 8 ? "…" : ""). Next: \(call("add_clip", ["project": id, "media": .string(rest.prefix(12).map(\.id).joined(separator: ", "))]))."
+        }
+        if seen.isEmpty {
+            return "Next, with files: \(call("add_clip", ["project": id, "media": "/full/path/of/a/video.mp4"])). Without files: \(call("add_generator", ["project": id, "generator": "aurora", "duration": 5])) makes a moving background (gradient, starfield, synthHorizon, neonTunnel…), \(call("add_text", ["project": id, "text": "Hello", "duration": 3])) writes on it."
+        }
+        let song = p.media.first { $0.kind == .audio }
+        var montage: [String: JSON] = ["project": id]
+        if let s = song { montage["music"] = .string(s.id) }
+        return "Next: \(call("add_clip", ["project": id, "media": .string(seen.prefix(12).map(\.id).joined(separator: ", "))])) puts \(seen.count == 1 ? "it on the timeline" : "them on the timeline, one after the other")\(seen.count > 1 || song != nil ? "; \(call("cut_to_beat", .object(montage))) makes a whole montage\(song == nil ? "" : " to the music")" : "")."
+    }
+
     /// JSON with the spaces people put in.
     private static func spaced(_ j: JSON) -> String {
         switch j {

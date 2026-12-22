@@ -298,12 +298,13 @@ struct ClipEditTests {
     // MARK: Drags
 
     /// Drags from one moment and lane to another.
-    private func drag(_ m: AppModel, from a: (t: Double, lane: Int), to b: (t: Double, lane: Int), _ flags: NSEvent.ModifierFlags = [], _ hold: (TimelinePane, Pointer) -> Hold) {
+    private func drag(_ m: AppModel, from a: (t: Double, lane: Int), to b: (t: Double, lane: Int), _ flags: NSEvent.ModifierFlags = [], sticks: Bool = false, _ hold: (TimelinePane, Pointer) -> Hold) {
         let pane = TimelinePane(m)
         pane.frame = NSRect(x: 0, y: 0, width: 1400, height: 600)
         pane.layoutSubtreeIfNeeded()
         pane.sync()
-        m.timeline.snapping = false
+        m.timeline.snapping = sticks
+        defer { m.timeline.snapping = true }
         func at(_ p: (t: Double, lane: Int)) -> Pointer { Pointer(CGPoint(x: pane.sight.x(p.t), y: Double(pane.scene.layout.top(p.lane)) + 6 - pane.sight.top), flags, pane.sight) }
         let h = hold(pane, at(a))
         h.begin()
@@ -340,6 +341,17 @@ struct ClipEditTests {
         let m = try film { p in p.mainComp.clips[3].locked = true }
         drag(m, from: (5, 0), to: (4, 0)) { SlipHold($0, $1, "b") }
         #expect(abs(m.comp.clip("b")!.sourceIn - 21) < 1e-6 && m.comp.clip("s")!.sourceIn == 20)
+    }
+
+    /// A clip that is taken straight up keeps its time, also when the end of something else is nearer. Further to the side it goes where it is put.
+    @Test func liftedClipsKeepTheirTime() throws {
+        for (to, start) in [(5.05, 4.0), (6.5, 5.5)] {
+            let m = try film { $0.mainComp.clips.append(.plain("n", 0, 4 + 1 / 30, .audio, lane: -3)) }
+            m.timeline.perSecond = 100
+            m.select("b")
+            drag(m, from: (5, 0), to: (to, 2), sticks: true) { MoveHold($0, $1, ["b"], lead: "b") {} }
+            #expect(m.comp.clip("b")!.lane == 2 && abs(m.comp.clip("b")!.start - start) < 1e-6, "to \(to): \(m.comp.clip("b")!.start)")
+        }
     }
 
     /// Copies are linked to each other, not to the originals, and leave those and the titles over them alone.

@@ -238,7 +238,9 @@ extension LibraryState {
     /// Selects files that were just added.
     func show(files ids: [ID]) {
         if let k = kind, ids.contains(where: { model.project?.item($0)?.kind != k }) { kind = nil }
-        let list = ids.map { "files/media:\($0)" }
+        show(cards: ids.map { "files/media:\($0)" })
+    }
+    func show(cards list: [String]) {
         // The grid gets the new cards first, and the strip below its room.
         DispatchQueue.main.async { [weak self] in
             self?.pick(list)
@@ -252,6 +254,9 @@ extension LibraryState {
         case .look(let id):
             guard c.name != text else { return }
             model.attempt { replace(c.item, by: .look(try LookStore.shared.rename(id, to: text).id)) }
+        case .stack(let id):
+            guard c.name != text else { return }
+            model.attempt { replace(c.item, by: .stack(try CustomStacks.rename(id, to: text))) }
         default: break
         }
     }
@@ -321,7 +326,7 @@ extension LibraryState {
     // MARK: One's own effects
 
     func delete(_ def: EffectDef) {
-        let word = ["generator": "Generator", "transition": "Transition"][def.kind.rawValue] ?? "Effect"
+        let word = def.kind == .generator ? (Adding.filling.contains(def.id) ? "Background" : "Overlay") : def.kind == .transition ? "Transition" : "Effect"
         model.panels.question = Question(title: "Delete “\(def.name)”?", text: "Clips that use it lose it when the app is started again. The file goes to the Trash.", button: "Delete \(word)", danger: true) { [weak self] in
             self?.model.attempt { try CustomEffects.delete(def.id) }
         }
