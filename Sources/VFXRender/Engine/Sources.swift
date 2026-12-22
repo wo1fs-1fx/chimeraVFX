@@ -78,12 +78,12 @@ public protocol SoundSource: AnyObject, Sendable {
     func spectrum(_ project: Project, comp: ID, at t: Double) -> (bands: [Float], wave: [Float])
 }
 
-/// Finds the person or main subject of a picture.
+/// Finds the person or main subject of a picture. Throws when it couldn't look for them: the next time that may work.
 public protocol SubjectSource: AnyObject, Sendable {
     /// White where the subject is, or nil when nothing was found.
-    func subject(of frame: SourceFrame, device: MTLDevice) -> MTLTexture?
+    func subject(of frame: SourceFrame, device: MTLDevice) throws -> MTLTexture?
     /// Every face in it, the largest first.
-    func faces(of frame: SourceFrame, device: MTLDevice) -> [FacePlace]
+    func faces(of frame: SourceFrame, device: MTLDevice) throws -> [FacePlace]
     /// This one will be asked for in a moment: there is time to look at it before.
     func expect(_ frame: SourceFrame, device: MTLDevice)
 }
