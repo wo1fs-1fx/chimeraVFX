@@ -321,13 +321,23 @@ struct AddingTests {
         // Of another kind.
         m.place(media: ["thin"], .append)
         #expect(m.toast?.text == "“thin” has bars at the sides." && last()?.fit == .fit)
-        m.toast?.buttons.last?.run()
-        m.endToast()
+        // What is offered goes away when somebody has done it elsewhere, like in the inspector.
+        m.seat([try #require(last()?.id)], .fit, blurred: true, "Blurred Bars")
+        #expect(m.toast == nil && last()?.blursBars == true)
         m.use(.media("thin"), at: .lane(0, m.comp.duration, .append))
         #expect(m.toast == nil && last()?.blursBars == true && Set(m.comp.clips.flatMap(\.effects).map(\.id)).count == 2)
         // Above the others a clip is meant to be smaller.
         m.use(.media("wide"), at: .lane(3, 0, .free))
         #expect(m.toast == nil && m.clip?.lane == 3 && m.clip?.fit == .fit)
+    }
+
+    /// Of pictures and a song that were added together a picture leads: that is what the inspector shows.
+    @Test func picturesLead() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("song", 0, 9, .audio, lane: -1), .plain("a", 0, 1), .plain("b", 1, 2)] }
+        m.select(["song", "a", "b"])
+        #expect(m.lead == "a")
+        m.select(["song"])
+        #expect(m.lead == "song")
     }
 
     /// The lines of a ready-made title are typed one by one, whatever clips it is made of.
