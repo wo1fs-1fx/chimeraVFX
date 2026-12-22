@@ -468,5 +468,23 @@ import Testing
         }
     }
 
+    /// A part that is played again gets the masks it had the first time, without a new look at it.
+    @Test func subjectsAreKept() async throws {
+        let device = GPU.shared.device, finder = SubjectFinder()
+        let frames = try (0..<24).map { i in try frame(try Self.picture(640, 360) { Self.ball($0, 180 + Double(i) * 8, 200, 100) }, identity: 200 + i) }
+        func bytes(_ t: MTLTexture?) -> [UInt8] {
+            guard let t else { return [] }
+            var b = [UInt8](repeating: 0, count: t.width * t.height)
+            t.getBytes(&b, bytesPerRow: t.width, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0)
+            return b
+        }
+        let first = frames.map { bytes(finder.subject(of: $0, device: device)) }
+        // Those that aren't among the last few are packed by now.
+        try await Task.sleep(for: .milliseconds(300))
+        for _ in 0..<2 {
+            for (i, f) in frames.enumerated() { #expect(finder.knows(f) && !first[i].isEmpty && bytes(finder.subject(of: f, device: device)) == first[i], "frame \(i)") }
+        }
+    }
+
     final class Lock: @unchecked Sendable { private let l = NSLock(); private(set) var count = 0; func add() { l.lock(); count += 1; l.unlock() } }
 }
