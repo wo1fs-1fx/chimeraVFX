@@ -56,7 +56,13 @@ private struct Welcome: View {
                 VStack(spacing: 0) {
                     (Text("chimera").foregroundStyle(Theme.text.ui) + Text("VFX").foregroundStyle(Theme.accent.ui))
                         .font(Theme.font(mark.width * 0.133, 800, width: 125).ui).kerning(-0.4).fixedSize()
-                    Text(line).font(Theme.font(13, 460).ui).foregroundStyle(Theme.text2.ui).multilineTextAlignment(.center).lineSpacing(3).frame(height: 40, alignment: .top).padding(.top, 9)
+                    Group {
+                        if let c {
+                            // Files have long names, and how far it is must stay in sight.
+                            VStack(spacing: 3) { Text("\(c.words)…").lineLimit(1).truncationMode(.middle); Text(c.percent).monospacedDigit() }
+                        } else { Text(line).multilineTextAlignment(.center).lineSpacing(3) }
+                    }
+                    .font(Theme.font(13, 460).ui).foregroundStyle(Theme.text2.ui).frame(height: 40, alignment: .top).padding(.top, 9).padding(.horizontal, 28)
                     MainButton(title: c != nil ? "Stop" : (s.looking > 0 ? "Opening…" : "Start from Files…")) { if let c { c.stop() } else { s.chooseFiles() } }.disabled(s.looking > 0).padding(.top, 22)
                     Text("or drop them anywhere").font(Theme.font(11, 460).ui).foregroundStyle(Theme.text3.ui).padding(.top, 10).opacity(c == nil ? 1 : 0)
                 }
@@ -70,7 +76,6 @@ private struct Welcome: View {
 
     private var line: String {
         let s = model.start
-        if let c = model.conversions.first { return "\(c.words)…\n\(c.percent)" }
         if s.looking > 0 { return s.looking == 1 ? "Looking at the file…" : "Looking at \(s.looking) files…" }
         return s.hovering ? "Let go to start a project with this.\nIt takes the size of the first video." : "Edit, animate and add effects,\nby hand or together with AI agents."
     }

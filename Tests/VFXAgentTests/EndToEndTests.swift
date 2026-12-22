@@ -68,6 +68,14 @@ import VFXRender
         #expect(try b.comp.clips.isEmpty)
     }
 
+    /// Asked for without waiting, an export says how it stands. Only one that has another before it waits for that.
+    @Test func exportsInARow() throws {
+        let b = try Bench.full()
+        let r = ["a.mp4", "b.mp4"].map { b.ok(["op": "export_video", "file": .string(b.folder.appendingPathComponent($0).path), "wait": 0]) }
+        for x in r { b.engine.exports.cancel(x.data["export"]?.text ?? "") }
+        #expect(!r[0].message.contains("waits for") && r[1].message.contains("waits for the one before it"), "\(r.map(\.message))")
+    }
+
     /// Sizes, parts, sound alone, moving pictures: what people ask for.
     @Test func otherKindsOfFiles() throws {
         let b = try Bench.full()
