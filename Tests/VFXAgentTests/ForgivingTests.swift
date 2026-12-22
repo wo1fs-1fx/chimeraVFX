@@ -53,7 +53,7 @@ import VFXCore
         // Nothing to join: the way to a fade is told, and works.
         let c = try Bench.trip()
         c.ok(["op": "add_solid", "color": "teal", "duration": 4])
-        #expect(c.no(["op": "add_transition", "clip": "all", "transition": "dipToColor"]).message.contains("add_transition {\"clip\": \"all\", \"project\": \"trip\", \"side\": \"end\", \"transition\": \"dipToColor\"}"))
+        #expect(c.no(["op": "add_transition", "clip": "all", "transition": "dipToColor"]).message.contains("add_transition {\"project\": \"trip\", \"transition\": \"dipToColor\", \"clip\": \"all\", \"side\": \"end\"}"))
     }
 
     @Test func everySecondCut() throws {
@@ -73,7 +73,7 @@ import VFXCore
         #expect(b.ok(["op": "add_effect", "clip": "c1", "effect": "opacity", "settings": ["amount": 40]]).warnings.contains { $0.contains("set was used") })
         #expect(b.ok(["op": "set_effect", "clip": "c1", "effect": "scale", "scale": 130]).warnings.contains { $0.contains("set was used") })
         #expect(try b.clip("c1").prop("opacity").value.number == 40 && b.clip("c1").prop("scale").value.point.x == 130 && b.clip("c1").effects.isEmpty)
-        #expect(b.no(["op": "add_effect", "clip": "c1", "effect": "opacity"]).message.contains("set {\"clip\": \"c1\", \"project\": \"trip\", \"set\": {\"opacity\": 50}}"))
+        #expect(b.no(["op": "add_effect", "clip": "c1", "effect": "opacity"]).message.contains("set {\"project\": \"trip\", \"clip\": \"c1\", \"set\": {\"opacity\": 50}}"))
         #expect(b.no(["op": "set", "clip": "c1", "fit": "blur"]).message.contains("“fit” is for videos"))
     }
 
@@ -119,6 +119,10 @@ import VFXCore
         #expect(try b.clip("c1").effects.map(\.params) == [[:]])
         let m = b.no(["op": "add_effect", "clip": "all", "effect": .string(e)]).message
         #expect(m.contains("\(e) is the VHS Tape that c1") && m.contains("set_effect {"), "\(m)")
+        // Nothing to set, or a preset where there are none: the effect or the transition is still what was meant.
+        b.ok(["op": "set_effect", "clip": "c2", "effect": "vhs"]); b.ok(["op": "set_effect", "clip": "all", "effect": "crossfade"])
+        #expect(try b.k("c2").effects.map(\.type) == ["vhs"] && b.comp.clips.filter { $0.transitionIn?.type == "crossfade" }.count == 4)
+        #expect(b.ok(["op": "add_effect", "clip": "c3", "effect": "crossfade", "preset": "smooth"]).warnings.contains { $0.contains("has no presets") })
     }
 
     // MARK: Words and times
@@ -169,6 +173,24 @@ import VFXCore
         // What somebody worked on stays.
         b.ok(["op": "add_effect", "clip": .string(Timeline.lane(0, of: d)[0].id), "effect": "vhs"])
         #expect(b.ok(["op": "cut_to_beat", "duration": 8]).warnings.contains { $0.contains("comes after them") })
+    }
+
+    /// Whole videos under a song that was cut to their length were never edited. A transition can say how often it comes.
+    @Test func uncutVideosAndAShortSong() throws {
+        let b = try Bench.trip()
+        for m in [Material.beach, Material.street] { b.ok(["op": "add_clip", "media": .string(m.path)]) }
+        b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end", "volume": 60])
+        b.ok(["op": "cut_to_beat", "duration": 8, "every": 2, "transition": "glitch at every second cut"])
+        let main = try Timeline.lane(0, of: b.comp), joined = main.indices.filter { main[$0].transitionIn != nil }
+        #expect(try b.comp.duration < 8.2 && joined == main.indices.filter { $0 > 0 && $0 % 2 == 0 }, "\(joined)")
+    }
+
+    /// "to" is a time, and for others the place of the file.
+    @Test func whereTheFileGoes() throws {
+        let b = try Bench.trip(width: 160, height: 90), u = b.folder.appendingPathComponent("a b.mp4")
+        b.ok(["op": "add_solid", "color": "teal", "duration": 1])
+        b.ok(["op": "export_video", "to": .string(u.path), "quality": "small"])
+        #expect(FileManager.default.fileExists(atPath: u.path))
     }
 
     /// Clips that are named to be cut are cut, with what they had behind them, and still fill the frame.
@@ -243,6 +265,30 @@ import VFXCore
         b.ok(["op": "speed_ramp", "clip": .string(k), "points": [["time": 0, "speed": 0.5], ["time": 4, "speed": 0.5]]])
         #expect(try b.clip(k).speed == 0.5 && b.clip(k).props["timeRemap"] == nil && b.clip(k).duration == 12)
         #expect(b.no(["op": "freeze_frame", "clip": .string(k), "at": 1, "duration": "50%"]).message.contains("{\"speed\": 0.5}"))
+    }
+
+    /// A curve in numbers, however they are packed.
+    @Test func curvesInNumbers() throws {
+        let b = try Bench.colors()
+        func keys(_ ease: JSON) throws -> [Keyframe]? {
+            b.ok(["op": "animate", "clip": "c1", "property": "opacity", "from": 0, "to": 100, "ease": ease])
+            return try b.clip("c1").props["opacity"]?.keys
+        }
+        let named = try keys("0.2, 0.9, 0.1, 1")
+        for e: JSON in [[0.2, 0.9, 0.1, 1], [[0.2, 0.9], [0.1, 1]], ["type": "cubicBezier", "points": [0.2, 0.9, 0.1, 1]], ["x1": 0.2, "y1": 0.9, "x2": 0.1, "y2": 1]] { #expect(try keys(e) == named, "\(e)") }
+        b.no(["op": "animate", "clip": "c1", "property": "opacity", "from": 0, "to": 100, "ease": [1, 2]], "four numbers")
+    }
+
+    /// Files that a model made up: what can be made here instead, and never what else lies in a folder.
+    @Test func filesThatWereMadeUp() throws {
+        let b = try Bench.trip(), folder = b.folder.appendingPathComponent("clips")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("private"), withIntermediateDirectories: true)
+        try Data().write(to: folder.appendingPathComponent("taxes.pdf"))
+        func message(_ name: String) -> String { b.no(["op": "import_media", "files": [.string(folder.appendingPathComponent(name).path)]]).message }
+        #expect(message("chrome_title.png").contains("add_title {\"title\": \"Chrome Y2K\"") && message("film_grain_overlay.mov").contains("\"effect\": \"filmGrain\"") && message("synthwave_sunset.mp4").contains("\"generator\": \"synthHorizon\""))
+        #expect(!message("holiday.mp4").contains("private") && !message("holiday.mp4").contains("taxes") && message("holiday.mp4").contains("no video, picture or sound"))
+        try FileManager.default.copyItem(at: Material.tower, to: folder.appendingPathComponent("tower.png"))
+        #expect(message("holiday.mp4").contains("there is tower.png") && b.no(["op": "import_media", "files": [.string(b.folder.path + "/clip/tower.png")]]).message.contains("/clips/tower.png”"))
     }
 
     @Test func forgottenFiles() throws {

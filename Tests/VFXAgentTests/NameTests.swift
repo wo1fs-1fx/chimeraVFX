@@ -166,6 +166,11 @@ import VFXRender
             #expect(stride(from: 0.1, to: 1, by: 0.02).contains { e($0) > 1.01 }, "\(n) goes too far first")
         }
         #expect(Words.curve("cubic-bezier(.17,.67,.83,.67)") != nil && Words.curve("sideways") == nil)
+        // What the words of a name say.
+        for (n, id) in ["easeInEaseOut": "easyEase", "ease in and out": "easyEase", "kCAMediaTimingFunctionEaseOut": "easeOut", "soft start": "easeIn", "quick start": "easeOut", "fast start": "snappy", "slow start and end": "easyEase", "constant speed": "linear", "no easing": "linear",
+                        "hold keyframe": "hold", "interpolatingSpring": "spring", "easeInOutElastic": "elastic", "accelerateDecelerate": "easyEase", "Continuous Bezier": "easyEase", "exponential out": "snappy"] {
+            #expect(Words.curve(n)?.id == id, "\(n): \(Words.curve(n)?.id ?? "nothing")")
+        }
     }
 
     /// Rain is no effect on a clip but a picture of its own: it goes over the clip, or into one that has nothing but a color.

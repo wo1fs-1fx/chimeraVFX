@@ -125,12 +125,17 @@ enum Effects {
         throw CommandError("There is no \(what) “\(name)”.\(Words.meant(name, all.map(\.name) + all.map(\.id)))\(list)")
     }
 
-    static func preset(_ name: String, _ d: EffectDef) throws -> EffectPreset {
+    static func preset(_ name: String, _ d: EffectDef, note: (String) -> Void) throws -> EffectPreset {
         let k = Easing.key(name)
         if let p = d.presets.first(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }) ?? d.presets.first(where: { k.count > 2 && Easing.key($0.name).contains(k) }) { return p }
         // How it is without one.
         if ["default", "defaults", "standard", "normal", "none", "original", "reset"].contains(k) { return EffectPreset("Default", [:]) }
-        throw CommandError(d.presets.isEmpty ? "“\(d.name)” has no presets. Change its settings instead: \(d.allParams.map(\.id).joined(separator: ", "))." : "“\(d.name)” has no preset “\(name)”. Presets: \(d.presets.map(\.name).joined(separator: ", ")).")
+        if d.presets.isEmpty {
+            let own = d.allParams.map(\.id)
+            note("“\(d.name)” has no presets, so “\(name)” was left out.\(own.isEmpty ? "" : " It has settings: \(own.joined(separator: ", ")).")")
+            return EffectPreset("Default", [:])
+        }
+        throw CommandError("“\(d.name)” has no preset “\(name)”. Presets: \(d.presets.map(\.name).joined(separator: ", ")).")
     }
 
     /// An effect as it was asked for.
@@ -245,7 +250,7 @@ enum Effects {
     static func fill(_ e: inout Effect, _ d: EffectDef, _ settings: [String: JSON], _ scene: Read.Scene, name: String, _ call: Call) throws -> [(id: String, text: String)] {
         var said: [(id: String, text: String)] = [], settings = settings, implied = Words.more(name, d)
         func take(_ key: String) -> JSON? { settings.keys.first { Easing.key($0) == key }.flatMap { settings.removeValue(forKey: $0) } }
-        let ready = implied.removeValue(forKey: "preset"), wanted = try (take("preset") ?? ready)?.text.map { try preset($0, d) }
+        let ready = implied.removeValue(forKey: "preset"), wanted = try (take("preset") ?? ready)?.text.map { try preset($0, d, note: call.warn) }
         if let p = wanted { e.params = p.values.mapValues { Prop($0) }; said.append(("preset", "“\(p.name)”")) }
         for k in ["enabled", "on"] where d.param(k) == nil { if let b = take(k)?.bool { e.enabled = b } }
         let about = Words.about(name, d)
@@ -479,8 +484,9 @@ enum Effects {
         if let off { settings[off] = nil }
         if let name, case let f = try call.finder(call.project()), case let clips = try f.editable(), clips.allSatisfy({ Finder.effect(name, $0) == nil }) {
             if let d = try property(name, settings, call) { throw d }
+            if let d = Words.known(name, [.transition]), Words.known(name, [.filter, .audio]) == nil, let x = call.handed(to: "add_transition", without: "effect", ["transition": .string(d.id)], "“\(d.name)” is a transition for a cut, so add_transition was used.") { throw x }
             // It gets there with these settings: that is what was asked for.
-            if !settings.isEmpty || presetName != nil, on != false, mask == nil, let d = Words.known(name, [.filter, .audio]), let x = call.handed(to: "add_effect", without: "settings", settings.isEmpty ? [:] : ["settings": .object(settings)], "\(Finder.some(clips, 4)) had no \(d.name) yet, so it was added.") { throw x }
+            if on != false, mask == nil, let d = Words.known(name, [.filter, .audio]), let x = call.handed(to: "add_effect", without: "settings", settings.isEmpty ? [:] : ["settings": .object(settings)], "\(Finder.some(clips, 4)) had no \(d.name) yet, so it was added.") { throw x }
             if let k = f.comp.clips.first(where: { k in k.effects.contains { $0.id == name } }) { throw CommandError("“\(name)” is on \(k.label), not on \(Finder.some(clips, 4)).") }
         }
         guard !settings.isEmpty || presetName != nil || on != nil || mask != nil else { throw CommandError("Say what to change in “settings”, like {\"amount\": 30}, or “preset” or “enabled”.") }
@@ -493,7 +499,7 @@ enum Effects {
                 guard let d = EffectRegistry.shared[e.type] else { throw CommandError("The effect “\(e.type)” isn't in this version, so it can't be changed. remove_effect takes it off.") }
                 var said: [String] = []
                 if let n = presetName {
-                    let v = try preset(n, d)
+                    let v = try preset(n, d, note: call.warn)
                     Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].params = v.values.compactMapValues { Prop($0) }.filter { a, q in d.param(a).map { Prop($0.def) != q } ?? false } } }
                     said.append("preset \(v.name)")
                 }

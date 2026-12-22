@@ -194,10 +194,12 @@ public enum Adding {
         let leaves: Set<String> = ["exit", "outro", "animationout", "outanimation", "animateout", "motionout", "exitanimation", "exitmotion", "leave", "transitionout"]
         let arrives: Set<String> = ["entrance", "entry", "intro", "animationin", "inanimation", "animatein", "motionin", "enteranimation", "entranceanimation", "entryanimation", "appear", "transitionin"]
         var ways: [String] = []
-        for k in rest.keys.sorted() {
-            let out = leaves.contains(Easing.key(k))
-            guard out || arrives.contains(Easing.key(k)), let s = rest[k]?.text else { continue }
+        for k in rest.keys.sorted() + ["in", "out"] {
+            // ("in": 2 and "out": "end" are times; "out": "fadeOut" isn't.)
+            let time = ["in", "out"].contains(k), out = k == "out" || leaves.contains(Easing.key(k))
+            guard out || time || arrives.contains(Easing.key(k)), let s = (rest[k] ?? given[k])?.text, !time || !s.contains(where: \.isNumber) && !MotionWords.meant(s).isEmpty else { continue }
             rest[k] = nil
+            if time { given[k] = nil }
             if !MotionWords.isNone(s) { ways.append(out && !Op.words(s).contains("out") ? s + " out" : s) }
         }
         if !ways.isEmpty { given["motion"] = .list((given["motion"].flatMap { Call.unpacked($0).strings } ?? []) + ways) }
@@ -436,7 +438,8 @@ public enum Adding {
     private static func again(_ k: Clip, _ words: String, _ c: Comp, _ call: Call, except: Set<ID> = []) {
         func plain(_ s: String) -> String { Easing.key(s) }
         guard let o = c.clips.first(where: { $0.id != k.id && !except.contains($0.id) && $0.kind == .text && plain($0.prop("text").value.text) == plain(words) }), !plain(words).isEmpty else { return }
-        call.warn("\(o.label) said the same already, at \(Show.span(o)). If that one was meant, take this one back with undo and change \(o.id).")
+        let id = JSON.string(o.id), only = o.start < k.end && o.end > k.start ? " To keep only this one: \(Show.call("delete_clips", ["clip": id]))." : ""
+        call.warn("\(o.label) says the same already, at \(Show.span(o)). If that one was meant: undo, then change it, like \(Show.call("set", ["clip": id, "set": ["fadeOut": 0.5]])).\(only)")
     }
 
     /// Text that is wider than the frame gets smaller or breaks into lines, so nobody has to calculate.
