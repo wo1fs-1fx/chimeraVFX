@@ -38,6 +38,26 @@ struct SavingTests {
         #expect(try ModelBench.file(id).name == "Mine")
     }
 
+    /// ⌘S writes at once, and says so only the first time. When it can't it says why, every time.
+    @Test func savingByHand() throws {
+        let m = try ModelBench.open(), id = m.project!.id
+        Saved.set("knowsSaving", nil)
+        for (name, says) in [("One", true), ("Two", false)] {
+            m.edit("Rename") { $0.name = name }
+            m.saveByHand()
+            #expect(!m.unsaved && (m.toast != nil) == says)
+            #expect(try ModelBench.file(id).name == name)
+            m.endToast()
+        }
+        try block(id, true)
+        m.edit("Rename") { $0.name = "Three" }
+        m.saveByHand()
+        #expect(m.unsaved && m.toast?.bad == true)
+        try block(id, false)
+        m.saveByHand()
+        #expect(try ModelBench.file(id).name == "Three")
+    }
+
     @Test func openingAnotherKeepsWhatCouldNotBeSaved() throws {
         let m = try ModelBench.open(), id = m.project!.id, other = try ModelBench.saved("Other")
         try changeOutside(id)
