@@ -126,6 +126,11 @@ import VFXCore
         #expect(b.ok(["op": "set_effect", "clip": "c6", "effect": "fadeOut"]).message.contains("leaves with Fade Out"))
         #expect(try b.clip("c6").transitionIn == nil)
         #expect(b.ok(["op": "add_effect", "clip": "c6", "effect": "fade", "settings": ["duration": 0.4]]).message.contains("Fade In (its first 0.4 s)"))
+        // Of a song it is the sound that fades.
+        b.ok(["op": "add_clip", "media": .string(Material.song.path)])
+        let song = try #require(try b.comp.clips.first { $0.kind == .audio }?.id)
+        b.ok(["op": "set_effect", "clip": .string(song), "effect": "fadeOut", "settings": ["duration": 2]])
+        #expect(try b.clip(song).prop("fadeOut").value == .number(2) && b.clip(song).transitionIn == nil)
         // How long a transition takes can stand among its settings. Without any it says so.
         let long = b.ok(["op": "add_transition", "clip": "c2", "transition": "crossfade", "settings": ["duration": 0.6, "amount": 5]])
         #expect(try b.clip("c2").transitionIn?.duration == 0.6 && long.warnings.contains("“Cross Dissolve” has no settings, so “amount” was ignored."), "\(long.all)")
