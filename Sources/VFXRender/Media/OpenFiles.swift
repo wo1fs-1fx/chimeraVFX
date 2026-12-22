@@ -92,10 +92,10 @@ private final class OpenFile: @unchecked Sendable {
         opened = nil
         mark = url.flatMap { FileMark($0) }
         guard let url, let mark else { return }
-        FileMark.wake(url)
         var h = Hasher()
         h.combine(url.path); h.combine(mark)
         let seed = h.finalize()
+        FileMark.wake(url)
         if let i = ImageFile(url) {
             opened = i.isAnimated ? i.footage(seed: seed).map { .footage($0) } : .still(Still(i, seed: seed))
         } else if let v = VideoFile(url) {

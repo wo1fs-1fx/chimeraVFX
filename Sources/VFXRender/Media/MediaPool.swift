@@ -22,14 +22,14 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
 
     public init() {}
 
-    /// While someone drags the playhead: a frame close to the asked one is fine when it comes sooner. Only once `arrived` is set, as
-    /// somebody has to draw again when the right one is there.
+    /// While someone drags the playhead: a frame close to the asked one is fine when it comes sooner.
     public var scrubbing: Bool {
         get { state.withLockUnchecked { $0.scrubbing } }
         set { state.withLockUnchecked { $0.scrubbing = newValue } }
     }
 
-    /// Called (on any thread) when the right frame has come after another was given for it while scrubbing: draw again.
+    /// Called (on any thread) when the right frame has come after another was given for it while scrubbing: draw again. As long as
+    /// nobody listens here, `scrubbing` changes nothing and only right frames are given.
     public var arrived: (@Sendable () -> Void)? {
         get { state.withLockUnchecked { $0.arrived } }
         set { state.withLockUnchecked { $0.arrived = newValue } }
