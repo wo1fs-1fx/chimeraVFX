@@ -274,7 +274,8 @@ extension AppModel {
             made = p.edit(compID) { Timeline.place(clips, in: &$0).map(\.id) } ?? []
         }
         if loops { say("A composition can't play inside itself.") }
-        if !made.isEmpty { select(Set(made)) }
+        // (Of a title its words lead: the inspector shows them to be typed. Its lowest clip is often a line or a box.)
+        if !made.isEmpty { select(Set(made), lead: linked ? made.first { comp.clip($0)?.kind == .text } : nil) }
     }
 
     /// A file of another project for this one. What lies in the other project's own folder is copied: it goes when that project goes.
