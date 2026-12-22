@@ -8,23 +8,30 @@ Everything happens on this Mac; nothing goes to the internet.
 | Say | You get |
 |---|---|
 | (with a picture) "make this a 6 second vertical clip, slow push in, VHS look, and write SALE on it" | an MP4 |
-| (with a picture) "make this look like an oil painting", "remove the background", "dithered" | a picture |
+| (with a picture) "make this look like an oil painting", "… like a CRT screen", "dithered" | a picture |
 | "a 30 second montage of my Iceland clips to Wraith, vertical, with quick cuts" | a montage cut to the beat |
 | "my Rome photos as a slideshow with music, 3 seconds each" | a slideshow |
 | "take my zebra clip from 0:10 to 0:25, in slow motion, black and white" | that part of the clip |
 | "an intro that says CHIMERA in chrome letters over something 2000s" | an animated title |
 | "export my project Trip to Rome", "… as a vertical video" | your project as an MP4; the project itself stays as it is |
-| "now in black and white", "make it faster", "put the title at the end", "without the snow", "undo that" | the last video, changed |
+| "now in black and white", "make the video faster", "put the title at the end", "without the snow", "undo the last change to the video" | the last video, changed |
 
 Lengths ("8 seconds"), shapes ("vertical", "square", "16:9", "for TikTok"), looks ("old camcorder", "dreamy", "neon noir"),
 weather ("snow", "confetti"), movements ("zoom out", "pan left", "parallax") and titles ("in neon letters", "at the top")
 can all go into one message. Videos are at most three minutes long and always small enough for a chat.
 
+Chimera chooses the Head by the words of a message. When it answers with text instead, say what you want made: "make the
+**video** longer", not only "longer".
+
 ## Your clips and songs
 
-Name them as the files or their folders are called; spaces, capitals and endings don't matter. The Head looks in the
-folders listed in `media-folders.txt`, beside this file: Movies, Music and Pictures until you change it. Open it with
-TextEdit and add a folder per line. An update keeps your list.
+Name them as the files or their folders are called ("my beach, harbour and old city clips"); spaces, capitals and endings
+don't matter. The Head looks in the folders listed in `media-folders.txt`, beside this file: Movies, Music and Pictures
+until you change it. Open it with TextEdit and add a folder per line. An update keeps your list.
+
+## Going on by hand
+
+The last four videos can be opened in chimeraVFX, with all their clips, titles and effects: Agents → Chimera.
 
 ## Lending
 
@@ -35,4 +42,4 @@ also ask for clips, songs and projects of yours by name. Your own computers can 
 
 Chimera runs the Head in its sandbox: without internet, and with nothing of your home folder but the media folders and
 chimeraVFX's projects, which it only reads. Its own files are in `plugin-cache/chimeravfx` in Chimera's data folder:
-the last 20 plans, for changes; `last-job.log`, when something goes wrong. It never keeps more than 1 GB there.
+what the last 20 videos were made of, for changes, and `last-job.log`, about the last one. It never keeps more than 1 GB.
