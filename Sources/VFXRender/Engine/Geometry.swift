@@ -123,6 +123,61 @@ public enum Geometry {
         return k
     }
 
+    /// When a clip holds still the longest, in the composition: its start when nothing moves it, nil when something always does.
+    static func rest(_ clip: Clip, _ e: Evaluator) -> Double? {
+        var c: Clip? = clip, seen: Set<ID> = [], moving: [(clip: Clip, id: String)] = [], times = [clip.start, clip.end]
+        while let x = c, !seen.contains(x.id) {
+            seen.insert(x.id)
+            for s in ClipProps.transform where s.id != "opacity" {
+                guard let p = x.props[s.id], p.isAnimated else { continue }
+                guard p.expression == nil else { return nil }
+                moving.append((x, s.id))
+                times += p.keys.map { x.start + $0.t }
+            }
+            c = e.comp.clip(x.parent)
+        }
+        if moving.isEmpty { return clip.start }
+        times = times.filter { $0 >= clip.start && $0 <= clip.end }.sorted()
+        var best: Double?, longest = 0.15
+        for (a, b) in zip(times, times.dropFirst()) where b - a > longest {
+            let mid = (a + b) / 2, near = (b - a) * 0.01
+            guard moving.allSatisfy({ m in
+                let v = e.value(m.clip, m.id, at: mid - m.clip.start)
+                return e.value(m.clip, m.id, at: a + near - m.clip.start) == v && e.value(m.clip, m.id, at: b - near - m.clip.start) == v
+            }) else { continue }
+            (best, longest) = (mid, b - a)
+        }
+        return best
+    }
+
+    /// How large its picture is drawn (1 is 100 %). Where it rests, one of its pixels is one of the frame's, so letters and edges are as sharp
+    /// as they get. If it gets much larger than that on its way, it is drawn twice as large, or four times: then four of them make one exactly.
+    static func drawnScale(_ clip: Clip, _ e: Evaluator, rest: Double?) -> Double {
+        let most = largestScale(clip, e)
+        guard let rest, !isStill(clip, e) else { return most }
+        let m = world(clip, e, time: rest), near = camera(e.comp) / max(1, camera(e.comp) - m[3].z)
+        let s = max(simd_length(SIMD3(m[0].x, m[0].y, m[0].z)), simd_length(SIMD3(m[1].x, m[1].y, m[1].z))) * near
+        return s > 0.02 && most > s ? s * pow(2, max(0, (log2(most / s / 1.5)).rounded(.up))) : most
+    }
+
+    /// Moves a layer by less than a pixel, so that where it rests its pixels lie on the frame's (`pixels` for all of it): half a pixel beside
+    /// them everything gets soft. It goes all the way like that, or it would jump where it stops. nil when that can't be: turned, or in between sizes.
+    static func seat(_ p: Placement3D, picture: (width: Int, height: Int), frame: Vec2, pixels: (width: Int, height: Int)) -> (shift: Vec2, grow: Vec2)? {
+        let m = p.matrix, w = m[3].w
+        guard w > 0.01, max(abs(m[0].y), abs(m[1].x), abs(m[0].w), abs(m[1].w)) < 1e-9 else { return nil }
+        func one(_ scale: Double, _ at: Double, _ size: Double, _ own: Int, _ all: Double, _ px: Int) -> (Double, Double)? {
+            let k = Double(px) / all, wide = size * abs(scale) / w * k
+            guard wide > 0.5 else { return nil }
+            // How many of its pixels make one: 1, 2, 4 …
+            let n = pow(2, max(0, log2(Double(own) / wide).rounded())), fit = Double(own) / n
+            guard abs(fit - wide) < 0.75 else { return nil }
+            let edge = Double(px) / 2 + at / w * k - fit / 2
+            return ((edge.rounded() - edge) / k, fit / wide)
+        }
+        guard let x = one(m[0].x, m[3].x, p.size.x, picture.width, frame.x, pixels.width), let y = one(m[1].y, m[3].y, p.size.y, picture.height, frame.y, pixels.height) else { return nil }
+        return (Vec2(x.0, y.0), Vec2(x.1, y.1))
+    }
+
     /// True when nothing moves the clip over time.
     static func isStill(_ clip: Clip, _ e: Evaluator) -> Bool {
         var c: Clip? = clip, seen: Set<ID> = []

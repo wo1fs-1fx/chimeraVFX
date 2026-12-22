@@ -273,6 +273,34 @@ import Testing
         #expect(p.comps[0].clip("m").map { [$0.start, $0.end] } == [3, 8])
     }
 
+    /// What comes after an edge that is trimmed goes along with it, but nothing leaves what it belongs to for that.
+    @Test func trimsLeaveNothingBehind() {
+        // A title that shows through the main clip under it stays there, or it would pull that out of its lane.
+        var p = project()
+        p.comps[0].clips += [Clip(id: "t2", kind: .text, lane: 1, start: 9, duration: 1), Clip(id: "t3", kind: .text, lane: 1, start: 10, duration: 1)]
+        p.comps[0].clips[4].matte = Matte(clip: "c3")
+        Timeline.trim("t1", atStart: false, to: 8, ripple: true, comp: "main", in: &p)
+        #expect(starts(p) == ["c1": 0, "c2": 4, "c3": 8, "t1": 5, "t2": 9, "t3": 11] && Invariants.faults(p) == [])
+        // Where the main lane isn't magnetic a matte goes with its picture, and its sound with it. So do a matte's matte and the sound of that.
+        for between in [false, true] {
+            p = detached(magnetic: false)
+            p.comps[0].clips[3].matte = Matte(clip: between ? "m" : "c2")
+            if between { p.comps[0].clips.append(Clip(id: "m", kind: .shape, lane: 3, start: 4, duration: 4)); p.comps[0].clips[5].matte = Matte(clip: "c2") }
+            Timeline.trim("t1", atStart: true, to: 6, ripple: true, comp: "main", in: &p)
+            #expect(starts(p)["t1"] == 5 && starts(p)["c2"] == 3 && starts(p)["a2"] == 3 && starts(p)["m"] ?? 3 == 3 && off(p) == 0 && Invariants.faults(p) == [], "\(starts(p))")
+        }
+        // A plate that begins before its text, or before the main clip it is linked to, stays: its start isn't cut off.
+        p = project()
+        p.comps[0].clips += [Clip(id: "plate", kind: .shape, lane: 2, start: 4, duration: 4)]
+        p.comps[0].clips[3].link = "l1"; p.comps[0].clips[4].link = "l1"
+        Timeline.trim("t1", atStart: true, to: 6, ripple: true, comp: "main", in: &p)
+        #expect(starts(p)["t1"] == 5 && starts(p)["plate"] == 4)
+        p = project()
+        p.comps[0].clips[1].link = "l1"; p.comps[0].clips[3].link = "l1"; p.comps[0].clips[3].start = 3
+        Timeline.trim("c2", atStart: true, to: 5, comp: "main", in: &p)
+        #expect(starts(p) == ["c1": 0, "c2": 4, "c3": 7, "t1": 3])
+    }
+
     /// A main clip that gives another one its shape stays where it is when things are pushed on that one's lane, and what it shapes stays with
     /// it: the magnetic lane has no holes.
     @Test func aMatteOnTheMainLaneStaysThere() {

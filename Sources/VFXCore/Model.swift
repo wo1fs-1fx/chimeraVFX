@@ -461,6 +461,15 @@ public struct MediaItem: Codable, Hashable, Sendable, Identifiable {
         self.hasAudio = hasAudio; hdr = false
     }
 
+    /// This item with another file, or with its own after that was changed. What was found out about the old one (beats, cuts, what it shows)
+    /// only stays when the new one is as large and as long.
+    public func playing(_ file: MediaItem) -> MediaItem {
+        var m = file
+        m.id = id; m.name = name; m.notes = notes
+        if file.bytes == bytes, abs(file.duration - duration) < 1e-3 { m.beats = beats; m.bpm = bpm; m.scenes = scenes; m.spoken = spoken; m.labels = labels }
+        return m
+    }
+
     enum CodingKeys: String, CodingKey, CaseIterable { case id, name, kind, path, bookmark, duration, width, height, fps, hasAudio, hdr, codec, bytes, beats, bpm, scenes, spoken, labels, notes }
     public init(from decoder: Decoder) throws {
         let f = try Fields<CodingKeys>(decoder)

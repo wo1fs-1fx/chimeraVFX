@@ -25,16 +25,13 @@ public final class MCPServer: @unchecked Sendable {
             }
         }
 
-        var ops: [Op] {
-            let names: [String]
+        var tools: [ToolLists.Tool] {
             switch self {
-            case .basic: names = ["guide", "list_projects", "create_project", "read_project", "import_media", "add_clip", "add_text", "set", "delete_clips", "animate", "list_effects", "add_effect", "add_transition", "cut_to_beat", "render_frame", "export_video", "batch"]
-            case .full: names = ["guide", "help", "list_projects", "create_project", "read_project", "undo", "import_media", "look_at_media", "analyze_media", "add_clip", "add_text", "add_title", "add_shape", "add_generator", "get_clip", "set", "split", "trim", "move", "delete_clips",
-                                 "speed_ramp", "animate", "apply_motion", "list_effects", "describe_effect", "add_effect", "set_effect", "remove_effect", "apply_look", "add_transition", "add_captions", "remove_silence", "duck_music", "cut_to_beat", "render_frame", "contact_sheet", "check", "export_video", "export_status", "batch"]
-            case .all: return Op.all
-            case .these(let n): names = n
+            case .basic: return ToolLists.basic
+            case .full: return ToolLists.full
+            case .all: return Op.all.map { ($0, $0.args) }
+            case .these(let names): return names.compactMap(Op.find).map { ($0, $0.args) }
             }
-            return names.compactMap(Op.find)
         }
     }
 
@@ -49,6 +46,8 @@ public final class MCPServer: @unchecked Sendable {
     private let lock = NSLock()
     private var client = ""
     private var stopped: Set<String> = []
+    /// Only touched on `work`.
+    private var echo = Echo()
 
     /// `write` gets whole lines, one at a time.
     public init(tools: Choice = .full, agent: String? = nil, write: @escaping @Sendable (Data) -> Void, run: @escaping @Sendable (JSON, String, @escaping CommandEngine.Progress) -> CommandResult) {
@@ -104,7 +103,7 @@ public final class MCPServer: @unchecked Sendable {
             ok(["protocolVersion": .string(MCPServer.versions.contains(asked) ? asked : MCPServer.versions[0]), "capabilities": ["tools": ["listChanged": false]],
                 "serverInfo": ["name": "chimeravfx", "title": "chimeraVFX", "version": .string(About.version)], "instructions": .string(MCPServer.instructions)])
         case "ping": ok([:])
-        case "tools/list": ok(["tools": .array(choice.ops.map(MCPServer.tool))])
+        case "tools/list": ok(["tools": .array(choice.tools.map(MCPServer.tool))])
         case "tools/call":
             guard let tool = params["name"]?.text else { return done(fail(id, -32602, "“name” says which tool.")) }
             let args = Call.unpacked(params["arguments"] ?? [:])
@@ -132,14 +131,18 @@ public final class MCPServer: @unchecked Sendable {
     // MARK: Tools
 
     static let instructions = """
-    chimeraVFX is a video editor on this Mac. Read the guide first. Usual way: create_project, import_media (full paths), add_clip / add_text / cut_to_beat, effects and animation, then look at the result with render_frame and check it, then export_video. \
-    Every message names the ids of what was made (c1 is a clip, m1 a file, e1 an effect); use them in later calls. Times are seconds. Every change can be undone.
+    chimeraVFX is a video editor on this Mac. Usual way: create_project, import_media (full paths), add_clip / add_text / cut_to_beat, effects and animation, then look at the result with render_frame and check it, then export_video. The guide says how to make it good, with whole edits to copy.
+    - The main lane is the story: its clips follow each other by themselves, so add them in their order without “at”. Texts and overlays lie above it, music below.
+    - Every message names the ids of what was made (c1 is a clip, m1 a file, e1 an effect); use them in later calls. Times are seconds.
+    - Pictures of another shape than the video: "fit": "fill", or fit_media. Music that ends with the video: add_clip with "end": "end" and "fadeOut": 2. To take a part out: delete_range.
+    - An error says what to send instead: change the call, never repeat it. Every change can be undone.
     """
 
-    static func tool(_ o: Op) -> JSON {
+    static func tool(_ t: ToolLists.Tool) -> JSON {
+        let o = t.op
         let reads = o.use == .reads || ["status", "guide", "help", "list_projects", "list_motions", "list_easings", "list_effects", "describe_effect", "list_looks", "list_transitions", "list_titles", "export_status"].contains(o.name)
         let away = ["delete_clips", "delete_range", "delete_project", "remove_media", "delete_custom_effect"].contains(o.name)
-        return ["name": .string(o.name), "description": .string(o.about + "."), "inputSchema": o.schema,
+        return ["name": .string(o.name), "description": .string(o.about + "."), "inputSchema": o.schema(t.args),
                 "annotations": ["title": .string(o.name.replacingOccurrences(of: "_", with: " ").capitalized), "readOnlyHint": .bool(reads && o.name != "export_video"), "destructiveHint": .bool(away), "openWorldHint": false]]
     }
 
@@ -151,9 +154,12 @@ public final class MCPServer: @unchecked Sendable {
             command["op"] = inner
         } else { command["op"] = .string(tool) }
         lock.lock(); let who = name ?? (client.isEmpty ? "agent" : client); lock.unlock()
+        // Who names no project goes on with the one of the last call, whatever is open in the app.
+        let op = (command["op"]?.text).flatMap(Op.find), forgot = op.map { ($0.use != .none || $0.name == "batch") && !command.keys.contains { ["project", "projectid", "projectname"].contains(Easing.key($0)) } } ?? false
+        if forgot, let p = echo.project { command["project"] = .string(p) }
         let told = Late<(at: Date, k: Double)>()
         told.value = (.distantPast, -1)
-        let r = run(.object(command), who) { [self] k, text in
+        var r = run(.object(command), who) { [self] k, text in
             guard let token, token != .null else { return }
             // Not more than a few a second, and only forwards.
             lock.lock()
@@ -161,6 +167,10 @@ public final class MCPServer: @unchecked Sendable {
             if go { told.value = (now, k) }
             lock.unlock()
             if go { send(["jsonrpc": "2.0", "method": "notifications/progress", "params": ["progressToken": token, "progress": .number((k * 1000).rounded() / 1000), "total": 1, "message": .string(text)]]) }
+        }
+        if let op {
+            r = echo.hear(op, command, r) { id in self.run(["op": "read_project", "project": .string(id)], who, { _, _ in }).message }
+            if forgot, !echo.told, r.ok, op.use == .changes, let p = command["project"]?.text { r.warnings.append("Without “project” it goes on with “\(p)”."); echo.told = true }
         }
         return MCPServer.content(r)
     }

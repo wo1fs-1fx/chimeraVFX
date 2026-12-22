@@ -6,7 +6,7 @@ import VFXRender
 struct DetailStrip: View {
     let state: LibraryState
     let card: Card
-    /// The tools in a look, and what they are set to, by its card. ChimeraFX needs a moment to say so.
+    /// The tools in a look, and what they are set to, by its card: what shows when nobody wrote a word about it. ChimeraFX needs a moment to say so.
     @State private var told: (card: Card, tools: String, detail: String)?
 
     var body: some View {
@@ -20,6 +20,9 @@ struct DetailStrip: View {
                 }
                 Spacer(minLength: 8)
                 if !card.isFile { TextButton(card.item.verb, style: .accent, height: 23) { state.use(card) }.help("\(card.item.verb) (Return, or double-click the card)") }
+                if files.isEmpty, let m = state.file(card.item), case let n = state.uses(m.id), n > 0 {
+                    TextButton(n == 1 ? "Used Once" : "Used \(n) Times", height: 21) { state.model.showUse(of: m.id) }.help(n == 1 ? "Go to where it is on the timeline" : "Go to where it is on the timeline. Click again for the next place.")
+                }
             }
             .frame(height: 24)
             Text(about).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).lineLimit(card.isFile ? 1...2 : 2...3).padding(.top, 4).help(told?.card == card ? told?.detail ?? about : about)
@@ -40,12 +43,12 @@ struct DetailStrip: View {
     }
 
     private func about(_ files: [MediaItem]) -> String {
-        if case .look = card.item { return told?.card == card ? told?.tools ?? "" : " \n " }
+        if case .look = card.item, card.about.isEmpty { return told?.card == card ? told?.tools ?? "" : " \n " }
         if !files.isEmpty { return MediaWords.about(files) }
         guard let m = state.file(card.item) else { return card.about }
         if state.missing.contains(m.id) { return "This file isn't where it was: \((m.path as NSString).abbreviatingWithTildeInPath)" }
-        let used = state.uses(m.id)
-        return card.about + (used == 0 ? "" : " · used \(used == 1 ? "once" : "\(used) times")")
+        guard state.model.parts[m.id] != nil, case let p = state.model.part(of: m) else { return card.about }
+        return "\(MediaWords.exact(p.upperBound - p.lowerBound)) marked, from \(MediaWords.exact(p.lowerBound)) to \(MediaWords.exact(p.upperBound)). X clears the marks."
     }
 
     /// The selected files, when there is more than one.
@@ -61,7 +64,7 @@ struct DetailStrip: View {
         case .media(let id):
             if let word = state.model.searching[id] {
                 HStack(spacing: 7) { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14); Text(word + "…").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui) }
-            } else if state.missing.contains(id) { TextButton("Locate…", style: .accent, height: 22) { state.takeKeys(); state.model.locate(id, state) } } else { ways }
+            } else if state.missing.contains(id) { TextButton("Locate…", style: .accent, height: 22) { state.takeKeys(); state.model.locate(id) } } else { ways }
         case .motion(let id): if let m = PresetRegistry.shared.motion(id) { pace(m) }
         case .title(let id): if let t = PresetRegistry.shared.title(id) { note("\(t.fields.count == 1 ? "One line" : "\(t.fields.count) lines") to type: \(t.fields.map(\.name).joined(separator: ", ")) · \(Calc.text(t.duration)) s") }
         case .stack(let id): if let s = PresetRegistry.shared.stack(id) { note(s.effects.compactMap { EffectRegistry.shared[$0.type]?.name }.joined(separator: " · ")) }
@@ -105,9 +108,11 @@ struct DetailStrip: View {
     private func pace(_ m: MotionPreset) -> some View {
         let p = state.pace(m)
         return HStack(spacing: 6) {
-            Text("Takes").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
-            NumberField(p.duration, range: 0.05...30, step: 0.01, unit: "s", digits: 2, width: 60) { v, _ in state.paces[m.id] = .init(duration: v, amount: p.amount) }
-            Text("Strength").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui).padding(.leading, 6)
+            if m.timed {
+                Text(m.whole ? "Pace" : "Takes").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
+                NumberField(p.duration, range: 0.05...30, step: 0.01, unit: "s", digits: 2, width: 60) { v, _ in state.paces[m.id] = .init(duration: v, amount: p.amount) }.padding(.trailing, 6)
+            }
+            Text("Strength").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
             NumberField(p.amount * 100, range: 0...400, step: 1, unit: "%", digits: 0, width: 60) { v, _ in state.paces[m.id] = .init(duration: p.duration, amount: v / 100) }
             if state.paces[m.id] != nil { IconButton("arrow.counterclockwise", "Back to the Defaults", size: 21, glyph: 10) { state.paces[m.id] = nil } }
         }

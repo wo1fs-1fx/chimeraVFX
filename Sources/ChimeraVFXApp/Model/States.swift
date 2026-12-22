@@ -1,4 +1,4 @@
-import Foundation
+import AVFoundation
 import Observation
 import VFXCore
 
@@ -113,6 +113,8 @@ final class ViewerState {
     var clock = Clock(rawValue: Saved.text("clock", "timecode")) ?? .timecode { didSet { Saved.set("clock", clock.rawValue) } }
     /// Only the picture, over everything.
     var fullScreen = false
+    /// A file of the library that plays over the picture.
+    var film: AVPlayer?
     /// Shows the picture without this effect, or without any effect of this clip, to compare: set while a button is held.
     var bypass: ID?
     /// Text being typed on the picture.
@@ -165,6 +167,8 @@ final class PanelState {
         var isModal: Bool { [.palette, .shortcuts, .tour, .captions].contains(self) }
     }
     var over: Over?
+    /// The history opens at the earlier versions.
+    var toVersions = false
     var showAgents: Bool { get { over == .agents } set { if newValue { over = .agents } else if over == .agents { over = nil } } }
     func toggle(_ o: Over) { over = over == o ? nil : o }
     /// Something to answer before anything else goes on.
@@ -182,7 +186,7 @@ struct Question {
     var cancel = "Cancel"
     var danger = false
     /// A third way out besides Cancel, on the left.
-    struct Other { let button: String; let action: @MainActor () -> Void }
+    struct Other { let button: String; var danger = true; let action: @MainActor () -> Void }
     var other: Other?
     let action: @MainActor () -> Void
 }

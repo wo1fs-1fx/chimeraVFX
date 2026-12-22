@@ -28,7 +28,9 @@ struct ExpressionLine: View {
                     if s != r.code ?? "" { desk.model.setExpression(r.ref, s) }
                 }
                 if let result, beside { answer(result).fixedSize().padding(.top, 4).padding(.trailing, 5) }
-                MenuButton("function", "Useful expressions", size: 20, glyph: 11) { desk.recipes(r.ref, spec) }.onHover { choosing = $0 }.padding(.top, 1)
+                MenuButton("function", "Useful expressions", size: 20, glyph: 11) {
+                    desk.recipes(r.ref, spec) + (r.code == nil ? [] : [.line, .act("Turn into Keyframes", enabled: r.problem == nil) { desk.expressions.remove(r.ref); desk.model.bake(r.ref) }])
+                }.onHover { choosing = $0 }.padding(.top, 1)
             }
             .environment(\.controlName, "Expression of \(spec.name)")
             .padding(.trailing, 2)
@@ -95,7 +97,7 @@ extension Desk {
         let size = [1, 2, 5, 10, 20, 30, 50].last { Double($0) <= max(1, wide / 6) } ?? 1
         let pair = s.kind == .point, number = s.kind == .number || s.kind == .angle
         func use(_ title: String, _ code: String, enabled: Bool = true) -> Menus.Item { .act(title, enabled: enabled) { [model] in self.expressions.insert(r); model.setExpression(r, code) } }
-        guard pair || number else { return [use("Keep the Value", "value")] }
+        guard pair || number else { return s.kind == .text ? counters(k.prop(r).value.text, use) : [use("Keep the Value", "value")] }
         let more = keys > 1, last = "key(numKeys).time"
         // What a movement adds: to a number as it is, to a place in one direction.
         let place = pair && !s.isLinked
@@ -128,6 +130,20 @@ extension Desk {
         out.append(.title("With Another Clip"))
         out.append(.more("Follow the \(s.name) of", follow))
         return out
+    }
+
+    /// Numbers that run, in a text: up to the first number it has, with the words around it left as they are.
+    private func counters(_ text: String, _ use: (String, String, Bool) -> Menus.Item) -> [Menus.Item] {
+        let found = text.range(of: "[0-9][0-9,]*(\\.[0-9]+)?", options: .regularExpression), word = found.map { String(text[$0]) } ?? "100"
+        func quoted(_ s: Substring) -> String { (try? JSONEncoder().encode(String(s))).flatMap { String(data: $0, encoding: .utf8) } ?? "\"\"" }
+        let goal = word.replacingOccurrences(of: ",", with: ""), digits = goal.split(separator: ".").dropFirst().first?.count ?? 0
+        func run(_ a: String, _ b: String) -> String {
+            let n = "ease(time, 0, 2, \(a), \(b))", s = digits > 0 ? "\(n).toFixed(\(digits))" : "Math.round(\(n))" + (word.contains(",") ? ".toLocaleString(\"en-US\")" : "")
+            guard let f = found else { return s }
+            return [text[..<f.lowerBound], nil, text[f.upperBound...]].compactMap { p in p.map { $0.isEmpty ? "" : quoted($0) } ?? s }.filter { !$0.isEmpty }.joined(separator: " + ")
+        }
+        return [.title("Numbers That Run"), use("Count Up to \(word)", run("0", goal), true), use("Count Down from \(word)", run(goal, "0"), true),
+                use("Minutes and Seconds", "var s = Math.floor(time);\nMath.floor(s / 60) + \":\" + String(s % 60).padStart(2, \"0\")", true)]
     }
 }
 
@@ -197,11 +213,16 @@ extension Desk {
                                  .act("Copy Value") { self.copyValue(r.value, s) }, .act("Paste Value", enabled: pasted(s) != nil) { if let v = self.pasted(s) { self.set(ref, v) } }]
         if r.mark != .fixed {
             out += [.line, .act(here ? "Remove Keyframe" : "Add Keyframe") { self.model.toggleKey(ref) }]
+            if model.canPasteKeys(on: ref) { out.append(.act("Paste Keyframes") { self.model.pasteKeys(on: ref) }) }
             if here || r.mark == .elsewhere {
                 out += [.act("Remove All Keyframes") { self.model.toggleAnimation(ref) }, .act("Select Its Keyframes") { self.selectKeys(ref) }, .act("Show in Curve Editor") { self.showCurves([ref]) }]
+                // As in After Effects: x and y each with an ease of their own, instead of one along the path.
+                if s.isPosition, let k = clip, others.isEmpty { let split = k.prop(ref).split; out.append(.act(split ? "Join X and Y" : "Separate X and Y") { self.model.separate(ref, !split) }) }
             }
             out += [.line, .act(r.code == nil ? "Add Expression" : (expressions.contains(ref) ? "Hide Expression" : "Edit Expression")) { self.toggleExpression(ref) }]
-            if r.code != nil { out.append(.act("Remove Expression") { self.expressions.remove(ref); self.model.setExpression(ref, nil) }) }
+            if r.code != nil {
+                out += [.act("Turn into Keyframes", enabled: r.problem == nil) { self.expressions.remove(ref); self.model.bake(ref) }, .act("Remove Expression") { self.expressions.remove(ref); self.model.setExpression(ref, nil) }]
+            }
         }
         return out + [.line, .act("Copy for Agents") { self.copyForAgents(r, s) }]
     }

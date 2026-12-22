@@ -66,7 +66,7 @@ enum Structure {
                 try add(t, m.field("name", "text", "title", "label")?.text ?? name, m["kind"]?.text.flatMap { Marker.Kind(rawValue: $0.lowercased()) } ?? kind)
             }
             if let j = call["at"] {
-                let list = j.array ?? j.text.flatMap { s in s.contains(",") ? s.split(separator: ",").map { JSON.string($0.trimmingCharacters(in: .whitespaces)) } : nil } ?? [j]
+                let list = Read.several(j)
                 for (i, x) in list.enumerated() { try add(x, list.count > 1 && !name.isEmpty ? "\(name) \(i + 1)" : name, kind) }
             }
             if let t = out.map(\.t).max(), t > f.comp.duration + f.comp.frame { call.warn("The timeline ends at \(Show.time(f.comp.duration)), so \(Show.time(t)) is after its end.") }

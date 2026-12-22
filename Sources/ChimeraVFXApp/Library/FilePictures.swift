@@ -3,8 +3,8 @@ import AVFoundation
 import VFXCore
 import VFXRender
 
-/// What the project's files look like in the library: a picture or a waveform, the moment under the pointer, the parts that are used,
-/// and one of them playing in place.
+/// What the project's files look like in the library: a picture or a waveform, the moment under the pointer, the parts that are used and
+/// the one that is marked. The viewer shows that moment large, and plays the file.
 @MainActor
 final class FilePictures {
     private static let height = CardPainter.height
@@ -44,6 +44,8 @@ final class FilePictures {
     // MARK: Pictures
 
     func poster(_ id: ID) -> CGImage? { project?.item(id).flatMap { posters[key($0)] } }
+
+    func askAgain() { asked = [] }
 
     func want(_ ids: [ID]) {
         guard let p = project else { return }
@@ -120,11 +122,12 @@ final class FilePictures {
 
     /// Shows the moment of a video or a sound at `x`, 0…1 across its picture.
     func point(_ id: ID, _ f: CardFace, at x: CGFloat) {
-        guard let p = project, let m = p.item(id), m.kind != .image, m.duration > 0, !state.missing.contains(id), show == nil else { return }
+        guard let p = project, let m = p.item(id), !state.missing.contains(id), show == nil else { return }
         let t = Double(x) * m.duration
         over = (id, f, t)
-        f.mark(x)
-        f.note(MediaWords.length(t))
+        look()
+        guard m.duration > 0 else { return }
+        stand(f, t, m.duration)
         guard m.kind == .video else { return }
         if let i = Filmstrips.shared.cached(m, project: p.id, at: t, height: FilePictures.height) { f.move(i) }
         Filmstrips.shared.request(m, project: p.id, at: t, height: FilePictures.height) { [weak self] in
@@ -136,44 +139,76 @@ final class FilePictures {
     func leave() {
         over?.face.rest()
         over = nil
+        coming?.cancel()
+        coming = nil
+        // (Between two cards is a gap, where the composition would flash up.)
+        if going == nil, state.model.player.looking != nil { going = later(0.25) { [weak self] in self?.going = nil; self?.state.model.player.look(at: nil) } }
     }
 
-    // MARK: Playing in place
+    /// Until the viewer shows what the pointer is on, and until it shows the composition again.
+    private var coming: DispatchWorkItem?, going: DispatchWorkItem?
+
+    /// The viewer shows it too, once the pointer has been on files for a moment: on its way across the library it changes nothing.
+    private func look() {
+        going?.cancel()
+        going = nil
+        if state.model.player.looking != nil { lookNow() } else if coming == nil { coming = later(0.12) { [weak self] in self?.coming = nil; self?.lookNow() } }
+    }
+    private func lookNow() { state.model.player.look(at: over.flatMap { project?.item($0.id) }.flatMap { $0.kind == .audio ? nil : $0 }, over?.time ?? 0) }
+
+    private func later(_ s: Double, _ f: @escaping @MainActor () -> Void) -> DispatchWorkItem {
+        let w = DispatchWorkItem { MainActor.assumeIsolated(f) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w)
+        return w
+    }
+
+    /// The file people look at and its moment that shows: where it plays, or under the pointer.
+    var now: (id: ID, time: Double)? { show.map { ($0.id, $0.player.currentTime().seconds) } ?? over.map { ($0.id, $0.time) } }
+
+    /// The part of a file that is marked, 0…1, and how long it is.
+    func part(_ id: ID) -> CardFace.Part? {
+        guard state.model.parts[id] != nil, let m = project?.item(id), m.duration > 0 else { return nil }
+        let p = state.model.part(of: m)
+        return .init(range: p.lowerBound / m.duration...p.upperBound / m.duration, length: MediaWords.exact(p.upperBound - p.lowerBound))
+    }
+
+    // MARK: Playing
 
     var playing: Bool { show != nil }
 
+    /// Plays a file from the moment under the pointer, or from where its marked part starts.
     func toggle(_ id: ID, _ f: CardFace) {
         if let s = show { stop(); if s.id == id { return } }
         guard let p = project, let m = p.item(id), m.kind != .image, let u = Places.file(m, project: p.id) else { return }
-        leave()
+        let from = over.flatMap { $0.id == id ? $0.time : nil } ?? state.model.part(of: m).lowerBound, long = max(0.01, m.duration)
         state.model.player.pause()
         let player = AVPlayer(url: u)
         // Test runs stay silent.
         player.volume = Saved.testing ? 0 : Float(state.model.player.volume)
-        if m.kind == .video {
-            let l = AVPlayerLayer(player: player)
-            l.frame = f.stage.bounds
-            l.videoGravity = .resizeAspect
-            f.stage.backgroundColor = .black
-            f.stage.addSublayer(l)
-            f.stage.isHidden = false
-        }
-        let long = max(0.01, m.duration)
-        let watch = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self, weak f] t in MainActor.assumeIsolated {
+        if from < long - 0.1 { player.seek(to: CMTime(seconds: from, preferredTimescale: 6000), toleranceBefore: .zero, toleranceAfter: .zero) }
+        if m.kind == .video { f.move(nil); state.model.viewer.film = player }
+        let watch = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in MainActor.assumeIsolated {
             guard let self, self.show != nil else { return }
-            f?.mark(CGFloat((t.seconds / long).clamped(0, 1)))
-            f?.note(MediaWords.length(t.seconds))
+            self.stand(f, t.seconds, long)
             if t.seconds >= long - 0.04 { self.stop() }
         } }
         show = (id, f, player, watch)
         player.play()
     }
 
+    private func stand(_ f: CardFace, _ t: Double, _ long: Double) {
+        f.mark(CGFloat((t / long).clamped(0, 1)))
+        f.note(MediaWords.exact(t))
+    }
+
     func stop() {
         guard let s = show else { return }
+        let t = s.player.currentTime().seconds
         show = nil
         s.player.pause()
         if let w = s.watch { s.player.removeTimeObserver(w) }
-        s.face.rest()
+        state.model.viewer.film = nil
+        // Under the pointer it stands where it stopped: O marks its end there.
+        if over?.id == s.id { over?.time = t; lookNow() } else { s.face.rest() }
     }
 }
