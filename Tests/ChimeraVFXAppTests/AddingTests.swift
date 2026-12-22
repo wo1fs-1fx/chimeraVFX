@@ -129,6 +129,28 @@ struct AddingTests {
         #expect(m.player.time > 6 && m.player.time < 9)
     }
 
+    /// Who adds a title goes on with its words: every one of them has a field for the first line, or a text for the picture.
+    @Test func titlesAreWrittenNext() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }, desk = Desk(m), shown = m.panels.showInspector
+        defer { m.panels.showInspector = shown }
+        for t in PresetRegistry.shared.titles {
+            m.panels.showInspector = true
+            m.use(.title(t.id))
+            #expect(m.panels.writes, "\(t.id)")
+            desk.beginTitle()
+            let k = try #require(desk.clip), place = try #require(desk.ring.wanted)
+            #expect(!m.panels.writes && desk.places(desk.lines(k), k).contains(place), "\(t.id): \(place)")
+            m.panels.showInspector = false
+            m.use(.title(t.id))
+            #expect(!m.panels.writes && m.viewer.typing == m.clip?.id && m.clip?.kind == .text, "\(t.id)")
+            m.viewer.typing = nil
+        }
+        // One that is dropped on the timeline may lie far from what shows.
+        m.panels.showInspector = true
+        m.use(.title("cleanTitle"), at: .lane(20, 6, .free))
+        #expect(!m.panels.writes && m.viewer.typing == nil)
+    }
+
     /// The end of any clip of a title, dragged, is the end of the title. From where the drag began nothing adds up, and it is one step to undo.
     @Test func titlesAreDraggedAsAWhole() throws {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }
@@ -285,9 +307,9 @@ struct AddingTests {
         #expect(desk.title?.preset.name == "Word Slam")
         desk.type("One two three four five six", field: 0, true)
         #expect(m.clips.map { $0.prop("text").value.text }.joined(separator: " ").lowercased() == "one two three four five six")
-        // Also one whose lowest clip is a line.
+        // Also one whose lowest clip is a line. Its words are at the top.
         m.addTitle(PresetRegistry.shared.titles.first { $0.name == "Clean Line" }!)
-        #expect(desk.title?.texts == ["Ada Holm", "Ceramic artist"])
+        #expect(desk.title?.texts == ["Ada Holm", "Ceramic artist"] && desk.clip.map { desk.lines($0) }?.prefix(2) == [.title(.text), .words(0)])
         m.select(m.comp.clips[0].id)
         #expect(desk.title == nil)
     }
@@ -318,6 +340,17 @@ struct AddingTests {
         #expect(try lines().first == .title(.transform) && lines().contains(.title(.shape)))
         m.select(["s"])
         #expect(try lines().first == .title(.shape))
+    }
+
+    /// A preset reaches the same effect of all selected clips, as a single setting does.
+    @Test func presetsReachAllSelected() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = ["glow", "glow", "invert", "glow"].enumerated().map { i, t in .plain("c\(i)", 0, 4, lane: i) { $0.effects = [Effect(id: "e\(i)", type: t)] } } }
+        func plain() -> [Bool] { m.comp.clips.map { $0.effects[0].params.isEmpty } }
+        m.select(["c0", "c1", "c2"], lead: "c0")
+        m.apply(preset: EffectPreset("Soft", ["amount": 30]), to: "e0")
+        #expect(plain() == [false, false, true, true] && m.done.count == 1)
+        m.apply(preset: nil, to: "e0")
+        #expect(plain() == [true, true, true, true])
     }
 
     /// A length typed for a title is the length of all of it.

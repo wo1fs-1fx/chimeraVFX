@@ -327,6 +327,39 @@ struct SavingTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: m.store.trash.path).contains { $0.hasPrefix("\(id) before") })
     }
 
+    /// Some programs write into the file where it is. What is only touched, or put back as it was, is nobody's change.
+    @Test func theOpenFileIsWatched() async throws {
+        let m = try ModelBench.open("Watched"), id = m.project!.id, u = m.store.file(id)
+        m.start.begin()
+        m.edit("Name") { $0.mainComp.name = "Here" }
+        m.saveNow()
+        try await Task.sleep(nanoseconds: 600_000_000)
+        var j = try #require(JSON.parse(Data(contentsOf: u)).object)
+        j["notes"] = "from outside"
+        let f = try FileHandle(forWritingTo: u)
+        try f.truncate(atOffset: 0)
+        try f.write(contentsOf: JSON.object(j).data(pretty: true))
+        try f.close()
+        #expect(await ModelBench.until { m.project?.notes == "from outside" })
+        #expect(m.done.last?.who == "another program" && m.comp.name == "Here")
+        let whole = try Data(contentsOf: u)
+        try whole.write(to: u, options: .atomic)
+        #expect(!m.store.changedByOthers(id))
+        try FileManager.default.setAttributes([.modificationDate: Date() + 4000], ofItemAtPath: u.path)
+        m.edit("Name") { $0.mainComp.name = "Mine" }
+        #expect(m.saveNow() && m.comp.name == "Mine")
+        #expect(try ModelBench.file(id).mainComp.name == "Mine")
+        // Half a file: somebody may be writing it. A little later nobody is.
+        try whole.prefix(whole.count / 2).write(to: u)
+        m.edit("Name") { $0.mainComp.name = "Last" }
+        #expect(!m.saveNow() && m.saveProblem?.contains("writing") == true && m.toast?.bad != true)
+        #expect(await ModelBench.until { !m.unsaved })
+        #expect(try ModelBench.file(id).mainComp.name == "Last" && m.saveProblem == nil)
+        // Emptied, and nobody changes anything here.
+        close(open(u.path, O_WRONLY | O_TRUNC))
+        #expect(await ModelBench.until { (try? ModelBench.file(id).mainComp.name) == "Last" })
+    }
+
     /// A project that ends the app as soon as it is opened doesn't do so for ever.
     @Test func reopeningGivesUp() async throws {
         let m = try edited(1), id = m.project!.id

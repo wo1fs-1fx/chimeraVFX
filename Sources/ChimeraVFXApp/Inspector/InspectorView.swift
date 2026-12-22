@@ -108,6 +108,7 @@ struct ClipPanel: View {
                     .overlay { LandingGlow(desk: desk) }
             }
         }
+        .onChange(of: desk.model.panels.writes, initial: true) { _, on in if on { desk.beginTitle() } }
     }
 }
 
@@ -206,6 +207,7 @@ struct LineView: View {
         case .words(let n): TitleWordsRow(desk: desk, columns: columns, field: n)
         case .text(let id): TextOfRow(desk: desk, columns: columns, id: id)
         case .extra(let e): ExtraRow(desk: desk, columns: columns, what: e)
+        case .lineUp: LineupRow(desk: desk, columns: columns)
         case .effect(let id): EffectHead(desk: desk, columns: columns, id: id)
         case .effectNote(let id): EffectNote(desk: desk, columns: columns, id: id)
         case .effectEnd(let id): EffectEnd(desk: desk, id: id)
@@ -261,7 +263,7 @@ struct TitleRow: View {
         if let k = desk.clip {
             let all = desk.others.count + 1, own = part == .texts ? all : all - desk.others.filter { !Part.of($0.kind).contains(part) }.count
             TitleBody(desk: desk, columns: columns, part: part, kind: k.kind, open: desk.isOpen(part, k), used: desk.used(part, k),
-                      count: part == .effects ? k.effects.count : (part == .masks ? k.masks.count : (part == .texts ? desk.texts.count : 0)), share: own < all ? "\(own) of \(all) clips" : "", blurs: k.motionBlur, locked: desk.isLocked(k)).equatable()
+                      count: part == .effects ? k.effects.count : (part == .masks ? k.masks.count : (part == .texts ? desk.texts.count : 0)), share: own < all && desk.title == nil ? "\(own) of \(all) clips" : "", blurs: k.motionBlur, locked: desk.isLocked(k)).equatable()
         }
     }
 }

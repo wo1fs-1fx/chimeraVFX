@@ -7,7 +7,7 @@ import VFXRender
 
 extension AppModel {
     /// The selected clips that may be changed, or the one that shows.
-    private var editable: [Clip] {
+    var editable: [Clip] {
         let list = clips.isEmpty ? [clip].compactMap { $0 } : clips
         return list.filter { !isLocked($0) }
     }
@@ -98,7 +98,7 @@ extension AppModel {
     /// An effect of the clip that shows, and the effects of the same type on the other selected clips.
     func twins(_ e: ID) -> [(clip: ID, effect: ID)] {
         guard let k = clip, let mine = k.effect(e) else { return [] }
-        return [(k.id, e)] + editable.filter { $0.id != k.id }.compactMap { o in o.effects.first { $0.type == mine.type }.map { (o.id, $0.id) } }
+        return [(k.id, e)] + editable.filter { $0.id != k.id }.compactMap { o in o.twin(of: mine).map { (o.id, o.effects[$0].id) } }
     }
 
     /// What is compared with how it was before: what is selected, or everything.
@@ -109,6 +109,9 @@ extension AppModel {
         viewer.bypass = on ? Set(e.map { twins($0).map(\.effect) } ?? compared.map(\.id)) : []
         player.refresh()
     }
+
+    /// All settings of an effect at once; nil for what it comes with.
+    func apply(preset p: EffectPreset?, to e: ID) { editEffects(e, p.map { "\($0.name) Preset" } ?? "Reset Effect") { $0.params = p?.values.mapValues { Prop($0) } ?? [:] } }
 
     func editEffects(_ e: ID, _ name: String, _ f: (inout Effect) -> Void) {
         let list = twins(e)
@@ -232,4 +235,9 @@ extension AppModel {
             c.markers.sort { $0.t < $1.t }
         }
     }
+}
+
+extension Clip {
+    /// Where an effect is, or, on another clip, the first one of its type.
+    func twin(of e: Effect) -> Int? { effects.firstIndex { $0.id == e.id } ?? effects.firstIndex { $0.type == e.type } }
 }

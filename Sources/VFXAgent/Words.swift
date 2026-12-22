@@ -410,6 +410,7 @@ enum Words {
     /// Where something is that was looked for in the wrong place: “Rise” is a motion, for apply_motion. What is really called that goes first, then
     /// what people call that: one word can mean something on several lists. `onto` a clip no title goes, as it is a clip of its own.
     static func place(_ name: String, except command: String, onto: Bool = false) -> Place? {
+        guard name.utf8.count < 400 else { return nil }
         let key = Easing.key(name), r = PresetRegistry.shared
         guard !key.isEmpty else { return nil }
         func same(_ id: String, _ n: String) -> Bool { Easing.key(id) == key || Easing.key(n) == key }
@@ -565,7 +566,8 @@ enum Words {
     /// another number is not a slip: who asks for c9 doesn't mean c2.
     static func near(_ s: String, _ names: [String]) -> String? {
         let k = Easing.key(s), numbers = k.filter(\.isNumber)
-        guard k.count > 1 else { return nil }
+        // (Nobody misspells a name that is as long as a page.)
+        guard k.count > 1, k.count < 200 else { return nil }
         let allowed = k.count < 4 ? k.count - 2 : max(2, k.count / 3)
         var best: (name: String, off: Int)?
         for n in names {

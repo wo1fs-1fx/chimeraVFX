@@ -360,12 +360,12 @@ extension Desk {
         guard let k = clip, let e = k.effect(id), let d = EffectRegistry.shared[e.type] else { return [] }
         let now = preset(of: e, d), own = OwnPresets.of(d.id)
         func item(_ p: EffectPreset) -> Menus.Item {
-            var i = Menus.Item.act(p.name, on: p.name == now) { self.model.applyPreset(p, to: e.id, on: k.id) }
-            i.over = { self.tryOut { k in if let j = k.effects.firstIndex(where: { $0.id == e.id }) { k.effects[j].params = p.values.mapValues { Prop($0) } } } }
+            var i = Menus.Item.act(p.name, on: p.name == now) { self.model.apply(preset: p, to: e.id) }
+            i.over = { self.tryOut { k in if let j = k.twin(of: e) { k.effects[j].params = p.values.mapValues { Prop($0) } } } }
             return i
         }
-        var out: [Menus.Item] = [.act("Default", on: e.params.isEmpty) { self.model.applyPreset(nil, to: e.id, on: k.id) }]
-        out[0].over = { self.tryOut { k in if let j = k.effects.firstIndex(where: { $0.id == e.id }) { k.effects[j].params = [:] } } }
+        var out: [Menus.Item] = [.act("Default", on: e.params.isEmpty) { self.model.apply(preset: nil, to: e.id) }]
+        out[0].over = { self.tryOut { k in if let j = k.twin(of: e) { k.effects[j].params = [:] } } }
         if !d.presets.isEmpty { out += [.line] + d.presets.map(item) }
         if !own.isEmpty { out += [.title("Yours")] + own.map(item) }
         out += [.line, .act("Save as Preset…", enabled: !e.params.isEmpty) { self.askName(e, d) }]
@@ -400,7 +400,7 @@ extension Desk {
         }
         out += [.act("Move Up", enabled: i > 0) { m.moveEffect(e.id, on: k.id, to: i - 1) }, .act("Move Down", enabled: i < last) { m.moveEffect(e.id, on: k.id, to: i + 2) }, .line]
         if let d, d.id != ChimeraFX.effect {
-            out += [.act("Reset", enabled: !e.params.isEmpty) { m.applyPreset(nil, to: e.id, on: k.id) }, .act("Save as Preset…", enabled: !e.params.isEmpty) { self.askName(e, d) }]
+            out += [.act("Reset", enabled: !e.params.isEmpty) { m.apply(preset: nil, to: e.id) }, .act("Save as Preset…", enabled: !e.params.isEmpty) { self.askName(e, d) }]
             if m.stackable != nil { out.append(.act("Save All as Stack…") { m.saveStack() }) }
             out += [.line,
                     .act("What It Does") { self.folded.remove(e.id); self.explained.insert(e.id) }, .act("Show in Library") { m.panels.library = .effects; m.panels.showLibrary = true; m.panels.find() }]

@@ -377,18 +377,20 @@ struct Reading: Equatable {
 }
 
 extension Desk {
-    func isLocked(_ k: Clip) -> Bool { k.locked || comp.lane(k.lane).locked }
+    func isLocked(_ k: Clip) -> Bool { Timeline.isLocked(k, in: comp) }
     func spec(_ id: String, _ owner: PropRef.Owner) -> ParamSpec? { clip.flatMap { $0.spec(PropRef($0.id, id, owner)) } }
 
-    /// Shows a value in the viewer without setting it; nil takes it away.
+    /// Shows a value in the viewer without setting it, on all clips it would be set on; nil takes it away.
     func tryOut(_ r: PropRef, _ v: Value?) {
         guard let v else { model.player.tryOut(nil); return }
-        model.player.tryOut { c in if let i = c.index(r.clip) { c.clips[i].store(r, Prop(v)) } }
+        let all = model.targets(r)
+        model.player.tryOut { c in for o in all { if let i = c.index(o.clip) { c.clips[i].store(o, Prop(v)) } } }
     }
-    /// The same for what isn't a setting: a blend mode, for example.
-    func tryOut(_ f: ((inout Clip) -> Void)?) {
+    /// The same for what isn't a setting: a blend mode, for example. `alone`: only the clip that shows in the panel is meant.
+    func tryOut(alone: Bool = false, _ f: ((inout Clip) -> Void)?) {
         guard let f, let id = clip?.id else { model.player.tryOut(nil); return }
-        model.player.tryOut { c in if let i = c.index(id) { f(&c.clips[i]) } }
+        let all = alone ? [id] : Set(model.editable.map(\.id)).union([id])
+        model.player.tryOut { c in for i in c.clips.indices where all.contains(c.clips[i].id) { f(&c.clips[i]) } }
     }
 
     /// Reads a setting at the playhead.

@@ -330,12 +330,14 @@ private final class Tools: @unchecked Sendable {
     }
 
     private func run(_ work: (MTLComputeCommandEncoder) throws -> Void) throws {
-        guard let c = queue.makeCommandBuffer(), let e = c.makeComputeCommandEncoder() else { throw CommandError("The GPU can't be used.") }
-        do { try work(e) } catch { e.endEncoding(); throw error }
-        e.endEncoding()
-        c.commit()
-        c.waitUntilCompleted()
-        if let error = c.error { throw error }
+        try LostFrame.again {
+            guard let c = queue.makeCommandBuffer(), let e = c.makeComputeCommandEncoder() else { throw CommandError("The GPU can't be used.") }
+            do { try work(e) } catch { e.endEncoding(); throw error }
+            e.endEncoding()
+            c.commit()
+            c.waitUntilCompleted()
+            if let e = c.error { throw LostFrame.reason(e, "finding the subject") }
+        }
     }
 
     private func go(_ e: MTLComputeCommandEncoder, _ p: MTLComputePipelineState, _ t: MTLTexture) {

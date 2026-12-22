@@ -20,6 +20,8 @@ struct TextBox: NSViewRepresentable {
     /// Tab, and ⇧Tab.
     var tab: (_ back: Bool) -> Void = { _ in }
     var focus: (Bool) -> Void = { _ in }
+    /// For Space before anything was typed: no text begins with one, and a title that was just added wants to be seen moving.
+    var play: (() -> Void)?
     /// Takes back what was typed.
     var giveUp: () -> Void = {}
     /// Called with every letter: false, and true at the end.
@@ -33,6 +35,7 @@ struct TextBox: NSViewRepresentable {
             guard let v = view, v.window != nil else { waits = true; return }
             waits = false
             v.write()?.selectAll(nil)
+            v.untouched()
         }
         fileprivate func arrived() { if waits { DispatchQueue.main.async { if self.waits { self.focus() } } } }
     }
@@ -122,6 +125,7 @@ struct TextBox: NSViewRepresentable {
             window?.makeFirstResponder(v)
             return v
         }
+        fileprivate func untouched() { keeper.whole = true }
         /// Typing has ended: the text is only drawn again.
         private func put() {
             DispatchQueue.main.async { [self] in
@@ -146,6 +150,9 @@ struct TextBox: NSViewRepresentable {
         fileprivate var left: () -> Void = {}
         private weak var keeper: Keeper?
         private var outside: Any?
+        /// Undo takes back letters while someone types; afterwards all of it is one step of the project. (In the window's own list they would outlive this view, and Undo would crash.)
+        private let steps = UndoManager()
+        override var undoManager: UndoManager? { steps }
 
         fileprivate func setUp(_ f: NSFont, _ text: String, _ hint: String, _ k: Keeper) {
             isRichText = false; drawsBackground = false; allowsUndo = true; importsGraphics = false
@@ -163,7 +170,7 @@ struct TextBox: NSViewRepresentable {
         override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
         override func becomeFirstResponder() -> Bool {
             let ok = super.becomeFirstResponder()
-            if ok { keeper?.begin(); listen(true) }
+            if ok { steps.removeAllActions(); keeper?.begin(); listen(true) }
             return ok
         }
         override func resignFirstResponder() -> Bool {
@@ -195,6 +202,8 @@ struct TextBox: NSViewRepresentable {
     @MainActor final class Keeper: NSObject, NSTextViewDelegate {
         var box: TextBox
         private(set) var typing = false
+        /// All of it is selected because the cursor was put here, and nothing has happened since.
+        fileprivate var whole = false
         /// What the text belongs to when typing begins: something else may be selected by the time it ends.
         private var change: (String, Bool) -> Void = { _, _ in }
         private var last = "", first = ""
@@ -203,7 +212,7 @@ struct TextBox: NSViewRepresentable {
         func begin() { typing = true; change = box.change; first = box.text; last = first; box.focus(true) }
         func end() {
             guard typing else { return }
-            typing = false
+            typing = false; whole = false
             change(last == first ? last : told, true)
             box.focus(false)
         }
@@ -214,6 +223,12 @@ struct TextBox: NSViewRepresentable {
             change(told, false)
         }
         private var told: String { box.lines && !box.code ? last.withoutEmptyEnd : last }
+        func textViewDidChangeSelection(_ n: Notification) { whole = false }
+        func textView(_ v: NSTextView, shouldChangeTextIn r: NSRange, replacementString s: String?) -> Bool {
+            guard whole, s == " ", let play = box.play else { return true }
+            DispatchQueue.main.async { v.window?.makeFirstResponder(nil); play() }
+            return false
+        }
         func textView(_ v: NSTextView, doCommandBy s: Selector) -> Bool {
             switch s {
             case #selector(NSResponder.cancelOperation(_:)):
@@ -221,7 +236,7 @@ struct TextBox: NSViewRepresentable {
                 v.window?.makeFirstResponder(nil)
                 return true
             case #selector(NSResponder.insertNewline(_:)):
-                if box.lines, !box.code { return false }
+                if box.lines, !box.code, !whole { return false }
                 v.window?.makeFirstResponder(nil)
                 return true
             case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):

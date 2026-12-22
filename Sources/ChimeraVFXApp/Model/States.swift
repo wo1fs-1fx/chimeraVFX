@@ -179,6 +179,8 @@ final class PanelState {
     func find() { showLibrary = true; finds += 1 }
     /// The project's name in the top bar is being typed.
     var renaming = false
+    /// A title was just added, and its words come next: the inspector puts the cursor into its first line, and takes this back.
+    var writes = false
 
     /// What lies over the window. There is only ever one of them, so opening one closes the other.
     enum Over: String { case palette, shortcuts, tour, captions, agents, history, exports, custom

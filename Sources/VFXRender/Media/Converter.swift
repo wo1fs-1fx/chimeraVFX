@@ -23,9 +23,10 @@ extension MediaProbe {
         let about = try Streams(url, ffmpeg)
         guard about.video != nil || !about.sounds.isEmpty else { throw CommandError("There is neither picture nor sound in \(quoted(url)).") }
         let out = try place(for: url, at: target, ending: about.video == nil ? "m4a" : about.needsMOV ? "mov" : "mp4")
-        // Under another name until it is complete, so that nobody takes half a file for the whole one.
-        let part = out.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString.prefix(8)).\(out.pathExtension)")
-        defer { try? FileManager.default.removeItem(at: part) }
+        // In a folder of its own until it is complete, so that nobody takes half a file for the whole one.
+        Workshop.sweep(out.deletingLastPathComponent())
+        let workshop = try Workshop(for: out), part = workshop.url.appendingPathComponent(out.lastPathComponent)
+        defer { workshop.remove() }
 
         let p = Process(), report = Pipe(), errors = Pipe()
         p.executableURL = ffmpeg
@@ -46,6 +47,7 @@ extension MediaProbe {
             if text.isEmpty { h.readabilityHandler = nil } else { said.withLock { $0 = String(($0 + text).suffix(2000)) } }
         }
         do { try p.run() } catch { throw CommandError("ffmpeg didn't start: \(error.localizedDescription)") }
+        workshop.uses(p)
 
         var stopped = !progress(0), rest = ""
         if stopped { p.terminate() }
