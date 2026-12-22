@@ -83,11 +83,15 @@ final class AppModel {
     var toastHeld = false
     /// What the renderer couldn't draw as it should, by clip or effect.
     var problems: [ID: String] = [:]
+    /// What effects looked for in the picture and didn't find. Nothing is wrong with it: a person may come later.
+    var notes: [ID: String] = [:]
     /// Clips an agent changed a moment ago: they glow.
     private(set) var glowing: [ID: Date] = [:]
     @ObservationIgnored private var toasts = 0
     /// Files being looked at before they appear in the project.
     var importing = 0
+    /// Files that are being listened to or looked through, with the word for it.
+    var searching: [ID: String] = [:]
     /// Copies being made of files macOS can't open, one after another. (Library/Converting.swift)
     var conversions: [Conversion] = []
 
@@ -152,7 +156,7 @@ final class AppModel {
         breakGesture()
         undone = []; done = []
         clearSelection()
-        problems = [:]
+        problems = [:]; notes = [:]
         timeline.opened = []; timeline.curves = []; timeline.renaming = nil
         Saved.set("lastProject", nil)
     }

@@ -162,8 +162,6 @@ final class LibraryState {
 
     /// Files that aren't where they were.
     private(set) var missing: Set<ID> = []
-    /// Files being analyzed, and for what.
-    var busy: [ID: String] = [:]
 
     private var files: [Card] {
         var list = (model.project?.media ?? []).filter { kind == nil || $0.kind == kind }
@@ -243,14 +241,7 @@ final class LibraryState {
     func lacks(_ item: LibraryItem) -> Set<EffectNeed> {
         guard let d = item.def else { return [] }
         let values = d.presets.first { $0.id == item.preset }?.values ?? [:]
-        guard !d.needs(d.values(values)).isSubset(of: [.subject]), let p = model.project else { return [] }
-        return p.missing(Effect(id: "", type: d.id, params: values.mapValues { Prop($0) }), in: model.comp)
-    }
-
-    /// The file on the timeline to find beats in: music rather than the sound of a video.
-    var music: ID? {
-        let heard = model.comp.clips.filter { k in k.enabled && !k.muted && model.project?.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false }
-        return (heard.first { $0.kind == .audio } ?? heard.first)?.media
+        return d.needs(d.values(values)).isSubset(of: [.subject]) ? [] : model.lacks(Effect(id: "", type: d.id, params: values.mapValues { Prop($0) }))
     }
 
     // MARK: Using
