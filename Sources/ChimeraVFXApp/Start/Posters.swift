@@ -17,6 +17,9 @@ final class Posters {
     @ObservationIgnored private var notes: [ID: Note] = [:]
     @ObservationIgnored private var asked: [ID: Date] = [:]
     @ObservationIgnored private var painter: Painter?
+    /// Cards that are on the screen without a picture. The newest project comes first.
+    @ObservationIgnored private var bare: [(modified: Date, get: @Sendable () throws -> Project)] = []
+    @ObservationIgnored private var busy = false
     @ObservationIgnored private var rest: DispatchWorkItem?
     @ObservationIgnored private var watcher: Watcher?
     @ObservationIgnored private var open: Project?
@@ -32,10 +35,10 @@ final class Posters {
             _ = m.revision
             let p = m.project
             self.pause?.cancel()
-            if let last = self.open, last.id != p?.id { self.paint(last) }
+            if let last = self.open, last.id != p?.id { self.bare.append((last.modified, { last })); self.next() }
             self.open = p
             guard let p else { return }
-            let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { if let o = self?.open, o.modified == p.modified, self?.notes[o.id]?.modified != p.modified { self?.paint(o) } } }
+            let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { if let o = self?.open, o.modified == p.modified, self?.notes[o.id]?.modified != p.modified { self?.paint(seen: false) { o } } } }
             self.pause = w
             DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: w)
         }
@@ -65,21 +68,28 @@ final class Posters {
                 if let image { self.images[id] = image }
                 if let note { self.notes[id] = note; self.agents[id] = note.agent }
                 guard !self.same(note?.modified, p.modified) else { return }
-                self.paint { try store.load(id) }
+                self.bare.append((p.modified, { try store.load(id) }))
+                self.next()
             } }
         }
+    }
+
+    private func next() {
+        guard !busy, let i = bare.indices.max(by: { bare[$0].modified < bare[$1].modified }) else { return }
+        busy = true
+        paint(seen: true, bare.remove(at: i).get)
     }
 
     /// Project files keep whole seconds.
     private func same(_ a: Date?, _ b: Date) -> Bool { a.map { abs($0.timeIntervalSince(b)) < 1.5 } ?? false }
 
-    private func paint(_ p: Project) { paint { p } }
-
-    private func paint(_ get: @escaping @Sendable () throws -> Project) {
+    /// "seen": the card is on the screen without its picture. A busy Mac lets less urgent work wait for minutes.
+    private func paint(seen: Bool, _ get: @escaping @Sendable () throws -> Project) {
         let painter = self.painter ?? Painter()
         self.painter = painter
         rest?.cancel()
-        painter.queue.async {
+        painter.queue.async(qos: seen ? .userInitiated : .utility, flags: .enforceQoS) {
+            defer { if seen { DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.busy = false; self?.next() } } } }
             guard let p = try? get() else { return }
             let image = painter.poster(p), last = p.log.last
             // An agent writes down what it does just before the project is stored; what a person does isn't written down.
@@ -104,13 +114,14 @@ final class Posters {
 
 /// Draws the posters with an engine of its own, one after another.
 private final class Painter: @unchecked Sendable {
-    let queue = DispatchQueue(label: "vfx.posters", qos: .utility)
+    let queue = DispatchQueue(label: "vfx.posters")
     private lazy var engine: RenderEngine = { let m = Mixer(); return RenderEngine(media: MediaPool(), sound: m, subjects: SubjectFinder()) }()
 
     /// A frame of the project at a telling moment. nil when there is nothing to see in it.
     func poster(_ p: Project) -> CGImage? {
-        let c = p.mainComp, d = c.duration
-        guard c.clips.contains(where: { $0.enabled && $0.kind.isVisual }), d > 0 else { return nil }
+        let c = p.mainComp, d = c.duration, used = c.clips.filter(\.enabled)
+        guard d > 0, !used.isEmpty else { return nil }
+        guard used.contains(where: \.kind.isVisual) else { return used.contains { $0.kind == .audio } ? Painter.bars(p, c) : nil }
         // A look at a few moments, small: openings and endings are often black, so the liveliest one is taken.
         let small = 96 / Double(max(c.width, c.height))
         let times = [0.42, 0.25, 0.6, 0.12, 0.78, 0.9].map { c.snapToFrame(d * $0) }
@@ -121,6 +132,22 @@ private final class Painter: @unchecked Sendable {
             if s > best.score { best = (t, s) }
         }
         return try? engine.image(p, at: best.t, scale: 640 / Double(max(c.width, c.height))).image
+    }
+
+    /// Of a project with nothing but sound: how that goes, in the color sound has on the timeline.
+    private static func bars(_ p: Project, _ c: Comp) -> CGImage? {
+        let w = 640, h = 360, n = 60, pitch = 8
+        guard let g = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        g.setFillColor(Theme.well.cgColor)
+        g.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        g.setFillColor((Theme.kinds[.audio]?.edge ?? Theme.ice).cgColor)
+        let mixer = Mixer(), left = (w - n * pitch + pitch / 2) / 2
+        for i in 0..<n {
+            let tall = max(4, (CGFloat(SoundPreview.level(mixer, p, c, i, of: n)) * 210 / 2).rounded() * 2)
+            g.addPath(CGPath(roundedRect: CGRect(x: CGFloat(left + i * pitch), y: (CGFloat(h) - tall) / 2, width: 4, height: tall), cornerWidth: 2, cornerHeight: 2, transform: nil))
+        }
+        g.fillPath()
+        return g.makeImage()
     }
 
     /// How much there is to see: contrast and color, less when it is nearly black or white.
