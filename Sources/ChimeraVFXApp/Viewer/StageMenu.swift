@@ -54,8 +54,8 @@ extension ViewerView {
         ]))
         menu.addItem(ActionItem("Reset Transform", if: can) { [weak self] in self?.resetTransform() })
         menu.addItem(.separator())
-        menu.addItem(ActionItem("Bring Forward", String(UnicodeScalar(NSUpArrowFunctionKey) ?? " "), .option, if: can) { m.moveLanes(1) })
-        menu.addItem(ActionItem("Send Backward", String(UnicodeScalar(NSDownArrowFunctionKey) ?? " "), .option, if: can) { m.moveLanes(-1) })
+        menu.addItem(ActionItem("Bring Forward", if: can) { [weak self] in self?.bring(forward: true) })
+        menu.addItem(ActionItem("Send Backward", if: can) { [weak self] in self?.bring(forward: false) })
         menu.addItem(.separator())
         if let k = lead, s.rigs.count == 1, k.kind != .null {
             menu.addItem(sub("Add Mask", [
@@ -98,6 +98,23 @@ extension ViewerView {
         let s = freshScene, list = s.movable.compactMap { r in change(r).map { (from: r, to: $0) } }
         model.place(list, name, gesture("arrange"), time: s.time)
         model.endGesture()
+        changed()
+    }
+
+    /// In front of the next clip that shows at the same time, or behind it: the two change lanes.
+    private func bring(forward: Bool) {
+        let c = model.comp, id = model.compID
+        guard model.selection.count == 1, let k = model.clip else { model.moveLanes(forward ? 1 : -1); return }
+        let beside = c.clips.filter { $0.id != k.id && $0.enabled && ![.audio, .null].contains($0.kind) && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 && (forward ? $0.lane > k.lane : $0.lane < k.lane) }
+        guard let n = beside.min(by: { abs($0.lane - k.lane) < abs($1.lane - k.lane) }) else { model.say(forward ? "“\(short(k.name))” is in front already." : "“\(short(k.name))” is at the back already."); return }
+        // The main lane keeps its order: what lies there is the ground for everything else.
+        guard k.lane != 0 else { model.say("The main lane stays at the back. Move the clip up on the timeline first."); return }
+        guard n.lane != 0 else { model.say("Only the main lane is behind “\(short(k.name))”."); return }
+        let both: Set<ID> = [k.id, n.id], name = forward ? "Bring Forward" : "Send Backward"
+        guard Timeline.isFree(n.lane, k.start, k.end, in: c, except: both), Timeline.isFree(k.lane, n.start, n.end, in: c, except: both) else { model.moveLanes(forward ? 1 : -1); return }
+        model.edit(name) { p in _ = p.edit(id) { c in
+            if let i = c.index(k.id), let j = c.index(n.id) { c.clips[i].lane = n.lane; c.clips[j].lane = k.lane }
+        } }
         changed()
     }
 
