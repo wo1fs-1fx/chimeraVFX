@@ -151,22 +151,8 @@ extension AppModel {
         var clips = inOnePiece(t.build(texts ?? t.fields.map(\.example), .init(comp: comp, start: start, duration: t.duration)), from: lane)
         if case .picture(let p) = place { clips = clips.map { $0.shifted(p) } }
         insertCopies(clips, name: "Add \(t.name)", linked: clips.count > 1)
-        // Titles begin with nothing and arrive. Somebody wants to see what was added, and to write in it: the playhead goes on to where it stands.
-        guard !player.playing, let t = self.clips.settled(frame: comp.frame), let k = self.clips.first(where: { $0.kind == .text && $0.contains(t) }) ?? self.clips.first else { return }
-        player.seek(isInFrame(k, at: t) ? t + comp.frame * 0.49 : (k.start + k.end) / 2)
-    }
-
-    /// The moment nearest to `now` at which a clip can be seen as it is meant to be: it has arrived, and doesn't leave yet.
-    func standing(_ k: Clip, near now: Double) -> Double {
-        let f = comp.frame, r = k.settled(frame: f), from = min(r.lowerBound, k.duration - f), to = min(r.upperBound, k.duration - f), t = now - k.start
-        let at = k.start + max(0, t < from - f / 2 ? from + f * 0.49 : (t > to + f / 2 ? to : t))
-        return isInFrame(k, at: at) ? at : (k.start + k.end) / 2
-    }
-
-    /// Credits roll in from below.
-    private func isInFrame(_ k: Clip, at t: Double) -> Bool {
-        guard let c = Rig(k, evaluator, time: t)?.corners, let l = c.map(\.x).min(), let r = c.map(\.x).max(), let a = c.map(\.y).min(), let b = c.map(\.y).max() else { return true }
-        return r > -comp.size.x / 2 && l < comp.size.x / 2 && b > -comp.size.y / 2 && a < comp.size.y / 2
+        // It comes on slowly, and at its start there would be nothing to see of it.
+        if !player.playing, let from = clips.map(\.start).min() { player.seek(from + t.duration / 2) }
     }
 
     /// The clips of a title, made for lane 1 and up, on the lowest lanes from `lane` on where they have room together.
