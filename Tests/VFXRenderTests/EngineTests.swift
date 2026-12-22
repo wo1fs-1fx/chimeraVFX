@@ -467,6 +467,10 @@ final class TestReel: MediaSource, @unchecked Sendable {
         var k = solid("a", "#FFFFFF")
         k.effects = [Effect(id: "e", type: "t3")]
         #expect(try shot(project([k])).near(100, 50, [128, 128, 128, 255]))
+        // And how much of it was cut off before.
+        k.effects[0].ahead = 2
+        #expect(try shot(project([k])).near(100, 50, [191, 191, 191, 255]))
+        k.effects[0].ahead = 0
         k.duration = 8
         #expect(try shot(project([k])).near(100, 50, [255, 255, 255, 255]))
     }
