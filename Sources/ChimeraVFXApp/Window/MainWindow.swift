@@ -13,6 +13,10 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         override var canBecomeKey: Bool { true }
         override var canBecomeMain: Bool { true }
         override func constrainFrameRect(_ r: NSRect, to s: NSScreen?) -> NSRect { pretends ? r : super.constrainFrameRect(r, to: s) }
+        /// And it stays out of sight, whatever key or menu item asks for the screen or the Dock.
+        override func toggleFullScreen(_ s: Any?) { if !pretends { super.toggleFullScreen(s) } }
+        override func zoom(_ s: Any?) { if !pretends { super.zoom(s) } }
+        override func miniaturize(_ s: Any?) { if !pretends { super.miniaturize(s) } }
     }
 
     let model: AppModel
@@ -30,7 +34,7 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
     init(_ model: AppModel) {
         self.model = model
         window = Window(contentRect: NSRect(x: 0, y: 0, width: 1512, height: 920), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        start = NSHostingView(rootView: StartView(model: model).tint(Theme.accent.ui))
+        start = StartBox(model)
         editor = EditorController(model)
         toast = ToastHost(model)
         overlay = OverlayHost(model)

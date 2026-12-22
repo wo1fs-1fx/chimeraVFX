@@ -138,6 +138,7 @@ extension AppModel {
         }
         for k in list { timeline.opened.insert(k.id) }
         if selection.isEmpty, let k = list.first { select(k.id) }
+        if let lacks = project?.missing(m.needs, in: comp), !lacks.isEmpty { say(EffectNeed.tell(lacks)) }
     }
 
     func addTitle(_ t: TitlePreset, texts: [String]? = nil, at place: Place = .playhead) {
@@ -635,7 +636,7 @@ private extension Clip {
     }
 }
 
-private extension Comp {
+extension Comp {
     /// A name that no clip has yet: "Rectangle", then "Rectangle 2". Lists and expressions know clips by their names.
     func freeName(_ n: String) -> String {
         let taken = Set(clips.map(\.name))

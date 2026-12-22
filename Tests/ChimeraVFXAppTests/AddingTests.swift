@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 import VFXAgent
 import VFXCore
 @testable import ChimeraVFXApp
@@ -44,7 +45,27 @@ struct AddingTests {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3)] }
         m.select("a")
         m.apply(motion: PresetRegistry.shared.motion("spin")!)
-        #expect(m.comp.clip("a")?.props["rotation"]?.expression?.contains("every = 8.0") == true)
+        #expect(m.comp.clip("a")?.props["rotation"]?.expression?.contains("every = 8.0") == true && m.toast == nil)
+        // One that follows the music says so where there is none.
+        m.apply(motion: PresetRegistry.shared.motion("beatPulse")!)
+        #expect(m.toast?.text.contains("beats") == true)
+    }
+
+    /// The end of any clip of a title, dragged, is the end of the title. From where the drag began nothing adds up, and it is one step to undo.
+    @Test func titlesAreDraggedAsAWhole() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }
+        m.addTitle(PresetRegistry.shared.title("lowerBar")!)
+        let was = m.comp.clips.filter { $0.id != "a" }, first = was.min { $0.end < $1.end }!
+        #expect(was.count > 2 && Set(was.map(\.end)).count > 1)
+        for by in [-3.0, 1, 4] { m.drag("Trim End", "trim") { p in Timeline.trim(first.id, atStart: false, to: first.end + by, comp: "main", in: &p) } }
+        m.endGesture()
+        for k in was {
+            let now = m.comp.clip(k.id)!
+            #expect(abs(now.end - k.end - 4) < 1e-6 && now.start == k.start, "\(k.name)")
+            for (id, p) in k.props where p.keys.count > 1 && p.keys.last!.t > k.duration - 0.3 { #expect(abs(now.prop(id).keys.last!.t - p.keys.last!.t - 4) < 1e-3, "\(k.name).\(id)") }
+        }
+        m.undo()
+        #expect(m.comp.clips.filter { $0.id != "a" } == was)
     }
 
     /// A new transition is as long as its kind usually is, and leaves each clip half of its time. Put in the place of another one it takes
@@ -200,6 +221,27 @@ struct AddingTests {
         #expect(await ModelBench.until { m.importing == 0 && m.comp.clips.count == 2 })
         let k = try #require(m.comp.clips.first { $0.kind == .text })
         #expect(k.start == 0.5 && k.end == 2 && k.prop("text").value.text == "Hello there" && m.project?.media.count == 1)
+    }
+
+    /// Photos and Mail make their files when they are let go. Two of the same name both arrive, and what doesn't is told.
+    @Test func filesFromPhotosArrive() async throws {
+        final class Photo: NSFilePromiseReceiver {
+            var file = URL(fileURLWithPath: "/")
+            convenience init(_ u: URL) { self.init(); file = u }
+            override var fileTypes: [String] { [(UTType(filenameExtension: file.pathExtension) ?? .data).identifier] }
+            override func receivePromisedFiles(atDestination to: URL, options: [AnyHashable: Any] = [:], operationQueue q: OperationQueue, reader: @escaping (URL, Error?) -> Void) {
+                let from = file, u = to.appendingPathComponent(from.lastPathComponent)
+                q.addOperation { do { try FileManager.default.copyItem(at: from, to: u); reader(u, nil) } catch { reader(u, error) } }
+            }
+        }
+        #expect(Promised([Photo(URL(fileURLWithPath: "/a.vcf"))]) == nil)
+        let m = try ModelBench.open(), two = try (0..<2).map { _ in Photo(try ModelBench.picture("IMG_1")) }
+        let all = try #require(Promised(two + [Photo(URL(fileURLWithPath: "/nowhere/IMG_2.mov"))]))
+        #expect(all.name == "3 Files" && all.kinds.last?.conforms(to: .movie) ?? false)
+        m.wait(for: all) { m.place(files: $0, at: .playhead) }
+        #expect(m.importing == 3)
+        #expect(await ModelBench.until { m.importing == 0 && m.comp.clips.count == 2 })
+        #expect(m.project?.media.allSatisfy { $0.path.hasPrefix("asset:IMG_1") } ?? false && m.toast?.text.hasPrefix("1 of the 3 files didn’t arrive.") ?? false)
     }
 
     /// A screenshot dragged in from its thumbnail lies in a folder that is emptied in a moment.

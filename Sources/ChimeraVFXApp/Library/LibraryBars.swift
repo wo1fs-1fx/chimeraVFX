@@ -177,14 +177,17 @@ struct LibraryChips: View {
     @State private var tall: CGFloat = 0
 
     var body: some View {
-        if state.searching { hits } else if state.allChips, state.tab != .media { all } else { row }
+        if state.searching { hits } else if state.allChips, !state.foldedChips, state.tab != .media { all } else { row }
     }
 
     private var titled: [CardShelf] { state.shelves.filter { !$0.title.isEmpty } }
 
-    /// When all of them are shown, only their names: they take a row less, and the symbols stand in front of the shelves.
+    /// When all of them are shown, only their names: they take a row less, and the symbols stand in front of the shelves. A clock and a star say it all.
     @ViewBuilder private var shelves: some View {
-        ForEach(titled) { s in Chip(s.title, on: state.current == s.id, symbol: state.allChips ? nil : s.symbol) { state.go(to: s.id) }.id(s.id) }
+        ForEach(titled) { s in
+            let own = ["recent", "favorites"].contains(s.id)
+            Chip(own ? "" : s.title, on: state.current == s.id, symbol: own || !state.allChips ? s.symbol : nil) { state.go(to: s.id) }.help(own ? s.title : "").accessibilityLabel(s.title).id(s.id)
+        }
     }
 
     private var row: some View {
@@ -213,8 +216,8 @@ struct LibraryChips: View {
             following {
                 ScrollView(.vertical, showsIndicators: false) {
                     // Only the first row makes room for the button.
-                    ChipFlow(gap: 5, corner: 22) { shelves }.padding(.horizontal, 10).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { tall = g.size.height } })
+                    ChipFlow(gap: 4, corner: 22) { shelves }.padding(.horizontal, 10).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { tall = g.size.height; state.chipRoom = min(tall, most) - 21 } })
                 }
                 .scrollBounceBehavior(.basedOnSize).frame(height: min(tall, most))
             }
@@ -227,11 +230,13 @@ struct LibraryChips: View {
     private func following(@ViewBuilder _ chips: @escaping () -> some View) -> some View {
         ScrollViewReader { r in
             chips().onChange(of: state.current) { if let c = state.current { withAnimation(.easeOut(duration: 0.2)) { r.scrollTo(c, anchor: .center) } } }
+                .onAppear { if let c = state.current { DispatchQueue.main.async { r.scrollTo(c, anchor: .center) } } }
         }
     }
 
     private var more: some View {
-        IconButton(state.allChips ? "chevron.up" : "chevron.down", state.allChips ? "One Row" : "Show All Categories", size: 21, glyph: 9) { state.allChips.toggle() }.padding(.trailing, 7)
+        let open = state.allChips && !state.foldedChips
+        return IconButton(open ? "chevron.up" : "chevron.down", open ? "One Row" : "Show All Categories", size: 21, glyph: 9) { if state.foldedChips { state.foldedChips = false } else { state.allChips.toggle() } }.padding(.trailing, 7)
     }
 
     /// Only files of one kind.

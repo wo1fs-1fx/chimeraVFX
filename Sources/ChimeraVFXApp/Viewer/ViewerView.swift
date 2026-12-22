@@ -63,7 +63,7 @@ final class ViewerView: NSView, KeyTaker {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Picture")
-        registerForDraggedTypes([Dragged.type, .fileURL])
+        registerForDraggedTypes([Dragged.type] + Dragged.files)
         watchers = [
             Watcher { [weak self] in
                 guard let self else { return }
