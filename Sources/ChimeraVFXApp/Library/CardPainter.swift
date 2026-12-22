@@ -28,7 +28,7 @@ enum CardManner {
         case .transition, .title, .motion, .generator: return .plays
         case .stack(let id): return PresetRegistry.shared.stacks.first { $0.id == id }?.effects.contains { EffectRegistry.shared[$0.type]?.plays ?? false } ?? false ? .plays : .compares
         case .effect(let id, _):
-            guard let def = EffectRegistry.shared[id] else { return .compares }
+            guard let def = EffectRegistry.shared[id], def.kind != .audio else { return .compares }
             if def.plays { return .plays }
             // Where the picture itself is moved around, half and half would only look broken.
             if [.distort, .blur, .trippy, .frame].contains(def.category), let main = def.main { return .sweeps(main) }
@@ -60,8 +60,10 @@ extension EffectDef {
     func swept(_ p: ParamSpec, _ x: Double, from now: Double) -> Double {
         let s = p.slider ?? 0...100, reach = abs(now) > 1e-6 ? abs(now) * 2 : (s.upperBound - s.lowerBound) * 0.6
         let low = s.lowerBound < 0 ? max(s.lowerBound, -reach) : s.lowerBound
-        let v = low + (min(s.upperBound, max(reach, low + 1)) - low) * x.clamped(0, 1)
-        return p.integer ? v.rounded() : v
+        let span = min(s.upperBound, max(reach, low + 1)) - low, v = low + span * x.clamped(0, 1)
+        // Round enough to be read while it moves.
+        let steps: Double = p.integer || span > 20 ? 1 : (span > 2 ? 10 : 100)
+        return (v * steps).rounded() / steps
     }
 }
 
@@ -85,6 +87,7 @@ final class CardPainter: @unchecked Sendable {
     private let easel = Easel()
     private let engine: RenderEngine
     private let scene: EffectPreview
+    private lazy var sounds = SoundPicture()
     private var own: (key: String, preview: EffectPreview, texture: MTLTexture?)?
     /// Settings that show what an effect does, by its id.
     private var told: [String: [String: Value]] = [:]
@@ -113,6 +116,7 @@ final class CardPainter: @unchecked Sendable {
         switch item {
         case .effect, .generator, .transition, .look:
             let (def, values) = try settings(item), turn = def.kind == .transition
+            if def.kind == .audio { return try sounds.draw(def, values, width: CardPainter.width, height: CardPainter.height) }
             // Effects know themselves how they are shown best. Only with a preset, or when they'd show nothing, it's done here.
             if item.preset == nil, values.isEmpty || !def.showcase.isEmpty, item.def != nil { return try preview(b).poster(def, width: CardPainter.width, height: CardPainter.height) }
             return try preview(b).image(def, values: values, width: CardPainter.width, height: CardPainter.height, at: turn ? 1.5 : def.poster, progress: turn ? (def.poster < 1 ? def.poster : 0.5) : nil)
@@ -135,6 +139,7 @@ final class CardPainter: @unchecked Sendable {
 
     /// The picture an item changes, for comparing.
     func without(_ item: LibraryItem, on b: Backdrop) throws -> CGImage {
+        if item.def?.kind == .audio { return try sounds.draw(nil, [:], width: CardPainter.width, height: CardPainter.height) }
         guard let def = try? settings(item).0, def.kind == .filter else { return try plain(b) }
         // The same way through the engine with nothing of the effect: cut out where the effect works on cutouts.
         return try preview(b).image(def, values: ["mix": .number(0)], width: CardPainter.width, height: CardPainter.height, at: def.poster)
@@ -147,6 +152,7 @@ final class CardPainter: @unchecked Sendable {
         switch item {
         case .effect, .generator, .transition, .look:
             let (def, values) = try settings(item)
+            if def.kind == .audio { return try sounds.draw(def, values, width: CardPainter.width, height: CardPainter.height) }
             var progress: Double?
             if def.kind == .transition {
                 // One picture, the change, the other picture, and again.
@@ -176,6 +182,7 @@ final class CardPainter: @unchecked Sendable {
         }
         guard let def = item.def else { throw CommandError("There is no effect “\(item.name)”.") }
         if let p = item.preset, let preset = def.presets.first(where: { $0.id == p || $0.name == p }) { return (def, preset.values) }
+        if def.kind == .audio { return (def, sounds.settings(def)) }
         return (def, def.showcase.isEmpty ? telling(def) : def.showcase)
     }
 
