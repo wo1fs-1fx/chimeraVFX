@@ -66,7 +66,7 @@ extension TimeEffects {
         tags: ["repeat", "loop", "skip", "glitch", "remix", "beat", "jump back", "scratch", "stuck", "ping pong"],
         params: [
             .number("length", "Bit Length", 0.17, 0.02...2, .seconds, "How long the bit is that gets repeated", slider: 0.03...0.6),
-            .integer("times", "Repeats", 3, 2...16, "How often a bit plays before the video jumps on"),
+            .integer("times", "Repeats", 4, 2...16, "How often a bit plays before the video jumps on"),
             .percent("often", "How Often", 75, 0...100, "How much of the time it gets stuck; the rest plays normally"),
             .choice("way", "Way", "again", [("again", "Again and Again"), ("back", "Back and Forth")]),
             .toggle("rolls", "Rolls", false, "Some bits are cut into halves and quarters, like a drum roll"),
@@ -102,7 +102,7 @@ extension TimeEffects {
         about: "Like dancing under a strobe light: every flash freezes the picture for a moment, then it sinks into the dark until the next one.",
         tags: ["strobe", "flash", "freeze", "club", "disco", "blink", "party", "dark", "lightning", "beat"],
         params: [
-            .number("rate", "Flashes per Second", 5, 0.25...30, .times, "More than 3 a second can be dangerous for people with photosensitive epilepsy, so warn your viewers", slider: 0.5...15),
+            .number("rate", "Flashes per Second", 4, 0.25...30, .times, "More than 3 a second can be dangerous for people with photosensitive epilepsy, so warn your viewers", slider: 0.5...15),
             .percent("dark", "Darkness", 92, 0...100, "How dark it gets between the flashes"),
             .percent("glow", "Afterglow", 45, 0...100, "How slowly the light goes out; at 100 it lasts until the next flash"),
             .percent("bright", "Flash Brightness", 35, 0...200, "How much the flash burns out the lights"),
@@ -111,10 +111,10 @@ extension TimeEffects {
             .percent("uneven", "Missing Flashes", 0, 0...80, "Some flashes don't come, so it feels less regular"),
         ],
         presets: [
-            EffectPreset("Warehouse", ["rate": 7, "glow": 30, "dark": 100, "bright": 60, "light": "#FFFFFF"]),
+            EffectPreset("Warehouse", ["rate": 8, "glow": 30, "dark": 100, "bright": 60, "light": "#FFFFFF"]),
             EffectPreset("Slow Pulse", ["rate": 1.5, "glow": 85, "dark": 85, "bright": 25]),
             EffectPreset("Red Room", ["rate": 4, "light": "#FF2A2A", "dark": 95, "bright": 80]),
-            EffectPreset("Broken Light", ["rate": 9, "uneven": 55, "glow": 35, "light": "#FFE9C8", "freeze": false]),
+            EffectPreset("Broken Light", ["rate": 10, "uneven": 55, "glow": 35, "light": "#FFE9C8", "freeze": false]),
         ],
         memory: .frames { p, _, time in [p.bool("freeze") ? Double(held(p["rate"], time, skip: p["uneven"])) / p["rate"] - time : 0] },
         margin: { _ in 4 },

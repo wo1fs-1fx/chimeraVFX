@@ -165,6 +165,8 @@ extension TimeEffects {
         passes: [.blur(scale: 0.125) { _ in 60 }, .run("sheet", scale: 0.75), .run("small", scale: 0.1875), .run("back", scale: 0.25), .run("search", scale: 0.0625), .run("refine", scale: 0.125), .run("pick", scale: 0.25), .run("effect")],
         memory: .frames { p, _, _ in (1...8).map { -Double($0) * p["time"] / 8 } },
         margin: { _ in 4 },
+        // Fading from one moment to the next would show moving things twice. So it finds out how they move in between, and puts every spot where it was at its own time.
+        // Steps: 0 soft picture (for By Brightness), 1 sheet, 2 small, 3 back, 4 search, 5 refine, 6 pick.
         shader: moments + """
         // Which moment this spot shows, 0 (now) to 8.
         static float when(FX fx, P p) {
@@ -185,8 +187,8 @@ extension TimeEffects {
           float2 n = float2(fx.passT[sheet_].get_width(), fx.passT[sheet_].get_height()), one = floor(n / 3.0);
           return fx.passT[sheet_].sample(smpClamp, (clamp(fx.map(at) * one, 0.5, one - 0.5) + float2(i % 3, i / 3) * one) / n);
         }
-        static float4 any(FX fx, int i, float2 at) { for (int j = 0; j < 9; j++) if (j == i) return moment(fx, j, at); return 0.0; } // faster than an index that differs from pixel to pixel
-        float4 sheet(FX fx, P p) { Tile t = tile(fx); float2 q = float2(t.r.x, -t.r.y); return 0.25 * (any(fx, t.i, t.at + t.r) + any(fx, t.i, t.at - t.r) + any(fx, t.i, t.at + q) + any(fx, t.i, t.at - q)); }
+        static float4 oneOf(FX fx, int i, float2 at) { for (int j = 0; j < 9; j++) if (j == i) return moment(fx, j, at); return 0.0; } // faster than an index that differs from pixel to pixel
+        float4 sheet(FX fx, P p) { Tile t = tile(fx); float2 q = float2(t.r.x, -t.r.y); return 0.25 * (oneOf(fx, t.i, t.at + t.r) + oneOf(fx, t.i, t.at - t.r) + oneOf(fx, t.i, t.at + q) + oneOf(fx, t.i, t.at - q)); }
         float4 small(FX fx, P p) { Tile t = tile(fx); float2 q = float2(t.r.x, -t.r.y); return 0.25 * (seen(fx, 1, t.i, t.at + t.r) + seen(fx, 1, t.i, t.at - t.r) + seen(fx, 1, t.i, t.at + q) + seen(fx, 1, t.i, t.at - q)); }
         // The background: what stands here most of the time.
         float4 back(FX fx, P p) {
@@ -209,6 +211,7 @@ extension TimeEffects {
           // A spot that something just left or is about to cover: only one of the two moments shows the background.
           void bare() { float4 c = fx.pass(3, fx.uv); float a = most(seen(fx, from, k, fx.uv) - c), b = most(seen(fx, from, k + 1, fx.uv) - c); take(0.04 + min(a, b), float3(0.0, 0.0, a < b ? -1.0 : 1.0)); }
         };
+        // The way, first roughly over a wide area, then finer from the best ways around, last for every few pixels. The third number says that only one moment is right (-1 the nearer, 1 the older).
         float4 search(FX fx, P p) {
           Move m(fx, p, 2, 20.0); m.test(0.0);
           for (int y = -5; y <= 5; y++) for (int x = -5; x <= 5; x++) { float2 i = float2(x, y); if (dot(i, i) < 32.0) m.test(i * (14.0 + 3.0 * abs(i))); }
@@ -221,13 +224,13 @@ extension TimeEffects {
           return float4(m.best, 1.0);
         }
         float4 pick(FX fx, P p) { Move m(fx, p, 1, 5.0); m.test(0.0); for (int j = 1; j < 9; j++) m.test(found(fx, 5, AROUND[j] * (j < 5 ? 6.0 : 14.0))); m.bare(); return float4(m.best, 1.0); }
-        // What a spot shows if things move that way.
+        // What a spot shows if things move that way, and how well both moments agree.
         static float4 shown(FX fx, int k, float f, float3 v, thread float& fits) {
-          v.xy *= fx.unit(); float4 a = any(fx, k, fx.uv - v.xy * f), b = any(fx, k + 1, fx.uv + v.xy * (1.0 - f));
+          v.xy *= fx.unit(); float4 a = oneOf(fx, k, fx.uv - v.xy * f), b = oneOf(fx, k + 1, fx.uv + v.xy * (1.0 - f));
           fits = v.z == 0.0 ? exp(-10.0 * most(a - b)) : 0.5; return mix(a, b, v.z == 0.0 ? smoothstep(0.2, 0.8, f) : step(0.0, v.z));
         }
         float4 effect(FX fx, P p) {
-          float m = when(fx, p); int k = min(int(m), 7); float f = m - float(k), fits, all_ = 0.0; if (f < 0.002) return any(fx, k, fx.uv); if (f > 0.998) return any(fx, k + 1, fx.uv);
+          float m = when(fx, p); int k = min(int(m), 7); float f = m - float(k), fits, all_ = 0.0; if (f < 0.002) return oneOf(fx, k, fx.uv); if (f > 0.998) return oneOf(fx, k + 1, fx.uv);
           texture2d<float> t = fx.passT[6]; float2 n = float2(t.get_width(), t.get_height()), at = fx.map(fx.uv) * n - 0.5, i = floor(at), w = at - i; float4 s = 0.0;
           float3 v[4]; for (int j = 0; j < 4; j++) v[j] = t.sample(smpNearest, (i + float2(j & 1, j >> 1) + 0.5) / n).xyz;
           if (all(v[0] == v[1]) && all(v[0] == v[2]) && all(v[0] == v[3])) return shown(fx, k, f, v[0], fits);
