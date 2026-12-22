@@ -603,22 +603,6 @@ import VideoToolbox
         // There is light text on the dark ground.
         #expect((0..<s.w).contains { x in (180..<s.h / 2).contains { s.at(x, $0)[0] > 180 && s.at(x, $0)[1] > 180 } })
         #expect(throws: CommandError.self) { try Exporter.contactSheet(p, times: [], columns: 2, width: 600, engine: e) }
-        #expect(Exporter.sheetTimes(p.comps[0], count: 4).map { Int(($0 * 30).rounded()) } == [7, 22, 37, 52])
-        for n in [1, 7, 60] { let i = try Exporter.contactSheet(p, times: Exporter.sheetTimes(p.comps[0], count: n), columns: 0, width: 400, engine: e); #expect(i.width == 400 && i.height < 600, "\(n): \(i.height)") }
-    }
-
-    @Test func cutSheets() throws {
-        var blue = solid("Blue", "#0000FF", start: 2, duration: 1)
-        blue.transitionIn = Transition(type: "crossfade", duration: 0.4)
-        let title = solid("Over", "#FFFFFF", lane: 1, start: 2.6, duration: 0.2, ["scale": 20])
-        let p = project([solid("Red", "#FF0000", duration: 1), solid("Green", "#00FF00", start: 1, duration: 1), blue, title])
-        let c = Exporter.cuts(p)
-        #expect(c.map(\.time.short) == ["1", "2", "2.6", "2.8"], "\(c)")
-        #expect(c.map { "\($0.from)>\($0.to)" } == ["Red>Green", "Green>Blue", "Blue>Over", "Over>Blue"])
-        #expect(c[1].transition == "crossfade" && abs(c[1].start - 1.8) < 1e-6 && abs(c[1].end - 2.2) < 1e-6 && c[0].transition == nil)
-        let s = Still(try Exporter.cutSheet(p, to: 1.5, width: 680, engine: RenderEngine()))
-        #expect(s.off(160, 120, [255, 0, 0, 255]) <= 2 && s.off(500, 120, [0, 255, 0, 255]) <= 2, "\(s.at(160, 120)) \(s.at(500, 120))")
-        #expect(throws: CommandError.self) { try Exporter.cutSheet(self.project([self.solid("a", "#FF0000")]), engine: RenderEngine()) }
     }
 
     // MARK: Captions

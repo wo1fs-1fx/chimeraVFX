@@ -62,7 +62,7 @@ public enum Reference {
         let w = words.last ?? "", all = Op.all.map { (word: $0.name, about: gist($0.about)) }
         func begins(_ list: [(word: String, about: String)]) -> [(word: String, about: String)] { list.filter { $0.word.lowercased().hasPrefix(w.lowercased()) } }
         guard words.count > 1, let first = words.first else {
-            return begins(all + [("apply", "Runs a file with commands as one step"), ("mcp", "The server for AI agents"), ("serve", "The web API without the app"), ("completion", "This help with the TAB key, for zsh")]).sorted { $0.word < $1.word }
+            return begins(all + [("apply", "Runs a file with commands as one step"), ("mcp", "The server for AI agents"), ("serve", "The web API without the app"), ("chimera", "Makes this a head of Chimera: add, remove"), ("completion", "This help with the TAB key, for zsh")]).sorted { $0.word < $1.word }
         }
         if first == "help" { return begins(all) }
         guard let op = Op.find(first) else { return [] }

@@ -220,6 +220,9 @@ class Decoder: @unchecked Sendable {
         return p < 0 || p < picture - (forward ? (stride > 1 ? 0 : 6) : reach) || footage?.isHere(p) != false
     }
 
+    /// Begins later.
+    func rest(_ seconds: Double) { restsUntil = CACurrentMediaTime() + seconds }
+
     func close() {
         closed = true
         asked = []
@@ -239,13 +242,13 @@ class Decoder: @unchecked Sendable {
         if let frame {
             frameBytes = max(1, frame.bytes)
             troubles = 0
-            footage?.took(sample, frame)
+            footage?.took(sample, frame, self)
         } else if begin > 0, sample == begin || footage?.falseStarts.contains(begin) == true {
             // The file says decoding can begin here, but it can't (video with a gradual refresh does that): begin further back.
             footage?.falseStarts.insert(begin)
             if origin == begin { origin = -1 }
         } else {
-            footage?.took(sample, nil)
+            footage?.took(sample, nil, self)
         }
         store.lock.broadcast()
         wake()
@@ -267,7 +270,7 @@ class Decoder: @unchecked Sendable {
     }
 
     /// The decoder broke down (the Mac slept, the system's decoder crashed), not the picture: begin again with a new one.
-    /// - Parameter hopeless: it will never work.
+    /// - Parameter hopeless: it won't work with a new one either.
     func failed(_ job: Job, hopeless: Bool = false) {
         store.lock.lock(); defer { store.lock.unlock() }
         guard !closed, job.run == run else { return }

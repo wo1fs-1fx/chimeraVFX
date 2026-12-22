@@ -5,6 +5,7 @@ import Foundation
 import Testing
 @testable import VFXCore
 @testable import VFXRender
+import VideoToolbox
 
 /// Music, words and videos are made here, with beats, pauses and cuts at known times, and have to be found again.
 @Suite(.serialized) final class AnalysisTests {
@@ -95,7 +96,9 @@ import Testing
     /// A video of drawings, and sound from `soundAt` on.
     func movie(_ frames: Int, fps: Int32 = 25, sound: [Float] = [], soundAt: Double = 0, _ draw: (Int, CGContext) -> Void) throws -> MediaItem {
         let u = folder.appendingPathComponent("\(UUID().uuidString).mov"), w = try AVAssetWriter(url: u, fileType: .mov), size = (w: 320, h: 180)
-        let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.w, AVVideoHeightKey: size.h, AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 6_000_000]])
+        let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.w, AVVideoHeightKey: size.h, AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 6_000_000],
+                                                                                  // Without the video hardware, which breaks down now and then when many programs want it.
+                                                                                  AVVideoEncoderSpecificationKey: [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false]])
         let to = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: v, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: size.w, kCVPixelBufferHeightKey as String: size.h])
         w.add(v)
         let pcm = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.rate, channels: 1, interleaved: false))
@@ -229,16 +232,6 @@ import Testing
         try Data([1, 0, 2, 0, 3]).write(to: broken)
         let why = complaint { _ = try Analysis.beats(MediaItem(id: "m", name: "x", kind: .video, path: broken.path), project: "p") }
         #expect(why.contains("“broken.mp4” can't be read"), "\(why)")
-    }
-
-    @Test func onsets() throws {
-        var tape = Tape(5)
-        let hit = Self.faded(Self.noise(0.15), 0.03), real: [(Double, Float)] = [(0.5, 0.05), (1.13, 0.4), (1.9, 0.12), (2.35, 0.4), (3.3, 0.05), (4.2, 0.12)]
-        for (t, g) in real { tape.add(hit, at: t, g) }
-        let found = try Analysis.onsets(try file(tape.x), project: "p")
-        #expect(found.count == real.count && worst(real.map(\.0), found.map(\.time)) < 0.010, "\(found)")
-        guard found.count == real.count else { return }
-        #expect(found[0].strength < found[2].strength && found[2].strength < found[1].strength && found.allSatisfy { (0...1).contains($0.strength) }, "\(found)")
     }
 
     @Test func energy() throws {

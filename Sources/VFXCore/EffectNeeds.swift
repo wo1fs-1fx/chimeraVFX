@@ -59,6 +59,28 @@ extension Project {
         depth < 12 && c.clips.contains { isHeard($0, in: c, depth: depth) }
     }
 
+    /// The compositions that play another one.
+    private func around(_ comp: ID) -> [Comp] { comps.filter { $0.clips.contains { $0.comp == comp } } }
+
+    /// True when there is a sound that what is in it can move with: its own, or where it is silent, what sounds where it plays.
+    public func hears(_ c: Comp, depth: Int = 0) -> Bool {
+        isHeard(c) || depth < 12 && around(c.id).contains { hears($0, depth: depth + 1) }
+    }
+
+    /// The files that beats may be in, the likeliest first: music before voices and the sound of videos, long ones before short ones. When no music
+    /// is in the composition itself, that where it plays counts.
+    public func music(for c: Comp) -> [MediaItem] {
+        func files(_ c: Comp, _ depth: Int) -> Set<ID> {
+            let own = heardFiles(c.clips, in: c)
+            return depth > 12 || own.contains { item($0)?.isMusic ?? false } ? own : around(c.id).reduce(into: own) { $0.formUnion(files($1, depth + 1)) }
+        }
+        return inOrder(files(c, 0))
+    }
+    public func music(in clips: [Clip], of c: Comp) -> [MediaItem] { inOrder(heardFiles(clips, in: c)) }
+    private func inOrder(_ files: Set<ID>) -> [MediaItem] {
+        files.compactMap { item($0) }.sorted { ($0.isMusic ? 0 : 1, -$0.duration, $0.id) < ($1.isMusic ? 0 : 1, -$1.duration, $1.id) }
+    }
+
     /// The files that can be heard in clips, also in nested ones.
     public func heardFiles(_ clips: [Clip], in c: Comp, depth: Int = 0) -> Set<ID> {
         clips.filter { isHeard($0, in: c) }.reduce(into: []) { all, k in
@@ -83,6 +105,6 @@ extension Project {
     /// The beats or the sound that something waits for. Either will do.
     public func missing(_ needs: Set<EffectNeed>, in c: Comp) -> Set<EffectNeed> {
         let wanted = needs.intersection([.beats, .sound])
-        return wanted.contains { $0 == .beats ? c.markers.contains { $0.kind == .beat } : isHeard(c) } ? [] : wanted
+        return wanted.contains { $0 == .beats ? c.markers.contains { $0.kind == .beat } : hears(c) } ? [] : wanted
     }
 }

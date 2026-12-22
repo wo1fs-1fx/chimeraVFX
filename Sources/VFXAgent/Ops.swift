@@ -197,7 +197,8 @@ public struct Op: @unchecked Sendable {
         return parts.joined(separator: " ")
     }
 
-    private func pairs(_ j: JSON) -> [(String, JSON)] {
+    /// Arguments in the order the command has them, without the project.
+    func pairs(_ j: JSON) -> [(String, JSON)] {
         guard let o = j.object else { return [] }
         let rank = Dictionary(args.enumerated().map { ($1.name, $0) }, uniquingKeysWith: { a, _ in a })
         return o.filter { $0.key != "project" }.sorted { (rank[$0.key] ?? 999, $0.key) < (rank[$1.key] ?? 999, $1.key) }.map { ($0.key, $0.value) }

@@ -69,8 +69,8 @@ import VFXRender
 
     @Test func theSameWordsAgain() throws {
         let b = try Bench.colors(), r = b.ok(["op": "add_text", "text": "hello", "at": 5])
-        #expect(r.warnings.contains { $0.contains("c6 “Hello” said the same already, at 0:00.00–0:02.00") }, "\(r.all)")
-        #expect(!b.ok(["op": "add_text", "text": "Bye", "at": 8]).warnings.contains { $0.contains("said the same") })
+        #expect(r.warnings.contains { $0.contains("c6 “Hello” says the same already, at 0:00.00–0:02.00") }, "\(r.all)")
+        #expect(!b.ok(["op": "add_text", "text": "Bye", "at": 8]).warnings.contains { $0.contains("says the same") })
     }
 
     @Test func settingsAreTold() throws {
@@ -108,6 +108,9 @@ import VFXRender
         // Somebody else's of the same name stays theirs.
         #expect(make("other").project != one.project)
         #expect(try b.store.list().count == 2)
+        // Asked again it says the same: "was there already" makes a small model want a fresh one, for ever. Then it says what comes next.
+        let t = Talk(Bench()), new: JSON = ["name": "Dreams"], answers = (0..<3).map { _ in t.call("create_project", new) }
+        #expect(!answers.contains(where: \.bad) && answers[0].text == answers[1].text && answers[2].text.contains("add_generator with {\"project\": \"dreams\""), "\(answers.map(\.text))")
     }
 
     @Test func aBatchKnowsTheOnlyProject() throws {
@@ -128,6 +131,36 @@ import VFXRender
         // Commands can be sent back as they are written in answers.
         #expect(b.run(.string("delete_range {\"project\": \"trip\", \"from\": 2.5, \"to\": 3.5}")).ok)
         #expect(try b.comp.duration == 9)
+        // An end alone is one for the whole video.
+        #expect(b.ok(["op": "trim", "out": "0:07"]).warnings.contains { $0.contains("whole video") })
+        #expect(try b.comp.duration == 7)
+    }
+
+    /// Of "undo, then delete_range" only the second half comes: the trim is taken back all the same, but only when it was the last thing.
+    @Test func theUndoIsForgotten() throws {
+        let b = try Bench.colors(), t = Talk(b), range: JSON = ["project": "trip", "from": "2.5", "to": 3.5]
+        _ = t.call("trim", ["project": "trip", "clip": "c2", "start": 2.5, "end": 3.5])
+        let r = t.call("delete_range", range)
+        #expect(!r.bad && r.text.contains("taken back first"), "\(r.text)")
+        #expect(try b.comp.duration == 9)
+        _ = t.call("undo", ["project": "trip"]); #expect(try b.comp.duration == 10)
+        _ = t.call("trim", ["project": "trip", "clip": "c2", "start": 2.5, "end": 3.5])
+        _ = t.call("set", ["project": "trip", "clip": "c1", "opacity": 50])
+        #expect(!t.call("delete_range", range).text.contains("taken back"))
+        #expect(try b.comp.duration == 8 && b.clip("c1").prop("opacity").value.number == 50)
+        // What somebody else did after the trim stays, too.
+        _ = t.call("trim", ["project": "trip", "clip": "c3", "start": 2.5, "end": 3.5])
+        b.ok(["op": "set", "clip": "c1", "opacity": 30])
+        #expect(!t.call("delete_range", range).text.contains("taken back"))
+        #expect(try b.clip("c1").prop("opacity").value.number == 30)
+    }
+
+    @Test func aSongWithoutItsBeginning() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_solid", "color": "teal", "duration": 8])
+        let id = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end", "out": "fadeOut"]).clip
+        let r = b.ok(["op": "trim", "clip": .string(id), "in": "0:03"])
+        #expect(r.warnings.contains { $0.contains("move {\"clip\": \"\(id)\", \"to\": 0}") }, "\(r.all)")
     }
 
     @Test func anEmptyLaneSaysWhereTheClipsAre() throws {
@@ -216,7 +249,7 @@ import VFXRender
     // MARK: Going in circles
 
     @Test func theSameCallAgain() throws {
-        let t = Talk(try Bench.colors()), wrong: JSON = ["project": "trip", "clip": "c9", "opacity": 50]
+        let b = try Bench.colors(), t = Talk(b), wrong: JSON = ["project": "trip", "clip": "c9", "opacity": 50]
         let first = t.call("set", wrong), again = t.call("set", wrong)
         #expect(first.bad && !first.text.contains("sent before"))
         #expect(again.bad && again.text.contains("sent before") && again.text.contains("Example: {\"op\": \"set\", \"project\": \"trip\"") && again.text.contains("main lane:"), "\(again.text)")
@@ -224,14 +257,44 @@ import VFXRender
         #expect(!t.call("set", ["project": "trip", "clip": "c8", "opacity": 50]).text.contains("sent before"))
         let look: JSON = ["project": "trip", "at": 1, "width": 160]
         #expect(t.call("render_frame", look).parts.count == 2)
-        #expect(t.call("render_frame", look).text.contains("Nothing was changed"))
-        let third = t.call("render_frame", look)
-        #expect(third.parts.count == 1 && third.text.contains("asked this 3 times") && third.text.contains("export_video"), "\(third.text)")
-        // After a change it is a new question.
+        let second = t.call("render_frame", look), third = t.call("render_frame", look)
+        #expect(second.parts.count == 1 && second.text.hasPrefix("The answer is the same as before.") && second.text.contains("You are finished") && second.text.contains("at 0:01") && second.text.contains("picture is the one you have"), "\(second.text)")
+        #expect(third.text.contains("You are finished") && !third.text.contains("at 0:01"), "\(third.text)")
+        // Long ago it is a new question.
+        for i in 0..<9 { _ = t.call("get_clip", ["project": "trip", "clip": .string("c\(i % 5 + 1)")]) }
+        #expect(t.call("render_frame", look).parts.count == 2)
+        // After a change it is a new question, whoever made it.
         _ = t.call("set", ["project": "trip", "clip": "c1", "opacity": 50])
+        #expect(t.call("render_frame", look).parts.count == 2)
+        b.ok(["op": "set", "clip": "c1", "opacity": 20])
         #expect(t.call("render_frame", look).parts.count == 2)
         let text: JSON = ["project": "trip", "text": "Twice", "at": 3]
         #expect(!t.call("add_text", text).text.contains("done twice") && t.call("add_text", text).text.contains("done twice"))
+        _ = t.call("undo", ["project": "trip"])
+        #expect(t.call("add_text", text).text.contains("took it back"))
+        // What is deleted already is no mistake.
+        #expect(!t.call("delete_clips", ["project": "trip", "clip": "c5"]).bad)
+        let gone = t.call("delete_clips", ["project": "trip", "clip": "c5"])
+        #expect(!gone.bad && gone.text.contains("That is done"), "\(gone.text)")
+        #expect(!t.call("delete_clips", ["project": "trip", "clip": "videos"]).bad)
+        let glow: JSON = ["project": "trip", "clip": "c1", "effect": "glow"]
+        _ = t.call("add_effect", glow)
+        #expect(!t.call("remove_effect", glow).bad && t.call("remove_effect", glow).text.contains("That is done"))
+        // A movement takes its own place: it isn't there twice.
+        let fade: JSON = ["project": "trip", "clip": "c1", "effect": "fadeOut", "settings": ["duration": 1]], once = t.call("add_effect", fade), more = t.call("add_effect", fade)
+        #expect(once.text.contains("its last 1 s") && !once.text.contains("settings") && more.text.hasPrefix("The answer is the same"), "\(once.text) \(more.text)")
+    }
+
+    /// Several conversations can share one server: the next one hasn't seen the picture that the one before it got.
+    @Test func afterAWhileItIsANewQuestion() throws {
+        let look = try #require(Op.find("render_frame")), args: [String: JSON] = ["project": "trip", "at": 1], from = Date()
+        let picture = CommandResult("trip at 0:01", project: "trip", picture: Data([0x89, 1, 2]))
+        var echo = Echo()
+        func ask(_ after: Double) -> CommandResult { echo.hear(look, args, picture, at: from + after) { _ in CommandResult("one clip", data: ["clips": 1]) } }
+        #expect(ask(0).picture != nil)
+        #expect(ask(5).picture == nil)
+        #expect(ask(100).picture == nil)
+        #expect(ask(230).picture != nil)
     }
 
     @Test func aForgottenProject() throws {

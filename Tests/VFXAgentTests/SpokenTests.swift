@@ -230,9 +230,9 @@ import VFXCore
 
     @Test func anEmptyProjectSaysHowToBegin() throws {
         let b = Bench(), r = b.ok(["op": "create_project", "name": "Rome"])
-        #expect(r.message.contains("add_clip {\"media\"") && r.message.contains("add_generator {"))
+        #expect(["add_clip", "add_generator", "add_title"].allSatisfy(r.message.contains) && !r.message.contains("/"), "\(r.message)")
         // The same name again gives it back, with the same way on.
         let again = b.ok(["op": "create_project", "name": "Rome"])
-        #expect(again.project == r.project && again.message.contains("add_generator {"), "\(again.message)")
+        #expect(again.project == r.project && again.message == r.message, "\(again.message)")
     }
 }

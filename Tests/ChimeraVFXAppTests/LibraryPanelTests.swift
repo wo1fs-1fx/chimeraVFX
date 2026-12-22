@@ -10,8 +10,8 @@ import VFXRender
 /// The library: what lies on its shelves, what a search finds, and what stays selected.
 @MainActor @Suite(.serialized)
 struct LibraryPanelTests {
-    private func library(_ tab: PanelState.Library = .effects) async throws -> LibraryState {
-        let m = try ModelBench.open()
+    private func library(_ tab: PanelState.Library = .effects, clips: [Clip] = []) async throws -> LibraryState {
+        let m = try ModelBench.open { $0.mainComp.clips = clips }
         m.panels.library = tab
         let s = LibraryState(m)
         #expect(await ModelBench.until { s.tab == tab && !s.shelves.isEmpty })
@@ -108,9 +108,119 @@ struct LibraryPanelTests {
         #expect(await ModelBench.until { s.lead?.name == "Ken Burns" })
         #expect(s.shelves.first?.title == "Motion" && s.shelves.count > 1 && s.shelves.allSatisfy { !$0.cards.isEmpty })
         s.model.browse(.motion)
-        #expect(await ModelBench.until { s.tab == .motion && s.shelves.map(\.title) == [""] && s.lead?.name == "Ken Burns" })
+        #expect(await ModelBench.until { s.tab == .motion && s.shelves.first?.title == "Motion" && s.lead?.name == "Ken Burns" })
         s.query = "xyzzy"
         #expect(await ModelBench.until { s.shelves.isEmpty && s.picked.isEmpty })
+        // Whoever goes to a tab sees first what that one has.
+        s.query = "snow"
+        #expect(await ModelBench.until { s.lead?.name == "Snow" })
+        s.model.browse(.effects)
+        #expect(await ModelBench.until { s.shelves.map(\.title).starts(with: ["Effects", "Media"]) })
+    }
+
+    /// What somebody types who has never seen the app, and what comes first then: a card, or a command where that is what they mean. Where there
+    /// are several, it depends on the tab that is open.
+    @Test func everydayWords() async throws {
+        let s = try await library(clips: [.plain("a", 0, 1)]), m = s.model, before = NSApp.mainMenu, app = AppDelegate(), bar = MainMenu.build(m, app)
+        NSApp.mainMenu = bar
+        defer { NSApp.mainMenu = before }
+        m.select("a")
+        let words = """
+            vhs: VHS Tape
+            old tv: CRT Screen
+            glitch: Digital Glitch, Glitch In, Glitch Title, Glitch Cut
+            slow motion: Speed 50 %
+            slow: Speed 50 %
+            fast: Speed 200 %
+            speed up: Speed 200 %
+            timelapse: Speed 200 %
+            reverse: Reverse
+            freeze: Freeze Frame
+            cut: Split at Playhead
+            trim: Trim Start to Playhead
+            crop: Crop Tool
+            volume: Volume
+            music: Import Media…
+            photos: Import Media…
+            fade music: End with the Picture
+            subtitles: Captions from Speech…
+            captions: Captions from Speech…
+            text: Text, Text Tool
+            title: Clean Title
+            lower third: Clean Line
+            credits: Rolling Credits
+            typewriter: Typewriter
+            countdown: Countdown
+            vertical: Project Format
+            tiktok: Project Format
+            aspect ratio: Project Format
+            split screen: Split Screen
+            picture in picture: Picture in Picture
+            export: Export…
+            black and white: Black & White, Silver
+            blur: Gaussian Blur, Blur In, Blur Dissolve
+            blur face: Censor
+            censor: Censor
+            zoom: Zoom In, Zoom Through, Zoom Blur
+            zoom in: Zoom In
+            fade in: Fade In
+            shake: Shake, Camera Shake
+            y2k: Early Digicam, Chrome Y2K
+            trippy: Kaleidoscope
+            oil painting: Oil Paint
+            sketch: Pencil Sketch
+            cartoon: Cartoon
+            grain: Film Grain
+            film look: Film Grain, Golden Reel, Film Roll
+            vintage: Old Postcard, VHS Tape
+            old movie: Old Film
+            cinematic: Cinematic
+            cut out: Cut Out Subject
+            remove background: Cut Out Subject
+            green screen: Green Screen
+            neon: Neon Noir, Neon Alley, Neon Sign
+            snow: Snow
+            rain: Rain, After the Rain, Rain on Glass
+            fire: Fire
+            smoke: Studio Smoke
+            confetti: Confetti
+            sparkles: Bling Sparkles
+            light leak: Light Leak, Light Leak Cut
+            lens flare: Lens Flare
+            glow: Glow, Sodium Glow
+            shadow: Drop Shadow, Hard Shadow
+            outline: Outline, Outline Stack
+            border: Border
+            mirror: Mirror
+            pixelate: Pixelate
+            polaroid: Instant Photo
+            matrix: Code Rain, Random Bars
+            hologram: Hologram
+            night vision: Night Vision
+            transition: Cross Dissolve
+            crossfade: Cross Dissolve
+            fade to black: Dip to Color
+            arrow: Arrow
+            background: Gradient, Blur Background
+            echo: Echo
+            robot voice: Robot
+            noise: Reduce Noise
+            brightness: Color Adjust, Luma Dissolve
+            color grading: Color Wheels
+            warm: Honey Hour
+            """
+        for tab in PanelState.Library.allCases {
+            m.panels.library = tab
+            s.query = ""
+            s.follow()
+            for line in words.split(separator: "\n") {
+                let p = line.components(separatedBy: ": "), fine = p[1].components(separatedBy: ", ")
+                s.query = p[0]
+                s.follow()
+                let first = s.lead?.name ?? s.commands.first?.title ?? "nothing"
+                #expect(fine.contains(first), "“\(p[0])” in \(tab.name) brings \(first)")
+            }
+        }
     }
 
     /// The best hit is selected by itself. Back in the shelves everything is as before, or what was picked is shown where it belongs.
@@ -450,7 +560,7 @@ struct LibraryPanelTests {
         try json.write(to: good, atomically: true, encoding: .utf8)
         try "{ no".write(to: bad, atomically: true, encoding: .utf8)
         s.addLooks([good, bad])
-        #expect(s.model.toast?.text.contains("“Broken.json” could not be added") ?? false)
+        #expect(await ModelBench.until { s.model.toast?.text.contains("“Broken.json” could not be added") ?? false })
         #expect(await ModelBench.until { s.tab == .looks && s.lead != nil })
         let own = try #require(s.shelves.first { $0.symbol == "person.crop.circle" })
         #expect(own.cards.count == 1 && s.picked == [own.cards[0].id])

@@ -379,6 +379,7 @@ final class AppModel {
         let r = try change(&p)
         // Boxes, lines and sizes of ready-made titles follow their words. (That can also put back what was just typed.)
         TitleUse.follow(from: before, to: &p, edges: edges)
+        Timeline.beatsFollow(from: before, to: &p)
         guard !p.same(as: before) else { return r }
         if g == nil || g != gesture {
             breakGesture()
@@ -401,6 +402,7 @@ final class AppModel {
             if let from { p = from }
             let start = p, r = try change(&p)
             TitleUse.follow(from: start, to: &p, edges: edges)
+            Timeline.beatsFollow(from: start, to: &p)
             return r
         }
     }
@@ -596,10 +598,14 @@ final class AppModel {
         leaving()
         letGo()
         change(\.selection, ids)
-        // Of pictures and sounds together a picture leads: there is more to set.
-        let all = comp.clips.lazy.filter { ids.contains($0.id) }
-        change(\.lead, l ?? lead.flatMap { ids.contains($0) ? $0 : nil } ?? (all.first { $0.kind.isVisual } ?? all.first)?.id)
+        change(\.lead, l ?? leader(ids))
         prune()
+    }
+    /// The one of these clips that leads: the one that does already, or else the first. Of pictures and sounds together a picture does: there is more to set.
+    func leader(_ ids: Set<ID>) -> ID? {
+        if let l = lead, ids.contains(l) { return l }
+        let all = comp.clips.lazy.filter { ids.contains($0.id) }
+        return (all.first { $0.kind.isVisual } ?? all.first)?.id
     }
 
     func select(transition t: TransitionRef?) { clearSelection(); transition = t }

@@ -88,7 +88,7 @@ final class HeadsView: NSView {
     }
     private func ref(_ r: LaneLayout.Row) -> PropRef? {
         let t = model.player.calm
-        return r.refs.first { $0.clip == model.lead } ?? r.refs.first { scene.blocks[$0.clip]?.clip.contains(t) ?? false } ?? r.refs.first
+        return r.refs.first { $0.clip == pane.sight.lead } ?? r.refs.first { scene.blocks[$0.clip]?.clip.contains(t) ?? false } ?? r.refs.first
     }
 
     /// What a row says: worked out once for each change, for drawing and for the pointer.
@@ -98,11 +98,12 @@ final class HeadsView: NSView {
         let keyed: Bool, here: Bool, before: Bool, after: Bool
     }
     private var readings: [Int: [String: Reading]] = [:]
-    private func reading(_ b: LaneLayout.Band, _ i: Int) -> Reading? { readings[b.lane]?[b.rows[i].key] }
+    /// (VoiceOver goes on asking about rows that are gone by now.)
+    private func reading(_ b: LaneLayout.Band, _ i: Int) -> Reading? { b.rows.indices.contains(i) ? readings[b.lane]?[b.rows[i].key] : nil }
 
-    /// Reads the rows again: after a change, and when the playhead shows another moment.
+    /// Reads the rows again: after a change, and when the playhead shows another moment. As they are going to be, and those that are still closing.
     func refresh() {
-        let bands = (scene.layout.bands + scene.goal.bands).filter { !$0.rows.isEmpty }
+        let bands = (scene.goal.bands + scene.layout.bands).filter { !$0.rows.isEmpty }
         guard !bands.isEmpty || !readings.isEmpty else { return }
         readings = [:]
         for b in bands { for r in b.rows where readings[b.lane]?[r.key] == nil { readings[b.lane, default: [:]][r.key] = read(r) } }
@@ -335,7 +336,7 @@ final class HeadsView: NSView {
     }
 
     func words(_ q: Part) -> HeardPart.Words {
-        let lane = scene.comp.lane(q.lane), row = q.row.flatMap { r in scene.layout.band(r.lane).flatMap { reading($0, r.index) } }
+        let lane = scene.comp.lane(q.lane), row = q.row.flatMap { r in scene.goal.band(r.lane).flatMap { reading($0, r.index) } }
         switch q {
         case .lane(let l): return .init(name: title(l))
         case .eye: return .init(name: "Hidden", value: lane.hidden)

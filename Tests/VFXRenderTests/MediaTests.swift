@@ -45,6 +45,8 @@ private final class Stage {
             let usual: [String: Any] = [AVVideoAverageBitRateKey: 3_000_000, AVVideoMaxKeyFrameIntervalKey: group, AVVideoAllowFrameReorderingKey: true]
             settings[AVVideoCompressionPropertiesKey] = usual.merging(compression) { $1 }
         }
+        // The video hardware is one for all programs: with it, films this small take ten times as long, and now and then it breaks down.
+        if codec == .h264 { settings[AVVideoEncoderSpecificationKey] = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false] }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings.merging(more) { $1 })
         input.transform = turn
         input.mediaTimeScale = times[0].timescale
@@ -165,10 +167,15 @@ private final class Stage {
     }
 
     static func write(_ images: [CGImage], _ type: UTType, to url: URL, _ about: [[CFString: Any]] = [], all: [CFString: Any] = [:]) throws {
-        let d = try #require(CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, images.count, nil))
-        CGImageDestinationSetProperties(d, all as CFDictionary)
-        for (i, image) in images.enumerated() { CGImageDestinationAddImage(d, image, (about.isEmpty ? [:] : about[i % about.count]) as CFDictionary) }
-        #expect(CGImageDestinationFinalize(d))
+        // (HEIC needs the video hardware, which can be too busy.)
+        for _ in 0..<5 {
+            let d = try #require(CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, images.count, nil))
+            CGImageDestinationSetProperties(d, all as CFDictionary)
+            for (i, image) in images.enumerated() { CGImageDestinationAddImage(d, image, (about.isEmpty ? [:] : about[i % about.count]) as CFDictionary) }
+            if CGImageDestinationFinalize(d) { return }
+            usleep(300_000)
+        }
+        Issue.record("\(url.lastPathComponent) couldn't be written")
     }
 }
 
@@ -451,11 +458,11 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
 
     /// A decoder that doesn't answer with the video hardware until `works` says so, and always answers without it.
     private final class Deaf: Decoder, @unchecked Sendable {
-        /// Says that it is out of order instead of nothing.
-        var complains = false
+        /// Says that it is out of order, or that this is no picture, instead of nothing.
+        var complains = false, refuses = false
         var works: () -> Bool = { false }
         override func feed(_ job: Job) {
-            guard isSafe || works() else { if complains { failed(job) }; return }
+            guard isSafe || works() else { if refuses { arrived(job, nil) } else if complains { failed(job) }; return }
             var b: CVPixelBuffer?
             CVPixelBufferCreate(nil, 32, 32, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &b)
             arrived(job, b)
@@ -488,6 +495,22 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(took < 5 && !g.isHopeless)
         took = seconds { #expect(g.frame(at: 1, viewer: "v") == nil) }
         #expect(took < 0.1)
+    }
+
+    /// On a Mac that is short of memory a decoder can fail at good pictures. It takes two that say so before a film counts as one that macOS can't decode.
+    @Test func secondOpinion() async throws {
+        let t = FrameTable(stamps: (0..<60).map { Int64($0) }, scale: 30, starts: [0, 30])
+        func footage(_ seed: Int, all: Bool) -> Footage { Footage(table: t, colors: .ours, hasAlpha: false, seed: seed) { let d = Deaf($0, viewer: $1, isSafe: $2 && !all); d.refuses = true; return d } }
+        let good = footage(6, all: false), bad = footage(7, all: true)
+        #expect(good.frame(at: 1, viewer: "v", patience: 10) != nil && !good.isHopeless)
+        let took = seconds { #expect(bad.frame(at: 1, viewer: "v", patience: 10) == nil) }
+        #expect(took > 0.4 && took < 5 && bad.isHopeless, "\(took) s")
+        // Of a kind that nobody knows.
+        try await stage.film("odd.mp4", times: beat(20))
+        var d = try Data(contentsOf: stage.file("odd.mp4"))
+        d.replaceSubrange(try #require(d.range(of: Data("avc1".utf8), options: .backwards)), with: Data("DX50".utf8))
+        try d.write(to: stage.file("odd.mp4"))
+        #expect(MediaProbe.needsConversion(stage.file("odd.mp4")))
     }
 
     /// After the video hardware was stuck, playback goes back to it as soon as it answers again, and until then nobody notices the attempts.
@@ -1031,14 +1054,14 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         strips.request(m, project: "p", at: 0, height: 90) {}
         #expect(try await soon { strips.cached(m, project: "p", at: 0, height: 90) != nil } && numbers(m, [0.5]) == [15])
         for p in pipes {
+            var came = false
             #expect(try await soon(10) {
-                // Works as soon as somebody waits at the other end, and lets him go on.
+                // Works while somebody waits at the other end, and lets him go on. Again and again: he misses it when he is only just lying down.
                 let f = open(p.path, O_WRONLY | O_NONBLOCK)
-                guard f >= 0 else { return false }
-                unlink(p.path)
-                close(f)
-                return true
+                if f >= 0 { came = true; close(f) }
+                return f < 0 && came
             })
+            unlink(p.path)
         }
         // Things go on as usual after that, and nobody stays behind.
         strips.request(m, project: "p", at: 0.75, height: 90) {}

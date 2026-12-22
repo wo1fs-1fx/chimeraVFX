@@ -68,7 +68,7 @@ import VFXRender
     @Test func aVideoFromAFewLines() throws {
         #expect(try tool("--version").out == "chimeravfx \(About.version)\n")
         let new = try tool("create_project", "Trip", "format=vertical")
-        #expect(new.code == 0 && new.out.contains("project trip, 1080×1920") && new.err.isEmpty)
+        #expect(new.code == 0 && new.out.contains("1080×1920") && new.out.contains("Its id is trip") && new.err.isEmpty)
         // Paths as seen from where it was started; the project by its name.
         #expect(try tool("add_clip", "Trip", "beach.mov", "duration=2").code == 0 && tool("add_clip", "trip", "./sunset.jpg", "--duration", "1.5", "--fit", "fill").code == 0)
         let text = try tool("add_text", "trip", "Rome, at last", "at=0.5", "motion=rise", "color=gold", more: ["CHIMERAVFX_AGENT": "robo"])
