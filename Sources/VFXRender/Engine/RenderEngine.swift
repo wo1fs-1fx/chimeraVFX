@@ -64,7 +64,7 @@ public final class RenderEngine: @unchecked Sendable {
             d.usage = .shaderRead
             d.storageMode = .shared
             let t = GPU.shared.device.makeTexture(descriptor: d)!
-            t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: data, bytesPerRow: w * 4)
+            data.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: w * 4) }
             return t
         }
     }
