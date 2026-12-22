@@ -157,7 +157,11 @@ private final class PlainReader {
             output = o
         }
         next = p + 1
-        while let s = output?.copyNextSampleBuffer() { if let image = CMSampleBufferGetImageBuffer(s) { return image } }
+        while let s = output?.copyNextSampleBuffer() {
+            guard let image = CMSampleBufferGetImageBuffer(s) else { continue }
+            if file.hasAlpha { Alpha.multiply(image) }
+            return image
+        }
         next = -1
         return nil
     }
