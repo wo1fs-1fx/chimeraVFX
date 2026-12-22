@@ -104,7 +104,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                 if clip.kind == .image {
                     // As large as the renderer will want it at most.
                     let grow = max(1, Geometry.largestScale(clip, Evaluator(project: project, comp: comp)))
-                    let longSide = Int(Double(max(comp.width, comp.height)) * grow) + 1
+                    let size = Geometry.fitted(Double(item.width), Double(item.height), clip.fit, in: comp.size), longSide = Int(max(size.x, size.y) * grow) + 1
                     DispatchQueue.global(qos: .userInitiated).async {
                         if case .still(let s)? = OpenFiles.shared.open(item, project: project.id) { s.prepare(longSide: longSide) }
                     }
