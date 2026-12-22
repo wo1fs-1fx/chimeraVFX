@@ -47,12 +47,7 @@ struct ClipPainter {
 
     /// `grid` is where the first picture of a filmstrip starts, when that isn't the clip's edge (while it is being trimmed).
     func block(_ b: Block, _ r: CGRect, _ look: Look, grid: CGFloat? = nil) {
-        guard r.width >= 3 else {
-            // Too thin for a shape: a line in its color.
-            c.setFillColor((look.contains(.selected) ? Theme.accentBright : b.tint.edge).cgColor)
-            c.fill(CGRect(x: r.minX, y: r.minY, width: max(1 / Ink.scale, r.width), height: r.height))
-            return
-        }
+        guard r.width >= 3 else { sliver(b, r, look); return }
         let round = min(5, r.width / 2)
         let shape = CGPath(roundedRect: r, cornerWidth: round, cornerHeight: round, transform: nil)
         let inner = ClipPainter.content(r, size)
@@ -78,6 +73,23 @@ struct ClipPainter {
         }
         c.restoreGState()
         outline(r, round, b.tint, look)
+    }
+
+    /// Too narrow for a shape: the same two tones without one. Hundreds side by side look like one long, calm clip.
+    private func sliver(_ b: Block, _ r: CGRect, _ look: Look) {
+        let r = CGRect(x: r.minX, y: r.minY, width: max(1 / Ink.scale, r.width), height: r.height)
+        guard !look.contains(.selected) else {
+            c.setFillColor(Theme.accentBright.cgColor)
+            c.fill(r)
+            return
+        }
+        let bar = size == .small ? r.height : size.bar, tones = b.narrow
+        if look.contains(.off) { c.setAlpha(0.45) }
+        c.setFillColor(tones.bar)
+        c.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: bar))
+        c.setFillColor(tones.body)
+        c.fill(CGRect(x: r.minX, y: r.minY + bar, width: r.width, height: r.height - bar))
+        if look.contains(.off) { c.setAlpha(1) }
     }
 
     private func outline(_ r: CGRect, _ round: CGFloat, _ tint: Theme.Tint, _ look: Look) {
@@ -259,7 +271,8 @@ struct ClipPainter {
     /// Pictures side by side. `picture` gets a moment of the clip, and how many seconds lie between two of them.
     private func film(_ b: Block, _ r: CGRect, grid: CGFloat, wide: Double, _ picture: (Double, Double) -> CGImage?) {
         let w = max(12, Ink.snap(r.height * CGFloat(wide.clamped(0.5, 2.4)))), from = max(r.minX, dirty.minX), to = min(r.maxX, dirty.maxX)
-        guard to > from else { return }
+        // In a slit nobody can tell what a picture shows.
+        guard to > from, r.width >= 12 else { return }
         // Seconds of the clip at the grid's start: not 0 while its start is being trimmed.
         let zero = Double(grid - r.minX) / per
         var n = ((from - grid) / w).rounded(.down)
