@@ -15,6 +15,8 @@ enum PanelLine: Hashable {
     case text(ID)
     /// What clips have besides their settings.
     case extra(Extra)
+    /// Several clips by their edges.
+    case lineUp
     case effect(ID), effectNote(ID), effectEnd(ID), addEffect
     case mask(ID), maskEnd(ID), noMasks
 
@@ -37,7 +39,7 @@ extension PanelLine {
         case .heading(_, let t): return t.isEmpty ? 11 : 26
         case .effect, .mask: return 30
         case .addEffect: return 26
-        case .setting, .words, .text, .extra: return Columns.row
+        case .setting, .words, .text, .extra, .lineUp: return Columns.row
         // (Words, whose height nobody knows, and ends, which don't wait.)
         case .effectNote, .noMasks, .end, .effectEnd, .maskEnd: return 0
         }
@@ -174,6 +176,7 @@ extension Desk {
                 if k.kind == .video || k.kind == .image || k.kind == .comp { out.append(.extra(.fit)) }
                 if model.hasBars(k) { out.append(.extra(.bars)) }
                 out.append(.extra(.parent))
+                if others.contains(where: { $0.spec("position") != nil }) { out.append(.lineUp) }
             }
         }
     }
