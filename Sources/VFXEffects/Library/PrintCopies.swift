@@ -4,7 +4,7 @@ extension PrintEffects {
     static let photocopy = EffectDef(
         "photocopy", "Photocopy", .print,
         about: "A copy of a copy of a copy: harsh black toner that breaks up into grain, hollow blacks, streaks from a dirty drum and a sheet that never lies straight.",
-        tags: ["xerox", "copier", "toner", "zine", "punk", "flyer", "black and white", "stop motion", "copy machine", "photocopier", "flyers", "gig flyer", "grunge", "high contrast"],
+        tags: ["xerox", "copier", "toner", "zine", "punk", "flyer", "black and white", "stop motion", "copy machine", "photocopier", "flyers", "gig flyer", "grunge", "high contrast", "photocopied"],
         params: [
             .integer("copies", "Generations", 3, 1...12, "How often the copy was copied again; each time it gets harsher and drifts"),
             .percent("contrast", "Contrast", 60, 0...100, "How hard gray turns into black or white"),

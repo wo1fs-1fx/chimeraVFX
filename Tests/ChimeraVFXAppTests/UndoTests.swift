@@ -183,5 +183,14 @@ struct UndoTests {
         m.edit("Move", gesture: "g") { $0.name = "Test" }
         m.endGesture()
         #expect(m.done.isEmpty && m.undone.count == 1, "a drag that ends where it began")
+        // The numbers of a countdown are made from the first one. Words don't change them.
+        let t = try ModelBench.open()
+        t.addTitle(try #require(PresetRegistry.shared.title("countdownNumber")))
+        let number = try #require(t.comp.clips.first { $0.kind == .text }), steps = t.done.count
+        t.edit("B") { $0.name = "B" }
+        t.undo()
+        t.select(number.id)
+        t.set(PropRef(number.id, "text"), .text("Not a number"))
+        #expect(t.comp.clip(number.id) == number && t.done.count == steps && t.undone.count == 1, "\(t.done.map(\.name))")
     }
 }

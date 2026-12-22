@@ -78,7 +78,7 @@ private struct MagnetButton: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill((on ? Theme.wash : (over ? Theme.hover.faded(0.7) : .clear)).ui))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.help(words).accessibilityLabel("Magnetic main lane").accessibilityValue(on ? "On" : "Off")
+        .ownButton().onHover { over = $0 }.help(words).accessibilityLabel("Magnetic main lane").accessibilityValue(on ? "On" : "Off")
     }
 }
 

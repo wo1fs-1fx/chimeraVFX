@@ -109,7 +109,7 @@ private struct GeneralSettings: View {
             Setting("Length of pictures") { NumberField(pictures, range: 0.1...600, step: 0.05, unit: "s", digits: 2, width: 70) { v, _ in pictures = v; Saved.set("pictureLength", v) } }
             Setting("Length of titles and shapes") { NumberField(titles, range: 0.1...600, step: 0.05, unit: "s", digits: 2, width: 70) { v, _ in titles = v; Saved.set("titleLength", v) } }
             Label10("Timeline").padding(.top, 16).padding(.bottom, 3)
-            Setting("Snapping", "Clips, keyframes and the playhead catch on edges, markers and beats. N turns it on and off, holding ⌘ pauses it.") { Switch(t.snapping) { t.snapping = $0 } }
+            Setting("Snapping", "Clips, keyframes and the playhead catch on edges, markers and beats. N\u{00A0}turns it on and off, holding ⌘ pauses it.") { Switch(t.snapping) { t.snapping = $0 } }
             Setting("Skimming", "The viewer shows the frame under the pointer.") { Switch(t.skimming) { t.skimming = $0 } }
             Label10("New Projects").padding(.top, 16).padding(.bottom, 3)
             Setting("Resolution") { Segments($start.lines, [(1080, "1080p"), (2160, "4K")]) }
@@ -197,7 +197,7 @@ private struct StorageSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Setting("Projects", "Edits and the files agents put into them. Videos and pictures stay where they are.") { size(projects) }
+            Setting("Projects", "Edits, and files that are kept with them, like converted videos. All others stay where they are.") { size(projects) }
             Label10("Caches").padding(.top, 16).padding(.bottom, 3)
             if let parts {
                 if parts.isEmpty { Text("Empty.").font(Theme.font(11.5, 450).ui).foregroundStyle(Theme.text2.ui).padding(.vertical, 9) }

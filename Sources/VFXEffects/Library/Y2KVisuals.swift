@@ -27,6 +27,7 @@ extension Y2KEffects {
             let keep = 0.86 + 0.122 * (p["trails"] / 100).squareRoot()
             return min(120, Int(3 / (1 - keep)))
         }), animated: true, margin: { _ in 200 },
+        follows: { $0["react"] > 0 ? [.sound] : [] },
         shader: """
         // The sound of this moment as a smooth curve: row 0 are frequencies from low to high, row 1 is the wave.
         static float sound(FX fx, float x, uint row) {

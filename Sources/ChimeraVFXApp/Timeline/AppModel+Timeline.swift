@@ -5,7 +5,7 @@ import VFXCore
 extension AppModel {
     /// The widest and the closest zoom that make sense: everything in half the view, a frame wide enough to aim at.
     var zooms: ClosedRange<Double> {
-        let near = max(400, comp.rate.value * 60), far = (timeline.width * 0.5 / max(10, comp.duration)).clamped(0.5, 60)
+        let near = max(400, comp.rate.value * 60), far = (timeline.width * 0.5 / max(10, comp.duration)).clamped(TimelineState.zooms.lowerBound, 60)
         return far...near
     }
 
@@ -81,6 +81,20 @@ extension AppModel {
 
     /// Renames a clip.
     func rename(_ id: ID, _ name: String) { editClip(id, "Rename Clip") { $0.name = name } }
+
+    /// Lanes between others that nothing lies on.
+    var emptyLanes: Set<Int> { Set(Timeline.lanes(comp)).subtracting(comp.clips.map(\.lane)).subtracting([0]) }
+
+    /// Takes empty lanes out: those further from the main lane move in, with their names and switches.
+    func removeLanes(_ empty: Set<Int>) {
+        let out = empty.intersection(emptyLanes)
+        guard !out.isEmpty else { return }
+        func now(_ l: Int) -> Int { l > 0 ? l - out.filter { $0 > 0 && $0 < l }.count : l + out.filter { $0 < 0 && $0 > l }.count }
+        editComp(out.count == 1 ? "Remove Lane" : "Remove Lanes") { c in
+            for i in c.clips.indices { c.clips[i].lane = now(c.clips[i].lane) }
+            c.lanes = Dictionary(uniqueKeysWithValues: c.lanes.filter { !out.contains($0.key) }.map { (now($0.key), $0.value) })
+        }
+    }
 
     /// Closes the empty stretch of a lane at a time: what comes after it moves up.
     func closeGap(_ lane: Int, at t: Double) {

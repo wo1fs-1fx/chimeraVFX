@@ -27,6 +27,7 @@ extension Y2KEffects {
             let fps = 24 - 0.15 * p["stutter"], since = p["stutter"] < 1 ? 0 : time - (time * fps + 1e-6).rounded(.down) / fps
             return [-min(time, since)]
         }, animated: true,
+        follows: { $0["beat"] > 35 ? [.beats] : [] },
         shader: """
         // Where the lens looks: the middle comes closer, the corners stay.
         static float2 bent(FX fx, P p, float2 uv) {

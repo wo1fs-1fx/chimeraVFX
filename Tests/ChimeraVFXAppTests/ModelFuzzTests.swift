@@ -8,7 +8,7 @@ import VFXCore
 /// the beginning and redo to the end, nothing that is selected or opened is gone, and the project stays sound.
 @MainActor @Suite(.serialized)
 struct ModelFuzzTests {
-    /// RV_FUZZ=100 looks a hundred times as long, RV_SEED=678 only at that one.
+    /// RV_FUZZ=100 looks a hundred times as long, RV_SEED=678 only at that one, and prints the clips after each step.
     nonisolated static let more = env("RV_FUZZ") ?? 1, seeds = env("RV_SEED").map { [$0] } ?? Array(0..<(20 * more))
     private nonisolated static func env(_ n: String) -> Int? { ProcessInfo.processInfo.environment[n].flatMap { Int($0) } }
 
@@ -26,6 +26,7 @@ struct ModelFuzzTests {
             if let n = what.steps ?? (changed ? 1 : 0) as Int?, m.done.count - steps != n { wrong.append("\(m.done.count - steps) steps instead of \(n)") }
             if what.steps == nil, m.undone.count != (changed ? 0 : ahead) { wrong.append("\(m.undone.count) steps to redo, there were \(ahead)") }
             if !["lock", "hide", "undo", "redo", "agent"].contains(where: what.name.contains) { wrong += Self.unlocked(before, m.project!) }
+            if Self.seeds.count == 1 { print("\(what.name): " + m.comp.clips.map { "\($0.id) \($0.kind) \($0.lane): \($0.start)…\($0.end)\($0.locked ? " locked" : "")\($0.link.map { " " + $0 } ?? "")" }.joined(separator: " | "), "selected", m.selection.sorted()) }
             if !wrong.isEmpty { Issue.record("\(wrong.joined(separator: "; ")) — after \(log.suffix(12).joined(separator: ", "))"); return }
         }
         while !m.undone.isEmpty { m.redo() }
@@ -85,7 +86,7 @@ struct ModelFuzzTests {
     // MARK: What can happen
 
     /// What is done how often.
-    private static let work = "select 8, select several 2, seek 9, split 5, split all, delete 2, delete ripple, trim 3, nudge 2, lanes 2, hide, lock, lock lane, speed 2, freeze 4, nest 2, enter 3, leave 2, duplicate, copy 2, paste 3, cut, effect, double effect, work on 2, mask, marker, media 3, transition 2, keys 4, key 2, stopwatch, set, ease 2, curve, reverse keys, move keys 2, detach, parent, matte, range, undo 3, redo 4, agent, drag 9"
+    private static let work = "select 8, select several 2, seek 9, split 5, split all, delete 2, delete ripple, trim 3, nudge 2, lanes 2, hide, lock, lock lane, speed 2, freeze 4, nest 2, enter 3, leave 2, duplicate, copy 2, paste 3, cut, effect, double effect, work on 2, mask, marker, media 3, library 6, type 3, reverse, transition 2, keys 4, key 2, stopwatch, set, ease 2, curve, reverse keys, move keys 2, detach, parent, matte, range, undo 3, redo 4, agent, drag 9"
         .components(separatedBy: ", ").flatMap { w -> [String] in
             let n = w.split(separator: " ").last.flatMap { Int($0) }
             return Array(repeating: n == nil ? w : w.components(separatedBy: " ").dropLast().joined(separator: " "), count: n ?? 1)
@@ -135,6 +136,16 @@ struct ModelFuzzTests {
             let how = d.one(of: [Timeline.Placement.free, .insert, .overwrite, .append])!, ids = ["m1", "m2", "m3"].filter { _ in d.chance(0.5) }
             m.place(media: ids, how)
             return ("\(how) \(ids)", nil)
+        case "library":
+            let r = PresetRegistry.shared, on = d.chance(0.5) ? any.map { Place.clip($0.id) } : nil
+            let item = d.one(of: [LibraryItem.title(d.one(of: r.titles)!.id), .motion(d.one(of: r.motions)!.id), .stack(d.one(of: r.stacks)!.id), .element(d.one(of: ["text", "star", "solid", "adjustment", "null"])!), .media("m\(1 + d.roll(3))")])!
+            let at = d.one(of: [Place.playhead, .picture(Vec2(d.roll(-300, 300), 50)), .lane(d.roll(5) - 1, c.snapToFrame(d.roll(0, c.duration)), yes ? .insert : .free)])!, onClips = m.clips(for: item) == nil
+            m.use(item, at: onClips ? on ?? .playhead : at)
+            return ("\(item) \(onClips ? on ?? .playhead : at)", nil)
+        case "type":
+            let words = d.one(of: ["", " ", "A", "Two\nlines", "Many more words than there were before", "5"])!
+            if let t = k?.kind == .text ? k : d.one(of: c.clips.filter { $0.kind == .text && !m.isLocked($0) }) { m.select(t.id); m.set(PropRef(t.id, "text"), .text(words)); return ("type “\(words)” in \(t.id)", nil) }
+        case "reverse": m.reverse()
         case "transition": m.addTransition(EffectRegistry.shared.all.first { $0.kind == .transition }!.id, at: m.transitionPlaces)
         case "keys": return ("\(m.keys.count) keys", nil)
         case "key": if let r = opacity { m.toggleKey(r) }

@@ -113,10 +113,14 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
         clip = nil; field = nil
         blink?.invalidate(); blink = nil
         f?.delegate = nil
-        let empty = f?.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
+        let empty = f?.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true, c = model.compID
         if fresh, empty {
-            if model.gesture == gesture { model.cancelGesture() } else { let c = model.compID; model.edit("Delete Text") { Timeline.remove([id], comp: c, in: &$0) } }
-        } else if model.gesture == gesture { model.endGesture() }
+            if model.gesture == gesture { model.cancelGesture() } else { model.edit("Delete Text") { Timeline.remove([id], comp: c, in: &$0) } }
+        } else {
+            // Without letters nobody would find it again on the picture. (On the main lane it holds a place, and one that says other things at other times is still needed.)
+            if empty, let k = model.comp.clip(id), k.lane != 0, k.props["text"]?.keys.isEmpty ?? true { model.edit("Delete Text", gesture: gesture) { Timeline.remove([id], comp: c, in: &$0) } }
+            if model.gesture == gesture { model.endGesture() }
+        }
         fresh = false; top = nil
         if model.viewer.typing == id { model.viewer.typing = nil }
         if let f { if view.window?.firstResponder === f { view.window?.makeFirstResponder(view) }; f.removeFromSuperview() }
@@ -133,7 +137,10 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
             // The clip is called what it says, until someone gives it a name.
             let was = c.clips[i].prop("text").keyed(at: at, path: false).text
             if c.clips[i].name == "Text" || c.clips[i].name == TypingHandles.name(was) { c.clips[i].name = TypingHandles.name(t) }
-            c.put(PropRef(id, "text"), .text(t), at: at)
+            // Where it says different things one after the other, the one that shows is written, not another one put in.
+            if let keys = c.clips[i].props["text"]?.keys, !keys.isEmpty {
+                c.clips[i].props["text"]?.keys[keys.lastIndex { $0.t <= at + .sameTime } ?? 0].v = .text(t)
+            } else { c.put(PropRef(id, "text"), .text(t), at: at) }
             self.hang(id, at, in: &c, of: whole)
         } }
         rest()
@@ -236,7 +243,10 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
     /// The cursor's line on the view.
     private func cursor(_ i: Int, _ s: StageScene) -> (ViewPoint, ViewPoint)? {
         guard let l = letters(s) else { return nil }
-        let c = TextDrawing.caret(l.values, at: i), plane = l.rig.picture, x = field?.string.isEmpty ?? true ? 0 : Double(c.midX) - l.size.x / 2
+        let c = TextDrawing.caret(l.values, at: i), plane = l.rig.picture
+        // Without letters it stands where the first one will: in the middle, or in a box of a certain width at its side.
+        let sides: [String: Double] = ["left": -0.5, "justify": -0.5, "right": 0.5], side = l.values["wrap"] > 0 ? sides[l.values.text("align")] ?? 0 : 0
+        let x = field?.string.isEmpty ?? true ? side * l.size.x : Double(c.midX) - l.size.x / 2
         guard let a = plane.seen(Vec2(x, Double(c.minY) - l.size.y / 2)), let b = plane.seen(Vec2(x, Double(c.maxY) - l.size.y / 2)) else { return nil }
         return (s.map.view(a), s.map.view(b))
     }

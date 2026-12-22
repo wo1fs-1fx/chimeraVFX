@@ -228,7 +228,7 @@ enum KeyEffects {
             EffectPreset("Smooth Outline", ["shrink": 0, "soften": 14, "contrast": 85]), EffectPreset("Feather", ["shrink": 10, "soften": 24]),
             EffectPreset("Thicker", ["shrink": -6, "soften": 1]), EffectPreset("Tidy Key", ["shrink": 1, "soften": 1.5, "clear": 12, "solid": 15]),
         ],
-        passes: [.run("levels"), .run("shrunk", times: rounds), .blur { $0["soften"] }, .run("finish")], margin: { max(0, -$0["shrink"]) + $0["soften"] }, stage: .cutout,
+        passes: [.run("levels"), .run("shrunk", times: rounds), .blur { $0["soften"] }, .run("finish")], margin: { max(0, -$0["shrink"]) + $0["soften"] }, stage: .edge,
         showcase: ["shrink": 9, "soften": 30],
         shader: tools + """
         float4 levels(FX fx, P p) {

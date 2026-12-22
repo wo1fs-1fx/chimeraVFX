@@ -64,6 +64,7 @@ final class LibraryState {
             // Files may have been moved in the Finder meanwhile, and looks made in the ChimeraFX app.
             c.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.lookAgain(); self?.storesChanged() },
         ]
+        LibraryIndex.prepare()
     }
     @ObservationIgnored private var ears: [AnyCancellable] = []
 

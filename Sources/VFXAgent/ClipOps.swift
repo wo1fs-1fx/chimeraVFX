@@ -358,16 +358,14 @@ enum Adding {
         let said = Easing.key(call["shape"]?.text ?? ""), kind = try call.choice("shape", ClipProps.shapes.map(\.id), also: words) ?? "rectangle"
         var more = call.takeRest()
         // A line has no inside: its color is the one of its outline.
-        let bare = ["line", "arrow"].contains(kind)
+        let bare = ["line", "arrow", "arc"].contains(kind)
         for a in ["size", "fill", "stroke", "strokeWidth", "position"] { if let v = call[a] { more.append((bare && a == "fill" && !call.has("stroke") ? "stroke" : a, v)) } }
         if let n = ["triangle": 3, "pentagon": 5, "hexagon": 6][said], !more.contains(where: { ["points", "sides"].contains(Easing.key($0.name)) }) { more.append(("points", .num(n))) }
         if said == "roundedrectangle", !more.contains(where: { ["round", "cornerradius", "radius"].contains(Easing.key($0.name)) }) { more.append(("round", 40)) }
         let (id, comp, new): (ID, ID, Project) = try call.edit { p in
             let f = try call.finder(p), start = try f.moment("at") ?? 0
             var k = Clip(id: p.newID("c"), kind: .shape, name: ClipProps.shapes.first { $0.id == kind }?.name ?? kind, duration: try length(call, f, usual: 4, start: start))
-            if kind != "rectangle" { k.props["shape"] = Prop(.text(kind)) }
-            // Lines and arrows are nothing but their outline.
-            if kind == "line" || kind == "arrow" { k.props["shapeSize"] = Prop(.point(Vec2(600, 0) * f.comp.unit)); k.props["strokeWidth"] = Prop(.number((8 * f.comp.unit).rounded())) } else if f.comp.unit != 1 { k.props["shapeSize"] = Prop(.point(Vec2(400, 400) * f.comp.unit)) }
+            k.props = ClipProps.newShape(kind, unit: f.comp.unit)
             if said == "square", let s = call["size"].flatMap(Read.numbers), s.count == 1 { more.removeAll { $0.name == "size" }; more.append(("size", .string("\(s[0].value), \(s[0].value)"))) }
             try stretch(&k, call, f)
             k = try Spot.place(k, .above, call, f, in: &p)
