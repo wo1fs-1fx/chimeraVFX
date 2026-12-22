@@ -122,6 +122,9 @@ enum Style {
         overlay codeRain: matrix, digital rain, code rain
         turn upside down: upside down, turned around, flip vertically
         turn mirrored: mirrored, mirror it, mirror this, flip, flipped, flip horizontally, mirror image
+        turn half the speed and twice as long: slow motion, slow mo, slowmo, slowed, slowed down, half speed
+        turn twice the speed and half as long: fast motion, sped up, double speed, twice as fast
+        turn backwards: backwards, backward, reversed, in reverse, reverse
         grade exposure 30: brighter, lighter, bright, more light
         grade exposure -30: darker, dark, dimmer, less bright, less light
         grade temperature 35: warmer
@@ -202,7 +205,9 @@ enum Style {
         case .stack: return PresetRegistry.shared.stack(w[1]).map(stack)
         case .look: return Words.look(w[1]).map(look)
         case .motion: return PresetRegistry.shared.motion(w[1]).map(motion)
-        case .turn: return Part(words: "", kind: .turn, name: w[1], ops: [["op": "set", "set": w[1] == "mirrored" ? ["flip": true] : ["rotation": 180]]])
+        case .turn:
+            let ways: [String: JSON] = ["mirrored": ["flip": true], "upside down": ["rotation": 180], "backwards": ["reversed": true]]
+            return Part(words: "", kind: .turn, name: w[1], ops: [["op": "set", "set": ways[w[1]] ?? ["speed": w[1].hasPrefix("half") ? 0.5 : 2]]])
         case .grade:
             let v = w[1].split(separator: " ").map(String.init)
             guard v.count == 2, let n = Double(v[1]) else { return nil }
@@ -323,7 +328,8 @@ enum Style {
         func what(_ p: Part) -> String { "\(p.words) → \([.grade, .turn].contains(p.kind) ? p.name : "the \(p.kind == .stack ? "effects" : (p.kind == .motion ? "movement" : p.kind.rawValue)) \(p.name)")" }
         guard call.has("clip") else {
             guard !parts.isEmpty else { return CommandResult("Nothing in “\(text)” is a style the library knows.", data: .object(data)) }
-            return CommandResult("This fits: \(parts.map(what).joined(separator: "; ")). With “clip” it is put on.", data: .object(data))
+            let ready = Show.call("style", ["project": .string(try call.project().id), "clip": "all", "style": .string(text)])
+            return CommandResult("This fits: \(parts.map(what).joined(separator: "; ")). Nothing was changed: “clip” says where it goes, like \(ready)", data: .object(data))
         }
         guard !parts.isEmpty else { throw CommandError("Nothing in the library fits “\(text)”. Try other words, or look with list_effects.") }
         let p = try call.project(), f = try call.finder(p), clips = try f.clips(), ids = JSON.list(clips.map(\.id)), comp = call["comp"]

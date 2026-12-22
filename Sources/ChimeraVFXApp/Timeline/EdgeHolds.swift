@@ -187,7 +187,7 @@ final class SlipHold: Hold {
         guard let k = base.clip(id) else { return }
         all = base.clips.filter { ($0.id == id || ($0.link != nil && $0.link == k.link && !pane.lanes.isLocked($0))) && $0.kind.hasSourceTime && ($0.props["timeRemap"]?.keys.isEmpty ?? true) }
         NSCursor.closedHand.set()
-        if all.isEmpty { model.say(k.kind.hasSourceTime ? "This clip's time is keyframed: move its time remap keyframes instead." : "Only video, sound and compositions can be slipped.") }
+        if all.isEmpty { model.say(k.kind.hasSourceTime ? "This clip’s time is keyframed: move its time remap keyframes instead." : "Only video, sound and compositions can be slipped.") }
     }
 
     override func move(_ p: Pointer) {

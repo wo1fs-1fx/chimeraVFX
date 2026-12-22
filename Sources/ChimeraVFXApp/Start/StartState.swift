@@ -223,10 +223,10 @@ final class StartState {
         if p.isNewer {
             model?.panels.question = Question(title: "“\(p.name)” needs a newer chimeraVFX", text: "It was last saved with a newer version of the app. Nothing is wrong with it: update chimeraVFX, then it opens.", button: "Show in Finder", action: show)
         } else if let v = p.last {
-            model?.panels.question = Question(title: "“\(p.name)” is damaged", text: "Its file can't be read: \(p.why).\n\nThere is a version of it from \(Ago.at(v.head.at)): \(clipsText(v.head.clips)), \(lengthText(v.head.duration)) long. The damaged file is kept, too.", button: "Open That Version",
+            model?.panels.question = Question(title: "“\(p.name)” is damaged", text: "Its file can’t be read: \(p.why).\n\nThere is a version of it from \(Ago.at(v.head.at)): \(clipsText(v.head.clips)), \(lengthText(v.head.duration)) long. The damaged file is kept, too.", button: "Open That Version",
                                               other: .init(button: "Show in Finder", danger: false, action: show)) { [weak self] in self?.repair(p.id) }
         } else {
-            model?.panels.question = Question(title: "“\(p.name)” is damaged", text: "Its file can't be read: \(p.why).\n\nNo earlier version of it was kept. If you have a backup, from Time Machine for example, put the file from there in its place.", button: "Show in Finder", action: show)
+            model?.panels.question = Question(title: "“\(p.name)” is damaged", text: "Its file can’t be read: \(p.why).\n\nNo earlier version of it was kept. If you have a backup, from Time Machine for example, put the file from there in its place.", button: "Show in Finder", action: show)
         }
     }
 

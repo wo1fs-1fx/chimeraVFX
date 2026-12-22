@@ -79,6 +79,24 @@ struct AddingTests {
         #expect(m.clip!.effects[0].params == m.comp.clip("a")!.effects[0].params)
     }
 
+    /// “Before” takes the effects off all that is selected, or off everything. The button of an effect takes that one off all selected clips.
+    @Test func beforeIsForAllOfThem() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3), .plain("b", 3, 6), .plain("c", 6, 9)] }
+        m.select(["a", "b"])
+        m.use(.look(try #require(LookStore.shared.all.first).id))
+        m.addEffect("crt")
+        m.compare(true)
+        #expect(m.viewer.bypass == ["a", "b"])
+        let looks = m.clips.map(\.effects[0].id)
+        m.compare(true, effect: try #require(m.clip).effects[0].id)
+        #expect(m.viewer.bypass == Set(looks) && looks.count == 2)
+        m.select(nil)
+        m.compare(true)
+        #expect(m.viewer.bypass == ["a", "b", "c"])
+        m.compare(false)
+        #expect(m.viewer.bypass.isEmpty)
+    }
+
     /// Everything selected, a look is for the pictures. Titles and shapes keep their colors, unless there is nothing else.
     @Test func aLookIsForPictures() throws {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3), .plain("b", 3, 6), .plain("t", 1, 2, .text, lane: 1), .plain("s", 2, 4, .shape, lane: 2)] }
@@ -109,6 +127,28 @@ struct AddingTests {
         m.player.seek(1)
         m.addTitle(try #require(PresetRegistry.shared.title("cleanTitle")), at: .lane(2, 6, .free))
         #expect(m.player.time > 6 && m.player.time < 9)
+    }
+
+    /// Who adds a title goes on with its words: every one of them has a field for the first line, or a text for the picture.
+    @Test func titlesAreWrittenNext() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }, desk = Desk(m), shown = m.panels.showInspector
+        defer { m.panels.showInspector = shown }
+        for t in PresetRegistry.shared.titles {
+            m.panels.showInspector = true
+            m.use(.title(t.id))
+            #expect(m.panels.writes, "\(t.id)")
+            desk.beginTitle()
+            let k = try #require(desk.clip), place = try #require(desk.ring.wanted)
+            #expect(!m.panels.writes && desk.places(desk.lines(k), k).contains(place), "\(t.id): \(place)")
+            m.panels.showInspector = false
+            m.use(.title(t.id))
+            #expect(!m.panels.writes && m.viewer.typing == m.clip?.id && m.clip?.kind == .text, "\(t.id)")
+            m.viewer.typing = nil
+        }
+        // One that is dropped on the timeline may lie far from what shows.
+        m.panels.showInspector = true
+        m.use(.title("cleanTitle"), at: .lane(20, 6, .free))
+        #expect(!m.panels.writes && m.viewer.typing == nil)
     }
 
     /// The end of any clip of a title, dragged, is the end of the title. From where the drag began nothing adds up, and it is one step to undo.

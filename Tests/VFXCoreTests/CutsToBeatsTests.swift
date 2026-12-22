@@ -27,6 +27,21 @@ import Testing
         #expect(Timeline.fitCuts(comp: "main", in: &p) == (0, 0))
     }
 
+    /// Beats that begin a bar are marked as such wherever the song plays; of those that somebody tapped every fourth does.
+    @Test func barsAreKnown() {
+        var p = project([4])
+        p.media.append(MediaItem(id: "m2", name: "Song", kind: .audio, path: "/s.wav", duration: 8))
+        var c = Clip(id: "s", kind: .audio, name: "Song", lane: -1, start: 1, duration: 3)
+        c.media = "m2"; c.sourceIn = 0.5; c.speed = 2
+        p.comps[0].clips.append(c)
+        #expect(Timeline.bars(p.comps[0].markers) == stride(from: 0.0, to: 20, by: 2).map { $0 })
+        // A song in three: 1 · 2 · 3 · 4 … with bars at 1, 4 and 7, twice as fast on the timeline.
+        #expect(Timeline.markBeats((1..<9).map(Double.init), bars: [1, 4, 7], of: "m2", in: &p) == 6)
+        let there = p.comps[0].markers.filter { $0.t > 0.99 && $0.t < 4 }
+        #expect(there.map(\.t) == [1.25, 1.75, 2.25, 2.75, 3.25, 3.75].map(p.comps[0].snapToFrame) && there.map { $0.bar == true } == [true, false, false, true, false, false])
+        #expect(Timeline.bars(p.comps[0].markers) == [1.25, 2.75].map(p.comps[0].snapToFrame))
+    }
+
     @Test func aClipThatIsOverEndsEarlier() {
         var p = project([5.9, 2])
         p.comps[0].clips[0].sourceIn = 0.1

@@ -361,6 +361,11 @@ import Testing
         #expect(Timeline.slide(["c2"], by: 1, comp: "main", in: &p) == 0 && Timeline.slide(["c1", "c2"], by: 1, comp: "main", in: &p) == 0)
         Timeline.roll("c2", "c3", to: 7, comp: "main", in: &p)
         #expect(p == locked && Timeline.beside(["c2"], in: p.comps[0]).map(\.id) == ["c1", "c3"])
+        // When only the sound of one is locked, that stays.
+        p = was
+        p.comps[0].clips[p.comps[0].index("sc1")!].locked = true
+        let sound = p.comps[0].clip("sc1")
+        #expect(Timeline.slide(["c2"], by: 1, comp: "main", in: &p) == 1 && p.comps[0].clip("sc1") == sound && p.comps[0].clip("c1")!.duration == 5)
     }
 
     /// Thousands of clips that show through each other are more than calls inside of calls can follow.

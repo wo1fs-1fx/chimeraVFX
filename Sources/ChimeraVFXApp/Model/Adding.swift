@@ -54,7 +54,10 @@ extension AppModel {
             if at.isEmpty { say("Add clips first: a transition goes between two of them, or at the start or end of one.") } else { addTransition(type, preset: preset, at: at) }
         case .title(let id):
             guard let t = PresetRegistry.shared.title(id) else { return }
+            // Whoever adds words wants to write them. (Those that are put on a lane may lie far from the playhead.)
+            if case .playhead = place { player.pause() }
             addTitle(t, at: place)
+            if case .playhead = place { writeTitle() }
         case .motion(let id):
             guard let m = PresetRegistry.shared.motion(id) else { return }
             aim(at: place)
@@ -63,9 +66,14 @@ extension AppModel {
             var k = element(kind)
             if case .picture(let p) = place { k.props["position"] = Prop(.point(p)) }
             insert([k], at: place, name: "Add \(k.name)")
-            // Whoever adds a text wants to write it. (One that is put on a lane may lie far from the playhead.)
             if case .playhead = place, clip?.kind == .text { viewer.typing = clip?.id }
         }
+    }
+
+    /// The words of a new title come next: in the inspector, which has a field for each of its lines, or on the picture when that is hidden.
+    func writeTitle() {
+        guard let k = clip, k.kind == .text else { return }
+        if panels.showInspector { panels.writes = true } else { viewer.typing = k.id }
     }
 
     /// What is dropped on a clip is for that one, and the inspector shows it. On one of the selected clips it is for all of them.
@@ -139,7 +147,7 @@ extension AppModel {
     }
 
     func apply(motion m: MotionPreset, duration: Double? = nil, amount: Double = 1) {
-        let list = changeable(aimed.filter { m.kinds.contains($0.kind) }, hint: aimed.isEmpty ? "Select a clip to animate first." : "“\(m.name)” doesn't work on this kind of clip.")
+        let list = changeable(aimed.filter { m.kinds.contains($0.kind) }, hint: aimed.isEmpty ? "Select a clip to animate first." : "“\(m.name)” doesn’t work on this kind of clip.")
         guard !list.isEmpty else { return }
         let e = evaluator, now = player.time
         editComp("\(m.name) Motion") { c in
@@ -157,7 +165,7 @@ extension AppModel {
     }
 
     func addTitle(_ t: TitlePreset, texts: [String]? = nil, at place: Place = .playhead) {
-        var start = comp.snapToFrame(player.time), lane = 1
+        var start = comp.snapToFrame(now), lane = 1
         if case .lane(let l, let at, _) = place { start = at; lane = max(1, l) }
         var clips = inOnePiece(t.build(texts ?? t.fields.map(\.example), .init(comp: comp, start: start, duration: t.duration)), from: lane)
         if case .picture(let p) = place { clips = clips.map { $0.shifted(p) } }
@@ -218,10 +226,10 @@ extension AppModel {
         return (p.edit(compID) { lineUp(new, at: place, in: &$0) } ?? []).map(\.id)
     }
 
-    /// Puts clips one after another where a drop says, or at the playhead, and gives them back as they lie then. The timeline does the
+    /// Puts clips one after another where a drop says, or where commands act, and gives them back as they lie then. The timeline does the
     /// same on a copy, to show where they will be.
     func lineUp(_ list: [Clip], at place: Place, in c: inout Comp) -> [Clip] {
-        var t = c.snapToFrame(player.time), lane: Int?, how = Timeline.Placement.free
+        var t = c.snapToFrame(now), lane: Int?, how = Timeline.Placement.free
         // The first picture of a project starts the main lane; later ones lie over it at the playhead.
         let empty = !c.clips.contains { $0.lane == 0 }
         if case .lane(let l, let at, let h) = place { lane = l; t = at; how = h }
@@ -284,7 +292,7 @@ extension AppModel {
             if splits, comp.magnetic, !comp.lane(0).locked, let t = clips.filter({ $0.lane == 0 }).map(\.start).min() { Timeline.part(0, at: t, comp: compID, in: &p) }
             made = p.edit(compID) { Timeline.place(clips, in: &$0).map(\.id) } ?? []
         }
-        if loops { say("A composition can't play inside itself.") }
+        if loops { say("A composition can’t play inside itself.") }
         // (Of a title its words lead: the inspector shows them to be typed. Its lowest clip is often a line or a box.)
         if !made.isEmpty { select(Set(made), lead: linked ? made.first { comp.clip($0)?.kind == .text } : nil) }
     }
@@ -484,7 +492,7 @@ extension AppModel {
                 }
             }
         }
-        if made.isEmpty { say("These keyframes don't fit this clip.") } else { keys = made }
+        if made.isEmpty { say("These keyframes don’t fit this clip.") } else { keys = made }
     }
 
     /// Whether what was copied are keyframes of one property that this one can have too: numbers for numbers, places for places.

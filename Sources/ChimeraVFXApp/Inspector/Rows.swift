@@ -70,7 +70,7 @@ struct Row<Mark: View, Content: View>: View {
             mark().layoutValue(key: RowPlaces.Is.self, value: .mark)
             Text(label).font(Theme.font(11, 480).ui).foregroundStyle((changed ? Theme.text : Theme.text2).ui).lineLimit(1).truncationMode(.tail)
                 .frame(width: columns.label + columns.wide - control, height: Columns.row, alignment: .leading).contentShape(Rectangle())
-                .help(help.isEmpty ? label : "\(label): \(help)")
+                .help((help.isEmpty ? label : "\(label): \(help)").typeset)
                 .onTapGesture(count: 2) { reset?() }
                 .layoutValue(key: RowPlaces.Is.self, value: .label)
             content().environment(\.controlName, label)

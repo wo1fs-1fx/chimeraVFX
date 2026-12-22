@@ -689,7 +689,7 @@ public enum Timeline {
         }
         if mattes(c).contains(id) { p.edit(comp) { hideUnused([id, new], in: &$0) } }
         // (Whichever of the two is cut first, the other one is cut by it.)
-        if let m = ownMatte(k, in: c.clips), !m.locked, !c.lane(m.lane).locked, let now = p.comp(comp)?.clip(m.id), now.start < at - e, now.end > at + e { blade(m.id, at: at, comp: comp, in: &p) }
+        if let m = ownMatte(k, in: c.clips), !c.isLocked(m), let now = p.comp(comp)?.clip(m.id), now.start < at - e, now.end > at + e { blade(m.id, at: at, comp: comp, in: &p) }
         return new
     }
 
@@ -706,7 +706,7 @@ public enum Timeline {
     /// Makes sure that nothing on a lane runs on over a time: the clip there is cut in two, with what is linked to it and isn't locked.
     public static func part(_ lane: Int, at t: Double, comp: ID, in p: inout Project) {
         guard let c = p.comp(comp), let k = c.clips.first(where: { $0.lane == lane && $0.start < t - 1e-6 && $0.end > t + 1e-6 }) else { return }
-        blade(linked([k.id], in: c).filter { i in c.clip(i).map { !$0.locked && !c.lane($0.lane).locked } ?? false }, at: t, comp: comp, in: &p)
+        blade(linked([k.id], in: c).filter { i in c.clip(i).map { !c.isLocked($0) } ?? false }, at: t, comp: comp, in: &p)
     }
 
     /// Holds a picture for some time. The clip is cut there, with what is linked to it and not locked, and a still goes in between: what comes
@@ -720,7 +720,7 @@ public enum Timeline {
         let shown = min(at, k.end - c.frame), then = Evaluator(project: p, comp: c), picture = then.still(k, at: shown - k.start)
         // What gives it its shape is held as well.
         let matte = c.clip(k.matte?.clip).flatMap { $0.contains(shown) ? then.still($0, at: shown - $0.start) : nil }
-        let family = linked([id], in: c).filter { i in i == id || c.clip(i).map { !$0.locked && !c.lane($0.lane).locked } ?? false }
+        let family = linked([id], in: c).filter { i in i == id || c.clip(i).map { !c.isLocked($0) } ?? false }
         // (The clip itself first: when it is the matte of another one, that is cut with it.)
         let rest = at > k.start + e && at < k.end - e ? blade(id, at: at, comp: comp, in: &p) : nil
         if rest != nil { blade(family, at: at, comp: comp, in: &p) }
@@ -840,8 +840,8 @@ public enum Timeline {
 
     /// Moves clips that lie end to end between the two that touch them: the one before gets longer or shorter at its end, the one after at its
     /// start, and nothing else moves. What is linked to those two and has its edge there too goes along. Returns how far they went: only as far
-    /// as there is source, or room where nothing touches them, and nowhere when one of the two is locked. Sound that is linked to clips of the magnetic main lane goes with those, and
-    /// elsewhere clips of a lane that are linked are slid as one.
+    /// as there is source, or room where nothing touches them, and nowhere when one of the two is locked. Sound that is linked to clips of the
+    /// magnetic main lane goes with those, and elsewhere clips of a lane that are linked are slid as one.
     @discardableResult
     public static func slide(_ ids: Set<ID>, by d: Double, comp: ID, in p: inout Project) -> Double {
         guard let c = p.comp(comp), let one = c.clips.first(where: { ids.contains($0.id) })?.lane else { return 0 }
@@ -852,7 +852,9 @@ public enum Timeline {
         func touching(_ k: Clip, after: Bool) -> [Clip] {
             guard let n = neighbor(k, after: after, in: c) else { return [] }
             // (Not the picture on the magnetic lane when only its sound is touched: others would have to move.)
-            return c.clips.filter { x in x.id == n.id || linked(x, n) && !(c.magnetic && !main && x.lane == 0) && !some.contains { linked($0, x) } && abs(after ? x.start - n.start : x.end - n.end) < e }
+            return c.clips.filter { x in
+                x.id == n.id || linked(x, n) && !c.isLocked(x) && !(c.magnetic && !main && x.lane == 0) && !some.contains { linked($0, x) } && abs(after ? x.start - n.start : x.end - n.end) < e
+            }
         }
         let before = touching(first, after: false), after = touching(last, after: true)
         guard !(before + after).contains(where: c.isLocked) else { return 0 }

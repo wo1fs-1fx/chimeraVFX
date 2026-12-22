@@ -67,14 +67,14 @@ struct KeysPart: View {
     }
 
     private func ease(_ k: KeySummary, into: Bool, _ half: CGFloat) -> some View {
-        let e = into ? k.into : k.out, mixed = into ? k.mixedInto : k.mixedOut, unit = k.spec.map { $0.unit == .none ? "" : $0.unit.rawValue } ?? ""
+        let e = into ? k.into : k.out, mixed = into ? k.mixedInto : k.mixedOut, u = CurveUnits(k.spec, speed: true), speed = (e?.speed ?? 0) * u.factor
         return Row(columns: columns, label: into ? "Arrives" : "Leaves", help: into ? "How the value comes to the keyframe: with which speed, and how much of the way there that speed shapes (also known as incoming velocity and influence)"
             : "How the value leaves the keyframe: with which speed, and how much of the way that speed shapes (also known as outgoing velocity and influence)", mark: {
                 IconButton(into ? "arrow.down.right" : "arrow.up.right", into ? "Ease in: come to rest at the keyframe (⇧F9)" : "Ease out: start slowly from the keyframe (⇧⌘F9)", size: 19, glyph: 9, tint: Theme.text3) { desk.model.easyEase(into: into, out: !into) }
             }) {
             HStack(spacing: 6) {
                 NumberField(e?.influence ?? 0, range: 0.1...100, step: 0.25, unit: "%", width: half, mixed: mixed, place: into ? "key in" : "key out") { v, done in change(into, nil, v, done) }
-                NumberField(e?.speed ?? 0, step: k.speedStep, unit: unit + "/s", digits: 1, width: half, mixed: mixed, place: into ? "key in speed" : "key out speed") { v, done in change(into, v, nil, done) }
+                NumberField(speed, step: k.speedStep, unit: u.unit, digits: CurveUnits.digits(speed), width: half, mixed: mixed, place: into ? "key in speed" : "key out speed") { v, done in change(into, v / u.factor, nil, done) }
             }
         }
         .disabled(e == nil).opacity(e == nil ? 0.5 : 1)

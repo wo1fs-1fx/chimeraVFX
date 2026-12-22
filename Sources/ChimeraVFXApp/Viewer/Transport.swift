@@ -173,7 +173,7 @@ struct ClockField: View {
         let c = model.comp, p = model.player, now = StageClock.show(p.time, model.viewer.clock, c.rate)
         if how == .escape { if p.time != from { p.seek(from) }; return }
         guard text != now else { return }
-        guard let t = StageClock.read(text, model.viewer.clock, c.rate, now: p.time, length: c.duration) else { model.say("“\(text)” isn't a time. Try 1:04:10, 90 or 5.5s."); return }
+        guard let t = StageClock.read(text, model.viewer.clock, c.rate, now: p.time, length: c.duration) else { model.say("“\(text)” isn’t a time. Try 1:04:10, 90 or 5.5s."); return }
         p.seek(t)
         model.timeline.reveal(p.time)
     }
@@ -377,7 +377,7 @@ private struct QualityMenu: View {
         .foregroundStyle((over ? Theme.text : Theme.text2).ui).lineLimit(1).accessibilityHidden(true)
         .padding(.horizontal, 6).frame(width: player.quality == .auto ? 82 : 56, height: 24)
         .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.7) : .clear).ui))
-        .overlay(MenuPad(name: "Playback quality", help: "How sharp the picture is while playing. Auto lowers it when this Mac can't keep up, and shows fewer frames when that isn't enough.", value: player.quality.name, over: $over) { QualityMenu.choices(player) })
+        .overlay(MenuPad(name: "Playback quality", help: "How sharp the picture is while playing. Auto lowers it when this Mac can’t keep up, and shows fewer frames when that isn’t enough.", value: player.quality.name, over: $over) { QualityMenu.choices(player) })
     }
 }
 
@@ -398,7 +398,7 @@ extension AppModel {
 
     func copyPicture() {
         takePicture { [weak self] i in
-            guard let png = NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:]) else { self?.say("The picture couldn't be copied.", bad: true); return }
+            guard let png = NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:]) else { self?.say("The picture couldn’t be copied.", bad: true); return }
             let b = AppModel.clipboard
             b.clearContents()
             b.setData(png, forType: .png)

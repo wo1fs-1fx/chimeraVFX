@@ -130,10 +130,12 @@ final class ViewerState {
     var clock = Clock(rawValue: Saved.text("clock", "timecode")) ?? .timecode { didSet { Saved.set("clock", clock.rawValue) } }
     /// Only the picture, over everything.
     var fullScreen = false
+    /// The pointer is over the picture.
+    @ObservationIgnored var isPointedAt = false
     /// A file of the library that plays over the picture.
     var film: AVPlayer?
-    /// Shows the picture without this effect, or without any effect of this clip, to compare: set while a button is held.
-    var bypass: ID?
+    /// Shows the picture without these effects, and without any effect of these clips, to compare: set while a button is held.
+    var bypass: Set<ID> = []
     /// Text being typed on the picture.
     var typing: ID?
     /// The drawn shape whose points show on the picture instead of its frame.
@@ -179,6 +181,8 @@ final class PanelState {
     func find() { showLibrary = true; finds += 1 }
     /// The project's name in the top bar is being typed.
     var renaming = false
+    /// A title was just added, and its words come next: the inspector puts the cursor into its first line, and takes this back.
+    var writes = false
 
     /// What lies over the window. There is only ever one of them, so opening one closes the other.
     enum Over: String { case palette, shortcuts, tour, captions, agents, history, exports, custom

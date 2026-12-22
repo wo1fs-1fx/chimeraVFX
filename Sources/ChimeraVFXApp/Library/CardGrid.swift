@@ -463,7 +463,7 @@ final class CardSheet: NSView, KeyTaker {
             rest()
             over = s.card.id
             f.over = true
-            toolTip = [s.card.name, s.card.about].filter { !$0.isEmpty }.joined(separator: "\n")
+            toolTip = [s.card.name, s.card.about.typeset].filter { !$0.isEmpty }.joined(separator: "\n")
         }
         if case .media(let id) = s.card.item { files.point(id, f, at: Double(x) * (state.file(s.card.item)?.duration ?? 0)) } else if case .element = s.card.item {} else { live.enter(s.card, f, at: x) }
     }

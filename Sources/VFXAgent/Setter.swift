@@ -181,7 +181,7 @@ struct Setter {
             guard k.kind.isVisual else { throw NotFor("\(k.label) is sound: it has no blend mode.") }
             return change("blend", k.blend.rawValue, b.rawValue) { $0.blend = b }
         case "fit", "fitmode", "objectfit":
-            guard [.video, .image, .comp].contains(k.kind) else { throw NotFor("\(k.label) is \(k.kind.article) clip: “fit” is for videos and pictures.") }
+            guard [.video, .image, .comp].contains(k.kind) else { throw NotFor("\(k.label) is \(k.article) clip: “fit” is for videos and pictures.") }
             if ["blur", "blurred", "background"].contains(Easing.key(v.text ?? "")) { throw CommandError("“fit” is \(Read.list(FitMode.allCases.map(\.rawValue), "or")). For a blurred copy behind it: \(Show.call("fit_media", ["clip": .string(k.id), "style": "blur"]))") }
             let m = try word(FitMode.self, also: ["cover": .fill, "crop": .fill, "contain": .fit, "original": .none, "actual": .none])
             return change("fit", k.fit.rawValue, m.rawValue) { $0.fit = m }
@@ -196,12 +196,12 @@ struct Setter {
         case "hidden", "disabled", "hide": return try toggle("enabled", k.enabled, inverted: true) { $0.enabled = $1 }
         case "locked", "lock": return try toggle("locked", k.locked) { $0.locked = $1 }
         case "muted", "mute":
-            guard k.kind.hasAudio else { throw NotFor("\(k.label) is \(k.kind.article) clip and has no sound.") }
+            guard k.kind.hasAudio else { throw NotFor("\(k.label) is \(k.article) clip and has no sound.") }
             return try toggle("muted", k.muted) { $0.muted = $1 }
         case "solo": return try toggle("solo", k.solo) { $0.solo = $1 }
         case "motionblur": return try toggle("motion blur", k.motionBlur) { $0.motionBlur = $1 }
         case "reversed", "reverse", "backwards":
-            guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.kind.article) clip: only video, sound and nested compositions can play backwards.") }
+            guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only video, sound and nested compositions can play backwards.") }
             // (A speed ramp has its own direction.)
             let t = try toggle("reversed", k.playsBackwards) { x, _ in x.reverse() }
             guard !t.isEmpty, let on = v.bool else { return t }
@@ -228,7 +228,7 @@ struct Setter {
             return try speed(k, try Setter.speed(v, note: call.warn), in: &p)
         case "in", "sourcein", "inpoint", "sourcestart",
              "trimstart" where k.spec("trimStart") == nil:
-            guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.kind.article) clip: it has no source to start later in.") }
+            guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: it has no source to start later in.") }
             guard let t = TimeText.read(v, rate: c.rate, length: Timeline.sourceLength(k, in: p) ?? 0) else { throw CommandError("“\(name)” is a time in the source, not \(Read.quoted(v)).") }
             let along = Edits.source(k, c).filter { !own.contains($0) }
             Timeline.slip(Set(along + [k.id]), by: (t - k.sourceIn) / k.speed, comp: comp, in: &p)
@@ -423,7 +423,7 @@ struct Setter {
     }
 
     func speed(_ k: Clip, _ s: Double, in p: inout Project) throws -> String {
-        guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.kind.article) clip: only video, sound and nested compositions have a speed. Change its “duration” instead.") }
+        guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only video, sound and nested compositions have a speed. Change its “duration” instead.") }
         guard k.props["timeRemap"]?.keys.isEmpty ?? true else { throw CommandError("\(k.label) has a speed ramp. Remove it first with clear_animation (\"property\": \"timeRemap\"), or make a new one with speed_ramp.") }
         if abs(k.speed - s) < 1e-9 { return "" }
         let along = (p.comp(comp).map { Edits.source(k, $0) } ?? []).filter { !own.contains($0) }
