@@ -178,6 +178,11 @@ private func gap(_ a: Prop, _ b: Prop, path: Bool = false, from: Double = 0, to:
         for t in [0.2, 0.5, 0.9] {
             #expect(abs(o.keyed(at: t, path: false).outline.points[0].p.x - (o.component(0, 0, path: false)?.value(at: t) ?? 0) * 100) < 1e-6)
         }
+        // The second way is one step higher than the first: from 1 to 2.
+        for t in [1.0, 1.3, 1.8] {
+            let up = (o.component(1, 0, path: false)?.value(at: t) ?? 0) - 1
+            #expect(abs(o.keyed(at: t, path: false).outline.points[0].p.x - (100 + up * 200)) < 1e-6)
+        }
         #expect(o.speed(at: 1, path: false)[0] > 0.9)
         // What only switches is a step.
         let s = Prop(false, keys: [Keyframe(0, false), Keyframe(1, true)])

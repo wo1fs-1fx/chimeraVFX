@@ -74,12 +74,16 @@ public extension Prop {
     }
 
     /// The curve of one dimension as a value graph shows it. On a straight path it follows from the distance travelled; on a bent one no
-    /// single curve draws it (nil), and `keyed` gives its points. Outlines and tone curves run from 0 to 1, on their way to the next
-    /// keyframe; choices and switches jump there.
+    /// single curve draws it (nil), and `keyed` gives its points. Outlines and tone curves have no height of their own: each keyframe is one
+    /// step above the last (0, 1, 2…), and the curve is the way up. Choices and switches jump.
     func component(_ i: Int, _ d: Int, path: Bool) -> SegmentCurve? {
         let c = curve(i, d, path: path), a = keys[i].v
         if !path, a.components == nil, !a.blends {
             return SegmentCurve(t0: c.t0, t1: c.t1, v0: a.number, v1: keys[i + 1].v.number, h0: c.h0, h1: c.h1, function: nil, hold: true)
+        }
+        if !path, a.components == nil {
+            let up = Double(i)
+            return SegmentCurve(t0: c.t0, t1: c.t1, v0: c.v0 + up, v1: c.v1 + up, h0: (c.h0.t, c.h0.v + up), h1: (c.h1.t, c.h1.v + up), function: c.function, hold: c.hold)
         }
         guard path else { return c }
         let p = MotionPath(keys[i], keys[i + 1])
