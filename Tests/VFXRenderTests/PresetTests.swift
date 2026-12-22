@@ -134,7 +134,7 @@ private let library: Void = EffectLibrary.install()
     @Test func shortClips() {
         for m in PresetRegistry.shared.motions {
             for kind in Self.kinds where m.kinds.contains(kind) {
-                for (d, fps) in [(1.0 / 30, 30.0), (0.1, 30), (0.35, 24), (0.5, 60), (1.001 / 24 * 7, 23.976)] {
+                for (d, fps) in [(1.0 / 240, 240.0), (1.0 / 30, 30), (0.1, 30), (0.35, 24), (0.5, 60), (1.001 / 24 * 7, 23.976)] {
                     let c = Self.clip(kind, duration: d), k = Self.comp(c, fps: fps), x = Self.apply(m, c, k, at: 0.05)
                     #expect(Self.problems(x).isEmpty, "\(m.id) for \(d) s: \(Self.problems(x))")
                     if m.group == .enter { #expect(Self.far(Self.look(x, k, at: d), Self.look(c, k, at: d)) < 1e-6, "\(m.id) for \(d) s") }
@@ -583,8 +583,8 @@ private let library: Void = EffectLibrary.install()
     }
 
     /// What is different from the same title made of these words in the first place.
-    static func off(_ p: Project, _ t: TitlePreset, _ texts: [String], color: RGBA? = nil, duration: Double? = nil, but skip: Set<String> = [], without: String? = nil) -> [String] {
-        let c = p.comps[0], fresh = onFrames(t.build(texts, .init(comp: c, start: c.snapToFrame(2), duration: duration ?? t.duration, color: color)), c).filter { $0.name != without }, mine = title(p)
+    static func off(_ p: Project, _ t: TitlePreset, _ texts: [String], color: RGBA? = nil, start: Double = 2, duration: Double? = nil, but skip: Set<String> = [], without: String? = nil) -> [String] {
+        let c = p.comps[0], fresh = onFrames(t.build(texts, .init(comp: c, start: c.snapToFrame(start), duration: duration ?? t.duration, color: color)), c).filter { $0.name != without }, mine = title(p)
         func order(_ l: [Clip]) -> [Clip] { l.sorted { $0.lane == $1.lane ? $0.start < $1.start : $0.lane < $1.lane } }
         guard mine.count == fresh.count else { return ["\(order(mine).map(\.name)) instead of \(order(fresh).map(\.name))"] }
         var out: [String] = []
@@ -909,6 +909,55 @@ private let library: Void = EffectLibrary.install()
         q.comps[0].lanes[try Self.clip("Subtitle", q).lane] = Lane(locked: true)
         let title = try Self.clip("Title", q), changed = try Self.type("Something\nelse", title, &q)
         #expect(changed == [title.id])
+    }
+
+    /// Dragged at its start or its end, a title is as if it had been made for that time, whichever of its clips somebody takes there.
+    @Test(arguments: TitlePresets.all.map(\.id)) func followsItsEdges(_ id: String) throws {
+        let t = try #require(PresetRegistry.shared.title(id)), p = try Self.add(t, []), c = p.comps[0], all = Self.title(p), near = max(0.3, t.duration * 0.1)
+        let from = try #require(all.map(\.start).min()), to = try #require(all.map(\.end).max())
+        for (atStart, by) in [(false, 2), (false, c.snapToFrame(t.duration * 0.6) - t.duration), (true, -0.8)] {
+            let there = all.filter { atStart ? $0.start - from < near : to - $0.end < near }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+            for k in Set([there[0].id, there[there.count - 1].id]).compactMap(c.clip) {
+                var q = p
+                Timeline.trim(k.id, atStart: atStart, to: (atStart ? k.start : k.end) + by, comp: c.id, in: &q)
+                // (The last of some words can't end before it begins.)
+                let now = try #require(q.comps[0].clip(k.id)), by = atStart ? now.start - k.start : now.end - k.end
+                TitleUse.follow(from: p, to: &q, edges: true)
+                let off = Self.off(q, t, [], start: atStart ? 2 + by : 2, duration: atStart ? t.duration - by : t.duration + by)
+                #expect(off.isEmpty, "\(id) by \(k.name), \(atStart ? "start" : "end") \(by): \(off.prefix(4))")
+            }
+        }
+    }
+
+    /// What somebody changed in it goes along with its edge. One clip can still be dragged alone, and what was cut in two stays as it is.
+    @Test func edgesAndHands() throws {
+        let t = try #require(PresetRegistry.shared.title("lowerLine"))
+        var p = try Self.add(t, [])
+        let line = try Self.clip("Line", p), name = try Self.clip("Name", p), i = try #require(p.comps[0].index(name.id))
+        p.comps[0].clips[i].props["rotation"] = Prop(.number(0), keys: [Keyframe(name.duration - 0.5, 0), Keyframe(name.duration, 20)])
+        p.comps[0].clips[i].props["rotationX"] = Prop(.number(0), keys: [Keyframe(2, 0), Keyframe(2.4, 20)])
+        func drag(_ by: Double, edges: Bool = true, _ more: (inout Project) -> Void = { _ in }) throws -> Project {
+            var a = p
+            more(&a)
+            var b = a
+            Timeline.trim(line.id, atStart: false, to: line.end + by, comp: "main", in: &b)
+            TitleUse.follow(from: a, to: &b, edges: edges)
+            return b
+        }
+        func times(_ k: Clip, _ id: String) -> [Double] { k.prop(id).keys.map { ($0.t * 1000).rounded() / 1000 } }
+        let long = try Self.clip("Name", try drag(3)), was = p.comps[0].clips[i]
+        #expect(abs(long.duration - name.duration - 3) < 1e-6 && times(long, "rotation") == times(was, "rotation").map { $0 + 3 } && times(long, "rotationX") == [2, 2.4])
+        let alone = try Self.clip("Name", try drag(3, edges: false))
+        #expect(alone == was)
+        // Something is in the way of one of them: there the others stop as well.
+        let wall = Clip(id: "wall", kind: .solid, name: "Wall", lane: name.lane, start: name.end + 1, duration: 2)
+        let near = try drag(3) { $0.comps[0].clips.append(wall) }
+        let there = try (Self.clip("Name", near).end, Self.clip("Line", near).end)
+        #expect(abs(there.0 - wall.start) < 1e-6 && abs(there.1 - line.end - 1) < 1e-6)
+        var cut = p
+        Timeline.blade(Set(Self.title(p).map(\.id)), at: 4, comp: "main", in: &cut)
+        let halves = cut
+        #expect(TitleUse.follow(from: p, to: &cut, edges: true).isEmpty && cut == halves)
     }
 
     /// It is asked after every step of every drag, and after every letter.

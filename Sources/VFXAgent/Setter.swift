@@ -50,6 +50,7 @@ struct Setter {
                     failures.append((id, error))
                 }
             }
+            changes += try one.seen(id, list, in: &p)
             if let i = out.firstIndex(where: { $0.0 == id }) { out[i].1 += changes } else if !changes.isEmpty { out.append((id, changes)) }
         }
         if out.isEmpty, let e = failures.first?.error ?? unfit { throw e }
@@ -146,6 +147,10 @@ struct Setter {
     static func title(_ s: String) -> String { String(s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(40)) }
 
     // MARK: Flags and places in time
+
+    /// Names that are about the clip and not about its picture.
+    static let flags: Set<String> = ["name", "blend", "blendmode", "blending", "fit", "enabled", "visible", "hidden", "disabled", "locked", "lock", "muted", "mute", "solo", "motionblur", "reversed", "notes", "parent", "link",
+                                     "in", "out", "sourcein", "sourceout", "duration", "length", "end", "start", "at", "starttime", "lane", "track", "layer"]
 
     /// Things of a clip that aren't properties. nil when the name isn't one of them, "" when nothing changed.
     private func flag(_ k: Clip, _ name: String, _ v: JSON, _ c: Comp, in p: inout Project) throws -> String? {
@@ -252,6 +257,19 @@ struct Setter {
         }
     }
 
+    /// Who gives an outline a color wants to see it: it gets a width if it has none. A box behind text needs a color.
+    private func seen(_ id: ID, _ list: [(name: String, value: JSON)], in p: inout Project) throws -> [String] {
+        guard let k = p.comp(comp)?.clip(id), [.text, .shape].contains(k.kind) else { return [] }
+        let given = Set(list.map { Easing.key($0.name) }), width = k.prop("strokeWidth"), line = ["stroke", "outline", "border"]
+        if !width.isAnimated, width.value.number == 0, list.contains(where: { s in let n = Easing.key(s.name); return (line + line.map { $0 + "color" }).contains(n) && (Settings.isColor(s.value) || s.value.object?.keys.contains { Easing.key($0) == "color" } ?? false) }),
+           given.isDisjoint(with: ["strokewidth", "outlinewidth", "borderwidth"]), k.prop(k.kind == .text ? "strokeColor" : "stroke").value.color.a > 0 {
+            let some = k.kind == .text ? max(2, (k.prop("size").value.number * 0.06).rounded()) : 8
+            return try set(id, "strokeWidth", .number(some), in: &p).map { [$0] } ?? []
+        }
+        if k.kind == .text, let n = ["boxPadding", "boxRound"].first(where: { given.contains(Easing.key($0)) }), !k.prop("boxColor").isAnimated, k.prop("boxColor").value.color.a == 0 { call.warn("\(id) has no box behind its text yet, so “\(n)” can't be seen: “boxColor” makes one, like \"#000000B0\".") }
+        return []
+    }
+
     /// Words that stand for a combination of properties.
     private func shortcut(_ k: Clip, _ key: String, _ v: JSON, _ f: Finder, in p: inout Project) throws -> String? {
         func each(_ list: [(String, JSON)]) throws -> String { try list.compactMap { try set(k.id, $0.0, $0.1, in: &p) }.joined(separator: ", ") }
@@ -259,6 +277,21 @@ struct Setter {
         case "crop" where k.spec("cropLeft") != nil:
             if let o = v.object { return try each(o.sorted { $0.key < $1.key }.map { ("crop" + $0.key.prefix(1).uppercased() + $0.key.dropFirst(), $0.value) }) }
             return try each(["cropLeft", "cropRight", "cropTop", "cropBottom"].map { ($0, v) })
+        case "stroke", "outline", "border":
+            // {"color": "black", "width": 4}
+            guard [.text, .shape].contains(k.kind), let o = v.object else { return nil }
+            return try each(o.sorted { $0.key < $1.key }.map { n, x in ["color", "colour"].contains(Easing.key(n)) ? (k.kind == .text ? "strokeColor" : "stroke", x) : ["width", "thickness", "size", "weight"].contains(Easing.key(n)) ? ("strokeWidth", x) : ("stroke " + n, x) })
+        case "box", "background", "bg", "backgroundbox", "textbackground", "textbox":
+            // true, or {"color": "black", "opacity": 0.6, "padding": 20, "radius": 12}
+            guard k.kind == .text else { return nil }
+            if let on = v.bool, v.double == nil { return try set(k.id, "boxColor", .string(on ? "#000000B0" : "#00000000"), in: &p) ?? "" }
+            guard let o = v.object else { return key == "box" || key == "background" || key == "bg" ? nil : try set(k.id, "boxColor", v, in: &p) ?? "" }
+            func part(_ names: String...) -> JSON? { o.first { names.contains(Easing.key($0.key)) }?.value }
+            var color = part("color", "colour", "fill", "background").flatMap(Read.color) ?? RGBA(0, 0, 0, 0.7)
+            if let n = part("opacity", "alpha").flatMap(Read.number) { color.a = (n.unit == "%" || n.value > 1 ? n.value / 100 : n.value).clamped(0, 1) }
+            let known: Set<String> = ["color", "colour", "fill", "background", "opacity", "alpha", "padding", "margin", "radius", "round", "corner", "corners", "cornerradius", "borderradius", "enabled"]
+            for n in o.keys.sorted() where !known.contains(Easing.key(n)) { call.warn("The box behind a text has no “\(n)”, so it was ignored. It has: color, opacity, padding, radius.") }
+            return try each([("boxColor", .string(color.hex))] + [("boxPadding", part("padding", "margin")), ("boxRound", part("radius", "round", "corner", "corners", "cornerradius", "borderradius"))].compactMap { n, x in x.map { (n, $0) } })
         case "flip", "mirror", "fliphorizontal", "flipvertical", "fliph", "flipv":
             guard k.spec("scale") != nil else { return nil }
             let s = k.prop("scale").value.point, word = Easing.key(v.text ?? "")
@@ -347,11 +380,9 @@ struct Setter {
         // "shadow": 1 only says that there should be one.
         let plain = v == .bool(true) || v.text == "true" || (number?.value == 1 && number?.unit == "" && e.id != "colorAdjust")
         if v.object == nil, !plain {
-            // Brightness is in stops there, but nobody means 20 stops.
-            if key == "brightness" || key == "exposure", let n = number, abs(n.value) > 3 { settings[e.amount] = .number(n.value / 50); call.warn("“\(key)” is in stops: \(n.value.short) was read as \((n.value / 50).short), where 1 is twice as bright.") }
-            else if number != nil { settings[e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
+            if number != nil { settings[key == "brightness" ? key : e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
         }
-        if let old { return try settings.sorted { $0.key < $1.key }.compactMap { try set(k.id, "\(old.id).\($0.key)", $0.value, in: &p) }.joined(separator: ", ") }
+        if let old { return try Settings.read(settings, d, note: call.warn).compactMap { try set(k.id, "\(old.id).\($0.spec.id)", $0.value, in: &p) }.joined(separator: ", ") }
         return "with the effect " + (try Effects.add(d.id, settings, preset: nil, to: k.id, comp, call, in: &p).text)
     }
 
@@ -411,15 +442,15 @@ struct Setter {
             call.warn(out ? "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): there is no more of its source. Slow it down (speed) or freeze its last frame to fill the time." : "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): the next clip on lane \(k.lane) is in the way.")
         }
         if abs(n.duration - k.duration) < 1e-6 { return nil }
-        // The words of a title design come and go by its length, any other movement goes along with the edge it is at.
+        // The words of a title design come and go by its length. (Any other movement went along with the edge it is at.)
         var carried = false
         for x in c.clips where x.id == k.id || more.contains(x.id) {
             guard let n = p.comp(comp)?.clip(x.id), case let head = atStart ? x.duration - n.duration : 0 else { continue }
             var y = n
-            if let d = Titles.designed([x], start: n.start, duration: n.duration, head: head, c)?[x.id] { y.props = d.props; y.effects = d.effects } else { Edits.carry(&y, from: x.duration, head: head, frame: c.frame) }
-            if y == n { continue }
-            Edits.change(x.id, comp, in: &p) { $0 = y }
-            if x.id == k.id { carried = true }
+            if let d = Titles.designed([x], start: n.start, duration: n.duration, head: head, c)?[x.id] { y.props = d.props; y.effects = d.effects }
+            if y != n { Edits.change(x.id, comp, in: &p) { $0 = y } }
+            let cut = Timeline.trimmed(x, start: x.start + head, end: x.start + head + n.duration)
+            if x.id == k.id { carried = y.props != cut.props || y.effects != cut.effects || y.masks != cut.masks }
         }
         return "\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long (\(Show.span(n)))\(carried ? ", its movement goes along" : "")"
     }

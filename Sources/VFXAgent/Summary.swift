@@ -190,15 +190,15 @@ struct Summary {
         let c = p.comp(only) ?? p.mainComp
         out.append("\(p.name) (project \(p.id)): \(Show.frame(c)), \(Show.time(c.duration)) long, \(Read.count(c.clips.count, "clip"))\(p.comps.count > 1 ? ", \(p.comps.count) compositions" : "")")
         if let n = p.notes, !n.isEmpty { out.append("notes: \(n.prefix(full ? 2000 : 200))") }
-        if c.id == p.main, only == nil { out += body(c) } else { out += [title(c, p)] + body(c) }
-        if only == nil { for x in p.comps where x.id != p.main { out.append(title(x, p)); out += body(x) } }
+        let users = Dictionary(grouping: p.comps.flatMap(\.clips).filter { $0.comp != nil }) { $0.comp ?? "" }
+        if c.id == p.main, only == nil { out += body(c) } else { out += [title(c, users[c.id])] + body(c) }
+        if only == nil { for x in p.comps where x.id != p.main { out.append(title(x, users[x.id])); out += body(x) } }
         if files, !p.media.isEmpty { out.append("media:"); out += media(p) }
         return out.joined(separator: "\n")
     }
 
-    private func title(_ c: Comp, _ p: Project) -> String {
-        let users = p.comps.flatMap { k in k.clips.filter { $0.comp == c.id }.map(\.id) }
-        return "composition \(c.id) “\(c.name)” (\(Show.frame(c)), \(Show.time(c.duration))\(users.isEmpty ? "" : ", played by \(users.joined(separator: ", "))")):"
+    private func title(_ c: Comp, _ users: [Clip]?) -> String {
+        "composition \(c.id) “\(c.name)” (\(Show.frame(c)), \(Show.time(c.duration))\(users.map { ", played by \($0.map(\.id).joined(separator: ", "))" } ?? "")):"
     }
 
     private func body(_ c: Comp) -> [String] {

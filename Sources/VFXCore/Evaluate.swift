@@ -48,8 +48,9 @@ public final class Evaluator: @unchecked Sendable {
         if let i = asked.firstIndex(where: { $0.ask == ask }) { blame(i, "it goes round in a circle: what it follows follows it"); return v }
         if asked.count >= Evaluator.deepest { blame(0, "it goes on from clip to clip more than \(Evaluator.deepest) times"); return v }
         asked.append((ask, nil))
-        let work = { [self] in Expressions.shared.run(code, value: v, prop: prop, spec: spec, clip: clip, at: t, in: self, key: key) }
-        let r = isNarrow ? Evaluator.withRoom(work) : work()
+        // Rows of clips that follow each other go deep.
+        func work() -> Result<Value, Expressions.Failure> { Expressions.shared.run(code, value: v, prop: prop, spec: spec, clip: clip, at: t, in: self, key: key) }
+        let r = asked.count > 8 ? Stack.roomy(work) : work()
         let wrong = asked.removeLast().wrong
         switch r {
         case .success(let x): if let wrong { note(key, wrong) } else { return x }
@@ -61,25 +62,6 @@ public final class Evaluator: @unchecked Sendable {
     private static let deepest = 500
     private func note(_ key: String, _ message: String) { if errors[key] == nil { errors[key] = message } }
     private func blame(_ from: Int, _ message: String) { for i in from..<asked.count where asked[i].wrong == nil { asked[i].wrong = message } }
-
-    /// Rows of clips that follow each other go deep, and the threads that render have little room for it.
-    private var isNarrow: Bool {
-        guard asked.count > 8 else { return false }
-        var here = 0
-        let me = pthread_self(), top = UInt(bitPattern: pthread_get_stackaddr_np(me)), now = withUnsafePointer(to: &here) { UInt(bitPattern: $0) }
-        return pthread_get_stacksize_np(me) - Int(top - now) < 300 << 10
-    }
-    /// Does it with a stack of its own, while this thread waits.
-    private static func withRoom<R>(_ work: @escaping () -> R) -> R {
-        nonisolated(unsafe) var result: R?
-        nonisolated(unsafe) let work = work
-        let done = DispatchSemaphore(value: 0), t = Thread { result = work(); done.signal() }
-        t.stackSize = 16 << 20
-        t.qualityOfService = Thread.current.qualityOfService
-        t.start()
-        done.wait()
-        return result!
-    }
 
     /// A property of another clip, for an expression.
     fileprivate func look(_ c: Clip, _ id: String, at t: Double) -> Value {
@@ -97,6 +79,8 @@ public final class Evaluator: @unchecked Sendable {
     private lazy var beats = comp.markers.filter { $0.kind == .beat }.map(\.t).sorted()
     fileprivate lazy var length = comp.duration
     fileprivate func place(_ id: ID) -> Int? { places[id] }
+    /// A clip of the composition, found at once among thousands.
+    public func clip(_ id: ID?) -> Clip? { id.flatMap { places[$0] }.map { comp.clips[$0] } }
     fileprivate func place(named s: String) -> Int? { places[s] ?? names[s] }
     /// Seconds since the last beat marker.
     fileprivate func sinceBeat(_ t: Double) -> Double { beats.last { $0 <= t + .sameTime }.map { max(0, t - $0) } ?? 1e9 }
@@ -106,6 +90,23 @@ public final class Evaluator: @unchecked Sendable {
         if beats.isEmpty { return 1e9 }
         let been = beats.filter { $0 >= a - .sameTime && $0 <= t + .sameTime }
         return been.last.map { Double(been.count - 1) + (rise > 0 ? min(1, max(0, t - $0) / rise) : 1) } ?? 0
+    }
+
+    /// Which way a clip goes, in degrees: 0 to the right, 90 down. Where it stands still, the way it came, or the way it will go.
+    fileprivate func heading(_ c: Clip, at t: Double) -> Double {
+        guard let p = c.props["position"] else { return 0 }
+        func degrees(_ v: Vec2) -> Double { atan2(v.y, v.x) * 180 / .pi }
+        // Between keyframes the path itself says it, also where an ease goes past its end and comes back.
+        if p.expression == nil, !p.split, p.keys.count > 1 {
+            let i = p.segment(at: t) ?? (t < p.keys[0].t ? 0 : p.keys.count - 2)
+            for s in [i] + (0..<i).reversed() + ((i + 1)..<max(i + 1, p.keys.count - 1)) {
+                let path = MotionPath(p.keys[s], p.keys[s + 1])
+                if path.length > 1e-6 { return degrees(path.direction(s < i ? 1 : (s > i ? 0 : path.place(at: p.curve(s, 0, path: true).value(at: t))))) }
+            }
+            return 0
+        }
+        let a = look(c, "position", at: t - comp.frame / 2).point, b = look(c, "position", at: t + comp.frame / 2).point
+        return (b - a).length > 1e-6 ? degrees(b - a) : 0
     }
 
     /// The moment of the source `t` seconds into a clip. Not `Clip.sourceTime(at:)`: a time remap can have an expression.
@@ -209,6 +210,18 @@ public final class Expressions: @unchecked Sendable {
     private let lock = NSLock()
     private var endless: Set<String> = []
     private static let tooLong = "it takes too long, as if it never came to an end"
+    /// What isn't even tried: whole books, names of our own (what one expression does to them would stay for all others), and brackets in
+    /// thousands of brackets, which take minutes to read.
+    private static func refusal(_ code: String) -> String? {
+        if code.utf8.count > 50_000 { return "it is longer than 50,000 characters" }
+        if code.contains("__") { return "names with __ in them are kept for the app" }
+        var depth = 0
+        for c in code.utf8 {
+            if c == UInt8(ascii: "(") || c == UInt8(ascii: "[") || c == UInt8(ascii: "{") { depth += 1 } else if c == UInt8(ascii: ")") || c == UInt8(ascii: "]") || c == UInt8(ascii: "}") { depth -= 1 }
+            if depth > 200 { return "it has hundreds of brackets inside each other" }
+        }
+        return nil
+    }
 
     /// JavaScriptCore can stop a script after some time, but its headers don't mention it.
     private typealias Asks = @convention(c) (JSContextRef?, UnsafeMutableRawPointer?) -> Bool
@@ -232,9 +245,20 @@ public final class Expressions: @unchecked Sendable {
         /// When the clip begins, on the clock of the expression.
         private var begin: Double { clip.start - prop.ahead }
 
+        // What the words below need. (Not functions in there: those would hold on to this box, and it would outlive its thread.)
+        private func fail(_ message: String) -> Any? { ctx.exception = JSValue(newErrorFromMessage: message, in: ctx); return nil }
+        private static func setting(_ c: Clip, _ name: String) -> String { c.spec(name) != nil ? name : ClipProps.aliases[Easing.key(name)] ?? name }
+        /// The keyframes of a setting: of this one (""), of another one of this clip (-1), or of the clip at a place. With them, when that clip
+        /// begins on the clock of the expression.
+        private func keys(_ i: Int, _ name: String) -> (list: [Keyframe], from: Double) {
+            guard !name.isEmpty, let e = evaluator, i < e.comp.clips.count else { return (prop.keys, prop.ahead) }
+            let c = i < 0 ? clip : e.comp.clips[i], id = Box.setting(c, name)
+            return ("\(c.id).\(id)" == key ? prop.keys : c.props[id]?.keys ?? [], c.start - begin)
+        }
+        private func tell(_ i: Int, of k: (list: [Keyframe], from: Double)) -> Any { ["time": k.list[i].t + k.from, "value": Expressions.js(k.list[i].v), "index": i + 1] }
+
         init() {
             ctx.exceptionHandler = { [weak self] _, e in self?.error = e?.toString() ?? "error" }
-            func fail(_ message: String) -> Any? { ctx.exception = JSValue(newErrorFromMessage: message, in: ctx); return nil }
             let at: @convention(block) (Double) -> Any = { [unowned self] t in Expressions.js(prop.keyed(at: t - prop.ahead, path: followsPath)) }
             let speed: @convention(block) (Double) -> Any = { [unowned self] t in
                 let s = prop.speed(at: t - prop.ahead, path: followsPath)
@@ -243,11 +267,18 @@ public final class Expressions: @unchecked Sendable {
                 let d = prop.direction(at: t - prop.ahead)
                 return [d.x * s[0], d.y * s[0]]
             }
-            let key: @convention(block) (Double) -> Any? = { [unowned self] n in
-                let i = n.whole, count = prop.keys.count
+            let key: @convention(block) (Double, Int, String) -> Any? = { [unowned self] n, c, name in
+                let k = keys(c, name), i = n.whole, count = k.list.count
                 guard i >= 1, i <= count, n == Double(i) else { return fail(count == 0 ? "there are no keyframes" : "there is no keyframe \(n.short), only 1 to \(count)") }
-                return ["time": prop.keys[i - 1].t + prop.ahead, "value": Expressions.js(prop.keys[i - 1].v), "index": i]
+                return tell(i - 1, of: k)
             }
+            let near: @convention(block) (Double, Int, String) -> Any? = { [unowned self] t, c, name in
+                let k = keys(c, name)
+                guard let i = k.list.indices.min(by: { abs(k.list[$0].t + k.from - t) < abs(k.list[$1].t + k.from - t) }) else { return fail("there are no keyframes") }
+                return tell(i, of: k)
+            }
+            let count: @convention(block) (Int, String) -> Int = { [unowned self] c, name in keys(c, name).list.count }
+            let heading: @convention(block) (Double) -> Double = { [unowned self] t in evaluator?.heading(clip, at: begin + t - clip.start) ?? 0 }
             let find: @convention(block) (JSValue) -> Any? = { [unowned self] n in
                 guard let e = evaluator else { return nil }
                 if n.isNumber {
@@ -259,7 +290,7 @@ public final class Expressions: @unchecked Sendable {
             }
             let other: @convention(block) (Int, String, Double) -> Any? = { [unowned self] i, name, t in
                 guard let e = evaluator, i < e.comp.clips.count else { return nil }
-                let c = i < 0 ? clip : e.comp.clips[i], id = c.spec(name) != nil ? name : ClipProps.aliases[Easing.key(name)] ?? name
+                let c = i < 0 ? clip : e.comp.clips[i], id = Box.setting(c, name)
                 // Its own property is what it was before the expression, as in After Effects.
                 if "\(c.id).\(id)" == self.key { return Expressions.js(prop.keyed(at: t - prop.ahead, path: followsPath)) }
                 if c.spec(id) != nil { return Expressions.js(e.look(c, id, at: begin + t - c.start)) }
@@ -295,7 +326,7 @@ public final class Expressions: @unchecked Sendable {
             let beat: @convention(block) (Double) -> Double = { [unowned self] t in evaluator?.sinceBeat(begin + t) ?? 1e9 }
             let beats: @convention(block) (Double, Double) -> Double = { [unowned self] t, rise in evaluator?.beatCount(from: begin, to: begin + t, rise: rise) ?? 1e9 }
             let wrong: @convention(block) (String) -> Void = { [unowned self] m in error = m }
-            let tools: [Any] = [at, speed, key, find, other, about, loud, beat, beats, wrong]
+            let tools: [Any] = [at, speed, key, near, count, find, other, heading, about, loud, beat, beats, wrong]
             run = ctx.evaluateScript(Expressions.prelude).call(withArguments: tools.map { JSValue(object: $0, in: ctx) as Any })
             arm()
         }
@@ -357,10 +388,11 @@ public final class Expressions: @unchecked Sendable {
     private func attempt(_ code: String, value: Value, prop: Prop, spec: ParamSpec, clip: Clip, at t: Double, in e: Evaluator, key: String) -> Result<Value, Failure> {
         if lock.withLock({ !endless.isEmpty && endless.contains(code) }) { return .failure(Failure(message: Expressions.tooLong)) }
         let b = box()
+        if b.codes[code] == nil, let m = Expressions.refusal(code) { return .failure(Failure(message: m)) }
         let c = b.codes[code] ?? {
             if b.codes.count > 400 { b.codes.removeAll() }
             // Numbers alone don't need functions for lists.
-            let lists = spec.kind == .point || spec.kind == .color || code.contains("[") || code.contains("this") || code.contains("velocity")
+            let lists = spec.kind == .point || spec.kind == .color || ["[", "this", "velocity", "osition", "scale", "anchor"].contains { code.contains($0) }
             let text = lists && b.isValid(code) ? ListMath.rewrite(code).flatMap { b.isValid($0) ? $0 : nil } : nil
             let c = (text: JSValue(object: text ?? code, in: b.ctx)!, assigns: code.contains("=") || code.contains("for"))
             b.codes[code] = c
@@ -378,6 +410,8 @@ public final class Expressions: @unchecked Sendable {
         if let m = b.error {
             b.error = nil
             guard m.contains("execution terminated") else { return .failure(Failure(message: Expressions.plain(m))) }
+            // What it had filled the memory with goes now.
+            JSGarbageCollect(b.ctx.jsGlobalContextRef)
             b.arm()
             if b.stopped == nil { b.stopped = code; lock.withLock { _ = endless.insert(code) } }
             return .failure(Failure(message: Expressions.tooLong))
@@ -441,7 +475,35 @@ public final class Expressions: @unchecked Sendable {
     /// Everything an expression can use. What it runs in is one function with all words as its own names: whatever it does to them ends with
     /// it. Names out here begin with __, so that none is changed by accident.
     static let prelude = """
-    (function (__at, __speed, __keyframe, __find, __other, __about, __loud, __beat, __beats, __wrong) {
+    (function (__at, __speed, __keyframe, __nearest, __count, __find, __other, __heading, __about, __loud, __beat, __beats, __wrong) {
+      // The clock that ends an expression only looks in between its steps. What one step can fill the whole memory with, or stay in for
+      // hours, isn't there, or has a limit.
+      ['WebAssembly', 'SharedArrayBuffer', 'Atomics', 'ArrayBuffer', 'DataView', 'BigInt', 'Uint8Array', 'Uint8ClampedArray', 'Uint16Array', 'Uint32Array', 'Int8Array', 'Int16Array', 'Int32Array',
+       'BigInt64Array', 'BigUint64Array', 'Float16Array', 'Float32Array', 'Float64Array'].forEach(function (n) { delete globalThis[n]; });
+      function __cap(type, names, size) {
+        names.forEach(function (n) {
+          var own = type[n];
+          if (own) Object.defineProperty(type, n, { value: function () { if (size(this, arguments) > 1e6) throw Error('a text or list in it gets too long'); return own.apply(this, arguments); } });
+        });
+      }
+      __cap(String.prototype, ['repeat'], function (s, a) { return s.length * a[0]; });
+      __cap(String.prototype, ['padStart', 'padEnd'], function (s, a) { return a[0]; });
+      __cap(Array.prototype, ['fill', 'join', 'toString', 'toLocaleString', 'sort', 'toSorted', 'reverse', 'toReversed', 'with', 'toSpliced', 'includes', 'indexOf', 'lastIndexOf', 'concat', 'flat', 'copyWithin'], function (a) { return a.length; });
+      __cap(Array, ['from'], function (_, a) { return a[0] && a[0].length; });
+      // A pattern looks at every way its repeats can share the text. For (a+)+ these are more than there are atoms, for a*b*c* a few billions.
+      // (In a function of its own, where no expression gets at it.)
+      (function () {
+        var exec = RegExp.prototype.exec, source = Object.getOwnPropertyDescriptor(RegExp.prototype, 'source').get, many = /[*+]|\\{\\d+,/g;
+        var twice = /\\((?:[^()\\\\]|\\\\.)*[*+}|](?:[^()\\\\]|\\\\.)*\\)[*+{]|\\)[*+?]*(?:[^()\\\\]|\\\\.)*\\)[*+{]/;
+        Object.defineProperty(RegExp.prototype, 'exec', { value: function (s) {
+          var p = source.call(this), n = 1;
+          s = String(s);
+          many.lastIndex = 0;
+          if (p.length < 1000) while (exec.call(many, p)) n++;
+          if (p.length >= 1000 || Math.pow(s.length, n) > 3e9 || exec.call(twice, p)) throw Error('the pattern /' + p.slice(0, 60) + '/ could take for ever');
+          return exec.call(this, s);
+        } });
+      })();
       for (var __i of Object.getOwnPropertyNames(globalThis)) { try { Object.defineProperty(globalThis, __i, { writable: false, configurable: false }); } catch (e) {} }
       Object.defineProperty(Array.prototype, Symbol.toPrimitive, { value: function (hint) {
         if (hint === 'string') return this.join(',');
@@ -500,7 +562,12 @@ public final class Expressions: @unchecked Sendable {
 
       function valueAtTime(t) { return __at(t); }
       function velocityAtTime(t) { return __speed(t); }
-      function key(i) { return __keyframe(i); }
+      function speedAtTime(t) { return length(__speed(t)); }
+      function key(i) { return __keyframe(i, -1, ''); }
+      function nearestKey(t) { return __nearest(t, -1, ''); }
+      // From here on it is that many times a second another moment, not at every frame.
+      function posterizeTime(n) { if (n > 0) __s.go(Math.floor(__s.see(0) * n + 1e-6) / n); return 0; }
+      function pathAngle(t) { t = t === undefined ? __s.see(0) : t; return __aside(function () { return __heading(t); }); }
       function __loop(type, n, out) {
         var a = __s.first, b = __s.last, keys = __s.keys, time = __s.see(0), value = __s.see(1);
         if (keys < 2 || b <= a) return value;
@@ -530,17 +597,44 @@ public final class Expressions: @unchecked Sendable {
         try { return ask(s); }
         finally { if (__left) __sweep(); for (var n in mine) globalThis[n] = mine[n]; __s = s; __left = left; }
       }
-      function __look(i, p) { return __aside(function (s) { return __other(i, p, s.see(0)); }); }
+      function __then(i, p, t) { return __aside(function () { return __other(i, p, t); }); }
+      function __look(i, p) { var v = __then(i, p, __s.see(0)); (__s.looks = __s.looks || []).push([v, i, p]); return v; }
+      function __rate(i, p, t) { var h = 1e-4; return mul(sub(__then(i, p, t + h), __then(i, p, t - h)), 0.5 / h); }
+      // layer("A").rotation is a number, but it can be asked for what it was before: layer("A").rotation.valueAtTime(time - 0.2). Which setting
+      // it is the value of, it can't say itself: it is the last one looked up that had this value.
+      function __ask(name, f) {
+        for (var T of [Number, Array, String]) Object.defineProperty(T.prototype, name, { get: function () {
+          'use strict';
+          for (var l = __s.looks || [], n = l.length - 1; n >= 0; n--) if (l[n][0] === this) return f(l[n][1], l[n][2]);
+        } });
+      }
+      __ask('valueAtTime', function (i, p) { return function (t) { return __then(i, p, t); }; });
+      __ask('velocityAtTime', function (i, p) { return function (t) { return __rate(i, p, t); }; });
+      __ask('speedAtTime', function (i, p) { return function (t) { return length(__rate(i, p, t)); }; });
+      __ask('velocity', function (i, p) { return __rate(i, p, __s.see(0)); });
+      __ask('speed', function (i, p) { return length(__rate(i, p, __s.see(0))); });
+      __ask('numKeys', function (i, p) { return __count(i, p); });
+      __ask('key', function (i, p) { return function (n) { return __keyframe(n, i, p); }; });
+      __ask('nearestKey', function (i, p) { return function (t) { return __nearest(t, i, p); }; });
+      // Words that are worked out when they are used. An expression can still take one of them for something of its own.
+      function __word(name, f) {
+        Object.defineProperty(globalThis, name, { get: function () { return __s.own && name in __s.own ? __s.own[name] : f(); }, set: function (v) { (__s.own = __s.own || {})[name] = v; } });
+      }
+      for (let p of ['position', 'anchorPoint', 'scale', 'rotation', 'opacity']) __word(p, function () { return __look(-1, p); });
+      __word('velocity', function () { return __speed(__s.see(0)); });
+      __word('speed', function () { return length(__speed(__s.see(0))); });
       function __layer(i) { var l = new Proxy({}, { get: function (_, p) { return typeof p !== 'string' ? undefined : p === 'transform' ? l : __look(i, p); } }); return l; }
       var __math = Object.freeze(Object.create(Math, { random: { value: function () { return __random(); } } }));
       var __comp = Object.freeze({ get width() { return __about('width'); }, get height() { return __about('height'); }, get duration() { return __about('duration'); }, get frameRate() { return __about('fps'); },
         get frameDuration() { return 1 / __about('fps'); }, get numLayers() { return __about('layers'); }, get time() { return __about('begin') + __s.time; }, layer: function (n) { return __layer(__find(n)); } });
       var __self = __layer(-1);
-      var __property = Object.freeze({ get value() { return __s.value; }, get numKeys() { return __s.keys; }, valueAtTime: valueAtTime, velocityAtTime: velocityAtTime, key: key });
+      var __property = Object.freeze({ get value() { return __s.value; }, get numKeys() { return __s.keys; }, get velocity() { return velocityAtTime(__s.see(0)); }, get speed() { return speedAtTime(__s.see(0)); },
+        valueAtTime: valueAtTime, velocityAtTime: velocityAtTime, speedAtTime: speedAtTime, key: key, nearestKey: nearestKey });
 
       function __run(__code, time, value, numKeys, index, inPoint, outPoint, Math, thisComp, thisLayer, transform, thisProperty, add, sub, mul, div, length, clamp, mix, linear, ease, easeIn, easeOut,
-                     degreesToRadians, radiansToDegrees, timeToFrames, framesToTime, noise, seedRandom, random, wiggle, valueAtTime, velocityAtTime, key, loopOut, loopIn, audio, sinceBeat, beat, beats) {
+                     degreesToRadians, radiansToDegrees, timeToFrames, framesToTime, noise, seedRandom, random, wiggle, valueAtTime, velocityAtTime, speedAtTime, key, nearestKey, loopOut, loopIn, posterizeTime, pathAngle, audio, sinceBeat, beat, beats) {
         __s.see = function (__i) { return __i ? value : time; };
+        __s.go = function (__t) { time = __t; value = __s.value = __at(__t); };
         return eval(__code);
       }
       return function (code, assigns, time, value, numKeys, index, inPoint, outPoint, first, last, seed, fps) {
@@ -550,7 +644,7 @@ public final class Expressions: @unchecked Sendable {
         // (An error that leaves the script makes JavaScriptCore look up the names of all functions on the way: that takes longer than drawing a frame.)
         try {
           return __run(code, time, value, numKeys, index, inPoint, outPoint, __math, __comp, __self, __self, __property, add, sub, mul, div, length, clamp, mix, linear, ease, easeIn, easeOut,
-                       degreesToRadians, radiansToDegrees, timeToFrames, framesToTime, noise, seedRandom, random, wiggle, valueAtTime, velocityAtTime, key, loopOut, loopIn, audio, sinceBeat, beat, beats);
+                       degreesToRadians, radiansToDegrees, timeToFrames, framesToTime, noise, seedRandom, random, wiggle, valueAtTime, velocityAtTime, speedAtTime, key, nearestKey, loopOut, loopIn, posterizeTime, pathAngle, audio, sinceBeat, beat, beats);
         } catch (e) { __wrong(String(e)); }
       };
     })

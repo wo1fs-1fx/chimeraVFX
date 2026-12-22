@@ -29,6 +29,13 @@ import VFXEffects
         }
     }
 
+    /// What is found by the name of a preset comes with it. Words that only say what the effect is don't choose one.
+    @Test func presetsAreFoundByTheirNames() {
+        for (words, id, preset) in [("chipmunk", "pitch", "Chipmunk"), ("bass boost", "equalizer", "Bass Boost"), ("church", "reverb", nil), ("cathedral reverb", "reverb", "Cathedral"), ("reverb", "reverb", nil), ("glow", "glow", nil)] as [(String, String, String?)] {
+            #expect(EffectRegistry.shared[id]?.preset(for: SearchWords(words))?.name == preset, "\(words)")
+        }
+    }
+
     @Test func wordsAreUnderstoodHoweverTheyAreWritten() {
         func score(_ q: String, _ t: SearchText) -> Int { t.fit(SearchWords(q)).score }
         let film = SearchText("Old Film", tags: ["black & white", "8-bit"], about: "During the first years of cinema", groups: ["Film & Tape"])

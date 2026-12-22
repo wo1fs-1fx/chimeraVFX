@@ -45,6 +45,8 @@ public final class MCPServer: @unchecked Sendable {
     let work = DispatchQueue(label: "chimeravfx.mcp", qos: .userInitiated)
     private let lock = NSLock()
     private var client = ""
+    /// Calls that aren't answered yet, by their ids, and those of them nobody wants to hear about any more.
+    private var waiting: Set<String> = []
     private var stopped: Set<String> = []
     /// Only touched on `work`.
     private var echo = Echo()
@@ -92,7 +94,8 @@ public final class MCPServer: @unchecked Sendable {
         let params = o["params"] ?? .null
         // Without an id nobody waits for an answer.
         guard let id = o["id"], id != .null else {
-            if method == "notifications/cancelled", let r = params["requestId"] { lock.lock(); stopped.insert(r.string()); lock.unlock() }
+            // (One that was answered in the meantime has nothing to stop, and its id may come again.)
+            if method == "notifications/cancelled", let r = params["requestId"]?.string() { lock.withLock { if waiting.contains(r) { stopped.insert(r) } } }
             return done(nil)
         }
         func ok(_ r: JSON) { done(["jsonrpc": "2.0", "id": id, "result": r]) }
@@ -108,14 +111,12 @@ public final class MCPServer: @unchecked Sendable {
             guard let tool = params["name"]?.text else { return done(fail(id, -32602, "“name” says which tool.")) }
             let args = Call.unpacked(params["arguments"] ?? [:])
             guard args.object != nil || args == .null else { return done(fail(id, -32602, "“arguments” is an object.")) }
-            let token = params["_meta"]?["progressToken"]
+            let token = params["_meta"]?["progressToken"], key = id.string()
+            lock.withLock { _ = waiting.insert(key) }
             work.async { [self] in
-                let key = id.string()
-                guard !isStopped(key) else { return done(nil) }
-                let r = call(tool, args.object ?? [:], token)
-                // A client that gave up doesn't want to hear about it anymore.
-                if isStopped(key) { lock.lock(); stopped.remove(key); lock.unlock(); return done(nil) }
-                ok(r)
+                let r: JSON? = lock.withLock { stopped.contains(key) } ? .none : .some(call(tool, args.object ?? [:], token))
+                let gone = lock.withLock { waiting.remove(key); return stopped.remove(key) != nil }
+                if let r, !gone { ok(r) } else { done(nil as JSON?) }
             }
         case "resources/list": ok(["resources": []])
         case "resources/templates/list": ok(["resourceTemplates": []])
@@ -125,8 +126,6 @@ public final class MCPServer: @unchecked Sendable {
         default: done(fail(id, -32601, "There is no method “\(method)” here."))
         }
     }
-
-    private func isStopped(_ id: String) -> Bool { lock.lock(); defer { lock.unlock() }; return stopped.contains(id) }
 
     // MARK: Tools
 

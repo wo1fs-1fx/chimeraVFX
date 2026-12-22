@@ -1,0 +1,257 @@
+import Foundation
+import VFXCore
+
+/// Settings of effects by the names they have in other tools ("block_size", "similarity", "start_color"), with numbers as those tools count them.
+/// What was read in another way than it was written is told, so the right name can be used the next time.
+enum Settings {
+    struct Found { let spec: ParamSpec; let value: JSON; var said: String? = nil }
+
+    // MARK: Names
+
+    /// "How much of it": the one setting an effect is about.
+    private static let much: Set<String> = ["amount", "strength", "intensity", "level", "power", "force", "effect", "value", "amt", "percent", "percentage", "magnitude", "factor"]
+
+    /// What people call settings, on the right, and what they are here, the likeliest first.
+    private static let alike = Dictionary("""
+        opacity mix blend: opacity, mix, alpha, blend, wet, wetness, dry wet, blend amount
+        radius size blur soft softness length width reach: radius, sigma, spread, diameter
+        blur soft softness smooth radius length: blur, blurriness, blurring
+        size radius cell spacing pitch pixel width height length scale thickness weight: size, scale, block, cell
+        zoom size scale: zoom, magnification
+        width thickness weight line size border outline radius length: width, thickness, weight, stroke, border
+        length size distance width: length
+        distance shift move size length amount: distance, offset, shift, displacement
+        height depth size: height, amplitude, depth
+        length size: wavelength, wave width
+        often rate frequency speed: frequency, probability, chance
+        speed rate pace: speed, rate, velocity, tempo, fps, framerate
+        softness soft feather smooth soften blur: softness, soft, feather, smoothness, smooth, smoothing
+        tolerance threshold range: tolerance, threshold, similarity, sensitivity, range, fuzziness
+        count copies segments amount density steps lines sides arms: count, number, quantity, density, copies, segments, sides, num, repeat, particles
+        steps levels inks tones bits: steps, levels, bits
+        angle turn rotation hue tilt: angle, rotation, rotate, degrees, turn
+        hue angle: hue, hue shift, hue rotate, hue rotation
+        exposure brightness bright light gain: brightness, lightness, luminance, gain, exposure, light
+        temperature warmth warm: temperature, warmth, warm, temp
+        saturation vibrance vivid color: saturation, vibrance, colorfulness, vividness, saturate
+        middle: gamma, midtones
+        length time delay decay every hold: duration, time, decay, delay, interval, seconds, persistence
+        curve bend: curve, curvature, bend
+        darkness amount: darkness, darken
+        noise grain: noise, grain
+        low: bass, lows
+        mid: mids, middle
+        high: treble, highs
+        gain: volume
+        frequency: cutoff, cutoff frequency
+        semitones: pitch, transpose, shift
+        size: room, room size
+        flip reverse invert swap: flip, reverse, reversed, invert, inverted, swap
+        caption title text label header: text, caption, title, label, words, content, message
+        from picture: image, source, reference
+        seconds: from, start, count from, start from
+        """.split(separator: "\n").flatMap { line -> [(String, [String])] in
+            let p = line.split(separator: ":"), ids = p[0].split(separator: " ").map(String.init)
+            return p.count < 2 ? [] : p[1].split(separator: ",").map { (Easing.key(String($0)), ids) }
+        }) { $0 + $1 }
+
+    /// Effects whose first setting isn't the one they are about.
+    private static let mains = ["pitch": "semitones", "lowCut": "frequency", "noiseGate": "threshold", "greenScreen": "tolerance", "colorKey": "tolerance", "posterize": "steps", "spinBlur": "turn"]
+
+    /// The setting that “amount” or “strength” is for: the one the effect was named by ("contrast"), the one called like that, or the first one, which
+    /// is what the effect is about. Where that is only a size or a color, it is how much of the effect shows.
+    static func main(_ d: EffectDef, about: String? = nil) -> ParamSpec? {
+        if let s = about.flatMap(d.param), s.kind == .number || s.kind == .angle { return s }
+        if let s = d.params.first(where: { much.contains(Easing.key($0.id)) || $0.id == "opacity" }) ?? mains[d.id].flatMap(d.param) { return s }
+        if let s = d.params.first, !s.integer, d.category != .color {
+            let drawn = [.print, .paint].contains(d.category)
+            if s.kind == .number, s.unit == .percent || [.px, .seconds, .times].contains(s.unit) && !drawn { return s }
+            if s.kind == .angle, d.kind == .filter { return s }
+        }
+        return d.param("mix")
+    }
+
+    /// The setting a name stands for. With a value it is one that can have it; `taken` are those that were given by their own names.
+    static func named(_ name: String, _ value: JSON?, _ d: EffectDef, about: String? = nil, taken: Set<String> = []) -> ParamSpec? {
+        let all = d.allParams, own = Finder.pick(name, all), words = parts(name)
+        if let own, value.map({ fits(own, $0) }) ?? true { return own }
+        if value.map(isColor) ?? words.contains(where: { ["color", "colour"].contains($0) }) { return color(words, d, taken) ?? own }
+        func first(_ ids: [String]) -> ParamSpec? {
+            ids.lazy.compactMap { id in all.first { s in Easing.key(s.id) == id && !taken.contains(s.id) && (value.map { fits(s, $0) } ?? [.number, .angle, .point].contains(s.kind)) } }.first
+        }
+        func find(_ w: String) -> ParamSpec? {
+            if let s = first([w]) { return s }
+            // For a green screen it is how softly the color goes.
+            if w == "blend", d.category == .key, let s = first(["softness"]) { return s }
+            if much.contains(w), let s = main(d, about: about), !taken.contains(s.id), value.map({ fits(s, $0) }) ?? true { return s }
+            return alike[w].flatMap(first)
+        }
+        // "block_size", "shadow_blur": the last word says what it is, those before it of what.
+        return find(Easing.key(name)) ?? words.reversed().lazy.compactMap(find).first ?? own
+    }
+
+    /// The words of a name, with a number at its end on its own: "color2".
+    private static func parts(_ name: String) -> [String] {
+        Op.words(name).flatMap { w -> [String] in
+            let head = w.prefix { !$0.isNumber }
+            return head.isEmpty || head.count == w.count ? [w] : [String(head), String(w.dropFirst(head.count))]
+        }
+    }
+
+    static func isColor(_ v: JSON) -> Bool { Read.number(v) == nil && Read.color(v) != nil }
+
+    private static func fits(_ s: ParamSpec, _ v: JSON) -> Bool {
+        switch s.kind {
+        case .number, .angle: if case .bool = v { return false }; return Read.number(v) != nil
+        case .color: return isColor(v)
+        case .toggle: return v.bool != nil
+        case .choice: return s.coerce(.text(v.text ?? "")) != nil || v.double.flatMap { s.coerce(.number($0)) } != nil
+        case .point: return v.text != nil || v.array != nil || v.object != nil
+        default: return true
+        }
+    }
+
+    // MARK: Colors
+
+    private static let places: [String: Int] = [
+        "1": 0, "first": 0, "start": 0, "from": 0, "begin": 0, "primary": 0, "main": 0, "top": 0, "left": 0, "inner": 0, "one": 0, "a": 0,
+        "2": 1, "second": 1, "end": 1, "to": 1, "stop": 1, "secondary": 1, "bottom": 1, "right": 1, "outer": 1, "accent": 1, "two": 1, "b": 1, "3": 2, "third": 2, "three": 2, "4": 3, "fourth": 3, "four": 3, "5": 4, "fifth": 4,
+    ]
+    /// What a color is for: words, and the names it can have here.
+    private static let uses: [(words: Set<String>, ids: [String])] = [
+        (["shadow", "shadows", "dark", "darks", "low", "blacks"], ["shadows", "dark", "low", "ink"]), (["highlight", "highlights", "light", "lights", "bright", "high", "whites"], ["highlights", "light", "bright", "high", "paper"]),
+        (["text", "foreground", "fg", "letters", "font"], ["ink", "color"]), (["line", "lines", "stroke", "outline", "border", "edge"], ["line", "lines", "ink", "color", "edge"]), (["glow"], ["glow", "tint", "color"]),
+    ]
+    private static let grounds: Set<String> = ["background", "bg", "back", "behind", "backdrop", "paper", "ground", "floor"]
+
+    /// Which of its colors is meant: "start_color", "background", "shadow_color", or just "color".
+    private static func color(_ words: [String], _ d: EffectDef, _ taken: Set<String>) -> ParamSpec? {
+        let all = d.params.filter { $0.kind == .color }, words = words.filter { !["color", "colour", "colored"].contains($0) }
+        for w in words { if let s = all.first(where: { Easing.key($0.id) == w || Easing.key($0.id) == w + "color" }) { return s } }
+        if words.contains(where: grounds.contains) { return all.first { grounds.contains($0.id) } }
+        if let u = uses.first(where: { !$0.words.isDisjoint(with: words) }), let s = u.ids.lazy.compactMap({ id in all.first { $0.id == id } }).first { return s }
+        if let i = words.compactMap({ places[$0] }).first { return all.indices.contains(i) ? all[i] : nil }
+        let free = all.filter { !taken.contains($0.id) }
+        return free.first { !grounds.contains($0.id) } ?? free.first
+    }
+
+    /// The setting for how many of its colors are used.
+    private static func many(_ d: EffectDef) -> ParamSpec? { d.params.first { $0.id == "count" && Easing.key($0.name).contains("color") } }
+
+    /// Two colors are a blend of two, though a third one would come after them without being asked.
+    static func counted(_ set: [String], _ d: EffectDef) -> (spec: ParamSpec, value: Value)? {
+        let colors = d.params.filter { $0.kind == .color }.map(\.id)
+        guard let s = many(d), !set.contains(s.id), let last = colors.lastIndex(where: set.contains), last > 0, let v = s.coerce(.text(String(last + 1))) else { return nil }
+        return (s, v)
+    }
+
+    // MARK: Values
+
+    /// What was asked for, in the effect's own terms: its real names first, then what other tools call them. Names that mean nothing here are told.
+    static func read(_ given: [String: JSON], _ d: EffectDef, about: String? = nil, note: (String) -> Void) -> [Found] {
+        var given = given.mapValues(Call.unpacked), out: [Found] = []
+        spread(&given, d, note: note)
+        let own = Set(given.keys.filter { Finder.pick($0, d.allParams) != nil })
+        // ("size" next to "radius" must not overwrite it.)
+        var taken = Set(own.compactMap { Finder.pick($0, d.allParams)?.id })
+        for n in own.sorted() + given.keys.filter({ !own.contains($0) }).sorted() {
+            guard let v = given[n], let f = Finder.setting(n, v, d, about: about, taken: own.contains(n) ? [] : taken, note: note) else { note(unknown(n, d)); continue }
+            taken.insert(f.spec.id)
+            out.append(f)
+        }
+        return out
+    }
+
+    private static func unknown(_ n: String, _ d: EffectDef) -> String {
+        "“\(d.name)” has no setting “\(n)”, so it was ignored.\(Words.meant(n, d.allParams.map(\.id))) It has: \(d.allParams.map(\.id).joined(separator: ", "))."
+    }
+
+    /// Takes apart what is one thing elsewhere: a list of colors, and how far to the side and down a shadow falls.
+    private static func spread(_ given: inout [String: JSON], _ d: EffectDef, note: (String) -> Void) {
+        let colors = d.params.filter { $0.kind == .color }
+        if !colors.isEmpty, let k = given.keys.first(where: { ["colors", "colours", "palette", "gradient", "stops", "colorstops", "gradientcolors"].contains(Easing.key($0)) }), let list = colorList(given[k]) {
+            given[k] = nil
+            for (s, c) in zip(colors, list) where given[s.id] == nil { given[s.id] = c }
+            if list.count > colors.count { note("“\(d.name)” has \(Read.count(colors.count, "color")): \(colors.map(\.id).joined(separator: ", ")). The others were left out.") }
+        }
+        func number(_ names: Set<String>) -> (key: String, value: Double)? { given.lazy.compactMap { k, v in names.contains(Easing.key(k)) ? Read.number(v).map { (k, $0.value) } : nil }.first }
+        if let spot = Finder.place(d) {
+            // "x" and "y" are the place it has.
+            if given[spot.id] == nil, let x = given.keys.first(where: { Easing.key($0) == "x" }), let y = given.keys.first(where: { Easing.key($0) == "y" }), let a = given.removeValue(forKey: x), let b = given.removeValue(forKey: y) { given[spot.id] = .array([a, b]) }
+        } else if let far = d.param("distance"), far.unit == .px, let turn = d.param("angle"), d.param("x") == nil {
+            for k in given.keys where ["offset", "displacement", "position"].contains(Easing.key(k)) { if let n = given[k].flatMap(Read.numbers), n.count == 2 { given[k] = nil; given["x"] = .number(n[0].value); given["y"] = .number(n[1].value) } }
+            let x = number(["x", "dx", "offsetx", "xoffset", "shadowx", "shadowoffsetx", "shadowxoffset"]), y = number(["y", "dy", "offsety", "yoffset", "shadowy", "shadowoffsety", "shadowyoffset"])
+            guard x != nil || y != nil else { return }
+            for k in [x?.key, y?.key].compactMap({ $0 }) { given[k] = nil }
+            let v = Vec2(x?.value ?? 0, y?.value ?? 0), long = (v.x * v.x + v.y * v.y).squareRoot()
+            if given[far.id] == nil { given[far.id] = .number(long.tidy) }
+            if long > 0, given[turn.id] == nil, let a = Way.degrees(atan2(v.y, v.x) * 180 / .pi, turn) { given[turn.id] = .number(a) }
+        }
+    }
+
+    /// ["blue", "#FF8800"], "blue, orange" or [{"color": "blue", "position": 0}].
+    private static func colorList(_ j: JSON?) -> [JSON]? {
+        var list: [JSON] = []
+        if let a = j?.array { list = a.map { $0.object?["color"] ?? $0 } }
+        else if let s = j?.text { list = s.split(whereSeparator: { ",;>→".contains($0) }).map { JSON.string($0.trimmingCharacters(in: .whitespaces)) } }
+        return list.count > 1 && list.allSatisfy(isColor) ? list : nil
+    }
+
+    private static let bright: Set<String> = ["brightness", "lightness", "luminance", "gain", "light"]
+
+    /// Numbers as other tools count them: half an effect, 1.2 times the contrast, brightness from -100 to 100.
+    static func value(_ v: JSON, _ s: ParamSpec, as name: String, note: (String) -> Void) -> JSON {
+        guard let n = Read.number(v), s.kind == .number || s.kind == .angle, n.value != 0 else { return v }
+        if case .bool = v { return v }
+        let words = Set(parts(name) + [Easing.key(name)]), a = abs(n.value), percent = n.unit == "%"
+        func told(_ x: Double, _ why: String, _ more: String = "") -> JSON {
+            let r = (x * 100).rounded() / 100
+            note("“\(name)” \(why): \(v.text ?? "") was read as \(r.short)\(s.unit.rawValue)\(more).")
+            return .number(r)
+        }
+        if s.id == "exposure" {
+            // Nobody means 20 stops. 1.2 is 1.2 times as bright, and 0.2 a part of what is possible.
+            let stops: Double
+            if percent ? a <= 100 : a > 3 { stops = n.value / 50 } else if percent { stops = log2(max(0.01, n.value / 100)) } else if words.isDisjoint(with: bright) { return v } else { stops = n.value >= 1 ? log2(n.value) : n.value * 2 }
+            return told(s.range.map { stops.clamped($0.lowerBound, $0.upperBound) } ?? stops, "is in stops", ", where 1 is twice as bright")
+        }
+        // Contrast and the like are 0 as long as nothing changes, and 1 in most code.
+        if s.unit == .percent, s.def.number == 0, let r = s.range, r.lowerBound < 0, n.unit == "x" || n.unit.isEmpty && n.value > 1 && n.value <= 3 { return told((n.value - 1) * 100, "counts from 0, where nothing changes") }
+        // 1.5 of something in percent is half as much again, where that much is possible: 1.5% of it can't be seen.
+        if s.unit == .percent, n.unit.isEmpty, n.value > 1, n.value < 3, n.value != n.value.rounded(), let top = s.range?.upperBound, top >= n.value * 100 { return told(n.value * 100, "is in percent") }
+        // A part of a setting in pixels or degrees is a part of what is usual there.
+        let some = !words.isDisjoint(with: much), share = percent ? n.value / 100 : n.unit.isEmpty && a <= 1 && some ? n.value : nil
+        guard let share, [.px, .degrees, .times, .seconds].contains(s.unit), some || !["size", "width", "reach", "x", "y"].contains(s.id), let top = (s.slider ?? s.range)?.upperBound, top < 10_000 else { return v }
+        return told(share * top, "goes to about \(top.short) \(s.unit.rawValue) here")
+    }
+
+    // MARK: What a setting counts on
+
+    /// The color of an outline that isn't there shows nothing: what a setting needs to be seen is turned on with it, unless something else was said.
+    /// Gives the settings that were changed for that.
+    static func wake(_ params: inout [String: Prop], for set: [String], _ d: EffectDef, note: (String) -> Void) -> [(spec: ParamSpec, value: Value)] {
+        var out: [(spec: ParamSpec, value: Value)] = []
+        for id in set {
+            var next = d.param(id)?.condition
+            for _ in 0..<4 {
+                guard let c = next, let s = d.param(c.param) else { break }
+                next = s.condition
+                let now = params[s.id]
+                if now?.isAnimated ?? false || c.holds(now?.value ?? s.def) { continue }
+                guard !set.contains(s.id), let v = least(s, c) else { note("“\(id)” only shows with \(c.words), so nothing can be seen of it yet."); break }
+                params[s.id] = Prop(v)
+                out.append((s, v))
+            }
+        }
+        return out
+    }
+
+    /// What makes a condition true: the first choice, or enough of a number to be seen.
+    private static func least(_ s: ParamSpec, _ c: ParamSpec.Condition) -> Value? {
+        guard let over = c.over else { return c.values.first.flatMap { s.coerce(.text($0)) } }
+        if s.integer { return s.coerce(.number(over.rounded(.down) + 1)) }
+        guard let top = (s.slider ?? s.range)?.upperBound, top > over else { return nil }
+        let some = over + (top - over) * 0.3
+        return s.coerce(.number(top > 10 ? some.rounded() : (some * 10).rounded() / 10))
+    }
+}

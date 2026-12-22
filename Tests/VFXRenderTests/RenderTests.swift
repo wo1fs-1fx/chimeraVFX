@@ -197,6 +197,24 @@ struct Shot {
         for x in stride(from: 20, to: 180, by: 20) { #expect(abs(full.at(x, 50)[0] - half.at(x / 2, 25)[0]) < 10, "\(x)") }
     }
 
+    /// The room beside an upright clip is filled up to the frame's edges, also when the clip is small, or was moved and turned.
+    @Test func barsAreFilled() throws {
+        var k = Clip(id: "k", kind: .comp, duration: 4)
+        k.comp = "tall"
+        func corners(_ props: [String: Prop]) throws -> [Int] {
+            k.props = props
+            var p = project([k]), tall = Comp(id: "tall", name: "Tall", width: 90, height: 160, fps: 30)
+            tall.clips = [solid("a", "#FF8000")]
+            p.comps.append(tall)
+            let s = try shot(p)
+            #expect(s.near(100 + Int(k.prop("position").value.point.x), 50, [255, 128, 0, 255]))
+            return [(1, 1), (198, 1), (1, 98), (198, 98)].map { s.at($0.0, $0.1)[0] }
+        }
+        #expect(try corners([:]) == [0, 0, 0, 0])
+        k.effects = [Effect(id: "e", type: "fillBars", params: ["light": 50])]
+        for props: [String: Prop] in [[:], ["scale": 50], ["scale": 60, "position": Prop(.point(Vec2(-60, 0))), "rotation": 20]] { #expect(try corners(props).allSatisfy { abs($0 - 128) < 6 }, "\(props.keys)") }
+    }
+
     @Test func missingThingsAreReported() throws {
         var v = Clip(id: "v", kind: .video, duration: 2)
         v.media = "gone"

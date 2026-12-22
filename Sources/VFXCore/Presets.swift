@@ -50,11 +50,13 @@ public struct MotionPreset: Sendable, Identifiable {
     public let duration: Double
     /// Whether another duration makes it any different: a push in takes as long as its clip, whatever it is told.
     public let timed: Bool
+    /// What it stands still without.
+    public let needs: Set<EffectNeed>
     public let apply: @Sendable (inout Clip, Context) -> Void
 
     public init(_ id: String, _ name: String, _ group: Group, about: String, tags: [String] = [], kinds: Set<ClipKind> = [.video, .image, .text, .shape, .solid, .comp], duration: Double = 0.6, timed: Bool = true,
-                apply: @escaping @Sendable (inout Clip, Context) -> Void) {
-        self.id = id; self.name = name; self.group = group; self.about = about; self.tags = tags; self.kinds = kinds; self.duration = duration; self.timed = timed; self.apply = apply
+                needs: Set<EffectNeed> = [], apply: @escaping @Sendable (inout Clip, Context) -> Void) {
+        self.id = id; self.name = name; self.group = group; self.about = about; self.tags = tags; self.kinds = kinds; self.duration = duration; self.timed = timed; self.needs = needs; self.apply = apply
     }
 }
 

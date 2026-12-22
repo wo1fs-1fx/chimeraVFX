@@ -455,19 +455,23 @@ extension CurveGraph {
         let list: [(i: Int, dims: [Int])]
         /// From values to the graph's.
         let fit: GraphScale
+        /// How much lower and higher all of them can go together: the first one at its limit stops them, so they keep their shape.
+        let room: ClosedRange<Double>
+
+        init(ref: PropRef, prop: Prop, spec: ParamSpec?, path: Bool, start: Double, list: [(i: Int, dims: [Int])], fit: GraphScale) {
+            (self.ref, self.prop, self.spec, self.path, self.start, self.list, self.fit) = (ref, prop, spec, path, start, list, fit)
+            var a = -Double.infinity, b = Double.infinity
+            if let r = spec?.range {
+                for x in list {
+                    let v = prop.keys[x.i].v.components ?? []
+                    for d in x.dims where v.indices.contains(d) { a = max(a, r.lowerBound - v[d]); b = min(b, r.upperBound - v[d]) }
+                }
+            }
+            room = min(a, 0)...max(b, 0)
+        }
 
         func up(_ i: Int, _ d: Int) -> Double { let c = prop.keys[i].v.components ?? [0]; return fit.up(c[min(d, c.count - 1)]) }
-
-        /// How much higher (or lower) all of them can go together: the first one at its limit stops them, so they keep their shape.
-        func reach(_ dv: Double) -> Double {
-            guard let r = spec?.range else { return dv }
-            var a = -Double.infinity, b = Double.infinity
-            for x in list {
-                let v = prop.keys[x.i].v.components ?? []
-                for d in x.dims where v.indices.contains(d) { a = max(a, r.lowerBound - v[d]); b = min(b, r.upperBound - v[d]) }
-            }
-            return dv.clamped(min(a, 0), max(b, 0))
-        }
+        func reach(_ dv: Double) -> Double { dv.clamped(room.lowerBound, room.upperBound) }
     }
 
     private func held() -> [Held] {

@@ -148,6 +148,10 @@ enum Library {
         if d.allParams.isEmpty { out.append("  no settings") }
         if d.kind == .transition { out.append("usually \(Show.seconds(d.length)) on the curve \(d.curve)") }
         if !d.presets.isEmpty { out.append("presets: \(d.presets.map(\.name).joined(separator: ", "))") }
+        let needs = d.needs(d.values()), sound = needs.contains(.sound), beats = needs.contains(.beats)
+        if sound || beats { out.append("needs: \(beats ? "beats on the timeline (analyze_media with “find”: “beats” and “markers”: true)" : "")\(beats && sound ? " or " : "")\(sound ? "something that can be heard" : "")") }
+        if needs.contains(.subject) { out.append("needs: a person or a thing that stands out in the picture") }
+        if Effects.idle.contains(d.id) { out.append("It changes nothing until something is set.") }
         out.append("example: \(example(d))")
         return out.joined(separator: "\n")
     }

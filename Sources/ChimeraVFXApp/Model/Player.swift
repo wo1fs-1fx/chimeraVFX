@@ -172,7 +172,13 @@ final class Player {
     /// When it was stopped. The key that does it goes on to the next keyframe as well: not for somebody who only presses it twice.
     @ObservationIgnored private(set) var stopped = Date.distantPast
 
-    func toggle() { if playing { pause() } else { play() } }
+    /// Play or pause what the viewer shows: that can be a file of the library, and while the timeline is empty it is the selected one.
+    func toggle() {
+        let l = model?.library
+        if playing { pause() } else if l?.plays ?? false { l?.play(nil) } else if comp.clips.isEmpty, let f = l?.pickedFiles.last { l?.play(f) } else { play() }
+    }
+    /// Something plays, on the timeline or from the library.
+    var busy: Bool { playing || model?.library?.plays ?? false }
 
     /// What is played: the marked range when looping, else everything.
     private var range: ClosedRange<Double> {

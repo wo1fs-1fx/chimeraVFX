@@ -34,6 +34,13 @@ public struct Placement3D: Sendable {
         return h.z > 1e-9 ? Vec2(h.x / h.z, h.y / h.z) : nil
     }
 
+    /// The frame as the picture sees it: its middle and its size in picture coordinates. nil when a part of it is behind the camera.
+    func view(of frame: Vec2) -> (middle: Vec2, size: Vec2)? {
+        let w = frame.x / 2, h = frame.y / 2, c = [Vec2(-w, -h), Vec2(w, -h), Vec2(w, h), Vec2(-w, h)].compactMap(unproject), x = c.map(\.x), y = c.map(\.y)
+        guard c.count == 4, let a = x.min(), let b = x.max(), let t = y.min(), let u = y.max() else { return nil }
+        return (Vec2((a + b) / 2, (t + u) / 2), Vec2(b - a, u - t))
+    }
+
     /// True when the picture covers the whole frame.
     public func covers(_ frame: Vec2) -> Bool {
         let w = frame.x / 2, h = frame.y / 2
@@ -78,7 +85,7 @@ public enum Geometry {
     /// With all parents. `time` is in the composition.
     public static func world(_ clip: Clip, _ e: Evaluator, time: Double) -> simd_double4x4 {
         var m = local(clip, e, at: time - clip.start), seen: Set<ID> = [clip.id], up = clip.parent
-        while let id = up, !seen.contains(id), let c = e.comp.clip(id) {
+        while let id = up, !seen.contains(id), let c = e.clip(id) {
             m = local(c, e, at: time - c.start) * m
             seen.insert(id)
             up = c.parent
@@ -111,7 +118,7 @@ public enum Geometry {
         var k = 1.0, c: Clip? = clip, seen: Set<ID> = []
         while let x = c, !seen.contains(x.id) {
             seen.insert(x.id)
-            defer { c = e.comp.clip(x.parent) }
+            defer { c = e.clip(x.parent) }
             guard x.spec("scale") != nil else { continue }
             let p = x.prop("scale")
             var m = p.keys.isEmpty ? max(abs(p.value.point.x), abs(p.value.point.y)) : p.keys.map { max(abs($0.v.point.x), abs($0.v.point.y)) }.max() ?? 100
@@ -134,7 +141,7 @@ public enum Geometry {
                 moving.append((x, s.id))
                 times += p.keys.map { x.start + $0.t }
             }
-            c = e.comp.clip(x.parent)
+            c = e.clip(x.parent)
         }
         if moving.isEmpty { return clip.start }
         times = times.filter { $0 >= clip.start && $0 <= clip.end }.sorted()
@@ -184,7 +191,7 @@ public enum Geometry {
         while let x = c, !seen.contains(x.id) {
             seen.insert(x.id)
             if ClipProps.transform.contains(where: { $0.id != "opacity" && (x.props[$0.id]?.isAnimated ?? false) }) { return false }
-            c = e.comp.clip(x.parent)
+            c = e.clip(x.parent)
         }
         return true
     }
