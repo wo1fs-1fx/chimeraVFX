@@ -26,6 +26,17 @@ import VFXRender
         #expect(try b.comp.clips.count == 7)
     }
 
+    /// Whoever took back more than one step reads how to get them again.
+    @Test func undoNamesTheWayForward() throws {
+        let b = try Bench.trip()
+        for t in ["One", "Two", "Three"] { b.ok(["op": "add_text", "text": .string(t)]) }
+        #expect(!b.ok(["op": "undo"]).message.contains("redo"))
+        let all = b.ok(["op": "undo", "steps": 9]).message
+        #expect(all.contains("There was no more.") && all.contains(#"To bring all of that back: redo {"project": "trip", "steps": 2}"#), "\(all)")
+        b.ok(["op": "redo", "steps": 2])
+        #expect(try b.comp.clips.count == 2)
+    }
+
     /// The numbers of ids that were taken back stay taken. That isn't a change by someone else, which would keep the batch from being saved.
     @Test func aBatchAfterAnUndoIsSavedWithNewIDs() throws {
         let b = try Bench.colors(), steps: JSON = [["op": "add_text", "text": "Rome"], ["op": "set", "clip": "$1.clip", "set": ["opacity": 50]]]

@@ -165,7 +165,8 @@ enum Settings {
     }
 
     private static func unknown(_ n: String, _ d: EffectDef) -> String {
-        "“\(d.name)” has no setting “\(n)”, so it was ignored.\(Words.meant(n, d.allParams.map(\.id))) It has: \(d.allParams.map(\.id).joined(separator: ", "))."
+        d.allParams.isEmpty ? "“\(d.name)” has no settings, so “\(n)” was ignored."
+            : "“\(d.name)” has no setting “\(n)”, so it was ignored.\(Words.meant(n, d.allParams.map(\.id))) It has: \(d.allParams.map(\.id).joined(separator: ", "))."
     }
 
     /// Takes apart what is one thing elsewhere: a list of colors, and how far to the side and down a shadow falls.

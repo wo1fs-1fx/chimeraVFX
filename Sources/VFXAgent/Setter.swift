@@ -424,7 +424,17 @@ struct Setter {
 
     func speed(_ k: Clip, _ s: Double, in p: inout Project) throws -> String {
         guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only video, sound and nested compositions have a speed. Change its “duration” instead.") }
-        guard k.props["timeRemap"]?.keys.isEmpty ?? true else { throw CommandError("\(k.label) has a speed ramp. Remove it first with clear_animation (\"property\": \"timeRemap\"), or make a new one with speed_ramp.") }
+        if let c = p.comp(comp), let ramp = k.props["timeRemap"]?.keys, let a = ramp.first?.v.number, let b = ramp.last?.v.number {
+            // One speed takes the place of a ramp and shows the same part of the file.
+            guard b - a > c.frame else { throw CommandError("\(k.label) shows a still or runs backwards by its keyframes for time, so it has no single speed. Remove them first: \(Show.call("clear_animation", ["clip": .string(k.id), "property": "timeRemap"])).") }
+            for i in [k.id] + Edits.twins(k, c).map(\.id) {
+                Edits.change(i, comp, in: &p) { $0.props["timeRemap"] = nil; $0.sourceIn = a; $0.speed = 1; $0.reversed = false }
+                Timeline.setLength(i, c.snapToFrame(b - a), comp: comp, in: &p)
+            }
+            guard let even = p.comp(comp)?.clip(k.id) else { return "" }
+            let said = try speed(even, s, in: &p)
+            return "one speed instead of its ramp, \(said.isEmpty ? "1× (now \(Show.seconds(even.duration)) long)" : said)"
+        }
         if abs(k.speed - s) < 1e-9 { return "" }
         let along = (p.comp(comp).map { Edits.source(k, $0) } ?? []).filter { !own.contains($0) }
         Timeline.setSpeed(Set(along + [k.id]), s, comp: comp, in: &p)
