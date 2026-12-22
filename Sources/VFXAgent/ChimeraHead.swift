@@ -22,9 +22,13 @@ public struct ChimeraHead: Sendable {
 
     public var state: State {
         guard ChimeraHead.exists(folder) else { return .missing }
-        // One that can't be read is as good as old.
+        // One that can't be read is as good as old, and so is one of the same number that isn't the same.
         guard let there = version(folder), let ours = version(source) else { return .older }
-        return there.compare(ours, options: .numeric) == .orderedAscending ? .older : .ready
+        switch there.compare(ours, options: .numeric) {
+        case .orderedAscending: return .older
+        case .orderedSame: return ["plugin.json", "run.py", "README.md"].allSatisfy { FileManager.default.contentsEqual(atPath: source.appendingPathComponent($0).path, andPath: folder.appendingPathComponent($0).path) } ? .ready : .older
+        case .orderedDescending: return .ready
+        }
     }
 
     /// Copies the Head into Chimera, or its new version over an old one. The person's own list of media folders stays.
