@@ -3,7 +3,7 @@ extension Guide {
     static let expressions = """
     # Expressions
 
-    An expression is JavaScript that works a property out at every moment, as in After Effects: set_expression takes a clip, a property and the code. The last value in it is the result. Effect settings can have one, too ("e5.amount"). The answer says what comes out at the start, middle and end, or what is wrong. An empty expression takes it away.
+    An expression is JavaScript that works a property out at every moment, as in After Effects: set_expression takes a clip, a property and the code. The last value in it is the result. Effect settings can have one, too ("e5.amount"). The answer says what comes out at the start, middle and end, or what is wrong. An empty expression takes it away; bake_expression turns it into keyframes that do the same.
 
     ## Not as in After Effects
     - Places are counted from the middle: [0, 0] is the middle of the frame, or of the clip for toComp and anchorPoint. The bottom right corner is [thisComp.width / 2, thisComp.height / 2].

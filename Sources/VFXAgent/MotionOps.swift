@@ -39,6 +39,9 @@ extension Op {
         Op("set_expression", .motion, .changes, "Lets JavaScript work out a property, as in After Effects: wiggle(2, 30), time * 90, loopOut(\"cycle\"), value + pathAngle(), 100 + audio() * 40, thisComp.layer(\"Card\").effect(\"Controls\")(\"Slider\"). All words: guide with topic expressions", [
             .clips, .need("property", .text, "Property or effect setting", aliases: ["prop", "param"]), .need("expression", .text, "The JavaScript; empty removes it", aliases: ["code", "expr", "formula", "script"]), .comp,
         ], aliases: ["expression", "add_expression"], order: ["clip", "property", "expression"], example: ["clip": "c3", "property": "rotation", "expression": "wiggle(1.5, 4)"], run: Motion.expression),
+        Op("bake_expression", .motion, .changes, "Turns expressions into keyframes that do the same, to change them one by one or to make the movement independent of what it read", [
+            .clips, Arg("property", .text, "Only this one; all with an expression without it", aliases: ["prop", "param", "properties"]), .comp,
+        ], aliases: ["bake", "expression_to_keyframes", "convert_expression", "convert_expression_to_keyframes", "turn_into_keyframes"], order: ["clip", "property"], example: ["clip": "c3", "property": "rotation"], run: Motion.bake),
         Op("list_easings", .motion, .none, "The named curves between keyframes, and what they feel like", aliases: ["easings", "list_eases", "eases"]) { _ in Library.easings() },
     ]
 }
@@ -608,6 +611,42 @@ enum Motion {
     }
 
     // MARK: Expressions
+
+    static func bake(_ call: Call) throws -> CommandResult {
+        let names = try call.names("property"), mixer = call.engine.tools.mixer
+        func driven(_ p: Project) throws -> (f: Finder, list: [(clip: Clip, slots: [Slot])]) {
+            let f = try call.finder(p)
+            return (f, try meant(try f.editable(), names, f.comp).map { k, n in (k, try (n.isEmpty ? moving(k) : n.map { try f.slot($0, k) }).filter { $0.prop(k).expression != nil }) })
+        }
+        // Worked out before the project is changed: listening to the sound, which some of them follow, can take a while.
+        let now = try call.project(), (f, list) = try driven(now), e = Evaluator(project: now, comp: f.comp, sound: { mixer.loudness(now, comp: $0, at: $1) })
+        var made: [String: (old: Prop, new: Prop)] = [:]
+        for (k, slots) in list {
+            for s in slots {
+                let key = s.key(k.id)
+                guard let new = e.baked(s.prop(k), s.spec, clip: k, key: key) else { throw CommandError("The expression on \(s.name) of \(k.label) doesn't work: \(e.errors[key] ?? "it has no value"). Correct it with set_expression first.") }
+                made[key] = (s.prop(k), new)
+            }
+        }
+        let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
+            let (f, list) = try driven(p)
+            var done: [(clip: ID, changes: [String])] = [], still: [Clip] = []
+            for (k, slots) in list {
+                var said: [String] = []
+                for s in slots {
+                    guard let m = made[s.key(k.id)], m.old == s.prop(k) else { continue }
+                    Edits.change(k.id, f.comp.id, in: &p) { s.set(m.new, in: &$0) }
+                    said.append(m.new.keys.isEmpty ? "\(s.name) stays at \(s.show(m.new.value)): its expression moved nothing" : "\(s.name) has \(m.new.keys.count) keyframes in place of its expression")
+                }
+                if said.isEmpty { still.append(k) } else { done.append((k.id, said)) }
+            }
+            if done.isEmpty { throw CommandError("\(Finder.some(still)) \(still.count == 1 ? "has" : "have") no expression\(names.isEmpty ? "" : " on \(names.joined(separator: ", "))") to turn into keyframes.") }
+            if !still.isEmpty { call.warn("\(Finder.some(still)) \(still.count == 1 ? "has" : "have") no expression there and stayed as before.") }
+            done = spread(done, f.comp)
+            return ((done, done.map(\.clip), f.comp.id, p), "Turn into Keyframes")
+        }
+        return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(ids))
+    }
 
     static func expression(_ call: Call) throws -> CommandResult {
         guard let name = try call.text("property"), let code = try call.text("expression")?.trimmingCharacters(in: .whitespacesAndNewlines) else { throw CommandError("Say the property and the expression.") }

@@ -357,6 +357,28 @@ import VFXRender
         #expect(try b.clip("c1").props["rotation"]?.expression == nil && b.clip("c1").props["opacity"]?.keys.isEmpty == true)
     }
 
+    /// Expressions become keyframes that do the same at every frame, as one step.
+    @Test func bakesExpressions() throws {
+        let b = try Bench.colors()
+        func value(_ id: String, _ prop: String, _ t: Double) throws -> [Double] { Evaluator(project: try b.project, comp: try b.comp).value(try b.clip(id), prop, at: t).components ?? [] }
+        b.ok(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": "Math.sin(time * 4) * 20"])
+        b.ok(["op": "set_expression", "clip": "c1", "property": "position", "expression": "[time * 100, wiggle(2, 30)[1]]"])
+        b.ok(["op": "set_expression", "clip": "c2", "property": "opacity", "expression": "40 + 10"])
+        let times = stride(from: 0, to: 1.9, by: 1.0 / 30).map { $0 }, before = try times.map { (try value("c1", "rotation", $0), try value("c1", "position", $0)) }
+        let r = b.ok(["op": "bake_expression", "clip": "c1", "property": "rotation"])
+        #expect(try r.message.contains("keyframes in place of its expression") && b.clip("c1").props["rotation"]?.expression == nil && b.clip("c1").props["position"]?.expression != nil, "\(r.message)")
+        let all = b.ok(["op": "bake_expression", "clip": ["c1", "c2", "c3"]])
+        #expect(all.message.contains("Opacity stays at 50") || all.message.contains("opacity stays at 50"), "\(all.message)")
+        #expect(all.warnings.contains { $0.contains("c3") && $0.contains("no expression") }, "\(all.warnings)")
+        #expect(try b.clip("c1").props["position"]?.expression == nil && b.clip("c1").props["position"]?.split == true && b.clip("c2").props["opacity"]?.expression == nil)
+        for (t, was) in zip(times, before) {
+            let turn = try value("c1", "rotation", t), place = try value("c1", "position", t)
+            #expect(abs(turn[0] - was.0[0]) < 0.25 && abs(place[0] - was.1[0]) < 0.3 && abs(place[1] - was.1[1]) < 0.3, "at \(t): \(turn) \(place), not \(was)")
+        }
+        b.no(["op": "bake_expression", "clip": "c1"], "no expression to turn into keyframes")
+        b.no(["op": "bake_expression", "clip": "c1", "property": "scale"], "no expression on scale")
+    }
+
     /// The keyframes between the first and the last get the times at which one even movement passes them.
     @Test func rovesAcrossTime() throws {
         let b = try Bench.colors()

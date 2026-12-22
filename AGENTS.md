@@ -365,6 +365,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 | `apply_motion` | `clip`, `motion`, `duration?`, `amount?`, `at?` | Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_motions) |
 | `list_motions` | `query?` | The ready-made movements |
 | `set_expression` | `clip`, `property`, `expression` | Lets JavaScript work out a property, as in After Effects: wiggle(2, 30), time * 90, loopOut("cycle"), value + pathAngle(), 100 + audio() * 40, thisComp.layer("Card").effect("Controls")("Slider"). All words: guide with topic expressions |
+| `bake_expression` | `clip`, `property?` | Turns expressions into keyframes that do the same, to change them one by one or to make the movement independent of what it read |
 | `list_easings` |  | The named curves between keyframes, and what they feel like |
 
 ### Effects and looks

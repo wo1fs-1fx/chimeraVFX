@@ -17,6 +17,7 @@ import VFXCore
             case "delete_custom_effect": b.ok(try JSON.parse(try #require(Op.find("create_effect")).exampleJSON))
             case "redo": b.ok(["op": "add_markers", "at": 1]); b.ok(["op": "undo"])
             case "undo": b.ok(["op": "add_markers", "at": 1])
+            case "bake_expression": b.ok(["op": "set_expression", "clip": "c3", "property": "rotation", "expression": "wiggle(1, 5)"])
             case "rove": b.ok(["op": "animate", "clip": "c3", "property": "position", "keyframes": [["time": 0, "value": [0, 0]], ["time": 0.5, "value": [300, 0]], ["time": 2, "value": [300, 200]]]])
             default: break
             }
