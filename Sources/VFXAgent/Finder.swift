@@ -119,7 +119,7 @@ final class Finder {
     private func words(_ j: JSON) throws -> [String] {
         switch j {
         case .array(let a): return try a.flatMap { try words($0) }
-        case .object: return j.first("id", "clip", "name").flatMap(\.text).map { [$0] } ?? []
+        case .object: return j.field("id", "clip", "clip_id", "name").flatMap(\.text).map { [$0] } ?? []
         default:
             let s = (j.text ?? "").trimmingCharacters(in: .whitespaces)
             // "c1 c2", "c1, c2 and c3", "c1-c4": ids can't be anything else.
@@ -155,13 +155,20 @@ final class Finder {
             if let c = project.comp(o.comp) { try enter(c) }
             return (o.selection.compactMap { comp.clip($0) }, true)
         case "last", "newest", "latest", "lastclip", "it", "that":
-            guard let c = project.comps.flatMap(\.clips).max(by: { number($0.id) < number($1.id) }) else { return ([], false) }
+            let list = project.comps.flatMap(\.clips), real = list.filter { !Edits.isGap($0) }
+            guard let c = (real.isEmpty ? list : real).max(by: { number($0.id) < number($1.id) }) else { return ([], false) }
             if let home = project.comps.first(where: { $0.clip(c.id) != nil }) { try enter(home) }
             return ([c], false)
-        case "first", "firstclip": return ((Timeline.lane(0, of: comp).first ?? clips.first).map { [$0] } ?? [], false)
+        case "first", "firstclip": return ((Timeline.lane(0, of: comp).first { !Edits.isGap($0) } ?? clips.first).map { [$0] } ?? [], false)
         case "playhead", "current", "atplayhead":
             guard let t = open?.playhead else { break }
             return (clips.filter { $0.contains(t) && $0.kind.isVisual }.max { $0.lane < $1.lane }.map { [$0] } ?? [], false)
+        default: break
+        }
+        // A clip that is really called “Main” or “Music” goes before what the word means otherwise. "texts" are all texts, unless one is called just that.
+        let own = clips.filter { Easing.key($0.name) == k && (!k.hasSuffix("s") || $0.name == word) }
+        if !own.isEmpty { return (own, false) }
+        switch k {
         case "main", "mainlane", "maintrack", "primary", "storyline": return (Timeline.lane(0, of: comp), true)
         case "overlays", "above": return (clips.filter { $0.lane > 0 }, true)
         case "captions", "subtitles", "allcaptions": let m = clips.filter { $0.notes == Structure.note }; if !m.isEmpty { return (m, true) }
@@ -370,6 +377,10 @@ final class Finder {
             let head = parts.dropLast().joined(separator: " ")
             // scale.x, position.y, size.width
             if let i = side(last), let s = own(head, c, value: nil), s.spec.kind == .point { return Slot(owner: s.owner, spec: s.spec, part: i, name: "\(s.spec.id).\(i == 0 ? "x" : "y")") }
+            // e5.position.x, mask.center.y
+            if parts.count > 2, let i = side(last), let whole = Finder.slot(parts.dropLast().joined(separator: "."), c, note: note), whole.spec.kind == .point, whole.part == nil {
+                return Slot(owner: whole.owner, spec: whole.spec, part: i, name: whole.name + (i == 0 ? ".x" : ".y"))
+            }
             if let e = effect(head, c) { return of(e, last, note: note) }
             if let m = c.masks.first(where: { $0.id == head || Easing.key($0.name) == Easing.key(head) }) { return of(m, last) }
             return nil
@@ -451,6 +462,11 @@ final class Finder {
         guard much.contains(k), let s = d.params.first(where: { much.contains(Easing.key($0.id)) }) ?? (d.kind == .filter ? ClipProps.mix : nil) else { return nil }
         note("\(d.name) has no “\(name)”; “\(s.id)” was set.")
         return s
+    }
+
+    /// The place an effect has of its own, like the middle of a lens flare.
+    static func place(_ d: EffectDef) -> ParamSpec? {
+        d.params.contains { ["x", "y"].contains(Easing.key($0.id)) } ? nil : d.params.first { $0.kind == .point && $0.unit == .percent && !$0.isLinked }
     }
 
     private static func of(_ m: Mask, _ name: String) -> Slot? {

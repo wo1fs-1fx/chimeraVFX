@@ -129,10 +129,10 @@ public final class AgentServer: @unchecked Sendable {
             switch path {
             case "/v1/ops": done(.json(200, ["ok": true, "ops": Op.table]))
             case "/v1/projects":
-                do { done(.json(200, ["ok": true, "projects": .array(try engine.host.projects().map { JSON.from($0) })])) } catch { no(500, "\(error)") }
+                do { done(.json(200, ["ok": true, "projects": .array(try engine.host.projects().map { JSON.from($0) })])) } catch { no(500, Show.error(error)) }
             default:
                 let body: JSON
-                do { body = try JSON.parse(r.body) } catch { return no(400, "The body isn't JSON: \(error). A command looks like \(Op.find("add_text")?.exampleJSON ?? "")") }
+                do { body = try JSON.parse(r.body) } catch { return no(400, "The body isn't JSON: \(Show.error(error)). A command looks like \(Op.find("add_text")?.exampleJSON ?? "")") }
                 let who = r.headers["x-chimera-actor"].map { $0.removingPercentEncoding ?? $0 } ?? "agent", accept = r.headers["accept"]?.lowercased() ?? ""
                 if accept.contains("application/x-ndjson") {
                     return done(.news { [self] tell in
@@ -150,7 +150,7 @@ public final class AgentServer: @unchecked Sendable {
     private func run(_ command: JSON, _ who: String, _ news: @escaping CommandEngine.Progress) -> CommandResult {
         let result = engine.run(command, who: who, progress: news)
         if let activity {
-            let op = (try? CommandEngine.understand(command).0.name) ?? "?", who = CommandEngine.author(who)
+            let op = (try? CommandEngine.understand(command).op.name) ?? "?", who = CommandEngine.author(who)
             Task { @MainActor in activity(who, op, result) }
         }
         return result

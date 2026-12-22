@@ -13,7 +13,7 @@ enum TransitionsScreen {
     static let glitchCut = EffectDef(
         "glitchCut", "Glitch Cut", .transition, kind: .transition,
         about: "The picture breaks into jumping slices, stuck lines and split colors, and when it recovers it is the next one, for tech, games and hard music cuts.",
-        tags: ["digital", "error", "rgb split", "slices", "data", "corrupt", "cyber"],
+        tags: ["digital", "error", "rgb split", "slices", "data", "corrupt", "cyber", "gaming", "broken"],
         params: [
             .percent("amount", "Damage", 100, 0...200, "How many slices and blocks jump, and how far"),
             .px("size", "Slice Height", 64, 6...600, "How tall the jumping slices are", slider: 10...200),

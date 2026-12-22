@@ -1,7 +1,7 @@
 import VFXCore
 
 enum TrippyEffects {
-    static let all: [EffectDef] = [kaleidoscope, mandala, fractalMirror, infiniteZoom, tunnel, vertigo, doubleVision, breathing, closedEyes, thirdEye, acidWarp, melt, oilSlick, liquidLight, dreamSmear, videoFeedback, rainbowTrails, neonTrails, colorDelay, hueCycle, opArt, moire, psychedelicPoster, sacredGeometry, spectrumWaves]
+    static let all: [EffectDef] = [kaleidoscope, mandala, fractalMirror, fractalDive, infiniteZoom, tunnel, vertigo, doubleVision, breathing, closedEyes, thirdEye, echoFigures, acidWarp, melt, oilSlick, liquidLight, dreamSmear, videoFeedback, rainbowTrails, neonTrails, colorDelay, hueCycle, opArt, moire, livingPatterns, psychedelicPoster, sacredGeometry, spectrumWaves]
 
     /// Shared by the trippy effects.
     static let kit = """

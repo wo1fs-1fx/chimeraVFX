@@ -195,7 +195,7 @@ extension StylizeEffects {
             .percent("glow", "Glow", 55, 0...100, "Daylight behind the window, brighter in the middle, spilling over the lead"),
             .percent("color", "Color", 60, 0...100, "How deep the colors of the glass are"),
             .percent("texture_", "Old Glass", 50, 0...100, "Streaks, ripples and bubbles in the glass"),
-            .color("metal", "Lead Color", "#1B1C20"),
+            .color("metal", "Lead Color", "#1B1C20", "The metal strips that hold the panes"),
             .seed(),
         ],
         presets: [
@@ -280,7 +280,7 @@ extension StylizeEffects {
             .percent("relief", "Shading", 40, 0...100, "Light on the folds"),
             .percent("blend", "Soft Color", 0, 0...100, "Lets the color change inside each triangle"),
             .percent("lines", "Lines", 0, 0...100, "Draws the edges of the triangles"),
-            .color("ink", "Line Color", "#FFFFFF").when("lines", over: 0),
+            .color("ink", "Line Color", "#FFFFFF", "The lines between the triangles").when("lines", over: 0),
             .angle("light", "Light", -125, "Where the light comes from; -90 is above").when("relief", over: 0),
             .seed(),
         ],

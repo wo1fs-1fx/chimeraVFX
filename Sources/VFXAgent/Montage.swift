@@ -223,7 +223,7 @@ enum Montage {
                 beats = b.beats; bars = b.bars
                 song?.beats = b.beats; song?.bpm = b.found ? b.bpm : nil
                 if !b.found { notes.append("“\(s.name)” has no beat that can be followed, so it cuts evenly.") }
-            } catch { if let known = s.beats, known.count > 3 { beats = known } else { call.warn("The beat of “\(s.name)” could not be found (\(error)), so it cuts evenly.") } }
+            } catch { if let known = s.beats, known.count > 3 { beats = known } else { call.warn("The beat of “\(s.name)” could not be found (\(Show.error(error))), so it cuts evenly.") } }
             energy = try? Energy(s, project: before.id)
             if beats.count < 8 { beats = [] }
         }
@@ -276,7 +276,7 @@ enum Montage {
 
         let cut = try call.text("transition").flatMap { ["none", "no", "cut", "cuts"].contains($0.lowercased()) ? nil : $0 }.map { try Transitions.def($0) }
         let accent = EffectRegistry.shared["flashCut"]
-        let still = Easing.key(try call.text("motion") ?? "") == "none", motions = still ? [] : call["motion"]?.strings ?? []
+        let wanted = try call.names("motion"), still = wanted.first.map(Easing.key) == "none", motions = still ? [] : wanted
         for n in motions { _ = try Motion.preset(n) }
         let grade = try call["look"].flatMap { ["none", ""].contains($0.text?.lowercased() ?? "-") ? Optional<JSON>.none : $0 }.map { try Effects.look(named: $0, call) }
         let sound = try call.flag("keep_sound") ?? false, replace = try call.flag("replace") ?? false

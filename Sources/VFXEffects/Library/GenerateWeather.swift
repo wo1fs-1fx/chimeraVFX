@@ -177,7 +177,7 @@ extension GenerateEffects {
     static let fog = EffectDef(
         "fog", "Fog", .generate, kind: .generator,
         about: "Banks of mist that drift past in several layers, thick near the ground or filling the frame, for mystery, distance and mood.",
-        tags: ["mist", "haze", "smoke", "weather", "horror", "mystery", "clouds", "overlay", "ground fog"],
+        tags: ["mist", "haze", "smoke", "weather", "horror", "mystery", "clouds", "overlay", "ground fog", "halloween", "spooky"],
         params: [
             .percent("amount", "Amount", 75, 0...100, "How thick it is"),
             .percent("height", "Height", 75, 5...100, "How far up it reaches; 100 fills the frame"),
@@ -221,7 +221,7 @@ extension GenerateEffects {
     static let lightning = EffectDef(
         "lightning", "Lightning", .generate, kind: .generator,
         about: "Jagged bolts with branches and a flash that lights up the picture, striking by themselves, on the beat or all the time.",
-        tags: ["thunder", "storm", "bolt", "electric", "electricity", "energy", "power", "flash", "overlay", "tesla"],
+        tags: ["thunder", "storm", "bolt", "electric", "electricity", "energy", "power", "flash", "overlay", "halloween", "thunderstorm", "tesla coil"],
         params: [
             .choice("when", "Strikes", "often", [("often", "Again and Again"), ("beat", "On the Beat"), ("always", "All the Time")]),
             .number("every", "Every", 1.4, 0.2...20, .seconds, "Time between strikes", slider: 0.3...6).when("when", "often"),

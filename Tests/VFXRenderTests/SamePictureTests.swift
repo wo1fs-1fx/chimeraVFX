@@ -1,0 +1,352 @@
+import Foundation
+import Metal
+import Testing
+@testable import VFXCore
+@testable import VFXEffects
+@testable import VFXRender
+
+/// Random projects, the same ones every time: a frame has to look the same however it is reached. `RV_FUZZ=50` tries fifty times as many,
+/// with all effects instead of some.
+@Suite(.serialized) struct SamePictureTests {
+    static let more = ProcessInfo.processInfo.environment["RV_FUZZ"].flatMap { Int($0) } ?? 0
+    /// One of each kind there is: still, moving by themselves, with room around them, looking back in time, with steps, generators.
+    static let some = ["gaussianBlur", "glow", "dropShadow", "trails", "echo", "ghostFrames", "filmGrain", "gradient", "duotone", "tileMosaic", "wave", "outline", "videoFeedback", "rgbSplit", "camcorder", "beatPulse"]
+
+    init() { EffectLibrary.install() }
+
+    // MARK: Chance
+
+    struct Dice {
+        private var s: UInt64
+        init(_ seed: Int) { s = UInt64(truncatingIfNeeded: seed + 1) &* 0x9E37_79B9_7F4A_7C15 | 1; for _ in 0..<8 { _ = next() } }
+        mutating func next() -> UInt64 { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s }
+        mutating func upTo(_ n: Int) -> Int { Int(next() >> 1) % max(1, n) }
+        mutating func pick<T>(_ a: [T]) -> T { a[upTo(a.count)] }
+        mutating func chance(_ p: Double) -> Bool { Double(upTo(10_000)) < p * 10_000 }
+        mutating func number(_ a: Double, _ b: Double) -> Double { ((a + (b - a) * Double(upTo(1001)) / 1000) * 100).rounded() / 100 }
+    }
+
+    /// Videos and images made of blocks, with something that moves in the videos. Counts what is asked for.
+    final class Reel: MediaSource, @unchecked Sendable {
+        private let lock = NSLock()
+        private var made: [Int: MTLTexture] = [:]
+        func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame? {
+            let n = item.kind == .image ? 0 : Int((time * 30 + 1e-3).rounded(.down)), w = item.width, h = item.height
+            var key = Hasher()
+            key.combine(item.path); key.combine(n)
+            let id = key.finalize()
+            lock.lock(); defer { lock.unlock() }
+            var t = made[id]
+            if t == nil {
+                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+                d.usage = .shaderRead
+                d.storageMode = .shared
+                var bytes = [UInt8](repeating: 255, count: w * h * 4)
+                let base = item.path.utf8.reduce(7) { ($0 &* 31 &+ Int($1)) & 0xFFFF }, clear = item.path.hasSuffix(".png")
+                for y in 0..<h { for x in 0..<w {
+                    let i = (y * w + x) * 4, block = (x / 9 + y / 7 * 13 + base) &* 2_654_435, on = abs(x - (n * 3) % w) < 6 && abs(y - h / 2) < 8
+                    for c in 0..<3 { bytes[i + c] = on ? 250 : UInt8((block >> (c * 5)) & 255) }
+                    if clear, (x / 9 + y / 7) % 3 == 0 { for c in 0..<4 { bytes[i + c] = 0 } }
+                } }
+                t = GPU.shared.device.makeTexture(descriptor: d)
+                t?.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: bytes, bytesPerRow: w * 4)
+                if made.count > 400 { made = [:] }
+                made[id] = t
+            }
+            guard let t else { return nil }
+            var f = SourceFrame(planes: .rgba(t), width: w, height: h, identity: id)
+            f.hasAlpha = item.path.hasSuffix(".png")
+            return f
+        }
+    }
+
+    // MARK: Projects
+
+    static let kinds: [ClipKind] = [.solid, .video, .video, .image, .text, .shape, .adjustment, .comp]
+    static let transitions = ["crossfade", "dipToColor", "whipPan", "slide", "zoomThrough", "lightLeakCut"]
+
+    static func effects(_ all: Bool) -> [EffectDef] {
+        let list = EffectRegistry.shared.all.filter { ($0.kind == .filter || $0.kind == .generator) && !$0.custom }
+        return all ? list : list.filter { some.contains($0.id) }
+    }
+
+    static func value(_ s: ParamSpec, _ d: inout Dice) -> Value? {
+        switch s.kind {
+        case .number, .angle:
+            let r = s.slider ?? s.range ?? 0...100
+            var x = d.number(r.lowerBound, r.upperBound)
+            if s.integer { x = x.rounded() }
+            return .number(x)
+        case .point: let r = s.slider ?? 0...100; return .point(Vec2(d.number(r.lowerBound, r.upperBound), d.number(r.lowerBound, r.upperBound)))
+        case .color: return .color(RGBA(d.number(0, 1), d.number(0, 1), d.number(0, 1), d.chance(0.8) ? 1 : d.number(0, 1)))
+        case .toggle: return .bool(d.chance(0.5))
+        case .choice: return .text(d.pick(s.options).id)
+        case .text: return .text(d.pick(["A", "Hey", "Two\nlines"]))
+        case .curve: return .curve([Vec2(0, d.number(0, 0.4)), Vec2(0.5, d.number(0.2, 0.8)), Vec2(1, d.number(0.6, 1))])
+        case .font, .lut, .media, .look, .outline: return nil
+        }
+    }
+
+    static func prop(_ s: ParamSpec, _ d: inout Dice, frames: Int) -> Prop? {
+        guard let v = value(s, &d) else { return nil }
+        var p = Prop(v)
+        if s.animatable, d.chance(0.3) {
+            for t in Set((0..<(1 + d.upTo(3))).map { _ in d.upTo(frames + 1) }).sorted() { if let v = value(s, &d) { p.keys.append(Keyframe(Double(t) / 30, v)) } }
+        }
+        return p
+    }
+
+    static func effect(_ id: ID, _ d: inout Dice, all: Bool, frames: Int) -> Effect {
+        let def = d.pick(effects(all))
+        var e = Effect(id: id, type: def.id)
+        for _ in 0..<d.upTo(4) { let s = d.pick(def.allParams); e.params[s.id] = prop(s, &d, frames: frames) }
+        return e
+    }
+
+    static func clip(_ id: ID, _ d: inout Dice, comps: [ID], all: Bool, frames: Int, kind: ClipKind? = nil) -> Clip {
+        var kind = kind ?? d.pick(kinds)
+        if kind == .comp, comps.isEmpty { kind = .solid }
+        var c = Clip(id: id, kind: kind, lane: d.upTo(5) - 1, start: d.pick([0, 0, 0, 6, 11]) / 30, duration: Double(d.pick([frames, frames, frames / 2, 7])) / 30)
+        switch kind {
+        case .video: c.media = d.pick(["v1", "v2"]); c.sourceIn = d.pick([0, 0.4]); c.speed = d.pick([1, 1, 1, 2, 0.5]); c.fit = d.pick(FitMode.allCases); c.reversed = d.chance(0.1)
+        case .image: c.media = d.pick(["i1", "i2"]); c.fit = d.pick(FitMode.allCases)
+        case .comp: c.comp = d.pick(comps)
+        case .text: c.props["text"] = Prop("Hey"); c.props["size"] = 300
+        default: break
+        }
+        // Small moves, so that something stays in the picture.
+        let near: [String: ClosedRange<Double>] = ["position": -40...40, "anchor": -20...20, "scale": 20...160, "rotationX": -50...50, "rotationY": -50...50, "depth": -100...40, "size": 60...500, "opacity": 0...140]
+        let specs = c.specs.filter { !["volume", "pan", "fadeIn", "fadeOut", "timeRemap", "text"].contains($0.id) }
+        for _ in 0..<d.upTo(5) {
+            let s = d.pick(specs), r = near[s.id]
+            c.props[s.id] = prop(r.map { ParamSpec(id: s.id, name: s.name, kind: s.kind, def: s.def, range: s.range, slider: $0) } ?? s, &d, frames: frames)
+        }
+        if d.chance(0.25) {
+            for i in 0...d.upTo(2) {
+                var m = Mask(id: "\(id)m\(i)", shape: d.pick([.rectangle, .ellipse]), mode: d.pick(Mask.Mode.allCases), inverted: d.chance(0.3))
+                for _ in 0..<d.upTo(4) { let s = d.pick(ClipProps.mask); m.props[s.id] = prop(s, &d, frames: frames) }
+                c.masks.append(m)
+            }
+        }
+        for i in 0..<d.pick(kind == .adjustment ? [1, 1, 2] : [0, 0, 1, 1, 2]) {
+            var e = effect("\(id)e\(i)", &d, all: all, frames: frames)
+            if let m = c.masks.first, d.chance(0.3) { e.mask = m.id }
+            c.effects.append(e)
+        }
+        if d.chance(0.3) { c.blend = d.pick(BlendMode.allCases) }
+        c.motionBlur = d.chance(0.25)
+        if d.chance(0.2) { c.transitionIn = transition(&d) }
+        if d.chance(0.2) { c.transitionOut = transition(&d) }
+        return c
+    }
+
+    static func transition(_ d: inout Dice) -> Transition {
+        Transition(type: d.pick(transitions), duration: Double(d.pick([4, 9, 14])) / 30, align: d.pick(Transition.Align.allCases))
+    }
+
+    static func comp(_ id: ID, _ d: inout Dice, inner: [ID], all: Bool, size: (Int, Int), frames: Int = 20) -> Comp {
+        var c = Comp(id: id, name: id, width: size.0, height: size.1, fps: d.pick([30, 30, 30, 24, 60]))
+        c.background = d.pick([.black, .white, RGBA(0.2, 0.4, 0.6)])
+        for i in 0..<(2 + d.upTo(4)) { c.clips.append(clip("\(id)\(i)", &d, comps: inner, all: all, frames: frames)) }
+        for i in c.clips.indices {
+            if d.chance(0.15) { let other = d.pick(c.clips).id; if other != c.clips[i].id { c.clips[i].matte = Matte(clip: other, kind: d.pick([.alpha, .luma]), inverted: d.chance(0.4)) } }
+            if d.chance(0.15) { let other = d.pick(c.clips).id; if other != c.clips[i].id { c.clips[i].parent = other } }
+        }
+        for i in 0..<d.upTo(3) { c.markers.append(Marker(id: "b\(i)", t: Double(d.upTo(frames)) / 30, kind: .beat)) }
+        return c
+    }
+
+    static func project(_ d: inout Dice, all: Bool, size: (Int, Int) = (96, 54)) -> Project {
+        var p = Project(id: "f", name: "F", width: size.0, height: size.1, fps: 30)
+        p.media = [MediaItem(id: "v1", name: "V1", kind: .video, path: "/v1.mov", duration: 20, width: 96, height: 54), MediaItem(id: "v2", name: "V2", kind: .video, path: "/v2.mov", duration: 20, width: 40, height: 60),
+                   MediaItem(id: "i1", name: "I1", kind: .image, path: "/i1.jpg", width: 120, height: 50), MediaItem(id: "i2", name: "I2", kind: .image, path: "/i2.png", width: 60, height: 60)]
+        let inner = comp("n", &d, inner: [], all: all, size: d.pick([size, (size.0 / 2, size.1), (size.1, size.1)]))
+        let main = comp("main", &d, inner: ["n"], all: all, size: size)
+        p.comps = [main, inner]
+        p.main = "main"
+        return p
+    }
+
+    /// Changes something somewhere, as people and agents do.
+    static func edit(_ p: inout Project, _ d: inout Dice, all: Bool, n: Int) {
+        let c = d.chance(0.75) ? 0 : 1
+        guard !p.comps[c].clips.isEmpty else { return }
+        let i = d.upTo(p.comps[c].clips.count)
+        var comp = p.comps[c], k = comp.clips[i]
+        switch d.upTo(20) {
+        case 0, 1, 2: let s = d.pick(k.specs.filter { !["volume", "pan", "fadeIn", "fadeOut", "timeRemap", "text", "position", "anchor"].contains($0.id) }); k.props[s.id] = prop(s, &d, frames: 20)
+        case 3: k.props.removeAll()
+        case 4: if !k.effects.isEmpty { let e = d.upTo(k.effects.count); k.effects[e].enabled.toggle() }
+        case 5: if !k.effects.isEmpty { k.effects.remove(at: d.upTo(k.effects.count)) }
+        case 6: k.effects.append(effect("x\(n)", &d, all: all, frames: 20))
+        case 7, 8: if !k.effects.isEmpty { let e = d.upTo(k.effects.count); if let def = EffectRegistry.shared[k.effects[e].type] { let s = d.pick(def.allParams); k.effects[e].params[s.id] = prop(s, &d, frames: 20) } }
+        case 9: if !k.masks.isEmpty { let m = d.upTo(k.masks.count); k.masks[m].enabled.toggle() }
+        case 10: if !k.masks.isEmpty { let m = d.upTo(k.masks.count); k.masks[m].inverted.toggle(); k.masks[m].mode = d.pick(Mask.Mode.allCases) }
+        case 11: if !k.masks.isEmpty { let m = d.upTo(k.masks.count), s = d.pick(ClipProps.mask); k.masks[m].props[s.id] = prop(s, &d, frames: 20) }
+        case 12: k.blend = d.pick(BlendMode.allCases)
+        case 13: k.start = max(0, k.start + Double(d.upTo(7) - 3) / 30)
+        case 14: k.enabled.toggle()
+        case 15: k.effects.reverse()
+        case 16: comp.markers.append(Marker(id: "k\(n)", t: Double(d.upTo(20)) / 30, kind: .beat))
+        case 17: let m = d.upTo(p.media.count); p.media[m].path = "/\(n)" + p.media[m].path.suffix(4)
+        case 18: k.masks.append(Mask(id: "z\(n)", shape: .ellipse)); if !k.effects.isEmpty, d.chance(0.5) { k.effects[0].mask = "z\(n)" }
+        default: comp.clips.swapAt(i, d.upTo(comp.clips.count)); p.comps[c] = comp; return
+        }
+        comp.clips[i] = k
+        p.comps[c] = comp
+    }
+
+    // MARK: Comparing
+
+    static func apart(_ a: Shot, _ b: Shot) -> Int { zip(a.data, b.data).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) } }
+
+    struct Step { var p: Project, t: Double, scale: Double, draft: Bool }
+
+    /// Draws all steps with one engine, and the last also with a new one. Returns how far they are apart.
+    static func difference(_ steps: [Step], _ reel: Reel) throws -> Int {
+        let used = RenderEngine(media: reel)
+        for s in steps.dropLast() { _ = try used.render(s.p, at: s.t, scale: s.scale, draft: s.draft) }
+        let s = steps.last!
+        return apart(Shot(try used.render(s.p, at: s.t, scale: s.scale).texture), Shot(try RenderEngine(media: reel).render(s.p, at: s.t, scale: s.scale).texture))
+    }
+
+    /// The same project with one thing less, in every way there is.
+    static func smaller(_ p: Project) -> [(inout Project) -> Void] {
+        var out: [(inout Project) -> Void] = []
+        for (c, comp) in p.comps.enumerated() {
+            for k in comp.clips {
+                func on(_ f: @escaping (inout Clip) -> Void) { out.append { q in if let i = q.comps[c].clips.firstIndex(where: { $0.id == k.id }) { f(&q.comps[c].clips[i]) } } }
+                out.append { q in q.comps[c].clips.removeAll { $0.id == k.id } }
+                for e in k.effects { on { $0.effects.removeAll { $0.id == e.id } }; for x in e.params.keys { on { q in if let i = q.effects.firstIndex(where: { $0.id == e.id }) { q.effects[i].params[x] = nil } } } }
+                for m in k.masks { on { $0.masks.removeAll { $0.id == m.id } } }
+                for x in k.props.keys { on { $0.props[x] = nil } }
+                on { $0.transitionIn = nil }; on { $0.transitionOut = nil }; on { $0.matte = nil }; on { $0.parent = nil }; on { $0.blend = .normal }; on { $0.motionBlur = false }; on { $0.start = 0 }; on { $0.fit = .fit }
+            }
+            out.append { $0.comps[c].markers = [] }
+        }
+        return out
+    }
+
+    /// Leaves out whatever can be left out while it still goes wrong, to see what matters.
+    static func shrink(_ steps: [Step], _ wrong: ([Step]) -> Bool) -> [Step] {
+        var s = steps, i = 0
+        while i < s.count - 1 { var q = s; q.remove(at: i); if wrong(q) { s = q } else { i += 1 } }
+        var again = true
+        while again {
+            again = false
+            for f in smaller(s.last!.p) + s.dropLast().flatMap({ smaller($0.p) }) {
+                var q = s
+                for i in q.indices { f(&q[i].p) }
+                if q.map(\.p) != s.map(\.p), wrong(q) { s = q; again = true }
+            }
+        }
+        return s
+    }
+
+    static func words(_ s: [Step]) -> String {
+        s.map { x in
+            let clips = x.p.comps.map { c in "\(c.id) \(c.fps): " + c.clips.map { (try? String(decoding: JSONEncoder().encode($0), as: UTF8.self)) ?? "?" }.joined(separator: "\n    ") }.joined(separator: "\n  ")
+            return "t \(x.t) scale \(x.scale) draft \(x.draft)\n  \(clips)"
+        }.joined(separator: "\n")
+    }
+
+    // MARK: Tests
+
+    @Test func anEngineInUseDrawsLikeANewOne() throws {
+        let reel = Reel(), rounds = SamePictureTests.more
+        for seed in 0..<max(5, rounds * 8) {
+            var d = Dice(seed), p = SamePictureTests.project(&d, all: rounds > 0), steps: [Step] = []
+            let used = RenderEngine(media: reel)
+            for n in 0..<10 {
+                if d.chance(0.6) { SamePictureTests.edit(&p, &d, all: rounds > 0, n: n) }
+                let before = steps.last?.t ?? 0
+                let t = d.chance(0.5) ? before + d.pick([0, 1, 1, 1, 2, -1]) / 30 : d.chance(0.7) ? Double(d.upTo(22)) / 30 : d.number(0, 0.7)
+                steps.append(Step(p: p, t: max(0, t), scale: d.pick([1, 1, 1, 0.5]), draft: d.chance(0.3)))
+                let s = steps[n], a = try used.render(s.p, at: s.t, scale: s.scale, draft: s.draft)
+                guard !s.draft else { continue }
+                let b = try RenderEngine(media: reel).render(s.p, at: s.t, scale: s.scale)
+                let far = SamePictureTests.apart(Shot(a.texture), Shot(b.texture))
+                guard far > 3 else { continue }
+                let least = rounds > 0 ? SamePictureTests.shrink(steps) { ((try? SamePictureTests.difference($0, reel)) ?? 0) > 3 } : steps
+                Issue.record("seed \(seed), step \(n): \(far) apart\n\(SamePictureTests.words(least))")
+                break
+            }
+        }
+    }
+
+    /// Looks for a random project that a change should not matter for, but does.
+    private func compare(_ name: String, seeds: Int = 8, within: Int = 3, all: Bool? = nil, _ prepare: (inout Project, inout Dice) -> Void = { _, _ in }, _ pair: (Project, Double, Reel) throws -> (Shot, Shot)) throws {
+        let reel = Reel(), rounds = SamePictureTests.more
+        for seed in 0..<max(seeds, rounds * 8) {
+            var d = Dice(seed + 5000), p = SamePictureTests.project(&d, all: all ?? (rounds > 0))
+            prepare(&p, &d)
+            for _ in 0..<3 {
+                let t = Double(d.upTo(22)) / 30
+                func far(_ p: Project) -> Int { (try? pair(p, t, reel)).map { SamePictureTests.apart($0.0, $0.1) } ?? 0 }
+                let n = far(p)
+                guard n > within else { continue }
+                let least = rounds > 0 ? SamePictureTests.shrink([Step(p: p, t: t, scale: 1, draft: false)]) { far($0[0].p) > within } : [Step(p: p, t: t, scale: 1, draft: false)]
+                Issue.record("\(name), seed \(seed): \(n) apart, \(far(least[0].p)) in what is left\n\(SamePictureTests.words(least))")
+                break
+            }
+        }
+    }
+    private func draw(_ p: Project, _ t: Double, _ reel: Reel) throws -> Shot { Shot(try RenderEngine(media: reel).render(p, at: t).texture) }
+
+    @Test func nestedOnceMoreItIsTheSame() throws {
+        try compare("nested", { p, _ in p.comps[0].fps = 30; p.comps[0].fixedDuration = 2 }) { p, t, reel in
+            var q = p, outer = Comp(id: "outer", name: "O", width: 96, height: 54, fps: 30), k = Clip(id: "k", kind: .comp, duration: 2)
+            k.comp = "main"
+            outer.clips = [k]; outer.background = p.comps[0].background
+            q.comps.append(outer)
+            q.main = "outer"
+            return (try draw(p, t, reel), try draw(q, t, reel))
+        }
+    }
+
+    @Test func whatIsOffIsNotThere() throws {
+        try compare("off", { p, d in
+            for c in p.comps.indices { for i in p.comps[c].clips.indices {
+                for e in p.comps[c].clips[i].effects.indices where d.chance(0.5) { p.comps[c].clips[i].effects[e].enabled = false }
+                for m in p.comps[c].clips[i].masks.indices where d.chance(0.5) { p.comps[c].clips[i].masks[m].enabled = false }
+                if d.chance(0.3) { p.comps[c].clips[i].enabled = false }
+            } }
+        }) { p, t, reel in
+            var q = p
+            for c in q.comps.indices {
+                let hold = Set(q.comps[c].clips.flatMap { [$0.parent, $0.matte?.clip].compactMap { $0 } })
+                // Others may hang on a clip that is off, or use it to cut themselves out. Its own matte would show, and so would the cut of
+                // a mask that an effect has.
+                q.comps[c].clips.removeAll { !$0.enabled && $0.matte == nil && !hold.contains($0.id) }
+                for i in q.comps[c].clips.indices {
+                    q.comps[c].clips[i].effects.removeAll { !$0.enabled && $0.mask == nil }
+                    let used = Set(q.comps[c].clips[i].effects.compactMap(\.mask))
+                    q.comps[c].clips[i].masks.removeAll { !$0.enabled && !used.contains($0.id) }
+                }
+            }
+            return (try draw(p, t, reel), try draw(q, t, reel))
+        }
+    }
+
+    @Test func everythingLaterIsTheSame() throws {
+        // By 64 frames: then the noise that keeps gradients smooth is the same again. (Not from 0 on: there is no time before that.)
+        func later(_ p: Project, _ by: Double) -> Project {
+            var q = p
+            for i in q.comps[0].clips.indices { q.comps[0].clips[i].start += by }
+            for i in q.comps[0].markers.indices { q.comps[0].markers[i].t += by }
+            return q
+        }
+        try compare("later", { p, _ in p.comps[0].fps = 30 }) { p, t, reel in
+            let a = 128.0 / 30, b = 192.0 / 30
+            return (try draw(later(p, a), t + a, reel), try draw(later(p, b), t + b, reel))
+        }
+    }
+
+    @Test func theOrderInTheListIsNothing() throws {
+        try compare("order", { p, _ in for c in p.comps.indices { for i in p.comps[c].clips.indices { p.comps[c].clips[i].lane = i } } }) { p, t, reel in
+            var q = p
+            for c in q.comps.indices { q.comps[c].clips.reverse() }
+            return (try draw(p, t, reel), try draw(q, t, reel))
+        }
+    }
+}

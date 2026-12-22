@@ -88,9 +88,9 @@ final class CardPainter: @unchecked Sendable {
     private let engine: RenderEngine
     private let scene: EffectPreview
     private lazy var sounds = SoundPicture()
-    private var own: (key: String, preview: EffectPreview, texture: MTLTexture?, suits: [String: Bool])?
-    /// Settings that show what an effect does, by its id.
-    private var told: [String: [String: Value]] = [:]
+    private var own: (key: String, preview: EffectPreview, texture: MTLTexture?, suits: [Int: Bool])?
+    /// Settings that show what an effect does, by its version.
+    private var told: [Int: [String: Value]] = [:]
     /// The little project behind the title or motion that is playing.
     private var staged: (key: String, project: Project, view: CGRect)?
 
@@ -117,7 +117,7 @@ final class CardPainter: @unchecked Sendable {
     private func preview(_ b: Backdrop, for def: EffectDef) -> EffectPreview {
         let mine = preview(b)
         guard mine !== scene else { return scene }
-        if let known = own?.suits[def.id] { return known ? mine : scene }
+        if let known = own?.suits[def.version] { return known ? mine : scene }
         var good = mine.suits(def)
         if good, def.stage != .title, def.stage != .picture || def.category == .key {
             mine.stage = def.stage
@@ -125,7 +125,7 @@ final class CardPainter: @unchecked Sendable {
             mine.stage = nil
             if let plain, let shown = tiny(def, def.showcase.isEmpty ? telling(def) : def.showcase, on: mine) { good = CardPainter.difference(plain, shown) >= 1 }
         }
-        own?.suits[def.id] = good
+        own?.suits[def.version] = good
         return good ? mine : scene
     }
 
@@ -210,12 +210,12 @@ final class CardPainter: @unchecked Sendable {
 
     /// Many effects start out changing nothing (levels, curves). The first preset that changes something stands for those.
     private func telling(_ def: EffectDef) -> [String: Value] {
-        if let t = told[def.id] { return t }
+        if let t = told[def.version] { return t }
         var out: [String: Value] = [:]
         if def.kind == .filter, !def.presets.isEmpty, let plain = tiny(nil, [:], on: scene), let start = tiny(def, [:], on: scene), CardPainter.difference(plain, start) < 2 {
             out = def.presets.first { p in tiny(def, p.values, on: scene).map { CardPainter.difference(plain, $0) >= 2 } ?? false }?.values ?? [:]
         }
-        told[def.id] = out
+        told[def.version] = out
         return out
     }
 

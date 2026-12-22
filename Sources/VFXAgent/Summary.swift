@@ -19,6 +19,14 @@ extension MediaItem {
 
 /// How things are written in answers: short, and in words people and small models read easily.
 enum Show {
+    /// An error in words. The system's own ones say it well too, but only when they are asked for their description.
+    static func error(_ e: Error) -> String {
+        if e is DecodingError { return ReadingNotes.explain(e) }
+        guard e is CocoaError || e is POSIXError || type(of: e) is NSError.Type else { return "\(e)" }
+        let n = e as NSError
+        return ([n.localizedDescription, n.localizedRecoverySuggestion ?? ""]).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
     static func time(_ t: Double) -> String { TimeText.clock(t) }
     static func span(_ a: Double, _ b: Double) -> String { "\(TimeText.clock(a))–\(TimeText.clock(b))" }
     static func span(_ c: Clip) -> String { span(c.start, c.end) }

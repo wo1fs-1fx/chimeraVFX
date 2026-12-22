@@ -1,7 +1,7 @@
 import VFXCore
 
 enum TransitionEffects {
-    static let all: [EffectDef] = classic + Transitions3D.all + TransitionsScreen.all + TransitionsLight.all + TransitionsPaper.all + TransitionsWarp.all + TransitionsY2K.all
+    static let all: [EffectDef] = classic + Transitions3D.all + TransitionsScreen.all + TransitionsLight.all + TransitionsPaper.all + TransitionsWarp.all + TransitionsY2K.all + TransitionsGraphic.all
 
     private static let classic: [EffectDef] = [crossfade, dipToColor, additiveDissolve, lumaDissolve, blurDissolve, wipe, clockWipe, iris, barnDoors, blinds, checkerWipe, slide, push, split,
                                                zoomThrough, crossZoom, whipPan, spin, stretchPan]
@@ -13,7 +13,7 @@ enum TransitionEffects {
     static let crossfade = EffectDef(
         "crossfade", "Cross Dissolve", .transition, kind: .transition,
         about: "One picture fades into the next, the quiet classic that suits everything.",
-        tags: ["fade", "dissolve", "mix"],
+        tags: ["dissolve", "mix", "fade in", "fade out", "crossfade"],
         params: [],
         shader: """
         float4 effect(FX fx, P p) { return mix(fx.from(fx.uv), fx.to(fx.uv), fx.progress); }
@@ -22,7 +22,7 @@ enum TransitionEffects {
     static let dipToColor = EffectDef(
         "dipToColor", "Dip to Color", .transition, kind: .transition,
         about: "Fades to a color and out of it again: black for a pause or a new chapter, white for a memory.",
-        tags: ["fade", "black", "white", "blink", "chapter"],
+        tags: ["black", "white", "blink", "chapter", "fade in", "fade out", "fade to black", "fade to white", "in from black", "out to black"],
         params: [
             .color("color", "Color", "#000000", "The color in the middle"),
             .percent("hold", "Hold", 12, 0...90, "How long the color stays"),
@@ -220,7 +220,7 @@ enum TransitionEffects {
     static let iris = EffectDef(
         "iris", "Iris", .transition, kind: .transition,
         about: "A circle, star, heart or other shape opens onto the next picture or closes around the last one, to end a story or point at a detail.",
-        tags: ["circle", "star", "heart", "diamond", "shape", "spotlight", "cartoon"],
+        tags: ["circle", "star", "heart", "diamond", "shape", "spotlight", "cartoon", "mask", "shape mask"],
         params: [
             .choice("shape", "Shape", "circle", [("circle", "Circle"), ("square", "Square"), ("diamond", "Diamond"), ("star", "Star"), ("heart", "Heart"), ("polygon", "Polygon")], "What the opening looks like"),
             .integer("sides", "Corners", 6, 3...12, "Of the star or polygon").when("shape", "star", "polygon"),
@@ -336,7 +336,7 @@ enum TransitionEffects {
     static let slide = EffectDef(
         "slide", "Slide", .transition, kind: .transition,
         about: "The new picture slides over the old one with a soft shadow, or the old one slides away, calm and modern for lists and chapters.",
-        tags: ["cover", "uncover", "over", "card", "swipe"],
+        tags: ["cover", "uncover", "over", "card", "swipe up", "up", "slide in", "slide over"],
         params: [
             TransitionKit.direction(180),
             .choice("move", "Move", "cover", [("cover", "New Slides In"), ("uncover", "Old Slides Away")], "The new picture comes in on top, or the old one leaves from the top"),
@@ -373,7 +373,7 @@ enum TransitionEffects {
     static let push = EffectDef(
         "push", "Push", .transition, kind: .transition,
         about: "The new picture pushes the old one out of the frame, good for lists, steps and side-by-side stories.",
-        tags: ["move", "shove", "next", "carousel", "scroll"],
+        tags: ["move", "shove", "next", "carousel", "scroll", "swipe up", "swipe left"],
         params: [
             TransitionKit.direction(180),
             TransitionKit.motionBlur(),
