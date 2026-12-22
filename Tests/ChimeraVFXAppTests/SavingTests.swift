@@ -313,6 +313,28 @@ struct SavingTests {
         #expect(m.viewer.bypass == nil && m.viewer.typing == nil && !m.viewer.picking && picked == [false])
     }
 
+    /// What was thrown away on the start screen comes back with ⌘Z, one after the other, the last one first.
+    @Test func undoBringsProjectsBack() async throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open(), names = ["Thrown First", "Thrown Second"], ids = try names.map { try ModelBench.saved($0, m.store).id }
+        let undo = try #require(MainMenu.build(m, AppDelegate()).items.compactMap(\.submenu).first { $0.title == "Edit" }?.items.first as? ActionItem)
+        m.close()
+        func there() -> [String] { (m.start.all ?? []).map(\.name).filter(names.contains).sorted() }
+        m.start.reload()
+        #expect(await ModelBench.until { there() == names } && !undo.ready)
+        for id in ids {
+            m.start.askToTrash(id)
+            m.panels.question?.action()
+            m.panels.question = nil
+            #expect(await ModelBench.until { m.start.thrown.last?.id == id })
+        }
+        #expect(there().isEmpty && undo.ready)
+        undo.fire()
+        #expect(await ModelBench.until { there() == ["Thrown Second"] })
+        undo.fire()
+        #expect(await ModelBench.until { there() == names } && !undo.ready)
+    }
+
     /// Renamed on the start screen and opened at once: the open project doesn't bring the old name back.
     @Test func renamedWhileItOpens() async throws {
         let m = try ModelBench.open(), p = try ModelBench.saved("Old", m.store)
