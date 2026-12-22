@@ -124,14 +124,49 @@ extension AppModel {
         return false
     }
 
-    /// Moves the clips of a lane together, from the start on.
-    func closeGaps(_ lane: Int) {
+    /// Moves the clips of some lanes together, from the start on.
+    func closeGaps(_ lanes: [Int]) {
         editComp("Close Gaps") { c in
-            var t = 0.0
-            for id in Timeline.lane(lane, of: c).map(\.id) {
-                if let k = c.clip(id), k.start - t > c.frame * 0.51 { Timeline.close(t...k.start, lane: lane, in: &c) }
-                t = max(t, c.clip(id)?.end ?? t)
+            for lane in lanes {
+                var t = 0.0
+                for id in Timeline.lane(lane, of: c).map(\.id) {
+                    if let k = c.clip(id), k.start - t > c.frame * 0.51 { Timeline.close(t...k.start, lane: lane, in: &c) }
+                    t = max(t, c.clip(id)?.end ?? t)
+                }
             }
         }
+    }
+    /// Where the menu bar closes gaps: on the lanes of the selected clips, else on the main lane.
+    var gappyLanes: [Int] { (selection.isEmpty ? [0] : Set(clips.map(\.lane)).sorted()).filter { !comp.lane($0).locked && hasGaps($0) } }
+
+    // MARK: Many at once
+
+    /// What begins at a time or later, to make room in front of it.
+    func select(after t: Double) { select(Set(clips(after: t).map(\.id))) }
+    func clips(after t: Double) -> [Clip] { comp.clips.filter { $0.start >= t - 1e-6 && !isLocked($0) } }
+
+    func rangeAroundClips() { if let a = clips.map(\.start).min(), let b = clips.map(\.end).max() { setRange(start: .some(a), end: .some(b)) } }
+
+    func clearMarkers(beats: Bool) { editComp(beats ? "Remove Beats" : "Remove Markers") { $0.markers.removeAll { ($0.kind == .beat) == beats } } }
+}
+
+extension Comp {
+    /// The clips that are new or other than they were `before`, without those that only made room for them or went along: on a magnetic
+    /// main lane only the order is somebody's choice, where its clips begin follows from it.
+    func changed(since before: Comp) -> Set<ID> {
+        let old = Dictionary(before.clips.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var out: Set<ID> = [], moved: [ID: Double] = [:]
+        for k in clips {
+            guard var was = old[k.id] else { out.insert(k.id); continue }
+            let by = k.start - was.start
+            was.start = k.start
+            if was != k { out.insert(k.id) } else if by != 0 { moved[k.id] = by }
+        }
+        guard magnetic, !moved.isEmpty else { return out.union(moved.keys) }
+        let order = Timeline.lane(0, of: self).map(\.id), changes = order.difference(from: Timeline.lane(0, of: before).map(\.id))
+        let taken = Set(changes.insertions.compactMap { if case .insert(_, let id, _) = $0 { return id } else { return nil } })
+        func slot(_ by: Double) -> Int { Int((by * 1000).rounded()) }
+        let pushes = Set(order.filter { !taken.contains($0) }.compactMap { moved[$0].map(slot) })
+        return out.union(moved.filter { taken.contains($0.key) || !pushes.contains(slot($0.value)) }.keys)
     }
 }

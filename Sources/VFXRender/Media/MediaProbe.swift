@@ -12,7 +12,7 @@ public enum MediaProbe {
     public static let convertible: Set<String> = ["mkv", "webm", "flv", "f4v", "wmv", "asf", "ogv", "divx", "mxf", "rm", "rmvb", "wma", "vob"]
 
     static let videos: Set<String> = ["mov", "qt", "mp4", "m4v", "mpg", "mpeg", "m2v", "ts", "mts", "m2ts", "3gp", "3g2", "dv", "avi"]
-    static let images: Set<String> = ["jpg", "jpeg", "png", "apng", "heic", "heif", "hif", "heics", "avif", "webp", "gif", "tif", "tiff", "bmp", "psd", "jp2", "jxl", "exr", "tga", "ico",
+    static let images: Set<String> = ["jpg", "jpeg", "png", "apng", "heic", "heif", "hif", "heics", "avif", "webp", "gif", "tif", "tiff", "bmp", "psd", "jp2", "jxl", "exr", "tga", "ico", "svg",
                                       "dng", "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dcr", "mrw", "iiq", "3fr", "fff", "erf", "rwl", "mos"]
     static let sounds: Set<String> = {
         var s: Set<String> = ["wav", "wave", "bwf", "w64", "aif", "aiff", "aifc", "mp3", "m4a", "m4b", "m4r", "aac", "caf", "flac", "ac3", "eac3", "amr", "au", "mp2"]
@@ -65,7 +65,7 @@ public enum MediaProbe {
             let sounds = playable(file.asset)
             let soundEnd = sounds.compactMap { ($0.now("timeRange") as NSValue?)?.timeRangeValue.end.seconds }.filter(\.isFinite).max() ?? 0
             // Sound often ends a little after the last picture; only a real difference counts.
-            item.duration = tidy(soundEnd > file.table.end + 0.25 ? soundEnd : file.table.end)
+            item.duration = tidy(soundEnd > file.table.end + 0.25 && !file.table.isCut ? soundEnd : file.table.end)
             item.width = file.shownWidth
             item.height = file.shownHeight
             item.fps = rate(file.table)
@@ -75,7 +75,9 @@ public enum MediaProbe {
             return item
         }
 
-        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let asset = AVAsset.opened(url)
+        // Television in HEVC: macOS only hears it.
+        if head(url, 1) == [0x47], ["ts", "mts", "m2ts"].contains(url.pathExtension.lowercased()) { throw foreign(url, "macOS can't decode the picture in \(quoted(url))") }
         if let track = playable(asset).first, let length = (asset.now("duration") as NSValue?)?.timeValue.seconds, length.isFinite, length > 0 {
             item.kind = .audio
             item.duration = tidy(length)
@@ -87,14 +89,24 @@ public enum MediaProbe {
         let tracks: [AVAssetTrack] = asset.now("tracks") ?? [], ext = url.pathExtension.lowercased()
         if let kind = foreignKind(url) { throw foreign(url, "\(quoted(url)) is \(kind), which macOS can't open") }
         if tracks.contains(where: { $0.mediaType == .video || $0.mediaType == .audio }) { throw foreign(url, "macOS can't decode what is in \(quoted(url))") }
-        let start = head(url, 12)
-        if !videos.contains(ext), !sounds.contains(ext), start.dropFirst(4).starts(with: "ftyp".utf8) {
-            // macOS goes by the ending of the name.
-            let right = start.dropFirst(8).starts(with: "qt".utf8) ? "mov" : start.dropFirst(8).starts(with: "M4A".utf8) ? "m4a" : "mp4"
-            throw CommandError("\(quoted(url)) is a .\(right) file with another ending, so macOS can't open it. Rename it to “\(url.deletingPathExtension().lastPathComponent).\(right)”, then import that.")
+        if extensions.contains(ext) || convertible.contains(ext) {
+            // A download that failed often leaves a page with an apology.
+            let text = String(bytes: head(url, 1024), encoding: .utf8)?.lowercased(), isText = text.map { !$0.contains("\0") } ?? false
+            if isText, text?.contains("<html") == true { throw CommandError("\(quoted(url)) is a web page, although its name ends in .\(ext): the download didn't work. Download it again.") }
+            if isText, ext != "svg" { throw CommandError("\(quoted(url)) is a text file, although its name ends in .\(ext).") }
+            throw CommandError("\(quoted(url)) can't be read: it is damaged, incomplete, or not really a .\(ext) file. Export or copy it again.")
         }
-        if extensions.contains(ext) || convertible.contains(ext) { throw CommandError("\(quoted(url)) can't be read: it is damaged, incomplete, or not really a .\(ext) file. Export or copy it again.") }
+        if ["eps", "ps"].contains(ext) { throw CommandError("\(quoted(url)) is a PostScript drawing, which macOS can't open. Save it as SVG, PDF or PNG, then import that.") }
         throw CommandError("\(quoted(url)) is not a video, picture or sound file.")
+    }
+
+    /// What is wrong with a file that can be used all the same, in words for people. Nothing, almost always.
+    public static func flaw(_ item: MediaItem, project: ID) -> String? {
+        guard item.kind != .audio, let url = Places.file(item, project: project) else { return nil }
+        if case .footage(let f)? = OpenFiles.shared.open(item, project: project), let file = f.file {
+            return file.table.isCut ? "\(quoted(url)) is cut off: only its first \(String(format: file.table.end < 10 ? "%.1f" : "%.0f", file.table.end)) seconds are there. Download or copy it again to get the rest." : nil
+        }
+        return ImageFile.isCut(url) ? "\(quoted(url)) is cut off: a part of the picture is missing. Download or copy it again." : nil
     }
 
     private static func tidy(_ v: Double) -> Double { (v * 1e6).rounded() / 1e6 }
@@ -162,7 +174,7 @@ public enum MediaProbe {
         }
     }
 
-    private static func head(_ url: URL, _ count: Int) -> [UInt8] {
+    static func head(_ url: URL, _ count: Int) -> [UInt8] {
         guard let f = try? FileHandle(forReadingFrom: url) else { return [] }
         defer { try? f.close() }
         return [UInt8]((try? f.read(upToCount: count)) ?? Data())
@@ -222,7 +234,7 @@ public enum MediaProbe {
 
     private static func imageName(_ type: String) -> String {
         let known = ["public.jpeg": "JPEG", "public.png": "PNG", "public.heic": "HEIC", "public.heif": "HEIF", "public.heics": "HEIC sequence", "public.avif": "AVIF", "public.tiff": "TIFF", "org.webmproject.webp": "WebP", "com.compuserve.gif": "GIF", "com.microsoft.bmp": "BMP",
-                     "com.adobe.photoshop-image": "Photoshop", "public.jpeg-2000": "JPEG 2000", "public.jpeg-xl": "JPEG XL", "com.ilm.openexr-image": "OpenEXR", "com.truevision.tga-image": "TGA", "com.microsoft.ico": "icon"]
+                     "public.svg-image": "SVG", "com.adobe.pdf": "PDF", "com.adobe.photoshop-image": "Photoshop", "public.jpeg-2000": "JPEG 2000", "public.jpeg-xl": "JPEG XL", "com.ilm.openexr-image": "OpenEXR", "com.truevision.tga-image": "TGA", "com.microsoft.ico": "icon"]
         if let n = known[type] { return n }
         return UTType(type)?.conforms(to: .rawImage) == true ? "camera raw" : UTType(type)?.localizedDescription ?? type
     }
