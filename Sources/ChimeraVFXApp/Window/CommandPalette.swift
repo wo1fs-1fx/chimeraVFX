@@ -92,7 +92,7 @@ final class CommandList {
                        "Sound": "No sound on the timeline yet", "End with the Picture": "No sound goes on after the last picture", "Detach Audio": "Select a video first",
                        "Find Beats": "No sound on the timeline yet", "Fit Cuts to Beats": "Find or add beats first", "Find Scene Cuts": "Select a video first", "Close Gaps": "There are no gaps here", "Range Around Selected Clips": "Select a clip first",
                        "Remove All Markers": "There are no markers", "Next Marker": "There are no markers", "Previous Marker": "There are no markers", "Remove All Beats": "There are no beats",
-                       "Clear Range": "There is no range", "Delete Range": "There is no range", "Stagger": "Select several clips first", "Select Everything After Playhead": "Nothing comes after the playhead",
+                       "Clear Range": "There is no range", "Delete Range": "There is no range", "Stagger": "Select several clips first", "Turn Along Its Path": none ? "Select a clip first" : "This clip doesn’t move yet", "Select Everything After Playhead": "Nothing comes after the playhead",
                        "Save Picture…": "Nothing on the timeline yet", "Copy Picture": "Nothing on the timeline yet", "Export…": "Nothing on the timeline yet"]
         let values: Set<String> = ["Blend Mode", "Label Color", "Playback Quality", "Curve"]
         let skip: Set<String> = ["Effects", "Title", "Background", "Overlay", "Transition", "Services", "Bring In", "Send Out"]
