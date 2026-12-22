@@ -57,6 +57,18 @@ final class Player {
 
     private var comp: Comp { model?.comp ?? AppModel.nothing }
     var duration: Double { comp.duration }
+    /// As far as the playhead goes in an empty composition: a day.
+    static let farthest = 86400.0
+
+    /// A time that shows instead of the playhead's, for skimming over the timeline and for trimming (the frame at the edge being
+    /// dragged). The playhead stays where it is.
+    private(set) var peeking: Double?
+    func peek(_ t: Double?) {
+        guard peeking != t, !playing else { return }
+        peeking = t.map { max(0, comp.snapToFrame($0)) }
+        media.scrubbing = t != nil
+        refresh()
+    }
 
     private func moved(to t: Double) {
         guard playing else { return }
@@ -68,8 +80,10 @@ final class Player {
 
     /// Goes to a time (the nearest frame). While `scrubbing`, speed matters more than quality.
     func seek(_ t: Double, scrubbing s: Bool = false) {
-        let c = comp, to = c.snapToFrame(t.clamped(0, max(0, c.duration)))
+        // Past the last clip is allowed: that is where the next one may go.
+        let c = comp, to = c.snapToFrame(t.clamped(0, max(c.duration, Player.farthest)))
         scrubbing = s
+        peeking = nil
         media.scrubbing = s
         time = to
         calm = to
@@ -102,13 +116,14 @@ final class Player {
     }
 
     func play(_ s: Double = 1) {
-        guard let p = model?.project, comp.duration > 0 else { return }
+        guard let m = model, let (p, rev) = drawn(m), comp.duration > 0 else { return }
         let c = comp, r = range
         speed = s
         if s > 0, time >= r.upperBound - c.frame * 0.5 || time < r.lowerBound { time = r.lowerBound }
         if s < 0, time <= r.lowerBound + c.frame * 0.5 { time = r.upperBound }
         playing = true
         scrubbing = false
+        peeking = nil
         media.scrubbing = false
         let from = time, host = CACurrentMediaTime(), sound = sound, wraps = loop, len = r.upperBound - r.lowerBound
         sound.play(p, comp: c.id, from: from, rate: s, loop: loop ? r : nil)
@@ -121,7 +136,7 @@ final class Player {
             }
             return min(max(t, r.lowerBound), r.upperBound)
         }
-        screen.play(.init(project: p, comp: c.id, revision: model?.revision ?? 0, rate: c.rate, speed: s, range: r, loop: loop, scale: scale, adapts: quality == .auto, clock: clock))
+        screen.play(.init(project: p, comp: c.id, revision: rev, rate: c.rate, speed: s, range: r, loop: loop, scale: scale, adapts: quality == .auto, clock: clock))
     }
 
     func pause() {
@@ -129,8 +144,7 @@ final class Player {
         playing = false
         screen.stop()
         sound.stop()
-        let c = comp
-        time = c.snapToFrame(time.clamped(0, c.duration))
+        time = comp.snapToFrame(max(0, time))
         calm = time
         refresh()
     }
@@ -160,10 +174,22 @@ final class Player {
         }
     }
 
+    /// What is drawn: the project, without the effect that is being compared.
+    private func drawn(_ m: AppModel) -> (project: Project, revision: Int)? {
+        guard var p = m.project else { return nil }
+        guard let skip = m.viewer.bypass else { return (p, m.revision * 2) }
+        _ = p.edit(comp.id) { c in
+            for i in c.clips.indices {
+                if c.clips[i].id == skip { for j in c.clips[i].effects.indices { c.clips[i].effects[j].enabled = false } } else if let j = c.clips[i].effects.firstIndex(where: { $0.id == skip }) { c.clips[i].effects[j].enabled = false }
+            }
+        }
+        return (p, m.revision * 2 + 1)
+    }
+
     /// The composition changed, or the way it is shown: draws again.
     func refresh() {
-        guard let m = model, let p = m.project else { return }
-        let c = comp, rev = m.revision
+        guard let m = model, let (p, rev) = drawn(m) else { return }
+        let c = comp
         if playing {
             sound.update(p)
             let r = range
@@ -171,7 +197,8 @@ final class Player {
             return
         }
         // At the very end the last frame shows, not the nothing after it.
-        let t = c.duration > 0 && time >= c.duration - c.frame * 0.5 ? max(0, c.duration - c.frame) : time
-        screen.show(.init(project: p, comp: c.id, revision: rev, time: t, scale: scale, draft: scrubbing))
+        let at = peeking ?? time, end = c.duration
+        let t = end > 0 && abs(at - end) < c.frame * 0.5 ? max(0, end - c.frame) : at
+        screen.show(.init(project: p, comp: c.id, revision: rev, time: t, scale: scale, draft: scrubbing || peeking != nil))
     }
 }

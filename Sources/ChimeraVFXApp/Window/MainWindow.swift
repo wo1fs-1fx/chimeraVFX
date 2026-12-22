@@ -170,10 +170,10 @@ final class EditorController: NSSplitViewController {
         super.init(nibName: nil, bundle: nil)
         splitView = Split()
         splitView.isVertical = false
-        splitView.autosaveName = "rows"
+        splitView.autosaveName = Saved.autosave("rows").map { NSSplitView.AutosaveName($0) }
         top.splitView = Split()
         top.splitView.isVertical = true
-        top.splitView.autosaveName = "columns"
+        top.splitView.autosaveName = Saved.autosave("columns").map { NSSplitView.AutosaveName($0) }
 
         func item(_ v: NSView, _ min: CGFloat, _ hold: Float, max: CGFloat? = nil) -> NSSplitViewItem {
             let c = NSViewController()
@@ -216,8 +216,8 @@ final class EditorController: NSSplitViewController {
         // The first time there is nothing remembered yet.
         guard !laidOut, view.bounds.width > 600 else { return }
         laidOut = true
-        if UserDefaults.standard.object(forKey: "NSSplitView Subview Frames rows") == nil { splitView.setPosition(view.bounds.height * 0.56, ofDividerAt: 0) }
-        if UserDefaults.standard.object(forKey: "NSSplitView Subview Frames columns") == nil {
+        if Saved.testing || UserDefaults.standard.object(forKey: "NSSplitView Subview Frames rows") == nil { splitView.setPosition(view.bounds.height * 0.56, ofDividerAt: 0) }
+        if Saved.testing || UserDefaults.standard.object(forKey: "NSSplitView Subview Frames columns") == nil {
             top.splitView.setPosition(330, ofDividerAt: 0)
             top.splitView.setPosition(view.bounds.width - 322, ofDividerAt: 1)
         }

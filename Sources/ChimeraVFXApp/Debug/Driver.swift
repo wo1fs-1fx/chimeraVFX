@@ -17,7 +17,7 @@ final class DriverApplication: NSApplication {
 ///
 /// The script is a list of steps, run one after another. Points are window coordinates from the top left.
 ///   {"size": [1512, 920]}                      the window's size
-///   {"demo": "edit"}                           opens a made-up project in memory ("edit", "empty", "vertical", "motion")
+///   {"demo": "edit"}                           opens a made-up project in memory: "edit", "vertical", "empty", "big" (300 clips, 3000 keyframes)
 ///   {"open": "project-id"}                     opens a saved project
 ///   {"click": [x, y], "count": 2, "flags": ["shift"], "right": true, "who": true}   ("who" prints the views under the pointer)
 ///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png"}   ("snap": a picture just before letting go)
@@ -25,8 +25,11 @@ final class DriverApplication: NSApplication {
 ///   {"key": "b", "flags": []}                  also "left", "right", "up", "down", "space", "delete", "escape", "return", "tab", "f9"
 ///   {"type": "Hello"}                          types into the field with the focus
 ///   {"use": {"effect": "glow"}, "on": "clip"}  adds a library item: effect, transition, title, motion, media, element, generator; "at": seconds, "lane": 1
+///   {"drop": {"effect": "glow"}, "path": [[x, y], [x, y]], "snap": "file.png", "cancel": true}   drags a library item (or {"files": ["/path"]}) over
+///                                              the window and lets go at the last point; "snap" is taken just before
 ///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
-///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went)
+///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, and "stallMs": the
+///                                              longest the interface was stuck since the last "state")
 /// The app quits after the last step.
 @MainActor
 enum Driver {
@@ -48,6 +51,7 @@ enum Driver {
         m.player.screen.setVisible(true)
         Task { @MainActor in
             await pause(0.4)
+            pulse.start()
             for (i, s) in steps.enumerated() { await run(s, i) }
             exit(0)
         }
@@ -79,11 +83,12 @@ enum Driver {
         if let p = s["panel"]?.text.flatMap(PanelState.Library.init(rawValue:)) { model.panels.library = p }
         if let u = s["use"]?.object?.first {
             let id = u.value.text ?? "", preset = s["preset"]?.text
-            let item: LibraryItem = ["effect": .effect(id, preset: preset), "transition": .transition(id, preset: preset), "title": .title(id), "motion": .motion(id), "media": .media(id), "element": .element(id), "generator": .generator(id, preset: preset), "look": .look(id), "stack": .stack(id)][u.key] ?? .element(id)
+            let item = library(u.key, id, preset)
             if let c = s["on"]?.text { model.use(item, at: .clip(c)) } else if let t = s["at"]?.double { model.use(item, at: .lane(s["lane"]?.int ?? 1, t, .free)) } else { model.use(item) }
             await pause(0.2)
         }
         if let m = s["menu"]?.text { menu(m); await pause(0.2) }
+        if let d = s["drop"]?.object?.first, let path = s["path"]?.array?.map({ point($0) }), !path.isEmpty { await drop(d.key, d.value, path, s); return }
         if s["click"] != nil {
             let p = point(s["click"]), f = flags(s)
             let n = s["count"]?.int ?? 1, right = s["right"]?.bool ?? false
@@ -120,6 +125,79 @@ enum Driver {
         if let p = s["snap"]?.text { snap(p) }
         if let p = s["state"]?.text { state(p) }
     }
+
+    private static func library(_ kind: String, _ id: String, _ preset: String?) -> LibraryItem {
+        switch kind {
+        case "effect": return .effect(id, preset: preset)
+        case "transition": return .transition(id, preset: preset)
+        case "generator": return .generator(id, preset: preset)
+        case "title": return .title(id)
+        case "motion": return .motion(id)
+        case "media": return .media(id)
+        case "look": return .look(id)
+        case "stack": return .stack(id)
+        default: return .element(id)
+        }
+    }
+
+    /// A drag from the library or the Finder, delivered the way AppKit does it.
+    private static func drop(_ kind: String, _ value: JSON, _ path: [NSPoint], _ s: JSON) async {
+        let b = NSPasteboard(name: .init("vfx.driver.drag"))
+        b.clearContents()
+        if kind == "files" { b.writeObjects((value.strings ?? []).map { NSURL(fileURLWithPath: $0) }) } else { b.writeObjects([Dragged.writer([library(kind, value.text ?? "", s["preset"]?.text)])]) }
+        let info = FakeDrag(b, window)
+        var over: NSView?, allowed: NSDragOperation = []
+        func target(_ p: NSPoint) -> NSView? { var v = hit(p); while let x = v { if !Set(x.registeredDraggedTypes).isDisjoint(with: b.types ?? []) { return x }; v = x.superview }; return nil }
+        var points = [path[0]]
+        for i in path.indices.dropFirst() { for k in 1...10 { let u = CGFloat(k) / 10; points.append(NSPoint(x: path[i - 1].x + (path[i].x - path[i - 1].x) * u, y: path[i - 1].y + (path[i].y - path[i - 1].y) * u)) } }
+        for p in points {
+            info.draggingLocation = p
+            let v = target(p)
+            if v !== over { over?.draggingExited(info); over = v; allowed = v?.draggingEntered(info) ?? [] } else { allowed = v?.draggingUpdated(info) ?? [] }
+            await pause(0.02)
+        }
+        if let f = s["snap"]?.text { await pause(0.25); snap(f) }
+        if s["cancel"]?.bool ?? false || over == nil || allowed == [] { over?.draggingExited(info); print("driver: drop \(over == nil ? "has no target" : (allowed == [] ? "refused" : "cancelled"))") } else if over!.prepareForDragOperation(info), over!.performDragOperation(info) { over!.concludeDragOperation(info) } else { print("driver: drop failed") }
+        await pause(0.35)
+    }
+
+    private final class FakeDrag: NSObject, NSDraggingInfo {
+        let draggingPasteboard: NSPasteboard
+        weak var draggingDestinationWindow: NSWindow?
+        var draggingLocation = NSPoint.zero
+        @MainActor init(_ b: NSPasteboard, _ w: NSWindow) { draggingPasteboard = b; draggingDestinationWindow = w; super.init() }
+        var draggingSourceOperationMask: NSDragOperation { .every }
+        var draggedImageLocation: NSPoint { draggingLocation }
+        var draggedImage: NSImage? { nil }
+        var draggingSource: Any? { nil }
+        var draggingSequenceNumber: Int { 1 }
+        func slideDraggedImage(to p: NSPoint) {}
+        var draggingFormation = NSDraggingFormation.default
+        var animatesToDestination = false
+        var numberOfValidItemsForDrop = 1
+        func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+        var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+        func resetSpringLoading() {}
+    }
+
+    /// Notices when the main thread is stuck.
+    private final class Pulse: @unchecked Sendable {
+        private let lock = NSLock()
+        private var sent: Double?, worst = 0.0
+        private var timer: DispatchSourceTimer?
+        func start() {
+            let t = DispatchSource.makeTimerSource(queue: .global(qos: .userInteractive))
+            t.schedule(deadline: .now(), repeating: 0.004)
+            t.setEventHandler { [self] in
+                lock.lock(); let waiting = sent != nil; if !waiting { sent = CACurrentMediaTime() }; lock.unlock()
+                if !waiting { DispatchQueue.main.async { [self] in lock.lock(); worst = max(worst, CACurrentMediaTime() - (sent ?? CACurrentMediaTime())); sent = nil; lock.unlock() } }
+            }
+            t.resume()
+            timer = t
+        }
+        func take() -> Double { lock.lock(); defer { worst = 0; lock.unlock() }; return worst }
+    }
+    private static let pulse = Pulse()
 
     private static func hit(_ p: NSPoint) -> NSView? { window.contentView?.hitTest(window.contentView!.convert(p, from: nil)) }
 
@@ -165,8 +243,14 @@ enum Driver {
         o["left"] = .number(model.timeline.left)
         o["toast"] = model.toast.map { .string($0.text) } ?? .null
         o["problems"] = .object(model.problems.mapValues { .string($0) })
+        o["stallMs"] = .number((pulse.take() * 10000).rounded() / 10)
         let s = model.player.screen.stats
-        o["playback"] = .object(["shown": .number(Double(s.shown)), "skipped": .number(Double(s.skipped)), "drawn": .number(Double(s.drawn)), "averageMs": .number((s.average * 10000).rounded() / 10), "worstMs": .number((s.worst * 10000).rounded() / 10), "resolution": .number((model.player.screen.ease * 100).rounded() / 100)])
+        func ms(_ x: Double) -> JSON { .number((x * 10000).rounded() / 10) }
+        var play: [String: JSON] = ["shown": .number(Double(s.shown)), "skipped": .number(Double(s.skipped)), "drawn": .number(Double(s.drawn))]
+        play["averageMs"] = ms(s.average)
+        play["worstMs"] = ms(s.worst)
+        play["resolution"] = .number((model.player.screen.ease * 100).rounded() / 100)
+        o["playback"] = .object(play)
         o["comp"] = JSON.from(model.comp)
         try? JSON.object(o).data(pretty: true).write(to: URL(fileURLWithPath: path))
     }
@@ -174,9 +258,33 @@ enum Driver {
 
 /// Made-up projects for trying the interface.
 enum Demo {
+    /// 300 clips on ten lanes with 3000 keyframes, to see whether everything stays quick.
+    private static func big(_ from: Project) -> Project {
+        var p = from, c = p.mainComp
+        let kinds: [ClipKind] = [.solid, .text, .shape, .adjustment]
+        for i in 0..<300 {
+            let lane = i % 10, main = lane == 0
+            let kind: ClipKind = main ? .solid : kinds[i % 4]
+            let shift: Double = main ? 0 : Double(i % 7) * 0.2
+            var x = Clip(id: "k\(i)", kind: kind, name: Theme.word(kind) + " \(i)", lane: lane, start: Double(i / 10) * 4 + shift, duration: main ? 4 : 2.6)
+            var fades: [Keyframe] = [], moves: [Keyframe] = []
+            for n in 0..<5 {
+                let t = Double(n) * 0.5
+                fades.append(Keyframe(t, .number(n % 2 == 0 ? 40 : 100), into: .bezier, out: .bezier))
+                moves.append(Keyframe(t, .point(Vec2(Double(n * 120 - 240), Double((n * 73) % 200))), into: .bezier, out: .bezier))
+            }
+            if x.spec("opacity") != nil { x.props["opacity"] = Prop(.number(100), keys: fades) }
+            if x.spec("position") != nil { x.props["position"] = Prop(.point(.zero), keys: moves) }
+            c.clips.append(x)
+        }
+        p.mainComp = c
+        return p
+    }
+
     static func project(_ name: String) -> Project {
         var p = Project(id: "demo", name: "Harbor Nights", width: name == "vertical" ? 1080 : 1920, height: name == "vertical" ? 1920 : 1080, fps: 30)
         if name == "empty" { return p }
+        if name == "big" { return big(p) }
         let folder = ProcessInfo.processInfo.environment["CHIMERAVFX_DEMO_MEDIA"] ?? ""
         for (i, f) in ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).sorted().enumerated() where !f.hasPrefix(".") {
             if var m = try? MediaProbe.inspect(URL(fileURLWithPath: folder).appendingPathComponent(f)) { m.id = "m\(i)"; p.media.append(m) }

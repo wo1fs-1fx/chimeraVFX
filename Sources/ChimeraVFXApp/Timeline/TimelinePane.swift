@@ -7,23 +7,32 @@ import VFXCore
 final class TimelinePane: NSView {
     private let model: AppModel
     private var watchers: [Watcher] = []
+    private let curves: CurvePane
     init(_ model: AppModel) {
         self.model = model
+        curves = CurvePane(model)
         super.init(frame: .zero)
         wantsLayer = true
+        addSubview(curves)
         watchers = [Watcher { [weak self] in
             guard let self else { return }
             _ = (self.model.revision, self.model.selection, self.model.player.time, self.model.timeline.left, self.model.timeline.perSecond)
             self.needsDisplay = true
+            if self.curves.isHidden == self.model.panels.showCurves { self.curves.isHidden = !self.model.panels.showCurves; self.needsLayout = true }
         }]
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override var isFlipped: Bool { true }
-    override func layout() { super.layout(); model.timeline.width = bounds.width - 120 }
+    override func layout() {
+        super.layout()
+        model.timeline.width = bounds.width - TimelineState.header
+        let h = max(180, bounds.height * 0.5)
+        curves.frame = NSRect(x: 0, y: bounds.height - h, width: bounds.width, height: h)
+    }
 
     private func rect(_ k: Clip, _ lanes: [Int]) -> NSRect {
         let row = lanes.firstIndex(of: k.lane) ?? 0
-        return NSRect(x: 120 + model.timeline.x(k.start), y: 30 + Double(row) * 52, width: k.duration * model.timeline.perSecond, height: 48)
+        return NSRect(x: TimelineState.header + model.timeline.x(k.start), y: 30 + Double(row) * 52, width: k.duration * model.timeline.perSecond, height: 48)
     }
 
     override func draw(_ dirty: NSRect) {
@@ -37,12 +46,12 @@ final class TimelinePane: NSView {
             (k.name as NSString).draw(at: NSPoint(x: r.minX + 6, y: r.minY + 4), withAttributes: [.font: Theme.font(11, 550), .foregroundColor: t.ink])
         }
         Theme.accentBright.setFill()
-        NSRect(x: 120 + model.timeline.x(model.player.time), y: 0, width: 1, height: bounds.height).fill()
+        NSRect(x: TimelineState.header + model.timeline.x(model.player.time), y: 0, width: 1, height: bounds.height).fill()
     }
 
     override func mouseDown(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil)
-        if p.y < 28 { model.player.seek(model.timeline.time(p.x - 120)); return }
+        if p.y < 28 { model.player.seek(model.timeline.time(p.x - TimelineState.header)); return }
         let lanes = Timeline.lanes(model.comp)
         model.select(model.comp.clips.first { rect($0, lanes).contains(p) }?.id, extending: e.modifierFlags.contains(.shift))
     }

@@ -21,7 +21,7 @@ final class TimelineState {
             case .select: return "Select and move (V)"
             case .blade: return "Blade: cut clips (B)"
             case .slip: return "Slip: show another part of a clip (Y)"
-            case .hand: return "Pan (H, or hold Space and drag)"
+            case .hand: return "Pan (H)"
             case .zoom: return "Zoom (Z)"
             }
         }
@@ -31,7 +31,12 @@ final class TimelineState {
     /// What a drag is lined up with at this moment: where, and in words.
     struct Guide: Equatable { var t: Double; var label: String; var lanes: ClosedRange<Int>? }
 
+    /// Width of the column with the lanes' names. The curve editor's list has the same width, so both share the time axis to its right.
+    static let header = 148.0
+
     var tool = Tool.select
+    /// The viewer shows the frame under the pointer while it moves over the timeline.
+    var skimming = Saved.bool("skimming", false) { didSet { Saved.set("skimming", skimming) } }
     var snapping = Saved.bool("snapping", true) { didSet { Saved.set("snapping", snapping) } }
     var rows = Rows(rawValue: Saved.text("rows", "medium")) ?? .medium { didSet { Saved.set("rows", rows.rawValue) } }
     /// Points for each second: the zoom.
@@ -46,7 +51,7 @@ final class TimelineState {
     var opened: Set<ID> = []
     /// Only these properties in the rows (after pressing P, S, R, T), or all animated ones.
     var shown: Set<String>?
-    /// The property the curve editor shows, when it isn't simply the animated ones of the selected clip.
+    /// The properties the curve editor shows, when they aren't simply the animated ones of the selected clip.
     var curves: Set<PropRef> = []
     var guide: Guide?
 
@@ -86,7 +91,7 @@ final class ViewerState {
     var grid = Saved.bool("grid", false) { didSet { Saved.set("grid", grid) } }
     /// Only the picture, over everything.
     var fullScreen = false
-    /// Shows the picture without this effect, to compare (a clip or effect id), while held.
+    /// Shows the picture without this effect, or without any effect of this clip, to compare: set while a button is held.
     var bypass: ID?
     /// Text being typed on the picture.
     var typing: ID?
@@ -120,11 +125,17 @@ final class PanelState {
     var showSettings = false
 }
 
-/// Small choices that last between launches.
+/// Small choices that last between launches. (Runs of the test driver neither see nor change them.)
+@MainActor
 enum Saved {
-    private static var d: UserDefaults { .standard }
-    static func bool(_ k: String, _ fallback: Bool) -> Bool { d.object(forKey: k) as? Bool ?? fallback }
-    static func number(_ k: String, _ fallback: Double) -> Double { d.object(forKey: k) as? Double ?? fallback }
-    static func text(_ k: String, _ fallback: String) -> String { d.string(forKey: k) ?? fallback }
-    static func set(_ k: String, _ v: Any?) { d.set(v, forKey: k) }
+    static let testing = CommandLine.arguments.contains("--drive")
+    private static var memory: [String: Any] = [:]
+    private static func get(_ k: String) -> Any? { testing ? memory[k] : UserDefaults.standard.object(forKey: k) }
+    static func bool(_ k: String, _ fallback: Bool) -> Bool { get(k) as? Bool ?? fallback }
+    static func number(_ k: String, _ fallback: Double) -> Double { get(k) as? Double ?? fallback }
+    static func text(_ k: String, _ fallback: String) -> String { get(k) as? String ?? fallback }
+    static func list(_ k: String) -> [String] { get(k) as? [String] ?? [] }
+    static func set(_ k: String, _ v: Any?) { if testing { memory[k] = v } else { UserDefaults.standard.set(v, forKey: k) } }
+    /// Where views keep their own layout (split views, windows): nil in tests.
+    static func autosave(_ name: String) -> String? { testing ? nil : name }
 }

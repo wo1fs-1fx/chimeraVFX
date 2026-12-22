@@ -26,16 +26,9 @@ extension AppModel {
     /// Puts a library item where it belongs. This is what dropping, double-clicking and the menus do.
     func use(_ item: LibraryItem, at place: Place = .playhead) {
         switch item {
-        case .media(let id):
-            guard let m = project?.item(id) else { return }
-            insert([clip(for: m)], at: place, name: "Add \(m.name)")
-        case .generator(let type, let preset):
-            guard let def = EffectRegistry.shared[type] else { return }
-            var k = Clip(id: "1", kind: .solid, name: def.name, lane: 1, duration: 5)
-            k.props["color"] = Prop(.color(.clear))
-            let values = def.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
-            k.effects = [Effect(id: "e", type: type, params: values.mapValues { Prop($0) })]
-            insert([k], at: place, name: "Add \(def.name)")
+        case .media, .generator:
+            guard let list = clips(for: item), let k = list.first else { return }
+            insert(list, at: place, name: "Add \(k.name)")
         case .effect(let type, let preset):
             if case .clip(let id) = place { addEffect(type, preset: preset, to: selection.contains(id) ? nil : [id]); if !selection.contains(id) { let e = effect; select(id); effect = e } } else { addEffect(type, preset: preset) }
         case .stack(let id):
@@ -69,6 +62,23 @@ extension AppModel {
             var k = element(kind)
             if case .picture(let p) = place { k.props["position"] = Prop(.point(p)) }
             insert([k], at: place, name: "Add \(k.name)")
+        }
+    }
+
+    /// The clips a library item becomes, for showing where they will land while it is dragged. nil for things that go on clips.
+    func clips(for item: LibraryItem) -> [Clip]? {
+        switch item {
+        case .media(let id): return project?.item(id).map { [clip(for: $0)] }
+        case .element(let kind): return [element(kind)]
+        case .title(let id): return PresetRegistry.shared.title(id).map { t in t.build(t.fields.map(\.example), .init(comp: comp, start: 0, duration: t.duration)) }
+        case .generator(let type, let preset):
+            guard let def = EffectRegistry.shared[type] else { return nil }
+            var k = Clip(id: "1", kind: .solid, name: def.name, lane: 1, duration: 5)
+            k.props["color"] = Prop(.color(.clear))
+            let values = def.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
+            k.effects = [Effect(id: "e", type: type, params: values.mapValues { Prop($0) })]
+            return [k]
+        case .effect, .transition, .motion, .stack, .look: return nil
         }
     }
 
