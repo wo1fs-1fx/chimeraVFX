@@ -256,7 +256,8 @@ public struct ExportPlan: Sendable {
     }
 
     var bytes: Int {
-        let pixels = Double(width * height * frames)
+        // Where there is only the background, pictures take next to nothing.
+        let filled = seconds - empty, pixels = Double(width * height) * rate.value * filled
         switch format {
         // Between flat graphics (a fifth of it) and photos in motion (half as much again).
         case .gif: return Int(pixels * quality.pick(0.3, 0.38, 0.48, 0.48))
@@ -265,7 +266,7 @@ public struct ExportPlan: Sendable {
         case .wav: return Int(seconds * Mixer.rate) * 6
         default:
             let sound = audio ? (format == .h264 || format == .hevc ? Double(ExportPlan.soundRate) / 8 : Mixer.rate * 6) : 0
-            return Int(seconds * (Double(bitRate) / 8 + sound))
+            return Int(filled * Double(bitRate) / 8 + seconds * sound)
         }
     }
 }
