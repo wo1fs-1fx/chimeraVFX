@@ -125,6 +125,7 @@ enum MainMenu {
             ActionItem("Recent Exports", if: { open() && !m.exports.jobs.isEmpty }) { m.panels.over = .exports },
             ActionItem("Save Picture…", "s", [.command, .option], if: { open() && clips() }) { m.savePicture() },
             ActionItem("Copy Picture", if: { open() && clips() }) { m.copyPicture() },
+            ActionItem("Save Captions…", if: { open() && m.hasCaptions }) { m.saveCaptions() },
             line,
             ActionItem("Save", "s", if: open) { m.saveByHand() },
             ActionItem("Rename Project…", if: open) { m.panels.renaming = true },
