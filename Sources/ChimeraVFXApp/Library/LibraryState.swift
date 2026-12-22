@@ -160,8 +160,6 @@ final class LibraryState {
     private(set) var missing: Set<ID> = []
     /// Files being analyzed, and for what.
     var busy: [ID: String] = [:]
-    /// Folders that are being gone through.
-    var gathering = 0
 
     private var files: [Card] {
         var list = (model.project?.media ?? []).filter { kind == nil || $0.kind == kind }
@@ -203,7 +201,11 @@ final class LibraryState {
     private(set) var chosen: [Tab: [String]] = [:]
     var picked: [String] { chosen[tab] ?? [] }
     var lead: Card? { picked.last.flatMap { id in card(id) } }
-    var pickedCards: [Card] { picked.compactMap { card($0) } }
+    var pickedCards: [Card] {
+        if picked.count < 2 { return picked.compactMap { card($0) } }
+        let all = Dictionary(shelves.flatMap(\.cards).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return picked.compactMap { all[$0] }
+    }
     // Set by the grid: puts the keys on it, the same and selects something, scrolls to a card.
     @ObservationIgnored var takeKeys: () -> Void = {}
     @ObservationIgnored var focusGrid: () -> Void = {}

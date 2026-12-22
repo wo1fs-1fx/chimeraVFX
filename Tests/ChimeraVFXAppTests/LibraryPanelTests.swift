@@ -173,6 +173,70 @@ struct LibraryPanelTests {
         #expect(m.project?.media.count == 1 && m.comp.clips.count == 1)
     }
 
+    /// A whole folder comes in in the order Finder shows it, however long each file takes to look at, and as one step.
+    @Test func wholeFolders() async throws {
+        let s = try await library(.media), m = s.model, folder = ModelBench.home.appendingPathComponent("Trip \(UUID().uuidString)", isDirectory: true)
+        let names = (1...12).map { "Shot \($0)" }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for n in names { try ModelBench.png().write(to: folder.appendingPathComponent("\(n).png")) }
+        try "no picture".write(to: folder.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
+        m.bring([folder], s)
+        #expect(m.importing == 1)
+        #expect(await ModelBench.until { m.project?.media.count == 12 })
+        #expect(m.project?.media.map(\.name) == names && m.importing == 0 && m.done.map(\.name) == ["Import 12 Files"])
+        #expect(await ModelBench.until { s.pickedFiles.count == 12 })
+        // Again: nothing new, and nothing to undo.
+        m.bring([folder], s)
+        #expect(await ModelBench.until { m.importing == 0 })
+        #expect(m.project?.media.count == 12 && m.done.count == 1)
+        let empty = folder.appendingPathComponent("Empty", isDirectory: true)
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        m.bring([empty], s)
+        #expect(await ModelBench.until { m.toast != nil })
+        #expect(m.toast?.text == "There are no videos, pictures or sounds in there." && m.importing == 0)
+    }
+
+    /// What macOS can't open is converted after a question, and then goes where it was dropped. Stopping leaves nothing behind.
+    @Test(.enabled(if: MediaProbe.converter != nil, "needs ffmpeg")) func foreignFiles() async throws {
+        let m = try ModelBench.open(), folder = ModelBench.home.appendingPathComponent("Foreign \(UUID().uuidString)", isDirectory: true), film = folder.appendingPathComponent("Talk.mkv")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let p = Process()
+        p.executableURL = MediaProbe.converter
+        p.arguments = ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc=duration=2:size=64x48:rate=10", "-c:v", "mpeg4", film.path]
+        try p.run()
+        p.waitUntilExit()
+        let id = try #require(m.project?.id), own = Places.assets(id)
+        func left() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: own.path)) ?? []).sorted() }
+
+        m.place(files: [film], at: .playhead)
+        #expect(await ModelBench.until { m.panels.question != nil })
+        #expect(m.panels.question?.title == "Convert “Talk.mkv”?" && m.done.isEmpty)
+        m.panels.question?.action()
+        m.conversions.first?.stop()
+        #expect(await ModelBench.until { m.conversions.isEmpty })
+        #expect(m.project?.media.isEmpty == true && left() == [])
+
+        m.place(files: [film], at: .playhead)
+        #expect(await ModelBench.until { m.panels.question?.title == "Convert “Talk.mkv”?" })
+        m.panels.question?.action()
+        #expect(await ModelBench.until { !m.comp.clips.isEmpty })
+        #expect(left() == ["Talk.mp4"])
+        #expect(m.done.map(\.name) == ["Add Talk"] && m.conversions.isEmpty)
+        #expect(m.project?.media.first?.path == "asset:Talk.mp4" && abs((m.comp.clips.first?.duration ?? 0) - 2) < 0.11)
+    }
+
+    /// What is wrong with a file is said without a line for the Terminal.
+    @Test func plainReasons() throws {
+        func why(_ name: String, _ first: [UInt8]) throws -> String {
+            let u = ModelBench.home.appendingPathComponent(name)
+            try Data(first + [UInt8](repeating: 0, count: 60)).write(to: u)
+            do { _ = try MediaProbe.inspect(u); return "" } catch { return MediaWords.why(error, u) }
+        }
+        #expect(try why("Talk.mkv", [0x1A, 0x45, 0xDF, 0xA3]) == "“Talk.mkv” is an MKV (Matroska) file, which macOS can't open. Convert it to MP4 first, or install ffmpeg: then chimeraVFX does it for you.")
+        #expect(try why("Song.wma", [0x30, 0x26, 0xB2, 0x75]) == "“Song.wma” is a Windows Media file, which macOS can't open. Convert it to M4A first, or install ffmpeg: then chimeraVFX does it for you.")
+        #expect(MediaWords.why(CommandError("It is empty."), URL(fileURLWithPath: "/tmp/One.png")) == "One.png: It is empty.")
+    }
+
     // MARK: Looks
 
     /// Look files that are dropped lie on a shelf of their own and are selected; what isn't a look is said in plain words.
@@ -194,14 +258,32 @@ struct LibraryPanelTests {
         #expect(await ModelBench.until { !s.shelves.contains { $0.symbol == "person.crop.circle" } })
     }
 
-    /// VoiceOver finds titles and cards, those out of sight too, and can use them.
-    @Test func cardsCanBeHeard() async throws {
-        let s = try await library()
+    /// The grid in a window that isn't on the screen.
+    private func shown(_ s: LibraryState) -> (CardGrid, NSWindow) {
         let grid = CardGrid(s), w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 330, height: 400), styleMask: .borderless, backing: .buffered, defer: true)
         w.isReleasedWhenClosed = false
         w.contentView = grid
         grid.layoutSubtreeIfNeeded()
         grid.sheet.widthChanged()
+        return (grid, w)
+    }
+
+    /// Select All means the files while the library has the keys, and among effects the clips.
+    @Test func selectAll() async throws {
+        let (s, _) = try await files(), (grid, w) = shown(s)
+        defer { grid.sheet.close(); w.close() }
+        let e = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0))
+        #expect(!grid.performKeyEquivalent(with: e))
+        w.makeFirstResponder(grid.sheet)
+        #expect(grid.performKeyEquivalent(with: e) && s.pickedFiles == ["m1", "m2"])
+        s.model.panels.library = .effects
+        #expect(await ModelBench.until { s.tab == .effects && !grid.sheet.slots.contains(where: \.card.isFile) })
+        #expect(!grid.performKeyEquivalent(with: e))
+    }
+
+    /// VoiceOver finds titles and cards, those out of sight too, and can use them.
+    @Test func cardsCanBeHeard() async throws {
+        let s = try await library(), (grid, w) = shown(s)
         defer { grid.sheet.close(); w.close() }
         let parts = try #require(grid.sheet.accessibilityChildren() as? [NSAccessibilityElement])
         #expect(parts.filter { $0.accessibilityRole() == .staticText }.map { $0.accessibilityLabel() } == s.shelves.map(\.title))
