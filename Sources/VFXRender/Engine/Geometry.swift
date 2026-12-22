@@ -34,6 +34,13 @@ public struct Placement3D: Sendable {
         return h.z > 1e-9 ? Vec2(h.x / h.z, h.y / h.z) : nil
     }
 
+    /// The frame as the picture sees it: its middle and its size in picture coordinates. nil when a part of it is behind the camera.
+    func view(of frame: Vec2) -> (middle: Vec2, size: Vec2)? {
+        let w = frame.x / 2, h = frame.y / 2, c = [Vec2(-w, -h), Vec2(w, -h), Vec2(w, h), Vec2(-w, h)].compactMap(unproject), x = c.map(\.x), y = c.map(\.y)
+        guard c.count == 4, let a = x.min(), let b = x.max(), let t = y.min(), let u = y.max() else { return nil }
+        return (Vec2((a + b) / 2, (t + u) / 2), Vec2(b - a, u - t))
+    }
+
     /// True when the picture covers the whole frame.
     public func covers(_ frame: Vec2) -> Bool {
         let w = frame.x / 2, h = frame.y / 2
