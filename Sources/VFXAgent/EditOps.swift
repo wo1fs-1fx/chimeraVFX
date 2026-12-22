@@ -662,7 +662,8 @@ enum Editing {
             // (These its clips take over.)
             var own = k
             own.enabled = true; own.muted = false; own.parent = nil; own.matte = nil
-            guard let a = Timeline.unnest(k.id, in: c.id, &p) else { throw CommandError("What is in \(k.label) is gone.") }
+            if let n = p.comp(k.comp), Reframe.isOther(n, c) { call.warn("It was made for a frame of \(n.width)×\(n.height): places and sizes of what is in it were changed to fit this one.") }
+            guard let a = Reframe.unnest(k.id, in: c.id, &p) else { throw CommandError("What is in \(k.label) is gone.") }
             if case let x = Show.extras(own, c), !x.isEmpty { call.warn("What was set on the group itself (\(x)) is gone.") }
             if !a.loose.isEmpty { call.warn("\(Finder.some(a.loose)) followed or showed through the group, and stand\(a.loose.count == 1 ? "s" : "") alone now.") }
             if !a.unseen.isEmpty { call.warn("\(Finder.some(a.unseen)) lay outside of the part that was shown, and \(a.unseen.count == 1 ? "is" : "are") gone.") }

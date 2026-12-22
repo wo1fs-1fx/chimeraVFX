@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import VFXAgent
 import VFXCore
 import VFXRender
 
@@ -623,7 +624,7 @@ extension AppModel {
         var made: [ID] = [], alone: [Clip] = [], unseen: [Clip] = [], own = false
         edit(list.count == 1 ? "Unnest “\(list[0].name)”" : "Unnest Clips") { p in
             for k in list {
-                guard let a = Timeline.unnest(k.id, in: id, &p) else { continue }
+                guard let a = Reframe.unnest(k.id, in: id, &p) else { continue }
                 made += a.clips; alone += a.loose; unseen += a.unseen
                 own = own || !k.effects.isEmpty || !k.masks.isEmpty || k.blend != .normal || k.specs.contains { s in k.props[s.id].map { $0.isAnimated || $0.value != s.def } ?? false }
             }
