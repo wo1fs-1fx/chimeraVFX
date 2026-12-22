@@ -134,7 +134,13 @@ enum CommandWords {
         Snapping: magnet
         Skimming: hover scrub
         Magnetic Lane: storyline ripple position
-        Library: browser effects panel sidebar
+        Library: browser panel sidebar
+        Browse: library panel
+        Media: files footage photos bin
+        Effects: filters fx
+        Titles: text templates
+        Motion: animation presets
+        Looks: grade grading luts filters color
         Inspector: properties effect controls panel sidebar
         Agent Activity: log ai
         Handles on the Picture: transform controls overlays

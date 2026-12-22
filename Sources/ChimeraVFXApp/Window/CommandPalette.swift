@@ -71,7 +71,7 @@ final class CommandList {
     func prepare() async {
         await Task.detached(priority: .userInitiated) { _ = LookStore.shared.all; _ = CommandWords.all }.value
         let made = read()
-        library = (made.count, made.entries, await Task.detached(priority: .userInitiated) { made.words.map { Matcher.Text($0, $1, group: $2, presets: $3) } }.value)
+        library = (made.count, made.entries, await Task.detached(priority: .userInitiated) { made.words.map { Matcher.Text($0, $1, group: $2, menu: $3, presets: $4) } }.value)
         for s in Set(made.entries.map(\.symbol) + CommandList.symbols.values + CommandList.elements.values.map(\.symbol) + ClipKind.allCases.map(Theme.symbol) + ["film.stack"]) {
             try? await Task.sleep(for: .milliseconds(30))
             for c in [Theme.text2, Theme.accent] { _ = Ink.symbol(s, 12, c, .medium) }
@@ -111,7 +111,7 @@ final class CommandList {
                 guard name != "Command Palette…", name != "Cross Dissolve", !said.contains(name) else { continue }
                 let item = i
                 out.append(Entry(id: "menu:" + (path + [name]).joined(separator: "/"), title: mine?.words ?? name, detail: path.joined(separator: " ▸ "), kind: "", symbol: element?.symbol ?? CommandList.symbols[path[0]] ?? "command",
-                                 keys: Keycaps.of(i), on: mine?.isOn ?? false, needs: needs, aside: mine == nil || values.contains(path[path.count - 1]), place: 0, menu: path.count > 1 ? path[path.count - 1] : "", names: CommandWords.of([name] + path), tags: (element?.tags ?? []).joined(separator: " ")) { [weak self] in
+                                 keys: Keycaps.of(i), on: mine?.isOn ?? false, needs: needs, aside: mine == nil || values.contains(path[path.count - 1]), place: 0, menu: path.count > 1 ? path[path.count - 1] : "", names: CommandWords.of([name] + path), tags: (element.map { $0.tags + ["element"] } ?? []).joined(separator: " ")) { [weak self] in
                     if let needs { self?.model?.say(needs + ".") } else if let mine { mine.fire() } else { NSApp.sendAction(a, to: item.target, from: item) }
                 })
             }
@@ -143,7 +143,7 @@ final class CommandList {
     private func things() -> (entries: [Entry], texts: [Matcher.Text]) {
         if library.count != CommandList.count {
             let made = read()
-            library = (made.count, made.entries, made.words.map { Matcher.Text($0, $1, group: $2, presets: $3) })
+            library = (made.count, made.entries, made.words.map { Matcher.Text($0, $1, group: $2, menu: $3, presets: $4) })
         }
         return (library.entries, library.texts)
     }
@@ -152,13 +152,13 @@ final class CommandList {
         return EffectRegistry.shared.all.count + r.motions.count + r.titles.count + r.stacks.count + LookStore.shared.all.count
     }
 
-    private func read() -> (count: Int, entries: [Entry], words: [(title: String, more: String, group: String, presets: String)]) {
-        var out: [Entry] = [], words: [(String, String, String, String)] = [], places: [String: Double] = [:]
+    private func read() -> (count: Int, entries: [Entry], words: [(title: String, more: String, group: String, kind: String, presets: String)]) {
+        var out: [Entry] = [], words: [(String, String, String, String, String)] = [], places: [String: Double] = [:]
         func add(_ item: LibraryItem, _ id: String, _ title: String, _ detail: String, _ kind: String, _ symbol: String, _ tags: [String] = [], in group: String? = nil, presets: [EffectPreset] = [], keys: [String] = []) {
             let group = group ?? detail, place = places[kind + group, default: 0]
             places[kind + group] = place + 0.25
             out.append(Entry(id: "\(kind):\(id)", title: title, detail: detail, kind: kind, symbol: symbol, keys: keys, place: min(3, place), item: item) { [weak model] in model?.use(item) })
-            words.append((title, ([kind, detail] + tags).joined(separator: " "), group, presets.map(\.name).joined(separator: " ")))
+            words.append((title, ([detail] + tags).joined(separator: " "), group, kind, presets.map(\.name).joined(separator: " ")))
         }
         let r = PresetRegistry.shared
         // (The effect behind the looks does nothing without one.)
@@ -340,7 +340,7 @@ enum Matcher {
         /// Other names for it.
         let names: [UInt8]
         let more: [UInt8]
-        /// The name of what it belongs to, and that of its menu.
+        /// The name of what it belongs to, and that of its menu, or of all things of its kind.
         let group: [UInt8], menu: [UInt8]
         /// What its presets are called.
         let presets: [UInt8]
