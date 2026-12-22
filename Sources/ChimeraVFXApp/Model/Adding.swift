@@ -673,11 +673,3 @@ private extension Clip {
         return k
     }
 }
-
-extension Comp {
-    /// A name that no clip has yet: "Rectangle", then "Rectangle 2". Lists and expressions know clips by their names.
-    func freeName(_ n: String) -> String {
-        let taken = Set(clips.map(\.name))
-        return n.isEmpty || !taken.contains(n) ? n : (2...).lazy.map { "\(n) \($0)" }.first { !taken.contains($0) } ?? n
-    }
-}

@@ -26,6 +26,8 @@ final class Tools: @unchecked Sendable {
     }
     var engine: RenderEngine { kit.engine }
     var mixer: Mixer { kit.mixer }
+    var pool: MediaPool { kit.pool }
+    var subjects: SubjectFinder { kit.subjects }
 
     private func tidyLater() {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60) { [weak self] in

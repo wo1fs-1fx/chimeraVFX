@@ -1,0 +1,136 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+import VFXEffects
+import VFXRender
+import simd
+
+/// Titles and effects stick to something that moves in a video.
+@Suite struct TrackTests {
+    /// A thing in many colors, 60 × 50 pixels, that goes three pixels a picture to the right from (160, 180); after two seconds comes another shot without it.
+    private static let film: URL = {
+        let u = Bench.home.appendingPathComponent("moving.mov")
+        @Sendable func boxes(_ g: CGContext, _ seed: UInt64, _ r: CGRect, _ n: Int, _ size: Double) {
+            var s = seed
+            func next() -> Double { s = s &* 6364136223846793005 &+ 1442695040888963407; return Double(s >> 40) / Double(1 << 24) }
+            for _ in 0..<n {
+                g.setFillColor(CGColor(srgbRed: next(), green: next(), blue: next(), alpha: 1))
+                let w = size * (0.4 + next()), h = size * (0.4 + next())
+                g.fill(CGRect(x: r.minX + next() * (r.width - w), y: r.minY + next() * (r.height - h), width: w, height: h))
+            }
+        }
+        do {
+            try Material.movie(u, width: 640, height: 360, seconds: 3, sound: false, paint: { g, i in
+                let all = CGRect(x: 0, y: 0, width: 640, height: 360)
+                g.setFillColor(CGColor(gray: i < 60 ? 0.3 : 0.8, alpha: 1)); g.fill(all)
+                boxes(g, i < 60 ? 5 : 99, all, 50, 60)
+                guard i < 60 else { return }
+                let r = CGRect(x: 130 + 3 * Double(i), y: 155, width: 60, height: 50)
+                g.setFillColor(CGColor(gray: 0.95, alpha: 1)); g.fill(r)
+                boxes(g, 21, r, 24, 13)
+            })
+        } catch { Issue.record("the film could not be made: \(error)") }
+        return u
+    }()
+
+    /// The film as c2, and a text c3 over it from 0.5 to 1.5 s.
+    private func bench(_ more: JSON = [:]) throws -> Bench {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Self.film.path), "at": 0])
+        if more.object?.isEmpty == false { b.ok(["op": "set", "clip": "c2", "set": more]) }
+        b.ok(["op": "add_text", "text": "This one", "at": 0.5, "duration": 1, "position": "0, -100", "size": 40])
+        return b
+    }
+    /// The box around it at a moment of the film, in percent of the frame.
+    private func box(_ t: Double) -> JSON { .string("\((130 + 90 * t) / 6.4), \(155 / 3.6), \((190 + 90 * t) / 6.4), \(205 / 3.6)") }
+    private func place(_ id: ID, _ b: Bench, _ t: Double) throws -> Vec2 {
+        let k = try b.clip(id), v = Geometry.world(k, Evaluator(project: b.p, comp: b.c), time: t) * SIMD4(0, 0, 0, 1)
+        return Vec2(v.x, v.y)
+    }
+
+    @Test func aTitleSticksToWhatMovesWithoutAJump() throws {
+        let b = try bench(), before = try place("c3", b, 1), r = b.ok(["op": "track", "clip": "c2", "box": box(1), "at": 1, "attach": "c3"])
+        let id = try #require(r.data["null"]?.text), null = try b.clip(id)
+        #expect(null.kind == .null && null.name == "Spot in moving" && null.start == 0.5 && null.duration == 1 && null.lane == 2, "\(null.name), \(null.start), \(null.duration), \(null.lane)")
+        let after = try place("c3", b, 1)
+        #expect(try b.clip("c3").parent == id && (after - before).length < 0.05)
+        // It goes as fast as the thing, with hardly any keyframes.
+        for t in [0.5, 0.8, 1.2, 1.4] { let q = try place("c3", b, t) - before; #expect(abs(q.x - 90 * (t - 1)) < 1 && abs(q.y) < 1, "\(t): \(q)") }
+        #expect((1...4).contains(null.prop("position").keys.count) && null.props["scale"] == nil && null.props["rotation"] == nil)
+        #expect(r.message.contains(id) && r.message.contains("“This one” hangs on it") && r.data["lost_after"]?.isNull ?? true, "\(r.message)")
+
+        // One step.
+        b.ok(["op": "undo"])
+        let undone = try b.clip("c3")
+        #expect(undone.parent == nil && b.c.clip(id) == nil)
+    }
+
+    @Test func aTitleCanBePutBesideItAndAllOfItGoes() throws {
+        let b = try bench()
+        b.ok(["op": "track", "point": "39.0625%, 50%", "at": 1, "attach": "c3", "place": "above", "scale": true, "rotation": "yes"])
+        let null = try #require(b.c.clips.first { $0.kind == .null }), text = try b.clip("c3"), at = try #require(Sizing.box(text, b.p, b.c, at: 1))
+        // The point was all that was said: the text stands over it, in its middle.
+        #expect(abs((at.min.x + at.max.x) / 2 + 70) < 1.5 && at.max.y < -15 && at.max.y > -40, "\(at)")
+        #expect(abs(Evaluator(project: b.p, comp: b.c).value(null, "scale", at: 0.2).point.x - 100) < 2)
+
+        // A title of several clips goes as one.
+        let made = b.ok(["op": "add_title", "title": "clean line", "texts": ["Ada Lovelace", "Mathematician"], "at": 0.5, "duration": 1]), id = try #require(made.data["clip"]?.text ?? made.data["clips"]?.array?.first?.text)
+        let r = b.ok(["op": "track", "clip": "c2", "box": box(1), "at": 1, "attach": .string(id)]), n = try #require(r.data["null"]?.text), all = Titles.parts(id, b.c)
+        #expect(!all.isEmpty && Set(all.filter { k in !all.contains { $0.id == k.parent } }.map(\.parent)) == [n], "\(all.map { ($0.id, $0.parent ?? "–") })")
+    }
+
+    @Test func itSaysWhereItWasLostAndGoesOn() throws {
+        let b = try bench(), r = b.ok(["op": "track", "clip": "c2", "box": box(1), "at": 1])
+        #expect(abs((r.data["lost_after"]?.double ?? 0) - 59 / 30) < 0.01 && r.data["why"]?.text == "cut" && r.message.contains("another shot begins"), "\(r.message) \(r.data.string())")
+        let id = try #require(r.data["null"]?.text), was = try b.clip(id)
+        #expect(was.start == 0 && was.duration == 3)
+
+        // From a moment on again: what was there before stays.
+        let more = b.ok(["op": "track", "clip": "c2", "null": .string(id), "box": box(1.5), "at": 1.5]), now = try b.clip(id)
+        #expect(more.message.contains("goes on with it") && now.prop("position").keys.first == was.prop("position").keys.first && b.c.clips.filter { $0.kind == .null }.count == 1, "\(more.message)")
+        for t in [0.3, 1, 1.4, 1.8] { let q = try place(id, b, t); #expect(abs(q.x - (90 * t - 160)) < 1.2 && abs(q.y) < 1, "\(t): \(q)") }
+    }
+
+    @Test func slowerLargerAndTurnedItIsStillThere() throws {
+        let b = try bench(["speed": 0.5, "scale": 120, "rotation": 90])
+        // At half speed the picture of 0.5 s shows at 1 s: 45 pixels on, 115 from the middle to the left. Turned, left is up.
+        let r = b.ok(["op": "track", "clip": "c2", "point": "0, -138", "at": 1, "to": 3]), id = try #require(r.data["null"]?.text)
+        // (Each picture shows for two frames.)
+        for t in [0.2, 1.5, 2.5] { let q = try place(id, b, t), y = 1.2 * (3 * (t * 15).rounded(.down) - 160); #expect(abs(q.x) < 1 && abs(q.y - y) < 1, "\(t): \(q)") }
+    }
+
+    @Test func aCenterOfAnEffectAndAMaskGoAlong() throws {
+        let b = try bench()
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "bulge"])
+        let r = b.ok(["op": "track", "clip": "c2", "box": box(1), "at": 1, "effect": "bulge", "to": 1.5]), film = try b.clip("c2"), p = try #require(film.effects.first?.params["center"])
+        #expect(b.c.clips.allSatisfy { $0.kind != .null } && p.isAnimated && r.message.contains("bulge.center of c2 goes along"), "\(r.message)")
+        #expect((p.keyed(at: 1, path: false).point - Vec2(39.06, 50)).length < 0.3 && (p.keyed(at: 0, path: false).point - Vec2(25, 50)).length < 0.3, "\(p)")
+
+        b.ok(["op": "add_mask", "clip": "c2", "shape": "ellipse", "center": "39%, 50%", "size": "20%, 20%"])
+        b.ok(["op": "track", "clip": "c2", "box": box(1), "at": 1, "effect": "mask", "to": 1.5])
+        #expect(try b.clip("c2").masks.first?.props["center"]?.isAnimated ?? false)
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "grain"])
+        b.no(["op": "track", "clip": "c2", "box": box(1), "at": 1, "effect": "grain"], "no center", "mask")
+    }
+
+    @Test func whatIsMissingIsSaid() throws {
+        let b = try bench()
+        b.no(["op": "track", "clip": "c2", "box": box(1)], "“at” is missing", "render_frame")
+        b.no(["op": "track", "clip": "c2", "at": 1], "left, top, right and bottom")
+        b.no(["op": "track", "clip": "c2", "at": 1, "follow": "the dog"], "face", "box")
+        b.no(["op": "track", "clip": "c2", "at": 1, "follow": "face"], "No face")
+        b.no(["op": "track", "clip": "c3", "at": 1, "box": box(1)], "attach")
+        b.no(["op": "track", "clip": "c2", "at": 1, "box": "10, 20"], "left, top, right and bottom")
+        b.no(["op": "track", "clip": "c2", "at": 9, "box": box(1)], "on screen from")
+        // Parts of 1, pixels and a width with a height are understood, and nothing is changed by what fails.
+        for (box, at) in [("0.34375, 0.430, 0.4375, 0.5694", 1), ("220, 155, 280, 205", 1), ("34.375, 43, 9.375, 13.9", 1)] as [(String, Double)] {
+            let r = b.ok(["op": "track", "clip": "c2", "at": .number(at), "box": .string(box), "from": 0.8, "to": 1.2]), first = try #require(r.data["null"]?.text)
+            let q = try place(first, b, 1)
+            #expect(abs(q.x + 70) < 1.5, "\(box): \(q)")
+            b.ok(["op": "undo"])
+        }
+        #expect(b.c.clips.count == 2)
+    }
+}

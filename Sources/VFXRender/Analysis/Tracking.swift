@@ -19,11 +19,16 @@ public enum Tracking {
         public var scale = 1.0, turn = 0.0
     }
 
+    /// Why something couldn't be followed any further: it left the picture, another shot begins, or it is covered or looks quite different.
+    public enum Why: String, Sendable { case left, cut, hidden }
+
     public struct Found: Sendable {
         /// One for each frame of the composition, from the first in which it was seen to the last.
         public var places: [Place] = []
         /// Its last sight on the way back and on the way on, when it couldn't be followed as far as was asked.
         public var lostBefore: Double?, lostAfter: Double?
+        /// What happened to it on the way on, else on the way back.
+        public var why = Why.hidden
         /// Stretches in which something was in front of it; there it goes on as it must have gone.
         public var covered: [ClosedRange<Double>] = []
         public var wasStopped = false
@@ -88,6 +93,9 @@ public enum Tracking {
         if let a = out.places.first?.t, let b = out.places.last?.t {
             if a > c.rate.time(ofFrame: first) + c.frame / 2 { out.lostBefore = a }
             if b < c.rate.time(ofFrame: last) - c.frame / 2 { out.lostAfter = b }
+            // (Played backwards, the way on through the clip is the way back through the file.)
+            let turned = k.playsBackwards
+            out.why = (out.lostAfter != nil) != turned ? on.why : back.why
         }
         for r in back.covered + on.covered {
             if let a = time(r.lowerBound, false), let b = time(r.upperBound, true) { out.covered.append(min(a, b)...max(a, b)) }
@@ -121,7 +129,7 @@ public enum Tracking {
     }
 
     /// Where it went from the first picture on: for each picture it was seen in, or must have been.
-    private struct Way { var poses: [Int: Pose] = [:], covered: [ClosedRange<Int>] = [], wasStopped = false }
+    private struct Way { var poses: [Int: Pose] = [:], covered: [ClosedRange<Int>] = [], why = Why.hidden, wasStopped = false }
 
     private struct Film {
         let item: MediaItem, project: ID, file: VideoFile, width: Int, height: Int
@@ -143,7 +151,9 @@ public enum Tracking {
                 }
                 tick()
                 if case .seen(let p, true) = f.next(g, picture: b) { seen.append((n, p)) }
-                return f.missing <= limit
+                if f.missing == 1 { way.why = f.isAtEdge(g) ? .left : f.sawCut ? .cut : .hidden }
+                // Nothing comes back from before a cut.
+                return f.missing <= limit && !(f.missing > 0 && way.why == .cut)
             }
             try pictures(from: n0, to: end, look)
             guard f != nil else { throw CommandError("“\(item.name)” can't be read at that moment.") }

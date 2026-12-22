@@ -185,8 +185,7 @@ private final class Likeness {
             vDSP.square(part, result: &part)
             vDSP.multiply(count, part, result: &count)
             // The smallest step that explains what is off, together with a change of the light.
-            var m = [[Double]](repeating: [Double](repeating: 0, count: size + 1), count: size), all = columns
-            all.append([])
+            var m = [[Double]](repeating: [Double](repeating: 0, count: size + 1), count: size)
             for i in 0..<size {
                 let last = i == size - 1
                 if last { part = count } else { vDSP.multiply(columns[i], count, result: &part) }
@@ -326,14 +325,18 @@ final class Follower {
         var light: Likeness.Light?
         var known: Likeness.Fit? { light.map { var u = usual; u.light = $0; return u } }
     }
-    /// What it looked like when it was seen last, for looking around with.
+    /// What it looked like in one picture, for looking around with.
     private struct Patch { var columns = 0, rows = 0, level = 0, light: [Float] = [], weight: [Float] = [] }
 
     private let w: Double, h: Double
     private(set) var pose: Pose
-    private var speed = (x: 0.0, y: 0.0), first: Key, newest: Key?, patch = Patch()
+    private var speed = (x: 0.0, y: 0.0), first: Key, newest: Key?
+    /// When it was seen last, and when nothing at all was in front of it: only so it is found again.
+    private var last = Patch(), whole = Patch()
     /// For so many pictures it hasn't been seen.
     private(set) var missing = 0
+    /// The picture is another one all over than the one before it.
+    private(set) var sawCut = false
     /// While it looks different from how it began: Vision's idea of it, and how far the newest likeness has slipped off the thing meanwhile.
     private var rough: Rough?, slip = (x: 0.0, y: 0.0), age = 0
     private let way: CGImagePropertyOrientation
@@ -352,7 +355,7 @@ final class Follower {
         w = max(8, width); h = max(8, height); self.way = way
         pose = p
         first = Follower.key(g, pose, w, h)
-        patch = patch(g, pose)
+        last = patch(g, pose); whole = last
         scene = Follower.scene(g)
     }
 
@@ -376,14 +379,14 @@ final class Follower {
 
     func next(_ g: GreyStack, picture: CVPixelBuffer? = nil) -> Sight {
         let now = Follower.scene(g), isCut = Follower.alike(scene, now) < 0.35
-        scene = now
+        scene = now; sawCut = isCut
         // It goes on as it went; the longer it is hidden, the less that is certain.
         let guess = Pose(x: pose.x + speed.x, y: pose.y + speed.y, a: pose.a, b: pose.b)
         let size = (w * h).squareRoot() * pose.scale, radius = max(56, 1.1 * size + 0.5 * hypot(speed.x, speed.y)) * (1 + 0.5 * Double(missing))
         /// Of two that look the same it is the one that is where it should be.
         func worth(_ p: Place) -> Float { p.fit.match + p.fit.share - 0.6 * Float(min(1, hypot(p.pose.x - guess.x, p.pose.y - guess.y) / radius)) }
         var best: Place?
-        for c in search(g, around: guess, radius) {
+        for c in search(g, for: missing == 0 ? last : whole, around: guess, radius) {
             let f = settle(g, Pose(x: c.x, y: c.y, a: pose.a, b: pose.b), near: missing == 0 ? guess : nil)
             if best.map({ worth(f) > worth($0) }) ?? true { best = f }
         }
@@ -409,7 +412,7 @@ final class Follower {
         pose = f.pose
         missing = 0
         if f.key == 0 { newest = nil; first.learn(f.fit); first.light = f.fit.light } else { newest?.learn(f.fit); newest?.light = f.fit.light }
-        if clear { patch = patch(g, pose) }
+        if clear { last = patch(g, pose); if f.fit.share > usual.share * 0.9 { whole = last } }
         // What changes suddenly is not the thing itself.
         if !f.isCovered, f.fit.match > (matches.min() ?? 1) * 0.94 { renew(g, f.fit, picture) }
         matches = matches.suffix(2) + [f.fit.match]
@@ -437,6 +440,12 @@ final class Follower {
         newest = Follower.key(g, pose, w, h)
         slip = (0, 0); age = 0
         if rough == nil, let picture { rough = Rough(picture, way, g, pose, w * pose.scale, h * pose.scale) }
+    }
+
+    /// It was about to leave the picture.
+    func isAtEdge(_ g: GreyStack) -> Bool {
+        let far = 0.55 * max(w, h) * pose.scale + 2 * max(abs(speed.x), abs(speed.y))
+        return pose.x < far && speed.x < 0 || pose.y < far && speed.y < 0 || pose.x > Double(g.width) - far && speed.x > 0 || pose.y > Double(g.height) - far && speed.y > 0
     }
 
     /// All of it is in the picture.
@@ -498,7 +507,7 @@ final class Follower {
     }
 
     /// The places around a point that look most like it, the best first.
-    private func search(_ g: GreyStack, around p: Pose, _ radius: Double) -> [(x: Double, y: Double, match: Float)] {
+    private func search(_ g: GreyStack, for patch: Patch, around p: Pose, _ radius: Double) -> [(x: Double, y: Double, match: Float)] {
         let l = g.levels[patch.level], k = Double(l.width) / Double(g.width), n = patch.columns, m = patch.rows
         // (Up to a third of it may stick out of the picture; there its edge goes on.)
         let left = p.x * k - Double(n) / 2, top = p.y * k - Double(m) / 2, r = max(3, radius * k)
@@ -532,14 +541,13 @@ final class Follower {
         } } } }
         var out: [(x: Double, y: Double, match: Float)] = []
         let near = max(2, min(n, m) / 3)
-        while out.count < 3, let i = vDSP_best(like), like[i] > max(0.25, (out.first?.match ?? 0) - 0.2) {
+        while out.count < 3, case let i = Int(vDSP.indexOfMaximum(like).0), like[i] > max(0.25, (out.first?.match ?? 0) - 0.2) {
             let x = i % across, y = i / across
             out.append(((Double(x + x0) + Double(n) / 2) / k, (Double(y + y0) + Double(m) / 2) / k, like[i]))
             for v in max(0, y - near)...min(down - 1, y + near) { for u in max(0, x - near)...min(across - 1, x + near) { like[v * across + u] = -1 } }
         }
         return out
     }
-    private func vDSP_best(_ v: [Float]) -> Int? { v.isEmpty ? nil : Int(vDSP.indexOfMaximum(v).0) }
 
     private static func alike(_ a: [Float], _ b: [Float]) -> Float {
         let x = vDSP.add(-vDSP.mean(a), a), y = vDSP.add(-vDSP.mean(b), b), k = (vDSP.sumOfSquares(x) * vDSP.sumOfSquares(y)).squareRoot()
