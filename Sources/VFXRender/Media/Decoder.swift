@@ -49,9 +49,20 @@ class Decoder: @unchecked Sendable {
         self.viewer = viewer
     }
 
-    /// Decodes a sample and hands the result to `arrived`, now or later. After a jump it doesn't follow the last one.
-    /// Runs on the queue, without the lock.
-    func feed(_ sample: Int, run: Int, jump: Bool) { arrived(sample, nil, run: run) }
+    struct Job {
+        let sample: Int
+        /// To be handed back with the result.
+        let run: Int
+        /// Begin with a new decoder.
+        let fresh: Bool
+        /// It doesn't follow the last one.
+        let jump: Bool
+        /// Nobody wants to see it: it is only on the way to another.
+        let onTheWay: Bool
+    }
+
+    /// Decodes a sample and hands the result to `arrived`, now or later. Runs on the queue, without the lock.
+    func feed(_ job: Job) { arrived(job, nil) }
     /// Lets go of what decoding needs. Runs on the queue; `feed` can come again after it.
     func reset() {}
 
@@ -127,15 +138,13 @@ class Decoder: @unchecked Sendable {
 
     private func start(for sample: Int) -> Int { table.start(for: sample, except: footage?.falseStarts ?? []) }
 
-    private struct Job { let sample: Int, run: Int, fresh: Bool, jump: Bool }
-
     private func wake() {
         guard !awake, !closed else { return }
         awake = true
         queue.async { [weak self] in
             while let self, let job = self.take() {
                 if job.fresh { self.reset() }
-                self.feed(job.sample, run: job.run, jump: job.jump)
+                self.feed(job)
             }
         }
     }
@@ -147,7 +156,7 @@ class Decoder: @unchecked Sendable {
         let s = step(toward: goal)
         flying[s] = origin
         defer { isFresh = false }
-        return Job(sample: s, run: run, fresh: isFresh, jump: s == origin)
+        return Job(sample: s, run: run, fresh: isFresh, jump: s == origin, onTheWay: s != origin && isUnwanted(s, toward: goal))
     }
 
     private func isMissing(_ picture: Int) -> Bool { flying[Int(table.samples[picture])] == nil && footage?.isHere(picture) == false }
@@ -176,8 +185,10 @@ class Decoder: @unchecked Sendable {
     private func canSkip(_ s: Int, toward picture: Int) -> Bool {
         // Made from pictures before the one we began with, which aren't there.
         if s != origin, table.stamps[s] < table.stamps[origin] { return true }
-        if table.empty.contains(s) { return true }
-        guard table.spare[s] else { return false }
+        return table.empty.contains(s) || ((table.spare[s] || footage?.foundSpare.contains(s) == true) && isUnwanted(s, toward: picture))
+    }
+
+    private func isUnwanted(_ s: Int, toward picture: Int) -> Bool {
         let p = Int(table.pictures[s])
         return p < 0 || p < picture - (forward ? (stride > 1 ? 0 : 3) : reach) || footage?.isHere(p) != false
     }
@@ -200,10 +211,10 @@ class Decoder: @unchecked Sendable {
     // MARK: Results (from any thread, without the lock)
 
     /// Takes a decoded picture, or nil when the sample can't be decoded.
-    func arrived(_ sample: Int, _ image: CVPixelBuffer?, run: Int) {
-        let frame = image.map { DecodedFrame($0) }
+    func arrived(_ job: Job, _ image: CVPixelBuffer?) {
+        let frame = image.map { DecodedFrame($0) }, sample = job.sample
         store.lock.lock(); defer { store.lock.unlock() }
-        guard !closed, run == self.run, let begin = flying.removeValue(forKey: sample) else { return }
+        guard !closed, job.run == run, let begin = flying.removeValue(forKey: sample) else { return }
         arrivals += 1
         if let frame {
             frameBytes = max(1, frame.bytes)
@@ -220,10 +231,19 @@ class Decoder: @unchecked Sendable {
         wake()
     }
 
-    /// The decoder broke down (the Mac slept, the system's decoder crashed), not the picture: a new one will do.
-    func failed(run: Int, hopeless: Bool = false) {
+    /// It was on the way to another, and it turned out that nothing is made from it.
+    func skipped(_ job: Job) {
         store.lock.lock(); defer { store.lock.unlock() }
-        guard !closed, run == self.run else { return }
+        guard job.run == run else { return }
+        flying[job.sample] = nil
+        arrivals += 1
+        footage?.foundSpare.insert(job.sample)
+    }
+
+    /// The decoder broke down (the Mac slept, the system's decoder crashed), not the picture: a new one will do.
+    func failed(_ job: Job, hopeless: Bool = false) {
+        store.lock.lock(); defer { store.lock.unlock() }
+        guard !closed, job.run == run else { return }
         troubles += 1
         if hopeless || troubles > 4 { footage?.giveUp() } else { restart() }
         store.lock.broadcast()
