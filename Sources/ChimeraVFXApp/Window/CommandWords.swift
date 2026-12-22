@@ -52,6 +52,7 @@ enum CommandWords {
         Picture in Picture: pip small corner inset overlay facecam webcam reaction floating
         Split Screen: side by side splitscreen collage grid duet dual two half halves both layout
         Center in Frame: align middle position
+        Center Anchor: pivot origin anchor point middle content
         Flip Horizontally: mirror horizontal
         Flip Vertically: mirror vertical upside
         Rotate 90° Right: turn clockwise
@@ -84,6 +85,7 @@ enum CommandWords {
         Link Clips: group sync
         Unlink Clips: ungroup separate
         Nest Clips: precompose pre-compose precomp compound group composition combine merge
+        Unnest Clips: ungroup break apart decompose uncompose separate composition compound
         Open Nested Clip: precomp compound composition enter
         Leave Nested Clip: precomp compound composition exit parent
         Rename…: name

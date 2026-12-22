@@ -230,9 +230,9 @@ final class AppModel {
     }
 
     /// Writes a version of the project, with what led to it.
-    private func writer(_ p: Project) -> @Sendable () -> Result<Void, Error> {
+    private func writer(_ p: Project, patience: Double = 20) -> @Sendable () -> Result<Void, Error> {
         let store = store, what = done.last?.name ?? "", who = done.last?.who ?? ""
-        return { Result { try store.save(p, what: what, who: who) } }
+        return { Result { try store.save(p, what: what, who: who, patience: patience) } }
     }
 
     /// Writes the project in the background. Another program can hold the file for a while: no second one waits for it then.
@@ -260,6 +260,7 @@ final class AppModel {
         if case .failure(let e) = r { problem = e }
         // Somebody else saved it since it was read here: both versions stay, theirs on screen and this one an undo away.
         if problem is ProjectChanged, let id = project?.id, let theirs = try? store.load(id) { takeOver(theirs); problem = nil }
+        if (problem as? Unreadable)?.isNewer == true, goOnInACopy() { return }
         if let m = problem?.localizedDescription {
             saveProblem = m.hasPrefix(Files.full) ? "The disk is full." : (m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") ? "Its folder can't be changed." : m)
         } else if saveProblem != nil {
@@ -277,8 +278,23 @@ final class AppModel {
         endTyping()
         guard unsaved, let p = project else { return true }
         // (A version that is being written at this moment comes first.)
-        saved(revision, disk.sync(execute: writer(p)))
+        saved(revision, disk.sync(execute: writer(p, patience: 4)))
         return !unsaved
+    }
+
+    /// The file is gone, or nobody can read it any more, while its project is open. All of it is still here, so it is written again.
+    func saveAgain() {
+        guard let p = project, !unsaved else { return }
+        say("The file of “\(p.name)” was \(store.exists(p.id) ? "damaged" : "moved or thrown away") by another program. It is saved again.")
+        saveSoon()
+    }
+
+    /// A chimeraVFX that is newer than this one has changed the project: this one can't read the file any more, and leaves it alone.
+    private func goOnInACopy() -> Bool {
+        guard let mine = project, let copy = try? store.duplicate(mine, name: start.freeName(mine.name + " Copy")) else { return false }
+        begin(copy)
+        say("“\(mine.name)” was changed with a newer chimeraVFX, which this one can't open. What you have here is “\(copy.name)” now.", bad: true)
+        return true
     }
 
     /// What is in the file when the project is closed can be gone back to, whatever happens to the file later.

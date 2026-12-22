@@ -9,6 +9,9 @@ enum Theme {
         NSColor(srgbRed: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: a)
     }
 
+    /// Increase Contrast in the system's settings, as it was when the app was started: every edge can be seen, and quiet words are brighter.
+    private static let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+
     // Surfaces, from the darkest up.
     static let void = hex(0x0F0E13)
     static let well = hex(0x131218)
@@ -17,17 +20,17 @@ enum Theme {
     static let panel = hex(0x211F28)
     static let raised = hex(0x2A2832)
     static let hover = hex(0x35323F)
-    static let edgeSoft = hex(0x2A2832)
-    static let edge = hex(0x35323F)
-    static let edgeHover = hex(0x5A526D)
+    static let edgeSoft = hex(strong ? 0x5A526D : 0x2A2832)
+    static let edge = hex(strong ? 0x837C96 : 0x35323F)
+    static let edgeHover = hex(strong ? 0xB0ABBD : 0x5A526D)
 
     // Ink.
-    static let text = hex(0xE3E0EA)
-    static let text2 = hex(0xB0ABBD)
+    static let text = hex(strong ? 0xFFFFFF : 0xE3E0EA)
+    static let text2 = hex(strong ? 0xE3E0EA : 0xB0ABBD)
     /// The quietest that can still be read everywhere: 4.5 to 1 and more.
-    static let text3 = hex(0x928DA0)
+    static let text3 = hex(strong ? 0xC9C4D4 : 0x928DA0)
     /// Dots, ticks and tracks. Too dark for words.
-    static let faint = hex(0x6E697C)
+    static let faint = hex(strong ? 0x928DA0 : 0x6E697C)
 
     // Light.
     static let accent = hex(0xB48EF7)

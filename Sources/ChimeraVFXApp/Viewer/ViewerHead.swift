@@ -99,6 +99,7 @@ extension ViewerView {
         if model.viewer.typing != nil { return "⌘↩ or a click elsewhere when you are done" }
         switch model.viewer.tool {
         case .select:
+            if box.onAnchor { return "⌥-drag moves the anchor: what it scales and turns around" }
             let m = model.mask.flatMap { k?.mask($0) }
             guard m != nil || model.viewer.shaping != nil else { return nil }
             return m == nil || m?.shape == .path ? "Click the line to add a point, ⌥-click a point to curve it, Esc to finish" : "Drag the mask by its handles, Esc to finish"

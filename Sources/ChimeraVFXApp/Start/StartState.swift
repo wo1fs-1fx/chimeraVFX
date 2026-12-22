@@ -17,11 +17,11 @@ struct FrameFormat: Identifiable, Hashable {
     let use: String
 
     static let all = [
-        FrameFormat(id: "landscape", name: "Landscape", ratio: "16:9", width: 1920, height: 1080, use: "YouTube, TV, presentations"),
-        FrameFormat(id: "vertical", name: "Vertical", ratio: "9:16", width: 1080, height: 1920, use: "Reels, Shorts, TikTok, stories"),
-        FrameFormat(id: "square", name: "Square", ratio: "1:1", width: 1080, height: 1080, use: "Posts and album covers"),
-        FrameFormat(id: "portrait", name: "Portrait", ratio: "4:5", width: 1080, height: 1350, use: "Posts that fill more of a phone"),
-        FrameFormat(id: "cinema", name: "Cinema", ratio: "21:9", width: 2560, height: 1080, use: "Film and music videos"),
+        FrameFormat(id: "landscape", name: "Landscape", ratio: "16:9", width: 1920, height: 1080, use: "For television, computers and video sites"),
+        FrameFormat(id: "vertical", name: "Vertical", ratio: "9:16", width: 1080, height: 1920, use: "For phones: stories and short videos"),
+        FrameFormat(id: "square", name: "Square", ratio: "1:1", width: 1080, height: 1080, use: "For posts and album covers"),
+        FrameFormat(id: "portrait", name: "Portrait", ratio: "4:5", width: 1080, height: 1350, use: "For posts that fill more of a phone"),
+        FrameFormat(id: "cinema", name: "Cinema", ratio: "21:9", width: 2560, height: 1080, use: "For films and music videos"),
     ]
 
     func size(lines: Int) -> (width: Int, height: Int) { (width * lines / 1080, height * lines / 1080) }
@@ -110,15 +110,25 @@ final class StartState {
         watch = s
     }
 
-    private func changed() {
+    /// - Parameter sure: it was like this a moment ago already.
+    private func changed(sure: Bool = false) {
         if watch == nil { follow() }
         guard let m = model, let p = m.project else { return reload() }
         // Unsaved work finds out by itself when it is saved.
         guard !m.unsaved, m.store.changedByOthers(p.id) else { return }
         let store = m.store
         DispatchQueue.global(qos: .userInitiated).async {
-            guard let new = try? store.load(p.id) else { return }
-            DispatchQueue.main.async { MainActor.assumeIsolated { m.takeOver(new) } }
+            let r = Result { try store.load(p.id) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                switch r {
+                case .success(let new): m.takeOver(new)
+                // (What a newer version wrote is fine. The first change here goes into a copy.)
+                case .failure(let e) where (e as? Unreadable)?.isNewer == true: break
+                case .failure where sure: if m.project?.id == p.id { m.saveAgain() }
+                // Somebody may be in the middle of putting another one there.
+                case .failure: DispatchQueue.main.asyncAfter(deadline: .now() + 4) { MainActor.assumeIsolated { self?.changed(sure: true) } }
+                }
+            } }
         }
     }
 

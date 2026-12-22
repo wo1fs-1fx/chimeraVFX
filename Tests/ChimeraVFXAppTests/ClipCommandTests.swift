@@ -72,6 +72,29 @@ struct ClipCommandTests {
         #expect(m.comp.clips.map(\.name).sorted() == ["Nested Clip", "Nested Clip 2"] && Set(m.project!.comps.map(\.name)).count == 3)
     }
 
+    /// Taken apart, the clips lie where they were, also under and over what the nested clip lay between. What is in the way of more of them rises.
+    @Test func unnestingPutsClipsBack() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 6), .plain("t", 1, 4, .text, lane: 1), .plain("s", 2, 6, .shape, lane: 2), .plain("over", 0, 6, .adjustment, lane: 3), .plain("n", 0, 6, .audio, lane: -1)] }
+        let was = m.comp.clips
+        m.select(["t", "s"]); m.nest()
+        #expect(m.unnestable.count == 1)
+        m.unnest()
+        #expect(m.comp.clips.sorted { $0.id < $1.id } == was.sorted { $0.id < $1.id } && m.selection == ["t", "s"] && m.project!.comps.count == 1)
+        m.select(["a", "t", "n"]); m.nest(); m.unnest()
+        #expect(m.comp.clips.sorted { $0.id < $1.id } == was.sorted { $0.id < $1.id })
+        // With something below it that is in the way.
+        m.select(["t", "s"]); m.nest()
+        let id = try #require(m.clip?.id)
+        m.editComp("Test") { c in c.clips.append(.plain("x", 1, 2, .shape, lane: 1)) }
+        m.select(id); m.unnest()
+        func lane(_ i: ID) -> Int? { m.comp.clip(i)?.lane }
+        #expect(lane("x") == 1 && lane("t") == 2 && lane("s") == 3 && lane("over") == 4)
+        // At another speed it can't be.
+        m.select(["t"]); m.nest()
+        m.editClip(m.clip!.id, "Test") { $0.speed = 2 }
+        #expect(m.unnestable.isEmpty)
+    }
+
     /// At 23.976 frames a second two seconds aren't a number of frames.
     @Test func aStillIsAWholeNumberOfFrames() throws {
         let m = try ModelBench.open(fps: 23.976) { p in

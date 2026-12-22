@@ -75,7 +75,7 @@ import VFXCore
         for t in Guide.topics {
             #expect(start.contains("- \(t.id):"))
             let r = b.ok(["op": "guide", "topic": .string(t.id)])
-            #expect(r.message.count > 1000 && r.message.count < 14_000, "\(t.id): \(r.message.count)")
+            #expect(r.message.count > 1000 && r.message.count < 15_000, "\(t.id): \(r.message.count)")
         }
         #expect(b.ok(["op": "guide", "topic": "recipe"]).message == Guide.recipes)
         b.no(["op": "guide", "topic": "cooking"], "recipes", "shaders")

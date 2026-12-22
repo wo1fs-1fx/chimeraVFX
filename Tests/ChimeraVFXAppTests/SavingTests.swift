@@ -294,6 +294,39 @@ struct SavingTests {
         #expect(await ModelBench.until { m.start.broken.isEmpty })
     }
 
+    /// A newer version of the app has changed the project meanwhile: its file stays as it is, and the work from here goes on in a copy.
+    @Test func aNewerVersionKeepsItsFile() throws {
+        let m = try ModelBench.open("Newer"), id = m.project!.id, u = m.store.file(id)
+        var j = try #require(JSON.parse(Data(contentsOf: u)).object)
+        j["version"] = 99
+        let theirs = try JSON.object(j).data(pretty: true)
+        try theirs.write(to: u)
+        m.edit("Notes") { $0.notes = "mine" }
+        #expect(m.saveNow() && m.toast?.bad == true)
+        let p = try #require(m.project)
+        #expect(p.id != id && p.name == "Newer Copy" && p.notes == "mine")
+        #expect(try Data(contentsOf: u) == theirs && ModelBench.file(p.id).notes == "mine")
+    }
+
+    /// Its file was thrown away, or something else was written there, while the project is open.
+    @Test func aFileThatIsGoneIsWrittenAgain() async throws {
+        let m = try ModelBench.open("Gone"), id = m.project!.id, u = m.store.file(id)
+        m.edit("Notes") { $0.notes = "mine" }
+        m.saveNow()
+        try FileManager.default.removeItem(at: u)
+        #expect(m.store.changedByOthers(id))
+        m.saveAgain()
+        #expect(await ModelBench.until { !m.unsaved })
+        #expect(try ModelBench.file(id).notes == "mine")
+        try Data("nonsense".utf8).write(to: u)
+        try FileManager.default.setAttributes([.modificationDate: Date() - 10], ofItemAtPath: u.path)
+        m.saveAgain()
+        #expect(await ModelBench.until { !m.unsaved })
+        #expect(try ModelBench.file(id).notes == "mine")
+        // What was there is in the trash folder.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: m.store.trash.path).contains { $0.hasPrefix("\(id) before") })
+    }
+
     /// A project that ends the app as soon as it is opened doesn't do so for ever.
     @Test func reopeningGivesUp() async throws {
         let m = try edited(1), id = m.project!.id
