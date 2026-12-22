@@ -88,7 +88,9 @@ final class OwnPicture {
     private func take() {
         let m = state.model
         guard let p = m.project else { return }
-        var clip = m.aimed.first { $0.kind.isVisual }
+        // Of several, the one the viewer shows.
+        let all = m.aimed.filter(\.kind.isVisual)
+        var clip = all.first { $0.contains(m.player.time) } ?? all.first
         // A look takes the place of the one the clip has: they are all shown on the footage itself.
         if state.tab == .looks { clip = clip?.ungraded }
         guard let k = clip, let shot = OwnShot(k, in: p, comp: m.comp, at: m.player.time) else { source = nil; show(.scene, []); return }

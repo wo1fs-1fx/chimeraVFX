@@ -250,9 +250,13 @@ final class CommandLineTool: @unchecked Sendable {
         }
     }
 
+    /// The signal that ended a command. Whichever thread is first to leave says so to the shell.
+    private(set) var stopped: Int32?
+
     /// Gives up what is going on, because someone wants the program to end. False for a server: it ends by itself.
-    func stop() -> Bool {
+    func stop(_ signal: Int32) -> Bool {
         if serves { end.signal(); return false }
+        stopped = signal
         router.cancel()
         return true
     }

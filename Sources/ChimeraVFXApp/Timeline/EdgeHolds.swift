@@ -75,11 +75,11 @@ final class TrimHold: Hold {
         model.drag(atStart ? "Trim Start" : "Trim End", "trim", edges: !from.option) { [atStart] q in Timeline.trim(Set(all), atStart: atStart, to: to, comp: comp, in: &q) }
         let edge = atStart ? clip.start : clip.end, d = to - edge
         if ripples, atStart {
-            scene.held = waiting
-            for i in all { if let x = base.clip(i) { scene.held[i] = scene.place(x.lane, x.start + d) } }
+            var places = waiting
+            for i in all { if let x = base.clip(i) { places[i] = scene.place(x.lane, x.start + d) } }
+            pane.lanes.hold(places)
         }
         pane.sync()
-        pane.lanes.needsDisplay = true
         if let b = scene.blocks[id] {
             overlay.light(pane.lanes.rect(b), atStart: atStart, color: dry ? Theme.bad : Theme.accentBright)
             model.player.peek(atStart ? b.clip.start : b.clip.end - f)

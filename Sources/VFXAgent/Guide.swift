@@ -234,8 +234,7 @@ enum Guide {
     - Properties: set takes many at once, for one or many clips: {"op": "set", "project": "trip", "clip": "c1, c2", "set": {"scale": 120, "opacity": "50%", "blend": "screen"}}. get_clip lists what a clip has.
       All pictures: position, scale, rotation, opacity, anchor, rotationX, rotationY, depth, skew, cropLeft…, blend, fit, motionBlur. Sound: volume, pan, fadeIn, fadeOut, muted. Text: text, font, size, weight, color, tracking, align, wrap, strokeWidth, strokeColor, boxColor, reveal… Shapes: shape, shapeSize, fill, stroke, strokeWidth, corner, trimEnd… Any clip: name, start, duration, speed, lane, enabled.
     - Effect settings: "glow.amount" or "e5.amount" wherever a property is asked for.
-    - Directions: "direction": "left" (or up, "from the top", horizontal…), or in the name: "wipe up", "slide in left", "fade to white". In degrees 0 is mostly to the right and 90 down.
-    - Length: what moves at the end of a clip still does so at its new end, and titles come and go as designed.
+    - Directions: "direction": "left" (or up, "from the top", horizontal…), or in the name: "wipe up", "slide in left", "fade to white".
     - Animation: animate moves one property from … to … between two times of the clip (0 is its start). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
       A title moves, turns, grows and fades as a whole, whichever of its clips is named. Words, letters, colors and effects are those of the clip that is named.
     - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".

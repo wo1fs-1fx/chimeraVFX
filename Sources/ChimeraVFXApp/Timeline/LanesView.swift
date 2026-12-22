@@ -13,7 +13,12 @@ final class LanesView: NSView {
     /// What the pointer is over.
     var hover: Spot = .none
     /// Shown while something is dragged: where the clips in the hand would lie, and the clips or the cut that a drop would change.
-    var ghosts: [Ghost] = [] { didSet { if ghosts != oldValue { needsDisplay = true } } }
+    var ghosts: [Ghost] = [] {
+        didSet {
+            guard ghosts != oldValue else { return }
+            if ghosts.count + oldValue.count < LanesView.many { for g in oldValue + ghosts { redraw(rect(g)) } } else { needsDisplay = true }
+        }
+    }
     var targets: [Target] = [] { didSet { if targets != oldValue { needsDisplay = true } } }
     var glow = GlowLayers()
     /// Where the pointer was last, while it is over the lanes.
@@ -52,7 +57,7 @@ final class LanesView: NSView {
     var scene: LaneScene { pane.scene }
     private var state: Sight { pane.sight }
 
-    func keysChanged() { picked = PickedKeys(model.keys); needsDisplay = true }
+    func keysChanged() { picked = PickedKeys(model.keys); redrawRows() }
 
     // MARK: Geometry
 
@@ -62,11 +67,16 @@ final class LanesView: NSView {
         return rect(p.start, b.clip.duration, p.top, p.height)
     }
     func rect(_ start: Double, _ duration: Double, _ top: CGFloat, _ height: CGFloat) -> CGRect {
+        // On whole pixels on all sides, also while lanes grow: else its outline would be now thinner, now thicker.
         let a = Ink.snap(CGFloat(state.x(start))), b = Ink.snap(CGFloat(state.x(start + duration)))
+        let y = Ink.snap(top - CGFloat(state.top)), bottom = Ink.snap(top + height - CGFloat(state.top))
         // A hair of space between neighbors.
         let gap: CGFloat = b - a > 4 ? 1 : 0
-        return CGRect(x: a, y: Ink.snap(top - CGFloat(state.top)), width: max(1 / Ink.scale, b - a - gap), height: height)
+        return CGRect(x: a, y: y, width: max(1 / Ink.scale, b - a - gap), height: bottom - y)
     }
+    private func rect(_ g: Ghost) -> CGRect { rect(g.start, g.duration, scene.layout.top(g.lane), scene.layout.height(g.lane)) }
+    /// What a clip covers: in the hand it has a shadow.
+    private func reach(_ b: Block) -> CGRect { let out: CGFloat = scene.held[b.clip.id] == nil ? -2 : -20; return rect(b).insetBy(dx: out, dy: out) }
     /// A transition's place over its cut: below the names, over the pictures.
     func rect(_ w: TransitionWindow) -> CGRect? {
         guard let b = scene.blocks[w.owner] else { return nil }
@@ -74,16 +84,53 @@ final class LanesView: NSView {
         let r = rect(w.start + shift, w.end - w.start, p.top, p.height)
         return ClipPainter.content(r, state.rows)
     }
+    /// Whether it may be seen between two moments: one whose clip is on its way is somewhere else than its time says.
+    private func shows(_ w: TransitionWindow, _ a: Double, _ b: Double) -> Bool {
+        !scene.inHand(w) && (w.end > a && w.start < b || scene.blocks[w.owner].map(scene.isAway) ?? false)
+    }
     func window(_ t: TransitionRef) -> TransitionWindow? { scene.transitions.first { $0.owner == t.clip && $0.atStart == t.atStart } }
 
     // MARK: Drawing
 
-    /// Draws some clips again, and the keyframe rows they have a part in.
+    /// Where the transitions and the clips with a bracket were drawn last.
+    private var cuts: [TransitionRef: CGRect] = [:], bracketed: [CGRect] = []
+
+    /// So many clips are most of what there is to see.
+    private static let many = 80
+
+    /// Shows clips where the hand has them, and those it has let go of where they are.
+    func hold(_ places: [ID: LaneScene.Place]) {
+        let ids = Set(scene.held.keys).union(places.keys).filter { scene.held[$0] != places[$0] }
+        scene.held = places
+        redraw(ids.compactMap { scene.blocks[$0] })
+    }
+
+    /// Draws some clips again, where they were and where they are now, with the transitions at them and the keyframe rows they have a part in.
     func redraw(_ list: [Block]) {
+        guard list.count < LanesView.many else { needsDisplay = true; return }
         for b in list {
-            setNeedsDisplay(rect(b).insetBy(dx: -2, dy: -2))
-            if state.opened.contains(b.clip.id), let l = scene.layout.band(b.clip.lane) { setNeedsDisplay(CGRect(x: 0, y: l.y + l.height - CGFloat(state.top), width: bounds.width, height: l.open + 2)) }
+            if let r = b.drawn { setNeedsDisplay(r) }
+            if scene.blocks[b.clip.id] === b { setNeedsDisplay(reach(b)) }
         }
+        if list.contains(where: { state.opened.contains($0.clip.id) }) { redrawRows() }
+        let ids = Set(list.map(\.clip.id)), end = state.time(Double(bounds.width))
+        var now: [TransitionRef: CGRect] = [:]
+        for w in scene.transitions where shows(w, state.left, end) {
+            guard let r = rect(w) else { continue }
+            let t = TransitionRef(w.owner, atStart: w.atStart)
+            now[t] = r
+            if r != cuts[t] || ids.contains(w.from ?? "") || ids.contains(w.to ?? "") { redraw(r) }
+        }
+        for (t, r) in cuts where now[t] != r { redraw(r) }
+        cuts = now
+        let marks = marked.map { rect($0.block) }
+        if marks != bracketed { for r in bracketed + marks { redraw(r) }; bracketed = marks }
+    }
+    private func redraw(_ r: CGRect) { setNeedsDisplay(r.insetBy(dx: -2, dy: -2)) }
+
+    /// Draws the open rows again.
+    private func redrawRows() {
+        for l in scene.layout.bands where l.open > 0 { setNeedsDisplay(CGRect(x: 0, y: l.y + l.height - CGFloat(state.top), width: bounds.width, height: l.open + 2)) }
     }
 
     static let mainBand = Theme.hex(0x1E1C26)
@@ -94,6 +141,7 @@ final class LanesView: NSView {
         let dirty = dirtyRect.intersection(bounds)
         guard !dirty.isEmpty else { return }
         Meter.measure("lanes") { draw(c, dirty) }
+        Meter.look(for: self, dirty) { draw($0, $1) }
     }
 
     private func draw(_ c: CGContext, _ dirty: CGRect) {
@@ -110,9 +158,15 @@ final class LanesView: NSView {
         }
         // Lanes that don't exist yet: something is about to be dropped there.
         for l in scene.lanes.keys where layout.band(l) == nil { for k in scene.blocks(l, a, b) where !scene.isAway(k) { clip(k, paint) } }
-        for k in scene.gliding { if rect(k).intersects(dirty) { clip(k, paint) } }
-        for w in scene.transitions where w.end > a && w.start < b && !scene.inHand(w) { if let r = rect(w), r.intersects(dirty) { paint.transition(w, r, look(w)) } }
-        for (b, start) in marked { mark(b, atStart: start, c) }
+        for k in scene.gliding.filter({ reach($0).intersects(dirty) }).sorted(by: LanesView.over) { clip(k, paint) }
+        for w in scene.transitions where shows(w, a, b) {
+            guard let r = rect(w), r.intersects(dirty) else { continue }
+            cuts[TransitionRef(w.owner, atStart: w.atStart)] = r
+            paint.transition(w, r, look(w))
+        }
+        let marks = marked
+        for (b, start) in marks { mark(b, atStart: start, c) }
+        bracketed = marks.map { rect($0.block) }
         for g in ghosts { ghost(g, c, dirty) }
         for t in targets { light(t, c) }
         inHand(c, paint)
@@ -156,6 +210,9 @@ final class LanesView: NSView {
     }
 
     private func clip(_ b: Block, _ paint: ClipPainter, extra: ClipPainter.Look = []) {
+        let r = reach(b)
+        guard r.intersects(paint.dirty) else { return }
+        b.drawn = r
         paint.block(b, rect(b), look(b).union(extra), grid: pane.press?.filmStart(b.clip.id).map { CGFloat(state.x($0)) })
     }
 
@@ -199,12 +256,15 @@ final class LanesView: NSView {
         c.restoreGState()
     }
 
+    /// The order in which clips that pass over each other are drawn: always the same one.
+    private static func over(_ a: Block, _ b: Block) -> Bool { (a.clip.lane, a.clip.start) < (b.clip.lane, b.clip.start) }
+
     /// Clips that are being dragged float over the others.
     private func inHand(_ c: CGContext, _ paint: ClipPainter) {
-        let list = scene.held.keys.compactMap { scene.blocks[$0] }.filter { rect($0).insetBy(dx: -12, dy: -12).intersects(paint.dirty) }
+        let list = scene.held.keys.compactMap { scene.blocks[$0] }.filter { reach($0).intersects(paint.dirty) }
         guard !list.isEmpty else { return }
         let lifted = pane.press?.lifts ?? false
-        for b in list.sorted(by: { $0.clip.start < $1.clip.start }) {
+        for b in list.sorted(by: LanesView.over) {
             if lifted {
                 let r = rect(b)
                 c.saveGState()
@@ -219,7 +279,7 @@ final class LanesView: NSView {
     }
 
     private func ghost(_ g: Ghost, _ c: CGContext, _ dirty: CGRect) {
-        let r = rect(g.start, g.duration, scene.layout.top(g.lane), scene.layout.height(g.lane))
+        let r = rect(g)
         guard r.intersects(dirty) else { return }
         let s = CGPath(roundedRect: r.insetBy(dx: 0.75, dy: 0.75), cornerWidth: min(4.5, r.width / 2), cornerHeight: min(4.5, r.width / 2), transform: nil)
         c.setFillColor(Theme.accent.withAlphaComponent(0.14).cgColor)

@@ -85,10 +85,24 @@ extension Analysis {
         return focus(faces, eye)
     }
 
-    /// The largest face, or else what stands out most.
+    /// The largest face, or else the middle of what stands out most.
     private static func focus(_ faces: VNDetectFaceRectanglesRequest, _ eye: VNGenerateAttentionBasedSaliencyImageRequest) -> [Double] {
-        guard let b = (faces.results ?? []).max(by: { $0.boundingBox.width < $1.boundingBox.width })?.boundingBox ?? eye.results?.first?.salientObjects?.max(by: { $0.confidence < $1.confidence })?.boundingBox else { return [0.5, 0.5] }
-        return [round2(Double(b.midX)), round2(1 - Double(b.midY))]
+        if let b = (faces.results ?? []).max(by: { $0.boundingBox.width < $1.boundingBox.width })?.boundingBox { return [round2(Double(b.midX)), round2(1 - Double(b.midY))] }
+        guard let r = eye.results?.first, CVPixelBufferGetPixelFormatType(r.pixelBuffer) == kCVPixelFormatType_OneComponent32Float else { return [0.5, 0.5] }
+        // The box around it is often much wider than the thing, so what counts is how strongly each spot of it draws the eye.
+        let box = r.salientObjects?.max { $0.confidence < $1.confidence }?.boundingBox ?? CGRect(x: 0, y: 0, width: 1, height: 1), map = r.pixelBuffer
+        CVPixelBufferLockBaseAddress(map, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(map, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(map) else { return [0.5, 0.5] }
+        let w = CVPixelBufferGetWidth(map), h = CVPixelBufferGetHeight(map), row = CVPixelBufferGetBytesPerRow(map)
+        var spots: [(x: Double, y: Double, heat: Double)] = []
+        for y in 0..<h {
+            let line = (base + y * row).assumingMemoryBound(to: Float.self), down = (Double(y) + 0.5) / Double(h)
+            for x in 0..<w { let across = (Double(x) + 0.5) / Double(w); if box.contains(CGPoint(x: across, y: 1 - down)) { spots.append((across, down, Double(line[x]))) } }
+        }
+        let least = (spots.map(\.heat).max() ?? 0) / 2, hot = spots.filter { $0.heat >= least }, sum = hot.reduce(0) { $0 + $1.heat }
+        guard sum > 0 else { return [0.5, 0.5] }
+        return [round2(hot.reduce(0) { $0 + $1.x * $1.heat } / sum), round2(hot.reduce(0) { $0 + $1.y * $1.heat } / sum)]
     }
 
     private static func round2(_ x: Double) -> Double { (x * 100).rounded() / 100 }

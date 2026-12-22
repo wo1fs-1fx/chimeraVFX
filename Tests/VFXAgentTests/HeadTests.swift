@@ -114,15 +114,15 @@ import VFXRender
 
     @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func aMontageOfClipsNamedInTheWords() throws {
         let r = try ask("a 4 second square montage of my old lighthouse and fish market clips to blue train")
-        #expect(r.ok && r.said.contains("montage of 2 clips") && r.said.contains("cut to “Blue Train”"), "\(r.said)")
+        #expect(r.ok && r.said.contains("montage of 2 clips") && r.said.contains("cut to “Blue Train”") && r.progress == r.progress.sorted(), "\(r.said)")
         let film = try probe(r.files.first)
         #expect(film.width == 1080 && film.height == 1080 && film.hasAudio && abs(film.duration - 4) < 1)
         // A song that isn't there: made without it, and said so.
         let no = try ask("the first second of my old lighthouse clip with the song Red Bus under it")
         #expect(no.ok && no.said.contains("“Red Bus”") && no.said.contains("media-folders.txt"), "\(no.said)")
         // A clip that isn't there: nothing sensible is left.
-        let lost = try ask("make my windmill clip vertical")
-        #expect(lost.code == 2 && lost.said.contains("windmill") && lost.said.contains("Movies") && lost.said.contains("media-folders.txt"), "\(lost.said)")
+        let lost = try ask("a montage of my windmill and seagull clips")
+        #expect(lost.code == 2 && lost.said.contains("“windmill” or “seagull”") && lost.said.contains("Movies") && lost.said.contains("media-folders.txt") && !lost.said.contains("Lighthouse"), "\(lost.said)")
     }
 
     @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func whatCanBeWrong() throws {

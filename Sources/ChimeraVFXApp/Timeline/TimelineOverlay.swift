@@ -113,14 +113,17 @@ final class TimelineOverlay: NSView {
         if let x { skimmer.frame = CGRect(x: Ink.snap(x) - 0.5, y: 0, width: 1, height: bounds.height) }
     }
 
-    /// The line a drag has stuck to, and what it is.
-    func show(guide g: TimelineState.Guide?, at x: CGFloat) {
+    var isClear: Bool { guide.isHidden }
+    /// The line a drag has stuck to, and what it is: to its right, or to its left when there is no room or the clip in the hand is there.
+    func show(guide g: TimelineState.Guide?, at x: CGFloat, beside hand: CGRect? = nil) {
         guide.isHidden = g == nil
         guideTag.isHidden = g == nil
         guard let g else { return }
         guide.frame = CGRect(x: Ink.snap(x) - 0.5, y: 0, width: 1, height: bounds.height)
         guideTag.show([.init(text: g.label, small: true)], filled: true)
-        let w = guideTag.box.width, p = CGPoint(x: x + 5 + w > bounds.width ? x - 5 - w : x + 5, y: top + 5)
+        let size = guideTag.box, right = CGRect(origin: CGPoint(x: x + 5, y: top + 5), size: size), left = right.offsetBy(dx: -10 - size.width, dy: 0)
+        let covers = hand.map { $0.intersects(right) && !$0.intersects(left) && left.minX > 4 } ?? false
+        let p = right.maxX > bounds.width || covers ? left.origin : right.origin
         guideTag.position = CGPoint(x: (p.x - 8).rounded(), y: p.y - 8)
         placeNote()
     }
