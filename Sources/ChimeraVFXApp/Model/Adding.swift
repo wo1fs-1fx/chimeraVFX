@@ -31,17 +31,16 @@ extension AppModel {
             guard let list = clips(for: item), let k = list.first else { return }
             insert(placed(list, place), at: place, name: "Add \(k.name)")
         case .effect(let type, let preset):
-            if case .clip(let id) = place { addEffect(type, preset: preset, to: selection.contains(id) ? nil : [id]); if !selection.contains(id) { let e = effect; select(id); effect = e } } else { addEffect(type, preset: preset) }
+            aim(at: place)
+            addEffect(type, preset: preset)
         case .stack(let id):
             guard let s = PresetRegistry.shared.stack(id) else { return }
-            var to: [ID]?
-            if case .clip(let c) = place, !selection.contains(c) { to = [c] }
-            add(stack: s, to: to)
+            aim(at: place)
+            add(stack: s)
         case .look(let id):
             guard let look = LookStore.shared.find(id) else { return }
-            var to: [ID]?
-            if case .clip(let c) = place, !selection.contains(c) { to = [c] }
-            apply(look: look, to: to)
+            aim(at: place)
+            apply(look: look)
         case .transition(let type, let preset):
             let at: [TransitionRef]
             switch place {
@@ -55,7 +54,7 @@ extension AppModel {
             addTitle(t, at: place)
         case .motion(let id):
             guard let m = PresetRegistry.shared.motion(id) else { return }
-            if case .clip(let c) = place, !selection.contains(c) { select(c) }
+            aim(at: place)
             apply(motion: m)
         case .element(let kind):
             var k = element(kind)
@@ -63,6 +62,9 @@ extension AppModel {
             insert([k], at: place, name: "Add \(k.name)")
         }
     }
+
+    /// What is dropped on a clip is for that one, and the inspector shows it. On one of the selected clips it is for all of them.
+    private func aim(at place: Place) { if case .clip(let c) = place, !selection.contains(c) { select(c) } }
 
     /// The clips a library item becomes, for showing where they will land while it is dragged. nil for things that go on clips.
     func clips(for item: LibraryItem) -> [Clip]? {
@@ -88,8 +90,8 @@ extension AppModel {
     }
 
     /// Puts all the effects of a stack on clips, in one step.
-    private func add(stack s: EffectStack, to ids: [ID]?) {
-        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { $0.kind.isVisual }, hint: "Select a clip first.")
+    private func add(stack s: EffectStack) {
+        let list = changeable(aimed.filter { $0.kind.isVisual }, hint: "Select a clip first.")
         guard !list.isEmpty else { return }
         edit("Add \(s.name)") { p in
             for k in list {
