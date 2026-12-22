@@ -214,8 +214,9 @@ extension Y2KEffects {
           c += (0.35 + 0.65 * mix(float3(1.0), rain * 1.2, 0.35 * p.color)) * hit * hit * p.flash * (p.pattern == 0 ? 0.30 : 0.75);
           // Thin bright seams between the facets, and one soft glare that sweeps across.
           c += smoothstep(1.6, 0.0, f.w / fx.px) * 0.22 * p.flash; float g = fract(dot(q / fx.size, normalize(float2(1.0, 0.45))) * 0.7 - t * 0.22); c += exp(-pow((g - 0.5) * 9.0, 2.0)) * 0.30 * p.flash;
-          // Ink lies on the foil: dark parts stay dark, colors tint the shine, and only white paper shows it bare.
-          float ink = p.print * (1.0 - smoothstep(0.80, 1.0, min(own.r, min(own.g, own.b)))); c = mix(c, c * (own * 1.05 + 0.10) + own * 0.42, ink); c *= mix(1.0, smoothstep(-0.2, 0.45, l), 0.6 * p.print);
+          // Ink lies on the foil: dark parts stay dark, colors tint the shine, and only white paper shows it bare. Titles and
+          // cutouts are meant to be foil themselves, so they get a thinner print.
+          float print = p.print * (fx.margin ? 0.5 : 1.0), ink = print * (1.0 - smoothstep(0.80, 1.0, min(own.r, min(own.g, own.b)))); c = mix(c, c * (own * 1.05 + 0.10) + own * 0.42, ink); c *= mix(1.0, smoothstep(-0.2, 0.45, l), 0.6 * print);
           return premul(clamp(mix(own, c, p.amount), 0.0, 1.0), s.a);
         }
         """)

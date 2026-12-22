@@ -232,7 +232,7 @@ extension Y2KEffects {
         static float4 coarse(FX fx, P p, int2 block, int2 freq) {
           // Right after a stop everything is coarser, then the picture recovers.
           float a = p.amount, after = p.buffer == 1 ? fmod(fx.time + 2.7, 5.0) : 9.0; a = 0.12 + 11.0 * a * a * (0.6 + 0.8 * hash12(float2(block))) * (1.0 + 2.5 * exp(-after * 2.5));
-          return float4(a, a * 1.5, 0.0, 0.0);
+          return float4(a, a * 0.8, 0.0, 0.0);
         }
         float4 show(FX fx, P p) {
           float4 c = decoded(fx, p, 4, fx.uv, p.smooth); float s = stopped(fx, p);
