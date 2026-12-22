@@ -1,5 +1,5 @@
 import VFXCore
 
 enum PrintEffects {
-    static let all: [EffectDef] = [dither, halftone, twoInk, screenPrint, newsprint, photocopy, fax, receipt]
+    static let all: [EffectDef] = [dither, grunge, halftone, twoInk, screenPrint, newsprint, photocopy, fax, receipt]
 }
