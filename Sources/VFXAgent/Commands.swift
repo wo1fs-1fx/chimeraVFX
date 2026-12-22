@@ -51,10 +51,15 @@ public final class CommandEngine: @unchecked Sendable {
     }
 
     /// The effects, looks and fonts, made known once.
-    private static let library: Void = {
+    static let library: Void = {
         Fonts.register(Places.resources)
         if EffectRegistry.shared.all.isEmpty { EffectLibrary.install() }
         ChimeraFX.install()
+        // The effect that shows a look, should the library not have brought it along.
+        if EffectRegistry.shared[ChimeraFX.effect] == nil {
+            EffectRegistry.shared.register([EffectDef(ChimeraFX.effect, "ChimeraFX Look", .color, about: "Grades the picture with a ChimeraFX look: color, film grain, halation, glow and lens softness in one step.", tags: ["look", "grade", "lut", "cinematic"],
+                                                      params: [ParamSpec(id: "look", name: "Look", kind: .look, def: .text(""), help: "A look as JSON, or the name of one"), .percent("strength", "Strength", 100, 0...100, "How much of the look shows")], animated: true, custom: true)])
+        }
         CustomEffects.load()
     }()
 
@@ -93,6 +98,7 @@ public final class CommandEngine: @unchecked Sendable {
     }
 
     static func unknown(_ name: String) -> String {
+        _ = library
         let k = Easing.key(name), all = Op.all.map(\.name)
         let words = name.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count > 2 }
         let near = Slug.nearest(name, in: all)

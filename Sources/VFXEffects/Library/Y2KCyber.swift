@@ -55,7 +55,7 @@ extension Y2KEffects {
         float4 lines(FX fx, P p) {
           float px = fx.px, t = fx.time * p.speed; float2 full = fx.size / px, q = (fx.uv - 0.5) * full; float a = 0.0, b = 0.0, faint = 0.0;
           // Around a title or cutout there is room outside for the frame, which leaves space for the rings.
-          float R = p.ring / px; float2 half_ = full * 0.5; if (fx.margin) half_ = max(half_ + 150.0, float2(R * 0.92 + 530.0, R * 1.25 + 130.0)); full = half_ * 2.0;
+          float R = p.ring / px; float2 half_ = full * 0.5; if (fx.margin) half_ = mix(max(half_ + 150.0, float2(R * 0.92 + 530.0, R * 1.25 + 130.0)), half_, smoothstep(900.0, 1040.0, min(full.x, full.y))); full = half_ * 2.0;
           // Crosses, with long lines through every third.
           if (p.detail > 0.0 && all(abs(q) < half_)) {
             float2 c = abs(fract(q / 135.0 + 0.5) - 0.5) * 135.0, d = abs(fract(q / 405.0 + 0.5) - 0.5) * 405.0; float k = 0.6 * smoothstep(0.0, 0.25, p.detail);

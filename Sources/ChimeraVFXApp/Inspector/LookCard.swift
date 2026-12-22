@@ -99,10 +99,13 @@ extension Desk {
             let i = await draw(k, without: e?.id, width: nil)
             grading = nil
             guard let i else { model.say("The clip’s picture could not be drawn. Is its file still there?", bad: true); return }
-            StudioWindow.open(picture: i, look: known, name: title) { [weak self] look in
+            StudioWindow.open(picture: i, look: known?.json, name: title, key: id, frame: { [weak self] in
+                guard let self, self.model.compID == comp, let k = self.model.comp.clip(id) else { return nil }
+                return await self.draw(k, without: k.effects.first { $0.type == ChimeraFX.effect }?.id, width: nil)
+            }) { [weak self] json in
                 // The person may have gone on working somewhere else in the meantime.
-                guard let m = self?.model, m.project?.comp(comp)?.clip(id) != nil else { return }
-                m.apply(look: look, to: [id], in: comp)
+                guard let self, self.model.project?.comp(comp)?.clip(id) != nil else { return }
+                self.model.apply(look: Look(id: "clip", name: self.lookName(json) ?? title, category: "", origin: .mine, json: json), to: [id], in: comp)
             }
         }
     }

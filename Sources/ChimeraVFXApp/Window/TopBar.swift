@@ -20,7 +20,7 @@ struct TopLeft: View {
                 IconButton("plus", "Import videos, pictures and sound (⌘I)", glyph: 13) { model.chooseFiles() }
             }
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 4).rests(model.panels.dimmed)
     }
 
     private func tip(_ word: String, _ key: String, _ s: AppModel.Step?) -> String {
@@ -76,7 +76,17 @@ struct HoldButton: View {
             pad?.down(false)
             if bounds.contains(convert(e.locationInWindow, from: nil)) { pad?.click() }
         }
-        override func rightMouseDown(with e: NSEvent) { pad?.hold() }
+        /// The toolbar keeps right-clicks to itself, so they are caught on their way.
+        private var watch: Any?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            watch.map(NSEvent.removeMonitor)
+            watch = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak self] e in
+                guard let self, e.window === self.window, self.bounds.contains(self.convert(e.locationInWindow, from: nil)) else { return e }
+                self.pad?.hold()
+                return nil
+            }
+        }
     }
 }
 
@@ -95,7 +105,7 @@ struct TopTitle: View {
                 }
                 FormatNote(comp: model.comp) { model.clearSelection(); model.panels.showInspector = true }.padding(.leading, 9)
             }
-            .lineLimit(1).padding(.horizontal, 8)
+            .lineLimit(1).padding(.horizontal, 8).rests(model.panels.dimmed)
         } else { Color.clear.frame(width: 1, height: 24) }
     }
 }
@@ -173,14 +183,15 @@ struct TopRight: View {
     let model: AppModel
 
     var body: some View {
-        let panels = model.panels
+        let panels = model.panels, dim = panels.dimmed
         HStack(spacing: 8) {
             Color.clear.frame(width: 1, height: 24)
             if model.project != nil {
-                AgentPill(model: model)
-                IconButton("sidebar.right", "Inspector (⌥⌘2)", on: panels.showInspector) { panels.showInspector.toggle() }
-                ExportButton(model: model)
-            } else if model.exports.running != nil { ExportButton(model: model) }
+                // (The tour points at it.)
+                AgentPill(model: model).rests(dim && !(panels.over == .tour && model.tour.stop.area == "agents"))
+                IconButton("sidebar.right", "Inspector (⌥⌘2)", on: panels.showInspector) { panels.showInspector.toggle() }.rests(dim)
+                ExportButton(model: model).rests(dim)
+            } else if model.exports.running != nil { ExportButton(model: model).rests(dim) }
         }
         .padding(.horizontal, 4)
     }

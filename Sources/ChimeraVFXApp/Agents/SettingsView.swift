@@ -116,7 +116,7 @@ private struct PlaybackSettings: View {
     var body: some View {
         @Bindable var p = model.player
         VStack(alignment: .leading, spacing: 0) {
-            Setting("Quality", p.quality == .auto ? "Draws in full, and a little coarser while playing when the Mac can't keep up." : "How finely the viewer draws. Exports are always in full.") {
+            Setting("Quality", p.quality == .auto ? "Draws in full, and a little coarser while playing when the Mac can’t keep up." : "How finely the viewer draws. Exports are always in full.") {
                 Segments($p.quality, Player.Quality.allCases.map { ($0, $0.name) })
             }
             Setting("Loop", "Starts over at the end, or plays the marked range again and again.") { Switch(p.loop) { p.loop = $0 } }
@@ -216,7 +216,7 @@ private struct AboutSettings: View {
             .padding(.vertical, 8)
             Text("Part of the Chimera family.\nEverything it does happens on this Mac. It never connects to the internet.").font(Theme.font(12.5, 460).ui).foregroundStyle(Theme.text2.ui).lineSpacing(4).padding(.top, 14)
             Label10("Built With").padding(.top, 24).padding(.bottom, 3)
-            Setting("ChimeraFX", "The family's own looks, from ChimeraFX Studio.") { EmptyView() }
+            Setting("ChimeraFX", "The family’s own looks, from ChimeraFX Studio.") { EmptyView() }
             Setting("Archivo", "Typeface by Omnibus-Type, under the SIL Open Font License.") { TextButton(license ? "Hide License" : "License", height: 24) { license.toggle() } }
             if license {
                 ScrollView { Text((try? String(contentsOf: Places.resources.appendingPathComponent("Archivo-OFL.txt"), encoding: .utf8)) ?? "The license is at openfontlicense.org.").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Theme.text2.ui).textSelection(.enabled).padding(12).frame(maxWidth: .infinity, alignment: .leading) }

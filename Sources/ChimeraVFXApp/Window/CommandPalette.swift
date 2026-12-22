@@ -19,7 +19,6 @@ final class CommandList {
         var keys: [String] = []
         /// A switch that is on.
         var on = false
-        /// Not possible right now, and why nothing would happen.
         let run: @MainActor () -> Void
     }
     struct Hit: Identifiable { let entry: Entry; let marks: [Int]; var id: String { entry.id } }
@@ -69,8 +68,14 @@ final class CommandList {
                 })
             }
         }
-        for top in NSApp.mainMenu?.items ?? [] { if let s = top.submenu { walk(s, [s.title]) } }
-        return out
+        for top in NSApp.mainMenu?.items ?? [] { if let s = top.submenu, !skip.contains(s.title) { walk(s, [s.title]) } }
+        return out + tools()
+    }
+
+    private func tools() -> [Entry] {
+        guard let m = model, m.project != nil else { return [] }
+        let all: [(TimelineState.Tool, String, String)] = [(.select, "Select", "V"), (.blade, "Blade", "B"), (.slip, "Slip", "Y"), (.hand, "Pan", "H"), (.zoom, "Zoom", "Z")]
+        return all.map { t, name, key in Entry(id: "tool:\(name)", title: "\(name) Tool", detail: "Timeline", kind: "", symbol: t.symbol, keys: [key], on: m.timeline.tool == t) { [weak m] in m?.timeline.tool = t } }
     }
     private static let symbols = ["chimeraVFX": "gearshape", "File": "doc", "Edit": "pencil", "Clip": "film", "Animate": "diamond", "Insert": "plus", "Mark": "bookmark", "View": "eye", "Window": "macwindow", "Help": "questionmark.circle"]
 
@@ -309,13 +314,16 @@ struct CommandPalette: View {
     private var list: some View {
         ScrollViewReader { scroll in
             ScrollView {
+                // (Rows are known by their place, so another letter only changes what is written in them.)
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(palette.hits.enumerated()), id: \.element.id) { i, h in
-                        PaletteRow(hit: h, picked: i == palette.picked) { palette.run(i) } over: { palette.picked = i }.id(i)
+                    ForEach(palette.hits.indices, id: \.self) { i in
+                        if i < palette.hits.count { PaletteRow(hit: palette.hits[i], picked: i == palette.picked) { palette.run(i) } over: { palette.picked = i } }
                     }
                 }
-                .padding(6)
+                .padding(.horizontal, 6)
             }
+            .contentMargins(.vertical, 6, for: .scrollContent).scrollIndicators(.never)
+            .mask(VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .black.opacity(palette.hits.count > 9 ? 0 : 1)], startPoint: .top, endPoint: .bottom).frame(height: 26) })
             .frame(height: min(CGFloat(palette.hits.count), 9.5) * 36 + 12)
             .onChange(of: palette.picked) { scroll.scrollTo(palette.picked) }
             .onChange(of: palette.query) { scroll.scrollTo(0, anchor: .top) }
@@ -333,11 +341,11 @@ private struct PaletteRow: View {
         let e = hit.entry
         HStack(spacing: 10) {
             Image(systemName: e.symbol).font(.system(size: 12, weight: .medium)).foregroundStyle((picked ? Theme.accent : Theme.text2).ui).frame(width: 20)
-            title.layoutPriority(1)
+            title.frame(maxWidth: 400, alignment: .leading).fixedSize(horizontal: e.title.count < 44, vertical: false)
             if !e.detail.isEmpty { Text(e.detail).font(Theme.font(11.5, 450).ui).foregroundStyle(Theme.text3.ui) }
             Spacer(minLength: 8)
             if e.on { Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Theme.accent.ui) }
-            if !e.keys.isEmpty { Keycaps(e.keys) } else if !e.kind.isEmpty { Text(e.kind).font(Theme.font(11, 500).ui).foregroundStyle((picked ? Theme.text2 : Theme.text3).ui) }
+            if !e.keys.isEmpty { Keycaps(e.keys) } else if !e.kind.isEmpty { Text(e.kind).font(Theme.font(11, 500).ui).foregroundStyle((picked ? Theme.text2 : Theme.text3).ui).fixedSize() }
         }
         .lineLimit(1).truncationMode(.middle).padding(.horizontal, 10).frame(height: 36)
         .background(RoundedRectangle(cornerRadius: 8).fill((picked ? Theme.wash : .clear).ui))

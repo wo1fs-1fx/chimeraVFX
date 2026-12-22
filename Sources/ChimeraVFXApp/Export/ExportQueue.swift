@@ -103,7 +103,7 @@ final class ExportQueue {
             j.url = done.url
             j.progress = 1
             let u = done.url, trouble = done.problems.count
-            let text = "“\(u.lastPathComponent)” is ready." + (trouble > 0 ? " \(trouble == 1 ? "One thing" : "\(trouble) things") in it couldn't be drawn as it should." : "")
+            let text = "“\(u.lastPathComponent)” is ready." + (trouble > 0 ? " \(trouble == 1 ? "One thing" : "\(trouble) things") in it couldn’t be drawn as it should." : "")
             var buttons = [AppModel.Toast.Button(title: "Show in Finder") { Finder.show([u]) }]
             if j.settings.format != .png { buttons.append(.init(title: "Play") { Finder.open(u) }) }
             model?.say(text, bad: trouble > 0, buttons)
@@ -115,7 +115,7 @@ final class ExportQueue {
                 model?.say("The export was stopped.")
             } else {
                 j.state = .failed(e.localizedDescription)
-                model?.say("The export didn't work. \(e.localizedDescription)", bad: true)
+                model?.say("The export didn’t work. \(e.localizedDescription)", bad: true)
             }
         }
         // Only the last few are worth remembering.

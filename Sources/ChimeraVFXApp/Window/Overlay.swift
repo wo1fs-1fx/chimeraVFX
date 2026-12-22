@@ -156,6 +156,9 @@ struct QuestionView: View {
 }
 
 extension View {
+    /// The top bar lies above what darkens the window, so its parts step back by themselves.
+    func rests(_ on: Bool) -> some View { opacity(on ? 0.4 : 1).allowsHitTesting(!on).animation(.easeOut(duration: 0.13), value: on) }
+
     /// The raised surface things over the window lie on.
     func panelShape(_ radius: CGFloat = 14) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -210,7 +213,10 @@ final class OverlayHost: NSHostingView<OverlayView> {
         guard let o = p.over else { return false }
         if o == .palette { return m.palette.handle(e) }
         if o == .tour { return m.tour.handle(e) }
-        if e.keyCode == 53, !(e.window?.firstResponder is NSText) { p.over = nil; return true }
-        return false
+        let field = e.window?.firstResponder as? NSText, typing = field != nil
+        // (In the shortcut sheet the first Escape empties the search, the second closes it.)
+        if e.keyCode == 53, !typing || o == .shortcuts && field?.string.isEmpty ?? true { p.over = nil; return true }
+        // Single letters mean nothing to the timeline behind it.
+        return o.isModal && !typing && e.modifierFlags.isDisjoint(with: .command)
     }
 }

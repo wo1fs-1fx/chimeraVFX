@@ -112,18 +112,19 @@ final class Tools: @unchecked Sendable {
     }
 
     /// Files in what was named: folders are opened (one level deep, in the order Finder shows them), other files taken as they are.
-    static func files(_ paths: [String]) throws -> (files: [String], skipped: Int) {
+    /// What isn't there is told when at least something is.
+    static func files(_ paths: [String]) throws -> (files: [String], skipped: Int, missing: [String]) {
         try Files.patiently("the files") {
-            var out: [String] = [], skipped = 0
+            var out: [String] = [], skipped = 0, missing: [String] = []
             for p in paths {
                 let u = URL(fileURLWithPath: (p as NSString).expandingTildeInPath).standardizedFileURL
                 var folder: ObjCBool = false
                 guard FileManager.default.fileExists(atPath: u.path, isDirectory: &folder) else {
                     // "~/Movies/*.mov"
                     let star = u.lastPathComponent
-                    guard star.contains("*"), let all = try? FileManager.default.contentsOfDirectory(atPath: u.deletingLastPathComponent().path) else { throw CommandError("There is no file or folder at \(u.path).\(near(u).map { " Did you mean “\($0)”?" } ?? "")") }
+                    guard star.contains("*"), let all = try? FileManager.default.contentsOfDirectory(atPath: u.deletingLastPathComponent().path) else { missing.append("There is no file or folder at \(u.path).\(near(u).map { " Did you mean “\($0)”?" } ?? "")"); continue }
                     let hits = all.filter { fnmatch(star, $0, FNM_CASEFOLD) == 0 && !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-                    if hits.isEmpty { throw CommandError("No file fits \(u.path).") }
+                    if hits.isEmpty { missing.append("No file fits \(u.path).") }
                     out += hits.map { u.deletingLastPathComponent().appendingPathComponent($0).path }
                     continue
                 }
@@ -134,7 +135,8 @@ final class Tools: @unchecked Sendable {
                 out += media.map { u.appendingPathComponent($0).path }
                 if media.isEmpty, paths.count == 1 { throw CommandError("There is nothing in \(u.path) that can be imported: \(names.isEmpty ? "it is empty" : "\(Read.count(names.count, "other file"))"). Videos, pictures and sound files work.") }
             }
-            return (out, skipped)
+            if out.isEmpty, let m = missing.first { throw CommandError(missing.count == 1 ? m : missing.prefix(8).joined(separator: "\n")) }
+            return (out, skipped, missing)
         }
     }
 

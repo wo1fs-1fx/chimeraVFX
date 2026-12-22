@@ -59,6 +59,8 @@ public struct EaseCurve: Identifiable, Sendable {
     public let about: String
     public let shape: Shape
 
+    public init(id: String, name: String, about: String = "", shape: Shape) { self.id = id; self.name = name; self.about = about; self.shape = shape }
+
     public func callAsFunction(_ x: Double) -> Double {
         switch shape {
         case .linear: return x.clamped(0, 1)

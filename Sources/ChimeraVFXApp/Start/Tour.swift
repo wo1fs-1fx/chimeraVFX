@@ -12,11 +12,12 @@ final class Tour {
         Stop(area: "timeline", title: "Arrange it down here", text: "Clips catch on each other, on markers and on beats. The main lane closes gaps by itself. B is the blade, Space plays."),
         Stop(area: "timeline", title: "Everything can move", text: "Select a clip and press P, S, R or T for its position, scale, rotation or opacity. The diamond sets a keyframe, F9 eases it, and G opens its curves."),
         Stop(area: "viewer", title: "Work on the picture itself", text: "Click something to move, scale and turn it. With keyframes you see its path, and can bend it."),
-        Stop(area: "agents", title: "You don't have to do it alone", text: "Claude Code and other agents can edit this project while you watch. Whatever they do, you can undo."),
+        Stop(area: "agents", title: "You don’t have to do it alone", text: "Claude Code and other agents can edit this project while you watch. Whatever they do, you can undo."),
     ]
 
     @ObservationIgnored weak var model: AppModel?
     private(set) var at = 0
+    var stop: Stop { Tour.stops[at] }
 
     func start() { at = 0; Saved.set("toured", true); model?.panels.over = .tour }
 
@@ -44,7 +45,7 @@ struct TourView: View {
     let size: CGSize
 
     var body: some View {
-        let s = Tour.stops[tour.at], area = Anchor.frame(s.area)?.insetBy(dx: s.area == "agents" ? -5 : 3, dy: s.area == "agents" ? -5 : 3)
+        let s = tour.stop, area = Anchor.frame(s.area)?.insetBy(dx: s.area == "agents" ? -5 : 3, dy: s.area == "agents" ? -5 : 3)
         ZStack(alignment: .topLeading) {
             Shade(hole: area ?? CGRect(x: size.width / 2, y: size.height / 2, width: 0, height: 0), radius: s.area == "agents" ? 16 : 10)
                 .fill(Color.black.opacity(0.58), style: FillStyle(eoFill: true)).contentShape(Rectangle()).onTapGesture { tour.move(1) }
@@ -76,7 +77,7 @@ struct TourView: View {
             HStack(spacing: 6) {
                 HStack(spacing: 5) { ForEach(Tour.stops.indices, id: \.self) { i in Circle().fill((i == tour.at ? Theme.accent : Theme.edgeHover).ui).frame(width: 6, height: 6) } }
                 Spacer()
-                if tour.at < Tour.stops.count - 1 { LinkButton("Skip") { tour.model?.panels.over = nil } }
+                if tour.at < Tour.stops.count - 1 { LinkButton("Skip", quiet: true) { tour.model?.panels.over = nil } }
                 TextButton(tour.at < Tour.stops.count - 1 ? "Next" : "Start Editing", style: .accent) { tour.move(1) }
             }
         }

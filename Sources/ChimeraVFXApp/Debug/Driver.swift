@@ -141,7 +141,7 @@ enum Driver {
         if s["click"] != nil {
             let p = point(s["click"]), f = flags(s)
             let n = s["count"]?.int ?? 1, right = s["right"]?.bool ?? false
-            if s["who"]?.bool ?? false { var v = hit(p); while let x = v { print("driver: under the pointer: \(type(of: x)) \(x.convert(x.bounds, to: nil))"); v = x.superview } }
+            if s["who"]?.bool ?? false { var v = front.contentView?.superview?.hitTest(p); while let x = v { print("driver: under the pointer: \(type(of: x)) \(x.convert(x.bounds, to: nil))"); v = x.superview } }
             for i in 1...max(1, n) { mouse(right ? .rightMouseDown : .leftMouseDown, p, f, count: i); mouse(right ? .rightMouseUp : .leftMouseUp, p, f, count: i) }
             await pause(0.25)
         }
@@ -174,7 +174,8 @@ enum Driver {
         }
         if let w = s["wait"]?.double { await pause(w) }
         if let p = s["snap"]?.text { snap(p) }
-        if let p = s["state"]?.text { state(p) }
+        // Writing it takes a while with a large project: that isn't the interface's fault.
+        if let p = s["state"]?.text { state(p); await pause(0.05); _ = pulse.take() }
     }
 
     private static func agent(_ who: String, _ s: JSON) {
