@@ -2179,7 +2179,11 @@ def work_on(request, attachment, out, cache, work):
     maker.shown = next((s["files"] for s in answer["data"]["steps"] if isinstance(s, dict) and "shots" in s and "files" in s), 0)
     summary = summary_of(plan, maker, wish)
     history.add(plan, [hashlib.sha256(open(f, "rb").read()).hexdigest() for f in files], base["id"] if base else None)
-    prune(cache, history)
+    try:
+        prune(cache, history)
+    except OSError as e:
+        # The video is made. (Another message may be tidying up at the same moment.)
+        note("tidying up: %s" % e)
     progress(1.0, "Done")
     return {"ok": True, "summary": summary, "files": [{"path": os.path.basename(f)} for f in files]}
 
