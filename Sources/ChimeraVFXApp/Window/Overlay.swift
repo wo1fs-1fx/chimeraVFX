@@ -66,6 +66,7 @@ struct OverlayView: View {
                 switch panels.over {
                 case .palette: dim { CommandPalette(model: model).padding(.top, max(56, g.size.height * 0.14)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top) }
                 case .shortcuts: dim { ShortcutSheet(model: model).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                case .captions: dim { CaptionsSheet(model: model).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 case .tour: TourView(tour: model.tour, size: g.size)
                 case .agents: bubble("agents", 380, g.size) { AgentsView(model: model) }
                 case .history: bubble("history", 340, g.size) { HistoryView(model: model) }
@@ -248,6 +249,7 @@ final class OverlayHost: NSHostingView<OverlayView> {
         guard let o = p.over else { return false }
         if o == .palette { return m.palette.handle(e) }
         if o == .tour { return m.tour.handle(e) }
+        if o == .captions, [36, 76].contains(Int(e.keyCode)) { m.writeCaptions(); return true }
         let field = e.window?.firstResponder as? NSText, typing = field != nil
         // (In the shortcut sheet the first Escape empties the search, the second closes it.)
         if e.keyCode == 53, !typing || o == .shortcuts && field?.string.isEmpty ?? true { p.over = nil; return true }
