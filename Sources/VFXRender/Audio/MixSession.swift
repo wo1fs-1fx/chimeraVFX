@@ -18,7 +18,7 @@ final class SourcePool: @unchecked Sendable {
         order.removeAll { $0 == key }
         order.append(key)
         if let s = made[key] as? T { return s }
-        while order.count > 40 { made[order.removeFirst()] = nil }
+        while order.count > 64 { made[order.removeFirst()] = nil }
         let s = make()
         made[key] = s
         return s
@@ -47,7 +47,7 @@ final class SourcePool: @unchecked Sendable {
 
     // MARK: Plans
 
-    /// Plans of the projects seen last.
+    /// Plans of the compositions and projects seen last. A picture asks for the loudness of every composition in it.
     private var plans: [(project: Project, comp: ID, plan: SoundPlan)] = []
 
     /// What is heard of a composition. As long as nothing that can be heard changes it is the same object, so that whatever plays it can go on.
@@ -62,7 +62,7 @@ final class SourcePool: @unchecked Sendable {
         let before = plans.last { $0.comp == comp && $0.project.id == project.id }?.plan
         let new = SoundPlan(project, c, old: before), plan = before.map { $0.sounds(like: new) ? $0 : new } ?? new
         plans.append((project, comp, plan))
-        if plans.count > 6 { plans.removeFirst() }
+        if plans.count > 32 { plans.removeFirst() }
         return plan
     }
 
@@ -164,7 +164,7 @@ final class MixSession {
     private func begin() {
         while let v = upcoming.first, v.first - VoicePlayer.lead < position + MixSession.size {
             upcoming.removeFirst()
-            guard v.last + VoicePlayer.longestTail > position, let p = VoicePlayer(v, evaluator, plan, pool, waits: waits), p.last > position else { continue }
+            guard v.last + (v.rings && !v.clip.effects.isEmpty ? VoicePlayer.longestTail : 0) > position, let p = VoicePlayer(v, evaluator, plan, pool, waits: waits), p.last > position else { continue }
             p.start(at: position)
             active.append(p)
         }

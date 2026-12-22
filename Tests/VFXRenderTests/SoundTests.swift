@@ -402,6 +402,9 @@ extension SoundTests {
         let x = S.noise(4), url = try S.wav("noise", [x])
         let back = mix(try project([clip("a", url, 0, 1, in: 0.5) { $0.reversed = true }]), 0, 1).l
         #expect(S.apart(back[200..<47_800], Array(x[24_000..<72_000].reversed())[200..<47_800]) == 0)
+        // Backwards and twice as fast: the pitch stays, and what comes last is heard first.
+        let beats = try S.wav("beats", [S.blips([0.5, 1, 1.5, 2, 2.5], 3)]), quick = mix(try project([clip("a", beats, 0, 1.5, speed: 2) { $0.reversed = true }]), 0, 1.5).l
+        for t in [0.5, 1, 1.5, 2, 2.5] { #expect(abs(try #require(S.blip(quick, near: (3 - t) / 2)) - (3 - t) / 2 * 48_000) < 100, "\(t)") }
         // One second forwards from 1, half a second standing still, half a second backwards at double speed.
         let tone = try S.wav("tone", [S.tone(440, 6)])
         let p = try project([clip("a", tone, 0, 2) { $0.props["timeRemap"] = Prop(0, keys: [Keyframe(0, 1), Keyframe(1, 2), Keyframe(1.5, 2), Keyframe(2, 1)]) }])
@@ -446,6 +449,31 @@ extension SoundTests {
             // Different sounds are as loud together as each of them alone.
             for t in stride(from: first + 0.1, to: last, by: 0.1) { let l = levels(t); #expect(abs((l.0 * l.0 + l.1 * l.1).squareRoot() - 0.3) < 0.015) }
         }
+    }
+
+    /// At the very beginning or end, and next to a gap, a transition is a fade.
+    @Test func transitionsWithoutANeighbour() throws {
+        let a = try S.wav("tone", [S.tone(440, 6)])
+        let p = try project([clip("a", a, 1, 2, in: 1) { $0.transitionIn = Transition(type: "dissolve", duration: 1, align: .start); $0.transitionOut = Transition(type: "dissolve", duration: 0.5, align: .end) }])
+        let m = mix(p, 0, 4).l
+        func level(_ t: Double) -> Double { let i = Int(t * 48_000); return S.level(m[(i - 1200)..<(i + 1200)], 440) / 0.3 }
+        #expect(S.peak(m[..<47_800]) == 0 && S.peak(m[144_200...]) == 0)
+        #expect(abs(level(1.5) - 0.707) < 0.03 && abs(level(2.2) - 1) < 0.01 && abs(level(2.75) - 0.707) < 0.03)
+    }
+
+    /// A picture asks for the loudness of each composition in it, again and again: nothing is worked out twice.
+    @Test func manyCompositionsAreRemembered() throws {
+        let tone = try S.wav("tone", [S.tone(440, 6)])
+        var p = try project([clip("a", tone, 0, 2)])
+        for i in 0..<20 { var c = p.comps[0]; c.id = "k\(i)"; p.comps.append(c) }
+        let first = p.comps.map { mixer.pool.plan(p, $0.id) }
+        #expect(zip(p.comps, first).allSatisfy { mixer.pool.plan(p, $0.id) === $1 })
+        // Nor after a change that can't be heard, in a copy of the project.
+        var q = p
+        q.edit("main") { $0.clips[0].props["opacity"] = 50; $0.clips[0].notes = "louder?" }
+        #expect(mixer.pool.plan(q, "main") === first[0])
+        q.edit("main") { $0.clips[0].props["volume"] = 50 }
+        #expect(mixer.pool.plan(q, "main") !== first[0] && mixer.pool.plan(p, "main") === first[0])
     }
 
     @Test func cutsDoNotClick() throws {
