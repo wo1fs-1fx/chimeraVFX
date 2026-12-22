@@ -459,15 +459,15 @@ extension CurveGraph {
 
         func up(_ i: Int, _ d: Int) -> Double { let c = prop.keys[i].v.components ?? [0]; return fit.up(c[min(d, c.count - 1)]) }
 
-        /// How far all of them can go down and up together until the first one reaches its limit, in the graph's units.
-        var room: (down: Double, up: Double) {
+        /// How much higher (or lower) all of them can go together: the first one at its limit stops them, so they keep their shape.
+        func reach(_ dv: Double) -> Double {
+            guard let r = spec?.range else { return dv }
             var a = -Double.infinity, b = Double.infinity
-            guard let r = spec?.range else { return (a, b) }
             for x in list {
                 let v = prop.keys[x.i].v.components ?? []
-                for d in x.dims where v.indices.contains(d) { a = max(a, (r.lowerBound - v[d]) * fit.scale); b = min(b, (r.upperBound - v[d]) * fit.scale) }
+                for d in x.dims where v.indices.contains(d) { a = max(a, r.lowerBound - v[d]); b = min(b, r.upperBound - v[d]) }
             }
-            return (min(a, 0), max(b, 0))
+            return dv.clamped(min(a, 0), max(b, 0))
         }
     }
 
@@ -541,7 +541,7 @@ extension CurveGraph {
                 base = grabbed.map { ($0.line, $0.key) } ?? self.lines.last { $0.ref == front?.ref }.map { ($0, front?.list.first?.i ?? 0) }
             }
             guard let (l, i) = base else { return }
-            var dt = self.space.time(q.x) - t0, dg = self.space.value(q.y) - g0
+            var dt = self.space.time(q.x) - t0, dg = self.space.value(q.y) - g0, dv = 0.0
             if f.contains(.shift) { if abs(q.x - p.x) >= abs(q.y - p.y) { dg = 0 } else { dt = 0 } }
             let free = f.contains(.command), copying = f.contains(.option) && !self.speed
             var lines: [GuideLine] = [], said: [String] = []
@@ -555,23 +555,23 @@ extension CurveGraph {
             if self.speed { self.push(name, list, l, i, grabbed?.side, dt, dg / l.scale, free, lines, said, q); return }
             let v0 = l.track.value(i, l.dim)
             if dg != 0, l.track.nature == .numbers {
-                let chosen = Set(list.first { $0.ref == l.ref }?.list.map(\.i) ?? [])
-                let s = self.stick(l, v0 + dg / l.scale, own: v0, except: chosen, free: free)
-                dg = (s.v - v0) * l.scale
-                // They keep their shape: the first one at its limit stops them all.
-                let most = list.map(\.room.up).min() ?? 0, least = list.map(\.room.down).max() ?? 0, held = dg.clamped(least, most)
-                self.gesture?.stuck = held != dg
-                if held != dg { dg = held } else if let w = s.word { lines.append(GuideLine(value: l.up(s.v))); said.append(w) }
+                let hand = list.first { $0.ref == l.ref }
+                let s = self.stick(l, v0 + dg / l.scale, own: v0, except: Set(hand?.list.map(\.i) ?? []), free: free)
+                // What is in the hand goes until its limit. Other properties come along as far as each of them can.
+                dv = hand?.reach(s.v - v0) ?? s.v - v0
+                dg = dv * l.scale
+                self.gesture?.stuck = dv != s.v - v0
+                if dv == s.v - v0, let w = s.word { lines.append(GuideLine(value: l.up(s.v))); said.append(w) }
             } else { dg = 0; self.gesture?.stuck = l.track.nature != .numbers }
             self.show(lines)
             let on = self.put(name, copying ? "Copy Keyframes" : "Move Keyframes", list) { h, c in
                 var to: [Int: (t: Double, v: Value)] = [:], times: [Double] = []
-                let rate = c.rate
+                let rate = c.rate, more = h.ref == l.ref ? dv : h.reach(dg / h.fit.scale)
                 for x in h.list {
                     let k = h.prop.keys[x.i], t = dt == 0 ? k.t : rate.time(ofFrame: rate.nearestFrame(h.start + k.t + dt)) - h.start
                     var v = k.v
-                    if dg != 0, var n = v.components {
-                        for d in x.dims where n.indices.contains(d) { n[d] += dg / h.fit.scale }
+                    if more != 0, var n = v.components {
+                        for d in x.dims where n.indices.contains(d) { n[d] += more }
                         v = h.spec?.coerce(v.with(components: n)) ?? v
                     }
                     to[x.i] = (t, v)
@@ -581,7 +581,7 @@ extension CurveGraph {
             }
             guard on else { return }
             // One in the hand says where it is, a whole group how far it has gone.
-            let numbers = l.track.nature == .numbers, dv = dg / l.scale
+            let numbers = l.track.nature == .numbers
             let v = !numbers ? "" : (byHand ? self.words(l, v0 + dv) : (dv > 0 ? "+" : "") + self.words(l, dv)), t = byHand ? self.model.comp.clock(was + dt) : self.model.comp.change(dt)
             self.note = Tag(text: (numbers ? [v, t] : [t]) + [said.joined(separator: ", ")], at: byHand ? self.point(l, was + dt - l.start, v0 + dv) : q)
         }, ended: { moved in if !moved { clicked() } })
@@ -733,12 +733,12 @@ extension CurveGraph {
         let list = held().filter { h in h.list.contains { !$0.dims.isEmpty } }
         guard !speed, !list.isEmpty else { return false }
         put("nudge values", "Change Value", list) { h, _ in
-            let r = h.spec?.range.map { $0.upperBound - $0.lowerBound } ?? 1000, step = (r <= 2 ? 0.01 : (r <= 20 ? 0.1 : 1)) * (big ? 10 : 1)
+            let r = h.spec?.range.map { $0.upperBound - $0.lowerBound } ?? 1000, step = h.reach(way * (r <= 2 ? 0.01 : (r <= 20 ? 0.1 : 1)) * (big ? 10 : 1))
             var to: [Int: (t: Double, v: Value)] = [:]
             for i in h.list {
                 let k = h.prop.keys[i.i]
                 guard var n = k.v.components else { continue }
-                for d in i.dims where n.indices.contains(d) { n[d] = (n[d] + way * step).tidy }
+                for d in i.dims where n.indices.contains(d) { n[d] = (n[d] + step).tidy }
                 to[i.i] = (k.t, h.spec?.coerce(k.v.with(components: n)) ?? k.v)
             }
             return (h.prop.moving(to, tolerance: 1e-6, path: h.path), h.list.map { h.prop.keys[$0.i].t })
