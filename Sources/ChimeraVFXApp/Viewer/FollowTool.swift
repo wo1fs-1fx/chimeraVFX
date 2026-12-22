@@ -137,9 +137,15 @@ extension AppModel {
     }
 
     private func followed(_ r: CommandResult, _ f: Following) {
-        guard r.ok, let id = r.data["null"]?.text, let null = comp.clip(id) else { say(r.message, bad: true); return }
-        if f.hung.isEmpty { select([id]) }
-        let what = f.hung.first.flatMap { comp.clip($0) }.map { "“\($0.title)” sticks to it now." } ?? "“\(null.title)” goes along with it. What should stick to it: choose that under Follows."
+        guard r.ok, let id = r.data["null"]?.text, let null = comp.clip(id) else {
+            say(r.message, bad: true)
+            // The box again, to be put right.
+            if comp.clip(f.clip) != nil, viewer.tool == .select { viewer.follow(f) }
+            return
+        }
+        let goesOn = f.null != nil
+        if f.hung.isEmpty, !goesOn { select([id]) }
+        let what = f.hung.first.flatMap { comp.clip($0) }.map { "“\($0.title)” sticks to it now." } ?? "“\(null.title)” " + (goesOn ? "goes on with it." : "goes along with it. What should stick to it: choose that under Follows.")
         func time(_ name: String) -> String? { r.data[name]?.double.map { Times.show($0, comp.rate) } }
         let ends = ["left": "it leaves the picture", "cut": "another shot begins", "hidden": "it is covered or looks different"][r.data["why"]?.text ?? ""]
         guard let ends, let last = r.data["lost_after"]?.double else {

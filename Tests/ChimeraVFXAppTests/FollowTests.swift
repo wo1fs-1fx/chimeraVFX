@@ -134,11 +134,20 @@ struct FollowTests {
         m.viewer.tool = .select
         #expect(m.viewer.following == nil && m.done.count == 1)
 
-        // Nothing to hold on to: it says so, and nothing has changed.
+        // Put right on the next shot, it goes on with the same null, and what it did before stays.
+        m.player.seek(1.5)
+        let before = place(id, m, 1)
+        m.follow(Following(clip: "film", null: id, box: StageBox(Vec2(-300, -150), Vec2(-100, 50))))
+        #expect(await ModelBench.until { m.helper.doing == nil })
+        #expect(m.comp.clips.filter { $0.kind == .null }.count == 1 && m.done.count == 2 && m.toast?.text == "“Spot in FILM” goes on with it.", "\(m.toast?.text ?? "")")
+        #expect((place(id, m, 1.5) - Vec2(-200, -50)).length < 0.5 && (place(id, m, 1) - before).length < 0.05)
+        m.undo()
+
+        // Nothing to hold on to: it says so, nothing has changed, and the box is there again.
         m.player.seek(1)
         m.follow(Following(clip: "film", box: StageBox(Vec2(-1200, -900), Vec2(-1100, -800))))
         #expect(await ModelBench.until { m.helper.doing == nil })
-        #expect(m.toast?.bad == true && m.done.count == 1)
+        #expect(m.toast?.bad == true && m.done.count == 1 && m.viewer.tool == .follow)
     }
 
     /// Without a video there is nothing to follow.

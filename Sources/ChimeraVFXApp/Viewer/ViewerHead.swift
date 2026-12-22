@@ -111,7 +111,7 @@ extension ViewerView {
         case .pen: return (maskable != nil ? "Click" : k?.isBlankShape ?? false ? "Draw the shape: click" : "New shape: click") + " for corners, drag for curves"
         case .text: return "Click where the text should go, or drag to set its width"
         case .crop: return name.map { "Crop \($0), then press ↩" }
-        case .follow: return model.viewer.following?.null == nil ? "Put the box around what should be followed, then press ↩" : "Go to where it can be seen again, put the box around it, then press ↩"
+        case .follow: return model.viewer.following?.null == nil ? "Put the box around what should be followed, then press ↩" : "Where it shows again, put the box around it, then press ↩"
         }
     }
     private func short(_ k: Clip) -> String { "“\(k.name.count > 24 ? k.name.prefix(23) + "…" : k.name)”" }
