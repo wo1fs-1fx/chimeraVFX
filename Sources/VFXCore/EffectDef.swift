@@ -190,14 +190,34 @@ public struct EffectDef: Sendable, Identifiable {
     public enum Stage: Sendable {
         /// The whole sample picture.
         case picture
+        /// The same at several moments side by side, for what flashes.
+        case moments
         /// Someone cut out of it, for effects that work around the edges (shadows, outlines).
         case cutout
-        /// The same in the dark, for effects made of light (those in the light category stand in the dark anyway).
+        /// The same up close, for tools that work on the edges themselves.
+        case edge
+        /// Someone in the dark, for effects made of light (those in the light category stand in the dark anyway).
         case dark
         /// A word, for effects that are made for titles.
         case title
         /// Someone in front of a green screen.
         case greenScreen
+        /// A close-up that is a little soft, for tools that work on fine detail: a card is too small to show it otherwise.
+        case close
+        /// A face up close, with spots and blotches. (On a picture of someone: their own.)
+        case face
+        /// A close-up full of specks, as from a camera in the dark.
+        case noisy
+        /// Light that jumps from picture to picture.
+        case flickering
+
+        /// What takes something away is best seen next to the picture as it was.
+        public var compares: Bool {
+            switch self {
+            case .edge, .greenScreen, .close, .face, .noisy, .flickering: return true
+            case .picture, .moments, .cutout, .dark, .title: return false
+            }
+        }
     }
 
     public init(_ id: String, _ name: String, _ category: EffectCategory, kind: Kind = .filter, about: String, tags: [String] = [], params: [ParamSpec], presets: [EffectPreset] = [],

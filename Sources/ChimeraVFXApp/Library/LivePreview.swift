@@ -110,9 +110,11 @@ final class LivePreview {
     /// Draws the next picture for the card, one at a time.
     private func draw() {
         guard let item, !drawing else { again = true; return }
-        let turn = turn, painter = painter, b = backdrop, t = CACurrentMediaTime() - began, x = Double(x)
-        var sweep: ParamSpec?
+        let turn = turn, painter = painter, b = backdrop, x = Double(x)
+        // Only what plays goes on in time: the rest stays at the moment of its still.
+        var sweep: ParamSpec?, t = 0.0
         if case .sweeps(let p) = manner { sweep = p }
+        if case .plays = manner { t = CACurrentMediaTime() - began }
         drawing = true
         again = false
         let setting = sweep

@@ -23,6 +23,7 @@ enum LightFlash {
             EffectPreset("Late Night TV", ["type": "tv", "tint": 80, "falloff": 65, "amount": 80]),
         ],
         animated: true,
+        stage: .moments,
         shader: LightKit.light + """
         static float wave(float x, float s) { return vnoise(float2(x, s)); }
         static float jump(float x, float s) { return hash12(float2(floor(x), s)); }
@@ -82,6 +83,7 @@ enum LightFlash {
             EffectPreset("Police Lights", ["mode": "police", "rate": 3, "share": 70, "soft": 30, "amount": 90]),
         ],
         animated: true,
+        stage: .moments,
         shader: LightKit.light + """
         float4 effect(FX fx, P p) {
           // A flash lasts at least one frame, or fast ones would fall between two frames.
@@ -123,6 +125,7 @@ enum LightFlash {
         ],
         passes: [.run("bright", scale: 0.5), .run("steps", scale: 0.5), .run("fill", scale: 0.5), .blur(scale: 0.25, input: 0) { _ in 130 }, .run("effect")],
         animated: true, margin: { 150 + $0["punch"] * 12 },
+        stage: .moments,
         shader: LightKit.light + """
         constant int LONG = 40;
         // 1 on the beat, then fading. Without beat markers it stays 0.

@@ -119,6 +119,7 @@ extension TimeEffects {
         ],
         memory: .frames { p, _, time in [p.bool("freeze") ? Double(held(p["rate"], time, skip: p["uneven"])) / p["rate"] - time : 0] },
         margin: { _ in 4 },
+        stage: .moments,
         shader: holds + """
         float4 effect(FX fx, P p) {
           float ago = fx.time * p.rate - float(held(fx, p.rate, p.uneven)), out_ = mix(0.10, 1.4, p.glow * p.glow); // in flashes: how long ago the last one was, and how long its light lasts
