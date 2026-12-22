@@ -80,7 +80,8 @@ final class TimelineState {
 /// How the viewer shows the picture.
 @MainActor @Observable
 final class ViewerState {
-    enum Tool: String { case select, rectangle, ellipse, pen, text }
+    /// Rectangle, ellipse and pen draw a mask on the selected clip, or a new shape when none is selected.
+    enum Tool: String { case select, rectangle, ellipse, pen, text, crop }
     var tool = Tool.select
     /// Screen points per composition pixel, or nil to fit the space.
     var zoom: Double?
@@ -95,6 +96,11 @@ final class ViewerState {
     var bypass: ID?
     /// Text being typed on the picture.
     var typing: ID?
+    /// Set to pick a color from the picture: the next click hands it over (nil when Escape is pressed).
+    @ObservationIgnored private(set) var picked: ((RGBA?) -> Void)?
+    private(set) var picking = false
+    func pick(_ done: @escaping (RGBA?) -> Void) { picked?(nil); picked = done; picking = true }
+    func endPick(_ c: RGBA?) { let f = picked; picked = nil; picking = false; f?(c) }
 }
 
 /// What the panels show.

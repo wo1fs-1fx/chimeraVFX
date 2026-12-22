@@ -174,16 +174,29 @@ final class Player {
         }
     }
 
-    /// What is drawn: the project, without the effect that is being compared.
+    /// Something shown only in the viewer, without changing the project: an effect tried on the selected clip while the pointer is
+    /// over its thumbnail. nil takes it away.
+    func tryOut(_ change: ((inout Comp) -> Void)?) {
+        guard change != nil || trial != nil else { return }
+        trial = change
+        trials += 1
+        refresh()
+    }
+    @ObservationIgnored private var trial: ((inout Comp) -> Void)?
+    @ObservationIgnored private var trials = 0
+
+    /// What is drawn: the project, without the effect that is being compared, with the one that is being tried.
     private func drawn(_ m: AppModel) -> (project: Project, revision: Int)? {
         guard var p = m.project else { return nil }
-        guard let skip = m.viewer.bypass else { return (p, m.revision * 2) }
+        let rev = (m.revision + trials) * 2
+        if let trial { _ = p.edit(comp.id) { trial(&$0) } }
+        guard let skip = m.viewer.bypass else { return (p, rev) }
         _ = p.edit(comp.id) { c in
             for i in c.clips.indices {
                 if c.clips[i].id == skip { for j in c.clips[i].effects.indices { c.clips[i].effects[j].enabled = false } } else if let j = c.clips[i].effects.firstIndex(where: { $0.id == skip }) { c.clips[i].effects[j].enabled = false }
             }
         }
-        return (p, m.revision * 2 + 1)
+        return (p, rev + 1)
     }
 
     /// The composition changed, or the way it is shown: draws again.
