@@ -32,11 +32,11 @@ public extension Prop {
     }
 
     /// The two handles of a segment by themselves, from (0, 0) to (1, 1) whatever its values and times are. Judged by the dimension that
-    /// moves the most. nil for holds and for curves handles can't draw.
-    func handles(of i: Int, path: Bool) -> CubicEase? {
+    /// moves the most, of all or of some. nil for holds and for curves handles can't draw.
+    func handles(of i: Int, path: Bool, dims: Set<Int>? = nil) -> CubicEase? {
         guard i >= 0, i + 1 < keys.count, keys[i].out != .hold else { return nil }
         let move = travel(i, path: path), dt = keys[i + 1].t - keys[i].t
-        guard dt > 1e-9, let d = move.indices.max(by: { abs(move[$0]) < abs(move[$1]) }) else { return nil }
+        guard dt > 1e-9, let d = move.indices.filter({ dims?.contains($0) ?? true }).max(by: { abs(move[$0]) < abs(move[$1]) }) else { return nil }
         let c = curve(i, d, path: path), dv = move[d], x1 = (c.h0.t - c.t0) / dt, x2 = (c.h1.t - c.t0) / dt
         if c.function != nil { return nil }
         // Nothing moves: only the influences say something.
@@ -44,21 +44,33 @@ public extension Prop {
         return CubicEase(x1, (c.h0.v - c.v0) / dv, x2, (c.h1.v - c.v0) / dv)
     }
 
-    /// Sets one of the two handles of a segment, in the same terms as `handles(of:)`: each dimension gets the same shape over its own distance.
-    mutating func setHandle(_ i: Int, out: Bool, x: Double, y: Double, path: Bool) {
+    /// Sets one of the two handles of a segment, in the same terms as `handles(of:)`: each dimension gets the same shape over its own
+    /// distance. With `dims` only those; the others keep their curves.
+    mutating func setHandle(_ i: Int, out: Bool, x: Double, y: Double, path: Bool, dims: Set<Int>? = nil) {
         guard i >= 0, i + 1 < keys.count, keys[i + 1].t - keys[i].t > 1e-9 else { return }
         if handles(of: i, path: path) == nil, let line = Easing.named("linear") { setCurve(i, line, path: path) }
-        let dt = keys[i + 1].t - keys[i].t, mean = travel(i, path: path).map { $0 / dt }
-        if out {
-            let r = x.clamped(0.001, 1)
-            keys[i].out = .bezier
-            keys[i].outEase = mean.map { Ease(speed: $0 * y / r, influence: r * 100) }
-        } else {
-            let r = (1 - x).clamped(0.001, 1)
-            keys[i + 1].into = .bezier
-            keys[i + 1].intoEase = mean.map { Ease(speed: $0 * (1 - y) / r, influence: r * 100) }
+        let dt = keys[i + 1].t - keys[i].t, r = (out ? x : 1 - x).clamped(0.001, 1), old = dims == nil ? [] : eases(out ? i : i + 1, into: !out, path: path)
+        let new = travel(i, path: path).enumerated().map { d, way in
+            dims?.contains(d) ?? true ? Ease(speed: way / dt * (out ? y : 1 - y) / r, influence: r * 100) : old[min(d, old.count - 1)]
         }
+        if out { keys[i].out = .bezier; keys[i].outEase = new } else { keys[i + 1].into = .bezier; keys[i + 1].intoEase = new }
         keys[i].curve = nil
+    }
+
+    /// Gives some dimensions of a segment an ease; the others keep their curves. Holds and curves handles can't draw are always for all.
+    mutating func setCurve(_ i: Int, _ c: EaseCurve, path: Bool, dims: Set<Int>?) {
+        guard dims != nil, !path, let h = c.handles else { setCurve(i, c, path: path); return }
+        for (out, x, y) in [(true, h.x1, h.y1), (false, h.x2, h.y2)] { setHandle(i, out: out, x: x, y: y, path: path, dims: dims) }
+    }
+
+    /// Makes both sides of a keyframe linear or automatic for some dimensions; the others keep their curves.
+    mutating func setSides(_ i: Int, _ side: Keyframe.Side, path: Bool, dims: Set<Int>) {
+        guard side == .linear || side == .auto, keys.indices.contains(i) else { return }
+        var p = self
+        p.setSide(i, into: side, out: side)
+        for into in [true, false] where into ? i > 0 : i + 1 < keys.count {
+            for (d, e) in p.eases(i, into: into, path: path).enumerated() where dims.contains(d) { setEase(i, into: into, dims: [d], speed: e.speed, influence: e.influence, path: path) }
+        }
     }
 
     /// The curve of one dimension as a value graph shows it. On a straight path it follows from the distance travelled; on a bent one no
@@ -259,6 +271,17 @@ extension MotionPath {
 }
 
 // MARK: - Curves handles can't draw, in pieces
+
+public extension EaseCurve {
+    /// Its two handles, if two handles can draw it.
+    var handles: CubicEase? {
+        switch shape {
+        case .linear: return CubicEase(1.0 / 6, 1.0 / 6, 5.0 / 6, 5.0 / 6)
+        case .bezier(let b): return b
+        case .hold, .function: return nil
+        }
+    }
+}
 
 extension EaseCurve {
     struct Part { let from: Vec2; let to: Vec2; let ease: EaseCurve }
