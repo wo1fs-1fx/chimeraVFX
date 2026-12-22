@@ -95,7 +95,7 @@ struct Audit {
             // What it needs to be seen at all.
             var base: [String: Value] = [:], c = p.condition, depth = 0
             while let k = c, depth < 4 {
-                if let s = d.param(k.param), !k.values.contains(s.def.text), let v = k.values.first.flatMap({ s.coerce(.text($0)) }) { base[k.param] = v }
+                if let s = d.param(k.param), !k.holds(s.def), let v = k.over == nil ? k.values.first.flatMap({ s.coerce(.text($0)) }) : (s.slider?.upperBound).map({ .number($0) }) { base[k.param] = v }
                 c = d.param(k.param)?.condition; depth += 1
             }
             let from = base.isEmpty ? normal : [try draw(base, 0), try draw(base, 1)]
