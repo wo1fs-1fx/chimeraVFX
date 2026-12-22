@@ -21,10 +21,18 @@ final class AppModel {
     let viewer = ViewerState()
     let panels = PanelState()
     let agents = AgentState()
+    let start = StartState()
+    let exports = ExportQueue()
+    let palette = CommandList()
+    let tour = Tour()
 
     init() {
         player = Player(media: media, mixer: mixer, subjects: subjects)
         player.model = self
+        start.model = self
+        exports.model = self
+        palette.model = self
+        tour.model = self
     }
 
     // MARK: The project
@@ -59,8 +67,17 @@ final class AppModel {
 
     // MARK: Messages
 
-    struct Toast: Equatable { let text: String; let bad: Bool; let id: Int }
+    struct Toast: Equatable {
+        struct Button { let title: String; let run: @MainActor () -> Void }
+        let text: String
+        let bad: Bool
+        let id: Int
+        var buttons: [Button] = []
+        static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
+    }
     private(set) var toast: Toast?
+    /// The pointer is on the message: it stays.
+    var toastHeld = false
     /// What the renderer couldn't draw as it should, by clip or effect.
     var problems: [ID: String] = [:]
     /// Clips an agent changed a moment ago: they glow.
@@ -69,12 +86,21 @@ final class AppModel {
     /// Files being looked at before they appear in the project.
     var importing = 0
 
-    /// A short message at the bottom of the window.
-    func say(_ text: String, bad: Bool = false) {
+    /// A short message at the bottom of the window, with buttons for what one may want to do next ("Undo", "Show in Finder").
+    func say(_ text: String, bad: Bool = false, _ buttons: [Toast.Button] = []) {
         toasts += 1
-        let t = Toast(text: text, bad: bad, id: toasts)
+        let t = Toast(text: text, bad: bad, id: toasts, buttons: buttons)
         toast = t
-        DispatchQueue.main.asyncAfter(deadline: .now() + (bad ? 6 : 3)) { [weak self] in MainActor.assumeIsolated { if self?.toast == t { self?.toast = nil } } }
+        toastHeld = false
+        endToast(t, after: buttons.isEmpty ? (bad ? 6 : 3) : 9)
+    }
+
+    func endToast() { toast = nil; toastHeld = false }
+    private func endToast(_ t: Toast, after s: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in MainActor.assumeIsolated {
+            guard let self, self.toast == t else { return }
+            if self.toastHeld { self.endToast(t, after: 1) } else { self.endToast() }
+        } }
     }
 
     /// Runs something that can fail and says why when it does.
