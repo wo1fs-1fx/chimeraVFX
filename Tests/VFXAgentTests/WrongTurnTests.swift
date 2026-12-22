@@ -279,6 +279,18 @@ import VFXRender
         #expect(!t.call("delete_clips", ["project": "trip", "clip": "videos"]).bad)
     }
 
+    /// Several conversations can share one server: the next one hasn't seen the picture that the one before it got.
+    @Test func afterAWhileItIsANewQuestion() throws {
+        let look = try #require(Op.find("render_frame")), args: [String: JSON] = ["project": "trip", "at": 1], from = Date()
+        let picture = CommandResult("trip at 0:01", project: "trip", picture: Data([0x89, 1, 2]))
+        var echo = Echo()
+        func ask(_ after: Double) -> CommandResult { echo.hear(look, args, picture, at: from + after) { _ in CommandResult("one clip", data: ["clips": 1]) } }
+        #expect(ask(0).picture != nil)
+        #expect(ask(5).picture == nil)
+        #expect(ask(100).picture == nil)
+        #expect(ask(230).picture != nil)
+    }
+
     @Test func aForgottenProject() throws {
         let b = try Bench.colors(), t = Talk(b)
         try b.store.create(Project(id: "later", name: "Later", width: 100, height: 100, fps: 30))
