@@ -105,7 +105,7 @@ public enum Timeline {
         while !isFree(l, a, b, in: c, except: except) || c.lane(l).locked || (l != lane && !isOpen(l, in: c)) { l += down ? -1 : 1; if l == 0 { l += down ? -1 : 1 } }
         return l
     }
-    private static func isOpen(_ l: Int, in c: Comp) -> Bool { let x = c.lane(l); return !(x.locked || x.hidden || x.muted) }
+    static func isOpen(_ l: Int, in c: Comp) -> Bool { let x = c.lane(l); return !(x.locked || x.hidden || x.muted) }
 
     /// The lanes for a composition made of some clips, `down` by so many, when it lies on `lane` as a clip: what is hidden or muted with its
     /// lane stays so in there, unless all of it is by that lane.
@@ -380,7 +380,7 @@ public enum Timeline {
     private static func hide(_ k: inout Clip) { if k.kind.hasAudio, !k.muted { k.props["opacity"] = Prop(0) } else { k.enabled = false } }
 
     /// A second clip made from another one: the effects and masks on it need ids of their own.
-    private static func renewed(_ k: Clip, _ newID: (String) -> ID) -> Clip {
+    static func renewed(_ k: Clip, _ newID: (String) -> ID) -> Clip {
         var k = k
         for i in k.effects.indices { k.effects[i].id = newID("e") }
         for i in k.masks.indices {
@@ -988,7 +988,7 @@ public enum Timeline {
     /// Makes room on the lanes that clips go to. When they go down, what is in the way there rises until it is in front of them, and what is
     /// in the way of that rises too: everything else keeps its order. When they go up, it falls behind them, if nothing is there; otherwise
     /// they have to go further up themselves. What is locked, or lies on a closed lane, stays.
-    private static func giveWay(to new: [Clip], up: Bool, in c: inout Comp) {
+    static func giveWay(to new: [Clip], up: Bool, in c: inout Comp) {
         let e = c.frame * 0.51, low = c.magnetic ? 1 : 0, all = c, coming = new.filter { $0.kind != .audio && $0.lane >= low }
         /// Clips of a lane that transitions tie to each other go together.
         struct Run { var clips: [Clip], lane: Int; let stays: Bool }

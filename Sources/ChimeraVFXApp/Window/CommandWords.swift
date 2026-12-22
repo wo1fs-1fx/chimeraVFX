@@ -84,6 +84,7 @@ enum CommandWords {
         Link Clips: group sync
         Unlink Clips: ungroup separate
         Nest Clips: precompose pre-compose precomp compound group composition combine merge
+        Unnest Clips: ungroup break apart decompose uncompose separate composition compound
         Open Nested Clip: precomp compound composition enter
         Leave Nested Clip: precomp compound composition exit parent
         Rename…: name

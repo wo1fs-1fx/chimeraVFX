@@ -633,68 +633,17 @@ enum Editing {
     static func ungroup(_ call: Call) throws -> CommandResult {
         let (ids, comp, p): ([ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), k = try f.editable(one: "clip"), c = f.comp
-            guard k.kind == .comp, var inner = p.comp(k.comp) else { throw CommandError("\(k.label) is \(k.kind.article) clip, not a group.") }
-            guard k.speed == 1, !k.reversed, k.props["timeRemap"]?.keys.isEmpty ?? true else { throw CommandError("\(k.label) plays at another speed. Set its speed to 1 first, or keep it as a group.") }
+            guard k.kind == .comp else { throw CommandError("\(k.label) is \(k.kind.article) clip, not a group.") }
+            guard Timeline.isPlain(k) else { throw CommandError("\(k.label) plays at another speed. Set its speed to 1 first, or keep it as a group.") }
             // (These its clips take over.)
             var own = k
             own.enabled = true; own.muted = false; own.parent = nil; own.matte = nil
+            guard let a = Timeline.unnest(k.id, in: c.id, &p) else { throw CommandError("What is in \(k.label) is gone.") }
             if case let x = Show.extras(own, c), !x.isEmpty { call.warn("What was set on the group itself (\(x)) is gone.") }
-            let loose = c.clips.filter { $0.parent == k.id || $0.matte?.clip == k.id }
-            if !loose.isEmpty { call.warn("\(Finder.some(loose)) followed or showed through the group, and stand\(loose.count == 1 ? "s" : "") alone now.") }
-            // (A group can play in several places. Then it stays, and its clips keep their ids for themselves.)
-            let stays = inner.id == p.main || p.comps.contains { $0.clips.contains { $0.comp == inner.id && $0.id != k.id } }
-            let others = p.comps.filter { stays || $0.id != inner.id }.flatMap(\.clips), links = Set(others.compactMap(\.link))
-            var ids: [ID] = [], used = Set(others.map(\.id)), names: [ID: ID] = [:], linked: [ID: ID] = [:]
-            for x in inner.clips {
-                names[x.id] = used.contains(x.id) ? p.newID("c") : x.id; used.insert(names[x.id] ?? x.id)
-                if let l = x.link, linked[l] == nil { linked[l] = links.contains(l) ? p.newID("l") : l }
-            }
-            if inner.rate != c.rate { inner.setRate(c.fps) }
-            let from = c.snapToFrame(k.sourceIn), to = from + k.duration, main = k.lane == 0 && c.magnetic
-            var parts: [Clip] = inner.clips.compactMap { x in
-                guard min(x.end, to) - max(x.start, from) > c.frame * 0.51 else { return nil }
-                // (One that goes on beyond the group's edges doesn't fade there.)
-                var n = Timeline.split(x, at: from, id: x.id)?.1 ?? x
-                n = Timeline.split(n, at: to, id: x.id)?.0 ?? n
-                n = names[x.id] == x.id ? n : Edits.fresh(n, id: names[x.id] ?? x.id, in: &p)
-                n.link = n.link.flatMap { linked[$0] }
-                n.start = c.snapToFrame(n.start + k.start - from); n.duration = c.snapToFrame(n.duration)
-                n.lane += k.lane
-                // What was off, with its lane in there or with the group, stays off.
-                if !k.enabled || inner.lane(x.lane).hidden && !c.lane(n.lane).hidden { n.enabled = false }
-                if k.muted || inner.lane(x.lane).muted && !c.lane(n.lane).muted { n.muted = true }
-                n.parent = n.parent.flatMap { names[$0] } ?? (n.kind == .audio ? nil : k.parent)
-                n.matte = n.matte.flatMap { m in names[m.clip].map { Matte(clip: $0, kind: m.kind, inverted: m.inverted) } } ?? (n.kind.isVisual ? k.matte : nil)
-                return n
-            }
-            let unseen = inner.clips.filter { x in !parts.contains { $0.id == names[x.id] } }
-            if !unseen.isEmpty, !stays { call.warn("\(Finder.some(unseen)) lay outside of the part that was shown, and \(unseen.count == 1 ? "is" : "are") gone.") }
-            if main {
-                // Holes on the main lane are filled, so nothing slides out of place.
-                var t = k.start
-                for x in parts.filter({ $0.lane == 0 }).sorted(by: { $0.start < $1.start }) + [Clip(id: "", kind: .null, start: k.end, duration: 0)] {
-                    if x.start > t + c.frame * 0.51 { parts.append(Timeline.gap(p.newID("c"), t, x.start - t)) }
-                    t = max(t, x.end)
-                }
-            }
-            // Its transitions lead from and to the clips at its ends.
-            for (start, t) in [(true, k.transitionIn), (false, k.transitionOut)] {
-                guard let t else { continue }
-                guard let i = parts.firstIndex(where: { $0.lane == k.lane && abs(start ? $0.start - k.start : $0.end - k.end) < c.frame * 0.51 }) else { call.warn("The transition at its \(start ? "start" : "end") is gone: no clip is there."); continue }
-                if start { parts[i].transitionIn = t } else { parts[i].transitionOut = t }
-            }
-            p.edit(c.id) { c in
-                c.clips.removeAll { $0.id == k.id }
-                Timeline.forget([k.id], in: &c)
-                for var n in parts {
-                    if !Timeline.isFree(n.lane, n.start, n.end, in: c) { n.lane = Timeline.freeLane(from: n.lane, n.start, n.end, in: c, down: n.lane < 0) }
-                    c.clips.append(n)
-                    ids.append(n.id)
-                }
-                Timeline.pack(&c)
-            }
-            if !stays { p.comps.removeAll { $0.id == inner.id } }
-            return ((ids, c.id, p), "Ungroup “\(k.name)”")
+            if !a.loose.isEmpty { call.warn("\(Finder.some(a.loose)) followed or showed through the group, and stand\(a.loose.count == 1 ? "s" : "") alone now.") }
+            if !a.unseen.isEmpty { call.warn("\(Finder.some(a.unseen)) lay outside of the part that was shown, and \(a.unseen.count == 1 ? "is" : "are") gone.") }
+            for (gone, place) in [(a.lostStart, "start"), (a.lostEnd, "end")] where gone { call.warn("The transition at its \(place) is gone: no clip is there.") }
+            return ((a.clips, c.id, p), "Ungroup “\(k.name)”")
         }
         return CommandResult("Took the group apart: \(Finder.some(ids.compactMap { p.comp(comp)?.clip($0) })).", data: data(ids))
     }
