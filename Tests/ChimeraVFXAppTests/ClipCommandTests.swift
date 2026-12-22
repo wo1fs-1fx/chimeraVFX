@@ -95,6 +95,24 @@ struct ClipCommandTests {
         #expect(m.unnestable.isEmpty)
     }
 
+    /// What lay outside of the part that was shown is gone. Nothing follows it any more, and what wasn't to be seen because of it still isn't.
+    @Test func unnestingAPart() throws {
+        let m = try ModelBench.open { p in
+            var inner = Comp(id: "inner", name: "Inner", width: 1280, height: 720, fps: 30)
+            inner.clips = [.plain("a", 0, 4), .plain("late", 2, 4, .shape, lane: 1), .plain("follows", 0, 4, .text, lane: 2) { $0.parent = "late" },
+                           .plain("through", 0, 4, .text, lane: 3) { $0.matte = Matte(clip: "late") }, .plain("around", 0, 4, .text, lane: 4) { $0.matte = Matte(clip: "late", inverted: true) },
+                           .plain("shape", 0, 4, .shape, lane: 5), .plain("later", 3, 4, .text, lane: 6) { $0.matte = Matte(clip: "shape") }]
+            p.comps.append(inner)
+            p.mainComp.clips = [.plain("n", 0, 2, .comp) { $0.comp = "inner" }]
+        }
+        m.select("n")
+        m.unnest()
+        #expect(Set(m.comp.clips.map(\.id)) == ["a", "follows", "through", "around", "shape"] && m.comp.clips.allSatisfy { $0.end == 2 && $0.parent == nil && $0.matte == nil })
+        #expect(Set(m.comp.clips.filter { !$0.enabled }.map(\.id)) == ["through", "shape"])
+        m.undo()
+        #expect(m.comp.clips.map(\.id) == ["n"] && m.project?.comp("inner")?.clips.count == 7)
+    }
+
     /// At 23.976 frames a second two seconds aren't a number of frames.
     @Test func aStillIsAWholeNumberOfFrames() throws {
         let m = try ModelBench.open(fps: 23.976) { p in

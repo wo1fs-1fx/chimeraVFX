@@ -294,7 +294,14 @@ enum Montage {
             call.warn("“\(w)” is a transition and no look, so \(change == nil ? "it was put between the shots" : "it was ignored").")
             (change, style) = (change ?? d.id, nil)
         }
-        let cut = try change.flatMap { ["none", "no", "cut", "cuts"].contains($0.lowercased()) ? nil : $0 }.map { try Transitions.def($0) }
+        // "glitch at every second cut"
+        var nth = 1
+        if let w = change, let r = w.range(of: #"[,(]?\s*\b(at|on|for)?\s*(every|each)\b.*"#, options: [.regularExpression, .caseInsensitive]) {
+            let said = Op.words(String(w[r]))
+            nth = said.lazy.compactMap { ["other": 2, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4][$0] ?? Int($0) }.first?.clamped(1, 50) ?? 1
+            change = String(w[..<r.lowerBound])
+        }
+        let cut = try change.flatMap { ["", "none", "no", "cut", "cuts"].contains($0.lowercased()) ? nil : $0 }.map { try Transitions.def($0) }
         let accent = EffectRegistry.shared["flashCut"]
         let wanted = try call.names("motion"), motions = Motion.named(wanted), still = !wanted.isEmpty && motions.isEmpty
         for n in motions { _ = try Motion.preset(n) }
@@ -316,7 +323,7 @@ enum Montage {
             return c.clips.allSatisfy { k in
                 if copies.contains(k.id) { return true }
                 guard let m = p.item(k.media), mine.contains(m.path) else { return false }
-                return k.effects.isEmpty && k.masks.isEmpty && k.transitionIn == nil && k.transitionOut == nil && k.speed == 1 && !k.props.values.contains(where: \.isAnimated) && (m.kind == .image || abs(k.sourceDuration - m.duration) < 0.1)
+                return k.effects.isEmpty && k.masks.isEmpty && k.transitionIn == nil && k.transitionOut == nil && k.speed == 1 && !k.props.values.contains(where: \.isAnimated) && (m.kind == .image || m.kind == .audio && k.sourceIn < 0.05 || abs(k.sourceDuration - m.duration) < 0.1)
             }
         }
         /// Shots of a montage before this one, or clips that were named to be cut: only cut and moved, so nobody's work is lost.
@@ -389,7 +396,7 @@ enum Montage {
             var joins = 0
             for (i, id) in ids.enumerated().dropFirst() {
                 let s = shots[min(i, shots.count - 1)], short = min(row[i].duration, row[i - 1].duration)
-                guard let d = cut ?? (s.drop ? accent : nil), short >= 0.6 || cut == nil else { continue }
+                guard let d = cut ?? (s.drop ? accent : nil), short >= 0.6 || cut == nil, cut == nil || i % nth == 0 else { continue }
                 var t = Transition(type: d.id)
                 t.duration = min(t.duration, short * 0.45)
                 Edits.change(id, c.id, in: &p) { $0.transitionIn = t }; joins += 1

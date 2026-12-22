@@ -67,7 +67,7 @@ struct TimelineMenus {
             bar("File/Import Media…"),
             line,
         ]
-        list += empty.isEmpty ? [ActionItem("Close Gap", if: { gap != nil }) { m.closeGap(lane, at: t) }] : empty
+        list += empty.isEmpty ? [ActionItem("Close Gap", if: { gap != nil && !m.comp.lane(lane).locked }) { m.closeGap(lane, at: t) }] : empty
         list += [ActionItem("Select Everything After This", if: { !m.clips(after: t).isEmpty }) { m.select(after: t) }, line,
                  ActionItem("Add Marker Here") { m.player.seek(t); m.addMarker() }, bar("View/Zoom to Fit")]
         return menu(list)
@@ -158,13 +158,16 @@ struct TimelineMenus {
     /// Away from markers, at a time.
     func ruler(_ t: Double) -> NSMenu {
         let m = m
-        return menu([
+        var list: [NSMenuItem] = [
             ActionItem("Add Marker Here") { m.player.seek(t); m.addMarker() },
             ActionItem("Add Beat Here") { m.player.seek(t); m.addMarker(.beat) },
             line,
             ActionItem("Range Start Here") { m.setRange(start: .some(t)) },
             ActionItem("Range End Here") { m.setRange(end: .some(t)) },
-        ] + (m.selection.isEmpty ? [] : [bar("Mark/Range Around Clips")]) + [bar("Mark/Clear Range"), line] + clearing + [bar("View/Zoom to Fit")])
+        ]
+        if !m.selection.isEmpty { list.append(bar("Mark/Range Around Clips")) }
+        list += [bar("Mark/Clear Range"), line]
+        return menu(list + clearing + [bar("View/Zoom to Fit")])
     }
 
     private var clearing: [NSMenuItem] {

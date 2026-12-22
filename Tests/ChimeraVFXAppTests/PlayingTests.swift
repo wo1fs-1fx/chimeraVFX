@@ -41,7 +41,7 @@ struct PlayingTests {
 
     /// Two seconds on both sides of a cut, and back to it.
     @Test func aroundACut() async throws {
-        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 0.5), .plain("b", 0.5, 0.5)] }
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 0.5), .plain("b", 0.5, 1)] }
         m.player.seek(0.9)
         m.select("b")
         m.edge = ClipEdge("b", atStart: true)
@@ -57,7 +57,7 @@ struct PlayingTests {
         #expect(m.player.around == 0.2)
         m.player.pause()
 
-        m.edit("Longer") { p in p.edit("main") { $0.clips = [.plain("a", 0, 10), .plain("b", 10, 10)] } }
+        m.edit("Longer") { p in p.edit("main") { $0.clips = [.plain("a", 0, 10), .plain("b", 10, 20)] } }
         m.player.loop = true
         defer { m.player.loop = false }
         m.edge = ClipEdge("b", atStart: true, rolls: true)

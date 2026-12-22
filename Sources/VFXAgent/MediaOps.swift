@@ -136,7 +136,7 @@ enum Media {
 
     static func importFiles(_ call: Call) throws -> CommandResult {
         let id = try call.projectID(), paths = call["files"]?.strings ?? []
-        guard !paths.isEmpty else { throw CommandError("“files” is a list of full paths, like [\"/Users/me/Movies/beach.mov\"].") }
+        guard !paths.isEmpty else { throw CommandError("“files” takes the full paths of files or folders, as they were given to you.") }
         // A path can have a comma in it.
         let whole = call["files"]?.text.map { FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath) ? [$0] : paths } ?? paths
         // Models name what is there already by its file, wherever they think that is.

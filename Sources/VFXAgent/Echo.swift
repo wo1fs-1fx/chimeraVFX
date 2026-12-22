@@ -4,8 +4,12 @@ import VFXCore
 /// What one client asked lately. Small models go in circles: they send the same call again and again and don't see that nothing comes of it.
 /// They get another answer then, one that leads on.
 struct Echo {
-    private struct Past { var answer: CommandResult, times: Int, at: Int }
+    private struct Past { var answer: CommandResult, times: Int, at: Int, call: Int, when: Date, undone = false }
     private var past: [String: Past] = [:]
+    /// All calls so far. Only the last ones of the last minutes count: what was asked before them may be forgotten, and is a new question. (Several
+    /// conversations can share one server. The next one has seen nothing yet of what the one before it got.)
+    private var calls = 0
+    private static let recent = 8, fresh = 120.0
     /// The changes so far: something asked again after one is a new question.
     private var changes = 0
     /// The project of the last call, for those that forget to name one, and whether they were told that it was taken.
@@ -13,47 +17,87 @@ struct Echo {
     var told = false
 
     /// Commands that do something once more each time.
-    private static let adding: Set<String> = ["add_clip", "add_text", "add_title", "add_shape", "add_solid", "add_adjustment", "add_generator", "add_effect", "add_mask", "apply_stack", "duplicate", "delete_range", "insert_time", "freeze_frame", "cut_to_beat", "reverse", "slip"]
+    private static let adding: Set<String> = ["add_clip", "add_text", "add_title", "add_shape", "add_solid", "add_adjustment", "add_generator", "add_effect", "add_mask", "apply_stack", "copy_effects", "style", "duplicate", "delete_range", "insert_time", "freeze_frame", "cut_to_beat", "reverse", "slip"]
     /// Commands that are asked again and again for good reasons.
     private static let waiting: Set<String> = ["status", "export_status", "undo", "redo", "show", "save", "export_video"]
 
+    /// How often the state of exports was asked for in a row, and the last change that was made.
+    private var polls = 0, latest: String?
+
+    /// Asking every few seconds uses up the steps an agent has: from the third time on the answer takes longer.
+    mutating func patient(_ op: Op, _ args: [String: JSON]) -> [String: JSON] {
+        guard op.name == "export_status" else { polls = 0; return args }
+        polls += 1
+        return polls > 2 && args["wait"].flatMap(Read.number)?.value ?? 0 < 45 ? args.merging(["wait": 45]) { $1 } : args
+    }
+
+    /// What the last trim kept, as long as nothing else was changed.
+    private var kept: (from: Double, to: Double, at: Int)?
+
+    /// The advice after a trim is to take it back and to delete the range instead. Small models only do the second half of it.
+    func forgotUndo(_ op: Op, _ args: [String: JSON]) -> Bool {
+        guard op.name == "delete_range", let kept, kept.at == changes else { return false }
+        func time(_ name: String) -> Double? { args.first { op.arg($0.key)?.name == name }.flatMap { TimeText.read($0.value, rate: FrameRate(30), length: 0) } }
+        guard let a = time("from"), let b = time("to") else { return false }
+        return abs(a - kept.from) < 0.02 && abs(b - kept.to) < 0.02
+    }
+
+    /// These words, before everything else, make a small model stop looking and answer: 12 times of 14 when the last line says that it has the
+    /// picture already, 3 times without that line, rarely when they come last. (Tried out with a model of two billion parameters.)
+    private static let end = "You are finished when the video is as it was asked for: then don't call a tool, but say what you did. export_video writes the file, if one is wanted."
+
     /// Looks at an answer before it goes out. `read` tells what there is in a project.
-    mutating func hear(_ op: Op, _ args: [String: JSON], _ r: CommandResult, read: (ID) -> CommandResult) -> CommandResult {
+    mutating func hear(_ op: Op, _ args: [String: JSON], _ r: CommandResult, at moment: Date = Date(), read: (ID) -> CommandResult) -> CommandResult {
+        calls += 1
+        past = past.filter { calls - $0.value.call <= Echo.recent && moment.timeIntervalSince($0.value.when) < Echo.fresh }
         if let p = r.project { project = op.name == "delete_project" ? nil : p }
-        guard !Echo.waiting.contains(op.name) else { if r.ok, op.use == .changes { changes += 1 }; return r }
+        guard !Echo.waiting.contains(op.name) else {
+            if r.ok, op.name == "undo", let l = latest { past[l]?.undone = true; latest = nil }
+            if r.ok, op.name == "redo" { past.keys.forEach { past[$0]?.undone = false } }
+            if r.ok, op.use == .changes { changes += 1 }
+            return r
+        }
         let key = op.name + JSON.object(args.filter { $0.key != "op" }).string(), old = past[key], reads = op.use != .changes && op.name != "batch"
         let same = old.map { $0.answer.message == r.message && $0.answer.picture == r.picture && $0.answer.ok == r.ok } ?? false, times = same ? (old?.times ?? 0) + 1 : 1
         let still = old?.at == changes
         // (The same answer once more: this time it changed nothing.)
-        if r.ok, !reads, !same { changes += 1 }
-        past[key] = Past(answer: r, times: times, at: changes)
+        if r.ok, !reads, !same { changes += 1; latest = key }
+        past[key] = Past(answer: r, times: times, at: changes, call: calls, when: moment)
+        if op.name == "trim", r.ok, let k = r.data["kept"]?.array, let a = k.first?.double, let b = k.last?.double { kept = (a, b, changes) }
         guard let old, same || !reads else { return r }
         var out = r
+        if r.ok, old.undone { out.warnings.insert("You did exactly this before and took it back.\(same ? " It came out the same this time." : "")", at: 0); return out }
+        // Deleting twice: that it is gone was the wish.
+        if !r.ok, old.answer.ok, op.name.hasPrefix("delete_") || op.name.hasPrefix("remove_"), r.message.hasPrefix("There is no ") {
+            return CommandResult("That is done: the same call took it away before. \((r.project ?? project).map { read($0).message } ?? "")", project: r.project)
+        }
         if !r.ok {
             guard same else { return r }
             // The same mistake: all there is to know about the command, and what there is to use it on.
             let home = op.use == .none ? nil : r.project ?? project
             out.message += "\nThis is the call you sent before, so it fails the same way. Change it, or do something else.\n\(op.help(project: home ?? "trip"))"
             if let h = home { out.message += "\n\(read(h).message)" }
-        } else if reads || same {
-            guard still else { return r }
-            if times == 2 { out.warnings.insert("Nothing was changed since you asked this last, so the answer is the same.", at: 0); return out }
-            let next = op.group == .output ? nil : (r.project ?? project).flatMap { read($0).data["next"]?.text }
-            out.message = (reads ? "You have asked this \(times) times, and nothing was changed in between: the answer stays the same." : "This is done, and \(op.name) again changes nothing (\(times) times now). Send another command.") + " \(next ?? Echo.next(op))"
-            out.picture = nil
-            out.warnings = []
         } else if still, Echo.adding.contains(op.name), old.answer.ok {
             out.warnings.insert("You sent exactly this just before, so it was done twice. If once was meant, take this one back with undo.", at: 0)
+        } else if reads || same {
+            guard still else { return r }
+            let now = (r.project ?? project).map(read), empty = now?.data["clips"]?.double == 0
+            if op.name == "create_project" {
+                guard times > 2, let id = r.project else { return r }
+                // The next step as a call, and nothing that sounds like a mistake: that would be a reason to begin once more.
+                let fill = "The next step is to fill it. Call add_generator with \(Show.call("add_generator", ["project": .string(id), "generator": "aurora", "duration": 5]).drop { $0 != "{" }), or another generator (gradient, starfield, synthHorizon, neonTunnel…). Files go on it with add_clip."
+                out.message = "Creating the project is finished: \(id) is ready. \(empty ? fill : "Go on with a change: add_clip, set, add_title…")"
+                return out
+            }
+            let on = [.effects, .transitions, .motion].contains(op.group) && op.use == .none ? "Take one of them and use it: add_effect, add_transition or apply_motion with its id."
+                : empty ? now?.data["next"]?.text ?? Echo.end : Echo.end
+            // (Only what can be known here is said: somebody else may have changed something that isn't in this answer.)
+            let seen = out.picture == nil ? "" : "\nThe picture is the one you have already."
+            out.picture = nil
+            if times == 2 { out.message = "The answer is the same as before. \(on)\n\(r.message)\(seen)"; return out }
+            out.message = "\(reads ? "The answer is still the same." : "This is done.") \(on)\(seen)"
+            out.warnings = []
         }
         return out
-    }
-
-    private static func next(_ op: Op) -> String {
-        switch op.group {
-        case .output where op.name == "render_frame": return "Another moment is another picture: “at”, like 2 or \"end-1\". If the video is right, go on: export_video writes the file. If not, change something first (set, trim, delete_clips, undo)."
-        case .output: return "If it looks right, go on: export_video writes the file. If not, change something first (set, trim, delete_clips, undo)."
-        case .effects, .transitions, .motion: return "Take one of them and use it: add_effect, add_transition or apply_motion with its id."
-        default: return "Go on with a change (add_clip, set, add_text…), or write the file with export_video when the video is as it should be."
-        }
     }
 }
