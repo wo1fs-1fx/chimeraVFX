@@ -318,7 +318,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 
 | command | arguments | what it does |
 |---|---|---|
-| `import_media` | `files`, `describe?`, `convert?` | Brings videos, pictures, sound files or whole folders into a project, and says what is in them |
+| `import_media` | `files`, `describe?`, `convert?` | Brings videos, pictures, sound files or whole folders into a project, and says what is in them. add_clip then puts them on the timeline |
 | `list_media` | `query?` | The media of a project with sizes, lengths and what they show |
 | `look_at_media` | `media`, `time?`, `count?` | A picture of a media file: frames from all of a video side by side, or one moment; of several files ("all") a row each. Look before you cut |
 | `analyze_media` | `media`, `find?`, `language?`, `markers?`, `bpm?` | Finds the beats and loud parts of music; the shots of a video, what they show and its best moments; pauses, speech and what is said |
@@ -352,7 +352,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `detach_audio` | `clip` | Puts the sound of videos on a lane of its own. Named by itself it is cut or moved alone; edits of the picture take it along |
 | `freeze_frame` | `clip`, `at`, `duration?` | Holds one frame of a video for a while; the rest plays on after it |
 | `reverse` | `clip`, `on?` | Plays clips backwards, or forwards again |
-| `speed_ramp` | `clip`, `style?`, `points?`, `smooth?` | Changes the speed of a video while it plays: fast, then slow motion, then fast again |
+| `speed_ramp` | `clip`, `style?`, `points?`, `smooth?` | Changes the speed of a video while it plays: fast, then slow motion, then fast again. (The same slow motion all through is set with "speed": 0.5) |
 | `replace_media` | `clip`, `media`, `in?` | Puts another file into a clip; its place, movement and effects stay |
 
 ### Motion

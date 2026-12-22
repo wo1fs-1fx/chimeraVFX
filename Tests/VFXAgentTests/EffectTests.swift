@@ -405,7 +405,7 @@ import VFXRender
         let r = v.ok(["op": "add_transition", "clip": "all"])
         #expect(try v.comp.clips.map { $0.transitionIn?.align } == [nil, .start, .center] && r.warnings.isEmpty, "\(r.warnings)")
         let still = v.ok(["op": "add_transition", "clip": .string(try v.comp.clips[1].id), "align": "center"]).warnings
-        #expect(still.contains { $0.contains("slow down") && $0.contains("Trim the clips there by 0.5") }, "\(still)")
+        #expect(still.contains { $0.contains("run slower") && $0.contains("0.5 s shorter") }, "\(still)")
         b.no(["op": "remove_transition", "clip": "all"], "None of these 6 clips")
         try Bench.full().no(["op": "add_transition", "at": 2.5], "no cut near")
     }
