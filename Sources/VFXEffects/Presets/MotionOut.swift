@@ -78,27 +78,29 @@ enum MotionOut {
     private static let draw = Move("drawOff", "Draw Off", .leave, 0.8, "The outline runs out of itself; a filled shape empties first.", tags: ["trim", "line", "erase", "stroke"], kinds: [.shape])
         .keys { s in [.share("trimStart", [(0, 0, .turn), (1, 100, .end)], ofRest: false)] + s.outlined(arriving: false) }
 
+    // A piece leaves by the way it would have come, backward: what settles gently on arrival goes off gently and gets faster.
     private static let letters: [Move] = [
+        // Typing run backward: the cursor stays behind the last letter that is left.
         text("typewriterOut", "Delete Text", 0.7, "Deletes itself letter by letter from the end, with a cursor.", tags: ["typing", "backspace", "terminal", "code"]) { _, _ in
-            ["revealEase": "hold", "revealSoft": 0, "revealOrder": "backward", "cursor": "|"]
-        }.set { $0.pace = { (Double(Letter.count($0)) / 30).clamped(0.3, 2) } },
+            ["revealEase": "hold", "revealSoft": 0, "cursor": "|"]
+        }.keys { _ in [.share("reveal", [(0, 1, .even), (1, 0, .end)])] }.set { $0.pace = { (Double(Letter.count($0)) / 30).clamped(0.3, 2) } },
         text("lettersSink", "Letters Sink", 0.8, "Letters go down one after another.", tags: ["characters", "stagger", "wave"]) { s, n in
-            ["animOffset": .point(Vec2(0, Letter.size(s) * 0.55)), "revealEase": "easeIn", "revealSoft": Letter.overlap(n.letters, 0.42, s)]
+            ["animOffset": .point(Vec2(0, Letter.size(s) * 0.55)), "revealEase": "easeOut", "revealSoft": Letter.overlap(n.letters, 0.42, s)]
         }.set { $0.pace = { (0.42 + 0.02 * Double(Letter.count($0))).clamped(0.5, 1.6) } },
         text("wordsPopOut", "Words Pop Out", 0.7, "Words shrink away one by one.", tags: ["captions", "social", "stagger"]) { s, n in
-            ["animBy": "word", "animScale": 55, "animOffset": .point(Vec2(0, Letter.size(s) * 0.14)), "revealEase": "anticipate", "revealSoft": Letter.overlap(n.words, 0.32, s)]
+            ["animBy": "word", "animScale": 55, "animOffset": .point(Vec2(0, Letter.size(s) * 0.14)), "revealEase": "overshoot", "revealSoft": Letter.overlap(n.words, 0.32, s)]
         }.set { $0.pace = { (0.32 + 0.07 * Double(Letter.words($0))).clamped(0.4, 2) } },
         text("wordsBlur", "Words Blur", 0.9, "Words drift out of focus one after another.", tags: ["blur", "elegant", "fade"]) { s, n in
-            ["animBy": "word", "animOffset": .point(Vec2(0, -Letter.size(s) * 0.2)), "animBlur": .number((Letter.size(s) * 0.12).clamped(4, 60)), "revealEase": "easeIn", "revealSoft": Letter.overlap(n.words, 0.55, s)]
+            ["animBy": "word", "animOffset": .point(Vec2(0, -Letter.size(s) * 0.2)), "animBlur": .number((Letter.size(s) * 0.12).clamped(4, 60)), "revealEase": "easeOut", "revealSoft": Letter.overlap(n.words, 0.55, s)]
         }.set { $0.pace = { (0.55 + 0.06 * Double(Letter.words($0))).clamped(0.6, 2) } },
         text("linesSlideOut", "Lines Slide Out", 0.8, "Whole lines slide out to the right, one after another.", tags: ["rows", "list", "stagger"]) { s, n in
-            ["animBy": "line", "animOffset": .point(Vec2(150 * s.u, 0)), "revealEase": "easeIn", "revealSoft": Letter.overlap(n.lines, 0.55, s)]
+            ["animBy": "line", "animOffset": .point(Vec2(150 * s.u, 0)), "revealEase": "easeOut", "revealSoft": Letter.overlap(n.lines, 0.55, s)]
         }.set { $0.pace = { (0.55 + 0.1 * Double(Letter.lines($0))).clamped(0.6, 2) } },
         text("lettersScatter", "Letters Scatter", 1.0, "Letters drop out of the line in no particular order, turning as they go.", tags: ["fall", "random", "playful", "characters"]) { s, n in
-            ["animOffset": .point(Vec2(0, Letter.size(s) * 1.1)), "animRotation": 38, "revealOrder": "random", "revealEase": "easeIn", "revealSoft": Letter.overlap(n.letters, 0.5, s)]
+            ["animOffset": .point(Vec2(0, Letter.size(s) * 1.1)), "animRotation": 38, "revealOrder": "random", "revealEase": "easeOut", "revealSoft": Letter.overlap(n.letters, 0.5, s)]
         }.set { $0.pace = { (0.5 + 0.025 * Double(Letter.count($0))).clamped(0.7, 2) } },
         text("trackingOpen", "Tracking Open", 1.1, "Letters drift apart while the text fades. Film titles do this.", tags: ["cinematic", "spacing", "elegant", "kerning"]) { s, _ in
-            ["animBy": "all", "animTracking": 24, "animBlur": .number((Letter.size(s) * 0.05).clamped(2, 30)), "revealEase": "easeIn", "revealSoft": 100]
+            ["animBy": "all", "animTracking": 24, "animBlur": .number((Letter.size(s) * 0.05).clamped(2, 30)), "revealEase": "easeOut", "revealSoft": 100]
         },
     ]
 
