@@ -44,7 +44,7 @@ import VFXCore
         b.no(["op": "add_clip"], "media")
         b.no(["op": "add_clip", "media": "beach"], "no media")
         b.no(["op": "add_clip", "media": "/nowhere/beach.mov"], "no file")
-        b.no(["op": "add_clip", "media": .string(Material.beach.deletingLastPathComponent().appendingPathComponent("beech.mov").path)], "Did you mean “beach.mov”")
+        b.no(["op": "add_clip", "media": .string(Material.beach.deletingLastPathComponent().appendingPathComponent("beech.mov").path)], "/beach.mov”?")
         b.no(["op": "add_clip", "media": .string(file), "in": 9], "only")
         b.no(["op": "add_clip", "media": .string(file), "in": 3, "out": 1], "after")
         b.no(["op": "add_clip", "media": .string(file), "after": "c9"], "no clip “c9”")
