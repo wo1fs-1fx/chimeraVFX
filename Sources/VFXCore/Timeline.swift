@@ -557,8 +557,8 @@ public enum Timeline {
         return p.comp(comp)?.clips.map(\.id).filter { !old.contains($0) } ?? []
     }
 
-    /// Holds a picture for some time. The clip is cut there, with what is linked to it, and a still goes in between: what comes after makes
-    /// room. At its start or end nothing has to be cut. Returns the still and the clip that goes on after it.
+    /// Holds a picture for some time. The clip is cut there, with what is linked to it and not locked, and a still goes in between: what comes
+    /// after makes room. At its start or end nothing has to be cut. Returns the still and the clip that goes on after it.
     @discardableResult
     public static func freeze(_ id: ID, at time: Double, for length: Double, comp: ID, in p: inout Project) -> (still: ID, rest: ID?)? {
         guard let c = p.comp(comp), let k = c.clip(id), k.kind == .video || k.kind == .comp else { return nil }
@@ -566,7 +566,7 @@ public enum Timeline {
         guard at > k.start - e, at < k.end + e else { return nil }
         // (At the end the last picture is meant.)
         var n = Evaluator(project: p, comp: c).still(k, at: min(at, k.end - c.frame) - k.start)
-        let family = linked([id], in: c)
+        let family = linked([id], in: c).filter { i in i == id || c.clip(i).map { !$0.locked && !c.lane($0.lane).locked } ?? false }
         // (The clip itself first: when it is the matte of another one, that is cut with it.)
         let rest = at > k.start + e && at < k.end - e ? blade(id, at: at, comp: comp, in: &p) : nil
         if rest != nil { blade(family, at: at, comp: comp, in: &p) }
