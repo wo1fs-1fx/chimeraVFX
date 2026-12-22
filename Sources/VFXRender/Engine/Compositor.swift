@@ -6,7 +6,8 @@ import VFXCore
 struct SourceUniforms {
     var uvA = SIMD4<Float>(1, 0, 0, 1), uvB = SIMD4<Float>(0, 0, 1, 0)
     var yuv0 = SIMD4<Float>.zero, yuv1 = SIMD4<Float>.zero, yuv2 = SIMD4<Float>.zero
-    var color = SIMD4<Float>(0, 0, 1, 1), crop = SIMD4<Float>(0, 0, 1, 1), cropMore = SIMD4<Float>.zero, size = SIMD4<Float>.zero, pad = SIMD4<Float>(0, 0, 1, 1)
+    var color = SIMD4<Float>(0, 0, 1, 1), crop = SIMD4<Float>(0, 0, 1, 1), cropMore = SIMD4<Float>.zero, size = SIMD4<Float>.zero, chroma = SIMD4<Float>.zero
+    var pad = SIMD4<Float>(0, 0, 1, 1)
 }
 
 struct LayerUniforms {
@@ -416,6 +417,7 @@ extension FrameContext {
             let k: Float = f.tenBit ? 65535.0 / 65472.0 : 1
             let top: Float = f.tenBit ? 1023 : 255, step: Float = f.tenBit ? 4 : 1
             u.color.z = k; u.color.w = k
+            u.chroma.x = Float(-f.colorOffset.x / Double(max(1, f.width))); u.chroma.y = Float(-f.colorOffset.y / Double(max(1, f.height)))
             let a: Float = f.fullRange ? 1 : top / (219 * step), b: Float = f.fullRange ? 0 : -16 * step / top * a
             let ca: Float = f.fullRange ? 1 : top / (224 * step), cb: Float = -128 * step / top * ca
             let m: (Float, Float, Float, Float)

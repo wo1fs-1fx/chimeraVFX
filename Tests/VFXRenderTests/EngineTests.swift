@@ -1,3 +1,4 @@
+import CoreVideo
 import Foundation
 import Metal
 import Testing
@@ -202,6 +203,48 @@ final class TestReel: MediaSource, @unchecked Sendable {
         let sky = s.near(100, 0, [0, 0, 0, 255]) ? Vec2(0, -49) : Vec2(0, 49)
         #expect(place.unproject(sky) == nil && !place.covers(Vec2(200, 100)))
         #expect(!Stage.hits(sky, e, time: 0).contains("a") && Stage.hits(sky * -1, e, time: 0).contains("a"))
+    }
+
+    /// Video has one sample of color for four pixels, and it belongs to the left ones. Read as if it sat in the middle, colors would move
+    /// half a pixel to the right with every export.
+    @Test func colorSamplesSitWhereTheVideoSays() throws {
+        /// Gray, with the red difference at 128 in the left half and 168 in the right half.
+        func frame(_ place: CFString?, _ format: OSType) throws -> SourceFrame {
+            var made: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 40, 20, format, [kCVPixelBufferMetalCompatibilityKey: true, kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary, &made)
+            let b = try #require(made)
+            CVPixelBufferLockBaseAddress(b, [])
+            for plane in 0..<2 {
+                let row = CVPixelBufferGetBytesPerRowOfPlane(b, plane), base = try #require(CVPixelBufferGetBaseAddressOfPlane(b, plane)).assumingMemoryBound(to: UInt8.self)
+                let w = CVPixelBufferGetWidthOfPlane(b, plane)
+                for y in 0..<CVPixelBufferGetHeightOfPlane(b, plane) { for x in 0..<w {
+                    if plane == 0 { base[y * row + x] = 126 } else { base[y * row + 2 * x] = 128; base[y * row + 2 * x + 1] = x < w / 2 ? 128 : 168 }
+                } }
+            }
+            CVPixelBufferUnlockBaseAddress(b, [])
+            if let place { CVBufferSetAttachment(b, kCVImageBufferChromaLocationTopFieldKey, place, .shouldPropagate) }
+            let colors = try #require(ColorInfo([kCVImageBufferYCbCrMatrixKey as String: kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String]))
+            return try #require(DecodedFrame(b).source(colors, identity: 1))
+        }
+        final class Reel: MediaSource, @unchecked Sendable { let it: SourceFrame; init(it: SourceFrame) { self.it = it }; func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame? { it } }
+        /// How red the pixels around the edge are, from 0 (as on the left) to 1 (as on the right).
+        func edge(_ f: SourceFrame) throws -> [Double] {
+            let e = RenderEngine()
+            e.media = Reel(it: f)
+            var p = project([Clip(id: "v", kind: .video, name: "v", duration: 2)], width: 40, height: 20)
+            p.media = [MediaItem(id: "m", name: "m", kind: .video, path: "m.mov", duration: 2, width: 40, height: 20)]
+            p.edit("main") { $0.clips[0].media = "m" }
+            let s = Shot(try e.render(p, at: 0).texture), l = Double(s.at(5, 10)[0]), r = Double(s.at(35, 10)[0])
+            #expect(r - l > 50)
+            return (18...21).map { (Double(s.at($0, 10)[0]) - l) / (r - l) }
+        }
+        let subsampled = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        for (place, format, wanted) in [(nil, subsampled, [0, 0.5, 1, 1]), (kCVImageBufferChromaLocation_Left, subsampled, [0, 0.5, 1, 1]), (kCVImageBufferChromaLocation_TopLeft, subsampled, [0, 0.5, 1, 1]),
+                                        (kCVImageBufferChromaLocation_Center, subsampled, [0, 0.25, 0.75, 1]), (nil, kCVPixelFormatType_422YpCbCr8BiPlanarVideoRange, [0, 0.5, 1, 1]),
+                                        (nil, kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange, [0, 0, 1, 1])] as [(CFString?, OSType, [Double])] {
+            let found = try edge(try frame(place, format))
+            #expect(zip(found, wanted).allSatisfy { abs($0 - $1) < 0.05 }, "\(place as String? ?? "nothing said") \(format): \(found), not \(wanted)")
+        }
     }
 
     // MARK: Transitions and other times
