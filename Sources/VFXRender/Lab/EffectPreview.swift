@@ -30,6 +30,16 @@ public final class EffectPreview: @unchecked Sendable {
     }()
     /// Where the person or main thing in `picture` is, in white. nil when there is none, or when the engine has nobody to ask (`subjects`).
     private lazy var subject: MTLTexture? = frame.flatMap { engine.subjects?.subject(of: $0, device: engine.gpu.device) }
+    /// The faces in `picture`.
+    private lazy var faces: [FacePlace] = frame.flatMap { engine.subjects?.faces(of: $0, device: engine.gpu.device) } ?? []
+    /// Where they are in what `base` draws. (The one that is drawn fills the frame.)
+    private func faces(_ w: Int, _ h: Int) -> [FacePlace] {
+        guard let f = frame else { return [EffectPreview.drawn(aspect: Double(w) / Double(max(1, h)))] }
+        let k = max(Double(w) / Double(f.width), Double(h) / Double(f.height)), x = Double(f.width) * k / Double(w), y = Double(f.height) * k / Double(h)
+        return faces.map { FacePlace(x: 0.5 + ($0.x - 0.5) * x, y: 0.5 + ($0.y - 0.5) * y, across: $0.across * x, down: $0.down * y, tilt: $0.tilt) }
+    }
+    /// The face of `fs_face`.
+    private static func drawn(aspect: Double) -> FacePlace { FacePlace(x: 0.5, y: 0.54, across: 0.46 / aspect, down: 0.46) }
     /// Where the head of whoever is in `picture` is, or its middle: 0…1 from the upper left corner. Close-ups show it.
     private lazy var head: Vec2 = {
         guard let s = subject, s.pixelFormat == .r8Unorm, s.storageMode == .shared else { return Vec2(0.5, 0.5) }
@@ -60,6 +70,7 @@ public final class EffectPreview: @unchecked Sendable {
     /// Whether `picture` has what an effect needs to show what it does: somebody to cut out, or edges to go around. The sample scene has it all.
     public func suits(_ def: EffectDef) -> Bool {
         guard picture != nil else { return true }
+        if def.assets.contains(where: { if case .faces = $0 { return true } else { return false } }) { return !faces.isEmpty }
         switch def.stage {
         case .title, .upright: return true
         case .cutout, .dark: return clear || subject != nil
@@ -148,11 +159,12 @@ public final class EffectPreview: @unchecked Sendable {
             }
             var result: Picture
             if let def {
-                ctx.samples = (nil, nil)
+                ctx.samples = (nil, nil, [])
                 for a in def.assets {
                     var a = a
                     while case .when(_, let b) = a { a = b }
                     if case .subject = a { ctx.samples?.subject = try self.matte(ctx, w, h, t, sways) }
+                    if case .faces = a { ctx.samples?.faces = self.faces(w, h) }
                     if case .media = a { ctx.samples?.media = try self.other(ctx, w, h, t).tex }
                 }
                 let v = def.values(over), fx = Effect(id: "preview", type: def.id, params: over.mapValues { Prop($0) })

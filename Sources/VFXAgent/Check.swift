@@ -267,7 +267,7 @@ enum Check {
             }
         }
         let main = c.clips.filter { $0.enabled && $0.kind.isVisual && $0.kind != .null && $0.kind != .adjustment && !c.lane($0.lane).hidden }.sorted { $0.start < $1.start }
-        let step = max(1, main.count / 28), looking = main.filter { k in k.effects.contains { Effects.needs($0).contains(.subject) } }.prefix(20)
+        let step = max(1, main.count / 28), looking = main.filter { k in k.effects.contains { !Effects.needs($0).isDisjoint(with: [.subject, .face]) } }.prefix(20)
         let times = Set(stride(from: 0, to: main.count, by: step).map { settled(main[$0]) } + looking.map(settled)).sorted(), end = Date() + 25
         for (i, t) in times.enumerated() {
             // Whoever asked waits for an answer.

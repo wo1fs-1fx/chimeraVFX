@@ -210,6 +210,9 @@ extension FrameContext {
         if engine.subjects != nil, zip(assets, def.assets).contains(where: { $0 == nil && $1.isSubject(values) }) {
             notes[effect.id] = source == nil ? "It looks for a person or a thing in a video or photo, and this is neither." : "Nobody and nothing stands out in this picture, so all of it counts as background."
         }
+        if engine.subjects != nil, zip(assets, def.assets).contains(where: { a, d in if case .faces = d { return a == nil } else { return false } }) {
+            notes[effect.id] = source == nil ? "It looks for faces in a video or photo, and this is neither." : "No face was found in this picture, so nothing is hidden here."
+        }
         u.room = SIMD4(Float(pic.tex.width), Float(pic.tex.height), Float(fade), Float(there | (moment.sides.from ? 256 : 0) | (moment.sides.to ? 512 : 0) | (moment.sides.behind ? 1024 : 0)))
 
         // The assets' textures go back to the pool when nobody holds them, so they are held until the last step is encoded.
@@ -349,6 +352,20 @@ extension FrameContext {
             guard let source, let finder = engine.subjects else { return nil }
             expectSubjects(moment, finder)
             return finder.subject(of: source, device: engine.gpu.device).map { Tex($0) }
+        case .faces:
+            let list = try samples?.faces ?? source.flatMap { engine.subjects?.faces(of: $0, device: engine.gpu.device) } ?? []
+            guard !list.isEmpty else { return nil }
+            var data = [Float16](repeating: 0, count: FaceFinder.most * 8)
+            for (i, f) in list.prefix(FaceFinder.most).enumerated() {
+                for (k, x) in [f.x, f.y, f.across, f.down].enumerated() { data[i * 4 + k] = Float16(x) }
+                data[(FaceFinder.most + i) * 4] = Float16(f.tilt)
+            }
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: FaceFinder.most, height: 2, mipmapped: false)
+            d.usage = .shaderRead
+            d.storageMode = .shared
+            let t = engine.gpu.device.makeTexture(descriptor: d)
+            t?.replace(region: MTLRegionMake2D(0, 0, FaceFinder.most, 2), mipmapLevel: 0, withBytes: data, bytesPerRow: FaceFinder.most * 8)
+            return t.map { Tex($0) }
         case .sound:
             guard let s = spectrum(moment.comp.id, at: moment.time) else { return nil }
             var data = [Float](repeating: 0, count: 128)

@@ -159,7 +159,7 @@ struct LibraryPanelTests {
             export: Export…
             black and white: Black & White, Silver
             blur: Gaussian Blur, Blur In, Blur Dissolve
-            blur face: Censor
+            blur face: Hide Faces
             censor: Censor
             zoom: Zoom In, Zoom Through, Zoom Blur
             zoom in: Zoom In

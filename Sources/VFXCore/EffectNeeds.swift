@@ -8,6 +8,8 @@ public enum EffectNeed: String, Sendable, CaseIterable {
     case sound
     /// A person or a thing that stands out in the picture.
     case subject
+    /// Somebody's face.
+    case face
 
     /// For effects with a setting for how much they follow beats and sound: once it is turned up, people wait for something to happen.
     public static func whenBeat(over amount: Double = 0) -> @Sendable (ParamValues) -> Set<EffectNeed> { { $0["beat"] > amount ? [.beats, .sound] : [] } }
@@ -15,7 +17,7 @@ public enum EffectNeed: String, Sendable, CaseIterable {
     /// In a sentence, when it isn't there.
     public static func tell(_ missing: Set<EffectNeed>) -> String {
         if missing.contains(.beats) { return missing.contains(.sound) ? "It moves with beats and sound, and neither is on the timeline yet." : "It waits for beats, and none are marked on the timeline yet." }
-        return missing.contains(.sound) ? "It moves with the sound, and nothing can be heard on the timeline yet." : "It looks for a person or a thing that stands out."
+        return missing.contains(.sound) ? "It moves with the sound, and nothing can be heard on the timeline yet." : (missing.contains(.face) ? "It looks for faces." : "It looks for a person or a thing that stands out.")
     }
 }
 
@@ -44,6 +46,7 @@ extension EffectDef {
         var out = follows?(v) ?? []
         if assets.contains(where: { $0.isSound(v) }) { out.insert(.sound) }
         if assets.contains(where: { $0.isSubject(v) }) { out.insert(.subject) }
+        if assets.contains(where: { if case .faces = $0 { return true } else { return false } }) { out.insert(.face) }
         return out
     }
 

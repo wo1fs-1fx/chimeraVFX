@@ -104,6 +104,14 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3) { [weak self] in _ = self?.take(c.key) }
     }
 
+    private let heads = FaceFinder()
+    public func faces(of frame: SourceFrame, device: MTLDevice) -> [FacePlace] {
+        heads.faces(of: frame) {
+            let (w, h) = Self.size(frame), (pixels, small) = try tools(device).upright(frame, w, h)
+            return (pixels, Self.look(small))
+        }
+    }
+
     /// The one that was expected, which nobody else gets then.
     private func take(_ k: Key) -> Coming? { lock.lock(); defer { lock.unlock() }; return coming.firstIndex { $0.key == k }.map { coming.remove(at: $0) } }
 
@@ -194,10 +202,14 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
 
     // MARK: Finding
 
+    /// How large a frame is looked at.
+    private static func size(_ f: SourceFrame) -> (Int, Int) {
+        let shrink = min(1, Double(longest) / Double(max(f.uprightWidth, f.uprightHeight, 1)))
+        return (max(16, Int((Double(f.uprightWidth) * shrink).rounded())), max(16, Int((Double(f.uprightHeight) * shrink).rounded())))
+    }
+
     private func look(_ frame: SourceFrame, _ t: Tools) throws -> Sight {
-        let shrink = min(1, Double(Self.longest) / Double(max(frame.uprightWidth, frame.uprightHeight, 1)))
-        let w = max(16, Int((Double(frame.uprightWidth) * shrink).rounded())), h = max(16, Int((Double(frame.uprightHeight) * shrink).rounded()))
-        let (pixels, small) = try t.upright(frame, w, h)
+        let (w, h) = Self.size(frame), (pixels, small) = try t.upright(frame, w, h)
         var s = Sight(look: Self.look(small), small: small, width: w, height: h)
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels), things = VNGenerateForegroundInstanceMaskRequest()
         try handler.perform([things])
@@ -292,7 +304,7 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
     }
 
     /// 0…255
-    private static func difference(_ a: [UInt8], _ b: [UInt8]) -> Double {
+    static func difference(_ a: [UInt8], _ b: [UInt8]) -> Double {
         var d = 0
         for i in 0..<min(a.count, b.count) { d += abs(Int(a[i]) - Int(b[i])) }
         return Double(d) / Double(max(1, a.count))
