@@ -100,11 +100,15 @@ extension Y2KEffects {
         animated: true,
         shader: charms + spots + """
         static float cellOf(FX fx, P p) { return max(p.size * 0.60, 6.0); }
-        // Lights that stand out from what is around them; large bright areas get fewer.
+        static float lightOf(float3 c) { return luma(c) * 0.5 + max3(c.r, c.g, c.b) * 0.5; }
+        // Only small lights count. Along the border of a bright area, or inside of it, there is a direction with light on both sides.
         static float worth(FX fx, P p, float2 uv) {
-          float3 c = fx.pass(0, uv).rgb; float2 e = p.size * 0.45 / fx.size; float l = luma(c) * 0.5 + max3(c.r, c.g, c.b) * 0.5;
-          float around = 0.25 * (luma(fx.pass(0, uv + float2(e.x, e.y)).rgb) + luma(fx.pass(0, uv - float2(e.x, e.y)).rgb) + luma(fx.pass(0, uv + float2(e.x, -e.y)).rgb) + luma(fx.pass(0, uv + float2(-e.x, e.y)).rgb));
-          return smoothstep(p.above * 0.8, min(p.above * 0.8 + 0.35, 1.0), l) * (0.16 + 0.84 * smoothstep(0.0, 0.26, l - around));
+          float l = lightOf(fx.pass(0, uv).rgb), around = 0.0;
+          for (int i = 0; i < 4; i++) {
+            float2 e = turn(float2(p.size * 0.5, 0.0), float(i) * PI / 4.0 + 0.2) / fx.size;
+            around = max(around, min(lightOf(fx.pass(0, uv + e).rgb), lightOf(fx.pass(0, uv - e).rgb)));
+          }
+          return smoothstep(p.above * 0.8, min(p.above * 0.8 + 0.35, 1.0), l) * smoothstep(0.03, 0.26, l - around);
         }
         float4 bokeh(FX fx, P p) {
           float4 s = fx.src(); if (s.a < 0.002 && !fx.margin) return 0.0;
