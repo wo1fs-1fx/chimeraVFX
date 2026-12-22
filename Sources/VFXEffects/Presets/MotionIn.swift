@@ -59,16 +59,16 @@ enum MotionIn {
         Move("spinIn", "Spin In", .enter, 0.9, "Turns in from a small spot and lands with a slight overturn.", tags: ["rotate", "whirl", "twist"])
             .keys { _ in [.turn([(0, -200, .attack), (0.62, 7, .swing), (1, 0, .end)]), .scale([(0, 0.2, .attack), (0.62, 1.03, .swing), (1, 1, .end)]), .appear(by: 0.25)] }.set { $0.blur = true },
         Move("swingIn", "Swing In", .enter, 1.2, "Swings open like a door, in 3D, and swings itself out.", tags: ["3d", "door", "hinge", "rotate"])
-            .keys { s in [.swing([(0, -98, .attack), (0.4, 20, .swing), (0.63, -9, .swing), (0.83, 3, .swing), (1, 0, .end)]), .appear(by: 0.1)] + s.hinged(-1, 0, arriving: true) },
+            .keys { s in [.swing([(0, -98, .rise), (0.46, 16, .swing), (0.7, -6, .swing), (0.87, 2, .swing), (1, 0, .end)]), .appear(by: 0.1)] + s.hinged(-1, 0, arriving: true) },
         Move("flipIn", "Flip In", .enter, 0.9, "Flips upright in 3D around its middle, like a turning card.", tags: ["3d", "card", "rotate"])
-            .keys { _ in [.tilt([(0, 98, .attack), (0.45, -17, .swing), (0.73, 6, .swing), (1, 0, .end)]), .appear(by: 0.12)] },
+            .keys { _ in [.tilt([(0, 98, .rise), (0.52, -15, .swing), (0.78, 5, .swing), (1, 0, .end)]), .appear(by: 0.12)] },
         Move("unfold", "Unfold", .enter, 1.0, "Folds down from its upper edge, in 3D, like a sheet of paper.", tags: ["3d", "paper", "open", "hinge"])
-            .keys { s in [.tilt([(0, -96, .attack), (0.48, 14, .swing), (0.75, -5, .swing), (1, 0, .end)]), .appear(by: 0.08)] + s.hinged(0, -1, arriving: true) },
+            .keys { s in [.tilt([(0, -96, .rise), (0.54, 13, .swing), (0.79, -4, .swing), (1, 0, .end)]), .appear(by: 0.08)] + s.hinged(0, -1, arriving: true) },
     ]
 
     private static let looks: [Move] = [
         Move("blurIn", "Blur In", .enter, 0.9, "Comes into focus while it fades in.", tags: ["focus", "dreamy", "soft", "defocus"])
-            .keys { _ in [.scale([(0, 1.07, .arrive), (1, 1, .end)]), .effect("gaussianBlur", "radius", [(0, 55, .arrive), (0.85, 0, .end)]), .appear(by: 0.6)] },
+            .keys { _ in [.scale([(0, 1.07, .fade), (1, 1, .end)]), .effect("gaussianBlur", "radius", [(0, 60, .fade), (0.9, 0, .end)]), .appear(by: 0.45)] },
         Move("glitchIn", "Glitch In", .enter, 0.5, "Flickers and jumps around before it holds still, like a bad signal.", tags: ["digital", "error", "stutter", "tech"])
             .keys { s in
                 let u = s.u
@@ -92,7 +92,7 @@ enum MotionIn {
             ["animBy": "word", "animScale": 55, "animOffset": .point(Vec2(0, Letter.size(s) * 0.14)), "revealEase": "overshoot", "revealSoft": Letter.overlap(n.words, 0.42, s)]
         }.set { $0.pace = { (0.4 + 0.14 * Double(Letter.words($0))).clamped(0.5, 4) } },
         text("wordsFocus", "Words Focus", 1.4, "Words fade in out of a blur, softly overlapping. For calm, serious lines.", tags: ["blur", "elegant", "keynote", "fade"]) { s, n in
-            ["animBy": "word", "animOffset": .point(Vec2(0, Letter.size(s) * 0.2)), "animBlur": .number((Letter.size(s) * 0.12).clamped(4, 60)), "revealEase": "easeOut", "revealSoft": Letter.overlap(n.words, 0.8, s)]
+            ["animBy": "word", "animOffset": .point(Vec2(0, Letter.size(s) * 0.2)), "animBlur": .number((Letter.size(s) * 0.3).clamped(8, 120)), "revealEase": "easeOut", "revealSoft": Letter.overlap(n.words, 0.8, s)]
         }.set { $0.pace = { (0.8 + 0.1 * Double(Letter.words($0))).clamped(0.9, 4) } },
         text("linesSlide", "Lines Slide", 1.1, "Whole lines slide in from the left, each a moment after the one above.", tags: ["rows", "list", "stagger"]) { s, n in
             ["animBy": "line", "animOffset": .point(Vec2(-150 * s.u, 0)), "revealEase": "snappy", "revealSoft": Letter.overlap(n.lines, 0.8, s)]

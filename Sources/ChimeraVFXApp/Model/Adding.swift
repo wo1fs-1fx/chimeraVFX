@@ -130,7 +130,7 @@ extension AppModel {
                 guard let i = c.index(k.id) else { continue }
                 let t = (now - k.start).clamped(0, k.duration)
                 let size = Stage.size(k, e, at: t) ?? c.size
-                m.apply(&c.clips[i], .init(comp: c, size: size, duration: min(duration ?? m.duration, k.duration), amount: amount, at: t))
+                m.apply(&c.clips[i], .init(comp: c, size: size, duration: duration ?? m.duration, amount: amount, at: t))
             }
         }
         for k in list { timeline.opened.insert(k.id) }

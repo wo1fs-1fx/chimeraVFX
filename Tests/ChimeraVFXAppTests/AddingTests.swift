@@ -39,6 +39,14 @@ struct AddingTests {
         #expect(try Data(contentsOf: #require(Places.file(m.project!.media[0], project: there.id))) == picture)
     }
 
+    /// A loop turns at the pace of its card, on a clip shorter than one round, too.
+    @Test func loopsKeepTheirPace() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3)] }
+        m.select("a")
+        m.apply(motion: PresetRegistry.shared.motion("spin")!)
+        #expect(m.comp.clip("a")?.props["rotation"]?.expression?.contains("every = 8.0") == true)
+    }
+
     /// A new transition is as long as its kind usually is, and leaves each clip half of its time. Put in the place of another one it takes
     /// over what somebody chose for that, and only that.
     @Test func transitionsHaveTheirUsualLength() throws {

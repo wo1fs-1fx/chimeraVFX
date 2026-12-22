@@ -361,7 +361,7 @@ final class CardPainter: @unchecked Sendable {
         c.clips = [k]
         p.mainComp = c
         let e = Evaluator(project: p, comp: c), size = Stage.size(k, e, at: 0) ?? c.size
-        m.apply(&c.clips[0], .init(comp: c, size: size, duration: m.group == .camera ? k.duration : m.duration, at: m.group == .emphasis ? 0.3 : 0))
+        m.apply(&c.clips[0], .init(comp: c, size: size, duration: m.duration, at: m.group == .emphasis ? 0.3 : 0))
         p.mainComp = c
         staged = (key, p, CardPainter.whole)
         return p

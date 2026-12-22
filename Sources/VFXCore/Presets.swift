@@ -23,6 +23,9 @@ public struct MotionPreset: Sendable, Identifiable {
         }
     }
 
+    /// Camera moves and loops run through the whole clip; how long they take is the pace of each round.
+    public var whole: Bool { group == .camera || group == .loop }
+
     /// What a preset knows when it is applied.
     public struct Context: Sendable {
         public let comp: Comp
@@ -45,11 +48,13 @@ public struct MotionPreset: Sendable, Identifiable {
     /// The kinds of clip it works on.
     public let kinds: Set<ClipKind>
     public let duration: Double
+    /// Whether another duration makes it any different: a push in takes as long as its clip, whatever it is told.
+    public let timed: Bool
     public let apply: @Sendable (inout Clip, Context) -> Void
 
-    public init(_ id: String, _ name: String, _ group: Group, about: String, tags: [String] = [], kinds: Set<ClipKind> = [.video, .image, .text, .shape, .solid, .comp], duration: Double = 0.6,
+    public init(_ id: String, _ name: String, _ group: Group, about: String, tags: [String] = [], kinds: Set<ClipKind> = [.video, .image, .text, .shape, .solid, .comp], duration: Double = 0.6, timed: Bool = true,
                 apply: @escaping @Sendable (inout Clip, Context) -> Void) {
-        self.id = id; self.name = name; self.group = group; self.about = about; self.tags = tags; self.kinds = kinds; self.duration = duration; self.apply = apply
+        self.id = id; self.name = name; self.group = group; self.about = about; self.tags = tags; self.kinds = kinds; self.duration = duration; self.timed = timed; self.apply = apply
     }
 }
 

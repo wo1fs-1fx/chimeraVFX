@@ -61,7 +61,8 @@ extension CurveGraph {
         if m.keys.isEmpty {
             add(ActionItem("Select All Keyframes", "a", if: { [weak self] in self?.lines.isEmpty == false }) { [weak self] in self?.chooseAll() },
                 ActionItem("Show All Keyframes") { state.frameKeys() }, .separator(),
-                ActionItem("Value Graph", on: { !state.speed }) { state.speed = false }, ActionItem("Speed Graph", on: { state.speed }) { state.speed = true }, .separator(),
+                ActionItem("Value Graph", on: { !state.speed }) { state.speed = false }, ActionItem("Speed Graph", on: { state.speed }) { state.speed = true },
+                ActionItem(state.speed ? "Show the Value Behind It" : "Show the Speed Behind It", on: { state.both }) { state.both.toggle() }, .separator(),
                 ActionItem("Fit the Scale", on: { state.fitting }) { state.fitting.toggle() }, ActionItem("Normalize", on: { state.normalized }) { state.normalized.toggle() })
         }
         if let r = front, let t = state.track(r), t.spec?.isPosition ?? false, !state.locked(r) {

@@ -73,7 +73,9 @@ public enum ChimeraFX {
     public static func prepare(_ project: Project) {
         let call = calls.withLock { n in n += 1; return n }
         background.async {
-            if call == calls.withLock({ $0 }) { GPU.shared.prepare(project) }
+            // (In the middle of a drag the next call is there already.)
+            guard call == calls.withLock({ $0 }) else { return }
+            GPU.shared.prepare(project)
             let effects = project.comps.flatMap(\.clips).flatMap(\.effects).filter { $0.type == effect && $0.enabled }
             let looks = Set(effects.compactMap { $0.params["look"]?.value.text }).filter { !$0.allSatisfy(\.isWhitespace) }
             // The first time after an installation, the shaders have to be compiled.

@@ -102,6 +102,18 @@ import VFXCore
         b.no(["op": "add_generator", "generator": "vhs"], "use add_effect")
     }
 
+    /// What would hide the video follows it; what the video shows through lies over it.
+    @Test func generatorsFollowEachOtherOrLieOver() throws {
+        let b = try Bench.colors()
+        #expect(try b.clip(b.ok(["op": "add_generator", "generator": "aurora", "duration": 3]).clip).start == 10)
+        let r = b.ok(["op": "add_generator", "generator": "poolWater"])
+        #expect(try b.clip(r.clip).start == 13 && b.clip(r.clip).lane == 0 && r.warnings.isEmpty, "\(r.warnings)")
+        #expect(try b.clip(b.ok(["op": "add_generator", "generator": "rain"]).clip).lane > 0)
+        let over = b.ok(["op": "add_generator", "generator": "aurora", "at": 1, "duration": 2])
+        #expect(try b.clip(over.clip).lane > 0 && over.warnings.contains { $0.contains("hides the main lane") })
+        #expect(try b.clip(b.ok(["op": "add_generator", "generator": "starfield", "opacity": 40]).clip).lane > 0)
+    }
+
     // MARK: Cutting and moving
 
     @Test func splitsAtOneOrManyTimes() throws {
