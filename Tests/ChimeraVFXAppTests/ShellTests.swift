@@ -74,6 +74,15 @@ struct ShellTests {
         for (typed, name) in usual { #expect(found(typed).first == name, "\(typed)") }
         #expect(found("grey").prefix(2).contains("Black & White") && found("blur").prefix(6).contains("Motion Blur"))
         #expect(found("transitions").count > 40 && found("subtitles").contains("Plain Subtitle"))
+        // The name of a submenu leads to what is in it.
+        #expect(found("transform").prefix(3) == ["Fit to Frame", "Fill Frame", "Center in Frame"])
+        // With nothing selected a command says what it needs. Another one that is called alike doesn't take its place.
+        m.clearSelection()
+        p.open()
+        for name in ["Add Keyframe", "Detach Audio", "Flip Horizontally"] { #expect(found(name).first == name && p.hits.first?.entry.needs != nil, "\(name)") }
+        #expect(found("stagger").first == "2 Frames")
+        m.select("a")
+        p.open()
         // It does nothing without a look, and those are there by their own names.
         #expect(!found("chimerafx").contains("ChimeraFX Look"))
 
