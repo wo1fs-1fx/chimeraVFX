@@ -111,7 +111,7 @@ struct EffectFinder: View {
     }
     private func tryOut(_ e: Entry) {
         guard e.def.kind != .audio else { return }
-        desk.tryOut { $0.effects.append(Effect(id: "trial", type: e.def.id, params: e.preset?.values.mapValues { Prop($0) } ?? [:], mask: inside)) }
+        desk.tryOut(alone: inside != nil) { $0.effects.append(Effect(id: "trial", type: e.def.id, params: e.preset?.values.mapValues { Prop($0) } ?? [:], mask: inside)) }
     }
     private func add(_ e: Entry) {
         Recent.effects.add(e.def.id)

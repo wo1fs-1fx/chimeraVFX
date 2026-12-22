@@ -53,7 +53,7 @@ struct ExtraBody: View, Equatable {
                 if !ids.isEmpty { m.seat(ids, blurred: on, on ? "Blurred Bars" : comp.bars) }
             }
             Row("Bars", columns, help: "What shows beside the picture: the background, or a soft, larger copy of it", changed: blurred, reset: { set(false) }) {
-                ChoiceField(options: [.init("plain", String(comp.bars.prefix(5))), .init("blurred", "Blurred")], value: blurred ? "blurred" : "plain", room: columns.wide, tryOut: { v in desk.tryOut(v.map { v in { $0.blurBars(v == "blurred", "try") } }) }) { set($0 == "blurred") }
+                ChoiceField(options: [.init("plain", String(comp.bars.prefix(5))), .init("blurred", "Blurred")], value: blurred ? "blurred" : "plain", room: columns.wide, tryOut: { v in let m = desk.model; desk.tryOut(v.map { v in { if m.hasBars($0) { $0.blurBars(v == "blurred", "try") } } }) }) { set($0 == "blurred") }
             }
         case .parent:
             Row("Follows", columns, help: "Another clip (its parent) that this one moves, turns and scales with", changed: k.parent != nil, reset: { desk.model.follow(nil) }) {
