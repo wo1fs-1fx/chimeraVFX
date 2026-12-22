@@ -206,6 +206,24 @@ struct ClipEditTests {
         check(m, pairs: 1)
     }
 
+    /// A second time there is nothing to take off, and with another file for the picture its sound is that file's sound, in step with it, also
+    /// when it was heard earlier than the picture.
+    @Test func anotherFile() throws {
+        for lead in [0, -1.0] {
+            let m = try film { p in
+                p.mainComp.clips[3] = .plain("s", 4 + lead, 8, .audio, lane: -1) { $0.media = "m1"; $0.sourceIn = 20 + lead; $0.link = "l1" }
+                p.media.append(MediaItem(id: "m2", name: "Other", kind: .video, path: "/nowhere/other.mov", duration: 30, width: 1280, height: 720, fps: 30, hasAudio: true))
+            }
+            m.select(["b"], lead: "b")
+            m.detachAudio()
+            #expect(m.done.isEmpty && m.comp.clips.filter { $0.kind == .audio }.count == 1)
+            m.replace(with: "m2")
+            let s = try #require(m.comp.clip("s"))
+            #expect(s.kind == .audio && s.media == "m2" && m.comp.clip("b")!.media == "m2" && s.start == 4 && s.sourceIn == 0, "\(s.start), from \(s.sourceIn)")
+            check(m, pairs: 1, "\(lead)")
+        }
+    }
+
     @Test func otherFrameRates() throws {
         let m = try film(fps: 29.97)
         for fps in [25, 23.976, 60] {

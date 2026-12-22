@@ -190,7 +190,7 @@ enum Adding {
     static func finish(_ ids: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ comp: ID, in p: inout Project) throws {
         if !more.isEmpty { try Setter(call: call, comp: comp).apply(more, to: ids, lenient: true, in: &p) }
         if call.op.arg("effect") != nil { for w in try Effects.wanted(call) { for id in ids { try Effects.add(w.name, w.settings, preset: w.preset, to: id, comp, call, in: &p) } } }
-        if call.op.arg("motion") != nil { for n in try call.names("motion") { for id in ids { _ = try Motion.apply(n, to: id, comp, call, in: &p) } } }
+        if call.op.arg("motion") != nil { for n in Motion.named(try call.names("motion")) { for id in ids { _ = try Motion.apply(n, to: id, comp, call, in: &p) } } }
     }
 
     /// Where the new clips are and what that did to the video.
@@ -413,7 +413,13 @@ enum Adding {
 
     static func generator(_ call: Call) throws -> CommandResult {
         let name = try call.text("generator") ?? ""
-        if Words.known(name, [.generator]) == nil, let d = call.detour("generator", name) { throw d }
+        if Words.known(name, [.generator]) == nil {
+            if ["solid", "color", "solidcolor", "plaincolor", "plain", "colorsolid", "solidbackground"].contains(Easing.key(name)), let d = call.handed(to: "add_solid", without: "generator", [:], "A plain color is add_solid.") { throw d }
+            // An effect needs a picture: without a clip it lies over all of them.
+            if !call.has("clip"), Words.place(name, except: "add_generator", onto: true)?.command == "add_effect" || Words.find(name, kinds: [.generator]) == nil, let e = Words.known(name, [.filter]),
+               let d = call.handed(to: "add_adjustment", without: "generator", ["effect": .string(e.id)], "“\(e.name)” is an effect. It needs a picture, so it lies over the video as an adjustment clip.") { throw d }
+            if let d = call.detour("generator", name) { throw d }
+        }
         let def = try Effects.def(name, [.generator], "generator")
         var settings = call["settings"]?.object ?? [:], own: [(name: String, value: JSON)] = []
         for r in call.takeRest() { if Finder.setting(r.name, def, note: { _ in }) != nil { settings[r.name] = r.value } else { own.append(r) } }

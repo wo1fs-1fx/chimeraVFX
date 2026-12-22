@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import os
 import UniformTypeIdentifiers
 import VFXCore
 import VFXRender
@@ -302,24 +301,19 @@ extension AppModel {
 
     /// Adds files, and those in folders, to the project in the background, then hands over their ids. What is already in it isn't added twice.
     /// What `also` does with them belongs to the same undo step, which can have a name of its own.
-    func importFiles(_ urls: [URL], step: String? = nil, then done: (([ID]) -> Void)? = nil, also: ((inout Project, [ID]) -> Void)? = nil) {
+    func importFiles(_ all: [URL], step: String? = nil, then done: (([ID]) -> Void)? = nil, also: ((inout Project, [ID]) -> Void)? = nil) {
+        // Subtitles know their own times.
+        if let c = all.first(where: Intake.isCaptions) { writeCaptions(from: c) }
+        let urls = all.filter { !Intake.isCaptions($0) }
         guard let home = project, !urls.isEmpty else { return }
         importing += urls.count
         DispatchQueue.global(qos: .userInitiated).async {
-            let files = MediaProbe.expand(urls), less = { (n: Int) in DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.importing -= n } } }
-            less(urls.count - files.count)
+            let less = { @Sendable (n: Int) in DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.importing -= n } } }
             // The count goes down with every file. The last one goes when they are all in the project.
-            let looks = AppModel.look(at: files, for: home.id) { less(1) }
-            var found: [MediaItem] = [], failed: [String] = files.isEmpty ? ["There are no videos, pictures or sounds in there."] : [], others: [URL] = []
-            for (u, r) in zip(files, looks) {
-                do { found.append(try r.get()) } catch {
-                    if MediaProbe.converter != nil, MediaProbe.needsConversion(u) { others.append(u) } else { failed.append(MediaWords.why(error, u)) }
-                }
-            }
-            let items = found, problems = failed, foreign = others
+            let looked = Intake(urls, for: home.id, begin: { less(urls.count - $0) }, one: { less(1) }), items = looked.found
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
-                self.importing -= min(1, files.count)
+                self.importing -= min(1, looked.files.count)
                 guard self.project?.id == home.id else { return self.say("“\(home.name)” was closed before its files were ready.", bad: true) }
                 let ids: [ID] = items.isEmpty ? [] : self.meanwhile { p in
                     let ids = items.map { m -> ID in
@@ -332,26 +326,11 @@ extension AppModel {
                     also?(&p, ids)
                     return (ids, step ?? (items.count == 1 ? "Import \(items[0].name)" : "Import \(items.count) Files"))
                 } ?? []
-                if let f = problems.first { self.say(problems.count == 1 ? f : "\(f) (and \(problems.count - 1) more)", bad: true) }
                 if !ids.isEmpty { done?(ids) }
-                if !foreign.isEmpty { self.offerToConvert(foreign) { [weak self] in self?.importFiles($0, step: also == nil ? nil : AppModel.adding($0), then: done, also: also) } }
+                self.tell(looked)
+                if !looked.foreign.isEmpty { self.offerToConvert(looked.foreign) { [weak self] in self?.importFiles($0, step: also == nil ? nil : AppModel.adding($0), then: done, also: also) } }
             } }
         }
-    }
-
-    /// Looks at files, four at a time: opening a video takes a moment. `one` is called after each of them, except for the last.
-    private nonisolated static func look(at urls: [URL], for project: ID, _ one: @escaping @Sendable () -> Void) -> [Result<MediaItem, Error>] {
-        let found = OSAllocatedUnfairLock(initialState: [Int: Result<MediaItem, Error>]()), q = OperationQueue()
-        q.maxConcurrentOperationCount = 4
-        q.qualityOfService = .userInitiated
-        for (i, u) in urls.enumerated() {
-            q.addOperation {
-                let r = Result { try item(from: u, for: project) }
-                if found.withLock({ $0[i] = r; return $0.count }) < urls.count { one() }
-            }
-        }
-        q.waitUntilAllOperationsAreFinished()
-        return found.withLock { f in urls.indices.compactMap { f[$0] } }
     }
 
     /// What the step is called that puts files on the timeline.

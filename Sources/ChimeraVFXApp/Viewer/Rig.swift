@@ -86,8 +86,15 @@ struct Rig {
     /// The picture before scaling: distances from the anchor.
     private var bare: simd_double4x4 { outer * Geometry.translate(position.x, position.y, depth) * turned }
 
+    private var whole: simd_double4x4 { bare * simd_double4x4(diagonal: SIMD4(scale.x, scale.y, 1, 1)) * Geometry.translate(-anchor.x, -anchor.y) }
+
     /// The picture itself.
-    var picture: SeenPlane { SeenPlane(bare * simd_double4x4(diagonal: SIMD4(scale.x, scale.y, 1, 1)) * Geometry.translate(-anchor.x, -anchor.y)) }
+    var picture: SeenPlane { SeenPlane(whole) }
+    /// The picture in the numbers of a setting that is a place on it: percent from its top left corner, or pixels from its middle.
+    func picture(in s: ParamSpec, unit: Double) -> SeenPlane {
+        let share = s.unit == .percent, k = share ? size * 0.01 : Vec2(unit, unit), o = share ? size * -0.5 : .zero
+        return SeenPlane(whole * Geometry.translate(o.x, o.y) * simd_double4x4(diagonal: SIMD4(k.x, k.y, 1, 1)))
+    }
     /// The plane the anchor moves in: coordinates are positions.
     var ground: SeenPlane { SeenPlane(outer * Geometry.translate(0, 0, depth)) }
 

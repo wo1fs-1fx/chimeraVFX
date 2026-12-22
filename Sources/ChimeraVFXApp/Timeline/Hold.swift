@@ -21,6 +21,12 @@ struct Pointer {
     var option: Bool { flags.contains(.option) }
     /// Held to keep a drag from sticking.
     var command: Bool { flags.contains(.command) }
+    var adds: Bool { flags.adds }
+}
+
+extension NSEvent.ModifierFlags {
+    /// With Shift or Command a click adds to the selection, or takes away from it.
+    var adds: Bool { !isDisjoint(with: [.shift, .command]) }
 }
 
 /// Something being done with the mouse button down, from the press until letting go.

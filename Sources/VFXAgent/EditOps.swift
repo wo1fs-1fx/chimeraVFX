@@ -282,7 +282,10 @@ enum Editing {
             // A title counts once.
             var titles: Set<ID> = []
             let clips = named.filter { k in let t = Titles.parts(k.id, f.comp); return t.isEmpty || !titles.contains(k.id) && titles.formUnion(t.map(\.id)) == () }
-            if clips.count > 1, call.has("start") || call.has("in") || call.has("out") { throw CommandError("Several clips can only get a “duration” or a relative “end” together. Trim them one by one, or in a batch.") }
+            if clips.count > 1, call.has("start") || call.has("in") || call.has("out") {
+                let stretch = (call["start"] ?? call["in"]).flatMap { a in (call["end"] ?? call["out"]).map { (a, $0) } }
+                throw CommandError("Several clips can only get a “duration” or a relative “end” together. Trim them one by one, or in a batch.\(stretch.map { " To take a part out of the video: \(Show.call("delete_range", ["from": $0.0, "to": $0.1]))." } ?? "")")
+            }
             var done: [(clip: ID, changes: [String])] = []
             let own = Set(clips.map(\.id))
             for one in clips {
@@ -639,6 +642,9 @@ enum Editing {
             let f = try call.finder(p), all = try f.editable(), list = all.filter { k in k.kind == .video && p.item(k.media)?.hasAudio ?? false }
             guard !list.isEmpty else { throw CommandError("\(Finder.some(all)) \(all.count == 1 ? "has" : "have") no sound that could be taken off. It works on videos with sound.") }
             if list.count < all.count { call.warn("\(Finder.some(all.filter { k in !list.contains { $0.id == k.id } })) \(all.count - list.count == 1 ? "has" : "have") no sound of a video and stayed as before.") }
+            let off = list.filter { Timeline.isDetached($0, in: f.comp) }
+            guard off.count < list.count else { throw CommandError("The sound of \(Finder.some(off)) is on a lane of its own already: \(Read.list(off.flatMap { Edits.source($0, f.comp) })).") }
+            if !off.isEmpty { call.warn("The sound of \(Finder.some(off)) was on a lane of its own already.") }
             let new = Timeline.detachAudio(list, comp: f.comp.id, in: &p)
             return ((new, f.comp.id, p), list.count == 1 ? "Detach the sound of “\(list[0].name)”" : "Detach the sound of \(list.count) clips")
         }
