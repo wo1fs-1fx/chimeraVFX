@@ -85,12 +85,12 @@ extension CardSheet {
         return true
     }
 
-    /// Keys for the file people look at, wherever the focus is and without a click: the viewer shows it large. Apart from that, E and D put
-    /// the selected files on the timeline from everywhere; they mean nothing else.
+    /// Keys for the file people look at, wherever the focus is and without a click: the viewer shows it large. And the four ways to put the
+    /// chosen files on the timeline: the strip below the cards names their keys, so they do that also after a click into the timeline.
     func look(_ e: NSEvent) -> Bool {
         let m = state.model, key = e.charactersIgnoringModifiers?.lowercased()
         guard e.modifierFlags.isDisjoint(with: [.shift, .option, .command, .control]) else { return false }
-        guard !m.player.playing, let now = files.now, let c = slots.first(where: { $0.card.item == .media(now.id) })?.card else { return m.panels.showLibrary && (key == "e" || key == "d") && put(key) }
+        guard !m.player.playing, let now = files.now, let c = slots.first(where: { $0.card.item == .media(now.id) })?.card else { return m.panels.showLibrary && key != "r" && put(key) }
         switch key {
         case " ": if let f = face(c.id) { files.toggle(now.id, f) }
         case "i", "o": m.mark(now.id, start: key == "i", at: now.time)
@@ -262,7 +262,8 @@ extension CardSheet {
 extension CardSheet: NSDraggingSource {
     func draggingSession(_ s: NSDraggingSession, sourceOperationMaskFor c: NSDraggingContext) -> NSDragOperation { c == .withinApplication ? [.copy, .move, .generic] : [] }
     func draggingSession(_ s: NSDraggingSession, endedAt p: NSPoint, operation: NSDragOperation) { dragging = false; pressed = nil }
-    func ignoreModifierKeys(for s: NSDraggingSession) -> Bool { false }
+    /// Command and Option have meanings of their own over the timeline and the picture. Left to the system, a drop with Command held is refused.
+    func ignoreModifierKeys(for s: NSDraggingSession) -> Bool { true }
 }
 
 /// The name of a card while it is being typed.

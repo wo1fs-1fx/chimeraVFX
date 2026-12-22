@@ -38,23 +38,36 @@ import VFXRender
         }
     }
 
-    /// The quick search finds what looking at every target would find, without those that lie too close together to aim at.
-    @Test func sticksToTheNearest() {
+    /// What is in reach is found, whichever edge it is near. A cut or a marker loses to nothing that is further away, and to a beat or a keyframe
+    /// only when that is much nearer.
+    @Test func sticksToWhatIsMeant() {
         var g = Chance(3)
         for _ in 0..<300 {
             let all = (0..<g.roll(60)).map { SnapTarget(Double(g.roll(300)) / 30, g.one(of: [.clipEdge, .beat, .marker, .keyframe]) ?? .beat, "t\($0)") }
             let edges = (0...g.roll(4)).map { _ in g.roll(-1, 11) }, reach = g.roll(0.01, 0.9)
-            let usable = edges.flatMap { e in
-                let here = all.filter { abs($0.t - e) <= reach }
-                return here.filter { t in t.kind == .clipEdge || t.kind == .marker || Set(here.filter { $0.kind == t.kind }.map(\.t)).count <= 3 }
-            }
-            let a = Snapper(all).snap(edges, reach), b = Timeline.snap(edges, to: usable, tolerance: reach)
-            #expect(a?.shift == b?.shift && a?.target.kind == b?.target.kind)
+            func far(_ t: SnapTarget) -> Double { edges.map { abs(t.t - $0) }.min() ?? .infinity }
+            var snapper = Snapper(all)
+            let hit = snapper.snap(edges, reach), clear = all.filter { $0.kind < .beat && far($0) <= reach }.map(far).min()
+            guard let hit else { #expect(clear == nil); continue }
+            #expect(abs(far(hit.target) - abs(hit.shift)) < 1e-9 && abs(hit.shift) <= reach)
+            if let clear { #expect(abs(hit.shift) + (hit.target.kind < .beat ? 0 : reach * 0.35) <= clear + 1e-6) }
         }
         // A cut 5 points away, and beats every 2 points: the cut. With beats every 20 points: the beat next to it.
         let cut = SnapTarget(10.05, .clipEdge, "cut"), dense = (0..<1000).map { SnapTarget(Double($0) * 0.02, .beat, "") }, few = (0..<100).map { SnapTarget(Double($0) * 0.2, .beat, "") }
-        #expect(Snapper(dense + [cut]).snap([10.0], 0.08)?.target == cut)
-        #expect(Snapper(few + [cut]).snap([10.01], 0.08)?.target.kind == .beat)
+        var a = Snapper(dense + [cut]), b = Snapper(few + [cut])
+        #expect(a.snap([10.0], 0.08)?.target == cut)
+        #expect(b.snap([10.01], 0.08)?.target.kind == .beat)
+        // A beat right beside a cut: the cut, wherever one points.
+        var c = Snapper([SnapTarget(10, .clipEdge, "cut"), SnapTarget(10.02, .beat, "beat")])
+        #expect([9.95, 10.0, 10.02, 10.06].allSatisfy { c.snap([$0], 0.08)?.target.kind == .clipEdge })
+    }
+
+    /// It lets go later than it catches, and doesn't jump between two that are close.
+    @Test func holdsOn() {
+        var one = Snapper([SnapTarget(10, .clipEdge, "cut")])
+        #expect([9.9, 9.93, 10.07, 10.1, 10.11, 10.09].map { one.snap([$0], 0.08) != nil } == [false, true, true, true, false, false])
+        var two = Snapper([SnapTarget(10, .clipEdge, "a"), SnapTarget(10.06, .clipEdge, "b")])
+        #expect([10.0, 10.034, 10.04, 10.034, 10.02].map { two.snap([$0], 0.08)?.target.label } == ["a", "a", "b", "b", "a"])
     }
 
     /// Three clips on lanes of their own, with keyframes on whole frames, and some of those picked.
@@ -187,6 +200,28 @@ import VFXRender
         m.viewer.typing = nil
         m.use(.element("text"), at: .lane(1, 20, .free))
         #expect(m.viewer.typing == nil && m.clip?.start == 20)
+    }
+
+    /// What an agent changed glows, not what only made room for it or went along.
+    @Test func onlyWhatWasChangedGlows() throws {
+        func glows(magnetic: Bool = true, _ change: (inout Project) -> Void) throws -> Set<ID> {
+            let m = try ModelBench.open { p in
+                p.mainComp.magnetic = magnetic
+                p.mainComp.clips = [.plain("a", 0, 3), .plain("b", 3, 5), .plain("c", 5, 9), .plain("d", 9, 10), .plain("t", 5.5, 7.5, .text, lane: 1), .plain("s", 0, 10, .solid, lane: 2)]
+            }
+            m.meanwhile(who: "Claude") { p in change(&p); return ((), "Something") }
+            return Set(m.glowing.keys)
+        }
+        // Shorter, gone, somewhere else in the row, a new one before all others: the title over the third clip goes along each time.
+        #expect(try glows { Timeline.trim("a", atStart: false, to: 2, ripple: true, comp: $0.main, in: &$0) } == ["a"])
+        #expect(try glows { Timeline.remove(["a"], comp: $0.main, in: &$0) } == [])
+        #expect(try glows { Timeline.move(["d"], nextTo: "a", after: false, comp: $0.main, in: &$0) } == ["d"])
+        #expect(try glows { p in p.edit(p.main) { c in _ = Timeline.place(.plain("n", 0, 2), .insert, in: &c) } } == ["n"])
+        // Moved on purpose, alone or with the row.
+        #expect(try glows { Timeline.move(["t"], by: 1, lanes: 0, comp: $0.main, in: &$0) } == ["t"])
+        #expect(try glows { Timeline.trim("a", atStart: false, to: 2, ripple: true, comp: $0.main, in: &$0); Timeline.move(["s"], by: 3, lanes: 0, comp: $0.main, in: &$0) } == ["a", "s"])
+        // Nothing is pushed where nothing sticks together.
+        #expect(try glows(magnetic: false) { Timeline.move(["c", "d"], by: 5, lanes: 0, comp: $0.main, in: &$0) } == ["c", "d"])
     }
 
     /// A clip lights up for exactly those things that change it when they are dropped there.

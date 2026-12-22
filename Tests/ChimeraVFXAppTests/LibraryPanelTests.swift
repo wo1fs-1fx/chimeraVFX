@@ -187,6 +187,26 @@ struct LibraryPanelTests {
         #expect(m.comp.clips.isEmpty)
     }
 
+    /// The chosen file goes to the timeline by its keys also when the focus is somewhere else. Without one they stay with the drawing tools.
+    @Test func keysOfTheChosenFile() async throws {
+        let (s, _) = try await files(), m = s.model, w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 330, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
+        defer { w.contentView = nil; w.close() }
+        w.isReleasedWhenClosed = false
+        w.contentView = LibraryBox(s)
+        w.contentView?.layoutSubtreeIfNeeded()
+        #expect(await ModelBench.until { m.looked != nil })
+        func press(_ k: String) throws -> Bool {
+            let e = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: k, charactersIgnoringModifiers: k, isARepeat: false, keyCode: 0))
+            return m.looked?(e) ?? false
+        }
+        #expect(try !press("q") && m.comp.clips.isEmpty)
+        s.pick([try #require(s.shelves.first?.cards.first?.id)])
+        let n = m.done.count
+        for k in ["e", "q", "w", "d"] { #expect(try press(k), "\(k)") }
+        #expect(m.done.count == n + 4 && m.comp.clips.contains { $0.lane > 0 })
+        #expect(try !press("r") && m.done.count == n + 4)
+    }
+
     /// One missing file is shown where it is now, and the other one in the same folder is found with it.
     @Test func filesThatMoved() async throws {
         let (s, urls) = try await files(), there = ModelBench.home.appendingPathComponent("Moved \(UUID().uuidString)", isDirectory: true)
@@ -209,7 +229,7 @@ struct LibraryPanelTests {
             return ((), "Media")
         }
         m.edit("Rename File") { $0.media[0].name = "Best Shot" }
-        #expect(await ModelBench.until { s.missing.isEmpty && m.files.changes == 0 })
+        #expect(await ModelBench.until { s.missing.isEmpty && m.files.marks.count == 2 })
         try ModelBench.png(80, 50).write(to: urls[0])
         try FileManager.default.moveItem(at: urls[1], to: there)
         m.files.look(again: true)
@@ -323,6 +343,27 @@ struct LibraryPanelTests {
         s.delete(l)
         try #require(s.model.panels.question).action()
         #expect(await ModelBench.until { !s.shelves.contains { $0.symbol == "person.crop.circle" } })
+    }
+
+    /// A look saved in the app is in a Studio that is open, too, so what the Studio saves next doesn't leave it out.
+    @Test func oneListOfLooks() async throws {
+        _ = ModelBench.home
+        let c = try #require(CGContext(data: nil, width: 64, height: 36, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        StudioWindow.open(picture: try #require(c.makeImage()), look: nil, name: "Clip") { _ in }
+        defer { StudioWindow.close("Clip") }
+        let page = try #require(StudioWindow.windows["Clip"]).web
+        func shows(_ name: String?) async -> Bool {
+            for _ in 0..<400 {
+                let list = await withCheckedContinuation { c in page.evaluateJavaScript("ChimeraFXUI.presets.list().map(l => l.name)") { v, _ in c.resume(returning: v as? [String]) } }
+                if let list, name.map(list.contains) ?? true { return true }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            return false
+        }
+        #expect(await shows(nil))
+        let look = try LookStore.shared.save(try #require(LookStore.shared.all.first).json, name: "From the App")
+        #expect(await shows("From the App"))
+        try LookStore.shared.delete(look.id)
     }
 
     /// The grid in a window that isn't on the screen.

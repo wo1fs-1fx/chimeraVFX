@@ -28,7 +28,7 @@ extension Op {
         ], aliases: ["remove_animation", "remove_keyframes", "delete_keyframes", "clear_keyframes", "stop_animation"], order: ["clip", "property"], example: ["clip": "c3", "property": "scale"], run: Motion.clear),
         Op("apply_motion", .motion, .changes, "Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_motions)", [
             .clips, .need("motion", .text, "Name of the motion, several with commas, like \"fade in, fade out\"", aliases: ["name", "preset", "animation", "type", "motions"]),
-            Arg("duration", .time, "Seconds it takes", aliases: ["length"]), Arg("amount", .number, "How strong; 1 is as designed, 2 twice as much", aliases: ["strength", "intensity"]),
+            Arg("duration", .time, "Seconds it takes; of a loop: one round", aliases: ["length"]), Arg("amount", .number, "How strong; 1 is as designed, 2 twice as much", aliases: ["strength", "intensity"]),
             Arg("at", .time, "For accents: seconds from the clip's start", aliases: ["time", "start"]), .comp,
         ], aliases: ["motion", "add_motion", "apply_animation", "motion_preset", "animate_preset"], order: ["clip", "motion"], example: ["clip": "c3", "motion": "fade in"], run: Motion.apply),
         Op("list_motions", .motion, .none, "The ready-made movements", [Arg("query", .text, "Words, or a group: in, out, accent, camera, loop", aliases: ["search", "group", "filter", "category", "kind"])],
@@ -48,14 +48,24 @@ enum Motion {
     }
 
     /// Seconds from a clip's start. Times on the timeline are recognized when they can't be meant from the clip's start.
-    private static func time(_ j: JSON, _ name: String, _ k: Clip, _ f: Finder, note: (String) -> Void) throws -> Double {
-        var t = try f.time(j, name, in: k)
-        if t < 0 { t += k.duration }
-        if t > k.duration + 0.02, t >= k.start - 1e-6, t <= k.end + 0.02 {
-            note("“\(name)” counts from the start of \(k.id), which is only \(Show.seconds(k.duration)) long. \(Show.time(t)) was read as a time on the timeline: \(Show.seconds(t - k.start)) into the clip.")
-            t -= k.start
+    private static func time(_ j: JSON, _ name: String, _ k: Clip, _ f: Finder, note: (String) -> Void) throws -> Double { try times([(name, j)], k, f, note: note)[0] }
+
+    /// Times that belong together: when one of them can only be a time on the timeline, all of them are.
+    private static func times(_ list: [(name: String, value: JSON)], _ k: Clip, _ f: Finder, note: (String) -> Void) throws -> [Double] {
+        let read = try list.map { x -> (t: Double, plain: Bool) in
+            // (“beat 8” and “end of c3” are on the timeline anyway, “50%” and -1 never.)
+            let t = try f.time(x.value, x.name, in: k)
+            return (t, t >= 0 && x.value.text?.contains("%") != true && TimeText.read(x.value, rate: f.comp.rate, length: k.duration) != nil)
         }
-        return t
+        func far(_ t: Double) -> Bool { t > k.duration + 0.02 }
+        func there(_ t: Double) -> Bool { t >= k.start - 1e-6 && t <= k.end + 0.02 }
+        let plain = read.filter(\.plain).map(\.t), all = plain.allSatisfy(there), moved = read.map { $0.plain && there($0.t) && (far($0.t) || all && plain.contains(where: far)) }
+        if let i = moved.firstIndex(of: true) {
+            let t = zip(read, moved).filter(\.1).map(\.0.t), own = "counts from the start of \(k.id), which is only \(Show.seconds(k.duration)) long."
+            note(t.count == 1 ? "“\(list[i].name)” \(own) \(Show.time(t[0])) was read as a time on the timeline: \(Show.seconds(t[0] - k.start)) into the clip."
+                              : "Time in a clip \(own) \(Read.list(t.map(Show.time))) were read as times on the timeline: \(Read.list(t.map { Show.seconds($0 - k.start) })) into the clip.")
+        }
+        return zip(read, moved).map { r, m in m ? r.t - k.start : r.t < 0 ? r.t + k.duration : r.t }
     }
 
     private static func slot(_ name: String, _ k: Clip, _ f: Finder, value: JSON? = nil) throws -> Slot {
@@ -138,19 +148,19 @@ enum Motion {
         let start = mine(call["from"]), goal = mine(call["to"]), s = try slot(name, k, f, value: goal ?? start), scene = f.scene(k)
         func value(_ j: JSON, at t: Double) throws -> Value { s.merged(try Read.value(j, s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t)) }
         var list: [(t: Double, v: Value, ease: EaseCurve)] = []
-        if let j = call["keyframes"] {
-            var given = try points(j, name, all: alone, note: call.warn)
+        // (One keyframe moves nothing: with a start and a goal besides it, those are meant.)
+        if let j = call["keyframes"], case var given = try points(j, name, all: alone, note: call.warn), given.count > 1 || start == nil || goal == nil {
             // An ease on the last keyframe alone can only be meant for the way there.
             if given.count > 1, given.last?.ease != nil, given.first?.ease == nil {
                 for i in given.indices.dropLast() { given[i].ease = given[i + 1].ease }
                 given[given.count - 1].ease = nil
                 call.warn("“ease” belongs to the way on from a keyframe. The last one had one and the first had none, so each was used for the way to its keyframe.")
             }
-            list = try given.map { x in let t = try time(x.time, "time", k, f, note: call.warn); return (t, try value(x.value, at: t), try x.ease.map(curve) ?? usual) }
+            list = try zip(given, try times(given.map { ("time", $0.time) }, k, f, note: call.warn)).map { x, t in (t, try value(x.value, at: t), try x.ease.map(curve) ?? usual) }
             if start != nil || goal != nil { call.warn("“keyframes” were given, so “from” and “to” were ignored.") }
         } else {
-            let a = try call["start"].map { try time($0, "start", k, f, note: call.warn) } ?? 0
-            let b = try f.length("duration").map { a + $0 } ?? call["end"].map { try time($0, "end", k, f, note: call.warn) } ?? k.duration
+            let long = try f.length("duration"), ends = ["start", "end"].compactMap { n in n == "end" && long != nil ? nil : call[n].map { (name: n, value: $0) } }, t = try times(ends, k, f, note: call.warn)
+            let a = ends.first?.name == "start" ? t[0] : 0, b = long.map { a + $0 } ?? (ends.last?.name == "end" ? t[t.count - 1] : k.duration)
             guard b > a + 1e-6 else { throw CommandError("The movement has to end after it starts: \(Show.seconds(a)) to \(Show.seconds(b)) doesn't.") }
             let from = try start.map { try value($0, at: a) } ?? now(s, k, at: goal != nil ? a : b), to = try goal.map { try value($0, at: b) } ?? now(s, k, at: b)
             list = [(a, from, usual), (b, to, usual)]
@@ -368,8 +378,17 @@ enum Motion {
 
     // MARK: Presets
 
+    /// The movements that are named. "fade in and out" is two, "none" is nothing.
+    static func named(_ names: [String]) -> [String] {
+        names.filter { !MotionWords.isNone($0) }.flatMap { n -> [String] in let m = called(n) ? [] : MotionWords.meant(n); return m.count > 1 ? m : [n] }
+    }
+
+    /// Whether there is a movement of exactly this name.
+    private static func called(_ name: String) -> Bool { let k = Easing.key(name); return PresetRegistry.shared.motions.contains { Easing.key($0.id) == k || Easing.key($0.name) == k } }
+
     static func preset(_ name: String) throws -> MotionPreset {
         let all = PresetRegistry.shared.motions, k = Easing.key(name)
+        if !called(name), let n = MotionWords.meant(name).first, let m = PresetRegistry.shared.motion(n) { return m }
         if let m = PresetRegistry.shared.motion(name) ?? all.first(where: { $0.tags.contains { Easing.key($0) == k } }) { return m }
         if all.isEmpty { throw CommandError("There are no ready-made motions in this version. Use animate with from and to instead.") }
         let other = Words.elsewhere(name, except: "apply_motion")
@@ -379,8 +398,14 @@ enum Motion {
 
     /// Puts a ready-made movement on a clip and says what it did.
     static func apply(_ name: String, to id: ID, _ comp: ID, duration: Double? = nil, amount: Double = 1, at: Double? = nil, _ call: Call, in p: inout Project) throws -> String {
-        let m = try preset(name)
+        var m = try preset(name)
         guard let c = p.comp(comp), let k = c.clip(id) else { return "" }
+        // “Zoom In” is a way to arrive. One that goes on while the clip plays is a move of the camera.
+        let slow = m.group == .enter && m.name.hasPrefix("Zoom") && k.kind != .text && k.duration > 2.5 ? ["Zoom In": "Slow Push In", "Zoom Out": "Slow Pull Out"][m.name] : nil
+        if let slow, let duration, duration > k.duration * 0.55, let push = PresetRegistry.shared.motion(slow) {
+            call.warn("“\(m.name)” is a short way to arrive. For a zoom of \(Show.seconds(duration)) “\(slow)” was used: it runs over the whole clip.")
+            m = push
+        }
         // Sound comes and goes by its volume.
         if k.kind == .audio, let s = ["fadein": "fadeIn", "fadeout": "fadeOut"][Easing.key(m.name)] {
             let long = min(duration ?? 1, k.duration / 2)
@@ -388,29 +413,36 @@ enum Motion {
             return "\(m.name) of the sound (\(Show.seconds(long)))"
         }
         guard m.kinds.contains(k.kind) else { throw CommandError("“\(m.name)” is for \(Read.list(m.kinds.map(\.rawValue).sorted(), "or")) clips; \(k.label) is \(k.kind.article) clip.") }
-        let whole = m.group == .camera || m.group == .loop
         // Coming and going together take at most the whole clip.
-        let long = whole ? k.duration : min(duration ?? m.duration, k.duration * (m.group == .emphasis ? 1 : 0.5))
-        if let duration, !whole, duration > long + 1e-6 { call.warn("“\(m.name)” takes \(Show.seconds(long)) instead of \(Show.seconds(duration)): \(k.id) is only \(Show.seconds(k.duration)) long.") }
+        let long = m.whole ? duration ?? m.duration : min(duration ?? m.duration, k.duration * (m.group == .emphasis ? 1 : 0.5))
+        if let duration, !m.timed, abs(duration - k.duration) > c.frame { call.warn("“\(m.name)” always takes as long as its clip (\(Show.seconds(k.duration))). A shorter move: \(Show.call("animate", ["clip": .string(k.id), "property": "scale", "to": 110, "duration": .number(duration)])).") }
+        if let duration, !m.whole, duration > long + 1e-6 { call.warn("“\(m.name)” takes \(Show.seconds(long)) instead of \(Show.seconds(duration)): \(k.id) is only \(Show.seconds(k.duration)) long.") }
         let size = Sizing.natural(k, p, c), t = at ?? max(0, k.duration / 2 - long / 2)
         var n = k
         m.apply(&n, MotionPreset.Context(comp: c, size: size, duration: max(c.frame, long), amount: amount.clamped(0, 10), at: min(t, max(0, k.duration - c.frame))))
         Edits.change(id, comp, in: &p) { $0 = n }
-        // “Zoom In” is a way to arrive. A slow zoom is something else.
-        if m.group == .enter, m.name.hasPrefix("Zoom"), k.kind != .text, k.duration > 2.5, duration == nil { call.warn("“\(m.name)” is how \(k.id) arrives. For a slow zoom while it plays: \(Show.call("apply_motion", ["clip": .string(k.id), "motion": m.name == "Zoom In" ? "Slow Push In" : "Slow Pull Out"])), or animate “scale”.") }
+        if let slow, duration == nil { call.warn("“\(m.name)” is how \(k.id) arrives. For a slow zoom while it plays: \(Show.call("apply_motion", ["clip": .string(k.id), "motion": .string(slow)])), or \(Show.call("animate", ["clip": .string(k.id), "property": "scale", "from": 100, "to": 120])).") }
         switch m.group {
         case .enter: return "arrives with \(m.name) (its first \(Show.seconds(long)))"
         case .leave: return "leaves with \(m.name) (its last \(Show.seconds(long)))"
         case .emphasis: return "\(m.name) (\(Show.seconds(long)) at \(Show.time(t)))"
-        case .camera, .loop: return "\(m.name) over the whole clip"
+        case .camera, .loop: return "\(m.name) over the whole clip\(m.timed ? " (\(Show.seconds(long)) a round)" : "")"
         }
     }
 
+    /// {"motion": "zoom", "from": 100, "to": 120} is a movement of one's own.
+    private static func own(_ name: String, _ call: Call) -> Detour? {
+        let k = Easing.key(name), given = Set(call.rest.keys.map(Easing.key))
+        guard !given.isDisjoint(with: ["from", "to"]), let way = [("zoom", "scale"), ("push", "scale"), ("scale", "scale"), ("fade", "opacity"), ("rotat", "rotation"), ("spin", "rotation")].first(where: { k.contains($0.0) }) else { return nil }
+        return call.handed(to: "animate", without: "motion", ["property": .string(way.1)], "With “from” and “to” it is a movement of your own, so animate was used.")
+    }
+
     static func apply(_ call: Call) throws -> CommandResult {
-        let names = try call.names("motion"), amount = try call.number("amount") ?? 1
-        guard !names.isEmpty else { throw CommandError("Say which motion; list_motions shows them.") }
+        let given = try call.names("motion"), names = named(given), amount = try call.number("amount") ?? 1
+        guard !names.isEmpty else { throw CommandError(given.isEmpty ? "Say which motion; list_motions shows them." : "Nothing was changed. clear_animation takes the movement off a clip.") }
+        if names.count == 1, let d = own(names[0], call) { throw d }
         // Something else that is really called that goes before motions that only have to do with the word.
-        if names.count == 1, case let k = Easing.key(names[0]), !PresetRegistry.shared.motions.contains(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }), let d = call.detour("motion", names[0]) { throw d }
+        if names.count == 1, !called(names[0]), MotionWords.meant(names[0]).isEmpty, let d = call.detour("motion", names[0]) { throw d }
         let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), long = try f.length("duration")
             var done: [(clip: ID, changes: [String])] = [], odd: [Clip] = []

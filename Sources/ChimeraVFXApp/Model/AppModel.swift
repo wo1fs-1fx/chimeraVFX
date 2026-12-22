@@ -82,6 +82,8 @@ final class AppModel {
     @ObservationIgnored var grouped: (revision: Int, comp: ID, keys: Set<KeyRef>, list: [(prop: PropRef, indexes: [Int])])?
     var transition: TransitionRef?
     var marker: ID?
+    /// The edge that was clicked or dragged last: “,” and “.” move it on by frames.
+    var edge: ClipEdge?
     /// The effect and the mask being worked on, within the lead clip.
     var effect: ID?
     var mask: ID?
@@ -161,7 +163,7 @@ final class AppModel {
         forget()
         project = p
         revision += 1
-        ChimeraFX.prepare(p)
+        ChimeraFX.prepare(p, at: player.time)
         player.seek(0)
         timeline.fit(0, max(10, comp.duration))
         Saved.set("lastProject", p.id)
@@ -451,7 +453,7 @@ final class AppModel {
         p.counter = max(p.counter, project?.counter ?? 0)
         project = p
         revision += 1
-        ChimeraFX.prepare(p)
+        ChimeraFX.prepare(p, at: player.time)
         prune()
         saveSoon()
         player.refresh()
@@ -535,8 +537,8 @@ final class AppModel {
 
     /// Clips that someone else changed glow for a moment.
     private func glow(from before: Project, to p: Project) {
-        let old = Dictionary(before.comps.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), now = Date()
-        for k in p.comps.flatMap(\.clips) where old[k.id] != k { glowing[k.id] = now }
+        let now = Date()
+        for c in p.comps { for id in before.comp(c.id).map(c.changed) ?? Set(c.clips.map(\.id)) { glowing[id] = now } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in MainActor.assumeIsolated { self?.glowing = self?.glowing.filter { $0.value > now } ?? [:] } }
     }
 
@@ -555,7 +557,7 @@ final class AppModel {
         } else { change(\.selection, [id]); change(\.lead, id) }
     }
     /// Of everything but clips.
-    private func letGo() { change(\.transition, nil); change(\.marker, nil); change(\.keys, []); change(\.effect, nil); change(\.mask, nil) }
+    private func letGo() { change(\.edge, nil); change(\.transition, nil); change(\.marker, nil); change(\.keys, []); change(\.effect, nil); change(\.mask, nil) }
 
     func select(_ ids: Set<ID>, lead l: ID? = nil) {
         leaving()

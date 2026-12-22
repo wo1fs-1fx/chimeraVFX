@@ -97,11 +97,16 @@ struct KeyMark: View {
     var body: some View {
         if r.mark != .fixed {
             ZStack {
-                Button { if Held.keys.contains(.option) { desk.toggleExpression(r.ref) } else { desk.model.toggleKey(r.ref) } } label: {
-                    Diamond(mark: r.mark).stroke(ink.ui, lineWidth: 1).background(Diamond(mark: r.mark).fill(ink.ui))
-                        .frame(width: 8, height: 8).frame(width: 15, height: 20).contentShape(Rectangle())
+                LightButton { if Held.keys.contains(.option) { desk.toggleExpression(r.ref) } else { desk.model.toggleKey(r.ref) } } label: {
+                    let ink = ink, mark = r.mark
+                    Canvas { c, size in
+                        let box = CGRect(x: size.width / 2 - 4, y: size.height / 2 - 4, width: 8, height: 8)
+                        if mark == .here || mark == .elsewhere { c.fill(KeyMark.diamond(box, half: mark == .elsewhere), with: .color(ink.ui)) }
+                        c.stroke(KeyMark.diamond(box), with: .color(ink.ui), lineWidth: 1)
+                    }
+                    .frame(width: 15, height: 20).contentShape(Rectangle())
                 }
-                .ownButton().onHover { hot = $0 }
+                .onHover { hot = $0 }
                 .help(r.mark == .here ? "Remove the keyframe here" : "Set a keyframe here. ⌥-click for an expression")
                 .accessibilityLabel("\(r.mark == .here ? "Remove Keyframe" : "Add Keyframe"): \(name)")
                 if over, r.before || r.after {
@@ -124,21 +129,12 @@ struct KeyMark: View {
             .ownButton().help(help).accessibilityLabel(help)
     }
 
-    /// Both the outline and what is filled of it.
-    struct Diamond: Shape {
-        let mark: Reading.Mark
-        func path(in r: CGRect) -> Path { Path { p in p.move(to: CGPoint(x: r.midX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.midY)); p.addLine(to: CGPoint(x: r.midX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.midY)); p.closeSubpath() } }
-        func fill(_ c: Color) -> some View { Part(mark: mark).fill(c) }
-        private struct Part: Shape {
-            let mark: Reading.Mark
-            func path(in r: CGRect) -> Path {
-                guard mark == .here || mark == .elsewhere else { return Path() }
-                return Path { p in
-                    p.move(to: CGPoint(x: r.midX, y: r.minY))
-                    if mark == .here { p.addLine(to: CGPoint(x: r.maxX, y: r.midY)) }
-                    p.addLine(to: CGPoint(x: r.midX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.midY)); p.closeSubpath()
-                }
-            }
+    /// The whole diamond or its left half.
+    static func diamond(_ r: CGRect, half: Bool = false) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: r.midX, y: r.minY))
+            if !half { p.addLine(to: CGPoint(x: r.maxX, y: r.midY)) }
+            p.addLine(to: CGPoint(x: r.midX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.midY)); p.closeSubpath()
         }
     }
 }
@@ -218,6 +214,11 @@ struct SettingControl: View {
                 SlideBar(r.value.number, in: s, origin: spec.def.number, integer: spec.integer, lit: r.changed) { set(.number(spec.round($0)), $1) }.padding(.horizontal, -1)
             }
             field(r.value.number, "") { set(.number($0), $1) }
+        }
+        .overlay(alignment: .leading) {
+            if spec.id == "reveal", r.ref.owner == .clip {
+                IconButton("metronome", "Let every word arrive on a beat of its own", size: 18, glyph: 9.5, tint: Theme.text3) { desk.model.wordsOnBeats(r.ref.clip) }.offset(x: -Columns.gap - 15)
+            }
         }
     }
 

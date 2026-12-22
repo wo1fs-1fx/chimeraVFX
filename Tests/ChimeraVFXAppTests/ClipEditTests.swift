@@ -71,12 +71,75 @@ struct ClipEditTests {
         let still = try #require(m.comp.clips.first { $0.name.hasSuffix("(still)") })
         #expect(m.comp.clips.count == 8 && abs(still.duration - 2) < m.comp.frame && still.lane == 0)
         check(m, pairs: 2)
-        // At its very start there is nothing to hold.
+        // At its very start its first picture is held before it.
         m.undo()
-        let counter = m.project?.counter
-        m.player.seek(m.comp.clip("b")!.start)
+        let start = m.comp.clip("b")!.start
+        m.player.seek(start)
         m.freeze()
-        #expect(m.comp.clips.count == 5 && m.done.isEmpty && m.project?.counter == counter)
+        let first = try #require(m.comp.clips.first { $0.name.hasSuffix("(still)") })
+        #expect(m.comp.clips.count == 6 && abs(first.start - start) < 1e-6 && abs(m.comp.clip("b")!.start - first.end) < 1e-6 && m.selection == [first.id])
+        check(m, pairs: 1)
+    }
+
+    /// What is selected somewhere else isn't meant by a cut at the playhead, and neither is a clip that only begins or ends there.
+    @Test func whichClipsAreMeant() throws {
+        let m = try film()
+        m.select("a")
+        m.player.seek(5)
+        m.split()
+        #expect(m.comp.clip("b")!.duration == 1 && m.comp.clip("a")!.duration == 4 && m.selection.isEmpty)
+        m.undo()
+        m.select("b")
+        m.player.seek(5)
+        m.split()
+        // The part after the cut is selected then.
+        #expect(!m.selection.isEmpty && m.clips.allSatisfy { $0.start == 5 })
+        m.undo()
+        m.player.seek(4)
+        for start in [true, false] { m.trimToPlayhead(atStart: start) }
+        #expect(m.done.isEmpty && m.comp.clip("b")!.duration == 4)
+        // While the pointer looks through the clips, that is where commands act.
+        m.timeline.skim = 6
+        m.split()
+        #expect(m.comp.clip("b")!.duration == 2 && m.player.time == 4)
+    }
+
+    @Test func framesByKeys() throws {
+        let m = try film(), f = m.comp.frame
+        // A clip between two others moves, and those give way.
+        m.select("b")
+        m.nudge(3)
+        #expect(abs(m.comp.clip("b")!.start - 4 - 3 * f) < 1e-6 && m.comp.clip("b")!.duration == 4 && abs(m.comp.clip("a")!.duration - 4 - 3 * f) < 1e-6)
+        m.undo()
+        // The edge that was clicked last moves alone.
+        m.select("b")
+        m.edge = ClipEdge("b", atStart: false)
+        m.nudge(-2)
+        #expect(m.comp.clip("b")!.start == 4 && abs(m.comp.clip("b")!.duration - 4 + 2 * f) < 1e-6 && abs(m.comp.clip("c")!.start - 8 + 2 * f) < 1e-6)
+        m.undo()
+        m.edge = ClipEdge("c", atStart: true, rolls: true)
+        m.nudge(1)
+        #expect(abs(m.comp.clip("b")!.duration - 4 - f) < 1e-6 && abs(m.comp.clip("c")!.start - 8 - f) < 1e-6)
+        m.select("a")
+        #expect(m.edge == nil)
+    }
+
+    @Test func gapsAndRanges() throws {
+        let m = try film(), whole = m.comp.duration
+        m.player.seek(5)
+        m.addGap()
+        let g = try #require(m.comp.clips.first(where: Timeline.isGap))
+        #expect(g.start == 5 && m.selection == [g.id] && m.comp.duration == whole + 1)
+        m.undo()
+        m.select("b")
+        m.deleteLeavingGap()
+        #expect(m.comp.clips.contains { Timeline.isGap($0) && $0.start == 4 && $0.duration == 4 } && m.comp.clip("c")!.start == 8)
+        m.undo()
+        m.setRange(start: .some(3), end: .some(6))
+        m.deleteRange()
+        #expect(m.comp.clip("a")!.duration == 3 && abs(m.comp.duration - whole + 3) < 1e-6 && m.comp.rangeIn == nil && m.player.time == 3)
+        m.undo()
+        #expect(m.comp.duration == whole && m.comp.rangeIn == 3)
     }
 
     /// Its time as a curve plays the same pictures at first, backwards too; without the curve it goes on inside its file.
@@ -143,6 +206,24 @@ struct ClipEditTests {
         check(m, pairs: 1)
     }
 
+    /// A second time there is nothing to take off, and with another file for the picture its sound is that file's sound, in step with it, also
+    /// when it was heard earlier than the picture.
+    @Test func anotherFile() throws {
+        for lead in [0, -1.0] {
+            let m = try film { p in
+                p.mainComp.clips[3] = .plain("s", 4 + lead, 8, .audio, lane: -1) { $0.media = "m1"; $0.sourceIn = 20 + lead; $0.link = "l1" }
+                p.media.append(MediaItem(id: "m2", name: "Other", kind: .video, path: "/nowhere/other.mov", duration: 30, width: 1280, height: 720, fps: 30, hasAudio: true))
+            }
+            m.select(["b"], lead: "b")
+            m.detachAudio()
+            #expect(m.done.isEmpty && m.comp.clips.filter { $0.kind == .audio }.count == 1)
+            m.replace(with: "m2")
+            let s = try #require(m.comp.clip("s"))
+            #expect(s.kind == .audio && s.media == "m2" && m.comp.clip("b")!.media == "m2" && s.start == 4 && s.sourceIn == 0, "\(s.start), from \(s.sourceIn)")
+            check(m, pairs: 1, "\(lead)")
+        }
+    }
+
     @Test func otherFrameRates() throws {
         let m = try film(fps: 29.97)
         for fps in [25, 23.976, 60] {
@@ -159,7 +240,7 @@ struct ClipEditTests {
         #expect(starts(m) == ["b": 0, "s": 0, "c": 4, "t": 5])
         check(m, pairs: 1)
         m.edit("Remove") { Timeline.remove(["b", "s"], comp: "main", in: &$0) }
-        m.closeGaps(0)
+        m.closeGaps([0])
         #expect(starts(m)["c"] == 0 && !m.hasGaps(0))
     }
 
@@ -174,6 +255,19 @@ struct ClipEditTests {
         m.nest()
         let inner = try #require(m.project?.comps.last)
         #expect(m.comp.clip("t")!.parent == nil && m.comp.clip("c")!.matte != nil && inner.clip("b")!.matte == nil && inner.clips.count == 2)
+    }
+
+    /// A transition goes to the edge that was clicked and to no other. The keys for frames then move the cut under it.
+    @Test func transitionsAtTheClickedEdge() throws {
+        let m = try film(), f = m.comp.frame
+        func places(_ id: ID, _ start: Bool) -> [TransitionRef] { m.select(id); m.edge = ClipEdge(id, atStart: start); return m.transitionPlaces }
+        #expect(places("a", true) == [TransitionRef("a", atStart: true)] && places("b", true) == [TransitionRef("b", atStart: true)])
+        #expect(places("b", false) == [TransitionRef("c", atStart: true)] && places("c", false) == [TransitionRef("c", atStart: false)])
+        m.addTransition("crossfade", at: places("a", false))
+        m.nudge(-3)
+        #expect(abs(m.comp.clip("a")!.end - (4 - 3 * f)) < 1e-6 && abs(m.comp.clip("b")!.start - (4 - 3 * f)) < 1e-6 && m.comp.clip("b")!.end == 8 && m.comp.clip("c")!.start == 8)
+        #expect(m.transition == TransitionRef("b", atStart: true) && m.comp.clip("b")!.transitionIn != nil)
+        check(m, pairs: 1)
     }
 
     /// A file put in at the playhead cuts what is there, with its sound.

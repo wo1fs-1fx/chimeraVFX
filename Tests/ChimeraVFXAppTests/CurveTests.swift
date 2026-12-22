@@ -118,6 +118,25 @@ import VFXCore
         #expect(d.prop.keys.map(\.t) == [0, 2, 3, 5])
     }
 
+    /// Keyframes stick to what they stick to in the lanes, also to the cuts of other clips. Going down they keep their time, and with Command
+    /// they go where the hand goes.
+    @Test func sticksLikeTheLanes() throws {
+        let d = try Desk(CurveTests.hill)
+        defer { d.close() }
+        d.m.editComp("Add") { $0.clips.append(.plain("o", 4, 6, lane: -1)) }
+        d.graph.refresh()
+        try d.drag(d.spot(1), by: 95, 0)
+        #expect(d.prop.keys.map(\.t) == [0, 3, 5])
+        d.m.undo()
+        d.graph.refresh()
+        try d.drag(d.spot(1), by: 95, 0, .command)
+        #expect(d.prop.keys[1].t != 3 && abs(d.prop.keys[1].t - 2.95) < 0.02)
+        d.m.undo()
+        d.graph.refresh()
+        try d.drag(d.spot(1), by: 6, 60)
+        #expect(d.prop.keys[1].t == 2 && d.prop.keys[1].v.number < 90)
+    }
+
     @Test func handles() throws {
         let d = try Desk(CurveTests.hill, eases: ["easyEase", "easyEase"])
         defer { d.close() }
@@ -175,6 +194,37 @@ import VFXCore
         #expect(d.prop.keys.map(\.t) == [0, 1, 2.5] && d.prop.keys.map(\.v) == [0, 100, 20])
         d.m.undo()
         #expect(d.prop.keys.map(\.t) == [0, 2, 5] && d.m.keys.count == 3)
+    }
+
+    /// Everything is dragged by one keyframe. That one goes until its own limit, other properties come along as far as they can, and all keep their shapes.
+    @Test func limits() throws {
+        let d = try Desk(CurveTests.hill, for: "rotation")
+        defer { d.close() }
+        d.m.editClip("c", "Fade") { $0.props["opacity"] = Prop(.number(0), keys: [Keyframe(0, 100), Keyframe(3, 40)]) }
+        d.graph.refresh()
+        d.graph.chooseAll()
+        func values(_ id: String) -> [Double] { d.m.clip?.props[id]?.keys.map(\.v.number) ?? [] }
+        func are(_ id: String, _ list: [Double]) -> Bool { values(id).count == list.count && zip(values(id), list).allSatisfy { abs($0 - $1) < 1e-6 } }
+        func pull(_ id: String, _ i: Int, up y: Double) throws {
+            d.graph.refresh()
+            let l = try #require(d.graph.lines.last { $0.ref.id == id })
+            try d.drag(d.graph.spots(l, i)[0].at, by: 0, -y)
+        }
+        try pull("rotation", 1, up: 40)
+        let by = values("rotation")[1] - 100
+        #expect(by > 5 && are("rotation", [by, 100 + by, 20 + by]) && are("opacity", [100, 40]))
+        d.m.undo()
+        try pull("rotation", 1, up: -30)
+        let down = values("opacity")[0] - 100
+        #expect(values("rotation")[1] < 95 && down < -5 && are("opacity", [100 + down, 40 + down]))
+        d.m.undo()
+        // Held by the one that can't go any further, nothing moves, and there is nothing to undo.
+        let steps = d.m.done.count
+        try pull("opacity", 0, up: 40)
+        #expect(d.m.done.count == steps && are("rotation", [0, 100, 20]) && are("opacity", [100, 40]))
+        // The arrow keys do the same.
+        #expect(d.graph.nudge(1, big: true) && are("rotation", [10, 110, 30]) && are("opacity", [100, 40]))
+        #expect(d.graph.nudge(-1, big: true) && are("rotation", [0, 100, 20]) && are("opacity", [90, 30]))
     }
 
     /// An agent at work while something is dragged: what it does elsewhere slips in, and what it does to the same curve ends the drag. Both stay.

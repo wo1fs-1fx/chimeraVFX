@@ -1,5 +1,6 @@
 import Foundation
 import VFXCore
+import VFXEffects
 import VFXRender
 
 extension ClipKind {
@@ -119,10 +120,15 @@ enum Show {
         }
         if !fx.isEmpty { out.append("[effects: \(fx.joined(separator: full ? "; " : ", "))]") }
         if !c.masks.isEmpty { out.append("[masks: \(c.masks.map { "\($0.id) \($0.shape.rawValue)" }.joined(separator: ", "))]") }
+        // What a title does on its own can be a lot.
+        var moving = c.specs.filter { !full && c.props[$0.id].map { $0.expression == nil && !$0.keys.isEmpty } ?? false }.map { "\($0.id) animated" }
+        if moving.count > 3 { moving = c.kind == .text ? (TitleUse.find(c.id, in: comp)?.preset.name).map { ["moves by its design “\($0)”"] } ?? moving : moving }
+        if moving.count > 3 { moving = moving.prefix(2) + ["\(moving.count - 2) more animated"] }
         for s in c.specs where s.id != "text" && s.id != "path" {
             guard let p = c.props[s.id] else { continue }
-            if full { flags.append("\(s.id) \(prop(p, s))") } else if p.expression != nil { flags.append("\(s.id) by expression") } else if !p.keys.isEmpty { flags.append("\(s.id) animated") } else if ["opacity", "scale", "position", "volume", "rotation"].contains(s.id) { flags.append("\(s.id) \(s.describe(p.value))") }
+            if full { flags.append("\(s.id) \(prop(p, s))") } else if p.expression != nil { flags.append("\(s.id) by expression") } else if !p.keys.isEmpty { continue } else if ["opacity", "scale", "position", "volume", "rotation"].contains(s.id) { flags.append("\(s.id) \(s.describe(p.value))") }
         }
+        flags += moving
         if c.speed != 1 { flags.append("speed \(c.speed.short)×") }
         if c.reversed { flags.append("reversed") }
         if c.blend != .normal { flags.append("blend \(c.blend.rawValue)") }

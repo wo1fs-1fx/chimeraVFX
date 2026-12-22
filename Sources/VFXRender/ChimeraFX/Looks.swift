@@ -8,23 +8,26 @@ public struct Look: Sendable, Identifiable, Hashable {
     public var name: String
     public var category: String
     public var origin: Origin
+    /// What it is like, in the words of who made it (its notes). Often empty for the user's own.
+    public var about: String
     /// The look itself (format chimerafx.look, version 2).
     public var json: String
 
-    public init(id: String, name: String, category: String, origin: Origin, json: String) { self.id = id; self.name = name; self.category = category; self.origin = origin; self.json = json }
+    public init(id: String, name: String, category: String, origin: Origin, about: String = "", json: String) { self.id = id; self.name = name; self.category = category; self.origin = origin; self.about = about; self.json = json }
 }
 
-/// The looks there are to choose from: the built-in ones and the user's own. Those come from the Looks folder (saved by the app, or
-/// files dropped in), from My Looks in ChimeraFX Studio, and from ChimeraFX in other programs, which is only read.
+/// The looks there are to choose from: the built-in ones and the user's own. Those come from My Looks, the list that ChimeraFX Studio
+/// shows and changes too, from files put into the Looks folder, and from ChimeraFX in other programs, which is only read.
 public final class LookStore: @unchecked Sendable {
     public static let shared = LookStore()
 
-    /// Where the app saves looks. Files put there appear too: looks (.json, .cfxlook), packs of looks (.cfxlooks) and LUTs (.cube).
+    /// Files put there appear too: looks (.json, .cfxlook), packs of looks (.cfxlooks) and LUTs (.cube).
     public let folder: URL
     /// A folder for each program that has ChimeraFX in it.
     private let hosts: URL
     /// Deleted files go to the Trash. Not in tests, which have a home of their own.
-    var trash = ProcessInfo.processInfo.environment["CHIMERAVFX_HOME"] == nil
+    var discard: (URL) throws -> Void = ProcessInfo.processInfo.environment["CHIMERAVFX_HOME"] == nil
+        ? { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) } : { try FileManager.default.removeItem(at: $0) }
     /// How long, in seconds, the folders are not looked at again. Tests don't wait.
     var rest = 1.0
 
@@ -34,7 +37,7 @@ public final class LookStore: @unchecked Sendable {
         case file(URL)
         /// One look of several in a file.
         case pack(URL)
-        /// An entry in the list ChimeraFX Studio keeps for us.
+        /// An entry in My Looks.
         case studio(URL, String)
         case program(String)
     }
@@ -96,35 +99,79 @@ public final class LookStore: @unchecked Sendable {
 
     // MARK: Keeping
 
-    /// Saves a look under a name, in the Looks folder. One saved with the same name before is replaced.
+    /// Saves a look in My Looks under a name. The user's own look of that name is replaced.
     @discardableResult
     public func save(_ json: String, name: String) throws -> Look {
         let look = try ChimeraFX.check(json, name: name.trimmingCharacters(in: .whitespacesAndNewlines))
-        let fm = FileManager.default
-        let plain = Slug.make(look.name, maxLength: 60), stem = plain == "project" ? "look" : plain
-        var file = folder.appendingPathComponent(stem + ".json"), n = 1
-        // “Sunset!” and “Sunset” would be the same file.
-        while fm.fileExists(atPath: file.path), (try? JSON.parse(String(contentsOf: file, encoding: .utf8)))?["name"]?.text != look.name {
-            n += 1
-            file = folder.appendingPathComponent("\(stem)-\(n).json")
-        }
+        return try keep(look, instead: own(look.name))
+    }
+
+    /// Gives one of the user's looks another name.
+    @discardableResult
+    public func rename(_ id: String, to name: String) throws -> Look {
+        guard let e = current().first(where: { $0.look.id == id }), canDelete(id) else { throw CommandError("There is no look of yours with the id “\(id)”.") }
+        let look = try ChimeraFX.check(e.look.json, name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        if let other = own(look.name), other.look.id != id { throw CommandError("You already have a look called “\(other.look.name)”.") }
+        let new = try keep(look, instead: e)
+        if new.id != id { try delete(id) }
+        return new
+    }
+
+    /// The user's own look of a name, among those that can be changed.
+    private func own(_ name: String) -> Entry? { current().first { $0.look.name.caseInsensitiveCompare(name) == .orderedSame && canDelete($0.look.id) } }
+
+    /// Writes a look to My Looks, or to where the one is that it replaces.
+    private func keep(_ look: ChimeraFX.Checked, instead old: Entry?) throws -> Look {
+        var id: String?
         do {
-            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-            try Data(look.json.utf8).write(to: file, options: .atomic)
-        } catch { throw CommandError("The look could not be saved in \(folder.path): \(error.localizedDescription)") }
+            // (A LUT is not a file a look can be written to.)
+            if case .file(let u)? = old?.source, u.pathExtension.lowercased() != "cube" {
+                try Data(look.json.utf8).write(to: u, options: .atomic)
+                id = old?.look.id
+            } else {
+                var item = try JSON.parse(look.json).object ?? [:]
+                let now = JSON.number((Date().timeIntervalSince1970 * 1000).rounded())
+                var key = "u_" + UUID().uuidString.lowercased().prefix(12)
+                if case .studio(_, let k)? = old?.source { key = k }
+                (item["userLookId"], item["savedAt"], item["createdAt"]) = (.string(key), now, now)
+                try change(studio) { list in
+                    if let i = list.firstIndex(where: { $0["userLookId"]?.text == key }) {
+                        item["createdAt"] = list[i]["createdAt"] ?? now
+                        list[i] = .object(item)
+                    } else { list.insert(.object(item), at: 0) }
+                }
+                id = LookStore.id("my", key)
+            }
+        } catch let e as CommandError { throw e } catch { throw CommandError("“\(look.name)” could not be saved: \(error.localizedDescription)") }
         forget()
-        // The folder may be reached through a link; the list has its real place.
-        let place = file.resolvingSymlinksInPath().path
-        guard let kept = current().first(where: { if case .file(let u) = $0.source { return u.resolvingSymlinksInPath().path == place }; return false }) else { throw CommandError("The look was saved but can't be read back from \(file.path).") }
+        guard let kept = current().first(where: { $0.look.id == id }) else { throw CommandError("“\(look.name)” was saved but can't be read back.") }
         return kept.look
     }
 
-    /// Copies the looks in a file (.json, .cfxlook, .cfxlooks) or a LUT (.cube) into the Looks folder.
+    /// The list of My Looks.
+    private var studio: URL { hosts.appendingPathComponent("\(StudioSession.program)/\(StudioSession.mine).json") }
+
+    /// What can't be read is not written over.
+    private func change(_ u: URL, _ how: (inout [JSON]) -> Void) throws {
+        var list: [JSON] = []
+        if FileManager.default.fileExists(atPath: u.path) {
+            guard let l = try? JSON.parse(String(contentsOf: u, encoding: .utf8)).array else { throw CommandError("My Looks can't be read from \(u.path).") }
+            list = l
+        }
+        how(&list)
+        try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(JSON.array(list).string().utf8).write(to: u, options: .atomic)
+    }
+
+    /// Copies the looks in a file (.json, .cfxlook, .cfxlooks) or a LUT (.cube) into My Looks. One's own looks of the same name stay as they are.
     @discardableResult
     public func add(_ file: URL) throws -> [Look] {
         let c = LookStore.read(File(url: file, stamp: "", program: nil))
         if let p = c.problem { throw CommandError(p) }
-        return try c.looks.map { try save($0.look.json, name: $0.look.name) }
+        return try c.looks.map(\.look).map { l in
+            func taken(_ name: String) -> Bool { own(name).map { e in (try? ChimeraFX.check(l.json, name: e.look.name).json) != e.look.json } ?? false }
+            return try save(l.json, name: taken(l.name) ? (2...).lazy.map { "\(l.name) \($0)" }.first { !taken($0) } ?? l.name : l.name)
+        }
     }
 
     /// The file a look is in, when it lies in the Looks folder.
@@ -146,16 +193,18 @@ public final class LookStore: @unchecked Sendable {
     /// Deletes one of the user's looks. Built-in ones, and those that belong to other programs, stay.
     public func delete(_ id: String) throws {
         guard let e = current().first(where: { $0.look.id == id }) else { throw CommandError("There is no look with the id “\(id)”.") }
-        let fm = FileManager.default
         do {
             switch e.source {
             case .app: throw CommandError("“\(e.look.name)” comes with chimeraVFX and can't be deleted.")
             case .program(let p): throw CommandError("“\(e.look.name)” was made with ChimeraFX in \(p). Delete it there.")
             case .pack(let u): throw CommandError("“\(e.look.name)” is one of several looks in \(u.path). Remove that file to delete them all.")
-            case .file(let u): if trash { try fm.trashItem(at: u, resultingItemURL: nil) } else { try fm.removeItem(at: u) }
+            case .file(let u): try discard(u)
             case .studio(let u, let key):
-                let kept = try (JSON.parse(String(contentsOf: u, encoding: .utf8)).array ?? []).filter { $0["userLookId"]?.text != key }
-                try Data(JSON.array(kept).string().utf8).write(to: u, options: .atomic)
+                // It has no file of its own. The Trash gets one, which can be dropped back into the library.
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(e.look.name.replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression) + ".cfxlook")
+                try Data(e.look.json.utf8).write(to: file, options: .atomic)
+                try discard(file)
+                try change(u) { $0.removeAll { $0["userLookId"]?.text == key } }
             }
         } catch let error as CommandError { throw error } catch { throw CommandError("“\(e.look.name)” could not be deleted: \(error.localizedDescription)") }
         forget()
@@ -170,16 +219,17 @@ public final class LookStore: @unchecked Sendable {
         guard let text = try? String(contentsOf: u, encoding: .utf8), let list = try? JSON.parse(text)["looks"]?.array else { return [] }
         return list.map { l in
             let name = l["name"]?.text ?? "Look"
-            return Look(id: Slug.make(name), name: name, category: l["category"]?.text ?? "", origin: .builtIn, json: l.string())
+            return Look(id: Slug.make(name), name: name, category: l["category"]?.text ?? "", origin: .builtIn, about: l["notes"]?.text ?? "", json: l.string())
         }
     }()
 
-    private func forget() {
+    /// My Looks changed. `session`: the Studio that did it and knows already.
+    func forget(_ session: StudioSession? = nil) {
         lock.lock(); stamp = nil; lock.unlock()
         Outside.changed()
-        NotificationCenter.default.post(name: LookStore.changed, object: nil)
+        NotificationCenter.default.post(name: LookStore.changed, object: session)
     }
-    /// Posted, on any thread, when a look was saved or deleted here.
+    /// Posted, on any thread, when a look was saved or deleted, here or in the Studio (then it is the object).
     public static let changed = Notification.Name("vfx.looks.changed")
 
     /// What there is now. Files are read again only when they changed.
@@ -194,7 +244,7 @@ public final class LookStore: @unchecked Sendable {
         stamp = stamps
 
         var list = LookStore.builtIn.map { Entry(look: $0, source: .app) }
-        let shelves = Set(list.map(\.look.category))
+        let shelves = Set(list.map(\.look.category)), notes = Set(list.map(\.look.about))
         var used = Set(list.map(\.look.id)), read: [String: Contents] = [:]
         for f in files {
             let c = contents[f.url.path].flatMap { $0.stamp == f.stamp ? $0 : nil } ?? LookStore.read(f)
@@ -207,8 +257,9 @@ public final class LookStore: @unchecked Sendable {
                     l.category = "ChimeraFX · \(p)"
                 } else {
                     source = f.program != nil ? .studio(f.url, key ?? "") : (c.single ? .file(f.url) : .pack(f.url))
-                    // A changed built-in look still says Warm or Night; it is the user's own now.
+                    // A changed built-in look still says Warm or Night, and what it was like; it is the user's own now.
                     if l.category.isEmpty || shelves.contains(l.category) { l.category = LookStore.own }
+                    if notes.contains(l.about) { l.about = "" }
                 }
                 var n = 1
                 while !used.insert(l.id).inserted { n += 1; l.id = "\(look.id)-\(n)" }
@@ -241,12 +292,14 @@ public final class LookStore: @unchecked Sendable {
             let d = hosts.appendingPathComponent(p, isDirectory: true)
             let names = ((try? fm.contentsOfDirectory(atPath: d.path)) ?? []).sorted().filter { n in
                 let k = n.lowercased()
-                if n == "gfxr.userLooks.json" { return true }
+                if n == StudioSession.mine + ".json" { return true }
                 return p != StudioSession.program && (k.hasSuffix(".cfxlook") || k.hasSuffix(".cfxlooks") || k == "gfxr.session.json" || k.hasSuffix("lastlook.json"))
             }
             return names.compactMap { n in LookStore.stamp(d.appendingPathComponent(n)).map { File(url: d.appendingPathComponent(n), stamp: $0.text, program: p) } }
         }
     }
+
+    private static func id(_ owner: String, _ key: String) -> String { Slug.make("\(owner) \(key)", maxLength: 80) }
 
     /// The looks in a file: one, a list, a pack, a session of the Studio, or a LUT.
     private static func read(_ f: File) -> Contents {
@@ -265,7 +318,7 @@ public final class LookStore: @unchecked Sendable {
                 var name = look.name
                 if name == "Untitled Look" || name.isEmpty { name = f.program.map { "Last Look in \($0)" } ?? title }
                 let id = key ?? (c.single ? title : "\(title) \(name)"), owner = f.program.map { $0 == StudioSession.program ? "my" : $0 } ?? "my"
-                c.looks.append((Look(id: Slug.make("\(owner) \(id)", maxLength: 80), name: name, category: look.category, origin: .mine, json: look.json), key))
+                c.looks.append((Look(id: LookStore.id(owner, id), name: name, category: look.category, origin: .mine, about: item["notes"]?.text ?? "", json: look.json), key))
             }
         } catch { c.problem = "\(f.url.path): \(error)" }
         return c

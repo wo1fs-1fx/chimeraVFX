@@ -12,11 +12,12 @@ extension Op {
         Op("import_media", .media, .changes, "Brings videos, pictures, sound files or whole folders into a project, and says what is in them", [
             .need("files", .files, "Full paths of files or folders", aliases: ["file", "path", "paths", "media", "folder", "folders", "source", "sources"]),
             Arg("describe", .flag, "true (default): also looks at the pictures and says what they show"),
+            Arg("convert", .flag, "true: also makes copies of files macOS can't open (WebM, MKV…) that work. It can take minutes", aliases: ["transcode"]),
         ], aliases: ["import", "add_media", "import_files", "import_file", "load_media"], order: ["files"], example: ["files": ["/Users/me/Movies/Rome", "/Users/me/Music/song.mp3"]], run: Media.importFiles),
         Op("list_media", .media, .reads, "The media of a project with sizes, lengths and what they show", [
             Arg("query", .text, "Only those with this in their name or in what they show, or a kind: video, image, audio", aliases: ["search", "filter", "kind", "type"]),
         ], aliases: ["get_media", "media", "media_pool"], order: ["query"], run: Media.list),
-        Op("look_at_media", .media, .reads, "A picture of a media file: frames from all of a video side by side, or one moment. Look before you cut", [
+        Op("look_at_media", .media, .reads, "A picture of a media file: frames from all of a video side by side, or one moment; of several files (\"all\") a row each. Look before you cut", [
             .media,
             Arg("time", .time, "One moment of a video, in its own seconds", aliases: ["at", "second"]),
             Arg("count", .integer, "How many frames of a video side by side; 12 without it", aliases: ["frames", "n"]),
@@ -46,18 +47,37 @@ enum Media {
 
     /// Looks at files in parallel. What can't be read is told instead of stopping the rest.
     static func probe(_ paths: [String], _ call: Call) throws -> [MediaItem] {
-        var out: [MediaItem] = [], bad: [String] = []
+        var out: [MediaItem] = [], bad: [String] = [], odd = false
         let tools = call.engine.tools
-        for r in Tools.parallel(paths, { p in Result { try tools.probe(p) } }) {
+        for (p, r) in zip(paths, Tools.parallel(paths) { p in Result { try tools.probe(p) } }) {
             switch r {
             case .success(let m): out.append(m)
-            case .failure(let e): bad.append("\(e)")
+            case .failure(let e):
+                bad.append("\(e)")
+                odd = odd || MediaProbe.converter != nil && MediaProbe.needsConversion(URL(fileURLWithPath: p))
             }
         }
-        if out.isEmpty, let e = bad.first { throw CommandError(bad.count == 1 ? e : "None of the \(bad.count) files could be brought in. \(e)") }
+        let hint = odd ? "import_media with \"convert\": true makes a copy that works." : nil
+        if out.isEmpty, let e = bad.first { throw CommandError((bad.count == 1 ? e : "None of the \(bad.count) files could be brought in. \(e)") + (hint.map { " Or: \($0)" } ?? "")) }
         bad.prefix(8).forEach(call.warn)
-        if bad.count > 8 { call.warn("\(bad.count - 8) more files could not be read.") }
+        if bad.count > 8 { call.warn("\(bad.count - 8) more files could not be read either.") }
+        if let hint { call.warn(hint) }
+        for m in out { if let f = MediaProbe.flaw(m, project: "") { call.warn(f) } }
         return out
+    }
+
+    /// Copies that work, in the project's folder, in place of files macOS can't open.
+    private static func converted(_ paths: [String], _ call: Call, project: ID) throws -> [String] {
+        let odd = paths.filter { MediaProbe.needsConversion(URL(fileURLWithPath: $0)) }, folder = Places.assets(project)
+        guard !odd.isEmpty else { return paths }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return try paths.map { p in
+            guard let i = odd.firstIndex(of: p) else { return p }
+            let u = URL(fileURLWithPath: p)
+            let new = try MediaProbe.convert(u, to: folder) { call.progress((Double(i) + $0) / Double(odd.count), "Converting \(u.lastPathComponent)"); return true }
+            call.warn("“\(u.lastPathComponent)” was converted: the project uses a copy in its own folder.")
+            return new.path
+        }
     }
 
     /// Fills in what pictures show, as long as there is time.
@@ -86,7 +106,7 @@ enum Media {
             if known.count > 1 { throw CommandError("“\(w)” fits \(known.count) media items: \(known.prefix(12).map(\.label).joined(separator: ", ")). Use the id of the one you mean.") }
             guard w.contains("/") || w.hasPrefix("~") else {
                 let old = f.project.comps.flatMap(\.clips).first { $0.id == w }
-                throw CommandError(old == nil ? f.noMedia(w) : "“\(w)” is a clip, not media. To put it on the timeline again use duplicate.")
+                throw CommandError(old.map { "\($0.label) is on the timeline already, at \(Show.span($0)). Change it with set or animate; duplicate makes a second one." } ?? f.noMedia(w))
             }
             return try probe(try Tools.files([w]).files, call)
         }
@@ -97,16 +117,34 @@ enum Media {
         guard !paths.isEmpty else { throw CommandError("“files” is a list of full paths, like [\"/Users/me/Movies/beach.mov\"].") }
         // A path can have a comma in it.
         let whole = call["files"]?.text.map { FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath) ? [$0] : paths } ?? paths
-        let found = try Tools.files(whole)
+        // Models name what is there already by its file, wherever they think that is.
+        let stock = try call.project().media
+        func here(_ w: String) -> MediaItem? {
+            guard !FileManager.default.fileExists(atPath: (w as NSString).expandingTildeInPath), !w.contains("*"), case let k = Easing.key((w as NSString).lastPathComponent), !k.isEmpty else { return nil }
+            return stock.first { Easing.key(($0.path as NSString).lastPathComponent) == k || Easing.key($0.name) == k || $0.id == w }
+                ?? stock.first { Easing.key((($0.path as NSString).lastPathComponent as NSString).deletingPathExtension) == Easing.key(((w as NSString).lastPathComponent as NSString).deletingPathExtension) }
+        }
+        let there = whole.compactMap(here), others = whole.filter { here($0) == nil }
+        if others.isEmpty {
+            let next = there.contains { $0.kind == .audio } && there.contains { $0.kind != .audio } ? "cut_to_beat makes a montage of them" : "Use \(there.count == 1 ? "it" : "them"): \(Show.call("add_clip", ["project": .string(id), "media": .string(there.map(\.id).joined(separator: ", "))]))"
+            return CommandResult("Nothing to import: \(there.map(\.label).joined(separator: ", ")) \(there.count == 1 ? "is" : "are") in the project already. \(next).", data: ["media": .list(there.map(\.id))])
+        }
+        if !there.isEmpty { call.warn("\(there.map(\.label).joined(separator: ", ")) \(there.count == 1 ? "is" : "are") in the project already.") }
+        let found: (files: [String], skipped: Int, missing: [String])
+        do { found = try Tools.files(others) } catch let e as CommandError where !stock.isEmpty {
+            throw CommandError("\(e)\nIn the project already: \(stock.prefix(20).map(\.label).joined(separator: ", "))\(stock.count > 20 ? "…" : ""). They need no import.")
+        }
         found.missing.prefix(8).forEach(call.warn)
         if found.skipped > 0 { call.warn("\(Read.count(found.skipped, "other file")) in the folder can't be used in a video and stayed out.") }
         if found.files.count > 500 { throw CommandError("That is \(found.files.count) files. Import at most 500 at a time.") }
         let old = Dictionary(try call.project().media.map { ($0.path, $0.bytes) }, uniquingKeysWith: { a, _ in a })
-        var items = try probe(found.files, call)
+        var items = try probe(try call.flag("convert") ?? false ? converted(found.files, call, project: id) : found.files, call)
+        // What lies in the project's own folder goes wherever the project goes.
+        for i in items.indices { items[i].path = Places.path(URL(fileURLWithPath: items[i].path), project: id) }
+        let order = Dictionary(items.enumerated().map { ($1.path, $0) }, uniquingKeysWith: { a, _ in a })
         func isKnown(_ m: MediaItem) -> Bool { old[m.path] == .some(m.bytes) }
         let changed = items.filter { old[$0.path] != nil && !isKnown($0) }.count
         if try call.flag("describe") ?? true { items = describe(items.filter { !isKnown($0) }, call, project: id) + items.filter(isKnown) }
-        let order = Dictionary(found.files.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         items.sort { (order[$0.path] ?? 0) < (order[$1.path] ?? 0) }
         let (all, new): ([MediaItem], Int) = try call.edit { p in
             let n = p.media.count
@@ -156,8 +194,45 @@ enum Media {
         return "What it shows:\n\(shots)\(f.shots.count > most ? "\n  … and \(f.shots.count - most) more shots" : "")\(best.isEmpty ? "" : "\nBest moments: \(best).")"
     }
 
+    /// Several files under each other, with a few frames of each.
+    private static func rows(_ all: [MediaItem], _ p: Project, _ call: Call) throws -> CommandResult {
+        let list = all.filter { $0.kind != .audio && Places.file($0, project: p.id) != nil }, most = 10, tools = call.engine.tools
+        guard !list.isEmpty else { throw CommandError("There is no picture in any of these: \(Read.list(all.prefix(12).map(\.label))).") }
+        var rows: [CGImage] = [], said: [String] = []
+        for (i, m) in list.prefix(most).enumerated() {
+            call.progress(Double(i) / Double(min(most, list.count)), "Looking at \(m.name)")
+            let n = m.kind == .image ? 1 : 4, times = (0..<n).map { (Double($0) + 0.5) / Double(n) * m.duration }
+            guard let row = try? Exporter.contactSheet(Tools.stage(m, project: p.id), times: times, columns: 4, width: 960, engine: tools.engine) else { call.warn("\(m.label) can't be shown."); continue }
+            rows.append(row)
+            // What it shows is only said when the project doesn't know it yet.
+            let middle = m.labels?.isEmpty == false ? nil : try? tools.picture(of: m, project: p.id, at: m.duration / 2)
+            said.append("\(rows.count). \(Summary.line(m, uses: 1, gone: false))\(middle.map { ", in the middle \(words(Analysis.see($0)))" } ?? "")")
+        }
+        guard let picture = stack(rows) else { throw CommandError("None of these can be shown.") }
+        if list.count > most { call.warn("Only the first \(most) of \(list.count). For the others name them.") }
+        return CommandResult("A row for each file, with 4 frames of a video from its start to its end:\n\(said.joined(separator: "\n"))\nMore of one: look_at_media with only that one.", data: ["media": .list(list.prefix(most).map(\.id))], picture: try Tools.encode(picture))
+    }
+
+    /// Pictures under each other.
+    private static func stack(_ rows: [CGImage]) -> CGImage? {
+        guard let w = rows.map(\.width).max(), let space = rows.first?.colorSpace,
+              let g = CGContext(data: nil, width: w, height: rows.reduce(0) { $0 + $1.height }, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        var y = g.height
+        for r in rows { y -= r.height; g.draw(r, in: CGRect(x: 0, y: y, width: r.width, height: r.height)) }
+        return g.makeImage()
+    }
+
+    /// The media a command names, when there are several.
+    private static func several(_ call: Call, _ p: Project) throws -> [MediaItem]? {
+        guard let j = call["media"] else { return nil }
+        let all = try sources(j, call, try call.finder(p))
+        return all.count > 1 ? all : nil
+    }
+
     static func look(_ call: Call) throws -> CommandResult {
-        let p = try call.project(), m = try one(call, p), tools = call.engine.tools
+        let p = try call.project()
+        if let all = try several(call, p) { return try rows(all, p, call) }
+        let m = try one(call, p), tools = call.engine.tools
         if m.kind == .audio {
             let e = try Energy(m, project: p.id)
             return CommandResult("\(Summary.line(m, uses: 1, gone: false)). It is sound, so there is no picture. How loud it is: \(e.text).", data: ["media": .string(m.id), "sections": e.json])
@@ -193,7 +268,22 @@ enum Media {
     ]
 
     static func analyze(_ call: Call) throws -> CommandResult {
-        let p = try call.project(), m = try one(call, p), wantMarkers = try call.flag("markers") ?? false
+        let p = try call.project()
+        if let all = try several(call, p) {
+            // Beats are those of the music, even when the videos were named with it.
+            let beats = try call.names("find").contains { w in findings[0].words.contains { Easing.key(w).hasPrefix($0) } }, songs = all.filter { $0.kind == .audio }, list = (beats && !songs.isEmpty ? songs : all.filter { $0.kind != .image }).prefix(12)
+            guard !list.isEmpty else { throw CommandError("These are pictures: there is nothing to find in time. Use look_at_media to see them.") }
+            var said: [String] = [], data: [JSON] = []
+            for m in list {
+                do {
+                    let one = try call.but("media", .string(m.id)), r = try analyze(one)
+                    one.warnings.forEach(call.warn)
+                    said.append(r.message); data.append(r.data)
+                } catch let e as CommandError where list.count > 1 { said.append("\(m.label): \(e.message)") }
+            }
+            return CommandResult(said.joined(separator: "\n"), data: ["media": .array(data)])
+        }
+        let m = try one(call, p), wantMarkers = try call.flag("markers") ?? false
         let asked = Set(try call.names("find").map { w -> String in
             let k = Easing.key(w)
             guard let f = findings.first(where: { $0.words.contains { k.hasPrefix($0) } }) else { throw CommandError("“find” can be \(Read.list(findings.map(\.name), "or")), not “\(w)”.") }

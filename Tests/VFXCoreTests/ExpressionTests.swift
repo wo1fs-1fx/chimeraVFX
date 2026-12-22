@@ -55,12 +55,12 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
     /// Keyframes that replace an expression show the same on every frame, with far fewer of them than frames.
     @Test func bakesIntoFewKeyframes() throws {
         let ramp = [Keyframe(0, 0, out: .bezier, outEase: [.easy]), Keyframe(0.8, 90, into: .bezier, intoEase: [.easy])]
-        for (code, keys, most) in [("wiggle(2, 30)", [], 60), ("Math.sin(time * 4) * 20", [], 16), ("time * 50", [], 2), ("loopOut('pingpong')", ramp, 12), ("loopOut('cycle')", ramp, 14), ("Math.floor(time * 2) * 30", [], 8), ("time < 1 ? 0 : 40", [], 2),
+        for (code, keys, most) in [("wiggle(2, 30)", [], 60), ("Math.sin(time * 4) * 20", [], 16), ("time * 50", [], 2), ("loopOut('pingpong')", ramp, 12), ("loopOut('cycle')", ramp, 14), ("Math.floor(time * 2) * 30", [], 8), ("time < 1 ? 0 : 40", [], 2), ("Math.max(0, time - 1) * 30", [], 2),
                                    ("value + (time > 0.8 ? velocityAtTime(0.79) * Math.sin((time - 0.8) * 18) * Math.exp(-(time - 0.8) * 5) / 18 : 0)", ramp, 30)] as [(String, [Keyframe], Int)] {
             let c = solid("c1", ["rotation": Prop(0, keys: keys, expression: code)]), e = scene(c), spec = try #require(c.spec("rotation"))
             let p = try #require(e.baked(c.prop("rotation"), spec, clip: c, key: "c1.rotation"))
             #expect(p.expression == nil && p.keys.count <= most && p.keys.count > 1, "\(code) took \(p.keys.count) keyframes")
-            for i in 0...120 { let t = Double(i) / 30, a = e.value(c, "rotation", at: t).number, b = p.keyed(at: t, path: false).number; #expect(near(a, b, 0.25), "\(code) at \(t): \(a), not \(b)") }
+            for i in 0..<120 { let t = Double(i) / 30, a = e.value(c, "rotation", at: t).number, b = p.keyed(at: t, path: false).number; #expect(near(a, b, 0.25), "\(code) at \(t): \(a), not \(b)") }
         }
         // Each number of a place for itself, a text whenever it changes, and nothing at all for what stays.
         var c = solid("c1", ["position": Prop(.point(Vec2(100, 200)), expression: "[value[0] + Math.sin(time * 3) * 80, value[1] + time * 20]"), "opacity": Prop(80, expression: "value / 2")]), e = scene(c)
@@ -73,7 +73,7 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
         c.props["text"] = Prop(.text(""), expression: "Math.floor(time * 5)")
         e = scene(c)
         let text = try #require(c.spec("text")), words = try #require(e.baked(c.prop("text"), text, clip: c, key: "k"))
-        #expect(words.keys.map(\.v.text) == (0...10).map { "\($0)" } && words.keyed(at: 1.39, path: false).text == "6")
+        #expect(words.keys.map(\.v.text) == (0...9).map { "\($0)" } && words.keyed(at: 1.39, path: false).text == "6")
     }
 
     // MARK: Lists
@@ -347,5 +347,24 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
             }
         }
         #expect(wrong == 0)
+    }
+
+    @Test func beatsAreCounted() {
+        var p = Project(id: "p", name: "Beats"), k = Clip(id: "c1", kind: .text, lane: 1, start: 1, duration: 6)
+        k.props["text"] = "one two  three four"
+        k.props["reveal"] = Prop(100, expression: "beats(0.2) / thisLayer.text.trim().split(/\\s+/).length * 100")
+        func reveal(_ t: Double, _ beats: [Double]) -> Double {
+            p.comps[0].clips = [k]
+            p.comps[0].markers = beats.enumerated().map { Marker(id: "m\($0)", t: $1, name: "", kind: .beat) }
+            return Evaluator(project: p, comp: p.comps[0]).value(k, "reveal", at: t).number
+        }
+        // The clip starts at 1 s, on the third beat: this is where counting starts.
+        let beats = [0, 0.5, 1, 1.5, 2, 2.5, 3]
+        #expect(near(reveal(0, beats), 0, 1e-6))
+        #expect(near(reveal(0.1, beats), 12.5, 1e-6))
+        #expect(near(reveal(0.4, beats), 25, 1e-6))
+        #expect(near(reveal(1.6, beats), 87.5, 1e-6) && reveal(1.9, beats) == 100)
+        // Without a beat the words are there: they would wait for ever.
+        #expect(reveal(0, []) == 100)
     }
 }

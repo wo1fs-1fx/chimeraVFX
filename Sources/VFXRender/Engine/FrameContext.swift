@@ -12,6 +12,9 @@ public final class FrameContext {
     public let scale: Double
     /// Fewer samples where it hardly shows, for playback.
     public let draft: Bool
+    /// Somebody waits for this frame: what isn't ready yet can be a little less exact. Then it is `unfinished`.
+    let hurry: Bool
+    var unfinished = false
     public private(set) var commands: MTLCommandBuffer
     /// What went wrong, by clip or effect id, in words.
     public var problems: [ID: String] = [:]
@@ -41,11 +44,12 @@ public final class FrameContext {
     private var sound: [String: (bands: [Float], wave: [Float])] = [:]
     var pool: TexturePool { engine.pool }
 
-    init(_ engine: RenderEngine, project: Project, scale: Double, draft: Bool) {
+    init(_ engine: RenderEngine, project: Project, scale: Double, draft: Bool, hurry: Bool = false) {
         self.engine = engine
         self.project = project
         self.scale = scale
         self.draft = draft
+        self.hurry = hurry
         commands = engine.queue.makeCommandBuffer()!
     }
 

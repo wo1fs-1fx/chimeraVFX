@@ -20,7 +20,7 @@ final class TimelineState {
             switch self {
             case .select: return "Select and move (V)"
             case .blade: return "Blade: cut clips (B)"
-            case .slip: return "Slip: show another part of a clip (Y)"
+            case .slip: return "Slip (Y): show another part of a clip, or with ⌥ move it between its neighbors"
             case .hand: return "Pan (H)"
             case .zoom: return "Zoom (Z)"
             }
@@ -58,6 +58,8 @@ final class TimelineState {
     var guide: Guide?
     /// Set to type another name for a clip on the timeline.
     var renaming: ID?
+    /// Where the pointer looks through the clips, while skimming is on.
+    @ObservationIgnored var skim: Double?
 
     /// From a whole day at a glance to single frames far apart.
     static let zooms = 0.01...6000.0
@@ -79,6 +81,16 @@ final class TimelineState {
         perSecond = (max(100, width - 48) / len).clamped(TimelineState.zooms.lowerBound, TimelineState.zooms.upperBound)
         left = max(leftmost, a - 24 / perSecond)
     }
+    /// The same; and when it shows just that already, back to how it was before. The playhead may have gone somewhere else by then.
+    func toggle(fit a: Double, _ b: Double, around t: Double) {
+        let was = (scale: perSecond, left: left)
+        fit(a, b)
+        guard abs(perSecond - was.scale) < perSecond * 1e-6, abs(left - was.left) * perSecond < 1 else { before = was; return }
+        guard let to = before else { return }
+        perSecond = to.scale
+        left = t >= to.left && t <= to.left + width / to.scale ? to.left : max(leftmost, t - width / 2 / to.scale)
+    }
+    @ObservationIgnored private var before: (scale: Double, left: Double)?
     /// Shows a time: scrolls just enough for one nearby, and brings one from far away to the middle. No empty space shows after the end
     /// while something is hidden at the left.
     func reveal(_ t: Double, margin: Double = 40) {
@@ -92,9 +104,14 @@ final class TimelineState {
 /// How the viewer shows the picture.
 @MainActor @Observable
 final class ViewerState {
-    /// Rectangle, ellipse and pen draw a mask on the selected clip, or a new shape when none is selected.
+    /// Rectangle, ellipse and pen draw a new shape, or a mask on the selected clip.
     enum Tool: String { case select, rectangle, ellipse, pen, text, crop }
-    var tool = Tool.select
+    var tool = Tool.select { didSet { if tool == .select { cuts = ViewerState.usuallyCuts } } }
+    /// Drawing makes a mask on the selected clip. The tools above the picture do what was chosen there last, those of the inspector always do this.
+    private(set) var cuts = ViewerState.usuallyCuts
+    private static var usuallyCuts: Bool { Saved.bool("drawsMasks", false) }
+    func arm(_ t: Tool, cutting: Bool) { tool = t; if t != .select { cuts = cutting } }
+    func draw(masks: Bool) { cuts = masks; Saved.set("drawsMasks", masks) }
     /// Screen points per composition pixel, or nil to fit the space.
     var zoom: Double?
     /// Where the middle of the frame lies, in points from the middle of the view.
@@ -182,7 +199,7 @@ struct Question {
     var title: String
     var text: String
     var button: String
-    /// What the button says that changes nothing.
+    /// What the button says that changes nothing. Empty when there is nothing to decide.
     var cancel = "Cancel"
     var danger = false
     /// A third way out besides Cancel, on the left.

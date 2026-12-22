@@ -292,7 +292,7 @@ enum Structure {
             let heard = voices.compactMap { k in c.clip(k.id).map { (clip: $0, silent: found[$0.media ?? ""]?.silent ?? []) } }
             let out = quiet(heard, padding: padding, minimum: minimum, c)
             if let shut = c.clips.first(where: { k in (k.locked || c.lane(k.lane).locked) && !keep.contains(k.id) && out.contains { $0.1 > k.start && $0.0 < k.end } }) { throw CommandError("\(shut.label) is locked and lies over pauses that would be cut. Unlock it, or name it in “keep”.") }
-            for r in out.reversed() { Edits.cutOut(r.0, r.1, keep: keep, c.id, in: &p) }
+            for r in out.reversed() { Timeline.cutOut(r.0, r.1, keep: keep, comp: c.id, in: &p) }
             let now = p.comp(c.id) ?? c, seen = Edits.pictureEnd(now), end = seen > 0 ? seen : now.clips.filter { !keep.contains($0.id) }.map(\.end).max() ?? 0
             for k in beds where k.start < end && k.end > end + c.frame && k.end <= c.duration + c.frame { Timeline.trim(k.id, atStart: false, to: end, ripple: false, comp: c.id, in: &p) }
             return ((out.count, out.reduce(0) { $0 + $1.1 - $1.0 }, c.duration, c.id, p), "Cut out \(Read.count(out.count, "pause"))")
@@ -310,6 +310,9 @@ enum Structure {
         let n = Sizing.natural(k, p, c)
         return n.x < c.size.x * 0.97 || n.y < c.size.y * 0.97
     }
+
+    /// Fills the frame by being cropped, and would have bars without that.
+    private static func isCropped(_ k: Clip, _ p: Project, _ c: Comp) -> Bool { var x = k; x.fit = .fit; return k.fit == .fill && hasBars(x, p, c) }
 
     /// Puts a blurred, darker copy of a clip behind it, filling the frame.
     @discardableResult
@@ -339,12 +342,17 @@ enum Structure {
 
     static func fit(_ call: Call) throws -> CommandResult {
         let style = try call.choice("style", ["blur", "crop"], also: ["fill": "crop", "cover": "crop", "blurred": "blur", "background": "blur", "zoom": "crop"]) ?? "blur", blur = try call.number("blur")
+        var idle = ""
         let (done, made, comp, new): ([ID], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), c = f.comp, asked = call.has("clip")
-            let all = try asked ? f.editable() : f.unlocked(c.clips.filter { $0.lane == 0 && hasBars($0, p, c) })
-            let list = all.filter { hasBars($0, p, c) }
-            if asked, list.isEmpty { throw CommandError("\(Finder.some(all)) already fill\(all.count == 1 ? "s" : "") the frame.") }
-            if list.isEmpty { throw CommandError("Nothing on the main lane has bars: all clips fill the frame already.") }
+            let all = try asked ? f.editable() : c.clips.filter { $0.lane == 0 && !$0.locked && !c.lane(0).locked }
+            var list = all.filter { hasBars($0, p, c) }
+            // Who wants a blurred copy behind clips that were cropped before wants to see all of them again.
+            if call.has("style"), style == "blur", list.isEmpty {
+                list = all.filter { isCropped($0, p, c) }
+                for i in list.indices { list[i].fit = .fit; Edits.change(list[i].id, c.id, in: &p) { $0.fit = .fit } }
+            }
+            idle = list.isEmpty ? "\(asked ? "\(Finder.some(all)) \(all.count == 1 ? "fills" : "fill")" : "all clips on the main lane fill") the frame" : "all of these clips have a background"
             var made: [ID] = [], fresh: [ID] = []
             for k in list {
                 if style == "crop" { Edits.change(k.id, c.id, in: &p) { $0.fit = .fill }; continue }
@@ -355,7 +363,7 @@ enum Structure {
             return ((style == "crop" ? list.map(\.id) : fresh, made, c.id, p), style == "crop" ? "Fill the frame" : "Blurred background")
         }
         let c = new.comp(comp), k = done.compactMap { c?.clip($0) }
-        if k.isEmpty { return CommandResult("Nothing to do: all of these clips have a background already.") }
+        if k.isEmpty { return CommandResult("Nothing to do: \(idle) already.") }
         return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now (\(made.joined(separator: ", "))).", data: ["clip": .str(done.first), "clips": .list(done), "backgrounds": .list(made)])
     }
 }

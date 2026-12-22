@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import VFXCore
 import VFXRender
 import WebKit
@@ -43,6 +44,8 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     private var known: String?
     private var asking = false
     private var started = Date()
+    /// My Looks changed in the library, the inspector or another of these windows: the page reads it again, as it would in a browser.
+    private var ear: AnyCancellable?
 
     /// The session calls back through this, so that it doesn't keep the window alive.
     @MainActor private final class Relay {
@@ -54,8 +57,9 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     /// The app's menu commands are for the video. Pressed here, only those about windows and text go through to the menu, and only
     /// after the page had its turn.
     private final class Panel: NSWindow {
-        // Tests stay off the display.
+        // Tests stay off the display. A page draws only when it thinks it can be seen.
         override func constrainFrameRect(_ r: NSRect, to s: NSScreen?) -> NSRect { Saved.testing ? r : super.constrainFrameRect(r, to: s) }
+        override var occlusionState: NSWindow.OcclusionState { Saved.testing ? .visible : super.occlusionState }
         override func performKeyEquivalent(with e: NSEvent) -> Bool {
             if super.performKeyEquivalent(with: e) { return true }
             guard e.modifierFlags.contains(.command), !e.modifierFlags.contains(.control) else { return false }
@@ -106,6 +110,11 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         web.load(URLRequest(url: session.url))
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(web)
+        ear = NotificationCenter.default.publisher(for: LookStore.changed).receive(on: DispatchQueue.main).sink { [weak self] n in
+            guard let self, n.object as? StudioSession !== self.session else { return }
+            // (While the page is still reading the list, it wouldn't listen.)
+            self.web.evaluateJavaScript("ChimeraFXUI.presets.internal.state() === 'pending' ? ChimeraFXUI.presets.reload() : window.dispatchEvent(new StorageEvent('storage', { key: null }))")
+        }
     }
 
     private func again(_ picture: CGImage, _ look: String?, _ frame: (@MainActor @Sendable () async -> CGImage?)?, _ apply: @escaping (String) throws -> Void) {

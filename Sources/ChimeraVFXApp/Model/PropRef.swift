@@ -27,6 +27,14 @@ struct TransitionRef: Hashable, Sendable {
     init(_ clip: ID, atStart: Bool) { self.clip = clip; self.atStart = atStart }
 }
 
+/// One edge of a clip. When it `rolls`, the clip that touches it there gives way.
+struct ClipEdge: Hashable, Sendable {
+    var clip: ID
+    var atStart: Bool
+    var rolls: Bool
+    init(_ clip: ID, atStart: Bool, rolls: Bool = false) { self.clip = clip; self.atStart = atStart; self.rolls = rolls }
+}
+
 extension Clip {
     func effect(_ id: ID) -> Effect? { effects.first { $0.id == id } }
     func mask(_ id: ID) -> Mask? { masks.first { $0.id == id } }
@@ -92,13 +100,16 @@ extension Clip {
     }
 
     /// "Position", "Glow · Amount": the property's name with what it belongs to.
-    func title(_ r: PropRef) -> String {
-        let n = spec(r)?.name ?? r.id
+    func title(_ r: PropRef) -> String { (owner(r).map { "\($0) · " } ?? "") + (spec(r)?.name ?? r.id) }
+
+    /// The effect, mask or transition a property belongs to. nil for the clip's own.
+    func owner(_ r: PropRef) -> String? {
         switch r.owner {
-        case .clip: return n
-        case .effect(let e): return "\(effect(e).flatMap { EffectRegistry.shared[$0.type]?.name } ?? "Effect") · \(n)"
-        case .mask(let m): return "\(mask(m)?.name ?? "Mask") · \(n)"
-        case .transitionIn, .transitionOut: return "Transition · \(n)"
+        case .clip: return nil
+        case .effect(let e): return effect(e).flatMap { EffectRegistry.shared[$0.type]?.name } ?? "Effect"
+        case .mask(let m): return mask(m)?.name ?? "Mask"
+        case .transitionIn: return "Transition In"
+        case .transitionOut: return "Transition Out"
         }
     }
 

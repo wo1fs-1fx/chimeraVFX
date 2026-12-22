@@ -74,7 +74,7 @@ final class ViewerView: NSView, KeyTaker {
                 guard let self else { return }
                 let m = self.model, v = m.viewer
                 _ = (m.revision, m.compID, m.selection, m.lead, m.keys, m.effect, m.mask)
-                _ = (v.tool, v.handles, v.guides, v.grid, v.fullScreen, v.typing, v.shaping, v.picking, m.timeline.tool)
+                _ = (v.tool, v.cuts, v.handles, v.guides, v.grid, v.fullScreen, v.typing, v.shaping, v.picking, m.timeline.tool)
                 // While playing and trying out there are no handles, so nothing has to follow the playhead.
                 if !m.player.playing, !m.player.trying { _ = (m.player.calm, m.player.peeking, m.player.looking) }
                 self.changed()
@@ -103,10 +103,11 @@ final class ViewerView: NSView, KeyTaker {
     /// Tells the bars what is different for them.
     private func tell() {
         let m = model, c = m.comp, open = m.project != nil, length = StageClock.show(c.duration, m.viewer.clock, c.rate), hint = hint
-        let affected = c.clip(m.lead).flatMap { $0.effects.contains(where: \.enabled) ? $0.id : nil }
+        let affected = c.clip(m.lead).flatMap { $0.effects.contains(where: \.enabled) ? $0.id : nil }, maskable = maskable
         if look.isOpen != open { look.isOpen = open }
         if look.length != length { look.length = length }
         if look.hint != hint { look.hint = hint }
+        if look.maskable != maskable { look.maskable = maskable }
         if look.affected != affected { look.affected = affected }
     }
 
@@ -203,7 +204,7 @@ final class ViewerView: NSView, KeyTaker {
         if model.viewer.picking { return [loupe] }
         if typing.clip != nil { return [typing] }
         switch model.viewer.tool {
-        case .select: return masks.isActive(s) ? [spots, masks] : [spots, masks, paths, box]
+        case .select: return masks.isActive(s) ? [spots, paths, masks] : [spots, masks, paths, box]
         case .crop: return [crop]
         case .rectangle, .ellipse: return [form]
         case .pen: return pen.isDrawing ? [pen] : [masks, pen]
@@ -463,7 +464,7 @@ final class ViewerView: NSView, KeyTaker {
         guard q.count == 1 else { return }
         // Beside the mask: the whole clip again, then whatever was clicked.
         if masks.isActive(s) { while masks.leave() {}; if hits.contains(where: { $0 == model.lead }) { return } }
-        if q.flags.contains(.shift) { if let id = hits.first { model.select(id, extending: true) }; return }
+        if q.flags.adds { if let id = hits.first { model.select(id, extending: true) }; return }
         let again = picked.map { ($0 - q.point).length < 4 } ?? false
         picked = q.point
         guard !hits.isEmpty else { model.clearSelection(); return }

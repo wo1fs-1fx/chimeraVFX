@@ -48,7 +48,7 @@ extension ViewerView {
             menu.addItem(sub("Add Mask", [
                 ActionItem("Rectangle", if: can) { m.addMask(.rectangle, on: k.id) },
                 ActionItem("Ellipse", if: can) { m.addMask(.ellipse, on: k.id) },
-                ActionItem("Draw with the Pen", if: can) { m.viewer.tool = .pen },
+                ActionItem("Draw with the Pen", if: can) { m.viewer.arm(.pen, cutting: true) },
             ]))
             if k.spec("cropLeft") != nil { menu.addItem(ActionItem("Crop", if: can) { m.viewer.tool = .crop }) }
             menu.addItem(.separator())
@@ -88,8 +88,8 @@ extension ViewerView {
 extension AppModel {
     /// Whether something selected lies on the picture now and can be moved there.
     var canArrange: Bool {
-        let t = StageScene.shown(self), c = comp
-        return clips.contains { $0.kind != .audio && $0.kind != .adjustment && $0.contains(t) && !$0.locked && !c.lane($0.lane).locked }
+        let t = StageScene.shown(self)
+        return clips.contains { $0.kind != .audio && $0.kind != .adjustment && $0.contains(t) && !isLocked($0) }
     }
     /// (Where it lies in the view doesn't matter here.)
     private var stage: StageScene { StageScene(self, StageMap()) }

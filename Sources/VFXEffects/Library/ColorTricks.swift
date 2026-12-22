@@ -289,6 +289,8 @@ extension ColorEffects {
             .percent("strength", "Strength", 100, 0...150, "How much of the look is applied; above 100 exaggerates it"),
             .number("exposure", "Exposure Before", 0, -4...4, .none, "In stops: looks made for darker or brighter footage may need it", slider: -2...2),
         ],
+        // A small table for its picture in the library: teal shadows, warm light.
+        showcase: ["file": "LUT_3D_SIZE 2\n.02 .07 .11\n1 .24 .1\n.2 .85 .36\n1 .9 .34\n.04 .2 .62\n.85 .24 .62\n.08 .76 .8\n1 .95 .84"],
         shader: tools + """
         // Between four of the table's colors, exactly (a filtered texture has only 256 steps): grays stay clean.
         static float3 looked(FX fx, float3 v) {

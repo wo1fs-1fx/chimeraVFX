@@ -95,7 +95,7 @@ enum Motion {
     private static func lay(_ m: Move, at start: Double, length: Double, amount: Double? = nil, on clip: inout Clip, _ ctx: Context) {
         let stage = Stage(clip, ctx, duration: length, restsAt: m.group == .enter ? start + length : start)
         let list = m.all(stage).map { $0.scaled(amount ?? stage.amount).placed(at: start, length: length, ctx.comp.rate) }
-        lay(Layer(move: m, start: start, length: length, tracks: m.group == .emphasis ? stage.filling(list) : list), on: &clip)
+        lay(Layer(move: m, start: start, length: length, tracks: m.group == .emphasis || m.grows || !m.hide.isEmpty ? stage.filling(list, m.group) : list), on: &clip)
     }
 
     private static func lay(_ l: Layer, on clip: inout Clip) {

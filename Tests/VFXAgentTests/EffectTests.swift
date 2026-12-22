@@ -12,6 +12,7 @@ import VFXRender
     @Test func everydayWordsLeadToTheRightThing() {
         _ = CommandEngine.library
         for (w, id, kind) in Words.all { #expect(EffectRegistry.shared[id]?.kind == kind, "“\(w)” leads to \(id)") }
+        for (w, n) in Words.allPresets { #expect(Words.sound(w)?.preset?.name == n, "“\(w)” leads to the preset “\(n)”") }
         for (w, n) in Words.allTitles { #expect(PresetRegistry.shared.titles.contains { $0.name == n }, "“\(w)” leads to the title “\(n)”") }
         for (w, n) in Words.allStacks { #expect(PresetRegistry.shared.stacks.contains { $0.name == n }, "“\(w)” leads to the stack “\(n)”") }
         for (w, n) in Words.allLooks { #expect(LookStore.shared.all.contains { $0.name == n }, "“\(w)” leads to the look “\(n)”") }
@@ -129,7 +130,6 @@ import VFXRender
         b.no(["op": "remove_effect", "clip": "c1"], "no effects")
         b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "amount": 3], "has no effect")
         b.no(["op": "add_effect", "clip": "c1", "effect": "sparkledust"], "There is no effect “sparkledust”")
-        b.no(["op": "add_effect", "clip": "c1", "effect": "whip pan"], "use add_transition")
         b.no(["op": "add_effect", "clip": "c1"], "effect")
     }
 
@@ -139,7 +139,7 @@ import VFXRender
         #expect(r.warnings.contains { $0.contains("c6 “song”") })
         for id in ["c1", "c2", "c3", "c5", "c7", "c4"] { #expect(try b.clip(id).effects.last?.type == "vhs") }
         b.no(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"], "Presets: ")
-        b.no(["op": "add_effect", "clip": "c6", "effect": "vhs"], "changes pictures")
+        b.no(["op": "add_effect", "clip": "c6", "effect": "glow"], "changes pictures")
         b.ok(["op": "add_effect", "clip": "c6", "effect": "reverb"])
         #expect(try b.clip("c6").effects.map(\.type) == ["reverb"])
         b.ok(["op": "add_effect", "clip": "c2", "effect": "grain, vignette"])
@@ -202,7 +202,6 @@ import VFXRender
         b.ok(["op": "apply_look", "clip": "c4", "strength": 40])
         #expect(try b.clip("c4").effects.last?.params["strength"]?.value == .number(40))
         b.no(["op": "apply_look", "clip": "c1", "look": "Neverland"], "There are: ")
-        b.no(["op": "apply_look", "clip": "c1", "look": "vhs"], "use add_effect")
         b.no(["op": "apply_look", "clip": "c1"], "list_looks")
         b.no(["op": "apply_look", "clip": "c6", "look": "Silver"], "sound")
         // Named alone, a title is graded too.
@@ -238,9 +237,10 @@ import VFXRender
     /// Who can't see the picture has to be told that a cutout has nothing to cut out.
     @Test func nobodyToCutOut() throws {
         let b = try Bench.trip()
-        b.ok(["op": "add_clip", "media": .string(Material.wall.path), "duration": 2, "effect": "cutout"])
-        #expect(b.ok(["op": "render_frame", "at": 1]).warnings.contains { $0.contains("Cut Out Subject looks for a person") && $0.contains("there is none") })
-        #expect(b.ok(["op": "check"]).message.contains("there is none"))
+        b.ok(["op": "add_clip", "media": .string(Material.wall.path), "duration": 2])
+        #expect(b.ok(["op": "add_effect", "clip": "wall", "effect": "cutout"]).warnings.contains { $0.contains("Cut Out Subject at 0:01") && $0.contains("nothing stands out") })
+        #expect(b.ok(["op": "render_frame", "at": 1]).warnings.contains { $0.contains("Cut Out Subject: Nobody and nothing stands out") })
+        #expect(b.ok(["op": "check"]).message.contains("Cut Out Subject at 0:01.00: Nobody"))
         b.ok(["op": "remove_effect", "clip": "all", "effect": "cutout"])
         #expect(b.ok(["op": "render_frame", "at": 1]).warnings.isEmpty)
     }
@@ -356,13 +356,26 @@ import VFXRender
     @Test func readyMadeMovement() throws {
         let b = try Bench.colors()
         let r = b.ok(["op": "apply_motion", "clip": "c6", "motion": "fade in, fade out", "duration": 0.4])
-        #expect(r.message.contains("Fade In (0.4 s)") && r.message.contains("Fade Out (0.4 s)"))
+        #expect(r.message.contains("arrives with Fade In (its first 0.4 s)") && r.message.contains("leaves with Fade Out (its last 0.4 s)"))
         #expect(try b.clip("c6").props["opacity"]?.keys.map(\.t) == [0, 0.4, 1.6, 2])
         b.ok(["op": "apply_motion", "clip": "main lane", "motion": "Ken Burns"])
         #expect(try b.clip("c3").props["scale"]?.keys.isEmpty == false)
-        b.no(["op": "apply_motion", "clip": "c1", "motion": "vhs"], "use add_effect")
         b.no(["op": "apply_motion", "clip": "c1", "motion": "slow psh in"], "Did you mean “Slow Push In”")
         b.no(["op": "apply_motion", "clip": "c1", "motion": "typewriter"], "text")
+    }
+
+    /// A blink of a second takes a second on a long clip as on a short one. A push in goes with its clip, whatever it is told, and says so.
+    @Test func loopsKeepTheirPace() throws {
+        let b = try Bench.colors()
+        func code(_ p: String) throws -> String { try b.clip("c6").props[p]?.expression ?? "" }
+        b.ok(["op": "apply_motion", "clip": "c6", "motion": "blink"])
+        #expect(try code("opacity").contains("every = 1.0"))
+        b.ok(["op": "apply_motion", "clip": "c6", "motion": "spin"])
+        #expect(try code("rotation").contains("every = 8.0"))
+        b.ok(["op": "apply_motion", "clip": "c6", "motion": "spin", "duration": 3])
+        #expect(try code("rotation").contains("every = 3.0"))
+        #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": "slow push in", "duration": 1]).warnings.contains { $0.contains("as long as its clip") && $0.contains("animate") })
+        #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": "slow push in"]).warnings.isEmpty)
     }
 
     // MARK: Transitions
@@ -383,7 +396,6 @@ import VFXRender
         #expect(try b.clip("c5").transitionOut?.type == "crossfade")
         let long = b.ok(["op": "add_transition", "clip": "c4", "duration": 9])
         #expect(try (b.clip("c4").transitionIn?.duration ?? 9) <= 2 && long.warnings.contains { $0.contains("can't be longer") })
-        b.no(["op": "add_transition", "clip": "c2", "transition": "Golden Reel"], "use apply_look")
         b.ok(["op": "remove_transition", "clip": "all"])
         #expect(try b.comp.clips.allSatisfy { $0.transitionIn == nil && $0.transitionOut == nil })
         // Clips that begin with their file: both pictures move when it lies after the cut. Those that have footage on both sides get it over the cut.

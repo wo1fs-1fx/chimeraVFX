@@ -74,6 +74,15 @@ struct ShellTests {
         for (typed, name) in usual { #expect(found(typed).first == name, "\(typed)") }
         #expect(found("grey").prefix(2).contains("Black & White") && found("blur").prefix(6).contains("Motion Blur"))
         #expect(found("transitions").count > 40 && found("subtitles").contains("Plain Subtitle"))
+        // The name of a submenu leads to what is in it.
+        #expect(found("transform").prefix(3) == ["Fit to Frame", "Fill Frame", "Center in Frame"])
+        // With nothing selected a command says what it needs. Another one that is called alike doesn't take its place.
+        m.clearSelection()
+        p.open()
+        for name in ["Add Keyframe", "Detach Audio", "Flip Horizontally"] { #expect(found(name).first == name && p.hits.first?.entry.needs != nil, "\(name)") }
+        #expect(found("stagger").first == "2 Frames")
+        m.select("a")
+        p.open()
         // It does nothing without a look, and those are there by their own names.
         #expect(!found("chimerafx").contains("ChimeraFX Look"))
 
@@ -98,6 +107,23 @@ struct ShellTests {
     }
 
     /// What the menu under the right mouse button on the picture does is in the menu bar too, and works without the picture.
+    /// The sheet with all shortcuts answers “how do I …” and “what does this key do”.
+    @Test func shortcutsAreFoundByWordsAndByKeys() throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open { _ in }, app = AppDelegate(), before = NSApp.mainMenu
+        NSApp.mainMenu = MainMenu.build(m, app)
+        defer { NSApp.mainMenu = before }
+        let all = ShortcutGroup.all()
+        func found(_ q: String) -> [String] { ShortcutGroup.find(q, in: all).flatMap { $0.lines.map(\.words) } }
+        // A key that is in a menu, too, does something else over a file in the library.
+        #expect(all.first { $0.name == Shortcuts.overFiles }?.lines.contains { $0.keys == ["X"] } == true)
+        #expect(found("redo") == ["Redo"] && found("cmd shift z") == ["Redo"] && found("Cmd+Z") == ["Undo"])
+        let x = found("x")
+        #expect(x.contains("Cut") && x.contains("Clear Range") && !x.contains("Export…"))
+        #expect(found("backspace").first == "Delete")
+        #expect(found(" ").count == found("").count && found("").count > 80 && found("zzz").isEmpty)
+    }
+
     @Test func clipsAreArrangedFromTheMenuBar() throws {
         _ = NSApplication.shared
         let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1), .plain("b", 0, 1, lane: 1) { $0.props["position"] = Prop(.point(Vec2(200, 100))) }, .plain("c", 2, 3, lane: 1)] }, bar = MainMenu.build(m, AppDelegate())
@@ -122,6 +148,43 @@ struct ShellTests {
         #expect(at("b", "position") == Vec2(200, 100) && at("b", "scale") == nil)
         m.edit("Lock") { $0.mainComp.clips[1].locked = true }
         #expect(try !item("Fit to Frame").ready)
+    }
+
+    /// Gaps, markers and the range, for all at once: from the menu bar, and with that from the palette.
+    @Test func manyAtOnceFromTheMenuBar() throws {
+        _ = NSApplication.shared
+        let marks = [Marker(id: "m1", t: 1, name: "Here", kind: .marker), Marker(id: "m2", t: 2, name: "", kind: .beat), Marker(id: "m3", t: 3, name: "", kind: .beat)]
+        let m = try ModelBench.open {
+            $0.mainComp.magnetic = false
+            $0.mainComp.clips = [.plain("a", 1, 2), .plain("b", 4, 5), .plain("c", 3, 4, lane: 1), .plain("d", 6, 7, lane: 1)]
+            $0.mainComp.markers = marks
+        }
+        let bar = MainMenu.build(m, AppDelegate())
+        func item(_ menu: String, _ name: String) throws -> ActionItem { try #require(bar.items.compactMap(\.submenu).first { $0.title == menu }?.items.first { $0.title == name } as? ActionItem) }
+        func starts() -> [Double] { ["a", "b", "c", "d"].compactMap { m.comp.clip($0)?.start } }
+        // Without a selection it is the main lane that gets rid of its gaps.
+        try item("Clip", "Close Gaps").fire()
+        #expect(starts() == [0, 1, 3, 6])
+        #expect(try !item("Clip", "Close Gaps").ready)
+        m.select("d")
+        try item("Clip", "Close Gaps").fire()
+        #expect(starts() == [0, 1, 0, 1] && m.done.count == 2)
+        m.undo()
+        #expect(starts() == [0, 1, 3, 6])
+        m.clearSelection()
+        #expect(try !item("Mark", "Range Around Selected Clips").ready)
+        m.player.seek(1)
+        try item("Edit", "Select Everything After Playhead").fire()
+        #expect(m.selection == ["b", "c", "d"])
+        try item("Mark", "Range Around Selected Clips").fire()
+        #expect(m.comp.rangeIn == 1 && m.comp.rangeOut == 7)
+        try item("Mark", "Remove All Beats").fire()
+        #expect(m.comp.markers.map(\.id) == ["m1"])
+        #expect(try !item("Mark", "Remove All Beats").ready)
+        try item("Mark", "Remove All Markers").fire()
+        #expect(m.comp.markers.isEmpty)
+        m.undo(); m.undo()
+        #expect(m.comp.markers == marks)
     }
 
     /// A name that is still being typed counts when the project is closed. (It once came a moment later, when there was no project any more.)

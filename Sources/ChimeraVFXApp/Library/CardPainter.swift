@@ -51,8 +51,8 @@ extension EffectDef {
         return true
     }
 
-    /// Needs a picture that moves to show what it does (trails, echoes, held frames).
-    var needsMovement: Bool { if case .none = memory { return false }; return true }
+    /// Needs a picture that moves to show what it does (trails, echoes). Not what is printed picture by picture: that shows on any.
+    var needsMovement: Bool { switch memory { case .none, .held: false; default: true } }
 
     /// The setting that says most about it: the one named like a main setting, or the first number.
     var main: ParamSpec? {
@@ -361,7 +361,7 @@ final class CardPainter: @unchecked Sendable {
         c.clips = [k]
         p.mainComp = c
         let e = Evaluator(project: p, comp: c), size = Stage.size(k, e, at: 0) ?? c.size
-        m.apply(&c.clips[0], .init(comp: c, size: size, duration: m.group == .camera ? k.duration : m.duration, at: m.group == .emphasis ? 0.3 : 0))
+        m.apply(&c.clips[0], .init(comp: c, size: size, duration: m.duration, at: m.group == .emphasis ? 0.3 : 0))
         p.mainComp = c
         staged = (key, p, CardPainter.whole)
         return p
