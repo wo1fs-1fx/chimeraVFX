@@ -205,7 +205,7 @@ public enum MediaProbe {
         if file.isPlain { return "uncompressed video" }
         let text = fourCC(file.codec).uppercased().trimmingCharacters(in: .whitespaces)
         let others = ["AVC3": "H.264", "H264": "H.264", "X264": "H.264", "HEV1": "HEVC", "AVDH": "DNxHR", "AVDN": "DNxHD", "PNG": "PNG video", "RLE": "QuickTime Animation", "XVID": "Xvid", "DIVX": "DivX", "DX50": "DivX", "FMP4": "MPEG-4",
-                      "CFHD": "CineForm", "HAP1": "Hap", "HAPY": "Hap Q", "HAP5": "Hap Alpha", "VP08": "VP8", "WMV3": "Windows Media Video"]
+                      "CFHD": "CineForm", "HAP1": "Hap", "HAPY": "Hap Q", "HAP5": "Hap Alpha", "VP08": "VP8", "WMV3": "Windows Media Video", "MJP2": "Motion JPEG 2000"]
         return others[text] ?? (text.hasPrefix("DV") || text.hasPrefix("DH") ? "DV" : "video of the kind “\(text)”")
     }
 

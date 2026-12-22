@@ -56,6 +56,8 @@ final class VideoFile: @unchecked Sendable {
     var isProtected: Bool { asset.now("hasProtectedContent") ?? false }
     /// Not compressed, so there is nothing to decode.
     var isPlain: Bool { VideoFile.plainFormats.contains(codec) }
+    /// Each picture is a whole image file: Motion JPEG, PNG or TIFF.
+    var isImages: Bool { [kCMVideoCodecType_JPEG, kCMVideoCodecType_JPEG_OpenDML, 0x706E_6720, 0x7469_6666].contains(codec) }
     /// macOS can decode it without the Mac's video hardware too. For H.264 only the usual kind, with 8 bits and 4:2:0.
     var needsNoHardware: Bool {
         guard codec == kCMVideoCodecType_H264 else { return codec == kCMVideoCodecType_HEVC || codec == kCMVideoCodecType_HEVCWithAlpha }
@@ -104,7 +106,8 @@ final class VideoFile: @unchecked Sendable {
         shownHeight = turns % 2 == 0 ? h : w
 
         let tags = CMFormatDescriptionGetExtensions(format) as? [String: Any] ?? [:]
-        let isDeep = [kCMPixelFormat_32BGRA, kCMPixelFormat_32ARGB, 0x6236_3461].contains(codec) || (codec == 0x7261_7720 && VideoFile.depth(tags) == 32)
+        // Those marked raw or PNG say it with their depth.
+        let isDeep = [kCMPixelFormat_32BGRA, kCMPixelFormat_32ARGB, 0x6236_3461].contains(codec) || ([0x7261_7720, 0x706E_6720].contains(codec) && VideoFile.depth(tags) == 32)
         hasAlpha = tags[kCMFormatDescriptionExtension_ContainsAlphaChannel as String] as? Bool ?? isDeep
         colors = ColorInfo(tags)
     }
