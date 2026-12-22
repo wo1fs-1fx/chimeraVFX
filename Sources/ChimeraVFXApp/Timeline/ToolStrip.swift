@@ -19,7 +19,7 @@ struct ToolStrip: View {
             Line(vertical: true).frame(height: 16)
             HStack(spacing: 2) {
                 IconButton("arrow.right.and.line.vertical.and.arrow.left", "Snapping (N): hold ⌘ while dragging to turn it off for a moment", on: t.snapping) { t.snapping.toggle() }
-                MagnetButton(on: model.comp.magnetic) { model.editComp("Magnetic Lane") { $0.magnetic.toggle(); Timeline.pack(&$0) } }
+                MagnetButton(on: model.gist.magnetic) { model.editComp("Magnetic Lane") { $0.magnetic.toggle(); Timeline.pack(&$0) } }
                 IconButton("cursorarrow.motionlines", "Skimming (⌃S): the viewer shows what is under the pointer", on: t.skimming) { t.skimming.toggle() }
             }
             .padding(.horizontal, 6)
@@ -125,7 +125,7 @@ struct TimeCorner: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let c = model.comp, now = TimeText.timecode(model.player.calm, c.rate)
+        let now = TimeText.timecode(model.player.calm, model.gist.rate)
         ZStack(alignment: .leading) {
             Theme.window.ui
             if typing {

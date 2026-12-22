@@ -51,7 +51,7 @@ struct DetailStrip: View {
     /// The selected files, when there is more than one.
     private var several: [MediaItem] {
         guard card.isFile, state.picked.count > 1 else { return [] }
-        let ids = Set(state.pickedFiles), list = (state.model.project?.media ?? []).filter { ids.contains($0.id) }
+        let ids = Set(state.pickedFiles), list = state.model.gist.media.filter { ids.contains($0.id) }
         return list.count > 1 ? list : []
     }
 

@@ -234,7 +234,7 @@ struct LibraryChips: View {
 
     /// Only files of one kind.
     @ViewBuilder private var kinds: some View {
-        let found = Set((state.model.project?.media ?? []).map(\.kind))
+        let found = Set(state.model.gist.media.map(\.kind))
         if found.count > 1 || state.kind != nil {
             ForEach(MediaKind.allCases.filter { found.contains($0) || $0 == state.kind }, id: \.self) { k in
                 Chip(MediaWords.plural(k), on: state.kind == k) { state.kind = state.kind == k ? nil : k }.help(state.kind == k ? "Show All Files" : "Show Only \(MediaWords.plural(k))")
