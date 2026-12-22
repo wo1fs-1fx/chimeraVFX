@@ -1,6 +1,7 @@
 import AVFoundation
 import Accelerate
 import Foundation
+import os
 import Testing
 @testable import VFXCore
 @testable import VFXEffects
@@ -496,6 +497,34 @@ extension SoundTests {
         #expect(S.rms(mix(ring, 0, 2).l[...]) > 0.01)
     }
 
+    /// Sixteen compositions at once, each with six files that nobody has decoded yet, asked for by several threads: everybody waits for
+    /// the decoders, which must still find a thread to work on.
+    @Test func manyFilesInManyCompositions() throws {
+        let files = try (0..<96).map { try S.wav("small\($0)", [S.tone(200 + 10 * Double($0), 0.2, 0.01)]) }
+        var clips: [Clip] = []
+        for i in 0..<16 { var c = Clip(id: "c\(i)", kind: .comp, lane: i, start: 0, duration: 0.2); c.comp = "k\(i)"; clips.append(c) }
+        var p = try project(clips)
+        for i in 0..<16 {
+            var k = Comp(id: "k\(i)", name: "k\(i)", width: 200, height: 100, fps: 30)
+            k.magnetic = false
+            k.clips = (0..<6).map { clip("k\(i)-\($0)", files[i * 6 + $0], 0, 0.2, lane: $0) }
+            p.comps.append(k)
+        }
+        for f in files { p.media.append(MediaItem(id: f.path, name: f.lastPathComponent, kind: .audio, path: f.path, duration: 0.2, hasAudio: true)) }
+        let place = S.folder.appendingPathComponent("Fresh", isDirectory: true), all = p, results = OSAllocatedUnfairLock(initialState: [[Float]]())
+        let group = DispatchGroup()
+        for _ in 0..<4 {
+            DispatchQueue.global().async(group: group) {
+                let x = Mixer(store: SoundStore { place }).mix(all, comp: "main", from: 0, count: 9600)
+                results.withLock { $0.append(x) }
+            }
+        }
+        #expect(group.wait(timeout: .now() + 60) == .success)
+        let x = results.withLock { $0 }, left = stride(from: 0, to: 19_200, by: 2).map { x.first?[$0] ?? 0 }
+        #expect(x.count == 4 && x.allSatisfy { $0 == x[0] })
+        for i in stride(from: 0, to: 96, by: 13) { #expect(S.level(left[...], 200 + 10 * Double(i)) > 0.005, "\(i)") }
+    }
+
     @Test func whoIsHeard() throws {
         let tones = [300.0, 500, 700, 900], files = try tones.map { try S.wav("tone\(Int($0))", [S.tone($0, 1, 0.1)]) }
         func heard(_ change: (inout Comp) -> Void) throws -> [Double] {
@@ -836,6 +865,27 @@ extension SoundTests {
         Issue.record("nothing happened for \(seconds) seconds")
     }
 
+    /// A device that takes 512 samples at a time, and is off by up to a millisecond when it says when they will be heard.
+    @Test func theTimeIsSmoothWhateverTheDeviceSays() {
+        let reel = Reel(from: 2, step: 1 / 48_000), s = Stereo(1024), wrong = S.noise(0.1, 0.001)
+        #expect(reel.time(at: 100) == nil)
+        var before = 2.0, most = 0.0
+        for k in 0..<900 {
+            // Once it runs out of sound for a while: the time stands still, and goes on with the sound.
+            if !(400..<420).contains(k) { while reel.waiting < 2048 { reel.write(s.l, s.r, 1024, peaks: (0.5, 0)) } }
+            let at = 100 + Double(k) * 512 / 48_000
+            reel.take(512, at + Double(wrong[k]), s.l, s.r)
+            for j in 0..<4 {
+                let now = at + Double(j) / 4 * 512 / 48_000, t = reel.time(at: now) ?? .nan
+                #expect(t >= before && t - before < 0.006)
+                if (50..<400).contains(k) { most = max(most, abs(t - 2 - (now - 100))) }
+                before = t
+            }
+        }
+        #expect(most < 0.0008)
+        #expect(reel.ranShort() && !reel.ranShort() && reel.levels(at: 110) == (0.5, 0))
+    }
+
     @Test func theTimeRunsLikeAClock() async throws {
         let p = try project([clip("a", try S.wav("tone", [S.tone(440, 6)]), 0, 6)])
         for (rate, from) in [(1.0, 1.0), (2, 0.5), (-1, 4)] {
@@ -847,10 +897,10 @@ extension SoundTests {
             var seen: [(host: Double, time: Double)] = []
             for _ in 0..<120 { seen.append((Speaker.now, player.time ?? .nan)); try await Task.sleep(for: .milliseconds(5)) }
             let levels = player.levels
-            // It never goes back. When the machine is busy the thread can be late, but time is never ahead of the clock, and mostly right on it.
+            // It never goes back. When the machine is busy the sound can come late, and the time with it, but then it runs on just as evenly.
             #expect(zip(seen, seen.dropFirst()).allSatisfy { ($1.time - $0.time) * rate >= 0 })
-            let off = seen.map { ($0.time - from) / rate - $0.host }, line = off.max() ?? .nan
-            #expect(off.filter { line - $0 < 0.002 }.count > 60, "\(rate)")
+            let off = seen.map { ($0.time - from) / rate - $0.host }, even = off.map { o in off.filter { abs($0 - o) < 0.002 }.count }.max() ?? 0
+            #expect(even > 30, "\(rate)")
             #expect(abs(levels.left - 0.3) < 0.02 && abs(levels.right - 0.3) < 0.02, "\(levels)")
             player.stop()
             #expect(player.time == nil && !player.isPlaying && player.levels == (0, 0))

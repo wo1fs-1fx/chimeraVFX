@@ -1,9 +1,11 @@
 import AppKit
 
-/// A field that appears where words or numbers are, to type others. Return and a click elsewhere keep what was typed, Escape doesn't.
+/// A field that appears where words or numbers are, to type others. Return and a click elsewhere keep what was typed, Escape doesn't:
+/// then `done` gets nil, and also when nothing was changed. (A number shows fewer digits than it has. Reading it back would round it.)
 @MainActor
 final class InlineField: NSTextField, NSTextFieldDelegate {
     private var done: ((String?) -> Void)?
+    private var first = ""
 
     @discardableResult
     static func show(in view: NSView, _ frame: NSRect, _ text: String, font: NSFont, align: NSTextAlignment = .left, done: @escaping (String?) -> Void) -> InlineField {
@@ -11,6 +13,7 @@ final class InlineField: NSTextField, NSTextFieldDelegate {
         let f = InlineField(frame: frame)
         f.done = done
         f.stringValue = text
+        f.first = text
         f.font = font
         f.alignment = align
         f.textColor = Theme.text
@@ -38,7 +41,7 @@ final class InlineField: NSTextField, NSTextFieldDelegate {
         let w = window
         removeFromSuperview()
         if w?.firstResponder is NSText || w?.firstResponder === w { w?.makeFirstResponder(nil) }
-        d(text)
+        d(text == first ? nil : text)
     }
 
     func controlTextDidEndEditing(_ n: Notification) { finish(stringValue) }

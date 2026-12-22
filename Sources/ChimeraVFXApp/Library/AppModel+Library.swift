@@ -12,7 +12,10 @@ extension AppModel {
         guard !list.isEmpty else { return }
         let name = list.count == 1 ? "Add \(list[0].name)" : "Add \(list.count) Clips", now = comp.snapToFrame(player.time)
         if how == .free { insert(list, at: .playhead, name: name); return }
-        if comp.lane(0).locked, list.contains(where: { $0.kind != .audio }) { say("The main lane is locked."); return }
+        if comp.lane(0).locked, list.contains(where: { $0.kind != .audio }) {
+            say("The main lane is locked.", [.init(title: "Unlock") { [weak self] in self?.editComp("Unlock Lane") { $0.lanes[0]?.locked = false } }])
+            return
+        }
         // Sound goes to the first lane below that is open.
         let below = (1...).lazy.map { -$0 }.first { !self.comp.lane($0).locked } ?? -1
         var made: Set<ID> = []

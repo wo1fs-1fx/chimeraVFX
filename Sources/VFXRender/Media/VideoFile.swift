@@ -83,9 +83,10 @@ final class VideoFile: @unchecked Sendable {
         self.url = url
         asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let tracks: [AVAssetTrack] = asset.now("tracks") ?? []
-        // Phones can add a second video track (depth, a thumbnail): the first one that is on is the picture.
-        let videos = tracks.filter { $0.mediaType == .video }
-        guard let track = videos.first(where: { $0.now("enabled") ?? true }) ?? videos.first,
+        // Phones can add a second video track (depth, a thumbnail): the first one that is on is the picture. In podcasts, the pictures for
+        // chapters are in one that is off: those are sound.
+        let videos = tracks.filter { $0.mediaType == .video }, isSound = tracks.contains { $0.mediaType == .audio }
+        guard let track = videos.first(where: { $0.now("enabled") ?? true }) ?? (isSound ? nil : videos.first),
               let format = track.makeSampleCursorAtFirstSampleInDecodeOrder()?.copyCurrentSampleFormatDescription() else { return nil }
         self.track = track
         self.format = format

@@ -82,7 +82,7 @@ private struct Entry<T: Decodable>: Decodable {
     }
 }
 
-/// A property as it is written: just its value, or {"value", "keys", "expression", "split"}.
+/// A property as it is written: just its value, or {"value", "keys", "expression", "split", "ahead", "seed"}.
 struct PropInFile: Decodable {
     let prop: Prop
     let hasValue: Bool
@@ -91,7 +91,10 @@ struct PropInFile: Decodable {
         if let o = try? d.container(keyedBy: Prop.CodingKeys.self), o.contains(.keys) || o.contains(.value) || o.contains(.expression) {
             let f = try Fields<Prop.CodingKeys>(d), v = f.opt(Value.self, .value), keys = f.list(Keyframe.self, .keys)
             hasValue = v != nil
-            prop = Prop(v ?? keys.min { $0.t < $1.t }?.v ?? .number(0), keys: keys, expression: f.opt(String.self, .expression), split: f.opt(Bool.self, .split) ?? false)
+            var p = Prop(v ?? keys.min { $0.t < $1.t }?.v ?? .number(0), keys: keys, expression: f.opt(String.self, .expression), split: f.opt(Bool.self, .split) ?? false)
+            p.ahead = f.opt(Double.self, .ahead) ?? 0
+            p.seed = f.opt(String.self, .seed)
+            prop = p
         } else {
             prop = Prop(try d.singleValueContainer().decode(Value.self))
             hasValue = true

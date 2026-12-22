@@ -21,7 +21,7 @@ extension Op {
         ], aliases: ["validate", "lint", "review", "check_project"], example: ["project": "trip"], run: Output.check),
         Op("export_video", .output, .reads, "Writes the video to a file, in ~/Movies/chimeraVFX without a path. Goes on in the background when it takes long; export_status tells how far it is", [
             Arg("file", .file, "Where to, like /Users/me/Desktop/trip.mp4, or just a name", aliases: ["path", "output", "out", "name", "filename", "to_file"]),
-            Arg("format", .choice(["mp4", "hevc", "prores", "prores4444", "gif", "png", "m4a", "wav"]), "mp4 plays everywhere; png is a folder of frames; m4a and wav are sound only", aliases: ["codec", "type", "container"]),
+            Arg("format", .choice(["mp4", "hevc", "prores", "prores4444", "gif", "png", "m4a", "wav", "srt", "vtt"]), "mp4 plays everywhere; png is a folder of frames; m4a and wav are sound only, srt and vtt the captions", aliases: ["codec", "type", "container"]),
             quality, Arg("size", .text, "4k, 1080p, 720p, 50% or 1280x720; the project's without it", aliases: ["resolution", "scale", "dimensions"]), Arg("fps", .number, "Frames per second; the project's without it", aliases: ["frame_rate"]),
             Arg("from", .time, "Start of the part to export", aliases: ["start"]), Arg("to", .time, "End of the part to export", aliases: ["end"]), Arg("audio", .flag, "false leaves the sound out", aliases: ["sound", "with_audio"]),
             Arg("transparent", .flag, "Without the background (prores4444, png, gif)", aliases: ["alpha"]), Arg("overwrite", .flag, "Replaces a file that is there already", aliases: ["replace", "force"]),
@@ -161,7 +161,8 @@ enum Output {
         guard !c.clips.isEmpty else { throw CommandError("“\(p.name)” is empty: there is nothing to export yet.") }
         var s = ExportSettings()
         let path = try call.text("file"), ending = ((path ?? "") as NSString).pathExtension.lowercased()
-        let named = try call.choice("format", Array(formats.keys).sorted(), also: words)
+        let named = try call.choice("format", (formats.keys + captions).sorted(), also: words)
+        if captions.contains(named ?? ending) { return try subtitles(call, f, path, named ?? ending) }
         // The ending of the file says it as well.
         let byFile = formats[ending] != nil ? ending : words[ending]
         let format = named ?? byFile ?? "mp4"
@@ -185,11 +186,7 @@ enum Output {
         var url = try file(path ?? (p.name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")), s.format == .png ? "" : end, overwrite: true, call)
         if s.format != .png, url.pathExtension.lowercased() != end { url = (formats[url.pathExtension.lowercased()] ?? words[url.pathExtension.lowercased()].flatMap { formats[$0] }) == nil ? url.appendingPathExtension(end) : url.deletingPathExtension().appendingPathExtension(end) }
         if s.format == .png, !url.pathExtension.isEmpty { url = url.deletingPathExtension() }
-        let there = FileManager.default.fileExists(atPath: url.path)
-        if try !(call.flag("overwrite") ?? false) || !there {
-            let free = call.engine.exports.free(url)
-            if free != url { if path != nil { call.warn("There already is a “\(url.lastPathComponent)”, so this one is “\(free.lastPathComponent)”. Send \"overwrite\": true to replace it.") }; url = free }
-        }
+        url = try free(url, named: path != nil, call)
         let bad = Check.structure(p).filter { $0.level == .problem }
         bad.prefix(4).forEach { call.warn($0.text) }
         if bad.count > 4 { call.warn("There are \(bad.count - 4) more problems; check lists them all.") }
@@ -202,6 +199,38 @@ enum Output {
         }
         let job = x.start(p, comp: c.id, to: url, s), now = x.wait(job.id, wait, news: call.progress) ?? job
         return report(now, call, p.id)
+    }
+
+    /// The place itself, when nothing is there yet or it may be replaced; else the same with a number.
+    private static func free(_ url: URL, named: Bool, _ call: Call) throws -> URL {
+        if try call.flag("overwrite") ?? false, FileManager.default.fileExists(atPath: url.path) { return url }
+        let free = call.engine.exports.free(url)
+        if free != url, named { call.warn("There already is a “\(url.lastPathComponent)”, so this one is “\(free.lastPathComponent)”. Send \"overwrite\": true to replace it.") }
+        return free
+    }
+
+    private static let captions = ["srt", "vtt"]
+
+    /// The captions as a file of their own, for players and websites that show them themselves.
+    private static func subtitles(_ call: Call, _ f: Finder, _ path: String?, _ ending: String) throws -> CommandResult {
+        let p = f.project, from = try f.moment("from") ?? 0, to = try f.moment("to") ?? .infinity
+        var cues: [Captions.Cue] = []
+        for k in f.comp.clips.filter({ $0.notes == Structure.note && $0.kind == .text && $0.enabled && $0.end > from && $0.start < to }).sorted(by: { ($0.start, -$0.lane) < ($1.start, -$1.lane) }) {
+            let start = max(k.start, from) - from, text = k.prop("text").value.text
+            // Some designs show one caption with several texts.
+            if let l = cues.last, abs(l.start - start) < 0.01 { if !l.text.contains(text) { cues[cues.count - 1].text += "\n" + text }; continue }
+            cues.append(Captions.Cue(start: start, end: min(k.end, to) - from, text: text))
+        }
+        guard !cues.isEmpty else { throw CommandError("There are no captions \(from > 0 || to.isFinite ? "in this part" : "on the timeline"). add_captions puts them there.") }
+        var url = try file(path ?? p.name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-"), ending, overwrite: true, call)
+        if url.pathExtension.lowercased() != ending { url = url.deletingPathExtension().appendingPathExtension(ending) }
+        url = try free(url, named: path != nil, call)
+        let write = { [url, cues] in
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Captions(cues).write(to: url)
+        }
+        if let d = call.draft { d.afterwards { try? write() } } else { try write() }
+        return CommandResult("Wrote \(Read.count(cues.count, "caption")) to \(url.path).", project: p.id, data: ["file": .string(url.path), "captions": .num(cues.count)])
     }
 
     private static func report(_ j: Exports.Job, _ call: Call, _ project: ID?) -> CommandResult {
@@ -256,8 +285,7 @@ enum Output {
         // Some send the parts of it side by side.
         let more = call.takeRest()
         if var d = o.object { for m in more where d[m.name] == nil { d[m.name] = m.value }; o = .object(d) }
-        let before = o.first("id", "name")?.text.flatMap { EffectRegistry.shared[CustomEffects.camel($0)] }, d = try CustomEffects.save(o)
-        if before != nil, CustomEffects.isMine(d.id) { call.warn("It replaces an earlier version. Frames that were drawn with that one can keep it until the app or this program starts again.") }
+        let d = try CustomEffects.save(o)
         return CommandResult("“\(d.name)” works and is saved: use it as \"\(d.id)\".\n\(Library.describe(d))", data: ["effect": .string(d.id)])
     }
 
