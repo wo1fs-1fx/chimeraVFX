@@ -22,7 +22,7 @@ extension RetroEffects {
     static let disposableCamera = EffectDef(
         "disposableCamera", "Disposable Camera", .retro,
         about: "Snapshots from a cardboard film camera of the nineties: a hard flash in the middle and darkness behind, a cheap plastic lens, grain, a light leak and an orange date. Moving, or as a series of photos.",
-        tags: ["party", "flash photo", "film camera", "point and shoot", "single use", "snapshot", "35mm", "analog", "light leak", "date stamp", "90s", "2000s", "nostalgia", "photo dump", "lomo", "toy camera"],
+        tags: ["party", "flash photo", "film camera", "point and shoot", "single use", "snapshot", "35mm", "analog", "light leak", "date stamp", "90s", "2000s", "nostalgia", "photo dump", "lomo", "toy camera", "indie sleaze", "friends", "photo", "film photo", "vintage", "dump"],
         params: [
             .percent("flash", "Flash", 60, 0...100, "Hard light from the camera: the middle shines, the rest sinks into the dark"),
             .choice("film", "Film", "warm", [("warm", "Warm"), ("green", "Green"), ("night", "Purple Night"), ("expired", "Expired"), ("mono", "Black and White")], "How the film sees colors"),

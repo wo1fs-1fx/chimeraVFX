@@ -5,7 +5,7 @@ extension Y2KEffects {
     static let bouncingLogo = EffectDef(
         "bouncingLogo", "Bouncing Logo", .y2k,
         about: "The clip or word shrinks and drifts from edge to edge like the logo on an idle disc player, with a new color at every bounce. You choose the second in which it hits the corner exactly.",
-        tags: ["screensaver", "screen saver", "dvd logo", "disc player", "bounce", "idle", "corner hit", "logo", "meme", "float", "y2k", "2000s"],
+        tags: ["screensaver", "screen saver", "dvd logo", "disc player", "bounce", "idle", "corner hit", "logo", "meme", "float", "y2k", "2000s", "bouncing", "dvd", "screen savers", "standby"],
         params: [
             .percent("size", "Size", 36, 5...100, "How large the clip or word is while it travels", slider: 10...80),
             .px("speed", "Speed", 330, 0...4000, "How far it flies in a second", slider: 60...1200),
@@ -58,7 +58,7 @@ extension Y2KEffects {
     static let windowTrail = EffectDef(
         "windowTrail", "Window Trail", .y2k,
         about: "The clip in the window of a frozen computer: dragged around, it leaves copy after copy behind. Also as the bouncing cards of a won card game, or as a storm of error messages.",
-        tags: ["lag", "frozen window", "not responding", "error", "solitaire", "winning cards", "cascade", "copies", "glitch", "crash", "webcore", "desktop", "meme", "y2k", "90s", "2000s"],
+        tags: ["lag", "frozen window", "not responding", "error", "solitaire", "winning cards", "cascade", "copies", "crash", "webcore", "desktop", "meme", "y2k", "90s", "2000s", "windows", "popups", "message box", "virus", "dragged window", "error message", "trails", "windows of errors", "freeze", "glitched"],
         params: [
             .choice("path", "Movement", "drag", [("drag", "Dragged Around"), ("cards", "Bouncing Cards"), ("stairs", "One After Another")], "How the copies come about"),
             .percent("size", "Size", 36, 5...100, "How large the picture in the window is", slider: 10...70),
