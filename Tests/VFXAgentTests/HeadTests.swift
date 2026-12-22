@@ -62,11 +62,11 @@ import VFXRender
         return Answer(code: p.terminationStatus, answer: j, files: files.map(out.appendingPathComponent), progress: steps.split(separator: "\n").compactMap { (try? JSON.parse(Data($0.utf8)))?["fraction"]?.double })
     }
 
-    private func ask(_ words: String, picture: URL? = nil, options: JSON = [:]) throws -> Answer {
+    private func ask(_ words: String, picture: URL? = nil, options: JSON = [:], tool: String? = nil) throws -> Answer {
         let out = try folder()
         var j: [String: JSON] = ["request": .string(words), "options": options, "return": "files"]
         if let picture { j["image"] = ["name": .string(picture.lastPathComponent), "data_base64": .string(try Data(contentsOf: picture).base64EncodedString())] }
-        return try answer(start([out.path], input: JSON.object(j).string(), into: out), out)
+        return try answer(start([out.path], input: JSON.object(j).string(), into: out, tool: tool), out)
     }
 
     private func probe(_ u: URL?) throws -> MediaItem { try Bench().engine.tools.probe(try #require(u).path) }
@@ -138,6 +138,9 @@ import VFXRender
         let text = home.appendingPathComponent("notes.txt")
         try "no picture".write(to: text, atomically: true, encoding: .utf8)
         #expect(try ask("make it black and white", picture: text).said.contains("no picture"))
+        let torn = home.appendingPathComponent("torn.jpg"), whole = try Data(contentsOf: Material.sunset)
+        try (whole.prefix(200) + Data(count: max(0, whole.count - 200))).write(to: torn)
+        #expect(try ask("make it black and white", picture: torn).said.hasPrefix("The attached picture can't be read"))
         // Chimera stops a job: it ends at once and leaves nothing.
         let long = try folder(), p = try start([long.path], input: #"{"request": "a 60 second intro that says WAIT", "options": {}}"#, into: long)
         Thread.sleep(forTimeInterval: 1.5)
@@ -145,6 +148,27 @@ import VFXRender
         p.terminate()
         let stopped = try answer(p, long)
         #expect(stopped.code == 1 && stopped.said == "Stopped." && Date().timeIntervalSince(since) < 6)
+    }
+
+    /// Another program can stop the graphics processor in the middle of a video. Then only the video is made again, not the edits.
+    @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func onceMoreWhenAVideoFails() throws {
+        let tool = home.appendingPathComponent("tool"), real = Bundle(for: Bench.self).bundleURL.deletingLastPathComponent().appendingPathComponent("chimeravfx").path
+        try """
+        #!/bin/sh
+        for list; do :; done
+        if grep -q export_video "$list" && [ ! -e "$0.failed" ]; then
+            touch "$0.failed"
+            "\(real)" "$@" | sed 's/"ok" : true/"ok" : false/; s/"message" : "/&The export ran out of video memory. /'
+            rm "$CHIMERA_OUT"/*.mp4
+        else
+            exec "\(real)" "$@"
+        fi
+        """.write(to: tool, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+        let a = try ask("a tv static background that says AGAIN, 2 seconds", tool: tool.path)
+        #expect(a.ok && a.files.count == 1 && a.said.contains("“TV Static” behind it") && FileManager.default.fileExists(atPath: tool.path + ".failed"), "\(a.said)")
+        let p = try ProjectStore(folder: cache.appendingPathComponent("home/Projects")).load(try #require(head.videos.first).id)
+        #expect(p.comps.flatMap(\.clips).filter { $0.says == "AGAIN" }.count == 1)
     }
 }
 
