@@ -23,8 +23,8 @@ public final class LookStore: @unchecked Sendable {
     public let folder: URL
     /// A folder for each program that has ChimeraFX in it.
     private let hosts: URL
-    /// Deleted files go to the Trash. Tests turn that off.
-    var trash = true
+    /// Deleted files go to the Trash. Not in tests, which have a home of their own.
+    var trash = ProcessInfo.processInfo.environment["CHIMERAVFX_HOME"] == nil
 
     private enum Source {
         case app
@@ -121,6 +121,22 @@ public final class LookStore: @unchecked Sendable {
         let c = LookStore.read(File(url: file, stamp: "", program: nil))
         if let p = c.problem { throw CommandError(p) }
         return try c.looks.map { try save($0.look.json, name: $0.look.name) }
+    }
+
+    /// The file a look is in, when it lies in the Looks folder.
+    public func file(_ id: String) -> URL? {
+        switch current().first(where: { $0.look.id == id })?.source {
+        case .file(let u), .pack(let u): return u
+        default: return nil
+        }
+    }
+
+    /// Whether `delete` works for a look: it is one of the user's own, and not one that belongs to another program.
+    public func canDelete(_ id: String) -> Bool {
+        switch current().first(where: { $0.look.id == id })?.source {
+        case .file, .studio: return true
+        default: return false
+        }
     }
 
     /// Deletes one of the user's looks. Built-in ones, and those that belong to other programs, stay.
