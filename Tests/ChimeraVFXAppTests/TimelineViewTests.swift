@@ -40,7 +40,7 @@ import VFXRender
 
     /// What is in reach is found, whichever edge it is near. A cut or a marker loses to nothing that is further away, and to a beat or a keyframe
     /// only when that is much nearer.
-    @Test func sticksToWhatIsMeant() throws {
+    @Test func sticksToWhatIsMeant() {
         var g = Chance(3)
         for _ in 0..<300 {
             let all = (0..<g.roll(60)).map { SnapTarget(Double(g.roll(300)) / 30, g.one(of: [.clipEdge, .beat, .marker, .keyframe]) ?? .beat, "t\($0)") }
@@ -59,8 +59,8 @@ import VFXRender
         #expect(b.snap([10.01], 0.08)?.target.kind == .beat)
         // Where beats are too close together there are still the bars, as in the ruler.
         var bars = Snapper((0..<1000).map { SnapTarget(Double($0) * 0.02, $0 % 8 == 0 ? .bar : .beat, "") })
-        let bar = try #require(bars.snap([10.03], 0.08))
-        #expect(bar.target.kind == .bar && abs(bar.target.t - 10.08) < 1e-9)
+        let bar = bars.snap([10.03], 0.08)?.target
+        #expect(bar?.kind == .bar && abs((bar?.t ?? 0) - 10.08) < 1e-9)
         // A beat right beside a cut: the cut, wherever one points.
         var c = Snapper([SnapTarget(10, .clipEdge, "cut"), SnapTarget(10.02, .beat, "beat")])
         #expect([9.95, 10.0, 10.02, 10.06].allSatisfy { c.snap([$0], 0.08)?.target.kind == .clipEdge })

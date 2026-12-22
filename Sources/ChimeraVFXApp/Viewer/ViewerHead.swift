@@ -124,7 +124,7 @@ private struct ProblemSign: View {
 
     var body: some View {
         if !model.problems.isEmpty {
-            IconButton("exclamationmark.triangle.fill", "Something couldn't be drawn as it should. Click to see what.", glyph: 11, tint: Theme.warn) { show() }.background(Anchor("problems"))
+            IconButton("exclamationmark.triangle.fill", "Something couldn’t be drawn as it should. Click to see what.", glyph: 11, tint: Theme.warn) { show() }.background(Anchor("problems"))
         }
     }
 

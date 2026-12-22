@@ -56,7 +56,7 @@ private final class SpokenCard: SpokenPart {
     init(_ c: Card, _ r: CGRect, _ s: CardSheet) {
         card = c
         super.init(.button, c.name, r, s)
-        setAccessibilityHelp(c.about)
+        setAccessibilityHelp(c.about.typeset)
     }
     override func accessibilityLabel() -> String? {
         let gone = MainActor.assumeIsolated { if case .media(let id) = card.item { return sheet?.state.missing.contains(id) ?? false } else { return false } }

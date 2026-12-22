@@ -86,6 +86,21 @@ struct LibraryPanelTests {
         #expect(await ModelBench.until { s.searching && s.shelves.isEmpty })
     }
 
+    /// A search goes on in a tab where it finds something. One that would be empty shows all it has instead.
+    @Test func otherTabsAreNeverEmpty() async throws {
+        let s = try await library()
+        s.query = "vhs"
+        #expect(await ModelBench.until { s.searching && s.hits[.transitions] ?? 0 > 0 && s.hits[.looks] ?? 0 == 0 })
+        s.model.browse(.transitions)
+        #expect(await ModelBench.until { s.tab == .transitions && s.searching && !s.shelves.isEmpty } && s.query == "vhs")
+        s.model.browse(.looks)
+        #expect(await ModelBench.until { s.tab == .looks && !s.searching && !s.shelves.isEmpty } && s.query.isEmpty)
+        // From the menu of an effect to its card.
+        s.query = "blur"
+        s.model.browse(to: .effect("vhs", preset: nil), in: .effects)
+        #expect(await ModelBench.until { !s.searching && s.picked.count == 1 && s.lead?.item.key == "effect:vhs" && !s.picked[0].hasPrefix("recent") })
+    }
+
     /// The best hit is selected by itself. Back in the shelves everything is as before, or what was picked is shown where it belongs.
     @Test func selectionAfterASearch() async throws {
         let s = try await library()

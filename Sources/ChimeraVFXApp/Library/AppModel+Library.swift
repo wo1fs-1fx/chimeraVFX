@@ -16,7 +16,9 @@ extension AppModel {
         defer { if clips.contains(where: { $0.kind != .audio }), revision != before, let end = clips.map(\.end).max() { player.seek(end); timeline.reveal(end) } }
         if how == .free { insert(list, at: .playhead, name: name); return }
         if comp.lane(0).locked, list.contains(where: { $0.kind != .audio }) {
-            say("The main lane is locked.", [.init(title: "Unlock") { [weak self] in self?.editComp("Unlock Lane") { $0.lanes[0]?.locked = false } }])
+            say("The main lane is locked.", [.init(title: "Unlock", fits: { [weak self] in self?.comp.lane(0).locked ?? false }) { [weak self] in
+                self?.editComp("Unlock Lane") { $0.lanes[0]?.locked = false }
+            }])
             return
         }
         // Sound goes to the first lane below that is open.
@@ -60,6 +62,24 @@ extension AppModel {
         select(k.id)
         player.seek(k.start)
         timeline.reveal(k.start)
+    }
+
+    /// A tab of the library was chosen. One in which the search finds nothing shows all it has: whoever goes there has finished searching.
+    func browse(_ t: PanelState.Library) {
+        if let l = library, l.searching, l.hits[t] ?? 0 == 0 { l.query = "" }
+        panels.library = t
+        panels.showLibrary = true
+    }
+
+    /// Shows where something stands in the library.
+    func browse(to i: LibraryItem, in t: PanelState.Library) {
+        library?.query = ""
+        browse(t)
+        // (A library that was hidden all the time is made first.)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            guard let l = self?.library, let c = l.shelves.lazy.filter({ !["recent", "favorites"].contains($0.id) }).flatMap(\.cards).first(where: { $0.item.key == i.key }) else { return }
+            l.show(cards: [c.id])
+        }
     }
 
     // MARK: Files and folders
