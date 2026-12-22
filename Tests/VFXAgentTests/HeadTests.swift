@@ -201,6 +201,18 @@ import VFXRender
         #expect(half.ok && half.said.contains("“HALLO”"), "\(half.said)")
     }
 
+    /// What can't be tidied up afterwards is no reason to say that the video isn't made.
+    @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func tidyingUpDoesNotFail() throws {
+        let fm = FileManager.default, old = cache.appendingPathComponent("pictures/old"), picture = old.appendingPathComponent("a.png")
+        try fm.createDirectory(at: old, withIntermediateDirectories: true)
+        try "x".write(to: picture, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -9000)], ofItemAtPath: picture.path)
+        try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: old.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: old.path) }
+        let r = try ask("a 1 second intro that says HI")
+        #expect(r.ok && r.files.count == 1, "\(r.said)")
+    }
+
     /// A song goes under a project of the person's as well, right away or later, and one that can't be read is told.
     @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func aSongForAProject() throws {
         let b = Bench(), projects = home.appendingPathComponent("app/Projects")

@@ -250,6 +250,28 @@ import VFXRender
         }
     }
 
+    /// A clip whose file is gone has a sign for it, before its other ones, until the file is back.
+    @Test func clipsOfMissingFilesHaveASign() async throws {
+        let there = ModelBench.home.appendingPathComponent("Gone \(UUID().uuidString).png")
+        let m = try ModelBench.open { p in
+            p.media = [MediaItem(id: "m", name: "Gone", kind: .image, path: there.path, width: 40, height: 30)]
+            p.mainComp.clips = [Clip.plain("a", 0, 4, .image) { $0.media = "m"; $0.locked = true }, .plain("b", 4, 8)]
+        }
+        let pane = TimelinePane(m)
+        pane.sync()
+        func signs(_ id: ID) -> [String] {
+            guard let b = pane.scene.blocks[id] else { return [] }
+            let r = CGRect(x: 0, y: 0, width: 400, height: 40)
+            return ClipPainter.badges(b, r, in: pane.scene, view: r).signs.map(\.badge.help)
+        }
+        m.files.look(again: true)
+        #expect(await ModelBench.until { signs("a") == ["Its file can’t be found", "Locked"] })
+        #expect(signs("b") == [])
+        try ModelBench.png().write(to: there)
+        m.files.look(again: true)
+        #expect(await ModelBench.until { signs("a") == ["Locked"] })
+    }
+
     // MARK: A hand on it
 
     /// The timeline in a window that is never shown, worked with the mouse.
@@ -402,5 +424,23 @@ import VFXRender
             // The work goes on with the same clips.
             if m.comp.clips.count != 6 || g.chance(0.3) { while !m.done.isEmpty { m.undo() }; try await rest() }
         }
+    }
+
+    /// Small words in capitals can be told apart, on the timeline and in the inspector.
+    @Test func capitalsDontRunTogether() throws {
+        Fonts.register(Places.resources)
+        // (Not from the theme, and in a weight of its own: what was looked for before ours was there is remembered.)
+        let f = Fonts.font("Archivo", size: 11, weight: 610) as NSFont
+        try #require(f.fontName.hasPrefix("Archivo"))
+        func wide(_ s: String) -> Double { Double(CTLineGetTypographicBounds(Ink.line(s, f, Theme.text).text, nil, nil, nil)) }
+        for (a, b) in [("KEEP", "YOUR"), ("THANK", "YOU"), ("OF", "TAPE")] {
+            let gap = wide(a + " " + b) - wide(a) - wide(b)
+            #expect(gap > 0.17 * 11, "\(a) \(b): \(gap)")
+            var kerned = 0
+            for run in Theme.spaced(a + " " + b, f).runs where run.swiftUI.kern != nil { kerned += 1 }
+            #expect(kerned == 1)
+        }
+        // The system's own letters are left alone.
+        #expect(Theme.spaced("THANK YOU", TextBox.mono).runs.count == 1)
     }
 }

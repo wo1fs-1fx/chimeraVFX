@@ -141,9 +141,10 @@ struct ClipPainter {
 
     struct Sign { let badge: Block.Badge; let x: CGFloat; let width: CGFloat }
     /// The small signs at the right end of a clip's name, as many as leave the name enough room, and whether its kind's symbol has a place
-    /// before the name: that gives way to them. `r` is the clip's `bar`; `lane` is what it lies on.
-    static func badges(_ b: Block, _ r: CGRect, on lane: Lane, view: CGRect) -> (signs: [Sign], symbol: Bool) {
-        let badges = (lane.locked && !b.clip.locked ? [.symbol("lock.fill", "Its lane is locked")] : []) + (b.serves.map { [.text("matte", "Not shown itself: “\($0)” shows only where this is")] } ?? []) + b.badges
+    /// before the name: that gives way to them. `r` is the clip's `bar`.
+    static func badges(_ b: Block, _ r: CGRect, in scene: LaneScene, view: CGRect) -> (signs: [Sign], symbol: Bool) {
+        let lost: [Block.Badge] = scene.isLost(b.clip) ? [.lost] : [], lane = scene.comp.lane(b.clip.lane)
+        let badges = lost + (lane.locked && !b.clip.locked ? [.symbol("lock.fill", "Its lane is locked")] : []) + (b.serves.map { [.text("matte", "Not shown itself: “\($0)” shows only where this is")] } ?? []) + b.badges
         let end = min(r.maxX, max(view.maxX, r.minX + 60)) - 6, start = nameStart(r, view), symbol = b.symbol != nil && end - start > 40
         guard !badges.isEmpty else { return ([], symbol) }
         let name = b.title.width
@@ -171,14 +172,16 @@ struct ClipPainter {
         let off = look.contains(.off), light: CGFloat = off ? 0.6 : 1
         guard r.width >= 16 else { return }
         var x = ClipPainter.nameStart(r, view), right = min(r.maxX, max(view.maxX, r.minX + 60)) - 6
-        let extra = ClipPainter.badges(b, r, on: scene.comp.lane(b.clip.lane), view: view)
+        let extra = ClipPainter.badges(b, r, in: scene, view: view)
         if extra.symbol, let s = b.symbol {
             Ink.draw(Ink.symbol(s, 8.5, ink.withAlphaComponent(0.75)), around: CGPoint(x: x + 5.5, y: mid), alpha: light, in: c)
             x += 15
         }
         for g in extra.signs {
             switch g.badge {
-            case .symbol(let s, _): Ink.draw(Ink.symbol(s, 8, ink), around: CGPoint(x: g.x + g.width / 2, y: mid), alpha: 0.8 * light, in: c)
+            case .symbol(let s, _):
+                let lost = g.badge == .lost
+                Ink.draw(Ink.symbol(s, 8, lost ? Theme.warn : ink), around: CGPoint(x: g.x + g.width / 2, y: mid), alpha: lost ? 1 : 0.8 * light, in: c)
             case .text(let s, _):
                 c.setAlpha(0.8 * light)
                 Ink.draw(Ink.line(s, ClipPainter.badgeFont, ink), at: CGPoint(x: g.x, y: mid + 3.2), in: c)

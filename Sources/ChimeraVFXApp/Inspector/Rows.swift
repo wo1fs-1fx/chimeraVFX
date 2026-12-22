@@ -202,7 +202,7 @@ struct SettingControl: View {
         case .number: number
         case .angle:
             HStack(spacing: Columns.gap) {
-                Dial(value: r.value.number, up: ["rotation", "rotationX", "rotationY"].contains(spec.id), lit: r.changed) { set(.number(spec.fit($0)), $1) }
+                Dial(value: r.value.number, up: ["rotation", "rotationX", "rotationY", "animRotation"].contains(spec.id), lit: r.changed) { set(.number(spec.fit($0)), $1) }
                 field(r.value.number, "") { set(.number($0), $1) }
             }
         case .point: if spec.isLinked || PointRow.sizes.contains(spec.id) { PointRow(desk: desk, columns: columns, spec: spec, r: r) } else { pair }

@@ -122,6 +122,26 @@ struct ClipEditTests {
         #expect(m.comp.clip("b")!.duration == 2 && m.player.time == 4)
     }
 
+    /// The key for a cut pressed twice cuts once: what lies over and under the cut stays whole, unless it is selected or nothing else is there.
+    @Test func aCutIsMadeOnce() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 6), .plain("t", 1, 8, .text, lane: 1), .plain("s", 0, 9, .audio, lane: -1)]
+        }
+        m.player.seek(3)
+        for _ in 1...3 { m.split() }
+        for start in [true, false] { m.trimToPlayhead(atStart: start) }
+        #expect(m.done.count == 1 && m.comp.clips.count == 4 && m.comp.clip("t")?.duration == 7 && m.comp.clip("s")?.duration == 9)
+        #expect(m.toast?.text.contains("select it first") ?? false)
+        m.select("t")
+        m.split()
+        #expect(m.comp.clip("t")?.duration == 2 && m.comp.clip("s")?.duration == 9)
+        // Where the picture ends the rest can still be cut off.
+        m.select([])
+        m.player.seek(6)
+        m.trimToPlayhead(atStart: false)
+        #expect(m.comp.clips.filter { $0.lane == 1 }.map(\.end).max() == 6)
+    }
+
     @Test func framesByKeys() throws {
         let m = try film(), f = m.comp.frame
         // A clip between two others moves, and those give way.

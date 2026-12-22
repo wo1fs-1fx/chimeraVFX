@@ -326,6 +326,10 @@ import VFXRender
         let c = try b.comp, back = try #require(c.clips.first { $0.name.contains("(background)") })
         #expect(back.lane < 0 && back.fit == .fill && back.muted && back.start == 13 && back.duration == 4 && back.effects.first?.type == "gaussianBlur" && back.link == c.clip("c5")?.link)
         #expect(b.ok(["op": "fit_media"]).message.contains("Nothing to do"))
+        // A sound doesn't “fill the frame already”.
+        b.ok(["op": "add_clip", "media": .string(Material.song.path), "as": "song", "lane": -1])
+        let song = try #require(try b.comp.clips.first { $0.kind == .audio }).id
+        b.no(["op": "fit_media", "clip": .string(song)], "only heard", "no picture")
         #expect(b.ok(["op": "fit_media", "clip": "c1"]).message.contains("c1 “beach” fills the frame already"))
         // Cropped it fills the frame, so the copy behind it goes, too.
         b.ok(["op": "fit_media", "clip": "c5", "style": "crop"])

@@ -268,6 +268,16 @@ import VFXCore
         #expect(try h.undo("a", redo: false, who: "Ada") == "Name 1")
     }
 
+    /// A step without a name is “a change”, whoever made it.
+    @Test func undoOfAStepWithoutAName() throws {
+        let b = try Bench.colors()
+        for who in ["tester", "Bob"] {
+            try b.engine.host.edit("trip", who: who) { p in p.name = who; return ((), "") }
+            let r = b.ok(["op": "undo"])
+            #expect(r.message.hasPrefix("Undid: a change"), "\(r.message)")
+        }
+    }
+
     /// An agent that tries out a lot and takes it back again can still undo what it did before.
     @Test func manyTriesLeaveTheWayBackOpen() throws {
         let s = store(), h = FileHost(store: s)

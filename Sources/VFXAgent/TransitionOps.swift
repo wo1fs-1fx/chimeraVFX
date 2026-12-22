@@ -76,6 +76,8 @@ enum Transitions {
                 call.op.args.forEach { _ = call[$0.name] }
                 return CommandResult("Nothing to change: all cuts are plain ones.")
             }
+            // All of them would go, which is more than was asked.
+            if try call.integer("every", 1...100) ?? 1 > 1 { throw CommandError("“every” is for putting transitions on, so nothing was taken off. Name the clips that lose theirs: \(Show.call("remove_transition", ["clip": "c2, c4"])).") }
             if let x = call.handed(to: "remove_transition", without: "transition", call.has("clip") || call.has("at") ? [:] : ["clip": "all"], "A plain cut is one without a transition, so remove_transition was used.") { throw x }
         }
         let d = try call.detoured("transition") { try def(name, note: call.warn) }, dissolve = try def(nil)

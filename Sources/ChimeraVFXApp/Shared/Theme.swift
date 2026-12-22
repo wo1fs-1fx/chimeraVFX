@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import VFXCore
+import VFXEffects
 import VFXRender
 
 /// The look of the app: the Chimera family's graphite with a breath of violet, lit in purple.
@@ -47,6 +48,20 @@ enum Theme {
     /// Archivo for words, at the family's sizes: 10 labels, 11 rows, 12 text, 13 titles.
     static func font(_ size: CGFloat = 12, _ weight: Double = 500, width: Double = 100) -> NSFont {
         found(Cut(size: size, weight: weight, width: width)) { Fonts.font("Archivo", size: Double(size), weight: weight, width: width) as NSFont }
+    }
+
+    /// Words in our font, a little farther apart than it sets them: at these sizes "KEEP YOUR" would read as one word.
+    static func spaced(_ s: NSMutableAttributedString, _ f: NSFont) {
+        if f.fontName.hasPrefix("Archivo") { WordSpace.open(s, by: 0.02 * Double(f.pointSize), holds: true) }
+    }
+    static func spaced(_ s: String, _ f: NSFont) -> AttributedString {
+        let n = NSMutableAttributedString(string: s, attributes: [.font: f])
+        spaced(n, f)
+        var out = AttributedString(s)
+        n.enumerateAttribute(.kern, in: NSRange(location: 0, length: n.length)) { k, at, _ in
+            if let k = k as? Double, let r = Range(at, in: out) { out[r].swiftUI.kern = CGFloat(k) }
+        }
+        return out
     }
 
     /// Numbers that don't dance while they change.

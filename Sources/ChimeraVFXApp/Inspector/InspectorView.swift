@@ -336,6 +336,7 @@ struct TitleBody: View, Equatable {
                 IconButton("scribble.variable", "Draw a mask of any shape, point by point", on: desk.arms(.pen), size: 22, glyph: 11) { if let k = desk.clip { desk.arm(.pen, k) } }
             }
         case .blur: Switch(blurs) { on in desk.model.editClips("Motion Blur") { $0.motionBlur = on } }.environment(\.controlName, part.title).padding(.trailing, Columns.edge - 7)
+            .help("Blurs the clip where it moves across the frame. For what moves inside a video, as in a speed ramp, there is the effect Real Motion Blur")
         default: if used, over { IconButton("arrow.uturn.backward", "Reset \(part.title)", size: 22, glyph: 10) { if let k = desk.clip { desk.reset(part, k) } } }
         }
     }
