@@ -446,7 +446,7 @@ The function gives the color of the pixel at fx.uv, multiplied by its alpha.
 - Helpers: vnoise(p), fbm(p), rgb2hsv, hsv2rgb, sdBox, blendScreen(a, b), plain(c) and premul(rgb, a) to change a color without its alpha. Grain picks a new pattern with floor(fx.time * 24.0).
 - "kind": "generator" makes a picture of its own (there is no fx.src), for add_generator.
 - "kind": "transition": fx.from(uv) and fx.to(uv) are the two pictures. At fx.progress 0 it has to give exactly the first, at 1 exactly the second.
-- A loop ends by itself after 4096 rounds. do … while, #include and functions that call themselves are refused, and so is what takes seconds for one picture.
+- A loop ends by itself after 4096 rounds. do … while, #include and functions that call themselves are refused, and so is what takes a second for one picture in HD.
 - Several steps: "passes": [{"run": "bright", "scale": 0.5}, {"blur": 20}, {"run": "effect"}]. fx.prev(uv) is the step before, fx.pass(0, uv) the first one.
 
 ## Files

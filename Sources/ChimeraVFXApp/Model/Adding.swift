@@ -304,37 +304,18 @@ extension AppModel {
         guard let here = project?.id, let u = Places.file(m, project: other), Places.path(u, project: other).hasPrefix("asset:") else { return m }
         var n = m
         n.path = u.path
-        attempt { n.path = Places.path(try AppModel.copied(u, to: here), project: here) }
+        attempt { n.path = Places.path(try Places.copy(u, to: here), project: here) }
         return n
-    }
-
-    /// Copies a file into a project's own folder, once.
-    private nonisolated static func copied(_ u: URL, to project: ID) throws -> URL {
-        let fm = FileManager.default, own = Places.assets(project), name = u.deletingPathExtension().lastPathComponent
-        try fm.createDirectory(at: own, withIntermediateDirectories: true)
-        var to = own.appendingPathComponent(u.lastPathComponent), i = 2
-        while fm.fileExists(atPath: to.path), !fm.contentsEqual(atPath: u.path, andPath: to.path) { to = own.appendingPathComponent("\(name) \(i)").appendingPathExtension(u.pathExtension); i += 1 }
-        if !fm.fileExists(atPath: to.path) { try fm.copyItem(at: u, to: to) }
-        return to
-    }
-
-    /// The file itself, or a copy that stays: what lies in the system's folder for temporary things is gone in a moment (a screenshot
-    /// dragged in from its thumbnail, a picture out of a mail).
-    nonisolated static func kept(_ u: URL, in project: ID) throws -> URL {
-        let path = u.standardized.path
-        return path.contains("/var/folders/") && Places.path(u, project: project) == path ? try copied(u, to: project) : u
     }
 
     /// Looks at a file for a project. A copy that stays is only made of what can be used, and is then what the project knows.
     nonisolated static func item(from u: URL, for project: ID) throws -> MediaItem {
         var m = try MediaProbe.inspect(u)
-        let own = try copying.sync { try kept(u, in: project) }
+        let own = try Places.kept(u, project: project)
         if own != u { m = try MediaProbe.inspect(own) }
         m.path = Places.path(own, project: project)
         return m
     }
-    /// One copy after another: each looks for a name that is free.
-    private nonisolated static let copying = DispatchQueue(label: "vfx.copying", qos: .userInitiated)
 
     // MARK: Files
 

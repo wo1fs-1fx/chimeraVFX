@@ -304,7 +304,7 @@ final class StartState {
                     p.name = self.freeName(p.name)
                     p.id = m.store.freeID(p.name)
                     m.attempt {
-                        for i in p.media.indices { p.media[i].path = Places.path(try AppModel.kept(URL(fileURLWithPath: p.media[i].path), in: p.id), project: p.id) }
+                        for i in p.media.indices { p.media[i].path = Places.path(try Places.kept(URL(fileURLWithPath: p.media[i].path), project: p.id), project: p.id) }
                         try m.store.save(p)
                     }
                     if converted, p.media.allSatisfy({ $0.path.hasPrefix("asset:") }) { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
