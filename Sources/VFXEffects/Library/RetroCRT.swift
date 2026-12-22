@@ -15,21 +15,26 @@ extension RetroEffects {
             .percent("mask", "Mask", 60, 0...100, "How clearly the phosphor pattern shows").when("type", "slot", "grille", "dots"),
             .percent("glow", "Glow", 50, 0...200, "Light that spreads in the glass"),
             .percent("curve", "Curvature", 45, 0...100, "Bulging glass with round corners; 0 is flat and fills the frame"),
-            .percent("fringes", "Color Fringes", 35, 0...200, "Red and blue drift apart towards the corners, like a tube that needs adjusting"),
+            .percent("fringes", "Color Fringes", 35, 0...200, "Red and blue drift apart towards the corners, like a tube that needs adjusting")
+                .when("type", "slot", "grille", "dots"),
             .percent("flicker", "Flicker", 25, 0...100, "An unsteady picture with a soft band that rolls through it"),
             .percent("reflection", "Reflection", 25, 0...100, "A window mirrored in the glass"),
         ],
         presets: [
-            EffectPreset("Living Room TV", ["scanlines": 60, "lines": 240, "type": "slot", "mask": 70, "glow": 70, "curve": 60, "fringes": 50, "flicker": 30, "reflection": 55]),
-            EffectPreset("Arcade", ["scanlines": 95, "lines": 240, "type": "slot", "mask": 75, "glow": 80, "curve": 35, "fringes": 20, "flicker": 10, "reflection": 10]),
-            EffectPreset("Studio Monitor", ["scanlines": 80, "lines": 480, "type": "grille", "mask": 60, "glow": 25, "curve": 12, "fringes": 5, "flicker": 5, "reflection": 0]),
+            EffectPreset("Living Room TV", ["scanlines": 60, "lines": 240, "type": "slot", "mask": 70, "glow": 70, "curve": 80, "fringes": 55, "flicker": 30, "reflection": 70]),
+            EffectPreset("Arcade", ["scanlines": 95, "lines": 240, "type": "slot", "mask": 75, "glow": 120, "curve": 25, "fringes": 20, "flicker": 10, "reflection": 10]),
+            EffectPreset("Studio Monitor", ["scanlines": 80, "lines": 480, "type": "grille", "mask": 60, "glow": 25, "curve": 8, "fringes": 5, "flicker": 5, "reflection": 0]),
             EffectPreset("Computer Monitor", ["scanlines": 45, "lines": 400, "type": "dots", "mask": 60, "glow": 35, "curve": 35, "fringes": 25, "flicker": 15, "reflection": 35]),
             EffectPreset("Worn Out", ["scanlines": 65, "lines": 240, "type": "slot", "mask": 60, "glow": 150, "curve": 70, "fringes": 180, "flicker": 85, "reflection": 30]),
             EffectPreset("Extreme Close-up", ["scanlines": 90, "lines": 72, "type": "slot", "mask": 100, "glow": 60, "curve": 0, "fringes": 15, "flicker": 10, "reflection": 0]),
+            EffectPreset("Green Monitor", ["type": "green", "scanlines": 85, "lines": 300, "glow": 110, "curve": 45, "flicker": 20, "reflection": 35]),
+            EffectPreset("Amber Monitor", ["type": "amber", "scanlines": 85, "lines": 300, "glow": 110, "curve": 45, "flicker": 20, "reflection": 35]),
         ],
         passes: [.run("signal"), .blur(scale: 0.5, input: 0) { 5 + $0["glow"] * 0.10 }, .blur(scale: 0.25, input: 0) { 40 + $0["glow"] * 0.5 }, .run("tube")],
         animated: true,
         margin: { 10 + ($0["glow"] > 0 ? 60 + $0["glow"] * 0.8 : 0) },
+        // Small pictures can't show 240 lines.
+        showcase: ["lines": 66, "scanlines": 95, "mask": 85, "glow": 75, "curve": 65, "reflection": 45],
         shader: """
         // Linear light, as sharp along a line as such a line can be, and averaged over its height.
         float4 signal(FX fx, P p) {

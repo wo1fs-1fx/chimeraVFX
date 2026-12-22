@@ -72,9 +72,9 @@ final class ViewerPane: NSView {
 
     private func settle() {
         guard alone, let w = window else { return }
-        // Not while it is being used.
+        // Not while it is being used. (In a test run the real pointer has nothing to do with it.)
         let p = convert(w.mouseLocationOutsideOfEventStream, from: nil)
-        if bar.frame.insetBy(dx: -8, dy: -8).contains(p), w.isKeyWindow || Saved.testing == false { wake(); return }
+        if !Saved.testing, bar.frame.insetBy(dx: -8, dy: -8).contains(p) { wake(); return }
         fade(0, 0.35)
         if picture.frame.contains(p) { NSCursor.setHiddenUntilMouseMoves(true) }
     }

@@ -229,7 +229,7 @@ extension PaintEffects {
             EffectPreset("Fine", ["size": 8, "split": 45]),
             EffectPreset("Big Dabs", ["size": 34, "split": 60, "stretch": 70, "relief": 70]),
             EffectPreset("Vivid", ["size": 18, "split": 100, "density": 95]),
-            EffectPreset("Airy", ["size": 12, "density": 40, "split": 40, "ground": "#FFFFFF"]),
+            EffectPreset("Airy", ["size": 14, "density": 46, "split": 40, "ground": "#F3EADA"]),
             EffectPreset("On Dark", ["size": 16, "density": 60, "ground": "#15131C"]),
         ],
         passes: [
@@ -260,7 +260,7 @@ extension PaintEffects {
           float cell = max(p.size, 3.0), thread_ = 5.0 * fx.px;
           // The canvas is toned with the picture's colors, more where dots leave little of it.
           float4 here = fx.pass(4, fx.uv);
-          float3 rgb = mix(p.ground.rgb, plain(here), 0.75 * p.density * p.density * step(0.01, here.a)) * (0.92 + 0.12 * weave(fx.pos / thread_, thread_));
+          float3 rgb = mix(p.ground.rgb, plain(here), 0.92 * smoothstep(0.35, 0.95, p.density) * step(0.01, here.a)) * (0.92 + 0.12 * weave(fx.pos / thread_, thread_));
           float a = 0.0;
           float3 from = lightFrom(-2.2, 1.0);
           for (int l = 0; l < 4; l++) {
@@ -273,11 +273,11 @@ extension PaintEffects {
               float2 d = flowAt(fx, 3, o);
               to = float2(dot(to, d) / (1.0 + 0.55 * p.stretch), dot(to, float2(-d.y, d.x)) * (1.0 + 0.45 * p.stretch));
               float r = cell * (0.44 + 0.16 * h.x), wobble = 1.0 + 0.09 * sin(atan2(to.y, to.x) * 3.0 + h.y * TAU) + 0.06 * sin(atan2(to.y, to.x) * 5.0 + h.x * 20.0);
-              if (length(to) < r * wobble) { best = h.z; q = to / (r * wobble); at = o; rnd = h; r0 = r; }
+              if (length(to) < r * wobble + 0.5) { best = h.z; q = to / (r * wobble); at = o; rnd = h; r0 = r; }
             }
             if (best < 0.0) continue;
             float4 t = fx.pass(4, at / fx.size);
-            float cover = clamp((1.0 - length(q)) * r0, 0.0, 1.0) * smoothstep(0.35, 0.65, t.a);
+            float cover = clamp((1.0 - length(q)) * r0 + 0.5, 0.0, 1.0) * smoothstep(0.35, 0.65, t.a);
             float3 dab = dotColor(plain(t), fract(rnd * float3(13.7, 91.1, 47.3)), p.split);
             // A flat dome with bristle marks.
             float m = length(q), mark = vnoise(float2(q.y * 3.5 + rnd.x * 9.0, q.x * 0.8)) - 0.5;

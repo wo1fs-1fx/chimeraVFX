@@ -322,6 +322,8 @@ final class ViewerView: NSView, KeyTaker {
         if typing.clip == nil { window?.makeFirstResponder(self) }
         let p = point(e)
         below?.cancel(); below = nil
+        // (Left over when the end of a drag got lost, as when the Mac put a dialog in front.)
+        drag = nil
         known = nil
         look(at: p, e.modifierFlags)
         let w = StagePress(at: map.stage(p), point: p, flags: e.modifierFlags, count: e.clickCount)
@@ -354,7 +356,7 @@ final class ViewerView: NSView, KeyTaker {
     /// A drag that starts on no handle: moves what is under the pointer, or draws a frame around clips to select them.
     private func take(_ q: StagePress, _ s: StageScene) -> StageDrag? {
         let hits = s.hits(q.at)
-        if hits.contains(where: { model.selection.contains($0) }) || s.rigs.contains(where: { $0.corners.map { BoxHandles.inside(q.point, $0.map(map.view)) } ?? false }) {
+        if hits.contains(where: { model.selection.contains($0) }) || s.onSelected(q.point) {
             isMoving = true
             return q.flags.contains(.option) ? copies(q, s) : box.move(q, s)
         }
@@ -420,7 +422,8 @@ final class ViewerView: NSView, KeyTaker {
         if typing.clip == nil { model.endGesture() }
         note = nil; guides = []; dragCursor = nil
         changed()
-        if let p = pointer { look(at: p, NSEvent.modifierFlags) }
+        // A drag may end anywhere, and beside the view the pointer means nothing here.
+        if let p = pointer, bounds.contains(p.cg) { look(at: p, NSEvent.modifierFlags) } else { pointer = nil; grip = nil; over = nil }
     }
 
     /// Selects the front clip under the pointer; again at the same place, the one below it.
@@ -459,10 +462,10 @@ final class ViewerView: NSView, KeyTaker {
 
     // MARK: Keys
 
-    /// Escape gives a drag up; the handles have keys of their own.
+    /// Escape gives a drag up, other keys wait until it is over; the handles have keys of their own.
     func take(_ e: NSEvent) -> Bool {
         if let d = drag {
-            guard e.keyCode == 53 else { return false }
+            guard e.keyCode == 53 else { return true }
             d.cancel()
             drag = nil; press = nil
             model.cancelGesture()
@@ -541,14 +544,15 @@ final class ViewerView: NSView, KeyTaker {
     func fitView() { model.viewer.zoom = nil; model.viewer.pan = .zero }
 
     override func otherMouseDown(with e: NSEvent) {
+        guard press == nil, drag == nil else { return }
         window?.makeFirstResponder(self)
         let p = point(e)
         pointer = p
         drag = pan(StagePress(at: map.stage(p), point: p, flags: [], count: 1))
         showCursor()
     }
-    override func otherMouseDragged(with e: NSEvent) { pointer = point(e); if let d = drag, let p = pointer { d.move(map.stage(p), []) } }
-    override func otherMouseUp(with e: NSEvent) { drag = nil; finish() }
+    override func otherMouseDragged(with e: NSEvent) { guard press == nil else { return }; pointer = point(e); if let d = drag, let p = pointer { d.move(map.stage(p), []) } }
+    override func otherMouseUp(with e: NSEvent) { guard press == nil else { return }; drag = nil; finish() }
 }
 
 private extension NSCursor {

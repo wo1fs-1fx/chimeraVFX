@@ -15,9 +15,10 @@ extension GlitchEffects {
             .choice("by", "Sort By", "brightness", [("brightness", "Brightness"), ("hue", "Hue"), ("saturation", "Saturation")], "What the pixels of a streak are put in order by"),
             .px("line", "Line Width", 3, 1...60, "Thickness of the streaks", slider: 1...20),
             .percent("uneven", "Uneven", 65, 0...100, "Streaks of different lengths, with some lines left alone"),
+            .percent("over", "Run Over Edges", 50, 0...100, "How far streaks run out of letters, cut-outs and small clips. Nothing to see on a picture that fills the frame"),
         ],
         presets: [
-            EffectPreset("Melting Sky", ["length": 900, "low": 38, "line": 2]),
+            EffectPreset("Melting Sky", ["length": 1500, "low": 20, "high": 80, "line": 2, "uneven": 25]),
             EffectPreset("Side Wind", ["angle": 0, "length": 600, "low": 25]),
             EffectPreset("Dark Rain", ["low": 0, "high": 45, "length": 700, "uneven": 85]),
             EffectPreset("Coarse Threads", ["line": 12, "length": 800, "low": 20, "uneven": 90, "angle": -90]),
@@ -27,8 +28,10 @@ extension GlitchEffects {
             .run("cells", scale: 0.6),
             .run("runs", scale: 0.6, times: { _ in 4 }),
             .run("order", scale: 0.6, times: { _ in 36 }),
+            .run("behind", scale: 0.6, times: { _ in 4 }),
             .run("show"),
         ],
+        margin: { min($0["over"] / 100 * $0["length"], 480) },
         shader: tools + """
         // The grid the sort works on: i counts cells along the direction, j the lines. It lies in the corner of the steps' pictures.
         struct Grid {
@@ -52,12 +55,13 @@ extension GlitchEffects {
         }
         static bool wanted(float4 c, P p) { float l = luma(plain(c)); return c.a > 0.5 && l >= p.low && l <= p.high + 0.003; }
 
-        // The color of each cell. Alpha: 0 goes on with the run, 1 starts a new one, 2 stays where it is.
+        // The color of each cell. Alpha: 0 goes on with the run, 1 starts a new one, 2 stays where it is, 3 is empty.
         float4 cells(FX fx, P p) {
           float2 room = floor(fx.size / fx.padS * 0.6 + 0.5); Grid g(fx, p, room); float2 c = cellAt(fx, g, room);
           if (!g.has(c)) return 0.0;
           float4 s = look(fx, g, c), before = look(fx, g, c - float2(1.0, 0.0));
           float3 r = hash32(float2(c.y, 7.0)); float most = p.length / g.step_.x * (1.0 - p.uneven * 0.75 * r.x);
+          if (s.a <= 0.5) return float4(0.0, 0.0, 0.0, 3.0);
           if (!wanted(s, p) || most < 1.5 || r.z < p.uneven * 0.2) return float4(plain(s), 2.0);
           float at = c.x + r.y * most; bool cut = floor(at / most) != floor((at - 1.0) / most);
           return float4(plain(s), cut || !wanted(before, p) ? 1.0 : 0.0);
@@ -85,10 +89,29 @@ extension GlitchEffects {
           bool less = b.a < a.a || (b.a == a.a && y < x), more = b.a > a.a || (b.a == a.a && y > x);
           return (o > l ? less : more) ? b : a;
         }
+        // How many cells back along the line the picture ends: 1 is this very cell, 0 means there is none within 256 cells.
+        float4 behind(FX fx, P p) {
+          float2 room = float2(fx.prevT.get_width(), fx.prevT.get_height()); Grid g(fx, p, room); float2 c = cellAt(fx, g, room);
+          if (!g.has(c)) return 0.0;
+          int w = 1 << (2 * fx.iter);
+          for (int k = 0; k < 4; k++) {
+            float2 d = c - float2(k * w, 0.0); if (d.x < 0.0) break;
+            float n = fx.iter == 0 ? step(fx.passT[0].read(g.texel(d)).a, 2.5) : fx.prevT.read(g.texel(d)).r;
+            if (n > 0.0) return n + float(k * w);
+          }
+          return 0.0;
+        }
         float4 show(FX fx, P p) {
           float4 s = fx.src(); texture2d<float> t = fx.passT[2]; Grid g(fx, p, float2(t.get_width(), t.get_height()));
           float2 at = g.of(fx.map(fx.uv) * g.full), c = floor(at);
-          if (!g.has(c) || fx.passT[0].read(g.texel(c)).a > 1.5) return s;
+          if (!g.has(c)) return s;
+          if (s.a < 0.999 && p.over > 0.0) {
+            // Streaks run on where the picture ends: a few long ones, many short ones. They thin out on their way, so words stay readable.
+            float n = fx.passT[3].read(g.texel(c)).r; float2 r = hash22(float2(c.y, 19.0));
+            float reach = p.over * p.length * pow(r.x, 4.5 * p.uneven) * step(p.uneven * 0.2, r.y), far = (n - 1.0) * g.step_.x / max(reach, 1.0);
+            if (n > 0.0 && far < 1.0) s += float4(t.read(g.texel(c - float2(n - 1.0, 0.0))).rgb, 1.0) * (1.0 - s.a) * (1.0 - 0.75 * far);
+          }
+          if (fx.passT[0].read(g.texel(c)).a > 1.5) return s;
           // Smooth along the streak, as long as the neighbor belongs to it too.
           float f = at.x - c.x - 0.5; float2 d = c + float2(f < 0.0 ? -1.0 : 1.0, 0.0);
           float4 a = t.read(g.texel(c)), b = g.has(d) ? t.read(g.texel(d)) : a;

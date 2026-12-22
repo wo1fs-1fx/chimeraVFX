@@ -1,0 +1,85 @@
+import Foundation
+import Testing
+import VFXAgent
+import VFXCore
+@testable import ChimeraVFXApp
+
+/// What lies around the editor: finding things, projects made from files, exports.
+@MainActor @Suite(.serialized)
+struct ShellTests {
+    private func found(_ q: String, _ names: [String]) -> [String] {
+        let w = Matcher.words(q)
+        return names.compactMap { n in Matcher.score(w, .init(n, "")).map { (n, $0) } }.sorted { $0.1 > $1.1 }.map(\.0)
+    }
+
+    @Test func thePaletteKnowsWhatIsMeant() {
+        let names = ["Outline Stack", "Nest Clips", "Directional Blur", "Gaussian Blur", "Glow", "Go to End", "Reduce Noise", "Interference", "Rename…", "Split at Playhead", "Café Lights"]
+        #expect(found("nest", names).first == "Nest Clips")
+        #expect(found("gb", names).first == "Gaussian Blur")
+        #expect(found("blur gau", names) == ["Gaussian Blur"])
+        #expect(found("ren", names).first == "Rename…")
+        #expect(found("BLUR", names).prefix(2).sorted() == ["Directional Blur", "Gaussian Blur"])
+        #expect(found("cafe", names) == ["Café Lights"])
+        #expect(found("zzz", names).isEmpty)
+        // The letters that light up are counted in letters, whatever they take in bytes.
+        #expect(Matcher.marks(Matcher.words("ren"), "Rename…") == [0, 1, 2])
+        #expect(Matcher.marks(Matcher.words("lig"), "Café Lights") == [5, 6, 7])
+    }
+
+    @Test func filesMakeAProjectThatFitsThem() {
+        let photo = MediaItem(id: "a", name: "sunset.jpg", kind: .image, path: "/a", width: 4000, height: 3000)
+        let video = MediaItem(id: "b", name: "summer_trip-01.MOV", kind: .video, path: "/b", duration: 7, width: 1081, height: 1920, fps: 23.976, hasAudio: true)
+        let song = MediaItem(id: "c", name: "song.m4a", kind: .audio, path: "/c", duration: 90, hasAudio: true)
+        func made(_ items: [MediaItem]) -> Project { StartState.project(with: items, lines: 1080, fps: 30, own: (1000, 1000), still: 4) }
+
+        let p = made([photo, video, video, song]), c = p.mainComp
+        #expect(p.name == "Summer trip 01" && c.width == 1080 && c.height == 1920 && abs(c.fps - 23.976) < 0.001)
+        #expect(p.media.count == 3 && c.clips.count == 3)
+        // (Four seconds, as whole frames of the video.)
+        #expect(abs((c.clips.first { $0.kind == .image }?.duration ?? 0) - 4) < 0.02)
+        #expect(c.clips.first { $0.kind == .video }?.start == c.clips.first { $0.kind == .image }?.end)
+        #expect(c.clips.first { $0.kind == .audio }?.start == 0)
+
+        let still = made([photo]).mainComp, sound = made([song]).mainComp
+        #expect(still.width == 1920 && still.height == 1080 && still.fps == 30)
+        #expect(sound.width == 1000 && sound.height == 1000)
+    }
+
+    @Test func words() {
+        #expect("It can't, won't 'quote'".typeset == "It can’t, won’t 'quote'")
+        #expect(Connect.quoted("/Applications/chimeraVFX.app/x") == "/Applications/chimeraVFX.app/x")
+        #expect(Connect.quoted("/My Mac's Apps/x") == "'/My Mac'\\''s Apps/x'")
+        let now = Date()
+        #expect(Ago.text(now - 5, now: now) == "just now" && Ago.text(now - 7200, now: now) == "2 hours ago")
+        #expect(lengthText(15.2) == "0:15" && lengthText(4000) == "1:06:40")
+        #expect(StartState.title("") == "Untitled" && StartState.title("IMG_0042.HEIC") == "IMG 0042")
+    }
+
+    @Test func exportsNeverTakeANameThatIsTaken() throws {
+        let folder = ModelBench.home.appendingPathComponent("Names", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for n in ["Trip.mp4", "Trip 2.mp4", "Frames"] { try Data().write(to: folder.appendingPathComponent(n)) }
+        let q = ExportQueue()
+        #expect(q.freeName(folder.appendingPathComponent("Trip.mp4")).lastPathComponent == "Trip 3.mp4")
+        #expect(q.freeName(folder.appendingPathComponent("Frames")).lastPathComponent == "Frames 2")
+        #expect(q.freeName(folder.appendingPathComponent("New.mp4")).lastPathComponent == "New.mp4")
+    }
+
+    @Test func exportsOfAgentsShowInTheApp() async throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1)] }
+        let id = try #require(m.project?.id), e = CommandEngine(host: AppHost(m))
+        m.exports.follow(e)
+        let good = ModelBench.home.appendingPathComponent("agent.mp4"), bad = URL(fileURLWithPath: "/System/agent.mp4")
+        let (a, b) = await Task.detached {
+            func run(_ to: URL) -> CommandResult { e.run(["op": "export_video", "project": .string(id), "file": .string(to.path), "size": "320x180", "wait": 0], who: "Claude") }
+            return (run(good), run(bad))
+        }.value
+        #expect(a.ok && b.ok)
+        #expect(await ModelBench.until { m.exports.finished.count == 2 })
+        #expect(m.exports.finished.allSatisfy { $0.who == "Claude" } && m.exports.running.isEmpty && m.exports.waiting.isEmpty && !m.exports.isBusy)
+        #expect(m.exports.hasFailed && FileManager.default.fileExists(atPath: good.path))
+        if case .done(let r) = m.exports.finished[0].state { #expect(abs(r.seconds - 1) < 0.01) } else { Issue.record("The first one should have worked.") }
+        m.exports.clear()
+        #expect(m.exports.jobs.isEmpty)
+    }
+}

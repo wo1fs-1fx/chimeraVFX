@@ -320,7 +320,7 @@ extension GenerateEffects {
             .percent("sun", "Sun Size", 100, 0...250, "0 takes it away"),
             .percent("glow", "Glow", 70, 0...200, "How much the neon shines"),
             .color("line", "Grid", "#FF3DF2"),
-            .color("sunTop", "Sun Top", "#FFE45C"),
+            .color("sunTop", "Sun Top", "#FFE45C").when("sun", over: 0),
             .color("sunLow", "Sun Bottom", "#FF2E88"),
             .color("haze", "Horizon", "#B0329A"),
             .color("sky", "Sky", "#0D0524"),

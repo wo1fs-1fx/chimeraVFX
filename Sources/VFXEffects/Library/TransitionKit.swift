@@ -3,7 +3,7 @@ import VFXCore
 /// What transitions share: settings with the same meaning everywhere, and shader helpers.
 enum TransitionKit {
     static func direction(_ def: Double, _ help: String = "Which way it goes: 0 right, 90 down, 180 left, -90 up") -> ParamSpec { .angle("angle", "Direction", def, help) }
-    static func motionBlur(_ def: Double = 100) -> ParamSpec { .percent("blur", "Motion blur", def, 0...400, "Smears fast movement as a camera does; 100 is natural") }
+    static func motionBlur(_ def: Double = 100) -> ParamSpec { .percent("blur", "Motion Blur", def, 0...400, "Smears fast movement as a camera does; 100 is natural") }
     static func backdrop(_ hex: String = "#0D0C12") -> ParamSpec { .color("backdrop", "Backdrop", hex, "Behind the pictures while they move; make it see-through to show the clips below") }
     static func center(_ help: String = "The point everything happens around") -> ParamSpec { .spot("center", "Center", 50, 50, help) }
 

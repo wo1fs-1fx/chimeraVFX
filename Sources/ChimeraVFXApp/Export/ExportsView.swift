@@ -9,7 +9,10 @@ struct ExportsView: View {
     var body: some View {
         let q = model.exports
         VStack(alignment: .leading, spacing: 0) {
-            if let j = q.running { RunningExport(job: j) { q.stop(j) }.padding(14) }
+            ForEach(q.running) { j in
+                if j.id != q.running.first?.id { Line() }
+                RunningExport(job: j) { q.stop(j) }.padding(14)
+            }
             if !q.waiting.isEmpty {
                 Line()
                 VStack(alignment: .leading, spacing: 2) {
@@ -21,9 +24,9 @@ struct ExportsView: View {
                 .padding(14)
             }
             if !q.finished.isEmpty {
-                if q.running != nil { Line() }
+                if !q.running.isEmpty { Line() }
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack { Label10(q.hasFailed ? "Finished" : "Done"); Spacer(); LinkButton("Clear", size: 11) { q.clear(); if q.running == nil { model.panels.over = nil } } }.padding(.trailing, -7)
+                    HStack { Label10(q.hasFailed ? "Finished" : "Done"); Spacer(); LinkButton("Clear", size: 11) { q.clear(); if q.running.isEmpty { model.panels.over = nil } } }.padding(.trailing, -7)
                     ForEach(q.finished.reversed()) { FinishedExport(job: $0) }
                 }
                 .padding(14)
@@ -46,16 +49,20 @@ private struct RunningExport: View {
                 if let i = job.picture { Image(decorative: i, scale: 2).resizable().aspectRatio(contentMode: .fit) } else if !job.settings.format.hasPicture { Image(systemName: "waveform").font(.system(size: 34, weight: .ultraLight)).foregroundStyle(Theme.accent.faded(0.6).ui) }
             }
             .frame(height: 164).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-            Text(job.name).font(Theme.font(12.5, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1).truncationMode(.middle)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(job.name).font(Theme.font(12.5, 600).ui).foregroundStyle(Theme.text.ui).truncationMode(.middle)
+                if let w = job.who { Text("by \(w)").font(Theme.font(11.5, 450).ui).foregroundStyle(Theme.text3.ui).frame(maxWidth: 110, alignment: .leading).fixedSize(horizontal: true, vertical: false) }
+            }
+            .lineLimit(1)
             GeometryReader { g in
                 Capsule().fill(Theme.well.ui).overlay(alignment: .leading) { Capsule().fill(Theme.accent.ui).frame(width: max(5, g.size.width * job.progress)) }
             }
             .frame(height: 5).animation(.linear(duration: 0.2), value: job.progress)
             HStack(spacing: 6) {
                 Text("\(Int(job.progress * 100)) %").font(Theme.digits(11.5, .medium).ui).foregroundStyle(Theme.text.ui)
-                Text(leftText(job.left)).font(Theme.digits(11.5).ui).foregroundStyle(Theme.text3.ui)
+                Text(job.isStopping ? "Stopping…" : leftText(job.left)).font(Theme.digits(11.5).ui).foregroundStyle(Theme.text3.ui)
                 Spacer()
-                TextButton("Stop", height: 23, action: stop)
+                TextButton("Stop", height: 23, action: stop).disabled(job.isStopping)
             }
         }
     }
@@ -69,16 +76,16 @@ private struct FinishedExport: View {
             case .done(let r):
                 VStack(alignment: .leading, spacing: 1.5) {
                     Text(job.name).font(Theme.font(12, 540).ui).foregroundStyle(Theme.text.ui).truncationMode(.middle)
-                    Text("\(ByteCountFormatter.string(fromByteCount: Int64(r.bytes), countStyle: .file)), \(shortText(r.seconds)), took \(shortText(r.took))").font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui)
+                    Text("\(ByteCountFormatter.string(fromByteCount: Int64(r.bytes), countStyle: .file)), \(shortText(r.seconds)), \(job.who.map { "by \($0)" } ?? "took \(shortText(r.took))")").font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui)
                 }
                 Spacer(minLength: 4)
-                if !r.problems.isEmpty { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle(Theme.warn.ui).help(Set(r.problems.values).sorted().joined(separator: "\n")) }
+                if !r.problems.isEmpty { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle(Theme.warn.ui).help(Set(r.problems.values).sorted().joined(separator: "\n").typeset) }
                 IconButton("folder", "Show in Finder", glyph: 11) { Finder.show([job.url]) }
                 if job.settings.format != .png { IconButton("play.fill", "Play", glyph: 10) { Finder.open(job.url) } }
             case .failed(let why):
                 VStack(alignment: .leading, spacing: 1.5) {
                     Text(job.name).font(Theme.font(12, 540).ui).foregroundStyle(Theme.bad.ui).truncationMode(.middle)
-                    Text(why).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text2.ui).lineLimit(8).fixedSize(horizontal: false, vertical: true)
+                    Text(why.typeset).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text2.ui).lineLimit(8).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             default: EmptyView()

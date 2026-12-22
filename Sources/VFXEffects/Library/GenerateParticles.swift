@@ -37,7 +37,8 @@ extension GenerateEffects {
             .percent("power", "Power", 100, 20...250, "How far the burst flies").when("mode", "burst", "cannons"),
             .number("again", "Again After", 0, 0...20, .seconds, "0 goes off once, at the start of the clip").when("mode", "burst", "cannons"),
             .spot("center", "Burst Point", 50, 55).when("mode", "burst"),
-            .choice("shapes", "Pieces", "mix", [("mix", "Mixed"), ("paper", "Paper"), ("dots", "Dots"), ("streamers", "Streamers")]),
+            .choice("shapes", "Pieces", "mix", [("mix", "Mixed"), ("paper", "Paper"), ("dots", "Dots"), ("streamers", "Streamers"), ("stars", "Stars"),
+                ("hearts", "Hearts"), ("bills", "Money")]),
             .seed(),
             .color("color1", "Color 1", "#FF3D6E").in("Colors"),
             .color("color2", "Color 2", "#FFC93C").in("Colors"),
@@ -50,6 +51,8 @@ extension GenerateEffects {
             EffectPreset("Gold", ["color1": "#F7D774", "color2": "#D9A62E", "color3": "#FFF3C4", "color4": "#B57F1E", "amount": 75]),
             EffectPreset("Streamers", ["shapes": "streamers", "amount": 45, "size": 130]),
             EffectPreset("Pastel Dots", ["shapes": "dots", "color1": "#FFB3C7", "color2": "#FFE5A8", "color3": "#B5E8FF", "color4": "#D5C2FF", "speed": 0.6]),
+            EffectPreset("Money Rain", ["shapes": "bills", "color1": "#A9C79A", "color2": "#8FB583", "color3": "#BFD3A8", "color4": "#9CBF93", "size": 170,
+                "amount": 72, "speed": 0.8]),
         ],
         passes: tiled("draw"),
         animated: true,
@@ -86,23 +89,33 @@ extension GenerateEffects {
           o.color = c == 0 ? p.color1 : (c == 1 ? p.color2 : (c == 2 ? p.color3 : p.color4)); return o;
         }
         static float3 reach(FX fx, P p, int i) {
-          Piece o = piece(fx, p, i); return float3(o.at, o.seen < 0.01 ? -1.0 : o.r * (o.kind == 3 ? 3.4 : 1.3) * (1.0 + o.soft));
+          Piece o = piece(fx, p, i); return float3(o.at, o.seen < 0.01 ? -1.0 : o.r * (o.kind == 3 ? 3.4 : (o.kind == 6 ? 2.2 : 1.3)) * (1.0 + o.soft));
         }
         """ + tiles + """
         static float4 paint(FX fx, P p, int i) {
           Piece o = piece(fx, p, i); float unit = 1.0 / (fx.size.y * o.r); float2 q = turn(fx.centered() - o.at, -o.spin) / o.r;
-          float face = cos(o.tilt), wide = max(abs(face), 0.07), d, light;
-          if (o.kind == 3) {
+          float face = cos(o.tilt), wide = max(abs(face), 0.07), d, light; float3 ink = o.color.rgb;
+          if (o.kind == 6) {
+            // A bill, bent a little by the air: frame, portrait and figures only hinted at, as one sees them in flight.
+            float bend = 0.22 * sin(o.tilt * 0.7 + o.h.x * TAU); q.y = (q.y - bend * (q.x * q.x - 1.2)) / wide; d = max(abs(q.x) - 1.90, (abs(q.y) - 0.82) * wide);
+            float fine = max(unit / wide, 0.05), frame = max(abs(q.x) - 1.68, abs(q.y) - 0.60), oval = length(q / float2(0.44, 0.52)) - 1.0,
+                corner = length(abs(q) - float2(1.42, 0.38)) - 0.13;
+            float print = max(0.55 * smoothstep(fine, 0.0, abs(frame)), 0.62 * smoothstep(fine * 2.0, 0.0, oval)) ;
+            print = max(print, 0.60 * smoothstep(fine, -fine, corner)); print = max(print, 0.16 * step(frame, 0.0) * (0.5 + 0.5 * sin(q.y * 34.0)) * step(unit, 0.09));
+            ink = mix(min(ink * 1.12 + 0.05, 1.0), ink * float3(0.22, 0.34, 0.26), print); light = (face > 0.0 ? 0.74 : 0.62) + 0.30 * abs(face) - 0.20 * bend * q.x;
+          } else if (o.kind == 3) {
             // A curled streamer: a ribbon along a wave that shows its two sides in turn.
             float x = q.x * 2.1 + fx.time * p.speed * 2.0 + o.h.x * 9.0, y = 0.55 * sin(x), side = cos(x);
             d = max((abs(q.y - y) / sqrt(1.0 + 1.33 * side * side) - 0.16 - 0.10 * abs(side)), abs(q.x) - 2.9); light = 0.70 + 0.42 * side;
           } else {
             // Tilting around its long side makes it look narrower. It shines when it faces the light and is darker from behind.
-            q.y /= wide; d = o.kind == 2 ? (length(q) - 0.80) * wide : max(abs(q.x) - 0.98, (abs(q.y) - 0.62) * wide);
+            q.y /= wide;
+            d = o.kind == 2 ? (length(q) - 0.80) * wide : (o.kind == 4 ? (sdStar(q, 1.05, 5, 0.50) - 0.06) * wide
+                : (o.kind == 5 ? sdHeart(q * 0.54 + float2(0.0, 0.02)) / 0.54 * wide : max(abs(q.x) - 0.98, (abs(q.y) - 0.62) * wide)));
             light = (face > 0.0 ? 0.62 : 0.50) + 0.42 * abs(face) + 0.55 * pow(abs(face), 24.0) * step(0.0, face);
           }
           float a = o.soft > 0.0 ? smoothstep(o.soft + unit, -o.soft - unit, d) * (1.0 - 0.35 * o.soft) : clamp(0.5 - d / unit, 0.0, 1.0);
-          float3 c = o.color.rgb * light + max(light - 1.0, 0.0) * 0.5; return premul(min(c, 1.0), a * o.color.a * o.seen);
+          float3 c = ink * light + max(light - 1.0, 0.0) * 0.5; return premul(min(c, 1.0), a * o.color.a * o.seen);
         }
         float4 draw(FX fx, P p) {
           float4 o = float4(0.0);
@@ -118,7 +131,7 @@ extension GenerateEffects {
         about: "Blossom petals, rose petals or autumn leaves that sail down turning in the wind, for weddings, spring, autumn and romantic scenes.",
         tags: ["cherry blossom", "sakura", "rose", "leaves", "autumn", "fall", "spring", "wedding", "flowers", "overlay"],
         params: [
-            .percent("amount", "Amount", 50, 0...100, "How many"),
+            .percent("amount", "Amount", 62, 0...100, "How many"),
             .choice("kind", "Kind", "blossom", [("blossom", "Blossom"), ("rose", "Rose Petals"), ("leaf", "Leaves")]),
             .percent("size", "Size", 100, 30...300),
             .number("speed", "Speed", 1, 0...5, .times, slider: 0...3),
@@ -142,7 +155,7 @@ extension GenerateEffects {
         static Piece piece(FX fx, P p, int i) {
           Piece o; float t = fx.time * p.speed + 11.0, f = float(i), k = (f + 0.5) / float(max(count(fx, p), 1));
           o.h = hash31(f * 1.71 + float(p.seed) * 5.9 + 2.0); float3 e = hash31(f * 2.33 + float(p.seed) * 2.9 + 90.0);
-          float near = smoothstep(0.86, 1.0, k); o.r = p.size * (0.0165 * mix(0.6, 1.5, k * k) * (0.8 + 0.4 * e.x) + 0.030 * near);
+          float near = smoothstep(0.86, 1.0, k); o.r = p.size * (0.0195 * mix(0.6, 1.5, k * k) * (0.8 + 0.4 * e.x) + 0.030 * near);
           o.soft = near * p.blur * 0.55;
           // They sail to and fro like a pendulum and tilt into every turn. Once out of the frame they come back on another line.
           float tall = 1.2 + 4.0 * o.r, way = e.y + t * mix(0.075, 0.17, k) * (0.8 + 0.4 * o.h.x) * (1.0 + 0.8 * near) / tall, turn_ = floor(way),
@@ -204,7 +217,7 @@ extension GenerateEffects {
             .choice("kind", "Kind", "heart", [("heart", "Hearts"), ("star", "Stars"), ("bubble", "Bubbles")]),
             .percent("size", "Size", 100, 25...400),
             .number("speed", "Speed", 1, 0...5, .times, slider: 0...3),
-            .percent("from", "From", 50, 0...100, "Where they rise: 0 is the left edge, 100 the right"),
+            .percent("from", "From", 50, 0...100, "Where they rise: 0 is the left edge, 100 the right. Counts once Spread is below 100"),
             .percent("spread", "Spread", 100, 0...100, "How much of the width they fill"),
             .percent("gloss", "Gloss", 60, 0...100, "0 is flat, higher values shine like candy"),
             .seed(),
@@ -281,7 +294,7 @@ extension GenerateEffects {
             .spot("source", "Source", 50, 85).when("mode", "fountain"),
             .percent("size", "Size", 100, 30...400),
             .number("speed", "Speed", 1, 0...5, .times, slider: 0...3),
-            .percent("trails", "Trails", 60, 0...300, "How long a line each spark draws"),
+            .percent("trails", "Trails", 90, 0...300, "How long a line each spark draws"),
             .percent("swirl", "Swirl", 60, 0...150, "How much the hot air throws them about"),
             .percent("glow", "Glow", 100, 0...250),
             .seed(),
@@ -317,7 +330,7 @@ extension GenerateEffects {
           float3 h = hash31(f * 1.31 + float(p.seed) * 8.3 + 4.0), e = hash31(f * 2.93 + float(p.seed) * 1.9 + 60.0);
           float life = p.mode == 1 ? 0.7 + 1.0 * e.z : 1.6 + 2.6 * e.z, way = t / life + e.x, n = floor(way), a = way - n;
           h = fract(h + hash31(n * 0.77 + f)); Spark o; float back = p.trails * 0.045 / life; o.a = path(fx, p, a, life, h, e);
-          o.b = path(fx, p, max(a - back, 0.0), life, h, e); o.r = 0.0017 * p.size * (0.5 + 2.0 * pow(h.z, 4.0)); o.heat = pow(1.0 - a, 2.0);
+          o.b = path(fx, p, max(a - back, 0.0), life, h, e); o.r = 0.0019 * p.size * (0.5 + 1.9 * h.z * h.z * h.z); o.heat = pow(1.0 - a, 1.4);
           // They flicker as they burn, and go out one by one.
           float flick = 0.65 + 0.35 * sin(t * (9.0 + 14.0 * e.y) + e.x * 40.0);
           o.light = smoothstep(0.0, 0.05, a) * smoothstep(1.0, 0.55, a) * flick * (0.45 + 1.1 * h.z); return o;
@@ -349,16 +362,16 @@ extension GenerateEffects {
           if (p.mode == 0) sum = specks(fx, p, q, hot, cool, unit);
           for (int l = 0; l < 2; l++) { float4 ids = listed(fx, l); for (int k = 0; k < 4 && ids[k] >= 0.0; k++) {
             Spark s = spark(fx, p, int(ids[k] + 0.5)); float2 d = s.b - s.a;
-            float along = clamp(dot(q - s.a, d) / max(dot(d, d), 1e-9), 0.0, 1.0), wide = max(s.r * mix(1.0, 0.45, along), unit * 0.75),
+            float along = clamp(dot(q - s.a, d) / max(dot(d, d), 1e-9), 0.0, 1.0), wide = max(s.r * mix(1.0, 0.60, along), unit * 0.75),
                 away = length(q - s.a - d * along) / wide;
-            sum += mix(cool, hot, clamp(s.heat * 1.25 - 0.25 * along, 0.0, 1.0)) * exp(-away * away * 1.3) * s.light * mix(1.0, 0.15, along)
+            sum += mix(cool, hot, clamp(s.heat * 1.25 - 0.25 * along, 0.0, 1.0)) * exp(-away * away * 1.3) * s.light * mix(1.0, 0.20, along)
                 * min(s.r / wide, 1.0) * (1.6 + 2.6 * s.heat);
           } }
           return float4(sum, 1.0);
         }
         float4 shine(FX fx, P p) {
           // The glow around a spark is redder than the spark itself.
-          float3 cool = toLinear(p.cool.rgb), tint = mix(float3(1.0), cool / max(max3(cool.r, cool.g, cool.b), 1e-3), 0.65);
+          float3 cool = toLinear(p.cool.rgb), tint = mix(float3(1.0), cool / max(max3(cool.r, cool.g, cool.b), 1e-3), 0.50);
           float3 c = fx.pass(2, fx.uv).rgb * 1.7 + (fx.pass(3, fx.uv).rgb * 1.7 + fx.pass(4, fx.uv).rgb * 2.6) * tint * p.glow;
           return lightOver(toGamma(1.0 - exp(-c)));
         }
@@ -447,7 +460,7 @@ extension GenerateEffects {
             EffectPreset("Witch Fire", ["core": "#F4FFC9", "flame": "#4DE34A", "edge": "#0B7A4C", "turbulence": 90, "speed": 0.8]),
         ],
         passes: [.run("burn", scale: 0.5), .blur(scale: 0.25) { _ in 30 }, .blur(scale: 0.125, input: 0) { _ in 170 }, .run("show")],
-        animated: true,
+        animated: true, poster: 2,
         shader: kit + """
         // One sheet of flames: noise pulled long and driven upward, the finer the faster, bent sideways more and more with height.
         static float sheet(float2 q, float t, float rise, float high, float wild) {
@@ -457,9 +470,10 @@ extension GenerateEffects {
           float a = snoise(float3(q.x * 1.9, q.y * 0.62 - rise * 0.85, t * 0.25)), b = snoise(float3(q.x * 4.4, q.y * 1.45 - rise * 1.25, t * 0.4)),
               c = snoise(float3(q.x * 10.0, q.y * 3.1 - rise * 1.7, t * 0.7)), d = snoise(float3(q.x * 23.0, q.y * 6.4 - rise * 2.2, t));
           // Tongues of different length; thin bright threads run through them.
-          float tall = high * (0.80 + 0.42 * snoise(float3(q.x * 0.75, 3.0, t * 0.45)) + 0.25 * a), n = 0.52 + 0.34 * a + 0.22 * b + 0.13 * c + 0.07 * d,
-              threads = 1.0 - abs(b + 0.5 * c);
-          up /= max(tall, 0.02); return n + 0.16 * threads * threads - up * 0.82 - 1.7 * max(up - 0.85, 0.0) - 0.10 * smoothstep(0.12, 0.0, max(q.y, 0.0));
+          float tall = high * (0.86 + 0.44 * snoise(float3(q.x * 0.75, 3.0, t * 0.45)) + 0.10 * a), threads = 1.0 - abs(b + 0.5 * c);
+          up /= max(tall, 0.02);
+          // The widest noise counts less toward the tips: flames that tear off are small, not whole sheets.
+          float n = 0.52 + 0.34 * a * mix(1.0, 0.45, smoothstep(0.35, 1.0, up)) + 0.22 * b + 0.13 * c + 0.07 * d; return n + 0.16 * threads * threads - up * 0.82 - 1.7 * max(up - 0.85, 0.0) - 0.10 * smoothstep(0.12, 0.0, max(q.y, 0.0));
         }
         float4 burn(FX fx, P p) {
           float t = fx.time * p.speed, s = 0.62 * p.size, high = p.height / s, rise = t * 1.7 / sqrt(p.size);
