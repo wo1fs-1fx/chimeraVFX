@@ -208,7 +208,7 @@ struct ClipPainter {
         switch k.kind {
         case .video, .image:
             guard size != .small else { return }
-            film(b, CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height - (sound?.height ?? 0)), grid: grid)
+            footage(b, CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height - (sound?.height ?? 0)), grid: grid)
             if let sound { wave(b, sound); mix(b, sound, look) }
         case .audio:
             wave(b, r)
@@ -216,6 +216,7 @@ struct ClipPainter {
         case .text: if size != .small { words(b, r) }
         case .shape: if size != .small { figure(b, r) }
         case .solid:
+            if b.makes { made(b, r, grid: grid); return }
             let color = k.prop("color").keyed(at: 0, path: false).color
             guard size != .small, color.a > 0.02 else { return }
             c.setFillColor(color.ns.cgColor)
@@ -241,20 +242,29 @@ struct ClipPainter {
         return { e.sourceTime(k, at: $0) }
     }
 
-    private func film(_ b: Block, _ r: CGRect, grid: CGFloat) {
+    private func footage(_ b: Block, _ r: CGRect, grid: CGFloat) {
         guard let m = b.item, let p = scene.project, m.width > 0, m.height > 0, r.height > 8 else { return }
-        let k = b.clip
-        let w = max(12, Ink.snap(r.height * CGFloat((Double(m.width) / Double(m.height)).clamped(0.5, 2.4))))
-        let from = max(r.minX, dirty.minX), to = min(r.maxX, dirty.maxX)
+        let still = b.clip.kind == .image, source = source(b.clip)
+        film(b, r, grid: grid, wide: Double(m.width) / Double(m.height)) { strips.picture(m, p.id, at: still ? 0 : source($0), spacing: $1 * b.clip.speed, height: r.height) }
+    }
+
+    /// A clip without a file that makes its own pictures.
+    private func made(_ b: Block, _ r: CGRect, grid: CGFloat) {
+        guard size != .small, let p = scene.project, r.height > 8 else { return }
+        film(b, r, grid: grid, wide: Double(scene.comp.width) / Double(max(1, scene.comp.height))) { strips.made.picture(b, p, scene.comp, at: $0, spacing: $1, height: r.height) }
+    }
+
+    /// Pictures side by side. `picture` gets a moment of the clip, and how many seconds lie between two of them.
+    private func film(_ b: Block, _ r: CGRect, grid: CGFloat, wide: Double, _ picture: (Double, Double) -> CGImage?) {
+        let w = max(12, Ink.snap(r.height * CGFloat(wide.clamped(0.5, 2.4)))), from = max(r.minX, dirty.minX), to = min(r.maxX, dirty.maxX)
         guard to > from else { return }
-        let spacing = Double(w) / per * k.speed, still = k.kind == .image, source = source(k)
         // Seconds of the clip at the grid's start: not 0 while its start is being trimmed.
         let zero = Double(grid - r.minX) / per
         var n = ((from - grid) / w).rounded(.down)
         while grid + n * w < to {
             let x = grid + n * w
-            let t = (zero + (Double(n) + 0.5) * Double(w) / per).clamped(0, k.duration)
-            if let i = strips.picture(m, p.id, at: still ? 0 : source(t), spacing: spacing, height: r.height) {
+            let t = (zero + (Double(n) + 0.5) * Double(w) / per).clamped(0, b.clip.duration)
+            if let i = picture(t, Double(w) / per) {
                 c.draw(i, in: CGRect(x: Ink.snap(x), y: r.minY, width: w, height: r.height))
                 c.setFillColor(ClipPainter.shade.cgColor)
                 c.fill(CGRect(x: Ink.snap(x), y: r.minY, width: 1 / Ink.scale, height: r.height))

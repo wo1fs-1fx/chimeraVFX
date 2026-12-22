@@ -25,6 +25,7 @@ final class HeadsView: NSView {
             }
         }
     }
+    let spoken = HeardParts()
     private var over: Part? { didSet { if over != oldValue { needsDisplay = true; tip() } } }
     private var down: (part: Part, at: CGPoint, value: Value, ref: PropRef?, moved: Bool)?
 
@@ -36,6 +37,9 @@ final class HeadsView: NSView {
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         clipsToBounds = true
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Lanes")
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override var isFlipped: Bool { true }
@@ -277,18 +281,64 @@ final class HeadsView: NSView {
         return buttons(b).first { $0.1.contains(p) }?.0 ?? .lane(b.lane)
     }
 
-    private func tip() {
-        guard let over else { toolTip = nil; return }
-        switch over {
-        case .lane(let l): toolTip = "\(title(l)): click to select its clips, double-click to rename"
-        case .eye(let l): toolTip = scene.comp.lane(l).hidden ? "Show this lane" : "Hide this lane"
-        case .speaker(let l): toolTip = scene.comp.lane(l).muted ? "Unmute this lane" : "Mute this lane"
-        case .lock(let l): toolTip = scene.comp.lane(l).locked ? "Unlock this lane" : "Lock this lane"
-        case .name(let l, let i): toolTip = ref(l, i).flatMap { r in scene.blocks[r.clip].map { "\($0.clip.title(r)) of \($0.name). Click to see its curve" } }
-        case .value: toolTip = "Drag to change it, click to type"
-        case .previous: toolTip = "Previous keyframe"
-        case .diamond(let l, let i): toolTip = ref(l, i).map { model.key($0) == nil ? "Add a keyframe at the playhead" : "Remove this keyframe" }
-        case .next: toolTip = "Next keyframe"
+    private func tip() { toolTip = over.flatMap(help) }
+    private func help(_ q: Part) -> String? {
+        switch q {
+        case .lane(let l): return "\(title(l)): click to select its clips, double-click to rename"
+        case .eye(let l): return scene.comp.lane(l).hidden ? "Show this lane" : "Hide this lane"
+        case .speaker(let l): return scene.comp.lane(l).muted ? "Unmute this lane" : "Mute this lane"
+        case .lock(let l): return scene.comp.lane(l).locked ? "Unlock this lane" : "Lock this lane"
+        case .name(let l, let i): return ref(l, i).flatMap { r in scene.blocks[r.clip].map { "\($0.clip.title(r)) of \($0.name). Click to see its curve" } }
+        case .value: return "Drag to change it, click to type"
+        case .previous: return "Previous keyframe"
+        case .diamond(let l, let i): return ref(l, i).map { model.key($0) == nil ? "Add a keyframe at the playhead" : "Remove this keyframe" }
+        case .next: return "Next keyframe"
+        }
+    }
+
+    // MARK: Told to VoiceOver
+
+    /// Lane by lane: its name and switches, and a group for each keyframe row.
+    func groups() -> [(name: String, parts: [Part])] {
+        scene.goal.bands.flatMap { b -> [(name: String, parts: [Part])] in
+            let title = title(b.lane)
+            return [(title, [.lane(b.lane)] + buttons(b).map(\.0).reversed())] + b.rows.indices.compactMap { i in
+                guard let q = reading(b, i) else { return nil }
+                let values = q.texts.parts.isEmpty ? 1 : q.texts.parts.count
+                return ("\(q.title), \(title)", [.name(b.lane, i)] + (0..<values).map { .value(b.lane, i, $0) } + [.previous(b.lane, i), .diamond(b.lane, i), .next(b.lane, i)])
+            }
+        }
+    }
+
+    func place(of q: Part) -> CGRect {
+        guard let b = scene.layout.band(q.lane) else { return .zero }
+        guard let i = q.row?.index else { return buttons(b).first { $0.0 == q }?.1 ?? CGRect(x: 0, y: b.y - top, width: bounds.width - 70, height: b.height) }
+        let r = rowRect(b, i), m = HeadsView.arrowMid
+        switch q {
+        case .value(_, _, let n):
+            let all = reading(b, i).map { valueRects($0.texts, r) } ?? []
+            return all.indices.contains(n) ? all[n] : CGRect(x: HeadsView.valueEnd - 22, y: r.minY, width: 22, height: r.height)
+        case .previous: return CGRect(x: m - 20, y: r.minY, width: 13, height: r.height)
+        case .diamond: return CGRect(x: m - 6.5, y: r.minY, width: 13, height: r.height)
+        case .next: return CGRect(x: m + 6.5, y: r.minY, width: 13, height: r.height)
+        default: return CGRect(x: 0, y: r.minY, width: 60, height: r.height)
+        }
+    }
+
+    func words(_ q: Part) -> HeardPart.Words {
+        let lane = scene.comp.lane(q.lane), row = q.row.flatMap { r in scene.layout.band(r.lane).flatMap { reading($0, r.index) } }
+        switch q {
+        case .lane(let l): return .init(name: title(l))
+        case .eye: return .init(name: "Hidden", value: lane.hidden)
+        case .speaker: return .init(name: "Muted", value: lane.muted)
+        case .lock: return .init(name: "Locked", value: lane.locked)
+        case .name: return .init(name: row?.title ?? "", selected: row.map { pane.sight.curves.contains($0.ref) } ?? false)
+        case .value(_, _, let n):
+            let parts = row?.texts.parts ?? []
+            return .init(name: parts.count > 1 ? (n == 0 ? "X" : "Y") : "Value", value: parts.indices.contains(n) ? parts[n] : row?.texts.swatch.map { "\(RGBA($0).hex)" })
+        case .previous: return .init(name: "Previous Keyframe", enabled: row?.before ?? false)
+        case .diamond: return .init(name: "Keyframe at the Playhead", value: row?.here ?? false)
+        case .next: return .init(name: "Next Keyframe", enabled: row?.after ?? false)
         }
     }
 
@@ -309,16 +359,28 @@ final class HeadsView: NSView {
         let r = q.row.flatMap { ref($0.lane, $0.index) }
         down = (q, p, r.map { model.value($0) } ?? .number(0), r, false)
         switch q {
+        case .lane(let l): if e.clickCount == 2 { down = nil; rename(l) }
+        // These wait for the button to be let go: they can be dragged, or clicked twice.
+        case .name, .value: break
+        default: act(q, r)
+        }
+        tip()
+    }
+
+    /// What a click on a part does.
+    func act(_ q: Part) { act(q, q.row.flatMap { ref($0.lane, $0.index) }) }
+    private func act(_ q: Part, _ r: PropRef?, adding: Bool = false) {
+        switch q {
+        case .lane(let l): pane.selectLane(l, adding: adding)
         case .eye(let l): change(l, scene.comp.lane(l).hidden ? "Show Lane" : "Hide Lane") { $0.hidden.toggle() }
         case .speaker(let l): change(l, scene.comp.lane(l).muted ? "Unmute Lane" : "Mute Lane") { $0.muted.toggle() }
         case .lock(let l): change(l, scene.comp.lane(l).locked ? "Unlock Lane" : "Lock Lane") { $0.locked.toggle() }
+        case .name: if let r { showCurve(r, adding: adding) }
+        case .value(let l, let i, let n): if let r { type(r, l, i, n) }
         case .previous: if let r { model.jumpKey(r, -1) }
-        case .next: if let r { model.jumpKey(r, 1) }
         case .diamond: if let r { model.toggleKey(r) }
-        case .lane(let l): if e.clickCount == 2 { down = nil; rename(l) }
-        case .name, .value: break
+        case .next: if let r { model.jumpKey(r, 1) }
         }
-        tip()
     }
 
     override func mouseDragged(with e: NSEvent) {
@@ -339,9 +401,7 @@ final class HeadsView: NSView {
         down = nil
         if d.moved { model.giveUp = nil; model.endGesture(); mouseMoved(with: e); return }
         switch d.part {
-        case .name: if let r = d.ref { showCurve(r, adding: e.modifierFlags.contains(.shift) || e.modifierFlags.contains(.command)) }
-        case .value(let l, let i, let n): if let r = d.ref { type(r, l, i, n) }
-        case .lane(let l) where e.clickCount == 1: pane.selectLane(l, adding: e.modifierFlags.contains(.shift) || e.modifierFlags.contains(.command))
+        case .name, .value, .lane: if e.clickCount == 1 || d.part.row != nil { act(d.part, d.ref, adding: !e.modifierFlags.isDisjoint(with: [.shift, .command])) }
         default: break
         }
         mouseMoved(with: e)
@@ -399,7 +459,9 @@ final class HeadsView: NSView {
     }
 
     override func menu(for e: NSEvent) -> NSMenu? {
-        guard let q = part(at: convert(e.locationInWindow, from: nil)) else { return nil }
+        part(at: convert(e.locationInWindow, from: nil)).map(menu)
+    }
+    func menu(for q: Part) -> NSMenu {
         let menus = TimelineMenus(pane)
         if let row = q.row, let r = ref(row.lane, row.index) { return menus.row(r) }
         return menus.lane(q.lane)

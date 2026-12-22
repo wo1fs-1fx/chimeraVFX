@@ -74,6 +74,13 @@ final class Block {
         return b
     }
 
+    /// It makes its own picture: a gradient, noise, fire.
+    private(set) lazy var makes = clip.kind == .solid && clip.effects.contains { $0.enabled && EffectRegistry.shared[$0.type]?.kind == .generator }
+    /// Another number for every other look.
+    private(set) lazy var look: Int = { var h = Hasher(); h.combine(clip.effects); h.combine(clip.props["color"]); return h.finalize() }()
+    /// That picture is the same all the time.
+    private(set) lazy var stands = clip.effects.allSatisfy { e in !(EffectRegistry.shared[e.type]?.animated ?? false) && e.params.values.allSatisfy { !$0.isAnimated } } && !(clip.props["color"]?.isAnimated ?? false)
+
     /// True when only its place on the timeline is another one.
     fileprivate func matches(_ k: Clip, _ p: Project) -> Bool {
         var old = clip

@@ -51,6 +51,8 @@ final class DriverApplication: NSApplication {
 ///   {"studio": "document.title"}               runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back
 ///   {"spoken": "/path/file.txt"}               writes what VoiceOver finds in the front window, a line for each thing: kind, name, value, what else
 ///                                              can be done with it, and where it is. What has no name shows as "?"
+///                                              "press": "Ferry" then does what it does for someone who can't see it, with the first thing of that name
+///                                              ("action": "Increment", "Decrement"; or one of its own actions by name)
 ///   {"close": true}                            closes the window in front (the settings)
 ///   {"agents": "on"}                           looks as if agents could connect (or says why not) without opening a port; "listen" really lets them in,
 ///                                              with port and token in agent.json in the test's own home
@@ -238,7 +240,7 @@ enum Driver {
         if let w = s["wait"]?.double { await pause(w) }
         if let p = s["snap"]?.text { snap(p) }
         // Writing it takes a while with a large project: that isn't the interface's fault.
-        if let p = s["spoken"]?.text { spoken(p) }
+        if let p = s["spoken"]?.text { spoken(p, press: s["press"]?.text, s["action"]?.text ?? "Press"); await pause(0.3) }
         if let p = s["state"]?.text { state(p); await pause(0.05); _ = pulse.take() }
     }
 
@@ -451,7 +453,13 @@ enum Driver {
     }
 
     /// Asked for the way VoiceOver does it: SwiftUI answers nobody else.
-    private static func spoken(_ path: String) {
+    private static func spoken(_ path: String, press wanted: String?, _ action: String) {
+        /// The first one of the name that can do it, with what the system calls that. (Its own actions have long names, with theirs in the middle.)
+        var found: (part: AXUIElement, does: String)?
+        func does(_ e: AXUIElement) -> String? {
+            var a: CFArray?
+            return (AXUIElementCopyActionNames(e, &a) == .success ? a as? [String] : nil)?.first { $0 == "AX" + action || $0.contains("Name:\(action)\n") }
+        }
         func get(_ e: AXUIElement, _ a: String) -> Any? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, a as CFString, &v) == .success ? v : nil }
         func words(_ e: AXUIElement, _ a: String) -> String? { get(e, a).flatMap { ($0 as? String) ?? ($0 as? NSNumber)?.stringValue }.flatMap { $0.isEmpty ? nil : $0 } }
         func frame(_ e: AXUIElement) -> CGRect {
@@ -464,6 +472,7 @@ enum Driver {
         func walk(_ e: AXUIElement, _ deep: Int) {
             guard deep < 80, out.count < 4000 else { return }
             let role = words(e, "AXRole") ?? "?", f = frame(e), name = words(e, "AXDescription") ?? words(e, "AXTitle"), value = words(e, "AXValue") ?? words(e, "AXValueDescription") ?? words(e, "AXPlaceholderValue")
+            if let wanted, name == wanted, found == nil, let d = does(e) { found = (e, d) }
             // The system's own parts know what they are; groups only matter when they have a name.
             if role == "AXScrollBar" || role == "AXSplitter" { return }
             if name != nil || value != nil || !["AXGroup", "AXWindow", "AXSheet", "AXScrollArea", "AXToolbar", "AXSplitGroup"].contains(role), words(e, "AXSubrole")?.hasSuffix("Button") != true {
@@ -481,6 +490,7 @@ enum Driver {
         let all = windows + windows.flatMap { (get($0, "AXChildren") as? [AXUIElement] ?? []).filter { words($0, "AXRole") == "AXSheet" } }
         guard let w = all.last(where: { let f = frame($0); return abs(f.minX - home.minX) < 2 && abs(f.width - home.width) < 2 && abs(f.height - home.height) < 2 }) else { print("driver: VoiceOver doesn't find the window"); return }
         walk(w, 0)
+        if let wanted { print("driver: \(action) \(wanted): \(found.map { AXUIElementPerformAction($0.part, $0.does as CFString) == .success ? "done" : "didn't work" } ?? "not possible")") }
         do { try out.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8); print("driver: \(path) \(out.count) things") } catch { print("driver: \(error)") }
     }
 
