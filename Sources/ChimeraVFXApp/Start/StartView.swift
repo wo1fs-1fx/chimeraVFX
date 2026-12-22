@@ -1,0 +1,244 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import VFXCore
+
+/// What shows without a project: the family's sign and the quickest way in on the left; new and recent projects on the right.
+struct StartView: View {
+    let model: AppModel
+
+    var body: some View {
+        GeometryReader { g in
+            HStack(spacing: 0) {
+                Welcome(model: model).frame(width: min(430, max(320, g.size.width * 0.29)))
+                Line(vertical: true)
+                VStack(alignment: .leading, spacing: 0) {
+                    NewProject(state: model.start, large: g.size.width > 1650)
+                    RecentProjects(model: model, state: model.start)
+                }
+                .padding(.top, 58)
+            }
+        }
+        .background(Theme.window.ui)
+        .onDrop(of: [.fileURL], delegate: Files(state: model.start))
+        .ignoresSafeArea()
+    }
+
+    private struct Files: DropDelegate {
+        let state: StartState
+        func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) }
+        func dropEntered(info: DropInfo) { state.hovering = true }
+        func dropExited(info: DropInfo) { state.hovering = false }
+        func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .copy) }
+        func performDrop(info: DropInfo) -> Bool {
+            state.hovering = false
+            let files = info.itemProviders(for: [.fileURL])
+            Task { @MainActor in
+                var urls: [URL] = []
+                for f in files { if let u = await url(f) { urls.append(u) } }
+                state.start(from: urls)
+            }
+            return !files.isEmpty
+        }
+        private func url(_ p: NSItemProvider) async -> URL? { await withCheckedContinuation { c in _ = p.loadObject(ofClass: URL.self) { u, _ in c.resume(returning: u) } } }
+    }
+}
+
+/// The left side: sign, name, the main button, and whether agents can connect.
+private struct Welcome: View {
+    let model: AppModel
+
+    var body: some View {
+        let s = model.start
+        GeometryReader { g in
+            let mark = SignBoard.fit(g.size).mark
+            ZStack(alignment: .top) {
+                SignBoard(shows: s.hovering ? .arrow : .mark, busy: s.looking > 0)
+                VStack(spacing: 0) {
+                    (Text("chimera").foregroundStyle(Theme.text.ui) + Text("VFX").foregroundStyle(Theme.accent.ui))
+                        .font(Theme.font(mark.width * 0.133, 800, width: 125).ui).kerning(-0.4).fixedSize()
+                    Text(line).font(Theme.font(13, 460).ui).foregroundStyle(Theme.text2.ui).multilineTextAlignment(.center).lineSpacing(3).frame(height: 40, alignment: .top).padding(.top, 9)
+                    MainButton(title: s.looking > 0 ? "Opening…" : "Start from Files…") { s.chooseFiles() }.disabled(s.looking > 0).padding(.top, 22)
+                    Text("or drop them anywhere").font(Theme.font(11, 460).ui).foregroundStyle(Theme.text3.ui).padding(.top, 10)
+                }
+                .padding(.top, mark.maxY + 46)
+                AgentStrip(model: model).frame(maxHeight: .infinity, alignment: .bottom).padding(16)
+            }
+            .frame(width: g.size.width)
+        }
+        .background(Theme.void.ui)
+    }
+
+    private var line: String {
+        let s = model.start
+        if s.looking > 0 { return s.looking == 1 ? "Looking at the file…" : "Looking at \(s.looking) files…" }
+        return s.hovering ? "Let go to start a project with this.\nIt takes the size of the first video." : "Edit, animate and add effects,\nby hand or together with AI agents."
+    }
+}
+
+/// The one large button of the start screen.
+private struct MainButton: View {
+    let title: String
+    let action: () -> Void
+    @State private var over = false
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(Theme.font(13.5, 660).ui).foregroundStyle(Theme.accentInk.ui).padding(.horizontal, 22).frame(height: 36)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill((over ? Theme.accentBright : Theme.accent).ui))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(Press()).onHover { over = $0 }.opacity(enabled ? 1 : 0.5)
+        .help("Makes a project that fits the first video, with the files on its timeline")
+    }
+}
+
+/// Gives way a little while it is pressed.
+struct Press: ButtonStyle {
+    func makeBody(configuration c: Configuration) -> some View { c.label.scaleEffect(c.isPressed ? 0.975 : 1).brightness(c.isPressed ? -0.06 : 0).animation(.easeOut(duration: 0.08), value: c.isPressed) }
+}
+
+private struct AgentStrip: View {
+    let model: AppModel
+    @State private var over = false
+
+    var body: some View {
+        let a = model.agents
+        Button { model.panels.toggle(.agents) } label: {
+            HStack(spacing: 10) {
+                AgentNode(state: a.lamp, pitch: 5, last: a.last)
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(a.port != nil ? "Agents can connect" : (a.failure != nil ? "Agents can’t connect" : "Agents are switched off")).font(Theme.font(12, 580).ui).foregroundStyle(Theme.text.ui)
+                    Text(a.port != nil ? "Claude Code, scripts and local models" : (a.failure != nil ? "Something is in the way" : "Nothing can reach this app")).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui)
+                }
+                Spacer(minLength: 4)
+                Text("Set Up").font(Theme.font(11.5, 600).ui).foregroundStyle((over ? Theme.accentBright : Theme.accent).ui)
+            }
+            .lineLimit(1).padding(.horizontal, 12).frame(height: 46)
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill((over ? Theme.raised : Theme.window).ui))
+            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.edgeSoft.ui, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { over = $0 }
+        .background(Anchor("agents"))
+        .help("How to let an AI agent edit with you")
+    }
+}
+
+/// "New Project": frames in their true proportions. A click makes the project at once.
+private struct NewProject: View {
+    @Bindable var state: StartState
+    /// There is room for larger frames.
+    let large: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 8) {
+                Heading("New Project")
+                Spacer(minLength: 8)
+                Segments($state.lines, [(1080, "1080p"), (2160, "4K")]).help("How large the frame is")
+                Segments($state.fps, state.rates).help("Frames a second")
+            }
+            HStack(alignment: .bottom, spacing: 0) {
+                ForEach(FrameFormat.all) { f in
+                    let s = f.size(lines: state.lines)
+                    FormatCard(name: f.name, ratio: f.ratio, size: s, last: state.format == f.id, large: large) { state.create(f.id) }.help(f.use)
+                    Spacer(minLength: 6)
+                }
+                FormatCard(name: "Custom", ratio: nil, size: (state.customWidth, state.customHeight), last: state.format == "custom", large: large) { state.model?.panels.toggle(.custom) }
+                    .background(Anchor("custom")).help("Any width, height and frame rate")
+            }
+        }
+        .padding(.horizontal, 36)
+    }
+}
+
+/// The name of a part of the start screen.
+struct Heading: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(Theme.font(15, 680, width: 106).ui).foregroundStyle(Theme.text.ui).lineLimit(1) }
+}
+
+private struct FormatCard: View {
+    let name: String
+    /// nil for the custom format, which has a sign for its settings instead.
+    let ratio: String?
+    let size: (width: Int, height: Int)
+    /// ⌘N makes this one.
+    let last: Bool
+    let large: Bool
+    let action: () -> Void
+    @State private var over = false
+
+    var body: some View {
+        let f = frame
+        Button(action: action) {
+            VStack(spacing: 0) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(LinearGradient(colors: [(over ? Theme.accentDeep.faded(0.55) : Theme.raised).ui, (over ? Theme.accentDeep.faded(0.3) : Theme.panel).ui], startPoint: .top, endPoint: .bottom))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder((over ? Theme.accent : Theme.edge).ui, style: StrokeStyle(lineWidth: over ? 1.5 : 1, dash: ratio == nil && !over ? [4, 3] : []))
+                    if let ratio { Text(ratio).font(Theme.font(12, 640, width: 104).ui).foregroundStyle((over ? Theme.text : Theme.text3).ui) } else {
+                        Image(systemName: "slider.horizontal.3").font(.system(size: 13, weight: .medium)).foregroundStyle((over ? Theme.text : Theme.text3).ui)
+                    }
+                }
+                .frame(width: f.width, height: f.height)
+                .frame(height: tallest, alignment: .bottom)
+                HStack(spacing: 5) {
+                    Text(name).font(Theme.font(12, 580).ui).foregroundStyle(Theme.text.ui)
+                    if last { Text("⌘N").font(Theme.font(9.5, 560).ui).foregroundStyle(Theme.text3.ui) }
+                }
+                .padding(.top, 11)
+                Text(verbatim: "\(size.width) × \(size.height)").font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui).padding(.top, 3)
+            }
+            .lineLimit(1).fixedSize().contentShape(Rectangle())
+        }
+        .buttonStyle(Press()).onHover { over = $0 }
+        .accessibilityLabel("New project, \(name), \(size.width) by \(size.height)")
+    }
+
+    private var tallest: CGFloat { large ? 144 : 116 }
+
+    /// All frames cover the same area, so none looks more important than another.
+    private var frame: CGSize {
+        let r = min(3.2, max(0.4, Double(max(1, size.width)) / Double(max(1, size.height)))), area = large ? 12600.0 : 8200
+        var w = (area * r).squareRoot(), h = (area / r).squareRoot()
+        let k = min(1, min((large ? 186 : 150) / w, Double(tallest) / h))
+        w *= k; h *= k
+        return CGSize(width: w.rounded(), height: h.rounded())
+    }
+}
+
+/// Any width, height and frame rate.
+struct CustomFormat: View {
+    let model: AppModel
+
+    var body: some View {
+        let s = model.start
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Custom Format").font(Theme.font(13, 650).ui).foregroundStyle(Theme.text.ui)
+            HStack(spacing: 8) {
+                NumberField(Double(s.customWidth), range: 16...8192, step: 2, integer: true, width: 66) { v, _ in s.customWidth = Int(v) }
+                Text("×").font(Theme.font(11, 500).ui).foregroundStyle(Theme.text3.ui)
+                NumberField(Double(s.customHeight), range: 16...8192, step: 2, integer: true, width: 66) { v, _ in s.customHeight = Int(v) }
+                IconButton("arrow.left.arrow.right", "Swap width and height") { (s.customWidth, s.customHeight) = (s.customHeight, s.customWidth) }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 8) {
+                NumberField(s.fps, range: 1...240, step: 0.25, unit: "fps", digits: 2, width: 66) { v, _ in s.fps = FrameRate(v).value }
+                PickMenu("Common Rates", width: 118) {
+                    ForEach([23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120], id: \.self) { f in Button("\(FrameRate(f).name) fps") { s.fps = FrameRate(f).value } }
+                }
+                Spacer(minLength: 0)
+            }
+            if s.customWidth % 2 != 0 || s.customHeight % 2 != 0 {
+                Text("Videos need even numbers: a pixel will be added when you export.").font(Theme.font(11, 450).ui).foregroundStyle(Theme.warn.ui).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                TextButton("Create Project", style: .accent) { s.create("custom") }
+            }
+            .padding(.top, 2)
+        }
+        .padding(16)
+    }
+}

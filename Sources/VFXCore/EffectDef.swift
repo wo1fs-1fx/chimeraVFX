@@ -97,16 +97,29 @@ public enum EffectAsset: Sendable {
         }
     }
 
+    /// Where a clip or transition is right now.
+    public struct Moment: Sendable, Hashable {
+        /// Seconds since the clip started, its length, and how far it is (0…1).
+        public var time: Double, duration: Double, progress: Double
+        /// The picture's width divided by its height.
+        public var aspect: Double
+        public init(time: Double, duration: Double, progress: Double, aspect: Double) { self.time = time; self.duration = duration; self.progress = progress; self.aspect = aspect }
+    }
+
     /// Text drawn over a clear picture the size of the clip (date stamps, REC, PLAY). Called for every frame: `clock` is the time in the clip.
     case lines(@Sendable (ParamValues, _ clock: Double) -> [Line])
+    /// The same for text that depends on the clip's length or shape (a percentage, a countdown to its end).
+    case linesAt(@Sendable (ParamValues, Moment) -> [Line])
     /// Letters side by side in one row of square cells, white on clear, for effects that draw with characters.
     case glyphs(@Sendable (ParamValues) -> (letters: String, font: String))
     /// A 128×128 blue-noise tile, repeating: even-looking randomness for dithering.
     case blueNoise
     /// The image or video chosen in a `media` setting (clear when there is none).
     case media(String)
-    /// The person or main subject of the picture, white on black, found by Vision.
+    /// The person or main subject of the picture, white on black, found by Vision. `fx.has(i)` is false when there is none.
     case subject
+    /// An asset that is only needed with some settings. Without them it is clear and `fx.has(i)` is false.
+    indirect case when(@Sendable (ParamValues) -> Bool, EffectAsset)
     /// The sound playing now: 64 columns from low to high frequencies (0…1) in the top row, the waveform (0.5 is silence) in the bottom row.
     case sound
 }
@@ -160,24 +173,31 @@ public struct EffectDef: Sendable, Identifiable {
     public let custom: Bool
     /// What its preview in the library is shown on.
     public let stage: Stage
+    /// The moment (in seconds) its still picture in the library shows, for effects that only do something now and then. For
+    /// transitions: how far through (below 1), where half way isn't telling.
+    public let poster: Double
+    /// Settings its picture in the library is made with, when the default ones change nothing (color correction) or little.
+    public let showcase: [String: Value]
 
     public enum Stage: Sendable {
         /// The whole sample picture.
         case picture
         /// Someone cut out of it, for effects that work around the edges (shadows, outlines).
         case cutout
+        /// Someone in front of a green screen.
+        case greenScreen
     }
 
     public init(_ id: String, _ name: String, _ category: EffectCategory, kind: Kind = .filter, about: String, tags: [String] = [], params: [ParamSpec], presets: [EffectPreset] = [],
                 passes: [Pass] = [.run("effect")], assets: [EffectAsset] = [], memory: EffectMemory = .none, animated: Bool = false,
-                margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, shader: String = "") {
+                margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, poster: Double = 1, showcase: [String: Value] = [:], shader: String = "") {
         self.id = id; self.name = name; self.kind = kind; self.category = category; self.about = about; self.tags = tags; self.params = params; self.presets = presets
-        self.passes = passes; self.shader = shader; self.assets = assets; self.memory = memory; self.animated = animated; self.margin = margin; self.custom = custom; self.stage = stage
+        self.passes = passes; self.shader = shader; self.assets = assets; self.memory = memory; self.animated = animated; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.showcase = showcase
     }
 
     public func param(_ id: String) -> ParamSpec? { id == "mix" ? ClipProps.mix : params.first { $0.id == id } }
-    /// Its settings and, for filters, how much of it shows.
-    public var allParams: [ParamSpec] { kind == .filter ? params + [ClipProps.mix] : params }
+    /// Its settings and, for effects and generators, how much of it shows.
+    public var allParams: [ParamSpec] { kind == .filter || kind == .generator ? params + [ClipProps.mix] : params }
 
     /// Its default settings, with some replaced.
     public func values(_ over: [String: Value] = [:]) -> ParamValues {

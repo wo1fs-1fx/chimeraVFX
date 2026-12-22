@@ -1,0 +1,318 @@
+import AppKit
+import SwiftUI
+import VFXCore
+
+/// Left of the title: back to the projects, the library, undo and redo, import.
+struct TopLeft: View {
+    let model: AppModel
+    var body: some View {
+        HStack(spacing: 4) {
+            // (The toolbar complains about items without a size.)
+            Color.clear.frame(width: 1, height: 24)
+            if model.project != nil {
+                IconButton("square.grid.2x2", "All projects (⌘O)") { model.close() }
+                IconButton("sidebar.left", "Library (⌥⌘1)", on: model.panels.showLibrary) { model.panels.showLibrary.toggle() }
+                Line(vertical: true).frame(height: 14).padding(.horizontal, 4)
+                HoldButton("arrow.uturn.backward", tip("Undo", "⌘Z", model.done.last), on: model.panels.over == .history) { model.undo() } hold: { model.panels.toggle(.history) }
+                    .disabled(model.done.isEmpty && model.undone.isEmpty).background(Anchor("history"))
+                IconButton("arrow.uturn.forward", tip("Redo", "⇧⌘Z", model.undone.last)) { model.redo() }.disabled(model.undone.isEmpty)
+                Line(vertical: true).frame(height: 14).padding(.horizontal, 4)
+                IconButton("plus", "Import videos, pictures and sound (⌘I)", glyph: 13) { model.chooseFiles() }
+            }
+        }
+        .padding(.horizontal, 4).rests(model.panels.dimmed)
+    }
+
+    private func tip(_ word: String, _ key: String, _ s: AppModel.Step?) -> String {
+        let what = s.map { "\(word) \($0.name)" + ($0.who.map { " by \($0)" } ?? "") + " (\(key))" } ?? "\(word) (\(key))"
+        return word == "Undo" ? "\(what)\nHold for the history" : what
+    }
+}
+
+/// A button that does something else while it is held down, or with a right-click.
+struct HoldButton: View {
+    let symbol: String
+    let help: String
+    let on: Bool
+    let click: () -> Void
+    let hold: () -> Void
+    @State private var over = false
+    @State private var down = false
+    @Environment(\.isEnabled) private var enabled
+
+    init(_ symbol: String, _ help: String, on: Bool = false, click: @escaping () -> Void, hold: @escaping () -> Void) { self.symbol = symbol; self.help = help; self.on = on; self.click = click; self.hold = hold }
+
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: 12, weight: .medium))
+            .foregroundStyle((on ? Theme.accent : (over ? Theme.text : Theme.text2)).ui)
+            .frame(width: 24, height: 24)
+            .overlay(alignment: .bottomTrailing) { Image(systemName: "arrowtriangle.down.fill").font(.system(size: 4)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).padding(3) }
+            .background(RoundedRectangle(cornerRadius: 6).fill((on ? Theme.wash : (down ? Theme.hover : (over ? Theme.hover.faded(0.7) : .clear))).ui))
+            .opacity(enabled ? 1 : 0.35)
+            .overlay { if enabled { Pad(click: click, hold: hold) { down = $0 } } }
+            .onHover { over = $0 }
+            .help(help).accessibilityElement().accessibilityLabel(help).accessibilityAddTraits(.isButton).accessibilityAction(.default, click)
+    }
+
+    private struct Pad: NSViewRepresentable {
+        let click: () -> Void, hold: () -> Void, down: (Bool) -> Void
+        func makeNSView(context: Context) -> PadView { PadView() }
+        func updateNSView(_ v: PadView, context: Context) { v.pad = self }
+    }
+    private final class PadView: NSView {
+        var pad: Pad?
+        private var timer: DispatchWorkItem?
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+        override func mouseDown(with e: NSEvent) {
+            pad?.down(true)
+            let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.timer = nil; self?.pad?.down(false); self?.pad?.hold() } }
+            timer = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32, execute: w)
+        }
+        override func mouseUp(with e: NSEvent) {
+            guard let t = timer else { return }
+            t.cancel(); timer = nil
+            pad?.down(false)
+            if bounds.contains(convert(e.locationInWindow, from: nil)) { pad?.click() }
+        }
+        /// The toolbar keeps right-clicks to itself, so they are caught on their way.
+        private var watch: Any?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            watch.map(NSEvent.removeMonitor)
+            watch = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak self] e in
+                guard let self, e.window === self.window, self.bounds.contains(self.convert(e.locationInWindow, from: nil)) else { return e }
+                self.pad?.hold()
+                return nil
+            }
+        }
+    }
+}
+
+/// The project's name; inside nested compositions, the way back out.
+struct TopTitle: View {
+    let model: AppModel
+
+    var body: some View {
+        if let p = model.project {
+            HStack(spacing: 0) {
+                Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "")
+                ProjectName(model: model, name: p.name)
+                ForEach(Array(model.trail.enumerated()), id: \.offset) { i, id in
+                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.text3.ui).padding(.horizontal, 4)
+                    Crumb(name: p.comp(id)?.name ?? id, here: i == model.trail.count - 1) { model.leave(to: i + 1) }
+                }
+                FormatNote(comp: model.comp) { model.clearSelection(); model.panels.showInspector = true }.padding(.leading, 9)
+            }
+            .lineLimit(1).padding(.horizontal, 8).rests(model.panels.dimmed)
+        } else { Color.clear.frame(width: 1, height: 24) }
+    }
+}
+
+/// The name in the title bar: a click renames it, the arrow opens what can be done with the project.
+private struct ProjectName: View {
+    let model: AppModel
+    let name: String
+    @State private var over = false
+    @State private var text = ""
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        let inside = !model.trail.isEmpty
+        if model.panels.renaming {
+            TextField("", text: $text).textFieldStyle(.plain).font(Theme.font(13, 640).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($typing)
+                .frame(width: 230).padding(.horizontal, 7).frame(height: 24).well(true, radius: 6)
+                .onAppear { text = name; DispatchQueue.main.async { typing = true } }
+                .onSubmit { model.renameProject(text) }
+                .onExitCommand { model.panels.renaming = false }
+                .onChange(of: typing) { if !typing, model.panels.renaming { model.renameProject(text) } }
+        } else {
+            HStack(spacing: 0) {
+                Button { if inside { model.leave(to: 0) } else { model.panels.renaming = true } } label: {
+                    Text(name).font(Theme.font(13, 640).ui).foregroundStyle((inside && !over ? Theme.text2 : Theme.text).ui).truncationMode(.middle).frame(maxWidth: 250).fixedSize(horizontal: name.count < 28, vertical: false)
+                        .padding(.leading, 7).frame(height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help(inside ? "Back to the main composition" : "Click to rename")
+                Menu { menu } label: { Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).frame(width: 20, height: 24).contentShape(Rectangle()) }
+                    .plainMenu().accessibilityLabel("Project")
+            }
+            .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.6) : .clear).ui))
+            .onHover { over = $0 }
+        }
+    }
+
+    @ViewBuilder private var menu: some View {
+        if let p = model.project {
+            Section("\(p.comps.reduce(0) { $0 + $1.clips.count }) clips, \(p.media.count) files, \(lengthText(p.mainComp.duration)) long") {
+                Button("Rename") { model.panels.renaming = true }
+                Button("Duplicate") { model.duplicateProject() }
+                Button("Show in Finder") { model.revealProject() }
+            }
+            Divider()
+            Button("Close Project") { model.close() }
+        }
+    }
+}
+
+private struct Crumb: View {
+    let name: String
+    let here: Bool
+    let action: () -> Void
+    @State private var over = false
+    var body: some View {
+        Button(action: action) { Text(name).font(Theme.font(13, here ? 640 : 560).ui).foregroundStyle((here || over ? Theme.text : Theme.text2).ui).truncationMode(.middle).frame(maxWidth: 150).fixedSize(horizontal: name.count < 18, vertical: false).frame(height: 24).contentShape(Rectangle()) }
+            .buttonStyle(.plain).onHover { over = $0 }.disabled(here)
+    }
+}
+
+private struct FormatNote: View {
+    let comp: Comp
+    let action: () -> Void
+    @State private var over = false
+    var body: some View {
+        Button(action: action) {
+            Text(verbatim: "\(comp.width) × \(comp.height)  ·  \(comp.rate.name) fps").font(Theme.digits(11).ui).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).fixedSize().frame(height: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { over = $0 }.help("Size, frame rate and background")
+    }
+}
+
+/// Right of the title: agents, inspector, export.
+struct TopRight: View {
+    let model: AppModel
+
+    var body: some View {
+        let panels = model.panels, dim = panels.dimmed
+        HStack(spacing: 8) {
+            Color.clear.frame(width: 1, height: 24)
+            if model.project != nil {
+                // (The tour points at it.)
+                AgentPill(model: model).rests(dim && !(panels.over == .tour && model.tour.stop.area == "agents"))
+                IconButton("sidebar.right", "Inspector (⌥⌘2)", on: panels.showInspector) { panels.showInspector.toggle() }.rests(dim)
+                ExportButton(model: model).rests(dim)
+            } else if model.exports.running != nil { ExportButton(model: model).rests(dim) }
+        }
+        .padding(.horizontal, 4)
+    }
+}
+
+private struct AgentPill: View {
+    let model: AppModel
+    @State private var over = false
+    var body: some View {
+        let a = model.agents, open = model.panels.over == .agents
+        Button { model.panels.toggle(.agents) } label: {
+            HStack(spacing: 5) {
+                AgentNode(state: a.lamp, pitch: 4.4, last: a.last)
+                Text("Agents").font(Theme.font(12, 560).ui).foregroundStyle((over || open ? Theme.text : Theme.text2).ui)
+            }
+            .padding(.leading, 6).padding(.trailing, 11).frame(height: 24)
+            .background(Capsule().fill((over || open ? Theme.hover : Theme.raised).ui)).overlay(Capsule().strokeBorder((open ? Theme.accent.faded(0.6) : Theme.edge).ui))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).onHover { over = $0 }.background(Anchor("agents"))
+        .help(a.failure ?? (a.port == nil ? "Agents are switched off" : "What AI agents are doing, and how to connect one"))
+    }
+}
+
+/// "Export"; while something is exported, how far it is. It keeps its width, so nothing around it moves.
+private struct ExportButton: View {
+    let model: AppModel
+    @State private var over = false
+
+    var body: some View {
+        let q = model.exports
+        ZStack {
+            if let j = q.running {
+                Button { model.panels.toggle(.exports) } label: {
+                    HStack(spacing: 7) {
+                        Ring(value: j.progress, size: 13)
+                        Text("\(Int(j.progress * 100)) %").font(Theme.digits(11.5, .medium).ui).foregroundStyle(Theme.text.ui)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 7).fill((over ? Theme.hover : Theme.raised).ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.accent.faded(0.45).ui, lineWidth: 1))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).onHover { over = $0 }.help("Exporting “\(j.name)”")
+            } else {
+                TextButton("Export", symbol: "square.and.arrow.up", style: .accent, height: 24) { model.panels.showExport = true }.disabled(model.comp.clips.isEmpty)
+                    .help(model.comp.clips.isEmpty ? "There is nothing on the timeline yet" : "Make a video of it (⌘E)")
+            }
+        }
+        .frame(width: 84, height: 24).background(Anchor("exports"))
+    }
+}
+
+/// A ring that fills.
+struct Ring: View {
+    let value: Double
+    var size: CGFloat = 14
+    var line: CGFloat = 2.2
+    var body: some View {
+        ZStack {
+            Circle().stroke(Theme.edgeHover.ui, lineWidth: line)
+            Circle().trim(from: 0, to: max(0.02, min(1, value))).stroke(Theme.accent.ui, style: StrokeStyle(lineWidth: line, lineCap: .round)).rotationEffect(.degrees(-90))
+        }
+        .frame(width: size, height: size).animation(.linear(duration: 0.2), value: value)
+    }
+}
+
+// MARK: The history
+
+/// The last steps with who made them, newest on top; what was undone lies above, dimmed. A click goes to the project as it was right after that step.
+struct HistoryView: View {
+    let model: AppModel
+
+    var body: some View {
+        let back = Array(model.done.suffix(40)), ahead = model.undone, first = model.done.count - back.count
+        VStack(alignment: .leading, spacing: 0) {
+            Label10("History").padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 7)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(spacing: 1) {
+                        ForEach(ahead.indices, id: \.self) { i in HistoryRow(name: ahead[i].name, who: ahead[i].who, state: .ahead) { model.travel(-(ahead.count - i)) } }
+                        ForEach(back.indices.reversed(), id: \.self) { i in HistoryRow(name: back[i].name, who: back[i].who, state: i == back.count - 1 ? .here : .back) { model.travel(back.count - 1 - i) }.id(i == back.count - 1 ? "here" : "\(i)") }
+                        if first == 0 { HistoryRow(name: "Opened", who: nil, state: back.isEmpty ? .here : .back) { model.travel(back.count) } }
+                    }
+                    .padding(.horizontal, 6).padding(.bottom, 6)
+                }
+                .frame(height: min(364, CGFloat(ahead.count + back.count + (first == 0 ? 1 : 0)) * 26 + 6))
+                .onAppear { if ahead.count > 6 { scroll.scrollTo("here", anchor: .center) } }
+            }
+        }
+    }
+}
+
+private struct HistoryRow: View {
+    enum State { case ahead, here, back }
+    let name: String
+    let who: String?
+    let state: HistoryRow.State
+    let action: () -> Void
+    @SwiftUI.State private var over = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Circle().fill((state == .here ? Theme.accent : (over ? Theme.edgeHover : Theme.edge)).ui).frame(width: 6, height: 6)
+                Text(name).font(Theme.font(12, state == .here ? 620 : 500).ui).foregroundStyle((state == .here ? Theme.text : (state == .ahead ? Theme.text3 : (over ? Theme.text : Theme.text2))).ui)
+                Spacer(minLength: 6)
+                if let who { Text(who).font(Theme.font(10.5, 540).ui).foregroundStyle(Theme.accent.faded(state == .ahead ? 0.5 : 1).ui) }
+            }
+            .lineLimit(1).truncationMode(.tail).padding(.horizontal, 9).frame(height: 25)
+            .background(RoundedRectangle(cornerRadius: 6).fill((state == .here ? Theme.wash : (over ? Theme.hover.faded(0.7) : .clear)).ui))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { over = $0 }.help(who.map { "\(name), by \($0)" } ?? name)
+    }
+}
+
+extension AppModel {
+    /// Several steps back (or ahead, when less than 0) in one go.
+    func travel(_ steps: Int) {
+        guard steps != 0 else { return }
+        for _ in 0..<abs(steps) { if steps > 0 { undo() } else { redo() } }
+        say(done.last.map { "Back to “\($0.name)”" } ?? "Back to how it was opened")
+    }
+}

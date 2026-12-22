@@ -1,0 +1,243 @@
+import AppKit
+import SwiftUI
+import VFXCore
+
+// The small parts every panel is made of. Use these instead of system controls, so the app looks like one piece.
+
+/// "TRANSFORM": a quiet label over a group.
+struct Label10: View {
+    let text: String
+    var color: NSColor = Theme.text2
+    init(_ text: String, color: NSColor = Theme.text2) { self.text = text; self.color = color }
+    var body: some View { Text(text.uppercased()).font(Theme.font(10, 600).ui).tracking(0.9).foregroundStyle(color.ui).lineLimit(1) }
+}
+
+/// A square button with a symbol: quiet until the pointer is over it, lit when `on`.
+struct IconButton: View {
+    let symbol: String
+    var help = ""
+    var on = false
+    var size: CGFloat = 24
+    var glyph: CGFloat = 12
+    var tint: NSColor = Theme.text2
+    let action: () -> Void
+    @State private var over = false
+    @Environment(\.isEnabled) private var enabled
+
+    init(_ symbol: String, _ help: String = "", on: Bool = false, size: CGFloat = 24, glyph: CGFloat = 12, tint: NSColor = Theme.text2, action: @escaping () -> Void) {
+        self.symbol = symbol; self.help = help; self.on = on; self.size = size; self.glyph = glyph; self.tint = tint; self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: glyph, weight: .medium))
+                .foregroundStyle((on ? Theme.accent : (over ? Theme.text : tint)).ui)
+                .frame(width: size, height: size)
+                .background(RoundedRectangle(cornerRadius: 6).fill((on ? Theme.wash : (over ? Theme.hover.faded(0.7) : .clear)).ui))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(enabled ? 1 : 0.35)
+        .onHover { over = $0 }
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}
+
+/// A button with words. `.accent` is for the one main action of a place.
+struct TextButton: View {
+    enum Style { case plain, accent, danger }
+    let title: String
+    var symbol: String?
+    var style = Style.plain
+    var height: CGFloat = 26
+    let action: () -> Void
+    @State private var over = false
+    @Environment(\.isEnabled) private var enabled
+
+    init(_ title: String, symbol: String? = nil, style: Style = .plain, height: CGFloat = 26, action: @escaping () -> Void) {
+        self.title = title; self.symbol = symbol; self.style = style; self.height = height; self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let symbol { Image(systemName: symbol).font(.system(size: 11, weight: .semibold)) }
+                Text(title).font(Theme.font(12, style == .accent ? 650 : 550).ui)
+            }
+            .foregroundStyle(ink.ui)
+            .padding(.horizontal, 12)
+            .frame(height: height)
+            .background(RoundedRectangle(cornerRadius: 7).fill(fill.ui))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder((style == .accent ? NSColor.clear : (over ? Theme.edgeHover : Theme.edge)).ui, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(enabled ? 1 : 0.4)
+        .onHover { over = $0 }
+    }
+
+    private var ink: NSColor { style == .accent ? Theme.accentInk : (style == .danger ? Theme.bad : Theme.text) }
+    private var fill: NSColor { style == .accent ? (over ? Theme.accentBright : Theme.accent) : (over ? Theme.hover : Theme.raised) }
+}
+
+/// A row of choices, one of which is on.
+struct Segments<T: Hashable>: View {
+    struct Item { let id: T; let title: String?; let symbol: String?; let help: String }
+    let items: [Item]
+    @Binding var value: T
+    var height: CGFloat = 24
+    var fills = false
+
+    init(_ value: Binding<T>, _ items: [(T, String)], height: CGFloat = 24, fills: Bool = false) {
+        _value = value; self.items = items.map { Item(id: $0.0, title: $0.1, symbol: nil, help: "") }; self.height = height; self.fills = fills
+    }
+    init(symbols value: Binding<T>, _ items: [(T, String, String)], height: CGFloat = 24, fills: Bool = false) {
+        _value = value; self.items = items.map { Item(id: $0.0, title: nil, symbol: $0.1, help: $0.2) }; self.height = height; self.fills = fills
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items.indices, id: \.self) { i in
+                let it = items[i], on = it.id == value
+                Button { value = it.id } label: {
+                    Group {
+                        if let s = it.symbol { Image(systemName: s).font(.system(size: 11.5, weight: .medium)) } else { Text(it.title ?? "").font(Theme.font(11, on ? 650 : 520).ui) }
+                    }
+                    .foregroundStyle((on ? Theme.accentBright : Theme.text2).ui)
+                    .padding(.horizontal, it.symbol == nil ? 9 : 7)
+                    .frame(maxWidth: fills ? .infinity : nil)
+                    .frame(height: height - 4)
+                    .background(RoundedRectangle(cornerRadius: 5).fill((on ? Theme.accentDeep.faded(0.45) : .clear).ui))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(it.help)
+                .accessibilityLabel(it.help.isEmpty ? (it.title ?? "") : it.help)
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Theme.well.ui))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.edgeSoft.ui, lineWidth: 1))
+    }
+}
+
+/// The dark, rounded surface fields sit in; it lights up while they have the focus.
+struct Well: ViewModifier {
+    var focused = false
+    var radius: CGFloat = 7
+    func body(content: Content) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: radius).fill(Theme.well.ui))
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder((focused ? Theme.accent : Theme.edgeSoft).ui, lineWidth: focused ? 1.2 : 1))
+    }
+}
+
+extension View {
+    func well(_ focused: Bool = false, radius: CGFloat = 7) -> some View { modifier(Well(focused: focused, radius: radius)) }
+    /// A menu's label drawn by us, without the system's button around it.
+    func plainMenu() -> some View { menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden) }
+}
+
+struct SearchField: View {
+    let prompt: String
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    init(_ prompt: String, text: Binding<String>) { self.prompt = prompt; _text = text }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.text3.ui)
+            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Theme.text3.ui))
+                .textFieldStyle(.plain).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($focused)
+                .onExitCommand { if text.isEmpty { focused = false } else { text = "" } }
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.text3.ui) }.buttonStyle(.plain).accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, 8).frame(height: 26)
+        .well(focused)
+    }
+}
+
+/// A small rounded tag: a filter, a kind, a count.
+struct Chip: View {
+    let text: String
+    var on = false
+    var symbol: String?
+    var action: (() -> Void)?
+    @State private var over = false
+
+    init(_ text: String, on: Bool = false, symbol: String? = nil, action: (() -> Void)? = nil) { self.text = text; self.on = on; self.symbol = symbol; self.action = action }
+
+    var body: some View {
+        let label = HStack(spacing: 4) {
+            if let symbol { Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold)) }
+            Text(text).font(Theme.font(11, on ? 620 : 500).ui).lineLimit(1)
+        }
+        .foregroundStyle((on ? Theme.accentBright : (over && action != nil ? Theme.text : Theme.text2)).ui)
+        .padding(.horizontal, 8).frame(height: 21)
+        .background(Capsule().fill((on ? Theme.accentDeep.faded(0.45) : Theme.raised).ui))
+        .overlay(Capsule().strokeBorder((on ? Theme.accent.faded(0.5) : Theme.edge).ui, lineWidth: 0.8))
+        .contentShape(Capsule())
+        if let action { Button(action: action) { label }.buttonStyle(.plain).onHover { over = $0 } } else { label }
+    }
+}
+
+/// A light that glows: the agent link, a recording.
+struct Lamp: View {
+    var on = true
+    var color: NSColor = Theme.accent
+    var size: CGFloat = 6
+    var body: some View {
+        Circle().fill((on ? color : Theme.text3).ui).frame(width: size, height: size).shadow(color: on ? color.ui.opacity(0.9) : .clear, radius: 3)
+    }
+}
+
+/// A hairline between areas.
+struct Line: View {
+    var vertical = false
+    var body: some View { Rectangle().fill(Theme.edgeSoft.ui).frame(width: vertical ? 1 : nil, height: vertical ? nil : 1) }
+}
+
+/// What a panel says when there is nothing in it: a symbol, a sentence, and what to do.
+struct EmptyNote: View {
+    let symbol: String
+    let title: String
+    let text: String
+    var body: some View {
+        VStack(spacing: 7) {
+            Image(systemName: symbol).font(.system(size: 22, weight: .light)).foregroundStyle(Theme.text3.ui)
+            Text(title).font(Theme.font(12.5, 600).ui).foregroundStyle(Theme.text2.ui)
+            Text(text).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).multilineTextAlignment(.center).lineSpacing(2)
+        }
+        .padding(20).frame(maxWidth: 260).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Watches observable state from AppKit: runs `apply` now, and again after anything it read has changed.
+@MainActor final class Watcher {
+    private var alive = true
+    init(_ apply: @escaping @MainActor () -> Void) { run(apply) }
+    private func run(_ apply: @escaping @MainActor () -> Void) {
+        guard alive else { return }
+        withObservationTracking { apply() } onChange: { DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.run(apply) } } }
+    }
+    func stop() { alive = false }
+}
+
+/// What shows through something see-through: a picture, or (in lighter squares, which tell more there) a color.
+struct Checkers: View {
+    var size: CGFloat = 8
+    var light = false
+    var body: some View {
+        Canvas { g, s in
+            g.fill(Path(CGRect(origin: .zero, size: s)), with: .color(light ? Color(white: 0.42) : Theme.hex(0x3A3843).ui))
+            var p = Path()
+            for y in 0..<Int((s.height / size).rounded(.up)) { for x in 0..<Int((s.width / size).rounded(.up)) where (x + y) % 2 == 0 { p.addRect(CGRect(x: CGFloat(x) * size, y: CGFloat(y) * size, width: size, height: size)) } }
+            g.fill(p, with: .color(light ? Color(white: 0.62) : Theme.hex(0x2C2A34).ui))
+        }
+    }
+}

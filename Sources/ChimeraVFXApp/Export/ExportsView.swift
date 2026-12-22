@@ -1,0 +1,88 @@
+import SwiftUI
+import VFXCore
+import VFXRender
+
+/// What is being exported, what waits, and what is done. Hangs from the ring in the top bar.
+struct ExportsView: View {
+    let model: AppModel
+
+    var body: some View {
+        let q = model.exports
+        VStack(alignment: .leading, spacing: 0) {
+            if let j = q.running { RunningExport(job: j) { q.stop(j) }.padding(14) }
+            if !q.waiting.isEmpty {
+                Line()
+                VStack(alignment: .leading, spacing: 2) {
+                    Label10("Next").padding(.bottom, 4)
+                    ForEach(q.waiting) { j in
+                        HStack { Text(j.name).font(Theme.font(12, 500).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle); Spacer(minLength: 6); IconButton("xmark", "Don’t export this one", size: 20, glyph: 9) { q.stop(j) } }
+                    }
+                }
+                .padding(14)
+            }
+            if !q.finished.isEmpty {
+                if q.running != nil { Line() }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack { Label10("Done"); Spacer(); LinkButton("Clear", size: 11) { q.clear(); if q.running == nil { model.panels.over = nil } } }.padding(.trailing, -7)
+                    ForEach(q.finished.reversed()) { FinishedExport(job: $0) }
+                }
+                .padding(14)
+            }
+            if q.jobs.isEmpty { Text("Nothing is being exported.").font(Theme.font(12, 450).ui).foregroundStyle(Theme.text3.ui).padding(16) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct RunningExport: View {
+    let job: ExportQueue.Job
+    let stop: () -> Void
+    var body: some View {
+        let c = job.project.comp(job.comp), r = Double(max(1, c?.width ?? 16)) / Double(max(1, c?.height ?? 9))
+        VStack(alignment: .leading, spacing: 10) {
+            ZStack {
+                Theme.void.ui
+                if job.settings.transparent, job.picture != nil { Checkers(size: 6).aspectRatio(r, contentMode: .fit) }
+                if let i = job.picture { Image(decorative: i, scale: 2).resizable().aspectRatio(contentMode: .fit) } else if !job.settings.format.hasPicture { Image(systemName: "waveform").font(.system(size: 34, weight: .ultraLight)).foregroundStyle(Theme.accent.faded(0.6).ui) }
+            }
+            .frame(height: 164).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            Text(job.name).font(Theme.font(12.5, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1).truncationMode(.middle)
+            GeometryReader { g in
+                Capsule().fill(Theme.well.ui).overlay(alignment: .leading) { Capsule().fill(Theme.accent.ui).frame(width: max(5, g.size.width * job.progress)) }
+            }
+            .frame(height: 5).animation(.linear(duration: 0.2), value: job.progress)
+            HStack(spacing: 6) {
+                Text("\(Int(job.progress * 100)) %").font(Theme.digits(11.5, .medium).ui).foregroundStyle(Theme.text.ui)
+                Text(leftText(job.left)).font(Theme.digits(11.5).ui).foregroundStyle(Theme.text3.ui)
+                Spacer()
+                TextButton("Stop", height: 23, action: stop)
+            }
+        }
+    }
+}
+
+private struct FinishedExport: View {
+    let job: ExportQueue.Job
+    var body: some View {
+        HStack(spacing: 4) {
+            switch job.state {
+            case .done(let r):
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(job.name).font(Theme.font(12, 540).ui).foregroundStyle(Theme.text.ui).truncationMode(.middle)
+                    Text("\(ByteCountFormatter.string(fromByteCount: Int64(r.bytes), countStyle: .file)), \(lengthText(r.seconds)), took \(r.took < 10 ? String(format: "%.1f s", r.took) : lengthText(r.took))").font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui)
+                }
+                Spacer(minLength: 4)
+                IconButton("folder", "Show in Finder", glyph: 11) { Finder.show([job.url]) }
+                if job.settings.format != .png { IconButton("play.fill", "Play", glyph: 10) { Finder.open(job.url) } }
+            case .failed(let why):
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(job.name).font(Theme.font(12, 540).ui).foregroundStyle(Theme.bad.ui).truncationMode(.middle)
+                    Text(why).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text2.ui).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            default: EmptyView()
+            }
+        }
+        .lineLimit(1).frame(minHeight: 32)
+    }
+}

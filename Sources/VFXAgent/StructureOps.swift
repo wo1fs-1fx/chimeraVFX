@@ -1,0 +1,318 @@
+import Foundation
+import VFXCore
+import VFXRender
+
+extension Op {
+    static let structureOps: [Op] = [
+        Op("add_markers", .structure, .changes, "Marks moments on the timeline, to find them again (\"at\": \"Chorus\") or as chapters", [
+            Arg("at", .value, "Time, or several like \"4, 8, 12.5\"", aliases: ["time", "times", "t", "start"]), Arg("name", .text, "What happens there", aliases: ["title", "label", "text"]),
+            Arg("kind", .choice(Marker.Kind.allCases.map(\.rawValue)), "marker without it", aliases: ["type"]), Arg("color", .text, "Its color: \(Palette.names.prefix(6).joined(separator: ", "))…"),
+            Arg("markers", .list, "Or many: {\"time\": 4, \"name\": \"Chorus\"} for each", aliases: ["list", "items"]), .comp,
+        ], aliases: ["add_marker", "marker", "set_marker", "mark"], order: ["at", "name"], example: ["at": 12, "name": "Chorus"], run: Structure.mark),
+        Op("remove_markers", .structure, .changes, "Takes markers off the timeline", [
+            .need("markers", .text, "Names or ids, \"beats\", \"markers\" or \"all\"", aliases: ["marker", "name", "id", "ids", "which", "kind"]), .comp,
+        ], aliases: ["delete_markers", "remove_marker", "delete_marker", "clear_markers"], order: ["markers"], example: ["markers": "beats"], run: Structure.unmark),
+        Op("add_captions", .structure, .changes, "Puts subtitles on the video, from an SRT or VTT file, its text, or a list. Text properties like size, color or position can be given", [
+            .need("captions", .value, "Path of a .srt or .vtt file, its content, or a list of {\"start\": 0, \"end\": 1.8, \"text\": \"…\"}", aliases: ["file", "srt", "vtt", "text", "subtitles", "path", "items", "lines", "list"]),
+            Arg("style", .text, "A caption design (list_titles with captions); a plain box without it", aliases: ["title", "preset", "design", "template"]),
+            Arg("words", .integer, "At most so many words at a time: 3 or 4 for shorts", aliases: ["max_words", "words_per_caption"]),
+            Arg("offset", .time, "Seconds all of them come later", aliases: ["shift", "delay", "start"]), Arg("replace", .flag, "Removes the captions that were added before", aliases: ["overwrite"]), .comp,
+        ], aliases: ["add_subtitles", "captions", "subtitles", "import_srt", "import_captions"], order: ["captions"], example: ["captions": [["start": 0, "end": 1.8, "text": "This is Rome"], ["start": 1.8, "end": 4, "text": "in the summer of 1962"]]], run: Structure.captions),
+        Op("remove_silence", .structure, .changes, "Cuts the pauses out of speech (jump cuts), on all lanes. Music under it stays whole", [
+            Arg("clip", .clips, "Whose pauses; all clips with a voice on the main lane without it", aliases: ["clips", "id", "ids", "target"]),
+            Arg("threshold", .number, "What counts as silence, in dB; -38 without it, -30 cuts more", aliases: ["level", "db"]), Arg("minimum", .time, "Shortest pause to cut; 0.5 seconds without it", aliases: ["min", "min_duration", "min_silence"]),
+            Arg("padding", .time, "Quiet that stays around the words; 0.12 seconds without it", aliases: ["margin", "pad"]), Arg("keep", .clips, "Clips that stay whole, like the music"), .comp,
+        ], aliases: ["cut_silence", "jump_cut", "jump_cuts", "delete_silence", "tighten"], order: ["clip"], example: ["clip": "c1"], run: Structure.silence),
+        Op("cut_to_beat", .structure, .changes, "Makes a whole montage in one go: cuts photos and videos to the beat of a song, short where it is loud, long where it is calm, with their best moments and gentle movement", [
+            Arg("media", .media, "What it shows, in this order; all videos and pictures of the project without it", aliases: ["clips", "files", "videos", "images", "items", "sources"]),
+            Arg("music", .media, "The song: media id, name or path; the one in the project without it", aliases: ["song", "audio", "track", "soundtrack"]),
+            Arg("duration", .time, "Seconds; fitting the material without it", aliases: ["length"]), Arg("every", .text, "\"energy\" (default), or cut every so many beats, like 2", aliases: ["beats", "beats_per_cut", "rhythm"]),
+            Arg("music_start", .text, "Second of the song to start at; the best part without it", aliases: ["from", "music_from", "music_in"]), Arg("transition", .text, "Between the shots; plain cuts on the beat without it", aliases: ["transitions"]),
+            Arg("motion", .text, "Movement of every shot (list_motions); slow zooms and small hits without it, \"none\" for still", aliases: ["animation"]), Arg("look", .value, "A ChimeraFX look over all of it", aliases: ["grade"]),
+            Arg("keep_sound", .flag, "Keeps the sound of the videos under the music", aliases: ["original_audio", "keep_audio"]), Arg("replace", .flag, "Clears the timeline first", aliases: ["clear", "overwrite"]),
+        ], aliases: ["montage", "beat_montage", "make_montage", "beat_sync", "sync_to_beat", "beat_cut"], order: ["music"], example: ["music": "song.mp3", "duration": 30], run: Montage.make),
+        Op("fit_media", .structure, .changes, "Fills the bars around clips with another shape than the frame: with a blurred copy behind them, or by cropping", [
+            Arg("clip", .clips, "Which ones; all that have bars without it", aliases: ["clips", "id", "ids", "target"]),
+            Arg("style", .choice(["blur", "crop"]), "blur without it", aliases: ["mode", "how", "type"]), Arg("blur", .number, "How soft, in pixels", aliases: ["radius", "amount"]), .comp,
+        ], aliases: ["blur_background", "blurred_background", "fill_frame", "fit_clips"], order: ["clip"], example: ["clip": "all"], run: Structure.fit),
+    ]
+}
+
+/// Commands for the shape of the whole video.
+enum Structure {
+    // MARK: Markers
+
+    static func mark(_ call: Call) throws -> CommandResult {
+        let kind = try call.choice("kind", Marker.Kind.allCases.map(\.rawValue), also: ["note": "marker", "task": "todo"]).flatMap(Marker.Kind.init) ?? .marker, name = try call.text("name") ?? ""
+        let color = try call.text("color").flatMap { c -> String? in
+            if let n = Palette.names.first(where: { Easing.key($0) == Easing.key(c) }) { return n }
+            call.warn("Markers can be \(Palette.names.joined(separator: ", ")), not “\(c)”.")
+            return nil
+        }
+        guard call.has("at") || call.has("markers") else { throw CommandError("Say when: “at”, or a list in “markers”. Example: \(call.op.exampleJSON)") }
+        let made: [Marker] = try call.edit { p in
+            let f = try call.finder(p)
+            var out: [Marker] = []
+            func add(_ j: JSON, _ n: String, _ k: Marker.Kind) throws {
+                let t = try f.time(j, "at")
+                guard t >= 0 else { throw CommandError("A marker can't be before the start.") }
+                out.append(Marker(id: p.newID("m"), t: t.tidy, name: n, kind: k, color: color))
+            }
+            for m in call["markers"]?.array ?? [] {
+                let bare: JSON? = m.object == nil ? m : nil
+                guard let t = m.first("time", "at", "t", "start") ?? bare else { throw CommandError("Every marker needs a “time”, like {\"time\": 4, \"name\": \"Chorus\"}.") }
+                try add(t, m.first("name", "text", "title", "label")?.text ?? name, m["kind"]?.text.flatMap { Marker.Kind(rawValue: $0.lowercased()) } ?? kind)
+            }
+            if let j = call["at"] {
+                let list = j.array ?? j.text.flatMap { s in s.contains(",") ? s.split(separator: ",").map { JSON.string($0.trimmingCharacters(in: .whitespaces)) } : nil } ?? [j]
+                for (i, x) in list.enumerated() { try add(x, list.count > 1 && !name.isEmpty ? "\(name) \(i + 1)" : name, kind) }
+            }
+            p.edit(f.comp.id) { c in c.markers += out; c.markers.sort { $0.t < $1.t } }
+            return (out, out.count == 1 ? "Add a marker" : "Add \(out.count) markers")
+        }
+        return CommandResult("Added \(made.prefix(20).map { "\($0.id)\($0.name.isEmpty ? "" : " “\($0.name)”") at \(Show.time($0.t))" }.joined(separator: ", "))\(made.count > 20 ? " and \(made.count - 20) more" : "").", data: ["marker": .str(made.first?.id), "markers": .list(made.map(\.id))])
+    }
+
+    static func unmark(_ call: Call) throws -> CommandResult {
+        let words = call["markers"]?.strings ?? []
+        let (n, left): (Int, Int) = try call.edit { p in
+            let f = try call.finder(p), all = f.comp.markers
+            guard !all.isEmpty else { throw CommandError("There are no markers.") }
+            var gone: Set<ID> = []
+            for w in words {
+                let k = Easing.key(w)
+                let hit = all.filter { m in
+                    switch k {
+                    case "all", "everything": return true
+                    case "beats", "beat": return m.kind == .beat
+                    case "markers", "marker": return m.kind == .marker
+                    case "chapters", "chapter": return m.kind == .chapter
+                    case "todos", "todo": return m.kind == .todo
+                    default: return m.id == w || (!m.name.isEmpty && Easing.key(m.name) == k)
+                    }
+                }
+                let at = hit.isEmpty ? TimeText.read(.string(w), rate: f.comp.rate, length: f.comp.duration).map { t in all.filter { abs($0.t - t) < f.comp.frame } } ?? [] : hit
+                guard !at.isEmpty else { throw CommandError("There is no marker “\(w)”. There are: \(all.prefix(20).map { "\($0.id)\($0.name.isEmpty ? "" : " “\($0.name)”") at \(Show.time($0.t))" }.joined(separator: ", "))\(all.count > 20 ? "…" : "").") }
+                gone.formUnion(at.map(\.id))
+            }
+            p.edit(f.comp.id) { $0.markers.removeAll { gone.contains($0.id) } }
+            return ((gone.count, all.count - gone.count), "Remove \(Read.count(gone.count, "marker"))")
+        }
+        return CommandResult("Removed \(Read.count(n, "marker"))\(left > 0 ? "; \(left) stay" : "").")
+    }
+
+    // MARK: Captions
+
+    /// The mark on clips that came from add_captions, so they can be found again.
+    private static let note = "caption"
+
+    /// Captions from a file, its text, or a list.
+    private static func read(_ j: JSON, _ f: Finder) throws -> [CaptionText] {
+        if let a = j.array {
+            return try a.enumerated().map { i, c in
+                let t = c.first("text", "caption", "content", "line")?.text ?? c.array?.last?.text ?? ""
+                guard let s = c.first("start", "from", "time", "at", "begin") ?? c.array?.first, !t.isEmpty else { throw CommandError("Caption \(i + 1) needs “start”, “end” and “text”: {\"start\": 0, \"end\": 1.8, \"text\": \"…\"}.") }
+                let start = try f.time(s, "start"), e = c.first("end", "to", "until") ?? (c.array?.count == 3 ? c.array?[1] : nil)
+                // Without an end it stays until the next one, or as long as it takes to read.
+                let next = i + 1 < a.count ? try a[i + 1].first("start", "from", "time", "at", "begin").map { try f.time($0, "start") } : nil
+                let usual: Double = start + 1 + Double(t.count) / 15, long: Double? = try c["duration"].map { try f.time($0, "duration") }
+                let end: Double = try e.map { try f.time($0, "end") } ?? long.map { start + $0 } ?? min(next ?? usual, usual)
+                guard end > start else { throw CommandError("Caption \(i + 1) (“\(t.prefix(30))”) ends before it starts.") }
+                return CaptionText(start: start, end: end, text: CaptionText.plain(t.replacingOccurrences(of: "\\n", with: "\n")))
+            }.sorted { $0.start < $1.start }
+        }
+        guard let s = j.text else { throw CommandError("“captions” is a path, the text of an SRT or VTT file, or a list.") }
+        if s.contains("-->") { return CaptionText.parse(s.contains("\n") ? s : s.replacingOccurrences(of: "\\n", with: "\n")) }
+        let path = (s as NSString).expandingTildeInPath
+        guard path.hasPrefix("/") else { throw CommandError("“captions” can be the full path of a .srt or .vtt file, its text, or a list of {\"start\", \"end\", \"text\"}. “\(s.prefix(60))” is none of these.") }
+        return try Files.patiently("“\((path as NSString).lastPathComponent)”") {
+            guard let d = FileManager.default.contents(atPath: path) else { throw CommandError("There is no file at \(path).") }
+            guard d.count < 10_000_000, let t = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .utf16) ?? String(data: d, encoding: .windowsCP1252) else { throw CommandError("\(path) isn't a text file with subtitles.") }
+            return CaptionText.parse(t)
+        }
+    }
+
+    static func captions(_ call: Call) throws -> CommandResult {
+        // A file is read before the change; nothing slow happens inside.
+        let before = try call.finder(try call.project()), words = try call.integer("words", 1...50), style = try call.text("style"), replace = try call.flag("replace") ?? false
+        var list = try read(call["captions"] ?? .null, before)
+        guard !list.isEmpty else { throw CommandError("There are no captions in it. SRT looks like this:\n1\n00:00:01,000 --> 00:00:03,500\nHello there") }
+        if let n = words { list = list.flatMap { $0.split(words: n) } }
+        if let j = call["offset"] {
+            guard let d = TimeText.read(j, rate: before.comp.rate, length: before.comp.duration) else { throw CommandError("“offset” is a number of seconds, not \(Read.quoted(j)).") }
+            for i in list.indices { list[i].start += d; list[i].end += d }
+        }
+        let count = list.count
+        list = list.filter { $0.end > 0 }
+        if list.count < count { call.warn("\(Read.count(count - list.count, "caption")) would end before the start of the video and \(count - list.count == 1 ? "was" : "were") left out.") }
+        for i in list.indices { list[i].start = max(0, list[i].start); if i + 1 < list.count { list[i].end = min(list[i].end, max(list[i].start + 0.05, list[i + 1].start)) } }
+        let all = PresetRegistry.shared.titles
+        let plain = style.map { ["plain", "none", "box", "simple", "default"].contains(Easing.key($0)) } ?? true
+        let title: TitlePreset? = try plain ? nil : style.map { s in
+            guard let t = PresetRegistry.shared.title(s) ?? all.first(where: { $0.tags.contains { Easing.key($0) == Easing.key(s) } }) else {
+                throw CommandError(all.isEmpty ? "There are no caption designs in this version. Leave “style” out for plain ones and set size, color or position instead." : "There is no caption design “\(s)”. There are: \(all.filter { $0.group == .caption }.map(\.name).joined(separator: ", ")).")
+            }
+            return t
+        }
+        let more = call.takeRest()
+        let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
+            let f = try call.finder(p)
+            if replace { p.edit(f.comp.id) { $0.clips.removeAll { $0.notes == note } } }
+            guard let c = p.comp(f.comp.id), let first = list.first, let last = list.last else { return (([], f.comp.id, p), "") }
+            let tall = c.height > c.width, unit = min(c.size.x, c.size.y) / 1080
+            var lane = 1
+            while !Timeline.isFree(lane, first.start, last.end, in: c) || c.lane(lane).locked { lane += 1 }
+            var ids: [ID] = []
+            for t in list {
+                let start = c.snapToFrame(t.start), d = max(c.frame, c.snapToFrame(t.end) - start)
+                if let title {
+                    let made = try Adding.build(title, [t.text], start: start, duration: d, color: nil, lane: lane, c.id, in: &p)
+                    for id in made { Edits.change(id, c.id, in: &p) { $0.notes = note } }
+                    ids += made
+                    continue
+                }
+                var k = Clip(id: p.newID("c"), kind: .text, name: Setter.title(t.text), lane: lane, start: start, duration: d)
+                k.notes = note
+                k.props["text"] = Prop(.text(t.text))
+                k.props["size"] = Prop(.number((tall ? 66 : 50) * unit))
+                k.props["wrap"] = Prop(.number((c.size.x * (tall ? 0.84 : 0.72)).rounded()))
+                k.props["position"] = Prop(.point(Vec2(0, (c.size.y * (tall ? 0.2 : 0.39)).rounded())))
+                k.props["boxColor"] = Prop(.color(RGBA(0, 0, 0, 0.7)))
+                k.props["boxPadding"] = Prop(.number((14 * unit).rounded()))
+                k.props["boxRound"] = Prop(.number((10 * unit).rounded()))
+                k.props["boxPerLine"] = Prop(.bool(true))
+                p.edit(c.id) { $0.clips.append(k) }
+                ids.append(k.id)
+            }
+            if !more.isEmpty { try Setter(call: call, comp: c.id).apply(more, to: ids.filter { p.comp(c.id)?.clip($0)?.kind == .text }, lenient: true, in: &p) }
+            return ((ids, c.id, p), "Add \(list.count) captions")
+        }
+        let c = new.comp(comp), end = c.map(Edits.pictureEnd) ?? 0
+        if let l = list.last, end > 0, l.start >= end { call.warn("The last captions start after the picture ends (\(Show.time(end))).") }
+        if let c, let k = ids.first.flatMap({ c.clip($0) }) { Check.place(k, new, c).forEach(call.warn) }
+        guard let a = list.first, let z = list.last else { return CommandResult("There was nothing to add.") }
+        let lane = c?.clip(ids.first ?? "").map { Show.lane($0.lane) } ?? ""
+        return CommandResult("Added \(Read.count(list.count, "caption")) from \(Show.time(a.start)) to \(Show.time(z.end)) on \(lane). Restyle all of them at once with set (\"clip\": \"\(lane)\").", data: ["clip": .str(ids.first), "clips": .list(ids), "captions": .num(list.count)])
+    }
+
+    // MARK: Silence
+
+    /// The quiet stretches of clips on the timeline: where none of them has anything to say.
+    static func quiet(_ clips: [(clip: Clip, silent: [ClosedRange<Double>])], padding: Double, minimum: Double, _ c: Comp) -> [(Double, Double)] {
+        var loud: [(Double, Double)] = []
+        for (k, silent) in clips {
+            func at(_ s: Double) -> Double { k.reversed ? k.end - (s - k.sourceIn) / k.speed : k.start + (s - k.sourceIn) / k.speed }
+            var t = k.start
+            let off = silent.map { r -> (Double, Double) in let a = at(r.lowerBound), b = at(r.upperBound); return (min(a, b), max(a, b)) }.sorted { $0.0 < $1.0 }
+            for (a, b) in off where b > k.start && a < k.end {
+                // A little air stays around the words, but not at the very start and end of the clip.
+                let x = a <= k.start + 0.02 ? k.start : a + padding, y = b >= k.end - 0.02 ? k.end : b - padding
+                guard y - x >= max(c.frame * 2, minimum - padding * 2 - 1e-6) else { continue }
+                if x > t { loud.append((t, x)) }
+                t = max(t, y)
+            }
+            if t < k.end { loud.append((t, k.end)) }
+        }
+        var out: [(Double, Double)] = []
+        for span in merged(clips.map { ($0.clip.start, $0.clip.end) }) {
+            var t = span.0
+            for (a, b) in merged(loud) where b > span.0 && a < span.1 { if a > t + c.frame { out.append((t, a)) }; t = max(t, b) }
+            if t < span.1 - c.frame { out.append((t, span.1)) }
+        }
+        return out.map { (c.snapToFrame($0.0), c.snapToFrame($0.1)) }.filter { $0.1 - $0.0 > c.frame * 1.5 }
+    }
+
+    private static func merged(_ r: [(Double, Double)]) -> [(Double, Double)] {
+        r.sorted { $0.0 < $1.0 }.reduce(into: []) { a, x in if let l = a.last, x.0 <= l.1 + 1e-6 { a[a.count - 1].1 = max(l.1, x.1) } else { a.append(x) } }
+    }
+
+    static func silence(_ call: Call) throws -> CommandResult {
+        let before = try call.project(), f = try call.finder(before)
+        func speaks(_ k: Clip) -> Bool { !k.muted && k.enabled && (k.kind == .audio || k.kind == .video && before.item(k.media)?.hasAudio ?? false) && k.props["timeRemap"]?.keys.isEmpty ?? true }
+        let clips = try call.has("clip") ? f.editable() : Timeline.lane(0, of: f.comp).filter(speaks)
+        let list = clips.filter(speaks)
+        guard !list.isEmpty else { throw CommandError(call.has("clip") ? "\(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") no sound to listen to\(clips.contains(where: \.muted) ? " (muted)" : "")." : "There is no clip with sound on the main lane. Say which “clip” to listen to. \(f.roster())") }
+        let threshold = try call.number("threshold").map { -abs($0) } ?? -38, minimum = try call.time("minimum", f) ?? 0.5, padding = try call.time("padding", f) ?? 0.12
+        let items = Dictionary(list.compactMap { k in before.item(k.media).map { ($0.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        var found: [ID: [ClosedRange<Double>]] = [:]
+        for (i, m) in items.values.sorted(by: { $0.id < $1.id }).enumerated() {
+            call.progress(Double(i) / Double(items.count), "Listening to \(m.name)")
+            found[m.id] = try Analysis.silences(m, project: before.id, threshold: threshold, minimum: minimum)
+        }
+        // Music beds go on under the cuts instead of jumping with them.
+        let named = Set(try call["keep"].map { try f.clips($0).map(\.id) } ?? [])
+        let beds = f.comp.clips.filter { k in
+            named.contains(k.id) || k.kind == .audio && !list.contains { $0.id == k.id } && (k.link == nil || !list.contains { $0.link == k.link }) && k.duration > min(10, f.comp.duration * 0.5)
+        }
+        let keep = Set(beds.map(\.id))
+        let (cuts, gone, old, comp, new): (Int, Double, Double, ID, Project) = try call.edit { p in
+            let g = try call.finder(p), c = p.comp(f.comp.id) ?? g.comp
+            let now = list.compactMap { k in c.clip(k.id).map { ($0, found[$0.media ?? ""] ?? []) } }
+            let out = quiet(now.map { (clip: $0.0, silent: $0.1) }, padding: padding, minimum: minimum, c)
+            if let shut = c.clips.first(where: { k in (k.locked || c.lane(k.lane).locked) && !keep.contains(k.id) && out.contains { $0.1 > k.start && $0.0 < k.end } }) { throw CommandError("\(shut.label) is locked and lies over pauses that would be cut. Unlock it, or name it in “keep”.") }
+            for r in out.reversed() { Edits.cutOut(r.0, r.1, keep: keep, c.id, in: &p) }
+            let end = p.comp(c.id).map(Edits.pictureEnd) ?? 0
+            for k in beds where k.start < end && k.end > end + c.frame && k.end <= c.duration + c.frame { Timeline.trim(k.id, atStart: false, to: end, ripple: false, comp: c.id, in: &p) }
+            return ((out.count, out.reduce(0) { $0 + $1.1 - $1.0 }, c.duration, c.id, p), "Cut out \(Read.count(out.count, "pause"))")
+        }
+        let c = new.comp(comp)
+        if cuts == 0 { return CommandResult("No pause of \(Show.seconds(minimum)) or more was found in \(Finder.some(list)). “threshold” -30 finds more, “minimum” 0.3 shorter ones.", data: ["cuts": 0]) }
+        return CommandResult("Cut \(Read.count(cuts, "pause")) out (\(Show.seconds(gone))): the timeline went from \(Show.time(old)) to \(Show.time(c?.duration ?? 0)).\(beds.isEmpty ? "" : " \(Finder.some(beds)) stayed whole.")", data: ["cuts": .num(cuts), "seconds": .number(gone.tidy), "duration": .number((c?.duration ?? 0).tidy)])
+    }
+
+    // MARK: Other shapes
+
+    /// Whether a clip leaves bars in the frame.
+    static func hasBars(_ k: Clip, _ p: Project, _ c: Comp) -> Bool {
+        guard [.video, .image, .comp].contains(k.kind), k.fit == .fit || k.fit == .none else { return false }
+        let n = Sizing.natural(k, p, c)
+        return n.x < c.size.x * 0.97 || n.y < c.size.y * 0.97
+    }
+
+    /// Puts a blurred, darker copy of a clip behind it, filling the frame.
+    @discardableResult
+    static func backdrop(_ id: ID, blur: Double? = nil, _ comp: ID, in p: inout Project) -> ID? {
+        guard let c = p.comp(comp), let k = c.clip(id) else { return nil }
+        let unit = min(c.size.x, c.size.y) / 1080
+        var b = Clip(id: p.newID("c"), kind: k.kind, name: k.name + " (background)", start: k.start, duration: k.duration)
+        b.media = k.media; b.comp = k.comp; b.sourceIn = k.sourceIn; b.speed = k.speed; b.reversed = k.reversed
+        b.fit = .fill
+        b.muted = true
+        b.link = k.link ?? p.newID("l")
+        b.transitionIn = k.transitionIn
+        b.transitionOut = k.transitionOut
+        b.props["timeRemap"] = k.props["timeRemap"]
+        // Larger, so the soft edge of the blur stays outside; dimmer, so the eye goes to the front.
+        b.props["scale"] = Prop(.point(Vec2(118, 118)))
+        b.props["opacity"] = Prop(.number(62))
+        if let d = EffectRegistry.shared["gaussianBlur"] { b.effects = [Effect(id: p.newID("e"), type: d.id, params: ["radius": Prop(.number(((blur ?? 60) * unit).rounded()))])] }
+        let link = b.link
+        p.edit(comp) { c in
+            b.lane = Timeline.freeLane(from: k.lane - 1 < 0 ? k.lane - 1 : -1, b.start, b.end, in: c, down: true)
+            c.clips.append(b)
+            if let i = c.index(id) { c.clips[i].link = link }
+        }
+        return b.id
+    }
+
+    static func fit(_ call: Call) throws -> CommandResult {
+        let style = try call.choice("style", ["blur", "crop"], also: ["fill": "crop", "cover": "crop", "blurred": "blur", "background": "blur", "zoom": "crop"]) ?? "blur", blur = try call.number("blur")
+        let (done, made, comp, new): ([ID], [ID], ID, Project) = try call.edit { p in
+            let f = try call.finder(p), c = f.comp, asked = call.has("clip")
+            let all = try asked ? f.editable() : f.unlocked(c.clips.filter { $0.lane == 0 && hasBars($0, p, c) })
+            let list = all.filter { hasBars($0, p, c) }
+            if asked, list.isEmpty { throw CommandError("\(Finder.some(all)) already fill\(all.count == 1 ? "s" : "") the frame.") }
+            if list.isEmpty { throw CommandError("Nothing on the main lane has bars: all clips fill the frame already.") }
+            var made: [ID] = []
+            for k in list {
+                if style == "crop" { Edits.change(k.id, c.id, in: &p) { $0.fit = .fill }; continue }
+                // Once is enough.
+                if let l = k.link, c.clips.contains(where: { $0.link == l && $0.id != k.id && $0.media == k.media && $0.fit == .fill && $0.lane < k.lane }) { call.warn("\(k.label) has a background already."); continue }
+                if let b = backdrop(k.id, blur: blur, c.id, in: &p) { made.append(b) }
+            }
+            return ((list.map(\.id), made, c.id, p), style == "crop" ? "Fill the frame" : "Blurred background")
+        }
+        let c = new.comp(comp), k = done.compactMap { c?.clip($0) }
+        return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now (\(made.joined(separator: ", "))).", data: ["clip": .str(done.first), "clips": .list(done), "backgrounds": .list(made)])
+    }
+}

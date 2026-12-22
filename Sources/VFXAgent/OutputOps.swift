@@ -1,0 +1,269 @@
+import CoreGraphics
+import Foundation
+import VFXCore
+import VFXRender
+
+extension Op {
+    private static let quality = Arg("quality", .choice(["small", "good", "high", "best"]), "high without it")
+
+    static let outputOps: [Op] = [
+        Op("render_frame", .output, .reads, "A picture of the video at a moment, and in words what is on screen. Look at your work with it", [
+            Arg("at", .value, "The moment: seconds, \"0:03.5\", \"50%\", \"middle of c3\"; several like \"1, 4, 8\" come side by side. The middle without it", aliases: ["time", "t", "times", "second", "timestamp"]),
+            Arg("width", .integer, "How wide the picture is, up to 1920; 960 without it", aliases: ["size", "resolution"]),
+            Arg("file", .file, "Also saves it in full size there, as PNG or JPEG", aliases: ["path", "save", "output", "out"]),
+            Arg("transparent", .flag, "Leaves the background out (PNG)"), .comp,
+        ], aliases: ["preview", "screenshot", "render", "snapshot", "frame", "view_frame", "get_frame", "look"], order: ["at"], example: ["project": "trip", "at": 3.5], run: Output.frame),
+        Op("contact_sheet", .output, .reads, "The whole video at a glance: one small picture for each shot, with times", [
+            Arg("count", .integer, "How many pictures, evenly spread, instead of one for each shot", aliases: ["frames", "n"]), Arg("from", .time, "Only after this time"), Arg("to", .time, "Only before this time"), .comp,
+        ], aliases: ["storyboard", "overview", "sheet", "filmstrip"], order: ["count"], example: ["project": "trip"], run: Output.sheet),
+        Op("check", .output, .reads, "Looks for problems people would notice: black gaps, unreadable text, missing files, broken effects, distorted sound. Do this before exporting", [
+            Arg("quick", .flag, "Only what can be told without drawing the video"), .comp,
+        ], aliases: ["validate", "lint", "review", "check_project"], example: ["project": "trip"], run: Output.check),
+        Op("export_video", .output, .reads, "Writes the video to a file, in ~/Movies/chimeraVFX without a path. Goes on in the background when it takes long; export_status tells how far it is", [
+            Arg("file", .file, "Where to, like /Users/me/Desktop/trip.mp4, or just a name", aliases: ["path", "output", "out", "name", "filename", "to_file"]),
+            Arg("format", .choice(["mp4", "hevc", "prores", "prores4444", "gif", "png", "m4a", "wav"]), "mp4 plays everywhere; png is a folder of frames; m4a and wav are sound only", aliases: ["codec", "type", "container"]),
+            quality, Arg("size", .text, "4k, 1080p, 720p, 50% or 1280x720; the project's without it", aliases: ["resolution", "scale", "dimensions"]), Arg("fps", .number, "Frames per second; the project's without it", aliases: ["frame_rate"]),
+            Arg("from", .time, "Start of the part to export", aliases: ["start"]), Arg("to", .time, "End of the part to export", aliases: ["end"]), Arg("audio", .flag, "false leaves the sound out", aliases: ["sound", "with_audio"]),
+            Arg("transparent", .flag, "Without the background (prores4444, png, gif)", aliases: ["alpha"]), Arg("overwrite", .flag, "Replaces a file that is there already", aliases: ["replace", "force"]),
+            Arg("wait", .number, "Seconds to wait for it to be done"), .comp,
+        ], aliases: ["export", "render_video", "save_video", "export_project", "make_video"], order: ["file", "format"], example: ["project": "trip", "quality": "high"], run: Output.export),
+        Op("export_status", .output, .none, "How far exports are", [Arg("export", .text, "Its id; the latest ones without it", aliases: ["id", "job"]), Arg("wait", .number, "Waits up to this many seconds for it to be done")],
+           aliases: ["get_export", "exports", "list_exports"], order: ["export"], example: ["export": "k7pm", "wait": 20], run: Output.status),
+        Op("cancel_export", .output, .none, "Stops an export", [Arg("export", .text, "Its id; the one that runs without it", aliases: ["id", "job"])],
+           aliases: ["stop_export"], order: ["export"], example: ["export": "k7pm"], run: Output.cancel),
+        Op("create_effect", .output, .none, "Makes an effect, generator or transition of your own from a Metal function. It is checked and then works like the built-in ones (guide with topic shaders)", [
+            .need("definition", .object, "{\"id\", \"name\", \"kind\": \"filter\", \"category\", \"about\", \"params\": […], \"shader\": \"float4 effect(FX fx, P p) {…}\"}", aliases: ["effect", "json", "def"]),
+        ], aliases: ["save_effect", "make_effect", "write_effect", "new_effect"], order: ["definition"],
+           example: ["definition": ["id": "warmLight", "name": "Warm Light", "category": "color", "about": "Warms the bright parts", "params": [["id": "amount", "def": 50, "range": [0, 100]]], "shader": "float4 effect(FX fx, P p) { float4 c = fx.src(fx.uv); c.rgb *= mix(float3(1), float3(1.1, 1.0, 0.85), p.amount / 100); return c; }"]], run: Output.create),
+        Op("delete_custom_effect", .output, .none, "Deletes an effect that was made with create_effect", [.need("effect", .text, "Its id", aliases: ["id", "name"])],
+           order: ["effect"], example: ["effect": "warmLight"], run: Output.delete),
+    ]
+}
+
+/// Commands that show, check and write the video.
+enum Output {
+    // MARK: Pictures
+
+    /// Everything on screen at a moment, from front to back, for those who can't see the picture.
+    static func scene(_ p: Project, _ c: Comp, at t: Double) -> String {
+        let mattes = Set(c.clips.compactMap { $0.matte?.clip }), solo = c.clips.contains { $0.solo && $0.enabled }
+        let on = c.clips.filter { $0.contains(t) && $0.enabled && !c.lane($0.lane).hidden && $0.kind != .null && !mattes.contains($0.id) && (!solo || $0.solo || $0.kind == .audio) }.sorted { $0.lane > $1.lane }
+        let pictures = on.filter { $0.kind != .audio }.map { k -> String in
+            let e = Evaluator(project: p, comp: c), o = e.value(k, "opacity", at: t - k.start).number
+            let see = k.spec("opacity") != nil && o < 99 ? ", \(Int(o.rounded()))% visible" : "", fx = k.effects.filter(\.enabled).map { EffectRegistry.shared[$0.type]?.name ?? $0.type }
+            let with = fx.isEmpty ? "" : ", with \(fx.joined(separator: " + "))"
+            if k.kind == .adjustment { return "\(k.label) changes everything below\(with)" }
+            guard let b = Sizing.box(k, p, c, at: t) else { return "\(k.label) (\(k.kind.rawValue), not visible)" }
+            let w = b.max.x - b.min.x, h = b.max.y - b.min.y, covers = b.min.x <= -c.size.x / 2 + 2 && b.max.x >= c.size.x / 2 - 2 && b.min.y <= -c.size.y / 2 + 2 && b.max.y >= c.size.y / 2 - 2
+            let place = covers ? "fills the frame" : "\(Int(w.rounded()))×\(Int(h.rounded())) px, \(spot(Vec2((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2), c.size))"
+            return "\(k.label) (\(k.kind.rawValue)) \(place)\(see)\(with)"
+        }
+        let sounds = on.filter { k in !k.muted && !c.lane(k.lane).muted && (k.kind == .audio || k.kind == .video && p.item(k.media)?.hasAudio ?? false) }
+        let list = pictures.isEmpty ? "nothing is on screen" : pictures.joined(separator: "; ")
+        return "From front to back: \(list).\(sounds.isEmpty ? "" : " Sound: \(sounds.map(\.label).joined(separator: ", ")).")"
+    }
+
+    /// "in the lower left"
+    private static func spot(_ q: Vec2, _ size: Vec2) -> String {
+        let x = q.x / size.x, y = q.y / size.y, h = x < -0.17 ? "left" : (x > 0.17 ? "right" : ""), v = y < -0.17 ? "top" : (y > 0.17 ? "bottom" : "")
+        return h.isEmpty && v.isEmpty ? "in the middle" : "at the \([v, h].filter { !$0.isEmpty }.joined(separator: " "))"
+    }
+
+    private static func problems(_ list: [ID: String], _ c: Comp, _ call: Call) {
+        for (id, e) in list.sorted(by: { $0.key < $1.key }).prefix(6) { call.warn("\(c.clips.first { $0.id == id || $0.effects.contains { $0.id == id } }?.label ?? id): \(e)") }
+    }
+
+    static func frame(_ call: Call) throws -> CommandResult {
+        let p = try call.project(), f = try call.finder(p), c = f.comp
+        guard !c.clips.isEmpty else { throw CommandError("“\(p.name)” is empty: there is nothing to see yet. Add something with add_clip or add_text.") }
+        let j = call["at"], parts = j?.array ?? j?.text.flatMap { s in s.contains(",") && TimeText.read(.string(s), rate: c.rate, length: c.duration) == nil ? s.split(separator: ",").map { JSON.string($0.trimmingCharacters(in: .whitespaces)) } : nil }
+        if let parts, parts.count > 1 { return try sheet(p, c, try parts.prefix(36).map { try f.time($0, "at") }, call) }
+        var t = try (parts?.first ?? j).map { try f.time($0, "at") } ?? f.open?.playhead ?? c.duration / 2
+        guard t > -1e-6 else { throw CommandError("“at” is before the start. For a moment before the end write \"end-\((-t).short)\".") }
+        if t > c.duration { call.warn("The video is only \(Show.time(c.duration)) long; this is its last frame.") }
+        t = t.clamped(0, max(0, c.duration - c.frame))
+        let side = try call.integer("width", 64...1920) ?? 960, clear = try call.flag("transparent") ?? false, tools = call.engine.tools
+        // The width as asked, also for upright videos up to a sensible height.
+        let long = c.width >= c.height ? side : min(1400, side * c.height / c.width)
+        let r = try tools.frame(p, c.id, at: t, side: long, transparent: clear)
+        problems(r.problems, c, call)
+        var text = "“\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(scene(p, c, at: t))"
+        var data: [String: JSON] = ["time": .number(t.tidy)]
+        if let path = try call.text("file") {
+            let url = try file(path, "png", overwrite: true, call), full = try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try RenderEngine.write(full.image, to: url)
+            text += " Saved in full size to \(url.path)."
+            data["file"] = .string(url.path)
+        }
+        return CommandResult(text, project: p.id, data: .object(data), picture: try Tools.encode(r.image, png: clear))
+    }
+
+    static func sheet(_ call: Call) throws -> CommandResult {
+        let p = try call.project(), f = try call.finder(p), c = f.comp
+        guard !c.clips.isEmpty else { throw CommandError("“\(p.name)” is empty: there is nothing to see yet.") }
+        let a = try f.moment("from") ?? 0, b = min(try f.moment("to") ?? c.duration, c.duration)
+        guard b > a else { throw CommandError("“to” has to be after “from”, and the video is \(Show.time(c.duration)) long.") }
+        let shots = Timeline.lane(0, of: c).filter { $0.end > a + 1e-6 && $0.start < b - 1e-6 }
+        func even(_ n: Int) -> [Double] {
+            let step = (b - a) / Double(n)
+            return (0..<n).map { a + (Double($0) + 0.5) * step }
+        }
+        if let n = try call.integer("count", 1...60) { return try sheet(p, c, even(n), call) }
+        // One for each shot; long single shots get a few.
+        if shots.count >= 4, shots.count <= 40 { return try sheet(p, c, shots.map { (max(a, $0.start) + min(b, $0.end)) / 2 }, call) }
+        return try sheet(p, c, even(shots.count > 40 ? 40 : 12), call)
+    }
+
+    private static func sheet(_ p: Project, _ c: Comp, _ at: [Double], _ call: Call) throws -> CommandResult {
+        let times = at.map { $0.clamped(0, max(0, c.duration - c.frame)) }, wide = c.width >= c.height
+        let columns = min(times.count, times.count <= 4 ? (wide ? 2 : 4) : (wide ? 4 : 7))
+        let i = try Exporter.contactSheet(p, comp: c.id, times: times, columns: columns, width: wide ? 1280 : 1120, engine: call.engine.tools.engine)
+        let what = times.enumerated().map { n, t in "\(n + 1). \(Show.time(t)) \(c.clips.filter { $0.contains(t) && $0.kind.isVisual && $0.enabled && $0.kind != .adjustment }.sorted { $0.lane < $1.lane }.map(\.label).joined(separator: " + "))" }
+        return CommandResult("“\(p.name)” (\(Show.time(c.duration))) in \(times.count) pictures, from left to right and top to bottom:\n\(what.joined(separator: "\n"))", project: p.id, data: ["times": .array(times.map { .number($0.tidy) })], picture: try Tools.encode(i))
+    }
+
+    // MARK: check
+
+    static func check(_ call: Call) throws -> CommandResult {
+        let p = try call.project(), f = try call.finder(p), c = f.comp, quick = try call.flag("quick") ?? false
+        guard !c.clips.isEmpty else { throw CommandError("“\(p.name)” is empty: there is nothing to check yet.") }
+        var q = p
+        q.main = c.id
+        var list = Check.structure(q)
+        if !quick { list += Check.senses(q, c, call.engine.tools, progress: call.progress) }
+        let bad = list.filter { $0.level == .problem }, hints = list.filter { $0.level == .hint }
+        func lines(_ l: [Check.Item]) -> String { l.prefix(20).map { "- \($0.text)" }.joined(separator: "\n") + (l.count > 20 ? "\n- and \(l.count - 20) more" : "") }
+        let head = bad.isEmpty ? "No problems found in “\(p.name)” (\(Show.time(c.duration)), \(Read.count(c.clips.count, "clip")))\(quick ? ", without drawing it" : "")." : "\(Read.count(bad.count, "problem")) in “\(p.name)”:\n\(lines(bad))"
+        return CommandResult(head + (hints.isEmpty ? "" : "\nWorth a look:\n\(lines(hints))"), project: p.id, data: ["problems": .num(bad.count), "items": .array(list.prefix(40).map(\.json))])
+    }
+
+    // MARK: Export
+
+    /// Where a file goes: a full path, or a name in the usual folder.
+    private static func file(_ path: String, _ ending: String, overwrite: Bool, _ call: Call) throws -> URL {
+        let s = (path as NSString).expandingTildeInPath
+        guard !s.trimmingCharacters(in: .whitespaces).isEmpty else { throw CommandError("“file” is empty.") }
+        var u = s.hasPrefix("/") ? URL(fileURLWithPath: s).standardizedFileURL : Exports.folder.appendingPathComponent(s).standardizedFileURL
+        var folder: ObjCBool = false
+        if path.hasSuffix("/") || FileManager.default.fileExists(atPath: u.path, isDirectory: &folder) && folder.boolValue && ending != "" { u = u.appendingPathComponent(Slug.make(try call.project().name)) }
+        return u.pathExtension.isEmpty && !ending.isEmpty ? u.appendingPathExtension(ending) : u
+    }
+
+    private static let formats: [String: ExportSettings.Format] = ["mp4": .h264, "hevc": .hevc, "prores": .prores422, "prores4444": .prores4444, "gif": .gif, "png": .png, "m4a": .m4a, "wav": .wav]
+    private static let words = ["h264": "mp4", "avc": "mp4", "video": "mp4", "m4v": "mp4", "h265": "hevc", "x265": "hevc", "mov": "prores", "prores422": "prores", "alpha": "prores4444", "pngsequence": "png", "frames": "png", "images": "png", "sequence": "png",
+                                "aac": "m4a", "audio": "m4a", "mp3": "m4a", "wave": "wav", "animatedgif": "gif"]
+
+    static func export(_ call: Call) throws -> CommandResult {
+        let p = try call.project(), f = try call.finder(p), c = f.comp
+        guard !c.clips.isEmpty else { throw CommandError("“\(p.name)” is empty: there is nothing to export yet.") }
+        var s = ExportSettings()
+        let path = try call.text("file"), ending = ((path ?? "") as NSString).pathExtension.lowercased()
+        let named = try call.choice("format", Array(formats.keys).sorted(), also: words)
+        // The ending of the file says it as well.
+        let byFile = formats[ending] != nil ? ending : words[ending]
+        let format = named ?? byFile ?? "mp4"
+        s.format = formats[format] ?? .h264
+        if s.format == .h264 && ending == "mov" && named != nil { call.warn("mp4 was asked for with a file that ends in .mov; the ending was changed.") }
+        s.quality = try call.choice("quality", ExportSettings.Quality.allCases.map(\.rawValue), also: ["low": "small", "medium": "good", "draft": "small", "normal": "good", "max": "best", "maximum": "best", "highest": "best", "lossless": "best"]).flatMap(ExportSettings.Quality.init) ?? .high
+        if let z = try call.text("size") { let r = try size(z, c); s.width = r.w; s.height = r.h }
+        if let r = try call.number("fps") { guard r >= 1, r <= 240 else { throw CommandError("“fps” can be 1 to 240.") }; s.fps = FrameRate(r).value }
+        s.from = try f.moment("from")
+        s.to = try f.moment("to")
+        if let a = s.from, a >= c.duration { throw CommandError("“from” is after the end: the video is \(Show.time(c.duration)) long.") }
+        if let b = s.to, b <= s.from ?? 0 { throw CommandError("“to” has to be after “from”.") }
+        s.audio = try call.flag("audio") ?? true
+        s.transparent = try call.flag("transparent") ?? false
+        if s.transparent, ![.prores4444, .png, .gif].contains(s.format) {
+            guard named == nil, byFile == nil else { throw CommandError("\(format) can't be transparent. Use prores4444, png or gif.") }
+            s.format = .prores4444
+            call.warn("Only a few formats can be transparent, so it is written as ProRes 4444.")
+        }
+        let end = Exporter.ending(s.format)
+        var url = try file(path ?? (p.name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")), s.format == .png ? "" : end, overwrite: true, call)
+        if s.format != .png, url.pathExtension.lowercased() != end { url = (formats[url.pathExtension.lowercased()] ?? words[url.pathExtension.lowercased()].flatMap { formats[$0] }) == nil ? url.appendingPathExtension(end) : url.deletingPathExtension().appendingPathExtension(end) }
+        if s.format == .png, !url.pathExtension.isEmpty { url = url.deletingPathExtension() }
+        let there = FileManager.default.fileExists(atPath: url.path)
+        if try !(call.flag("overwrite") ?? false) || !there {
+            let free = call.engine.exports.free(url)
+            if free != url { if path != nil { call.warn("There already is a “\(url.lastPathComponent)”, so this one is “\(free.lastPathComponent)”. Send \"overwrite\": true to replace it.") }; url = free }
+        }
+        let bad = Check.structure(p).filter { $0.level == .problem }
+        bad.prefix(4).forEach { call.warn($0.text) }
+        if bad.count > 4 { call.warn("There are \(bad.count - 4) more problems; check lists them all.") }
+        let wait = try call.number("wait") ?? call.engine.patience, x = call.engine.exports
+        if let d = call.draft {
+            // Nothing leaves the house before the whole batch is safe.
+            let id = Exports.newID()
+            d.afterwards { [url, s] in _ = x.start((try? call.engine.host.load(p.id)) ?? p, comp: c.id, to: url, s, id: id) }
+            return CommandResult("Export \(id) starts when the batch is saved. It will be \(url.path); export_status tells how far it is.", project: p.id, data: ["export": .string(id), "file": .string(url.path)])
+        }
+        let job = x.start(p, comp: c.id, to: url, s), now = x.wait(job.id, wait, news: call.progress) ?? job
+        return report(now, call, p.id)
+    }
+
+    private static func report(_ j: Exports.Job, _ call: Call, _ project: ID?) -> CommandResult {
+        if j.state == .done { j.problems.prefix(6).forEach(call.warn) }
+        return CommandResult(ok: j.state != .failed, j.isOver ? j.text : j.text + ". Ask again with export_status (\"export\": \"\(j.id)\", \"wait\": 20)", project: project ?? j.project, data: j.json)
+    }
+
+    /// "4k", "1080p", "50%", "1280x720"
+    static func size(_ s: String, _ c: Comp) throws -> (w: Int, h: Int) {
+        let k = Easing.key(s), short = Double(min(c.width, c.height)), long = Double(max(c.width, c.height))
+        func by(_ f: Double) -> (Int, Int) { (max(2, Int((Double(c.width) * f / 2).rounded()) * 2), max(2, Int((Double(c.height) * f / 2).rounded()) * 2)) }
+        if ["original", "full", "same", "project"].contains(k) { return by(1) }
+        if ["4k", "uhd", "2160p"].contains(k) { return by(3840 / long) }
+        if ["8k"].contains(k) { return by(7680 / long) }
+        if ["hd", "fullhd"].contains(k) { return by(1080 / short) }
+        if ["2k", "1440p", "qhd"].contains(k) { return by(1440 / short) }
+        if k == "half" { return by(0.5) }
+        if k.hasSuffix("p"), let n = Double(k.dropLast()), n >= 100 { return by(n / short) }
+        if let n = Read.numbers(.string(s)), let a = n.first {
+            if n.count == 1, a.unit == "%" { return by((a.value / 100).clamped(0.05, 4)) }
+            if n.count == 1, a.value >= 16 { return by(a.value / Double(c.width)) }
+            if n.count == 2, a.value >= 16, n[1].value >= 16, a.value <= 8192, n[1].value <= 8192 { return (Int(a.value / 2) * 2, Int(n[1].value / 2) * 2) }
+        }
+        throw CommandError("“size” can be 4k, 1080p, 720p, 50% or a size like 1280x720, not “\(s)”.")
+    }
+
+    static func status(_ call: Call) throws -> CommandResult {
+        let x = call.engine.exports, all = x.all, wait = min(120, try call.number("wait") ?? 0)
+        guard let id = try call.text("export") ?? all.last(where: { !$0.isOver })?.id ?? all.last?.id else { return CommandResult("Nothing has been exported since \(call.engine.host is FileHost ? "this program" : "the app") started.", data: ["exports": []]) }
+        guard x[id] != nil else { throw CommandError("There is no export “\(id)”.\(all.isEmpty ? "" : " There are: \(all.suffix(8).map { "\($0.id) (\($0.state.rawValue))" }.joined(separator: ", ")).")") }
+        guard let j = x.wait(id, wait, news: call.progress) else { throw CommandError("There is no export “\(id)”.") }
+        let others = call.has("export") ? [] : all.filter { $0.id != id }.suffix(5)
+        var r = report(j, call, nil)
+        r.ok = true
+        if !others.isEmpty { r.message += "\n" + others.map(\.text).joined(separator: "\n") }
+        return r
+    }
+
+    static func cancel(_ call: Call) throws -> CommandResult {
+        let x = call.engine.exports
+        guard let id = try call.text("export") ?? x.all.first(where: { !$0.isOver })?.id else { throw CommandError("No export is running.") }
+        guard let was = x[id] else { throw CommandError("There is no export “\(id)”.") }
+        if was.isOver { return CommandResult("Nothing to stop. \(was.text)", data: was.json) }
+        let j = x.cancel(id) ?? was
+        return CommandResult(j.isOver ? j.text : "Export \(id) is stopping.", project: j.project, data: j.json)
+    }
+
+    // MARK: Own effects
+
+    static func create(_ call: Call) throws -> CommandResult {
+        var o = call["definition"] ?? .null
+        // Some send the parts of it side by side.
+        let more = call.takeRest()
+        if var d = o.object { for m in more where d[m.name] == nil { d[m.name] = m.value }; o = .object(d) }
+        let before = o.first("id", "name")?.text.flatMap { EffectRegistry.shared[CustomEffects.camel($0)] }, d = try CustomEffects.save(o)
+        if before != nil, CustomEffects.isMine(d.id) { call.warn("It replaces an earlier version. Frames that were drawn with that one can keep it until the app or this program starts again.") }
+        return CommandResult("“\(d.name)” works and is saved: use it as \"\(d.id)\".\n\(Library.describe(d))", data: ["effect": .string(d.id)])
+    }
+
+    static func delete(_ call: Call) throws -> CommandResult {
+        let name = try call.text("effect") ?? ""
+        guard let d = EffectRegistry.shared.find(name) else { throw CommandError("There is no effect “\(name)”.") }
+        guard CustomEffects.isMine(d.id) else { throw CommandError("“\(d.name)” is built in and can't be deleted. To take it off a clip use remove_effect.") }
+        try CustomEffects.delete(d.id)
+        return CommandResult("Deleted “\(d.name)”. Clips that use it go without it from the next start on.")
+    }
+}

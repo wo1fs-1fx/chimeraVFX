@@ -17,12 +17,22 @@ public struct ExportSettings: Sendable, Codable, Hashable {
         case png
         /// Sound only.
         case m4a, wav
+
+        public var hasPicture: Bool { self != .m4a && self != .wav }
+        public var hasSound: Bool { self != .gif && self != .png }
+        public var canBeTransparent: Bool { self == .prores4444 || self == .gif || self == .png }
     }
-    public enum Quality: String, Sendable, Codable, CaseIterable { case small, good, high, best }
+    public enum Quality: String, Sendable, Codable, CaseIterable {
+        case small, good, high, best
+        /// One of four values, by quality.
+        func pick<T>(_ small: T, _ good: T, _ high: T, _ best: T) -> T {
+            switch self { case .small: return small; case .good: return good; case .high: return high; case .best: return best }
+        }
+    }
 
     public var format = Format.h264
     public var quality = Quality.high
-    /// nil keeps the composition's.
+    /// nil keeps the composition's. With only one of the two the other follows from the shape of the frame.
     public var width: Int?
     public var height: Int?
     public var fps: Double?
@@ -38,21 +48,237 @@ public struct ExportSettings: Sendable, Codable, Hashable {
 /// Writes a composition to a file.
 public final class Exporter: @unchecked Sendable {
     public struct Result: Sendable {
+        /// Where it is: the ending is corrected when it didn't fit the format.
         public let url: URL
         public let bytes: Int
+        /// How long the video or sound is.
         public let seconds: Double
         /// Clips and effects that could not be drawn as they should.
         public let problems: [ID: String]
-        public init(url: URL, bytes: Int, seconds: Double, problems: [ID: String]) { self.url = url; self.bytes = bytes; self.seconds = seconds; self.problems = problems }
+        /// Where the file differs from what was asked for, in words.
+        public let notes: [String]
+        /// Seconds it took to write.
+        public let took: Double
+        public init(url: URL, bytes: Int, seconds: Double, problems: [ID: String], notes: [String] = [], took: Double = 0) {
+            self.url = url; self.bytes = bytes; self.seconds = seconds; self.problems = problems; self.notes = notes; self.took = took
+        }
     }
 
-    /// The file name ending for a format.
-    public static func ending(_ f: ExportSettings.Format) -> String { "mp4" }
+    /// The file name ending for a format. (PNG frames go into a folder; a name that ends in .png becomes the folder's name.)
+    public static func ending(_ f: ExportSettings.Format) -> String {
+        switch f {
+        case .h264, .hevc: return "mp4"
+        case .prores422, .prores4444: return "mov"
+        case .gif, .png, .m4a, .wav: return f.rawValue
+        }
+    }
+
+    /// The name to suggest for a file: the project's, and the composition's when it isn't the main one.
+    public static func fileName(_ project: Project, comp: ID? = nil, _ settings: ExportSettings) -> String {
+        var name = project.name
+        if let c = project.comp(comp), c.id != project.main { name += " - \(c.name)" }
+        let bad = CharacterSet(charactersIn: "/:\\").union(.controlCharacters).union(.newlines)
+        name = name.components(separatedBy: bad).filter { !$0.isEmpty }.joined(separator: "-").trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+        while name.utf8.count > 200 { name.removeLast() }
+        if name.isEmpty { name = "Untitled" }
+        return settings.format == .png ? "\(name) frames" : "\(name).\(ending(settings.format))"
+    }
+
+    /// The same place, or the next free name when something is there: “Trip.mp4”, “Trip 2.mp4”, “Trip 3.mp4”.
+    public static func freeName(_ url: URL) -> URL {
+        let fm = FileManager.default, folder = url.deletingLastPathComponent(), ext = url.pathExtension
+        let base = ext.isEmpty ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
+        var u = url, n = 2
+        while fm.fileExists(atPath: u.path) {
+            u = folder.appendingPathComponent(ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)")
+            n += 1
+        }
+        return u
+    }
+
+    /// About how large the file gets. 0 when there is nothing to export.
+    public static func estimate(_ project: Project, comp: ID? = nil, _ settings: ExportSettings) -> Int {
+        (try? ExportPlan(project, comp: comp, settings))?.bytes ?? 0
+    }
 
     /// Runs on the calling thread. `progress` gets 0…1 and returns false to stop (a half-written file is removed).
+    /// Give it a media source of its own, so it doesn't fight the viewer over the decoders.
     public static func export(_ project: Project, comp: ID? = nil, to url: URL, _ settings: ExportSettings, media: MediaSource, sound: SoundMixing & SoundSource, subjects: SubjectSource?,
-                              progress: (Double) -> Bool = { _ in true }) throws -> Result { throw CommandError("Exporting is not built yet.") }
+                              progress: (Double) -> Bool = { _ in true }) throws -> Result {
+        let plan = try ExportPlan(project, comp: comp, settings), began = Date()
+        let target = try ExportTarget(url, name: fileName(project, comp: comp, settings), plan.format, bytes: plan.bytes)
+        if let used = project.media.first(where: { i in Places.file(i, project: project.id).map { target.replaces($0) } ?? false }) {
+            target.discard()
+            throw CommandError("\(target.final.path) is a file this project uses (“\(used.name)”). Exporting there would destroy it: choose another name.")
+        }
+        // Keeps the Mac awake and the app at full speed until the file is done.
+        let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Exporting “\(project.name)”")
+        defer { ProcessInfo.processInfo.endActivity(awake) }
+        do {
+            guard progress(0) else { throw stopped }
+            let engine = RenderEngine(media: media, sound: sound, subjects: subjects)
+            let frames = FrameMaker(project, plan, engine)
+            // The last bit is for closing the file.
+            let tick = { (x: Double) in guard progress(min(x, 0.99)) else { throw stopped } }
+            switch plan.format {
+            case .gif: try GIFExport.run(frames, to: target.temp, tick)
+            case .png: try PNGExport.run(frames, to: target.temp, name: target.final.lastPathComponent, tick)
+            default: try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
+            }
+            try target.finish()
+            _ = progress(1)
+            return Result(url: target.final, bytes: target.bytes, seconds: plan.seconds, problems: frames.problems, notes: plan.notes, took: Date().timeIntervalSince(began))
+        } catch {
+            target.discard()
+            throw ExportTarget.explain(error, target.final)
+        }
+    }
 
-    /// Frames of a composition side by side with their times, for people and agents who want to see an edit at a glance.
-    public static func contactSheet(_ project: Project, comp: ID? = nil, times: [Double], columns: Int, width: Int, engine: RenderEngine) throws -> CGImage { throw CommandError("Contact sheets are not built yet.") }
+    static let stopped = CommandError("The export was stopped.")
+}
+
+/// What an export comes to, worked out from its settings.
+public struct ExportPlan: Sendable {
+    public let format: ExportSettings.Format
+    public let quality: ExportSettings.Quality
+    public let comp: Comp
+    public let width: Int
+    public let height: Int
+    public let rate: FrameRate
+    /// Pictures in the file; 0 for sound alone.
+    public let frames: Int
+    /// Where it starts in the composition.
+    public let start: Double
+    public let seconds: Double
+    public let transparent: Bool
+    /// There is sound to put in it.
+    public let audio: Bool
+    /// Where the result differs from what was asked for, in words.
+    public let notes: [String]
+
+    /// Pixels drawn for each composition pixel, and where that picture lies in the frame.
+    let scale: Double
+    let x: Int
+    let y: Int
+    /// The picture misses the frame by a pixel or two (odd sizes): its edge is repeated, so no line shows.
+    let snug: Bool
+    private let first: Int
+
+    public init(_ project: Project, comp id: ID? = nil, _ s: ExportSettings) throws {
+        guard let c = project.comp(id ?? project.main) else {
+            throw CommandError("There is no composition “\(id ?? "")”. This project has: \(project.comps.map(\.id).joined(separator: ", ")).")
+        }
+        comp = c; format = s.format; quality = s.quality
+        var said: [String] = []
+
+        // Which part
+        let length = c.duration, half = c.frame / 2
+        guard length > half else { throw CommandError("“\(c.name)” is empty, so there is nothing to export. Add a clip first.") }
+        let from = max(0, s.from ?? c.rangeIn ?? 0), wanted = s.to ?? c.rangeOut ?? length
+        guard from.isFinite, wanted.isFinite, min(wanted, length) - from > half else {
+            throw CommandError("The part to export is empty: it goes from \(from.short) to \(wanted.short) seconds, and “\(c.name)” is \(length.short) seconds long.")
+        }
+        if let t = s.to, t > length + half { said.append("“\(c.name)” ends at \(length.short) seconds, so the export does too.") }
+        let to = min(wanted, length)
+
+        // How many pictures a second
+        var fps = s.fps ?? (s.format == .gif ? ExportPlan.gifRate(c.rate) : c.rate.value)
+        guard fps.isFinite, fps > 0 else { throw CommandError("The frame rate has to be more than 0.") }
+        if s.format == .gif, fps > 50 { fps = 50; said.append("GIFs play at 50 frames a second at most.") }
+        if fps > 240 { said.append("The frame rate is 240, the highest there is.") }
+        rate = FrameRate(fps)
+
+        if s.format.hasPicture {
+            first = c.rate.nearestFrame(from)
+            start = c.rate.time(ofFrame: first)
+            frames = max(1, Int(((to - start) * rate.value).rounded()))
+            seconds = rate.time(ofFrame: frames)
+        } else {
+            first = 0; start = from; frames = 0; seconds = to - from
+        }
+
+        // How large
+        let even = [.h264, .hevc, .prores422].contains(s.format)
+        func given(_ v: Int?) -> Double? { v.flatMap { $0 > 0 ? Double(even ? max(2, $0 / 2 * 2) : $0) : nil } }
+        var w = given(s.width), h = given(s.height)
+        let cw = Double(max(1, c.width)), ch = Double(max(1, c.height))
+        if s.format == .gif, w == nil, h == nil { if cw >= ch { w = min(640, cw) } else { h = min(640, ch) } }
+        let fit = min(w.map { $0 / cw } ?? .infinity, h.map { $0 / ch } ?? .infinity)
+        scale = fit.isFinite ? fit : 1
+        let pw = max(1, Int((cw * scale).rounded())), ph = max(1, Int((ch * scale).rounded()))
+        width = w.map { Int($0) } ?? (even ? (pw + 1) / 2 * 2 : pw)
+        height = h.map { Int($0) } ?? (even ? (ph + 1) / 2 * 2 : ph)
+        snug = width - pw <= 2 && height - ph <= 2
+        x = (width - pw) / 2; y = (height - ph) / 2
+        let asked = (s.width ?? (s.height == nil ? c.width : width), s.height ?? (s.width == nil ? c.height : height))
+        if s.format.hasPicture, even, asked != (width, height) { said.append("The size is \(width) × \(height) instead of \(asked.0) × \(asked.1): this format needs even numbers.") }
+        if s.format.hasPicture {
+            let long = max(width, height), short = min(width, height)
+            let most = s.format == .png ? (16384, 16384) : (s.format == .gif ? (4096, 4096) : (8192, 4320))
+            guard long <= most.0, short <= most.1 else { throw CommandError("\(width) × \(height) is too large for this format: \(most.0) × \(most.1) is the most. Set a smaller width or height.") }
+            if s.format == .h264, long > 4096 || short > 2304 { said.append("Many players can't show H.264 larger than 4096 × 2304. HEVC is made for this size.") }
+        }
+
+        transparent = s.transparent && s.format.canBeTransparent
+        if s.transparent, s.format.hasPicture, !transparent { said.append("This format has no transparency, so the background is in the picture. Use prores4444, png or gif for a see-through one.") }
+        audio = s.format.hasSound && (s.audio || !s.format.hasPicture) && (!s.format.hasPicture || ExportPlan.hasSound(c, project))
+        notes = said
+    }
+
+    /// The moment of the composition a frame of the file shows.
+    func time(_ n: Int) -> Double { rate == comp.rate ? rate.time(ofFrame: first + n) : start + rate.time(ofFrame: n) }
+    /// Whole frame rates count time in thousandths of a frame, as players expect; 1/24 alone would be a very coarse clock.
+    var ticks: Int { rate.num < 1000 ? 1000 : 1 }
+    /// Pairs of samples, exactly as long as the pictures.
+    var samples: Int { Int((seconds * Mixer.rate).rounded()) }
+
+    /// Whole steps of the composition's own frames look smoother than a rate that skips unevenly.
+    private static func gifRate(_ r: FrameRate) -> Double {
+        if r.value <= 20 { return r.value }
+        let even = r.value / (r.value / 20).rounded(.up)
+        return even >= 14 ? even : 15
+    }
+
+    /// True when a clip in it could be heard. (A track of silence would only make people think something is broken.)
+    private static func hasSound(_ c: Comp, _ p: Project, depth: Int = 0) -> Bool {
+        depth < 12 && c.clips.contains { k in
+            guard k.enabled, !k.muted, k.kind.hasAudio, !c.lane(k.lane).muted else { return false }
+            if k.kind == .comp { return p.comp(k.comp).map { hasSound($0, p, depth: depth + 1) } ?? false }
+            return p.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false
+        }
+    }
+
+    // MARK: How large the file gets
+
+    static let soundRate = 256_000
+
+    /// Bits a second for the pictures.
+    var bitRate: Int {
+        let pixels = Double(width * height), perSecond = pixels * rate.value
+        switch format {
+        case .prores4444: return Int(perSecond * (transparent ? 6.2 : 5.3))
+        // Apple's figures for Proxy, LT, 422 and HQ.
+        case .prores422: return Int(perSecond * quality.pick(0.73, 1.65, 2.37, 3.55))
+        case .h264, .hevc:
+            // Megabits for 1080p at 30 frames. Four times the pixels need about three times the bits, twice the frames half as many again.
+            let mega = format == .h264 ? quality.pick(4, 9, 16, 36) : quality.pick(2.5, 5.5, 10, 24)
+            let size = pow(pixels / 2_073_600, 0.8), speed = pow(rate.value / 30, 0.6)
+            return max(800_000, Int(mega * 1_000_000 * size * speed))
+        default: return 0
+        }
+    }
+
+    var bytes: Int {
+        let pixels = Double(width * height * frames)
+        switch format {
+        // Between flat graphics (a fifth of it) and photos in motion (half as much again).
+        case .gif: return Int(pixels * quality.pick(0.25, 0.32, 0.4, 0.4))
+        case .png: return Int(pixels * (quality == .best ? 2.8 : 1.2))
+        case .m4a: return Int(seconds * Double(MovieExport.soundRate(quality)) / 8)
+        case .wav: return Int(seconds * Mixer.rate) * 6
+        default:
+            let sound = audio ? (format == .h264 || format == .hevc ? Double(ExportPlan.soundRate) / 8 : Mixer.rate * 6) : 0
+            return Int(seconds * (Double(bitRate) / 8 + sound))
+        }
+    }
 }

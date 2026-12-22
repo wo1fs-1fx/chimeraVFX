@@ -1,0 +1,315 @@
+import AppKit
+import Foundation
+import Observation
+import UniformTypeIdentifiers
+import VFXAgent
+import VFXCore
+import VFXRender
+
+/// The shapes a new project can have.
+struct FrameFormat: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let ratio: String
+    /// The frame at 1080 lines.
+    let width: Int
+    let height: Int
+    let use: String
+
+    static let all = [
+        FrameFormat(id: "landscape", name: "Landscape", ratio: "16:9", width: 1920, height: 1080, use: "YouTube, TV, presentations"),
+        FrameFormat(id: "vertical", name: "Vertical", ratio: "9:16", width: 1080, height: 1920, use: "Reels, Shorts, TikTok, stories"),
+        FrameFormat(id: "square", name: "Square", ratio: "1:1", width: 1080, height: 1080, use: "Posts and album covers"),
+        FrameFormat(id: "portrait", name: "Portrait", ratio: "4:5", width: 1080, height: 1350, use: "Posts that fill more of a phone"),
+        FrameFormat(id: "cinema", name: "Cinema", ratio: "21:9", width: 2560, height: 1080, use: "Film and music videos"),
+    ]
+
+    func size(lines: Int) -> (width: Int, height: Int) { (width * lines / 1080, height * lines / 1080) }
+}
+
+/// The start screen: which projects there are, which one is picked, and how new ones are made.
+@MainActor @Observable
+final class StartState {
+    @ObservationIgnored weak var model: AppModel?
+    @ObservationIgnored let posters = Posters()
+
+    // MARK: Projects
+
+    /// Newest first. nil until they have been read for the first time.
+    private(set) var all: [ProjectInfo]?
+    var search = "" { didSet { if search != oldValue { picked = search.isEmpty ? nil : shown.first?.id } } }
+    var picked: ID?
+    var renaming: ID?
+    /// Goes up when typing should land in the search field.
+    private(set) var searching = 0
+    /// Cards in a row, for the arrow keys.
+    @ObservationIgnored var columns = 3
+    @ObservationIgnored private var watch: DispatchSourceFileSystemObject?
+    @ObservationIgnored private var pending: DispatchWorkItem?
+
+    var shown: [ProjectInfo] {
+        let words = search.lowercased().split(separator: " ")
+        return (all ?? []).filter { p in let n = p.name.lowercased(); return words.allSatisfy { n.contains($0) } }
+    }
+
+    /// Reads the list again, away from the main thread.
+    func reload() {
+        guard let store = model?.store else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let list = store.list()
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                guard let self else { return }
+                if self.all != list { self.all = list }
+                if let p = self.picked, !list.contains(where: { $0.id == p }) { self.picked = nil }
+            } }
+        }
+    }
+
+    @ObservationIgnored private var watcher: Watcher?
+
+    /// Called once there is a window.
+    func begin() {
+        guard let m = model else { return }
+        posters.follow(m)
+        watcher = Watcher { [weak self] in
+            guard let self, let m = self.model else { return }
+            if m.project == nil { self.follow() } else { m.tour.startOnce() }
+        }
+    }
+
+    /// Follows the projects folder: agents make and change projects while the start screen shows.
+    private func follow() {
+        reload()
+        guard watch == nil else { return }
+        try? FileManager.default.createDirectory(at: Places.projects, withIntermediateDirectories: true)
+        let f = Darwin.open(Places.projects.path, O_EVTONLY)
+        guard f >= 0 else { return }
+        let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: f, eventMask: [.write, .rename, .delete], queue: .main)
+        s.setEventHandler { [weak self] in MainActor.assumeIsolated {
+            guard let self, self.model?.project == nil else { return }
+            self.pending?.cancel()
+            let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.reload() } }
+            self.pending = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
+        } }
+        s.setCancelHandler { close(f) }
+        s.resume()
+        watch = s
+    }
+
+    func open(_ id: ID) { renaming = nil; model?.open(id) }
+
+    /// Runs file work in the background and reads the list again. Says why when it fails.
+    private func work(_ f: @escaping @Sendable (ProjectStore) throws -> Void) {
+        guard let store = model?.store else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = Result { try f(store) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                if case .failure(let e) = r { self?.model?.say(e.localizedDescription, bad: true) }
+                self?.reload()
+            } }
+        }
+    }
+
+    func rename(_ id: ID, _ name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        renaming = nil
+        guard !n.isEmpty, let i = all?.firstIndex(where: { $0.id == id }), all?[i].name != n else { return }
+        all?[i].name = n
+        work { s in var p = try s.load(id); p.name = n; try s.save(p) }
+    }
+
+    func duplicate(_ id: ID) {
+        guard let p = all?.first(where: { $0.id == id }) else { return }
+        let n = freeName(p.name + " Copy")
+        work { s in _ = try s.duplicate(id, name: n) }
+    }
+
+    func reveal(_ id: ID) { Finder.show([Places.projects.appendingPathComponent("\(id).json")]) }
+
+    func askToTrash(_ id: ID) {
+        guard let p = all?.first(where: { $0.id == id }) else { return }
+        model?.panels.question = Question(title: "Move “\(p.name)” to the Trash?", text: "The videos, pictures and sound it uses stay where they are.", button: "Move to Trash", danger: true) { [weak self] in self?.trash(id) }
+    }
+
+    private func trash(_ id: ID) {
+        // The next one is picked, so several can go one after another.
+        if let i = shown.firstIndex(where: { $0.id == id }) { let rest = shown.filter { $0.id != id }; picked = picked == nil || rest.isEmpty ? nil : rest[min(i, rest.count - 1)].id }
+        all?.removeAll { $0.id == id }
+        posters.forget(id)
+        let testing = Saved.testing
+        work { s in
+            // Tests leave the person's Trash alone.
+            if testing { try s.remove(id); return }
+            let fm = FileManager.default
+            try fm.trashItem(at: Places.projects.appendingPathComponent("\(id).json"), resultingItemURL: nil)
+            if fm.fileExists(atPath: Places.assets(id).path) { try fm.trashItem(at: Places.assets(id), resultingItemURL: nil) }
+        }
+    }
+
+    // MARK: New projects
+
+    /// 1080 or 2160: the shorter side of new frames.
+    var lines = Int(Saved.number("newLines", 1080)) { didSet { Saved.set("newLines", Double(lines)) } }
+    var fps = Saved.number("newFps", 30) { didSet { Saved.set("newFps", fps) } }
+    /// What ⌘N makes: the format used last.
+    var format = Saved.text("newFormat", "landscape") { didSet { Saved.set("newFormat", format) } }
+    var customWidth = Int(Saved.number("newWidth", 1920)) { didSet { Saved.set("newWidth", Double(customWidth)) } }
+    var customHeight = Int(Saved.number("newHeight", 1080)) { didSet { Saved.set("newHeight", Double(customHeight)) } }
+    /// The usual four, and another one when it was set for a custom format.
+    var rates: [(Double, String)] { ([24.0, 25, 30, 60].contains(fps) ? [24, 25, 30, 60] : [24, 25, 30, 60, fps].sorted()).map { ($0, FrameRate($0).name) } }
+
+    func size(_ id: String) -> (width: Int, height: Int) { FrameFormat.all.first { $0.id == id }?.size(lines: lines) ?? (customWidth, customHeight) }
+
+    /// Makes a project in a format (the last one used, when none is given) and opens it.
+    func create(_ id: String? = nil) {
+        if let id { format = id }
+        let s = size(format)
+        model?.panels.over = nil
+        model?.create(freeName("Untitled"), width: s.width, height: s.height, fps: fps)
+    }
+
+    /// "Untitled", "Untitled 2", …
+    func freeName(_ base: String) -> String {
+        let used = Set((all ?? model?.store.list() ?? []).map { $0.name.lowercased() })
+        if !used.contains(base.lowercased()) { return base }
+        return (2...).lazy.map { "\(base) \($0)" }.first { !used.contains($0.lowercased()) } ?? base
+    }
+
+    /// Files are held over the window.
+    var hovering = false
+    /// Files being looked at for a new project.
+    private(set) var looking = 0
+
+    func chooseFiles() {
+        let p = NSOpenPanel()
+        p.allowsMultipleSelection = true
+        p.canChooseDirectories = false
+        p.message = "Choose videos, pictures or sound. The project gets the size and frame rate of the first video."
+        p.prompt = "Start"
+        p.allowedContentTypes = [.movie, .image, .audio]
+        if p.runModal() == .OK { start(from: p.urls) }
+    }
+
+    /// Makes a project that fits the first video (size, frame rate, name) with the files on its timeline.
+    func start(from urls: [URL]) {
+        guard !urls.isEmpty, looking == 0 else { return }
+        looking = urls.count
+        let lines = lines, fps = fps, own = size(format)
+        DispatchQueue.global(qos: .userInitiated).async {
+            var found: [MediaItem] = [], failed: [String] = []
+            for u in urls { do { found.append(try MediaProbe.inspect(u)) } catch { failed.append("\(u.lastPathComponent): \(error.localizedDescription)") } }
+            let made = found.isEmpty ? nil : StartState.project(with: found, lines: lines, fps: fps, own: own), problems = failed
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                guard let self, let m = self.model else { return }
+                self.looking = 0
+                if var p = made {
+                    p.name = self.freeName(p.name)
+                    p.id = m.store.freeID(p.name)
+                    m.attempt { try m.store.save(p) }
+                    m.open(p)
+                }
+                if let f = problems.first { m.say(problems.count == 1 ? f : "\(f) (and \(problems.count - 1) more)", bad: true) }
+            } }
+        }
+    }
+
+    /// The project files make: like the first video; for pictures alone, upright when the first one is; otherwise as new projects are.
+    nonisolated static func project(with items: [MediaItem], lines: Int, fps: Double, own: (width: Int, height: Int)) -> Project {
+        var w = own.width, h = own.height, rate = fps
+        if let v = items.first(where: { $0.kind == .video && $0.width > 0 && $0.height > 0 }) {
+            // Encoders want even sizes.
+            w = min(8192, max(16, v.width / 2 * 2)); h = min(8192, max(16, v.height / 2 * 2))
+            if v.fps >= 10 { rate = FrameRate(min(v.fps, 120)).value }
+        } else if let i = items.first(where: { $0.kind == .image && $0.width > 0 }) {
+            let long = lines * 16 / 9
+            (w, h) = i.height > i.width ? (lines, long) : (long, lines)
+        }
+        let first = items.first { $0.kind == .video } ?? items[0]
+        var p = Project(id: "new", name: title(first.name), width: w, height: h, fps: rate)
+        for var m in items where !p.media.contains(where: { $0.path == m.path }) { m.id = p.newID("m"); p.media.append(m) }
+        var c = p.mainComp
+        for m in p.media {
+            var k = Clip(id: p.newID("c"), kind: m.kind == .video ? .video : (m.kind == .image ? .image : .audio), name: m.name, lane: m.kind == .audio ? -1 : 0, duration: m.duration > 0 ? m.duration : 4)
+            k.media = m.id
+            // Pictures and videos one after another, sound from the start.
+            Timeline.place(k, m.kind == .audio ? .free : .append, in: &c)
+        }
+        p.mainComp = c
+        return p
+    }
+
+    /// "summer_trip-01.MOV" → "summer trip 01"
+    nonisolated static func title(_ file: String) -> String {
+        let base = file.contains(".") ? (file as NSString).deletingPathExtension : file
+        let t = base.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ").split(separator: " ").joined(separator: " ")
+        return t.isEmpty ? "Untitled" : String(t.prefix(60))
+    }
+
+    // MARK: Keys
+
+    /// Arrows move, Return opens, letters search. True when the key was used.
+    func handle(_ e: NSEvent) -> Bool {
+        guard let m = model, m.project == nil, m.panels.question == nil, !(e.window?.firstResponder is NSText), e.modifierFlags.isDisjoint(with: [.control, .option]) else { return false }
+        let list = shown
+        if e.modifierFlags.contains(.command) {
+            guard e.keyCode == 51, let p = picked else { return false }
+            askToTrash(p)
+            return true
+        }
+        switch Int(e.keyCode) {
+        case 123, 124, 125, 126: move([123: -1, 124: 1, 125: columns, 126: -columns][Int(e.keyCode)] ?? 0, in: list)
+        case 36, 76: guard let p = picked ?? (search.isEmpty ? nil : list.first?.id) else { return false }; open(p)
+        case 53: if !search.isEmpty { search = "" } else { picked = nil }
+        default:
+            guard list.count > 1 || !search.isEmpty, let c = e.characters, c.count == 1, let u = c.unicodeScalars.first, CharacterSet.alphanumerics.contains(u) else { return false }
+            search += c
+            searching += 1
+        }
+        return true
+    }
+
+    private func move(_ by: Int, in list: [ProjectInfo]) {
+        guard !list.isEmpty else { return }
+        guard let i = list.firstIndex(where: { $0.id == picked }) else { picked = list[0].id; return }
+        let to = i + by
+        if to >= 0, to < list.count { picked = list[to].id } else if by > 1, i / columns < (list.count - 1) / columns { picked = list[list.count - 1].id }
+    }
+}
+
+/// Things shown in the Finder. (Not in tests: they would open windows on the person's display.)
+@MainActor
+enum Finder {
+    static func show(_ files: [URL]) { if !Saved.testing { NSWorkspace.shared.activateFileViewerSelecting(files) } }
+    static func open(_ file: URL) { if !Saved.testing { NSWorkspace.shared.open(file) } }
+}
+
+/// "2 hours ago".
+enum Ago {
+    private static let f: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.dateTimeStyle = .named
+        return f
+    }()
+    static func text(_ d: Date, now: Date = Date()) -> String {
+        let s = now.timeIntervalSince(d)
+        if s < 45 { return "just now" }
+        if s > 86400 * 60 {
+            let day = Date.FormatStyle(locale: Locale(identifier: "en_US")).month(.abbreviated).day()
+            return d.formatted(Calendar.current.isDate(d, equalTo: now, toGranularity: .year) ? day : day.year())
+        }
+        return f.localizedString(for: d, relativeTo: now)
+    }
+    /// "now", "3 min", "2 h", "5 d": for narrow lists.
+    static func short(_ d: Date, now: Date = Date()) -> String {
+        let s = Int(now.timeIntervalSince(d))
+        return s < 10 ? "now" : (s < 60 ? "\(s) s" : (s < 3600 ? "\(s / 60) min" : (s < 86400 ? "\(s / 3600) h" : "\(s / 86400) d")))
+    }
+}
+
+/// "0:15", "1:02:10": how long something is.
+func lengthText(_ t: Double) -> String {
+    let s = max(0, Int(t.rounded()))
+    return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+}

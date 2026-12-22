@@ -1,0 +1,142 @@
+import Foundation
+import Testing
+import VFXCore
+import VFXRender
+@testable import ChimeraVFXApp
+
+/// Numbers that look random and are the same every time.
+private struct Dice {
+    var state: UInt64
+    init(_ seed: Int) { state = UInt64(seed) &* 0x9E37_79B9_7F4A_7C15 | 1 }
+    mutating func roll(_ a: Double, _ b: Double) -> Double {
+        state ^= state << 13; state ^= state >> 7; state ^= state << 17
+        return a + (b - a) * Double(state % 1_000_003) / 1_000_002
+    }
+    mutating func point(_ a: Double, _ b: Double) -> Vec2 { Vec2(roll(a, b), roll(a, b)) }
+}
+
+private func apart(_ a: Vec2?, _ b: Vec2?) -> Double { a.flatMap { a in b.map { (a - $0).length } } ?? .infinity }
+
+/// Handles go where they are dragged: what is written into the properties and worked out again by the engine lands within half a
+/// pixel, for turned, stretched, skewed and tilted clips inside turned, stretched and tilted parents.
+struct HandleTests {
+    /// A made-up clip; every third one is keyframed, two in three have a parent, half are tilted in space.
+    private func scene(_ n: Int) -> (comp: Comp, clip: ID, dice: Dice) {
+        var d = Dice(n + 1)
+        var c = Comp(id: "main", name: "Main", width: n % 4 == 0 ? 1080 : 1920, height: n % 4 == 0 ? 1920 : 1080, fps: 30)
+        func some(_ k: inout Clip, _ far: Double) {
+            k.props["position"] = Prop(.point(d.point(-far, far)))
+            k.props["scale"] = Prop(.point(Vec2(d.roll(40, 180), d.roll(40, 180))))
+            k.props["rotation"] = Prop(.number(d.roll(-170, 170)))
+            k.props["anchor"] = Prop(.point(d.point(-90, 90)))
+            if n % 2 == 1 { k.props["rotationX"] = Prop(.number(d.roll(-38, 38))); k.props["rotationY"] = Prop(.number(d.roll(-38, 38))); k.props["depth"] = Prop(.number(d.roll(-250, 250))) }
+            if n % 5 == 0 { k.props["skew"] = Prop(.number(d.roll(-20, 20))) }
+        }
+        var parent = Clip(id: "p", kind: .null, name: "Parent", lane: 1, start: 0, duration: 8)
+        some(&parent, 160)
+        var k = Clip(id: "k", kind: .shape, name: "Clip", lane: 2, start: 1, duration: 4)
+        some(&k, 260)
+        k.props["shapeSize"] = Prop(.point(d.point(150, 700)))
+        // Shapes change their size; with an animated scale they are scaled like everything else.
+        if n % 3 == 0 { for id in ["position", "scale", "rotation"] { let v = k.prop(id).value; k.props[id] = Prop(v, keys: [Keyframe(0, v), Keyframe(1.5, v), Keyframe(3, v)]) } }
+        if n % 3 != 1 { k.parent = "p" }
+        c.clips = [parent, k]
+        return (c, "k", d)
+    }
+
+    private static let time = 2.5
+    private func rig(_ c: Comp, _ id: ID) throws -> Rig {
+        var p = Project(id: "test", name: "Test")
+        p.mainComp = c
+        let k = try #require(c.clip(id))
+        return try #require(Rig(k, Evaluator(project: p, comp: c), time: HandleTests.time))
+    }
+    private func written(_ c: Comp, _ a: Rig, _ b: Rig, everywhere: Bool = false) throws -> Rig {
+        var c = c
+        c.place(a, b, at: HandleTests.time, everywhere: everywhere)
+        return try rig(c, a.id)
+    }
+
+    @Test func sameAsTheEngine() throws {
+        for n in 0..<120 {
+            var (c, id, d) = scene(n)
+            var p = Project(id: "test", name: "Test")
+            p.mainComp = c
+            let r = try rig(c, id), e = Evaluator(project: p, comp: c), k = try #require(c.clip(id)), there = try #require(Stage.placement(k, e, time: HandleTests.time))
+            for _ in 0..<5 { let q = d.point(-300, 300); #expect(apart(r.picture.seen(q), there.project(q)) < 1e-6, "case \(n)") }
+            c.clips = []
+        }
+    }
+
+    @Test func movingAPointUnderThePointer() throws {
+        for n in 0..<200 {
+            var (c, id, d) = scene(n)
+            let r = try rig(c, id), q = d.point(-200, 200), to = d.point(-500, 500)
+            guard let m = r.moved(q, to: to) else { continue }
+            #expect(apart(try written(c, r, m).picture.seen(q), to) < 0.5, "case \(n)")
+            c.clips = []
+        }
+    }
+
+    @Test func scalingToThePointer() throws {
+        var tried = 0
+        for n in 0..<200 {
+            var (c, id, d) = scene(n)
+            let r = try rig(c, id), corner = Vec2(r.high.x, r.low.y), far = Vec2(r.low.x, r.high.y), grow = d.roll(0.5, 1.7)
+            for still in [nil, far] {
+                let from = still ?? r.anchor, start = r.picture.seen(from)
+                // Evenly: to a place on the line the corner moves along.
+                let goal = r.resized(r.scale * grow, still: still)?.picture.seen(corner)
+                if let goal, let s = r.scaled(corner, to: goal, still: still, .even) {
+                    let w = try written(c, r, s), k = r.resizes ? w.size.x / r.size.x : 1
+                    #expect(apart(w.picture.seen(corner * k), goal) < 0.5, "even, case \(n)")
+                    #expect(apart(w.picture.seen(from * k), start) < 0.5, "even, what stays, case \(n)")
+                    tried += 1
+                }
+                // Freely: anywhere on the clip's plane that doesn't turn it inside out.
+                let any = Vec2(r.scale.x * grow, r.scale.y * d.roll(0.5, 1.7))
+                if let goal = r.resized(any, still: still)?.picture.seen(corner), let s = r.scaled(corner, to: goal, still: still, .free) {
+                    let w = try written(c, r, s), k = r.resizes ? Vec2(w.size.x / r.size.x, w.size.y / r.size.y) : Vec2(1, 1)
+                    #expect(apart(w.picture.seen(Vec2(corner.x * k.x, corner.y * k.y)), goal) < 0.5, "free, case \(n)")
+                    #expect(apart(w.picture.seen(Vec2(from.x * k.x, from.y * k.y)), start) < 0.5, "free, what stays, case \(n)")
+                    tried += 1
+                }
+            }
+            c.clips = []
+        }
+        #expect(tried > 600)
+    }
+
+    @Test func turningToThePointer() throws {
+        for n in 0..<120 {
+            var (c, id, d) = scene(n)
+            let r = try rig(c, id), by = d.roll(-170, 170), hold = r.position + d.point(60, 200)
+            var goal = r
+            goal.rotation += by
+            // The same distance and direction from the anchor, in the plane it turns in.
+            let v = hold - r.position, a = by * .pi / 180, there = r.position + Vec2(v.x * cos(a) - v.y * sin(a), v.x * sin(a) + v.y * cos(a))
+            guard let f0 = r.ground.seen(hold), let f1 = r.ground.seen(there), let a0 = r.angle(to: f0), let a1 = r.angle(to: f1) else { continue }
+            var t = r
+            t.rotation += (a1 - a0).remainder(dividingBy: 360)
+            let w = try written(c, r, t)
+            for q in [r.low, r.high] { #expect(apart(w.picture.seen(q), goal.picture.seen(q)) < 0.5, "case \(n)") }
+            c.clips = []
+        }
+    }
+
+    @Test func movingTheAnchorLeavesThePicture() throws {
+        for n in 0..<200 {
+            var (c, id, d) = scene(n)
+            let r = try rig(c, id), to = d.point(-250, 250), m = r.anchored(at: to), w = try written(c, r, m, everywhere: true)
+            for q in [r.low, r.high, Vec2(r.high.x, r.low.y), Vec2(r.low.x, r.high.y)] { #expect(apart(w.picture.seen(q), r.picture.seen(q)) < 0.5, "case \(n)") }
+            #expect((w.anchor - to).length < 1e-3)
+            c.clips = []
+        }
+    }
+
+    @Test func viewAndFrame() {
+        let m = StageMap(frame: CGRect(x: 31.5, y: 12, width: 640, height: 360), size: Vec2(1920, 1080))
+        #expect(m.view(.zero) == ViewPoint(351.5, 192))
+        #expect((m.stage(m.view(Vec2(-812.5, 333))) - Vec2(-812.5, 333)).length < 1e-9)
+    }
+}

@@ -1,0 +1,422 @@
+import Foundation
+import VFXCore
+import VFXRender
+
+extension Arg {
+    static let at = Arg("at", .time, "Start on the timeline: seconds, \"0:03.5\", \"beat 8\", \"end of c2\"", aliases: ["start", "start_time", "time", "begin", "timeline_start"])
+    static let end = Arg("end", .time, "End on the timeline, instead of a duration", aliases: ["end_time", "until", "to"])
+    static let duration = Arg("duration", .time, "Length in seconds", aliases: ["length", "dur", "seconds"])
+    static let after = Arg("after", .clip, "Right after this clip", aliases: ["behind"])
+    static let before = Arg("before", .clip, "Right before this clip")
+    static let lane = Arg("lane", .integer, "0 is the main lane; 1, 2… lie above it, in front; -1, -2… below", aliases: ["track", "layer"])
+    static let how = Arg("how", .choice(["append", "insert", "overwrite", "connect"]), "append: at the end; insert: push later clips on; overwrite: replace what is there; connect: on a free lane, nothing else moves", aliases: ["placement", "mode", "insert_mode", "place"])
+    static let comp = Arg("comp", .text, "Composition, when it isn't the main one", aliases: ["composition"])
+    static let motion = Arg("motion", .text, "Ready-made movement (list_motions), or several with commas", aliases: ["animation", "enter", "motions", "anim"])
+    static let effect = Arg("effect", .text, "Effect to put on it (list_effects), or several with commas", aliases: ["effects", "filter", "fx"])
+}
+
+extension Op {
+    static let clipOps: [Op] = [
+        Op("add_clip", .clips, .changes, "Puts media on the timeline: at the end of the main lane, or where you say. Several files follow each other. Sound goes below, from the start. Properties like scale or opacity can be given too", [
+            .need("media", .media, "Media id, name or full path of a file; several with commas", aliases: ["file", "path", "source", "src", "item", "media_id", "files", "clip", "filename"]),
+            .at, .after, .before, .lane, .how,
+            Arg("in", .time, "First second of the file that is used", aliases: ["source_in", "from", "source_start", "in_point", "trim_start", "clip_start"]),
+            Arg("out", .time, "Last second of the file that is used", aliases: ["source_out", "source_end", "out_point", "trim_end", "clip_end"]),
+            .duration, .end,
+            Arg("speed", .number, "2 is twice as fast, 0.5 half speed"),
+            Arg("volume", .number, "Sound in percent: 100 as recorded, 0 silent"),
+            Arg("fit", .choice(["fit", "fill", "stretch", "none"]), "fit: all of it shows, maybe with bars; fill: covers the frame"),
+            .motion, .effect, .comp,
+        ], aliases: ["add_video", "add_image", "add_audio", "add_music", "add_photo", "insert_clip", "place_clip", "append_clip", "add_media_to_timeline", "add_to_timeline", "add_sound"], order: ["media", "at"], example: ["media": "beach.mov", "in": 2, "duration": 4], run: Adding.media),
+        Op("add_text", .clips, .changes, "Puts text over the video. Any text property can be given: size, font, weight, color, position, strokeWidth, boxColor…", [
+            .need("text", .text, "What it says; \\n starts a new line", aliases: ["content", "caption", "title", "string", "message"]),
+            .at, .duration, .end,
+            Arg("position", .value, "Where: \"center\", \"top\", \"bottom left\"… or \"x, y\" in pixels from the middle", aliases: ["pos", "location", "place", "xy"]),
+            Arg("size", .number, "Letter size in pixels; 96 is a title, 48 a subtitle", aliases: ["font_size", "text_size"]),
+            Arg("color", .value, "Letter color, like white or #FFCC00", aliases: ["text_color", "font_color"]),
+            Arg("font", .text, "Font family; Archivo without it", aliases: ["font_family"]),
+            .motion, .lane, .effect, .comp,
+        ], aliases: ["text", "add_caption", "add_subtitle", "add_label"], order: ["text", "at"], example: ["text": "Rome, 1962", "at": 1, "duration": 3, "position": "bottom left", "size": 72], run: Adding.text),
+        Op("add_title", .clips, .changes, "Puts a designed, animated title on the video: lower thirds, openers, captions, credits (list_titles)", [
+            .need("title", .text, "Which design (list_titles)", aliases: ["preset", "style", "template", "design", "name"]),
+            Arg("texts", .list, "What it says: a list of lines in the order of its fields, or {\"Name\": \"…\", \"Role\": \"…\"}", aliases: ["text", "fields", "lines", "content"]),
+            .at, .duration, .end, Arg("color", .value, "Main color, instead of the design's own"), .lane, .comp,
+        ], aliases: ["add_lower_third", "apply_title", "title"], order: ["title", "at"], example: ["title": "lower third", "texts": ["Ada Lovelace", "Mathematician"], "at": 2], run: Adding.title),
+        Op("list_titles", .clips, .none, "The title designs with their fields", [Arg("query", .text, "Words to look for, or a group: titles, lower thirds, captions, kinetic, credits, social", aliases: ["search", "group", "category", "filter"])],
+           aliases: ["titles", "title_presets"], order: ["query"]) { try Library.titles($0) },
+        Op("add_shape", .clips, .changes, "Puts a shape over the video: rectangle, ellipse, line, arrow, star, heart, bubble… Any shape property can be given", [
+            Arg("shape", .choice(ClipProps.shapes.map(\.id)), "", aliases: ["type", "kind", "form"]),
+            .at, .duration, .end,
+            Arg("position", .value, "Where: \"center\", \"top right\"… or \"x, y\" in pixels from the middle", aliases: ["pos", "location", "xy"]),
+            Arg("size", .value, "Width and height in pixels, like \"400, 200\"", aliases: ["shape_size", "dimensions"]),
+            Arg("fill", .value, "Color inside; \"clear\" for none", aliases: ["color", "fill_color"]),
+            Arg("stroke", .value, "Outline color", aliases: ["stroke_color", "outline_color", "border_color"]), Arg("strokeWidth", .number, "Outline thickness in pixels", aliases: ["outline", "border", "line_width", "thickness"]),
+            .motion, .lane, .comp,
+        ], aliases: ["shape", "add_rectangle", "add_circle", "draw_shape", "add_line", "add_box"], order: ["shape", "at"], example: ["shape": "ellipse", "size": "300, 300", "fill": "gold", "position": "top right"], run: Adding.shape),
+        Op("add_solid", .clips, .changes, "Puts a full frame of one color on the timeline, for backgrounds and pauses", [
+            Arg("color", .value, "Like navy or #101820", aliases: ["fill", "background"]), .duration, .at, .after, .before, .lane, .how, .end, .comp,
+        ], aliases: ["add_color", "add_background", "solid", "add_black"], order: ["color"], example: ["color": "#101820", "duration": 3], run: Adding.solid),
+        Op("add_adjustment", .clips, .changes, "Puts an adjustment clip on top: its effects change everything below it", [
+            .effect, .at, .duration, .end, .lane, .comp,
+        ], aliases: ["add_adjustment_layer", "adjustment_layer", "adjustment"], order: ["effect"], example: ["effect": "filmGrain"], run: Adding.adjustment),
+        Op("add_generator", .clips, .changes, "Puts a generated picture on the timeline: gradients, particles, audio bars, countdowns… (list_effects with kind generator)", [
+            .need("generator", .text, "Which one", aliases: ["type", "effect", "name", "kind"]),
+            Arg("settings", .object, "Its settings, like {\"speed\": 2}", aliases: ["params", "values", "options"]), Arg("preset", .text, "One of its presets"),
+            .at, .duration, .end, .after, .before, .lane, .how, .comp,
+        ], aliases: ["generator", "add_generated"], order: ["generator"], example: ["generator": "gradient", "duration": 5], run: Adding.generator),
+    ]
+}
+
+/// Where new clips go.
+struct Spot {
+    enum Usual { /// After the last clip of the main lane.
+        case main
+        /// On a free lane above, from the start.
+        case above
+        /// On a free lane below, from the start.
+        case sound }
+
+    /// Puts a clip where the arguments say, or where its kind usually goes. Explains what turned out differently from what was asked.
+    static func place(_ clip: Clip, _ usual: Usual, _ call: Call, _ f: Finder, in p: inout Project) throws -> Clip {
+        guard let c = p.comp(f.comp.id) else { return clip }
+        var k = clip
+        var how = try call.choice("how", ["append", "insert", "overwrite", "connect"], also: ["end": "append", "push": "insert", "replace": "overwrite", "overlay": "connect", "free": "connect", "above": "connect", "ripple": "insert"])
+        let lane = try call["lane"].map { j -> Int in
+            guard let l = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            return l
+        }
+        let t = try f.moment("at")
+        let next = try call["after"].map { try f.clip($0) } ?? call["before"].map { try f.clip($0) }
+        if let lane, c.lane(lane).locked { throw CommandError("\(Show.lane(lane).prefix(1).uppercased() + Show.lane(lane).dropFirst()) is locked. Use another one, or unlock it with set_lane.") }
+        if let a = next {
+            k.lane = lane ?? a.lane
+            k.start = call.has("after") ? a.end : a.start
+            how = how ?? (k.lane == a.lane ? "insert" : "connect")
+        } else if let t {
+            k.start = t
+            switch usual {
+            case .main:
+                let end = Edits.pictureEnd(c)
+                if lane == nil, how == nil { how = t >= end - c.frame ? "append" : "connect"; k.lane = t >= end - c.frame ? 0 : 1 } else { k.lane = lane ?? (how == "connect" ? 1 : 0); how = how ?? "connect" }
+            case .above: k.lane = lane ?? 1; how = how ?? "connect"
+            case .sound: k.lane = lane ?? -1; how = how ?? "connect"
+            }
+        } else {
+            switch usual {
+            case .main: k.lane = lane ?? (how == "connect" ? 1 : 0); how = how ?? "append"; if how == "connect" { k.start = 0 }
+            case .above: k.lane = lane ?? 1; how = how ?? (lane == 0 ? "append" : "connect"); k.start = 0
+            case .sound: k.lane = lane ?? -1; how = how ?? "connect"; k.start = 0
+            }
+        }
+        let want = k
+        let placed: Clip
+        if how == "overwrite" { placed = Edits.overwrite(k, c.id, in: &p) } else {
+            let way = Timeline.Placement(rawValue: ["append": "append", "insert": "insert"][how ?? ""] ?? "free") ?? .free
+            placed = p.edit(c.id) { Timeline.place(k, way, in: &$0) } ?? k
+        }
+        if t != nil || next != nil, abs(placed.start - c.snapToFrame(want.start)) > c.frame * 0.6 {
+            if placed.lane == 0, c.magnetic, want.start > placed.start { call.warn("The main lane has no gaps, so it starts right after the clip before it, at \(Show.time(placed.start)), not at \(Show.time(want.start)).") }
+            else { call.warn("\(Show.time(want.start)) is inside another clip, so it went in at the nearest cut, \(Show.time(placed.start)). Use split first to cut there, or how=connect to lay it on top.") }
+        }
+        if let lane, placed.lane != lane { call.warn("Lane \(lane) is taken there, so it went to lane \(placed.lane).") }
+        return placed
+    }
+}
+
+/// Commands that make clips.
+enum Adding {
+    /// “duration”, or the time until “end”. A length that isn't given is the usual one, cut short where the video ends.
+    static func length(_ call: Call, _ f: Finder, usual: Double, start: Double, clip: Bool = true) throws -> Double {
+        if let d = try f.length("duration") { return d }
+        if let e = try f.moment("end") {
+            guard e > start else { throw CommandError("“end” (\(Show.time(e))) has to be after the start (\(Show.time(start))).") }
+            return e - start
+        }
+        let end = Edits.pictureEnd(f.comp)
+        return clip && end - start > 0.7 ? min(usual, end - start) : usual
+    }
+
+    /// Settings beyond the arguments go to the new clip, then movement and effects.
+    static func finish(_ ids: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ comp: ID, in p: inout Project) throws {
+        if !more.isEmpty { try Setter(call: call, comp: comp).apply(more, to: ids, lenient: true, in: &p) }
+        if call.op.arg("effect") != nil, let s = call["effect"]?.strings { for n in s { for id in ids { _ = try Effects.add(n, [:], preset: nil, to: id, comp, call, in: &p) } } }
+        if call.op.arg("motion") != nil, let s = call["motion"]?.strings { for n in s { for id in ids { _ = try Motion.apply(n, to: id, comp, call, in: &p) } } }
+    }
+
+    /// Where the new clips are and what that did to the video.
+    static func report(_ ids: [ID], _ what: String, _ call: Call, _ comp: ID, _ p: Project, extra: [String: JSON] = [:]) -> CommandResult {
+        guard let c = p.comp(comp) else { return CommandResult(what) }
+        let clips = ids.compactMap { c.clip($0) }
+        guard let first = clips.first, let last = clips.last else { return CommandResult(what) }
+        var text = clips.count == 1 ? "Added \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." : "Added \(Read.count(clips.count, "clip")): \(clips.prefix(30).map { "\($0.label) \(Show.span($0))" }.joined(separator: ", "))\(clips.count > 30 ? "…" : "") on \(Show.lane(first.lane))."
+        let pictures = Edits.pictureEnd(c), end = clips.map(\.end).max() ?? 0
+        text += " The timeline is \(Show.time(c.duration)) long."
+        if pictures > 0, first.lane != 0, end > pictures + c.frame, end > c.duration - c.frame { call.warn("\(clips.count == 1 ? "It goes" : "They go") on \(Show.seconds(end - pictures)) after the last picture on the main lane; the background is \(c.background == .black ? "black" : "empty") there. \(first.kind == .audio ? "To end with the picture: {\"op\": \"trim\", \"clip\": \"\(first.id)\", \"end\": \(pictures.short)}." : "")".trimmingCharacters(in: .whitespaces)) }
+        var d: [String: JSON] = ["clip": .string(first.id), "clips": .list(clips.map(\.id)), "start": .number(first.start.tidy), "end": .number(last.end.tidy), "lane": .num(first.lane)]
+        d.merge(extra) { _, b in b }
+        return CommandResult(text, data: .object(d))
+    }
+
+    // MARK: Media
+
+    static func media(_ call: Call) throws -> CommandResult {
+        let before = try call.project(), items = try Media.sources(call["media"] ?? .null, call, try call.finder(before)), more = call.takeRest()
+        if items.isEmpty { throw CommandError("There is nothing to add.") }
+        let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
+            var f = try call.finder(p)
+            let comp = f.comp.id
+            var ids: [ID] = [], last: ID?
+            for x in items {
+                let m = Edits.media(x, in: &p)
+                var k = Edits.clip(m, id: p.newID("c"), f.comp)
+                try source(&k, m, call, f)
+                if let v = try call.percent("volume") {
+                    if k.kind.hasAudio { k.props["volume"] = Prop(try Read.value(.string("\(v)%"), ClipProps.audio[0], old: 100, f.scene(k), note: call.warn)) } else { call.warn("\(m.label) is a picture: “volume” does nothing there.") }
+                }
+                if let s = try call.choice("fit", FitMode.allCases.map(\.rawValue), also: ["cover": "fill", "crop": "fill", "contain": "fit"]) { k.fit = FitMode(rawValue: s) ?? .fit }
+                var placed: Clip
+                if let l = last, let was = p.comp(comp)?.clip(l) {
+                    // The next ones follow the first, wherever that went.
+                    k.lane = was.lane; k.start = was.end
+                    let clear = Timeline.isFree(k.lane, k.start, k.end, in: p.comp(comp) ?? f.comp)
+                    placed = p.edit(comp) { Timeline.place(k, clear && k.lane != 0 ? .free : .insert, in: &$0) } ?? k
+                } else { placed = try Spot.place(k, m.kind == .audio ? .sound : .main, call, f, in: &p) }
+                last = placed.id
+                ids.append(placed.id)
+                bars(placed, m, f.comp, call)
+                // What is laid on top hides what is below; people mean that less often than it happens.
+                if placed.lane > 0, m.kind != .audio, !more.contains(where: { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) }),
+                   Timeline.lane(0, of: f.comp).contains(where: { $0.start < placed.end - 1e-6 && $0.end > placed.start + 1e-6 }) {
+                    call.warn("\(placed.label) lies on top and hides the main lane from \(Show.time(placed.start)) to \(Show.time(placed.end)). For a small picture in the picture set “scale” and “position”; to put it between the other clips use \"how\": \"insert\".")
+                }
+                f = try call.finder(p)
+                placed = p.comp(comp)?.clip(placed.id) ?? placed
+            }
+            try finish(ids, more, call, comp, in: &p)
+            return ((ids, comp, p), items.count == 1 ? "Add “\(items[0].name)”" : "Add \(items.count) clips")
+        }
+        let used = ids.compactMap { new.comp(comp)?.clip($0)?.media }
+        return report(ids, "", call, comp, new, extra: ["media": .string(used.first ?? "")])
+    }
+
+    /// The part of the file a clip plays, from “in”, “out”, “duration”, “end” and “speed”.
+    private static func source(_ k: inout Clip, _ m: MediaItem, _ call: Call, _ f: Finder) throws {
+        let c = f.comp
+        guard m.kind != .image, m.duration > 0 else {
+            k.duration = try length(call, f, usual: 5, start: try f.moment("at") ?? 0, clip: false)
+            if call.has("in") || call.has("out") || call.has("speed") { _ = (call["in"], call["out"], call["speed"]); call.warn("\(m.label) is a picture: “in”, “out” and “speed” do nothing there; use “duration”.") }
+            return
+        }
+        func at(_ arg: String) throws -> Double? {
+            guard let j = call[arg] else { return nil }
+            guard let t = TimeText.read(j, rate: m.fps > 0 ? FrameRate(m.fps) : c.rate, length: m.duration) else { throw CommandError("“\(arg)” is a time in the file (\(Show.time(m.duration)) long), not \(Read.quoted(j)).") }
+            guard t >= 0 else { throw CommandError("“\(arg)” counts from the start of the file, so it can't be less than 0.") }
+            return t
+        }
+        k.speed = try call["speed"].map { try Setter.speed($0, note: call.warn) } ?? 1
+        k.sourceIn = try at("in") ?? 0
+        guard k.sourceIn < m.duration - 0.01 else { throw CommandError("“in” is \(Show.time(k.sourceIn)), but \(m.label) is only \(Show.time(m.duration)) long.") }
+        var out = try at("out") ?? m.duration
+        if out > m.duration + 0.02 { call.warn("\(m.label) is only \(Show.time(m.duration)) long, so it plays to its end."); out = m.duration }
+        guard out > k.sourceIn else { throw CommandError("“out” (\(Show.time(out))) has to be after “in” (\(Show.time(k.sourceIn))).") }
+        k.duration = (out - k.sourceIn) / k.speed
+        if call.has("duration") || call.has("end") {
+            let video = ["video", "picture", "timeline"].contains(Easing.key(call["duration"]?.text ?? ""))
+            let want = video ? max(c.frame, Edits.pictureEnd(c) - (try f.moment("at") ?? 0)) : try length(call, f, usual: k.duration, start: try f.moment("at") ?? 0)
+            let room = (m.duration - k.sourceIn) / k.speed
+            if want > room + c.frame * 0.6 { call.warn("\(m.label) has only \(Show.seconds(room)) from there\(k.speed == 1 ? "" : " at \(k.speed.short)× speed"), so the clip is that long and not \(Show.seconds(want)).") }
+            k.duration = min(want, room)
+        }
+        // Whole frames, but never past the end of the file.
+        let frames = c.rate.nearestFrame(k.duration), full = (m.duration - k.sourceIn) / k.speed
+        k.duration = c.rate.time(ofFrame: max(1, c.rate.time(ofFrame: frames) > full + 0.001 ? c.rate.frame(at: full) : frames))
+    }
+
+    /// Tells about bars at the sides, which few people want.
+    private static func bars(_ k: Clip, _ m: MediaItem, _ c: Comp, _ call: Call) {
+        guard m.width > 0, k.fit == .fit, !call.has("fit"), k.lane == 0 else { return }
+        let a = Double(m.width) / Double(m.height), b = c.size.x / c.size.y
+        guard abs(a / b - 1) > 0.03 else { return }
+        call.warn("\(k.label) has another shape than the frame (\(m.width)×\(m.height) in \(c.width)×\(c.height)), so there are bars \(a > b ? "above and below" : "at the sides"). Fill the frame with set (\"fit\": \"fill\"), or put a blurred copy behind it with fit_media.")
+    }
+
+    // MARK: Text, shapes, colors
+
+    static func text(_ call: Call) throws -> CommandResult {
+        let words = (try call.text("text") ?? "").replacingOccurrences(of: "\\n", with: "\n")
+        guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CommandError("“text” is empty: what should it say?") }
+        var more = call.takeRest()
+        for a in ["position", "size", "color", "font"] { if let v = call[a] { more.append((a, v)) } }
+        let (id, comp, new): (ID, ID, Project) = try call.edit { p in
+            let f = try call.finder(p), start = try f.moment("at") ?? 0
+            var k = Clip(id: p.newID("c"), kind: .text, name: Setter.title(words), duration: try length(call, f, usual: 4, start: start))
+            k.props["text"] = Prop(.text(words))
+            if f.comp.unit != 1 { k.props["size"] = Prop(.number((96 * f.comp.unit).rounded())) }
+            k = try Spot.place(k, .above, call, f, in: &p)
+            let last = more.filter { Easing.key($0.name) == "position" }
+            try Setter(call: call, comp: f.comp.id).apply(more.filter { Easing.key($0.name) != "position" }, to: [k.id], lenient: true, in: &p)
+            fitText(k.id, f.comp.id, sized: call.has("size"), call, in: &p)
+            try finish([k.id], last, call, f.comp.id, in: &p)
+            return ((k.id, f.comp.id, p), "Add text “\(Setter.title(words))”")
+        }
+        if let c = new.comp(comp), let k = c.clip(id) { Check.overlaps(k, new, c).forEach(call.warn) }
+        return report([id], "", call, comp, new)
+    }
+
+    /// Text that is wider than the frame gets smaller or breaks into lines, so nobody has to calculate.
+    static func fitText(_ id: ID, _ comp: ID, sized: Bool, _ call: Call, in p: inout Project) {
+        guard let c = p.comp(comp), let k = c.clip(id), k.props["wrap"] == nil, k.props["reveal"]?.keys.isEmpty ?? true else { return }
+        let room = (c.size.x * 0.88).rounded(), size = Sizing.shown(k, p, c)
+        guard size.x > room else { return }
+        let now = k.prop("size").value.number, share = room / size.x
+        let words = k.prop("text").value.text.split(whereSeparator: { " \n".contains($0) })
+        // A few words get smaller; sentences break.
+        if !sized, share > 0.6 || words.count < 3 {
+            let s = max(12, (now * share).rounded(.down))
+            Edits.change(id, comp, in: &p) { $0.props["size"] = Prop(.number(s)) }
+            call.warn("At size \(now.short) the text is wider than the frame, so it is set in size \(s.short). For lines of your own put \\n in the text.")
+        } else {
+            Edits.change(id, comp, in: &p) { $0.props["wrap"] = Prop(.number(room)) }
+            call.warn("The text is wider than the frame, so it breaks into lines at \(Int(room)) pixels (“wrap”).")
+            guard let k = p.comp(comp)?.clip(id) else { return }
+            let longest = words.map { w -> Double in var t = k; t.props["wrap"] = nil; t.props["text"] = Prop(.text(String(w))); return Sizing.shown(t, p, c).x }.max() ?? 0
+            if longest > room {
+                let s = max(12, (now * room / longest).rounded(.down))
+                Edits.change(id, comp, in: &p) { $0.props["size"] = Prop(.number(s)) }
+                call.warn("One word alone is wider than the frame at size \(now.short), so the size is \(s.short).")
+            }
+        }
+    }
+
+    static func shape(_ call: Call) throws -> CommandResult {
+        let words = ["circle": "ellipse", "oval": "ellipse", "rect": "rectangle", "square": "rectangle", "box": "rectangle", "triangle": "polygon", "hexagon": "polygon", "pentagon": "polygon", "speechbubble": "bubble", "donut": "ring", "starburst": "burst", "drawing": "path", "roundedrectangle": "rectangle"]
+        let said = Easing.key(call["shape"]?.text ?? ""), kind = try call.choice("shape", ClipProps.shapes.map(\.id), also: words) ?? "rectangle"
+        var more = call.takeRest()
+        for a in ["size", "fill", "stroke", "strokeWidth", "position"] { if let v = call[a] { more.append((a, v)) } }
+        if let n = ["triangle": 3, "pentagon": 5, "hexagon": 6][said], !more.contains(where: { ["points", "sides"].contains(Easing.key($0.name)) }) { more.append(("points", .num(n))) }
+        if said == "roundedrectangle", !more.contains(where: { ["round", "cornerradius", "radius"].contains(Easing.key($0.name)) }) { more.append(("round", 40)) }
+        let (id, comp, new): (ID, ID, Project) = try call.edit { p in
+            let f = try call.finder(p), start = try f.moment("at") ?? 0
+            var k = Clip(id: p.newID("c"), kind: .shape, name: ClipProps.shapes.first { $0.id == kind }?.name ?? kind, duration: try length(call, f, usual: 4, start: start))
+            if kind != "rectangle" { k.props["shape"] = Prop(.text(kind)) }
+            // Lines and arrows are nothing but their outline.
+            if kind == "line" || kind == "arrow" { k.props["shapeSize"] = Prop(.point(Vec2(600, 0) * f.comp.unit)); k.props["strokeWidth"] = Prop(.number((8 * f.comp.unit).rounded())) } else if f.comp.unit != 1 { k.props["shapeSize"] = Prop(.point(Vec2(400, 400) * f.comp.unit)) }
+            if said == "square", let s = call["size"].flatMap(Read.numbers), s.count == 1 { more.removeAll { $0.name == "size" }; more.append(("size", .string("\(s[0].value), \(s[0].value)"))) }
+            k = try Spot.place(k, .above, call, f, in: &p)
+            try finish([k.id], more, call, f.comp.id, in: &p)
+            return ((k.id, f.comp.id, p), "Add \(k.name.lowercased())")
+        }
+        return report([id], "", call, comp, new)
+    }
+
+    static func solid(_ call: Call) throws -> CommandResult {
+        let more = call.takeRest() + (call["color"].map { [("color", $0)] } ?? [])
+        let (id, comp, new): (ID, ID, Project) = try call.edit { p in
+            let f = try call.finder(p), k = Clip(id: p.newID("c"), kind: .solid, name: "Solid", duration: try length(call, f, usual: 3, start: try f.moment("at") ?? 0, clip: false))
+            let placed = try Spot.place(k, .main, call, f, in: &p)
+            try finish([placed.id], more, call, f.comp.id, in: &p)
+            return ((placed.id, f.comp.id, p), "Add a solid")
+        }
+        return report([id], "", call, comp, new)
+    }
+
+    static func adjustment(_ call: Call) throws -> CommandResult {
+        let more = call.takeRest()
+        let (id, comp, new): (ID, ID, Project) = try call.edit { p in
+            let f = try call.finder(p), c = f.comp, start = try f.moment("at") ?? 0
+            guard !c.clips.isEmpty else { throw CommandError("The timeline is empty, so there is nothing to adjust. Add clips first.") }
+            let long = max(c.frame, c.duration - start)
+            var k = Clip(id: p.newID("c"), kind: .adjustment, name: "Adjustment", lane: Edits.top(c), start: start, duration: try length(call, f, usual: long, start: start, clip: false))
+            if let l = call["lane"].flatMap({ Setter.lane($0, c) }) { k.lane = l }
+            k = p.edit(c.id) { Timeline.place(k, .free, in: &$0) } ?? k
+            // Settings are for the effect that comes with it.
+            let own = more.filter { k.spec($0.name) != nil || ["name", "blend", "opacity"].contains(Easing.key($0.name)) }, rest = more.filter { m in !own.contains { $0.name == m.name } }
+            let names = call["effect"]?.strings ?? []
+            for (i, n) in names.enumerated() { _ = try Effects.add(n, i == 0 ? Dictionary(rest.map { ($0.name, $0.value) }, uniquingKeysWith: { a, _ in a }) : [:], preset: nil, to: k.id, c.id, call, in: &p) }
+            if names.isEmpty { call.warn("An adjustment clip does nothing until it has an effect: add_effect or apply_look on \(k.id).") }
+            if !own.isEmpty || (names.isEmpty && !rest.isEmpty) { try Setter(call: call, comp: c.id).apply(names.isEmpty ? more : own, to: [k.id], lenient: true, in: &p) }
+            if !names.isEmpty { Edits.change(k.id, c.id, in: &p) { x in if x.name == "Adjustment", let e = x.effects.first { x.name = EffectRegistry.shared[e.type]?.name ?? x.name } } }
+            return ((k.id, c.id, p), "Add an adjustment clip")
+        }
+        return report([id], "", call, comp, new, extra: ["effect": .str(new.comp(comp)?.clip(id)?.effects.last?.id)])
+    }
+
+    static func generator(_ call: Call) throws -> CommandResult {
+        let name = try call.text("generator") ?? "", def = try Effects.def(name, [.generator], "generator")
+        var settings = call["settings"]?.object ?? [:], own: [(name: String, value: JSON)] = []
+        for r in call.takeRest() { if Finder.setting(r.name, def, note: { _ in }) != nil { settings[r.name] = r.value } else { own.append(r) } }
+        let preset = try call.text("preset")
+        let (id, comp, new): (ID, ID, Project) = try call.edit { p in
+            let f = try call.finder(p), c = f.comp, empty = c.clips.isEmpty || Edits.pictureEnd(c) == 0
+            let long = empty ? 5 : max(c.frame, Edits.pictureEnd(c) - (try f.moment("at") ?? 0))
+            var k = Clip(id: p.newID("c"), kind: .solid, name: def.name, duration: try length(call, f, usual: long, start: try f.moment("at") ?? 0, clip: false))
+            k.props["color"] = Prop(.color(.clear))
+            k = try Spot.place(k, empty || call.has("after") || call.has("before") ? .main : .above, call, f, in: &p)
+            _ = try Effects.add(def.id, settings, preset: preset, to: k.id, c.id, call, in: &p)
+            try finish([k.id], own, call, c.id, in: &p)
+            return ((k.id, c.id, p), "Add \(def.name)")
+        }
+        return report([id], "", call, comp, new, extra: ["effect": .str(new.comp(comp)?.clip(id)?.effects.first?.id)])
+    }
+
+    // MARK: Titles
+
+    static func title(_ call: Call) throws -> CommandResult {
+        let name = try call.text("title") ?? "", all = PresetRegistry.shared.titles
+        guard let t = PresetRegistry.shared.title(name) ?? all.first(where: { $0.tags.contains { Easing.key($0) == Easing.key(name) } }) ?? all.first(where: { Easing.key($0.group.name).hasPrefix(Easing.key(name)) }) else {
+            throw CommandError(all.isEmpty ? "There are no title designs in this version. Use add_text with a motion instead." : "There is no title “\(name)”.\(Slug.nearest(name, in: all.map(\.name)).map { " Did you mean “\($0)”?" } ?? "") Titles: \(all.map(\.name).joined(separator: ", ")).")
+        }
+        let texts = try lines(call["texts"], t, call), color = try call["color"].map { j -> RGBA in
+            guard let c = Read.color(j) else { throw CommandError("“color” is a color like gold or #FFCC00, not \(Read.quoted(j)).") }
+            return c
+        }
+        let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
+            let f = try call.finder(p), start = f.comp.snapToFrame(try f.moment("at") ?? 0), long = try length(call, f, usual: t.duration, start: start)
+            let ids = try build(t, texts, start: start, duration: max(f.comp.frame, f.comp.snapToFrame(long)), color: color, lane: call["lane"].flatMap { Setter.lane($0, f.comp) }, f.comp.id, in: &p)
+            return ((ids, f.comp.id, p), "Add title “\(texts.first ?? t.name)”")
+        }
+        if let c = new.comp(comp) { for k in ids.compactMap({ c.clip($0) }) where k.kind == .text { Check.overlaps(k, new, c, except: Set(ids)).forEach(call.warn) } }
+        return report(ids, "", call, comp, new)
+    }
+
+    /// The texts of a title, by the order or the names of its fields.
+    private static func lines(_ j: JSON?, _ t: TitlePreset, _ call: Call) throws -> [String] {
+        var out = t.fields.map { _ in "" }
+        if let o = j?.object {
+            for (k, v) in o {
+                guard let i = t.fields.firstIndex(where: { Easing.key($0.name) == Easing.key(k) }) ?? Int(k).map({ $0 - 1 }), out.indices.contains(i) else { call.warn("“\(t.name)” has no field “\(k)”. Its fields: \(t.fields.map(\.name).joined(separator: ", "))."); continue }
+                out[i] = v.text ?? ""
+            }
+        } else if let a = j?.array {
+            if a.count > out.count { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the other texts were left out.") }
+            for (i, v) in a.prefix(out.count).enumerated() { out[i] = v.text ?? v.first("text", "value")?.text ?? "" }
+        } else if let s = j?.text { out = zip(out.indices, s.replacingOccurrences(of: "\\n", with: "\n").split(separator: "\n", maxSplits: max(0, out.count - 1), omittingEmptySubsequences: false).map(String.init) + out).map { $1 } }
+        // Named directly: "Name": "Ada".
+        for r in call.takeRest() { if let i = t.fields.firstIndex(where: { Easing.key($0.name) == Easing.key(r.name) }) { out[i] = r.value.text ?? "" } else { call.warn("add_title doesn't take “\(r.name)”, so it was ignored. The fields of “\(t.name)”: \(t.fields.map(\.name).joined(separator: ", ")).") } }
+        if out.allSatisfy(\.isEmpty) { throw CommandError("What should it say? “\(t.name)” has these fields: \(t.fields.map { "\($0.name) (like “\($0.example)”)" }.joined(separator: ", ")). Give them in “texts”, in this order.") }
+        return out.map { $0.replacingOccurrences(of: "\\n", with: "\n") }
+    }
+
+    /// Places the clips of a title on free lanes above, all shifted together, with ids of their own.
+    static func build(_ t: TitlePreset, _ texts: [String], start: Double, duration: Double, color: RGBA?, lane: Int?, _ comp: ID, in p: inout Project) throws -> [ID] {
+        guard let c = p.comp(comp) else { return [] }
+        let made = t.build(texts, TitlePreset.Context(comp: c, start: start, duration: duration, color: color))
+        guard !made.isEmpty else { throw CommandError("“\(t.name)” made nothing out of these texts.") }
+        var ids: [ID: ID] = [:]
+        for k in made { ids[k.id] = p.newID("c") }
+        var up = max(1, lane ?? 1) - 1
+        while made.contains(where: { !Timeline.isFree($0.lane + up, $0.start, $0.end, in: c) || c.lane($0.lane + up).locked }) { up += 1 }
+        for m in made {
+            var k = Edits.fresh(m, id: ids[m.id] ?? p.newID("c"), in: &p)
+            k.lane += up
+            k.start = max(0, c.snapToFrame(k.start))
+            k.duration = max(c.frame, c.snapToFrame(k.duration))
+            k.parent = k.parent.flatMap { ids[$0] }
+            k.matte = k.matte.flatMap { x in ids[x.clip].map { Matte(clip: $0, kind: x.kind, inverted: x.inverted) } }
+            // They stay together when one of them is moved.
+            if made.count > 1 { k.link = ids[made[0].id] }
+            p.edit(comp) { $0.clips.append(k) }
+        }
+        return made.compactMap { ids[$0.id] }
+    }
+}

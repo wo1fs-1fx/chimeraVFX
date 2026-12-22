@@ -1,0 +1,114 @@
+import Foundation
+import QuartzCore
+import VFXCore
+
+/// What a media file turned out to be.
+enum Opened {
+    case footage(Footage)
+    case still(Still)
+
+    func close() {
+        switch self {
+        case .footage(let f): f.close()
+        case .still(let s): s.close()
+        }
+    }
+}
+
+/// The media files in use. The viewer, exports and thumbnails share them, so that each is opened and decoded once.
+final class OpenFiles: @unchecked Sendable {
+    static let shared = OpenFiles()
+    private let lock = NSLock()
+    private var files: [String: OpenFile] = [:]
+
+    /// - Parameter fresh: look at the disk first, in case it was changed just now.
+    func open(_ item: MediaItem, project: ID, fresh: Bool = false) -> Opened? {
+        let key = item.path.hasPrefix("asset:") ? "\(project)/\(item.path)" : item.path
+        lock.lock()
+        let f = files[key] ?? OpenFile()
+        files[key] = f
+        lock.unlock()
+        if fresh { f.look(item, project, now: true) }
+        return f.open(item, project: project)
+    }
+
+    /// Closes files that nobody asked for in a while.
+    func tidy(_ seconds: Double = 60) {
+        lock.lock()
+        let old = files.filter { $0.value.isIdle(seconds) }
+        for k in old.keys { files[k] = nil }
+        lock.unlock()
+        for f in old.values { f.close() }
+    }
+}
+
+/// One file: opened when it is needed, and again when it was changed on disk.
+private final class OpenFile: @unchecked Sendable {
+    private let lock = NSLock()
+    private var opened: Opened?
+    private var mark: FileMark?
+    /// What it looked like when it was found changed. It is only read again once it stays that way: something may still be writing it.
+    private var changed: FileMark?
+    private var looked = -100.0, used = 0.0
+    private var looking = false
+
+    func open(_ item: MediaItem, project: ID) -> Opened? {
+        lock.lock(); defer { lock.unlock() }
+        let now = CACurrentMediaTime()
+        used = now
+        guard now - looked > 1 else { return opened }
+        looked = now
+        if opened == nil { load(Places.file(item, project: project)) } else if !looking {
+            // Asking the disk can take long (a network drive, one that sleeps), so not while somebody waits for a picture.
+            looking = true
+            DispatchQueue.global(qos: .utility).async { [weak self] in self?.look(item, project) }
+        }
+        return opened
+    }
+
+    /// Opens it again when the file isn't the same any more.
+    /// - Parameter now: even if it changed only just.
+    func look(_ item: MediaItem, _ project: ID, now: Bool = false) {
+        let url = Places.file(item, project: project), found = url.flatMap { FileMark($0) }
+        lock.lock(); defer { lock.unlock() }
+        looking = false
+        if found == mark, opened != nil || !now { changed = nil; return }
+        if !now, found != nil, found != changed { changed = found; return }
+        changed = nil
+        looked = CACurrentMediaTime()
+        let old = opened
+        load(url)
+        old?.close()
+    }
+
+    private func load(_ url: URL?) {
+        opened = nil
+        mark = url.flatMap { FileMark($0) }
+        guard let url, let mark else { return }
+        var h = Hasher()
+        h.combine(url.path); h.combine(mark)
+        let seed = h.finalize()
+        if let i = ImageFile(url) {
+            opened = i.isAnimated ? i.footage(seed: seed).map { .footage($0) } : .still(Still(i, seed: seed))
+        } else if let v = VideoFile(url) {
+            opened = .footage(Footage(v, seed: seed))
+        }
+    }
+
+    func isIdle(_ seconds: Double) -> Bool { lock.lock(); defer { lock.unlock() }; return CACurrentMediaTime() - used > seconds }
+    func close() { lock.lock(); defer { lock.unlock() }; opened?.close(); opened = nil }
+}
+
+/// What tells that a file is still the same one.
+struct FileMark: Hashable {
+    let size: Int64
+    let seconds: Int
+    let nanoseconds: Int
+    let node: UInt64
+
+    init?(_ url: URL) {
+        var s = stat()
+        guard stat(url.path, &s) == 0 else { return nil }
+        size = s.st_size; seconds = s.st_mtimespec.tv_sec; nanoseconds = s.st_mtimespec.tv_nsec; node = s.st_ino
+    }
+}

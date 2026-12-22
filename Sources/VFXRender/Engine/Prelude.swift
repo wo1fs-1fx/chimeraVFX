@@ -29,8 +29,8 @@ enum Prelude {
       float4 state;   // progress, seed, iter, iters
       float4 end;     // is the last step, mix, has a margin, has an effect mask
       float4 extra;   // curve rows, lut size, echo count, loudness
-      float4 frame;   // where the picture lies in the frame: origin.xy, size.xy (0..1)
-      float4 beat;    // seconds since the last beat, output width, output height, reserved
+      float4 room;    // texture width, texture height, how wide its ends fade out, which assets there are (bits)
+      float4 beat;    // seconds since the last beat, output width, output height, beats so far
     };
 
     // What an effect reads. uv runs from (0, 0) at the top left of the picture to (1, 1) at the bottom right.
@@ -49,10 +49,11 @@ enum Prelude {
       int iter, iters;   // which repeat of this step
       float loud;        // how loud the sound is now, 0..1
       float beat;        // seconds since the last beat marker (large when there is none)
+      float beats;       // how many beat markers have passed: for things that change with every beat
       bool margin;       // the picture has clear room around it (a title or a smaller clip), instead of filling the frame
 
       float2 padO, padS;
-      float curveRows, lutSize;
+      float curveRows, lutSize; int assets;
       texture2d<float> srcT, prevT, lastT, beforeT, toT, curvesT;
       texture3d<float> lutT;
       array<texture2d<float>, 8> passT, auxT, echoT;
@@ -72,6 +73,7 @@ enum Prelude {
       float4 before(float2 p) const { return tap(beforeT, p); }
       float4 echo(int i, float2 p) const { return tap(echoT[i], p); }
       float4 aux(int i, float2 p) const { return auxT[i].sample(smpZero, p); }
+      bool has(int i) const { return (assets >> i & 1) != 0; } // false when there is no sound, no subject, no picture chosen
       float4 auxTile(int i, float2 p) const { return auxT[i].sample(smpTile, p); }
       // Transitions: from is the outgoing picture, to the incoming one. Clear outside the frame.
       float4 from(float2 p) const { return srcT.sample(smpZero, map(p)); }
@@ -245,12 +247,14 @@ enum Prelude {
           FX fx;
           fx.padO = u.pad.xy; fx.padS = u.pad.zw; fx.uv = (in.uv - u.pad.xy) / u.pad.zw; fx.size = u.size.xy; fx.pos = fx.uv * fx.size; fx.px = u.size.z; fx.aspect = u.size.w;
           fx.time = u.clock.x; fx.frame = u.clock.y; fx.fps = u.clock.z; fx.duration = u.clock.w; fx.progress = u.state.x; fx.seed = u.state.y; fx.iter = int(u.state.z); fx.iters = int(u.state.w);
-          fx.margin = u.end.z > 0.5; fx.curveRows = u.extra.x; fx.lutSize = u.extra.y; fx.loud = u.extra.w; fx.beat = u.beat.x;
+          fx.margin = u.end.z > 0.5; fx.curveRows = u.extra.x; fx.lutSize = u.extra.y; fx.loud = u.extra.w; fx.beat = u.beat.x; fx.beats = u.beat.w; fx.assets = int(u.room.w);
           fx.srcT = srcT; fx.prevT = prevT; fx.lastT = lastT; fx.beforeT = beforeT; fx.toT = toT; fx.curvesT = curvesT; fx.lutT = lutT; fx.passT = passT; fx.auxT = auxT; fx.echoT = echoT;
           P p = loadP(raw);
           float4 c = \(function)(fx, p);
           c = select(c, float4(0.0), isnan(c) || isinf(c));
           if (u.end.x > 0.5) {
+            // Light that would reach past the room it has fades out instead of being cut off.
+            if (u.room.z > 0.5) { float2 e = min(in.uv, 1.0 - in.uv) * u.room.xy; c *= smoothstep(0.0, u.room.z, min(e.x, e.y)); }
             float k = u.end.y;
             if (u.end.w > 0.5) k *= maskT.sample(smpZero, in.uv).r;
             if (k < 0.9999) c = mix(srcT.sample(smpClamp, in.uv), c, k);
