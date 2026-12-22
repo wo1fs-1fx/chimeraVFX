@@ -99,7 +99,7 @@ struct CurveList: View {
                 if (NSApp.currentEvent?.clickCount ?? 1) == 2 { state.toggle(row.id, dims, only: true) } else { state.pickAll(row.id, adding: f.contains(.shift) || f.contains(.command)) }
             }
             .help(row.locked ? "Locked" : "Click to select its keyframes, double-click to see only this one")
-            .contextMenu { menu }
+            .contextMenu { RowMenu(row: row, state: state) }
             .accessibilityElement(children: .combine).accessibilityLabel(row.name).accessibilityValue(said).accessibilityAddTraits(row.front ? .isSelected : [])
         }
 
@@ -109,9 +109,15 @@ struct CurveList: View {
             return (values + (off ? ["hidden"] : []) + (row.locked ? ["locked"] : [])).joined(separator: ", ")
         }
 
-        @ViewBuilder private var menu: some View {
+    }
+
+    /// What a right-click on a row offers. A view of its own: it looks at the keyframes, and the row would be made again whenever one moves.
+    private struct RowMenu: View {
+        let row: Row
+        let state: CurveState
+        var body: some View {
             let m = state.model
-            Button("Show Only This") { state.toggle(row.id, dims, only: true) }
+            Button("Show Only This") { state.toggle(row.id, Array(0..<(state.track(row.id)?.dims ?? 1)), only: true) }
             Button("Select Its Keyframes") { state.active = row.id; state.pickAll(row.id) }.disabled(!row.keyed || row.locked)
             Button(m.key(row.id) == nil ? "Add Keyframe at the Playhead" : "Remove Keyframe at the Playhead") { m.toggleKey(row.id) }.disabled(row.locked)
             if row.position { Button(row.split ? "Join X and Y" : "Separate X and Y") { m.separate(row.id, !row.split) }.disabled(row.locked) }
