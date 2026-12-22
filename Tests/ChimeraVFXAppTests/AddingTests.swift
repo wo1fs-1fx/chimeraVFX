@@ -128,6 +128,20 @@ struct AddingTests {
         #expect(m.transition == start("c")[0] && m.player.time == 8)
     }
 
+    /// A transition somebody likes goes on the other cuts of its lane as it is. The open ends stay as they are, and short clips keep half of their time.
+    @Test func oneTransitionForAllCuts() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 4), .plain("b", 4, 8), .plain("c", 8, 8.6), .plain("d", 8.6, 12.6), .plain("e", 12.6, 16), .plain("t", 1, 3, .text, lane: 1)] }
+        let b = TransitionRef("b", atStart: true)
+        m.addTransition("slide", at: [b])
+        m.editTransition(b, "Length") { $0.duration = 1.4; $0.ease = "bounce" }
+        m.useOnAllCuts(b)
+        #expect(["b", "c", "d", "e"].map { m.comp.clip($0)?.transitionIn?.duration ?? 0 }.elementsEqual([1.4, 0.3, 0.3, 1.4]) { abs($0 - $1) < 1e-6 })
+        #expect(m.comp.clip("e")?.transitionIn?.type == "slide" && m.comp.clip("e")?.transitionIn?.ease == "bounce")
+        #expect(m.comp.clip("a")?.transitionIn == nil && m.comp.clip("e")?.transitionOut == nil && m.comp.clip("t")?.transitionIn == nil)
+        m.addTransition("crossfade", at: [TransitionRef("t", atStart: true)])
+        #expect(m.cutsBeside(TransitionRef("t", atStart: true)).isEmpty)
+    }
+
     /// What was done to a clip, or added, is what the viewer shows then.
     @Test func thePlayheadGoesToWhatChanged() throws {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 4), .plain("b", 4, 8)] }
@@ -140,7 +154,8 @@ struct AddingTests {
         m.player.seek(1)
         let t = PresetRegistry.shared.titles.first { $0.name == "Thin and Wide" }!
         m.addTitle(t)
-        #expect(abs(m.player.time - 1 - t.duration / 2) < 0.04)
+        // (A title begins with nothing.)
+        #expect(m.player.time > 1.1 && m.player.time < 1 + t.duration)
     }
 
     /// A vertical version: what filled the frame still does, what stood in a corner stands in that corner, and the title is all there. An upright

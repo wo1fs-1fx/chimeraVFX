@@ -136,7 +136,7 @@ struct TimelineMenus {
         for i in others where i.submenu?.items.contains(where: { ($0 as? ActionItem)?.isOn ?? false }) ?? false { i.state = .on }
         return menu([
             sub("Change To", others),
-            sub("Length", lengths), sub("Position", sides), line,
+            sub("Length", lengths), sub("Position", sides), ActionItem("Use on All Cuts", if: { !m.cutsBeside(r).isEmpty }) { m.useOnAllCuts(r) }, line,
             ActionItem("Remove Transition") { m.removeTransition(r) },
         ])
     }
