@@ -355,7 +355,7 @@ struct SlideBar: View {
             let w = max(1, g.size.width - 10), len = max(1e-9, range.upperBound - range.lowerBound)
             let at = { (v: Double) -> CGFloat in 5 + w * CGFloat(min(max((v - range.lowerBound) / len, 0), 1)) }
             let x = at(value), o = at(range.contains(origin ?? 0) && (range.lowerBound < 0) ? (origin ?? 0) : range.lowerBound)
-            let fill = dragging || over ? (lit || dragging ? Theme.accentBright : Theme.text2) : (lit ? Theme.accent : Theme.text3)
+            let fill = dragging || over ? (lit || dragging ? Theme.accentBright : Theme.text2) : (lit ? Theme.accent : Theme.faint)
             let spot = { (x: CGFloat) -> Double in
                 let v = range.lowerBound + Double((x - 5) / w).clamped(0, 1) * len
                 if integer { return v.rounded() }
@@ -365,7 +365,7 @@ struct SlideBar: View {
             ZStack(alignment: .topLeading) {
                 Capsule().fill(Theme.edge.ui).frame(width: w, height: 3).offset(x: 5, y: g.size.height / 2 - 1.5)
                 Capsule().fill(fill.ui).frame(width: max(0, abs(x - o)), height: 3).offset(x: min(x, o), y: g.size.height / 2 - 1.5)
-                if let d = origin, range.contains(d), abs(at(d) - x) > 7 { Capsule().fill(Theme.text3.ui).frame(width: 1.5, height: 7).offset(x: at(d) - 0.75, y: g.size.height / 2 - 3.5) }
+                if let d = origin, range.contains(d), abs(at(d) - x) > 7 { Capsule().fill(Theme.faint.ui).frame(width: 1.5, height: 7).offset(x: at(d) - 0.75, y: g.size.height / 2 - 3.5) }
                 Circle().fill((dragging ? Theme.accentBright : Theme.text).ui).frame(width: dragging || over ? 11 : 9, height: dragging || over ? 11 : 9)
                     .shadow(color: .black.opacity(0.4), radius: 1.5, y: 0.5)
                     .position(x: x, y: g.size.height / 2)
