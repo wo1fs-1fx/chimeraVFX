@@ -340,6 +340,8 @@ enum Studio {
         store.clean(now: true)
         store.waitForCleaning()
         #expect(try FileManager.default.contentsOfDirectory(atPath: place.path).filter { $0.hasSuffix("pcm") }.count == 2)
+        // On a disk that is nearly full there is less room for them.
+        #expect(SoundStore.room(4 << 30, free: 8 << 30, used: 0) == 1 << 30 && SoundStore.room(4 << 30, free: 400 << 30, used: 1) == 4 << 30)
     }
 }
 
