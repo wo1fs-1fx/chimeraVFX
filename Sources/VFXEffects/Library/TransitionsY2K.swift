@@ -46,7 +46,7 @@ enum TransitionsY2K {
         tags: ["2000s", "y2k", "gold", "glitter", "sparkle", "cheesy", "party", "retro"],
         params: [
             .px("border", "Border", 62, 0...400, "Width of the shiny edge", slider: 0...200),
-            .color("color", "Border Color", "#FFC02E"),
+            .color("color", "Border Color", "#FFC02E", "The metal of the border, and the glitter"),
             .percent("sparkles", "Sparkles", 100, 0...300, "Glitter that the border leaves behind"),
             .integer("points", "Points", 5, 3...12, "How many tips the star has"),
             .angle("turn", "Turn", 72, "How far the star turns on its way", -1440...1440),
@@ -85,7 +85,7 @@ enum TransitionsY2K {
         tags: ["love", "wedding", "valentine", "romance", "2000s", "y2k", "cute", "pink"],
         params: [
             .px("border", "Border", 58, 0...400, "Width of the glossy edge", slider: 0...200),
-            .color("color", "Color", "#FF2E74"),
+            .color("color", "Color", "#FF2E74", "The border, its glow and the little hearts"),
             .percent("beat", "Heartbeat", 100, 0...300, "How strongly it beats while it grows"),
             .percent("hearts", "Little Hearts", 100, 0...300, "How many rise from the border"),
             .percent("glow", "Glow", 70, 0...300, "Light around the border"),
@@ -172,7 +172,7 @@ enum TransitionsY2K {
         tags: ["soap", "glass", "water", "y2k", "2000s", "aqua", "glossy", "kids", "fun", "summer"],
         params: [
             .px("size", "Bubble Size", 330, 40...1500, "The largest ones; the others are smaller", slider: 100...800),
-            .color("color", "Color", "#7FD8FF"),
+            .color("color", "Color", "#7FD8FF", "The color of the bubbles"),
             .percent("gloss", "Gloss", 100, 0...200, "Highlights and bright rims"),
             .percent("film", "Rainbow", 60, 0...200, "The colors of a soap film"),
             .percent("lens", "Glass", 50, 0...200, "How strongly the bubbles bend the picture"),
@@ -226,7 +226,7 @@ enum TransitionsY2K {
             .choice("move", "Move", "in", [("in", "New One Spins In"), ("out", "Old One Spins Away")], "The new picture arrives, or the old one leaves"),
             .percent("shadow", "Shadow", 70, 0...100, "What the turning picture throws on the one behind"),
             .px("border", "Frame", 14, 0...300, "A paper edge around the picture", slider: 0...80),
-            .color("color", "Frame Color", "#FFFFFF").when("border", over: 0),
+            .color("color", "Frame Color", "#FFFFFF", "The line around the picture").when("border", over: 0),
             .integer("steps", "Jumps", 0, 0...30, "Moves in this many jumps, as slow computers did; 0 is smooth"),
             TransitionKit.motionBlur(45), TransitionKit.center("Where it comes from, or goes to"),
         ],
@@ -264,7 +264,7 @@ enum TransitionsY2K {
         params: [
             .choice("look", "Look", "glossy", [("classic", "Classic Gray"), ("glossy", "Glossy"), ("flat", "Flat and Dark")], "The style of the frame"),
             .color("color", "Color", "#2F6BE4", "Of the title bar"),
-            .text("title", "Title", "My Video"),
+            .text("title", "Title", "My Video", "Written in the bar at the top of the window"),
             .percent("size", "Window Size", 58, 10...95, "Before it is maximized"),
             .percent("pause", "Pause", 35, 0...100, "How long the window waits before it is maximized"),
             .integer("outlines", "Outlines", 5, 0...12, "Frames that zoom ahead of the window"),
@@ -335,7 +335,7 @@ enum TransitionsY2K {
             .percent("sweep", "Sweep", 0, 0...100, "0 is random everywhere, 100 goes from one end to the other"),
             .percent("slide", "Slide", 25, 0...200, "How far the bars shift as they arrive"),
             .percent("flash", "Flash", 60, 0...200, "Bars light up as they arrive"),
-            .color("color", "Flash Color", "#BFE3FF").when("flash", over: 0),
+            .color("color", "Flash Color", "#BFE3FF", "How new pieces light up").when("flash", over: 0),
             .seed(),
         ],
         presets: [EffectPreset("Slide Show", ["flash": 0, "slide": 0, "size": 10]), EffectPreset("Green Rain", ["way": "upright", "length": 16, "sweep": 65, "color": "#38FF6A", "flash": 160, "size": 14, "slide": 40]), EffectPreset("Wide Bars", ["size": 90, "slide": 120, "flash": 30]), EffectPreset("Comb", ["way": "upright", "size": 40, "slide": 100, "sweep": 50, "flash": 0])],

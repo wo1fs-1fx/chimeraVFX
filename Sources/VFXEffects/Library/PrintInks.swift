@@ -4,7 +4,7 @@ extension PrintEffects {
     static let twoInk = EffectDef(
         "twoInk", "Two-Ink Print", .print,
         about: "Rebuilds the picture from two or three bright inks on paper, with grainy tints, slipped layers and uneven ink, like a zine from a stencil duplicator.",
-        tags: ["riso", "risograph", "spot color", "duotone", "zine", "stencil", "poster", "grain"],
+        tags: ["riso", "risograph", "spot color", "duotone", "stencil", "poster", "grain", "risography", "art print", "misregistration", "gig poster", "offset", "two colors"],
         params: [
             .percent("ink", "Ink", 100, 20...200, "How much ink is laid down"),
             .color("first", "First ink", "#1F4FA3"),
@@ -26,9 +26,10 @@ extension PrintEffects {
             EffectPreset("Green Zine", ["first": "#19603C", "second": "#FF8FB3", "split": "tone", "tint": "dots", "size": 9]),
             EffectPreset("Violet & Mint", ["first": "#4A34B0", "second": "#4FDDB0", "split": "tone", "tint": "lines", "size": 8, "shift": 8]),
         ],
+        passes: [.blur(scale: 0.25) { _ in 120 }, .run("effect")],
         assets: [.blueNoise],
         showcase: ["size": 6, "shift": 10],
-        shader: PrintMetal.screens + PrintMetal.paper + """
+        shader: PrintMetal.screens + PrintMetal.paper + PrintMetal.shapes + """
 
         // How much of each ink comes closest to a color: each in turn makes up for what the others leave.
         static float3 shares(P p, float3 v) {
@@ -50,7 +51,8 @@ extension PrintEffects {
         static float layer(FX fx, P p, int which, float2 slip, float angle) {
           // Each ink is a pass of its own through the machine: moved and turned a little.
           float2 pos = turn(fx.pos - fx.size * 0.5, slip.x / fx.size.y * 0.7) + fx.size * 0.5 - slip, q = pos / fx.px;
-          float share = clamp(shares(p, plain(fx.src(pos / fx.size)))[which] * p.ink, 0.0, 1.0), k = 0.0;
+          // Dark surroundings are lifted a little, or dark footage drowns in ink.
+          float2 at = pos / fx.size; float3 v = evened(plain(fx.src(at)), min(luma(plain(fx.pass(0, at))), 0.5), 0.5, 0.36); float share = clamp(shares(p, v)[which] * p.ink, 0.0, 1.0), k = 0.0;
           float cell = max(p.size, 0.01);
           if (p.tint == 0) {
             // The grain of a stencil: soft blue noise, one grain a cell, turned so that no rows show.
@@ -80,7 +82,7 @@ extension PrintEffects {
     static let screenPrint = EffectDef(
         "screenPrint", "Screen Print", .print,
         about: "Turns the picture into a flat poster of a few solid inks, with halftone dots where one shade runs into the next and slightly slipped layers.",
-        tags: ["silkscreen", "serigraph", "poster", "posterize", "pop art", "flat", "gig poster"],
+        tags: ["silkscreen", "serigraph", "poster", "posterize", "pop art", "flat", "gig poster", "art print", "t-shirt print", "poster art", "silk", "merch"],
         params: [
             .integer("inks", "Inks", 4, 1...4, "How many layers are printed on the paper"),
             .choice("colors", "Colors", "beach", [("beach", "Beach"), ("night", "Night"), ("alarm", "Red alarm"), ("forest", "Forest"), ("candy", "Candy"), ("own", "Own colors")], "The set of inks, from dark to light"),
@@ -149,9 +151,9 @@ extension PrintEffects {
         """)
 
     static let newsprint = EffectDef(
-        "newsprint", "Newsprint", .print,
+        "newsprint", "Newspaper Print", .print,
         about: "Prints the picture like a daily paper: coarse black dots on thin gray paper, with the text of the page behind it showing through.",
-        tags: ["newspaper", "halftone", "press", "old paper", "clipping", "vintage"],
+        tags: ["newspaper", "halftone", "press", "clipping", "vintage", "newspapers", "article", "headline", "black and white", "daily paper", "dots", "yellowed paper"],
         params: [
             .percent("ink", "Ink", 92, 0...100, "How black the print is"),
             .px("size", "Dot size", 9, 2...80, "From one dot to the next", slider: 3...30),

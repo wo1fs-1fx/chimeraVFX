@@ -4,7 +4,7 @@ extension GlitchEffects {
     static let bitCrush = EffectDef(
         "bitCrush", "Bit Crush", .glitch,
         about: "The picture with most of its bits thrown away: coarse pixels, a handful of tones per color and flipped bits that turn smooth areas into loud patterns.",
-        tags: ["8 bit", "lofi", "pixel", "posterize", "low color", "dither", "xor", "digital"],
+        tags: ["8 bit", "lofi", "posterize", "low color", "dither", "xor", "digital", "crushed", "noise", "pixelated", "retro game"],
         params: [
             .number("bits", "Bits per Color", 2, 1...8, .none, "1 leaves eight colors in all, 8 is the full picture; steps in between mix"),
             .px("pixel", "Pixel Size", 8, 1...200, "Size of one coarse pixel", slider: 1...60),
@@ -53,7 +53,7 @@ extension GlitchEffects {
     static let corruptFile = EffectDef(
         "corruptFile", "Corrupt File", .glitch,
         about: "A picture file with wrong bytes in it: fine at the top, then rows slip sideways, colors tip over and pieces repeat, worse with every error. Like a photo rescued from a broken card.",
-        tags: ["data", "databend", "jpeg", "broken", "bytes", "damaged", "error", "lost photo"],
+        tags: ["data", "databend", "jpeg", "broken", "bytes", "damaged", "error", "lost photo", "corrupted file", "file error", "broken file", "cursed image", "bent data", "recovered"],
         params: [
             .percent("amount", "Amount", 65, 0...100, "How many errors, and how bad"),
             .percent("start", "Fine Until", 28, 0...100, "Where in the picture the damage begins, from the top"),

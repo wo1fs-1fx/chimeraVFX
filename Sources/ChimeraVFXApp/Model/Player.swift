@@ -17,7 +17,7 @@ final class Player {
     @ObservationIgnored let sound: SoundPlayer
     @ObservationIgnored let media: MediaPool
 
-    private(set) var playing = false
+    private(set) var playing = false { didSet { if playing != oldValue { stayAwake(playing) } } }
     /// 1 forward, 2 twice as fast, -1 backwards.
     private(set) var speed = 1.0
     var loop = Saved.bool("loop", false) { didSet { Saved.set("loop", loop); if playing { play(speed) } } }
@@ -57,7 +57,16 @@ final class Player {
             guard gate.enter() else { return }
             DispatchQueue.main.async { MainActor.assumeIsolated { gate.leave(); self?.moved(to: t) } }
         }
+        // Nobody wants to hear it go on when the Mac is opened again somewhere else.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.pause() } }
     }
+
+    /// The display stays on while something plays: nobody touches the mouse then.
+    private func stayAwake(_ on: Bool) {
+        if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
+        if on { awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Playing “\(model?.project?.name ?? "")”") }
+    }
+    @ObservationIgnored private var awake: NSObjectProtocol?
 
     private var comp: Comp { model?.comp ?? AppModel.nothing }
     var duration: Double { comp.duration }

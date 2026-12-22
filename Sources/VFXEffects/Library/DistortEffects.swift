@@ -287,7 +287,7 @@ enum DistortEffects {
             EffectPreset("Fringe Only", ["amount": 0, "fringe": 70]),
         ],
         margin: { abs($0["amount"]) * 2 },
-        showcase: ["amount": 100, "corners": 80, "fringe": 100],
+        showcase: ["amount": 75, "corners": 20, "fringe": 100, "fill": false],
         shader: bends + """
         // How far from the middle (1 is the corner) the lens fetches what it shows at r.
         static float through(float r, float2 k) { float r2 = r * r; return r * (1.0 + k.x * r2 + k.y * r2 * r2); }
@@ -433,7 +433,7 @@ enum DistortEffects {
     static let polar = EffectDef(
         "polar", "Polar Coordinates", .distort,
         about: "Rolls the picture up into a little planet or a tunnel, or unrolls something round into a strip. Keyframe the amount to watch it curl up.",
-        tags: ["little planet", "tiny planet", "tunnel", "circle", "globe", "unwrap", "panorama", "roll"],
+        tags: ["little planet", "tiny planet", "tunnel", "circle", "globe", "unwrap", "panorama", "roll", "360"],
         params: [
             .percent("amount", "Amount", 100, 0...100, "0 is the flat picture, 100 a closed circle"),
             .choice("shape", "Shape", "planet", [("planet", "Little Planet"), ("tunnel", "Tunnel"), ("unroll", "Unroll")],
@@ -538,7 +538,7 @@ enum DistortEffects {
     static let bend = EffectDef(
         "bend", "Bend", .distort,
         about: "Bends the whole picture along a curve: titles on an arc, a rising wave, a narrow waist, or wrapped around a column.",
-        tags: ["arc", "arch", "curve", "warp", "cylinder", "text on a curve", "squeeze", "rainbow", "roll"],
+        tags: ["arc", "arch", "curve", "warp", "cylinder", "text on a curve", "squeeze", "rainbow", "roll", "funhouse", "mirror", "carnival"],
         params: [
             .angle("amount", "Bend", 70, "How far it is bent: 360 closes an arc to a circle. Negative goes the other way", -360...360),
             .choice("style", "Style", "arc", [("arc", "Arc"), ("arch", "Arch"), ("fan", "Fan"), ("rise", "Rise"), ("waist", "Waist"), ("column", "Column")],
@@ -550,7 +550,7 @@ enum DistortEffects {
         presets: [
             EffectPreset("Rainbow", ["amount": 180, "zoom": 82, "edges": "clear"]), EffectPreset("Smile", ["amount": -60]),
             EffectPreset("Rise", ["style": "rise", "amount": 90]), EffectPreset("Hourglass", ["style": "waist", "amount": 110]),
-            EffectPreset("Column", ["style": "column", "amount": 170, "edges": "clear"]),
+            EffectPreset("Column", ["style": "column", "amount": 170, "edges": "clear"]), EffectPreset("Funhouse Mirror", ["style": "waist", "axis": "height", "amount": -150]),
         ],
         margin: { min(abs($0["amount"]) * 8, 640) },
         shader: bends + """
@@ -699,7 +699,7 @@ enum DistortEffects {
     static let heatHaze = EffectDef(
         "heatHaze", "Heat Haze", .distort,
         about: "Air shimmering over a hot road, a fire or a jet engine. It rises from the bottom or fills the picture.",
-        tags: ["hot", "desert", "mirage", "shimmer", "fire", "summer", "air", "road"],
+        tags: ["hot", "desert", "mirage", "shimmer", "fire", "summer", "air", "road", "wave"],
         params: [
             .px("amount", "Amount", 24, 0...300, "How far the air bends the picture", slider: 0...80),
             .px("size", "Size", 80, 4...2000, "How large the shimmering is", slider: 20...400),

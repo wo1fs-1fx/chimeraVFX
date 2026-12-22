@@ -99,6 +99,10 @@ struct Segments<T: Hashable>: View {
     init(_ value: Binding<T>, _ items: [(T, String)], height: CGFloat = 24, fills: Bool = false) {
         _value = value; self.items = items.map { Item(id: $0.0, title: $0.1, symbol: nil, help: "") }; self.height = height; self.fills = fills
     }
+    /// Short words that need an explanation.
+    init(words value: Binding<T>, _ items: [(T, String, String)], height: CGFloat = 24, fills: Bool = false) {
+        _value = value; self.items = items.map { Item(id: $0.0, title: $0.1, symbol: nil, help: $0.2) }; self.height = height; self.fills = fills
+    }
     init(symbols value: Binding<T>, _ items: [(T, String, String)], height: CGFloat = 24, fills: Bool = false) {
         _value = value; self.items = items.map { Item(id: $0.0, title: nil, symbol: $0.1, help: $0.2) }; self.height = height; self.fills = fills
     }

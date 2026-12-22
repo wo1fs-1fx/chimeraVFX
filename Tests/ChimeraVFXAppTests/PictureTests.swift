@@ -57,4 +57,27 @@ struct PictureTests {
         m.savePicture(to: URL(fileURLWithPath: "/nowhere/at/all/Frame.png"))
         #expect(await ModelBench.until { m.toast?.bad == true })
     }
+
+    /// What VoiceOver finds on the picture.
+    @Test func theClipsAreFoundWithoutLooking() async throws {
+        let m = try model()
+        m.editComp("More") { c in
+            c.clips.append(.plain("late", 5, 1))
+            c.clips.append(.plain("top", 1, 2, lane: 1) { $0.props["position"] = Prop(.point(Vec2(-400, 0))); $0.props["scale"] = Prop(.point(Vec2(10, 10))) })
+        }
+        let v = ViewerView(m)
+        v.frame = CGRect(x: 0, y: 0, width: 640 + 36, height: 360 + 32)
+        v.layoutSubtreeIfNeeded()
+        func parts() -> [StagePart] { (v.accessibilityChildren() ?? []).compactMap { $0 as? StagePart } }
+        let before = parts()
+        #expect(before.map { $0.accessibilityLabel() } == ["TOP", "GREEN"])
+        #expect(before.allSatisfy { !$0.isAccessibilitySelected() })
+        // Half the frame, in the middle of a view that shows it at half its size.
+        #expect(before.last?.rect == CGRect(x: 18 + 160, y: 16 + 90, width: 320, height: 180))
+        #expect(before.last?.accessibilityPerformPress() == true)
+        #expect(m.selection == ["green"])
+        let after = parts()
+        #expect(after.map { $0.isAccessibilitySelected() } == [false, true])
+        #expect(zip(before, after).allSatisfy { $0 === $1 })
+    }
 }

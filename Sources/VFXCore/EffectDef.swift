@@ -233,6 +233,7 @@ public final class EffectRegistry: @unchecked Sendable {
     private let lock = NSLock()
     private var list: [EffectDef] = []
     private var index: [String: EffectDef] = [:]
+    private var found: [String: (version: Int, text: SearchText)] = [:]
     private var count = 0
 
     public func register(_ defs: [EffectDef]) {
@@ -289,42 +290,26 @@ public final class EffectRegistry: @unchecked Sendable {
 
     /// The same, with how well each one fits. Without words everything fits.
     public func ranked(_ query: String, kinds: Set<EffectDef.Kind>? = nil, category: EffectCategory? = nil) -> [(def: EffectDef, score: Int)] {
-        let words = EffectRegistry.words(query)
+        let words = SearchWords(query)
         let pool = all.filter { (kinds?.contains($0.kind) ?? true) && (category == nil || $0.category == category) }
         if words.isEmpty { return pool.map { ($0, 0) } }
         var ranked: [(def: EffectDef, score: Int)] = []
-        for d in pool {
-            let s = EffectRegistry.score(d, words)
+        for (d, t) in zip(pool, texts(pool)) {
+            let s = t.fit(words).score
             if s > 0 { ranked.append((d, s)) }
         }
         ranked.sort { a, b in a.score == b.score ? a.def.name < b.def.name : a.score > b.score }
         return ranked
     }
 
-    /// The words of a question.
-    public static func words(_ query: String) -> [String] { query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init) }
-
-    private static func score(_ d: EffectDef, _ words: [String]) -> Int {
-        score(words, name: d.name, id: d.id, tags: d.tags, about: d.about, groups: [d.category.name, d.category.rawValue], details: d.params.map(\.name) + d.presets.map(\.name))
-    }
-
-    /// How well words fit anything that has a name: 12 for the name itself down to 1 for a detail, for every word. The rest of the library
-    /// (movements, titles, looks) is judged by this, too, so that all of it can be on one list.
-    public static func score(_ words: [String], name: String, id: String, tags: [String], about: String, groups: [String] = [], details: [String] = []) -> Int {
-        let name = name.lowercased(), id = id.lowercased(), about = about.lowercased()
-        let nameWords: [String] = name.split(separator: " ").map(String.init)
-        let tags: [String] = tags.map { $0.lowercased() }, groups: [String] = groups.map { $0.lowercased() }
-        let details: [String] = details.map { $0.lowercased() }
-        var total = 0
-        for w in words {
-            if name == w || id == w { total += 12 }
-            else if nameWords.contains(where: { $0.hasPrefix(w) }) { total += 8 }
-            else if name.contains(w) || id.contains(w) { total += 6 }
-            else if tags.contains(where: { $0.hasPrefix(w) }) { total += 5 }
-            else if groups.contains(where: { $0.contains(w) }) { total += 3 }
-            else if about.contains(w) { total += 2 }
-            else if details.contains(where: { $0.contains(w) }) { total += 1 }
+    /// What is searched of each, made once.
+    private func texts(_ pool: [EffectDef]) -> [SearchText] {
+        lock.lock(); defer { lock.unlock() }
+        return pool.map { d in
+            if let t = found[d.id], t.version == d.version { return t.text }
+            let t = SearchText(d)
+            found[d.id] = (d.version, t)
+            return t
         }
-        return total
     }
 }

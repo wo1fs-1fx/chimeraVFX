@@ -26,4 +26,56 @@ enum Speech {
             }
         }.sorted { $0.start < $1.start }
     }
+
+    // MARK: Pauses
+
+    typealias Span = ClosedRange<Double>
+    struct Pauses {
+        /// Seconds into the file.
+        var silent: [Span] = []
+        /// Whether somebody talks in it. nil when it didn't matter.
+        var talk: Bool?
+        /// Why it was done in another way than usual.
+        var note: String?
+    }
+
+    /// Where a recording pauses. Mostly −38 decibels tell words from silence. But in a noisy room nothing is that quiet, and in a faint recording everything is:
+    /// then the places where somebody is heard talking decide. That takes longer, so it is only done when the level leaves a doubt or `talk` matters.
+    static func pauses(in m: MediaItem, _ project: ID, minimum: Double, talk needed: Bool = false) throws -> Pauses {
+        let usual = try Analysis.silences(m, project: project, minimum: minimum), part = share(usual, of: [0...max(0.01, m.duration)])
+        if !needed, part > 0, part < 0.5 { return Pauses(silent: usual) }
+        return try pick(usual, talk: try Analysis.speech(m, project: project), length: m.duration, minimum: minimum) {
+            let line = try Analysis.quietThreshold(m, project: project)
+            return (line, try Analysis.silences(m, project: project, threshold: line, minimum: minimum))
+        }
+    }
+
+    /// `own` finds the pauses with the threshold that suits the recording.
+    static func pick(_ usual: [Span], talk: [Span], length: Double, minimum: Double, own: () throws -> (line: Double, silent: [Span])) rethrows -> Pauses {
+        // Music, or pictures with a quiet sound. One that is silent all through has no pauses.
+        guard !talk.isEmpty else { return Pauses(silent: share(usual, of: [0...max(0.01, length)]) < 0.98 ? usual : [], talk: false) }
+        var between: [Span] = [], t = 0.0
+        for r in talk { if r.lowerBound - t >= minimum { between.append(t...r.lowerBound) }; t = max(t, r.upperBound) }
+        if length - t >= minimum { between.append(t...length) }
+        let long = between.filter { $0.upperBound - $0.lowerBound >= 1 }
+        // Pauses of less than a second count as talking there, so a part of it may be silent.
+        func keepsWords(_ r: [Span]) -> Bool { share(r, of: talk) < 0.4 }
+        func fits(_ r: [Span]) -> Bool { keepsWords(r) && (long.isEmpty || share(r, of: long) > 0.5) }
+        if fits(usual) { return Pauses(silent: usual, talk: true) }
+        let mine = try own()
+        // −55 is where that scale ends: words can be as quiet.
+        if mine.line > -55, !mine.silent.isEmpty, fits(mine.silent) { return Pauses(silent: mine.silent, talk: true, note: "is recorded \(mine.line > -38 ? "in a noisy place" : "very quietly"), so silence is what lies below \(Int(mine.line)) dB there") }
+        if !usual.isEmpty, keepsWords(usual) { return Pauses(silent: usual, talk: true) }
+        return Pauses(silent: between, talk: true, note: "isn't silent between the words, or the words are as quiet as the rest, so pauses are where nobody is heard talking")
+    }
+
+    /// How much of some spans others cover, 0…1.
+    private static func share(_ a: [Span], of b: [Span]) -> Double {
+        var all = 0.0, both = 0.0
+        for y in b {
+            all += y.upperBound - y.lowerBound
+            for x in a { both += max(0, min(x.upperBound, y.upperBound) - max(x.lowerBound, y.lowerBound)) }
+        }
+        return all > 0 ? both / all : 0
+    }
 }

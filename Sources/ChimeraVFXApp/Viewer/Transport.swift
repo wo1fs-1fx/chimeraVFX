@@ -17,7 +17,7 @@ struct TransportBar: View {
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
                     ClockField(model: model)
-                    if r.total { TotalTime(model: model) }
+                    if r.total { TotalTime(look: view.look) }
                 }
                 .fixedSize().frame(maxWidth: .infinity, alignment: .leading)
                 buttons(r)
@@ -36,7 +36,7 @@ struct TransportBar: View {
             .padding(.horizontal, 10).frame(width: g.size.width, height: g.size.height)
         }
         .background(Theme.panel.ui)
-        .disabled(model.project == nil)
+        .disabled(!view.look.isOpen)
     }
 
     private func buttons(_ r: Room) -> some View {
@@ -197,7 +197,7 @@ private struct ClockText: NSViewRepresentable {
             model = m
             super.init(frame: .zero)
             setAccessibilityElement(true)
-            setAccessibilityRole(.staticText)
+            setAccessibilityRole(.button)
             setAccessibilityLabel("Time")
             watcher = Watcher { [weak self] in
                 guard let self else { return }
@@ -218,6 +218,7 @@ private struct ClockText: NSViewRepresentable {
             s.draw(at: NSPoint(x: 7, y: ((bounds.height - size.height) / 2).rounded()))
         }
         override func mouseDown(with e: NSEvent) { click() }
+        override func accessibilityPerformPress() -> Bool { click(); return true }
         override func menu(for e: NSEvent) -> NSMenu? {
             let menu = NSMenu(), v = model.viewer, m = model
             for (c, n) in [(ViewerState.Clock.timecode, "Timecode"), (.seconds, "Seconds"), (.frames, "Frames")] { menu.addItem(ActionItem(n, on: { v.clock == c }) { v.clock = c }) }
@@ -229,9 +230,9 @@ private struct ClockText: NSViewRepresentable {
 }
 
 private struct TotalTime: View {
-    let model: AppModel
+    let look: StageLook
     var body: some View {
-        Text(StageClock.show(model.player.duration, model.viewer.clock, model.comp.rate)).font(Theme.digits(11.5).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).fixedSize().help("How long the composition is")
+        Text(look.length).font(Theme.digits(11.5).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).fixedSize().help("How long the composition is").accessibilityLabel("Length").accessibilityValue(look.length)
     }
 }
 
@@ -259,6 +260,8 @@ private struct SoundControl: View {
                 }
             }
             .frame(width: 58, height: 24)
+            .accessibilityElement().accessibilityLabel("Volume").accessibilityValue("\(Int((v * 100).rounded())) %")
+            .accessibilityAdjustableAction { player.volume = (v + ($0 == .increment ? 0.1 : -0.1)).clamped(0, 1) }
         }
         .contentShape(Rectangle())
         .onHover { over = $0 }
@@ -369,10 +372,10 @@ private struct QualityMenu: View {
                 }
             }
         }
-        .foregroundStyle((over ? Theme.text : Theme.text2).ui).lineLimit(1)
+        .foregroundStyle((over ? Theme.text : Theme.text2).ui).lineLimit(1).accessibilityHidden(true)
         .padding(.horizontal, 6).frame(width: player.quality == .auto ? 82 : 56, height: 24)
         .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.7) : .clear).ui))
-        .overlay(MenuPad(name: "Playback quality", help: "How sharp the picture is while playing. Auto lowers it when this Mac can't keep up.", over: $over) { QualityMenu.choices(player) })
+        .overlay(MenuPad(name: "Playback quality", help: "How sharp the picture is while playing. Auto lowers it when this Mac can't keep up.", value: player.quality.name, over: $over) { QualityMenu.choices(player) })
     }
 }
 

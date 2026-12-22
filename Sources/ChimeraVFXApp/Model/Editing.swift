@@ -102,11 +102,16 @@ extension AppModel {
 
     /// The selected keyframes, sorted into their properties: which clip, which property, and which keyframes of it.
     var keyGroups: [(prop: PropRef, indexes: [Int])] {
-        Dictionary(grouping: keys, by: \.prop).compactMap { r, list in
-            guard let p = comp.clip(r.clip)?.stored(r) else { return nil }
+        // Several views ask after every change, and with thousands of keyframes it takes a moment.
+        let now = revision, id = compID, keys = keys
+        if let g = grouped, g.revision == now, g.comp == id, g.keys == keys { return g.list }
+        let c = comp, list = Dictionary(grouping: keys, by: \.prop).compactMap { r, list -> (prop: PropRef, indexes: [Int])? in
+            guard let p = c.clip(r.clip)?.stored(r) else { return nil }
             let i = list.compactMap { p.keyIndex(at: $0.t) }.sorted()
             return i.isEmpty ? nil : (r, i)
         }
+        grouped = (now, id, keys, list)
+        return list
     }
 
     /// Changes the selected keyframes, property by property.
@@ -305,6 +310,13 @@ extension AppModel {
         editComp(name) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i][keyPath: flag] = on } }
     }
 
+    /// Plays the selected clips backwards, or forwards again. When some do and some don't, all do then.
+    func reverse(_ on: Bool? = nil) {
+        let list = unlocked(clips).filter { $0.kind.hasSourceTime }, ids = Set(list.map(\.id)), on = on ?? !list.allSatisfy(\.playsBackwards)
+        guard !list.isEmpty else { return }
+        editComp("Reverse") { c in for i in c.clips.indices where ids.contains(c.clips[i].id) && c.clips[i].playsBackwards != on { c.clips[i].reverse() } }
+    }
+
     func setSpeed(_ s: Double, gesture: String? = nil) {
         let ids = Set(unlocked(clips.filter { $0.kind.hasSourceTime }).map(\.id)), id = compID
         edit("Change Speed", gesture: gesture) { p in Timeline.setSpeed(ids, s, comp: id, in: &p) }
@@ -313,11 +325,11 @@ extension AppModel {
     /// Makes the speed keyframable: the clip keeps playing as it did until its time curve is changed.
     func remapTime(_ id: ID) {
         guard let k = comp.clip(id), k.kind.hasSourceTime, !unlocked([k]).isEmpty else { return }
-        let comp = compID
         if k.hasTimeCurve {
+            // (Without it there may be less of the source than the clip is long.)
+            let comp = compID
             edit("Remove Time Remap") { p in
                 p.edit(comp) { c in if let i = c.index(id) { c.clips[i].props["timeRemap"] = nil } }
-                // Without its curve there may be less of the source than it is long.
                 Timeline.setSpeed(id, k.speed, comp: comp, in: &p)
             }
             return
@@ -332,7 +344,7 @@ extension AppModel {
     /// Holds the frame at the playhead for a while.
     func freeze(_ seconds: Double = 2) {
         guard let k = aimed.first(where: { $0.kind.hasSourceTime && $0.kind != .audio }), k.contains(player.time) else { say("Put the playhead over the video to freeze."); return }
-        guard let k = unlocked([k]).first else { return }
+        guard !unlocked([k]).isEmpty else { return }
         let t = player.time, id = compID
         guard comp.snapToFrame(t) > k.start + 1e-6 else { say("Put the playhead further into the video: the still frame goes in between."); return }
         edit("Freeze Frame") { p in Timeline.freeze(k.id, at: t, for: seconds, comp: id, in: &p) }
@@ -353,7 +365,8 @@ extension AppModel {
                 for s in ClipProps.audio { a.props[s.id] = k.props[s.id] }
                 a.props["timeRemap"] = k.props["timeRemap"]
                 _ = p.edit(id) { c in
-                    a.lane = Timeline.freeLane(from: -1, a.start, a.end, in: c, down: true)
+                    // (On a muted lane nobody would hear it any more.)
+                    a.lane = Timeline.freeLane(from: c.audible(-1), a.start, a.end, in: c, down: true)
                     c.clips.append(a)
                     if let i = c.index(k.id) { c.clips[i].muted = true; c.clips[i].link = link }
                 }
@@ -373,10 +386,12 @@ extension AppModel {
             var inner = Comp(id: p.newID("comp"), name: name, width: c.width, height: c.height, fps: c.fps)
             inner.background = .clear
             inner.shutter = c.shutter
-            inner.clips = list.map { var k = $0; k.start -= a; k.lane = list.contains { $0.lane >= 0 } ? k.lane - max(0, base) : k.lane - base; return k }
-            // What is left behind can't be followed or shown through from in there, and the other way round.
-            Timeline.forget(Set(c.clips.map(\.id)).subtracting(ids), in: &inner)
-            var k = Clip(id: p.newID("c"), kind: .comp, name: name, lane: onMain ? 0 : list.map(\.lane).max()!, start: a, duration: b - a)
+            let down = list.contains { $0.lane >= 0 } ? max(0, base) : base, open = list.map(\.lane).filter { !c.lane($0).hidden && !c.lane($0).muted }
+            // (On the magnetic lane the others make room.)
+            let from = onMain ? 0 : open.max() ?? list.map(\.lane).max()!, lane = onMain && c.magnetic ? 0 : Timeline.freeLane(from: from, a, b, in: c, down: from < 0, except: ids)
+            inner.clips = list.map { var k = $0; k.start -= a; k.lane -= down; return k }
+            inner.lanes = Timeline.lanes(for: list, down: down, on: lane, in: c)
+            var k = Clip(id: p.newID("c"), kind: .comp, name: name, lane: lane, start: a, duration: b - a)
             // The main lane stays magnetic when that moves nothing, and transitions to clips that aren't in it stay outside.
             let row = Timeline.lane(0, of: inner), starts = [0] + row.map(\.end)
             inner.magnetic = c.magnetic && onMain && zip(row, starts).allSatisfy { abs($0.start - $1) < c.frame / 2 }
@@ -392,8 +407,6 @@ extension AppModel {
             _ = p.edit(id) { c in
                 c.clips.removeAll { ids.contains($0.id) }
                 Timeline.forget(ids, in: &c)
-                // (On the magnetic lane the others make room.)
-                if !onMain || !c.magnetic { k.lane = Timeline.freeLane(from: k.lane, k.start, k.end, in: c, down: k.lane < 0) }
                 c.clips.append(k)
                 Timeline.pack(&c)
             }
@@ -498,6 +511,7 @@ extension AppModel {
                 guard let i = c.index(clip), let j = c.clips[i].effects.firstIndex(where: { $0.id == e }) else { return }
                 var x = c.clips[i].effects[j]
                 x.id = n
+                x.seed = nil
                 c.clips[i].effects.insert(x, at: j + 1)
             }
         }

@@ -16,7 +16,7 @@ enum PaperEffects {
     static let instantPhoto = EffectDef(
         "instantPhoto", "Instant Photo", .frame,
         about: "Turns the picture into an instant photo: a white card with a square window, faded colors, a gloss and your handwriting below.",
-        tags: ["instant camera", "white frame", "card", "memory", "caption", "vintage", "scrapbook", "snapshot", "90s", "handwriting"],
+        tags: ["polaroid", "instant camera", "white frame", "card", "memory", "caption", "vintage", "scrapbook", "snapshot", "90s", "handwriting"],
         params: [
             .text("caption", "Caption", "best summer ever", "Written on the white strip below"),
             .percent("size", "Size", 88, 5...200, "Height of the card in the frame"),
@@ -72,7 +72,7 @@ enum PaperEffects {
     static let tornPaper = EffectDef(
         "tornPaper", "Torn Paper", .frame,
         about: "The picture is torn out of a magazine: a rough white paper edge with fibers and a shadow, around cutouts and whole pictures alike.",
-        tags: ["ripped", "collage", "cutout", "scrapbook", "stop motion", "sticker", "magazine", "edge", "paper", "rip"],
+        tags: ["ripped", "collage", "cutout", "scrapbook", "stop motion", "sticker", "magazine", "edges", "paper", "rip"],
         params: [
             .px("width", "Edge Width", 24, 0...300, "How much bare paper shows", slider: 0...100),
             .percent("rough", "Roughness", 60, 0...200, "How wild the tear is"),

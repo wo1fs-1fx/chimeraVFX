@@ -53,6 +53,12 @@ final class CurvePane: NSView {
         if let n = note { n.frame = graph.frame; addSubview(n, positioned: .above, relativeTo: graph) }
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // Closed with an ease under the pointer: what was tried out ends with it.
+        if window == nil { state.tryOut(nil) }
+    }
+
     override func layout() {
         super.layout()
         let w = bounds.width, h = bounds.height, top = CurvePane.bar, left = TimelineState.header, right = state.showEases ? CurvePane.eases : 0

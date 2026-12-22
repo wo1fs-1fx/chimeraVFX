@@ -145,8 +145,8 @@ final class SlipHold: Hold {
     override func move(_ p: Pointer) {
         guard let k = all.first(where: { $0.id == id }) else { return }
         // The pictures go with the pointer: to the right means earlier ones.
-        let d = -base.snapToFrame(p.time - from.time), list = all, comp = base.id
-        model.drag("Slip Clip", "slip") { q in for x in list { Timeline.slip(x.id, by: x.reversed ? -d : d, comp: comp, in: &q) } }
+        let d = -base.snapToFrame(p.time - from.time), list = Set(all.map(\.id)), comp = base.id
+        model.drag("Slip Clip", "slip") { q in Timeline.slip(list, by: k.reversed ? -d : d, comp: comp, in: &q) }
         pane.sync()
         guard let now = model.comp.clip(id) else { return }
         model.player.peek(k.start)

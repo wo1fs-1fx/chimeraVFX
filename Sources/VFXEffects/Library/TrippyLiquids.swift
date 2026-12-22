@@ -5,7 +5,7 @@ extension TrippyEffects {
     static let acidWarp = EffectDef(
         "acidWarp", "Acid Warp", .trippy,
         about: "The picture flows like colored liquid: layers of slow swirls push each other around and the colors shift along the current.",
-        tags: ["lsd", "liquid", "marble", "swirl", "flow", "melting", "psychedelic", "warp"],
+        tags: ["lsd", "liquid", "marble", "swirl", "flow", "psychedelic", "warp"],
         params: [
             .percent("amount", "Amount", 60, 0...300, "How far the picture is dragged along"),
             .px("size", "Swirl Size", 420, 40...3000, "From one swirl to the next", slider: 100...1200),
@@ -50,7 +50,7 @@ extension TrippyEffects {
     static let melt = EffectDef(
         "melt", "Melt", .trippy,
         about: "The picture softens, slumps and runs down in glossy drips. Keyframe the amount from 0 to let it melt away.",
-        tags: ["drip", "drop", "wax", "paint", "liquefy", "run down", "slime"],
+        tags: ["drip", "drop", "wax", "paint", "liquefy", "run down", "slime", "melting", "face"],
         params: [
             .percent("amount", "Amount", 50, 0...100, "How far it has melted; at 0 the picture is untouched"),
             .px("length", "Drip Length", 620, 0...3000, "How far the longest drips reach", slider: 50...1080),
@@ -183,7 +183,7 @@ extension TrippyEffects {
     static let liquidLight = EffectDef(
         "liquidLight", "Liquid Light Show", .trippy,
         about: "Colored oil and water float over the picture as in a 1960s light show: glowing cells with bright rims grow, merge and burst.",
-        tags: ["oil", "water", "sixties", "lava lamp", "blobs", "bubbles", "projection", "psychedelic", "dye"],
+        tags: ["oil", "water", "sixties", "lava lamp", "blobs", "bubbles", "projection", "psychedelic", "dye", "tie", "60s"],
         params: [
             .percent("amount", "Amount", 80, 0...100, "How much of the picture is dyed"),
             .px("size", "Cell Size", 300, 40...2000, "How large the drops of color are", slider: 80...900),

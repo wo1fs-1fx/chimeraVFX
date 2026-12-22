@@ -2,9 +2,9 @@ import VFXCore
 
 extension RetroEffects {
     static let filmedScreen = EffectDef(
-        "filmedScreen", "Filmed off a Screen", .retro,
+        "filmedScreen", "Filmed Screen", .retro,
         about: "As if someone had held a phone up to a screen: waves of color where its dots meet the camera's, a dark bar that rolls through, a slanted view, reflections and an unsteady hand. For bootlegs, found footage and pictures inside pictures.",
-        tags: ["moire", "phone recording", "bootleg", "cam rip", "monitor", "tv", "screen recording", "refresh lines", "found footage", "handheld", "leak", "rainbow lines", "reaction video", "low quality"],
+        tags: ["moire", "phone recording", "bootleg", "cam rip", "monitor", "tv", "screen recording", "refresh lines", "found footage", "handheld", "leak", "rainbow lines", "reaction video", "filming a tv", "camera footage", "footage", "pirated movie", "cinema", "television"],
         params: [
             .percent("moire", "Color Waves", 55, 0...100, "Curved bands of color, where the dots of the screen and of the camera nearly match"),
             .choice("kind", "Screen", "flat", [("flat", "Flat Screen"), ("tube", "Tube Television")], "Tubes bulge, show dark waves instead of colored ones and flicker"),
