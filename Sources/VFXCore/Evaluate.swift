@@ -111,10 +111,7 @@ public final class Evaluator: @unchecked Sendable {
 
     /// The moment of the source whose picture shows for the frame that begins `t` seconds into a clip.
     public func pictureTime(_ clip: Clip, at t: Double) -> Double {
-        guard clip.props["timeRemap"] != nil else { return clip.pictureTime(at: t, frame: comp.frame) }
-        let s = sourceTime(clip, at: t)
-        // Backwards, `s` is where a picture ends. The one that begins there comes after what the clip shows: often the next shot.
-        return sourceTime(clip, at: t + comp.frame) < s ? sourceTime(clip, at: t + comp.frame / 2) : s
+        clip.props["timeRemap"] == nil ? clip.pictureTime(at: t, frame: comp.frame) : Clip.picture(at: t, comp.frame) { sourceTime(clip, at: $0) }
     }
 
     /// A clip as it looks at a moment, for a still of it: every setting keeps what it is then, and the picture stands still too.
@@ -128,9 +125,9 @@ public final class Evaluator: @unchecked Sendable {
         for (i, m) in clip.masks.enumerated() { hold(&c.masks[i].props, "\(clip.id).\(m.id)") { id in ClipProps.mask.first { $0.id == id } } }
         guard clip.kind.hasSourceTime else { return c }
         // At its very end the last picture is meant.
-        let s = Value.number(pictureTime(clip, at: min(t, clip.duration - comp.frame / 2)))
+        let s = Value.number(pictureTime(clip, at: min(t, max(0, clip.duration - comp.frame))))
         c.props["timeRemap"] = Prop(s, keys: [Keyframe(0, s)])
-        c.sourceIn = 0; c.speed = 1; c.reversed = false
+        c.sourceIn = s.number; c.speed = 1; c.reversed = false
         return c
     }
 

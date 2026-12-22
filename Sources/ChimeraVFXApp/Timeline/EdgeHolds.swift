@@ -71,7 +71,7 @@ final class TrimHold: Hold {
         stick(hit)
 
         let id = id, all = [id] + others, comp = base.id
-        model.drag(atStart ? "Trim Start" : "Trim End", "trim") { [atStart] q in for i in all { Timeline.trim(i, atStart: atStart, to: to, comp: comp, in: &q) } }
+        model.drag(atStart ? "Trim Start" : "Trim End", "trim") { [atStart] q in Timeline.trim(Set(all), atStart: atStart, to: to, comp: comp, in: &q) }
         let edge = atStart ? clip.start : clip.end, d = to - edge
         if ripples, atStart {
             scene.held = waiting
@@ -159,12 +159,12 @@ final class SlipHold: Hold {
     override func click(_ p: Pointer) { pane.lanes.pick(id, p.flags) }
 }
 
-/// Stretches a clip in time: the same part of its source plays slower or faster.
+/// Stretches a clip in time: the same part of its source plays slower or faster. What is linked to it gets the same speed.
 @MainActor
 final class StretchHold: Hold {
     private let id: ID
     private let atStart: Bool
-    private var clip = Clip(id: "", kind: .null), snapper = Snapper([]), grip = 0.0
+    private var clip = Clip(id: "", kind: .null), all: Set<ID> = [], snapper = Snapper([]), grip = 0.0
     init(_ pane: TimelinePane, _ from: Pointer, _ id: ID, atStart: Bool) { self.id = id; self.atStart = atStart; super.init(pane, from) }
     override var scrolls: Ways { .across }
     override var softens: Bool { false }
@@ -173,9 +173,12 @@ final class StretchHold: Hold {
         super.begin()
         guard let k = base.clip(id) else { return }
         clip = k
+        let family = Timeline.linked([id], in: base)
+        all = [id]
+        if k.kind.hasSourceTime { for x in base.clips where family.contains(x.id) && x.kind.hasSourceTime && !pane.lanes.isLocked(x) { all.insert(x.id) } }
         grip = from.time - (atStart ? k.start : k.end)
         let along = Set(base.magnetic && k.lane == 0 ? base.clips.filter { $0.start >= k.end - 1e-6 }.map(\.id) : [])
-        snapper = Snapper(Timeline.snapTargets(base, playhead: model.player.time, moving: along.union([id])))
+        snapper = Snapper(Timeline.snapTargets(base, playhead: model.player.time, moving: along.union(all)))
         scene.frozen = true
     }
 
@@ -183,14 +186,16 @@ final class StretchHold: Hold {
         var t = p.time - grip, hit: SnapTarget?
         if sticks(p), let s = snapper.snap([t], reach) { t += s.shift; hit = s.target }
         let main = base.magnetic && clip.lane == 0, long = max(base.frame, base.snapToFrame(atStart ? clip.end - t : t - clip.start))
-        let speed = (clip.speed * clip.duration / long).clamped(0.05, 20), k = clip, comp = base.id, atStart = atStart
+        let speed = (clip.speed * clip.duration / long).clamped(0.05, 20), k = clip, comp = base.id, atStart = atStart, all = all
         model.drag("Change Speed", "stretch") { q in
-            Timeline.setSpeed(k.id, speed, comp: comp, in: &q)
+            Timeline.setSpeed(all, speed, comp: comp, in: &q)
             q.edit(comp) { c in
                 guard let i = c.index(k.id) else { return }
                 // Texts and shapes have no speed of their own: only their keyframes stretch.
                 if !k.kind.hasSourceTime { c.clips[i].speed = k.speed }
-                if atStart, !main { c.clips[i].start = max(0, k.end - c.clips[i].duration) }
+                // From the start, the end is what stays.
+                let by = c.snapToFrame(max(0, k.end - c.clips[i].duration)) - c.clips[i].start
+                if atStart, !main { for j in c.clips.indices where all.contains(c.clips[j].id) { c.clips[j].start = max(0, c.snapToFrame(c.clips[j].start + by)) } }
             }
         }
         stick(hit)
