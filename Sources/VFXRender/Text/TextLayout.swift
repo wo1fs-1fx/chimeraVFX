@@ -198,6 +198,7 @@ struct ShownText {
     struct Letter {
         /// Its place in the text as it was typed (UTF-16).
         let range: NSRange
+        /// `space`: nothing to see, like the invisible signs that only tell where a line may break.
         var newline = false, space = false, joined = false, unspaced = false
     }
     private(set) var letters: [Letter] = []
@@ -218,7 +219,7 @@ struct ShownText {
             if ch.isNewline { l.newline = true; shown = "\n" }
             else if ch == "\t" { l.space = true; shown = "    " }
             else {
-                l.space = ch.isWhitespace
+                l.space = ch.unicodeScalars.allSatisfy { $0.properties.isWhitespace || $0.properties.isDefaultIgnorableCodePoint }
                 l.joined = ch.unicodeScalars.contains(where: WritingSystem.joined)
                 l.unspaced = ch.unicodeScalars.contains(where: WritingSystem.unspaced)
                 shown = whole.count == list.count ? String(whole[i]) : (casing == "upper" ? ch.uppercased() : (casing == "lower" ? ch.lowercased() : String(ch)))

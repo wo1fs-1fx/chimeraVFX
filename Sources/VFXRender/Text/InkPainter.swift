@@ -105,9 +105,10 @@ final class InkSheet: @unchecked Sendable {
         var blur = 0.0
     }
 
-    /// The blur (sigma, in its own pixels) a sprite needs at this scale: what was asked for, and what keeps small sprites from flickering.
-    static func softness(_ blur: Double, scale: Double, detail: Double) -> Double {
-        let asked = blur / scale, small = 0.25 * max(0, 1 / (scale * scale) - 25 / (detail * detail))
+    /// The blur (sigma, in its own pixels) a sprite needs at this scale: what was asked for, and what stands in for reading too many
+    /// pixels of a sharp picture when it is small.
+    static func softness(_ blur: Double, scale: Double) -> Double {
+        let asked = blur / scale, small = 0.25 * max(0, 1 / (scale * scale) - 1 / (0.8 * 0.8))
         return (asked * asked + small).squareRoot()
     }
 
@@ -132,8 +133,9 @@ final class InkSheet: @unchecked Sendable {
         for signs in [false, true] {
             let used = sprites.map { signs ? !$0.signs.isEmpty : !$0.parts.isEmpty }, which = signs ? 1 : 0, grow = signs ? 0 : outline
             guard used.contains(true) else { cells[which] = sprites.map { _ in Cell() }; continue }
-            // Emoji are pictures with little detail of their own.
-            var k = signs ? min(detail, 2) : detail
+            // Emoji are pictures with little detail of their own, and Core Text puts them on whole pixels: half ones are fine enough to
+            // rest and to move with.
+            var k = signs ? 2 : detail
             while true {
                 cells[which] = sprites.indices.map { used[$0] ? measure($0, k, pad: 1, grow: grow) : Cell() }
                 let s = InkSheet.pack(&cells[which])
@@ -245,7 +247,7 @@ final class InkSheet: @unchecked Sendable {
         p.rect = SIMD4<Float>(c.rect)
         p.turn = m.turn
         p.more.x = Float(m.scale)
-        let sigma = InkSheet.softness(m.blur, scale: m.scale, detail: c.detail), first = InkSheet.blur / (c.detail / 2), levels = levels[which]
+        let sigma = InkSheet.softness(m.blur, scale: m.scale), first = InkSheet.blur / (c.detail / 2), levels = levels[which]
         p.move = SIMD4(Float(m.by.x), Float(m.by.y), Float(m.show), Float(sigma * 3))
         guard sigma > 0.001, levels > 0 else { (p.sharp, p.sharpCell) = texture(c, 1, inset: 0.5); return p }
         // Between two versions the squares of the blurs are what mixes evenly.
@@ -460,13 +462,20 @@ final class InkPainter: @unchecked Sendable {
 
     constexpr sampler linear_(filter::linear, address::clamp_to_edge);
 
-    /// The sharp picture under one pixel: the mean of four soft samples, which is exact at rest and stays equally sharp in between.
+    /// The sharp picture under one pixel: the exact mean of what the pixel covers, so letters glide without steps and rest without blur.
+    /// Its pixels are read in pairs; between two of them the sampler mixes them by their shares.
     static float4 sharply(texture2d<float> t, float2 p, float4 at, float4 cell, float scale) {
       float2 one = 1.0 / float2(t.get_width(), t.get_height()), u = p * at.z + at.xy;
-      float foot = at.z / scale, d = foot >= 2.0 ? foot * 0.25 : max(0.0, foot - 1.0) * 0.5;
+      float foot = max(1.0, at.z / scale);
+      float2 lo = u - foot * 0.5, hi = u + foot * 0.5, first = floor(lo);
+      int n = int(ceil(foot * 0.5 + 0.5));
       float4 sum = 0.0;
-      for (int i = 0; i < 4; i++) sum += t.sample(linear_, clamp(u + (float2(i & 1, i >> 1) * 2.0 - 1.0) * d, cell.xy, cell.zw) * one, level(0));
-      return sum * 0.25;
+      for (int i = 0; i < n * n; i++) {
+        float2 a = first + 2.0 * float2(i % n, i / n);
+        float2 l = saturate(min(a + 1.0, hi) - max(a, lo)), r = saturate(min(a + 2.0, hi) - max(a + 1.0, lo)), both = l + r;
+        sum += both.x * both.y * t.sample(linear_, clamp(a + 0.5 + r / max(both, 1e-6), cell.xy, cell.zw) * one, level(0));
+      }
+      return sum / (foot * foot);
     }
 
     /// A soft picture between its pixels, without corners in the slopes (a cubic B-spline from four samples).

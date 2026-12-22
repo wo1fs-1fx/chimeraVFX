@@ -7,7 +7,7 @@ import VFXCore
 /// Draws text clips. All measures are composition pixels from the top left corner of the text block, y down.
 public enum TextDrawing {
     /// The size of the text block. It depends on the resting text only, so it doesn't change while letters are animated.
-    /// With a wrap width the block is exactly that wide, whatever the text says.
+    /// With a wrap width the block is that wide, whatever the text says.
     public static func size(_ v: ParamValues) -> Vec2 { TextLayout.of(v).size }
 
     /// Every font family on this Mac with its weights, the one that comes with the app first. The first call takes
@@ -164,7 +164,7 @@ public enum TextDrawing {
     /// The letters as sprites, and the typing cursor as the last one.
     private static func sprites(_ t: TextLayout, _ cut: Cut, _ pieces: [TextMotion.Piece], _ m: TextMotion, outline: Double, density: Vec2, _ painter: InkPainter) throws -> Sprites {
         // What moves is drawn finer, so it can stand between two pixels and grow.
-        let detail = cut.by == nil ? 1.0 : (m.scale > 4 ? 8 : 4), softness = cut.by == nil ? 0 : m.softness(detail: detail, density: density)
+        let detail = cut.by == nil ? 1.0 : (m.scale > 4 ? 8 : 4), softness = cut.by == nil ? 0 : m.softness(density)
         return try keep(Key(style: t.style, cut: cut, outline: outline, density: density, detail: detail, softness: softness)) {
             var list: [InkSprite] = [], atoms: [Atom] = [], shapes: [Int: CGPath] = [:]
             if cut.by == nil {
@@ -258,7 +258,7 @@ public enum TextDrawing {
         func add(_ lines: [Int], show: Double) throws { try add(lines, .init(show: show), moves: false) }
         func add(_ lines: [Int], _ motion: InkSheet.Motion, moves: Bool) throws {
             guard motion.show > 0.0005 else { return }
-            let detail = moves ? 4.0 : 1, softness = moves ? m.softness(detail: detail, density: density) : 0
+            let detail = moves ? 4.0 : 1, softness = moves ? m.softness(density) : 0
             let set = try keep(Key(style: t.style, cut: nil, outline: 0, density: density, detail: detail, softness: softness, lines: lines + [perLine ? 1 : 0], round: round)) {
                 var s = InkSprite()
                 s.add(TextBox.path(t, lines: Set(lines), perLine: perLine, round: round))

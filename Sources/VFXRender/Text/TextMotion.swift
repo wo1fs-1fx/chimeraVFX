@@ -149,9 +149,9 @@ struct TextMotion {
     func distance(_ s: State, _ half: Double) -> Double { abs(1 - s.place) * (offset.length + (abs(1 - scale) + abs(rotation)) * half) }
 
     /// The strongest blur a sprite can get on its way, in its own pixels.
-    func softness(detail: Double, density: Vec2) -> Double {
+    func softness(_ density: Vec2) -> Double {
         let small = min(1, scale)
-        return blur > 0 || small < 0.8 ? InkSheet.softness(blur * density.x, scale: max(small, 0.02), detail: detail) : 0
+        return blur > 0 || small < 0.8 ? InkSheet.softness(blur * density.x, scale: max(small, 0.02)) : 0
     }
 
     /// How far each cluster is pushed aside by extra letter spacing that closes up as its piece arrives. The aligned edge of a line stays where it is.
