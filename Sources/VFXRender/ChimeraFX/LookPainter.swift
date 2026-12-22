@@ -12,6 +12,8 @@ final class LookPainter {
     let frame: Int
     /// Half the diagonal of the picture. ChimeraFX measures blurs and distances with it.
     let unit: Double
+    /// Tools of the look that this version can't draw, left out.
+    private(set) var missing: Set<String> = []
 
     init(_ ctx: FrameContext, _ pic: Picture, frame: Int) {
         self.ctx = ctx
@@ -21,14 +23,14 @@ final class LookPainter {
     }
 
     /// The picture with the look on it. `amount` is how much of it shows, `mask` where.
-    func paint(_ plan: LookPlan, amount: Double, mask: Tex?) throws -> Picture {
+    func paint(_ plan: LookPlan, amount: Double, mask: Tex?) -> Picture {
         var work: Tex?
         if !plan.layers.isEmpty {
             // Passes are stacked in display values between black and white, like layers in an image editor.
             let first = linear(nil)
             var stack = pass("look_shown", [first])
             for l in plan.layers {
-                let top = try run(l.steps, from: l.previous ? pass("look_seen", [stack]) : first)
+                let top = run(l.steps, from: l.previous ? pass("look_seen", [stack]) : first)
                 stack = pass("look_layer", [stack, top ?? first], [Float(l.blend), Float(l.opacity)])
             }
             work = pass("look_seen", [stack])
@@ -36,7 +38,7 @@ final class LookPainter {
         var steps = plan.steps[...]
         var last: MTLTexture?
         if case .color(let t)? = steps.last { last = t; steps = steps.dropLast() }
-        work = try run(steps, from: work)
+        work = run(steps, from: work)
         let k = Float(amount * plan.strength)
         var out = pic
         out.tex = step(work, table: last, close: true, amount: k, mask: mask)
@@ -44,15 +46,14 @@ final class LookPainter {
     }
 
     /// Runs steps on linear light. nil stands for the picture as it came.
-    private func run(_ steps: some Sequence<LookPlan.Step>, from start: Tex?) throws -> Tex? {
+    private func run(_ steps: some Sequence<LookPlan.Step>, from start: Tex?) -> Tex? {
         var work = start
         for s in steps {
             switch s {
             case .color(let table): work = step(work, table: table, close: false)
             case .flatten(let k): work = pass("look_flatten", [linear(work), pic.tex], [Float(k)])
             case .tool(let name, let p, let seed):
-                guard let draw = LookTools.all[name] else { throw CommandError("“\(name)” is new to this version.") }
-                work = try draw(self, linear(work), LookNumbers(p), seed)
+                if let draw = LookTools.all[name] { work = draw(self, linear(work), LookNumbers(p), seed) } else { missing.insert(name) }
             }
         }
         return work

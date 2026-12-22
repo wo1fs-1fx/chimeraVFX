@@ -8,6 +8,7 @@
   var VFX = root.ChimeraVFX = { version: LS.VERSION };
 
   function clip(s) { s = String(s); return s.length > 40 ? s.slice(0, 40) + '…' : s; }
+  function fail(why) { return new Error('This is not a ChimeraFX look: ' + why + '.'); }
 
   /** The tools of a pass or of the Top group, in either of the forms the format allows. */
   function toolsOf(part) { return Array.isArray(part) ? part : part && Array.isArray(part.tools) ? part.tools : []; }
@@ -18,11 +19,11 @@
    */
   function read(text) {
     var data;
-    try { data = JSON.parse(String(text)); } catch (e) { throw new Error('it is not JSON (' + (e && e.message || e) + ')'); }
+    try { data = JSON.parse(String(text)); } catch (e) { throw fail('it is not JSON (' + (e && e.message || e) + ')'); }
     if (data && data.look && !data.passes && !data.tools) data = data.look;   // a session file
-    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('a look is a JSON object with passes and tools');
-    if (data.format !== undefined && !K.isKnownFormat(data.format)) throw new Error('its format is “' + clip(data.format) + '”, not “' + K.FORMAT + '”');
-    if (!Array.isArray(data.passes) && !Array.isArray(data.tools) && !data.top) throw new Error('it has no passes or tools');
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw fail('a look is a JSON object with passes and tools');
+    if (data.format !== undefined && !K.isKnownFormat(data.format)) throw fail('its format is “' + clip(data.format) + '”, not “' + K.FORMAT + '”');
+    if (!Array.isArray(data.passes) && !Array.isArray(data.tools) && !data.top) throw fail('it has no passes or tools');
 
     var passes = Array.isArray(data.passes) && data.passes.length ? data.passes : [data];
     var tools = passes.reduce(function (list, p) { return list.concat(toolsOf(p)); }, []).concat(toolsOf(data.top));
@@ -52,7 +53,7 @@
       });
     });
     if (tools.length && !known) {
-      throw new Error('none of its tools exist (' + clip(tools.map(function (t) { return t && t.type; }).join(', ')) + '); the tools are ' +
+      throw fail('none of its tools exist (' + clip(tools.map(function (t) { return t && t.type; }).join(', ')) + '); the tools are ' +
         LS.listTools().map(function (d) { return d.type; }).join(', '));
     }
     var n = K.normalize(data);
@@ -75,9 +76,10 @@
     return look.strength < 1 ? text + ' at ' + Math.round(look.strength * 100) + '%' : text;
   }
 
-  /** The look as ChimeraFX writes it, a line about it, and what was ignored. */
-  VFX.check = function (text) {
+  /** The look as ChimeraFX writes it (renamed, if a name is given), a line about it, and what was ignored. */
+  VFX.check = function (text, name) {
     var r = read(text);
+    if (name) r.look.name = name;
     return JSON.stringify({ json: K.stringify(r.look, false), name: r.look.name, category: r.look.category, about: line(r.look), warnings: r.warnings });
   };
 
