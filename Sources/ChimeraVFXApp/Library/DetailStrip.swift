@@ -98,7 +98,6 @@ struct DetailStrip: View {
             .padding(.horizontal, 12)
         }
         .padding(.horizontal, -12)
-        .id(card.item.key)
     }
 
     private func glance(_ p: String?, _ over: Bool) {
