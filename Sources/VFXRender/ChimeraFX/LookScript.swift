@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import JavaScriptCore
 import VFXCore
@@ -17,6 +18,9 @@ final class LookScript {
             return (u, s)
         }
     }
+
+    /// Stands for this version of the engine.
+    static let mark: Data? = try? sources.get().reduce(into: SHA256()) { $0.update(data: Data($1.1.utf8)) }.finalize().withUnsafeBytes { Data($0) }
 
     init() throws {
         guard let c = JSContext(virtualMachine: JSVirtualMachine()) else { throw CommandError("ChimeraFX needs JavaScript, which did not start.") }

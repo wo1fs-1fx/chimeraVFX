@@ -21,6 +21,8 @@ final class Block {
 
     /// Seconds at its start and end that lie under a transition.
     fileprivate(set) var head = 0.0, tail = 0.0
+    /// The clip it is the matte of. Then it isn't shown itself.
+    fileprivate(set) var serves: String?
 
     private static var narrow: [String: (bar: CGColor, body: CGColor)] = [:]
     /// Its colors when it is too narrow for a shape: with the light in them that the outline would add.
@@ -83,7 +85,7 @@ final class Block {
         if k.locked { b.append(.symbol("lock.fill", "Locked")) }
         if k.solo { b.append(.symbol("headphones", "Solo: only this plays")) }
         if k.muted && k.kind.hasAudio { b.append(.symbol("speaker.slash.fill", "Muted")) }
-        if k.hasTimeCurve { b.append(ramp(k)) } else if abs(k.speed - 1) > 1e-4, k.kind.hasSourceTime {
+        if isHeld(k) { /* Its symbol says so. */ } else if k.hasTimeCurve { b.append(ramp(k)) } else if abs(k.speed - 1) > 1e-4, k.kind.hasSourceTime {
             b.append(.text("\(Int((k.speed * 100).rounded())) %", "Plays at \(Calc.text(k.speed * 100)) % speed"))
         }
         if k.playsBackwards { b.append(.symbol("backward.fill", "Plays backwards")) }
@@ -128,7 +130,9 @@ final class Block {
         }
     }
 
-    var symbol: String { Theme.symbol(clip.kind) }
+    var symbol: String { Block.isHeld(clip) ? "snowflake" : Theme.symbol(clip.kind) }
+    /// It shows one picture, held.
+    private static func isHeld(_ k: Clip) -> Bool { let q = k.props["timeRemap"]; return q?.keys.isEmpty == false && q?.expression == nil && q?.keys.allSatisfy { $0.v == q?.keys[0].v } ?? false }
     /// The name, or what it is when it has none.
     var name: String { clip.name.isEmpty ? Theme.word(clip.kind) : clip.name }
 }
@@ -274,7 +278,8 @@ final class LaneScene {
         glides = moved
         if !held.isEmpty { held = held.filter { fresh[$0.key] != nil } }
         transitions = Timeline.transitions(c)
-        for b in fresh.values { b.head = 0; b.tail = 0 }
+        let served = Dictionary(c.clips.compactMap { k in k.matte.map { ($0.clip, k.name.isEmpty ? Theme.word(k.kind) : k.name) } }, uniquingKeysWith: { a, _ in a })
+        for b in fresh.values { b.head = 0; b.tail = 0; b.serves = served[b.clip.id] }
         for w in transitions {
             if let b = fresh[w.to ?? ""] { b.head = max(0, w.end - b.clip.start) }
             if let b = fresh[w.from ?? ""] { b.tail = max(0, b.clip.end - w.start) }
@@ -309,7 +314,7 @@ final class LaneScene {
             still.props = k.props; still.effects = k.effects; still.masks = k.masks
             guard still == k, comp.clips[i].props["timeRemap"] == k.props["timeRemap"], let was = blocks[k.id], let at = lanes[k.lane]?.firstIndex(where: { $0 === was }) else { return nil }
             let b = Block(k, p)
-            b.head = was.head; b.tail = was.tail
+            b.head = was.head; b.tail = was.tail; b.serves = was.serves
             new.append((b, k.lane, at))
         }
         for (b, lane, at) in new { blocks[b.clip.id] = b; lanes[lane]?[at] = b }

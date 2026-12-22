@@ -22,7 +22,7 @@ struct ClipPainter {
         static let selected = Look(rawValue: 1), lead = Look(rawValue: 2), off = Look(rawValue: 4), silent = Look(rawValue: 8), hovered = Look(rawValue: 16), held = Look(rawValue: 32), open = Look(rawValue: 64)
     }
 
-    /// Narrower than this a clip shows neither pictures nor its volume line, and that can't be grabbed.
+    /// Narrower than this a clip doesn't show its volume line, and that can't be grabbed.
     static let slit: CGFloat = 20
     static let nameFont = Theme.font(10.5, 560)
     private static let badgeFont = Theme.font(9, 640)
@@ -137,7 +137,7 @@ struct ClipPainter {
     struct Sign { let badge: Block.Badge; let x: CGFloat; let width: CGFloat }
     /// The small signs at the right end of a clip's name, as many as leave the name enough room. `r` is its `bar`; `lane` is what the clip lies on.
     static func badges(_ b: Block, _ r: CGRect, on lane: Lane, view: CGRect) -> [Sign] {
-        let badges = lane.locked && !b.clip.locked ? [.symbol("lock.fill", "Its lane is locked")] + b.badges : b.badges
+        let badges = (lane.locked && !b.clip.locked ? [.symbol("lock.fill", "Its lane is locked")] : []) + (b.serves.map { [.text("matte", "Not shown itself: “\($0)” shows only where this is")] } ?? []) + b.badges
         guard !badges.isEmpty else { return [] }
         let end = min(r.maxX, max(view.maxX, r.minX + 60)) - 6, start = nameStart(r, view) + 15
         let name = Ink.line(b.name, nameFont, b.tint.ink).width
@@ -295,14 +295,16 @@ struct ClipPainter {
     /// Pictures side by side. `picture` gets a moment of the clip, and how many seconds lie between two of them.
     private func film(_ b: Block, _ r: CGRect, grid: CGFloat, wide: Double, _ picture: (Double, Double) -> CGImage?) {
         let w = max(12, Ink.snap(r.height * CGFloat(wide.clamped(0.5, 2.4)))), from = max(r.minX, dirty.minX), to = min(r.maxX, dirty.maxX)
-        guard to > from, r.width >= ClipPainter.slit else { return }
+        guard to > from else { return }
+        // Where there is no room for a whole one: the middle of the picture in the middle of the clip.
+        let grid = r.width < w ? r.midX - w / 2 : grid, step = Double(min(w, r.width)) / per
         // Seconds of the clip at the grid's start: not 0 while its start is being trimmed.
         let zero = Double(grid - r.minX) / per
         var n = ((from - grid) / w).rounded(.down)
         while grid + n * w < to {
             let x = grid + n * w
             let t = (zero + (Double(n) + 0.5) * Double(w) / per).clamped(0, b.clip.duration)
-            if let i = picture(t, Double(w) / per) {
+            if let i = picture(t, step) {
                 c.draw(i, in: CGRect(x: Ink.snap(x), y: r.minY, width: w, height: r.height))
                 c.setFillColor(ClipPainter.shade.cgColor)
                 c.fill(CGRect(x: Ink.snap(x), y: r.minY, width: 1 / Ink.scale, height: r.height))
@@ -380,10 +382,10 @@ struct ClipPainter {
         return g
     }
 
-    /// Where the handle of a fade sits: at its end, in a sound's upper corners.
+    /// Where the handle of a fade sits: at its end, in a sound's upper corners, but never so far out that it is in the way of the edge.
     static func fadeHandle(_ k: Clip, _ r: CGRect, _ per: Double, atStart: Bool) -> CGPoint {
-        let w = CGFloat(k.prop(atStart ? "fadeIn" : "fadeOut").value.number * per)
-        let x = atStart ? min(r.maxX - 6, max(r.minX + 6, r.minX + w)) : max(r.minX + 6, min(r.maxX - 6, r.maxX - w))
+        let w = CGFloat(k.prop(atStart ? "fadeIn" : "fadeOut").value.number * per), out: CGFloat = 11
+        let x = atStart ? min(r.maxX - out, max(r.minX + out, r.minX + w)) : max(r.minX + out, min(r.maxX - out, r.maxX - w))
         return CGPoint(x: x, y: r.minY + 4.5)
     }
 

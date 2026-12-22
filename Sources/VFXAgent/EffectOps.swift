@@ -110,6 +110,8 @@ enum Effects {
     static func preset(_ name: String, _ d: EffectDef) throws -> EffectPreset {
         let k = Easing.key(name)
         if let p = d.presets.first(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }) ?? d.presets.first(where: { k.count > 2 && Easing.key($0.name).contains(k) }) { return p }
+        // How it is without one.
+        if ["default", "defaults", "standard", "normal", "none", "original", "reset"].contains(k) { return EffectPreset("Default", [:]) }
         throw CommandError(d.presets.isEmpty ? "“\(d.name)” has no presets. Change its settings instead: \(d.allParams.map(\.id).joined(separator: ", "))." : "“\(d.name)” has no preset “\(name)”. Presets: \(d.presets.map(\.name).joined(separator: ", ")).")
     }
 
@@ -188,6 +190,10 @@ enum Effects {
         guard !list.isEmpty else { throw CommandError("Say which effect; list_effects finds one.") }
         var settings = call["settings"]?.object ?? [:]
         if call.has("settings"), call["settings"]?.object == nil { throw CommandError("“settings” is an object like {\"amount\": 40}.") }
+        // "e4" is one that is on a clip already.
+        if let w = list.first?.name, w.range(of: #"^[eE]\d+$"#, options: .regularExpression) != nil, let p = try? call.project(), let (k, e) = p.comps.flatMap(\.clips).lazy.compactMap({ k in k.effects.first { $0.id == w.lowercased() }.map { (k, $0) } }).first {
+            throw CommandError("\(e.id) is the \(EffectRegistry.shared[e.type]?.name ?? e.type) that \(k.label) has already. To change it: \(Show.call("set_effect", ["project": .string(p.id), "clip": .string(k.id), "effect": .string(e.id), "settings": ["mix": 60]])). To give it to other clips as well use its name, \"\(e.type)\".")
+        }
         // Something else that is really called that goes before effects that only have to do with the word.
         if list.count == 1, Words.known(list[0].name, kinds) == nil, !isHeard(list[0].name, call) {
             // {"effect": "generator", "settings": {"kind": "audio bars"}}: the name is among the settings.
@@ -199,7 +205,7 @@ enum Effects {
                 // A clip of one color shows the picture of a generator; over others it lies as a clip of its own.
                 let on = try call.finder(try call.project()).editable()
                 if on.allSatisfy({ $0.kind == .solid }) { kinds.insert(.generator) } else { throw over(on, g, list[0], settings, preset, call) }
-            } else if let d = call.detour("effect", list[0].name) ?? another(list[0].name, sure: Words.find(list[0].name, kinds: kinds) != nil, call) { throw d }
+            } else if let d = try property(list[0].name, list[0].settings.merging(settings.merging(call.rest) { a, _ in a }) { a, _ in a }, call) ?? call.detour("effect", list[0].name) ?? another(list[0].name, sure: Words.find(list[0].name, kinds: kinds) != nil, call) { throw d }
         }
         // "echo" is a sound, and for a picture without one what it leaves behind.
         if let w = list.first?.name, list.count == 1, Words.known(w, kinds)?.kind == .audio, Words.find(w, kinds: [.filter]) != nil, try call.finder(try call.project()).editable().allSatisfy({ !$0.kind.hasAudio }) { kinds = [.filter] }
@@ -230,6 +236,7 @@ enum Effects {
             return ((done, ids, used, f.comp.id, p), "Add \(used.map(\.name).joined(separator: ", "))")
         }
         let c = p.comp(comp), k = done.compactMap { c?.clip($0.clip) }
+        expect(ids, p, comp, call)
         let set = Set((Array(settings.keys) + list.flatMap { Array($0.settings.keys) }).map(Easing.key))
         let what = done.count == 1 ? done[0].changes.joined(separator: ", ") : "\(d.map(\.name).joined(separator: ", "))\(set.isEmpty || d.count > 1 ? "" : " (\(done[0].changes[0].components(separatedBy: " with ").last ?? ""))")"
         // Its settings as they are now, so that they can be tweaked without asking first.
@@ -240,6 +247,39 @@ enum Effects {
                              data: Editing.data(done.map(\.clip), ["effect": .str(ids.first), "effects": .list(ids)]))
     }
 
+    // MARK: What effects count on
+
+    static func needs(_ e: Effect) -> Set<EffectNeed> {
+        guard e.enabled, let d = EffectRegistry.shared[e.type] else { return [] }
+        return d.needs(d.values(e.params.mapValues(\.value)))
+    }
+
+    /// The command that gives an effect the beats or the sound it waits for, when the project has a song.
+    static func supply(_ e: Effect, _ p: Project, _ c: Comp) -> JSON? {
+        let songs = p.media.filter { $0.kind == .audio }, project = JSON.string(p.id)
+        if p.missing(e, in: c).contains(.beats), let s = songs.first(where: { s in c.clips.contains { $0.media == s.id } }) { return ["op": "analyze_media", "project": project, "media": .string(s.id), "find": "beats", "markers": true] }
+        return songs.first.map { ["op": "add_clip", "project": project, "media": .string($0.id), "at": 0, "end": "end", "fadeOut": 2] }
+    }
+
+    /// "Beat Pulse waits for beats, …", as a line of a list with that command.
+    static func waits(_ e: Effect, _ p: Project, _ c: Comp) -> Check.Item {
+        let missing = p.missing(e, in: c), fix = supply(e, p, c)
+        let how = fix != nil ? "" : missing.contains(.sound) ? " add_clip with a sound file brings music." : " Add music first, then analyze_media with \"markers\": true."
+        return Check.Item(level: .hint, text: "\(EffectRegistry.shared[e.type]?.name ?? e.type): \(EffectNeed.tell(missing))\(how)", fix: fix)
+    }
+
+    /// Says when effects that were just added or changed will do nothing: no beats, no sound, nobody in the picture.
+    static func expect(_ ids: [ID], _ p: Project, _ comp: ID, _ call: Call) {
+        guard let c = p.comp(comp) else { return }
+        let list = c.clips.flatMap { k in k.effects.filter { ids.contains($0.id) }.map { (clip: k, effect: $0) } }
+        if let e = list.first(where: { !p.missing($0.effect, in: c).isEmpty })?.effect { call.warn(waits(e, p, c).line) }
+        // Whether somebody is there only the picture tells.
+        for (k, e) in list.filter({ needs($0.effect).contains(.subject) }).prefix(3) {
+            let t = k.start + k.duration / 2
+            if let n = (try? call.engine.tools.frame(p, comp, at: t, side: 1280))?.notes[e.id] { call.warn("\(Check.whose(e.id, c).name) at \(Show.time(t)): \(n)") }
+        }
+    }
+
     /// What another command puts on a clip and has to do with the word: a look, a stack of effects, a movement. When an effect fits as well it has to be `sure`.
     private static func another(_ w: String, sure: Bool, _ call: Call) -> Detour? {
         func hand(_ command: String, _ arg: String, _ name: String, _ what: String) -> Detour? {
@@ -248,6 +288,26 @@ enum Effects {
         if !sure || Words.isLook(w), let l = Words.look(w) { return hand("apply_look", "look", l.name, "a look") }
         if !sure || Words.isStack(w), let s = Words.stack(w) { return hand("apply_stack", "stack", s.name, "a stack of effects") }
         return sure ? nil : MotionWords.meant(w).first.flatMap { hand("apply_motion", "motion", $0, "a movement") }
+    }
+
+    /// What every clip has of its own, with an example: nobody needs an effect for it.
+    private static let properties: [String: JSON] = ["fit": "fill", "scale": 120, "size": 120, "zoom": 120, "opacity": 50, "transparency": 50, "speed": 0.5, "slowmotion": 0.5, "volume": 50, "position": "center", "rotation": 10, "rotate": 10, "anchor": "0, 0",
+                                                     "blend": "screen", "blendmode": "screen", "mute": true, "muted": true, "reverse": true, "reversed": true, "backwards": true, "duration": 2]
+
+    /// An effect called like a property of the clip: that is set.
+    private static func property(_ w: String, _ settings: [String: JSON], _ call: Call) throws -> Detour? {
+        let k = Easing.key(w)
+        guard let usual = properties[k], let op = Op.find("set") else { return nil }
+        let name = ["zoom": "scale", "slowmotion": "speed", "rotate": "rotation", "backwards": "reversed"][k] ?? w, hit = settings.first { Easing.key($0.key) == k }?.value ?? (settings.count == 1 ? settings.first?.value : nil)
+        var args: [String: JSON] = ["project": .string(try call.projectID()), "clip": call["clip"] ?? "all"]
+        // (On and off need no value.)
+        guard let v = hit ?? (usual == .bool(true) ? .some(usual) : nil) else {
+            args["set"] = .object([name: usual])
+            throw CommandError("“\(w)” is no effect: every clip has it. \(Show.call("set", .object(args)))")
+        }
+        args["set"] = .object([name: v])
+        args["comp"] = call["comp"]
+        return Detour(op: op, args: args, note: "“\(w)” is no effect: every clip has it, so set was used.")
     }
 
     /// A generator over clips, for as long as they last.
@@ -271,6 +331,7 @@ enum Effects {
         let name = try call.text("effect"), presetName = try call.text("preset"), on = try call.flag("enabled"), mask = try call.text("mask")
         var settings = call["settings"]?.object ?? [:]
         for r in call.takeRest() { settings[r.name] = r.value }
+        if let name, properties[Easing.key(name)] != nil, try call.finder(call.project()).editable().allSatisfy({ Finder.effect(name, $0) == nil }), let d = try property(name, settings, call) { throw d }
         guard !settings.isEmpty || presetName != nil || on != nil || mask != nil else { throw CommandError("Say what to change in “settings”, like {\"amount\": 30}, or “preset” or “enabled”.") }
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), s = Setter(call: call, comp: f.comp.id)
@@ -305,6 +366,7 @@ enum Effects {
             if !without.isEmpty { call.warn("\(Finder.some(without)) \(without.count == 1 ? "doesn't" : "don't") have that effect.") }
             return ((done, ids, f.comp.id, p), "Change effect settings")
         }
+        expect(ids, p, comp, call)
         return CommandResult(done.isEmpty ? "Nothing to change: it is like that already." : Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip), ["effect": .str(ids.first)]))
     }
 
@@ -384,7 +446,7 @@ enum Effects {
             if !other.isEmpty { throw CommandError("There is no stack “\(name)”.\(other)") }
             throw CommandError(all.isEmpty ? "There are no effect stacks in this version. Add effects one by one with add_effect." : "There is no stack “\(name)”.\(Words.meant(name, all.map(\.name))) Stacks: \(all.map(\.name).joined(separator: ", ")).")
         }
-        let (text, ids, fx): (String, [ID], [ID]) = try call.edit { p in
+        let (text, ids, fx, comp, new): (String, [ID], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), all = try f.editable(), clips = all.filter(\.kind.isVisual)
             guard !clips.isEmpty else { throw CommandError("“\(s.name)” changes pictures, and \(Finder.some(all)) \(all.count == 1 ? "is" : "are") sound.") }
             var fx: [ID] = []
@@ -396,8 +458,9 @@ enum Effects {
                 fx += new.map(\.id)
                 Edits.change(k.id, f.comp.id, in: &p) { x in x.effects = (replace ? [] : x.effects) + new }
             }
-            return (("Added “\(s.name)” (\(s.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + "))) to \(Finder.some(clips)).", clips.map(\.id), fx), "Apply “\(s.name)”")
+            return (("Added “\(s.name)” (\(s.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + "))) to \(Finder.some(clips)).", clips.map(\.id), fx, f.comp.id, p), "Apply “\(s.name)”")
         }
+        expect(fx, new, comp, call)
         return CommandResult(text, data: Editing.data(ids, ["effects": .list(fx)]))
     }
 
