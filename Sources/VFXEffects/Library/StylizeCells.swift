@@ -181,11 +181,11 @@ extension StylizeEffects {
           float lit = mix(0.5 * (rnd.x - 0.45) + 0.25 * dot(q - own, light), 0.55 * facing + 0.45 * (cut.y - 0.5) + 0.25 * (r - 0.6) * facing, facet) * p.facets;
           rgb = lit > 0.0 ? 1.0 - (1.0 - rgb) * (1.0 - 0.6 * lit) + rgb * lit * 0.45 : rgb * (1.0 + 0.95 * lit);
           // A few sides send the light straight back.
-          rgb += p.facets * fine * facet * (0.25 + 0.75 * rgb) * smoothstep(0.88, 0.97, cut.z) * smoothstep(-0.2, 0.8, facing) * 0.7;
+          rgb += p.facets * facet * (0.25 + 0.75 * rgb) * mix(0.03, smoothstep(0.88, 0.97, cut.z) * smoothstep(-0.2, 0.8, facing), fine) * 0.7;
           // Light in the edges: along the rim, and fainter on the ridges and around the table.
-          float line = 1.1 * max(fx.px, 0.7) * pixel, ridge = abs(r - second) / max(length(slope - slope2), 1e-4), rim = smoothstep(line, 0.0, side);
+          float line = 1.1 * max(fx.px, 0.7) * pixel, thin = min(1.0, fx.px / 0.7), ridge = abs(r - second) / max(length(slope - slope2), 1e-4), rim = smoothstep(line, 0.0, side);
           float inner = p.facets > 0.0 ? max(facet * smoothstep(line, 0.0, ridge), smoothstep(line, 0.0, abs(toTable)) * step(0.01, table)) : 0.0;
-          rgb = mix(rgb, 1.0 - (1.0 - rgb) * 0.3, p.edges_ * (0.35 + 0.65 * fine) * max(rim, inner * (0.35 + 0.5 * cut.x)));
+          rgb = mix(rgb, 1.0 - (1.0 - rgb) * 0.3, p.edges_ * thin * max(rim, inner * (0.35 + 0.5 * cut.x)));
           return premul(clamp(rgb, 0.0, 1.0), fx.src().a);
         }
         """)

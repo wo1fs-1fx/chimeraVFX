@@ -274,12 +274,16 @@ extension StylizeEffects {
         shader: """
         static float high(FX fx, float2 at) { float4 c = fx.pass(1, at / fx.size); return luma(c.rgb) + 1.0 - c.a; }
         // A line of even width where v is a whole number: slope is how much v changes per pixel.
-        static float line(float v, float slope, float width) { float d = abs(fract(v + 0.5) - 0.5) / max(slope, 1e-5); return clamp(0.5 * width - d + 0.5, 0.0, 1.0) * smoothstep(0.0015, 0.006, slope); }
+        // Lines thinner than a pixel get fainter, and where there are more than a pixel can show they melt into their average.
+        static float line(float v, float slope, float width, float px) {
+          float d = abs(fract(v + 0.5) - 0.5) / max(slope, 1e-5), w = max(width, 0.9);
+          return mix(clamp(0.5 * w - d + 0.5, 0.0, 1.0) * width / w, min(1.0, slope * width), smoothstep(0.35, 0.7, slope)) * smoothstep(0.0015, 0.006, slope * px);
+        }
         float4 effect(FX fx, P p) {
           float h = high(fx, fx.pos), e = max(1.5 * fx.px, 1.0); float2 g = float2(high(fx, fx.pos + float2(e, 0)) - high(fx, fx.pos - float2(e, 0)), high(fx, fx.pos + float2(0, e)) - high(fx, fx.pos - float2(0, e))) / (2.0 * e);
-          float n = float(p.count), v = h * n - fract(fx.time * p.speed / 5.0) * 5.0, slope = length(g) * n, w = max(p.weight, 0.9);
+          float n = float(p.count), v = h * n - fract(fx.time * p.speed / 5.0) * 5.0, slope = length(g) * n;
           // Where they would touch each other, lines get thinner.
-          float room = smoothstep(0.55, 0.2, slope * w), ink = max(line(v, slope, w * mix(0.6, 1.0, room)) * mix(0.55, 1.0, room), line(v / 5.0, slope / 5.0, w * 2.1)) * min(1.0, p.weight / 0.9);
+          float room = smoothstep(0.55, 0.2, slope * p.weight), ink = max(line(v, slope, p.weight * mix(0.6, 1.0, room), fx.px) * mix(0.55, 1.0, room), line(v / 5.0, slope / 5.0, p.weight * 2.1, fx.px));
           float4 c = fx.src(); float3 rgb = plain(c);
           if (p.ground == 0) {
             // From green valleys over yellow slopes and brown rock to snow, in the steps of the lines.
