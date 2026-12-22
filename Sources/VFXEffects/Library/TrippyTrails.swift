@@ -122,8 +122,11 @@ extension TrippyEffects {
           for (int i = 0; i < 6 && (p.source == 0 || fx.margin); i++) {
             float back = (float(i) + 0.5) / 6.0, f = hides(fx, p, fx.uv - v * back, false) - back / life; if (f > fresh) { fresh = f; since = back; }
           }
-          // Light that something moving leaves behind.
-          if (p.source == 1) { float3 gone = fx.before(fx.uv).rgb - now.rgb; fresh = smoothstep(p.threshold * 0.5, p.threshold * 0.5 + 0.12, max3(gone.r, gone.g, gone.b)); since = 0.0; }
+          // Light that something moving leaves behind: from a few pixels together, or every grain would do, and a small picture has none.
+          if (p.source == 1) {
+            float3 gone = 0.0; for (int i = 0; i < 4; i++) { float2 at = fx.uv + (float2(float(i % 2), float(i / 2)) - 0.5) * 4.0 * fx.unit(); gone += (fx.before(at).rgb - fx.src(at).rgb) * 0.25; }
+            fresh = smoothstep(p.threshold * 0.5, p.threshold * 0.5 + 0.12, max3(gone.r, gone.g, gone.b)); since = 0.0;
+          }
           // The stronger trail wins; where two are about as strong, they melt into each other.
           color = mix(color, turn(float2(1.0, 0.0), TAU * (p.cycle * fx.time + age * since)), smoothstep(-0.15, 0.15, fresh - x) * smoothstep(0.0, 0.15, fresh)); x = max(x, fresh);
           float3 r = WHITE + (1.0 - WHITE) * wheelColor(color);
