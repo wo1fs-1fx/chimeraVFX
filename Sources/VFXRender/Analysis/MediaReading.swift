@@ -59,7 +59,7 @@ enum MediaReading {
         guard !t.isEmpty else { throw CommandError("“\(item.name)” has no sound.") }
         let r = try AVAssetReader(asset: a)
         let o = AVAssetReaderAudioMixOutput(audioTracks: t, audioSettings: [
-            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false,
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false,
         ])
         o.alwaysCopiesSampleData = false
         guard r.canAdd(o) else { throw CommandError("The sound of “\(item.name)” can't be read.") }
