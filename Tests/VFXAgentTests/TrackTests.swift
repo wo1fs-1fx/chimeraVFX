@@ -108,6 +108,11 @@ import simd
         #expect(b.c.clips.allSatisfy { $0.kind != .null } && p.isAnimated && r.message.contains("bulge.center of c2 goes along"), "\(r.message)")
         #expect((p.keyed(at: 1, path: false).point - Vec2(39.06, 50)).length < 0.3 && (p.keyed(at: 0, path: false).point - Vec2(25, 50)).length < 0.3, "\(p)")
 
+        // From a moment on it goes on, and what was there before stays.
+        b.ok(["op": "track", "clip": "c2", "box": box(1), "at": 1, "from": 1, "to": 1.5, "effect": "bulge.center"])
+        let q = try #require(try b.clip("c2").effects.first?.params["center"])
+        #expect(q.keys.first?.t == p.keys.first?.t && (q.keyed(at: 0.5, path: false).point - p.keyed(at: 0.5, path: false).point).length < 0.3, "\(q)")
+
         b.ok(["op": "add_mask", "clip": "c2", "shape": "ellipse", "center": "39%, 50%", "size": "20%, 20%"])
         b.ok(["op": "track", "clip": "c2", "box": box(1), "at": 1, "effect": "mask", "to": 1.5])
         #expect(try b.clip("c2").masks.first?.props["center"]?.isAnimated ?? false)

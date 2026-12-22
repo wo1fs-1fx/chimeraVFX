@@ -85,7 +85,7 @@ enum Track {
                 for id in hanging { if let i = c.index(id) { c.clips[i].hang(on: n.id, e, at: mark.at) { Geometry.world(n, e, time: $0) } } }
                 if let side { put(hanging, side, of: mark, on: n, &c, p) }
             }
-            for s in spots { if let i = c.index(k.id) { keys = max(keys, write(found, s, on: &c.clips[i], c, p)) } }
+            for s in spots { if let i = c.index(k.id) { keys = max(keys, write(found, s, on: &c.clips[i], c, p, goesOn: call.has("from"))) } }
             _ = p.edit(c.id) { $0 = c }
             return ((null, keys), "Follow \(what == "spot" ? "something in “\(k.name)”" : "the \(what) in “\(k.name)”")")
         }
@@ -103,7 +103,8 @@ enum Track {
         let why = ["left": "it leaves the picture", "cut": "another shot begins", "hidden": "it is covered or looks quite different"][found.why.rawValue] ?? ""
         if let t = found.lostAfter, !found.wasStopped {
             s += " It was lost after \(Show.time(t)): \(why)."
-            if let null, found.why != .cut { s += " Where it can be seen again, go on with \(Show.call("track", ["clip": .string(k.id), "null": .string(null.id), "at": .number(min(k.end - c.frame, t + 1).tidyTime), "box": "…"]))." }
+            let on: [String: JSON]? = null.map { ["null": .string($0.id)] } ?? spots.first.map { ["effect": .string($0), "from": .number(min(k.end - c.frame, t + 1).tidyTime)] }
+            if let on, found.why != .cut { s += " Where it can be seen again, go on with \(Show.call("track", .object(on.merging(["clip": .string(k.id), "at": .number(min(k.end - c.frame, t + 1).tidyTime), "box": "…"]) { $1 })))." }
         }
         if let t = found.lostBefore, !found.wasStopped { s += " Before \(Show.time(t)) it isn't there\(found.lostAfter == nil ? ": \(why)" : "")." }
         for r in found.covered.prefix(3) { call.warn("From \(Show.time(r.lowerBound)) to \(Show.time(r.upperBound)) something is in front of it. There it goes on as it must have gone.") }
@@ -235,13 +236,14 @@ enum Track {
         return [s]
     }
 
-    /// The movement as it is in the clip's own picture.
-    private static func write(_ found: Tracking.Found, _ s: Slot, on k: inout Clip, _ c: Comp, _ p: Project) -> Int {
+    /// The movement as it is in the clip's own picture. With a start of its own it goes on from there, and what comes before stays.
+    private static func write(_ found: Tracking.Found, _ s: Slot, on k: inout Clip, _ c: Comp, _ p: Project, goesOn: Bool) -> Int {
         let e = Evaluator(project: p, comp: c), clip = k
         let v = found.places.compactMap { q in Stage.placement(clip, e, time: q.t).flatMap { m in m.unproject(q.position).map { [($0.x / m.size.x + 0.5) * 100, ($0.y / m.size.y + 0.5) * 100] } } }
         guard v.count == found.places.count, let from = found.places.first?.t else { return 0 }
         var prop = s.prop(k)
-        prop.keys = Keyframe.through(v, step: c.frame, near: 0.4 / max(c.size.x, c.size.y) * 100) { .point(Vec2(v[$0][0].tidy, v[$0][1].tidy)) }.map { var q = $0; q.t += from - clip.start; return q }
+        let old = goesOn ? prop.keys.filter { $0.t < from - clip.start - c.frame / 2 } : []
+        prop.keys = old + Keyframe.through(v, step: c.frame, near: 0.4 / max(c.size.x, c.size.y) * 100) { .point(Vec2(v[$0][0].tidy, v[$0][1].tidy)) }.map { var q = $0; q.t += from - clip.start; return q }
         prop.expression = nil
         if prop.keys.count == 1 { prop.value = prop.keys[0].v; prop.keys = [] }
         s.set(prop, in: &k)

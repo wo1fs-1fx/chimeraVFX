@@ -59,6 +59,7 @@ final class SpotHandles: StageHandles {
                 let m = NSMenu()
                 m.addItem(ActionItem("Center") { self?.model.set(t.ref, .point(t.spec.unit == .percent ? Vec2(50, 50) : .zero)) })
                 m.addItem(ActionItem("Reset") { self?.model.reset([t.ref], "Reset \(t.spec.name)") })
+                if self?.model.canFollow(t.ref, t.spec) == true { m.addItem(ActionItem("Follow Something in the Video…") { self?.model.openFollowing(t.ref, t.spec) }) }
                 return m
             })
         }

@@ -244,6 +244,7 @@ extension Desk {
                 // As in After Effects: x and y each with an ease of their own, instead of one along the path.
                 if s.isPosition, let k = clip, others.isEmpty { let split = k.prop(ref).split; out.append(.act(split ? "Join X and Y" : "Separate X and Y") { self.model.separate(ref, !split) }) }
             }
+            if others.isEmpty, model.canFollow(ref, s) { out += [.line, .act("Follow Something in the Video…") { self.model.openFollowing(ref, s) }] }
             if r.code == nil { out += [.line, .more("Expression", [.act("Write One") { self.toggleExpression(ref) }] + recipes(ref, s))] } else {
                 out += [.line, .act(expressions.contains(ref) ? "Hide Expression" : "Edit Expression") { self.toggleExpression(ref) }]
                 out += [.act("Turn into Keyframes", enabled: r.problem == nil) { self.expressions.remove(ref); self.model.bake(ref) }, .act("Remove Expression") { self.expressions.remove(ref); self.model.setExpression(ref, nil) }]

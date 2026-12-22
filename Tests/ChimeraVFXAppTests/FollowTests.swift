@@ -137,7 +137,7 @@ struct FollowTests {
         // Put right on the next shot, it goes on with the same null, and what it did before stays.
         m.player.seek(1.5)
         let before = place(id, m, 1)
-        m.follow(Following(clip: "film", null: id, box: StageBox(Vec2(-300, -150), Vec2(-100, 50))))
+        m.follow(Following(clip: "film", null: id, goesOn: true, box: StageBox(Vec2(-300, -150), Vec2(-100, 50))))
         #expect(await ModelBench.until { m.helper.doing == nil })
         #expect(m.comp.clips.filter { $0.kind == .null }.count == 1 && m.done.count == 2 && m.toast?.text == "“Spot in FILM” goes on with it.", "\(m.toast?.text ?? "")")
         #expect((place(id, m, 1.5) - Vec2(-200, -50)).length < 0.5 && (place(id, m, 1) - before).length < 0.05)
@@ -148,6 +148,43 @@ struct FollowTests {
         m.follow(Following(clip: "film", box: StageBox(Vec2(-1200, -900), Vec2(-1100, -800))))
         #expect(await ModelBench.until { m.helper.doing == nil })
         #expect(m.toast?.bad == true && m.done.count == 1 && m.viewer.tool == .follow)
+    }
+
+    /// The center of an effect or a mask goes along by itself, without a null.
+    @Test func theCenterOfAnEffectGoesAlong() async throws {
+        let m = try model()
+        m.editComp("Censor") { c in
+            guard let i = c.index("film") else { return }
+            c.clips[i].effects = [Effect(id: "e1", type: "censor")]
+            c.clips[i].masks = [Mask(id: "k1", name: "Hole", shape: .ellipse)]
+        }
+        let def = try #require(EffectRegistry.shared["censor"]), at = try #require(def.params.first { $0.id == "at" }), size = try #require(ClipProps.mask.first { $0.id == "size" }), middle = try #require(ClipProps.mask.first { $0.id == "center" })
+        let spot = PropRef("film", "at", .effect("e1"))
+        #expect(m.canFollow(spot, at) && m.canFollow(PropRef("film", "center", .mask("k1")), middle))
+        #expect(!m.canFollow(PropRef("film", "size", .mask("k1")), size) && !m.canFollow(PropRef("words", "at", .effect("e1")), at))
+        m.player.seek(1)
+        m.openFollowing(spot, at)
+        // The box begins where the center is.
+        #expect(m.viewer.tool == .follow && (m.viewer.following?.box.middle.length ?? 99) < 0.5 && m.viewer.following?.spot?.name == "Censor")
+        m.viewer.following?.box = StageBox(Vec2(-204, -54), Vec2(-76, 54))
+        m.follow(try #require(m.viewer.following))
+        #expect(await ModelBench.until { m.helper.doing == nil })
+        func center(_ t: Double) -> Vec2 { m.value(spot, at: t).point }
+        #expect(m.comp.clips.count == 2 && m.done.count == 2 && m.done.last?.name == "Follow Something in the Video")
+        // At (250, 180) of 640 × 360 after a second, and three pixels further with every picture.
+        for t in [0.2, 1, 1.25] { #expect((center(t) - Vec2((160 + 90 * t) / 6.4, 50)).length < 0.15, "\(t): \(center(t))") }
+        #expect(m.toast?.text.hasPrefix("“Censor” goes along with it now. At 0:01:09 it was lost") == true, "\(m.toast?.text ?? "")")
+
+        // Going on in the next shot leaves what was there before.
+        let before = center(1)
+        try #require(m.toast?.buttons.first { $0.title == "Go On from There" }).run()
+        m.player.seek(1.5)
+        m.viewer.following?.box = StageBox(Vec2(-300, -150), Vec2(-100, 50))
+        m.follow(try #require(m.viewer.following))
+        #expect(await ModelBench.until { m.helper.doing == nil })
+        #expect((center(1) - before).length < 1e-9 && (center(1.6) - Vec2(50 - 200 / 12.8, 50 - 50 / 7.2)).length < 0.2 && m.toast?.text == "“Censor” goes on with it.", "\(center(1.6)), \(m.toast?.text ?? "")")
+        m.undo(); m.undo()
+        #expect(center(0.2) == Vec2(50, 50) && m.done.count == 1)
     }
 
     /// Without a video there is nothing to follow.

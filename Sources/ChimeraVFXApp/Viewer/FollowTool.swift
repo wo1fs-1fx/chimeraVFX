@@ -9,8 +9,11 @@ struct Following: Equatable {
     let clip: ID
     /// The clips that go along with it from now on.
     var hung: [ID] = []
-    /// The null that goes on from here, after it was lost.
-    var null: ID?
+    /// Or a place in the video's own picture does: the center of an effect or a mask.
+    var spot: Spot?
+    struct Spot: Equatable { let ref: PropRef, name: String }
+    /// It was lost, and this goes on from here: the null, or the keyframes of the spot.
+    var null: ID?, goesOn = false
     var box: StageBox
     /// They also get larger and turn with it.
     var grows = false, turns = false
@@ -89,9 +92,11 @@ struct FollowChoice: View {
     var body: some View {
         if let f = model.viewer.following {
             HStack(spacing: 4) {
-                if words { Text("Also").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui) }
-                Chip("Size", on: f.grows) { model.viewer.following?.grows.toggle() }.help("What sticks to it also gets larger and smaller with it")
-                Chip("Turn", on: f.turns) { model.viewer.following?.turns.toggle() }.help("What sticks to it also turns with it")
+                if f.spot == nil {
+                    if words { Text("Also").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui) }
+                    Chip("Size", on: f.grows) { model.viewer.following?.grows.toggle() }.help("What sticks to it also gets larger and smaller with it")
+                    Chip("Turn", on: f.turns) { model.viewer.following?.turns.toggle() }.help("What sticks to it also turns with it")
+                }
                 TextButton("Follow", style: .accent, height: 22) { model.follow(f) }
             }
             .fixedSize().padding(.trailing, 8)
@@ -118,9 +123,37 @@ extension AppModel {
         let from = max(k.start, hung.map(\.start).min() ?? k.start), to = min(k.end, hung.map(\.end).max() ?? k.end), t = StageScene.shown(self)
         guard to - from > comp.frame / 2 else { say("“\(hung[0].title)” and “\(k.title)” are never there at the same time."); return }
         if t < from - 1e-6 || t > to - comp.frame / 2 { player.seek(t < from ? from : to - comp.frame) }
-        let edge = comp.size * 0.5, m = Rig(k, evaluator, time: StageScene.shown(self))?.corners.flatMap { StageBox($0) }?.middle ?? .zero, half = comp.size.y * 0.09
-        let at = Vec2(m.x.clamped(half - edge.x, edge.x - half), m.y.clamped(half - edge.y, edge.y - half))
-        viewer.follow(Following(clip: k.id, hung: hung.map(\.id), box: StageBox(at - Vec2(half, half), at + Vec2(half, half))))
+        let m = Rig(k, evaluator, time: StageScene.shown(self))?.corners.flatMap { StageBox($0) }?.middle ?? .zero, half = comp.size.y * 0.09
+        viewer.follow(Following(clip: k.id, hung: hung.map(\.id), box: box(m, Vec2(half, half))))
+    }
+    /// Around a point, and all of it in the frame.
+    private func box(_ m: Vec2, _ half: Vec2) -> StageBox {
+        let edge = comp.size * 0.5
+        return StageBox(-half, half).moved(Vec2(m.x.clamped(half.x - edge.x, edge.x - half.x), m.y.clamped(half.y - edge.y, edge.y - half.y)))
+    }
+
+    /// Whether a setting is a place in the picture of a video, which can go along with something in it.
+    func canFollow(_ r: PropRef, _ s: ParamSpec) -> Bool {
+        guard s.kind == .point, s.unit == .percent, !s.isLinked, !PointRow.sizes.contains(s.id), comp.clip(r.clip)?.kind == .video else { return false }
+        switch r.owner {
+        case .effect, .mask: return true
+        case .clip, .transitionIn, .transitionOut: return false
+        }
+    }
+    /// The same box for the center of an effect or a mask. It begins where that is now.
+    func openFollowing(_ r: PropRef, _ s: ParamSpec) {
+        guard canFollow(r, s), let k = comp.clip(r.clip), !unlocked([k]).isEmpty else { return }
+        if !k.contains(StageScene.shown(self)) { player.seek(k.start) }
+        let t = StageScene.shown(self), v = value(r, at: t - k.start).point, half = comp.size.y * 0.09
+        let m = Rig(k, evaluator, time: t).flatMap { $0.picture.seen($0.point(percent: v)) } ?? .zero, owner = title(of: r.owner, in: k)
+        viewer.follow(Following(clip: k.id, spot: .init(ref: r, name: owner), box: box(m, Vec2(half, half))))
+    }
+    private func title(of o: PropRef.Owner, in k: Clip) -> String {
+        switch o {
+        case .effect(let id): return k.effect(id).flatMap { EffectRegistry.shared[$0.type]?.name } ?? "The effect"
+        case .mask(let id): return k.mask(id)?.name ?? "The mask"
+        case .clip, .transitionIn, .transitionOut: return k.title
+        }
     }
 
     /// Goes after what is in the box.
@@ -132,40 +165,47 @@ extension AppModel {
         var c: [String: JSON] = ["op": "track", "clip": .string(k.id), "at": .number(at), "box": .array(sides), "scale": .bool(f.grows), "rotation": .bool(f.turns)]
         if !f.hung.isEmpty { c["attach"] = .list(f.hung) }
         if let n = f.null { c["null"] = .string(n) }
+        if let r = f.spot?.ref {
+            switch r.owner {
+            case .effect(let id), .mask(let id): c["effect"] = .string("\(id).\(r.id)")
+            case .clip, .transitionIn, .transitionOut: break
+            }
+            if f.goesOn { c["from"] = .number(at) }
+        }
         viewer.tool = .select
         helper.run("Follow Something in the Video", "Following it through “\(k.title)”", .object(c), stops: true) { [weak self] in self?.followed($0, f) }
     }
 
     private func followed(_ r: CommandResult, _ f: Following) {
-        guard r.ok, let id = r.data["null"]?.text, let null = comp.clip(id) else {
+        let id = r.data["null"]?.text, null = id.flatMap { comp.clip($0) }
+        guard r.ok, null != nil || f.spot != nil else {
             say(r.message, bad: true)
             // The box again, to be put right.
             if comp.clip(f.clip) != nil, viewer.tool == .select { viewer.follow(f) }
             return
         }
-        let goesOn = f.null != nil
-        if f.hung.isEmpty, !goesOn { select([id]) }
-        let what = f.hung.first.flatMap { comp.clip($0) }.map { "“\($0.title)” sticks to it now." } ?? "“\(null.title)” " + (goesOn ? "goes on with it." : "goes along with it. What should stick to it: choose that under Follows.")
+        if f.hung.isEmpty, !f.goesOn, let id { select([id]) }
+        let what: String
+        if let k = f.hung.first.flatMap({ comp.clip($0) }) { what = "“\(k.title)” sticks to it now." } else {
+            what = "“\(f.spot?.name ?? null?.title ?? "")” " + (f.goesOn ? "goes on with it." : f.spot != nil ? "goes along with it now." : "goes along with it. What should stick to it: choose that under Follows.")
+        }
         func time(_ name: String) -> String? { r.data[name]?.double.map { Times.show($0, comp.rate) } }
         let ends = ["left": "it leaves the picture", "cut": "another shot begins", "hidden": "it is covered or looks different"][r.data["why"]?.text ?? ""]
         guard let ends, let last = r.data["lost_after"]?.double else {
             say(what + (r.data["why"]?.text == "stopped" ? " It was followed up to where you stopped." : time("lost_before").map { " Before \($0) it isn’t there." } ?? ""))
             return
         }
-        let still: @MainActor () -> Bool = { [weak self] in self?.comp.clip(id) != nil && self?.comp.clip(f.clip) != nil }
+        let still: @MainActor () -> Bool = { [weak self] in self?.comp.clip(f.clip) != nil && id.map { self?.comp.clip($0) != nil } ?? true }
         say("\(what) At \(Times.show(last, comp.rate)) it was lost: \(ends).", [.init(title: "Go On from There", fits: still) { [weak self] in self?.goOn(f, id, after: last, r.data["last_place"]) }])
     }
 
     /// The box again, right after it was lost and where it was then, to be put right.
-    private func goOn(_ f: Following, _ null: ID, after t: Double, _ place: JSON?) {
+    private func goOn(_ f: Following, _ null: ID?, after t: Double, _ place: JSON?) {
         guard let k = comp.clip(f.clip) else { return }
         player.seek(min(k.end - comp.frame, t + comp.frame))
         var n = f
-        n.hung = []; n.null = null
-        if let x = place?["x"]?.double, let y = place?["y"]?.double {
-            let half = f.box.size * 0.5, edge = comp.size * 0.5
-            n.box = StageBox(-half, half).moved(Vec2(((x / 100 - 0.5) * comp.size.x).clamped(half.x - edge.x, edge.x - half.x), ((y / 100 - 0.5) * comp.size.y).clamped(half.y - edge.y, edge.y - half.y)))
-        }
+        n.hung = []; n.null = null; n.goesOn = true
+        if let x = place?["x"]?.double, let y = place?["y"]?.double { n.box = box(Vec2((x / 100 - 0.5) * comp.size.x, (y / 100 - 0.5) * comp.size.y), f.box.size * 0.5) }
         viewer.follow(n)
     }
 }
