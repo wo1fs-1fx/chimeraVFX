@@ -266,6 +266,11 @@ extension AppModel {
         return here.first { $0.lane == 0 }.map { [$0] } ?? here.max { $0.lane < $1.lane }.map { [$0] } ?? []
     }
 
+    /// What is done to a clip should be seen: when the playhead is on none of these, it goes to the first.
+    func visit(_ list: [Clip]) {
+        if let k = list.first, !player.playing, !list.contains(where: { $0.contains(player.time) }) { player.seek(k.showing) }
+    }
+
     /// Locked by itself or by its lane: it can be selected and looked at, not moved, cut or deleted.
     func isLocked(_ k: Clip) -> Bool { k.locked || comp.lane(k.lane).locked }
 
@@ -508,6 +513,7 @@ extension AppModel {
         if selection.isEmpty, let k = list.first { select(k.id) }
         // (They can be on others than the one in the inspector.)
         effect = clip?.effects.first { made.contains($0.id) }?.id
+        if def.kind != .audio { visit(list) }
         return made
     }
 

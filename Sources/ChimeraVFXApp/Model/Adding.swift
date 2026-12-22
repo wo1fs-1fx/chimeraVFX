@@ -102,6 +102,7 @@ extension AppModel {
             }
         }
         if selection.isEmpty, let k = list.first { select(k.id) }
+        visit(list)
     }
 
     /// Puts a ChimeraFX look on clips, or replaces the one they have.
@@ -120,6 +121,7 @@ extension AppModel {
             }
         }
         if selection.isEmpty, let k = list.first { select(k.id) }
+        visit(list)
     }
 
     func apply(motion m: MotionPreset, duration: Double? = nil, amount: Double = 1) {
@@ -136,6 +138,7 @@ extension AppModel {
         }
         for k in list { timeline.opened.insert(k.id) }
         if selection.isEmpty, let k = list.first { select(k.id) }
+        visit(list)
     }
 
     func addTitle(_ t: TitlePreset, texts: [String]? = nil, at place: Place = .playhead) {
@@ -512,7 +515,7 @@ extension AppModel {
     func pasteAttributes(effects: Bool = true, motion: Bool = false) {
         guard let from = clippings?.clips.first else { return }
         let ids = Set(unlocked(clips).map(\.id))
-        edit(motion ? "Paste Attributes" : "Paste Effects") { p in
+        edit(motion ? "Paste Effects and Motion" : "Paste Effects") { p in
             for id in ids {
                 // An effect that works inside a mask brings that one along.
                 var names: [ID: ID] = [:]
@@ -579,6 +582,9 @@ extension Project {
 }
 
 extension Clip {
+    /// A moment that shows what it is, past a fade or a transition at its start.
+    var showing: Double { start + min(duration / 2, 1) }
+
     /// Everything measured in composition pixels, `k` times as large.
     mutating func rescale(_ k: Double) {
         let lengths = Set(specs.filter { $0.unit == .px }.map(\.id))

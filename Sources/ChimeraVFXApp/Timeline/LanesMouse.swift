@@ -55,7 +55,11 @@ extension LanesView {
             if !on { pick(id, p.flags) } else if model.lead != id, !p.shift { model.select(model.selection, lead: id) }
             guard let b = scene.blocks[id] else { return nil }
             if isLocked(b.clip) { return LockedHold(pane, p, b.clip) }
-            return MoveHold(pane, p, model.selection, lead: id) { [weak self] in if on { self?.pick(id, p.flags) } }
+            return MoveHold(pane, p, model.selection, lead: id) { [weak self] in
+                if on { self?.pick(id, p.flags) }
+                // What is selected should be seen: the playhead comes along, unless it is on the clip already.
+                if let self, !p.shift, !self.model.player.playing, let k = self.model.comp.clip(id), !k.contains(self.model.player.time) { self.model.player.seek(p.time) }
+            }
         case .edge(let id, let start):
             guard let k = scene.blocks[id]?.clip else { return nil }
             if !model.selection.contains(id) { pick(id, p.flags.subtracting([.option, .shift])) }
@@ -86,7 +90,7 @@ extension LanesView {
             if k.kind == .comp, let c = k.comp { model.enter(c); return true }
             if k.kind == .text {
                 // It has to be on the picture to be typed on.
-                if !k.contains(model.player.time) { model.player.seek(k.start + min(k.duration / 2, 1)) }
+                model.visit([k])
                 pick(id, [.option])
                 model.viewer.typing = id
                 return true

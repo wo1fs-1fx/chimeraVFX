@@ -71,7 +71,7 @@ extension Desk {
         model.viewer.handles = true
         fold(Part.masks.rawValue, true)
         // Drawn over what is on screen: the clip has to be there.
-        if !k.contains(model.player.time) { model.player.seek(k.start + min(k.duration / 2, 1)) }
+        model.visit([k])
     }
     func arms(_ t: ViewerState.Tool) -> Bool { model.viewer.tool == t && clip != nil }
 }
