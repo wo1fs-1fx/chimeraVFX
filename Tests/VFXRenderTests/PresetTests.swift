@@ -453,6 +453,19 @@ private let library: Void = EffectLibrary.install()
         }
     }
 
+    /// A flowing hand is for words that begin with a capital. In nothing but capitals nobody can read it: they get other letters, also when they are typed later.
+    @Test func capitalsCanBeRead() throws {
+        for t in TitlePresets.all {
+            let comp = Self.comp(Self.formats[0]), loud = t.build(t.fields.map { $0.example.uppercased() }, .init(comp: comp, start: 0, duration: t.duration))
+            #expect(!loud.contains { $0.prop("font").value.text == "Snell Roundhand" }, "\(t.id)")
+        }
+        var p = try TitleUseTests.add(#require(TitlePresets.all.first { $0.id == "neonSign" }), ["Open Late"])
+        let fonts = { (p: Project) in Set(TitleUseTests.title(p).map { $0.prop("font").value.text }) }
+        #expect(fonts(p) == ["Snell Roundhand"])
+        try TitleUseTests.type("THE END", TitleUseTests.clip("Core", p), &p)
+        #expect(fonts(p) == ["Arial Rounded MT Bold"])
+    }
+
     @Test func takesAnotherColor() {
         let c = Self.comp(Self.formats[0]), mine = RGBA(hex: 0xB48EF7), other = RGBA(hex: 0x12D672)
         func colors(_ clips: [Clip]) -> [RGBA] { clips.flatMap { c in c.specs.map { c.prop($0.id) }.flatMap { [$0.value] + $0.keys.map(\.v) } }.compactMap { if case .color(let x) = $0 { return x }; return nil } }
