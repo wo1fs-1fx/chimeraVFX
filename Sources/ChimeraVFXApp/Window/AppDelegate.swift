@@ -46,11 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.agents.start(model)
         window.show()
         NSApp.activate(ignoringOtherApps: true)
-        let last = Saved.text("lastProject", ""), store = model.store
-        if !last.isEmpty, store.exists(last) {
-            do { model.open(try store.load(last)) } catch { if let p = store.problems().first(where: { $0.id == last }) { model.start.explain(p) } }
-        }
-        DispatchQueue.global(qos: .background).async { store.emptyTrash() }
+        model.reopen()
+        DispatchQueue.global(qos: .background).async { [store = model.store] in store.emptyTrash() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }

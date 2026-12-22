@@ -230,6 +230,19 @@ final class StartState {
         start(from: Finder.choose("Choose videos, pictures or sound, or a folder with them. The project gets the size and frame rate of the first video.", "Start", AppModel.importable + [.json], several: true))
     }
 
+    /// The same with files that another program has yet to hand over.
+    func start(with p: Promised) {
+        guard looking == 0 else { return }
+        let n = p.kinds.count
+        looking = n
+        p.receive { [weak self] files, why in
+            guard let self else { return }
+            self.looking = 0
+            self.start(from: files)
+            if let why { self.model?.say(Intake.missing(n - files.count, of: n, why), bad: true) }
+        }
+    }
+
     /// Makes a project that fits the first video (size, frame rate, name) with the files on its timeline. Files that were `converted` for it
     /// lie in a folder that isn't needed any more when the project has its own copies.
     func start(from urls: [URL], converted: Bool = false) {

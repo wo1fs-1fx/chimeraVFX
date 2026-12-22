@@ -77,8 +77,12 @@ extension Project {
     public func missing(_ fx: Effect, in c: Comp) -> Set<EffectNeed> {
         guard fx.enabled, let d = EffectRegistry.shared[fx.type] else { return [] }
         let v = d.values(fx.params.mapValues { p in p.keys.map(\.v).max { abs($0.number) < abs($1.number) } ?? p.value }), needs = d.needs(v)
+        return missing(needs, in: c)
+    }
+
+    /// The beats or the sound that something waits for. Either will do.
+    public func missing(_ needs: Set<EffectNeed>, in c: Comp) -> Set<EffectNeed> {
         let wanted = needs.intersection([.beats, .sound])
-        let there = wanted.filter { $0 == .beats ? c.markers.contains { $0.kind == .beat } : isHeard(c) }
-        return there.isEmpty ? wanted : []
+        return wanted.contains { $0 == .beats ? c.markers.contains { $0.kind == .beat } : isHeard(c) } ? [] : wanted
     }
 }

@@ -92,7 +92,7 @@ struct PropInFile: Decodable {
             let f = try Fields<Prop.CodingKeys>(d), v = f.opt(Value.self, .value), keys = f.list(Keyframe.self, .keys)
             hasValue = v != nil
             var p = Prop(v ?? keys.min { $0.t < $1.t }?.v ?? .number(0), keys: keys, expression: f.opt(String.self, .expression), split: f.opt(Bool.self, .split) ?? false)
-            p.ahead = f.opt(Double.self, .ahead) ?? 0
+            p.ahead = f.opt(Double.self, .ahead)?.asTime ?? 0
             p.seed = f.opt(String.self, .seed)
             prop = p
         } else {
@@ -124,7 +124,8 @@ extension Comp {
     /// What can only be put right once everything is read: every id is there once, references lead somewhere, and no composition plays
     /// itself. Returns the counter for new ids.
     static func putRight(_ comps: inout [Comp], media: inout [MediaItem], main: Int, counter: Int, notes: ReadingNotes?) -> Int {
-        var used = Set(media.map(\.id) + comps.flatMap { [$0.id] + $0.ids }), n = max(0, counter), taken: Set<ID> = []
+        // (A counter near the largest number there is would run over.)
+        var used = Set(media.map(\.id) + comps.flatMap { [$0.id] + $0.ids }), n = (0...1_000_000_000).contains(counter) ? counter : 0, taken: Set<ID> = []
         /// The id itself, or a new one when it is missing or another thing has it.
         func own(_ id: ID, _ prefix: String, _ what: String) -> ID {
             if !id.isEmpty, taken.insert(id).inserted { return id }
@@ -182,35 +183,65 @@ extension Comp {
         for i in markers.indices { markers[i].id = own(markers[i].id, markers[i].kind == .beat ? "b" : "m", "marker") }
     }
 
+    /// How many clips may follow one after the other, and how many compositions play one inside the other. Nobody makes more, and a file that
+    /// says so would keep every picture busy for ever.
+    private static let longest = 200, deepest = 50
+
     private mutating func openCircle(_ next: (Clip) -> ID?, _ they: String, _ it: String, _ notes: ReadingNotes?, cut: (inout Clip) -> Void) {
-        let ways = Dictionary(clips.compactMap { k in next(k).map { (k.id, $0) } }, uniquingKeysWith: { a, _ in a })
-        var gone: Set<ID> = []
-        for i in clips.indices {
-            let id = clips[i].id
-            guard let first = ways[id] else { continue }
-            var x: ID? = first, seen: Set<ID> = []
-            while let y = x, y != id, !gone.contains(y), seen.insert(y).inserted { x = ways[y] }
-            guard x == id else { continue }
-            gone.insert(id)
-            cut(&clips[i])
-            notes?.add([], first == id ? "“\(id)” \(it) itself; it doesn't any more" : "“\(id)” and “\(first)” \(they) each other; “\(id)” doesn't any more")
+        let place = Dictionary(clips.indices.map { (clips[$0].id, $0) }, uniquingKeysWith: { a, _ in a })
+        var ways = clips.map { next($0).flatMap { place[$0] } }
+        // How many are ahead of each. -1: not looked at yet, -2: we came by on this way.
+        var ahead = clips.map { _ in -1 }
+        for i in clips.indices where ways[i] != nil && ahead[i] == -1 {
+            var way: [Int] = [], x: Int? = i
+            while let y = x, ahead[y] == -1 { ahead[y] = -2; way.append(y); x = ways[y] }
+            if let y = x, ahead[y] == -2, let from = way.firstIndex(of: y), let one = way[from...].min(), let other = ways[one] {
+                let id = clips[one].id
+                cut(&clips[one])
+                notes?.add([], other == one ? "“\(id)” \(it) itself; it doesn't any more" : "“\(id)” and “\(clips[other].id)” \(they) each other; “\(id)” doesn't any more")
+                ways[one] = nil
+                // Now it is the first of the row: what came before it in the circle comes behind.
+                let n = way.firstIndex(of: one)!
+                way = Array(way[..<from] + way[(n + 1)...] + way[from...n])
+            }
+            for y in way.reversed() {
+                let n = ways[y].map { ahead[$0] + 1 } ?? 0
+                if n > Comp.longest {
+                    cut(&clips[y])
+                    ways[y] = nil
+                    notes?.add([], "“\(clips[y].id)” \(it) a row of more than \(Comp.longest) clips; it doesn't any more")
+                }
+                ahead[y] = ways[y] == nil ? 0 : n
+            }
         }
     }
 
     /// Empties clips that play a composition they are in themselves, however deep: that would never end.
     private static func openLoops(_ comps: inout [Comp], main: Int, _ notes: ReadingNotes?) {
-        var done: Set<ID> = []
-        func visit(_ i: Int, _ way: [ID]) {
-            for j in comps[i].clips.indices {
-                guard let id = comps[i].clips[j].comp, let k = comps.firstIndex(where: { $0.id == id }) else { continue }
-                if way.contains(id) {
-                    comps[i].clips[j].comp = nil
-                    notes?.add([], "“\(comps[i].clips[j].id)” plays the composition it is in (“\(id)”), so it is empty now")
-                } else if !done.contains(id) { visit(k, way + [id]) }
-            }
-            done.insert(comps[i].id)
+        let place = Dictionary(comps.indices.map { (comps[$0].id, $0) }, uniquingKeysWith: { a, _ in a })
+        // How many levels are inside each. -1: not looked at yet, -2: we are in it.
+        var levels = comps.map { _ in -1 }
+        func empty(_ i: Int, _ j: Int, _ why: String) {
+            comps[i].clips[j].comp = nil
+            notes?.add([], "“\(comps[i].clips[j].id)” \(why), so it is empty now")
         }
-        // From the main one down, so that the clip that leads back up is the one that goes.
-        for i in [main] + Array(comps.indices) where !done.contains(comps[i].id) { visit(i, [comps[i].id]) }
+        // From the main one down, so that the clip that leads back up is the one that goes. (Not by a function that calls itself: a file with
+        // thousands of levels would end the program.)
+        for i in [main] + Array(comps.indices) where levels[i] == -1 {
+            var way = [(comp: i, clip: 0)]
+            levels[i] = -2
+            while let (at, j) = way.last {
+                if j < comps[at].clips.count {
+                    way[way.count - 1].clip += 1
+                    guard let id = comps[at].clips[j].comp, let k = place[id] else { continue }
+                    if levels[k] == -2 { empty(at, j, "plays the composition it is in (“\(id)”)") } else if levels[k] == -1 { levels[k] = -2; way.append((k, 0)) }
+                    continue
+                }
+                func inside(_ c: Clip) -> Int { c.comp.flatMap { place[$0] }.map { levels[$0] + 1 } ?? 0 }
+                for j in comps[at].clips.indices where inside(comps[at].clips[j]) > deepest { empty(at, j, "plays compositions more than \(deepest) levels deep") }
+                levels[at] = comps[at].clips.map(inside).max() ?? 0
+                way.removeLast()
+            }
+        }
     }
 }

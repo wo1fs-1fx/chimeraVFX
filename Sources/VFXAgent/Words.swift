@@ -453,3 +453,12 @@ enum Words {
     static var all: [(word: String, id: String, kind: EffectDef.Kind)] { tables.flatMap { t in t.value.map { ($0.key, String($0.value.prefix { $0 != " " }), t.key) } } }
     static var allPresets: [(word: String, preset: String)] { (tables[.audio] ?? [:]).filter { $0.value.contains(" ") }.map { ($0.key, String($0.value.drop { $0 != " " }.dropFirst())) } }
 }
+
+public extension EffectDef {
+    /// The preset somebody means who looks for this effect by such words. Sounds also have names that people gave them: "karaoke" is
+    /// Voice Isolation without the voice.
+    func preset(meant query: String) -> EffectPreset? {
+        if kind == .audio, let s = Words.sound(query), s.def.id == id, let p = s.preset { return p }
+        return preset(for: SearchWords(query))
+    }
+}
