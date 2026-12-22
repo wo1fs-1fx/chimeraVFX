@@ -477,14 +477,15 @@ public enum Timeline {
     }
 
     /// Moves what comes after some times on some lanes. A linked clip goes along with the one it played together with (`old` is how it was),
-    /// by the most any of the two has to, but not to before the start of the timeline; and a matte with its picture. What is linked to a clip
-    /// of the magnetic main lane stays with that.
+    /// by the most any of the two has to, but not to before the start of the timeline; and a matte with its picture. The clips of the magnetic
+    /// main lane stay, and so does what is linked to one of them or shows through it.
     private static func push(_ old: Comp, _ rows: [(lane: Int, after: Double, by: Double)], except: Set<ID> = [], in c: inout Comp) {
-        let e = c.frame * 0.51, pictures = Groups(old.clips).pictures, groups = Dictionary(grouping: old.clips.filter { $0.link != nil }) { $0.link ?? "" }
+        let e = c.frame * 0.51, all = Groups(old.clips), pictures = all.pictures, groups = Dictionary(grouping: old.clips.filter { $0.link != nil }) { $0.link ?? "" }
+        let held = c.magnetic ? Set(old.clips.filter { $0.lane == 0 }.compactMap { all[$0] }) : []
         func own(_ k: Clip) -> Double { except.contains(k.id) ? 0 : rows.reduce(0) { $0 + ($1.lane == k.lane && k.start >= $1.after - e ? $1.by : 0) } }
         for i in c.clips.indices where !except.contains(c.clips[i].id) {
             let k = c.clips[i], lead = pictures[k.id] ?? k, group = lead.link.flatMap { groups[$0] } ?? [lead]
-            if c.magnetic, group.contains(where: { $0.lane == 0 }) { continue }
+            if c.magnetic && k.lane == 0 || all[k].map(held.contains) ?? false { continue }
             let x = partner(lead, in: group), d = [own(lead), x.map(own) ?? 0].max { abs($0) < abs($1) } ?? 0
             c.clips[i] = moved(k, to: k.start + max(d, -min(lead.start, x?.start ?? lead.start)), with: lead, c)
         }
