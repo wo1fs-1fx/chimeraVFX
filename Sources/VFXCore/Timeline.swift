@@ -539,16 +539,16 @@ public enum Timeline {
         guard let c = p.comp(comp), let k = c.clip(id), k.kind == .video || k.kind == .comp else { return nil }
         let at = c.snapToFrame(time), e = c.frame * 0.51
         guard at > k.start - e, at < k.end + e else { return nil }
-        // The picture that starts there, at the end the last one, with everything as it is then.
-        let family = linked([id], in: c)
+        // (At the end the last picture is meant.)
         var n = Evaluator(project: p, comp: c).still(k, at: min(at, k.end - c.frame) - k.start)
+        let family = linked([id], in: c)
         // (The clip itself first: when it is the matte of another one, that is cut with it.)
         let rest = at > k.start + e && at < k.end - e ? blade(id, at: at, comp: comp, in: &p) : nil
         if rest != nil { blade(family, at: at, comp: comp, in: &p) }
         n.id = p.newID("c")
         n = renewed(n) { p.newID($0) }
         n.name += " (still)"
-        n.start = at; n.duration = length
+        n.start = at; n.duration = max(c.frame, c.snapToFrame(length))
         n.muted = true; n.link = nil; n.transitionIn = nil; n.transitionOut = nil
         p.edit(comp) { _ = place(n, .insert, in: &$0) }
         return (n.id, rest)
@@ -644,16 +644,25 @@ public enum Timeline {
     }
 
     /// Shows an earlier or later part of the source without moving the clip.
-    public static func slip(_ id: ID, by d: Double, comp: ID, in p: inout Project) {
-        guard let k = p.comp(comp)?.clip(id), k.kind.hasSourceTime else { return }
-        let len = sourceLength(k, in: p) ?? .infinity
+    public static func slip(_ id: ID, by d: Double, comp: ID, in p: inout Project) { slip([id], by: d, comp: comp, in: &p) }
+
+    /// The same for several clips. All of them go as far as each can, so that linked ones stay in step.
+    public static func slip(_ ids: Set<ID>, by d: Double, comp: ID, in p: inout Project) {
+        guard let c = p.comp(comp) else { return }
+        var by = d
+        for k in c.clips where ids.contains(k.id) && k.kind.hasSourceTime {
+            let len = sourceLength(k, in: p) ?? .infinity, curve = k.props["timeRemap"]?.keys.map(\.v.number) ?? []
+            let lo = curve.min() ?? k.sourceIn, hi = curve.max() ?? (k.sourceIn + k.sourceDuration)
+            by = by.clamped(min(0, -lo / k.speed), max(0, (len - hi) / k.speed))
+        }
         p.edit(comp) { c in
-            guard let i = c.index(id) else { return }
-            if let r = k.props["timeRemap"], !r.keys.isEmpty {
+            for i in c.clips.indices where ids.contains(c.clips[i].id) && c.clips[i].kind.hasSourceTime {
+                let d = by * c.clips[i].speed
+                guard var r = c.clips[i].props["timeRemap"], !r.keys.isEmpty else { c.clips[i].sourceIn = max(0, c.clips[i].sourceIn + d); continue }
                 // Its keyframes say what plays when, so they move through the source.
-                let all = r.keys.map(\.v.number), lo = all.min() ?? 0, hi = all.max() ?? 0, by = (d * k.speed).clamped(min(0, -lo), max(0, len - hi))
-                for n in r.keys.indices { c.clips[i].props["timeRemap"]?.keys[n].v = .number(r.keys[n].v.number + by) }
-            } else { c.clips[i].sourceIn = (k.sourceIn + d * k.speed).clamped(0, max(k.sourceIn, len - k.sourceDuration)) }
+                for n in r.keys.indices { r.keys[n].v = .number(r.keys[n].v.number + d) }
+                c.clips[i].props["timeRemap"] = r
+            }
         }
     }
 

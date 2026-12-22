@@ -310,6 +310,13 @@ extension AppModel {
         editComp(name) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i][keyPath: flag] = on } }
     }
 
+    /// Plays the selected clips backwards, or forwards again. When some do and some don't, all do then.
+    func reverse(_ on: Bool? = nil) {
+        let list = unlocked(clips).filter { $0.kind.hasSourceTime }, ids = Set(list.map(\.id)), on = on ?? !list.allSatisfy(\.playsBackwards)
+        guard !list.isEmpty else { return }
+        editComp("Reverse") { c in for i in c.clips.indices where ids.contains(c.clips[i].id) && c.clips[i].playsBackwards != on { c.clips[i].reverse() } }
+    }
+
     func setSpeed(_ s: Double, gesture: String? = nil) {
         let ids = Set(unlocked(clips.filter { $0.kind.hasSourceTime }).map(\.id)), id = compID
         edit("Change Speed", gesture: gesture) { p in Timeline.setSpeed(ids, s, comp: id, in: &p) }
@@ -318,11 +325,11 @@ extension AppModel {
     /// Makes the speed keyframable: the clip keeps playing as it did until its time curve is changed.
     func remapTime(_ id: ID) {
         guard let k = comp.clip(id), k.kind.hasSourceTime, !unlocked([k]).isEmpty else { return }
-        let comp = compID
         if k.hasTimeCurve {
+            // (Without it there may be less of the source than the clip is long.)
+            let comp = compID
             edit("Remove Time Remap") { p in
                 p.edit(comp) { c in if let i = c.index(id) { c.clips[i].props["timeRemap"] = nil } }
-                // Without its curve there may be less of the source than it is long.
                 Timeline.setSpeed(id, k.speed, comp: comp, in: &p)
             }
             return
@@ -337,7 +344,7 @@ extension AppModel {
     /// Holds the frame at the playhead for a while.
     func freeze(_ seconds: Double = 2) {
         guard let k = aimed.first(where: { $0.kind.hasSourceTime && $0.kind != .audio }), k.contains(player.time) else { say("Put the playhead over the video to freeze."); return }
-        guard let k = unlocked([k]).first else { return }
+        guard !unlocked([k]).isEmpty else { return }
         let t = player.time, id = compID
         guard comp.snapToFrame(t) > k.start + 1e-6 else { say("Put the playhead further into the video: the still frame goes in between."); return }
         edit("Freeze Frame") { p in Timeline.freeze(k.id, at: t, for: seconds, comp: id, in: &p) }
@@ -358,7 +365,8 @@ extension AppModel {
                 for s in ClipProps.audio { a.props[s.id] = k.props[s.id] }
                 a.props["timeRemap"] = k.props["timeRemap"]
                 _ = p.edit(id) { c in
-                    a.lane = Timeline.freeLane(from: -1, a.start, a.end, in: c, down: true)
+                    // (On a muted lane nobody would hear it any more.)
+                    a.lane = Timeline.freeLane(from: c.audible(-1), a.start, a.end, in: c, down: true)
                     c.clips.append(a)
                     if let i = c.index(k.id) { c.clips[i].muted = true; c.clips[i].link = link }
                 }
