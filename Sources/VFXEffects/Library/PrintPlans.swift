@@ -4,7 +4,7 @@ extension PrintEffects {
     static let blueprint = EffectDef(
         "blueprint", "Blueprint", .print,
         about: "An architect's plan: the outlines of the picture as fine white lines on blue paper, with a measuring grid, some hatching and worn folds.",
-        tags: ["plan", "technical drawing", "architect", "grid", "outline", "sketch", "engineering", "lines", "invention", "schematics", "architecture", "floor plan", "white lines", "technical", "patent"],
+        tags: ["plan", "technical drawing", "architect", "grid", "outline", "sketch", "engineering", "lines", "invention", "schematics", "architecture", "floor plan", "white lines", "technical", "patent", "construction drawing"],
         params: [
             .percent("lines", "Lines", 60, 0...100, "How many outlines are drawn"),
             .px("width", "Line width", 3, 0.8...20, "How thick the pen is", slider: 1...8).when("lines", over: 0),
@@ -121,7 +121,7 @@ extension PrintEffects {
     static let sunPrint = EffectDef(
         "sunPrint", "Sun Print", .print,
         about: "A cyanotype: the picture in deep blue and white on watercolor paper, with the brushed edges of the hand-painted coating around it.",
-        tags: ["cyanotype", "blue", "photogram", "botanical", "alternative process", "brush", "watercolor paper", "analog", "cyan print", "blue print", "old photo", "plants"],
+        tags: ["cyanotype", "blue", "photogram", "botanical", "alternative process", "brush", "watercolor paper", "analog", "cyan print", "blue print", "plants", "photographic print"],
         params: [
             .percent("depth", "Exposure", 60, 0...100, "Longer in the sun: deeper blue"),
             .percent("contrast", "Contrast", 45, 0...100, "Harder or softer steps from white to blue"),

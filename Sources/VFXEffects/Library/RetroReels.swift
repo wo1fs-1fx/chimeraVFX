@@ -5,7 +5,7 @@ extension RetroEffects {
     static let homeMovie = EffectDef(
         "homeMovie", "Home Movie Film", .retro,
         about: "Small-gauge family film from the sixties and seventies: rounded frame, warm faded color, big grain, light leaks and a jumpy picture.",
-        tags: ["8mm", "cine film", "vintage", "family", "summer", "memories", "light leak", "sprocket", "warm", "nostalgia", "super eight", "sixties", "seventies", "1970s", "70s", "60s", "wedding", "retro", "family film"],
+        tags: ["8mm", "cine film", "vintage", "family", "summer", "memories", "light leak", "sprocket", "warm", "nostalgia", "sixties", "seventies", "1970s", "70s", "60s", "wedding", "retro", "family film", "super 8"],
         params: [
             .percent("age", "Age", 55, 0...100, "How far the colors have faded and how much dirt there is"),
             .choice("frame", "Frame", "rounded", [("rounded", "Rounded"), ("strip", "Film Strip"), ("none", "None")], "The soft dark edge of the camera's window, or the strip of film with its holes"),
