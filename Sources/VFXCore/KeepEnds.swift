@@ -27,21 +27,6 @@ extension Clip {
     }
 }
 
-extension Collection where Element == Clip {
-    /// The first moment at which as many of them as possible have settled, the texts above all: when a title looks like itself.
-    public func settled(frame: Double) -> Double? {
-        let list = filter { $0.enabled && $0.kind.isVisual && $0.duration > 0 }, rests = list.map { $0.settled(frame: frame) }
-        let moments = zip(list, rests).map { k, r -> (t: Double, seen: Int) in
-            let t = k.start + r.lowerBound
-            return (t, zip(list, rests).reduce(0) { n, o in o.1.contains(t - o.0.start) ? n + (o.0.kind == .text ? 10 : 1) : n })
-        }
-        guard let all = moments.map(\.seen).max(), let from = list.map(\.start).min(), let to = list.map(\.end).max() else { return nil }
-        // (What goes on nearly to the end, like words that light up one by one, isn't waited for.)
-        let soon = moments.filter { $0.t < (from + to) / 2 }, most = soon.map(\.seen).max() ?? 0
-        return moments.filter { $0.seen == all && most * 2 < all || $0.seen == most && $0.t < (from + to) / 2 }.map(\.t).min()
-    }
-}
-
 extension Prop {
     /// Other times for all keyframes; the curves between them keep their shape.
     public mutating func retime(_ to: [Double], path: Bool) {

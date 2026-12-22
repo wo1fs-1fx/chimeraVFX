@@ -1,5 +1,6 @@
 import AppKit
 import VFXCore
+import VFXEffects
 import VFXRender
 
 // Changes only the inspector makes. With several clips selected they go to all of them.
@@ -44,6 +45,11 @@ extension AppModel {
             let same = family.filter { i in c.clip(i).map { abs($0.end - k.end) < c.frame * 0.51 } ?? false }
             Timeline.trim(same, atStart: false, to: k.start + max(c.frame, s), comp: c.id, in: &p)
         }
+    }
+
+    /// The length of a whole ready-made title: it is laid out for the time it has.
+    func setTitleLength(_ s: Double, gesture: String) {
+        retime("Change Length", gesture, editable) { k, _, c, p in TitleUse.find(k.id, in: c)?.setLength(max(c.frame, c.snapToFrame(s)), in: &p, comp: c.id) }
     }
 
     /// Moves the selected clips so that the first of them starts at a time.

@@ -90,9 +90,8 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
         guard let k = model.comp.clip(id), k.kind == .text, let w = view.window else { model.viewer.typing = nil; return }
         guard !model.unlocked([k]).isEmpty else { model.viewer.typing = nil; return }
         model.player.pause()
-        // Nobody can write what can't be seen: a text that is still arriving, or leaves already, shows where it stands.
-        let now = StageScene.shown(model), good = model.standing(k, near: now)
-        if good != now { model.player.seek(good) }
+        // Nobody can write what can't be seen.
+        if !isSeen(k, at: StageScene.shown(model)) { model.player.seek(k.showing) }
         if model.selection != [id] { model.select(id) }
         clip = id
         if !fresh { gesture = view.gesture("typing") }
@@ -106,6 +105,14 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
         start = nil
         rest()
         view.changed()
+    }
+
+    /// Whether a text can be read at that moment: it isn't on its way in or out, and hasn't rolled out of the frame.
+    private func isSeen(_ k: Clip, at t: Double) -> Bool {
+        let f = model.comp.frame, stands = k.settled(frame: f), half = model.comp.size * 0.5
+        guard k.contains(t), t - k.start > stands.lowerBound - f / 2, t - k.start < stands.upperBound + f / 2 else { return false }
+        guard let b = Rig(k, model.evaluator, time: t)?.corners.flatMap({ StageBox($0) }) else { return true }
+        return b.low.x < half.x && b.high.x > -half.x && b.low.y < half.y && b.high.y > -half.y
     }
 
     /// Stops writing. An empty text that was made for it goes away without a trace.

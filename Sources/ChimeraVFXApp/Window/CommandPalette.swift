@@ -85,7 +85,7 @@ final class CommandList {
         var out: [Entry] = []
         let none = model?.selection.isEmpty ?? true, closed = model?.project == nil
         // By the item, or else by its menu.
-        let missing = ["Clip": none ? "Select a clip first" : "Not possible with this clip", "Animate": none ? "Select a clip or keyframes first" : "Select keyframes first",
+        let missing = ["Clip": none ? "Select a clip first" : "Not possible with this clip", "Animate": none ? "Select a clip or keyframes first" : "Select keyframes first, or put the playhead on one", "Reverse Keyframes": "Select keyframes first",
                        "Edit": none ? "Select a clip first" : "Not possible with this clip", "Undo": "Nothing to undo", "Redo": "Nothing to redo", "Paste Effects": "Copy a clip first", "Save Effects as Stack…": none ? "Select a clip first" : "The clip needs two effects or more", "Paste Effects and Motion": "Copy a clip first",
                        "Open Nested Clip": "Select a nested clip first", "Leave Nested Clip": "This isn’t a nested clip", "Recent Exports": "Nothing was exported yet",
                        "Transform": none ? "Select a clip first" : "Put the playhead on the clip first", "Link Clips": "Select several clips first", "Unlink Clips": none ? "Select a clip first" : "This clip isn’t linked",
@@ -186,7 +186,7 @@ final class CommandList {
             // (With the project: what was used is remembered, and every project has a clip c1.)
             let here = c.id == m.compID, at = "\(p.id)/\(c.id)"
             for k in c.clips {
-                out.append(Entry(id: "clip:\(at)/\(k.id)", title: k.name, detail: here ? TimeText.clock(k.start) : "\(TimeText.clock(k.start)) in “\(c.name)”", kind: "Clip", symbol: Theme.symbol(k.kind)) { [weak m] in
+                out.append(Entry(id: "clip:\(at)/\(k.id)", title: k.name, detail: here ? c.clock(k.start) : "\(c.clock(k.start)) in “\(c.name)”", kind: "Clip", symbol: Theme.symbol(k.kind)) { [weak m] in
                     guard let m else { return }
                     m.go(to: c.id)
                     m.select(k.id)
@@ -195,7 +195,7 @@ final class CommandList {
                 })
             }
             for x in c.markers where !x.name.isEmpty {
-                out.append(Entry(id: "marker:\(at)/\(x.id)", title: x.name, detail: TimeText.clock(x.t), kind: "Marker", symbol: "bookmark.fill") { [weak m] in m?.go(to: c.id); m?.player.seek(x.t); m?.timeline.reveal(x.t) })
+                out.append(Entry(id: "marker:\(at)/\(x.id)", title: x.name, detail: c.clock(x.t), kind: "Marker", symbol: "bookmark.fill") { [weak m] in m?.go(to: c.id); m?.player.seek(x.t); m?.timeline.reveal(x.t) })
             }
             if !here, c.id != p.main || !m.trail.isEmpty { out.append(Entry(id: "comp:\(at)", title: c.name, detail: "\(c.clips.count) clips", kind: "Composition", symbol: Theme.symbol(.comp)) { [weak m] in m?.go(to: c.id) }) }
         }

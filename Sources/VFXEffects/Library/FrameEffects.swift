@@ -386,7 +386,7 @@ enum FrameEffects {
     static let fillBars = EffectDef(
         "fillBars", "Fill the Bars", .frame,
         about: "Fills the empty bars around a clip of another shape with a large, soft copy of it: for phone videos in a wide video, and for wide ones in an upright one.",
-        tags: ["blurred background", "blur bars", "remove black bars", "black bars", "blurred sides", "vertical video", "upright", "phone", "portrait", "landscape", "pillarbox", "letterbox", "aspect ratio", "canvas", "backdrop", "blanking fill"],
+        tags: ["blurred background", "blur bars", "blurred bars", "remove black bars", "no black bars", "black bars", "blurred sides", "vertical video", "upright", "phone", "portrait", "landscape", "pillarbox", "letterbox", "aspect ratio", "canvas", "backdrop", "blanking fill"],
         params: [
             .px("blur", "Blur", 100, 0...800, "How soft the copy is", slider: 0...250),
             .percent("light", "Brightness", 65, 0...300, "A darker copy lets the clip stand out", slider: 0...130),
