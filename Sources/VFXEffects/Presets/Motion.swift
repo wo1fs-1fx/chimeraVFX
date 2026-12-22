@@ -47,35 +47,59 @@ struct Pose: Sendable {
         }
     }
 
-    /// True when a picture of this size, `k` times larger, hides the whole frame.
-    func covers(_ comp: Comp, _ size: Vec2, larger k: Double = 1) -> Bool {
-        var p = self
-        p.scale = scale * k
-        let m = p.shape, far = Pose.camera(comp)
+    /// How much larger, around its anchor, a picture of this size has to be to hide the whole frame; 1 or less when it does already.
+    func growth(_ comp: Comp, _ size: Vec2) -> Double {
+        let m = shape, far = Pose.camera(comp)
         // Picture → frame, with the camera: the third row is what the depth divides by.
         let place = SIMD3(position.x, position.y, depth) - m * SIMD3(anchor.x, anchor.y, 0)
         let flat = simd_double3x3(SIMD3(m[0].x, m[0].y, -m[0].z / far), SIMD3(m[1].x, m[1].y, -m[1].z / far), SIMD3(place.x, place.y, 1 - place.z / far))
-        guard abs(flat.determinant) > 1e-12 else { return false }
+        guard abs(flat.determinant) > 1e-12 else { return .infinity }
         let back = flat.inverse, h = comp.size * 0.5
-        return [Vec2(-h.x, -h.y), Vec2(h.x, -h.y), Vec2(h.x, h.y), Vec2(-h.x, h.y)].allSatisfy { c in
-            let q = back * SIMD3<Double>(c.x, c.y, 1)
-            guard q.z > 1e-9 else { return false }
-            return abs(q.x / q.z) <= size.x / 2 + 0.05 && abs(q.y / q.z) <= size.y / 2 + 0.05
+        // How far a corner of the frame lies from the anchor, in the picture's own measure, against how far the picture reaches there.
+        func share(_ q: Double, _ a: Double, _ half: Double) -> Double {
+            let way = abs(q - a), room = q > a ? half - a : half + a
+            return way < 1e-9 ? 0 : (room > 1e-9 ? way / room : .infinity)
         }
+        var most = 0.0
+        for c in [Vec2(-h.x, -h.y), Vec2(h.x, -h.y), Vec2(h.x, h.y), Vec2(-h.x, h.y)] {
+            let q = back * SIMD3<Double>(c.x, c.y, 1)
+            guard q.z > 1e-9 else { return .infinity }
+            most = max(most, share(q.x / q.z, anchor.x, size.x / 2), share(q.y / q.z, anchor.y, size.y / 2))
+        }
+        return most
     }
+
+    /// True when a picture of this size hides the whole frame, give or take a twentieth of a pixel.
+    func covers(_ comp: Comp, _ size: Vec2) -> Bool { growth(comp, size) <= 1 + 0.1 / max(1, min(size.x, size.y)) }
 
     /// How far the renderer's camera is from the frame, in composition pixels.
     static func camera(_ c: Comp) -> Double { Double(max(c.width, c.height)) * 1.3889 }
 
-    /// How much larger a picture has to be so the frame stays covered in all these poses; 1 when it is anyway.
+    /// How much larger a picture has to be so the frame stays covered in all these poses; 1 when it is anyway, or can't be.
     static func cover(_ poses: [Pose], _ size: Vec2, _ comp: Comp) -> Double {
-        guard size.x > 1, size.y > 1 else { return 1 }
-        func all(_ k: Double) -> Bool { poses.allSatisfy { $0.covers(comp, size, larger: k) } }
-        if all(1) { return 1 }
-        var lo = 1.0, hi = 2.0
-        while !all(hi) { lo = hi; hi *= 2; if hi > 64 { return 1 } }
-        for _ in 0..<24 { let m = (lo + hi) / 2; if all(m) { hi = m } else { lo = m } }
-        return hi
+        if poses.allSatisfy({ $0.covers(comp, size) }) { return 1 }
+        let k = poses.map { $0.growth(comp, size) }.max() ?? 1
+        return k < 64 ? k : 1
+    }
+
+    /// Where it is when these tracks move it, 0…1.
+    func moved(_ list: [Track], at t: Double) -> Pose {
+        var p = self
+        for k in list {
+            guard case .clip(let id) = k.target else { continue }
+            let v = k.keys.keyed(at: t, path: k.target == .clip("position"))
+            switch id {
+            case "position": p.position = p.position + v.point
+            case "scale": p.scale = Vec2(p.scale.x * v.point.x, p.scale.y * v.point.y)
+            case "rotation": p.rotation += v.number
+            case "rotationX": p.rotationX += v.number
+            case "rotationY": p.rotationY += v.number
+            case "depth": p.depth += v.number
+            case "skew": p.skew += v.number
+            default: break
+            }
+        }
+        return p
     }
 }
 
@@ -130,6 +154,37 @@ struct Stage: Sendable {
 // MARK: - A movement
 
 extension Stage {
+    /// It hides the whole frame while it rests, as footage does.
+    var fills: Bool { clip.parent == nil && pose.covers(comp, size) }
+
+    /// Takes care that no edge comes into the frame when such a picture shakes or turns: its change of size becomes just strong enough.
+    func filling(_ list: [Track]) -> [Track] {
+        guard fills, let i = list.lastIndex(where: { $0.target == .clip("scale") }) else { return list }
+        var out = list
+        let times = out[i].keys.keys.map(\.t)
+        // Every keyframe, and moments on the way from one to the next: close together, as a quick turn is through its worst place in no time.
+        let stops = Set(list.flatMap { $0.keys.keys.map(\.t) }).sorted(), fine = min(60, max(6, 360 / max(1, stops.count - 1)))
+        var moments: [Double] = []
+        for (a, b) in zip(stops, stops.dropFirst()) { for n in 0..<fine { moments.append(a + (b - a) * Double(n) / Double(fine)) } }
+        for _ in 0..<12 {
+            var need = times.map { _ in 1.0 }
+            for t in moments {
+                let g = pose.moved(out, at: t).growth(comp, size), next: Int = times.firstIndex { $0 > t } ?? times.count - 1, k = max(0, next - 1)
+                guard g.isFinite else { return list }
+                need[k] = max(need[k], g); need[k + 1] = max(need[k + 1], g)
+            }
+            if need.allSatisfy({ $0 < 1.0002 }) { break }
+            for k in times.indices.dropFirst().dropLast() {
+                let v = out[i].keys.keys[k].v.point
+                out[i].keys.keys[k].v = .point(Vec2((v.x * need[k] * 1000).rounded(.up) / 1000, (v.y * need[k] * 1000).rounded(.up) / 1000))
+            }
+            for k in times.indices.dropLast() { out[i].keys.shape(k, out[i].curves[k], path: false) }
+        }
+        // There may be enough room without.
+        if out[i].keys.keys.allSatisfy({ $0.v.point == Vec2(1, 1) }) { out.remove(at: i) }
+        return out
+    }
+
     /// How far the middle goes down when the clip gets this share shorter and its lower edge stays where it is.
     func down(_ share: Double) -> Vec2 {
         let edge = (pose.scale.y < 0 ? -0.5 : 0.5) * size.y - pose.anchor.y, v = pose.shape * SIMD3(0, edge * share, 0)
@@ -192,6 +247,10 @@ struct Track: Sendable {
     var keys: Prop
     /// Other settings of the effect.
     var with: [String: Value] = [:]
+    /// What `keys` was shaped with.
+    var curves: [Curve] = []
+    /// A size that depends on what the frame needs to stay full: only width against height tells whether somebody changed it.
+    var loose = false
 
     typealias One = (Double, Double, Curve)
     typealias Two = (Double, Double, Double, Curve)
@@ -200,7 +259,7 @@ struct Track: Sendable {
         Track(target: .clip(id), times: times, fixed: fixed, keys: Prop(k.map { ($0.0, .number($0.1), $0.2) }, path: false))
     }
     private static func two(_ id: String, _ k: [Two], times: Bool, fixed: Bool, path: Bool) -> Track {
-        Track(target: .clip(id), times: times, fixed: fixed, keys: Prop(k.map { ($0.0, .point(Vec2($0.1, $0.2)), $0.3) }, path: path))
+        Track(target: .clip(id), times: times, fixed: fixed, keys: Prop(k.map { ($0.0, .point(Vec2($0.1, $0.2)), $0.3) }, path: path), curves: k.map(\.3))
     }
 
     /// Pixels right and down.
@@ -242,12 +301,17 @@ struct Track: Sendable {
         return t
     }
 
-    /// From keyframe to keyframe: how far this goes, and how far `other` does.
-    func steps(_ other: Prop) -> [(want: Double, has: Double)] {
+    /// From keyframe to keyframe: how far this goes, and how far `other` does, counted from the size it `rests` at.
+    func steps(_ other: [Keyframe], rests: [Double]? = nil) -> [(want: Double, has: Double)] {
+        func list(_ v: Value) -> [Double] {
+            guard let c = v.components else { return [] }
+            return loose && c.count == 2 && c[1] != 0 ? [c[0] / c[1]] : c
+        }
         var out: [(want: Double, has: Double)] = []
-        for i in keys.keys.indices.dropLast() where i + 1 < other.keys.count {
-            guard let a = keys.keys[i].v.components, let b = keys.keys[i + 1].v.components, let x = other.keys[i].v.components, let y = other.keys[i + 1].v.components, a.count == x.count else { continue }
-            for d in a.indices { out.append((b[d] - a[d], y[d] - x[d])) }
+        for i in keys.keys.indices.dropLast() where i + 1 < other.count {
+            let a = list(keys.keys[i].v), b = list(keys.keys[i + 1].v), x = list(other[i].v), y = list(other[i + 1].v)
+            guard a.count == b.count, a.count == x.count, x.count == y.count else { continue }
+            for d in a.indices { out.append(((b[d] - a[d]) * (loose ? 1 : rests?[d] ?? 1), y[d] - x[d])) }
         }
         return out
     }
@@ -286,6 +350,10 @@ struct Move: Sendable {
     var cover = Cover.no
     /// The first track covers the whole time; the others may be shorter.
     var tracks: @Sendable (Stage) -> [Track] = { _ in [] }
+    /// When a picture that fills the frame has to be larger so no edge shows, for accents that have no change of size themselves.
+    var hide: [(Double, Curve)] = []
+    /// Its own change of size becomes stronger for that.
+    var grows = false
     /// Settings of the text animator that go with it.
     var letters: (@Sendable (Stage) -> [String: Value])?
     /// How long it takes by itself, when that depends on the clip: a long text takes longer to type.
@@ -302,6 +370,15 @@ struct Move: Sendable {
     /// Fills in the rest of a definition.
     func set(_ change: (inout Move) -> Void) -> Move { var m = self; change(&m); return m }
     func keys(_ t: @escaping @Sendable (Stage) -> [Track]) -> Move { set { $0.tracks = t } }
+    /// The tracks, with the change of size that keeps a full frame full; when `looking` for them on a clip, also where it isn't needed now.
+    func all(_ s: Stage, looking: Bool = false) -> [Track] {
+        var out = tracks(s)
+        if grows, let i = out.firstIndex(where: { $0.target == .clip("scale") }) { out[i].loose = true }
+        guard !hide.isEmpty, looking || s.fills else { return out }
+        var t = Track.scale(hide.indices.map { (hide[$0].0, looking && $0 > 0 && $0 < hide.count - 1 ? 1.1 : 1, hide[$0].1) })
+        t.loose = true
+        return out + [t]
+    }
 
     var preset: MotionPreset {
         MotionPreset(id, name, group, about: about, tags: tags, kinds: kinds, duration: duration) { clip, ctx in Motion.apply(self, to: &clip, ctx) }
@@ -360,20 +437,21 @@ private extension Move {
         var out = Layer(move: self, start: p.keys[first].t, length: p.keys[first + count - 1].t - p.keys[first].t)
         guard out.length > 1e-6 else { return nil }
         let stage = Stage(clip, ctx, duration: out.length, restsAt: group == .enter ? out.end : out.start), slack = ctx.comp.frame * 0.52
-        var score = 0, found: [(want: Double, has: Double)] = []
-        for (n, t) in tracks(stage).enumerated() {
+        // The main one has to be there. It is looked at by itself first: most don't get further.
+        guard let lead = all(stage).first, lead.keys.keys.count == count, same(Array(p.keys[first..<(first + count)]), lead, out, slack) != nil else { return nil }
+        var score = 0, missing = 0.0, found: [(want: Double, has: Double)] = []
+        for (n, t) in all(stage, looking: true).enumerated() {
             let want = t.keys.keys, begin = out.start + (want.first?.t ?? 0) * out.length
-            guard let p = Motion.prop(t.target, clip), let i = n == 0 ? first : p.keys.firstIndex(where: { abs($0.t - begin) <= slack }), i + want.count <= p.keys.count, n > 0 || want.count == count,
-                  let steps = same(Array(p.keys[i..<(i + want.count)]), t, out, slack) else {
-                // The main one has to be there; others may have been taken away or changed.
-                if n == 0 { return nil }
-                continue
-            }
+            // Others may have been taken away or changed.
+            guard let p = Motion.prop(t.target, clip), let i = n == 0 ? first : p.keys.firstIndex(where: { abs($0.t - begin) <= slack }), i + want.count <= p.keys.count,
+                  let steps = same(Array(p.keys[i..<(i + want.count)]), t, out, slack) else { missing += 1; continue }
             score += want.count
             out.parts.append(n)
             if !t.fixed { found += steps }
         }
         out.measure(found)
+        // Between two that fit equally well, the one that is complete.
+        out.off += missing * 1e-4
         if let s = letters?(stage) {
             // These all sweep over the text the same way; what tells them apart is what the letters do.
             let t = group == .enter ? -1e6 : 1e6
@@ -387,19 +465,15 @@ private extension Move {
         let want = t.keys.keys
         if zip(have, want).contains(where: { abs($0.t - at.start - $1.t * at.length) > slack }) { return nil }
         guard let rest = (group == .enter ? have.last : have.first)?.v.components else { return [] }
-        var steps: [(want: Double, has: Double)] = [], most = 0.0, main = 0.0
+        var most = 0.0, main = 0.0
         for j in want.indices.dropLast() {
             guard let a = want[j].v.components, let b = want[j + 1].v.components, let x = have[j].v.components, let y = have[j + 1].v.components, a.count == x.count else { return nil }
             // While nothing moves, the curve is that of what lies below.
             if a != b, !Move.alike(have[j], have[j + 1], want[j], want[j + 1]) { return nil }
-            for d in a.indices {
-                // Factors are measured against the size it rests at.
-                let step = b[d] - a[d], should = step * (t.times ? rest[d] : 1), does = y[d] - x[d]
-                if abs(step) > most { most = abs(step); main = should * does }
-                steps.append((should, does))
-            }
+            // Factors are measured against the size it rests at.
+            for d in a.indices where abs(b[d] - a[d]) > most { most = abs(b[d] - a[d]); main = (b[d] - a[d]) * (t.times ? rest[d] : 1) * (y[d] - x[d]) }
         }
-        return main > 0 ? steps : nil
+        return main > 0 ? t.steps(have, rests: t.times ? rest : nil) : nil
     }
 
     static func alike(_ a: Keyframe, _ b: Keyframe, _ x: Keyframe, _ y: Keyframe) -> Bool {
