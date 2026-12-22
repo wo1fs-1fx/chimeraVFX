@@ -249,7 +249,7 @@ enum Montage {
         let every: Int? = try everyText.flatMap { t in
             if ["energy", "auto", "music", "default"].contains(t) { return nil }
             if ["beat", "everybeat"].contains(t) { return 1 }
-            if ["bar", "everybar", "measure", "bars", "downbeat", "downbeats"].contains(t) { return 4 }
+            if ["bar", "everybar", "measure", "bars", "downbeat", "downbeats"].contains(t) { return bars.count > 1 && beats.count > 1 ? max(2, Int(((bars[1] - bars[0]) / median(beats)).rounded())) : 4 }
             if t.contains("other") || t.contains("second") { return 2 }
             guard let n = Int(t.filter(\.isNumber)), (1...32).contains(n) else { throw CommandError("“every” is \"energy\" or a number of beats from 1 to 32, not “\(t)”.") }
             return n
@@ -415,7 +415,7 @@ enum Montage {
                     c.clips.append(k)
                 }
                 music = k.id
-                if let b = s.beats, !b.isEmpty { markers = Timeline.markBeats(b, of: m.id, in: &p) }
+                if let b = s.beats, !b.isEmpty { markers = Timeline.markBeats(b, bars: bars, of: m.id, in: &p) }
                 // The picture goes out with the music.
                 if end - base > 6, let d = EffectRegistry.shared["crossfade"], let last = ids.last { Edits.change(last, c.id, in: &p) { $0.transitionOut = Transition(type: d.id, duration: 1, ease: "linear") } }
             }

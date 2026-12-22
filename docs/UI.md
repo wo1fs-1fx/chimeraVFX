@@ -91,6 +91,7 @@ tables stay in the caches folder), somebody to be cut out (`SubjectSource.expect
 plays short pieces (`hear`). Whatever adds sound goes through `Mixer`, so that playing, exports, the meters and `mixer.measure` agree.
 The commands about sound (`Sound/AppModel+Sound.swift`: Duck Under Voice, Match Loudness, End with the Picture, Cut Out Pauses, captions) are the agents'
 commands, run by `Helper` as an edit of the person; so are their words. Speech recognition is only started from the sheet that explains it first.
+Beats know whether they begin a bar (`Marker.bar`): their lines are longer in the ruler and stronger over the lanes, and zoomed out only they are left.
 
 What sticks sticks to the same things everywhere, in the lanes, the ruler and the curve editor: `Timeline.snapTargets` lists them with what they are,
 and a `Snapper` picks one (a cut or the playhead before a beat or a keyframe that is hardly nearer) and holds on to it a little. ⌘ held switches it off.

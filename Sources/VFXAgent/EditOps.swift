@@ -24,7 +24,7 @@ extension Op {
         Op("get_clip", .clips, .reads, "Everything about a clip: times, source, all properties with units, keyframes, effects with their settings", [.clips, .comp],
            aliases: ["inspect_clip", "clip_info", "read_clip", "describe_clip", "show_clip"], order: ["clip"], example: ["clip": "c3"], run: Editing.get),
         Op("split", .clips, .changes, "Cuts clips in two at one or more times. The left part keeps its id", [
-            .need("at", .value, "Time on the timeline, several like \"2, 4.5\", or \"beats\", \"markers\", \"scenes\" (every shot of the video)", aliases: ["time", "times", "t", "position", "where"]),
+            .need("at", .value, "Time on the timeline, several like \"2, 4.5\", or \"beats\", \"bars\", \"markers\", \"scenes\" (every shot of the video)", aliases: ["time", "times", "t", "position", "where"]),
             Arg("clip", .clips, "Which clips; the one on the main lane at that time without it", aliases: ["clips", "id", "ids", "target", "clip_id"]), .comp,
         ], aliases: ["split_clip", "cut", "cut_clip", "blade", "razor"], order: ["at", "clip"], example: ["clip": "c1", "at": 4.5], reading: { given, rest in
             // "parts": 3 are two cuts, at a third and at two thirds.
@@ -233,8 +233,8 @@ enum Editing {
             var times: [Double] = []
             switch word {
             case _ where scenes: break
-            case "beats", "beat", "everybeat":
-                times = try f.beats("beats")
+            case "beats", "beat", "everybeat", "bars", "bar", "everybar":
+                times = try f.beats(word, bars: word.contains("bar"))
             case "markers", "marker", "everymarker":
                 times = c.markers.filter { $0.kind != .beat }.map(\.t)
                 if times.isEmpty { throw CommandError("There are no markers on the timeline. Add some with add_markers.") }
