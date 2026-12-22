@@ -97,16 +97,29 @@ public enum EffectAsset: Sendable {
         }
     }
 
+    /// Where a clip or transition is right now.
+    public struct Moment: Sendable, Hashable {
+        /// Seconds since the clip started, its length, and how far it is (0…1).
+        public var time: Double, duration: Double, progress: Double
+        /// The picture's width divided by its height.
+        public var aspect: Double
+        public init(time: Double, duration: Double, progress: Double, aspect: Double) { self.time = time; self.duration = duration; self.progress = progress; self.aspect = aspect }
+    }
+
     /// Text drawn over a clear picture the size of the clip (date stamps, REC, PLAY). Called for every frame: `clock` is the time in the clip.
     case lines(@Sendable (ParamValues, _ clock: Double) -> [Line])
+    /// The same for text that depends on the clip's length or shape (a percentage, a countdown to its end).
+    case linesAt(@Sendable (ParamValues, Moment) -> [Line])
     /// Letters side by side in one row of square cells, white on clear, for effects that draw with characters.
     case glyphs(@Sendable (ParamValues) -> (letters: String, font: String))
     /// A 128×128 blue-noise tile, repeating: even-looking randomness for dithering.
     case blueNoise
     /// The image or video chosen in a `media` setting (clear when there is none).
     case media(String)
-    /// The person or main subject of the picture, white on black, found by Vision.
+    /// The person or main subject of the picture, white on black, found by Vision. `fx.has(i)` is false when there is none.
     case subject
+    /// An asset that is only needed with some settings. Without them it is clear and `fx.has(i)` is false.
+    indirect case when(@Sendable (ParamValues) -> Bool, EffectAsset)
     /// The sound playing now: 64 columns from low to high frequencies (0…1) in the top row, the waveform (0.5 is silence) in the bottom row.
     case sound
 }
@@ -154,30 +167,47 @@ public struct EffectDef: Sendable, Identifiable {
     public let memory: EffectMemory
     /// It moves by itself (noise, flicker), so it can't be drawn once and kept.
     public let animated: Bool
+    /// With these settings it stands still after all (a speed of 0), so its picture of a photo or title is drawn once.
+    public let still: (@Sendable (ParamValues) -> Bool)?
     /// Room it needs around the picture, in reference pixels (glows, shadows).
     public let margin: (@Sendable (ParamValues) -> Double)?
     /// Drawn by Swift code in VFXRender (registered under the same id) instead of the shader.
     public let custom: Bool
     /// What its preview in the library is shown on.
     public let stage: Stage
+    /// The moment (in seconds) its still picture in the library shows, for effects that only do something now and then. For
+    /// transitions: how far through (below 1), where half way isn't telling.
+    public let poster: Double
+    /// Settings its picture in the library is made with, when the default ones change nothing (color correction) or little.
+    public let showcase: [String: Value]
+    /// Another number for every definition that is made. Shaders and pictures kept from an effect are only good for the same version of
+    /// it: somebody who changes an effect of their own keeps its id.
+    public let version = EffectDef.count.next()
+    private static let count = Counter()
 
     public enum Stage: Sendable {
         /// The whole sample picture.
         case picture
         /// Someone cut out of it, for effects that work around the edges (shadows, outlines).
         case cutout
+        /// The same in the dark, for effects made of light (those in the light category stand in the dark anyway).
+        case dark
+        /// A word, for effects that are made for titles.
+        case title
+        /// Someone in front of a green screen.
+        case greenScreen
     }
 
     public init(_ id: String, _ name: String, _ category: EffectCategory, kind: Kind = .filter, about: String, tags: [String] = [], params: [ParamSpec], presets: [EffectPreset] = [],
                 passes: [Pass] = [.run("effect")], assets: [EffectAsset] = [], memory: EffectMemory = .none, animated: Bool = false,
-                margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, shader: String = "") {
+                still: (@Sendable (ParamValues) -> Bool)? = nil, margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, poster: Double = 1, showcase: [String: Value] = [:], shader: String = "") {
         self.id = id; self.name = name; self.kind = kind; self.category = category; self.about = about; self.tags = tags; self.params = params; self.presets = presets
-        self.passes = passes; self.shader = shader; self.assets = assets; self.memory = memory; self.animated = animated; self.margin = margin; self.custom = custom; self.stage = stage
+        self.passes = passes; self.shader = shader; self.assets = assets; self.memory = memory; self.animated = animated; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.showcase = showcase
     }
 
     public func param(_ id: String) -> ParamSpec? { id == "mix" ? ClipProps.mix : params.first { $0.id == id } }
-    /// Its settings and, for filters, how much of it shows.
-    public var allParams: [ParamSpec] { kind == .filter ? params + [ClipProps.mix] : params }
+    /// Its settings and, for effects and generators, how much of it shows.
+    public var allParams: [ParamSpec] { kind == .filter || kind == .generator ? params + [ClipProps.mix] : params }
 
     /// Its default settings, with some replaced.
     public func values(_ over: [String: Value] = [:]) -> ParamValues {
@@ -187,20 +217,32 @@ public struct EffectDef: Sendable, Identifiable {
     }
 }
 
+/// Counts, on any thread.
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    func next() -> Int { lock.lock(); defer { lock.unlock() }; n += 1; return n }
+}
+
 /// Every effect the app knows. Filled once at startup by VFXEffects.
 public final class EffectRegistry: @unchecked Sendable {
     public static let shared = EffectRegistry()
     private let lock = NSLock()
     private var list: [EffectDef] = []
     private var index: [String: EffectDef] = [:]
+    private var count = 0
 
     public func register(_ defs: [EffectDef]) {
         lock.lock(); defer { lock.unlock() }
         for d in defs {
+            if index[d.id]?.version != d.version { count += 1 }
             if index[d.id] == nil { list.append(d) } else { list.removeAll { $0.id == d.id }; list.append(d) }
             index[d.id] = d
         }
     }
+
+    /// Goes up whenever an effect is new or another one than before.
+    public var changes: Int { lock.lock(); defer { lock.unlock() }; return count }
 
     public var all: [EffectDef] { lock.lock(); defer { lock.unlock() }; return list }
     public subscript(_ id: String) -> EffectDef? { lock.lock(); defer { lock.unlock() }; return index[id] }
@@ -218,30 +260,44 @@ public final class EffectRegistry: @unchecked Sendable {
 
     /// Search results, best first: matches in the name, then tags, then the description.
     public func search(_ query: String, kinds: Set<EffectDef.Kind>? = nil, category: EffectCategory? = nil) -> [EffectDef] {
-        let words = query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        ranked(query, kinds: kinds, category: category).map { $0.def }
+    }
+
+    /// The same, with how well each one fits. Without words everything fits.
+    public func ranked(_ query: String, kinds: Set<EffectDef.Kind>? = nil, category: EffectCategory? = nil) -> [(def: EffectDef, score: Int)] {
+        let words = EffectRegistry.words(query)
         let pool = all.filter { (kinds?.contains($0.kind) ?? true) && (category == nil || $0.category == category) }
-        if words.isEmpty { return pool }
+        if words.isEmpty { return pool.map { ($0, 0) } }
         var ranked: [(def: EffectDef, score: Int)] = []
         for d in pool {
             let s = EffectRegistry.score(d, words)
             if s > 0 { ranked.append((d, s)) }
         }
         ranked.sort { a, b in a.score == b.score ? a.def.name < b.def.name : a.score > b.score }
-        return ranked.map { $0.def }
+        return ranked
     }
 
+    /// The words of a question.
+    public static func words(_ query: String) -> [String] { query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init) }
+
     private static func score(_ d: EffectDef, _ words: [String]) -> Int {
-        let name = d.name.lowercased(), id = d.id.lowercased(), about = d.about.lowercased(), category = d.category.name.lowercased()
+        score(words, name: d.name, id: d.id, tags: d.tags, about: d.about, groups: [d.category.name, d.category.rawValue], details: d.params.map(\.name) + d.presets.map(\.name))
+    }
+
+    /// How well words fit anything that has a name: 12 for the name itself down to 1 for a detail, for every word. The rest of the library
+    /// (movements, titles, looks) is judged by this, too, so that all of it can be on one list.
+    public static func score(_ words: [String], name: String, id: String, tags: [String], about: String, groups: [String] = [], details: [String] = []) -> Int {
+        let name = name.lowercased(), id = id.lowercased(), about = about.lowercased()
         let nameWords: [String] = name.split(separator: " ").map(String.init)
-        let tags: [String] = d.tags.map { $0.lowercased() }
-        let details: [String] = d.params.map { $0.name.lowercased() } + d.presets.map { $0.name.lowercased() }
+        let tags: [String] = tags.map { $0.lowercased() }, groups: [String] = groups.map { $0.lowercased() }
+        let details: [String] = details.map { $0.lowercased() }
         var total = 0
         for w in words {
             if name == w || id == w { total += 12 }
             else if nameWords.contains(where: { $0.hasPrefix(w) }) { total += 8 }
             else if name.contains(w) || id.contains(w) { total += 6 }
             else if tags.contains(where: { $0.hasPrefix(w) }) { total += 5 }
-            else if category.contains(w) || d.category.rawValue.hasPrefix(w) { total += 3 }
+            else if groups.contains(where: { $0.contains(w) }) { total += 3 }
             else if about.contains(w) { total += 2 }
             else if details.contains(where: { $0.contains(w) }) { total += 1 }
         }

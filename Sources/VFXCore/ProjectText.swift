@@ -22,7 +22,7 @@ public enum TimeText {
     /// "0:03.20": minutes, seconds, hundredths.
     public static func clock(_ t: Double) -> String {
         let neg = t < -0.004
-        let c = Int((abs(t) * 100).rounded())
+        let c = (abs(t) * 100).whole
         let h = c / 360_000, m = c / 6000 % 60, s = c / 100 % 60, r = c % 100
         let tail = String(format: "%02d.%02d", s, r)
         return (neg ? "-" : "") + (h > 0 ? "\(h):\(String(format: "%02d", m)):" : "\(m):") + tail
@@ -30,13 +30,18 @@ public enum TimeText {
 
     /// "00:00:03:06": hours, minutes, seconds, frames.
     public static func timecode(_ t: Double, _ rate: FrameRate) -> String {
-        let n = max(0, rate.frame(at: t)), base = Int(rate.value.rounded())
+        let n = max(0, rate.frame(at: t)), base = rate.value.whole
         return String(format: "%02d:%02d:%02d:%02d", n / base / 3600, n / base / 60 % 60, n / base % 60, n % base)
     }
 
     /// Reads seconds from 3.5, "3.5", "3.5s", "350ms", "90f" (frames), "1:23.5", "00:01:23:12" (timecode), "50%" (of `length`), "start", "end".
+    /// Nothing here lasts ten days: more than that, "infinity" and "nan" are mistakes.
     public static func read(_ j: JSON, rate: FrameRate, length: Double) -> Double? {
-        if case .number(let d) = j { return d.isFinite ? d : nil }
+        seconds(j, rate: rate, length: length).flatMap { abs($0) <= 864_000 ? $0 : nil }
+    }
+
+    private static func seconds(_ j: JSON, rate: FrameRate, length: Double) -> Double? {
+        if case .number(let d) = j { return d }
         guard let raw = j.text?.trimmingCharacters(in: .whitespaces).lowercased(), !raw.isEmpty else { return nil }
         if ["start", "begin", "beginning"].contains(raw) { return 0 }
         if ["end", "finish", "last"].contains(raw) { return length }

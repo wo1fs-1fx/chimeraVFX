@@ -1,0 +1,323 @@
+import AVFoundation
+@preconcurrency import CoreVideo
+import Foundation
+@preconcurrency import Metal
+import VFXCore
+import VideoToolbox
+
+/// Draws the frames of an export one after the other, without waiting for the GPU.
+final class FrameMaker {
+    let project: Project
+    let plan: ExportPlan
+    let engine: RenderEngine
+    private(set) var problems: [ID: String] = [:]
+    private lazy var canvas = RenderEngine.target(engine.gpu.device, max(1, Int((Double(plan.comp.width) * plan.scale).rounded())), max(1, Int((Double(plan.comp.height) * plan.scale).rounded())), .rgba16Float)
+
+    init(_ project: Project, _ plan: ExportPlan, _ engine: RenderEngine) { self.project = project; self.plan = plan; self.engine = engine }
+
+    /// Draws a frame. `use` adds what happens to it on the GPU; `done` is called from another thread when that is finished.
+    func draw(_ n: Int, _ use: (MTLTexture, MTLCommandBuffer) throws -> Void, done: @escaping @Sendable (Error?) -> Void) throws {
+        try autoreleasepool {
+            let o = try engine.render(project, comp: plan.comp.id, at: plan.time(n), scale: plan.scale, into: canvas, transparent: plan.transparent, wait: false)
+            problems.merge(o.problems) { first, _ in first }
+            // The same queue runs everything in order, so the canvas can be used again right away.
+            guard let c = engine.queue.makeCommandBuffer() else { throw CommandError("The graphics processor is not available.") }
+            try use(o.texture, c)
+            c.addCompletedHandler { done(o.error ?? $0.error) }
+            c.commit()
+        }
+    }
+}
+
+/// Movies and sound files.
+enum MovieExport {
+    static func run(_ frames: FrameMaker, to url: URL, _ type: AVFileType, sound: SoundMixing, title: String, _ tick: (Double) throws -> Void) throws {
+        let plan = frames.plan, project = frames.project
+        let writer = try MovieWriter(url, type, plan, title: title) { start, count in
+            sound.mix(project, comp: plan.comp.id, from: plan.start + Double(start) / Mixer.rate, count: count)
+        }
+        do {
+            if plan.frames > 0 {
+                let converter = try FrameConverter(layout(plan), plan, frames.engine)
+                for n in 0..<plan.frames {
+                    let far = Double(n) / Double(plan.frames) * 0.97
+                    try tick(far)
+                    let shot = try writer.shot(n) { try tick(far) }
+                    try frames.draw(n, { try converter.convert($0, into: shot.buffer, $1) }) { writer.put(shot, $0) }
+                }
+            }
+            try writer.finish { try tick(plan.frames > 0 ? 0.98 : writer.heard) }
+            // Files for sharing start to play while they load. Those for editing are large, and nobody streams them.
+            if [.h264, .hevc, .m4a].contains(plan.format) { try FastStart.run(url) { try tick(0.98) } }
+        } catch {
+            writer.cancel()
+            throw error
+        }
+    }
+
+    static func layout(_ p: ExportPlan) -> FrameConverter.Layout {
+        switch p.format {
+        case .prores422: return .yuv422
+        case .prores4444: return .ayuv
+        case .hevc where p.quality == .best: return .yuv420ten
+        default: return .yuv420
+        }
+    }
+
+    static func soundRate(_ q: ExportSettings.Quality) -> Int { q.pick(128_000, 192_000, ExportPlan.soundRate, 320_000) }
+
+    static func videoSettings(_ p: ExportPlan) -> [String: Any] {
+        var s: [String: Any] = [
+            AVVideoWidthKey: p.width, AVVideoHeightKey: p.height,
+            AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
+        ]
+        switch p.format {
+        case .prores4444: s[AVVideoCodecKey] = AVVideoCodecType.proRes4444
+        case .prores422: s[AVVideoCodecKey] = p.quality.pick(AVVideoCodecType.proRes422Proxy, .proRes422LT, .proRes422, .proRes422HQ)
+        default:
+            let hevc = p.format == .hevc
+            s[AVVideoCodecKey] = hevc ? AVVideoCodecType.hevc : .h264
+            var c: [String: Any] = [
+                AVVideoAverageBitRateKey: p.bitRate,
+                // Only a hint. With a quarter of the real rate the encoder spends more on the first frame, which it otherwise makes
+                // worse than the rest (41 dB instead of 61, plain colors off by 3). The file gets no larger.
+                AVVideoExpectedSourceFrameRateKey: max(1, (p.rate.value / 4).rounded()),
+                AVVideoMaxKeyFrameIntervalKey: max(1, Int((2 * p.rate.value).rounded())),
+                AVVideoMaxKeyFrameIntervalDurationKey: 2,
+            ]
+            if hevc {
+                c[AVVideoProfileLevelKey] = (p.quality == .best ? kVTProfileLevel_HEVC_Main10_AutoLevel : kVTProfileLevel_HEVC_Main_AutoLevel) as String
+            } else {
+                c[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
+                c[AVVideoH264EntropyModeKey] = AVVideoH264EntropyModeCABAC
+            }
+            s[AVVideoCompressionPropertiesKey] = c
+        }
+        return s
+    }
+
+    static func soundSettings(_ p: ExportPlan) -> [String: Any] {
+        var stereo = AudioChannelLayout()
+        stereo.mChannelLayoutTag = kAudioChannelLayoutTag_Stereo
+        var s: [String: Any] = [AVSampleRateKey: Mixer.rate, AVNumberOfChannelsKey: 2, AVChannelLayoutKey: Data(bytes: &stereo, count: MemoryLayout<AudioChannelLayout>.size)]
+        switch p.format {
+        case .prores422, .prores4444, .wav:
+            s[AVFormatIDKey] = kAudioFormatLinearPCM
+            s[AVLinearPCMBitDepthKey] = 24
+            s[AVLinearPCMIsFloatKey] = false
+            s[AVLinearPCMIsBigEndianKey] = false
+            s[AVLinearPCMIsNonInterleaved] = false
+        default:
+            s[AVFormatIDKey] = kAudioFormatMPEG4AAC
+            s[AVEncoderBitRateKey] = p.format == .m4a ? soundRate(p.quality) : ExportPlan.soundRate
+        }
+        return s
+    }
+}
+
+/// Feeds AVAssetWriter from two sides: pictures in order as the GPU finishes them, and sound as it is mixed.
+final class MovieWriter: @unchecked Sendable {
+    /// A frame on its way from the GPU to the encoder.
+    struct Shot: @unchecked Sendable { let n: Int; let buffer: CVPixelBuffer }
+
+    /// Pictures there are at a time: on the GPU, waiting, or inside the encoder, which takes as many as it can get and would fill the memory with them.
+    private var most: Int
+    /// Samples mixed at a time.
+    private static let block = 12_000
+
+    private let writer: AVAssetWriter
+    private var video: AVAssetWriterInput?
+    private var adaptor: AVAssetWriterInputPixelBufferAdaptor?
+    private var audio: AVAssetWriterInput?
+    private let plan: ExportPlan
+    private let mix: (Int, Int) -> [Float]
+    private let tags: [CFString: Any]
+    private let videoQueue = DispatchQueue(label: "export.video", qos: .userInitiated), audioQueue = DispatchQueue(label: "export.sound", qos: .userInitiated)
+
+    // Shared between the threads, behind the gate.
+    private let gate = Gate()
+    private var ready: [Int: Shot] = [:]
+    private var taken = 0, mixed = 0, busy = 0
+
+    init(_ url: URL, _ type: AVFileType, _ plan: ExportPlan, title: String, mix: @escaping (Int, Int) -> [Float]) throws {
+        self.plan = plan
+        self.mix = mix
+        most = min(16, max(6, 400_000_000 / max(1, plan.width * plan.height * MovieExport.layout(plan).bits / 8)))
+        writer = try AVAssetWriter(outputURL: url, fileType: type)
+        // Fine enough for whole frames and whole samples alike.
+        let scale = MovieWriter.common(plan.rate.num, Int(Mixer.rate))
+        if type != .wav { writer.movieTimeScale = CMTimeScale(scale <= 1_000_000 ? scale : 90_000) }
+        if !title.isEmpty, type != .wav {
+            let m = AVMutableMetadataItem()
+            m.identifier = .commonIdentifierTitle
+            m.value = title as NSString
+            writer.metadata = [m]
+        }
+        var tags: [CFString: Any] = [kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2, kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2]
+        if plan.frames > 0 {
+            let settings = MovieExport.videoSettings(plan), format = MovieExport.layout(plan).pixelFormat
+            guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw CommandError("This Mac can't write \(plan.format.rawValue) at \(plan.width) × \(plan.height). Try another format or a smaller size.") }
+            let i = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+            i.expectsMediaDataInRealTime = false
+            i.mediaTimeScale = CMTimeScale(plan.rate.num * plan.ticks)
+            adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: i, sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: format, kCVPixelBufferWidthKey as String: plan.width, kCVPixelBufferHeightKey as String: plan.height,
+                kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
+            ])
+            writer.add(i)
+            video = i
+            if plan.format == .prores4444 { tags[kCVImageBufferAlphaChannelModeKey] = kCVImageBufferAlphaChannelMode_StraightAlpha }
+            if format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange || format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange {
+                tags[kCVImageBufferChromaLocationTopFieldKey] = kCVImageBufferChromaLocation_Left
+                tags[kCVImageBufferChromaLocationBottomFieldKey] = kCVImageBufferChromaLocation_Left
+            }
+        }
+        self.tags = tags
+        if plan.audio {
+            let settings = MovieExport.soundSettings(plan)
+            guard writer.canApply(outputSettings: settings, forMediaType: .audio) else { throw CommandError("This Mac can't write \(plan.format.rawValue) sound.") }
+            let i = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
+            i.expectsMediaDataInRealTime = false
+            writer.add(i)
+            audio = i
+        }
+        guard writer.startWriting() else { throw writer.error ?? CommandError("The file couldn't be started.") }
+        writer.startSession(atSourceTime: .zero)
+        feed()
+    }
+
+    private static func common(_ a: Int, _ b: Int) -> Int {
+        var x = a, y = b
+        while y != 0 { (x, y) = (y, x % y) }
+        return a / x * b
+    }
+
+    // MARK: The drawing side
+
+    /// An empty picture for a frame, as soon as one is free. `tick` is called while waiting and can throw to stop.
+    func shot(_ n: Int, _ tick: () throws -> Void) throws -> Shot {
+        var b: CVPixelBuffer?, waits = 0
+        while true {
+            guard let pool = adaptor?.pixelBufferPool else { throw writer.error ?? CommandError("The export ran out of video memory.") }
+            let r = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, [kCVPixelBufferPoolAllocationThresholdKey: most] as CFDictionary, &b)
+            if r == kCVReturnSuccess, let b {
+                CVBufferSetAttachments(b, tags as CFDictionary, .shouldPropagate)
+                return Shot(n: n, buffer: b)
+            }
+            guard r == kCVReturnWouldExceedAllocationThreshold else { throw writer.error ?? CommandError("The export ran out of video memory.") }
+            usleep(1000)
+            waits += 1
+            if waits % 100 == 0 { try check(tick) }
+            // An encoder that wants to see more frames before it lets go of the first gets them.
+            if waits % 2000 == 0 { most += 2 }
+        }
+    }
+
+    /// Hands over a finished frame, or what went wrong with it.
+    func put(_ s: Shot, _ error: Error?) {
+        if let error { gate.fail(CommandError("The graphics processor gave up on frame \(s.n + 1): \(error.localizedDescription)")) }
+        gate.change { ready[s.n] = s }
+    }
+
+    private func check(_ tick: () throws -> Void) throws {
+        try gate.check()
+        if writer.status == .failed { throw writer.error ?? CommandError("The encoder gave up.") }
+        try tick()
+    }
+
+    // MARK: The writing side
+
+    private func feed() {
+        busy = (video == nil ? 0 : 1) + (audio == nil ? 0 : 1)
+        if let i = video, let a = adaptor {
+            i.requestMediaDataWhenReady(on: videoQueue) { [self] in
+                while i.isReadyForMoreMediaData {
+                    guard let s = next() else { return close(i) }
+                    let at = CMTime(value: Int64(s.n * plan.rate.den * plan.ticks), timescale: CMTimeScale(plan.rate.num * plan.ticks))
+                    if !a.append(s.buffer, withPresentationTime: at) { gate.fail(writer.error ?? CommandError("The encoder gave up.")) }
+                }
+            }
+        }
+        if let i = audio {
+            let format = MovieWriter.format, total = plan.samples
+            var at = 0
+            i.requestMediaDataWhenReady(on: audioQueue) { [self] in
+                while i.isReadyForMoreMediaData {
+                    let count = min(MovieWriter.block, total - at)
+                    guard count > 0, !gate.hasFailed else { return close(i) }
+                    guard let format, let s = MovieWriter.sound(tidy(mix(at, count), count), at: at, format), i.append(s) else {
+                        gate.fail(writer.error ?? CommandError("The sound couldn't be encoded."))
+                        continue
+                    }
+                    at += count
+                    gate.look { mixed = at }
+                }
+            }
+        }
+    }
+
+    /// The next frame in order, once it is there; nil after the last one or when the export stops.
+    private func next() -> Shot? {
+        guard taken < plan.frames else { return nil }
+        return try? gate.wait({}) {
+            guard let s = ready.removeValue(forKey: taken) else { return nil }
+            taken += 1
+            return s
+        }
+    }
+
+    private func close(_ i: AVAssetWriterInput) {
+        if writer.status == .writing { i.markAsFinished() }
+        gate.change { busy -= 1 }
+    }
+
+    /// How much of the sound is done, 0…1.
+    var heard: Double { gate.look { Double(mixed) / Double(max(1, plan.samples)) } }
+
+    // MARK: The end
+
+    /// Waits for the last frames and closes the file.
+    func finish(_ tick: () throws -> Void) throws {
+        try gate.wait({ try check(tick) }) { busy == 0 ? () : nil }
+        writer.endSession(atSourceTime: plan.frames > 0 ? CMTime(value: Int64(plan.frames * plan.rate.den), timescale: CMTimeScale(plan.rate.num)) : CMTime(value: Int64(plan.samples), timescale: CMTimeScale(Mixer.rate)))
+        let done = DispatchSemaphore(value: 0)
+        writer.finishWriting { done.signal() }
+        while done.wait(timeout: .now() + 0.1) == .timedOut { try tick() }
+        guard writer.status == .completed else { throw writer.error ?? CommandError("The file couldn't be finished.") }
+    }
+
+    /// Stops and lets go of everything. Safe after an error.
+    func cancel() {
+        gate.fail(Exporter.stopped)
+        // Not while something is being added: the writer doesn't take that well.
+        videoQueue.sync { audioQueue.sync { if writer.status == .writing { writer.cancelWriting() } } }
+    }
+
+    // MARK: Sound
+
+    private static let format: CMAudioFormatDescription? = {
+        var d = AudioStreamBasicDescription(mSampleRate: Mixer.rate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8,
+                                            mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
+        var layout = AudioChannelLayout(), f: CMAudioFormatDescription?
+        layout.mChannelLayoutTag = kAudioChannelLayoutTag_Stereo
+        CMAudioFormatDescriptionCreate(allocator: nil, asbd: &d, layoutSize: MemoryLayout<AudioChannelLayout>.size, layout: &layout, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &f)
+        return f
+    }()
+
+    /// As many samples as were asked for, none of them out of range.
+    private func tidy(_ x: [Float], _ count: Int) -> [Float] {
+        var y = x.prefix(count * 2).map { $0.isFinite ? min(max($0, -1), 1) : 0 }
+        if y.count < count * 2 { y += [Float](repeating: 0, count: count * 2 - y.count) }
+        return y
+    }
+
+    private static func sound(_ x: [Float], at start: Int, _ format: CMAudioFormatDescription) -> CMSampleBuffer? {
+        let bytes = x.count * 4
+        var block: CMBlockBuffer?, out: CMSampleBuffer?
+        guard CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: bytes, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block) == noErr,
+              let block, x.withUnsafeBytes({ $0.baseAddress.map { CMBlockBufferReplaceDataBytes(with: $0, blockBuffer: block, offsetIntoDestination: 0, dataLength: bytes) } }) == noErr,
+              CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: x.count / 2, presentationTimeStamp: CMTime(value: Int64(start), timescale: CMTimeScale(Mixer.rate)),
+                                                                   packetDescriptions: nil, sampleBufferOut: &out) == noErr else { return nil }
+        return out
+    }
+}

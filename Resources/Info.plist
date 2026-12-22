@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- scripts/build-app.sh replaces @VERSION@. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleIdentifier</key>
+	<string>engineering.chimera.vfx</string>
+	<key>CFBundleName</key>
+	<string>chimeraVFX</string>
+	<key>CFBundleDisplayName</key>
+	<string>chimeraVFX</string>
+	<key>CFBundleExecutable</key>
+	<string>chimeraVFX</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleSignature</key>
+	<string>????</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>CFBundleSupportedPlatforms</key>
+	<array>
+		<string>MacOSX</string>
+	</array>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.video</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticTermination</key>
+	<false/>
+	<key>NSSupportsSuddenTermination</key>
+	<false/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 wo1fs-1fx. Part of the Chimera family.</string>
+	<!-- ChimeraFX Studio is a page of the app's own, served on 127.0.0.1. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>What is said in your clips can be turned into captions. This happens on your Mac, nothing is sent anywhere.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Videos, pictures and sound on your desktop can be used in your projects. The files stay where they are.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Videos, pictures and sound in your Documents folder can be used in your projects. The files stay where they are.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Videos, pictures and sound in your Downloads folder can be used in your projects. The files stay where they are.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Videos, pictures and sound on this disk can be used in your projects. The files stay where they are.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Videos, pictures and sound on this server can be used in your projects. The files stay where they are.</string>
+	<!-- Drop files on the app's icon, or choose Open With. -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Video, Picture or Sound</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.movie</string>
+				<string>public.image</string>
+				<string>public.audio</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

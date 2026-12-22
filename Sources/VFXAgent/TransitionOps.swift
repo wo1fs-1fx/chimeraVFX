@@ -1,0 +1,131 @@
+import Foundation
+import VFXCore
+import VFXRender
+
+extension Op {
+    static let transitionOps: [Op] = [
+        Op("list_transitions", .transitions, .none, "The transitions, or those that fit some words", [Arg("query", .text, "Words like \"zoom\", \"soft\", \"glitch\"", aliases: ["search", "name", "filter"])],
+           aliases: ["transitions"], order: ["query"]) { try Library.effects($0, [.transition]) },
+        Op("add_transition", .transitions, .changes, "Puts a transition on a cut: before a clip, between two clips, on all cuts, or as a fade at the start or end of a clip", [
+            Arg("transition", .text, "Id or name; a cross dissolve without it", aliases: ["type", "name", "effect", "kind", "style"]),
+            Arg("clip", .clips, "The clip that comes in; its cut to the one before gets the transition. \"all\" for every cut on the main lane", aliases: ["clips", "to", "id", "target", "clip_id", "between"]),
+            Arg("side", .choice(["start", "end", "both"]), "Which side of the clip; start without it", aliases: ["edge", "position", "place", "where"]),
+            Arg("at", .time, "Or: the cut nearest to this time", aliases: ["time"]),
+            Arg("duration", .time, "Seconds; 0.5 without it", aliases: ["length", "seconds"]), Arg("ease", .text, "easyEase without it", aliases: ["easing"]),
+            Arg("align", .choice(["center", "start", "end"]), "Over the cut (center), after it (start) or before it (end); without it over the cut, or where there is footage for it"), .settings, .preset, .comp,
+        ], aliases: ["transition", "apply_transition", "add_fade", "crossfade", "add_transitions", "fade"], order: ["clip", "transition"], example: ["clip": "c2", "transition": "crossfade", "duration": 0.5], run: Transitions.add),
+        Op("remove_transition", .transitions, .changes, "Takes transitions off", [
+            .clips, Arg("side", .choice(["start", "end", "both"]), "Which side of the clip; both without it", aliases: ["edge", "position"]), .comp,
+        ], aliases: ["delete_transition", "remove_transitions", "clear_transitions"], order: ["clip"], example: ["clip": "c2"], run: Transitions.remove),
+    ]
+}
+
+enum Transitions {
+    /// One end of a clip.
+    struct Edge: Hashable { let clip: ID; let start: Bool }
+
+    static func def(_ name: String?, note: ((String) -> Void)? = nil) throws -> EffectDef {
+        if let name, !name.isEmpty {
+            return try Effects.def(name, [.transition], "transition", note: note)
+        }
+        guard let d = EffectRegistry.shared["crossfade"] ?? Effects.known([.transition]).first else { throw CommandError("There are no transitions in this version.") }
+        return d
+    }
+
+    /// How many seconds of footage are missing beyond a cut: after the end of the clip that goes, before the start of the one that comes.
+    private static func missing(_ place: Transition.Align, _ a: Clip, _ b: Clip, _ duration: Double, _ p: Project) -> Double {
+        let after = place == .start ? duration : place == .end ? 0 : duration / 2
+        return max(after - Timeline.handles(a, in: p).after, duration - after - Timeline.handles(b, in: p).before)
+    }
+
+    static func add(_ call: Call) throws -> CommandResult {
+        let name = try call.text("transition"), d = try def(name, note: call.warn), easeText = try call.text("ease"), align = try call.choice("align", ["center", "start", "end"], also: ["middle": "center"])
+        // A curve of one's own is kept as it was written.
+        let ease = try easeText.map(Motion.curve).map { $0.id == "custom" ? easeText ?? "easyEase" : $0.id } ?? "easyEase"
+        let side = try call.choice("side", ["start", "end", "both"], also: ["in": "start", "out": "end", "begin": "start", "beginning": "start", "before": "start", "after": "end", "startandend": "both"])
+        var settings = call["settings"]?.object ?? [:]
+        for r in call.takeRest() { settings[r.name] = r.value }
+        // "Fade to white" names its color.
+        if let c = d.params.first(where: { $0.kind == .color }), settings[c.id] == nil, settings["color"] == nil, let w = ["white", "black"].first(where: { Easing.key(name ?? "").contains($0) }), Easing.key(d.name).contains(w) == false { settings[c.id] = .string(w) }
+        let presetName = try call.text("preset")
+        let (text, edges, comp): (String, [Edge], ID) = try call.edit { p in
+            let f = try call.finder(p), c = f.comp, long = try f.length("duration") ?? 0.5, main = Timeline.lane(0, of: c)
+            guard !c.clips.isEmpty else { throw CommandError("The timeline is empty: there is no cut to put a transition on.") }
+            var edges: [Edge] = []
+            func cut(_ k: Clip, start: Bool) { let n = start ? nil : Timeline.neighbor(k, after: true, in: c); let e = n.map { Edge(clip: $0.id, start: true) } ?? Edge(clip: k.id, start: start); if !edges.contains(e) { edges.append(e) } }
+            if call.has("clip") {
+                let list = try f.editable(), whole = list.count > 2 || ["all", "main", "mainlane", "lane0"].contains(Easing.key(call["clip"]?.text ?? ""))
+                let pictures = list.filter { $0.kind.isVisual || $0.kind == .audio }
+                if side == nil, list.count == 2, let a = list.min(by: { $0.start < $1.start }), let b = list.max(by: { $0.start < $1.start }), Timeline.neighbor(a, after: true, in: c)?.id == b.id { cut(b, start: true) }
+                else if whole, side == nil {
+                    // Every cut between clips that touch; the two ends of the video stay clean.
+                    for k in pictures { if let n = Timeline.neighbor(k, after: false, in: c), pictures.contains(where: { $0.id == n.id }) { cut(k, start: true) } }
+                    if edges.isEmpty { throw CommandError("There are no cuts between these clips: \(Finder.some(list)). For a fade say \"side\": \"start\" or \"end\".") }
+                } else { for k in pictures { if side != "end" { cut(k, start: true) }; if side == "end" || side == "both" { cut(k, start: false) } } }
+            } else if let t = try f.moment("at") {
+                let cuts = c.clips.filter { $0.lane == 0 || main.isEmpty }.flatMap { [(Edge(clip: $0.id, start: true), $0.start), (Edge(clip: $0.id, start: false), $0.end)] }
+                guard let near = cuts.min(by: { abs($0.1 - t) < abs($1.1 - t) }), let k = c.clip(near.0.clip) else { throw CommandError("There is no cut near \(Show.time(t)).") }
+                if abs(near.1 - t) > 1 { throw CommandError("There is no cut near \(Show.time(t)); the nearest is at \(Show.time(near.1)).") }
+                cut(k, start: near.0.start)
+            } else {
+                for k in main.dropFirst() where Timeline.neighbor(k, after: false, in: c) != nil { cut(k, start: true) }
+                guard !edges.isEmpty else { throw CommandError("Say which “clip” the transition leads to. \(f.roster())") }
+                call.warn("No “clip” was named, so \(edges.count == 1 ? "the only cut" : "all \(edges.count) cuts") of the main lane got it.")
+            }
+            var made = Effect(id: "", type: d.id, params: try presetName.map { try Effects.preset($0, d).values.mapValues { Prop($0) } } ?? [:])
+            for (n, v) in settings.sorted(by: { $0.key < $1.key }) {
+                guard let s = Finder.setting(n, d, note: call.warn) else { call.warn("“\(d.name)” has no setting “\(n)”, so it was ignored.\(d.params.isEmpty ? "" : " It has: \(d.params.map(\.id).joined(separator: ", ")).")"); continue }
+                made.params[s.id] = Prop(try Read.value(v, s, old: s.def, name: "\(d.id).\(s.id)", Read.Scene(frame: c.size, rate: c.rate), note: call.warn))
+            }
+            var said: [String] = [], tight: [String] = [], short: [String] = [], longest = 0.0, lack = 0.0
+            for e in edges {
+                guard let k = c.clip(e.clip) else { continue }
+                let other = Timeline.neighbor(k, after: !e.start, in: c), most = min(k.duration, other?.duration ?? .infinity) * (other == nil ? 1 : 0.9), dur = max(c.frame * 2, min(long, most))
+                if long > most + 1e-6 { short.append(e.clip) }
+                longest = max(longest, dur)
+                let pair = other.map { e.start ? ($0, k) : (k, $0) }
+                var place = align.flatMap(Transition.Align.init) ?? .center
+                if let (a, b) = pair {
+                    // Both pictures should move all the time, so it goes to the side of the cut where there is footage. A clip that starts with its file has none before.
+                    if align == nil, let good = [Transition.Align.center, .start, .end].first(where: { missing($0, a, b, dur, p) < c.frame }) { place = good }
+                    let l = missing(place, a, b, dur, p)
+                    if l > c.frame { tight.append(k.id); lack = max(lack, l) }
+                }
+                let t = Transition(type: d.id, duration: dur, align: place, ease: ease, params: made.params)
+                Edits.change(k.id, c.id, in: &p) { if e.start { $0.transitionIn = t } else { $0.transitionOut = t } }
+                // One cut has one transition.
+                if e.start, let o = other { Edits.change(o.id, c.id, in: &p) { $0.transitionOut = nil } }
+                if let (a, b) = pair { said.append("\(a.id) → \(b.id) at \(Show.time(b.start))") } else { said.append(e.start ? "start of \(k.id)" : "end of \(k.id)") }
+            }
+            if !short.isEmpty { call.warn("Shorter than \(Show.seconds(long)) at \(short.joined(separator: ", ")): a transition can't be longer than the clips it joins.") }
+            if !tight.isEmpty { call.warn("There is no unused footage beyond the cut at \(tight.prefix(8).joined(separator: ", "))\(tight.count > 8 ? "…" : ""), so the picture stands still for a moment during the transition. Trim the clips there by \(Show.seconds(lack)) to avoid it.") }
+            let own = made.params.sorted { $0.key < $1.key }.compactMap { k, v in d.param(k).map { "\(k) \(Show.value(v.value, $0))" } }
+            let what = "\(d.name) (\(([Show.seconds(longest)] + own).joined(separator: ", ")))"
+            return (("\(what) on \(said.count == 1 ? said[0] : "\(said.count) places: \(said.prefix(16).joined(separator: ", "))\(said.count > 16 ? "…" : "")").", edges, c.id), "Add \(d.name)")
+        }
+        _ = comp
+        return CommandResult(text, data: Editing.data(edges.map(\.clip), ["transition": .string(d.id)]))
+    }
+
+    static func remove(_ call: Call) throws -> CommandResult {
+        let side = try call.choice("side", ["start", "end", "both"], also: ["in": "start", "out": "end"]) ?? "both"
+        let (n, ids): (Int, [ID]) = try call.edit { p in
+            let f = try call.finder(p), clips = try f.editable()
+            var n = 0
+            for k in clips {
+                if side != "end" {
+                    if k.transitionIn != nil { n += 1; Edits.change(k.id, f.comp.id, in: &p) { $0.transitionIn = nil } }
+                    // The cut's transition may be kept by the clip before it.
+                    if let o = Timeline.neighbor(k, after: false, in: f.comp), o.transitionOut != nil { n += 1; Edits.change(o.id, f.comp.id, in: &p) { $0.transitionOut = nil } }
+                }
+                if side != "start" {
+                    if k.transitionOut != nil, p.comp(f.comp.id)?.clip(k.id)?.transitionOut != nil { n += 1; Edits.change(k.id, f.comp.id, in: &p) { $0.transitionOut = nil } }
+                    if let o = Timeline.neighbor(k, after: true, in: f.comp), p.comp(f.comp.id)?.clip(o.id)?.transitionIn != nil { n += 1; Edits.change(o.id, f.comp.id, in: &p) { $0.transitionIn = nil } }
+                }
+            }
+            if n == 0 { throw CommandError("\(clips.count == 1 ? "\(clips[0].label) has no transition" : "None of these \(clips.count) clips has a transition")\(side == "both" ? "" : " at the \(side)").") }
+            return ((n, clips.map(\.id)), "Remove transitions")
+        }
+        return CommandResult("Removed \(Read.count(n, "transition")).", data: Editing.data(ids))
+    }
+}

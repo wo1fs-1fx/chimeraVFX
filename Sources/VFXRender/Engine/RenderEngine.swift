@@ -3,6 +3,7 @@ import CoreVideo
 import Foundation
 import ImageIO
 import Metal
+import os
 import simd
 import UniformTypeIdentifiers
 import VFXCore
@@ -27,8 +28,14 @@ public final class RenderEngine: @unchecked Sendable {
     private var glyphCache: [String: MTLTexture] = [:]
     /// One clear pixel, and a LUT that changes nothing: what empty slots are filled with.
     let clear: MTLTexture
+    /// What effects that follow the sound get when there is none.
+    let silence: MTLTexture
     let noLUT: MTLTexture
     private let turn = NSRecursiveLock()
+    /// The graphics processor gave up on something, and nobody waited for it.
+    let failed = OSAllocatedUnfairLock(initialState: false)
+    /// The project seen last, with a number that stands for it.
+    var known: (project: Project, number: Int)?
 
     public init(media: MediaSource? = nil, sound: SoundSource? = nil, subjects: SubjectSource? = nil) {
         self.media = media
@@ -41,6 +48,11 @@ public final class RenderEngine: @unchecked Sendable {
         one.usage = .shaderRead
         one.storageMode = .shared
         clear = d.makeTexture(descriptor: one)!
+        let line = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: 64, height: 2, mipmapped: false)
+        line.usage = .shaderRead
+        line.storageMode = .shared
+        silence = d.makeTexture(descriptor: line)!
+        silence.replace(region: MTLRegionMake2D(0, 0, 64, 2), mipmapLevel: 0, withBytes: [Float](repeating: 0, count: 64) + [Float](repeating: 0.5, count: 64), bytesPerRow: 256)
         clear.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [UInt8](repeating: 0, count: 4), bytesPerRow: 4)
         noLUT = LUTStore.texture(size: 2, [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(1, 1, 0), SIMD3(0, 0, 1), SIMD3(1, 0, 1), SIMD3(0, 1, 1), SIMD3(1, 1, 1)])!
     }
@@ -52,6 +64,10 @@ public final class RenderEngine: @unchecked Sendable {
         /// What went wrong, by clip or effect id: missing files, broken expressions.
         public let problems: [ID: String]
         public let commands: MTLCommandBuffer
+        /// Everything that was sent for the frame; `commands` are the last of them.
+        fileprivate let sent: [MTLCommandBuffer]
+        /// Why the graphics processor gave up on the frame, if it did. Known once `commands` are completed.
+        public var error: Error? { sent.lazy.compactMap(\.error).first }
     }
 
     /// Draws a composition at a time.
@@ -62,30 +78,38 @@ public final class RenderEngine: @unchecked Sendable {
     ///   - wait: returns once the picture is finished. Without it, wait for `commands` before reading the texture on the CPU.
     @discardableResult
     public func render(_ project: Project, comp: ID? = nil, at t: Double, scale: Double = 1, draft: Bool = false, into target: MTLTexture? = nil, transparent: Bool = false, wait: Bool = true) throws -> Output {
-        turn.lock(); defer { turn.unlock() }
         guard let c = project.comp(comp ?? project.main) else { throw CommandError("There is no composition “\(comp ?? "")”.") }
-        return try autoreleasepool {
-            let ctx = FrameContext(self, project: project, scale: scale, draft: draft)
-            pictures.tick()
+        return try frame(project, scale, draft) { ctx in
             let pic = try ctx.compose(c, at: t, scale: scale)
             let out = target ?? RenderEngine.target(gpu.device, pic.width, pic.height)
             ctx.output(pic.tex, into: out, background: transparent ? .clear : c.background, frame: c.rate.frame(at: t))
             var problems = ctx.problems
             for (k, m) in ctx.expressionErrors { problems[k] = "expression: \(m)" }
             let b = ctx.flush(wait: wait)
-            if let e = b.error { throw CommandError("The graphics processor gave up on this frame: \(e.localizedDescription)") }
-            return Output(texture: out, problems: problems, commands: b)
+            if pool.ranOut() { throw CommandError("There is not enough memory for this frame.") }
+            if wait, let e = ctx.error { throw CommandError("The graphics processor gave up on this frame: \(e.localizedDescription)") }
+            return Output(texture: out, problems: problems, commands: b, sent: ctx.sent)
         }
     }
 
     /// Runs drawing code of your own with this engine: thumbnails of effects, analysis.
     public func draw<R>(_ project: Project, scale: Double = 1, draft: Bool = false, _ work: (FrameContext) throws -> R) rethrows -> R {
+        try frame(project, scale, draft) { ctx in
+            let r = try work(ctx)
+            ctx.flush(wait: true)
+            if ctx.error != nil { forget() }
+            return r
+        }
+    }
+
+    private func frame<R>(_ project: Project, _ scale: Double, _ draft: Bool, _ work: (FrameContext) throws -> R) rethrows -> R {
         turn.lock(); defer { turn.unlock() }
-        let ctx = FrameContext(self, project: project, scale: scale, draft: draft)
-        pictures.tick()
-        let r = try work(ctx)
-        ctx.flush(wait: true)
-        return r
+        if failed.withLock({ f in defer { f = false }; return f }) { forget() }
+        return try autoreleasepool {
+            pictures.tick(); memory.tick(); pool.tick()
+            // Pictures are kept while they are only planned. When a frame is given up, some of them will never be drawn.
+            do { return try work(FrameContext(self, project: project, scale: scale, draft: draft)) } catch { forget(); throw error }
+        }
     }
 
     static func target(_ d: MTLDevice, _ w: Int, _ h: Int, _ format: MTLPixelFormat = .bgra8Unorm) -> MTLTexture {
@@ -112,8 +136,9 @@ public final class RenderEngine: @unchecked Sendable {
                        bitmapInfo: CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue), provider: p, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
-    /// What the numbers in our pictures mean: HD video.
-    public static let colorSpace = CGColorSpace(name: CGColorSpace.itur_709)!
+    /// What the numbers in our pictures mean: HD video, the way QuickTime shows it. (With the space called ITU-R 709 the system shows still pictures
+    /// darker and Metal layers lighter than that. The name is written out because the constant asks for macOS 15.)
+    public static let colorSpace = CGColorSpace(name: "kCGColorSpaceCoreMedia709" as CFString) ?? CGColorSpace(name: CGColorSpace.itur_709)!
 
     /// Writes an image file: PNG, or JPEG when the name says so.
     public static func write(_ image: CGImage, to url: URL, quality: Double = 0.9) throws {
@@ -162,69 +187,131 @@ public final class RenderEngine: @unchecked Sendable {
     }
 }
 
-/// The last result of each feedback effect (trails, video feedback).
+/// What feedback effects (trails, video feedback) made last: each frame of theirs builds on the one before.
 final class FeedbackMemory: @unchecked Sendable {
-    private var list: [Int: (frame: Int, picture: Picture, used: Int)] = [:]
+    struct State {
+        let frame: Int
+        /// Seconds into the clip.
+        let t: Double
+        /// What the effect made, and from what.
+        let picture: Picture, input: Picture
+        /// The time of the state it went on from.
+        let from: Double?
+        /// Stands for the project and the effect as they were.
+        let mark: Int
+        /// Drawn quickly, or with pictures only near the right ones: good enough to go on with while playing.
+        let rough: Bool
+        var used = 0
+        var bytes: Int { picture.tex.bytes + input.tex.bytes }
+    }
+    private var list: [String: [State]] = [:]
     private var clock = 0
+    private let limit = max(384, min(1024, Int(ProcessInfo.processInfo.physicalMemory / 1_048_576 / 32))) * 1_048_576
 
-    func get(_ key: Int, frame: Int) -> Picture? {
-        guard let e = list[key], e.frame == frame else { return nil }
-        return e.picture
+    /// Called for every frame. What wasn't needed for some seconds is let go.
+    func tick() {
+        clock += 1
+        if clock % 30 == 0 { drop { self.clock - $0.used > 120 } }
     }
 
-    func put(_ key: Int, frame: Int, _ p: Picture) {
-        clock += 1
-        list[key] = (frame, p, clock)
-        if list.count > 24, let old = list.min(by: { $0.value.used < $1.value.used })?.key { list[old] = nil }
+    /// The newest state that fits; among those of the same frame, the one nearest to `t`.
+    func find(_ key: String, near t: Double, _ fits: (State) -> Bool) -> State? {
+        guard let l = list[key], let i = l.indices.filter({ fits(l[$0]) }).max(by: { (l[$0].frame, -abs(l[$0].t - t)) < (l[$1].frame, -abs(l[$1].t - t)) }) else { return nil }
+        list[key]![i].used = clock
+        return l[i]
+    }
+
+    func put(_ key: String, _ s: State) {
+        var s = s, l = list[key, default: []]
+        s.used = clock
+        // Two of each row are enough: the last one for the next frame, the one before for the same frame again.
+        let old = s.from.flatMap { f in l.first { $0.t == f }?.from }
+        l.removeAll { $0.mark != s.mark || $0.t == s.t || $0.t == old }
+        l.append(s)
+        list[key] = l
+        var total = list.values.reduce(0) { $0 + $1.reduce(0) { $0 + $1.bytes } }
+        // What the frame before used is needed for this one.
+        while total > limit, let least = list.values.flatMap({ $0 }).filter({ $0.used < clock - 1 }).map(\.used).min() {
+            drop { $0.used == least }
+            total = list.values.reduce(0) { $0 + $1.reduce(0) { $0 + $1.bytes } }
+        }
+    }
+
+    private func drop(_ over: (State) -> Bool) {
+        for k in list.keys { list[k]!.removeAll(where: over); if list[k]!.isEmpty { list[k] = nil } }
     }
 
     func clear() { list = [:] }
+
+    /// For tests.
+    var bytes: Int { list.values.reduce(0) { $0 + $1.reduce(0) { $0 + $1.bytes } } }
 }
 
 /// The last finished picture of each clip, so what doesn't change isn't drawn again.
 final class PictureCache: @unchecked Sendable {
-    struct Entry { let key: Int; let picture: Picture; let source: SourceFrame?; var used: Int }
+    struct Entry {
+        let key: Int
+        let picture: Picture
+        /// What went wrong while it was drawn.
+        let problems: [ID: String]
+        /// Drawn quickly: not good enough for a still frame.
+        let draft: Bool
+        var used = 0
+    }
     private var list: [String: Entry] = [:]
     private var clock = 0
+    private(set) var bytes = 0
     private let limit = max(256, min(1536, Int(ProcessInfo.processInfo.physicalMemory / 1_048_576 / 24))) * 1_048_576
 
+    /// Called for every frame.
     func tick() {
         clock += 1
-        guard clock % 30 == 0 else { return }
-        list = list.filter { clock - $0.value.used < 600 }
-        var total = list.values.reduce(0) { $0 + $1.picture.tex.bytes }
-        for (k, e) in list.sorted(by: { $0.value.used < $1.value.used }) where total > limit { total -= e.picture.tex.bytes; list[k] = nil }
+        if clock % 30 == 0 { for (k, e) in list where clock - e.used > 600 { drop(k) } }
     }
 
-    func get(_ slot: String, _ key: Int) -> Entry? {
-        guard var e = list[slot], e.key == key else { return nil }
-        e.used = clock
-        list[slot] = e
+    func get(_ slot: String, _ key: Int, draft: Bool) -> Entry? {
+        guard let e = list[slot], e.key == key, draft || !e.draft else { return nil }
+        list[slot]!.used = clock
         return e
     }
 
-    func put(_ slot: String, _ key: Int, _ p: Picture, _ s: SourceFrame?) { list[slot] = Entry(key: key, picture: p, source: s, used: clock) }
-    func clear() { list = [:] }
+    func put(_ slot: String, _ e: Entry) {
+        drop(slot)
+        list[slot] = e
+        list[slot]!.used = clock
+        bytes += e.picture.tex.bytes
+        while bytes > limit, list.count > 1, let old = list.min(by: { $0.value.used < $1.value.used })?.key { drop(old) }
+    }
+
+    private func drop(_ slot: String) { if let e = list.removeValue(forKey: slot) { bytes -= e.picture.tex.bytes } }
+    func clear() { list = [:]; bytes = 0 }
 }
 
 /// .cube files as 3D textures.
 final class LUTStore: @unchecked Sendable {
-    private var list: [String: (date: Date?, texture: MTLTexture?)] = [:]
+    private var list: [String: (mark: FileMark?, texture: MTLTexture?, problem: String?)] = [:]
+    private var order: [String] = []
+
+    /// Tells whether the file is still the same one.
+    func mark(_ path: String) -> FileMark? { path.isEmpty ? nil : FileMark(URL(fileURLWithPath: (path as NSString).expandingTildeInPath)) }
 
     func texture(_ path: String, problems: inout [ID: String], id: ID) -> MTLTexture? {
         guard !path.isEmpty else { return nil }
-        let p = (path as NSString).expandingTildeInPath
-        let date = (try? FileManager.default.attributesOfItem(atPath: p))?[.modificationDate] as? Date
-        if let e = list[p], e.date == date {
-            if e.texture == nil { problems[id] = "The LUT \((p as NSString).lastPathComponent) could not be read." }
+        let p = (path as NSString).expandingTildeInPath, now = mark(path)
+        order.removeAll { $0 == p }
+        order.append(p)
+        if let e = list[p], e.mark == now {
+            if let m = e.problem { problems[id] = m }
             return e.texture
         }
-        var t: MTLTexture?
+        if list[p] != nil { Outside.changed() }
+        var t: MTLTexture?, problem: String?
         do {
             let c = try CubeFile(contentsOf: URL(fileURLWithPath: p))
             t = LUTStore.texture(size: c.size, c.colors)
-        } catch { problems[id] = "\(error)" }
-        list[p] = (date, t)
+        } catch { problem = "\(error)"; problems[id] = problem }
+        list[p] = (now, t, problem)
+        if order.count > 24 { list[order.removeFirst()] = nil }
         return t
     }
 

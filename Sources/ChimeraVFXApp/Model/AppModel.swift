@@ -1,0 +1,551 @@
+import AppKit
+import Foundation
+import Observation
+import VFXAgent
+import VFXCore
+import VFXRender
+
+/// The open project and everything the panels share: what is selected, the undo history, saving.
+/// Panels read from it (it is observable) and change things only through its methods, so every change can be undone,
+/// is saved, and shows up everywhere, whether a person or an agent made it.
+@MainActor @Observable
+final class AppModel {
+    @ObservationIgnored let store = ProjectStore()
+    /// Files, sound and cutouts for the viewer.
+    @ObservationIgnored let media = MediaPool()
+    @ObservationIgnored let mixer = Mixer()
+    @ObservationIgnored let subjects = SubjectFinder()
+
+    let player: Player
+    let timeline = TimelineState()
+    let viewer = ViewerState()
+    let panels = PanelState()
+    let agents = AgentState()
+    let start = StartState()
+    let exports = ExportQueue()
+    let palette = CommandList()
+    let tour = Tour()
+
+    init() {
+        player = Player(media: media, mixer: mixer, subjects: subjects)
+        player.model = self
+        start.model = self
+        exports.model = self
+        palette.model = self
+        tour.model = self
+    }
+
+    // MARK: The project
+
+    /// nil while the start screen shows.
+    private(set) var project: Project?
+    /// Goes up with every change.
+    private(set) var revision = 0
+    /// Compositions opened inside one another; the last one is on the timeline. Empty for the main one.
+    private(set) var trail: [ID] = []
+
+    /// The composition on the timeline.
+    var comp: Comp { project?.comp(trail.last) ?? project?.mainComp ?? AppModel.nothing }
+    var compID: ID { comp.id }
+    static let nothing = Comp(id: "nothing", name: "")
+
+    // MARK: What is selected
+
+    /// The selected clips.
+    private(set) var selection: Set<ID> = []
+    /// The clip the inspector shows: the one clicked last.
+    private(set) var lead: ID?
+    var keys: Set<KeyRef> = []
+    var transition: TransitionRef?
+    var marker: ID?
+    /// The effect and the mask being worked on, within the lead clip.
+    var effect: ID?
+    var mask: ID?
+
+    var clip: Clip? { comp.clip(lead) }
+    var clips: [Clip] { comp.clips.filter { selection.contains($0.id) } }
+
+    // MARK: Messages
+
+    struct Toast: Equatable {
+        struct Button { let title: String; let run: @MainActor () -> Void }
+        let text: String
+        let bad: Bool
+        let id: Int
+        var buttons: [Button] = []
+        static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
+    }
+    private(set) var toast: Toast?
+    /// The pointer is on the message: it stays.
+    var toastHeld = false
+    /// What the renderer couldn't draw as it should, by clip or effect.
+    var problems: [ID: String] = [:]
+    /// Clips an agent changed a moment ago: they glow.
+    private(set) var glowing: [ID: Date] = [:]
+    @ObservationIgnored private var toasts = 0
+    /// Files being looked at before they appear in the project.
+    var importing = 0
+
+    /// A short message at the bottom of the window, with buttons for what one may want to do next ("Undo", "Show in Finder").
+    func say(_ text: String, bad: Bool = false, _ buttons: [Toast.Button] = []) {
+        toasts += 1
+        let t = Toast(text: text, bad: bad, id: toasts, buttons: buttons)
+        toast = t
+        toastHeld = false
+        endToast(t, after: buttons.isEmpty ? (bad ? 6 : 3) : 9)
+    }
+
+    func endToast() { toast = nil; toastHeld = false }
+    private func endToast(_ t: Toast, after s: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in MainActor.assumeIsolated {
+            guard let self, self.toast == t else { return }
+            if self.toastHeld { self.endToast(t, after: 1) } else { self.endToast() }
+        } }
+    }
+
+    /// Runs something that can fail and says why when it does.
+    func attempt(_ work: () throws -> Void) { do { try work() } catch { say("\(error.localizedDescription)", bad: true) } }
+
+    // MARK: Opening and saving
+
+    /// Opens a project from its file. The one that is open already stays as it is: it can be newer than its file.
+    func open(_ id: ID) {
+        if project?.id != id { whenSaved { [weak self] in guard let self else { return }; self.attempt { self.begin(try self.store.load(id)) } } }
+    }
+
+    func open(_ p: Project) { whenSaved { [weak self] in self?.begin(p) } }
+
+    private func begin(_ p: Project) {
+        forget()
+        project = p
+        revision += 1
+        player.seek(0)
+        timeline.fit(0, max(10, comp.duration))
+        Saved.set("lastProject", p.id)
+        player.refresh()
+        if !store.exists(p.id) { saveSoon() }
+        let odd = store.remarks(p.id)
+        if let first = odd.first { say("This file has mistakes: \(first)\(odd.count > 1 ? " (and \(odd.count - 1) more)" : ""). It is kept in the trash folder as it was when you change it.", bad: true) }
+    }
+
+    /// Back to the start screen.
+    func close() { whenSaved { [weak self] in self?.forget() } }
+
+    /// Lets go of the open project, saved or not, and of what was going on in it: in the next one the same ids are other things.
+    private func forget() {
+        player.pause()
+        player.tryOut(nil)
+        viewer.endPick(nil)
+        viewer.bypass = nil; viewer.typing = nil; viewer.fullScreen = false
+        Flyout.shared.close()
+        saving?.cancel()
+        unsaved = false; saveProblem = nil
+        project = nil
+        trail = []
+        breakGesture()
+        undone = []; done = []
+        clearSelection()
+        problems = [:]
+        timeline.opened = []; timeline.curves = []; timeline.renaming = nil
+        Saved.set("lastProject", nil)
+    }
+
+    @discardableResult
+    func create(_ name: String, width: Int, height: Int, fps: Double) -> Project {
+        let p = Project(id: store.freeID(name), name: name, width: width, height: height, fps: fps)
+        whenSaved { [weak self] in guard let self else { return }; self.attempt { try self.store.save(p) }; self.begin(p) }
+        return p
+    }
+
+    /// There are changes that aren't on disk yet.
+    private(set) var unsaved = false
+    /// Why they can't be saved, in plain words. It is tried again and again.
+    private(set) var saveProblem: String?
+    /// The message that said so.
+    @ObservationIgnored private var complaint: Toast?
+    /// Seconds: how long the work rests before it is saved, how long it waits for that at most, how long until the next try after a failure.
+    @ObservationIgnored var saveDelay = (rest: 0.8, most: 5.0, again: 10.0)
+    @ObservationIgnored private var saving: DispatchWorkItem?
+    @ObservationIgnored private var unsavedSince = Date()
+    @ObservationIgnored private var writing = false
+    @ObservationIgnored private let disk = DispatchQueue(label: "vfx.save", qos: .userInitiated)
+
+    private func saveSoon() {
+        if !unsaved { unsaved = true; unsavedSince = Date() }
+        save(in: min(saveDelay.rest, max(0, saveDelay.most - Date().timeIntervalSince(unsavedSince))))
+    }
+
+    private func save(in seconds: Double) {
+        saving?.cancel()
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.save() } }
+        saving = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
+    }
+
+    /// Writes the project in the background. Another program can hold the file for a while: no second one waits for it then.
+    private func save() {
+        guard unsaved, !writing, let p = project else { return }
+        writing = true
+        let version = revision, store = store
+        disk.async {
+            let r = Result { try store.save(p) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                guard let self else { return }
+                self.writing = false
+                guard self.unsaved else { return }
+                guard self.project?.id == p.id else { return self.saveSoon() }
+                let first = self.saveProblem == nil
+                self.saved(version, r)
+                if first, let why = self.saveProblem { self.say("“\(p.name)” is not saved. \(why)", bad: true); self.complaint = self.toast }
+            } }
+        }
+    }
+
+    /// What became of a version of the project that was to be written.
+    private func saved(_ version: Int, _ r: Result<Void, Error>) {
+        var problem: Error?
+        if case .failure(let e) = r { problem = e }
+        // Somebody else saved it since it was read here: both versions stay, theirs on screen and this one an undo away.
+        if problem is ProjectChanged, let id = project?.id, let theirs = try? store.load(id) { takeOver(theirs); problem = nil }
+        if let m = problem?.localizedDescription {
+            saveProblem = m.contains("No space left") ? "The disk is full." : (m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") ? "Its folder can't be changed." : m)
+        } else if saveProblem != nil {
+            saveProblem = nil
+            if let c = complaint, toast == c { endToast() }
+        }
+        unsavedSince = Date()
+        if problem != nil { save(in: saveDelay.again) } else if version == revision { saving?.cancel(); unsaved = false } else { save(in: saveDelay.rest) }
+    }
+
+    /// Waits until everything is on disk. False when it can't be: `saveProblem` says why, or another program had changed the file and
+    /// both versions are here now.
+    @discardableResult
+    func saveNow() -> Bool {
+        endTyping()
+        guard unsaved, let p = project else { return true }
+        let store = store
+        // (A version that is being written at this moment comes first.)
+        saved(revision, disk.sync { Result { try store.save(p) } })
+        return !unsaved
+    }
+
+    /// A value that is being typed is taken over, as with a click elsewhere: it would be lost, or missing in what is made of the project.
+    func endTyping() { for w in NSApplication.shared.windows where w.firstResponder is NSText { w.makeFirstResponder(nil) } }
+
+    /// Runs what takes the open project away once all of it is on disk. When it can't be saved it stays, and the person is asked.
+    func whenSaved(_ next: @escaping @MainActor () -> Void) { if saveNow() { next() } else { askAboutSaving(next) } }
+
+    /// For when `saveNow()` said no.
+    func askAboutSaving(_ next: @escaping @MainActor () -> Void) {
+        // (With two versions there is nothing to ask: a message offers the other one.)
+        guard let p = project, let why = saveProblem else { return }
+        panels.over = nil; panels.showExport = false
+        panels.question = Question(title: "“\(p.name)” can't be saved", text: "\(why)\n\nWhat you changed since it was last saved is only here.", button: "Try Again",
+                                   other: .init(button: "Discard Changes") { [weak self] in self?.forget(); next() }) { [weak self] in self?.whenSaved(next) }
+    }
+
+    // MARK: Changing things
+
+    /// A version of the project to go back to, with what was selected then.
+    struct Step {
+        fileprivate(set) var name: String, who: String?, before: Project
+        let selection: Set<ID>, lead: ID?, keys: Set<KeyRef>, transition: TransitionRef?, marker: ID?, effect: ID?, mask: ID?, trail: [ID]
+        fileprivate(set) var playhead: Double
+    }
+    private(set) var done: [Step] = []
+    private(set) var undone: [Step] = []
+    /// A drag or slider move in progress: its many small changes become one undo step.
+    @ObservationIgnored private(set) var gesture: String?
+    /// The project as it was when the gesture began. Drags work out their result from this, not from the last small step.
+    @ObservationIgnored private(set) var base: Project?
+    /// What could be redone when it began.
+    @ObservationIgnored private var redoable: [Step] = []
+    /// A gesture that another change put an end to, and when it was last heard of.
+    @ObservationIgnored private var broken: (name: String, at: Double)?
+
+    private func step(_ name: String, _ who: String?, _ before: Project) -> Step {
+        Step(name: name, who: who, before: before, selection: selection, lead: lead, keys: keys, transition: transition, marker: marker, effect: effect, mask: mask, trail: trail, playhead: player.time)
+    }
+    private func record(_ s: Step) {
+        done.append(s)
+        if done.count > 300 { done.removeFirst(done.count - 300) }
+        undone = []
+    }
+
+    /// Every change goes through here. Changes with the same `gesture` are one undo step until `endGesture()`. What changes nothing leaves none.
+    @discardableResult
+    func edit<R>(_ name: String, gesture g: String? = nil, who: String? = nil, _ change: (inout Project) throws -> R) rethrows -> R? {
+        guard let before = project else { return nil }
+        var p = before
+        let r = try change(&p)
+        guard !p.same(as: before) else { return r }
+        if g == nil || g != gesture {
+            breakGesture()
+            let ahead = undone
+            record(step(name, who, before))
+            if let g { gesture = g; base = before; redoable = ahead }
+        }
+        take(p)
+        return r
+    }
+
+    /// Like `edit`, for drags: `change` always starts from the project as it was before the gesture. nil when nothing happened,
+    /// because another change came in between: what is left of the drag then would start from the wrong place.
+    @discardableResult
+    func drag<R>(_ name: String, _ g: String, _ change: (inout Project) throws -> R) rethrows -> R? {
+        // (Some drags always have the same name. After a rest it is a new one.)
+        if let b = broken, b.name == g, CACurrentMediaTime() - b.at < 2 { broken?.at = CACurrentMediaTime(); return nil }
+        let from = gesture == g ? base : nil
+        return try edit(name, gesture: g) { p in
+            if let from { p = from }
+            return try change(&p)
+        }
+    }
+
+    /// A change that the person's hand didn't make: a file is ready, an agent did something. In the middle of a drag it goes in before
+    /// the drag, which goes on as if it had always been there. `change` runs twice then, so it must not add up anything outside.
+    /// It also says what it did, for the Undo menu.
+    @discardableResult
+    func meanwhile<R>(who: String? = nil, _ change: (inout Project) throws -> (R, String)) rethrows -> R? {
+        guard let before = project else { return nil }
+        var p = before
+        let (r, name) = try change(&p)
+        guard !p.same(as: before) else { return r }
+        if let who { p.note(who, name); glow(from: before, to: p) }
+        if let start = base, var own = done.last {
+            var b = start
+            // Both times it gives out the same ids.
+            b.counter = before.counter
+            if (try? change(&b)) != nil, !b.same(as: start) {
+                if let who { b.note(who, name) }
+                own.name = name; own.who = who
+                done[done.count - 1].before = b
+                done.insert(own, at: done.count - 1)
+                base = b
+                redoable = []
+                take(p)
+                return r
+            }
+        }
+        // It has to do with what is being dragged: that ends here.
+        breakGesture()
+        record(step(name, who, before))
+        take(p)
+        return r
+    }
+
+    /// Changes the composition on the timeline.
+    @discardableResult
+    func editComp<R>(_ name: String, gesture: String? = nil, _ change: (inout Comp) throws -> R) rethrows -> R? {
+        let id = compID
+        return try edit(name, gesture: gesture) { p in try p.edit(id, change) } ?? nil
+    }
+
+    /// Changes one clip.
+    func editClip(_ id: ID, _ name: String, gesture: String? = nil, _ change: (inout Clip) -> Void) {
+        editComp(name, gesture: gesture) { c in if let i = c.index(id) { change(&c.clips[i]) } }
+    }
+
+    /// What Escape gives up before anything else: set by a view while something is dragged there.
+    @ObservationIgnored var giveUp: (@MainActor () -> Void)?
+
+    func endGesture() {
+        // Back where it began: as if nothing had happened.
+        if let b = base, let p = project, p.same(as: b), !done.isEmpty { done.removeLast(); undone = redoable }
+        gesture = nil; base = nil; redoable = []; broken = nil
+        if player.playing { player.refresh() }
+    }
+    /// Another change comes in between: what was dragged so far stays, and what is left of the drag does nothing.
+    private func breakGesture() {
+        guard let g = gesture else { return }
+        endGesture()
+        broken = (g, CACurrentMediaTime())
+    }
+    /// Counts the gestures that were given up, so that the rest of such a drag does nothing.
+    @ObservationIgnored private(set) var givenUp = 0
+    /// Gives a gesture up: everything is as it was before it (Escape during a drag).
+    func cancelGesture() {
+        broken = nil
+        guard gesture != nil, let b = base else { return }
+        givenUp += 1
+        undone = redoable
+        gesture = nil; base = nil; redoable = []
+        let s = done.popLast()
+        take(b)
+        if let s { reselect(s) }
+    }
+
+    private func take(_ p: Project) {
+        var p = p
+        p.modified = Date()
+        // An id that was given out is never given out again, or an agent could take a new clip for the one it made before Undo.
+        p.counter = max(p.counter, project?.counter ?? 0)
+        project = p
+        revision += 1
+        prune()
+        saveSoon()
+        player.refresh()
+    }
+
+    func undo() { step(from: \.done, to: \.undone, "Undid") }
+    func redo() { step(from: \.undone, to: \.done, "Redid") }
+
+    private func step(from: ReferenceWritableKeyPath<AppModel, [Step]>, to: ReferenceWritableKeyPath<AppModel, [Step]>, _ word: String) {
+        breakGesture()
+        guard let now = project, let s = self[keyPath: from].popLast() else { return }
+        // Both ways show where the change was made.
+        let here = compID
+        trail = s.trail
+        var back = step(s.name, s.who, now)
+        back.playhead = s.playhead
+        self[keyPath: to].append(back)
+        take(s.before)
+        if compID != here { timeline.fit(0, max(5, comp.duration)); player.seek(s.playhead) }
+        reselect(s)
+        say(s.who.map { "\(word) \(s.name) by \($0)" } ?? "\(word) \(s.name)")
+    }
+
+    /// What was selected at a step is selected again.
+    private func reselect(_ s: Step) {
+        selection = s.selection; lead = s.lead; keys = s.keys
+        transition = s.transition; marker = s.marker; effect = s.effect; mask = s.mask
+        prune()
+    }
+
+    /// Lets go of selected things that are gone.
+    private func prune() {
+        trail = trail.filter { project?.comp($0) != nil }
+        let c = comp, ids = Set(c.clips.map(\.id))
+        if !selection.isSubset(of: ids) { selection.formIntersection(ids) }
+        if let l = lead, !ids.contains(l) { lead = selection.first }
+        if let k = clip {
+            if let e = effect, k.effect(e) == nil { effect = nil }
+            if let m = mask, k.mask(m) == nil { mask = nil }
+        } else { effect = nil; mask = nil }
+        if let t = transition { let k = c.clip(t.clip); if (t.atStart ? k?.transitionIn : k?.transitionOut) == nil { transition = nil } }
+        if let m = marker, !c.markers.contains(where: { $0.id == m }) { marker = nil }
+        if !keys.isEmpty {
+            var props: [PropRef: Prop] = [:]
+            for r in Set(keys.map(\.prop)) { props[r] = c.clip(r.clip)?.stored(r) }
+            let there = keys.filter { props[$0.prop]?.keyIndex(at: $0.t) != nil }
+            if there.count < keys.count { keys = there }
+        }
+        // (Clips of the other compositions stay open for when one comes back to them.)
+        if !timeline.opened.isSubset(of: ids) { timeline.opened.formIntersection(project?.comps.flatMap(\.clips).map(\.id) ?? []) }
+    }
+
+    /// Takes over a whole new version that someone else made, as an undo step with their name.
+    func received(from who: String, _ name: String, _ p: Project) {
+        guard let before = project, before.id == p.id, !p.same(as: before) else { return }
+        breakGesture()
+        record(step(name, who, before))
+        take(p)
+        glow(from: before, to: p)
+    }
+
+    /// Clips that someone else changed glow for a moment.
+    private func glow(from before: Project, to p: Project) {
+        let old = Dictionary(before.comps.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), now = Date()
+        for k in p.comps.flatMap(\.clips) where old[k.id] != k { glowing[k.id] = now }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in MainActor.assumeIsolated { self?.glowing = self?.glowing.filter { $0.value > now } ?? [:] } }
+    }
+
+    // MARK: Selecting
+
+    /// Clips are selected by themselves: an effect, a mask or a marker that was worked on isn't meant any more.
+    func select(_ id: ID?, extending: Bool = false) {
+        transition = nil; marker = nil; keys = []; effect = nil; mask = nil
+        guard let id else { if !extending { clearSelection() }; return }
+        if extending {
+            if selection.contains(id) { selection.remove(id); if lead == id { lead = selection.first } } else { selection.insert(id); lead = id }
+        } else {
+            selection = [id]; lead = id
+        }
+    }
+
+    func select(_ ids: Set<ID>, lead l: ID? = nil) {
+        transition = nil; marker = nil; keys = []; effect = nil; mask = nil
+        selection = ids
+        lead = l ?? (lead.flatMap { ids.contains($0) ? $0 : nil } ?? comp.clips.first { ids.contains($0.id) }?.id)
+        prune()
+    }
+
+    func select(transition t: TransitionRef?) { clearSelection(); transition = t }
+    func select(marker m: ID?) { clearSelection(); marker = m }
+
+    func clearSelection() {
+        if !selection.isEmpty { selection = [] }
+        lead = nil; keys = []; transition = nil; marker = nil; effect = nil; mask = nil
+    }
+
+    // MARK: Nested compositions
+
+    /// The clips that nested compositions were opened from.
+    @ObservationIgnored private var doors: [ID: ID] = [:]
+
+    /// Into a nested composition. The playhead stays on the same picture, when it was on the clip that plays it.
+    func enter(_ comp: ID) {
+        guard project?.comp(comp) != nil, comp != compID else { return }
+        player.pause()
+        let t = player.time, clips = self.comp.clips.filter { $0.comp == comp }
+        let door = clips.first { $0.id == lead } ?? clips.first { $0.contains(t) } ?? clips.first
+        let inside = door.map { evaluator.sourceTime($0, at: $0.contains(t) ? t - $0.start : 0) } ?? t
+        doors[comp] = door?.id
+        clearSelection()
+        trail.append(comp)
+        timeline.fit(0, max(5, self.comp.duration))
+        player.seek(min(max(0, inside), max(0, self.comp.duration - self.comp.frame)))
+        player.refresh()
+    }
+
+    /// Back out, to the `level`th composition (0 is the main one). The playhead stays on the same picture, and the clip that shows it is selected.
+    func leave(to level: Int) {
+        guard level < trail.count else { return }
+        player.pause()
+        var t = player.time, door: Clip?
+        while trail.count > level {
+            let inner = trail.removeLast(), clips = comp.clips.filter { $0.comp == inner }
+            door = clips.first { $0.id == doors[inner] } ?? clips.first
+            if let k = door { t = place(k, showing: t) }
+        }
+        clearSelection()
+        if let k = door { select(k.id) }
+        timeline.fit(0, max(5, comp.duration))
+        player.seek(min(t, comp.duration))
+        player.refresh()
+    }
+
+    /// When a clip shows the moment `s` of what it plays.
+    private func place(_ k: Clip, showing s: Double) -> Double {
+        var x = (s - k.sourceIn) / max(0.001, k.speed)
+        if k.reversed { x = k.duration - x }
+        if k.props["timeRemap"]?.isAnimated ?? false {
+            // This can't be turned around: the nearest of its frames is looked for.
+            let step = max(comp.frame, k.duration / 2000), e = evaluator
+            x = stride(from: 0, to: k.duration, by: step).map { ($0, abs(e.sourceTime(k, at: $0) - s)) }.min { $0.1 < $1.1 }?.0 ?? 0
+        }
+        return comp.snapToFrame(k.start + min(max(0, x), max(0, k.duration - comp.frame)))
+    }
+
+    // MARK: Values at the playhead
+
+    @ObservationIgnored private var evaluating: (revision: Int, comp: ID, e: Evaluator)?
+    /// Works out properties of the composition on the timeline.
+    var evaluator: Evaluator {
+        let rev = revision
+        if let c = evaluating, c.revision == rev, c.comp == compID { return c.e }
+        let p = project ?? Project(id: "nothing", name: ""), id = compID, sound = mixer
+        let e = Evaluator(project: p, comp: comp, loudness: { sound.loudness(p, comp: id, at: $0) })
+        evaluating = (rev, id, e)
+        return e
+    }
+
+    /// Seconds from the start of a clip to the playhead, kept inside the clip.
+    func localTime(_ k: Clip) -> Double { (player.calm - k.start).clamped(0, max(0, k.duration)) }
+
+    /// What a property is at the playhead (or at a time in its clip).
+    func value(_ r: PropRef, at t: Double? = nil) -> Value {
+        guard let k = comp.clip(r.clip), let s = k.spec(r) else { return .number(0) }
+        return evaluator.value(k.stored(r), s, clip: k, at: t ?? localTime(k), key: k.key(r))
+    }
+}

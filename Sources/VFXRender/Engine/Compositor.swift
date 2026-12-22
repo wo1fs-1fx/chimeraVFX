@@ -6,7 +6,8 @@ import VFXCore
 struct SourceUniforms {
     var uvA = SIMD4<Float>(1, 0, 0, 1), uvB = SIMD4<Float>(0, 0, 1, 0)
     var yuv0 = SIMD4<Float>.zero, yuv1 = SIMD4<Float>.zero, yuv2 = SIMD4<Float>.zero
-    var color = SIMD4<Float>(0, 0, 1, 1), crop = SIMD4<Float>(0, 0, 1, 1), cropMore = SIMD4<Float>.zero, size = SIMD4<Float>.zero, pad = SIMD4<Float>(0, 0, 1, 1)
+    var color = SIMD4<Float>(0, 0, 1, 1), crop = SIMD4<Float>(0, 0, 1, 1), cropMore = SIMD4<Float>.zero, size = SIMD4<Float>.zero, chroma = SIMD4<Float>.zero
+    var pad = SIMD4<Float>(0, 0, 1, 1)
 }
 
 struct LayerUniforms {
@@ -26,81 +27,106 @@ extension FrameContext {
 
     private enum Item {
         case clip(Clip)
-        /// Two clips (or one and nothing) mixed by a transition, already flat.
-        case mixed(Picture, BlendMode)
-        /// A transition that involves an adjustment clip works on everything below.
-        case adjusting(TransitionWindow, Clip?, Clip?)
+        /// Two clips (or one and nothing) mixed by a transition; more when a short clip still arrives while it leaves.
+        case changing([Change])
     }
+    /// A transition that runs now, and those of its clips that show.
+    private typealias Change = (window: TransitionWindow, from: Clip?, to: Clip?)
 
     // MARK: A whole frame
 
     /// Draws a composition at a time, over nothing. `until` stops below that clip.
     func compose(_ comp: Comp, at time: Double, scale: Double, until stop: ID? = nil) throws -> Picture {
         depth += 1
-        defer { depth -= 1 }
-        guard depth <= 12 else { throw CommandError("The compositions are nested too deep.") }
+        let known = mattes
+        defer { depth -= 1; mattes = known }
         let w = max(1, Int((Double(comp.width) * scale).rounded())), h = max(1, Int((Double(comp.height) * scale).rounded()))
-        let canvas = Picture(tex: pool.take(w, h), width: w, height: h, margin: 0, scale: scale)
+        var canvas = Picture(tex: pool.take(w, h), width: w, height: h, margin: 0, scale: scale)
         clear(canvas.tex.mtl)
 
         let mattes = Set(comp.clips.compactMap { $0.matte?.clip })
         let solo = comp.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }
         func shows(_ c: Clip) -> Bool { c.enabled && c.kind.isVisual && !mattes.contains(c.id) && !comp.lane(c.lane).hidden && (!solo || c.solo) }
 
-        var items: [(lane: Int, start: Double, item: Item, clips: [ID])] = []
-        var flat: [ID: Picture] = [:]
-        for win in Timeline.transitions(comp).sorted(by: { $0.start < $1.start }) where time >= win.start - 1e-9 && time < win.end - 1e-9 {
+        // A short clip can still be arriving when it starts to leave: such transitions go together.
+        var chains: [[Change]] = []
+        for win in running(comp, at: time) {
             let a = comp.clip(win.from).flatMap { shows($0) ? $0 : nil }, b = comp.clip(win.to).flatMap { shows($0) ? $0 : nil }
-            guard let lead = b ?? a else { continue }
-            let ids = [a?.id, b?.id].compactMap { $0 }
-            if a?.kind == .adjustment || b?.kind == .adjustment {
-                items.append((lead.lane, lead.start, .adjusting(win, a, b), ids))
-                continue
-            }
-            // A short clip can still be arriving when it starts to leave: the second transition works on the result of the first.
-            let from = try a.map { try flat[$0.id] ?? flatten($0, comp, at: time, scale: scale) }
-            let to = try b.map { try flat[$0.id] ?? flatten($0, comp, at: time, scale: scale) }
-            let mixed = try transition(win, from: from, to: to, lead, comp, at: time, scale: scale)
-            items.removeAll { !Set($0.clips).isDisjoint(with: ids) }
-            for i in ids { flat[i] = mixed }
-            let blend = a != nil && b != nil && a!.blend != b!.blend ? BlendMode.normal : lead.blend
-            items.append((lead.lane, lead.start, .mixed(mixed, blend), ids))
+            guard a != nil || b != nil else { continue }
+            let i = chains.firstIndex { $0.contains { c in [c.from?.id, c.to?.id].contains { $0 != nil && ($0 == a?.id || $0 == b?.id) } } }
+            if let i { chains[i].append((win, a, b)) } else { chains.append([(win, a, b)]) }
+        }
+        var items: [(lane: Int, start: Double, item: Item, clips: [ID])] = []
+        for chain in chains {
+            guard let last = chain.last, let lead = last.to ?? last.from else { continue }
+            items.append((lead.lane, lead.start, .changing(chain), chain.flatMap { [$0.from?.id, $0.to?.id].compactMap { $0 } }))
         }
         let taken = Set(items.flatMap(\.clips))
         for c in comp.clips where c.contains(time) && !taken.contains(c.id) && shows(c) { items.append((c.lane, c.start, .clip(c), [c.id])) }
         items.sort { $0.lane == $1.lane ? $0.start < $1.start : $0.lane < $1.lane }
 
+        /// One clip over what is there so far.
+        func add(_ c: Clip, onto p: Picture) throws {
+            if let l = try layer(c, comp, at: time, scale: scale) { try place(l, c, comp, at: time, scale: scale, onto: p, blend: c.blend, matte: true) }
+            // A stencil that doesn't show at all keeps nothing.
+            else if c.blend == .stencil { clear(p.tex.mtl) }
+        }
+        let end = comp.clip(stop)
         for i in items {
-            if let stop, i.clips.contains(stop) { break }
+            // By place, because at other times the clip to stop at may not be there.
+            if let end, i.clips.contains(end.id) || i.lane > end.lane || (i.lane == end.lane && i.start >= end.start) { break }
+            // What effects were given and what they made may be kept for the next frame, so neither is drawn on: it goes on with a copy.
             switch i.item {
             case .clip(let c):
-                if c.kind == .adjustment {
-                    if let p = try adjusted(c, canvas, comp, at: time, scale: scale) { copy(p, onto: canvas) }
-                } else if let l = try layer(c, comp, at: time, scale: scale) {
-                    try place(l, c, comp, at: time, scale: scale, onto: canvas, blend: c.blend, matte: true)
+                if c.kind != .adjustment { try add(c, onto: canvas) } else if let p = try adjusted(c, canvas, comp, at: time, scale: scale) { canvas = duplicate(p) }
+            case .changing(let chain):
+                let clips = chain.flatMap { [$0.from, $0.to].compactMap { $0 } }
+                if clips.allSatisfy({ $0.kind != .adjustment && $0.blend == clips[0].blend }) {
+                    // Mixed on their own, then blended like each of them.
+                    let p = try run(chain, comp, at: time, scale: scale, nothing: nil) { try flatten($0, comp, at: time, scale: scale) }
+                    placeFlat(p, onto: canvas, comp, scale: scale, blend: clips[0].blend)
+                } else {
+                    // Adjustment clips, and clips that are blended differently: from the frame with the one to the frame with the other.
+                    let below = canvas
+                    canvas = duplicate(try run(chain, comp, at: time, scale: scale, nothing: below) { c in
+                        if c.kind == .adjustment { return try adjusted(c, below, comp, at: time, scale: scale) ?? below }
+                        let p = duplicate(below)
+                        try add(c, onto: p)
+                        return p
+                    })
                 }
-            case .mixed(let p, let blend):
-                placeFlat(p, onto: canvas, comp, scale: scale, blend: blend)
-            case .adjusting(let win, let a, let b):
-                func with(_ c: Clip?) throws -> Picture {
-                    guard let c else { return canvas }
-                    if c.kind == .adjustment { return try adjusted(c, canvas, comp, at: time, scale: scale) ?? canvas }
-                    let p = duplicate(canvas)
-                    if let l = try layer(c, comp, at: time, scale: scale) { try place(l, c, comp, at: time, scale: scale, onto: p, blend: c.blend, matte: true) }
-                    return p
-                }
-                copy(try transition(win, from: try with(a), to: try with(b), (b ?? a)!, comp, at: time, scale: scale), onto: canvas)
             }
         }
         return canvas
     }
 
+    /// Transitions that run at a time, in the order they began.
+    private func running(_ comp: Comp, at time: Double) -> [TransitionWindow] {
+        Timeline.transitions(comp).filter { $0.contains(time) }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+    }
+
+    /// Transitions that share clips, one after the other: each works on what the one before made of the clip they share.
+    /// - Parameters:
+    ///   - nothing: what shows where a clip appears from nothing or goes away to nothing.
+    ///   - picture: draws a clip on its own.
+    private func run(_ chain: [Change], _ comp: Comp, at time: Double, scale: Double, nothing: Picture?, _ picture: (Clip) throws -> Picture) throws -> Picture {
+        var made: [ID: Picture] = [:], out: Picture?
+        for c in chain {
+            guard let lead = c.to ?? c.from else { continue }
+            func side(_ k: Clip?) throws -> Picture? { try k.map { try made[$0.id] ?? picture($0) } ?? nothing }
+            let p = try transition(c.window, from: side(c.from), to: side(c.to), lead, comp, at: time, scale: scale)
+            for k in [c.from, c.to] { if let k { made[k.id] = p } }
+            out = p
+        }
+        return out!
+    }
+
     /// One clip alone in a clear frame.
-    private func flatten(_ c: Clip, _ comp: Comp, at time: Double, scale: Double) throws -> Picture {
+    private func flatten(_ c: Clip, _ comp: Comp, at time: Double, scale: Double, matte: Bool = true) throws -> Picture {
         let w = max(1, Int((Double(comp.width) * scale).rounded())), h = max(1, Int((Double(comp.height) * scale).rounded()))
         let p = Picture(tex: pool.take(w, h), width: w, height: h, margin: 0, scale: scale)
         clear(p.tex.mtl)
-        if let l = try layer(c, comp, at: time, scale: scale) { try place(l, c, comp, at: time, scale: scale, onto: p, blend: .normal, matte: true) }
+        if let l = try layer(c, comp, at: time, scale: scale) { try place(l, c, comp, at: time, scale: scale, onto: p, blend: .normal, matte: matte) }
         return p
     }
 
@@ -140,7 +166,8 @@ extension FrameContext {
     private func processed(_ clip: Clip, _ comp: Comp, at t: Double, scale: Double, upTo limit: Int?) throws -> (picture: Picture, size: Vec2)? {
         depth += 1
         defer { depth -= 1 }
-        guard depth <= 12 else { return nil }
+        // Effects that look at other times ask for effects that look at other times, and so on.
+        guard depth <= 12 else { guesses += 1; return nil }
         let e = evaluator(comp)
         let effects = clip.effects.prefix(limit ?? clip.effects.count).filter(\.enabled).compactMap { fx -> (Effect, EffectDef, ParamValues)? in
             guard let def = EffectRegistry.shared[fx.type], def.kind == .filter || def.kind == .generator else {
@@ -156,23 +183,50 @@ extension FrameContext {
         let masks = clip.masks.filter { $0.enabled && !borrowed.contains($0.id) }.map { (mask: $0, values: e.values($0, clip: clip, at: t)) }
 
         var h = Hasher()
-        h.combine(clip.id); h.combine(content.identity); h.combine(content.width); h.combine(content.height)
+        h.combine(clip.id); h.combine(content.identity); h.combine(content.width); h.combine(content.height); h.combine(content.density); h.combine(comp.unit)
         for m in masks { h.combine(m.mask.shape); h.combine(m.mask.mode); h.combine(m.mask.inverted); h.combine(m.values) }
         var moves = false
         for (fx, def, v) in effects {
-            h.combine(fx.id); h.combine(fx.type); h.combine(v)
-            if let k = fx.mask, let m = clip.masks.first(where: { $0.id == k }) { h.combine(m.shape); h.combine(m.inverted); h.combine(e.values(m, clip: clip, at: t)) }
-            if def.moves { moves = true }
+            h.combine(fx.id); h.combine(def.id); h.combine(def.version); h.combine(v)
+            if let k = fx.mask, let m = clip.masks.first(where: { $0.id == k }) { h.combine(m.enabled); h.combine(m.shape); h.combine(m.mode); h.combine(m.inverted); h.combine(e.values(m, clip: clip, at: t)) }
+            for p in def.params where p.kind == .lut { h.combine(engine.luts.mark(v.text(p.id))) }
+            if def.moves(v) { moves = true }
         }
-        if moves { h.combine(t); h.combine(fingerprint) }
-        let key = h.finalize(), slot = "\(comp.id)/\(clip.id)/\(depth)"
-        if limit == nil, let hit = engine.pictures.get(slot, key) { return (hit.picture, content.size) }
+        // A solid carries generators: they take its place, and its color only shows behind them when someone chose one.
+        let carrier = clip.kind == .solid && effects.contains { $0.1.kind == .generator }
+        let colored = carrier && clip.props["color"] != nil && e.value(clip, "color", at: t).color.a > 0
+        // Effects have no room around a clip that fills the frame: nobody sees its edges.
+        let covers = masks.isEmpty && effects.contains { $0.1.margin != nil } && alwaysCovers(clip, content.size, comp, e)
+        h.combine(colored); h.combine(covers)
+        if moves { h.combine(t); h.combine(fingerprint); h.combine(e.loudness?(clip.start + t)) }
+        let key = h.finalize(), slot = "\(path)\(comp.id)/\(clip.id)/\(depth)"
+        if limit == nil, let hit = engine.pictures.get(slot, key, draft: draft) {
+            problems.merge(hit.problems) { $1 }
+            return (hit.picture, content.size)
+        }
 
-        var pic = try content.draw(masks.isEmpty ? nil : maskCoverage(masks, width: content.width, height: content.height, scale: content.density))
-        let covers = content.opaque && masks.isEmpty && alwaysCovers(clip, content.size, comp, e)
+        // What goes wrong from here on is kept with the picture, to be told again when that is used again.
+        let others = problems, sure = guesses
+        problems = [:]
+        defer { problems = others.merging(problems) { $1 } }
+        func mask(_ margin: Int) -> Tex? { maskCoverage(masks, width: content.width, height: content.height, scale: content.density, margin: margin) }
+        var pic: Picture
+        do { pic = try content.draw(mask) } catch {
+            // Something else in its place: the rest of the frame can still be seen.
+            problems[clip.id] = "\(error)"
+            guesses += 1
+            pic = try missing(comp, clip, (content.width, content.height, content.density), content.size).draw(mask)
+        }
         let list = clip.effects
+        var shape: Picture?, started = false
         for (fx, def, v) in effects {
-            let m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start)
+            var m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start)
+            if carrier, def.kind == .generator {
+                // What its crop and masks leave of the solid is where they show, whatever color it has.
+                if !started { shape = try content.shape?(mask) }
+                m.ground = (shape, !started && !colored)
+                started = true
+            }
             let i = list.firstIndex { $0.id == fx.id } ?? 0
             do {
                 pic = try apply(fx, def, v, to: pic, moment: m, covers: covers, source: content.frame) { dt in
@@ -180,15 +234,26 @@ extension FrameContext {
                 }
             } catch { problems[fx.id] = "\(error)" }
         }
-        if limit == nil { engine.pictures.put(slot, key, pic, content.frame) }
+        if limit == nil, guesses == sure { engine.pictures.put(slot, PictureCache.Entry(key: key, picture: pic, problems: problems, draft: draft)) }
         return (pic, content.size)
     }
 
-    /// Everything the project is made of, as a number that changes with it.
+    /// Where we are, for things that are kept by clip: a composition can be in use in several places.
+    var path: String { nest.reduce("") { $0 + $1.clip + ">" } }
+
+    /// Everything the project is made of, and what changed outside of it, as a number that changes with it.
     var fingerprint: Int {
         if let f = fingerprintCache { return f }
+        let own: Int
+        // Comparing is quick as long as nothing changes: copies of a project share their lists.
+        if let k = engine.known, k.project.id == project.id, k.project.comps == project.comps, k.project.media == project.media { own = k.number } else {
+            var h = Hasher()
+            h.combine(project.id); h.combine(project.comps); h.combine(project.media)
+            own = h.finalize()
+            engine.known = (project, own)
+        }
         var h = Hasher()
-        h.combine(project.comps); h.combine(project.media)
+        h.combine(own); h.combine(Outside.changes); h.combine(EffectRegistry.shared.changes)
         let f = h.finalize()
         fingerprintCache = f
         return f
@@ -213,9 +278,11 @@ extension FrameContext {
         var height: Int
         var density: Double
         var identity: Int
-        var opaque: Bool
         var frame: SourceFrame?
-        var draw: (Tex?) throws -> Picture
+        /// Draws it. The masks are drawn as they are needed: for a picture with this much room around it, nil when there are none.
+        var draw: ((_ margin: Int) -> Tex?) throws -> Picture
+        /// The part a solid covers, in white; nil when that is everything.
+        var shape: (((_ margin: Int) -> Tex?) throws -> Picture?)?
     }
 
     private func content(of clip: Clip, _ comp: Comp, at t: Double, scale: Double, hasEffects: Bool) throws -> Content? {
@@ -235,44 +302,58 @@ extension FrameContext {
         switch clip.kind {
         case .video, .image:
             guard let item = project.item(clip.media) else { problems[clip.id] = "Its media is gone from the project."; return missing(comp, clip, pixels(comp.size)) }
-            let source = clip.kind == .image ? 0 : clip.sourceTime(at: t)
-            let wanted = Int(Double(max(comp.width, comp.height)) * need) + 1
-            guard let f = engine.media?.frame(item, project: project.id, at: source, viewer: "\(comp.id).\(clip.id)", longSide: wanted) else {
-                problems[clip.id] = "“\(item.name)” can't be read: \(item.path)"
-                let s = Geometry.fitted(Double(max(1, item.width)), Double(max(1, item.height)), clip.fit, in: comp.size)
-                return missing(comp, clip, pixels(s), s)
+            func layout(_ w: Double, _ h: Double) -> (size: Vec2, px: (Int, Int, Double)) {
+                let s = Geometry.fitted(w, h, clip.fit, in: comp.size)
+                return (s, pixels(s, native: w / max(s.x, 1)))
             }
+            // Sizes come from the project, so a smaller stand-in for the file changes nothing. Images are read as large as they are drawn.
+            let known = item.width > 0 && item.height > 0 ? layout(Double(item.width), Double(item.height)) : nil
+            let wanted = known.map { max($0.px.0, $0.px.1) } ?? Int(Double(max(comp.width, comp.height)) * need) + 1
+            guard let f = engine.media?.frame(item, project: project.id, at: clip.kind == .image ? 0 : e.pictureTime(clip, at: t), viewer: "\(comp.id).\(clip.id)", longSide: wanted) else {
+                problems[clip.id] = "“\(item.name)” can't be read: \(item.path)"
+                guesses += 1
+                let l = known ?? layout(Double(max(1, item.width)), Double(max(1, item.height)))
+                return missing(comp, clip, l.px, l.size)
+            }
+            if f.isStandIn { guesses += 1 }
             hold(f)
-            // Sizes come from the project, so a smaller stand-in for the file changes nothing.
-            let iw = Double(item.width > 0 ? item.width : f.uprightWidth), ih = Double(item.height > 0 ? item.height : f.uprightHeight)
-            let s = Geometry.fitted(iw, ih, clip.fit, in: comp.size)
-            let (w, h2, d) = pixels(s, native: iw / max(s.x, 1))
+            let (s, (w, h2, d)) = known ?? layout(Double(f.uprightWidth), Double(f.uprightHeight))
             let crop = cropValues(clip, e, t)
             h.combine(f.identity); h.combine(crop)
-            return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), opaque: !f.hasAlpha, frame: f) { mask in
-                try self.sourcePicture(f, width: w, height: h2, scale: d, crop: crop, mask: mask)
-            }
+            return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), frame: f, draw: { mask in
+                try self.sourcePicture(f, width: w, height: h2, scale: d, crop: crop, mask: mask(0))
+            })
         case .comp:
             guard let inner = project.comp(clip.comp) else { problems[clip.id] = "The composition it plays is gone."; return missing(comp, clip, pixels(comp.size)) }
+            // Seven deep: more would need more stack than threads have.
+            let loops = inner.id == comp.id || nest.contains { $0.comp == inner.id }
+            if loops || nest.count >= 7 { problems[clip.id] = loops ? "“\(inner.name)” contains itself." : "The compositions are nested too deep."; return missing(comp, clip, pixels(comp.size)) }
             let s = Geometry.fitted(Double(inner.width), Double(inner.height), clip.fit, in: comp.size)
             let (w, h2, d) = pixels(s)
             let crop = cropValues(clip, e, t)
-            let time = inner.rate.time(ofFrame: inner.rate.frame(at: clip.sourceTime(at: t).clamped(0, max(0, inner.duration - inner.frame))))
+            let time = inner.rate.time(ofFrame: inner.rate.frame(at: e.pictureTime(clip, at: t).clamped(0, max(0, inner.duration - inner.frame))))
             h.combine(time); h.combine(crop); h.combine(fingerprint)
-            return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), opaque: false, frame: nil) { mask in
+            return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), draw: { mask in
+                let outside = self.depth
+                self.nest.append((clip.id, comp.id)); self.depth = 0
+                defer { self.nest.removeLast(); self.depth = outside }
                 let p = try self.compose(inner, at: time, scale: Double(w) / Double(inner.width))
-                return try self.finished(p.tex, width: w, height: h2, scale: d, crop: crop, mask: mask)
-            }
+                for (k, m) in self.evaluator(inner).errors { self.problems[k] = "expression: \(m)" }
+                return try self.finished(p.tex, width: w, height: h2, scale: d, crop: crop, mask: mask(0))
+            })
         case .solid:
             let s = comp.size, (w, h2, d) = pixels(s)
             let c = e.value(clip, "color", at: t).color, crop = cropValues(clip, e, t)
             h.combine(c); h.combine(crop)
-            return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), opaque: c.a >= 1, frame: nil) { mask in
+            func paint(_ c: RGBA, _ mask: Tex?) throws -> Picture {
                 let one = self.pool.take(w, h2)
                 self.clear(one.mtl, MTLClearColor(red: c.r * c.a, green: c.g * c.a, blue: c.b * c.a, alpha: c.a))
-                if crop == nil && mask == nil { return Picture(tex: one, width: w, height: h2, scale: d) }
                 return try self.finished(one, width: w, height: h2, scale: d, crop: crop, mask: mask)
             }
+            return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), draw: { try paint(c, $0(0)) }, shape: { mask in
+                let m = mask(0)
+                return crop == nil && m == nil ? nil : try paint(.white, m)
+            })
         case .text, .shape:
             var v = e.values(clip, at: t)
             // Where it is doesn't change what it looks like.
@@ -281,11 +362,10 @@ extension FrameContext {
             guard s.x > 0.01, s.y > 0.01 else { return nil }
             let (w, h2, d) = pixels(s)
             h.combine(v)
-            return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), opaque: false, frame: nil) { mask in
+            return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), draw: { mask in
                 let p = clip.kind == .text ? try TextDrawing.picture(v, size: s, density: d, self) : try ShapeDrawing.picture(v, size: s, density: d, self)
-                guard let mask else { return p }
-                return self.masked(p, mask)
-            }
+                return mask(p.margin).map { self.masked(p, $0) } ?? p
+            })
         case .adjustment, .audio, .null:
             return nil
         }
@@ -293,17 +373,21 @@ extension FrameContext {
 
     private func cropValues(_ clip: Clip, _ e: Evaluator, _ t: Double) -> ParamValues? {
         guard ClipProps.crop.contains(where: { clip.props[$0.id] != nil }) else { return nil }
-        return ParamValues(Dictionary(uniqueKeysWithValues: ClipProps.crop.map { ($0.id, e.value(clip, $0.id, at: t)) }))
+        var v = ParamValues(Dictionary(uniqueKeysWithValues: ClipProps.crop.map { ($0.id, e.value(clip, $0.id, at: t)) }))
+        // A soft edge is for the sides that are cut (now or at another time, so that it doesn't jump); for all of them when none is.
+        let sides = ["cropLeft", "cropTop", "cropRight", "cropBottom"].enumerated().reduce(0) { n, s in clip.props[s.element].map { $0.isAnimated || $0.value.number > 0 } == true ? n | 1 << s.offset : n }
+        v.values["softSides"] = .number(Double(sides == 0 ? 15 : sides))
+        return v
     }
 
     /// Stands in for a file that isn't there.
     private func missing(_ comp: Comp, _ clip: Clip, _ px: (Int, Int, Double), _ size: Vec2? = nil) -> Content {
-        Content(size: size ?? comp.size, width: px.0, height: px.1, density: px.2, identity: 404, opaque: true, frame: nil) { _ in
+        Content(size: size ?? comp.size, width: px.0, height: px.1, density: px.2, identity: 404, draw: { _ in
             let p = Picture(tex: self.pool.take(px.0, px.1), width: px.0, height: px.1, scale: px.2)
             var u = SIMD4<Float>(Float(px.2 * comp.unit), 0, 0, 0)
             self.draw(self.engine.gpu.pipeline("fs_missing"), into: p.tex.mtl, label: "missing") { $0.setFragmentBytes(&u, length: 16, index: 0) }
             return p
-        }
+        })
     }
 
     // MARK: Sources
@@ -333,6 +417,7 @@ extension FrameContext {
             let k: Float = f.tenBit ? 65535.0 / 65472.0 : 1
             let top: Float = f.tenBit ? 1023 : 255, step: Float = f.tenBit ? 4 : 1
             u.color.z = k; u.color.w = k
+            u.chroma.x = Float(-f.colorOffset.x / Double(max(1, f.width))); u.chroma.y = Float(-f.colorOffset.y / Double(max(1, f.height)))
             let a: Float = f.fullRange ? 1 : top / (219 * step), b: Float = f.fullRange ? 0 : -16 * step / top * a
             let ca: Float = f.fullRange ? 1 : top / (224 * step), cb: Float = -128 * step / top * ca
             let m: (Float, Float, Float, Float)
@@ -363,6 +448,7 @@ extension FrameContext {
             let side = min(max(0, r - l) * Double(width), max(0, b - t) * Double(height))
             u.cropMore.x = Float(c["cropRound"] / 100 * side / 2)
             u.cropMore.y = Float(c["cropFeather"] * scale)
+            u.cropMore.w = Float(c["softSides"])
         }
         u.cropMore.z = mask == nil ? 0 : 1
         let p = Picture(tex: pool.take(width, height), width: width, height: height, margin: 0, scale: scale)
@@ -375,14 +461,13 @@ extension FrameContext {
         return p
     }
 
+    /// The mask is laid out like the picture, margin included.
     private func masked(_ p: Picture, _ mask: Tex) -> Picture {
-        // The mask is laid out like the picture without its margin.
-        let m = p.margin == 0 ? mask : withMargin(Picture(tex: mask, width: p.width, height: p.height, margin: 0, scale: p.scale), p.margin).tex
         var q = p
         q.tex = pool.take(p.tex.width, p.tex.height)
         draw(engine.gpu.pipeline("fs_times"), into: q.tex.mtl, label: "mask") { e in
             e.setFragmentTexture(p.tex.mtl, index: 0)
-            e.setFragmentTexture(m.mtl, index: 1)
+            e.setFragmentTexture(mask.mtl, index: 1)
         }
         return q
     }
@@ -394,11 +479,8 @@ extension FrameContext {
         var u = LayerUniforms()
         u.look.x = Float(e.value(clip, "opacity", at: time - clip.start).number / 100)
         u.look.y = Float(BlendMode.allCases.firstIndex(of: blend) ?? 0)
-        var matte: MTLTexture?
-        if useMatte, let m = clip.matte, let c = comp.clip(m.clip), c.id != clip.id {
-            matte = try self.matte(c, comp, at: time, scale: scale).tex.mtl
-            u.look.z = Float((m.kind == .alpha ? 1 : 3) + (m.inverted ? 1 : 0))
-        }
+        let matte = useMatte ? try self.matte(of: clip, comp, at: time, scale: scale) : nil
+        u.look.z = matte?.kind ?? 0
         // Motion blur: where it is at several moments while the shutter is open.
         var inverse: [simd_float3x3] = []
         if clip.motionBlur, comp.shutter > 0, !Geometry.isStill(clip, e) {
@@ -406,7 +488,9 @@ extension FrameContext {
             let places = (0..<n).map { Geometry.placement(clip, size: l.size, e, time: time + (Double($0) / Double(n - 1) - 0.5) * open) }
             if moved(places) * scale > 0.75 { inverse = places.map { Geometry.float($0.inverse) } }
         }
-        try stamp(l.picture, size: l.size, l.placement, &u, inverse, matte: matte, onto: canvas, comp, scale: scale)
+        // A stencil works on the whole frame, not only where the clip is.
+        if blend == .stencil, inverse.isEmpty { inverse = [l.placement, l.placement].map { Geometry.float($0.inverse) } }
+        try stamp(l.picture, size: l.size, l.placement, &u, inverse, matte: matte?.picture.tex.mtl, onto: canvas, comp, scale: scale)
     }
 
     /// How far any corner travels between the moments, in composition pixels.
@@ -449,7 +533,7 @@ extension FrameContext {
         r.setFragmentBytes(&inv, length: MemoryLayout<simd_float3x3>.stride * inv.count, index: 1)
         r.setFragmentTexture(pic.tex.mtl, index: 0)
         r.setFragmentTexture(matte ?? engine.clear, index: 1)
-        // With motion blur one triangle covers the frame; otherwise the picture's own four corners do.
+        // With motion blur one triangle covers the frame; otherwise the picture's own four corners are enough.
         if inverse.isEmpty { r.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4) } else { r.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3) }
         r.endEncoding()
     }
@@ -457,22 +541,29 @@ extension FrameContext {
     private func withMips(_ p: Picture) -> Picture {
         var q = p
         q.tex = pool.take(p.tex.width, p.tex.height, .rgba16Float, mips: true)
-        guard let b = commands.makeBlitCommandEncoder() else { return p }
+        guard q.tex.width == p.tex.width, q.tex.height == p.tex.height, let b = commands.makeBlitCommandEncoder() else { return p }
         b.copy(from: p.tex.mtl, sourceSlice: 0, sourceLevel: 0, to: q.tex.mtl, destinationSlice: 0, destinationLevel: 0, sliceCount: 1, levelCount: 1)
         b.generateMipmaps(for: q.tex.mtl)
         b.endEncoding()
         return q
     }
 
-    private func matte(_ c: Clip, _ comp: Comp, at time: Double, scale: Double) throws -> Picture {
-        let key = "\(comp.id)/\(c.id)/\(time)/\(scale)"
-        if let p = mattes[key] { return p }
-        let w = max(1, Int((Double(comp.width) * scale).rounded())), h = max(1, Int((Double(comp.height) * scale).rounded()))
-        let p = Picture(tex: pool.take(w, h), width: w, height: h, margin: 0, scale: scale)
-        clear(p.tex.mtl)
-        if c.enabled, c.contains(time), let l = try layer(c, comp, at: time, scale: scale) { try place(l, c, comp, at: time, scale: scale, onto: p, blend: .normal, matte: false) }
+    /// The picture of a clip's matte, and how shaders read it: 1 alpha, 2 alpha inverted, 3 brightness, 4 brightness inverted.
+    private func matte(of clip: Clip, _ comp: Comp, at time: Double, scale: Double) throws -> (picture: Picture, kind: Float)? {
+        guard let m = clip.matte, let c = comp.clip(m.clip), c.id != clip.id else { return nil }
+        // In a transition a clip is drawn past its ends. A matte that is there at that end goes on with it.
+        let own = clip.contains(time) ? time : (time < clip.start ? clip.start : clip.end - comp.frame / 2)
+        let shows = c.enabled && c.contains(own), kind = Float((m.kind == .alpha ? 1 : 3) + (m.inverted ? 1 : 0))
+        let key = "\(comp.id)/\(c.id)/\(time)/\(scale)/\(shows)"
+        if let p = mattes[key] { return (p, kind) }
+        // It comes and goes with its own transitions, but without the clips beside it.
+        let changes = c.enabled ? running(comp, at: time).filter { $0.from == c.id || $0.to == c.id }.map { ($0, $0.from == c.id ? c : nil, $0.to == c.id ? c : nil) as Change } : []
+        let p: Picture
+        if !changes.isEmpty { p = try run(changes, comp, at: time, scale: scale, nothing: nil) { try flatten($0, comp, at: time, scale: scale, matte: false) } }
+        else if shows { p = try flatten(c, comp, at: time, scale: scale, matte: false) }
+        else { p = Picture(tex: Tex(engine.clear), width: 1, height: 1, margin: 0, scale: scale) }
         mattes[key] = p
-        return p
+        return (p, kind)
     }
 
     // MARK: Adjustment clips
@@ -491,7 +582,7 @@ extension FrameContext {
                 let m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start)
                 do {
                     p = try apply(fx, def, v, to: p, moment: m, covers: true, source: nil) { dt in
-                        guard self.depth < 8 else { return nil }
+                        guard self.depth < 8 else { self.guesses += 1; return nil }
                         let before = try self.compose(comp, at: max(0, clip.start + t + dt), scale: scale, until: clip.id)
                         return try run(before, at: t + dt, upTo: i)
                     }
@@ -502,14 +593,15 @@ extension FrameContext {
         let changed = try run(below, at: t, upTo: .max)
         let borrowed = Set(clip.effects.compactMap(\.mask))
         let masks = clip.masks.filter { $0.enabled && !borrowed.contains($0.id) }.map { (mask: $0, values: e.values($0, clip: clip, at: t)) }
-        let mask = maskCoverage(masks, width: below.width, height: below.height, scale: scale)
-        if k >= 1 && mask == nil && (clip.blend == .normal || clip.blend == .dissolve) { return changed }
+        let mask = maskCoverage(masks, width: below.width, height: below.height, scale: scale), matte = try matte(of: clip, comp, at: time, scale: scale)
+        if k >= 1 && mask == nil && matte == nil && (clip.blend == .normal || clip.blend == .dissolve) { return changed }
         let out = duplicate(below)
-        var u = SIMD4<Float>(Float(k), Float(BlendMode.allCases.firstIndex(of: clip.blend) ?? 0), mask == nil ? 0 : 1, 0)
+        var u = SIMD4<Float>(Float(k), Float(BlendMode.allCases.firstIndex(of: clip.blend) ?? 0), mask == nil ? 0 : 1, matte?.kind ?? 0)
         draw(engine.gpu.pipeline("fs_adjust"), into: out.tex.mtl, load: .load, label: "adjust") { r in
             r.setFragmentBytes(&u, length: 16, index: 0)
             r.setFragmentTexture(changed.tex.mtl, index: 0)
             r.setFragmentTexture(mask?.mtl ?? engine.clear, index: 1)
+            r.setFragmentTexture(matte?.picture.tex.mtl ?? engine.clear, index: 2)
         }
         return out
     }
@@ -541,14 +633,18 @@ extension FrameContext {
 
 extension EffectDef {
     /// The result depends on when it is drawn, not only on its settings and the picture it gets.
-    var moves: Bool {
-        if animated { return true }
+    func moves(_ v: ParamValues) -> Bool {
+        let rests = still?(v) ?? false
+        if animated, !rests { return true }
         if case .none = memory {} else { return true }
-        return assets.contains { a in
+        func moving(_ a: EffectAsset) -> Bool {
             switch a {
-            case .lines, .sound, .media, .subject: return true
+            case .lines, .linesAt: return !rests
+            case .sound, .media, .subject: return true
             case .glyphs, .blueNoise: return false
+            case .when(let needed, let b): return needed(v) && moving(b)
             }
         }
+        return assets.contains(where: moving)
     }
 }

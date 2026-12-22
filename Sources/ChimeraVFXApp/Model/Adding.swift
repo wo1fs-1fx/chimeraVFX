@@ -1,0 +1,564 @@
+import AppKit
+import Foundation
+import UniformTypeIdentifiers
+import VFXCore
+import VFXRender
+
+// Bringing things in: files, library items, new text and shapes, copy and paste.
+
+/// Where something from the library lands.
+enum Place: Hashable, Sendable {
+    /// At the playhead, where there is room.
+    case playhead
+    /// On a clip.
+    case clip(ID)
+    /// At a time on a lane of the timeline.
+    case lane(Int, Double, Timeline.Placement)
+    /// At one end of a clip (transitions).
+    case edge(TransitionRef)
+    /// At a point of the picture (from the middle, composition pixels), at the playhead.
+    case picture(Vec2)
+}
+
+extension AppModel {
+    // MARK: Library items
+
+    /// Puts a library item where it belongs. This is what dropping, double-clicking and the menus do.
+    func use(_ item: LibraryItem, at place: Place = .playhead) {
+        switch item {
+        case .media, .generator:
+            guard let list = clips(for: item), let k = list.first else { return }
+            insert(placed(list, place), at: place, name: "Add \(k.name)")
+        case .effect(let type, let preset):
+            if case .clip(let id) = place { addEffect(type, preset: preset, to: selection.contains(id) ? nil : [id]); if !selection.contains(id) { let e = effect; select(id); effect = e } } else { addEffect(type, preset: preset) }
+        case .stack(let id):
+            guard let s = PresetRegistry.shared.stack(id) else { return }
+            var to: [ID]?
+            if case .clip(let c) = place, !selection.contains(c) { to = [c] }
+            add(stack: s, to: to)
+        case .look(let id):
+            guard let look = LookStore.shared.find(id) else { return }
+            var to: [ID]?
+            if case .clip(let c) = place, !selection.contains(c) { to = [c] }
+            apply(look: look, to: to)
+        case .transition(let type, let preset):
+            let at: [TransitionRef]
+            switch place {
+            case .edge(let r): at = [r]
+            case .clip(let id): at = [TransitionRef(id, atStart: true)]
+            default: at = transitionPlaces
+            }
+            if at.isEmpty { say("Add clips first: a transition goes between two of them, or at the start or end of one.") } else { addTransition(type, preset: preset, at: at) }
+        case .title(let id):
+            guard let t = PresetRegistry.shared.title(id) else { return }
+            addTitle(t, at: place)
+        case .motion(let id):
+            guard let m = PresetRegistry.shared.motion(id) else { return }
+            if case .clip(let c) = place, !selection.contains(c) { select(c) }
+            apply(motion: m)
+        case .element(let kind):
+            var k = element(kind)
+            if case .picture(let p) = place { k.props["position"] = Prop(.point(p)) }
+            insert([k], at: place, name: "Add \(k.name)")
+        }
+    }
+
+    /// The clips a library item becomes, for showing where they will land while it is dragged. nil for things that go on clips.
+    func clips(for item: LibraryItem) -> [Clip]? {
+        switch item {
+        case .media(let id): return project?.item(id).map { [clip(for: $0)] }
+        case .element(let kind): return [element(kind)]
+        case .title(let id): return PresetRegistry.shared.title(id).map { t in t.build(t.fields.map(\.example), .init(comp: comp, start: 0, duration: t.duration)) }
+        case .generator(let type, let preset):
+            guard let def = EffectRegistry.shared[type] else { return nil }
+            var k = Clip(id: "1", kind: .solid, name: def.name, lane: 1, duration: 5)
+            k.props["color"] = Prop(.color(.clear))
+            let values = def.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
+            k.effects = [Effect(id: "e", type: type, params: values.mapValues { Prop($0) })]
+            return [k]
+        case .effect, .transition, .motion, .stack, .look: return nil
+        }
+    }
+
+    /// Dropped on the picture, clips lie where they were dropped. The first picture of a project is its footage and fills the frame.
+    private func placed(_ list: [Clip], _ place: Place) -> [Clip] {
+        guard case .picture(let p) = place, comp.clips.contains(where: { $0.lane == 0 }) else { return list }
+        return list.map { $0.shifted(p) }
+    }
+
+    /// Puts all the effects of a stack on clips, in one step.
+    private func add(stack s: EffectStack, to ids: [ID]?) {
+        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { $0.kind.isVisual }, hint: "Select a clip first.")
+        guard !list.isEmpty else { return }
+        edit("Add \(s.name)") { p in
+            for k in list {
+                let new = s.effects.filter { EffectRegistry.shared[$0.type] != nil }.map { Effect(id: p.newID("e"), type: $0.type, params: $0.params.mapValues { Prop($0) }) }
+                _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].effects += new } }
+            }
+        }
+        if selection.isEmpty, let k = list.first { select(k.id) }
+    }
+
+    /// Puts a ChimeraFX look on clips, or replaces the one they have.
+    func apply(look: Look, to ids: [ID]? = nil) {
+        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { $0.kind.isVisual }, hint: "Select a clip to grade first.")
+        guard !list.isEmpty else { return }
+        let v = Prop(.text(look.json))
+        edit("Look: \(look.name)") { p in
+            for k in list {
+                if let e = k.effects.first(where: { $0.type == ChimeraFX.effect }) {
+                    _ = p.edit(compID) { c in if let i = c.index(k.id), let j = c.clips[i].effects.firstIndex(where: { $0.id == e.id }) { c.clips[i].effects[j].params["look"] = v } }
+                } else {
+                    let e = Effect(id: p.newID("e"), type: ChimeraFX.effect, params: ["look": v])
+                    _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].effects.append(e) } }
+                }
+            }
+        }
+    }
+
+    func apply(motion m: MotionPreset, duration: Double? = nil, amount: Double = 1) {
+        let list = changeable(aimed.filter { m.kinds.contains($0.kind) }, hint: aimed.isEmpty ? "Select a clip to animate first." : "“\(m.name)” doesn't work on this kind of clip.")
+        guard !list.isEmpty else { return }
+        let e = evaluator, now = player.time
+        editComp("\(m.name) Motion") { c in
+            for k in list {
+                guard let i = c.index(k.id) else { continue }
+                let t = (now - k.start).clamped(0, k.duration)
+                let size = Stage.size(k, e, at: t) ?? c.size
+                m.apply(&c.clips[i], .init(comp: c, size: size, duration: min(duration ?? m.duration, k.duration), amount: amount, at: t))
+            }
+        }
+        for k in list { timeline.opened.insert(k.id) }
+        if selection.isEmpty, let k = list.first { select(k.id) }
+    }
+
+    func addTitle(_ t: TitlePreset, texts: [String]? = nil, at place: Place = .playhead) {
+        var start = comp.snapToFrame(player.time), lane = 1
+        if case .lane(let l, let at, _) = place { start = at; lane = max(1, l) }
+        var clips = inOnePiece(t.build(texts ?? t.fields.map(\.example), .init(comp: comp, start: start, duration: t.duration)), from: lane)
+        if case .picture(let p) = place { clips = clips.map { $0.shifted(p) } }
+        insertCopies(clips, name: "Add \(t.name)", linked: clips.count > 1)
+    }
+
+    /// The clips of a title, made for lane 1 and up, on the lowest lanes from `lane` on where they have room together.
+    func inOnePiece(_ made: [Clip], from lane: Int) -> [Clip] {
+        let c = comp, high = made.map(\.lane).max() ?? 1, start = made.map(\.start).min() ?? 0, end = made.map(\.end).max() ?? 0
+        var l = lane
+        while (l..<(l + high)).contains(where: { !Timeline.isFree($0, start, end, in: c) }) { l += 1 }
+        return made.map { k in var n = k; n.lane += l - 1; return n }
+    }
+
+    /// A new text, shape or helper clip, ready to be placed.
+    func element(_ kind: String) -> Clip {
+        let u = comp.unit, length = Saved.number("titleLength", 4)
+        switch kind {
+        case "text":
+            var k = Clip(id: "1", kind: .text, name: "Text", lane: 1, duration: length)
+            k.props = ["text": Prop(.text("Your Text")), "size": Prop(.number((110 * u).rounded()))]
+            return k
+        case "solid": return Clip(id: "1", kind: .solid, name: "Solid", lane: 1, duration: length)
+        case "adjustment": return Clip(id: "1", kind: .adjustment, name: "Adjustment", lane: 1, duration: length)
+        case "null": return Clip(id: "1", kind: .null, name: "Null", lane: 1, duration: length)
+        default:
+            let o = ClipProps.shapes.first { $0.id == kind } ?? ClipProps.shapes[0]
+            var k = Clip(id: "1", kind: .shape, name: o.name, lane: 1, duration: length)
+            let flat = o.id == "line" || o.id == "arrow"
+            k.props = ["shape": Prop(.text(o.id)), "shapeSize": Prop(.point(flat ? Vec2(600 * u, 120 * u) : Vec2(400 * u, 400 * u)))]
+            if flat { k.props["strokeWidth"] = Prop(.number(16 * u)); k.props["stroke"] = Prop(.color(RGBA(hex: 0xB48EF7))) }
+            return k
+        }
+    }
+
+    /// A clip that plays a media item from its start.
+    func clip(for m: MediaItem) -> Clip {
+        let kind: ClipKind = m.kind == .video ? .video : (m.kind == .image ? .image : .audio)
+        var k = Clip(id: "1", kind: kind, name: m.name, lane: kind == .audio ? -1 : 1, duration: m.duration > 0 ? m.duration : Saved.number("pictureLength", 4))
+        k.media = m.id
+        return k
+    }
+
+    /// Places new clips one after another. They get ids of their own and are selected afterwards.
+    func insert(_ list: [Clip], at place: Place, name: String, gesture: String? = nil) {
+        select(Set(edit(name, gesture: gesture) { add(list, at: place, in: &$0) } ?? []))
+    }
+
+    private func add(_ list: [Clip], at place: Place, in p: inout Project) -> [ID] {
+        let new = list.map { k in
+            var n = k
+            n.id = p.newID("c")
+            for i in n.effects.indices { n.effects[i].id = p.newID("e") }
+            return n
+        }
+        return (p.edit(compID) { lineUp(new, at: place, in: &$0) } ?? []).map(\.id)
+    }
+
+    /// Puts clips one after another where a drop says, or at the playhead, and gives them back as they lie then. The timeline does the
+    /// same on a copy, to show where they will be.
+    func lineUp(_ list: [Clip], at place: Place, in c: inout Comp) -> [Clip] {
+        var t = c.snapToFrame(player.time), lane: Int?, how = Timeline.Placement.free
+        // The first picture of a project starts the main lane; later ones lie over it at the playhead.
+        let empty = !c.clips.contains { $0.lane == 0 }
+        if case .lane(let l, let at, let h) = place { lane = l; t = at; how = h }
+        return list.map { k in
+            var n = k
+            n.start = t
+            if let lane { n.lane = lane } else if empty && (k.kind == .video || k.kind == .image || k.kind == .comp || k.kind == .solid) { n.lane = 0; how = .append }
+            // Sound lies below the main lane, wherever it is dropped.
+            let sound = n.lane >= 0 && n.kind == .audio
+            if sound { n.lane = -1 }
+            let put = Timeline.place(n, sound ? .free : how, in: &c)
+            t = put.end
+            return put
+        }
+    }
+
+    /// Adds clips as they are, with new ids; links between them (parents, mattes) are kept. `from` is the project they were copied in.
+    /// With a `gesture`, what follows (moving the copies) is part of the same undo step.
+    func insertCopies(_ list: [Clip], comps: [Comp] = [], media: [MediaItem] = [], from: ID? = nil, name: String, linked: Bool = false, gesture: String? = nil) {
+        guard let here = project?.id else { return }
+        // The ids of another project mean other things here.
+        let other = from == here ? nil : from
+        let media = other.map { o in media.map { adopted($0, from: o) } } ?? media
+        var made: [ID] = [], loops = false
+        edit(name, gesture: gesture) { p in
+            let before = p
+            var files: [ID: ID] = [:], inner: [ID: ID] = [:]
+            for m in media where other != nil || p.item(m.id) == nil {
+                if let same = p.media.first(where: { $0.path == m.path }) { files[m.id] = same.id; continue }
+                var n = m
+                n.id = p.newID("m"); files[m.id] = n.id
+                p.media.append(n)
+            }
+            let new = comps.filter { other != nil || p.comp($0.id) == nil }
+            for c in new { inner[c.id] = p.newID("comp") }
+            for c in new {
+                var n = c
+                n.id = inner[c.id]!
+                n.clips = p.renewed(c.clips, files: files, comps: inner)
+                for i in n.markers.indices { n.markers[i].id = p.newID("m") }
+                p.comps.append(n)
+            }
+            // A composition can't play inside itself.
+            let all = p.renewed(list, files: files, comps: inner, beside: other == nil ? p.comp(compID)?.clips ?? [] : [])
+            var clips = all.filter { k in !(k.comp.map { p.comp($0, contains: compID) } ?? false) }
+            loops = clips.count < all.count
+            if clips.isEmpty { p = before; return }
+            if linked { let l = p.newID("l"); for i in clips.indices { clips[i].link = l } }
+            made = p.edit(compID) { AppModel.place(clips, in: &$0) } ?? []
+        }
+        if loops { say("A composition can't play inside itself.") }
+        if !made.isEmpty { select(Set(made)) }
+    }
+
+    /// Puts clips that belong together on the timeline. On the magnetic main lane they go in one after another at the cut the first one
+    /// finds, not each at one of its own, and what lay over them goes where they go.
+    private static func place(_ list: [Clip], in c: inout Comp) -> [ID] {
+        let main = c.magnetic ? list.filter { $0.lane == 0 }.sorted { $0.start < $1.start } : []
+        var moves: [(from: Double, by: Double)] = [], end: Double?
+        for var k in main {
+            let from = k.start
+            if let end { k.start = end }
+            let put = Timeline.place(k, .free, in: &c)
+            moves.append((from, put.start - from))
+            end = put.end
+        }
+        for var k in list where !(c.magnetic && k.lane == 0) {
+            k.start += (moves.last { $0.from <= k.start + 1e-6 } ?? moves.first)?.by ?? 0
+            Timeline.place(k, .free, in: &c)
+        }
+        return list.map(\.id)
+    }
+
+    /// A file of another project for this one. What lies in the other project's own folder is copied: it goes when that project goes.
+    private func adopted(_ m: MediaItem, from other: ID) -> MediaItem {
+        guard let here = project?.id, let u = Places.file(m, project: other), Places.path(u, project: other).hasPrefix("asset:") else { return m }
+        var n = m
+        n.path = u.path
+        attempt { n.path = Places.path(try AppModel.copied(u, to: here), project: here) }
+        return n
+    }
+
+    /// Copies a file into a project's own folder, once.
+    private nonisolated static func copied(_ u: URL, to project: ID) throws -> URL {
+        let fm = FileManager.default, own = Places.assets(project), name = u.deletingPathExtension().lastPathComponent
+        try fm.createDirectory(at: own, withIntermediateDirectories: true)
+        var to = own.appendingPathComponent(u.lastPathComponent), i = 2
+        while fm.fileExists(atPath: to.path), !fm.contentsEqual(atPath: u.path, andPath: to.path) { to = own.appendingPathComponent("\(name) \(i)").appendingPathExtension(u.pathExtension); i += 1 }
+        if !fm.fileExists(atPath: to.path) { try fm.copyItem(at: u, to: to) }
+        return to
+    }
+
+    /// The file itself, or a copy that stays: what lies in the system's folder for temporary things is gone in a moment (a screenshot
+    /// dragged in from its thumbnail, a picture out of a mail).
+    nonisolated static func kept(_ u: URL, in project: ID) throws -> URL {
+        let path = u.standardized.path
+        return path.contains("/var/folders/") && Places.path(u, project: project) == path ? try copied(u, to: project) : u
+    }
+
+    // MARK: Files
+
+    /// Adds files to the project in the background, then hands over their ids. Files that are already in it aren't added twice.
+    /// What `also` does with them belongs to the same undo step, which can have a name of its own.
+    func importFiles(_ urls: [URL], step: String? = nil, then done: (([ID]) -> Void)? = nil, also: ((inout Project, [ID]) -> Void)? = nil) {
+        guard let home = project, !urls.isEmpty else { return }
+        importing += urls.count
+        let list = urls
+        DispatchQueue.global(qos: .userInitiated).async {
+            var found: [MediaItem] = [], failed: [String] = []
+            for u in list { do { found.append(try MediaProbe.inspect(try AppModel.kept(u, in: home.id))) } catch { failed.append("\(u.lastPathComponent): \(error.localizedDescription)") } }
+            let items = found, problems = failed
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                guard let self else { return }
+                self.importing = max(0, self.importing - list.count)
+                guard self.project?.id == home.id else { return self.say("“\(home.name)” was closed before its files were ready.", bad: true) }
+                let ids: [ID] = items.isEmpty ? [] : self.meanwhile { p in
+                    let ids = items.map { m -> ID in
+                        var n = m
+                        n.path = Places.path(URL(fileURLWithPath: m.path), project: p.id)
+                        if let old = p.media.first(where: { $0.path == n.path }) { return old.id }
+                        n.id = p.newID("m")
+                        p.media.append(n)
+                        return n.id
+                    }
+                    also?(&p, ids)
+                    return (ids, step ?? (items.count == 1 ? "Import \(items[0].name)" : "Import \(items.count) Files"))
+                } ?? []
+                if let f = problems.first { self.say(problems.count == 1 ? f : "\(f) (and \(problems.count - 1) more)", bad: true) }
+                if !ids.isEmpty { done?(ids) }
+            } }
+        }
+    }
+
+    /// Files dropped on the timeline or the picture: imported and placed, as one step.
+    func place(files: [URL], at place: Place) {
+        let there = compID, step = files.count == 1 ? "Add \(files[0].deletingPathExtension().lastPathComponent)" : "Add \(files.count) Clips"
+        var made: [ID] = []
+        importFiles(files, step: step) { [weak self] _ in
+            guard let self else { return }
+            if made.isEmpty { self.say("The files are in the library now, but not on the timeline: it shows another composition.") }
+            // (Someone who is dragging or typing goes on with that.)
+            if !made.isEmpty, self.gesture == nil { self.select(Set(made)) }
+        } also: { [weak self] p, ids in
+            guard let self, self.compID == there else { return }
+            made = self.add(self.placed(ids.compactMap { p.item($0) }.map { self.clip(for: $0) }, place), at: place, in: &p)
+        }
+    }
+
+    func chooseFiles() {
+        let p = NSOpenPanel()
+        p.allowsMultipleSelection = true
+        p.canChooseDirectories = false
+        p.message = "Choose videos, pictures or sound"
+        p.prompt = "Import"
+        p.allowedContentTypes = [.movie, .image, .audio]
+        if p.runModal() == .OK { importFiles(p.urls); panels.library = .media }
+    }
+
+    // MARK: Copy and paste
+
+    struct Clippings: Codable {
+        var clips: [Clip]; var media: [MediaItem]; var comps: [Comp]
+        /// Where they were copied.
+        var project: ID?
+    }
+    struct KeyClippings: Codable { struct Row: Codable { var id: String; var effect: String?; var keys: [Keyframe]; var split: Bool? }; var rows: [Row] }
+    static let clipType = NSPasteboard.PasteboardType("engineering.chimera.vfx.clips")
+    static let keyType = NSPasteboard.PasteboardType("engineering.chimera.vfx.keys")
+    /// The clipboard. Test runs have one of their own, so they leave the person's alone.
+    static let clipboard = Saved.testing ? NSPasteboard(name: .init("vfx.driver.clipboard.\(getpid())")) : NSPasteboard.general
+
+    func copy() {
+        let b = AppModel.clipboard
+        if !keys.isEmpty {
+            let first = keys.map(\.t).min() ?? 0
+            let rows = keyGroups.compactMap { g -> KeyClippings.Row? in
+                guard let k = comp.clip(g.prop.clip) else { return nil }
+                let p = k.prop(g.prop)
+                var type: String?
+                if case .effect(let e) = g.prop.owner { type = k.effect(e)?.type }
+                return .init(id: g.prop.id, effect: type, keys: g.indexes.map { var x = p.keys[$0]; x.t -= first; return x }, split: p.split)
+            }
+            b.clearContents()
+            if let d = try? JSONEncoder().encode(KeyClippings(rows: rows)) { b.setData(d, forType: AppModel.keyType) }
+            say("Copied \(keys.count) keyframe\(keys.count == 1 ? "" : "s")")
+            return
+        }
+        guard !clips.isEmpty, let p = project else { return }
+        // Nested compositions come along, with everything in them.
+        var comps: [Comp] = [], todo = clips.compactMap(\.comp)
+        while let id = todo.popLast() { if let c = p.comp(id), !comps.contains(where: { $0.id == id }) { comps.append(c); todo += c.clips.compactMap(\.comp) } }
+        let used = Set((clips + comps.flatMap(\.clips)).compactMap(\.media))
+        b.clearContents()
+        if let d = try? JSONEncoder().encode(Clippings(clips: clips, media: p.media.filter { used.contains($0.id) }, comps: comps, project: p.id)) { b.setData(d, forType: AppModel.clipType) }
+    }
+
+    /// Takes away what it put on the clipboard, and only that.
+    func cut() {
+        guard !keys.isEmpty || !clips.isEmpty else { return }
+        copy()
+        if keys.isEmpty { select(selection, lead: lead) }
+        deleteSelection()
+    }
+
+    private var clippings: Clippings? { AppModel.clipboard.data(forType: AppModel.clipType).flatMap { try? JSONDecoder().decode(Clippings.self, from: $0) } }
+    var canPaste: Bool { !(AppModel.clipboard.types ?? []).filter { [AppModel.clipType, AppModel.keyType, .fileURL, .png, .tiff].contains($0) }.isEmpty }
+    var canPasteEffects: Bool { AppModel.clipboard.data(forType: AppModel.clipType) != nil && !selection.isEmpty }
+
+    /// Pastes clips, keyframes, or files at the playhead.
+    func paste() {
+        let b = AppModel.clipboard
+        if let d = b.data(forType: AppModel.keyType), let k = try? JSONDecoder().decode(KeyClippings.self, from: d) { paste(k); return }
+        if let c = clippings, let first = c.clips.map(\.start).min() {
+            let now = comp.snapToFrame(player.time)
+            insertCopies(c.clips.map { var k = $0; k.start += now - first; return k }, comps: c.comps, media: c.media, from: c.project, name: c.clips.count == 1 ? "Paste Clip" : "Paste Clips")
+            return
+        }
+        if let files = b.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty { place(files: files, at: .playhead); return }
+        if let i = NSImage(pasteboard: b), let t = i.tiffRepresentation, let png = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) { pastePicture(png) }
+    }
+
+    /// A picture without a file becomes one in the project's own folder.
+    private func pastePicture(_ png: Data) {
+        guard let p = project else { return }
+        attempt {
+            let folder = Places.assets(p.id)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var n = 1
+            while FileManager.default.fileExists(atPath: folder.appendingPathComponent("Pasted \(n).png").path) { n += 1 }
+            let u = folder.appendingPathComponent("Pasted \(n).png")
+            try png.write(to: u)
+            place(files: [u], at: .playhead)
+        }
+    }
+
+    /// Keyframes land on the same properties of the selected clips, starting at the playhead.
+    private func paste(_ k: KeyClippings) {
+        let list = aimed
+        guard !list.isEmpty else { say("Select the clip to paste keyframes on."); return }
+        var made: Set<KeyRef> = []
+        editComp("Paste Keyframes") { c in
+            for clip in list {
+                guard let i = c.index(clip.id) else { continue }
+                let t = localTime(clip)
+                for r in k.rows {
+                    let owner: PropRef.Owner
+                    if let type = r.effect { guard let e = c.clips[i].effects.first(where: { $0.type == type }) else { continue }; owner = .effect(e.id) } else { owner = .clip }
+                    let ref = PropRef(clip.id, r.id, owner)
+                    guard c.clips[i].spec(ref) != nil else { continue }
+                    var p = c.clips[i].prop(ref), new = Prop(p.value, keys: r.keys, split: r.split ?? false)
+                    // Eases of x and y mean something else than one along the path.
+                    if p.keys.isEmpty { p.split = new.split } else { new.setSplit(p.split) }
+                    for var x in new.keys {
+                        x.t += t
+                        p.keys.removeAll { abs($0.t - x.t) < c.frame * 0.51 }
+                        p.keys.append(x)
+                        made.insert(KeyRef(ref, x.t))
+                    }
+                    p.keys.sort { $0.t < $1.t }
+                    c.clips[i].store(ref, p)
+                }
+            }
+        }
+        if made.isEmpty { say("These keyframes don't fit this clip.") } else { keys = made }
+    }
+
+    /// Gives the selected clips the effects (and, if wanted, the placement) of the copied one.
+    func pasteAttributes(effects: Bool = true, motion: Bool = false) {
+        guard let from = clippings?.clips.first else { return }
+        let ids = selection
+        edit(motion ? "Paste Attributes" : "Paste Effects") { p in
+            for id in ids {
+                let fresh = from.effects.map { var e = $0; e.id = p.newID("e"); e.mask = nil; return e }
+                _ = p.edit(compID) { c in
+                    guard let i = c.index(id) else { return }
+                    if effects { c.clips[i].effects += fresh.filter { e in EffectRegistry.shared[e.type].map { $0.kind == .audio ? c.clips[i].kind.hasAudio : c.clips[i].kind.isVisual } ?? false } }
+                    if motion { for s in ClipProps.transform where c.clips[i].spec(s.id) != nil { c.clips[i].props[s.id] = from.props[s.id] }; c.clips[i].blend = from.blend }
+                }
+            }
+        }
+    }
+
+    /// Copies of the selected clips, right after them.
+    func duplicate() {
+        let list = clips
+        guard let a = list.map(\.start).min(), let b = list.map(\.end).max() else { return }
+        insertCopies(list.map { var k = $0; k.start += b - a; return k }, name: list.count == 1 ? "Duplicate Clip" : "Duplicate Clips")
+    }
+
+    // MARK: Composition
+
+    /// Changes the frame's size or rate. Positions and text sizes can grow with it.
+    func resize(_ width: Int, _ height: Int, fps: Double? = nil, scaleContents: Bool = false) {
+        editComp("Change Format") { c in
+            let k = Double(min(width, height)) / Double(max(1, min(c.width, c.height)))
+            c.width = min(max(16, width), 8192); c.height = min(max(16, height), 8192)
+            if let fps { c.fps = fps }
+            guard scaleContents, abs(k - 1) > 1e-6 else { return }
+            for i in c.clips.indices { c.clips[i].rescale(k) }
+        }
+        player.refresh()
+    }
+}
+
+extension Project {
+    /// Clips that are copied together, with new ids for them and for everything on them. What they hang on is the copy of it, or the
+    /// same when it is one of the clips they will lie `beside`; else nothing.
+    mutating func renewed(_ list: [Clip], files: [ID: ID] = [:], comps: [ID: ID] = [:], beside: [Clip] = []) -> [Clip] {
+        var ids: [ID: ID] = [:], links: [ID: ID] = [:]
+        for k in list { ids[k.id] = newID("c") }
+        var seeds = ids
+        for k in beside where ids[k.id] == nil { ids[k.id] = k.id }
+        return list.map { k in
+            var n = k
+            n.id = ids[k.id]!
+            n.media = k.media.map { files[$0] ?? $0 }
+            n.comp = k.comp.map { comps[$0] ?? $0 }
+            n.parent = k.parent.flatMap { ids[$0] }
+            n.matte = k.matte.flatMap { m in ids[m.clip].map { Matte(clip: $0, kind: m.kind, inverted: m.inverted) } }
+            if let l = k.link { if links[l] == nil { links[l] = newID("l") }; n.link = links[l] }
+            for i in n.effects.indices { n.effects[i].id = newID("e") }
+            for i in n.masks.indices {
+                let old = n.masks[i].id
+                n.masks[i].id = newID("k")
+                for j in n.effects.indices where n.effects[j].mask == old { n.effects[j].mask = n.masks[i].id }
+            }
+            n.reseed(&seeds)
+            return n
+        }
+    }
+}
+
+extension Clip {
+    /// Everything measured in composition pixels, `k` times as large.
+    mutating func rescale(_ k: Double) {
+        let lengths = Set(specs.filter { $0.unit == .px }.map(\.id))
+        func big(_ v: Value) -> Value { v.components.map { v.with(components: $0.map { $0 * k }) } ?? v }
+        func faster(_ e: [Ease]) -> [Ease] { e.map { Ease(speed: $0.speed * k, influence: $0.influence) } }
+        for id in lengths {
+            guard var p = props[id] else { continue }
+            p.value = big(p.value)
+            p.keys = p.keys.map { old in
+                var x = old
+                x.v = big(x.v)
+                x.intoEase = faster(x.intoEase)
+                x.outEase = faster(x.outEase)
+                x.pathIn = x.pathIn.map { $0 * k }
+                x.pathOut = x.pathOut.map { $0 * k }
+                return x
+            }
+            props[id] = p
+        }
+    }
+}
+
+private extension Clip {
+    /// The clip at another place, its animation with it. What follows a parent goes along with that anyway.
+    func shifted(_ d: Vec2) -> Clip {
+        guard parent == nil, spec("position") != nil else { return self }
+        var k = self, p = prop("position")
+        p.value = .point(p.value.point + d)
+        for i in p.keys.indices { p.keys[i].v = .point(p.keys[i].v.point + d) }
+        k.props["position"] = p
+        return k
+    }
+}

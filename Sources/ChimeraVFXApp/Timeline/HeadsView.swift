@@ -1,0 +1,407 @@
+import AppKit
+import VFXCore
+
+/// The column at the left of the lanes: their names and switches, and for keyframe rows the property, its value at the playhead
+/// and the way to the next keyframe.
+@MainActor
+final class HeadsView: NSView {
+    private let model: AppModel
+    private unowned let pane: TimelinePane
+
+    enum Part: Equatable {
+        case lane(Int), eye(Int), speaker(Int), lock(Int)
+        /// Of a row: the lane and which one. A value has one number or two.
+        case name(Int, Int), value(Int, Int, Int), previous(Int, Int), diamond(Int, Int), next(Int, Int)
+        var row: (lane: Int, index: Int)? {
+            switch self {
+            case .name(let l, let i), .value(let l, let i, _), .previous(let l, let i), .diamond(let l, let i), .next(let l, let i): return (l, i)
+            default: return nil
+            }
+        }
+        var lane: Int {
+            switch self {
+            case .lane(let l), .eye(let l), .speaker(let l), .lock(let l): return l
+            default: return row?.lane ?? 0
+            }
+        }
+    }
+    private var over: Part? { didSet { if over != oldValue { needsDisplay = true; tip() } } }
+    private var down: (part: Part, at: CGPoint, value: Value, ref: PropRef?, moved: Bool)?
+
+    init(_ model: AppModel, _ pane: TimelinePane) {
+        self.model = model
+        self.pane = pane
+        super.init(frame: .zero)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        clipsToBounds = true
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self))
+    }
+    required init?(coder: NSCoder) { fatalError("made in code") }
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { true }
+
+    private var scene: LaneScene { pane.scene }
+    private var top: CGFloat { CGFloat(pane.sight.top) }
+
+    // MARK: What a lane is called
+
+    /// A lane's own name, or what is on it. "Titles 2" is the second one with titles.
+    func title(_ l: Int) -> String {
+        if let n = scene.comp.lane(l).name, !n.isEmpty { return n }
+        func plain(_ l: Int) -> String {
+            if l == 0 { return "Main" }
+            let kinds = Set((scene.lanes[l] ?? []).map(\.clip.kind))
+            if kinds.isEmpty { return l > 0 ? "Lane \(l)" : "Lower \(-l)" }
+            if kinds == [.text] { return "Titles" }
+            if kinds == [.audio] { return "Sound" }
+            if kinds == [.adjustment] { return "Adjustments" }
+            if kinds == [.shape] { return "Shapes" }
+            if kinds == [.null] { return "Nulls" }
+            if kinds == [.comp] { return "Compositions" }
+            if kinds.isSubset(of: [.video, .image]) { return "Pictures" }
+            if kinds.isSubset(of: [.text, .shape, .solid]) { return "Graphics" }
+            return l > 0 ? "Lane \(l)" : "Lower \(-l)"
+        }
+        let name = plain(l)
+        guard l != 0, !name.contains(where: \.isNumber) else { return name }
+        // Counted from the main lane outwards.
+        let before = (l > 0 ? Array(1..<max(1, l)) : Array((l + 1)..<0)).filter { scene.comp.lane($0).name == nil && plain($0) == name }.count
+        return before == 0 ? name : "\(name) \(before + 1)"
+    }
+
+    private func has(_ l: Int) -> (picture: Bool, sound: Bool) {
+        let list = scene.lanes[l] ?? []
+        return (list.isEmpty ? l >= 0 : list.contains { $0.clip.kind.isVisual }, list.contains { $0.hasSound })
+    }
+
+    // MARK: Rows
+
+    /// The clip a row speaks for: the lead one, else the one under the playhead, else the first.
+    func ref(_ lane: Int, _ i: Int) -> PropRef? {
+        guard let b = scene.layout.band(lane), b.rows.indices.contains(i) else { return nil }
+        return ref(b.rows[i])
+    }
+    private func ref(_ r: LaneLayout.Row) -> PropRef? {
+        let t = model.player.calm
+        return r.refs.first { $0.clip == model.lead } ?? r.refs.first { scene.blocks[$0.clip]?.clip.contains(t) ?? false } ?? r.refs.first
+    }
+
+    /// What a row says: worked out once for each change, for drawing and for the pointer.
+    private struct Reading {
+        let ref: PropRef, title: String, texts: Texts
+        /// It has keyframes: at all, at the playhead, before it, after it.
+        let keyed: Bool, here: Bool, before: Bool, after: Bool
+    }
+    private var readings: [Int: [String: Reading]] = [:]
+    private func reading(_ b: LaneLayout.Band, _ i: Int) -> Reading? { readings[b.lane]?[b.rows[i].key] }
+
+    /// Reads the rows again: after a change, and when the playhead shows another moment.
+    func refresh() {
+        let bands = (scene.layout.bands + scene.goal.bands).filter { !$0.rows.isEmpty }
+        guard !bands.isEmpty || !readings.isEmpty else { return }
+        readings = [:]
+        for b in bands { for r in b.rows where readings[b.lane]?[r.key] == nil { readings[b.lane, default: [:]][r.key] = read(r) } }
+        needsDisplay = true
+    }
+
+    private func read(_ r: LaneLayout.Row) -> Reading? {
+        guard let ref = ref(r), let k = scene.blocks[ref.clip]?.clip, let s = k.spec(ref) else { return nil }
+        let keys = k.stored(ref)?.keys ?? [], t = model.localTime(k), e = model.tolerance
+        return Reading(ref: ref, title: k.title(ref), texts: texts(model.value(ref), s), keyed: !keys.isEmpty, here: model.key(ref) != nil,
+                       before: keys.first.map { $0.t < t - e } ?? false, after: keys.last.map { $0.t > t + e } ?? false)
+    }
+
+    private struct Texts { var parts: [String] = []; var swatch: NSColor? }
+    private func texts(_ v: Value, _ s: ParamSpec) -> Texts {
+        func n(_ d: Double) -> String { Calc.text(d, digits: abs(d) >= 100 ? 0 : (s.unit == .percent || s.unit == .degrees || s.unit == .px ? 1 : 2)) }
+        switch v {
+        case .number(let d):
+            if s.kind == .toggle { return Texts(parts: [d != 0 ? "On" : "Off"]) }
+            return Texts(parts: [n(d) + (s.unit == .percent || s.unit == .degrees ? s.unit.rawValue : "")])
+        // Two of them have little room: whole pixels will do.
+        case .point(let p): return Texts(parts: [p.x, p.y].map { s.unit == .px ? Calc.text($0, digits: 0) : n($0) })
+        case .color(let c): return Texts(swatch: c.ns)
+        default: return Texts(parts: [String(s.describe(v).prefix(24))])
+        }
+    }
+
+    private static let valueFont = Theme.digits(9.5, .medium), rowFont = Theme.font(10.5, 500)
+    private static let valueEnd: CGFloat = 104
+
+    private func rowRect(_ b: LaneLayout.Band, _ i: Int) -> CGRect { CGRect(x: 0, y: b.rowsTop - top + CGFloat(i) * LaneLayout.row, width: bounds.width, height: LaneLayout.row) }
+    /// Where the parts of a value are, right to left before the arrows.
+    private func valueRects(_ t: Texts, _ r: CGRect) -> [CGRect] {
+        var x = HeadsView.valueEnd, out: [CGRect] = []
+        for s in t.parts.reversed() {
+            let w = min(74, Ink.line(s, HeadsView.valueFont, Theme.text).width)
+            out.insert(CGRect(x: x - w, y: r.minY, width: w, height: r.height), at: 0)
+            x -= w + 7
+        }
+        return out
+    }
+
+    // MARK: Drawing
+
+    private static let laneFont = Theme.font(11, 560)
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let c = NSGraphicsContext.current?.cgContext else { return }
+        let dirty = dirtyRect.intersection(bounds)
+        Meter.measure("heads") { draw(c, dirty) }
+    }
+
+    private func draw(_ c: CGContext, _ dirty: CGRect) {
+        c.setFillColor(Theme.window.cgColor)
+        c.fill(dirty)
+        for b in scene.layout.bands where b.bottom - top > dirty.minY - 4 && b.y - top < dirty.maxY + 4 {
+            if b.lane == 0 {
+                c.setFillColor(Theme.hex(0x23212C).cgColor)
+                c.fill(CGRect(x: 0, y: b.y - top - 4, width: bounds.width, height: b.height + 8))
+            }
+            lane(b, c)
+            if b.open > 0.5 { rows(b, c) }
+        }
+        c.setFillColor(Theme.void.cgColor)
+        c.fill(CGRect(x: bounds.width - 1, y: dirty.minY, width: 1, height: dirty.height))
+    }
+
+    private func buttons(_ b: LaneLayout.Band) -> [(Part, CGRect)] {
+        let l = b.lane, h = has(l), mid = b.y - top + b.height / 2
+        var x = bounds.width - 27, out: [(Part, CGRect)] = []
+        for p in [.lock(l)] + (h.sound ? [Part.speaker(l)] : []) + (h.picture ? [Part.eye(l)] : []) {
+            out.append((p, CGRect(x: x, y: mid - 10, width: 20, height: 20)))
+            x -= 21
+        }
+        return out
+    }
+
+    private func lane(_ b: LaneLayout.Band, _ c: CGContext) {
+        let l = b.lane, lane = scene.comp.lane(l), near = over.map { $0.lane == l && $0.row == nil } ?? false, mid = b.y - top + b.height / 2
+        var right = bounds.width - 10
+        for (p, r) in buttons(b) {
+            let on: Bool, name: String, color: NSColor
+            switch p {
+            case .eye: on = lane.hidden; name = on ? "eye.slash.fill" : "eye"; color = Theme.text2
+            case .speaker: on = lane.muted; name = on ? "speaker.slash.fill" : "speaker.wave.2.fill"; color = Theme.text2
+            default: on = lane.locked; name = on ? "lock.fill" : "lock.open"; color = Theme.text2
+            }
+            guard on || near else { continue }
+            if over == p {
+                c.setFillColor(Theme.hover.withAlphaComponent(0.8).cgColor)
+                c.addPath(CGPath(roundedRect: r, cornerWidth: 5, cornerHeight: 5, transform: nil))
+                c.fillPath()
+            }
+            Ink.draw(Ink.symbol(name, 10, on ? Theme.accent : (over == p ? Theme.text : color), .medium), around: CGPoint(x: r.midX, y: r.midY), in: c)
+            right = min(right, r.minX - 4)
+        }
+        let quiet = lane.hidden || (scene.lanes[l] ?? []).isEmpty && l != 0
+        let ink = quiet ? Theme.text3 : (l == 0 ? Theme.text : Theme.text2)
+        Ink.draw(Ink.line(title(l), HeadsView.laneFont, ink), at: CGPoint(x: 12, y: Ink.snap(mid + 3.9)), width: right - 12, ground: l == 0 ? Theme.hex(0x23212C) : Theme.window, in: c)
+    }
+
+    private func rows(_ b: LaneLayout.Band, _ c: CGContext) {
+        let area = CGRect(x: 0, y: b.y + b.height - top + 1, width: bounds.width, height: b.open)
+        c.saveGState()
+        defer { c.restoreGState() }
+        c.clip(to: area)
+        c.setFillColor(Theme.hex(0x18171E).cgColor)
+        c.fill(area)
+        for i in b.rows.indices {
+            let r = rowRect(b, i)
+            guard r.maxY > 0, r.minY < bounds.height, let q = reading(b, i) else { continue }
+            let near = over?.row.map { $0.lane == b.lane && $0.index == i } ?? false
+            if near {
+                c.setFillColor(Theme.hover.withAlphaComponent(0.35).cgColor)
+                c.fill(r)
+            } else if i > 0 {
+                c.setFillColor(Theme.void.withAlphaComponent(0.35).cgColor)
+                c.fill(CGRect(x: 0, y: r.minY - 0.5, width: r.width, height: 1 / Ink.scale))
+            }
+            let base = Ink.snap(r.midY + 3.5), t = q.texts
+            var left = HeadsView.valueEnd
+            if let w = t.swatch {
+                let box = CGRect(x: left - 20, y: r.midY - 5, width: 20, height: 10)
+                c.addPath(CGPath(roundedRect: box, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
+                c.setFillColor(w.cgColor)
+                c.fillPath()
+                left = box.minX
+            }
+            for (n, box) in valueRects(t, r).enumerated() {
+                let hot = over == .value(b.lane, i, n)
+                Ink.draw(Ink.line(t.parts[n], HeadsView.valueFont, hot ? Theme.text : (q.keyed ? Theme.accentBright : Theme.text2)), at: CGPoint(x: box.minX, y: base), width: box.width, ground: Theme.hex(0x18171E), in: c)
+                if hot { c.setFillColor(Theme.accent.cgColor); c.fill(CGRect(x: box.minX, y: base + 2, width: box.width, height: 1)) }
+                left = min(left, box.minX)
+            }
+            let curved = pane.sight.curves.contains(q.ref), color = over == .name(b.lane, i) ? Theme.text : (curved ? Theme.accentBright : Theme.text2)
+            Ink.draw(Ink.line(q.title, HeadsView.rowFont, color), at: CGPoint(x: 14, y: base), width: left - 14 - 5, ground: near ? Theme.hex(0x222029) : Theme.hex(0x18171E), in: c)
+            if curved { c.setFillColor(Theme.accent.cgColor); c.fillEllipse(in: CGRect(x: 5, y: r.midY - 2, width: 4, height: 4)) }
+            arrows(b.lane, i, q, r, near, c)
+        }
+    }
+
+    private func arrows(_ l: Int, _ i: Int, _ q: Reading, _ r: CGRect, _ near: Bool, _ c: CGContext) {
+        let m = CGPoint(x: HeadsView.arrowMid, y: r.midY), hot = over == .diamond(l, i)
+        let d = CGMutablePath(), s: CGFloat = 4.2
+        d.move(to: CGPoint(x: m.x, y: m.y - s)); d.addLine(to: CGPoint(x: m.x + s, y: m.y)); d.addLine(to: CGPoint(x: m.x, y: m.y + s)); d.addLine(to: CGPoint(x: m.x - s, y: m.y)); d.closeSubpath()
+        c.addPath(d)
+        if q.here { c.setFillColor((hot ? Theme.accentBright : Theme.accent).cgColor); c.fillPath() } else {
+            c.setStrokeColor((hot ? Theme.accentBright : (q.keyed ? Theme.text2 : Theme.text3)).cgColor)
+            c.setLineWidth(1.2)
+            c.strokePath()
+        }
+        guard near, q.keyed else { return }
+        for (p, name, x, can) in [(Part.previous(l, i), "chevron.left", m.x - 13, q.before), (.next(l, i), "chevron.right", m.x + 13, q.after)] {
+            Ink.draw(Ink.symbol(name, 8, over == p && can ? Theme.accentBright : Theme.text2, .bold), around: CGPoint(x: x, y: m.y), alpha: can ? 1 : 0.35, in: c)
+        }
+    }
+    private static let arrowMid: CGFloat = 125
+
+    // MARK: The pointer
+
+    private func part(at p: CGPoint) -> Part? {
+        let y = p.y + top
+        if let (b, i) = scene.layout.row(at: y) {
+            let m = HeadsView.arrowMid
+            if p.x > m + 6.5 { return .next(b.lane, i) }
+            if p.x > m - 6.5 { return .diamond(b.lane, i) }
+            if p.x > m - 20 { return .previous(b.lane, i) }
+            if let t = reading(b, i)?.texts {
+                let rects = valueRects(t, rowRect(b, i))
+                if let n = rects.firstIndex(where: { $0.insetBy(dx: -4, dy: 0).contains(p) }) { return .value(b.lane, i, n) }
+                if t.swatch != nil, p.x > HeadsView.valueEnd - 22 { return .value(b.lane, i, 0) }
+            }
+            return .name(b.lane, i)
+        }
+        guard let b = scene.layout.bands.first(where: { y >= $0.y - 1.5 && y < $0.y + $0.height + 1.5 }) else { return nil }
+        return buttons(b).first { $0.1.contains(p) }?.0 ?? .lane(b.lane)
+    }
+
+    private func tip() {
+        guard let over else { toolTip = nil; return }
+        switch over {
+        case .lane(let l): toolTip = "\(title(l)): click to select its clips, double-click to rename"
+        case .eye(let l): toolTip = scene.comp.lane(l).hidden ? "Show this lane" : "Hide this lane"
+        case .speaker(let l): toolTip = scene.comp.lane(l).muted ? "Unmute this lane" : "Mute this lane"
+        case .lock(let l): toolTip = scene.comp.lane(l).locked ? "Unlock this lane" : "Lock this lane"
+        case .name(let l, let i): toolTip = ref(l, i).flatMap { r in scene.blocks[r.clip].map { "\($0.clip.title(r)) of \($0.name). Click to see its curve" } }
+        case .value: toolTip = "Drag to change it, click to type"
+        case .previous: toolTip = "Previous keyframe"
+        case .diamond(let l, let i): toolTip = ref(l, i).map { model.key($0) == nil ? "Add a keyframe at the playhead" : "Remove this keyframe" }
+        case .next: toolTip = "Next keyframe"
+        }
+    }
+
+    private func cursor() {
+        if case .value(let l, let i, _) = down?.part ?? over, let r = ref(l, i), let s = scene.blocks[r.clip]?.clip.spec(r), s.kind == .number || s.kind == .angle || s.kind == .point { NSCursor.resizeLeftRight.set() } else { NSCursor.arrow.set() }
+    }
+    override func mouseMoved(with e: NSEvent) { over = part(at: convert(e.locationInWindow, from: nil)); cursor() }
+    override func cursorUpdate(with e: NSEvent) { cursor() }
+    override func mouseExited(with e: NSEvent) { if down == nil { over = nil } }
+    override func scrollWheel(with e: NSEvent) { pane.scrollWheel(with: e) }
+    override func magnify(with e: NSEvent) { pane.magnify(with: e) }
+
+    override func mouseDown(with e: NSEvent) {
+        window?.makeFirstResponder(pane.lanes)
+        let p = convert(e.locationInWindow, from: nil)
+        guard let q = part(at: p) else { model.clearSelection(); return }
+        over = q
+        let r = q.row.flatMap { ref($0.lane, $0.index) }
+        down = (q, p, r.map { model.value($0) } ?? .number(0), r, false)
+        switch q {
+        case .eye(let l): change(l, scene.comp.lane(l).hidden ? "Show Lane" : "Hide Lane") { $0.hidden.toggle() }
+        case .speaker(let l): change(l, scene.comp.lane(l).muted ? "Unmute Lane" : "Mute Lane") { $0.muted.toggle() }
+        case .lock(let l): change(l, scene.comp.lane(l).locked ? "Unlock Lane" : "Lock Lane") { $0.locked.toggle() }
+        case .previous: if let r { model.jumpKey(r, -1) }
+        case .next: if let r { model.jumpKey(r, 1) }
+        case .diamond: if let r { model.toggleKey(r) }
+        case .lane(let l): if e.clickCount == 2 { down = nil; rename(l) }
+        case .name, .value: break
+        }
+        tip()
+    }
+
+    override func mouseDragged(with e: NSEvent) {
+        guard var d = down, case .value(_, _, let n) = d.part, let r = d.ref, let s = scene.blocks[r.clip]?.clip.spec(r) else { return }
+        let p = convert(e.locationInWindow, from: nil)
+        guard d.moved || abs(p.x - d.at.x) >= 2, s.kind == .number || s.kind == .angle || s.kind == .point else { return }
+        if !d.moved { model.giveUp = { [weak self] in self?.down = nil; self?.model.cancelGesture() } }
+        d.moved = true
+        down = d
+        let q = s.slider ?? s.range ?? 0...100, length = q.upperBound - q.lowerBound
+        let step = (length < 2000 ? length / 400 : 1) * (e.modifierFlags.contains(.shift) ? 10 : (e.modifierFlags.contains(.option) ? 0.1 : 1))
+        model.set(r, adding(Double(p.x - d.at.x) * step, to: d.value, n, s), gesture: "row value")
+        pane.sync()
+    }
+
+    override func mouseUp(with e: NSEvent) {
+        guard let d = down else { return }
+        down = nil
+        if d.moved { model.giveUp = nil; model.endGesture(); mouseMoved(with: e); return }
+        switch d.part {
+        case .name: if let r = d.ref { showCurve(r, adding: e.modifierFlags.contains(.shift) || e.modifierFlags.contains(.command)) }
+        case .value(let l, let i, let n): if let r = d.ref { type(r, l, i, n) }
+        case .lane(let l) where e.clickCount == 1: pane.selectLane(l, adding: e.modifierFlags.contains(.shift) || e.modifierFlags.contains(.command))
+        default: break
+        }
+        mouseMoved(with: e)
+    }
+
+    /// Changes one number of a value, or both when they belong together.
+    private func adding(_ d: Double, to v: Value, _ n: Int, _ s: ParamSpec) -> Value {
+        func tidy(_ x: Double) -> Double { s.integer ? x.rounded() : (x * 100).rounded() / 100 }
+        guard case .point(let p) = v else { return .number(tidy(v.number + d)) }
+        if s.isLinked, abs(p.x) > 1e-6, abs(p.y) > 1e-6 {
+            let k = ((n == 0 ? p.x : p.y) + d) / (n == 0 ? p.x : p.y)
+            return .point(Vec2(tidy(p.x * k), tidy(p.y * k)))
+        }
+        return .point(n == 0 ? Vec2(tidy(p.x + d), p.y) : Vec2(p.x, tidy(p.y + d)))
+    }
+
+    /// Shows a property's curve; with Shift next to those that are there.
+    func showCurve(_ r: PropRef, adding: Bool = false) {
+        let t = model.timeline
+        if adding { if t.curves.contains(r) { t.curves.remove(r) } else { t.curves.insert(r) } } else if t.curves == [r], model.panels.showCurves { t.curves = []; model.panels.showCurves = false; return } else { t.curves = [r] }
+        model.panels.showCurves = true
+    }
+
+    private func type(_ r: PropRef, _ l: Int, _ i: Int, _ n: Int) {
+        guard let b = scene.layout.band(l), let s = scene.blocks[r.clip]?.clip.spec(r) else { return }
+        let v = model.value(r)
+        if s.kind == .toggle { model.set(r, .bool(!v.bool)); return }
+        let row = rowRect(b, i), number = s.kind == .number || s.kind == .angle || s.kind == .point
+        let now = v.components.map { $0[min(n, $0.count - 1)] } ?? 0
+        let q = valueRects(texts(v, s), row), end = q.indices.contains(n) ? q[n].maxX : HeadsView.valueEnd, w: CGFloat = number ? 52 : 92
+        InlineField.show(in: self, CGRect(x: max(4, end - w + 3), y: row.minY - 1, width: w, height: 20), number ? Calc.text(now, digits: 3) : v.text, font: HeadsView.valueFont, align: number ? .right : .left) { [weak self] text in
+            guard let self, let text else { return }
+            if !number { if let new = s.coerce(.text(text)) { self.model.set(r, new) }; return }
+            guard let x = Calc.value(text, now: now), x != now else { return }
+            self.model.set(r, self.adding(x - now, to: v, n, s))
+        }
+    }
+
+    // MARK: Lanes
+
+    func change(_ l: Int, _ name: String, _ f: (inout Lane) -> Void) {
+        model.editComp(name) { c in
+            var lane = c.lane(l)
+            f(&lane)
+            c.lanes[l] = lane == Lane() ? nil : lane
+        }
+    }
+
+    func rename(_ l: Int) {
+        guard let b = scene.layout.band(l) else { return }
+        InlineField.show(in: self, CGRect(x: 6, y: b.y - top + b.height / 2 - 11, width: bounds.width - 14, height: 22), title(l), font: HeadsView.laneFont) { [weak self] text in
+            guard let self, let name = text?.trimmingCharacters(in: .whitespaces), name != self.title(l) else { return }
+            self.change(l, "Rename Lane") { $0.name = name.isEmpty ? nil : name }
+        }
+    }
+
+    override func menu(for e: NSEvent) -> NSMenu? {
+        guard let q = part(at: convert(e.locationInWindow, from: nil)) else { return nil }
+        let menus = TimelineMenus(pane)
+        if let row = q.row, let r = ref(row.lane, row.index) { return menus.row(r) }
+        return menus.lane(q.lane)
+    }
+}

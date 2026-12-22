@@ -1,0 +1,144 @@
+import SwiftUI
+import VFXCore
+import VFXRender
+
+/// Below the grid: what the selected card does, its presets, and the way to use it.
+struct DetailStrip: View {
+    let state: LibraryState
+    let card: Card
+    /// The tools in a look, and what they are set to, by its card. ChimeraFX needs a moment to say so.
+    @State private var told: (card: String, tools: String, detail: String)?
+
+    var body: some View {
+        let name = several.isEmpty ? card.name : "\(several.count) Files"
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 2) {
+                Text(name).font(Theme.font(13, 650).ui).foregroundStyle(Theme.text.ui).lineLimit(1).truncationMode(.middle).help(name)
+                if !card.isFile {
+                    let on = state.isFavorite(card.item)
+                    IconButton(on ? "star.fill" : "star", on ? "Remove from Favorites" : "Add to Favorites", size: 22, glyph: 11, tint: on ? Theme.warn : Theme.text3) { state.favor(card.item) }
+                }
+                Spacer(minLength: 8)
+                if !card.isFile { TextButton(verb, style: .accent, height: 23) { state.use(card) }.help("\(verb) (Return, or double-click the card)") }
+            }
+            .frame(height: 24)
+            Text(about).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).lineLimit(card.isFile ? 1...2 : 2...3).padding(.top, 4).help(told?.card == card.id ? told?.detail ?? about : about)
+            extras.frame(height: 22).padding(.top, 7)
+        }
+        .padding(.top, 9).padding(.bottom, 10)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The grid gives way, never the words.
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Theme.panel.ui)
+        .task(id: card.id) {
+            guard case .look(let id) = card.item, let l = LookStore.shared.find(id) else { return }
+            let all = await Task.detached { ChimeraFX.describe(l) }.value
+            told = (card.id, all.replacingOccurrences(of: " \\([^)]*\\)", with: "", options: .regularExpression).replacingOccurrences(of: ", ", with: " · "), all)
+        }
+    }
+
+    private var verb: String {
+        switch card.item {
+        case .effect, .stack, .look, .motion: return "Apply"
+        default: return "Add"
+        }
+    }
+
+    private var about: String {
+        if case .look = card.item { return told?.card == card.id ? told?.tools ?? "" : " \n " }
+        if !several.isEmpty { return MediaWords.about(several) }
+        guard let m = state.file(card.item) else { return card.about }
+        if state.missing.contains(m.id) { return "This file isn't where it was: \((m.path as NSString).abbreviatingWithTildeInPath)" }
+        let used = state.uses(m.id)
+        return card.about + (used == 0 ? "" : " · used \(used == 1 ? "once" : "\(used) times")")
+    }
+
+    /// The selected files, when there is more than one.
+    private var several: [MediaItem] {
+        let list = card.isFile ? state.pickedFiles.compactMap { state.model.project?.item($0) } : []
+        return list.count > 1 ? list : []
+    }
+
+    @ViewBuilder private var extras: some View {
+        switch card.item {
+        case .media where !several.isEmpty: ways
+        case .media(let id):
+            if let word = state.busy[id] {
+                HStack(spacing: 7) { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14); Text(word + "…").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui) }
+            } else if state.missing.contains(id) { TextButton("Locate…", style: .accent, height: 22) { state.model.locate(id, state) } } else { ways }
+        case .motion(let id): if let m = PresetRegistry.shared.motion(id) { pace(m) }
+        case .title(let id): if let t = PresetRegistry.shared.title(id) { note("\(t.fields.count == 1 ? "One line" : "\(t.fields.count) lines") to type: \(t.fields.map(\.name).joined(separator: ", ")) · \(Calc.text(t.duration)) s") }
+        case .stack(let id): if let s = PresetRegistry.shared.stack(id) { note(s.effects.compactMap { EffectRegistry.shared[$0.type]?.name }.joined(separator: " · ")) }
+        case .look(let id): if let l = LookStore.shared.find(id) { TextButton(LookStore.shared.canDelete(id) ? "Edit in ChimeraFX Studio" : "Edit a Copy in ChimeraFX Studio", height: 22) { state.openStudio(l) } }
+        case .effect, .transition, .generator: if !card.item.presets.isEmpty { presets }
+        case .element: Color.clear
+        }
+    }
+
+    /// The ways to put files on the timeline, with their keys where there is room for them.
+    private var ways: some View { ViewThatFits(in: .horizontal) { ways(keys: true); ways(keys: false) } }
+    private func ways(keys: Bool) -> some View {
+        HStack(spacing: keys ? 5 : 4) {
+            KeyButton("Append", "E", "Put it at the end", keys) { state.place(.append) }
+            KeyButton("Connect", "Q", "Put it over the playhead", keys) { state.place(.free) }
+            KeyButton("Insert", "W", "Put it in at the playhead and move the rest", keys) { state.place(.insert) }
+            KeyButton("Overwrite", "D", "Put it over what is at the playhead", keys) { state.place(.overwrite) }
+        }
+    }
+
+    private func note(_ s: String) -> some View { Text(s).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).truncationMode(.tail).help(s) }
+
+    /// Clicking a preset shows it and puts it on the clip; pointing at it tries it.
+    private var presets: some View {
+        let picked = state.presets[card.item.key]
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                Chip("Default", on: picked == nil) { state.use(card, preset: nil) }.onHover { glance(nil, $0) }
+                ForEach(card.item.presets) { p in Chip(p.name, on: picked == p.id) { state.use(card, preset: p) }.onHover { glance(p.id, $0) } }
+            }
+            .padding(.horizontal, 12)
+        }
+        .padding(.horizontal, -12)
+    }
+
+    private func glance(_ p: String?, _ over: Bool) {
+        let g = LibraryState.Glance(card: card.id, preset: p)
+        if over { state.glance = g } else if state.glance == g { state.glance = nil }
+    }
+
+    private func pace(_ m: MotionPreset) -> some View {
+        let p = state.pace(m)
+        return HStack(spacing: 6) {
+            Text("Takes").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
+            NumberField(p.duration, range: 0.05...30, step: 0.01, unit: "s", digits: 2, width: 60) { v, _ in state.paces[m.id] = .init(duration: v, amount: p.amount) }
+            Text("Strength").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui).padding(.leading, 6)
+            NumberField(p.amount * 100, range: 0...400, step: 1, unit: "%", digits: 0, width: 60) { v, _ in state.paces[m.id] = .init(duration: p.duration, amount: v / 100) }
+            if state.paces[m.id] != nil { IconButton("arrow.counterclockwise", "Back to the Defaults", size: 21, glyph: 10) { state.paces[m.id] = nil } }
+        }
+    }
+}
+
+/// A small button that shows its key.
+private struct KeyButton: View {
+    let title: String, key: String, help: String
+    let keyed: Bool
+    let action: () -> Void
+    @State private var over = false
+    init(_ t: String, _ k: String, _ h: String, _ keyed: Bool, action: @escaping () -> Void) { title = t; key = k; help = h; self.keyed = keyed; self.action = action }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(title).font(Theme.font(keyed ? 11 : 10.5, 540).ui).foregroundStyle((over ? Theme.text : Theme.text2).ui)
+                if keyed { Text(key).font(Theme.font(9.5, 640).ui).foregroundStyle((over ? Theme.accentBright : Theme.text3).ui) }
+            }
+            .fixedSize()
+            .padding(.horizontal, keyed ? 6 : 3).frame(maxWidth: .infinity).frame(height: 22)
+            .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover : Theme.raised).ui))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder((over ? Theme.edgeHover : Theme.edge).ui, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { over = $0 }.help("\(help) (\(key))").accessibilityLabel(title)
+    }
+}

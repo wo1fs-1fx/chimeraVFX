@@ -1,0 +1,170 @@
+import VFXCore
+import VFXRender
+
+/// One line of the panel. The whole panel is a single lazy list of them, so a clip with twelve effects costs no more than what shows of it.
+enum PanelLine: Hashable {
+    case title(Part)
+    /// Air at the end of a part, and the line under it.
+    case end(Part)
+    case heading(PropRef.Owner, String)
+    case setting(PropRef.Owner, String)
+    /// What clips have besides their settings.
+    case extra(Extra)
+    case effect(ID), effectNote(ID), effectEnd(ID), addEffect
+    case mask(ID), maskEnd(ID), noMasks
+
+    enum Extra: Hashable { case fit, parent, blend, matte, matteKind, speed, stretch, reverse, pitch, remap, shutter }
+
+    /// The effect whose card it belongs to.
+    var card: ID? {
+        switch self {
+        case .effect(let e), .effectNote(let e), .effectEnd(let e), .setting(.effect(let e), _), .heading(.effect(let e), _): return e
+        default: return nil
+        }
+    }
+}
+
+extension Desk {
+    func isOpen(_ p: Part, _ k: Clip) -> Bool { folds[p.rawValue] ?? (!p.rare || used(p, k)) }
+
+    /// Something in a part isn't as it comes.
+    func used(_ p: Part, _ k: Clip) -> Bool {
+        if p.settings(k.kind).contains(where: { !Desk.content.contains($0.id) && k.props[$0.id] != nil }) { return true }
+        switch p {
+        case .effects: return !k.effects.isEmpty
+        case .masks: return !k.masks.isEmpty
+        case .transform: return k.parent != nil || k.fit != .fit
+        case .blending: return k.blend != .normal || k.matte != nil
+        case .time: return k.speed != 1 || k.reversed || !k.keepPitch || k.props["timeRemap"] != nil
+        case .blur: return k.motionBlur
+        default: return false
+        }
+    }
+    /// What a clip is, rather than how it is set: not counted as changed, and kept by a reset.
+    static let content: Set<String> = ["text", "shape", "path"]
+
+    /// Everything the panel shows for a clip, from top to bottom.
+    func lines(_ k: Clip) -> [PanelLine] {
+        var out: [PanelLine] = []
+        for p in Part.of(k.kind) {
+            out.append(.title(p))
+            if isOpen(p, k) { fill(&out, p, k) }
+            out.append(.end(p))
+        }
+        return out
+    }
+
+    private func fill(_ out: inout [PanelLine], _ p: Part, _ k: Clip) {
+        switch p {
+        case .effects:
+            for e in k.effects { fill(&out, e, k) }
+            out.append(.addEffect)
+        case .masks:
+            for m in k.masks {
+                out.append(.mask(m.id))
+                guard model.mask == m.id else { continue }
+                for s in ClipProps.mask where !(s.id == "path" && m.shape != .path) && !(m.shape == .path && ["center", "size", "rotation"].contains(s.id)) && !(s.id == "round" && m.shape != .rectangle) { out.append(.setting(.mask(m.id), s.id)) }
+                out.append(.maskEnd(m.id))
+            }
+            if k.masks.isEmpty { out.append(.noMasks) }
+        case .time:
+            if k.props["timeRemap"]?.keys.isEmpty ?? true {
+                out += [.extra(.speed), .extra(.stretch), .extra(.reverse)]
+                if k.kind != .comp || hasSound(k) { out.append(.extra(.pitch)) }
+            }
+            out.append(.extra(.remap))
+            if !(k.props["timeRemap"]?.keys.isEmpty ?? true) { out.append(.setting(.clip, "timeRemap")) }
+        case .blur: out.append(.extra(.shutter))
+        case .blending:
+            out.append(.extra(.blend))
+            out.append(.setting(.clip, "opacity"))
+            out.append(.extra(.matte))
+            if k.matte != nil { out.append(.extra(.matteKind)) }
+        default:
+            if p == .transform, k.kind == .video || k.kind == .image || k.kind == .comp { out.append(.extra(.fit)) }
+            var group = p.settings(k.kind).first?.group
+            for s in p.settings(k.kind) where !idle(s.id, k) {
+                if s.group != group { group = s.group; out.append(.heading(.clip, s.group)) }
+                out.append(.setting(.clip, s.id))
+            }
+            if p == .transform { out.append(.extra(.parent)) }
+        }
+    }
+
+    private func fill(_ out: inout [PanelLine], _ e: Effect, _ k: Clip) {
+        out.append(.effect(e.id))
+        guard !folded.contains(e.id) else { return }
+        guard let d = EffectRegistry.shared[e.type] else { out += [.effectNote(e.id), .effectEnd(e.id)]; return }
+        let owner = PropRef.Owner.effect(e.id)
+        if d.id == ChimeraFX.effect || model.problems[e.id] != nil || explained.contains(e.id) { out.append(.effectNote(e.id)) }
+        var group = ""
+        for s in d.allParams where s.kind != .look && holds(s.condition, owner, k) {
+            // A look has a strength of its own: its mix would be the same again.
+            if s.id == "mix", d.id == ChimeraFX.effect, e.params["mix"] == nil { continue }
+            // The mix belongs to the effect as a whole, so it leaves the last group.
+            if s.group != group, s.id != "mix" { group = s.group; if !group.isEmpty { out.append(.heading(owner, group)) } }
+            if s.id == "mix", !group.isEmpty { out.append(.heading(owner, "")) }
+            out.append(.setting(owner, s.id))
+        }
+        out.append(.effectEnd(e.id))
+    }
+
+    func hasSound(_ k: Clip) -> Bool { k.kind == .audio || (model.project?.item(k.media)?.hasAudio ?? false) || k.kind == .comp }
+
+    /// Settings that do nothing as things are: the angle of a gradient without a second color, the corners of a box that isn't there.
+    private func idle(_ id: String, _ k: Clip) -> Bool {
+        guard k.props[id]?.isAnimated != true else { return false }
+        func none(_ color: String) -> Bool { let p = k.prop(color); return !p.isAnimated && p.value.color.a <= 0 }
+        func zero(_ n: String) -> Bool { let p = k.prop(n); return !p.isAnimated && p.value.number == 0 }
+        func isOne(_ of: String...) -> Bool { of.contains(k.prop("shape").value.text) }
+        switch id {
+        case "fillAngle": return none("fill2")
+        case "strokeColor", "strokeOnly": return zero("strokeWidth")
+        case "stroke": return zero("strokeWidth") && !isOne("line", "arrow", "arc")
+        case "boxPadding", "boxRound", "boxPerLine": return none("boxColor")
+        case "points": return !isOne("polygon", "star", "burst")
+        case "inner": return !isOne("star", "ring", "burst")
+        case "round": return isOne("ellipse", "ring", "line", "arrow", "arc", "path")
+        case "path": return !isOne("path")
+        case "gap": return zero("dash")
+        default: return false
+        }
+    }
+
+    /// The line a field is on.
+    func line(of place: String, in lines: [PanelLine]) -> PanelLine? {
+        guard let k = clip else { return nil }
+        return lines.first { places([$0], k).contains(place) }
+    }
+
+    /// Puts a part back to how it comes. What the clip is (its text, its shape) stays.
+    func reset(_ p: Part, _ k: Clip) {
+        let ids = p.settings(k.kind).map(\.id).filter { !Desk.content.contains($0) }
+        if p == .time { model.resetTime(); return }
+        model.editClips("Reset \(p.title)") { k in
+            for i in ids { k.props[i] = nil }
+            switch p {
+            case .transform: k.parent = nil; k.fit = .fit
+            case .blending: k.blend = .normal; k.matte = nil
+            case .blur: k.motionBlur = false
+            default: break
+            }
+        }
+    }
+
+    /// The fields a line can be typed into, in order, for the Tab key.
+    func places(_ lines: [PanelLine], _ k: Clip) -> [String] {
+        lines.flatMap { l -> [String] in
+            guard case .setting(let o, let id) = l, let s = k.spec(PropRef(k.id, id, o)) else { return [] }
+            let n = "\(o) \(id)"
+            switch s.kind {
+            case .number, .angle, .color, .text: return [n]
+            case .point:
+                let r = PropRef(k.id, id, o), v = k.stored(r)?.value.point ?? s.def.point
+                if s.isLinked, !unusual.contains(r), abs(v.x - v.y) < 1e-6 { return [n] }
+                return s.isLinked || !PointRow.sizes.contains(id) ? [n + "X", n + "Y"] : [n + "W", n + "H"]
+            default: return []
+            }
+        }
+    }
+}

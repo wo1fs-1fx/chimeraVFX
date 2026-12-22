@@ -1,0 +1,257 @@
+import Foundation
+import VFXCore
+import VFXRender
+
+/// This program, for status and the clients that ask.
+public enum About {
+    /// From the app around it, or from the VERSION file while developing.
+    public static let version: String = {
+        if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String { return v }
+        let exe = URL(fileURLWithPath: CommandLine.arguments.first ?? "/").resolvingSymlinksInPath().deletingLastPathComponent()
+        if let i = NSDictionary(contentsOf: exe.appendingPathComponent("../Info.plist").standardizedFileURL), let v = i["CFBundleShortVersionString"] as? String { return v }
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../VERSION").standardizedFileURL
+        return ((try? String(contentsOf: source, encoding: .utf8)) ?? "0.1").trimmingCharacters(in: .whitespacesAndNewlines)
+    }()
+}
+
+/// Frame sizes by the names people use for them.
+enum Format {
+    static let names = ["landscape", "vertical", "square", "portrait", "4k"]
+
+    static func size(_ s: String) -> (w: Int, h: Int)? {
+        let k = Easing.key(s)
+        switch k {
+        case "landscape", "wide", "widescreen", "horizontal", "169", "hd", "fullhd", "1080p", "youtube", "tv", "film": return (1920, 1080)
+        case "vertical", "916", "story", "stories", "reel", "reels", "tiktok", "shorts", "short", "phone", "mobile": return (1080, 1920)
+        case "square", "11": return (1080, 1080)
+        case "portrait", "45", "instagram", "feed", "post": return (1080, 1350)
+        case "4k", "uhd", "2160p", "4klandscape": return (3840, 2160)
+        case "4kvertical", "vertical4k": return (2160, 3840)
+        case "720p": return (1280, 720)
+        case "1440p", "2k", "qhd": return (2560, 1440)
+        case "43", "classic", "vhs": return (1440, 1080)
+        case "219", "cinema", "cinemascope", "ultrawide": return (2560, 1080)
+        default:
+            guard let n = Read.numbers(.string(s)), n.count == 2, n[0].value >= 16, n[1].value >= 16 else { return nil }
+            return (Int(n[0].value), Int(n[1].value))
+        }
+    }
+
+    /// The frame from “format”, “width” and “height”. nil when none is given.
+    static func read(_ call: Call, old: (w: Int, h: Int)? = nil) throws -> (w: Int, h: Int)? {
+        var out = old
+        if let s = try call.text("format") {
+            guard let f = size(s) else { throw CommandError("“format” can be \(Read.list(names, "or")), or a size like 1920x1080, not “\(s)”.") }
+            out = f
+        }
+        let w = try call.number("width"), h = try call.number("height")
+        if w == nil && h == nil { return call.has("format") ? out : nil }
+        let was = out ?? (1920, 1080)
+        var r = (w: Int(w ?? Double(was.w)), h: Int(h ?? Double(was.h)))
+        guard (16...8192).contains(r.w), (16...8192).contains(r.h) else { throw CommandError("The frame can be 16 to 8192 pixels wide and high, not \(r.w)×\(r.h).") }
+        // Video files need even sizes.
+        if r.w % 2 + r.h % 2 > 0 { r = (r.w + r.w % 2, r.h + r.h % 2); call.warn("Video needs an even width and height, so the frame is \(r.w)×\(r.h).") }
+        return r
+    }
+}
+
+extension Op {
+    private static let format = Arg("format", .text, "landscape (1920×1080), vertical (1080×1920), square, portrait (4:5), 4k, or a size like 1280x720", aliases: ["size", "aspect", "aspect_ratio", "resolution", "ratio", "preset", "orientation"])
+    private static let width = Arg("width", .integer, "Frame width in pixels, instead of a format"), height = Arg("height", .integer, "Frame height in pixels")
+
+    static let batch = Op("batch", .projects, .none, "Runs several commands as one undo step. A later step can use what an earlier one made: \"$1.clip\", or \"$name.clip\" for a step with \"as\": \"name\"", [
+        .need("ops", .list, "The commands in order, each like {\"op\": \"add_text\", \"text\": \"Hi\", \"as\": \"title\"}", aliases: ["commands", "steps", "operations", "list"]),
+        Arg("project", .text, "Project for all steps that don't name one"),
+        Arg("atomic", .flag, "true (default): when a step fails nothing is changed. false: the other steps are kept", aliases: ["all_or_nothing"]),
+        Arg("label", .text, "What the undo menu calls it"),
+    ], order: ["project"], example: ["project": "trip", "ops": [["op": "add_clip", "media": "beach.mov", "as": "beach"], ["op": "add_effect", "clip": "$beach.clip", "effect": "glow"]]]) { try $0.engine.batch($0) }
+
+    static let projectOps: [Op] = [
+        Op("status", .projects, .none, "What is open in the app, where things are, exports that are running", aliases: ["info", "ping", "version", "whoami"]) { call in
+            let e = call.engine, all = try e.host.projects(), open = e.host.open
+            var lines = ["chimeraVFX \(About.version), \(Read.count(all.count, "project")) in \(Places.projects.path)."]
+            if let o = open, let p = try? e.host.load(o.project) {
+                lines.append("The app shows “\(p.name)” (\(p.id)) at \(Show.time(o.playhead)).\(o.selection.isEmpty ? "" : " Selected: \(o.selection.compactMap { p.comp(o.comp)?.clip($0)?.label }.joined(separator: ", ")).")")
+            } else { lines.append(e.host is FileHost ? "The app is closed; commands work on the project files directly." : "The app is running with no project open.") }
+            let r = EffectRegistry.shared.all, l = PresetRegistry.shared
+            lines.append("Library: \(r.filter { $0.kind == .filter }.count) effects, \(r.filter { $0.kind == .generator }.count) generators, \(r.filter { $0.kind == .transition }.count) transitions, \(l.motions.count) motions, \(l.titles.count) titles, \(LookStore.shared.all.count) looks.")
+            lines += e.exports.all.filter { !$0.isOver }.map(\.text)
+            return CommandResult(lines.joined(separator: "\n"), data: ["version": .string(About.version), "folder": .string(Places.projects.path), "open": .str(open?.project), "projects": .num(all.count)])
+        },
+        Op("guide", .projects, .none, "How to make good videos with these commands. Read it first", [
+            Arg("topic", .choice(Guide.topics.map(\.id)), "Leave it out for the start"),
+        ], aliases: ["readme", "manual"], order: ["topic"], example: ["topic": "recipes"]) { call in
+            let t = try call.choice("topic", Guide.topics.map(\.id), also: ["recipe": "recipes", "tips": "style", "command": "commands", "ops": "commands", "shader": "shaders", "examples": "recipes"])
+            return CommandResult(Guide.text(t))
+        },
+        Op("help", .projects, .none, "All commands, or everything about one", [
+            Arg("command", .text, "A command, or a group like effects", aliases: ["name", "about", "topic", "cmd"]),
+        ], aliases: ["ops", "commands", "list_commands", "list_ops"], order: ["command"], example: ["command": "add_text"]) { call in
+            guard let s = try call.text("command") else { return CommandResult("Commands (help with \"command\" tells all about one):\n" + Op.overview()) }
+            guard let t = Reference.help(s, line: false) else { throw CommandError(CommandEngine.unknown(s)) }
+            return CommandResult(t)
+        },
+        Op("list_projects", .projects, .none, "All projects, the newest first", [Arg("query", .text, "Only those with this in the name", aliases: ["search", "name", "filter"])], aliases: ["projects", "ls", "list"], order: ["query"]) { call in
+            let q = try call.text("query").map(Easing.key), all = try call.engine.host.projects(), open = call.engine.host.open?.project
+            let list = all.filter { q == nil || Easing.key($0.name).contains(q ?? "") || Easing.key($0.id).contains(q ?? "") }
+            guard !list.isEmpty else { return CommandResult(all.isEmpty ? "There are no projects yet. Make one with create_project." : "No project has “\(q ?? "")” in its name. \(try call.engine.listing())", data: ["projects": []]) }
+            let lines = list.prefix(40).map { p in "\(p.id)\(Easing.key(p.id) == Easing.key(p.name) ? "" : " “\(p.name)”") \(p.width)×\(p.height) \(Show.time(p.duration)), \(Read.count(p.clips, "clip")), changed \(Show.ago(p.modified))\(p.id == open ? ", open in the app" : "")" }
+            var bad: [String] = []
+            if let f = call.engine.host as? FileHost { bad = f.store.problems().map(\.message) }
+            return CommandResult("\(Read.count(list.count, "project")):\n" + lines.joined(separator: "\n") + (list.count > 40 ? "\n… and \(list.count - 40) more; narrow it down with “query”" : ""),
+                                 data: ["projects": .array(list.prefix(40).map { ["id": .string($0.id), "name": .string($0.name)] })], warnings: bad)
+        },
+        Op("create_project", .projects, .none, "Makes a project: a video with an empty timeline", [
+            .need("name", .text, "What it is called", aliases: ["title", "project"]),
+            format, width, height,
+            Arg("fps", .number, "Frames per second: 24, 25, 30 (default), 50 or 60", aliases: ["frame_rate", "rate"]),
+            Arg("background", .value, "Color behind everything; black without it", aliases: ["background_color", "bg", "color"]),
+        ], aliases: ["new_project", "create", "new"], order: ["name"], example: ["name": "Trip to Rome", "format": "vertical"]) { call in
+            let name = try (call.text("name") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { throw CommandError("The project needs a “name”.") }
+            let size = try Format.read(call) ?? (1920, 1080), fps = try fps(call) ?? 30
+            var p = Project(id: "", name: String(name.prefix(120)), width: size.w, height: size.h, fps: fps)
+            if let b = call["background"] {
+                guard let c = Read.color(b) else { throw CommandError("“background” is a color like navy or #101820, not \(Read.quoted(b)).") }
+                p.mainComp.background = c
+            }
+            // Models like to repeat themselves: an empty project with this name is the one they mean.
+            let same = try call.engine.host.projects().filter { Easing.key($0.name) == Easing.key(name) } + (call.draft?.new ?? []).filter { Easing.key($0.name) == Easing.key(name) }.map { ProjectInfo($0) }
+            if let e = same.first(where: { $0.clips == 0 && $0.width == size.w && $0.height == size.h }) {
+                return CommandResult("“\(e.name)” (project \(e.id)) was there already and is still empty, so it is used: \(size.w)×\(size.h).", project: e.id, data: ["project": .string(e.id)])
+            }
+            if !same.isEmpty { call.warn("There already is a project called “\(name)” (\(same.map(\.id).joined(separator: ", "))). This is a second one; use its id.") }
+            let store = (call.engine.host as? FileHost)?.store ?? ProjectStore()
+            for _ in 0..<50 {
+                p.id = store.freeID(name)
+                var n = 2
+                while call.draft?.has(p.id) == true { p.id = store.freeID("\(name) \(n)"); n += 1 }
+                if let d = call.draft { d.add(p); break }
+                do { try call.engine.host.create(p, who: call.who); break } catch is ProjectExists { continue }
+            }
+            return CommandResult("Made “\(p.name)”: project \(p.id), \(Show.frame(p.mainComp)). Next: import_media or add_clip with the path of a file.", project: p.id, data: ["project": .string(p.id), "width": .num(size.w), "height": .num(size.h), "fps": .number(fps)])
+        },
+        Op("read_project", .projects, .reads, "The timeline as text: lanes from top to bottom with their clips, effects, animation, markers, media and problems", [
+            Arg("comp", .text, "Only this composition", aliases: ["composition"]),
+            Arg("detail", .choice(["normal", "full"]), "full adds every setting, keyframe and file path", aliases: ["format", "level", "verbose"]),
+            Arg("from", .time, "Only clips after this time"), Arg("to", .time, "Only clips before this time"),
+        ], aliases: ["show_project", "get_project", "outline", "timeline", "read", "read_timeline", "get_timeline"], example: ["project": "trip"]) { call in
+            let p = try call.project(), f = try call.finder(p)
+            let full = try call.choice("detail", ["normal", "full"], also: ["true": "full", "high": "full", "all": "full", "brief": "normal", "false": "normal", "json": "full", "outline": "normal"]) == "full"
+            let o = Summary(full: full, from: try call["from"].map { try f.time($0, "from") }, to: try call["to"].map { try f.time($0, "to") }, limit: full ? 40 : 60)
+            let bad = Check.structure(p).prefix(6).map(\.text)
+            var text = o.text(p, comp: call.has("comp") ? f.comp.id : nil)
+            if let s = f.open { text += "\nopen in the app at \(Show.time(s.playhead))\(s.selection.isEmpty ? "" : ", selected: \(s.selection.joined(separator: ", "))")" }
+            if !p.log.isEmpty, full { text += "\nlast changes: " + p.log.suffix(5).map { "\($0.who): \($0.what)" }.joined(separator: "; ") }
+            return CommandResult(text, project: p.id, data: ["duration": .number(f.comp.duration.tidy), "clips": .num(f.comp.clips.count), "width": .num(f.comp.width), "height": .num(f.comp.height), "fps": .number(f.comp.fps)], warnings: Array(bad))
+        },
+        Op("update_project", .projects, .changes, "Changes the name, frame size, frame rate, background, export range or notes of a project", [
+            Arg("name", .text, "A new name", aliases: ["title", "rename"]), format, width, height,
+            Arg("fps", .number, "Frames per second", aliases: ["frame_rate"]),
+            Arg("background", .value, "Color behind everything", aliases: ["background_color", "bg"]),
+            Arg("range", .text, "Part to export, like \"2-10\"; \"all\" for everything", aliases: ["export_range", "in_out"]),
+            Arg("notes", .text, "What the video is about, for you and others who work on it", aliases: ["description", "brief"]),
+            Arg("magnetic", .flag, "true (default): the main lane closes its gaps by itself"),
+            Arg("shutter", .number, "Shutter angle of motion blur in degrees; 180 looks like film"),
+        ], aliases: ["set_project", "rename_project", "project_settings", "edit_project"], example: ["format": "vertical"]) { call in
+            let changes: [String] = try call.edit { p in
+                var said: [String] = []
+                let f = try call.finder(p)
+                if let n = try call.text("name")?.trimmingCharacters(in: .whitespaces), !n.isEmpty, n != p.name { said.append("name “\(p.name)” → “\(n)” (the id stays \(p.id))"); p.name = String(n.prefix(120)) }
+                if let n = try call.text("notes") { p.notes = n.isEmpty ? nil : n; said.append("notes") }
+                var c = p.mainComp
+                let old = c.size
+                if let s = try Format.read(call, old: (c.width, c.height)), s != (c.width, c.height) {
+                    c.width = s.w; c.height = s.h
+                    Edits.rescale(&c, from: old)
+                    said.append("frame \(Int(old.x))×\(Int(old.y)) → \(s.w)×\(s.h)")
+                    let bars = c.clips.filter { k in p.item(k.media).map { m in m.width > 0 && k.fit == .fit && Swift.abs(Double(m.width) / Double(m.height) - old.x / old.y) < 0.05 } ?? false }
+                    if !bars.isEmpty, Swift.abs(old.x / old.y - Double(s.w) / Double(s.h)) > 0.05 { call.warn("\(Read.count(bars.count, "clip")) no longer fill\(bars.count == 1 ? "s" : "") the frame. Use fit_media for a blurred background, or set \"fit\": \"fill\" to crop.") }
+                }
+                if let r = try fps(call), Swift.abs(r - c.fps) > 1e-6 {
+                    said.append("\(c.rate.name) → \(FrameRate(r).name) fps")
+                    c.fps = r
+                    for i in c.clips.indices { let a = c.snapToFrame(c.clips[i].start), b = c.snapToFrame(c.clips[i].end); c.clips[i].start = a; c.clips[i].duration = max(c.frame, b - a) }
+                    Timeline.pack(&c)
+                }
+                if let b = call["background"] {
+                    guard let x = Read.color(b) else { throw CommandError("“background” is a color like navy or #101820, not \(Read.quoted(b)).") }
+                    if x != c.background { said.append("background \(c.background.hex) → \(x.hex)"); c.background = x }
+                }
+                if let m = try call.flag("magnetic"), m != c.magnetic { c.magnetic = m; Timeline.pack(&c); said.append("magnetic main lane \(m ? "on" : "off")") }
+                if let s = try call.number("shutter") { c.shutter = s.clamped(0, 720); said.append("shutter \(c.shutter.short)°") }
+                if let r = try call.text("range") {
+                    if ["all", "none", "off", "everything", ""].contains(r.lowercased()) { c.rangeIn = nil; c.rangeOut = nil; said.append("range: everything") } else {
+                        let (a, b) = try range(r, f)
+                        c.rangeIn = a; c.rangeOut = b
+                        said.append("range \(Show.span(a, b))")
+                    }
+                }
+                p.mainComp = c
+                return (said, said.isEmpty ? "Project settings" : "Change " + said.map { String($0.prefix { $0 != " " }) }.joined(separator: ", "))
+            }
+            return CommandResult(changes.isEmpty ? "Nothing to change: it is like that already." : "Changed \(changes.joined(separator: "; ")).")
+        },
+        Op("duplicate_project", .projects, .changes, "Copies a project, to try something without touching the original", [Arg("name", .text, "Name of the copy", aliases: ["title", "new_name"])], aliases: ["copy_project"], order: ["name"], example: ["name": "Trip, short version"]) { call in
+            if call.draft != nil { throw CommandError("duplicate_project can't be part of a batch. Send it on its own.") }
+            var p = try call.project()
+            let from = p.id, name = try call.text("name") ?? p.name + " copy", store = (call.engine.host as? FileHost)?.store ?? ProjectStore()
+            p.name = name
+            p.created = Date()
+            p.modified = p.created
+            p.log = []
+            store.ownFiles(&p)
+            repeat { p.id = store.freeID(name) } while !(try create(p, call))
+            try store.copyFiles(from: from, to: p.id)
+            return CommandResult("Copied to “\(p.name)” (project \(p.id)).", project: p.id, data: ["project": .string(p.id)])
+        },
+        Op("delete_project", .projects, .changes, "Moves a project to the trash folder of chimeraVFX. Media files stay where they are", aliases: ["remove_project"]) { call in
+            let id = try call.projectID(), name = try call.project().name
+            try call.engine.host.remove(id)
+            return CommandResult("Moved “\(name)” to \(ProjectStore().trash.path). To get it back, move its files up into the Projects folder.", project: id)
+        },
+        Op("undo", .projects, .changes, "Takes back the last change (or several)", [Arg("steps", .integer, "How many; 1 without it", aliases: ["count", "times", "n"])], order: ["steps"]) { try undo($0, redo: false) },
+        Op("redo", .projects, .changes, "Brings back what was undone", [Arg("steps", .integer, "How many; 1 without it", aliases: ["count", "times", "n"])], order: ["steps"]) { try undo($0, redo: true) },
+        Op("show", .projects, .reads, "Brings a project, a moment or clips to the screen in the app, for the person watching", [
+            Arg("time", .time, "Moves the playhead there", aliases: ["at", "playhead"]), Arg("clip", .clips, "Selects these clips", aliases: ["clips", "select", "selection", "ids"]), Arg("comp", .text, "Opens this composition", aliases: ["composition"]),
+        ], aliases: ["open", "open_project", "select", "seek", "goto"], example: ["project": "trip", "time": 3.5]) { call in
+            let p = try call.project(), f = try call.finder(p)
+            let clips = call.has("clip") ? try f.clips() : nil, t = try f.moment("time") ?? clips?.map(\.start).min()
+            let go = { try call.engine.host.show(project: p.id, comp: f.comp.id, time: t, select: clips?.map(\.id)) }
+            if let d = call.draft { d.afterwards { try? go() } } else { try go() }
+            return CommandResult("“\(p.name)” is on screen\(t.map { " at \(Show.time($0))" } ?? "")\(clips.map { ", \(Finder.some($0)) selected" } ?? "").")
+        },
+        batch,
+    ]
+
+    private static func create(_ p: Project, _ call: Call) throws -> Bool {
+        do { try call.engine.host.create(p, who: call.who); return true } catch is ProjectExists { return false }
+    }
+
+    private static func fps(_ call: Call) throws -> Double? {
+        guard let f = try call.number("fps") else { return nil }
+        guard f >= 1, f <= 240 else { throw CommandError("“fps” can be 1 to 240 frames per second, not \(f.short).") }
+        return FrameRate(f).value
+    }
+
+    /// "2-10", "0:02 to 0:10", "2,10"
+    static func range(_ s: String, _ f: Finder) throws -> (Double, Double) {
+        for w in [" to ", "..", "–", "—", "-", ","] {
+            let p = s.components(separatedBy: w).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            if p.count == 2, let a = try? f.time(.string(p[0]), "range"), let b = try? f.time(.string(p[1]), "range") {
+                guard b > a, a >= 0 else { throw CommandError("“range” has to end after it starts: \(Show.span(a, b)) doesn't.") }
+                return (a, b)
+            }
+        }
+        throw CommandError("“range” is two times, like \"2-10\" or \"0:02 to end\", not “\(s)”.")
+    }
+
+    private static func undo(_ call: Call, redo: Bool) throws -> CommandResult {
+        let id = try call.projectID(), n = try call.integer("steps", 1...30) ?? 1
+        var said: [String] = []
+        for _ in 0..<n { guard let what = try call.engine.host.undo(id, redo: redo, who: call.who) else { break }; said.append(what) }
+        if said.isEmpty { return CommandResult(ok: false, redo ? "There is nothing to bring back." : "There is nothing to undo.") }
+        let c = try call.project().mainComp
+        return CommandResult("\(redo ? "Brought back" : "Undid"): \(said.prefix(8).joined(separator: "; "))\(said.count > 8 ? " and \(said.count - 8) more" : "").\(said.count < n ? " There was no more." : "") The timeline has \(Read.count(c.clips.count, "clip")) and is \(Show.time(c.duration)) long.")
+    }
+}

@@ -1,0 +1,269 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+import VFXRender
+
+/// Markers, captions, jump cuts, montages: the shape of the whole video.
+@Lane2 struct StructureTests {
+    @Test func markers() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_markers", "at": "4, 0:08", "name": "Chorus", "color": "red"])
+        b.ok(["op": "add_markers", "markers": [["time": 1, "name": "Verse"], ["at": "50%", "kind": "chapter"], 2]])
+        #expect(try b.comp.markers.map(\.t) == [1, 2, 4, 5, 8] && b.comp.markers.map(\.name) == ["Verse", "", "Chorus 1", "", "Chorus 2"])
+        #expect(try b.comp.markers[3].kind == .chapter)
+        #expect(b.ok(["op": "add_markers", "at": 30]).warnings.contains { $0.contains("after its end") })
+        #expect(b.ok(["op": "add_markers", "at": 3, "color": "mauve-ish"]).warnings.contains { $0.contains("Markers can be") })
+        b.no(["op": "add_markers", "name": "x"], "Say when")
+        b.no(["op": "add_markers", "at": "-3"], "before the start")
+        b.ok(["op": "remove_markers", "markers": "Verse, Chorus 2"])
+        b.ok(["op": "remove_markers", "markers": "chapters"])
+        b.ok(["op": "remove_markers", "marker": "2"])
+        #expect(try b.comp.markers.map(\.t) == [3, 4, 30])
+        b.no(["op": "remove_markers", "markers": "Bridge"], "There is no marker “Bridge”")
+        b.ok(["op": "remove_markers", "markers": "all"])
+        b.no(["op": "remove_markers", "markers": "all"], "There are no markers")
+    }
+
+    // MARK: Captions
+
+    @Test func captionsFromAFileATextAndAList() throws {
+        let b = try Bench.colors()
+        let r = b.ok(["op": "add_captions", "file": .string(Material.srt.path)])
+        #expect(r.clips.count == 2 && r.message.contains("Added 2 captions from 0:00.50 to 0:03.50"))
+        let k = try b.clip(r.clips[0]), z = try b.clip(r.clips[1])
+        #expect(k.props["text"]?.value == .text("This is Rome") && z.props["text"]?.value == .text("in the summer\nof 1962"))
+        #expect(k.start == 0.5 && abs(k.end - 1.9) < 0.02 && k.lane == 2 && k.props["boxPerLine"]?.value == .bool(true))
+        // Low in the frame, inside it.
+        let y = k.props["position"]?.value.point.y ?? 0
+        #expect(y > 100 && y < 170)
+        // Again, in smaller pieces, in place of the first ones.
+        let again = b.ok(["op": "add_captions", "captions": .string(Material.srt.path), "words": 2, "replace": true, "color": "yellow", "size": 30])
+        #expect(again.message.contains("Took 2 earlier captions out and added 5 captions"))
+        let words = try again.clips.map { try b.clip($0) }
+        #expect(words.map { $0.props["text"]?.value.text ?? "" } == ["This is", "Rome", "in the", "summer", "of 1962"] || words.map { $0.props["text"]?.value.text ?? "" } == ["This is", "Rome", "in the", "summer of", "1962"])
+        #expect(zip(words, words.dropFirst()).allSatisfy { $0.end <= $1.start + 1e-6 } && words.allSatisfy { $0.props["size"]?.value == .number(30) && $0.props["color"]?.value.color == RGBA("yellow") })
+        // As text, the way a model writes it, and as a list with holes.
+        b.ok(["op": "add_captions", "captions": "WEBVTT\\n\\n00:01.000 --> 00:02.000\\nHello", "replace": true])
+        #expect(try b.comp.clips.filter { $0.notes == "caption" }.map(\.name) == ["Hello"])
+        let list = b.ok(["op": "add_captions", "captions": [["start": 0, "text": "One"], ["start": "0:02", "end": "3", "text": "Two"], [4, 5, "Three"]], "offset": 0.5, "replace": true])
+        #expect(try list.clips.map { try b.clip($0).start } == [0.5, 2.5, 4.5])
+        #expect(try b.clip(list.clips[0]).end <= 2.5)
+        #expect(b.ok(["op": "add_captions", "captions": [["start": 6, "end": 7, "text": "More"]]]).warnings.contains { $0.contains("still there") })
+    }
+
+    @Test func captionsAreOneGroup() throws {
+        let b = try Bench.colors()
+        // Spoken words are read faster than titles, and a design that colors one word after the other is no mistake.
+        let r = b.ok(["op": "add_captions", "style": "Karaoke", "captions": [["start": 0.5, "end": 1.5, "text": "about making bread now"], ["start": 1.5, "end": 3, "text": "at home"]]])
+        #expect(b.ok(["op": "check"]).message.hasPrefix("No problems"), "\(b.run(["op": "check"]).message)")
+        b.ok(["op": "set", "clip": "captions", "set": ["size": 44]])
+        #expect(try r.clips.allSatisfy { try b.clip($0).props["size"]?.value == .number(44) } && b.clip("c6").props["size"]?.value != .number(44))
+        b.ok(["op": "delete_clips", "clip": "captions"])
+        #expect(try b.comp.clips.map(\.id) == ["c1", "c2", "c3", "c4", "c5", "c6"])
+        b.no(["op": "set", "clip": "captions", "set": ["size": 44]], "captions")
+    }
+
+    /// Titles that count, fill up or lie on each other look fine to someone who sees them.
+    @Test func finishedTitlesPassTheCheck() throws {
+        let b = try Bench.trip(width: 1920, height: 1080)
+        b.ok(["op": "add_solid", "color": "#203040", "duration": 5])
+        for j: JSON in [["title": "Countdown", "duration": 5], ["title": "Clean Title", "texts": ["Rome", "three days in May"], "duration": 4], ["title": "Clean Line", "texts": ["Ada Lovelace", "Mathematician"], "at": 1, "duration": 3], ["title": "progress bar"]] {
+            guard var o = j.object else { continue }
+            o["op"] = "add_title"
+            if o["at"] == nil { o["at"] = 0 }
+            let r = b.ok(.object(o)), c = b.ok(["op": "check"])
+            #expect(c.message.hasPrefix("No problems"), "\(r.message) \(c.message)")
+            b.ok(["op": "undo"])
+        }
+        // But one that can't be read in its time doesn't.
+        b.ok(["op": "add_text", "text": "There is far too much to read here for a moment as short as this one", "at": 0, "duration": 1])
+        #expect(b.ok(["op": "check"]).message.contains("too short to read"))
+    }
+
+    @Test func captionsThatCantBeRead() throws {
+        let b = try Bench.colors(), before = try b.project
+        b.no(["op": "add_captions"], "captions")
+        b.no(["op": "add_captions", "captions": "/nowhere/words.srt"], "There is no file at /nowhere/words.srt")
+        b.no(["op": "add_captions", "captions": "words.srt"], "full path")
+        b.no(["op": "add_captions", "captions": []], "no captions in it")
+        b.no(["op": "add_captions", "captions": [["text": "No time"]]], "Caption 1 needs “start”")
+        b.no(["op": "add_captions", "captions": [["start": 3, "end": 2, "text": "Back"]]], "ends before it starts")
+        b.no(["op": "add_captions", "captions": [["start": 1, "end": 2, "text": "x"]], "style": "no such design at all"], "design")
+        #expect(try b.project == before)
+        #expect(b.ok(["op": "add_captions", "captions": [["start": 11, "end": 12, "text": "Late"]]]).warnings.contains { $0.contains("after the picture ends") })
+    }
+
+    @Test func longCaptionsAreSharedOutEvenly() {
+        let c = Captions.Cue(start: 2, end: 6, text: "one two three four five six seven")
+        let s = c.split(words: 3)
+        #expect(s.map(\.text) == ["one two", "three four five", "six seven"] || s.allSatisfy { $0.text.split(separator: " ").count <= 3 } && s.count == 3)
+        #expect(s.first?.start == 2 && abs((s.last?.end ?? 0) - 6) < 1e-9 && zip(s, s.dropFirst()).allSatisfy { abs($0.end - $1.start) < 1e-9 })
+        #expect(c.split(words: 7).count == 1 && c.split(words: 0).count == 1)
+    }
+
+    // MARK: Pauses
+
+    @Test func quietPartsOfWhatIsOnTheTimeline() {
+        var c = Comp(id: "a", name: "A", width: 100, height: 100, fps: 30)
+        c.clips = []
+        var k = Clip(id: "c1", kind: .video, name: "v", start: 10, duration: 8)
+        // Silent from 1 to 2, from 3 to 3.3 (too short) and at the very end.
+        let silent = [1.0...2.0, 3.0...3.3, 7.0...8.0]
+        func cuts(_ k: Clip, padding: Double = 0.1, minimum: Double = 0.5) -> [(Double, Double)] { Structure.quiet([(clip: k, silent: silent)], padding: padding, minimum: minimum, c) }
+        func same(_ a: [(Double, Double)], _ b: [(Double, Double)]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { abs($0.0 - $1.0) < 0.02 && abs($0.1 - $1.1) < 0.02 } }
+        #expect(same(cuts(k), [(11.1, 11.9), (17.1, 18)]))
+        // A clip that starts later in its file, twice as fast.
+        k.sourceIn = 1; k.speed = 2; k.duration = 3
+        #expect(same(cuts(k, padding: 0), [(10, 10.5), (13, 13)].filter { $0.0 < $0.1 }))
+        k = Clip(id: "c1", kind: .video, name: "v", start: 0, duration: 8)
+        k.reversed = true
+        #expect(same(cuts(k), [(0, 0.9), (6.1, 6.9)]))
+        // Somebody else speaks then.
+        let two = Structure.quiet([(clip: Clip(id: "c1", kind: .video, name: "v", start: 0, duration: 8), silent: silent), (clip: Clip(id: "c2", kind: .audio, name: "w", start: 0, duration: 4), silent: [])], padding: 0.1, minimum: 0.5, c)
+        #expect(same(two, [(7.1, 8)]))
+    }
+
+    @Test func cuttingTimeOutKeepsTheMusicWhole() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_clip", "media": .string(Material.song.path), "duration": 10])
+        b.ok(["op": "add_markers", "at": [1.5, 5]])
+        var p = try b.project
+        let music = try #require(p.mainComp.clips.first { $0.kind == .audio }).id
+        Edits.cutOut(1, 3, keep: [music], p.main, in: &p)
+        #expect(p.mainComp.duration == 10 && Edits.pictureEnd(p.mainComp) == 8)
+        #expect(p.mainComp.clip(music)?.duration == 10)
+        #expect(Timeline.lane(0, of: p.mainComp).map { ($0.end - $0.start).tidy } == [1, 1, 2, 2, 2])
+        #expect(p.mainComp.markers.map(\.t) == [3])
+        // The text that lay over the first clip loses its end with it.
+        #expect(p.mainComp.clip("c6")?.duration == 1)
+    }
+
+    @Test func pausesAreCutOutOfSpeech() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        b.no(["op": "remove_silence", "clip": "c9"], "no clip “c9”")
+        let quiet = try Bench.colors()
+        quiet.no(["op": "remove_silence"], "no clip with sound")
+        quiet.no(["op": "remove_silence", "clip": "c1"], "no sound")
+        // Words at 0–1, 2–3, 4–5 and 6–7.
+        let v = try Bench.trip()
+        v.ok(["op": "add_clip", "media": .string(Material.voice.path), "lane": -1])
+        let r = v.run(["op": "remove_silence", "clip": "all", "padding": 0.1])
+        if r.message.contains("not built yet") { return }
+        #expect(r.ok && r.message.contains("Cut 4 pauses out"), "\(r.message)")
+        let end = try v.comp.duration
+        #expect(abs(end - 4.7) < 0.25, "\(end)")
+    }
+
+    // MARK: Montage
+
+    private static let beats = (0..<48).map { Double($0) * 0.5 }
+    private static let bars = (0..<12).map { Double($0) * 2 }
+    /// Quiet for eight seconds, loud for eight, quiet again.
+    private static let energy = Energy(levels: (0..<2400).map { (800..<1600).contains($0) ? 0.8 : 0.15 }, rate: 100)
+
+    @Test func theMusicSaysWhereToCut() {
+        let e = StructureTests.energy
+        #expect(e.level(at: 2) < 0.4 && e.level(at: 12) > 0.9 && e.level(at: 20) < 0.4)
+        #expect(e.sections.count == 3)
+        let s = Montage.shots(grid: StructureTests.beats, bars: StructureTests.bars, from: 0, to: 24, every: nil, energy: e)
+        #expect(s.first?.start == 0 && s.last?.end == 24 && zip(s, s.dropFirst()).allSatisfy { $0.end == $1.start })
+        // Every cut is on a beat, and there are more of them where it is loud.
+        #expect(s.dropLast().allSatisfy { ($0.end * 2).truncatingRemainder(dividingBy: 1) == 0 })
+        let calm = s.filter { $0.end <= 6 }.map(\.length), loud = s.filter { $0.start >= 9 && $0.end <= 15 }.map(\.length)
+        #expect((calm.min() ?? 0) >= 2 && (loud.max() ?? 9) <= 1)
+        #expect(s.contains { $0.drop })
+        // Every so many beats; calmer when there is little to show.
+        #expect(Montage.shots(grid: StructureTests.beats, bars: StructureTests.bars, from: 2, to: 10, every: 4, energy: e).map(\.start) == [0, 2, 4, 6])
+        #expect(Montage.shots(grid: StructureTests.beats, bars: StructureTests.bars, from: 0, to: 24, every: nil, energy: e, slow: 2).count < s.count)
+        #expect(Montage.shots(grid: [], bars: [], from: 3, to: 9, every: nil, energy: nil).reduce(0) { $0 + $1.length } == 6)
+        #expect(Montage.even(6, 3).map(\.end) == [2, 4, 6])
+    }
+
+    @Test func beatsAreMadeUsable() {
+        // Too fast to cut on, too slow to feel, with holes, and not from the start.
+        let fast = (0..<40).map { Double($0) * 0.3 }, slow = (0..<10).map { Double($0) }
+        #expect(Montage.grid(fast, bars: [0.3]).prefix(3).map { ($0 * 10).rounded() / 10 } == [0.3, 0.9, 1.5])
+        #expect(Montage.grid(slow, bars: []).prefix(3) == [0, 0.5, 1])
+        let f = Montage.filled([2, 2.5, 4, 4.5], from: 0, to: 6)
+        #expect(f.map { ($0 * 100).rounded() / 100 } == stride(from: 0, through: 6, by: 0.5).map { $0 })
+        // The best part: starts on a bar and is loud.
+        let w = Montage.window(8, of: 24, starts: StructureTests.bars, energy: StructureTests.energy)
+        #expect(w >= 6 && w <= 8)
+        #expect(Montage.window(24, of: 24, starts: StructureTests.bars, energy: StructureTests.energy) == 0)
+    }
+
+    @Test func momentsArePickedOffCutsAndNotTwice() {
+        let m = [Montage.Moment(t: 3, score: 0.9, motion: 0.5), Montage.Moment(t: 8, score: 0.7, motion: 0.5)]
+        let a = Montage.pick(2, in: 10, m, cuts: [], used: [], level: 0.5, spare: 0)
+        #expect(a > 1.5 && a < 3)
+        let b = Montage.pick(2, in: 10, m, cuts: [], used: [a...(a + 2)], level: 0.5, spare: 0)
+        #expect(b > 6)
+        // Never over a cut.
+        let c = Montage.pick(2, in: 10, m, cuts: [2.6], used: [], level: 0.5, spare: 0)
+        #expect(c >= 2.6 || c + 2 <= 2.6)
+        // Longer than the file: from its start.
+        #expect(Montage.pick(12, in: 10, m, cuts: [], used: [], level: 0.5, spare: 0) == 0)
+    }
+
+    @Test func aMontageFillsTheMusicWithWhatIsThere() throws {
+        let b = try Bench.trip()
+        b.no(["op": "cut_to_beat"], "no videos or pictures")
+        b.ok(["op": "import_media", "files": .list([Material.beach.path, Material.street.path, Material.sunset.path, Material.tower.path, Material.song.path])])
+        let r = b.ok(["op": "cut_to_beat", "duration": 12, "look": "Golden Reel"])
+        let c = try b.comp, row = Timeline.lane(0, of: c)
+        #expect(row.count >= 4 && row.first?.start == 0 && abs((row.last?.end ?? 0) - 12) < 1.2, "\(r.message)")
+        #expect(zip(row, row.dropFirst()).allSatisfy { abs($0.end - $1.start) < 1e-6 })
+        // Whole frames, and nothing beyond the end of a file.
+        for k in row {
+            #expect(abs((k.start * 30).rounded() - k.start * 30) < 1e-6)
+            if let m = try b.project.item(k.media), m.kind == .video { #expect(k.sourceIn + k.sourceDuration <= m.duration + 0.05) }
+        }
+        let music = try #require(c.clips.first { $0.kind == .audio })
+        #expect(music.start == 0 && abs(music.end - (row.last?.end ?? 0)) < 0.05 && row.allSatisfy(\.muted))
+        #expect(c.clips.contains { $0.kind == .adjustment && $0.effects.first?.type == ChimeraFX.effect })
+        // Upright and narrow material doesn't leave bars.
+        for k in row { if Structure.hasBars(k, try b.project, c) { #expect(c.clips.contains { $0.link != nil && $0.link == k.link && $0.fit == .fill }) } }
+        if !r.warnings.contains(where: { $0.contains("cuts evenly") }) {
+            // Found the beat: all cuts lie on it (120 a minute).
+            let from = music.sourceIn
+            for k in row.dropFirst() { let t = (k.start + from) * 2; #expect(abs(t - t.rounded()) < 0.12, "cut at \(k.start) in the video, \(k.start + from) in the song") }
+            #expect(!c.markers.isEmpty)
+        }
+        #expect(try b.engine.run(["op": "check", "project": "trip"], who: "x").message.contains("black") == false)
+        b.no(["op": "cut_to_beat", "every": "sometimes"], "“every” is")
+        b.no(["op": "cut_to_beat", "music": "sunset.jpg"], "no sound")
+        // Once more in its place, not after it.
+        b.ok(["op": "cut_to_beat", "duration": 6, "every": 4, "motion": "none", "transition": "crossfade", "replace": true])
+        #expect(try b.comp.duration < 8)
+    }
+
+    // MARK: Other shapes
+
+    @Test func barsAreFilled() throws {
+        let b = try Bench.full()
+        let r = b.ok(["op": "fit_media"])
+        // Only the narrow picture on the main lane has bars.
+        #expect(r.message.contains("c5 “tower”"))
+        let c = try b.comp, back = try #require(c.clips.first { $0.name.contains("(background)") })
+        #expect(back.lane < 0 && back.fit == .fill && back.muted && back.start == 13 && back.duration == 4 && back.effects.first?.type == "gaussianBlur" && back.link == c.clip("c5")?.link)
+        #expect(b.ok(["op": "fit_media"]).message.contains("Nothing to do"))
+        b.no(["op": "fit_media", "clip": "c1"], "already fills the frame")
+        b.ok(["op": "undo"])
+        b.ok(["op": "fit_media", "clip": "c5", "style": "crop"])
+        #expect(try b.clip("c5").fit == .fill)
+        b.no(["op": "fit_media"], "Nothing on the main lane has bars")
+    }
+
+    // MARK: Pictures as numbers
+
+    @Test func aGlanceTellsBrightFromDark() {
+        let flat = Glance(width: 8, height: 8, luma: Array(repeating: 0.2, count: 64)), stripes = Glance(width: 8, height: 8, luma: (0..<64).map { $0 % 2 == 0 ? 0 : 1 })
+        #expect(abs(flat.mean - 0.2) < 1e-6 && flat.spread < 1e-6 && flat.detail < 1e-6)
+        #expect(stripes.spread > 0.49 && stripes.detail > 1 && stripes.brightest == 1)
+        #expect(abs(flat.change(to: Glance(width: 8, height: 8, luma: Array(repeating: 0.5, count: 64))) - 0.3) < 1e-6 && flat.change(to: Glance(width: 2, height: 2, luma: [0, 0, 0, 0])) == 1)
+        let half = Glance(width: 8, height: 8, luma: (0..<64).map { $0 % 8 < 4 ? 0.1 : 0.9 })
+        #expect((half.tone(Vec2(0, 0), Vec2(0.4, 1))?.mean ?? 1) < 0.2 && (half.tone(Vec2(0.6, 0), Vec2(1, 1))?.mean ?? 0) > 0.8)
+    }
+}

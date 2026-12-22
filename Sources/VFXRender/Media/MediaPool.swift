@@ -22,6 +22,13 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
 
     public init() {}
 
+    /// How many bytes of decoded pictures are kept, by all pools together. nil goes back to what suits this Mac.
+    public static var memory: Int? {
+        get { let s = FrameStore.shared; s.lock.lock(); defer { s.lock.unlock() }; return s.most == FrameStore.usualLimit ? nil : s.most }
+        set { let s = FrameStore.shared; s.lock.lock(); s.most = newValue ?? FrameStore.usualLimit; s.lock.unlock() }
+    }
+    public static let usualMemory = FrameStore.usualLimit
+
     /// While someone drags the playhead: a frame close to the asked one is fine when it comes sooner.
     public var scrubbing: Bool {
         get { state.withLockUnchecked { $0.scrubbing } }
@@ -85,10 +92,11 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
             if let id = w.from { ends[id] = max(ends[id] ?? w.end, w.end) }
         }
         let mattes = Set(comp.clips.compactMap { $0.matte?.clip }), solo = comp.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }
+        let e = Evaluator(project: project, comp: comp)
         /// Pixels for a picture of this size, along its long side. Enough for the largest the clip gets.
         func size(_ w: Int, _ h: Int, _ clip: Clip) -> Double {
             let s = Geometry.fitted(Double(w), Double(h), clip.fit, in: comp.size)
-            return max(s.x, s.y) * scale * max(1, Geometry.largestScale(clip, Evaluator(project: project, comp: comp)))
+            return max(s.x, s.y) * scale * max(1, Geometry.largestScale(clip, e))
         }
         for clip in near.clips {
             let start = min(clip.start, starts[clip.id] ?? .infinity), end = max(clip.end, ends[clip.id] ?? 0)
@@ -108,7 +116,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                         if case .still(let s)? = OpenFiles.shared.open(item, project: project.id) { s.prepare(longSide: longSide) }
                     }
                 } else {
-                    let time = clip.sourceTime(at: enters), isBackward = clip.sourceTime(at: leaves) < time
+                    let time = e.pictureTime(clip, at: enters), isBackward = e.sourceTime(clip, at: leaves) < e.sourceTime(clip, at: enters)
                     DispatchQueue.global(qos: .userInitiated).async {
                         if case .footage(let f)? = OpenFiles.shared.open(item, project: project.id) { f.prepare(time, viewer: viewer, backward: isBackward) }
                     }
@@ -116,7 +124,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
             case .comp:
                 guard let inner = project.comp(clip.comp) else { continue }
                 let large = size(inner.width, inner.height, clip) / Double(max(inner.width, inner.height, 1))
-                prepare(project, inner, from: clip.sourceTime(at: enters), to: clip.sourceTime(at: leaves), isNew: isComing, scale: large, depth: depth + 1)
+                prepare(project, inner, from: e.sourceTime(clip, at: enters), to: e.sourceTime(clip, at: leaves), isNew: isComing, scale: large, depth: depth + 1)
             default: break
             }
         }

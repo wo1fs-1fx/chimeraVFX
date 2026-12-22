@@ -1,0 +1,275 @@
+import AppKit
+import SwiftUI
+import VFXCore
+
+/// Every setting of what is selected: a clip and its selected keyframes, a transition, a marker, or the composition when nothing is.
+struct InspectorView: View {
+    @State private var desk: Desk
+    init(model: AppModel) { _desk = State(wrappedValue: Desk(model)) }
+    var body: some View { PanelHost(desk: desk) }
+}
+
+struct PanelHost: NSViewRepresentable {
+    let desk: Desk
+    func makeNSView(context: Context) -> PanelBox { PanelBox(desk) }
+    func updateNSView(_ v: PanelBox, context: Context) {}
+}
+
+/// The panel's own view. It takes what is dropped anywhere on the panel, and tells menus and popovers where in the window they belong.
+final class PanelBox: NSView {
+    private let desk: Desk
+    private let inside: NSHostingView<PanelRoot>
+    override var isFlipped: Bool { true }
+
+    init(_ d: Desk) {
+        desk = d
+        inside = Host(rootView: PanelRoot(desk: d))
+        super.init(frame: .zero)
+        inside.sizingOptions = []
+        addSubview(inside)
+        registerForDraggedTypes([Dragged.type])
+        d.box = self
+    }
+    required init?(coder: NSCoder) { nil }
+
+    private final class Host: NSHostingView<PanelRoot> { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
+
+    override func layout() { super.layout(); inside.frame = bounds }
+
+    private var clicks: Any?
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        desk.window.window = window
+        if let clicks { NSEvent.removeMonitor(clicks); self.clicks = nil }
+        guard window != nil else { return }
+        // A click in the panel ends typing in a field elsewhere, such as a clip's name on the timeline.
+        clicks = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
+            if let self, let w = self.window, e.window === w, self.bounds.contains(self.convert(e.locationInWindow, from: nil)),
+               let t = w.firstResponder as? NSTextView, t.isFieldEditor, !t.isDescendant(of: self) { w.makeFirstResponder(nil) }
+            return e
+        }
+    }
+
+    // MARK: Dropping
+
+    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { draggingUpdated(s) }
+    override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation {
+        desk.landing = desk.landing(of: s, at: convert(s.draggingLocation, from: nil))
+        return desk.landing == nil ? [] : .copy
+    }
+    override func draggingExited(_ s: NSDraggingInfo?) { desk.landing = nil }
+    override func draggingEnded(_ s: NSDraggingInfo) { desk.landing = nil }
+    override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
+        let to = desk.landing(of: s, at: convert(s.draggingLocation, from: nil))
+        desk.landing = nil
+        guard let to, case .items(let items)? = Dragged.load(s) else { return false }
+        for i in items { desk.drop(i, to) }
+        return true
+    }
+}
+
+struct PanelRoot: View {
+    static let space = "panel"
+    let desk: Desk
+
+    var body: some View {
+        GeometryReader { g in
+            let c = Columns(width: g.size.width)
+            Group {
+                let m = desk.model
+                if let t = desk.transition { TransitionPanel(desk: desk, columns: c, ref: t).overlay { LandingGlow(desk: desk) } } else if let k = desk.clip { ClipPanel(desk: desk, columns: c, clip: k) } else if let i = m.marker { MarkerPanel(desk: desk, columns: c, id: i) } else if !m.keys.isEmpty { KeysPart(desk: desk, columns: c) } else if m.project != nil { CompPanel(desk: desk, columns: c) }
+            }
+            .frame(width: g.size.width, height: g.size.height, alignment: .top)
+        }
+        .coordinateSpace(.named(PanelRoot.space))
+        .environment(\.hostWindow, desk.window).environment(\.colorSource, desk.colors).environment(\.fieldRing, desk.ring)
+        .tint(Theme.accent.ui)
+    }
+}
+
+/// A clip, from its name down to its motion blur.
+struct ClipPanel: View {
+    let desk: Desk
+    let columns: Columns
+    let clip: Clip
+
+    var body: some View {
+        let lines = desk.lines(clip), locked = desk.isLocked(clip)
+        VStack(spacing: 0) {
+            Header(desk: desk, columns: columns, clip: clip)
+            Line()
+            if !desk.model.keys.isEmpty { KeysPart(desk: desk, columns: columns); Line() }
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(lines, id: \.self) { LineView(desk: desk, columns: columns, line: $0) }
+                    }
+                    .padding(.bottom, 28)
+                    .background(QuietScroller())
+                    .disabled(locked)
+                }
+                // What was added or chosen elsewhere comes into view; what was clicked here is in view already.
+                .onChange(of: desk.model.effect) { _, e in if let e, !desk.quiet { desk.fold(Part.effects.rawValue, true); desk.folded.remove(e); reveal(.effect(e), scroll) } }
+                .onChange(of: desk.model.mask) { _, m in if let m, !desk.quiet { desk.fold(Part.masks.rawValue, true); reveal(.mask(m), scroll) } }
+                .onChange(of: desk.ring.wanted) { _, w in if let w, let l = desk.line(of: w, in: lines) { scroll.scrollTo(l) } }
+            }
+            .overlay { LandingGlow(desk: desk) }
+        }
+    }
+
+    private func reveal(_ l: PanelLine, _ scroll: ScrollViewProxy) {
+        // The lines may only just have come: they are laid out by the next turn.
+        DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.18)) { scroll.scrollTo(l) } }
+    }
+}
+
+/// What is dragged will land on all that shows.
+struct LandingGlow: View {
+    let desk: Desk
+    var body: some View {
+        if desk.landing == .clip { RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accent.ui, lineWidth: 1.5).background(RoundedRectangle(cornerRadius: 8).fill(Theme.wash.ui)).padding(3).allowsHitTesting(false) }
+    }
+}
+
+/// Thin scrollers that lie over the content, whatever the Mac's setting is: the panel's columns end where they should.
+struct QuietScroller: NSViewRepresentable {
+    final class Finder: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let s = enclosingScrollView else { return }
+            s.scrollerStyle = .overlay
+            s.verticalScroller?.knobStyle = .light
+            s.hasHorizontalScroller = false
+        }
+        override func hitTest(_ p: NSPoint) -> NSView? { nil }
+    }
+    func makeNSView(context: Context) -> Finder { Finder() }
+    func updateNSView(_ v: Finder, context: Context) {}
+}
+
+struct LineView: View {
+    let desk: Desk
+    let columns: Columns
+    let line: PanelLine
+
+    var body: some View {
+        let e = line.card
+        content.opacity(e != nil && desk.lifted == e ? 0.4 : 1).simultaneousGesture(TapGesture().onEnded { desk.touched(line) })
+    }
+
+    @ViewBuilder private var content: some View {
+        switch line {
+        case .title(let p): TitleRow(desk: desk, columns: columns, part: p)
+        case .end(let p): PartEnd(open: desk.clip.map { desk.isOpen(p, $0) } ?? false)
+        case .heading(let o, let t): heading(o, t)
+        case .setting(let o, let id): if let s = desk.spec(id, o) { SettingRow(desk: desk, columns: columns, owner: o, spec: s).background(alignment: .top) { surface(o) } }
+        case .extra(let e): ExtraRow(desk: desk, columns: columns, what: e)
+        case .effect(let id): EffectHead(desk: desk, columns: columns, id: id)
+        case .effectNote(let id): EffectNote(desk: desk, columns: columns, id: id)
+        case .effectEnd(let id): EffectEnd(desk: desk, id: id)
+        case .addEffect: AddEffectRow(desk: desk, columns: columns)
+        case .mask(let id): MaskHead(desk: desk, columns: columns, id: id)
+        case .maskEnd(let id): CardPiece(place: .bottom, on: desk.model.mask == id).frame(height: 7).padding(.bottom, 5)
+        case .noMasks: Sentence("Masks show only a part of the clip, or limit an effect to it. Draw one with the tools above.", columns)
+        }
+    }
+
+    @ViewBuilder private func surface(_ o: PropRef.Owner) -> some View {
+        switch o {
+        case .effect(let e): CardPiece(place: .middle, on: desk.model.effect == e)
+        case .mask: CardPiece(place: .middle, on: true)
+        default: EmptyView()
+        }
+    }
+
+    @ViewBuilder private func heading(_ o: PropRef.Owner, _ t: String) -> some View {
+        HStack(spacing: 8) {
+            if !t.isEmpty { Text(t).font(Theme.font(11, 600).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).fixedSize() }
+            Rectangle().fill(Theme.edge.faded(0.7).ui).frame(height: 1)
+        }
+        .padding(.leading, Columns.start).padding(.trailing, Columns.edge)
+        .frame(width: columns.width, height: t.isEmpty ? 11 : 26)
+        .background { surface(o) }
+    }
+}
+
+/// What a part is for, while nothing is in it.
+struct Sentence: View {
+    let text: String
+    let columns: Columns
+    init(_ t: String, _ c: Columns) { text = t; columns = c }
+    var body: some View {
+        Text(text).font(Theme.font(11, 460).ui).foregroundStyle(Theme.text3.ui).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true)
+            .frame(width: columns.full, alignment: .leading).padding(.leading, Columns.start).padding(.bottom, 1)
+    }
+}
+
+/// The air after a part, and the line before the next one.
+struct PartEnd: View {
+    let open: Bool
+    var body: some View { VStack(spacing: 0) { Color.clear.frame(height: open ? 9 : 0); Line() } }
+}
+
+/// A part's title. Clicking it folds the part, with Option all of them.
+struct TitleRow: View {
+    let desk: Desk
+    let columns: Columns
+    let part: Part
+    @State private var over = false
+
+    var body: some View {
+        if let k = desk.clip {
+            let open = desk.isOpen(part, k), used = desk.used(part, k), count = part == .effects ? k.effects.count : (part == .masks ? k.masks.count : 0)
+            HStack(spacing: 0) {
+                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui)
+                    .rotationEffect(.degrees(open ? 90 : 0)).offset(x: 1.5).frame(width: Columns.start)
+                Label10(part.title, color: over ? Theme.text : Theme.text2)
+                if count > 0 { Text("\(count)").font(Theme.digits(10, .medium).ui).foregroundStyle(Theme.text3.ui).padding(.leading, 6) } else if used { Circle().fill(Theme.accent.ui).frame(width: 5, height: 5).padding(.leading, 7).help("Something here was changed") }
+                Spacer(minLength: 4)
+                tools(k, used).disabled(desk.isLocked(k))
+            }
+            .padding(.trailing, 7)
+            .frame(width: columns.width, height: 28)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                let all = Held.keys.contains(.option)
+                withAnimation(.easeOut(duration: 0.14)) { for p in all ? Part.of(k.kind) : [part] { desk.fold(p.rawValue, !open) } }
+            }
+            .onHover { over = $0 }
+            .contextMenu { MenuItems(items: menu(k, open, used)) }
+            .help("⌥-click to \(open ? "fold" : "open") all")
+        }
+    }
+
+    @ViewBuilder private func tools(_ k: Clip, _ used: Bool) -> some View {
+        switch part {
+        case .effects: AddEffectButton(desk: desk)
+        case .masks:
+            HStack(spacing: 0) {
+                tool("rectangle", .rectangle, .rectangle, "Draw a rectangular mask on the picture. ⌥-click puts one in the middle")
+                tool("circle", .ellipse, .ellipse, "Draw a round mask on the picture. ⌥-click puts one in the middle")
+                IconButton("scribble.variable", "Draw a mask of any shape, point by point", on: desk.arms(.pen), size: 22, glyph: 11) { desk.arm(.pen, k) }
+            }
+        case .blur: Switch(k.motionBlur) { on in desk.model.editClips("Motion Blur") { $0.motionBlur = on } }.padding(.trailing, Columns.edge - 7)
+        default: if used, over { IconButton("arrow.uturn.backward", "Reset \(part.title)", size: 22, glyph: 10) { desk.reset(part, k) } }
+        }
+    }
+
+    private func tool(_ symbol: String, _ t: ViewerState.Tool, _ shape: Mask.Shape, _ help: String) -> some View {
+        IconButton(symbol, help, on: desk.arms(t), size: 22, glyph: 11) {
+            guard let k = desk.clip else { return }
+            if Held.keys.contains(.option) { desk.model.addMask(shape, on: k.id) } else { desk.arm(t, k) }
+        }
+    }
+
+    private func menu(_ k: Clip, _ open: Bool, _ used: Bool) -> [Menus.Item] {
+        var out: [Menus.Item] = []
+        if ![.effects, .masks].contains(part) { out += [.act("Reset \(part.title)", enabled: used) { desk.reset(part, k) }, .line] }
+        if part == .effects, !k.effects.isEmpty {
+            out += [.act("Turn All Off", on: false) { desk.model.editClips("Turn Effects Off") { for i in $0.effects.indices { $0.effects[i].enabled = false } } },
+                    .act("Turn All On") { desk.model.editClips("Turn Effects On") { for i in $0.effects.indices { $0.effects[i].enabled = true } } },
+                    .act("Remove All Effects") { desk.model.editClips("Remove Effects") { $0.effects = [] } }, .line]
+        }
+        return out + [.act(open ? "Fold" : "Open") { desk.fold(part.rawValue, !open) }, .act("Open All") { for p in Part.of(k.kind) { desk.fold(p.rawValue, true) } }, .act("Fold All") { for p in Part.of(k.kind) { desk.fold(p.rawValue, false) } }]
+    }
+}
