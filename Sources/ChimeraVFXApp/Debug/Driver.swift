@@ -95,6 +95,8 @@ enum Driver {
         if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
     }
 
+    /// The tracking areas the pointer is in.
+    private static var inside: Set<NSTrackingArea> = []
     /// SwiftUI hears of the pointer through tracking areas, which only the real one sets off: their owners are told directly.
     private static func hover(_ p: NSPoint) {
         let now = ProcessInfo.processInfo.systemUptime, w = front
@@ -105,7 +107,8 @@ enum Driver {
                 // (The event names its area by address.)
                 let id = Int(bitPattern: Unmanaged.passUnretained(a).toOpaque())
                 guard let o = a.owner as? NSView, let e = NSEvent.enterExitEvent(with: here ? .mouseEntered : .mouseExited, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: id, userData: nil) else { continue }
-                if here { o.mouseEntered(with: e); o.mouseMoved(with: move) } else { o.mouseExited(with: e) }
+                // (Told of an entrance twice, SwiftUI forgets what was lit before.)
+                if here { if inside.insert(a).inserted { o.mouseEntered(with: e) }; o.mouseMoved(with: move) } else if inside.remove(a) != nil { o.mouseExited(with: e) }
             }
             for s in v.subviews where !s.isHidden { tell(s) }
         }
