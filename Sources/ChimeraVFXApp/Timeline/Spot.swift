@@ -45,7 +45,8 @@ extension LanesView {
                     if p.x < r.minX + end { return .transitionEnd(ref, atStart: true) }
                     if p.x > r.maxX - end { return .transitionEnd(ref, atStart: false) }
                 }
-                if r.contains(p) { return .transition(ref) }
+                // (That of a locked clip is just a part of it.)
+                if r.contains(p) { return isLocked(b.clip) ? .clip(w.owner) : .transition(ref) }
             }
         }
         var best: (Spot, CGFloat)?

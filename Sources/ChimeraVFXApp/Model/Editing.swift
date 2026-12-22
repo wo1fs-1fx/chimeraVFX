@@ -670,6 +670,7 @@ extension AppModel {
     }
 
     func removeTransition(_ r: TransitionRef) {
+        guard let k = comp.clip(r.clip), !unlocked([k]).isEmpty else { return }
         editClip(r.clip, "Remove Transition") { k in if r.atStart { k.transitionIn = nil } else { k.transitionOut = nil } }
         transition = nil
     }
@@ -704,6 +705,7 @@ extension AppModel {
     }
 
     func editTransition(_ r: TransitionRef, _ name: String, gesture: String? = nil, _ f: (inout Transition) -> Void) {
+        guard let k = comp.clip(r.clip), !unlocked([k]).isEmpty else { return }
         editClip(r.clip, name, gesture: gesture) { k in
             if r.atStart { if k.transitionIn != nil { f(&k.transitionIn!) } } else if k.transitionOut != nil { f(&k.transitionOut!) }
         }
