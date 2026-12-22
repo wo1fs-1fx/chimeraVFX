@@ -9,7 +9,7 @@ enum LightFlash {
         params: [
             .percent("amount", "Amount", 90, 0...100, "How dark it gets when the light fails"),
             .choice("type", "Light", "lamp", [("lamp", "Lamp"), ("candle", "Candle"), ("tube", "Fluorescent Tube"), ("neon", "Broken Neon"), ("tv", "Television")], "What kind of light it is"),
-            .number("speed", "Speed", 1, 0...10, .times, "How restless the light is", slider: 0...4),
+            .number("speed", "Speed", 1, 0...10, .times, "How restless the light is. Fast flicker can trigger seizures in people with photosensitive epilepsy", slider: 0...4),
             .percent("tint", "Light Color", 60, 0...100, "How much the light colors the scene"),
             .color("color", "Neon Color", "#FF2E63", "The color of the sign").when("type", "neon"),
             .percent("falloff", "Falloff", 50, 0...100, "How dark it gets away from the light"),
@@ -67,7 +67,7 @@ enum LightFlash {
         params: [
             .percent("amount", "Amount", 100, 0...100, "How strong the flashes are"),
             .choice("mode", "Flash", "dark", [("dark", "Dark in Between"), ("color", "Color"), ("bright", "Overexposed"), ("negative", "Negative")], "What the flashes look like"),
-            .number("rate", "Rate", 6, 0.1...30, .none, "Flashes per second. More than 3 can trigger seizures in people with photosensitive epilepsy", slider: 0.5...15),
+            .number("rate", "Rate", 3, 0.1...30, .none, "Flashes per second. More than 3 can trigger seizures in people with photosensitive epilepsy", slider: 0.5...15),
             .percent("share", "On Time", 40, 1...99, "How much of the time the flash is on"),
             .color("color", "Color", "#FFFFFF", "The color of the flash").when("mode", "dark", "color"),
             .percent("soft", "Soft Flashes", 0, 0...100, "From hard switching to a gentle pulse"),
