@@ -513,6 +513,11 @@ def read_title_style(req, wish, has_title):
     m = req.take(r"(?:\|\s*(?:on\s+(?:it|top|this|that)\s+)?in|\b(?:titles?|text|words?|letters?|captions?|headline)(?:\s+(?:to|be|is|are|in))?)\s+(%s)\b(?!\s+and\s+white)|[|,]\s*(?:in\s+)?(%s)(?=\s*(?:[|,.;]|$))" % (("|".join(COLORS),) * 2)) if has_title else None
     if m:
         kinds.append(m.group(1) or m.group(2))
+    # “write HELLO at the end in gold”: the place is read further down.
+    m = re.search(r"(?i)\|\s*at\s+the\s+(?:very\s+)?(?:end|start|beginning|top|bottom)(\s+in\s+(%s))\b(?!\s+and\s+white)" % "|".join(COLORS), req.left) if has_title else None
+    if m:
+        kinds.append(m.group(2))
+        req.cut(*m.span(1))
     # “write HELLO, big, white”
     m = req.take(r"(?<=[|,])\s*(?:in\s+)?(?:(big|large|huge|giant)|(small|tiny|little))(?:\s+(?:text|letters))?\s*(?=[|,.;]|$)") if has_title else None
     if m:
