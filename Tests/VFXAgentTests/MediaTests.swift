@@ -99,6 +99,9 @@ import VFXRender
         #expect(r.warnings.contains { $0.contains("trip 2.srt") })
         #expect(try String(contentsOf: b.folder.appendingPathComponent("trip 2.srt"), encoding: .utf8).contains("00:00:00,000 --> 00:00:00,500"))
         #expect(b.ok(["op": "export_video", "file": .string(srt.path), "format": "vtt"]).message.contains("trip.vtt"))
+        // An address is a place like a path.
+        let more = b.folder.appendingPathComponent("a trip.srt")
+        #expect(b.ok(["op": "export_video", "file": .string(more.absoluteString)]).message.contains(more.path) && FileManager.default.fileExists(atPath: more.path))
     }
 }
 
@@ -125,16 +128,21 @@ import VFXRender
         // Only looked at, it isn't kept.
         b.ok(["op": "look_at_media", "media": .string(one.path)])
         #expect(try b.project.media.isEmpty && !fm.fileExists(atPath: Places.assets(b.id).path))
-        #expect(b.ok(["op": "import_media", "files": .list([one.path]), "describe": false]).warnings.contains { $0.contains("“shot.png” is in a folder for temporary things") })
+        func told(_ r: CommandResult) -> Int { r.warnings.filter { $0.contains("folder for temporary things") }.count }
+        #expect(told(b.ok(["op": "import_media", "files": .list([one.path]), "describe": false])) == 1)
         #expect(b.ok(["op": "add_clip", "media": .string(one.path)]).warnings.isEmpty)
         #expect(try b.project.media.map(\.path) == ["asset:shot.png"])
         // Another one with its name doesn't take its place, unless that is wanted.
         let r = b.ok(["op": "add_clip", "media": .string(other.path)])
+        #expect(told(r) == 0, "Once is enough: \(r.warnings)")
         #expect(try b.project.media.map(\.path) == ["asset:shot.png", "asset:shot 2.png"] && r.warnings.contains { $0.contains("relink_media") && $0.contains("\"m1\"") }, "\(r.warnings)")
         b.ok(["op": "relink_media", "media": "m1", "file": .string(other.path)])
         try fm.removeItem(at: there)
         let m = try b.project.media
         #expect(m.map(\.path) == ["asset:shot 2.png", "asset:shot 2.png"] && m.map(\.width) == [200, 200] && m.allSatisfy { Places.file($0, project: b.id) != nil })
+        // Two files in one call are one note, too.
+        for u in [one, other] { try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try Material.picture(u, 240, 180, hue: 0.7) }
+        #expect(told(b.ok(["op": "batch", "ops": [["op": "create_project", "name": "Two"], ["op": "add_clip", "media": .list([one.path, other.path])]]])) == 1)
     }
 
     /// Folders in folders, a list of what stayed out, and copies of what macOS can't open.

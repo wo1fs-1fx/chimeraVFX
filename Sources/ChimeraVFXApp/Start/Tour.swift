@@ -11,7 +11,7 @@ final class Tour {
         Stop(area: "library", title: "Everything you add is here", text: "Your files, and effects, transitions, titles, movements and color looks. Drag them onto the timeline or the picture, or double-click them."),
         Stop(area: "timeline", title: "Arrange it down here", text: "Drag clips to move them, and their ends to make them shorter. The main lane closes gaps by itself. Space plays, B is the blade that cuts."),
         Stop(area: "viewer", title: "Work on the picture itself", text: "Click something in it to move it, make it larger or turn it. Double-click a text to write."),
-        Stop(area: "inspector", title: "Everything can move", text: "A clip’s settings. The diamond beside one keeps its value for this moment. Go to another moment, change it, and it moves from one to the other. G shows the curves."),
+        Stop(area: "inspector", title: "Everything can move", text: "The settings of the clip you select. The diamond beside one keeps its value for this moment. Go to another moment, change it, and it moves from one to the other. G shows the curves."),
         Stop(area: "agents", title: "You don’t have to do it alone", text: "Claude Code and other agents can edit this project while you watch. Whatever they do, you can undo."),
     ]
 

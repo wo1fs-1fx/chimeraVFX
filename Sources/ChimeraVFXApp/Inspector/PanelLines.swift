@@ -131,6 +131,8 @@ extension Desk {
         // A gap only has a length, and a color when it should be one. Of a ready-made title the words come first, whatever it is made of.
         var parts = Timeline.isGap(k) ? [.solid] : Part.of(k.kind, mixed: title == nil && others.contains { $0.kind != k.kind })
         if texts.count > 1, let i = parts.firstIndex(of: .text) { parts.insert(.texts, at: i) }
+        // Many videos have no sound to set.
+        if !([k] + others).contains(where: hasSound) { parts.removeAll { $0 == .audio } }
         for p in parts {
             out.append(.title(p))
             if isOpen(p, k) { fill(&out, p, k) }
@@ -156,7 +158,7 @@ extension Desk {
         case .time:
             if k.props["timeRemap"]?.keys.isEmpty ?? true {
                 out += [.extra(.speed), .extra(.stretch), .extra(.reverse)]
-                if k.kind != .comp || hasSound(k) { out.append(.extra(.pitch)) }
+                if hasSound(k) { out.append(.extra(.pitch)) }
             }
             out.append(.extra(.remap))
             if !(k.props["timeRemap"]?.keys.isEmpty ?? true) { out.append(.setting(.clip, "timeRemap")) }

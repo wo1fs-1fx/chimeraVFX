@@ -12,7 +12,7 @@ Sources/ChimeraVFXApp/
               (a part of something with two ends to pull), Finder (choosing, saving and showing files), Dragging
   Model/      AppModel (project, selection, undo, saving) + Editing + Adding, States (timeline, viewer, panels), Player, Screen, PropRef, AppHost
   Window/     AppDelegate, MainWindow, MainMenu, Shortcuts, TopBar, Overlay (what lies over the window), CommandPalette, ShortcutSheet, Toasts
-  Timeline/  Graph/  Viewer/  Inspector/  Library/  Start/  Export/  Agents/  Studio/
+  Timeline/  Graph/  Viewer/  Inspector/  Library/  Sound/  Start/  Export/  Agents/  Studio/
   Debug/      Driver: works the app from a script, for tests
 ```
 
@@ -155,15 +155,15 @@ blue, default push buttons, default sliders, default pop-up buttons, group boxes
 The app can be worked from a script while its window stays out of sight. Nothing appears on the person's screen, and nobody's focus is taken:
 
 ```
-$SP/bin/drive <build folder> script.json        # see Debug/Driver.swift for the steps
+CHIMERAVFX_HOME=/tmp/vfx-try .build/debug/ChimeraVFXApp --drive script.json        # see Debug/Driver.swift for the steps
 ```
 
 Only debug builds have the driver. To measure a Release build, make it with `swift build -c release -Xswiftc -DDEBUG` in a build folder of its
 own; one without that flag refuses `--drive`, because it would open a window in front of the person.
 
 ```json
-[{"size": [1512, 920]}, {"demo": "edit"}, {"wait": 0.5}, {"click": [300, 700]}, {"drag": [[300, 700], [420, 700]], "snap": "/…/while-dragging.png"},
- {"key": "z", "flags": ["command"]}, {"drop": {"effect": "glow"}, "path": [[80, 200], [300, 700]], "snap": "/…/drop.png"}, {"state": "/…/after.json"}, {"snap": "/…/after.png"}]
+[{"size": [1512, 920]}, {"demo": "edit"}, {"wait": 0.5}, {"click": [400, 765]}, {"drag": [[400, 765], [520, 765]], "snap": "/…/while-dragging.png"},
+ {"key": "z", "flags": ["command"]}, {"drop": {"effect": "glow"}, "path": [[80, 200], [400, 765]], "snap": "/…/drop.png"}, {"state": "/…/after.json"}, {"snap": "/…/after.png"}]
 ```
 
 Pictures are twice as large as points (a 1512-point window is 3024 pixels wide). **Look at them**, at full size where details matter, the way
@@ -172,5 +172,5 @@ library 250), an empty project, a vertical one, 300 clips. `state` writes the pr
 `stallMs`, the longest the main thread was stuck since the last `state`. `Meter.measure("name") { … }` around drawing code puts how often it
 ran and how long it took under `draws`. `{"spoken": "/…/heard.txt", "press": "Ferry"}` writes what VoiceOver finds, and presses something there.
 
-Never start the app without `--drive`, never open windows on the display, never write to `~/Library/Application Support/chimeraVFX` (the
-script sets `CHIMERAVFX_HOME`). For copying use `AppModel.clipboard`: in tests it isn't the person's.
+Never start the app without `--drive`, never open windows on the display, never write to `~/Library/Application Support/chimeraVFX`
+(`CHIMERAVFX_HOME` keeps it elsewhere). For copying use `AppModel.clipboard`: in tests it isn't the person's.

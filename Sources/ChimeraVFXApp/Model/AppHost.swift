@@ -79,7 +79,7 @@ final class AppHost: CommandHost, @unchecked Sendable {
             guard let m = model, let s = redo ? m.undone.last : m.done.last else { return nil }
             guard s.who != nil else { throw CommandError("The last change (“\(s.name)”) was made by the person at the Mac, who can \(redo ? "bring it back with Shift-Command-Z" : "take it back with Command-Z"). It isn't yours to \(redo ? "redo" : "undo"): change what you made with other commands.") }
             if redo { m.redo() } else { m.undo() }
-            return s.name
+            return called(s.name, by: s.who, for: who)
         }
     }
 

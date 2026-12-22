@@ -102,7 +102,7 @@ struct ExtraBody: View, Equatable {
             }
         case .shutter:
             let s = comp.shutter
-            Row("Shutter", columns, help: "How long the shutter is open, for all clips with motion blur in this composition. 180° looks like film", changed: s != 180, reset: { desk.model.editComp("Shutter Angle") { $0.shutter = 180 } }) {
+            Row("Shutter", columns, help: "How long the shutter is open, for all clips with motion blur on this timeline. 180° looks like film", changed: s != 180, reset: { desk.model.editComp("Shutter Angle") { $0.shutter = 180 } }) {
                 let set = { (v: Double, done: Bool) in desk.move("shutter", done) { g in desk.model.editComp("Shutter Angle", gesture: g) { $0.shutter = v } } }
                 HStack(spacing: Columns.gap) {
                     SlideBar(s, in: 0...720, origin: 180, lit: s != 180) { v, done in set(v.rounded(), done) }.padding(.horizontal, -1)

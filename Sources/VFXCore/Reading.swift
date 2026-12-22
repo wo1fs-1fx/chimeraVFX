@@ -57,16 +57,22 @@ struct Fields<K: CodingKey & CaseIterable> {
 
     func list<T: Decodable>(_ type: T.Type, _ k: K) -> [T] { (opt([Entry<T>].self, k) ?? []).compactMap(\.value) }
 
-    /// Settings by their ids, made right for what they are for ("50%" for a number). One that is written without a value starts from its default.
+    /// Settings by their ids, made right for what they are for ("50%" for a number). One that is written without a value starts from its default,
+    /// as does one that says something else altogether. A keyframe like that is left out: a curve only runs between values of one kind.
     func props(_ k: K, _ spec: (String) -> ParamSpec?) -> [String: Prop] {
         var out: [String: Prop] = [:]
         for (id, e) in opt([String: Entry<PropInFile>].self, k) ?? [:] {
             guard let x = e.value else { continue }
             var p = x.prop
             if let s = spec(id) {
-                if !x.hasValue, p.keys.isEmpty { p.value = s.def }
-                p.value = s.fitting(p.value)
-                for i in p.keys.indices { p.keys[i].v = s.fitting(p.keys[i].v) }
+                func odd(_ v: Value, _ so: String) { notes?.add(c.codingPath + [k, Name(stringValue: id)], "“\(v.text.prefix(40))” means nothing here, so \(so)") }
+                p.keys = p.keys.compactMap { key in
+                    guard let v = s.fitting(key.v) else { odd(key.v, "the keyframe at \(key.t.short) s was left out"); return nil }
+                    var key = key
+                    key.v = v
+                    return key
+                }
+                if !x.hasValue { p.value = p.keys.first?.v ?? s.def } else if let v = s.fitting(p.value) { p.value = v } else { odd(p.value, "it is \(s.describe(s.def))"); p.value = s.def }
             }
             out[id] = p
         }
@@ -104,11 +110,12 @@ struct PropInFile: Decodable {
 
 extension ParamSpec {
     /// The same value, or what it means here when it is of another kind: text for a number, a number for a point, a title that looks like a color.
-    func fitting(_ v: Value) -> Value {
+    /// nil when it means nothing here.
+    func fitting(_ v: Value) -> Value? {
         switch (kind, v) {
         case (.number, .number), (.angle, .number), (.point, .point), (.color, .color), (.toggle, .bool), (.outline, .outline),
              (.choice, .text), (.text, .text), (.font, .text), (.lut, .text), (.media, .text), (.look, .text): return v
-        default: return coerce(v) ?? v
+        default: return coerce(v)
         }
     }
 }
