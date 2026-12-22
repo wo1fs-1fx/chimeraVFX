@@ -101,7 +101,12 @@ final class AppModel {
     // MARK: Messages
 
     struct Toast: Equatable {
-        struct Button { let title: String; let run: @MainActor () -> Void }
+        struct Button {
+            let title: String
+            /// Whether it still does what is meant: asked after every change of the project. When it doesn't, the message goes away.
+            var fits: (@MainActor () -> Bool)?
+            let run: @MainActor () -> Void
+        }
         let text: String
         let bad: Bool
         let id: Int
@@ -120,6 +125,8 @@ final class AppModel {
     /// Clips an agent changed a moment ago: they glow.
     private(set) var glowing: [ID: Date] = [:]
     @ObservationIgnored private var toasts = 0
+    /// Counts the undo steps that were made.
+    @ObservationIgnored private(set) var steps = 0
     /// Files being looked at before they appear in the project.
     var importing = 0
     /// Files that are being listened to or looked through, with the word for it.
@@ -356,6 +363,7 @@ final class AppModel {
         // Several steps were taken back, and Redo won't bring them back after this: how it was with them stays as a version.
         if undone.count > 2, let top = undone.first { disk.async { [store] in store.keep(top.before, what: top.name, who: top.who ?? "") } }
         done.append(s)
+        steps += 1
         if done.count > 300 { done.removeFirst(done.count - 300) }
         undone = []
     }
@@ -475,6 +483,7 @@ final class AppModel {
         p.counter = max(p.counter, project?.counter ?? 0)
         project = p
         revision += 1
+        if let t = toast, t.buttons.contains(where: { !($0.fits?() ?? true) }) { endToast() }
         ChimeraFX.prepare(p, at: player.time)
         prune()
         saveSoon()
