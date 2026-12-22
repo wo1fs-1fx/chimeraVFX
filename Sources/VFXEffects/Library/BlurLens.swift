@@ -78,7 +78,7 @@ enum BlurLens {
     static let lens = EffectDef(
         "lensBlur", "Lens Blur", .blur,
         about: "Out of focus like a real lens: lamps and sparkles open up into glowing discs, hexagons, hearts or stars.",
-        tags: ["bokeh", "defocus", "depth of field", "camera", "heart", "star", "out of focus", "lights"],
+        tags: ["bokeh", "defocus", "depth of field", "camera", "heart", "star", "out of focus", "lights", "city lights", "blurry lights", "blurry", "field"],
         params: [
             .px("radius", "Radius", 34, 0...300, "The size of the shapes that lights turn into", slider: 0...120),
             .choice("shape", "Shape", "disc", [("disc", "Disc"), ("hexagon", "Hexagon"), ("ring", "Ring"), ("heart", "Heart"), ("star", "Star")], "The shape of the lens opening"),
@@ -111,7 +111,7 @@ enum BlurLens {
     static let tiltShift = EffectDef(
         "tiltShift", "Tilt Shift", .blur,
         about: "Keeps a band of the picture sharp and lets the rest go soft, which makes streets and landscapes look like a tiny model.",
-        tags: ["miniature", "toy", "model", "depth of field", "band", "diorama"],
+        tags: ["miniature", "toy", "model", "depth of field", "band", "diorama", "tiny", "small", "small world", "field"],
         params: [
             .px("radius", "Blur", 34, 0...200, "How soft it gets away from the band", slider: 0...100),
             .spot("center", "Position", 50, 56, "The middle of the sharp band"),
@@ -143,7 +143,7 @@ enum BlurLens {
     static let focusSpot = EffectDef(
         "focusSpot", "Focus Spot", .blur,
         about: "Everything outside an oval goes out of focus, to lead the eye to a face or an object.",
-        tags: ["selective focus", "depth of field", "iris", "attention", "portrait", "vignette blur"],
+        tags: ["selective focus", "depth of field", "iris", "attention", "portrait", "vignette blur", "field"],
         params: [
             .px("radius", "Blur", 36, 0...200, "How soft it gets outside", slider: 0...100),
             .spot("center", "Center", 50, 50, "The middle of the sharp part"),

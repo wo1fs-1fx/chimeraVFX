@@ -195,6 +195,7 @@ struct MenuField<Label: View>: View {
     @ViewBuilder let label: () -> Label
     @State private var over = false
     @Environment(\.hostWindow) private var window
+    @Environment(\.controlName) private var name
 
     init(width: CGFloat? = nil, left: @escaping () -> Void = {}, items: @escaping () -> [Menus.Item], @ViewBuilder label: @escaping () -> Label) { self.width = width; self.left = left; self.items = items; self.label = label }
 
@@ -204,14 +205,14 @@ struct MenuField<Label: View>: View {
                 HStack(spacing: 5) {
                     label()
                     Spacer(minLength: 2)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 7.5, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 7.5, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).accessibilityLabel(name)
                 }
                 .padding(.horizontal, 7).frame(width: g.size.width, height: 21)
                 .background(RoundedRectangle(cornerRadius: 5).fill((over ? Theme.well : Theme.well.faded(0.55)).ui))
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((over ? Theme.edgeHover : Theme.edgeSoft).ui, lineWidth: 1))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .ownButton()
         }
         .frame(width: width, height: 21).onHover { over = $0 }
     }

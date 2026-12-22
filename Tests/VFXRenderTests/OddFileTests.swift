@@ -9,12 +9,12 @@ import Testing
 @Suite(.serialized) struct OddFileTests {
     init() { EffectLibrary.install() }
 
-    private typealias Dice = SamePictureTests.Dice
+    private typealias Dice = RandomPictureTests.Dice
     private static let odd: [JSON] = [0, -1, 1e-9, 0.5, 7, 1e4, 1e9, 1e15, 1e30, -1e30, true, "", "x", "#FFFFFF", [], [1, 2], [[0, 0], [1, 1]], [:], .null]
 
     /// Pictures have the size of their files, whatever the project says.
     private final class Reel: MediaSource, @unchecked Sendable {
-        let real = SamePictureTests.Reel()
+        let real = RandomPictureTests.Reel()
         func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame? {
             var m = item
             m.width = 96; m.height = 54
@@ -48,9 +48,9 @@ import Testing
 
     @Test func whatCanBeReadCanBeDrawnAndPlayed() throws {
         let sound = try Studio.wav("odd.wav", [Studio.tone(330, 6), Studio.noise(6)])
-        let reel = Reel(), rounds = SamePictureTests.more, loud = ProcessInfo.processInfo.environment["RV_LOUD"] != nil, first = ProcessInfo.processInfo.environment["RV_FIRST"].flatMap(Int.init) ?? 0
+        let reel = Reel(), rounds = RandomPictureTests.more, loud = ProcessInfo.processInfo.environment["RV_LOUD"] != nil, first = ProcessInfo.processInfo.environment["RV_FIRST"].flatMap(Int.init) ?? 0
         for seed in first..<max(12, first + rounds * 20) {
-            var d = Dice(seed), whole = SamePictureTests.project(&d, all: rounds > 0), log: [String] = []
+            var d = Dice(seed), whole = RandomPictureTests.project(&d, all: rounds > 0), log: [String] = []
             for i in whole.media.indices where whole.media[i].kind == .video { whole.media[i].path = sound.path; whole.media[i].duration = 6; whole.media[i].hasAudio = true }
             // Settings that are there seldom.
             for c in whole.comps.indices { for i in whole.comps[c].clips.indices {

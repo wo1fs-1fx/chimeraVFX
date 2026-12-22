@@ -104,7 +104,9 @@ extension Desk {
                 return await self.draw(k, without: k.effects.first { $0.type == ChimeraFX.effect }?.id, width: nil)
             }) { [weak self] json in
                 // The person may have gone on working somewhere else in the meantime. (In another project the same id is another clip.)
-                guard let self, self.model.project?.id == project, self.model.project?.comp(comp)?.clip(id) != nil else { return }
+                guard let self, self.model.project?.id == project, self.model.project?.comp(comp)?.clip(id) != nil else {
+                    throw CommandError("“\(title)” isn’t in the open project any more. Save the look to My Looks to keep it.")
+                }
                 self.model.apply(look: Look(id: "clip", name: self.lookName(json) ?? title, category: "", origin: .mine, json: json), to: [id], in: comp)
             }
         }

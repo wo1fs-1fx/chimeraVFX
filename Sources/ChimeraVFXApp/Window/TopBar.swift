@@ -24,7 +24,7 @@ struct TopLeft: View {
     }
 
     private func tip(_ word: String, _ key: String, _ s: AppModel.Step?) -> String {
-        let what = s.map { "\(word) \($0.name)" + ($0.who.map { " by \($0)" } ?? "") + " (\(key))" } ?? "\(word) (\(key))"
+        let what = s.map { "\(word) \($0.name.gist.typeset)" + ($0.who.map { " by \($0)" } ?? "") + " (\(key))" } ?? "\(word) (\(key))"
         return word == "Undo" ? "\(what)\nHold for the history" : what
     }
 }
@@ -100,7 +100,7 @@ struct TopTitle: View {
                 if let why = model.saveProblem {
                     LinkButton("Not saved", symbol: "exclamationmark.triangle.fill", size: 11, warns: true) { model.whenSaved {} }.padding(.trailing, 2).help("\(why.typeset) Click to try again.")
                 } else {
-                    Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "")
+                    Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "").accessibilityElement().accessibilityLabel("Not saved yet").accessibilityHidden(!model.unsaved)
                 }
                 ProjectName(model: model, name: p.name)
                 ForEach(Array(model.trail.enumerated()), id: \.offset) { i, id in
@@ -139,7 +139,7 @@ private struct ProjectName: View {
                 }
                 .buttonStyle(.plain).help(inside ? "Back to the main composition" : "Click to rename")
                 Button { Anchor.open(menu, under: "project") } label: { Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).frame(width: 20, height: 24).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).accessibilityLabel("Project")
+                    .buttonStyle(.plain).accessibilityLabel("Project Menu")
             }
             .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.6) : .clear).ui)).background(Anchor("project"))
             .onHover { over = $0 }
@@ -217,7 +217,7 @@ private struct AgentPill: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain).onHover { over = $0 }.background(Anchor("agents"))
-        .help(a.failure ?? (a.port == nil ? "Agents are switched off" : "What AI agents are doing, and how to connect one"))
+        .help(a.failure ?? (a.port == nil ? "Agents are switched off" : "What AI agents are doing, and how to connect one")).accessibilityValue(a.port == nil ? "Off" : "On")
     }
 }
 
@@ -239,7 +239,7 @@ private struct ExportButton: View {
                     .background(RoundedRectangle(cornerRadius: 7).fill((over ? Theme.hover : Theme.raised).ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.accent.faded(0.45).ui, lineWidth: 1))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).onHover { over = $0 }.help("Exporting “\(j.name)”")
+                .buttonStyle(.plain).onHover { over = $0 }.help("Exporting “\(j.name)”").accessibilityLabel("Exporting “\(j.name)”, \(Int(j.progress * 100)) percent")
             } else {
                 TextButton("Export", symbol: "square.and.arrow.up", style: .accent, height: 24) { model.panels.showExport = true }.disabled(model.comp.clips.isEmpty)
                     .help(model.comp.clips.isEmpty ? "There is nothing on the timeline yet" : "Make a video of it (⌘E)")
@@ -318,6 +318,7 @@ extension AppModel {
     func travel(_ steps: Int) {
         guard steps != 0 else { return }
         for _ in 0..<abs(steps) { if steps > 0 { undo() } else { redo() } }
-        say(done.last.map { "Back to “\($0.name)”" } ?? "Back to how it was opened")
+        // (What agents did is a sentence, often with names in quotes.)
+        say(done.last.map { let n = $0.name.gist.typeset; return n.contains("“") ? "Now at: \(n)" : "Now at “\(n)”" } ?? "Back to how it was opened")
     }
 }

@@ -6,7 +6,7 @@ struct CurveList: View {
     let state: CurveState
     private var model: AppModel { state.model }
 
-    /// Everything a row shows, so rows that stay the same aren't drawn again while something moves.
+    /// Everything a row shows, so rows that stay the same aren't made again while something moves.
     struct Row: Equatable, Identifiable {
         let id: PropRef
         let name: String
@@ -18,40 +18,10 @@ struct CurveList: View {
         var expression = false
         var error: String?
     }
-    private struct Group: Identifiable { let id: String; let title: String?; var rows: [Row] }
-
-    private var groups: [Group] {
-        let c = model.comp, front = state.front, refs = state.shown, several = Set(refs.map { "\($0.clip) \($0.owner)" }).count > 1, errors = model.evaluator
-        var out: [Group] = []
-        for r in refs {
-            guard let k = c.clip(r.clip), let t = state.track(r) else { continue }
-            let v = model.value(r), u = CurveUnits(t.spec, speed: false), path = state.speed && t.path
-            var row = Row(id: r, name: t.spec?.name ?? r.id, colors: path ? [CurveColor.path] : t.strands.map { CurveColor.of(r, dims: t.dims, strand: $0) })
-            func number(_ x: Double) -> String { u.text(x, step: abs(x * u.factor) < 10 ? 0.1 / u.factor : 1 / u.factor) }
-            if t.nature == .numbers, let n = v.components {
-                row.values = (t.strands.count == 1 ? [n[0]] : n).map(number)
-                if t.strands.count > 1 { row.marks = CurveColor.names(t.dims) }
-            } else if t.nature == .switching { row.values = [t.spec?.describe(v) ?? v.text] }
-            row.hidden = Set((0..<t.dims).filter { state.hidden.contains(CurveID(prop: r, dim: $0)) })
-            row.front = r == front
-            row.keyed = t.isAnimated
-            row.locked = model.isLocked(k)
-            row.position = t.spec?.isPosition ?? false
-            row.split = t.prop.split
-            row.expression = t.prop.expression?.isEmpty == false
-            row.error = row.expression ? errors.errors[k.key(r)] : nil
-            let key = "\(r.clip) \(r.owner)"
-            if out.last?.id != key {
-                let clips = Set(refs.map(\.clip)).count > 1, name = [clips ? k.name : nil, k.owner(r)].compactMap { $0 }.joined(separator: " · ")
-                out.append(Group(id: key, title: several ? (name.isEmpty ? k.name : name) : nil, rows: []))
-            }
-            out[out.count - 1].rows.append(row)
-        }
-        return out
-    }
+    struct Group: Equatable, Identifiable { let id: String; let title: String?; var rows: [Row] }
 
     var body: some View {
-        let all = Meter.measure("curves list") { groups }
+        let all = state.rows
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 1) {
                 if !model.timeline.curves.isEmpty { Only(count: model.timeline.curves.count) { model.timeline.curves = [] } }
@@ -129,13 +99,25 @@ struct CurveList: View {
                 if (NSApp.currentEvent?.clickCount ?? 1) == 2 { state.toggle(row.id, dims, only: true) } else { state.pickAll(row.id, adding: f.contains(.shift) || f.contains(.command)) }
             }
             .help(row.locked ? "Locked" : "Click to select its keyframes, double-click to see only this one")
-            .contextMenu { menu }
-            .accessibilityElement(children: .combine)
+            .contextMenu { RowMenu(row: row, state: state) }
+            .accessibilityElement(children: .combine).accessibilityLabel(row.name).accessibilityValue(said).accessibilityAddTraits(row.front ? .isSelected : [])
         }
 
-        @ViewBuilder private var menu: some View {
+        /// What VoiceOver says after the name.
+        private var said: String {
+            let values = row.keyed || row.expression ? (row.marks.isEmpty ? row.values : zip(row.marks, row.values).map { "\($0) \($1)" }) : ["no keyframes yet"]
+            return (values + (off ? ["hidden"] : []) + (row.locked ? ["locked"] : [])).joined(separator: ", ")
+        }
+
+    }
+
+    /// What a right-click on a row offers. A view of its own: it looks at the keyframes, and the row would be made again whenever one moves.
+    private struct RowMenu: View {
+        let row: Row
+        let state: CurveState
+        var body: some View {
             let m = state.model
-            Button("Show Only This") { state.toggle(row.id, dims, only: true) }
+            Button("Show Only This") { state.toggle(row.id, Array(0..<(state.track(row.id)?.dims ?? 1)), only: true) }
             Button("Select Its Keyframes") { state.active = row.id; state.pickAll(row.id) }.disabled(!row.keyed || row.locked)
             Button(m.key(row.id) == nil ? "Add Keyframe at the Playhead" : "Remove Keyframe at the Playhead") { m.toggleKey(row.id) }.disabled(row.locked)
             if row.position { Button(row.split ? "Join X and Y" : "Separate X and Y") { m.separate(row.id, !row.split) }.disabled(row.locked) }
@@ -179,6 +161,39 @@ struct CurveList: View {
             }
             .buttonStyle(.plain).onHover { over = $0 }.help(off ? "Show \(name)" : "\(name): \(value). Click to hide it (Option: only this one)")
         }
+    }
+}
+
+extension CurveState {
+    /// The list, clip by clip and effect by effect.
+    func readRows() -> [CurveList.Group] {
+        let c = model.comp, front = front, refs = shown, several = Set(refs.map { "\($0.clip) \($0.owner)" }).count > 1, errors = model.evaluator
+        var out: [CurveList.Group] = []
+        for r in refs {
+            guard let k = c.clip(r.clip), let t = track(r) else { continue }
+            let v = model.value(r), u = CurveUnits(t.spec, speed: false), path = speed && t.path
+            var row = CurveList.Row(id: r, name: t.spec?.name ?? r.id, colors: path ? [CurveColor.path] : t.strands.map { CurveColor.of(r, dims: t.dims, strand: $0) })
+            func number(_ x: Double) -> String { u.text(x, step: abs(x * u.factor) < 10 ? 0.1 / u.factor : 1 / u.factor) }
+            if t.nature == .numbers, let n = v.components {
+                row.values = (t.strands.count == 1 ? [n[0]] : n).map(number)
+                if t.strands.count > 1 { row.marks = CurveColor.names(t.dims) }
+            } else if t.nature == .switching { row.values = [t.spec?.describe(v) ?? v.text] }
+            row.hidden = Set((0..<t.dims).filter { hidden.contains(CurveID(prop: r, dim: $0)) })
+            row.front = r == front
+            row.keyed = t.isAnimated
+            row.locked = model.isLocked(k)
+            row.position = t.spec?.isPosition ?? false
+            row.split = t.prop.split
+            row.expression = t.prop.expression?.isEmpty == false
+            row.error = row.expression ? errors.errors[k.key(r)] : nil
+            let key = "\(r.clip) \(r.owner)"
+            if out.last?.id != key {
+                let clips = Set(refs.map(\.clip)).count > 1, name = [clips ? k.name : nil, k.owner(r)].compactMap { $0 }.joined(separator: " · ")
+                out.append(CurveList.Group(id: key, title: several ? (name.isEmpty ? k.name : name) : nil, rows: []))
+            }
+            out[out.count - 1].rows.append(row)
+        }
+        return out
     }
 }
 

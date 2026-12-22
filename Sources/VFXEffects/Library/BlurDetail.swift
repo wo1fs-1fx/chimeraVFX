@@ -7,7 +7,7 @@ enum BlurDetail {
     static let smoothSkin = EffectDef(
         "smoothSkin", "Smooth Skin", .blur,
         about: "Evens out skin on faces and in close-ups the way makeup does, and leaves eyes, hair, lips and everything else sharp.",
-        tags: ["beauty", "retouch", "face", "blemish", "makeup", "portrait", "soften skin"],
+        tags: ["beauty", "retouch", "face", "blemish", "makeup", "portrait", "soften skin", "filter", "glow up", "wrinkles", "acne", "pimples", "beautify", "selfie", "soft"],
         params: [
             .percent("amount", "Amount", 65, 0...100, "How much spots and wrinkles are evened out"),
             .px("size", "Size", 16, 2...80, "The size of the spots that disappear; more for close-ups", slider: 4...50),
@@ -23,6 +23,7 @@ enum BlurDetail {
         ],
         passes: [.blur(scale: 0.5) { $0["size"] }, .run("squares", scale: 0.5), .blur(scale: 0.5) { $0["size"] }, .run("fit", scale: 0.5), .blur(scale: 0.5) { $0["size"] },
                  .run("tones", scale: 0.25), .blur(scale: 0.25) { $0["size"] * 8 }, .run("effect")],
+        stage: .face, showcase: ["amount": 100, "size": 24, "even": 85, "texture": 15, "range": 65],
         shader: """
         // How much a color looks like skin: close to the chosen tone in hue and color strength, and not much darker (hair often has the same hue).
         static float skin(P p, float3 v) {
@@ -59,7 +60,7 @@ enum BlurDetail {
     static let reduceNoise = EffectDef(
         "reduceNoise", "Reduce Noise", .blur,
         about: "Cleans grain and colored specks out of dark or high-ISO footage while edges stay crisp.",
-        tags: ["denoise", "grain", "clean", "iso", "low light", "speckles"],
+        tags: ["denoise", "grain", "clean", "iso", "low light", "speckles", "grainy", "noisy", "fix", "remove", "night", "static"],
         params: [
             .percent("amount", "Brightness Noise", 45, 0...100, "Smooths light and dark specks; too much looks like wax"),
             .percent("color", "Color Noise", 60, 0...100, "Smooths red, green and blue specks; can usually be high"),
@@ -72,6 +73,7 @@ enum BlurDetail {
             EffectPreset("Color Only", ["amount": 0, "color": 80]),
         ],
         passes: [.blur { $0["size"] * 1.5 }, .run("tint", scale: 0.5), .run("effect")],
+        stage: .noisy, showcase: ["amount": 75, "color": 90, "size": 3],
         shader: """
         // Neighbors are averaged when they look alike in a slightly blurred copy, where the noise can't fool the comparison.
         static float3 ycc(float3 c) { return float3(dot(c, float3(0.25, 0.5, 0.25)), c.r - c.b, c.g - 0.5 * (c.r + c.b)); }
@@ -104,7 +106,7 @@ enum BlurDetail {
     static let sharpen = EffectDef(
         "sharpen", "Sharpen", .blur,
         about: "Makes edges and fine detail in soft or enlarged footage crisper, without bright outlines and without sharpening noise.",
-        tags: ["crisp", "detail", "unsharp mask", "focus", "clear"],
+        tags: ["crisp", "detail", "unsharp mask", "focus", "clear", "blurry", "fix", "unblur", "deblur", "hd", "soft footage", "quality"],
         params: [
             .percent("amount", "Amount", 100, 0...400, "How much crisper"),
             .px("radius", "Radius", 2.4, 0.5...20, "The width of the edges it works on; more for soft footage", slider: 0.5...8),
@@ -117,7 +119,7 @@ enum BlurDetail {
             EffectPreset("Cheap Camcorder", ["amount": 260, "radius": 3.5, "halo": 100]),
         ],
         passes: [.blur { $0["radius"] }, .run("effect")],
-        showcase: ["amount": 260, "radius": 3.5],
+        stage: .close, showcase: ["amount": 260, "radius": 3.5],
         shader: """
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 v = plain(c); float y = luma(v), d = y - luma(plain(fx.prev()));
@@ -136,7 +138,7 @@ enum BlurDetail {
     static let clarity = EffectDef(
         "clarity", "Clarity", .blur,
         about: "More punch and depth in textures, skies and faces without changing the overall brightness; below zero it gives a soft, creamy look.",
-        tags: ["local contrast", "structure", "punch", "texture", "definition", "dehaze", "hdr"],
+        tags: ["local contrast", "structure", "punch", "texture", "definition", "dehaze", "hdr", "pop", "crisp", "gritty"],
         params: [
             .percent("amount", "Clarity", 60, -100...100, "Contrast in the shapes of the picture; below 0 softens them"),
             .percent("texture", "Texture", 15, -100...100, "The same for fine detail like fabric, leaves and skin"),

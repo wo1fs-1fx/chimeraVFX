@@ -609,7 +609,7 @@ extension SoundTests {
             if !(far < 5e-4) { wrong.withLock { $0.append("\(who) at \(i): \(far)") } }
         }
         func start(_ work: @escaping () -> Void) { DispatchQueue.global().async(group: group, execute: DispatchWorkItem(block: work)) }
-        let player = SoundPlayer(mixer: shared, useDevice: false), tape = Tape(player)
+        let player = SoundPlayer(mixer: shared, device: nil), tape = Tape(player)
         player.play(p, comp: "main", from: 0.2)
         for (k, n) in [4800, 480, 1023].enumerated() {
             start { for i in stride(from: k * 9600, to: 144_000 - n, by: n) { check(shared.mix(p, comp: "main", from: Double(i) / 48_000, count: n), whole, i, "mix \(k)") } }
@@ -962,7 +962,7 @@ private final class Tape: @unchecked Sendable {
 
 extension SoundTests {
     /// A player that nothing is heard of: it runs by the clock instead of a sound device.
-    private func player() -> (SoundPlayer, Tape) { let p = SoundPlayer(mixer: Mixer(store: S.store), useDevice: false); return (p, Tape(p)) }
+    private func player() -> (SoundPlayer, Tape) { let p = SoundPlayer(mixer: Mixer(store: S.store), device: nil); return (p, Tape(p)) }
     /// Waits for something, but not forever.
     private func wait(_ seconds: Double = 10, for what: () -> Bool) async throws {
         for _ in 0..<Int(seconds * 200) { if what() { return }; try await Task.sleep(for: .milliseconds(5)) }
@@ -1014,12 +1014,61 @@ extension SoundTests {
         }
         // Without any sound, without the composition, and with the real device: the time runs all the same.
         for (q, comp, device) in [(try project([]), "main", false), (p, "nothing", false), (p, "main", true)] {
-            let player = SoundPlayer(mixer: Mixer(store: S.store), useDevice: device)
+            let player = SoundPlayer(mixer: Mixer(store: S.store), device: device ? SoundDevice.open : nil)
             player.volume = 0
             player.play(q, comp: comp, from: 1)
             try await wait { (player.time ?? 0) > 1.2 }
             player.stop()
         }
+    }
+
+    /// A device that takes a while to open doesn't hold anything up: the time runs from the start, and the sound goes on from there when it comes.
+    @Test func aSlowDeviceComesInLater() async throws {
+        final class Device: @unchecked Sendable {
+            let lock = NSLock()
+            var isOn = false, stops = 0, heard: [Float] = [], first = 0.0
+            func set(_ f: (Device) -> Void) { lock.lock(); f(self); lock.unlock() }
+            func open(_ play: @escaping SoundDevice.Play) -> SoundDevice {
+                usleep(600_000)
+                set { $0.isOn = true; $0.first = Speaker.now }
+                Thread.detachNewThread { [self] in
+                    let s = Stereo(512)
+                    var at = Speaker.now
+                    while lock.withLock({ isOn }) {
+                        play(512, at + 0.01, s.l, s.r)
+                        set { $0.heard.append(contentsOf: UnsafeBufferPointer(start: s.l, count: 512)) }
+                        at += 512.0 / 48_000
+                        usleep(UInt32(max(0, at - Speaker.now) * 1e6))
+                    }
+                }
+                return SoundDevice(id: SoundDevice.chosen ?? 0, latency: 0.01, isRunning: { true }, stop: { self.set { $0.isOn = false; $0.stops += 1 } })
+            }
+        }
+        let p = try project([clip("a", try S.wav("tone", [S.tone(440, 6)]), 0, 6)]), slow = Device()
+        let player = SoundPlayer(mixer: Mixer(store: S.store), device: { play, _ in slow.open(play) }), start = Speaker.now
+        player.volume = 1
+        player.play(p, comp: "main", from: 1)
+        try await wait { player.time ?? 0 > 1 }
+        #expect(Speaker.now - start < 0.5)
+        var seen: [(host: Double, time: Double)] = []
+        while Speaker.now - start < 1.4 { seen.append((Speaker.now, player.time ?? .nan)); try await Task.sleep(for: .milliseconds(5)) }
+        #expect(zip(seen, seen.dropFirst()).allSatisfy { $1.time >= $0.time && $1.time - $0.time < $1.host - $0.host + 0.06 })
+        // From when it is there the device plays, and nobody else takes samples away from it.
+        let (heard, first) = slow.lock.withLock { (slow.heard, slow.first) }
+        if SoundDevice.chosen != nil {
+            let sound = heard.drop { $0 == 0 }
+            #expect(sound.count > 15_000 && abs(S.frequency(sound.dropFirst(2400).prefix(9600), near: 440) - 440) < 2 && first > start + 0.5)
+            let off = seen.suffix(40).map { $0.time - $0.host }
+            #expect((off.max() ?? 0) - (off.min() ?? 0) < 0.02)
+        }
+        // One that comes when nobody wants it anymore is closed again.
+        let late = Device()
+        var other: SoundPlayer? = SoundPlayer(mixer: Mixer(store: S.store), device: { play, _ in late.open(play) })
+        other?.play(p, comp: "main", from: 1)
+        try await wait { (other?.time ?? 0) > 1 }
+        other?.stop()
+        other = nil
+        try await wait(20) { late.lock.withLock { late.stops == 1 && !late.isOn } }
     }
 
     @Test func thePlayerPlaysTheMix() async throws {

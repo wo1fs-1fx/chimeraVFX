@@ -50,10 +50,16 @@ run() {     # suite, log
 	pid=$!
 	while kill -0 $pid 2>/dev/null; do
 		sleep 0.2
-		if [ $((SECONDS - start)) -gt "$LIMIT" ]; then echo "✘ stopped after $LIMIT seconds" >> "$2"; kill $pid; fi
+		if [ $((SECONDS - start)) -gt "$LIMIT" ]; then
+			# What it was doing: the lines of our own code in every thread.
+			sample $pid 1 -mayDie 2>/dev/null | sed '/^Total number in stack/,$d' | grep -E "Thread_|chimeraVFXPackageTests\)" | sed -E 's/^[ +!:|]*//; s/\(in chimeraVFXPackageTests\) *//' |
+				awk '/Thread_/ { t = $0; next } { if (t != "") { print "  " t; t = "" } print "      " $0 }' | cut -c1-220 > "$2.sample"
+			kill $pid 2>/dev/null; wait $pid 2>/dev/null
+			{ echo "✘ stopped after $LIMIT seconds"; cat "$2.sample"; } >> "$2"
+		fi
 	done
 	wait $pid; local r=$?
-	echo "$r $((SECONDS - start))" > "$2.end"
+	echo "$r $((SECONDS - start))" > "$2.part"; mv "$2.part" "$2.end"
 }
 
 FAILED=0
@@ -62,13 +68,13 @@ report() {  # index
 	read -r r t < "$log.end"
 	if [ "$r" -eq 0 ] && grep -qE "Test run with [1-9]" "$log"; then
 		printf 'ok      %-20s %3s s  %s\n' "$p" "$t" "$(grep "Test run with" "$log" | tail -1 | grep -oE "[0-9]+ tests? passed")"
-	elif [ "$r" -eq 0 ]; then
+	elif grep -q "Test run with 0 tests" "$log" || [ "$r" -eq 69 ]; then
 		FAILED=1; echo "EMPTY   $p: no test has this name"
 	else
 		FAILED=1
 		printf 'FAILED  %-20s %3s s\n' "$p" "$t"
 		grep -E "✘|error:|recorded an issue|^↳" "$log" | grep -v "Testing Library Version" | cut -c1-400 | head -60
-		grep -qE "Test run with" "$log" || tail -15 "$log"      # it crashed or was stopped
+		grep -qE "Test run with" "$log" || tail -60 "$log"      # it crashed or was stopped
 	fi
 	[ $SLOW -eq 1 ] && grep -oE "Test [^ ]+ (passed|failed) after [0-9.]+ seconds" "$log" | awk '$5 > 1 { printf "          %6.1f s  %s\n", $5, $2 }' | sort -rn
 	return 0

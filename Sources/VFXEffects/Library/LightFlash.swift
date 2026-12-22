@@ -5,7 +5,7 @@ enum LightFlash {
     static let flicker = EffectDef(
         "flicker", "Flicker", .light,
         about: "The scene is lit by a light that won't stay steady: a lamp with a loose contact, a candle, a failing tube, a broken neon sign or a television.",
-        tags: ["lamp", "candle", "fluorescent", "neon", "horror", "bulb", "fire", "tv", "blink", "electric", "spooky"],
+        tags: ["lamp", "candle", "fluorescent", "neon", "horror", "bulb", "fire", "tv", "blink", "electric", "spooky", "broken light", "haunted", "power cut", "candlelight", "scary", "flickering"],
         params: [
             .percent("amount", "Amount", 90, 0...100, "How dark it gets when the light fails"),
             .choice("type", "Light", "lamp", [("lamp", "Lamp"), ("candle", "Candle"), ("tube", "Fluorescent Tube"), ("neon", "Broken Neon"), ("tv", "Television")], "What kind of light it is"),
@@ -23,6 +23,7 @@ enum LightFlash {
             EffectPreset("Late Night TV", ["type": "tv", "tint": 80, "falloff": 65, "amount": 80]),
         ],
         animated: true,
+        stage: .moments,
         shader: LightKit.light + """
         static float wave(float x, float s) { return vnoise(float2(x, s)); }
         static float jump(float x, float s) { return hash12(float2(floor(x), s)); }
@@ -62,11 +63,11 @@ enum LightFlash {
 
     static let strobe = EffectDef(
         "strobe", "Strobe", .light,
-        about: "Hard, regular flashes as in a club; fast flashing can harm people with photosensitive epilepsy, so warn your viewers.",
-        tags: ["flash", "club", "party", "blink", "rave", "techno", "stutter", "concert", "blackout"],
+        about: "Hard, regular flashes as in a club, or the red and blue ones of a police car; fast flashing can harm people with photosensitive epilepsy, so warn your viewers.",
+        tags: ["flash", "club", "party", "blink", "rave", "techno", "stutter", "concert", "blackout", "police", "siren", "emergency", "strobe light", "disco", "lights"],
         params: [
             .percent("amount", "Amount", 100, 0...100, "How strong the flashes are"),
-            .choice("mode", "Flash", "dark", [("dark", "Dark in Between"), ("color", "Color"), ("bright", "Overexposed"), ("negative", "Negative")], "What the flashes look like"),
+            .choice("mode", "Flash", "dark", [("dark", "Dark in Between"), ("color", "Color"), ("bright", "Overexposed"), ("negative", "Negative"), ("police", "Police Car")], "What the flashes look like"),
             .number("rate", "Rate", 3, 0.1...30, .none, "Flashes per second. More than 3 can trigger seizures in people with photosensitive epilepsy", slider: 0.5...15),
             .percent("share", "On Time", 40, 1...99, "How much of the time the flash is on"),
             .color("color", "Color", "#FFFFFF", "The color of the flash").when("mode", "dark", "color"),
@@ -79,8 +80,10 @@ enum LightFlash {
             EffectPreset("Slow Pulse", ["rate": 1, "share": 60, "soft": 100, "amount": 80]),
             EffectPreset("Lightning", ["mode": "bright", "rate": 5, "share": 20, "random": 100, "soft": 40]),
             EffectPreset("Negative Hits", ["mode": "negative", "rate": 3, "share": 30, "random": 40]),
+            EffectPreset("Police Lights", ["mode": "police", "rate": 3, "share": 70, "soft": 30, "amount": 90]),
         ],
         animated: true,
+        stage: .moments,
         shader: LightKit.light + """
         float4 effect(FX fx, P p) {
           // A flash lasts at least one frame, or fast ones would fall between two frames.
@@ -94,14 +97,18 @@ enum LightFlash {
           }
           if (p.mode == 1) return premul(mix(g, max(p.color.rgb, 0.0), on * p.amount * p.color.a), c.a);
           if (p.mode == 2) return premul(toGamma(expose(v, 1.0 + 9.0 * on * p.amount) + 0.10 * on * p.amount * (1.0 - v)), c.a);
-          return premul(mix(g, 1.0 - g, on * p.amount), c.a);
+          if (p.mode == 3) return premul(mix(g, 1.0 - g, on * p.amount), c.a);
+          // Red from the left and blue from the right take turns, and each of them blinks twice.
+          float side = fract(i * 0.5) * 2.0, far = side < 0.5 ? fx.uv.x : 1.0 - fx.uv.x; on *= mix(1.0, 0.15, smoothstep(0.16, 0.06, abs(at / share - 0.5)));
+          float3 lamp = side < 0.5 ? float3(1.0, 0.008, 0.02) : float3(0.01, 0.07, 1.0), light = lamp * exp(-1.7 * far) * on * 9.0 * p.amount * (0.6 * luma(v) + 0.4 * v + 0.025);
+          v *= mix(1.0, 0.45, p.amount); return premul(toGamma(v + (1.0 - v) * (1.0 - exp(-light))), c.a);
         }
         """)
 
     static let beatFlash = EffectDef(
         "beatFlash", "Beat Flash", .light,
         about: "The picture lights up on every beat marker of the timeline and fades until the next one; without beat markers nothing happens.",
-        tags: ["music", "rhythm", "pulse", "kick", "bpm", "flash", "zoom", "drop", "edit"],
+        tags: ["music", "rhythm", "pulse", "kick", "bpm", "flash", "zoom", "drop", "edit", "beat sync", "on beat", "flashing", "audio", "sync"],
         params: [
             .percent("amount", "Amount", 100, 0...300, "How strong the flash is"),
             .choice("style", "Style", "bright", [("bright", "Brighter"), ("white", "White"), ("color", "Color"), ("rays", "Zoom Glow")], "What happens on the beat"),
@@ -118,6 +125,8 @@ enum LightFlash {
         ],
         passes: [.run("bright", scale: 0.5), .run("steps", scale: 0.5), .run("fill", scale: 0.5), .blur(scale: 0.25, input: 0) { _ in 130 }, .run("effect")],
         animated: true, margin: { 150 + $0["punch"] * 12 },
+        stage: .moments,
+        follows: { _ in [.beats] },
         shader: LightKit.light + """
         constant int LONG = 40;
         // 1 on the beat, then fading. Without beat markers it stays 0.

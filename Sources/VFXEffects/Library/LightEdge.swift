@@ -5,7 +5,7 @@ enum LightEdge {
     static let lightSweep = EffectDef(
         "lightSweep", "Light Sweep", .light,
         about: "A band of light glides across a title or picture and makes it flash up, like polished metal or glass.",
-        tags: ["shine", "gleam", "gloss", "metal", "logo", "title", "reveal", "shimmer", "glint", "chrome"],
+        tags: ["shine", "gleam", "gloss", "metal", "logo", "title", "reveal", "shimmer", "glint", "chrome", "shiny", "text shine", "gold", "glare"],
         params: [
             .percent("amount", "Amount", 100, 0...300, "How bright the light is"),
             .choice("timing", "Timing", "repeat", [("repeat", "Again and Again"), ("once", "Once at the Start"), ("hand", "By Hand")], "When the light passes; by hand means with keyframes on Progress"),
@@ -65,7 +65,7 @@ enum LightEdge {
     static let rimLight = EffectDef(
         "rimLight", "Rim Light", .light,
         about: "Light from behind draws a bright line along the edge of a person, cutout or title and lifts it off the background.",
-        tags: ["backlight", "edge light", "contour", "halo", "outline", "separation", "hair light", "studio", "portrait"],
+        tags: ["backlight", "edge light", "contour", "halo", "outline", "separation", "hair light", "studio", "portrait", "glow around", "hair", "silhouette", "around", "person"],
         params: [
             .percent("amount", "Amount", 100, 0...400, "How bright the light is"),
             .angle("angle", "Direction", -50, "Where the light stands: 0 right, 90 below, -90 above"),

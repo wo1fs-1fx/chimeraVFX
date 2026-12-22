@@ -47,12 +47,7 @@ struct ClipPainter {
 
     /// `grid` is where the first picture of a filmstrip starts, when that isn't the clip's edge (while it is being trimmed).
     func block(_ b: Block, _ r: CGRect, _ look: Look, grid: CGFloat? = nil) {
-        guard r.width >= 3 else {
-            // Too thin for a shape: a line in its color.
-            c.setFillColor((look.contains(.selected) ? Theme.accentBright : b.tint.edge).cgColor)
-            c.fill(CGRect(x: r.minX, y: r.minY, width: max(1 / Ink.scale, r.width), height: r.height))
-            return
-        }
+        guard r.width >= 3 else { sliver(b, r, look); return }
         let round = min(5, r.width / 2)
         let shape = CGPath(roundedRect: r, cornerWidth: round, cornerHeight: round, transform: nil)
         let inner = ClipPainter.content(r, size)
@@ -71,13 +66,30 @@ struct ClipPainter {
         if look.contains(.off) {
             c.setFillColor(Theme.canvas.withAlphaComponent(0.62).cgColor)
             c.fill(r)
-            Ink.stripes(ClipPainter.shade, step: 7, line: 2, in: r.intersection(dirty), c)
+            Ink.stripes(ClipPainter.shade, step: 7, line: 2, in: r, dirty: dirty, c)
         } else if look.contains(.silent) {
             c.setFillColor(Theme.canvas.withAlphaComponent(0.5).cgColor)
             c.fill(inner)
         }
         c.restoreGState()
         outline(r, round, b.tint, look)
+    }
+
+    /// Too narrow for a shape: the same two tones without one. Hundreds side by side look like one long, calm clip.
+    private func sliver(_ b: Block, _ r: CGRect, _ look: Look) {
+        let r = CGRect(x: r.minX, y: r.minY, width: max(1 / Ink.scale, r.width), height: r.height)
+        guard !look.contains(.selected) else {
+            c.setFillColor(Theme.accentBright.cgColor)
+            c.fill(r)
+            return
+        }
+        let bar = size == .small ? r.height : size.bar, tones = b.narrow
+        if look.contains(.off) { c.setAlpha(0.45) }
+        c.setFillColor(tones.bar)
+        c.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: bar))
+        c.setFillColor(tones.body)
+        c.fill(CGRect(x: r.minX, y: r.minY + bar, width: r.width, height: r.height - bar))
+        if look.contains(.off) { c.setAlpha(1) }
     }
 
     private func outline(_ r: CGRect, _ round: CGFloat, _ tint: Theme.Tint, _ look: Look) {
@@ -106,13 +118,14 @@ struct ClipPainter {
     static func nameLeft(_ r: CGRect, view: CGRect) -> CGFloat { nameStart(r, view) + (r.width > 60 ? 15 : 0) }
 
     struct Sign { let badge: Block.Badge; let x: CGFloat; let width: CGFloat }
-    /// The small signs at the right end of a clip's name, as many as leave the name enough room. `r` is its `bar`.
-    static func badges(_ b: Block, _ r: CGRect, view: CGRect) -> [Sign] {
-        guard !b.badges.isEmpty else { return [] }
+    /// The small signs at the right end of a clip's name, as many as leave the name enough room. `r` is its `bar`; `lane` is what the clip lies on.
+    static func badges(_ b: Block, _ r: CGRect, on lane: Lane, view: CGRect) -> [Sign] {
+        let badges = lane.locked && !b.clip.locked ? [.symbol("lock.fill", "Its lane is locked")] + b.badges : b.badges
+        guard !badges.isEmpty else { return [] }
         let end = min(r.maxX, max(view.maxX, r.minX + 60)) - 6, start = nameStart(r, view) + 15
         let name = Ink.line(b.name, nameFont, b.tint.ink).width
         var x = end, out: [Sign] = []
-        for g in b.badges {
+        for g in badges {
             let w: CGFloat
             switch g {
             case .symbol: w = 11
@@ -134,7 +147,7 @@ struct ClipPainter {
             Ink.draw(Ink.symbol(b.symbol, 8.5, ink.withAlphaComponent(0.75)), around: CGPoint(x: x + 5.5, y: mid), in: c)
             x += 15
         }
-        for g in ClipPainter.badges(b, r, view: view) {
+        for g in ClipPainter.badges(b, r, on: scene.comp.lane(b.clip.lane), view: view) {
             switch g.badge {
             case .symbol(let s, _): Ink.draw(Ink.symbol(s, 8, ink), around: CGPoint(x: g.x + g.width / 2, y: mid), alpha: 0.8, in: c)
             case .text(let s, _):
@@ -157,10 +170,11 @@ struct ClipPainter {
         for t in size == .small ? b.keys : b.plainKeys {
             guard t >= -1e-4, t <= b.clip.duration + 1e-4 else { continue }
             let x = (origin + CGFloat(t * per)).clamped(r.minX + h + 1, r.maxX - h - 1)
-            // Closer than this they would only smear.
-            if x - last < h * 2 + 1 || x < dirty.minX - 4 { continue }
-            if x > dirty.maxX + 4 { break }
+            // Closer than this they would only smear. (Which ones are left out must not depend on the part that is drawn.)
+            if x - last < h * 2 + 1 { continue }
             last = x
+            if x < dirty.minX - 4 { continue }
+            if x > dirty.maxX + 4 { break }
             c.move(to: CGPoint(x: x, y: y - h))
             c.addLine(to: CGPoint(x: x + h, y: y))
             c.addLine(to: CGPoint(x: x, y: y + h))
@@ -208,7 +222,7 @@ struct ClipPainter {
         switch k.kind {
         case .video, .image:
             guard size != .small else { return }
-            film(b, CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height - (sound?.height ?? 0)), grid: grid)
+            footage(b, CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height - (sound?.height ?? 0)), grid: grid)
             if let sound { wave(b, sound); mix(b, sound, look) }
         case .audio:
             wave(b, r)
@@ -216,11 +230,12 @@ struct ClipPainter {
         case .text: if size != .small { words(b, r) }
         case .shape: if size != .small { figure(b, r) }
         case .solid:
+            if b.makes { made(b, r, grid: grid); return }
             let color = k.prop("color").keyed(at: 0, path: false).color
             guard size != .small, color.a > 0.02 else { return }
             c.setFillColor(color.ns.cgColor)
             c.fill(r)
-        case .adjustment: Ink.stripes(b.tint.edge.withAlphaComponent(0.2), step: 8, line: 1.5, in: r.intersection(dirty), c)
+        case .adjustment: Ink.stripes(b.tint.edge.withAlphaComponent(0.2), step: 8, line: 1.5, in: r, dirty: dirty, c)
         case .comp: stack(b, r)
         case .null:
             guard size != .small else { return }
@@ -241,20 +256,30 @@ struct ClipPainter {
         return { e.sourceTime(k, at: $0) }
     }
 
-    private func film(_ b: Block, _ r: CGRect, grid: CGFloat) {
+    private func footage(_ b: Block, _ r: CGRect, grid: CGFloat) {
         guard let m = b.item, let p = scene.project, m.width > 0, m.height > 0, r.height > 8 else { return }
-        let k = b.clip
-        let w = max(12, Ink.snap(r.height * CGFloat((Double(m.width) / Double(m.height)).clamped(0.5, 2.4))))
-        let from = max(r.minX, dirty.minX), to = min(r.maxX, dirty.maxX)
-        guard to > from else { return }
-        let spacing = Double(w) / per * k.speed, still = k.kind == .image, source = source(k)
+        let still = b.clip.kind == .image, source = source(b.clip)
+        film(b, r, grid: grid, wide: Double(m.width) / Double(m.height)) { strips.picture(m, p.id, at: still ? 0 : source($0), spacing: $1 * b.clip.speed, height: r.height) }
+    }
+
+    /// A clip without a file that makes its own pictures.
+    private func made(_ b: Block, _ r: CGRect, grid: CGFloat) {
+        guard size != .small, let p = scene.project, r.height > 8 else { return }
+        film(b, r, grid: grid, wide: Double(scene.comp.width) / Double(max(1, scene.comp.height))) { strips.made.picture(b, p, scene.comp, at: $0, spacing: $1, height: r.height) }
+    }
+
+    /// Pictures side by side. `picture` gets a moment of the clip, and how many seconds lie between two of them.
+    private func film(_ b: Block, _ r: CGRect, grid: CGFloat, wide: Double, _ picture: (Double, Double) -> CGImage?) {
+        let w = max(12, Ink.snap(r.height * CGFloat(wide.clamped(0.5, 2.4)))), from = max(r.minX, dirty.minX), to = min(r.maxX, dirty.maxX)
+        // In a slit nobody can tell what a picture shows.
+        guard to > from, r.width >= 12 else { return }
         // Seconds of the clip at the grid's start: not 0 while its start is being trimmed.
         let zero = Double(grid - r.minX) / per
         var n = ((from - grid) / w).rounded(.down)
         while grid + n * w < to {
             let x = grid + n * w
-            let t = (zero + (Double(n) + 0.5) * Double(w) / per).clamped(0, k.duration)
-            if let i = strips.picture(m, p.id, at: still ? 0 : source(t), spacing: spacing, height: r.height) {
+            let t = (zero + (Double(n) + 0.5) * Double(w) / per).clamped(0, b.clip.duration)
+            if let i = picture(t, Double(w) / per) {
                 c.draw(i, in: CGRect(x: Ink.snap(x), y: r.minY, width: w, height: r.height))
                 c.setFillColor(ClipPainter.shade.cgColor)
                 c.fill(CGRect(x: Ink.snap(x), y: r.minY, width: 1 / Ink.scale, height: r.height))

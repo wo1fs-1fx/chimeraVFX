@@ -7,6 +7,7 @@ final class RulerView: NSView {
     static let height: CGFloat = 28
     let model: AppModel
     unowned let pane: TimelinePane
+    let spoken = HeardParts()
     /// What the pointer is over.
     var hover: Spot?
 
@@ -17,6 +18,9 @@ final class RulerView: NSView {
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.ruler)
+        setAccessibilityLabel("Time")
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override var isFlipped: Bool { true }
@@ -75,7 +79,7 @@ final class RulerView: NSView {
     private func drawMarkers(_ c: CGContext, _ comp: Comp) {
         let t = pane.sight, h = bounds.height
         c.setFillColor(Theme.accent.withAlphaComponent(0.75).cgColor)
-        for b in pane.scene.beats {
+        for b in pane.scene.beats(per: t.perSecond) {
             let x = Ink.snap(t.x(b))
             if x > -2, x < bounds.width + 2 { c.fill(CGRect(x: x - 0.5, y: h - 9, width: 1, height: 9)) }
         }
@@ -103,8 +107,9 @@ final class RulerView: NSView {
         }
     }
 
+    /// With its name, or as much of that as there is room for. When that would hardly be more than a letter or two it goes without.
     func flag(_ m: Marker, _ x: CGFloat, _ room: CGFloat = .infinity) -> CGRect {
-        let w = m.name.isEmpty ? 7 : Ink.line(m.name, RulerView.flagFont, Theme.accentInk).width + 8
+        let whole = m.name.isEmpty ? 7 : Ink.line(m.name, RulerView.flagFont, Theme.accentInk).width + 8, w = whole <= room || room >= 40 ? whole : 7
         return CGRect(x: x - 0.5, y: 14, width: max(5, min(w, room)), height: 12)
     }
 }

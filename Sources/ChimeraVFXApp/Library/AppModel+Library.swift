@@ -18,7 +18,14 @@ extension AppModel {
             return
         }
         // Sound goes to the first lane below that is open.
-        let below = (1...).lazy.map { -$0 }.first { !self.comp.lane($0).locked } ?? -1
+        let below = (1...).lazy.map { -$0 }.first { !self.comp.lane($0).locked } ?? -1, e = comp.frame / 2
+        // What is locked isn't cut, and nothing is put over it.
+        let hit = how == .append ? [] : comp.clips.filter { k in
+            guard k.locked, k.lane == 0 || k.lane == below, k.end > now + e else { return false }
+            let long = list.reduce(0) { $0 + (($1.kind == .audio) == (k.lane == below) ? $1.duration : 0) }
+            return long > 0 && k.start < (how == .overwrite ? now + long : now) - e
+        }
+        if !hit.isEmpty { _ = unlocked(hit); return }
         var made: Set<ID> = []
         edit(name) { p in
             // Where the next one goes, on each of the two lanes.
@@ -28,8 +35,13 @@ extension AppModel {
                 n.id = p.newID("c")
                 n.lane = k.kind == .audio ? below : 0
                 n.start = next[n.lane] ?? now
-                // Right at the playhead, also in the middle of a clip: that one is cut in two.
-                if how == .insert, let c = p.comp(compID), let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start && $0.end > n.start }) { Timeline.blade(Timeline.linked([under.id], in: c), at: n.start, comp: compID, in: &p) }
+                // Right at the playhead, also in the middle of a clip: that one is cut in two, with what is linked to it and not locked.
+                if how == .insert, let c = p.comp(compID), let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start && $0.end > n.start }) {
+                    Timeline.blade(Timeline.linked([under.id], in: c).filter { i in c.clip(i).map { !isLocked($0) } ?? false }, at: n.start, comp: compID, in: &p)
+                }
+                // One that goes on after what is written over it is cut there first: then its other half has all it needs.
+                if how == .overwrite, let c = p.comp(compID), case let t = n.start + max(c.frame, c.snapToFrame(n.duration)),
+                   let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start - e && $0.end > t + e }) { Timeline.blade(under.id, at: t, comp: compID, in: &p) }
                 let put = p.edit(compID) { Timeline.place(n, how, in: &$0) } ?? n
                 next[n.lane] = put.end
                 made.insert(put.id)
@@ -47,20 +59,13 @@ extension AppModel {
         guard !rest.isEmpty else { return }
         // The new files will be selected, and E or Q puts them on the timeline.
         s.takeKeys()
-        DispatchQueue.global(qos: .userInitiated).async {
-            let list = MediaProbe.expand(rest)
-            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                guard let self else { return }
-                guard !list.isEmpty else { self.say("There are no videos, pictures or sounds in there."); return }
-                self.panels.library = .media
-                s.query = ""
-                self.importFiles(list) { ids in s.show(files: ids) }
-            } }
-        }
+        panels.library = .media
+        s.query = ""
+        importFiles(rest) { ids in s.show(files: ids) }
     }
 
     func chooseMedia(_ s: LibraryState) {
-        let list = choose("Choose videos, pictures, sound, or whole folders", "Import", [.movie, .image, .audio, .folder], several: true)
+        let list = choose("Choose videos, pictures, sound, or whole folders", "Import", AppModel.importable + [.folder], several: true)
         if !list.isEmpty { bring(list, s) }
     }
 
@@ -97,7 +102,7 @@ extension AppModel {
 
     /// Another file in place of this one: clips that use it show the new one.
     func replace(_ id: ID, _ s: LibraryState) {
-        guard let u = choose("Clips that use the old file will show the new one.", "Replace", [.movie, .image, .audio]).first else { return }
+        guard let u = choose("Clips that use the old file will show the new one.", "Replace", AppModel.importable).first else { return }
         swap([id: u], "Replace File", s) { _ in "Replaced" }
     }
 
@@ -105,7 +110,7 @@ extension AppModel {
         guard let project = project?.id else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             var found: [ID: MediaItem] = [:], problem: String?
-            for (id, u) in moves { do { found[id] = try MediaProbe.inspect(u) } catch { problem = "\(u.lastPathComponent): \(error.localizedDescription)" } }
+            for (id, u) in moves { do { found[id] = try AppModel.item(from: u, for: project) } catch { problem = MediaWords.why(error, u) } }
             let items = found, failed = problem
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 // (The same ids are other files in another project.)

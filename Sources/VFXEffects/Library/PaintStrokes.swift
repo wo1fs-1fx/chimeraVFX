@@ -4,7 +4,7 @@ extension PaintEffects {
     static let brushStrokes = EffectDef(
         "brushStrokes", "Brush Strokes", .paint,
         about: "Rebuilds the picture from separate brush strokes on canvas, big ones first, small ones on the details. Keyframe Painted to paint it in.",
-        tags: ["painting", "paint on", "reveal", "acrylic", "dabs", "artistic"],
+        tags: ["painting", "paint on", "reveal", "acrylic", "dabs", "artistic", "painted", "impressionist", "art", "hand painted"],
         params: [
             .percent("painted", "Painted", 100, 0...100, "How much is painted so far; keyframe it from 0 to 100"),
             .px("size", "Stroke Size", 64, 10...300, "How wide the first, big strokes are", slider: 16...160),
@@ -215,7 +215,7 @@ extension PaintEffects {
     static let pointillism = EffectDef(
         "pointillism", "Dots of Paint", .paint,
         about: "Paints the picture with dots of pure color that the eye mixes from a distance: warm next to cool, a color next to its opposite.",
-        tags: ["pointillism", "dots", "dabs", "neo impressionist", "painting", "stipple"],
+        tags: ["pointillism", "dots", "dabs", "neo impressionist", "painting", "stipple", "impressionist"],
         params: [
             .px("size", "Dot Size", 17, 4...120, "How big the dots are", slider: 5...50),
             .percent("split", "Color Split", 55, 0...100, "How far the dots move away from the picture's color, to purer and opposite ones"),

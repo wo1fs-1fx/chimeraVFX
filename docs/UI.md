@@ -16,16 +16,27 @@ Sources/ChimeraVFXApp/
 ```
 
 - `AppModel` is the only place where the project changes. It is `@MainActor @Observable`: SwiftUI views just read it; AppKit views
-  use `Watcher { … }`, which runs its closure again after anything it read has changed.
+  use `Watcher { … }`, which runs its closure again after anything it read has changed. **From macOS 26 on AppKit does the same by itself
+  for whatever a view reads in `draw(_:)` and `layout()`**, on 14 and 15 it doesn't. So a view that reads the model there is drawn twice for
+  every change on new systems, and one without a `Watcher` works on those only. Give each a `Watcher` that copies what it needs, and
+  let `draw` read the copies (`Sight` in the timeline).
 - Every change is an undo step: `edit`, `editComp`, `editClip`. **A drag, a slider, a scrub is one step**: use the same `gesture`
   name for all its changes and call `endGesture()` at mouse-up. `drag(name, gesture)` always starts from the project as it was when
   the gesture began: work out the result from there, never from the last mouse move. Escape during a drag calls `cancelGesture()`.
+- What nobody's hand did (a file is ready, an agent is at work) goes through `meanwhile`: during a drag it slips in before it, as a step of
+  its own, and the drag goes on. Its closure runs twice then. Where that can't be, the drag is over and `drag` returns nil until the mouse is up.
+- What comes back later from another thread first checks that the same project is still open (`project?.id`): ids count from 1 in each,
+  so in the next one they are other things. What takes the open project away runs in `whenSaved { … }`: it asks when something can't be saved.
+- Locked clips are looked at, not changed: `unlocked(clips)` gives those that can be, and says why when there are none.
 - `Editing.swift` and `Adding.swift` hold what menus, shortcuts and panels share: `set(ref, value)`, `toggleKey`, `easyEase`, `setCurve`,
   `split`, `trimToPlayhead`, `use(item, at: place)`, `addEffect`, `importFiles`… Look there before writing a change yourself; put new ones
   that only your panel needs in an `AppModel+Something.swift` in your own folder.
 - A setting is named by a `PropRef(clip, id, owner)`; its `ParamSpec` (name, kind, range, slider range, unit, help, options, group,
   `when`) says how to show it. `model.value(ref)` is its value at the playhead, with keyframes and expressions worked out. Keyframes
   are `KeyRef(prop, t)`, `t` in seconds of the clip.
+- Keyframes that are added, moved, copied or separated keep the movement around them: `VFXCore/KeyframeShapes.swift` does that (`insertKey`, `moving`,
+  `setHandle`, `setCurve` for single dimensions, `setSplit` for a position's x and y). `timeline.curves` holds the properties the curve editor
+  shows; empty, it shows what moves in the clip that is worked on. `HeardPart` tells VoiceOver about things that are only drawn.
 - Times are seconds (Double). Snap to frames with `comp.snapToFrame`. The playhead is `player.time`; while playing it changes with every
   refresh of the display, so read it only where it is drawn. `player.calm` moves ten times a second: use that for values in panels.
 - `player.peek(t)` shows another frame without moving the playhead (skimming, the edge being trimmed); `player.tryOut { comp in … }` shows a
@@ -33,8 +44,22 @@ Sources/ChimeraVFXApp/
 - What other panels can ask of the picture: `viewer.typing = clip` writes in a text, `viewer.shaping = clip` opens the points of a drawn shape,
   `viewer.tool` puts a tool in the hand, `viewer.pick { color in … }` lets the person click a color, `model.takePicture { image in … }` gives
   the frame that shows, at its full size.
+- What other panels can ask of the timeline: `timeline.reveal(t)` and `timeline.fit(a, b)` bring a time or a stretch into view, `timeline.opened`
+  are the clips whose keyframe rows are open (`shown` limits them to some properties), `timeline.renaming = clip` starts typing a name there, and
+  `timeline.guide` draws a labelled line over all lanes. Clips that are new and selected come into view by themselves.
+- `model.giveUp` is what Escape does before anything else. A view sets it while something is held in the hand, and clears it at mouse-up.
 - `Stage` (VFXRender) knows where clips lie in the picture: size, placement, crop, what is under a point.
 - Dragging from the library: `Dragged.start([item])` / `Dragged.writer`, and `Dragged.load(info)` where it lands.
+- Effects and looks can be new at any time, because agents write them and people save them: lists made from `EffectRegistry` and `LookStore`
+  listen to their `changed` notifications. `CustomEffects.isMine` tells one's own effects from the built-in ones.
+
+### The timeline
+
+`TimelinePane` holds the strips and brings them up to date in `sync()`: `Sight` is what of the state they show, `LaneScene` the clips as blocks with
+everything worked out once, `LaneLayout` where lanes and keyframe rows lie. `ClipPainter` and `RowPainter` only draw. Whatever moves without the
+clips (playhead, skimmer, guide, tags, glows) is a layer in `TimelineOverlay` or `GlowLayers`, so playing and skimming draw nothing.
+A drag is a `Hold`: `begin`, `move` for every step, `end` or `cancel`; which one a click starts is decided in `LanesMouse`. `Spoken.swift` tells
+VoiceOver what is drawn: whoever adds something to see there adds it there too.
 
 ## The look
 
@@ -81,7 +106,8 @@ own; one without that flag refuses `--drive`, because it would open a window in 
 Pictures are twice as large as points (a 1512-point window is 3024 pixels wide). **Look at them**, at full size where details matter, the way
 a demanding designer would: alignment, spacing, clipped text, contrast, hover and pressed states, long names, narrow panels (inspector 270,
 library 250), an empty project, a vertical one, 300 clips. `state` writes the project, selection, undo steps, how playback went and
-`stallMs`, the longest the main thread was stuck since the last `state`. Drawing cost can be printed with `CACurrentMediaTime()` around it.
+`stallMs`, the longest the main thread was stuck since the last `state`. `Meter.measure("name") { … }` around drawing code puts how often it
+ran and how long it took under `draws`. `{"spoken": "/…/heard.txt", "press": "Ferry"}` writes what VoiceOver finds, and presses something there.
 
 Never start the app without `--drive`, never open windows on the display, never write to `~/Library/Application Support/chimeraVFX` (the
 script sets `CHIMERAVFX_HOME`). For copying use `AppModel.clipboard`: in tests it isn't the person's.

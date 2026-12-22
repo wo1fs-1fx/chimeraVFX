@@ -14,7 +14,9 @@ enum PaintKit {
       float4 x = (c + 2.0 * f + i - a - 2.0 * d - g) * 0.25, y = (g + 2.0 * h + i - a - 2.0 * b - c) * 0.25;
       float3 t = float3(dot(x, x), dot(y, y), dot(x, y));
       float4 all = (a + b + c + d + f + g + h + i) * 0.125;
-      return float4(t / sqrt(t.x + t.y + 0.0016), 1.0 - toneOf(all));
+      // A small picture has to look further, and where colors change slowly they do so more over a longer way. That mustn't count for more there than in a large one.
+      float near = min(1.0, reach * fx.unit().x / e.x), calm = 0.04 / (near * near);
+      return float4(t / sqrt(t.x + t.y + calm * calm), 1.0 - toneOf(all));
     }
     // A direction (cos, sin) from its doubled angle, which can be blended and filtered without caring about signs.
     static float2 halfAngle(float2 v) {
@@ -260,25 +262,32 @@ enum PaintKit {
     }
     // The way the shapes run, whatever the strokes do; a steady slant where there are none.
     static float2 shapeAt(FX fx, float2 pos) { float4 t = fx.pass(1, pos / fx.size); return halfAngle(float2(t.y - t.x + 0.0035, -2.0 * t.z - 0.005)); }
+    // How far apart `trace` looks along the shapes, in pixels.
+    static float traced(FX fx) { return max(1.0, 3.0 * fx.px); }
+    // Streaks come in two widths, and a small preview can't show the fine ones: how much of them there is.
+    static float fineStreaks(FX fx) { return smoothstep(0.7, 1.7, 2.4 * fx.px); }
     // Blurs from across the shapes, a little and a little more: outlines run where they differ. width is the line's, in pixels.
     // x: how dark to draw, sharper than in the field, y: how much darker it is than what is around, z: how much lighter (in brightness or in one of the
     // colors), w: noise for streaks.
     static float4 across(FX fx, texture2d<float> from, float width, bool negative) {
       float s = max(width * 0.5, 0.6), gap = max(1.0, s * 0.5), na = 0.0, nb = 0.0; float2 d = shapeAt(fx, fx.pos), n = float2(-d.y, d.x) / fx.size; float4 a = 0.0, b = 0.0;
+      // Every third look is a bit further along the shapes, every third a bit less far: `trace` goes there in steps, and what is finer than a step would show
+      // as the teeth of a comb.
+      d *= traced(fx) / 3.0 / fx.size;
       for (int i = -8; i <= 8; i++) {
         float x = float(i) * gap, wa = exp(-0.5 * x * x / (s * s)), wb = exp(-0.5 * x * x / (s * s * 4.5));
-        float4 c = fx.tap(from, fx.uv + n * x), v = negative ? float4(c.rgb, luma(c.rgb)) : float4(c.rgb + 1.0 - c.a, toneOf(c));
+        float4 c = fx.tap(from, fx.uv + n * x + d * float((abs(i) + 1) % 3 - 1)), v = negative ? float4(c.rgb, luma(c.rgb)) : float4(c.rgb + 1.0 - c.a, toneOf(c));
         a += v * wa; b += v * wb; na += wa; nb += wb;
       }
       // What is drawn lighter also shows more of its edges.
       float k = exposure(fx), lit = max(a.w / na, 0.03); float4 e = (b / nb - a / na) * min(2.4, k * pow(lit, k - 1.0));
       float dark = toDraw(exposed(1.0 - lit, k), exposed(around(fx), k)), y = max(e.w, 0.7 * max3(e.x, e.y, e.z)), z = max(-e.w, -0.7 * min3(e.x, e.y, e.z));
-      float4 out = float4(dark, y, z, vnoise(fx.pos / max(2.4 * fx.px, 1.5)));
+      float2 q = fx.pos / fx.px; float4 out = float4(dark, y, z, 0.5 + 0.7 * (vnoise(q / 5.2 + 31.7) - 0.5) + 0.8 * fineStreaks(fx) * (vnoise(q / 2.4) - 0.5));
       return negative ? float4(1.0 - dark, z, y, out.w) : out;
     }
     // Follows the shapes both ways and averages the outlines there: they get smooth and long.
     float4 trace(FX fx, P p) {
-      float h = max(1.0, 3.0 * fx.px); float2 n = 1.0; float4 sum = fx.prev();
+      float h = traced(fx); float2 n = 1.0; float4 sum = fx.prev();
       for (int side = 0; side < 2; side++) {
         float2 x = fx.pos, d = shapeAt(fx, x) * (side == 0 ? 1.0 : -1.0);
         for (int k = 1; k <= 8; k++) {
@@ -286,7 +295,15 @@ enum PaintKit {
           float2 w = float2(exp(-float(k * k) / 14.0), 1.0); sum += fx.prev(x / fx.size) * w.xxxy; n += w;
         }
       }
-      return sum / n.xxxy;
+      sum /= n.xxxy;
+      // Where shapes meet in a point there is no one way to go, and every pixel would come back with something else: there, what is around counts evenly.
+      float3 t = fx.pass(1, fx.uv).xyz; float sure = smoothstep(0.12, 0.4, length(float2(t.y - t.x + 0.0035, -2.0 * t.z - 0.005)) / (t.x + t.y + 0.006));
+      if (sure < 1.0) {
+        float4 even = fx.prev();
+        for (int k = 0; k < 14; k++) even += fx.prev((fx.pos + turn(float2(k < 5 ? 0.6 : 1.3, 0.0), float(k) * (k < 5 ? 1.2566 : 0.6981)) * h) / fx.size);
+        sum.xyz = mix(even.xyz / 15.0, sum.xyz, sure);
+      }
+      return sum;
     }
     // How much pigment a shadow takes. Light tones are left to the paper.
     static float shadow(float dark) { return -log(1.0 - 0.95 * pow(max(0.0, dark - 0.1) / 0.9, 1.35)); }

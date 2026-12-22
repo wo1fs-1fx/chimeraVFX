@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 import UniformTypeIdentifiers
 import VFXCore
 import VFXRender
@@ -30,17 +31,16 @@ extension AppModel {
             guard let list = clips(for: item), let k = list.first else { return }
             insert(placed(list, place), at: place, name: "Add \(k.name)")
         case .effect(let type, let preset):
-            if case .clip(let id) = place { addEffect(type, preset: preset, to: selection.contains(id) ? nil : [id]); if !selection.contains(id) { let e = effect; select(id); effect = e } } else { addEffect(type, preset: preset) }
+            aim(at: place)
+            addEffect(type, preset: preset)
         case .stack(let id):
             guard let s = PresetRegistry.shared.stack(id) else { return }
-            var to: [ID]?
-            if case .clip(let c) = place, !selection.contains(c) { to = [c] }
-            add(stack: s, to: to)
+            aim(at: place)
+            add(stack: s)
         case .look(let id):
             guard let look = LookStore.shared.find(id) else { return }
-            var to: [ID]?
-            if case .clip(let c) = place, !selection.contains(c) { to = [c] }
-            apply(look: look, to: to)
+            aim(at: place)
+            apply(look: look)
         case .transition(let type, let preset):
             let at: [TransitionRef]
             switch place {
@@ -54,7 +54,7 @@ extension AppModel {
             addTitle(t, at: place)
         case .motion(let id):
             guard let m = PresetRegistry.shared.motion(id) else { return }
-            if case .clip(let c) = place, !selection.contains(c) { select(c) }
+            aim(at: place)
             apply(motion: m)
         case .element(let kind):
             var k = element(kind)
@@ -62,6 +62,9 @@ extension AppModel {
             insert([k], at: place, name: "Add \(k.name)")
         }
     }
+
+    /// What is dropped on a clip is for that one, and the inspector shows it. On one of the selected clips it is for all of them.
+    private func aim(at place: Place) { if case .clip(let c) = place, !selection.contains(c) { select(c) } }
 
     /// The clips a library item becomes, for showing where they will land while it is dragged. nil for things that go on clips.
     func clips(for item: LibraryItem) -> [Clip]? {
@@ -87,8 +90,8 @@ extension AppModel {
     }
 
     /// Puts all the effects of a stack on clips, in one step.
-    private func add(stack s: EffectStack, to ids: [ID]?) {
-        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { $0.kind.isVisual }, hint: "Select a clip first.")
+    private func add(stack s: EffectStack) {
+        let list = changeable(aimed.filter { $0.kind.isVisual }, hint: "Select a clip first.")
         guard !list.isEmpty else { return }
         edit("Add \(s.name)") { p in
             for k in list {
@@ -163,9 +166,7 @@ extension AppModel {
         default:
             let o = ClipProps.shapes.first { $0.id == kind } ?? ClipProps.shapes[0]
             var k = Clip(id: "1", kind: .shape, name: o.name, lane: 1, duration: length)
-            let flat = o.id == "line" || o.id == "arrow"
-            k.props = ["shape": Prop(.text(o.id)), "shapeSize": Prop(.point(flat ? Vec2(600 * u, 120 * u) : Vec2(400 * u, 400 * u)))]
-            if flat { k.props["strokeWidth"] = Prop(.number(16 * u)); k.props["stroke"] = Prop(.color(RGBA(hex: 0xB48EF7))) }
+            k.props = ClipProps.newShape(o.id, unit: u)
             return k
         }
     }
@@ -214,9 +215,11 @@ extension AppModel {
     }
 
     /// Adds clips as they are, with new ids; links between them (parents, mattes) are kept. `from` is the project they were copied in.
-    /// With a `gesture`, what follows (moving the copies) is part of the same undo step.
-    func insertCopies(_ list: [Clip], comps: [Comp] = [], media: [MediaItem] = [], from: ID? = nil, name: String, linked: Bool = false, gesture: String? = nil) {
+    /// With a `gesture`, what follows (moving the copies) is part of the same undo step. `above`: over the originals, which stay where they
+    /// are. (The magnetic main lane would make room for a copy.)
+    func insertCopies(_ list: [Clip], comps: [Comp] = [], media: [MediaItem] = [], from: ID? = nil, name: String, linked: Bool = false, gesture: String? = nil, above: Bool = false) {
         guard let here = project?.id else { return }
+        let list = above && list.contains { $0.lane == 0 } ? list.map { var k = $0; if k.lane >= 0 { k.lane += 1 }; return k } : list
         // The ids of another project mean other things here.
         let other = from == here ? nil : from
         let media = other.map { o in media.map { adopted($0, from: o) } } ?? media
@@ -277,27 +280,44 @@ extension AppModel {
         return path.contains("/var/folders/") && Places.path(u, project: project) == path ? try copied(u, to: project) : u
     }
 
+    /// Looks at a file for a project. A copy that stays is only made of what can be used, and is then what the project knows.
+    nonisolated static func item(from u: URL, for project: ID) throws -> MediaItem {
+        var m = try MediaProbe.inspect(u)
+        let own = try copying.sync { try kept(u, in: project) }
+        if own != u { m = try MediaProbe.inspect(own) }
+        m.path = Places.path(own, project: project)
+        return m
+    }
+    /// One copy after another: each looks for a name that is free.
+    private nonisolated static let copying = DispatchQueue(label: "vfx.copying", qos: .userInitiated)
+
     // MARK: Files
 
-    /// Adds files to the project in the background, then hands over their ids. Files that are already in it aren't added twice.
+    /// Adds files, and those in folders, to the project in the background, then hands over their ids. What is already in it isn't added twice.
     /// What `also` does with them belongs to the same undo step, which can have a name of its own.
     func importFiles(_ urls: [URL], step: String? = nil, then done: (([ID]) -> Void)? = nil, also: ((inout Project, [ID]) -> Void)? = nil) {
         guard let home = project, !urls.isEmpty else { return }
         importing += urls.count
-        let list = urls
         DispatchQueue.global(qos: .userInitiated).async {
-            var found: [MediaItem] = [], failed: [String] = []
-            for u in list { do { found.append(try MediaProbe.inspect(try AppModel.kept(u, in: home.id))) } catch { failed.append("\(u.lastPathComponent): \(error.localizedDescription)") } }
-            let items = found, problems = failed
+            let files = MediaProbe.expand(urls), less = { (n: Int) in DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.importing -= n } } }
+            less(urls.count - files.count)
+            // The count goes down with every file. The last one goes when they are all in the project.
+            let looks = AppModel.look(at: files, for: home.id) { less(1) }
+            var found: [MediaItem] = [], failed: [String] = files.isEmpty ? ["There are no videos, pictures or sounds in there."] : [], others: [URL] = []
+            for (u, r) in zip(files, looks) {
+                do { found.append(try r.get()) } catch {
+                    if MediaProbe.converter != nil, MediaProbe.needsConversion(u) { others.append(u) } else { failed.append(MediaWords.why(error, u)) }
+                }
+            }
+            let items = found, problems = failed, foreign = others
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
-                self.importing = max(0, self.importing - list.count)
+                self.importing -= min(1, files.count)
                 guard self.project?.id == home.id else { return self.say("“\(home.name)” was closed before its files were ready.", bad: true) }
                 let ids: [ID] = items.isEmpty ? [] : self.meanwhile { p in
                     let ids = items.map { m -> ID in
+                        if let old = p.media.first(where: { $0.path == m.path }) { return old.id }
                         var n = m
-                        n.path = Places.path(URL(fileURLWithPath: m.path), project: p.id)
-                        if let old = p.media.first(where: { $0.path == n.path }) { return old.id }
                         n.id = p.newID("m")
                         p.media.append(n)
                         return n.id
@@ -307,15 +327,34 @@ extension AppModel {
                 } ?? []
                 if let f = problems.first { self.say(problems.count == 1 ? f : "\(f) (and \(problems.count - 1) more)", bad: true) }
                 if !ids.isEmpty { done?(ids) }
+                if !foreign.isEmpty { self.offerToConvert(foreign) { [weak self] in self?.importFiles($0, step: also == nil ? nil : AppModel.adding($0), then: done, also: also) } }
             } }
         }
     }
 
+    /// Looks at files, four at a time: opening a video takes a moment. `one` is called after each of them, except for the last.
+    private nonisolated static func look(at urls: [URL], for project: ID, _ one: @escaping @Sendable () -> Void) -> [Result<MediaItem, Error>] {
+        let found = OSAllocatedUnfairLock(initialState: [Int: Result<MediaItem, Error>]()), q = OperationQueue()
+        q.maxConcurrentOperationCount = 4
+        q.qualityOfService = .userInitiated
+        for (i, u) in urls.enumerated() {
+            q.addOperation {
+                let r = Result { try item(from: u, for: project) }
+                if found.withLock({ $0[i] = r; return $0.count }) < urls.count { one() }
+            }
+        }
+        q.waitUntilAllOperationsAreFinished()
+        return found.withLock { f in urls.indices.compactMap { f[$0] } }
+    }
+
+    /// What the step is called that puts files on the timeline.
+    private static func adding(_ files: [URL]) -> String { files.count == 1 ? "Add \(files[0].deletingPathExtension().lastPathComponent)" : "Add \(files.count) Clips" }
+
     /// Files dropped on the timeline or the picture: imported and placed, as one step.
     func place(files: [URL], at place: Place) {
-        let there = compID, step = files.count == 1 ? "Add \(files[0].deletingPathExtension().lastPathComponent)" : "Add \(files.count) Clips"
+        let there = compID
         var made: [ID] = []
-        importFiles(files, step: step) { [weak self] _ in
+        importFiles(files, step: AppModel.adding(files)) { [weak self] _ in
             guard let self else { return }
             if made.isEmpty { self.say("The files are in the library now, but not on the timeline: it shows another composition.") }
             // (Someone who is dragging or typing goes on with that.)
@@ -326,13 +365,16 @@ extension AppModel {
         }
     }
 
+    /// What can be chosen for import: what macOS knows, and what can be converted. (It has no name of its own for some of those, like MKV.)
+    static let importable: [UTType] = [.movie, .image, .audio] + MediaProbe.convertible.sorted().compactMap { UTType(filenameExtension: $0) }
+
     func chooseFiles() {
         let p = NSOpenPanel()
         p.allowsMultipleSelection = true
-        p.canChooseDirectories = false
-        p.message = "Choose videos, pictures or sound"
+        p.canChooseDirectories = true
+        p.message = "Choose videos, pictures, sound, or whole folders"
         p.prompt = "Import"
-        p.allowedContentTypes = [.movie, .image, .audio]
+        p.allowedContentTypes = AppModel.importable
         if p.runModal() == .OK { importFiles(p.urls); panels.library = .media }
     }
 
@@ -446,7 +488,7 @@ extension AppModel {
         let ids = Set(unlocked(clips).map(\.id))
         edit(motion ? "Paste Attributes" : "Paste Effects") { p in
             for id in ids {
-                let fresh = from.effects.map { var e = $0; e.id = p.newID("e"); e.mask = nil; return e }
+                let fresh = from.effects.map { $0.copy(p.newID("e")) }
                 _ = p.edit(compID) { c in
                     guard let i = c.index(id) else { return }
                     if effects { c.clips[i].effects += fresh.filter { e in EffectRegistry.shared[e.type].map { $0.kind == .audio ? c.clips[i].kind.hasAudio : c.clips[i].kind.isVisual } ?? false } }

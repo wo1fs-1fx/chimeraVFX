@@ -5,7 +5,7 @@ extension StylizeEffects {
     static let tileMosaic = EffectDef(
         "tileMosaic", "Tile Mosaic", .stylize,
         about: "Lays the picture in small ceramic tiles with grout between them. The rows of tiles bend along the shapes, like an old floor or a church wall.",
-        tags: ["ceramic", "roman", "byzantine", "floor", "wall", "grout", "stone", "bathroom", "tesserae"],
+        tags: ["tiles", "ceramic", "roman", "byzantine", "floor", "wall", "grout", "stone", "bathroom", "tesserae"],
         params: [
             .px("size", "Tile Size", 24, 8...200, "How big the tiles are", slider: 12...80),
             .percent("grout", "Grout", 12, 2...50, "How wide the gaps between the tiles are"),
@@ -23,7 +23,7 @@ extension StylizeEffects {
         ],
         passes: [
             .run("turns", scale: 0.5), .blur(scale: 0.25) { $0["size"] * 1.8 + 6 }, .blur(scale: 0.25, input: 0) { $0["size"] * 8 + 60 },
-            .run("anchors", scale: 0.25), .run("lay", scale: 0.25, times: { _ in 18 }), .run("settle", scale: 0.25, times: { _ in 3 }), .blur(scale: 0.5, input: -1) { $0["size"] * 0.4 }, .run("tiles"),
+            .run("anchors", scale: 0.25), .run("lay", scale: 0.25, times: { _ in 18 }), .run("settle", scale: 0.25, times: { _ in 9 }), .blur(scale: 0.5, input: -1) { $0["size"] * 0.4 }, .run("tiles"),
         ],
         showcase: ["size": 46],
         shader: PaintKit.flow + grid + """
@@ -46,20 +46,23 @@ extension StylizeEffects {
           float2 v = fx.pass(1, fx.uv).xy + 0.5 * fx.pass(2, fx.uv).xy;
           return halfAngle(halfAngle(v * p.follow + float2(0.003 + 0.5 * pow(1.0 - p.follow, 3.0), 0.0)));
         }
-        // Where an outline runs near here: how far away it is, along which side of the tiles, and how much it counts. Gaps should run along it, not through tiles.
+        // Where outlines run near here: how far away one is along each of the two sides of the tiles, and how much it counts. Gaps should run along it, not through tiles.
         float4 anchors(FX fx, P p) {
-          float s = size_(p); float2 d = turnAt(fx, p); float4 best = 0.0;
+          float s = size_(p); float2 d = turnAt(fx, p); float4 found = 0.0;
           for (int a = 0; a < 2; a++) {
             float2 e = a == 0 ? d : side(d); float3 m = 0.0;
             for (int i = -6; i <= 6; i++) { float o = float(i) / 6.0 * 0.8, k = fx.pass(0, (fx.pos + e * o * s) / fx.size).z; k *= k; m += k * float3(1.0, o, o * o); }
-            float mid = m.y / max(m.x, 1e-6), wide = m.z / max(m.x, 1e-6) - mid * mid, k = smoothstep(0.1, 1.0, m.x) * smoothstep(0.16, 0.04, wide);
-            if (k > best.z) best = float4(mid * s, float(a), k, 0.0);
+            float mid = m.y / max(m.x, 1e-6), wide = m.z / max(m.x, 1e-6) - mid * mid;
+            found[a] = mid * s; found[a + 2] = p.follow * smoothstep(0.1, 1.0, m.x) * smoothstep(0.16, 0.04, wide);
           }
-          best.z *= p.follow; return best;
+          return found;
         }
+        // The way to the nearest whole number, but none from halfway between two: like that nothing ever jumps from one side to the other.
+        static float2 home(float2 l) { return sin(l * TAU) / TAU; }
         float4 lay(FX fx, P p) {
           float s = size_(p);
-          if (fx.iter == 0) return float4(0.0, 0.0, turnAt(fx, p));
+          // All start from one straight grid, so that calm places have nothing to agree on.
+          if (fx.iter == 0) return float4(nearest(Grid { fx.size * 0.5, float2(1.0, 0.0) }, fx.pos, s) - fx.pos, turnAt(fx, p));
           // Big blocks agree first, then smaller and smaller ones.
           texture2d<float> t = fx.prevT; int2 own = texelOf(fx, t, fx.pos); int k = max(1, int(exp2(max(2.0, 7.0 - float((fx.iter - 1) / 2))) * fx.px * 0.25 + 0.5));
           int2 here = min(own / k * k + k / 2, int2(t.get_width(), t.get_height()) - 1); Grid g = gridAt(fx, t, here); float2 x = middleOf(fx, t, here), push = 0.0; float n = 0.15;
@@ -67,12 +70,12 @@ extension StylizeEffects {
             int2 there = here + int2(i, j) * k;
             if ((i == 0 && j == 0) || any(there < 0) || any(there >= int2(t.get_width(), t.get_height()))) continue;
             Grid o = gridAt(fx, t, there); float2 m = 0.5 * (x + middleOf(fx, t, there)), e = nearest(o, m, s) - nearest(g, m, s);
-            float2 l = float2(dot(e, g.d), dot(e, side(g.d))) / s; l -= round(l);
+            float2 l = home(float2(dot(e, g.d), dot(e, side(g.d))) / s);
             float w = i == 0 || j == 0 ? 1.0 : 0.6; push += w * s * (g.d * l.x + side(g.d) * l.y); n += w;
           }
           g.at += push / n;
           float4 a = fx.passT[3].read(uint2(here));
-          float2 e = a.y < 0.5 ? g.d : side(g.d); float l = dot(x + e * a.x - g.at, e) / s; g.at += e * s * (fract(l) - 0.5) * a.z * 0.8 * (fx.iter < 11 ? 1.0 : 0.0);
+          if (fx.iter < 11) { float2 o = x - g.at, l = home((float2(dot(o, g.d), dot(o, side(g.d))) + a.xy) / s - 0.5) * a.zw * 0.8 * s; g.at += g.d * l.x + side(g.d) * l.y; }
           return float4(nearest(g, fx.pos, s) - fx.pos, t.read(uint2(own)).zw);
         }
         // The tile at x. Asking again at its middle gives all of its pixels the same answer.
@@ -81,38 +84,44 @@ extension StylizeEffects {
           for (int i = 0; i < 2; i++) { float2 c = g.at; g = gridAt(fx, t, texelOf(fx, t, c)); g.at = nearest(g, c, s); }
           return g;
         }
-        // Where the grids of neighbors don't fit together there can be two tiles nearly on top of each other. One of them is kept, everywhere the same.
+        // From here on every spot only keeps the middle and the turn of one tile. Where the grids of neighbors don't fit together there are several nearly on top of
+        // each other: those agree on the one with the highest rank. In the last rounds each spot takes the nearest of the tiles that are left.
+        static float rank(Grid g, float s) { return vnoise(g.at / s * 3.1 + 17.0) + 0.1 * dot(g.at / s, float2(0.37, 1.0)) + 0.4 * dot(g.d, float2(0.6, 0.8)); }
+        static Grid kept(FX fx, texture2d<float> t, float2 x) { return gridAt(fx, t, texelOf(fx, t, x)); }
+        static bool nearer(Grid h, Grid g, float2 x, float s) { return distance(h.at, g.at) < 0.3 * s ? rank(h, s) > rank(g, s) : distance(h.at, x) < distance(g.at, x); }
         float4 settle(FX fx, P p) {
-          float s = size_(p); Grid g = tileAt(fx, fx.prevT, fx.pos, s); float2 first = g.at;
+          float s = size_(p); if (fx.iter == 0) { Grid g = tileAt(fx, fx.prevT, fx.pos, s); return float4(g.at - fx.pos, g.d); }
+          Grid own = kept(fx, fx.prevT, fx.pos), g = own; bool last = fx.iter > 5;
           for (int i = 0; i < 24; i++) {
-            Grid h = tileAt(fx, fx.prevT, first + turn(g.d, float(i) * PI * 0.25) * (0.16 + 0.15 * float(i / 8)) * s, s);
-            if (length(h.at - first) < 0.7 * s && dot(h.at - g.at, float2(0.37, 1.0)) > 0.02 * s) g = h;
+            Grid h = kept(fx, fx.prevT, (last ? fx.pos : own.at) + turn(own.d, (float(i) + 0.5 * float(i / 8)) * PI * 0.25) * (0.28 + 0.27 * float(i / 8)) * s);
+            if (last ? nearer(h, g, fx.pos, s) : distance(h.at, own.at) < 0.52 * s && rank(h, s) > rank(g, s)) g = h;
           }
           return float4(g.at - fx.pos, g.d);
         }
         // How deep inside a tile x is, in tiles: x from its nearest side, y from the next one, zw the way to the nearest side.
-        // The sides are its own four, or the middle between it and a neighbor that came too close.
-        static float4 depth(FX fx, Grid g, float2 x, float s) {
+        // The sides are its own four, or the middle between it and a neighbor that came too close; near: what else was found around here.
+        static float4 depth(FX fx, Grid g, float2 x, float s, float2 near[5]) {
           float2 o = x - g.at, l = float2(dot(o, g.d), dot(o, side(g.d))) / s, q = 0.5 - abs(l), out = q.x < q.y ? g.d * sign(l.x) : side(g.d) * sign(l.y); float a = min(q.x, q.y), b = max(q.x, q.y);
-          for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-            if (i == 0 && j == 0) continue;
-            float2 to = tileAt(fx, fx.passT[5], g.at + s * (g.d * float(i) + side(g.d) * float(j)), s).at - g.at; float far = length(to);
-            if (far < 0.7 * s || far > 1.3 * s) continue;
+          // Where it expects neighbors, closer in between, and what was found around here.
+          for (int i = 0; i < 21; i++) {
+            float r = i < 8 ? (i % 2 == 0 ? 1.0 : 1.414) : 0.62; float2 to = (i < 16 ? kept(fx, fx.passT[5], g.at + turn(g.d, (float(i) + (i < 8 ? 0.0 : 0.5)) * PI * 0.25) * r * s).at : near[i - 16]) - g.at; float far = length(to);
+            if (far < 0.35 * s || far > 1.3 * s) continue;
             float e = (0.5 * far - dot(o, to / far)) / s;
             if (e < a) { b = a; a = e; out = to / far; } else b = min(b, e);
           }
           return float4(a, b, out);
         }
         float4 tiles(FX fx, P p) {
-          float s = size_(p); Grid g = tileAt(fx, fx.passT[5], fx.pos, s); float4 in = depth(fx, g, fx.pos, s);
-          if (in.x < p.grout * 0.5) {
-            // In the grout, or in a neighbor that the grid here knows nothing about.
-            Grid h = tileAt(fx, fx.passT[5], fx.pos + normalize(fx.pos - g.at + 1e-3) * 0.4 * s, s); float4 other = depth(fx, h, fx.pos, s);
-            if (other.x > in.x) { g = h; in = other; }
+          // Close to an edge the grids of both sides are asked, and the tile whose middle is nearer is the one: edges are straight then, wherever grids meet.
+          float s = size_(p), beside = max(0.3 * s, 6.0 * fx.px); Grid g = kept(fx, fx.passT[5], fx.pos); float2 near[5]; near[4] = g.at; float2 first = g.d;
+          for (int i = 0; i < 4; i++) {
+            Grid h = kept(fx, fx.passT[5], fx.pos + turn(first, (float(i) + 0.5) * PI * 0.5) * beside * 1.2); near[i] = h.at;
+            if (nearer(h, g, fx.pos, s)) g = h;
           }
+          float4 in = depth(fx, g, fx.pos, s, near);
           float2 o = fx.pos - g.at, l = float2(dot(o, g.d), dot(o, side(g.d))) / s, out = in.zw;
-          // Random numbers from the place of the tile, which hardly differs between its pixels.
-          float2 c = g.at / s * 2.3 + 40.0; float3 rnd = float3(vnoise(c), vnoise(c + 31.7), vnoise(c + 77.1)) - 0.5;
+          // Random numbers from the place of the tile, which hardly differs between its pixels, and not much between a small picture and a large one.
+          float2 c = g.at / s * 1.2 + 40.0; float3 rnd = float3(vnoise(c), vnoise(c + 31.7), vnoise(c + 77.1)) - 0.5;
           float gap = p.grout * 0.5 * (1.0 + 0.5 * rnd.x), round_ = 0.10, r = gap + round_, deep = in.x < r && in.y < r ? r - length(r - in.xy) : in.x; deep -= gap;
           float2 light = float2(cos(p.light), sin(p.light)); float fine = smoothstep(4.0, 10.0, s);
           float4 t = cellColor(fx, 6, g.at); float3 lab = rgb2oklab(plain(t));
@@ -121,7 +130,7 @@ extension StylizeEffects {
           float2 tilt = float2(rnd.z, rnd.x) * 2.0; float facing = dot(tilt, light), across = dot(l, light);
           rgb *= 1.0 + p.shine * fine * (0.45 * facing + 0.30 * across);
           // Tiles too small to show all that are as bright as they would be together.
-          rgb += p.shine * mix(0.07, 0.35 * pow(clamp(0.5 + facing + 0.5 * across, 0.0, 1.0), 6.0) + 0.03, fine);
+          rgb += p.shine * mix(0.08, 0.35 * pow(clamp(0.5 + facing + 0.5 * across, 0.0, 1.0), 6.0) + 0.03, fine);
           float rim = smoothstep(0.10, 0.0, deep) * fine, turned = dot(out, light);
           rgb = turned > 0.0 ? mix(rgb, float3(1.0), rim * turned * (0.12 + 0.4 * p.shine)) : rgb * (1.0 + rim * turned * 0.5);
           float3 fill = p.filler.rgb * (0.80 + 0.3 * vnoise(fx.pos / max(1.6 * fx.px, 1.0))) * (1.0 - 0.45 * mix(0.8, smoothstep(0.05, -0.02, deep + 0.05 * turned + 0.03), fine));
@@ -132,7 +141,7 @@ extension StylizeEffects {
     static let crystallize = EffectDef(
         "crystallize", "Crystallize", .stylize,
         about: "Breaks the picture into cut crystals that catch the light, each showing the color behind it.",
-        tags: ["crystals", "gems", "facets", "diamond", "ice", "frost", "voronoi", "cells", "glass"],
+        tags: ["crystals", "gems", "facets", "diamond", "ice", "frost", "voronoi", "cells", "glass", "gemstone"],
         params: [
             .px("size", "Crystal Size", 64, 6...500, "How big the crystals are", slider: 12...180),
             .percent("facets", "Facets", 55, 0...100, "How strongly the cut sides catch the light; none leaves flat cells"),
@@ -175,11 +184,11 @@ extension StylizeEffects {
           float lit = mix(0.5 * (rnd.x - 0.45) + 0.25 * dot(q - own, light), 0.55 * facing + 0.45 * (cut.y - 0.5) + 0.25 * (r - 0.6) * facing, facet) * p.facets;
           rgb = lit > 0.0 ? 1.0 - (1.0 - rgb) * (1.0 - 0.6 * lit) + rgb * lit * 0.45 : rgb * (1.0 + 0.95 * lit);
           // A few sides send the light straight back.
-          rgb += p.facets * fine * facet * (0.25 + 0.75 * rgb) * smoothstep(0.88, 0.97, cut.z) * smoothstep(-0.2, 0.8, facing) * 0.7;
+          rgb += p.facets * facet * (0.25 + 0.75 * rgb) * mix(0.03, smoothstep(0.88, 0.97, cut.z) * smoothstep(-0.2, 0.8, facing), fine) * 0.7;
           // Light in the edges: along the rim, and fainter on the ridges and around the table.
-          float line = 1.1 * max(fx.px, 0.7) * pixel, ridge = abs(r - second) / max(length(slope - slope2), 1e-4), rim = smoothstep(line, 0.0, side);
+          float line = 1.1 * max(fx.px, 0.7) * pixel, thin = min(1.0, fx.px / 0.7), ridge = abs(r - second) / max(length(slope - slope2), 1e-4), rim = smoothstep(line, 0.0, side);
           float inner = p.facets > 0.0 ? max(facet * smoothstep(line, 0.0, ridge), smoothstep(line, 0.0, abs(toTable)) * step(0.01, table)) : 0.0;
-          rgb = mix(rgb, 1.0 - (1.0 - rgb) * 0.3, p.edges_ * (0.35 + 0.65 * fine) * max(rim, inner * (0.35 + 0.5 * cut.x)));
+          rgb = mix(rgb, 1.0 - (1.0 - rgb) * 0.3, p.edges_ * thin * max(rim, inner * (0.35 + 0.5 * cut.x)));
           return premul(clamp(rgb, 0.0, 1.0), fx.src().a);
         }
         """)
@@ -212,33 +221,57 @@ extension StylizeEffects {
         static float size_(P p) { return max(p.size, 10.0); }
         static float3 labAt(FX fx, float2 pos) { return rgb2oklab(plain(cellColor(fx, 0, pos))); }
         // One seed for each cell of a grid, where the picture is calm, so that every piece gets a color of its own instead of a mix of two.
+        // Each cell has its favorite places, in an order of its own. How much each counts changes gradually, so that pieces glide when the picture moves, and never jump.
         float4 seeds(FX fx, P p) {
-          float size = size_(p); float2 cell = floor((fx.pos - fx.size * 0.5) / size), best = 0.0; float least = 1e9;
+          float size = size_(p); float2 cell = floor((fx.pos - fx.size * 0.5) / size); float3 sum = 0.0; int first = int(hash12(cell + 0.7 + float(p.seed)) * 9.0), step_ = hash12(cell + 4.3 + float(p.seed)) < 0.5 ? 2 : 5;
           for (int i = 0; i < 9; i++) {
-            float2 o = (float2(i % 3, i / 3) - 1.0) * 0.27 + (hash22(cell * 3.1 + float(i) + float(p.seed) * 5.7) - 0.5) * 0.26, at = (cell + 0.5 + o) * size + fx.size * 0.5; float e = 0.16 * size;
+            float2 o = (float2(i % 3, i / 3) - 1.0) * 0.34 + (hash22(cell * 3.1 + float(i) + float(p.seed) * 5.7) - 0.5) * 0.34, at = (cell + 0.5 + o) * size + fx.size * 0.5; float e = 0.16 * size;
             float4 a = cellColor(fx, 0, at + float2(e, 0)) - cellColor(fx, 0, at - float2(e, 0)), b = cellColor(fx, 0, at + float2(0, e)) - cellColor(fx, 0, at - float2(0, e));
-            float d = dot(a, a) + dot(b, b) + 0.004 * hash12(cell + float(i) * 3.7 + float(p.seed));
-            if (d < least) { least = d; best = o; }
+            // Beside the letters of a title there is no color.
+            float d = dot(a, a) + dot(b, b) + 0.006 + 2.0 * (1.0 - cellColor(fx, 0, at).a); sum += float3(o, 1.0) * exp2(-2.0 * float((i * step_ + first) % 9)) / (d * d);
           }
-          return float4(best, 0.0, 1.0);
+          return float4(sum.xy / sum.z, 0.0, 1.0);
         }
         static float4 cellData(FX fx, int i, float2 cell, float size) { return fx.passT[i].sample(smpNearest, fx.map((cell + 0.5) * size / fx.size + 0.5)); }
         static float2 seedOf(FX fx, float2 cell, float size) { return (cell + 0.5 + cellData(fx, 1, cell, size).xy) * size + fx.size * 0.5; }
-        float4 tones(FX fx, P p) { float size = size_(p); return float4(labAt(fx, seedOf(fx, floor((fx.pos - fx.size * 0.5) / size), size)), 1.0); }
-        // Which seed a spot belongs to: a near one, but rather one of the same color.
+        float4 tones(FX fx, P p) {
+          float size = size_(p); float2 at = seedOf(fx, floor((fx.pos - fx.size * 0.5) / size), size); float4 c = cellColor(fx, 0, at);
+          // A piece that only touches a letter takes the color of what is near.
+          if (c.a < 0.6) for (int k = 0; k < 24; k++) c += cellColor(fx, 0, at + turn(float2(sqrt((float(k) + 0.5) / 24.0) * 1.1 * size, 0.0), float(k) * 2.39996));
+          return float4(rgb2oklab(plain(c)), 1.0);
+        }
+        // Which seed a spot belongs to: a near one, but rather one of the same color. w: by how much it wins, 0 where two pieces meet.
         float4 pieces(FX fx, P p) {
-          float size = size_(p); float2 home = floor((fx.pos - fx.size * 0.5) / size), id = home; float least = 1e9; float3 own = labAt(fx, fx.pos);
+          float size = size_(p); float2 home = floor((fx.pos - fx.size * 0.5) / size), id = home; float least = 1e9, second = 1e9; float3 own = labAt(fx, fx.pos);
           for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
             float2 cell = home + float2(x, y), at = seedOf(fx, cell, size), o = (fx.pos - at) / size; float3 e = cellData(fx, 2, cell, size).xyz - own;
             float d = dot(o, o) + 24.0 * p.follow * p.follow * min(dot(e, e), 0.05);
-            if (d < least) { least = d; id = cell; }
+            if (d < least) { second = least; least = d; id = cell; } else second = min(second, d);
           }
-          return float4(id, fx.src().a > 0.5 ? 1.0 : 0.0, 1.0);
+          return float4(id, 0.0, min(second - least, 4.0));
         }
+        // That map is smaller than the picture. Between its spots the winning margin changes evenly, so that edges run straight and not in steps.
+        struct Near { float2 piece[4]; float margin[4], share[4]; };
+        static Near nearAt(FX fx, float2 uv) {
+          texture2d<float> t = fx.passT[3]; float2 n = float2(t.get_width(), t.get_height()), x = fx.map(uv) * n - 0.5, i = floor(x), f = x - i; Near near;
+          for (int k = 0; k < 4; k++) {
+            float2 c = float2(k & 1, k >> 1), w = mix(1.0 - f, f, c); float4 v = t.read(uint2(clamp(i + c, 0.0, n - 1.0))); near.piece[k] = v.xy; near.margin[k] = v.w; near.share[k] = w.x * w.y;
+          }
+          return near;
+        }
+        // How far inside a piece that is: 0 at its edge, negative beyond it.
+        static float within(Near near, float2 piece) { float sum = 0.0; for (int k = 0; k < 4; k++) sum += (all(abs(near.piece[k] - piece) < 0.5) ? near.margin[k] : -near.margin[k]) * near.share[k]; return sum; }
+        static float2 pieceAt(FX fx, float2 uv) {
+          Near near = nearAt(fx, uv); float2 piece = near.piece[0]; float most = within(near, piece);
+          for (int k = 1; k < 4; k++) { float m = within(near, near.piece[k]); if (m > most) { most = m; piece = near.piece[k]; } }
+          return piece;
+        }
+        // Thin lines, two and a half pixels wide, where pieces meet and around letters and cutouts.
         float4 seams(FX fx, P p) {
-          float2 e = 0.75 / fx.size, uv = fx.uv; texture2d<float> t = fx.passT[3];
-          float4 a = t.sample(smpNearest, fx.map(uv - e)), b = t.sample(smpNearest, fx.map(uv + e)), c = t.sample(smpNearest, fx.map(uv + float2(e.x, -e.y))), d = t.sample(smpNearest, fx.map(uv + float2(-e.x, e.y)));
-          return any(abs(a.xyz - b.xyz) > 0.5) || any(abs(c.xyz - d.xyz) > 0.5) ? 1.0 : 0.0;
+          float2 e = 1.0 / fx.size, x = float2(e.x, 0.0), y = float2(0.0, e.y), piece = pieceAt(fx, fx.uv);
+          float2 slope = float2(within(nearAt(fx, fx.uv + x), piece) - within(nearAt(fx, fx.uv - x), piece), within(nearAt(fx, fx.uv + y), piece) - within(nearAt(fx, fx.uv - y), piece));
+          float away = abs(within(nearAt(fx, fx.uv), piece)) / max(0.5 * length(slope), 1e-5), rim = max(abs(fx.src(fx.uv - e).a - fx.src(fx.uv + e).a), abs(fx.src(fx.uv + x - y).a - fx.src(fx.uv - x + y).a));
+          return max(clamp(1.75 - away, 0.0, 1.0), min(1.0, 1.5 * rim));
         }
         // How high the lead stands: 1 in the middle of a line, 0 at its edges. Blurring the thin seams makes lines of even width with round corners.
         static float leadAt(FX fx, P p, float2 uv) {
@@ -246,8 +279,8 @@ extension StylizeEffects {
           float d2 = -2.0 * log(clamp(v, 1e-4, 1.0)) * sigma * sigma, w = 0.5 * max(p.lead, 1.8); return v < 0.002 ? -9.0 : 1.0 - d2 / (w * w);
         }
         float4 window(FX fx, P p) {
-          float size = size_(p); float4 piece = fx.passT[3].sample(smpNearest, fx.map(fx.uv)); float2 q = fx.pos / fx.px; float3 rnd = hash32(piece.xy + 71.0 + float(p.seed));
-          float a = fx.src().a; float3 lab = cellData(fx, 2, piece.xy, size).xyz;
+          float size = size_(p); float2 piece = pieceAt(fx, fx.uv); float2 q = fx.pos / fx.px; float3 rnd = hash32(piece + 71.0 + float(p.seed));
+          float a = fx.src().a; float3 lab = cellData(fx, 2, piece, size).xyz;
           // Glass has deep, even colors, and each piece comes from another sheet.
           lab.x = (0.17 + 0.82 * lab.x) * (0.93 + 0.14 * rnd.x); lab.yz = turn(lab.yz, (rnd.y - 0.5) * 0.16) * (0.75 + 0.75 * p.color) + lab.yz / max(length(lab.yz), 0.02) * 0.03 * p.color;
           float turned = rnd.z * TAU; float2 s = turn(q, turned);
@@ -330,7 +363,8 @@ extension StylizeEffects {
           // The brightness of the corners makes them stand up, and the light falls on the folds.
           float2 u = f.b - f.a, v = f.c - f.a; float ha = luma(a.rgb), hb = luma(b.rgb) - ha, hc = luma(c.rgb) - ha, area = cross_(u, v);
           float2 slope = float2(hb * v.y - hc * u.y, hc * u.x - hb * v.x) / max(abs(area), 0.05);
-          float rnd = hash12(floor(m * 37.0) + 5.0) - 0.5, lit = p.relief * clamp(-dot(slope, float2(cos(p.light), sin(p.light))) * 1.5 + rnd * 0.55, -0.8, 0.8);
+          // Chance changes slowly with the place, so that a fold keeps its light when its corners move a hair.
+          float rnd = clamp((vnoise(m * 2.6 + 5.0) - 0.5) * 1.3, -0.5, 0.5), lit = p.relief * clamp(-dot(slope, float2(cos(p.light), sin(p.light))) * 1.5 + rnd * 0.55, -0.8, 0.8);
           if (p.blend > 0.0) {
             float3 w = float3(cross_(f.b - q, f.c - q), cross_(f.c - q, f.a - q), cross_(f.a - q, f.b - q)) / area;
             all = mix(all, max(o + (a * w.x + b * w.y + c * w.z - o) * 1.4, 0.0), p.blend);

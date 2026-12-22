@@ -66,7 +66,7 @@ struct FontList: View {
             .background(RoundedRectangle(cornerRadius: 6).fill((n == here ? Theme.wash : (id == over ? Theme.hover.faded(0.6) : .clear)).ui).padding(.horizontal, 5))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).id(id)
+        .ownButton().id(id)
         .onHover { h in if h { over = id; tryOut(n) } else if over == id { over = nil; desk.model.player.tryOut(nil) } }
         .accessibilityLabel(n)
     }
@@ -105,7 +105,7 @@ struct FindField: View {
             Finder(text: $text, prompt: prompt, move: move, enter: enter, escape: escape).fixedSize(horizontal: false, vertical: true)
                 // The field's own prompt stands lower than what is typed.
                 .background(alignment: .leading) { if text.isEmpty { Text(prompt).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).fixedSize().padding(.leading, 2) } }
-            if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.text3.ui) }.buttonStyle(.plain).accessibilityLabel("Clear") }
+            if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.text3.ui) }.ownButton().accessibilityLabel("Clear") }
         }
         .padding(.horizontal, 8).frame(height: 26).well(true)
     }

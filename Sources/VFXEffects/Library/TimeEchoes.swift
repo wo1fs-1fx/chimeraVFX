@@ -13,7 +13,7 @@ extension TimeEffects {
     static let echo = EffectDef(
         "motionEcho", "Motion Echo", .time,
         about: "Up to 8 earlier copies of what moves stand behind it, like a sports photo that shows a whole jump in one picture; the copies can fade, grow, wander off and take on colors.",
-        tags: ["multiple exposure", "clones", "copies", "repeat", "sequence", "delay", "stroboscopic", "dance", "tunnel"],
+        tags: ["multiple exposure", "clones", "copies", "repeat", "sequence", "delay", "stroboscopic", "dance", "tunnel", "clone", "trail", "duplicate", "ghost", "afterimage", "sports"],
         params: [
             .integer("copies", "Copies", 5, 1...8, "How many earlier moments are shown"),
             .number("delay", "Delay", 0.15, 0.02...3, .seconds, "Time from one copy to the next", slider: 0.03...0.6),
@@ -107,9 +107,9 @@ extension TimeEffects {
         static float differs(FX fx, int i, float2 at) { float4 b = fx.pass(3, at); return strange(most(float4(moment(fx, i, at).rgb - b.rgb, 0.0)), b.a); }
         // How much around here is unlike anything the still picture shows nearby. A camera that sways a little only moves colors to the side, so it does no harm.
         static float nearby(FX fx, int i) {
-          float s = 0.0, wide = 2.0 + 4.0 * float(max(i, 1));
+          float s = 0.0, wide = 2.0 + 4.0 * float(max(i, 1)), all_ = max(9.0, 4.0 / fx.px); // in a small picture a cell of this step covers more
           for (int k = 0; k < 8; k++) {
-            float2 at = fx.uv + turn(float2(k & 1 ? 9.0 : 3.0, 0.0), float(k) * 0.7854) * fx.unit(); float3 c = moment(fx, i, at).rgb; float4 b = fx.pass(3, at); float d = most(float4(c - b.rgb, 0.0));
+            float2 at = fx.uv + turn(float2(k & 1 ? all_ : 0.33 * all_, 0.0), float(k) * 0.7854) * fx.unit(); float3 c = moment(fx, i, at).rgb; float4 b = fx.pass(3, at); float d = most(float4(c - b.rgb, 0.0));
             for (int j = 0; j < 8 && d > 0.05; j++) d = min(d, most(float4(c - fx.pass(3, at + turn(float2(j & 1 ? wide : 0.5 * wide, 0.0), float(j) * 0.7854 + 0.3) * fx.unit()).rgb, 0.0)));
             s += 0.125 * strange(d, b.a) * known(fx, at);
           }
@@ -165,7 +165,7 @@ extension TimeEffects {
     static let slitScan = EffectDef(
         "slitScan", "Slit Scan", .time,
         about: "Different parts of the picture show different moments, so whatever moves bends, twists and stretches like rubber while still things stay as they are.",
-        tags: ["time displacement", "time warp", "rolling shutter", "twist", "corkscrew", "stretch", "delay", "wave", "bars", "surreal"],
+        tags: ["time displacement", "time warp", "rolling shutter", "twist", "corkscrew", "stretch", "delay", "wave", "bars", "surreal", "warp", "scan", "melt", "glitchy", "funny"],
         params: [
             .number("time", "Time Span", 0.8, 0.05...8, .seconds, "How long ago the oldest part of the picture is", slider: 0.1...3),
             .choice("shape", "Shape", "lines", [("lines", "Lines"), ("rings", "Rings"), ("fan", "Fan"), ("light", "By Brightness"), ("clouds", "Clouds")], "How the moments are spread over the picture; with By Brightness dark places lag behind"),
@@ -260,9 +260,9 @@ extension TimeEffects {
         """)
 
     static let ghostFrames = EffectDef(
-        "ghostFrames", "Color Ghosts", .time,
+        "ghostFrames", "Double Exposure", .time,
         about: "Lays a moment ago over now in another color: whatever stands still looks normal, whatever moves splits into two or three colors.",
-        tags: ["time split", "color split", "anaglyph", "red cyan", "rgb delay", "ghost", "overlay", "music video"],
+        tags: ["time split", "color split", "anaglyph", "red cyan", "rgb delay", "ghost", "overlay", "music video", "double exposure", "color ghosts", "ghosts", "rgb split", "echo", "blend"],
         params: [
             .percent("amount", "Color", 100, 0...100, "At 0 both moments keep their natural colors"),
             .number("delay", "Delay", 0.16, 0.02...3, .seconds, "How long ago the other moment was", slider: 0.03...0.6),

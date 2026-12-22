@@ -5,7 +5,7 @@ extension TrippyEffects {
     static let acidWarp = EffectDef(
         "acidWarp", "Acid Warp", .trippy,
         about: "The picture flows like colored liquid: layers of slow swirls push each other around and the colors shift along the current.",
-        tags: ["lsd", "liquid", "marble", "swirl", "flow", "melting", "psychedelic", "warp"],
+        tags: ["trippy", "acid trip", "lsd", "psychedelic", "liquid", "marble", "swirl", "flow", "warp", "stoned", "high", "colorful"],
         params: [
             .percent("amount", "Amount", 60, 0...300, "How far the picture is dragged along"),
             .px("size", "Swirl Size", 420, 40...3000, "From one swirl to the next", slider: 100...1200),
@@ -50,7 +50,7 @@ extension TrippyEffects {
     static let melt = EffectDef(
         "melt", "Melt", .trippy,
         about: "The picture softens, slumps and runs down in glossy drips. Keyframe the amount from 0 to let it melt away.",
-        tags: ["drip", "drop", "wax", "paint", "liquefy", "run down", "slime"],
+        tags: ["drip", "dripping", "melting face", "trippy", "drop", "wax", "paint", "liquefy", "run down", "slime", "surreal", "weird"],
         params: [
             .percent("amount", "Amount", 50, 0...100, "How far it has melted; at 0 the picture is untouched"),
             .px("length", "Drip Length", 620, 0...3000, "How far the longest drips reach", slider: 50...1080),
@@ -129,7 +129,7 @@ extension TrippyEffects {
     static let oilSlick = EffectDef(
         "oilSlick", "Oil Slick", .trippy,
         about: "Thin films of oil shimmer in rainbow bands that flow over the light and dark of the picture.",
-        tags: ["iridescent", "rainbow", "petrol", "soap film", "holographic", "interference", "shimmer"],
+        tags: ["iridescent", "rainbow", "gasoline", "petrol", "soap bubble", "soap film", "holographic", "interference", "shimmer"],
         params: [
             .percent("amount", "Amount", 75, 0...100, "How strong the film shines"),
             .number("bands", "Bands", 2, 0.2...12, .none, "How many rainbows fit between thin and thick film", slider: 1...6),
@@ -147,6 +147,7 @@ extension TrippyEffects {
             EffectPreset("Beetle Wings", ["on": "dark", "bands": 2.5, "size": 300, "hue": 180, "follow": 80, "gloss": 70, "amount": 100]),
         ],
         passes: [.blur(scale: 0.25) { _ in 30 }, .run("effect")], animated: true,
+        follows: EffectNeed.whenBeat(),
         shader: kit + """
         // How thick the film is: dents and bulges pushed around by their own flow.
         static float film(FX fx, P p, float2 uv) {
@@ -183,7 +184,7 @@ extension TrippyEffects {
     static let liquidLight = EffectDef(
         "liquidLight", "Liquid Light Show", .trippy,
         about: "Colored oil and water float over the picture as in a 1960s light show: glowing cells with bright rims grow, merge and burst.",
-        tags: ["oil", "water", "sixties", "lava lamp", "blobs", "bubbles", "projection", "psychedelic", "dye"],
+        tags: ["psychedelic", "trippy", "oil", "water", "sixties", "60s", "lava lamp", "blobs", "bubbles", "projection", "tie dye"],
         params: [
             .percent("amount", "Amount", 80, 0...100, "How much of the picture is dyed"),
             .px("size", "Cell Size", 300, 40...2000, "How large the drops of color are", slider: 80...900),
@@ -200,6 +201,7 @@ extension TrippyEffects {
             EffectPreset("Just the Glass", ["amount": 25, "lens": 100, "rims": 90, "size": 220]), EffectPreset("Ballroom", ["dyes": "candy", "size": 380, "beat": 100, "speed": 1.8]),
         ],
         passes: [.run("effect")], animated: true,
+        follows: EffectNeed.whenBeat(over: 30),
         shader: kit + """
         static float3 dye(int set, float h) {
           const float3 all[25] = {
@@ -249,7 +251,7 @@ extension TrippyEffects {
     static let dreamSmear = EffectDef(
         "dreamSmear", "Dream Smear", .trippy,
         about: "Bright parts of the picture smear away along soft invisible currents, like wet paint or a fading dream.",
-        tags: ["flow", "smudge", "trail", "wind", "haze", "feedback", "ethereal", "ink", "smoke"],
+        tags: ["dreamy", "trippy", "flow", "smudge", "trail", "wind", "haze", "feedback", "ethereal", "ink", "smoke"],
         params: [
             .number("length", "Length", 2.4, 0.05...4, .seconds, "How long a smear lives", slider: 0.1...4),
             .choice("what", "Smears", "bright", [("bright", "Bright Parts"), ("dark", "Dark Parts")], "What the currents carry away"),

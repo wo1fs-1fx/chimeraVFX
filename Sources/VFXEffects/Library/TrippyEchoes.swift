@@ -5,7 +5,7 @@ extension TrippyEffects {
     static let echoFigures = EffectDef(
         "echoFigures", "Echo Figures", .trippy,
         about: "Colored copies of the person or the title step out from behind it, one after the other, larger and larger. For music videos, posters and loud titles.",
-        tags: ["echo", "copies", "clones", "silhouette", "repeat", "aura", "layers", "dance", "seventies", "poster", "music", "outline"],
+        tags: ["clones", "echo", "copies", "silhouette", "repeat", "aura", "layers", "dance", "music video", "poster", "outline", "multiple", "seventies", "70s", "duplicate"],
         params: [
             .integer("count", "Copies", 10, 1...30, "How many stand behind the figure"),
             .choice("look", "Look", "flat", [("flat", "Flat Colors"), ("picture", "Real Copies"), ("lines", "Outlines")], "Colored shapes like cut paper, copies of the figure itself, or only its outline"),

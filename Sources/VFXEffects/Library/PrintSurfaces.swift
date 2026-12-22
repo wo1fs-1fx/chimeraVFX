@@ -4,7 +4,7 @@ extension PrintEffects {
     static let paper = EffectDef(
         "paper", "Paper", .print,
         about: "The picture printed on a real sheet: crumpled, folded, plain or cardboard, with fibers, creases that catch the light and ink rubbed off along them.",
-        tags: ["crumpled", "creased", "folded", "wrinkled", "cardboard", "texture", "sheet", "collage", "stop motion"],
+        tags: ["crumpled", "creased", "folded", "wrinkled", "cardboard", "texture", "sheet", "stop motion", "old paper", "crumpled paper", "paper texture", "grunge", "crinkled", "letter", "poster", "sheet of paper"],
         params: [
             .percent("relief", "Relief", 60, 0...100, "How deep the creases and folds look"),
             .choice("kind", "Paper", "crumpled", [("crumpled", "Crumpled"), ("folded", "Folded"), ("plain", "Plain"), ("board", "Cardboard")], "What it is printed on"),
@@ -85,7 +85,7 @@ extension PrintEffects {
     static let crackedPaint = EffectDef(
         "crackedPaint", "Cracked Paint", .print,
         about: "An old painting or a painted wall that dried out: a web of cracks, plates with curled edges, flakes that fell off and yellowed varnish.",
-        tags: ["craquelure", "oil painting", "museum", "antique", "dry", "flaking", "mural", "old"],
+        tags: ["craquelure", "old painting", "museum", "antique", "dry", "flaking", "mural", "old", "peeling", "chipped", "cracks", "crackle", "wall", "flaking paint", "decay"],
         params: [
             .percent("cracks", "Cracks", 60, 0...100, "How many cracks there are and how far they gape"),
             .px("size", "Plate size", 95, 15...800, "From one crack to the next", slider: 30...300),
@@ -145,7 +145,7 @@ extension PrintEffects {
     static let streetPoster = EffectDef(
         "streetPoster", "Street Poster", .print,
         about: "The picture pasted on a wall in the street: wrinkles from the wet paste, strips torn off down to older posters and the wall, sun-bleached and rained on.",
-        tags: ["wheatpaste", "bill", "ripped", "torn", "urban", "billboard", "wall", "weathered", "street art", "collage"],
+        tags: ["wheatpaste", "bill", "ripped", "torn", "urban", "billboard", "wall", "weathered", "street art", "art", "poster wall", "peeling poster", "grunge", "pasted", "concert poster", "layers"],
         params: [
             .percent("torn", "Torn off", 35, 0...100, "How much of the paper is gone"),
             .percent("wrinkles", "Wrinkles", 55, 0...100, "Ridges that formed when the paste was wet"),
@@ -244,7 +244,7 @@ extension PrintEffects {
     static let wornTee = EffectDef(
         "wornTee", "Worn T-Shirt Print", .print,
         about: "A thick print on a T-shirt after a hundred washes: cracked, rubbed off in places so the knit shows through, on soft folds of cloth.",
-        tags: ["shirt", "fabric", "cloth", "merch", "plastisol", "cracked", "textile", "band tee", "washed", "vintage"],
+        tags: ["shirt", "fabric", "cloth", "merch", "plastisol", "cracked", "textile", "band tee", "washed", "vintage", "t-shirts", "distressed", "cracked print", "tee", "clothing", "faded"],
         params: [
             .percent("wear", "Wear", 48, 0...100, "How cracked and rubbed off the print is"),
             .percent("wash", "Washed out", 35, 0...100, "How pale the colors have become"),

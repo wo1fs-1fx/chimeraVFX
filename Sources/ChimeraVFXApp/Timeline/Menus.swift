@@ -24,8 +24,9 @@ struct TimelineMenus {
         let m = m
         guard let k = m.comp.clip(id) else { return NSMenu() }
         var list = [bar("Edit/Cut"), bar("Edit/Copy"), bar("Edit/Paste"), bar("Edit/Paste Effects"), bar("Edit/Duplicate"), line,
-                    bar("Clip/Split at Playhead"), bar("Edit/Delete"), bar("Edit/Delete and Close Gap"), line,
-                    bar("Clip/Speed"), bar("Insert/Transition", "Add Transition")]
+                    bar("Clip/Split at Playhead"), bar("Edit/Delete"), bar("Edit/Delete and Close Gap"), line]
+        if m.clips.contains(where: { $0.kind.hasSourceTime }) { list.append(bar("Clip/Speed")) }
+        if k.kind.isVisual { list.append(sub("Add Transition", [bar("Insert/Cross Dissolve"), line] + transitions { c in ActionItem(c.name) { m.use(c.item) } })) }
         if m.selection.count > 1 { list.append(ActionItem("Link Clips") { m.setLinked(true) }) }
         if m.clips.contains(where: { $0.link != nil }) { list.append(ActionItem("Unlink Clips") { m.setLinked(false) }) }
         let heard = k.kind == .video && m.project?.item(k.media)?.hasAudio ?? false
@@ -41,21 +42,27 @@ struct TimelineMenus {
         return menu(list)
     }
 
+    /// For a lane between others that nothing lies on.
+    private func remove(_ l: Int) -> [NSMenuItem] {
+        let m = m, all = m.emptyLanes
+        guard all.contains(l) else { return [] }
+        return [ActionItem("Remove Empty Lane") { m.removeLanes([l]) }] + (all.count > 1 ? [ActionItem("Remove All Empty Lanes") { m.removeLanes(all) }] : [])
+    }
+
     /// An empty place on a lane.
     func space(_ lane: Int, _ t: Double) -> NSMenu {
-        let m = m, gap = m.gap(lane, at: t), after = m.comp.clips.filter { $0.start >= t && !pane.lanes.isLocked($0) }
+        let m = m, gap = m.gap(lane, at: t), after = m.comp.clips.filter { $0.start >= t && !pane.lanes.isLocked($0) }, empty = remove(lane)
         func add(_ title: String, _ kind: String) -> NSMenuItem { ActionItem(title) { m.use(.element(kind), at: .lane(max(lane, 0), t, .free)) } }
-        return menu([
+        var list = [
             ActionItem("Paste Here", "v", if: { m.canPaste }) { m.player.seek(t); m.paste() },
             sub("Add", [add("Text", "text"), sub("Shape", ClipProps.shapes.filter { $0.id != "path" }.map { add($0.name, $0.id) }), add("Solid", "solid"), add("Adjustment Clip", "adjustment"), add("Null", "null")]),
             bar("File/Import Media…"),
             line,
-            ActionItem("Close Gap", if: { gap != nil }) { m.closeGap(lane, at: t) },
-            ActionItem("Select Everything After This", if: { !after.isEmpty }) { m.select(Set(after.map(\.id))) },
-            line,
-            ActionItem("Add Marker Here") { m.player.seek(t); m.addMarker() },
-            bar("View/Zoom to Fit"),
-        ])
+        ]
+        list += empty.isEmpty ? [ActionItem("Close Gap", if: { gap != nil }) { m.closeGap(lane, at: t) }] : empty
+        list += [ActionItem("Select Everything After This", if: { !after.isEmpty }) { m.select(Set(after.map(\.id))) }, line,
+                 ActionItem("Add Marker Here") { m.player.seek(t); m.addMarker() }, bar("View/Zoom to Fit")]
+        return menu(list)
     }
 
     /// The name of a lane, at the left.
@@ -66,8 +73,9 @@ struct TimelineMenus {
         if now.name != nil { list.append(ActionItem("Usual Name") { pane.heads.change(l, "Rename Lane") { $0.name = nil } }) }
         list.append(line)
         if l >= 0 { list.append(flag("Hidden", now.hidden ? "Show Lane" : "Hide Lane", \.hidden)) }
-        list += [flag("Muted", now.muted ? "Unmute Lane" : "Mute Lane", \.muted), flag("Locked", now.locked ? "Unlock Lane" : "Lock Lane", \.locked), line,
-                 ActionItem("Select Clips", if: { !clips.isEmpty && !now.locked }) { pane.selectLane(l, adding: false) }]
+        list += [flag("Muted", now.muted ? "Unmute Lane" : "Mute Lane", \.muted), flag("Locked", now.locked ? "Unlock Lane" : "Lock Lane", \.locked), line]
+        guard !clips.isEmpty || l == 0 else { return menu(list + remove(l)) }
+        list += [ActionItem("Select Clips", if: { !clips.isEmpty && !now.locked }) { pane.selectLane(l, adding: false) }]
         let ids = Set(clips.map(\.id).filter { !(pane.scene.blocks[$0]?.keys.isEmpty ?? true) }), open = !ids.isEmpty && ids.isSubset(of: m.timeline.opened)
         list.append(ActionItem("Show Keyframes", if: { !ids.isEmpty }, on: { open }) { m.showRows(ids, !open) })
         if l != 0 || !m.comp.magnetic { list.append(ActionItem("Close Gaps", if: { !now.locked && m.hasGaps(l) }) { m.closeGaps(l) }) } else { list.append(bar("View/Magnetic Main Lane")) }
@@ -104,14 +112,23 @@ struct TimelineMenus {
 
     // MARK: Transitions, markers, the ruler
 
+    /// All transitions there are, on the shelves of the library.
+    private func transitions(_ item: (Card) -> NSMenuItem) -> [NSMenuItem] { Catalog.shelves(.transitions).map { s in sub(s.title, s.cards.map(item)) } }
+
     func transition(_ r: TransitionRef) -> NSMenu {
-        let m = m, all = EffectRegistry.shared.all.filter { $0.kind == .transition }.sorted { $0.name < $1.name }
+        let m = m
         func now() -> Transition? { m.comp.clip(r.clip).flatMap { r.atStart ? $0.transitionIn : $0.transitionOut } }
         let w = pane.lanes.window(r), cut = w?.from != nil && w?.to != nil
         let lengths = [0.25, 0.5, 1, 1.5, 2].map { d in ActionItem("\(Calc.text(d, digits: 2)) s", on: { now().map { abs($0.duration - d) < 1e-3 } ?? false }) { m.editTransition(r, "Transition Length") { $0.duration = d } } }
         let sides = [("Centered on the Cut", Transition.Align.center), ("Starts at the Cut", .start), ("Ends at the Cut", .end)].map { name, a in ActionItem(name, if: { cut }, on: { cut && now()?.align == a }) { m.editTransition(r, "Transition Position") { $0.align = a } } }
+        let others = transitions { c in
+            let type = c.item.def?.id ?? ""
+            return ActionItem(c.name, on: { now()?.type == type }) { m.editTransition(r, "Change Transition") { $0 = Transition(type: type, duration: $0.duration, align: $0.align, ease: $0.ease) } }
+        }
+        // The shelf of the present one is marked too.
+        for i in others where i.submenu?.items.contains(where: { ($0 as? ActionItem)?.isOn ?? false }) ?? false { i.state = .on }
         return menu([
-            sub("Change To", all.map { d in ActionItem(d.name, on: { now()?.type == d.id }) { m.editTransition(r, "Change Transition") { $0 = Transition(type: d.id, duration: $0.duration, align: $0.align, ease: $0.ease) } } }),
+            sub("Change To", others),
             sub("Length", lengths), sub("Position", sides), line,
             ActionItem("Remove Transition") { m.removeTransition(r) },
         ])

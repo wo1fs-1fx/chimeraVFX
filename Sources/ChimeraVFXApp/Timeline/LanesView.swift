@@ -8,6 +8,7 @@ final class LanesView: NSView {
     let model: AppModel
     unowned let pane: TimelinePane
     let strips = Strips()
+    let spoken = HeardParts()
     private(set) var picked = PickedKeys()
     /// What the pointer is over.
     var hover: Spot = .none
@@ -35,8 +36,13 @@ final class LanesView: NSView {
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         clipsToBounds = true
         strips.changed = { [weak self] in self?.needsDisplay = true }
+        strips.made.changed = { [weak self] id in if let self, let b = self.scene.blocks[id] { self.setNeedsDisplay(self.rect(b)) } }
+        strips.made.rests = { model.player.playing }
         registerForDraggedTypes([Dragged.type, .fileURL])
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.layoutArea)
+        setAccessibilityLabel("Clips")
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override var isFlipped: Bool { true }
@@ -53,7 +59,7 @@ final class LanesView: NSView {
     /// Where a clip is drawn, in this view.
     func rect(_ b: Block) -> CGRect {
         let p = scene.place(b)
-        return rect(p.start, b.clip.duration, p.top, scene.layout.height(b.clip.lane))
+        return rect(p.start, b.clip.duration, p.top, p.height)
     }
     func rect(_ start: Double, _ duration: Double, _ top: CGFloat, _ height: CGFloat) -> CGRect {
         let a = Ink.snap(CGFloat(state.x(start))), b = Ink.snap(CGFloat(state.x(start + duration)))
@@ -64,8 +70,8 @@ final class LanesView: NSView {
     /// A transition's place over its cut: below the names, over the pictures.
     func rect(_ w: TransitionWindow) -> CGRect? {
         guard let b = scene.blocks[w.owner] else { return nil }
-        let p = scene.place(b), h = scene.layout.height(b.clip.lane), shift = p.start - b.clip.start
-        let r = rect(w.start + shift, w.end - w.start, p.top, h)
+        let p = scene.place(b), shift = p.start - b.clip.start
+        let r = rect(w.start + shift, w.end - w.start, p.top, p.height)
         return ClipPainter.content(r, state.rows)
     }
     func window(_ t: TransitionRef) -> TransitionWindow? { scene.transitions.first { $0.owner == t.clip && $0.atStart == t.atStart } }

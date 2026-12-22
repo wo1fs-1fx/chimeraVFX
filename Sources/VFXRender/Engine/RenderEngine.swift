@@ -36,6 +36,8 @@ public final class RenderEngine: @unchecked Sendable {
     let failed = OSAllocatedUnfairLock(initialState: false)
     /// The project seen last, with a number that stands for it.
     var known: (project: Project, number: Int)?
+    /// The project whose shaders are being compiled ahead.
+    private var planned: [Comp] = []
 
     public init(media: MediaSource? = nil, sound: SoundSource? = nil, subjects: SubjectSource? = nil) {
         self.media = media
@@ -63,6 +65,8 @@ public final class RenderEngine: @unchecked Sendable {
         public let texture: MTLTexture
         /// What went wrong, by clip or effect id: missing files, broken expressions.
         public let problems: [ID: String]
+        /// What isn't wrong and still surprises, by effect id.
+        public let notes: [ID: String]
         public let commands: MTLCommandBuffer
         /// Everything that was sent for the frame; `commands` are the last of them.
         fileprivate let sent: [MTLCommandBuffer]
@@ -80,6 +84,8 @@ public final class RenderEngine: @unchecked Sendable {
     public func render(_ project: Project, comp: ID? = nil, at t: Double, scale: Double = 1, draft: Bool = false, into target: MTLTexture? = nil, transparent: Bool = false, wait: Bool = true) throws -> Output {
         guard let c = project.comp(comp ?? project.main) else { throw CommandError("There is no composition “\(comp ?? "")”.") }
         return try frame(project, scale, draft) { ctx in
+            // It plays or is played with: other clips come up soon.
+            if draft, planned != project.comps { planned = project.comps; gpu.prepare(project) }
             let pic = try ctx.compose(c, at: t, scale: scale)
             let out = target ?? RenderEngine.target(gpu.device, pic.width, pic.height)
             ctx.output(pic.tex, into: out, background: transparent ? .clear : c.background, frame: c.rate.frame(at: t))
@@ -88,7 +94,7 @@ public final class RenderEngine: @unchecked Sendable {
             let b = ctx.flush(wait: wait)
             if pool.ranOut() { throw CommandError("There is not enough memory for this frame.") }
             if wait, let e = ctx.error { throw CommandError("The graphics processor gave up on this frame: \(e.localizedDescription)") }
-            return Output(texture: out, problems: problems, commands: b, sent: ctx.sent)
+            return Output(texture: out, problems: problems, notes: ctx.notes, commands: b, sent: ctx.sent)
         }
     }
 
@@ -252,8 +258,8 @@ final class PictureCache: @unchecked Sendable {
     struct Entry {
         let key: Int
         let picture: Picture
-        /// What went wrong while it was drawn.
-        let problems: [ID: String]
+        /// What went wrong while it was drawn, and what surprises.
+        let problems: [ID: String], notes: [ID: String]
         /// Drawn quickly: not good enough for a still frame.
         let draft: Bool
         var used = 0

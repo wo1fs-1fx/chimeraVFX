@@ -21,8 +21,8 @@ extension Op {
             Arg("offset", .time, "Seconds all of them come later", aliases: ["shift", "delay", "start"]), Arg("replace", .flag, "Removes the captions that were added before", aliases: ["overwrite"]), .comp,
         ], aliases: ["add_subtitles", "captions", "subtitles", "import_srt", "import_captions"], order: ["captions"], example: ["captions": [["start": 0, "end": 1.8, "text": "This is Rome"], ["start": 1.8, "end": 4, "text": "in the summer of 1962"]]], run: Structure.captions),
         Op("remove_silence", .structure, .changes, "Cuts the pauses out of speech (jump cuts), on all lanes. Music under it stays whole", [
-            Arg("clip", .clips, "Whose pauses; all clips with a voice on the main lane without it", aliases: ["clips", "id", "ids", "target"]),
-            Arg("threshold", .number, "What counts as silence, in dB; -38 without it, -30 cuts more", aliases: ["level", "db"]), Arg("minimum", .time, "Shortest pause to cut; 0.5 seconds without it", aliases: ["min", "min_duration", "min_silence"]),
+            Arg("clip", .clips, "Whose pauses; everybody who talks on the main lane without it", aliases: ["clips", "id", "ids", "target"]),
+            Arg("threshold", .number, "What counts as silence, in dB, like -38 (-30 cuts more); what suits each recording without it", aliases: ["level", "db"]), Arg("minimum", .time, "Shortest pause to cut; 0.5 seconds without it", aliases: ["min", "min_duration", "min_silence"]),
             Arg("padding", .time, "Quiet that stays around the words; 0.12 seconds without it", aliases: ["margin", "pad"]), Arg("keep", .clips, "Clips that stay whole, like the music"), .comp,
         ], aliases: ["cut_silence", "jump_cut", "jump_cuts", "delete_silence", "tighten"], order: ["clip"], example: ["clip": "c1"], run: Structure.silence),
         Op("cut_to_beat", .structure, .changes, "Makes a whole montage in one go: cuts photos and videos to the beat of a song, short where it is loud, long where it is calm, with their best moments and gentle movement", [
@@ -153,6 +153,9 @@ enum Structure {
         return Captions(words: words, line: tall ? 22 : 38, longest: tall ? 4 : 6).cues
     }
 
+    /// Where plain captions are: at the bottom, in upright videos above the buttons of the apps.
+    static func place(_ frame: Vec2) -> Vec2 { Vec2(0, (frame.y * (frame.y > frame.x ? 0.2 : 0.39)).rounded()) }
+
     static func captions(_ call: Call) throws -> CommandResult {
         // A file is read before the change; nothing slow happens inside.
         let before = try call.finder(try call.project()), words = try call.integer("words", 1...50), style = try call.text("style"), replace = try call.flag("replace") ?? false
@@ -180,19 +183,20 @@ enum Structure {
         }
         let more = call.takeRest()
         let (ids, comp, new, gone): ([ID], ID, Project, Int) = try call.edit { p in
-            let f = try call.finder(p), gone = replace ? f.comp.clips.filter { $0.notes == note }.count : 0
-            if gone > 0 { p.edit(f.comp.id) { $0.clips.removeAll { $0.notes == note } } }
+            let f = try call.finder(p), old = replace ? Set(f.comp.clips.filter { $0.notes == note }.map(\.id)) : [], gone = old.count
+            if gone > 0 { Timeline.remove(old, comp: f.comp.id, in: &p) }
             guard let c = p.comp(f.comp.id), let first = list.first, let last = list.last else { return (([], f.comp.id, p, gone), "") }
             let tall = c.height > c.width, unit = min(c.size.x, c.size.y) / 1080
             var lane = 1
             while !Timeline.isFree(lane, first.start, last.end, in: c) || c.lane(lane).locked || c.lane(lane).hidden { lane += 1 }
-            var ids: [ID] = []
+            var ids: [ID] = [], each: [[ID]] = []
             for t in list {
                 let start = c.snapToFrame(t.start), d = max(c.frame, c.snapToFrame(t.end) - start)
                 if let title {
                     let made = try Adding.build(title, [t.text], start: start, duration: d, color: nil, lane: lane, c.id, in: &p)
                     for id in made { Edits.change(id, c.id, in: &p) { $0.notes = note } }
                     ids += made
+                    each.append(made)
                     continue
                 }
                 var k = Clip(id: p.newID("c"), kind: .text, name: Setter.title(t.text), lane: lane, start: start, duration: d)
@@ -200,15 +204,17 @@ enum Structure {
                 k.props["text"] = Prop(.text(t.text))
                 k.props["size"] = Prop(.number((tall ? 66 : 50) * unit))
                 k.props["wrap"] = Prop(.number((c.size.x * (tall ? 0.84 : 0.72)).rounded()))
-                k.props["position"] = Prop(.point(Vec2(0, (c.size.y * (tall ? 0.2 : 0.39)).rounded())))
+                k.props["position"] = Prop(.point(place(c.size)))
                 k.props["boxColor"] = Prop(.color(RGBA(0, 0, 0, 0.7)))
                 k.props["boxPadding"] = Prop(.number((14 * unit).rounded()))
                 k.props["boxRound"] = Prop(.number((10 * unit).rounded()))
                 k.props["boxPerLine"] = Prop(.bool(true))
                 p.edit(c.id) { $0.clips.append(k) }
                 ids.append(k.id)
+                each.append([k.id])
             }
             if !more.isEmpty { try Setter(call: call, comp: c.id).apply(more, to: ids.filter { p.comp(c.id)?.clip($0)?.kind == .text }, lenient: true, in: &p) }
+            if !more.contains(where: { ["position", "pos", "xy", "location", "place", "x", "y"].contains(Easing.key($0.name)) }) { Titles.dodge(captions: each, c.id, call, in: &p) }
             return ((ids, c.id, p, gone), "Add \(Read.count(list.count, "caption"))")
         }
         let c = new.comp(comp), end = c.map(Edits.pictureEnd) ?? 0
@@ -253,34 +259,47 @@ enum Structure {
 
     static func silence(_ call: Call) throws -> CommandResult {
         let before = try call.project(), f = try call.finder(before)
-        let clips = try call.has("clip") ? f.editable() : Timeline.lane(0, of: f.comp), list = Speech.voices(clips, before)
-        guard !list.isEmpty else { throw CommandError(call.has("clip") ? "\(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") no sound to listen to\(clips.contains(where: \.muted) ? " (muted)" : "")." : "There is no clip with sound on the main lane. Say which “clip” to listen to. \(f.roster())") }
-        let threshold = try call.number("threshold").map { -abs($0) } ?? -38, minimum = try call.time("minimum", f) ?? 0.5, padding = try call.time("padding", f) ?? 0.12
-        let items = Dictionary(list.compactMap { k in before.item(k.media).map { ($0.id, $0) } }, uniquingKeysWith: { a, _ in a })
-        var found: [ID: [ClosedRange<Double>]] = [:]
-        for (i, m) in items.values.sorted(by: { $0.id < $1.id }).enumerated() {
-            call.progress(Double(i) / Double(items.count), "Listening to \(m.name)")
-            found[m.id] = try Analysis.silences(m, project: before.id, threshold: threshold, minimum: minimum)
+        // A podcast has nothing but sound, and that isn't on the main lane.
+        let named = call.has("clip"), main = Timeline.lane(0, of: f.comp), clips = try named ? f.editable() : (main.isEmpty ? f.comp.clips.filter { $0.kind == .audio } : main)
+        var list = Speech.voices(clips, before)
+        guard !list.isEmpty else { throw CommandError(named ? "\(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") no sound to listen to\(clips.contains(where: \.muted) ? " (muted)" : "")." : "There is no clip with sound on the main lane. Say which “clip” to listen to. \(f.roster())") }
+        let threshold = try call.number("threshold").map { -abs($0) }, minimum = try call.time("minimum", f) ?? 0.5, padding = try call.time("padding", f) ?? 0.12
+        let files = Dictionary(list.compactMap { k in before.item(k.media).map { ($0.id, $0) } }, uniquingKeysWith: { a, _ in a }).values.sorted { $0.id < $1.id }
+        var found: [ID: Speech.Pauses] = [:], notes: [String] = [], below: [String] = []
+        for (i, m) in files.enumerated() {
+            call.progress(Double(i) / Double(files.count), "Listening to \(m.name)")
+            if let threshold {
+                let s = try Analysis.silences(m, project: before.id, threshold: threshold, minimum: minimum), all = s.contains { $0.upperBound - $0.lowerBound > m.duration * 0.98 }
+                if all { below.append("“\(m.name)”") }
+                found[m.id] = Speech.Pauses(silent: all ? [] : s)
+            } else { found[m.id] = try Speech.pauses(in: m, before.id, minimum: minimum, talk: files.count > 1 && !named) }
+            if let n = found[m.id]?.note { notes.append(" “\(m.name)” \(n).") }
         }
+        if let threshold, !below.isEmpty { notes.append(" All of \(below.joined(separator: " and ")) is below \(Int(threshold)) dB, so nothing of it was cut: try \(Int(threshold) - 10), or leave “threshold” out.") }
+        func silent(_ k: Clip) -> Bool { found[k.media ?? ""]?.talk == false }
+        // Pictures between the talk aren't cut to pieces because they are quiet.
+        let still = !named && found.values.contains { $0.talk == true } ? list.filter(silent) : []
+        if !still.isEmpty { list.removeAll(where: silent) }
         // Music beds go on under the cuts instead of jumping with them.
-        let named = Set(try call["keep"].map { try f.clips($0).map(\.id) } ?? [])
+        let kept = Set(try call["keep"].map { try f.clips($0).map(\.id) } ?? []), voices = list
         let beds = f.comp.clips.filter { k in
-            named.contains(k.id) || k.kind == .audio && !list.contains { $0.id == k.id } && (k.link == nil || !list.contains { $0.link == k.link }) && k.duration > min(10, f.comp.duration * 0.5)
+            kept.contains(k.id) || k.kind == .audio && !voices.contains { $0.lane == k.lane } && (k.link == nil || !voices.contains { $0.link == k.link }) && k.duration > min(10, f.comp.duration * 0.5)
         }
-        let keep = Set(beds.map(\.id))
+        let keep = Set(beds.map(\.id)), rest = still.filter { !keep.contains($0.id) }
+        if !rest.isEmpty { notes.append(" \(Finder.some(rest)) stayed whole: nobody talks in \(rest.count == 1 ? "it" : "them").") }
         let (cuts, gone, old, comp, new): (Int, Double, Double, ID, Project) = try call.edit { p in
             let g = try call.finder(p), c = p.comp(f.comp.id) ?? g.comp
-            let now = list.compactMap { k in c.clip(k.id).map { ($0, found[$0.media ?? ""] ?? []) } }
-            let out = quiet(now.map { (clip: $0.0, silent: $0.1) }, padding: padding, minimum: minimum, c)
+            let heard = voices.compactMap { k in c.clip(k.id).map { (clip: $0, silent: found[$0.media ?? ""]?.silent ?? []) } }
+            let out = quiet(heard, padding: padding, minimum: minimum, c)
             if let shut = c.clips.first(where: { k in (k.locked || c.lane(k.lane).locked) && !keep.contains(k.id) && out.contains { $0.1 > k.start && $0.0 < k.end } }) { throw CommandError("\(shut.label) is locked and lies over pauses that would be cut. Unlock it, or name it in “keep”.") }
             for r in out.reversed() { Edits.cutOut(r.0, r.1, keep: keep, c.id, in: &p) }
-            let end = p.comp(c.id).map(Edits.pictureEnd) ?? 0
+            let now = p.comp(c.id) ?? c, seen = Edits.pictureEnd(now), end = seen > 0 ? seen : now.clips.filter { !keep.contains($0.id) }.map(\.end).max() ?? 0
             for k in beds where k.start < end && k.end > end + c.frame && k.end <= c.duration + c.frame { Timeline.trim(k.id, atStart: false, to: end, ripple: false, comp: c.id, in: &p) }
             return ((out.count, out.reduce(0) { $0 + $1.1 - $1.0 }, c.duration, c.id, p), "Cut out \(Read.count(out.count, "pause"))")
         }
         let c = new.comp(comp)
-        if cuts == 0 { return CommandResult("No pause of \(Show.seconds(minimum)) or more was found in \(Finder.some(list)). “threshold” -30 finds more, “minimum” 0.3 shorter ones.", data: ["cuts": 0]) }
-        return CommandResult("Cut \(Read.count(cuts, "pause")) out (\(Show.seconds(gone))): the timeline went from \(Show.time(old)) to \(Show.time(c?.duration ?? 0)).\(beds.isEmpty ? "" : " \(Finder.some(beds)) stayed whole.")", data: ["cuts": .num(cuts), "seconds": .number(gone.tidy), "duration": .number((c?.duration ?? 0).tidy)])
+        if cuts == 0 { return CommandResult("No pause of \(Show.seconds(minimum)) or more was found in \(Finder.some(voices))\(voices.allSatisfy(silent) ? ": nobody talks in \(voices.count == 1 ? "it" : "them")." : (below.isEmpty ? ". “threshold” -30 finds more, “minimum” 0.3 shorter ones." : "."))\(notes.joined())", data: ["cuts": 0]) }
+        return CommandResult("Cut \(Read.count(cuts, "pause")) out (\(Show.seconds(gone))): the timeline went from \(Show.time(old)) to \(Show.time(c?.duration ?? 0)).\(beds.isEmpty ? "" : " \(Finder.some(beds)) stayed whole.")\(notes.joined())", data: ["cuts": .num(cuts), "seconds": .number(gone.tidy), "duration": .number((c?.duration ?? 0).tidy)])
     }
 
     // MARK: Other shapes

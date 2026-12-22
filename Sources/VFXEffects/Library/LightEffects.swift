@@ -3,7 +3,7 @@ import VFXCore
 enum LightEffects {
     static let all: [EffectDef] = [
         glow, bloom, halation, neonEdges, lightRays, LightFlare.lensFlare, streaks, starGlints,
-        LightScene.lightLeak, LightEdge.lightSweep, LightScene.spotlight, LightScene.goldenHour, LightShadows.windowShadows, LightShadows.waterLight,
+        LightScene.lightLeak, LightEdge.lightSweep, LightScene.spotlight, LightPortrait.portraitLight, LightScene.goldenHour, LightShadows.windowShadows, LightShadows.waterLight,
         LightEdge.rimLight, LightEdge.innerGlow, LightFlash.flicker, LightFlash.strobe, LightFlash.beatFlash, LightScene.haze,
     ]
 
@@ -41,7 +41,7 @@ enum LightEffects {
     static let glow = EffectDef(
         "glow", "Glow", .light,
         about: "Bright parts spill light around them, which suits titles, neon signs, screens and skies.",
-        tags: ["bloom", "neon", "shine", "halo", "luminous", "aura"],
+        tags: ["bloom", "neon", "shine", "halo", "luminous", "aura", "glowing", "soft glow", "text glow", "light"],
         params: [
             .percent("amount", "Amount", 100, 0...400, "How strong the light is"),
             .px("radius", "Radius", 44, 1...400, "How far the light reaches", slider: 1...200),
@@ -71,7 +71,7 @@ enum LightEffects {
     static let bloom = EffectDef(
         "bloom", "Bloom", .light,
         about: "Strong lights flood the lens: a wide, natural glow in many sizes at once, with the color of each light.",
-        tags: ["glow", "lens", "hdr", "dreamy", "highlights", "light spill", "cinematic"],
+        tags: ["glow", "lens", "hdr", "dreamy", "highlights", "light spill", "cinematic", "heavenly", "ethereal", "soft"],
         params: [
             .percent("amount", "Amount", 60, 0...300, "How much light spills"),
             .px("radius", "Spread", 170, 5...800, "How far the widest part of the glow reaches", slider: 10...400),
@@ -144,15 +144,15 @@ enum LightEffects {
     static let neonEdges = EffectDef(
         "neonEdges", "Neon Edges", .light,
         about: "Everything turns dark and its outlines light up as glowing neon tubes.",
-        tags: ["outline", "tubes", "sign", "night", "edge glow", "line art"],
+        tags: ["outline", "tubes", "sign", "night", "edge glow", "line art", "outlines", "glowing lines", "edges", "drawing", "cyberpunk"],
         params: [
             .percent("glow", "Glow", 100, 0...300, "How much light the tubes give off"),
             .px("thickness", "Thickness", 5, 1...20, "How thick the tubes are", slider: 1...12),
             .percent("detail", "Detail", 55, 0...100, "From only the strongest outlines to every small edge"),
             .percent("darken", "Darken Picture", 80, 0...100, "How dark the picture behind the tubes gets"),
             .choice("coloring", "Colors", "picture", [("picture", "From the Picture"), ("one", "One Color"), ("two", "Two Colors"), ("rainbow", "Rainbow")], "What color the tubes have"),
-            .color("color", "Color", "#FF3DAE").when("coloring", "one", "two"),
-            .color("color2", "Second Color", "#29D8FF").when("coloring", "two"),
+            .color("color", "Color", "#FF3DAE", "The color of the tubes").when("coloring", "one", "two"),
+            .color("color2", "Second Color", "#29D8FF", "The other tubes have this one").when("coloring", "two"),
             .number("speed", "Color Speed", 0.15, 0...4, .times, "How fast the rainbow travels", slider: 0...1).when("coloring", "rainbow"),
         ],
         presets: [
@@ -206,7 +206,7 @@ enum LightEffects {
     static let lightRays = EffectDef(
         "lightRays", "Light Rays", .light,
         about: "Beams of light stream out of the bright parts, away from a point: sun through clouds, stage light through smoke, a title that shines.",
-        tags: ["god rays", "beams", "sun", "volumetric", "crepuscular", "shine", "sunbeam"],
+        tags: ["god rays", "beams", "sun", "volumetric", "crepuscular", "shine", "sunbeam", "heaven", "sunshine", "rays", "holy", "dust"],
         params: [
             .percent("amount", "Amount", 100, 0...400, "How bright the beams are"),
             .spot("source", "Light Source", 32, 44, "The point the beams come from; it may lie outside the picture"),
@@ -249,7 +249,7 @@ enum LightEffects {
     static let streaks = EffectDef(
         "streaks", "Light Streaks", .light,
         about: "Long thin lines of light shoot sideways out of lamps and highlights, as with a widescreen movie lens.",
-        tags: ["anamorphic", "flare", "lens", "blue streak", "cinematic", "sci-fi", "headlights"],
+        tags: ["anamorphic", "flare", "lens", "blue streak", "cinematic", "sci-fi", "headlights", "movie lens", "horizontal", "car lights", "night"],
         params: [
             .percent("amount", "Amount", 100, 0...400, "How bright the streaks are"),
             .px("length", "Length", 620, 10...4000, "How far the streaks reach to each side", slider: 50...1600),
@@ -302,7 +302,7 @@ enum LightEffects {
     static let starGlints = EffectDef(
         "starGlints", "Star Glints", .light,
         about: "Small lights sparkle as stars with 4, 6 or 8 points, as with a star filter on the lens, for jewelry, water, city lights and Christmas.",
-        tags: ["sparkle", "cross filter", "twinkle", "glitter", "diamond", "bling", "y2k", "starburst"],
+        tags: ["sparkle", "cross filter", "twinkle", "glitter", "diamond", "bling", "y2k", "starburst", "sparkles", "stars", "shiny", "magic", "christmas"],
         params: [
             .percent("amount", "Amount", 100, 0...400, "How bright the stars are"),
             .choice("points", "Points", "4", [("4", "4"), ("6", "6"), ("8", "8")], "How many rays each star has"),

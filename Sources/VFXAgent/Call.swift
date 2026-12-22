@@ -1,5 +1,6 @@
 import Foundation
 import VFXCore
+import VFXEffects
 
 /// A command while it runs: what it was given, the project it works on, and what there is to say about it.
 /// Arguments are read leniently, and nothing is dropped in silence: what isn't understood or used ends up in the warnings.
@@ -166,10 +167,11 @@ final class Call {
     /// Goes on as if an argument hadn't been given.
     func forget(_ name: String) { given[name] = nil }
 
-    /// What was given beyond the arguments; the caller deals with it.
-    func takeRest() -> [(name: String, value: JSON)] {
-        defer { rest = [:] }
-        return rest.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+    /// What was given beyond the arguments, or only some of it; the caller deals with it.
+    func takeRest(_ which: (String) -> Bool = { _ in true }) -> [(name: String, value: JSON)] {
+        let taken = rest.filter { which($0.key) }
+        for k in taken.keys { rest[k] = nil }
+        return taken.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
     /// Notes about what the command didn't do anything with. Called when it is done.
@@ -203,14 +205,24 @@ final class Call {
     /// It can run again when someone else changed the project at the same time, so it must work from what it is given.
     func edit<R>(_ change: (inout Project) throws -> (R, String)) throws -> R {
         let id = try projectID()
-        if let draft { return try draft.edit(id, engine.host, change) }
+        func changed(_ p: inout Project) throws -> (R, String) {
+            let old = p, r = try change(&p)
+            // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out.)
+            if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { TitleUse.follow(from: old, to: &p) }
+            edited = p
+            return r
+        }
+        if let draft { return try draft.edit(id, engine.host, changed) }
         _ = open
         let before = warnings
         return try engine.host.edit(id, who: who) { p in
             warnings = before
-            return try change(&p)
+            return try changed(&p)
         }
     }
+
+    /// The project as the last change left it.
+    private(set) var edited: Project?
 
     /// What is on screen in the app.
     private(set) lazy var open: OpenState? = engine.host.open

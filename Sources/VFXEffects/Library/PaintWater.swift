@@ -4,7 +4,7 @@ extension PaintEffects {
     static let watercolor = EffectDef(
         "watercolor", "Watercolor", .paint,
         about: "Paints the picture in transparent washes on rough paper: dark pigment edges, colors that bleed into each other, white paper around it.",
-        tags: ["aquarelle", "wash", "painting", "paper", "soft", "wet"],
+        tags: ["painting", "watercolour", "aquarelle", "wash", "paper", "soft", "wet", "hand painted", "children's book"],
         params: [
             .px("size", "Wash Size", 40, 8...200, "How large and simple the patches of color are", slider: 10...110),
             .percent("pigment", "Pigment", 52, 0...100, "From pale tints to rich color"),
@@ -89,7 +89,7 @@ extension PaintEffects {
     static let gouache = EffectDef(
         "gouache", "Poster Paint", .paint,
         about: "Simplifies the picture into flat, matte shapes of opaque color with soft brushed edges, like a vintage poster or a picture book.",
-        tags: ["gouache", "flat", "poster", "matte", "illustration", "simplify", "tempera"],
+        tags: ["gouache", "flat", "poster", "matte", "illustration", "simplify", "tempera", "hand painted", "children's book"],
         params: [
             .px("size", "Shape Size", 34, 6...160, "Smaller things than this melt into their surroundings", slider: 8...90),
             .integer("tones", "Tones", 6, 2...16, "How many steps from dark to light"),

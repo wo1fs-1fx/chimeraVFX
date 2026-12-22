@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import VFXAgent
 import VFXCore
+import VFXEffects
 import VFXRender
 
 /// The open project and everything the panels share: what is selected, the undo history, saving.
@@ -56,6 +57,8 @@ final class AppModel {
     /// The clip the inspector shows: the one clicked last.
     private(set) var lead: ID?
     var keys: Set<KeyRef> = []
+    /// What `keyGroups` gave the last time.
+    @ObservationIgnored var grouped: (revision: Int, comp: ID, keys: Set<KeyRef>, list: [(prop: PropRef, indexes: [Int])])?
     var transition: TransitionRef?
     var marker: ID?
     /// The effect and the mask being worked on, within the lead clip.
@@ -85,6 +88,8 @@ final class AppModel {
     @ObservationIgnored private var toasts = 0
     /// Files being looked at before they appear in the project.
     var importing = 0
+    /// Copies being made of files macOS can't open, one after another. (Library/Converting.swift)
+    var conversions: [Conversion] = []
 
     /// A short message at the bottom of the window, with buttons for what one may want to do next ("Undo", "Show in Finder").
     func say(_ text: String, bad: Bool = false, _ buttons: [Toast.Button] = []) {
@@ -119,6 +124,7 @@ final class AppModel {
         forget()
         project = p
         revision += 1
+        ChimeraFX.prepare(p)
         player.seek(0)
         timeline.fit(0, max(10, comp.duration))
         Saved.set("lastProject", p.id)
@@ -138,6 +144,7 @@ final class AppModel {
         viewer.endPick(nil)
         viewer.bypass = nil; viewer.typing = nil; viewer.shaping = nil; viewer.fullScreen = false
         Flyout.shared.close()
+        StudioWindow.close()
         saving?.cancel()
         unsaved = false; saveProblem = nil
         project = nil
@@ -278,6 +285,8 @@ final class AppModel {
         guard let before = project else { return nil }
         var p = before
         let r = try change(&p)
+        // Boxes, lines and sizes of ready-made titles follow their words. (That can also put back what was just typed.)
+        TitleUse.follow(from: before, to: &p)
         guard !p.same(as: before) else { return r }
         if g == nil || g != gesture {
             breakGesture()
@@ -298,7 +307,9 @@ final class AppModel {
         let from = gesture == g ? base : nil
         return try edit(name, gesture: g) { p in
             if let from { p = from }
-            return try change(&p)
+            let start = p, r = try change(&p)
+            TitleUse.follow(from: start, to: &p)
+            return r
         }
     }
 
@@ -382,6 +393,7 @@ final class AppModel {
         p.counter = max(p.counter, project?.counter ?? 0)
         project = p
         revision += 1
+        ChimeraFX.prepare(p)
         prune()
         saveSoon()
         player.refresh()
@@ -416,6 +428,7 @@ final class AppModel {
     private func prune() {
         trail = trail.filter { project?.comp($0) != nil }
         let c = comp, ids = Set(c.clips.map(\.id))
+        for k in StudioWindow.windows.keys where project?.comps.contains(where: { $0.clip(k) != nil }) != true { StudioWindow.close(k) }
         if !selection.isSubset(of: ids) { selection.formIntersection(ids) }
         if let l = lead, !ids.contains(l) { lead = selection.first }
         let free = { (id: ID?) in c.clip(id).flatMap { self.isLocked($0) ? nil : $0 } }

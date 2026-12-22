@@ -6,7 +6,7 @@ extension GlitchEffects {
     static let pixelSort = EffectDef(
         "pixelSort", "Pixel Sort", .glitch,
         about: "Sorts the pixels of a brightness range into long streaks, so skies and lights melt into silky lines. Keyframe the length to let a picture run out.",
-        tags: ["pixel sorting", "streaks", "melt", "drip", "glitch art", "smear", "lines"],
+        tags: ["pixel sorting", "streaks", "melt", "drip", "glitch art", "smear", "lines", "sorting", "melting", "stretch"],
         params: [
             .px("length", "Length", 640, 0...2000, "The longest a streak can get", slider: 0...1200),
             .angle("angle", "Angle", 90, "Streaks run this way from dark to bright: 90 is down, 0 is right"),

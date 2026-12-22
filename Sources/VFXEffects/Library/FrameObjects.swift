@@ -19,7 +19,7 @@ enum FrameObjects {
         about: "Shows the picture on a modern phone, tablet, laptop or in a browser window, for app demos, product videos and screen recordings.",
         tags: ["mockup", "phone frame", "device", "smartphone", "mobile", "laptop", "computer", "tablet", "browser", "website", "app", "screen recording", "product demo", "monitor"],
         params: [
-            .choice("device", "Device", "phone", [("phone", "Phone"), ("lying", "Phone, Lying"), ("tablet", "Tablet"), ("laptop", "Laptop"), ("browser", "Browser Window")]),
+            .choice("device", "Device", "phone", [("phone", "Phone"), ("lying", "Phone, Lying"), ("tablet", "Tablet"), ("laptop", "Laptop"), ("browser", "Browser Window")], "The upright phone suits tall video, all others suit wide video"),
             .percent("size", "Size", 90, 10...200, "How much of the frame it takes", slider: 30...120),
             .angle("tilt", "Tilt", 0, "How crooked it stands", -180...180),
             .spot("focus", "Show", 50, 50, "The part of the picture on the screen, where it doesn't fit as a whole").when("device", "phone", "lying", "tablet", "laptop"),
@@ -127,15 +127,15 @@ enum FrameObjects {
     static let shapeFrame = EffectDef(
         "shapeFrame", "Shape Cutout", .frame,
         about: "Cuts the picture out as a circle, heart, star, flower, arch or cloud with a border and a shadow, for facecams, cute edits and scrapbooks.",
-        tags: ["mask", "shape mask", "circle", "heart", "star", "flower", "cloud", "arch", "blob", "hexagon", "facecam", "webcam", "picture in picture", "pip", "sticker", "crop", "cute", "inset"],
+        tags: ["mask", "shape mask", "circle", "heart", "star", "flower", "cloud", "arch", "blob", "hexagon", "facecam", "webcam", "picture in picture", "pip", "sticker", "crop", "cute", "inset", "round", "video shape"],
         params: [
-            .choice("shape", "Shape", "circle", [("circle", "Circle"), ("heart", "Heart"), ("star", "Star"), ("flower", "Flower"), ("arch", "Arch"), ("cloud", "Cloud"), ("hexagon", "Hexagon"), ("blob", "Moving Blob")]),
+            .choice("shape", "Shape", "circle", [("circle", "Circle"), ("heart", "Heart"), ("star", "Star"), ("flower", "Flower"), ("arch", "Arch"), ("cloud", "Cloud"), ("hexagon", "Hexagon"), ("blob", "Moving Blob")], "What the picture is cut into"),
             .percent("size", "Size", 86, 5...300, "Its height in the frame", slider: 20...150),
             .spot("focus", "Show", 50, 50, "The part of the picture that is in the shape"),
             .percent("zoom", "Zoom", 100, 100...600, "Goes closer to that part", slider: 100...300),
             .angle("turn", "Turn", 0, "Turns the shape, not the picture", -180...180).when("shape", "heart", "star", "flower", "arch", "cloud", "hexagon", "blob"),
             .px("border", "Border", 14, 0...300, "The line around it", slider: 0...60),
-            .color("color", "Border Color", "#FFFFFF"),
+            .color("color", "Border Color", "#FFFFFF", "The color of the line around it"),
             .percent("shadow", "Shadow", 45, 0...100, "Lifts it off what is behind"),
             .color("back", "Background", "#F4C9D6", "Clear shows the clip below"),
         ],
@@ -154,13 +154,24 @@ enum FrameObjects {
         shader: kit + """
         // The distance to a shape that is about 1 high (y down), below 0 inside.
         static float shape_(int kind, float2 q, float t) {
-          if (kind == 1) return (sdHeart(q * 1.18 - float2(0.0, 0.052)) - 0.035) / 1.18;
+          if (kind == 1) return (sdHeart(q * 1.25 - float2(0.0, 0.052)) - 0.035) / 1.25;
           if (kind == 2) return sdStar(q - float2(0.0, 0.03), 0.47, 5, 0.62) - 0.05;
-          if (kind == 3) { const float step_ = TAU / 8.0; float a = atan2(q.y, q.x) + TAU, l = length(q), f = fmod(a + step_ * 0.5, step_) - step_ * 0.5; return min(length(float2(cos(f), sin(f)) * l - float2(0.355, 0.0)) - 0.145, l - 0.36); }
-          if (kind == 4) return min(length(q + float2(0.0, 0.14)) - 0.36, sdBox(q - float2(0.0, 0.18), float2(0.36, 0.32), 0.025));
+          if (kind == 3) {
+            // One of eight petals, from its middle. Behind the corner where it meets the next one, that corner is the nearest edge: so a border keeps its width there.
+            const float step_ = TAU / 8.0; const float2 corner = float2(-0.0051, 0.1449); float f = abs(fmod(atan2(q.y, q.x) + TAU + step_ * 0.5, step_) - step_ * 0.5);
+            float2 v = float2(cos(f), sin(f)) * length(q) - float2(0.355, 0.0); return corner.x * v.y > corner.y * v.x ? -length(v - corner) : length(v) - 0.145;
+          }
+          if (kind == 4) return q.y < -0.14 ? length(q + float2(0.0, 0.14)) - 0.36 : sdBox(q + float2(0.0, 0.5), float2(0.36, 1.0), 0.025);
           if (kind == 5) {
-            float d = sdBox(q - float2(0.0, 0.24), float2(0.62, 0.17), 0.17); const float3 puffs[4] = { float3(-0.36, 0.10, 0.20), float3(-0.12, -0.10, 0.27), float3(0.20, -0.02, 0.25), float3(0.42, 0.14, 0.18) };
-            for (int i = 0; i < 4; i++) d = min(d, length(q - puffs[i].xy) - puffs[i].z); return d;
+            // Round pieces on a flat bottom: middle, radius, and which part of the rim shows (a direction, and the cosine of the angle to both sides).
+            // Inside, the nearest edge is on such a part, on the bottom, or at a corner where two pieces meet.
+            const float4 piece[6] = { float4(-0.45, 0.24, 0.17, 0.344), float4(-0.36, 0.10, 0.20, 0.742), float4(-0.12, -0.10, 0.27, 0.288), float4(0.20, -0.02, 0.25, 0.584), float4(0.42, 0.14, 0.18, 0.729), float4(0.45, 0.24, 0.17, 0.510) };
+            const float2 way[6] = { float2(-0.939, 0.344), float2(-0.775, -0.632), float2(-0.296, -0.955), float2(0.525, -0.851), float2(0.795, -0.607), float2(0.860, 0.510) };
+            const float2 corner[5] = { float2(-0.5597, 0.1102), float2(-0.3900, -0.0977), float2(0.1040, -0.2508), float2(0.4494, -0.0376), float2(0.5991, 0.1583) };
+            float d = sdBox(q - float2(0.0, 0.24), float2(0.45, 0.17), 0.0), deep = abs(q.x) < 0.45 ? 0.41 - q.y : 1.0;
+            for (int i = 0; i < 6; i++) { float2 v = q - piece[i].xy; float l = length(v); d = min(d, l - piece[i].z); if (dot(v, way[i]) > piece[i].w * l) deep = min(deep, abs(piece[i].z - l)); }
+            for (int i = 0; i < 5; i++) deep = min(deep, length(q - corner[i]));
+            return d < 0.0 ? -deep : d;
           }
           if (kind == 6) return sdStar(q, 0.46, 6, 1.0) - 0.04;
           if (kind == 7) {
@@ -174,7 +185,7 @@ enum FrameObjects {
           if (loose(fx)) return fx.src(); // letters stay as they are
           float H = min(fx.size.y, fx.size.x / (p.shape == 5 ? 1.26 : 1.0)) * p.size, u = fx.px; float2 at = fx.pos - fx.size * 0.5, q = turn(at, -p.turn);
           float d = shape_(p.shape, q / H, fx.time) * H, wide = min(p.border, 0.3 * H); float2 low = turn(at - float2(4.0, 12.0) * u, -p.turn);
-          float2 win = float2(p.shape == 5 ? 0.63 : (p.shape == 4 ? 0.37 : (p.shape == 1 ? 0.55 : 0.52)), 0.52) * H; if (abs(sin(p.turn)) > 0.01) win = max(win.x, win.y);
+          float2 win = float2(p.shape == 5 ? 0.63 : (p.shape == 4 ? 0.37 : 0.52), 0.52) * H; if (abs(sin(p.turn)) > 0.01) win = max(win.x, win.y);
           float4 c = over(seen(fx, at, win, p.focus, p.zoom), float4(0.0)); c = wide > 0.0 ? mix(tint(p.color, 1.0) + c * (1.0 - p.color.a), c, cover(d + wide)) : c;
           float s = shape_(p.shape, low / H, fx.time) * H; float4 back = fx.margin ? float4(0.0) : tint(p.back, 1.0);
           back = over(float4(0.0, 0.0, 0.0, p.shadow * (0.45 * fall(s, 9.0 * u) + 0.40 * fall(s - 6.0 * u, 34.0 * u))), back);

@@ -19,7 +19,7 @@ extension TimeEffects {
     static let stopMotion = EffectDef(
         "stopMotion", "Stop Motion", .time,
         about: "Plays like a puppet film taken picture by picture: movement goes in steps, and camera, light and outlines shift a little each time, as if someone had touched the set.",
-        tags: ["choppy", "low frame rate", "animation", "clay", "puppet", "paper", "handmade", "jerky", "boil", "on twos"],
+        tags: ["choppy", "low frame rate", "animation", "clay", "puppet", "paper", "handmade", "jerky", "boil", "on twos", "fps", "low fps", "frame rate", "12 fps", "claymation", "laggy", "cartoon"],
         params: [
             .number("rate", "Pictures per Second", 8, 1...30, .fps, "Real puppet films use 8 to 12", slider: 2...16),
             .px("shake", "Camera Jitter", 3, 0...100, "How far the camera slips from one picture to the next", slider: 0...20),
@@ -63,7 +63,7 @@ extension TimeEffects {
     static let stutter = EffectDef(
         "stutter", "Stutter", .time,
         about: "The video gets stuck and plays short bits again and again before it jumps on, like a skipping disc or a remix; every jump can punch in and split the colors.",
-        tags: ["repeat", "loop", "skip", "glitch", "remix", "beat", "jump back", "scratch", "stuck", "ping pong"],
+        tags: ["repeat", "loop", "skip", "glitch", "remix", "beat", "jump back", "scratch", "stuck", "ping pong", "boomerang", "rewind", "back and forth", "lag", "buffering", "freeze", "reverse", "replay"],
         params: [
             .number("length", "Bit Length", 0.17, 0.02...2, .seconds, "How long the bit is that gets repeated", slider: 0.03...0.6),
             .integer("times", "Repeats", 4, 2...16, "How often a bit plays before the video jumps on"),
@@ -101,7 +101,7 @@ extension TimeEffects {
     static let strobeFrames = EffectDef(
         "strobeFrames", "Strobe Frames", .time,
         about: "Like dancing under a strobe light: every flash freezes the picture for a moment, then it sinks into the dark until the next one.",
-        tags: ["strobe", "flash", "freeze", "club", "disco", "blink", "party", "dark", "lightning", "beat"],
+        tags: ["strobe", "flash", "freeze", "club", "disco", "blink", "party", "dark", "lightning", "beat", "frame", "freeze frame", "stop", "stroboscope"],
         params: [
             .number("rate", "Flashes per Second", 4, 0.25...30, .times, "More than 3 a second can be dangerous for people with photosensitive epilepsy, so warn your viewers", slider: 0.5...15),
             .percent("dark", "Darkness", 92, 0...100, "How dark it gets between the flashes"),
@@ -119,6 +119,7 @@ extension TimeEffects {
         ],
         memory: .frames { p, _, time in [p.bool("freeze") ? Double(held(p["rate"], time, skip: p["uneven"])) / p["rate"] - time : 0] },
         margin: { _ in 4 },
+        stage: .moments,
         shader: holds + """
         float4 effect(FX fx, P p) {
           float ago = fx.time * p.rate - float(held(fx, p.rate, p.uneven)), out_ = mix(0.10, 1.4, p.glow * p.glow); // in flashes: how long ago the last one was, and how long its light lasts

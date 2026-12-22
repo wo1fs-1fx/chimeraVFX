@@ -61,8 +61,9 @@ private struct ShortcutBoard: NSViewRepresentable {
         private var tall: CGFloat = 0
         private var words: [Words] = []
         private var caps: [CGRect] = []
-        /// Each line for VoiceOver.
+        /// Each line for VoiceOver, and the elements made from them once it asks. (It doesn't hold on to what it is given.)
         private var spoken: [(text: String, rect: CGRect)] = []
+        private var elements: [NSAccessibilityElement] = []
 
         override var isFlipped: Bool { true }
 
@@ -75,7 +76,7 @@ private struct ShortcutBoard: NSViewRepresentable {
 
         private static let title: [NSAttributedString.Key: Any] = [.font: Theme.font(10, 600), .kern: 0.9, .foregroundColor: Theme.accent]
         private static let plain: [NSAttributedString.Key: Any] = [.font: Theme.font(12, 480), .foregroundColor: Theme.text]
-        private static let key: [NSAttributedString.Key: Any] = [.font: Theme.font(10.5, 560), .foregroundColor: Theme.text2]
+        private static let key: [NSAttributedString.Key: Any] = [.font: Keycaps.font, .foregroundColor: Theme.text2]
 
         /// Finds everything its place and says how tall it all is.
         func arrange(_ width: CGFloat) -> CGFloat {
@@ -94,17 +95,16 @@ private struct ShortcutBoard: NSViewRepresentable {
                 ends[i] = y
             }
             tall = ends.max() ?? 0
-            setAccessibilityChildren(nil)
+            elements = []
             return tall
         }
 
         private func line(_ l: ShortcutGroup.Line, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat) -> CGFloat {
             let keys = l.ways.map { $0.map { NSAttributedString(string: $0, attributes: Board.key) } }
             let sizes = keys.map { $0.map { $0.size() } }
-            func cap(_ s: CGSize) -> CGFloat { max(19, (s.width + 11).rounded(.up)) }
             // Caps of one shortcut stand 3 points apart, another way to do the same 7.
             var taken: CGFloat = -7
-            for way in sizes { taken += 4; for s in way { taken += cap(s) + 3 } }
+            for way in sizes { taken += 4; for s in way { taken += Keycaps.width(s.width) + 3 } }
             let text = NSAttributedString(string: l.words, attributes: Board.plain), room = max(40, width - taken - 14), one = text.size()
             // What doesn't fit takes a second line.
             let high = one.width <= room ? one.height : min(one.height * 2, text.boundingRect(with: CGSize(width: room, height: 100), options: .usesLineFragmentOrigin).height)
@@ -113,7 +113,7 @@ private struct ShortcutBoard: NSViewRepresentable {
             var kx = x + width - taken
             for (w, way) in keys.enumerated() {
                 for (k, t) in way.enumerated() {
-                    let s = sizes[w][k], r = CGRect(x: kx, y: (middle - 9.5).rounded(), width: cap(s), height: 19)
+                    let s = sizes[w][k], r = CGRect(x: kx, y: (middle - 9.5).rounded(), width: Keycaps.width(s.width), height: 19)
                     caps.append(r)
                     words.append(Words(text: t, rect: CGRect(x: r.midX - s.width / 2, y: r.midY - s.height / 2, width: s.width + 1, height: s.height)))
                     kx += r.width + 3
@@ -125,19 +125,24 @@ private struct ShortcutBoard: NSViewRepresentable {
         }
 
         override func draw(_ dirty: NSRect) {
-            for r in caps where r.intersects(dirty) {
-                Theme.void.faded(0.55).setFill()
-                NSBezierPath(roundedRect: r.offsetBy(dx: 0, dy: 1), xRadius: 5, yRadius: 5).fill()
-                Theme.raised.setFill()
-                NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill()
-                Theme.edge.setStroke()
-                NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4.5, yRadius: 4.5).stroke()
-            }
+            for r in caps where r.intersects(dirty) { Keycaps.cap(r) }
             for w in words where w.rect.intersects(dirty) { w.text.draw(with: w.rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]) }
         }
 
         override func accessibilityChildren() -> [Any]? {
-            spoken.map { s in NSAccessibilityElement.element(withRole: .staticText, frame: NSAccessibility.screenRect(fromView: self, rect: s.rect), label: s.text, parent: self) }
+            if elements.isEmpty {
+                elements = spoken.map { s in
+                    let e = NSAccessibilityElement()
+                    e.setAccessibilityRole(.staticText)
+                    e.setAccessibilityValue(s.text)
+                    e.setAccessibilityEnabled(true)
+                    e.setAccessibilityParent(self)
+                    // (Counted from the bottom, whatever the view does.)
+                    e.setAccessibilityFrameInParentSpace(CGRect(x: s.rect.minX, y: bounds.height - s.rect.maxY, width: s.rect.width, height: s.rect.height))
+                    return e
+                }
+            }
+            return elements
         }
     }
 }

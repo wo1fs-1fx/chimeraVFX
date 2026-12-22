@@ -332,6 +332,24 @@ import Testing
         #expect(k.pictureTime(at: 1, frame: f) == k.sourceTime(at: 1))
     }
 
+    /// The other way round every frame shows what the one as far from the other end showed, with a time curve too, and twice is as before.
+    @Test func turnedRound() {
+        let r = FrameRate(29.97), f = 1 / r.value, long = 100
+        var k = Clip(id: "c", kind: .video, duration: r.time(ofFrame: long))
+        k.sourceIn = 5
+        var curve = k
+        curve.props["timeRemap"] = Prop(5, keys: [Keyframe(0, 5), Keyframe(1, 7), Keyframe(k.duration, .number(7.5))])
+        for old in [k, curve] {
+            func shown(_ k: Clip) -> [Double] { (0..<long).map { k.pictureTime(at: r.time(ofFrame: $0), frame: f) } }
+            func same(_ a: [Double], _ b: [Double]) -> Bool { zip(a, b).allSatisfy { abs($0 - $1) < 1e-6 } }
+            var n = old
+            n.reverse()
+            #expect(same(shown(n), shown(old).reversed()) && n.playsBackwards)
+            n.reverse()
+            #expect(same(shown(n), shown(old)) && !n.playsBackwards)
+        }
+    }
+
     @Test func edgesStopAtWholeFrames() {
         var p = project()
         p.media[0].duration = 10.01

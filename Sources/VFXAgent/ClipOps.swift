@@ -31,7 +31,7 @@ extension Op {
         Op("add_text", .clips, .changes, "Puts text over the video. Any text property can be given: size, font, weight, color, position, strokeWidth, boxColor…", [
             .need("text", .text, "What it says; \\n starts a new line", aliases: ["content", "caption", "title", "string", "message"]),
             .at, .duration, .end,
-            Arg("position", .value, "Where: \"center\", \"top\", \"bottom left\"… or \"x, y\" in pixels from the middle", aliases: ["pos", "location", "place", "xy"]),
+            Arg("position", .value, "Where: \"center\", \"top\", \"bottom left\"… or \"x, y\" in pixels from the middle. Without it the middle, or beside other text that shows then", aliases: ["pos", "location", "place", "xy"]),
             Arg("size", .number, "Letter size in pixels; 96 is a title, 48 a subtitle", aliases: ["font_size", "text_size"]),
             Arg("color", .value, "Letter color, like white or #FFCC00", aliases: ["text_color", "font_color"]),
             Arg("font", .text, "Font family; Archivo without it", aliases: ["font_family"]),
@@ -46,7 +46,8 @@ extension Op {
         Op("add_title", .clips, .changes, "Puts a designed, animated title on the video: lower thirds, openers, captions, credits (list_titles)", [
             Arg("title", .text, "Which design (list_titles); Clean Title without it"),
             Arg("texts", .list, "What it says: a list of lines in the order of its fields, or {\"Name\": \"…\", \"Role\": \"…\"}", aliases: ["text", "fields", "lines", "content"]),
-            .at, .duration, .end, Arg("color", .value, "Main color, instead of the design's own"), .lane, .comp,
+            .at, .duration, .end, Arg("position", .value, "Where, like \"top\" or \"0, -600\" (from the middle); where the design has it without it", aliases: ["pos", "xy"]),
+            Arg("scale", .number, "How large, in percent of the design", aliases: ["zoom"]), Arg("color", .value, "Main color, instead of the design's own"), .lane, .comp,
         ], aliases: ["add_lower_third", "apply_title", "title"], order: ["title", "texts", "at"], example: ["title": "lower third", "texts": ["Ada Lovelace", "Mathematician"], "at": 2], reading: { given, rest in
             Adding.timed(&given, &rest)
             Adding.design(&given, &rest)
@@ -196,17 +197,18 @@ enum Adding {
     static func report(_ ids: [ID], _ call: Call, _ comp: ID, _ p: Project, title: String? = nil, extra: [String: JSON] = [:]) -> CommandResult {
         guard let c = p.comp(comp) else { return CommandResult("Done.") }
         let clips = ids.compactMap { c.clip($0) }
-        guard let first = clips.first, let last = clips.last else { return CommandResult("Nothing was added.") }
+        // What a title says stands for it: it is what gets another color or other words.
+        guard let first = (title != nil ? Titles.main(clips) : nil) ?? clips.first, let end = clips.map(\.end).max(), let start = clips.map(\.start).min() else { return CommandResult("Nothing was added.") }
         let list = clips.prefix(30).map { "\($0.label) \(Show.span($0))" }.joined(separator: ", ") + (clips.count > 30 ? "…" : "")
         var text: String
-        if let title {
-            let lanes = Set(clips.map(\.lane)).sorted()
-            text = "Added the title “\(title)”: \(list) on \(lanes.count == 1 ? Show.lane(first.lane) : "lanes \(lanes[0]) to \(lanes[lanes.count - 1])")."
-        } else { text = clips.count == 1 ? "Added \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." : "Added \(Read.count(clips.count, "clip")): \(list) on \(Show.lane(first.lane))." }
-        let pictures = Edits.pictureEnd(c), end = clips.map(\.end).max() ?? 0
+        if let title, clips.count > 1 {
+            let parts = Titles.parts(first.id, c)
+            text = "Added the title “\(title)” \(Titles.ids(parts)) at \(Show.span(parts.map(\.start).min() ?? 0, end)) \(Titles.lanes(parts)): \(Titles.contents(parts)). Any of these ids places, moves, trims or deletes all of it."
+        } else if let title { text = "Added the title “\(title)”: \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." } else { text = clips.count == 1 ? "Added \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." : "Added \(Read.count(clips.count, "clip")): \(list) on \(Show.lane(first.lane))." }
+        let pictures = Edits.pictureEnd(c)
         text += " The timeline is \(Show.time(c.duration)) long."
         if pictures > 0, first.lane != 0, end > pictures + c.frame, end > c.duration - c.frame { call.warn("\(clips.count == 1 ? "It goes" : "They go") on \(Show.seconds(end - pictures)) after the last picture on the main lane; the background is \(c.background == .black ? "black" : "empty") there. \(first.kind == .audio ? "To end with the picture: {\"op\": \"trim\", \"clip\": \"\(first.id)\", \"end\": \(pictures.short)}." : "")".trimmingCharacters(in: .whitespaces)) }
-        var d: [String: JSON] = ["clip": .string(first.id), "clips": .list(clips.map(\.id)), "start": .number(first.start.tidy), "end": .number(last.end.tidy), "lane": .num(first.lane)]
+        var d: [String: JSON] = ["clip": .string(first.id), "clips": .list(clips.map(\.id)), "start": .number(start.tidy), "end": .number(end.tidy), "lane": .num(first.lane)]
         d.merge(extra) { _, b in b }
         return CommandResult(text, data: .object(d))
     }
@@ -317,7 +319,9 @@ enum Adding {
             let last = more.filter { Easing.key($0.name) == "position" }
             try Setter(call: call, comp: f.comp.id).apply(more.filter { Easing.key($0.name) != "position" }, to: [k.id], lenient: true, in: &p)
             fitText(k.id, f.comp.id, sized: call.has("size"), call, in: &p)
+            let placed = !last.isEmpty || p.comp(f.comp.id)?.clip(k.id)?.props["position"] != nil
             try finish([k.id], last, call, f.comp.id, in: &p)
+            if !placed { Titles.dodge([k.id], f.comp.id, call, in: &p) }
             return ((k.id, f.comp.id, p), "Add text “\(Setter.title(words))”")
         }
         if let c = new.comp(comp), let k = c.clip(id) { Check.overlaps(k, new, c).forEach(call.warn) }
@@ -354,16 +358,14 @@ enum Adding {
         let said = Easing.key(call["shape"]?.text ?? ""), kind = try call.choice("shape", ClipProps.shapes.map(\.id), also: words) ?? "rectangle"
         var more = call.takeRest()
         // A line has no inside: its color is the one of its outline.
-        let bare = ["line", "arrow"].contains(kind)
+        let bare = ["line", "arrow", "arc"].contains(kind)
         for a in ["size", "fill", "stroke", "strokeWidth", "position"] { if let v = call[a] { more.append((bare && a == "fill" && !call.has("stroke") ? "stroke" : a, v)) } }
         if let n = ["triangle": 3, "pentagon": 5, "hexagon": 6][said], !more.contains(where: { ["points", "sides"].contains(Easing.key($0.name)) }) { more.append(("points", .num(n))) }
         if said == "roundedrectangle", !more.contains(where: { ["round", "cornerradius", "radius"].contains(Easing.key($0.name)) }) { more.append(("round", 40)) }
         let (id, comp, new): (ID, ID, Project) = try call.edit { p in
             let f = try call.finder(p), start = try f.moment("at") ?? 0
             var k = Clip(id: p.newID("c"), kind: .shape, name: ClipProps.shapes.first { $0.id == kind }?.name ?? kind, duration: try length(call, f, usual: 4, start: start))
-            if kind != "rectangle" { k.props["shape"] = Prop(.text(kind)) }
-            // Lines and arrows are nothing but their outline.
-            if kind == "line" || kind == "arrow" { k.props["shapeSize"] = Prop(.point(Vec2(600, 0) * f.comp.unit)); k.props["strokeWidth"] = Prop(.number((8 * f.comp.unit).rounded())) } else if f.comp.unit != 1 { k.props["shapeSize"] = Prop(.point(Vec2(400, 400) * f.comp.unit)) }
+            k.props = ClipProps.newShape(kind, unit: f.comp.unit)
             if said == "square", let s = call["size"].flatMap(Read.numbers), s.count == 1 { more.removeAll { $0.name == "size" }; more.append(("size", .string("\(s[0].value), \(s[0].value)"))) }
             try stretch(&k, call, f)
             k = try Spot.place(k, .above, call, f, in: &p)
@@ -444,6 +446,7 @@ enum Adding {
             if !other.isEmpty { throw CommandError("There is no title “\(name)”.\(other)") }
             throw CommandError(all.isEmpty ? "There are no title designs in this version. Use add_text with a motion instead." : "There is no title “\(name)”.\(Words.meant(name, all.map(\.name))) Titles: \(all.map(\.name).joined(separator: ", ")).")
         }
+        let own = Set(t.fields.map { Easing.key($0.name) }), place = call.takeRest { Titles.isCommon($0) && !own.contains(Easing.key($0)) } + ["position", "scale"].compactMap { n in call[n].map { (n, $0) } }
         let texts = try lines(call["texts"], t, call), color = try call["color"].map { j -> RGBA in
             guard let c = Read.color(j) else { throw CommandError("“color” is a color like gold or #FFCC00, not \(Read.quoted(j)).") }
             return c
@@ -451,6 +454,9 @@ enum Adding {
         let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), start = f.comp.snapToFrame(try f.moment("at") ?? 0), long = try length(call, f, usual: t.id == "progressBar" ? max(t.duration, f.comp.duration - start) : t.duration, start: start)
             let ids = try build(t, texts, start: start, duration: max(f.comp.frame, f.comp.snapToFrame(long)), color: color, lane: call["lane"].flatMap { Setter.lane($0, f.comp) }, f.comp.id, in: &p)
+            // First its size, because where it fits depends on that.
+            try Setter(call: call, comp: f.comp.id).apply(place.filter { $0.name == "scale" } + place.filter { $0.name != "scale" }, to: ids, in: &p)
+            if !place.contains(where: { $0.name != "scale" }) { Titles.dodge(ids, f.comp.id, call, in: &p) }
             return ((ids, f.comp.id, p), "Add title “\(texts.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? t.name)”")
         }
         if let c = new.comp(comp) { for k in ids.compactMap({ c.clip($0) }) where k.kind == .text { Check.overlaps(k, new, c, except: Set(ids)).forEach(call.warn) } }
@@ -468,7 +474,12 @@ enum Adding {
         } else if let a = j?.array {
             if a.count > out.count { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the other texts were left out.") }
             for (i, v) in a.prefix(out.count).enumerated() { out[i] = v.text ?? v.first("text", "value")?.text ?? "" }
-        } else if let s = j?.text { out = zip(out.indices, s.replacingOccurrences(of: "\\n", with: "\n").split(separator: "\n", maxSplits: max(0, out.count - 1), omittingEmptySubsequences: false).map(String.init) + out).map { $1 } }
+        } else if let s = j?.text?.replacingOccurrences(of: "\\n", with: "\n") {
+            // Lines, "Ada Lovelace | Mathematician", or "Ada Lovelace, Mathematician" where a name and a role are asked for.
+            let role = t.fields.count == 2 && t.fields[0].name == "Name", mark: Character = s.contains("\n") || out.count < 2 ? "\n" : s.contains("|") ? "|" : role && s.contains(",") ? "," : "\n"
+            let parts = s.split(separator: mark, maxSplits: max(0, out.count - 1), omittingEmptySubsequences: false).map { mark == "\n" ? String($0) : $0.trimmingCharacters(in: .whitespaces) }
+            for (i, v) in parts.enumerated() where i < out.count { out[i] = v }
+        }
         // Named directly: "Name": "Ada".
         let first: Set<String> = ["headline", "heading", "header", "maintext", "main", "name", "line1", "toptext"], second: Set<String> = ["subtitle", "subtext", "subheading", "subheadline", "tagline", "role", "jobtitle", "description", "line2", "secondarytext", "bottomtext", "secondline"]
         for r in call.takeRest().sorted(by: { first.contains(Easing.key($0.name)) && !first.contains(Easing.key($1.name)) }) {

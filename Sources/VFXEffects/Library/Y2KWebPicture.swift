@@ -11,7 +11,7 @@ extension Y2KEffects {
     static let animatedGif = EffectDef(
         "animatedGif", "Animated GIF", .y2k,
         about: "The clip as a small moving web picture: few colors mixed in patterns, big pixels, a handful of frames a second, a white fringe around cut-outs. It can loop, and load line by line over a slow connection.",
-        tags: ["gif", "web", "internet", "homepage", "90s website", "dial-up", "loading", "loop", "reaction", "meme", "dither", "low quality", "webcore", "pixelated", "y2k", "2000s"],
+        tags: ["gif", "web", "internet", "homepage", "90s website", "dial-up", "loading", "loop", "reaction", "meme", "dither", "low quality", "webcore", "pixelated", "y2k", "2000s", "gifs", "early internet", "old web page", "website", "flash animation", "animation", "8-bit", "animated"],
         params: [
             .number("lines", "Resolution", 240, 24...720, .none, "How many pixels it is high", slider: 48...480),
             .choice("colors", "Colors", "some", [("web", "216 Web Colors"), ("many", "The Best 64"), ("some", "The Best 32"), ("few", "The Best 16"), ("handful", "The Best 8")], "How many colors the file may use"),
@@ -32,7 +32,7 @@ extension Y2KEffects {
         assets: [.blueNoise],
         memory: .frames { p, _, time in [shown(p, time)] },
         animated: true,
-        shader: """
+        shader: RetroKit.dots + """
         // The small picture lies in the corner of the first and third step, one texel for each of its pixels.
         static float pixelOf(FX fx, P p) { return max(min(fx.size.x, fx.size.y) / p.lines, 1.0); }
         static int2 gridOf(FX fx, P p) { return int2(max(ceil(fx.size / pixelOf(fx, p) - 0.01), 1.0)); }
@@ -109,13 +109,19 @@ extension Y2KEffects {
         }
         float4 page(FX fx, P p) {
           if (any(fx.uv < 0.0) || any(fx.uv >= 1.0)) return 0.0;
-          int2 t = clamp(int2(floor(fx.pos / pixelOf(fx, p))), int2(0), gridOf(fx, p) - 1);
-          if (fx.time < p.load) {
-            float all = float(gridOf(fx, p).y), lines = all * fx.time / p.load; int y = t.y; for (int i = 0; i < 8 && y >= 0 && !arrived(y, lines, all); i++) y--;
-            float solid = min(min(fx.src(float2(0.02)).a, fx.src(float2(0.98, 0.02)).a), min(fx.src(float2(0.02, 0.98)).a, fx.src(float2(0.98)).a));
-            if (y < 0 || !arrived(y, lines, all)) return empty(fx) * step(0.5, solid); t.y = y;
+          float d = pixelOf(fx, p); int2 n = gridOf(fx, p), first = int2(floor((fx.pos - 0.5) / d)); float all = float(n.y), lines = all * fx.time / max(p.load, 1e-3), sum = 0.0; float4 c = 0.0;
+          for (int i = 0; i < 4; i++) {
+            int2 t = first + int2(i & 1, i >> 1); if (any(t < 0) || any(t >= n)) continue; float2 w = covered(fx.pos, float2(t) * d, float2(t + 1) * d); if (w.x * w.y <= 0.0) continue; sum += w.x * w.y;
+            if (fx.time < p.load) {
+              int y = t.y; for (int k = 0; k < 8 && y >= 0 && !arrived(y, lines, all); k++) y--;
+              if (y < 0 || !arrived(y, lines, all)) {
+                float solid = min(min(fx.src(float2(0.02)).a, fx.src(float2(0.98, 0.02)).a), min(fx.src(float2(0.02, 0.98)).a, fx.src(float2(0.98)).a)); c += empty(fx) * step(0.5, solid) * w.x * w.y; continue;
+              }
+              t.y = y;
+            }
+            float4 s = fx.passT[2].read(uint2(t)); c += float4(s.rgb * s.a, s.a) * w.x * w.y;
           }
-          float4 c = fx.passT[2].read(uint2(t)); return float4(c.rgb * c.a, c.a);
+          return c / max(sum, 1e-4);
         }
         """)
 }

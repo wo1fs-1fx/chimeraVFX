@@ -93,6 +93,8 @@ enum MainMenu {
         }
         var line: NSMenuItem { .separator() }
         let open = { m.project != nil }, some = { !m.selection.isEmpty }, keyed = { !m.keys.isEmpty }, clips = { !m.comp.clips.isEmpty }
+        // Pictures and titles have no speed.
+        let timed = { m.clips.contains { $0.kind.hasSourceTime } }
         // While text is being edited, Cut, Copy, Paste and Undo belong to the text (Undo only as long as there is typing to take back).
         let typing = { NSApp.keyWindow?.firstResponder is NSText }, always = { true }
         func text(_ s: Selector) -> Bool { if typing() { NSApp.sendAction(s, to: nil, from: nil); return true }; return false }
@@ -129,8 +131,8 @@ enum MainMenu {
             system("Close Window", #selector(NSWindow.performClose(_:)), "w"),
         ])
         menu("Edit", [
-            ActionItem("Undo", "z", if: { !m.done.isEmpty || typing() }, label: { m.done.last.map { "Undo \($0.name)" } ?? "Undo" }, awake: typing) { if !typed(redo: false) { m.undo() } },
-            ActionItem("Redo", "z", [.command, .shift], if: { !m.undone.isEmpty || typing() }, label: { m.undone.last.map { "Redo \($0.name)" } ?? "Redo" }, awake: typing) { if !typed(redo: true) { m.redo() } },
+            ActionItem("Undo", "z", if: { !m.done.isEmpty || typing() }, label: { m.done.last.map { "Undo \($0.name.gist.typeset)" } ?? "Undo" }, awake: typing) { if !typed(redo: false) { m.undo() } },
+            ActionItem("Redo", "z", [.command, .shift], if: { !m.undone.isEmpty || typing() }, label: { m.undone.last.map { "Redo \($0.name.gist.typeset)" } ?? "Redo" }, awake: typing) { if !typed(redo: true) { m.redo() } },
             line,
             ActionItem("Cut", "x", awake: typing) { if !text(#selector(NSText.cut(_:))) { m.cut() } },
             ActionItem("Copy", "c", awake: typing) { if !text(#selector(NSText.copy(_:))) { m.copy() } },
@@ -150,10 +152,10 @@ enum MainMenu {
         // (Lists that mix kinds of items are put together step by step: as one expression they take the compiler forever.)
         var speeds: [NSMenuItem] = []
         for s in [25.0, 50, 75, 100, 125, 150, 200, 400] {
-            speeds.append(ActionItem("\(Int(s)) %", if: some, on: { m.clip.map { abs($0.speed * 100 - s) < 0.01 } ?? false }) { m.setSpeed(s / 100) })
+            speeds.append(ActionItem("\(Int(s)) %", if: timed, on: { m.clip.map { abs($0.speed * 100 - s) < 0.01 } ?? false }) { m.setSpeed(s / 100) })
         }
         speeds += [line,
-            ActionItem("Reverse", "r", [.command, .shift], if: some, on: { m.clip?.playsBackwards ?? false }) { m.reverse() },
+            ActionItem("Reverse", "r", [.command, .shift], if: timed, on: { m.clip?.playsBackwards ?? false }) { m.reverse() },
             ActionItem("Freeze Frame", "f", .option, if: clips) { m.freeze() },
             ActionItem("Time Remap", "t", [.command, .option], if: { m.clip?.kind.hasSourceTime ?? false }, on: { !(m.clip?.props["timeRemap"]?.keys.isEmpty ?? true) }) { if let k = m.lead { m.remapTime(k) } },
         ]
@@ -215,8 +217,9 @@ enum MainMenu {
             sub("Title", TitlePreset.Group.allCases.map { g in sub(g.name, PresetRegistry.shared.titles.filter { $0.group == g }.map { t in ActionItem(t.name, if: open) { m.use(.title(t.id)) } }) }),
             sub("Generator", EffectRegistry.shared.all.filter { $0.kind == .generator }.sorted { $0.name < $1.name }.map { d in ActionItem(d.name, if: open) { m.use(.generator(d.id, preset: nil)) } }),
             line,
-            ActionItem("Crossfade", "t", if: clips) { m.use(.transition("crossfade", preset: nil)) },
-            sub("Transition", EffectRegistry.shared.all.filter { $0.kind == .transition }.sorted { $0.name < $1.name }.map { d in ActionItem(d.name, if: clips) { m.use(.transition(d.id, preset: nil)) } }),
+            ActionItem("Cross Dissolve", "t", if: clips) { m.use(.transition("crossfade", preset: nil)) },
+            // On the shelves of the library: in one list they'd be longer than the screen is high.
+            sub("Transition", Catalog.shelves(.transitions).map { s in sub(s.title, s.cards.map { c in ActionItem(c.name, if: clips) { m.use(c.item) } }) }),
         ])
         menu("Effects", EffectCategory.allCases.filter { $0 != .transition && $0 != .generate }.compactMap { c in
             let list = EffectRegistry.shared.all.filter { $0.category == c }.sorted { $0.name < $1.name }

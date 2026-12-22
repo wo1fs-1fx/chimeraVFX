@@ -98,7 +98,7 @@ enum Edits {
                 change(k.id, comp, in: &p) { $0 = n }
                 gone = nil
             }
-            if let gone { p.edit(comp) { c in c.clips.removeAll { $0.id == gone } } }
+            if let gone { p.edit(comp) { c in c.clips.removeAll { $0.id == gone }; Timeline.forget([gone], in: &c) } }
         }
     }
 
@@ -118,6 +118,26 @@ enum Edits {
             for i in c.markers.indices where c.markers[i].t >= b - e { c.markers[i].t = max(0, c.markers[i].t - d) }
             Timeline.pack(&c)
         }
+    }
+
+    /// After an edge of a clip was moved: what moves at its start still does it at its start, and what moves at its end at its end. Else a title that
+    /// fades out, made longer, would be gone for the rest of its time. A movement over the whole clip goes on to last all of it, and everything else
+    /// stays at its moment. `from` is how long the clip was, `head` how much of its start is gone. True when that changed something.
+    @discardableResult static func carry(_ id: ID, from old: Double, head: Double, _ comp: ID, in p: inout Project) -> Bool {
+        guard let c = p.comp(comp), let k = c.clip(id) else { return false }
+        var x = k
+        carry(&x, from: old, head: head, frame: c.frame)
+        if x == k { return false }
+        change(id, comp, in: &p) { $0 = x }
+        return true
+    }
+
+    /// The same for a clip that isn't on the timeline yet, and only for some of its properties.
+    static func carry(_ k: inout Clip, from old: Double, head: Double, frame: Double, _ which: (String) -> Bool = { _ in true }) {
+        // Many movements stop a moment before the end: that is at the end, too.
+        let new = k.duration, near = max(frame * 1.5, min(0.35, old * 0.1)), place = "\(k.id).position"
+        if abs(new - old) < 1e-6 { return }
+        k.eachProp { key, q in if !key.hasSuffix(".timeRemap"), which(key) { q.carry(from: old, to: new, head: head, near: near, path: key == place && !q.split) } }
     }
 
     /// A media item of the project for a file: the one that is there, or a new one.
@@ -143,37 +163,6 @@ enum Edits {
     /// A lane no clip uses, above everything.
     static func top(_ c: Comp) -> Int { max(0, c.clips.map(\.lane).max() ?? 0) + 1 }
 
-    /// Scales everything measured in pixels, for another frame size. Positions follow the width and height, sizes the shorter side.
-    static func rescale(_ c: inout Comp, from old: Vec2) {
-        let kx = Double(c.width) / old.x, ky = Double(c.height) / old.y, k = min(Double(c.width), Double(c.height)) / min(old.x, old.y)
-        guard abs(kx - 1) > 1e-6 || abs(ky - 1) > 1e-6 else { return }
-        func scaled(_ v: Value, _ s: ParamSpec) -> Value {
-            switch v {
-            case .number(let d): return .number(s.id == "wrap" ? d * kx : d * k)
-            case .point(let q): return .point(s.isPosition ? Vec2(q.x * kx, q.y * ky) : q * k)
-            default: return v
-            }
-        }
-        for i in c.clips.indices {
-            for s in c.clips[i].specs where s.unit == .px {
-                guard var q = c.clips[i].props[s.id] else { continue }
-                q.value = scaled(q.value, s)
-                for n in q.keys.indices {
-                    q.keys[n].v = scaled(q.keys[n].v, s)
-                    let f = s.isPosition ? max(kx, ky) : k
-                    q.keys[n].intoEase = q.keys[n].intoEase.map { Ease(speed: $0.speed * f, influence: $0.influence) }
-                    q.keys[n].outEase = q.keys[n].outEase.map { Ease(speed: $0.speed * f, influence: $0.influence) }
-                    q.keys[n].pathIn = q.keys[n].pathIn.map { Vec2($0.x * kx, $0.y * ky) }
-                    q.keys[n].pathOut = q.keys[n].pathOut.map { Vec2($0.x * kx, $0.y * ky) }
-                }
-                c.clips[i].props[s.id] = q
-            }
-            // Sizes that were never set follow the frame too.
-            if c.clips[i].kind == .text, c.clips[i].props["size"] == nil { c.clips[i].props["size"] = Prop(.number(((c.clips[i].spec("size")?.def.number ?? 96) * k).rounded())) }
-            if c.clips[i].kind == .shape, c.clips[i].props["shapeSize"] == nil, let d = c.clips[i].spec("shapeSize")?.def.point { c.clips[i].props["shapeSize"] = Prop(.point(d * k)) }
-        }
-    }
-
     // MARK: Motion
 
     /// Keyframes for a move from one value to another between two times of a clip.
@@ -196,5 +185,42 @@ enum Edits {
         b.blend = a.blend
         b.fit = a.fit
         b.motionBlur = a.motionBlur
+    }
+}
+
+extension Prop {
+    /// Other times for all keyframes; the curves between them keep their shape.
+    mutating func retime(_ to: [Double], path: Bool) {
+        guard to.count == keys.count else { return }
+        // In an order in which none has to pass another one.
+        for i in keys.indices.reversed() where to[i] > keys[i].t + 1e-9 { moveKey(i, to: to[i], path: path) }
+        for i in keys.indices where to[i] < keys[i].t - 1e-9 { moveKey(i, to: to[i], path: path) }
+    }
+
+    fileprivate mutating func carry(from old: Double, to new: Double, head: Double, near: Double, path: Bool) {
+        guard keys.count > 1 else { return }
+        let t = keys.map { $0.t + head }, n = keys.count
+        func still(_ i: Int) -> Bool {
+            if keys[i].v == keys[i + 1].v { return true }
+            guard let a = keys[i].v.components, let b = keys[i + 1].v.components, a.count == b.count else { return false }
+            return zip(a, b).allSatisfy { abs($0 - $1) < 1e-6 }
+        }
+        // What lies between the two: the longest rest, or the one movement that takes most of the clip.
+        let gaps = (0..<n - 1).map { (i: $0, long: t[$0 + 1] - t[$0]) }, atStart = t[0] < near, atEnd = t[n - 1] > old - near
+        guard let m = gaps.filter({ still($0.i) }).max(by: { $0.long < $1.long })?.i ?? gaps.first(where: { $0.long > old * 0.6 })?.i else {
+            // Only one movement, like a fade at the end. (Many keyframes over a longer time follow something in the picture, so they stay.)
+            guard atStart != atEnd, n < 4 || t[n - 1] - t[0] < 1.5 else { return }
+            let long = atStart ? t[n - 1] : old - t[0], k = long > new ? new / long : 1
+            retime(t.map { atStart ? $0 * k : new - (old - $0) * k }, path: path)
+            return
+        }
+        guard atStart || atEnd else { return }
+        // When both don't fit any more they get quicker.
+        let long = (atStart ? t[m] : 0) + (atEnd ? old - t[m + 1] : 0), k = long > new ? new / long : 1
+        let to = t.indices.map { i -> Double in
+            if i <= m { return atStart ? t[i] * k : t[i] - head }
+            return atEnd ? new - (old - t[i]) * k : t[i] - head
+        }
+        if zip(to, to.dropFirst()).allSatisfy({ $0 < $1 + 1e-9 }) { retime(to, path: path) }
     }
 }

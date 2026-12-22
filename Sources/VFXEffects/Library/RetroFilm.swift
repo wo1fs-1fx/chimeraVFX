@@ -4,7 +4,7 @@ extension RetroEffects {
     static let filmGrain = EffectDef(
         "filmGrain", "Film Grain", .retro,
         about: "Living grain like on real film: soft clumps that are strongest in the middle tones and change with every frame.",
-        tags: ["noise", "cinema", "analog", "texture", "movie", "stock", "35mm", "16mm"],
+        tags: ["noise", "cinema", "analog", "texture", "movie", "stock", "35mm", "16mm", "grainy", "film noise", "celluloid"],
         params: [
             .percent("amount", "Amount", 45, 0...200, "How strong the grain is"),
             .px("size", "Size", 2.6, 0.8...20, "How large the clumps are; small gauges have larger grain", slider: 1...8),
@@ -34,7 +34,7 @@ extension RetroEffects {
     static let dustScratches = EffectDef(
         "dustScratches", "Dust & Scratches", .retro,
         about: "Lays dust, hairs and scratches of an old film print over the picture and leaves everything else as it is.",
-        tags: ["dirt", "hair", "film", "old", "damage", "overlay", "specks"],
+        tags: ["dirt", "hair", "film", "old", "damage", "overlay", "specks", "scratched", "dirty film", "hairs", "lint", "scratches"],
         params: [
             .percent("amount", "Amount", 80, 0...100, "How clearly the dirt shows"),
             .percent("dust", "Dust", 45, 0...100, "How many specks"),
@@ -69,7 +69,7 @@ extension RetroEffects {
     static let oldFilm = EffectDef(
         "oldFilm", "Old Film", .retro,
         about: "A film from the early days of cinema: tinted black and white, flicker, scratches, dust and a picture that dances in the gate.",
-        tags: ["silent", "vintage", "1920s", "sepia", "black and white", "scratches", "antique", "projector", "flicker"],
+        tags: ["silent", "vintage", "1920s", "sepia", "black and white", "scratches", "antique", "projector", "flicker", "movie", "old movie", "silent movie", "slapstick", "hand-cranked", "1910s", "scratched", "vintage film"],
         params: [
             .percent("wear", "Wear", 60, 0...100, "How many scratches, specks and hairs the print has collected"),
             .choice("stock", "Stock", "sepia", [("bw", "Black & White"), ("sepia", "Sepia"), ("amber", "Amber Tint"), ("blue", "Night Blue"), ("faded", "Faded Color")], "The kind of film it was printed on"),

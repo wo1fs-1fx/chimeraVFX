@@ -96,6 +96,15 @@ extension LibraryItem {
     }
 
     var presets: [EffectPreset] { def?.presets ?? [] }
+
+    /// What using it is called.
+    var verb: String {
+        switch self {
+        case .effect, .stack, .look, .motion: return "Apply"
+        case .media: return "Append"
+        default: return "Add"
+        }
+    }
 }
 
 /// Everything ready-made, filed the way the library shows it.

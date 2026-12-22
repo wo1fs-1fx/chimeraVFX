@@ -86,6 +86,8 @@ final class StartState {
         let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: f, eventMask: [.write, .rename, .delete], queue: .main)
         s.setEventHandler { [weak self] in MainActor.assumeIsolated {
             guard let self else { return }
+            // The folder itself went away: from now on the one that takes its place counts.
+            if !s.data.isDisjoint(with: [.rename, .delete]) { s.cancel(); self.watch = nil }
             self.pending?.cancel()
             let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.changed() } }
             self.pending = w
@@ -97,6 +99,7 @@ final class StartState {
     }
 
     private func changed() {
+        if watch == nil { follow() }
         guard let m = model, let p = m.project else { return reload() }
         // Unsaved work finds out by itself when it is saved.
         guard !m.unsaved, m.store.changedByOthers(p.id) else { return }
@@ -215,22 +218,25 @@ final class StartState {
         p.canChooseDirectories = true
         p.message = "Choose videos, pictures or sound, or a folder with them. The project gets the size and frame rate of the first video."
         p.prompt = "Start"
-        p.allowedContentTypes = [.movie, .image, .audio]
+        p.allowedContentTypes = AppModel.importable
         if p.runModal() == .OK { start(from: p.urls) }
     }
 
-    /// Makes a project that fits the first video (size, frame rate, name) with the files on its timeline.
-    func start(from urls: [URL]) {
+    /// Makes a project that fits the first video (size, frame rate, name) with the files on its timeline. Files that were `converted` for it
+    /// lie in a folder that isn't needed any more when the project has its own copies.
+    func start(from urls: [URL], converted: Bool = false) {
         guard !urls.isEmpty, looking == 0 else { return }
         looking = urls.count
         let lines = lines, fps = fps, own = size(format), still = Saved.number("pictureLength", 4)
         DispatchQueue.global(qos: .userInitiated).async {
             let files = MediaProbe.expand(urls)
-            var found: [MediaItem] = [], failed: [String] = files.isEmpty ? ["There are no videos, pictures or sound files in there."] : []
-            for u in files { do { found.append(try MediaProbe.inspect(u)) } catch { failed.append(error.localizedDescription) } }
+            var found: [MediaItem] = [], failed: [String] = files.isEmpty ? ["There are no videos, pictures or sound files in there."] : [], others: [URL] = []
+            for u in files {
+                do { found.append(try MediaProbe.inspect(u)) } catch { if MediaProbe.converter != nil, MediaProbe.needsConversion(u) { others.append(u) } else { failed.append(MediaWords.why(error, u)) } }
+            }
             var made = found.isEmpty ? nil : StartState.project(with: found, lines: lines, fps: fps, own: own, still: still)
             if urls.count == 1, urls[0].hasDirectoryPath || files.first.map({ $0.path != urls[0].path }) ?? false { made?.name = StartState.title(urls[0].lastPathComponent) }
-            let new = made, problems = failed
+            let new = made, problems = failed, foreign = others
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self, let m = self.model else { return }
                 self.looking = 0
@@ -241,9 +247,13 @@ final class StartState {
                         for i in p.media.indices { p.media[i].path = Places.path(try AppModel.kept(URL(fileURLWithPath: p.media[i].path), in: p.id), project: p.id) }
                         try m.store.save(p)
                     }
+                    if converted, p.media.allSatisfy({ $0.path.hasPrefix("asset:") }) { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
                     m.open(p)
                 }
                 if let f = problems.first { m.say(problems.count == 1 ? f : "\(f) (and \(problems.count - 1) more)", bad: true) }
+                // What has to be converted joins the others later. Alone, it makes the project when it is ready.
+                if foreign.isEmpty { return }
+                if new == nil { m.offerToConvert(foreign) { [weak self] in self?.start(from: $0, converted: true) } } else { m.place(files: foreign, at: .playhead) }
             } }
         }
     }

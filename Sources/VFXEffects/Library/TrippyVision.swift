@@ -5,7 +5,7 @@ extension TrippyEffects {
     static let vertigo = EffectDef(
         "vertigo", "Vertigo", .trippy,
         about: "The center holds still while everything around it stretches, turns and blurs, as if the ground gave way.",
-        tags: ["dizzy", "spin", "zoom", "warp", "faint", "panic", "fisheye"],
+        tags: ["dolly zoom", "dizzy", "spin", "zoom", "warp", "faint", "panic", "fisheye"],
         params: [
             .percent("amount", "Stretch", 70, -100...300, "How far the edges are pulled; negative sucks them in"),
             .angle("twist", "Turn", 35, "How far the edges turn around the center"),
@@ -21,6 +21,7 @@ extension TrippyEffects {
             EffectPreset("Blackout Spin", ["amount": 60, "twist": 160, "blur": 80, "speed": 0.35]), EffectPreset("Bass Hit", ["amount": 40, "twist": 15, "beat": 100, "speed": 0.1]),
         ],
         animated: true, margin: { 200 + min(1200, max(0, $0["amount"]) * 8) },
+        follows: EffectNeed.whenBeat(),
         shader: kit + """
         float4 effect(FX fx, P p) {
           float2 q = fx.centered(p.center); float r = length(q) * 2.04 / length(float2(fx.aspect, 1.0)), t = fx.time * p.speed * TAU, jolt = p.beat * hit(fx);
@@ -43,7 +44,7 @@ extension TrippyEffects {
     static let doubleVision = EffectDef(
         "doubleVision", "Double Vision", .trippy,
         about: "Two or more views of the picture drift over each other, losing focus and splitting into colors, like after one drink too many.",
-        tags: ["drunk", "dizzy", "ghost", "overlap", "blur", "woozy", "concussion"],
+        tags: ["drunk", "dizzy", "hangover", "tipsy", "ghost", "overlap", "blur", "woozy", "concussion", "stoned", "out of body"],
         params: [
             .px("distance", "Distance", 70, 0...1000, "How far the views drift apart", slider: 0...300),
             .integer("views", "Views", 2, 2...6, "How many pictures float over each other"),
@@ -59,6 +60,7 @@ extension TrippyEffects {
             EffectPreset("Anaglyph Drift", ["distance": 24, "blur": 0, "color": 100, "sway": 0]), EffectPreset("Light Ghosts", ["views": 5, "distance": 120, "blend": "lighten", "color": 70, "beat": 40]),
         ],
         passes: [.blur(scale: 0.5) { $0["blur"] }, .run("effect")], animated: true, margin: { 40 + $0["distance"] * (0.6 + 0.01 * $0["beat"]) + $0["blur"] * 1.5 },
+        follows: EffectNeed.whenBeat(),
         shader: kit + """
         float4 effect(FX fx, P p) {
           float t = fx.time * p.speed, far_ = p.distance * 0.5 * (1.0 + 1.5 * p.beat * hit(fx)) / fx.size.y; float4 sum = float4(0.0), most = float4(0.0);
@@ -80,7 +82,7 @@ extension TrippyEffects {
     static let breathing = EffectDef(
         "breathing", "Breathing", .trippy,
         about: "Surfaces swell and sink gently as if the picture were alive, following its own shapes.",
-        tags: ["alive", "swell", "pulse", "organic", "psilocybin", "hallucination", "subtle"],
+        tags: ["hallucination", "trippy", "alive", "swell", "pulse", "organic", "mushrooms", "shrooms", "psilocybin", "subtle", "walls", "stoned"],
         params: [
             .px("amount", "Amount", 40, 0...300, "How far surfaces move", slider: 0...100),
             .px("size", "Shape Size", 60, 8...400, "Fine skin or large bodies", slider: 15...200),
@@ -96,6 +98,7 @@ extension TrippyEffects {
         ],
         passes: [.run("shape", scale: 0.25), .blur(scale: 0.25) { $0["size"] * 0.8 }, .run("effect")], animated: true, margin: { $0["amount"] * 2 },
         showcase: ["amount": 85, "light": 85, "color": 80],
+        follows: EffectNeed.whenBeat(),
         shader: kit + """
         float4 shape(FX fx, P p) { return float4(luma(fx.src().rgb), 0.0, 0.0, 1.0); }
         // A surface that rises and falls: x is its height from the picture's own light and dark, y from slow waves.
@@ -117,7 +120,7 @@ extension TrippyEffects {
     static let closedEyes = EffectDef(
         "closedEyes", "Closed-Eye Patterns", .trippy,
         about: "The glowing honeycombs, spirals and tunnels people see behind closed eyelids pulse softly and weave themselves around the picture.",
-        tags: ["phosphene", "hallucination", "honeycomb", "spiral", "tunnel", "meditation", "dream", "dmt"],
+        tags: ["hallucination", "phosphene", "trippy", "honeycomb", "spiral", "tunnel", "meditation", "dream", "dmt"],
         params: [
             .percent("amount", "Amount", 75, 0...100, "How far the eyes are closed: the picture darkens, the patterns glow"),
             .choice("pattern", "Pattern", "changing", [("changing", "Changing"), ("honeycomb", "Honeycomb"), ("spiral", "Spiral"), ("tunnel", "Tunnel"), ("web", "Web")], "What glows behind the eyelids"),
@@ -134,6 +137,7 @@ extension TrippyEffects {
             EffectPreset("Light Tunnel", ["pattern": "tunnel", "density": 12, "rainbow": 100, "speed": 2, "beat": 70]), EffectPreset("Fine Lace", ["pattern": "honeycomb", "density": 22, "amount": 55, "weave": 100]),
         ],
         passes: [.blur(scale: 0.25) { _ in 26 }, .run("pattern"), .blur(scale: 0.25) { _ in 34 }, .run("weave")], animated: true,
+        follows: EffectNeed.whenBeat(over: 20),
         shader: kit + hexagons + """
         // The light of the patterns, and in alpha how much of the picture they let through.
         float4 pattern(FX fx, P p) {
@@ -164,7 +168,7 @@ extension TrippyEffects {
     static let thirdEye = EffectDef(
         "thirdEye", "Third Eye", .trippy,
         about: "An eye opens in the middle of the picture; its iris is woven from the picture, and inside its pupil the picture and the eye go on forever.",
-        tags: ["eye", "recursive", "vision", "mystic", "all-seeing", "awakening", "portal"],
+        tags: ["eye", "recursive", "vision", "mystic", "all-seeing", "awakening", "trippy", "portal", "surreal", "weird"],
         params: [
             .percent("open", "Open", 85, 0...100, "How far the lids are open; keyframe it from 0 to let it awaken"),
             .number("size", "Size", 1, 0.1...5, .times, "How large the eye is", slider: 0.3...2),
@@ -181,6 +185,7 @@ extension TrippyEffects {
             EffectPreset("Half Asleep", ["open": 35, "speed": 0.5, "rays": 20, "glow": "#FF9AD5"]), EffectPreset("Awakening", ["size": 1.8, "rays": 100, "beat": 80, "hue": 210]),
         ],
         passes: smaller + [.run("effect")], animated: true, margin: { min(1200, 500 * $0["size"]) },
+        follows: EffectNeed.whenBeat(over: 20),
         shader: kit + far + """
         // A color of the iris: never gray, never too light or dark.
         static float3 vivid(float3 c, float3 hint, float turn_) {

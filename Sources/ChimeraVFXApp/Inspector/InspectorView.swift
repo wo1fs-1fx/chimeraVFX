@@ -13,6 +13,8 @@ struct PanelHost: NSViewRepresentable {
     let desk: Desk
     func makeNSView(context: Context) -> PanelBox { PanelBox(desk) }
     func updateNSView(_ v: PanelBox, context: Context) {}
+    // (It takes what it is given. Left out, AppKit would work its size out anew on every step of scrolling.)
+    func sizeThatFits(_ p: ProposedViewSize, nsView: PanelBox, context: Context) -> CGSize? { p.replacingUnspecifiedDimensions() }
 }
 
 /// The panel's own view. It takes what is dropped anywhere on the panel, and tells menus and popovers where in the window they belong.
@@ -82,7 +84,7 @@ struct PanelRoot: View {
             .frame(width: g.size.width, height: g.size.height, alignment: .top)
         }
         .coordinateSpace(.named(PanelRoot.space))
-        .environment(\.hostWindow, desk.window).environment(\.colorSource, desk.colors).environment(\.fieldRing, desk.ring)
+        .environment(\.hostWindow, desk.window).environment(\.colorSource, desk.colors).environment(\.fieldRing, desk.ring).environment(\.tabStops, false)
         .tint(Theme.accent.ui)
     }
 }
@@ -102,7 +104,8 @@ struct ClipPanel: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(lines, id: \.self) { LineView(desk: desk, columns: columns, line: $0) }
+                        // (Each line is one view for certain: otherwise SwiftUI looks into all of them to count what they hold.)
+                        ForEach(lines, id: \.self) { l in Pile(width: columns.width) { LineView(desk: desk, columns: columns, line: l) } }
                     }
                     .padding(.bottom, 28)
                     .background(QuietScroller())
@@ -220,21 +223,23 @@ struct TitleRow: View {
     var body: some View {
         if let k = desk.clip {
             let open = desk.isOpen(part, k), used = desk.used(part, k), count = part == .effects ? k.effects.count : (part == .masks ? k.masks.count : 0)
+            let turn = {
+                let all = Held.keys.contains(.option)
+                withAnimation(.easeOut(duration: 0.14)) { for p in all ? Part.of(k.kind) : [part] { desk.fold(p.rawValue, !open) } }
+            }
             HStack(spacing: 0) {
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui)
-                    .rotationEffect(.degrees(open ? 90 : 0)).offset(x: 1.5).frame(width: Columns.start)
+                    .rotationEffect(.degrees(open ? 90 : 0)).offset(x: 1.5).frame(width: Columns.start).accessibilityHidden(true)
                 Label10(part.title, color: over ? Theme.text : Theme.text2)
-                if count > 0 { Text("\(count)").font(Theme.digits(10, .medium).ui).foregroundStyle(Theme.text3.ui).padding(.leading, 6) } else if used { Circle().fill(Theme.accent.ui).frame(width: 5, height: 5).padding(.leading, 7).help("Something here was changed") }
+                    .accessibilityLabel(part.title).accessibilityValue(open ? "Open" : "Folded").accessibilityAddTraits([.isHeader, .isButton]).accessibilityAction { turn() }
+                if count > 0 { Text("\(count)").font(Theme.digits(10, .medium).ui).foregroundStyle(Theme.text3.ui).padding(.leading, 6) } else if used { Circle().fill(Theme.accent.ui).frame(width: 5, height: 5).padding(.leading, 7).help("Something here was changed").accessibilityElement().accessibilityLabel("Changed") }
                 Spacer(minLength: 4)
                 tools(k, used).disabled(desk.isLocked(k))
             }
             .padding(.trailing, 7)
             .frame(width: columns.width, height: 28)
             .contentShape(Rectangle())
-            .onTapGesture {
-                let all = Held.keys.contains(.option)
-                withAnimation(.easeOut(duration: 0.14)) { for p in all ? Part.of(k.kind) : [part] { desk.fold(p.rawValue, !open) } }
-            }
+            .onTapGesture { turn() }
             .onHover { over = $0 }
             .contextMenu { MenuItems(items: menu(k, open, used)) }
             .help("⌥-click to \(open ? "fold" : "open") all")
@@ -250,7 +255,7 @@ struct TitleRow: View {
                 tool("circle", .ellipse, .ellipse, "Draw a round mask on the picture. ⌥-click puts one in the middle")
                 IconButton("scribble.variable", "Draw a mask of any shape, point by point", on: desk.arms(.pen), size: 22, glyph: 11) { desk.arm(.pen, k) }
             }
-        case .blur: Switch(k.motionBlur) { on in desk.model.editClips("Motion Blur") { $0.motionBlur = on } }.padding(.trailing, Columns.edge - 7)
+        case .blur: Switch(k.motionBlur) { on in desk.model.editClips("Motion Blur") { $0.motionBlur = on } }.environment(\.controlName, part.title).padding(.trailing, Columns.edge - 7)
         default: if used, over { IconButton("arrow.uturn.backward", "Reset \(part.title)", size: 22, glyph: 10) { desk.reset(part, k) } }
         }
     }

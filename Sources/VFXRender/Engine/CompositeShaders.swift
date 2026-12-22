@@ -8,7 +8,7 @@ enum CompositeShaders {
       float4 uvA;       // picture uv -> stored uv: a b c d
       float4 uvB;       // offset x, y, taps, bicubic
       float4 yuv0, yuv1, yuv2;  // rows of the YCbCr -> RGB matrix, w is the offset
-      float4 color;     // transfer (0 SDR, 1 HLG, 2 PQ), primaries (0 709, 1 P3, 2 2020), luma scale, chroma scale
+      float4 color;     // transfer (0 SDR, 1 HLG, 2 PQ, 3 sRGB), primaries (0 709, 1 P3, 2 2020), luma scale, chroma scale
       float4 crop;      // left, top, right, bottom as 0..1 of the picture
       float4 cropMore;  // corner radius, feather (pixels), has a mask, sides that are soft (1 left, 2 top, 4 right, 8 bottom)
       float4 size;      // picture width, height, stored width, height
@@ -31,7 +31,10 @@ enum CompositeShaders {
     }
 
     static float3 toneMapped(float3 rgb, constant SourceU& u) {
-      if (u.color.x > 0.5) {
+      if (u.color.x > 2.5) { // the same light, in the numbers video has for it
+        float3 e = clamp(rgb, 0.0, 1.0), l = select(e / 12.92, pow((e + 0.055) / 1.055, 2.4), e > 0.04045);
+        rgb = min(l * 16.0, pow(l, 1.0 / 1.9609375));
+      } else if (u.color.x > 0.5) {
         float3 nits;
         if (u.color.x < 1.5) { // HLG, shown on a 1000-nit display
           float3 e = clamp(rgb, 0.0, 1.0);
@@ -78,7 +81,7 @@ enum CompositeShaders {
       return c * k;
     }
 
-    fragment float4 fs_sourceYUV(VOut in [[stage_in]], constant SourceU& u [[buffer(0)]], texture2d<float> yT [[texture(0)]], texture2d<float> cT [[texture(1)]], texture2d<float> mask [[texture(2)]]) {
+    fragment Rounded fs_sourceYUV(VOut in [[stage_in]], constant SourceU& u [[buffer(0)]], texture2d<float> yT [[texture(0)]], texture2d<float> cT [[texture(1)]], texture2d<float> mask [[texture(2)]]) {
       float2 uv = (in.uv - u.pad.xy) / u.pad.zw;
       int n = max(1, int(u.uvB.z)); float3 sum = 0.0;
       if (u.uvB.w > 0.5) {
@@ -96,7 +99,7 @@ enum CompositeShaders {
       return finishSource(float4(clamp(toneMapped(rgb, u), 0.0, 1.0), 1.0), uv, in.uv, u, mask);
     }
 
-    fragment float4 fs_sourceRGB(VOut in [[stage_in]], constant SourceU& u [[buffer(0)]], texture2d<float> t [[texture(0)]], texture2d<float> unused [[texture(1)]], texture2d<float> mask [[texture(2)]]) {
+    fragment Rounded fs_sourceRGB(VOut in [[stage_in]], constant SourceU& u [[buffer(0)]], texture2d<float> t [[texture(0)]], texture2d<float> unused [[texture(1)]], texture2d<float> mask [[texture(2)]]) {
       float2 uv = (in.uv - u.pad.xy) / u.pad.zw;
       int n = max(1, int(u.uvB.z)); float4 sum = 0.0;
       if (u.uvB.w > 0.5) sum = max(bicubic(t, stored(uv, u)), 0.0);
@@ -108,19 +111,19 @@ enum CompositeShaders {
       return finishSource(sum, uv, in.uv, u, mask);
     }
 
-    fragment float4 fs_fill(VOut in [[stage_in]], constant float4& c [[buffer(0)]]) { return premul(c); }
+    fragment Rounded fs_fill(VOut in [[stage_in]], constant float4& c [[buffer(0)]]) { return premul(c); }
 
     // Copies a picture into a texture with other margins.
     struct CopyU { float4 from, to; };
-    fragment float4 fs_copy(VOut in [[stage_in]], constant CopyU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+    fragment Rounded fs_copy(VOut in [[stage_in]], constant CopyU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
       float2 uv = (in.uv - u.to.xy) / u.to.zw;
       return t.sample(smpZero, u.from.xy + uv * u.from.zw);
     }
 
-    fragment float4 fs_times(VOut in [[stage_in]], texture2d<float> t [[texture(0)]], texture2d<float> mask [[texture(1)]]) { return t.sample(smpNearest, in.uv) * mask.sample(smpClamp, in.uv).r; }
+    fragment Rounded fs_times(VOut in [[stage_in]], texture2d<float> t [[texture(0)]], texture2d<float> mask [[texture(1)]]) { return t.sample(smpNearest, in.uv) * mask.sample(smpClamp, in.uv).r; }
 
     // Stands in for media that can't be read: violet stripes nobody takes for a picture.
-    fragment float4 fs_missing(VOut in [[stage_in]], constant float4& u [[buffer(0)]]) {
+    fragment Rounded fs_missing(VOut in [[stage_in]], constant float4& u [[buffer(0)]]) {
       float x = (in.position.x + in.position.y) / max(u.x, 0.01) / 48.0;
       float d = abs(fract(x) - 0.5) - 0.25, k = clamp(d * 48.0 * max(u.x, 0.01) * 0.7 + 0.5, 0.0, 1.0);
       return float4(mix(float3(0.13, 0.11, 0.17), float3(0.20, 0.16, 0.28), k), 1.0);
@@ -128,25 +131,62 @@ enum CompositeShaders {
 
     // The second sample picture for transition previews: the scene mirrored, in cool colors.
     // For previews: someone in front of a screen that is lit a little unevenly, with its green light on them.
-    fragment float4 fs_greenScreen(VOut in [[stage_in]], texture2d<float> t [[texture(0)]], texture2d<float> man [[texture(1)]]) {
+    fragment Rounded fs_greenScreen(VOut in [[stage_in]], texture2d<float> t [[texture(0)]], texture2d<float> man [[texture(1)]]) {
       float k = man.sample(smpClamp, in.uv).r, near = smoothstep(0.0, 1.0, man.sample(smpClamp, in.uv, level(0)).r);
       float3 screen = float3(0.13, 0.66, 0.24) * (1.08 - 0.35 * length((in.uv - float2(0.42, 0.40)) * float2(1.0, 0.8)));
       float3 c = t.sample(smpClamp, in.uv).rgb; c = mix(c, float3(c.r, max(c.g, 0.5 * (c.r + c.b)), c.b), 0.25 * near);
       return float4(mix(screen, c, k), 1.0);
     }
+    // For previews of retouching: a face in the evening light, with spots, blotches and pores. u.x: how wide the picture is for its height
+    fragment Rounded fs_face(VOut in [[stage_in]], constant float4& u [[buffer(0)]]) {
+      float2 p = (in.uv - 0.5) * float2(u.x, 1.0), q = float2(abs(p.x), p.y);
+      float3 back = mix(float3(0.95, 0.45, 0.50), float3(0.33, 0.16, 0.46), smoothstep(-0.8, 0.8, p.x + 0.4 * p.y)), hair = mix(float3(0.17, 0.09, 0.11), float3(0.30, 0.15, 0.17), vnoise(float2(p.x * 60.0, p.y * 3.0)));
+      float3 c = mix(back, hair, smoothstep(0.01, -0.01, length(p / float2(0.64, 0.95)) - 1.0));
+      // Skin: lit from the left, violet on the far side.
+      float2 f = p / float2(0.47 - 0.10 * max(p.y, 0.0), 0.70); float in_ = smoothstep(0.02, -0.02, length(f) - 1.0), far = smoothstep(0.35, 1.0, length(f));
+      float3 skin = float3(0.90, 0.66, 0.52) * (1.02 - 0.10 * p.x - 0.42 * far * smoothstep(-0.3, 0.6, p.x)) + float3(0.16, 0.02, 0.22) * far * smoothstep(0.0, 0.5, p.x);
+      skin *= 1.0 - 0.16 * exp(-pow((q.x - 0.062) / 0.022, 2.0)) * smoothstep(-0.12, 0.10, p.y) * smoothstep(0.20, 0.13, p.y) - 0.16 * exp(-dot((q - float2(0.0, 0.185)) / float2(0.06, 0.012), (q - float2(0.0, 0.185)) / float2(0.06, 0.012)));
+      skin += 0.07 * exp(-pow(q.x / 0.022, 2.0)) * smoothstep(-0.10, 0.0, p.y) * smoothstep(0.16, 0.10, p.y) + 0.05 * exp(-dot((q - float2(0.24, 0.07)) / 0.09, (q - float2(0.24, 0.07)) / 0.09));
+      // What gets retouched.
+      skin = mix(skin, skin * float3(1.02, 0.80, 0.80), 0.7 * smoothstep(0.42, 0.75, fbm(p * 5.0 + 3.0, 3)));
+      for (int i = 0; i < 26; i++) {
+        float2 h = hash21(float(i) * 3.7 + 1.0), at = float2(h.x - 0.5, h.y - 0.5) * float2(0.80, 0.94); float r = mix(0.006, 0.015, hash11(float(i) + 9.0));
+        skin = mix(skin, skin * float3(0.90, 0.50, 0.46), 0.75 * smoothstep(r, 0.35 * r, length(p - at)));
+      }
+      skin *= 1.0 + 0.10 * (vnoise(p * 150.0) - 0.5) + 0.07 * (vnoise(p * 64.0) - 0.5);
+      // Brows, eyes, mouth.
+      float along = (q.x - 0.085) / 0.245, brow = -0.175 - 0.045 * sin(PI * clamp(along * 0.8 + 0.1, 0.0, 1.0));
+      skin = mix(skin, float3(0.24, 0.12, 0.12), 0.85 * smoothstep(0.004, -0.004, abs(p.y - brow) - 0.017 * (1.0 - 0.75 * along)) * step(0.0, along) * step(along, 1.0));
+      float2 e = q - float2(0.205, -0.07); float a = 1.0 - pow(e.x / 0.098, 2.0), top = -0.044 * a, low = 0.027 * a, sight = length(p - float2(sign(p.x) * 0.205, -0.078));
+      float3 eye = mix(float3(0.95, 0.90, 0.92), float3(0.40, 0.24, 0.17), smoothstep(0.037, 0.033, sight)); eye = mix(eye, float3(0.05, 0.03, 0.05), smoothstep(0.019, 0.015, sight));
+      eye = mix(eye, float3(1.0), smoothstep(0.009, 0.006, length(p - float2(sign(p.x) * 0.205 - 0.013, -0.091))));
+      skin = mix(skin, eye, step(0.0, a) * smoothstep(-0.003, 0.003, e.y - top) * smoothstep(0.003, -0.003, e.y - low));
+      skin = mix(skin, float3(0.12, 0.05, 0.07), smoothstep(-0.12, 0.0, a) * smoothstep(0.012, 0.004, abs(e.y - min(top, 0.0)))); skin *= 1.0 - 0.18 * step(0.0, a) * smoothstep(0.010, 0.0, abs(e.y - top + 0.026));
+      float m = 1.0 - pow(p.x / 0.135, 2.0), up = 0.300 - 0.038 * m + 0.014 * exp(-pow(p.x / 0.026, 2.0)), down = 0.300 + 0.050 * m;
+      float3 lips = float3(0.76, 0.33, 0.36) * (1.0 + 0.18 * smoothstep(0.30, 0.325, p.y) * smoothstep(0.35, 0.33, p.y)); lips *= 1.0 - 0.5 * smoothstep(0.007, 0.0, abs(p.y - 0.300 - 0.004 * cos(p.x * 40.0)));
+      skin = mix(skin, lips, step(0.0, m) * smoothstep(-0.004, 0.004, p.y - up) * smoothstep(0.004, -0.004, p.y - down));
+      skin *= 1.0 - 0.55 * smoothstep(0.004, -0.004, length((q - float2(0.036, 0.160)) / float2(1.0, 0.5)) - 0.013);
+      return float4(clamp(mix(c, skin, in_), 0.0, 1.0), 1.0);
+    }
+    // For previews of repairs. u: how many specks, how bright, a number for this moment, the size of a speck
+    fragment Rounded fs_trouble(VOut in [[stage_in]], constant float4& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+      float4 c = t.sample(smpClamp, in.uv); float2 q = floor(in.position.xy / u.w) + 0.5;
+      float3 specks = hash32(q + u.z * 37.0) - 0.5 + 1.2 * (hash12(q + u.z * 53.0 + 91.0) - 0.5);
+      return float4(clamp(c.rgb * u.y + specks * u.x, 0.0, 1.0), c.a);
+    }
     struct SquaresU { float4 a, b; };
-    fragment float4 fs_squares(VOut in [[stage_in]], constant SquaresU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+    fragment Rounded fs_squares(VOut in [[stage_in]], constant SquaresU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
       int2 q = int2(floor(in.position.xy / u.a.w)); float3 c = ((q.x + q.y) & 1) == 0 ? u.a.rgb : u.b.rgb;
       return over(t.sample(smpClamp, in.uv), float4(c, 1.0));
     }
-    fragment float4 fs_otherSample(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) {
+    fragment Rounded fs_otherSample(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) {
       float3 c = t.sample(smpClamp, float2(1.0 - in.uv.x, in.uv.y)).rgb;
       return float4(clamp(hueShift(c, -1.75) * float3(0.95, 1.03, 1.05), 0.0, 1.0), 1.0);
     }
 
     // One mask on top of the ones before it. mode: 0 add, 1 subtract, 2 intersect, 3 difference
     struct MaskU { float4 v; };
-    fragment float4 fs_mask(VOut in [[stage_in]], float4 below [[color(0)]], constant MaskU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+    fragment Rounded fs_mask(VOut in [[stage_in]], half4 below [[color(0)]], constant MaskU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
       float m = t.sample(smpClamp, in.uv).r; if (u.v.y > 0.5) m = 1.0 - m; m *= u.v.z;
       float b = below.r;
       int mode = int(u.v.x);
@@ -240,7 +280,7 @@ enum CompositeShaders {
       return c * clamp(d.x, 0.0, 1.0) * clamp(d.y, 0.0, 1.0);
     }
 
-    fragment float4 fs_layer(LayerV in [[stage_in]], float4 below [[color(0)]], constant LayerU& u [[buffer(0)]], constant float3x3* inverse_ [[buffer(1)]],
+    fragment Rounded fs_layer(LayerV in [[stage_in]], half4 below [[color(0)]], constant LayerU& u [[buffer(0)]], constant float3x3* inverse_ [[buffer(1)]],
         texture2d<float> t [[texture(0)]], texture2d<float> matte [[texture(1)]]) {
       float4 c = 0.0;
       if (u.size.w > 1.5) {
@@ -259,13 +299,13 @@ enum CompositeShaders {
         c = layerColor(in.p, fwidth(in.p), u, t);
       }
       c *= u.look.x * matteAt(matte, in.position.xy / (u.frame.xy * u.frame.z), int(u.look.z));
-      return blendLayer(int(u.look.y), below, c, in.position.xy, u.frame.w);
+      return blendLayer(int(u.look.y), float4(below), c, in.position.xy, u.frame.w);
     }
 
     // An adjustment clip: the changed picture instead of what it was made from. v: opacity, blend mode, has a mask, how its matte is read
     struct AdjustU { float4 v; };
-    fragment float4 fs_adjust(VOut in [[stage_in]], float4 below [[color(0)]], constant AdjustU& u [[buffer(0)]], texture2d<float> t [[texture(0)]], texture2d<float> mask [[texture(1)]], texture2d<float> matte [[texture(2)]]) {
-      float4 c = t.sample(smpClamp, in.uv); int mode = int(u.v.y);
+    fragment Rounded fs_adjust(VOut in [[stage_in]], half4 under [[color(0)]], constant AdjustU& u [[buffer(0)]], texture2d<float> t [[texture(0)]], texture2d<float> mask [[texture(1)]], texture2d<float> matte [[texture(2)]]) {
+      float4 below = float4(under), c = t.sample(smpClamp, in.uv); int mode = int(u.v.y);
       // Blending changes its colors, not how much there is of it: it takes the place of what is below.
       if (mode > 1 && mode < 25) { float3 cs = clamp(plain(c), 0.0, 1.0); c.rgb = c.a * mix(cs, blendRGB(mode, clamp(plain(below), 0.0, 1.0), cs), clamp(below.a, 0.0, 1.0)); }
       float k = u.v.x * matteAt(matte, in.uv, int(u.v.w)); if (u.v.z > 0.5) k *= mask.sample(smpClamp, in.uv).r;
@@ -273,7 +313,7 @@ enum CompositeShaders {
     }
 
     // What a generator made, over the clip it is on. v: mix, there is a picture below, it stays inside a shape, it has a mask
-    fragment float4 fs_lay(VOut in [[stage_in]], constant AdjustU& u [[buffer(0)]], texture2d<float> made [[texture(0)]], texture2d<float> below [[texture(1)]],
+    fragment Rounded fs_lay(VOut in [[stage_in]], constant AdjustU& u [[buffer(0)]], texture2d<float> made [[texture(0)]], texture2d<float> below [[texture(1)]],
                            texture2d<float> shape [[texture(2)]], texture2d<float> mask [[texture(3)]]) {
       float k = u.v.x;
       if (u.v.z > 0.5) k *= shape.sample(smpClamp, in.uv).a;
@@ -292,8 +332,8 @@ enum CompositeShaders {
     }
 
     // Blurs happen in linear light when asked for.
-    fragment float4 fs_toLinear(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return toLinear(t.sample(smpNearest, in.uv)); }
-    fragment float4 fs_toGamma(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return toGamma(t.sample(smpNearest, in.uv)); }
-    fragment float4 fs_scale(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return t.sample(smpClamp, in.uv); }
+    fragment Rounded fs_toLinear(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return toLinear(t.sample(smpNearest, in.uv)); }
+    fragment Rounded fs_toGamma(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return toGamma(t.sample(smpNearest, in.uv)); }
+    fragment Rounded fs_scale(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return t.sample(smpClamp, in.uv); }
     """
 }

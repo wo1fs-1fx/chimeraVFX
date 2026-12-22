@@ -170,6 +170,14 @@ final class CurveTrack {
         return d == 0 ? at.x : at.y
     }
 
+    /// How far the way from a keyframe to the next one goes up and down in a span of time. Where it goes on outside, only this part counts.
+    func reach(_ i: Int, _ d: Int, _ a: Double, _ b: Double, speed: Bool) -> ClosedRange<Double> {
+        let p = piece(i), all = speed ? p.speedReach[path ? 0 : d] : p.valueReach[d], from = max(a, prop.keys[i].t), to = min(b, prop.keys[i + 1].t)
+        guard from > prop.keys[i].t || to < prop.keys[i + 1].t, from <= to else { return all }
+        let seen = (0...32).map { height(from + (to - from) * Double($0) / 32, d, speed: speed).clamped(all.lowerBound, all.upperBound) }
+        return (seen.min() ?? 0)...(seen.max() ?? 0)
+    }
+
     var isAnimated: Bool { !prop.keys.isEmpty }
     /// On or off.
     var isToggle: Bool { if case .bool = prop.keys.first?.v ?? prop.value { return true } else { return false } }
@@ -242,6 +250,7 @@ final class TrackCache {
         return t
     }
 
+    func clear() { tracks = [:] }
     func keep(_ used: Set<PropRef>) { if tracks.count > used.count + 40 { tracks = tracks.filter { used.contains($0.key) } } }
 }
 

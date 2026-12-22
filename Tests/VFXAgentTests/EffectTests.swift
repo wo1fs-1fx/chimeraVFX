@@ -319,6 +319,15 @@ import VFXRender
         #expect(b.ok(["op": "set_expression", "clip": "c4", "property": "rotation", "expression": "time * 10"]).warnings.isEmpty)
     }
 
+    /// What follows the sound is told as it is with the sound: at three moments of silence it would seem to do nothing.
+    @Test func expressionsHearTheSound() throws {
+        let b = try Bench.colors(), beat: JSON = ["op": "set_expression", "clip": "c3", "property": "rotation", "expression": "5 + audio() * 40"]
+        #expect(b.ok(beat).warnings.contains { $0.contains("audio() is 0") })
+        b.ok(["op": "add_clip", "media": .string(Material.song.path), "at": 0])
+        let r = b.ok(beat), n = r.message.components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted).compactMap(Double.init)
+        #expect(r.message.contains("with the sound") && r.warnings.isEmpty && (n.max() ?? 0) > 15, "\(r.all)")
+    }
+
     /// A loop on the time of a video plays that part again and again.
     @Test func loopsAVideo() throws {
         let b = try Bench.trip()

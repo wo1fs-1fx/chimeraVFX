@@ -62,7 +62,7 @@ extension GlitchEffects {
     static let badCompression = EffectDef(
         "badCompression", "Bad Compression", .glitch,
         about: "The picture as a file squeezed far too small: flat 8×8 blocks, crawling noise around edges, smeared colors and now and then a broken block. For found footage, memes and dead links.",
-        tags: ["jpeg", "artifacts", "low quality", "blocky", "macroblock", "deep fried", "bitrate", "mosquito noise"],
+        tags: ["jpeg", "low quality", "blocky", "macroblock", "deep fried", "bitrate", "mosquito noise", "quality loss", "fried meme", "cursed image", "crunchy", "compressed", "low bitrate", "pixelated", "meme", "bad quality", "compression artifacts", "potato quality"],
         params: [
             .percent("amount", "Amount", 60, 0...100, "How hard it is squeezed"),
             .px("block", "Block Size", 26, 8...240, "Size of one block; its 8×8 pixels grow with it", slider: 8...120),

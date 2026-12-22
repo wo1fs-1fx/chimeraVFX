@@ -5,7 +5,7 @@ extension TrippyEffects {
     static let livingPatterns = EffectDef(
         "livingPatterns", "Living Patterns", .trippy,
         about: "The picture grows a living skin: glowing mazes, spots and stripes that crawl and join, like corals, tropical fish and fingerprints.",
-        tags: ["maze", "labyrinth", "coral", "zebra", "turing", "organic", "worms", "skin", "stripes", "spots", "brain", "psychedelic"],
+        tags: ["maze", "labyrinth", "leopard print", "animal print", "zebra", "coral", "turing", "organic", "worms", "skin", "stripes", "spots", "brain", "psychedelic"],
         params: [
             .px("size", "Size", 34, 8...400, "From one line of the pattern to the next", slider: 14...120),
             .percent("thick", "Thickness", 0, -100...100, "Thinner lines that end in dots, or thicker ones with holes"),

@@ -74,7 +74,7 @@ final class MoveHold: Hold {
             // The copies are linked to each other like the originals; the transitions stay at the cuts of those.
             let new = q.renewed(moving, beside: q.comp(comp)?.clips ?? [])
             for (k, n) in zip(moving, new) { copies[k.id] = n.id }
-            q.edit(comp) { c in
+            _ = q.edit(comp) { c in
                 Timeline.place(zip(moving, new).map { k, n in
                     var n = n
                     n.start += dt; n.lane = Timeline.landing(k, dl, with: moving)
@@ -92,7 +92,7 @@ final class MoveHold: Hold {
         var hand: [ID: LaneScene.Place] = [:], ghosts: [LanesView.Ghost] = []
         for k in moving {
             let id = copying ? copies[k.id] ?? k.id : k.id, l = lane(k, dl), at = k.start + dt
-            hand[id] = LaneScene.Place(start: at, top: scene.layout.top(l))
+            hand[id] = scene.place(l, at)
             if let there = scene.blocks[id]?.clip, there.lane != l || abs(there.start - at) * state.perSecond > 1.5 { ghosts.append(.init(lane: there.lane, start: there.start, duration: there.duration)) }
         }
         scene.held = hand

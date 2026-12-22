@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Metal
 import Testing
@@ -7,7 +8,7 @@ import Testing
 
 /// Random projects, the same ones every time: a frame has to look the same however it is reached. `RV_FUZZ=50` tries fifty times as many,
 /// with all effects instead of some.
-@Suite(.serialized) struct SamePictureTests {
+@Suite(.serialized) struct RandomPictureTests {
     static let more = ProcessInfo.processInfo.environment["RV_FUZZ"].flatMap { Int($0) } ?? 0
     /// One of each kind there is: still, moving by themselves, with room around them, looking back in time, with steps, generators.
     static let some = ["gaussianBlur", "glow", "dropShadow", "trails", "echo", "ghostFrames", "filmGrain", "gradient", "duotone", "tileMosaic", "wave", "outline", "videoFeedback", "rgbSplit", "camcorder", "beatPulse"]
@@ -103,8 +104,9 @@ import Testing
         return e
     }
 
-    static func clip(_ id: ID, _ d: inout Dice, comps: [ID], all: Bool, frames: Int, kind: ClipKind? = nil) -> Clip {
-        var kind = kind ?? d.pick(kinds)
+    /// - Parameter rich: always with effects, and more often with masks.
+    static func clip(_ id: ID, _ d: inout Dice, comps: [ID], all: Bool, frames: Int, rich: Bool = false) -> Clip {
+        var kind = d.pick(kinds)
         if kind == .comp, comps.isEmpty { kind = .solid }
         var c = Clip(id: id, kind: kind, lane: d.upTo(5) - 1, start: d.pick([0, 0, 0, 6, 11]) / 30, duration: Double(d.pick([frames, frames, frames / 2, 7])) / 30)
         switch kind {
@@ -121,14 +123,14 @@ import Testing
             let s = d.pick(specs), r = near[s.id]
             c.props[s.id] = prop(r.map { ParamSpec(id: s.id, name: s.name, kind: s.kind, def: s.def, range: s.range, slider: $0) } ?? s, &d, frames: frames)
         }
-        if d.chance(0.25) {
+        if d.chance(rich ? 0.5 : 0.25) {
             for i in 0...d.upTo(2) {
                 var m = Mask(id: "\(id)m\(i)", shape: d.pick([.rectangle, .ellipse]), mode: d.pick(Mask.Mode.allCases), inverted: d.chance(0.3))
                 for _ in 0..<d.upTo(4) { let s = d.pick(ClipProps.mask); m.props[s.id] = prop(s, &d, frames: frames) }
                 c.masks.append(m)
             }
         }
-        for i in 0..<d.pick(kind == .adjustment ? [1, 1, 2] : [0, 0, 1, 1, 2]) {
+        for i in 0..<d.pick(kind == .adjustment || rich ? [1, 1, 2] : [0, 0, 1, 1, 2]) {
             var e = effect("\(id)e\(i)", &d, all: all, frames: frames)
             if let m = c.masks.first, d.chance(0.3) { e.mask = m.id }
             c.effects.append(e)
@@ -144,10 +146,10 @@ import Testing
         Transition(type: d.pick(transitions), duration: Double(d.pick([4, 9, 14])) / 30, align: d.pick(Transition.Align.allCases))
     }
 
-    static func comp(_ id: ID, _ d: inout Dice, inner: [ID], all: Bool, size: (Int, Int), frames: Int = 20) -> Comp {
+    static func comp(_ id: ID, _ d: inout Dice, inner: [ID], all: Bool, size: (Int, Int), few: Bool, frames: Int = 20) -> Comp {
         var c = Comp(id: id, name: id, width: size.0, height: size.1, fps: d.pick([30, 30, 30, 24, 60]))
         c.background = d.pick([.black, .white, RGBA(0.2, 0.4, 0.6)])
-        for i in 0..<(2 + d.upTo(4)) { c.clips.append(clip("\(id)\(i)", &d, comps: inner, all: all, frames: frames)) }
+        for i in 0..<(few ? 1 + d.upTo(2) : 2 + d.upTo(4)) { c.clips.append(clip("\(id)\(i)", &d, comps: inner, all: all, frames: frames, rich: few)) }
         for i in c.clips.indices {
             if d.chance(0.15) { let other = d.pick(c.clips).id; if other != c.clips[i].id { c.clips[i].matte = Matte(clip: other, kind: d.pick([.alpha, .luma]), inverted: d.chance(0.4)) } }
             if d.chance(0.15) { let other = d.pick(c.clips).id; if other != c.clips[i].id { c.clips[i].parent = other } }
@@ -156,12 +158,12 @@ import Testing
         return c
     }
 
-    static func project(_ d: inout Dice, all: Bool, size: (Int, Int) = (96, 54)) -> Project {
+    static func project(_ d: inout Dice, all: Bool, few: Bool = false, size: (Int, Int) = (96, 54)) -> Project {
         var p = Project(id: "f", name: "F", width: size.0, height: size.1, fps: 30)
         p.media = [MediaItem(id: "v1", name: "V1", kind: .video, path: "/v1.mov", duration: 20, width: 96, height: 54), MediaItem(id: "v2", name: "V2", kind: .video, path: "/v2.mov", duration: 20, width: 40, height: 60),
                    MediaItem(id: "i1", name: "I1", kind: .image, path: "/i1.jpg", width: 120, height: 50), MediaItem(id: "i2", name: "I2", kind: .image, path: "/i2.png", width: 60, height: 60)]
-        let inner = comp("n", &d, inner: [], all: all, size: d.pick([size, (size.0 / 2, size.1), (size.1, size.1)]))
-        let main = comp("main", &d, inner: ["n"], all: all, size: size)
+        let inner = comp("n", &d, inner: [], all: all, size: d.pick([size, (size.0 / 2, size.1), (size.1, size.1)]), few: few)
+        let main = comp("main", &d, inner: ["n"], all: all, size: size, few: few)
         p.comps = [main, inner]
         p.main = "main"
         return p
@@ -253,22 +255,26 @@ import Testing
     // MARK: Tests
 
     @Test func anEngineInUseDrawsLikeANewOne() throws {
-        let reel = Reel(), rounds = SamePictureTests.more
-        for seed in 0..<max(5, rounds * 8) {
-            var d = Dice(seed), p = SamePictureTests.project(&d, all: rounds > 0), steps: [Step] = []
+        let reel = Reel(), rounds = RandomPictureTests.more
+        // Of the first five hundred projects, those that an earlier engine drew wrong, with things it had kept.
+        for seed in rounds > 0 ? Array(0..<rounds * 8) : [25, 44, 166, 233, 265, 416] {
+            // Every other one is a small project where one thing after the other is changed while the playhead mostly stays: what is
+            // kept is used most then.
+            let few = seed % 2 == 0
+            var d = Dice(seed), p = RandomPictureTests.project(&d, all: rounds > 0, few: few), steps: [Step] = []
             let used = RenderEngine(media: reel)
             for n in 0..<10 {
-                if d.chance(0.6) { SamePictureTests.edit(&p, &d, all: rounds > 0, n: n) }
+                if d.chance(few ? 0.9 : 0.6) { RandomPictureTests.edit(&p, &d, all: rounds > 0, n: n) }
                 let before = steps.last?.t ?? 0
-                let t = d.chance(0.5) ? before + d.pick([0, 1, 1, 1, 2, -1]) / 30 : d.chance(0.7) ? Double(d.upTo(22)) / 30 : d.number(0, 0.7)
+                let t = few && n > 0 && d.chance(0.7) ? before : d.chance(0.5) ? before + d.pick([0, 1, 1, 1, 2, -1]) / 30 : d.chance(0.7) ? Double(d.upTo(22)) / 30 : d.number(0, 0.7)
                 steps.append(Step(p: p, t: max(0, t), scale: d.pick([1, 1, 1, 0.5]), draft: d.chance(0.3)))
                 let s = steps[n], a = try used.render(s.p, at: s.t, scale: s.scale, draft: s.draft)
                 guard !s.draft else { continue }
                 let b = try RenderEngine(media: reel).render(s.p, at: s.t, scale: s.scale)
-                let far = SamePictureTests.apart(Shot(a.texture), Shot(b.texture))
+                let far = RandomPictureTests.apart(Shot(a.texture), Shot(b.texture))
                 guard far > 3 else { continue }
-                let least = rounds > 0 ? SamePictureTests.shrink(steps) { ((try? SamePictureTests.difference($0, reel)) ?? 0) > 3 } : steps
-                Issue.record("seed \(seed), step \(n): \(far) apart\n\(SamePictureTests.words(least))")
+                let least = rounds > 0 ? RandomPictureTests.shrink(steps) { ((try? RandomPictureTests.difference($0, reel)) ?? 0) > 3 } : steps
+                Issue.record("seed \(seed), step \(n): \(far) apart\n\(RandomPictureTests.words(least))")
                 break
             }
         }
@@ -276,22 +282,90 @@ import Testing
 
     /// Looks for a random project that a change should not matter for, but does.
     private func compare(_ name: String, seeds: Int = 8, within: Int = 3, all: Bool? = nil, _ prepare: (inout Project, inout Dice) -> Void = { _, _ in }, _ pair: (Project, Double, Reel) throws -> (Shot, Shot)) throws {
-        let reel = Reel(), rounds = SamePictureTests.more
+        let reel = Reel(), rounds = RandomPictureTests.more
         for seed in 0..<max(seeds, rounds * 8) {
-            var d = Dice(seed + 5000), p = SamePictureTests.project(&d, all: all ?? (rounds > 0))
+            var d = Dice(seed + 5000), p = RandomPictureTests.project(&d, all: all ?? (rounds > 0))
             prepare(&p, &d)
             for _ in 0..<3 {
                 let t = Double(d.upTo(22)) / 30
-                func far(_ p: Project) -> Int { (try? pair(p, t, reel)).map { SamePictureTests.apart($0.0, $0.1) } ?? 0 }
+                func far(_ p: Project) -> Int { (try? pair(p, t, reel)).map { RandomPictureTests.apart($0.0, $0.1) } ?? 0 }
                 let n = far(p)
                 guard n > within else { continue }
-                let least = rounds > 0 ? SamePictureTests.shrink([Step(p: p, t: t, scale: 1, draft: false)]) { far($0[0].p) > within } : [Step(p: p, t: t, scale: 1, draft: false)]
-                Issue.record("\(name), seed \(seed): \(n) apart, \(far(least[0].p)) in what is left\n\(SamePictureTests.words(least))")
+                let least = rounds > 0 ? RandomPictureTests.shrink([Step(p: p, t: t, scale: 1, draft: false)]) { far($0[0].p) > within } : [Step(p: p, t: t, scale: 1, draft: false)]
+                Issue.record("\(name), seed \(seed): \(n) apart, \(far(least[0].p)) in what is left\n\(RandomPictureTests.words(least))")
                 break
             }
         }
     }
     private func draw(_ p: Project, _ t: Double, _ reel: Reel) throws -> Shot { Shot(try RenderEngine(media: reel).render(p, at: t).texture) }
+
+    /// The numbers a frame is made of, before they are rounded for the screen: red, green, blue and alpha, times how much there is.
+    private func numbers(_ p: Project, _ t: Double, _ engine: RenderEngine) throws -> [Float16] {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: p.mainComp.width, height: p.mainComp.height, mipmapped: false)
+        d.storageMode = .shared
+        let out = try #require(engine.gpu.device.makeTexture(descriptor: d))
+        try engine.draw(p) { ctx in
+            let c = try ctx.compose(p.mainComp, at: t, scale: 1), b = try #require(ctx.commands.makeBlitCommandEncoder())
+            b.copy(from: c.tex.mtl, to: out)
+            b.endEncoding()
+        }
+        var a = [Float16](repeating: 0, count: d.width * d.height * 4)
+        out.getBytes(&a, bytesPerRow: d.width * 8, from: MTLRegionMake2D(0, 0, d.width, d.height), mipmapLevel: 0)
+        return a
+    }
+
+    @Test func numbersStaySane() throws {
+        let engine = RenderEngine(media: Reel()), rounds = RandomPictureTests.more
+        var d = Dice(77)
+        for def in RandomPictureTests.effects(rounds > 0) {
+            for n in 0..<max(3, rounds) {
+                // One with holes that leaves room around it, one that fills the frame.
+                var p = RandomPictureTests.project(&d, all: true), k = Clip(id: "k", kind: n % 2 == 0 ? .image : .video, duration: 2), e = Effect(id: "e", type: def.id)
+                k.media = n % 2 == 0 ? "i2" : "v1"
+                if n % 2 == 0 { k.props["scale"] = 70 }
+                for s in def.allParams where n > 0 && d.chance(0.6) {
+                    // Also what sliders don't reach.
+                    let far = ParamSpec(id: s.id, name: s.name, kind: s.kind, def: s.def, range: s.range, slider: d.chance(0.5) ? nil : s.slider, unit: s.unit, options: s.options, integer: s.integer)
+                    if let v = RandomPictureTests.value(far, &d) { e.params[s.id] = Prop(v) }
+                }
+                k.effects = [e]
+                p.comps[0].clips = [k]
+                let a = try numbers(p, 0.5, engine), alpha = stride(from: 3, to: a.count, by: 4).map { a[$0] }
+                #expect(a.allSatisfy { $0.isFinite && $0 > -0.5 && $0 < 16 } && alpha.allSatisfy { $0 > -0.01 && $0 < 1.1 }, "\(def.id) \(e.params.mapValues(\.value.text)): \(a.min()!)…\(a.max()!), alpha up to \(alpha.max()!)")
+            }
+        }
+    }
+
+    /// A preview at half the resolution has to look like the export: the same things in the same places, only less sharp.
+    @Test func halfTheSizeLooksTheSame() throws {
+        /// Average colors, 32 across and 18 down. Halved step by step, so that every pixel counts.
+        func tiles(_ full: CGImage) throws -> [Double] {
+            var i = full
+            for (w, h) in [(960, 540), (480, 270), (240, 135), (32, 18)] where i.width > w {
+                let c = try #require(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+                c.interpolationQuality = .high
+                c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h))
+                i = try #require(c.makeImage())
+            }
+            let d = try #require(i.dataProvider?.data as Data?)
+            return (0..<32 * 18 * 4).filter { $0 % 4 != 3 }.map { Double(d[$0]) }
+        }
+        let engine = RenderEngine(), rounds = RandomPictureTests.more
+        var d = Dice(3)
+        for def in RandomPictureTests.effects(rounds > 0) {
+            for n in 0..<max(2, rounds) {
+                var p = Project(id: "h", name: "H", width: 1920, height: 1080, fps: 30), a = Clip(id: "a", kind: .shape, duration: 4), b = Clip(id: "b", kind: .text, lane: 1, duration: 4), x = Clip(id: "x", kind: .adjustment, lane: 2, duration: 4)
+                a.props = ["shapeSize": Prop(.point(Vec2(1500, 700))), "fill": "#E08040", "rotation": 12]
+                b.props = ["text": "Hey you", "size": 400, "color": "#F0F0FF"]
+                var e = Effect(id: "e", type: def.id, params: (n == 0 ? def.showcase : [:]).mapValues { Prop($0) })
+                for s in def.allParams where n > 0 && d.chance(0.6) { if let v = RandomPictureTests.value(s, &d) { e.params[s.id] = Prop(v) } }
+                x.effects = [e]
+                p.edit("main") { $0.clips = [a, b, x]; $0.background = RGBA(0.1, 0.2, 0.35) }
+                let far = try zip(tiles(engine.image(p, at: 1.5).image), tiles(engine.image(p, at: 1.5, scale: 0.5).image)).map { abs($0 - $1) }
+                #expect(far.reduce(0, +) / Double(far.count) < 4, "\(def.id) \(e.params.mapValues(\.value.text)): \(far.max()!) at most")
+            }
+        }
+    }
 
     @Test func nestedOnceMoreItIsTheSame() throws {
         try compare("nested", { p, _ in p.comps[0].fps = 30; p.comps[0].fixedDuration = 2 }) { p, t, reel in
@@ -301,6 +375,24 @@ import Testing
             q.comps.append(outer)
             q.main = "outer"
             return (try draw(p, t, reel), try draw(q, t, reel))
+        }
+    }
+
+    /// Where an effect was cut (it runs on from there) and where its random numbers come from show at once, in still pictures too.
+    @Test func effectsThatWereCutAreDrawnAnew() throws {
+        let reel = Reel()
+        var d = Dice(5)
+        let some = RandomPictureTests.more > 0 ? RandomPictureTests.effects(true) : ["tapedPhoto", "tileMosaic", "filmGrain", "trails"].compactMap { EffectRegistry.shared[$0] }
+        for def in some {
+            var p = RandomPictureTests.project(&d, all: true), k = Clip(id: "k", kind: .image, duration: 2)
+            k.media = "i2"; k.effects = [Effect(id: "e", type: def.id)]
+            p.comps[0].clips = [k]
+            for n in 0..<2 {
+                var q = p
+                if n == 0 { q.comps[0].clips[0].effects[0].ahead = 0.7 } else { q.comps[0].clips[0].effects[0].seed = "other" }
+                let far = try RandomPictureTests.difference([p, q].map { Step(p: $0, t: 0.5, scale: 1, draft: false) }, reel)
+                #expect(far <= 2, "\(def.id), \(n == 0 ? "ahead" : "seed")")
+            }
         }
     }
 

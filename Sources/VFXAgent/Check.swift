@@ -89,7 +89,7 @@ enum Check {
 
     // MARK: Text
 
-    private static func isText(_ k: Clip, _ c: Comp) -> Bool { k.kind == .text && k.enabled && !c.lane(k.lane).hidden && !k.prop("text").value.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    static func isText(_ k: Clip, _ c: Comp) -> Bool { k.kind == .text && k.enabled && !c.lane(k.lane).hidden && !k.prop("text").value.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// The moment a clip has settled in: after it arrived, before it leaves.
     private static func settled(_ k: Clip) -> Double { k.start + k.duration * 0.5 }
@@ -133,11 +133,21 @@ enum Check {
     }
 
     /// Other text a text lies on.
-    private static func crossing(_ k: Clip, _ p: Project, _ c: Comp, except: Set<ID>) -> [Clip] {
+    static func crossing(_ k: Clip, _ p: Project, _ c: Comp, except: Set<ID>) -> [Clip] {
         guard isText(k, c) else { return [] }
         return c.clips.filter { o in
             guard o.id != k.id, !except.contains(o.id), isText(o, c), o.link == nil || o.link != k.link, min(k.end, o.end) - max(k.start, o.start) > 0.15 else { return false }
-            return shared(k, o, p, c) > 0.12
+            return shared(k, o, p, c) > 0.12 && !apart(k, o, p, c)
+        }
+    }
+
+    /// Whether a picture between two clips fills the frame, so that only the upper one shows.
+    private static func apart(_ a: Clip, _ b: Clip, _ p: Project, _ c: Comp) -> Bool {
+        let t = (max(a.start, b.start) + min(a.end, b.end)) / 2, low = min(a.lane, b.lane), high = max(a.lane, b.lane)
+        return c.clips.contains { m in
+            guard m.lane > low, m.lane < high, m.contains(t), m.enabled, !c.lane(m.lane).hidden, [.video, .image, .solid].contains(m.kind), m.effects.isEmpty, m.masks.isEmpty, m.matte == nil, m.blend == .normal, !Edits.isGap(m),
+                  Evaluator(project: p, comp: c).value(m, "opacity", at: t - m.start).number > 95, let r = Sizing.box(m, p, c, at: t) else { return false }
+            return r.min.x < 2 - c.size.x / 2 && r.min.y < 2 - c.size.y / 2 && r.max.x > c.size.x / 2 - 2 && r.max.y > c.size.y / 2 - 2
         }
     }
 

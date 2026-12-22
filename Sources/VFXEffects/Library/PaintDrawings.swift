@@ -4,7 +4,7 @@ extension PaintEffects {
     static let pencilSketch = EffectDef(
         "pencilSketch", "Pencil Sketch", .paint,
         about: "A graphite drawing on paper: searching outlines, hatched shadows, the grain of the sheet. The lines can tremble as if drawn anew for every frame.",
-        tags: ["graphite", "drawing", "hand drawn", "sketch", "lines", "hatching"],
+        tags: ["drawing", "sketch", "hand drawn", "graphite", "lines", "hatching", "rotoscope", "scribble", "portrait"],
         params: [
             .percent("lines", "Outlines", 65, 0...100, "How dark and complete the contours are"),
             .percent("shading", "Shading", 60, 0...100, "How much graphite goes into the shadows"),
@@ -53,7 +53,7 @@ extension PaintEffects {
           float2 miss = hand(q, 1.0) * p.loose * 6.0 * fx.px, again = hand(q * 0.8, 21.0) * p.loose * 10.0 * fx.px;
           float line = outline(fx, p, shaken + miss) + 0.7 * smoothstep(0.0, 0.3, p.loose) * outline(fx, p, again - shaken.yx);
           FX at = fx; at.pos += shaken;
-          float w = max(p.weight, 2.0), reach = p.weight * 4.0 + 13.0 * fx.px;
+          float w = max(p.weight, 1.5), reach = p.weight * 4.0 + 13.0 * fx.px;
           Graphite g;
           g.field = fx.passT[3]; g.origin = fx.padO; g.uvPerPixel = fx.padS / fx.size; g.was = -1e6; g.sum = 0.0;
           // reach / w strokes lie over each other on average, half of each at full strength.
@@ -71,7 +71,7 @@ extension PaintEffects {
     static let coloredPencil = EffectDef(
         "coloredPencil", "Colored Pencil", .paint,
         about: "Layers of colored pencil strokes that follow the shapes, with the white of the paper's grain shining through. Warm and handmade, like a book for children.",
-        tags: ["crayon", "drawing", "hand drawn", "illustration", "strokes", "paper"],
+        tags: ["drawing", "crayon", "hand drawn", "coloured", "illustration", "strokes", "paper", "children's book"],
         params: [
             .px("weight", "Pencil Width", 5, 1.5...24, "How wide each stroke is", slider: 2...16),
             .percent("pressure", "Pressure", 60, 0...100, "Lightly tinted paper or heavy, waxy color"),
@@ -118,7 +118,7 @@ extension PaintEffects {
           float2 q = fx.pos / fx.px;
           float2 shaken = tremble(fx, p.shake);
           FX at = fx; at.pos += shaken;
-          float w = max(p.weight, 2.0), reach = p.weight * 4.5 + 7.5 * fx.px;
+          float w = max(p.weight, 1.5), reach = p.weight * 4.5 + 7.5 * fx.px;
           Pencils k;
           k.colors = fx.passT[6]; k.origin = fx.padO; k.uvPerPixel = fx.padS / fx.size; k.was = -1e6; k.sum = 0.0; k.variety = p.variety; k.light = exposure(fx);
           float press = mix(0.30, 1.1, p.pressure);

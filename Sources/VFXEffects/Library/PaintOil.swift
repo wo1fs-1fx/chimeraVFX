@@ -4,7 +4,7 @@ extension PaintEffects {
     static let oilPaint = EffectDef(
         "oilPaint", "Oil Paint", .paint,
         about: "Turns the picture into an oil painting: flowing strokes that follow its shapes, thick paint that catches the light, canvas underneath.",
-        tags: ["painting", "brush", "impasto", "canvas", "artistic", "strokes"],
+        tags: ["painting", "brush", "impasto", "canvas", "artistic", "strokes", "starry", "swirls", "impressionist", "classic", "art", "portrait", "hand painted"],
         params: [
             .px("size", "Stroke Size", 30, 6...200, "How wide the big strokes are", slider: 8...100),
             .percent("detail", "Detail", 60, 0...100, "How closely the strokes keep to the picture"),

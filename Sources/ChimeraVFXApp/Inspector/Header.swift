@@ -47,10 +47,10 @@ struct Header: View {
         let fixed = all.allSatisfy { $0.lane == 0 && c.magnetic }, long = all.contains { abs($0.duration - clip.duration) > c.frame / 2 }
         Text("Start").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
         NumberField(first, range: 0...86400, step: c.frame, width: 62, words: words, place: "start") { v, done in desk.move("start", done) { desk.model.setStart(v, gesture: $0) } }
-            .disabled(fixed || desk.isLocked(clip)).help(fixed ? "Clips on the magnetic lane sit end to end: their start follows from the clips before them" : "When it starts: minutes, seconds, frames. “+10f” moves it by ten frames")
+            .disabled(fixed || desk.isLocked(clip)).environment(\.controlName, "Start").help(fixed ? "Clips on the magnetic lane sit end to end: their start follows from the clips before them" : "When it starts: minutes, seconds, frames. “+10f” moves it by ten frames")
         Text("Length").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui).padding(.leading, 6)
         NumberField(clip.duration, range: c.frame...86400, step: c.frame, width: 62, mixed: long, words: words, place: "length") { v, done in desk.move("length", done) { desk.model.setLength(v, gesture: $0) } }
-            .disabled(desk.isLocked(clip)).help("How long it plays: minutes, seconds, frames")
+            .disabled(desk.isLocked(clip)).environment(\.controlName, "Length").help("How long it plays: minutes, seconds, frames")
     }
 
 }
@@ -84,7 +84,7 @@ struct Note: View {
             Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(tint.ui)
             Text(text.typeset).font(Theme.font(11, 480).ui).foregroundStyle((tint == Theme.text2 ? Theme.text2 : Theme.text).ui).lineLimit(5).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             Spacer(minLength: 4)
-            if !action.isEmpty { Button(action, action: run).buttonStyle(.plain).font(Theme.font(11, 600).ui).foregroundStyle(Theme.accentBright.ui).fixedSize() }
+            if !action.isEmpty { Button(action, action: run).ownButton().font(Theme.font(11, 600).ui).foregroundStyle(Theme.accentBright.ui).fixedSize() }
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 6).fill(tint.faded(0.1).ui))
@@ -121,7 +121,7 @@ struct KindTile: View {
                 Image(systemName: many ? "square.on.square" : Theme.symbol(clip.kind)).font(.system(size: 12, weight: .medium)).foregroundStyle(t.ink.ui)
                     .frame(width: 26, height: 26).background(RoundedRectangle(cornerRadius: 7).fill(t.bar.ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(t.edge.faded(over ? 1 : 0.45).ui))
             }
-            .buttonStyle(.plain).onHover { over = $0 }
+            .ownButton().onHover { over = $0 }
         }
         .frame(width: 26, height: 26).help(about)
     }

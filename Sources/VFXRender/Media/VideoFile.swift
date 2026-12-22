@@ -14,9 +14,9 @@ struct ColorInfo: Sendable, Equatable {
         func tag(_ key: CFString) -> CFString? { (tags[key as String] as? String).map { $0 as CFString } }
         let m = tag(kCVImageBufferYCbCrMatrixKey), p = tag(kCVImageBufferColorPrimariesKey), t = tag(kCVImageBufferTransferFunctionKey)
         guard m != nil || p != nil || t != nil else { return nil }
-        transfer = t == kCVImageBufferTransferFunction_ITU_R_2100_HLG ? .hlg : t == kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ ? .pq : .sdr
+        transfer = t == kCVImageBufferTransferFunction_ITU_R_2100_HLG ? .hlg : t == kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ ? .pq : t == kCVImageBufferTransferFunction_sRGB ? .srgb : .sdr
         // What is missing follows from the rest.
-        let isWide = transfer != .sdr || m == kCVImageBufferYCbCrMatrix_ITU_R_2020
+        let isWide = transfer.isHDR || m == kCVImageBufferYCbCrMatrix_ITU_R_2020
         let isOld = p == kCVImageBufferColorPrimaries_SMPTE_C || p == kCVImageBufferColorPrimaries_EBU_3213
         let isP3 = p == kCVImageBufferColorPrimaries_P3_D65 || p == kCVImageBufferColorPrimaries_DCI_P3
         primaries = isP3 ? .p3 : p == kCVImageBufferColorPrimaries_ITU_R_2020 || (p == nil && isWide) ? .bt2020 : .bt709

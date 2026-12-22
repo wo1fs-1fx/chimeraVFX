@@ -5,7 +5,7 @@ extension StylizeEffects {
     static let shards = EffectDef(
         "shards", "Shards", .stylize,
         about: "Shows the picture in a broken mirror: cracks run out from one point, and every piece reflects a slightly different view.",
-        tags: ["mirror", "broken", "crack", "shatter", "smashed", "splinter", "fracture", "glass"],
+        tags: ["broken mirror", "broken glass", "shattered glass", "crack", "shatter", "smashed", "splinter", "fracture"],
         params: [
             .px("shift", "Shift", 55, 0...800, "How different the view in each piece is; keyframe it from 0 to break the mirror", slider: 0...250),
             .integer("cracks", "Cracks", 11, 3...40, "How many long cracks run out from the middle"),
@@ -80,7 +80,7 @@ extension StylizeEffects {
     static let scatter = EffectDef(
         "scatter", "Scatter", .stylize,
         about: "The picture or title breaks into small pieces that fly away. Keyframe the amount from 100 to 0 to put it together.",
-        tags: ["disintegrate", "particles", "dust", "dissolve", "explode", "shatter", "blow away", "assemble", "title"],
+        tags: ["disintegrate", "particles", "dust", "dissolve", "explode", "shatter", "blow away", "assemble", "title", "turn to dust", "fall apart"],
         params: [
             .percent("amount", "Amount", 30, 0...100, "0 is the whole picture, 100 is all gone"),
             .choice("from", "From", "right", [("left", "Left"), ("right", "Right"), ("top", "Top"), ("bottom", "Bottom"), ("outside", "Outside In"), ("burst", "Burst")], "Which part flies away first"),

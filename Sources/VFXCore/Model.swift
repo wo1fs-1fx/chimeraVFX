@@ -107,16 +107,29 @@ public struct Effect: Codable, Hashable, Sendable, Identifiable {
     public var params: [String: Prop]
     /// Only inside this mask of the clip.
     public var mask: ID?
+    /// Seconds it had run when the clip was cut here: what moves by itself runs on instead of beginning again.
+    public var ahead = 0.0
+    /// The id its random numbers came from before the cut, so that its pattern stays the same.
+    public var seed: ID?
 
     public init(id: ID, type: String, enabled: Bool = true, params: [String: Prop] = [:], mask: ID? = nil) {
         self.id = id; self.type = type; self.enabled = enabled; self.params = params; self.mask = mask
     }
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, type, enabled, params, mask }
+    /// The same effect for another clip, where it begins at the beginning, with random numbers of its own.
+    public func copy(_ id: ID) -> Effect {
+        var e = self
+        e.id = id; e.mask = nil; e.ahead = 0; e.seed = nil
+        return e
+    }
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, type, enabled, params, mask, ahead, seed }
     /// Without an id it gets one from the project.
     public init(from decoder: Decoder) throws {
         let f = try Fields<CodingKeys>(decoder), type = try f.need(String.self, .type), def = EffectRegistry.shared[type]
         self.init(id: f.opt(ID.self, .id) ?? "", type: type, enabled: f.opt(Bool.self, .enabled) ?? true, params: f.props(.params) { def?.param($0) }, mask: f.opt(ID.self, .mask))
+        ahead = f.opt(Double.self, .ahead) ?? 0
+        seed = f.opt(ID.self, .seed)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -126,6 +139,8 @@ public struct Effect: Codable, Hashable, Sendable, Identifiable {
         if !enabled { try c.encode(false, forKey: .enabled) }
         if !params.isEmpty { try c.encode(params, forKey: .params) }
         try c.encodeIfPresent(mask, forKey: .mask)
+        if ahead != 0 { try c.encode(ahead.tidyTime, forKey: .ahead) }
+        try c.encodeIfPresent(seed, forKey: .seed)
     }
 }
 
@@ -261,10 +276,21 @@ public struct Clip: Hashable, Sendable, Identifiable {
         return reversed ? sourceIn + (duration - t) * speed : sourceIn + t * speed
     }
 
-    /// The moment of the source to show for the frame that starts `t` seconds into the clip; `frame` is how long it stays. Backwards that is
-    /// where the frame ends: the last picture the clip uses comes first, and the one at its in-point last.
+    /// The moment of the source to show for the frame that starts `t` seconds into the clip; `frame` is how long it stays. Where it runs
+    /// backwards that is where the frame ends: the last picture the clip uses comes first, and the one at its in-point last.
     public func pictureTime(at t: Double, frame: Double) -> Double {
-        reversed && !hasTimeCurve ? sourceTime(at: t + frame) : sourceTime(at: t)
+        hasTimeCurve ? Clip.picture(at: t, frame, sourceTime) : sourceTime(at: reversed ? t + frame : t)
+    }
+
+    /// The same along any time curve. Where that jumps at one end of the frame, either side of the jump may be found there. Then the half of
+    /// the frame without the jump tells how it goes on.
+    static func picture(at t: Double, _ frame: Double, _ source: (Double) -> Double) -> Double {
+        let mid = source(t + frame / 2)
+        var a = source(t), b = source(t + frame)
+        let first = mid - a, second = b - mid
+        if first == 0 { return a }
+        if first * second < 0 { if abs(first) > abs(second) { a = 2 * mid - b } else { b = 2 * mid - a } }
+        return min(a, b)
     }
 
     /// True when it plays backwards; with a time curve, when that ends earlier in the source than it began.
@@ -276,7 +302,8 @@ public struct Clip: Hashable, Sendable, Identifiable {
     /// Seconds of source the clip uses.
     public var sourceDuration: Double { duration * speed }
 
-    /// Plays it backwards, or forwards again: what shows at its end comes first. With a time remap, its keyframes are turned round.
+    /// Plays it backwards, or forwards again: every frame shows what the one as far from the other end showed. With a time remap, its
+    /// keyframes are turned round.
     public mutating func reverse() {
         guard var r = props["timeRemap"], let a = r.keys.first?.t, let b = r.keys.last?.t else { reversed.toggle(); return }
         r.reverseKeys(path: false)
@@ -294,6 +321,11 @@ public struct Clip: Hashable, Sendable, Identifiable {
             let dot = s.firstIndex(of: ".") ?? s.endIndex, from = String(s[..<dot])
             if ids[from] == nil { ids[from] = me }
             p.seed = (ids[from] ?? me) + s[dot...]
+        }
+        for i in effects.indices {
+            guard let s = effects[i].seed else { continue }
+            if ids[s] == nil { ids[s] = effects[i].id }
+            effects[i].seed = ids[s]
         }
     }
 
@@ -534,7 +566,7 @@ extension Comp: Codable {
     }
 
     /// Puts what was read on whole frames, both ends of a clip on their own, so that clips that touched still do. Files round times
-    /// (to six decimals here, to three or two where people and agents write them), and sums of rounded times drift.
+    /// (to nine decimals here, to three or two where people and agents write them), and sums of rounded times drift.
     private mutating func settle(magnetic wanted: Bool?, _ notes: ReadingNotes?, _ path: [CodingKey]) {
         var odd = 0
         for i in clips.indices {

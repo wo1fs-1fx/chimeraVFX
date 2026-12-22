@@ -15,7 +15,17 @@ private final class Stage {
     static let rec709: [String: Any] = [AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]]
     let folder: URL
 
+    /// Removes what earlier runs left behind when they were stopped.
+    private static let cleaned: Void = {
+        let fm = FileManager.default, temp = fm.temporaryDirectory
+        for name in (try? fm.contentsOfDirectory(atPath: temp.path)) ?? [] where name.hasPrefix("chimeravfx-media-") {
+            let old = temp.appendingPathComponent(name), date = (try? old.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if let date, date.timeIntervalSinceNow < -3600 { try? fm.removeItem(at: old) }
+        }
+    }()
+
     init() throws {
+        _ = Stage.cleaned
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("chimeravfx-media-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
@@ -314,6 +324,7 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
                 #expect(small.height == 96 && zip(got, corners).allSatisfy { zip($0, $1).allSatisfy { abs($0 - $1) < 30 } }, "\(i) at \(t): \(got)")
             }
         }
+        #expect(try await soon { strips.isIdle })
     }
 
     /// What the renderer makes of a file that fills the picture.
@@ -366,6 +377,8 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         let phone = info(kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVImageBufferColorPrimaries_P3_D65, kCVImageBufferTransferFunction_ITU_R_709_2)
         #expect(phone?.primaries == .p3 && phone?.matrix == .bt709 && phone?.transfer == .sdr)
         #expect(info(nil, kCVImageBufferColorPrimaries_SMPTE_C, nil)?.matrix == .bt601)
+        let screen = info(kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunction_sRGB)
+        #expect(screen?.transfer == .srgb && screen?.primaries == .bt709 && screen?.matrix == .bt709 && screen?.transfer.isHDR == false)
     }
 
     // MARK: Many at once, and little memory
@@ -434,12 +447,13 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(numbers(m, [2]) == [60])
     }
 
-    /// A decoder that never answers with the video hardware, and answers without it.
+    /// A decoder that doesn't answer with the video hardware until `works` says so, and always answers without it.
     private final class Deaf: Decoder, @unchecked Sendable {
         /// Says that it is out of order instead of nothing.
         var complains = false
+        var works: () -> Bool = { false }
         override func feed(_ job: Job) {
-            guard isSafe else { if complains { failed(job) }; return }
+            guard isSafe || works() else { if complains { failed(job) }; return }
             var b: CVPixelBuffer?
             CVPixelBufferCreate(nil, 32, 32, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &b)
             arrived(job, b)
@@ -472,6 +486,76 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(took < 5 && !g.isHopeless)
         took = seconds { #expect(g.frame(at: 1, viewer: "v") == nil) }
         #expect(took < 0.1)
+    }
+
+    /// After the video hardware was stuck, playback goes back to it as soon as it answers again, and until then nobody notices the attempts.
+    @Test func hardwareComesBack() async throws {
+        let count = 30000, t = FrameTable(stamps: (0..<count).map { Int64($0) }, scale: 30, starts: (0..<count / 30).map { numericCast($0 * 30) }), store = FrameStore.shared
+        defer { store.lock.withLock { store.hardwareRests = 0; store.nextTrial = 0 } }
+        for complains in [false, true] {
+            nonisolated(unsafe) var works = false, made = 0
+            let f = Footage(table: t, colors: .ours, hasAlpha: false, seed: complains ? 5 : 4) {
+                let d = Deaf($0, viewer: $1, isSafe: $2)
+                d.complains = complains
+                d.works = { store.lock.withLock { works } }
+                if !$2 { made += 1 }
+                return d
+            }
+            f.silence = 0.1
+            store.lock.withLock { store.hardwareRests = 0 }
+            /// Plays on until something is the case. Every picture has to come, and the right one.
+            var at = 0, slowest = 0.0
+            func play(until done: () -> Bool) -> Bool {
+                let end = Date(timeIntervalSinceNow: 20)
+                while !store.lock.withLock(done) {
+                    guard at < count - 1, Date() < end else { return false }
+                    var right = false
+                    slowest = max(slowest, seconds { right = f.frame(at: Double(at) / 30, viewer: "v")?.identity == f.identity(at) })
+                    guard right else { Issue.record("picture \(at)"); return false }
+                    at += 1
+                    usleep(1000)
+                }
+                return true
+            }
+            func isSafe() -> Bool? { f.decoders.first?.isSafe }
+            func trySoon() { store.nextTrial = min(store.nextTrial, CACurrentMediaTime() + 0.02) }
+            var went = play { at >= 5 && isSafe() == true }
+            #expect(went)
+            // It is tried, in vain, and playing doesn't wait for that.
+            slowest = 0
+            let before = made
+            went = play { trySoon(); return made >= before + 2 && f.decoders.first?.rival == nil }
+            #expect(went && slowest < 5)
+            #expect(store.lock.withLock { isSafe() } == true)
+            store.lock.withLock { works = true }
+            went = play { trySoon(); return isSafe() == false }
+            #expect(went)
+            #expect(store.lock.withLock { f.decoders.count == 1 && store.hardwareRests == 0 })
+            let there = at
+            went = play { at >= there + 100 }
+            #expect(went)
+        }
+    }
+
+    /// The same with a real file: no picture is lost or mixed up when decoders change.
+    @Test func decodersTakeTurns() async throws {
+        let store = FrameStore.shared, m = try await stage.film("turns.mp4", times: beat(600), group: 100), f = try #require(footage(m))
+        defer { store.lock.withLock { store.hardwareRests = 0; store.nextTrial = 0 } }
+        forgetPictures()
+        store.lock.withLock { store.hardwareRests = .infinity; store.nextTrial = .infinity }
+        #expect(numbers(m, (0..<40).map { Double($0) / 30 }) == Array(0..<40))
+        #expect(store.lock.withLock { f.decoders.map(\.isSafe) } == [true])
+        // It takes over after a few pictures, unless other programs keep the hardware busy: then an attempt lasts seconds instead of
+        // hundredths, and it is right to stay without it.
+        var at = 40, effort = 0.0
+        while at < 600, store.lock.withLock({ store.nextTrial = 0; effort = max(effort, f.decoders.first?.rival?.effort ?? 0); return f.decoders.first?.isSafe }) == true {
+            #expect(numbers(m, [Double(at) / 30]) == [at])
+            at += 1
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(at < 600 || effort > 1, "\(effort) s")
+        #expect(numbers(m, (at..<600).map { Double($0) / 30 }) == Array(at..<600))
+        #expect(numbers(m, (0..<600).reversed().map { Double($0) / 30 }) == Array(0..<600).reversed())
     }
 
     @Test func scrubbing() async throws {
@@ -801,7 +885,8 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
             let sizes = files().map { u -> Int in ((try? FileManager.default.attributesOfItem(atPath: u.path))?[.size] as? Int) ?? 0 }
             return sizes.reduce(0, +)
         }
-        #expect(try await soon { number(small.cached(m, project: "p", at: 0, height: 160)) < 8 && total() <= 60_000 })
+        #expect(try await soon { [strips, again, small].allSatisfy(\.isIdle) })
+        #expect(number(small.cached(m, project: "p", at: 0, height: 160)) < 8 && total() <= 60_000)
     }
 
     @Test func hundredsOfThumbnails() async throws {
@@ -817,14 +902,17 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         for i in 0..<900 { strips.request(m, project: "p", at: Double(i % 400), height: [40, 90, 150][i / 400]) { moments.hit() } }
         // But whoever asked for the one picture of a file gets it.
         #expect(try await soon { photos.allSatisfy { strips.cached($0, project: "p", at: 0, height: 90) != nil } && strips.cached(m, project: "p", at: Filmstrips.poster, height: 90) != nil })
-        var (one, many, before) = (0, 0, -1)
-        while many != before {
-            before = many
+        // Until nothing more comes for a second: a busy computer pauses in between.
+        var (one, many, quiet) = (0, 0, 0)
+        while quiet < 5 {
+            let before = many
             try await Task.sleep(nanoseconds: 200_000_000)
             (one, many) = await (whole.calls, moments.calls)
+            quiet = many == before ? quiet + 1 : 0
         }
         #expect(one == 21 && many >= 300 && many < 600, "\(one) \(many)")
         #expect((49...50).contains(number(strips.cached(m, project: "p", at: 99, height: 150))))
+        #expect(try await soon { strips.isIdle })
     }
 
     @Test func filesThatDontAnswer() async throws {
@@ -849,9 +937,9 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
                 return true
             })
         }
-        // Things go on as usual after that.
+        // Things go on as usual after that, and nobody stays behind.
         strips.request(m, project: "p", at: 0.75, height: 90) {}
-        #expect(try await soon { (20...24).contains(number(strips.cached(m, project: "p", at: 0.75, height: 90))) })
+        #expect(try await soon { (20...24).contains(number(strips.cached(m, project: "p", at: 0.75, height: 90))) && strips.isIdle })
     }
 
     @Test func posters() async throws {

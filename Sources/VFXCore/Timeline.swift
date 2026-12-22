@@ -59,6 +59,25 @@ public enum Timeline {
         return c.clips.first { $0.lane == clip.lane && $0.id != clip.id && abs(after ? $0.start - clip.end : $0.end - clip.start) < e }
     }
 
+    /// The same for many clips: knows which of them start and end where.
+    private struct Edges {
+        private struct Place: Hashable { let lane: Int, frame: Int }
+        private let comp: Comp
+        private var starts: [Place: [Int]] = [:], ends: [Place: [Int]] = [:]
+        init(_ c: Comp) {
+            comp = c
+            for (i, k) in c.clips.enumerated() {
+                starts[Place(lane: k.lane, frame: c.rate.nearestFrame(k.start)), default: []].append(i)
+                ends[Place(lane: k.lane, frame: c.rate.nearestFrame(k.end)), default: []].append(i)
+            }
+        }
+        func neighbor(_ k: Clip, after: Bool) -> Clip? {
+            let edge = after ? k.end : k.start, n = comp.rate.nearestFrame(edge), e = comp.frame * 0.51
+            return (n - 1...n + 1).flatMap { (after ? starts : ends)[Place(lane: k.lane, frame: $0)] ?? [] }.sorted().lazy.map { comp.clips[$0] }
+                .first { $0.id != k.id && abs((after ? $0.start : $0.end) - edge) < e }
+        }
+    }
+
     /// True when nothing on the lane overlaps the span (apart from `except`).
     public static func isFree(_ lane: Int, _ a: Double, _ b: Double, in c: Comp, except: Set<ID> = []) -> Bool {
         let e = c.frame * 0.51
@@ -80,6 +99,14 @@ public enum Timeline {
     }
     private static func isOpen(_ l: Int, in c: Comp) -> Bool { let x = c.lane(l); return !(x.locked || x.hidden || x.muted) }
 
+    /// The lanes for a composition made of some clips, `down` by so many, when it lies on `lane` as a clip: what is hidden or muted with its
+    /// lane stays so in there, unless all of it is by that lane.
+    public static func lanes(for clips: [Clip], down: Int, on lane: Int, in c: Comp) -> [Int: Lane] {
+        let out = c.lane(lane)
+        return Dictionary(clips.map { ($0.lane, c.lane($0.lane)) }.map { n, l in (n - down, Lane(name: l.name, muted: l.muted && !out.muted, hidden: l.hidden && !out.hidden)) }, uniquingKeysWith: { a, _ in a })
+            .filter { $1 != Lane() }
+    }
+
     /// Longest a clip can be from its in-point, or nil when it can go on forever (pictures, text, shapes).
     public static func sourceLength(_ clip: Clip, in p: Project) -> Double? {
         guard clip.kind.hasSourceTime else { return nil }
@@ -98,16 +125,22 @@ public enum Timeline {
     // MARK: Transitions
 
     /// Every transition with the clips it mixes. A cut has at most one: the incoming clip's wins over the outgoing one's.
-    public static func transitions(_ c: Comp) -> [TransitionWindow] {
+    /// With `time` only those that can run then.
+    public static func transitions(_ c: Comp, near time: Double? = nil) -> [TransitionWindow] {
         var out: [TransitionWindow] = []
+        /// They reach no farther from their edge than they are long.
+        func matters(_ t: Transition, _ edge: Double) -> Bool { time.map { abs($0 - edge) <= t.duration + c.frame } ?? true }
+        // Going through all clips for each of many would take long.
+        let edges = time == nil && c.clips.reduce(0, { $0 + ($1.transitionIn == nil ? 0 : 1) + ($1.transitionOut == nil ? 0 : 1) }) > 12 ? Edges(c) : nil
+        func neighbor(_ k: Clip, after: Bool, in c: Comp) -> Clip? { edges.map { $0.neighbor(k, after: after) } ?? Timeline.neighbor(k, after: after, in: c) }
         for k in c.clips {
-            if let t = k.transitionIn {
+            if let t = k.transitionIn, matters(t, k.start) {
                 let prev = neighbor(k, after: false, in: c)
                 let d = min(t.duration, k.duration, prev?.duration ?? .infinity)
                 let a = prev == nil || t.align == .start ? k.start : (t.align == .end ? k.start - d : k.start - d / 2)
                 out.append(TransitionWindow(from: prev?.id, to: k.id, start: a, end: a + d, transition: t, owner: k.id, atStart: true))
             }
-            if let t = k.transitionOut {
+            if let t = k.transitionOut, matters(t, k.end) {
                 let next = neighbor(k, after: true, in: c)
                 if next?.transitionIn != nil { continue }
                 let d = min(t.duration, k.duration, next?.duration ?? .infinity)
@@ -266,6 +299,7 @@ public enum Timeline {
     /// Removes what a lane shows between two times, trimming or splitting clips at the edges.
     public static func clear(_ lane: Int, _ a: Double, _ b: Double, in c: inout Comp, newID: () -> ID = { "c" + String(Int.random(in: 100_000...999_999)) }) {
         let a = c.snapToFrame(a), b = c.snapToFrame(b), e = c.frame * 0.51
+        var gone: Set<ID> = []
         for k in c.clips where k.lane == lane && k.start < b - e && k.end > a + e {
             guard let i = c.index(k.id) else { continue }
             let left = k.start < a - e ? split(k, at: a, id: k.id, c)?.0 : nil
@@ -277,8 +311,10 @@ public enum Timeline {
                 right?.id = id
             }
             c.clips.replaceSubrange(i...i, with: [left, right].compactMap { $0 })
-            if left == nil, right == nil { forget([k.id], in: &c) }
+            if left == nil, right == nil { gone.insert(k.id) }
         }
+        // (At the end: others on this lane can have hung on them.)
+        if !gone.isEmpty { forget(gone, in: &c) }
     }
 
     /// A second clip made from another one: the effects and masks on it need ids of their own.
@@ -496,7 +532,9 @@ public enum Timeline {
         // Movements by chance go on in the right part as they were, in copies of the two as well.
         var k = clip
         k.eachProp { if $1.expression != nil, $1.seed == nil { $1.seed = $0 } }
+        for i in k.effects.indices where k.effects[i].seed == nil { k.effects[i].seed = k.effects[i].id }
         var a = trimmed(k, start: clip.start, end: t), b = trimmed(k, start: t, end: clip.end)
+        for i in b.effects.indices { b.effects[i].ahead = (b.effects[i].ahead + t - clip.start).tidyTime }
         a.transitionOut = nil
         b.transitionIn = nil
         b.id = id
@@ -544,7 +582,7 @@ public enum Timeline {
             p.edit(comp) { c in if let i = c.index(later) { c.clips[i].matte?.clip = new } }
         }
         // (Whichever of the two is cut first, the other one is cut by it.)
-        if let m = ownMatte(k, in: c.clips), let now = p.comp(comp)?.clip(m.id), now.start < at - e, now.end > at + e { blade(m.id, at: at, comp: comp, in: &p) }
+        if let m = ownMatte(k, in: c.clips), !m.locked, !c.lane(m.lane).locked, let now = p.comp(comp)?.clip(m.id), now.start < at - e, now.end > at + e { blade(m.id, at: at, comp: comp, in: &p) }
         return new
     }
 
@@ -558,8 +596,8 @@ public enum Timeline {
         return p.comp(comp)?.clips.map(\.id).filter { !old.contains($0) } ?? []
     }
 
-    /// Holds a picture for some time. The clip is cut there, with what is linked to it, and a still goes in between: what comes after makes
-    /// room. At its start or end nothing has to be cut. Returns the still and the clip that goes on after it.
+    /// Holds a picture for some time. The clip is cut there, with what is linked to it and not locked, and a still goes in between: what comes
+    /// after makes room. At its start or end nothing has to be cut. Returns the still and the clip that goes on after it.
     @discardableResult
     public static func freeze(_ id: ID, at time: Double, for length: Double, comp: ID, in p: inout Project) -> (still: ID, rest: ID?)? {
         guard let c = p.comp(comp), let k = c.clip(id), k.kind == .video || k.kind == .comp else { return nil }
@@ -569,7 +607,7 @@ public enum Timeline {
         let shown = min(at, k.end - c.frame), then = Evaluator(project: p, comp: c), picture = then.still(k, at: shown - k.start)
         // What gives it its shape is held as well.
         let matte = c.clip(k.matte?.clip).flatMap { $0.contains(shown) ? then.still($0, at: shown - $0.start) : nil }
-        let family = linked([id], in: c)
+        let family = linked([id], in: c).filter { i in i == id || c.clip(i).map { !$0.locked && !c.lane($0.lane).locked } ?? false }
         // (The clip itself first: when it is the matte of another one, that is cut with it.)
         let rest = at > k.start + e && at < k.end - e ? blade(id, at: at, comp: comp, in: &p) : nil
         if rest != nil { blade(family, at: at, comp: comp, in: &p) }
@@ -578,8 +616,7 @@ public enum Timeline {
             n.id = p.newID("c")
             n = renewed(n) { p.newID($0) }
             n.name += " (still)"
-            n.start = at; n.duration = length
-            n.sourceIn = n.sourceTime(at: 0)
+            n.start = at; n.duration = max(c.frame, c.snapToFrame(length))
             n.muted = true; n.link = nil; n.transitionIn = nil; n.transitionOut = nil
             return n
         }

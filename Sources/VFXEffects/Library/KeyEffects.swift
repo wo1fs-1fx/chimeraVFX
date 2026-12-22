@@ -36,7 +36,7 @@ enum KeyEffects {
     static let greenScreen = EffectDef(
         "greenScreen", "Green Screen", .key,
         about: "Removes a green or blue screen behind a person and leaves them on a clear background, with hair, motion blur and natural skin; put another clip below.",
-        tags: ["chroma key", "keying", "blue screen", "transparent", "background removal", "composite"],
+        tags: ["chroma key", "keying", "blue screen", "transparent", "background removal", "composite", "remove", "chroma", "replace background", "blue"],
         params: [
             .color("key", "Screen Color", "#2FB04C", "Pick it from the screen, near the person"),
             .percent("tolerance", "Tolerance", 25, 0...100, "How different from the screen color a part may be and still disappear: up for folds and noise"),
@@ -131,7 +131,7 @@ enum KeyEffects {
     static let colorKey = EffectDef(
         "colorKey", "Color Key", .key,
         about: "Makes one color of the picture clear, whatever it is: a white wall, a blue sky, the background of a logo.",
-        tags: ["remove color", "transparent", "background removal", "eyedropper", "logo", "isolate"],
+        tags: ["remove color", "transparent", "eyedropper", "logo", "isolate", "remove", "white background"],
         params: [
             .color("color", "Color", "#5A3A8E", "Pick it from the picture: colors like this one disappear"),
             .percent("tolerance", "Tolerance", 28, 0...100, "How different a color may be and still disappear"),
@@ -228,7 +228,7 @@ enum KeyEffects {
             EffectPreset("Smooth Outline", ["shrink": 0, "soften": 14, "contrast": 85]), EffectPreset("Feather", ["shrink": 10, "soften": 24]),
             EffectPreset("Thicker", ["shrink": -6, "soften": 1]), EffectPreset("Tidy Key", ["shrink": 1, "soften": 1.5, "clear": 12, "solid": 15]),
         ],
-        passes: [.run("levels"), .run("shrunk", times: rounds), .blur { $0["soften"] }, .run("finish")], margin: { max(0, -$0["shrink"]) + $0["soften"] }, stage: .cutout,
+        passes: [.run("levels"), .run("shrunk", times: rounds), .blur { $0["soften"] }, .run("finish")], margin: { max(0, -$0["shrink"]) + $0["soften"] }, stage: .edge,
         showcase: ["shrink": 9, "soften": 30],
         shader: tools + """
         float4 levels(FX fx, P p) {
