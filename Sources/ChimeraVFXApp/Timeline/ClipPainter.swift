@@ -339,7 +339,7 @@ struct ClipPainter {
 
     static let figures: [String: String] = [
         "rectangle": "rectangle.fill", "ellipse": "circle.fill", "polygon": "hexagon.fill", "star": "star.fill", "line": "line.diagonal", "arrow": "arrow.right", "heart": "heart.fill",
-        "ring": "circle", "arc": "circle.bottomhalf.filled", "burst": "seal.fill", "bubble": "bubble.left.fill", "path": "scribble",
+        "ring": "circle", "arc": "gauge.open", "burst": "seal.fill", "bubble": "bubble.left.fill", "path": "scribble",
     ]
 
     private func figure(_ b: Block, _ r: CGRect) {
