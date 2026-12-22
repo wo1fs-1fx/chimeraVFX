@@ -126,6 +126,7 @@ enum LightFlash {
         passes: [.run("bright", scale: 0.5), .run("steps", scale: 0.5), .run("fill", scale: 0.5), .blur(scale: 0.25, input: 0) { _ in 130 }, .run("effect")],
         animated: true, margin: { 150 + $0["punch"] * 12 },
         stage: .moments,
+        follows: { _ in [.beats] },
         shader: LightKit.light + """
         constant int LONG = 40;
         // 1 on the beat, then fading. Without beat markers it stays 0.

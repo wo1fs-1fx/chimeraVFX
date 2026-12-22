@@ -23,6 +23,7 @@ extension TrippyEffects {
             EffectPreset("Halo", ["by": "shapes", "spread": 1.5, "gray": 90, "speed": 0.3]),
         ],
         passes: [.blur(scale: 0.5) { _ in 10 }, .blur(scale: 0.25) { _ in 90 }, .run("effect")], animated: true,
+        follows: EffectNeed.whenBeat(),
         shader: kit + """
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 l = rgb2oklab(clamp(plain(c), 0.0, 1.0)); float at = 0.0, near = rgb2oklab(plain(fx.pass(0, fx.uv))).x;
@@ -144,6 +145,7 @@ extension TrippyEffects {
             EffectPreset("Garden Party", ["palette": "garden", "levels": 4, "width": 50]), EffectPreset("Moonlit Water", ["palette": "ocean", "levels": 6, "round": 10, "bands": 60]),
         ],
         passes: [.blur(scale: 0.5) { $0["round"] }, .blur(scale: 0.25) { 60 + $0["round"] * 3 }, .run("even", scale: 0.02), .run("effect")], animated: true,
+        follows: EffectNeed.whenBeat(),
         shader: kit + """
         static float3 poster(int palette, float i) {
           const float3 all[30] = {

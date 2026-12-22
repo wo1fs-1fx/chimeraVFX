@@ -27,6 +27,7 @@ extension GenerateEffects {
             EffectPreset("Red Fan", ["beams": 18, "spread": 48, "color1": "#FF1F2E", "color2": "#FF1F2E", "thickness": 2.5, "speed": 0.6, "haze": 100]),
         ],
         animated: true,
+        follows: { $0.text("move") == "beat" ? [.beats] : [] },
         shader: kit + """
         float4 effect(FX fx, P p) {
           float2 q = fx.centered(); float t = fx.time * p.speed, unit = 1.0 / fx.size.y, since = fx.beat, nth;

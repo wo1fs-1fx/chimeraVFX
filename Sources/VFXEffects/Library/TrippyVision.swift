@@ -21,6 +21,7 @@ extension TrippyEffects {
             EffectPreset("Blackout Spin", ["amount": 60, "twist": 160, "blur": 80, "speed": 0.35]), EffectPreset("Bass Hit", ["amount": 40, "twist": 15, "beat": 100, "speed": 0.1]),
         ],
         animated: true, margin: { 200 + min(1200, max(0, $0["amount"]) * 8) },
+        follows: EffectNeed.whenBeat(),
         shader: kit + """
         float4 effect(FX fx, P p) {
           float2 q = fx.centered(p.center); float r = length(q) * 2.04 / length(float2(fx.aspect, 1.0)), t = fx.time * p.speed * TAU, jolt = p.beat * hit(fx);
@@ -59,6 +60,7 @@ extension TrippyEffects {
             EffectPreset("Anaglyph Drift", ["distance": 24, "blur": 0, "color": 100, "sway": 0]), EffectPreset("Light Ghosts", ["views": 5, "distance": 120, "blend": "lighten", "color": 70, "beat": 40]),
         ],
         passes: [.blur(scale: 0.5) { $0["blur"] }, .run("effect")], animated: true, margin: { 40 + $0["distance"] * (0.6 + 0.01 * $0["beat"]) + $0["blur"] * 1.5 },
+        follows: EffectNeed.whenBeat(),
         shader: kit + """
         float4 effect(FX fx, P p) {
           float t = fx.time * p.speed, far_ = p.distance * 0.5 * (1.0 + 1.5 * p.beat * hit(fx)) / fx.size.y; float4 sum = float4(0.0), most = float4(0.0);
@@ -96,6 +98,7 @@ extension TrippyEffects {
         ],
         passes: [.run("shape", scale: 0.25), .blur(scale: 0.25) { $0["size"] * 0.8 }, .run("effect")], animated: true, margin: { $0["amount"] * 2 },
         showcase: ["amount": 85, "light": 85, "color": 80],
+        follows: EffectNeed.whenBeat(),
         shader: kit + """
         float4 shape(FX fx, P p) { return float4(luma(fx.src().rgb), 0.0, 0.0, 1.0); }
         // A surface that rises and falls: x is its height from the picture's own light and dark, y from slow waves.
@@ -134,6 +137,7 @@ extension TrippyEffects {
             EffectPreset("Light Tunnel", ["pattern": "tunnel", "density": 12, "rainbow": 100, "speed": 2, "beat": 70]), EffectPreset("Fine Lace", ["pattern": "honeycomb", "density": 22, "amount": 55, "weave": 100]),
         ],
         passes: [.blur(scale: 0.25) { _ in 26 }, .run("pattern"), .blur(scale: 0.25) { _ in 34 }, .run("weave")], animated: true,
+        follows: EffectNeed.whenBeat(over: 20),
         shader: kit + hexagons + """
         // The light of the patterns, and in alpha how much of the picture they let through.
         float4 pattern(FX fx, P p) {
@@ -181,6 +185,7 @@ extension TrippyEffects {
             EffectPreset("Half Asleep", ["open": 35, "speed": 0.5, "rays": 20, "glow": "#FF9AD5"]), EffectPreset("Awakening", ["size": 1.8, "rays": 100, "beat": 80, "hue": 210]),
         ],
         passes: smaller + [.run("effect")], animated: true, margin: { min(1200, 500 * $0["size"]) },
+        follows: EffectNeed.whenBeat(over: 20),
         shader: kit + far + """
         // A color of the iris: never gray, never too light or dark.
         static float3 vivid(float3 c, float3 hint, float turn_) {
