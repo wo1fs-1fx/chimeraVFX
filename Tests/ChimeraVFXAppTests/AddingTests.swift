@@ -128,4 +128,23 @@ struct AddingTests {
         #expect(await ModelBench.until { m.importing == 0 })
         #expect(m.comp.clips.isEmpty && m.project?.media.count == 2 && m.project?.mainComp.clips.count == 4)
     }
+
+    /// A screenshot dragged in from its thumbnail lies in a folder that is emptied in a moment.
+    @Test func temporaryFilesAreKept() async throws {
+        let m = try ModelBench.open(), u = try ModelBench.picture("Shot")
+        try #require(u.path.contains("/var/folders/"))
+        m.place(files: [u], at: .playhead)
+        #expect(await ModelBench.until { m.importing == 0 })
+        try FileManager.default.removeItem(at: u)
+        #expect(m.project?.media.map(\.path) == ["asset:Shot.png"])
+        #expect(Places.file(m.project!.media[0], project: m.project!.id) != nil)
+        // The same on the start screen, where files make a project.
+        m.close()
+        let v = try ModelBench.picture("Trip")
+        m.start.start(from: [v])
+        #expect(await ModelBench.until { m.project != nil })
+        try FileManager.default.removeItem(at: v)
+        #expect(Places.file(m.project!.media[0], project: m.project!.id) != nil && m.comp.clips.count == 1)
+        #expect(try m.store.load(m.project!.id).media.map(\.path) == ["asset:Trip.png"])
+    }
 }

@@ -28,6 +28,9 @@ public struct SourceFrame: @unchecked Sendable {
     public var matrix = Matrix.bt709
     public var fullRange = false
     public var tenBit = false
+    /// Video keeps fewer samples of color than of brightness. How far each of them sits from the middle of the pixels it stands for, in
+    /// pixels: at their left edge in most video, in the middle in JPEG pictures.
+    public var colorOffset = Vec2.zero
     public var transfer = Transfer.sdr
     public var primaries = Primaries.bt709
     /// The same for the same picture: media and frame number. Lets the engine reuse work.

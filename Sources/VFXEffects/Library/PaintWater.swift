@@ -13,7 +13,7 @@ extension PaintEffects {
             .percent("bleed", "Bleeding", 45, 0...100, "Wet places where colors run into each other"),
             .percent("grain", "Granulation", 50, 0...100, "Pigment that settles in the hollows of the paper"),
             .px("border", "White Border", 46, 0...400, "Paper left bare around the painting", slider: 0...160),
-            .color("paper", "Paper", "#FBF8F0"),
+            .color("paper", "Paper", "#FBF8F0", "The sheet that shines through thin paint and stays bare around it"),
             .seed(),
         ],
         presets: [
@@ -32,9 +32,13 @@ extension PaintEffects {
             .blur(scale: 0.25, input: 4) { $0["size"] * 0.9 + 16 },
             .run("paint"),
         ],
-        shader: PaintKit.flow + PaintKit.calm + PaintKit.paper + """
+        shader: PaintKit.flow + PaintKit.calm + PaintKit.areas + PaintKit.paper + """
         float4 tensor(FX fx, P p) { return tensorAt(fx, fx.uv, 1.5); }
-        float4 field(FX fx, P p) { float3 t = fx.pass(1, fx.uv).xyz; return flowField(t, t, float2(1, 0), 1.0); }
+        // w: the power that lightens a dark picture. Watercolor has no black, and its white is the paper.
+        float4 field(FX fx, P p) {
+          float3 t = fx.pass(1, fx.uv).xyz;
+          return float4(flowField(t, t, float2(1, 0), 1.0).xyz, lift(glance(fx, 2, int2(8, 6)), 0.68, 0.46));
+        }
         // Patches of color with wavering outlines, in a few tones. w: 1 where the picture is.
         float4 washes(FX fx, P p) {
           FX at = fx; at.uv += hand(fx.pos / fx.px, float(p.seed)) * 7.0 * fx.unit();
@@ -45,9 +49,9 @@ extension PaintEffects {
           float2 q = fx.pos / fx.px + float(p.seed) * 191.0;
           float4 dry = fx.pass(4, fx.uv), near = fx.pass(5, fx.uv), wide = fx.pass(6, fx.uv);
           float cloud = fbm(q / 210.0, 5), wet = p.bleed * smoothstep(0.40, 0.62, fbm(q / 340.0 + 8.3, 3) + 0.35 * (p.bleed - 0.5));
-          float3 c = mix(plain(dry), plain(wide), 0.85 * wet);
+          float3 c = mix(crisp(fx, 4, fx.uv), plain(wide), 0.85 * wet);
           // Tones are laid down one over the other; each ends in an uneven line.
-          float3 lab = rgb2oklab(c);
+          float3 lab = lifted(rgb2oklab(c), fx.pass(3, fx.uv).w);
           float n = float(p.layers), level = lab.x * n + (cloud - 0.5) * 0.6 + 0.35, t = fract(level), slope = max(fwidth(level), 0.004);
           float step_ = smoothstep(0.0, max(0.06, slope * 1.5 + wet * 0.6), t);
           float tone = (floor(level) - 1.0 + step_ + 0.5) / n;
@@ -70,10 +74,12 @@ extension PaintEffects {
           // The brush stops short of the edges of the sheet, unless this is a cutout or a title.
           float sheet_ = p.border > 0.0 ? min(min(fx.src(float2(0.01)).a, fx.src(float2(0.99)).a), min(fx.src(float2(0.01, 0.99)).a, fx.src(float2(0.99, 0.01)).a)) : 0.0;
           bool bordered = sheet_ > 0.5;
-          float2 d = min(fx.pos, fx.size - fx.pos) / fx.px;
-          float side = min(d.x, d.y) - p.border / fx.px * (0.55 + 0.9 * fbm(q / 160.0 + 3.0, 4)) ;
-          float inside = bordered ? smoothstep(-1.2, 1.2, side) : 1.0;
-          density *= inside * (1.0 + (bordered ? 0.6 * p.edges * exp(-max(side, 0.0) / 5.0) : 0.0));
+          // Left and right the strokes end one by one, some of them dry; above and below a wash ends in one wavering line.
+          float2 d = min(fx.pos, fx.size - fx.pos) / fx.px; float wide_ = p.border / fx.px, stroke = 0.80 * smoothstep(0.1, 0.9, vnoise(float2(q.y / 34.0, q.x / 300.0))) + 0.20 * vnoise(float2(q.y / 5.0, q.x / 90.0 + 7.0));
+          float2 margin = wide_ * (1.0 + 0.75 * float2(bumps(q / 210.0 + 3.0), bumps(q / 240.0 + 11.0)) + 0.18 * bumps(q / 37.0)); margin.x += (stroke - 0.5) * min(wide_ * 1.2, 80.0);
+          float side = min(d.x - margin.x, d.y - margin.y), dry_ = smoothstep(0.35, 0.8, vnoise(float2(q.x / 120.0, q.y / 5.0))) * smoothstep(0.35, 0.65, tooth(q * float2(0.6, 1.3), fx.px)) * exp(-max(d.x - margin.x, 0.0) / (0.4 * wide_ + 1.0));
+          float inside = bordered ? smoothstep(-1.2, 1.2, side) * (1.0 - 0.85 * dry_) : 1.0;
+          density *= inside * (1.0 + (bordered ? 0.35 * p.edges * exp(-max(side, 0.0) / 4.0) : 0.0));
           float3 sheet = p.paper.rgb * (1.0 - 0.09 * p.grain * hollow * hollow);
           float2 rough = hand(fx.pos / fx.px * 3.0, 2.0) * 3.0;
           return premul(sheet * exp(log(ink) * max(density, 0.0)), fx.src(fx.uv + rough * fx.unit()).a);
@@ -106,9 +112,13 @@ extension PaintEffects {
             .run("shapes", scale: 0.5, input: 2, times: { _ in 2 }),
             .run("paint"),
         ],
-        shader: PaintKit.flow + PaintKit.calm + PaintKit.paper + """
+        shader: PaintKit.flow + PaintKit.calm + PaintKit.areas + PaintKit.paper + """
         float4 tensor(FX fx, P p) { return tensorAt(fx, fx.uv, 1.5); }
-        float4 field(FX fx, P p) { float3 t = fx.pass(1, fx.uv).xyz; return flowField(t, t, float2(1, 0), 1.0); }
+        // w: the power that lightens a dark picture a little.
+        float4 field(FX fx, P p) {
+          float3 t = fx.pass(1, fx.uv).xyz;
+          return float4(flowField(t, t, float2(1, 0), 1.0).xyz, lift(glance(fx, 2, int2(8, 6)), 0.55, 0.7));
+        }
         // Twice, so that the areas get really flat.
         float4 shapes(FX fx, P p) {
           FX at = fx;
@@ -122,8 +132,7 @@ extension PaintEffects {
           float2 m = turn(q, 0.35); m.y += 90.0 * vnoise(m / 260.0);
           float s = max(1.0, 0.8 / fx.px), mark = 0.55 * vnoise(float2(m.x / 90.0, m.y / (4.2 * s))) + 0.45 * vnoise(float2(m.x / 40.0 + 9.0, m.y / (1.9 * s)));
           float2 drag = float2(cos(0.35), -sin(0.35)) * (mark - 0.5) * 16.0 * p.brush;
-          float4 c = fx.prev(fx.uv + drag * fx.unit());
-          float3 lab = rgb2oklab(plain(c));
+          float3 lab = lifted(rgb2oklab(crisp(fx, 4, fx.uv + drag * fx.unit())), fx.pass(3, fx.uv).w);
           float n = float(p.tones), level = lab.x * n + (mark - 0.5) * 0.35 * p.brush + (vnoise(q / 150.0) - 0.5) * 0.3, slope = max(fwidth(level), 1e-4);
           float k = max(slope * 0.75, 0.02 + 0.48 * p.soft), tone = (floor(level) + smoothstep(0.5 - k, 0.5 + k, fract(level))) / n;
           lab.x = mix(lab.x, tone, 0.85);

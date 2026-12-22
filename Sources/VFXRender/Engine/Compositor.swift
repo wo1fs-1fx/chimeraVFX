@@ -6,7 +6,8 @@ import VFXCore
 struct SourceUniforms {
     var uvA = SIMD4<Float>(1, 0, 0, 1), uvB = SIMD4<Float>(0, 0, 1, 0)
     var yuv0 = SIMD4<Float>.zero, yuv1 = SIMD4<Float>.zero, yuv2 = SIMD4<Float>.zero
-    var color = SIMD4<Float>(0, 0, 1, 1), crop = SIMD4<Float>(0, 0, 1, 1), cropMore = SIMD4<Float>.zero, size = SIMD4<Float>.zero, pad = SIMD4<Float>(0, 0, 1, 1)
+    var color = SIMD4<Float>(0, 0, 1, 1), crop = SIMD4<Float>(0, 0, 1, 1), cropMore = SIMD4<Float>.zero, size = SIMD4<Float>.zero, chroma = SIMD4<Float>.zero
+    var pad = SIMD4<Float>(0, 0, 1, 1)
 }
 
 struct LayerUniforms {
@@ -313,7 +314,7 @@ extension FrameContext {
             // Sizes come from the project, so a smaller stand-in for the file changes nothing. Images are read as large as they are drawn.
             let known = item.width > 0 && item.height > 0 ? layout(Double(item.width), Double(item.height)) : nil
             let wanted = known.map { max($0.px.0, $0.px.1) } ?? Int(Double(max(comp.width, comp.height)) * need) + 1
-            guard let f = engine.media?.frame(item, project: project.id, at: clip.kind == .image ? 0 : clip.sourceTime(at: t), viewer: "\(comp.id).\(clip.id)", longSide: wanted) else {
+            guard let f = engine.media?.frame(item, project: project.id, at: clip.kind == .image ? 0 : e.pictureTime(clip, at: t), viewer: "\(comp.id).\(clip.id)", longSide: wanted) else {
                 problems[clip.id] = "“\(item.name)” can't be read: \(item.path)"
                 guesses += 1
                 let l = known ?? layout(Double(max(1, item.width)), Double(max(1, item.height)))
@@ -335,7 +336,7 @@ extension FrameContext {
             let s = Geometry.fitted(Double(inner.width), Double(inner.height), clip.fit, in: comp.size)
             let (w, h2, d) = pixels(s)
             let crop = cropValues(clip, e, t)
-            let time = inner.rate.time(ofFrame: inner.rate.frame(at: clip.sourceTime(at: t).clamped(0, max(0, inner.duration - inner.frame))))
+            let time = inner.rate.time(ofFrame: inner.rate.frame(at: e.pictureTime(clip, at: t).clamped(0, max(0, inner.duration - inner.frame))))
             h.combine(time); h.combine(crop); h.combine(fingerprint)
             return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), draw: { mask in
                 let outside = self.depth
@@ -421,6 +422,7 @@ extension FrameContext {
             let k: Float = f.tenBit ? 65535.0 / 65472.0 : 1
             let top: Float = f.tenBit ? 1023 : 255, step: Float = f.tenBit ? 4 : 1
             u.color.z = k; u.color.w = k
+            u.chroma.x = Float(-f.colorOffset.x / Double(max(1, f.width))); u.chroma.y = Float(-f.colorOffset.y / Double(max(1, f.height)))
             let a: Float = f.fullRange ? 1 : top / (219 * step), b: Float = f.fullRange ? 0 : -16 * step / top * a
             let ca: Float = f.fullRange ? 1 : top / (224 * step), cb: Float = -128 * step / top * ca
             let m: (Float, Float, Float, Float)

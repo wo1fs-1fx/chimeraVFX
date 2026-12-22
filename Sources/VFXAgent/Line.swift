@@ -22,7 +22,7 @@ public enum Line {
     public static func command(_ words: [String], project: String? = nil, isProject known: ((String) -> Bool)? = nil) throws -> [String: JSON] {
         let isProject = known ?? { Read.number(.string($0)) == nil }
         guard let name = words.first else { throw CommandError("Say what to do: chimeravfx <command> …") }
-        guard let op = Op.find(name) else { throw CommandError(CommandEngine.unknown(name)) }
+        guard let op = Op.find(name) ?? Habits.op(name) else { throw CommandError(CommandEngine.unknown(name)) }
         var o: [String: JSON] = [:], free: [String] = [], i = 1
         func put(_ key: String, _ v: JSON) {
             // set.scale=120 → {"set": {"scale": 120}}
@@ -61,7 +61,7 @@ public enum Line {
         if !free.isEmpty {
             throw CommandError("“\(free[0])” has no name. Write arguments as name=value: \(op.args.map(\.name).joined(separator: ", ")).\nExample: \(op.exampleLine)")
         }
-        o["op"] = .string(op.name == "list_effects" ? name : op.name)
+        o["op"] = .string(op.name == "list_effects" || Op.find(name) == nil ? name : op.name)
         return o
     }
 

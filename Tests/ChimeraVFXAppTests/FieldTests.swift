@@ -28,7 +28,8 @@ struct FieldTests {
         func press(_ s: Selector) { editor?.doCommand(by: s) }
         func leave() async { window.makeFirstResponder(nil); await gone() }
         /// (The field goes with the next picture of the window.)
-        func gone() async { await ModelBench.until(8) { editor == nil }; try? await Task.sleep(for: .seconds(0.05)) }
+        func gone() async { await ModelBench.until(8) { editor == nil && !hasField(window.contentView) } }
+        private func hasField(_ v: NSView?) -> Bool { v is NSTextField || v?.subviews.contains(where: hasField) ?? false }
     }
     private func number(_ v: Double, words: NumberField.Words? = nil, mixed: Bool = false) -> Desk<Double> {
         Desk { NumberField(v, mixed: mixed, words: words, place: "a", change: $0) }

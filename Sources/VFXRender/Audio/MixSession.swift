@@ -18,14 +18,14 @@ final class SourcePool: @unchecked Sendable {
         order.removeAll { $0 == key }
         order.append(key)
         if let s = made[key] as? T { return s }
-        while order.count > 40 { made[order.removeFirst()] = nil }
+        while order.count > 64 { made[order.removeFirst()] = nil }
         let s = make()
         made[key] = s
         return s
     }
 
     /// What a voice plays, or nil when its file is missing.
-    func reader(for v: Voice, pitch: Double = 1, in plan: SoundPlan, waits: Bool) -> ClipReader? {
+    func reader(for v: Voice, pitch: Double = 1, in plan: SoundPlan, _ evaluator: Evaluator, waits: Bool) -> ClipReader? {
         let c = v.clip, source: SampleSource, key: String
         if c.kind == .comp {
             guard let inner = c.comp.flatMap({ plan.inner[$0] }) else { return nil }
@@ -36,7 +36,7 @@ final class SourcePool: @unchecked Sendable {
             key = "\(s.key)|\(waits)"
             source = s
         }
-        return ClipReader(c, source, pitch: pitch) { speed in shared("\(key)|\(speed)") { Stretcher(source, SteadyWarp(speed: speed)) } }
+        return ClipReader(c, source, pitch: pitch, evaluator) { speed in shared("\(key)|\(speed)") { Stretcher(source, SteadyWarp(speed: speed)) } }
     }
 
     /// A whole composition at another speed with its pitch kept, for playing it.
@@ -47,7 +47,7 @@ final class SourcePool: @unchecked Sendable {
 
     // MARK: Plans
 
-    /// Plans of the projects seen last.
+    /// Plans of the compositions and projects seen last. A picture asks for the loudness of every composition in it.
     private var plans: [(project: Project, comp: ID, plan: SoundPlan)] = []
 
     /// What is heard of a composition. As long as nothing that can be heard changes it is the same object, so that whatever plays it can go on.
@@ -62,23 +62,24 @@ final class SourcePool: @unchecked Sendable {
         let before = plans.last { $0.comp == comp && $0.project.id == project.id }?.plan
         let new = SoundPlan(project, c, old: before), plan = before.map { $0.sounds(like: new) ? $0 : new } ?? new
         plans.append((project, comp, plan))
-        if plans.count > 6 { plans.removeFirst() }
+        if plans.count > 32 { plans.removeFirst() }
         return plan
     }
 
     func analysis(_ plan: SoundPlan) -> SoundAnalysis { shared("\(plan.key)|analysis") { SoundAnalysis(plan, self) } }
 
-    /// For expressions that move the sound itself: how loud it would be without any.
+    /// For expressions that move the sound itself: how loud it would be without them.
     func loudness(_ plan: SoundPlan, at t: Double) -> Double {
-        analysis(plan.hasExpressions ? shared("\(plan.key)|plain") { SoundPlan(plan.project, plan.comp, isPlain: true) } : plan).loudness(at: t)
+        analysis(plan.hasExpressions && !plan.isPlain ? shared("\(plan.key)|plain") { SoundPlan(plan.project, plan.comp, isPlain: true) } : plan).loudness(at: t)
     }
 
     // MARK: Other clips
 
     /// How loud a voice is, for effects of other clips.
     func envelope(_ v: Voice, in plan: SoundPlan, waits: Bool) -> Envelope? {
-        guard let r = reader(for: v, in: plan, waits: waits) else { return nil }
-        return shared("\(plan.key)|\(waits)|envelope|\(v.clip.id)") { Envelope(v, r, plan) }
+        let e = Evaluator(project: plan.project, comp: plan.comp)
+        guard let r = reader(for: v, in: plan, e, waits: waits) else { return nil }
+        return shared("\(plan.key)|\(waits)|envelope|\(v.clip.id)") { Envelope(v, r, e) }
     }
 }
 
@@ -136,7 +137,7 @@ final class MixSession {
         self.plan = plan; self.pool = pool; self.waits = waits
         position = sample.floored(by: MixSession.size) * MixSession.size
         let loudness: @Sendable (Double) -> Double = { [weak pool] t in pool?.loudness(plan, at: t) ?? 0 }
-        evaluator = Evaluator(project: plan.project, comp: plan.comp, loudness: plan.hasExpressions ? loudness : nil)
+        evaluator = Evaluator(project: plan.project, comp: plan.comp, loudness: plan.hasExpressions && !plan.isPlain ? loudness : nil)
         upcoming = plan.voices[...]
         begin()
     }
@@ -164,7 +165,7 @@ final class MixSession {
     private func begin() {
         while let v = upcoming.first, v.first - VoicePlayer.lead < position + MixSession.size {
             upcoming.removeFirst()
-            guard v.last + VoicePlayer.longestTail > position, let p = VoicePlayer(v, evaluator, plan, pool, waits: waits), p.last > position else { continue }
+            guard v.last + (v.rings && !v.clip.effects.isEmpty ? VoicePlayer.longestTail : 0) > position, let p = VoicePlayer(v, evaluator, plan, pool, waits: waits), p.last > position else { continue }
             p.start(at: position)
             active.append(p)
         }

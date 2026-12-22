@@ -12,7 +12,7 @@ extension ViewerView {
         for h in active(s) { if let g = h.grip(at: p, e.modifierFlags, s), let m = g.menu { return m() } }
         guard model.viewer.tool == .select else { return pictureMenu() }
         // What is selected already keeps being meant, also when something lies in front of it or when it is locked.
-        let hits = s.hits(map.stage(p)), stays = s.rigs.contains { $0.corners.map { BoxHandles.inside(p, $0.map(map.view)) } ?? false }
+        let hits = s.hits(map.stage(p)), stays = s.onSelected(p)
         if !stays { if let id = hits.first { model.select(id) } else { model.clearSelection() } }
         changed()
         return hits.isEmpty && !stays ? pictureMenu() : clipMenu(hits)
@@ -25,7 +25,8 @@ extension ViewerView {
         return i
     }
 
-    private func clipMenu(_ hits: [ID]) -> NSMenu {
+    /// `hits` are the clips under the pointer; the menu is about the selected ones.
+    func clipMenu(_ hits: [ID]) -> NSMenu {
         let m = model, s = scene, menu = NSMenu(), free = !s.movable.isEmpty, lead = s.lead?.clip
         let can: @MainActor () -> Bool = { free }
         // Several clips lie here: each can be taken from this list.

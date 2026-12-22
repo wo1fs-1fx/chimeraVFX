@@ -19,7 +19,7 @@ public final class StudioSession: @unchecked Sendable {
     private let token = (0..<24).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
     private let storage: URL
     private let name: String
-    private let apply: @MainActor @Sendable (String) -> Void
+    private let apply: @MainActor @Sendable (String) throws -> Void
     private let closed: @MainActor @Sendable () -> Void
 
     // Used on `queue` only.
@@ -44,13 +44,13 @@ public final class StudioSession: @unchecked Sendable {
     ///   - picture: the frame without the look on it.
     ///   - look: the look to start from (JSON, or the name of one), or nil to go on with what was made in the Studio last.
     ///   - name: what is being graded, shown in the Studio.
-    ///   - apply: called on the main thread when the user applies a look (JSON).
+    ///   - apply: called on the main thread when the user applies a look (JSON). What it throws is shown in the Studio.
     ///   - closed: called on the main thread when the page says goodbye.
-    public convenience init(picture: CGImage, look: String?, name: String, apply: @escaping @MainActor @Sendable (String) -> Void, closed: @escaping @MainActor @Sendable () -> Void) throws {
+    public convenience init(picture: CGImage, look: String?, name: String, apply: @escaping @MainActor @Sendable (String) throws -> Void, closed: @escaping @MainActor @Sendable () -> Void) throws {
         try self.init(picture: picture, look: look, name: name, storage: ChimeraFX.home.appendingPathComponent(StudioSession.program, isDirectory: true), apply: apply, closed: closed)
     }
 
-    init(picture: CGImage, look: String?, name: String, storage: URL, apply: @escaping @MainActor @Sendable (String) -> Void, closed: @escaping @MainActor @Sendable () -> Void) throws {
+    init(picture: CGImage, look: String?, name: String, storage: URL, apply: @escaping @MainActor @Sendable (String) throws -> Void, closed: @escaping @MainActor @Sendable () -> Void) throws {
         guard FileManager.default.fileExists(atPath: StudioSession.pages.appendingPathComponent("index.html").path) else { throw CommandError("ChimeraFX Studio is missing from this copy of the app: there is no \(StudioSession.pages.path).") }
         self.picture = picture
         let text = look.flatMap { l in l.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{") ? l : LookStore.shared.find(l)?.json }
@@ -133,14 +133,16 @@ public final class StudioSession: @unchecked Sendable {
         return j
     }
 
-    /// A file of the Studio. The engine is the one the renderer uses, so both always agree.
+    /// A file of the Studio, or the engine the renderer uses.
     private func page(_ path: String) -> LoopbackServer.Answer {
         guard let rel = path.removingPercentEncoding else { return .error(400, "Bad path.") }
+        if rel == LookScript.engine[0], let parts = try? LookScript.engine.map({ try Data(contentsOf: LookScript.folder.appendingPathComponent($0)) }) {
+            return .init(type: StudioSession.types["js"] ?? "", body: Data(parts.joined(separator: [10])))
+        }
         let base = StudioSession.pages.resolvingSymlinksInPath().standardizedFileURL
-        let wanted = rel == "chimerafx-engine.js" ? LookScript.folder.appendingPathComponent(rel) : base.appendingPathComponent(rel)
-        let file = wanted.resolvingSymlinksInPath().standardizedFileURL
+        let file = base.appendingPathComponent(rel).resolvingSymlinksInPath().standardizedFileURL
         var folder: ObjCBool = false
-        guard rel == "chimerafx-engine.js" || file.path.hasPrefix(base.path + "/"), FileManager.default.fileExists(atPath: file.path, isDirectory: &folder), !folder.boolValue, let data = try? Data(contentsOf: file) else { return .error(404, "Not found.") }
+        guard file.path.hasPrefix(base.path + "/"), FileManager.default.fileExists(atPath: file.path, isDirectory: &folder), !folder.boolValue, let data = try? Data(contentsOf: file) else { return .error(404, "Not found.") }
         return .init(type: StudioSession.types[file.pathExtension.lowercased()] ?? "application/octet-stream", body: data)
     }
 
@@ -176,9 +178,10 @@ public final class StudioSession: @unchecked Sendable {
             applying = true
             let apply = apply, to = name
             Task { @MainActor in
-                if !self.stopped { apply(look.json) }
+                var answer = LoopbackServer.Answer.json(["ok": true, "message": .string("Applied “\(look.name)” to \(to).")])
+                if !self.stopped { do { try apply(look.json) } catch { answer = .error(409, error.localizedDescription) } }
                 self.queue.async { self.applying = false }
-                done(.json(["ok": true, "message": .string("Applied “\(look.name)” to \(to).")]))
+                done(answer)
             }
         } catch let e as Refusal { done(.error(e.status, e.message)) } catch { done(.error(400, "\(error)")) }
     }

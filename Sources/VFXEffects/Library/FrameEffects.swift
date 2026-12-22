@@ -2,7 +2,7 @@ import VFXCore
 
 enum FrameEffects {
     static let all: [EffectDef] = [dropShadow, longShadow, outline, roundCorners, border, neonFrame, vignette, cinemaBars, gridRepeat, splitMirror,
-                                    PaperEffects.instantPhoto, filmStrip, PaperEffects.tornPaper, PaperEffects.tapedPhoto, viewfinder, floorReflection, PaperEffects.page]
+                                    PaperEffects.instantPhoto, filmStrip, PaperEffects.tornPaper, PaperEffects.tapedPhoto, viewfinder, floorReflection, PaperEffects.page] + FrameObjects.all
 
     /// Metal that the frames share: distances to cards and what they cover. Everything is in render pixels.
     static let frames = """
@@ -57,7 +57,7 @@ enum FrameEffects {
         tags: ["shadow", "depth", "lift", "title", "text", "3d", "glow", "cutout"],
         params: [
             .px("distance", "Distance", 26, 0...4000, "How far the shadow falls", slider: 0...200),
-            .angle("angle", "Angle", 60, "Where it falls: 0 is right, 90 is straight down"),
+            .angle("angle", "Angle", 60, "Where it falls: 0 is right, 90 is straight down").when("distance", over: 0),
             .px("soft", "Softness", 32, 0...1000, "How blurred the shadow is", slider: 0...200),
             .percent("opacity", "Opacity", 72, 0...100, "How dark it is"),
             .color("color", "Color", "#0B0718", "A light color makes it a glow"),
@@ -72,6 +72,7 @@ enum FrameEffects {
         passes: [.blur(scale: 0.5, input: -1) { $0["soft"] }, .run("effect")],
         margin: { $0["distance"] + $0["soft"] * 1.5 + 2 },
         stage: .cutout,
+        showcase: ["distance": 46, "soft": 40, "opacity": 90],
         shader: frames + """
         float4 effect(FX fx, P p) {
           float2 at = fx.uv - float2(cos(p.angle), sin(p.angle)) * p.distance / fx.size;
@@ -89,7 +90,7 @@ enum FrameEffects {
         params: [
             .px("length", "Length", 620, 0...2000, "How far it reaches", slider: 0...1200),
             .angle("angle", "Angle", 45, "Where it reaches: 0 is right, 90 is straight down"),
-            .color("color", "Color", "#2A1F55", "Best a darker shade of what is below"),
+            .color("color", "Color", "#2A1F55", "Best a darker shade of what is below").when("paint", "color", "shade"),
             .percent("opacity", "Opacity", 55, 0...100, "How dark it is"),
             .percent("fade", "Fade", 100, 0...100, "Lets the far end disappear"),
             .choice("paint", "Paint", "color", [("color", "One Color"), ("picture", "Colors of the Edge"), ("shade", "Color, Darker Behind")],
@@ -146,9 +147,9 @@ enum FrameEffects {
             .color("color", "Color", "#FFFFFF", "The color of the line next to the picture"),
             .choice("place", "Place", "outside", [("outside", "Outside"), ("center", "Centered"), ("inside", "Inside")], "On which side of the edge the line runs"),
             .px("second", "Second Outline", 0, 0...600, "The width of another line next to the first", slider: 0...80),
-            .color("secondColor", "Second Color", "#241A3D", "The color of the other line"),
+            .color("secondColor", "Second Color", "#241A3D", "The color of the other line").when("second", over: 0),
             .px("soft", "Softness", 0, 0...300, "Blurs the outer edge", slider: 0...60),
-            .px("gap", "Gap", 0, 0...300, "Keeps the line away from the picture", slider: 0...40),
+            .px("gap", "Gap", 0, 0...300, "Keeps the line away from the picture", slider: 0...40).when("place", "outside", "inside"),
             .toggle("only", "Outline Only", false, "Hides the picture itself"),
         ],
         presets: [
@@ -184,14 +185,14 @@ enum FrameEffects {
     static let roundCorners = EffectDef(
         "roundCorners", "Rounded Corners", .frame,
         about: "Rounds the corners of the clip, with an optional border and shadow. Made for picture in picture and app-like layouts.",
-        tags: ["radius", "card", "picture in picture", "pip", "mask", "squircle", "border", "webcam"],
+        tags: ["radius", "card", "picture in picture", "pip", "mask", "squircle", "border", "webcam", "round edges", "inset"],
         params: [
             .px("radius", "Radius", 90, 0...4000, "How round they are; the largest values make a pill", slider: 0...540),
             .percent("smooth", "Smooth Corners", 60, 0...100, "Lets the curve begin gently instead of all at once"),
             .choice("corners", "Corners", "all", [("all", "All"), ("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], "Which corners are rounded"),
             .percent("size", "Size", 100, 1...100, "Makes the picture smaller, for instance to give a shadow room"),
             .px("border", "Border", 0, 0...400, "A line around the picture", slider: 0...40),
-            .color("color", "Border Color", "#FFFFFF", "The color of the line around it"),
+            .color("color", "Border Color", "#FFFFFF", "The color of the line around it").when("border", over: 0),
             .percent("shadow", "Shadow", 0, 0...100, "Falls on what is below, once the picture is smaller than the frame"),
         ],
         presets: [
@@ -199,6 +200,7 @@ enum FrameEffects {
             EffectPreset("Pill", ["radius": 4000, "smooth": 0]), EffectPreset("Subtle", ["radius": 28]),
         ],
         margin: { $0["border"] + $0["shadow"] * 1.2 },
+        showcase: ["size": 86, "border": 10, "shadow": 60],
         shader: DistortEffects.room + frames + """
         float4 effect(FX fx, P p) {
           float2 q = fx.pos - fx.size * 0.5, half_ = fx.size * 0.5 * p.size;
@@ -320,7 +322,7 @@ enum FrameEffects {
     static let vignette = EffectDef(
         "vignette", "Vignette", .frame,
         about: "Darkens or tints the picture towards its edges, which pulls the eye to the middle.",
-        tags: ["dark edges", "corners", "lens", "focus", "spotlight", "mood", "cinematic", "shade"],
+        tags: ["dark edges", "corners", "lens", "focus", "spotlight", "mood", "cinematic", "shade", "edges"],
         params: [
             .percent("amount", "Amount", 72, 0...100, "How dark the corners get"),
             .percent("size", "Size", 34, 0...150, "How large the clear middle is"),
@@ -352,7 +354,7 @@ enum FrameEffects {
     static let cinemaBars = EffectDef(
         "cinemaBars", "Cinema Bars", .frame,
         about: "Bars that give the picture a cinema, television, square or phone shape. Keyframe the amount to slide them in.",
-        tags: ["letterbox", "widescreen", "black bars", "aspect ratio", "2.39", "pillarbox", "square", "vertical", "film"],
+        tags: ["letterbox", "widescreen", "black bars", "aspect ratio", "2.39", "pillarbox", "square", "vertical", "film", "cinematic", "video format"],
         params: [
             .choice("ratio", "Shape", "239", [("239", "2.39 : 1, Wide Cinema"), ("200", "2 : 1, Series"), ("185", "1.85 : 1, Cinema"), ("169", "16 : 9"),
                                               ("43", "4 : 3, Old Television"), ("11", "1 : 1, Square"), ("916", "9 : 16, Phone"), ("custom", "Custom")],
@@ -383,7 +385,7 @@ enum FrameEffects {
     static let gridRepeat = EffectDef(
         "gridRepeat", "Grid of Copies", .frame,
         about: "Fills the frame with small copies of the picture: a wall of screens, where each one can run a moment later or in another color.",
-        tags: ["wall", "screens", "tiles", "repeat", "pop art", "delay", "mosaic", "security camera", "split screen"],
+        tags: ["wall", "screens", "tiles", "repeat", "pop art", "delay", "mosaic", "security camera", "split screen", "video wall"],
         params: [
             .integer("columns", "Columns", 3, 1...40, "Copies side by side"), .integer("rows", "Rows", 3, 1...40, "Copies on top of each other"),
             .number("delay", "Time Step", 0.1, 0...10, .seconds, "Each copy is this much later than the one before it; after nine copies it begins again", slider: 0...1),
@@ -391,7 +393,7 @@ enum FrameEffects {
             .choice("order", "Order", "rows", [("rows", "Row by Row"), ("middle", "From the Middle"), ("random", "Mixed Up")], "Which copy is next"),
             .toggle("mirror", "Mirrored", false, "Every other copy is flipped"),
             .px("gap", "Gap", 8, 0...400, "Between the copies", slider: 0...60),
-            .color("color", "Gap Color", "#0A0A0F", "What shows between the copies"),
+            .color("color", "Gap Color", "#0A0A0F", "What shows between the copies").when("gap", over: 0),
         ],
         presets: [
             EffectPreset("Pop Art", ["columns": 2, "rows": 2, "hue": 25, "gap": 0, "delay": 0]),
@@ -433,7 +435,7 @@ enum FrameEffects {
             .percent("same", "Same Thing", 65, 0...100, "0: every panel shows its own part of the picture. 100: all of them show the middle"),
             .spot("center", "Look at", 50, 50, "What the panels have in common"),
             .px("gap", "Gap", 12, 0...400, "Between the panels", slider: 0...60),
-            .color("color", "Gap Color", "#FFFFFF", "What shows between the panels"),
+            .color("color", "Gap Color", "#FFFFFF", "What shows between the panels").when("gap", over: 0),
             .choice("turn", "Cuts", "upright", [("upright", "Upright"), ("flat", "Lying")], "Whether the cuts run up and down or across"),
             .number("drift", "Drift", 0.12, 0...5, .hertz, "Lets the panels slowly move closer and away", slider: 0...1),
         ],
@@ -472,7 +474,7 @@ enum FrameEffects {
         tags: ["film", "cinema", "sprocket", "perforation", "35mm", "negative", "roll", "projector", "vintage", "scroll"],
         params: [
             .number("speed", "Speed", 0.35, -30...30, .times, "Pictures that run by each second", slider: -4...4),
-            .percent("stop", "Stop and Go", 60, 0...100, "Holds each picture for a moment before the next one comes"),
+            .percent("stop", "Stop and Go", 60, 0...100, "Holds each picture for a moment before the next one comes").when("speed", over: 0),
             .percent("size", "Picture Size", 72, 10...100, "How large a picture on the film is"),
             .choice("way", "Runs", "up", [("up", "Up and Down"), ("side", "Sideways")], "Which way the film moves"),
             .color("film", "Film", "#1B120C", "Black, brown or orange, as film stocks are"), .color("light", "Light", "#FFF3DC", "Shines through the holes"),
@@ -552,7 +554,7 @@ enum FrameEffects {
             .toggle("rec", "Recording", true, "A blinking red dot and running time"),
             .percent("battery", "Battery", 64, 0...100, "Turns red when it is nearly empty"),
             .choice("guides", "Guide Lines", "cross", [("none", "None"), ("cross", "Center Cross"), ("thirds", "Thirds"), ("both", "Both")], "Help lines to compose with"),
-            .toggle("focus", "Focus Box", true, "Hunts for a moment, then turns green"), .spot("at", "Focus at", 63.5, 57, "What the focus box marks"),
+            .toggle("focus", "Focus Box", true, "Hunts for a moment, then turns green"), .spot("at", "Focus at", 63.5, 57, "What the focus box marks").when("focus", "true"),
             .toggle("meter", "Sound Level", true, "Bars that move with the sound"),
             .percent("size", "Size", 100, 30...300, "How large marks and words are; more for small screens"),
         ],
@@ -575,6 +577,7 @@ enum FrameEffects {
             return all
         }],
         animated: true,
+        showcase: ["size": 165],
         shader: frames + """
         // Four corners of a box, as long as `arm`.
         static float corners(float2 q, float2 half_, float arm, float w) {

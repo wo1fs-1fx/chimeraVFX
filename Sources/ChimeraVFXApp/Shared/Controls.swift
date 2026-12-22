@@ -75,8 +75,9 @@ struct TextButton: View {
             .overlay(RoundedRectangle(cornerRadius: r).strokeBorder((main ? NSColor.clear : (over ? Theme.edgeHover : Theme.edge)).ui, lineWidth: 1))
             .contentShape(Rectangle())
         }
+        // (SwiftUI dims a button that can't be pressed by itself.)
         .buttonStyle(.plain)
-        .opacity(enabled ? 1 : (style == .accent ? 0.7 : 0.4))
+        .opacity(enabled || style != .accent ? 1 : 0.7)
         .onHover { over = $0 }
     }
 
@@ -215,8 +216,9 @@ struct EmptyNote: View {
         VStack(spacing: 7) {
             Image(systemName: symbol).font(.system(size: 22, weight: .light)).foregroundStyle(Theme.text3.ui)
             Text(title).font(Theme.font(12.5, 600).ui).foregroundStyle(Theme.text2.ui)
-            Text(text).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).multilineTextAlignment(.center).lineSpacing(2)
+            Text(text).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineSpacing(2)
         }
+        .multilineTextAlignment(.center)
         .padding(20).frame(maxWidth: 260).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -224,10 +226,12 @@ struct EmptyNote: View {
 /// Watches observable state from AppKit: runs `apply` now, and again after anything it read has changed.
 @MainActor final class Watcher {
     private var alive = true
-    init(_ apply: @escaping @MainActor () -> Void) { run(apply) }
-    private func run(_ apply: @escaping @MainActor () -> Void) {
+    /// `act` runs after `apply` every time, but what it reads isn't watched.
+    init(_ apply: @escaping @MainActor () -> Void, then act: @escaping @MainActor () -> Void = {}) { run(apply, act) }
+    private func run(_ apply: @escaping @MainActor () -> Void, _ act: @escaping @MainActor () -> Void) {
         guard alive else { return }
-        withObservationTracking { apply() } onChange: { DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.run(apply) } } }
+        withObservationTracking { apply() } onChange: { DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.run(apply, act) } } }
+        act()
     }
     func stop() { alive = false }
 }

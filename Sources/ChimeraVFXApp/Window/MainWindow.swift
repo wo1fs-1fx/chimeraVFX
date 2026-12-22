@@ -107,6 +107,7 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
     private func showSheet(_ on: Bool) {
         if on, sheet == nil {
+            model.endTyping()
             let w = NSWindow(contentViewController: NSHostingController(rootView: ExportView(model: model).tint(Theme.accent.ui)))
             w.styleMask = [.titled, .fullSizeContentView]
             w.appearance = window.appearance

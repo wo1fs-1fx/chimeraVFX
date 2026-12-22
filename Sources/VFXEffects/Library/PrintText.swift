@@ -26,10 +26,10 @@ extension PrintEffects {
             .choice("set", "Characters", "keyboard", [
                 ("keyboard", "Whole keyboard"), ("signs", "Dots and signs"), ("capitals", "Capital letters"), ("numbers", "Numbers"), ("binary", "0 and 1"), ("blocks", "Blocks"),
                 ("pipes", "Pipes"), ("kana", "Katakana"), ("symbols", "Hearts and stars"), ("own", "My own text"),
-            ]),
+            ], "What the picture is typed with"),
             .text("own", "My text", "once upon a time ", "Runs through the picture line by line; dark places get faint letters").when("set", "own"),
-            .percent("contrast", "Contrast", 35, 0...100),
-            .choice("colors", "Colors", "picture", [("picture", "From the picture"), ("one", "One color"), ("two", "Dark to bright")]),
+            .percent("contrast", "Contrast", 35, 0...100, "Emptier darks and denser lights"),
+            .choice("colors", "Colors", "picture", [("picture", "From the picture"), ("one", "One color"), ("two", "Dark to bright")], "What color the letters have"),
             .color("ink", "Letters", "#7DFFA0").when("colors", "one", "two"),
             .color("low", "Dark letters", "#1F6B52").when("colors", "two"),
             .color("paper", "Background", "#0A0C11", "On a light background the letters gather in the dark parts"),
@@ -51,6 +51,7 @@ extension PrintEffects {
             .run("average", scale: 0.5), .run("choose", scale: 0.5), .run("type"),
         ],
         assets: [.glyphs { (letters: letters($0), font: "Menlo") }], animated: true, still: { $0["change"] == 0 && $0["rain"] == 0 },
+        showcase: ["size": 46, "behind": 30, "contrast": 50],
         shader: PrintMetal.cells + PrintMetal.shapes + """
 
         static int letterCount(FX fx) { return max(1, int(fx.auxT[0].get_width()) / 64); }

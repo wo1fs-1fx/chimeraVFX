@@ -51,11 +51,11 @@ extension KeyEffects {
         params: [
             .percent("amount", "Amount", 100, 0...100, "How much of the background goes"),
             .choice("background", "Background", "clear", [("clear", "Clear"), ("dark", "Dark"), ("gray", "Gray"), ("tint", "Tinted"), ("color", "Plain Color")], "Clear shows the clip below"),
-            .color("color", "Background Color", "#FF4F8B", "For Tinted and Plain Color"),
+            .color("color", "Background Color", "#FF4F8B", "The new color behind the subject").when("background", "tint", "color"),
             .px("feather", "Feather", 0, 0...200, "Softens the edge", slider: 0...60),
             .px("shrink", "Shrink Edge", 0, -40...60, "Pulls the edge in, or pushes it out below 0", slider: -10...20),
             fine,
-            .toggle("invert", "Remove the Subject Instead", false),
+            .toggle("invert", "Remove the Subject", false, "The other way round: the person goes and the background stays"),
         ],
         presets: [
             EffectPreset("Dark Room", ["background": "dark", "amount": 85, "feather": 10]), EffectPreset("Pop Poster", ["background": "color", "color": "#FFD400"]),
@@ -86,8 +86,8 @@ extension KeyEffects {
             .px("blur", "Blur", 34, 0...200, "How far the background is out of focus", slider: 0...100),
             .choice("style", "Style", "lens", [("lens", "Lens"), ("soft", "Soft")], "Lens turns small lights into round discs"),
             .percent("lights", "Bright Lights", 45, 0...100, "Makes the discs of bright spots glow").when("style", "lens"),
-            .percent("brightness", "Background Brightness", 0, -100...100, "Below 0 darkens it, above 0 makes it milky"),
-            .percent("color", "Background Color", 0, -100...100, "Less or more color behind the subject"),
+            .percent("brightness", "Brightness Behind", 0, -100...100, "Below 0 darkens the background, above 0 makes it milky"),
+            .percent("color", "Color Behind", 0, -100...100, "Less or more color in the background"),
             fine,
         ],
         presets: [
@@ -95,29 +95,28 @@ extension KeyEffects {
             EffectPreset("Milky Dream", ["style": "soft", "blur": 80, "brightness": 45]), EffectPreset("Stage Light", ["blur": 50, "brightness": -60, "color": 20]),
         ],
         // The blur sees the background only: the subject is left out and the gap filled from around it, so it never glows into it.
-        passes: matteSteps + [.run("behind", scale: 0.5) { $0.text("style") == "lens" ? 2 : 1 },
-                              .blur(scale: 0.5) { $0["blur"] * ($0.text("style") == "lens" ? 0.12 : 1.4) }, .run("finish")],
+        // For the lens, `behind` runs four times: the light, the net of the opening, and the two smears between its points.
+        passes: matteSteps + [.run("behind", scale: 0.5) { $0.text("style") == "lens" ? 4 : 1 }, .blur(scale: 0.5) { $0.text("style") == "lens" ? 0 : $0["blur"] * 1.4 }, .run("finish")],
         assets: [.subject],
-        shader: matteTools + """
+        shader: "constant int NET = 8;\nconstant bool CHANGES = false;\n#define RING 0.22\n" + matteTools + BlurLens.bokeh + """
         float4 matte(FX fx, P p) { return cutOut(fx, p.fine); }
-        // Bright spots count more than the rest, which makes them discs. They have to stand out: a bright sky keeps its clouds.
-        static float4 background(FX fx, P p, float2 uv) {
-          float4 c = fx.src(uv); float3 v = toLinear(plain(c)); float w = c.a * clamp(1.0 - 2.5 * fx.pass(4, uv).a, 0.0, 1.0);
-          if (p.style == 0) w *= 1.0 + 40.0 * p.lights * p.lights * smoothstep(0.25, 1.0, luma(v)) * (1.0 - smoothstep(0.03, 0.45, luma(toLinear(plain(fx.pass(3, uv))))));
-          return float4(v, 1.0) * w;
-        }
-        // Two rounds of discs, a small one that fills the gaps of the large one.
-        float4 behind(FX fx, P p) {
-          if (p.style == 1 || p.blur < 0.5) return background(fx, p, fx.uv);
-          bool first = fx.iter == 0; int n = first ? 24 : 60; float r = p.blur * (first ? 0.26 : 0.9); float4 sum = 0.0;
-          for (int i = 0; i < n; i++) {
-            float a = float(i) * 2.39996, k = sqrt((float(i) + 0.5) / float(n)); float2 uv = fx.uv + float2(cos(a), sin(a)) * k * r / fx.size;
-            sum += first ? background(fx, p, uv) : fx.prev(uv);
+        float opening(P p, float2 q) { return length(q) - 1.0; }
+        // Light at half size, without the subject. Lamps get back what the camera clipped: one in the dark a lot, a whole bright street less.
+        static float4 light(FX fx, P p) {
+          float4 c = 0.0, rest = fx.pass(3, fx.uv); float near = toGamma(glare(toLinear(plain(rest)))), few = max(1.0 - near, 0.0);
+          float gain = p.style == 0 ? 160.0 * p.lights * p.lights * few * few / (1.0 + 110.0 * p.lights * near * near) : 0.0; int n = clamp(int(0.5 / fx.px + 0.5), 1, 2);
+          for (int i = 0; i < n * n; i++) {
+            float2 uv = inCell(i, n, fx, 2.0); float4 s = fx.src(uv); float w = s.a * clamp(1.0 - 2.5 * fx.pass(4, uv).a, 0.0, 1.0);
+            c += float4(toLinear(plain(s)) * (1.0 + gain * lamp(toGamma(glare(cell(fx, uv))), near)), 1.0) * w;
           }
-          return sum / float(n);
+          return c / float(n * n);
+        }
+        float4 behind(FX fx, P p) {
+          if (fx.iter == 0) return light(fx, p);
+          return fx.iter == 1 ? netted(fx, p, p.blur) : between(fx, p.blur, fx.iter == 2 ? float2(1, 0) : float2(0, 1));
         }
         float4 finish(FX fx, P p) {
-          float4 c = fx.src(), s = fx.pass(4, fx.uv), b = fx.prev(); float3 v = b.a > 1e-4 ? toGamma(min(b.rgb / b.a, 1.0)) : plain(c);
+          float4 c = fx.src(), s = fx.pass(4, fx.uv), b = fx.prev(); float3 v = b.a > 1e-4 ? plain(asPicture(b)) : plain(c);
           v = max(saturateColor(v, 1.0 + p.color), 0.0); v = p.brightness < 0.0 ? v * (1.0 + 0.85 * p.brightness) : mix(v, float3(1.0), 0.65 * p.brightness);
           return s + premul(v, max(c.a - s.a, 0.0));
         }
@@ -129,11 +128,11 @@ extension KeyEffects {
         tags: ["color splash", "selective color", "black and white", "isolate", "duotone", "background", "pop"],
         params: [
             .percent("amount", "Amount", 100, 0...100, "How much color the background loses"),
-            .choice("rest", "Background", "gray", [("gray", "Black & White"), ("duo", "Two Tones")]),
-            .color("dark", "Dark Tone", "#1B1464").when("rest", "duo"),
-            .color("light", "Light Tone", "#FF9EC4").when("rest", "duo"),
-            .percent("brightness", "Background Brightness", -15, -100...100),
-            .percent("contrast", "Background Contrast", 10, -100...100),
+            .choice("rest", "Background", "gray", [("gray", "Black & White"), ("duo", "Two Tones")], "What the world behind turns into"),
+            .color("dark", "Dark Tone", "#1B1464", "The color of its shadows").when("rest", "duo"),
+            .color("light", "Light Tone", "#FF9EC4", "The color of its lights").when("rest", "duo"),
+            .percent("brightness", "Brightness Behind", -15, -100...100, "Darker makes the subject stand out more"),
+            .percent("contrast", "Contrast Behind", 10, -100...100, "Harder or softer light and shade in the background"),
             .percent("boost", "Subject Color", 15, -100...100, "Stronger colors on the subject"),
             .px("feather", "Feather", 2, 0...200, "Softens the edge", slider: 0...60),
             .toggle("invert", "Swap", false, "The subject loses its color instead"),
@@ -160,11 +159,11 @@ extension KeyEffects {
         about: "Cuts out the person or main thing with a thick white outline and a small shadow, like a sticker stuck on the clip below. Move Shine to let light glide across it.",
         tags: ["outline", "die cut", "cutout", "stroke", "white border", "scrapbook", "collage", "y2k", "holographic"],
         params: [
-            .px("outline", "Outline", 14, 0...100, "How wide the border is", slider: 0...50),
-            .color("color", "Outline Color", "#FFFFFF"),
+            .px("outline", "Outline", 18, 0...100, "How wide the border is", slider: 0...50),
+            .color("color", "Outline Color", "#FFFFFF", "White looks like paper, black like a comic"),
             .percent("round", "Roundness", 50, 0...100, "Smooths the outline and closes small gaps, as a cutting machine would"),
-            .percent("shadow", "Shadow", 45, 0...100, "How dark the shadow is"),
-            .px("lift", "Lift", 8, 0...100, "How far it hovers over the clip below", slider: 0...40),
+            .percent("shadow", "Shadow", 55, 0...100, "How dark the shadow is"),
+            .px("lift", "Lift", 10, 0...100, "How far it hovers over the clip below", slider: 0...40),
             .percent("shine", "Shine", 0, 0...100, "A band of light, as on a glossy sticker that bends"),
             .percent("at", "Shine Position", 45, 0...100, "Keyframe it from 0 to 100 to let the light pass"),
             .percent("foil", "Rainbow Foil", 0, 0...100, "Turns the border into holographic foil"),
@@ -172,9 +171,9 @@ extension KeyEffects {
                     "Automatic keeps the own shape of titles, logos and keyed people, and finds the subject in other clips"),
         ],
         presets: [
-            EffectPreset("Glossy", ["shine": 70, "outline": 16]), EffectPreset("Holo Foil", ["foil": 100, "shine": 55, "outline": 20]),
+            EffectPreset("Glossy", ["shine": 70, "outline": 20]), EffectPreset("Holo Foil", ["foil": 100, "shine": 55, "outline": 24]),
             EffectPreset("Thin Cut", ["outline": 6, "round": 20, "lift": 4, "shadow": 35]), EffectPreset("Comic Black", ["outline": 9, "color": "#0B0B0F", "round": 10, "shadow": 0]),
-            EffectPreset("Floating", ["lift": 34, "shadow": 40, "outline": 18]),
+            EffectPreset("Floating", ["lift": 38, "shadow": 45, "outline": 22]),
         ],
         // The outline is the shape (1) grown (2), then blurred (3) and cut again half way, which rounds its corners. The shadow is a softer copy (4).
         // The shape's own blur (5) tells the paper which colors are next to it.

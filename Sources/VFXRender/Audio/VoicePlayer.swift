@@ -175,7 +175,7 @@ final class VoicePlayer {
     private var isHeard = false, isWhole = true
     /// How much of each side goes to each side, when that never changes.
     private let steady: [Float]?
-    /// Whether expressions move its effects.
+    /// Whether expressions are at work while it is rendered: in its effects, or in its time.
     let hasExpressions: Bool
 
     /// nil when its file can't be read.
@@ -189,7 +189,7 @@ final class VoicePlayer {
             done += 1
             if SoundUnits.make(e.effect) != nil { break }
         }
-        guard let reader = pool.reader(for: v, pitch: pitch, in: plan, waits: waits) else { return nil }
+        guard let reader = pool.reader(for: v, pitch: pitch, in: plan, evaluator, waits: waits) else { return nil }
         var rack = Rack(v, evaluator, first: v.first, last: v.last, isCut: true, reader.read)
         for (i, e) in effects.enumerated() {
             if i >= done, let shift = PitchShift(e.effect, e.def) {
@@ -207,7 +207,7 @@ final class VoicePlayer {
         last = v.last + (rings ? tail : 0)
         let isLevel = !v.clip.prop("volume").isAnimated && !v.clip.prop("pan").isAnimated
         steady = isLevel ? VoicePlayer.gains(v, v.start, evaluator) : nil
-        hasExpressions = v.clip.effects.contains { $0.params.values.contains { $0.expression?.isEmpty == false } }
+        hasExpressions = v.clip.props["timeRemap"]?.expression != nil || v.clip.effects.contains { $0.params.values.contains { $0.expression?.isEmpty == false } }
     }
 
     /// Asks for the start of its file early, so that it is there in time.

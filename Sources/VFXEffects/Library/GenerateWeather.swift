@@ -12,7 +12,7 @@ extension GenerateEffects {
             .percent("length", "Streak Length", 100, 5...300, "Short drops or long lines"),
             .percent("size", "Thickness", 100, 30...300),
             .angle("wind", "Wind", 9, "Slants the rain; 0 falls straight down"),
-            .percent("splashes", "Splashes", 45, 0...100, "Drops hitting the ground along the bottom"),
+            .percent("splashes", "Splashes", 35, 0...100, "Drops hitting the ground along the bottom; 0 when no ground is in view"),
             .percent("mist", "Mist", 30, 0...100, "Spray that hangs in the air"),
             .color("color", "Color", "#DDE8F4"),
             .seed(),
@@ -20,7 +20,7 @@ extension GenerateEffects {
         presets: [
             EffectPreset("Drizzle", ["amount": 30, "length": 60, "size": 70, "wind": 4, "splashes": 15, "mist": 15]),
             EffectPreset("Cloudburst", ["amount": 100, "length": 140, "wind": 18, "mist": 70, "splashes": 100, "size": 120]),
-            EffectPreset("Slow Motion", ["speed": 0.12, "length": 16, "size": 150, "wind": 3, "mist": 20]),
+            EffectPreset("Slow Motion", ["amount": 80, "speed": 0.12, "length": 26, "size": 190, "wind": 3, "mist": 20]),
             EffectPreset("Neon Rain", ["color": "#7CE7FF", "length": 170, "size": 90, "amount": 75, "mist": 45]),
         ],
         animated: true,
@@ -59,7 +59,7 @@ extension GenerateEffects {
                 a = (y - n) * gap / len - h.z * (gap / len - 1.0);
             if (a < 0.0 || a > 1.0) continue;
             float body = pow(a, 0.8) * smoothstep(1.0, 0.86, a);
-            clear_ *= 1.0 - body * exp(-dx * dx / (soft * soft)) * mix(0.46, 0.30, k) * min(thick / soft, 1.0) * (0.55 + 0.9 * h.y);
+            clear_ *= 1.0 - body * exp(-dx * dx / (soft * soft)) * mix(0.60, 0.40, k) * min(thick / soft, 1.0) * (0.55 + 0.9 * h.y);
           }
           float a = 1.0 - clear_; a = 1.0 - (1.0 - a) * (1.0 - clamp(splash(fx, p) * p.splashes, 0.0, 0.85));
           // Spray: thicker toward the ground, in slow veils that the gusts push along.
@@ -177,7 +177,7 @@ extension GenerateEffects {
     static let fog = EffectDef(
         "fog", "Fog", .generate, kind: .generator,
         about: "Banks of mist that drift past in several layers, thick near the ground or filling the frame, for mystery, distance and mood.",
-        tags: ["mist", "haze", "smoke", "weather", "horror", "mystery", "clouds", "overlay", "ground fog"],
+        tags: ["mist", "haze", "smoke", "weather", "horror", "mystery", "clouds", "overlay", "ground fog", "halloween", "spooky"],
         params: [
             .percent("amount", "Amount", 75, 0...100, "How thick it is"),
             .percent("height", "Height", 75, 5...100, "How far up it reaches; 100 fills the frame"),
@@ -221,7 +221,7 @@ extension GenerateEffects {
     static let lightning = EffectDef(
         "lightning", "Lightning", .generate, kind: .generator,
         about: "Jagged bolts with branches and a flash that lights up the picture, striking by themselves, on the beat or all the time.",
-        tags: ["thunder", "storm", "bolt", "electric", "electricity", "energy", "power", "flash", "overlay", "tesla"],
+        tags: ["thunder", "storm", "bolt", "electric", "electricity", "energy", "power", "flash", "overlay", "halloween", "thunderstorm", "tesla coil"],
         params: [
             .choice("when", "Strikes", "often", [("often", "Again and Again"), ("beat", "On the Beat"), ("always", "All the Time")]),
             .number("every", "Every", 1.4, 0.2...20, .seconds, "Time between strikes", slider: 0.3...6).when("when", "often"),

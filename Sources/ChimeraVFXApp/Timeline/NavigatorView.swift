@@ -33,11 +33,7 @@ final class NavigatorView: NSView {
         colors()
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self))
         toolTip = "Drag to scroll, drag an end to zoom, double-click to see everything"
-        watcher = Watcher { [weak self] in
-            guard let self else { return }
-            _ = (self.model.selection, self.model.revision)
-            self.setNeedsDisplay(CGRect(x: 0, y: 0, width: CGFloat(TimelineState.header), height: self.bounds.height))
-        }
+        watcher = Watcher({ _ = model.selection }, then: { [weak self] in self?.read() })
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override var isFlipped: Bool { true }
@@ -55,10 +51,10 @@ final class NavigatorView: NSView {
         for (end, part) in [(leftEnd, Part.left), (rightEnd, .right)] { end.backgroundColor = (l == part ? ClipPainter.brightest : Theme.accent.withAlphaComponent(lit ? 1 : 0.75)).cgColor }
     }
 
-    func changed() { needsDisplay = true; moved() }
+    func changed() { needsDisplay = true; read(); moved() }
 
     func moved() {
-        let t = model.timeline, end = t.left + t.width / t.perSecond
+        let t = pane.sight, end = t.left + t.width / t.perSecond
         if grab == nil {
             let new = max(1, pane.scene.comp.duration, end)
             if abs(new - span) > 1e-6 { span = new; needsDisplay = true }
@@ -103,18 +99,23 @@ final class NavigatorView: NSView {
             }
             y += step
         }
-        readout(c, comp)
+        if let length {
+            let base = Ink.snap(bounds.midY + 3.4), t = Ink.line(length.time, Theme.digits(10), Theme.text2)
+            Ink.draw(Ink.line(length.of, Theme.font(10, 480), Theme.text3), at: CGPoint(x: 12, y: base), in: c)
+            Ink.draw(t, at: CGPoint(x: CGFloat(TimelineState.header) - 12 - t.width, y: base), in: c)
+        }
     }
 
-    /// "15:00" for all of it, "2 clips  5:18" for what is selected.
-    private func readout(_ c: CGContext, _ comp: Comp) {
-        guard !comp.clips.isEmpty else { return }
-        let list = model.clips
-        let words: String, time: Double
-        if let a = list.map(\.start).min(), let b = list.map(\.end).max() { words = list.count == 1 ? "Selected" : "\(list.count) clips"; time = b - a } else { words = "Length"; time = comp.duration }
-        let y = Ink.snap(bounds.midY + 3.4), w = Ink.line(words, Theme.font(10, 480), Theme.text3), t = Ink.line(comp.clock(time), Theme.digits(10), Theme.text2)
-        Ink.draw(w, at: CGPoint(x: 12, y: y), in: c)
-        Ink.draw(t, at: CGPoint(x: CGFloat(TimelineState.header) - 12 - t.width, y: y), in: c)
+    /// "Length 15:00" for all of it, "2 clips 5:18" for what is selected.
+    private struct Length: Equatable { let of: String, time: String }
+    private var length: Length?
+    private func read() {
+        let c = model.comp, list = model.clips
+        let new: Length?
+        if let a = list.map(\.start).min(), let b = list.map(\.end).max() { new = Length(of: list.count == 1 ? "Selected" : "\(list.count) clips", time: c.clock(b - a)) } else { new = c.clips.isEmpty ? nil : Length(of: "Length", time: c.clock(c.duration)) }
+        guard new != length else { return }
+        length = new
+        setNeedsDisplay(CGRect(x: 0, y: 0, width: CGFloat(TimelineState.header), height: bounds.height))
     }
 
     // MARK: The pointer
@@ -139,7 +140,7 @@ final class NavigatorView: NSView {
         if q == .outside {
             // Jumps there and holds on to the frame.
             t.left = pane.clampLeft(Double((p.x - track.minX) / track.width) * span - t.width / t.perSecond / 2)
-            moved()
+            pane.moved()
             q = .middle
         }
         grab = (q, p.x, t.left, t.left + t.width / t.perSecond)
@@ -159,7 +160,7 @@ final class NavigatorView: NSView {
             t.perSecond = (t.width / max(1e-3, g.right + d - g.left)).clamped(z.lowerBound, z.upperBound)
         default: t.left = pane.clampLeft(g.left + d)
         }
-        moved()
+        pane.moved()
     }
 
     override func mouseUp(with e: NSEvent) { grab = nil; moved(); colors(); mouseMoved(with: e) }

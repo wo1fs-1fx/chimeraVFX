@@ -13,7 +13,7 @@ extension PaintEffects {
             .percent("follow", "Follow Shapes", 55, 0...100, "Shading runs along the shapes, or all one way"),
             .percent("grain", "Paper Grain", 60, 0...100, "How rough the paper is"),
             .percent("shake", "Shake", 0, 0...100, "The lines tremble, redrawn eight times a second"),
-            .color("pencil", "Pencil Color", "#232428"),
+            .color("pencil", "Pencil Color", "#232428", "Gray is lead; try red or blue for a designer's sketch"),
             .color("paper", "Paper", "#F7F4EC", "Make it clear to keep only the drawing"),
         ],
         presets: [
@@ -25,6 +25,7 @@ extension PaintEffects {
         ],
         passes: PaintKit.study { _ in 13 } + [.run("draw")],
         animated: true, still: { $0["shake"] == 0 },
+        showcase: ["weight": 11],
         shader: PaintKit.flow + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(-0.84 + 0.3 * (vnoise(fx.pos / fx.px / 260.0) - 0.5)), p.follow, negative(p.pencil, p.paper)); }
         float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight * 0.9, negative(p.pencil, p.paper)); }
@@ -58,8 +59,9 @@ extension PaintEffects {
           // reach / w strokes lie over each other on average, half of each at full strength.
           g.amount = 1.5 * p.shading * w / reach;
           walk(at, 3, w, reach, 1.0, g);
+          float mass = p.shading * shadow(fx.pass(3, fx.uv).w);
           // Some of it is rubbed in under the strokes.
-          g.sum += 0.4 * p.shading * shadow(fx.pass(3, fx.uv).w);
+          g.sum = mix(0.64 * mass, g.sum, seenApart(p.weight)) + 0.4 * mass; line *= pow(faint(p.weight * 0.9), 1.8);
           float k = 1.0 - exp(-grip(g.sum + 1.9 * line * smoothstep(0.0, 0.25, p.lines), tooth(q, fx.px), p.grain));
           float3 sheet = p.paper.rgb * (1.0 - 0.05 * p.grain * (1.0 - tooth(q, fx.px)));
           return inked(p.pencil.rgb, k * 0.97, p.paper, sheet, fx.src(fx.uv + shaken / fx.size).a);
@@ -89,18 +91,19 @@ extension PaintEffects {
         ],
         passes: PaintKit.study { $0["weight"] + 8 } + [.blur(scale: 0.5, input: -1) { $0["weight"] * 0.8 + 1 }, .run("draw")],
         animated: true, still: { $0["shake"] == 0 },
-        shader: PaintKit.flow + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
+        showcase: ["weight": 14],
+        shader: PaintKit.flow + PaintKit.areas + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(p.angle + 0.5 * (vnoise(fx.pos / fx.px / 260.0) - 0.5)), p.follow, false); }
         float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight * 0.8 + 0.8 * fx.px, false); }
-        // How much of each color a pigment swallows.
-        static float3 pigment(float3 c, float3 rnd, float variety) {
-          float3 lab = rgb2oklab(c);
+        // How much of each color a pigment swallows. light: the power that lightens a dark picture.
+        static float3 pigment(float3 c, float light, float3 rnd, float variety) {
+          float3 lab = lifted(rgb2oklab(c), light);
           lab.yz = turn(lab.yz, (rnd.x - 0.5) * 1.3 * variety) * (1.12 + 0.5 * (rnd.y - 0.4) * variety) + (rnd.yz - 0.5) * 0.10 * variety;
           lab.x += (rnd.z - 0.5) * 0.12 * variety;
           return -log(clamp(oklab2rgb(lab), 0.0, 1.0) * 0.94 + 0.06);
         }
         struct Pencils {
-          texture2d<float> colors; float2 origin, uvPerPixel, was; float amount, variety; float3 sum;
+          texture2d<float> colors; float2 origin, uvPerPixel, was; float amount, variety, light; float3 sum;
           bool wants(float3 rnd) const thread { return true; }
           void hit(float2 at, float2 uv, float3 rnd) thread {
             if (all(at == was)) return;
@@ -108,7 +111,7 @@ extension PaintEffects {
             float4 c = colors.sample(smpClamp, origin + at * uvPerPixel);
             // Every stroke has its own pressure; together they give the picture's color.
             float3 r = fract(rnd * float3(17.3, 71.9, 37.7)); float press = amount * 2.0 * r.x * (0.7 + 0.6 * vnoise(float2(uv.x * 3.0, rnd.z * 90.0)));
-            sum += pigment(plain(c), r.yzx, variety) * c.a * press * (1.0 - smoothstep(0.55, 1.0, abs(uv.y))) * smoothstep(-1.0, -0.8, uv.x) * (1.0 - smoothstep(0.4, 1.0, uv.x));
+            sum += pigment(plain(c), light, r.yzx, variety) * c.a * press * (1.0 - smoothstep(0.55, 1.0, abs(uv.y))) * smoothstep(-1.0, -0.8, uv.x) * (1.0 - smoothstep(0.4, 1.0, uv.x));
           }
         };
         float4 draw(FX fx, P p) {
@@ -117,17 +120,17 @@ extension PaintEffects {
           FX at = fx; at.pos += shaken;
           float w = max(p.weight, 2.0), reach = p.weight * 4.5 + 7.5 * fx.px;
           Pencils k;
-          k.colors = fx.passT[6]; k.origin = fx.padO; k.uvPerPixel = fx.padS / fx.size; k.was = -1e6; k.sum = 0.0; k.variety = p.variety;
+          k.colors = fx.passT[6]; k.origin = fx.padO; k.uvPerPixel = fx.padS / fx.size; k.was = -1e6; k.sum = 0.0; k.variety = p.variety; k.light = exposure(fx);
           float press = mix(0.30, 1.1, p.pressure);
           k.amount = 1.4 * w / reach * press;
           walk(at, 3, w, reach, 1.0, k);
           // A first, even layer under the strokes.
-          float2 off = hand(q, 5.0) * 3.0 * fx.px + shaken; float4 own = fx.pass(6, fx.uv + off / fx.size);
-          k.sum += pigment(plain(own), 0.5, 0.0) * own.a * 0.24 * press;
+          float2 off = hand(q, 5.0) * 3.0 * fx.px + shaken; float4 own = fx.pass(6, fx.uv + off / fx.size); float3 even = pigment(plain(own), k.light, 0.5, 0.0) * own.a;
+          k.sum = mix(even * 0.82 * press, k.sum, seenApart(p.weight)) + even * 0.24 * press;
           float line = smoothstep(mix(0.03, 0.006, p.lines), mix(0.14, 0.055, p.lines), fx.pass(5, fx.uv + off / fx.size).y) * smoothstep(0.0, 0.3, p.lines);
-          k.sum += (pigment(plain(own), 0.5, 0.0) * 0.9 + 0.35) * line * (0.5 + vnoise(q / 40.0));
+          k.sum += (even * 0.9 + 0.35) * line * (0.5 + vnoise(q / 40.0));
           // Heavier color fills the grain.
-          float high = tooth(q, fx.px), dense = max3(k.sum.r, k.sum.g, k.sum.b), seen = grip(dense, high, p.grain) / max(dense, 1e-4);
+          float high = tooth(q, fx.px), dense = max3(k.sum.r, k.sum.g, k.sum.b), seen = mix(1.0, 1.14 * smoothstep(0.06, 0.74, high + 0.32 * min(dense, 1.3)), p.grain);
           float3 left = exp(-k.sum * seen); float cover = 1.0 - min3(left.r, left.g, left.b), a = fx.src(fx.uv + shaken / fx.size).a;
           float3 sheet = p.paper.rgb * (1.0 - 0.05 * p.grain * (1.0 - high));
           // On clear paper the strokes are as opaque as they are dark.
@@ -147,7 +150,7 @@ extension PaintEffects {
             .percent("lights", "Lights", 50, 0...100, "Highlights wiped out with an eraser; on darker paper they are drawn with white chalk"),
             .percent("grain", "Paper Grain", 70, 0...100, "How rough the paper is"),
             .percent("shake", "Shake", 0, 0...100, "The drawing trembles, redrawn eight times a second"),
-            .color("coal", "Charcoal", "#141316"),
+            .color("coal", "Charcoal", "#141316", "The color of the stick: black, or a red-brown chalk"),
             .color("paper", "Paper", "#ECE6DB", "Make it clear to keep only the drawing"),
         ],
         presets: [
@@ -215,8 +218,8 @@ extension PaintEffects {
             .color("board", "Board", "#24342D", "Make it clear to keep only the chalk"),
         ],
         presets: [
-            EffectPreset("White Lines", ["fill": 0, "color": 0, "lines": 90]),
-            EffectPreset("Blackboard", ["color": 0, "fill": 45, "board": "#1D1F22", "dust": 65]),
+            EffectPreset("White Lines", ["fill": 0, "color": 0, "lines": 100]),
+            EffectPreset("Blackboard", ["color": 0, "fill": 60, "board": "#1D1F22", "dust": 65]),
             EffectPreset("Rainbow Chalk", ["weight": 9, "fill": 75, "color": 100, "dust": 30]),
             EffectPreset("Lively", ["shake": 70, "weight": 7]),
         ],
@@ -226,7 +229,7 @@ extension PaintEffects {
         float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(-0.75 + 0.5 * (vnoise(fx.pos / fx.px / 300.0) - 0.5)), 0.45, true); }
         float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight * 0.8, true); }
         // How much chalk goes where: on the lights, and on bright colors when there is colored chalk.
-        static float lit(float light, float4 c, float color) { float3 v = plain(c); return c.a * pow(max(0.0, light + 0.55 * color * (max3(v.r, v.g, v.b) - min3(v.r, v.g, v.b)) - 0.2) / 0.8, 1.4); }
+        static float lit(float light, float4 c, float color) { float3 v = plain(c); return c.a * pow(max(0.0, light + 0.55 * color * (max3(v.r, v.g, v.b) - min3(v.r, v.g, v.b)) - 0.14) / 0.82, 1.2); }
         struct Sides {
           texture2d<float> field, colors; float2 origin, uvPerPixel, was; float amount, color; float4 sum;
           bool wants(float3 rnd) const thread { return true; }
@@ -253,7 +256,7 @@ extension PaintEffects {
           s.field = fx.passT[3]; s.colors = fx.passT[6]; s.origin = fx.padO; s.uvPerPixel = fx.padS / fx.size; s.was = -1e6; s.sum = 0.0; s.amount = p.fill; s.color = p.color;
           walk(at, 3, w, reach, 1.0, s);
           float2 off = shaken + hand(q, 1.0) * 5.0 * fx.px; float4 t = fx.pass(5, fx.uv + off / fx.size), own = fx.pass(6, fx.uv + off / fx.size);
-          float line = smoothstep(mix(0.05, 0.006, p.lines), mix(0.14, 0.045, p.lines), t.y) * smoothstep(0.0, 0.2, p.lines) * (0.5 + 1.0 * vnoise(q / 45.0));
+          float line = smoothstep(mix(0.05, 0.003, p.lines), mix(0.14, 0.026, p.lines), t.y) * smoothstep(0.0, 0.2, p.lines) * (0.5 + 1.0 * vnoise(q / 45.0));
           // A board has a finer grain than paper, and chalk slips over it.
           float high = 0.65 * tooth(q, fx.px) + 0.35 * tooth(q * 1.7 + 50.0, fx.px);
           float fill = grip(s.sum.w * 0.5 + 0.55 * p.fill * lit(fx.pass(3, fx.uv + off / fx.size).w, own, p.color), high, 1.0), k = 1.0 - exp(-fill - grip(1.7 * line, high + 0.08, 0.9));

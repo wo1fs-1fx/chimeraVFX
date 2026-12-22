@@ -28,7 +28,8 @@ final class DriverApplication: NSApplication {
 ///   {"open": "project-id"}                     opens a saved project
 ///   {"click": [x, y], "count": 2, "flags": ["shift"], "right": true, "who": true}   ("who" prints the views under the pointer)
 ///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png", "escape": true}
-///                                              ("snap": a picture just before letting go; "escape": gives up before the end, and goes on moving)
+///                                              ("snap": a picture just before letting go; "escape": gives up before the end, and goes on moving;
+///                                              "hold": doesn't let go; "on": goes on with a drag that was held)
 ///   {"context": [x, y], "choose": "Rename"}    the right-click menu there, without opening it: prints it, and does one of its items ("Sort By/Name" in a submenu)
 ///   {"move": [x, y]}   {"scroll": [x, y, dx, dy], "flags": ["command"]}   {"pinch": [x, y, 0.2], "flags": ["option"]}
 ///   {"key": "b", "flags": []}                  also "left", "right", "up", "down", "space", "delete", "escape", "return", "tab", "f9"
@@ -41,10 +42,15 @@ final class DriverApplication: NSApplication {
 ///   "choose": "Reset" (with click)              what to choose in the menu that the click opens: "Item" or "Submenu/Item"
 ///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, "stallMs": the
 ///                                              longest the interface was stuck since the last "state", and "workMs": the most processor time the
-///                                              main thread used in one go, which doesn't depend on how busy the Mac is; "draws": what `Meter` measured)
+///                                              main thread used in one go, which doesn't depend on how busy the Mac is; "workOver8Ms": all times it was over
+///                                              8 ms, one after the other; "workSumMs": all of its work since the last "state"; "draws": what `Meter` measured)
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
 ///                                              makes that clip a little darker, as an undo step of the agent
+///   {"run": {"op": "add_text", "text": "Hi"}}  an agent's command, really run; prints the answer
+///   {"front": true}                            as if the person came back from another program
 ///   {"studio": "document.title"}               runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back
+///   {"spoken": "/path/file.txt"}               writes what VoiceOver finds in the front window, a line for each thing: kind, name, value, what else
+///                                              can be done with it, and where it is. What has no name shows as "?"
 ///   {"close": true}                            closes the window in front (the settings)
 ///   {"agents": "on"}                           looks as if agents could connect (or says why not) without opening a port; "listen" really lets them in,
 ///                                              with port and token in agent.json in the test's own home
@@ -86,7 +92,10 @@ enum Driver {
 
     private static func flags(_ s: JSON) -> NSEvent.ModifierFlags {
         var f: NSEvent.ModifierFlags = []
-        for n in s["flags"]?.strings ?? [] { f.insert(["shift": .shift, "command": .command, "option": .option, "control": .control][n] ?? []) }
+        for n in s["flags"]?.strings ?? s["flags"]?.text.map({ [$0] }) ?? [] {
+            guard let k = (["shift": .shift, "command": .command, "cmd": .command, "option": .option, "control": .control] as [String: NSEvent.ModifierFlags])[n] else { print("driver: no key called \(n)"); continue }
+            f.insert(k)
+        }
         return f
     }
     private static func point(_ j: JSON?) -> NSPoint { let a = j?.array?.compactMap(\.double) ?? [0, 0]; return NSPoint(x: a[0], y: front.frame.height - a[1]) }
@@ -95,6 +104,8 @@ enum Driver {
         if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
     }
 
+    /// Runs agents' commands.
+    private static var engine: CommandEngine?
     /// The tracking areas the pointer is in. Entering one twice would leave SwiftUI with two views under the pointer.
     private static var inside: Set<Int> = []
 
@@ -147,8 +158,16 @@ enum Driver {
         }
         if let m = s["menu"]?.text { menu(m); await pause(0.2) }
         if s["close"] != nil { front.close(); await pause(0.2) }
-        if let a = s["agents"]?.text { if a == "listen" { model.agents.start(CommandEngine(host: AppHost(model))) } else { model.agents.pretend(a == "on" ? nil : a) } }
+        if let a = s["agents"]?.text { if a == "listen" { model.agents.start(model) } else { model.agents.pretend(a == "on" ? nil : a) } }
         if let who = s["agent"]?.text { agent(who, s); await pause(0.2) }
+        if let c = s["run"] {
+            let e = engine ?? CommandEngine(host: AppHost(model))
+            engine = e
+            let r = await Task.detached { e.run(c, who: "Test") }.value
+            print("driver: \(r.ok ? "" : "failed: ")\(r.message)")
+            await pause(0.2)
+        }
+        if s["front"] != nil { NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp); await pause(0.2) }
         if let what = s["start"]?.text, let id = s["project"]?.text {
             switch what {
             case "rename": model.start.picked = id; model.start.renaming = id
@@ -168,7 +187,7 @@ enum Driver {
         if s["context"] != nil { context(point(s["context"]), flags(s), choose: s["choose"]?.text); await pause(0.25) }
         if let path = s["drag"]?.array, path.count > 1 {
             let f = flags(s), steps = max(1, s["steps"]?.int ?? 12), pts = path.map { point($0) }
-            mouse(.leftMouseDown, pts[0], f)
+            if !(s["on"]?.bool ?? false) { mouse(.leftMouseDown, pts[0], f) }
             await pause(0.05)
             for i in 1..<pts.count { for k in 1...steps {
                 let u = CGFloat(k) / CGFloat(steps)
@@ -219,6 +238,7 @@ enum Driver {
         if let w = s["wait"]?.double { await pause(w) }
         if let p = s["snap"]?.text { snap(p) }
         // Writing it takes a while with a large project: that isn't the interface's fault.
+        if let p = s["spoken"]?.text { spoken(p) }
         if let p = s["state"]?.text { state(p); await pause(0.05); _ = pulse.take() }
     }
 
@@ -329,24 +349,36 @@ enum Driver {
     /// The longest stretch of work on the main thread between two rests, counted in its own processor time: the same however busy the Mac is.
     @MainActor private enum Effort {
         private static var began: UInt64 = 0, most: UInt64 = 0
+        /// Every stretch over 8 ms, in milliseconds.
+        private static var long: [Double] = []
+        private static var sum: UInt64 = 0
         static func watch() {
             began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             // First after waking up, and last before going to sleep, when everything has been laid out and drawn.
             for (when, order) in [(CFRunLoopActivity.afterWaiting, CFIndex.min), (.beforeWaiting, .max)] {
                 let o = CFRunLoopObserverCreateWithHandler(nil, when.rawValue, true, order) { _, a in MainActor.assumeIsolated {
                     let now = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-                    if a == .beforeWaiting { most = max(most, now - min(now, began)) } else { began = now }
+                    if a == .beforeWaiting {
+                        let d = now - min(now, began)
+                        most = max(most, d); sum += d
+                        if d > 8_000_000 { long.append((Double(d) / 1e5).rounded() / 10) }
+                    } else { began = now }
                 } }
                 CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
             }
         }
-        static func take() -> Double { defer { most = 0; began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }; return Double(most) / 1e9 }
+        static func takeLong() -> [Double] { defer { long = [] }; return long }
+        /// All of it together since the last time, in seconds.
+        static func takeSum() -> Double { defer { sum = 0 }; return Double(sum) / 1e9 }
+        static func take() -> Double { defer { most = 0; long = []; sum = 0; began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }; return Double(most) / 1e9 }
     }
 
     private static func hit(_ p: NSPoint) -> NSView? { front.contentView.flatMap { $0.hitTest($0.superview?.convert(p, from: nil) ?? p) } }
 
     private static func event(_ t: NSEvent.EventType, _ c: String, _ code: UInt16, _ f: NSEvent.ModifierFlags) -> NSEvent? {
-        NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)
+        // Real ones of F9 or an arrow say that they are function keys. Without it menus take ⇧F9 for F9.
+        let fn = c.unicodeScalars.first.map { (0xF700...0xF8FF).contains($0.value) } ?? false
+        return NSEvent.keyEvent(with: t, location: .zero, modifierFlags: fn ? f.union(.function) : f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)
     }
 
     private static func key(_ name: String, _ f: NSEvent.ModifierFlags) {
@@ -355,8 +387,8 @@ enum Driver {
             "tab": ("\t", 48), "home": ("\u{F729}", 115), "end": ("\u{F72B}", 119), "f9": ("\u{F70C}", 101),
         ]
         let (c, code) = special[name] ?? (name, 0xFFF)
-        // What lies over the window takes its keys before text does, as in the real app.
-        if front === window, f.isEmpty, code != 0xFFF, let e = event(.keyDown, c, code, f), OverlayHost.handle(e, model) { return }
+        // What lies over the window and the start screen take their keys before text and menus do, as in the real app.
+        if front === window, code != 0xFFF || f.contains(.command), let e = event(.keyDown, c, code, f), f.isEmpty && OverlayHost.handle(e, model) || model.start.handle(e) { return }
         // Escape stands for the Cancel button of a sheet, whatever has the focus in it.
         if front !== window, code == 53, let e = event(.keyDown, c, code, f), front.performKeyEquivalent(with: e) { return }
         // While text is typed, editing keys go through the input system, which only works in the active app: they are given to the text directly.
@@ -418,6 +450,40 @@ enum Driver {
         do { try RenderEngine.write(i, to: url); print("driver: \(path) \(i.width)×\(i.height)") } catch { print("driver: \(error)") }
     }
 
+    /// Asked for the way VoiceOver does it: SwiftUI answers nobody else.
+    private static func spoken(_ path: String) {
+        func get(_ e: AXUIElement, _ a: String) -> Any? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, a as CFString, &v) == .success ? v : nil }
+        func words(_ e: AXUIElement, _ a: String) -> String? { get(e, a).flatMap { ($0 as? String) ?? ($0 as? NSNumber)?.stringValue }.flatMap { $0.isEmpty ? nil : $0 } }
+        func frame(_ e: AXUIElement) -> CGRect {
+            var r = CGRect.zero, v: CFTypeRef?
+            if AXUIElementCopyAttributeValue(e, "AXFrame" as CFString, &v) == .success, let v, CFGetTypeID(v) == AXValueGetTypeID() { AXValueGetValue(unsafeBitCast(v, to: AXValue.self), .cgRect, &r) }
+            return r
+        }
+        let high = NSScreen.screens.first?.frame.height ?? 0, home = CGRect(x: front.frame.minX, y: high - front.frame.maxY, width: front.frame.width, height: front.frame.height)
+        var out: [String] = []
+        func walk(_ e: AXUIElement, _ deep: Int) {
+            guard deep < 80, out.count < 4000 else { return }
+            let role = words(e, "AXRole") ?? "?", f = frame(e), name = words(e, "AXDescription") ?? words(e, "AXTitle"), value = words(e, "AXValue") ?? words(e, "AXValueDescription") ?? words(e, "AXPlaceholderValue")
+            // The system's own parts know what they are; groups only matter when they have a name.
+            if role == "AXScrollBar" || role == "AXSplitter" { return }
+            if name != nil || value != nil || !["AXGroup", "AXWindow", "AXSheet", "AXScrollArea", "AXToolbar", "AXSplitGroup"].contains(role), words(e, "AXSubrole")?.hasSuffix("Button") != true {
+                var l = String(repeating: "  ", count: min(deep, 20)) + role.dropFirst(2) + " " + (name ?? (value == nil ? "?" : ""))
+                if let value { l += " = \(value)" }
+                if get(e, "AXSelected") as? Bool == true { l += " (selected)" }
+                if get(e, "AXEnabled") as? Bool == false { l += " (off)" }
+                var a: CFArray?
+                if AXUIElementCopyActionNames(e, &a) == .success, let a = a as? [String] { l += a.filter { $0.hasPrefix("AX") && $0 != "AXPress" && $0 != "AXShowMenu" && $0 != "AXScrollToVisible" }.map { " +" + $0.dropFirst(2) }.joined() }
+                out.append("\(l)  [\(Int(f.minX - home.minX)), \(Int(f.minY - home.minY)), \(Int(f.width)) × \(Int(f.height))]")
+            }
+            for c in get(e, "AXChildren") as? [AXUIElement] ?? [] { walk(c, deep + 1) }
+        }
+        let windows = get(AXUIElementCreateApplication(getpid()), "AXWindows") as? [AXUIElement] ?? []
+        let all = windows + windows.flatMap { (get($0, "AXChildren") as? [AXUIElement] ?? []).filter { words($0, "AXRole") == "AXSheet" } }
+        guard let w = all.last(where: { let f = frame($0); return abs(f.minX - home.minX) < 2 && abs(f.width - home.width) < 2 && abs(f.height - home.height) < 2 }) else { print("driver: VoiceOver doesn't find the window"); return }
+        walk(w, 0)
+        do { try out.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8); print("driver: \(path) \(out.count) things") } catch { print("driver: \(error)") }
+    }
+
     private static func state(_ path: String) {
         var o: [String: JSON] = ["playhead": .number(model.player.time), "playing": .bool(model.player.playing), "selection": .array(model.selection.sorted().map { .string($0) }), "keys": .number(Double(model.keys.count))]
         o["undo"] = .array(model.done.map { .string($0.name) })
@@ -445,6 +511,8 @@ enum Driver {
         o["clipboard"] = AppModel.clipboard.string(forType: .string).map { .string($0) } ?? .null
         o["stallMs"] = .number((pulse.take() * 10000).rounded() / 10)
         o["draws"] = .object(Meter.take().mapValues { d in .object(["count": .number(Double(d.count)), "averageMs": .number((d.average * 100).rounded() / 100), "worstMs": .number((d.worst * 100).rounded() / 100)]) })
+        o["workSumMs"] = .number((Effort.takeSum() * 10000).rounded() / 10)
+        o["workOver8Ms"] = .array(Effort.takeLong().map { .number($0) })
         o["workMs"] = .number((Effort.take() * 10000).rounded() / 10)
         let s = model.player.screen.stats
         func ms(_ x: Double) -> JSON { .number((x * 10000).rounded() / 10) }

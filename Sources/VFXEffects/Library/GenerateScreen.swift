@@ -67,7 +67,7 @@ extension GenerateEffects {
     static let codeRain = EffectDef(
         "codeRain", "Code Rain", .generate, kind: .generator,
         about: "Columns of glowing characters that rain down, bright at the tip and fading behind, for hacker scenes, computer worlds and tech titles.",
-        tags: ["hacker", "digital", "computer", "falling letters", "cyber", "data", "terminal", "glyphs", "green", "overlay", "retro"],
+        tags: ["hacker", "digital", "computer", "falling letters", "cyber", "data", "terminal", "glyphs", "green", "overlay", "retro", "matrix"],
         params: [
             .percent("amount", "Amount", 75, 0...100, "How many columns are raining"),
             .px("size", "Letter Size", 28, 8...200, slider: 12...80),
@@ -201,7 +201,7 @@ extension GenerateEffects {
     static let progressRing = EffectDef(
         "progressRing", "Progress Ring", .generate, kind: .generator,
         about: "A ring, half ring or bar that fills up to a percentage and shows the number, for statistics, loading screens, goals and ratings.",
-        tags: ["percent", "loading", "bar", "circle", "chart", "infographic", "counter", "meter", "gauge", "statistics", "overlay"],
+        tags: ["percent", "loading", "bar", "circle", "chart", "infographic", "counter", "meter", "gauge", "statistics", "overlay", "timer", "countdown bar", "progress bar"],
         params: [
             .percent("amount", "Amount", 72, 0...100, "How full it is"),
             .choice("over", "Fills Up", "start", [("start", "At the Start"), ("clip", "Over the Whole Clip")], "Over the whole clip shows how far the video is, at 100%"),
@@ -216,7 +216,7 @@ extension GenerateEffects {
             .color("color1", "Color 1", "#3DA5FF", "At the start").in("Colors"),
             .color("color2", "Color 2", "#B14DFF", "At the tip").in("Colors"),
             .color("track", "Track", "#FFFFFF2E", "The empty part").in("Colors"),
-            .color("ink", "Number Color", "#FFFFFF").in("Colors"),
+            .color("ink", "Number Color", "#FFFFFF").when("number", "true").in("Colors"),
         ],
         presets: [
             EffectPreset("Thin White", ["thickness": 6, "color1": "#FFFFFF", "color2": "#FFFFFF", "glow": 0]),

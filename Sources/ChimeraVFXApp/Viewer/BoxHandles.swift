@@ -32,6 +32,17 @@ final class BoxHandles: StageHandles {
             if let c = r.corners?.map(s.map.view) { BoxHandles.knobs(&ink, c, sides: true, lit: view.grip?.id) }
             if let a = r.picture.seen(r.anchor), let c = r.corners?.map(s.map.view) { anchor(&ink, s.map.view(a), lit: view.grip?.id == "anchor", small: min((c[1] - c[0]).length, (c[3] - c[0]).length) < 44) }
         }
+        if !quiet, let l = lost(s) { ink.raise(); ink.word(l.text, .action, at: l.at, hang: l.hang) }
+    }
+
+    /// When all that is selected lies beside what the view shows, a sign at the edge says where. A click goes there.
+    private func lost(_ s: StageScene) -> (text: String, at: ViewPoint, hang: (Double, Double), box: StageBox)? {
+        let list = s.rigs.filter { !$0.fixed }, w = Double(view.bounds.width), h = Double(view.bounds.height)
+        guard let first = list.first, let b = s.frame(around: list) else { return nil }
+        let low = s.map.view(b.low), high = s.map.view(b.high), left = high.x < 0, right = low.x > w, above = high.y < 0, below = low.y > h
+        guard left || right || above || below else { return nil }
+        let name = list.count == 1 ? view.short(first.clip.name) : "\(list.count) Clips", middle = (low + high) * 0.5
+        return (right ? "\(name) →" : "\(left ? "←" : (above ? "↑" : "↓")) \(name)", ViewPoint(middle.x.clamped(0, w), middle.y.clamped(0, h)), (left ? 0 : (right ? 1 : 0.5), above ? 0 : (below ? 1 : 0.5)), b)
     }
 
     /// While the clip moves, or something else on it is dragged, its outline is enough.
@@ -70,6 +81,10 @@ final class BoxHandles: StageHandles {
     // MARK: What is under the pointer
 
     func grip(at p: ViewPoint, _ flags: NSEvent.ModifierFlags, _ s: StageScene) -> StageGrip? {
+        if let l = lost(s) {
+            guard StageInk.plate(l.text, .action, at: l.at, hang: l.hang, in: view.bounds.size).insetBy(dx: -4, dy: -4).contains(p.cg) else { return nil }
+            return StageGrip(id: "lost", cursor: .pointingHand, click: { [weak self] _ in self?.view.show(l.box) }, menu: { [weak self] in self?.view.clipMenu([]) ?? NSMenu() })
+        }
         let list = s.movable
         guard let first = list.first else { return nil }
         let single = list.count == 1, box = single ? nil : s.frame(around: list)

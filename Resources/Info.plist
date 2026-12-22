@@ -49,6 +49,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>What is said in your clips can be turned into captions. This happens on your Mac, nothing is sent anywhere.</string>
 	<key>NSDesktopFolderUsageDescription</key>
 	<string>Videos, pictures and sound on your desktop can be used in your projects. The files stay where they are.</string>
 	<key>NSDocumentsFolderUsageDescription</key>

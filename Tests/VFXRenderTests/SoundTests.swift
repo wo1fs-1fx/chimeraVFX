@@ -193,6 +193,14 @@ enum Studio {
         return f + off / (2 * .pi) * 48_000 / Double(half)
     }
 
+    /// Every second sample: the left ones (0) or the right ones (1) of pairs.
+    static func side(_ k: Int, of x: [Float]) -> [Float] {
+        let n = x.count / 2
+        return [Float](unsafeUninitializedCapacity: n) { out, count in
+            x.withUnsafeBufferPointer { if let a = $0.baseAddress, let b = out.baseAddress { vDSP_mmov(a + k, b, 1, vDSP_Length(n), 2, 1) } }
+            count = n
+        }
+    }
     static func rms(_ x: ArraySlice<Float>) -> Double {
         var p: Float = 0
         x.withUnsafeBufferPointer { if let b = $0.baseAddress { vDSP_rmsqv(b, 1, &p, vDSP_Length(x.count)) } }
@@ -238,7 +246,7 @@ enum Studio {
     }
     func mix(_ p: Project, _ from: Double = 0, _ seconds: Double, comp: ID = "main") -> Sides {
         let x = mixer.mix(p, comp: comp, from: from, count: Int((seconds * 48_000).rounded()))
-        return (stride(from: 0, to: x.count, by: 2).map { x[$0] }, stride(from: 1, to: x.count, by: 2).map { x[$0] })
+        return (S.side(0, of: x), S.side(1, of: x))
     }
     func effect(_ id: String, _ params: [String: Prop] = [:], preset: String? = nil) throws -> Effect {
         let d = try #require(EffectRegistry.shared[id])
@@ -402,6 +410,9 @@ extension SoundTests {
         let x = S.noise(4), url = try S.wav("noise", [x])
         let back = mix(try project([clip("a", url, 0, 1, in: 0.5) { $0.reversed = true }]), 0, 1).l
         #expect(S.apart(back[200..<47_800], Array(x[24_000..<72_000].reversed())[200..<47_800]) == 0)
+        // Backwards and twice as fast: the pitch stays, and what comes last is heard first.
+        let beats = try S.wav("beats", [S.blips([0.5, 1, 1.5, 2, 2.5], 3)]), quick = mix(try project([clip("a", beats, 0, 1.5, speed: 2) { $0.reversed = true }]), 0, 1.5).l
+        for t in [0.5, 1, 1.5, 2, 2.5] { #expect(abs(try #require(S.blip(quick, near: (3 - t) / 2)) - (3 - t) / 2 * 48_000) < 100, "\(t)") }
         // One second forwards from 1, half a second standing still, half a second backwards at double speed.
         let tone = try S.wav("tone", [S.tone(440, 6)])
         let p = try project([clip("a", tone, 0, 2) { $0.props["timeRemap"] = Prop(0, keys: [Keyframe(0, 1), Keyframe(1, 2), Keyframe(1.5, 2), Keyframe(2, 1)]) }])
@@ -410,6 +421,24 @@ extension SoundTests {
         #expect(S.peak(m[49_000..<71_000]) == 0)
         #expect(abs(S.frequency(m[74_000..<94_000], near: 880) - 880) < 0.01)
         #expect(S.steepest(m[200...]) < S.steepest(S.tone(880, 0.1)[...]) * 1.3)
+    }
+
+    /// A time remap with an expression is heard as it is seen. A loop comes round again and again, also for what listens to it.
+    @Test func timeRemapsWithExpressions() throws {
+        let blips = try S.wav("two blips", [S.blips([0.1, 0.3], 2)]), tone = try S.wav("tone", [S.tone(440, 6)]), voice = try S.wav("high", [S.tone(1100, 6)])
+        func loop(_ s: Double) -> Prop { Prop(0, keys: [Keyframe(0, 0), Keyframe(s, .number(s))], expression: "loopOut('cycle')") }
+        let p = try project([clip("a", blips, 0, 3) { $0.props["timeRemap"] = loop(0.5) }]), x = mix(p, 0, 3).l
+        for i in 0..<6 { for t in [0.1, 0.3] { let at = Double(i) / 2 + t; #expect(abs(try #require(S.blip(x, near: at)) - at * 48_000) < 3, "\(at)") } }
+        #expect(mixer.loudness(p, comp: "main", at: 2.61) > 0.05 && mixer.loudness(p, comp: "main", at: 2.7) == 0)
+        let fast = mix(try project([clip("a", tone, 0, 2) { $0.props["timeRemap"] = Prop(0, expression: "time * 2") }]), 0, 2).l
+        #expect(abs(S.frequency(fast[4800..<90_000], near: 880) - 880) < 0.01)
+        // Music makes room for a voice that comes round again; without the loop it stands still after a second.
+        for looped in [true, false] {
+            var anna = clip("Anna", voice, 0, 6, lane: 1) { $0.props["timeRemap"] = loop(1) }
+            if !looped { anna.props["timeRemap"]?.expression = nil }
+            let m = mix(try project([clip("Song", tone, 0, 6) { $0.effects = [try! effect("ducking", ["by": "anna", "amount": 12])] }, anna]), 0, 6).l
+            #expect(abs(S.dB(S.level(m[240_000..<244_800], 440) / 0.3) - (looped ? -12 : 0)) < 0.3, "looped: \(looped)")
+        }
     }
 
     @Test func volumePanAndFades() throws {
@@ -446,6 +475,31 @@ extension SoundTests {
             // Different sounds are as loud together as each of them alone.
             for t in stride(from: first + 0.1, to: last, by: 0.1) { let l = levels(t); #expect(abs((l.0 * l.0 + l.1 * l.1).squareRoot() - 0.3) < 0.015) }
         }
+    }
+
+    /// At the very beginning or end, and next to a gap, a transition is a fade.
+    @Test func transitionsWithoutANeighbour() throws {
+        let a = try S.wav("tone", [S.tone(440, 6)])
+        let p = try project([clip("a", a, 1, 2, in: 1) { $0.transitionIn = Transition(type: "dissolve", duration: 1, align: .start); $0.transitionOut = Transition(type: "dissolve", duration: 0.5, align: .end) }])
+        let m = mix(p, 0, 4).l
+        func level(_ t: Double) -> Double { let i = Int(t * 48_000); return S.level(m[(i - 1200)..<(i + 1200)], 440) / 0.3 }
+        #expect(S.peak(m[..<47_800]) == 0 && S.peak(m[144_200...]) == 0)
+        #expect(abs(level(1.5) - 0.707) < 0.03 && abs(level(2.2) - 1) < 0.01 && abs(level(2.75) - 0.707) < 0.03)
+    }
+
+    /// A picture asks for the loudness of each composition in it, again and again: nothing is worked out twice.
+    @Test func manyCompositionsAreRemembered() throws {
+        let tone = try S.wav("tone", [S.tone(440, 6)])
+        var p = try project([clip("a", tone, 0, 2)])
+        for i in 0..<20 { var c = p.comps[0]; c.id = "k\(i)"; p.comps.append(c) }
+        let first = p.comps.map { mixer.pool.plan(p, $0.id) }
+        #expect(zip(p.comps, first).allSatisfy { mixer.pool.plan(p, $0.id) === $1 })
+        // Nor after a change that can't be heard, in a copy of the project.
+        var q = p
+        q.edit("main") { $0.clips[0].props["opacity"] = 50; $0.clips[0].notes = "louder?" }
+        #expect(mixer.pool.plan(q, "main") === first[0])
+        q.edit("main") { $0.clips[0].props["volume"] = 50 }
+        #expect(mixer.pool.plan(q, "main") !== first[0] && mixer.pool.plan(p, "main") === first[0])
     }
 
     @Test func cutsDoNotClick() throws {
@@ -520,9 +574,59 @@ extension SoundTests {
             }
         }
         #expect(group.wait(timeout: .now() + 60) == .success)
-        let x = results.withLock { $0 }, left = stride(from: 0, to: 19_200, by: 2).map { x.first?[$0] ?? 0 }
+        let x = results.withLock { $0 }, left = S.side(0, of: try #require(x.first))
         #expect(x.count == 4 && x.allSatisfy { $0 == x[0] })
         for i in stride(from: 0, to: 96, by: 13) { #expect(S.level(left[...], 200 + 10 * Double(i)) > 0.005, "\(i)") }
+    }
+
+    /// The player, the pictures, an export and somebody who changes the project ask one mixer at the same time. Everybody gets what they
+    /// would get alone.
+    @Test func everybodyAsksAtOnce() throws {
+        let noise = try S.wav("noise", [S.noise(4)]), tone = try S.wav("tone", [S.tone(440, 6)])
+        let inside = [clip("x", noise, 0, 2) { $0.effects = [try! effect("pitch")] }, clip("y", tone, 0.5, 2, lane: 1, speed: 1.4)]
+        let clips = [
+            clip("a", noise, 0, 2.8, speed: 1.3) { $0.effects = [try! effect("ducking", ["by": "1", "amount": 12])] },
+            clip("b", tone, 0.6, 1.2, lane: 1) { $0.effects = [try! effect("reverb"), try! effect("equalizer")] },
+            clip("c", tone, 1, 1.5, lane: 2) { $0.props["volume"] = Prop(100, expression: "audio(time) * 100") },
+        ]
+        var nested = Clip(id: "n", kind: .comp, lane: 3, start: 0.3, duration: 2.4)
+        nested.comp = "inner"; nested.speed = 0.8
+        var made = try project(clips + [nested]), inner = Comp(id: "inner", name: "Inner", width: 200, height: 100, fps: 30)
+        inner.magnetic = false
+        inner.clips = inside
+        made.comps.append(inner)
+        try list(inside, in: &made)
+        var changed = made
+        changed.edit("main") { $0.clips[0].props["volume"] = 50 }
+        let p = made, q = changed, times = (0..<40).map { Double($0 * 27 % 40) / 14 }
+
+        let alone = Mixer(store: S.store), shared = Mixer(store: S.store)
+        let whole = alone.mix(p, comp: "main", from: 0, count: 144_000), other = alone.mix(q, comp: "main", from: 0, count: 48_000)
+        let loud = times.map { alone.loudness(p, comp: "main", at: $0) }, bars = times.map { alone.spectrum(p, comp: "main", at: $0).bands }
+        let wrong = OSAllocatedUnfairLock(initialState: [String]()), group = DispatchGroup()
+        func check(_ x: [Float], _ all: [Float], _ i: Int, _ who: String) {
+            let far = S.apart(x[...], all[(i * 2)..<(i * 2 + x.count)])
+            if !(far < 5e-4) { wrong.withLock { $0.append("\(who) at \(i): \(far)") } }
+        }
+        func start(_ work: @escaping () -> Void) { DispatchQueue.global().async(group: group, execute: DispatchWorkItem(block: work)) }
+        let player = SoundPlayer(mixer: shared, useDevice: false), tape = Tape(player)
+        player.play(p, comp: "main", from: 0.2)
+        for (k, n) in [4800, 480, 1023].enumerated() {
+            start { for i in stride(from: k * 9600, to: 144_000 - n, by: n) { check(shared.mix(p, comp: "main", from: Double(i) / 48_000, count: n), whole, i, "mix \(k)") } }
+        }
+        start { for t in times.prefix(16) { let i = Int((t * 48_000).rounded()); check(shared.mix(p, comp: "main", from: t, count: 2400), whole, i, "jump") } }
+        start { for i in stride(from: 0, to: 48_000, by: 4800) { check(shared.mix(q, comp: "main", from: Double(i) / 48_000, count: 4800), other, i, "changed") } }
+        for turn in 0..<2 {
+            let order = turn == 0 ? Array(times.indices) : times.indices.reversed()
+            start { for i in order where shared.loudness(p, comp: "main", at: times[i]) != loud[i] { wrong.withLock { $0.append("loudness at \(times[i])") } } }
+            start { for i in order where shared.spectrum(p, comp: "main", at: times[i]).bands != bars[i] { wrong.withLock { $0.append("spectrum at \(times[i])") } } }
+        }
+        for k in 0..<20 { player.update(k % 2 == 0 ? q : p); Thread.sleep(forTimeInterval: 0.01) }
+        #expect(group.wait(timeout: .now() + 60) == .success)
+        #expect(wrong.withLock { $0 } == [])
+        for _ in 0..<1000 where tape.sound.count < 9600 { Thread.sleep(forTimeInterval: 0.005) }
+        player.stop()
+        #expect(S.rms(tape.sound) > 0.05 && S.peak(tape.all[...]) < 1)
     }
 
     @Test func whoIsHeard() throws {
@@ -715,7 +819,7 @@ extension SoundTests {
             let p = try project([clip("a", silent, 0.5, 1) { $0.effects = [e] }]), y = mix(p, 0, 2)
             #expect(S.peak(y.l[..<23_800]) == 0 && S.peak(y.l[73_000...]) == 0 && S.rms(y.l[24_000..<72_000]) > 0.0003, "\(e.type)")
             let again = Mixer(store: S.store).mix(p, comp: "main", from: 1, count: 12_000)
-            #expect(S.apart(stride(from: 0, to: 24_000, by: 2).map { again[$0] }[...], y.l[48_000..<60_000]) < 1e-5, "\(e.type)")
+            #expect(S.apart(S.side(0, of: again)[...], y.l[48_000..<60_000]) < 1e-5, "\(e.type)")
         }
     }
 
@@ -750,11 +854,11 @@ extension SoundTests {
             for name in [nil] + d.presets.map({ Optional($0.name) }) {
                 let p = try project([clip("a", url, 0, 1.2, in: 0.3) { $0.effects = [try! effect(d.id, preset: name)] }]), y = mix(p, 0, 1.2)
                 let change = S.dB(S.rms(y.l[4800..<52_800]) / level), what = "\(d.id) \(name ?? "")"
-                #expect(y.l.allSatisfy(\.isFinite) && S.peak(y.l[...]) <= 0.98 && S.peak(y.r[...]) <= 0.98, "\(what)")
+                #expect(S.rms(y.l[...]).isFinite && S.rms(y.r[...]).isFinite && S.peak(y.l[...]) <= 0.98 && S.peak(y.r[...]) <= 0.98, "\(what)")
                 #expect(change > -14 && change < 6, "\(what): \(change) dB")
                 // Another mixer that starts in the middle gets the same.
                 let late = Mixer(store: S.store).mix(p, comp: "main", from: 0.7, count: 4800)
-                #expect(S.apart(stride(from: 0, to: 9600, by: 2).map { late[$0] }[...], y.l[33_600..<38_400]) < 1e-3, "\(what)")
+                #expect(S.apart(S.side(0, of: late)[...], y.l[33_600..<38_400]) < 1e-3, "\(what)")
             }
         }
     }

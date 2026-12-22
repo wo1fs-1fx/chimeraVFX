@@ -136,12 +136,17 @@ struct StageInk {
     }
     nonisolated(unsafe) private static var measured: [String: CGSize] = [:]
 
-    /// A word on a small dark plate. `hang` says which part of the plate lies at the point: 0 its left or top, 1 its right or bottom.
-    /// It is kept inside the view.
+    /// Where a word's plate comes to lie in a view of this size. `hang` says which part of it lies at the point: 0 its left or top,
+    /// 1 its right or bottom. It is kept inside the view.
+    static func plate(_ text: String, _ s: Style, at p: ViewPoint, hang: (Double, Double), in size: CGSize) -> CGRect {
+        let m = measure(text, s), w = Double(m.width), h = Double(m.height)
+        return CGRect(x: (p.x - w * hang.0).clamped(4, max(4, Double(size.width) - w - 4)), y: (p.y - h * hang.1).clamped(4, max(4, Double(size.height) - h - 4)), width: w, height: h)
+    }
+
+    /// A word on a small dark plate.
     mutating func word(_ text: String, _ s: Style, at p: ViewPoint, hang: (Double, Double) = (0.5, 0.5)) {
-        let m = StageInk.measure(text, s), w = Double(m.width), h = Double(m.height)
-        let x = (p.x - w * hang.0).clamped(4, max(4, Double(size.width) - w - 4)), y = (p.y - h * hang.1).clamped(4, max(4, Double(size.height) - h - 4))
-        levels[levels.count - 1].words.append(Word(text: text, style: s, font: s.font, size: m, x: (x * k).rounded(), y: (y * k).rounded()))
+        let r = StageInk.plate(text, s, at: p, hang: hang, in: size)
+        levels[levels.count - 1].words.append(Word(text: text, style: s, font: s.font, size: r.size, x: (Double(r.minX) * k).rounded(), y: (Double(r.minY) * k).rounded()))
     }
 
     var isEmpty: Bool { levels.allSatisfy { $0.fills.isEmpty && $0.marks.isEmpty && $0.sheets.isEmpty && $0.words.isEmpty } }
@@ -159,7 +164,6 @@ final class StageGlass: @unchecked Sendable {
     private let lock = NSLock()
     private var wanted: StageInk?
     private var busy = false
-    private var spent = 0.0
     // Only used on `work`.
     private var pipes: Pipes?
     private var plates: [String: MTLTexture] = [:]
@@ -187,9 +191,6 @@ final class StageGlass: @unchecked Sendable {
         lock.unlock()
         if start { work.async { self.drain() } }
     }
-
-    /// The longest it took to draw since the last time this was asked, in seconds.
-    func takeCost() -> Double { lock.lock(); defer { spent = 0; lock.unlock() }; return spent }
 
     private func drain() {
         while true {
@@ -295,15 +296,12 @@ final class StageGlass: @unchecked Sendable {
     private func draw(_ ink: StageInk) -> Bool {
         // Nothing before and nothing now: the display has better things to do.
         if ink.isEmpty && empty { return true }
-        let start = CACurrentMediaTime()
         if pipes == nil { pipes = Pipes(device) }
         let w = Double(ink.size.width) * ink.k, h = Double(ink.size.height) * ink.k
         guard let pipes, w >= 1, h >= 1 else { return true }
         let pixels = CGSize(width: w.rounded(), height: h.rounded())
         if layer.drawableSize != pixels { layer.drawableSize = pixels }
-        let ready = CACurrentMediaTime()
         guard let d = layer.nextDrawable(), let b = queue?.makeCommandBuffer() else { return false }
-        let waited = CACurrentMediaTime() - ready
         let p = MTLRenderPassDescriptor()
         p.colorAttachments[0].texture = d.texture
         p.colorAttachments[0].loadAction = .clear
@@ -348,8 +346,6 @@ final class StageGlass: @unchecked Sendable {
         b.present(d)
         b.commit()
         empty = ink.isEmpty
-        let took = CACurrentMediaTime() - start - waited
-        lock.lock(); spent = max(spent, took); lock.unlock()
         return true
     }
 
