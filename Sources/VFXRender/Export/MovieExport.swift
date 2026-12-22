@@ -25,7 +25,7 @@ class FrameMaker {
             // The same queue runs everything in order, so the canvas can be used again right away.
             guard let c = engine.queue.makeCommandBuffer() else { throw CommandError("The graphics processor is not available.") }
             try use(o.texture, c)
-            c.addCompletedHandler { done(o.error ?? $0.error) }
+            c.addCompletedHandler { done((o.error ?? $0.error).map { LostFrame.reason($0, "frame \(n + 1)") }) }
             c.commit()
         }
     }
@@ -49,7 +49,7 @@ enum MovieExport {
                     // the frame that was lost.
                     if let l = try writer.lost(n == plan.frames, { try tick(far) }) {
                         lost = (l.n, l.n == lost.n ? lost.times + 1 : 1)
-                        guard lost.times < 3 else { throw CommandError("The graphics processor gave up on frame \(l.n + 1): \(l.why.localizedDescription)") }
+                        guard lost.times < 3 else { throw l.why }
                         frames.engine.forget()
                         n = l.n
                     }
