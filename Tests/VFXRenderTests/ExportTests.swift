@@ -449,6 +449,27 @@ import Testing
         }
     }
 
+    /// A player reads picture and sound of the same moment at once: they have to be close together in the file.
+    @Test func pictureAndSoundLieSideBySide() async throws {
+        let p = project([solid("a", "#B48EF7", duration: 12)], sound: true)
+        for (f, ending) in [(ExportSettings.Format.h264, "mp4"), (.hevc, "mp4")] {
+            let url = try export(p, "s-\(f).\(ending)", settings(f)).url
+            var places: [(offset: Int64, time: Double, picture: Bool)] = []
+            for t in try await AVURLAsset(url: url).load(.tracks) {
+                let c = try #require(t.makeSampleCursorAtFirstSampleInDecodeOrder())
+                repeat {
+                    places.append((c.currentChunkStorageRange.offset, c.presentationTimeStamp.seconds, t.mediaType == .video))
+                } while c.stepInDecodeOrder(byCount: 1) == 1
+            }
+            var picture = 0.0, sound = 0.0, apart = 0.0
+            for s in places.sorted(by: { ($0.offset, $0.time) < ($1.offset, $1.time) }) {
+                if s.picture { picture = max(picture, s.time) } else { sound = max(sound, s.time) }
+                apart = max(apart, abs(picture - sound))
+            }
+            #expect(places.count > 900 && apart < 2, "\(f): \(apart) s")
+        }
+    }
+
     // MARK: Other formats
 
     @Test func gifs() throws {

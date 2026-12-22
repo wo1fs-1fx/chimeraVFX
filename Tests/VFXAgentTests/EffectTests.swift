@@ -106,6 +106,37 @@ import VFXRender
         for e in ["ownOne", "ownTwo"] as [JSON] { b.ok(["op": "delete_custom_effect", "effect": e]) }
     }
 
+    /// Shaders of strangers: no loop is without an end, no file is read, and what would keep the screen from moving isn't let in.
+    @Test(.timeLimit(.minutes(2))) func ownEffectsAreOnALeash() throws {
+        let b = try Bench.colors()
+        func make(_ shader: String, _ more: [String: JSON] = [:]) -> JSON { ["op": "create_effect", "definition": .object(["name": "Leash Test", "shader": .string(shader)].merging(more) { $1 })] }
+        func effect(_ body: String) -> String { "float4 effect(FX fx, P p) { float s = fx.uv.x; \(body) return float4(s, s, s, 1); }" }
+        // Everyday loops do what they say, whatever is around them.
+        b.ok(make(effect("s = 0; for (int i = 0, k = 9; i < k; i++, k--) { if (i == 2) continue; s += 0.1; } if (s > 9) for (int i = 0; i < 3; i++) s = 0; else s += 0.2; int n = 0; while (n < 5) { n++; if (n == 4) break; } s += n * 0.05;")))
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "leashTest"])
+        let i = try RenderEngine(media: nil).image(b.project, at: 0.5, scale: 0.1).image, d = try #require(i.dataProvider?.data as Data?)
+        #expect(abs(Int(d[0]) - 204) <= 2, "\(d[0])")
+        // Without an end.
+        for endless in ["for (;;) { s = fract(s * 1.1 + 0.1); }", "while (true) s = fract(s * 1.1 + 0.1);", "for (float a = 1; a > 0; a += 1) { s = fract(s + 0.1); }"] { b.ok(make(effect(endless))) }
+        b.no(make(effect("for (;;) for (;;) for (;;) { s = fract(s * 1.1 + 0.1); }")), "takes too long")
+        for (shader, says) in [(effect("do { s += 0.1; } while (s < 1);"), "do { … } while"), ("#include \"/etc/hosts\"\n" + effect(""), "#include can't be used"), ("%:inc\\\nlude </etc/hosts>\n" + effect(""), "#include can't be used"),
+                               ("#undef for\n" + effect(""), "another meaning"), ("float f(float x) { return x > 1e9 ? x : f(x + 1); }\n" + effect("s = f(s);"), "calls itself"),
+                               ("float g(float x);\nfloat f(float x) { return g(x); }\nfloat g(float x) { return f(x) + 1; }\n" + effect("s = f(s);"), "calls itself")] {
+            let r = b.no(make(shader), says)
+            #expect(!"\(r)".contains("localhost"))
+        }
+        // The same name with other arguments is another function. The line of a mistake is the one that was written.
+        b.ok(make("float n(float x) { return fract(sin(x)); }\nfloat n(float2 q) { return n(q.x + q.y); }\n" + effect("s = n(fx.uv);")))
+        b.no(make("// do it\n" + effect("for (int i = 0; i < 3; i++) s += wrong;")), "line 2: error: use of undeclared identifier 'wrong'")
+        // Nonsense in the settings.
+        b.ok(make(effect("s = p.a;"), ["params": [["id": "a", "kind": "integer", "min": -1e300, "max": 1e300, "default": 1e300], ["id": "b", "kind": "spot", "default": []], ["id": "c", "kind": "choice", "options": ["x", "y"], "default": "z"],
+                                                  ["id": "d", "kind": "angle", "default": 1e300]]]))
+        let e = try #require(EffectRegistry.shared["leashTest"])
+        #expect(e.param("a")?.range == -1e9...1e9 && e.param("b")?.def == .point(Vec2(50, 50)) && e.param("c")?.def == .text("x") && e.param("d")?.def == .number(36000))
+        b.no(make(effect(""), ["params": .array((0..<61).map { ["id": .string("p\($0)"), "kind": "number"] })]), "at most 60 settings")
+        b.ok(["op": "delete_custom_effect", "effect": "leashTest"])
+    }
+
     // MARK: Effects on clips
 
     @Test func effectsGoOnAndChange() throws {
@@ -405,7 +436,7 @@ import VFXRender
         let r = v.ok(["op": "add_transition", "clip": "all"])
         #expect(try v.comp.clips.map { $0.transitionIn?.align } == [nil, .start, .center] && r.warnings.isEmpty, "\(r.warnings)")
         let still = v.ok(["op": "add_transition", "clip": .string(try v.comp.clips[1].id), "align": "center"]).warnings
-        #expect(still.contains { $0.contains("slow down") && $0.contains("Trim the clips there by 0.5") }, "\(still)")
+        #expect(still.contains { $0.contains("run slower") && $0.contains("0.5 s shorter") }, "\(still)")
         b.no(["op": "remove_transition", "clip": "all"], "None of these 6 clips")
         try Bench.full().no(["op": "add_transition", "at": 2.5], "no cut near")
     }

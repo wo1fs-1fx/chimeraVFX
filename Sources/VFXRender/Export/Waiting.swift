@@ -20,13 +20,15 @@ final class Gate: @unchecked Sendable {
     var hasFailed: Bool { look { failure != nil } }
     func check() throws { if let e = look({ failure }) { throw e } }
 
-    /// Returns what `get` finds (or takes). `tick` is called ten times a second while there is nothing.
+    /// Returns what `get` finds (or takes). `tick` is called ten times a second while there is nothing, however much else changes.
     func wait<R>(_ tick: () throws -> Void, for get: () -> R?) throws -> R {
         state.lock(); defer { state.unlock() }
+        var next = Date().addingTimeInterval(0.1)
         while true {
             if let failure { throw failure }
             if let r = get() { state.broadcast(); return r }
-            guard !state.wait(until: Date().addingTimeInterval(0.1)) else { continue }
+            guard !state.wait(until: next) else { continue }
+            next = Date().addingTimeInterval(0.1)
             state.unlock()
             defer { state.lock() }
             try tick()

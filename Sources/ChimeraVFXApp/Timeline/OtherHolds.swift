@@ -71,7 +71,8 @@ final class KeyHold: Hold {
     override func cancel() { model.keys = start }
 }
 
-/// A rectangle from an empty place: everything it touches is selected. From a keyframe row it takes keyframes, else clips.
+/// A rectangle from an empty place: everything it touches is selected. From a keyframe row it takes keyframes, else clips; keyframes too when
+/// it began beside a row and touches no clip.
 @MainActor
 final class MarqueeHold: Hold {
     private let inRows: Bool
@@ -90,7 +91,7 @@ final class MarqueeHold: Hold {
     override func move(_ p: Pointer) {
         let t0 = min(from.time, p.time), t1 = max(from.time, p.time), y0 = min(from.y, p.y), y1 = max(from.y, p.y), top = CGFloat(state.top)
         overlay.show(band: CGRect(x: CGFloat(state.x(t0)), y: y0 - top, width: CGFloat((t1 - t0) * state.perSecond), height: y1 - y0))
-        if inRows {
+        func touchedKeys() -> Set<KeyRef> {
             var found = from.adds ? keys : []
             for b in scene.layout.bands { for (i, row) in b.rows.enumerated() {
                 let mid = b.rowsTop + (CGFloat(i) + 0.5) * LaneLayout.row
@@ -100,22 +101,23 @@ final class MarqueeHold: Hold {
                     for x in q.keys where k.start + x.t >= t0 && k.start + x.t <= t1 { found.insert(KeyRef(r, x.t)) }
                 }
             } }
-            if found != model.keys { model.keys = found }
-            return
+            return found
         }
-        var found = from.adds ? clips : []
-        for b in scene.layout.bands where b.y < y1 && b.y + b.height > y0 { for k in scene.blocks(b.lane, t0, t1) { found.formUnion(pane.lanes.family(k.clip.id, p.flags)) } }
-        if found != model.selection { model.select(found, lead: found.contains(model.lead ?? "") ? model.lead : nil) }
+        var touched: Set<ID> = []
+        if !inRows { for b in scene.layout.bands where b.y < y1 && b.y + b.height > y0 { for k in scene.blocks(b.lane, t0, t1) { touched.formUnion(pane.lanes.family(k.clip.id, p.flags)) } } }
+        let points = touched.isEmpty ? touchedKeys() : [], found = (from.adds ? clips : []).union(touched)
+        if !inRows, found != model.selection { model.select(found, lead: found.contains(model.lead ?? "") ? model.lead : nil) }
+        if points != model.keys { model.keys = points }
     }
 
-    override func end(_ p: Pointer) { if inRows { model.selectOwners() } }
+    override func end(_ p: Pointer) { if inRows || !model.keys.isEmpty { model.selectOwners() } }
     /// A click on nothing: nothing is selected, and the playhead comes here. Between keyframes it only lets go of them.
     override func click(_ p: Pointer) {
         if inRows { model.keys = []; return }
         if !p.adds { model.clearSelection() }
         model.player.seek(p.time)
     }
-    override func cancel() { if inRows { model.keys = keys } else { model.select(clips, lead: lead) } }
+    override func cancel() { if !inRows { model.select(clips, lead: lead) }; model.keys = keys }
 }
 
 /// The hand: the timeline goes with the pointer.

@@ -114,7 +114,7 @@ private struct GeneralSettings: View {
             Label10("New Projects").padding(.top, 16).padding(.bottom, 3)
             Setting("Resolution") { Segments($start.lines, [(1080, "1080p"), (2160, "4K")]) }
             Setting("Frame Rate") { Segments($start.fps, start.rates) }
-            Setting("Kept in", Places.short(Places.projects)) { TextButton("Show in Finder", height: 24) { Finder.show([Places.projects]) } }
+            Setting("Location", Places.short(Places.projects)) { TextButton("Show in Finder", height: 24) { Finder.show([Places.projects]) } }
         }
     }
 }

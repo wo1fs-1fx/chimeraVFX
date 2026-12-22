@@ -12,6 +12,19 @@ extension Clip {
         if abs(new - old) < 1e-6 { return }
         eachProp { key, q in if !key.hasSuffix(".timeRemap"), which(key) { q.keepEnds(from: old, to: new, head: head, near: near, path: key == place && !q.split) } }
     }
+
+    /// From when on all of it has arrived until something of it leaves, in seconds from its start: when it can be seen as it is meant to be.
+    public func settled(frame: Double) -> ClosedRange<Double> {
+        var k = self, from = 0.0, to = duration
+        k.eachProp { key, q in
+            let id = key.split(separator: ".").last ?? ""
+            guard q.keys.count > 1, id != "timeRemap", id != "text" else { return }
+            let rest = q.settled(in: duration, near: max(frame * 1.5, min(0.35, duration * 0.1))), full = ["opacity", "reveal", "trimEnd"].contains(id) ? q.full(in: duration) : nil
+            for r in [rest, full] { if let r { from = max(from, r.from); to = min(to, r.to) } }
+        }
+        (from, to) = (from.clamped(0, duration), to.clamped(0, duration))
+        return from <= to ? from...to : (from + to) / 2...(from + to) / 2
+    }
 }
 
 extension Prop {
@@ -47,6 +60,23 @@ extension Prop {
             // Only one movement, like a fade at the end.
             if brief(0, n - 1) { _ = atStart ? fit(n - 1, n) : fit(-1, 0) }
         } else if let d = gaps.first(where: { $0.long > old * 0.6 }) ?? drift(gaps) { _ = fit(d.i, d.i + 1) }
+    }
+
+    /// Between arriving and leaving. nil for what does neither.
+    fileprivate func settled(in long: Double, near: Double) -> (from: Double, to: Double)? {
+        let t = keys.map(\.t), n = keys.count, atStart = t[0] < near, atEnd = t[n - 1] > long - near
+        guard atStart || atEnd else { return nil }
+        let gaps = (0..<n - 1).map { (i: $0, long: t[$0 + 1] - t[$0]) }, still = gaps.filter { rests($0.i) || keys[$0.i].out == .hold }
+        if let most = still.map(\.long).max(), case let real = still.filter({ $0.long >= min(1, most / 2) }) { return (atStart ? t[real[0].i] : 0, atEnd ? t[real[real.count - 1].i + 1] : long) }
+        if atStart != atEnd { return atStart ? (t[n - 1], long) : (0, t[0]) }
+        return (gaps.first { $0.long > long * 0.6 } ?? drift(gaps)).map { (t[$0.i], t[$0.i + 1]) }
+    }
+
+    /// Where there is as much of it as there ever is.
+    fileprivate func full(in long: Double) -> (from: Double, to: Double)? {
+        let v = keys.map(\.v.number), top = v.max() ?? 0
+        guard top > 0, let a = v.firstIndex(where: { $0 > top * 0.98 }), let b = v.lastIndex(where: { $0 > top * 0.98 }) else { return nil }
+        return (a == 0 ? 0 : keys[a].t, b == v.count - 1 ? long : keys[b].t)
     }
 
     /// The slow way between arriving and leaving: clearly longer than any other from one keyframe to the next.

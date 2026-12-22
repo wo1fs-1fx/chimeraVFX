@@ -185,8 +185,8 @@ enum Prelude {
       return mix(a, b, f.z);
     }
     // Layered noise: clouds, smoke, paper. Around 0.5.
-    static float fbm(float2 p, int octaves) { float s = 0.0, a = 0.5, n = 0.0; float2x2 m = float2x2(0.8, 0.6, -0.6, 0.8); for (int i = 0; i < octaves; i++) { s += a * vnoise(p); n += a; p = m * p * 2.03 + 17.3; a *= 0.5; } return s / n; }
-    static float fbm(float3 p, int octaves) { float s = 0.0, a = 0.5, n = 0.0; for (int i = 0; i < octaves; i++) { s += a * vnoise(p); n += a; p = p * 2.03 + float3(17.3, 3.1, 0.7); a *= 0.5; } return s / n; }
+    static float fbm(float2 p, int octaves) { float s = 0.0, a = 0.5, n = 0.0; float2x2 m = float2x2(0.8, 0.6, -0.6, 0.8); for (int i = 0; i < min(octaves, 24); i++) { s += a * vnoise(p); n += a; p = m * p * 2.03 + 17.3; a *= 0.5; } return s / n; }
+    static float fbm(float3 p, int octaves) { float s = 0.0, a = 0.5, n = 0.0; for (int i = 0; i < min(octaves, 24); i++) { s += a * vnoise(p); n += a; p = p * 2.03 + float3(17.3, 3.1, 0.7); a *= 0.5; } return s / n; }
     // Two independent noises, -1..1: for pushing coordinates around.
     static float2 noise2(float3 p) { return float2(vnoise(p), vnoise(p + float3(41.7, 19.3, 7.1))) * 2.0 - 1.0; }
     // Cells: x distance to the nearest point, y to the second nearest, zw the nearest cell's id.
