@@ -339,9 +339,9 @@ struct Setter {
         guard let n = Read.number(v), n.value != 0 else { throw CommandError("“speed” is a factor: 2 is twice as fast, 0.5 half speed. \(Read.quoted(v)) isn't one.") }
         if n.value < 0 { throw CommandError("“speed” has to be more than 0. To play backwards use reverse (or \"reversed\": true).") }
         var s = n.unit == "%" ? n.value / 100 : n.value
-        if n.unit.isEmpty, s > 16 { note("“speed” is a factor: \(n.value.short) was read as \(n.value.short)%, which is \((s / 100).short)×."); s /= 100 }
-        let r = s.clamped(0.05, 32)
-        if r != s { note("“speed” goes from 0.05 to 32, so \(s.short) became \(r.short).") }
+        if n.unit.isEmpty, s > 16 { note("“speed” is a factor: \(n.value.short) was read as \(n.value.short)%, which is \((s / 100).short)×. For \(n.value.short) times as fast write \"\(n.value.short)x\"."); s /= 100 }
+        let all = Clip.speeds, r = s.clamped(all.lowerBound, all.upperBound)
+        if r != s { note("“speed” goes from \(all.lowerBound.short) to \(all.upperBound.short), so \(s.short) became \(r.short).") }
         return r
     }
 
