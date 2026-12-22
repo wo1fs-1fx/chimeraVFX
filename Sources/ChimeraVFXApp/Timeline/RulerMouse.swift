@@ -96,7 +96,7 @@ struct MarkerCard: View {
     let close: () -> Void
     @State private var name = ""
     @FocusState private var focused: Bool
-    static let size = CGSize(width: 268, height: 112)
+    static let size = CGSize(width: 292, height: 112)
 
     private var marker: Marker? { model.comp.markers.first { $0.id == id } }
     private func edit(_ words: String, _ f: @escaping (inout Marker) -> Void) {

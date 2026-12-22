@@ -242,9 +242,9 @@ extension LanesView {
 
     /// What the sign under the pointer says.
     private func badge(_ b: Block, _ r: CGRect, at p: CGPoint) -> String? {
-        let size = model.timeline.rows, bar = size == .small ? r.height : size.bar
-        guard p.y < r.minY + bar else { return nil }
-        return ClipPainter.badges(b, r, view: bounds).first { p.x >= $0.x - 2 && p.x <= $0.x + $0.width + 2 }?.badge.help
+        let bar = ClipPainter.bar(b, r, model.timeline.rows, model.timeline.perSecond)
+        guard p.y < bar.maxY else { return nil }
+        return ClipPainter.badges(b, bar, view: bounds).first { p.x >= $0.x - 2 && p.x <= $0.x + $0.width + 2 }?.badge.help
     }
 
     // MARK: The pointer's shape

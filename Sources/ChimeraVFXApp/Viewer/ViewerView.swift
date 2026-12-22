@@ -147,7 +147,7 @@ final class ViewerView: NSView, KeyTaker {
         return s
     }
 
-    /// The scene after a change made this very moment.
+    /// The scene after a change made this very moment: clicks and keys start from this, watchers tell of changes a little later.
     var freshScene: StageScene { known = nil; return scene }
 
     /// Something is different: work everything out anew and draw.
@@ -314,6 +314,7 @@ final class ViewerView: NSView, KeyTaker {
     override func mouseDown(with e: NSEvent) {
         if typing.clip == nil { window?.makeFirstResponder(self) }
         let p = point(e)
+        known = nil
         look(at: p, e.modifierFlags)
         let w = StagePress(at: map.stage(p), point: p, flags: e.modifierFlags, count: e.clickCount)
         press = (grip, w)
@@ -440,7 +441,7 @@ final class ViewerView: NSView, KeyTaker {
             return true
         }
         guard showsHandles else { return false }
-        for h in active(scene) where h.key(e) { changed(); return true }
+        for h in active(freshScene) where h.key(e) { changed(); return true }
         return false
     }
 
@@ -456,7 +457,8 @@ final class ViewerView: NSView, KeyTaker {
         case 126: way = Vec2(0, -far)
         default: return super.performKeyEquivalent(with: e)
         }
-        if !masks.nudge(way) { box.nudge(way, scene) }
+        let s = freshScene
+        if !masks.nudge(way) { box.nudge(way, s) }
         changed()
         return true
     }
