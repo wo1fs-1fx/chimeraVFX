@@ -119,11 +119,17 @@ public final class RenderEngine: @unchecked Sendable {
 
     /// Runs drawing code of your own with this engine: thumbnails of effects, analysis.
     public func draw<R>(_ project: Project, scale: Double = 1, draft: Bool = false, _ work: (FrameContext) throws -> R) rethrows -> R {
-        try frame(project, scale, draft) { ctx in
-            let r = try work(ctx)
-            ctx.flush(wait: true)
-            if ctx.error != nil { forget() }
-            return r
+        var tries = 3
+        while true {
+            let (r, lost) = try frame(project, scale, draft) { ctx in
+                let r = try work(ctx)
+                ctx.flush(wait: true)
+                if ctx.error != nil { forget() }
+                return (r, ctx.error?.isElsewhere ?? false)
+            }
+            // (Thumbnails are kept: a black one would stay.)
+            tries -= 1
+            if !lost || tries == 0 { return r }
         }
     }
 
