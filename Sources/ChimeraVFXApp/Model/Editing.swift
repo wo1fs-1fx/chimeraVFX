@@ -8,11 +8,11 @@ import VFXRender
 // MARK: - Values and keyframes
 
 extension AppModel {
-    /// The clips a change to a property applies to: the one shown, and the other selected ones that have the same property.
+    /// The clips a change to a property applies to: the one shown, and the other selected ones that have the same property and aren't locked.
     private func targets(_ r: PropRef) -> [PropRef] {
         guard selection.count > 1, selection.contains(r.clip), let from = comp.clip(r.clip) else { return [r] }
         var out = [r]
-        for k in clips where k.id != r.clip {
+        for k in clips where k.id != r.clip && !isLocked(k) {
             switch r.owner {
             case .clip: if k.spec(r.id) != nil { out.append(PropRef(k.id, r.id)) }
             case .effect(let e): if let type = from.effect(e)?.type, let twin = k.effects.first(where: { $0.type == type }) { out.append(PropRef(k.id, r.id, .effect(twin.id))) }
