@@ -108,7 +108,7 @@ final class MarqueeHold: Hold {
         if found != model.selection { model.select(found, lead: found.contains(model.lead ?? "") ? model.lead : nil) }
     }
 
-    override func end(_ p: Pointer) {}
+    override func end(_ p: Pointer) { if inRows { model.selectOwners() } }
     /// A click on nothing: nothing is selected, and the playhead comes here. Between keyframes it only lets go of them.
     override func click(_ p: Pointer) {
         if inRows { model.keys = []; return }

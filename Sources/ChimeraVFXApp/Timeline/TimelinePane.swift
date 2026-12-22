@@ -57,11 +57,12 @@ final class TimelinePane: NSView {
             Watcher({ _ = (m.revision, m.trail, m.project?.id, t.opened, t.shown, t.rows) }, then: { [weak self] in self?.sync() }),
             Watcher({ _ = (t.left, t.perSecond, t.top) }, then: { [weak self] in self?.moved() }),
             Watcher({ _ = (m.selection, m.lead, m.transition, m.marker, m.edge, t.curves, m.panels.showCurves) }, then: { [weak self] in self?.chosen() }),
-            Watcher({ _ = m.keys }, then: { [weak self] in self?.lanes.keysChanged() }),
+            Watcher({ _ = m.keys }, then: { [weak self] in self?.lanes.keysChanged(); self?.heads.keysChanged() }),
             Watcher({ _ = m.player.time }, then: { [weak self] in self?.followPlayhead() }),
             Watcher({ _ = m.player.calm }, then: { [weak self] in self?.heads.refresh() }),
             Watcher({ _ = t.guide }, then: { [weak self] in self?.guide = t.guide }),
             Watcher({ _ = m.glowing }, then: { [weak self] in if let self { self.lanes.glow.follow(m.glowing, self.lanes) } }),
+            Watcher({ _ = m.files.changes }, then: { [weak self] in self?.lanes.strips.askAgain() }),
             Watcher({ _ = t.tool }, then: { [weak self] in self?.lanes.toolChanged() }),
             Watcher({ _ = m.panels.showCurves }, then: { [weak self] in
                 let on = m.panels.showCurves
@@ -161,6 +162,7 @@ final class TimelinePane: NSView {
         ruler.needsDisplay = true
         navigator.changed()
         scroller.follow()
+        lanes.glow.place(lanes)
     }
 
     /// Shows clips and lanes on their way to new places.
@@ -172,6 +174,7 @@ final class TimelinePane: NSView {
             self.lanes.needsDisplay = true
             self.heads.needsDisplay = true
             self.scroller.follow()
+            self.lanes.glow.place(self.lanes)
             return more
         }
     }

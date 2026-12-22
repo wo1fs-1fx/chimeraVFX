@@ -45,6 +45,8 @@ final class FilePictures {
 
     func poster(_ id: ID) -> CGImage? { project?.item(id).flatMap { posters[key($0)] } }
 
+    func askAgain() { asked = [] }
+
     func want(_ ids: [ID]) {
         guard let p = project else { return }
         for id in ids {

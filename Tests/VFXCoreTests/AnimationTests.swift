@@ -168,6 +168,17 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
         }
     }
 
+    /// Only a part of it: what comes before and after stays as it was, and moves the way it did.
+    @Test func backwardsInPart() {
+        var p = Prop(0, keys: [Keyframe(0, 0), Keyframe(1, 10), Keyframe(1.5, 90), Keyframe(3, 40), Keyframe(4, 0)])
+        for i in 0..<4 { p.setCurve(i, Easing.named(["easyEase", "bounce", "snappy", "smooth"][i])!, path: false) }
+        let q = p
+        p.reverseKeys(path: false, 1...3)
+        #expect(p.keys.map(\.t) == [0, 1, 2.5, 3, 4] && p.keys.map(\.v.number) == [0, 40, 90, 10, 0])
+        for t in stride(from: 1.05, to: 3, by: 0.1) { #expect(near(p.keyed(at: t, path: false).number, q.keyed(at: 4 - t, path: false).number, 0.5), "at \(t)") }
+        #expect(p.keys[0] == q.keys[0] && p.keys[4] == q.keys[4] && p.keys[1].into == q.keys[1].into && p.keys[3].out == q.keys[3].out)
+    }
+
     // MARK: Playing at another speed
 
     private func video(_ keys: [Keyframe] = [], expression: String? = nil) -> Project {

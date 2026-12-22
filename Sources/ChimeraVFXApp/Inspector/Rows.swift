@@ -97,11 +97,16 @@ struct KeyMark: View {
     var body: some View {
         if r.mark != .fixed {
             ZStack {
-                Button { if Held.keys.contains(.option) { desk.toggleExpression(r.ref) } else { desk.model.toggleKey(r.ref) } } label: {
-                    Diamond(mark: r.mark).stroke(ink.ui, lineWidth: 1).background(Diamond(mark: r.mark).fill(ink.ui))
-                        .frame(width: 8, height: 8).frame(width: 15, height: 20).contentShape(Rectangle())
+                LightButton { if Held.keys.contains(.option) { desk.toggleExpression(r.ref) } else { desk.model.toggleKey(r.ref) } } label: {
+                    let ink = ink, mark = r.mark
+                    Canvas { c, size in
+                        let box = CGRect(x: size.width / 2 - 4, y: size.height / 2 - 4, width: 8, height: 8)
+                        if mark == .here || mark == .elsewhere { c.fill(KeyMark.diamond(box, half: mark == .elsewhere), with: .color(ink.ui)) }
+                        c.stroke(KeyMark.diamond(box), with: .color(ink.ui), lineWidth: 1)
+                    }
+                    .frame(width: 15, height: 20).contentShape(Rectangle())
                 }
-                .ownButton().onHover { hot = $0 }
+                .onHover { hot = $0 }
                 .help(r.mark == .here ? "Remove the keyframe here" : "Set a keyframe here. ⌥-click for an expression")
                 .accessibilityLabel("\(r.mark == .here ? "Remove Keyframe" : "Add Keyframe"): \(name)")
                 if over, r.before || r.after {
@@ -124,21 +129,12 @@ struct KeyMark: View {
             .ownButton().help(help).accessibilityLabel(help)
     }
 
-    /// Both the outline and what is filled of it.
-    struct Diamond: Shape {
-        let mark: Reading.Mark
-        func path(in r: CGRect) -> Path { Path { p in p.move(to: CGPoint(x: r.midX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.midY)); p.addLine(to: CGPoint(x: r.midX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.midY)); p.closeSubpath() } }
-        func fill(_ c: Color) -> some View { Part(mark: mark).fill(c) }
-        private struct Part: Shape {
-            let mark: Reading.Mark
-            func path(in r: CGRect) -> Path {
-                guard mark == .here || mark == .elsewhere else { return Path() }
-                return Path { p in
-                    p.move(to: CGPoint(x: r.midX, y: r.minY))
-                    if mark == .here { p.addLine(to: CGPoint(x: r.maxX, y: r.midY)) }
-                    p.addLine(to: CGPoint(x: r.midX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.midY)); p.closeSubpath()
-                }
-            }
+    /// The whole diamond or its left half.
+    static func diamond(_ r: CGRect, half: Bool = false) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: r.midX, y: r.minY))
+            if !half { p.addLine(to: CGPoint(x: r.maxX, y: r.midY)) }
+            p.addLine(to: CGPoint(x: r.midX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.midY)); p.closeSubpath()
         }
     }
 }
@@ -228,8 +224,8 @@ struct SettingControl: View {
     private var pair: some View {
         let p = r.value.point
         return HStack(spacing: 6) {
-            field(p.x, "X", width: nil) { set(.point(Vec2($0, p.y)), $1) }
-            field(p.y, "Y", width: nil) { set(.point(Vec2(p.x, $0)), $1) }
+            field(p.x, "X", width: nil) { desk.set(r.ref, .point(Vec2($0, p.y)), part: 0, $1) }
+            field(p.y, "Y", width: nil) { desk.set(r.ref, .point(Vec2(p.x, $0)), part: 1, $1) }
         }
     }
 
@@ -242,7 +238,7 @@ struct SettingControl: View {
                     desk.model.reset([r.ref], "Reset \(spec.name)")
                 }
             }
-            ToneButton(points: r.value.curve, ink: spec.toneInk(r.changed), open: r.large) { withAnimation(.easeOut(duration: 0.14)) { desk.curves[r.ref] = !r.large } }
+            ToneButton(points: r.value.curve, ink: spec.toneInk(r.changed), open: r.large) { withAnimation(Desk.glide) { desk.curves[r.ref] = !r.large } }
                 .environment(\.isEnabled, true)
         }
     }
@@ -311,8 +307,8 @@ extension ParamSpec {
         if integer { return max(0.05, min(1, span / 200)) }
         return [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5].first { $0 >= span / 320 } ?? 1
     }
-    func round(_ v: Double) -> Double { let k = pow(10, Double(span100 ? 0 : digits)); return (v * k).rounded() / k }
-    /// Sliders over a hundred or more give whole numbers.
+    @MainActor func round(_ v: Double) -> Double { let k = pow(10, Double(Held.keys.contains(.option) ? max(1, digits) : (span100 ? 0 : digits))); return (v * k).rounded() / k }
+    /// Sliders over a hundred or more give whole numbers, unless they are moved finely.
     private var span100: Bool { (slider ?? range).map { $0.upperBound - $0.lowerBound >= 100 } ?? false }
     func fit(_ v: Double) -> Double { range.map { v.clamped($0.lowerBound, $0.upperBound) } ?? v }
 

@@ -45,7 +45,7 @@ final class Call {
             if v == .string(""), !["text", "expression", "notes"].contains(a.name) { continue }
             take(a, k, v)
         }
-        op.reading?(&given, &rest)
+        try op.reading?(&given, &rest)
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
             // "range": [2, 6] is a start and an end.
             if ["range", "timerange", "interval", "span"].contains(Easing.key(k)), let from = op.arg("from") ?? op.arg("start"), let to = op.arg("to") ?? op.arg("end"), given[from.name] == nil, given[to.name] == nil, let s = Call.span(v) {
@@ -185,6 +185,17 @@ final class Call {
         if !idle.isEmpty { warn("\(idle.map { "“\($0)”" }.joined(separator: ", ")) had no effect here.") }
     }
 
+    /// This call for the command that puts something of this name in place, when it is in the library as another kind of thing.
+    func detour(_ arg: String, _ name: String) -> Detour? {
+        guard let x = Words.place(name, except: op.name), let other = Op.find(x.command) else { return nil }
+        var args = given.merging(rest) { a, _ in a }
+        args[arg] = nil
+        args[x.arg] = .string(x.name)
+        args["project"] = ref.map { .string($0) }
+        guard other.args.allSatisfy({ a in !a.required || args.keys.contains { a.answers(to: Easing.key($0)) } }) else { return nil }
+        return Detour(op: other, args: args, note: "“\(x.name)” is \(x.what), so \(x.command) was used.")
+    }
+
     // MARK: The project
 
     /// The project the command is about.
@@ -239,6 +250,12 @@ final class Call {
         // The window can only be asked outside of changes, which may run on the main thread.
         return Finder(project: p, comp: c, open: open?.project == p.id ? open : nil, call: self)
     }
+}
+
+/// What was asked for is there, but another command does it. It is done all the same, with a note.
+struct Detour: Error, CustomStringConvertible {
+    let op: Op, args: [String: JSON], note: String
+    var description: String { note }
 }
 
 /// The changes of a batch, made on copies of the projects and kept all at once.

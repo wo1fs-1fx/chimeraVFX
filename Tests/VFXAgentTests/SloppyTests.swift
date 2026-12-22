@@ -360,10 +360,10 @@ import VFXCore
     @Test func aSizeInsteadOfAQuality() throws {
         let op = try #require(Op.find("export_video")), read = try #require(op.reading)
         var given: [String: JSON] = ["quality": "720p"], rest: [String: JSON] = [:]
-        read(&given, &rest)
+        try read(&given, &rest)
         #expect(given["size"] == "720p" && given["quality"] == nil)
         given = ["quality": "high"]
-        read(&given, &rest)
+        try read(&given, &rest)
         #expect(given["quality"] == "high" && given["size"] == nil)
     }
 

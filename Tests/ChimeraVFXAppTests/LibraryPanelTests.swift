@@ -192,12 +192,38 @@ struct LibraryPanelTests {
         let (s, urls) = try await files(), there = ModelBench.home.appendingPathComponent("Moved \(UUID().uuidString)", isDirectory: true)
         s.model.edit("Rename File") { $0.media[0].name = "Best Shot" }
         try FileManager.default.moveItem(at: urls[0].deletingLastPathComponent(), to: there)
-        s.lookAgain()
+        s.model.files.look(again: true)
         #expect(await ModelBench.until { s.missing == ["m1", "m2"] })
-        s.model.relink("m1", to: there.appendingPathComponent("One.png"), s)
+        s.model.relink("m1", to: there.appendingPathComponent("One.png"))
         #expect(await ModelBench.until { s.missing.isEmpty })
         let p = try #require(s.model.project)
         #expect(p.media.map(\.name) == ["Best Shot", "Two"] && p.media.map(\.id) == ["m1", "m2"] && p.media.allSatisfy { Places.file($0, project: p.id) != nil })
+    }
+
+    /// A picture that was drawn again and one that was moved in the Finder are taken as they are now. That is no step for Undo, and Undo doesn't
+    /// bring the old facts back.
+    @Test func filesThatChangeMeanwhile() async throws {
+        let (s, urls) = try await files(), m = s.model, there = urls[1].deletingLastPathComponent().appendingPathComponent("Elsewhere.png")
+        try m.meanwhile { p in
+            p.media = try urls.enumerated().map { i, u in var n = try MediaProbe.inspect(u); n.id = "m\(i + 1)"; n.notes = "mine"; return n }
+            return ((), "Media")
+        }
+        m.edit("Rename File") { $0.media[0].name = "Best Shot" }
+        #expect(await ModelBench.until { s.missing.isEmpty && m.files.changes == 0 })
+        try ModelBench.png(80, 50).write(to: urls[0])
+        try FileManager.default.moveItem(at: urls[1], to: there)
+        m.files.look(again: true)
+        #expect(await ModelBench.until { m.project?.media.first?.width == 80 && m.files.changes > 0 })
+        #expect(m.project?.media.map(\.name) == ["Best Shot", "Two"] && m.project?.media.map(\.notes) == ["mine", "mine"])
+        #expect(m.project?.media[1].path.hasSuffix("/Elsewhere.png") == true && s.missing.isEmpty)
+        m.undo()
+        #expect(m.project?.media[0].name == "One" && m.project?.media[0].width == 80 && m.project?.media[1].path.hasSuffix("/Elsewhere.png") == true)
+        try FileManager.default.removeItem(at: urls[0])
+        m.files.look(again: true)
+        #expect(await ModelBench.until { s.missing == ["m1"] })
+        try ModelBench.png(80, 50).write(to: urls[0])
+        m.files.look(again: true)
+        #expect(await ModelBench.until { s.missing.isEmpty })
     }
 
     /// Clips that use a file go with it, after a question.
@@ -221,18 +247,18 @@ struct LibraryPanelTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for n in names { try ModelBench.png().write(to: folder.appendingPathComponent("\(n).png")) }
         try "no picture".write(to: folder.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
-        m.bring([folder], s)
+        m.bring([folder])
         #expect(m.importing == 1)
         #expect(await ModelBench.until { m.project?.media.count == 12 })
         #expect(m.project?.media.map(\.name) == names && m.importing == 0 && m.done.map(\.name) == ["Import 12 Files"])
         #expect(await ModelBench.until { s.pickedFiles.count == 12 })
         // Again: nothing new, and nothing to undo.
-        m.bring([folder], s)
+        m.bring([folder])
         #expect(await ModelBench.until { m.importing == 0 })
         #expect(m.project?.media.count == 12 && m.done.count == 1)
         let empty = folder.appendingPathComponent("Empty", isDirectory: true)
         try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
-        m.bring([empty], s)
+        m.bring([empty])
         #expect(await ModelBench.until { m.toast != nil })
         #expect(m.toast?.text == "There are no videos, pictures or sounds in there." && m.importing == 0)
     }

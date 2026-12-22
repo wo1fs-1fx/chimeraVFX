@@ -206,7 +206,7 @@ enum Library {
 
     static func motions(_ call: Call) throws -> CommandResult {
         try pick(call, PresetRegistry.shared.motions, "motion", group: { [$0.group.rawValue, $0.group.name] }, name: \.name, words: { SearchText($0) },
-                 line: { "\($0.name) (\($0.group.name)\($0.group == .camera || $0.group == .loop ? ", whole clip" : ", \($0.duration.short) s")): \($0.about)" })
+                 line: { "\($0.name) (\($0.group.name)\($0.whole ? ", whole clip" : "")\($0.timed ? ", \($0.duration.short) s\($0.whole ? " a round" : "")" : "")): \($0.about)" })
     }
 
     static func titles(_ call: Call) throws -> CommandResult {
@@ -220,8 +220,8 @@ enum Library {
     }
 
     static func looks(_ call: Call) throws -> CommandResult {
-        try pick(call, LookStore.shared.all, "look", group: { ($0.origin == .mine ? ["mine", "saved"] : []) + [$0.category] }, name: \.name, words: { SearchText($0.name, id: $0.id, groups: [$0.category]) },
-                 line: { "\($0.name) (\($0.category)\($0.origin == .mine ? ", saved by the user" : "")): \(ChimeraFX.describe($0))" })
+        try pick(call, LookStore.shared.all, "look", group: { ($0.origin == .mine ? ["mine", "saved"] : []) + [$0.category] }, name: \.name, words: { SearchText($0.name, id: $0.id, about: $0.about, groups: [$0.category]) },
+                 line: { "\($0.name) (\($0.category)\($0.origin == .mine ? ", saved by the user" : "")): \($0.about.isEmpty ? "" : $0.about + " ")\(ChimeraFX.describe($0))" })
     }
 
     static func easings() -> CommandResult {

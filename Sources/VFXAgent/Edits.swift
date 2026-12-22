@@ -82,7 +82,11 @@ enum Edits {
     /// A media item of the project for a file: the one that is there, or a new one.
     static func media(_ m: MediaItem, in p: inout Project) -> MediaItem {
         if !m.id.isEmpty, let known = p.item(m.id) { return known }
-        if let known = p.media.first(where: { $0.path == m.path }) { return known }
+        if let i = p.media.firstIndex(where: { $0.path == m.path }) {
+            // It may have been changed since.
+            if p.media[i].bytes != m.bytes, p.media[i].kind == m.kind { p.media[i] = p.media[i].playing(m) }
+            return p.media[i]
+        }
         var n = m
         n.id = p.newID("m")
         p.media.append(n)

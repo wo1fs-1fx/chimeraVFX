@@ -3,7 +3,7 @@ import Foundation
 /// docs/AGENTS.md: how to connect, the guide, and tables of all commands. `chimeravfx docs` prints it, so it always fits the version.
 extension Guide {
     static var document: String {
-        let tools = { (c: MCPServer.Choice) in c.ops.map { "`\($0.name)`" }.joined(separator: ", ") }
+        let tools = { (c: MCPServer.Choice) in c.tools.map { "`\($0.op.name)`" }.joined(separator: ", ") }
         return [
             connect.replacingOccurrences(of: "{FULL}", with: tools(.full)).replacingOccurrences(of: "{BASIC}", with: tools(.basic)),
             lower(start), lower(style), lower(recipes), lower(values), tables, lower(shaders), files,

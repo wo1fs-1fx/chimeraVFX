@@ -130,6 +130,7 @@ enum MainMenu {
             ActionItem("Rename Project…", if: open) { m.panels.renaming = true },
             ActionItem("Project Format", "j", if: open) { m.showFormat() },
             ActionItem("Duplicate Project", if: open) { m.duplicateProject() },
+            ActionItem("Earlier Versions…", if: open) { m.panels.toVersions = true; m.panels.over = .history },
             ActionItem("Show Project in Finder", if: open) { m.revealProject() },
             ActionItem("Close Project", "w", [.command, .shift], if: open) { m.close() },
             system("Close Window", #selector(NSWindow.performClose(_:)), "w"),
@@ -137,7 +138,7 @@ enum MainMenu {
         menu("Edit", [
             ActionItem("Undo", "z", if: { !m.done.isEmpty || typing() }, label: { m.done.last.map { "Undo \($0.name.gist.typeset)" } ?? "Undo" }, awake: typing) { if !typed(redo: false) { m.undo() } },
             ActionItem("Redo", "z", [.command, .shift], if: { !m.undone.isEmpty || typing() }, label: { m.undone.last.map { "Redo \($0.name.gist.typeset)" } ?? "Redo" }, awake: typing) { if !typed(redo: true) { m.redo() } },
-            ActionItem("History", if: { !m.done.isEmpty || !m.undone.isEmpty }) { m.panels.over = .history },
+            ActionItem("History", if: open) { m.panels.over = .history },
             line,
             ActionItem("Cut", "x", awake: typing) { if !text(#selector(NSText.cut(_:))) { m.cut() } },
             ActionItem("Copy", "c", awake: typing) { if !text(#selector(NSText.copy(_:))) { m.copy() } },
@@ -151,8 +152,8 @@ enum MainMenu {
             ActionItem("Delete and Leave Gap", key(NSBackspaceCharacter), .option, if: some) { m.deleteLeavingGap() },
             line,
             ActionItem("Select All", "a", awake: typing) { if !text(#selector(NSText.selectAll(_:))) { m.select(Set(m.comp.clips.filter { !$0.locked && !m.comp.lane($0.lane).locked }.map(\.id))) } },
-            ActionItem("Select Everything After the Playhead", "a", [.command, .option], if: clips) { let t = m.now - m.tolerance; m.select(Set(m.comp.clips.filter { $0.start >= t && !m.isLocked($0) }.map(\.id))) },
             ActionItem("Deselect All", "a", [.command, .shift]) { m.clearSelection() },
+            ActionItem("Select Everything After Playhead", "a", [.command, .option], if: { !m.clips(after: m.now).isEmpty }) { m.select(after: m.now) },
             line,
             ActionItem("Find in Library", "f", if: open) { m.panels.find() },
         ])
@@ -191,6 +192,12 @@ enum MainMenu {
         let blends = BlendMode.allCases.map { b in ActionItem(b.name, if: some, on: { m.clip?.blend == b }) { setBlend(m, b) } }
         var colors: [NSMenuItem] = [ActionItem("By Kind", if: some, on: { m.clip?.color == nil }) { m.setColor(nil) }, line]
         for n in Palette.names { colors.append(ActionItem(n.prefix(1).uppercased() + n.dropFirst(), if: some, on: { m.clip?.color == n }) { m.setColor(n) }) }
+        let several = { m.canStagger }
+        var turns: [NSMenuItem] = []
+        for (name, t) in [("2 Frames", nil), ("0.1 Seconds", 0.1), ("0.25 Seconds", 0.25), ("0.5 Seconds", 0.5), ("1 Second", 1)] as [(String, Double?)] {
+            turns.append(ActionItem(name, if: several) { m.stagger(by: t ?? 2 * m.comp.frame) })
+        }
+        turns += [line, ActionItem("On the Beats", if: several) { m.staggerOnBeats() }, ActionItem("All at Once", if: several) { m.stagger(by: 0) }]
         menu("Clip", [
             ActionItem("Split at Playhead", "b", if: clips) { m.split() },
             ActionItem("Split All Lanes", "b", [.command, .shift], if: clips) { m.split(all: true) },
@@ -202,6 +209,7 @@ enum MainMenu {
             sub("Blend Mode", blends),
             sub("Label Color", colors),
             ActionItem("Motion Blur", if: some, on: { m.clip?.motionBlur ?? false }) { m.toggle(\.motionBlur, "Motion Blur") },
+            sub("Stagger", turns),
             line,
             ActionItem("Enabled", "e", [.command, .shift], if: some, on: { m.clip?.enabled ?? false }) { m.toggle(\.enabled, "Enable") },
             ActionItem("Muted", "m", [.command, .shift], if: some, on: { m.clip?.muted ?? false }) { m.toggle(\.muted, "Mute") },
@@ -210,8 +218,8 @@ enum MainMenu {
             line,
             ActionItem("Move to Lane Above", key(NSUpArrowFunctionKey), .option, if: some) { m.moveLanes(1) },
             ActionItem("Move to Lane Below", key(NSDownArrowFunctionKey), .option, if: some) { m.moveLanes(-1) },
+            ActionItem("Close Gaps", if: { !m.gappyLanes.isEmpty }) { m.closeGaps(m.gappyLanes) },
             ActionItem("Detach Audio", "s", [.control, .shift], if: some) { m.detachAudio() },
-            ActionItem("End with the Picture", if: { !m.overhanging.isEmpty }) { m.endWithPicture() },
             ActionItem("Link Clips", if: { m.selection.count > 1 }) { m.setLinked(true) },
             ActionItem("Unlink Clips", if: { m.clips.contains { $0.link != nil } }) { m.setLinked(false) },
             ActionItem("Nest Clips", "g", .option, if: some) { m.nest() },
@@ -224,6 +232,7 @@ enum MainMenu {
             ActionItem("Show Keyframes", "u", [], if: some, on: { m.lead.map { m.timeline.opened.contains($0) } ?? false }) { toggleRows(m) },
             ActionItem("Curve Editor", "g", [], on: { m.panels.showCurves }) { m.panels.showCurves.toggle() },
             line,
+            ActionItem("Add Keyframe", "k", .option, if: some) { m.addKeys() },
             ActionItem("Easy Ease", f(9), [], if: keyed) { m.easyEase() },
             ActionItem("Easy Ease In", f(9), .shift, if: keyed) { m.easyEase(out: false) },
             ActionItem("Easy Ease Out", f(9), [.command, .shift], if: keyed) { m.easyEase(into: false) },
@@ -234,8 +243,8 @@ enum MainMenu {
             sub("Curve", Easing.all.map { c in ActionItem(c.name, if: keyed) { m.setCurve(c) } }),
             ActionItem("Reverse Keyframes", if: keyed) { m.reverseKeys() },
             line,
-            ActionItem("Next Keyframe", "k", [], if: some) { m.jumpKey(nil, 1) },
-            ActionItem("Previous Keyframe", "k", .shift, if: some) { m.jumpKey(nil, -1) },
+            ActionItem("Next Keyframe", "k", [], if: clips) { m.jumpKey(nil, 1) },
+            ActionItem("Previous Keyframe", "k", .shift, if: clips) { m.jumpKey(nil, -1) },
             line,
         ] + MotionPreset.Group.allCases.map { g in
             sub(g == .enter ? "Bring In" : (g == .leave ? "Send Out" : g.name), PresetRegistry.shared.motions.filter { $0.group == g }.map { p in ActionItem(p.name, if: clips) { m.use(.motion(p.id)) } })
@@ -264,9 +273,12 @@ enum MainMenu {
             ActionItem("Add Beat", "m", .option, if: open) { m.addMarker(.beat) },
             ActionItem("Find Beats", if: { m.beatFile != nil }) { m.search(m.beatFile, beats: true) },
             ActionItem("Find Scene Cuts", if: { m.clip?.kind == .video }) { m.search(m.clip?.media, beats: false) },
+            ActionItem("Remove All Markers", if: { m.comp.markers.contains { $0.kind != .beat } }) { m.clearMarkers(beats: false) },
+            ActionItem("Remove All Beats", if: { m.comp.markers.contains { $0.kind == .beat } }) { m.clearMarkers(beats: true) },
             line,
             ActionItem("Range Start", "i", [], if: open) { m.setRange(start: .some(m.now)) },
             ActionItem("Range End", "o", [], if: open) { m.setRange(end: .some(m.now)) },
+            ActionItem("Range Around Selected Clips", "x", [], if: some) { m.rangeAroundClips() },
             ActionItem("Clear Range", "x", .option, if: { m.comp.rangeIn != nil || m.comp.rangeOut != nil }) { m.setRange(start: .some(nil), end: .some(nil)) },
             ActionItem("Delete Range", key(NSBackspaceCharacter), .command, if: { m.comp.rangeIn != nil || m.comp.rangeOut != nil }) { m.deleteRange() },
             line,

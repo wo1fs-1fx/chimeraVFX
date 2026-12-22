@@ -174,11 +174,13 @@ final class PanelState {
     var renaming = false
 
     /// What lies over the window. There is only ever one of them, so opening one closes the other.
-    enum Over: String { case palette, shortcuts, tour, agents, history, exports, custom
+    enum Over: String { case palette, shortcuts, tour, captions, agents, history, exports, custom
         /// These take the keyboard, so the menus' shortcuts rest while they are open. The others are bubbles the work goes on around.
-        var isModal: Bool { self == .palette || self == .shortcuts || self == .tour }
+        var isModal: Bool { [.palette, .shortcuts, .tour, .captions].contains(self) }
     }
     var over: Over?
+    /// The history opens at the earlier versions.
+    var toVersions = false
     var showAgents: Bool { get { over == .agents } set { if newValue { over = .agents } else if over == .agents { over = nil } } }
     func toggle(_ o: Over) { over = over == o ? nil : o }
     /// Something to answer before anything else goes on.
@@ -196,7 +198,7 @@ struct Question {
     var cancel = "Cancel"
     var danger = false
     /// A third way out besides Cancel, on the left.
-    struct Other { let button: String; let action: @MainActor () -> Void }
+    struct Other { let button: String; var danger = true; let action: @MainActor () -> Void }
     var other: Other?
     let action: @MainActor () -> Void
 }

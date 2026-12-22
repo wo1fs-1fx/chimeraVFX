@@ -105,6 +105,8 @@ final class CardSheet: NSView, KeyTaker {
             Watcher { [weak self] in guard let self else { return }; _ = self.state.picked; self.dressAll(); NSAccessibility.post(element: self, notification: .selectedChildrenChanged) },
             Watcher { [weak self] in guard let self else { return }; _ = (self.state.favorites, self.state.model.parts); self.dressAll() },
             Watcher { [weak self] in guard let self else { return }; _ = self.state.missing; _ = self.state.model.searching; self.dressAll() },
+            // Files that are other ones now get new pictures.
+            Watcher { [weak self] in guard let self, self.state.model.files.changes > 0 else { return }; self.files.askAgain(); self.wish() },
             Watcher { [weak self] in guard let self else { return }; _ = self.state.own; _ = self.state.presets; self.redraw() },
             Watcher { [weak self] in guard let self, let j = self.state.jump else { return }; self.go(to: j.shelf) },
             Watcher { [weak self] in guard let self else { return }; let on = self.state.model.player.playing; self.state.thumbs.resting = on },
@@ -186,7 +188,8 @@ final class CardSheet: NSView, KeyTaker {
             let across: Int, size: CGSize, gap: CGFloat, down: CGFloat
             switch s.shape {
             case .cards:
-                across = columns; gap = CardSheet.gap; down = 6
+                // Grades are compared with each other: more of them at once, and a mood of three is one row.
+                across = shown.tab == .looks ? columns + 1 : columns; gap = CardSheet.gap; down = 6
                 let w = ((room - gap * CGFloat(across - 1)) / CGFloat(across)).rounded(.down)
                 size = CGSize(width: w, height: (w * 9 / 16).rounded() + CardFace.caption)
             case .tiles:

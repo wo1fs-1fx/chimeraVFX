@@ -12,6 +12,7 @@ extension Op {
         Op("import_media", .media, .changes, "Brings videos, pictures, sound files or whole folders into a project, and says what is in them", [
             .need("files", .files, "Full paths of files or folders", aliases: ["file", "path", "paths", "media", "folder", "folders", "source", "sources"]),
             Arg("describe", .flag, "true (default): also looks at the pictures and says what they show"),
+            Arg("convert", .flag, "true: also makes copies of files macOS can't open (WebM, MKV…) that work. It can take minutes", aliases: ["transcode"]),
         ], aliases: ["import", "add_media", "import_files", "import_file", "load_media"], order: ["files"], example: ["files": ["/Users/me/Movies/Rome", "/Users/me/Music/song.mp3"]], run: Media.importFiles),
         Op("list_media", .media, .reads, "The media of a project with sizes, lengths and what they show", [
             Arg("query", .text, "Only those with this in their name or in what they show, or a kind: video, image, audio", aliases: ["search", "filter", "kind", "type"]),
@@ -26,6 +27,7 @@ extension Op {
             Arg("find", .text, "beats, energy (calm and loud parts), scenes (cuts), content (what shots show, best moments), silence, sounds (speech, music…), words (what is said) or all; what fits the file without it", aliases: ["what", "type", "analysis", "kind"]),
             Arg("language", .text, "Of the words, like \"en-US\" or \"de\"; that of the Mac without it", aliases: ["lang", "locale"]),
             Arg("markers", .flag, "Puts the beats on the timeline as markers, where the file plays", aliases: ["add_markers", "beat_markers"]),
+            Arg("bpm", .number, "About how fast the music is, when the beats found are twice as many or half as many as you want", aliases: ["tempo"]),
         ], aliases: ["analyse_media", "detect_beats", "find_beats", "detect_scenes", "beats"], order: ["media", "find"], example: ["media": "song.mp3", "find": "beats", "markers": true], run: Media.analyze),
         Op("remove_media", .media, .changes, "Takes media out of the project. The files themselves stay on the disk", [
             .media, Arg("clips", .flag, "Also removes the clips that show it", aliases: ["force", "with_clips"]),
@@ -53,10 +55,27 @@ enum Media {
             case .failure(let e): bad.append("\(e)")
             }
         }
-        if out.isEmpty, let e = bad.first { throw CommandError(bad.count == 1 ? e : "None of the \(bad.count) files could be brought in. \(e)") }
+        let hint = MediaProbe.converter != nil && paths.contains { MediaProbe.needsConversion(URL(fileURLWithPath: $0)) } ? "import_media with \"convert\": true makes a copy that works." : nil
+        if out.isEmpty, let e = bad.first { throw CommandError((bad.count == 1 ? e : "None of the \(bad.count) files could be brought in. \(e)") + (hint.map { " Or: \($0)" } ?? "")) }
         bad.prefix(8).forEach(call.warn)
-        if bad.count > 8 { call.warn("\(bad.count - 8) more files could not be read.") }
+        if bad.count > 8 { call.warn("\(bad.count - 8) more files could not be read either.") }
+        if let hint { call.warn(hint) }
+        for m in out { if let f = MediaProbe.flaw(m, project: "") { call.warn(f) } }
         return out
+    }
+
+    /// Copies that work, in the project's folder, in place of files macOS can't open.
+    private static func converted(_ paths: [String], _ call: Call, project: ID) throws -> [String] {
+        let odd = paths.filter { MediaProbe.needsConversion(URL(fileURLWithPath: $0)) }, folder = Places.assets(project)
+        guard !odd.isEmpty else { return paths }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return try paths.map { p in
+            guard let i = odd.firstIndex(of: p) else { return p }
+            let u = URL(fileURLWithPath: p)
+            let new = try MediaProbe.convert(u, to: folder) { call.progress((Double(i) + $0) / Double(odd.count), "Converting \(u.lastPathComponent)"); return true }
+            call.warn("“\(u.lastPathComponent)” was converted: the project uses a copy in its own folder.")
+            return new.path
+        }
     }
 
     /// Fills in what pictures show, as long as there is time.
@@ -100,9 +119,11 @@ enum Media {
         found.missing.prefix(8).forEach(call.warn)
         if found.skipped > 0 { call.warn("\(Read.count(found.skipped, "other file")) in the folder can't be used in a video and stayed out.") }
         if found.files.count > 500 { throw CommandError("That is \(found.files.count) files. Import at most 500 at a time.") }
-        let old = Set(try call.project().media.map(\.path))
-        var items = try probe(found.files, call)
-        if try call.flag("describe") ?? true { items = describe(items.filter { !old.contains($0.path) }, call, project: id) + items.filter { old.contains($0.path) } }
+        let old = Dictionary(try call.project().media.map { ($0.path, $0.bytes) }, uniquingKeysWith: { a, _ in a })
+        var items = try probe(try call.flag("convert") ?? false ? converted(found.files, call, project: id) : found.files, call)
+        func isKnown(_ m: MediaItem) -> Bool { old[m.path] == .some(m.bytes) }
+        let changed = items.filter { old[$0.path] != nil && !isKnown($0) }.count
+        if try call.flag("describe") ?? true { items = describe(items.filter { !isKnown($0) }, call, project: id) + items.filter(isKnown) }
         let order = Dictionary(found.files.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         items.sort { (order[$0.path] ?? 0) < (order[$1.path] ?? 0) }
         let (all, new): ([MediaItem], Int) = try call.edit { p in
@@ -110,8 +131,8 @@ enum Media {
             let all = items.map { Edits.media($0, in: &p) }
             return ((all, p.media.count - n), "Import \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) files")")
         }
-        let lines = all.prefix(60).map { m in "  " + Summary.line(m, uses: 1, gone: false) + (old.contains(m.path) ? " (was there already)" : "") }
-        return CommandResult("\(new == 0 ? "Nothing new: all of it was in the project already" : "Imported \(Read.count(new, "file"))"):\n" + lines.joined(separator: "\n") + (all.count > 60 ? "\n  … and \(all.count - 60) more" : ""),
+        let lines = all.prefix(60).map { m in "  " + Summary.line(m, uses: 1, gone: false) + (old[m.path] == nil ? "" : isKnown(m) ? " (was there already)" : " (was there already; the file was changed since, so it was read again)") }
+        return CommandResult("\(new > 0 ? "Imported \(Read.count(new, "file"))" : changed > 0 ? "Read \(Read.count(changed, "changed file")) again" : "Nothing new: all of it was in the project already"):\n" + lines.joined(separator: "\n") + (all.count > 60 ? "\n  … and \(all.count - 60) more" : ""),
                              data: ["media": .list(all.map(\.id)), "items": .array(all.prefix(60).map { ["id": .string($0.id), "name": .string($0.name), "kind": .string($0.kind.rawValue), "duration": .number($0.duration.tidy)] })])
     }
 
@@ -169,7 +190,7 @@ enum Media {
         let times = (0..<n).map { (Double($0) + 0.5) / Double(n) * m.duration }, columns = m.width >= m.height ? 4 : 6
         let sheet = try Exporter.contactSheet(s, times: times, columns: min(columns, n), width: 1200, engine: tools.engine)
         var said = "", data: [String: JSON] = ["media": .string(m.id), "times": .array(times.map { .number(($0 * 100).rounded() / 100) })]
-        if m.duration <= 180, let f = try? Analysis.describe(m, project: p.id) {
+        if m.duration <= 180, let f = try? tools.footage(of: m, project: p.id) {
             said = words(f, 12)
             data["best"] = .array(f.best.map { .number($0.time.tidy) })
         } else {
@@ -200,15 +221,18 @@ enum Media {
         let heard = ["beats", "energy", "silence", "sounds", "words"]
         func want(_ w: String, _ usual: Bool) -> Bool {
             // What is said has to be asked for: it takes long and needs a permission.
-            asked.contains(w) || (asked.contains("all") && w != "words" && (heard.contains(w) ? sound : m.kind == .video)) || (asked.isEmpty && usual) || (w == "beats" && wantMarkers)
+            asked.contains(w) || (asked.contains("all") && w != "words" && (heard.contains(w) ? sound : m.kind == .video)) || (asked.isEmpty && usual) || (w == "beats" && (wantMarkers || call.has("bpm")))
         }
         if m.kind == .audio, !asked.isDisjoint(with: ["scenes", "content"]) { throw CommandError("\(m.label) has no picture.") }
         guard m.kind != .image else { throw CommandError("\(m.label) is a picture: there is nothing to find in time. Use look_at_media to see it.") }
         if !sound, !asked.isDisjoint(with: heard) { throw CommandError("\(m.label) has no sound.") }
         var said: [String] = [], lists: [String] = [], data: [String: JSON] = ["media": .string(m.id)], new = m
         if want("beats", m.kind == .audio) {
-            let b = try Analysis.beats(m, project: p.id)
+            let b = try Analysis.beats(m, project: p.id, near: call.number("bpm"))
             new.beats = b.beats; new.bpm = b.found ? b.bpm : nil
+            // Models look for the beat of the pictures, when it is the song's that counts.
+            let songs = p.media.filter { $0.kind == .audio && $0.id != m.id }
+            if m.kind == .video, asked.contains("beats"), let s = songs.first { call.warn("\(m.label) is a video. The beat to cut to is the one of the music: \(Show.call("analyze_media", ["project": .string(p.id), "media": .string(s.id), "find": "beats"])).") }
             said.append(!b.found ? "No beat was found, as in speech or free playing" : "\(Int(b.bpm.rounded())) bpm: \(b.beats.count) beats, the first at \(Show.time(b.beats[0]))\(b.bars.first.map { ", bars start at \(Show.time($0))" } ?? "")")
             data["bpm"] = .number((b.bpm * 10).rounded() / 10)
             data["beats"] = .num(b.beats.count)
@@ -231,9 +255,10 @@ enum Media {
             if let n = found.note { said.append("It \(n)") }
             data["silence"] = .array(s.prefix(200).map { [.number($0.lowerBound.tidy), .number($0.upperBound.tidy)] })
         }
+        if let bpm = new.bpm, m.kind == .audio, !p.media.allSatisfy({ $0.kind == .audio }) { said.append("To cut the videos to it: \(Show.call("cut_to_beat", ["project": .string(p.id), "music": .string(m.id), "every": 4])) for a new shot every 4 beats (\(Show.seconds(240 / bpm)))") }
         if want("content", m.kind == .video && m.duration <= 300) {
             call.progress(0.3, "Looking at \(m.name)")
-            let f = try Analysis.describe(new, project: p.id)
+            let f = try call.engine.tools.footage(of: new, project: p.id)
             lists.append(words(f, 40))
             new.labels = f.labels.isEmpty ? new.labels : Array(f.labels.prefix(8))
             data["best"] = .array(f.best.map { ["time": .number($0.time.tidy), "score": .number($0.score), "why": .string($0.why)] })
@@ -265,31 +290,11 @@ enum Media {
             }
             data["media"] = .string(known.id)
             var n = 0
-            if wantMarkers, let b = new.beats { n = markBeats(b, of: known.id, in: &p) }
+            if wantMarkers, let b = new.beats { n = Timeline.markBeats(b, of: known.id, in: &p) }
             return ((n, known.label), wantMarkers ? "Mark the beats of “\(m.name)”" : "Analyze “\(m.name)”")
         }
         if wantMarkers, new.beats?.isEmpty == false { said.append(marks > 0 ? "\(marks) beat markers are on the timeline: use times like \"beat 8\"" : "No markers were set: “\(m.name)” isn't on the timeline yet") }
         return CommandResult(([said.isEmpty ? "\(name):" : "\(name): \(said.joined(separator: ". "))."] + lists).joined(separator: "\n"), data: .object(data))
-    }
-
-    /// Beat markers wherever a file plays. Those that were there from before are replaced.
-    static func markBeats(_ beats: [Double], of media: ID, in p: inout Project) -> Int {
-        var c = p.mainComp
-        let clips = c.clips.filter { $0.media == media && $0.props["timeRemap"]?.keys.isEmpty ?? true }
-        guard !clips.isEmpty else { return 0 }
-        c.markers.removeAll { m in m.kind == .beat && clips.contains { m.t >= $0.start - 0.01 && m.t <= $0.end + 0.01 } }
-        var n = 0
-        for k in clips {
-            for b in beats {
-                let t = k.reversed ? k.end - (b - k.sourceIn) / k.speed : k.start + (b - k.sourceIn) / k.speed
-                guard t >= k.start - 1e-6, t < k.end - 1e-6 else { continue }
-                c.markers.append(Marker(id: p.newID("b"), t: t.tidy, kind: .beat))
-                n += 1
-            }
-        }
-        c.markers.sort { $0.t < $1.t }
-        p.mainComp = c
-        return n
     }
 
     // MARK: Taking out, connecting again
@@ -315,10 +320,8 @@ enum Media {
             guard items.count == 1, let i = p.media.firstIndex(where: { $0.id == items[0].id }) else { throw CommandError("Relink one media item at a time.") }
             let old = p.media[i]
             guard old.kind == new.kind else { throw CommandError("\(old.label) is \(old.kind == .image ? "an image" : "\(old.kind.rawValue)"), and \(new.name) is \(new.kind.rawValue). It can only be swapped for the same kind of file.") }
-            var m = new
-            m.id = old.id
-            m.notes = old.notes
-            if m.duration == old.duration { m.beats = old.beats; m.bpm = old.bpm; m.scenes = old.scenes; m.labels = old.labels }
+            var m = old.playing(new)
+            m.name = new.name
             p.media[i] = m
             let short = p.comps.flatMap(\.clips).filter { $0.media == m.id && m.duration > 0 && $0.sourceIn + $0.sourceDuration > m.duration + 0.05 }
             if !short.isEmpty { call.warn("The new file is shorter than \(Finder.some(short)) need\(short.count == 1 ? "s" : ""); the last frame will stand still there.") }

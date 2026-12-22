@@ -65,60 +65,47 @@ extension AppModel {
     // MARK: Files and folders
 
     /// Imports files and folders, and shows them in the library.
-    func bring(_ urls: [URL], _ s: LibraryState) {
+    func bring(_ urls: [URL]) {
         let looks = urls.filter(LibraryState.isLook), rest = urls.filter { !LibraryState.isLook($0) }
-        if !looks.isEmpty { s.addLooks(looks) }
+        if !looks.isEmpty { library?.addLooks(looks) }
         guard !rest.isEmpty else { return }
-        // The new files will be selected, and E or Q puts them on the timeline.
-        s.takeKeys()
+        panels.showLibrary = true
         panels.library = .media
-        s.query = ""
-        importFiles(rest) { ids in s.show(files: ids) }
+        // The new files will be selected, and E or Q puts them on the timeline.
+        library?.takeKeys()
+        library?.query = ""
+        importFiles(rest) { [weak self] ids in self?.library?.show(files: ids) }
     }
 
-    func chooseMedia(_ s: LibraryState) {
-        let list = choose("Choose videos, pictures, sound, or whole folders", "Import", AppModel.importable + [.folder], several: true)
-        if !list.isEmpty { bring(list, s) }
+    func chooseFiles() { bring(Finder.choose("Choose videos, pictures, sound, or whole folders", "Import", AppModel.importable + [.folder], several: true)) }
+
+    /// The person shows where a missing file is now. Others that are missing are looked for where they must be when it moved with them.
+    func locate(_ id: ID) {
+        guard let m = project?.item(id), let u = Finder.choose("Where is “\((m.path as NSString).lastPathComponent)” now?", "Use This File").first else { return }
+        relink(id, to: u)
     }
 
-    /// The system's window for choosing files. Test runs get what the script names: a window would wait for the person at the Mac.
-    private func choose(_ message: String, _ prompt: String, _ types: [UTType] = [], several: Bool = false) -> [URL] {
-        #if DEBUG
-        if Saved.testing { return (ProcessInfo.processInfo.environment["CHIMERAVFX_CHOOSE"] ?? "").split(separator: ":").map { URL(fileURLWithPath: String($0)) } }
-        #endif
-        let p = NSOpenPanel()
-        p.allowsMultipleSelection = several
-        p.canChooseDirectories = several
-        p.message = message
-        p.prompt = prompt
-        p.allowedContentTypes = types
-        return p.runModal() == .OK ? p.urls : []
-    }
-
-    /// The person shows where a missing file is now. Others that are missing are looked for next to it.
-    func locate(_ id: ID, _ s: LibraryState) {
-        guard let m = project?.item(id), let u = choose("Where is “\((m.path as NSString).lastPathComponent)” now?", "Use This File").first else { return }
-        relink(id, to: u, s)
-    }
-
-    func relink(_ id: ID, to u: URL, _ s: LibraryState) {
-        guard let p = project else { return }
-        let folder = u.deletingLastPathComponent(), fm = FileManager.default
+    func relink(_ id: ID, to u: URL) {
+        guard let p = project, let m = p.item(id) else { return }
+        // The end of both paths that is the same moved as a whole: “/Volumes/Card/Rome/Day 1/a.mov” → “~/Movies/Rome/Day 1/a.mov”.
+        let from = URL(fileURLWithPath: m.path).pathComponents, to = u.pathComponents
+        let same = zip(from.reversed(), to.reversed()).prefix { $0 == $1 }.count, old = Array(from.dropLast(same)), new = to.dropLast(same)
         var moves: [ID: URL] = [id: u]
-        for other in p.media where other.id != id && s.missing.contains(other.id) {
-            let near = folder.appendingPathComponent((other.path as NSString).lastPathComponent)
-            if fm.fileExists(atPath: near.path) { moves[other.id] = near }
+        for other in p.media where other.id != id && files.missing.contains(other.id) {
+            let path = URL(fileURLWithPath: other.path).pathComponents
+            let tries = [path.starts(with: old) ? Array(new + path.dropFirst(old.count)) : [], to.dropLast() + path.suffix(1)]
+            moves[other.id] = tries.lazy.map { URL(fileURLWithPath: NSString.path(withComponents: $0)) }.first { FileManager.default.fileExists(atPath: $0.path) && MediaProbe.extensions.contains($0.pathExtension.lowercased()) }
         }
-        swap(moves, "Locate Files", s) { n in n == 1 ? "Found it" : "Found it, and \(n - 1) more in the same folder" }
+        swap(moves, "Locate Files") { n in n == 1 ? "Found it" : "Found it, and \(n - 1) more" }
     }
 
     /// Another file in place of this one: clips that use it show the new one.
-    func replace(_ id: ID, _ s: LibraryState) {
-        guard let u = choose("Clips that use the old file will show the new one.", "Replace", AppModel.importable).first else { return }
-        swap([id: u], "Replace File", s) { _ in "Replaced" }
+    func replace(_ id: ID) {
+        guard let u = Finder.choose("Clips that use the old file will show the new one.", "Replace", AppModel.importable).first else { return }
+        swap([id: u], "Replace File") { _ in "Replaced" }
     }
 
-    private func swap(_ moves: [ID: URL], _ name: String, _ s: LibraryState, _ words: @escaping (Int) -> String) {
+    private func swap(_ moves: [ID: URL], _ name: String, _ words: @escaping (Int) -> String) {
         guard let project = project?.id else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             var found: [ID: MediaItem] = [:], problem: String?
@@ -131,15 +118,14 @@ extension AppModel {
                 guard !items.isEmpty else { return }
                 self.meanwhile { p in
                     for i in p.media.indices {
-                        guard var n = items[p.media[i].id] else { continue }
-                        n.id = p.media[i].id
-                        // A name someone gave it stays.
-                        if name == "Locate Files" { n.name = p.media[i].name; n.notes = p.media[i].notes }
-                        p.media[i] = n
+                        guard let n = items[p.media[i].id] else { continue }
+                        p.media[i] = p.media[i].playing(n)
+                        // (A name someone gave it stays when it is the same file.)
+                        if name == "Replace File" { p.media[i].name = n.name; p.media[i].notes = nil }
                     }
                     return ((), name)
                 }
-                s.lookAgain()
+                self.files.look(again: true)
                 self.say(words(items.count))
             } }
         }
@@ -170,14 +156,13 @@ extension AppModel {
     func lacks(_ e: Effect) -> Set<EffectNeed> { project?.missing(e, in: comp) ?? [] }
 
     /// The file on the timeline to find beats in: music rather than the sound of a video.
-    var music: ID? {
-        let heard = comp.clips.filter { $0.enabled && !$0.muted && hasSound($0) }
+    var music: ID? { music(comp.clips) }
+    private func music(_ list: [Clip]) -> ID? {
+        let heard = list.filter { k in k.enabled && !k.muted && project?.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false }
         return (heard.first { $0.kind == .audio } ?? heard.first)?.media
     }
-    private func hasSound(_ k: Clip) -> Bool { project?.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false }
-
-    /// What the menu bar looks for beats in: the sound of a selected clip, else the music.
-    var beatFile: ID? { clips.first(where: hasSound)?.media ?? music }
+    /// What the menu bar looks for beats in: the sound of what is selected, if that has any.
+    var beatFile: ID? { music(clips) ?? music }
     /// From the menu bar the file may not be in sight, so it is also said.
     func search(_ id: ID?, beats: Bool) {
         guard let id, let m = project?.item(id) else { return }
@@ -247,7 +232,7 @@ extension LibraryState {
         // The grid gets the new cards first, and the strip below its room.
         DispatchQueue.main.async { [weak self] in
             self?.pick(list)
-            DispatchQueue.main.async { if let last = list.last { self?.reveal(last) } }
+            DispatchQueue.main.async { if let first = list.first { self?.reveal(first) } }
         }
     }
 
