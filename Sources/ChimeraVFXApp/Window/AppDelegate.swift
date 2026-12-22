@@ -38,19 +38,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
-    /// The person knows that an export stops.
+    /// The person knows that an export stops, or that something could not be saved.
     private var leaves = false
 
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
-        if !leaves, let x = model.exports.running {
+        model.player.pause()
+        let saved = model.saveNow()
+        if !leaves, !saved || model.exports.running != nil {
             model.panels.showExport = false
-            model.panels.question = Question(title: "Quit while “\(x.name)” is being exported?", text: "The export stops, and the unfinished file is deleted.", button: "Quit Anyway", danger: true) { [weak self] in self?.leave() }
+            ask(saved ? "Quit while “\(model.exports.running?.name ?? "")” is being exported?" : "Quit without saving?",
+                saved ? "The export stops, and the unfinished file is deleted." : "The last changes to “\(model.project?.name ?? "")” could not be saved.")
             return .terminateCancel
         }
-        model.player.pause()
-        model.saveNow()
         model.agents.stop()
         return .terminateNow
+    }
+
+    private func ask(_ title: String, _ text: String) {
+        model.panels.question = Question(title: title, text: text, button: "Quit Anyway", danger: true) { [weak self] in self?.leave() }
     }
 
     /// Gives the export a moment to tidy up behind itself.

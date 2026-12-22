@@ -123,7 +123,13 @@ enum Driver {
             window.contentView?.layoutSubtreeIfNeeded()
             await pause(0.2)
         }
-        if let n = s["demo"]?.text { model.open(Demo.project(n)); await pause(0.4) }
+        if let n = s["demo"]?.text {
+            // One that an earlier run left behind is written over.
+            let p = Demo.project(n)
+            _ = try? model.store.load(p.id)
+            model.open(p)
+            await pause(0.4)
+        }
         if let id = s["open"]?.text { model.open(id); await pause(0.6) }
         if let ids = s["select"]?.strings { model.select(Set(ids), lead: ids.last) }
         if let t = s["seek"]?.double { model.player.seek(t); await pause(0.15) }
