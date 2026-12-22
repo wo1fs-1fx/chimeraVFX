@@ -395,7 +395,7 @@ final class ViewerView: NSView, KeyTaker {
     private func copies(_ q: StagePress, _ s: StageScene) -> StageDrag? {
         let list = s.movable.map(\.clip), g = gesture("copy")
         guard !list.isEmpty else { return box.move(q, s) }
-        model.insertCopies(list, name: list.count == 1 ? "Duplicate Clip" : "Duplicate Clips", gesture: g)
+        model.insertCopies(list, name: list.count == 1 ? "Duplicate Clip" : "Duplicate Clips", gesture: g, above: true)
         return box.move(q, freshScene, making: g)
     }
 

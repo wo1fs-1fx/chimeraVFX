@@ -100,6 +100,7 @@ Use `centered()` for circles.
 
 **Time.** Use `fx.time`, not frame counts, so 24 and 60 fps look alike. Noise that jumps (grain, static) picks a new pattern a fixed number of
 times per second: `floor(fx.time * 24.0)`. Everything must be a function of its inputs: the same frame has to come out the same every time.
+When a clip is cut, `fx.time` runs on in its second part and `fx.seed` stays the same, so that the cut can't be seen.
 An effect whose shader reads the clock says `animated: true`; the others are drawn once and kept. When it only moves with some settings, `still: { $0["speed"] == 0 }` says
 when it doesn't, and photos and titles cost nothing again.
 
