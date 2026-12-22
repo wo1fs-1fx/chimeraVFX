@@ -465,7 +465,7 @@ extension AppModel {
         let ids = Set(unlocked(clips).map(\.id))
         edit(motion ? "Paste Attributes" : "Paste Effects") { p in
             for id in ids {
-                let fresh = from.effects.map { var e = $0; e.id = p.newID("e"); e.mask = nil; return e }
+                let fresh = from.effects.map { $0.copy(p.newID("e")) }
                 _ = p.edit(compID) { c in
                     guard let i = c.index(id) else { return }
                     if effects { c.clips[i].effects += fresh.filter { e in EffectRegistry.shared[e.type].map { $0.kind == .audio ? c.clips[i].kind.hasAudio : c.clips[i].kind.isVisual } ?? false } }

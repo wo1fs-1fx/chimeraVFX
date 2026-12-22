@@ -46,6 +46,24 @@ struct ClipCommandTests {
         #expect(n.comp.clip("u")?.start == 3 && n.comp.clip("u")?.lane == 2 && n.comp.clip("t")?.lane == 1)
     }
 
+    /// What is hidden or muted with its lane is still so inside, and the rest still shows.
+    @Test func nestingHiddenLanes() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 4), .plain("b", 0, 4, .text, lane: 1), .plain("c", 0, 4, .shape, lane: 2), .plain("s", 0, 4, .audio, lane: -1)]
+            p.mainComp.lanes = [2: Lane(name: "Draft", hidden: true), -1: Lane(muted: true)]
+        }
+        func inside() -> Comp { m.project!.comps.last! }
+        m.select(["b", "c"]); m.nest()
+        #expect(m.clip?.lane == 1 && inside().lanes == [1: Lane(name: "Draft", hidden: true)])
+        m.undo()
+        m.select(["a", "c", "s"]); m.nest()
+        #expect(m.clip?.lane == 0 && inside().lanes == [2: Lane(name: "Draft", hidden: true), -1: Lane(muted: true)])
+        m.undo()
+        // All of it is hidden by the lane it lies on.
+        m.select("c"); m.nest()
+        #expect(m.clip?.lane == 2 && inside().lanes == [0: Lane(name: "Draft")])
+    }
+
     /// At 23.976 frames a second two seconds aren't a number of frames.
     @Test func aStillIsAWholeNumberOfFrames() throws {
         let m = try ModelBench.open(fps: 23.976) { p in

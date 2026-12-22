@@ -244,6 +244,18 @@ import VFXCore
         #expect(b.store.remarks(b.id) == [])
     }
 
+    /// What is hidden with its lane still is inside the group, and the rest still shows.
+    @Test func groupsKeepHiddenLanes() throws {
+        let b = try Bench.colors()
+        for (text, lane) in [("Seen", 1), ("Draft", 2)] { b.ok(["op": "add_text", "text": .string(text), "lane": .num(lane), "at": 3, "duration": 1]) }
+        b.ok(["op": "set_lane", "lane": 2, "hidden": true])
+        let ids = try b.comp.clips.filter { $0.start == 3 && $0.lane > 0 }.map(\.id)
+        b.ok(["op": "group", "clips": .list(ids)])
+        let p = try b.project, inner = try #require(p.comps.last), outer = try #require(p.mainComp.clips.first { $0.comp == inner.id })
+        #expect(ids.count == 2 && !p.mainComp.lane(outer.lane).hidden)
+        #expect(inner.clips.map { inner.lane($0.lane).hidden } == [false, true])
+    }
+
     @Test func speedAndFreeze() throws {
         let b = try Bench.trip()
         b.ok(["op": "add_clip", "media": .string(Material.beach.path)])

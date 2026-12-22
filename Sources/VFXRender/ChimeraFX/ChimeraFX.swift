@@ -95,7 +95,7 @@ public enum ChimeraFX {
         guard amount > 0, !wanted.allSatisfy(\.isWhitespace) else { return call.input }
         do {
             let look = try text(wanted), plan = ctx.draft ? try LookPlan.quick(look) : try LookPlan.of(look)
-            let painter = LookPainter(ctx, call.input, frame: call.comp.rate.frame(at: max(0, call.t)))
+            let painter = LookPainter(ctx, call.input, frame: call.comp.rate.frame(at: max(0, call.t + call.effect.ahead)))
             let out = painter.paint(plan, amount: amount, mask: ctx.coverage(of: call))
             if !painter.missing.isEmpty { ctx.problems[call.effect.id] = "ChimeraFX Look: this version can't draw \(painter.missing.sorted().joined(separator: ", ")) yet, so “\(plan.name)” is shown without it." }
             return out
