@@ -35,8 +35,7 @@ struct TextBox: NSViewRepresentable {
         v.isAutomaticQuoteSubstitutionEnabled = false; v.isAutomaticDashSubstitutionEnabled = false; v.isAutomaticTextReplacementEnabled = false
         v.isAutomaticSpellingCorrectionEnabled = false; v.isContinuousSpellCheckingEnabled = false; v.isGrammarCheckingEnabled = false; v.smartInsertDeleteEnabled = false
         v.font = code ? TextBox.mono : Theme.font(12, 500)
-        v.textColor = Theme.text; v.insertionPointColor = Theme.accent
-        v.selectedTextAttributes = [.backgroundColor: Theme.accentDeep.faded(0.7)]
+        v.textColor = Theme.text; v.inOurColors()
         v.textContainerInset = NSSize(width: 0, height: 0)
         v.textContainer?.lineFragmentPadding = 0
         v.textContainer?.widthTracksTextView = true

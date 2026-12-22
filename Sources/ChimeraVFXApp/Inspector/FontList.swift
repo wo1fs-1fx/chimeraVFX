@@ -113,7 +113,7 @@ struct FindField: View {
         let move: (Int) -> Void
         let enter: () -> Void
         final class Field: NSTextField {
-            override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); DispatchQueue.main.async { [weak self] in guard let self, let w = self.window else { return }; w.makeFirstResponder(self); (self.currentEditor() as? NSTextView)?.insertionPointColor = Theme.accent } }
+            override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); DispatchQueue.main.async { [weak self] in guard let self, let w = self.window else { return }; w.makeFirstResponder(self); (self.currentEditor() as? NSTextView)?.inOurColors() } }
         }
         final class Keeper: NSObject, NSTextFieldDelegate {
             var parent: Finder
