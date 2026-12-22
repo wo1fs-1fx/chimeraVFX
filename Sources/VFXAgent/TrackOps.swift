@@ -159,8 +159,10 @@ enum Track {
                 v = [v[0] / s.x, v[1] / s.y, v[2] / s.x, v[3] / s.y].map { $0 * 100 }
             }
             if !isSize, v[2] <= v[0] || v[3] <= v[1] {
-                call.warn("“box” is left, top, right, bottom. The last two are smaller than the first two, so they were read as width and height.")
-                isSize = true
+                // A width that leaves the frame is none: then the sides were only swapped.
+                isSize = v[0] + v[2] <= 101 && v[1] + v[3] <= 101
+                if !isSize { v = [min(v[0], v[2]), min(v[1], v[3]), max(v[0], v[2]), max(v[1], v[3])] }
+                call.warn("“box” is left, top, right, bottom. These were read as \(isSize ? "left, top, width and height" : "\(v.map(\.short).joined(separator: ", "))").")
             }
             if isSize { v[2] += v[0]; v[3] += v[1] }
             guard v[2] > v[0], v[3] > v[1], v[2] > 0, v[3] > 0, v[0] < 100, v[1] < 100 else { throw bad() }

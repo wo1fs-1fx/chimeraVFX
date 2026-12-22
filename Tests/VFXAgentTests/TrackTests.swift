@@ -123,6 +123,12 @@ import simd
     @Test func whatIsMissingIsSaid() throws {
         let b = try bench()
         b.no(["op": "track", "clip": "c2", "box": box(1)], "“at” is missing", "render_frame")
+        // Left and right swapped, or a width in their place: both are understood, and said.
+        for (given, read) in [("58, 20, 46, 45", "46, 20, 58, 45"), ("30, 20, 20, 25", "30, 20, 50, 45")] {
+            let r = b.ok(["op": "track", "clip": "c2", "box": .string(given), "at": 1, "to": 1.1, "from": 0.9])
+            #expect(r.data["box"]?.text == read && r.warnings.contains { $0.contains("left, top, right, bottom") }, "\(given): \(r.data["box"]?.text ?? ""), \(r.warnings)")
+            b.ok(["op": "undo"])
+        }
         b.no(["op": "track", "clip": "c2", "at": 1], "left, top, right and bottom")
         b.no(["op": "track", "clip": "c2", "at": 1, "follow": "the dog"], "face", "box")
         b.no(["op": "track", "clip": "c2", "at": 1, "follow": "face"], "No face")
