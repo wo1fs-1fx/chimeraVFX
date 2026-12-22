@@ -43,7 +43,7 @@ extension Y2KEffects {
         presets: [
             EffectPreset("Diamond Ring", ["size": 280, "shape": "burst", "amount": 80, "above": 64]),
             EffectPreset("Pop Princess", ["color": "#FF7AD1", "amount": 80, "size": 150, "glow": 110]),
-            EffectPreset("Gold Dust", ["color": "#FFC94A", "size": 44, "amount": 100, "above": 35, "speed": 1.6]),
+            EffectPreset("Gold Dust", ["color": "#FFC94A", "size": 56, "amount": 100, "above": 35, "speed": 1.6]),
             EffectPreset("Chrome Edges", ["place": "edges", "shape": "cross", "size": 240, "color": "#9FD0FF", "amount": 80]),
         ],
         passes: [.run("spots"), .run("sparkle")], animated: true, margin: { $0["size"] * 0.6 }, stage: .cutout,
@@ -67,14 +67,15 @@ extension Y2KEffects {
           return v + max(max(spike(q, 1.0, 0.085), spike(q.yx, 1.0, 0.085)), max(spike(turn(q, PI / 4.0), 0.56, 0.060), spike(turn(q, -PI / 4.0), 0.56, 0.060)));
         }
         float4 sparkle(FX fx, P p) {
-          float4 s = fx.src(); float size = cellOf(fx, p), core = 0.0, halo = 0.0; float2 at = fx.map(fx.uv) * fx.size / fx.padS, cell = floor(at / size);
+          float4 s = fx.src(); float size = cellOf(fx, p), core = 0.0, white = 0.0, halo = 0.0; float2 at = fx.map(fx.uv) * fx.size / fx.padS, cell = floor(at / size);
           for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
             float2 c = cell + float2(x, y); float4 spot = spotAt(fx, 0, c); if (spot.z < 0.03) continue;
             float3 l = life(c + p.seed * 3.7 + fract(fx.seed * 0.137) * 50.0, fx.time * p.speed + 0.35, 1.0 - p.amount * 0.9 * (0.4 + 0.6 * spot.z)); if (l.x < 0.01) continue;
-            float h = hash12(c + l.z * 5.0), r = p.size * 0.5 * (0.32 + 0.68 * h * sqrt(h)) * (0.5 + 0.5 * l.x); float2 q = turn((at - (c + spot.xy) * size) / max(r, 1.0), (l.y - 0.5) * 0.35);
-            core += star(p.shape, q) * min(l.x * 1.7, 1.0); float d = length(q); halo += (exp(-d * d * 7.0) * 0.62 + exp(-d * 3.4) * 0.34) * l.x;
+            // A glint goes by growing and shrinking; it is always as bright as light.
+            float h = hash12(c + l.z * 5.0), r = p.size * 0.5 * (0.32 + 0.68 * h * sqrt(h)) * (0.10 + 0.90 * l.x); float2 q = turn((at - (c + spot.xy) * size) / max(r, 1.0), (l.y - 0.5) * 0.35);
+            float d = length(q), v = star(p.shape, q) * min(l.x * 6.0, 1.0); core += v; white += v * (0.18 + 0.82 * exp(-d * d * 26.0)); halo += (exp(-d * d * 7.0) * 0.62 + exp(-d * 3.4) * 0.34) * l.x;
           }
-          core = min(core, 1.0); float3 light = p.color.rgb * halo * p.glow * 0.8; float3 c = s.rgb + light * (1.0 - s.rgb * 0.5); c = mix(c, mix(p.color.rgb, float3(1.0), 0.86), core);
+          white /= max(core, 1e-3); core = min(core, 1.0); float3 light = p.color.rgb * halo * p.glow * 0.8; float3 c = s.rgb + light * (1.0 - s.rgb * 0.5); c = mix(c, mix(p.color.rgb, float3(1.0), white), core);
           return float4(clamp(c, 0.0, 1.0), clamp(max(s.a, max(core, luma(light))), 0.0, 1.0));
         }
         """)
@@ -85,7 +86,7 @@ extension Y2KEffects {
         tags: ["sparkle", "sequin", "craft", "shimmer", "disco", "glam", "gold", "text", "y2k", "2000s"],
         params: [
             .percent("amount", "Coverage", 90, 0...100, "How densely the flakes lie"),
-            .px("size", "Flake Size", 9, 2...120, "Size of the largest flakes", slider: 4...40),
+            .px("size", "Flake Size", 12, 2...120, "Size of the largest flakes", slider: 4...40),
             .choice("place", "Where", "all", [("all", "Everywhere"), ("bright", "Bright Parts"), ("dark", "Dark Parts")], "What is covered"),
             .choice("color", "Glitter Color", "own", [("own", "From the Picture"), ("silver", "Silver"), ("gold", "Gold"), ("pink", "Hot Pink"), ("rainbow", "Rainbow"), ("custom", "Own Color")], "What the flakes are made of"),
             .color("tint", "Color", "#7A5CFF", "Color of the flakes").when("color", "custom"),
@@ -95,8 +96,8 @@ extension Y2KEffects {
         ],
         presets: [
             EffectPreset("Gold Glitter", ["color": "gold", "flash": 80]),
-            EffectPreset("Hot Pink Glam", ["color": "pink", "size": 12, "stars": 80]),
-            EffectPreset("Disco Rainbow", ["color": "rainbow", "size": 16, "flash": 90]),
+            EffectPreset("Hot Pink Glam", ["color": "pink", "size": 14, "stars": 80]),
+            EffectPreset("Disco Rainbow", ["color": "rainbow", "size": 20, "flash": 90]),
             EffectPreset("Glitter in the Light", ["place": "bright", "color": "own", "size": 7, "amount": 100, "stars": 90]),
         ],
         animated: true, stage: .cutout,
@@ -104,7 +105,7 @@ extension Y2KEffects {
         // One layer of flakes: its color, and how much of the pixel is covered.
         static float4 flakes(FX fx, P p, float size, float salt, float cover, thread float &glint) {
           float2 q = fx.pos / size + salt; float4 c = cells(q, 0.85); float2 id = c.zw; float3 h = hash32(id + salt), g = hash32(id * 1.7 + 11.0 + salt);
-          if (h.x > cover) return 0.0;
+          if (h.x >= cover) return 0.0;
           float2 mid = (id + hash22(id) * 0.85 + 0.075 - salt) * size / fx.size; float3 own = plain(fx.src(mid)); float l = luma(own);
           float part = p.place == 0 ? 1.0 : (p.place == 1 ? smoothstep(0.45, 0.62, l) : smoothstep(0.42, 0.25, l)); if (part < h.y) return 0.0;
           float3 base = p.color == 0 ? own : (p.color == 1 ? float3(0.70, 0.74, 0.82) : (p.color == 2 ? float3(0.95, 0.67, 0.20) : (p.color == 3 ? float3(0.98, 0.20, 0.58) : (p.color == 4 ? 0.12 + 0.88 * hsv2rgb(float3(g.x, 0.75, 1.0)) : p.tint.rgb))));
@@ -112,10 +113,10 @@ extension Y2KEffects {
           if (p.color != 0) base *= fx.margin ? 0.72 + 0.42 * l : 0.20 + 1.05 * l;
           // Each flake lies at its own angle; the light goes round slowly and finds one after the other.
           float t = fx.time * p.speed; float2 lean = g.xy * 2.0 - 1.0, lamp = 0.9 * float2(cos(t * 0.9 + g.z * 1.3), sin(t * 1.15 + g.z * 2.1)); float d = length(lean - lamp), hit = exp(-d * d * 22.0);
-          float light = p.place == 0 ? 0.0 : 0.55, shade = mix(0.34 + 0.85 * h.z * h.z + 0.25 * sin(t * 2.0 + g.x * TAU), 1.05, light); float3 v = base * shade;
+          float light = p.place == 0 ? 0.0 : 0.55, shade = mix(0.44 + 0.90 * h.z * h.z + 0.25 * sin(t * 2.0 + g.x * TAU), 1.05, light); float3 v = base * shade;
           v += (mix(base, float3(1.0), 0.72) + 0.22 * (rainbow(g.y + hit) - 0.5)) * hit * 1.5 * p.flash; glint = max(glint, hit * step(0.55, h.z));
           // Dark gaps between flakes; faint ones where only parts are covered, or they would look like dirt.
-          return float4(clamp(v, 0.0, 1.0) * mix(0.32 + light, 1.0, smoothstep(0.02, 0.16, c.y - c.x)), 1.0);
+          return float4(clamp(v, 0.0, 1.0) * mix(0.38 + light, 1.0, smoothstep(0.02, 0.16, c.y - c.x)), 1.0);
         }
         float4 effect(FX fx, P p) {
           float4 s = fx.src(); if (s.a < 0.002) return 0.0;

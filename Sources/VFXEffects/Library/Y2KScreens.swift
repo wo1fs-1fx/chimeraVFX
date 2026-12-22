@@ -53,7 +53,7 @@ extension Y2KEffects {
         float4 effect(FX fx, P p) {
           float4 s = fx.src(), r = float4(0.0); float size = max(p.pixel, 1.0), t = fx.time * p.speed, own = float(p.seed) * 3.1 + fract(fx.seed * 0.137) * 40.0; int2 at = int2(floor(fx.pos / size));
           if (p.motion == 0) {
-            float rate = 6.0 + 26.0 * p.amount, now = floor(t * rate); int count = int(rate * 1.9);
+            float rate = max(34.0 * p.amount, 0.001), now = floor(t * rate); int count = p.amount > 0.0 ? int(rate * 1.9) : -1;
             for (int i = count; i >= 0; i--) {
               float n = now - float(i), born = n / rate, age = (t - born) / 1.85; if (age < 0.0 || age > 1.0) continue;
               float3 h = hash32(float2(n, own)); float2 pos = path(fx, born) + (h.xy - 0.5) * float2(16.0, 14.0) * size + float2((h.x - 0.5) * 10.0, 26.0 * age * age) * age * size; draw(r, sprite(p, h.z, age * (0.75 + 0.35 * h.x)), at - int2(floor(pos / size)) + 5, paint(p, hash12(float2(n, own + 5.0))));

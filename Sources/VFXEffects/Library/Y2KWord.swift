@@ -25,7 +25,7 @@ extension Y2KEffects {
             EffectPreset("Candy Shop", ["fill": "candy", "side": "#A3157A", "shape": "bulge", "bend": 60, "line": 10]),
             EffectPreset("Thick Card", ["fill": "picture", "side": "#2B2350", "depth": 90, "angle": 50, "line": 9]),
         ],
-        passes: [.run("bent"), .run("outlined"), .blur(scale: 0.5, input: 0) { _ in 5 }, .blur(scale: 0.25, input: 0) { _ in 18 }, .run("word")],
+        passes: [.run("bent"), .blur { p in p["line"] }, .run("outlined"), .blur(scale: 0.5, input: 0) { _ in 5 }, .blur(scale: 0.25, input: 0) { _ in 18 }, .run("word")],
         margin: { p in
             let bend: Double = p.text("shape") == "none" ? 0 : abs(p["bend"]) * 2.2
             return p["depth"] + p["line"] * 1.5 + 70 + bend
@@ -43,11 +43,10 @@ extension Y2KEffects {
           if (p.shape == 4) { uv.y -= k * -0.5 * x * room / tall; uv.y = (uv.y - 0.5) / (1.0 + 0.35 * k * x) + 0.5; }
           return fx.src(uv, 0);
         }
-        // x: the shape made fatter by the outline, with round corners; a: the shape itself.
+        // x: the shape made fatter by the outline, with round corners; a: the shape itself. Two deviations away from its edge
+        // a blurred shape has 2.3 % left, so that is where the outline ends.
         float4 outlined(FX fx, P p) {
-          float own = fx.prev().a, a = own;
-          if (p.line > 0.3) for (int i = 0; i < 20; i++) { float t = float(i) / 20.0 * TAU; float2 d = float2(cos(t), sin(t)) * p.line / fx.size; a = max(a, max(fx.prev(fx.uv + d).a, fx.prev(fx.uv + d * 0.5).a)); }
-          return float4(a, 0.0, 0.0, own);
+          float own = fx.pass(0, fx.uv).a, half_ = 0.054 / max(p.line, 0.6); return float4(max(own, p.line > 0.6 ? saturate(remap(fx.prev().a, max(0.0228 - half_, 0.003), 0.0228 + half_, 0.0, 1.0)) : 0.0), 0.0, 0.0, own);
         }
         static float3 face(P p, float y) {
           float3 a = p.top.rgb, b = p.bottom.rgb, m = mixColor(a, b, 0.5);
@@ -60,28 +59,28 @@ extension Y2KEffects {
         }
         static float2 slope(FX fx, float2 uv) {
           float2 e = 2.5 * fx.unit();
-          return float2(fx.pass(2, uv + float2(e.x, 0.0)).a - fx.pass(2, uv - float2(e.x, 0.0)).a, fx.pass(2, uv + float2(0.0, e.y)).a - fx.pass(2, uv - float2(0.0, e.y)).a);
+          return float2(fx.pass(3, uv + float2(e.x, 0.0)).a - fx.pass(3, uv - float2(e.x, 0.0)).a, fx.pass(3, uv + float2(0.0, e.y)).a - fx.pass(3, uv - float2(0.0, e.y)).a);
         }
         float4 word(FX fx, P p) {
-          float2 dir = float2(cos(p.angle), sin(p.angle)), step_ = dir / fx.size; float4 here = fx.pass(1, fx.uv);
+          float2 dir = float2(cos(p.angle), sin(p.angle)), step_ = dir / fx.size; float4 here = fx.pass(2, fx.uv);
           // The face and its bevel: light from the upper left on slanted edges.
           float lit = dot(slope(fx, fx.uv), float2(0.55, 0.83)) * 1.9 * p.bevel, y = clamp((fx.uv.y - 0.12) / 0.76, 0.0, 1.0);
           float3 c = p.fill == 5 || !fx.margin ? plain(fx.pass(0, fx.uv)) : face(p, y);
-          c = lit > 0.0 ? mix(c, float3(1.0), clamp(lit, 0.0, 0.85)) : c * (1.0 + max(lit, -0.62)); c += 0.10 * smoothstep(0.52, 0.48, y) * p.bevel * smoothstep(0.90, 0.99, fx.pass(2, fx.uv).a);
+          c = lit > 0.0 ? mix(c, float3(1.0), clamp(lit, 0.0, 0.85)) : c * (1.0 + max(lit, -0.62)); c += 0.10 * smoothstep(0.52, 0.48, y) * p.bevel * smoothstep(0.90, 0.99, fx.pass(3, fx.uv).a);
           float4 r = over(premul(clamp(c, 0.0, 1.0), here.a), premul(mix(float3(1.0), p.side.rgb, 0.04), here.x));
           // The sides: go back until the outline is met, then close in on the exact place.
           float n = ceil(clamp(p.depth / 1.5, 8.0, 64.0)), far = p.depth, a = 0.0, at = 1.0, before_ = 0.0;
           if (far > 0.5 && r.a < 0.999) {
-            for (float i = 1.0; i <= n; i += 1.0) { float k = i / n, s = fx.pass(1, fx.uv - step_ * far * k).x; a = max(a, s); if (s > 0.5) { at = k; break; } before_ = k; }
+            for (float i = 1.0; i <= n; i += 1.0) { float k = i / n, s = fx.pass(2, fx.uv - step_ * far * k).x; a = max(a, s); if (s > 0.5) { at = k; break; } before_ = k; }
             if (a > 0.5) {
-              a = max(a, fx.pass(1, fx.uv - step_ * min(far * at + 2.0, far)).x);
-              for (int i = 0; i < 5; i++) { float k = 0.5 * (before_ + at); if (fx.pass(1, fx.uv - step_ * far * k).x > 0.5) at = k; else before_ = k; }
+              a = max(a, fx.pass(2, fx.uv - step_ * min(far * at + 2.0, far)).x);
+              for (int i = 0; i < 5; i++) { float k = 0.5 * (before_ + at); if (fx.pass(2, fx.uv - step_ * far * k).x > 0.5) at = k; else before_ = k; }
             }
             // Each side is lit by the way it faces; the farther back, the darker.
             float2 m = normalize(slope(fx, fx.uv - step_ * far * at) + 1e-5); float shade = 0.62 + 0.38 * dot(-m, normalize(float2(0.75, -0.65)));
             r = over(r, premul(clamp(p.side.rgb * (0.55 + 0.95 * shade) * (1.0 - 0.45 * at) + 0.05 * shade, 0.0, 1.0), smoothstep(0.0, 0.9, a)));
           }
-          float2 back = fx.uv - step_ * (far + 22.0 * fx.px); float wall = max(fx.pass(3, back).a, 0.75 * fx.pass(3, back - step_ * 14.0 * fx.px).a) * p.shadow * 0.75;
+          float2 back = fx.uv - step_ * (far + 22.0 * fx.px); float wall = max(fx.pass(4, back).a, 0.75 * fx.pass(4, back - step_ * 14.0 * fx.px).a) * p.shadow * 0.75;
           return over(r, float4(0.0, 0.0, 0.0, clamp(wall, 0.0, 1.0)));
         }
         """)
