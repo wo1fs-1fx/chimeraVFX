@@ -378,6 +378,24 @@ import Testing
         }
     }
 
+    /// Where an effect was cut (it runs on from there) and where its random numbers come from show at once, in still pictures too.
+    @Test func effectsThatWereCutAreDrawnAnew() throws {
+        let reel = Reel()
+        var d = Dice(5)
+        let some = RandomPictureTests.more > 0 ? RandomPictureTests.effects(true) : ["tapedPhoto", "tileMosaic", "filmGrain", "trails"].compactMap { EffectRegistry.shared[$0] }
+        for def in some {
+            var p = RandomPictureTests.project(&d, all: true), k = Clip(id: "k", kind: .image, duration: 2)
+            k.media = "i2"; k.effects = [Effect(id: "e", type: def.id)]
+            p.comps[0].clips = [k]
+            for n in 0..<2 {
+                var q = p
+                if n == 0 { q.comps[0].clips[0].effects[0].ahead = 0.7 } else { q.comps[0].clips[0].effects[0].seed = "other" }
+                let far = try RandomPictureTests.difference([p, q].map { Step(p: $0, t: 0.5, scale: 1, draft: false) }, reel)
+                #expect(far <= 2, "\(def.id), \(n == 0 ? "ahead" : "seed")")
+            }
+        }
+    }
+
     @Test func whatIsOffIsNotThere() throws {
         try compare("off", { p, d in
             for c in p.comps.indices { for i in p.comps[c].clips.indices {

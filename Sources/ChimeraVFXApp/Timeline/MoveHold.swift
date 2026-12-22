@@ -74,7 +74,7 @@ final class MoveHold: Hold {
             // The copies are linked to each other like the originals; the transitions stay at the cuts of those.
             let new = q.renewed(moving, beside: q.comp(comp)?.clips ?? [])
             for (k, n) in zip(moving, new) { copies[k.id] = n.id }
-            q.edit(comp) { c in
+            _ = q.edit(comp) { c in
                 Timeline.place(zip(moving, new).map { k, n in
                     var n = n
                     n.start += dt; n.lane = Timeline.landing(k, dl, with: moving)

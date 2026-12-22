@@ -116,6 +116,28 @@ struct ClipCommandTests {
         #expect(m.toast?.text.contains("locked") ?? false)
     }
 
+    /// Neither is a locked clip cut because it is linked to one that is. One that shows through it is: otherwise half of it would be gone.
+    @Test func lockedPartnersStayAsTheyAre() throws {
+        let m = try ModelBench.open { p in
+            p.media = [MediaItem(id: "m1", name: "Walk", kind: .video, path: "/nowhere/walk.mov", duration: 20, hasAudio: true)]
+            p.mainComp.clips = [.plain("a", 0, 6, .video) { $0.media = "m1"; $0.link = "l1" }, .plain("s", 0, 6, .audio, lane: -1) { $0.media = "m1"; $0.link = "l1"; $0.locked = true },
+                                .plain("t", 0, 6, .text, lane: 1) { $0.matte = Matte(clip: "a"); $0.locked = true }]
+        }
+        let was = m.project!
+        m.player.seek(2)
+        for (what, room, act) in [("split", 0.0, { m.split() }), ("freeze", 2, { m.freeze() }), ("insert", 20, { m.place(media: ["m1"], .insert) })] as [(String, Double, () -> Void)] {
+            act()
+            // (It goes along with the longer half.)
+            var sound = m.comp.clip("s")
+            sound?.start = 0
+            #expect(sound == was.mainComp.clip("s") && m.comp.clip("a")?.end == 2, "\(what)")
+            let rest = m.comp.clips.first { $0.lane == 1 && $0.id != "t" }
+            #expect(rest?.start == 2 + room && rest?.end == 6 + room && rest?.locked == true && m.comp.clip(rest?.matte?.clip)?.start == 2 + room, "\(what)")
+            m.undo()
+            #expect(m.project!.same(as: was), "\(what)")
+        }
+    }
+
     /// The keys E and D of the library: a locked clip isn't cut and not written over; one that is cut stays whole on both sides.
     @Test func overwritingAndInserting() throws {
         let m = try ModelBench.open { p in

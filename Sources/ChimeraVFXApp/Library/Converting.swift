@@ -69,7 +69,7 @@ extension AppModel {
                 } catch { if !c.isStopped { failed.append("\(error)") } }
             }
             // Nobody would find them there.
-            if c.isStopped { for u in made { try? FileManager.default.removeItem(at: u) } }
+            if c.isStopped { for u in c.project == nil ? [folder] : made { try? FileManager.default.removeItem(at: u) } }
             over.signal()
             let ready = made, problems = failed
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in

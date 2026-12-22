@@ -82,7 +82,7 @@ struct PanelRoot: View {
             .frame(width: g.size.width, height: g.size.height, alignment: .top)
         }
         .coordinateSpace(.named(PanelRoot.space))
-        .environment(\.hostWindow, desk.window).environment(\.colorSource, desk.colors).environment(\.fieldRing, desk.ring)
+        .environment(\.hostWindow, desk.window).environment(\.colorSource, desk.colors).environment(\.fieldRing, desk.ring).environment(\.tabStops, false)
         .tint(Theme.accent.ui)
     }
 }
@@ -102,7 +102,8 @@ struct ClipPanel: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(lines, id: \.self) { LineView(desk: desk, columns: columns, line: $0) }
+                        // (Each line is one view for certain: otherwise SwiftUI looks into all of them to count what they hold.)
+                        ForEach(lines, id: \.self) { l in Pile(width: columns.width) { LineView(desk: desk, columns: columns, line: l) } }
                     }
                     .padding(.bottom, 28)
                     .background(QuietScroller())

@@ -377,6 +377,8 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         let phone = info(kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVImageBufferColorPrimaries_P3_D65, kCVImageBufferTransferFunction_ITU_R_709_2)
         #expect(phone?.primaries == .p3 && phone?.matrix == .bt709 && phone?.transfer == .sdr)
         #expect(info(nil, kCVImageBufferColorPrimaries_SMPTE_C, nil)?.matrix == .bt601)
+        let screen = info(kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunction_sRGB)
+        #expect(screen?.transfer == .srgb && screen?.primaries == .bt709 && screen?.matrix == .bt709 && screen?.transfer.isHDR == false)
     }
 
     // MARK: Many at once, and little memory

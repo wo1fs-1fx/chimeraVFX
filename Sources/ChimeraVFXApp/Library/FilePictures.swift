@@ -53,7 +53,8 @@ final class FilePictures {
             asked.insert(k)
             if m.kind == .audio { wave(m, k); continue }
             let whole = Filmstrips.poster
-            if let i = Filmstrips.shared.cached(m, project: p.id, at: whole, height: FilePictures.height) { posters[k] = i; arrived(id); continue }
+            // (What is there can be a picture of another size or moment. Then the right one follows.)
+            if let i = Filmstrips.shared.cached(m, project: p.id, at: whole, height: FilePictures.height) { posters[k] = i; arrived(id) }
             Filmstrips.shared.request(m, project: p.id, at: whole, height: FilePictures.height) { [weak self] in
                 guard let self, let i = Filmstrips.shared.cached(m, project: p.id, at: whole, height: FilePictures.height) else { return }
                 self.posters[k] = i

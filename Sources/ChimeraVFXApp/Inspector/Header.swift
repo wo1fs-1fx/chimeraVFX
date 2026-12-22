@@ -84,7 +84,7 @@ struct Note: View {
             Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(tint.ui)
             Text(text.typeset).font(Theme.font(11, 480).ui).foregroundStyle((tint == Theme.text2 ? Theme.text2 : Theme.text).ui).lineLimit(5).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             Spacer(minLength: 4)
-            if !action.isEmpty { Button(action, action: run).buttonStyle(.plain).font(Theme.font(11, 600).ui).foregroundStyle(Theme.accentBright.ui).fixedSize() }
+            if !action.isEmpty { Button(action, action: run).ownButton().font(Theme.font(11, 600).ui).foregroundStyle(Theme.accentBright.ui).fixedSize() }
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 6).fill(tint.faded(0.1).ui))
@@ -121,7 +121,7 @@ struct KindTile: View {
                 Image(systemName: many ? "square.on.square" : Theme.symbol(clip.kind)).font(.system(size: 12, weight: .medium)).foregroundStyle(t.ink.ui)
                     .frame(width: 26, height: 26).background(RoundedRectangle(cornerRadius: 7).fill(t.bar.ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(t.edge.faded(over ? 1 : 0.45).ui))
             }
-            .buttonStyle(.plain).onHover { over = $0 }
+            .ownButton().onHover { over = $0 }
         }
         .frame(width: 26, height: 26).help(about)
     }
