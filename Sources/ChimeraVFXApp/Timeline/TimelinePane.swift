@@ -114,10 +114,15 @@ final class TimelinePane: NSView {
         s.marker = model.marker
         s.curves = model.panels.showCurves ? state.curves : []
         guard s != sight else { return }
+        let was = sight
         sight = s
-        lanes.needsDisplay = true
-        ruler.needsDisplay = true
+        if s.transition == was.transition, s.curves == was.curves {
+            let turned = s.selection.symmetricDifference(was.selection).union([s.lead, was.lead].compactMap { $0 })
+            lanes.redraw(turned.compactMap { scene.blocks[$0] })
+        } else { lanes.needsDisplay = true }
+        if s.marker != was.marker { ruler.needsDisplay = true }
         heads.refresh()
+        navigator.read()
         if NSWorkspace.shared.isVoiceOverEnabled { NSAccessibility.post(element: lanes, notification: .selectedChildrenChanged) }
     }
 
