@@ -359,7 +359,7 @@ enum Montage {
                     c.clips.append(k)
                 }
                 music = k.id
-                if let b = s.beats, !b.isEmpty { markers = Media.markBeats(b, of: m.id, in: &p) }
+                if let b = s.beats, !b.isEmpty { markers = Timeline.markBeats(b, of: m.id, in: &p) }
                 // The picture goes out with the music.
                 if end - base > 6, let d = EffectRegistry.shared["crossfade"], let last = ids.last { Edits.change(last, c.id, in: &p) { $0.transitionOut = Transition(type: d.id, duration: 0.6, ease: "linear") } }
             }

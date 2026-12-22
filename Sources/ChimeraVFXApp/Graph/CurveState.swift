@@ -21,7 +21,7 @@ final class CurveState {
         var open: ID?
         watchers = [
             settle(\.rows) { $0.readRows() }, settle(\.numbers) { $0.readNumbers() }, settle(\.easing) { $0.readEase() },
-            Watcher({ open = model.project?.id }, then: { [weak self] in self?.meet(open) }),
+            Watcher({ open = model.gist.id }, then: { [weak self] in self?.meet(open) }),
         ]
     }
     @ObservationIgnored private var watchers: [Watcher] = []
@@ -51,6 +51,8 @@ final class CurveState {
     var fitting = true
     /// Draws every property in a range of its own, so small movements show next to large ones. Otherwise one scale counts for all.
     var normalized = Saved.bool("curvesNormalized", true) { didSet { Saved.set("curvesNormalized", normalized) } }
+    /// The speed goes faintly along with the value, and the value with the speed.
+    var both = Saved.bool("curvesBoth", true) { didSet { Saved.set("curvesBoth", both) } }
     /// The panel with the eases.
     var showEases = Saved.bool("curvesEases", true) { didSet { Saved.set("curvesEases", showEases) } }
     /// The ease under the pointer: tried out in the viewer and drawn in the graph, without changing anything.

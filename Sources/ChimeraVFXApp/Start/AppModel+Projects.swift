@@ -1,4 +1,5 @@
 import AppKit
+import VFXAgent
 import VFXCore
 
 // What can be done with the open project as a whole.
@@ -26,6 +27,8 @@ extension AppModel {
     /// Another program saved this project while it is open here: its version shows, and Undo brings back the one from here.
     func takeOver(_ p: Project) {
         guard let mine = project, mine.id == p.id, !p.same(as: mine) else { return }
+        let last = done.last
+        DispatchQueue.global(qos: .utility).async { [store] in store.keep(mine, what: last?.name ?? "", who: last?.who ?? "") }
         received(from: "another program", "Changes From Outside", p)
         say("Another program changed “\(p.name)”. This is the new version.", [.init(title: "Keep Mine") { [weak self] in
             if self?.done.last?.who == "another program" { self?.undo() } else { self?.say("You changed more since then. Undo leads back to your version.") }
@@ -43,6 +46,29 @@ extension AppModel {
             Saved.set("knowsSaving", true)
             say("Saved. This happens by itself, too, after every change.")
         } else if let why = saveProblem { say("“\(p.name)” is not saved. \(why)", bad: true) }
+    }
+
+    /// The versions people go back to: of what an agent does in a minute they need only the last one, and none of when it was empty.
+    nonisolated static func versions(_ id: ID, _ store: ProjectStore) -> [Version] {
+        var last: (who: String, slot: Int)?
+        return store.versions(id).filter { v in
+            let now = (who: v.head.who, slot: Int(v.head.at.timeIntervalSince1970 / 600))
+            defer { last = now }
+            return v.head.clips > 0 && (now.who.isEmpty || last.map { $0 != now } ?? true)
+        }
+    }
+
+    /// Goes back to an earlier version, as a step of its own.
+    func goBack(to v: Version) {
+        saveNow()
+        guard let now = project else { return }
+        attempt {
+            let old = try store.version(v, of: now.id), was = revision
+            store.keep(now.id)
+            edit("Go Back to \(Ago.moment(v.head.at))") { $0.goBack(to: old) }
+            if revision == was { return say("That is how it is now.") }
+            say("This is how it was \(Ago.at(v.head.at)).", [.init(title: "Undo") { [weak self] in self?.undo() }])
+        }
     }
 
     func revealProject() {

@@ -30,6 +30,7 @@ enum CommandWords {
         Undo: back revert
         Redo: again forward
         History: undo steps back versions
+        Earlier Versions…: history backup backups restore recover revert autosave time machine
         Paste Effects: attributes copy
         Paste Effects and Motion: attributes copy keyframes
         Duplicate: copy clone
@@ -59,6 +60,7 @@ enum CommandWords {
         Blend Mode: blending composite
         Label Color: tag
         Motion Blur: shutter
+        Stagger: sequence layers offset cascade delay one after another
         Enabled: hide disable show visible visibility eye
         Muted: silence sound
         Solo: only
@@ -74,6 +76,7 @@ enum CommandWords {
         Rename…: name
         Show Keyframes: reveal animated properties
         Curve Editor: graph speed value velocity bezier
+        Add Keyframe: set stopwatch record
         Easy Ease: smooth bezier
         Smooth: bezier auto continuous
         Linear: straight
@@ -91,6 +94,11 @@ enum CommandWords {
         Null: object layer
         Add Marker: flag note bookmark
         Add Beat: rhythm music
+        Remove All Markers: delete clear
+        Remove All Beats: delete clear
+        Range Around Selected Clips: mark in out clip selection work area
+        Select Everything After Playhead: forward right following rest track
+        Close Gaps: remove empty space gap
         Find Beats: detect detection music rhythm tempo bpm sync
         Find Scene Cuts: detect detection scenes shots edits
         Range Start: in point mark set work area

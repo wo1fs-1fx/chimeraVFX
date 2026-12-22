@@ -1,10 +1,11 @@
+import AppKit
 import CoreVideo
-import Foundation
 import ImageIO
 import QuartzCore
+import UniformTypeIdentifiers
 import VFXCore
 
-/// An image file: a photo, a graphic, or an animation (GIF, APNG, WebP, HEICS).
+/// An image file: a photo, a graphic, a drawing (SVG, PDF), or an animation (GIF, APNG, WebP, HEICS).
 struct ImageFile: @unchecked Sendable {
     let source: CGImageSource
     /// What ImageIO calls the format, like "public.jpeg".
@@ -24,8 +25,43 @@ struct ImageFile: @unchecked Sendable {
     var isWhole: Bool { ![.statusUnexpectedEOF, .statusInvalidData, .statusReadingHeader].contains(CGImageSourceGetStatusAtIndex(source, main)) }
     var longSide: Int { max(width, height) }
 
+    /// The file ends too early, like a download that broke off: a part of the picture is gray or black. ImageIO doesn't mind.
+    static func isCut(_ url: URL) -> Bool {
+        guard let all = try? Data(contentsOf: url, options: .alwaysMapped) else { return false }
+        return all.withUnsafeBytes { b in
+            func number(_ i: Int, _ n: Int) -> Int { i + n <= b.count ? b[i..<i + n].reduce(0) { $0 << 8 | Int($1) } : 0 }
+            func at(_ i: Int, _ s: String) -> Bool { i + s.utf8.count <= b.count && b[i...].starts(with: s.utf8) }
+            var i = 0
+            if number(0, 3) == 0xFFD8FF {
+                // From one part to the next. The picture itself goes on to the next mark that isn't one of its own.
+                i = 2
+                while i + 2 <= b.count {
+                    let mark = b[i + 1]
+                    if b[i] != 0xFF || mark == 0xD9 || mark < 0xC0 { return false }
+                    if mark == 0xFF { i += 1; continue }
+                    i += 2 + number(i + 2, 2)
+                    while mark == 0xDA, i + 2 <= b.count, b[i] != 0xFF || b[i + 1] == 0 || b[i + 1] & 0xF8 == 0xD0 {
+                        i = memchr(b.baseAddress! + i + 1, 0xFF, b.count - i - 1).map { UnsafeRawPointer($0) - b.baseAddress! } ?? b.count
+                    }
+                }
+                return true
+            }
+            if at(1, "PNG") {
+                i = 8
+                while i + 12 <= b.count { if at(i + 4, "IEND") { return false }; i += 12 + number(i, 4) }
+                return true
+            }
+            if at(4, "ftyp") {
+                while i + 16 <= b.count { let n = number(i, 4); if n == 0 { return false }; i += max(8, n == 1 ? number(i + 8, 8) : n) }
+                return i > b.count
+            }
+            return at(0, "RIFF") && Int(b[4]) | Int(b[5]) << 8 | Int(b[6]) << 16 | Int(b[7]) << 24 > b.count
+        }
+    }
+
     init?(_ url: URL) {
-        guard let s = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary), let t = CGImageSourceGetType(s) as String?, CGImageSourceGetCount(s) > 0 else { return nil }
+        let drawn = ImageFile.drawing(url)
+        guard let s = drawn?.source ?? CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary), let t = drawn?.type ?? CGImageSourceGetType(s) as String?, CGImageSourceGetCount(s) > 0 else { return nil }
         let main = CGImageSourceGetPrimaryImageIndex(s)
         guard let p = CGImageSourceCopyPropertiesAtIndex(s, main, nil) as? [CFString: Any],
               let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int, w > 0, h > 0 else { return nil }
@@ -38,6 +74,22 @@ struct ImageFile: @unchecked Sendable {
         hasAlpha = p[kCGImagePropertyHasAlpha] as? Bool ?? false
         isDeep = (p[kCGImagePropertyDepth] as? Int ?? 8) > 8
         delays = ImageFile.delays(s, t)
+    }
+
+    /// Drawings are made of shapes, like most logos, and have no size in pixels: they are drawn large enough to stay sharp. Of a PDF, the first page.
+    private static func drawing(_ url: URL) -> (source: CGImageSource, type: String)? {
+        let ending = url.pathExtension.lowercased()
+        guard ["svg", "pdf", "ai"].contains(ending), let data = try? Data(contentsOf: url), let r = data.starts(with: "%PDF".utf8) ? NSPDFImageRep(data: data) : NSImage(data: data)?.representations.first, min(r.size.width, r.size.height) > 0 else { return nil }
+        let k = 3840 / max(r.size.width, r.size.height), w = max(1, Int(r.size.width * k)), h = max(1, Int(r.size.height * k)), out = NSMutableData()
+        guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+        let isDrawn = r.draw(in: NSRect(x: 0, y: 0, width: w, height: h))
+        NSGraphicsContext.restoreGraphicsState()
+        guard isDrawn, let image = c.makeImage(), let to = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(to, image, nil)
+        guard CGImageDestinationFinalize(to), let s = CGImageSourceCreateWithData(out, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        return (s, ending == "svg" ? "public.svg-image" : "com.adobe.pdf")
     }
 
     private static let animations: [String: (CFString, CFString, CFString)] = [

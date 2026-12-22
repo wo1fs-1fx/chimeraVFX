@@ -383,7 +383,7 @@ struct Move: Sendable {
     }
 
     var preset: MotionPreset {
-        MotionPreset(id, name, group, about: about, tags: tags, kinds: kinds, duration: duration) { clip, ctx in Motion.apply(self, to: &clip, ctx) }
+        MotionPreset(id, name, group, about: about, tags: tags, kinds: kinds, duration: duration, timed: group != .camera || code != nil) { clip, ctx in Motion.apply(self, to: &clip, ctx) }
     }
 }
 

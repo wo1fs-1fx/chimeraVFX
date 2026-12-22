@@ -24,7 +24,58 @@ enum PanelLine: Hashable {
     }
 }
 
+/// A line, and the row of the list that shows it.
+struct PlacedLine: Identifiable, Equatable {
+    let id: Int
+    let line: PanelLine
+    /// Lines with the same kind of controls have the same shape.
+    let shape: String?
+}
+
 extension Desk {
+    /// While one clip shows, its lines keep their rows, so parts fold and cards move as they should. The lines of another clip get the rows of those that go,
+    /// where the controls are the same: changing what a row shows is much less work than making one.
+    func place(_ lines: [PanelLine], of k: Clip) -> [PlacedLine] {
+        if k.id == placed.clip, lines == placed.lines.map(\.line) { return placed.lines }
+        var old = Dictionary(placed.lines.map { ($0.line, $0.id) }, uniquingKeysWith: { a, _ in a })
+        var free: [String: [Int]] = [:]
+        if k.id != placed.clip {
+            let stay = Set(lines)
+            // (From the end, because the last one is taken first.)
+            for p in placed.lines.reversed() where !stay.contains(p.line) { if let s = p.shape { free[s, default: []].append(p.id) } }
+        }
+        let now = lines.map { l in
+            let s = shape(l, k)
+            if let r = old.removeValue(forKey: l) ?? s.flatMap({ free[$0]?.popLast() }) { return PlacedLine(id: r, line: l, shape: s) }
+            placed.made += 1
+            return PlacedLine(id: placed.made, line: l, shape: s)
+        }
+        placed.clip = k.id
+        placed.lines = now
+        return now
+    }
+    func row(of l: PanelLine) -> Int? { placed.lines.first { $0.line == l }?.id }
+
+    /// From clip to clip of one kind the list stays where it is; another kind starts at the top, with what matters most for it.
+    /// (A new list does that for certain. It is only made when the old one was scrolled away from its top.)
+    func sheet(for kind: ClipKind) -> Int {
+        if kind != sheet.kind {
+            if let s = scroller, s.contentView.bounds.minY > 0.5 { sheet.number += 1 }
+            sheet.kind = kind
+        }
+        return sheet.number
+    }
+
+    private func shape(_ l: PanelLine, _ k: Clip) -> String? {
+        switch l {
+        case .setting(let o, let id): return k.spec(PropRef(k.id, id, o))?.kind.rawValue
+        case .heading: return "heading"
+        case .effect: return "effect"
+        case .effectEnd: return "effectEnd"
+        default: return nil
+        }
+    }
+
     func isOpen(_ p: Part, _ k: Clip) -> Bool { folds[p.rawValue] ?? (!p.rare || used(p, k)) }
 
     /// Something in a part isn't as it comes.
@@ -77,17 +128,19 @@ extension Desk {
         case .blur: out.append(.extra(.shutter))
         case .blending:
             out.append(.extra(.blend))
-            out.append(.setting(.clip, "opacity"))
+            out += p.settings(k.kind).map { .setting(.clip, $0.id) }
             out.append(.extra(.matte))
             if k.matte != nil { out.append(.extra(.matteKind)) }
         default:
-            if p == .transform, k.kind == .video || k.kind == .image || k.kind == .comp { out.append(.extra(.fit)) }
             var group = p.settings(k.kind).first?.group
             for s in p.settings(k.kind) where !idle(s.id, k) {
                 if s.group != group { group = s.group; out.append(.heading(.clip, s.group)) }
                 out.append(.setting(.clip, s.id))
             }
-            if p == .transform { out.append(.extra(.parent)) }
+            if p == .transform {
+                if k.kind == .video || k.kind == .image || k.kind == .comp { out.append(.extra(.fit)) }
+                out.append(.extra(.parent))
+            }
         }
     }
 
@@ -96,7 +149,7 @@ extension Desk {
         guard !folded.contains(e.id) else { return }
         guard let d = EffectRegistry.shared[e.type] else { out += [.effectNote(e.id), .effectEnd(e.id)]; return }
         let owner = PropRef.Owner.effect(e.id)
-        if d.id == ChimeraFX.effect || model.problems[e.id] != nil || model.notes[e.id] != nil || !model.lacks(e).isEmpty || explained.contains(e.id) { out.append(.effectNote(e.id)) }
+        if d.id == ChimeraFX.effect || model.problems[e.id] != nil || model.notes[e.id] != nil || !lacks(e).isEmpty || explained.contains(e.id) { out.append(.effectNote(e.id)) }
         var group = ""
         for s in d.allParams where s.kind != .look && holds(s.condition, owner, k) {
             // A look has a strength of its own: its mix would be the same again.
@@ -108,6 +161,9 @@ extension Desk {
         }
         out.append(.effectEnd(e.id))
     }
+
+    /// The beats or the sound an effect waits for that the timeline doesn't have yet.
+    func lacks(_ e: Effect) -> Set<EffectNeed> { project?.missing(e, in: comp) ?? [] }
 
     func hasSound(_ k: Clip) -> Bool { k.kind == .audio || (model.project?.item(k.media)?.hasAudio ?? false) || k.kind == .comp }
 

@@ -35,6 +35,20 @@ struct OwnButton: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Face(button: configuration) }
 }
 
+/// The same for what is there once in every line of a long panel: it takes half as long to appear.
+struct LightButton<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+    @State private var down = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.tabStops) private var stops
+    var body: some View {
+        if stops || !enabled { Button(action: action, label: label).buttonStyle(.plain) } else {
+            label().opacity(down ? 0.75 : 1)._onButtonGesture(pressing: { down = $0 }, perform: action).accessibilityElement().accessibilityAddTraits(.isButton).accessibilityAction(.default, action)
+        }
+    }
+}
+
 /// A square button with a symbol: quiet until the pointer is over it, lit when `on`.
 struct IconButton: View {
     let symbol: String
@@ -184,9 +198,12 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.text3.ui)
-            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Theme.text3.ui))
+            TextField("", text: $text)
                 .textFieldStyle(.plain).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($focused)
                 .onExitCommand { if text.isEmpty { focused = false } else { text = "" } }
+                .accessibilityLabel(prompt)
+                // (The field's own prompt comes out too dark to read.)
+                .background(alignment: .leading) { if text.isEmpty { Text(prompt).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).accessibilityHidden(true) } }
             if !text.isEmpty {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.text3.ui) }.ownButton().accessibilityLabel("Clear")
             }
@@ -226,7 +243,7 @@ struct Lamp: View {
     var color: NSColor = Theme.accent
     var size: CGFloat = 6
     var body: some View {
-        Circle().fill((on ? color : Theme.text3).ui).frame(width: size, height: size).shadow(color: on ? color.ui.opacity(0.9) : .clear, radius: 3)
+        Circle().fill((on ? color : Theme.faint).ui).frame(width: size, height: size).shadow(color: on ? color.ui.opacity(0.9) : .clear, radius: 3)
     }
 }
 
