@@ -28,6 +28,13 @@ enum LightKit {
     static float4 lightOn(float4 c, float3 light) { float3 b = toLinear(plain(c)); return premul(toGamma(b + max(1.0 - b, 0.0) * (1.0 - exp(-max(light, 0.0)))), c.a); }
     // Light around a title fades out before its clear room ends.
     static float room(FX fx) { if (!fx.margin) return 1.0; float2 t = fx.map(fx.uv), e = min(t, 1.0 - t) / fx.padO; return smoothstep(0.0, 0.6, min(e.x, e.y)); }
+    // How solid the picture is at a point, also in the room around it. Someone cut off by the side of the picture goes on there, so no light
+    // runs along the cut. A side that is covered from end to end is a real edge.
+    static float shape(FX fx, float2 uv) {
+      float2 c = clamp(uv, 0.5 / fx.size, 1.0 - 0.5 / fx.size); if (!fx.margin || all(c == uv)) return fx.src(uv).a;
+      float full = 0.0; for (int i = 0; i < 12; i++) { float t = (float(i) + 0.5) / 12.0; full += fx.src(c.x != uv.x ? float2(c.x, t) : float2(t, c.y)).a; }
+      return full > 11.0 ? 0.0 : fx.src(c).a;
+    }
     // The step before, continued past the edges: clear around titles, mirrored on pictures that fill the frame.
     static float4 around(FX fx, float2 uv) { return fx.margin ? fx.prev(uv) : fx.prev(uv, 2); }
 

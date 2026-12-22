@@ -48,7 +48,7 @@ enum LightScene {
           } else if (p.type == 3) {
             // Tongues of light that surge from the side and draw back.
             float surge = 1.3 * vnoise(float2(t * 5.0, o.x)) - 0.05, n = vnoise(float3(q * 1.3 + o, t * 2.2)) * 0.65 + vnoise(float3(q * 2.9 - o, t * 3.0)) * 0.35;
-            d = 1.7 * pow(smoothstep(0.0, 1.0, n * 0.9 + surge - s / (deep * 1.5 * reach)), 1.6) + 0.10 * surge;
+            d = 1.7 * pow(smoothstep(0.0, 1.0, n * 0.9 + surge - s / (deep * 1.5 * p.size)), 1.6) + 0.10 * surge;
           } else {
             // Sunlight split by glass: thin curved bands, crisp on one side, red on one end and violet on the other.
             for (int i = 0; i < 4; i++) {
