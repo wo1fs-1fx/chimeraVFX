@@ -388,6 +388,7 @@ extension AppModel {
     func takePicture(_ done: @escaping @MainActor (CGImage) -> Void) {
         guard let p = project else { return }
         let c = compID, t = StageScene.shown(self), clear = viewer.checker, engine = RenderEngine(media: media, sound: mixer, subjects: subjects)
+        engine.patience = .infinity
         DispatchQueue.global(qos: .userInitiated).async {
             let r = Result { try engine.image(p, comp: c, at: t, transparent: clear).image }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in do { done(try r.get()) } catch { self?.say(error.localizedDescription, bad: true) } } }

@@ -67,8 +67,8 @@ public enum Lab {
         Fonts.register(Places.resources)
         preview.small = o["small"] != nil
         if let s = o["on"] {
-            let stages: [String: EffectDef.Stage] = ["picture": .picture, "moments": .moments, "walking": .walking, "cutout": .cutout, "edge": .edge, "dark": .dark, "title": .title, "greenScreen": .greenScreen, "close": .close, "face": .face, "noisy": .noisy, "flickering": .flickering]
-            guard let on = stages[s] else { throw CommandError("--on is picture, moments, walking, cutout, edge, dark, title, greenScreen, close, face, noisy or flickering") }
+            let stages: [String: EffectDef.Stage] = ["picture": .picture, "moments": .moments, "walking": .walking, "cutout": .cutout, "edge": .edge, "dark": .dark, "title": .title, "greenScreen": .greenScreen, "close": .close, "face": .face, "noisy": .noisy, "flickering": .flickering, "shaky": .shaky]
+            guard let on = stages[s] else { throw CommandError("--on is picture, moments, walking, cutout, edge, dark, title, greenScreen, close, face, noisy, flickering or shaky") }
             preview.stage = on
         }
         switch verb {

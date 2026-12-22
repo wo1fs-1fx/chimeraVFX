@@ -243,8 +243,7 @@ enum Habits {
         let key = Easing.key(word)
         if what == "transition" { return nil }
         switch key {
-        case "stabilize", "stabilise", "stabilizer", "stabilization", "stabilisation", "warpstabilizer", "stabilizevideo", "stabilizeclip", "removeshake", "deshake", "steady":
-            return "Nothing here can steady a shaky shot. Slower it looks calmer (set with “speed”: 0.6), and analyze_media with “find”: “content” shows the calmer parts of it."
+        case "stabilizevideo", "stabilizeclip", "removeshake", "deshake", "fixshake": return "add_effect with “effect”: “steady” takes the shake out of a clip."
         case "3drotate", "3drotation", "rotate3d", "rotation3d", "3dtilt", "tilt3d", "3dtransform", "basic3d": return "Turning in 3D is a property of a clip: set with rotationX (forward and back) and rotationY (to the side) in degrees; animate moves them."
         case "fliphorizontal", "flipvertical", "fliph", "flipv", "hflip", "vflip", "horizontalflip", "verticalflip", "mirrorhorizontal", "mirrorvertical": return "Flipping is a property of a clip: set with “flip”: “horizontal” or “vertical”."
         case "zoom", "zoomeffect", "slowzoom", "zoomin", "zoomout": return what.map { _ in "A slow zoom is a movement: apply_motion with “motion”: “Slow Push In” or “Slow Pull Out”. Any other is animate with “property”: “scale”." }

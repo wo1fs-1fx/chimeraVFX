@@ -591,7 +591,7 @@ enum DistortEffects {
     static let shake = EffectDef(
         "shake", "Camera Shake", .distort,
         about: "Makes the camera move as if someone held it, the ground shook or something exploded. No edges show.",
-        tags: ["handheld", "shaky", "earthquake", "impact", "wiggle", "jitter", "tremble", "explosion", "hit", "beat", "documentary"],
+        tags: ["handheld", "earthquake", "impact", "wiggle", "jitter", "tremble", "explosion", "hit", "beat", "documentary"],
         params: [
             .percent("amount", "Amount", 100, 0...500, "Strength of everything together; keyframe this one"),
             .px("move", "Movement", 26, 0...1000, "How far the picture moves", slider: 0...150),

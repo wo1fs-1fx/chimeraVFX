@@ -230,11 +230,13 @@ public struct EffectDef: Sendable, Identifiable {
         case noisy
         /// Light that jumps from picture to picture.
         case flickering
+        /// Filmed by a hand that trembles.
+        case shaky
 
         /// What takes something away is best seen next to the picture as it was.
         public var compares: Bool {
             switch self {
-            case .edge, .greenScreen, .close, .face, .noisy, .flickering: return true
+            case .edge, .greenScreen, .close, .face, .noisy, .flickering, .shaky: return true
             case .picture, .moments, .walking, .cutout, .dark, .title, .upright: return false
             }
         }

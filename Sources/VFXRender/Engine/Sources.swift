@@ -46,6 +46,8 @@ public struct SourceFrame: @unchecked Sendable {
     public var place: (film: Int, number: Int)?
     /// Not the picture that was asked for, only one near it, because that one takes longer (while scrubbing). What is made with it isn't kept.
     public var isStandIn = false
+    /// Where it is shown, when the footage is steadied. What is found in the picture has to go along.
+    var moved: Moved?
     /// Keeps the decoder's memory alive while the picture is used.
     public var owner: AnyObject?
     /// For analysis that reads the picture on the CPU (subject cutout).

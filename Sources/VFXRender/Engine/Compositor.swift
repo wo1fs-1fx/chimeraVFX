@@ -8,6 +8,13 @@ struct SourceUniforms {
     var yuv0 = SIMD4<Float>.zero, yuv1 = SIMD4<Float>.zero, yuv2 = SIMD4<Float>.zero
     var color = SIMD4<Float>(0, 0, 1, 1), crop = SIMD4<Float>(0, 0, 1, 1), cropMore = SIMD4<Float>.zero, size = SIMD4<Float>.zero, chroma = SIMD4<Float>.zero
     var pad = SIMD4<Float>(0, 0, 1, 1)
+
+    /// Reads each point where it is in the picture that was filmed.
+    mutating func move(_ m: Moved) {
+        let (a, b) = m.back, k = SIMD4<Double>(uvA)
+        uvA = SIMD4<Float>(SIMD4(k.x * a.x + k.y * a.z, k.x * a.y + k.y * a.w, k.z * a.x + k.w * a.z, k.z * a.y + k.w * a.w))
+        uvB.x += Float(k.x * b.x + k.y * b.y); uvB.y += Float(k.z * b.x + k.w * b.y)
+    }
 }
 
 struct LayerUniforms {
@@ -329,7 +336,7 @@ extension FrameContext {
             let wanted = known.map { max($0.px.0, $0.px.1) } ?? Int(Double(max(comp.width, comp.height)) * need) + 1
             let at = clip.kind == .image ? 0 : e.pictureTime(clip, at: t)
             func frame(_ at: Double) -> SourceFrame? { engine.media?.frame(item, project: project.id, at: at, viewer: "\(comp.id).\(clip.id)", longSide: wanted) }
-            guard let f = frame(at) else {
+            guard var f = frame(at) else {
                 problems[clip.id] = "“\(item.name)” can't be read: \(item.path)"
                 guesses += 1
                 let l = known ?? layout(Double(max(1, item.width)), Double(max(1, item.height)))
@@ -339,15 +346,17 @@ extension FrameContext {
             hold(f)
             let (s, (w, h2, d)) = known ?? layout(Double(f.uprightWidth), Double(f.uprightHeight))
             let crop = cropValues(clip, e, t)
-            h.combine(f.identity); h.combine(crop)
+            f.moved = steadied(clip, comp, item, f, at: t)
+            h.combine(f.identity); h.combine(crop); h.combine(f.moved)
             // Where it slows down in a transition it is drawn in between its pictures: each of them several times would stutter.
             var next: (frame: SourceFrame, part: Double)?
             if item.fps > 0, e.spread(clip, at: t) != nil {
                 let x = at * item.fps + 1e-3, part = x - x.rounded(.down)
-                if part > 0.02, let g = frame((x.rounded(.down) + 1.5) / item.fps), g.identity != f.identity { next = (g, part); hold(g); h.combine(g.identity); h.combine(part) }
+                if part > 0.02, var g = frame((x.rounded(.down) + 1.5) / item.fps), g.identity != f.identity { g.moved = steadied(clip, comp, item, g, at: t); next = (g, part); hold(g); h.combine(g.identity); h.combine(part); h.combine(g.moved) }
             }
+            let first = f
             return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), frame: f, draw: { mask in
-                let m = mask(0), p = try self.sourcePicture(f, width: w, height: h2, scale: d, crop: crop, mask: m)
+                let m = mask(0), p = try self.sourcePicture(first, width: w, height: h2, scale: d, crop: crop, mask: m)
                 guard let next else { return p }
                 return try self.blend(self.sourcePicture(next.frame, width: w, height: h2, scale: d, crop: crop, mask: m), over: p, mix: next.part, mask: nil)
             })
@@ -447,9 +456,11 @@ extension FrameContext {
         default: break
         }
         if f.mirrored { u.uvB.x += u.uvA.x; u.uvB.y += u.uvA.z; u.uvA.x = -u.uvA.x; u.uvA.z = -u.uvA.z }
-        let shrink = max(Double(f.uprightWidth) / Double(width), Double(f.uprightHeight) / Double(height))
-        u.uvB.z = Float(min(6, max(1, (shrink / 1.6).rounded(.up))))
-        u.uvB.w = shrink < 0.97 && !draft ? 1 : 0
+        if let m = f.moved { u.move(m) }
+        let shrink = max(Double(f.uprightWidth) / Double(width), Double(f.uprightHeight) / Double(height)) / (f.moved?.place.size ?? 1)
+        // (A picture that is moved is never read right on its pixels. Read any more simply it would be sharp in one frame and soft in the next.)
+        u.uvB.z = Float(min(6, max(f.moved == nil ? 1 : 2, (shrink / 1.6).rounded(.up))))
+        u.uvB.w = shrink < (f.moved == nil ? 0.97 : 1.25) && (!draft || f.moved != nil) ? 1 : 0
         u.color.x = Float(f.transfer.rawValue)
         u.color.y = Float(f.primaries.rawValue)
         let first: MTLTexture, second: MTLTexture
@@ -477,6 +488,14 @@ extension FrameContext {
             u.yuv2 = SIMD4(a, m.3 * ca, 0, b + m.3 * cb)
         }
         return render(name, first, second, u, width: width, height: height, scale: scale, crop: crop, mask: mask, stored: (f.width, f.height))
+    }
+
+    /// What was found in a frame, laid out like its picture, moved along with that.
+    func moved(_ t: MTLTexture, with f: SourceFrame) -> Tex {
+        guard let m = f.moved else { return Tex(t) }
+        var u = SourceUniforms()
+        u.move(m)
+        return render("fs_sourceRGB", t, engine.clear, u, width: t.width, height: t.height, scale: 1, crop: nil, mask: nil, stored: (t.width, t.height)).tex
     }
 
     /// Crops and masks a picture that is already in our colors.

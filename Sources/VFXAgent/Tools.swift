@@ -20,6 +20,8 @@ final class Tools: @unchecked Sendable {
         if let kept { return kept }
         let pool = MediaPool(), mixer = Mixer(), subjects = SubjectFinder()
         let s = Kit(pool: pool, mixer: mixer, subjects: subjects, engine: RenderEngine(media: pool, sound: mixer, subjects: subjects))
+        // Longer than that no agent waits for an answer without a word.
+        s.engine.patience = 15
         kept = s
         tidyLater()
         return s

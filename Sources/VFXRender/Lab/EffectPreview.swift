@@ -75,7 +75,7 @@ public final class EffectPreview: @unchecked Sendable {
         case .title, .upright: return true
         case .cutout, .dark: return clear || subject != nil
         case .greenScreen, .face: return subject != nil
-        case .close: return true
+        case .close, .shaky: return true
         // Nothing walks through a still, nobody wants to see their own picture made worse, and a close-up of it needn't have an edge in it.
         case .walking, .noisy, .flickering, .edge: return false
         case .picture, .moments: return subject != nil || !def.assets.contains { if case .subject = $0 { return true } else { return false } }
@@ -85,7 +85,7 @@ public final class EffectPreview: @unchecked Sendable {
     /// The picture that stands for an effect in the library: with settings (its showcase, unless there are others) and at a moment that show what it does.
     public func poster(_ def: EffectDef, values: [String: Value]? = nil, width: Int, height: Int) throws -> CGImage {
         let v = values ?? def.showcase, turn = def.kind == .transition, corrects = !def.showcase.isEmpty && [.color, .key, .blur].contains(def.category)
-        if corrects || def.stage.compares { return try halves(def, values: v, width: width, height: height, at: def.poster, moments: def.stage == .flickering ? 4 : 1) }
+        if corrects || def.stage.compares { return try halves(def, values: v, width: width, height: height, at: def.poster, moments: [.flickering, .shaky].contains(def.stage) ? 4 : 1) }
         // What flashes or goes dark can only be seen in a still when moments lie next to each other.
         if def.stage == .moments {
             return try joined(try (0..<5).map { n in try image(def, values: v, width: width, height: height, at: turn ? 1.5 : def.poster + Double(n) / 6, progress: turn ? Double(n) / 4 : nil) }, to: 1)
@@ -167,6 +167,7 @@ public final class EffectPreview: @unchecked Sendable {
                     if case .faces = a { ctx.samples?.faces = self.faces(w, h) }
                     if case .media = a { ctx.samples?.media = try self.other(ctx, w, h, t).tex }
                 }
+                if on == .shaky { ctx.samples?.media = try self.handHeld(ctx, w, h, t, 0).tex }
                 let v = def.values(over), fx = Effect(id: "preview", type: def.id, params: over.mapValues { Prop($0) })
                 if def.kind == .transition {
                     let p = progress ?? ((t / 1.6).truncatingRemainder(dividingBy: 1) * 1.3 - 0.15).clamped(0, 1)
@@ -227,9 +228,10 @@ public final class EffectPreview: @unchecked Sendable {
             ctx.draw(engine.gpu.pipeline("fs_face"), into: out.tex.mtl) { $0.setFragmentBytes(&u, length: 16, index: 0) }
             return out
         }
+        if stage == .shaky { return try handHeld(ctx, w, h, t, 1) }
         let all = try frame.map { try fitted(ctx, $0, w, h, t, sways) } ?? SampleScene.picture(ctx, width: w, height: h, at: t, moves: sways != nil)
         switch stage {
-        case .picture, .moments, .walking, .face, .upright: return all
+        case .picture, .moments, .walking, .face, .upright, .shaky: return all
         // The scene is drawn sharp at any size; footage that needs sharpening isn't.
         case .close: return frame == nil ? part(ctx, of: try SampleScene.picture(ctx, width: w / 3, height: h / 3, at: t), w, h, around: nil) : all
         case .noisy: return trouble(ctx, all, specks: 0.2, light: 0.85, t)
@@ -246,6 +248,15 @@ public final class EffectPreview: @unchecked Sendable {
         }
         return out
     }
+
+    /// The picture as from a hand that trembles, or with an amount of 0 as from one that doesn't.
+    private func handHeld(_ ctx: FrameContext, _ w: Int, _ h: Int, _ t: Double, _ amount: Double) throws -> Picture {
+        let wide = w * 9 / 8, high = h * 9 / 8, full = try frame.map { try fitted(ctx, $0, wide, high, t, nil) } ?? SampleScene.picture(ctx, width: wide, height: high, at: t, moves: false)
+        // From one place to the next in a tenth of a second.
+        let n = Int((t * 10 + 1e-6).rounded(.down)), k = t * 10 - Double(n), ease = k.clamped(0, 1), a = EffectPreview.trembles[n & 7], b = EffectPreview.trembles[(n + 1) & 7]
+        return part(ctx, of: full, w, h, around: Vec2(0.5, 0.5) + (a + (b - a) * (ease * ease * (3 - 2 * ease))) * (0.05 * amount))
+    }
+    private static let trembles = [Vec2(-0.5, 0.9), Vec2(0.4, -0.8), Vec2(-0.2, 0.3), Vec2(0.6, -0.4), Vec2(-0.7, 0.7), Vec2(0.1, -0.9), Vec2(0.5, 0.6), Vec2(-0.4, -0.3)]
 
     /// How bright light that jumps is, for each tenth of a second.
     private static let jumps = [1.22, 0.8, 1.3, 0.7, 1.05, 0.6, 1.25, 0.9, 1.15, 1.28, 0.66, 1.25, 0.75, 1.3, 1.0, 0.62]

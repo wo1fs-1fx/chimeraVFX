@@ -114,7 +114,8 @@ struct ShellTests {
 
         // What isn't here gets an honest answer, and nothing else does.
         for q in ["voice over", "Voice-Over", "narration", "record my voice"] { #expect(CommandWords.missing(q)?.contains("recorded") == true, "\(q)") }
-        for q in ["stabilize", "Stabilise", "video stabilization"] { #expect(CommandWords.missing(q)?.contains("steady") == true, "\(q)") }
+        // What was missing once leads to where it is now.
+        for q in ["stabilize", "Stabilise", "video stabilization", "warp stabilizer", "shaky video", "smooth camera", "steady", "gyro"] { #expect(CommandWords.missing(q) == nil && EffectRegistry.shared.search(q).first?.id == "steady", "\(q)") }
         for (q, says) in ["track motion": "by hand", "frame blending": "60 fps", "Optical Flow": "longer", "pixel motion blur": "Real Motion Blur", "roving keyframes": "Auto", "expressions": "⌥-click", "track matte": "Matte", "trim paths": "Trim and Dash", "3D layer": "3D"] { #expect(CommandWords.missing(q)?.contains(says) == true, "\(q)") }
         for q in ["", "voice", "vinyl record", "shake", "handheld", "improve", "camera", "matte", "tracking", "keyframes", "motion blur", "blend mode", "frame rate"] { #expect(CommandWords.missing(q) == nil, "\(q)") }
 

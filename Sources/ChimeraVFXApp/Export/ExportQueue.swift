@@ -33,6 +33,8 @@ final class ExportQueue {
         /// Draws the frame it is at. Made when somebody looks for the first time.
         @ObservationIgnored fileprivate lazy var window = settings.format.hasPicture ? LiveFrame(project, comp) : nil
         @ObservationIgnored private lazy var plan = try? ExportPlan(project, comp: comp, settings)
+        /// It may have to wait until it is known how a camera moved.
+        @ObservationIgnored private(set) lazy var steadies = settings.format.hasPicture && project.comps.contains { $0.clips.contains { $0.effects.contains { $0.type == Steadying.effect && $0.enabled } } }
         var name: String { url.lastPathComponent }
         var isRunning: Bool { if case .running = state { return true }; return false }
 
@@ -136,6 +138,8 @@ final class ExportQueue {
     }
 
     private func moved(_ j: Job, _ x: Double) {
+        // (What it waited for before the first frame says nothing about how long the others take.)
+        if j.progress == 0, x > 0 { j.began = Date() }
         j.progress = max(j.progress, x)
         let spent = Date().timeIntervalSince(j.began)
         // The first frames say little: files are still being opened.

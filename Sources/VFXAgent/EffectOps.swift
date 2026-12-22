@@ -422,9 +422,9 @@ enum Effects {
         return out
     }
 
-    /// Says when nobody and nothing stands out where effects that were just added or changed look for it. Only the picture tells that.
+    /// Says when nobody and nothing stands out where effects that were just added or changed look for it, and when there is nothing to steady. Only the picture tells that.
     static func look(for ids: [ID], _ p: Project, _ comp: ID, _ call: Call) {
-        let list = (p.comp(comp)?.clips ?? []).flatMap { k in k.effects.filter { ids.contains($0.id) && !needs($0).isDisjoint(with: [.subject, .face]) }.map { (clip: k, effect: $0) } }
+        let list = (p.comp(comp)?.clips ?? []).flatMap { k in k.effects.filter { ids.contains($0.id) && ($0.type == Steadying.effect || !needs($0).isDisjoint(with: [.subject, .face])) }.map { (clip: k, effect: $0) } }
         for (k, e) in list.prefix(3) {
             let t = k.start + k.duration / 2
             if let c = p.comp(comp), let n = (try? call.engine.tools.frame(p, comp, at: t, side: 1280))?.notes[e.id] { call.warn("\(Check.whose(e.id, c).name) at \(Show.time(t)): \(n)") }

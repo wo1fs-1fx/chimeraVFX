@@ -206,6 +206,7 @@ final class AppModel {
         saving?.cancel()
         unsaved = false; saveProblem = nil
         project = nil
+        Steadying.shared.prepare(nil)
         trail = []; doors = [:]
         breakGesture()
         undone = []; done = []

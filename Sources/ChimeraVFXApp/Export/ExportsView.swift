@@ -60,7 +60,7 @@ private struct RunningExport: View {
             .frame(height: 5).animation(.linear(duration: 0.2), value: job.progress)
             HStack(spacing: 6) {
                 Text("\(Int(job.progress * 100)) %").font(Theme.digits(11.5, .medium).ui).foregroundStyle(Theme.text.ui)
-                Text(job.isStopping ? "Stopping…" : (job.left.map(leftText) ?? (job.progress < 0.01 ? "Starting…" : ""))).font(Theme.digits(11.5).ui).foregroundStyle(Theme.text3.ui)
+                Text(job.isStopping ? "Stopping…" : (job.left.map(leftText) ?? (job.progress > 0.01 ? "" : job.steadies && job.progress == 0 ? "Finding out how the camera moved…" : "Starting…"))).font(Theme.digits(11.5).ui).foregroundStyle(Theme.text3.ui)
                 Spacer()
                 TextButton("Stop", height: 23, action: stop).disabled(job.isStopping)
             }

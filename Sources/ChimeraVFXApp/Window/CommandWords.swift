@@ -18,9 +18,6 @@ enum CommandWords {
         if has("voice over", "voiceover", "narrat", "microphone", "dictaphone", "record my", "record a", "record voice", "record sound") {
             return "A voice can’t be recorded here. Record it with your phone or another app, then drop the file on the timeline."
         }
-        if has("stabili", "steady", "anti shake", "remove shak", "shake reduction", "deshake", "gyro") {
-            return "A shaky video can’t be made steady here. Played slower it looks calmer."
-        }
         if has("motion track", "track motion", "track camera", "camera track", "tracker", "planar track", "point track") {
             return "What moves in a video can’t be followed by itself. Set keyframes for Position by hand: at the start, at the end, and where it strays in between."
         }

@@ -57,7 +57,8 @@ enum Words {
         lensDistortion: barrel distortion, barrel
         turbulence: turbulent displace, turbulent displacement, distort, distortion
         cornerPin: perspective
-        shake: camera shake, earthquake, handheld
+        shake: camera shake, earthquake, handheld, shaky, shaky cam, shaky camera
+        steady: stabilize, stabilise, stabilizer, stabiliser, stabilization, stabilisation, warp stabilizer, warp stabiliser, video stabilization, deshake, anti shake, remove shake
         beatPulse: pulse
         heatHaze: heat, heatwave, heat wave
         motionTile: tile, tiles
