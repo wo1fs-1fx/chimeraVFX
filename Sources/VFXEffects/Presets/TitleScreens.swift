@@ -9,7 +9,7 @@ enum TitleScreens {
 
     private static let clean: TitlePreset = .make(
         "cleanTitle", "Clean Title", .title, "A bold line with a quiet one below, in the middle of the frame. It suits nearly everything.",
-        tags: ["center", "simple", "minimal", "opener", "subtitle"], [("Title", "Made by Hand"), ("Subtitle", "A short film about paper")]) { b in
+        tags: ["center", "simple", "minimal", "intro", "opener", "subtitle"], [("Title", "Made by Hand"), ("Subtitle", "A short film about paper")]) { b in
         let a = b.fit(0, Face(700, tracking: -1.5, leading: 100), 140, lines: 2), c = b.fit(1, Face(500, tracking: 0.5, leading: 130), 52, room: b.inner * 0.86, lines: 2)
         let y = b.stack([a, c], gaps: [58])
         b.type("Title", a, y: y[0], free: true, until: 0.12, in: .type(.words(0, 0.34, own: 0.95, gap: 0.09) { $0.blur = 0.07 }), out: .type(.words(0, -0.2, own: 0.4, gap: 0.03) { $0.ease = "easeOut" }))
@@ -18,7 +18,7 @@ enum TitleScreens {
 
     private static let headline: TitlePreset = .make(
         "bigHeadline", "Big Headline", .title, "Heavy capitals that fill the frame, word by word. For statements and openers.",
-        tags: ["bold", "huge", "uppercase", "poster", "impact"], [("Headline", "Nothing is ever finished")]) { b in
+        tags: ["bold", "huge", "uppercase", "poster", "intro", "impact"], [("Headline", "Nothing is ever finished")]) { b in
         let a = b.fit(0, Face(900, width: 108, tracking: -2.5, leading: 90, upper: true), 250, room: b.inner * 1.03, lines: b.tall ? 5 : 3, height: b.h * (b.tall ? 0.6 : 0.74), least: 0.3)
         b.type("Headline", a, y: 0, free: true, in: .type(.words(0, 0.75, own: 0.75, gap: 0.08)), out: .type(.words(0, 0.5, own: 0.4, gap: 0.035) { $0.ease = "easeOut" }))
     }
@@ -87,7 +87,7 @@ enum TitleScreens {
 
     private static let cinematic: TitlePreset = .make(
         "cinematicTitle", "Cinematic", .title, "Wide letters that drift apart very slowly, out of the dark and back. For films and trailers.",
-        tags: ["film", "movie", "trailer", "wide", "tracking", "slow", "epic"], [("Title", "The Long Way Home"), ("Subtitle", "A film by Ada Holm")], duration: 6, least: 3.6) { b in
+        tags: ["film", "movie", "trailer", "intro", "wide", "tracking", "slow", "epic"], [("Title", "The Long Way Home"), ("Subtitle", "A film by Ada Holm")], duration: 6, least: 3.6) { b in
         // Measured at its widest, so it still fits at the end.
         let a = b.fit(0, Face(600, width: 125, tracking: 31, leading: 150, upper: true), 84, lines: 2), c = b.fit(1, Face(600, width: 112, tracking: 20, leading: 150, upper: true), 36, lines: 2)
         let y = b.stack([a, c], gaps: [66])

@@ -345,7 +345,7 @@ enum ColorEffects {
     static let channelMixer = EffectDef(
         "channelMixer", "Channel Mixer", .color,
         about: "Builds the red, green and blue of the picture from parts of each other, for color swaps, two-color film looks and custom black and white.",
-        tags: ["rgb", "swap channels", "matrix", "false color", "two-strip"],
+        tags: ["rgb", "swap channels", "color matrix", "false color", "two-strip"],
         params: [
             .percent("redFromRed", "Red", 100, -200...200, "Red taken from the picture's red").in("Red Is Made Of"),
             .percent("redFromGreen", "Green", 0, -200...200, "Red taken from the picture's green").in("Red Is Made Of"),
