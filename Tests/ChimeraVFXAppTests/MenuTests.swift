@@ -22,6 +22,16 @@ struct MenuTests {
         #expect(seen.count > 60)
     }
 
+    /// Among the projects nothing of the editor is offered: a key would change unseen what the next project looks like.
+    @Test func theEditorsCommandsWaitForAProject() throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open(), view = try #require(MainMenu.build(m, AppDelegate()).items.first { $0.submenu?.title == "View" }?.submenu)
+        func ready(_ menu: NSMenu) -> [String] { menu.items.flatMap { i in i.submenu.map(ready) ?? ((i as? ActionItem)?.ready ?? false ? [i.title] : []) } }
+        #expect(ready(view).count > 20)
+        m.close()
+        #expect(ready(view) == ["Command Palette…", "Agent Activity"])
+    }
+
     /// ⇧⌘Z with nothing to redo is no ⌘Z.
     @Test func redoingNothingUndoesNothing() throws {
         _ = NSApplication.shared
