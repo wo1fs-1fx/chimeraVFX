@@ -60,7 +60,7 @@ struct Slot {
 /// Finds what a command talks about in a project: clips by id, name, lane or kind, media, moments, properties.
 final class Finder {
     let project: Project
-    /// The composition the clips are in. Clips in nested compositions are found too, and then it is that one.
+    /// The composition the clips are in. Clips in nested compositions are found too, and then it is that one: ask for the clips first.
     private(set) var comp: Comp
     let open: OpenState?
     private let call: Call
@@ -96,6 +96,8 @@ final class Finder {
         for w in named.first(where: { Easing.key($0) == "all" }).map({ [$0] }) ?? named {
             let r = try find(w)
             if r.clips.isEmpty { throw CommandError(missing(w)) }
+            // Whatever is named next is in the same place, or it isn't what was meant.
+            settled = true
             if r.clips.count > 1 && !r.group {
                 let list = r.clips.prefix(12).map { "\($0.id) at \(TimeText.clock($0.start))" }.joined(separator: ", ")
                 if strict { throw CommandError("“\(w)” fits \(r.clips.count) clips: \(list). Use the id of the one you mean.") }
@@ -536,8 +538,8 @@ final class Finder {
     /// What values of a clip depend on: the frame, how large the clip is shown, its length.
     /// What values of a clip can refer to. Its size is the one in the middle of its time: at the start many titles are still tiny.
     func scene(_ c: Clip) -> Read.Scene {
-        let t = c.duration / 2, letters = Sizing.letters(c, project, comp, at: t), all = Sizing.shown(c, project, comp, at: t)
-        return Read.Scene(frame: comp.size, size: letters.map { Vec2($0.wide, all.y) } ?? all, off: letters?.off ?? 0, rate: comp.rate, length: c.duration, media: { [self] w in
+        let t = c.duration / 2, letters = Sizing.letters(c, project, comp, at: t), all = Sizing.shown(c, project, comp, at: t), left = Sizing.left(c, Evaluator(project: project, comp: comp), at: t)
+        return Read.Scene(frame: comp.size, size: letters.map { Vec2($0.wide, all.y) } ?? Vec2(all.x * left.width, all.y * left.height), off: letters.map { Vec2($0.off, 0) } ?? Vec2(all.x * (left.midX - 0.5), all.y * (left.midY - 0.5)), rate: comp.rate, length: c.duration, media: { [self] w in
             let m = item(w)
             guard m.count == 1 else { throw CommandError(m.isEmpty ? noMedia(w) : "“\(w)” fits \(m.count) media items: \(m.prefix(8).map(\.label).joined(separator: ", ")).") }
             return m[0].id
@@ -567,6 +569,13 @@ enum Sizing {
         return c.spec("scale") == nil ? n : Vec2(n.x * abs(s.x) / 100, n.y * abs(s.y) / 100)
     }
 
+    /// What is left of a clip's picture when its sides are cropped, as a part of it.
+    static func left(_ c: Clip, _ e: Evaluator, at t: Double) -> CGRect {
+        guard c.spec("cropLeft") != nil else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
+        let cut = ["cropLeft", "cropTop", "cropRight", "cropBottom"].map { (e.value(c, $0, at: t).number / 100).clamped(0, 1) }
+        return CGRect(x: cut[0], y: cut[1], width: max(0, 1 - cut[0] - cut[2]), height: max(0, 1 - cut[1] - cut[3]))
+    }
+
     /// How wide the letters of a text are, and where their middle is from the clip's. Only when the block they are in is a lot wider.
     static func letters(_ c: Clip, _ p: Project, _ comp: Comp, at t: Double) -> (wide: Double, off: Double)? {
         guard c.kind == .text else { return nil }
@@ -580,7 +589,8 @@ enum Sizing {
     /// Around the letters of a text: the block they are in can be a lot wider.
     static func box(_ c: Clip, _ p: Project, _ comp: Comp, at time: Double) -> (min: Vec2, max: Vec2)? {
         let e = Evaluator(project: p, comp: comp), t = time - c.start, n = natural(c, p, comp, at: t), place = Geometry.placement(c, size: n, e, time: time)
-        var r = CGRect(x: 0, y: 0, width: n.x, height: n.y)
+        let part = left(c, e, at: t)
+        var r = CGRect(x: n.x * part.minX, y: n.y * part.minY, width: n.x * part.width, height: n.y * part.height)
         if c.kind == .text {
             let letters = TextDrawing.layout(e.values(c, at: t)).map(\.rect).filter { $0.width > 0 }
             if let first = letters.first { r = letters.reduce(first) { $0.union($1) } }

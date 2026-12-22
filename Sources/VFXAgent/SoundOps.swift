@@ -43,7 +43,7 @@ enum Loud {
         var p = try call.project()
         let named = call.has("clip"), target = try call.number("loudness").map { max(-60, -abs($0)) } ?? Loudness.usual
         let asked: [Clip], c: Comp
-        do { let f = try call.finder(p); c = f.comp; asked = try named ? f.editable() : f.unlocked(c.clips) }
+        do { let f = try call.finder(p); asked = try named ? f.editable() : f.unlocked(f.comp.clips); c = f.comp }
         let all = asked.filter { p.isHeard($0, in: c) }
         guard !all.isEmpty else { throw CommandError(named ? "\(Finder.some(asked)) can't be heard." : "Nothing on the timeline can be heard.") }
         let spoken = listen(all, in: c, &p, call)

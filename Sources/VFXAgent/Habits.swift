@@ -27,8 +27,18 @@ enum Habits {
         case "unlock", "unlockclip": return ("set", ["locked": false])
         case "flip", "flipclip", "mirror", "mirrorclip", "fliphorizontal": return ("set", ["flip": "horizontal"])
         case "flipvertical": return ("set", ["flip": "vertical"])
-        case "slowmotion", "slowmo", "slowdown", "slowdownclip", "slowdownvideo", "slowclip": return ("set", ["speed": 0.5])
-        case "speedup", "fastforward", "speedupclip", "speedupvideo": return ("set", ["speed": 2])
+        case "slowmotion", "slowmo", "slowdown", "slowdownclip", "slowdownvideo", "slowclip", "speedup", "fastforward", "speedupclip", "speedupvideo":
+            // "factor": 2 is twice as slow for the one and twice as fast for the other.
+            let slow = key.hasPrefix("slow"), much = given.keys.first { ["factor", "rate", "multiplier", "amount", "times", "by", "value", "ratio"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) }.flatMap(Read.number)
+            let k = much.map { $0.unit == "%" ? $0.value / 100 : $0.value }.flatMap { $0 > 0 ? $0 : nil } ?? 2
+            return ("set", ["speed": .number(((k > 1) == slow ? 1 / k : k).tidy)])
+        case "swap", "swapclips", "swaporder", "switchclips", "exchangeclips":
+            // Two clips, however they are called, or a list of them.
+            let names = given.keys.filter { Easing.key($0).contains("clip") || ["a", "b", "first", "second", "from", "to", "with", "id1", "id2", "id", "ids", "target"].contains(Easing.key($0)) }.sorted()
+            let two = names.flatMap { given[$0].map { Call.unpacked($0).strings ?? [] } ?? [] }.flatMap { $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
+            guard two.count == 2 else { return nil }
+            for n in names { given[n] = nil }
+            return ("move", ["clip": .string(two[0]), "swap": .string(two[1])])
         case "speed", "rotate", "rotateclip", "scale", "scaleclip", "resize", "resizeimage", "position", "reposition", "rename", "renameclip", "opacity", "volume", "styletext", "settextstyle", "transform": return ("set", [:])
         case "removeaudio", "removesound", "deleteaudio", "stripaudio": return ("set", ["muted": true])
         // Without a clip the whole video is meant.
@@ -58,6 +68,7 @@ enum Habits {
             func take(_ names: String...) -> String? { given.keys.first { names.contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0)?.text } }
             let a = take("in", "start", "from", "inpoint", "starttime"), b = take("out", "end", "to", "outpoint", "endtime")
             return ("update_project", a == nil && b == nil ? [:] : ["range": .string("\(a ?? "0") - \(b ?? "end")")])
+        case "lowerthird", "addlowerthird", "createlowerthird", "makelowerthird": return third(&given)
         case "removebackground", "removebg", "backgroundremoval": return ("add_effect", ["effect": "cutout"])
         case "applypreset", "usepreset", "addpreset", "setpreset":
             // What it is called tells what it is.
@@ -72,6 +83,17 @@ enum Habits {
             return ("trim", [:])
         default: return nil
         }
+    }
+
+    /// A lower third has two lines: who somebody is and what they do. The second is a "title" for many.
+    private static func third(_ given: inout [String: JSON]) -> (String, [String: JSON]) {
+        func take(_ names: Set<String>) -> JSON? { given.keys.first { names.contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) } }
+        if let role = given.first(where: { Easing.key($0.key) == "title" })?.value, role.text.map({ Words.title($0) == nil }) ?? false {
+            _ = take(["title"])
+            let who = take(["name", "person", "speaker", "text", "headline", "line1"])
+            given["texts"] = .array([who, role, who == nil ? take(["subtitle", "role", "description", "line2", "job"]) : nil].compactMap { $0 })
+        }
+        return ("add_title", ["title": "Lower Third"])
     }
 
     // MARK: Names put together
@@ -104,12 +126,14 @@ enum Habits {
     add_captions | add | captions subtitles | to video
     add_clip | add insert append place put attach drop use | video videos image images photo photos picture pictures audio music song sound clip clips segment timeline sequence | to on the at file layer
     trim | trim shorten lengthen extend change adjust | video clip duration length segment | clip of start end
+    delete_clips | remove delete | layer element item object overlay text title shape image picture photo caption captions subtitle subtitles | clip clips the from timeline video
     delete_range | remove delete cut drop take | segment section part range portion piece stretch | out of the from
-    split | cut razor divide slice chop blade | video clip at in half two playhead cut | the
+    split | cut razor divide slice chop blade split | video clip at in half two playhead cut | the
     move | change swap sort shuffle rearrange reorder nudge slide shift set drag | order clips clip start position sequence | time of
     move | nudge rearrange swap | - | -
     duplicate | loop repeat clone copy | clip video segment audio music clips | -
-    animate | set create add make insert animate value | keyframe keyframes clip text layer property at | time value position scale opacity rotation
+    animate | set create add make insert animate value | keyframe keyframes | clip text layer property at time value position scale opacity rotation
+    animate | animate | clip text title layer image photo video property position scale opacity rotation | value over time
     ease | ease smooth | keyframes keyframe animation | -
     add_effect | add apply put use insert | fx vfx effect effects filter filters | video image clip visual to audio
     remove_effect | remove delete clear | fx vfx filter filters effect effects | all from clip video
@@ -153,10 +177,10 @@ enum Habits {
         case "export_video": return (l.op, all.contains("gif") ? ["format": "gif"] : all.contains("prores") ? ["format": "prores"] : [:])
         case "analyze_media": return (l.op, all.contains { $0.hasPrefix("beat") || ["tempo", "bpm"].contains($0) } ? ["find": "beats"] : all.contains { $0.hasPrefix("scene") || $0 == "shots" } ? ["find": "scenes"] : all.contains { $0.hasPrefix("silence") } ? ["find": "silence"] : [:])
         case "delete_range": return (has("clip", "clips", "clipid", "id") && !has("from", "start", "starttime") ? "delete_clips" : l.op, [:])
-        case "split": return (has("start", "from", "starttime") && has("end", "to", "endtime") ? "trim" : l.op, [:])
+        case "split": return (has("start", "from", "starttime") && has("end", "to", "endtime") ? "trim" : l.op, all.contains("playhead") ? ["at": "playhead"] : [:])
         case "animate": return (!has("property", "properties", "keyframes", "from", "to", "values") && has("animation", "motion", "preset", "style", "effect", "type", "name") ? "apply_motion" : l.op, [:])
         case "add_title":
-            if all.contains("third") { return (l.op, ["title": "Lower Third"]) }
+            if all.contains("third") { return third(&given) }
             return (has("text", "content") && !has("title", "template", "design", "preset", "style") ? "add_text" : l.op, [:])
         case "add_shape": return (l.op, w.first { !["add", "draw", "create", "insert", "make", "shape", "clip", "layer"].contains($0) }.map { ["shape": .string($0 == "rect" || $0 == "box" ? "rectangle" : $0)] } ?? [:])
         case "set_lane":
@@ -176,7 +200,8 @@ enum Habits {
         var kind = w.count > 1 ? kinds[w[w.count - 1]] : nil
         if kind != nil { w.removeLast() } else if given.keys.contains(where: { ["fromclip", "toclip", "between", "side"].contains(Easing.key($0)) }) { kind = "transition" }
         let name = w.joined(separator: " "), k = Easing.key(name)
-        guard k.count > 1 else { return nil }
+        // (A sticker to add is a picture, not the effect that makes a sticker of one.)
+        guard k.count > 1, k != "sticker" || given.keys.contains(where: Finder.isClip) else { return nil }
         func want(_ s: String) -> Bool { kind == nil || kind == s }
         func same(_ id: String, _ n: String) -> Bool { Easing.key(id) == k || Easing.key(n) == k }
         // What is put on a clip, and what makes a new one.
@@ -213,7 +238,8 @@ enum Habits {
         case "trackmotion", "motiontracking", "track", "tracker", "faceblur", "blurface", "blurfaces", "rotoscope", "facetracking": return "Nothing is tracked by itself here. add_mask with an effect (blur, mosaic) covers a place, and animate moves clips along by hand; add_effect cutout keeps the person."
         case "addnullobject", "addnull", "nullobject", "createnull", "addcamera": return "It isn't needed: “parent” in set lets clips follow another one, and group makes one clip of several."
         case "voiceover", "texttospeech", "tts", "generatevoice", "speak", "generatemusic", "generateaudio", "generateimage", "generatevideo", "createimage": return "That can't be made here: bring it as a file with import_media or add_clip. add_generator makes backgrounds, add_text writes."
-        case "swap", "swapclips": return "To change the order of clips: move {\"clip\": \"c3\", \"before\": \"c1\"}."
+        case "swap", "swapclips": return "Two clips change places with move {\"clip\": \"c1\", \"swap\": \"c3\"}; another order is move {\"clip\": \"c3\", \"before\": \"c1\"}."
+        case "sticker", "addsticker", "addstickers", "addgif", "addsvg": return "Stickers are pictures: add_clip with the file, \"position\": \"top right\" and “scale”. add_text writes an emoji, add_shape draws a star, heart or bubble."
         case "closeproject", "close", "publish", "upload", "download", "install": return "Everything is saved already. export_video writes the finished file."
         default: return nil
         }

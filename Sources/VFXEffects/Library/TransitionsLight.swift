@@ -29,14 +29,17 @@ enum TransitionsLight {
         poster: 0.62, length: 0.7, shader: kit + """
         // How much of the flash is there.
         static float flash(FX fx, P p) { float t = within(fx); return t < p.when ? pow(t / p.when, 3.0) : pow((1.0 - t) / (1.0 - p.when), p.fade); }
-        float4 bright(FX fx, P p) { float4 c = within(fx) < p.when ? fx.from(fx.uv) : fx.to(fx.uv); return c * smoothstep(0.25, 0.9, luma(c.rgb)); }
+        static float4 now(FX fx, P p) { return within(fx) < p.when ? fx.from(fx.uv) : fx.to(fx.uv); }
+        // Where nothing comes before or after, the light still comes and goes on the other picture's place.
+        static float4 place(FX fx, P p) { float4 c = now(fx, p); return c + (within(fx) < p.when ? fx.to(fx.uv) : fx.from(fx.uv)) * (1.0 - c.a); }
+        float4 bright(FX fx, P p) { float4 c = place(fx, p); return c * smoothstep(0.25, 0.9, luma(c.rgb)); }
         float4 effect(FX fx, P p) {
-          float g = min(flash(fx, p) * p.strength, 1.6); float4 c = within(fx) < p.when ? fx.from(fx.uv) : fx.to(fx.uv); if (g <= 0.0) return c;
+          float g = min(flash(fx, p) * p.strength, 1.6); float4 c = now(fx, p); if (g <= 0.0) return c;
           // Overexposure: highlights go first, dark parts last; a veil of light lies over everything.
           float3 color = toLinear(p.color.rgb), x = toLinear(plain(c)); x = x * mix(float3(1.0), color, min(g * 2.0, 1.0)) * exp2(5.5 * g) + color * pow(g, 1.7) * 1.1;
           float over_ = max(max3(x.r, x.g, x.b) - 1.0, 0.0); x = mix(x, max(color, 0.0) * max(max3(x.r, x.g, x.b), 1.0), over_ / (over_ + 2.5));
           float3 spill = toLinear(max(fx.prev(fx.uv).rgb, 0.0)) * color * p.bloom * g * 5.0;
-          return float4(toGamma(min(x * c.a + spill, 1.0)), c.a);
+          return float4(toGamma(min(x * place(fx, p).a + spill, 1.0)), c.a);
         }
         """)
 
@@ -55,7 +58,7 @@ enum TransitionsLight {
         presets: [EffectPreset("Slow Embers", ["heat": 70, "flicker": 15, "size": 1000]), EffectPreset("Blue Ice", ["color": "#2A7BFF"]), EffectPreset("Magenta Leak", ["color": "#FF2A8C", "size": 900, "angle": 0]), EffectPreset("Jumpy Reel", ["flicker": 100, "size": 380, "heat": 130])],
         poster: 0.4, length: 0.9, shader: kit + """
         float4 effect(FX fx, P p) {
-          float t = within(fx), env = smoothstep(0.0, 0.5, t) * smoothstep(1.0, 0.5, t); float4 c = mix(fx.from(fx.uv), fx.to(fx.uv), smoothstep(0.47, 0.53, t)); if (env <= 0.0) return c;
+          float t = within(fx), env = smoothstep(0.0, 0.5, t) * smoothstep(1.0, 0.5, t); float4 a = fx.from(fx.uv), b = fx.to(fx.uv), c = mix(a, b, smoothstep(0.47, 0.53, t)); if (env <= 0.0) return c;
           float2 d = float2(cos(p.angle), sin(p.angle)), q = (fx.pos - fx.size * 0.5) / p.size, push = drift(q * 0.9 + float(p.seed) * 3.7, fx.time * 0.8);
           // Large patches with finer, licking edges; the side it comes from is ahead.
           float ahead = dot((fx.uv - 0.5) * fx.size, d) / dot(abs(d), fx.size), big = fbm(q + push * 0.6 + float2(fx.time * 0.5, float(p.seed) * 7.3), 3), fine = fbm(q * 3.2 + push * 1.8 - float2(fx.time * 1.6, 4.0), 3);
@@ -65,7 +68,7 @@ enum TransitionsLight {
           float3 glow = mix(float3(0.0), deep, smoothstep(-0.5, 0.0, hot)); glow = mix(glow, mid * 1.2, smoothstep(-0.05, 0.4, hot)); glow = mix(glow, gold, smoothstep(0.35, 0.95, hot)); glow = mix(glow, float3(2.6), smoothstep(0.85, 1.7, hot));
           // The light first adds to the picture, then replaces it: that is where the cut is.
           glow *= smoothstep(0.0, 0.12, env); c.rgb *= 1.0 + 0.9 * smoothstep(-0.2, 0.8, hot) * env;
-          float4 r = lit(c, glow * c.a); r.rgb = mix(r.rgb, toGamma(min(glow, 1.0)) * r.a, smoothstep(0.72, 0.96, env)); return r;
+          float place = max(a.a, b.a); float4 r = lit(c, glow * place); r.rgb = mix(r.rgb, toGamma(min(glow, 1.0)) * place, smoothstep(0.72, 0.96, env)); return r;
         }
         """)
 
@@ -95,7 +98,7 @@ enum TransitionsLight {
             light += toLinear(mixColor(p.first.rgb, p.second.rgb, h.x)) * k * 0.95 + float3(1.0, 0.86, 0.7) * k * k * k * 0.42; all += k;
           }
           float dust = 0.8 + 0.4 * fbm(q * 1.8 + float(p.seed) * 2.0, 3), turn_ = smoothstep(0.0, 1.0, (t - 0.5) * 2.4 + 0.5 + (min(all, 1.6) - 0.8) * 0.6 * p.lead * env); if (t <= 0.0 || t >= 1.0) turn_ = t;
-          float4 c = mix(fx.from(fx.uv), fx.to(fx.uv), turn_); c.rgb *= 1.0 + 0.35 * env * min(p.light, 1.0); return lit(c, light * dust * p.light * env * 1.15 * c.a);
+          float4 a = fx.from(fx.uv), b = fx.to(fx.uv), c = mix(a, b, turn_); c.rgb *= 1.0 + 0.35 * env * min(p.light, 1.0); return lit(c, light * dust * p.light * env * 1.15 * max(a.a, b.a));
         }
         """)
 

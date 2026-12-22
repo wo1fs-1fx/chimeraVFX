@@ -58,7 +58,8 @@ final class LivePreview {
         case .sweeps, .stands: draw()
         }
         seen = false
-        if state.trying { tryOut(in: 0.25) }
+        // (The eye is about the viewer. A sound is only heard while it plays, and then it's what somebody waits for.)
+        if state.trying || i.isHeard { tryOut(in: 0.25) }
     }
 
     private func tryOut(in seconds: Double) {
@@ -157,16 +158,15 @@ final class LivePreview {
 
     // MARK: On the clip
 
-    /// Shows in the viewer what using the card would do.
+    /// Shows in the viewer what using the card would do. A sound effect is heard, as soon as the clip plays.
     private func tryOut() {
         guard let item, card != nil else { return }
         // Playback mustn't wait for a shader.
-        if player.playing, !seen { tryOut(in: 0.1); return }
+        if player.playing, !seen, !item.isHeard { tryOut(in: 0.1); return }
         let m = state.model
         switch item {
-        case .effect where item.def?.kind == .audio: break
         case .effect, .stack, .look:
-            let clips = m.aimed.filter { $0.kind.isVisual && $0.kind != .null && !m.isLocked($0) }, ids = Set(clips.map(\.id)), made = CardTrial.effects(item)
+            let clips = m.aimed.filter { (item.isHeard ? m.hasSound($0) : $0.kind.isVisual && $0.kind != .null) && !m.isLocked($0) }, ids = Set(clips.map(\.id)), made = CardTrial.effects(item)
             guard !ids.isEmpty, !made.isEmpty else { return }
             trying = true
             // Presets of an effect that was just added are tried on that one, not on top of it.
@@ -184,7 +184,7 @@ final class LivePreview {
                     } else { c.clips[i].add(made) }
                 }
             }
-            run(clips)
+            if !item.isHeard { run(clips) }
         case .motion, .transition, .title: play(item)
         case .generator, .element, .media: break
         }

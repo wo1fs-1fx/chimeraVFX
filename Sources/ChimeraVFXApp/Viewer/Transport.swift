@@ -352,7 +352,7 @@ private struct LevelBars: NSViewRepresentable {
 
 // MARK: Quality
 
-/// How sharp the picture is while playing: "Auto · 80 %" is what this Mac manages right now.
+/// How sharp the picture is while playing: "Auto 75 %" is what this Mac manages right now, "Auto 30 fps" that it only has time for so many frames.
 private struct QualityMenu: View {
     let player: Player
     @State private var over = false
@@ -366,15 +366,16 @@ private struct QualityMenu: View {
             Text(player.quality.name).font(Theme.font(11, 540).ui)
             if player.quality == .auto {
                 TimelineView(.animation(minimumInterval: 0.5, paused: !player.playing)) { _ in
-                    let ease = player.screen.ease
-                    Text("\(Int((ease * 100).rounded())) %").font(Theme.digits(11).ui).foregroundStyle((ease < 0.99 ? Theme.warn : Theme.text3).ui)
+                    let ease = player.screen.ease, fewer = player.screen.fewer
+                    Text(fewer.map { "\(Int($0.rounded())) fps" } ?? "\(Int((ease * 100).rounded())) %")
+                        .font(Theme.digits(11).ui).foregroundStyle((ease < 0.99 || fewer != nil ? Theme.warn : Theme.text3).ui)
                 }
             }
         }
         .foregroundStyle((over ? Theme.text : Theme.text2).ui).lineLimit(1).accessibilityHidden(true)
         .padding(.horizontal, 6).frame(width: player.quality == .auto ? 82 : 56, height: 24)
         .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.7) : .clear).ui))
-        .overlay(MenuPad(name: "Playback quality", help: "How sharp the picture is while playing. Auto lowers it when this Mac can't keep up.", value: player.quality.name, over: $over) { QualityMenu.choices(player) })
+        .overlay(MenuPad(name: "Playback quality", help: "How sharp the picture is while playing. Auto lowers it when this Mac can't keep up, and shows fewer frames when that isn't enough.", value: player.quality.name, over: $over) { QualityMenu.choices(player) })
     }
 }
 

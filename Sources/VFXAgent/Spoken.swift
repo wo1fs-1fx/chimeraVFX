@@ -88,8 +88,9 @@ enum Spoken {
     /// [{"property": "scale", "value": 120}, …] or [{"scale": 120}, …] as one {"scale": 120, …}.
     static func pairs(_ j: JSON) -> JSON? {
         let u = Call.unpacked(j)
-        // (Written out: “? nil :” would be JSON's own null here.)
-        guard let list = u.array else { if u.object == nil { return nil }; return u }
+        // (Not “? nil : u”: that nil would be a JSON null.)
+        if u.object != nil { return u }
+        guard let list = u.array else { return nil }
         var out: [String: JSON] = [:]
         for x in list {
             guard let o = x.object else { return nil }

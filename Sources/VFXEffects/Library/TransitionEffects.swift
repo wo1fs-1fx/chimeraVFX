@@ -31,10 +31,14 @@ enum TransitionEffects {
         presets: [EffectPreset("White", ["color": "#FFFFFF"]), EffectPreset("Long Black", ["hold": 45, "linger": 70]), EffectPreset("Violet", ["color": "#2A1458", "linger": 60])],
         stage: .moments, poster: 0.32, length: 1, shader: kit + """
         float4 effect(FX fx, P p) {
-          float t = within(fx), k = min(t, 1.0 - t) / (0.5 - 0.5 * p.hold);
-          float4 c = mix(fx.from(fx.uv), fx.to(fx.uv), smoothstep(0.46, 0.54, t));
+          float t = within(fx); float2 full = filled(fx);
+          // Where a film begins or ends, only half of it is left: the picture comes out of the color, or ends in it.
+          if (!fx.hasFrom() && !fx.behind() && full.y > 0.0) t = 0.5 + 0.5 * t;
+          if (!fx.hasTo() && !fx.behind() && full.x > 0.0) t *= 0.5;
+          float k = min(t, 1.0 - t) / (0.5 - 0.5 * p.hold);
+          float4 a = fx.from(fx.uv), b = fx.to(fx.uv), c = mix(a, b, smoothstep(0.46, 0.54, t));
           float unlike = abs(luma(plain(c)) - luma(p.color.rgb));
-          return mix(c, premul(p.color) * c.a, clamp(k * (1.0 + p.linger) - p.linger * unlike, 0.0, 1.0));
+          return mix(c, premul(p.color) * max(a.a, b.a), clamp(k * (1.0 + p.linger) - p.linger * unlike, 0.0, 1.0));
         }
         """)
 

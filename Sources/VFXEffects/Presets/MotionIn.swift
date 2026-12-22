@@ -15,7 +15,7 @@ enum MotionIn {
     ]
 
     private static let slides: [Move] = [
-        slide("slideFromLeft", "Slide from Left", -1, 0, "left"), slide("slideFromRight", "Slide from Right", 1, 0, "right"),
+        slide("slideFromLeft", "Slide from Left", -1, 0, "the left"), slide("slideFromRight", "Slide from Right", 1, 0, "the right"),
         slide("slideFromTop", "Slide from Top", 0, -1, "above"), slide("slideFromBottom", "Slide from Bottom", 0, 1, "below"),
         Move("whipIn", "Whip In", .enter, 0.6, "Shoots in from the left with motion blur, leans into the stop and settles.", tags: ["fast", "swish", "energetic", "smear"])
             .keys { s in
@@ -26,7 +26,7 @@ enum MotionIn {
     ]
 
     private static func slide(_ id: String, _ name: String, _ x: Double, _ y: Double, _ word: String) -> Move {
-        Move(id, name, .enter, 0.9, "Glides in from \(word), outside the frame, and takes its time to stop.", tags: ["fly in", "push in", "enter", word])
+        Move(id, name, .enter, 0.9, "Glides into the frame from \(word) and takes its time to stop.", tags: ["fly in", "push in", "enter"])
             .keys { s in let far = s.away(x, y); return [.move([(0, far.x, far.y, .settle), (1, 0, 0, .end)], fixed: true)] }
             .set { $0.blur = true }
     }

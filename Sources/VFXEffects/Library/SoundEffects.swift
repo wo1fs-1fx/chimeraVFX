@@ -332,16 +332,16 @@ enum SoundEffects {
         about: "Makes the sound coarse and digital, like an old game console or sampler.",
         tags: ["8 bit", "8-bit", "lo-fi", "lofi", "retro game", "chiptune", "sampler", "digital", "downsample"],
         params: [
-            .number("bits", "Bits", 8, 1...16, .none, "Fewer bits, more noise and grit"),
+            .number("bits", "Bits", 6, 1...16, .none, "Fewer bits, more noise and grit. They are counted from the loudest parts, so quiet sounds get as much"),
             .number("rate", "Sample Rate", 11_025, 200...48_000, .hertz, "Lower is duller and more metallic", slider: 1000...32_000),
             .toggle("smooth", "Smooth", false, "Takes away the metallic ringing above the sample rate"),
             .percent("blend", "Blend", 100, 0...100, "How much is crushed; the rest stays clean"),
         ],
         presets: [
-            EffectPreset("Game Console", ["bits": 5, "rate": 12_000]),
-            EffectPreset("Handheld", ["bits": 4, "rate": 8000]),
-            EffectPreset("Old Sampler", ["bits": 12, "rate": 26_000, "smooth": true]),
-            EffectPreset("Broken", ["bits": 3, "rate": 3500]),
+            EffectPreset("Game Console", ["bits": 4, "rate": 12_000]),
+            EffectPreset("Handheld", ["bits": 3.5, "rate": 8000]),
+            EffectPreset("Old Sampler", ["bits": 8, "rate": 26_000, "smooth": true]),
+            EffectPreset("Broken", ["bits": 2.5, "rate": 3500]),
         ])
 
     static let tapeWobble = effect(
