@@ -220,16 +220,20 @@ extension Stage {
         return abs(v.z) > 1e-6 ? list + [step("depth", .number(v.z), 0)] : list
     }
 
-    /// For shapes that are only filled: an outline in the same color, to draw, and a filling that comes last or leaves first.
+    /// For filled shapes: the filling comes last or leaves first. One without an outline gets one in the same color, to draw.
     func outlined(arriving: Bool) -> [Track] {
         func color(_ id: String) -> RGBA { clip.prop(id).value.color }
-        let fill = color("fill"), line = color("stroke")
-        guard clip.prop("strokeWidth").value.number == 0, fill.a > 0, !["line", "arrow"].contains(clip.prop("shape").value.text) else { return [] }
+        let fill = color("fill"), line = color("stroke"), shape = clip.prop("shape").value.text
+        // (Those have no inside.)
+        guard fill.a > 0, !["line", "arrow", "arc"].contains(shape), shape != "path" || clip.prop("path").value.outline.closed else { return [] }
         func track(_ id: String, _ k: [(Double, Value, Curve)], times: Bool) -> Track { Track(target: .clip(id), times: times, fixed: true, keys: Prop(k.map { ($0.0, $0.1, $0.2) }, path: false)) }
         let wide = Value.number(6 * u), none = Value.color(RGBA(0, 0, 0, 0)), clear = Value.color(RGBA(1, 1, 1, 0)), full = Value.color(RGBA(1, 1, 1, 1))
         let same = Value.color(RGBA(fill.r - line.r, fill.g - line.g, fill.b - line.b, 1 - line.a))
-        var out = [track("strokeWidth", arriving ? [(0, wide, .even), (0.72, wide, .fade), (1, 0, .end)] : [(0, 0, .fade), (0.28, wide, .even), (1, wide, .end)], times: false),
+        var out: [Track] = []
+        if clip.prop("strokeWidth").value.number == 0 {
+            out = [track("strokeWidth", arriving ? [(0, wide, .even), (0.72, wide, .fade), (1, 0, .end)] : [(0, 0, .fade), (0.28, wide, .even), (1, wide, .end)], times: false),
                    track("stroke", arriving ? [(0, same, .step), (1, none, .end)] : [(0, none, .step), (0.04, same, .step), (1, same, .end)], times: false)]
+        }
         for id in ["fill", "fill2"] where color(id).a > 0 {
             out.append(track(id, arriving ? [(0, clear, .even), (0.6, clear, .fade), (1, full, .end)] : [(0, full, .fade), (0.4, clear, .even), (1, clear, .end)], times: true))
         }
