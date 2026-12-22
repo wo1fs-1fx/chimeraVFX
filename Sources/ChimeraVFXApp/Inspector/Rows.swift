@@ -118,9 +118,9 @@ struct SettingBody: View, Equatable {
             Row(columns: columns, label: spec.name, help: spec.help, changed: r.changed, small: spec.small, reset: { desk.model.reset([r.ref], "Reset \(spec.name)") }) { KeyMark(desk: desk, r: r, over: over) } content: {
                 SettingControl(desk: desk, columns: columns, spec: spec, r: r)
             }
-            if spec.kind == .curve {
-                ToneField(points: r.value.curve, lit: r.changed) { v, done in desk.set(r.ref, .curve(v), done) }
-                    .frame(width: columns.full, height: 142).well().padding(.leading, Columns.start).padding(.bottom, 6)
+            if r.large {
+                ToneField(points: r.value.curve, ink: spec.toneInk(r.changed), tones: spec.tones) { v, done in desk.set(r.ref, .curve(v), done) }
+                    .frame(width: columns.full, height: 142).well().padding(.leading, Columns.start).padding(.top, 2).padding(.bottom, 6)
             }
             if r.open || r.code != nil { ExpressionLine(desk: desk, columns: columns, spec: spec, r: r) }
         }
@@ -154,7 +154,7 @@ struct SettingControl: View {
         case .choice: choice
         case .text: WordsRow(desk: desk, columns: columns, spec: spec, r: r)
         case .font: FontField(desk: desk, spec: spec, r: r)
-        case .curve: if r.changed { IconButton("arrow.uturn.backward", "Straight again", size: 20, glyph: 10) { desk.model.reset([r.ref], "Reset \(spec.name)") } }
+        case .curve: curve
         case .outline: TextButton("Edit on the Picture", symbol: "pencil.and.outline", height: 21) { desk.editOutline(r.ref) }
         case .lut: FileField(desk: desk, spec: spec, r: r)
         case .media: MediaField(desk: desk, spec: spec, r: r)
@@ -182,6 +182,20 @@ struct SettingControl: View {
         return HStack(spacing: 6) {
             field(p.x, "X", width: nil) { set(.point(Vec2($0, p.y)), $1) }
             field(p.y, "Y", width: nil) { set(.point(Vec2(p.x, $0)), $1) }
+        }
+    }
+
+    private var curve: some View {
+        HStack(spacing: 4) {
+            if r.changed {
+                IconButton("arrow.uturn.backward", "Straight again", size: 20, glyph: 10) {
+                    // It stays open: the next thing to do is to bend it anew.
+                    desk.curves[r.ref] = r.large
+                    desk.model.reset([r.ref], "Reset \(spec.name)")
+                }
+            }
+            ToneButton(points: r.value.curve, ink: spec.toneInk(r.changed), open: r.large) { withAnimation(.easeOut(duration: 0.14)) { desk.curves[r.ref] = !r.large } }
+                .environment(\.isEnabled, true)
         }
     }
 
@@ -226,9 +240,10 @@ extension ParamSpec {
     var small: CGFloat? {
         switch kind {
         case .toggle: return Switch.width
-        case .angle, .number where isSeed: return 21 + Columns.gap + Columns.value
+        case .angle: return 21 + Columns.gap + Columns.value
+        case .number: return isSeed ? 21 + Columns.gap + Columns.value : nil
         case .color: return ColorWell.swatch + Columns.gap + Columns.value
-        case .curve: return 20
+        case .curve: return 24 + Columns.value
         default: return nil
         }
     }

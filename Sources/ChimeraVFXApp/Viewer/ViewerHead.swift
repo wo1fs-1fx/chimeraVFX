@@ -69,13 +69,16 @@ extension ViewerView {
     /// What the tool in hand does with what is selected.
     var hint: String? {
         let k = model.clip.flatMap { $0.kind.isVisual && !$0.locked ? $0 : nil }, name = k.map { "“\($0.name.count > 24 ? $0.name.prefix(23) + "…" : $0.name)”" }
-        if model.viewer.picking { return "Click a color" }
+        if model.viewer.picking { return "Click a color, Esc to cancel" }
         if model.viewer.typing != nil { return "⌘↩ or a click elsewhere when you are done" }
         switch model.viewer.tool {
-        case .select: return model.mask != nil ? "Esc goes back to the clip" : nil
+        case .select:
+            let m = model.mask.flatMap { k?.mask($0) }
+            guard m != nil || model.viewer.shaping != nil else { return nil }
+            return m == nil || m?.shape == .path ? "Click the line to add a point, ⌥-click a point to curve it, Esc to finish" : "Drag the mask by its handles, Esc to finish"
         case .rectangle, .ellipse: return name.map { "Drag to draw a mask on \($0)" } ?? "Drag to draw a shape"
-        case .pen: return (name.map { "Mask on \($0)" } ?? "New shape") + ": click for corners, drag for curves"
-        case .text: return "Click where the text should go"
+        case .pen: return (k?.isBlankShape ?? false ? "Draw the shape" : name.map { "Mask on \($0)" } ?? "New shape") + ": click for corners, drag for curves"
+        case .text: return "Click where the text should go, or drag to set its width"
         case .crop: return name.map { "Crop \($0), then press ↩" }
         }
     }
@@ -186,7 +189,7 @@ private struct LookMenu: View {
                 ActionItem("Handles", "h", .shift, on: { v.handles }) { v.handles.toggle() },
                 ActionItem("Snapping", on: { v.snapping }) { v.snapping.toggle() },
                 .separator(),
-                ActionItem("Safe Areas and Center", "'", on: { v.guides }) { v.guides.toggle() },
+                ActionItem("Safe Areas", "'", on: { v.guides }) { v.guides.toggle() },
                 ActionItem("Grid", "'", [.command, .option], on: { v.grid }) { v.grid.toggle() },
                 ActionItem("Checkerboard", on: { v.checker }) { v.checker.toggle() },
                 .separator(),

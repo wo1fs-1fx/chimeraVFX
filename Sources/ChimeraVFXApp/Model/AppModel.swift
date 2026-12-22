@@ -131,9 +131,13 @@ final class AppModel {
     /// Back to the start screen.
     func close() { whenSaved { [weak self] in self?.forget() } }
 
-    /// Lets go of the open project, saved or not.
+    /// Lets go of the open project, saved or not, and of what was going on in it: in the next one the same ids are other things.
     private func forget() {
         player.pause()
+        player.tryOut(nil)
+        viewer.endPick(nil)
+        viewer.bypass = nil; viewer.typing = nil; viewer.fullScreen = false
+        Flyout.shared.close()
         saving?.cancel()
         unsaved = false; saveProblem = nil
         project = nil
@@ -142,7 +146,7 @@ final class AppModel {
         undone = []; done = []
         clearSelection()
         problems = [:]
-        timeline.opened = []
+        timeline.opened = []; timeline.curves = []; timeline.renaming = nil
         Saved.set("lastProject", nil)
     }
 
@@ -155,8 +159,10 @@ final class AppModel {
 
     /// There are changes that aren't on disk yet.
     private(set) var unsaved = false
-    /// Why they can't be saved. It is tried again and again.
-    private(set) var saveProblem: Error?
+    /// Why they can't be saved, in plain words. It is tried again and again.
+    private(set) var saveProblem: String?
+    /// The message that said so.
+    @ObservationIgnored private var complaint: Toast?
     /// Seconds: how long the work rests before it is saved, how long it waits for that at most, how long until the next try after a failure.
     @ObservationIgnored var saveDelay = (rest: 0.8, most: 5.0, again: 10.0)
     @ObservationIgnored private var saving: DispatchWorkItem?
@@ -190,17 +196,9 @@ final class AppModel {
                 guard self.project?.id == p.id else { return self.saveSoon() }
                 let first = self.saveProblem == nil
                 self.saved(version, r)
-                if first, let e = self.saveProblem { self.say("“\(p.name)” is not saved. \(AppModel.why(e))", bad: true) }
+                if first, let why = self.saveProblem { self.say("“\(p.name)” is not saved. \(why)", bad: true); self.complaint = self.toast }
             } }
         }
-    }
-
-    /// A failed save in plain words.
-    static func why(_ e: Error) -> String {
-        let m = e.localizedDescription
-        if m.contains("No space left") { return "The disk is full." }
-        if m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") { return "Its folder can't be changed." }
-        return m
     }
 
     /// What became of a version of the project that was to be written.
@@ -209,7 +207,12 @@ final class AppModel {
         if case .failure(let e) = r { problem = e }
         // Somebody else saved it since it was read here: both versions stay, theirs on screen and this one an undo away.
         if problem is ProjectChanged, let id = project?.id, let theirs = try? store.load(id) { takeOver(theirs); problem = nil }
-        if problem != nil || saveProblem != nil { saveProblem = problem }
+        if let m = problem?.localizedDescription {
+            saveProblem = m.contains("No space left") ? "The disk is full." : (m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") ? "Its folder can't be changed." : m)
+        } else if saveProblem != nil {
+            saveProblem = nil
+            if let c = complaint, toast == c { endToast() }
+        }
         unsavedSince = Date()
         if problem != nil { save(in: saveDelay.again) } else if version == revision { saving?.cancel(); unsaved = false } else { save(in: saveDelay.rest) }
     }
@@ -218,6 +221,7 @@ final class AppModel {
     /// both versions are here now.
     @discardableResult
     func saveNow() -> Bool {
+        endTyping()
         guard unsaved, let p = project else { return true }
         let store = store
         // (A version that is being written at this moment comes first.)
@@ -225,15 +229,18 @@ final class AppModel {
         return !unsaved
     }
 
+    /// A value that is being typed is taken over, as with a click elsewhere: it would be lost, or missing in what is made of the project.
+    func endTyping() { for w in NSApplication.shared.windows where w.firstResponder is NSText { w.makeFirstResponder(nil) } }
+
     /// Runs what takes the open project away once all of it is on disk. When it can't be saved it stays, and the person is asked.
     func whenSaved(_ next: @escaping @MainActor () -> Void) { if saveNow() { next() } else { askAboutSaving(next) } }
 
     /// For when `saveNow()` said no.
     func askAboutSaving(_ next: @escaping @MainActor () -> Void) {
         // (With two versions there is nothing to ask: a message offers the other one.)
-        guard let p = project, let e = saveProblem else { return }
+        guard let p = project, let why = saveProblem else { return }
         panels.over = nil; panels.showExport = false
-        panels.question = Question(title: "“\(p.name)” can't be saved", text: "\(AppModel.why(e))\n\nWhat you changed since it was last saved is only here.", button: "Try Again",
+        panels.question = Question(title: "“\(p.name)” can't be saved", text: "\(why)\n\nWhat you changed since it was last saved is only here.", button: "Try Again",
                                    other: .init(button: "Discard Changes") { [weak self] in self?.forget(); next() }) { [weak self] in self?.whenSaved(next) }
     }
 
@@ -242,8 +249,8 @@ final class AppModel {
     /// A version of the project to go back to, with what was selected then.
     struct Step {
         fileprivate(set) var name: String, who: String?, before: Project
-        let selection: Set<ID>, lead: ID?, keys: Set<KeyRef>, transition: TransitionRef?, marker: ID?, effect: ID?, mask: ID?
-        let trail: [ID], playhead: Double
+        let selection: Set<ID>, lead: ID?, keys: Set<KeyRef>, transition: TransitionRef?, marker: ID?, effect: ID?, mask: ID?, trail: [ID]
+        fileprivate(set) var playhead: Double
     }
     private(set) var done: [Step] = []
     private(set) var undone: [Step] = []
@@ -346,6 +353,7 @@ final class AppModel {
         // Back where it began: as if nothing had happened.
         if let b = base, let p = project, p.same(as: b), !done.isEmpty { done.removeLast(); undone = redoable }
         gesture = nil; base = nil; redoable = []; broken = nil
+        if player.playing { player.refresh() }
     }
     /// Another change comes in between: what was dragged so far stays, and what is left of the drag does nothing.
     private func breakGesture() {
@@ -385,9 +393,14 @@ final class AppModel {
     private func step(from: ReferenceWritableKeyPath<AppModel, [Step]>, to: ReferenceWritableKeyPath<AppModel, [Step]>, _ word: String) {
         breakGesture()
         guard let now = project, let s = self[keyPath: from].popLast() else { return }
-        self[keyPath: to].append(step(s.name, s.who, now))
+        // Both ways show where the change was made.
+        let here = compID
         trail = s.trail
+        var back = step(s.name, s.who, now)
+        back.playhead = s.playhead
+        self[keyPath: to].append(back)
         take(s.before)
+        if compID != here { timeline.fit(0, max(5, comp.duration)); player.seek(s.playhead) }
         reselect(s)
         say(s.who.map { "\(word) \(s.name) by \($0)" } ?? "\(word) \(s.name)")
     }
@@ -467,25 +480,51 @@ final class AppModel {
 
     // MARK: Nested compositions
 
+    /// The clips that nested compositions were opened from.
+    @ObservationIgnored private var doors: [ID: ID] = [:]
+
+    /// Into a nested composition. The playhead stays on the same picture, when it was on the clip that plays it.
     func enter(_ comp: ID) {
         guard project?.comp(comp) != nil, comp != compID else { return }
         player.pause()
+        let t = player.time, clips = self.comp.clips.filter { $0.comp == comp }
+        let door = clips.first { $0.id == lead } ?? clips.first { $0.contains(t) } ?? clips.first
+        doors[comp] = door?.id
         clearSelection()
         trail.append(comp)
         timeline.fit(0, max(5, self.comp.duration))
-        player.seek(min(player.time, self.comp.duration))
+        let inside = door.map { $0.sourceTime(at: $0.contains(t) ? t - $0.start : 0) } ?? t
+        player.seek(min(max(0, inside), max(0, self.comp.duration - self.comp.frame)))
         player.refresh()
     }
 
-    /// Back out, to the `level`th composition (0 is the main one).
+    /// Back out, to the `level`th composition (0 is the main one). The playhead stays on the same picture, and the clip that shows it is selected.
     func leave(to level: Int) {
         guard level < trail.count else { return }
         player.pause()
+        var t = player.time, door: Clip?
+        while trail.count > level {
+            let inner = trail.removeLast(), clips = comp.clips.filter { $0.comp == inner }
+            door = clips.first { $0.id == doors[inner] } ?? clips.first
+            if let k = door { t = place(k, showing: t) }
+        }
         clearSelection()
-        trail = Array(trail.prefix(level))
+        if let k = door { select(k.id) }
         timeline.fit(0, max(5, comp.duration))
-        player.seek(min(player.time, comp.duration))
+        player.seek(min(t, comp.duration))
         player.refresh()
+    }
+
+    /// When a clip shows the moment `s` of what it plays.
+    private func place(_ k: Clip, showing s: Double) -> Double {
+        var x = (s - k.sourceIn) / max(0.001, k.speed)
+        if k.reversed { x = k.duration - x }
+        if let r = k.props["timeRemap"], !r.keys.isEmpty {
+            // This can't be turned around: the nearest of its frames is looked for.
+            let step = max(comp.frame, k.duration / 2000)
+            x = stride(from: 0, to: k.duration, by: step).min { abs(k.sourceTime(at: $0) - s) < abs(k.sourceTime(at: $1) - s) } ?? 0
+        }
+        return comp.snapToFrame(k.start + min(max(0, x), max(0, k.duration - comp.frame)))
     }
 
     // MARK: Values at the playhead

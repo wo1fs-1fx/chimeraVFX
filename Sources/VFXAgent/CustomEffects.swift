@@ -28,7 +28,7 @@ public enum CustomEffects {
     static func save(_ j: JSON) throws -> EffectDef {
         let def = try read(j)
         if !isMine(def.id), let d = EffectRegistry.shared[def.id] { throw CommandError("“\(d.id)” is the built-in effect \(d.name). Give yours another name.") }
-        try check(def, j)
+        try check(def)
         try Files.write(j.data(pretty: true), to: folder.appendingPathComponent("\(def.id).json"))
         add(def)
         return def
@@ -40,11 +40,10 @@ public enum CustomEffects {
         lock.lock(); mine.remove(id); lock.unlock()
     }
 
-    /// Compiles it. The compiler keeps what it made by id, so every try gets an id of its own.
-    private static func check(_ def: EffectDef, _ j: JSON) throws {
-        let probe = "\(def.id)Try\(UInt32.random(in: 0...UInt32.max))"
-        guard let e = GPU.shared.check(try read(j, id: probe)) else { return }
-        let lines = e.replacingOccurrences(of: probe, with: "shader").replacingOccurrences(of: "shader: the shader does not compile: ", with: "").components(separatedBy: " | ")
+    /// Compiles it. What comes out is kept for when it is used.
+    private static func check(_ def: EffectDef) throws {
+        guard let e = GPU.shared.check(def) else { return }
+        let lines = e.replacingOccurrences(of: "\(def.id): the shader does not compile: ", with: "").components(separatedBy: " | ").map { $0.hasPrefix("\(def.id):") ? "shader" + $0.dropFirst(def.id.count) : $0 }
         let source = def.shader.components(separatedBy: "\n")
         // "shader:3:12: error: …" with the line it is about.
         let shown = lines.map { l -> String in
@@ -57,9 +56,9 @@ public enum CustomEffects {
 
     // MARK: Reading a definition
 
-    static func read(_ j: JSON, id fixed: String? = nil) throws -> EffectDef {
+    static func read(_ j: JSON) throws -> EffectDef {
         guard let name = j.first("name", "title")?.text ?? j["id"]?.text, !name.isEmpty else { throw CommandError("The effect needs a “name”.") }
-        let id = fixed ?? camel(j["id"]?.text ?? name)
+        let id = camel(j["id"]?.text ?? name)
         guard !id.isEmpty else { throw CommandError("“\(name)” has no letters or digits to make an id from.") }
         guard var shader = j.first("shader", "code", "source", "metal")?.text else { throw CommandError("The effect needs a “shader”: Metal text with a function float4 effect(FX fx, P p).") }
         let kind = try j["kind"]?.text.map { s -> EffectDef.Kind in
@@ -95,7 +94,7 @@ public enum CustomEffects {
             guard let n = p["name"]?.text, let v = (p["values"] ?? p["params"])?.object else { return nil }
             return EffectPreset(n, v.compactMapValues { x in (try? x.decode(Value.self)) })
         }
-        let clock = ["fx.time", "fx.frame", "fx.beat", "fx.loud"].contains { shader.contains($0) }
+        let clock = ["fx.time", "fx.frame", "fx.beat", "fx.loud", "fx.progress"].contains { shader.contains($0) }
         return EffectDef(id, name, category, kind: kind, about: j.first("about", "description")?.text ?? "\(name), made with create_effect.", tags: j["tags"]?.strings ?? [], params: params, presets: presets,
                          passes: passes, assets: try (j["assets"]?.strings ?? []).map(asset), memory: try memory(j["memory"], source), animated: j["animated"]?.bool ?? clock,
                          margin: try source(j["margin"], "“margin”"), shader: shader)

@@ -9,13 +9,15 @@ final class EasePadView: NSView {
     /// The ease, and the ones of other selected moves that are different.
     private(set) var shape: EaseShape?
     private var others: [EaseShape] = []
-    /// Reports a drag: the new handles, and whether it is over.
-    var change: ((CubicEase, Bool) -> Void)?
+    /// Reports the handles as they are dragged, and whether the drag has just begun. False once it was given up with Escape.
+    var change: ((CubicEase, Bool) -> Bool)?
+    /// The handle was let go of.
+    var ended: (() -> Void)?
     /// A double-click on a handle.
     var reset: ((_ out: Bool) -> Void)?
 
     private let dot = CALayer(), rider = CALayer()
-    private var held: (out: Bool, off: CGPoint)?
+    private var held: (out: Bool, off: CGPoint, moved: Bool)?
     private var hot: Bool?
     private var lo = -0.25, hi = 1.25
     private var over = false
@@ -174,22 +176,22 @@ final class EasePadView: NSView {
         let p = convert(e.locationInWindow, from: nil)
         guard let out = nearest(p), let k = knob(out) else { return }
         if e.clickCount == 2 { reset?(out); return }
-        held = (out, CGPoint(x: k.x - p.x, y: k.y - p.y))
+        held = (out, CGPoint(x: k.x - p.x, y: k.y - p.y), false)
         rest()
         needsDisplay = true
     }
 
-    override func mouseDragged(with e: NSEvent) { if held != nil { drag(convert(e.locationInWindow, from: nil), e.modifierFlags, done: false) } }
+    override func mouseDragged(with e: NSEvent) { if held != nil { drag(convert(e.locationInWindow, from: nil), e.modifierFlags) } }
     override func mouseUp(with e: NSEvent) {
-        guard held != nil else { return }
+        guard let h = held else { return }
         held = nil
-        if case .handles(let c)? = shape { change?(c, true) }
+        if h.moved { ended?() }
         aim()
         needsDisplay = true
         run(once: !over)
     }
 
-    private func drag(_ p: NSPoint, _ f: NSEvent.ModifierFlags, done: Bool) {
+    private func drag(_ p: NSPoint, _ f: NSEvent.ModifierFlags) {
         guard let h = held, case .handles(var c)? = shape else { return }
         let q = CGPoint(x: p.x + h.off.x, y: p.y + h.off.y)
         var x = ((q.x - area.minX) / area.width).clamped(0, 1), y = (lo + (area.maxY - q.y) / area.height * (hi - lo)).clamped(-1.4, 2.4)
@@ -205,9 +207,10 @@ final class EasePadView: NSView {
         // Option: the other handle mirrors it.
         if f.contains(.option) { if h.out { c.x2 = 1 - x; c.y2 = 1 - y } else { c.x1 = 1 - x; c.y1 = 1 - y } }
         guard .handles(c) != shape else { return }
-        shape = .handles(c)
         needsDisplay = true
-        change?(c, done)
+        guard change?(c, !h.moved) ?? false else { held = nil; return }
+        shape = .handles(c)
+        held?.moved = true
     }
 }
 
@@ -223,21 +226,23 @@ struct EasePad: NSViewRepresentable {
         return v
     }
     func updateNSView(_ v: EasePadView, context: Context) {
-        v.change = { c, done in state.shape(all: c, done) }
+        v.change = { c, first in state.shape(all: c, first) }
+        v.ended = { state.model.endGesture() }
         v.reset = { out in state.level(out) }
         v.show(shape, others)
     }
 }
 
 extension CurveState {
-    /// Gives every move the same two handles; each keeps its own values and times.
-    func shape(all c: CubicEase, _ done: Bool) {
-        if !done {
-            model.editMoves(moves, "Shape Ease", gesture: "ease pad") { p, m, path in
-                p.setHandle(m.index, out: true, x: c.x1, y: c.y1, path: path, dims: m.dims)
-                p.setHandle(m.index, out: false, x: c.x2, y: c.y2, path: path, dims: m.dims)
-            }
-        } else { model.endGesture() }
+    /// Gives every move the same two handles; each keeps its own values and times. False when the drag was given up.
+    func shape(all c: CubicEase, _ first: Bool) -> Bool {
+        if first { shaping = model.givenUp }
+        guard shaping == model.givenUp else { return false }
+        model.editMoves(moves, "Shape Ease", gesture: "ease pad") { p, m, path in
+            p.setHandle(m.index, out: true, x: c.x1, y: c.y1, path: path, dims: m.dims)
+            p.setHandle(m.index, out: false, x: c.x2, y: c.y2, path: path, dims: m.dims)
+        }
+        return true
     }
 
     /// One handle back to easy ease.

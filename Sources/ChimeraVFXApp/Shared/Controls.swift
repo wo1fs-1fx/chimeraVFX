@@ -75,8 +75,9 @@ struct TextButton: View {
             .overlay(RoundedRectangle(cornerRadius: r).strokeBorder((main ? NSColor.clear : (over ? Theme.edgeHover : Theme.edge)).ui, lineWidth: 1))
             .contentShape(Rectangle())
         }
+        // (SwiftUI dims a button that can't be pressed by itself.)
         .buttonStyle(.plain)
-        .opacity(enabled ? 1 : (style == .accent ? 0.7 : 0.4))
+        .opacity(enabled || style != .accent ? 1 : 0.7)
         .onHover { over = $0 }
     }
 
@@ -110,7 +111,7 @@ struct Segments<T: Hashable>: View {
                         if let s = it.symbol { Image(systemName: s).font(.system(size: 11.5, weight: .medium)) } else { Text(it.title ?? "").font(Theme.font(11, on ? 650 : 520).ui) }
                     }
                     .foregroundStyle((on ? Theme.accentBright : Theme.text2).ui)
-                    .padding(.horizontal, it.symbol == nil ? 9 : 7)
+                    .padding(.horizontal, fills ? 3 : (it.symbol == nil ? 9 : 7))
                     .frame(maxWidth: fills ? .infinity : nil)
                     .frame(height: height - 4)
                     .background(RoundedRectangle(cornerRadius: 5).fill((on ? Theme.accentDeep.faded(0.45) : .clear).ui))

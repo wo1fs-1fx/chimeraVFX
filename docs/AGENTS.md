@@ -1,0 +1,441 @@
+# chimeraVFX for agents
+
+<!-- Made by "chimeravfx docs" from Sources/VFXAgent (Guide.swift and the table of commands). Change it there. -->
+
+chimeraVFX is a video editor for the Mac: a magnetic timeline, keyframes with easing, effects, titles, music. Agents
+edit in it with the `chimeravfx` command, over MCP, or over a local HTTP API. All three run the same commands on the
+same projects. With the app open, every change shows up there at once, and the person can undo it like one of their
+own; without the app the commands work on the project files. Nothing leaves the Mac.
+
+## Connect
+
+**Command line.** The tool is inside the app, and `scripts/install.sh` links it to `~/.local/bin/chimeravfx`:
+
+```bash
+/Applications/chimeraVFX.app/Contents/Helpers/chimeravfx --help
+```
+
+```bash
+chimeravfx guide                       # how to make good videos: the text below
+chimeravfx ops                         # all commands; "chimeravfx help add_clip" tells all about one
+chimeravfx create_project "Trip to Rome" format=vertical
+chimeravfx add_clip trip-to-rome ~/Movies/rome/forum.mov in=2 duration=4
+chimeravfx add_text trip-to-rome "Rome" at=0.5 duration=3 motion="Rise, Fade Out"
+chimeravfx set trip-to-rome c1 scale=110 opacity=80%
+chimeravfx render_frame trip-to-rome at=1 --picture frame.jpg
+chimeravfx apply edit.json trip-to-rome      # a list of commands as one step; "-" reads standard input
+chimeravfx export_video trip-to-rome file=~/Desktop/rome.mp4
+```
+
+`--json` prints the whole reply, `--agent <name>` (or `CHIMERAVFX_AGENT`) says who makes the changes, `--offline` works on the
+files even when the app is open, `CHIMERAVFX_PROJECT` names the project for commands without one, and `CHIMERAVFX_HOME` is
+another folder for projects. `name=@file` puts in what is in a file.
+
+**MCP.** `chimeravfx mcp` is an MCP server on standard input and output. Claude Code:
+
+```bash
+claude mcp add chimeravfx -- /Applications/chimeraVFX.app/Contents/Helpers/chimeravfx mcp
+```
+
+Other clients (`mcpServers` JSON):
+
+```json
+{ "mcpServers": { "chimeravfx": { "command": "/Applications/chimeraVFX.app/Contents/Helpers/chimeravfx", "args": ["mcp"] } } }
+```
+
+Tools: `guide`, `help`, `list_projects`, `create_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `analyze_media`, `add_clip`, `add_text`, `add_title`, `add_shape`, `add_generator`, `get_clip`, `set`, `split`, `trim`, `move`, `delete_clips`, `speed_ramp`, `animate`, `apply_motion`, `list_effects`, `describe_effect`, `add_effect`, `set_effect`, `remove_effect`, `apply_look`, `add_transition`, `add_captions`, `remove_silence`, `cut_to_beat`, `render_frame`, `contact_sheet`, `check`, `export_video`, `export_status`, `batch`.
+
+Every other command can be called by its name too, or inside `batch`. For small models `"args": ["mcp", "--tools", "basic"]` shows
+only `guide`, `list_projects`, `create_project`, `read_project`, `import_media`, `add_clip`, `add_text`, `set`, `delete_clips`, `animate`, `list_effects`, `add_effect`, `add_transition`, `cut_to_beat`, `render_frame`, `export_video`, `batch`. `--tools all` shows every command, `--tools add_clip,set,render_frame` just these. Pictures come back as images. The
+name of the client is the author of its changes.
+
+**HTTP.** While the app is open it listens on `127.0.0.1:47830`, or the next free port; `chimeravfx serve` does the same without the
+app. `~/Library/Application Support/chimeraVFX/agent.json` holds the port and a token that only the user can read. Send commands to
+`POST /v1/command` with `Authorization: Bearer <token>`, and your name in `X-Chimera-Actor`. `GET /v1/ops` describes all commands,
+`GET /v1/projects` lists the projects, `GET /v1/health` needs no token. Requests of web pages (with an `Origin`) are refused.
+Pictures are base64 in `picture`; with `Accept: image/png` or `image/jpeg` the answer is the picture itself. With
+`Accept: application/x-ndjson` progress comes in lines before the reply.
+
+```python
+import json, pathlib, urllib.request
+
+info = json.loads((pathlib.Path.home() / "Library/Application Support/chimeraVFX/agent.json").read_text())
+
+def vfx(**command):
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{info['port']}/v1/command",
+        data=json.dumps(command).encode(),
+        headers={"Authorization": f"Bearer {info['token']}", "Content-Type": "application/json", "X-Chimera-Actor": "my-agent"})
+    return json.load(urllib.request.urlopen(request))
+
+project = vfx(op="create_project", name="Trip to Rome", format="vertical")["project"]
+reply = vfx(op="add_clip", project=project, media="/Users/me/Movies/rome/forum.mov", duration=4)
+print(reply["message"], reply["data"]["clip"])
+```
+
+## What comes back
+
+```json
+{"ok": true, "message": "Added c1 “forum” at 0:00.00–0:04.00 on the main lane. The timeline is 0:04.00 long.",
+ "project": "trip-to-rome", "data": {"clip": "c1", "clips": ["c1"], "start": 0, "end": 4, "lane": 0}, "warnings": []}
+```
+
+`message` is written to be read: it names what was made or changed, and an error (`"ok": false`) says what to do instead
+(`There is no effect “glwo”. Did you mean “Glow”?`). `warnings` tell what was ignored or looks wrong. `data` has the same ids and
+numbers for programs. Over MCP the message and the warnings are the text of the result.
+
+## Making videos with chimeraVFX
+
+A project is one video. Its timeline has lanes:
+- The main lane (0) is the story. Its clips follow each other without gaps; when one goes, the rest closes up.
+- Lanes 1, 2, 3 lie on top of it: titles, logos, picture in picture.
+- Lanes -1, -2 lie below it: music and voice.
+
+Times are seconds. "0:03.5", "50%", "end", "end-2", "beat 8" and "end of c2" work too. Positions are pixels from the middle of the frame, y goes down; "top right" works too. Every reply names what it made: c1 is a clip, m1 a file, e1 an effect. Clips also go by their name, or "all", "main lane", "lane 1", "images", "texts", "captions", "last". An error says how to put it right, a Note says what was ignored. Every change can be undone.
+
+### Way of working
+1. START: create_project with a name and a format (landscape, vertical, square). To go on with an old one: list_projects, read_project.
+2. LOOK: import_media with full paths of files or folders, then look_at_media at what matters: it shows the file, and says what is in every shot and where it is best.
+3. CUT: cut_to_beat makes a whole montage from music and media. Or tell it shot by shot: add_clip ("in" and "duration" pick the good part), then trim, split, move, delete_clips.
+4. ADD what it needs: titles (add_title, add_text), movement (apply_motion, animate), one look (apply_look), effects (list_effects finds them: "old tape", "glow"), transitions, music, captions.
+5. CHECK: contact_sheet shows the whole video, render_frame one moment. Look at every title and every effect you made. check finds black gaps, unreadable text and distorted sound. Repair, then look again.
+6. EXPORT: export_video. "format": "srt" writes the captions as a file.
+
+### Many steps at once
+batch runs commands as one step: all of them, or none when one fails. "as" gives a step a name for the ones after it: "$shot.clip". This makes a whole video:
+```json
+{"op": "batch", "ops": [
+  {"op": "create_project", "name": "Rome", "format": "vertical"},
+  {"op": "add_clip", "media": ["/Users/me/rome/forum.mov", "/Users/me/rome/market.mov", "/Users/me/rome/sunset.jpg"], "duration": 3},
+  {"op": "fit_media"},
+  {"op": "add_transition", "clip": "all", "transition": "crossfade", "duration": 0.4},
+  {"op": "apply_motion", "clip": "images", "motion": "Slow Push In"},
+  {"op": "add_title", "title": "Clean Title", "texts": ["Rome", "three days in May"], "at": 0.5, "duration": 3},
+  {"op": "apply_look", "clip": "all", "look": "Honey Hour", "strength": 70},
+  {"op": "add_clip", "media": "/Users/me/music/song.mp3", "end": "end", "volume": 80, "fadeOut": 1.5},
+  {"op": "contact_sheet"}
+]}
+```
+
+### What makes it good
+- The strongest picture comes first. Shots last 1.5 to 4 seconds, less where the music is loud. Cut on the beat.
+- Titles have at most six words, are big, stay inside the frame, and stay for a second plus 0.3 for each word.
+- Movement speeds up and slows down (an ease). Only slow zooms over a whole clip are linear.
+- One look for all of it, one kind of transition, one or two strong effects where they matter. Most cuts need nothing.
+- No black bars: fit_media. Music under a voice at 25 to 35 percent, or with the effect ducking.
+- It ends on purpose: with the music, a fade or a last title.
+
+## What makes a video good
+
+### Rhythm
+- Open with the best picture. The first two seconds decide whether people stay.
+- A shot stays until it has been understood: 1.5 to 4 seconds. Calm music takes long ones, a loud part half a second to one.
+- Cut on beats: analyze_media with "markers": true, then use times like "beat 8". cut_to_beat does all of that.
+- Cut in the middle of a movement, not when it has stopped. Two shots of the same thing from the same place look like a mistake; put another one between them.
+- Speech: remove_silence takes the pauses out. Hide those cuts with other pictures on lane 1, or a small zoom ("scale": 108) on every other piece.
+- Stop while it is good. 15 to 30 seconds are enough for a montage.
+
+### Titles
+- One idea, up to six words. Nobody reads two texts at once.
+- Time to read: one second plus 0.3 seconds for each word. It arrives in half a second and leaves faster than it came.
+- Big: a headline is about 10 percent of the frame's height, small lines not under 4 percent.
+- Readable: over a calm part of the picture, or with "boxColor": "#000000B0" or a shadow (effect dropShadow).
+- Room at the edges. In vertical videos keep the lowest quarter and the right edge free: the apps put their buttons there.
+- One font, two weights. add_title has finished designs (list_titles) that beat most of what can be built by hand.
+
+### Movement
+- Things that move ease: "easyEase", "easeOut" for arriving, "easeIn" for leaving, "overshoot" for playful things. "linear" is for slow zooms, turning wheels and scrolling credits.
+- Little is enough: photos want 4 to 10 percent of zoom over the whole clip (motion "Slow Push In" or "Ken Burns").
+- Arriving takes 0.3 to 0.7 seconds. Several things arrive one after another, 0.1 seconds apart.
+- Fast movements need "motionBlur": true.
+
+### Effects, color, transitions
+- Decide on one world (clean, film, tape, neon) and stay in it. apply_stack puts a whole one on.
+- An effect on an adjustment clip (add_adjustment) works on everything below it, titles too. That is how old tape looks real.
+- The look comes last, on "all", at 50 to 80 percent. Black and white photos together with colored ones look like an accident.
+- Straight cuts are the normal case. A cross dissolve says that time has passed; whip, flash and glitch need a loud beat.
+
+### Sound
+- Music makes half of the effect. It starts at 0, and ends with the picture ("end": "end", "fadeOut": 1.5).
+- Under a voice it is quiet: the effect ducking on the music, or "volume": 30.
+- voiceBoost makes speech clear, lowCut takes rumble out.
+- Mute what disturbs: set with "muted": true, or detach_audio to keep only the sound.
+
+### Is it done?
+Look at contact_sheet as if you saw it for the first time. Is it clear what it is about? Do two shots beside each other look the same? Then render_frame at every title, in the middle of every transition and effect, and at the last moment. check has to find nothing.
+
+## Recipes
+
+Copy one, put in your own files (full paths) and words, send it, look at the picture that comes back. The steps work one by one as well; then every call names the project.
+
+### Beat montage
+Photos, videos or whole folders, cut to a song: short where it is loud, long where it is calm. Without "duration" it takes what the material is good for.
+```json
+{"op": "batch", "ops": [
+  {"op": "create_project", "name": "Summer", "format": "landscape"},
+  {"op": "cut_to_beat", "music": "/Users/me/music/song.mp3", "media": ["/Users/me/summer"], "duration": 20, "look": "Golden Reel"},
+  {"op": "add_title", "title": "Big Headline", "texts": ["Summer 2025"], "at": 0.3, "duration": 2.5},
+  {"op": "contact_sheet"}
+]}
+```
+
+### Vertical short with captions
+Captions come from an SRT file or from a list; their times are those of the video before the pauses are cut out, so add them first. Without "captions" the words are written down from the voice (for that chimeraVFX has to be open, and allowed once to listen).
+```json
+{"op": "batch", "ops": [
+  {"op": "create_project", "name": "Bread", "format": "vertical"},
+  {"op": "add_clip", "media": "/Users/me/talk.mov", "fit": "fill", "as": "talk"},
+  {"op": "add_captions", "style": "Word Pop", "captions": [
+    {"start": 0.1, "end": 1.4, "text": "Nobody tells you this"},
+    {"start": 2, "end": 3.2, "text": "about making bread"}]},
+  {"op": "remove_silence"},
+  {"op": "add_text", "text": "3 bread mistakes", "at": 0, "duration": 2.5, "position": "0, -560", "size": 96, "boxColor": "#000000B0", "motion": "Pop, Fade Out"},
+  {"op": "add_effect", "clip": "main lane", "effect": "voiceBoost"},
+  {"op": "contact_sheet"}
+]}
+```
+
+### Interview
+Pauses out, a name, music that steps back while someone speaks.
+```json
+{"op": "batch", "ops": [
+  {"op": "create_project", "name": "Interview", "format": "landscape"},
+  {"op": "add_clip", "media": "/Users/me/talk.mov"},
+  {"op": "remove_silence"},
+  {"op": "add_effect", "clip": "main lane", "effect": "voiceBoost"},
+  {"op": "add_title", "title": "Clean Line", "texts": ["Ada Lovelace", "Mathematician"], "at": 1, "duration": 3},
+  {"op": "add_clip", "media": "/Users/me/music/song.mp3", "end": "end", "volume": 60, "fadeOut": 2, "effect": "ducking"},
+  {"op": "render_frame", "at": 2}
+]}
+```
+
+### Retro VHS intro
+The tape effect lies over everything on an adjustment clip, so the title looks recorded too.
+```json
+{"op": "batch", "ops": [
+  {"op": "create_project", "name": "Tape intro", "format": "landscape"},
+  {"op": "add_clip", "media": "/Users/me/summer/beach.mov", "duration": 5, "fit": "fill", "as": "shot"},
+  {"op": "animate", "clip": "$shot.clip", "property": "scale", "from": 100, "to": 112, "ease": "linear"},
+  {"op": "add_text", "text": "SUMMER 1994", "at": 0.8, "duration": 3.8, "size": 170, "motion": "Tracking Close, Fade Out"},
+  {"op": "add_transition", "transition": "staticBurst", "clip": "$shot.clip", "side": "start", "duration": 0.6},
+  {"op": "add_adjustment", "effect": "vhs", "preset": "Rented Too Often"},
+  {"op": "render_frame", "at": 2.5}
+]}
+```
+
+### Speed ramp
+Fast up to the moment that counts, slow through it, then on. "time" is seconds from the clip's start. "style": "hero" does it without points.
+```json
+{"op": "batch", "ops": [
+  {"op": "create_project", "name": "Jump", "format": "landscape"},
+  {"op": "add_clip", "media": "/Users/me/summer/jump.mov", "volume": 0, "as": "jump"},
+  {"op": "speed_ramp", "clip": "$jump.clip", "points": [{"time": 0, "speed": 1}, {"time": 1, "speed": 3}, {"time": 1.4, "speed": 0.3}, {"time": 3, "speed": 0.3}, {"time": 3.4, "speed": 1.5}]},
+  {"op": "apply_motion", "clip": "$jump.clip", "motion": "Punch Zoom", "at": 1.4},
+  {"op": "contact_sheet"}
+]}
+```
+
+### Picture in picture
+```json
+{"op": "batch", "ops": [
+  {"op": "create_project", "name": "Reaction", "format": "landscape"},
+  {"op": "add_clip", "media": "/Users/me/screen.mov", "volume": 20},
+  {"op": "add_clip", "media": "/Users/me/talk.mov", "lane": 1, "at": 0.5, "end": "end", "scale": 30, "position": "bottom right", "motion": "Soft Pop", "as": "face"},
+  {"op": "add_effect", "clip": "$face.clip", "effect": "roundCorners", "preset": "Card"},
+  {"op": "render_frame", "at": 2}
+]}
+```
+
+### Text behind a person
+The same clip twice with the text between them; from the copy in front everything but the person is cut away.
+```json
+{"op": "batch", "ops": [
+  {"op": "create_project", "name": "Hello", "format": "landscape"},
+  {"op": "add_clip", "media": "/Users/me/talk.mov", "duration": 4, "as": "person"},
+  {"op": "add_text", "text": "HELLO", "at": 0, "duration": 4, "size": 420, "motion": "Rise"},
+  {"op": "duplicate", "clip": "$person.clip", "lane": 2, "as": "front"},
+  {"op": "add_effect", "clip": "$front.clip", "effect": "cutout"},
+  {"op": "render_frame", "at": 2}
+]}
+```
+
+### Video inside letters
+```json
+{"op": "batch", "ops": [
+  {"op": "create_project", "name": "Ocean", "format": "landscape"},
+  {"op": "add_clip", "media": "/Users/me/summer/beach.mov", "duration": 4, "fit": "fill", "as": "sea"},
+  {"op": "add_text", "text": "OCEAN", "at": 0, "duration": 4, "size": 440, "as": "word"},
+  {"op": "set_matte", "clip": "$sea.clip", "by": "$word.clip"},
+  {"op": "animate", "clip": "$word.clip", "property": "scale", "from": 100, "to": 110, "ease": "linear"},
+  {"op": "render_frame", "at": 2}
+]}
+```
+
+## Commands
+
+Names are read leniently: add_clip, addClip and "add clip" are the same, and so are many other words for a thing. What isn't understood is told, never dropped.
+
+- Times: 3.5, "3.5", "0:03.5", "12f" (frames), "50%", "end", "end-2", "beat 8", "start of c3", "end of c3", the name of a marker.
+- Clips: an id (c3), a name, several with commas, or "all", "main lane", "lane 1", "videos", "images", "texts", "music", "captions", "first", "last", "selected" (in the app).
+- Properties: set takes many at once, for one or many clips: {"op": "set", "project": "trip", "clip": "c1, c2", "set": {"scale": 120, "opacity": "50%", "blend": "screen"}}. get_clip lists what a clip has.
+  All pictures: position, scale, rotation, opacity, anchor, rotationX, rotationY, depth, skew, cropLeft…, blend, fit, motionBlur. Sound: volume, pan, fadeIn, fadeOut, muted. Text: text, font, size, weight, color, tracking, align, wrap, strokeWidth, strokeColor, boxColor, reveal… Shapes: shape, shapeSize, fill, stroke, strokeWidth, corner, trimEnd… Any clip: name, start, duration, speed, lane, enabled.
+- Effect settings: "glow.amount" or "e5.amount" wherever a property is asked for.
+- Animation: animate moves one property from … to … between two times of the clip (0 is its first moment). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
+- Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
+- Colors: names (gold, hot pink) or "#RRGGBB", with two more digits for how opaque.
+- Places: "center", "top left", "bottom", or "x, y" in pixels from the middle; y goes down.
+
+### Projects
+
+| command | arguments | what it does |
+|---|---|---|
+| `status` |  | What is open in the app, where things are, exports that are running |
+| `guide` | `topic?` | How to make good videos with these commands. Read it first |
+| `help` | `command?` | All commands, or everything about one |
+| `list_projects` | `query?` | All projects, the newest first |
+| `create_project` | `name`, `format?`, `width?`, `height?`, `fps?`, `background?` | Makes a project: a video with an empty timeline |
+| `read_project` | `comp?`, `detail?`, `from?`, `to?` | The timeline as text: lanes from top to bottom with their clips, effects, animation, markers, media and problems |
+| `update_project` | `name?`, `format?`, `width?`, `height?`, `fps?`, `background?`, `range?`, `notes?`, `magnetic?`, `shutter?` | Changes the name, frame size, frame rate, background, export range or notes of a project |
+| `duplicate_project` | `name?` | Copies a project, to try something without touching the original |
+| `delete_project` |  | Moves a project to the trash folder of chimeraVFX. Media files stay where they are |
+| `undo` | `steps?` | Takes back the last change (or several) |
+| `redo` | `steps?` | Brings back what was undone |
+| `show` | `time?`, `clip?`, `comp?` | Brings a project, a moment or clips to the screen in the app, for the person watching |
+| `batch` | `ops`, `project?`, `atomic?`, `label?` | Runs several commands as one undo step. A later step can use what an earlier one made: "$1.clip", or "$name.clip" for a step with "as": "name" |
+
+### Media
+
+| command | arguments | what it does |
+|---|---|---|
+| `import_media` | `files`, `describe?` | Brings videos, pictures, sound files or whole folders into a project, and says what is in them |
+| `list_media` | `query?` | The media of a project with sizes, lengths and what they show |
+| `look_at_media` | `media`, `time?`, `count?` | A picture of a media file: frames from all of a video side by side, or one moment. Look before you cut |
+| `analyze_media` | `media`, `find?`, `language?`, `markers?` | Finds the beats and loud parts of music; the shots of a video, what they show and its best moments; pauses, speech and what is said |
+| `remove_media` | `media`, `clips?` | Takes media out of the project. The files themselves stay on the disk |
+| `relink_media` | `media`, `file` | Connects media to its file again after the file was moved, or swaps it for another file |
+
+### Clips
+
+| command | arguments | what it does |
+|---|---|---|
+| `add_clip` | `media`, `at?`, `after?`, `before?`, `lane?`, `how?`, `in?`, `out?`, `duration?`, `end?`, `speed?`, `volume?`, `fit?`, `motion?`, `effect?`, `comp?` | Puts media on the timeline: at the end of the main lane, or where you say. Several files follow each other. Sound goes below, from the start. Properties like scale or opacity can be given too |
+| `add_text` | `text`, `at?`, `duration?`, `end?`, `position?`, `size?`, `color?`, `font?`, `motion?`, `lane?`, `effect?`, `comp?` | Puts text over the video. Any text property can be given: size, font, weight, color, position, strokeWidth, boxColor… |
+| `add_title` | `title`, `texts?`, `at?`, `duration?`, `end?`, `color?`, `lane?`, `comp?` | Puts a designed, animated title on the video: lower thirds, openers, captions, credits (list_titles) |
+| `list_titles` | `query?` | The title designs with their fields |
+| `add_shape` | `shape?`, `at?`, `duration?`, `end?`, `position?`, `size?`, `fill?`, `stroke?`, `strokeWidth?`, `motion?`, `lane?`, `comp?` | Puts a shape over the video: rectangle, ellipse, line, arrow, star, heart, bubble… Any shape property can be given |
+| `add_solid` | `color?`, `duration?`, `at?`, `after?`, `before?`, `lane?`, `how?`, `end?`, `comp?` | Puts a full frame of one color on the timeline, for backgrounds and pauses |
+| `add_adjustment` | `effect?`, `at?`, `duration?`, `end?`, `lane?`, `comp?` | Puts an adjustment clip on top: its effects change everything below it |
+| `add_generator` | `generator`, `settings?`, `preset?`, `at?`, `duration?`, `end?`, `after?`, `before?`, `lane?`, `how?`, `comp?` | Puts a generated picture on the timeline: gradients, particles, audio bars, countdowns… (list_effects with kind generator) |
+| `set` | `clip`, `set?`, `at?`, `comp?` | Changes properties of one or many clips: position, scale, rotation, opacity, volume, crop…, text and shape properties, name, blend, fit, speed, start, duration, lane, muted, enabled, parent… |
+| `get_clip` | `clip`, `comp?` | Everything about a clip: times, source, all properties with units, keyframes, effects with their settings |
+| `split` | `at`, `clip?`, `comp?` | Cuts clips in two at one or more times. The left part keeps its id |
+| `trim` | `clip`, `start?`, `end?`, `duration?`, `in?`, `out?`, `ripple?`, `comp?` | Cuts something off the start or end of a clip, or gives it another length. Later clips on the main lane follow |
+| `move` | `clip`, `to?`, `by?`, `after?`, `before?`, `lane?`, `comp?` | Moves clips to another time, place in the row or lane |
+| `delete_clips` | `clip`, `ripple?`, `comp?` | Removes clips. The main lane closes the gap |
+| `delete_range` | `from`, `to`, `keep?`, `comp?` | Takes a stretch of time out of the whole timeline, on all lanes, and closes the gap |
+| `duplicate` | `clip`, `to?`, `count?`, `lane?`, `comp?` | Copies clips with everything on them |
+| `slip` | `clip`, `by?`, `in?`, `comp?` | Shows an earlier or later part of the file without moving the clip |
+| `set_lane` | `lane`, `name?`, `hidden?`, `muted?`, `locked?`, `comp?` | Names, hides, mutes or locks a whole lane |
+| `group` | `clip`, `name?`, `comp?` | Puts clips into one clip (a nested composition), to move, animate or grade them together |
+| `ungroup` | `clip`, `comp?` | Takes a group apart again |
+| `detach_audio` | `clip`, `comp?` | Puts the sound of videos on a lane of its own, to cut or move it apart from the picture |
+| `freeze_frame` | `clip`, `at`, `duration?`, `comp?` | Holds one frame of a video for a while; the rest plays on after it |
+| `reverse` | `clip`, `on?`, `comp?` | Plays clips backwards, or forwards again |
+| `speed_ramp` | `clip`, `style?`, `points?`, `smooth?`, `comp?` | Changes the speed of a video while it plays: fast, then slow motion, then fast again |
+| `replace_media` | `clip`, `media`, `in?`, `comp?` | Puts another file into a clip; its place, movement and effects stay |
+
+### Motion
+
+| command | arguments | what it does |
+|---|---|---|
+| `animate` | `clip`, `property`, `from?`, `to?`, `start?`, `end?`, `duration?`, `ease?`, `keyframes?`, `loop?`, `comp?` | Moves a property from one value to another with keyframes: position, scale, opacity, rotation, volume, reveal, any effect setting |
+| `ease` | `clip`, `property?`, `ease?`, `influence?`, `speed?`, `keyframe?`, `side?`, `comp?` | Changes how existing keyframes speed up and slow down |
+| `clear_animation` | `clip`, `property?`, `comp?` | Removes keyframes and expressions; the clip stays as it is in its middle |
+| `apply_motion` | `clip`, `motion`, `duration?`, `amount?`, `at?`, `comp?` | Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_motions) |
+| `list_motions` | `query?` | The ready-made movements |
+| `set_expression` | `clip`, `property`, `expression`, `comp?` | Lets a property be worked out by JavaScript, as in After Effects: wiggle(2, 30), time * 90, value + Math.sin(time * 6) * 10, loopOut("cycle"), 100 + audio() * 40, beat() |
+| `list_easings` |  | The named curves between keyframes, and what they feel like |
+
+### Effects and looks
+
+| command | arguments | what it does |
+|---|---|---|
+| `list_effects` | `query?`, `kind?`, `category?` | Searches the library: effects, generators, transitions, sound effects, motions, titles, looks, stacks. Without a query it lists the names by category |
+| `describe_effect` | `effect` | All settings of an effect, generator or transition with their ranges, its presets, and an example |
+| `add_effect` | `clip`, `effect`, `settings?`, `preset?`, `mask?`, `comp?` | Puts an effect on clips |
+| `set_effect` | `clip`, `effect?`, `settings?`, `preset?`, `enabled?`, `mask?`, `at?`, `comp?` | Changes settings of an effect that is on a clip, or switches it off and on |
+| `remove_effect` | `clip`, `effect?`, `comp?` | Takes an effect off clips |
+| `reorder_effects` | `clip`, `effect`, `to`, `comp?` | Changes the order effects work in: the first one gets the picture first |
+| `copy_effects` | `from`, `to`, `effects?`, `replace?`, `properties?`, `comp?` | Copies the effects of one clip to others |
+| `apply_stack` | `clip`, `stack`, `replace?`, `comp?` | Puts several effects that make one look together on clips (list_effects with kind stacks) |
+| `list_looks` | `query?` | The color grades (ChimeraFX looks): ours and the ones the user saved |
+| `apply_look` | `clip`, `look?`, `strength?`, `exposure?`, `contrast?`, `saturation?`, `temperature?`, `teal_orange?`, `fade?`, `grain?`, `vignette?`, `glow?`, `black_white?`, `comp?` | Grades clips with a ChimeraFX look: by name, as JSON, or made from simple values |
+| `add_mask` | `clip`, `shape?`, `center?`, `size?`, `feather?`, `rotation?`, `round?`, `inverted?`, `mode?`, `effect?`, `path?`, `comp?` | Shows only a part of a clip, or limits an effect to it. Sizes and places are in percent of the clip's picture |
+| `set_mask` | `clip`, `mask?`, `set?`, `comp?` | Changes a mask: center, size, feather, rotation, round, expansion, opacity, inverted, mode, enabled |
+| `remove_mask` | `clip`, `mask?`, `comp?` | Takes a mask off clips |
+| `set_matte` | `clip`, `by`, `kind?`, `inverted?`, `comp?` | Shows a clip only where another one is, like video inside letters. The other clip isn't drawn itself |
+
+### Transitions
+
+| command | arguments | what it does |
+|---|---|---|
+| `list_transitions` | `query?` | The transitions, or those that fit some words |
+| `add_transition` | `transition?`, `clip?`, `side?`, `at?`, `duration?`, `ease?`, `align?`, `settings?`, `preset?`, `comp?` | Puts a transition on a cut: before a clip, between two clips, on all cuts, or as a fade at the start or end of a clip |
+| `remove_transition` | `clip`, `side?`, `comp?` | Takes transitions off |
+
+### Markers, captions, whole edits
+
+| command | arguments | what it does |
+|---|---|---|
+| `add_markers` | `at?`, `name?`, `kind?`, `color?`, `markers?`, `comp?` | Marks moments on the timeline, to find them again ("at": "Chorus") or as chapters |
+| `remove_markers` | `markers`, `comp?` | Takes markers off the timeline |
+| `add_captions` | `captions?`, `style?`, `words?`, `clip?`, `language?`, `offset?`, `replace?`, `comp?` | Puts subtitles on the video, from an SRT or VTT file, its text, a list, or from what is said in it. Text properties like size, color or position can be given |
+| `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?`, `comp?` | Cuts the pauses out of speech (jump cuts), on all lanes. Music under it stays whole |
+| `cut_to_beat` | `media?`, `music?`, `duration?`, `every?`, `music_start?`, `transition?`, `motion?`, `look?`, `keep_sound?`, `replace?` | Makes a whole montage in one go: cuts photos and videos to the beat of a song, short where it is loud, long where it is calm, with their best moments and gentle movement |
+| `fit_media` | `clip?`, `style?`, `blur?`, `comp?` | Fills the bars around clips with another shape than the frame: with a blurred copy behind them, or by cropping |
+
+### Seeing and exporting
+
+| command | arguments | what it does |
+|---|---|---|
+| `render_frame` | `at?`, `width?`, `file?`, `transparent?`, `comp?` | A picture of the video at a moment, and in words what is on screen. Look at your work with it |
+| `contact_sheet` | `count?`, `from?`, `to?`, `comp?` | The whole video at a glance: one small picture for each shot, with times |
+| `check` | `quick?`, `comp?` | Looks for problems people would notice: black gaps, unreadable text, missing files, broken effects, distorted sound. Do this before exporting |
+| `export_video` | `file?`, `format?`, `quality?`, `size?`, `fps?`, `from?`, `to?`, `audio?`, `transparent?`, `overwrite?`, `wait?`, `comp?` | Writes the video to a file, in ~/Movies/chimeraVFX without a path. Goes on in the background when it takes long; export_status tells how far it is |
+| `export_status` | `export?`, `wait?` | How far exports are |
+| `cancel_export` | `export?` | Stops an export |
+| `create_effect` | `definition` | Makes an effect, generator or transition of your own from a Metal function. It is checked and then works like the built-in ones (guide with topic shaders) |
+| `delete_custom_effect` | `effect` | Deletes an effect that was made with create_effect |
+
+## Effects of your own
+
+create_effect takes an effect as data: its settings and one function in Metal. It is compiled at once; errors come back with their lines. Then it works like the built-in ones, in the app too, and any number, angle, spot or color can be animated. Sending the same id again replaces it.
+```json
+{"op": "create_effect", "definition": {
+  "id": "softWave", "name": "Soft Wave", "category": "distort", "about": "Bends the picture in slow waves.",
+  "params": [
+    {"id": "height", "kind": "px", "default": 30, "min": 0, "max": 400},
+    {"id": "length", "kind": "px", "default": 300, "min": 20, "max": 4000},
+    {"id": "speed", "kind": "number", "default": 0.5, "min": 0, "max": 5}],
+  "presets": [{"name": "Gentle", "values": {"height": 12, "length": 700}}],
+  "animated": true,
+  "shader": "float4 effect(FX fx, P p) {\n  float push = sin(fx.pos.y / p.length * TAU - fx.time * p.speed * TAU) * p.height;\n  return fx.src(fx.uv + float2(push, 0) / fx.size, 2);\n}"
+}}
+```
+The function gives the color of the pixel at fx.uv, multiplied by its alpha.
+
+- Settings are p.<id>. Kinds: number, integer, percent (0 to 1 in the shader), px (already right for the size of the picture), angle (radians), spot (a place, float2 like uv), color (float4), toggle (bool), choice ("options": ["soft", "hard"], an int in the shader), seed.
+- fx.uv: 0, 0 is top left, 1, 1 bottom right. fx.pos and fx.size: the same in pixels. fx.px: pixels for one pixel of a 1080 frame; multiply fixed sizes by it. fx.aspect. fx.centered(): square coordinates around the middle, y from -0.5 to 0.5.
+- fx.time: seconds since the clip started. fx.progress: 0 to 1 through the clip. fx.loud: loudness now, 0 to 1. fx.beat: seconds since the last beat marker. "animated": true when it moves by itself.
+- fx.src(uv, edges): the picture; edges 0 clear, 1 stretched, 2 mirrored, 3 repeated.
+- Helpers: vnoise(p), fbm(p), rgb2hsv, hsv2rgb, sdBox, blendScreen(a, b), plain(c) and premul(rgb, a) to change a color without its alpha. Grain picks a new pattern with floor(fx.time * 24.0).
+- "kind": "generator" makes a picture of its own (there is no fx.src), for add_generator.
+- "kind": "transition": fx.from(uv) and fx.to(uv) are the two pictures. At fx.progress 0 it has to give exactly the first, at 1 exactly the second.
+- Several steps: "passes": [{"run": "bright", "scale": 0.5}, {"blur": 20}, {"run": "effect"}]. fx.prev(uv) is the step before, fx.pass(0, uv) the first one.
+
+## Files
+
+Everything is in `~/Library/Application Support/chimeraVFX`: `Projects/<id>.json` is a project (its media stay where they are),
+`Projects/<id>.history` the versions for undo, `Effects` your own effects, `Looks` saved color grades. Finished videos go to
+`~/Movies/chimeraVFX`. Use the commands rather than writing project files: they keep the timeline in order, lock the file against
+others, and can be undone. A file that was changed by hand is read again; what can't be understood in it is told.

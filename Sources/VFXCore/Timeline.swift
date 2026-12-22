@@ -13,6 +13,9 @@ public struct TransitionWindow: Hashable, Sendable {
     public let owner: ID
     public let atStart: Bool
 
+    /// True while it runs (its end belongs to what comes after it).
+    public func contains(_ t: Double) -> Bool { t >= start - .sameTime && t < end - .sameTime }
+
     /// 0…1 through the transition, eased.
     public func progress(at t: Double) -> Double {
         guard end > start else { return 1 }
@@ -253,11 +256,7 @@ public enum Timeline {
         k.start = start
         k.duration = end - start
         if clip.kind.hasSourceTime { k.sourceIn = max(0, clip.sourceIn + (clip.reversed ? tail : head) * clip.speed) }
-        if abs(head) > 1e-9 {
-            for id in k.props.keys { k.props[id]?.shiftKeys(by: -head) }
-            for i in k.effects.indices { for id in k.effects[i].params.keys { k.effects[i].params[id]?.shiftKeys(by: -head) } }
-            for i in k.masks.indices { for id in k.masks[i].props.keys { k.masks[i].props[id]?.shiftKeys(by: -head) } }
-        }
+        if abs(head) > 1e-9 { k.eachProp { $1.shiftKeys(by: -head) } }
         return k
     }
 
@@ -267,6 +266,8 @@ public enum Timeline {
         var a = trimmed(clip, start: clip.start, end: t), b = trimmed(clip, start: t, end: clip.end)
         a.transitionOut = nil
         b.transitionIn = nil
+        // Movements by chance go on in the right part as they were.
+        b.eachProp { if $1.expression != nil, $1.seed == nil { $1.seed = $0 } }
         b.id = id
         if a.props["fadeOut"] != nil { a.props["fadeOut"] = nil }
         if b.props["fadeIn"] != nil { b.props["fadeIn"] = nil }
@@ -462,13 +463,13 @@ public enum Timeline {
         var n = k
         n.speed = s
         if keepLength {
-            if let len = sourceLength(k, in: p) { n.duration = max(c.frame, min(k.duration, (len - k.sourceIn) / s)) }
+            // A time remap says itself what plays when, and holds its last picture at the end.
+            if !(k.props["timeRemap"]?.keys.isEmpty ?? true) { n.props["timeRemap"]?.stretchKeys(by: k.speed / s) }
+            else if let len = sourceLength(k, in: p) { n.duration = max(c.frame, min(k.duration, (len - k.sourceIn) / s)) }
         } else {
             n.duration = max(c.frame, c.snapToFrame(k.duration * k.speed / s))
             let f = n.duration / k.duration
-            for x in n.props.keys where x != "timeRemap" { n.props[x]?.stretchKeys(by: f) }
-            for i in n.effects.indices { for x in n.effects[i].params.keys { n.effects[i].params[x]?.stretchKeys(by: f) } }
-            for i in n.masks.indices { for x in n.masks[i].props.keys { n.masks[i].props[x]?.stretchKeys(by: f) } }
+            n.eachProp { $1.stretchKeys(by: f) }
         }
         n.duration = c.snapToFrame(n.duration)
         p.edit(comp) { c in

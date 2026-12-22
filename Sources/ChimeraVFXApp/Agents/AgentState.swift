@@ -28,8 +28,10 @@ final class AgentState {
     /// Where the token for direct requests is written down.
     static var file: URL { Places.home.appendingPathComponent("agent.json") }
 
-    func start(_ engine: CommandEngine) {
-        self.engine = engine
+    func start(_ m: AppModel) {
+        let e = CommandEngine(host: AppHost(m))
+        m.exports.follow(e)
+        engine = e
         if allowed { listen() }
     }
 
@@ -87,7 +89,7 @@ final class AgentState {
 
     private func learn(_ p: ID) {
         guard let host = engine?.host else { return }
-        DispatchQueue.global(qos: .utility).async {
+        DispatchQueue.global(qos: .userInitiated).async {
             guard let n = (try? host.projects())?.first(where: { $0.id == p })?.name else { return }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.names[p] = n } }
         }

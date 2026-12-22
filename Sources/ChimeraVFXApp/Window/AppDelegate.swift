@@ -1,5 +1,4 @@
 import AppKit
-import VFXAgent
 import VFXCore
 import VFXEffects
 import VFXRender
@@ -28,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         #endif
         NSApp.setActivationPolicy(.regular)
-        model.agents.start(CommandEngine(host: AppHost(model)))
+        model.agents.start(model)
         window.show()
         NSApp.activate(ignoringOtherApps: true)
         let last = Saved.text("lastProject", "")
@@ -41,31 +40,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The person knows that an export stops.
     private var leaves = false
 
+    /// Quitting waits for an answer when work can't be saved, or while something is being exported.
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         model.player.pause()
-        guard model.saveNow() else {
-            window?.window.makeKeyAndOrderFront(nil)
-            model.askAboutSaving { NSApp.terminate(nil) }
-            return .terminateCancel
+        let saved = model.saveNow()
+        if saved, leaves || model.exports.running.isEmpty {
+            model.agents.stop()
+            return .terminateNow
         }
-        if !leaves, let e = model.exports.running {
+        window?.window.makeKeyAndOrderFront(nil)
+        if !saved { model.askAboutSaving { NSApp.terminate(nil) } } else if let x = model.exports.running.first {
             model.panels.showExport = false
-            ask("Quit while “\(e.name)” is being exported?", "The export stops, and the unfinished file is deleted.")
-            return .terminateCancel
+            model.panels.question = Question(title: "Quit while “\(x.name)” is being exported?", text: "The export stops, and the unfinished file is deleted.", button: "Quit Anyway", danger: true) { [weak self] in self?.leave() }
         }
-        model.agents.stop()
-        return .terminateNow
-    }
-
-    private func ask(_ title: String, _ text: String) {
-        model.panels.question = Question(title: title, text: text, button: "Quit Anyway", danger: true) { [weak self] in self?.leave() }
+        return .terminateCancel
     }
 
     /// Gives the export a moment to tidy up behind itself.
     private func leave(_ tries: Int = 20) {
         leaves = true
         model.exports.stopAll()
-        if model.exports.running == nil || tries == 0 { NSApp.terminate(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.leave(tries - 1) } }
+        if model.exports.running.isEmpty || tries == 0 { NSApp.terminate(nil) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.leave(tries - 1) } }
     }
 
     /// Files dropped on the app's icon, or opened with it.

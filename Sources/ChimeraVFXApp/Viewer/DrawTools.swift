@@ -6,7 +6,12 @@ import VFXRender
 @MainActor
 struct StageSheet {
     let rig: Rig?
-    init(_ s: StageScene) { rig = s.rigs.count == 1 && s.model.selection.count == 1 && s.rigs[0].clip.kind != .null && !s.isLocked(s.rigs[0].clip) ? s.rigs[0] : nil }
+    /// A drawn shape without points yet: the pen draws the shape itself, not a mask.
+    let isBlank: Bool
+    init(_ s: StageScene) {
+        rig = s.rigs.count == 1 && s.model.selection.count == 1 && s.rigs[0].clip.kind != .null && !s.isLocked(s.rigs[0].clip) ? s.rigs[0] : nil
+        isBlank = rig?.clip.isBlankShape ?? false
+    }
 
     /// From the frame to the sheet's own points, and back.
     func under(_ f: Vec2) -> Vec2? { rig.map { $0.picture.under(f) } ?? f }
@@ -15,8 +20,29 @@ struct StageSheet {
     func draw(_ ink: inout StageInk, _ s: StageScene) {
         if let c = rig?.corners?.map(s.map.view) { ink.path(c, closed: true, StageInk.color(Theme.accent, 0.8), width: 1, rim: 0.4, dash: (5, 4)) }
     }
-    var tint: StageInk.Color { rig == nil ? StageInk.accent : StageInk.rose }
-    var deep: StageInk.Color { rig == nil ? StageInk.deep : StageInk.roseDeep }
+    private var isMask: Bool { rig != nil && !isBlank }
+    var tint: StageInk.Color { isMask ? StageInk.rose : StageInk.accent }
+    var deep: StageInk.Color { isMask ? StageInk.roseDeep : StageInk.deep }
+    func soft(_ a: Double) -> StageInk.Color { StageInk.color(isMask ? Theme.rose : Theme.accentBright, a) }
+}
+
+extension Clip {
+    /// Its outline is still to be drawn.
+    var isBlankShape: Bool { kind == .shape && prop("shape").value.text == "path" && !prop("path").isAnimated && prop("path").value.outline.points.isEmpty }
+}
+
+/// Where the next point would land while the pointer only hovers: it sticks to the same things as when the button is down.
+@MainActor
+final class StageAim {
+    private var made: (scene: StageScene, snap: StageSnap)?
+
+    func land(_ f: Vec2, _ s: StageScene, sticks: Bool) -> (at: Vec2, guides: [StageGuide]) {
+        guard sticks else { return (f, []) }
+        let snap = made.flatMap { $0.scene === s ? $0.snap : nil } ?? StageSnap(s, moving: [])
+        snap.ticks = false
+        made = (s, snap)
+        return (f + snap.pull(point: f), snap.guides)
+    }
 }
 
 /// The rectangle and ellipse tools: a drag draws one from corner to corner. Shift makes it even, Option draws from the middle.
@@ -26,17 +52,22 @@ final class FormTool: StageHandles {
     private var model: AppModel { view.model }
     init(_ view: ViewerView) { self.view = view }
     private var sketch: (form: StageForm, sheet: StageSheet)?
+    private let aim = StageAim()
 
     func draw(_ ink: inout StageInk, _ s: StageScene) {
         StageSheet(s).draw(&ink, s)
-        guard let (f, sheet) = sketch else { return }
+        guard let (f, sheet) = sketch else {
+            // Which line the first corner would stick to.
+            if let p = view.pointer { view.lines(&ink, aim.land(s.map.stage(p), s, sticks: view.snaps(view.held)).guides) }
+            return
+        }
         let p = f.line().compactMap { sheet.seen($0).map(s.map.view) }
-        ink.area(p, StageInk.color(sheet.rig == nil ? Theme.accent : Theme.rose, 0.16))
+        ink.area(p, sheet.soft(0.16))
         ink.path(p, closed: true, sheet.tint, ends: .round)
     }
 
     func grip(at p: ViewPoint, _ flags: NSEvent.ModifierFlags, _ s: StageScene) -> StageGrip? {
-        StageGrip(id: "form", cursor: StageCursor.cross, drag: { [weak self] in self?.sketch($0, s) }, click: { [weak self] in self?.place($0, s) })
+        StageGrip(id: "form", cursor: StageCursor.cross, follows: true, drag: { [weak self] in self?.sketch($0, s) }, click: { [weak self] in self?.place($0, s) })
     }
 
     private var ellipse: Bool { model.viewer.tool == .ellipse }
@@ -71,7 +102,7 @@ final class FormTool: StageHandles {
     /// A click without a drag makes one of a usual size.
     private func place(_ press: StagePress, _ s: StageScene) {
         let sheet = StageSheet(s), size = sheet.rig.map { min($0.size.x, $0.size.y) * 0.25 } ?? min(s.comp.size.x, s.comp.size.y) * 0.15
-        if let c = sheet.under(press.at) { make(StageForm(center: c, half: Vec2(size, size), angle: 0, ellipse: ellipse), sheet) }
+        if let c = sheet.under(aim.land(press.at, s, sticks: view.snaps(press.flags)).at) { make(StageForm(center: c, half: Vec2(size, size), angle: 0, ellipse: ellipse), sheet) }
     }
 
     private func make(_ f: StageForm, _ sheet: StageSheet) {
@@ -100,19 +131,21 @@ final class PenTool: StageHandles {
     /// What is drawn so far, in the frame.
     private var points: [PathPoint] = []
     private var closing = false
+    private let landing = StageAim()
     var isDrawing: Bool { !points.isEmpty }
 
     func draw(_ ink: inout StageInk, _ s: StageScene) {
-        let sheet = StageSheet(s)
+        let sheet = StageSheet(s), next = view.isDragging ? nil : view.pointer.map { land($0, view.held, s) }
         sheet.draw(&ink, s)
-        guard let first = points.first, let last = points.last else { return }
+        guard let first = points.first, let last = points.last else { view.lines(&ink, next?.guides ?? []); return }
         let o = Outline(points, closed: closing)
         if points.count > 1 { ink.path(o.line().map(s.map.view), closed: closing, sheet.tint) }
         // Where the next piece would run.
-        if let p = view.pointer, !view.isDragging {
-            let near = isNear(first.p, p, s), to = near ? first : PathPoint(aim(p, NSEvent.modifierFlags, s))
+        if let p = view.pointer, let next {
+            let near = isNear(first.p, p, s), to = near ? first : PathPoint(next.at)
+            if !near { view.lines(&ink, next.guides) }
             let b = StageBend(a: last.p, b: last.p + last.out, c: to.p + to.into, d: to.p)
-            ink.path((b.isStraight ? [0, 1] : (0...20).map { Double($0) / 20 }).map { s.map.view(b.at($0)) }, StageInk.color(sheet.rig == nil ? Theme.accentBright : Theme.rose, 0.7), width: 0.5)
+            ink.path((b.isStraight ? [0, 1] : (0...20).map { Double($0) / 20 }).map { s.map.view(b.at($0)) }, sheet.soft(0.75), width: 1, rim: 0.3)
         }
         for (i, p) in points.enumerated() where i == points.count - 1 || (closing && i == 0) {
             for h in [p.into, p.out] where h != .zero {
@@ -135,18 +168,22 @@ final class PenTool: StageHandles {
         return l.p + (f - l.p).stepped
     }
 
+    /// The same, stuck to what is close by.
+    private func land(_ p: ViewPoint, _ flags: NSEvent.ModifierFlags, _ s: StageScene) -> (at: Vec2, guides: [StageGuide]) {
+        landing.land(aim(p, flags, s), s, sticks: view.snaps(flags) && !flags.contains(.shift))
+    }
+
     func grip(at p: ViewPoint, _ flags: NSEvent.ModifierFlags, _ s: StageScene) -> StageGrip? {
         let closes = points.first.map { isNear($0.p, p, s) } ?? false
-        return StageGrip(id: closes ? "pen close" : "pen", cursor: StageCursor.pen(closes ? .close : .plain), quick: true, drag: { [weak self] in self?.add($0, closes, s) })
+        return StageGrip(id: closes ? "pen close" : "pen", cursor: StageCursor.pen(closes ? .close : .plain), quick: true, follows: true, drag: { [weak self] in self?.add($0, closes, s) })
     }
 
     private func add(_ press: StagePress, _ closes: Bool, _ s: StageScene) -> StageDrag? {
         // A double click ends the line where it is.
         if press.count == 2, !closes, points.count > 1 { finish(); return nil }
-        let snap = StageSnap(s, moving: []), i: Int
+        let i: Int
         if closes { closing = true; i = 0 } else {
-            var f = aim(press.point, press.flags, s)
-            if view.snaps(press.flags), !press.flags.contains(.shift) { f = f + snap.pull(point: f) }
+            let f = land(press.point, press.flags, s).at
             points.append(PathPoint(Vec2((f.x * 10).rounded() / 10, (f.y * 10).rounded() / 10)))
             i = points.count - 1
         }
@@ -190,8 +227,13 @@ final class PenTool: StageHandles {
                 let q = r.percent(a)
                 return PathPoint(q.tidied, into: p.into == .zero ? .zero : (r.percent(i) - q).tidied, out: p.out == .zero ? .zero : (r.percent(u) - q).tidied)
             }
-            guard o.count > 2 || o.contains(where: { !$0.isCorner }) else { model.say("A mask needs at least three points."); return }
-            model.addMask(.path, on: r.id, props: ["path": Prop(.outline(Outline(o)))])
+            if sheet.isBlank {
+                let id = model.compID, at = view.scene.local(r.clip)
+                model.edit("Draw Path") { p in _ = p.edit(id) { c in c.put(PropRef(r.id, "path"), .outline(Outline(o, closed: closed)), at: at); c.refit(r) } }
+            } else {
+                guard o.count > 2 || o.contains(where: { !$0.isCorner }) else { model.say("A mask needs at least three points."); return }
+                model.addMask(.path, on: r.id, props: ["path": Prop(.outline(Outline(o)))])
+            }
         } else { model.insert([shape(Outline(list, closed: closed))], at: .playhead, name: "Draw Shape") }
         model.viewer.tool = .select
     }
@@ -219,25 +261,36 @@ final class TextTool: StageHandles {
     private var model: AppModel { view.model }
     init(_ view: ViewerView) { self.view = view }
     private var band: StageBox?
+    private let aim = StageAim()
 
     func draw(_ ink: inout StageInk, _ s: StageScene) {
+        if view.grip?.id == "text", !view.isDragging, let p = view.pointer { view.lines(&ink, aim.land(s.map.stage(p), s, sticks: view.snaps(view.held)).guides) }
         if let id = view.grip.flatMap({ $0.id.hasPrefix("text ") ? String($0.id.dropFirst(5)) : nil }), let k = s.comp.clip(id), let c = Rig(k, s.e, time: s.time)?.corners { ink.path(c.map(s.map.view), closed: true, StageInk.accent, ends: .square) }
         if let b = band { ink.path(b.corners.map(s.map.view), closed: true, StageInk.accent, ends: .square) }
     }
 
     func grip(at p: ViewPoint, _ flags: NSEvent.ModifierFlags, _ s: StageScene) -> StageGrip? {
         if let id = s.hits(s.map.stage(p)).first(where: { s.comp.clip($0)?.kind == .text }) { return StageGrip(id: "text \(id)", cursor: .iBeam, click: { [weak self] q in self?.view.typing.write(in: id, at: q.at) }) }
-        return StageGrip(id: "text", cursor: .iBeam, drag: { [weak self] in self?.draw($0) }, click: { [weak self] q in self?.view.typing.write(at: q.at, wrap: nil) })
+        return StageGrip(id: "text", cursor: .iBeam, follows: true, drag: { [weak self] in self?.draw($0, s) }, click: { [weak self] q in
+            guard let self else { return }
+            self.view.typing.write(at: self.aim.land(q.at, s, sticks: self.view.snaps(q.flags)).at)
+        })
     }
 
-    private func draw(_ press: StagePress) -> StageDrag? {
-        StageDrag(move: { [weak self] to, _ in
-            self?.band = StageBox([press.at, to])
-            self?.view.note = self?.band.map { "\(BoxHandles.round($0.size.x)) wide" }
+    /// A drag says how wide the text may get before it breaks into lines.
+    private func draw(_ press: StagePress, _ s: StageScene) -> StageDrag? {
+        let snap = StageSnap(s, moving: []), first = view.snaps(press.flags) ? press.at + snap.pull(point: press.at) : press.at
+        return StageDrag(move: { [weak self] to, flags in
+            guard let self else { return }
+            var f = to
+            if self.view.snaps(flags) { f = f + snap.pull(point: f) } else { snap.clear() }
+            self.band = StageBox([first, f])
+            self.view.guides = snap.guides
+            self.view.note = self.band.map { "\(BoxHandles.round($0.size.x.rounded())) wide" }
         }, end: { [weak self] in
             guard let self, let b = self.band else { return }
             self.band = nil
-            self.view.typing.write(at: b.middle, wrap: b.size.x > 20 ? b.size.x : nil)
+            if b.size.x > 20 { self.view.typing.write(in: b) } else { self.view.typing.write(at: b.middle) }
         }, cancel: { [weak self] in self?.band = nil })
     }
 }

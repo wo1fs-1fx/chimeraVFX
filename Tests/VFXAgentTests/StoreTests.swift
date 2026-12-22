@@ -137,7 +137,39 @@ import VFXCore
         #expect(FileManager.default.fileExists(atPath: s.assets("a-second").appendingPathComponent("x.txt").path))
     }
 
+    /// Also when the original names a file in its own folder with the full path: that one goes when the original goes.
+    @Test func aCopyDoesntNeedTheOriginal() throws {
+        let b = try Bench.trip()
+        try FileManager.default.createDirectory(at: b.store.assets("trip"), withIntermediateDirectories: true)
+        let u = b.store.assets("trip").appendingPathComponent("x.png")
+        try Data("x".utf8).write(to: u)
+        try b.engine.host.edit("trip", who: "t") { p in p.media = [MediaItem(id: "m1", name: "x", kind: .image, path: u.path), MediaItem(id: "m2", name: "y", kind: .image, path: "/y.png")]; return ((), "Import") }
+        #expect(try b.store.duplicate("trip", name: "One").media.map(\.path) == ["asset:x.png", "/y.png"])
+        b.ok(["op": "duplicate_project", "name": "Two"])
+        #expect(try b.store.load("two").media.map(\.path) == ["asset:x.png", "/y.png"])
+        // A folder that can't be copied leaves no copy without its files.
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: u.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: u.path) }
+        #expect(throws: (any Error).self) { try b.store.duplicate("trip", name: "Three") }
+        #expect(!b.store.exists("three") && !FileManager.default.fileExists(atPath: b.store.assets("three").path))
+    }
+
     // MARK: Undo
+
+    /// An agent that was told about c1 must not find something else under that name after an undo.
+    @Test func undoneIDsAreNotGivenOutAgain() throws {
+        let s = store(), h = FileHost(store: s)
+        try h.create(project("a"), who: "t")
+        func add() throws -> ID { try h.edit("a", who: "t") { p in let id = p.newID("c"); p.name += id; return (id, "Add \(id)") } }
+        let one = try add(), two = try add()
+        _ = try h.undo("a", redo: false, who: "t")
+        _ = try h.undo("a", redo: false, who: "t")
+        #expect(try ![one, two].contains(add()))
+        // Taking an id and doing nothing with it is no change.
+        let n = History(s.history("a")).list().count
+        try h.edit("a", who: "t") { p in (p.newID("c"), "Nothing") }
+        #expect(History(s.history("a")).list().count == n)
+    }
 
     @Test func undoAndRedoWalkThroughTheChanges() throws {
         let s = store(), h = FileHost(store: s)

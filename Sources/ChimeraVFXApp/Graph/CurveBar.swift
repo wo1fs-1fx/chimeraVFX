@@ -85,13 +85,21 @@ private struct CurveGraphPicker: View {
 /// With nothing selected: what is in front, and for a position on a path the one thing worth knowing about it.
 private struct CurveFront: View {
     let state: CurveState
+
+    private func about(_ r: PropRef, _ t: CurveTrack) -> String {
+        if t.nature == .switching { return state.speed ? "It jumps at its keyframes, so it has no speed." : "It jumps at each keyframe. Drag them to change when." }
+        if !state.speed, t.nature == .progress { return "Each keyframe is one step up. The curve shows how it gets from one to the next." }
+        if !state.speed { return "Drag keyframes and handles. Double-click a curve to add a keyframe." }
+        if r.id == "timeRemap" { return "How fast it plays: 1× is normal, 0× a still picture, below that it runs backwards." }
+        return "How fast it changes: at 0 it stands still. Drag a handle up for more speed, sideways for a longer ease."
+    }
+
     var body: some View {
         if let r = state.front, let k = state.model.comp.clip(r.clip), let t = state.track(r) {
             HStack(spacing: 8) {
                 Text(k.title(r)).font(Theme.font(11.5, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
                 if t.spec?.isPosition ?? false, t.isAnimated { CurvePathNote(state: state, prop: r, split: t.prop.split) } else if t.isAnimated {
-                    Text(state.speed ? "How fast it changes: at 0 it stands still. Drag a handle up for more speed, sideways for a longer ease." : "Drag keyframes and handles. Double-click a curve to add a keyframe.")
-                        .font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
+                    Text(about(r, t)).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
                 }
             }
         }

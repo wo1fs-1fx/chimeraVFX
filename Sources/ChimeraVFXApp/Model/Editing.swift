@@ -8,11 +8,11 @@ import VFXRender
 // MARK: - Values and keyframes
 
 extension AppModel {
-    /// The clips a change to a property applies to: the one shown, and the other selected ones that have the same property.
+    /// The clips a change to a property applies to: the one shown, and the other selected ones that have the same property and aren't locked.
     private func targets(_ r: PropRef) -> [PropRef] {
         guard selection.count > 1, selection.contains(r.clip), let from = comp.clip(r.clip) else { return [r] }
         var out = [r]
-        for k in clips where k.id != r.clip {
+        for k in clips where k.id != r.clip && !isLocked(k) {
             switch r.owner {
             case .clip: if k.spec(r.id) != nil { out.append(PropRef(k.id, r.id)) }
             case .effect(let e): if let type = from.effect(e)?.type, let twin = k.effects.first(where: { $0.type == type }) { out.append(PropRef(k.id, r.id, .effect(twin.id))) }
@@ -229,6 +229,12 @@ extension AppModel {
         return free
     }
 
+    /// Clips to put something on. When there are none it says why: `hint` when there was nothing to begin with.
+    func changeable(_ list: [Clip], hint: String) -> [Clip] {
+        if list.isEmpty { say(hint) }
+        return unlocked(list)
+    }
+
     /// Cuts the selected clips (or the main one) at the playhead. `all` cuts every lane.
     func split(all: Bool = false) {
         let t = player.time, list = unlocked(all ? comp.clips : aimed), id = compID
@@ -384,6 +390,8 @@ extension AppModel {
 
     func addTransition(_ type: String, preset: String? = nil, at places: [TransitionRef], duration: Double = 0.5) {
         guard let def = EffectRegistry.shared[type] else { return }
+        let ids = Set(changeable(places.compactMap { comp.clip($0.clip) }, hint: "Select a clip first.").map(\.id)), places = places.filter { ids.contains($0.clip) }
+        guard !places.isEmpty else { return }
         let params = def.presets.first { $0.id == preset || $0.name == preset }?.values.mapValues { Prop($0) } ?? [:]
         editComp("Add \(def.name)") { c in
             for r in places {
@@ -432,8 +440,8 @@ extension AppModel {
     @discardableResult
     func addEffect(_ type: String, preset: String? = nil, params: [String: Value] = [:], to ids: [ID]? = nil) -> [ID] {
         guard let def = EffectRegistry.shared[type] else { say("There is no effect “\(type)”.", bad: true); return [] }
-        let list = (ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }
-        guard !list.isEmpty else { say(def.kind == .audio ? "Select a clip with sound first." : "Select a clip first."); return [] }
+        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : "Select a clip first.")
+        guard !list.isEmpty else { return [] }
         var values = def.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
         values.merge(params) { $1 }
         var made: [ID] = []

@@ -1,4 +1,5 @@
 import Foundation
+import os
 import QuartzCore
 import VFXCore
 
@@ -13,6 +14,13 @@ enum Opened {
         case .still(let s): s.close()
         }
     }
+
+    var isClosed: Bool {
+        switch self {
+        case .footage(let f): f.isClosed
+        case .still(let s): s.isClosed
+        }
+    }
 }
 
 /// The media files in use. The viewer, exports and thumbnails share them, so that each is opened and decoded once.
@@ -20,12 +28,14 @@ final class OpenFiles: @unchecked Sendable {
     static let shared = OpenFiles()
     private let lock = NSLock()
     private var files: [String: OpenFile] = [:]
+    /// What each file looked like when it was read last.
+    private let marks = OSAllocatedUnfairLock(initialState: [String: FileMark]())
 
     /// - Parameter fresh: look at the disk first, in case it was changed just now.
     func open(_ item: MediaItem, project: ID, fresh: Bool = false) -> Opened? {
         let key = item.path.hasPrefix("asset:") ? "\(project)/\(item.path)" : item.path
         lock.lock()
-        let f = files[key] ?? OpenFile()
+        let f = files[key] ?? OpenFile(key)
         files[key] = f
         lock.unlock()
         if fresh { f.look(item, project, now: true) }
@@ -40,10 +50,16 @@ final class OpenFiles: @unchecked Sendable {
         lock.unlock()
         for f in old.values { f.close() }
     }
+
+    /// Another file than last time under the same name is news for everybody who kept pictures of it.
+    fileprivate func note(_ key: String, _ mark: FileMark) {
+        if let old = marks.withLock({ $0.updateValue(mark, forKey: key) }), old != mark { Outside.changed() }
+    }
 }
 
 /// One file: opened when it is needed, and again when it was changed on disk.
 private final class OpenFile: @unchecked Sendable {
+    private let key: String
     private let lock = NSLock()
     private var opened: Opened?
     private var mark: FileMark?
@@ -51,6 +67,8 @@ private final class OpenFile: @unchecked Sendable {
     private var changed: FileMark?
     private var looked = -100.0, used = 0.0
     private var looking = false
+
+    init(_ key: String) { self.key = key }
 
     func open(_ item: MediaItem, project: ID) -> Opened? {
         lock.lock(); defer { lock.unlock() }
@@ -85,6 +103,7 @@ private final class OpenFile: @unchecked Sendable {
         opened = nil
         mark = url.flatMap { FileMark($0) }
         guard let url, let mark else { return }
+        OpenFiles.shared.note(key, mark)
         var h = Hasher()
         h.combine(url.path); h.combine(mark)
         let seed = h.finalize()

@@ -12,7 +12,7 @@ extension Op {
             Arg("side", .choice(["start", "end", "both"]), "Which side of the clip; start without it", aliases: ["edge", "position", "place", "where"]),
             Arg("at", .time, "Or: the cut nearest to this time", aliases: ["time"]),
             Arg("duration", .time, "Seconds; 0.5 without it", aliases: ["length", "seconds"]), Arg("ease", .text, "easyEase without it", aliases: ["easing"]),
-            Arg("align", .choice(["center", "start", "end"]), "Over the cut (center), after it (start) or before it (end)"), .settings, .preset, .comp,
+            Arg("align", .choice(["center", "start", "end"]), "Over the cut (center), after it (start) or before it (end); without it over the cut, or where there is footage for it"), .settings, .preset, .comp,
         ], aliases: ["transition", "apply_transition", "add_fade", "crossfade", "add_transitions", "fade"], order: ["clip", "transition"], example: ["clip": "c2", "transition": "crossfade", "duration": 0.5], run: Transitions.add),
         Op("remove_transition", .transitions, .changes, "Takes transitions off", [
             .clips, Arg("side", .choice(["start", "end", "both"]), "Which side of the clip; both without it", aliases: ["edge", "position"]), .comp,
@@ -30,6 +30,12 @@ enum Transitions {
         }
         guard let d = EffectRegistry.shared["crossfade"] ?? Effects.known([.transition]).first else { throw CommandError("There are no transitions in this version.") }
         return d
+    }
+
+    /// How many seconds of footage are missing beyond a cut: after the end of the clip that goes, before the start of the one that comes.
+    private static func missing(_ place: Transition.Align, _ a: Clip, _ b: Clip, _ duration: Double, _ p: Project) -> Double {
+        let after = place == .start ? duration : place == .end ? 0 : duration / 2
+        return max(after - Timeline.handles(a, in: p).after, duration - after - Timeline.handles(b, in: p).before)
     }
 
     static func add(_ call: Call) throws -> CommandResult {
@@ -71,24 +77,28 @@ enum Transitions {
                 guard let s = Finder.setting(n, d, note: call.warn) else { call.warn("“\(d.name)” has no setting “\(n)”, so it was ignored.\(d.params.isEmpty ? "" : " It has: \(d.params.map(\.id).joined(separator: ", ")).")"); continue }
                 made.params[s.id] = Prop(try Read.value(v, s, old: s.def, name: "\(d.id).\(s.id)", Read.Scene(frame: c.size, rate: c.rate), note: call.warn))
             }
-            var said: [String] = [], tight: [String] = [], short: [String] = [], longest = 0.0
+            var said: [String] = [], tight: [String] = [], short: [String] = [], longest = 0.0, lack = 0.0
             for e in edges {
                 guard let k = c.clip(e.clip) else { continue }
                 let other = Timeline.neighbor(k, after: !e.start, in: c), most = min(k.duration, other?.duration ?? .infinity) * (other == nil ? 1 : 0.9), dur = max(c.frame * 2, min(long, most))
                 if long > most + 1e-6 { short.append(e.clip) }
                 longest = max(longest, dur)
-                let t = Transition(type: d.id, duration: dur, align: align.flatMap(Transition.Align.init) ?? .center, ease: ease, params: made.params)
+                let pair = other.map { e.start ? ($0, k) : (k, $0) }
+                var place = align.flatMap(Transition.Align.init) ?? .center
+                if let (a, b) = pair {
+                    // Both pictures should move all the time, so it goes to the side of the cut where there is footage. A clip that starts with its file has none before.
+                    if align == nil, let good = [Transition.Align.center, .start, .end].first(where: { missing($0, a, b, dur, p) < c.frame }) { place = good }
+                    let l = missing(place, a, b, dur, p)
+                    if l > c.frame { tight.append(k.id); lack = max(lack, l) }
+                }
+                let t = Transition(type: d.id, duration: dur, align: place, ease: ease, params: made.params)
                 Edits.change(k.id, c.id, in: &p) { if e.start { $0.transitionIn = t } else { $0.transitionOut = t } }
                 // One cut has one transition.
                 if e.start, let o = other { Edits.change(o.id, c.id, in: &p) { $0.transitionOut = nil } }
-                if let o = other {
-                    let a = e.start ? o : k, b = e.start ? k : o
-                    if Timeline.handles(a, in: p).after < dur / 2 - c.frame || Timeline.handles(b, in: p).before < dur / 2 - c.frame { tight.append(k.id) }
-                    said.append("\(a.id) → \(b.id) at \(Show.time(b.start))")
-                } else { said.append(e.start ? "start of \(k.id)" : "end of \(k.id)") }
+                if let (a, b) = pair { said.append("\(a.id) → \(b.id) at \(Show.time(b.start))") } else { said.append(e.start ? "start of \(k.id)" : "end of \(k.id)") }
             }
             if !short.isEmpty { call.warn("Shorter than \(Show.seconds(long)) at \(short.joined(separator: ", ")): a transition can't be longer than the clips it joins.") }
-            if !tight.isEmpty { call.warn("There is no unused footage beyond the cut at \(tight.prefix(8).joined(separator: ", "))\(tight.count > 8 ? "…" : ""), so the picture stands still for a moment during the transition. Trim the clips there by \(Show.seconds(long / 2)) to avoid it.") }
+            if !tight.isEmpty { call.warn("There is no unused footage beyond the cut at \(tight.prefix(8).joined(separator: ", "))\(tight.count > 8 ? "…" : ""), so the picture stands still for a moment during the transition. Trim the clips there by \(Show.seconds(lack)) to avoid it.") }
             let own = made.params.sorted { $0.key < $1.key }.compactMap { k, v in d.param(k).map { "\(k) \(Show.value(v.value, $0))" } }
             let what = "\(d.name) (\(([Show.seconds(longest)] + own).joined(separator: ", ")))"
             return (("\(what) on \(said.count == 1 ? said[0] : "\(said.count) places: \(said.prefix(16).joined(separator: ", "))\(said.count > 16 ? "…" : "")").", edges, c.id), "Add \(d.name)")

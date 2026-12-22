@@ -291,7 +291,7 @@ private struct ExportFooter: View {
                 .padding(.trailing, 6)
             }
             TextButton("Cancel", height: 28) { model.panels.showExport = false }.keyboardShortcut(.cancelAction)
-            TextButton(model.exports.running == nil ? "Export" : "Add to Queue", style: .accent, height: 28) { form.start(model) }.disabled(!form.canExport).keyboardShortcut(.defaultAction)
+            TextButton(model.exports.isBusy ? "Add to Queue" : "Export", style: .accent, height: 28) { form.start(model) }.disabled(!form.canExport).keyboardShortcut(.defaultAction)
         }
         .lineLimit(1)
     }

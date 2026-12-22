@@ -37,7 +37,7 @@ extension ColorEffects {
             .percent("blues", "Blues", 0, -100...100, "How bright blue parts become; down makes a dark, dramatic sky").in("Colors"),
             .percent("magentas", "Magentas", 0, -100...100, "How bright pink and purple parts become").in("Colors"),
             .percent("toning", "Toning", 0, 0...100, "How much of the tone color the grays take on").in("Tone"),
-            .color("tone", "Tone Color", "#B98A55", "Brown for sepia, blue for a cold print").in("Tone"),
+            .color("tone", "Tone Color", "#B98A55", "Brown for sepia, blue for a cold print").in("Tone").when("toning", over: 0),
         ],
         presets: [
             EffectPreset("Dark Sky", ["contrast": 45, "reds": 45, "yellows": 40, "greens": -15, "cyans": -70, "blues": -90, "magentas": -30]),
@@ -88,9 +88,9 @@ extension ColorEffects {
         about: "Redraws the picture in two colors, one for the dark parts and one for the bright parts, like a bold poster or album cover.",
         tags: ["two color", "poster", "album cover", "tint", "monotone", "brand color"],
         params: [
-            .color("dark", "Dark Color", "#1220A8", "Replaces black"),
-            .color("light", "Light Color", "#FF8FA8", "Replaces white"),
-            .percent("contrast", "Contrast", 40, -100...100, "How clearly the two colors are separated"),
+            .color("dark", "Dark Color", "#111A70", "Replaces black"),
+            .color("light", "Light Color", "#FF86A0", "Replaces white"),
+            .percent("contrast", "Contrast", 60, -100...100, "How clearly the two colors are separated"),
             .percent("balance", "Balance", 0, -100...100, "More of the dark or more of the light color"),
             .toggle("swap", "Swap", false, "Exchanges the two colors, like a negative"),
         ],
@@ -118,8 +118,9 @@ extension ColorEffects {
         about: "Replaces the brightness of the picture with five colors of your choice, from black to white, blended smoothly; good for posters, album art and dream worlds.",
         tags: ["recolor", "palette", "false color", "tritone", "poster", "colorize"],
         params: [
-            .color("color1", "Darkest", "#0B0A2E").in("Colors"), .color("color2", "Dark", "#274BA8").in("Colors"), .color("color3", "Middle", "#1FB5A8").in("Colors"),
-            .color("color4", "Bright", "#F9D65C").in("Colors"), .color("color5", "Brightest", "#FFF7E3").in("Colors"),
+            .color("color1", "Darkest", "#0B0A2E", "What black turns into").in("Colors"), .color("color2", "Dark", "#274BA8", "The color of dark parts").in("Colors"),
+            .color("color3", "Middle", "#1FB5A8", "The color of the middle tones").in("Colors"), .color("color4", "Bright", "#F9D65C", "The color of bright parts").in("Colors"),
+            .color("color5", "Brightest", "#FFF7E3", "What white turns into").in("Colors"),
             .percent("place1", "Darkest", 0, 0...100, "Everything darker than this has the first color").in("Where They Sit"),
             .percent("place2", "Dark", 22, 0...100, "The brightness that gets the second color").in("Where They Sit"),
             .percent("place3", "Middle", 45, 0...100, "The brightness that gets the third color").in("Where They Sit"),
@@ -186,7 +187,7 @@ extension ColorEffects {
             .percent("contrast", "Contrast", 30, -50...100, "Deeper blacks and brighter whites"),
             .percent("color", "Color Left", 55, 0...100, "How much color survives"),
             .percent("cold", "Cold or Warm", -15, -100...100, "Steel blue on the left, dust yellow on the right"),
-            .percent("brightness", "Brightness", 0, -100...100),
+            .percent("brightness", "Brightness", 0, -100...100, "Darker or brighter, before the hard contrast"),
         ],
         presets: [
             EffectPreset("Steel", ["silver": 90, "color": 30, "cold": -60]), EffectPreset("Desert War", ["silver": 75, "color": 50, "cold": 55, "contrast": 40]),
@@ -212,7 +213,7 @@ extension ColorEffects {
             .percent("strength", "Strength", 75, 0...100, "How far the colors slide"),
             .color("highlights", "Highlights", "#F4F29A", "What white turns into"),
             .color("shadows", "Shadows", "#0A2A5C", "What black turns into"),
-            .percent("contrast", "Contrast", 45, -50...100),
+            .percent("contrast", "Contrast", 45, -50...100, "The wrong chemicals make it hard; down is gentler"),
             .percent("color", "Color", 25, -100...100, "Louder or quieter colors"),
         ],
         presets: [
@@ -241,7 +242,7 @@ extension ColorEffects {
             .color("haze", "Fade Color", "#3A4463", "The tint of the lifted blacks"),
             .percent("warmth", "Warmth", 25, -100...100, "Cooler or warmer light"),
             .percent("color", "Color", -20, -100...100, "Paler or stronger colors"),
-            .percent("contrast", "Contrast", 10, -100...100),
+            .percent("contrast", "Contrast", 10, -100...100, "Of the picture under the fade"),
         ],
         presets: [
             EffectPreset("Dusty Rose", ["haze": "#5A3348", "warmth": 20, "color": -15, "fade": 60]), EffectPreset("Sea Air", ["haze": "#274F58", "warmth": -25, "color": -25]),
@@ -305,7 +306,7 @@ extension ColorEffects {
             .color("cool", "Cool Color", "#0A8CA3", "Greens, blues and shadows gather here"),
             .percent("shadows", "Cool Shadows", 55, 0...100, "Tints gray shadows as well"),
             .percent("balance", "Balance", 0, -100...100, "Which colors in between go to which side"),
-            .percent("contrast", "Contrast", 25, -50...100),
+            .percent("contrast", "Contrast", 25, -50...100, "Harder or softer light and shade"),
         ],
         presets: [
             EffectPreset("Subtle", ["amount": 35, "shadows": 30, "contrast": 10]), EffectPreset("Action Poster", ["amount": 95, "shadows": 85, "contrast": 50]),
