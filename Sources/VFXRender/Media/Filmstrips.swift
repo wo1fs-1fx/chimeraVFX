@@ -5,6 +5,7 @@ import ImageIO
 import QuartzCore
 import UniformTypeIdentifiers
 import VFXCore
+import VideoToolbox
 
 /// Small pictures of media files for the timeline and the library, kept in memory and on disk.
 ///
@@ -19,13 +20,19 @@ public final class Filmstrips: @unchecked Sendable {
     private struct Picture {
         let image: CGImage
         let bytes: Int
-        var used: Int
+        /// When it was made or drawn last.
+        var used: Double
         /// Somebody has drawn it, or at least could have.
         var wasSeen = false
     }
     /// Where a picture belongs: a place on the time grid (-1: the poster) and a height.
     private struct Spot: Hashable { let time: Int; let height: Int }
-    private struct Wish { let key: String; let spot: Spot; let item: MediaItem; let project: ID; var tell: [@MainActor @Sendable () -> Void] }
+    private struct Wish {
+        let key: String, spot: Spot, item: MediaItem, project: ID
+        var tell: [@MainActor @Sendable () -> Void]
+        /// One of many moments in a video, not the picture that stands for the whole file.
+        var isMoment: Bool { item.kind == .video && spot.time >= 0 }
+    }
 
     /// The pictures of one file.
     private final class Strip {
@@ -46,7 +53,6 @@ public final class Filmstrips: @unchecked Sendable {
     // All below only with the lock held.
     private var strips: [String: Strip] = [:]
     private var bytes = 0
-    private var clock = 0
     /// Newest last: those are made first.
     private var wishes: [Wish] = []
     private var workers = 0
@@ -65,30 +71,32 @@ public final class Filmstrips: @unchecked Sendable {
 
     // MARK: Asking
 
-    /// The picture nearest to a time, if one is at hand. Quick enough for drawing.
+    /// The picture nearest to a time, if one is at hand. It can be a smaller one, or from another moment, until the right one is made.
+    /// Quick enough for drawing.
     public func cached(_ item: MediaItem, project: ID, at t: Double, height: Int) -> CGImage? {
         let spot = place(item, t, height)
         lock.lock(); defer { lock.unlock() }
         guard let strip = strips[key(item, project)] else { return nil }
-        clock += 1
         var best = spot
         if strip.pictures[spot] == nil {
             var least = Int.max
-            for s in strip.pictures.keys {
+            // Some moment isn't a good picture of the whole file, but the other way around it does for a start.
+            for s in strip.pictures.keys where spot.time >= 0 || s.time < 0 {
                 // The right time counts most, then being large enough, then not being larger than necessary.
-                let off = spot.time < 0 || s.time < 0 ? (s.time == spot.time ? 0 : 100_000) : abs(s.time - spot.time)
+                let off = s.time < 0 && spot.time >= 0 ? 100_000 : abs(s.time - spot.time)
                 let cost = off * 10 + (s.height < spot.height ? 5 : 0) + (s.height == spot.height ? 0 : 1)
                 if cost < least { least = cost; best = s }
             }
         }
-        strip.pictures[best]?.used = clock
+        strip.pictures[best]?.used = CACurrentMediaTime()
         strip.pictures[best]?.wasSeen = true
         return strip.pictures[best]?.image
     }
 
     /// Makes it in the background. `done` runs on the main thread when there is something new to show.
     ///
-    /// The newest requests come first. When hundreds pile up, the oldest are dropped, without calling `done`: ask again when drawing.
+    /// The newest requests come first. When moments of videos pile up by the hundreds, the oldest are dropped, without calling `done`:
+    /// ask again when drawing. The one picture of an image, and posters, are always made.
     public func request(_ item: MediaItem, project: ID, at t: Double, height: Int, done: @escaping @MainActor @Sendable () -> Void) {
         guard item.kind != .audio else { return }
         let spot = place(item, t, height), key = key(item, project), now = CACurrentMediaTime()
@@ -103,10 +111,13 @@ public final class Filmstrips: @unchecked Sendable {
         guard now - strip.failed > 10 else { return }
         var wish = Wish(key: key, spot: spot, item: item, project: project, tell: [])
         if let i = wishes.lastIndex(where: { $0.spot == spot && $0.key == key }) { wish = wishes.remove(at: i) }
-        // Whoever draws sixty times a second would otherwise be called sixty times.
-        if wish.tell.count < 16 { wish.tell.append(done) }
+        // Whoever draws sixty times a second doesn't have to be called that often.
+        if wish.tell.count < 100 { wish.tell.append(done) }
         wishes.append(wish)
-        if wishes.count > 300 { wishes.removeFirst(wishes.count - 300) }
+        if wishes.count > 300 {
+            let moments = wishes.indices.filter { wishes[$0].isMoment }
+            if moments.count > 300 { wishes.remove(at: moments[0]) }
+        }
         guard workers < 2 else { return }
         workers += 1
         DispatchQueue.global(qos: .utility).async { [self] in while let (strip, batch) = next() { make(batch, strip) } }
@@ -179,7 +190,7 @@ public final class Filmstrips: @unchecked Sendable {
                 made += 1
                 return true
             }
-            Filmstrips.pictures(url, first.item, open.map(\.spot.time), height: first.spot.height) { time, image in
+            Filmstrips.pictures(url, first, open.map(\.spot.time)) { time, image in
                 for w in open where w.spot.time == time {
                     keep(image, w, strip)
                     write(image, url, mark, w)
@@ -193,9 +204,10 @@ public final class Filmstrips: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Decodes pictures and hands each over as soon as it is there.
-    private static func pictures(_ url: URL, _ item: MediaItem, _ times: [Int], height: Int, _ take: (Int, CGImage) -> Void) {
+    /// Decodes the pictures for some places on the time grid, and hands each over as soon as it is there.
+    private static func pictures(_ url: URL, _ w: Wish, _ times: [Int], _ take: (Int, CGImage) -> Void) {
         guard !times.isEmpty else { return }
+        let item = w.item, height = w.spot.height
         if let file = ImageFile(url) {
             let last = file.delays.count - 1, t = file.isAnimated ? file.table : nil
             for i in times.sorted() {
@@ -212,19 +224,32 @@ public final class Filmstrips: @unchecked Sendable {
         let near = CMTime(seconds: step / 2, preferredTimescale: 600)
         g.requestedTimeToleranceBefore = near
         g.requestedTimeToleranceAfter = near
+        var footage: Footage? { if case .footage(let f)? = OpenFiles.shared.open(item, project: w.project) { f } else { nil } }
         func ask(_ seconds: [Double], _ take: (Double, CGImage) -> Void) {
             let list = seconds.map { CMTime(seconds: $0, preferredTimescale: 90000) }, results = Inbox()
             g.generateCGImagesAsynchronously(forTimes: list.map { NSValue(time: $0) }) { t, image, _, _, _ in results.put(t.seconds, image) }
-            for _ in list { if let (t, image) = results.get(), let image { take(t, image) } }
+            var open = seconds
+            for _ in list {
+                guard let (t, image) = results.get() else { break }
+                if let image, let i = open.firstIndex(where: { abs($0 - t) < 1e-4 }) { take(open.remove(at: i), image) }
+            }
+            // It gives up on files that our own decoders can handle: where groups of pictures lean on the one before, for example.
+            guard !open.isEmpty, let footage else { return }
+            for t in open { if let i = footage.frame(at: t, viewer: "thumbnails", patience: 5)?.image(item, height: height) { take(t, i) } }
         }
-        // In order: going on is quicker than going back.
-        let moments = times.filter { $0 >= 0 }.sorted()
         // The last grid point can lie at the very end, where no picture is any more.
         let end = max(0, item.duration - 0.05)
+        let moments = times.filter { $0 >= 0 }
         if !moments.isEmpty {
-            var names: [Int: Int] = [:]
-            let seconds = moments.map { i -> Double in let t = min(Double(i) * step, end); names[Int((t * 90000).rounded())] = i; return t }
-            ask(seconds) { t, image in if let i = names[Int((t * 90000).rounded())] { take(i, image) } }
+            // In a recording of a screen, one picture can stay for many seconds. The generator fails when it is asked for the same one twice.
+            let table = footage?.table
+            var asked: [(time: Double, picture: Int, spots: [Int])] = []
+            // In order: going on is quicker than going back.
+            for i in moments.sorted() {
+                let t = min(Double(i) * step, end), p = table?.picture(at: t) ?? i
+                if asked.last?.picture == p { asked[asked.count - 1].spots.append(i) } else { asked.append((t, p, [i])) }
+            }
+            ask(asked.map(\.time)) { t, image in for i in asked.first(where: { $0.time == t })?.spots ?? [] { take(i, image) } }
         }
         if times.contains(-1) {
             // Several moments, and the one with most to see: films begin black, and cameras in somebody's pocket.
@@ -256,10 +281,9 @@ public final class Filmstrips: @unchecked Sendable {
 
     private func keep(_ image: CGImage, _ w: Wish, _ strip: Strip) {
         lock.lock(); defer { lock.unlock() }
-        clock += 1
         let size = image.bytesPerRow * image.height
         if let old = strip.pictures[w.spot] { bytes -= old.bytes }
-        strip.pictures[w.spot] = Picture(image: image, bytes: size, used: clock)
+        strip.pictures[w.spot] = Picture(image: image, bytes: size, used: CACurrentMediaTime())
         bytes += size
         if bytes > memoryLimit { trim() }
         guard !w.tell.isEmpty else { return }
@@ -267,11 +291,12 @@ public final class Filmstrips: @unchecked Sendable {
         tell()
     }
 
-    /// Forgets the pictures nobody has drawn for longest.
+    /// Forgets the pictures nobody has drawn for longest. Those on screen now stay in any case, or they would be made again and again.
     private func trim() {
+        let recently = CACurrentMediaTime() - 3
         let all = strips.values.flatMap { s in s.pictures.map { (s, $0.key, $0.value) } }.sorted { $0.2.used < $1.2.used }
         for (strip, spot, p) in all {
-            guard bytes > memoryLimit * 3 / 4 else { break }
+            guard bytes > memoryLimit * 3 / 4, p.used < recently else { break }
             strip.pictures[spot] = nil
             bytes -= p.bytes
         }
@@ -350,6 +375,27 @@ public final class Filmstrips: @unchecked Sendable {
         lock.lock()
         onDisk = total
         lock.unlock()
+    }
+}
+
+private extension SourceFrame {
+    /// A small, upright copy.
+    func image(_ item: MediaItem, height most: Int) -> CGImage? {
+        guard let pixels else { return nil }
+        var whole: CGImage?
+        VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &whole)
+        // As large as it is shown: pixels aren't always square.
+        let full = item.width > 0 && item.height > 0 ? (w: item.width, h: item.height) : (w: uprightWidth, h: uprightHeight)
+        let h = min(most, full.h), w = max(1, Int((Double(h * full.w) / Double(full.h)).rounded()))
+        let info = (hasAlpha ? CGImageAlphaInfo.premultipliedFirst : .noneSkipFirst).rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        guard let whole, let space = CGColorSpace(name: CGColorSpace.sRGB), let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info) else { return nil }
+        c.interpolationQuality = .high
+        c.translateBy(x: CGFloat(w) / 2, y: CGFloat(h) / 2)
+        c.scaleBy(x: mirrored ? -1 : 1, y: 1)
+        c.rotate(by: -CGFloat(turns) * .pi / 2)
+        let lying = turns % 2 == 1 ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
+        c.draw(whole, in: CGRect(x: -lying.width / 2, y: -lying.height / 2, width: lying.width, height: lying.height))
+        return c.makeImage()
     }
 }
 
