@@ -7,7 +7,9 @@ import VFXRender
 final class DriverApplication: NSApplication {
     weak var stage: NSWindow?
     override var isActive: Bool { true }
-    override var keyWindow: NSWindow? { stage?.attachedSheet ?? stage ?? super.keyWindow }
+    /// The popover that is open: a window attached to the main one.
+    var popup: NSWindow? { stage?.childWindows?.last { $0.isVisible && $0.canBecomeKey } }
+    override var keyWindow: NSWindow? { stage?.attachedSheet ?? popup ?? stage ?? super.keyWindow }
     override var mainWindow: NSWindow? { stage ?? super.mainWindow }
 }
 
@@ -28,6 +30,8 @@ final class DriverApplication: NSApplication {
 ///   {"drop": {"effect": "glow"}, "path": [[x, y], [x, y]], "snap": "file.png", "cancel": true}   drags a library item (or {"files": ["/path"]}) over
 ///                                              the window and lets go at the last point; "snap" is taken just before
 ///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
+///   "in": "popup" (with click, drag, move, scroll)   the points are in the popover that is open. Keys and typing go to it by themselves.
+///   "choose": "Reset" (with click)              what to choose in the menu that the click opens: "Item" or "Submenu/Item"
 ///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, and "stallMs": the
 ///                                              longest the interface was stuck since the last "state")
 /// The app quits after the last step.
@@ -35,7 +39,9 @@ final class DriverApplication: NSApplication {
 enum Driver {
     private static var model: AppModel!
     private static var host: MainWindow!
-    private static var window: NSWindow { host.window }
+    private static var window: NSWindow { aim ?? host.window }
+    /// The popover a step works in.
+    private static weak var aim: NSWindow?
 
     static func start(_ path: String, _ m: AppModel, _ w: MainWindow) {
         model = m; host = w
@@ -49,6 +55,7 @@ enum Driver {
         w.window.setFrame(NSRect(x: -20000, y: -20000, width: 1512, height: 920), display: true)
         w.window.orderFrontRegardless()
         m.player.screen.setVisible(true)
+        DriverMenus.install()
         Task { @MainActor in
             await pause(0.4)
             pulse.start()
@@ -71,6 +78,10 @@ enum Driver {
     }
 
     private static func run(_ s: JSON, _ index: Int) async {
+        let popup = (NSApp as? DriverApplication)?.popup
+        aim = s["in"]?.text == "popup" || s["key"] != nil || s["type"] != nil ? popup : nil
+        if s["in"]?.text == "popup", popup == nil { print("driver: step \(index): no popover is open") }
+        DriverMenus.choice = s["choose"]?.text
         if let a = s["size"]?.array?.compactMap(\.double), a.count == 2 {
             window.setFrame(NSRect(x: -20000, y: -20000, width: a[0], height: a[1]), display: true)
             window.contentView?.layoutSubtreeIfNeeded()
@@ -239,8 +250,10 @@ enum Driver {
     private static func snap(_ path: String) {
         window.displayIfNeeded()
         CATransaction.flush()
-        let list = [window] + (window.attachedSheet.map { [$0] } ?? [])
-        guard let i = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(list.last!.windowNumber), [.boundsIgnoreFraming, .bestResolution]) else { print("driver: no picture"); return }
+        // With a popover both show, as they lie over each other. A sheet covers the window and is pictured alone.
+        let list = window.attachedSheet.map { [$0] } ?? (window.childWindows ?? []).filter(\.isVisible).reversed() + [window]
+        var ids: [UnsafeRawPointer?] = list.map { UnsafeRawPointer(bitPattern: $0.windowNumber) }
+        guard let a = CFArrayCreate(nil, &ids, ids.count, nil), let i = CGImage(windowListFromArrayScreenBounds: .null, windowArray: a, imageOption: [.boundsIgnoreFraming, .bestResolution]) else { print("driver: no picture"); return }
         let url = URL(fileURLWithPath: path)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         do { try RenderEngine.write(i, to: url); print("driver: \(path) \(i.width)×\(i.height)") } catch { print("driver: \(error)") }
@@ -293,6 +306,7 @@ enum Demo {
     }
 
     static func project(_ name: String) -> Project {
+        if name.hasPrefix("inspector") { return inspector(name) }
         var p = Project(id: "demo", name: "Harbor Nights", width: name == "vertical" ? 1080 : 1920, height: name == "vertical" ? 1920 : 1080, fps: 30)
         if name == "empty" { return p }
         if name == "big" { return big(p) }
