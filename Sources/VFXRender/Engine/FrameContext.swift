@@ -69,7 +69,7 @@ public final class FrameContext {
         c.addCompletedHandler { [weak engine, foreign] b in
             guard let l = LostFrame([b]) else { return }
             engine?.failed.withLock { $0 = true }
-            if !l.isElsewhere { GPU.shared.blame(foreign) }
+            if !l.isElsewhere, !l.isShort { GPU.shared.blame(foreign) }
         }
         c.commit()
         sent.append(c)
