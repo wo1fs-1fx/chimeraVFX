@@ -366,8 +366,10 @@ enum Editing {
                 var ids: [ID: ID] = [:]
                 for k in clips { ids[k.id] = p.newID("c") }
                 let start = (to ?? end) + span * Double(i)
+                var seeds = ids
                 for k in clips {
                     var x = Edits.fresh(k, id: ids[k.id] ?? "", in: &p)
+                    x.reseed(&seeds)
                     x.start = start + k.start - first.start
                     x.lane = k.lane + (lane.map { $0 - first.lane } ?? 0)
                     x.locked = false
@@ -543,15 +545,10 @@ enum Editing {
             if !(t >= k.start - 1e-6 && t <= k.end + 1e-6), t < k.duration { call.warn("\(k.id) runs from \(Show.time(k.start)) to \(Show.time(k.end)), so \(Show.time(t)) was counted from its start."); t += k.start }
             guard t >= k.start - 1e-6, t <= k.end + 1e-6 else { throw CommandError("\(k.label) runs from \(Show.time(k.start)) to \(Show.time(k.end)); \(Show.time(t)) isn't in it.") }
             let long = max(c.frame, c.snapToFrame(try f.length("duration") ?? 2)), at = c.snapToFrame(t).clamped(k.start, k.end)
-            // The last frame, when the end is meant.
-            let shown = k.sourceTime(at: min(at - k.start, k.duration - c.frame * 0.5)), right = Timeline.blade(k.id, at: at, comp: c.id, in: &p)
-            var n = Edits.fresh(k, id: p.newID("c"), in: &p)
+            let still = Evaluator(project: p, comp: c).still(k, at: at - k.start), right = Timeline.blade(k.id, at: at, comp: c.id, in: &p)
+            var n = Edits.fresh(still, id: p.newID("c"), in: &p)
             n.name = k.name + " (still)"
             n.duration = long
-            for s in k.specs { if let q = k.props[s.id] { n.props[s.id] = Edits.frozen(q, s, at: at - k.start) } }
-            for i in n.effects.indices { for (x, q) in n.effects[i].params { n.effects[i].params[x] = Edits.frozen(q, EffectRegistry.shared[n.effects[i].type]?.param(x), at: at - k.start) } }
-            n.props["timeRemap"] = Prop(.number(shown), keys: [Keyframe(0, .number(shown))])
-            n.sourceIn = 0; n.speed = 1; n.reversed = false
             n.muted = true
             n.transitionIn = nil; n.transitionOut = nil
             Edits.insert(n, at: at, c.id, in: &p)
@@ -568,7 +565,7 @@ enum Editing {
             for k in clips {
                 if k.props["timeRemap"]?.keys.isEmpty ?? true { if let t = try s.set(k.id, "reversed", .bool(on ?? !k.reversed), in: &p) { done.append((k.id, [t])) } } else {
                     // A ramp runs backwards by itself.
-                    Edits.change(k.id, f.comp.id, in: &p) { $0.props["timeRemap"]?.reverseKeys(path: false) }
+                    Edits.change(k.id, f.comp.id, in: &p) { $0.reverse() }
                     done.append((k.id, ["speed ramp turned round"]))
                 }
             }

@@ -223,6 +223,35 @@ import VFXRender
         #expect(try b.clip("c1").props["rotation"]?.expression == nil && b.clip("c1").props["opacity"]?.keys.isEmpty == true)
     }
 
+    /// What is wrong with an expression is said at once, also what only shows together with other clips.
+    @Test func expressionsAreTriedOut() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": "thisComp.layer(\"c2\").rotation + 1"])
+        b.no(["op": "set_expression", "clip": "c2", "property": "rotation", "expression": "thisComp.layer(\"c1\").rotation + 1"], "circle")
+        #expect(try b.clip("c2").props["rotation"] == nil)
+        b.no(["op": "set_expression", "clip": "c2", "property": "rotation", "expression": "thisComp.layer(\"Nobody\").rotation"], "no clip called “Nobody”")
+        b.no(["op": "set_expression", "clip": "c2", "property": "rotation", "expression": "while (true) {}"], "too long")
+        b.no(["op": "set_expression", "clip": "c2", "property": "position", "expression": "wiggle(1, 5)[0]"], "Position needs two numbers")
+        #expect(b.ok(["op": "set_expression", "clip": "c2", "property": "position", "expression": "value + [5, -5]"]).message.contains("5, -5"))
+        // After a cut, time runs on. Whoever writes a new expression is told.
+        b.ok(["op": "set_expression", "clip": "c3", "property": "rotation", "expression": "time * 90"])
+        b.ok(["op": "split", "clip": "c3", "at": 5])
+        let right = try #require(try b.comp.clips.first { $0.lane == 0 && $0.start == 5 })
+        let r = b.ok(["op": "set_expression", "clip": .string(right.id), "property": "rotation", "expression": "time * 10"])
+        #expect(r.message.contains("10°") && r.warnings.contains { $0.contains("“time” begins at 1 s") }, "\(r.all)")
+        #expect(b.ok(["op": "set_expression", "clip": .string(right.id), "property": "rotation", "expression": "(time - inPoint) * 10"]).message.contains("0°"))
+        #expect(b.ok(["op": "set_expression", "clip": "c4", "property": "rotation", "expression": "time * 10"]).warnings.isEmpty)
+    }
+
+    /// A loop on the time of a video plays that part again and again.
+    @Test func loopsAVideo() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        #expect(b.ok(["op": "animate", "clip": "c2", "property": "timeRemap", "from": 1, "to": 2, "start": 0, "end": 1, "ease": "linear", "loop": "cycle"]).message.contains("repeating"))
+        let k = try b.clip("c2"), e = Evaluator(project: try b.project, comp: try b.comp)
+        for t in [0.25, 1.25, 4.25] { #expect(abs(e.sourceTime(k, at: t) - 1.25) < 0.01, "\(t)") }
+    }
+
     @Test func readyMadeMovement() throws {
         let b = try Bench.colors()
         let r = b.ok(["op": "apply_motion", "clip": "c6", "motion": "fade in, fade out", "duration": 0.4])
