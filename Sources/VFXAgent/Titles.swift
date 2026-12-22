@@ -212,20 +212,31 @@ enum Titles {
 
     /// The design of a title knows when its words come and go, whatever its length. This gives its clips the times for another one. What
     /// somebody changed by hand stays. nil when they aren't as a design made them. `head` is how much is gone at their start.
-    static func designed(_ parts: [Clip], start: Double, duration: Double, head: Double = 0, _ c: Comp) -> [ID: Clip]? {
+    static func designed(_ parts: [Clip], start: Double, duration: Double, head: Double = 0, _ c: Comp) -> [ID: Clip]? { designed(parts, (start, duration), head, c, in: c)?.clips }
+
+    /// And it knows where its lines go in any frame. `frame` is the same composition in another size, with its clips scaled for it. `moved`:
+    /// somebody had put the title where it is.
+    static func designed(_ parts: [Clip], _ c: Comp, in frame: Comp) -> (clips: [ID: Clip], moved: Bool)? { designed(parts, nil, 0, c, in: frame) }
+
+    private static func designed(_ parts: [Clip], _ span: (start: Double, duration: Double)?, _ head: Double, _ c: Comp, in new: Comp) -> (clips: [ID: Clip], moved: Bool)? {
         guard let first = parts.first, first.kind == .text || parts.count > 1, let use = TitleUse.find(first.id, in: c), let from = parts.map(\.start).min(), let to = parts.map(\.end).max() else { return nil }
         // A space leaves a line out.
         let texts = use.texts.map { t in t.flatMap { $0.isEmpty ? nil : $0 } ?? " " }
-        func build(_ s: Double, _ d: Double) -> [Clip] {
+        func build(_ s: Double, _ d: Double, _ c: Comp) -> [Clip] {
             use.preset.build(texts, .init(comp: c, start: s, duration: d, color: use.color)).sorted { ($0.lane, $0.start) < ($1.lane, $1.start) }
         }
-        let was = build(from, to - from), new = build(start, duration), near = c.frame * 0.6
-        guard was.count == parts.count, new.count == was.count else { return nil }
+        let was = build(from, to - from, c), then = build(span?.start ?? from, span?.duration ?? to - from, new), near = c.frame * 0.6, frame = Vec2(new.size.x / c.size.x, new.size.y / c.size.y)
+        guard was.count == parts.count, zip(parts, was).allSatisfy({ $0.kind == $1.kind && abs($0.start - $1.start) < near && abs($0.end - $1.end) < near }),
+              then.count == was.count, zip(was, then).allSatisfy({ $0.kind == $1.kind && $0.name == $1.name }) else { return nil }
+        // Somebody may have made it larger and put it elsewhere. (What pops in begins with a scale of 0.)
+        let places = zip(parts, was).map { k, b -> (grow: Double, by: Vec2) in
+            let mine = k.prop("scale").largest, theirs = b.prop("scale").largest, grow = theirs > 0.01 && mine > 0.01 ? mine / theirs : 1
+            return (grow, k.prop("position").first - b.prop("position").first * grow)
+        }
         var out: [ID: Clip] = [:]
         for (i, k) in parts.enumerated() {
-            let b = was[i], n = new[i]
-            guard k.kind == b.kind, k.kind == n.kind, b.name == n.name, abs(k.start - b.start) < near, abs(k.end - b.end) < near else { return nil }
-            var x = k
+            let b = was[i], n = then[i], (grow, by) = places[i]
+            var x = new.clip(k.id) ?? k
             x.start = n.start; x.duration = n.duration
             // What isn't from the design goes along with the edge it is at, as everywhere.
             func byHand(_ key: String) -> Bool {
@@ -235,23 +246,21 @@ enum Titles {
             }
             if head != 0 { x.eachProp { key, q in if byHand(key) { q.shiftKeys(by: -head) } } }
             Edits.carry(&x, from: k.duration, head: head, frame: c.frame, byHand)
-            // Somebody may have made it larger and put it elsewhere.
-            let mine = k.prop("scale").first.x, theirs = b.prop("scale").first.x, grow = abs(theirs) > 0.01 && abs(mine) > 0.01 ? mine / theirs : 1
-            for id in Set(b.props.keys).union(n.props.keys) where id != "text" {
+            for id in Set(b.props.keys).union(n.props.keys).union(b.parent == nil ? ["position", "scale"] : []) where id != "text" {
                 guard let s = k.spec(id) else { continue }
-                let g = id == "position" || id == "scale" ? grow : 1, by = id == "position" ? k.prop(id).first - b.prop(id).first * g : .zero
                 if b.prop(id).keys.isEmpty, !k.prop(id).keys.isEmpty { continue }
-                x.props[id] = k.prop(id).timed(like: b.prop(id), as: n.prop(id), g, by, path: id == "position")
+                let g = id == "position" || id == "scale" ? grow : 1, by = id == "position" ? by : .zero
+                x.props[id] = k.prop(id).timed(like: b.prop(id), as: n.prop(id), g, by, Vec2(by.x * frame.x, by.y * frame.y), else: x.prop(id), path: id == "position")
                 if x.props[id] == Prop(s.def) { x.props[id] = nil }
             }
             // A word that counts or changes by keyframes.
-            if !k.prop("text").keys.isEmpty { x.props["text"] = k.prop("text").timed(like: b.prop("text"), as: n.prop("text"), 1, .zero, path: false) }
+            if !k.prop("text").keys.isEmpty { x.props["text"] = k.prop("text").timed(like: b.prop("text"), as: n.prop("text"), else: x.prop("text")) }
             for (j, e) in b.effects.enumerated() where j < k.effects.count && j < n.effects.count && k.effects[j].type == e.type && n.effects[j].type == e.type {
-                for (id, q) in e.params { if let mine = k.effects[j].params[id], mine.keys.isEmpty == q.keys.isEmpty, let then = n.effects[j].params[id] { x.effects[j].params[id] = mine.timed(like: q, as: then, 1, .zero, path: false) } }
+                for (id, q) in e.params { if let mine = k.effects[j].params[id], mine.keys.isEmpty == q.keys.isEmpty, let z = n.effects[j].params[id], let now = x.effects[j].params[id] { x.effects[j].params[id] = mine.timed(like: q, as: z, else: now) } }
             }
             out[k.id] = x
         }
-        return out
+        return (out, zip(was, places).contains { $0.parent == nil && $1.by.length > 1 })
     }
 
     // MARK: Texts beside each other
@@ -284,7 +293,21 @@ enum Titles {
         call.warn("\(who) stands \(r.below ? "below" : "above") \(Finder.some(r.others, 3)), because both show at the same time. “position” puts it elsewhere.")
     }
 
-    /// The same for captions: only those that something else is in the way of go up, and one note tells about all of them.
+    /// After the frame got another shape: texts that lie on each other now and didn't before make way, captions first.
+    static func settle(from old: Project, _ comp: ID, _ call: Call, in p: inout Project) {
+        guard let a = old.comp(comp), let b = p.comp(comp) else { return }
+        var captions: [[ID]] = [], others: [[ID]] = [], seen: Set<ID> = []
+        for k in b.clips.sorted(by: { ($0.lane, $1.start) > ($1.lane, $0.start) }) where k.kind == .text && !seen.contains(k.id) {
+            let t = parts(k.id, b), ids = t.isEmpty ? [k.id] : t.map(\.id), all = Set(ids)
+            seen.formUnion(ids)
+            guard ids.compactMap(a.clip).allSatisfy({ Check.crossing($0, old, a, except: all).isEmpty }) else { continue }
+            if k.notes == Structure.note { captions.append(ids) } else { others.append(ids) }
+        }
+        dodge(captions: captions, comp, call, in: &p)
+        for ids in others { dodge(ids, comp, call, in: &p) }
+    }
+
+    /// Dodging for captions: only those that something else is in the way of go up, and one note tells about all of them.
     static func dodge(captions: [[ID]], _ comp: ID, _ call: Call, in p: inout Project) {
         var moved: [ID] = [], below = false, others: [Clip] = []
         for ids in captions {
@@ -300,20 +323,28 @@ enum Titles {
 extension Prop {
     /// Where it begins.
     fileprivate var first: Vec2 { (keys.first?.v ?? value).point }
+    fileprivate var largest: Double { keys.map { abs($0.v.point.x) }.max() ?? abs(value.point.x) }
 
-    /// The movement a design has for another length, where this is the one it had: `was` became `new`. Where the values were changed since, only
-    /// the times are taken over; a movement that isn't the design's stays.
-    fileprivate func timed(like was: Prop, as new: Prop, _ k: Double, _ by: Vec2, path: Bool) -> Prop {
-        guard was != new, expression == was.expression, keys.count == was.keys.count, zip(keys, was.keys).allSatisfy({ abs($0.t - $1.t) < 0.002 }) else { return self }
-        let moved = k != 1 || by != .zero, a = moved ? was.grown(k, by) : was, b = moved ? new.grown(k, by) : new
+    /// What a design makes of this for another length or frame, where this is what it had made: `was` became `new`. All of the title may be `k` times
+    /// as large and moved `by` so much, which is `then` in the new frame. Where somebody had changed the values, `usual` is what they are now, and only
+    /// the times are taken over.
+    fileprivate func timed(like was: Prop, as new: Prop, _ k: Double = 1, _ by: Vec2 = .zero, _ then: Vec2 = .zero, else usual: Prop, path: Bool = false) -> Prop {
+        if was == new, by == then { return self }
+        guard expression == was.expression, keys.count == was.keys.count, zip(keys, was.keys).allSatisfy({ abs($0.t - $1.t) < 0.002 }) else { return usual }
+        func placed(_ p: Prop, _ by: Vec2) -> Prop { k != 1 || by != .zero ? p.grown(k, by) : p }
+        if isNear(placed(was, by)) { return placed(new, then) }
+        var p = usual
+        p.retime(new.keys.map(\.t), path: path)
+        return p
+    }
+
+    /// The same values, whenever they are. (Files round them.)
+    fileprivate func isNear(_ o: Prop) -> Bool {
         func near(_ x: Value, _ y: Value) -> Bool {
             guard let p = x.components, let q = y.components, p.count == q.count else { return x == y }
             return zip(p, q).allSatisfy { abs($0 - $1) <= 0.02 + 0.002 * abs($0) }
         }
-        if keys.isEmpty ? near(value, a.value) : zip(keys, a.keys).allSatisfy({ near($0.v, $1.v) }) { return b }
-        var p = self
-        p.retime(new.keys.map(\.t), path: path)
-        return p
+        return keys.isEmpty ? o.keys.isEmpty && near(value, o.value) : keys.count == o.keys.count && zip(keys, o.keys).allSatisfy { near($0.v, $1.v) }
     }
 
     /// Every point it goes through `k` times as far from the middle, then moved. Its speeds grow with it.

@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import VFXAgent
 import VFXCore
+import VFXEffects
 
 /// A title is made of several clips and is one thing all the same, movements stay at the edges they belong to, and texts keep off each other.
 @Suite struct TitleTests {
@@ -14,6 +15,13 @@ import VFXCore
     }
 
     private func box(_ ids: [ID], _ b: Bench) throws -> Titles.Box { try #require(Titles.box(ids.compactMap { b.c.clip($0) }, b.p, b.c)) }
+    /// All designs. (They are there once an engine is.)
+    private func designs() throws -> [TitlePreset] {
+        _ = Bench()
+        let list = PresetRegistry.shared.titles
+        try #require(list.count > 30)
+        return list
+    }
     private func near(_ a: Double, _ b: Double, _ by: Double = 1.5) -> Bool { abs(a - b) <= by }
 
     // MARK: One thing
@@ -188,13 +196,15 @@ import VFXCore
 
     /// Longer or shorter afterwards is the same as made so long at once, for all designs, also when they were moved and made smaller before.
     @Test(arguments: [1.7, 9.0]) func everyDesignKeepsItsTiming(_ long: Double) throws {
-        for t in PresetRegistry.shared.titles {
+        for t in try designs() {
             var p = Project(id: "p", name: "P", width: 1920, height: 1080, fps: 30)
-            let texts = t.fields.map(\.example), b = Bench(), call = try Call(try #require(Op.find("trim")), ["project": "trip", "clip": "c1"], engine: b.engine, who: "x")
+            let texts = t.fields.map(\.example), call = try Call(try #require(Op.find("trim")), ["project": "trip", "clip": "c1"], engine: Bench().engine, who: "x")
             let ids = try Adding.build(t, texts, start: 1, duration: t.duration, color: nil, lane: nil, p.main, in: &p), n = try Adding.build(t, texts, start: 20, duration: long, color: nil, lane: nil, p.main, in: &p)
-            let s = Setter(call: call, comp: p.main)
-            for list in [ids, n] { try s.apply([("scale", 60), ("position", "top")], to: list, in: &p) }
-            try s.apply([("duration", .number(long))], to: ids, in: &p)
+            for list in [ids, n] {
+                Titles.grow(list.compactMap(p.mainComp.clip), 0.6, from: (Vec2(-500, -100), Vec2(500, 100)), p.mainComp, in: &p)
+                Titles.shift(list.compactMap(p.mainComp.clip), Vec2(30, -200), p.main, in: &p)
+            }
+            try Setter(call: call, comp: p.main).apply([("duration", .number(long))], to: ids, in: &p)
             let c = p.mainComp
             for (a, z) in zip(ids, n) {
                 guard let a = c.clip(a), let z = c.clip(z) else { Issue.record("\(t.name): a clip is gone"); continue }
@@ -202,9 +212,57 @@ import VFXCore
                 for id in Set(a.props.keys).union(z.props.keys) {
                     let q = a.prop(id), w = z.prop(id)
                     #expect(q.keys.count == w.keys.count, "\(t.name), \(a.name).\(id)")
-                    for (x, y) in zip(q.keys, w.keys) { #expect(near(x.t, y.t, 0.02) && zip(x.v.components ?? [], y.v.components ?? []).allSatisfy { near($0, $1, 12) }, "\(t.name), \(a.name).\(id): \(x.t) \(x.v), not \(y.t) \(y.v)") }
+                    for (x, y) in zip(q.keys, w.keys) { #expect(near(x.t, y.t, 0.02) && zip(x.v.components ?? [], y.v.components ?? []).allSatisfy { near($0, $1, 0.05) }, "\(t.name), \(a.name).\(id): \(x.t) \(x.v), not \(y.t) \(y.v)") }
                 }
             }
+        }
+    }
+
+    /// In a frame of another shape a title is as if it had been made there, for all designs, and a corner stays a corner.
+    @Test(arguments: [Vec2(1080, 1920), Vec2(1080, 1080), Vec2(3840, 2160)]) func everyDesignFitsAnotherFrame(_ size: Vec2) throws {
+        for t in try designs() {
+            var p = Project(id: "p", name: "P", width: 1920, height: 1080, fps: 30), fresh = Project(id: "p", name: "P", width: Int(size.x), height: Int(size.y), fps: 30)
+            let texts = t.fields.map(\.example), call = try Call(try #require(Op.find("trim")), ["project": "trip", "clip": "c1"], engine: Bench().engine, who: "x")
+            let ids = try Adding.build(t, texts, start: 1, duration: t.duration, color: nil, lane: nil, p.main, in: &p), moved = try Adding.build(t, texts, start: 20, duration: t.duration, color: nil, lane: nil, p.main, in: &p)
+            // (The lines that a text was broken into are kept, as if somebody had typed them.)
+            let lines = try #require(TitleUse.find(ids[0], in: p.mainComp), "\(t.name)").texts.map { $0 ?? "" }
+            let n = try Adding.build(t, lines, start: 1, duration: t.duration, color: nil, lane: nil, fresh.main, in: &fresh)
+            try Setter(call: call, comp: p.main).apply([("scale", 50), ("position", "top left")], to: moved, in: &p)
+            Reframe.change(p.main, Int(size.x), Int(size.y), in: &p)
+            let c = p.mainComp, here = ids.compactMap(c.clip), there = n.compactMap(fresh.mainComp.clip)
+            #expect(here.count == ids.count && here.map { "\($0.name) \($0.says)" } == there.map { "\($0.name) \($0.says)" }, "\(t.name), \(ids), \(n)")
+            for (a, z) in zip(here, there) {
+                for id in Set(a.props.keys).union(z.props.keys) where id != "text" {
+                    let q = a.prop(id), w = z.prop(id), x = q.keys.isEmpty ? [q.value] : q.keys.map(\.v), y = w.keys.isEmpty ? [w.value] : w.keys.map(\.v)
+                    #expect(x.count == y.count && zip(x, y).allSatisfy { a, b in a == b || zip(a.components ?? [.nan], b.components ?? [.nan]).allSatisfy { near($0, $1, 0.02 + abs($1) * 0.002) } }, "\(t.name), \(a.name).\(id): \(x), not \(y)")
+                }
+            }
+            guard let b = Titles.box(moved.compactMap(c.clip), p, c), let was = Titles.box(here, p, c), was.max.x - was.min.x < size.x * 0.9 else { continue }
+            #expect(near(b.min.x, size.x * -0.44, size.x * 0.012) && near(b.min.y, size.y * -0.42, size.y * 0.012), "\(t.name): \(b)")
+        }
+    }
+
+    @Test func anotherFormatKeepsCornersAndLines() throws {
+        let b = try Bench.trip(width: 1920, height: 1080)
+        b.ok(["op": "add_text", "text": "In the corner", "at": 0, "position": "top right"])
+        b.ok(["op": "add_text", "text": "This is a very long line of text that has to break", "at": 5, "duration": 3, "size": 66])
+        b.ok(["op": "add_text", "text": "Really wide", "at": 10, "duration": 3, "size": 230])
+        b.ok(["op": "add_captions", "captions": [["start": 1, "end": 2, "text": "What is said"]]])
+        b.ok(["op": "add_title", "title": "clean line", "texts": ["Ada Lovelace", "Mathematician"], "at": 5, "duration": 3])
+        b.ok(["op": "set", "clip": "titles, c1", "opacity": 90])
+        let old = b.c
+        b.ok(["op": "update_project", "format": "vertical"])
+        let corner = try box(["c1"], b), long = try box(["c2"], b), wide = try box(["c3"], b)
+        #expect(near(corner.max.x, 540 - 65, 3) && near(corner.min.y, -960 + 154, 3), "\(corner)")
+        #expect(long.max.x - long.min.x <= 1080 * 0.88 && wide.max.x - wide.min.x <= 1080 * 0.88 && long.max.y - long.min.y > 110 && wide.max.y - wide.min.y < 230, "\(long) \(wide)")
+        #expect(b.k("c4").prop("position").value.point == Structure.place(Vec2(1080, 1920)))
+        // What is in the middle stays exactly there.
+        #expect(b.k("c2").prop("position").value.point == .zero && b.k("c3").prop("position").value.point == .zero)
+        // There and back again everything is where it was. (A text that had to break keeps its lines.)
+        b.ok(["op": "update_project", "format": "landscape"])
+        for k in old.clips where k.kind == .text && !["c2", "c3"].contains(k.id) || k.kind == .shape {
+            let a = k.prop("position"), z = b.k(k.id).prop("position"), x = a.keys.first?.v.point ?? a.value.point, y = z.keys.first?.v.point ?? z.value.point
+            #expect((x - y).length < 2, "\(k.label): \(x) \(y)")
         }
     }
 

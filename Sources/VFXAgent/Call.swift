@@ -207,8 +207,8 @@ final class Call {
         let id = try projectID()
         func changed(_ p: inout Project) throws -> (R, String) {
             let old = p, r = try change(&p)
-            // The boxes and lines of a title are as wide as its words.
-            TitleUse.follow(from: old, to: &p)
+            // The boxes and lines of a title are as wide as its words. (For another frame Edits.rescale has drawn them.)
+            if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { TitleUse.follow(from: old, to: &p) }
             edited = p
             return r
         }

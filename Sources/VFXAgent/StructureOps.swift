@@ -153,6 +153,9 @@ enum Structure {
         return Captions(words: words, line: tall ? 22 : 38, longest: tall ? 4 : 6).cues
     }
 
+    /// Where plain captions are: at the bottom, in upright videos above the buttons of the apps.
+    static func place(_ frame: Vec2) -> Vec2 { Vec2(0, (frame.y * (frame.y > frame.x ? 0.2 : 0.39)).rounded()) }
+
     static func captions(_ call: Call) throws -> CommandResult {
         // A file is read before the change; nothing slow happens inside.
         let before = try call.finder(try call.project()), words = try call.integer("words", 1...50), style = try call.text("style"), replace = try call.flag("replace") ?? false
@@ -201,7 +204,7 @@ enum Structure {
                 k.props["text"] = Prop(.text(t.text))
                 k.props["size"] = Prop(.number((tall ? 66 : 50) * unit))
                 k.props["wrap"] = Prop(.number((c.size.x * (tall ? 0.84 : 0.72)).rounded()))
-                k.props["position"] = Prop(.point(Vec2(0, (c.size.y * (tall ? 0.2 : 0.39)).rounded())))
+                k.props["position"] = Prop(.point(place(c.size)))
                 k.props["boxColor"] = Prop(.color(RGBA(0, 0, 0, 0.7)))
                 k.props["boxPadding"] = Prop(.number((14 * unit).rounded()))
                 k.props["boxRound"] = Prop(.number((10 * unit).rounded()))

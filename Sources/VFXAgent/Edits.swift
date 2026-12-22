@@ -201,37 +201,6 @@ enum Edits {
     /// A lane no clip uses, above everything.
     static func top(_ c: Comp) -> Int { max(0, c.clips.map(\.lane).max() ?? 0) + 1 }
 
-    /// Scales everything measured in pixels, for another frame size. Positions follow the width and height, sizes the shorter side.
-    static func rescale(_ c: inout Comp, from old: Vec2) {
-        let kx = Double(c.width) / old.x, ky = Double(c.height) / old.y, k = min(Double(c.width), Double(c.height)) / min(old.x, old.y)
-        guard abs(kx - 1) > 1e-6 || abs(ky - 1) > 1e-6 else { return }
-        func scaled(_ v: Value, _ s: ParamSpec) -> Value {
-            switch v {
-            case .number(let d): return .number(s.id == "wrap" ? d * kx : d * k)
-            case .point(let q): return .point(s.isPosition ? Vec2(q.x * kx, q.y * ky) : q * k)
-            default: return v
-            }
-        }
-        for i in c.clips.indices {
-            for s in c.clips[i].specs where s.unit == .px {
-                guard var q = c.clips[i].props[s.id] else { continue }
-                q.value = scaled(q.value, s)
-                for n in q.keys.indices {
-                    q.keys[n].v = scaled(q.keys[n].v, s)
-                    let f = s.isPosition ? max(kx, ky) : k
-                    q.keys[n].intoEase = q.keys[n].intoEase.map { Ease(speed: $0.speed * f, influence: $0.influence) }
-                    q.keys[n].outEase = q.keys[n].outEase.map { Ease(speed: $0.speed * f, influence: $0.influence) }
-                    q.keys[n].pathIn = q.keys[n].pathIn.map { Vec2($0.x * kx, $0.y * ky) }
-                    q.keys[n].pathOut = q.keys[n].pathOut.map { Vec2($0.x * kx, $0.y * ky) }
-                }
-                c.clips[i].props[s.id] = q
-            }
-            // Sizes that were never set follow the frame too.
-            if c.clips[i].kind == .text, c.clips[i].props["size"] == nil { c.clips[i].props["size"] = Prop(.number(((c.clips[i].spec("size")?.def.number ?? 96) * k).rounded())) }
-            if c.clips[i].kind == .shape, c.clips[i].props["shapeSize"] == nil, let d = c.clips[i].spec("shapeSize")?.def.point { c.clips[i].props["shapeSize"] = Prop(.point(d * k)) }
-        }
-    }
-
     // MARK: Motion
 
     /// Keyframes for a move from one value to another between two times of a clip.

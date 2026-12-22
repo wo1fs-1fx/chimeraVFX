@@ -159,15 +159,15 @@ extension Op {
                 let f = try call.finder(p)
                 if let n = try call.text("name")?.trimmingCharacters(in: .whitespaces), !n.isEmpty, n != p.name { said.append("name “\(p.name)” → “\(n)” (the id stays \(p.id))"); p.name = String(n.prefix(120)) }
                 if let n = try call.text("notes") { p.notes = n.isEmpty ? nil : n; said.append("notes") }
-                var c = p.mainComp
-                let old = c.size
-                if let s = try Format.read(call, old: (c.width, c.height)), s != (c.width, c.height) {
-                    c.width = s.w; c.height = s.h
-                    Edits.rescale(&c, from: old)
+                let old = p.mainComp.size, before = p
+                if let s = try Format.read(call, old: (p.mainComp.width, p.mainComp.height)), s != (p.mainComp.width, p.mainComp.height) {
+                    Reframe.change(p.main, s.w, s.h, in: &p)
+                    Titles.settle(from: before, p.main, call, in: &p)
                     said.append("frame \(Int(old.x))×\(Int(old.y)) → \(s.w)×\(s.h)")
-                    let bars = c.clips.filter { k in p.item(k.media).map { m in m.width > 0 && k.fit == .fit && Swift.abs(Double(m.width) / Double(m.height) - old.x / old.y) < 0.05 } ?? false }
+                    let bars = p.mainComp.clips.filter { k in p.item(k.media).map { m in m.width > 0 && k.fit == .fit && Swift.abs(Double(m.width) / Double(m.height) - old.x / old.y) < 0.05 } ?? false }
                     if !bars.isEmpty, Swift.abs(old.x / old.y - Double(s.w) / Double(s.h)) > 0.05 { call.warn("\(Read.count(bars.count, "clip")) no longer fill\(bars.count == 1 ? "s" : "") the frame. Use fit_media for a blurred background, or set \"fit\": \"fill\" to crop.") }
                 }
+                var c = p.mainComp
                 if let r = try fps(call), Swift.abs(r - c.fps) > 1e-6 {
                     said.append("\(c.rate.name) → \(FrameRate(r).name) fps")
                     c.fps = r
