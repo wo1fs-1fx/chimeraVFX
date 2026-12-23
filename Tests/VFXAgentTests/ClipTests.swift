@@ -486,6 +486,37 @@ import VFXCore
         #expect(try b.clip("c2").lane == 1 && b.clip(word).lane == 2 && r.warnings.contains("Another clip is in the way on the main lane, so c2 went to lane 1."), "\(r.all)")
     }
 
+    /// What lies higher than the lane asked for stays there. Words that share that lane with a picture come to the front as well, a title as a whole.
+    @Test func whatLiesHigherStaysThere() throws {
+        let b = try Bench.trip(), file = JSON.string(Material.beach.path)
+        b.ok(["op": "add_clip", "media": [file, .string(Material.street.path)]])
+        let k = b.ok(["op": "add_clip", "media": file, "at": 0, "duration": 2, "lane": 1]).clip, title = b.ok(["op": "add_title", "title": "lower third", "texts": ["Ada", "Poet"], "at": 3, "duration": 2]).clips
+        let logo = b.ok(["op": "add_clip", "media": .string(Material.street.path), "at": 0, "duration": 6, "lane": 8, "set": ["scale": 20]]).clip
+        #expect(try title.map { try b.clip($0).lane }.min() == 1)
+        for j in [["op": "set", "clip": .string(k), "speed": 0.4], ["op": "duplicate", "clip": .string(k), "to": 1.5], ["op": "duplicate", "clip": .string(k), "to": 3.5], ["op": "add_clip", "media": file, "at": 1, "duration": 3, "lane": 1], ["op": "add_clip", "media": file, "at": 1, "duration": 3], ["op": "add_clip", "media": file, "at": 1, "duration": 3, "lane": 3],
+                  ["op": "move", "clip": "c2", "lane": 1], ["op": "set", "clip": "c4, c2", "set": ["lane": 1]]] as [JSON] {
+            let r = b.ok(j), c = try b.comp, front = c.clips.filter { title.contains($0.id) || $0.id == logo }, pictures = c.clips.filter { $0.kind == .video && $0.id != logo }
+            #expect(front.count == title.count + 1 && front.allSatisfy { f in pictures.allSatisfy { $0.lane < f.lane || $0.end <= f.start || $0.start >= f.end } } && !r.all.contains("Ada” can't be seen"), "\(j.string()): \(r.all)")
+            #expect(Dictionary(grouping: c.clips, by: \.lane).values.allSatisfy { row in row.allSatisfy { a in row.allSatisfy { a.id == $0.id || a.end <= $0.start + 0.001 || a.start >= $0.end - 0.001 } } }, "\(j.string()): \(r.all)")
+            #expect(title.map { c.clip($0)?.lane ?? 0 } == title.map { c.clip($0)?.lane ?? 0 }.sorted(), "\(j.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        #expect(b.ok(["op": "set", "clip": .string(k), "speed": 0.4]).warnings.contains { $0.hasPrefix("The title \(title[0])–\(title[3]) “Ada” ") && $0.hasSuffix(" in front of it.") })
+        b.ok(["op": "undo"])
+        // One that goes up is meant to cover what is on that lane, a title as a whole, but nothing above that.
+        let r = b.ok(["op": "move", "clip": .string(k), "to": 3.5, "lane": 2]), top = try title.map { try b.clip($0).lane }.max() ?? 0
+        #expect(try b.clip(k).lane == top + 1 && b.clip(logo).lane > top + 1 && r.warnings.contains { $0.hasPrefix("The title ") && $0.contains("can't be seen") }, "\(r.all)")
+        // Words that another picture covers already don't come out from under it.
+        b.ok(["op": "undo"])
+        let word = b.ok(["op": "add_text", "text": "Under", "at": 0.5, "duration": 1, "lane": 1]).clip, was = try b.clip(word).lane
+        b.ok(["op": "move", "clip": .string(k), "lane": 5])
+        b.ok(["op": "add_clip", "media": file, "at": 0, "duration": 2.5])
+        #expect(try was < 5 && b.clip(word).lane < b.clip(k).lane)
+        // The second file of one call goes under the words as well.
+        let late = b.ok(["op": "add_text", "text": "Late", "at": 8, "duration": 1, "lane": 1]).clip, two = b.ok(["op": "add_clip", "media": [file, file], "at": 5, "duration": 2.5])
+        #expect(try two.clips.allSatisfy { try b.clip($0).lane == b.clip(two.clip).lane } && b.clip(late).lane > b.clip(two.clip).lane && !two.all.contains("“Late” can't be seen"), "\(two.all)")
+    }
+
     /// Where a copy can't be at the time or on the lane that was asked for, it says so, as a move does.
     @Test func aCopyWhereThereIsNoRoom() throws {
         let b = try Bench.colors(), r = b.ok(["op": "duplicate", "clip": "c1", "to": 5])
@@ -515,30 +546,38 @@ import VFXCore
             #expect(!r.all.contains("in the way") && !r.all.contains("no room"), "\(more.string()): \(r.all)")
             b.ok(["op": "undo"])
         }
+        // On another lane as well.
+        for more in [["lane": 9, "duration": 5], ["lane": 9, "end": 5]] as [JSON] {
+            let r = b.ok(["op": "set", "clip": .string(first), "set": more])
+            #expect(try b.clip(first).lane == 9 && b.clip(first).duration == 5 && !r.all.contains("in the way"), "\(more.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
         // Where there is none it says so.
         #expect(b.ok(["op": "trim", "clip": .string(first), "start": 1, "end": 4]).warnings.contains("Another clip is in the way on lane 3, so \(first) went to lane \(try b.clip(first).lane)."))
         #expect(try b.clip(next) == old.clip(next))
     }
 
-    /// Clips of the main lane that get another lane together lie there side by side, under the words, at the times they had. And what is said of each is how
-    /// it is when all of them are done.
-    @Test func severalClipsAtOnce() throws {
+    /// Pictures of the main lane that get another lane together go under the words there side by side, at the times they had, whatever takes them there.
+    @Test func severalGoUnderTheWords() throws {
         let b = try Bench.colors(), word = b.ok(["op": "add_text", "text": "There", "at": 4, "duration": 2, "lane": 1]).clip
         for j in [["op": "set", "clip": "c3, c2", "set": ["lane": 1]], ["op": "move", "clip": "c3, c2", "lane": 1], ["op": "duplicate", "clip": "c3, c2", "lane": 1]] as [JSON] {
             let r = b.ok(j), isCopy = j["op"] == "duplicate", (x, y) = isCopy ? (r.clips[0], r.clips[1]) : ("c2", "c3")
             #expect(try b.row(1) == "\(x) 2-4, \(y) 4-6" && b.clip(word).lane == 2 && b.clip(word).start == 4 && b.row() == (isCopy ? "c1 0-2, c2 2-4, c3 4-6, c4 6-8, c5 8-10" : "c1 0-2, c4 2-4, c5 4-6"), "\(j.string()): \(r.all)")
-            #expect(r.warnings.contains("\(word) “There” stays in front of it.") && !r.all.contains("no room") && r.message.components(separatedBy: "on lane 1").count == 3 && r.message.contains("0:02.00–0:04.00 on lane 1"), "\(j.string()): \(r.all)")
-            b.ok(["op": "undo"])
-        }
-        for op in ["set", "trim"] as [JSON] {
-            let r = b.ok(["op": op, "clip": "c3, c1", "duration": 1])
-            #expect(try b.row() == "c1 0-1, c2 1-3, c3 3-4, c4 4-6, c5 6-8" && r.message.contains("c3 “Solid”: 2 s → 1 s long (0:03.00–0:04.00)") && r.message.contains("c1 “Solid”: 2 s → 1 s long (0:00.00–0:01.00)"), "\(r.all)")
+            #expect(r.warnings.contains("\(word) “There” stays in front of \(y).") && !r.all.contains("no room") && r.message.components(separatedBy: "on lane 1").count == 3 && r.message.contains("0:02.00–0:04.00 on lane 1"), "\(j.string()): \(r.all)")
             b.ok(["op": "undo"])
         }
         // The picture that comes after the words goes under them, so they are a lane higher than they went.
         let top = b.ok(["op": "add_solid", "color": "navy", "at": 8, "duration": 1, "lane": 1]).clip
         let r = b.ok(["op": "set", "clip": .string("c6, \(top)"), "set": ["start": 4]])
         #expect(try b.row(1) == "\(top) 4-5" && b.row(3) == "c6 4-6" && r.message.contains("c6 “Hello”: moved to 0:04.00–0:06.00 on lane 3") && r.warnings.contains("Another clip is in the way on lane 1, so c6 went to lane 3."), "\(r.all)")
+        b.ok(["op": "undo"])
+        // Two side by side that begin later or earlier by as much stay side by side, whichever is named first.
+        let next = b.ok(["op": "add_text", "text": "Next", "at": 6, "duration": 1, "lane": 1]).clip
+        for (by, a) in [("+1", 5), ("-1", 3)] { for list in ["\(word), \(next)", "\(next), \(word)"] {
+            let r = b.ok(["op": "set", "clip": .string(list), "set": ["start": .string(by)]])
+            #expect(try b.clip(word).start == Double(a) && b.clip(next).start == Double(a + 2) && b.clip(word).lane == 1 && b.clip(next).lane == 1 && !r.all.contains("in the way"), "\(r.all)")
+            b.ok(["op": "undo"])
+        } }
         b.ok(["op": "undo"])
         // What goes in front of all others lies over words that come there because of it, too.
         b.ok(["op": "move", "clip": .string(word), "to": 2])

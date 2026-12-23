@@ -69,8 +69,11 @@ enum Edits {
     /// Says who else had to make room, or closed up. (In the outline all of them had other times, and nobody knew why.)
     static func tellMoved(_ was: Comp?, _ now: Comp?, but ids: Set<ID> = [], _ call: Call) {
         // (A picture that slid under words put these a lane higher, after it was said where they went.)
-        call.hush(to: call.warnings.map { s in
+        var told: Set<ID> = []
+        call.hush(to: call.warnings.compactMap { s in
             guard let r = s.range(of: #"(?<= so )c\d+ (went to|is on) lane -?\d+(?=\.$)"#, options: .regularExpression), let k = now?.clip(String(s[r].prefix { $0 != " " })) else { return s }
+            // (It got there after all, or it was said before.)
+            if s.hasPrefix("Lane \(k.lane) has") || s.contains("in the way on \(Show.lane(k.lane)),") || !told.insert(k.id).inserted { return nil }
             return s.replacingCharacters(in: r, with: s[r].replacingOccurrences(of: #"lane -?\d+$"#, with: Show.lane(k.lane), options: .regularExpression))
         })
         // (In a batch the next step is fixed already.)
@@ -165,16 +168,37 @@ enum Edits {
     /// Where the pictures on the main lane end.
     static func pictureEnd(_ c: Comp) -> Double { Timeline.lane(0, of: c).last?.end ?? 0 }
 
+    /// How far a picture goes up, of which the lane is taken.
+    enum Way { /// In front of all other pictures: nobody named a lane.
+        case front
+        /// No farther than it has to: to that lane, or right above a picture that is on it.
+        case on
+        /// Right above that lane, which it is meant to cover.
+        case over }
+
     /// Puts pictures that lie over the main lane under the words and shapes of that time, which they would hide: where there is no room below
-    /// those, they go one lane up. Other pictures and grades keep their place below. Returns what is in front of them now.
-    static func slideUnder(_ ids: [ID], from lane: Int, _ comp: ID, in p: inout Project) -> [Clip] {
+    /// those, they go one lane up. Other pictures and grades keep their place below, those that are in the `way`. Returns what is in front of them now.
+    static func slideUnder(_ ids: [ID], from lane: Int, _ way: Way, _ comp: ID, in p: inout Project) -> [Clip] {
         guard let c = p.comp(comp), case let row = ids.compactMap({ c.clip($0) }), let high = row.map(\.lane).max(), row.allSatisfy({ $0.lane > 0 }) else { return [] }
         let e = c.frame / 2, there = c.clips.filter { o in !ids.contains(o.id) && o.enabled && o.lane >= lane && o.lane < high && row.contains { o.start < $0.end - e && o.end > $0.start + e } }
-        let low = max(1, lane, (there.filter { ![.text, .shape, .null].contains($0.kind) && !Output.isClear($0) }.map(\.lane).max() ?? 0) + 1), front = there.filter { $0.lane >= low && $0.kind != .null }
+        func isWord(_ k: Clip) -> Bool { [.text, .shape, .null].contains(k.kind) || Output.isClear(k) }
+        let taken = there.filter { !isWord($0) }.map(\.lane), first = max(1, lane), low = switch way {
+        case .front: max(first, (taken.max() ?? 0) + 1)
+        case .on: taken.contains(first) ? first + 1 : first
+        case .over: 1 + (there.filter { $0.lane == first }.flatMap { Titles.parts($0.id, c) }.map(\.lane).max() ?? first)
+        }
+        // (Words can share a lane with a picture that stays below, and a title begin below. All of it goes up, but not what another picture covers already.)
+        func isLoose(_ k: Clip) -> Bool { !k.locked && Timeline.isOpen(k.lane, in: c) && !c.clips.contains { o in !ids.contains(o.id) && !isWord(o) && o.lane > k.lane && o.lane < low && o.start < k.end - e && o.end > k.start + e } }
+        let up = way == .over ? [] : Set(there.filter(isWord).map { k in Titles.parts(k.id, c) + [k] }.filter { $0.allSatisfy(isLoose) }.joined().map(\.id))
+        let above = Set(there.filter { $0.lane >= low }.map(\.id)).union(up), front = c.clips.filter { above.contains($0.id) && $0.kind != .null }
         guard !front.isEmpty else { return [] }
         p.edit(comp) { c in
             if !Timeline.isOpen(low, in: c) || !row.allSatisfy({ Timeline.isFree(low, $0.start, $0.end, in: c, except: Set(ids)) }) { Timeline.openLane(low, in: &c) }
             for id in ids { if let i = c.index(id) { c.clips[i].lane = low } }
+            for (_, words) in Dictionary(grouping: c.clips.filter { up.contains($0.id) && $0.lane <= low }, by: \.lane).sorted(by: { $0.key > $1.key }) {
+                if !Timeline.isOpen(low + 1, in: c) || !words.allSatisfy({ Timeline.isFree(low + 1, $0.start, $0.end, in: c) }) { Timeline.openLane(low + 1, in: &c) }
+                for k in words { if let i = c.index(k.id) { c.clips[i].lane = low + 1 } }
+            }
         }
         return front
     }
