@@ -249,6 +249,23 @@ import VFXRender
         #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "camera"]).warnings.first?.hasPrefix("There is no effect called “camera”, so “") ?? false)
     }
 
+    /// Effects that take a background away are tagged with “black background”: on white words nothing was left of them.
+    @Test func aBackgroundLiesBehind() throws {
+        let b = try Bench.colors()
+        for (words, color) in [("black background", "#000000"), ("White box", "#FFFFFF"), ("a semi-transparent black background", "#000000A6"), ("background #202020", "#202020")] {
+            let r = b.ok(["op": "add_effect", "clip": "c6", "effect": .string(words)])
+            #expect(b.k("c6").prop("boxColor").value.color.hex == color && b.k("c6").effects.isEmpty && r.warnings == ["“\(words)” is no effect: a text has a “boxColor” behind its words, so set was used."], "\(r.all)")
+        }
+        let t = b.ok(["op": "add_text", "text": "Hi", "at": 4, "duration": 2, "effect": "black background"])
+        #expect(b.k(t.clip).effects.isEmpty && t.warnings.contains { $0.contains("set {\"clip\": \"\(t.clip)\", \"set\": {\"boxColor\": \"black\"}}") }, "\(t.all)")
+        // A picture can have one that is to go, or is to get one.
+        b.no(["op": "add_effect", "clip": "c2", "effect": "black background"], #"To take black out of the picture: add_effect {"clip": "c2", "effect": "removeBlack"}. To put black behind the clip: add_solid {"color": "black", "#, #""lane": -1"#)
+        b.no(["op": "add_effect", "clip": "c2", "effect": "white background"], #"add_effect {"clip": "c2", "effect": "colorKey", "preset": "White Paper"}"#)
+        b.no(["op": "add_adjustment", "effect": "black background"], #"update_project {"background": "black"}"#)
+        #expect(b.k("c2").effects.isEmpty)
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "removeBlack"]); b.ok(["op": "add_effect", "clip": "c2", "effect": "colorKey", "preset": "White Paper"])
+    }
+
     /// A new clip with the effect “none” comes without one. On a clip that is there nothing goes by a guess, and what a generator shows is no effect to take off.
     @Test func noEffectIsNone() throws {
         let b = try Bench.colors(), file = JSON.string(Material.beach.path)

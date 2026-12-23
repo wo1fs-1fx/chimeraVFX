@@ -137,6 +137,21 @@ import VFXRender
         }
     }
 
+    /// “Noise reduction” is said of a picture and of a voice: one of them is cleaned, and the way to the other is told where there is something to hear.
+    @Test func noiseIsSeenOrHeard() throws {
+        let b = try Bench.trip(), film = b.ok(["op": "add_clip", "media": .string(Material.talk.path)]).clips[0]
+        let way = "It cleans the picture. For noise behind a voice: add_effect {\"project\": \"trip\", \"clip\": \"\(film)\", \"effect\": \"voiceIsolation\"}."
+        for w in ["noise reduction", "remove noise", "denoise"] {
+            #expect(b.ok(["op": "add_effect", "clip": .string(film), "effect": .string(w)]).warnings == [way], "\(w)")
+            b.ok(["op": "undo"])
+        }
+        for w in ["reduceNoise", "remove grain"] { #expect(b.ok(["op": "add_effect", "clip": .string(film), "effect": .string(w)]).warnings.isEmpty, "\(w)"); b.ok(["op": "undo"]) }
+        #expect(b.ok(["op": "style", "clip": .string(film), "style": "denoise"]).warnings == [way])
+        b.ok(["op": "undo"]); b.ok(["op": "set", "clip": .string(film), "muted": true])
+        #expect(b.ok(["op": "add_effect", "clip": .string(film), "effect": "denoise"]).warnings.isEmpty)
+        #expect(b.ok(["op": "add_clip", "media": .string(Material.talk.path), "effect": "denoise"]).warnings.contains { $0.hasPrefix("It cleans the picture.") })
+    }
+
     /// "louder" and "slower" are said of a clip. Of a song "slowed" is a sound of its own, and "nightcore" is higher, not deeper.
     @Test func whatIsSaidOfAClip() throws {
         let b = try Bench.trip(), song = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -1, spoken: false), film = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clips[0]

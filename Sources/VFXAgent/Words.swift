@@ -498,7 +498,7 @@ enum Words {
         /// “Rise” is a motion: use apply_motion {"clip": "<the clip>", "motion": "Rise"}. The command alone was followed by its name as the value.
         var hint: String {
             let clip: JSON? = ["add_generator": nil, "add_title": nil, "add_transition": .some("<the clip after the cut>")][command] ?? .some("<the clip>")
-            return "“\(name)” is \(what): use \(Show.call(command, .object([arg: .string(name), "clip": clip, "texts": command == "add_title" ? ["<your words>"] : nil].compactMapValues { $0 })))."
+            return "“\(name)” is \(what): use \(Show.call(command, .object([arg: .string(command == "add_transition" ? said : name), "clip": clip, "texts": command == "add_title" ? ["<your words>"] : nil].compactMapValues { $0 })))."
         }
     }
 
@@ -522,8 +522,10 @@ enum Words {
         let common = onto && Effects.common.contains(key)
         if let p = found(known(name, others.subtracting(cuts)) ?? ready(name, others.subtracting(cuts))?.def) ?? other(looksByWord[key], "a look", "apply_look") ?? other(stacksByWord[key] ?? styled(name).map(Easing.key).flatMap { looksByWord[$0] == nil ? stacksByWord[$0] : nil }, "a stack of effects", "apply_stack") { return p }
         let head = parts(name).rest.joined(separator: " "), moves = MotionWords.meant(name)
+        // (A fade with a color in it goes through that color. “Fade” alone is the one from picture to picture.)
+        let dip = others.contains(.transition) && !head.isEmpty ? turned(name, cuts).flatMap { $0.id == "dipToColor" ? $0 : nil } : nil
         // (“Fade in and out” is two of them, and apply_motion knows it.)
-        var meant = other(moves.count > 1 ? name : moves.first, "a motion", "apply_motion") ?? (common ? nil : other(titlesByWord[key], "a title", "add_title")) ?? look(name).flatMap { l in other(l.name, "a look", "apply_look").map { Place(name: $0.name, what: $0.what, command: $0.command, said: Effects.dosed(name) == nil ? $0.said : name) } } ?? (common ? nil : found(effect(name, others) ?? known(head, others)))
+        var meant = other(moves.count > 1 ? name : moves.first, "a motion", "apply_motion") ?? (common ? nil : other(titlesByWord[key], "a title", "add_title")) ?? look(name).flatMap { l in other(l.name, "a look", "apply_look").map { Place(name: $0.name, what: $0.what, command: $0.command, said: Effects.dosed(name) == nil ? $0.said : name) } } ?? (common ? nil : found(effect(name, others) ?? dip ?? known(head, others)))
         meant?.sure = false
         return meant
     }

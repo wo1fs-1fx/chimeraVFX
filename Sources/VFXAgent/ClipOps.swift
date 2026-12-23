@@ -555,6 +555,7 @@ public enum Adding {
         }
         if call.has("volume"), let s = clips.lazy.compactMap(Tune.unheard).first { call.warn(s) }
         Effects.look(for: clips.flatMap(\.effects).map(\.id), p, comp, call)
+        if call.op.arg("effect") != nil, let list = try? Effects.wanted(call) { Effects.noise(list.map(\.name), clips, p, call) }
         var d: [String: JSON] = ["clip": .string(first.id), "clips": .list(clips.map(\.id)), "start": .number(start.tidy), "end": .number(end.tidy), "lane": .num(first.lane)]
         d.merge(extra) { _, b in b }
         return CommandResult(text, data: .object(d))
