@@ -661,14 +661,15 @@ public enum Effects {
         // "settings": {"preset": "Tight"}, as add_effect takes it
         if presetName == nil, let k = settings.keys.first(where: { Easing.key($0) == "preset" }), let t = settings[k]?.text { (presetName, settings[k]) = (t, nil) }
         // "settings": {"enabled": false}
-        let off = settings.keys.first { ["enabled", "on", "active", "visible"].contains(Easing.key($0)) && settings[$0]?.bool != nil }, on = try call.flag("enabled") ?? off.flatMap { settings[$0]?.bool }
+        let flips = Easing.key(call["enabled"]?.text ?? "") == "toggle", every = ["all", "every", "everything", "*"].contains(name?.lowercased() ?? "")
+        let off = settings.keys.first { ["enabled", "on", "active", "visible"].contains(Easing.key($0)) && settings[$0]?.bool != nil }, on = flips ? false : try call.flag("enabled") ?? off.flatMap { settings[$0]?.bool }
         if let off { settings[off] = nil }
         // “Add one with add_effect” was the answer to this, and one was added.
         if on == false, presetName == nil, mask == nil, called == nil, settings.isEmpty, case let clips = try call.finder(call.project()).editable(), clips.allSatisfy(\.effects.isEmpty) {
             return CommandResult("Nothing to switch off: \(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") no effects.", data: Editing.data(clips.map(\.id)))
         }
         if on == nil, presetName == nil, mask == nil, called == nil, !settings.isEmpty, let d = try own(name, settings, call) ?? graded(name, settings, call) { throw d }
-        if let name, case let f = try call.finder(call.project()), case let clips = try f.editable(), clips.allSatisfy({ Finder.effect(name, $0) == nil }) {
+        if let name, !every, case let f = try call.finder(call.project()), case let clips = try f.editable(), clips.allSatisfy({ Finder.effect(name, $0) == nil }) {
             if let d = try property(name, settings, call) { throw d }
             if Words.known(name, [.filter, .audio]) == nil, let to = Words.place(name, except: "set_effect", onto: true), ["add_transition", "apply_motion"].contains(to.command), let x = call.detour("effect", to) { throw x }
             // It gets there with these settings: that is what was asked for.
@@ -682,7 +683,7 @@ public enum Effects {
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), s = Setter(call: call, comp: f.comp.id)
             var done: [(clip: ID, changes: [String])] = [], ids: [ID] = [], without: [Clip] = [], odd: String?, held: [String] = [], some = false
-            for k in clips {
+            for (k, name) in clips.flatMap({ (k: Clip) -> [(Clip, String?)] in every ? k.effects.map { (k, $0.id) } : [(k, name)] }) {
                 if clips.count > 1, (try? one(name, k)) == nil { without.append(k); continue }
                 let e = try one(name, k)
                 guard let d = EffectRegistry.shared[e.type] else { throw CommandError("The effect “\(e.type)” isn't in this version, so it can't be changed. remove_effect takes it off.") }
@@ -698,7 +699,7 @@ public enum Effects {
                     said.append("it was called “\(k.called(e))”")
                     if let x = p.comp(f.comp.id)?.clip(k.id) { isTaken(new, e.id, x, call) }
                 }
-                if let on { Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].enabled = on } }; said.append(on ? "on" : "off") }
+                if let on = flips ? !e.enabled : on { Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].enabled = on } }; said.append(on ? "on" : "off") }
                 if let mask {
                     let none = ["none", "", "off", "all"].contains(mask.lowercased()), m = k.masks.first { $0.id == mask || Easing.key($0.name) == Easing.key(mask) }
                     guard none || m != nil else { throw CommandError("\(k.label) has no mask “\(mask)”.\(k.masks.isEmpty ? " Add one with add_mask." : " It has: \(k.masks.map(\.id).joined(separator: ", ")).")") }
@@ -721,7 +722,7 @@ public enum Effects {
                 if !said.isEmpty { done.append((k.id, ["\(now.effects.first { $0.id == e.id }.map { Show.named($0, now) } ?? d.name): \(said.map { $0.replacingOccurrences(of: "\(d.id).", with: "") }.joined(separator: ", "))"])) }
                 ids.append(e.id)
             }
-            if ids.isEmpty { throw CommandError("None of these clips has \(name.map { "an effect “\($0)”" } ?? "an effect"): \(Finder.some(clips)).") }
+            if ids.isEmpty { throw CommandError("None of these clips has \(name.flatMap { every ? Optional<String>.none : "an effect “\($0)”" } ?? "an effect"): \(Finder.some(clips)).") }
             // “It is like that already” was read as done.
             if let odd, !some, done.isEmpty { throw CommandError("Nothing was changed: \(odd)") }
             held.forEach(call.warn)

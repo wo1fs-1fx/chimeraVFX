@@ -161,11 +161,11 @@ enum Structure {
                 let usual: Double = from + 1 + Double(t.count) / 15, long: Double? = try c.field("duration", "length").map { try f.time($0, "duration") }
                 let end: Double = try e.map { try f.time($0, "end") } ?? long.map { from + $0 } ?? min(next ?? usual, usual)
                 guard end > from else { throw CommandError("Caption \(i + 1) (“\(t.prefix(30))”) ends before it starts.") }
-                return Captions.Cue(start: from, end: end, text: t.replacingOccurrences(of: "\\n", with: "\n"))
+                return Captions.Cue(start: from, end: end, text: Read.plain(t))
             }.sorted { $0.start < $1.start }
         }
         guard let s = j.text else { throw CommandError("“captions” is a path, the text of an SRT or VTT file, or a list.") }
-        if s.contains("-->") { return try Captions(s.contains("\n") ? s : s.replacingOccurrences(of: "\\n", with: "\n")).cues }
+        if s.contains("-->") { return try Captions(s.contains("\n") ? s : Read.plain(s)).cues }
         // Several lines are what the captions say. When, only who wrote them can tell.
         let lines = s.replacingOccurrences(of: "\\n", with: "\n").split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if lines.count > 1, !s.contains("{") { throw CommandError("These are \(lines.count) lines without their times. Send a list with an entry for each of them and the seconds it is shown from and to, like {\"start\": 0, \"end\": 2, \"text\": \"\(lines[0])\"}.") }
