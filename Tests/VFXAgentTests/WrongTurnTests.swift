@@ -302,6 +302,31 @@ import VFXRender
         #expect(once.text.contains("its last 1 s") && !once.text.contains("settings") && more.text.hasPrefix("The answer is the same"), "\(once.text) \(more.text)")
     }
 
+    /// "You are finished" was the answer to a file that was imported again and again, and lay there unused all the time.
+    @Test func theSameImportAgain() throws {
+        let b = try Bench.trip(), t = Talk(b), files: JSON = ["project": "trip", "files": [.string(Material.beach.path), .string(Material.street.path)]]
+        #expect(t.call("import_media", files).text.contains("Next: add_clip"))
+        for _ in 0..<2 {
+            let again = t.call("import_media", files)
+            #expect(!again.text.contains("You are finished") || again.text.contains("Next: add_clip"), "\(again.text)")
+        }
+        #expect(t.call("import_media", files).text.hasPrefix("The import is finished. Next: add_clip {\"project\": \"trip\", \"media\": \""))
+    }
+
+    /// Who begins a project anew needs its files again. That was a generator to begin with, and the same project was made ten times more.
+    @Test func theSameProjectAgain() throws {
+        let b = try Bench.trip(), t = Talk(b), new: JSON = ["name": "City Night", "format": "vertical", "fps": 30], path = Material.beach.path
+        _ = t.call("create_project", new)
+        _ = t.call("import_media", ["project": "city-night", "files": [.string(path)]])
+        _ = t.call("add_clip", ["project": "city-night", "media": "m1"])
+        #expect(t.call("create_project", new).text.contains("is there"))
+        let fresh = t.call("create_project", new), again = t.call("create_project", new)
+        #expect(fresh.text.contains("A new project") && again.text == "The project is finished. Next: import_media {\"project\": \"city-night-2\", \"files\": [\"\(path)\"]}.", "\(fresh.text)\n\(again.text)")
+        #expect(!t.call("import_media", ["project": "city-night-2", "files": [.string(path)]]).bad)
+        // Another one has other files.
+        for _ in 0..<3 { #expect(!t.call("create_project", ["name": "Beach"]).text.contains(path)) }
+    }
+
     /// Several conversations can share one server: the next one hasn't seen the picture that the one before it got.
     @Test func afterAWhileItIsANewQuestion() throws {
         let look = try #require(Op.find("render_frame")), args: [String: JSON] = ["project": "trip", "at": 1], from = Date()
@@ -742,6 +767,17 @@ import VFXRender
         // A piece out of the middle leaves both ends, and no fade at the cut.
         b.ok(["op": "delete_range", "project": "trip", "from": 2, "to": 3])
         #expect(try b.comp.clips.filter { $0.kind == .audio }.sorted { $0.start < $1.start }.map { [$0.prop("fadeIn").value.number, $0.prop("fadeOut").value.number] } == [[1, 0], [0, 2]])
+    }
+
+    /// "in": "end-2", "out": "0:12" without a clip. Two calls were offered, the second one led to the next refusal, and that one to cutting a second out.
+    @Test func fromTheEndToTheFront() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]])
+        let wrong = b.no(["op": "trim", "project": "trip", "in": "end-2", "out": "0:06"], #"To let the whole video end at 0:06: delete_range {"from": "0:06", "to": "end"}"#)
+        #expect(!wrong.message.contains("out of it"), "\(wrong.message)")
+        b.no(["op": "delete_range", "project": "trip", "from": "end-2", "to": "0:06"], #"To let the video end at 0:06.00: delete_range {"from": 6, "to": "end"}"#)
+        b.no(["op": "trim", "project": "trip", "in": 1, "out": 3], "To let the whole video end at 3", "To take 1 to 3 out of it")
+        #expect(!b.no(["op": "trim", "project": "trip", "in": "end-2", "out": "end"], "To take end-2 to end out of it").message.contains("whole video end"))
     }
 
     /// A video without sound was taken for the song, and the answer spoke of the fade of its sound.
