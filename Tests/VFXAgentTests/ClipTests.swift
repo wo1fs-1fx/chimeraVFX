@@ -369,6 +369,37 @@ import VFXCore
         #expect(b.ok(["op": "delete_clips", "clip": "all"]).message.contains("Nothing to delete"))
     }
 
+    /// A picture that gets longer, begins elsewhere or is copied goes under the words on its lane, like one that is put there.
+    @Test func wordsStayInFrontOfTheirPicture() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]])
+        let k = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "at": 0, "duration": 2, "lane": 1]).clip, word = b.ok(["op": "add_text", "text": "Rome", "at": 3, "duration": 3, "lane": 1]).clip
+        for j in [["op": "set", "speed": 0.4], ["op": "set", "start": 2.5], ["op": "trim", "start": 2.5, "end": 5], ["op": "speed_ramp", "points": [["at": 0, "speed": 1], ["at": 1, "speed": 0.2]]], ["op": "move", "to": 2.5],
+                  ["op": "duplicate"], ["op": "duplicate", "count": 3], ["op": "duplicate", "to": 4], ["op": "batch", "commands": [["op": "set", "clip": .string(k), "speed": 0.4]]]] as [JSON] {
+            let r = b.ok(j["op"] == "batch" ? j : .object((j.object ?? [:]).merging(["clip": .string(k)]) { a, _ in a })), c = try b.comp, front = c.clip(word)?.lane ?? 0
+            #expect(c.clips.allSatisfy { $0.id == word || $0.lane < front || $0.end <= 3 || $0.start >= 6 } && c.clip(word)?.start == 3 && c.clips.count { $0.lane == 0 } == 2 && r.all.contains("\(word) “Rome” stays in front of ") && !r.all.contains("can't be seen"), "\(j.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // A copy for a lane of its own, above them, is meant to cover them. A small one is in nobody's way: it goes where there is room, and that is told.
+        #expect(b.ok(["op": "duplicate", "clip": .string(k), "to": 3.5, "lane": 2]).warnings.contains { $0.contains("\(word) “Rome” can't be seen from 0:03.50 to 0:05.50") })
+        b.ok(["op": "undo"])
+        b.ok(["op": "set", "clip": .string(k), "scale": 30])
+        #expect(b.ok(["op": "set", "clip": .string(k), "speed": 0.4]).warnings == ["Another clip is in the way on lane 1, so \(k) went to lane 2."])
+    }
+
+    /// Where a copy can't be at the time or on the lane that was asked for, it says so, as a move does.
+    @Test func aCopyWhereThereIsNoRoom() throws {
+        let b = try Bench.colors(), r = b.ok(["op": "duplicate", "clip": "c1", "to": 5])
+        #expect(try b.row() == "c1 0-2, c2 2-4, c3 4-6, \(r.clip) 6-8, c4 8-10, c5 10-12" && r.warnings.contains("The main lane has no gaps: \(r.clip) took its place in the row and starts at 0:06.00, not 0:05.00. Clips on other lanes can be anywhere."), "\(r.all)")
+        b.ok(["op": "undo"])
+        #expect(!b.ok(["op": "duplicate", "clip": "c1", "to": 6, "count": 2]).all.contains("no gaps") && !b.ok(["op": "duplicate", "clip": "c1"]).all.contains("no gaps"))
+        b.ok(["op": "undo"]); b.ok(["op": "undo"])
+        b.ok(["op": "add_text", "text": "There", "at": 5, "duration": 2, "lane": 2])
+        let full = b.ok(["op": "duplicate", "clip": "c6", "to": 5, "lane": 2])
+        #expect(try b.clip(full.clip).lane == 3 && full.warnings.contains("Lane 2 has no room there, so \(full.clip) went to lane 3."), "\(full.all)")
+        #expect(!b.ok(["op": "duplicate", "clip": "c6", "to": 8, "lane": 2]).all.contains("no room"))
+    }
+
     @Test func aCopyOverTheOriginal() throws {
         let b = try Bench.full()
         let r = b.ok(["op": "duplicate", "clip": "c1", "lane": 2])
@@ -568,7 +599,7 @@ import VFXCore
         #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "velocity"]).warnings.contains { $0.contains("\"slowMotion\": \"opticalFlow\"") })
         #expect(b.ok(["op": "set", "clip": "c2", "set": ["slowMotion": "blendFrames"]]).warnings.isEmpty, "\(drag)")
         b.ok(["op": "remove_effect", "clip": "c2", "effect": "velocity"])
-        #expect(b.ok(["op": "set", "clip": "c2", "set": ["speed": 0.5, "slowMotion": "blendFrames"]]).warnings.isEmpty)
+        #expect(b.ok(["op": "set", "clip": "c2", "set": ["speed": 0.5, "slowMotion": "blendFrames"]]).warnings == ["Because of that others moved as well: c3 “Rome” to 0:00.80."])
         // A ramp keeps what was chosen, and otherwise makes new frames.
         b.ok(["op": "speed_ramp", "clip": "c2", "style": "slow_down"])
         #expect(try way() == .blendFrames)

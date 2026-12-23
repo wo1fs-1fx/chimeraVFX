@@ -373,6 +373,9 @@ final class Call {
         return try Call(op, args, engine: engine, who: who, draft: draft, copies: copies, progress: progress)
     }
 
+    /// What a call that did a part of this one has used and changed.
+    func join(_ one: Call, changed: Bool?) { used.formUnion(one.used); didChange = didChange || changed ?? one.didChange }
+
     /// This call as text to send, with something added or changed.
     func again(_ more: [String: JSON]) -> String { Show.call(op.name, .object(given.merging(ref.map { ["project": .string($0)] } ?? [:]) { $1 }.merging(more) { $1 })) }
 
@@ -436,7 +439,7 @@ final class Call {
             Timeline.namesFollow(from: old, to: &p)
             Timeline.beatsFollow(from: old, to: &p)
             isOther = !p.isSaved(as: old)
-            edited = p
+            (base, edited) = (old, p)
             // (A batch looks at the end: what is missing may still come.)
             if draft == nil {
                 Effects.waiting(p, since: old).forEach { warn($0.item(p).line) }
@@ -480,8 +483,9 @@ final class Call {
 
     static func ids(_ p: Project) -> Set<ID> { Set(p.media.map(\.id) + p.comps.flatMap(\.clips).flatMap { [$0.id] + $0.effects.map(\.id) } + p.comps.flatMap(\.markers).map(\.id)) }
 
-    /// The project as the last change left it.
+    /// The project as the last change left it, and as it was before that.
     private(set) var edited: Project?
+    private(set) var base: Project?
     /// Whether that put words over others.
     private(set) var crossed = false
     /// What was said about clips that go on after the last picture now.
@@ -574,8 +578,8 @@ final class Draft {
     /// What was put in and waits for beats or sound that no step brought.
     var waiting: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in e.base == e.now ? [] : Effects.waiting(e.now, since: e.base).map { $0.item(e.now).line } } }
 
-    /// Words that all of it together put over others, and what goes on after the last picture now.
-    var left: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in (e.base.map { Check.crossed(e.now, since: $0) + Check.buried(e.now, since: $0) } ?? []) + Check.outlasting(e.now, since: e.base) } }
+    /// Words that all of it together put over others, what it hides, and what goes on after the last picture now.
+    var left: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in (e.base.map { Check.crossed(e.now, since: $0) } ?? []) + Check.buried(e.now, since: e.base) + Check.outlasting(e.now, since: e.base) } }
 
     func has(_ id: ID) -> Bool { entries[id] != nil }
     /// A project as it was before the first step.
@@ -614,7 +618,9 @@ final class Draft {
         for (id, e) in changed { if let base = e.base, try !host.load(id).same(as: base) { throw Stale() } }
         var kept: [ID] = []
         for (id, e) in changed {
-            let label = name ?? (e.what.count == 1 ? e.what[0] : "\(e.what.count) changes: " + e.what.prefix(4).joined(separator: ", ") + (e.what.count > 4 ? "…" : ""))
+            // (What was only found out undo passes by, whatever the batch is called.)
+            let found = e.what.allSatisfy { $0.hasPrefix(Media.looked) } ? e.what.first : nil
+            let label = found ?? name ?? (e.what.count == 1 ? e.what[0] : "\(e.what.count) changes: " + e.what.prefix(4).joined(separator: ", ") + (e.what.count > 4 ? "…" : ""))
             func save(over base: Project?) throws {
                 try host.edit(id, who: who) { p in
                     if let base, !p.same(as: base) { throw Stale() }

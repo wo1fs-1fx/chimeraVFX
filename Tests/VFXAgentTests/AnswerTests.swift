@@ -462,6 +462,49 @@ import VFXRender
         #expect(try b.row() == "c4 0-2, c1 2-4, c2 4-6, c3 6-8, c5 8-10" && r.warnings.contains { $0.contains("Because of that others moved as well: c1 “Solid” to 0:02.00, c2 “Solid” to 0:04.00") }, "\(r.all)")
     }
 
+    /// The same for whatever else pushes others on or closes up: who isn't in the call is told, wherever it lies.
+    @Test func whateverMovesOthersSaysSo() throws {
+        let b = try Bench.trip(), row = b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]]).clips, (one, two) = (row[0], row[1])
+        let over = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "at": 0, "duration": 3, "lane": 1]).clip, word = b.ok(["op": "add_text", "text": "Rome", "at": 4, "duration": 1, "lane": 1]).clip
+        let calls: [(op: String, id: ID, more: [String: JSON], says: String)] = [
+            ("freeze_frame", over, ["at": 2, "duration": 3], "\(word) “Rome” to 0:07.00"), ("freeze_frame", one, ["at": 5, "duration": 1], "\(two) “street” to 0:07.00"),
+            ("add_solid", "", ["color": "black", "after": .string(over), "duration": 2], "\(word) “Rome” to 0:06.00"), ("add_clip", "", ["media": .string(Material.sunset.path), "before": .string(two), "duration": 2], "\(two) “street” to 0:08.00"),
+            ("duplicate", one, [:], "\(two) “street” to 0:12.00"), ("set", one, ["duration": 5], "\(two) “street” to 0:05.00"), ("set", one, ["speed": 2], "\(two) “street” to 0:03.00, \(word) “Rome” to 0:02.00"),
+            ("trim", one, ["end": 5], "\(two) “street” to 0:05.00"), ("speed_ramp", one, ["points": [["at": 0, "speed": 1], ["at": 6, "speed": 2]]], "\(two) “street” to 0:04."),
+            ("delete_clips", over, ["ripple": true], "\(word) “Rome” to 0:01.00"), ("swap", one, ["with": .string(two)], "\(over) “beach” to 0:03.00, \(word) “Rome” to 0:07.00"), ("replace_media", one, ["media": .string(Material.street.path)], "\(two) “street” to 0:03.00")]
+        for x in calls {
+            var j = x.more
+            j["op"] = .string(x.op)
+            if !x.id.isEmpty { j["clip"] = .string(x.id) }
+            let r = b.ok(.object(j))
+            #expect(r.warnings.contains { $0.hasPrefix("Because of that others moved as well: ") && $0.contains(x.says) }, "\(j): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // Where nobody else moved there is nothing to say; and in a batch the next step is written already.
+        for j in [["op": "set", "clip": .string(two), "duration": 2], ["op": "duplicate", "clip": .string(word), "to": 7], ["op": "delete_clips", "clip": .string(word)], ["op": "batch", "commands": [["op": "duplicate", "clip": .string(one)]]]] as [JSON] {
+            #expect(!b.ok(j).all.contains("others moved"), "\(j.string())")
+            b.ok(["op": "undo"])
+        }
+        // A group is as long as what is in it, and a main lane that closes its gaps from now on does so at once.
+        let long = b.ok(["op": "add_text", "text": "Long", "at": 5, "duration": 3, "lane": 2]).clip, group = b.ok(["op": "group", "clip": .string("\(one), \(long)")])
+        #expect(group.warnings.contains("Because of that others moved as well: \(two) “street” to 0:08.00."), "\(group.all)")
+        b.ok(["op": "undo"]); b.ok(["op": "update_project", "magnetic": false]); b.ok(["op": "move", "clip": .string(two), "to": 8])
+        let closed = b.ok(["op": "update_project", "magnetic": true])
+        #expect(closed.warnings.contains("Because of that others moved as well: \(two) “street” to 0:06.00."), "\(closed.all)")
+    }
+
+    /// Words that begin a moment before their picture go along when the one before it is deleted. Those over the deleted one stay, and that is told.
+    @Test func wordsOfADeletedPicture() throws {
+        let b = try Bench.colors(), hill = b.ok(["op": "add_text", "text": "Hill", "at": 1.8, "duration": 2, "lane": 2]).clip, r = b.ok(["op": "delete_clips", "clip": "c1"])
+        #expect(try b.clip(hill).start == 0 && b.clip("c6").start == 0 && b.row().hasPrefix("c2 0-2, c3 2-4"), "\(r.all)")
+        #expect(r.warnings.contains("c6 “Hello” lay over what was deleted and is still there.") && r.warnings.contains { $0.contains("others moved as well: c2 “Solid” to 0:00.00") }, "\(r.all)")
+        b.ok(["op": "undo"])
+        for j in [["op": "delete_clips", "clip": "c1, c6"], ["op": "batch", "commands": [["op": "delete_clips", "clip": "c1"], ["op": "delete_clips", "clip": "c6"]]], ["op": "delete_clips", "clip": "c5"]] as [JSON] {
+            #expect(!b.ok(j).all.contains("still there"), "\(j.string())")
+            b.ok(["op": "undo"])
+        }
+    }
+
     /// "Play everything after second 6 at half speed" was sent as a ramp for no clip. Which one is meant is said and not guessed.
     @Test func aRampForNoClip() throws {
         let b = try Bench.trip()
