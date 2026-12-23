@@ -442,6 +442,27 @@ import VFXRender
         }
     }
 
+    /// The end is there already, or nothing is left after it: that isn't a mistake to put right.
+    @Test func doneAndNotPossibleOnceMore() throws {
+        let trim: JSON = ["project": "trip", "clip": "c2", "start_offset": 0.5, "end_offset": 0.5]
+        for (name, args) in [("trim", trim), ("trim", ["project": "trip", "clip": "all", "end": 7]), ("delete_clips", ["project": "trip", "clip": "all", "except": "c2"]),
+                             ("batch", ["project": "trip", "ops": [["op": "trim", "clip": "all", "end": 7], ["op": "set", "clip": "c1", "opacity": 50]]])] as [(String, JSON)] {
+            let b = try Bench.colors(), t = Talk(b)
+            #expect(!t.call(name, args).bad)
+            let row = try b.row(), two = t.call(name, args), three = t.call(name, args)
+            #expect(!two.bad && two.text.hasPrefix("That is done: the same call did it before.\nThe video has no "), "\(two.text)")
+            #expect(!three.bad && three.text.hasPrefix("Nothing changed, and this was the 3rd time."), "\(three.text)")
+            #expect(try b.row() == row)
+        }
+        // After something else it is a mistake, by whomever that was.
+        for mine in [true, false] {
+            let b = try Bench.colors(), t = Talk(b), other: JSON = ["project": "trip", "clip": "c4", "opacity": 50]
+            _ = t.call("trim", trim)
+            if mine { _ = t.call("set", other) } else { b.ok(["op": "set", "clip": "c4", "opacity": 50]) }
+            #expect(t.call("trim", trim).text.hasPrefix("Error: c2 “Solid” would be empty"))
+        }
+    }
+
     /// "You are finished" was the answer to a file that was imported again and again, and lay there unused all the time.
     @Test func theSameImportAgain() throws {
         let b = try Bench.trip(), t = Talk(b), files: JSON = ["project": "trip", "files": [.string(Material.beach.path), .string(Material.street.path)]]

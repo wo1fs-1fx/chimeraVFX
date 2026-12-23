@@ -232,6 +232,11 @@ struct Echo {
             let rest = op.name == "delete_project" ? nil : id.map { " " + CommandEngine.withoutNext(read($0).message) }
             return CommandResult("That is done: the same call took it away before.\(rest ?? "")", project: r.project)
         }
+        // The end is there already, or nothing is left after it: once more it can't be done, but it is. (Read as a failure, it was done in another way as well.)
+        if !r.ok, old.answer.ok, still, old.done > 0, own(1), let id {
+            past[key]?.answer = old.answer
+            return Echo.onwards(CommandResult("That is done: the same call did it before.", project: r.project), true, sent, id, read(id))
+        }
         if !r.ok {
             guard same else { return r }
             // The same mistake: all there is to know about the command, and what there is to use it on.
