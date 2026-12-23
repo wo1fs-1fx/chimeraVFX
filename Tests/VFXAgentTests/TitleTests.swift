@@ -174,6 +174,12 @@ import VFXEffects
             #expect(near(b.k(r.clip).start, 4, 0.001), "\(r.all)")
             b.ok(["op": "undo"])
         }
+        // Among themselves the clips of a title have their own times.
+        let part = b.k("c3")
+        b.ok(["op": "add_effect", "clip": "c3", "effect": "blur"])
+        let own = b.ok(["op": "animate", "clip": "c3", "property": "blur.radius", "from": 0, "to": 20, "start": "start of c3", "end": "end of c3"])
+        #expect(part.start > 1.05 && own.message.contains("over its whole length (0:00.00–\(Show.time(part.duration)) of the clip"), "\(own.all)")
+        for _ in 0..<2 { b.ok(["op": "undo"]) }
         for (side, id) in [("after", "c1"), ("after", "c4"), ("before", next[0]), ("before", next[3])] {
             let r = b.ok(["op": "add_solid", "color": "black", side: .string(id), "duration": 2]), n = b.k(r.clip), by = b.k(next[0]).start - 5
             #expect(near(n.start, side == "after" ? 4 : 5, 0.001) && near(by, 2, 0.001) && next.allSatisfy { near(b.k($0).start - (old.clip($0)?.start ?? 0), by, 0.001) }, "\(side) \(id): \(r.all)")
