@@ -207,9 +207,14 @@ struct StyleTests {
         #expect(has(k, "color") == "#FFFF00" && has(k, "size") == 72 && k.effects.map(\.type) == ["outline"] && k.effects[0].params["color"]?.value.json == "#000000" && k.effects[0].params["secondColor"] == nil, "\(r.all)")
         #expect(r.warnings == ["“big” doesn't say how big, so the size stayed. To make the letters bigger: set {\"clip\": \"\(t)\", \"set\": {\"size\": \"bigger\"}}."])
         #expect(try has(style("make the text bold and red").k, "color") == "#FF0000" && has(style("blue to purple gradient").k, "fill2") == "#8000FF")
+        // What stands behind them, where they stand, and a color that has no name of its own.
+        (r, k) = try style("clean light blue sans-serif caption on a semi-transparent black box, centered, bottom left, letter spacing 5")
+        #expect(has(k, "color") == "#8080FF" && has(k, "boxColor") == "#000000A6" && has(k, "align") == "center" && has(k, "tracking") == 5 && k.prop("position").value.point.y > 0 && k.effects.map(\.type) == ["outline"], "\(r.all)")
+        #expect(r.warnings.contains("“clean”, “sans” and “serif” were left out: nothing here can be set by these words."), "\(r.all)")
+        #expect(try has(style("Arial Bold, 48, black on white").k, "font") == "Arial" && has(b.clip(t), "size") == 48 && has(b.clip(t), "color") == "#000000" && has(b.clip(t), "boxColor") == "#FFFFFF")
         // What is about something else stays that: a red glow, a black and white picture.
         k = try style("red glow, black and white").k
-        #expect(has(k, "color") == "#0000FF" && k.effects.map(\.type) == ["outline", "glow", "blackWhite"], "\(k.effects.map(\.type))")
+        #expect(has(k, "color") == "#000000" && k.effects.map(\.type) == ["outline", "glow", "blackWhite"], "\(k.effects.map(\.type))")
         #expect(try has(style("not bold").k, "weight") == 400 && has(style("bold, no italics").k, "weight") == 700)
         // A white circle is no more red by an effect than white letters are.
         let s = b.ok(["op": "add_shape", "shape": "circle"]).clip

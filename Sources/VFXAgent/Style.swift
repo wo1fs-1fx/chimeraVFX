@@ -493,7 +493,7 @@ enum Style {
         let r = PresetRegistry.shared
         var p: Part?
         if let m = r.motions.first(where: { Easing.key($0.name) == k || Easing.key($0.id) == k }) { p = motion(m) }
-        else if k != "transition", let d = Words.known(k, [.filter]), d.id != ChimeraFX.effect {
+        else if !["transition", "color", "colors", "colour", "colours"].contains(k), let d = Words.known(k, [.filter]), d.id != ChimeraFX.effect {
             // “Dim” and “cool tone” are about the colors, and those are one look. “Contrast” alone doesn't say whether there is to be more or less.
             if let a = Words.about(k, d), a.setting != "colorize" {
                 guard let v = a.value.flatMap(Double.init), let g = part("grade \(a.setting) \(v < 0 ? "-" : "")\(a.setting == "temperature" ? 35 : 30)") else { return nil }
@@ -602,6 +602,7 @@ enum Style {
             func style(_ s: String) -> String { Show.call("style", ["clip": clip, "style": .string(s)]) }
             return ("“\(words)” doesn't say how much: \(t.up.flatMap { up in t.down.map { "\(style(up)) or \(style($0))" } } ?? style("\(t.names[0]) \(t.id.hasPrefix("levels") ? "1.2" : "90")")).", false)
         }
+        if ["color", "colors", "colour", "colours"].contains(said) { return (unseen ?? "“\(words)” doesn't say how much: \(Show.call("style", ["clip": clip, "style": "more saturation"])) or \(Show.call("style", ["clip": clip, "style": "less saturation"])).", false) }
         let form = words.contains(":") ? words : rest.count == 1 ? ["vertical": "9:16", "square": "1:1"][rest[0]] : rest.count == 2 && rest[1] == "format" ? ["vertical": "9:16", "portrait": "9:16", "square": "1:1", "landscape": "16:9"][rest[0]] : nil
         if !goes, let form, let p = bars(form) {
             let bars = unseen == nil ? " Bars that leave this shape of the picture: \(Show.call("add_effect", .object(p.ops[0].filter { $0.key != "op" }.merging(["clip": clip]) { a, _ in a })))." : ""
@@ -635,6 +636,11 @@ enum Style {
         }
         // (“Original sound” is no reason for sound waves.)
         if !goes, w.contains(where: ["sound", "sounds", "audio", "voice", "voices"].contains), rest.allSatisfy({ offs[0].names.contains($0) || ["original", "clean", "better", "loud", "quiet", "natural"].contains($0) }) { return ("“\(words)” is no style. Sound effects: \(Show.call("list_effects", ["kind": "sounds"])).", false) }
+        // “A fancy font”
+        let hand = w.contains { ["handwritten", "handwriting", "cursive", "script"].contains($0) }, inUse = (all ?? []).filter { $0.kind == .text }
+        if !goes, !inUse.isEmpty, hand || w.contains(where: ["font", "fonts", "typeface"].contains), let font = (hand ? ["Bradley Hand", "Snell Roundhand"] : ["Futura", "Georgia", "Archivo"]).first(where: { n in Read.hasFont(n) && !inUse.contains { $0.prop("font").value.text == n } }) {
+            return ("“\(words)” is no style. For another font: \(Show.call("set", ["clip": .string(inUse.map(\.id).joined(separator: ", ")), "set": ["font": .string(font)]])).", false)
+        }
         // “Bold text” is no effect that makes letters of the picture.
         let texts: Set<String> = ["text", "texts", "title", "titles", "lettering", "letters", "headline", "words"], written = all?.contains { $0.kind == .text } ?? false
         if goes, !rest.isEmpty, rest.allSatisfy({ texts.contains($0) || ["caption", "captions", "subtitle", "subtitles"].contains($0) }) { return ("A style adds no texts\(written ? ", and those that are there stay" : "").", false) }
@@ -688,7 +694,7 @@ enum Style {
     /// What comes nearest to words that are no name, by what the library says about its things. nil when that would be a guess.
     private static func nearest(_ words: String) -> Part? {
         let q = SearchWords(words), r = PresetRegistry.shared
-        guard !q.isEmpty, !["only", "iso", "fps"].contains(words) else { return nil }
+        guard !q.isEmpty, !["only", "iso", "fps", "color", "colors", "colour", "colours", "font", "fonts"].contains(words) else { return nil }
         // “Make it red” is no effect that leaves only the red.
         if Words.colors.subtracting(["black", "white", "gray", "grey", "silver"]).contains(words), let d = EffectRegistry.shared["hueSaturation"] { return effect(d, tint(d, words, [:]) ?? [:]) }
         var hits: [(part: Part, score: Int)] = []
@@ -808,66 +814,106 @@ enum Style {
 
     // MARK: Letters
 
-    private static let letterWords: Set<String> = ["text", "texts", "letter", "letters", "lettering", "title", "titles", "word", "words", "headline", "font", "fonts", "typeface", "type"]
+    private static let letterWords: Set<String> = ["text", "texts", "letter", "letters", "lettering", "title", "titles", "subtitle", "subtitles", "caption", "captions", "word", "words", "headline", "heading", "font", "fonts", "typeface", "type"]
     /// Beside what is said about letters these say nothing of their own.
-    private static let linking: Set<String> = ["a", "an", "the", "it", "its", "this", "make", "makes", "set", "turn", "give", "have", "use", "be", "is", "are", "should", "to", "in", "of", "as", "color", "colour", "colored", "coloured", "size", "sized", "weight", "style", "styled", "family", "transform", "align", "aligned", "alignment", "all", "very", "really", "and", "with", "but", "plus", "tint", "tinted"]
-    private static let faces: [String: (name: String, value: JSON)] = ["bold": ("weight", "bold"), "semibold": ("weight", "semibold"), "extrabold": ("weight", "extrabold"), "thin": ("weight", "thin"), "italic": ("italic", true), "italics": ("italic", true),
+    private static let linking: Set<String> = ["a", "an", "the", "it", "its", "this", "make", "makes", "set", "turn", "give", "have", "use", "be", "is", "are", "should", "to", "in", "of", "as", "at", "color", "colour", "colored", "coloured", "size", "sized", "weight", "style", "styled", "family", "transform", "align", "aligned", "alignment", "all", "very", "really",
+        "and", "with", "but", "plus", "tint", "tinted", "position", "positioned", "placed", "corner", "screen", "frame"]
+    /// They say what letters are like, but nothing that can be set.
+    private static let vague: Set<String> = ["clean", "minimal", "minimalist", "modern", "simple", "elegant", "sans", "serif", "stylish", "professional", "basic", "plain", "readable", "legible", "pretty", "beautiful"]
+    private static let faces: [String: (name: String, value: JSON)] = ["bold": ("weight", "bold"), "semibold": ("weight", "semibold"), "extrabold": ("weight", "extrabold"), "thin": ("weight", "thin"), "italic": ("italic", true), "italics": ("italic", true), "centered": ("align", "center"), "centred": ("align", "center"),
         "uppercase": ("case", "upper"), "allcaps": ("case", "upper"), "caps": ("case", "upper"), "capitals": ("case", "upper"), "capitalletters": ("case", "upper"), "lowercase": ("case", "lower"), "bigger": ("size", "bigger"), "larger": ("size", "bigger"), "smaller": ("size", "smaller")]
 
-    /// What is said about the letters of a text: “bold red”, “font: Helvetica, size 72”, “white text”. On other clips these words are about something else.
-    /// Gives the rest of what was said as well, and a word for a size that says no number. (A shape has only a color.)
-    private static func letters(_ given: String, isShape: Bool = false) -> (parts: [Part], rest: String, big: String?) {
-        var parts: [Part] = [], rest: [String] = [], big: String?
-        let given = given.replacingOccurrences(of: #"(?i)[:=] ?(true|yes)\b"#, with: "", options: .regularExpression)
+    /// A color at the beginning of these words: “hot pink”, and “light blue” or “dark red”, which have no name of their own.
+    private static func color(_ w: ArraySlice<String>) -> (color: RGBA, count: Int)? {
+        func one(_ s: String?) -> RGBA? { s.flatMap { ["and", "text", "transparent", "clear", "none"].contains($0) || !Settings.isColor(.string($0)) ? nil : Read.color(.string($0)) } }
+        guard let first = w.first else { return nil }
+        guard w.count > 1, let next = w.dropFirst().first else { return one(first).map { ($0, 1) } }
+        if let c = one(first + next) { return (c, 2) }
+        if let c = one(next) {
+            func mixed(_ to: RGBA, _ k: Double) -> RGBA { RGBA(c.r + (to.r - c.r) * k, c.g + (to.g - c.g) * k, c.b + (to.b - c.b) * k) }
+            if ["light", "pale", "pastel", "soft"].contains(first) { return (mixed(RGBA(1, 1, 1), 0.5), 2) }
+            if ["dark", "deep"].contains(first) { return (mixed(RGBA(0, 0, 0), 0.45), 2) }
+            if ["warm", "cool", "cold"].contains(first) { return (mixed(first == "warm" ? RGBA(1, 0.7, 0.35) : RGBA(0.5, 0.75, 1), 0.25), 2) }
+            if ["bright", "vivid"].contains(first) { return (c, 2) }
+        }
+        return one(first).map { ($0, 1) }
+    }
+
+    /// What is said about the letters of a text: “bold red”, “font: Helvetica, size 72”, “white text on a black box”. On other clips these words are about something else.
+    /// Gives the rest of what was said as well, a word for a size that says no number, and words that can't be set. (A shape has only a color.)
+    private static func letters(_ given: String, isShape: Bool = false) -> (parts: [Part], rest: String, big: String?, spare: [String]) {
+        var parts: [Part] = [], rest: [String] = [], big: String?, spare: [String] = []
+        let all = Words.colors.sorted().joined(separator: "|"), units: Set<String> = ["px", "pt", "pixels", "points"], places: Set<String> = ["top", "bottom", "left", "right", "center", "centre", "middle", "upper", "lower"], boxes: Set<String> = ["background", "box", "backdrop"]
         func put(_ words: String, _ name: String, _ set: String, _ v: JSON) { let set = isShape && set == "color" ? "fill" : set; parts.removeAll { $0.ops[0]["set"]?[set] != nil }; parts.append(Part(words: words, kind: .turn, name: name, ops: [["op": "set", "set": .object([set: v])]])) }
-        let pair = "(?i)\\b(\(Words.colors.sorted().joined(separator: "|"))) ?(?:and|&|to|into|on|/|-) ?(\(Words.colors.sorted().joined(separator: "|")))\\b"
+        let pair = "(?i)\\b(\(all)) ?(?:and|&|to|into|/|-) ?(\(all))\\b"
+        // “White on black”
+        let given = given.replacingOccurrences(of: #"(?i)[:=] ?(true|yes)\b"#, with: "", options: .regularExpression).replacingOccurrences(of: "(?i)\\b(\(all))( [a-z]+)? on (?:an? )?(\(all))\\b(?! (?:background|box|backdrop))", with: "$1$2, $3 background", options: .regularExpression)
         // (A black and white text is one without colors.)
         for piece in given.components(separatedBy: CharacterSet(charactersIn: ",;\n{}()")).flatMap({ s in s.range(of: pair, options: .regularExpression) != nil ? [s] : s.replacingOccurrences(of: #"(?i) (and|with|but|plus|on) "#, with: "\n$1 ", options: .regularExpression).components(separatedBy: "\n") }) {
             let w = piece.split { !$0.isLetter && !$0.isNumber && !"#.%".contains($0) }.map(String.init), low = w.map { $0.lowercased() }
-            var found: [(at: Range<Int>, name: String, set: String, value: JSON)] = [], odd: [Int] = [], i = 0, large: String?
+            var found: [(at: Range<Int>, name: String, set: String, value: JSON)] = [], odd: [Int] = [], airs: [Int] = [], i = 0, large: String?
+            let aligns = low.contains { ["align", "aligned", "alignment"].contains($0) }, isBox = low.contains(where: boxes.contains)
+            // “Arial”, “Helvetica Neue Bold”
+            let font = low.indices.lazy.flatMap { i in (1...4).reversed().filter { i + $0 <= low.count }.map { i..<i + $0 } }.first { r in named(low[r].joined()) == nil && Read.hasFont(low[r].joined()) }
             while i < low.count {
-                let two = i + 1 < low.count ? low[i] + low[i + 1] : "", before = i > 0 ? low[i - 1] : "", next = i + 1 < low.count ? low[i + 1] : ""
+                if let font, font.lowerBound == i { found.append((font, "font \(w[font].joined(separator: " "))", "font", .string(w[font].joined(separator: " ")))); i = font.upperBound; continue }
+                let two = i + 1 < low.count ? low[i] + low[i + 1] : "", before = i > 0 ? low[i - 1] : "", next = i + 1 < low.count ? low[i + 1] : "", number = Read.number(.string(low[i]))
                 if let n = [2, 1].first(where: { faces[$0 == 2 ? two : low[i]] != nil }), let k = faces[n == 2 ? two : low[i]] {
                     let isMore = k.value == "bold" && ["very", "extra"].contains(before)
-                    found.append((i..<i + n, k.name == "size" ? "\(k.value == "bigger" ? "larger" : "smaller") letters" : isMore ? "extra bold" : w[i..<i + n].joined(separator: " ").lowercased(), k.name, isMore ? "extrabold" : k.value)); i += n
-                } else if ["left", "right", "center", "centre"].contains(low[i]), low.contains(where: { ["align", "aligned", "alignment"].contains($0) }) {
-                    found.append((i..<i + 1, "align \(low[i])", "align", .string(low[i]))); i += 1
-                } else if let n = [2, 1].first(where: { n in i + n <= low.count && !low[i..<i + n].contains { ["and", "text"].contains($0) } && Settings.isColor(.string(low[i..<i + n].joined())) }), let c = Read.color(.string(low[i..<i + n].joined())) {
-                    found.append((i..<i + n, "color \(c.hex)", "color", .string(c.hex))); i += n
-                } else if let n = Read.number(.string(low[i])), ["", "px", "pt"].contains(n.unit), n.value >= 4, before == "size" || !n.unit.isEmpty || ["px", "pt", "pixels", "points"].contains(next) {
-                    let end = ["px", "pt", "pixels", "points"].contains(next) ? i + 2 : i + 1
+                    found.append((i..<i + n, k.name == "size" ? "\(k.value == "bigger" ? "larger" : "smaller") letters" : k.name == "align" ? "align center" : isMore ? "extra bold" : w[i..<i + n].joined(separator: " ").lowercased(), k.name, isMore ? "extrabold" : k.value)); i += n
+                } else if ["letterspacing", "lineheight", "linespacing"].contains(two), i + 2 < low.count, let n = Read.number(.string(low[i + 2]))?.value {
+                    let isLine = low[i] == "line", v = isLine && n < 4 ? n * 100 : n
+                    found.append((i..<i + 3, isLine ? "line height \(v.short)%" : "tracking \(v.short)", isLine ? "leading" : "tracking", .number(v))); i += 3
+                } else if places.contains(low[i]), aligns || !(before == "on" || next == "third") {
+                    let end = aligns ? i + 1 : (i..<low.count).first { !places.contains(low[$0]) } ?? low.count, at = low[i..<end].joined(separator: " ")
+                    found.append((i..<end, "\(aligns ? "align" : "position") \(at)", aligns ? "align" : "position", .string(at))); i = end
+                } else if let (c, n) = color(low[i...]) {
+                    let own = boxes.contains(before)
+                    found.append((i..<i + n, "\(own ? "background" : "color") \(c.hex)", own ? "boxColor" : "color", .string(c.hex))); i += n
+                } else if boxes.contains(low[i]), let c = found.last, c.at.upperBound == i, c.set == "color" {
+                    found[found.count - 1] = (c.at.lowerBound..<i + 1, c.name.replacingOccurrences(of: "color", with: "background"), "boxColor", c.value); i += 1
+                } else if let n = number, ["", "px", "pt"].contains(n.unit), n.value >= 4, before == "size" || !n.unit.isEmpty || units.contains(next) || low.count == 1 && n.value >= 12 && !parts.isEmpty {
+                    let end = units.contains(next) ? i + 2 : i + 1
                     found.append((i..<end, "size \(n.value.short) px", "size", .number(n.value))); i = end
                 } else if low[i] == "weight", let n = Double(next), n >= 100 { found.append((i..<i + 2, "weight \(next)", "weight", .number(n))); i += 2 }
                 else if ["big", "large", "huge", "small", "tiny"].contains(low[i]) { large = low[i]; i += 1 }
-                else { if !letterWords.contains(low[i]), !linking.contains(low[i]) { odd.append(i) }; i += 1 }
+                else if vague.contains(low[i]) || isBox && ["on", "semi", "transparent", "semitransparent", "solid", "rounded"].contains(low[i]) { airs.append(i); i += 1 }
+                else { if !letterWords.contains(low[i]), !linking.contains(low[i]), !boxes.contains(low[i]) { odd.append(i) }; i += 1 }
             }
+            // “Semi-transparent black box”
+            if isBox, low.contains(where: { $0.hasSuffix("transparent") }), let j = found.firstIndex(where: { $0.set == "boxColor" }), let c = found[j].value.text { (found[j].name, found[j].value) = (found[j].name + " at 65%", .string(c + "A6")); airs.removeAll { ["semi", "transparent", "semitransparent"].contains(low[$0]) } }
+            airs.removeAll { low[$0] == "on" }
             // “Blue to purple gradient”
             if found.count == 2, found.allSatisfy({ $0.set == "color" }), !low.contains("black") || !low.contains("white"), odd.allSatisfy({ ["and", "from", "into", "gradient", "fade", "fading"].contains(low[$0]) }) {
                 put(piece.trimmingCharacters(in: .whitespaces).lowercased(), "a gradient from \(low[found[0].at].joined(separator: " ")) to \(low[found[1].at].joined(separator: " "))", "gradient", .array(found.map(\.value)))
                 continue
             }
-            // “Font Helvetica Neue”, “Futura font”, “in Futura”
-            if let f = low.firstIndex(where: { ["font", "typeface"].contains($0) }) ?? (odd.first.map { $0 > 0 && low[$0 - 1] == "in" } ?? false ? low.count : nil), !odd.isEmpty, odd.count <= 3, odd == Array(odd[0]...odd[odd.count - 1]), case let name = w[odd[0]...odd[odd.count - 1]].joined(separator: " "), odd[0] > f || Read.hasFont(name) {
-                found.append((odd[0]..<odd[odd.count - 1] + 1, "font \(name)", "font", .string(name))); odd = []
+            // “Font: Comic Sans”, which isn't here by that name.
+            if font == nil, let f = low.firstIndex(where: { ["font", "typeface"].contains($0) }), case let own = (odd + airs).sorted(), let a = own.first, a > f, own == Array(a..<a + own.count), own.count <= 3 {
+                found.append((a..<a + own.count, "font \(w[a..<a + own.count].joined(separator: " "))", "font", .string(w[a..<a + own.count].joined(separator: " ")))); (odd, airs) = ([], [])
             }
             if low.contains(where: { not.contains($0) || nots.contains($0) }) {
                 // “Not bold” is said of what it is to be instead.
                 let back: [String: JSON] = ["weight": "regular", "italic": false, "case": "asTyped"]
                 if found.count == 1, let v = back[found[0].set], odd.allSatisfy({ not.contains(low[$0]) || nots.contains(low[$0]) }) { put("not \(found[0].name)", "not \(found[0].name)", found[0].set, v); continue }
-                (found, large, odd) = ([], nil, [0])
+                (found, large, airs, odd) = ([], nil, [], [0])
             }
-            if Set(found.map(\.set)).count < found.count || isShape && (large != nil || found.contains { $0.set != "color" }) { (found, large, odd) = ([], nil, [0]) }
+            if Set(found.map(\.set)).count < found.count || isShape && (large != nil || found.contains { $0.set != "color" }) { (found, large, airs, odd) = ([], nil, [], [0]) }
             if odd.isEmpty, !found.isEmpty || large != nil {
-                for x in found { let said = w[x.at].joined(separator: " ").lowercased(); put(x.set == "size" && x.value.double != nil || x.set == "font" ? x.name : x.set == "weight" && x.value == "extrabold" ? x.name : said, x.name, x.set, x.value) }
+                for x in found { let said = low[x.at].joined(separator: " "); put(["size", "font", "tracking", "leading"].contains(x.set) && x.value != "bigger" && x.value != "smaller" || x.value == "extrabold" ? x.name : said, x.name, x.set, x.value) }
                 big = large ?? big
+                spare += airs.map { low[$0] }
             } else if let c = found.first(where: { $0.set == "color" }), case let own = c.at.upperBound..<low.count, let n = own.first(where: { letterWords.contains(low[$0]) }), n == own.lowerBound || named(low[own.lowerBound]) == nil {
                 // “Glowing red text” is a red text that glows, but “red glow text” one with a red glow.
                 put(low[c.at].joined(separator: " "), c.name, "color", c.value)
-                for x in found where own.contains(x.at.lowerBound) && x.at.lowerBound < n { put(w[x.at].joined(separator: " ").lowercased(), x.name, x.set, x.value) }
-                rest.append((Array(w[..<c.at.lowerBound]) + own.filter { $0 != n && odd.contains($0) }.map { w[$0] }).joined(separator: " "))
+                for x in found where own.contains(x.at.lowerBound) && x.at.lowerBound < n { put(low[x.at].joined(separator: " "), x.name, x.set, x.value) }
+                spare += airs.map { low[$0] }
+                rest.append((Array(w[..<c.at.lowerBound]) + own.filter { $0 != n && odd.contains($0) }.map { w[$0] }).filter { !vague.contains($0.lowercased()) }.joined(separator: " "))
             } else { rest.append(piece) }
         }
-        return (parts, rest.joined(separator: ", "), big)
+        // (“Modern, white” is no glass, as it would be on a picture.)
+        if !parts.isEmpty { rest.removeAll { s in let w = Op.words(s); if w.isEmpty || !w.allSatisfy(vague.contains) { return false }; spare += w; return true } }
+        return (parts, rest.joined(separator: ", "), big, spare)
     }
 
     // MARK: Reading
@@ -1315,7 +1361,7 @@ enum Style {
         let project = call.has("clip") ? try call.project() : try? call.project(), f = try project.map { try call.finder($0) }, all = f.flatMap { f in try? f.clips() } ?? [], exact = try call.flag("exact") ?? false
         let own = !exact && call.has("clip") && !all.isEmpty && all.allSatisfy { [.text, .shape].contains($0.kind) } ? letters(text, isShape: all.contains { $0.kind == .shape }) : nil
         var (read, without, unknown, spare) = own.map { $0.parts.isEmpty && $0.big == nil } ?? true ? read(text, exact: exact) : read(own?.rest ?? "")
-        if let own { read.insert(contentsOf: own.parts, at: 0) }
+        if let own { read.insert(contentsOf: own.parts, at: 0); if !own.parts.isEmpty { spare += own.spare } }
         if let b = own?.big, case let isSmall = ["small", "tiny"].contains(b) {
             let way = "To make the letters \(isSmall ? "smaller" : "bigger"): \(Show.call("set", ["clip": call["clip"] ?? "all", "set": ["size": isSmall ? "smaller" : "bigger"]]))."
             if read.isEmpty, without.isEmpty, unknown.isEmpty { throw CommandError("“\(b)” doesn't say how \(isSmall ? "small" : "big"). \(way)") }
@@ -1938,7 +1984,7 @@ enum Style {
             /// What this part set on the clip is as it was.
             func isSame(_ p: Part?, _ k: Clip) -> Bool {
                 guard let p, p.ops.count == 1, p.ops[0]["op"] == "set", let set = p.ops[0]["set"]?.object, let n = now.clip(k.id) else { return false }
-                return set.keys.allSatisfy { ClipProps.spec($0, k.kind) != nil && n.prop($0) == k.prop($0) }
+                return set.keys.allSatisfy { ClipProps.spec($0, k.kind) != nil && n.prop($0) == k.prop($0) } || set["gradient"] != nil && n.prop("color") == k.prop("color") && n.prop("fill2") == k.prop("fill2")
             }
             for (i, all) in came.enumerated() {
                 // (A crossfade for all of it isn't on the texts.)

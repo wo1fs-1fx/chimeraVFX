@@ -136,7 +136,7 @@ import VFXCore
         b.ok(["op": "style", "clip": "c2", "style": "snow, warm, slow push in"]); b.ok(["op": "set", "clip": "snow", "set": ["locked": true]])
         let p = try b.project
         var tried = 0, seen: Set<String> = []
-        for words in ["no snow, less snow", "heavy snow", "no look", "no effects", "glow, no other effects", "no transitions, no zoom", "stop the movement", "no music", "no sound effects", "freeze the last frame", "speed ramp", "reverb", "iris", "aurora", "clouds", "clear voice", "fade", "fade to black", "crossfade", "noir", "vintage, noir", "darker, less warm", "brightness", "hue, gamma", "coarse burlap", "black background", "4:3, 24 fps", "vertical, 4:5", "chipmunk, bass", "bigger", "top left", "large", "red text", "5600K", "transition", "subtle"] {
+        for words in ["no snow, less snow", "heavy snow", "no look", "no effects", "glow, no other effects", "no transitions, no zoom", "stop the movement", "no music", "no sound effects", "freeze the last frame", "speed ramp", "reverb", "iris", "aurora", "clouds", "clear voice", "fade", "fade to black", "crossfade", "noir", "vintage, noir", "darker, less warm", "brightness", "hue, gamma", "coarse burlap", "black background", "4:3, 24 fps", "vertical, 4:5", "chipmunk, bass", "bigger", "top left", "large", "red text", "fancy font", "color", "5600K", "transition", "subtle"] {
             for c in ["c2", "c2, c4", "all", "texts", "music"] { tried += try follow("style", ["project": "trip", "clip": .string(c), "style": .string(words)], on: p, &seen) }
         }
         #expect(tried > 40, "Only \(tried) calls were offered")
