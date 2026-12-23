@@ -455,7 +455,7 @@ import VFXRender
             #expect(e?.type == type && e?.params[id]?.value.number == v, "\(name): \(r.all)")
         }
         // Small is a size, the same in every frame, and strong colors are a lot of color.
-        for (name, type, id, v) in [("small dots", "dotGrid", "size", 42), ("small halftone", "halftone", "size", 7.2), ("big pixels", "pixelate", "size", 42), ("strong colors", "colorAdjust", "saturation", 70), ("light painting", "longExposure", "time", nil), ("more film", "filmTone", "mix", nil), ("big vignette", "vignette", "amount", 100)] as [(String, String, String, Double?)] {
+        for (name, type, id, v) in [("small dots", "dotGrid", "size", 42), ("small halftone", "halftone", "size", 7.2), ("big pixels", "pixelate", "size", 42), ("strong colors", "colorAdjust", "saturation", 70), ("slow shutter", "longExposure", "time", nil), ("picture frame", "border", "width", nil), ("more film", "filmTone", "mix", nil), ("big vignette", "vignette", "amount", 100)] as [(String, String, String, Double?)] {
             let r = b.ok(["op": "add_effect", "clip": "c3", "effect": .string(name), "called": .string(name)]), e = b.k("c3").effects.last
             #expect(e?.type == type && e?.params[id]?.value.number == v, "\(name): \(r.all)")
         }

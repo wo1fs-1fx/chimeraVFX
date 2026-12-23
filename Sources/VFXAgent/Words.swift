@@ -96,14 +96,14 @@ enum Words {
         backgroundBlur: blur background, blurred background, portrait mode, portrait, depth of field
         motionEcho: echo
         trails: trail, motion trails, light trails, ghosting
-        longExposure: light painting
+        longExposure: light painting, slow shutter
         velocity: speed ramp, time remap, time remapping, velocity edit
         motionExtraction: motion detection, extract motion
         stopMotion: claymation, low frame rate, low fps, posterize time
         dropShadow: shadow, shadows
         outline: stroke, contour
         roundCorners: rounded, rounded corners, round, corner radius
-        border: frame, photo frame
+        border: frame, photo frame, picture frame
         vignette: vignetting, dark edges, darken edges
         cinemaBars: letterbox, black bars, cinematic bars, widescreen, movie bars, bars
         instantPhoto: polaroid
