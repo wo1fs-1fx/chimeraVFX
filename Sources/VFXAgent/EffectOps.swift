@@ -449,6 +449,8 @@ public enum Effects {
         let d = try def(name, kinds, "effect", over: like ?? k, note: call.warn)
         if d.kind == .audio { guard k.kind.hasAudio else { throw CommandError("“\(d.name)” is a sound effect, and \(k.label) is \(k.article) clip without sound.") } }
         else { guard k.kind.isVisual else { throw CommandError("“\(d.name)” changes pictures, and \(k.label) is \(k.kind == .audio ? "sound" : "an empty clip").\(k.kind == .audio ? " Sound effects: \(Show.call("list_effects", ["kind": "sounds"]))." : "")") } }
+        // (On anything else it would be there and do nothing.)
+        if d.stage == .shaky, k.kind != .video { throw CommandError("“\(d.name)” takes the shake out of footage, and \(k.label) is \(k.article) clip.\(k.kind == .comp ? " Put it on the videos in it." : k.kind == .adjustment ? " Put it on the videos below." : "")") }
         var settings = settings, wanted = wanted
         if d.id == ChimeraFX.effect, settings["look"] == nil {
             guard let w = wanted, Words.anyLook(w) != nil else { throw CommandError("\(wanted.map { "There is no look “\($0)”. " } ?? "")“ChimeraFX” is the tool that puts looks on. \(looks(like: wanted, for: .string(id)))") }
@@ -614,10 +616,11 @@ public enum Effects {
         }
         settings = call.takeRest().reduce(into: settings) { $0[$1.name] = $1.value }
         // Where one works a second one finds nothing left to do, so it is the first that is changed.
-        if list.count == 1, let d = try? def(list[0].name, kinds, "effect", over: first), d.stage == .shaky, case let had = on.compactMap({ k in k.effects.first { $0.type == d.id && $0.enabled }.map { (clip: k, effect: $0.id) } }), !had.isEmpty, had.count == on.filter(\.kind.isVisual).count {
+        if list.count == 1, let d = try? def(list[0].name, kinds, "effect", over: first), d.stage == .shaky, case let had = on.compactMap({ k in k.effects.first { $0.type == d.id && $0.enabled }.map { (clip: k, effect: $0.id) } }), !had.isEmpty, had.count == on.filter({ $0.kind == .video }).count {
             let s = list[0].settings.merging(settings) { a, _ in a }, ready = list[0].preset ?? preset, who = "\(Finder.some(had.map(\.clip), 4)) \(had.count == 1 ? "has" : "have") \(d.name)\(had.count == 1 ? " (\(had[0].effect))" : "") already, and a second one would do nothing"
-            if !s.isEmpty || ready != nil || mask != nil || called != nil, let x = call.handed(to: "set_effect", without: "effect", ["effect": .string(d.id), "settings": .object(s), "preset": .str(ready)], "\(who), so \(had.count == 1 ? "that one was" : "those were") changed.") { throw x }
-            return CommandResult("Nothing was added: \(who). To change it: \(Show.call("set_effect", ["project": .string(try call.projectID()), "clip": .string(had.map(\.clip.id).joined(separator: ", ")), "effect": .string(had.count == 1 ? had[0].effect : d.id), "settings": ["smoothness": 80]])).", data: Editing.data(had.map(\.clip.id), ["effect": .string(had[0].effect)]))
+            let rest = on.filter { $0.kind != .video }, other = rest.isEmpty || isAll(call) ? "" : " \(Finder.some(rest)) can't have it."
+            if !s.isEmpty || ready != nil || mask != nil || called != nil, let x = call.handed(to: "set_effect", without: "effect", ["clip": .string(had.map(\.clip.id).joined(separator: ", ")), "effect": .string(d.id), "settings": .object(s), "preset": .str(ready)], "\(who), so \(had.count == 1 ? "that one was" : "those were") changed.\(other)") { throw x }
+            return CommandResult("Nothing was added: \(who).\(other) To change it: \(Show.call("set_effect", ["project": .string(try call.projectID()), "clip": .string(had.map(\.clip.id).joined(separator: ", ")), "effect": .string(had.count == 1 ? had[0].effect : d.id), "settings": ["smoothness": 80]])).", data: Editing.data(had.map(\.clip.id), ["effect": .string(had[0].effect)]))
         }
         var given: Set<String> = []
         /// Clips that have just this effect already, and which one it is.
@@ -631,7 +634,7 @@ public enum Effects {
                 for w in list {
                     let settings = w.settings.merging(settings) { a, _ in a }, name = Words.fitting(w.name, settings), d = try def(name, kinds, "effect", over: first ?? k)
                     // With "all" the ones it can't work on are left out.
-                    if clips.count > 1, d.kind == .audio ? !k.kind.hasAudio : !k.kind.isVisual { odd.append((k, d.name)); continue }
+                    if clips.count > 1, d.kind == .audio ? !k.kind.hasAudio : !k.kind.isVisual || d.stage == .shaky && k.kind != .video { odd.append((k, d.name)); continue }
                     if [.text, .shape].contains(k.kind), isFrame(d), clips.contains(where: { $0.kind.isVisual && ![.text, .shape, .null].contains($0.kind) }) { small.append((k, d.name)); continue }
                     let m = try mask.map { m -> ID in
                         guard let x = k.masks.first(where: { $0.id == m || Easing.key($0.name) == Easing.key(m) }) else { throw CommandError("\(k.label) has no mask “\(m)”.\(k.masks.isEmpty ? " Add one with add_mask." : " It has: \(k.masks.map(\.id).joined(separator: ", ")).")") }

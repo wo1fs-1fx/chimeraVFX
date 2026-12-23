@@ -52,6 +52,10 @@ extension Op {
             Adding.placed(&given, &rest)
             // "anchor": "bottom": a place
             if given["position"] == nil, let k = rest.keys.first(where: { ["anchor", "placement", "gravity", "verticalalign", "valign", "verticalposition", "screenposition"].contains(Easing.key($0)) && rest[$0]?.text.flatMap(ParamSpec.namedSpot) != nil }) { given["position"] = rest.removeValue(forKey: k) }
+            // {"set": {"text": "Hello", "size": 40}}, as set takes it
+            if given["text"] == nil, let k = rest.keys.sorted().first(where: { rest[$0].map(Call.unpacked)?.object?.keys.contains("text") ?? false }), let o = rest.removeValue(forKey: k).map(Call.unpacked)?.object {
+                for (n, v) in o { if let a = Op.find("add_text")?.arg(n) { given[a.name] = given[a.name] ?? v } else { rest[n] = rest[n] ?? v } }
+            }
             guard let j = given["text"], case let u = Call.unpacked(j) else { return }
             if let d = Adding.several("add_text", u, given, rest) { throw d }
             // ["Milk", "Eggs"], or a list that was written into the text: its parts are lines.
