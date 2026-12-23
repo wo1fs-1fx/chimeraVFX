@@ -109,7 +109,7 @@ enum Settings {
 
     private static func fits(_ s: ParamSpec, _ v: JSON) -> Bool {
         switch s.kind {
-        case .number, .angle: if case .bool = v { return false }; return Read.number(v) != nil || v.text.map { Read.degrees[Easing.key($0)] != nil } ?? false
+        case .number, .angle: if case .bool = v { return false }; return Read.number(v) != nil || v.text.map { Read.degree($0) != nil || Read.change($0) != nil } ?? false
         case .color: return isColor(v)
         case .toggle: return v.bool != nil
         case .choice: return s.coerce(.text(v.text ?? "")) != nil || v.double.flatMap { s.coerce(.number($0)) } != nil
@@ -167,6 +167,12 @@ enum Settings {
             out.append(f)
         }
         return out
+    }
+
+    /// None of these is a setting of it.
+    static func unknown(_ names: [String], _ d: EffectDef) -> String {
+        let all = d.allParams.map(\.id), like = names.count == 1 ? Words.meant(names[0], all) : ""
+        return all.isEmpty ? "“\(d.name)” has no settings." : "“\(d.name)” has no setting \(Read.list(names.map { "“\($0)”" }, "or")).\(like) It has: \(all.joined(separator: ", "))."
     }
 
     private static func unknown(_ n: String, _ d: EffectDef) -> String {

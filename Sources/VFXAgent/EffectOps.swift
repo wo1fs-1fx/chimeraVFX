@@ -4,7 +4,7 @@ import VFXRender
 
 extension Arg {
     static let settings = Arg("settings", .object, "Its settings, like {\"amount\": 40}; describe_effect lists them", aliases: ["params", "values", "set", "options", "parameters"])
-    static let preset = Arg("preset", .text, "One of its presets, or in a few words how it should be", aliases: ["variant"])
+    static let preset = Arg("preset", .text, "One of its presets, or words like stronger, less noise", aliases: ["variant"])
     static let called = Arg("called", .text, "A name of its own, for expressions and commands", aliases: ["label", "rename", "title", "new_name", "display_name", "rename_to"])
 }
 
@@ -38,15 +38,15 @@ extension Op {
             Arg("mask", .text, "Id of a mask of the clip: the effect only works inside it"), .called, .comp,
         ], aliases: ["apply_effect", "effect", "add_filter", "apply_filter"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow", "settings": ["amount": 60]], run: Effects.add),
         Op("set_effect", .effects, .changes, "Changes an effect that is on a clip, or switches it off and on", [
-            .clips, Arg("effect", .text, "Its id (e5), type or name; the last one on the clip without it", aliases: ["name", "type", "effect_id"]), .settings, .preset,
+            .clips, Arg("effect", .text, "Its id (e5), type or name; the last one on the clip without it", aliases: ["name", "type", "effect_id", "filter", "filter_name", "fx"]), .settings, .preset,
             Arg("enabled", .flag, "false switches it off without removing it", aliases: ["on", "visible", "active"]), Arg("mask", .text, "Only inside this mask; \"none\" for everywhere"),
             Arg("at", .time, "Sets keyframes at this second of the clip instead"), .called, .comp,
         ], aliases: ["rename_effect", "update_effect", "edit_effect", "change_effect", "set_effect_params", "set_effect_settings"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow", "settings": ["amount": 30]], run: Effects.set),
         Op("remove_effect", .effects, .changes, "Deletes an effect from clips. To switch it off for a while: set_effect", [
-            .clips, Arg("effect", .text, "Its id, type or name; \"all\" for every effect", aliases: ["name", "type", "effect_id", "effects"]), .comp,
+            .clips, Arg("effect", .text, "Its id, type or name; \"all\" for every effect", aliases: ["name", "type", "effect_id", "effects", "filter", "filter_name", "filters", "fx"]), .comp,
         ], aliases: ["delete_effect", "remove_effects", "clear_effects", "delete_effects"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow"], run: Effects.remove),
         Op("reorder_effects", .effects, .changes, "Changes the order effects work in: the first one gets the picture first", [
-            .clip, .need("effect", .text, "Its id, type or name", aliases: ["name", "effect_id"]), .need("to", .text, "first, last, up, down, or a place counted from 1", aliases: ["position", "index", "place", "order"]), .comp,
+            .clip, .need("effect", .text, "Its id, type or name", aliases: ["name", "effect_id", "filter", "fx"]), .need("to", .text, "first, last, up, down, or a place counted from 1", aliases: ["position", "index", "place", "order"]), .comp,
         ], aliases: ["move_effect", "reorder_effect"], order: ["clip", "effect", "to"], example: ["clip": "c1", "effect": "e5", "to": "first"], run: Effects.reorder),
         Op("copy_effects", .effects, .changes, "Copies the effects of one clip to others", [
             .need("from", .clip, "The clip that has them", aliases: ["source", "clip", "from_clip"]), .need("to", .clips, "The clips that get them", aliases: ["targets", "target", "to_clips", "clips"]),
@@ -183,10 +183,18 @@ public enum Effects {
             note("“\(d.name)” has no preset “\(name)”, so its “saturation” is \(none.short)%: it has no colors. For black and white and nothing else: undo, then \(Show.call("add_effect", ["clip": clip, "effect": "blackWhite"])).")
             return (nil, ["saturation": .number(none)])
         }
+        // Nothing but how much of it is about its main setting. ("default" is how it comes.)
+        if Read.change(name) ?? Read.degree(name)?.times ?? 1 != 1, let s = Settings.main(d) { return (nil, [s.id: .string(name)]) }
+        if Settings.isColor(.string(name)), case let colors = d.params.filter({ $0.kind == .color }), colors.count == 1 {
+            note("“\(d.name)” has no preset “\(name)”, so it was read as its color, “\(colors[0].id)”.")
+            return (nil, [colors[0].id: .string(name)])
+        }
         if let s = Style.settings(name, of: d) {
             note("“\(name)” is no preset of \(d.name), so it was read as \(s.said).")
             return (nil, s.values)
         }
+        // "large radius"
+        if let s = d.params.first(where: { $0.kind == .number && [Easing.key($0.id), Easing.key($0.name)].contains(w.last ?? "") }), case let how = w.dropLast().joined(separator: " "), Read.degree(how) != nil || Read.change(how) != nil { return (nil, [s.id: .string(how)]) }
         // One word of a preset's name, when it is in no other. What the effect itself is called says nothing.
         let own = Set(Op.words(d.name) + Op.words(d.id) + ["the", "and", "of", "with", "look", "style", "effect", "preset", "mode", "old", "new", "good", "very", "too", "more", "strong", "light", "dark", "soft", "error", "errors"])
         guard !w.contains(where: { ["no", "without", "less", "not", "never", "un", "non"].contains($0) }) else { return nil }
@@ -622,6 +630,13 @@ public enum Effects {
         return call.handed(to: "set", without: "effect", ["settings": .null, "set": .object(settings)], "\(Read.list(names.map { "“\($0)”" })) \(names.count == 1 ? "belongs" : "belong") to the clip and to no effect, so set was used.")
     }
 
+    /// Exposure, contrast and the like are no settings of the effect that a look is, but apply_look changes them in it.
+    private static func graded(_ name: String?, _ settings: [String: JSON], _ call: Call) throws -> Detour? {
+        let op = Op.find("apply_look"), values = settings.keys.sorted().filter { n in op?.arg(n).map { amounts.contains($0.name) } ?? false }
+        guard !values.isEmpty, !call.has("at"), case let clips = try call.finder(call.project()).editable(), clips.allSatisfy({ k in (name.map { Finder.effect($0, k) } ?? k.effects.last)?.type == ChimeraFX.effect }) else { return nil }
+        return call.handed(to: "apply_look", without: "effect", ["settings": .object(settings)], "\(Read.list(values.map { "“\($0)”" })) \(values.count == 1 ? "is" : "are") set with apply_look, so that was used.")
+    }
+
     /// A generator over clips, for as long as they last.
     private static func over(_ on: [Clip], _ g: Words.Place, _ w: Wanted, _ settings: [String: JSON], _ preset: String?, _ call: Call) -> Detour {
         let a = on.map(\.start).min() ?? 0, b = on.map(\.end).max() ?? a
@@ -652,7 +667,7 @@ public enum Effects {
         if on == false, presetName == nil, mask == nil, called == nil, settings.isEmpty, case let clips = try call.finder(call.project()).editable(), clips.allSatisfy(\.effects.isEmpty) {
             return CommandResult("Nothing to switch off: \(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") no effects.", data: Editing.data(clips.map(\.id)))
         }
-        if on == nil, presetName == nil, mask == nil, called == nil, !settings.isEmpty, let d = try own(name, settings, call) { throw d }
+        if on == nil, presetName == nil, mask == nil, called == nil, !settings.isEmpty, let d = try own(name, settings, call) ?? graded(name, settings, call) { throw d }
         if let name, case let f = try call.finder(call.project()), case let clips = try f.editable(), clips.allSatisfy({ Finder.effect(name, $0) == nil }) {
             if let d = try property(name, settings, call) { throw d }
             if Words.known(name, [.filter, .audio]) == nil, let to = Words.place(name, except: "set_effect", onto: true), ["add_transition", "apply_motion"].contains(to.command), let x = call.detour("effect", to) { throw x }
@@ -666,7 +681,7 @@ public enum Effects {
         guard !settings.isEmpty || presetName != nil || on != nil || mask != nil || called != nil else { throw CommandError("Say what to change in “settings”, like {\"amount\": 30}, or “preset” or “enabled”.") }
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), s = Setter(call: call, comp: f.comp.id)
-            var done: [(clip: ID, changes: [String])] = [], ids: [ID] = [], without: [Clip] = []
+            var done: [(clip: ID, changes: [String])] = [], ids: [ID] = [], without: [Clip] = [], odd: String?, held: [String] = [], some = false
             for k in clips {
                 if clips.count > 1, (try? one(name, k)) == nil { without.append(k); continue }
                 let e = try one(name, k)
@@ -693,7 +708,9 @@ public enum Effects {
                 var known: [(name: String, value: JSON)] = [], rest = settings
                 // (One of the two leaves the other as it is.)
                 if let spot = Finder.place(d) { for n in settings.keys.sorted() where ["x", "y"].contains(Easing.key(n)) { known.append(("\(e.id).\(spot.id).\(Easing.key(n))", settings[n] ?? .null)); rest[n] = nil } }
-                let given = Settings.read(rest, d, note: call.warn)
+                var notes: [String] = []
+                let given = Settings.read(rest, d, note: { notes.append($0) })
+                if given.isEmpty, known.isEmpty, case let names = rest.filter({ Missing.says($1, $0) }).keys.sorted(), !names.isEmpty { odd = odd ?? Settings.unknown(names, d); held += notes } else { some = true; notes.forEach(call.warn) }
                 known += given.map { ("\(e.id).\($0.spec.id)", $0.value) }
                 if let at = call["at"] { for x in try Motion.key(known, at: at, [k], f, call, in: &p) { said += x.changes } } else { for x in known { if let t = try s.set(k.id, x.name, x.value, in: &p) { said.append(t) } } }
                 Edits.change(k.id, f.comp.id, in: &p) { x in
@@ -705,6 +722,9 @@ public enum Effects {
                 ids.append(e.id)
             }
             if ids.isEmpty { throw CommandError("None of these clips has \(name.map { "an effect “\($0)”" } ?? "an effect"): \(Finder.some(clips)).") }
+            // “It is like that already” was read as done.
+            if let odd, !some, done.isEmpty { throw CommandError("Nothing was changed: \(odd)") }
+            held.forEach(call.warn)
             if !without.isEmpty { call.warn("\(Finder.some(without)) \(without.count == 1 ? "doesn't" : "don't") have that effect.") }
             return ((done, ids, f.comp.id, p), called != nil && settings.isEmpty && presetName == nil && on == nil && mask == nil ? "Rename effect" : "Change effect settings")
         }

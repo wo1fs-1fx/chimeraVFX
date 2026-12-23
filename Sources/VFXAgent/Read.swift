@@ -216,6 +216,11 @@ enum Read {
     /// "+=10", "-=5%", "*=1.5", and "+20%" or "-10" of what is never below zero, where a sign can only mean more or less than now.
     private static func relative(_ j: JSON, _ s: ParamSpec, old: Value, name: String, _ scene: Scene, note: (String) -> Void) throws -> Value? {
         guard let t = j.text?.trimmingCharacters(in: .whitespaces), let was = old.components, s.kind != .color else { return nil }
+        if s.id != "position", s.id == "scale" || s.range?.lowerBound ?? -1 >= 0, was.contains(where: { $0 != 0 }), let k = change(t) {
+            let new = old.with(components: was.map { let v = $0 * k; return abs(v) >= 10 ? v.rounded() : (v * 100).rounded() / 100 }), v = s.coerce(new) ?? new
+            note("“\(name)”: \(quoted(j)) was read as \(((k * 100).rounded() / 100).short) times what it was, \(Show.value(old, s)) → \(Show.value(v, s)).")
+            return v
+        }
         let own = ["+=", "-=", "*=", "/="].first { t.hasPrefix($0) }, bare = own == nil && s.id != "position" && (s.id == "scale" || s.range?.lowerBound ?? -1 >= 0)
         guard let sign = own ?? (bare ? ["+": "+=", "-": "-="][String(t.prefix(1))] : nil) else { return nil }
         guard let by = numbers(.string(String(t.dropFirst(own == nil ? 1 : 2)))) else {
@@ -251,8 +256,27 @@ enum Read {
         (["extreme", "huge", "max", "maximum", "extralarge", "giant", "massive"], (2.2, 1)),
     ].flatMap { words, v in words.map { ($0, v) } }) { a, _ in a }
 
+    /// The same with small words around it: "just a little", "a lot", "quite strong".
+    static func degree(_ text: String) -> (times: Double, part: Double)? {
+        if let d = degrees[Easing.key(text)] { return d }
+        let w = Op.words(text).filter { !["a", "an", "of", "it", "just", "only", "quite", "rather", "pretty", "really", "be", "should"].contains($0) }.joined()
+        let also = ["little": "low", "verylittle": "verylow", "bit": "low", "littlebit": "low", "touch": "low", "hint": "verylow", "slightly": "low", "faint": "verylow", "subtly": "low", "gently": "low", "lot": "strong", "lots": "strong", "strongly": "strong", "heavily": "heavy", "veryheavy": "extreme", "veryintense": "heavy"]
+        return degrees[also[w] ?? w]
+    }
+
+    /// "stronger", "a bit less", "much more": so many times what it is now.
+    static func change(_ text: String) -> Double? {
+        let up: Set = ["more", "stronger", "larger", "bigger", "higher", "heavier", "louder", "increase", "increased"], down: Set = ["less", "weaker", "smaller", "lower", "lighter", "softer", "quieter", "subtler", "gentler", "reduce", "reduced", "decrease", "decreased"]
+        let bit: Set = ["bit", "little", "slightly", "touch", "somewhat"], much: Set = ["much", "lot", "far", "way"], strong: Set = ["strong", "intense", "heavy", "visible"], soft: Set = ["subtle", "gentle", "soft", "weak"]
+        let w = Set(Op.words(text)).subtracting(["a", "an", "of", "it", "just", "only", "make", "should", "be", "the"]), way = w.intersection(up.union(down))
+        guard way.count == 1, w.subtracting(way).isSubset(of: bit.union(much).union(strong).union(soft)) else { return nil }
+        let k = !w.isDisjoint(with: bit) ? 1.25 : w.isDisjoint(with: much) ? 1.5 : 2
+        // (“More subtle” is less of it.)
+        return way.isSubset(of: up) == w.isDisjoint(with: soft) ? k : 1 / k
+    }
+
     private static func much(_ j: JSON, _ s: ParamSpec, _ scene: Scene) -> Double? {
-        guard let t = j.text, let d = degrees[Easing.key(t)], let top = (s.slider ?? s.range)?.upperBound else { return nil }
+        guard let t = j.text, let d = degree(t), let top = (s.slider ?? s.range)?.upperBound else { return nil }
         // Low is quiet, not a little less than full.
         if s.id == "volume" { return min(100, 125 * d.part).rounded() }
         // The letters of a text count in the frame's own pixels.
