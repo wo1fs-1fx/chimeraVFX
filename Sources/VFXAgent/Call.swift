@@ -596,6 +596,8 @@ final class Draft {
     /// Whether it makes or changes a project, and whether undo finds something to take back then.
     var isChanged: Bool { entries.values.contains { e in e.base.map { !e.now.isSaved(as: $0) } ?? true } }
     var isUndoable: Bool { entries.values.contains { e in !e.now.isSaved(as: e.base ?? e.empty ?? e.now) } }
+    /// The project it was sent for, or when only others were changed, one of them: that is where undo takes it back.
+    func about(_ id: ID?) -> ID? { let l = entries.filter { $0.value.base != $0.value.now }.keys.sorted(); return l.isEmpty || l.contains(id ?? "") ? id : l[0] }
 
     func project(_ id: ID, _ host: CommandHost) throws -> Project {
         if let e = entries[id] { return e.now }

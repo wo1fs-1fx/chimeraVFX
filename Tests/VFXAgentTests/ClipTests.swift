@@ -261,6 +261,10 @@ import VFXCore
     @Test func aCutThatIsThereAlready() throws {
         let b = try Bench.colors(), two: JSON = ["op": "split", "clip": "c6", "at": "0.5, 1.5"], all: JSON = ["op": "split", "clip": "all", "at": 5], marks: JSON = ["op": "split", "clip": "c4", "at": "markers"]
         #expect(b.ok(["op": "split", "clip": "c2", "at": 4]).message == "Nothing was cut: c2 “Solid” and c3 “Solid” meet at 0:04.00 already.")
+        // Where it begins, so many seconds of it can be meant as well.
+        let long = try Bench.trip()
+        for n in [2, 5] { long.ok(["op": "add_solid", "color": "red", "duration": .num(n)]) }
+        #expect(long.ok(["op": "split", "clip": "c2", "at": 2]).message == #"Nothing was cut: c1 “Solid” and c2 “Solid” meet at 0:02.00 already. For 2 s after the start of c2: split {"project": "trip", "at": 4, "clip": "c2"}."#)
         b.ok(two)
         #expect(b.ok(two).message == "Nothing was cut: clips begin or end at 0:00.50 and 0:01.50 already.")
         // Not counted from the start of the long one either.

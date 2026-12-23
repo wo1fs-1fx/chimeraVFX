@@ -512,6 +512,8 @@ enum Editing {
                 let met = asked.compactMap { t in rows.lazy.compactMap { edge(t, $0) }.first }
                 if let one = met.first, met.count == asked.count {
                     there = met.count == 1 ? one : "clips begin or end at \(Read.list(asked.map(Show.time))) already"
+                    // (Seconds of the clip may have been meant.)
+                    if asked.count == 1, clips.count == 1, case let (k, t) = (clips[0], asked[0]), k.start > max(0, t - c.frame / 2), !inside(k, [k.start + t]).isEmpty { there += ". For \(Show.seconds(t)) after the start of \(k.id): \(call.again(["at": .number((k.start + t).tidy)]))" }
                     return (([], [], 0, c.id, p), "Split")
                 }
             }
