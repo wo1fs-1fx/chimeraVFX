@@ -905,8 +905,9 @@ public enum Adding {
             try finish([k.id], own, call, c.id, in: &p)
             Spot.room(since: c, call, in: p)
             if !clear, filling.contains(def.id) { covers(k, def.name, c, both: true, call) }
-            // The same once more over itself: thicker confetti, and nobody had asked for that.
-            if call.draft == nil, let n = p.comp(c.id)?.clip(k.id), case let l = try call.lane(c), let o = c.clips.first(where: { same($0, n) && (l == nil || l == $0.lane) }) { p = was; call.hush(to: told); return ((o.id, "", c.id, p, o), "Add \(def.name)") }
+            // The same once more over itself: thicker confetti, and nobody had asked for that. (Two of them in one batch are meant.)
+            let old = call.draft.map { $0.before(p.id)?.comp(c.id)?.clips.map(\.id) ?? [] } ?? c.clips.map(\.id)
+            if let n = p.comp(c.id)?.clip(k.id), case let l = try call.lane(c), let o = c.clips.first(where: { same($0, n) && (l == nil || l == $0.lane) && old.contains($0.id) }) { p = was; call.hush(to: told); return ((o.id, "", c.id, p, o), "Add \(def.name)") }
             return ((k.id, made.text, c.id, p, nil), "Add \(def.name)")
         }
         if let o = old { return CommandResult("Nothing was added: \(o.label) is there already, at \(Show.span(o)), and looks like that.\(new.comp(comp).map { unseen(o, $0) } ?? "") For a second one say when, with “at”, or give it other “settings”.", data: ["clip": .string(o.id), "clips": .list([o.id])]) }

@@ -200,6 +200,11 @@ import VFXCore
         // What is there already is told, and nothing about a clip that isn't.
         b.ok(["op": "add_generator", "generator": "starfield", "at": 0])
         #expect(b.ok(["op": "add_generator", "generator": "starfield", "at": 0]).warnings.isEmpty)
+        // In a batch it is there already as well, but two of them in one are meant.
+        let sky: JSON = ["op": "add_generator", "generator": "starfield", "at": 0], count = try b.comp.clips.count
+        #expect(try b.ok(["op": "batch", "ops": [sky]]).message.contains("Nothing was added") && b.comp.clips.count == count)
+        b.ok(["op": "batch", "ops": [["op": "add_generator", "generator": "rain", "at": 0, "duration": 2], ["op": "add_generator", "generator": "rain", "at": 0, "duration": 2]]])
+        #expect(try b.comp.clips.count == count + 2)
         #expect(a != c)
     }
 

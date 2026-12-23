@@ -299,7 +299,7 @@ public enum Effects {
         if let wanted { settings["preset"] = .string(wanted) }
         let f = Finder(project: p, comp: c, open: call.open, call: call), said = try fill(&e, d, settings, f.scene(k), name: name, call)
         // (Controls do nothing by themselves: they hold values for expressions, and several of them are usual.)
-        if once, e.name == nil, d.id != "controls", let o = k.effects.first(where: { $0.type == e.type && $0.enabled && $0.mask == e.mask && $0.params == e.params }) { return (o.id, "", []) }
+        if once, d.id != "controls", let o = k.effects.first(where: { $0.type == e.type && $0.enabled && $0.mask == e.mask && $0.params == e.params && (e.name == nil || $0.name == e.name) }) { return (o.id, "", []) }
         Edits.change(id, comp, in: &p) { $0.effects.append(e); $0.keepNames(of: k) }
         let now = p.comp(comp)?.clip(id) ?? k
         isTaken(e.name, e.id, now, call)
@@ -439,7 +439,7 @@ public enum Effects {
                         guard let x = k.masks.first(where: { $0.id == m || Easing.key($0.name) == Easing.key(m) }) else { throw CommandError("\(k.label) has no mask “\(m)”.\(k.masks.isEmpty ? " Add one with add_mask." : " It has: \(k.masks.map(\.id).joined(separator: ", ")).")") }
                         return x.id
                     }
-                    let r = try add(name, settings, preset: w.preset ?? preset, mask: m, called: list.count == 1 ? called : nil, kinds: kinds, like: first, once: called == nil, to: k.id, f.comp.id, call, in: &p)
+                    let r = try add(name, settings, preset: w.preset ?? preset, mask: m, called: list.count == 1 ? called : nil, kinds: kinds, like: first, once: true, to: k.id, f.comp.id, call, in: &p)
                     if r.text.isEmpty { had.append((k, r.id)); continue }
                     said.append(r.text)
                     ids.append(r.id)
@@ -459,7 +459,7 @@ public enum Effects {
         do { (done, ids, comp, p) = try call.edit(change) } catch let t as There {
             // Sent once more. Nobody means to see it twice, and a small model had five of them on a clip in the end.
             let a = t.had[0], clips = each(t.had), one = clips.count == 1
-            return CommandResult("Nothing was added: \(Finder.some(clips)) \(one ? "has" : "have") \(list.count == 1 ? "\(t.name)\(one ? " (\(a.effect))" : "")" : "these effects") already, with just these settings. To change it: \(Show.call("set_effect", ["project": .string(try call.projectID()), "clip": .string(one ? a.clip.id : clips.map(\.id).joined(separator: ", ")), "effect": .string(one ? a.effect : t.name), "settings": ["mix": 60]])). For a second one on top of it give that a name, with “called”.",
+            return CommandResult("Nothing was added: \(Finder.some(clips)) \(one ? "has" : "have") \(list.count == 1 ? "\(t.name)\(one ? " (\(a.effect))" : "")" : "these effects") already, with just these settings. To change it: \(Show.call("set_effect", ["project": .string(try call.projectID()), "clip": .string(one ? a.clip.id : clips.map(\.id).joined(separator: ", ")), "effect": .string(one ? a.effect : t.name), "settings": ["mix": 60]])). For a second one on top of it give that \(called == nil ? "a" : "another") name, with “called”.",
                                  data: Editing.data(clips.map(\.id), ["effect": .string(a.effect), "effects": .list(t.had.map(\.effect))]))
         }
         let c = p.comp(comp), k = done.compactMap { c?.clip($0.clip) }, d = used(ids, c)
