@@ -5,6 +5,7 @@ enum TransitionsPaper {
     static let all: [EffectDef] = [inkBleed, paintSwipe, burnThrough, tornReveal, halftoneCut, ditherCut, pixelMelt]
 
     private static let kit = TransitionKit.shader + """
+    // The smaller of the two, rounded where they meet: one of Inigo Quilez' smooth minimums (MIT license): see THIRD-PARTY.txt.
     static float softMin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
     // Two noises, -1 to 1, for bending outlines.
     static float2 bend(float2 q) { return float2(vnoise(q), vnoise(q + float2(37.3, 11.9))) * 2.0 - 1.0; }

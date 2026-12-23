@@ -18,7 +18,8 @@ extension PrintMetal {
       for (int i = 0; i < octaves; i++) { w += (float2(vnoise(q), vnoise(q + 53.1)) * 2.0 - 1.0) * a; q = m * q * 2.17 + 11.7; a *= 0.53; }
       return w;
     }
-    // A floor of broken plates about one unit wide. x: how far it is to the nearest gap, yz: which plate.
+    // A floor of broken plates about one unit wide. x: how far it is to the nearest gap, yz: which plate. (Distance to the borders after
+    // Inigo Quilez, MIT license: see THIRD-PARTY.txt.)
     static float3 plates(float2 p) {
       float2 i = floor(p), f = p - i, near = 0.0, id = 0.0; float best = 9.0, gap = 9.0;
       for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {

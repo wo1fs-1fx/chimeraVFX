@@ -78,7 +78,8 @@ enum PrintMetal {
     static bool isTurn(FX fx, int2 t) { return ((t.x + 2 * t.y) & 63) == fx.iter; }
     static float4 waiting(FX fx, int2 t, float3 start) { return fx.iter == 0 ? float4(start, 0.0) : fx.prevT.read(uint2(t)); }
     static float3 from(FX fx, int2 t, int x, int y) { return t.x + x < 0 || t.y + y < 0 ? float3(0.0) : fx.prevT.read(uint2(t + int2(x, y))).rgb; }
-    // The error that arrives at a cell. `crisp` drops a quarter of it: cleaner blacks and whites.
+    // The error that arrives at a cell, in Floyd and Steinberg's shares. `crisp` drops a quarter of it, as Bill Atkinson did: cleaner blacks
+    // and whites.
     static float3 arriving(FX fx, int2 t, float3 start, bool crisp) {
       if (fx.iter == 0) return start;
       if (crisp)

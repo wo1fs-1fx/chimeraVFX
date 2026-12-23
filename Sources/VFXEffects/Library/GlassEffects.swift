@@ -316,6 +316,7 @@ enum GlassEffects {
         },
         shader: glass + """
         // Smooth and sharp enlarging: a curve through four pixels each way instead of a straight line between two, read with 9 samples.
+        // (After Matt Pettineo, MIT license: see THIRD-PARTY.txt.)
         static float4 enlarged(FX fx, float2 uv, int edges) {
           float2 q = uv * fx.size - 0.5, i = floor(q), f = q - i;
           float2 a = f * (-0.5 + f * (1.0 - 0.5 * f)), b = 1.0 + f * f * (1.5 * f - 2.5), c = f * (0.5 + f * (2.0 - 1.5 * f)), d = f * f * (0.5 * f - 0.5), m = b + c;

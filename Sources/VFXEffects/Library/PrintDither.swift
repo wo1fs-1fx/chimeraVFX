@@ -113,7 +113,7 @@ extension PrintEffects {
           return best;
         }
         // Which color a cell gets from a pattern: the palette is asked again and again for the best match, each time correcting for
-        // what the picks so far got wrong. The threshold then takes one of the picks, from dark to light.
+        // what the picks so far got wrong. The threshold then takes one of the picks, from dark to light. (Thomas Knoll's pattern dithering.)
         static int mixed(P p, int n, float3 c, float place) {
           float3 colors[16], labs[16]; int picks[16];
           for (int i = 0; i < n; i++) { colors[i] = ink(p, i); labs[i] = rgb2oklab(colors[i]); picks[i] = 0; }

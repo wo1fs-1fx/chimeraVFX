@@ -17,6 +17,7 @@ enum ColorEffects {
       float lo = min3(c.r, c.g, c.b); at = max(luma(c), 0.1);
       return lo < 0.0 ? at + (c - at) * at / (at - lo) : c;
     }
+    // Björn Ottosson's Oklab to linear light.
     static float3 lab2linear(float3 c) {
       float3 m = float3(c.x + 0.3963377774 * c.y + 0.2158037573 * c.z, c.x - 0.1055613458 * c.y - 0.0638541728 * c.z, c.x - 0.0894841775 * c.y - 1.2914855480 * c.z);
       m = m * m * m;

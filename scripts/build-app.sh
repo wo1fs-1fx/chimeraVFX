@@ -29,7 +29,7 @@ cp "$BIN/ChimeraVFXApp" "$APP/Contents/MacOS/chimeraVFX"
 cp "$BIN/chimeravfx" "$APP/Contents/Helpers/chimeravfx"
 sed "s/@VERSION@/$VERSION/g" Resources/Info.plist > "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
-cp Resources/AppIcon.icns Resources/Archivo.ttf Resources/Archivo-OFL.txt "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns Resources/Archivo.ttf Resources/Archivo-OFL.txt Resources/THIRD-PARTY.txt "$APP/Contents/Resources/"
 cp -R Resources/chimerafx "$APP/Contents/Resources/chimerafx"
 cp -R Resources/chimera-head "$APP/Contents/Resources/chimera-head"
 for doc in README.md AGENTS.md; do [ -f "$doc" ] && cp "$doc" "$APP/Contents/Resources/"; done

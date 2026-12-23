@@ -361,7 +361,7 @@ enum Noise {
         }
     }()
 
-    /// A number from 0 to 1 for a whole number and a stream.
+    /// A number from 0 to 1 for a whole number and a stream, mixed as in Sebastiano Vigna's splitmix64.
     static func value(_ i: Int, _ stream: Int) -> Double {
         var x = UInt64(bitPattern: Int64(i)) &* 0x9E37_79B9_7F4A_7C15 &+ UInt64(bitPattern: Int64(stream)) &* 0xD1B5_4A32_D192_ED03
         x ^= x >> 30; x = x &* 0xBF58_476D_1CE4_E5B9

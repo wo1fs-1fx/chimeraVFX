@@ -14,7 +14,8 @@ enum GenerateEffects {
 
     /// Metal helpers the generators share.
     static let kit = """
-    // Gradient noise on a grid of tetrahedra, -1..1: rounder than value noise, for cloth, smoke and clouds.
+    // Gradient noise on a grid of tetrahedra, -1..1: rounder than value noise, for cloth, smoke and clouds. (Simplex noise; the way from
+    // corner to corner is that of Ashima Arts' and Stefan Gustavson's webgl-noise, MIT license: see THIRD-PARTY.txt.)
     static float snoise(float3 p) {
       float3 i = floor(p + (p.x + p.y + p.z) / 3.0), a = p - i + (i.x + i.y + i.z) / 6.0;
       float3 big = step(a.yzx, a.xyz), small = 1.0 - big, s1 = min(big, small.zxy), s2 = max(big, small.zxy);
