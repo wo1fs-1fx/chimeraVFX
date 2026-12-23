@@ -304,8 +304,8 @@ enum Montage {
         if !videos.isEmpty, known.values.allSatisfy({ $0.moments.isEmpty }) { notes.append("The videos could not be looked at, so evenly spread parts of them were used.") }
 
         var change = try call.text("transition"), style = call["look"]
-        // "look": "crossfade" is no look.
-        if let w = style?.text, Words.look(w) == nil, let d = Words.known(w, [.transition]) {
+        // "look": "crossfade" is no look. (“Vhs” is what an effect is really called, and that lies over all of it.)
+        if let w = style?.text, Words.look(w) == nil, let d = Words.known(w, [.transition]), Effects.isCalled(d, w) || !(Effects.effect(for: w).map { Effects.isCalled($0, w) } ?? false) {
             call.warn("“\(w)” is a transition and no look, so \(change == nil ? "it was put between the shots" : "it was ignored").")
             (change, style) = (change ?? d.id, nil)
         }
@@ -325,7 +325,7 @@ enum Montage {
         let accent = change == nil ? EffectRegistry.shared["flashCut"] : nil
         let wanted = try call.names("motion"), motions = Motion.named(wanted), still = !wanted.isEmpty && motions.isEmpty
         for n in motions { _ = try Motion.preset(n) }
-        let grade = try style.flatMap { ["none", ""].contains($0.text?.lowercased() ?? "-") ? Optional<JSON>.none : $0 }.map { try Effects.look(named: $0, call) }
+        let grade = try style.flatMap { ["none", ""].contains($0.text?.lowercased() ?? "-") ? Optional<JSON>.none : $0 }.map { try Effects.over($0, call) }
         let shape = try call.choice("fit", ["crop", "blur"], also: ["fill": "crop", "cover": "crop", "fit": "blur", "contain": "blur", "whole": "blur"])
         // Clips that were made to fill the frame before are cropped again.
         let main = Timeline.lane(0, of: before.mainComp), filled = shape == nil && main.contains { $0.fit == .fill } && !main.contains { Structure.hasBars($0, before, before.mainComp) }
@@ -374,7 +374,7 @@ enum Montage {
                 if wish == nil, old.isLocked(k) { return false }
                 if raw || linked.contains(k.id) { return true }
                 if k.kind == .audio, let m = p.item(k.media), tunes.contains(m.path) { return isSong(m) || k.duration > long }
-                return style != nil && k.kind == .adjustment && k.effects.map(\.type) == [ChimeraFX.effect]
+                return style != nil && k.kind == .adjustment && k.effects.count == 1 && [ChimeraFX.effect, grade?.put.name].contains(k.effects[0].type)
             }
             let out = Set(gone.map(\.id)), more = gone.filter { k in !main.contains { $0.id == k.id } }, rest = old.clips.filter { !out.contains($0.id) }
             if replace {
@@ -502,10 +502,10 @@ enum Montage {
                 // The picture goes out with the music.
                 if end - base > 6, let d = EffectRegistry.shared["crossfade"], let last = ids.last { Edits.change(last, c.id, in: &p) { $0.transitionOut = Transition(type: d.id, duration: 1, ease: "linear") } }
             }
-            if let grade, let d = EffectRegistry.shared[ChimeraFX.effect] {
+            if let grade {
                 var k = Clip(id: p.newID("c"), kind: .adjustment, name: grade.name, start: base, duration: end - base)
-                k.effects = [Effect(id: p.newID("e"), type: d.id, params: ["look": Prop(.text(grade.json))])]
                 p.edit(c.id) { c in k.lane = Edits.top(c); c.clips.append(k) }
+                _ = try Effects.add(grade.put.name, grade.put.settings, preset: grade.put.preset, to: k.id, c.id, call, in: &p)
             }
             return ((ids, music, base, markers, joins, p), "Montage\(song.map { " to “\($0.name)”" } ?? "")")
         }
@@ -529,6 +529,7 @@ enum Montage {
         } else if r.joins < joins { joined = "\n\(name) is at \(r.joins) of \(joins) cuts; beside the others a shot is too short for it." } else {
             joined = "\n\(name) is at \(joins == 1 ? "the only cut" : "all \(joins) cuts")\(joins > 1 && !call.has("transition_every") && r.base == 0 ? ", because “transition_every” was not given. If only every second cut was to have it, that is still to do: \(Show.call("add_transition", ["project": .string(r.project.id), "clip": "all", "transition": .str(cut?.id), "every": 2]))" : "")."
         }
+        if let grade, let k = c.clips.last(where: { $0.kind == .adjustment && $0.name == grade.name && abs($0.start - r.base) < 1e-6 }) { joined += "\n\(k.label) lies over all of it." }
         // How long a shot is, in what was asked for: “2” had been taken for beats where every second cut was meant, and nothing in the answer said so.
         let lens = clips.map(\.duration), short = lens.min() ?? 0, long = lens.max() ?? 0
         let time = long - short < 0.15 ? Show.seconds(((lens.reduce(0, +) / Double(max(1, lens.count))) * 10).rounded() / 10) : "\(Show.seconds((short * 10).rounded() / 10)) to \(Show.seconds((long * 10).rounded() / 10))"

@@ -379,6 +379,10 @@ public enum Effects {
 
     /// “Strong vignette” is “vignette” with the preset “strong”, where none is given.
     static func parted(_ name: String, _ preset: String?, _ kinds: Set<EffectDef.Kind>, _ call: Call) -> (name: String, preset: String?) {
+        if let r = Words.ready(name, kinds) {
+            if let preset, Easing.key(preset) != Easing.key(r.preset) { call.warn("“\(r.preset)” in “\(name)” was left out, as “preset” is “\(preset)”.") }
+            return (r.def.id, preset ?? r.preset)
+        }
         guard let p = Words.portion(name, kinds) else { return (name, preset) }
         if Read.degree(p.how)?.times == 1 { return (p.of, preset) }
         if let preset { call.warn("“\(p.how)” in “\(name)” was left out, as “preset” is “\(preset)”.") }
@@ -1754,6 +1758,28 @@ public enum Effects {
         return "Say which look, like \(some.joined(separator: ", ")) (all \(all.count): \(Show.call("list_effects", ["kind": "looks"]))): \(Show.call("apply_look", .object(more.merging(["clip": clip, "look": .string(one)]) { _, b in b })))"
     }
 
+    /// The effect that is meant where the name of a look should stand: “vhs”, and “film grain”, although a look is described with these words.
+    static func effect(for look: String) -> EffectDef? {
+        guard Words.look(look, asked: true) == nil, !Words.noLook(look), values(in: look) == nil, let d = Words.known(look, [.filter]) ?? named(in: look) else { return nil }
+        return isCalled(d, look) || Words.anyLook(look) == nil ? d : nil
+    }
+    /// The effect in “subtle vhs” and “arcade crt”.
+    private static func named(in look: String) -> EffectDef? { Words.ready(look, [.filter])?.def ?? Words.portion(look, [.filter]).flatMap { Words.known($0.of, [.filter]) } }
+    static func isCalled(_ d: EffectDef, _ name: String) -> Bool { [d.id, d.name].contains { Easing.key($0) == Easing.key(name) } }
+
+    /// What lies over several clips by the name of a look, and what the clip with it is called: the look, as strong as was said, or the effect if it is one.
+    static func over(_ j: JSON, _ call: Call) throws -> (put: Wanted, name: String) {
+        if let n = j.text, let d = effect(for: n) {
+            call.warn("“\(d.name)” is an effect and no look, so it was put on as an effect.")
+            return (Wanted(name: d.id, preset: parted(n, nil, [.filter], call).preset), d.name)
+        }
+        // (“Warmer” changes the look that is there, and here is none yet.)
+        let own = j.text.flatMap { n in Words.look(n) == nil ? values(in: n)?.of : nil }
+        if let own { call.warn("“\(j.text ?? "")” is no look, so \(Read.list(own.sorted { $0.key < $1.key }.map { "“\($0.key)” was set to \($0.value.string())" })).") }
+        let part = j.text.flatMap(dosed), l = try look(named: own.map { .object($0) } ?? part.map { .string($0.look) } ?? j, call)
+        return (Wanted(name: ChimeraFX.effect, settings: part.map { ["look": .string(l.json), "strength": .string($0.strength)] } ?? ["look": .string(l.json)]), l.name)
+    }
+
     /// A look by its name, as JSON (whole, or only its tools), or in a file, checked and as ChimeraFX writes it.
     static func look(named j: JSON, _ call: Call) throws -> (json: String, name: String) { try look(named: j, note: call.warn) }
     static func look(named j: JSON, note: (String) -> Void) throws -> (json: String, name: String) {
@@ -1775,7 +1801,7 @@ public enum Effects {
             return (c.json, c.name)
         }
         let word = u.text ?? ""
-        guard let l = Words.anyLook(word) else {
+        guard effect(for: word) == nil, let l = Words.anyLook(word) else {
             if Words.noLook(word) { throw CommandError("“\(word)” is no look. To take one off: \(Show.call("remove_effect", ["clip": "<the clip>", "effect": .string(ChimeraFX.effect)])).") }
             if let v = values(in: word) { throw CommandError("“\(word)” is no look. As a look of its own: \(JSON.object(["look": .object(v.of.mapValues(exact))]).string()). To change the one that is there: \(Show.call("apply_look", .object(asked(v).merging(["clip": "<the clip>"]) { $1 }))).") }
             // (What only has to do with the word, like a title for “default”, is no answer to that.)
@@ -1896,7 +1922,7 @@ public enum Effects {
                 call.forget("look")
                 call.warn("“\(n)” is no look, so \(Read.list(v.of.sorted { $0.key < $1.key }.map { "“\($0.key)” was \(v.whole.contains($0.key) ? "set to" : "changed by") \($0.value.string())" })).")
                 asked = self.asked(v)
-            } else if let e = Words.portion(n, [.filter]).flatMap({ Words.known($0.of, [.filter]) }), !amounts.contains(where: call.has), let x = call.handed(to: "add_effect", without: "look", ["effect": .string(n)], "“\(e.name)” is an effect, so add_effect was used.") {
+            } else if let e = named(in: n), !amounts.contains(where: call.has), let x = call.handed(to: "add_effect", without: "look", ["effect": .string(n)], "“\(e.name)” is an effect, so add_effect was used.") {
                 throw x
             } else if !isEffect, let d = Words.within(n, [.filter]), Words.anyLook(d.name) == nil, !amounts.contains(where: call.has), let x = call.handed(to: "add_effect", without: "look", ["effect": .string(d.id)], "“\(n)” has “\(d.name)” in it, which is an effect, so add_effect was used.") {
                 // (“Old VHS tape” was a postcard. In “high contrast black and white” there is an effect as well, but that is what a look is called, too.)

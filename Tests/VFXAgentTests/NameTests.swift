@@ -272,7 +272,13 @@ import VFXRender
         let r = b.ok(["op": "apply_look", "clip": "c3", "look": "a bit warmer"])
         #expect(r.message.contains("the look “Honey Hour” with your changes: Warm / Cool (Warmer 39.5") && r.warnings == ["“a bit warmer” is no look, so “temperature” was changed by 17.5."], "\(r.all)")
         #expect(b.ok(["op": "apply_look", "clip": "c3", "look": "less saturated"]).message.contains("(Sat 60%"))
-        b.no(["op": "add_adjustment", "at": 0, "duration": 1, "look": "more contrast"], #"{"look":{"contrast":35}}"#, #"apply_look {"clip": "<the clip>", "contrast": "+=35"}"#)
+        b.no(["op": "set_effect", "clip": "c3", "effect": "chimeraFX", "settings": ["look": "film grain"]], #"“Film Grain” is an effect: use add_effect {"clip": "c3", "effect": "Film Grain"}"#)
+        b.no(["op": "set_effect", "clip": "c3", "effect": "chimeraFX", "settings": ["look": "more contrast"]], #"{"look":{"contrast":35}}"#, #"apply_look {"clip": "c3", "contrast": "+=35"}"#)
+        // Over everything it is the same, but there is no look yet that could change.
+        func over(_ w: String) throws -> (said: [String], effects: [Effect]) { let r = b.ok(["op": "add_adjustment", "at": 0, "duration": 1, "look": .string(w)]); return (r.warnings, try b.clip(r.clip).effects) }
+        for (w, id) in ["film grain": "filmGrain", "vhs": "vhs", "strong vignette": "vignette"] { #expect(try over(w).effects.map(\.type) == [id], "\(w)") }
+        let own = try over("more contrast")
+        #expect(own.said == ["“more contrast” is no look, so “contrast” was set to 35."] && own.effects.map(\.type) == ["chimeraFX"], "\(own.said)")
     }
 
     /// All of the words count, whichever comes first: warm and moody is no blue night. What no look is gets none.
@@ -449,6 +455,29 @@ import VFXRender
         #expect(b.ok(["op": "apply_look", "clip": "c2", "temperature": "warm", "contrast": "more"]).message.contains("Contrast (+28%), Warm / Cool (Warmer 30)"))
         #expect(b.ok(["op": "apply_look", "clip": "c2", "temperature": "warmer"]).message.contains("Warm / Cool (Warmer 65)"))
         b.no(["op": "set_effect", "clip": "c1", "effect": "colorAdjust", "settings": ["tint": "more"]], "“colorAdjust.tint” is a number from -100 to 100%, not “more”")
+    }
+
+    /// “Dreamy glow” is a glow and one of its presets, however the two are put together. What the answers call an effect of a clip is that effect.
+    @Test func aPresetBesideTheNameOfItsEffect() throws {
+        let b = try Bench.colors(), voice = b.ok(["op": "add_clip", "media": .string(Material.voice.path), "lane": -1]).clip
+        for (name, clip, has) in [("dreamy glow", "c1", "Glow “Dreamy”"), ("Glow “Dreamy”", "c2", "Glow “Dreamy”"), ("CRT: Arcade", "c3", "CRT Screen “Arcade”"), ("old photo vignette", "c3", "Vignette “Old Photo”"), ("sepia black and white", "c3", "Black & White “Sepia”"), ("hall reverb", voice, "Reverb “Hall”")] {
+            let r = b.ok(["op": "add_effect", "clip": .string(clip), "effect": .string(name)])
+            #expect(r.message.hasPrefix("Added \(has) (e"), "\(name): \(r.all)")
+        }
+        #expect(b.ok(["op": "apply_look", "clip": "c4", "look": "arcade crt"]).message.hasPrefix("Added CRT Screen “Arcade”"))
+        // (There is a shadow with a preset “Hard”, but a look is really called that.)
+        #expect(b.ok(["op": "add_effect", "clip": "c4", "effect": "hard shadow"]).message.contains("the look “Hard Shadow”"))
+        #expect(try b.clip(b.ok(["op": "add_generator", "generator": "haunted fog"]).clip).effects.first?.params.isEmpty == false)
+        b.ok(["op": "add_transition", "clip": "c2", "transition": "star iris"])
+        #expect(b.k("c2").transitionIn?.params["shape"]?.value.text == "star")
+        let e = b.k("c1").effects[0].id
+        for (i, n) in ["Glow “Dreamy”", "Glow (\(e))", "\(e) Glow", "Glow “Dreamy” (\(e))", "dreamy glow"].enumerated() {
+            b.ok(["op": "set_effect", "clip": "c1", "effect": .string(n), "settings": ["amount": .number(Double(50 + i))]])
+            #expect(b.k("c1").effects[0].params["amount"]?.value.number == Double(50 + i), "\(n)")
+        }
+        // Another one isn't meant, and is no reason to take this one off.
+        b.no(["op": "remove_effect", "clip": "c1", "effect": .string("Vignette (\(e))")], "has no effect “Vignette (\(e))”. It has: \(e) Glow")
+        b.no(["op": "set_effect", "clip": "c1", "effect": "golden glow", "settings": ["amount": 20]], "has no effect “golden glow”. It has: \(e) Glow")
     }
 
     /// An amount before or after the name of an effect is one for that effect. What is really called like that stays what it is.
