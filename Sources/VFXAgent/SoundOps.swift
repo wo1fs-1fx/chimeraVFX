@@ -244,8 +244,9 @@ enum Loud {
 
     /// Too loud, too soft, words that get lost in the music, or nothing to hear at all.
     static func check(_ p: Project, _ c: Comp, _ tools: Tools) -> [Check.Item] {
-        let all = c.clips.filter { p.isHeard($0, in: c) }
-        guard !all.isEmpty else {
+        // (What “solo” silences gets in nobody's way.)
+        let some = c.clips.filter { p.isHeard($0, in: c) }, all = c.clips.contains { $0.solo && $0.enabled && $0.kind.hasAudio } ? some.filter(\.solo) : some
+        guard !some.isEmpty else {
             let files = p.media.filter { $0.kind == .audio }, off = c.clips.contains { $0.muted && $0.enabled && $0.kind.hasAudio }
             guard c.duration > 3 else { return [] }
             return [Check.Item(level: .hint, text: "The video has no sound\(off ? ": what has some is muted" : ""). \(files.isEmpty ? "That is fine if none was given or wished for." : "The project has \(Read.list(files.prefix(4).map(\.label), "and")): add_clip puts it under the video.")",

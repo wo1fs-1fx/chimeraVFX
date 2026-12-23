@@ -115,7 +115,9 @@ import VFXRender
         #expect(b.ok(["op": "check"]).data["items"]?.array?.first { $0["text"]?.text?.contains("The sound is soft") ?? false }.map { $0["fix"] == nil } == true)
         b.ok(["op": "match_loudness"])
         #expect(abs(try level(b, id) + 14) < 0.5)
-        _ = try add(b, Self.tone("voice20", -20, 1000), at: 0, lane: -2, spoken: true)
+        let voice = try add(b, Self.tone("voice20", -20, 1000), at: 0, lane: -2, spoken: true)
+        // On solo it is all that is heard.
+        for on in [true, false] { b.ok(["op": "set", "clip": .string(voice), "solo": .bool(on)]); #expect(b.ok(["op": "check"]).message.contains("words get lost") == !on) }
         b.ok(try fix("words get lost"))
         #expect(try b.clip(id).effects.map(\.type) == ["ducking"] && !(b.ok(["op": "check"]).message.contains("lost")))
     }

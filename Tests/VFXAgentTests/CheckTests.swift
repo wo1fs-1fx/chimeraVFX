@@ -210,6 +210,31 @@ import VFXCore
         #expect(b.ok(["op": "move", "clip": .string(id), "to": 5]).message.hasPrefix("Nothing moved: \(id) “beach” is at 0:05.00–0:06.00"))
     }
 
+    /// What is said of a moment goes by the rules of the picture and of the sound: “solo” counts among clips of its kind, a hidden lane is still heard, and so is a group.
+    @Test func whatIsSeenAndHeardAtAMoment() throws {
+        let b = try Bench.trip(), file = b.folder.appendingPathComponent("sea.mov")
+        try FileManager.default.copyItem(at: Material.beach, to: file)
+        let sea = b.ok(["op": "add_clip", "media": .string(file.path)]).clip, song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "duration": 6]).clip, words = b.ok(["op": "add_text", "text": "Hello", "at": 0, "duration": 3]).clip
+        func told() -> [[String]] {
+            let parts = b.ok(["op": "render_frame", "at": 1, "width": 64]).message.components(separatedBy: "From front to back: ").last?.components(separatedBy: " Sound: ") ?? []
+            return parts.map { s in s.matches(of: #/(c\d+) “/#).map { String($0.output.1) } }
+        }
+        func solo(_ id: String, _ on: Bool) { b.ok(["op": "set", "clip": .string(id), "set": ["solo": .bool(on)]]) }
+        for (id, there) in [(song, [[words, sea], [song]]), (sea, [[sea], [sea]]), (words, [[words], [sea, song]])] { solo(id, true); #expect(told() == there, "\(id)"); if id != words { solo(id, false) } }
+        // The words of a sheet are those of its pictures.
+        let sheet = b.ok(["op": "contact_sheet", "count": 2]).message
+        #expect(sheet.contains("1. 0:01.50 \(words) “Hello”\n2. 0:04.50 nothing"), "\(sheet)")
+        solo(words, false)
+        b.ok(["op": "set_lane", "lane": 0, "hidden": true])
+        #expect(told() == [[words], [sea, song]])
+        b.ok(["op": "set_lane", "lane": 0, "hidden": false])
+        let group = b.ok(["op": "group", "clip": .string(sea), "name": "Sea"]).clip
+        #expect(told() == [[words, group], [group, song]])
+        try FileManager.default.removeItem(at: #require(b.project.media.first { $0.name == "sea" }.flatMap { try Places.file($0, project: b.project.id) }))
+        b.engine.tools.engine.forget()
+        for j in [["op": "contact_sheet"], ["op": "render_frame", "at": "1, 2"]] as [JSON] { let r = b.ok(j); #expect(r.warnings.contains { $0.contains("can't be read") && $0.contains("sea.mov") }, "\(r.all)") }
+    }
+
     /// Several in a row stay on one lane, and captions that come later stay on their moment.
     @Test func aRowOfPicturesUnderCaptions() throws {
         let b = try Bench.colors()

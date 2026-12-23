@@ -66,10 +66,9 @@ enum Output {
 
     /// Everything on screen at a moment, from front to back, for those who can't see the picture.
     static func scene(_ p: Project, _ c: Comp, at t: Double) -> String {
-        let mattes = Set(c.clips.compactMap { $0.matte?.clip }), solo = c.clips.contains { $0.solo && $0.enabled }
-        let on = c.clips.filter { $0.contains(t) && $0.enabled && !c.lane($0.lane).hidden && $0.kind != .null && !mattes.contains($0.id) && (!solo || $0.solo || $0.kind == .audio) }.sorted { $0.lane > $1.lane }
-        let floor = Output.floor(p, c, at: t), lost = on.filter { $0.kind != .audio && $0.lane < floor }, e = Evaluator(project: p, comp: c)
-        let pictures = on.filter { $0.kind != .audio && $0.lane >= floor }.map { k -> String in
+        let on = Exporter.visible(c).filter { $0.contains(t) }.sorted { $0.lane > $1.lane }
+        let floor = Output.floor(p, c, at: t), lost = on.filter { $0.lane < floor }, e = Evaluator(project: p, comp: c)
+        let pictures = on.filter { $0.lane >= floor }.map { k -> String in
             let o = e.value(k, "opacity", at: t - k.start).number
             let see = k.spec("opacity") != nil && o < 99 ? ", \(Int(o.rounded()))% visible" : "", fx = Show.worn(k)
             let inside = k.matte.flatMap { m in c.clip(m.clip).map { "\(m.inverted ? " outside" : " only inside") \($0.label)" } } ?? ""
@@ -80,13 +79,22 @@ enum Output {
             let place = covers && isClear(k) ? "all over the frame, and what is behind it shows through" : covers ? "fills the frame" : "\(Int(w.rounded()))×\(Int(h.rounded())) px, \(spot(Vec2((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2), c.size))"
             return "\(k.label) (\(k.what)) \(place)\(see)\(with)"
         }
-        let sounds = on.filter { k in !k.muted && !c.lane(k.lane).muted && (k.kind == .audio || k.kind == .video && p.item(k.media)?.hasAudio ?? false) }
+        let sounds = heard(p, c, at: t).sorted { $0.lane > $1.lane }
         let list = pictures.isEmpty ? "nothing is on screen" : pictures.joined(separator: "; ")
         return "From front to back: \(list).\(lost.isEmpty ? "" : " Hidden behind that: \(Finder.some(lost, 5)).")\(sounds.isEmpty ? "" : " Sound: \(sounds.map(\.label).joined(separator: ", ")).")"
     }
 
     /// The lane of what fills the frame at a moment. Below it nothing is seen.
-    static func floor(_ p: Project, _ c: Comp, at t: Double) -> Int { c.clips.filter { Check.hides($0, at: t, p, c) }.map(\.lane).max() ?? .min }
+    static func floor(_ p: Project, _ c: Comp, at t: Double) -> Int { Exporter.visible(c).filter { Check.hides($0, at: t, p, c) }.map(\.lane).max() ?? .min }
+
+    /// What is heard at a moment. A hidden lane is, “solo” only counts among clips with sound, and a group is heard while something in it is.
+    private static func heard(_ p: Project, _ c: Comp, at t: Double, deep: Int = 0) -> [Clip] {
+        let solo = c.clips.contains { $0.solo && $0.enabled && $0.kind.hasAudio }
+        return c.clips.filter { k in
+            guard k.contains(t), !solo || k.solo, p.isHeard(k, in: c) else { return false }
+            return k.kind != .comp || deep < 9 && p.comp(k.comp).map { !heard(p, $0, at: k.sourceTime(at: t - k.start), deep: deep + 1).isEmpty } ?? false
+        }
+    }
 
     /// Audio bars or snow are as large as the frame and hide nothing.
     static func isClear(_ k: Clip) -> Bool { k.kind == .solid && k.prop("color").value.color.a <= 0.01 && !k.effects.contains { Adding.filling.contains($0.type) } }
@@ -215,10 +223,12 @@ enum Output {
         let times = at.map { $0.clamped(0, max(0, c.duration - c.frame)) }, wide = c.width >= c.height
         let columns = min(times.count, times.count <= 4 ? (wide ? 2 : 4) : (wide ? 4 : 7))
         call.progress(0.05, "Drawing \(Read.count(times.count, "picture"))")
-        let i = try Exporter.contactSheet(p, comp: c.id, times: times, columns: columns, width: width ?? (wide ? 1280 : 1120), engine: call.engine.tools.engine)
+        var lacks: [ID: String] = [:]
+        let i = try Exporter.contactSheet(p, comp: c.id, times: times, columns: columns, width: width ?? (wide ? 1280 : 1120), engine: call.engine.tools.engine) { lacks.merge($0) { a, _ in a } }
+        tell(lacks, c, call)
         // The lines and boxes of a title go without saying.
-        let extras = Set(Titles.all(c).joined().filter { $0.kind != .text }.map(\.id))
-        func seen(_ t: Double) -> String { let floor = floor(p, c, at: t); return c.clips.filter { $0.contains(t) && $0.lane >= floor && $0.kind.isVisual && $0.enabled && $0.kind != .adjustment && !extras.contains($0.id) }.sorted { $0.lane < $1.lane }.map(\.label).joined(separator: " + ") }
+        let extras = Set(Titles.all(c).joined().filter { $0.kind != .text }.map(\.id)), shown = Exporter.visible(c).filter { $0.kind != .adjustment && !extras.contains($0.id) }
+        func seen(_ t: Double) -> String { let floor = floor(p, c, at: t); return shown.filter { $0.contains(t) && $0.lane >= floor }.sorted { $0.lane < $1.lane }.map(\.label).joined(separator: " + ") }
         // Pictures of the same clips in a row are one line.
         var what: [(from: Int, to: Int, what: String)] = []
         for (n, t) in times.enumerated() { let s = seen(t); if let l = what.last, l.what == s { what[what.count - 1].to = n } else { what.append((n, n, s)) } }

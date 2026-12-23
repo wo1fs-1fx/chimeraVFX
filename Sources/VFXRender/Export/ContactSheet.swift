@@ -6,8 +6,10 @@ import VFXCore
 /// Pictures of an edit in one image, for people and for AI agents that check their work with it.
 extension Exporter {
     /// Frames of a composition side by side with their times and what is on screen.
-    /// - Parameter width: of the whole sheet.
-    public static func contactSheet(_ project: Project, comp: ID? = nil, times: [Double], columns: Int, width: Int, engine: RenderEngine) throws -> CGImage {
+    /// - Parameters:
+    ///   - width: of the whole sheet.
+    ///   - problems: hears what couldn't be drawn as it should, by the id of a clip or effect.
+    public static func contactSheet(_ project: Project, comp: ID? = nil, times: [Double], columns: Int, width: Int, engine: RenderEngine, problems: ([ID: String]) -> Void = { _ in }) throws -> CGImage {
         guard let c = project.comp(comp ?? project.main) else { throw CommandError("There is no composition “\(comp ?? "")”. This project has: \(project.comps.map(\.id).joined(separator: ", ")).") }
         guard !times.isEmpty else { throw CommandError("A contact sheet needs at least one time.") }
         let last = max(0, c.duration - c.frame), clips = visible(c)
@@ -15,11 +17,11 @@ extension Exporter {
             let x = t.clamped(0, last), names = clips.filter { $0.contains(x) }.sorted { $0.lane > $1.lane }.map { $0.name.isEmpty ? $0.id : $0.name }
             return Sheet.Cell(time: x, names: names.joined(separator: ", "))
         }
-        return try Sheet(project, c, cells, columns: columns, width: width, engine).image()
+        return try Sheet(project, c, cells, columns: columns, width: width, engine).image(problems)
     }
 
     /// The clips the compositor draws.
-    private static func visible(_ c: Comp) -> [Clip] {
+    public static func visible(_ c: Comp) -> [Clip] {
         let mattes = Set(c.clips.compactMap { $0.matte?.clip }), solo = c.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }
         return c.clips.filter { $0.enabled && $0.kind.isVisual && !mattes.contains($0.id) && !c.lane($0.lane).hidden && (!solo || $0.solo) }
     }
@@ -52,14 +54,15 @@ private struct Sheet {
         _ = Sheet.font
     }
 
-    func image() throws -> CGImage {
+    func image(_ problems: ([ID: String]) -> Void) throws -> CGImage {
         guard height <= 16384, let c = Drawing.canvas(width, height) else { throw CommandError("The sheet would be too tall. Show fewer pictures or more columns.") }
         c.setFillColor(Drawing.color(Sheet.back))
         c.fill(CGRect(x: 0, y: 0, width: width, height: height))
         let scale = Double(w) / Double(max(1, comp.width))
         for (i, cell) in cells.enumerated() {
             let x = gap + i % columns * (w + gap), y = gap + i / columns * (h + line + gap)
-            let picture = try engine.image(project, comp: comp.id, at: cell.time, scale: scale).image
+            let (picture, lacks) = try engine.image(project, comp: comp.id, at: cell.time, scale: scale)
+            problems(lacks)
             c.saveGState()
             c.translateBy(x: CGFloat(x), y: CGFloat(y + h))
             c.scaleBy(x: 1, y: -1)
