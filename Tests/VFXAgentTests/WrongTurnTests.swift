@@ -512,4 +512,17 @@ import VFXRender
         let example = try JSON.parse(String(said[a...z]))
         #expect(b.ok(["op": "set", "clip": "c1", "set": example]).message.contains("Nothing to change"))
     }
+
+    /// The answer to a montage said "add a title", and three of three got one that nobody wanted. How to have the transition at every second cut, which was
+    /// asked for, it didn't say.
+    @Test func whatFollowsAMontage() throws {
+        let b = try Bench.trip(), files: [JSON] = [Material.beach, Material.street, Material.sunset].map { .string($0.path) }
+        let r = b.ok(["op": "cut_to_beat", "duration": "8", "every": "4", "look": "glitch", "music": .string(Material.song.path), "media": .array(files)]), shots = try b.comp.clips.filter { $0.lane == 0 }
+        func joined() throws -> Int { try b.comp.clips.filter { $0.lane == 0 && $0.transitionIn != nil }.count }
+        #expect(try shots.count > 3 && joined() == shots.count - 1 && !r.message.contains("title"), "\(r.message)")
+        #expect(r.message.contains(#"For only every second cut: add_transition {"project": "trip", "transition": "glitchCut", "clip": "all", "every": 2}"#), "\(r.message)")
+        b.ok(["op": "add_transition", "project": "trip", "transition": "glitchCut", "clip": "all", "every": 2])
+        #expect(try joined() == (shots.count - 1) / 2)
+        #expect(!b.ok(["op": "cut_to_beat", "duration": 8, "every": 4, "replace": true, "transition": "glitch at every second cut"]).message.contains("For only every second"))
+    }
 }
