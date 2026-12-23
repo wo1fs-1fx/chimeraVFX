@@ -528,6 +528,12 @@ enum Motion {
         }
     }
 
+    /// The clip that an answer is about: not the one that moves a title, which nobody knows, but the one of the title that was named.
+    private static func asked(_ k: Clip, _ clips: [Clip], _ c: Comp) -> Clip {
+        let title = Carrier.isOne(k) ? Titles.parts(k.id, c) : []
+        return clips.first { x in x.id != k.id && title.contains { $0.id == x.id } } ?? Titles.main(title) ?? k
+    }
+
     /// What was done to the clip that moves a title was done to the title.
     private static func spread(_ done: [(clip: ID, changes: [String])], _ c: Comp) -> [(clip: ID, changes: [String])] {
         done.flatMap { d -> [(clip: ID, changes: [String])] in
@@ -545,14 +551,14 @@ enum Motion {
             var done: [(clip: ID, changes: [String])] = [], still: [Clip] = []
             for (k, names) in meant(clips, try call.names("property"), f.comp) {
                 let list = try chosen(k, names, f).filter { $0.prop(k).keys.count > 1 }
-                if list.isEmpty { still.append(k); continue }
+                if list.isEmpty { still.append(asked(k, clips, f.comp)); continue }
                 for s in list {
                     var q = s.prop(k)
                     let path = q.followsPath(s.spec), n = q.keys.count
                     var one: Int?
                     if let i = try call.integer("keyframe", -99...999) {
                         let at = i < 0 ? n + i : i - 1
-                        guard q.keys.indices.contains(at) else { throw CommandError("\(s.name) of \(k.id) has \(n) keyframes; there is no number \(i).") }
+                        guard q.keys.indices.contains(at) else { throw CommandError("\(s.name) of \(asked(k, clips, f.comp).id) has \(n) keyframes; there is no number \(i).") }
                         one = at
                     }
                     if let c {
@@ -590,11 +596,11 @@ enum Motion {
                 var q = k.prop("position")
                 let last = q.keys.count - 1, some = (numbers.isEmpty ? Array(q.keys.indices) : Set(numbers.map { $0 - 1 }).sorted()).filter { $0 > 0 && $0 < last }
                 if last < 2 || !q.followsPath(k.spec("position")) {
-                    without.append(k)
+                    without.append(asked(k, clips, f.comp))
                 } else if some.isEmpty {
-                    still.append("The first and the last keyframe of \(k.label) keep their time; between them \(last > 2 ? "are 2 to \(last)" : "is only 2").")
+                    still.append("The first and the last keyframe of \(asked(k, clips, f.comp).label) keep their time; between them \(last > 2 ? "are 2 to \(last)" : "is only 2").")
                 } else if q.rove(some) == 0 {
-                    still.append("\(k.label) stands still there, so there is nothing to spread.")
+                    still.append("\(asked(k, clips, f.comp).label) stands still there, so there is nothing to spread.")
                 } else {
                     Edits.change(k.id, f.comp.id, in: &p) { $0.props["position"] = q }
                     done.append((k.id, ["Position runs evenly through \(some.count == 1 ? "keyframe" : "keyframes") \(some.map { "\($0 + 1) at \(Show.time(q.keys[$0].t))" }.joined(separator: ", ")) of the clip"]))
