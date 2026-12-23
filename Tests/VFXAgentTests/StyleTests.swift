@@ -100,9 +100,9 @@ struct StyleTests {
                                   ("c2", "take the look off", #"remove_effect {"clip": "c2", "effect": "look"}"#), ("c1", "turn off the sound", #"set {"clip": "c1", "set": {"muted": true}}"#), ("c1", "captions", "add_captions"), ("c1", "bold text", "add_title {"), ("c4, c1", "bold text", #"set {"clip": "c4", "set": {"weight": "bold"}}"#),
                                   ("c1, c6", "reverb", #"add_effect {"clip": "c1, c6", "effect": "Reverb"}"#), ("c1", "cube", "add_transition {"), ("c1", "follow button", "add_title {"), ("c1", "aurora", #"add_generator {"generator": "Aurora"}"#), ("c1", "clouds", "add_effect {"), ("c1", "clear voice", "list_effects {"),
                                   ("c1", "hue", #"style {"style": "hue shift 90", "clip": "c1"}"#), ("c1", "coarse burlap", #"add_effect {"clip": "c1", "effect": "canvas", "preset": "Coarse Burlap"}"#), ("c1", "white background", #"update_project {"background": "white"}"#), ("c1", "more speed", "“speed”: 0.5"),
-                                  ("c1", "4:3", #""settings": {"ratio": "43"}}. The shape of the whole project: update_project {"format": "4:3"}."#), ("c1", "24 fps", #"update_project {"fps": 24}"#), ("c1", "fast cuts", #"split {"at": 2.5, "clip": "c1"}"#), ("c1", "cut it in half", #"split {"at": 2.5, "clip": "c1"}"#), ("c1", "crop the top", #"set {"clip": "c1", "set": {"cropTop": 10}}"#), ("c1", "crop to 4:5", #"update_project {"format": "4:5"}"#),
+                                  ("c1", "4:3", #""settings": {"ratio": "43"}}. The shape of the whole project: update_project {"format": "4:3"}."#), ("c1", "24 fps", #"update_project {"fps": 24}"#), ("c1", "color graded", #"style {"style": "film look", "clip": "c1"}"#), ("c1", "fast cuts", #"split {"at": 2.5, "clip": "c1"}"#), ("c1", "cut it in half", #"split {"at": 2.5, "clip": "c1"}"#), ("c1", "crop the top", #"set {"clip": "c1", "set": {"cropTop": 10}}"#), ("c1", "crop to 4:5", #"update_project {"format": "4:5"}"#),
                                   ("c1", "louder", #""set": {"volume": "louder"}"#), ("c1", "minimal lower third", #"add_title {"title": "Clean Line", "#), ("c6", "muted", #"set {"clip": "c6", "set": {"muted": true}}"#), ("c1", "faster", #""set": {"speed": 2}"#), ("c6", "cathedral", #"add_effect {"clip": "c6", "effect": "Reverb", "preset": "Cathedral"}"#)] { b.no(["op": "style", "clip": .string(id), "style": .string(words)], "“\(words)” ", call) }
-        for (id, words, none) in [("c1", "no movement", "movement"), ("c1", "original colors, no transitions", "look or transition"), ("c2", "no effects, no sound effects", "sound effects"), ("c1", "no silent movie", "Silent Movie"), ("c1", "no crop", "crop"), ("c6", "no reverb", "Reverb")] {
+        for (id, words, none) in [("c1", "no movement", "movement"), ("c1", "original colors, no transitions", "look or transition"), ("c2", "no effects, no sound effects", "sound effects"), ("c1", "no silent movie", "Silent Movie"), ("c1", "no crop", "crop"), ("c1", "no color grading", "look"), ("c6", "no reverb", "Reverb")] {
             let was = try b.comp, r = Talk(b, tools: .all).call("style", ["project": "trip", "clip": .string(id), "style": .string(words)])
             #expect(try b.comp == was && r.text.contains("” has no \(none)."), "\(r.text)")
         }
@@ -128,6 +128,8 @@ struct StyleTests {
             let r = Style.read(s)
             #expect(r.parts.count == 1 && r.parts.first?.ops.first?["effect"] == "colorPop" && r.parts.first?.ops.first?["preset"] == "Red" && r.unknown.isEmpty && r.spare.isEmpty, "\(s): \(r)")
         }
+        // “Color grading” beside a look is nothing of its own, and it is no gradient.
+        for s in ["cinematic color grading", "color graded, cinematic", "cinematic color grade"] { let r = Style.read(s); #expect(r.parts.map(\.name) == Style.read("cinematic").parts.map(\.name) && r.unknown.isEmpty && r.spare.isEmpty, "\(s): \(r)") }
         #expect(Style.read("only blue").parts.first?.ops.first?["preset"] == "Blue" && Style.read("black and white with a red tint").parts.map(\.name) == ["Black & White", "Hue & Saturation"])
         // The date over a tape is no second camera.
         #expect(Style.read("timestamp, vhs").parts.map { $0.ops } == [[["op": "add_effect", "effect": "vhs", "settings": ["display": "record"]]]] && Style.read("security camera with a date stamp").parts.count == 1)
@@ -263,7 +265,7 @@ struct StyleTests {
             let r = b.ok(["op": "style", "clip": "c5", "style": .string(words), "replace": true])
             #expect(try from() == m && r.message.contains("the effect Color Match with the colors of \(m) “") && r.warnings.isEmpty, "\(words): \(r.all)")
         }
-        #expect(b.ok(["op": "style", "clip": "c5", "style": "match m8"]).message.hasPrefix("Nothing was changed: "))
+        #expect(["match m8", "color match"].allSatisfy { b.ok(["op": "style", "clip": "c5", "style": .string($0)]).message.hasPrefix("Nothing was changed: ") })
         b.no(["op": "style", "clip": "c5", "style": "color match", "replace": true], "another picture whose colors are taken, like that of c1 “beach”: ", #"style {"style": "match the colors of c1", "clip": "c5"}"#); b.no(["op": "style", "clip": "c5", "style": "match c4"], "another picture")
         // The effect by itself says so too, and takes a clip or a path for the file.
         #expect(b.ok(["op": "add_effect", "clip": "c3", "effect": "color match"]).warnings.contains { $0.contains("changes nothing until it has a picture whose colors it takes, like m1 “beach.mov”: set_effect {") })

@@ -622,6 +622,7 @@ enum Style {
             return ("“\(words)” doesn't say how much: \(t.up.flatMap { up in t.down.map { "\(style(up)) or \(style($0))" } } ?? style("\(t.names[0]) \(t.id.hasPrefix("levels") ? "1.2" : "90")")).", false)
         }
         if ["color", "colors", "colour", "colours"].contains(said) { return (unseen ?? "“\(words)” doesn't say how much: \(Show.call("style", ["clip": clip, "style": "more saturation"])) or \(Show.call("style", ["clip": clip, "style": "less saturation"])).", false) }
+        if said.range(of: "^(colou?r ?)?(grade[sd]?|grading)$", options: .regularExpression) != nil { return (unseen ?? "“\(words)” doesn't say which: \(Show.call("style", ["clip": clip, "style": "film look"])) or \(Show.call("style", ["clip": clip, "style": "warmer, more contrast"])).", false) }
         // “Crop the top”, “crop to square”
         let isCrop = w.contains { $0.hasPrefix("crop") }, sharp = isCrop && goes ? ["left", "right", "top", "bottom"].map { "crop\($0.capitalized)" }.filter { n in (all ?? []).contains { ClipProps.spec(n, $0.kind) != nil && $0.prop(n) != Prop(.number(0)) } } : []
         if isCrop, goes { return sharp.isEmpty ? ("crop", true) : ("“\(words)” is no style. To take the crop off: \(Show.call("set", ["clip": clip, "set": .object(sharp.reduce(into: [:]) { $0[$1] = 0 })])).", false) }
@@ -991,6 +992,9 @@ enum Style {
         }
         // “Fast cuts” and “crop the top” take nothing out of the picture.
         unknown += found(cuts) + found(#"\b((?:(?:minimal|minimalist|simple|clean|modern|animated|elegant|professional|sleek) )*lower thirds?)\b"#) + found(#"\b((?:[a-z]+ )?letter[- ]?spac(?:ing|ed))\b"#)
+        // “Cinematic color grading” is about the look that is named.
+        unknown += found(#"\b((?:no|without|less|more|remove)(?: the| any)? (?:colou?r[- ]?)?(?:grade[sd]?|grading))\b"#)
+        let grading = found(#"\b((?:colou?r[- ]?)?(?:grade[sd]?|grading))\b"#)
         let kelvin = found(#"\b(?:(?:colou?r )?temp(?:erature)?(?: of)? )?(\d{4,5} ?k(?:elvin)?)\b"#), forms = found(shapes).map { String($0.filter { $0 != " " }.map { "x/".contains($0) ? ":" : $0 }) }, rate = found(rates).map { "\($0) fps" }
         // (“At 0:05” is no 5% of anything.)
         spare += found(camera) + found(#"(?<![\d:])(\d{1,2}:\d{2})(?![\d:])"#)
@@ -1200,6 +1204,7 @@ enum Style {
         // (Beside slow motion it says how that was filmed.)
         if parts.contains(where: { $0.pace != nil }) { spare += rate } else { unknown += rate }
         unknown += kelvin.map { $0.filter { $0 != " " } }
+        if !parts.contains(where: { p in [.look, .grade].contains(p.kind) || p.defs.contains { $0.category == .color || $0.id == ChimeraFX.effect } }) { unknown += grading.prefix(1) }
         return (parts, without, unknown, spare)
     }
 
@@ -1442,7 +1447,7 @@ enum Style {
                 read[i].take(["from": .string(m.file.id)], of: d)
                 read[i].said.removeAll { $0.id == "from" }; read[i].said.append(("from", "the colors of \(m.file.label)"))
                 spare.removeAll { m.word.contains($0) }; unknown.removeAll { m.word.contains($0) }
-            } else {
+            } else if replace || Op.words(text).contains(where: { f.comp.clip($0) != nil }) || !all.allSatisfy({ k in k.effects.contains { $0.type == d.id && !($0.params["from"]?.value.text ?? "").isEmpty } }) {
                 let on = f.comp.clips.filter { k in f.project.item(k.media).map { $0.kind != .audio } ?? false }, other = on.first { k in !all.contains { $0.id == k.id } } ?? (all.count > 1 ? on.first : nil)
                 match = "“\(read[i].words)” needs another picture whose colors are taken\(other.map { ", like that of \($0.label): \(Show.call("style", ["clip": call["clip"] ?? "all", "style": .string("match the colors of \($0.id)")]))" } ?? ". It can be brought in with import_media")."
                 read.remove(at: i)
