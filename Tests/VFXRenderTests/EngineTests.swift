@@ -591,7 +591,7 @@ final class TestReel: MediaSource, @unchecked Sendable {
         var k = solid("a", "#FFFFFF")
         k.effects = [Effect(id: "e", type: "t7")]
         let ear = Ear(), hearing = RenderEngine(sound: ear), p = project([k])
-        func gray() throws -> UInt8? { let o = try hearing.image(p, at: 1).image; return (o.dataProvider?.data as Data?)?[(o.height / 2) * o.bytesPerRow + (o.width / 2) * 4] }
+        func gray() throws -> UInt8? { let (o, _) = try hearing.image(p, at: 1); return (o.dataProvider?.data as Data?)?[(o.height / 2) * o.bytesPerRow + (o.width / 2) * 4] }
         let quiet = try gray()
         ear.level = 1
         let loud = try gray()
