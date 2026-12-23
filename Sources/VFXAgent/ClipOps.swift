@@ -602,6 +602,15 @@ public enum Adding {
 
     // MARK: Media
 
+    /// Who names a corner and no size means a small picture there: a logo, or a face. As large as the frame it would hide the video.
+    private static func sized(_ ids: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ comp: ID, _ p: Project) -> [(name: String, value: JSON)] {
+        let sizes: Set<String> = ["scale", "size", "width", "height", "zoom", "fit"]
+        guard !call.has("fit"), !more.contains(where: { sizes.contains(Easing.key($0.name)) }), let word = more.first(where: { ["position", "pos", "place", "placement", "corner", "location"].contains(Easing.key($0.name)) })?.value.text,
+              let c = p.comp(comp), case let f = Finder(project: p, comp: c, open: call.open, call: call), case let large = ids.compactMap(c.clip).filter({ Setter.fillsCorner($0, word, f.scene($0)) }), !large.isEmpty, large.count == ids.count else { return more }
+        call.warn("No size was given, so \(large.count == 1 ? "\(large[0].label) is" : "\(Finder.some(large)) are") 32% large, to fit into the corner. For another size: \(Show.call("set", ["clip": .string(ids.joined(separator: ", ")), "set": ["scale": 20, "position": .string(word)]])).")
+        return more + [("scale", 32)]
+    }
+
     static func media(_ call: Call) throws -> CommandResult {
         let before = try call.project(), more = call.takeRest(), row = try call.finder(before)
         var items = try Media.sources(call["media"] ?? .null, call, row)
@@ -676,7 +685,7 @@ public enum Adding {
                 call.hush(to: call.warnings.filter { w in !ids.contains { w.hasPrefix("\($0) replaced ") } })
                 Edits.tellReplaced(old, p.comp(comp), by: ids.compactMap { p.comp(comp)?.clip($0) }, call)
             }
-            try finish(ids, more, call, comp, in: &p)
+            try finish(ids, sized(ids, more, call, comp, p), call, comp, in: &p)
             // (With a size or a place of its own it has no bars. 100 % in the middle is what it has anyway.)
             if isPlaced { for id in ids { if let k = p.comp(comp)?.clip(id), k.prop("scale").value.point == Vec2(100, 100), k.prop("position").value.point == .zero, let m = p.item(k.media) { frame(k, m, in: &p) } } }
             // A small picture is a logo, or one in the picture. In the row it is seen after the video, over nothing.

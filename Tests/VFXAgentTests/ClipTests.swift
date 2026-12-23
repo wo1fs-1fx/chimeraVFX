@@ -1352,6 +1352,32 @@ import VFXCore
         }
     }
 
+    /// “Put my logo into the corner” came without a size, and the logo filled the frame.
+    @Test func aPictureForACornerIsSmall() throws {
+        let b = try Bench.trip(), logo = b.folder.appendingPathComponent("logo.png")
+        try Material.picture(logo, 60, 40, hue: 0.7)
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        func box(_ id: ID) throws -> (min: Vec2, max: Vec2) { let c = try b.comp, k = try b.clip(id); return try #require(Sizing.box(k, b.project, c, at: k.start + k.duration / 2)) }
+        for (i, corner) in ["bottom right", "top left"].enumerated() {
+            let r = b.ok(["op": "add_clip", "media": .string(logo.path), "position": .string(corner), "lane": 1, "at": .number(Double(i) * 6)]), at = try box(r.clip), size = try b.comp.size
+            #expect(at.max.x - at.min.x < size.x * 0.4 && (at.min.x > 0) == (i == 0) && (at.min.y > 0) == (i == 0) && r.warnings.contains { $0.hasPrefix("No size was given, so \(r.clip) “logo” is 32% large") }, "\(at) \(r.all)")
+            // The call for another size works as it stands.
+            let way = "set {\"clip\": \"\(r.clip)\", \"set\": {\"position\": \"\(corner)\", \"scale\": 20}}"
+            #expect(r.all.contains(way), "\(r.all)")
+            b.ok(.string(way))
+            #expect(try b.clip(r.clip).prop("scale").value.point.x == 20)
+        }
+        // With a size, or at a side, it is as it was told to be.
+        for more in [["position": "bottom right", "scale": 90], ["position": "bottom"], ["position": "top left", "fit": "fill"], ["position": "center"]] as [[String: JSON]] {
+            let r = b.ok(.object(["op": "add_clip", "media": .string(logo.path), "lane": 2, "at": 12].merging(more) { $1 }))
+            #expect(!r.all.contains("No size was given"), "\(more): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // One that is there is only told how.
+        let r = b.ok(["op": "set", "clip": "c2", "set": ["position": "top right"]])
+        #expect(try b.clip("c2").prop("scale").value.point.x == 100 && r.warnings.contains { $0.contains("as large as the frame") }, "\(r.all)")
+    }
+
     /// Mirrored, a clip with a zoom lost it, and was wider than high.
     @Test func aMirroredClipKeepsItsZoom() throws {
         let b = try Bench.colors()

@@ -268,9 +268,13 @@ struct Setter {
         let isPlace = slot.spec.id == "position" && slot.owner == .clip, place = isPlace ? Read.parts(value, of: [value], name, note: call.warn) : value
         let value = isPlace && slot.part == nil ? corner(place, size: f.scene(k).size, letters: k.kind == .text, c) ?? place : place
         // A picture as large as the frame is nowhere but in its middle. (That it is “like that already” was read as done.)
-        if isPlace, slot.part == nil, [.video, .image, .comp, .solid].contains(k.kind), let word = value.text, let spot = ParamSpec.namedSpot(word), spot != Vec2(50, 50), Read.place(spot, f.scene(k)) == Read.place(Vec2(50, 50), f.scene(k)) {
-            call.limited = true
-            call.warn("\(k.label) is as \(spot.x == 50 ? "tall" : spot.y == 50 ? "wide" : "large") as the frame, so it can't go to the “\(word)”. To make it small and put it there: \(Show.call("set", ["clip": .string(id), "set": ["scale": 40, "position": .string(word)]])).")
+        if isPlace, slot.part == nil, let word = value.text, let spot = ParamSpec.namedSpot(word), spot != Vec2(50, 50) {
+            let s = f.scene(k), stays = Read.place(spot, s) == Read.place(Vec2(50, 50), s)
+            if stays && [.video, .image, .comp, .solid].contains(k.kind) || Setter.fillsCorner(k, word, s) {
+                if stays { call.limited = true }
+                let how = stays ? spot.x == 50 ? "tall" : spot.y == 50 ? "wide" : "large" : s.size.x < s.frame.x * 0.7 ? "tall" : s.size.y < s.frame.y * 0.7 ? "wide" : "large"
+                call.warn("\(k.label) is \(stays ? "" : "nearly ")as \(how) as the frame, so it can't go to the “\(word)”. To make it small and put it there: \(Show.call("set", ["clip": .string(id), "set": ["scale": 40, "position": .string(word)]])).")
+            }
         }
         let read = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), more: true, note: call.warn), over: old), new = flips || old.point.x < 0 && old.point.y < 0 ? read : Setter.facing(read, value, slot, k, note: call.warn)
         if slot.spec.id == "text", slot.owner == .clip, !prop.keys.isEmpty, let r = try Titles.recount(k, new.text, c, call, in: &p) { return r.isEmpty ? nil : r }
@@ -336,6 +340,12 @@ struct Setter {
         let a = x - w / 2, b = y - h / 2
         call.warn("“position” counts from the middle of the frame. \(x.short), \(y.short) would be outside, so it was counted from the top left corner instead: \(a.short), \(b.short).")
         return .array([.number(a), .number(b)])
+    }
+
+    /// Whether a picture is too large for the corner it is to go to: it would cover most of the frame from there.
+    static func fillsCorner(_ k: Clip, _ word: String, _ s: Read.Scene) -> Bool {
+        guard [.video, .image, .comp, .solid].contains(k.kind), let spot = ParamSpec.namedSpot(word), spot.x != 50, spot.y != 50 else { return false }
+        return s.size.x > s.frame.x * 0.7 || s.size.y > s.frame.y * 0.7
     }
 
     /// Whether a name is that of a place with two numbers, not of only its x or y.
