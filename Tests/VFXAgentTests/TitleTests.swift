@@ -249,6 +249,18 @@ import VFXEffects
             #expect(b.k(name).says == "Cy" && b.k(role).says == "Baker", "\(design)")
             b.no(["op": "set", "clip": .string(box), "texts": ["Di", "Judge", "Rome"]], "like set {\"clip\": \"\(name)\", \"text\": \"Di\"}.")
         }
+        // By the names that the design has for them. (A clip has a name as well, but nobody sees that one.)
+        let l = try Bench.trip()
+        l.ok(["op": "add_title", "title": "Lower Third", "texts": ["Ada", "Poet"], "at": 0])
+        let line = try #require(l.c.clips.first { $0.kind == .shape }).id, name = try #require(l.c.clips.first { $0.says == "Ada" }).id, role = try #require(l.c.clips.first { $0.says == "Poet" }).id
+        #expect(l.ok(["op": "set", "clip": .string(name), "name": "Ben"]).warnings.contains("“name” was read as the words of \(name), the line “Name” of this title.") && l.k(name).says == "Ben" && l.k(name).name == "Name")
+        for (said, now) in [(["name": "Cy", "role": "Cook"], ["Cy", "Cook"]), (["title": "Di", "subtitle": "Judge"], ["Di", "Judge"]), (["name": "Eve", "tagline": "Pilot"], ["Eve", "Pilot"])] as [(JSON, [String])] {
+            for k in [line, role, "title"] {
+                l.ok(["op": "set", "clip": .string(k), "set": said])
+                #expect([l.k(name).says, l.k(role).says] == now, "\(k) \(said.string())")
+                l.ok(["op": "undo"])
+            }
+        }
         // A text that stands alone has them as its lines.
         let b = try Bench.colors()
         b.ok(["op": "set", "clip": "c6", "texts": ["Milk", "Eggs"]])
