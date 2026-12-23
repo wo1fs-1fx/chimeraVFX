@@ -101,7 +101,8 @@ public final class Exporter: @unchecked Sendable {
         var plan = try ExportPlan(project, comp: comp, settings)
         let began = Date()
         var target = try ExportTarget(url, name: fileName(project, comp: comp, settings), plan.format, bytes: plan.bytes)
-        if let used = project.media.first(where: { i in Places.file(i, project: project.id).map { target.replaces($0) } ?? false }) {
+        let lost = Replaced(target.final)
+        if let used = project.media.first(where: { lost.contains($0, of: project.id) }) {
             target.discard()
             throw CommandError("\(target.final.path) is a file this project uses (“\(used.name)”). Exporting there would destroy it: choose another name.")
         }

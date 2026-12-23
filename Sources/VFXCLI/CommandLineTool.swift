@@ -175,7 +175,7 @@ final class CommandLineTool: @unchecked Sendable {
             let ending = r.pictureType == "image/png" ? "png" : "jpg"
             let to = picture.map { p in let s = (p as NSString).expandingTildeInPath; return s.hasPrefix("/") ? s : folder + "/" + s } ?? NSTemporaryDirectory() + "chimeravfx/\(r.project ?? "picture")-\(op)-\(Int(Date().timeIntervalSince1970 * 1000) % 100_000_000).\(ending)"
             do {
-                let p = r.picture(for: to), u = try Exporter.picture(URL(fileURLWithPath: to)) { try p?.write(to: $0, options: .atomic) }, wanted = (to as NSString).lastPathComponent
+                let p = r.picture(for: to), u = try Exporter.picture(URL(fileURLWithPath: to), keep: { ProjectStore().user(of: $0) != nil }) { try p?.write(to: $0, options: .atomic) }, wanted = (to as NSString).lastPathComponent
                 if u.lastPathComponent != wanted { r.warnings.append("There already is a “\(wanted)”, so this one is “\(u.lastPathComponent)”.") }
                 file = u.path
             } catch { r.warnings.append("The picture could not be written to \(to): \(error.localizedDescription)") }

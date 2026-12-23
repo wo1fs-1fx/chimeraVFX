@@ -93,4 +93,20 @@ struct StyleTests {
         let e = try tall.comp.clips.flatMap(\.effects)
         #expect(!e.isEmpty && !e.contains { $0.type == "cinemaBars" })
     }
+
+    /// Several effects under one name came on top of themselves each time they were sent.
+    @Test func aStackIsPutOnOnce() throws {
+        let b = try Bench.colors(), dreamy: JSON = ["op": "style", "clip": "c1", "style": "dreamy"], both: [String: JSON] = ["op": "apply_stack", "clip": "c1, c2", "stack": "Dream Diary"]
+        b.ok(dreamy)
+        let once = try b.clip("c1").effects
+        #expect(try once.count > 2 && b.ok(dreamy).message.hasPrefix("Nothing was changed: c1 “Solid” has all of that already") && b.clip("c1").effects == once)
+        // Those that don't have it yet get it.
+        let r = b.ok(.object(both))
+        #expect(try r.warnings.contains { $0.hasPrefix("c1 “Solid” had it already") } && b.clip("c1").effects == once && b.clip("c2").effects.map(\.type) == once.map(\.type), "\(r.all)")
+        #expect(b.ok(.object(both)).message.hasPrefix("Nothing was added: c1 “Solid” and c2 “Solid” have “Dream Diary” already"))
+        // One that was changed since isn't the same any more, and "replace" is about what else is there.
+        b.ok(["op": "set_effect", "clip": "c2", "effect": .string(once[0].type), "enabled": false]); b.ok(["op": "add_effect", "clip": "c1", "effect": "glow"])
+        b.ok(.object(both.merging(["replace": true]) { a, _ in a }))
+        #expect(try b.clip("c1").effects.map(\.type) == once.map(\.type) && b.clip("c2").effects.allSatisfy(\.enabled) && b.clip("c2").effects.count == once.count)
+    }
 }

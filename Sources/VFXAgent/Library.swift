@@ -98,7 +98,7 @@ enum Library {
     /// A video that fades out is no effect, though it is looked for among them again and again: it is a transition at its end.
     private static func fade(_ query: String) -> String? {
         guard Op.words(query).contains(where: { ["fade", "fades", "fadeout", "fadein", "fading"].contains($0) }) else { return nil }
-        return "To fade the whole video to black at its end: \(Show.call("add_transition", .object(fadeOut))). To let one clip fade out, set its “fadeOut” to a time like 0.5."
+        return "To fade the whole video to black at its end: \(Show.call("add_transition", .object(fadeOut))). To let one clip fade out: \(Show.call("apply_motion", ["clip": "<the clip>", "motion": "fade out"]))."
     }
     private static let fadeOut: [String: JSON] = ["transition": "fade to black", "at": "end"]
 

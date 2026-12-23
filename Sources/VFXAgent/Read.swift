@@ -89,8 +89,8 @@ enum Read {
             // "is a text clip" → "are text clips"
             var s = g.form.replacingOccurrences(of: "\u{1} is an? (\\w+) clip", with: "\u{1} are $1 clips", options: .regularExpression)
             if s != g.form { s = s.replacingOccurrences(of: " and has ", with: " and have ") }
-            for (a, b) in [("has", "have"), ("is", "are"), ("was", "were"), ("lies", "lie"), ("runs", "run"), ("goes", "go"), ("shows", "show"), ("had", "had")] { s = s.replacingOccurrences(of: "\u{1} \(a) ", with: "\u{1} \(b) ") }
-            s = s.replacingOccurrences(of: ". Give it another", with: ". Give them another")
+            for (a, b) in [("has", "have"), ("is", "are"), ("was", "were"), ("lies", "lie"), ("runs", "run"), ("goes", "go"), ("shows", "show"), ("appears", "appear"), ("had", "had")] { s = s.replacingOccurrences(of: "\u{1} \(a) ", with: "\u{1} \(b) ") }
+            s = s.replacingOccurrences(of: ". Give it another", with: ". Give them another").replacingOccurrences(of: "\u{1} arrives, in its first", with: "\u{1} arrive, in their first")
             // Named once; a command further on takes all of them, or the first where it works on one clip.
             if let r = s.range(of: "\u{1}") { s = s.replacingCharacters(in: r, with: who) }
             let ids = g.names.map { String($0.prefix { $0 != " " }) }
@@ -112,6 +112,8 @@ enum Read {
         var size: Vec2 = .zero
         /// Where the middle of what can be seen of it is, from the clip's own middle.
         var off = Vec2.zero
+        /// Its picture at 100 %.
+        var own = Vec2.zero
         var rate = FrameRate(30)
         /// The clip's length.
         var length = 0.0
@@ -318,6 +320,7 @@ enum Read {
         if n.unit == "%", s.unit == .px {
             // One side of a place, measured from the left or the top as people do.
             if s.id == "position" { return (v / 100 - 0.5) * (name.hasSuffix(".y") ? scene.frame.y : scene.frame.x) }
+            if s.id == "anchor" { return ((v / 100 - 0.5) * (name.hasSuffix(".y") ? scene.own.y : scene.own.x) * 100).rounded() / 100 }
             return v / 100 * (s.id == "wrap" ? scene.frame.x : min(scene.frame.x, scene.frame.y))
         }
         if s.unit == .degrees, let k = ["rad": 180 / Double.pi, "turn": 360, "turns": 360][n.unit] { return v * k }
@@ -383,8 +386,7 @@ enum Read {
         if let t = j.text ?? j.array?.compactMap(\.text).joined(separator: " "), let spot = ParamSpec.namedSpot(t) {
             if s.isPosition { return .point(place(spot, scene)) }
             if s.unit == .percent, !s.isLinked { return .point(spot) }
-            // (An anchor counts from the middle of the clip.)
-            if s.id == "anchor", spot == Vec2(50, 50) { return s.def }
+            if let a = anchor([(spot.x, "%"), (spot.y, "%")], s, scene) { return .point(a) }
         }
         // {"x": "center", "y": 200}: a word for one side or both.
         let sides = j.array ?? [j.first("x"), j.first("y")].compactMap { $0 }
@@ -410,11 +412,19 @@ enum Read {
             }
             return .point(Vec2(v[0], v[1]))
         }
+        if let a = anchor(n, s, scene) { return .point(a) }
         let v = s.unit == .percent && !s.isLinked ? shares(n, name, scene, note: note) : n.map { scaled($0, s, name, scene, note: note) }
         let p = v.count == 2 ? Vec2(v[0], v[1]) : Vec2(v[0], v[0])
         guard case .point(let q)? = s.coerce(.point(p)) else { return .point(p) }
         if (q - p).length > 1e-6, let b = bounds(s) { note("“\(name)” goes \(b), so \(p.x.short), \(p.y.short) became \(q.x.short), \(q.y.short).") }
         return .point(q)
+    }
+
+    /// An anchor counts from the middle of its clip, in the clip's own pixels. Percent of it count from the top left corner, as in all other places.
+    private static func anchor(_ n: [(value: Double, unit: String)], _ s: ParamSpec, _ scene: Scene) -> Vec2? {
+        guard s.id == "anchor", s.unit == .px, n.count == 2, n.contains(where: { $0.unit == "%" }) else { return nil }
+        let own = [scene.own.x, scene.own.y], v = n.enumerated().map { i, e in e.unit == "%" ? ((e.value / 100 - 0.5) * own[i] * 100).rounded() / 100 : e.value }
+        return Vec2(v[0], v[1])
     }
 
     /// Places and sizes in percent of a picture. Many send pixels or parts of 1 instead, which can't be mistaken: nothing lies at 960 % or is 0.5 % large.

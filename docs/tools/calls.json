@@ -47,6 +47,9 @@
   {"kind": "other name", "sent": {"name": "trim", "arguments": {"project": "trip", "clip": "c2", "left": 0.5, "right": 0.5}}, "means": {"name": "trim", "arguments": {"project": "trip", "clip": "c2", "start": "2.5", "end": "3.5"}}},
   {"kind": "other name", "sent": {"name": "delete_range", "arguments": {"project": "trip", "from": 1, "duration": 1}}, "means": {"name": "delete_range", "arguments": {"project": "trip", "from": "1", "to": "2"}}},
   {"kind": "other name", "sent": {"name": "split", "arguments": {"project": "trip", "clipId": "c2", "timestamp": "0:03"}}, "means": {"name": "split", "arguments": {"project": "trip", "clip": "c2", "at": "3"}}},
+  {"kind": "other name", "on": "film", "sent": {"name": "match_loudness", "arguments": {"project": "trip", "clip": "c6", "volume": -20}}, "means": {"name": "match_loudness", "arguments": {"project": "trip", "clip": "c6", "loudness": -20}}},
+  {"kind": "other name", "on": "film", "sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c6", "effect": "nightcore"}}, "means": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c6", "effect": "pitch", "settings": {"semitones": 4}}}, "says": ["\"speed\": 1.25"], "why": "Higher and faster. An effect can only make it higher"},
+  {"kind": "other name", "on": "film", "sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c6", "effect": "slowed"}}, "means": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c6", "effect": "reverb", "preset": "Slowed + Reverb"}}, "says": ["\"speed\": 0.84"]},
   {"kind": "other name", "sent": {"name": "split", "arguments": {"project": "trip", "clip": "c2", "parts": 2}}, "means": {"name": "split", "arguments": {"project": "trip", "clip": "c2", "at": "3"}}},
   {"kind": "other name", "sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "properties": {"scale": "120%", "opacity": "50%"}}}, "means": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"scale": 120, "opacity": 50}}}},
   {"kind": "other name", "sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "scale": 120, "opacity": 50}}, "means": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"scale": 120, "opacity": 50}}}, "why": "Without the box that they belong in"},
@@ -82,6 +85,10 @@
   {"kind": "other unit", "on": "film", "sent": {"name": "set", "arguments": {"project": "trip", "clip": "c6", "volume": "-6dB"}}, "means": {"name": "set", "arguments": {"project": "trip", "clip": "c6", "set": {"volume": 50.1}}}, "why": "6 decibels less are half as much"},
   {"kind": "other unit", "on": "film", "sent": {"name": "set", "arguments": {"project": "trip", "clip": "c6", "volume_db": -12}}, "means": {"name": "set", "arguments": {"project": "trip", "clip": "c6", "set": {"volume": 25.1}}}},
   {"kind": "other unit", "on": "film", "sent": {"name": "set", "arguments": {"project": "trip", "clip": "c6", "volume": -6}}, "means": {"name": "set", "arguments": {"project": "trip", "clip": "c6", "set": {"volume": 50.1}}}, "says": ["-6 dB"], "why": "Less than silent can only be decibels"},
+  {"kind": "other unit", "on": "film", "sent": {"name": "animate", "arguments": {"project": "trip", "clip": "c6", "property": "volume", "from": -20, "to": 0, "duration": 2}}, "means": {"name": "animate", "arguments": {"project": "trip", "clip": "c6", "property": "volume", "from": "10%", "to": "100%", "duration": "2"}}, "why": "Beside -20 a 0 is in decibels as well: as loud as in the file, not silent"},
+  {"kind": "other unit", "on": "film", "sent": {"name": "duck_music", "arguments": {"project": "trip", "clip": "c6", "amount": "30%"}}, "refused": true, "says": ["Down to 30% of its loudness is 10 dB", "Down by 30% is 3 dB"], "why": "It takes decibels, and 30 of them are silence. A percentage can mean two things, so both calls are in the answer"},
+  {"kind": "other unit", "sent": {"name": "set", "arguments": {"project": "trip", "clip": "c2", "anchor": "50%, 50%"}}, "means": {"name": "set", "arguments": {"project": "trip", "clip": "c2", "set": {"anchor": [0, 0]}}}, "why": "Percent of a clip count from its top left corner, pixels from its middle"},
+  {"kind": "other unit", "sent": {"name": "animate", "arguments": {"project": "trip", "clip": "c6", "property": "opacity", "from": 0, "to": 255, "duration": 1}}, "means": {"name": "animate", "arguments": {"project": "trip", "clip": "c6", "property": "opacity", "from": "0", "to": "100", "duration": "1"}}},
   {"kind": "other unit", "sent": {"name": "add_text", "arguments": {"project": "trip", "text": "Hi", "start_ms": 1500, "durationInFrames": 30}}, "means": {"name": "add_text", "arguments": {"project": "trip", "text": "Hi", "at": "1.5", "duration": "1"}}},
   {"kind": "other unit", "sent": {"name": "split", "arguments": {"project": "trip", "clip": "c2", "frame": 90}}, "means": {"name": "split", "arguments": {"project": "trip", "clip": "c2", "at": "3"}}, "why": "30 frames a second"},
   {"kind": "other unit", "sent": {"name": "render_frame", "arguments": {"project": "trip", "frame": 45}}, "means": {"name": "render_frame", "arguments": {"project": "trip", "at": "1.5"}}},
@@ -142,6 +149,8 @@
   {"kind": "other shape", "sent": {"name": "add_title", "arguments": {"project": "trip", "title": "Clean Line", "texts": [{"main": "Ada Lovelace", "sub": "Mathematician"}], "at": "6"}}, "means": {"name": "add_title", "arguments": {"project": "trip", "title": "Clean Line", "texts": ["Ada Lovelace", "Mathematician"], "at": "6"}}},
   {"kind": "other shape", "on": "film", "sent": {"name": "add_clip", "arguments": {"project": "trip", "media": "m3 \"street\" video 640×360 0:03.00 30 fps"}}, "means": {"name": "add_clip", "arguments": {"project": "trip", "media": "m3"}}, "why": "A line from the answer of read_project, copied as it stands"},
   {"kind": "other shape", "on": "film", "sent": {"name": "add_clip", "arguments": {"project": "trip", "media": "m3 “street” video 180×320, 3 s long, 30 fps, silent, not on the timeline"}}, "means": {"name": "add_clip", "arguments": {"project": "trip", "media": "m3"}}, "why": "The same with the commas that such a line has"},
+  {"kind": "other shape", "on": "film", "sent": {"name": "add_clip", "arguments": {"project": "trip", "media": "m1 “beach” and m3 “street”"}}, "means": {"name": "add_clip", "arguments": {"project": "trip", "media": "m1, m3"}}, "why": "Two files as an answer names them. Taken for one, the second is lost and nothing says so"},
+  {"kind": "other shape", "on": "film", "sent": {"name": "add_clip", "arguments": {"project": "trip", "media": "m1 and m3"}}, "means": {"name": "add_clip", "arguments": {"project": "trip", "media": "m1, m3"}}},
   {"kind": "other tool", "sent": {"name": "hide", "arguments": {"project": "trip", "clip": "c2"}}, "means": {"name": "set", "arguments": {"project": "trip", "clip": "c2", "set": {"enabled": false}}}, "says": ["“hide” is called set here"]},
   {"kind": "other tool", "on": "film", "sent": {"name": "disable_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "vignette"}}, "means": {"name": "set_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "vignette", "enabled": false}}, "says": ["“disable_effect” is called set_effect here"], "why": "It stays on the clip and can be switched on again"},
   {"kind": "other tool", "on": "film", "sent": {"name": "mute", "arguments": {"project": "trip", "clip": "c2"}}, "means": {"name": "set", "arguments": {"project": "trip", "clip": "c2", "set": {"muted": true}}}},
@@ -187,6 +196,9 @@
   {"kind": "wrong place", "sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c1", "effect": "opacity", "settings": {"amount": 40}}}, "means": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 40}}}},
   {"kind": "wrong place", "sent": {"name": "set_effect", "arguments": {"project": "trip", "clip": "c1", "effect": "scale", "scale": 130}}, "means": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"scale": 130}}}},
   {"kind": "wrong place", "sent": {"name": "set_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "scale", "settings": {"amount": 1, "start": 100, "end": 120, "duration": 2}}}, "means": {"name": "animate", "arguments": {"project": "trip", "clip": "c2", "property": "scale", "duration": "2", "from": "100", "to": "120"}}},
+  {"kind": "wrong place", "sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "zoom", "settings": {"scale": 1.2, "start": 0, "end": 1, "ease": "linear"}}}, "means": {"name": "animate", "arguments": {"project": "trip", "clip": "c2", "property": "scale", "to": "120", "start": "0", "end": "1", "ease": "linear"}}, "says": ["it is a movement, so animate was used"], "why": "“start” and “end” are times when there is a value beside them, and what isn't said is what the clip has now"},
+  {"kind": "wrong place", "sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "zoom", "settings": {"amount": 20}}}, "means": {"name": "set", "arguments": {"project": "trip", "clip": "c2", "set": {"scale": 120}}}, "says": ["was read as 20% larger"], "why": "Nobody zooms to a fifth of the size"},
+  {"kind": "wrong place", "sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "opacity", "settings": {"opacity": 40, "blend": "screen"}}}, "means": {"name": "set", "arguments": {"project": "trip", "clip": "c2", "set": {"opacity": 40, "blend": "screen"}}}},
   {"kind": "wrong place", "sent": {"name": "animate", "arguments": {"project": "trip", "clip": "c1", "property": "scale", "end": "120", "from": "100"}}, "means": {"name": "animate", "arguments": {"project": "trip", "clip": "c1", "property": "scale", "from": "100", "to": "120"}}, "says": ["120 was taken as “to”"], "why": "“end” is a time, and the clip has only 2 seconds"},
   {"kind": "wrong place", "sent": {"name": "set_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "vhs", "settings": {"tracking": 80}}}, "means": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "vhs", "settings": {"tracking": 80}}}, "says": ["had no VHS Tape yet, so it was added"]},
   {"kind": "wrong place", "sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "glow", "preset": "just a little"}}, "means": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "glow", "settings": {"amount": 60}}}, "says": ["“just a little” was read as 60%"], "why": "How much of it is its main setting"},
@@ -194,6 +206,7 @@
   {"kind": "wrong place", "sent": {"name": "apply_motion", "arguments": {"project": "trip", "clip": "c1", "motion": "pop", "mode": "out"}}, "means": {"name": "apply_motion", "arguments": {"project": "trip", "clip": "c1", "motion": "pop out"}}},
   {"kind": "wrong place", "sent": {"name": "add_clip", "arguments": {"project": "trip", "media": "solid black", "fit": "fill", "duration": 2}}, "means": {"name": "add_solid", "arguments": {"project": "trip", "color": "black", "duration": "2"}}, "why": "A color where a file belongs"},
   {"kind": "wrong place", "sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c1", "effect": "mask", "settings": {"shape": "ellipse"}}}, "means": {"name": "add_mask", "arguments": {"project": "trip", "clip": "c1", "shape": "ellipse"}}},
+  {"kind": "wrong place", "sent": {"name": "apply_motion", "arguments": {"project": "trip", "clip": "c2", "motion": "zoom in, fade in"}}, "means": {"name": "apply_motion", "arguments": {"project": "trip", "clip": "c2", "motion": "zoom in"}}, "says": ["needed nothing more"], "why": "A clip arrives in one way, and this one fades already: the fade alone would take its place"},
   {"kind": "wrong place", "sent": {"name": "set", "arguments": {"project": "trip", "clip": "c2", "set": {"effect": "VHS", "preset": "Tracking Trouble", "settings": {"wear": 80}}}}, "means": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "vhs", "preset": "Tracking Trouble", "settings": {"wear": 80}}}, "says": ["isn't a property"], "why": "To who only knows “set” everything on a clip looks like a property of it"},
   {"kind": "wrong place", "sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "scale": 120, "effect": "glow", "strength": 70, "transition": "crossfade", "duration": 0.5}}, "means": {"name": "batch", "arguments": {"project": "trip", "ops": [{"op": "set", "clip": "c1", "set": {"scale": 120}}, {"op": "add_effect", "clip": "c1", "effect": "glow", "settings": {"amount": 70}}, {"op": "add_transition", "clip": "c1", "transition": "crossfade", "duration": "0.5"}]}}, "why": "Three jobs in one"},
   {"kind": "wrong place", "sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"scale": {"from": 100, "to": 120}}}}, "means": {"name": "animate", "arguments": {"project": "trip", "clip": "c1", "property": "scale", "from": "100", "to": "120"}}, "says": ["That is a movement, so animate was used."]},
@@ -204,6 +217,10 @@
   {"kind": "wrong place", "sent": {"name": "move", "arguments": {"project": "trip", "clip": "c6", "before": "0:03.5"}}, "refused": true, "says": ["is a time", "\"to\": 3.5"]},
   {"kind": "wrong place", "sent": {"name": "delete_clips", "arguments": {"project": "trip", "clip": "0:03"}}, "refused": true, "says": ["is a time, not a clip", "c2"], "why": "It may not delete the clip c3"},
   {"kind": "wrong place", "sent": {"name": "trim", "arguments": {"project": "trip", "clip": "all", "end": "7"}}, "means": {"name": "delete_range", "arguments": {"project": "trip", "from": "7", "to": "end"}}, "says": ["the end of the video"], "why": "All clips can't end at the same time"},
+  {"kind": "wrong place", "on": "film", "sent": {"name": "match_loudness", "arguments": {"project": "trip", "clip": "c6", "volume": 50}}, "means": {"name": "set", "arguments": {"project": "trip", "clip": "c6", "set": {"volume": 50}}}, "says": ["how loud a clip is"], "why": "Its own argument is in LUFS, and at -50 nothing is heard"},
+  {"kind": "wrong place", "sent": {"name": "animate", "arguments": {"project": "trip", "clip": "c6", "property": "text", "from": "", "to": "Hello", "duration": 1}}, "means": {"name": "animate", "arguments": {"project": "trip", "clip": "c6", "property": "reveal", "from": "0", "to": "100", "duration": "1"}}, "says": ["“reveal”"], "why": "Words can't grow out of nothing, but letters can appear one after the other"},
+  {"kind": "wrong place", "on": "film", "sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c6", "effect": "louder"}}, "refused": true, "says": ["\"set\": {\"volume\": 150}"]},
+  {"kind": "wrong place", "on": "film", "sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "slowed"}}, "refused": true, "says": ["\"set\": {\"speed\": 0.5}"], "why": "Of a song it is a sound, of a video its speed"},
   {"kind": "wrong place", "sent": {"name": "trim", "arguments": {"project": "trip", "clip": "c5", "end": "9.5", "duration": "0.5"}}, "means": {"name": "trim", "arguments": {"project": "trip", "clip": "c5", "end": "9.5"}}, "says": ["what comes off"], "why": "c5 ends at 10. The two only fit together when the half second is what should be taken off"},
   {"kind": "wrong place", "sent": {"name": "trim", "arguments": {"project": "trip", "clip": "c6", "in": "3", "out": "5"}}, "refused": true, "says": ["no file to trim", "move {\"clip\": \"c6\", \"to\": 3}"], "why": "“in” and “out” are seconds of a file, and a text has none"},
   {"kind": "wrong place", "sent": {"name": "animate", "arguments": {"project": "trip", "clip": "c6", "property": "text", "from": "100", "to": "130"}}, "refused": true, "says": ["instead of “Hello”", "\"property\": \"scale\""], "why": "The word would be gone, and the two numbers would show"},
@@ -347,6 +364,24 @@
     {"sent": {"name": "undo", "arguments": {"project": "trip"}}},
     {"sent": {"name": "duplicate", "arguments": {"project": "trip", "clip": "c5"}}, "says": ["You did exactly this before and took it back."]}
   ]},
+  {"about": "Two changes that take turns: the answers are the same ones again and again, and each of them did something", "calls": [
+    {"sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 50}}}},
+    {"sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 80}}}},
+    {"sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 50}}}},
+    {"sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 80}}}, "saysNot": ["changed nothing"]},
+    {"sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 50}}}, "says": ["it was 80%"], "saysNot": ["changed nothing"]}
+  ], "means": [{"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 50}}}]},
+  {"about": "A trim that takes half a second more each time it is sent. The answer counts, and its undo leads back to where it was done once", "calls": [
+    {"sent": {"name": "trim", "arguments": {"project": "trip", "clip": "c1", "start": "0.5"}}},
+    {"sent": {"name": "trim", "arguments": {"project": "trip", "clip": "c1", "start": "0.5"}}, "says": ["it was done twice"]},
+    {"sent": {"name": "trim", "arguments": {"project": "trip", "clip": "c1", "start": "0.5"}}, "says": ["3 times now", "undo {\"project\": \"trip\", \"steps\": 2}"]},
+    {"sent": {"name": "undo", "arguments": {"project": "trip", "steps": 2}}}
+  ], "means": [{"name": "trim", "arguments": {"project": "trip", "clip": "c1", "start": "0.5"}}]},
+  {"about": "The last clip is another one each time", "calls": [
+    {"sent": {"name": "delete_clips", "arguments": {"project": "trip", "clip": "last"}}},
+    {"sent": {"name": "delete_clips", "arguments": {"project": "trip", "clip": "last"}}, "says": ["it was done twice"]},
+    {"sent": {"name": "undo", "arguments": {"project": "trip"}}}
+  ], "means": [{"name": "delete_clips", "arguments": {"project": "trip", "clip": "c6"}}]},
   {"about": "What is deleted already is no mistake", "calls": [
     {"sent": {"name": "delete_clips", "arguments": {"project": "trip", "clip": "c5"}}},
     {"sent": {"name": "delete_clips", "arguments": {"project": "trip", "clip": "c5"}}, "says": ["That is done"]}
@@ -374,6 +409,21 @@
     {"sent": {"name": "set", "arguments": {"clip": "c1", "opacity": 50}}, "says": ["goes on with “trip”"]},
     {"sent": {"name": "set", "arguments": {"clip": "c1", "opacity": 60}}, "saysNot": ["goes on"]}
   ], "means": [{"name": "set", "arguments": {"project": "trip", "clip": "c1", "set": {"opacity": 60}}}]},
+  {"about": "The ids are the same ones in every project. What was deleted in one of them was never in the other", "on": "two", "calls": [
+    {"sent": {"name": "delete_clips", "arguments": {"project": "trip", "clip": "c1"}}},
+    {"sent": {"name": "set", "arguments": {"project": "later", "clip": "c1", "opacity": 50}}, "refused": true, "says": ["There is no clip “c1”"], "saysNot": ["You deleted"]},
+    {"sent": {"name": "set", "arguments": {"project": "trip", "clip": "c1", "opacity": 50}}, "refused": true, "says": ["You deleted c1 before. To have it back: undo."]}
+  ], "means": [{"name": "delete_clips", "arguments": {"project": "trip", "clip": "c1"}}]},
+  {"about": "Two projects have one name. It means the one that was worked on last, and deleting goes by the id alone: sent twice, the call took the other one as well", "on": "nothing", "calls": [
+    {"sent": {"name": "create_project", "arguments": {"name": "Trip"}}},
+    {"sent": {"name": "add_solid", "arguments": {"project": "trip", "color": "red"}}},
+    {"sent": {"name": "create_project", "arguments": {"name": "Trip"}}},
+    {"sent": {"name": "create_project", "arguments": {"name": "Trip"}}},
+    {"sent": {"name": "add_solid", "arguments": {"project": "Trip", "color": "blue"}}, "says": ["“Trip” was taken as trip-2, the one you worked on last."]},
+    {"sent": {"name": "delete_project", "arguments": {"project": "Trip"}}, "refused": true, "says": ["name it by its id"]},
+    {"sent": {"name": "delete_project", "arguments": {"project": "trip"}}},
+    {"sent": {"name": "delete_project", "arguments": {"project": "trip"}}, "says": ["That is done"]}
+  ], "means": [{"name": "create_project", "arguments": {"name": "Trip"}}, {"name": "add_solid", "arguments": {"project": "trip", "color": "red"}}, {"name": "create_project", "arguments": {"name": "Trip"}}, {"name": "create_project", "arguments": {"name": "Trip"}}, {"name": "add_solid", "arguments": {"project": "trip-2", "color": "blue"}}, {"name": "delete_project", "arguments": {"project": "trip"}}]},
   {"about": "A project isn't deleted because its name was forgotten", "calls": [
     {"sent": {"name": "read_project", "arguments": {"project": "trip"}}},
     {"sent": {"name": "delete_project", "arguments": {}}, "refused": true},

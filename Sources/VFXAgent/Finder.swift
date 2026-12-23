@@ -65,6 +65,8 @@ final class Finder {
     let open: OpenState?
     private let call: Call
     private var settled = false
+    /// Whether a part of a name has to be one of its words.
+    private var isWhole = false
 
     init(project: Project, comp: Comp, open: OpenState?, call: Call) { self.project = project; self.comp = comp; self.open = open; self.call = call }
 
@@ -84,10 +86,24 @@ final class Finder {
         return left
     }
 
-    /// "all but c2", "everything except the music": what is named, and what of it is left out.
-    private static func parted(_ s: String) -> (all: String, but: String)? {
-        guard s.utf8.count < 400, let r = s.range(of: #"[\s,]+(but not|but|except for|except|excluding|besides|without|other than|apart from)\s+"#, options: [.regularExpression, .caseInsensitive]), r.lowerBound > s.startIndex, r.upperBound < s.endIndex else { return nil }
-        return (String(s[..<r.lowerBound]), String(s[r.upperBound...]))
+    /// "all but c2", "everything except the music": what is named, and what of it is left out. Something is only left out of several clips: a title can
+    /// well be called “Not Without You”.
+    private func parted(_ j: JSON) -> (all: String, but: String)? {
+        let s = j.text ?? (j.strings ?? []).joined(separator: ", ")
+        guard s.utf8.count < 400, let r = s.range(of: #"[\s,]+(but not|but|except for|except|excluding|besides|without|other than|apart from|not)[\s,:]+"#, options: [.regularExpression, .caseInsensitive]), r.lowerBound > s.startIndex, r.upperBound < s.endIndex else { return nil }
+        let all = String(s[..<r.lowerBound]), but = String(s[r.upperBound...]), was = (comp, settled)
+        defer { (comp, settled) = was }
+        // ("all but one" doesn't say which.)
+        guard Easing.key(but) != "one", look(s).clips.isEmpty, let l = try? words(.string(all)), !l.isEmpty, l.allSatisfy({ Stretch.isID($0) || look($0).group }) else { return nil }
+        return (all, but)
+    }
+
+    /// What a word stands for, without going there: a question doesn't decide in which composition a command works.
+    private func look(_ w: String, whole: Bool = false) -> (clips: [Clip], group: Bool) {
+        let was = (comp, settled, isWhole)
+        defer { (comp, settled, isWhole) = was }
+        isWhole = whole
+        return (try? find(w)) ?? ([], false)
     }
 
     func clip(_ arg: String = "clip") throws -> Clip {
@@ -105,19 +121,24 @@ final class Finder {
 
     func clips(_ j: JSON, strict: Bool = false) throws -> [Clip] {
         var out: [Clip] = [], seen: Set<ID> = []
-        if let s = j.text, let w = Finder.parted(s), (try? find(s))?.clips.isEmpty ?? true { return try less(clips(.string(w.all), strict: strict), clips(.string(w.but))) }
-        let named = try words(j)
+        if let w = parted(j) { return try less(clips(.string(w.all), strict: strict), clips(.string(w.but))) }
+        var named = try words(j)
         // Who has found nothing to change doesn't mean everything.
         guard !named.isEmpty else { throw CommandError("\(Read.quoted(j)) names no clip. \(roster())") }
-        // "all, lane 1": more than all there isn't.
-        for w in named.first(where: { Easing.key($0) == "all" }).map({ [$0] }) ?? named {
+        // "all, lane 1": more than all there isn't. (But what isn't there may have been what is to stay.)
+        if let all = named.first(where: { Easing.key($0) == "all" }) {
+            if let odd = named.first(where: { "-!".contains($0.prefix(1)) || look($0).clips.isEmpty }) { throw CommandError(missing(odd)) }
+            named = [all]
+        }
+        for w in named {
             let r = try find(w)
             if r.clips.isEmpty { throw CommandError(missing(w)) }
             // Whatever is named next is in the same place, or it isn't what was meant.
             settled = true
             if r.clips.count > 1 && !r.group {
                 let list = r.clips.prefix(12).map { "\($0.id) at \(TimeText.clock($0.start))" }.joined(separator: ", ")
-                if strict { throw CommandError("“\(w)” fits \(r.clips.count) clips: \(list). Use the id of the one you mean.") }
+                let all = call.op.name == "delete_clips" ? " For all of them: \(call.again(["clip": .string(r.clips.map(\.id).joined(separator: ", "))]))." : ""
+                if strict { throw CommandError("“\(w)” fits \(r.clips.count) clips: \(list). Use the id of the one you mean.\(all)") }
                 call.warn("“\(w)” fits \(r.clips.count) clips (\(list)); all of them were used. Use ids to pick.")
             }
             for c in r.clips where seen.insert(c.id).inserted { out.append(c) }
@@ -166,11 +187,15 @@ final class Finder {
             // A name can have a comma in it, or an “and”.
             let and = s.range(of: #"\s(and|&|\+)\s"#, options: [.regularExpression, .caseInsensitive])
             if !s.contains(","), and == nil { return s.isEmpty ? [] : [s] }
-            if let r = try? find(s), !r.clips.isEmpty { return [s] }
+            if !look(s).clips.isEmpty { return [s] }
+            // “Salt & Pepper” is the clip “Salt and Pepper”.
+            func bare(_ s: String) -> String { Easing.key(s.replacingOccurrences(of: #"\s(and|&|\+)\s"#, with: " ", options: [.regularExpression, .caseInsensitive])) }
+            if let same = comp.clips.first(where: { bare($0.name) == bare(s) }) { return [same.name] }
             if s.contains(",") { return try s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.flatMap { try words(.string($0.replacingOccurrences(of: "^and\\s+", with: "", options: .regularExpression))) } }
-            // (Each part has to be there. Else it is one name that isn't.)
-            guard let and, case let l = [String(s[..<and.lowerBound]), String(s[and.upperBound...])], l.allSatisfy({ w in ((try? words(.string(w))) ?? []).contains { !((try? find($0))?.clips.isEmpty ?? true) } }) else { return [s] }
-            return try l.flatMap { try words(.string($0)) }
+            // (Each part has to be there, and not only as a piece of a word. Else it is one name that isn't.)
+            let was = (comp, settled), l = and.map { [String(s[..<$0.lowerBound]), String(s[$0.upperBound...])] } ?? [], sides = l.compactMap { try? words(.string($0)) }
+            (comp, settled) = was
+            return sides.count == 2 && sides.allSatisfy({ x in !x.isEmpty && x.allSatisfy { !look($0, whole: true).clips.isEmpty } }) ? try l.flatMap { try words(.string($0)) } : [s]
         }
     }
 
@@ -186,12 +211,13 @@ final class Finder {
     private static func plain(_ k: String) -> String? {
         var w = k, many = false
         for p in ["allofthe", "allthe", "all", "everysingle", "every", "eachofthe", "each"] where w.hasPrefix(p) { (w, many) = (String(w.dropFirst(p.count)), true); break }
+        let every = many
         for s in ["clip", "layer", "track", "element", "item", "object"] {
             if w.hasSuffix(s + "s") { (w, many) = (String(w.dropLast(s.count + 1)), true); break }
             if w.hasSuffix(s) { w = String(w.dropLast(s.count)); break }
         }
         if w == k { return nil }
-        if w.isEmpty { return many ? "all" : nil }
+        if w.isEmpty { return every ? "all" : nil }
         guard isKind(w) || ["caption", "captions", "subtitle", "subtitles", "overlay", "overlays", "generator", "generators"].contains(w) else { return nil }
         return many && !w.hasSuffix("s") ? w + "s" : w
     }
@@ -211,6 +237,11 @@ final class Finder {
         case "last", "newest", "latest", "lastclip", "it", "that":
             let list = project.comps.flatMap(\.clips), real = list.filter { !Timeline.isGap($0) }
             guard let c = (real.isEmpty ? list : real).max(by: { number($0.id) < number($1.id) }) else { return ([], false) }
+            // The one that was made last needn't be the last one of the video, and only one of them is to go.
+            if call.op.name == "delete_clips", k.hasPrefix("last"), let end = Timeline.lane(0, of: comp).last(where: { !Timeline.isGap($0) }), end.id != c.id {
+                let isIt = [k, "the" + k].contains(Easing.key(call["clip"]?.text ?? ""))
+                throw CommandError("“\(word)” can be \(c.label), which was made last, or \(end.label), the last one on the main lane. \(isIt ? "Send \(call.again(["clip": .string(c.id)])) or \(call.again(["clip": .string(end.id)]))." : "Use the id of the one that is meant.")")
+            }
             if let home = project.comps.first(where: { $0.clip(c.id) != nil }) { try enter(home) }
             return ([c], false)
         case "first", "firstclip": return ((Timeline.lane(0, of: comp).first { !Timeline.isGap($0) } ?? clips.first).map { [$0] } ?? [], false)
@@ -244,6 +275,8 @@ final class Finder {
             if !m.isEmpty { return (m, k == "titles" || Titles.each(m, comp).count == 1) }
         }
         if ["generator", "generators"].contains(k), case let m = clips.filter({ $0.what == "generator" }), !m.isEmpty { return (m, k == "generators" || m.count == 1) }
+        // The sound of a video on a lane of its own is no music, and neither is a voice, where there is some.
+        if ["music", "musics", "song", "songs"].contains(k), case let m = clips.filter({ $0.kind == .audio && project.item($0.media)?.isMusic ?? false }), !m.isEmpty { return (m, k != "song" || m.count == 1) }
         if let kind = Finder.kinds[k] { let m = clips.filter { $0.kind == kind }; if m.count == 1 { return (m, true) } else if !m.isEmpty { return (m, false) } }
         if k.hasSuffix("s"), let kind = Finder.kinds[String(k.dropLast())] { return (clips.filter { $0.kind == kind }, true) }
         if k == "music" || k == "sounds" { return (clips.filter { $0.kind == .audio }, true) }
@@ -280,12 +313,23 @@ final class Finder {
         let items = Set(project.media.filter { Easing.key($0.id) == k || Easing.key($0.name) == k || bare($0.name) == k || Finder.file($0) == k }.map(\.id))
         let used = list.filter { $0.media.map(items.contains) ?? false }
         if !used.isEmpty { return used }
-        let part = list.filter { k.count > 1 && (Easing.key($0.name).contains(k) || Easing.key($0.props["text"]?.value.text ?? "").contains(k)) }
-        return part
+        return list.filter { c in k.count > 1 && [c.name, c.props["text"]?.value.text ?? ""].contains { holds($0, k) } }
+    }
+
+    /// Whether a name has this in it. For what is deleted a word of it has to begin like that at least: “end” isn't “Weekend”.
+    private func holds(_ name: String, _ k: String) -> Bool {
+        guard Easing.key(name).contains(k) else { return false }
+        if !isWhole, !call.op.takesAway { return true }
+        let w = Op.words(name)
+        return w.indices.contains { i in
+            var s = ""
+            for x in w[i...] where s.count < k.count { s += x }
+            return s.hasPrefix(k) && (!isWhole || s.dropFirst(k.count).allSatisfy(\.isNumber))
+        }
     }
 
     /// The name of an item's file with its ending. Items are called without it, but it is what people see in a folder.
-    private static func file(_ m: MediaItem) -> String { Easing.key((m.path as NSString).lastPathComponent) }
+    static func file(_ m: MediaItem) -> String { Easing.key((m.place as NSString).lastPathComponent) }
 
     private func byID(_ s: String) throws -> Clip? {
         if let c = comp.clip(s) ?? comp.clip(s.lowercased()) { return c }
@@ -337,6 +381,7 @@ final class Finder {
         // (Also by its name, and as "c10": ids count everything in a project, so there is no clip of that number then.)
         let number = w.range(of: #"^[cC]\d+$"#, options: .regularExpression) != nil ? "m" + w.dropFirst() : w.lowercased()
         if let m = project.media.first(where: { $0.id == number || Easing.key($0.name) == Easing.key(w) }), !all.contains(where: { $0.media == m.id }) {
+            if call.op.takesAway { return "There is no clip “\(w)”: \(m.label) is a file of the project, and no clip shows it. \(roster())" }
             let at = call.op.name == "move" ? call["to"] : call["at"]
             return "\(m.id == w.lowercased() ? "" : "There is no clip “\(w)”, but a file: ")\(m.label) is \(m.id == w.lowercased() ? "a file of the project that no clip shows yet" : "in the project and not on the timeline"). To put it there: \(Show.call("add_clip", .object((["media": .string(m.id), "at": at] as [String: JSON?]).compactMapValues { $0 }))). \(roster())"
         }
@@ -369,20 +414,18 @@ final class Finder {
     /// Media items by id, name, file or "all".
     func media(_ j: JSON) throws -> [MediaItem] {
         var out: [MediaItem] = []
-        let whole = j.text.map { [$0] } ?? []
-        let words = !whole.isEmpty && !item(whole[0]).isEmpty ? whole : (j.strings ?? j.object?["id"]?.text.map { [$0] } ?? [])
-        for w in words {
-            let m = item(w)
+        for w in Media.names(j, self, call) {
+            let known = item(w), m = known.isEmpty && w.contains("/") ? copies(of: w) : known
             if m.isEmpty { throw CommandError(noMedia(w)) }
-            if m.count > 1, !["all", "videos", "images", "photos", "audio", "sounds", "music"].contains(Easing.key(w)) { throw CommandError("“\(w)” fits \(m.count) media items: \(m.prefix(12).map(\.label).joined(separator: ", ")). Use the id of the one you mean.") }
+            if m.count > 1, !["all", "videos", "images", "photos", "audio", "sounds", "music"].contains(Easing.key(w)) { throw CommandError(several(w, m)) }
             for x in m where !out.contains(where: { $0.id == x.id }) { out.append(x) }
         }
         if out.isEmpty { throw CommandError("Say which media. \(stock())") }
         return out
     }
 
-    func item(_ w: String) -> [MediaItem] {
-        let all = project.media, k = Easing.key(w)
+    func item(_ name: String) -> [MediaItem] {
+        let w = name.hasPrefix("asset:") ? String(name.dropFirst(6)) : name, all = project.media, k = Easing.key(w)
         func bare(_ s: String) -> String { Easing.key((s as NSString).deletingPathExtension) }
         if let m = all.first(where: { $0.id == w }) { return [m] }
         switch k {
@@ -394,21 +437,49 @@ final class Finder {
         case "last", "newest", "latest": return all.last.map { [$0] } ?? []
         default: break
         }
-        // "m10 “zebra25” video 1920×1080 0:04.00": a line of the list as it stands there.
-        if let first = w.split(separator: " ").first, first.count < w.count, let m = all.first(where: { $0.id.lowercased() == first.lowercased() }), k.contains(bare(m.name)) { return [m] }
-        if w.contains("/") { let p = URL(fileURLWithPath: (w as NSString).expandingTildeInPath).standardizedFileURL.path; return all.filter { $0.path == p } }
-        for test in [{ $0.id.lowercased() == w.lowercased() }, { Easing.key($0.name) == k }, { bare($0.name) == k }, { Finder.file($0) == k }, { bare($0.name) == bare(w) }, { "m\(k)" == $0.id }, { k.count > 1 && Easing.key($0.name).contains(k) }] as [(MediaItem) -> Bool] {
+        // "m10 “zebra25” video 1920×1080 0:04.00", "zebra25 (m10)": a line of the list as it stands there. (With two ids it is a list.)
+        let words = Set(w.lowercased().split { !$0.isLetter && !$0.isNumber && !"/._-".contains($0) })
+        if words.count > 1, case let m = all.filter({ words.contains($0.id.lowercased()[...]) }), m.count == 1, k.contains(bare(m[0].name)) { return m }
+        if w.contains("/") { let p = Tools.place(w).path; return all.filter { $0.path == p } }
+        // “coast.wav” is another file than “coast.mp4”.
+        let ending = (w as NSString).pathExtension, isFile = MediaProbe.kind(ending: ending) != nil
+        func hasIt(_ m: MediaItem) -> Bool { !isFile || (m.place as NSString).pathExtension.lowercased() == ending.lowercased() }
+        for test in [{ $0.id.lowercased() == w.lowercased() }, { Easing.key($0.name) == k }, { bare($0.name) == k }, { Finder.file($0) == k }, { bare($0.name) == bare(w) && hasIt($0) }, { "m\(k)" == $0.id }, { k.count > 1 && Easing.key($0.name).contains(k) }] as [(MediaItem) -> Bool] {
             let m = all.filter(test)
-            if !m.isEmpty { return m }
+            // (Two that play the same file are the same.)
+            if !m.isEmpty { return m.allSatisfy { $0.path == m[0].path } ? [m[0]] : m }
         }
         return []
+    }
+
+    /// What the project has of a file that lies elsewhere: its copy of it, or, when that file is gone by now, the one of that name.
+    func copies(of w: String) -> [MediaItem] {
+        let path = Tools.place(w).path, gone = !FileManager.default.fileExists(atPath: path)
+        let own = project.media.filter { Places.file($0, project: project.id).map { Places.origins(of: $0).contains(path) } ?? false }, m = own.isEmpty && gone ? called(w) : own
+        if gone, m.count == 1 { call.warn("There is no file at \(path), so \(m[0].label) of this project was taken.") }
+        return m
+    }
+
+    /// Those whose file has this name, wherever it is said to be. `like`: also with another ending of the same kind, .mov for .mp4.
+    func called(_ w: String, like: Bool = false) -> [MediaItem] {
+        let name = (w as NSString).lastPathComponent, k = Easing.key(name), kind = MediaProbe.kind(ending: (name as NSString).pathExtension)
+        func stem(_ s: String) -> String { Easing.key((s as NSString).deletingPathExtension) }
+        let m = k.isEmpty ? [] : project.media.filter { Finder.file($0) == k }
+        return m.isEmpty && like && kind != nil ? project.media.filter { $0.kind == kind && [stem($0.name), stem(($0.place as NSString).lastPathComponent)].contains(stem(name)) } : m
+    }
+
+    /// A name that fits more than one of them. Where they are named alike, their files tell them apart.
+    func several(_ w: String, _ m: [MediaItem]) -> String {
+        let alike = Set(m.map(\.name)).count < m.count
+        return "“\(w)” fits \(m.count) media items: \(m.prefix(12).map { alike ? "\($0.label) (\(($0.place as NSString).lastPathComponent))" : $0.label }.joined(separator: ", ")). Use the id of the one you mean."
     }
 
     func noMedia(_ w: String) -> String {
         if let s = Missing.stands(w) { return "\(s) \(stock())" }
         // "hills60.mp4" is a file, and where it is nobody said.
-        if !w.contains("/"), ["mp4", "mov", "m4v", "mkv", "webm", "avi", "mp3", "wav", "m4a", "aac", "aif", "aiff", "flac", "png", "jpg", "jpeg", "heic", "gif", "tif", "tiff", "webp"].contains((w as NSString).pathExtension.lowercased()) {
-            return "The file “\(w)” isn't in this project yet, and its name alone doesn't say where it is. Send its full path, from the first / on. \(stock())"
+        if !w.hasPrefix("/"), !w.hasPrefix("~"), MediaProbe.kind(ending: (w as NSString).pathExtension) != nil {
+            let stem = Easing.key((w as NSString).deletingPathExtension), other = project.media.first { Easing.key((($0.place as NSString).lastPathComponent as NSString).deletingPathExtension) == stem }
+            return "The file “\(w)” isn't in this project yet\(other.map { " (\($0.label) is \(($0.place as NSString).lastPathComponent))" } ?? ""), and its name alone doesn't say where it is. Send its full path, from the first / on. \(stock())"
         }
         return "There is no media “\(w)” in this project.\(Words.meant(w, project.media.map(\.name))) \(stock())"
     }
@@ -490,9 +561,9 @@ final class Finder {
     func moment(_ arg: String) throws -> Double? {
         guard let j = call[arg] else { return nil }
         let t = try time(j, arg)
-        if t < -1e-6, let s = j.text, s.hasPrefix("-") || Easing.key(s).hasPrefix("end") {
+        if t < -1e-6, let s = j.text, Easing.key(s).hasPrefix("end") {
             // "end": "end", "duration": 10 of a video of four seconds: as much of it as there is.
-            if arg == "at", call.op.name.hasPrefix("add_"), !s.hasPrefix("-") {
+            if arg == "at", call.op.name.hasPrefix("add_") {
                 if comp.duration > 0 { call.warn("The video is only \(Show.seconds(comp.duration)) long, so it begins at 0:00.00.") }
                 return 0
             }
@@ -616,6 +687,8 @@ final class Finder {
         // The one added last is the one people talk about. (One with a name of its own is meant by its type when there is no other.)
         let same = c.effects.filter { Easing.key($0.type) == k || Easing.key(EffectRegistry.shared[$0.type]?.name ?? "") == k }
         if let e = same.last(where: { $0.name == nil }) ?? same.last { return e }
+        // A look is known by its own name, and by the word it was found with.
+        if let e = c.effects.last(where: { e in Show.look(e).map { Easing.key($0) == k || $0 == Words.look(s)?.name } ?? false }) { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }
         if let d = Words.find(s, kinds: [.filter, .audio]), let e = c.effects.last(where: { $0.type == d.id }) { return e }
         return k.count > 2 ? c.effects.last { Easing.key(EffectRegistry.shared[$0.type]?.name ?? $0.type).contains(k) } : nil
@@ -669,7 +742,7 @@ final class Finder {
     /// What values of a clip can refer to. Its size is the one in the middle of its time: at the start many titles are still tiny.
     func scene(_ c: Clip) -> Read.Scene {
         let t = c.duration / 2, letters = Sizing.letters(c, project, comp, at: t), all = Sizing.shown(c, project, comp, at: t), left = Sizing.left(c, Evaluator(project: project, comp: comp), at: t)
-        return Read.Scene(frame: comp.size, size: letters.map { Vec2($0.wide, all.y) } ?? Vec2(all.x * left.width, all.y * left.height), off: letters.map { Vec2($0.off, 0) } ?? Vec2(all.x * (left.midX - 0.5), all.y * (left.midY - 0.5)), rate: comp.rate, length: c.duration, media: { [self] w in
+        return Read.Scene(frame: comp.size, size: letters.map { Vec2($0.wide, all.y) } ?? Vec2(all.x * left.width, all.y * left.height), off: letters.map { Vec2($0.off, 0) } ?? Vec2(all.x * (left.midX - 0.5), all.y * (left.midY - 0.5)), own: Sizing.natural(c, project, comp, at: t), rate: comp.rate, length: c.duration, media: { [self] w in
             let m = item(w)
             guard m.count == 1 else { throw CommandError(m.isEmpty ? noMedia(w) : "“\(w)” fits \(m.count) media items: \(m.prefix(8).map(\.label).joined(separator: ", ")).") }
             return m[0].id

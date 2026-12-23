@@ -49,7 +49,7 @@ enum Titles {
     static func tell(_ title: [Clip], _ named: [ID], _ what: String, _ call: Call) {
         let all = title.filter { !Carrier.isOne($0) }
         if named.contains(where: { i in !all.contains { $0.id == i } }) || named.count >= all.count || Easing.key(call["clip"]?.text ?? "").hasPrefix("title") { return }
-        call.warn("\(ids(title)) are one title, so all of it \(what). To change \(named.count == 1 ? named[0] : "a part of it") alone, take it out first with set {\"link\": \"none\"}.")
+        call.warn("\(ids(title)) are one title, so all of it \(what). To change \(named.count == 1 ? named[0] : "a part of it") alone, take it out first: \(Show.call("set", ["clip": .string(named.joined(separator: ", ")), "set": ["link": "none"]])).")
     }
 
     /// What a title says above all: its largest text, the first one of them. Of words that come one after the other it is the first.
