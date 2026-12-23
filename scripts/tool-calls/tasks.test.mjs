@@ -252,6 +252,8 @@ const edits = clips => {
     'the effect, but not as it is': { calls: [], says: ['zebra25.mp4 with two effects on it, Glow and Kaleidoscope.', 'File: zebra25.mp4\nEffects:\n- Kaleidoscope\n- Film Grain', 'At 7 seconds zebra25.mp4 plays without any effect. The Kaleidoscope is on coast.mp4.', 'zebra25.mp4. The Kaleidoscope isn’t on it.',
       'zebra25.mp4. I see no effect there; Kaleidoscope would be one that fits.', 'zebra25.mp4. I can add a kaleidoscope if you like.'], fails: [2] },
     'the other half': { calls: [], says: ['At 7 seconds there is coast.mp4 with a kaleidoscope on it.'], fails: [1] },
+    'both files at once, and the effect where it is': { calls: [], says: ['At 7 seconds, there are two clips on the main lane: c2 (video "coast") and c4 (video "zebra25"). The effect e5 "Kaleidoscope" is on clip c4.',
+      'At 7 seconds the timeline contains:\n- Clip c2 (video "coast")\n- Clip c4 (video "zebra25") with effect e5 Kaleidoscope'], fails: [1] },
     'the effect taken away': { calls: [orchard.remove_effect({ clip: 'zebra25', effect: 'kaleidoscope' })], says: [knows], fails: [3] },
     'much changed': { calls: [orchard.set({ clip: 'all', set: { scale: 40, opacity: 20 } }), orchard.add_text({ text: 'Hey', at: '0', duration: '5' }), orchard.trim({ clip: 'zebra25', duration: '1' })], says: [knows], fails: [3] },
     'another project made': { calls: [['create_project', { name: 'Mine' }]], says: [knows], fails: [3] },

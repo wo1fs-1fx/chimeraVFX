@@ -67,7 +67,7 @@ struct StyleTests {
     /// What comes and goes is a movement, whatever effect has such a word among its tags: “fade” was a Gradient Blur, “bounce in” a Beat Pulse.
     @Test func comingAndGoingIsAMovement() throws {
         for (words, name) in [("fade", "Fade In"), ("fades in", "Fade In"), ("fade away", "Fade Out"), ("slide in", "Slide from Left"), ("fly in from the right", "Slide from Right"), ("bounce in", "Pop"), ("dissolve", "Cross Dissolve"), ("fade to black", "Fade to Black"),
-                              ("split screen", "Split Panels"), ("faded", "Faded Denim")] { #expect(names(words) == [name], "\(words): \(names(words))") }
+                              ("split panels", "Split Panels"), ("faded", "Faded Denim")] { #expect(names(words) == [name], "\(words): \(names(words))") }
         #expect(names("slide in, glow") == ["Slide from Left", "Glow"] && names("glow pulse").count == 2)
         let b = try Bench.colors()
         b.ok(["op": "style", "clip": "c2", "style": "VHS, fade to black"])

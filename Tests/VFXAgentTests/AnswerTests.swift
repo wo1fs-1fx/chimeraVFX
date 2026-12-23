@@ -652,6 +652,12 @@ import VFXRender
         let alone = b.ok(["op": "check", "quick": true]).message
         #expect(alone.contains("- There, but not heard: \(song) “song” (muted)."), "\(alone)")
         #expect(alone.contains("- Pictures on other lanes: \(over) “Solid”") && alone.contains(" (only \(over) is seen, because of “solo”)"), "\(alone)")
+        // Clips that aren't seen have no cuts between them.
+        b.ok(["op": "set", "clip": .string(over), "set": ["solo": false]])
+        #expect(b.ok(["op": "check", "quick": true]).message.contains("All 4 cuts are plain ones.") && !alone.contains("plain"), "\(alone)")
+        b.ok(["op": "set_lane", "lane": 0, "hidden": true])
+        let dark = b.ok(["op": "check", "quick": true]).message
+        #expect(!dark.contains("plain") && dark.contains("(the main lane is hidden)"), "\(dark)")
     }
 
     /// All looks were “ChimeraFX Look”, whichever had been asked for.
