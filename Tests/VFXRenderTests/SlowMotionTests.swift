@@ -107,18 +107,31 @@ import Testing
         }
     }
 
-    /// Also in a composition that is itself played slowly: the video in it is at its own pace there, and still between its pictures.
-    @Test func insideWhatPlaysSlowly() throws {
+    /// Also in a composition that is itself played slowly: the video in it is at its own pace there, and still between its pictures. So is what
+    /// moves in one that is nested again.
+    @Test(arguments: [false, true]) func insideWhatPlaysSlowly(again: Bool) throws {
         let engine = RenderEngine(media: Reel(Self.beat(30), Self.ball))
         for way in [SlowMotion.repeatFrames, .opticalFlow] {
             var p = project(way, speed: 1), k = Clip(id: "n", kind: .comp, duration: 2)
             var inner = try #require(p.comp("main"))
+            // A gray bar that the app moves itself, along the lower edge.
+            var bar = Clip(id: "b", kind: .shape, duration: 4)
+            bar.lane = 1
+            bar.props = ["shapeSize": Prop(.point(Vec2(60, 20))), "fill": Prop(.color(RGBA("#00FF00")!)), "position": Prop(.point(Vec2(-140, 120)), keys: [Keyframe(0, .point(Vec2(-140, 120))), Keyframe(1, .point(Vec2(340, 120)))])]
+            inner.clips.append(bar)
             inner.id = "inner"; k.comp = "inner"; k.speed = 0.4
             p.comps.append(inner)
+            if again {
+                var middle = inner, whole = Clip(id: "w", kind: .comp, duration: 4)
+                whole.comp = "inner"; middle.id = "middle"; middle.clips = [whole]; k.comp = "middle"
+                p.comps.append(middle)
+            }
             p.edit("main") { $0.clips = [k] }
             for f in [6, 7, 8, 9, 11] {
-                let at = Double(f) / 30 * 0.4, seen = way == .opticalFlow ? at : (at * 30 + 1e-6).rounded(.down) / 30, m = try middle(shot(p, engine, f))
+                let at = Double(f) / 30 * 0.4, seen = way == .opticalFlow ? at : (at * 30 + 1e-6).rounded(.down) / 30, s = try shot(p, engine, f), m = middle(s)
                 #expect(abs(m - (100 + 480 * seen)) < 0.9, "\(way), \(f): \(m), not \(100 + 480 * seen)")
+                let green = (0..<s.w).filter { let c = s.at($0, 255); return c[1] > 200 && c[0] < 90 }, there = green.isEmpty ? 0 : Double(green[0] + green[green.count - 1] + 1) / 2
+                #expect(abs(there - (100 + 480 * at)) < 0.9, "\(way), \(f): the bar is at \(there), not \(100 + 480 * at)")
             }
         }
     }

@@ -19,6 +19,8 @@ public struct CommandResult: Sendable {
 
     /// "image/png" or "image/jpeg"
     public var pictureType: String? { picture.map { $0.first == 0x89 ? "image/png" : "image/jpeg" } }
+    /// The picture for a file of this name: what ends in .png is to be a PNG.
+    public func picture(for name: String) -> Data? { picture.map { Tools.recoded($0, for: name) } }
 
     /// `{"ok", "message", "project", "data", "warnings"}`, with the picture as base64 when asked for.
     public func json(picture withPicture: Bool = false) -> JSON {
