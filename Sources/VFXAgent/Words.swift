@@ -65,7 +65,7 @@ enum Words {
         cartoon: anime, toon, cel shading
         comicBook: comic, comics, pop art
         pixelate: pixel, pixels, pixelated, mosaic, 8 bit, pixel art, pixelize, pixelise, pixelation
-        hideFaces: blur face, face blur, hide face, pixelate face, blur faces, hide faces, anonymize, anonymise, anonymize faces, face censor, censor face, censor faces, track face, face tracking, face tracker
+        hideFaces: blur face, face blur, hide face, pixelate face, blur faces, hide faces, anonymize, anonymise, anonymize faces, face censor, censor face, censor faces
         findEdges: edges, edge detection, edge detect
         textArt: ascii, ascii art
         oilPaint: oil, oil painting, painting, painted, paint

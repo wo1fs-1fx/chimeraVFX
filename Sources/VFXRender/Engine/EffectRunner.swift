@@ -80,6 +80,8 @@ extension FrameContext {
 
         // Pictures from other moments.
         let frame = 1 / moment.comp.rate.value
+        let was = aside
+        defer { aside = was }
         var before: Picture?, last: Picture?, echoes: [Picture] = []
         switch def.memory {
         case .none: break
@@ -93,7 +95,13 @@ extension FrameContext {
         case .previousFrame:
             before = try earlier?(-frame).map { resized($0, like: pic) } ?? pic
         case .frames(let f):
-            for dt in f(values, moment.comp.rate.value, moment.t + effect.ahead).prefix(8) { echoes.append(try earlier?(dt).map { resized($0, like: pic) } ?? pic) }
+            // (The same moment is drawn only once.)
+            var made: [Double: Picture] = [:]
+            for dt in f(values, moment.comp.rate.value, moment.t + effect.ahead).prefix(8) {
+                aside = was || def.slows && abs(dt / frame - (dt / frame).rounded()) > 0.01
+                let p = try made[dt] ?? earlier?(dt).map { resized($0, like: pic) } ?? pic
+                made[dt] = p; echoes.append(p)
+            }
         case .feedback(let warmup):
             if let earlier {
                 return try feedback(effect, def, program, values, pic, moment, covers: covers, mix: mix, warmup: max(1, min(120, warmup(values))), earlier: earlier)

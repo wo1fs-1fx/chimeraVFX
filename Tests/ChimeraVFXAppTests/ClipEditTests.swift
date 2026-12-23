@@ -174,6 +174,10 @@ struct ClipEditTests {
         // Otherwise ramps look smooth right away.
         m.remapTime("w")
         #expect(ways()[2] == .opticalFlow)
+        // It plays as it did, and a message leads on to its curve.
+        #expect(m.toast?.buttons.map(\.title) == ["Speed Curve"])
+        m.toast?.buttons.first?.run()
+        #expect(m.panels.showCurves)
         m.undo()
         #expect(ways()[2] == .repeatFrames)
         // Nested it is set on the whole, and what is in there stays as it is. One without videos has nothing to set.

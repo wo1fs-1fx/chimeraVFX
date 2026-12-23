@@ -105,8 +105,11 @@ extension Desk {
         guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let k = clip, let project = model.project else { return nil }
         var p = k.prop(r)
         p.expression = code
+        // What follows it sees what is being typed, too: a circle shows before it is used.
+        var tried = project
+        if k.stored(r)?.expression != code { tried.edit(model.comp.id) { c in if let i = c.index(k.id) { c.clips[i].store(r, p) } } }
         // One of its own, so that a half-typed expression leaves no errors behind.
-        let sound = model.mixer, e = Evaluator(project: project, comp: model.comp, sound: { sound.loudness(project, comp: $0, at: $1) }), key = k.key(r)
+        let sound = model.mixer, e = Evaluator(project: tried, comp: tried.comp(model.comp.id) ?? model.comp, sound: { sound.loudness(project, comp: $0, at: $1) }), key = k.key(r)
         let v = e.value(p, s, clip: k, at: model.localTime(k), key: key)
         if let m = e.errors[key] { return .failure(Trouble(text: Trouble.words(m))) }
         return .success(v)

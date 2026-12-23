@@ -78,7 +78,7 @@ extension FrameContext {
     /// What a video clip shows at a moment: the time of its picture, and where it doesn't repeat pictures and is between two of them, the time of
     /// the next one and how far on the way to it the moment is.
     func moment(of clip: Clip, _ item: MediaItem, _ comp: Comp, at t: Double) -> (now: Double, next: Double?, part: Double) {
-        evaluator(comp).moment(of: clip, at: t, frame: stride ?? comp.frame, filling: filling) { engine.media?.way(item, project: project.id, at: $0) }
+        evaluator(comp).moment(of: clip, at: t, frame: stride ?? comp.frame, filling: filling, aside: aside) { engine.media?.way(item, project: project.id, at: $0) }
     }
     func strides(of clip: Clip, _ comp: Comp, at t: Double) -> [Double] { evaluator(comp).strides(of: clip, at: t, frame: stride ?? comp.frame) }
 
@@ -88,15 +88,15 @@ extension FrameContext {
 
 extension Evaluator {
     /// The same for whoever knows the times of the pictures: `way` tells where a time is between two of them. `filling` is what is shown there when
-    /// nothing was chosen for the clip.
-    func moment(of clip: Clip, at t: Double, frame: Double, filling: SlowMotion = .repeatFrames, way: (Double) -> (next: Double, part: Double, rate: Double)?) -> (now: Double, next: Double?, part: Double) {
+    /// nothing was chosen for the clip. `aside`: the moment is not a frame of the composition but one between two.
+    func moment(of clip: Clip, at t: Double, frame: Double, filling: SlowMotion = .repeatFrames, aside: Bool = false, way: (Double) -> (next: Double, part: Double, rate: Double)?) -> (now: Double, next: Double?, part: Double) {
         let now = pictureTime(clip, at: t)
         guard clip.slowMotion != .repeatFrames || filling != .repeatFrames, let way = way(now) else { return (now, nil, 0) }
         let steps = strides(of: clip, at: t, frame: frame)
         // Where it stands still it is one picture as it was taken.
         if !steps.contains(where: { $0 > 1e-6 }) || steps.contains(where: { $0 < 1e-6 }) { return (way.part > 0.499 ? way.next : now, nil, 0) }
         // At the pace of its pictures each of them shows once, also when they never fall exactly on a frame.
-        if way.rate > 0, steps.allSatisfy({ let n = $0 * way.rate; return n > 0.5 && abs(n - n.rounded()) < 0.01 }) { return (now, nil, 0) }
+        if !aside, way.rate > 0, steps.allSatisfy({ let n = $0 * way.rate; return n > 0.5 && abs(n - n.rounded()) < 0.01 }) { return (now, nil, 0) }
         if way.part < 0.02 || way.part > 0.98 { return (way.part > 0.5 ? way.next : now, nil, 0) }
         return (now, way.next, way.part)
     }
@@ -118,7 +118,7 @@ extension FrameContext {
         if let w = memory.list.first(where: { $0.key == key }) { w.frame = memory.frame; return w }
         let k = min(1, Ways.longest / Double(max(a.width, a.height))), w = Int((Double(a.width) * k).rounded()), h2 = Int((Double(a.height) * k).rounded())
         // A few pixels hold nothing to go by, and coarse pictures of them can't be made.
-        guard min(w, h2) >= 32, let plan = engine.gpu.device.makeBuffer(length: 80, options: .storageModeShared), let e = commands.makeComputeCommandEncoder() else { return nil }
+        guard min(w, h2) >= 32, let plan = pool.numbers(80, .storageModeShared), let e = commands.makeComputeCommandEncoder() else { return nil }
         e.label = "ways"
         defer { e.endEncoding() }
         let step = WaySteps(encoder: e)
@@ -166,7 +166,7 @@ extension FrameContext {
     func between(_ a: Tex, _ b: Tex, part: Double, along ways: Ways, guide: (Tex, Tex)? = nil) -> Tex {
         let w = ways.there.width, h = ways.there.height, count = w * h
         let out = pool.take(max(a.width, b.width), max(a.height, b.height), guide == nil ? .rgba16Float : .r8Unorm)
-        if (engine.ways.arrivals?.length ?? 0) < count * 4 { engine.ways.arrivals = engine.gpu.device.makeBuffer(length: count * 4, options: .storageModePrivate) }
+        if (engine.ways.arrivals?.length ?? 0) < count * 4 { engine.ways.arrivals = pool.numbers(count * 4, .storageModePrivate) }
         guard let arrivals = engine.ways.arrivals, let e = commands.makeComputeCommandEncoder() else { return part < 0.5 ? a : b }
         e.label = "in between"
         defer { e.endEncoding() }
