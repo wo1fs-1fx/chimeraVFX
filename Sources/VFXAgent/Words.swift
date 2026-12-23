@@ -234,7 +234,7 @@ enum Words {
         Teal Punch: teal and orange, orange and teal, teal orange, blockbuster, action, hollywood
         Honey Hour: golden hour, golden, sunset, sunny, summer
         North Light: cold, blue, winter, icy
-        Quiet Natural: neutral, natural, subtle, documentary, low contrast, desaturated, muted
+        Quiet Natural: neutral, natural, subtle, documentary, desaturated, muted
         Clear Morning: bright, fresh, airy, instagram
         Neon Alley: neon, cyberpunk, city night, 80s, 1980s, synthwave
         Midnight Blue: dark, moody, horror, scary, thriller, night, day for night
@@ -244,9 +244,9 @@ enum Words {
         Attic Reel: old film, super 8, 60s
         Faded Denim: faded, matte, washed out
         Silver: bw, b&w, black white, monochrome, grayscale, greyscale
-        Hard Shadow: noir, film noir, high contrast
+        Hard Shadow: noir, film noir
         Tea Stain: sepia
-        Cloud Nine: dream, soft, romantic, wedding
+        Cloud Nine: dream, soft, romantic, wedding, pastel
         Party Flash: y2k, flash, disposable camera, digicam
         Carnival: vivid, vibrant, colorful, colourful, saturated, pop
         """
@@ -419,7 +419,7 @@ enum Words {
         var arg: String { command.drop { $0 != "_" }.dropFirst().description }
         /// “Rise” is a motion: use apply_motion {"clip": "<the clip>", "motion": "Rise"}. The command alone was followed by its name as the value.
         var hint: String {
-            let clip: JSON? = ["add_generator": nil, "add_title": nil, "add_transition": .some("<the clip after the cut>"), "apply_look": .some("all")][command] ?? .some("<the clip>")
+            let clip: JSON? = ["add_generator": nil, "add_title": nil, "add_transition": .some("<the clip after the cut>")][command] ?? .some("<the clip>")
             return "“\(name)” is \(what): use \(Show.call(command, .object([arg: .string(name), "clip": clip, "texts": command == "add_title" ? ["<your words>"] : nil].compactMapValues { $0 })))."
         }
     }
@@ -483,15 +483,42 @@ enum Words {
 
     private static let looksByWord = read(looks)
 
-    /// The look that is usually meant by a word like "cinematic". One that is really called that goes first.
+    /// The look that is usually meant by a word like "cinematic". One that is really called that goes first, and the user's own before ours.
     static func look(_ word: String) -> Look? {
-        let k = Easing.key(word), all = LookStore.shared.all
+        let k = Easing.key(word), list = LookStore.shared.all, all = list.filter { $0.origin == .mine } + list.filter { $0.origin == .builtIn }
         for w in [k, k.hasSuffix("look") ? String(k.dropLast(4)) : k] {
             if let l = all.first(where: { Easing.key($0.name) == w || Easing.key($0.id) == w }) ?? looksByWord[w].flatMap({ n in all.first { $0.name == n } }) { return l }
         }
-        // "dark and moody", "warm vintage": the first word that says something. (Not in the name of an effect: “Night Vision” is one.)
+        guard word.utf8.count < 400, !denies(word) else { return nil }
+        // "the Golden Reel look, please"
         let parts = Op.words(word), said = styled(word) ?? word
+        if let l = all.first(where: { l in let n = Op.words(l.name); return n.count > 1 && parts.indices.contains { parts[$0...].starts(with: n) } }) { return l }
+        // "dark and moody", "warm vintage": the first word that says something. (Not in the name of an effect: “Night Vision” is one.)
         return parts.count > 1 && parts.count < 5 && !EffectRegistry.shared.all.contains(where: { $0.kind == .filter && isCalled($0, said) }) ? parts.lazy.compactMap { looksByWord[$0] }.first.flatMap { n in all.first { $0.name == n } } : nil
+    }
+
+    /// “Not too dark” and “less saturated” want the opposite of the word that says something in them.
+    static func denies(_ s: String) -> Bool { s.utf8.count < 400 && !Set(Op.words(s)).isDisjoint(with: ["no", "not", "without", "less", "never", "too"]) }
+
+    /// The same, or a look that has these words in it, one of the category, or one that is spelled nearly like that. (“Off” isn't in Office Green.)
+    static func anyLook(_ word: String) -> Look? {
+        guard word.utf8.count < 400 else { return nil }
+        if let l = look(word) { return l }
+        let all = Op.words(word), some = all.filter { !["look", "grade", "grading", "color", "colors", "colour", "colours", "tone", "tones", "mood", "feel", "vibe", "style"].contains($0) }, said = some.joined(separator: " ")
+        guard !denies(word), !noLook(word), some.contains(where: { $0.count > 2 && !Effects.vague.contains($0) }) else { return nil }
+        if some.count < all.count, let l = look(said) { return l }
+        return LookStore.shared.find(said).flatMap { Easing.key($0.name).contains(Easing.key(said)) ? nil : $0 } ?? Library.looks(fitting: said).first
+    }
+
+    /// Whether one is really called that.
+    static func isLook(_ word: String) -> Bool { let k = Easing.key(word); return LookStore.shared.all.contains { Easing.key($0.name) == k || Easing.key($0.id) == k } }
+
+    /// “None”, “no look” and “original colors”: the one that is on is to go.
+    static func noLook(_ s: String) -> Bool {
+        guard s.utf8.count < 400 else { return false }
+        let gone: Set<String> = ["none", "no", "off", "nothing", "without", "remove", "delete", "false", "null"], plain: Set<String> = ["original", "normal", "reset", "ungraded"]
+        let w = Set(Op.words(s)).subtracting(["look", "looks", "filter", "grade", "grading", "effect", "the", "any"]), kind = w.subtracting(["color", "colors"])
+        return !isLook(s) && (!w.isEmpty && w.isSubset(of: gone) || !kind.isEmpty && kind.isSubset(of: plain))
     }
 
     private static let titlesByWord = read(titles), stacksByWord = read(stacks)

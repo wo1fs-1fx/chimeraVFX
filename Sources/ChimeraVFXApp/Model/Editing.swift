@@ -454,7 +454,7 @@ extension AppModel {
         let keep = Set(c.clips.filter { $0.kind == .audio && $0.link == nil && $0.start < a && $0.end > b }.map(\.id)), hit = c.clips.filter { $0.start < b && $0.end > a && !keep.contains($0.id) }
         if let k = hit.first(where: isLocked) { _ = unlocked([k]); return }
         leading(to: { a }) {
-            edit("Delete Range") { p in
+            edit("Delete Range", edges: false, lines: false) { p in
                 Timeline.deleteRange(a, b, keep: keep, comp: id, in: &p)
                 p.edit(id) { $0.rangeIn = nil; $0.rangeOut = nil }
             }

@@ -1,5 +1,6 @@
 import Foundation
 import VFXCore
+import VFXEffects
 import VFXRender
 
 extension Arg {
@@ -936,7 +937,7 @@ enum Editing {
         _ = call.takeRest { times[$0] != nil && (part != nil || Stretch.isEnd($0)) }
         // "all" with "type": "text", "texts" with "text": "Good night": what is said beside “clip” says what exactly goes.
         let isAll = call["clip"].map(isAll) ?? false, marks = call.takeRest { Editing.marks.contains(Easing.key($0)) || !isAll && ["at", "time"].contains(Easing.key($0)) }
-        var stayed: [String] = []
+        var stayed: [String] = [], anew: [ID] = []
         let (named, before, p): ([Clip], Comp, Project) = try call.edit { p in
             // (A name that several clips have can mean only one of them.)
             let f = try call.finder(p), all = try f.editable(strict: marks.isEmpty && part == nil)
@@ -955,9 +956,11 @@ enum Editing {
             if !more.isEmpty { call.warn("\(Finder.some(more)) \(more.count == 1 ? "was" : "were") linked to what was deleted and \(more.count == 1 ? "is" : "are") still there.") }
             let shapes = c.clips.filter { m in !ids.contains(m.id) && clips.contains { $0.matte?.clip == m.id } && !c.clips.contains { $0.matte?.clip == m.id && !ids.contains($0.id) } }
             if !shapes.isEmpty { call.warn("\(Finder.some(shapes)) only gave \(shapes.count == 1 ? "its" : "their") shape to what was deleted and can be seen now. Delete \(shapes.count == 1 ? "it" : "them") too if nothing else needs \(shapes.count == 1 ? "it" : "them").") }
-            let e = Evaluator(project: p, comp: c)
+            let e = Evaluator(project: p, comp: c), was = p
             _ = p.edit(c.id) { $0.part(from: ids, e) }
             if ripple == false { Timeline.lift(ids, comp: c.id, in: &p) } else { Timeline.remove(ids, ripple: ripple ?? false, comp: c.id, in: &p) }
+            // What is left of a title makes no room any more for the line that is gone.
+            anew = TitleUse.follow(from: was, to: &p, timed: false)
             return ((named, c, p), clips.count == 1 ? "Delete “\(clips[0].name)”" : "Delete \(clips.count) clips")
         }
         stayed.forEach(call.warn)
@@ -974,7 +977,7 @@ enum Editing {
                 continue
             }
             let still = t.contains { Carrier.isOne($0) && !left.contains($0.id) }
-            call.warn(still ? "The title \(Titles.ids(rest)) is still there and no longer moves as a whole." : "The rest of that title stays: \(Finder.some(rest)). To take out all of it name \(rest[0].id), too.")
+            call.warn(still ? "The title \(Titles.ids(rest)) is still there and no longer moves as a whole." : "The rest of that title stays\(rest.contains { anew.contains($0.id) } ? ", laid out anew" : ""): \(Finder.some(rest)). To take out all of it name \(rest[0].id), too.")
         }
         let empty = c?.clips.isEmpty ?? true, hole = !empty && gone.contains { k in k.lane == 0 && k.start < (c?.duration ?? 0) && !(c.map { Timeline.lane(0, of: $0).contains { $0.contains(k.start) && !Timeline.isGap($0) } } ?? true) }
         let names = Titles.grouped(gone, before).map(\.name)
@@ -1072,7 +1075,7 @@ enum Editing {
             return CommandResult("Nothing was taken out: from \(Show.time(a)) to \(Show.time(b)) there is only \(Finder.some(stays)), and “keep” says that \(stays.count == 1 ? "it stays" : "they stay").\(way) To take the stretch out: the same without “keep”.", data: data(stays.map(\.id)))
         }
         if !gone.isEmpty { call.warn("\(Show.big(Read.list(gone))) went with it.") }
-        let c = p.comp(old.id) ?? old, lost = old.clips.filter { c.clip($0.id) == nil }
+        let c = (call.edited ?? p).comp(old.id) ?? old, lost = old.clips.filter { c.clip($0.id) == nil }
         call.engine.dropped(lost.compactMap(\.media), of: p.id)
         let next = Timeline.lane(0, of: c).filter { $0.start > a - c.frame / 2 }
         var said = "Took out \(Show.span(a, b)) (\(Show.seconds(b - a)))."
@@ -1353,8 +1356,17 @@ enum Editing {
                     keys.append((t, from + (to - from) * m.at, m.v))
                 }
             }
-            // "0%", "50%", "100%"
-            let shares: [Double] = points.compactMap { j in (j.field("time", "t", "at", "position") ?? j.array?.first).flatMap(Read.number).flatMap { $0.unit == "%" ? ($0.value / 100).clamped(0, 1) : nil } }
+            // "0%", "50%", "100%". The start and the end are the same places in seconds, and another second among them is what shows then.
+            func part(_ j: JSON) -> Double? { Read.number(j).flatMap { $0.unit == "%" ? ($0.value / 100).clamped(0, 1) : nil } }
+            func share(_ j: JSON) -> Double? {
+                if let s = j.text, !s.contains(where: \.isNumber) { return TimeText.read(j, rate: c.rate, length: 1) }
+                guard part(j) == nil, let t = TimeText.read(j, rate: c.rate, length: k.duration) else { return part(j) }
+                if t < c.frame / 2 || t > k.duration - c.frame / 2 { return t < c.frame / 2 ? 0 : 1 }
+                let x = k.props["timeRemap"] == nil ? t / k.duration : ((k.sourceTime(at: t) - from) / (to - from)).clamped(0, 1)
+                call.warn("“time”: \(Read.quoted(j)) stands beside percents, so it was read as \((x * 100).short)%: what \(k.id) showed at \(Show.seconds(t)).")
+                return x
+            }
+            let places = points.compactMap { $0.field("time", "t", "at", "start", "position") ?? $0.array?.first }, shares = places.contains { part($0) ?? 0 > 0 } ? places.compactMap(share) : []
             if !points.isEmpty, shares.count == points.count {
                 var marks = try zip(shares, points).map { s, j -> (at: Double, v: Double) in
                     guard let v = j.field("speed", "v", "value", "rate", "factor") ?? j.array?.last else { throw CommandError("Every point needs a “speed”: {\"time\": \"50%\", \"speed\": 0.4}.") }
@@ -1371,7 +1383,7 @@ enum Editing {
                 if pts[0].t > 0 { pts.insert((0, pts[0].v), at: 0) }
                 var s = from
                 for (i, q) in pts.enumerated() {
-                    if i > 0 { let d = q.t - pts[i - 1].t; if d < 1e-6 { continue }; s += d * (smooth ? (q.v + pts[i - 1].v) / 2 : pts[i - 1].v) }
+                    if i > 0 { s += (q.t - pts[i - 1].t) * (smooth ? (q.v + pts[i - 1].v) / 2 : pts[i - 1].v) }
                     keys.append((q.t, s, q.v))
                 }
             } else {
@@ -1389,12 +1401,17 @@ enum Editing {
             if let i = keys.firstIndex(where: { $0.s > full + 1e-6 }), i > 0 {
                 let a = keys[i - 1], b = keys[i], left = full - a.s, k2 = smooth ? (b.v - a.v) / max(1e-9, b.t - a.t) : 0
                 let d = abs(k2) < 1e-9 ? left / a.v : ((a.v * a.v + 2 * k2 * left).squareRoot() - a.v) / k2
-                keys = Array(keys[..<i]) + [(a.t + d, full, a.v + k2 * d)]
+                keys = Array(keys[..<i]) + (d > 1e-6 ? [(a.t + d, full, a.v + k2 * d)] : [])
                 call.warn("The file ends before the last points of the ramp, so the clip ends there.")
             }
             let end = c.snapToFrame(keys[keys.count - 1].t)
             var q = Prop(.number(from))
             for (i, x) in keys.enumerated() {
+                // Two speeds at one place: it gets there with the first and goes on with the other.
+                if let z = q.keys.last, x.t - z.t < 1e-6 {
+                    if smooth { q.keys[q.keys.count - 1].outEase = [Ease(speed: i == keys.count - 1 ? 0 : x.v)] }
+                    continue
+                }
                 var n = Keyframe(x.t, .number(x.s))
                 if smooth {
                     // One third of the way with these speeds makes the speed change evenly.
