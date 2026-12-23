@@ -43,6 +43,8 @@ enum Missing {
 
     /// Whether a project is named. An empty name is none.
     static func project(in args: [String: JSON]) -> Bool { args.contains { ["project", "projectid", "projectname"].contains(Easing.key($0)) && ![.null, "", "null"].contains($1) } }
+    /// What it is called there.
+    static func named(in args: [String: JSON]) -> String? { args.first { project(in: [$0.key: $0.value]) }?.value.text }
 
     // MARK: Missing
 

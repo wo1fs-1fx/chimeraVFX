@@ -168,6 +168,7 @@ extension Op {
                 if let d = call.draft { d.add(p); break }
                 do { try call.engine.host.create(p, who: call.who); break } catch is ProjectExists { continue }
             }
+            call.didChange = true
             return CommandResult(call.draft == nil ? made(p, p.mainComp, beside: filled) : "Created “\(p.name)” (project \(p.id)): \(Show.frame(p.mainComp)).", project: p.id, data: frame(p.id, p.mainComp))
         },
         Op("read_project", .projects, .reads, "The timeline as text: lanes from top to bottom with clips, effects, animation, media and problems", [
@@ -249,10 +250,12 @@ extension Op {
             store.ownFiles(&p)
             repeat { p.id = store.freeID(name) } while !(try create(p, call))
             try store.copyFiles(from: from, to: p.id)
+            call.didChange = true
             return CommandResult("Copied to “\(p.name)” (project \(p.id)).", project: p.id, data: ["project": .string(p.id)])
         },
         Op("delete_project", .projects, .changes, "Moves a project to the Trash. Media files stay where they are", aliases: ["remove_project"]) { call in
             let r = try call.engine.host.remove(try call.projectID(), who: call.who)
+            call.didChange = true
             return CommandResult("Moved “\(r.name)” to \(r.place). To get it back, move its files (\(r.id).json and what else begins with \(r.id).) to \(call.engine.host.store.folder.path).", project: r.id)
         },
         Op("save", .projects, .reads, "Not needed: every change is saved at once and can be undone", aliases: ["save_project", "save_changes", "commit"], example: ["project": "trip"]) { call in
@@ -321,14 +324,18 @@ extension Op {
             return CommandResult("The project “\(old.name)” is there: you made it \(Show.ago(old.created)), so nothing new was made. It is project \(old.id), \(Show.frame(a)), \(Show.time(a.duration)) long. On its timeline \(one ? "is" : "are") \(clips) already, so don't add \(one ? "that" : "them") again: go on with what is to be done, by \(one ? "this id" : "these ids"). For another project use another name.", project: old.id, data: .object(data))
         }
         if (a.width, a.height, a.fps, a.background) != (b.width, b.height, b.fps, b.background) {
-            // (Its id is the only thing it needs to be found.)
-            try call.engine.host.edit(old.id, who: call.who) { p in
+            func change(_ p: inout Project) -> (Void, String) {
                 Reframe.change(p.main, b.width, b.height, in: &p)
                 p.mainComp.setRate(b.fps)
                 p.mainComp.background = b.background
                 return ((), "Project settings")
             }
+            // (Its id is the only thing it needs to be found.)
+            if let d = call.draft { try d.edit(old.id, call.engine.host, change) } else { try call.engine.host.edit(old.id, who: call.who, change) }
             data["changed"] = true
+            call.didChange = true
+            // (After this redo has nothing any more. What was taken back before is still among the versions.)
+            if call.draft == nil, let v = call.engine.host.store.versions(old.id).first(where: { $0.head.clips > 0 }) { data["version"] = .num(v.number) }
             let was = [a.size == b.size ? nil : "\(a.width)×\(a.height)", a.fps == b.fps ? nil : "\(a.rate.name) fps", a.background == b.background ? nil : "the background \(a.background.hex)"].compactMap { $0 }
             call.warn("It had \(Read.list(was)) before; undo brings that back.")
         }
@@ -378,15 +385,20 @@ extension Op {
     }
 
     private static func undo(_ call: Call, redo: Bool) throws -> CommandResult {
-        let id = try call.projectID(), n = try call.integer("steps", 1...30) ?? 1
+        let id = try call.projectID(), n = try call.integer("steps", 1...30) ?? 1, before = try? call.project()
         var said: [String] = []
         do { while said.count < n, let what = try call.engine.host.undo(id, redo: redo, who: call.who) { said.append(what) } } catch {
             if said.isEmpty { throw error }
             call.warn("\(error)")
         }
         if said.isEmpty { return CommandResult(ok: false, redo ? "There is nothing to bring back." : "There is nothing to undo.") }
-        let c = try call.project().mainComp
-        return CommandResult("\(redo ? "Brought back" : "Undid"): \(said.prefix(8).joined(separator: "; "))\(said.count > 8 ? " and \(said.count - 8) more" : "").\(said.count < n ? " There was no more." : "") The timeline has \(Read.count(c.clips.count, "clip")) and is \(Show.time(c.duration)) long.\(redo || said.count == 1 && !c.clips.isEmpty ? "" : " To bring \(said.count == 1 ? "it" : "all of that") back: \(Show.call("redo", ["project": .string(id), "steps": .num(said.count)]))")", data: ["steps": .num(said.count)])
+        call.didChange = true
+        let p = try call.project(), c = p.mainComp, had = before?.mainComp.clips.count ?? 0
+        // (A file that came with a clip goes with it, and is asked for by its old id.)
+        let gone = (before?.media ?? []).filter { m in p.item(m.id) == nil }, more = gone.count > 4 ? ["\(gone.count - 4) more"] : []
+        let files = gone.prefix(4).map { Places.file($0, project: id)?.path ?? $0.path }.joined(separator: ", ")
+        let lost = gone.isEmpty ? "" : " \(Read.list(gone.prefix(4).map(\.label) + more)) \(gone.count == 1 ? "is no longer in the project; its file is" : "are no longer in the project; their files are") \(files)\(more.isEmpty ? "." : "…")"
+        return CommandResult("\(redo ? "Brought back" : "Undid"): \(said.prefix(8).joined(separator: "; "))\(said.count > 8 ? " and \(said.count - 8) more" : "").\(said.count < n ? " There was no more." : "") The timeline has \(Read.count(c.clips.count, "clip")) and is \(Show.time(c.duration)) long.\(lost)\(redo || said.count == 1 && (!c.clips.isEmpty || had == 0) ? "" : " To bring \(said.count == 1 ? "it" : "all of that") back: \(Show.call("redo", ["project": .string(id), "steps": .num(said.count)]))")", data: ["steps": .num(said.count), "had": .num(had)])
     }
 
     private static func versions(_ call: Call) throws -> CommandResult {

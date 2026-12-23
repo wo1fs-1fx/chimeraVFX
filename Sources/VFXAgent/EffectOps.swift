@@ -826,8 +826,19 @@ public enum Effects {
             throw CommandError(all.isEmpty ? "There are no effect stacks in this version. Add effects one by one with add_effect." : "There is no stack “\(name)”.\(Words.meant(name, all.map(\.name))) Stacks: \(all.map(\.name).joined(separator: ", ")).")
         }
         let (text, ids, fx, comp, new): (String, [ID], [ID], ID, Project) = try call.edit { p in
-            let f = try call.finder(p), all = try f.editable(), clips = once(all.filter(\.kind.isVisual), call)
-            guard !clips.isEmpty else { throw CommandError("“\(s.name)” changes pictures, and \(Finder.some(all)) \(all.count == 1 ? "is" : "are") sound.") }
+            let f = try call.finder(p), all = try f.editable(), asked = once(all.filter(\.kind.isVisual), call)
+            guard !asked.isEmpty else { throw CommandError("“\(s.name)” changes pictures, and \(Finder.some(all)) \(all.count == 1 ? "is" : "are") sound.") }
+            // Sent once more it would be twice as much of all of it.
+            func has(_ k: Clip) -> [Effect] {
+                let there = s.effects.map { e in k.effects.first { $0.type == e.type && $0.enabled && $0.mask == nil && $0.params == e.params.filter { EffectRegistry.shared[e.type]?.param($0.key) != nil }.mapValues { Prop($0) } } }.compactMap { $0 }
+                return there.count == s.effects.count && (!replace || k.effects.count == there.count) ? there : []
+            }
+            let had = asked.filter { !has($0).isEmpty }, clips = asked.filter { has($0).isEmpty }
+            if clips.isEmpty {
+                let one = had.count == 1, fx = had.flatMap(has)
+                return (("Nothing was added: \(Finder.some(had)) \(one ? "has" : "have") “\(s.name)” already\(one ? ": \(Read.list(fx.map { Show.effect($0, had[0]) }))" : "").", had.map(\.id), fx.map(\.id), f.comp.id, p), "")
+            }
+            if !had.isEmpty { call.warn("\(Finder.some(had)) had it already and didn't get it twice.") }
             var fx: [ID] = [], each: [(clip: ID, ids: [ID])] = [], names = ""
             for k in clips {
                 let new = zip(s.effects, s.names).compactMap { e, name -> Effect? in
