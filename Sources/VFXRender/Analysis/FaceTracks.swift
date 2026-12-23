@@ -15,8 +15,8 @@ final class FaceTracks {
     let reach: Int
     let aspect: Double
     var sights: [Int: Sight] = [:], busy: Set<Int> = [], settled: [Int: [FacePlace]] = [:]
-    /// The frame that was asked for last.
-    var last: Int?
+    /// The frame that was asked for last, for each clip that shows the film at the moment: they can be at different places in it.
+    private var places: [(number: Int, turn: Int)] = [], turn = 0
 
     init(_ p: SourceFrame.Place, aspect: Double) {
         id = p.film; count = p.count; self.aspect = aspect
@@ -34,11 +34,23 @@ final class FaceTracks {
     /// Nothing that isn't known yet can change what a frame has.
     func isSure(_ n: Int) -> Bool { sights[n] != nil && around(n).allSatisfy { sights[$0] != nil } }
 
-    /// Small pictures of some seconds are kept.
+    /// A frame is asked for. Gives back the one before it in the same row, when there is one.
+    func ask(_ n: Int) -> Int? {
+        turn += 1
+        places.removeAll { turn - $0.turn > 30 }
+        let i = places.indices.filter { abs(places[$0].number - n) <= 6 * step }.min { abs(places[$0].number - n) < abs(places[$1].number - n) }, before = i.map { places.remove(at: $0).number }
+        places.append((n, turn))
+        if places.count > 8 { places.removeFirst() }
+        return before
+    }
+    /// Somebody is about to ask for a frame that near to this one. After a jump nobody goes on where it was before.
+    func isWanted(_ n: Int, within far: Int) -> Bool { places.contains { turn - $0.turn <= 2 * places.count && abs($0.number - n) <= far } }
+
+    /// Small pictures of some seconds are kept, around every place.
     func tidy() {
         if settled.count > 100_000 { settled = [:] }
-        guard sights.count > 160, let last else { return }
-        let far = Set(sights.keys.sorted { abs($0 - last) > abs($1 - last) }.prefix(60))
+        guard sights.count > 60 + 100 * places.count else { return }
+        let away = sights.keys.map { n in (number: n, by: places.reduce(count) { min($0, abs($1.number - n)) }) }, far = Set(away.sorted { $0.by > $1.by }.prefix(60).map(\.number))
         sights = sights.filter { !far.contains($0.key) }
         known.cuts = known.cuts.filter { !far.contains($0.key.a) }
         known.links = known.links.filter { !far.contains($0.key.a) }
