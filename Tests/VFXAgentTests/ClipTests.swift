@@ -150,7 +150,7 @@ import VFXCore
         #expect(far.message.contains("shows 0:04.00–0:06.00 of its file now") && far.warnings.contains { $0.contains("so it moved by 2 s instead of 5 s") }, "\(far.all)")
         #expect(slip(-9).message.contains("shows 0:00.00–0:02.00") && slip(-1).message.hasSuffix("there is nothing before that."))
         let text = b.ok(["op": "add_text", "text": "Hi", "at": 5, "duration": 0.1]).clip
-        b.no(["op": "trim", "clip": .string(text), "end": 2], #"would be empty"#, #"trim {"clip": "\#(text)", "duration": 0.05}"#)
+        b.no(["op": "trim", "clip": .string(text), "end": 2], "would be empty", #"trim {"clip": "\#(text)", "duration": 0.033333}"#)
     }
 
     /// “in” and a length are one part of the file. A clip that had all of it began with its first second all the same.
