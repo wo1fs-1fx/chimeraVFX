@@ -131,8 +131,13 @@ enum Transitions {
             // “start” is the usual side: said with all clips, or with every second one, it means their cuts and not the start of the video.
             let asked = all && asked == "start" && (call.has("clip") || call.has("every")) && !cuts(c).isEmpty ? nil : asked
             side = asked
+            // "at": 0 next to "clip": "c5, c6, c7" is only filled in: a fade of the first one is nothing to name several for, so their cuts are meant.
+            let inner = list.filter { k in Timeline.neighbor(k, after: false, in: c).map { n in list.contains { $0.id == n.id } } ?? false }
+            let first = call["at"].map(Read.several)?.count == 1 ? try f.moment("at").map { t in t < c.frame && list.contains { $0.start > c.frame } } ?? false : false
+            let filled = first && titles.count > 1 && !inner.isEmpty && Transitions.side(of: name, d, last: true) == nil
+            if filled { call.warn("“at” is the start of the video, where nothing is joined. The clips that were named have \(Read.count(inner.count, "cut")) between them, so the transition is there.") }
             // Several clips and a moment: the cut there is meant.
-            if let j = call["at"], list.isEmpty || titles.count > 1 {
+            if let j = call["at"], !filled, list.isEmpty || titles.count > 1 {
                 let near = list.isEmpty ? c.clips.filter { $0.lane == 0 || main.isEmpty } : list, end = c.clips.filter(\.kind.isVisual).map(\.end).max() ?? 0
                 let ends = near.flatMap { [(Edge(clip: $0.id, start: true), $0.start), (Edge(clip: $0.id, start: false), $0.end)] }
                 for x in Read.several(j) {
@@ -201,7 +206,7 @@ enum Transitions {
             var made = Effect(id: "", type: d.id)
             // "Slide from the left" and "fade to white" say something about the settings, too.
             let own = try Effects.fill(&made, d, settings, Read.Scene(frame: c.size, rate: c.rate), name: name ?? "", call).map(\.text)
-            var said: [String] = [], along: [String] = [], tight: [String] = [], short: [String] = [], longest = 0.0, lack = 0.0
+            var said: [String] = [], between = 0, along: [String] = [], tight: [String] = [], short: [String] = [], longest = 0.0, lack = 0.0
             for e in edges {
                 guard let k = c.clip(e.clip) else { continue }
                 let other = Timeline.neighbor(k, after: !e.start, in: c), least = min(k.duration, other?.duration ?? .infinity)
@@ -223,7 +228,7 @@ enum Transitions {
                 Edits.change(k.id, c.id, in: &p) { if e.start { $0.transitionIn = t } else { $0.transitionOut = t } }
                 // One cut has one transition.
                 if e.start, let o = other { Edits.change(o.id, c.id, in: &p) { $0.transitionOut = nil } }
-                if let (a, b) = pair { said.append("\(a.id) → \(b.id) at \(Show.time(b.start))"); continue }
+                if let (a, b) = pair { between += 1; said.append("\(a.id) → \(b.id) at \(Show.time(b.start))"); continue }
                 let title = Titles.parts(k.id, c), all = title.isEmpty ? [k] : title
                 if light { let n = title.isEmpty ? k.label : "the title \(Titles.ids(title))"; if !along.contains(n) { along.append(n) }; continue }
                 let from = e.start ? all.map(\.start).min() ?? k.start : (all.map(\.end).max() ?? k.end) - dur
@@ -235,8 +240,14 @@ enum Transitions {
             let took = Show.seconds(longest) + (given == nil ? ", its usual “duration”" : ""), what = "\(d.name) (\(([took] + own).joined(separator: ", ")))"
             // After one of several cuts: how it is with the others, for whoever wanted all of them.
             let joints = p.comp(c.id).map(cuts) ?? [], with = joints.filter(\.joined).count
-            let rest = edges.count == 1 && with > 0 && with < joints.count ? " \(with) of the \(joints.count) cuts on the main lane \(with == 1 ? "has" : "have") one now; \"clip\": \"all\" is for every cut, with \"every\": 2 for every second one."
-                : edges.count > 2 && !whole && !call.has("every") ? " For every second cut only: the same with \"every\": 2." : along.isEmpty ? "" : " \(Read.list(along)) \(along.count == 1 ? "dissolves" : "dissolve") with it."
+            // A dissolve at an outer end is a fade. Whoever wanted one clip to go over into the next has to hear that, and how it is done.
+            let fades = edges.allSatisfy { e in c.clip(e.clip).map { $0.lane == 0 && Timeline.neighbor($0, after: !e.start, in: c) == nil } ?? false }
+            let rest = (fades || whole) && with == 0 && !joints.isEmpty && Transitions.side(of: name, d, last: true) == nil
+                ? " The video fades \(edges.allSatisfy(\.start) ? "in" : edges.contains(where: \.start) ? "in and out" : "out") there; no clips are joined. If \(joints.count == 1 ? "the cut to \(joints[0].clip.id) at \(Show.time(joints[0].clip.start)) was" : "the \(joints.count) cuts between the clips were") meant: undo, then \(Show.call("add_transition", .object((["project": .string(p.id), "clip": .string(joints.count == 1 ? joints[0].clip.id : "all"), "transition": .string(d.id), "duration": given.map { .number($0) }] as [String: JSON?]).compactMapValues { $0 })))."
+                : edges.count == 1 && with > 0 && with < joints.count ? " \(with) of the \(joints.count) cuts on the main lane \(with == 1 ? "has" : "have") one now; \"clip\": \"all\" is for every cut, with \"every\": 2 for every second one."
+                // (Nobody said which side, and a fade is wanted at the end more often.)
+                : between == 0 && !whole && asked == nil && side != "end" && Transitions.side(of: name, d, last: false) == nil ? " It comes in that way. To let it go out so: \"side\": \"end\"; for the end of the whole video: \"at\": \"end\"."
+                : between > 2 && !call.has("every") ? " For every second cut only: the same with \"every\": 2." : along.isEmpty ? "" : " \(Read.list(along)) \(along.count == 1 ? "dissolves" : "dissolve") with it."
             return (("\(what) on \(said.count == 1 ? said[0] : "\(said.count) places: \(said.prefix(16).joined(separator: ", "))\(said.count > 16 ? "…" : "")").\(rest)", edges, c.id), "Add \(d.name)")
         }
         _ = comp

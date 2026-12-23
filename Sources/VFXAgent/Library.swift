@@ -76,11 +76,18 @@ enum Library {
             if g.hits.count > room { out.append("  … and \(g.hits.count - room) more with \"kind\": \"\(g.kind)\"") }
         }
         if let byHand { out.append("By hand, for any property: \(byHand)") }
+        if let f = fade(query) { out.insert(f, at: 0) }
         if follows {
             let how = Track.subject(query).map { "{\"op\": \"track\", \"project\": \"trip\", \"clip\": \"c1\", \"follow\": \"\($0)\", \"attach\": \"c5\"}" } ?? Op.find("track")?.exampleJSON ?? ""
             out.insert("To make a title, a sticker or an effect follow what moves in a video: \(how)", at: 0)
         }
         return CommandResult(out.joined(separator: "\n"), data: ["results": .list(ids)])
+    }
+
+    /// A video that fades out is no effect, though it is looked for among them again and again: it is a transition at its end.
+    private static func fade(_ query: String) -> String? {
+        guard Op.words(query).contains(where: { ["fade", "fades", "fadeout", "fadein", "fading"].contains($0) }) else { return nil }
+        return "To fade the whole video to black at its end: \(Show.call("add_transition", ["transition": "fade to black", "at": "end"])). To let one clip fade out: \(Show.call("set", ["clip": "c1", "set": ["fadeOut": 0.5]]))."
     }
 
     /// The command for a movement that needs nothing ready-made.
@@ -134,6 +141,7 @@ enum Library {
         func line(_ d: EffectDef, _ long: Bool) -> String { "\(d.id): \(d.name) — \(long ? d.about : first(d.about))" + (d.preset(for: asked).map { " Its preset “\($0.name)” fits." } ?? "") }
         let kinds = Set(hits.map(\.kind)), name = kinds.count == 1 ? word(kinds.first ?? .filter) : what
         var out = [hits.isEmpty ? "Nothing in \(category?.name ?? "this category") fits “\(query)”." : "\(Read.count(hits.count, name))\(hits.count > limit ? ", the best \(limit)" : ""):"] + hits.prefix(limit).map { line($0, hits.count <= 8) }
+        if let f = fade(query) { out.insert(f, at: 0) }
         if !elsewhere.isEmpty { out += ["In other categories:"] + elsewhere.prefix(5).map { line($0, false) } }
         let told = hits.prefix(limit) + elsewhere.prefix(5)
         // (“fits”: from 8 on one of the words is a name or a tag of it.)
