@@ -597,6 +597,9 @@ import VFXCore
         b.ok(["op": "move", "clip": "c6", "to": 1])
         let r = b.ok(["op": "move", "clip": "c6", "to": "-0.5"])
         #expect(try b.clip("c6").start == 0.5 && r.warnings.contains { $0.contains("No time is before 0") }, "\(r.warnings)")
+        // So is one with a plus. It went to 0:01, whatever was before.
+        b.ok(["op": "move", "clip": "c6", "to": "+2s"])
+        #expect(try b.clip("c6").start == 2.5)
     }
 
     @Test func trimsOfEverything() throws {
