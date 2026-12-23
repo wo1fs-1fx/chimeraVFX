@@ -454,6 +454,8 @@ import VFXRender
         func new(_ r: CommandResult) throws -> String { let k = try b.clip(r.clip); return "\(k.kind) \(k.effects.map(\.type).joined(separator: " ")) \(k.start.short)–\(k.end.short)" }
         #expect(try new(b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs and glow", "start": 1, "duration": 2])) == "adjustment vhs glow 6–8")
         #expect(try new(b.ok(["op": "add_effect", "clip": "c2", "effect": "clouds", "start": 1, "duration": 2])) == "solid clouds 6–8")
+        // (Beats are every half second, and the first is at 0.)
+        #expect(try new(b.ok(["op": "add_effect", "clip": "c2", "effect": "kaleidoscope", "start": "beat 13", "end": "end"])) == "adjustment kaleidoscope 6–9")
         // “Duration” is another word for the pause between two strikes, but not beside a start.
         #expect(try new(b.ok(["op": "add_effect", "clip": "c2", "effect": "lightning", "start": 1, "duration": 2])) == "solid lightning 6–8")
         #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "start": 0, "duration": 4]).warnings == ["c2 is 4 s long, so all of it has the effect."])
