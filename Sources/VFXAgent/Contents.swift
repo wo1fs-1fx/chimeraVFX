@@ -59,7 +59,7 @@ enum Contents {
             let see = only(solo.filter(\.kind.isVisual), "seen"), hear = only(solo.filter(\.kind.hasAudio), "heard")
             for k in comp.clips where k.kind != .null && !Timeline.isGap(k) && !mattes.contains(k.id) {
                 let lane = comp.lane(k.lane)
-                if k.kind != .audio { unseen[k.id] = !k.enabled ? "switched off" : lane.hidden ? "\(Show.lane(k.lane)) is hidden" : k.solo ? nil : see }
+                if k.kind != .audio { unseen[k.id] = !k.enabled ? "switched off" : lane.hidden ? "\(Show.lane(k.lane)) is hidden" : isClear(k) ? "at 0% opacity" : k.solo ? nil : see }
                 if k.kind == .audio || k.kind == .comp && k.enabled && p.comp(k.comp)?.clips.contains(where: { $0.kind == .audio }) ?? false { unheard[k.id] = !k.enabled ? "switched off" : k.muted ? "muted" : lane.muted ? "\(Show.lane(k.lane)) is muted" : k.solo ? nil : hear }
             }
         }
@@ -75,12 +75,12 @@ enum Contents {
             let at = out[i]
             for k in at.on where k.kind == .comp {
                 guard let x = p.comp(k.comp), !out.contains(where: { $0.group?.id == k.id }) else { continue }
-                let plain = !k.reversed && !k.hasTimeCurve && k.speed > 0
+                let plain = !k.hasTimeCurve && k.speed > 0
                 out.append(Place(p, x, on(x).compactMap { y in
-                    let a = plain ? k.start + (y.start - k.sourceIn) / k.speed : k.start, b = plain ? a + y.duration / k.speed : k.end, from = max(a, k.start), to = min(b, k.end)
+                    let a = !plain ? k.start : k.reversed ? k.end - (y.end - k.sourceIn) / k.speed : k.start + (y.start - k.sourceIn) / k.speed, b = plain ? a + y.duration / k.speed : k.end, from = max(a, k.start), to = min(b, k.end)
                     guard to > from + 1e-6 else { return nil }
                     var y = y
-                    y.speed *= k.speed; y.sourceIn += (from - a) * y.speed
+                    y.speed *= k.speed; y.reversed = y.reversed != k.reversed; y.sourceIn += (y.reversed ? b - to : from - a) * y.speed
                     (y.start, y.duration) = (from, to - from)
                     return y
                 }, in: k, isSeen: at.isSeen && at.unseen[k.id] == nil, isHeard: at.isHeard(k, p) && !isSilent(k)))
@@ -123,19 +123,24 @@ enum Contents {
         let fx = Show.worn(k)
         let moves = k.specs.filter { s in s.id != "text" && k.props[s.id].map { !$0.keys.isEmpty || $0.expression != nil } ?? false }.map(\.id)
         let design = moves.count > 1 && k.kind == .text ? TitleUse.find(k.id, in: c)?.preset.name : nil
-        let list: [String] = Array(fx.prefix(4)) + (design.map { ["moves by its design “\($0)”"] } ?? (moves.isEmpty ? [] : ["\(Read.list(Array(moves.prefix(3)))) \(moves.count == 1 ? "changes" : "change")"])) + (k.speed == 1 ? [] : ["\(k.speed.short)× speed"]) + more
+        var list: [String] = Array(fx.prefix(4)) + (design.map { ["moves by its design “\($0)”"] } ?? (moves.isEmpty ? [] : ["\(Read.list(Array(moves.prefix(3)))) \(moves.count == 1 ? "changes" : "change")"]))
+        if k.speed != 1 { list.append("\(k.speed.short)× speed") }
+        if k.playsBackwards { list.append("reversed") }
+        list += more
         return list.isEmpty ? "" : " (\(list.joined(separator: ", ")))"
     }
 
     private static func sound(_ seen: Clip, _ p: Project, _ c: Comp) -> String {
         let k = c.clip(seen.id) ?? seen, share = seen.duration / k.duration, out = k.prop("fadeOut").value.number * share
         if isSilent(k) { return " (at volume 0, so it can't be heard)" }
-        // (Of one that its group cuts off the end isn't heard.)
-        if abs(share * seen.speed / k.speed - 1) > 0.01 { return "" }
+        // (Of one that its group cuts off the end isn't heard, and of one that it plays backwards the end comes first.)
+        if seen.reversed != k.reversed || abs(share * seen.speed / k.speed - 1) > 0.01 { return "" }
         return out > 0 ? " (fading out in its last \(Show.seconds(out)))" : Tune.breaksOff(k, p, c) ? " (breaking off in the middle of its file)" : ""
     }
 
-    private static func isSilent(_ k: Clip) -> Bool { let v = k.prop("volume"); return v.keys.isEmpty && v.expression == nil && v.value.number == 0 }
+    private static func isSilent(_ k: Clip) -> Bool { isNothing(k, "volume") }
+    private static func isClear(_ k: Clip) -> Bool { k.kind.isVisual && isNothing(k, "opacity") }
+    private static func isNothing(_ k: Clip, _ id: String) -> Bool { let v = k.prop(id); return v.keys.isEmpty && v.expression == nil && v.value.number == 0 }
 
     /// What most videos have and this one hasn't got, with the call that would put it there. (What is in a group counts as well: its song would play twice.)
     static func lacks(_ p: Project) -> [(what: String, call: String)] {
