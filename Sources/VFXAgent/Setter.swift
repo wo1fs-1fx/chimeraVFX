@@ -180,6 +180,7 @@ struct Setter {
         let old = prop.keys.isEmpty ? prop.value : prop.keyed(at: 0, path: false)
         let value = slot.spec.id == "position" && slot.part == nil && slot.owner == .clip ? corner(value, size: f.scene(k).size, letters: k.kind == .text, c) ?? value : value
         let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), more: true, note: call.warn), over: old)
+        if slot.spec.id == "text", slot.owner == .clip, !prop.keys.isEmpty, let r = try Titles.recount(k, new.text, c, call, in: &p) { return r.isEmpty ? nil : r }
         if !prop.keys.isEmpty {
             if Setter.rests(prop, at: new, k) { call.warn("\(slot.name) of \(id) is \(slot.show(new)) already when its movement is over, so that stays. clear_animation removes it."); return nil }
             // (The keyframes of a scale are for both of its sides.)

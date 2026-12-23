@@ -539,11 +539,6 @@ enum Media {
             if let n = found.note { said.append("It \(n)") }
             data["silence"] = .array(s.prefix(200).map { [.number($0.lowerBound.tidy), .number($0.upperBound.tidy)] })
         }
-        if let bpm = new.bpm, m.kind == .audio, !p.media.allSatisfy({ $0.kind == .audio }) {
-            // (Behind clips of the same files it would show all of them twice, so it takes their place.)
-            let there = Timeline.lane(0, of: p.mainComp).contains { $0.media != nil && $0.kind.isVisual }
-            said.append("To cut the videos to it\(there ? ", in place of the clips on the main lane" : ""): \(Show.call("cut_to_beat", ["project": .string(p.id), "music": .string(m.id), "beats": 4, "replace": there ? true : .null])) for a new shot every 4 beats (\(Show.seconds(240 / bpm)))")
-        }
         if want("content", m.kind == .video && m.duration <= 300) {
             call.progress(0.3, "Looking at \(m.name)")
             let f = try call.engine.tools.footage(of: new, project: p.id)
@@ -582,6 +577,12 @@ enum Media {
             // (Wind over the music has no beat, and takes nothing of the music's away.)
             if wantMarkers, let b = new.beats, !b.isEmpty { n = Timeline.markBeats(b, bars: new.bars ?? [], of: known.id, in: &p) }
             return ((n, known.label, p.media.count > had), n > 0 ? "Mark the beats of “\(m.name)”" : p.media.count > had ? "Import “\(m.name)”" : "\(looked)\(m.name)”")
+        }
+        // (Only now: a file that just came in had no id before.)
+        if let bpm = new.bpm, m.kind == .audio, !p.media.allSatisfy({ $0.kind == .audio }) {
+            // (Behind clips of the same files it would show all of them twice, so it takes their place.)
+            let there = Timeline.lane(0, of: p.mainComp).contains { $0.media != nil && $0.kind.isVisual }
+            said.append("To cut the videos to it\(there ? ", in place of the clips on the main lane" : ""): \(Show.call("cut_to_beat", ["project": .string(p.id), "music": data["media"] ?? .null, "beats": 4, "replace": there ? true : .null])) for a new shot every 4 beats (\(Show.seconds(240 / bpm)))")
         }
         if wantMarkers, new.beats?.isEmpty == false { said.append(marks > 0 ? "\(marks) beat markers are on the timeline: use times like \"beat 8\" or \"bar 3\"" : "No markers were set: “\(m.name)” isn't on the timeline yet") }
         var r = CommandResult(([said.isEmpty ? "\(name):" : "\(name): \(said.joined(separator: ". "))."] + lists).joined(separator: "\n"), data: .object(data))

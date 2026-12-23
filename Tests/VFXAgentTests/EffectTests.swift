@@ -511,7 +511,8 @@ import VFXRender
         #expect(b.no(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": "thisComp.layer(\"Nobody\").rotation"]).message.utf8.count < 160)
         #expect(try b.clip("c1").props["rotation"]?.expression == "time * 90")
         b.ok(["op": "clear_animation", "clip": "c1"])
-        #expect(try b.clip("c1").props["rotation"]?.expression == nil && b.clip("c1").props["opacity"]?.keys.isEmpty == true)
+        let k = try b.clip("c1")
+        #expect(k.prop("rotation").expression == nil && k.prop("opacity").keys.isEmpty && k.prop("opacity").value == .number(100))
     }
 
     /// "name" beside "effect" is what it is called. Lists say so, and commands and expressions find it by that, also after it was renamed.

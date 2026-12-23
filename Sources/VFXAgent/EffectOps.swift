@@ -845,7 +845,7 @@ public enum Effects {
     /// "louder" and "slower" are said of a clip, and mean its volume and its speed: how many times what it is now.
     private static let said: [String: (name: String, by: Double)] = [
         "louder": ("volume", 1.5), "quieter": ("volume", 0.5), "softer": ("volume", 0.5), "slower": ("speed", 0.5), "slowed": ("speed", 0.5), "sloweddown": ("speed", 0.5), "slowdown": ("speed", 0.5),
-        "faster": ("speed", 2), "spedup": ("speed", 2), "speedup": ("speed", 2), "timelapse": ("speed", 8), "bigger": ("scale", 1.2), "larger": ("scale", 1.2), "smaller": ("scale", 0.8)]
+        "faster": ("speed", 2), "spedup": ("speed", 2), "speedup": ("speed", 2), "timelapse": ("speed", 8), "hyperlapse": ("speed", 8), "bigger": ("scale", 1.2), "larger": ("scale", 1.2), "smaller": ("scale", 0.8)]
 
     /// Of a voice "louder" is an effect, and of a song "slowed": these go on. `usual` is what to say when nobody said how much.
     private static func said(_ w: String, _ call: Call) throws -> (name: String, by: Double, usual: CommandError)? {
@@ -1635,7 +1635,7 @@ public enum Effects {
     private static let amounts = ["exposure", "contrast", "saturation", "temperature", "teal_orange", "fade", "grain", "vignette", "glow", "black_white"]
 
     /// Values as the look builder wants them: it counts from -100 to 100, and 0 changes nothing. Stops, fractions, words and 1.2 for a little more, which many people write, are read as such.
-    private static func described(_ given: [String: JSON], _ note: (String) -> Void) throws -> [String: JSON] {
+    static func described(_ given: [String: JSON], _ note: (String) -> Void) throws -> [String: JSON] {
         var out = given
         for (k, v) in given.sorted(by: { $0.key < $1.key }) {
             let key = ["brightness": "exposure", "warmth": "temperature", "temp": "temperature"][Easing.key(k)] ?? Easing.key(k)

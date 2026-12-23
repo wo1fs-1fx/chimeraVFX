@@ -146,7 +146,11 @@ public struct TitleUse: Sendable {
             var done: Set<ID> = []
             for (n, k) in old.clips.enumerated() where k.kind == .text && !done.contains(k.id) {
                 let i = n < now.clips.count && now.clips[n].id == k.id ? n : at[k.id]
-                guard framed || i.map({ now.clips[$0].props != k.props && now.clips[$0].says(after: k) != k.says }) ?? (lines && k.link != nil), let use = find(k.id, in: old) else { continue }
+                guard framed || i.map({ now.clips[$0].props != k.props && now.clips[$0].says(after: k) != k.says }) ?? (lines && k.link != nil) else { continue }
+                let other = framed ? nil : i.map { now.clips[$0] }.flatMap { $0.sameSpan(k) ? nil : $0 }
+                // (A count that got shorter begins with a lower number. Nobody typed that.)
+                if let other, !k.prop("text").keys.isEmpty, !other.prop("text").keys.isEmpty { continue }
+                guard let use = other.flatMap({ _ in find(k.id, in: unsaid(now, old)) }) ?? find(k.id, in: old) else { continue }
                 done.formUnion(use.clips)
                 let left = use.was.compactMapValues { c in at[c.id].map { now.clips[$0] } }, texts = use.plan.read(left, use.texts.count, over: use.was)
                 guard framed || texts != use.texts, texts.contains(where: { $0 != nil }) else { continue }
@@ -169,6 +173,16 @@ public struct TitleUse: Sendable {
         }
         return changed
     }
+
+    /// As it is now, with the words that its texts had before: for words that came together with another time.
+    private static func unsaid(_ now: Comp, _ old: Comp) -> Comp {
+        var c = now
+        for k in old.clips where k.kind == .text { if let i = c.index(k.id) { c.clips[i].name = k.name; c.clips[i].props["text"] = k.props["text"] } }
+        return c
+    }
+
+    /// Whether the design itself changes what this text says, like a number that counts down: all of it is made from the first one.
+    public func counts(_ id: ID) -> Bool { made.contains { part, b in was[part]?.id == id && !b.prop("text").keys.isEmpty } }
 
     /// What it would be with these words, at the time it has now.
     private func with(_ texts: [String?]) -> [String: Clip] { TitleUse.design(preset, plan, texts, .init(comp: comp, start: start, duration: duration, color: color == Board.purple ? nil : color)) }
