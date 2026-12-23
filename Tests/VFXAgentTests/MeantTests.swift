@@ -1,0 +1,266 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+
+/// Calls that can be read in two ways, and answers that made a model do something else than it wanted: the costly reading isn't taken without asking,
+/// and every call that an answer offers does what the answer says.
+@Lane3 struct MeantTests {
+    /// A film of 6 s and one of 3 s, words over the first, and a song under both.
+    private func film(words: Bool = true, song: Bool = true) throws -> Bench {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path), "name": "beach"])
+        b.ok(["op": "add_clip", "media": .string(Material.street.path), "name": "street"])
+        if words { b.ok(["op": "add_text", "text": "Hello", "at": 1, "duration": 3]); b.ok(["op": "add_text", "text": "World", "at": 6, "duration": 3]) }
+        if song { b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"]) }
+        return b
+    }
+    private func id(_ name: String, _ b: Bench) throws -> ID { try #require(try b.comp.clips.first { $0.name == name || $0.says == name }).id }
+    private func left(_ b: Bench) throws -> [String] { try b.comp.clips.sorted { ($0.lane, $0.start) < ($1.lane, $1.start) }.map { $0.says.isEmpty ? $0.name : $0.says } }
+
+    // MARK: What goes, and what stays
+
+    /// “everything except c2” deleted everything: the word wasn't known, and a note said so when it was too late.
+    @Test func whatIsLeftOutStays() throws {
+        let b = try film(), beach = try id("beach", b), all = try b.project
+        for call: JSON in [["clip": "all", "except": .string(beach)], ["clip": "all", "keep": [.string(beach)]], ["clip": "all but the beach"], ["clip": .string("everything except \(beach)")], ["clip": "all clips other than beach"]] {
+            b.ok(.object((call.object ?? [:]).merging(["op": "delete_clips"]) { a, _ in a }))
+            #expect(try b.comp.clips.map(\.id) == [beach], "\(call.string())")
+            b.ok(["op": "undo"])
+        }
+        #expect(try b.project.same(as: all))
+        b.ok(["op": "delete_clips", "clip": "all except the music and beach"])
+        #expect(try left(b).count == 2 && left(b).contains("beach"))
+        b.ok(["op": "undo"])
+        b.no(["op": "delete_clips", "clip": "all", "except": "all"], "Nothing was changed")
+        b.no(["op": "delete_clips", "clip": "all", "except": "c99"], "no clip “c99”")
+        // For whatever takes several clips.
+        b.ok(["op": "set", "clip": "all", "opacity": 40, "except": .string(beach)])
+        #expect(try b.clip(beach).prop("opacity").value.number == 100 && b.clip(id("street", b)).prop("opacity").value.number == 40)
+        b.ok(["op": "add_effect", "clip": "videos", "effect": "vhs"])
+        b.ok(["op": "remove_effect", "clip": "all", "effect": "all", "except": .string(beach)])
+        #expect(try b.clip(beach).effects.count == 1 && b.clip(id("street", b)).effects.isEmpty)
+    }
+
+    /// "all" with "type": "text", "texts" with "text": "World".
+    @Test func whatExactlyGoes() throws {
+        let b = try film()
+        func after(_ call: JSON) throws -> [String] { b.ok(.object((call.object ?? [:]).merging(["op": "delete_clips"]) { a, _ in a })); let l = try left(b); b.ok(["op": "undo"]); return l }
+        let all = try left(b)
+        #expect(try after(["clip": "all", "type": "text"]) == all.filter { !["Hello", "World"].contains($0) })
+        #expect(try after(["clip": "texts", "text": "World"]) == all.filter { $0 != "World" })
+        #expect(try after(["type": "text"]) == all.filter { !["Hello", "World"].contains($0) })
+        #expect(try after(["lane": -1]) == all.filter { !$0.contains("song") })
+        #expect(try after(["clip": "beach", "name": "beach", "confirm": true, "reason": "too long"]).sorted() == all.filter { $0 != "beach" }.sorted())
+        b.no(["op": "delete_clips", "clip": "beach", "type": "text"], "doesn't fit", "“Hello”")
+        // An effect beside it is what goes, and what nobody knows could be what matters.
+        b.ok(["op": "add_effect", "clip": "beach", "effect": "vhs"])
+        b.ok(["op": "delete_clips", "clip": "beach", "effect": "vhs"])
+        #expect(try left(b) == all && b.clip(id("beach", b)).effects.isEmpty)
+        b.no(["op": "delete_clips", "clip": "beach", "property": "opacity"], "Nothing was changed", "“property”", #"delete_clips {"project": "trip", "clip": "beach"}"#)
+        b.no(["op": "remove_media", "media": "all", "clips": true, "keep": "m1"], "Nothing was changed")
+        // The transition that is named, and no other.
+        b.ok(["op": "add_transition", "clip": "street", "transition": "crossfade"])
+        b.no(["op": "remove_transition", "clip": "street", "transition": "wipe"], "has Cross Dissolve and no Wipe")
+        b.ok(["op": "remove_transition", "clip": "street", "transition": "crossfade"])
+        #expect(try b.comp.clips.allSatisfy { $0.transitionIn == nil && $0.transitionOut == nil } && left(b) == all)
+    }
+
+    /// "to": 4 was read as clip c4, and with "all" beside it the whole timeline went.
+    @Test func aStretchOfTime() throws {
+        let b = try film(song: false), all = try left(b)
+        for call: JSON in [["from": 2, "to": 4], ["clip": "all", "start": 2, "end": 4], ["range": [2, 4]], ["at": 2, "duration": 2]] {
+            let r = b.ok(.object((call.object ?? [:]).merging(["op": "delete_clips"]) { a, _ in a }))
+            #expect(try b.comp.duration == 7 && r.warnings.contains { $0.contains("delete_range") }, "\(call.string()) → \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        b.no(["op": "delete_clips", "clip": "beach", "from": 2, "to": 4], "takes whole clips", #"delete_range {"from": 2, "to": 4}"#)
+        // Seconds beside a clip are the clip's.
+        b.ok(["op": "delete_range", "clip": "street", "from": 1, "to": 2])
+        #expect(try b.clip(id("beach", b)).duration == 6 && b.comp.clips.filter { $0.lane == 0 }.map(\.duration).reduce(0, +) == 8)
+        b.ok(["op": "undo"])
+        #expect(try left(b) == all)
+        b.no(["op": "trim", "end": 0], "nothing would be left")
+        b.no(["op": "trim", "clip": "all", "end": 0])
+        b.no(["op": "delete_range", "from": 0, "to": "end"], "all there is", "delete_clips")
+        #expect(try left(b) == all)
+    }
+
+    // MARK: Undo in a batch
+
+    /// A batch is one step: “undo, then …” would have thrown away all of it.
+    @Test func noUndoInABatch() throws {
+        let b = try film(words: false, song: false)
+        let steps: [JSON] = [["op": "add_text", "text": "Bye", "at": 0, "duration": 2], ["op": "add_text", "text": "Bye", "at": 1.9, "duration": 3], ["op": "add_transition", "transition": "fade to black"],
+                             ["op": "add_solid", "color": "black", "duration": 2, "end": "end"], ["op": "add_title", "texts": ["One", "Two", "Three", "Four"], "at": 6, "duration": 2]]
+        for s in steps {
+            let alone = b.run(s), both = b.run(["op": "batch", "commands": [["op": "set", "clip": "beach", "opacity": 90], s]])
+            #expect(!both.all.contains("undo, then"), "\(both.all)")
+            _ = alone
+        }
+    }
+
+    // MARK: Times and lengths
+
+    @Test func startAndEndTogether() throws {
+        let b = try film(song: false), hello = try id("Hello", b)
+        b.ok(["op": "set", "clip": .string(hello), "set": ["start": 4, "end": 6]])
+        #expect(try b.clip(hello).start == 4 && b.clip(hello).duration == 2)
+        // It lies where another one is: it goes to a lane where there is room, at the time that was asked for.
+        b.ok(["op": "trim", "clip": .string(hello), "start": 6, "end": 8])
+        #expect(try b.clip(hello).start == 6 && b.clip(hello).duration == 2 && b.clip(hello).lane != b.clip(id("World", b)).lane)
+    }
+
+    @Test func onlyWhatRunsThenIsCut() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "split", "clip": "all", "at": 1])
+        #expect(try b.row().hasPrefix("c1 0-1") && b.comp.clips.filter { $0.lane == 0 }.count == 6)
+        // Again: nothing, and not the text or the song instead.
+        #expect(b.ok(["op": "split", "at": 1]).message.contains("Nothing was cut"))
+        #expect(try b.comp.clips.filter { $0.lane == 0 }.count == 6)
+        let c = try Bench.colors()
+        c.ok(["op": "split", "clip": "c1, c3", "parts": 2])
+        #expect(try c.comp.clips.filter { $0.lane == 0 }.map(\.start).sorted() == [0, 1, 2, 4, 5, 6, 8])
+    }
+
+    @Test func lengthsThatCanNotBe() throws {
+        let b = try film(words: false, song: false), beach = try id("beach", b)
+        let r = b.ok(["op": "trim", "clip": .string(beach), "duration": 9])
+        #expect(!r.all.contains("that long already") && r.all.contains("6 s"), "\(r.all)")
+        b.no(["op": "trim", "end": "-20"], "9 s long", "20 s before its end")
+        let t = b.ok(["op": "add_text", "text": "Bye", "end": "end", "duration": 30])
+        #expect(try b.clip(t.clip).start == 0 && b.comp.duration == 9 && t.warnings.contains { $0.contains("only 9 s long") }, "\(t.all)")
+        // No fade is 0, however it is said, and a crossfade at the end is one, too.
+        for none: JSON in ["none", false, 0] {
+            b.ok(["op": "set", "clip": .string(t.clip), "set": ["fadeOut": 1]])
+            b.ok(["op": "set", "clip": .string(t.clip), "set": ["fadeOut": none]])
+            #expect(try b.clip(t.clip).prop("fadeOut").value.number == 0)
+        }
+        b.ok(["op": "add_transition", "clip": .string(t.clip), "transition": "crossfade", "side": "end"])
+        b.ok(["op": "set", "clip": .string(t.clip), "set": ["fadeOut": 0]])
+        #expect(try b.clip(t.clip).transitionOut == nil)
+    }
+
+    /// “Each clip 3 seconds” with "all" made 3 seconds of the song as well.
+    @Test func theSongLastsAsLongAsThePictures() throws {
+        let b = try film(words: false)
+        b.ok(["op": "trim", "clip": "all", "duration": 2])
+        let c = try b.comp, song = try #require(c.clips.first { $0.kind == .audio })
+        #expect(song.duration == 4 && c.duration == 4, "\(song.duration) of \(c.duration)")
+        // Twice as fast, and the song goes on over black: it says so, with what mends it.
+        let r = b.ok(["op": "set", "clip": "main", "set": ["speed": 2]])
+        #expect(r.warnings.contains { $0.contains("goes on 2 s after the last picture") && $0.contains(#""set": {"duration": 2"#) }, "\(r.all)")
+    }
+
+    // MARK: Where things are
+
+    @Test func inTheOrderOfAList() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "move", "clip": ["c4", "c2"], "after": "c5"])
+        #expect(try b.row() == "c1 0-2, c3 2-4, c5 4-6, c4 6-8, c2 8-10")
+        let r = b.ok(["op": "reorder_clips", "order": ["c5", "c4", "c3", "c2", "c1"]])
+        #expect(try b.row() == "c5 0-2, c4 2-4, c3 4-6, c2 6-8, c1 8-10" && r.warnings.isEmpty, "\(r.all)")
+        #expect(b.ok(["op": "move", "clips": ["c5", "c4", "c3", "c2", "c1"], "to": 0]).message.contains("Nothing moved"))
+        // The main lane has no gaps, so all of it can't start later. The song alone went, out of step.
+        let f = try film(), before = try f.project
+        f.no(["op": "move", "clip": "all", "to": 2], "Nothing moved", "add_solid")
+        #expect(try f.project == before)
+    }
+
+    /// Words that come to lie over others, and what goes on over black: whatever command did it.
+    @Test func whatAChangeLeavesBehind() throws {
+        let b = try film(song: false), world = try id("World", b)
+        let r = b.ok(["op": "move", "clip": .string(world), "to": 2])
+        #expect(r.warnings.contains { $0.contains("lie over each other now, from 0:02.00 to 0:04.00") }, "\(r.all)")
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "delete_clips", "clip": "beach"]).warnings.contains { $0.contains("lie over each other now") })
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "move", "clip": .string(world), "to": "end"]).warnings.contains { $0.contains("after the last picture on the main lane") && $0.contains(#""to": 6"#) })
+        b.ok(["op": "undo"])
+        // All texts at one time: that is what was said, and what was meant is offered.
+        let s = b.ok(["op": "set", "clip": "texts", "set": ["start": 2]])
+        #expect(s.warnings.contains { $0.contains(#"undo, then move {"clip": "texts", "to": 2}"#) }, "\(s.all)")
+    }
+
+    // MARK: A second one
+
+    @Test func theSameOnceMore() throws {
+        let b = try film(words: false, song: false)
+        let a = b.ok(["op": "add_text", "text": "SALE"]).clip, again = b.ok(["op": "add_text", "text": "SALE"])
+        #expect(again.message.contains("Nothing was added") && again.message.contains("“position” or “at”"), "\(again.all)")
+        // Given what it asked for it is one more, at another place or later.
+        b.ok(["op": "add_text", "text": "SALE", "position": "top"])
+        b.ok(["op": "add_text", "text": "SALE", "at": 3.9, "duration": 4])
+        #expect(try b.comp.clips.filter { $0.says == "SALE" }.count == 3)
+        // One that can't be seen is no reason to add none.
+        b.ok(["op": "delete_clips", "clip": "texts"])
+        let c = b.ok(["op": "add_shape", "shape": "circle", "color": "red", "at": 1, "duration": 2]).clip
+        b.ok(["op": "set", "clip": .string(c), "set": ["enabled": false]])
+        #expect(b.ok(["op": "add_shape", "shape": "circle", "color": "red", "at": 1, "duration": 2]).message.contains("switched off, so nobody sees it"))
+        // What is there already is told, and nothing about a clip that isn't.
+        b.ok(["op": "add_generator", "generator": "starfield", "at": 0])
+        #expect(b.ok(["op": "add_generator", "generator": "starfield", "at": 0]).warnings.isEmpty)
+        #expect(a != c)
+    }
+
+    /// `<the new words>` in an answer stands for words. It was sent as it stood, and was in the video.
+    @Test func placeholdersAreNoWords() throws {
+        let b = try film(words: false, song: false), t = b.ok(["op": "add_text", "text": "SALE"]).clip
+        b.no(["op": "set", "clip": .string(t), "set": ["text": "<the new words>"]], "only stands for")
+        b.no(["op": "add_text", "text": "<your words>", "at": 4], "only stands for")
+        #expect(try b.clip(t).says == "SALE")
+        // (What somebody really wants to say between these signs is no placeholder.)
+        b.ok(["op": "set", "clip": .string(t), "set": ["text": "<3"]])
+        #expect(try b.clip(t).says == "<3")
+    }
+
+    // MARK: Covered, and backgrounds
+
+    @Test func wordsBehindSomething() throws {
+        let b = try film(words: false, song: false)
+        let t = b.ok(["op": "add_text", "text": "Hello World", "at": 0, "duration": 5]).clip, s = b.ok(["op": "add_shape", "shape": "rectangle", "at": 0, "duration": 5, "size": "400, 200", "color": "black"])
+        let front = "move {\"clip\": \"\(t)\", \"lane\": \"front\"}"
+        #expect(s.warnings.contains { $0.contains(front) }, "\(s.all)")
+        #expect(b.ok(["op": "check"]).message.contains("covers all of it. → \(front)"))
+        b.ok(["op": "move", "clip": .string(t), "lane": "front"])
+        #expect(!b.ok(["op": "check"]).message.contains("covers"))
+        #expect(b.ok(["op": "add_solid", "color": "black", "duration": 3, "end": "end"]).warnings.contains { $0.contains("hides the main lane") })
+        // Signs are words, too: "!!!" isn't "???".
+        let c = try film(words: false, song: false)
+        c.ok(["op": "add_text", "text": "!!!", "position": "center"])
+        c.ok(["op": "add_text", "text": "???", "position": "center"])
+        #expect(!c.ok(["op": "check"]).message.contains("say the same"))
+    }
+
+    /// “red to blue” asked for a background, and the answer changed the colors of all clips.
+    @Test func backgroundsInColors() throws {
+        let b = try film(words: false, song: false)
+        let k = try b.clip(b.ok(["op": "add_generator", "generator": "red to blue"]).clip), e = try #require(k.effects.first)
+        #expect(e.type == "gradient" && e.params["color1"]?.value.color == RGBA(hex: 0xFF0000) && e.params["color2"]?.value.color == RGBA(hex: 0x0000FF))
+        #expect(!b.run(["op": "add_generator", "generator": "sunset colors"]).all.contains("apply_look"))
+    }
+
+    // MARK: Transitions and beats
+
+    @Test func theOtherTransitionsStay() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_transition", "clip": "c2", "transition": "glitch"])
+        let r = b.ok(["op": "add_transition", "clip": "c3", "transition": "dip to white", "duration": 0.4])
+        // The call for the plain ones leaves the others alone, and has the color and the length of this one.
+        #expect(r.message.contains(##""clip": "c4, c5", "duration": 0.4, "settings": {"color": "#FFFFFF"}"##), "\(r.message)")
+        let all = b.ok(["op": "add_transition", "clip": "all", "transition": "crossfade"])
+        #expect(all.warnings.contains { $0.contains("took the place of Glitch Cut and Dip to Color at c2 and c3") && $0.contains(#""clip": "c4, c5""#) }, "\(all.all)")
+        #expect(!b.ok(["op": "add_transition", "clip": "all", "transition": "wipe", "every": 2]).message.contains("Still plain"))
+    }
+
+    /// "2.0" were twenty beats.
+    @Test func beatsAreNumbers() throws {
+        let b = try Bench.trip(), files: JSON = .list([Material.beach.path, Material.street.path])
+        func shots(_ beats: JSON) throws -> Double {
+            b.ok(["op": "cut_to_beat", "music": .string(Material.song.path), "media": files, "duration": 8, "beats": beats, "replace": true])
+            return try #require(try b.comp.clips.filter { $0.lane == 0 }.map(\.duration).max())
+        }
+        let two = try shots(2)
+        #expect(try abs(shots("2.0") - two) < 0.05 && abs(shots("1 bar") - two * 2) < 0.1 && shots(0.5) < two)
+    }
+}

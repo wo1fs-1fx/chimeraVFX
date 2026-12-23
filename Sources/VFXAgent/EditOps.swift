@@ -64,26 +64,48 @@ extension Op {
             let last: JSON = end.text.map { $0.hasPrefix("-") ? .string("end\($0)") : end } ?? end
             // "duration": 2, "end": 86 is from 84 to 86.
             let from = given["duration"].flatMap(second).flatMap { d in second(end).flatMap { $0 > d ? JSON.number(($0 - d).tidy) : nil } }
-            guard var a = given["start"] ?? given["in"] ?? from, second(a) != 0 else { throw Detour(op: cut, args: ["from": last, "to": "end", "comp": given["comp"] ?? .null], note: whole ? "All clips can't end at the same time, so this was read as the end of the video." : "No “clip” was named, so this is about the whole video.") }
+            guard var a = given["start"] ?? given["in"] ?? from, second(a) != 0 else { throw Detour(op: cut, args: rest.merging(["from": last, "to": "end", "comp": given["comp"] ?? .null]) { $1 }, note: whole ? "All clips can't end at the same time, so this was read as the end of the video." : "No “clip” was named, so this is about the whole video.") }
             var b = end
             if let x = second(a), let y = second(b), y > 0, x > y { swap(&a, &b) }
             // (Nothing goes from "end-2" to a time that is counted from the front, and nothing has to be done for a video that ends at its end.)
             func late(_ j: JSON) -> Bool { j.text.map { Easing.key($0).hasPrefix("end") && !$0.lowercased().contains("end of") } ?? false }
             var ways: [String] = []
             if !late(end) { ways.append("To let the whole video end at \(end.text ?? "that"): \(Show.call("delete_range", ["from": last, "to": "end"])).") }
-            if !late(a) || late(end) { ways.append("To take \(a.text ?? "that") to \(b.text ?? "that") out of it: \(Show.call("delete_range", ["from": a, "to": b])).") }
+            if !late(a) || late(end) { ways = [Editing.keeping(a, b)] + ways + ["To take \(a.text ?? "that") to \(b.text ?? "that") out of it: \(Show.call("delete_range", ["from": a, "to": b]))."] }
             throw CommandError("trim needs “clip”: which one to make shorter. \(ways.joined(separator: " "))")
         }, run: Editing.trim),
         Op("move", .clips, .changes, "Moves clips to another time, place in the row or lane", [
             .clips, Arg("to", .time, "New start on the timeline", aliases: ["at", "start", "time", "position", "start_time"]), Arg("by", .text, "Seconds later; negative is earlier", aliases: ["offset", "delta", "shift"]),
             .after, .before, .lane, .comp,
-        ], aliases: ["move_clip", "reorder_clips", "reorder", "shift_clip"], order: ["clip", "to"], example: ["clip": "c3", "after": "c1"], reading: { given, _ in
+        ], aliases: ["move_clip", "reorder_clips", "reorder", "shift_clip"], order: ["clip", "to"], example: ["clip": "c3", "after": "c1"], reading: { given, rest in
+            // "order": ["c6", "c2", "c4"] is the row as it should be. (One number would be a lane.)
+            if let k = rest.keys.first(where: { ["order", "neworder", "cliporder", "sequence"].contains(Easing.key($0)) }), let v = rest[k], case let u = Call.unpacked(v), (u.array?.count ?? 0) > 1 || u.text?.contains(",") ?? false {
+                (rest[k], rest["neworder"]) = (nil, u)
+                given["clip"] = given["clip"] ?? u
+            }
             // "to": "front" is a lane, not a time.
             if given["lane"] == nil, let w = given["to"]?.text, let l = ["front": "front", "top": "front", "forward": "front", "above": "front", "back": "back", "bottom": "back", "backward": "back", "behind": "back", "below": "back"][Easing.key(w)] { (given["lane"], given["to"]) = (.string(l), nil) }
         }, run: Editing.move),
         Op("delete_clips", .clips, .changes, "Removes clips: videos, texts, music. The main lane closes the gap", [
             .clips, Arg("ripple", .flag, "true: later clips on their lanes close up too. false: the main lane keeps a gap", aliases: ["close_gap"]), .comp,
-        ], aliases: ["delete_clip", "remove_clip", "remove_clips", "delete", "remove", "clear_clips"], order: ["clip"], example: ["clip": "c2, c5"], run: Editing.delete),
+        ], aliases: ["delete_clip", "remove_clip", "remove_clips", "delete", "remove", "clear_clips"], order: ["clip"], example: ["clip": "c2, c5"], reading: { given, rest in
+            // With an effect, a mask or a transition beside it that is what goes, and not the clip.
+            for (words, command, arg) in [(["effect", "effects", "effectid", "effectname", "filter"], "remove_effect", "effect"), (["mask", "masks", "maskid"], "remove_mask", "mask"), (["transition", "transitions"], "remove_transition", "transition")] {
+                guard let clip = given["clip"], let k = rest.keys.first(where: { words.contains(Easing.key($0)) }), let v = rest[k], v.flag == nil, let other = Op.find(command) else { continue }
+                throw Detour(op: other, args: ["clip": clip, arg: v, "except": given["except"] ?? .null, "comp": given["comp"] ?? .null], note: "“\(k)” was named, so this is \(command).")
+            }
+            // "lane": 1, "type": "text" without a clip are all of those.
+            if given["clip"] == nil, let k = rest.keys.first(where: { ["lane", "layer", "track", "type", "kind", "cliptype"].contains(Easing.key($0)) }), let w = rest[k]?.text {
+                let isLane = ["lane", "layer", "track"].contains(Easing.key(k)) && Int(w) != nil
+                (given["clip"], rest[k]) = (.string(isLane ? "lane \(w)" : Finder.isKind(Easing.key(w)) && !w.hasSuffix("s") ? w + "s" : w), nil)
+            }
+            guard let s = Stretch(rest) else { return }
+            // "from": "c2", "to": "c4" are clips, and those between them.
+            if given["clip"] == nil, let a = s.from?.text, let b = s.to?.text, Stretch.isID(a), Stretch.isID(b) { given["clip"] = .string("\(a)-\(b)"); s.names.forEach { rest[$0] = nil }; return }
+            // "from": 2, "to": 4 is a part of the video, whatever clips are there.
+            guard given["clip"].map(Editing.isAll) ?? true, let a = s.from, let b = s.to, let cut = Op.find("delete_range") else { return }
+            throw Detour(op: cut, args: ["from": a, "to": b, "comp": given["comp"] ?? .null], note: "A stretch of time was named and no clip, so this is delete_range: it takes that part out of all lanes.")
+        }, run: Editing.delete),
         Op("delete_range", .clips, .changes, "Cuts a piece out of the middle of the video, on all lanes; what comes after closes up. Whole clips: delete_clips", [
             .need("from", .time, "Start of the stretch; \"end-2\" is two seconds before the end", aliases: ["start", "a"]), .need("to", .time, "End of the stretch", aliases: ["end", "b", "until"]),
             Arg("keep", .clips, "Clips that aren't cut, like the music; without it all goes", aliases: ["except"]), .comp,
@@ -130,8 +152,38 @@ extension Op {
     ]
 }
 
+/// A stretch of time beside a command that has no argument for one: "from": 2, "to": 4.
+struct Stretch {
+    let from: JSON?, to: JSON?, names: [String]
+
+    static func isID(_ s: String) -> Bool { s.range(of: #"^\s*[cC]\d+\s*$"#, options: .regularExpression) != nil }
+    /// Whether an argument is an end of one. (Some fill in a 0 for all there is.)
+    static func isEnd(_ name: String) -> Bool { starts.contains(Easing.key(name)) || ends.contains(Easing.key(name)) || both.contains(Easing.key(name)) }
+    private static let starts: Set = ["from", "start", "begin", "starttime", "fromtime"], ends: Set = ["to", "end", "until", "endtime", "totime", "stop"], both: Set = ["range", "timerange", "interval", "span", "timeframe"]
+
+    init?(_ rest: [String: JSON]) {
+        func fits(_ v: JSON) -> Bool { TimeText.read(v, rate: FrameRate(30), length: 1) != nil || v.text.map { Stretch.isID($0) || Easing.key($0).hasPrefix("end") } ?? false }
+        let a = rest.first { Stretch.starts.contains(Easing.key($0.key)) && fits($0.value) }, b = rest.first { Stretch.ends.contains(Easing.key($0.key)) && fits($0.value) }
+        let whole = rest.first { Stretch.both.contains(Easing.key($0.key)) }, span = whole.flatMap { Call.span($0.value) }
+        // "at": 2, "duration": 2
+        let long = b == nil ? rest.first { ["duration", "length"].contains(Easing.key($0.key)) }.flatMap { d in Read.number(d.value).map { (d.key, $0.value) } } : nil, at = a ?? (long == nil ? nil : rest.first { ["at", "time"].contains(Easing.key($0.key)) })
+        if let long, long.1 > 0, let at, let t = Read.number(at.value)?.value { (from, to, names) = (at.value, .number((t + long.1).tidy), [at.key, long.0]); return }
+        (from, to, names) = (a?.value ?? span?.from, b?.value ?? span?.to, [a?.key, b?.key, span == nil ? nil : whole?.key].compactMap { $0 })
+        if names.isEmpty || [from, to].allSatisfy({ $0.map { Read.number($0)?.value == 0 } ?? true }) { return nil }
+    }
+}
+
 /// Commands that change clips that are there.
 enum Editing {
+    /// "all" in its many forms.
+    static func isAll(_ j: JSON) -> Bool { ["all", "everything", "every", "allclips", "video", "wholevideo", "thevideo", "timeline", "project"].contains(Easing.key(j.text ?? "")) }
+
+    /// How to keep only a part of the video. What comes after it goes first, so that the times before it still hold.
+    static func keeping(_ a: JSON, _ b: JSON) -> String {
+        let tail = Easing.key(b.text ?? "") == "end" ? "" : Show.call("delete_range", ["from": b, "to": "end"]) + ", then "
+        return "To keep only \(a.text ?? "that") to \(b.text ?? "that") of the video: \(tail)\(Show.call("delete_range", ["from": 0, "to": a]))."
+    }
+
     /// "c3 “beach.mov”: scale 100% → 120%". Clips that changed in the same way share a line.
     static func said(_ list: [(clip: ID, changes: [String])], _ c: Comp?) -> String {
         var groups: [(ids: [ID], text: String)] = []
@@ -153,8 +205,8 @@ enum Editing {
         return .object(d)
     }
 
-    /// How long the video is now, when that changed.
-    static func length(_ old: Double, _ c: Comp?) -> String { c.map { abs($0.duration - old) > 0.004 ? " The timeline is \(Show.time($0.duration)) long now." : "" } ?? "" }
+    /// How long the video is now, or the group that the clips are in, when that changed.
+    static func length(_ old: Double, _ c: Comp?, _ p: Project) -> String { c.map { abs($0.duration - old) > 0.004 ? " \($0.id == p.main ? "The timeline" : "“\($0.name)”") is \(Show.time($0.duration)) long now." : "" } ?? "" }
 
     // MARK: set, get_clip
 
@@ -279,21 +331,26 @@ enum Editing {
                 if what.isEmpty { return }
                 done += try at.map { try Motion.key(what, at: $0, some, f, call, in: &p) } ?? Setter(call: call, comp: f.comp.id).apply(what, to: some.map(\.id), in: &p)
             }
-            try put(list, clips)
+            let long: Set = ["duration", "length"], sound = at == nil && list.contains { long.contains(Easing.key($0.name)) } ? under(clips, f.comp, call) : []
+            try put(list, clips.filter { k in !sound.contains { $0.id == k.id } })
+            try put(list.filter { !long.contains(Easing.key($0.name)) }, sound)
+            done += try close(sound, call, f.comp.id, in: &p)
             for o in own { try put(o.what, try f.unlocked(try f.clips(o.who))) }
             let names = Array(Set(every.map(\.name))).sorted()
             return ((done, ids, f.comp.id, f.comp.duration, p), "Set \(names.prefix(3).joined(separator: ", "))\(names.count > 3 ? "…" : "") of \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
         }
         let now = call.edited ?? p, c = now.comp(comp)
-        if done.isEmpty { return CommandResult("Nothing to change: \(Finder.some(all.compactMap { c?.clip($0) })) \(all.count == 1 ? "is" : "are") like that already.", data: data(all)) }
+        if done.isEmpty { return CommandResult("\(call.limited ? "Nothing was changed:" : "Nothing to change:") \(Finder.some(all.compactMap { c?.clip($0) })) \(call.limited ? all.count == 1 ? "stays as it is" : "stay as they are" : "\(all.count == 1 ? "is" : "are") like that already").", data: data(all)) }
         if let c {
             for d in done.prefix(12) { if let k = c.clip(d.clip) { Check.place(k, now, c).forEach(call.warn) } }
             func says(_ names: Set<String>) -> Bool { every.contains { names.contains(Easing.key($0.name)) } }
             let sounds = done.compactMap { c.clip($0.clip) }.filter { $0.kind == .audio }
             if says(["volume"]), let s = sounds.lazy.compactMap(Tune.unheard).first { call.warn(s) }
             if says(["duration", "end", "length"]), !says(["fadeout"]), let s = sounds.lazy.compactMap({ Tune.end($0, now, c) }).first { call.warn(s) }
+            // (Each of them was put at that time.)
+            if all.count > 1, call.crossed, let to = every.first(where: { ["start", "at", "starttime"].contains(Easing.key($0.name)) }), let who = call["clip"], case let s = call.otherwise("To move them together, as far from each other as they were", Show.call("move", ["clip": who, "to": to.value])), !s.isEmpty { call.warn("Each of them starts at that time now.\(s)") }
         }
-        return CommandResult(said(done, c) + "." + length(old, c), data: data(all))
+        return CommandResult(said(done, c) + "." + length(old, c, now), data: data(all))
     }
 
     /// "scale=120, opacity=50" or "scale: 120; opacity: 50"
@@ -355,10 +412,11 @@ enum Editing {
             for m in Set(clips.compactMap(\.media)).compactMap({ p.item($0) }) where m.kind == .video { found[m.id] = try m.scenes ?? Analysis.scenes(m, project: p.id) }
             if found.isEmpty { throw CommandError("Only videos have shots to cut at. \(f.roster())") }
         }
+        var there = ""
         let (parts, along, cuts, comp, p): ([ID], [ID], Int, ID, Project) = try call.edit { p in
             for (id, s) in found { if let i = p.media.firstIndex(where: { $0.id == id }) { p.media[i].scenes = s } }
             let f = try call.finder(p), c = f.comp, all = c.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
-            var times: [Double] = []
+            var times: [Double] = [], shares: [JSON] = []
             switch word {
             case _ where scenes: break
             case "beats", "beat", "everybeat", "bars", "bar", "everybar":
@@ -367,30 +425,45 @@ enum Editing {
                 times = c.markers.filter { $0.kind != .beat }.map(\.t)
                 if times.isEmpty { throw CommandError("There are no markers on the timeline. Add some with add_markers.") }
             default:
-                // With one clip a share is a share of that clip.
-                let one = call.has("clip") ? try? f.clip() : nil
-                times = try Read.several(j).map { x in
-                    if let one, x.text?.hasSuffix("%") == true { return one.start + (try f.time(x, "at", in: one)) }
-                    return try f.time(x, "at")
-                }
+                // A share is one of each clip that is named, else one of the video.
+                let all = Read.several(j)
+                if call.has("clip") { shares = all.filter { $0.text?.hasSuffix("%") ?? false } }
+                times = try all.filter { !shares.contains($0) }.map { try f.time($0, "at") }
             }
             var clips: [Clip]
             if call.has("clip") { clips = try f.editable() } else if scenes { clips = try f.unlocked(all.filter { $0.kind == .video }) } else {
                 // Without a clip it is what one sees there: the main lane, or else what lies on top.
-                let hit = times.flatMap { t -> [Clip] in let on = all.filter { $0.start < t - 1e-6 && $0.end > t + 1e-6 }; return on.first { $0.lane == 0 }.map { [$0] } ?? on.max { $0.lane < $1.lane }.map { [$0] } ?? [] }
+                // (Where two of its clips meet already the cut is there. The same call once more went on with the words, and then with the music.)
+                let row = Timeline.lane(0, of: c), e = c.frame * 0.51
+                let hit = times.flatMap { t -> [Clip] in
+                    let ends = row.filter { abs($0.start - t) < e || abs($0.end - t) < e }
+                    if let k = ends.first { there = "\(ends.count > 1 ? "\(Read.list(ends.map(\.label))) meet" : "\(k.label) \(abs(k.start - t) < e ? "begins" : "ends")") at \(Show.time(t)) already"; return [] }
+                    let on = all.filter { $0.start < t - 1e-6 && $0.end > t + 1e-6 }
+                    return on.first { $0.lane == 0 }.map { [$0] } ?? on.max { $0.lane < $1.lane }.map { [$0] } ?? []
+                }
                 clips = hit.reduce(into: []) { a, k in if !a.contains(where: { $0.id == k.id }) { a.append(k) } }
+                if clips.isEmpty, !there.isEmpty { return (([], [], 0, c.id, p), "Split") }
                 if clips.isEmpty { throw CommandError("There is nothing to cut at \(times.map(Show.time).joined(separator: ", ")). \(f.roster())") }
                 clips = try f.unlocked(clips)
             }
+            func inside(_ k: Clip, _ at: [Double]) -> [Double] { at.filter { $0 > k.start + c.frame * 0.5 && $0 < k.end - c.frame * 0.5 } }
+            // Seconds from its own start are meant only where nothing of what is named runs at that time.
+            let runs = clips.contains { !inside($0, times).isEmpty }
             var here: [(t: Double, clip: Int)] = []
             for (i, k) in clips.enumerated() {
                 var at = scenes ? (found[k.media ?? ""] ?? []).map { s in k.reversed ? k.end - (s - k.sourceIn) / k.speed : k.start + (s - k.sourceIn) / k.speed } : times
-                let inside = at.filter { $0 > k.start + c.frame * 0.5 && $0 < k.end - c.frame * 0.5 }
-                if inside.isEmpty, !scenes, at.allSatisfy({ $0 > 0 && $0 < k.duration }), k.start > 0 {
+                if !shares.isEmpty {
+                    // (A title is one thing, however its lines come in.)
+                    var whole = k
+                    if case let t = Titles.parts(k.id, c), let a = t.map(\.start).min(), let b = t.map(\.end).max() { (whole.start, whole.duration) = (a, b - a) }
+                    here += inside(k, try shares.map { whole.start + (try f.time($0, "at", in: whole)) }).map { ($0, i) }
+                }
+                let on = inside(k, at)
+                if on.isEmpty, !runs, !scenes, !at.isEmpty, at.allSatisfy({ $0 > 0 && $0 < k.duration }), k.start > 0 {
                     // Counted from the start of the clip, as many do.
                     call.warn("\(k.id) runs from \(Show.time(k.start)) to \(Show.time(k.end)), so \(at.map(Show.time).joined(separator: ", ")) was counted from its start.")
                     at = at.map { $0 + k.start }
-                } else { at = inside }
+                } else { at = on }
                 here += at.map { ($0, i) }
             }
             // From the left to the right through all of them: linked clips that are cut at the same time stay together on both sides.
@@ -416,6 +489,7 @@ enum Editing {
             let made = parts.flatMap { $0 }, along = p.comp(c.id)?.clips.map(\.id).filter { !old.contains($0) && !made.contains($0) } ?? []
             return ((made, along, cuts, c.id, p), cuts == 1 ? "Split “\(clips[0].name)”" : "Split into \(made.count) clips")
         }
+        if parts.isEmpty { return CommandResult("Nothing was cut: \(there).", data: data([])) }
         guard let c = p.comp(comp) else { return CommandResult("Done.") }
         let all = Titles.whole(parts.compactMap(c.clip), c), list = Titles.grouped(all, c), more = along.compactMap(c.clip).filter { k in !all.contains { $0.id == k.id } }
         let linked = more.isEmpty ? "" : " What belongs to it was cut there too: \(Finder.some(more)) \(more.count == 1 ? "is" : "are") new."
@@ -424,8 +498,14 @@ enum Editing {
 
     static func trim(_ call: Call) throws -> CommandResult {
         guard call.has("clip") else {
-            let much = call["duration"].flatMap { TimeText.read($0, rate: FrameRate(30), length: 0) }
-            throw CommandError("Say which “clip” to trim.\(much.map { " “duration” is the new length of a clip. To take the last \(Show.seconds($0)) off the whole video: \(Show.call("trim", ["end": .string("-\($0.tidy.short)")]))." } ?? "") \(try call.finder(call.project()).roster())")
+            let f = try call.finder(call.project()), all = f.comp.duration
+            var way = ""
+            if let d = call["duration"].flatMap({ TimeText.read($0, rate: f.comp.rate, length: all) }), d > 0 {
+                way = " “duration” is the new length of a clip."
+                if d < all - f.comp.frame { way += " For a video of \(Show.seconds(d)): \(Show.call("trim", ["end": .number(d.tidy)]))." } else { way += " The whole video is \(Show.seconds(all)) long." }
+                if d < all / 2 { way += " To take its last \(Show.seconds(d)) off: \(Show.call("trim", ["end": .string("-\(d.tidy.short)")]))." }
+            }
+            throw CommandError("Say which “clip” to trim.\(way) \(f.roster())")
         }
         guard ["start", "end", "duration", "in", "out"].contains(where: call.has) else { throw CommandError("Say what to trim: a new “start” or “end” (times on the timeline), a “duration”, or “in” and “out” (seconds of the file).") }
         /// What is left when both ends are cut, on the timeline as it was.
@@ -436,7 +516,7 @@ enum Editing {
             let f = try call.finder(p), ripple = try call.flag("ripple") ?? false, named: [Clip]
             do { named = try f.editable() } catch let e as CommandError {
                 // ("main_lane_clip_86", "last clip": what is there at that time is a clip with a name.)
-                guard let t = try? f.moment("end"), !["start", "in", "out", "duration"].contains(where: call.has), let k = Timeline.lane(0, of: f.comp).first(where: { $0.contains(t) }) else { throw e }
+                guard let w = call["clip"]?.text, f.isUnknown(w), let t = try? f.moment("end"), !["start", "in", "out", "duration"].contains(where: call.has), let k = Timeline.lane(0, of: f.comp).first(where: { $0.contains(t) }), !k.locked, !f.comp.lane(0).locked else { throw e }
                 throw CommandError("\(e) At \(Show.time(t)) it is \(k.label) (\(Show.span(k))): \(Show.call("trim", ["clip": .string(k.id), "end": .number(t.tidy)])).")
             }
             // A title counts once.
@@ -445,14 +525,16 @@ enum Editing {
             // One end for clips that play one after the other: it is that of the last one.
             if clips.count > 1, !["start", "in", "out", "duration"].contains(where: call.has), let s = call["end"]?.text ?? call["end"]?.string(), !s.hasPrefix("-"), !s.hasPrefix("+"), !s.hasPrefix("−"), clips.allSatisfy({ $0.lane == 0 }), let last = clips.max(by: { $0.start < $1.start }), let t = try f.moment("end") {
                 if t >= last.end - f.comp.frame / 2 { throw CommandError("\(last.label) ends at \(Show.time(last.end)), so nothing of these clips is after \(Show.time(t)). To take the last seconds off the video: \(Show.call("trim", ["end": "-<seconds>"])). To make each of them shorter: \(Show.call("trim", ["clip": call["clip"] ?? "all", "duration": "<seconds>"])).") }
-                guard t > last.start else { throw CommandError("\(Finder.some(clips)) play one after the other, so they can't all end at \(Show.time(t)). To let the whole video end there: \(Show.call("trim", ["end": .number(t.tidy)])). To make each of them shorter: \(Show.call("trim", ["clip": call["clip"] ?? "all", "duration": "<seconds>"])).") }
+                guard t > last.start else { throw CommandError("\(Finder.some(clips)) play one after the other, so they can't all end at \(Show.time(t)).\(t > f.comp.frame ? " To let the whole video end there: \(Show.call("trim", ["end": .number(t.tidy)]))." : "") To make each of them shorter: \(Show.call("trim", ["clip": call["clip"] ?? "all", "duration": "<seconds>"])).") }
                 call.warn("These clips play one after the other, so it is the last one, \(last.id), that ends at \(Show.time(t)).")
                 clips = [last]
             }
             if clips.count > 1, call.has("start") || call.has("in") || call.has("out") {
                 let stretch = (call["start"] ?? call["in"]).flatMap { a in (call["end"] ?? call["out"]).map { (a, $0) } }
-                throw CommandError("Several clips can only get a “duration” or a relative “end” together. Trim them one by one, or in a batch.\(stretch.map { " To take a part out of the video: \(Show.call("delete_range", ["from": $0.0, "to": $0.1]))." } ?? "")")
+                throw CommandError("Several clips can only get a “duration” or a relative “end” together. Trim them one by one, or in a batch.\(stretch.map { " \(keeping($0.0, $0.1)) To take that part out instead: \(Show.call("delete_range", ["from": $0.0, "to": $0.1]))." } ?? "")")
             }
+            let under = call.has("duration") ? Editing.under(clips, f.comp, call) : []
+            clips.removeAll { k in under.contains { $0.id == k.id } }
             var done: [(clip: ID, changes: [String])] = []
             let own = Set(clips.map(\.id))
             for one in clips {
@@ -475,6 +557,14 @@ enum Editing {
                 guard b > a else { throw CommandError("\(k.label) would be empty: it is at \(Show.span(k)), so its end can't be \(Show.time(b)) with a start of \(Show.time(a)). To make it shorter say how long it should be: \(Show.call("trim", ["clip": .string(k.id), "duration": .number((k.duration * 0.75 * 10).rounded() / 10)])).") }
                 middle = clips.count == 1 && a > k.start + 0.05 && b < k.end - 0.05 ? (a, b) : nil
                 var said: [String] = [], along: Set<ID> = []
+                // Another place altogether: each end alone would stop at the clip that lies between, so it goes to a lane that is free all the way.
+                if k.lane != 0 || !now.magnetic, abs(a - k.start) > now.frame / 2, abs(b - k.end) > now.frame / 2, a < k.start || b > k.end,
+                   case let set = Edits.partners([k.id], now).union([k.id]), !Timeline.isFree(k.lane, min(a, k.start), max(b, k.end), in: now, except: set) {
+                    let free = Timeline.freeLane(from: k.lane, min(a, k.start), max(b, k.end), in: now, down: k.lane < 0, except: [k.id])
+                    call.warn("Another clip is in the way on lane \(k.lane), so \(k.id) went to lane \(free).")
+                    Edits.change(k.id, f.comp.id, in: &p) { $0.lane = free }
+                    k.lane = free
+                }
                 // An earlier part of its file, and no room to begin earlier: it stays where it is and shows that part.
                 if call.has("in"), call.has("out") || call.has("duration"), !k.reversed, k.lane != 0 || !now.magnetic,
                    a < (Timeline.lane(k.lane, of: now).filter { $0.end < k.start + now.frame / 2 }.map(\.end).max() ?? 0) - now.frame / 2 {
@@ -495,15 +585,35 @@ enum Editing {
                 let long = abs(n.duration - k.duration) < now.frame / 2 ? "\(Show.seconds(n.duration)) long as before" : "\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long"
                 done.append((k.id, ["\(long) (\(Show.span(n)))\(src)\(Edits.with(along.subtracting([k.id])))"]))
             }
+            done += try close(under, call, f.comp.id, in: &p)
             if !fades.isEmpty { soft = try Setter(call: call, comp: f.comp.id).apply(fades, to: clips.map(\.id), lenient: true, in: &p).first?.changes ?? [] }
-            return ((done, clips.map(\.id), f.comp.id, f.comp.duration, p), clips.count == 1 ? "Trim “\(clips[0].name)”" : "Trim \(clips.count) clips")
+            return ((done, (clips + under).map(\.id), f.comp.id, f.comp.duration, p), clips.count == 1 ? "Trim “\(clips[0].name)”" : "Trim \(clips.count) clips")
         }
-        if done.isEmpty { return CommandResult(soft.isEmpty ? "Nothing to trim: it is that long already." : "It is that long already. New is: \(Read.list(soft)).", data: data(ids)) }
+        if done.isEmpty { return CommandResult(soft.isEmpty ? call.limited ? "Nothing was changed: \(ids.count == 1 ? "\(ids[0]) stays as long as it is" : "they stay as long as they are")." : "Nothing to trim: it is that long already." : "It is that long already. New is: \(Read.list(soft)).", data: data(ids)) }
         if soft.isEmpty, let c = p.comp(comp), let s = ids.lazy.compactMap({ c.clip($0) }).compactMap({ Tune.end($0, p, c) }).first { call.warn(s) }
         // Not everybody who cuts something wants to keep the middle.
-        if let m = middle { call.warn("This part is what stays; the rest of the clip is gone. If it should go and the rest stay: undo, then \(Show.call("delete_range", ["from": .number(m.from.tidy), "to": .number(m.to.tidy)])).") }
+        if let m = middle { call.warn("This part is what stays; the rest of the clip is gone.\(call.otherwise("If it should go and the rest stay", Show.call("delete_range", ["from": .number(m.from.tidy), "to": .number(m.to.tidy)])))") }
         if let late { call.warn("\(late.label) starts at \(Show.time(late.start)) now, and before that it is silent. To hear this part from the start: \(Show.call("move", ["clip": .string(late.id), "to": 0])).") }
-        return CommandResult(said(done, p.comp(comp)) + (soft.isEmpty ? "" : ", \(soft.joined(separator: ", "))") + "." + length(old, p.comp(comp)), data: data(ids, middle.map { ["kept": [.number($0.from), .number($0.to)]] } ?? [:]))
+        return CommandResult(said(done, p.comp(comp)) + (soft.isEmpty ? "" : ", \(soft.joined(separator: ", "))") + "." + length(old, p.comp(comp), p), data: data(ids, middle.map { ["kept": [.number($0.from), .number($0.to)]] } ?? [:]))
+    }
+
+    /// Sound that plays under several pictures, when “all” clips get one length: that is about the pictures, and the sound ends with the last one.
+    private static func under(_ clips: [Clip], _ c: Comp, _ call: Call) -> [Clip] {
+        guard call["clip"].map(isAll) ?? false else { return [] }
+        let row = clips.filter { $0.lane == 0 && $0.kind.isVisual }
+        return clips.filter { k in k.kind == .audio && row.filter { min($0.end, k.end) - max($0.start, k.start) > 0.1 }.count > 1 }
+    }
+
+    private static func close(_ under: [Clip], _ call: Call, _ comp: ID, in p: inout Project) throws -> [(clip: ID, changes: [String])] {
+        var done: [(clip: ID, changes: [String])] = []
+        for k in under {
+            guard let c = p.comp(comp), let n = c.clip(k.id), case let end = Edits.pictureEnd(c), end > n.start + c.frame else { continue }
+            var along: Set<ID> = []
+            let t = n.end > end + c.frame / 2 ? try Setter.trim(n, atStart: false, to: end, along: &along, call, comp, in: &p) : nil
+            call.warn("\(k.label) plays under several pictures, so it \(t == nil ? "stayed as it was" : "ends with the last one, at \(Show.time(end))").")
+            if let t { done.append((k.id, [t])) }
+        }
+        return done
     }
 
     /// The new start and end of a clip on the timeline, before others close up.
@@ -557,8 +667,9 @@ enum Editing {
             let from = try call["in"].map { try f.time($0, "in", in: k) } ?? 0
             guard let to = try call["out"].map({ try f.time($0, "out", in: k) }), from < f.comp.frame, to > f.comp.frame else {
                 // ("in": 0.5, "out": 3.5 of a text of three seconds: it should be there.)
-                let there = try call["in"].map { try f.time($0, "in") }, until = try call["out"].map { try f.time($0, "out") }
-                let way = there.flatMap { a in until.map { b in b <= a ? "" : abs(b - a - k.duration) < f.comp.frame ? " To have it at \(Show.span(a, b)): \(Show.call("move", ["clip": .string(k.id), "to": .number(a.tidy)]))."
+                let there = try call["in"].map { try f.time($0, "in") }, until = try call["out"].map { try f.time($0, "out") }, inRow = k.lane == 0 && f.comp.magnetic
+                // (In the row of the main lane it can't be put at a time.)
+                let way = there.flatMap { a in until.map { b in b <= a ? "" : inRow ? " To let it last \(Show.seconds(b - a)): \(Show.call("trim", ["clip": .string(k.id), "duration": .number((b - a).tidy)]))." : abs(b - a - k.duration) < f.comp.frame ? " To have it at \(Show.span(a, b)): \(Show.call("move", ["clip": .string(k.id), "to": .number(a.tidy)]))."
                     : " To have it at \(Show.span(a, b)): \(Show.call("set", ["clip": .string(k.id), "set": ["start": .number(a.tidy), "duration": .number((b - a).tidy)]]))." } } ?? ""
                 throw CommandError("\(k.label) is \(k.article) clip: it has no file to trim in time. Use “duration”.\(way)")
             }
@@ -607,6 +718,7 @@ enum Editing {
 
     static func move(_ call: Call) throws -> CommandResult {
         if let other = call.takeRest({ ["swap", "swapwith", "exchange", "exchangewith"].contains(Easing.key($0)) }).first { return try swap(call, with: other.value) }
+        if let r = try reorder(call, call.takeRest { $0 == "neworder" }.first?.value) { return r }
         guard ["to", "by", "after", "before", "lane"].contains(where: call.has) else { throw CommandError("Say where: “to” (a time), “by” (seconds), “after” or “before” (another clip), or “lane”.") }
         let (ids, along, comp, was, p): ([ID], Set<ID>, ID, Comp, Project) = try call.edit { p in
             // A title is one thing, whichever of its clips is named. What else is linked goes along.
@@ -639,6 +751,11 @@ enum Editing {
                     t += d
                 }
                 if t < 0 { call.warn("Nothing can start before 0, so it starts at 0."); t = 0 }
+                // All of the main lane has nowhere to go: only the music went, out of step with the pictures.
+                if c.magnetic, lane == nil, case let main = Timeline.lane(0, of: c), let head = main.first, main.allSatisfy({ set.contains($0.id) }), abs(t - first.start) > c.frame / 2 {
+                    let by = t - first.start
+                    throw CommandError("Nothing moved: the main lane begins at 0 and has no gaps, so all of it can't start \(Show.seconds(abs(by))) \(by > 0 ? "later. To put something in front of it: \(Show.call("add_solid", ["color": "black", "duration": .number(by.tidy), "before": .string(head.id)]))." : "earlier.")")
+                }
                 Timeline.move(set, by: t - first.start, lanes: (lane ?? first.lane) - first.lane, comp: c.id, in: &p)
                 // A picture that comes down, or only to another time, goes under the words there. One that goes up is meant to cover them.
                 if clips.count == 1, first.lane > 0, lane ?? first.lane <= first.lane, Check.hides(first, at: first.start + first.duration / 2, p, c) { Spot.slideUnder([first.id], from: lane ?? first.lane, call, c.id, in: &p) }
@@ -649,25 +766,68 @@ enum Editing {
                     call.warn("The main lane has no gaps: they took their place in the row, and \(k.id) starts at \(Show.time(k.start)), not \(Show.time(t + row.start - first.start)). Clips on other lanes can be anywhere.")
                 }
             }
+            // A list says in which order: ["c4", "c2"] after c6 is c6, c4, c2.
+            if named.count > 1, call.has("to") || next != nil, case let u = Call.unpacked(call["clip"] ?? .null), (u.array?.count ?? 0) > 1 || u.text?.contains(",") ?? false, let c = p.comp(c.id), named.allSatisfy({ c.clip($0.id)?.lane == 0 }) { arrange(named.map(\.id), c.id, in: &p) }
             return ((clips.map(\.id), along, c.id, c, p), clips.count == 1 ? "Move “\(first.name)”" : "Move \(clips.count) clips")
         }
         guard let c = p.comp(comp) else { return CommandResult("Done.") }
-        let now = Titles.grouped(ids.compactMap(c.clip), c), old = was.duration
-        if ids.allSatisfy({ id in was.clip(id).map { o in c.clip(id).map { $0.lane == o.lane && abs($0.start - o.start) < c.frame / 2 } ?? false } ?? false }) {
+        let stayed = ids.filter { id in was.clip(id).map { o in c.clip(id).map { $0.lane == o.lane && abs($0.start - o.start) < c.frame / 2 } ?? false } ?? false }, old = was.duration
+        let now = Titles.grouped((stayed.count == ids.count ? ids : ids.filter { !stayed.contains($0) }).compactMap(c.clip), c)
+        if stayed.count == ids.count {
             return CommandResult("Nothing moved: \(now.prefix(20).map { "\($0.name) is at \($0.span) \($0.lanes)" }.joined(separator: ", ")) as before.", data: data(ids))
         }
         // Whoever had to make room, or closed up. (In the outline all of them had other times, and nobody knew why.)
         let set = Set(ids).union(along), pushed = was.clips.filter { o in !set.contains(o.id) && c.clip(o.id).map { abs($0.start - o.start) > c.frame / 2 } ?? false }.sorted { ($0.lane == 0 ? 0 : 1, $0.start) < ($1.lane == 0 ? 0 : 1, $1.start) }
         // (In a batch the next step is fixed already.)
         if !pushed.isEmpty, call.draft == nil { call.warn("Because of that others moved as well: \(pushed.prefix(3).map { "\($0.label) to \(Show.time(c.clip($0.id)?.start ?? 0))" }.joined(separator: ", "))\(pushed.count > 3 ? " and \(pushed.count - 3) more" : "").") }
-        return CommandResult("\(now.count == 1 ? "Moved" : "Moved \(now.count) clips:") \(now.prefix(20).map { "\($0.name) to \($0.span) \($0.lanes)" }.joined(separator: ", "))\(now.count > 20 ? "…" : "")\(Edits.with(along)).\(length(old, c))", data: data(ids))
+        return CommandResult("\(now.count == 1 ? "Moved" : "Moved \(now.count) clips:") \(now.prefix(20).map { "\($0.name) to \($0.span) \($0.lanes)" }.joined(separator: ", "))\(now.count > 20 ? "…" : "")\(Edits.with(along)).\(stayed.isEmpty ? "" : " \(Finder.some(stayed.compactMap(c.clip), 6)) stayed where \(stayed.count == 1 ? "it was" : "they were").")\(length(old, c, p))", data: data(ids))
+    }
+
+    /// Clips of the main lane exchange the places they have there, until they stand in this order.
+    private static func arrange(_ ids: [ID], _ comp: ID, in p: inout Project) {
+        guard let c = p.comp(comp) else { return }
+        var next = ids.makeIterator()
+        for (i, id) in Timeline.lane(0, of: c).map({ k in ids.contains(k.id) ? next.next() ?? k.id : k.id }).enumerated() {
+            guard let c = p.comp(comp), case let now = Timeline.lane(0, of: c), i < now.count, now[i].id != id else { continue }
+            Timeline.move(Set([id]).union(Edits.partners([id], c)), nextTo: now[i].id, after: false, comp: c.id, in: &p)
+        }
+    }
+
+    /// The clips of the main lane in another order: "order": ["c6", "c2", "c4"], or a list of them without a place. nil when that isn't what was asked for.
+    private static func reorder(_ call: Call, _ order: JSON?) throws -> CommandResult? {
+        let places = ["to", "by", "after", "before", "lane"].filter(call.has), clip = call["clip"], said = order ?? clip ?? .null, u = Call.unpacked(said)
+        guard order != nil || places.isEmpty || places == ["to"] && Read.number(call["to"] ?? .null)?.value == 0, (u.array?.count ?? 0) > 1 || u.text?.contains(",") ?? false else { return nil }
+        let r: (row: [Clip], comp: Comp, p: Project)? = try call.edit { p in
+            let f = try call.finder(p), named = try f.clips(said), row = Timeline.lane(0, of: f.comp), ids = named.map(\.id)
+            guard f.comp.magnetic, named.allSatisfy({ $0.lane == 0 }) else {
+                if order == nil { return (nil, "Move") }
+                throw CommandError("Only the clips of the main lane have an order. Those on other lanes can start at any time: \(Show.call("move", ["clip": .string(named.first { $0.lane != 0 }?.id ?? ids[0]), "to": "<seconds>"])).")
+            }
+            // (With "to": 0 a few of them only go to the front.)
+            if order == nil, !places.isEmpty, ids.count < row.count { return (nil, "Move") }
+            _ = try f.unlocked(named)
+            arrange(ids, f.comp.id, in: &p)
+            guard let c = p.comp(f.comp.id) else { return (nil, "Move") }
+            return ((Timeline.lane(0, of: c), f.comp, p), "Put clips in another order")
+        }
+        guard let r else { return nil }
+        let same = r.row.map(\.id) == Timeline.lane(0, of: r.comp).map(\.id)
+        return CommandResult("\(same ? "Nothing moved: the main lane plays in this order already" : "The main lane plays in this order now"): \(r.row.prefix(20).map { "\($0.label) \(Show.span($0))" }.joined(separator: ", "))\(r.row.count > 20 ? "…" : "").", data: data(r.row.map(\.id)))
     }
 
     static func delete(_ call: Call) throws -> CommandResult {
         // What is gone already is no mistake.
-        if let w = call["clip"]?.text, case let f = try call.finder(call.project()), let none = f.none(w) { return CommandResult("Nothing to delete. \(none) \(f.roster())") }
+        if let w = call["clip"]?.text, case let f = try call.finder(call.project()) {
+            if let none = f.none(w) { return CommandResult("Nothing to delete. \(none) \(f.roster())") }
+            if let m = f.idle(w) { return CommandResult("Nothing to delete: \(m.label) is a file of the project, and no clip shows it. \(f.roster())") }
+        }
+        let part = Stretch(Dictionary(uniqueKeysWithValues: call.takeRest(Stretch.isEnd).map { ($0.name, $0.value) }))
+        // "all" with "type": "text", "texts" with "text": "Good night": what is said beside “clip” says what exactly goes.
+        let marks = call.takeRest { ["type", "kind", "cliptype", "mediatype", "name", "text", "content", "title", "label", "media", "file", "lane", "layer", "track"].contains(Easing.key($0)) }
         let (named, before, p): ([Clip], Comp, Project) = try call.edit { p in
-            let f = try call.finder(p), named = try f.editable(), c = f.comp, ids = Set(try f.unlocked(Titles.gone(named, c)).map(\.id)), clips = c.clips.filter { ids.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, ripple = try call.flag("ripple")
+            let f = try call.finder(p), named = try marks.reduce(try f.editable()) { try fitting($0, $1, f, call) }
+            if let part { try whole(named, part, f) }
+            let c = f.comp, ids = Set(try f.unlocked(Titles.gone(named, c)).map(\.id)), clips = c.clips.filter { ids.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, ripple = try call.flag("ripple")
             let users = c.clips.filter { k in !ids.contains(k.id) && (c.clip(k.parent).map { ids.contains($0.id) && !Carrier.isOne($0) } ?? false || k.matte.map { ids.contains($0.clip) } ?? false) }
             if !users.isEmpty { call.warn("\(Finder.some(users)) followed or showed through what was deleted, and stand\(users.count == 1 ? "s" : "") alone now.") }
             let left = c.clips.filter { k in !ids.contains(k.id) && k.link != nil && Titles.parts(k.id, c).isEmpty && clips.contains { $0.link == k.link } }
@@ -679,6 +839,7 @@ enum Editing {
             if ripple == false { Timeline.lift(ids, comp: c.id, in: &p) } else { Timeline.remove(ids, ripple: ripple ?? false, comp: c.id, in: &p) }
             return ((named, c, p), clips.count == 1 ? "Delete “\(clips[0].name)”" : "Delete \(clips.count) clips")
         }
+        call.engine.dropped(named.compactMap(\.media), of: p.id)
         // What went with them counts, too.
         let c = (call.edited ?? p).comp(before.id), left = Set(c?.clips.map(\.id) ?? []), old = before.duration
         let gone = before.clips.filter { !left.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
@@ -687,7 +848,7 @@ enum Editing {
             if rest.isEmpty {
                 // Who names a shape of it may have meant only that.
                 let own = named.filter { k in t.contains { $0.id == k.id } }
-                if let k = own.first, own.count == 1, t.count > 1, k.id != Titles.main(t)?.id { call.warn("\(k.label) was a part of that title, so all of it is gone. If only \(k.id) was meant: undo, then \(Show.call("set", ["clip": .string(k.id), "enabled": false])).") }
+                if let k = own.first, own.count == 1, t.count > 1, k.id != Titles.main(t)?.id { call.warn("\(k.label) was a part of that title, so all of it is gone.\(call.otherwise("If only \(k.id) was meant", Show.call("set", ["clip": .string(k.id), "set": ["enabled": false]])))") }
                 continue
             }
             let still = t.contains { Carrier.isOne($0) && !left.contains($0.id) }
@@ -695,14 +856,57 @@ enum Editing {
         }
         let empty = c?.clips.isEmpty ?? true, hole = !empty && gone.contains { k in k.lane == 0 && k.start < (c?.duration ?? 0) && !(c.map { Timeline.lane(0, of: $0).contains { $0.contains(k.start) && !Timeline.isGap($0) } } ?? true) }
         let names = Titles.grouped(gone, before).map(\.name)
-        return CommandResult("Deleted \(names.count > 14 ? "\(names.prefix(13).joined(separator: ", ")) and \(names.count - 13) more" : Read.list(names)).\(empty ? " The timeline is empty now; undo brings it all back." : length(old, c) + (hole ? " The main lane shows nothing there now." : ""))", data: ["deleted": .list(gone.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
+        return CommandResult("Deleted \(names.count > 14 ? "\(names.prefix(13).joined(separator: ", ")) and \(names.count - 13) more" : Read.list(names)).\(empty ? " The timeline is empty now; undo brings it all back." : length(old, c, p) + (hole ? " The main lane shows nothing there now." : ""))", data: ["deleted": .list(gone.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
+    }
+
+    /// Those among clips that something else fits, too: a kind, a name, a lane.
+    private static func fitting(_ list: [Clip], _ mark: (name: String, value: JSON), _ f: Finder, _ call: Call) throws -> [Clip] {
+        let w = mark.value.text ?? "", isLane = ["lane", "layer", "track"].contains(Easing.key(mark.name)) && Int(w) != nil
+        if ["clip", "clips", "layer", "item", "element", "object", "any", "all"].contains(Easing.key(w)) { return list }
+        let told = call.warnings, hits = Set(Titles.whole(try f.clips(isLane ? .string("lane \(w)") : mark.value), f.comp).map(\.id)), left = list.filter { hits.contains($0.id) }
+        call.hush(to: told)
+        guard !left.isEmpty else { throw CommandError("Nothing was deleted: “\(mark.name)” \(Read.quoted(mark.value)) doesn't fit \(Finder.some(list)), only \(Finder.some(f.comp.clips.filter { hits.contains($0.id) })). Name what is to go in “clip” alone.") }
+        if left.count < list.count { call.warn("Only what “\(mark.name)” \(Read.quoted(mark.value)) fits is gone. \(Finder.some(list.filter { !hits.contains($0.id) })) stayed.") }
+        return left
+    }
+
+    /// Clips can only be deleted whole. Who names a stretch of time beside them wants less than that, unless they lie in it.
+    private static func whole(_ named: [Clip], _ part: Stretch, _ f: Finder) throws {
+        guard let start = named.map(\.start).min(), let end = named.map(\.end).max() else { return }
+        let e = f.comp.frame
+        var from = try part.from.map { try f.time($0, "from") } ?? start, to = try part.to.map { try f.time($0, "to") } ?? end
+        // (Counted from the start of the one clip there is.)
+        if named.count == 1, to <= start + e || from >= end - e, to <= end - start + e { (from, to) = (from + start, to + start) }
+        let inside = named.filter { $0.start > from - e && $0.end < to + e }
+        if inside.count == named.count { return }
+        guard to > from else { throw CommandError("“to” has to be after “from”.") }
+        let main = named.allSatisfy { $0.lane == 0 }, ids = named.map(\.id).joined(separator: ", ")
+        let piece = main || named.count > 1 ? "To take only \(Show.span(from, to)) out of the video: \(Show.call("delete_range", ["from": .number(from.tidy), "to": .number(to.tidy)]))."
+            : "To take only \(Show.span(from, to)) out of it: \(Show.call("split", ["clip": .string(ids), "at": .string([from, to].filter { $0 > start + e && $0 < end - e }.map(\.tidy.short).joined(separator: ", "))])), then delete_clips with that part."
+        let some = inside.isEmpty ? "" : " Only \(Finder.some(inside, 6)) \(inside.count == 1 ? "lies" : "lie") in that time: \(Show.call("delete_clips", ["clip": .string(inside.map(\.id).joined(separator: ", "))]))."
+        throw CommandError("delete_clips takes whole clips, and \(named.count == 1 ? "\(named[0].label) runs from \(Show.time(start)) to \(Show.time(end))" : "not all of these are in \(Show.span(from, to))"). \(piece)\(some) To delete all of \(named.count == 1 ? named[0].id : "them"): \(Show.call("delete_clips", ["clip": .string(ids)])).")
+    }
+
+    /// A stretch with a clip beside it. Its seconds are meant where it doesn't run at that time of the video; and as all lanes are cut, a clip of
+    /// another lane can't be.
+    private static func stretch(of j: JSON, _ a: Double, _ b: Double, _ f: Finder, _ call: Call) throws -> (from: Double, to: Double) {
+        if isAll(j) { return (a, b) }
+        let k = try f.clip(j), e = f.comp.frame / 2, inside = a > k.start - e && b < k.end + e, from = inside ? a : a + k.start, to = inside ? b : b + k.start
+        guard inside || b < k.duration + e else { throw CommandError("\(k.label) runs from \(Show.time(k.start)) to \(Show.time(k.end)), and \(Show.span(a, b)) isn't all in it. For that part of the video, whatever clips are there: \(Show.call("delete_range", ["from": .number(a.tidy), "to": .number(b.tidy)])).") }
+        guard k.lane == 0 else { throw CommandError("delete_range cuts all lanes. To take \(Show.span(from, to)) out of \(k.label) alone: \(Show.call("split", ["clip": .string(k.id), "at": .string("\(from.tidy.short), \(to.tidy.short)")])), then delete_clips with the part between.") }
+        if !inside { call.warn("\(k.id) runs from \(Show.time(k.start)) to \(Show.time(k.end)), so \(Show.span(a, b)) was counted from its start.") }
+        return (from, to)
     }
 
     static func deleteRange(_ call: Call) throws -> CommandResult {
-        var gone: [String] = [], stays: [Clip] = []
+        var gone: [String] = [], stays: [Clip] = [], soft: [String] = []
+        let own = call.takeRest { Arg.clips.answers(to: Easing.key($0)) }.first?.value
+        // "fadeOut": 2 beside a new end of the video is for the music that ends there.
+        let fades = call.takeRest { ["fadeout", "fade"].contains(Easing.key($0)) }.map { (name: "fadeOut", value: $0.value) }
         let (a, b, old, p): (Double, Double, Comp, Project) = try call.edit { p in
             let f = try call.finder(p), keep = try f.kept(), was = p
-            guard let a = try f.moment("from"), let b = try f.moment("to") else { throw CommandError("Say “from” and “to”.") }
+            guard var a = try f.moment("from"), var b = try f.moment("to") else { throw CommandError("Say “from” and “to”.") }
+            if let own, b > a { (a, b) = try stretch(of: own, a, b, f, call) }
             guard a < f.comp.duration - 1e-6 else {
                 // ("from": "end", "to": 2 are its last two seconds.)
                 var tip = ""
@@ -719,14 +923,22 @@ enum Editing {
             gone = Timeline.deleteRange(a, end, keep: keep, comp: f.comp.id, in: &p).map { "the transition between \($0.left) and \($0.right)" }
             // What is in “keep” was all there is, and "Took out 40 s" read like done.
             if p.comp(f.comp.id)?.clips == f.comp.clips { (stays, gone, p) = (f.comp.clips.filter { keep.contains($0.id) && $0.start < end && $0.end > a }, [], was) }
+            guard let new = p.comp(f.comp.id), !new.clips.isEmpty else { throw CommandError("\(Show.span(a, end)) is all there is, so nothing would be left of the video. To make it shorter say where it ends: \(Show.call("trim", ["end": "<seconds>"])). To empty the timeline: \(Show.call("delete_clips", ["clip": "all"])).") }
+            if !fades.isEmpty {
+                let last = end > f.comp.duration - f.comp.frame ? new.clips.filter { k in k.kind == .audio && abs(k.end - a) < new.frame && f.comp.clip(k.id).map { $0.end > k.end + new.frame / 2 } ?? false } : []
+                soft = last.isEmpty ? [] : try Setter(call: call, comp: new.id).apply(fades, to: last.map(\.id), lenient: true, in: &p).map { x in "\(new.clip(x.clip)?.label ?? x.clip): \(x.changes.joined(separator: ", "))" }
+                if last.isEmpty { call.warn("No sound was cut off at the end of the video, so “fadeOut” had nothing to do. For the picture: \(Show.call("add_transition", ["transition": "fade to black", "at": "end"])).") }
+            }
             return ((a, end, f.comp, p), "Cut out \(Show.span(a, end))")
         }
         if !stays.isEmpty {
-            let whole = stays.filter { $0.kind != .audio }
-            return CommandResult("Nothing was taken out: from \(Show.time(a)) to \(Show.time(b)) there is only \(Finder.some(stays)), and “keep” says that \(stays.count == 1 ? "it stays" : "they stay"). To delete \(whole.count == 1 ? whole[0].id : "clips"): \(Show.call("delete_clips", ["clip": .string((whole.isEmpty ? stays : whole).map(\.id).joined(separator: ", "))])). To take the stretch out: the same without “keep”.", data: data(stays.map(\.id)))
+            let whole = stays.filter { $0.kind != .audio }, way = whole.isEmpty ? "" : " To delete \(whole.count == 1 ? whole[0].id : "clips"): \(Show.call("delete_clips", ["clip": .string(whole.map(\.id).joined(separator: ", "))]))."
+            return CommandResult("Nothing was taken out: from \(Show.time(a)) to \(Show.time(b)) there is only \(Finder.some(stays)), and “keep” says that \(stays.count == 1 ? "it stays" : "they stay").\(way) To take the stretch out: the same without “keep”.", data: data(stays.map(\.id)))
         }
         if !gone.isEmpty { call.warn("\(Show.big(Read.list(gone))) went with it.") }
-        let c = p.comp(old.id) ?? old, lost = old.clips.filter { c.clip($0.id) == nil }, next = Timeline.lane(0, of: c).filter { $0.start > a - c.frame / 2 }
+        let c = p.comp(old.id) ?? old, lost = old.clips.filter { c.clip($0.id) == nil }
+        call.engine.dropped(lost.compactMap(\.media), of: p.id)
+        let next = Timeline.lane(0, of: c).filter { $0.start > a - c.frame / 2 }
         var said = "Took out \(Show.span(a, b)) (\(Show.seconds(b - a)))."
         if !lost.isEmpty { said += " \(Finder.some(lost, 6)) \(lost.count == 1 ? "was" : "were") all in there, so \(lost.count == 1 ? "it is" : "they are") gone." }
         // (The end of a clip that was cut in two is a new clip.)
@@ -735,21 +947,23 @@ enum Editing {
         if !next.isEmpty { said += " After the cut: \(next.prefix(4).map { "\($0.label)\(old.clip($0.id) == nil ? " (new)" : "") \(Show.span($0))" }.joined(separator: ", "))\(next.count > 4 ? "…" : "")." }
         let main = Timeline.lane(0, of: old), whole = lost.filter { $0.lane == 0 && !Timeline.isGap($0) }
         // Music that lost a piece: its end, or a jump in the middle of it. Six of twenty-four seconds were left, and nothing said so.
+        let kept = call["keep"] == nil ? [] : ((try? call.finder(p).kept()) ?? []).sorted { (Int($0.dropFirst()) ?? 0) < (Int($1.dropFirst()) ?? 0) }
         for k in old.clips where k.kind == .audio && p.item(k.media)?.isMusic ?? false {
             guard let n = c.clip(k.id), n.end < k.end - c.frame, k.end > a + c.frame, k.start < a - c.frame else { continue }
             let jumps = parts.contains { $0.media == k.media } || k.end > b + c.frame, exact = !whole.isEmpty && abs((whole.map(\.start).min() ?? 0) - a) < 0.1 && abs((whole.map(\.end).max() ?? 0) - b) < 0.1
-            let way = jumps ? "To keep it whole: undo, then \(Show.call("delete_range", ["from": .number(a.tidy), "to": .number(b.tidy), "keep": .string(k.id)]))."
-                : exact ? "If only \(Finder.some(whole, 4)) \(whole.count == 1 ? "was" : "were") to go: undo, then \(Show.call("delete_clips", ["clip": .string(whole.map(\.id).joined(separator: ", "))]))." : ""
-            call.warn("\(k.label) \(jumps ? "was cut as well and jumps at \(Show.time(a))" : "ends at \(Show.time(n.end)) now; it went on to \(Show.time(k.end))"). \(way)".trimmingCharacters(in: .whitespaces))
+            let way = jumps ? call.otherwise("To keep it whole", Show.call("delete_range", ["from": .number(a.tidy), "to": .number(b.tidy), "keep": .string((kept + [k.id]).joined(separator: ", "))]))
+                : exact ? call.otherwise("If only \(Finder.some(whole, 4)) \(whole.count == 1 ? "was" : "were") to go", Show.call("delete_clips", ["clip": .string(whole.map(\.id).joined(separator: ", "))])) : ""
+            call.warn("\(k.label) \(jumps ? "was cut as well and jumps at \(Show.time(a))" : "ends at \(Show.time(n.end)) now; it went on to \(Show.time(k.end))").\(way)")
         }
         // A video that has to be shorter is often meant to keep all of its clips.
-        if next.isEmpty, !whole.isEmpty, a > 1, main.count > 1 { call.warn("For a video of \(Show.seconds(a)) with all of its clips, take this back with undo, then: \(Show.call("trim", ["clip": .string(main.map(\.id).joined(separator: ", ")), "duration": .number((a / Double(main.count)).tidy)])).") }
+        if next.isEmpty, !whole.isEmpty, a > 1, main.count > 1, call.draft == nil { call.warn("For a video of \(Show.seconds(a)) with all of its clips, take this back with undo, then: \(Show.call("trim", ["clip": .string(main.map(\.id).joined(separator: ", ")), "duration": .number((a / Double(main.count)).tidy)])).") }
+        if !soft.isEmpty { said += " \(soft.joined(separator: "; "))." }
         return CommandResult("\(said) The timeline is \(Show.time(c.duration)) long now.", data: ["duration": .number(c.duration.tidy), "deleted": .list(lost.map(\.id)), "clips": .list(next.map(\.id))])
     }
 
     static func duplicate(_ call: Call) throws -> CommandResult {
         let n = try call.integer("count", 1...200) ?? 1
-        let (new, along, comp, p): ([ID], [ID], ID, Project) = try call.edit { p in
+        let (new, along, comp, old, p): ([ID], [ID], ID, Double, Project) = try call.edit { p in
             let f = try call.finder(p), named = try f.clips(), c = f.comp, asked = Titles.whole(named, c).sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, own = Set(asked.map(\.id))
             guard var first = asked.first, let end = asked.map(\.end).max() else { throw CommandError("Say which clip.") }
             // The lane of a title is its lowest one.
@@ -790,11 +1004,11 @@ enum Editing {
                 start = put.last { $0.lane == 0 && c.magnetic }?.end ?? start + span
             }
             if !quiet.isEmpty { call.warn("\(quiet.joined(separator: ", ")) \(quiet.count == 1 ? "is" : "are") muted, because the sound would play twice.") }
-            return ((new, along, c.id, p), clips.count * n == 1 ? "Duplicate “\(first.name)”" : "Duplicate clips")
+            return ((new, along, c.id, c.duration, p), clips.count * n == 1 ? "Duplicate “\(first.name)”" : "Duplicate clips")
         }
         guard let c = p.comp(comp) else { return CommandResult("Done.") }
         let list = Titles.grouped(new.compactMap(c.clip), c)
-        return CommandResult("Made \(Read.count(list.count, "copy").replacingOccurrences(of: "copys", with: "copies")): \(list.prefix(20).map { "\($0.name) \($0.span) \($0.lanes)" }.joined(separator: ", "))\(list.count > 20 ? "…" : "")\(Edits.with(along)).", data: data(new))
+        return CommandResult("Made \(Read.count(list.count, "copy").replacingOccurrences(of: "copys", with: "copies")): \(list.prefix(20).map { "\($0.name) \($0.span) \($0.lanes)" }.joined(separator: ", "))\(list.count > 20 ? "…" : "")\(Edits.with(along)).\(length(old, c, p))", data: data(new))
     }
 
     static func slip(_ call: Call) throws -> CommandResult {
@@ -953,6 +1167,8 @@ enum Editing {
     /// No clip was named for the ramp: the one that lies at its times.
     private static func whose(_ call: Call) throws -> CommandError {
         let f = try call.finder(call.project()), row = Timeline.lane(0, of: f.comp).filter(\.kind.hasSourceTime)
+        // (A share is one of the clip, and doesn't tell which.)
+        if (call["points"].map(Read.several) ?? []).contains(where: { ($0.field("time", "t", "at", "start", "position") ?? $0.array?.first)?.text?.hasSuffix("%") ?? false }) { return CommandError("Say which “clip” gets the ramp. \(f.roster())") }
         let points = (call["points"].map(Read.several) ?? []).compactMap { j -> (t: Double, v: Double)? in
             guard let t = (j.field("time", "t", "at", "start", "position") ?? j.array?.first).flatMap({ TimeText.read($0, rate: f.comp.rate, length: f.comp.duration) }), let v = (j.field("speed", "v", "value", "rate", "factor") ?? j.array?.last).flatMap({ try? Setter.speed($0, note: { _ in }) }) else { return nil }
             return (t, v)

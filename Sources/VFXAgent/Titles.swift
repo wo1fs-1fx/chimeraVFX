@@ -199,8 +199,9 @@ enum Titles {
         switch what {
         case .turn: return nil
         case .start:
-            let t = max(0, try f.time(v["time"] ?? v, name))
-            let moved = try trim(parts, start: t, end: t + to - from, s.call, s.comp, in: &p)
+            let t = max(0, try f.time(v["time"] ?? v, name)), until = try v["end"].map { try f.time($0, "end") } ?? t + to - from
+            guard until > t else { throw CommandError("“end” (\(Show.time(until))) has to be after “start” (\(Show.time(t))).") }
+            let moved = try trim(parts, start: t, end: until, s.call, s.comp, in: &p)
             return [moved, try v["lane"].flatMap { try set("lane", $0, title, named: named, s, in: &p) }].compactMap { $0 }.joined(separator: ", ")
         case .end: return try trim(parts, start: from, end: try f.time(v, name), s.call, s.comp, in: &p)
         case .duration:

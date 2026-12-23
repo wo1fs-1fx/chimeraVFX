@@ -113,7 +113,7 @@ import VFXCore
         let gone = b.ok(["op": "delete_clips", "clip": "b"])
         let left = try b.comp.clips.map(\.id)
         #expect(gone.warnings.contains { $0.contains("s “Clip s” was linked") } && left.contains("s"))
-        #expect(b.ok(["op": "delete_clips", "clip": "a"]).warnings.isEmpty)
+        #expect(!b.ok(["op": "delete_clips", "clip": "a"]).warnings.contains { $0.contains("linked") })
     }
 
     @Test func titlesStayWhole() throws {

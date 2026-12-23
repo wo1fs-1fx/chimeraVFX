@@ -67,6 +67,11 @@ public final class CommandEngine: @unchecked Sendable {
         lock.withLock { folders[project] = Array((folders[project] ?? []).filter { !new.contains($0) } + new.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }).suffix(8) }
     }
 
+    /// Files whose clips somebody deleted: they aren't missing in the video.
+    private var gone: [ID: Set<ID>] = [:]
+    func dropped(_ media: [ID], of project: ID) { lock.withLock { gone[project, default: []].formUnion(media) } }
+    func dropped(of project: ID) -> Set<ID> { lock.withLock { gone[project] ?? [] } }
+
     public init(host: CommandHost) {
         self.host = host
         _ = CommandEngine.library
@@ -315,7 +320,7 @@ public final class CommandEngine: @unchecked Sendable {
             data.append(r.ok ? r.data : ["error": .string(r.message)])
             call.progress(Double(n) / Double(list.count), "\(n) of \(list.count): \(name)")
         }
-        warnings += Read.joined(draft.barsLeft(project)) + draft.waiting + draft.loneLeft(project)
+        warnings += Read.joined(draft.barsLeft(project)) + draft.waiting + draft.left + draft.loneLeft(project)
         let done = list.count - failed
         // (The person watching reads the first line of it.)
         let head = (try call.text("label").map { "“\($0)”: " } ?? "") + (failed == 0 ? "\(Read.count(list.count, "step")) done\(changes ? ", saved as one change" : ""):" : "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:")

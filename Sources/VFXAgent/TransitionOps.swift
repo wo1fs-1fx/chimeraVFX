@@ -228,7 +228,18 @@ enum Transitions {
             var made = Effect(id: "", type: d.id)
             // "Slide from the left" and "fade to white" say something about the settings, too.
             let own = try Effects.fill(&made, d, settings, Read.Scene(frame: c.size, rate: c.rate), name: name ?? "", call).map(\.text)
-            var said: [String] = [], between = 0, along: [String] = [], tight: [String] = [], short: [String] = [], longest = 0.0, lack = 0.0
+            var said: [String] = [], joined = 0, along: [String] = [], tight: [String] = [], short: [String] = [], longest = 0.0, lack = 0.0
+            // What other cuts had is easily lost by “all”.
+            let others = edges.count < 2 ? [] : edges.compactMap { e -> (id: ID, name: String)? in
+                guard let k = c.clip(e.clip), let o = Timeline.neighbor(k, after: !e.start, in: c), let t = e.start ? k.transitionIn ?? o.transitionOut : k.transitionOut ?? o.transitionIn, t.type != d.id else { return nil }
+                return (e.start ? k.id : o.id, EffectRegistry.shared[t.type]?.name ?? t.type)
+            }
+            /// For whoever meant the cuts, and got the start or the end of the video.
+            func between(_ joints: [(clip: Clip, joined: Bool)], orOne: Bool = false) -> String {
+                guard let first = joints.first?.clip else { return "" }
+                let one = joints.count == 1, way = Show.call("add_transition", again(one ? [first.id] : ["all"], d, p.id, long: given, like: made))
+                return call.otherwise("If \(one ? "the cut to \(first.id) at \(Show.time(first.start)) was" : "the \(joints.count) cuts between the clips were") meant", way + (one || !orOne ? "" : ", or for one of them \"clip\": \"\(first.id)\""))
+            }
             for e in edges {
                 guard let k = c.clip(e.clip) else { continue }
                 let other = Timeline.neighbor(k, after: !e.start, in: c), least = min(k.duration, other?.duration ?? .infinity)
@@ -250,7 +261,7 @@ enum Transitions {
                 Edits.change(k.id, c.id, in: &p) { if e.start { $0.transitionIn = t } else { $0.transitionOut = t } }
                 // One cut has one transition.
                 if e.start, let o = other { Edits.change(o.id, c.id, in: &p) { $0.transitionOut = nil } }
-                if let (a, b) = pair { between += 1; said.append("\(a.id) → \(b.id) at \(Show.time(b.start))"); continue }
+                if let (a, b) = pair { joined += 1; said.append("\(a.id) → \(b.id) at \(Show.time(b.start))"); continue }
                 let title = Titles.parts(k.id, c), all = title.isEmpty ? [k] : title
                 if light { let n = title.isEmpty ? k.label : "the title \(Titles.ids(title))"; if !along.contains(n) { along.append(n) }; continue }
                 let from = e.start ? all.map(\.start).min() ?? k.start : (all.map(\.end).max() ?? k.end) - dur
@@ -260,10 +271,14 @@ enum Transitions {
             // Sent once more: nothing about it is new, and that is all there is to say.
             if let now = p.comp(c.id), now.clips == c.clips {
                 let one = edges.count == 1
-                return (("Nothing changed: \(one ? said.first ?? along.first ?? "it" : "all \(edges.count) \(between == edges.count ? "cuts" : "places")") \(one ? "has" : "have") \(d.name) already.", edges, c.id), "Add \(d.name)")
+                return (("Nothing changed: \(one ? said.first ?? along.first ?? "it" : "all \(edges.count) \(joined == edges.count ? "cuts" : "places")") \(one ? "has" : "have") \(d.name) already.", edges, c.id), "Add \(d.name)")
             }
             if !short.isEmpty { call.warn("Shorter than \(Show.seconds(long)) at \(short.joined(separator: ", ")): a transition can't be longer than the clips it joins.") }
             if !tight.isEmpty { call.warn("The files have no more footage beyond the cut at \(tight.prefix(8).joined(separator: ", "))\(tight.count > 8 ? "…" : ""), so the pictures run slower during the transition. That is fine as it is; clips cut \(Show.seconds(lack)) shorter there would keep their speed.") }
+            if !others.isEmpty {
+                let plain = edges.compactMap { e in e.start && !others.contains { $0.id == e.clip } ? e.clip : nil }, kinds = others.reduce(into: [String]()) { if !$0.contains($1.name) { $0.append($1.name) } }
+                call.warn("\(d.name) took the place of \(Read.list(kinds)) at \(Read.list(others.prefix(6).map(\.id)))\(others.count > 6 ? "…" : "").\(plain.isEmpty ? "" : call.otherwise("If only the plain cuts were meant", Show.call("add_transition", again(plain, d, p.id, long: given, like: made))))")
+            }
             let took = Show.seconds(longest) + (given == nil ? ", its usual “duration”" : ""), what = "\(d.name) (\(([took] + own).joined(separator: ", ")))"
             // The start or the end of the whole video, in the words it is asked for. “Dip to Color on the end of c1” was taken for a fade of that clip alone.
             if whole, [dissolve.id, "dipToColor"].contains(d.id) {
@@ -272,12 +287,12 @@ enum Transitions {
                 let ways = [edges.contains(where: \.start) ? "fades in from \(color) in its first \(Show.seconds(longest)) (\(Show.span(0, longest)))" : nil, edges.contains { !$0.start } ? "fades to \(color) in its last \(Show.seconds(longest)) (\(Show.span(end - longest, end)))" : nil].compactMap { $0 }
                 if longest > end * 0.5, end > 1.5 {
                     let start = edges.allSatisfy(\.start)
-                    call.warn("That is most of the video: it is \(start ? "still dark" : "getting darker") \(start ? "until \(Show.time(longest))" : "from \(Show.time(end - longest)) on"). For \(start ? "its first" : "its last") second only: undo, then \(Show.call("add_transition", ["project": .string(p.id), "transition": .string(start ? "fade from black" : "fade to black"), "at": start ? 0 : "end", "duration": 1])).")
+                    call.warn("That is most of the video: it is \(start ? "still dark" : "getting darker") \(start ? "until \(Show.time(longest))" : "from \(Show.time(end - longest)) on").\(call.otherwise("For \(start ? "its first" : "its last") second only", Show.call("add_transition", ["project": .string(p.id), "transition": .string(start ? "fade from black" : "fade to black"), "at": start ? 0 : "end", "duration": 1])))")
                 }
                 let with = along.isEmpty ? "" : " \(Show.big(Read.list(along))) \(along.count == 1 ? "goes" : "go") with it."
                 let joints = p.comp(c.id).map(cuts) ?? [], plain = joints.filter { !$0.joined }
                 // Whoever wanted one clip to go over into the next has to hear that this isn't it. (Black there is no mistake.)
-                let rest = d.id == "dipToColor" || plain.isEmpty || Transitions.side(of: name, d, last: true) != nil ? "" : " No clips are joined by that. If \(joints.count == 1 ? "the cut to \(joints[0].clip.id) at \(Show.time(joints[0].clip.start)) was" : "the \(joints.count) cuts between the clips were") meant: undo, then \(Show.call("add_transition", .object((["project": .string(p.id), "clip": .string(joints.count == 1 ? joints[0].clip.id : "all"), "transition": .string(d.id), "duration": given.map { .number($0) }] as [String: JSON?]).compactMapValues { $0 })))."
+                let rest = d.id == "dipToColor" || plain.isEmpty || Transitions.side(of: name, d, last: true) != nil ? "" : " No clips are joined by that.\(between(joints))"
                 return (("The whole video \(Read.list(ways)): \(what).\(with)\(rest)", edges, c.id), "Add \(d.name)")
             }
             // After one of several cuts: how it is with the others, for whoever wanted all of them.
@@ -285,24 +300,33 @@ enum Transitions {
             // A dissolve at an outer end is a fade. Whoever wanted one clip to go over into the next has to hear that, and how it is done. (Black there is no mistake.)
             let fades = edges.allSatisfy { e in c.clip(e.clip).map { $0.lane == 0 && Timeline.neighbor($0, after: !e.start, in: c) == nil } ?? false }
             let rest = (fades || whole) && with == 0 && !joints.isEmpty && d.id != "dipToColor" && Transitions.side(of: name, d, last: true) == nil
-                ? " The video fades \(edges.allSatisfy(\.start) ? "in" : edges.contains(where: \.start) ? "in and out" : "out") there; no clips are joined. If \(joints.count == 1 ? "the cut to \(joints[0].clip.id) at \(Show.time(joints[0].clip.start)) was" : "the \(joints.count) cuts between the clips were") meant: undo, then \(Show.call("add_transition", .object((["project": .string(p.id), "clip": .string(joints.count == 1 ? joints[0].clip.id : "all"), "transition": .string(d.id), "duration": given.map { .number($0) }] as [String: JSON?]).compactMapValues { $0 })))\(joints.count == 1 ? "" : ", or for one of them \"clip\": \"\(joints[0].clip.id)\"")."
-                : edges.count == 1 && with > 0 && with < joints.count ? " \(with) of the \(joints.count) cuts on the main lane \(with == 1 ? "has" : "have") one now. \(still(joints.filter { !$0.joined }.map(\.clip), c, d, p.id))"
+                ? " The video fades \(edges.allSatisfy(\.start) ? "in" : edges.contains(where: \.start) ? "in and out" : "out") there; no clips are joined.\(between(joints, orOne: true))"
+                : !call.has("every") && edges.count == 1 && with > 0 && with < joints.count ? " \(with) of the \(joints.count) cuts on the main lane \(with == 1 ? "has" : "have") one now. \(still(joints.filter { !$0.joined }.map(\.clip), c, d, p.id, long: given, like: made))"
                 // (Nobody said which side, and a fade is wanted at the end more often.)
-                : between == 0 && !whole && asked == nil && side != "end" && Transitions.side(of: name, d, last: false) == nil ? " It comes in that way. To let it go out so: \"side\": \"end\"; for the end of the whole video: \"at\": \"end\"."
+                : joined == 0 && !whole && asked == nil && side != "end" && Transitions.side(of: name, d, last: false) == nil ? " It comes in that way. To let it go out so: \"side\": \"end\"; for the end of the whole video: \"at\": \"end\"."
                 // ("Fade to black" with all clips: dips between them, or the end of the video.)
-                : between > 1 && !call.has("every") && !whole && Transitions.side(of: name, d, last: true) != nil ? "\nIt is at \(between == joints.count ? "all " : "")\(between) cuts, between the clips. If only the \(Transitions.side(of: name, d, last: true) == "start" ? "start" : "end") of the whole video was meant: undo, then \(Show.call("add_transition", ["project": .string(p.id), "transition": .string(name ?? d.id), "at": Transitions.side(of: name, d, last: true) == "start" ? 0 : "end"]))."
-                : between > 2 && !call.has("every") ? "\nIt is at \(between == joints.count ? "all " : "")\(between) cuts. If only every second one was to have it: the same with \"every\": 2." : along.isEmpty ? "" : " \(Show.big(Read.list(along))) \(along.count == 1 ? "dissolves" : "dissolve") with it."
+                : joined > 1 && !call.has("every") && !whole && Transitions.side(of: name, d, last: true) != nil ? "\nIt is at \(joined == joints.count ? "all " : "")\(joined) cuts, between the clips.\(call.otherwise("If only the \(Transitions.side(of: name, d, last: true) == "start" ? "start" : "end") of the whole video was meant", Show.call("add_transition", ["project": .string(p.id), "transition": .string(name ?? d.id), "at": Transitions.side(of: name, d, last: true) == "start" ? 0 : "end"])))"
+                : joined > 2 && !call.has("every") ? "\nIt is at \(joined == joints.count ? "all " : "")\(joined) cuts. If only every second one was to have it: the same with \"every\": 2." : along.isEmpty ? "" : " \(Show.big(Read.list(along))) \(along.count == 1 ? "dissolves" : "dissolve") with it."
             return (("\(what) on \(said.count == 1 ? said[0] : "\(said.count) places: \(said.prefix(16).joined(separator: ", "))\(said.count > 16 ? "…" : "")").\(rest)", edges, c.id), "Add \(d.name)")
         }
         _ = comp
         return CommandResult(text, data: Editing.data(edges.map(\.clip), ["transition": .string(d.id)]))
     }
 
+    /// The same transition for other cuts: with "all" those that have another one would lose it, and without its settings a white flash became a black dip.
+    private static func again(_ ids: [ID], _ d: EffectDef, _ project: ID, long: Double?, like made: Effect) -> JSON {
+        var o: [String: JSON] = ["project": .string(project), "clip": .string(ids.joined(separator: ", ")), "transition": .string(d.id)]
+        if let long { o["duration"] = .number(long.tidy) }
+        let own = made.params.filter { k, v in d.param(k).map { $0.def != v.value } ?? false }.mapValues { p -> JSON in if case .color(let c) = p.value { return .string(c.hex) }; return p.value.json }
+        if !own.isEmpty { o["settings"] = .object(own) }
+        return .object(o)
+    }
+
     /// The cuts without a transition after one that got one. Three calls were made for three cuts, one of them for the start of the video, and "2 of 3" didn't
     /// say which one was left.
-    private static func still(_ plain: [Clip], _ c: Comp, _ d: EffectDef, _ project: ID) -> String {
+    private static func still(_ plain: [Clip], _ c: Comp, _ d: EffectDef, _ project: ID, long: Double?, like made: Effect) -> String {
         let names = plain.prefix(3).map { k in "\(Timeline.neighbor(k, after: false, in: c)?.id ?? "") → \(k.id) at \(Show.time(k.start))" }, one = plain.count == 1
-        return "Still plain: \(names.joined(separator: ", "))\(plain.count > 3 ? " and \(plain.count - 3) more" : ""). \(one ? "For that one" : "For all of them"): \(Show.call("add_transition", ["project": .string(project), "clip": .string(one ? plain[0].id : "all"), "transition": .string(d.id)]))."
+        return "Still plain: \(names.joined(separator: ", "))\(plain.count > 3 ? " and \(plain.count - 3) more" : ""). \(one ? "For that one" : "For all of them"): \(Show.call("add_transition", again(plain.map(\.id), d, project, long: long, like: made)))."
     }
 
     /// Where a clip fades by the name of it: "fade out" at its end, "fade in" and "from black" at its start. "Fade to black" is its end when no other
@@ -328,20 +352,29 @@ enum Transitions {
 
     static func remove(_ call: Call) throws -> CommandResult {
         let side = try call.choice("side", ["start", "end", "both"], also: ["in": "start", "out": "end"]) ?? "both"
+        // Which one, by its name. (Ignored, “wipe” took a crossfade off.)
+        let said = call.takeRest { ["transition", "transitions", "type", "name", "style", "kind", "effect"].contains(Easing.key($0)) }.first?.value.text
+        let only = try said.flatMap { ["all", "any", "transition", "transitions", ""].contains(Easing.key($0)) ? nil : $0 }.map { try def($0) }
         let (n, ids): (Int, [ID]) = try call.edit { p in
             let f = try call.finder(p), clips = Titles.whole(try f.editable(), f.comp)
-            var n = 0
+            var n = 0, others: [String] = []
+            func goes(_ type: String?) -> Bool {
+                guard let type else { return false }
+                if let only, only.id != type { if case let w = EffectRegistry.shared[type]?.name ?? type, !others.contains(w) { others.append(w) }; return false }
+                return true
+            }
             for k in clips {
                 if side != "end" {
-                    if p.comp(f.comp.id)?.clip(k.id)?.transitionIn != nil { n += 1; Edits.change(k.id, f.comp.id, in: &p) { $0.transitionIn = nil } }
+                    if goes(p.comp(f.comp.id)?.clip(k.id)?.transitionIn?.type) { n += 1; Edits.change(k.id, f.comp.id, in: &p) { $0.transitionIn = nil } }
                     // The cut's transition may be kept by the clip before it.
-                    if let o = Timeline.neighbor(k, after: false, in: f.comp), p.comp(f.comp.id)?.clip(o.id)?.transitionOut != nil { n += 1; Edits.change(o.id, f.comp.id, in: &p) { $0.transitionOut = nil } }
+                    if let o = Timeline.neighbor(k, after: false, in: f.comp), goes(p.comp(f.comp.id)?.clip(o.id)?.transitionOut?.type) { n += 1; Edits.change(o.id, f.comp.id, in: &p) { $0.transitionOut = nil } }
                 }
                 if side != "start" {
-                    if p.comp(f.comp.id)?.clip(k.id)?.transitionOut != nil { n += 1; Edits.change(k.id, f.comp.id, in: &p) { $0.transitionOut = nil } }
-                    if let o = Timeline.neighbor(k, after: true, in: f.comp), p.comp(f.comp.id)?.clip(o.id)?.transitionIn != nil { n += 1; Edits.change(o.id, f.comp.id, in: &p) { $0.transitionIn = nil } }
+                    if goes(p.comp(f.comp.id)?.clip(k.id)?.transitionOut?.type) { n += 1; Edits.change(k.id, f.comp.id, in: &p) { $0.transitionOut = nil } }
+                    if let o = Timeline.neighbor(k, after: true, in: f.comp), goes(p.comp(f.comp.id)?.clip(o.id)?.transitionIn?.type) { n += 1; Edits.change(o.id, f.comp.id, in: &p) { $0.transitionIn = nil } }
                 }
             }
+            if n == 0, let only, !others.isEmpty { throw CommandError("Nothing was taken off: \(clips.count == 1 ? "\(clips[0].label) has" : "these \(clips.count) clips have") \(Read.list(others)) and no \(only.name). To take that off: \(call.again([:])).") }
             if n == 0 { throw CommandError("\(clips.count == 1 ? "\(clips[0].label) has no transition" : "None of these \(clips.count) clips has a transition")\(side == "both" ? "" : " at the \(side)").") }
             return ((n, clips.map(\.id)), "Remove transitions")
         }
