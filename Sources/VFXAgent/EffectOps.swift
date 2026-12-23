@@ -412,7 +412,8 @@ public enum Effects {
         }
         // Its own name again means it as it comes. And a new effect was wanted in any case.
         if new || telling(name, d).isEmpty {
-            let first = JSON.string(d.presets[0].name), way = d.kind == .transition ? call.again(["preset": first]) : Show.call("set_effect", ["clip": clip, "effect": .string(id ?? d.id), "preset": first])
+            // ("fade to black" says a color, too, and that counts more than the one of a preset. So the transition gets its own name.)
+            let first = JSON.string(d.presets[0].name), way = d.kind == .transition ? call.again(["preset": first, "transition": .string(d.id)]) : Show.call("set_effect", ["clip": clip, "effect": .string(id ?? d.id), "preset": first])
             call.warn("“\(d.name)” has no preset “\(name)”, so none is on. It has: \(d.presets.map(\.name).joined(separator: ", ")). To put the first one on: \(way).\(fade(name, on: clip))")
             return EffectPreset("Default", [:])
         }

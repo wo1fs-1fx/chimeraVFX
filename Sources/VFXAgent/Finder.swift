@@ -836,8 +836,11 @@ final class Finder {
         // What comes from an effect moves as soon as that is there.
         let head = name.split(separator: ".").first.map(String.init) ?? name, own = head == name ? nil : String(name.dropFirst(head.count + 1))
         if ["animate", "set_expression"].contains(call.op.name), c.kind.isVisual, Finder.effect(head, c) == nil, let id = Setter.effect(for: head)?.id ?? (own == nil ? nil : EffectRegistry.shared[head]?.id),
-           own.map({ Finder.of(Effect(id: "", type: id), $0, note: { _ in }) != nil }) ?? true {
-            throw UnknownProperty(clip: c, name: name, near: nil, all: [], way: "it comes from an effect. First \(Show.call("add_effect", ["clip": call["clip"] ?? .string(c.id), "effect": .string(id)])), then \(call.again([:])).")
+           case let to = Finder.of(Effect(id: "", type: id), own ?? Setter.effect(for: head)?.amount ?? "amount", note: { _ in }), own == nil || to != nil {
+            // ("from": "center" for a number would be refused then, too.)
+            let bad = to.flatMap { s in ["from", "to"].first { n in call[n].map { (try? Read.value($0, s.reading, old: s.spec.def, name: s.name, scene(c), note: { _ in })) == nil } ?? false } }
+            let isEmpty = call["keyframes"].map { (try? Motion.points($0, name, all: true, note: { _ in })) == nil } ?? false
+            throw UnknownProperty(clip: c, name: name, near: nil, all: [], way: "it comes from an effect. First \(Show.call("add_effect", ["clip": call["clip"] ?? .string(c.id), "effect": .string(id)])), then \(bad.map { "animate with \(to?.spec.kind == .color ? "a color" : to?.spec.kind == .number ? "a number" : "another value") as “\($0)”, instead of \(Read.quoted(call[$0] ?? .null))" } ?? (isEmpty ? "animate with a “time” and a “value” in each of the “keyframes”" : call.again([:]))).")
         }
         var words = c.specs.map(\.id)
         for e in c.effects { if let d = EffectRegistry.shared[e.type] { words += d.allParams.map { "\(e.type).\($0.id)" } } }

@@ -109,7 +109,8 @@ import VFXCore
                 if q.bad, s.0 == o.name, same.contains(where: { q.text.contains("“\($0)”") || q.text.contains(".\($0)”") }) { second = true; break }
                 #expect(!q.bad, "REFUSED \(mark) \(sent) offers \(s.0) \(s.1.string()) → \(q.text)\n   in: \(r.text)")
             }
-            guard !second, Op.find(o.name)?.use == .changes else { continue }
+            // (An effect can stand already where such a call puts it.)
+            guard !second, Op.find(o.name)?.use == .changes, o.name != "reorder_effects" else { continue }
             #expect(try state(c) != was, "NOTHING \(mark) \(sent) offers \(o.name) \(o.args.string()), and that changes nothing.\n   in: \(r.text)")
         }
         return tried

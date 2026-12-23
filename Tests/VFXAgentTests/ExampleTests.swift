@@ -193,6 +193,19 @@ import VFXCore
         #expect(again.contains("sent before") && again.contains(#"Example: {"op": "add_effect", "project": "nine", "clip": "c51""#), "\(again)")
     }
 
+    /// What is wrong in a call isn't in the call that its error offers. Random calls found these two.
+    @Test func wrongValuesAreNotOfferedAgain() throws {
+        let b = try Bench.colors()
+        let late = b.no(["op": "animate", "clip": "c2", "property": "opacity", "from": "all", "start": "end"], "is a number from 0 to 100%, not “all”")
+        #expect(!late.all.contains("animate {"), "\(late.all)")
+        let glow = b.no(["op": "animate", "clip": "c2", "property": "glow.amount", "from": "center"], "add_effect {", "a number as “from”, instead of “center”")
+        #expect(!glow.all.contains("animate {"), "\(glow.all)")
+        let keys = b.no(["op": "animate", "clip": "c2", "property": "vhs.wear", "keyframes": [["speed": 1, "time": 0], ["speed": 2, "time": 1]]], "add_effect {", "a “value” in each of the “keyframes”")
+        #expect(!keys.all.contains("animate {"), "\(keys.all)")
+        // A right one is offered as it was sent.
+        b.no(["op": "animate", "clip": "c2", "property": "glow.amount", "from": 0, "to": 80], #""property": "glow.amount", "from": 0, "to": 80}"#)
+    }
+
     @Test func showNeedsTheApp() throws {
         let b = try Bench.full()
         b.no(["op": "show", "time": 2], "app")

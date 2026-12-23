@@ -482,6 +482,8 @@ enum Motion {
                 call.warn("Without a “start” \(s.name == "reveal" ? "the letters of \(k.id) go" : "\(k.id) fades") at its end, from \(Show.seconds(a)) to \(Show.seconds(b)). Gone right after its beginning, it would be missing for the rest of its time; \"start\": 0 does that.")
             }
             if a > k.duration - f.comp.frame / 2 {
+                // (What is no value isn't offered once more.)
+                for v in [start, goal].compactMap({ $0 }) { _ = try value(v, at: 0) }
                 // As long as it was meant to be, whatever its two times counted from.
                 let said = try ends.map { try f.time($0.value, $0.name, in: k) }, l = min(k.duration, long ?? (said.count == 2 && said[1] > said[0] ? said[1] - said[0] : 0.5)), more = ["from": start, "to": goal].compactMapValues { $0 }
                 throw CommandError("\(k.id) is over by then: it is \(Show.seconds(k.duration)) long, and “start” and “end” are seconds from its start. For its last \(Show.seconds(l)): \(Show.call("animate", .object(["clip": .string(k.id), "property": .string(name), "start": .number((k.duration - l).tidy), "end": .number(k.duration.tidy)].merging(more) { x, _ in x })))")
@@ -552,7 +554,7 @@ enum Motion {
     }
 
     /// Keyframes in the ways people write them: objects, pairs, or {"0": 0, "1.5": 100}. `all`: every one of them has to have a value for the property.
-    private static func points(_ j: JSON, _ name: String, all: Bool, note: (String) -> Void) throws -> [(time: JSON, value: JSON, ease: String?)] {
+    static func points(_ j: JSON, _ name: String, all: Bool, note: (String) -> Void) throws -> [(time: JSON, value: JSON, ease: String?)] {
         if let o = j.object, o["time"] == nil, o["t"] == nil { return o.map { (.string($0.key), $0.value, nil) } }
         let list = j.array ?? (j.object != nil ? [j] : []), last = name.split(separator: ".").last.map(String.init) ?? name
         guard !list.isEmpty else { throw CommandError("“keyframes” is a list like [{\"time\": 0, \"value\": 0}, {\"time\": 1, \"value\": 100}].") }
