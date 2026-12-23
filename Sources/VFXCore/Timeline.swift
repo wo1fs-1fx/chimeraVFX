@@ -658,6 +658,11 @@ public enum Timeline {
         for i in k.effects.indices where k.effects[i].seed == nil { k.effects[i].seed = k.effects[i].id }
     }
 
+    /// The right part of a clip that was cut in two where it ends now: what it would go on with.
+    private static func rest(_ k: Clip, in c: Comp) -> Clip? {
+        neighbor(k, after: true, in: c).flatMap { r in r.kind == k.kind && r.media == k.media && r.name == k.name && r.props["position"] == trimmed(k, start: r.start, end: r.end).props["position"] ? r : nil }
+    }
+
     /// The same with lengths of whole frames.
     private static func split(_ clip: Clip, at t: Double, id: ID, _ c: Comp) -> (Clip, Clip)? {
         split(clip, at: t, id: id).map { a, b in
@@ -668,7 +673,8 @@ public enum Timeline {
     }
 
     /// Cuts a clip in two and returns the new right part's id. What shows through it is cut there too, so it goes on showing, and so is a clip
-    /// that only gives this one its shape. When linked clips are cut at the same time, their right parts are linked to each other.
+    /// that only gives this one its shape. When linked clips are cut at the same time, their right parts are linked to each other. What follows
+    /// it and is only there after the cut follows the right part: when time is taken out in between, that is the one that still fits.
     @discardableResult
     public static func blade(_ id: ID, at t: Double, comp: ID, in p: inout Project) -> ID? {
         guard let c = p.comp(comp), let k = c.clip(id) else { return nil }
@@ -689,8 +695,10 @@ public enum Timeline {
                 p.edit(comp) { c in for x in parts { if let i = c.index(x.id) { c.clips[i].link = right.link } } }
             } else if !others.contains(where: { $0.end > at + e }) { right.link = nil }
         }
+        if let up = c.clip(k.parent), abs(up.end - at) < e, let r = rest(up, in: c) { right.parent = r.id }
         p.edit(comp) { c in
             if let i = c.index(id) { c.clips[i] = a; c.clips.insert(right, at: i + 1) }
+            for i in c.clips.indices where c.clips[i].parent == id && c.clips[i].start > at - e { c.clips[i].parent = new }
         }
         for u in c.clips where u.matte?.clip == id && u.end > at + e {
             let later = u.start > at - e ? u.id : blade(u.id, at: at, comp: comp, in: &p)
@@ -820,6 +828,13 @@ public enum Timeline {
             if main {
                 layOut(&c)
                 follow(old, in: &c, except: others) { m, x, t in atStart && m.id == id ? there(t, tied: groups.isTied(x, to: m)) : t }
+                // (A path that waited at the start would be late, and all that hangs on it: it loses what the pictures lost.)
+                for x in old.clips where atStart && x.isPath && !others.contains(x.id) && row.owner(x)?.id == id {
+                    let late = k.start - x.start - longer
+                    guard late > c.frame * 0.51, late < x.duration - c.frame * 0.51, let i = c.index(x.id), case let n = c.clips[i] else { continue }
+                    c.clips[i] = trimmed(n, start: n.start + late, end: n.end)
+                    (c.clips[i].start, c.clips[i].duration) = (n.start, c.snapToFrame(n.duration - late))
+                }
             } else {
                 let along = atStart ? c.clips.filter { x in !all.contains(x.id) && groups.line(x).contains { y in list.contains { $0.id == y.id || linked($0, y) } } } : []
                 push(old, Dictionary(list.map { ($0.lane, $0.end) }, uniquingKeysWith: min).map { ($0.key, $0.value, longer) }, except: all.union(along.map(\.id)), in: &c)
@@ -1148,6 +1163,11 @@ public enum Timeline {
         blade(Set(middle), at: b, comp: comp, in: &p)
         guard var now = p.comp(comp) else { return }
         shapes.formUnion(mattes(now))
+        // What began in the part that goes follows what comes after it.
+        for x in middle {
+            guard let r = now.clip(x).flatMap({ Self.rest($0, in: now) }) else { continue }
+            for i in now.clips.indices where now.clips[i].parent == x { now.clips[i].parent = r.id }
+        }
         // What remains of clips that others show through.
         var gone = Set(middle), rest: [ID: ID] = [:]
         for k in now.clips where shapes.contains(k.id) && k.start > a - e && k.end < b + e {
@@ -1220,9 +1240,15 @@ public enum Timeline {
             n.eachProp { $1.stretchKeys(by: f) }
         }
         if k.reversed, !remapped, source.isFinite { n.sourceIn = max(0, source - n.sourceDuration) }
-        p.edit(comp) {
-            replace(k, by: n, in: &$0) { x, t in
-                if keepLength { return t }
+        p.edit(comp) { c in
+            // The pictures go at another pace, and so does a path that was made from them.
+            let row = Row(c.clips, magnetic: c.magnetic)
+            for i in c.clips.indices where c.magnetic && c.clips[i].isPath && row.owner(c.clips[i])?.id == id {
+                c.clips[i].duration = max(c.frame, c.snapToFrame(c.clips[i].duration * k.speed / s))
+                c.clips[i].eachProp { $1.stretchKeys(by: k.speed / s) }
+            }
+            replace(k, by: n, in: &c) { x, t in
+                if keepLength, !x.isPath { return t }
                 // (What begins before or after the clip keeps that distance, unless it's a partner that gets the same speed.)
                 if t >= 0 && t < k.duration || ids.contains(x.id) { return t * k.speed / s }
                 return t < 0 ? t : t + n.duration - k.duration
@@ -1335,6 +1361,11 @@ public enum Timeline {
             }
         }
     }
+}
+
+private extension Clip {
+    /// An invisible clip that moves by keyframes, like one that goes along with something in a video: they fit the pictures under it, and no others.
+    var isPath: Bool { kind == .null && !(props["position"]?.keys.isEmpty ?? true) }
 }
 
 /// Which stretches of the lanes are taken: for placing many clips without going through all the others for each of them.
