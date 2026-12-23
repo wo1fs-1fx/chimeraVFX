@@ -148,6 +148,8 @@ extension Op {
             if given["slowMotion"] == nil, let k = rest.keys.first(where: { SlowMotionWords.names[Easing.key($0)] != nil }), let v = rest.removeValue(forKey: k) { given["slowMotion"] = SlowMotionWords.read(v, on: SlowMotionWords.names[Easing.key(k)] ?? .opticalFlow).map { .string($0.rawValue) } ?? v }
             // "start_speed" and "end_speed" are a ramp from one end of the clip to the other.
             func take(_ names: Set<String>) -> JSON? { rest.keys.first { names.contains(Easing.key($0)) }.flatMap { rest.removeValue(forKey: $0) } }
+            // "ramp": "hero"
+            if given["style"] == nil, let s = given["points"]?.text, !s.isEmpty, !s.contains(where: \.isNumber) { given["style"] = given.removeValue(forKey: "points") }
             // (Which clip it is about can be told by its times. Only the program knows what lies there.)
             if given["clip"] == nil, given["points"] != nil { given["clip"] = "?" }
             guard given["points"] == nil, let a = take(["startspeed", "fromspeed", "from", "speedstart"]), let b = take(["endspeed", "tospeed", "to", "speedend"]) else { return }
@@ -1236,6 +1238,7 @@ enum Editing {
             guard var a = try f.moment("from"), var b = try f.moment("to") else { throw CommandError("Say “from” and “to”.") }
             if let own, b > a { (a, b) = try stretch(of: own, a, b, f, call) }
             guard a < f.comp.duration - f.comp.frame * 0.51 else {
+                if f.comp.clips.isEmpty { throw CommandError("There is nothing to take out. \(f.roster())") }
                 // ("from": "end", "to": 2 are its last two seconds.)
                 var tip = ""
                 if call["from"]?.text?.trimmingCharacters(in: .whitespaces).lowercased() == "end" {
@@ -1555,7 +1558,7 @@ enum Editing {
 
     static func ramp(_ call: Call) throws -> CommandResult {
         // (Once these were called slow_down and speed_up. "Run it at half speed" led to slow_down then in five of six tries: an option is read as an order.)
-        let style = try call.choice("style", ["hero", "fast_to_slow", "slow_to_fast", "pulse"], also: ["fastslowfast": "hero", "slowmo": "hero", "rampdown": "fast_to_slow", "slow": "fast_to_slow", "slowdown": "fast_to_slow",
+        let style = try call.choice("style", ["hero", "fast_to_slow", "slow_to_fast", "pulse"], also: ["fastslowfast": "hero", "slowinthemiddle": "hero", "slowmiddle": "hero", "slowdowninthemiddle": "hero", "slowmotioninthemiddle": "hero", "slowmo": "hero", "rampdown": "fast_to_slow", "slow": "fast_to_slow", "slowdown": "fast_to_slow",
                                                                                                       "rampup": "slow_to_fast", "fast": "slow_to_fast", "speedup": "slow_to_fast"])
         let smooth = try call.flag("smooth") ?? true, way = try call["slowMotion"].map { v in
             guard let w = SlowMotionWords.read(v) else { throw CommandError("“slowMotion” can be \(SlowMotionWords.all), not \(Read.quoted(v)).") }
