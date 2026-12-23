@@ -372,6 +372,15 @@ public final class CommandEngine: @unchecked Sendable {
         }
         warnings += Read.joined(draft.barsLeft(project)) + draft.waiting + draft.left + draft.loneLeft(project)
         let done = list.count - failed
+        // (A later step can have taken away what an earlier one offers a call for.)
+        if let known = draft.known(project) {
+            func live(_ s: String) -> String {
+                let all = CommandEngine.sentences(s), left = all.filter { $0.range(of: "[a-z] \\{\"", options: .regularExpression) == nil || Call.strange($0, to: known).isEmpty }
+                return left.count == all.count ? s : left.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            said = said.map { ($0.step, live($0.text)) }
+            warnings = warnings.map(live).filter { $0.range(of: "^(step \\d+:)?$", options: .regularExpression) == nil }
+        }
         // Undo takes back all of it, so what one step alone could be put right with isn't said.
         if undoable > 1 {
             said = said.map { ($0.step, CommandEngine.withoutUndo($0.text)) }
@@ -423,7 +432,11 @@ public final class CommandEngine: @unchecked Sendable {
     private static func settle(_ r: inout CommandResult, _ op: Op) {
         guard r.ok, r.changed == false, op.use == .changes, !["undo", "redo"].contains(op.name) else { return }
         r.warnings = r.warnings.map(withoutUndo).filter { !$0.isEmpty }
+        // (What it says is so, and was so before. Read as done just now, undo took back something else.)
+        if !["Nothing", "No ", "There is nothing", "That is done"].contains(where: r.message.hasPrefix), !["analyze_media", "versions", "import_media"].contains(op.name) { r.message = still + r.message }
     }
+
+    static let still = "Nothing to change, it is like that already: "
 
     /// Without “If only c3 was meant: undo, then set {…}.”
     private static func withoutUndo(_ s: String) -> String {

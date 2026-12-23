@@ -129,7 +129,7 @@ struct Echo {
         // (A batch with a step that fails each time isn't done.)
         let failed = r.message.split(whereSeparator: \.isNewline).map { $0.replacingOccurrences(of: #"^(\d+)\. FAILED (\w+):"#, with: "\u{1}Step $1 ($2):", options: .regularExpression) }.first { $0.hasPrefix("\u{1}") }?.dropFirst()
         let rest = failed.map { "\(n == 2 ? $0.prefix { $0 != ":" } + " failed again" : "\($0)\nIt fails each time"). Correct it, or leave it out." } ?? wrong(now.warnings) ?? "\(missing)If nothing\(lacks.isEmpty ? " that was asked for" : "") is missing, it is done: \(Show.call("export_video", ["project": .string(id)])) writes the file, if one is wanted."
-        if n == 2 { out.message = "\(idle ? "" : "The same again changed nothing more. ")\(r.message)\n\(rest)"; return out }
+        if n == 2 { out.message = "\(idle ? "" : "The same again changed nothing more. ")\(idle ? r.message : r.message.replacingOccurrences(of: CommandEngine.still, with: ""))\n\(rest)"; return out }
         out.message = "Nothing changed, and this was the \(n)\(n % 100 / 10 == 1 ? "th" : ["th", "st", "nd", "rd"][n % 10 < 4 ? n % 10 : 0]) time. Send another call now. \(rest)"
         out.warnings = []
         return out
@@ -185,7 +185,7 @@ struct Echo {
         }
         // (A batch that makes a project makes another one each time.)
         let key = op.name + JSON.object(args.filter { $0.key != "op" }).string(), makes = op.name == "batch" && isNew, old = past[key].flatMap { r.project == nil || makes || [nil, id].contains($0.project) ? $0 : nil }
-        let reads = op.use != .changes && op.name != "batch", idle = r.ok && r.message.hasPrefix("Nothing ")
+        let reads = op.use != .changes && op.name != "batch", idle = r.ok && r.message.hasPrefix("Nothing ") && !r.message.hasPrefix(CommandEngine.still)
         let same = old.map { $0.answer.message == r.message && $0.answer.picture == r.picture && $0.answer.ok == r.ok } ?? false, still = old.map { $0.at == changes(in: $0.project) } ?? false
         // The words don't tell it: of two changes that take turns each is answered the same every time. (An app from before may not say what changed.)
         let did = r.ok && (r.changed ?? (!reads && !same && !idle)), back = id.flatMap { memory[$0]?.back }

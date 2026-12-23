@@ -591,6 +591,15 @@ import VFXRender
         let again = b.ok(["op": "set", "clip": "all", "set": ["opacity": 80]])
         #expect(again.message.hasPrefix("Nothing to change: ") && !again.message.contains(song), "\(again.all)")
         b.no(["op": "set", "clip": "c2, \(song)", "set": ["opacity": 80]], "\(song) “song” is an audio clip and has no “opacity”")
+        // Whatever the command is, what it says is told as something that was so before.
+        for call: JSON in [["op": "set_mask", "clip": "c2", "set": ["feather": 20]], ["op": "apply_motion", "clip": "c6", "motion": "Fade In"], ["op": "animate", "clip": "c3", "property": "scale", "from": 100, "to": 120],
+                           ["op": "set_lane", "lane": 1, "name": "Words"], ["op": "duck_music"], ["op": "apply_look", "clip": "c4", "look": "warm"]] {
+            let first = b.ok(call).message
+            b.ok(["op": "add_markers", "at": 1])
+            let n = try b.project.log.count, r = b.ok(call)
+            #expect(try !first.contains("Nothing") && r.message == "Nothing to change, it is like that already: \(first)" && b.project.log.count == n, "\(call.string()) \(r.all)")
+        }
+        #expect(!b.ok(["op": "batch", "commands": [["op": "delete_clips", "clip": .string(song)], ["op": "set_lane", "lane": 1, "name": "Words"]]]).message.hasPrefix("Nothing"))
     }
 
     /// “It is like that already” was the answer to a call that didn't say like what.
