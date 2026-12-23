@@ -126,6 +126,29 @@ import VFXCore
     }
 
     /// Words that appear one letter after the other are no keyframes for the words.
+    /// Without its movement a clip is as it was. In the middle of a pulse it was larger, in that of a spin it stood askew, and so it stayed.
+    @Test func whatMovesNoMoreIsAtRest() throws {
+        let b = try Bench.trip(), id = b.ok(["op": "add_text", "text": "Hello", "duration": 3]).clip, clip = JSON.string(id)
+        for more: JSON in [["scale": 100], ["scale": 140, "rotation": 10, "position": [40, -60], "opacity": 60]] {
+            b.ok(["op": "set", "clip": clip, "set": more])
+            let was = try b.clip(id)
+            for m in PresetRegistry.shared.motions where [.emphasis, .enter, .leave].contains(m.group) && m.kinds.contains(.text) {
+                b.ok(["op": "apply_motion", "clip": clip, "motion": .string(m.id)]); b.ok(["op": "clear_animation", "clip": clip])
+                let now = try b.clip(id), off = ["scale", "position", "rotation", "rotationX", "rotationY", "depth", "opacity"].filter { now.prop($0).value != was.prop($0).value }
+                #expect(off.isEmpty && now.effects.allSatisfy { $0.params["amount"]?.value.number ?? 0 == 0 }, "\(m.name): \(off.map { "\($0) \(now.prop($0).value)" }) \(now.effects)")
+                b.ok(["op": "undo", "steps": 2])
+            }
+        }
+        // It stays where it can be seen, however short that was.
+        func stays(_ name: String, _ keys: [(Double, JSON)]) throws -> Value {
+            b.ok(["op": "animate", "clip": clip, "property": .string(name), "keyframes": .array(keys.map { ["time": .number($0.0), "value": $0.1] })]); b.ok(["op": "clear_animation", "clip": clip])
+            defer { b.ok(["op": "undo", "steps": 2]) }
+            return try b.clip(id).prop(name).value
+        }
+        let late = try stays("opacity", [(0, 0), (2, 0), (2.2, 80), (2.8, 80), (3, 0)]), there = try stays("position", [(0, [-600, 50]), (1.5, [0, 50]), (3, [-600, 50])]), round = try stays("rotation", [(0, 0), (3, 360)]), small = try stays("scale", [(0, 100), (1, 40)])
+        #expect(late == .number(80) && there == .point(Vec2(0, 50)) && round == .number(0) && small == .point(Vec2(40, 40)), "\(late) \(there) \(round) \(small)")
+    }
+
     @Test func transparencyIsTheOtherWayRound() throws {
         let b = try Bench.colors()
         func keys(_ call: [String: JSON]) throws -> [[Double]] {

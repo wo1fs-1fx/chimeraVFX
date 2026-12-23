@@ -22,6 +22,7 @@ extension Op {
             .need("effect", .text, "Id or name", aliases: ["name", "id", "type", "transition", "generator"]),
         ], aliases: ["effect_info", "get_effect", "help_effect", "effect_help", "describe"], order: ["effect"], example: ["effect": "glow"], reading: { given, rest in
             if given["effect"] == nil, !rest.keys.contains(where: { ["effectid", "effectname"].contains(Easing.key($0)) }), let d = Effects.ofClip(rest) { throw d }
+            if let w = given["effect"]?.text, ["all", "every", "everything", "effects", "list", "*"].contains(w.lowercased()), let op = Op.find("list_effects") { throw Detour(op: op, args: [:], note: "describe_effect tells about one of them, so list_effects was used.") }
         }) { call in
             let word = try call.text("effect") ?? ""
             // One that is on a clip: what it is, and how it is set there.
@@ -1235,8 +1236,10 @@ public enum Effects {
         if presetName == nil, let k = settings.keys.first(where: { Easing.key($0) == "preset" }), let t = settings[k]?.text { (presetName, settings[k]) = (t, nil) }
         // "settings": {"enabled": false}
         let flips = Easing.key(call["enabled"]?.text ?? "") == "toggle", every = ["all", "every", "everything", "*"].contains(name?.lowercased() ?? "")
-        let off = settings.keys.first { ["enabled", "on", "active", "visible"].contains(Easing.key($0)) && settings[$0]?.bool != nil }, on = flips ? false : try call.flag("enabled") ?? off.flatMap { settings[$0]?.bool }
-        if let off { settings[off] = nil }
+        let off = settings.keys.first { ["enabled", "on", "active", "visible"].contains(Easing.key($0)) && settings[$0]?.bool != nil }
+        let shut = settings.keys.first { ["disabled", "disable", "off", "bypass", "bypassed", "hidden", "hide", "muted", "mute"].contains(Easing.key($0)) && settings[$0]?.bool != nil }
+        let on = flips ? false : try call.flag("enabled") ?? off.flatMap { settings[$0]?.bool } ?? shut.flatMap { settings[$0]?.bool }.map(!)
+        for k in [off, shut] { if let k { settings[k] = nil } }
         if on == false, let name, let d = Words.known(name, [.transition]), case let c = try call.finder(call.project()).comp, let k = clips.first(where: { k in [true, false].contains { transition(k, start: $0, c)?.type == d.id } }) {
             throw CommandError("“\(d.name)” is a transition: it can't be switched off, only taken off. For that: \(Show.call("remove_transition", ["project": .str(call.found), "clip": .string(k.id), "transition": .string(d.id)])).")
         }
@@ -1563,7 +1566,7 @@ public enum Effects {
     private static let amounts = ["exposure", "contrast", "saturation", "temperature", "teal_orange", "fade", "grain", "vignette", "glow", "black_white"]
 
     /// Values as the look builder wants them: it counts from -100 to 100, and 0 changes nothing. Stops, fractions, words and 1.2 for a little more, which many people write, are read as such.
-    private static func described(_ given: [String: JSON], _ note: (String) -> Void) throws -> [String: JSON] {
+    static func described(_ given: [String: JSON], _ note: (String) -> Void) throws -> [String: JSON] {
         var out = given
         for (k, v) in given.sorted(by: { $0.key < $1.key }) {
             let key = ["brightness": "exposure", "warmth": "temperature", "temp": "temperature"][Easing.key(k)] ?? Easing.key(k)
@@ -1781,6 +1784,9 @@ public enum Effects {
                 call.warn("“\(n)” is no look, so \(Read.list(v.sorted { $0.key < $1.key }.map { "“\($0.key)” was changed by \($0.value.string())" })).")
                 asked = v.mapValues(more)
             } else if let e = Words.portion(n, [.filter]).flatMap({ Words.known($0.of, [.filter]) }), !amounts.contains(where: call.has), let x = call.handed(to: "add_effect", without: "look", ["effect": .string(n)], "“\(e.name)” is an effect, so add_effect was used.") {
+                throw x
+            } else if !isEffect, let d = Words.within(n, [.filter]), Words.anyLook(d.name) == nil, !amounts.contains(where: call.has), let x = call.handed(to: "add_effect", without: "look", ["effect": .string(d.id)], "“\(n)” has “\(d.name)” in it, which is an effect, so add_effect was used.") {
+                // (“Old VHS tape” was a postcard. In “high contrast black and white” there is an effect as well, but that is what a look is called, too.)
                 throw x
             } else if isEffect || Words.anyLook(n) == nil {
                 if amounts.contains(where: call.has) {

@@ -146,9 +146,20 @@ enum Read {
     /// Words as they are meant: the two characters \ and n are a new line, and <br> as well. Shells send that, and models that write everything twice.
     static func plain(_ text: String) -> String {
         guard text.contains("\\") || text.contains("<") else { return text }
-        var t = text.replacingOccurrences(of: "\\r\\n", with: "\n").replacingOccurrences(of: "\\n", with: "\n").replacingOccurrences(of: #"[ \t]*<br\s*/?>[ \t]*"#, with: "\n", options: [.regularExpression, .caseInsensitive])
+        var t = untagged(text).replacingOccurrences(of: "\\r\\n", with: "\n").replacingOccurrences(of: "\\n", with: "\n").replacingOccurrences(of: #"[ \t]*<br\s*/?>[ \t]*"#, with: "\n", options: [.regularExpression, .caseInsensitive])
         for q in ["\"", "'"] { t = t.replacingOccurrences(of: "\\" + q, with: q) }
         return letters(t)
+    }
+
+    /// A text has one look all through, so <b>bold</b> says only what is in it. (Only what comes in pairs is a tag: "a < b" and "<3" are words.)
+    static func untagged(_ text: String) -> String {
+        var t = text
+        for _ in 0..<8 where t.contains("</") {
+            let n = t.replacingOccurrences(of: #"(?is)<(b|i|u|s|em|strong|small|big|center|font|span|p|h[1-6]|mark)(\s[^<>]*)?>(.*?)</\1\s*>"#, with: "$3", options: .regularExpression)
+            if n == t { break }
+            t = n
+        }
+        return t
     }
 
     /// M\u00fcnchen is München, in names and paths as well.

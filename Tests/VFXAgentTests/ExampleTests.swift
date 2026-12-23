@@ -115,8 +115,8 @@ import VFXCore
             }
         }
         #expect(tried > 40, "\(tried)")
-        // Nothing can be shown for a file that only the person knows, and nobody is to delete what an example names.
-        #expect(words == ["import_media.files", "relink_media.file", "remove_media.media", "delete_clips.clip"], "\(words)")
+        // Nothing can be shown for a file that only the person knows, and nobody is to delete what an example names, nor from when to when it says.
+        #expect(words == ["import_media.files", "relink_media.file", "remove_media.media", "delete_clips.clip", "delete_range.from", "delete_range.to"], "\(words)")
     }
 
     /// “From second 2, for 4 seconds” doesn't go with a file that is three seconds long, nor with a picture.
@@ -135,7 +135,7 @@ import VFXCore
         for j: JSON in [
             ["op": "animate", "clip": "c53", "property": "position"], ["op": "animate", "clip": "c54", "property": "color", "duration": 1], ["op": "animate", "clip": "c56", "property": "volume", "ease": "snappy"],
             ["op": "animate", "clip": "c56"], ["op": "animate", "clip": "c55", "property": "scale", "duration": 1], ["op": "add_markers", "name": "Drop"], ["op": "add_markers", "name": "Drop", "markers": []],
-            ["op": "add_text", "text": ["a": 1], "at": 1], ["op": "remove_effect", "effect": "glow"], ["op": "replace_media", "media": "m72"], ["op": "copy_effects", "to": "c51"], ["op": "delete_range", "from": 18],
+            ["op": "add_text", "text": ["a": 1], "at": 1], ["op": "remove_effect", "effect": "glow"], ["op": "replace_media", "media": "m72"], ["op": "copy_effects", "to": "c51"],
         ] {
             let b = try nine(), r = b.no(j)
             if j["op"] == "copy_effects" { #expect(r.message.contains("No clip here has an effect"), "\(r.message)"); continue }
