@@ -651,7 +651,7 @@ extension FrameContext {
         d.colorAttachments[0].texture = canvas.tex.mtl
         d.colorAttachments[0].loadAction = .load
         d.colorAttachments[0].storeAction = .store
-        guard let r = commands.makeRenderCommandEncoder(descriptor: d) else { return }
+        guard let r = commands.makeRenderCommandEncoder(descriptor: d) else { return pool.miss() }
         r.label = "layer"
         r.setRenderPipelineState(engine.gpu.pipeline("fs_layer", vertex: "vs_layer"))
         r.setVertexBytes(&u, length: MemoryLayout<LayerUniforms>.stride, index: 0)

@@ -601,6 +601,9 @@ import VFXCore
         b.no(["op": "delete_clips", "clip": "texts", "from": 4.5, "to": 5.5], "none of these is in 0:04.50–0:05.50")
         #expect(!b.ok(["op": "add_effect", "clip": "all", "except": .string(street), "effect": "cinema bars"]).all.contains("has no setting"))
         b.no(["op": "move", "clip": "all", "except": .string(street)], #"set {"clip": "all", "except": "\#(street)", "position": "top right"}"#)
+        b.ok(["op": "split", "clip": .string(street), "at": 8])
+        #expect(b.ok(["op": "add_transition", "clip": "all", "except": "music", "transition": "fade to black"]).all.contains(#"undo, then add_transition {"project": "trip", "transition": "fade to black", "at": "end", "except": "music"}"#))
+        #expect(b.ok(["op": "add_transition", "at": "end", "transition": "fade to black", "except": ["music", .string(street)]]).all.contains("so this was read as all clips but “music” and “\(street)”."))
         // Clips of the main lane can't be moved together to a time: nothing of the kind is offered.
         #expect(!b.ok(["op": "set", "clip": "all", "set": ["start": 3]]).all.contains("To move them together"))
     }
@@ -651,7 +654,7 @@ import VFXCore
         let whole = try Set(Titles.parts(id("Salt & Pepper", b), b.comp).map(\.id))
         for s in [title, title.prefix(1).uppercased() + title.dropFirst()] { #expect(try gone(s) == whole, "\(s)") }
         for s in ["\(hello) “Hello” and \(title)", "\(title) and \(hello) “Hello”"] { #expect(try gone(s) == whole.union([hello]), "\(s)") }
-        for s in ["\(hello)", "\(hello) “Hello”", "\(hello) text “Hello” 0:01.00–0:04.00 [effects: glow (e8)]", "\(hello), not \(world)", "clip \(hello)", "\(hello) at 0:01.00", "\(hello) | text | Hello", "Hello (\(hello))", "clip_id: \(hello)"] { #expect(try gone(s) == [hello], "\(s)") }
+        for s in ["\(hello)", "\(hello) “Hello”", "\(hello) text “Hello” 0:01.00–0:04.00 [effects: glow (e8)]", "\(hello), not \(world)", "clip \(hello)", "\(hello) at 0:01.00", "\(hello) | text | Hello", "Hello (\(hello))", "clip_id: \(hello)", "\(hello) over \(beach)", "\(hello) “Hello” (it lies on \(beach))"] { #expect(try gone(s) == [hello], "\(s)") }
         // The cut that is written is the one behind the first clip.
         let c = try Bench.colors()
         func with() throws -> [ID] { try c.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() }
@@ -670,12 +673,16 @@ import VFXCore
 
     /// Behind an id can stand that only a part is meant, or another clip.
     @Test func whatStandsBehindAnID() throws {
-        let b = try film(), beach = try id("beach", b), hello = try id("Hello", b), world = try id("World", b)
+        let b = try film(), beach = try id("beach", b), street = try id("street", b), hello = try id("Hello", b), world = try id("World", b)
         for (said, way) in [("audio", #"set {"clip": "\#(beach)", "set": {"muted": true}}"#), ("effects", #"remove_effect {"clip": "\#(beach)", "effect": "all"}"#), ("transition", #"remove_transition {"clip": "\#(beach)"}"#), ("from 1 to 3", #"delete_range {"from": 1, "to": 3}"#),
                             ("0:01.00–0:03.00", #"delete_range {"from": 1, "to": 3}"#), ("after 4", #"delete_range {"from": 4, "to": 6}"#), ("last 2 seconds", #"delete_range {"from": 4, "to": 6}"#), ("first half", #"delete_range {"from": 0, "to": 3}"#),
                             ("beginning", "delete_range {"), ("from 1 to 2 and 4 to 5", "delete_range {")] { b.no(["op": "delete_clips", "clip": .string("\(beach) \(said)")], way, #""clip": "\#(beach)"}"#) }
         for (k, v) in [("audio", true), ("only", "audio"), ("part", "sound")] as [(String, JSON)] { b.no(.object(["op": "delete_clips", "clip": .string(beach), k: v]), "To take only its sound away: set {") }
         for said in ["or \(world)", "World", "“Hello” or \(world)", "“Hello” \(world) “World”"] { b.no(["op": "delete_clips", "clip": .string("\(hello) \(said)")], "names \(hello) “Hello” and \(world) “World”", #""clip": "\#(hello), \#(world)"}"#) }
+        for more in [["clip": .string("\(hello) after 5")], ["clip": .string(hello), "from": 5]] as [[String: JSON]] { b.no(.object(["op": "delete_clips"].merging(more) { $1 }), "nothing of it is after 0:05.00. To delete all of it: delete_clips {") }
+        // One end alone can be counted from the start of the clip.
+        b.no(["op": "delete_clips", "clip": .string("\(street) before 2")], #"delete_range {"from": 6, "to": 8}"#)
+        b.no(["op": "delete_clips", "clip": .string(street), "from": 2], #"delete_range {"from": 8, "to": 9}"#)
         b.no(["op": "delete_clips", "clip": .string("the last second of \(hello)")], #"split {"at": "3", "clip": "\#(hello)"}, then delete_clips with that part"#)
         for list in [["\(hello)", "\(beach) audio"], .string("\(hello), \(beach) audio")] as [JSON] { b.no(["op": "delete_clips", "clip": list], "“\(beach) audio” is only a part of", #""clip": "\#(hello), \#(beach)"}"#) }
         #expect(try left(b) == ["song", "beach", "street", "Hello", "World"])
@@ -693,7 +700,7 @@ import VFXCore
         #expect(b.ok(["op": "set", "clip": .string("\(beach) video “beach” 0:00.00–0:06.00"), "set": ["opacity": 60]]).warnings.isEmpty)
         // The sound of a video is a part of it, too, until it is on a lane of its own.
         b.no(["op": "delete_clips", "clip": .string(beach), "keep": "audio"], "is in the video itself", "detach_audio {", "delete_clips {")
-        let street = try id("street", b), song = try id("song", b)
+        let song = try id("song", b)
         b.no(["op": "delete_clips", "clip": "all", "keep_audio": true], #"detach_audio {"clip": "\#(beach)"}, then delete_clips {"clip": "\#(beach), \#(hello), \#(street), \#(world)"}"#)
         b.ok(["op": "delete_clips", "clip": .string(song)])
         b.no(["op": "delete_clips", "clip": "all", "keep": "audio"], #"detach_audio {"clip": "\#(beach)"}"#)

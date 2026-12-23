@@ -414,7 +414,7 @@ final class InkPainter: @unchecked Sendable {
             pass.colorAttachments[i].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
             pass.colorAttachments[i].storeAction = .store
         }
-        guard let e = ctx.commands.makeRenderCommandEncoder(descriptor: pass) else { return picture }
+        guard let e = ctx.commands.makeRenderCommandEncoder(descriptor: pass) else { ctx.pool.miss(); return picture }
         e.label = "text"
         e.setVertexBytes(&k, length: MemoryLayout<InkColors>.stride, index: 1)
         e.setFragmentBytes(&k, length: MemoryLayout<InkColors>.stride, index: 1)

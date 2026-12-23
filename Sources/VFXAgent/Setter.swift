@@ -21,17 +21,39 @@ struct Setter {
         var out: [(ID, [String])] = [], failures: [(clip: ID, error: Error)] = [], titles: Set<ID> = [], unfit: [(name: String, error: Error)] = [], took: Set<String> = []
         // Who says "all" means those it makes sense for.
         let asked = Set((call["clip"]?.string() ?? "").split { !$0.isLetter && !$0.isNumber }.map(String.init)), vague = ids.count > 1 && !ids.contains(where: asked.contains)
-        let all = Setter.ordered(settings), some = all.contains { Titles.isCommon($0.name) }, one = Setter(call: call, comp: comp, own: own.union(ids))
+        var all = Setter.ordered(settings)
+        let some = all.contains { Titles.isCommon($0.name) }, one = Setter(call: call, comp: comp, own: own.union(ids))
         // New words for "the title" are for its main line.
         let words = Easing.key(call["clip"]?.text ?? "").hasPrefix("title") ? Set(all.map(\.name).filter { ["text", "content", "words", "caption", "title"].contains(Easing.key($0)) }) : []
         var kept: [Clip] = []
         let before = p.comp(comp)
-        // To another lane those of the main lane go first, from its end: without its first clip the others close up, and all of them came to lie at 0.
-        let lanes = ids.count > 1 && all.contains { ["lane", "track", "layer"].contains(Easing.key($0.name)) }
-        let row = lanes ? p.comp(comp).map { c in Timeline.lane(0, of: c).map(\.id).filter(ids.contains).reversed() } ?? [] : []
-        for id in row + ids.filter({ !row.contains($0) }) {
+        // Several go to a lane together. One by one the main lane would close up behind each that leaves it and take along what is above it by then, and
+        // each would go in front of the one before it, every time anew.
+        func isLane(_ s: (name: String, value: JSON)) -> Bool { ["lane", "track", "layer"].contains(Easing.key(s.name)) }
+        var order = ids, gone: Set<ID> = []
+        if ids.count > 1, let c = before, let i = all.firstIndex(where: isLane), let n = Setter.lane(all[i].value, c, own: Set(ids).union(Edits.partners(Set(ids), c))) {
+            // (Those that are in front of all others already stay there.)
+            if n != Setter.lane(all[i].value, c) { all.remove(at: i) } else { all[i].value = .num(n) }
+            let row = n == 0 ? [] : Timeline.lane(0, of: c).filter { ids.contains($0.id) && Titles.parts($0.id, c).isEmpty }
+            if row.count > 1 {
+                try Finder.open(n, c, p)
+                gone = Set(row.map(\.id))
+                Timeline.move(gone.union(Edits.partners(gone, c).subtracting(ids)), by: 0, lanes: n, comp: comp, in: &p)
+                // (Pictures go under the words of that lane, like one alone.)
+                if n > 0, let c = p.comp(comp), row.contains(where: { k in c.clip(k.id).map { $0.lane > n && Check.hides($0, at: $0.start + $0.duration / 2, p, c) } ?? false }) { Spot.slideUnder(row.map(\.id), from: n, call, comp, in: &p) }
+                for k in row {
+                    guard let now = p.comp(comp)?.clip(k.id) else { continue }
+                    if now.lane != n { call.warn(Setter.missed(n, now)) }
+                    out.append((k.id, ["moved to \(Show.span(now)) on \(Show.lane(now.lane))\(Edits.with(Edits.partners([k.id], c).subtracting(ids)))"]))
+                }
+            }
+            // (What lay in front of another one still does.)
+            func height(_ id: ID) -> Int { (c.clip(id)?.lane ?? 0) * (n < 0 ? -1 : 1) }
+            order = ids.enumerated().sorted { (height($0.element), $0.offset) < (height($1.element), $1.offset) }.map(\.element)
+        }
+        for id in order {
             var changes: [String] = []
-            let all = one.placeFirst(all, id, p)
+            let all = one.placeFirst(gone.contains(id) ? all.filter { !isLane($0) } : all, id, p)
             let title = some ? p.comp(comp).map { Titles.parts(id, $0) } ?? [] : [], list = title.isEmpty ? all : all.filter { !Titles.isCommon($0.name) }
             if !title.isEmpty, titles.isDisjoint(with: title.map(\.id)) {
                 titles.formUnion(title.map(\.id))
@@ -76,7 +98,12 @@ struct Setter {
             }
             if let i = out.firstIndex(where: { $0.0 == id }) { out[i].1 += changes } else if !changes.isEmpty { out.append((id, changes)) }
         }
-        if row.count > 1 { out.sort { (ids.firstIndex(of: $0.0) ?? ids.count) < (ids.firstIndex(of: $1.0) ?? ids.count) } }
+        if order != ids || !gone.isEmpty { out.sort { (ids.firstIndex(of: $0.0) ?? ids.count) < (ids.firstIndex(of: $1.0) ?? ids.count) } }
+        // (In the row of the main lane each one moves those after it.)
+        if let c = p.comp(comp), case let due = call.due, case let off = ids.filter({ id in due[id].flatMap { t in c.clip(id).map { $0.lane == 0 && abs($0.start - t) > c.frame * 0.6 } } ?? false }), let id = off.first, let k = c.clip(id), let t = due[id] {
+            call.warn("The main lane has no gaps: \(off.count == 1 ? "\(id) took its place in the row and" : "they took their place in the row, and \(id)") starts at \(Show.time(k.start)), not \(Show.time(t)). Clips on other lanes can be anywhere.")
+        }
+        call.due = [:]
         // “The title” is off when all of it is: its boxes and lines stayed behind.
         let light = all.filter { ["enabled", "visible", "shown", "show", "active", "hidden", "hide", "disabled", "opacity", "transparency"].contains(Easing.key($0.name)) }
         if !light.isEmpty, Easing.key(call["clip"]?.text ?? "").hasPrefix("title"), let c = p.comp(comp) {
@@ -136,7 +163,7 @@ struct Setter {
         func rank(_ n: String) -> Int {
             let k = Easing.key(n)
             if ["text", "font", "content"].contains(k) { return 0 }
-            if ["position", "pos", "x", "y", "positionx", "positiony", "location", "xy", "left", "top"].contains(k) || k.hasPrefix("flip") || k.hasPrefix("mirror") { return 3 }
+            if ["position", "pos", "x", "y", "positionx", "positiony", "location", "xy", "left", "top", "center", "centered", "centre"].contains(k) || k.hasPrefix("flip") || k.hasPrefix("mirror") { return 3 }
             // A fade is made of keyframes at the ends: it needs the length, and an opacity beside it is what it fades from.
             if ["fadein", "fadeout"].contains(k) { return 99 }
             if let i = ["speed", "in", "out", "sourcein", "sourceout", "duration", "length", "end", "start", "at", "lane", "track", "layer"].firstIndex(of: k) { return 4 + i }
@@ -789,7 +816,7 @@ struct Setter {
         if k.lane == 0 || lane ?? k.lane <= k.lane { Spot.settle(k, on: lane, call, comp, in: &p) }
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
         if let lane, n.lane != lane { call.warn(Setter.missed(lane, n)); if n.lane == k.lane { call.limited = true } }
-        if c.magnetic, n.lane == 0, abs(n.start - at) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(n.start)), not \(Show.time(at)). Clips on other lanes can be anywhere.") }
+        if c.magnetic, n.lane == 0, k.lane != 0 || at != k.start { call.due[k.id] = at }
         if n.start == k.start && n.lane == k.lane { return nil }
         return "moved to \(Show.span(n)) on \(Show.lane(n.lane))\(Edits.with(along))"
     }

@@ -103,7 +103,7 @@ final class Call {
             warn("“\(k)” was taken as “\(a.name)”.")
         }
         // What is left out is left out of everything, when no clip is named. (Of the sounds `duck` finds its own.)
-        if let but = given["except"], given["clip"] == nil, op.sparing == "except", op.name != "duck" { given["clip"] = "all"; warn("No “clip” was named, so this was read as all clips but \(Read.quoted(but)).") }
+        if let but = given["except"], given["clip"] == nil, op.sparing == "except", op.name != "duck" { given["clip"] = "all"; warn("No “clip” was named, so this was read as all clips but \(Read.list((but.array ?? [but]).map(Read.quoted))).") }
         // ("from": "end-2" are its last two seconds.)
         if op.name == "delete_range", given["to"] == nil, given["from"]?.text?.lowercased().hasPrefix("end-") ?? false { given["to"] = "end"; warn("No “to” was given, so it was read as the end of the video.") }
         let missing = op.args.filter { $0.required && given[$0.name] == nil }
@@ -209,6 +209,8 @@ final class Call {
     func hush(to list: [String]) { warnings = list }
     /// Whether something couldn't become as long as it was to be. (Told by a note then, and never by “it is that long already”.)
     var limited = false
+    /// When clips were to start that went into the row of the main lane, where nothing starts when it likes.
+    var due: [ID: Double] = [:]
     /// The effects and movements that a new clip got in the same call, for the answer.
     var got: [String] = []
 
@@ -349,13 +351,43 @@ final class Call {
         if x.command == "add_transition", given["side"] == nil, op.name == "apply_motion" { more["side"] = Op.words(x.said).contains { ["out", "exit"].contains($0) } || ["toblack", "towhite"].contains(where: Easing.key(x.said).contains) ? "end" : "start" }
         if x.command == "add_title", let texts = Op.find(x.command)?.arg("texts"), !(Array(given.keys) + rest.keys).contains(where: { texts.answers(to: Easing.key($0)) }) { return nil }
         var note = "“\(x.name)” is \(x.what), so \(x.command) was used."
-        // {"effect": "fade", "settings": {"out": true}}: which end of the clip is said beside it, or not at all.
-        if x.command == "apply_motion", op.name != "apply_motion", MotionWords.isBareFade(given[arg]?.text ?? x.said) {
-            let said = ((given["settings"].map(Call.unpacked)?.object ?? [:]).merging(rest) { a, _ in a }).map { (Easing.key($0.key), $0.value.text.map(Easing.key) ?? "") }
-            let ends = said.contains { k, w in ["out", "fadeout", "atend"].contains(k) && !["false", "0", "no"].contains(w) || ["direction", "type", "mode", "way", "side", "kind", "style"].contains(k) && ["out", "fadeout", "end", "toblack", "leave"].contains(w) }
-            if ends { more[x.arg] = "Fade Out"; more["settings"] = .null; note = "“Fade Out” is a motion, so apply_motion was used." } else { more[x.arg] = "fade" }
+        if x.command == "apply_motion", op.name != "apply_motion" {
+            let own = given["settings"].map(Call.unpacked)?.object ?? [:]
+            // {"effect": "slide out", "direction": "right"}: the way is said beside it, so it is looked for with the words that were given.
+            if let w = given[arg]?.text, own.merging(rest, uniquingKeysWith: { a, _ in a }).contains(where: { ["direction", "side", "from", "way"].contains(Easing.key($0.key)) && $0.value.text != nil }) { (more[x.arg], note) = (.string(w), "“\(w)” is \(x.what), so \(x.command) was used.") }
+            if MotionWords.isBareFade(given[arg]?.text ?? x.said) { return fade(own, more, without: arg, note) }
         }
         return handed(to: x.command, without: arg, more, note)
+    }
+
+    /// {"effect": "fade", "settings": {"in": 1, "out": 2}}: which end of the clip is said beside it, and how long it takes there; or not at all.
+    private func fade(_ own: [String: JSON], _ more: [String: JSON], without arg: String, _ note: String) -> Detour? {
+        let ends: [(motion: String, keys: Set<String>, words: Set<String>)] = [("Fade In", ["in", "fadein", "atstart"], ["in", "fadein", "start", "fromblack", "enter"]), ("Fade Out", ["out", "fadeout", "atend"], ["out", "fadeout", "end", "toblack", "leave"])]
+        let beside = own.merging(rest) { a, _ in a }.sorted { $0.key < $1.key }
+        var said: [(motion: String, long: JSON?)] = [], left = own, more = more
+        for e in ends {
+            for (k, v) in beside {
+                let key = Easing.key(k), w = v.text.map(Easing.key) ?? "", isEnd = e.keys.contains(key)
+                guard isEnd || e.words.contains(w) && ["direction", "type", "mode", "way", "side", "kind", "style"].contains(key) else { continue }
+                left[k] = nil
+                if rest[k] != nil { more[k] = .null }
+                // (What says no isn't wanted.)
+                if said.last?.motion != e.motion, !["false", "0", "no"].contains(w) { said.append((e.motion, isEnd && v.flag == nil && Read.number(v) != nil ? v : nil)) }
+            }
+        }
+        let note = said.isEmpty ? note : "\(said.map { "“\($0.motion)”" }.joined(separator: " and ")) \(said.count == 1 ? "is a motion" : "are motions"), so apply_motion was used."
+        if !beside.contains(where: { ["duration", "length"].contains(Easing.key($0.key)) }) {
+            // (Each as long as was said.)
+            if said.count == 2, said[0].long != said[1].long, let batch = Op.find("batch"), let project = try? projectID() {
+                let clips = asked.filter { ["clip", "except", "comp"].contains($0.key) }
+                let steps = said.map { e -> JSON in .object(clips.merging((["op": "apply_motion", "motion": .string(e.motion), "duration": e.long] as [String: JSON?]).compactMapValues { $0 }) { $1 }) }
+                return Detour(op: batch, args: ["project": .string(project), "ops": .array(steps)], note: note)
+            }
+            if let long = said.first?.long { left["duration"] = long }
+        }
+        more["settings"] = left.isEmpty ? .null : .object(left)
+        more["motion"] = said.isEmpty ? "fade" : .string(said.map(\.motion).joined(separator: ", "))
+        return handed(to: "apply_motion", without: arg, more, note)
     }
 
     /// This call as it would be right, with what is in the project; in words when nothing there fits.
@@ -612,9 +644,9 @@ final class Draft {
 
     func add(_ p: Project) { entries[p.id] = Entry(base: nil, now: p, empty: p); made.append(p.id) }
 
-    /// Whether it makes or changes a project, and whether undo finds something to take back then.
+    /// Whether it makes or changes a project, and in which ones undo finds something to take back then.
     var isChanged: Bool { entries.values.contains { e in e.base.map { !e.now.isSaved(as: $0) } ?? true } }
-    var isUndoable: Bool { entries.values.contains { e in !e.now.isSaved(as: e.base ?? e.empty ?? e.now) } }
+    var undoable: [ID] { entries.filter { _, e in !e.now.isSaved(as: e.base ?? e.empty ?? e.now) }.keys.sorted() }
     /// The project it was sent for, or when only others were changed, one of them: that is where undo takes it back.
     func about(_ id: ID?) -> ID? { let l = entries.filter { $0.value.base != $0.value.now }.keys.sorted(); return l.isEmpty || l.contains(id ?? "") ? id : l[0] }
 
