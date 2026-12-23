@@ -30,6 +30,8 @@ final class TexturePool: @unchecked Sendable {
     private var short = false
     /// For tests: there is no memory for pictures of a size it says yes to.
     var isFull: ((_ width: Int, _ height: Int) -> Bool)?
+    /// For tests: every picture is a new one then and gets something in it here, as what is used again has. Nothing may show it.
+    var dirt: ((MTLTexture) -> Void)?
     /// How much may lie around besides what the last frames used.
     private let limit = max(128, min(768, Int(ProcessInfo.processInfo.physicalMemory / 1_048_576 / 48))) * 1_048_576
 
@@ -37,6 +39,7 @@ final class TexturePool: @unchecked Sendable {
 
     func take(_ w: Int, _ h: Int, _ format: MTLPixelFormat = .rgba16Float, mips: Bool = false) -> Tex {
         let w = max(1, min(16384, w)), h = max(1, min(16384, h))
+        if let dirt, let t = make(w, h, format, mips) { dirt(t); return Tex(t) }
         var key = Hasher()
         key.combine(w); key.combine(h); key.combine(format.rawValue); key.combine(mips)
         let k = key.finalize()
@@ -103,6 +106,9 @@ final class TexturePool: @unchecked Sendable {
     }
 
     func drain() { lock.lock(); free = []; bytes = 0; lock.unlock() }
+
+    /// A step couldn't be sent to the graphics processor. What it should have drawn on still shows something old, so the frame is given up.
+    func miss() { lock.lock(); short = true; lock.unlock() }
 
     /// Whether there wasn't enough memory for a picture since this was asked last.
     func ranOut() -> Bool { lock.lock(); defer { short = false; lock.unlock() }; return short }

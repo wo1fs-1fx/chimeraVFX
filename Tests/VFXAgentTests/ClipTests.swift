@@ -520,6 +520,35 @@ import VFXCore
         #expect(try b.clip(later.clip).start == 10 && !b.clip(later.clip).muted)
     }
 
+    /// Several clips go to a lane side by side, and what is said of each is so at the end, when the others have moved it once more.
+    @Test func severalAtOnce() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "delete_clips", "clip": "c6"])
+        for way in ["front", 1] as [JSON] {
+            let up = b.ok(["op": "set", "clip": "c3, c2", "set": ["lane": way]])
+            #expect(up.message.hasPrefix("c3 “Solid”: moved to 0:04.00–0:06.00 on lane 1\nc2 “Solid”: moved to 0:02.00–0:04.00 on lane 1."), "\(up.message)")
+            #expect(try b.row(1) == "c2 2-4, c3 4-6" && b.row() == "c1 0-2, c4 2-4, c5 4-6")
+            // In front they are already.
+            #expect(b.ok(["op": "set", "clip": "c2, c3", "set": ["lane": way]]).message == "Nothing to change: c2 “Solid” and c3 “Solid” are like that already.")
+            b.ok(["op": "undo"])
+        }
+        // Words keep their order, and stay in front.
+        let a = b.ok(["op": "add_text", "text": "Low", "at": 2, "duration": 2]).clip, z = b.ok(["op": "add_shape", "shape": "star", "at": 2, "duration": 2, "lane": 2]).clip
+        b.ok(["op": "set", "clip": "c1, c2", "set": ["lane": 1]])
+        #expect(try b.row(1) == "c1 0-2, c2 2-4" && b.clip(a).lane == 2 && b.clip(z).lane == 3)
+        b.ok(["op": "set", "clip": .string("\(z), \(a)"), "set": ["lane": "back"]])
+        #expect(try b.clip(a).lane == -2 && b.clip(z).lane == -1)
+        b.ok(["op": "undo"]); b.ok(["op": "undo"])
+        for op in ["set", "trim"] as [JSON] {
+            let r = b.ok(["op": op, "clip": "c3, c2", "duration": 1])
+            #expect(r.message.hasPrefix("c3 “Solid”: 2 s → 1 s long (0:03.00–0:04.00)\nc2 “Solid”: 2 s → 1 s long (0:02.00–0:03.00)."), "\(r.message)")
+            b.ok(["op": "undo"])
+        }
+        let late = b.ok(["op": "set", "clip": "c1, c4", "set": ["start": 6]])
+        #expect(try late.message.hasPrefix("c1 “Solid”: moved to 0:04.00–0:06.00 on the main lane") && b.row() == "c2 0-2, c3 2-4, c1 4-6, c4 6-8, c5 8-10", "\(late.message)")
+        #expect(late.warnings.contains { $0.hasPrefix("The main lane has no gaps: c1 took its place in the row and starts at 0:04.00, not 0:06.00.") }, "\(late.all)")
+    }
+
     @Test func locksAreRespected() throws {
         let b = try Bench.colors()
         b.ok(["op": "set", "clip": "c2", "set": ["locked": true]])
