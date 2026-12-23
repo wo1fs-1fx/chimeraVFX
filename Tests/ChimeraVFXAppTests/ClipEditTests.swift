@@ -180,6 +180,25 @@ struct ClipEditTests {
         #expect(m.panels.showCurves)
         m.undo()
         #expect(ways()[2] == .repeatFrames)
+        // Slowed down it says that it can be smooth, for as long as it stutters.
+        func offers() -> [String] { m.toast?.buttons.map(\.title) ?? [] }
+        m.setSpeed(0.5)
+        #expect(offers() == ["Make It Smooth"] && ways()[2] == .repeatFrames)
+        m.undo()
+        #expect(offers().isEmpty)
+        m.setSpeed(0.5)
+        m.select("s")
+        m.toast?.buttons.first?.run()
+        #expect(ways() == [.blendFrames, .repeatFrames, .opticalFlow] && offers().isEmpty)
+        m.undo(); m.undo()
+        // What is faster, or was filmed with frames enough, says nothing.
+        m.select("w"); m.setSpeed(2)
+        #expect(offers().isEmpty)
+        m.undo()
+        m.edit("Film") { $0.media[0].fps = m.comp.fps * 2 }
+        m.setSpeed(0.5)
+        #expect(offers().isEmpty && m.clip?.speed == 0.5)
+        m.undo(); m.undo()
         // Nested it is set on the whole, and what is in there stays as it is. One without videos has nothing to set.
         m.select("w"); m.nest()
         let nest = try #require(m.clip), inner = try #require(nest.comp)
