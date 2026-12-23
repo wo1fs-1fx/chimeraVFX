@@ -145,10 +145,11 @@ const plain = (c, color, effects = []) => ({ ...c, kind: 'solid', effects, props
 const painted = (c, color) => ({ ...c, effects: [{ id: 'paint', type: 'gradientMap', params: Object.fromEntries([1, 2, 3, 4, 5].map(i => [`color${i}`, color])) }, ...(c.effects || []).filter(e => e.type === 'fillBars')] })
 
 /// Where one video goes over into the next. In turn they become red and blue: in a crossfade every pixel in the middle of the picture is some of both and
-/// as bright as before. In wipes and glitches some are still the one and some the other already, and a dip or a flash is darker or brighter.
+/// as bright as before. In wipes and glitches some are still the one and some the other already, and a dip or a flash is darker or brighter. (They have to
+/// keep their shape: what fills an upright frame is much wider than it, and can lie far to one side.)
 async function crossfades(x, p, fps) {
   const l = shots(p), fades = []
-  for (const f of await film(x, p, { fps, change: c => l.includes(c) ? [plain(c, l.indexOf(c) % 2 ? '#0000FF' : '#FF0000')] : [] })) {
+  for (const f of await film(x, p, { fps, change: c => l.includes(c) ? [painted(c, l.indexOf(c) % 2 ? '#0000FF' : '#FF0000')] : [] })) {
     if (!everyPixel(f, (r, g, b) => r > 2 && b > 2 && g < 12 && near(r + b, 255, 12), 0.1)) continue
     if (fades.length && f.t - fades.at(-1).to < 1.5 / fps) fades.at(-1).to = f.t; else fades.push({ from: f.t, to: f.t })
   }
