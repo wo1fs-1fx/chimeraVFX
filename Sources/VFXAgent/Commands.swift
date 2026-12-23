@@ -334,7 +334,7 @@ public final class CommandEngine: @unchecked Sendable {
             do {
                 var (op, args, note) = try CommandEngine.understand(j)
                 (name, looks) = (op.name, op.onlyLooks)
-                changes = changes || op.use == .changes || op.name == "create_project"
+                changes = changes || op.use == .changes && name != "analyze_media" || name == "create_project"
                 if let note { warnings.append("step \(n): \(note)") }
                 if ["batch", "undo", "redo", "delete_project"].contains(name) { throw CommandError("\(name) can't be part of a batch. Send it on its own.") }
                 tag = args["as"]?.text
@@ -374,12 +374,12 @@ public final class CommandEngine: @unchecked Sendable {
             said = said.map { ($0.step, CommandEngine.withoutUndo($0.text)) }
             warnings = warnings.map(CommandEngine.withoutUndo).filter { $0.range(of: "^(step \\d+:)?$", options: .regularExpression) == nil }
         }
-        let saved = call.draft == nil ? draft.isUndoable : changed > 0
+        let saved = changed > 0 && (call.draft != nil || draft.isUndoable)
         // (The person watching reads the first line of it.)
         let head = (try call.text("label").map { "“\($0)”: " } ?? "") + (failed > 0 ? "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:"
             : changes && changed == 0 ? "Nothing was changed by \(list.count == 1 ? "this step" : "these \(list.count) steps"):" : "\(Read.count(list.count, "step")) done\(saved ? ", saved as one change" : ""):")
         var r = CommandResult(ok: done > 0, head + "\n" + said.map { $0.step + $0.text }.joined(separator: "\n"), project: project, data: ["steps": .array(data)], warnings: warnings, picture: picture)
-        r.changed = call.draft == nil ? draft.isChanged : changed > 0
+        r.changed = changed > 0 && (call.draft != nil || draft.isChanged)
         return r
     }
 

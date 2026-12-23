@@ -62,6 +62,14 @@ import VFXRender
         #expect(r.message.contains("No beat was found") && !r.message.contains("markers"), "\(r.message)")
         let m = try #require(try b.project.media.last)
         #expect(m.name.hasPrefix("hum") && m.bpm == nil && m.beats?.isEmpty == true)
+        // Over the music, it takes nothing of the music's away. The same beats once more are no step.
+        let c = try Bench.trip()
+        for u in [Material.song, hum] { c.ok(["op": "add_clip", "media": .string(u.path), "at": 0]) }
+        for _ in 0..<2 {
+            let all = c.ok(["op": "analyze_media", "media": "all", "find": "beats", "markers": true])
+            #expect(try c.comp.markers.count == 48 && all.message.contains("48 beat markers are on the timeline") && all.warnings.isEmpty, "\(all.all)")
+        }
+        #expect(c.ok(["op": "undo"]).message.hasPrefix("Undid: Mark the beats of “song”") && c.ok(["op": "undo"]).message.hasPrefix("Undid: Add “hum”"))
     }
 
     // MARK: Speech

@@ -422,6 +422,23 @@ import VFXRender
         #expect(!t.call("render_frame", look).text.contains("Nothing was changed"))
     }
 
+    /// A song that was analyzed twice was “done twice”, with the advice to undo. Undo passes such a step by, and took the song away.
+    @Test func whatIsFoundInAFileIsNoStep() throws {
+        let b = try Bench.trip(), t = Talk(b), beats: JSON = ["project": "trip", "media": "m1", "find": "beats"], hi: JSON = ["project": "trip", "text": "Hi", "at": 0]
+        _ = t.call("add_clip", ["project": "trip", "media": .string(Material.song.path)]); _ = t.call("add_text", hi)
+        for _ in 0..<3 { let r = t.call("analyze_media", beats); #expect(!r.bad && !r.text.contains("undo") && !r.text.contains("twice"), "\(r.text)") }
+        // It is the change before it that was taken back.
+        #expect(t.call("undo", ["project": "trip"]).text.hasPrefix("Undid: Add text"))
+        #expect(!t.call("analyze_media", beats).text.contains("took it back") && t.call("add_text", hi).text.contains("You did exactly this before and took it back."))
+        // Neither does a batch save anything then, or keep a way back open.
+        let c = try Bench.trip(), u = Talk(c), song: JSON = ["project": "trip", "files": .string(Material.song.path)]
+        _ = u.call("import_media", song); _ = u.call("add_text", hi); _ = u.call("undo", ["project": "trip"])
+        let one = u.call("batch", ["project": "trip", "label": "Listen", "ops": [["op": "analyze_media", "media": "m1", "find": "beats"]]]).text
+        #expect(one.hasPrefix("“Listen”: 1 step done:\n"), "\(one)")
+        #expect(u.call("redo", ["project": "trip"]).bad && !u.call("read_project", ["project": "trip"]).text.contains("redo"))
+        #expect(try u.call("undo", ["project": "trip"]).text.hasPrefix("Undid: Import “song”") && c.project.media.isEmpty)
+    }
+
     /// "You are finished", before anything was made or while something was wrong, was the end of the work.
     @Test func nothingIsFinishedYet() throws {
         let t = Talk(Bench()), end = "You are finished"

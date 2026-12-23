@@ -364,6 +364,9 @@ final class Call {
         return try Call(op, args, engine: engine, who: who, draft: draft, copies: copies, progress: progress)
     }
 
+    /// What a call that did a part of this one has used and changed.
+    func join(_ one: Call, changed: Bool?) { used.formUnion(one.used); didChange = didChange || changed ?? one.didChange }
+
     /// This call as text to send, with something added or changed.
     func again(_ more: [String: JSON]) -> String { Show.call(op.name, .object(given.merging(ref.map { ["project": .string($0)] } ?? [:]) { $1 }.merging(more) { $1 })) }
 
@@ -604,7 +607,9 @@ final class Draft {
         for (id, e) in changed { if let base = e.base, try !host.load(id).same(as: base) { throw Stale() } }
         var kept: [ID] = []
         for (id, e) in changed {
-            let label = name ?? (e.what.count == 1 ? e.what[0] : "\(e.what.count) changes: " + e.what.prefix(4).joined(separator: ", ") + (e.what.count > 4 ? "…" : ""))
+            // (What was only found out undo passes by, whatever the batch is called.)
+            let found = e.what.allSatisfy { $0.hasPrefix(Media.looked) } ? e.what.first : nil
+            let label = found ?? name ?? (e.what.count == 1 ? e.what[0] : "\(e.what.count) changes: " + e.what.prefix(4).joined(separator: ", ") + (e.what.count > 4 ? "…" : ""))
             func save(over base: Project?) throws {
                 try host.edit(id, who: who) { p in
                     if let base, !p.same(as: base) { throw Stale() }

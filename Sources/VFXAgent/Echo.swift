@@ -198,6 +198,9 @@ struct Echo {
                 if op.name == "trim", let k = r.data["kept"]?.array, let a = k.first?.double, let b = k.last?.double { m.kept = (a, b, m.changes) }
                 memory[id] = m
             }
+        } else if r.ok, ["analyze_media", "batch"].contains(op.name), let id {
+            // (What was found in a file is kept without a step for undo, and redo has nothing any more.)
+            memory[id]?.back = nil
         }
         // Emptied by undo, it was asked for files that nobody had given: the clips had been there from the start.
         var redo: String?
