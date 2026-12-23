@@ -140,15 +140,19 @@ enum Loud {
 
     static func duck(_ call: Call) throws -> CommandResult {
         var p = try call.project()
-        // ("under": "song" is the music that goes under it, not what it makes room for.)
-        let f = try call.finder(p), meant = call["under"].flatMap { try? f.clips($0) } ?? []
-        let own = !meant.isEmpty && !call.has("clip") && meant.allSatisfy { $0.kind == .audio && !Voices.isVoice($0, f.comp, p) }
+        // ("under": "song" is the music that goes under it where no other is there. Else it is who is to be heard, whatever is in the file.)
+        let f = try call.finder(p), c = f.comp, named = call.has("clip"), meant = named ? [] : call["under"].flatMap { try? f.clips($0) } ?? []
+        let isSound = !meant.isEmpty && meant.allSatisfy { $0.kind == .audio && !Voices.isVoice($0, c, p) }
+        var spoken = isSound ? listen(c.clips, in: c, &p, call) : [:]
+        let other = c.clips.first { k in k.kind == .audio && !c.isLocked(k) && p.isHeard(k, in: c) && !Voices.isVoice(k, c, p) && !meant.contains { $0.id == k.id } }
+        let own = isSound && other == nil && meant.allSatisfy { !Voices.isVoice($0, c, p) }
         if own { call.warn("“under” says who speaks. \(Read.quoted(call["under"] ?? .null)) is the music itself, so it goes down while anybody speaks.") }
-        let by = try own ? "voice" : call.text("under") ?? "voice", named = call.has("clip"), c = try call.finder(p).comp
-        let spoken = by == "voice" ? listen(c.clips, in: c, &p, call) : [:]
+        var by = try own ? "voice" : call.text("under") ?? "voice"
+        if isSound, !own, let other, case let found = Voices.over(other, by: by, c, p), !meant.allSatisfy({ m in found.contains { $0.id == m.id } }) { by = meant.map(\.id).joined(separator: ", ") }
+        if by == "voice", !isSound { spoken = listen(c.clips, in: c, &p, call) }
         let asked = try named ? call.finder(p).editable() : call.finder(p).unlocked(c.clips.filter { $0.kind == .audio && p.isHeard($0, in: c) && !Voices.isVoice($0, c, p) }), heard = asked.filter { p.isHeard($0, in: c) }
         // Who the others make room for stays as loud as it is.
-        let over0 = by == "voice" ? heard.filter { Voices.isVoice($0, c, p) } : heard.filter { k in heard.contains { o in o.id != k.id && Voices.over(o, by: by, c, p).contains { $0.id == k.id } } }
+        let over0 = by == "voice" ? heard.filter { Voices.isVoice($0, c, p) } : heard.filter { k in meant.contains { $0.id == k.id } || heard.contains { o in o.id != k.id && Voices.over(o, by: by, c, p).contains { $0.id == k.id } } }
         let list = heard.count > over0.count ? heard.filter { k in !over0.contains { $0.id == k.id } } : heard
         guard !list.isEmpty else { throw CommandError(asked.isEmpty ? "There is no music on the timeline yet: \(p.isHeard(c) ? "all that can be heard is \(Finder.some(c.clips.filter { p.isHeard($0, in: c) })). If one of these is to make room, name it in “clip”" : "nothing can be heard")." : "\(Finder.some(asked)) can't be heard.") }
         // (30 % less is not the same as down to 30 %.)
@@ -157,7 +161,7 @@ enum Loud {
             throw CommandError("“amount” is in decibels. Down to \((part * 100).tidy.short)% of its loudness is \(down(part)). Down by \((part * 100).tidy.short)% is \(down(1 - part)).")
         }
         let given = try call.number("amount").map { min(60, abs($0)) }
-        if list.count < heard.count { call.warn("\(Finder.some(over0)) \(over0.count == 1 ? "is who" : "are those") the others make room for, so \(over0.count == 1 ? "it" : "they") stayed as loud as before.") }
+        if list.count < heard.count { call.warn("\(Finder.some(over0)) \(over0.count == 1 ? "is who" : "are those") the others make room for, so \(over0.count == 1 ? "it" : "they") stayed as loud as before.\(isSound && !own && !["voice", "for"].contains(call.written["under"]) ? call.otherwise("If \(over0.count == 1 ? "it is" : "they are") to go down instead", Show.call("duck_music", ["project": .string(p.id), "clip": .string(over0.map(\.id).joined(separator: ", "))])) : "")") }
         var depth: [ID: Double] = [:], over: [Clip] = []
         for (i, k) in list.enumerated() {
             call.progress(0.4 + 0.6 * Double(i) / Double(list.count), "Listening to \(k.name)")

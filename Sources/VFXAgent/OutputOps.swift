@@ -555,12 +555,29 @@ enum Output {
     }
 
     static func cancel(_ call: Call) throws -> CommandResult {
-        let x = call.engine.exports
-        guard let id = try call.text("export") ?? x.all.first(where: { !$0.isOver })?.id else { throw CommandError("No export is running.") }
-        guard let was = x[id] else { throw CommandError("There is no export “\(id)”.") }
-        if was.isOver { return CommandResult("Nothing to stop. \(was.text)", data: was.json) }
-        let j = x.cancel(id) ?? was
-        return CommandResult(j.isOver ? j.text : "Export \(id) is stopping.", project: j.project, data: j.json)
+        let x = call.engine.exports, all = x.all, on = all.filter { !$0.isOver }
+        // Who names its project or its file means that one: the export of another is never stopped for it.
+        let more = call.takeRest { ["project", "projectid", "projectname", "name", "title"].contains(Easing.key($0)) || isPlace($0) }
+        let said = try (call.text("export").map { [("export", $0)] } ?? []) + more.flatMap { n in (n.value.strings ?? [n.value.text ?? n.value.string()]).filter { !$0.isEmpty }.map { (n.name, $0) } }
+        let fit = said.isEmpty ? Array(on.prefix(1)) : all.filter { j in said.allSatisfy { isMeant(j, $0, $1) } }
+        // (An id says more than a name: two projects can be called the same.)
+        let own = fit.filter { j in said.contains { $0.1 == j.id || $0.1 == j.project } }, hits = own.isEmpty ? fit : own, go = hits.filter { !$0.isOver }
+        guard go.count == 1 else {
+            if go.isEmpty, let last = hits.last { return CommandResult("Nothing to stop. \(last.text)", data: last.json) }
+            guard !on.isEmpty else { throw CommandError("No export is running.") }
+            let who = Read.list(said.map { "“\($0.1)”" })
+            throw CommandError("Nothing was stopped: \(go.isEmpty ? "no export of \(who) is running" : "\(go.count) exports of \(who) are running"). \((go.isEmpty ? on : go).suffix(8).map { "To stop \($0.title) (\($0.url.lastPathComponent)): \(Show.call("cancel_export", ["export": .string($0.id)]))." }.joined(separator: " "))")
+        }
+        let j = x.cancel(go[0].id) ?? go[0]
+        return CommandResult(j.isOver ? j.text : "Export \(j.id) is stopping.", project: j.project, data: j.json)
+    }
+
+    private static func isPlace(_ name: String) -> Bool { ["file", "filename", "filepath", "path", "output", "outputfile", "outputpath", "url"].contains(Easing.key(name)) }
+
+    /// Whether an export is the one that is named: by its id, by its project or by its file.
+    private static func isMeant(_ j: Exports.Job, _ name: String, _ w: String) -> Bool {
+        let project = [j.project, j.title], file = [j.url.path, j.url.lastPathComponent, j.url.deletingPathExtension().lastPathComponent], k = Easing.key((w as NSString).expandingTildeInPath)
+        return (Easing.key(name).hasPrefix("project") ? project : isPlace(name) ? file : [j.id] + project + file).contains { Easing.key($0) == k }
     }
 
     // MARK: Own effects
