@@ -93,10 +93,13 @@ struct TimelineMenus {
     // MARK: Keyframes
 
     func keys(_ r: PropRef) -> NSMenu {
-        menu([
+        var list = [
             bar("Animate/Easy Ease"), bar("Animate/Easy Ease In"), bar("Animate/Easy Ease Out"), bar("Animate/Linear"), bar("Animate/Hold"), bar("Animate/Smooth"), bar("Animate/Curve"), line,
             bar("Edit/Copy"), bar("Edit/Paste"), bar("Animate/Reverse Keyframes"),
-        ] + (m.canStagger ? [bar("Clip/Stagger")] : []) + [bar("Edit/Delete"), line] + rows(r))
+        ]
+        if m.canRove { list.append(bar("Animate/Rove Across Time")) }
+        if m.canStagger { list.append(bar("Clip/Stagger")) }
+        return menu(list + [bar("Edit/Delete"), line] + rows(r))
     }
 
     /// A row of keyframes, away from them.

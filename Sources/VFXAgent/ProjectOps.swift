@@ -110,7 +110,7 @@ extension Op {
         Op("guide", .projects, .none, "How to make good videos with these commands. Read it first", [
             Arg("topic", .choice(Guide.topics.map(\.id)), "Leave it out for the start"),
         ], aliases: ["readme", "manual"], order: ["topic"], example: ["topic": "recipes"]) { call in
-            let t = try call.choice("topic", Guide.topics.map(\.id), also: ["recipe": "recipes", "tips": "style", "command": "commands", "ops": "commands", "shader": "shaders", "examples": "recipes"])
+            let t = try call.choice("topic", Guide.topics.map(\.id), also: ["recipe": "recipes", "tips": "style", "command": "commands", "ops": "commands", "shader": "shaders", "examples": "recipes", "expression": "expressions"])
             return CommandResult(Guide.text(t))
         },
         Op("help", .projects, .none, "All commands, or everything about one", [

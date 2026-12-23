@@ -427,6 +427,52 @@ import VFXCore
         #expect(try b.clip(k).name == "Beach" && b.clip(k).prop("rotation").keys.last?.t == 2 && b.clip(k).duration == 6)
     }
 
+    /// A fade beside an opacity fades from that, and beside a new length it is at the new end.
+    @Test func fadesComeLast() throws {
+        let b = try Bench.trip()
+        let k = b.ok(["op": "add_text", "text": "Hello", "duration": 4]).clip
+        let r = b.ok(["op": "set", "clip": .string(k), "set": ["fadeOut": 0.5, "opacity": 80, "duration": 2, "scale": 100]]), l = try b.clip(k).prop("opacity").keys
+        #expect(l.map { ($0.t * 10).rounded() / 10 } == [1.5, 2] && l.map(\.v.number) == [80, 0] && r.warnings.isEmpty, "\(l) \(r.warnings)")
+    }
+
+    /// The words of a title where its design is named.
+    @Test func aTitleNamedLikeItsWords() throws {
+        let b = try Bench.trip()
+        for texts: JSON in [[["text": "Y2K DREAMS", "size": 120]], ["Y2K Dreams"], "Y2K DREAMS"] {
+            let r = b.ok(["op": "add_title", "title": "Y2K DREAMS", "texts": texts, "at": 0, "duration": 5])
+            #expect(r.message.contains("Clean Title") && r.message.uppercased().contains("Y2K DREAMS"), "\(texts) \(r.message)")
+        }
+        // Another name is a design that isn't there.
+        #expect(b.no(["op": "add_title", "title": "Quarterly Synergy", "texts": ["Hello"]]).message.contains("no title"))
+    }
+
+    /// "after": "end", "after": "end of c2", and a neighbour that isn't there because nothing is.
+    @Test func afterAnything() throws {
+        let b = try Bench.trip()
+        let first = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "after": "end of m1"])
+        #expect(first.warnings.contains { $0.contains("empty") })
+        let two = b.ok(["op": "add_clip", "media": .string(Material.street.path), "after": "the end"]).clip
+        let three = b.ok(["op": "add_clip", "media": "street", "after": .string("end of \(first.clip)"), "duration": 1]).clip
+        #expect(try b.comp.clips.filter { $0.lane == 0 }.sorted { $0.start < $1.start }.map(\.id) == [first.clip, three, two])
+        let text = b.ok(["op": "add_text", "text": "End", "after": "end of the video", "duration": 1]).clip
+        #expect(try b.clip(text).start > b.clip(two).end - 0.05)
+        let zero = b.ok(["op": "add_text", "text": "First", "before": "start", "duration": 1]).clip
+        #expect(try b.clip(zero).start == 0)
+        #expect(b.no(["op": "add_text", "text": "Lost", "after": "c99"]).message.contains("c99"))
+    }
+
+    /// Paths from examples belong to whoever is at this Mac, and an effect with a preset nobody knows is still that effect.
+    @Test func madeUpNames() throws {
+        #expect(Tools.own("/Users/yourname/Movies/a.mp4") == NSHomeDirectory() + "/Movies/a.mp4" && Tools.own("/home/user/a.mp4") == NSHomeDirectory() + "/a.mp4")
+        #expect(Tools.own("~/Movies/a.mp4") == NSHomeDirectory() + "/Movies/a.mp4" && Tools.own("/Users/Shared/a.mp4") == "/Users/Shared/a.mp4" && Tools.own("/tmp/a.mp4") == "/tmp/a.mp4")
+        let b = try Bench.trip()
+        let k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        let r = b.ok(["op": "add_effect", "clip": .string(k), "effect": "filmGrain", "preset": "cinematic", "settings": ["amount": 30]])
+        #expect(try b.clip(k).effects.count == 1 && b.clip(k).effects[0].params["amount"]?.value.number == 30 && r.warnings.contains { $0.contains("cinematic") && $0.contains("Silver") }, "\(r.warnings)")
+        // One that is there already stays as it is.
+        #expect(b.no(["op": "set_effect", "clip": .string(k), "effect": "filmGrain", "preset": "cinematic"]).message.contains("Silver"))
+    }
+
     /// Who begins all over again hears what is there. (Small local models do that with every project they are to change.)
     @Test func beginningOverAgain() throws {
         let b = try Bench.trip()

@@ -32,6 +32,15 @@ import simd
     private func near(_ a: Vec2, _ b: Vec2, _ by: Double = 0.05) -> Bool { (a - b).length <= by }
     private func near(_ a: Double, _ b: Double, _ by: Double = 0.05) -> Bool { abs(a - b) <= by }
 
+    /// A path of a title is spread evenly in time, whichever of its clips is named.
+    @Test func rovesAsOne() throws {
+        let b = try bench(), path: [JSON] = [["time": 0, "value": [0, 0]], ["time": 0.5, "value": [100, 0]], ["time": 1, "value": [400, 0]], ["time": 4, "value": [800, 0]]]
+        b.ok(["op": "animate", "clip": "title", "property": "position", "keyframes": .array(path), "ease": "linear"])
+        b.ok(["op": "rove", "clip": "title"])
+        let h = try #require(carrier(b)), t = h.prop("position").keys.map { ($0.t * 1000).rounded() / 1000 }
+        #expect(t == [0, 0.5, 2, 4], "\(t)")
+    }
+
     // MARK: All of it moves
 
     /// Before a movement every design looks as it did, and after it all of its clips are where they belong.

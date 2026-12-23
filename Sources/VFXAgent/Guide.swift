@@ -11,6 +11,7 @@ enum Guide {
         Topic(id: "recipes", about: "whole edits to copy: beat montage, vertical short with captions, interview, retro VHS intro, speed ramp, picture in picture, text behind a person, video inside letters") { recipes },
         Topic(id: "style", about: "what makes a video good: rhythm, titles, movement, color, sound") { style },
         Topic(id: "commands", about: "every command, and how values, times and clips are written") { values + "\n\n" + Op.Group.allCases.map { Op.overview($0) }.joined(separator: "\n\n") },
+        Topic(id: "expressions", about: "set_expression: movement worked out by a line of code, following other clips, sliders, sound and markers") { expressions },
         Topic(id: "shaders", about: "effects, generators and transitions of your own with create_effect") { shaders },
     ]
 

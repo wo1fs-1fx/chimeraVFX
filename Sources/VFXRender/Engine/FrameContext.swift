@@ -105,8 +105,8 @@ public final class FrameContext {
         if let e = evaluators[comp.id] { return e }
         let e: Evaluator
         if let s = engine.sound {
-            let p = project, id = comp.id
-            e = Evaluator(project: p, comp: comp) { t in s.loudness(p, comp: id, at: t) }
+            let p = project
+            e = Evaluator(project: p, comp: comp, sound: { s.loudness(p, comp: $0, at: $1) })
         } else {
             e = Evaluator(project: project, comp: comp)
         }

@@ -115,9 +115,22 @@ final class Tools: @unchecked Sendable {
 
     // MARK: Files
 
+    /// "/Users/yourname/Movies/trip.mp4", as in examples: nobody here has that name, so it is in the folder of the one who is at this Mac.
+    static func own(_ path: String) -> String {
+        let s = (path as NSString).expandingTildeInPath, p = (s as NSString).pathComponents
+        guard p.count > 3, ["Users", "home"].contains(p[1]), !FileManager.default.fileExists(atPath: "/\(p[1])/\(p[2])") else { return s }
+        return p.dropFirst(3).reduce(NSHomeDirectory()) { ($0 as NSString).appendingPathComponent($1) }
+    }
+
+    /// The same for a file that is to be read: only when it is there.
+    private static func place(_ path: String) -> URL {
+        let own = own(path), s = (path as NSString).expandingTildeInPath
+        return URL(fileURLWithPath: own != s && FileManager.default.fileExists(atPath: own) ? own : s).standardizedFileURL
+    }
+
     /// What a file is. The same file is only looked at once. Waits a limited time, because macOS may ask for permission.
     func probe(_ path: String) throws -> MediaItem {
-        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL
+        let url = Tools.place(path)
         return try Files.patiently("“\(url.lastPathComponent)”") { [self] in
             guard let stamp = ProjectStore.Stamp(url) else {
                 throw CommandError(errno == EPERM || errno == EACCES ? "macOS doesn't allow reading \(url.path). Allow it in System Settings, Privacy & Security, Files and Folders." : "There is no file at \(url.path).\(Tools.near(url))")
@@ -177,7 +190,7 @@ final class Tools: @unchecked Sendable {
         try Files.patiently("the files") {
             var out: [String] = [], skipped = 0, missing: [String] = []
             for p in paths {
-                let u = URL(fileURLWithPath: (p as NSString).expandingTildeInPath).standardizedFileURL
+                let u = place(p)
                 var folder: ObjCBool = false
                 guard FileManager.default.fileExists(atPath: u.path, isDirectory: &folder) else {
                     // "~/Movies/*.mov"

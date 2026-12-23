@@ -125,7 +125,7 @@ public enum Effects {
         throw CommandError("There is no \(what) “\(name)”.\(Words.meant(name, all.map(\.name) + all.map(\.id)))\(list)")
     }
 
-    static func preset(_ name: String, _ d: EffectDef, note: (String) -> Void) throws -> EffectPreset {
+    static func preset(_ name: String, _ d: EffectDef, new: Bool = false, note: (String) -> Void) throws -> EffectPreset {
         let k = Easing.key(name)
         if let p = d.presets.first(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }) ?? d.presets.first(where: { k.count > 2 && Easing.key($0.name).contains(k) }) { return p }
         // How it is without one.
@@ -135,9 +135,9 @@ public enum Effects {
             note("“\(d.name)” has no presets, so “\(name)” was left out.\(own.isEmpty ? "" : " It has settings: \(own.joined(separator: ", ")).")")
             return EffectPreset("Default", [:])
         }
-        // Its own name again: it as it comes.
-        if k.count > 2, [d.id, d.name].contains(where: { Easing.key($0).contains(k) || k.contains(Easing.key($0)) }) {
-            note("“\(d.name)” has no preset “\(name)”, so it is as it comes. Presets: \(d.presets.map(\.name).joined(separator: ", ")).")
+        // Its own name again means it as it comes. And a new effect with settings is known well enough without a preset.
+        if new || k.count > 2 && [d.id, d.name].contains(where: { Easing.key($0).contains(k) || k.contains(Easing.key($0)) }) {
+            note("“\(d.name)” has no preset “\(name)”, so it is as it comes. It has: \(d.presets.map(\.name).joined(separator: ", ")). For one of them use set_effect with “preset”.")
             return EffectPreset("Default", [:])
         }
         throw CommandError("“\(d.name)” has no preset “\(name)”. Presets: \(d.presets.map(\.name).joined(separator: ", ")).")
@@ -257,7 +257,7 @@ public enum Effects {
     static func fill(_ e: inout Effect, _ d: EffectDef, _ settings: [String: JSON], _ scene: Read.Scene, name: String, _ call: Call) throws -> [(id: String, text: String)] {
         var said: [(id: String, text: String)] = [], settings = settings, implied = Words.more(name, d)
         func take(_ key: String) -> JSON? { settings.keys.first { Easing.key($0) == key }.flatMap { settings.removeValue(forKey: $0) } }
-        let ready = implied.removeValue(forKey: "preset"), wanted = try (take("preset") ?? ready)?.text.map { try preset($0, d, note: call.warn) }
+        let ready = implied.removeValue(forKey: "preset"), wanted = try (take("preset") ?? ready)?.text.map { try preset($0, d, new: !settings.isEmpty, note: call.warn) }
         if let p = wanted { e.params = p.values.mapValues { Prop($0) }; said.append(("preset", "“\(p.name)”")) }
         for k in ["enabled", "on"] where d.param(k) == nil { if let b = take(k)?.bool { e.enabled = b } }
         let about = Words.about(name, d)

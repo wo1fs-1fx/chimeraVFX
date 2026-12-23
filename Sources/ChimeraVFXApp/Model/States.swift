@@ -32,7 +32,7 @@ final class TimelineState {
     struct Guide: Equatable { var t: Double; var label: String; var lanes: ClosedRange<Int>? }
 
     /// Width of the column with the lanes' names. The curve editor's list has the same width, so both share the time axis to its right.
-    static let header = 148.0
+    static let header = 160.0
 
     var tool = Tool.select
     /// The viewer shows the frame under the pointer while it moves over the timeline.
@@ -75,10 +75,10 @@ final class TimelineState {
         perSecond = p.clamped(TimelineState.zooms.lowerBound, TimelineState.zooms.upperBound)
         left = max(leftmost, t - x / perSecond)
     }
-    /// Shows a span of time, with a little air around it.
+    /// Shows a span of time, with a little air around it: after its end as much as the ruler needs to write "1:00:00" there.
     func fit(_ a: Double, _ b: Double) {
         let len = max(0.1, b - a)
-        perSecond = (max(100, width - 48) / len).clamped(TimelineState.zooms.lowerBound, TimelineState.zooms.upperBound)
+        perSecond = (max(100, width - 60) / len).clamped(TimelineState.zooms.lowerBound, TimelineState.zooms.upperBound)
         left = max(leftmost, a - 24 / perSecond)
     }
     /// The same; and when it shows just that already, back to how it was before. The playhead may have gone somewhere else by then.

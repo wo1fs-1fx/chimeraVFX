@@ -698,7 +698,7 @@ final class AppModel {
         let rev = revision
         if let c = evaluating, c.revision == rev, c.comp == compID { return c.e }
         let p = project ?? Project(id: "nothing", name: ""), id = compID, sound = mixer
-        let e = Evaluator(project: p, comp: comp, loudness: { sound.loudness(p, comp: id, at: $0) })
+        let e = Evaluator(project: p, comp: comp, sound: { sound.loudness(p, comp: $0, at: $1) })
         evaluating = (rev, id, e)
         return e
     }

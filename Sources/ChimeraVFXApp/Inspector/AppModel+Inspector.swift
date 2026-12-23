@@ -97,13 +97,26 @@ extension AppModel {
     /// Keyframes in place of an expression, which do the same and can be changed by hand.
     func bake(_ r: PropRef) {
         guard let k = comp.clip(r.clip), let s = k.spec(r), let p = project else { return }
-        let sound = mixer, id = compID, e = Evaluator(project: p, comp: comp, loudness: { sound.loudness(p, comp: id, at: $0) })
+        let sound = mixer, e = Evaluator(project: p, comp: comp, sound: { sound.loudness(p, comp: $0, at: $1) })
         guard let new = e.baked(k.prop(r), s, clip: k, key: k.key(r)) else { say("This expression has a mistake in it.", bad: true); return }
         change(r, "Turn into Keyframes") { $0 = new }
         if new.keys.isEmpty { say("Nothing moved, so there is just the value now.") } else { timeline.opened.insert(k.id) }
     }
 
     // MARK: Effects
+
+    /// E: brings the effects of the clip into view in the inspector, one after the other.
+    func showEffects() {
+        guard let k = clip else { say("Select a clip first."); return }
+        guard !k.effects.isEmpty else { say("There are no effects on \(k.name.isEmpty ? "this clip" : "“\(k.name)”")."); return }
+        let i = k.effects.firstIndex { $0.id == effect }.map { ($0 + 1) % k.effects.count } ?? 0, next = k.effects[i].id
+        if effect != next, panels.showInspector { effect = next; return }
+        // The only one is chosen already, and may have been scrolled away: chosen anew it comes back. A panel that was closed has to be there first.
+        let wait = panels.showInspector ? 0 : 0.3
+        panels.showInspector = true
+        effect = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in if self?.clip?.id == k.id { self?.effect = next } }
+    }
 
     /// An effect of the clip that shows, and the effects of the same type on the other selected clips.
     func twins(_ e: ID) -> [(clip: ID, effect: ID)] {
