@@ -101,7 +101,8 @@ enum Missing {
         for a in want where !isClip(a) {
             let v = usual[a.name]
             switch (a.kind, a.name) {
-            case (.file, _) where a.required, (.files, _): throw CommandError(paths)
+            case (.files, _): throw CommandError(files)
+            case (.file, _) where a.required: throw CommandError(paths)
             case (.media, _):
                 let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), sound = op.name == "replace_media" ? on?.kind == .audio : ["cut_to_beat", "analyze_media"].contains(op.name)
                 let list = p.media.filter { m in (sound || op.name == "replace_media" ? (m.kind == .audio) == sound : true) && !(op.name == "replace_media" && m.id == on?.media) }
@@ -140,6 +141,10 @@ enum Missing {
 
     /// In words: small models took a path in an example for a real one and went on with it, or made up another one like it.
     static let paths = "Only a path you were given leads to a file, never one that is made up. Were you given none, ask for it."
+
+    /// Where files are to come from. Some jobs need none, and models begin with them all the same. Told only to ask for paths they stop there and ask,
+    /// told first about a background they make one instead of the person's clips.
+    static let files = "Send the full paths you were given, never one that is made up. If the person speaks of files and gave no paths, ask for them. If the job needs no files, leave this out: add_generator makes a background, add_title shows words."
 
     /// What is said to "<path of a video>", as our examples write it, and to "/path/to/video.mp4", as others do.
     static func stands(_ path: String) -> String? {
