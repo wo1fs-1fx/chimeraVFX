@@ -513,6 +513,14 @@ import VFXRender
         #expect(b.ok(["op": "check"]).message.contains(#""clip": "\#(r.clip)", "to": 0"#))
     }
 
+    /// A song at volume 0, sent for "fading out at the end", is there and can't be heard.
+    @Test func aSilentSong() throws {
+        let b = try Bench.colors(), song: JSON = .string(Material.song.path)
+        let r = b.ok(["op": "add_clip", "end": "end", "media": song, "out": "end", "project": "trip", "volume": 0])
+        #expect(r.warnings.contains { $0.contains(#"set {"clip": "\#(r.clip)", "set": {"volume": 100}}"#) && $0.contains("fadeOut") }, "\(r.all)")
+        #expect(!b.ok(["op": "add_clip", "media": song, "at": 2, "duration": 1, "volume": 40]).warnings.contains { $0.contains("heard at") })
+    }
+
     /// "after" names a clip, and a time there is the time it starts at.
     @Test func afterATime() throws {
         let b = try Bench.colors()
