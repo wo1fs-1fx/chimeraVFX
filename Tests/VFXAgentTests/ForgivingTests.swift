@@ -840,6 +840,11 @@ import VFXCore
             let r = b.ok(.object(j.merging(["clip": "c4"]) { $1 })), e = b.k("c4").effects
             #expect(e.count == 1 && e.first.flatMap(Show.look) == "Golden Reel" && (e.first?.params["strength"]?.value.number ?? 100) == much && !r.all.contains("ignored"), "\(j): \(r.all)")
         }
+        let oval = b.ok(["op": "add_mask", "clip": "c3", "shape": "ellipse"]).data["mask"] ?? .null, subtle: JSON = ["type": "Silver", "preset": "subtle"]
+        for j in [["op": "add_effect", "clip": "c3", "effect": subtle, "mask": oval], ["op": "add_adjustment", "at": 0, "duration": 1, "effect": subtle], ["op": "add_text", "text": "Hi", "effect": subtle]] as [JSON] {
+            let r = b.ok(j)
+            #expect(try b.clip(r.clip).effects.last?.params["strength"] == Prop(60), "\(r.all)")
+        }
         // A preset in brackets goes on, and a mask of “none” is none.
         for j in [["op": "add_effect", "clip": "c5", "effect": "glow (golden)", "mask": "none"], ["op": "set_effect", "clip": "c5", "effect": "glow (golden)"]] as [JSON] {
             b.ok(j)
