@@ -939,7 +939,8 @@ enum Editing {
         if let r = try reorder(call, call.takeRest { $0 == "neworder" }.first?.value) { return r }
         if let d = try placed(call) { throw d }
         guard ["to", "by", "after", "before", "lane"].contains(where: call.has) else {
-            let isSeen = (try? call.finder(call.project()).clips())?.contains(where: \.kind.isVisual) ?? true
+            // (What fills the frame has no other place in it.)
+            let p = try call.project(), f = try call.finder(p), isSeen = try !call.has("clip") || f.clips().contains { $0.kind.isVisual && !Check.hides($0, at: $0.start + $0.duration / 2, p, f.comp) }
             throw CommandError("Say where: “to” (a time), “by” (seconds), “after” or “before” (another clip), or “lane”.\(isSeen ? " For its place in the picture: \(Show.call("set", ["clip": call["clip"] ?? "c1", "except": call["except"] ?? .null, "position": "top right"]))." : "")")
         }
         let (ids, along, comp, was, p): ([ID], Set<ID>, ID, Comp, Project) = try call.edit { p in
