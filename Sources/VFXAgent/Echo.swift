@@ -227,7 +227,9 @@ struct Echo {
         var out = r
         if r.ok, old.undone { out.warnings.insert("You did exactly this before and took it back.\(same ? " It came out the same this time." : "")", at: 0); return out }
         // Deleting twice: that it is gone was the wish. (What could go on the empty timeline now is what was deleted.)
-        if !r.ok, old.answer.ok, op.name.hasPrefix("delete_") || op.name.hasPrefix("remove_"), r.message.contains(" no ") {
+        let isEmpty = !reads && (idle || !r.ok) && id.map { read($0).data["clips"]?.double == 0 } ?? false
+        let isGone = !r.ok && (op.name.hasPrefix("delete_") || op.name.hasPrefix("remove_")) && r.message.contains(" no ")
+        if old.answer.ok, isGone || isEmpty && old.answer.message.contains("The timeline is empty now") {
             past[key]?.answer = old.answer
             let rest = op.name == "delete_project" ? nil : id.map { " " + CommandEngine.withoutNext(read($0).message) }
             return CommandResult("That is done: the same call took it away before.\(rest ?? "")", project: r.project)
@@ -235,7 +237,8 @@ struct Echo {
         // The end is there already, or nothing is left after it: once more it can't be done, but it is. (Read as a failure, it was done in another way as well.)
         if !r.ok, old.answer.ok, still, old.done > 0, own(1), let id {
             past[key]?.answer = old.answer
-            return Echo.onwards(CommandResult("That is done: the same call did it before.", project: r.project), true, sent, id, read(id))
+            let now = read(id), done = "That is done: the same call did it before."
+            return isEmpty ? CommandResult("\(done) \(now.data["next"]?.text ?? "")", project: r.project) : Echo.onwards(CommandResult(done, project: r.project), true, sent, id, now)
         }
         if !r.ok {
             guard same else { return r }

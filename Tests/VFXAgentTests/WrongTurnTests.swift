@@ -440,6 +440,20 @@ import VFXRender
             #expect(!t.call(name, args).bad)
             for _ in 0..<3 { let r = t.call(name, args); #expect(!r.bad && r.text.hasPrefix("That is done: the same call took it away before.") && !r.text.contains("Next:"), "\(r.text)") }
         }
+        // With nothing left the next step would put back what was deleted.
+        for (name, args) in [("delete_clips", ["project": "trip", "clip": "all"]), ("batch", ["project": "trip", "ops": [["op": "delete_clips", "clip": "c2"]]])] as [(String, JSON)] {
+            let b = try Bench.trip(), t = Talk(b)
+            _ = t.call("add_clip", ["project": "trip", "media": .string(Material.beach.path)])
+            #expect(!t.call(name, args).bad)
+            for _ in 0..<3 { let r = t.call(name, args); #expect(!r.bad && r.text.hasPrefix("That is done: the same call ") && r.text.contains("empty timeline") && !r.text.contains("Next:") && !r.text.contains("export_video"), "\(r.text)") }
+        }
+        // Where nothing was before either, it is still to be filled.
+        let c = try Bench.trip(), v = Talk(c), one: JSON = ["project": "trip", "ops": [["op": "remove_media", "media": "m1"]]]
+        _ = v.call("import_media", ["project": "trip", "files": [.string(Material.beach.path), .string(Material.street.path)]]); _ = v.call("batch", one)
+        for _ in 0..<2 { let r = v.call("batch", one); #expect(!r.bad && r.text.hasPrefix("That is done: the same call did it before. ") && r.text.contains("Next: add_clip"), "\(r.text)") }
+        // Nothing was taken away by a call that never had anything to delete.
+        let e = try Bench.trip(), u = Talk(e)
+        for _ in 0..<3 { #expect(!u.call("delete_clips", ["project": "trip", "clip": "all"]).text.contains("took it away")) }
     }
 
     /// The end is there already, or nothing is left after it: that isn't a mistake to put right.
