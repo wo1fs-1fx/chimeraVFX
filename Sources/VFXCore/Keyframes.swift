@@ -216,12 +216,15 @@ public struct SegmentCurve {
     public let h1: (t: Double, v: Double)
     public let function: EaseCurve?
     public let hold: Bool
+    /// At one speed all the way. Worked out through the handles, a counter would miss its whole numbers by a hair, and show each a frame late.
+    var even = false
 
     public func value(at t: Double) -> Double {
         if hold { return t >= t1 - .sameTime ? v1 : v0 }
         let dt = t1 - t0
         guard dt > 1e-9 else { return v1 }
         let x = ((t - t0) / dt).clamped(0, 1)
+        if even { return v0 + (v1 - v0) * x }
         if let f = function { return v0 + (v1 - v0) * f(x) }
         let u = CubicEase.solve(x, (h0.t - t0) / dt, (h1.t - t0) / dt)
         return CubicEase.bezier(u, v0, h0.v, h1.v, v1)
@@ -299,7 +302,7 @@ public extension Prop {
         var function: EaseCurve?
         if let named { if case .function = named.shape { function = named } }
         return SegmentCurve(t0: a.t, t1: b.t, v0: v0, v1: v1, h0: (a.t + to, v0 + o.speed * to), h1: (b.t - ti, v1 - n.speed * ti),
-                            function: function, hold: a.out == .hold)
+                            function: function, hold: a.out == .hold, even: function == nil && a.out == .linear && b.into == .linear)
     }
 
     /// The value at a time in the clip, before any expression.

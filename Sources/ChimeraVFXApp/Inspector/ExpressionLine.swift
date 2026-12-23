@@ -191,7 +191,7 @@ extension Desk {
 extension Desk.Trouble {
     private static let known = ["time", "value", "numKeys", "index", "inPoint", "outPoint", "thisComp", "thisLayer", "thisProperty", "transform", "wiggle", "loopOut", "loopIn", "valueAtTime", "velocityAtTime", "speedAtTime", "key", "nearestKey", "linear",
                                 "ease", "easeIn", "easeOut", "clamp", "random", "seedRandom", "noise", "audio", "sinceBeat", "beat", "beats", "add", "sub", "mul", "div", "length", "timeToFrames", "framesToTime",
-                                "degreesToRadians", "radiansToDegrees", "mix", "Math", "posterizeTime", "pathAngle", "position", "anchorPoint", "scale", "rotation", "opacity", "velocity", "speed", "effect", "parent", "hasParent", "marker", "comp",
+                                "degreesToRadians", "radiansToDegrees", "mix", "Math", "posterizeTime", "pathAngle", "position", "anchorPoint", "scale", "rotation", "opacity", "text", "timeRemap", "name", "active", "velocity", "speed", "effect", "parent", "hasParent", "marker", "comp",
                                 "toComp", "fromComp", "toWorld", "fromWorld", "lookAt", "loopOutDuration", "loopInDuration", "smooth", "temporalWiggle", "gaussRandom", "audioLevel", "normalize", "dot", "cross", "rgbToHsl", "hslToRgb", "hexToRgb", "timeToTimecode", "timeToCurrentFormat"]
     private static let math = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "exp", "log", "sign", "PI"]
 
