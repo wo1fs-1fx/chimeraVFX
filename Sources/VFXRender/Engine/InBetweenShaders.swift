@@ -189,6 +189,7 @@ enum InBetweenShaders {
     }
 
     // Stays as sharp as the picture where a way ends between its pixels, and exactly the same where it ends on one.
+    // (Catmull-Rom with five samples, after Matt Pettineo, MIT license: see THIRD-PARTY.txt.)
     static float4 sharp(texture2d<float> t, float2 uv) {
       float2 size = sized(t.get_width(), t.get_height()), p = uv * size, c = floor(p - 0.5) + 0.5, f = p - c;
       float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w = w1 + w2;

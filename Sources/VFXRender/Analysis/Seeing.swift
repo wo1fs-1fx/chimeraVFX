@@ -161,7 +161,7 @@ extension Analysis {
               let px = c.data?.assumingMemoryBound(to: UInt8.self) else { return ([], 0) }
         c.interpolationQuality = .medium
         c.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
-        // Oklab: distances in it are distances for the eye.
+        // Oklab, by Björn Ottosson: distances in it are distances for the eye.
         func linear(_ v: UInt8) -> Double { let x = Double(v) / 255; return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
         let table = (0..<256).map { linear(UInt8($0)) }
         var lab: [SIMD3<Double>] = []

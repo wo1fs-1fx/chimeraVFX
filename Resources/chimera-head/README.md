@@ -9,7 +9,7 @@ Everything happens on this Mac; nothing goes to the internet.
 |---|---|
 | (with a picture) "make this a 6 second vertical clip, slow push in, VHS look, and write SALE on it" | an MP4 |
 | (with a picture) "make this look like an oil painting", "… like a CRT screen", "dithered" | a picture |
-| "a 30 second montage of my Iceland clips to Wraith, vertical, with quick cuts" | a montage cut to the beat |
+| "a 30 second montage of my beach clips to my song, vertical, with quick cuts" | a montage cut to the beat |
 | "my Rome photos as a slideshow with music, 3 seconds each" | a slideshow |
 | "put clip1.mp4 and clip2.mp4 together", then "the second clip first", "without the last clip", "with crossfades" | the clips in full, one after the other |
 | "take my zebra clip from 0:10 to 0:25, in slow motion, black and white" | that part of the clip |

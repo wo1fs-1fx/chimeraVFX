@@ -125,7 +125,7 @@ How tool calls of small local models are understood here, and a harness that tes
 **Add to Chimera** puts a *Head* into the Chimera app. Every chat there, with any model, can then make videos and play them:
 
 - with a picture: "make this a 6 second vertical clip, slow push in, VHS look, and write SALE on it"
-- with your own files, by name: "a 30 second montage of my Iceland clips to Wraith, with quick cuts"
+- with your own files, by name: "a 30 second montage of my beach clips to my song, with quick cuts"
 - from words alone: "an intro that says CHIMERA in chrome letters over something 2000s"
 - and then: "now in black and white", "make the video faster", "put the title at the end"
 

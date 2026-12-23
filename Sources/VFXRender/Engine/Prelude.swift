@@ -137,14 +137,13 @@ enum Prelude {
     static float4 toGamma(float4 c) { float4 u = unpremul(c); return float4(toGamma(u.rgb) * u.a, u.a); }
     static float3 saturateColor(float3 c, float k) { return mix(float3(luma(c)), c, k); }
     static float3 contrastAround(float3 c, float k, float pivot) { return (c - pivot) * k + pivot; }
+    // Hue, saturation and value or lightness: the formulas as textbooks have them. Hue goes once around from 0 to 1.
     static float3 rgb2hsv(float3 c) {
-      float4 K = float4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
-      float4 p = c.g < c.b ? float4(c.bg, K.wz) : float4(c.gb, K.xy);
-      float4 q = c.r < p.x ? float4(p.xyw, c.r) : float4(c.r, p.yzx);
-      float d = q.x - min(q.w, q.y);
-      return float3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-10)), d / (q.x + 1e-10), q.x);
+      float hi = max3(c.r, c.g, c.b), d = hi - min3(c.r, c.g, c.b), k = 1.0 / (d + 1e-10);
+      float h = hi == c.r ? (c.g - c.b) * k + (c.g < c.b ? 6.0 : 0.0) : (hi == c.g ? (c.b - c.r) * k + 2.0 : (c.r - c.g) * k + 4.0);
+      return float3(h / 6.0, d / (hi + 1e-10), hi);
     }
-    static float3 hsv2rgb(float3 c) { float3 p = abs(fract(c.xxx + float3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0); return c.z * mix(float3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y); }
+    static float3 hsv2rgb(float3 c) { float3 k = fract(c.x + float3(5.0, 3.0, 1.0) / 6.0) * 6.0; return c.z * (1.0 - c.y * clamp(min(k, 4.0 - k), 0.0, 1.0)); }
     static float3 rgb2hsl(float3 c) {
       float hi = max3(c.r, c.g, c.b), lo = min3(c.r, c.g, c.b), l = (hi + lo) * 0.5, d = hi - lo;
       if (d < 1e-6) return float3(0.0, 0.0, l);
@@ -152,10 +151,10 @@ enum Prelude {
       float h = hi == c.r ? (c.g - c.b) / d + (c.g < c.b ? 6.0 : 0.0) : (hi == c.g ? (c.b - c.r) / d + 2.0 : (c.r - c.g) / d + 4.0);
       return float3(h / 6.0, s, l);
     }
-    static float3 hsl2rgb(float3 c) { float3 p = clamp(abs(fmod(c.x * 6.0 + float3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); return c.z + c.y * (p - 0.5) * (1.0 - abs(2.0 * c.z - 1.0)); }
+    static float3 hsl2rgb(float3 c) { float3 k = fmod(c.x * 12.0 + float3(0.0, 8.0, 4.0), 12.0); return c.z - c.y * min(c.z, 1.0 - c.z) * clamp(min(k - 3.0, 9.0 - k), -1.0, 1.0); }
     static float3 rgb2yiq(float3 c) { return float3(dot(c, float3(0.299, 0.587, 0.114)), dot(c, float3(0.596, -0.274, -0.322)), dot(c, float3(0.211, -0.523, 0.312))); }
     static float3 yiq2rgb(float3 c) { return float3(c.x + 0.956 * c.y + 0.621 * c.z, c.x - 0.272 * c.y - 0.647 * c.z, c.x - 1.106 * c.y + 1.703 * c.z); }
-    // Oklab: an even-looking color space for mixing and shifting hues. Takes and gives gamma-encoded colors.
+    // Oklab, by Björn Ottosson: an even-looking color space for mixing and shifting hues. Takes and gives gamma-encoded colors.
     static float3 rgb2oklab(float3 g) {
       float3 c = toLinear(g);
       float3 m = pow(max(float3(dot(c, float3(0.4122214708, 0.5363325363, 0.0514459929)), dot(c, float3(0.2119034982, 0.6806995451, 0.1073969566)), dot(c, float3(0.0883024619, 0.2817188376, 0.6299787005))), 0.0), 1.0 / 3.0);
@@ -168,10 +167,11 @@ enum Prelude {
     }
     static float3 hueShift(float3 c, float radians) { float3 l = rgb2oklab(c); float s = sin(radians), k = cos(radians); return oklab2rgb(float3(l.x, l.y * k - l.z * s, l.y * s + l.z * k)); }
     static float3 mixColor(float3 a, float3 b, float k) { return oklab2rgb(mix(rgb2oklab(a), rgb2oklab(b), k)); }
-    // A smooth rainbow: t 0..1 goes once around.
+    // A smooth rainbow: t 0..1 goes once around. (One of Inigo Quilez' cosine palettes, MIT license: see THIRD-PARTY.txt.)
     static float3 rainbow(float t) { return 0.5 + 0.5 * cos(TAU * (t + float3(0.0, 0.3333, 0.6667))); }
 
     // ---- random numbers and noise (0..1 unless said otherwise)
+    // hash11 to hash33 are David Hoskins' “Hash without Sine” (MIT license): see Resources/THIRD-PARTY.txt.
     static float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
     static float hash12(float2 p) { float3 q = fract(float3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
     static float hash13(float3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -197,7 +197,7 @@ enum Prelude {
     static float fbm(float3 p, int octaves) { float s = 0.0, a = 0.5, n = 0.0; for (int i = 0; i < min(octaves, 24); i++) { s += a * vnoise(p); n += a; p = p * 2.03 + float3(17.3, 3.1, 0.7); a *= 0.5; } return s / n; }
     // Two independent noises, -1..1: for pushing coordinates around.
     static float2 noise2(float3 p) { return float2(vnoise(p), vnoise(p + float3(41.7, 19.3, 7.1))) * 2.0 - 1.0; }
-    // Cells: x distance to the nearest point, y to the second nearest, zw the nearest cell's id.
+    // Cells (Steven Worley's noise, 1996): x distance to the nearest point, y to the second nearest, zw the nearest cell's id.
     static float4 cells(float2 p, float jitter) {
       float2 i = floor(p), f = fract(p); float a = 8.0, b = 8.0; float2 id = float2(0.0);
       for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
@@ -206,7 +206,7 @@ enum Prelude {
       }
       return float4(a, b, id);
     }
-    // An ordered 8x8 dither threshold for whole pixel coordinates.
+    // An ordered 8x8 dither threshold for whole pixel coordinates (Bayer's pattern).
     static float bayer8(float2 p) {
       uint2 q = uint2(int2(floor(p)) & 7); uint x = q.x ^ q.y, v = 0;
       v |= ((x & 1) << 5) | ((q.y & 1) << 4) | ((x & 2) << 2) | ((q.y & 2) << 1) | ((x & 4) >> 1) | ((q.y & 4) >> 2);
@@ -214,6 +214,7 @@ enum Prelude {
     }
 
     // ---- shapes (distance to the edge: negative inside) and moves
+    // sdBox, sdSegment, sdStar and sdHeart follow Inigo Quilez' distance functions (MIT license): see Resources/THIRD-PARTY.txt.
     static float2x2 rot(float a) { float s = sin(a), c = cos(a); return float2x2(c, s, -s, c); }
     static float2 turn(float2 p, float a) { float s = sin(a), c = cos(a); return float2(p.x * c - p.y * s, p.x * s + p.y * c); }
     static float sdBox(float2 p, float2 b, float r) { float2 q = abs(p) - b + r; return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r; }

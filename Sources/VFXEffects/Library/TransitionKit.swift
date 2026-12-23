@@ -18,7 +18,7 @@ enum TransitionKit {
     static float accentSpeed(float p, float k) { p = clamp(p, 0.0, 1.0); return k * pow(max(2.0 * min(p, 1.0 - p), 1e-4), k - 1.0); }
     // How much of the way passes while the shutter is open. In short ones that would be most of it, which only makes fog.
     static float shutter(FX fx, float amount) { return amount * min(fx.shutter, 0.2); }
-    // An even pattern, different for neighboring pixels: turns the steps between samples into fine grain.
+    // An even pattern, different for neighboring pixels: turns the steps between samples into fine grain. (Martin Roberts' R2 sequence.)
     static float speck(FX fx) { return fract(dot(floor(fx.pos), float2(0.7548777, 0.5698403))); }
     // Light adds up in linear values. Squares are close enough and cheap; alpha stays multiplied in.
     static float4 toLight(float4 c) { return float4(c.rgb * c.rgb / max(c.a, 1e-4), c.a); }

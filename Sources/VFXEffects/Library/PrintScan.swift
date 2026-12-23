@@ -25,6 +25,7 @@ extension PrintEffects {
         passes: [.run("hand"), .run("effect")], animated: true, still: { $0["speed"] == 0 }, margin: { $0["drag"] * 1.2 },
         shader: PrintMetal.paper + PrintMetal.decay + """
 
+        // The smaller of the two, rounded where they meet: one of Inigo Quilez' smooth minimums (MIT license): see THIRD-PARTY.txt.
         static float softMin(float a, float b) { return 0.5 * (a + b - sqrt((a - b) * (a - b) + 0.004)); }
         // How the page has been moved when the light is at `s`: x along the scan, y sideways (both in reference pixels), z turned.
         // `run` is the number of the scan.

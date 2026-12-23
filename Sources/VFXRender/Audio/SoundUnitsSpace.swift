@@ -230,7 +230,8 @@ final class OrbitUnit: SoundUnit {
     override func memory(_ p: ParamValues) -> Double { p["room"] > 0 ? 1 : 0.05 }
     override func tail(_ p: ParamValues) -> Double { p["room"] > 0 ? 0.8 : 0 }
 
-    /// How one ear hears a sound from a direction: samples late, gain, gain of the highs, dB of the top when it is behind.
+    /// How one ear hears a sound from a direction: samples late, gain, gain of the highs, dB of the top when it is behind. The first and the
+    /// third are Brown and Duda's model of a head (1998).
     private func ear(_ angle: Double, right: Bool, _ strength: Double) -> (late: Double, gain: Double, high: Double, back: Double) {
         let side = sin(angle) * (right ? 1 : -1), away = acos(side.clamped(-1, 1))
         let late = 12.24 * (1 + (away < .pi / 2 ? -side : away - .pi / 2))

@@ -504,7 +504,7 @@ public enum Files {
         guard rename(temp.path, url.path) == 0 else { let e = fail(); unlink(temp.path); throw e }
     }
 
-    /// A free place in a trash folder: “trip damaged 2026-12-22 08.30.00.json”.
+    /// A free place in a trash folder: “trip damaged 2026-01-31 08.30.00.json”.
     static func aside(_ name: String, _ ending: String, in trash: URL) -> URL {
         let f = DateFormatter(), fm = FileManager.default
         f.locale = Locale(identifier: "en_US_POSIX")

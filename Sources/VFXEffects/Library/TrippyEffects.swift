@@ -40,7 +40,8 @@ enum TrippyEffects {
 
     /// For effects that build on their own last result.
     static let loop = """
-    // The last result, sampled so that going around many times doesn't blur it (a cubic curve through the pixels, in five taps).
+    // The last result, sampled so that going around many times doesn't blur it (a cubic curve through the pixels, in five taps, after
+    // Matt Pettineo, MIT license: see THIRD-PARTY.txt).
     static float4 crisp(FX fx, float2 uv) {
       float2 x = uv * fx.size - 0.5, i = floor(x), f = x - i;
       float2 w0 = f * (f * (1.0 - 0.5 * f) - 0.5), w3 = f * f * (0.5 * f - 0.5), w = 1.0 - w0 - w3, mid = (i + 0.5 + f * (0.5 + f * (2.0 - 1.5 * f)) / w) / fx.size, a = (i - 0.5) / fx.size, b = (i + 2.5) / fx.size;

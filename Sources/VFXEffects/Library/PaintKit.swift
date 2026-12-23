@@ -47,7 +47,8 @@ enum PaintKit {
     /// Clean areas of color, without blur across edges. Needs `flow`.
     static let calm = """
     // Of eight sectors around a pixel, reaching further along the shapes, the calm ones count most. from is the (slightly blurred) picture, f the flow here.
-    // Gives plain colors; w is how much of the surroundings was there at all.
+    // Gives plain colors; w is how much of the surroundings was there at all. (The anisotropic Kuwahara filter of Kyprianidis, Semmo, Kang
+    // and Döllner, 2010, written from its formulas.)
     static float4 calmColor(FX fx, texture2d<float> from, float4 f, float radius, float hard) {
       float2 d = halfAngle(f.xy);
       float a = radius * (1.0 + f.z), b = radius / (1.0 + f.z), all = 0.0;

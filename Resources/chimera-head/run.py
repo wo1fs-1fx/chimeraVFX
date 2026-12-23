@@ -1890,7 +1890,7 @@ CANNOT = [
     (r"\b(?:remove|erase|replace|swap|blur|hide|change)\s+(?:the\s+|my\s+|his\s+|her\s+|their\s+)?(?:\w+(?:'s)?\s+)?(?:faces?|person|people|man|woman|guys?|girl|boy|car|sky|clothes|shirt|hair|number\s+plates?|licen[cs]e\s+plates?)\b", "I can't change single people or things in it."),
 ]
 
-HELP = "Attach a picture and say what should happen with it (“make this a 6 second vertical clip with a slow push in”), name a clip or folder of yours (“a 20 second montage of my Iceland clips”), or ask for a title (“an intro that says CHIMERA in chrome letters”)."
+HELP = "Attach a picture and say what should happen with it (“make this a 6 second vertical clip with a slow push in”), name a clip or folder of yours (“a 20 second montage of my beach clips”), or ask for a title (“an intro that says CHIMERA in chrome letters”)."
 
 
 def make_plan(req, picture, library, history, ask):
@@ -1978,7 +1978,7 @@ def changed(plan, base, wish, picture, library, history, ask):
         if not plan.get("title") and not wish["parts"] and (any(c.startswith("title") for c in change) or any(k == "design" or k.startswith("title_") for k in wish)):
             raise JobError("There is no title in the last video yet. Say what to write, like “write SALE on it”.", 2)
         if not plan.get("music") and ("louder" in change or "quieter" in change):
-            raise JobError("There is no music in the last video yet. Name a song of yours, like “with Wraith under it”.", 2)
+            raise JobError("There is no music in the last video yet. Name a song of yours, like “with my song under it”.", 2)
         if wish.get("no_ground") and not wish["parts"]:
             raise JobError("I can only change the background of a title, not what is behind a picture or in a clip.", 2)
         if not wish["parts"] and not any(k in SETTINGS + ("title", "design", "seconds", "speed", "music", "clips") or k.startswith("title_") for k in wish):

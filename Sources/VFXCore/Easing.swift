@@ -141,6 +141,7 @@ public enum Easing {
 
     // MARK: The functions
 
+    // bounce and elastic are Robert Penner's easing functions (MIT license): see Resources/THIRD-PARTY.txt.
     static let bounce: @Sendable (Double) -> Double = { x in
         let n = 7.5625, d = 2.75
         if x < 1 / d { return n * x * x }
