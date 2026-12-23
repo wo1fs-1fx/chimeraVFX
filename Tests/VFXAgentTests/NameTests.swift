@@ -270,6 +270,33 @@ import VFXRender
         b.no(["op": "add_adjustment", "at": 0, "duration": 1, "look": "more contrast"], #"{"look":{"contrast":35}}"#, #"apply_look {"clip": "<the clip>", "contrast": "+=35"}"#)
     }
 
+    /// All of the words count, whichever comes first: warm and moody is no blue night. What no look is gets none.
+    @Test func aLookIsNeverTheOppositeOfAWord() throws {
+        let b = try Bench.colors()
+        for (words, name) in [("warm and moody", "Candle Room"), ("cold and dark", "Midnight Blue"), ("bright and cold", "Glacier"), ("cinematic cold blue", "Long Take"), ("film, cold", "North Light"), ("desaturated", "After the Rain"), ("muted earth tones", "Terracotta"),
+                              ("warm vintage film", "Attic Reel"), ("evening", "Honey Hour"), ("spring", "Clear Morning"), ("orange teal", "Teal Punch")] {
+            let r = b.ok(["op": "apply_look", "clip": "c1", "look": .string(words)])
+            #expect(b.k("c1").effects.compactMap(Show.look) == [name], "\(words): \(r.all)")
+        }
+        for words in ["bright night", "desaturated and warm"] { b.no(["op": "apply_look", "clip": "c2", "look": .string(words)], "There is no look called “\(words)”. There are: Clear Morning") }
+        // What several words call an effect is that, and no look for one of them.
+        for (clip, words, type) in [("c2", "silent film", "oldFilm"), ("c3", "90s camcorder", "camcorder"), ("c4", "old movie", "oldFilm")] {
+            b.ok(["op": "apply_look", "clip": .string(clip), "look": .string(words)])
+            #expect(b.k(clip).effects.map(\.type) == [type], "\(words)")
+        }
+        // “Spring” is one only where a look is asked for.
+        b.ok(["op": "apply_motion", "clip": "c6", "motion": "spring"])
+        #expect(b.k("c6").effects.isEmpty && b.k("c6").prop("scale").isAnimated)
+        // The list has every look that clearly goes the other way.
+        for l in LookStore.shared.all {
+            let j = try JSON.parse(l.json), warmth = ChimeraFX.amount(of: "temperature", in: j), light = ChimeraFX.amount(of: "exposure", in: j)
+            #expect(warmth > -6 || Words.isOpposite(l.name, ["warm"]), "\(l.name)")
+            #expect(warmth < 7 || Words.isOpposite(l.name, ["cold"]), "\(l.name)")
+            #expect(light >= 0 || Words.isOpposite(l.name, ["bright"]), "\(l.name)")
+            #expect(light <= 0 || Words.isOpposite(l.name, ["dark"]), "\(l.name)")
+        }
+    }
+
     /// A clip has one look. Another one isn't meant by its name, “none” takes it off, and with a mask or for a part of the clip there is one more.
     @Test func whichLookIsMeant() throws {
         let b = try Bench.colors()

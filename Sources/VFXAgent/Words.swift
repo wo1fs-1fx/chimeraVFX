@@ -232,22 +232,27 @@ enum Words {
     private static let looks = """
         Golden Reel: cinematic, warm cinematic, cinematic warm, cinema, movie, film look, film, warm film, film stock, filmic, kodak, 90s, 1990s
         Soft Negative: fuji, portra, portra 400, portrait, portrait film, negative, analog, analogue
-        Teal Punch: teal and orange, orange and teal, teal orange, blockbuster, action, hollywood
-        Honey Hour: golden hour, golden, sunset, sunny, summer
+        Long Take: cold cinematic, cinematic cold, cool cinematic, cinematic cool, muted cinematic, cinematic muted
+        Teal Punch: teal and orange, orange and teal, teal orange, orange teal, blue orange, orange blue, blockbuster, action, hollywood
+        Honey Hour: golden hour, golden, sunset, sunny, summer, warm bright, bright warm
+        Candle Room: warm dark, dark warm, warm moody, moody warm
         North Light: cold, blue, winter, icy
-        Quiet Natural: neutral, natural, subtle, documentary, desaturated, muted
+        Glacier: cold bright, bright cold
+        After the Rain: desaturated, muted
+        Quiet Natural: neutral, natural, subtle, documentary
         Clear Morning: bright, fresh, airy, instagram, high key
         Neon Alley: neon, cyberpunk, city night, 80s, 1980s, synthwave
-        Midnight Blue: dark, moody, horror, scary, thriller, night, day for night, low key
-        Terracotta: autumn, fall, earthy, desert
+        Midnight Blue: dark, moody, gloomy, mysterious, horror, scary, thriller, night, day for night, low key, cold dark, dark cold
+        Terracotta: autumn, fall, earthy, earth, desert
         Office Green: matrix, green, toxic
         Old Postcard: retro, old, old photo, 70s, nostalgic
-        Attic Reel: old film, super 8, 60s
-        Faded Denim: faded, matte, washed out
+        Attic Reel: old film, vintage film, super 8, 60s
+        Faded Denim: faded, matte, washed out, cold vintage, cool vintage
         Silver: bw, b&w, black white, monochrome, grayscale, greyscale
         Hard Shadow: noir, film noir
         Tea Stain: sepia
         Cloud Nine: dream, soft, romantic, wedding, pastel
+        Blush: wes anderson
         Party Flash: y2k, flash, disposable camera, digicam
         Carnival: vivid, vibrant, colorful, colourful, saturated, pop
         """
@@ -530,13 +535,16 @@ enum Words {
     }
 
     private static let looksByWord = read(looks)
+    /// These can be said of a movement or an effect, too.
+    private static let looksAskedFor = ["spring": "Clear Morning", "dramatic": "Teal Punch", "cute": "Blush", "ethereal": "Cloud Nine", "evening": "Honey Hour", "sunrise": "Honey Hour", "cozy": "Honey Hour", "cosy": "Honey Hour", "candlelight": "Candle Room"]
 
     /// The look that is usually meant by a word like "cinematic". One that is really called that goes first, and the user's own before ours.
     /// - Parameter asked: Somebody wants a look, and not an effect that this may be, too.
     static func look(_ word: String, asked: Bool = false) -> Look? {
         let k = Easing.key(word), list = LookStore.shared.all, all = list.filter { $0.origin == .mine } + list.filter { $0.origin == .builtIn }
+        func by(_ w: String) -> String? { looksByWord[w] ?? (asked ? looksAskedFor[w] : nil) }
         for w in [k, k.hasSuffix("look") ? String(k.dropLast(4)) : k] {
-            if let l = all.first(where: { Easing.key($0.name) == w || Easing.key($0.id) == w }) ?? looksByWord[w].flatMap({ n in all.first { $0.name == n } }) { return l }
+            if let l = all.first(where: { Easing.key($0.name) == w || Easing.key($0.id) == w }) ?? by(w).flatMap({ n in all.first { $0.name == n } }) { return l }
         }
         guard word.utf8.count < 400, !denies(word) else { return nil }
         // "the Golden Reel look, please"
@@ -550,10 +558,23 @@ enum Words {
         let own = named.filter { $0 == "light" || Read.degree($0) == nil }, telling = own.isEmpty ? named : own
         // (Several words that are one: “high contrast black and white”.)
         let long = stride(from: telling.count, to: 1, by: -1).lazy.compactMap { n in (0...(telling.count - n)).lazy.compactMap { looksByWord[telling[$0..<($0 + n)].joined()] }.first.map { (name: $0, words: n) } }.first
-        let hits = long.map { [$0.name] } ?? telling.compactMap { looksByWord[$0] }
-        guard let n = hits.first, asked || named.count < some.count || long?.words ?? hits.count == telling.count || Set(hits).count < hits.count else { return nil }
+        let hits = long.map { [$0.name] } ?? telling.compactMap(by)
+        // (“Silent film” is an effect, and no look for “film”.)
+        guard let n = hits.first(where: { !isOpposite($0, parts) }), long?.words == telling.count || known(said, [.filter]) == nil,
+              asked || named.count < some.count || long?.words ?? hits.count == telling.count || Set(hits).count < hits.count else { return nil }
         return all.first { $0.name == n }
     }
+
+    /// What such words want, and the looks that are the opposite of it: “warm and moody” is no blue night.
+    private static let opposites: [(words: Set<String>, looks: Set<String>)] = [
+        (["warm", "warmer", "golden", "orange", "sunny", "earth", "earthy"], ["North Light", "Glacier", "After the Rain", "Midnight Blue", "Moon Garden", "Party Flash", "Chrome Dream", "Office Green"]),
+        (["cold", "colder", "cool", "cooler", "icy", "blue"], ["Honey Hour", "Candle Room", "Terracotta", "Golden Reel", "Old Postcard", "Attic Reel", "Sodium Glow", "Tea Stain"]),
+        (["dark", "darker", "night"], ["Clear Morning", "Daylight Studio", "Cloud Nine", "Glacier", "Party Flash"]),
+        (["bright", "brighter", "airy"], ["Midnight Blue", "Moon Garden", "Candle Room", "Sodium Glow", "Hard Shadow"]),
+        (["desaturated", "muted"], ["Carnival", "Teal Punch", "Cross Current", "Neon Alley", "Party Flash", "Clear Morning"]),
+        (["vivid", "vibrant", "colorful", "colourful", "saturated"], ["After the Rain", "Faded Denim", "Silver", "Hard Shadow", "Tea Stain"])]
+
+    static func isOpposite(_ look: String, _ words: [String]) -> Bool { opposites.contains { $0.looks.contains(look) && !$0.words.isDisjoint(with: words) } }
 
     /// “Not too dark” and “less saturated” want the opposite of the word that says something in them.
     static func denies(_ s: String) -> Bool { s.utf8.count < 400 && !Set(Op.words(s)).isDisjoint(with: ["no", "not", "without", "less", "never", "too"]) }
