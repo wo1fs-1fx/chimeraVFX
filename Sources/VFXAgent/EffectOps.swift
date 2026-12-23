@@ -426,7 +426,7 @@ public enum Effects {
     }
 
     /// "glow(amount=40, radius=20)" and "eq=contrast=1.2:saturation=1.1": an effect with its settings in one, as scripts and ffmpeg write it.
-    private static func written(_ s: String) -> Wanted {
+    static func written(_ s: String) -> Wanted {
         // "blur 20", "glow 50%"
         if let r = s.range(of: #"\s[+-]?\d+(\.\d+)?\s*(%|px)?\s*$"#, options: .regularExpression), s.count < 100, case let name = String(s[..<r.lowerBound]), let d = Words.known(name, [.filter, .audio]), Words.known(s, [.filter, .audio]) == nil, case let about = Words.about(name, d), about?.value == nil, let main = Settings.main(d, about: about?.setting), main.id != "mix",
            // (“Glow 2” is rather the second one.)

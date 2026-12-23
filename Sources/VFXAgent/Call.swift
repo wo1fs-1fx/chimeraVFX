@@ -98,6 +98,8 @@ final class Call {
             if a.name == "clip", (op.takesAway ? ["to", "on", "onto", "source"] : ["to"]).contains(Easing.key(k)), Read.number(v) != nil { continue }
             rest[k] = nil
             try take(a, k, u?.value ?? v)
+            // (What was called an effect and is one goes on as that.)
+            if a.name == "motion", Easing.key(k) == "effect", let l = Call.unpacked(v).strings, !l.isEmpty, l.allSatisfy({ Adding.effect($0, self) != nil }) { continue }
             warn("“\(k)” was taken as “\(a.name)”.")
         }
         // What is left out is left out of everything, when no clip is named. (Of the sounds `duck` finds its own.)

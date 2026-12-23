@@ -274,6 +274,18 @@ import VFXCore
             let k = try b.clip(b.ok(call).clip), look = try #require(k.effects.first)
             #expect(k.name == "Teal Punch" && look.type == "chimeraFX" && look.params["strength"]?.value.number == 70 && look.params["look"]?.value.text.contains("Teal Punch") == true, "\(k)")
         }
+        // What the clip doesn't have itself is for the effect beside it.
+        for call: JSON in [["op": "add_text", "text": "Hi", "at": 6, "size": 40], ["op": "add_shape", "shape": "heart", "opacity": 60], ["op": "add_adjustment"]] {
+            let r = b.ok(.object(call.object?.merging(["effect": "glow", "settings": ["amount": 60]]) { a, _ in a } ?? [:])), k = try b.clip(r.clip)
+            #expect(k.effects.map(\.type) == ["glow"] && k.effects[0].params["amount"]?.value.number == 60 && !r.all.contains("ignored") && r.message.contains("It has Glow (\(k.effects[0].id)) with amount 60%"), "\(r.all)")
+        }
+        // What is called an effect and is a movement is one, and the other way round.
+        for (call, type, said) in [(["op": "add_text", "text": "Yo", "at": 8, "effect": "typewriter"], nil, "“Typewriter” is a motion, so “effect” was read as “motion”."), (["op": "add_text", "text": "Yo", "at": 8, "motion": "glow"], "glow", "“Glow” is an effect, so “motion” was read as “effect”."),
+                                   (["op": "add_shape", "shape": "star", "effect": "vhs"], "vhs", nil), (["op": "add_shape", "shape": "star", "effect": "teal punch"], "chimeraFX", nil), (["op": "add_shape", "shape": "star", "effect": "bounce"], nil, "“effect” was taken as “motion”.")] as [(JSON, String?, String?)] {
+            let r = b.ok(call), k = try b.clip(r.clip)
+            #expect(k.effects.first { $0.type != "typewriter" }?.type == type && r.warnings.filter { $0.contains("“effect”") } == [said].compactMap { $0 } && (type != nil || r.message.contains("It arrives with ")), "\(r.all) \(k.effects)")
+            b.ok(["op": "undo"])
+        }
         let g = b.ok(["op": "add_generator", "generator": "audio visualizer", "duration": 3])
         #expect(try b.clip(g.clip).effects.first?.type == "audioBars")
         // An effect needs a picture, so it lies over all of them.
@@ -928,8 +940,12 @@ import VFXCore
         #expect(try b.clip("c6").props["opacity"]?.value == .number(70))
         b.ok(["op": "set", "clip": "c6", "set": "{\"opacity\": 0.4}"])
         #expect(try b.clip("c6").props["opacity"]?.value == .number(40))
-        b.ok(["op": "set", "clip": "c6", "transparency": 30])
-        #expect(try b.clip("c6").props["opacity"]?.value == .number(70))
+        // (1 is all of it, as with “opacity”, and “true” doesn't say how much.)
+        for (said, left) in [(30, 70), (1, 0), ("1%", 99), (0.3, 70)] as [(JSON, Double)] {
+            let r = b.ok(["op": "set", "clip": "c6", "transparency": said])
+            #expect(try b.clip("c6").props["opacity"]?.value == .number(left) && r.all.contains("“transparency” is in percent") == (said == 1 || said == 0.3), "\(r.all)")
+        }
+        b.no(["op": "set", "clip": "c6", "transparent": true], #"half transparent: set {"clip": "c6", "set": {"transparency": 50}}. To hide it: set {"clip": "c6", "set": {"enabled": false}}."#)
         b.ok(["op": "set", "clip": "c1", "set": ["flip": true, "crop": ["left": 10], "round": 8]])
         #expect(try b.clip("c1").props["scale"]?.value == .point(Vec2(-100, 100)) && b.clip("c1").props["cropLeft"]?.value == .number(10))
         #expect(b.ok(["op": "set", "clip": "c6", "opacity": 70]).message.contains("like that already"))
