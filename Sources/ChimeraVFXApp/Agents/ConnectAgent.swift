@@ -73,7 +73,7 @@ private struct AddToChimera: View {
             // Back from a chat, perhaps with a new one.
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in look() }
         VStack(alignment: .leading, spacing: 7) {
-            ForEach(["Make this picture a 6 second clip with a slow push in and a VHS look", "A 30 second montage of my Iceland clips to Wraith, with quick cuts"], id: \.self) {
+            ForEach(["Make this picture a 6 second clip with a slow push in and a VHS look", "A 30 second montage of my beach clips to my song, with quick cuts"], id: \.self) {
                 Text("“\($0)”").font(Theme.font(12, 500).ui).foregroundStyle(Theme.text.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             }
         }
