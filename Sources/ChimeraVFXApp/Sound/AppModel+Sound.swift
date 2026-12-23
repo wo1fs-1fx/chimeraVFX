@@ -21,11 +21,11 @@ extension AppModel {
     private func named(_ op: String, _ more: [String: JSON] = [:]) -> JSON {
         .object(["op": .string(op)].merging(heard.map { ["clip": .array($0.map { .string($0.id) })] } ?? [:]) { a, _ in a }.merging(more) { $1 })
     }
-    /// The clips an answer names.
-    private func clips(_ r: CommandResult, _ key: String) -> [Clip] { let c = comp; return r.data[key]?.array?.compactMap { c.clip(($0["clip"] ?? $0).text) } ?? [] }
+    /// The clips an answer names. (Another timeline of the project may be open by then.)
+    private func clips(_ r: CommandResult, _ key: String) -> [Clip] { let all = project?.comps ?? []; return r.data[key]?.array?.compactMap { x in all.lazy.compactMap { $0.clip((x["clip"] ?? x).text) }.first } ?? [] }
     var undoing: Toast.Button {
         let n = steps
-        return .init(title: "Undo", fits: { [weak self] in self?.steps == n }) { [weak self] in self?.undo() }
+        return .init(title: "Undo", fits: { [weak self] in self?.steps == n && self?.done.isEmpty == false }) { [weak self] in self?.undo() }
     }
     private func words(_ k: [Clip], _ one: String, _ many: String) -> String { k.count == 1 ? "“\(k[0].name)” \(one)" : "\(k.count) clips \(many)" }
 
