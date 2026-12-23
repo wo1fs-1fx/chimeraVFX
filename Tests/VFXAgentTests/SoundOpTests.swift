@@ -263,6 +263,15 @@ import VFXRender
         #expect(try both().map(\.duration) == [6, 6] && b.clip(voice).duration < 2 && r.message.contains("“keep” was read without \(voice) “voice”, which belongs to what is listened to."), "\(r.message)")
     }
 
+    /// Two songs one after the other go on under the cuts, and the second begins earlier with the pictures there: both play at once then.
+    @Test func twoSongsUnderTheTalk() throws {
+        // Words at 0–1, 2–3 and so on.
+        let b = try Bench.trip(), talk = [0.0, 12].map { t in b.ok(["op": "add_clip", "media": .string(Material.talk.path), "at": .number(t)]).clip }
+        let song = try add(b, Material.song, at: 0, lane: -1, duration: 12, spoken: false), next = try add(b, Material.song, at: 12, lane: -1, duration: 12, spoken: false)
+        let r = b.ok(["op": "remove_silence", "clip": .string(talk.joined(separator: ", ")), "padding": 0.1]), (one, two) = try (b.clip(song), b.clip(next))
+        #expect(two.start < one.end - 1 && r.warnings.contains { $0.hasPrefix("\(song) “song” and \(next) “song” play at the same time now, from \(Show.time(two.start)) to \(Show.time(min(one.end, two.end))).") }, "\(one.start)–\(one.end), \(two.start)–\(two.end): \(r.all)")
+    }
+
     /// A clip that is a pause from its start to its end has none in it. Beside others it goes with their pauses, and that is said.
     @Test func aClipThatIsOnePause() throws {
         // Words at 0–1, 2–3 and so on.
