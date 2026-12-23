@@ -413,9 +413,11 @@ enum Editing {
         guard all != nil || !some.isEmpty else { return [] }
         let f = try call.finder(call.project()), named = try f.clips(), title = Titles.parts(named.first?.id ?? "", f.comp)
         let main = named.allSatisfy { k in title.contains { $0.id == k.id } } ? Titles.main(title) : nil, use = main.flatMap { TitleUse.find($0.id, in: f.comp) }, fields = use?.preset.fields ?? []
+        /// (The number of a countdown has keyframes, all made from the first one.)
+        func clip(_ i: Int) -> ID? { use?.clip(of: i) ?? (i == 0 ? use?.clips.first { use?.counts($0) ?? false } : nil) }
         if let i = all, case let v = Call.unpacked(list[i].value), let words = v.array.map({ $0.compactMap(\.text) }) ?? v.text.map({ [$0] }), !words.isEmpty {
             guard words.count > 1, let main else { list[i] = ("text", words.count == 1 ? .string(words[0]) : v); return [] }
-            let lines = fields.indices.compactMap { use?.clip(of: $0) }
+            let lines = fields.indices.compactMap(clip)
             guard lines.count == words.count else {
                 throw CommandError("The words of this title are in \(Finder.some(title.filter { $0.kind == .text })). Each is changed by itself, like \(Show.call("set", ["clip": .string(main.id), "text": .string(words[0])])).")
             }
@@ -427,7 +429,7 @@ enum Editing {
             let k = Easing.key(s.name)
             // (“title” alone is for the text that is named.)
             if Read.wording.contains(k), some.count == 1, named.contains(where: { $0.kind == .text }) { continue }
-            guard let i = fields.firstIndex(where: { Easing.key($0.name) == k }) ?? (Adding.second.contains(k) && fields.count > 1 ? 1 : ["title", "headline"].contains(k) && some.count > 1 ? 0 : nil), let id = use?.clip(of: i) else { continue }
+            guard let i = fields.firstIndex(where: { Easing.key($0.name) == k }) ?? (Adding.second.contains(k) && fields.count > 1 ? 1 : ["title", "headline"].contains(k) && some.count > 1 ? 0 : nil), let id = clip(i) else { continue }
             list.removeAll { $0.name == s.name }
             out.append((.string(id), [("text", s.value)]))
             // (Clips have a name as well, which nobody sees in the picture.)

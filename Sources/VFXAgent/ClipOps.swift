@@ -1124,6 +1124,7 @@ public enum Adding {
             let other = first.flatMap { again($0, s, c, call, except: Set(ids), elsewhere: call.has("position") || place.contains { Titles.isPlace($0.name) }) }, own = Set(ids).union(other.map { o in [o.id] + Titles.parts(o.id, c).map(\.id) } ?? [])
             for k in ids.compactMap({ c.clip($0) }) where k.kind == .text { Check.overlaps(k, new, c, except: own).forEach(call.warn) }
         }
+        if let c = new.comp(comp) { Titles.tellCount(ids.compactMap { c.clip($0) }, from: texts.first.flatMap(Titles.countFrom), call) }
         if !call.has("title") { call.warn("No design was named, so it is \(t.name). The others: \(Show.call("list_effects", ["kind": "titles"])).") }
         var r = report(ids, call, comp, new, title: t.name)
         if !moves.isEmpty { r.message += " It \(Read.list(moves))." }
@@ -1157,9 +1158,31 @@ public enum Adding {
     /// Everything that a line of a title is called, except for what a clip has itself.
     static let lineNames = Set(PresetRegistry.shared.titles.flatMap { $0.fields.map { Easing.key($0.name) } }).union(second).subtracting(["start", "place"])
 
+    /// A countdown counts by itself. Of "3, 2, 1, Go!", in one text or in four, it takes the number it begins with and what comes after the last one.
+    private static func count(_ j: JSON?, _ call: Call) -> JSON? {
+        guard var all = j.flatMap({ j in Read.lines(j) ?? j.text.map { [Read.plain($0)] } }), all.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return j }
+        func isBetween(_ c: Character) -> Bool { c.isWhitespace || ",.;:…-–—/|>→".contains(c) }
+        let said = all.joined(separator: "\n")
+        var rest = Substring(said), n: [Int] = []
+        while case let t = rest.drop(while: isBetween), case let d = t.prefix(while: \.isNumber), let x = Int(d), n.last.map({ x == $0 - 1 }) ?? true { n.append(x); rest = t.dropFirst(d.count) }
+        if n.count > 1 {
+            let run = said.dropLast(rest.count).replacingOccurrences(of: "\n", with: ", "), word = String(rest.drop(while: isBetween))
+            call.warn("This design counts by itself, so “\(run)” was read as a count from \(n[0]).")
+            return .list([String(n[0])] + (word.isEmpty ? [] : [word]))
+        }
+        if all.count == 1 { all = all[0].split { $0 == "\n" || $0 == "|" }.map { $0.trimmingCharacters(in: .whitespaces) } }
+        let i = all.firstIndex { $0.contains(where: \.isNumber) }
+        if i == 0, Int(all[0]) != nil { return j }
+        let number = i.map { all.remove(at: $0) } ?? "3", word = all.joined(separator: "\n"), first = String(Titles.countFrom(number) ?? 3)
+        if i != 0 { call.warn("It counts from \(first)\(i == nil ? ", because no number was named," : "") and shows “\(word.replacingOccurrences(of: "\n", with: " / "))” at the end.") }
+        if number != first { call.warn("A countdown shows only numbers, so “\(number)” was read as a count from \(first).\(number.contains(where: \.isLetter) ? " Other words: add_text." : "")") }
+        return .list([first] + (word.isEmpty ? [] : [word]))
+    }
+
     /// The texts of a title, by the order or the names of its fields.
     /// `more` gets what else is said there, like {"text": "HELLO", "position": "top"}.
     private static func lines(_ j: JSON?, _ t: TitlePreset, _ call: Call, _ more: inout [(name: String, value: JSON)]) throws -> [String] {
+        let j = t.id == "countdownNumber" ? count(j, call) : j
         var out = t.fields.map { _ in "" }
         /// What is too much goes on in the last field, as it does with the lines of one text.
         func further(_ s: String) { if !out.isEmpty { out[out.count - 1] += (out[out.count - 1].isEmpty ? "" : "\n") + s } }
