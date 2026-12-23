@@ -721,6 +721,20 @@ import VFXRender
         #expect(try b.comp.clips.allSatisfy { $0.fit == .fill })
     }
 
+    /// A second background "at": 0, "lane": 0: the first one and the title over it went to 0:05 without a word, and the video was twice as long.
+    @Test func whoMakesRoom() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_generator", "generator": "synthHorizon", "lane": 0, "at": 0, "duration": "5"])
+        b.ok(["op": "add_text", "text": "Y2K DREAMS", "at": 0, "duration": 5])
+        let r = b.ok(["op": "add_generator", "at": 0, "duration": "5", "generator": "neonTunnel", "lane": 0])
+        #expect(r.warnings.contains { $0.contains("c1 “Synth Horizon”") && $0.contains("Y2K DREAMS") && $0.contains("begin 5 s later now, to make room for it.") }, "\(r.all)")
+        let two = b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)], "at": 0, "lane": 0])
+        #expect(two.warnings.contains { $0.contains("begin 9 s later now, to make room for them.") }, "\(two.all)")
+        // Who asks for just that needs no word about it.
+        #expect(!b.ok(["op": "add_solid", "color": "black", "at": 0, "how": "insert", "duration": 1]).all.contains("make room"))
+        #expect(!b.ok(["op": "add_solid", "color": "black", "at": "end", "duration": 1]).all.contains("make room"))
+    }
+
     /// A list without its brackets, and one that was written as if it stood in a text: refused nine times in three runs.
     @Test func listsWithoutBrackets() throws {
         let list = #"{"start":0,"end":2,"text":"We drove all night"},{"start":2,"end":5,"text":"The \"sea\" was waiting"},{"start":6,"end":9,"text":"And then the stripes"}"#

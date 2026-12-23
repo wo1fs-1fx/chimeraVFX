@@ -170,6 +170,14 @@ struct Spot {
         return placed
     }
 
+    /// "at": 0 on the main lane: the clips that were there go on after the new ones, and take along what lies over them.
+    static func room(for count: Int = 1, since c: Comp, _ call: Call, in p: Project) {
+        guard call["at"] != nil, call["how"] == nil, let now = p.comp(c.id) else { return }
+        let later = c.clips.filter { k in now.clip(k.id).map { $0.start > k.start + c.frame * 0.6 } ?? false }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
+        guard let k = later.first, let new = now.clip(k.id) else { return }
+        call.warn("\(Finder.some(later, 4)) \(later.count == 1 ? "begins" : "begin") \((new.start - k.start).short) s later now, to make room for \(count == 1 ? "it" : "them").")
+    }
+
     /// Where that will be, for those who count the time until an “end”. What nothing is said about goes behind the others in its lane.
     static func begin(_ usual: Usual, _ call: Call, _ f: Finder) throws -> Double {
         if let t = try f.moment("at") { return t }
@@ -428,6 +436,7 @@ public enum Adding {
                 placed = p.comp(comp)?.clip(placed.id) ?? placed
             }
             try finish(ids, more, call, comp, in: &p)
+            if let was = before.comp(comp) { Spot.room(for: ids.count, since: was, call, in: p) }
             if !sounds.isEmpty { ids += try lay(sounds, under: ids, more, call, comp, in: &p) }
             return ((ids, comp, p), items.count == 1 ? "Add “\(items[0].name)”" : "Add \(items.count) clips")
         }
@@ -669,6 +678,7 @@ public enum Adding {
             let f = try call.finder(p), k = Clip(id: p.newID("c"), kind: .solid, name: "Solid", duration: try length(call, f, usual: 3, start: try Spot.begin(.main, call, f), clip: false))
             let placed = try Spot.place(k, .main, hides: !more.contains { ["scale", "size", "position", "opacity", "blend"].contains(Easing.key($0.name)) }, call, f, in: &p)
             try finish([placed.id], more, call, f.comp.id, in: &p)
+            Spot.room(since: f.comp, call, in: p)
             return ((placed.id, f.comp.id, p), "Add a solid")
         }
         return report([id], call, comp, new)
@@ -747,6 +757,7 @@ public enum Adding {
             if !empty, k.lane == 0, !filling.contains(def.id), !call.has("after"), !call.has("before") { call.warn("On the main lane it plays after the clips there, not together with them. To lay it over the whole video: \(Show.call("move", ["clip": .string(k.id), "lane": 1, "to": 0])).") }
             let made = try Effects.add(name, settings, preset: preset, kinds: [.generator], to: k.id, c.id, call, in: &p)
             try finish([k.id], own, call, c.id, in: &p)
+            Spot.room(since: c, call, in: p)
             if k.lane > 0, !clear, filling.contains(def.id), Timeline.lane(0, of: c).contains(where: { !Timeline.isGap($0) && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 }) {
                 call.warn("\(def.name) fills the frame, so it hides the main lane from \(Show.time(k.start)) to \(Show.time(min(k.end, end))). To see both: \(Show.call("set", ["clip": .string(k.id), "set": ["blend": "screen", "opacity": 60]])). To show it between the clips instead: undo, then add_generator with “after” and a clip of the main lane.")
             }
