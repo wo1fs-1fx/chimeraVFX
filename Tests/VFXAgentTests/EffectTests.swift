@@ -186,6 +186,7 @@ import VFXRender
         b.ok(["op": "apply_look", "clip": "c2", "look": "Honey Hour"])
         let look = b.ok(["op": "set_effect", "clip": "c2", "effect": "chimeraFX", "settings": ["exposure": 15, "strength": 40]])
         #expect(look.message.contains("keeps the look “Honey Hour” at 40% with your changes") && look.message.contains("Exposure"), "\(look.all)")
+        #expect(b.ok(["op": "remove_effect", "clip": "all", "effect": ["glow", "vhs"]]).warnings == ["None of these clips has “vhs”."])
     }
 
     @Test func presetsAndSeveralAtOnce() throws {

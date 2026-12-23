@@ -1051,7 +1051,7 @@ public enum Effects {
     private static func otherLook(_ name: String, _ clips: [Clip], _ way: (_ clip: JSON, _ effect: JSON, _ look: String) -> String) -> CommandError? {
         let on = clips.compactMap { k in k.effects.last { $0.type == ChimeraFX.effect }.map { (clip: k, effect: $0) } }
         guard Words.known(name, [.filter, .audio]) == nil, let l = Words.look(name), let one = on.first else { return nil }
-        let there = on.prefix(4).map { "\($0.clip.label) has the look “\(lookName($0.effect) ?? "?")” (\($0.effect.id))" }
+        let there = on.prefix(4).map { "\($0.clip.label) has the look “\(Show.look($0.effect) ?? "?")” (\($0.effect.id))" }
         return CommandError("\(Read.list(there)), not “\(l.name)”. \(way(.string(on.map(\.clip.id).joined(separator: ", ")), .string(on.count == 1 ? one.effect.id : ChimeraFX.effect), l.name))")
     }
 
@@ -1232,9 +1232,10 @@ public enum Effects {
                 Edits.change(k.id, f.comp.id, in: &p) { x in x.effects.removeAll { e in gone.contains { $0.id == e.id } } }
                 func draws(_ e: Effect) -> Bool { EffectRegistry.shared[e.type]?.kind == .generator }
                 if k.kind == .solid, gone.contains(where: draws), !k.effects.contains(where: { e in draws(e) && !gone.contains { $0.id == e.id } }) { drawn.append(k.id) }
-                done.append((k.id, ["\(gone.map(k.called).joined(separator: ", ")) removed"]))
+                done.append((k.id, ["\(gone.map { Show.look($0) == nil ? k.called($0) : Show.named($0, k) }.joined(separator: ", ")) removed"]))
             }
             if done.isEmpty, !names.isEmpty, !all { throw CommandError("\(there) no effect “\(names.joined(separator: ", "))” to remove.") }
+            if !done.isEmpty, !all, case let odd = names.filter({ n in clips.allSatisfy { Finder.effect(n, $0) == nil } }), !odd.isEmpty { call.warn("None of these clips has \(Read.list(odd.map { "“\($0)”" }, "or")).") }
             return ((done, there, f.comp.id, p), "Remove effects")
         }
         // What a generator shows is its effect. Two plain areas were left when "the clouds and the stripes" should go.
@@ -1396,7 +1397,7 @@ public enum Effects {
             if key == "temperature", let e = Read.kelvin(k, v, { "\"\(k)\": \($0.short)" }) { throw e }
             let x = n.value, plain = n.unit != "%" && n.unit != "x", some = ["exposure", "contrast", "saturation", "vibrance"].contains(key)
             // (120 is more than there can be, and 120 % of what it was in most programs.)
-            let times = n.unit == "x" ? x : x > 100 && x <= 300 ? x / 100 : plain && x > 1 && x <= 3 && key != "exposure" && v.text?.hasPrefix("+") != true ? x : 0
+            let times = n.unit == "x" ? x : x > 100 && x <= 300 ? x / 100 : isFactor(v) && Easing.key(k) != "exposure" ? x : 0
             var y = x
             if some, times > 0 {
                 y = (key == "exposure" ? log2(times) * 500 : (times - 1) * 1000).rounded() / 10
@@ -1414,6 +1415,9 @@ public enum Effects {
         }
         return out
     }
+
+    /// 1.2 for a fifth more. ("+2" is two more.)
+    private static func isFactor(_ v: JSON) -> Bool { Read.number(v).map { $0.unit.isEmpty && $0.value > 1 && $0.value <= 3 } ?? false && v.text?.hasPrefix("+") != true }
 
     /// "+=17" and "+17" count from what is there. (Stops are written with a plus.)
     private static func raised(_ k: String, _ j: JSON, _ now: Double, _ note: (String) -> Void) -> Double? {
@@ -1488,9 +1492,6 @@ public enum Effects {
         return (l.json, l.name)
     }
 
-    /// The name of a look that is on a clip.
-    static func lookName(_ e: Effect) -> String? { e.type == ChimeraFX.effect ? e.params["look"].flatMap { (try? JSON.parse($0.value.text))?["name"]?.text } : nil }
-
     /// What stands behind the name of the tool: “chimeraFX: Honey Hour”, “look - Noir”. "" for the tool alone, nil for other names.
     static func behind(_ name: String) -> String? {
         guard !Words.isLook(name) else { return nil }
@@ -1557,7 +1558,7 @@ public enum Effects {
             if !amounts.contains(where: call.has), call.rest.isEmpty {
                 let on = try call.finder(call.project()).editable(), had = on.first { $0.effects.contains { $0.type == ChimeraFX.effect } }, share = try call.percent("strength")
                 if had == nil || share == nil {
-                    let name = had?.effects.last { $0.type == ChimeraFX.effect }.flatMap(lookName)
+                    let name = had?.effects.last { $0.type == ChimeraFX.effect }.flatMap { Show.look($0) }
                     throw CommandError("“\(n)” is the tool, not one of its looks.\(had.map { " \($0.label) has \(name.map { "“\($0)”" } ?? "one") already." } ?? "") \(looks(for: call["clip"] ?? "all", share.map { ["strength": .number($0)] } ?? [:]))")
                 }
             }
@@ -1586,6 +1587,8 @@ public enum Effects {
         let d = try def(ChimeraFX.effect, [.filter], "look"), strength = try call.percent("strength")
         var values: [String: JSON] = [:]
         for n in amounts { if let v = call[n] { values[n == "black_white" ? "blackAndWhite" : n] = v } }
+        // A brightness of 1.2 is a fifth more light, and an exposure of 1.2 more than twice as much.
+        if let v = values["exposure"], isFactor(v), call.written["exposure"] == "brightness" { values["exposure"] = .string("\(v.text ?? "")x") }
         // What its effect is called, and the mask it is to stay in.
         let own = call.takeRest { ["called", "mask"].contains(Easing.key($0)) }.reduce(into: [String: String]()) { $0[Easing.key($1.name)] = $1.value.text }, called = own["called"].flatMap { ownName($0, d) }
         for r in call.takeRest({ times[Easing.key($0)] == nil }) { values[r.name] = r.value }

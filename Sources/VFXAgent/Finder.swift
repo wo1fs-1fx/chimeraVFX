@@ -734,11 +734,10 @@ final class Finder {
         if let e = c.effects.last(where: { e in Show.look(e).map { Easing.key($0) == k || $0 == Words.look(s)?.name } ?? false }) { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }
         if let d = Words.known(s, [.filter, .audio]) ?? Words.preset(s, [.filter, .audio]), d.id != ChimeraFX.effect, let e = c.effects.last(where: { $0.type == d.id }) { return e }
-        // A look has a name of its own, and another look isn't meant by it.
+        // (By the name of another look it isn't meant.)
         if let e = c.effects.last(where: { $0.type == ChimeraFX.effect }) {
-            let on = Effects.lookName(e).map(Easing.key), l = Words.look(s)
-            if k == on || k == on.map({ $0 + "look" }) || l.map({ Easing.key($0.name) == on }) ?? (Effects.behind(s) == "" || ["lut", "filter", "colorgrading", "colorcorrection"].contains(k)) { return e }
-            if l != nil { return nil }
+            if Words.look(s) != nil { return nil }
+            if Effects.behind(s) == "" || ["lut", "filter", "colorgrading", "colorcorrection"].contains(k) { return e }
         }
         // Whole words of its name: “rain” isn't in Film Grain.
         let w = Set(Op.words(s)).subtracting(["effect", "filter", "the"])
