@@ -322,6 +322,9 @@ import VFXCore
         // Twice as fast, and the song goes on over black: it says so, with what mends it.
         let r = b.ok(["op": "set", "clip": "main", "set": ["speed": 2]])
         #expect(r.warnings.contains { $0.contains("goes on 2 s after the last picture") && $0.contains(#""set": {"duration": 2"#) }, "\(r.all)")
+        // So does what changes the picture below it: there is none after the last one.
+        let over = b.ok(["op": "add_adjustment", "effect": "vignette", "at": 0, "duration": 30])
+        #expect(over.warnings.contains { $0.contains("goes on 28 s after the last picture") && $0.contains(#"trim {"clip": "\#(over.clip)", "end": 2}"#) }, "\(over.all)")
     }
 
     /// A copy of the song after it: under the pictures it would have been heard twice. And one that went along with the first picture belongs at the start.

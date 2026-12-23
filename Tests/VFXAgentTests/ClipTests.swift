@@ -48,6 +48,64 @@ import VFXCore
         }
     }
 
+    /// “connect” moves nothing, every file of an “overwrite” takes the place of what is there, and what goes “before” a clip on another lane ends where that begins.
+    @Test func howAndBeforeAreFollowed() throws {
+        let b = try Bench.colors(), row = try b.row(), beach = JSON.string(Material.beach.path), song = JSON.string(Material.song.path)
+        /// The answer, and the lane that the first new clip, x, is on.
+        func play(_ call: [String: JSON], _ now: String, _ at: SourceLocation = #_sourceLocation) throws -> String {
+            let r = b.ok(.object(["op": "add_clip", "media": beach, "duration": 1].merging(call) { $1 }), at), lane = try b.clip(r.clip).lane
+            #expect(try "\(lane): \(b.row(lane).replacingOccurrences(of: r.clip, with: "x"))" == now, "\(call): \(r.all)", sourceLocation: at)
+            if lane != 0 { #expect(try b.row() == row, "\(call): \(r.all)", sourceLocation: at) }
+            b.ok(["op": "undo"])
+            return r.all
+        }
+        // Sound isn't put among the pictures, whatever “how” is filled in with.
+        for how in ["connect", "insert", "append", "overwrite"] as [JSON] {
+            #expect(try play(["media": song, "at": 3, "lane": 0, "how": how], "-1: x 3-4").contains("Sound goes below the pictures, so it is on lane -1."))
+            _ = try play(["media": song, "after": "c2", "how": how], "-1: x 4-5")
+        }
+        _ = try play(["after": "c2", "how": "connect"], "1: c6 0-2, x 4-5")
+        #expect(try play(["at": 3, "lane": 0, "how": "connect"], "1: c6 0-2, x 3-4").contains("Lane 0 is taken there, so it went to lane 1."))
+        _ = try play(["after": "c5", "how": "connect"], "0: \(row), x 10-11")
+        _ = try play(["before": "c3", "lane": 1], "1: c6 0-2, x 3-4")
+        _ = try play(["media": song, "before": "c3"], "-1: x 3-4")
+        #expect(try play(["media": song, "before": "c1"], "-1: x 0-1").contains("Nothing can start before 0, so it starts at 0."))
+        _ = try play(["before": "c3", "how": "overwrite"], "0: c1 0-2, c2 2-3, x 3-4, c3 4-6, c4 6-8, c5 8-10")
+        _ = try play(["op": "add_generator", "media": .null, "generator": "aurora", "at": 4, "how": "insert"], "0: c1 0-2, c2 2-4, x 4-5, c3 5-7, c4 7-9, c5 9-11")
+        // Why it is somewhere else is what it says, and the call puts it there.
+        #expect(try play(["at": 3, "how": "append"], "0: \(row), x 10-11").contains("“append” puts it at the end, so it starts at 0:10.00. To have it over the others at 0:03.00: move {"))
+        let r = b.ok(["op": "add_clip", "media": beach, "duration": 1, "after": "c2", "how": "append"])
+        #expect(r.warnings.contains("“append” puts it at the end, so it starts at 0:10.00. To have it right after c2: move {\"clip\": \"\(r.clip)\", \"after\": \"c2\"}."), "\(r.all)")
+        b.ok(["op": "undo"])
+        let two = b.ok(["op": "add_clip", "media": [beach, .string(Material.sunset.path)], "duration": 1, "at": 3, "how": "overwrite"])
+        #expect(try b.row() == "c1 0-2, c2 2-3, \(two.clips[0]) 3-4, \(two.clips[1]) 4-5, c3 5-6, c4 6-8, c5 8-10" && two.warnings.contains("\(two.clips.joined(separator: " and ")) replaced the last 1 s of c2 “Solid” and the first 1 s of c3 “Solid”."), "\(two.all)")
+        b.ok(["op": "undo"])
+        // What is locked isn't cut, by none of several files.
+        b.ok(["op": "set", "clip": "c3", "set": ["locked": true]])
+        for (media, at) in [(beach, 4.5), ([beach, beach], 3)] as [(JSON, Double)] {
+            b.no(["op": "add_clip", "media": media, "duration": 1, "at": .number(at), "how": "overwrite"], "c3 “Solid” is locked", "set {\"clip\": \"c3\", \"set\": {\"locked\": false}}", "\"how\": \"connect\"")
+            #expect(try b.row() == row)
+        }
+        // A row that has gaps takes a clip at any time.
+        b.ok(["op": "update_project", "magnetic": false])
+        #expect(try b.row() + ", \(b.ok(["op": "add_solid", "at": 15, "duration": 1]).clip) 15-16" == b.row())
+    }
+
+    /// New clips go where they are seen and heard, unless another lane is named: then the answer tells.
+    @Test func newClipsAreSeenAndHeard() throws {
+        let b = try Bench.colors(), song = JSON.string(Material.song.path)
+        b.ok(["op": "add_clip", "media": song, "at": 0, "duration": 2])
+        b.ok(["op": "set_lane", "lane": 1, "hidden": true]); b.ok(["op": "set_lane", "lane": -1, "muted": true])
+        for call in [["op": "add_text", "text": "Hi", "at": 3], ["op": "add_solid", "at": 3, "how": "connect"], ["op": "add_clip", "media": song, "at": 3, "duration": 2], ["op": "add_clip", "media": [.string(Material.sunset.path), song], "how": "connect"]] as [JSON] {
+            let r = b.ok(call), c = try b.comp, new = r.clips.isEmpty ? [r.clip] : r.clips
+            #expect(new.allSatisfy { c.clip($0).map { Timeline.isOpen($0.lane, in: c) } ?? false } && !r.all.contains("set_lane"), "\(r.all)")
+            b.ok(["op": "undo"])
+        }
+        let seen = b.ok(["op": "add_clip", "media": .string(Material.sunset.path), "at": 3, "lane": 1]), heard = b.ok(["op": "add_clip", "media": song, "at": 3, "duration": 2, "lane": -1])
+        #expect(seen.warnings.contains("Lane 1 is hidden, so nobody sees it. To show it: set_lane {\"lane\": 1, \"hidden\": false}.") && !seen.all.contains("hides the main lane"), "\(seen.all)")
+        #expect(heard.warnings.contains("Lane -1 is muted, so nobody hears it. To hear it: set_lane {\"lane\": -1, \"muted\": false}."), "\(heard.all)")
+    }
+
     /// Where in its file a clip starts is worth a word when it isn't the beginning.
     @Test func anOutlineSaysWhereInTheFile() throws {
         let b = try Bench.trip(), file = Material.beach.path
