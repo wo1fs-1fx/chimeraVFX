@@ -469,13 +469,17 @@ enum Editing {
                 times = try all.filter { !shares.contains($0) }.map { try f.time($0, "at") }
             }
             var clips: [Clip]
+            /// What begins or ends there.
+            func edge(_ t: Double, _ row: [Clip]) -> String? {
+                let ends = row.filter { abs($0.start - t) < c.frame * 0.51 || abs($0.end - t) < c.frame * 0.51 }
+                return ends.first.map { k in "\(ends.count > 1 ? "\(Read.list(ends.map(\.label))) meet" : "\(k.label) \(abs(k.start - t) < c.frame * 0.51 ? "begins" : "ends")") at \(Show.time(t)) already" }
+            }
             if call.has("clip") { clips = try f.editable() } else if scenes { clips = try f.unlocked(all.filter { $0.kind == .video }) } else {
                 // Without a clip it is what one sees there: the main lane, or else what lies on top.
                 // (Where two of its clips meet already the cut is there. The same call once more went on with the words, and then with the music.)
-                let row = Timeline.lane(0, of: c), e = c.frame * 0.51
+                let row = Timeline.lane(0, of: c)
                 let hit = times.flatMap { t -> [Clip] in
-                    let ends = row.filter { abs($0.start - t) < e || abs($0.end - t) < e }
-                    if let k = ends.first { there = "\(ends.count > 1 ? "\(Read.list(ends.map(\.label))) meet" : "\(k.label) \(abs(k.start - t) < e ? "begins" : "ends")") at \(Show.time(t)) already"; return [] }
+                    if let s = edge(t, row) { there = s; return [] }
                     let on = all.filter { $0.start < t - 1e-6 && $0.end > t + 1e-6 }
                     return on.first { $0.lane == 0 }.map { [$0] } ?? on.max { $0.lane < $1.lane }.map { [$0] } ?? []
                 }
@@ -487,6 +491,16 @@ enum Editing {
             func inside(_ k: Clip, _ at: [Double]) -> [Double] { at.filter { $0 > k.start + c.frame * 0.5 && $0 < k.end - c.frame * 0.5 } }
             // Seconds from its own start are meant only where nothing of what is named runs at that time.
             let runs = clips.contains { !inside($0, times).isEmpty }
+            if !runs, !scenes, shares.isEmpty {
+                // Where one of it begins or ends the cut is there, and the other times can be cuts between its parts. (“all” once more at the same time cut the song somewhere else.)
+                let own = times.filter { t in clips.contains { edge(t, [$0]) != nil } }, asked = Read.several(j).count == times.count ? times : own
+                let rows = Set(clips.filter { k in own.contains { edge($0, [k]) != nil } }.map(\.lane)).sorted { abs($0) < abs($1) }.map { Timeline.lane($0, of: c) }
+                let met = asked.compactMap { t in rows.lazy.compactMap { edge(t, $0) }.first }
+                if let one = met.first, met.count == asked.count {
+                    there = met.count == 1 ? one : "clips begin or end at \(Read.list(asked.map(Show.time))) already"
+                    return (([], [], 0, c.id, p), "Split")
+                }
+            }
             var here: [(t: Double, clip: Int)] = []
             for (i, k) in clips.enumerated() {
                 var at = scenes ? (found[k.media ?? ""] ?? []).map { s in k.reversed ? k.end - (s - k.sourceIn) / k.speed : k.start + (s - k.sourceIn) / k.speed } : times
