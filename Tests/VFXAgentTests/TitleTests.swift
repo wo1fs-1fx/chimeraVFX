@@ -315,6 +315,20 @@ import VFXEffects
         #expect(b.k(t).prop("text").value.text == "1 < 2\na \\ b")
     }
 
+    /// The words of a title are changed in all the ways in which add_title takes them.
+    @Test func setTakesTheLinesAsAddTitleDoes() throws {
+        let b = try Bench.trip()
+        let made = b.ok(["op": "add_title", "title": "Lower Third", "texts": ["Ada", "Editor"]]).data["clips"]?.strings ?? []
+        func says() -> [String] { made.map { b.k($0) }.filter { $0.kind == .text }.map(\.says) }
+        for (n, more) in ([["texts": ["name": "Ben 0", "role": "Cook"]], ["texts": "Ben 1 | Cook"], ["texts": "Ben 2\nCook"], ["texts": ["Ben 3", "Cook"]], ["texts": [["name": "Ben 4"], ["role": "Cook"]]], ["texts": [["text": "Ben 5"], ["text": "Cook"]]], ["name": "Ben 6", "title": "Cook"], ["name": "Ben 7", "role": "Cook"]] as [JSON]).enumerated() {
+            let r = b.ok(.object((more.object ?? [:]).merging(["op": "set", "clip": "title"]) { a, _ in a }))
+            #expect(says() == ["Ben \(n)", "Cook"], "\(more.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        b.ok(["op": "set", "clip": "title", "texts": "Grace"])
+        #expect(says() == ["Grace", "Editor"])
+    }
+
     @Test func textsKeepOffEachOther() throws {
         let b = try Bench.trip(width: 1920, height: 1080)
         func text(_ t: String, _ more: JSON = [:]) -> (id: ID, r: CommandResult) { let r = b.ok(both(["op": "add_text", "text": .string(t), "at": 0], more)); return (r.data["clip"]?.text ?? "", r) }

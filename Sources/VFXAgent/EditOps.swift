@@ -425,13 +425,19 @@ enum Editing {
     /// Words for the lines of a title: {"texts": ["Ben", "Chef"]}, as add_title takes them, or {"name": "Ben", "role": "Chef"}, as its design calls them.
     /// Of a text that stands alone “texts” are its lines.
     private static func rows(_ list: inout [(name: String, value: JSON)], _ call: Call) throws -> [(who: JSON, what: [(name: String, value: JSON)])] {
+        // {"texts": {"name": "Ben", "role": "Chef"}} says of each which line it is, [{"text": "Ben"}, {"text": "Chef"}] only the order.
+        if let i = list.firstIndex(where: { ["texts", "lines", "fields"].contains(Easing.key($0.name)) }), case let v = Call.unpacked(list[i].value), case let boxes = v.object.map({ [$0] }) ?? (v.array ?? []).compactMap({ Call.unpacked($0).object }), !boxes.isEmpty {
+            if let l = Read.lines(v) { list[i].value = .list(l) } else if boxes.count == v.array?.count ?? 1, case let o = boxes.flatMap({ $0.sorted { $0.key < $1.key } }), o.allSatisfy({ (Adding.lineNames.contains(Easing.key($0.key)) || Easing.key($0.key) == "title") && $0.value.text != nil }) { list.replaceSubrange(i...i, with: o.map { ($0.key, $0.value) }) }
+        }
         let all = list.firstIndex { ["texts", "lines", "fields"].contains(Easing.key($0.name)) }, some = list.filter { Adding.lineNames.contains(Easing.key($0.name)) && $0.value.text != nil }
         guard all != nil || !some.isEmpty else { return [] }
         let f = try call.finder(call.project()), named = try f.clips(), title = Titles.parts(named.first?.id ?? "", f.comp)
         let main = named.allSatisfy { k in title.contains { $0.id == k.id } } ? Titles.main(title) : nil, use = main.flatMap { TitleUse.find($0.id, in: f.comp) }, fields = use?.preset.fields ?? []
-        if let i = all, case let v = Call.unpacked(list[i].value), let words = v.array.map({ $0.compactMap(\.text) }) ?? v.text.map({ [$0] }), !words.isEmpty {
-            guard words.count > 1, let main else { list[i] = ("text", words.count == 1 ? .string(words[0]) : v); return [] }
+        if let i = all, case let v = Call.unpacked(list[i].value), var words = v.array.map({ $0.compactMap(\.text) }) ?? v.text.map({ [$0] }), !words.isEmpty {
             let lines = fields.indices.compactMap { use?.clip(of: $0) }
+            // "Ben | Chef", as add_title reads it.
+            if words.count == 1, case let parts = words[0].split(whereSeparator: { $0 == "|" || $0.isNewline }).map({ $0.trimmingCharacters(in: .whitespaces) }), parts.count > 1, parts.count == lines.count { words = parts }
+            guard words.count > 1, let main else { list[i] = ("text", words.count == 1 ? .string(words[0]) : v); return [] }
             guard lines.count == words.count else {
                 throw CommandError("The words of this title are in \(Finder.some(title.filter { $0.kind == .text })). Each is changed by itself, like \(Show.call("set", ["clip": .string(main.id), "text": .string(words[0])])).")
             }
@@ -441,9 +447,11 @@ enum Editing {
         var out: [(who: JSON, what: [(name: String, value: JSON)])] = []
         for s in some {
             let k = Easing.key(s.name)
+            // (Beside a name a “title” is what somebody does.)
+            let isNamed = some.contains { $0.name != s.name && Easing.key($0.name) == Easing.key(fields.first?.name ?? "") }
             // (“title” alone is for the text that is named.)
             if Read.wording.contains(k), some.count == 1, named.contains(where: { $0.kind == .text }) { continue }
-            guard let i = fields.firstIndex(where: { Easing.key($0.name) == k }) ?? (Adding.second.contains(k) && fields.count > 1 ? 1 : ["title", "headline"].contains(k) && some.count > 1 ? 0 : nil), let id = use?.clip(of: i) else { continue }
+            guard let i = fields.firstIndex(where: { Easing.key($0.name) == k }) ?? (Adding.second.contains(k) && fields.count > 1 ? 1 : ["title", "headline"].contains(k) && some.count > 1 ? isNamed && fields.count > 1 ? 1 : 0 : nil), let id = use?.clip(of: i) else { continue }
             list.removeAll { $0.name == s.name }
             out.append((.string(id), [("text", s.value)]))
             // (Clips have a name as well, which nobody sees in the picture.)
