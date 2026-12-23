@@ -559,23 +559,34 @@ enum Motion {
 
     /// The clips whose keyframes are meant, each with the names of its properties; none are all of them. A title moves with one clip and fades with
     /// each of its own. What its design does on its own stays, unless that is asked for by name.
-    private static func meant(_ clips: [Clip], _ names: [String], _ c: Comp, whole: Bool = false) -> [(clip: Clip, names: [String])] {
+    private static func meant(_ clips: [Clip], _ names: [String], _ c: Comp, whole p: Project? = nil) -> [(clip: Clip, names: [String])] {
         let all = isAll(names)
         return Titles.each(clips, c).flatMap { title, named -> [(clip: Clip, names: [String])] in
             let carrier = Carrier.of(title)
             // (`whole`: where nothing moves it as one thing, all of its clips are meant, not only the one that was named.)
-            if all { return (carrier.map { [$0] } ?? (whole && !title.isEmpty ? title : named)).map { ($0, []) } }
+            if all { return (carrier.flatMap { moving($0).isEmpty ? nil : [$0] } ?? (p != nil && !title.isEmpty ? title.filter { !Carrier.isOne($0) } : named)).map { ($0, []) } }
             var out: [(clip: Clip, names: [String])] = []
             for n in names {
                 var to = named
                 if let h = carrier, end(n) != nil || Finder.slot(n, h, note: { _ in })?.prop(h).isAnimated ?? false { to = [h] } else if Carrier.moves(n, title, named[0]), Finder.slot(n, named[0], note: { _ in })?.spec.id == "opacity" {
                     let fading = title.filter { $0.prop("opacity").isAnimated }
                     if !title.isEmpty, !fading.isEmpty { to = fading }
-                }
+                } else if let p, let g = end(n), case let l = fade(g, title, c, p), l.contains(where: { $0.id == named[0].id }) { to = l }
                 for k in to { if let i = out.firstIndex(where: { $0.clip.id == k.id }) { out[i].names.append(n) } else { out.append((k, [n])) } }
             }
             return out
         }
+    }
+
+    /// The clips of a title that fade in, or out, together: on all of them that is over, or begins, at one moment. Such a fade comes with most ways in and out.
+    private static func fade(_ g: MotionPreset.Group, _ title: [Clip], _ c: Comp, _ p: Project) -> [Clip] {
+        let all = Titles.seen(title, c).filter { !$0.locked && !c.lane($0.lane).locked }.compactMap { k -> (clip: Clip, at: Double)? in
+            guard let l = MotionPreset.applied(g, to: k, comp: c, size: Sizing.natural(k, p, c)), isFade(l.preset) else { return nil }
+            return (k, k.start + l.start + (g == .enter ? l.duration : 0))
+        }
+        // (What comes later, or goes sooner, by itself does that at another moment.)
+        guard let first = all.min(by: { g == .enter ? $0.clip.start < $1.clip.start : $0.clip.end > $1.clip.end }) else { return [] }
+        return all.filter { abs($0.at - first.at) < c.frame * 1.1 }.map(\.clip)
     }
 
     /// The clip that an answer is about: not the one that moves a title, which nobody knows, but the one of the title that was named.
@@ -703,13 +714,26 @@ enum Motion {
             var done: [(clip: ID, changes: [String])] = []
             let asked = try call.names("property"), all = isAll(asked)
             var shut: [Clip] = []
-            for (k, names) in meant(clips, asked, f.comp, whole: true) {
+            for (k, names) in meant(clips, asked, f.comp, whole: p) {
                 if !Carrier.isOne(k), k.locked || f.comp.lane(k.lane).locked { if !moving(k).isEmpty { shut.append(k) }; continue }
                 let title = Carrier.isOne(k) ? Titles.parts(k.id, f.comp) : [], named = clips.filter { x in title.contains { $0.id == x.id } }
-                let said = title.isEmpty ? try stop(k, names, in: &p) : try Carrier.change(title, seen: named.count == 1 ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try stop(k, names, in: &p) }
+                let said = title.isEmpty ? try stop(k, names, in: &p) : try Carrier.change(title, seen: named.count == 1 ? named[0] : nil, f.comp.id, call, in: &p) { k, p in
+                    // A fade that came with the way in or out, or is all of it, lies on the clips of the title.
+                    var left = names, fades: [String] = []
+                    for g in [MotionPreset.Group.enter, .leave] where all || names.contains(where: { end($0) == g }) {
+                        let isMore = MotionPreset.applied(g, to: k, comp: f.comp, size: Sizing.natural(k, p, f.comp)) != nil, l = fade(g, title, f.comp, p), sizes = l.map { Sizing.natural($0, p, f.comp) }
+                        if l.isEmpty || all && !isMore { continue }
+                        for (x, size) in zip(l, sizes) { Edits.change(x.id, f.comp.id, in: &p) { MotionPreset.remove(g, from: &$0, comp: f.comp, size: size) } }
+                        if all { fades.append("\(Read.list(l.map(\.id))) \(l.count == 1 ? "doesn't" : "don't") fade \(g == .enter ? "in" : "out") any more") }
+                        if !isMore { left.removeAll { end($0) == g }; fades.append(g == .enter ? "arrives without Fade In now" : "leaves without Fade Out now") }
+                    }
+                    return (all || !left.isEmpty ? try stop(k, left, in: &p) : []) + fades
+                }
+                let own = all && !said.isEmpty ? title.filter { x in !Carrier.isOne(x) && !f.comp.isLocked(x) && p.comp(f.comp.id)?.clip(x.id).map { !moving($0).isEmpty } ?? false }.map(\.id) : []
+                if !own.isEmpty { call.warn("What its clips do by themselves goes on. To stop that, too: \(Show.call("clear_animation", ["clip": .string(own.joined(separator: ", "))])).") }
                 if !said.isEmpty { done.append((k.id, said)) }
             }
-            for (title, named) in Titles.each(clips, f.comp) where all && Carrier.of(title) == nil && title.contains(where: { x in done.contains { $0.clip == x.id } }) { Titles.tell(title.filter { x in !shut.contains { $0.id == x.id } }, named.map(\.id), "stands still", call) }
+            for (title, named) in Titles.each(clips, f.comp) where title.contains(where: { x in !Carrier.isOne(x) && !named.contains { $0.id == x.id } && done.contains { $0.clip == x.id } }) { Titles.tell(title.filter { x in !shut.contains { $0.id == x.id } }, named.map(\.id), all ? "stands still" : "changed", call) }
             if !shut.isEmpty { call.warn("\(Finder.some(shut)) \(shut.count == 1 ? "is locked and stayed as it was" : "are locked and stayed as they were").") }
             done = spread(done, f.comp)
             return ((done, clips.map(\.id), f.comp.id, f.comp.duration, p), "Clear animation")
@@ -799,9 +823,13 @@ enum Motion {
         if let duration, !m.timed, abs(duration - k.duration) > c.frame { call.warn("“\(m.name)” always takes as long as its clip (\(Show.seconds(k.duration))). A shorter move: \(Show.call("animate", ["clip": .string(k.id), "property": "scale", "to": 110, "duration": .number(duration)])).") }
         if let duration, !m.whole, duration > long + 1e-6 { call.warn("“\(m.name)” takes \(Show.seconds(long)) instead of \(Show.seconds(duration)): \(k.id) is only \(Show.seconds(k.duration)) long.") }
         let size = Sizing.natural(k, p, c), t = at ?? max(0, k.duration / 2 - long / 2)
-        // (There is one way to arrive, one to leave and one move of the camera.)
-        let old = [.enter, .leave, .camera].contains(m.group) ? MotionPreset.applied(m.group, to: k, comp: c, size: size)?.preset.name : nil, instead = old.map { $0 == m.name ? "" : " instead of \($0)" } ?? ""
-        var n = k
+        // There is one way to arrive, one to leave and one move of the camera. (A clip can have two at once: its own, and the fade of its title.)
+        var n = k, old: [String] = []
+        while [.enter, .leave, .camera].contains(m.group), let o = MotionPreset.applied(m.group, to: n, comp: c, size: size)?.preset.name, o != m.name, !old.contains(o) {
+            old.append(o)
+            if m.group != .camera { MotionPreset.remove(m.group, from: &n, comp: c, size: size) }
+        }
+        let instead = old.isEmpty ? "" : " instead of \(Read.list(old))"
         m.apply(&n, MotionPreset.Context(comp: c, size: size, duration: max(c.frame, long), amount: amount.clamped(0, 10), at: min(t, max(0, k.duration - c.frame))))
         Edits.change(id, comp, in: &p) { $0 = n }
         // What else the word can mean, as a call that does it. Undo stands before it only where this command did nothing else that undo would take back.
@@ -821,7 +849,7 @@ enum Motion {
             call.warn("“\(name)” was read as Fade In: \(who) \(many ? "appear" : "appears") softly.\(how)")
         }
         // Keyframes that somebody made stay, and the move comes on top of them: a slow pull out of a growing picture still grows.
-        if m.group == .camera, old == nil, let own = k.props["scale"]?.keys, let a = own.first, let z = own.last, z.t - a.t > k.duration / 2, let new = n.props["scale"]?.keys, let x = new.first?.v.point.x, let y = new.last?.v.point.x {
+        if m.group == .camera, old.isEmpty, let own = k.props["scale"]?.keys, let a = own.first, let z = own.last, z.t - a.t > k.duration / 2, let new = n.props["scale"]?.keys, let x = new.first?.v.point.x, let y = new.last?.v.point.x {
             call.warn("\(seen) has keyframes for the scale already (\(a.v.point.x.short)% to \(z.v.point.x.short)%), and both work together: it goes from \(x.short)% to \(y.short)% now. For \(m.name) alone: \(Show.call("set", ["clip": .string(seen), "set": ["scale": 100]])), then \(other(name)).")
         }
         if case let lacks = p.missing(m.needs, in: c), !lacks.isEmpty { call.warn("“\(m.name)” stands still for now. \(EffectNeed.tell(lacks))") }
@@ -905,10 +933,16 @@ enum Motion {
             if whole.isEmpty { continue }
             let before = p, ways = whole.map { n in (try? preset(n)).flatMap { [.enter, .leave].contains($0.group) ? $0 : nil } }, gone = ways.map { m in m.flatMap { Motion.yield($0.group, title, c, in: &p) } }
             let main = Titles.main(title).flatMap { k in p.comp(c.id)?.clip(k.id) }, late = main.map { k in k.start - (title.map(\.start).min() ?? k.start) } ?? 0, comes = main.map(Motion.comes) ?? false
-            var said: [String]
-            do { said = try Carrier.change(title, c.id, call, in: &p) { k, p in try move(whole, k, &p) } } catch { p = before; throw error }
+            var said: [String], had = Set<MotionPreset.Group>()
+            do {
+                said = try Carrier.change(title, c.id, call, in: &p) { k, p in
+                    // (Where all of it came or went in one way already, a fade on its clips belongs to that.)
+                    had = Set(ways.compactMap { $0?.group }.filter { MotionPreset.applied($0, to: k, comp: c, size: Sizing.natural(k, p, c)) != nil })
+                    return try move(whole, k, &p)
+                }
+            } catch { p = before; throw error }
             for (i, m) in ways.enumerated() where said.indices.contains(i) {
-                if let old = gone[i], old != m?.name, !said[i].contains(" instead of ") { said[i] += " instead of \(old)" }
+                if let m, let old = gone[i], old != m.name, !had.contains(m.group), !said[i].contains(" instead of ") { said[i] += " instead of \(old)" }
                 if let m, m.group == .enter, late > 0.12 || comes { call.warn("The words of this design \(late > 0.12 ? "come \(Show.seconds(late)) later, in a way of their own" : "also come in their own way"), so not much of \(m.name) is seen on them.") }
             }
             done += all(title, named).map { ($0, said) }
