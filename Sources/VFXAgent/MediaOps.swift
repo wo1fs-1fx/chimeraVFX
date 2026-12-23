@@ -29,7 +29,7 @@ extension Op {
             Arg("find", .text, "beats, energy (calm and loud parts), scenes (cuts), content (what shots show, best moments), silence, sounds (speech, music…), words (what is said) or all; what fits the file without it", aliases: ["what", "type", "analysis", "kind"]),
             Arg("language", .text, "Of the words, like \"en-US\" or \"de\"; that of the Mac without it", aliases: ["lang", "locale"]),
             Arg("markers", .flag, "Puts the beats on the timeline as markers, where the file plays", aliases: ["add_markers", "beat_markers"]),
-            Arg("bpm", .number, "About how fast the music is, when the beats found are twice as many or half as many as you want", aliases: ["tempo"]),
+            Arg("bpm", .number, "About how fast the music is, if twice or half as many beats were found", aliases: ["tempo"]),
         ], aliases: ["analyse_media", "detect_beats", "find_beats", "detect_scenes", "beats"], order: ["media", "find"], example: ["media": "song.mp3", "find": "beats", "markers": true], run: Media.analyze),
         Op("remove_media", .media, .changes, "Takes media out of the project. The files themselves stay on the disk", [
             .media, Arg("clips", .flag, "Also removes the clips that show it", aliases: ["force", "with_clips"]),

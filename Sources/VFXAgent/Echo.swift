@@ -46,6 +46,29 @@ struct Echo {
         return abs(a - kept.from) < 0.02 && abs(b - kept.to) < 0.02
     }
 
+    /// The call that is to follow after an undo, as long as nothing else was changed. The other way round to the trim: a small model took its fade
+    /// back, saw that something was gone, and took back one thing more.
+    private var next: (call: String, at: Int)?
+
+    /// The call in "If the cut was meant: undo, then add_transition {…}".
+    static func advised(_ text: String) -> String? {
+        guard let u = text.range(of: "undo, then"), let m = text.range(of: #"[a-z_]+ \{"#, options: .regularExpression, range: u.upperBound..<text.endIndex),
+              !text[u.upperBound..<m.lowerBound].contains(where: { $0 == "." || $0.isNewline }) else { return nil }
+        var depth = 0, quoted = false, escaped = false
+        for i in text[m.lowerBound...].indices {
+            let c = text[i]
+            if escaped { escaped = false; continue }
+            if c == "\\" { escaped = true } else if c == "\"" { quoted.toggle() } else if !quoted, c == "{" { depth += 1 } else if !quoted, c == "}" {
+                depth -= 1
+                if depth == 0 { return String(text[m.lowerBound...i]) }
+            }
+        }
+        return nil
+    }
+
+    /// How many steps were taken back in a project since something was changed in it. Emptied like that it was “created” six more times.
+    private var back: (project: ID, steps: Int)?
+
     /// These words, before everything else, make a small model stop looking and answer: 12 times of 14 when the last line says that it has the
     /// picture already, 3 times without that line, rarely when they come last. (Tried out with a model of two billion parameters.)
     private static let end = "You are finished when the video is as it was asked for: then don't call a tool, but say what you did. export_video writes the file, if one is wanted."
@@ -71,7 +94,15 @@ struct Echo {
         guard !Echo.waiting.contains(op.name) else {
             if r.ok, op.name == "undo", let l = latest { past[l]?.undone = true; latest = nil }
             if r.ok, op.name == "redo" { past.keys.forEach { past[$0]?.undone = false } }
-            if r.ok, op.use == .changes { changes += 1 }
+            var r = r
+            if r.ok, op.name == "undo", let n = next, n.at == changes { r.message += "\nNext: \(n.call)" }
+            if r.ok, op.use == .changes {
+                changes += 1
+                if let p = r.project, let n = r.data["steps"]?.double.map({ Int($0) }) {
+                    let had = back?.project == p ? back?.steps ?? 0 : 0, now = op.name == "undo" ? had + n : had - n
+                    back = now > 0 ? (p, now) : nil
+                }
+            }
             return r
         }
         if op.name == "import_media", r.ok, let id = r.project, let files = args.first(where: { op.arg($0.key)?.name == "files" }).flatMap({ Call.unpacked($0.value).strings }) {
@@ -83,7 +114,17 @@ struct Echo {
         let still = old?.at == changes
         // (The same answer once more: this time it changed nothing. "Nothing was added: c2 is there already" says it.)
         let idle = r.ok && r.message.hasPrefix("Nothing ")
-        if r.ok, !reads, !same, !idle { changes += 1; latest = key }
+        if r.ok, !reads, !same, !idle {
+            changes += 1; latest = key; back = nil
+            next = (r.warnings + [r.message]).lazy.compactMap(Echo.advised).first.map { ($0, changes) }
+        }
+        // (With another frame it was changed again, and then there is nothing to bring back.)
+        if op.name == "create_project", r.data["changed"]?.bool == true { back = nil }
+        if r.ok, op.name == "create_project", let b = back, b.project == r.project, read(b.project).data["clips"]?.double == 0 {
+            var r = r
+            r.message = "The project \(b.project) is there, but empty: you took \(b.steps == 1 ? "a step" : "\(b.steps) steps") back with undo. To have \(b.steps == 1 ? "it" : "all of that") back: \(Show.call("redo", ["project": .string(b.project), "steps": .num(min(b.steps, 30))])).\n\(r.message)"
+            return r
+        }
         past[key] = Past(answer: r, times: times, at: changes, call: calls, when: moment)
         // Whoever deletes a clip and goes on with it is told where it went.
         if !r.ok, let id = r.message.range(of: #"(?<=There is no clip “)c\d+(?=”)"#, options: [.regularExpression, .caseInsensitive]).map({ r.message[$0].lowercased() }), let x = past.values.first(where: { $0.answer.ok && !$0.undone && $0.answer.data["deleted"]?.strings?.contains(id) == true }) {

@@ -89,7 +89,7 @@ extension Op {
             Arg("keep", .clips, "Clips that stay as they are, like the music", aliases: ["except"]), .comp,
         ], aliases: ["cut_out", "remove_range", "extract"], order: ["from", "to"], example: ["from": 12, "to": 15.5], run: Editing.deleteRange),
         Op("duplicate", .clips, .changes, "Copies clips with everything on them", [
-            .clips, Arg("to", .time, "Start of the copy. Without it right after the original, or over it when “lane” is another one", aliases: ["at", "start", "time"]), Arg("count", .integer, "How many copies", aliases: ["times", "copies", "n"]), .lane, .comp,
+            .clips, Arg("to", .time, "Start of the copy. Without it right after the original, or over it on another lane", aliases: ["at", "start", "time"]), Arg("count", .integer, "How many copies", aliases: ["times", "copies", "n"]), .lane, .comp,
         ], aliases: ["duplicate_clip", "duplicate_clips", "copy_clip", "copy_clips", "clone"], order: ["clip", "to"], example: ["clip": "c4", "to": 12], run: Editing.duplicate),
         Op("slip", .clips, .changes, "Shows an earlier or later part of the file without moving the clip", [
             .clip, Arg("by", .text, "Seconds later in the file; negative is earlier", aliases: ["offset", "delta", "seconds"]), Arg("in", .time, "Or: the first second of the file it should show", aliases: ["source_in", "to"]), .comp,

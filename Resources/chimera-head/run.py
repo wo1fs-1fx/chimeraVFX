@@ -1654,9 +1654,9 @@ class Maker:
                 self.notes.append("It is as long as the song.")
         op["duration"] = round(self.length, 2)
         if plan.get("each"):
-            op["every"] = max(1, min(32, round(plan["each"] * 2)))      # (without a song a beat is half a second)
+            op["beats"] = max(1, min(32, round(plan["each"] * 2)))      # (without a song a beat is half a second)
         elif plan.get("pace") in PACES:
-            op["every"] = PACES[plan["pace"]]
+            op["beats"] = PACES[plan["pace"]]
         if plan["motions"]:
             op["motion"] = plan["motions"][0]["name"]
         if plan.get("speed"):

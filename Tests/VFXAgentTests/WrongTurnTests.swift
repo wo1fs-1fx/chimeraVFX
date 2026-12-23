@@ -413,6 +413,85 @@ import VFXRender
         #expect(try Set(cuts(c)) == ["c1", "c6"])
     }
 
+    /// "If the cuts were meant: undo, then add_transition {…}": the model took its fade back, saw that something was gone, and took its effect back as
+    /// well. The undo says what comes now.
+    @Test func whatFollowsAnUndo() throws {
+        let b = try Bench.colors(), t = Talk(b), fade: JSON = ["project": "trip", "transition": "crossfade", "clip": "all", "at": "end"]
+        let next = #"add_transition {"project": "trip", "transition": "crossfade", "clip": "all"}"#
+        _ = t.call("add_effect", ["project": "trip", "clip": "c2", "effect": "vhs"])
+        #expect(t.call("add_transition", fade).text.contains("undo, then \(next)"))
+        let r = t.call("undo", ["project": "trip"]).text
+        #expect(r.hasPrefix("Undid: ") && r.hasSuffix("\nNext: \(next)"), "\(r)")
+        // Once. After that it is an undo like any other, also when something was changed in between.
+        #expect(!t.call("redo", ["project": "trip"]).text.contains("Next:") && !t.call("undo", ["project": "trip"]).text.contains("Next:"))
+        _ = t.call("add_transition", fade)
+        _ = t.call("set", ["project": "trip", "clip": "c1", "opacity": 50])
+        #expect(!t.call("undo", ["project": "trip"]).text.contains("Next:"))
+        // The call goes to its last brace. Those in a text don't count, and neither does a call that comes later.
+        #expect(Echo.advised(#"undo, then: trim {"clip": "c1", "set": {"text": "a } \" {"}}. See get_clip {"clip": "c1"}."#) == #"trim {"clip": "c1", "set": {"text": "a } \" {"}}"#)
+        #expect(Echo.advised(#"undo, then add_generator with “after”. See get_clip {"clip": "c1"}"#) == nil && Echo.advised(#"undo, then trim {"clip": "c1""#) == nil && Echo.advised("undo brings it back") == nil)
+    }
+
+    /// Everything was taken back at once, and after that the project was “created” six times, each time with the advice to fill it.
+    @Test func aProjectEmptiedByUndo() throws {
+        let b = Bench(), t = Talk(b), dreams: JSON = ["name": "Dreams", "format": "1920x1080", "fps": 30]
+        func clips() throws -> Int { try b.engine.host.load("dreams").mainComp.clips.count }
+        _ = t.call("create_project", dreams)
+        for s in ["One", "Two"] { _ = t.call("add_text", ["project": "dreams", "text": .string(s)]) }
+        _ = t.call("undo", ["project": "dreams", "steps": 10])
+        let back = #"The project dreams is there, but empty: you took 2 steps back with undo. To have all of that back: redo {"project": "dreams", "steps": 2}."#
+        for _ in 0..<2 { let r = t.call("create_project", dreams).text; #expect(r.hasPrefix(back), "\(r)") }
+        #expect(!t.call("redo", ["project": "dreams", "steps": 2]).bad)
+        #expect(try clips() == 2)
+        // One by one is as good, and what was brought back again doesn't count.
+        for _ in 0..<2 { _ = t.call("undo", ["project": "dreams"]) }
+        #expect(t.call("create_project", dreams).text.hasPrefix(back))
+        _ = t.call("redo", ["project": "dreams"]); _ = t.call("undo", ["project": "dreams"])
+        #expect(t.call("create_project", dreams).text.hasPrefix(back))
+        // With another frame it is changed, so there is nothing to bring back any more; and one that was made anew by somebody else is another story.
+        #expect(!t.call("create_project", ["name": "Dreams", "format": "vertical"]).text.contains("redo"))
+        #expect(!Talk(b).call("create_project", ["name": "Dreams", "format": "vertical"]).text.contains("redo"))
+    }
+
+    /// Oil Paint five times on one clip, each time with the same settings: "this is a second one" was no reason to stop.
+    @Test func theSameEffectIsAddedOnce() throws {
+        let b = try Bench.colors(), oil: JSON = ["op": "add_effect", "clip": "c2", "effect": "oil paint", "settings": ["size": 8]]
+        let e = b.ok(oil).data["effect"]?.text ?? "", again = b.ok(oil)
+        #expect(again.message.hasPrefix("Nothing was added: c2") && again.message.contains("has Oil Paint (\(e)) already") && again.message.contains(#"set_effect {"project": "trip", "clip": "c2", "effect": "\#(e)""#), "\(again.message)")
+        #expect(try again.data["effect"]?.text == e && again.warnings.isEmpty && b.clip("c2").effects.count == 1)
+        // It is no step to undo either.
+        #expect(b.ok(["op": "undo"]).message.hasPrefix("Undid: Add Oil Paint")); b.ok(["op": "redo"])
+        // Those that don't have it yet get it.
+        let more = b.ok(["op": "add_effect", "clip": "c1, c2", "effect": "oil paint", "settings": ["size": 8]])
+        #expect(more.message.contains("to c1") && more.warnings.contains { $0.hasPrefix("c2") && $0.contains("had it already") }, "\(more.all)")
+        #expect(b.ok(["op": "add_effect", "clip": "c1, c2", "effect": "oil paint", "settings": ["size": 8]]).message.contains("have Oil Paint already"))
+        // Other settings, a name of its own or another mask are a second one that is wanted. So is one beside another that is switched off or moves.
+        for j in [["settings": ["size": 12]], ["settings": ["size": 8], "called": "Second"]] as [[String: JSON]] {
+            let r = b.ok(.object(["op": "add_effect", "clip": "c2", "effect": "oil paint"].merging(j) { a, _ in a }))
+            #expect(r.message.hasPrefix("Added "), "\(r.message)")
+        }
+        #expect(try b.clip("c1").effects.count == 1 && b.clip("c2").effects.count == 3)
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "oil paint", "enabled": false])
+        #expect(b.ok(["op": "add_effect", "clip": "c1", "effect": "oil paint", "settings": ["size": 8]]).message.hasPrefix("Added "))
+        // Sent the third time in a row, it is time to do something else.
+        let t = Talk(b), glow: JSON = ["project": "trip", "clip": "c3", "effect": "glow"]
+        #expect(t.call("add_effect", glow).text.hasPrefix("Added Glow") && t.call("add_effect", glow).text.hasPrefix("Nothing was added") && t.call("add_effect", glow).text.contains("You are finished"))
+    }
+
+    /// apply_look {"effect": "Honey Hour"} was refused 35 times in a row with "A look has no “effect”. It can have: name, category, base…"
+    @Test func aLookCalledAnEffect() throws {
+        let b = try Bench.colors()
+        #expect(b.ok(["op": "apply_look", "clip": "c1", "effect": "Honey Hour"]).message.contains("c1") && b.ok(["op": "get_clip", "clip": "c1"]).message.contains("Honey Hour"))
+        let r = b.ok(["op": "apply_look", "clip": "c2", "look": "Honey Hour", "effect": "chimeraFX", "settings": "{\"strength\": 70}"])
+        #expect(r.message.contains("the look “Honey Hour” at 70%") && r.warnings.isEmpty, "\(r.all)")
+        #expect(b.ok(["op": "apply_look", "clip": "c2", "effect": "chimerafx.look", "settings": ["strength": 40]]).message.contains("shows at 40% now"))
+        #expect(b.ok(["op": "apply_look", "clip": "c3", "settings": ["exposure": 20, "warmth": 10]]).message.contains("Exposure"))
+        // An effect is added as one. With a look beside it, two things are wanted.
+        #expect(b.ok(["op": "apply_look", "clip": "c4", "effect": "vhs"]).message.contains("Added VHS Tape"))
+        b.no(["op": "apply_look", "clip": "c4", "look": "Honey Hour", "effect": "vhs"], "A look has no “effect”")
+        b.no(["op": "apply_look", "clip": "c5", "effect": "chimeraFX"], "which “look”")
+    }
+
     /// A dissolve at an end of the video joins nothing. Who wanted the clips joined was told that it is done.
     @Test func aFadeSaysThatItJoinsNothing() throws {
         let b = try Bench.colors(), all = #"undo, then add_transition {"project": "trip", "transition": "crossfade", "clip": "all"}"#
@@ -619,7 +698,7 @@ import VFXRender
         #expect(try joined() == (shots.count - 1) / 2)
         #expect(!b.ok(["op": "cut_to_beat", "duration": 8, "every": 4, "replace": true, "transition": "glitch at every second cut"]).message.contains("For only every second"))
         // Shots of one beat have no room for it, and nobody said so.
-        #expect(b.ok(["op": "cut_to_beat", "duration": "4", "every": "1", "replace": true, "transition": "glitch"]).warnings.contains { $0.contains("No cut has Glitch Cut: shots of 0.5 s are too short") && $0.contains("“every”") })
+        #expect(b.ok(["op": "cut_to_beat", "duration": "4", "every": "1", "replace": true, "transition": "glitch"]).warnings.contains { $0.contains("No cut has Glitch Cut: shots of 0.5 s are too short") && $0.contains("“beats”") })
         #expect(try joined() == 0)
     }
 
@@ -717,7 +796,7 @@ import VFXRender
         b.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.street.path), .string(Material.song.path)]])
         b.ok(["op": "add_clip", "media": "m1, m2", "duration": "3", "lane": 0])
         let before = try b.comp, r = b.no(["op": "cut_to_beat", "transition": "glitch", "motion": "slow zoom", "look": "dreamy", "project": "trip", "music": "m3", "every": "2"], "would be seen twice")
-        #expect(try b.comp == before && r.message.contains(#"add_clip {"project": "trip", "media": "m3"}"#) && r.message.contains(#"cut_to_beat {"project": "trip", "music": "m3", "every": "2", "transition": "glitch", "motion": "slow zoom", "look": "dreamy", "replace": true}"#), "\(r.message)")
+        #expect(try b.comp == before && r.message.contains(#"add_clip {"project": "trip", "media": "m3"}"#) && r.message.contains(#"cut_to_beat {"project": "trip", "music": "m3", "beats": "2", "transition": "glitch", "motion": "slow zoom", "look": "dreamy", "replace": true}"#), "\(r.message)")
         #expect(b.ok(["op": "cut_to_beat", "music": "m3", "duration": 4, "replace": false]).warnings.contains { $0.contains("comes after them, at 0:06.00") })
         // With the song under them there are two ways left.
         b.ok(["op": "undo"])

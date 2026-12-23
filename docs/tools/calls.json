@@ -235,6 +235,8 @@
   {"kind": "impossible", "sent": {"name": "delete_range", "arguments": {"project": "trip", "from": 3, "to": 1}}, "refused": true, "says": ["delete_range {\"from\": 1, \"to\": 3}"], "why": "It could be a slip or another number that is wrong, so nothing is deleted"},
   {"kind": "impossible", "sent": {"name": "delete_range", "arguments": {"project": "trip", "from": "end", "to": "2"}}, "refused": true, "says": ["Its last 2 s are delete_range {\"from\": \"end-2\", \"to\": \"end\"}"], "why": "Most likely the last two seconds are meant, but what is deleted has to be certain"},
   {"kind": "impossible", "sent": {"name": "trim", "arguments": {"project": "trip", "in": "0:04", "out": "0:02"}}, "refused": true, "says": ["delete_range {\"from\": \"0:02\", \"to\": \"0:04\"}"]},
+  {"kind": "other name", "sent": {"name": "apply_look", "arguments": {"clip": "all", "effect": "Honey Hour", "project": "Trip"}}, "means": {"name": "apply_look", "arguments": {"project": "trip", "clip": "all", "look": "Honey Hour"}}, "why": "What add_effect calls it. Refused, this call came 35 times in a row"},
+  {"kind": "other shape", "sent": {"name": "apply_look", "arguments": {"clip": "c1", "look": "Honey Hour", "effect": "chimeraFX", "project": "Trip", "settings": "{\"strength\": 70}"}}, "means": {"name": "apply_look", "arguments": {"project": "trip", "clip": "c1", "look": "Honey Hour", "strength": 70}}},
   {"kind": "impossible", "sent": {"name": "mute", "arguments": {"project": "trip", "clip": "c2"}}, "refused": true, "says": ["has no sound", "“mute” is called set here"]},
   {"kind": "impossible", "sent": {"name": "set", "arguments": {"project": "trip", "clip": "c6", "speed": 2}}, "refused": true, "says": ["is a text clip", "“duration”"]},
   {"kind": "impossible", "sent": {"name": "swap_clips", "arguments": {"project": "trip", "clip1": "c1", "clip2": "c1"}}, "refused": true, "says": ["Two different clips"]}
@@ -274,6 +276,25 @@
   {"sent": 3, "refused": true, "says": ["JSON object"]}
 ],
 "talks": [
+  {"about": "“If the cuts were meant: undo, then …”: a model took its fade back, saw that something was gone, and took its effect back as well. The answer of undo says what comes now", "calls": [
+    {"sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "vhs"}}},
+    {"sent": {"name": "add_transition", "arguments": {"project": "trip", "transition": "crossfade", "clip": "all", "at": "end"}}, "says": ["undo, then add_transition {\"project\": \"trip\", \"transition\": \"crossfade\", \"clip\": \"all\"}"]},
+    {"sent": {"name": "undo", "arguments": {"project": "trip"}}, "says": ["Next: add_transition {\"project\": \"trip\", \"transition\": \"crossfade\", \"clip\": \"all\"}"]},
+    {"sent": {"name": "add_transition", "arguments": {"project": "trip", "transition": "crossfade", "clip": "all"}}}
+  ], "means": [{"name": "add_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "vhs"}}, {"name": "add_transition", "arguments": {"project": "trip", "transition": "crossfade", "clip": "all"}}]},
+  {"about": "The same effect with the same settings, sent again and again. It was added five times, one over the other", "calls": [
+    {"sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "Oil Paint", "settings": {"size": 8}}}, "says": ["Added Oil Paint"]},
+    {"sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "Oil Paint", "settings": {"size": 8}}}, "says": ["Nothing was added", "has Oil Paint", "To change it: set_effect {"]},
+    {"sent": {"name": "add_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "Oil Paint", "settings": {"size": 8}}}, "says": ["You are finished"]}
+  ], "means": [{"name": "add_effect", "arguments": {"project": "trip", "clip": "c2", "effect": "Oil Paint", "settings": {"size": 8}}}]},
+  {"about": "A project that undo has emptied, and that is made again: six times in a row, as long as the answer only said how to fill it", "on": "empty", "calls": [
+    {"sent": {"name": "create_project", "arguments": {"name": "Dreams"}}},
+    {"sent": {"name": "add_text", "arguments": {"project": "dreams", "text": "One"}}},
+    {"sent": {"name": "add_text", "arguments": {"project": "dreams", "text": "Two"}}},
+    {"sent": {"name": "undo", "arguments": {"project": "dreams", "steps": 10}}, "says": ["To bring all of that back: redo {\"project\": \"dreams\", \"steps\": 2}"]},
+    {"sent": {"name": "create_project", "arguments": {"name": "Dreams"}}, "says": ["empty: you took 2 steps back with undo", "redo {\"project\": \"dreams\", \"steps\": 2}"]},
+    {"sent": {"name": "redo", "arguments": {"project": "dreams", "steps": 2}}}
+  ], "means": [{"name": "create_project", "arguments": {"name": "Dreams"}}, {"name": "add_text", "arguments": {"project": "dreams", "text": "One"}}, {"name": "add_text", "arguments": {"project": "dreams", "text": "Two"}}]},
   {"about": "The same mistake again: the answer says so, and tells all about the tool and what there is to use it on", "calls": [
     {"sent": {"name": "set", "arguments": {"project": "trip", "clip": "c9", "opacity": 50}}, "refused": true, "saysNot": ["sent before"]},
     {"sent": {"name": "set", "arguments": {"project": "trip", "clip": "c9", "opacity": 50}}, "refused": true, "says": ["This is the call you sent before", "Example: {\"op\": \"set\", \"project\": \"trip\"", "main lane:"]},

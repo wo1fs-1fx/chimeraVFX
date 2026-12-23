@@ -246,13 +246,13 @@ enum Montage {
         let asked = try f.length("duration"), total = song.map { $0.duration > 0 ? $0.duration : 600 } ?? 600
         var length = asked ?? natural.clamped(8, 40)
         if length > total + 0.05 { if asked != nil { call.warn("The music is only \(Show.time(total)) long, so the montage is too.") }; length = total }
-        let everyText = try call.text("every").map { Easing.key($0) }
+        let everyText = try call.text("beats").map { Easing.key($0) }
         let every: Int? = try everyText.flatMap { t in
             if ["energy", "auto", "music", "default"].contains(t) { return nil }
             if ["beat", "everybeat"].contains(t) { return 1 }
             if ["bar", "everybar", "measure", "bars", "downbeat", "downbeats"].contains(t) { return bars.count > 1 && beats.count > 1 ? max(2, Int(((bars[1] - bars[0]) / median(beats)).rounded())) : 4 }
             if t.contains("other") || t.contains("second") { return 2 }
-            guard let n = Int(t.filter(\.isNumber)), (1...32).contains(n) else { throw CommandError("“every” is \"energy\" or a number of beats from 1 to 32, not \(call["every"].map(Read.quoted) ?? "").") }
+            guard let n = Int(t.filter(\.isNumber)), (1...32).contains(n) else { throw CommandError("“beats” is a number from 1 to 32, or \"energy\", not \(call["beats"].map(Read.quoted) ?? "").") }
             return n
         }
         let grid = every == nil ? Montage.grid(beats, bars: bars) : beats
@@ -297,12 +297,16 @@ enum Montage {
             call.warn("“\(w)” is a transition and no look, so \(change == nil ? "it was put between the shots" : "it was ignored").")
             (change, style) = (change ?? d.id, nil)
         }
-        // "glitch at every second cut"
+        // "glitch at every second cut", or "transition_every": 2.
         var nth = 1
+        func often(_ words: [String]) -> Int? { words.lazy.compactMap { ["other": 2, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4][$0] ?? Int($0) }.first?.clamped(1, 50) }
         if let w = change, let r = w.range(of: #"[,(]?\s*\b(at|on|for)?\s*(every|each)\b.*"#, options: [.regularExpression, .caseInsensitive]) {
-            let said = Op.words(String(w[r]))
-            nth = said.lazy.compactMap { ["other": 2, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4][$0] ?? Int($0) }.first?.clamped(1, 50) ?? 1
+            nth = often(Op.words(String(w[r]))) ?? 1
             change = String(w[..<r.lowerBound])
+        }
+        if let s = try call.text("transition_every") {
+            if let n = Read.number(.string(s)).map({ Int($0.value.rounded()).clamped(1, 50) }) ?? often(Op.words(s)) { nth = n } else if !["all", "every", "each", "every cut", "all cuts"].contains(s.lowercased()) { throw CommandError("“transition_every” is a number: 2 for every second cut, not \(Read.quoted(.string(s))).") }
+            if change == nil { call.warn("“transition_every” was left out: it says at which cuts the “transition” is, and there is none.") }
         }
         let cut = try change.flatMap { ["", "none", "no", "cut", "cuts"].contains($0.lowercased()) ? nil : $0 }.map { try Transitions.def($0) }
         // (Who asks for "none" wants none.)
@@ -450,7 +454,7 @@ enum Montage {
         notes.forEach(call.warn)
         // One that was asked for and had room nowhere isn't left out in silence.
         if let cut, r.joins == 0, clips.count > 1 {
-            call.warn("No cut has \(cut.name): " + (clips.count > nth ? "shots of \(Show.seconds(clips[0].duration)) are too short for it. A larger “every” makes them longer." : "there \(clips.count == 2 ? "is only 1 cut" : "are only \(clips.count - 1) cuts")."))
+            call.warn("No cut has \(cut.name): " + (clips.count > nth ? "shots of \(Show.seconds(clips[0].duration)) are too short for it. More “beats” make them longer." : "there \(clips.count == 2 ? "is only 1 cut" : "are only \(clips.count - 1) cuts")."))
         }
         // Which one was meant by "smooth" or "glitchy" is good to know, and how to have it less often.
         let joined = r.joins == 0 ? "" : ", with \(cut?.name ?? accent?.name ?? "a transition") at \(r.joins == clips.count - 1 ? "every cut" : Read.count(r.joins, "cut"))"

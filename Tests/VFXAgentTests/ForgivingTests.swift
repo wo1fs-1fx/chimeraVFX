@@ -328,7 +328,7 @@ import VFXCore
         b.ok(["op": "import_media", "files": .array(files)])
         for f in files { b.ok(["op": "add_clip", "media": f, "lane": 0]) }
         #expect(try b.comp.clips.first { $0.kind == .audio }?.lane == -1 && b.comp.clips.filter { $0.lane == 0 }.count == 2)
-        let r = b.ok(["op": "cut_to_beat", "duration": 8, "every": 4, "look": "crossfade"]), c = try b.comp
+        let r = b.ok(["op": "cut_to_beat", "duration": 8, "beats": 4, "look": "crossfade"]), c = try b.comp
         #expect(c.duration < 8.2 && c.clips.filter { $0.kind == .audio }.count == 1 && r.warnings.contains { $0.contains("took their place") }, "\(r.all)")
         #expect(c.clips.contains { $0.transitionIn?.type == "crossfade" } && !c.clips.contains { $0.kind == .adjustment })
         // Once more takes the place of the first try; the title over it stays.
@@ -348,6 +348,13 @@ import VFXCore
         b.ok(["op": "cut_to_beat", "duration": 8, "every": 2, "transition": "glitch at every second cut"])
         let main = try Timeline.lane(0, of: b.comp), joined = main.indices.filter { main[$0].transitionIn != nil }
         #expect(try b.comp.duration < 8.2 && joined == main.indices.filter { $0 > 0 && $0 % 2 == 0 }, "\(joined)")
+        // Said beside it, as a number or in words. "every" is a word for both, and was sent for the wrong one: the beats have a name of their own.
+        for (every, n) in [(2, 2), ("3", 3), ("every second cut", 2), ("other", 2), ("all", 1)] as [(JSON, Int)] {
+            let r = b.ok(["op": "cut_to_beat", "duration": 8, "beats": 2, "transition": "glitch", "transition_every": every]), row = try Timeline.lane(0, of: b.comp)
+            #expect(row.indices.filter { row[$0].transitionIn != nil } == row.indices.filter { $0 > 0 && $0 % n == 0 } && r.warnings.allSatisfy { !$0.contains("transition_every") }, "\(every.string()): \(r.all)")
+        }
+        #expect(b.ok(["op": "cut_to_beat", "duration": 8, "beats": 2, "transition_every": 2]).warnings.contains { $0.contains("there is none") })
+        b.no(["op": "cut_to_beat", "duration": 8, "transition": "glitch", "transition_every": "sometimes"], "“transition_every” is a number")
     }
 
     /// "to" is a time, and for others the place of the file.
