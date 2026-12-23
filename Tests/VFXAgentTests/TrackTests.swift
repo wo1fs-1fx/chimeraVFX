@@ -118,6 +118,12 @@ import simd
         #expect(try b.clip("c2").masks.first?.props["center"]?.isAnimated ?? false)
         b.ok(["op": "add_effect", "clip": "c2", "effect": "grain"])
         b.no(["op": "track", "clip": "c2", "box": box(1), "at": 1, "effect": "grain"], "no center", "mask")
+        // What is locked can be followed, but its effects stay as they are.
+        b.ok(["op": "set", "clip": "c2", "locked": true])
+        let shut = try b.clip("c2")
+        b.no(["op": "track", "clip": "c2", "box": box(1), "at": 1, "effect": "mask", "to": 1.3], "locked")
+        b.ok(["op": "track", "clip": "c2", "box": box(1), "at": 1, "attach": "c3", "to": 1.3])
+        #expect(try b.clip("c2") == shut && b.clip("c3").parent != nil)
     }
 
     /// Somebody who sees only single pictures can tell from the answer whether it was the right thing.

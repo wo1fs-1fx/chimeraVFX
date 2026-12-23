@@ -363,12 +363,16 @@ public struct Clip: Hashable, Sendable, Identifiable {
 
 extension Clip {
     /// Whether `slowMotion` is of any use to it: a video, or a nested composition with one in it, however deep.
-    public func playsVideo(in p: Project) -> Bool { kind == .video || kind == .comp && p.showsVideo(comp, except: []) }
+    public func playsVideo(in p: Project) -> Bool {
+        var seen: Set<ID> = []
+        return kind == .video || kind == .comp && p.showsVideo(comp, &seen)
+    }
 }
 private extension Project {
-    func showsVideo(_ id: ID?, except: Set<ID>) -> Bool {
-        guard let c = comp(id), !except.contains(c.id) else { return false }
-        return c.clips.contains { $0.kind == .video } || c.clips.contains { $0.kind == .comp && showsVideo($0.comp, except: except.union([c.id])) }
+    /// Looks into each composition once, however often it is used.
+    func showsVideo(_ id: ID?, _ seen: inout Set<ID>) -> Bool {
+        guard let c = comp(id), seen.insert(c.id).inserted else { return false }
+        return c.clips.contains { $0.kind == .video } || c.clips.contains { $0.kind == .comp && showsVideo($0.comp, &seen) }
     }
 }
 

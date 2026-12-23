@@ -65,6 +65,18 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
         }
     }
 
+    /// A counter in a text rounds down what a slider says: a hair too little shows every number a frame late.
+    @Test func countsOnTheFrame() {
+        for fps in Self.rates {
+            let r = FrameRate(fps), end = r.time(ofFrame: 10 * 12), p = Prop(0, keys: [Keyframe(0, 0), Keyframe(end, 12)]), q = Prop(.point(.zero), keys: [Keyframe(0, .point(.zero)), Keyframe(end, .point(Vec2(12, -24)))])
+            for n in 0...12 {
+                let t = r.time(ofFrame: 10 * n), v = p.keyed(at: t, path: false).number, w = q.keyed(at: t, path: true).point
+                #expect(abs(v - Double(n)) < 1e-12 && (w - Vec2(Double(n), Double(-2 * n))).length < 1e-12, "\(fps) fps: \(v), \(w) in place of \(n)")
+                if n > 0 { #expect(p.keyed(at: r.time(ofFrame: 10 * n - 1), path: false).number < Double(n) - 0.05) }
+            }
+        }
+    }
+
     // MARK: Limits
 
     /// Curves that go past their end stay inside what the setting allows, and in whole numbers where it wants them.

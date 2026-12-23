@@ -15,8 +15,6 @@ final class Helper {
     @ObservationIgnored private let halt = OSAllocatedUnfairLock(initialState: false)
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private let host: AppHost
-    /// Says what it is doing, in some words, with how far it is and the button that stops it.
-    @ObservationIgnored private var tell: (@MainActor (String) -> Void)?
     @ObservationIgnored let engine: CommandEngine
 
     init(_ m: AppModel) {
@@ -26,34 +24,35 @@ final class Helper {
         engine.stops = { [halt] in halt.withLock { $0 } }
     }
 
-    /// Returns whether it has begun. When another project was opened meanwhile, the work is still done in this one, and nobody hears of it (`then`).
+    /// Begins with it, unless something else is still going on. When its project was closed meanwhile it is finished all the same, but `then`
+    /// doesn't hear of it: in another project the same ids are other things.
     /// - Parameter stops: it says how far it is, and can be stopped: with its button or Escape. What is done by then stays.
     @discardableResult
     func run(_ name: String, _ words: String, _ command: JSON, stops: Bool = false, then: @escaping @MainActor (CommandResult) -> Void) -> Bool {
-        guard let model, let id = model.project?.id else { return false }
-        guard doing == nil else { tell?("One moment, please: “\(doing ?? "")” is still going on."); return false }
+        guard let model, let project = model.project else { return false }
+        guard doing == nil else { model.say("One moment, please: “\(doing ?? "")” is still going on."); return false }
         doing = name; part = 0
         halt.withLock { $0 = false }
         host.name = name
         let stop: @MainActor () -> Void = { [halt] in halt.withLock { $0 = true } }, buttons: [AppModel.Toast.Button] = stops ? [.init(title: "Stop", run: stop)] : []
         let share: @MainActor () -> Double = { [weak self] in self?.part ?? 0 }
-        if stops { model.giveUp = stop }
-        tell = { model.say($0, busy: true, share: stops ? share : nil, buttons) }
+        let tell: @MainActor () -> Void = { model.say(words, busy: true, share: stops ? share : nil, buttons) }
+        model.ongoing = ({}, stops ? stop : nil)
         var c = command.object ?? [:]
-        c["project"] = .string(id)
+        c["project"] = .string(project.id)
         c["comp"] = .string(model.compID)
         let engine = engine, order = JSON.object(c), news: CommandEngine.Progress = { [weak self] k, _ in DispatchQueue.main.async { MainActor.assumeIsolated { self?.part = k } } }
         // What is done in a blink needs no words.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { MainActor.assumeIsolated { [weak self] in
-            if self?.doing == name { self?.tell?(words) }
+            if self?.doing == name { model.ongoing?.tell = tell; tell() }
         } }
         DispatchQueue.global(qos: .userInitiated).async {
             let r = engine.run(order, who: name, progress: news)
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                self?.doing = nil; self?.tell = nil
-                if stops { model.giveUp = nil }
+                self?.doing = nil
+                model.ongoing = nil
                 if model.toast?.busy ?? false { model.endToast() }
-                if model.project?.id == id { then(r) }
+                if model.project?.id == project.id { then(r) } else { model.say("“\(name)” \(r.ok ? "is done" : "didn’t work") in “\(project.name)”.", bad: !r.ok) }
             } }
         }
         return true

@@ -65,15 +65,16 @@ import VFXCore
         b.ok(["op": "animate", "clip": .string(card), "property": "position", "from": "-300, 0", "to": "0, 100", "start": 0, "end": 3])
         b.ok(["op": "set", "clip": .string(own), "parent": .string(card)])
         b.ok(["op": "add_marker", "at": 1.5, "name": "hit"])
+        let words = b.ok(["op": "add_text", "text": "Every word of it", "at": 0, "duration": 4]).clip
         var tried = 0
         for l in Guide.expressions.components(separatedBy: "\n") where l.hasPrefix("- ") && l.contains("`") {
-            let property = String(l.dropFirst(2).prefix { $0 != ":" }), code = l.components(separatedBy: "`")[1]
-            let r = b.ok(["op": "set_expression", "clip": .string(own), "property": .string(property), "expression": .string(code)])
+            let property = String(l.dropFirst(2).prefix { $0 != ":" }), code = l.components(separatedBy: "`")[1], on = property == "text" ? words : own
+            let r = b.ok(["op": "set_expression", "clip": .string(on), "property": .string(property), "expression": .string(code)])
             #expect(r.warnings.allSatisfy { $0.contains("Nothing can be heard") || $0.contains("waits for beats") }, "\(code): \(r.warnings)")
-            b.ok(["op": "set_expression", "clip": .string(own), "property": .string(property), "expression": ""])
+            b.ok(["op": "set_expression", "clip": .string(on), "property": .string(property), "expression": ""])
             tried += 1
         }
-        #expect(tried == 23, "\(tried)")
+        #expect(tried == 25, "\(tried)")
         for j in try examples(Guide.expressions) {
             let r = Bench().engine.run(j, who: "tester")
             #expect(r.ok && r.picture != nil && r.warnings.isEmpty, "\(r.message) \(r.warnings)")
