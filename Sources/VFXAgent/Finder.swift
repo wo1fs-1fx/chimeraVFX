@@ -71,6 +71,8 @@ final class Finder {
     private var isBut = false
     /// What “except” and “all but …” left out.
     private(set) var spared: Set<ID> = []
+    /// Those of them that had been named.
+    private(set) var omitted: Set<ID> = []
 
     init(project: Project, comp: Comp, open: OpenState?, call: Call) { self.project = project; self.comp = comp; self.open = open; self.call = call }
 
@@ -94,6 +96,7 @@ final class Finder {
         if left.isEmpty { throw CommandError("Nothing was changed: \(Finder.some(all)) \(all.count == 1 ? "is" : "are") all that was named, and \(all.count == 1 ? "it is" : "they are") to be left out.") }
         if !along.isEmpty { call.warn("\(Finder.some(along)) \(along.count == 1 ? "is" : "are") linked to what is left out, so \(along.count == 1 ? "it was" : "they were") left out, too.") }
         spared.formUnion(stay)
+        omitted.formUnion(stay.intersection(all.map(\.id)))
         return left
     }
 

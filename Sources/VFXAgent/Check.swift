@@ -290,7 +290,7 @@ enum Check {
                     let first = title(k), next = title(o)
                     guard told.insert([first.id, next.id]).inserted else { continue }
                     if out.count == 2 { more += 1; continue }
-                    let fits = first.end + next.end - next.start < Edits.pictureEnd(c) + c.frame
+                    let fits = first.end + next.end - next.start < Edits.pictureEnd(c) + c.frame && !c.isLocked(o)
                     out.append("\(k.label) and \(o.label) lie over each other now, from \(Show.time(max(k.start, o.start))) to \(Show.time(min(k.end, o.end))). \(fits ? "To let \(o.id) come after \(k.id): \(Show.call("move", ["clip": .string(o.id), "to": .number(first.end.tidy)]))." : "Give one of them another “position” or time.")")
                 }
             }
@@ -342,14 +342,16 @@ enum Check {
             let ends = under.prefix(4).compactMap(fit).joined(separator: ", then ")
             // (A song from the start that went along with the first picture belongs there again.)
             let went = all.count == 1 && isSound && first.start > e && was?.clip(first.clip.id).map { $0.start < e } ?? false
-            if after.isEmpty, !went { way = ends.isEmpty ? "" : " To let \(all.count == 1 ? "it" : "them") end with the picture: \(ends)." }
+            if all.contains(where: { c.isLocked($0.clip) }) {}
+            else if after.isEmpty, !went { way = ends.isEmpty ? "" : " To let \(all.count == 1 ? "it" : "them") end with the picture: \(ends)." }
             // (Under the pictures it would be heard twice where it plays already.)
             else if all.count == 1, isSound, !went, let twin = c.clips.first(where: { $0.id != first.clip.id && $0.kind == .audio && $0.media == first.clip.media && $0.start < pictures - e }) { way = " \(Show.big(twin.id)) plays the same under the pictures already. To take this one away: \(Show.call("delete_clips", ["clip": .string(first.clip.id)]))." }
             else if all.count == 1, isSound { way = " \(went ? "It begins at \(Show.time(first.start)) now. " : "")To have it under the pictures\(went ? " from the start" : ""): \(first.end - first.start > pictures ? Show.call("set", Tune.fit(first.clip, until: pictures, from: 0)) : Show.call("move", ["clip": .string(first.clip.id), "to": 0]))." }
             else if all.count == 1 { way = " To lay it over the last picture: \(Show.call("move", ["clip": .string(first.clip.id), "to": .number(max(0, pictures - (first.end - first.start)).tidy)]))." }
             else if all.allSatisfy({ $0.clip.kind == .audio }) { way = " To let the sound end with the picture: \(ends)\(under.isEmpty ? "" : ", then ")\(Show.call("delete_clips", ["clip": .string(after.map(\.clip.id).joined(separator: ", "))]))." }
             let place = c.id == p.main ? "" : " in “\(c.name)”"
-            return "\(Show.big(Read.list(all.prefix(4).map(\.name))))\(all.count > 4 ? " and \(all.count - 4) more" : "") \(all.count == 1 ? "goes" : "go") on \(Show.seconds(end - pictures)) after the last picture\(pictures > Edits.pictureEnd(c) + e ? "" : " on the main lane")\(place), which ends at \(Show.time(pictures)); the background is \(c.background == .black ? "black" : "empty") there.\(way)"
+            let who = all.count > 4 ? "\(all.prefix(3).map(\.name).joined(separator: ", ")) and \(all.count - 3) more" : Read.list(all.map(\.name)), far = end - (all.map(\.end).min() ?? end) > e ? "up to " : ""
+            return "\(Show.big(who)) \(all.count == 1 ? "goes" : "go") on \(far)\(Show.seconds(end - pictures)) after the last picture\(pictures > Edits.pictureEnd(c) + e ? "" : " on the main lane")\(place), which ends at \(Show.time(pictures)); the background is \(c.background == .black ? "black" : "empty") there.\(way)"
         }
     }
 
@@ -405,6 +407,30 @@ enum Check {
             : item(", and its file isn't longer. Shorten the pictures, or add something for the rest.", nil)
     }
 
+    /// The call that puts clips in front of everything. A title goes there by one of its clips.
+    private static func forward(_ list: [Clip], _ p: Project, _ c: Comp) -> JSON {
+        let ids = list.map { Titles.main(Titles.parts($0.id, c))?.id ?? $0.id }.reduce(into: [ID]()) { if !$0.contains($1) { $0.append($1) } }
+        return ["op": "move", "project": .string(p.id), "clip": .string(ids.joined(separator: ", ")), "lane": "front"]
+    }
+
+    /// Words that could be seen before and lie behind a picture that fills the frame now, as long as they last. So do pictures that were put behind it.
+    static func buried(_ p: Project, since old: Project) -> [String] {
+        p.comps.compactMap { c -> String? in
+            guard let was = old.comp(c.id), was.clips != c.clips else { return nil }
+            func isSeen(_ k: Clip, _ p: Project, _ c: Comp) -> Bool {
+                k.enabled && !c.lane(k.lane).hidden && [0.5, 0.1, 0.3, 0.7, 0.9].contains { i in let t = k.start + k.duration * i; return !c.clips.contains { $0.lane > k.lane && hides($0, at: t, p, c) } }
+            }
+            let gone = c.clips.filter { k in
+                guard k.lane != 0, k.enabled, !c.lane(k.lane).hidden, isBehind(k, p, c), let o = was.clip(k.id), [.text, .shape].contains(k.kind) || o.lane != k.lane && [.image, .video, .comp].contains(k.kind) else { return false }
+                return !isSeen(k, p, c) && isSeen(o, old, was) && !c.clips.contains { $0.matte?.clip == k.id }
+            }
+            guard !gone.isEmpty, let fix = forward(gone, p, c).object else { return nil }
+            // (A title is one thing with the shapes that only cut its words.)
+            let names = Titles.grouped(gone + c.clips.filter { m in gone.contains { $0.matte?.clip == m.id } }, c).map(\.name), it = names.count == 1 ? "it" : "them", who = names.count > 4 ? "\(names.prefix(3).joined(separator: ", ")) and \(names.count - 3) more" : Read.list(names)
+            return "\(who.hasPrefix("the ") ? "T" + who.dropFirst() : who) can't be seen any more: a picture that fills the frame lies in front of \(it).\(gone.contains(where: c.isLocked) ? "" : " To have \(it) in front: \(Show.call("move", .object(fix.filter { !["op", "project"].contains($0.key) }))).")"
+        }
+    }
+
     /// Words that a picture in front of them hides, and how they come out again.
     private static func hidden(_ p: Project, _ c: Comp) -> [Item] {
         var found: [(over: Clip, words: [Clip])] = []
@@ -416,7 +442,8 @@ enum Check {
         let gone = Set(found.flatMap { $0.words.map(\.id) })
         return found.map { m, list in
             Item(text: "\(Finder.some(list, 4)) can't be seen: \(m.label) lies in front of \(list.count == 1 ? "it" : "them") and fills the frame.", clips: list.map(\.id) + [m.id], time: settled(list[0]),
-                 fix: ["op": "move", "project": .string(p.id), "clip": .string(m.id), "lane": .num(max(1, list.map(\.lane).min() ?? 1))])
+                 // (Under the main lane nothing is seen, whatever is moved there.)
+                 fix: m.lane == 0 || list.contains { $0.lane < 0 } ? forward(list, p, c) : ["op": "move", "project": .string(p.id), "clip": .string(m.id), "lane": .num(max(1, list.map(\.lane).min() ?? 1))])
         } + c.clips.filter { isText($0, c) && !gone.contains($0.id) }.prefix(400).compactMap { k in
             // A box or a picture that is smaller than the frame can lie on the words as well.
             let t = settled(k)

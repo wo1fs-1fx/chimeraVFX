@@ -25,7 +25,10 @@ struct Setter {
         // New words for "the title" are for its main line.
         let words = Easing.key(call["clip"]?.text ?? "").hasPrefix("title") ? Set(all.map(\.name).filter { ["text", "content", "words", "caption", "title"].contains(Easing.key($0)) }) : []
         var kept: [Clip] = []
-        for id in ids {
+        // To another lane those of the main lane go first, from its end: without its first clip the others close up, and all of them came to lie at 0.
+        let lanes = ids.count > 1 && all.contains { ["lane", "track", "layer"].contains(Easing.key($0.name)) }
+        let row = lanes ? p.comp(comp).map { c in Timeline.lane(0, of: c).map(\.id).filter(ids.contains).reversed() } ?? [] : []
+        for id in row + ids.filter({ !row.contains($0) }) {
             var changes: [String] = []
             let title = some ? p.comp(comp).map { Titles.parts(id, $0) } ?? [] : [], list = title.isEmpty ? all : all.filter { !Titles.isCommon($0.name) }
             if !title.isEmpty, titles.isDisjoint(with: title.map(\.id)) {
@@ -66,6 +69,7 @@ struct Setter {
             }
             if let i = out.firstIndex(where: { $0.0 == id }) { out[i].1 += changes } else if !changes.isEmpty { out.append((id, changes)) }
         }
+        if row.count > 1 { out.sort { (ids.firstIndex(of: $0.0) ?? ids.count) < (ids.firstIndex(of: $1.0) ?? ids.count) } }
         // “The title” is off when all of it is: its boxes and lines stayed behind.
         let light = all.filter { ["enabled", "visible", "shown", "show", "active", "hidden", "hide", "disabled", "opacity", "transparency"].contains(Easing.key($0.name)) }
         if !light.isEmpty, Easing.key(call["clip"]?.text ?? "").hasPrefix("title"), let c = p.comp(comp) {
@@ -172,7 +176,7 @@ struct Setter {
         }
         return slot.spec.kind == .text ? "\(slot.name) is now “\(new.text.replacingOccurrences(of: "\n", with: " / "))”"
             // (An arrow stands for a movement: “scale 100% → 120%” was taken for the zoom that had been asked for.)
-            : slot.owner == .clip && ["scale", "rotation", "opacity"].contains(slot.spec.id) ? "\(slot.name) is \(slot.show(new)) now, all the time (it was \(slot.show(old)))" : "\(slot.name) \(slot.show(old)) → \(slot.show(new))"
+            : slot.owner == .clip && ["scale", "rotation", "opacity"].contains(slot.spec.id) ? "\(slot.name) is \(slot.show(new)) now, all the time\(was.keys.isEmpty ? " (it was \(slot.show(old)))" : "")" : "\(slot.name) \(slot.show(old)) → \(slot.show(new))"
     }
 
     /// "glow.enabled": an effect of the clip goes off and on, and stays on it.
@@ -282,6 +286,7 @@ struct Setter {
             guard let s = v.text?.lowercased(), let n = Palette.names.first(where: { $0 == s }) ?? ["red": "brick", "purple": "violet", "blue": "ice", "yellow": "amber", "orange": "amber", "pink": "rose", "gray": "slate", "grey": "slate"][s] else {
                 throw CommandError("“\(name)” is the color of the clip on the timeline: \(Read.list(Palette.names, "or")). To color the picture use an effect or a look (apply_look).")
             }
+            if Easing.key(name) == "color" { call.warn("“label” is the color of the clip on the timeline; nobody sees it in the video. To color the picture use an effect or a look (apply_look).") }
             return change("label", k.color ?? "none", n) { $0.color = n }
         case "enabled", "visible", "shown", "active", "show": return try toggle("enabled", k.enabled) { $0.enabled = $1 }
         case "hidden", "disabled", "hide": return try toggle("enabled", k.enabled, inverted: true) { $0.enabled = $1 }
@@ -655,13 +660,27 @@ struct Setter {
         return "\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long (\(Show.span(n)))\(carried ? ", its movement goes along" : "")"
     }
 
+    /// Why a clip isn't on the lane that was named.
+    static func missed(_ lane: Int, _ was: Clip, _ now: Clip) -> String {
+        was.kind == .audio && lane >= 0 ? "Sounds stay on the lanes below the pictures, so \(now.id) is on lane \(now.lane)." : "Lane \(lane) has no room there, so \(now.id) went to lane \(now.lane)."
+    }
+
+    /// How many lanes some clips go, so that the first of them is on the one that was named. Below the main lane all of them have to be: one that got
+    /// into its row on the way would push the pictures apart.
+    static func lanes(_ clips: [Clip], _ first: Clip, to lane: Int, _ c: Comp) -> Int {
+        let seen = clips.filter { $0.kind != .audio }, own = Set(clips.map(\.id)), by = lane - first.lane
+        guard lane < 0, seen.contains(where: { $0.lane >= 0 && $0.lane + by >= 0 }), let top = seen.map(\.lane).max() else { return by }
+        func isTaken(_ d: Int) -> Bool { seen.contains { k in c.clips.contains { !own.contains($0.id) && $0.lane == k.lane + d && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 } } }
+        return stride(from: lane - top, to: -200, by: -1).first { !isTaken($0) } ?? lane - top
+    }
+
     /// Moves a clip, with what is linked to it, and says where it ended up. nil when it stayed.
     static func move(_ k: Clip, to t: Double, lane: Int?, except own: Set<ID> = [], _ call: Call, _ comp: ID, in p: inout Project) -> String? {
         guard let c = p.comp(comp) else { return nil }
         let at = max(0, t), along = Edits.partners([k.id], c).subtracting(own)
         Timeline.move(along.union([k.id]), by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp: comp, in: &p)
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
-        if let lane, n.lane != lane { call.warn("Lane \(lane) has no room there, so \(k.id) went to lane \(n.lane).") }
+        if let lane, n.lane != lane { call.warn(Setter.missed(lane, k, n)); if n.lane == k.lane { call.limited = true } }
         if c.magnetic, n.lane == 0, abs(n.start - at) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(n.start)), not \(Show.time(at)). Clips on other lanes can be anywhere.") }
         if n.start == k.start && n.lane == k.lane { return nil }
         return "moved to \(Show.span(n)) on \(Show.lane(n.lane))\(Edits.with(along))"
