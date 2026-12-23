@@ -522,7 +522,8 @@ enum Output {
         guard let id = try call.text("export") ?? all.last(where: { !$0.isOver })?.id ?? all.last?.id else { return CommandResult("Nothing has been exported since \(call.engine.host is FileHost ? "this program" : "the app") started.", data: ["exports": []]) }
         guard x[id] != nil else { throw CommandError("There is no export “\(id)”.\(all.isEmpty ? "" : " There are: \(all.suffix(8).map { "\($0.id) (\($0.state.rawValue))" }.joined(separator: ", ")).")") }
         guard let j = x.wait(id, wait, news: call.progress) else { throw CommandError("There is no export “\(id)”.") }
-        let others = call.has("export") ? [] : all.filter { $0.id != id }.suffix(5)
+        // (As they are now: while this one was waited for they went on.)
+        let others = call.has("export") ? [] : x.all.filter { $0.id != id }.suffix(5)
         var r = report(j, call, nil)
         r.ok = true
         if !others.isEmpty { r.message += "\n" + others.map(\.text).joined(separator: "\n") }

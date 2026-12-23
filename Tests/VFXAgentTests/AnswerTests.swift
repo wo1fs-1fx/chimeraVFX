@@ -119,10 +119,13 @@ import VFXRender
         #expect(b.k(snow.clip).effects[0].params == [:] && snow.all.contains(#"set_effect {"clip": "\#(snow.clip)", "effect": "snow", "preset": "Quiet Night"}"#), "\(snow.all)")
         b.ok(["op": "add_effect", "clip": "c3", "effect": "halftone", "settings": ["size": 12, "ink": "red"]])
         let had = try b.clip("c3").effects
-        b.no(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "small dots"], "Presets: Comic")
+        b.no(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "small lines"], "Presets: Comic")
         b.no(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "dots"], #"set_effect {"clip": "c3", "effect": "\#(had[0].id)", "preset": "Giant Dots"}"#)
         b.ok(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "Halftone"])
         #expect(try b.clip("c3").effects == had)
+        // Dots are what it is made of, so they can be small, and the rest stays as it was.
+        b.ok(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "small dots"])
+        #expect(try b.clip("c3").effects[0].params == had[0].params.merging(["size": Prop(.number(7.2))]) { $1 })
         b.ok(["op": "add_effect", "clip": "c5", "effect": "controls", "settings": ["slider": 40]])
         #expect(try b.ok(["op": "set_effect", "clip": "c5", "effect": "controls", "preset": "smooth"]).all.contains("has no presets") && !b.clip("c5").effects[0].params.isEmpty)
         // Faded colors are no fade.
@@ -133,10 +136,13 @@ import VFXRender
     @Test func howMuchInPlaceOfAPreset() throws {
         let b = try Bench.colors()
         for (e, w, id, v) in [("glow", "strong", "amount", 150), ("glow", "strong glow", "amount", 150), ("glow", "subtle", "amount", 60), ("filmGrain", "heavy grain", "amount", 81), ("vignette", "light", "amount", 43), ("gaussianBlur", "light blur", "radius", 8),
-                              ("gaussianBlur", "radius 20", "radius", 20), ("kaleidoscope", "8 segments", "segments", 8), ("vhs", "no colors", "saturation", 0)] {
+                              ("gaussianBlur", "radius 20", "radius", 20), ("kaleidoscope", "8 segments", "segments", 8), ("vhs", "no colors", "saturation", 0),
+                              ("vhs", "strong colors", "saturation", 173), ("vhs", "soft colors", "saturation", 69), ("colorAdjust", "strong colors", "saturation", 70), ("halftone", "small dots", "size", 7.2), ("filmGrain", "large grain", "size", 3.9)] as [(String, String, String, Double)] {
             let r = b.ok(["op": "add_effect", "clip": "c1", "effect": .string(e), "preset": .string(w), "called": .string("\(e) \(w)")])
-            #expect(try b.clip("c1").effects.last?.params == [id: Prop(.number(Double(v)))], "\(e) \(w): \(r.all)")
+            #expect(try b.clip("c1").effects.last?.params == [id: Prop(.number(v))], "\(e) \(w): \(r.all)")
         }
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "vhs", "preset": "heavy noise, no colors", "called": "two"])
+        #expect(try b.clip("c1").effects.last?.params == ["noise": Prop(.number(82)), "saturation": Prop(.number(0))])
         // Beside a number of its own it says nothing more, and on one that is there only that setting changes.
         b.ok(["op": "add_effect", "clip": "c2", "effect": "glow", "preset": "strong", "settings": ["amount": 40, "tint": "red"]])
         #expect(try b.clip("c2").effects[0].params["amount"]?.value.number == 40)
@@ -438,6 +444,9 @@ import VFXRender
         #expect(try part.message.hasPrefix("Took out 0:02.00–0:03.00 (1 s). c1 “Solid” stayed whole, so the rest of 0:01.00–0:03.00 is still there.") && b.clip("c6").end == 2 && b.row().hasPrefix("c1 0-2, c2 2-3, c3 3-5"), "\(part.all)")
         b.ok(["op": "undo"])
         #expect(b.ok(["op": "delete_range", "from": 0.5, "to": 1, "keep": "c1"]).message.contains("c1 “Solid” is on the main lane, and “keep” says that it stays"))
+        // Around a clip that stays the music jumps twice.
+        #expect(b.ok(["op": "delete_range", "from": 1, "to": 5, "keep": "c2"]).all.contains("was cut as well and jumps at 0:01.00 and 0:03.00."))
+        b.ok(["op": "undo"])
         // (The music ends where the video ends then.)
         let soft = b.ok(["op": "delete_range", "from": 5, "to": "end", "keep": "c4", "fadeOut": 1]), sounds = try b.comp.clips.filter { $0.kind == .audio }
         #expect(sounds.map(\.end) == [5, 7] && sounds.map { $0.prop("fadeOut").value.number } == [0, 1], "\(soft.all)")
@@ -445,6 +454,20 @@ import VFXRender
         // Where the song is all there is, “keep” would leave nothing to take out.
         let alone = try Bench.trip(), only = alone.ok(["op": "add_clip", "media": .string(Material.song.path)]).clip, r = alone.ok(["op": "delete_range", "from": 2, "to": 4])
         #expect(r.warnings == ["\(only) “song” jumps at 0:02.00 now."], "\(r.all)")
+    }
+
+    /// A cut that lacks its start or its end is asked back with what it can mean, and never with times that nobody named: that call would delete something.
+    @Test func aCutWithoutAnEnd() throws {
+        let b = try Bench.colors(), before = try b.comp
+        b.no(["op": "delete_range", "from": 3, "keep": "texts"], #"To take out all from 0:03.00 on: delete_range {"project": "trip", "from": 3, "to": "end", "keep": "texts"}. To take out a part: delete_range {"project": "trip", "from": 3, "to": "<end>", "keep": "texts"}."#)
+        b.no(["op": "delete_range", "to": 3], #"To take out all before 0:03.00: delete_range {"project": "trip", "from": 0, "to": 3}. To take out a part: delete_range {"project": "trip", "from": "<start>", "to": 3}."#)
+        b.no(["op": "delete_range", "clip": "c2"], #"To delete all of c2 “Solid”: delete_clips {"clip": "c2"}. To take out a part: delete_range {"#, #""clip": "c2""#)
+        for call in [["to": 0], ["from": 0], ["to": "end"], ["from": 3, "clip": "c2"], [:], ["from": 99], ["from": "beat 4"], ["from": 3, "keep": 1000]] as [[String: JSON]] {
+            let r = b.no(.object(call.merging(["op": "delete_range"]) { a, _ in a })).message
+            #expect(!r.contains("Example") && r.components(separatedBy: "delete_range {").count == 2 && r.contains("<"), "\(r)")
+        }
+        #expect(try b.comp == before)
+        #expect(try b.ok(["op": "delete_range", "from": "end-2"]).all.contains("read as the end of the video") && b.comp.duration == 8)
     }
 
     /// What closes up can run into what stayed whole on its lane: then both play at once, or one lies in front of the other.

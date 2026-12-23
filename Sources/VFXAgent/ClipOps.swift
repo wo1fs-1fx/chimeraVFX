@@ -693,11 +693,16 @@ public enum Adding {
     // MARK: Text, shapes, colors
 
     static func text(_ call: Call) throws -> CommandResult {
-        let words = Read.plain(try call.text("text") ?? "")
+        let given = try call.text("text") ?? "", words = Read.plain(given), isBold = given.range(of: #"(?is)^\s*<(b|strong)>((?!</\1).)*</\1>\s*$"#, options: .regularExpression) != nil
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CommandError("“text” is empty: what should it say?") }
         try Missing.words([words])
         var more = call.takeRest()
         for a in ["position", "size", "color", "font"] { if let v = call[a] { more.append((a, v)) } }
+        if Read.untagged(given) != given {
+            let all = isBold && !more.contains { ["bold", "weight"].contains(Easing.key($0.name)) }
+            if all { more.append(("weight", 800)) }
+            call.warn("Tags like <b> aren't shown: a text has one look all through.\(all ? " All of it is bold." : " For bold letters: “weight”: 800.")")
+        }
         if let (k, same) = try there(words, more, call) {
             let c = try call.finder(call.project()).comp
             return CommandResult("Nothing was added: \(k.label) \(same ? "is there already, at \(Show.span(k)), and looks like that." : "says that already, at \(Show.span(k)). For a second one say where or when, with “position” or “at”.")\(unseen(k, c))\n\(changes(k))", data: ["clip": .string(k.id), "clips": .list([k.id])])
@@ -1094,7 +1099,7 @@ public enum Adding {
             try set.apply(place.filter { $0.name != "scale" }, to: ids, in: &p)
             let isPlaced = call.has("position") || place.contains { Titles.isPlace($0.name) }
             if !place.contains(where: { Titles.isPlace($0.name) }) { Titles.dodge(ids, f.comp.id, call, in: &p) }
-            // A movement as add_text has it comes to the design's own. (One that isn't known costs nobody the title.)
+            // A movement as add_text has it takes the place of the design's own. (One that isn't known costs nobody the title.)
             moves = []
             var odd: [String] = []
             for w in ways {

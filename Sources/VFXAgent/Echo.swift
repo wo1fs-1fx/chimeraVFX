@@ -24,8 +24,8 @@ struct Echo {
         /// The call that is to follow after an undo, as long as nothing else was changed. The other way round to the trim: a small model took its fade
         /// back, saw that something was gone, and took back one thing more.
         var next: (call: String, at: Int)?
-        /// How many steps were taken back since something was changed, and whether clips went with them. Emptied like that it was “created” six more times.
-        var back: (steps: Int, clips: Bool)?
+        /// How many steps were taken back since something was changed, whether clips went with them, and when. Emptied like that it was “created” six more times.
+        var back: (steps: Int, clips: Bool, when: Double)?
     }
     private var memory: [ID: Memory] = [:]
     /// What projects were called in the calls, with the ids that turned out to be meant.
@@ -135,7 +135,7 @@ struct Echo {
         // (A batch with a step that fails each time isn't done.)
         let failed = r.message.split(whereSeparator: \.isNewline).map { $0.replacingOccurrences(of: #"^(\d+)\. FAILED (\w+):"#, with: "\u{1}Step $1 ($2):", options: .regularExpression) }.first { $0.hasPrefix("\u{1}") }?.dropFirst()
         let rest = failed.map { "\(n == 2 ? $0.prefix { $0 != ":" } + " failed again" : "\($0)\nIt fails each time"). Correct it, or leave it out." } ?? wrong(now.warnings) ?? "\(missing)If nothing\(lacks.isEmpty ? " that was asked for" : "") is missing, it is done: \(Show.call("export_video", ["project": .string(id)])) writes the file, if one is wanted."
-        if n == 2 { out.message = "\(idle ? "" : "The same again changed nothing more. ")\(idle ? r.message : r.message.replacingOccurrences(of: CommandEngine.still, with: ""))\n\(rest)"; return out }
+        if n == 2 { out.message = "\(idle ? "" : "The same again changed nothing more. ")\(idle ? r.message : r.message.replacingOccurrences(of: CommandEngine.still + "the title", with: "The title").replacingOccurrences(of: CommandEngine.still, with: ""))\n\(rest)"; return out }
         out.message = "Nothing changed, and this was the \(n)\(n % 100 / 10 == 1 ? "th" : ["th", "st", "nd", "rd"][n % 10 < 4 ? n % 10 : 0]) time. Send another call now. \(rest)"
         out.warnings = []
         return out
@@ -183,7 +183,7 @@ struct Echo {
                 }
                 if !undo { for k in past.keys where past[k]?.project == id { past[k]?.undone = false } }
                 let steps = (m.back?.steps ?? 0) + (undo ? n : -n), clips = m.back?.clips ?? false || undo && r.data["had"]?.double != 0
-                m.back = steps > 0 ? (steps, clips) : nil
+                m.back = steps > 0 ? (steps, clips, moment.timeIntervalSince1970) : nil
             }
             m.changes += 1; changes += 1
             memory[id] = m
@@ -198,7 +198,10 @@ struct Echo {
         // (A batch that makes a project makes another one each time.)
         let key = Echo.key(op, args), makes = op.name == "batch" && isNew, old = past[key].flatMap { r.project == nil || makes || [nil, id].contains($0.project) ? $0 : nil }
         let reads = op.use != .changes && op.name != "batch", idle = r.ok && r.message.hasPrefix("Nothing ") && !r.message.hasPrefix(CommandEngine.still)
-        let same = old.map { $0.answer.message == r.message && $0.answer.picture == r.picture && $0.answer.ok == r.ok } ?? false, still = old.map { $0.at == changes(in: $0.project) } ?? false
+        let same = old.map { $0.answer.message == r.message && $0.answer.picture == r.picture && $0.answer.ok == r.ok } ?? false
+        // (Somebody else can have changed what isn't in this picture.)
+        let later = same && Echo.looks.contains(op.name) ? id.flatMap { read($0).data["modified"]?.double } : nil
+        let still = old.map { $0.at == changes(in: $0.project) && later ?? 0 <= $0.when.timeIntervalSince1970 } ?? false
         // The words don't tell it: of two changes that take turns each is answered the same every time. (An app from before may not say what changed.)
         let did = r.ok && (r.changed ?? (!reads && !same && !idle)), back = id.flatMap { memory[$0]?.back }
         if did {
@@ -216,9 +219,9 @@ struct Echo {
             // (What was found in a file is kept without a step for undo, and redo has nothing any more.)
             memory[id]?.back = nil
         }
-        // Emptied by undo, it was asked for files that nobody had given: the clips had been there from the start.
+        // Emptied by undo, it was asked for files that nobody had given: the clips had been there from the start. (After a change by somebody else redo has nothing.)
         var redo: String?
-        if !did, let id, let b = back, b.clips, op.name == "read_project" || op.name == "import_media" || op.name == "create_project" || !r.ok && ["There is no clip", "There is no media", "is empty"].contains(where: r.message.contains), read(id).data["clips"]?.double == 0 {
+        if !did, let id, let b = back, b.clips, op.name == "read_project" || op.name == "import_media" || op.name == "create_project" || !r.ok && ["There is no clip", "There is no media", "is empty"].contains(where: r.message.contains), case let now = read(id).data, now["clips"]?.double == 0, now["modified"]?.double ?? 0 <= b.when {
             let one = b.steps == 1, call = Show.call("redo", ["project": .string(id), "steps": .num(min(b.steps, 30))])
             if op.name == "create_project" {
                 r.message = "The project \(id) is there, but empty: you took \(one ? "a step" : "\(b.steps) steps") back with undo. To have \(one ? "it" : "all of that") back: \(call).\n\(r.message)"

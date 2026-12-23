@@ -846,7 +846,7 @@ enum Style {
         var p = effect(d), left: [String] = [], named: (spec: ParamSpec, words: String)?
         for phrase in clean(text).components(separatedBy: CharacterSet(charactersIn: ",;\n")) where !Easing.key(phrase).isEmpty {
             let verbs = ["increase": "more", "raise": "more", "boost": "more", "reduce": "less", "decrease": "less", "lower": "less"], said = phrase.trimmingCharacters(in: .whitespaces)
-            let w = ["with"] + phrase.split(separator: " ").flatMap { Double($0) == nil ? Op.words(String($0)) : [String($0)] }.map { verbs[$0] ?? $0 }
+            let w = ["with"] + phrase.split(separator: " ").flatMap { Double($0) == nil ? Op.words(String($0)) : [String($0)] }.map { verbs[$0] ?? (Words.hue.contains($0) && d.param("saturation") != nil ? "saturation" : $0) }
             guard w.contains(where: { isMuch($0) || Double($0) != nil }) else {
                 // “Large radius” means the same in a list as on its own.
                 if w.count > 2, let s = setting(w[w.count - 1], d, any: true), case let how = w[1..<(w.count - 1)].joined(separator: " "), Read.degree(how) != nil,
