@@ -843,7 +843,10 @@ final class Finder {
         // A look is known by its own name, and by the word it was found with.
         if let e = c.effects.last(where: { e in Show.look(e).map { Easing.key($0) == k || $0 == Words.look(s)?.name } ?? false }) { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }
-        if let d = Words.known(s, [.filter, .audio]) ?? Words.preset(s, [.filter, .audio]), d.id != ChimeraFX.effect, let e = c.effects.last(where: { $0.type == d.id }) { return e }
+        if let d = Words.known(s, [.filter, .audio]) ?? Words.preset(s, [.filter, .audio]), d.id != ChimeraFX.effect, case let all = c.effects.filter({ $0.type == d.id }), !all.isEmpty {
+            // (“Warm” is the tool in which that is set, when there are two of them.)
+            return (all.count > 1 && Effects.idle.contains(d.id) ? Words.about(s, d).flatMap { a in all.last { $0.params[a.setting] != nil } } : nil) ?? all.last
+        }
         if let l = Words.lookCalled(s), let e = c.effects.last(where: { Show.look($0) == l.name }) { return e }
         // (By the name of another look it isn't meant.)
         if let e = c.effects.last(where: { $0.type == ChimeraFX.effect }) {
@@ -903,11 +906,22 @@ final class Finder {
     /// What values of a clip can refer to. Its size is the one in the middle of its time: at the start many titles are still tiny.
     func scene(_ c: Clip) -> Read.Scene {
         let t = c.duration / 2, letters = Sizing.letters(c, project, comp, at: t), all = Sizing.shown(c, project, comp, at: t), left = Sizing.left(c, Evaluator(project: project, comp: comp), at: t)
-        return Read.Scene(frame: comp.size, size: letters.map { Vec2($0.wide, all.y) } ?? Vec2(all.x * left.width, all.y * left.height), off: letters.map { Vec2($0.off, 0) } ?? Vec2(all.x * (left.midX - 0.5), all.y * (left.midY - 0.5)), own: Sizing.natural(c, project, comp, at: t), rate: comp.rate, length: c.duration, media: { [self] w in
-            let m = item(w)
-            guard m.count == 1 else { throw CommandError(m.isEmpty ? noMedia(w) : "“\(w)” fits \(m.count) media items: \(m.prefix(8).map(\.label).joined(separator: ", ")).") }
-            return m[0].id
-        })
+        return Read.Scene(frame: comp.size, size: letters.map { Vec2($0.wide, all.y) } ?? Vec2(all.x * left.width, all.y * left.height), off: letters.map { Vec2($0.off, 0) } ?? Vec2(all.x * (left.midX - 0.5), all.y * (left.midY - 0.5)), own: Sizing.natural(c, project, comp, at: t), rate: comp.rate, length: c.duration, media: { [self] w in try file(w) })
+    }
+
+    /// The file a setting takes: by its id or its name, by its path, or by a clip that shows it.
+    private func file(_ w: String) throws -> ID {
+        if let k = comp.clip(w) {
+            guard let m = project.item(k.media) else { throw CommandError("\(k.label) is \(k.article) and shows no file.") }
+            call.warn("\(k.id) is a clip, so the file that it shows was taken: \(m.label).")
+            return m.id
+        }
+        let named = item(w), m = named.isEmpty && w.contains("/") ? copies(of: w) : named
+        if m.count == 1 { return m[0].id }
+        if !m.isEmpty { throw CommandError(several(w, m)) }
+        // (A setting brings nothing in.)
+        let stock = project.media.isEmpty ? "" : " Media: \(project.media.prefix(20).map(\.label).joined(separator: ", "))\(project.media.count > 20 ? " and \(project.media.count - 20) more" : "")."
+        throw CommandError("“\(w)” is no file of this project.\(stock) Another one is brought in first: \(Show.call("import_media", ["project": .string(project.id), "path": .string(w.hasPrefix("/") || w.hasPrefix("~") ? w : "<its full path>")])).")
     }
 }
 

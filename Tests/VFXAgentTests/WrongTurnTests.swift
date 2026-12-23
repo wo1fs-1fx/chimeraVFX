@@ -821,6 +821,22 @@ import VFXRender
         b.no(["op": "apply_look", "clip": "c5", "effects": ["Golden Reel", "Honey Hour", "vhs"]], "A clip has one look", #"apply_look {"clip": "c5", "look": "Golden Reel"} or apply_look {"clip": "c5", "look": "Honey Hour"}"#)
         b.no(["op": "apply_look", "clip": "c5", "look": "Silver", "effect": "blorp"], "There is no effect “blorp”")
         #expect(b.k("c5").effects.compactMap { Show.look($0) } == ["Honey Hour"])
+        // The same in one name. (Words that only say what a look is like stay with it.)
+        b.ok(["op": "apply_look", "clip": "c5", "look": "Golden Reel and glow", "strength": 50])
+        #expect(b.k("c5").effects.map(\.type) == ["chimeraFX", "vhs", "glow"] && b.k("c5").effects[0].params["strength"]?.value.number == 50 && b.k("c5").effects[2].params.isEmpty)
+        b.no(["op": "apply_look", "clip": "c5", "look": "Silver and Honey Hour"], "A clip has one look")
+        #expect(b.ok(["op": "apply_look", "clip": "c5", "look": "cinematic and grain"]).all.contains("so “Golden Reel” was taken"))
+        // And values: on top of the look, or alone.
+        for (words, amount) in [("Honey Hour, contrast 20", "Contrast (+16%)"), ("Honey Hour but with more contrast", "Contrast (+38%)"), ("Honey Hour and grain 30", "Film Grain (30%")] {
+            let m = b.ok(["op": "apply_look", "clip": "c6", "look": .string(words)]).message
+            #expect(b.k("c6").effects.map(\.type) == ["chimeraFX"] && m.contains("the look “Honey Hour” with your changes") && m.contains(amount), "\(m)")
+        }
+        for call in [["look": "Honey Hour, strong vignette"], ["look": "Honey Hour", "effect": "strong vignette"]] as [[String: JSON]] {
+            b.ok(.object(["op": "apply_look", "clip": "c4"].merging(call) { $1 }))
+            #expect(b.k("c4").effects.map(\.type) == ["vhs", "chimeraFX", "vignette"] && b.k("c4").effects[2].params["amount"] != nil)
+            b.ok(["op": "undo"])
+        }
+        #expect(b.ok(["op": "apply_look", "clip": "c4", "look": "exposure 20, grain: 30"]).message.contains("Film Grain (30%"))
         b.no(["op": "apply_look", "clip": "c5", "effect": "chimeraFX"], "which “look”")
     }
 
