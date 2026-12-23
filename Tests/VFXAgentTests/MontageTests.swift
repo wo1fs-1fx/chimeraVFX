@@ -16,6 +16,31 @@ struct MontageTests {
         #expect(p.mainComp.clips.contains { $0.kind == .audio && p.item($0.media)?.path == Material.song.path })
     }
 
+    /// What somebody set on the song stays when a montage lays it anew, a locked one isn't taken away, and two songs at once are told.
+    @Test func theSongStaysAsItWasSet() throws {
+        let b = try Bench.trip(), files: JSON = [.string(Material.beach.path), .string(Material.sunset.path)], song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "duration": 9]).clip
+        func music() throws -> Clip { try #require(b.comp.clips.last { $0.kind == .audio }) }
+        b.ok(["op": "set", "clip": .string(song), "set": ["volume": 40, "fadeOut": 1, "locked": true]])
+        b.no(["op": "cut_to_beat", "media": files, "duration": 4], "\(song) “song” is locked, so this montage can't take its place. Unlock it: set {")
+        #expect(try music().id == song)
+        b.ok(["op": "set", "clip": .string(song), "set": ["locked": false]])
+        let r = b.ok(["op": "cut_to_beat", "media": files, "duration": 4]), new = try music()
+        #expect(new.id != song && new.prop("volume").value.number == 40 && new.prop("fadeOut").value.number == 1)
+        #expect(r.warnings.contains("\(new.id) “song” took the place of \(song) “song” and has its “fadeOut” and “volume”.") && !r.all.contains("as they are"), "\(r.all)")
+        // Once more in its place, now with a length of its own for the fade.
+        b.ok(["op": "set", "clip": .string(new.id), "set": ["fadeOut": 0.48]])
+        let more = b.ok(["op": "cut_to_beat", "duration": 8]), last = try music()
+        #expect(last.prop("volume").value.number == 40 && last.prop("fadeOut").value.number > 0.9 && more.warnings.contains("\(last.id) “song” has the “volume” of \(new.id) “song”."), "\(more.all)")
+        // Behind the pictures, while the song goes on under all of it.
+        b.ok(["op": "trim", "clip": .string(last.id), "in": 0, "duration": 20])
+        let twice = b.ok(["op": "cut_to_beat", "media": files, "duration": 4, "replace": false]), end = try music()
+        #expect(twice.warnings.contains { $0.hasPrefix("\(last.id) “song” plays at the same time as \(end.id) “song”") && $0.hasSuffix("To let it end where \(end.id) begins: trim {\"clip\": \"\(last.id)\", \"end\": \(end.start.short)}.") }, "\(twice.all)")
+        // A picture that was made larger by hand isn't there “as it is”.
+        let c = try Bench.trip(), shot = c.ok(["op": "add_clip", "media": files]).clip
+        c.ok(["op": "set", "clip": .string(shot), "set": ["scale": 130]])
+        c.no(["op": "cut_to_beat", "duration": 4], "would be seen twice", "\"replace\": true")
+    }
+
     @Test func slowMotion() throws {
         let b = try Bench.trip()
         b.ok(["op": "cut_to_beat", "media": [.string(Material.beach.path)], "duration": 4, "speed": 0.5])
