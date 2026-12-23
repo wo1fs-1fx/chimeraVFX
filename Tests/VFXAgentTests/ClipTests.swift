@@ -130,6 +130,15 @@ import VFXCore
             }
         }
         b.no(["op": "set", "clip": .string(k), "set": ["in": 3, "out": 2]], "“out” (0:02.00) has to be after “in” (0:03.00)")
+        // A place on the timeline says how long it is, too. Alone it can't begin later, and the call that makes it shorter is said.
+        let up = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "lane": 1, "at": 1]).clip, alone = b.ok(["op": "set", "clip": .string(up), "set": ["in": 1]])
+        #expect(alone.message.hasPrefix("Nothing was changed") && alone.all.contains(#"To let it start at 0:01.00 and get shorter: trim {"clip": "\#(up)", "in": 1}."#), "\(alone.all)")
+        for _ in 0..<2 {
+            let r = b.ok(["op": "set", "clip": .string(up), "set": ["in": 1, "start": 2, "end": 5]]), n = try b.clip(up)
+            #expect(n.start == 2 && n.duration == 3 && n.sourceIn == 1, "\(r.all)")
+        }
+        let r = b.ok(["op": "trim", "clip": .string(up), "in": 2, "start": 6])
+        #expect(try b.clip(up).start == 3 && r.warnings.contains { $0.hasPrefix("“in” and “start” say different things, so “start” was left out. To play it from 0:02.00 of its file at 0:06.00–0:08.00: set {") }, "\(r.all)")
     }
 
     @Test func addingSaysWhatIsWrong() throws {

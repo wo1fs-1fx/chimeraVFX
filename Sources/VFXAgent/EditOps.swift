@@ -719,7 +719,7 @@ enum Editing {
         // (An earlier start alone is one, when there is footage for it: that is how sound begins before its picture.)
         let earlier = last == nil && first.map { k.start - $0 <= Timeline.handles(k, in: f.project).before + 1e-6 } ?? false
         // (A time between two frames is the frame that is next to it: sent again it is still the start.)
-        let e = f.comp.frame * 0.51, odd = (first.map { $0 < k.start - e && $0 >= 0 && !earlier || $0 > k.end - e } ?? false) || (last.map { $0 >= 0 && $0 < k.start + e } ?? false)
+        let e = f.comp.frame * 0.51, odd = !call.has("in") && (first.map { $0 < k.start - e && $0 >= 0 && !earlier || $0 > k.end - e } ?? false) || !call.has("out") && (last.map { $0 >= 0 && $0 < k.start + e } ?? false)
         // Not a time in this clip: then the seconds of its file are meant, or those from its start.
         let full = Timeline.sourceLength(k, in: f.project) ?? k.duration
         if odd, k.start > 0, first ?? 0 < full, last ?? full <= full + 0.02 {
@@ -754,6 +754,15 @@ enum Editing {
             }
             if let i { if k.reversed { b = k.end - (i - k.sourceIn) / k.speed } else { a = source(i) } }
             if let o { if k.reversed { a = k.end - (o - k.sourceIn) / k.speed } else { b = source(o) } }
+            // A second of the file and a time on the timeline can be two places. (In the row of the main lane its place is no question, and the same number
+            // twice is one of the file.)
+            func differ(_ s: Double?, _ t: Double?, _ now: Double) -> Bool { s.flatMap { s in t.map { abs($0 - now) > e && abs($0 - s) > e } } ?? false }
+            let isLate = differ(i, first, a), isLong = differ(o, last, b)
+            if isLate || isLong, !k.playsBackwards, k.lane != 0 || !f.comp.magnetic {
+                let long = last.flatMap { t in first.map { t - $0 } } ?? b - a, names = isLate ? ("in", "start") : ("out", "end")
+                let way = i.flatMap { i in first.map { s in long < f.comp.frame ? "" : " To play it from \(Show.time(i)) of its file at \(Show.span(s, s + long)): \(Show.call("set", ["clip": .string(k.id), "set": ["in": .number(i.tidy), "start": .number(s.tidy), "duration": .number(long.tidy)]]))." } } ?? ""
+                call.onceDone("“\(names.0)” and “\(names.1)” say different things, so “\(names.1)” was left out.\(way)")
+            }
         } else if call.has("in") || call.has("out") {
             // Without a file it is the clip's own time that counts: from 0 to “out” is how long it gets.
             let from = try call["in"].map { try f.time($0, "in", in: k) } ?? 0
