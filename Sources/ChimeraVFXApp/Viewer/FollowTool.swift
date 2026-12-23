@@ -127,7 +127,7 @@ extension AppModel {
         let rest = clips.filter { $0.id != k.id && $0.kind != .audio && $0.spec("position") != nil }, hung = rest.isEmpty ? [] : unlocked(rest)
         guard rest.isEmpty || !hung.isEmpty else { return }
         let from = max(k.start, hung.map(\.start).min() ?? k.start), to = min(k.end, hung.map(\.end).max() ?? k.end), t = StageScene.shown(self)
-        guard to - from > comp.frame / 2 else { say("“\(hung[0].title)” and “\(k.title)” are never there at the same time."); return }
+        guard to - from > comp.frame / 2 || hung.isEmpty else { say("“\(hung[0].title)” and “\(k.title)” are never there at the same time."); return }
         if t < from - 1e-6 || t > to - comp.frame / 2 { player.seek(t < from ? from : to - comp.frame) }
         let m = Rig(k, evaluator, time: StageScene.shown(self))?.corners.flatMap { StageBox($0) }?.middle ?? .zero, half = comp.size.y * 0.09
         viewer.follow(Following(clip: k.id, hung: hung.map(\.id), box: box(m, Vec2(half, half))))
@@ -162,10 +162,18 @@ extension AppModel {
         }
     }
 
+    /// Whether what the box was laid for is on this timeline: the video with the effect or the mask, and the null that goes on.
+    func isThere(_ f: Following) -> Bool {
+        guard let k = comp.clip(f.clip) else { return false }
+        return (f.spot.map { k.spec($0.ref) != nil } ?? true) && (f.null.map { comp.clip($0) != nil } ?? true)
+    }
+
     /// Goes after what is in the box.
-    func follow(_ f: Following) {
+    func follow(_ given: Following) {
         let at = StageScene.shown(self), s = comp.size
-        guard let k = comp.clip(f.clip) else { viewer.tool = .select; return }
+        guard isThere(given), let k = comp.clip(given.clip) else { viewer.tool = .select; return }
+        var f = given
+        f.hung.removeAll { comp.clip($0) == nil }
         guard k.contains(at) else { say("“\(k.title)” isn’t there at this moment. Go to one at which it can be seen."); return }
         let sides = [f.box.low.x / s.x, f.box.low.y / s.y, f.box.high.x / s.x, f.box.high.y / s.y].map { JSON.number(($0 + 0.5) * 100) }
         var c: [String: JSON] = ["op": "track", "clip": .string(k.id), "at": .number(at), "box": .array(sides), "scale": .bool(f.grows), "rotation": .bool(f.turns)]
@@ -178,31 +186,32 @@ extension AppModel {
             }
             if f.goesOn { c["from"] = .number(at) }
         }
-        viewer.tool = .select
-        helper.run("Follow Something in the Video", "Following it through “\(k.title)”", .object(c), stops: true) { [weak self] in self?.followed($0, f) }
+        // (While something else is going on, the box stays for when that is over.)
+        if helper.run("Follow Something in the Video", "Following it through “\(k.title)”", .object(c), stops: true, then: { [weak self] in self?.followed($0, f) }) { viewer.tool = .select }
     }
 
     private func followed(_ r: CommandResult, _ f: Following) {
-        let id = r.data["null"]?.text, null = id.flatMap { comp.clip($0) }
-        guard r.ok, null != nil || f.spot != nil else {
+        guard r.ok else {
             say(r.message, bad: true)
-            // The box again, to be put right.
-            if comp.clip(f.clip) != nil, viewer.tool == .select { viewer.follow(f) }
+            // The box again, to be put right: unless something else is in hand by now.
+            if isThere(f), viewer.tool == .select, viewer.typing == nil, gesture == nil, !player.playing { viewer.follow(f) }
             return
         }
-        if f.hung.isEmpty, !f.goesOn, let id { select([id]) }
+        // (Another timeline of the project may be open by now.)
+        let id = r.data["null"]?.text, at = project?.comps.first { $0.clip(f.clip) != nil } ?? comp, null = at.clip(id)
+        if f.hung.isEmpty, !f.goesOn, let id, at.id == compID { select([id]) }
         let what: String
-        if let k = f.hung.first.flatMap({ comp.clip($0) }) { what = "“\(k.title)” sticks to it now." } else {
+        if f.hung.count > 1 { what = "\(f.hung.count) clips stick to it now." } else if let k = at.clip(f.hung.first) { what = "“\(k.title)” sticks to it now." } else {
             what = "“\(f.spot?.name ?? null?.title ?? "")” " + (f.goesOn ? "goes on with it." : f.spot != nil ? "goes along with it now." : "goes along with it. What should stick to it: choose that under Follows.")
         }
-        func time(_ name: String) -> String? { r.data[name]?.double.map { Times.show($0, comp.rate) } }
+        func time(_ name: String) -> String? { r.data[name]?.double.map { Times.show($0, at.rate) } }
         let ends = ["left": "it leaves the picture", "cut": "another shot begins", "hidden": "it is covered or looks different"][r.data["why"]?.text ?? ""]
-        guard let ends, let last = r.data["lost_after"]?.double else {
+        guard let ends, let last = r.data["lost_after"]?.double, let lost = time("lost_after") else {
             say(what + (r.data["why"]?.text == "stopped" ? " It was followed up to where you stopped." : time("lost_before").map { " Before \($0) it isn’t there." } ?? ""))
             return
         }
         let still: @MainActor () -> Bool = { [weak self] in self?.comp.clip(f.clip) != nil && id.map { self?.comp.clip($0) != nil } ?? true }
-        say("\(what) At \(Times.show(last, comp.rate)) it was lost: \(ends).", [.init(title: "Go On from There", fits: still) { [weak self] in self?.goOn(f, id, after: last, r.data["last_place"]) }])
+        say("\(what) At \(lost) it was lost: \(ends).", still() ? [.init(title: "Go On from There", fits: still) { [weak self] in self?.goOn(f, id, after: last, r.data["last_place"]) }] : [])
     }
 
     /// The box again, right after it was lost and where it was then, to be put right.

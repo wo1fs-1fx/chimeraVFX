@@ -173,7 +173,7 @@ enum Settings {
     private static func spread(_ given: inout [String: JSON], _ d: EffectDef, note: (String) -> Void) {
         let colors = d.params.filter { $0.kind == .color }
         if !colors.isEmpty, let k = given.keys.first(where: { ["colors", "colours", "palette", "gradient", "stops", "colorstops", "gradientcolors"].contains(Easing.key($0)) }), let (list, angle) = blend(given[k]) {
-            given[k] = nil
+            if isRound(given.removeValue(forKey: k)), let s = d.param("shape"), given[s.id] == nil, let v = s.coerce(.text("radial")) { given[s.id] = v.json }
             for (s, c) in zip(colors, list) where given[s.id] == nil { given[s.id] = c }
             if let angle, let turn = d.param("angle"), turn.kind == .angle, given[turn.id] == nil { given[turn.id] = .number(angle) }
             if list.count > colors.count { note("“\(d.name)” has \(Read.count(colors.count, "color")): \(colors.map(\.id).joined(separator: ", ")). The others were left out.") }
@@ -208,11 +208,18 @@ enum Settings {
             func field(_ names: Set<String>) -> JSON? { o.first { names.contains(Easing.key($0.key)) }?.value }
             let angle = field(["angle", "direction", "rotation", "orientation"]).flatMap { Read.number($0)?.value ?? turn($0.text ?? "") }
             if let l = blend(field(["colors", "colours", "stops", "colorstops", "palette"])) { return (l.colors, angle ?? l.angle) }
+            // {"color1": …, "color2": …, "color3": …}
+            if case let l = (1...6).compactMap({ field(["color\($0)", "colour\($0)"]) }), l.count > 2, l.allSatisfy(isColor) { return (l, angle) }
             guard let a = field(["from", "start", "first", "color1", "startcolor", "fromcolor"]), let b = field(["to", "end", "second", "color2", "endcolor", "tocolor"]), isColor(a), isColor(b) else { return nil }
             return ([a, b], angle)
         }
+        /// "blue 40%" is blue.
+        func bare(_ s: String) -> String { s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"(\s+[\d.]+(%|px)?)+$"#, with: "", options: .regularExpression) }
         var list: [JSON] = [], angle: Double?
-        if let a = j.array { list = a.map { $0.object?["color"] ?? $0 } } else if var s = j.text?.trimmingCharacters(in: .whitespaces) {
+        if let a = j.array {
+            // {"color": "blue", "position": 0}, ["blue", 0], "blue 0%"
+            list = a.map { x in x.object?["color"] ?? x.array.flatMap { $0.count == 2 && isColor($0[0]) ? $0[0] : nil } ?? (isColor(x) ? x : x.text.map { .string(bare($0)) } ?? x) }
+        } else if var s = j.text?.trimmingCharacters(in: .whitespaces) {
             let web = s.range(of: #"^[a-z-]*gradient\("#, options: [.regularExpression, .caseInsensitive])
             if let web, s.hasSuffix(")") { s = String(s[web.upperBound...].dropLast()) } else if s.lowercased().hasPrefix("from ") { s = String(s.dropFirst(5)) }
             var parts = [""], deep = 0
@@ -221,16 +228,19 @@ enum Settings {
                 if deep == 0, ",;>→".contains(c) { parts.append("") } else { parts[parts.count - 1].append(c) }
             }
             if parts.count == 1, web == nil { parts = s.components(separatedBy: " to ") }
-            // ("blue 40%")
-            parts = parts.map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"(\s+[\d.]+(%|px)?)+$"#, with: "", options: .regularExpression) }
-            if web != nil, let first = parts.first, !isColor(.string(first)) {
-                angle = first.lowercased().hasSuffix("deg") ? Double(first.dropLast(3)).map { $0 - 90 } : turn(first)
+            parts = parts.map(bare)
+            if web != nil, let first = parts.first?.lowercased(), !isColor(.string(first)) {
+                let unit = [("deg", 1), ("grad", 0.9), ("rad", 180 / .pi), ("turn", 360)].first { first.hasSuffix($0.0) }
+                angle = unit.map { u in Double(first.dropLast(u.0.count)).map { $0 * u.1 - 90 } } ?? turn(first)
                 parts.removeFirst()
             } else if web != nil { angle = 90 }
             list = parts.map { .string($0) }
         }
         return list.count > 1 && list.allSatisfy(isColor) ? (list, angle) : nil
     }
+
+    /// "radial-gradient(…)", {"type": "radial", …}: from the middle outwards.
+    static func isRound(_ j: JSON?) -> Bool { j.map(Call.unpacked).map { $0.text ?? $0.field("type", "shape", "style")?.text ?? "" }?.lowercased().contains("radial") ?? false }
 
     private static let bright: Set<String> = ["brightness", "lightness", "luminance", "gain", "light"]
 

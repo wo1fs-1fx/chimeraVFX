@@ -195,7 +195,7 @@ public enum ClipProps {
     public static let aliases: [String: String] = [
         "pos": "position", "xy": "position", "location": "position", "translate": "position", "size": "scale", "zoom": "scale", "rotate": "rotation", "angle": "rotation",
         "alpha": "opacity", "transparency": "opacity", "fade": "opacity", "anchorpoint": "anchor", "pivot": "anchor", "origin": "anchor", "z": "depth", "tilt": "rotationX", "swing": "rotationY",
-        "rotatex": "rotationX", "rotatey": "rotationY", "xrotation": "rotationX", "yrotation": "rotationY", "rotationz": "rotation", "gain": "volume", "loudness": "volume", "level": "volume", "balance": "pan",
+        "rotatex": "rotationX", "rotatey": "rotationY", "xrotation": "rotationX", "yrotation": "rotationY", "zrotation": "rotation", "rotationz": "rotation", "gain": "volume", "loudness": "volume", "level": "volume", "balance": "pan",
         "content": "text", "string": "text", "caption": "text", "fontfamily": "font", "typeface": "font", "fontsize": "size", "textsize": "size", "fontweight": "weight", "bold": "weight",
         "textcolor": "color", "fontcolor": "color", "fillcolor": "fill", "letterspacing": "tracking", "lineheight": "leading", "alignment": "align", "textalign": "align",
         "outline": "strokeWidth", "outlinewidth": "strokeWidth", "outlinecolor": "strokeColor", "strokecolour": "strokeColor", "background": "boxColor", "backgroundcolor": "boxColor",

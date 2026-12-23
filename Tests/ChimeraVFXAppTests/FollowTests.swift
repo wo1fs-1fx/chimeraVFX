@@ -190,6 +190,97 @@ struct FollowTests {
         #expect(center(0.2) == Vec2(50, 50) && m.done.count == 1)
     }
 
+    /// A composition with nothing in it, and one clip of the timeline plays it.
+    private func addNested(_ m: AppModel) {
+        m.edit("Nested") { p in
+            p.comps.append(Comp(id: "inner", name: "Inner", width: 1280, height: 720, fps: 30))
+            p.mainComp.clips.append(.plain("door", 0, 2, .comp, lane: 2) { $0.comp = "inner" })
+        }
+    }
+    /// Another project in which the same ids are other things.
+    private func other() throws -> Project {
+        try ModelBench.saved("Another") { p in p.mainComp.clips = [.plain("film", 0, 2, .video), .plain("words", 0, 2, .text, lane: 1)]; p.counter = 9 }
+    }
+
+    /// The box belongs to a video: it goes when that is gone or another timeline shows, and doesn't lie over the next project.
+    @Test func theBoxGoesWithItsVideo() async throws {
+        let m = try model(), (_, w) = view(m)
+        addNested(m)
+        func open() -> Bool { m.select("film"); m.openFollowing(); return m.viewer.tool == .follow }
+        func isGone() async -> Bool { await ModelBench.until(5) { m.viewer.tool == .select && m.viewer.following == nil } }
+        #expect(open())
+        m.deleteSelection()
+        #expect(await isGone())
+        m.undo()
+        #expect(open())
+        m.enter("inner")
+        #expect(await isGone())
+        m.leave(to: 0)
+        #expect(open())
+        // What sticks to it may go: then nothing does.
+        m.viewer.following?.hung = ["gone"]
+        m.open(try other())
+        #expect(m.viewer.tool == .select && m.viewer.following == nil)
+        // Return is nobody's there.
+        _ = Shortcuts.handle(try key(36, w), m)
+        #expect(m.helper.doing == nil && m.done.isEmpty)
+    }
+
+    /// What was begun in a project ends there, also when that is closed by then: the next one is left alone.
+    @Test func itEndsWhereItBegan() async throws {
+        let m = try model(), mine = try #require(m.project?.id), next = try other()
+        m.select("film")
+        m.player.seek(1)
+        m.openFollowing()
+        m.viewer.following?.box = StageBox(Vec2(-204, -54), Vec2(-76, 54))
+        m.follow(try #require(m.viewer.following))
+        #expect(m.viewer.tool == .select && m.helper.doing != nil)
+        m.open(next)
+        m.select("words")
+        #expect(await ModelBench.until { m.helper.doing == nil })
+        #expect(m.project?.id == next.id && m.comp.clips.count == 2 && m.selection == ["words"] && m.done.isEmpty && m.viewer.tool == .select)
+        #expect(m.toast?.text == "“Follow Something in the Video” is done in “Following”." && m.toast?.bad == false, "\(m.toast?.text ?? "")")
+        #expect(try ModelBench.file(mine).mainComp.clips.contains { $0.kind == .null })
+    }
+
+    /// Meanwhile one may look into a nested clip: nothing is selected there, and the answer is the same.
+    @Test func itEndsWhileAnotherTimelineShows() async throws {
+        let m = try model()
+        addNested(m)
+        m.select("film")
+        m.player.seek(1)
+        m.openFollowing()
+        m.viewer.following?.box = StageBox(Vec2(-204, -54), Vec2(-76, 54))
+        let f = try #require(m.viewer.following)
+        m.follow(f)
+        // Only one thing at a time: the box stays for when that is over.
+        m.viewer.follow(f)
+        m.follow(f)
+        #expect(m.viewer.tool == .follow && m.toast?.text.hasPrefix("One moment, please") == true)
+        m.enter("inner")
+        m.viewer.tool = .select
+        #expect(await ModelBench.until { m.helper.doing == nil })
+        #expect(m.selection.isEmpty && m.toast?.bad == false && m.toast?.text.hasPrefix("“Spot in FILM” goes along with it.") == true && m.toast?.buttons.isEmpty == true, "\(m.toast?.text ?? "")")
+        #expect(m.project?.mainComp.clips.contains { $0.kind == .null } == true && m.viewer.tool == .select)
+    }
+
+    /// Its message comes back after another one, and Escape stops it when nothing else is in hand.
+    @Test func whatGoesOnCanBeStopped() throws {
+        let m = try model(), (_, w) = view(m)
+        var stopped = false
+        m.ongoing = ({ m.say("Going on", busy: true) }, { stopped = true })
+        m.say("Undid Something")
+        m.endToast()
+        #expect(m.toast?.text == "Going on")
+        m.endToast()
+        #expect(m.toast == nil)
+        m.viewer.tool = .crop
+        _ = Shortcuts.handle(try key(53, w), m)
+        #expect(m.viewer.tool == .select && !stopped)
+        _ = Shortcuts.handle(try key(53, w), m)
+        #expect(stopped)
+    }
+
     /// Without a video there is nothing to follow.
     @Test func itNeedsAVideo() throws {
         let m = try ModelBench.open("Nothing Filmed") { p in p.mainComp.clips = [.plain("a", 0, 2), .plain("late", 5, 7, .video)] }

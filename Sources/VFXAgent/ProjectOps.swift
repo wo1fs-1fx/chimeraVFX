@@ -7,8 +7,8 @@ public enum About {
     /// From the app around it, or from the VERSION file while developing.
     public static let version: String = {
         if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String { return v }
-        let exe = URL(fileURLWithPath: CommandLine.arguments.first ?? "/").resolvingSymlinksInPath().deletingLastPathComponent()
-        if let i = NSDictionary(contentsOf: exe.appendingPathComponent("../Info.plist").standardizedFileURL), let v = i["CFBundleShortVersionString"] as? String { return v }
+        let folder = Places.executable.deletingLastPathComponent()
+        if let i = NSDictionary(contentsOf: folder.appendingPathComponent("../Info.plist").standardizedFileURL), let v = i["CFBundleShortVersionString"] as? String { return v }
         let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../VERSION").standardizedFileURL
         return ((try? String(contentsOf: source, encoding: .utf8)) ?? "0.1").trimmingCharacters(in: .whitespacesAndNewlines)
     }()

@@ -169,6 +169,7 @@ extension Expressions {
           toWorld: __space('toWorld', false, false), fromWorld: __space('fromWorld', true, false), toWorldVec: __space('toWorldVec', false, true), fromWorldVec: __space('fromWorldVec', true, true),
           sourceRectAtTime: __no('how large a text or picture is can’t be asked here: Box Color puts a box behind a text that fits it by itself'),
           audioLevels: function (i) { return __look(i, 'volume'); },
+          content: __no('a shape has its settings on the clip itself: write thisLayer.shapeSize, thisLayer.round or thisLayer.trimEnd'),
         });
         for (let p in __more) __word(p, function () { return __more[p](-1); });
 
@@ -215,8 +216,6 @@ extension Expressions {
 
         for (let f of [smooth, temporalWiggle, gaussRandom, loopOutDuration, loopInDuration, dot, cross, normalize, lookAt, hexToRgb, rgbToHsl, hslToRgb, timeToTimecode, timeToCurrentFormat, comp]) __word(f.name, function () { return f; });
         __word('audioLevel', function () { return audio(); });
-        __word('content', __no('a shape has its settings on the clip itself: write thisLayer.shapeSize, thisLayer.round or thisLayer.trimEnd'));
-        __word('startTime', __no('time begins at 0 with its clip here: leave startTime out'));
         for (let n of ['textIndex', 'textTotal', 'selectorValue']) __word(n, __no('letters have no expressions of their own: Reveal and Order bring them in one after another'));
       })();
     """

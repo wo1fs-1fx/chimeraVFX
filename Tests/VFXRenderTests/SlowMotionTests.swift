@@ -264,4 +264,63 @@ import Testing
         let all = FrameContext.between([f], [alone, g], part: 0.25, aspect: 16.0 / 9)
         #expect(all.count == 2 && abs(all[0].x - 0.21) < 1e-9 && abs(all[0].down - 0.17) < 1e-9 && abs(all[0].tilt - 3.0708) < 1e-3 && all[1] == alone, "\(all)")
     }
+
+    /// Where it stops after playing it shows what is exported. (Quickly drawn a small video is softer in a large picture, and what is found in it goes other ways.)
+    @Test func stillsAfterPlayingAreExact() throws {
+        let reel = Reel(Self.beat(30), Self.ball), engine = RenderEngine(media: reel)
+        var p = project(.opticalFlow, speed: 0.3)
+        p.media[0].width = 240; p.media[0].height = 135
+        for f in [4, 5, 7, 8] {
+            _ = try engine.render(p, at: Double(f) / 30, draft: true)
+            #expect(try shot(p, engine, f).data == shot(p, RenderEngine(media: reel), f).data, "\(f)")
+        }
+        // What was found for it doesn't stay in memory when something else is shown.
+        #expect(engine.ways.count > 0)
+        for f in [130, 131, 132] { _ = try engine.render(p, at: Double(f) / 30) }
+        #expect(engine.ways.count == 0)
+    }
+
+    /// Whichever of its pictures the graphics processor has no memory for: the frame is given up with words, and the next one is right.
+    @Test func withoutMemoryTheFrameIsGivenUp() throws {
+        let engine = RenderEngine(media: Reel(Self.beat(30), Self.ball)), p = project(.opticalFlow)
+        var asked = 0, gone = 0
+        engine.pool.isFull = { w, h in asked += 1; return w * h > 1 && (asked == gone || asked == gone + 1) }
+        let right = try shot(p, engine, 13), all = asked
+        #expect(all > 12)
+        for n in 1...all {
+            engine.forget()
+            asked = 0; gone = n
+            // (One that just came back from the frame before is used again: then it asks for one less.)
+            do { _ = try engine.render(p, at: 13.0 / 30); #expect(asked < n) } catch { #expect("\(error)".contains("not enough memory"), "\(n): \(error)") }
+            gone = 0
+            if n % 6 == 0 { #expect(try apart(shot(p, engine, 13), right).most < 3, "\(n)") }
+        }
+    }
+
+    /// Between a picture with nobody in it and one with somebody, that one appears where they are, whatever is shown between the two, and nothing else does.
+    @Test func whoComesInIsWhereTheyAre() throws {
+        /// In the left half from the seventh picture on, or until then.
+        final class Finder: SubjectSource, @unchecked Sendable {
+            var comes = true
+            func subject(of frame: SourceFrame, device: MTLDevice) -> MTLTexture? {
+                let w = SlowMotionTests.size.w, h = SlowMotionTests.size.h, d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: w, height: h, mipmapped: false)
+                guard (frame.identity >= 7) == comes, let t = device.makeTexture(descriptor: d) else { return nil }
+                t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: (0..<w * h).map { UInt8($0 % w < w / 2 ? 255 : 0) }, bytesPerRow: w)
+                return t
+            }
+        }
+        let who = Finder()
+        for way in [SlowMotion.blendFrames, .opticalFlow] {
+            for comes in [true, false] {
+                who.comes = comes
+                // (Of the four moments between the sixth and the seventh picture, the two that are nearer to the one with somebody.)
+                let engine = RenderEngine(media: Reel(Self.beat(30)) { _, c in Self.wall(c) }, subjects: who), p = project(way, speed: 0.2) { $0.effects = [Effect(id: "e", type: "cutout", params: ["feather": 0, "shrink": 0])] }
+                let whole = try shot(p, engine, comes ? 30 : 25), a = try shot(p, engine, comes ? 28 : 27), b = try shot(p, engine, comes ? 29 : 26)
+                func light(_ s: Shot, _ x: Range<Int>) -> Double { Double(x.reduce(0) { $0 + s.at($1, 135)[0] }) / Double(x.count) }
+                let all = light(whole, 40..<200)
+                #expect(all > 60 && abs(light(a, 40..<200) / all - 0.6) < 0.03 && abs(light(b, 40..<200) / all - 0.8) < 0.03, "\(way), \(comes): \(light(a, 40..<200)), \(light(b, 40..<200)) of \(all)")
+                #expect(light(a, 280..<440) < 1 && light(b, 280..<440) < 1, "\(way), \(comes)")
+            }
+        }
+    }
 }

@@ -196,7 +196,27 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         tilted.props["rotationY"] = 20
         #expect(ask("thisComp.layer('Card').toComp([0, 0])", "position", among: [card, tilted]).error?.contains("lie flat") == true)
         #expect(ask("toComp(5)", "position").error?.contains("toComp([0, 0])") == true && ask("lookAt(position, [1, 2])[0]").error?.contains("Math.atan2") == true)
-        #expect(ask("thisLayer.sourceRectAtTime().width").error?.contains("Box Color") == true && ask("textIndex").error?.contains("Reveal") == true && ask("time - startTime").error?.contains("begins at 0") == true)
+        #expect(ask("thisLayer.sourceRectAtTime().width").error?.contains("Box Color") == true && ask("textIndex").error?.contains("Reveal") == true)
+        #expect(ask("[width / 2, height / 2]", "anchor").error?.contains("[0, 0] is the middle") == true && ask("thisComp.layer('Base').content('Path 1')", among: [base]).error?.contains("shapeSize") == true)
+    }
+
+    /// As they stand in well-known tutorials.
+    @Test func fromTutorials() {
+        var title = clip("c1", "Own", start: 3); title.kind = .text
+        let card = clip("c2", "Card", start: 4, duration: 2)
+        for (code, t, want) in [("sp = 5;\nf = Math.floor((time - inPoint)*sp);\ntext.sourceText.substr(0, f)", 1.7, "Typed on"), ("text.sourceText.slice(0, 5) + name", 0, "TypedOwn"), ("timeToCurrentFormat(time + thisComp.displayStartTime)", 1.5, "0:00:01:15"),
+                                ("Math.round(time*1000000).toString().replace(/\\B(?=(\\d{3})+(?!\\d))/g, \",\")", 1.5, "1,500,000"), ("timeToTimecode(t = time + thisComp.displayStartTime, timecodeBase = 25, isDuration = false)", 1.2, "00:00:01:05"),
+                                ("time - startTime + thisLayer.startTime", 1.5, "1.5"), ("time - thisComp.layer(\"Card\").startTime", 1.5, "0.5"), ("thisComp.layer(\"Card\").active ? \"on\" : \"off\"", 0.9, "off"), ("thisComp.layer(\"Card\").active ? \"on\" : \"off\"", 1, "on"), ("active && enabled ? \"on\" : \"off\"", 0, "on")] as [(String, Double, String)] {
+            let r = ask(code, "text", at: t, own: title, among: [card], from: .text("Typed on"))
+            #expect(r.error == nil && r.value.text == want, "\(code) gave \(r.value.text) \(r.error ?? "")")
+        }
+        #expect(ask("clamp(value, [-100, -50], [100, 50])", "position", from: .point(Vec2(500, -900))).value.point == Vec2(100, -50) && ask("thisProperty.smooth(0.2, 5)", from: 7).value.number == 7)
+        // What isn't there isn't just nothing, which would make a NaN of a time and a wrong number of an angle.
+        #expect(ask("thisComp.shutterAngle * 2").error == "a composition has no “shutterAngle”" && ask("thisProperty.propertyIndex").error == "a setting has no “propertyIndex”")
+        // What older tutorials and web pages bring along.
+        #expect(ask("if ((time % 1) < .5) 100 else 0").error?.contains("a ; or a }") == true && ask("loopOut(“cycle”)").error?.contains("curly quotes") == true)
+        // A pattern whose repeats can share the text is still refused.
+        #expect(ask("/(\\d{1,3})+x/.test('1') ? 1 : 0").error?.contains("for ever") == true && ask("/(\\d+)+x/.test('1') ? 1 : 0").error?.contains("for ever") == true)
     }
 
     /// Hundreds of clips that all read one slider stay quick.
