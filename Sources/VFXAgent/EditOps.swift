@@ -1187,6 +1187,22 @@ enum Editing {
         throw CommandError("\(Finder.some(own)) \(one ? "belongs" : "belong") to \(Finder.some(pairs.map(\.main))) on the main lane, which would be cut there, so \(one ? "it" : "they") can't stay whole. To cut \(own.count + pairs.count == 2 ? "both" : "all of them"): \(open)\(Show.call("delete_range", .object(again))).\(alone)")
     }
 
+    /// What a cut can mean that lacks its start or its end. (An example with times that nobody named is sent as it stands, and deletes something.)
+    static func ways(_ call: Call, of clip: JSON?) -> String {
+        let f = try? call.finder(call.project()), a = (try? f?.moment("from")).flatMap { $0 }, b = (try? f?.moment("to")).flatMap { $0 }, end = f?.comp.duration ?? 0, e = (f?.comp.frame ?? 0) / 2
+        // (What can't be read, or isn't there, isn't offered once more.)
+        let isKept = call["keep"] == nil || (try? f?.kept()).flatMap { $0 } != nil
+        var out: [String] = [], part: [String: JSON] = ["from": a == nil ? "<start>" : call["from"] ?? .null, "to": b == nil ? "<end>" : call["to"] ?? .null]
+        if !isKept { part["keep"] = "<clips>" }
+        if let clip, !isAll(clip), let f {
+            part["clip"] = (try? f.clip(clip)).map { .string($0.id) } ?? "<clip>"
+            if call["from"] == nil, call["to"] == nil, let k = try? f.clip(clip) { out.append("To delete all of \(k.label): \(Show.call("delete_clips", ["clip": .string(k.id)])).") }
+        } else if isKept, let t = a ?? b, t > e, t < end - e {
+            out.append(a != nil ? "To take out all from \(Show.time(t)) on: \(call.again(["to": "end"]))." : "To take out all before \(Show.time(t)): \(call.again(["from": 0])).")
+        }
+        return (out + ["To take out a part: \(call.again(part))."]).joined(separator: " ")
+    }
+
     static func deleteRange(_ call: Call) throws -> CommandResult {
         var gone: [String] = [], stays: [Clip] = [], held: [Clip] = [], kept: [ID] = [], soft: [String] = [], cuts: [(from: Double, to: Double)] = []
         let own = call.takeRest { Arg.clips.answers(to: Easing.key($0)) }.first?.value
@@ -1262,7 +1278,9 @@ enum Editing {
             let tied = old.clips.contains { own.contains($0.id) && $0.lane == 0 && $0.start < b - c.frame / 2 && $0.end > a + c.frame / 2 }
             let way = jumps ? alone || tied ? "" : call.otherwise("To keep it whole", Show.call("delete_range", ["from": .number(a.tidy), "to": .number(b.tidy), "keep": .string((kept + [k.id]).joined(separator: ", "))]))
                 : exact ? call.otherwise("If only \(Finder.some(whole, 4)) \(whole.count == 1 ? "was" : "were") to go", Show.call("delete_clips", ["clip": .string(whole.map(\.id).joined(separator: ", "))])) : ""
-            call.warn("\(k.label) \(jumps ? "\(alone ? "" : "was cut as well and ")jumps at \(Show.time(x))\(alone ? " now" : "")" : "ends at \(Show.time(n.end)) now; it went on to \(Show.time(k.end))").\(way)")
+            // (Around a clip that stayed it is cut on both sides.)
+            let places = cuts.indices.map { i in cuts[i].from - cuts[..<i].reduce(0) { $0 + $1.to - $1.from } }.filter { $0 > k.start + c.frame / 2 }
+            call.warn("\(k.label) \(jumps ? "\(alone ? "" : "was cut as well and ")jumps at \(Read.list(places.map(Show.time)))\(alone ? " now" : "")" : "ends at \(Show.time(n.end)) now; it went on to \(Show.time(k.end))").\(way)")
         }
         Edits.tellMet(old, c, call)
         // A video that has to be shorter is often meant to keep all of its clips.
