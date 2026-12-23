@@ -326,8 +326,8 @@ enum Output {
             url = (isEnding ? url.deletingPathExtension() : url).appendingPathExtension(end)
             if isEnding { call.warn("The file ends in .\(end) instead of .\(own), to fit what is in it.") }
         }
-        // Frames get a folder of their own in one that has other things in it.
-        let shares = s.format == .png && Replaced(url).isEmpty && !((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).isEmpty
+        // Frames get a folder of their own in one that was named and has other things in it.
+        let shares = path != nil && s.format == .png && Replaced(url).isEmpty && contents(url)?.isEmpty == false
         if shares { url.appendPathComponent(Exporter.fileName(p, comp: c.id, s)) }
         url = try free(url, named: path != nil, other: shares || isEnding && own != end && s.format != .png, call)
         if let path, !["/", "~", "file:"].contains(where: path.hasPrefix) { call.warn("“file” is no full path, so it is in the usual folder. If you were told another place, export it again with the full path.") }
@@ -346,13 +346,16 @@ enum Output {
         return report(now, call, p.id)
     }
 
+    /// What people see in a folder; nil when it is none.
+    private static func contents(_ u: URL) -> [String]? { (try? FileManager.default.contentsOfDirectory(atPath: u.path))?.filter { !$0.hasPrefix(".") } }
+
     /// The place itself, when nothing is there yet or it may be replaced; else the same with a number.
     /// - Parameter other: it isn't the one that was asked for: the ending is another, or it is a folder in the one that was named. What is there nobody has named.
     private static func free(_ url: URL, named: Bool, other: Bool, _ call: Call) throws -> URL {
         let free = Exporter.freeName(url), isThere = FileManager.default.fileExists(atPath: url.path), used = isThere ? try used(url, call) : nil
         // An empty folder was made for this.
-        if isThere, Replaced(url).isEmpty { return url }
-        let mine = !other || call.engine.exports.all.contains { $0.url.path == url.path }
+        if contents(url)?.isEmpty == true { return url }
+        let mine = !other || call.engine.exports.all.contains { $0.url.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path }
         if try call.flag("overwrite") ?? false, isThere {
             if used == nil, mine { return url }
             guard let used else {

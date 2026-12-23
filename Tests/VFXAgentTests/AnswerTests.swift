@@ -522,6 +522,7 @@ import VFXRender
         #expect(new.ok(["op": "export_video", "file": .string(old), "format": "png", "to": 0.1, "overwrite": true]).data["file"]?.text?.hasSuffix("/Trip frames 2") == true)
         let empty = b.folder.appendingPathComponent("empty")
         try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        try Data().write(to: empty.appendingPathComponent(".DS_Store"))
         let e = b.ok(["op": "export_video", "file": .string(empty.path), "format": "png", "to": 0.1])
         #expect(try e.warnings.isEmpty && FileManager.default.contentsOfDirectory(atPath: empty.path).count == 3 && FileManager.default.contentsOfDirectory(atPath: folder.path).count == 4, "\(e.all)")
     }
