@@ -388,12 +388,14 @@ final class MovieWriter: @unchecked Sendable {
         writer.endSession(atSourceTime: plan.frames > 0 ? CMTime(value: Int64(plan.frames * plan.rate.den), timescale: CMTimeScale(plan.rate.num)) : CMTime(value: Int64(plan.samples), timescale: CMTimeScale(Mixer.rate)))
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
-        // (Should this call get lost, too: it is over when it says so. A writer that never says anything has two minutes, and more for a large file.)
+        // (Should this call get lost, too: it is over when it says so. A writer that never says anything has two minutes, and more for a large file.
+        // Time asleep doesn't count.)
         var over = 0
-        let size = (try? FileManager.default.attributesOfItem(atPath: writer.outputURL.path)[.size] as? Double) ?? 0, late = Date().addingTimeInterval(120 + size / 50e6)
+        func now() -> Double { ProcessInfo.processInfo.systemUptime }
+        let size = (try? FileManager.default.attributesOfItem(atPath: writer.outputURL.path)[.size] as? Double) ?? 0, late = now() + 120 + size / 50e6
         while over < 30, done.wait(timeout: .now() + 0.1) == .timedOut {
             try tick()
-            if writer.status != .writing { over += 1 } else if Date() > late { throw EncoderTrouble(CommandError("The file couldn't be finished: the encoder doesn't answer any more.")) }
+            if writer.status != .writing { over += 1 } else if now() > late { throw EncoderTrouble(CommandError("The file couldn't be finished: the encoder doesn't answer any more.")) }
         }
         guard writer.status == .completed else { throw EncoderTrouble(writer.error ?? CommandError("The file couldn't be finished.")) }
     }
