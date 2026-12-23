@@ -768,7 +768,7 @@ enum Editing {
                     let (a, b) = try edges(k, f, call)
                     guard b > a else { throw CommandError("The title would be empty: its end (\(Show.time(b))) has to be after its start (\(Show.time(a))).") }
                     let free = try f.unlocked(title)
-                    if let t = try Titles.trim(free, start: a, end: b, call, f.comp.id, in: &p) { done += free.map { ($0.id, [t]) } }
+                    if let t = try Titles.trim(free, start: a, end: b, call, f.comp.id, in: &p) { try Titles.stay(title, now, "get another length", f); done += free.map { ($0.id, [t]) } }
                     continue
                 }
                 var (a, b) = try edges(k, f, call)
@@ -1068,6 +1068,7 @@ enum Editing {
             }
             // A list says in which order: ["c4", "c2"] after c6 is c6, c4, c2.
             if named.count > 1, call.has("to") || next != nil, case let u = Call.unpacked(call["clip"] ?? .null), (u.array?.count ?? 0) > 1 || u.text?.contains(",") ?? false, let c = p.comp(c.id), named.allSatisfy({ c.clip($0.id)?.lane == 0 }) { arrange(named.map(\.id), c.id, in: &p) }
+            for (title, _) in Titles.each(named, c) where title.contains(where: { k in p.comp(c.id)?.clip(k.id).map { $0.start != k.start } ?? false }) { try Titles.stay(title, c, "be moved", f) }
             return ((clips.map(\.id), along, c.id, c, p), clips.count == 1 ? "Move “\(first.name)”" : "Move \(clips.count) clips")
         }
         guard let c = p.comp(comp) else { return CommandResult("Done.") }

@@ -230,8 +230,14 @@ enum Titles {
     /// Those that are locked and wouldn't stay as they are when the rest of the title gets something else: they hang on it, or are seen through it.
     private static func tied(_ what: Common, _ title: [Clip], _ c: Comp) -> [Clip] {
         let free = free(title, c), place = [.place, .scale, .turn].contains(what)
-        func hangs(_ a: Clip, _ b: Clip) -> Bool { a.parent == b.id && (place || b.props.values.contains(where: \.isAnimated)) || place && a.matte?.clip == b.id }
-        return what == .lane ? [] : title.filter { k in !Carrier.isOne(k) && c.isLocked(k) && free.contains { hangs(k, $0) || place && hangs($0, k) } }
+        func through(_ a: Clip, _ b: Clip) -> Bool { a.matte?.clip == b.id }
+        func hangs(_ a: Clip, _ b: Clip) -> Bool { through(a, b) || a.parent == b.id && (place || b.props.values.contains(where: \.isAnimated)) }
+        return what == .lane ? [] : title.filter { k in !Carrier.isOne(k) && c.isLocked(k) && free.contains { hangs(k, $0) || through($0, k) || place && hangs($0, k) } }
+    }
+
+    /// Words that are seen through another clip of their title are gone from the picture when one of the two is locked and the other one goes to another time.
+    static func stay(_ title: [Clip], _ c: Comp, _ what: String, _ f: Finder) throws {
+        if case let tied = tied(.start, title, c), !tied.isEmpty { throw held(title, tied, what, f) }
     }
 
     /// One setting of a whole title. nil when it was like that already. What is locked in it stays as it is.
