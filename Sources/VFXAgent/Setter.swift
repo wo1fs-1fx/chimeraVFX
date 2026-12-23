@@ -21,23 +21,35 @@ struct Setter {
         var out: [(ID, [String])] = [], failures: [(clip: ID, error: Error)] = [], titles: Set<ID> = [], unfit: [(name: String, error: Error)] = [], took: Set<String> = []
         // Who says "all" means those it makes sense for.
         let asked = Set((call["clip"]?.string() ?? "").split { !$0.isLetter && !$0.isNumber }.map(String.init)), vague = ids.count > 1 && !ids.contains(where: asked.contains)
-        let all = Setter.ordered(settings), some = all.contains { Titles.isCommon($0.name) }, one = Setter(call: call, comp: comp, own: own.union(ids))
+        var all = Setter.ordered(settings)
+        let some = all.contains { Titles.isCommon($0.name) }, one = Setter(call: call, comp: comp, own: own.union(ids))
         // New words for "the title" are for its main line.
         let words = Easing.key(call["clip"]?.text ?? "").hasPrefix("title") ? Set(all.map(\.name).filter { ["text", "content", "words", "caption", "title"].contains(Easing.key($0)) }) : []
         var kept: [Clip] = []
         let before = p.comp(comp)
-        // To another lane those of the main lane go together, and first: one by one each would let the others close up, with what lies over them.
-        func isLane(_ n: String) -> Bool { ["lane", "track", "layer"].contains(Easing.key(n)) }
-        let goal = ids.count > 1 ? all.lazy.compactMap { isLane($0.name) ? $0.value : $0.value["lane"] }.first : nil, row = goal == nil ? [] : before.map { c in Timeline.lane(0, of: c).map(\.id).filter(ids.contains) } ?? []
-        var went: Int?
-        if row.count > 1, let goal, let c = before, c.magnetic, let n = Setter.lane(goal, c, own: Set(row)), n != 0, !c.lane(n).locked {
-            Timeline.move(Set(row).union(Edits.partners(Set(row), c)), by: 0, lanes: n, comp: comp, in: &p)
-            if n < Edits.top(c) { Spot.settle(row.compactMap(c.clip), up: n, call, comp, in: &p) }
-            went = n
+        // Several go to a lane together. One by one the main lane would close up behind each that leaves it and take along what is above it by then, and
+        // each would go in front of the one before it, every time anew.
+        func isLane(_ s: (name: String, value: JSON)) -> Bool { ["lane", "track", "layer"].contains(Easing.key(s.name)) }
+        var order = ids, gone: Set<ID> = [], went = 0
+        // (Beside a new start the lane is a part of that.)
+        if ids.count > 1, let c = before, let i = all.firstIndex(where: { isLane($0) || $0.value["lane"] != nil }), case let goal = all[i].value["lane"] ?? all[i].value, let n = Setter.lane(goal, c, own: Set(ids).union(Edits.partners(Set(ids), c))) {
+            // (Those that are in front of all others already stay there.)
+            if let place = all[i].value.object { all[i].value = .object(place.merging(["lane": .num(n)]) { $1 }) } else if n != Setter.lane(goal, c) { all.remove(at: i) } else { all[i].value = .num(n) }
+            let row = n == 0 ? [] : Timeline.lane(0, of: c).filter { ids.contains($0.id) && Titles.parts($0.id, c).isEmpty }
+            if row.count > 1 {
+                try Finder.open(n, c, p)
+                (gone, went) = (Set(row.map(\.id)), n)
+                Timeline.move(gone.union(Edits.partners(gone, c).subtracting(ids)), by: 0, lanes: n, comp: comp, in: &p)
+                // (Pictures go under the words of that lane, like one alone. In front of all others they are meant to lie over the words, too.)
+                if n < Edits.top(c) { Spot.settle(row, up: n, call, comp, in: &p) }
+            }
+            // (What lay in front of another one still does.)
+            func height(_ id: ID) -> Int { (c.clip(id)?.lane ?? 0) * (n < 0 ? -1 : 1) }
+            order = ids.enumerated().sorted { (height($0.element), $0.offset) < (height($1.element), $1.offset) }.map(\.element)
         }
-        for id in row + ids.filter({ !row.contains($0) }) {
+        for id in order {
             var changes: [String] = []
-            let isGone = went != nil && row.contains(id), all = one.placeFirst(isGone ? all.filter { !isLane($0.name) } : all, id, p)
+            let all = one.placeFirst(gone.contains(id) ? all.filter { !isLane($0) } : all, id, p)
             let title = some ? p.comp(comp).map { Titles.parts(id, $0) } ?? [] : [], list = title.isEmpty ? all : all.filter { !Titles.isCommon($0.name) }
             if !title.isEmpty, titles.isDisjoint(with: title.map(\.id)) {
                 titles.formUnion(title.map(\.id))
@@ -77,16 +89,21 @@ struct Setter {
                 }
             }
             changes += try one.seen(id, list, in: &p)
-            if isGone, let went, !changes.contains(where: { $0.hasPrefix("moved to ") }), let c = p.comp(comp), let n = c.clip(id), n.lane != 0 {
-                if n.lane != went { call.warn(Setter.missed(went, n)) }
-                changes.append("moved to \(Show.span(n)) on \(Show.lane(n.lane))\(Edits.with(Edits.partners([id], c).subtracting(ids)))")
+            if gone.contains(id), !changes.contains(where: { $0.hasPrefix("moved to ") }), let c = p.comp(comp), let now = c.clip(id) {
+                if now.lane != went { call.warn(Setter.missed(went, now)) }
+                changes.insert("moved to \(Show.span(now)) on \(Show.lane(now.lane))\(Edits.with(Edits.partners([id], c).subtracting(ids)))", at: 0)
             }
             if list.contains(where: { SlowMotionWords.names[Easing.key($0.name)] != nil }), let c = p.comp(comp), let k = c.clip(id), k.playsVideo(in: p), k.slowMotion != .repeatFrames, !SlowMotionWords.isBetween(k, p, c) {
                 call.warn("\(k.label) \(k.kind == .comp ? "plays its own frames" : "shows a frame of its own every time") at \(k.speed.short)× speed, so there is nothing to put in between. “slowMotion” works when it plays slower.")
             }
             if let i = out.firstIndex(where: { $0.0 == id }) { out[i].1 += changes } else if !changes.isEmpty { out.append((id, changes)) }
         }
-        if row.count > 1 { out.sort { (ids.firstIndex(of: $0.0) ?? ids.count) < (ids.firstIndex(of: $1.0) ?? ids.count) } }
+        if order != ids || !gone.isEmpty { out.sort { (ids.firstIndex(of: $0.0) ?? ids.count) < (ids.firstIndex(of: $1.0) ?? ids.count) } }
+        // (In the row of the main lane each one moves those after it.)
+        if let c = p.comp(comp), case let due = call.due, case let off = ids.filter({ id in due[id].flatMap { t in c.clip(id).map { $0.lane == 0 && abs($0.start - t) > c.frame * 0.6 } } ?? false }), let id = off.first, let k = c.clip(id), let t = due[id] {
+            call.warn("The main lane has no gaps: \(off.count == 1 ? "\(id) took its place in the row and" : "they took their place in the row, and \(id)") starts at \(Show.time(k.start)), not \(Show.time(t)). Clips on other lanes can be anywhere.")
+        }
+        call.due = [:]
         // “The title” is off when all of it is: its boxes and lines stayed behind.
         let light = all.filter { ["enabled", "visible", "shown", "show", "active", "hidden", "hide", "disabled", "opacity", "transparency"].contains(Easing.key($0.name)) }
         if !light.isEmpty, Easing.key(call["clip"]?.text ?? "").hasPrefix("title"), let c = p.comp(comp) {
@@ -146,7 +163,7 @@ struct Setter {
         func rank(_ n: String) -> Int {
             let k = Easing.key(n)
             if ["text", "font", "content"].contains(k) { return 0 }
-            if ["position", "pos", "x", "y", "positionx", "positiony", "location", "xy", "left", "top"].contains(k) || k.hasPrefix("flip") || k.hasPrefix("mirror") { return 3 }
+            if ["position", "pos", "x", "y", "positionx", "positiony", "location", "xy", "left", "top", "center", "centered", "centre"].contains(k) || k.hasPrefix("flip") || k.hasPrefix("mirror") { return 3 }
             // A fade is made of keyframes at the ends: it needs the length, and an opacity beside it is what it fades from.
             if ["fadein", "fadeout"].contains(k) { return 99 }
             if let i = ["speed", "in", "out", "sourcein", "sourceout", "duration", "length", "end", "start", "at", "lane", "track", "layer"].firstIndex(of: k) { return 4 + i }
@@ -477,7 +494,8 @@ struct Setter {
             let turn = [0, 1].map { i in way[i].map { $0 ? key != "mirrored" || !isBack[i] : isBack[i] } ?? false }
             if !turn.contains(true) { return "" }
             if !q.keys.isEmpty { return turned(k, turn, in: &p) }
-            return try each((turn[0] ? [("scale.x", .string("\(-s.x)%"))] : []) + (turn[1] ? [("scale.y", .string("\(-s.y)%"))] : []))
+            let what = try each((turn[0] ? [("scale.x", .string("\(-s.x)%"))] : []) + (turn[1] ? [("scale.y", .string("\(-s.y)%"))] : []))
+            return what.isEmpty ? "" : "\(Setter.mirrored(turn, isBack.map { !$0 })), so \(what)"
         case "width", "height", "w", "h":
             // Pictures are sized by their scale; an agent that thinks in pixels gets what it asks for.
             guard k.spec("width") == nil, k.spec("scale") != nil, k.spec("shapeSize") == nil, let n = Read.number(v), n.value > 0 else { return nil }
@@ -589,6 +607,13 @@ struct Setter {
         return across || up ? [across ? true : nil, up ? true : nil] : word.isEmpty || v.bool == true ? [true, nil] : nil
     }
 
+    /// What was turned round, in words: that a scale of -100% is a mirrored picture not everybody knows.
+    private static func mirrored(_ turn: [Bool], _ isBack: [Bool]) -> String {
+        func names(_ l: [Int]) -> String { Read.list(l.map { $0 == 0 ? "left to right" : "top to bottom" }) }
+        let some = [0, 1].filter { turn[$0] }, now = some.filter { isBack[$0] }
+        return now.isEmpty ? "no longer mirrored \(names(some))" : "mirrored \(names(now))"
+    }
+
     /// Mirrors a clip whose scale has keyframes: each of them is turned, so it grows or shrinks as before.
     private func turned(_ k: Clip, _ turn: [Bool], in p: inout Project) -> String {
         var s = k.prop("scale")
@@ -598,9 +623,7 @@ struct Setter {
         for i in s.keys.indices { (s.keys[i].v, s.keys[i].intoEase, s.keys[i].outEase) = (way(s.keys[i].v), eases(s.keys[i].intoEase), eases(s.keys[i].outEase)) }
         s.value = way(s.value)
         Edits.change(k.id, comp, in: &p) { $0.props["scale"] = s }
-        func names(_ l: [Int]) -> String { Read.list(l.map { $0 == 0 ? "left to right" : "top to bottom" }) }
-        let some = [0, 1].filter { turn[$0] }, now = some.filter(isBack)
-        return "\(now.isEmpty ? "no longer mirrored \(names(some))" : "mirrored \(names(now))"), and the \(Read.count(s.keys.count, "keyframe")) of its scale \(s.keys.count == 1 ? "stays" : "stay")"
+        return "\(Setter.mirrored(turn, [0, 1].map(isBack))), and the \(Read.count(s.keys.count, "keyframe")) of its scale \(s.keys.count == 1 ? "stays" : "stay")"
     }
 
     /// What people ask for like a property though an effect does it, and the setting that a bare number is for.
@@ -794,7 +817,7 @@ struct Setter {
         if k.lane == 0 || lane ?? k.lane <= k.lane, lane ?? 0 < Edits.top(c) { Spot.settle(k, on: lane, call, comp, in: &p) }
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
         if let lane, n.lane != lane { call.warn(Setter.missed(lane, n)); if n.lane == k.lane { call.limited = true } }
-        if c.magnetic, n.lane == 0, abs(n.start - at) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(n.start)), not \(Show.time(at)). Clips on other lanes can be anywhere.") }
+        if c.magnetic, n.lane == 0, k.lane != 0 || at != k.start { call.due[k.id] = at }
         if n.start == k.start && n.lane == k.lane { return nil }
         return "moved to \(Show.span(n)) on \(Show.lane(n.lane))\(Edits.with(along))"
     }

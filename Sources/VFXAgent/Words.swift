@@ -341,7 +341,7 @@ enum Words {
     /// then by the words it is tagged with.
     static func find(_ name: String, kinds: Set<EffectDef.Kind>? = nil, note: ((String) -> Void)? = nil) -> EffectDef? {
         guard !Easing.key(name).isEmpty else { return nil }
-        if let d = known(name, kinds) ?? turned(name, kinds, note: note) { return d }
+        if let d = known(name, kinds) ?? ready(name, kinds)?.def ?? turned(name, kinds, note: note) { return d }
         if !Effects.common.contains(Easing.key(name)), let d = preset(name, kinds) { return d }
         if let d = within(name, kinds) { note?("“\(name)” has “\(d.name)” in it, so that was taken."); return d }
         // (“Hard” is in Shards, and what fits anything says nothing.)
@@ -396,6 +396,18 @@ enum Words {
     static func preset(_ name: String, _ kinds: Set<EffectDef.Kind>?) -> EffectDef? {
         let k = Easing.key(name), all = EffectRegistry.shared.all.filter { d in kinds?.contains(d.kind) ?? true && d.presets.contains { Easing.key($0.name) == k } }
         return all.count == 1 ? all[0] : nil
+    }
+
+    /// “Hall reverb”, and “Glow “Dreamy”” as the answers write it: an entry and one of its presets, each by its name. (“Hard Shadow” is what a look is called.)
+    static func ready(_ name: String, _ kinds: Set<EffectDef.Kind>?) -> (def: EffectDef, preset: String)? {
+        let w = name.utf8.count < 200 ? Op.words(name) : [], k = w.joined(), r = PresetRegistry.shared
+        guard w.count > 1, w.count < 9, known(name, kinds) == nil, !(LookStore.shared.all.map(\.name) + r.stacks.map(\.name) + r.motions.map(\.name) + r.titles.map(\.name) + EffectRegistry.shared.all.map(\.name)).contains(where: { Easing.key($0) == k }) else { return nil }
+        for n in 1..<w.count {
+            for (how, of) in [(w[..<n], w[n...]), (w[n...], w[..<n])] {
+                if let d = known(of.joined(separator: " "), kinds), let p = d.presets.first(where: { Easing.key($0.name) == how.joined() }) { return (d, p.name) }
+            }
+        }
+        return nil
     }
 
     /// The entry of this name, or the one people mean by it.
@@ -455,7 +467,7 @@ enum Words {
         if let a = about(name, d), let v = a.value { return [a.setting: .string(v)] }
         if let e = entry(name, [d.kind]), e.def.id == d.id, e.more.hasPrefix(" ") { return ["preset": .string(String(e.more.dropFirst()))] }
         guard Easing.key(d.id) != k, Easing.key(d.name) != k, d.kind == .transition || !d.tags.contains(where: { Easing.key($0) == k }) || d.presets.contains(where: { Easing.key($0.name) == k }) else { return [:] }
-        if let p = d.presets.first(where: { Easing.key($0.name) == k }) { return ["preset": .string(p.name)] }
+        if let p = d.presets.first(where: { Easing.key($0.name) == k })?.name ?? ready(name, [d.kind]).flatMap({ $0.def.id == d.id ? $0.preset : nil }) { return ["preset": .string(p)] }
         let (rest, way, color) = parts(name), own = Set(Way.words(d.name) + Way.words(d.id))
         var out: [String: JSON] = [:]
         if d.kind == .transition { for w in rest where !own.contains(w) { for s in d.params where s.kind == .choice { if let o = s.options.first(where: { $0.id == (w == "reveal" ? "uncover" : w) }) { out[s.id] = .string(o.id) } } } }
@@ -499,7 +511,7 @@ enum Words {
         // (On a clip, “soft” and “simple” fit anything: they are no look, title or cut.)
         if onto, Read.degree(name) != nil { return nil }
         let common = onto && Effects.common.contains(key)
-        if let p = found(known(name, others.subtracting(cuts))) ?? other(looksByWord[key], "a look", "apply_look") ?? other(stacksByWord[key] ?? styled(name).map(Easing.key).flatMap { looksByWord[$0] == nil ? stacksByWord[$0] : nil }, "a stack of effects", "apply_stack") { return p }
+        if let p = found(known(name, others.subtracting(cuts)) ?? ready(name, others.subtracting(cuts))?.def) ?? other(looksByWord[key], "a look", "apply_look") ?? other(stacksByWord[key] ?? styled(name).map(Easing.key).flatMap { looksByWord[$0] == nil ? stacksByWord[$0] : nil }, "a stack of effects", "apply_stack") { return p }
         let head = parts(name).rest.joined(separator: " "), moves = MotionWords.meant(name)
         // (“Fade in and out” is two of them, and apply_motion knows it.)
         var meant = other(moves.count > 1 ? name : moves.first, "a motion", "apply_motion") ?? (common ? nil : other(titlesByWord[key], "a title", "add_title")) ?? look(name).flatMap { l in other(l.name, "a look", "apply_look").map { Place(name: $0.name, what: $0.what, command: $0.command, said: Effects.dosed(name) == nil ? $0.said : name) } } ?? (common ? nil : found(effect(name, others) ?? known(head, others)))

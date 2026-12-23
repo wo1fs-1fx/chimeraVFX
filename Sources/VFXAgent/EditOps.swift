@@ -233,7 +233,7 @@ enum Editing {
         let own = f.comp.clips.filter { k in k.kind == .audio && k.link != nil && clips.contains { $0.link == k.link } }
         if clips.allSatisfy({ $0.kind == .video || $0.kind == .comp }), let s = way(["audio", "sound", "sounds"], "sound", own.isEmpty ? "set" : "delete_clips", own.isEmpty ? ["clip": clip, "set": ["muted": true]] : ["clip": .string(own.map(\.id).joined(separator: ", "))]) { return s }
         return way(["effect", "effects", "filter", "filters"], "effects", "remove_effect", ["clip": clip, "effect": "all"]) ?? way(["transition", "transitions"], "transitions", "remove_transition", ["clip": clip])
-            ?? way(["animation", "animations", "keyframe", "keyframes"], "movement", "clear_animation", ["clip": clip]) ?? way(["mask", "masks"], "masks", "remove_mask", ["clip": clip])
+            ?? way(["animation", "animations", "keyframe", "keyframes", "movement"], "movement", "clear_animation", ["clip": clip]) ?? way(["mask", "masks"], "masks", "remove_mask", ["clip": clip])
     }
 
     /// What says beside “clip”, or instead of it, which clips are meant. The most exact comes first.
@@ -245,7 +245,7 @@ enum Editing {
     static func said(_ list: [(clip: ID, changes: [String])], _ c: Comp?) -> String {
         var groups: [(ids: [ID], text: String)] = []
         for x in list {
-            let t = x.changes.map { s in c.map { now(s, x.clip, $0) } ?? s }.joined(separator: ", ")
+            let t = x.changes.map { s in c.map { placed(s, x.clip, $0) } ?? s }.joined(separator: ", ")
             if let i = groups.firstIndex(where: { $0.text == t }) { groups[i].ids.append(x.clip) } else { groups.append(([x.clip], t)) }
         }
         let lines = groups.prefix(20).map { g -> String in
@@ -256,8 +256,8 @@ enum Editing {
         return lines.joined(separator: "\n") + (groups.count > 20 ? "\n… and \(groups.count - 20) more" : "")
     }
 
-    /// Where it is now: a clip that was changed after it by the same call can have moved it on.
-    private static func now(_ s: String, _ id: ID, _ c: Comp) -> String {
+    /// Where a clip is at the end: the next one of the list, or a new speed of its own, can have moved it once more.
+    private static func placed(_ s: String, _ id: ID, _ c: Comp) -> String {
         guard s.contains("–") || s.hasPrefix("moved to "), let k = c.clip(id).map({ Titles.asOne($0, c) }) else { return s }
         let title = Titles.parts(id, c), lane = title.isEmpty ? Show.lane(k.lane) : String(Titles.lanes(title).dropFirst(3)), span = #"\d+:[\d:.]+–\d+:[\d:.]+"#
         return s.replacingOccurrences(of: "((^|, )moved to (\(span) on )?)(the main lane|lanes? -?\\d+( to -?\\d+)?)", with: "$1\(lane)", options: .regularExpression)
@@ -325,7 +325,7 @@ enum Editing {
     }
 
     /// "chrome" and "old camcorder", but not "bold", which is one of letters.
-    static func isStyle(_ v: JSON?) -> Bool { v?.text.map { Spoken.several("style", .string($0)) == nil && !Style.read($0).parts.isEmpty } ?? false }
+    static func isStyle(_ v: JSON?) -> Bool { v?.text.map { Spoken.several("style", .string($0)) == nil && (!Style.read($0).parts.isEmpty || Style.isAboutLetters($0)) } ?? false }
 
     /// Properties that can move, in small letters.
     private static let moving = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.filter { $0.animatable && [.number, .angle, .point, .color].contains($0.kind) && $0.id != "timeRemap" }.map { Easing.key($0.id) } + ["x", "y"])
@@ -1194,10 +1194,15 @@ enum Editing {
         let e = f.comp.frame
         var from = try part.from.map { try f.time($0, "from") } ?? start, to = try part.to.map { try f.time($0, "to") } ?? end
         // (Counted from the start of the one clip there is.)
-        if named.count == 1, to <= start + e || from >= end - e, to <= end - start + e { (from, to) = (from + start, to + start) }
+        let isOwn = part.to == nil ? from > e && from < min(start, end - start) - e : (to <= start + e || part.from != nil && from >= end - e) && to <= end - start + e
+        if named.count == 1, isOwn { (from, to) = (part.from == nil ? from : from + start, part.to == nil ? to : to + start) }
         let inside = named.filter { $0.start > from - e && $0.end < to + e }
         if inside.count == named.count { return }
-        guard to > from else { throw CommandError("“to” has to be after “from”.") }
+        guard to > from else {
+            // (One end alone can lie beyond the clip.)
+            let isBoth = part.from != nil && part.to != nil, it = named.count == 1 ? "it" : "them"
+            throw CommandError("\(isBoth ? "“to” has to be after “from”." : "\(named.count == 1 ? "\(named[0].label) runs" : "These clips run") from \(Show.time(start)) to \(Show.time(end)), so nothing of \(it) is \(part.to == nil ? "after \(Show.time(from))" : "before \(Show.time(to))").") To delete all of \(it): \(Show.call("delete_clips", ["clip": .string(named.map(\.id).joined(separator: ", "))])).")
+        }
         let main = named.allSatisfy { $0.lane == 0 }, ids = named.map(\.id).joined(separator: ", "), cuts = [from, to].filter { $0 > start + e && $0 < end - e }.map(\.tidy.short)
         let piece = main || named.count > 1 ? "To take only \(Show.span(from, to)) out of the video: \(Show.call("delete_range", ["from": .number(from.tidy), "to": .number(to.tidy), "keep": stay]))."
             : cuts.isEmpty ? "Nothing of it is in \(Show.span(from, to))." : "To take only \(Show.span(from, to)) out of it: \(Show.call("split", ["clip": .string(ids), "at": .string(cuts.joined(separator: ", "))])), then delete_clips with that part."

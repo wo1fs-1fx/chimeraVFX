@@ -94,7 +94,7 @@ final class LookPainter {
     /// A shader that works along whole rows or columns: one thread for each.
     func kernel(_ shader: String, _ inputs: [Tex], outputs: Int, _ numbers: [Float], threads: Int) -> [Tex] {
         let out = (0..<outputs).map { _ in ctx.pool.take(inputs[0].width, inputs[0].height) }
-        guard let e = ctx.commands.makeComputeCommandEncoder() else { return out }
+        guard let e = ctx.commands.makeComputeCommandEncoder() else { ctx.pool.miss(); return out }
         let k = LookShaders.kernel(shader)
         e.label = shader
         e.setComputePipelineState(k)
