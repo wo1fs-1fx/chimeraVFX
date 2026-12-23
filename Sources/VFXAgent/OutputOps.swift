@@ -64,14 +64,14 @@ enum Output {
     static func scene(_ p: Project, _ c: Comp, at t: Double) -> String {
         let mattes = Set(c.clips.compactMap { $0.matte?.clip }), solo = c.clips.contains { $0.solo && $0.enabled }
         let on = c.clips.filter { $0.contains(t) && $0.enabled && !c.lane($0.lane).hidden && $0.kind != .null && !mattes.contains($0.id) && (!solo || $0.solo || $0.kind == .audio) }.sorted { $0.lane > $1.lane }
-        let floor = Output.floor(p, c, at: t), lost = on.filter { $0.kind != .audio && $0.lane < floor }
+        let floor = Output.floor(p, c, at: t), lost = on.filter { $0.kind != .audio && $0.lane < floor }, e = Evaluator(project: p, comp: c)
         let pictures = on.filter { $0.kind != .audio && $0.lane >= floor }.map { k -> String in
-            let e = Evaluator(project: p, comp: c), o = e.value(k, "opacity", at: t - k.start).number
+            let o = e.value(k, "opacity", at: t - k.start).number
             let see = k.spec("opacity") != nil && o < 99 ? ", \(Int(o.rounded()))% visible" : "", fx = k.effects.filter(\.enabled).map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.filter { $0 != k.name }
             let inside = k.matte.flatMap { m in c.clip(m.clip).map { "\(m.inverted ? " outside" : " only inside") \($0.label)" } } ?? ""
             let with = "\(inside.isEmpty ? "" : ", shown\(inside)")\(fx.isEmpty ? "" : ", with \(fx.joined(separator: " + "))")"
             if k.kind == .adjustment { return "\(k.label) changes everything below\(with)" }
-            guard let b = Sizing.box(k, p, c, at: t) else { return "\(k.label) (\(k.what), not visible)" }
+            guard let b = Sizing.box(k, p, c, at: t, e) else { return "\(k.label) (\(k.what), not visible)" }
             let w = b.max.x - b.min.x, h = b.max.y - b.min.y, covers = b.min.x <= -c.size.x / 2 + 2 && b.max.x >= c.size.x / 2 - 2 && b.min.y <= -c.size.y / 2 + 2 && b.max.y >= c.size.y / 2 - 2
             let place = covers && isClear(k) ? "all over the frame, and what is behind it shows through" : covers ? "fills the frame" : "\(Int(w.rounded()))×\(Int(h.rounded())) px, \(spot(Vec2((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2), c.size))"
             return "\(k.label) (\(k.what)) \(place)\(see)\(with)"
