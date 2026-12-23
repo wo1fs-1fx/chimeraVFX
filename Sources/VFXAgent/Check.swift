@@ -307,6 +307,50 @@ enum Check {
         return long < end + c.frame / 2 ? ("move", ["clip": .string(k.id), "to": .number(max(0, end - long).tidy)]) : nil
     }
 
+    /// What can't be seen any more, or not yet, because a picture in front of it fills the frame. (On the main lane that is what pictures are laid over it for.)
+    static func buried(_ p: Project, since old: Project?) -> [String] {
+        p.comps.flatMap { c -> [String] in
+            let was = old?.comp(c.id), before = Dictionary((was?.clips ?? []).map { ($0.id, $0) }) { a, _ in a }, mattes = Set(c.clips.compactMap { $0.matte?.clip })
+            guard old == nil || was != nil else { return [] }
+            let all = was?.lanes != c.lanes || was?.size != c.size, new = all ? c.clips : c.clips.filter { before[$0.id] != $0 }, ids = Set(new.map(\.id))
+            /// The pictures in front of a clip, from when to when they hide it for the longest, and for how much of its time in all.
+            func under(_ k: Clip, _ p: Project, _ c: Comp) -> (over: [Clip], from: Double, to: Double, share: Double)? {
+                guard k.enabled, !c.lane(k.lane).hidden, k.kind == .text ? isText(k, c) : [.shape, .video, .image, .solid, .comp].contains(k.kind) && !Timeline.isGap(k) else { return nil }
+                let over = c.clips.filter { $0.lane > k.lane && ($0.link == nil || $0.link != k.link) && $0.start < k.end && $0.end > k.start && hides($0, at: (max($0.start, k.start) + min($0.end, k.end)) / 2, p, c) }.sorted { $0.start < $1.start }
+                var parts: [(from: Double, to: Double)] = []
+                // (What shows for a moment between two of them nobody sees, and a flash is over before anybody misses anything.)
+                for m in over { if let l = parts.last, m.start < l.to + 0.2 { parts[parts.count - 1].to = min(k.end, max(l.to, m.end)) } else { parts.append((max(m.start, k.start), min(m.end, k.end))) } }
+                guard let x = parts.max(by: { $0.to - $0.from < $1.to - $1.from }), x.to - x.from > k.duration * 0.4 else { return nil }
+                return (over.filter { $0.start < x.to && $0.end > x.from }, x.from, x.to, parts.reduce(0) { $0 + $1.to - $1.from } / k.duration)
+            }
+            let gone = c.clips.filter { k in
+                guard k.lane != 0, !mattes.contains(k.id), ids.contains(k.id) || new.contains(where: { $0.lane > k.lane && $0.start < k.end && $0.end > k.start }), let x = under(k, p, c) else { return false }
+                // (What was hidden before is known, unless it was for much less of its time.)
+                return before[k.id].flatMap { k in old.flatMap { o in was.flatMap { under(k, o, $0) } } }.map { x.share - $0.share > 0.2 } ?? true
+            }
+            var found: [(over: [Clip], what: [(clip: Clip, name: String)], from: Double, to: Double, isPart: Bool)] = []
+            for (title, hid) in Titles.each(gone, c) {
+                // (Of a title that can be read, only what is gone of it.)
+                let isAll = !title.isEmpty && title.allSatisfy { k in !isText(k, c) || hid.contains { $0.id == k.id } }, main = Titles.main(title) ?? hid[0]
+                for k in isAll ? [main] : hid {
+                    guard let x = under(k, p, c) ?? under(hid[0], p, c) else { continue }
+                    let name = isAll ? "the title \(Titles.ids(title)) “\(main.says)”" : k.label, isPart = x.to - x.from < k.duration - 0.2
+                    if let i = found.firstIndex(where: { $0.over.map(\.id) == x.over.map(\.id) }) {
+                        found[i].what.append((k, name))
+                        (found[i].from, found[i].to, found[i].isPart) = (min(found[i].from, x.from), max(found[i].to, x.to), found[i].isPart || isPart)
+                    } else { found.append((x.over, [(k, name)], x.from, x.to, isPart)) }
+                }
+            }
+            let more = found.dropFirst(2).reduce(0) { $0 + $1.what.count }
+            return found.prefix(2).map { x in
+                let one = x.what.count == 1, names = x.what.prefix(4).map(\.name)
+                // (Where both fill the frame one of them hides the other, and what is locked stays where it is.)
+                let way = x.what.count > 12 || x.what.contains { k in c.lane(k.clip.lane).locked || hides(k.clip, at: settled(k.clip), p, c) } ? "" : " To bring \(one ? "it" : "them") to the front: \(Show.call("move", ["clip": .string(x.what.map(\.clip.id).joined(separator: ", ")), "lane": "front"]))."
+                return "\(Show.big(x.what.count > 4 ? "\(names.joined(separator: ", ")) and \(x.what.count - 4) more" : Read.list(names))) can't be seen\(x.isPart ? " from \(Show.time(x.from)) to \(Show.time(x.to))" : ""): \(Finder.some(x.over, 3)) \(x.over.count == 1 ? "lies" : "lie") in front of \(one ? "it" : "them") and \(x.over.count == 1 ? "fills" : "fill") the frame.\(way)"
+            } + (more == 0 ? [] : ["\(more) more can't be seen either."])
+        }
+    }
+
     /// Words and sound that go on after the last picture, over nothing, and how they end with it: those that are new, and those that didn't, or
     /// not that long, before the last change.
     static func outlasting(_ p: Project, since old: Project?) -> [String] {
@@ -372,10 +416,13 @@ enum Check {
     /// Whether a clip fills the frame at a moment, so that nothing of what lies below it is seen. Grades and the soft copy behind a picture of
     /// another shape change nothing about that; with other effects nobody knows without looking.
     static func hides(_ m: Clip, at t: Double, _ p: Project, _ c: Comp) -> Bool {
-        guard m.contains(t), m.enabled, !c.lane(m.lane).hidden, [.video, .image, .solid].contains(m.kind), m.masks.isEmpty, m.matte == nil, m.blend == .normal, !Timeline.isGap(m), !Output.isClear(m),
+        guard m.contains(t), m.enabled, !c.lane(m.lane).hidden, [.video, .image, .solid, .comp].contains(m.kind), m.masks.isEmpty, m.matte == nil, m.blend == .normal, !Timeline.isGap(m), !Output.isClear(m),
               !c.clips.contains(where: { $0.matte?.clip == m.id }), Evaluator(project: p, comp: c).value(m, "opacity", at: t - m.start).number > 95,
               m.realEffects.allSatisfy({ e in !e.enabled || EffectRegistry.shared[e.type].map { $0.category == .color || $0.kind == .generator && !isFaint(e) } ?? false }), !isGlassy(m, p) else { return false }
         if m.blursBars { return true }
+        // What a color or a group is made of can be half clear.
+        if m.kind == .solid, m.prop("color").value.color.a < 0.95, !m.effects.contains(where: { $0.enabled && Adding.filling.contains($0.type) }) { return false }
+        if m.kind == .comp { guard let i = m.comp, let inner = p.comp(i), !inner.clips.contains(where: { x in x.comp.map { p.comp($0, contains: i) } ?? false }), case let s = m.sourceTime(at: t - m.start), inner.clips.contains(where: { hides($0, at: s, p, inner) }) else { return false } }
         guard let r = Sizing.box(m, p, c, at: t) else { return false }
         return r.min.x < 2 - c.size.x / 2 && r.min.y < 2 - c.size.y / 2 && r.max.x > c.size.x / 2 - 2 && r.max.y > c.size.y / 2 - 2
     }
@@ -409,27 +456,8 @@ enum Check {
             : item(", and its file isn't longer. Shorten the pictures, or add something for the rest.", nil)
     }
 
-    /// Words that could be seen before and lie behind a picture that fills the frame now, as long as they last. So do pictures that were put behind it.
-    static func buried(_ p: Project, since old: Project) -> [String] {
-        p.comps.compactMap { c -> String? in
-            guard let was = old.comp(c.id), was.clips != c.clips else { return nil }
-            func isSeen(_ k: Clip, _ p: Project, _ c: Comp) -> Bool {
-                k.enabled && !c.lane(k.lane).hidden && [0.5, 0.1, 0.3, 0.7, 0.9].contains { i in let t = k.start + k.duration * i; return !c.clips.contains { $0.lane > k.lane && hides($0, at: t, p, c) } }
-            }
-            let gone = c.clips.filter { k in
-                guard k.lane != 0, k.enabled, !c.lane(k.lane).hidden, isBehind(k, p, c), let o = was.clip(k.id), [.text, .shape].contains(k.kind) || o.lane != k.lane && [.image, .video, .comp].contains(k.kind) else { return false }
-                return !isSeen(k, p, c) && isSeen(o, old, was) && !c.clips.contains { $0.matte?.clip == k.id }
-            }
-            if gone.isEmpty { return nil }
-            // (A title is one thing with the shapes that only cut its words, and goes along with any of its clips.)
-            let ids = gone.map { Titles.main(Titles.parts($0.id, c))?.id ?? $0.id }.reduce(into: [ID]()) { if !$0.contains($1) { $0.append($1) } }
-            let names = Titles.grouped(gone + c.clips.filter { m in gone.contains { $0.matte?.clip == m.id } }, c).map(\.name), it = names.count == 1 ? "it" : "them", who = names.count > 4 ? "\(names.prefix(3).joined(separator: ", ")) and \(names.count - 3) more" : Read.list(names)
-            return "\(who.hasPrefix("the ") ? "T" + who.dropFirst() : who) can't be seen any more: a picture that fills the frame lies in front of \(it).\(gone.contains(where: c.isLocked) ? "" : " To have \(it) in front: \(Show.call("move", ["clip": .string(ids.joined(separator: ", ")), "lane": "front"])).")"
-        }
-    }
-
     /// Sound that is locked and stayed as it was while its picture was moved, cut or got another speed.
-    static func apart(_ p: Project, since old: Project) -> [String] {
+    static func leftBehind(_ p: Project, since old: Project) -> [String] {
         p.comps.flatMap { c -> [String] in
             guard let was = old.comp(c.id), was.clips != c.clips else { return [] }
             func isSame(_ k: Clip) -> Bool {

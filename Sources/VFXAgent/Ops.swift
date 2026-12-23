@@ -191,7 +191,8 @@ public struct Op: @unchecked Sendable {
 
     // MARK: Describing it
 
-    static let projectHelp = "Id or name"
+    /// (By its name nothing is deleted: the next one may be called the same.)
+    var projectHelp: String { name == "delete_project" ? "Its id" : "Id or name" }
 
     /// The input of the tool with this name.
     public var schema: JSON { schema(args) }
@@ -200,7 +201,7 @@ public struct Op: @unchecked Sendable {
     func schema(_ args: [Arg]) -> JSON {
         var props: [String: JSON] = [:], need: [String] = []
         if use != .none {
-            props["project"] = ["type": "string", "description": .string(use == .changes ? Op.projectHelp : "\(Op.projectHelp); else the open or newest one")]
+            props["project"] = ["type": "string", "description": .string(use == .changes ? projectHelp : "\(projectHelp); else the open or newest one")]
             if use == .changes { need.append("project") }
         }
         for a in args {
@@ -242,7 +243,7 @@ public struct Op: @unchecked Sendable {
     /// All about it, for `help <command>`. In an answer to a mistake there is only an example that works, if there is one, and no other names.
     public func help(line: Bool = false, mistake: Bool = false, example real: String? = nil) -> String {
         var out = ["\(name): \(about)"]
-        let all = (use == .none ? [] : [Arg("project", .text, Op.projectHelp + (use == .changes ? "" : "; else the open or newest one"), required: use == .changes)]) + args
+        let all = (use == .none ? [] : [Arg("project", .text, projectHelp + (use == .changes ? "" : "; else the open or newest one"), required: use == .changes)]) + args
         let w = all.map(\.name.count).max() ?? 0
         for a in all {
             var h = a.help

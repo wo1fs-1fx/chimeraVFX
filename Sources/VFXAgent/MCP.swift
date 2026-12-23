@@ -165,7 +165,7 @@ public final class MCPServer: @unchecked Sendable {
         if let op { command = echo.patient(op, command) }
         // (Not in a batch: that is one step, and has its own order.)
         let undone = op.flatMap { echo.forgotUndo($0, said) }.map { takeBack("Trim", .string($0), who) } ?? false
-        let told = Late<(at: Date, k: Double)>()
+        let told = Late<(at: Date, k: Double)>(), from = Date()
         told.value = (.distantPast, -1)
         func send() -> CommandResult { run(.object(command), who) { [self] k, text in
             guard let token, token != .null else { return }
@@ -178,15 +178,18 @@ public final class MCPServer: @unchecked Sendable {
         } }
         var r = send()
         // A name that several projects have means the one this conversation was about last.
-        if !r.ok, let ids = r.data["projects"]?.strings, let p = echo.last(of: ids), let word = Missing.named(in: command), let k = command.first(where: { $0.value.text == word && Missing.project(in: [$0.key: $0.value]) })?.key {
-            command[k] = .string(p)
+        if !r.ok, let ids = r.data["projects"]?.strings, let p = echo.last(of: ids), let word = r.data["called"]?.text {
+            // (The steps of a batch say it as well.)
+            func meant(_ c: [String: JSON]) -> [String: JSON] { Dictionary(uniqueKeysWithValues: c.map { ($0, Missing.project(in: [$0: $1]) && $1.text?.trimmingCharacters(in: .whitespaces) == word ? .string(p) : $1) }) }
+            command = meant(command)
+            if let k = command.keys.first(where: { op?.arg($0)?.name == "ops" }), let ops = Call.unpacked(command[k] ?? .null).array { command[k] = .array(ops.map { $0.object.map { .object(meant($0)) } ?? $0 }) }
             r = send()
             // (Once. After that it is what the name means here.)
-            if echo.names[word] != p { r.warnings.insert("“\(word)” was taken as \(p), the one you worked on last. \(Read.list(ids.filter { $0 != p })) \(ids.count == 2 ? "is" : "are") called that too.", at: 0) }
+            if echo.isNew(word, for: p) { r.warnings.insert("“\(word)” was taken as \(p), the one you worked on last. \(Read.list(ids.filter { $0 != p })) \(ids.count == 2 ? "is" : "are") called that too.", at: 0) }
         }
         if let op {
             echo.who = CommandEngine.author(who)
-            r = echo.hear(op, said, r) { id in self.run(["op": "read_project", "project": .string(id)], who, { _, _ in }) }
+            r = echo.hear(op, said, r, from: from) { id in self.run(["op": "read_project", "project": .string(id)], who, { _, _ in }) }
             r.message = echo.home(r.message)
             if undone { r.warnings.insert("The trim before was taken back first: it had kept only this part.", at: 0) }
             if forgot, !echo.told, r.ok, op.use == .changes, let p = r.project { r.warnings.append("Without “project” it goes on with “\(p)”."); echo.told = true }

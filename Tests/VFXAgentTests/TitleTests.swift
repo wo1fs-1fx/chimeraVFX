@@ -143,6 +143,40 @@ import VFXEffects
         #expect(b.c.clips == old.clips.filter { $0.id != "c4" } && cut.warnings.contains { $0.contains("stays: ") }, "\(cut)")
     }
 
+    /// Below the main lane it lies with all its clips. None of them gets into the row of pictures, where it would push those on.
+    @Test func aTitleGoesToTheBackAsAWhole() throws {
+        let b = try bench(), all = ["c1", "c2", "c3", "c4"], old = b.c
+        func lanes() -> [Int] { all.map { b.k($0).lane } }
+        let up = [1, 2, 3, 4], below = [-4, -3, -2, -1]
+        let ways: [(op: String, lane: JSON, to: [Int])] = [("move", "back", below), ("move", 1, up), ("move", "down", below), ("move", "up", up), ("set", -1, below), ("set", 0, up), ("move", -2, [-5, -4, -3, -2]), ("move", "main", up)]
+        for x in ways {
+            let r = b.ok(["op": .string(x.op), "clip": x.op == "set" ? "c4" : "c2", "lane": x.lane])
+            #expect(lanes() == x.to && b.c.clips.allSatisfy { $0.start == old.clip($0.id)?.start }, "\(x): \(r.all)")
+        }
+        b.ok(["op": "move", "clip": "c1", "lane": 2])
+        #expect(b.ok(["op": "set", "clip": "c3", "lane": 0]).warnings.contains { $0.contains("so it lies above the main lane") } && lanes() == up)
+        let copy = b.ok(["op": "duplicate", "clip": "c2", "lane": -1]).clips.map { b.k($0) }
+        #expect(copy.map(\.lane) == below && copy.map(\.start) == all.map { b.k($0).start } && b.k("c5").start == 0)
+        // Where its lanes are taken down there it goes further down, not up through the main lane.
+        b.ok(["op": "duplicate", "clip": .string(copy[0].id), "to": .number(copy.map(\.end).max() ?? 0)])
+        let down = b.ok(["op": "set", "clip": .string(copy[0].id), "start": .number(copy[0].start + 1)])
+        #expect(copy.map { b.k($0.id).lane } == [-8, -7, -6, -5] && down.warnings.contains("There was no room on its lanes, so the title went down by 4 lanes."), "\(down.all)")
+        // One that is put there from the first is where it can be, and says so.
+        let low = b.ok(["op": "add_title", "title": "clean line", "texts": ["Ada", "Poet"], "at": 6, "duration": 3, "lane": -1])
+        #expect(low.clips.map { b.k($0).lane } == up && low.warnings.contains("A title goes above the main lane, so it is on lanes 1 to 4."), "\(low.all)")
+    }
+
+    /// What is put before or behind a part of a title goes before or behind all of it, and the next title makes room as a whole. It is named once.
+    @Test func titlesMakeRoomAsAWhole() throws {
+        let b = try bench(), next = b.ok(["op": "add_title", "title": "clean line", "texts": ["Ben", "Cook"], "at": 5, "duration": 3]).clips, old = b.c
+        for (side, id) in [("after", "c1"), ("after", "c4"), ("before", next[0]), ("before", next[3])] {
+            let r = b.ok(["op": "add_solid", "color": "black", side: .string(id), "duration": 2]), n = b.k(r.clip), by = b.k(next[0]).start - 5
+            #expect(near(n.start, side == "after" ? 4 : 5, 0.001) && near(by, 2, 0.001) && next.allSatisfy { near(b.k($0).start - (old.clip($0)?.start ?? 0), by, 0.001) }, "\(side) \(id): \(r.all)")
+            #expect(b.c.clips.allSatisfy { k in next.contains(k.id) || k.id == n.id || k.start == old.clip(k.id)?.start } && r.warnings.contains("Because of that others moved as well: the title \(next[0])–\(next[3]) “Ben” to 0:07.00."), "\(side) \(id): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+    }
+
     /// Words that follow each other are told in their order, whichever is the largest.
     @Test func wordsInARowKeepTheirOrder() throws {
         let b = try Bench.trip(), said = b.ok(["op": "add_title", "title": "Word Slam", "texts": ["LOOK A LITTLE CLOSER"]]).message
@@ -181,6 +215,44 @@ import VFXEffects
         let small = bar(), name = try #require(ids.first { b.k($0).prop("text").value.text == "Ada" })
         b.ok(["op": "set", "clip": .string(name), "text": "Augusta Ada King, Countess of Lovelace"])
         #expect(small > 0 && bar() > small * 2, "\(small) \(bar())")
+    }
+
+    /// Some show a word twice, like the tube and the core of Neon Sign, one over the other. That one bends capitals from other letters.
+    @Test func everyDesignFollowsItsWords() throws {
+        for t in try designs() where t.id != "countdownNumber" {
+            let b = try Bench.trip(), words = t.fields.indices.map { ["ALPHA", "BRAVO", "CHARLIE"][$0 % 3] }
+            b.ok(["op": "add_title", "title": .string(t.id), "texts": .array(words.map(JSON.string)), "at": 0, "duration": 4])
+            let k = try #require(b.c.clips.first { $0.kind == .text && $0.says == words[0] }, "\(t.id)")
+            #expect(TitleUse.find(k.id, in: b.c)?.preset.id == t.id, "\(t.id)")
+            b.ok(["op": "set", "clip": .string(k.id), "text": "GOLF"])
+            #expect(!b.c.clips.contains { $0.kind == .text && $0.says == words[0] }, "\(t.id)")
+        }
+        // All that shows the word is told as changed, and only what stays as staying.
+        let b = try Bench.trip()
+        b.ok(["op": "add_title", "title": "glitch title", "texts": ["ERROR", "Try again"], "at": 0])
+        let r = b.ok(["op": "set", "clip": "title", "text": "FIXED"])
+        #expect(r.warnings.filter { $0.contains("as before") } == ["The new words are those of the main line. c4 “Try again” stays as before; name c4 to change it."] && r.message.contains("c1") && r.message.contains("c3"), "\(r.all)")
+    }
+
+    /// add_title takes its words in “texts”, so set does for a title that is there.
+    @Test func newWordsForEachLine() throws {
+        for (design, more) in [("clean line", [:]), ("two boxes", ["lane": 3])] as [(String, JSON)] {
+            let b = try Bench.trip()
+            b.ok(both(["op": "add_title", "title": .string(design), "texts": ["Ada", "Poet"], "at": 0], more))
+            let name = try #require(b.c.clips.first { $0.says == "Ada" }).id, role = try #require(b.c.clips.first { $0.says == "Poet" }).id, box = try #require(b.c.clips.first { $0.kind == .shape }).id
+            b.ok(["op": "set", "clip": .string(box), "texts": ["Ben", "Chef"]])
+            #expect(b.k(name).says == "Ben" && b.k(role).says == "Chef", "\(design)")
+            b.ok(["op": "set", "clip": "title", "texts": ["Cy", "Cook"], "enabled": false])
+            #expect(b.k(name).says == "Cy" && b.k(role).says == "Cook" && !b.k(role).enabled, "\(design)")
+            // One of them is for the clip that is named, and three have no place.
+            b.ok(["op": "set", "clip": .string(role), "texts": ["Baker"]])
+            #expect(b.k(name).says == "Cy" && b.k(role).says == "Baker", "\(design)")
+            b.no(["op": "set", "clip": .string(box), "texts": ["Di", "Judge", "Rome"]], "like set {\"clip\": \"\(name)\", \"text\": \"Di\"}.")
+        }
+        // A text that stands alone has them as its lines.
+        let b = try Bench.colors()
+        b.ok(["op": "set", "clip": "c6", "texts": ["Milk", "Eggs"]])
+        #expect(b.k("c6").prop("text").value.text == "Milk\nEggs")
     }
 
     // MARK: Adding

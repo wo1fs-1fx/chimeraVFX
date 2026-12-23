@@ -216,16 +216,20 @@ import VFXRender
 
     /// Sent once more, a stack or a copy would show twice, and of two Steadys one does nothing.
     @Test func whatIsThereIsNotAddedAgain() throws {
-        let b = try Bench.colors()
+        var b = try Bench.full()
         func on(_ id: ID) -> [String] { b.k(id).effects.map(\.type) }
+        func calm(_ id: ID) -> [Double?] { b.k(id).effects.filter { $0.type == "steady" }.map { $0.params["smoothness"]?.value.number } }
         // How strong it is is how smooth it gets. Its amount is only the zoom that hides the edges.
-        let s = b.ok(["op": "stabilize_clip", "clip": "c1", "strength": 40]), e = s.data["effect"]?.text ?? ""
+        let s = b.ok(["op": "stabilize_clip", "clip": "c1", "strength": 40]), e = s.data["effect"]?.text ?? "", who = b.k("c1").label
         #expect(s.message.contains("smoothness 40%") && s.message.contains("zoom Automatic"), "\(s.all)")
-        #expect(b.ok(["op": "stabilize_clip", "clip": "c1"]).message.contains("Nothing was added: c1 “Solid” has Steady (\(e)) already, and a second one would do nothing."))
-        #expect(b.ok(["op": "stabilize_clip", "clip": "c1", "smoothness": 70]).message.contains("smoothness 40% → 70%") && on("c1") == ["steady"])
+        #expect(b.ok(["op": "stabilize_clip", "clip": "c1"]).message.contains("Nothing was added: \(who) has Steady (\(e)) already, and a second one would do nothing."))
+        #expect(b.ok(["op": "stabilize_clip", "clip": "c1", "smoothness": 70]).message.contains("smoothness 40% → 70%") && calm("c1") == [70])
         let two = b.ok(["op": "stabilize_clip", "clip": "c1, c2", "smoothness": 90])
-        #expect(two.warnings.contains { $0.hasPrefix("c1 “Solid” had Steady (\(e)) already, so that one has these settings now.") } && on("c1") == ["steady"] && on("c2") == ["steady"], "\(two.all)")
-        #expect(b.k("c1").effects[0].params == b.k("c2").effects[0].params)
+        #expect(two.warnings.contains { $0.hasPrefix("\(who) had Steady (\(e)) already, so that one has these settings now.") } && calm("c1") == [90] && calm("c2") == [90], "\(two.all)")
+        // Only footage shakes: on a text or a photo it would be there and do nothing.
+        b.no(["op": "stabilize_clip", "clip": "c4"], "“Steady” takes the shake out of footage, and c4 “", "is a text clip."); b.no(["op": "add_effect", "clip": "c3", "effect": "steady"], "is an image clip.")
+        #expect(b.ok(["op": "stabilize_clip", "clip": "c2, c3", "smoothness": 60]).warnings.contains { $0.hasSuffix("so that one was changed. \(b.k("c3").label) can't have it.") } && calm("c2") == [60] && calm("c3").isEmpty && calm("c4").isEmpty)
+        b = try Bench.colors()
         // A stack
         let stack: JSON = ["op": "apply_stack", "clip": "c3", "stack": "Basement Tape"], had = b.ok(stack), n = on("c3").count, more = b.ok(stack)
         #expect(had.message.hasPrefix("Added “Basement Tape”") && more.message.hasPrefix("Nothing was added: c3 “Solid” has “Basement Tape” already") && on("c3").count == n, "\(more.all)")
