@@ -597,6 +597,9 @@ import VFXRender
         #expect(more.hasPrefix("Added c2") && !more.contains("deleted"), "\(more)")
         _ = u.call("undo", ["project": "one", "steps": 3]); _ = u.call("add_text", ["project": "two", "text": "Bye"])
         #expect(u.call("read_project", ["project": "one"]).text.hasPrefix(#"The timeline is empty, and 3 steps were taken back with undo. To have them back: redo {"project": "one", "steps": 3}."#))
+        // A batch for one that only changes the other one is taken back there.
+        let red = (0..<3).map { _ in u.call("batch", ["project": "one", "ops": [["op": "add_solid", "project": "two", "color": "red", "duration": 1]]]).text }
+        #expect(red[2].contains(#"If once was meant: undo {"project": "two", "steps": 2}."#), "\(red[2])")
     }
 
     /// The name of two projects means the one that was worked on last. Deleting goes by the id alone: sent twice, the call took the other one as well.

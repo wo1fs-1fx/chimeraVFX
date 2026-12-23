@@ -378,7 +378,7 @@ public final class CommandEngine: @unchecked Sendable {
         // (The person watching reads the first line of it.)
         let head = (try call.text("label").map { "“\($0)”: " } ?? "") + (failed > 0 ? "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:"
             : changes && changed == 0 ? "Nothing was changed by \(list.count == 1 ? "this step" : "these \(list.count) steps"):" : "\(Read.count(list.count, "step")) done\(saved ? ", saved as one change" : ""):")
-        var r = CommandResult(ok: done > 0, head + "\n" + said.map { $0.step + $0.text }.joined(separator: "\n"), project: project, data: ["steps": .array(data)], warnings: warnings, picture: picture)
+        var r = CommandResult(ok: done > 0, head + "\n" + said.map { $0.step + $0.text }.joined(separator: "\n"), project: call.draft == nil ? draft.about(project) : project, data: ["steps": .array(data)], warnings: warnings, picture: picture)
         r.changed = changed > 0 && (call.draft != nil || draft.isChanged)
         return r
     }
