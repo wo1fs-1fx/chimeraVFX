@@ -67,6 +67,7 @@ struct Setter {
         var flat: [(name: String, value: JSON)] = []
         for s in settings {
             let v = Call.unpacked(s.value)
+            if !Missing.says(v, s.name) { continue }
             // {"text": {"content": "Hello", "color": "gold"}}
             if ["text", "caption", "title"].contains(Easing.key(s.name)), let o = v.object { flat += ordered(o.map { (["content", "value", "string"].contains(Easing.key($0.key)) ? "text" : $0.key, $0.value) }); continue }
             if let all = Spoken.several(s.name, v) { flat += ordered(all) } else { flat.append((Spoken.property(s.name), v)) }

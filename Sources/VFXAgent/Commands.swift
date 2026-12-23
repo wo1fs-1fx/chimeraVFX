@@ -274,7 +274,7 @@ public final class CommandEngine: @unchecked Sendable {
                 if ["batch", "undo", "redo", "delete_project"].contains(name) { throw CommandError("\(name) can't be part of a batch. Send it on its own.") }
                 tag = args["as"]?.text
                 args = try refs.filled(args, op)
-                if op.use != .none, args["project"] == nil, let project { args["project"] = .string(project) }
+                if op.use != .none, !Missing.project(in: args), let project { args["project"] = .string(project) }
                 r = draft.trying { perform(op, args, who: call.who, draft: draft) { k, s in call.progress((Double(i) + k) / Double(list.count), "\(n)/\(list.count) \(s)") } }
                 if op.name == "create_project" || project == nil, let id = r.project { project = id }
             } catch { r = CommandResult(ok: false, Show.error(error)) }

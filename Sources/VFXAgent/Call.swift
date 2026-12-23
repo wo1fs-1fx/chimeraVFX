@@ -33,7 +33,7 @@ final class Call {
             if ["args", "arguments", "params", "parameters", "input", "kwargs"].contains(Easing.key(k)), op.arg(k) == nil, let o = Call.unpacked(v).object { flat.merge(o) { a, _ in a } } else { flat[k] = v }
         }
         func take(_ a: Arg, _ k: String, _ v: JSON) throws {
-            let loose = [.list, .object, .files, .clips, .value, .media].contains(a.kind), value = loose ? Call.unpacked(v) : v
+            let loose = [.list, .lines, .object, .files, .clips, .value, .media].contains(a.kind), value = loose ? Call.unpacked(v) : v
             // A page of text isn't the name of anything, and looking for what it could mean takes very long.
             if !loose, let n = v.text?.utf8.count, n > 4000, !["text", "expression", "notes", "name", "label", "markers"].contains(a.name) { throw CommandError("“\(a.name)” is far too long: \(n) letters.") }
             guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { given[a.name] = value; return }
@@ -46,14 +46,14 @@ final class Call {
         for (k, v, _) in order {
             let key = Easing.key(k)
             if ["op", "command", "tool", "as", "who", "agent"].contains(key), op.arg(k) == nil { continue }
-            if v == .null || v == .string("null") { continue }
+            if v == .null || v == .string("null") || !Missing.says(v, k, op.arg(k), of: op) { continue }
             if op.use != .none, ["project", "projectid", "projectname"].contains(key) { ref = (v.text ?? v.field("id", "name")?.text ?? v.strings?.first)?.trimmingCharacters(in: .whitespaces); continue }
             guard let a = op.arg(k) else {
                 if let u = Call.unit(k, v), let a = op.arg(u.name) { try take(a, k, u.value) } else { rest[k] = v }
                 continue
             }
-            // Many models fill in every argument, empty where they have nothing to say, or with what its description says about that.
-            if v == .string("") || a.isUsual(v), !["text", "expression", "notes"].contains(a.name) { continue }
+            // Where they have nothing to say, some models send what the description says about that.
+            if a.isUsual(v), !["text", "expression", "notes"].contains(a.name) { continue }
             try take(a, k, v)
         }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
@@ -191,7 +191,7 @@ final class Call {
     func settings(_ name: String = "settings", like example: String = "{\"amount\": 40}") throws -> [String: JSON] {
         guard let j = self[name], j != .array([]) else { return [:] }
         guard let o = j.object else { throw CommandError("“\(name)” is an object like \(example), not \(Read.quoted(j)).") }
-        return o
+        return o.filter { Missing.says($1, $0) }
     }
 
     /// The lane that is meant, if one was named.

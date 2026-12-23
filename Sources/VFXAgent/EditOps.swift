@@ -245,6 +245,7 @@ enum Editing {
         if let j = call["set"] {
             if let o = j.object { list += o.map { ($0.key, $0.value) } } else if let s = j.text { list += try pairs(s) } else { throw CommandError("“set” is an object like {\"scale\": 120, \"opacity\": 50}.") }
         }
+        list.removeAll { !Missing.says($0.value, $0.name) }
         if case let f = try call.finder(call.project()), let s = Track.taken(from: &list, f) {
             if list.isEmpty, let d = try Track.meant(by: "set", s, call) { throw d }
             if let k = try f.editable().first(where: { $0.kind != .video }) { call.warn(Track.tip(s, k.id)) }
@@ -705,7 +706,7 @@ enum Editing {
             let f = try call.finder(p)
             guard let n = try call.lane(f.comp) else { throw CommandError("Say which “lane”: 0 is the main one.") }
             var l = f.comp.lane(n), said: [String] = []
-            if let s = try call.text("name") { l.name = s.isEmpty ? nil : s; said.append("is called “\(s)”") }
+            if let s = try call.text("name") { l.name = s.isEmpty ? nil : s; said.append(s.isEmpty ? "has no name" : "is called “\(s)”") }
             if let b = try call.flag("hidden") { l.hidden = b; said.append(b ? "is hidden" : "shows") }
             if let b = try call.flag("muted") { l.muted = b; said.append(b ? "is muted" : "sounds") }
             if let b = try call.flag("locked") { l.locked = b; said.append(b ? "is locked" : "is unlocked") }

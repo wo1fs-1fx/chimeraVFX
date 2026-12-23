@@ -158,7 +158,7 @@ public final class MCPServer: @unchecked Sendable {
         } else { command["op"] = .string(tool) }
         lock.lock(); let who = name ?? (client.isEmpty ? "agent" : client); lock.unlock()
         // Who names no project goes on with the one of the last call, whatever is open in the app.
-        let op = (command["op"]?.text).flatMap(Op.find), forgot = op.map { ($0.use != .none && $0.name != "delete_project" || $0.name == "batch") && !command.keys.contains { ["project", "projectid", "projectname"].contains(Easing.key($0)) } } ?? false
+        let op = (command["op"]?.text).flatMap(Op.find), forgot = op.map { ($0.use != .none && $0.name != "delete_project" || $0.name == "batch") && !Missing.project(in: command) } ?? false
         if forgot, let p = echo.project { command["project"] = .string(p) }
         if let op { command = echo.patient(op, command) }
         // (Not in a batch: that is one step, and has its own order.)

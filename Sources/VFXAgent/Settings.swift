@@ -151,7 +151,7 @@ enum Settings {
 
     /// What was asked for, in the effect's own terms: its real names first, then what other tools call them. Names that mean nothing here are told.
     static func read(_ given: [String: JSON], _ d: EffectDef, about: String? = nil, note: (String) -> Void) -> [Found] {
-        var given = given.mapValues(Call.unpacked), out: [Found] = []
+        var given = given.mapValues(Call.unpacked).filter { Missing.says($1, $0) }, out: [Found] = []
         spread(&given, d, note: note)
         let own = Set(given.keys.filter { Finder.pick($0, d.allParams) != nil })
         // ("size" next to "radius" must not overwrite it.)
