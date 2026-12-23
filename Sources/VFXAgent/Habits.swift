@@ -81,8 +81,8 @@ enum Habits {
         case "panandzoom", "panzoom": return ("apply_motion", ["motion": "Ken Burns"])
         case "lift", "liftclip": return ("delete_clips", ["ripple": false])
         case "deleteallexcept", "removeallexcept", "deleteeverythingexcept", "removeeverythingexcept", "deleteallbut", "removeallbut", "keeponly":
-            guard let k = given.keys.first(where: Finder.isClip), let v = given.removeValue(forKey: k) else { return nil }
-            return ("delete_clips", ["clip": "all", "except": v])
+            guard let k = given.keys.sorted().first(where: { k in Finder.isClip(k) || Arg.clips.answers(to: Easing.key(k)) || ["except", "keep", "name", "text", "title", "type", "kind"].contains(Easing.key(k)) || rows.contains(Easing.key(k)) }), let v = given.removeValue(forKey: k) else { return nil }
+            return ("delete_clips", ["clip": "all", "except": rows.contains(Easing.key(k)) ? .string("lane \(v.text ?? "")") : v])
         case "erase", "eraseclip": return ("delete_clips", [:])
         // (split asks which of the two is meant: that it goes, or that only this stays.)
         case "extract", "extractclip", "extractsegment", "extractpart", "extractrange", "extractsection", "extractvideo", "extractportion": return (Stretch(given)?.to == nil ? "delete_range" : "split", [:])
@@ -205,6 +205,14 @@ enum Habits {
             func mute(_ k: [Clip]) -> String { "To silence \(Finder.some(k, 4)): \(Show.call("set", ["clip": .string(k.map(\.id).joined(separator: ", ")), "set": ["muted": true]]))." }
             func sounds(_ k: Clip) -> Bool { k.kind == .video && !k.muted && p.item(k.media)?.hasAudio ?? false }
             func says(_ k: String) -> Bool { let w = Set(Op.words(k)); return !w.isEmpty && w.isSubset(of: sorts.reduce(Habits.names) { $0.union($1.words) }) }
+            // Who says what stays means all the others. (Of a sound it is asked: it can be a clip or in a video.)
+            let but = try call["except"].map { Titles.whole(try f.clips($0), f.comp) } ?? [], stay = Set(but.map(\.id)), loud = own ? f.comp.clips.filter { sounds($0) && !stay.contains($0.id) } : []
+            if open, !but.isEmpty {
+                let row = call.takeRest { rows.contains(Easing.key($0)) }.lazy.compactMap { Read.number($0.value) }.first.map { Int($0.value) }, what = row.map { "clips on \(Show.lane($0))" } ?? main.many
+                let go = try (row.map { try f.clips(.string("lane \($0)")) } ?? f.comp.clips.filter { fits($0, f.comp) }).filter { !stay.contains($0.id) }
+                if go.isEmpty { throw CommandError("Nothing was deleted: there are no \(what)\(row != nil || but.contains { fits($0, f.comp) } ? " but \(Finder.some(but))" : " on the timeline").\(loud.isEmpty ? "" : " " + mute(loud))") }
+                if loud.isEmpty, let d = call.handed(to: o.name, without: "?", ["clip": sort.isEmpty && row == nil ? "all" : .string(go.map(\.id).joined(separator: ", "))], "This was read as all \(what) but \(Finder.some(but)).") { throw d }
+            }
             if open, let x = call.takeRest(says).first {
                 // "track": 1 is a lane.
                 if rows.contains(Easing.key(x.name)), let n = Read.number(x.value) {
@@ -215,12 +223,12 @@ enum Habits {
             }
             if open, sort.isEmpty { throw CommandError(all ? "To take everything off the timeline: \(Show.call(o.name, ["clip": "all"])). The files stay in the project." : "delete_clips needs “clip”: which one is to go. \(f.roster())") }
             if sort.isEmpty || !open && call["clip"]?.text.flatMap(f.none) != nil { return try o.run(call) }
-            let named = open ? [] : try f.clips(call["clip"] ?? "?"), c = f.comp, odd = named.filter { !fits($0, c) }
+            let named = open ? [] : try f.clips(call["clip"] ?? "?").filter { !stay.contains($0.id) }, c = f.comp, odd = named.filter { !fits($0, c) }
             if !open, odd.isEmpty { return try o.run(call) }
             if own, !odd.isEmpty, odd.count == named.count, odd.allSatisfy({ $0.kind == .video || $0.kind == .comp }),
                let d = call.handed(to: "set", without: "ripple", ["set": ["muted": true]], "\(Finder.some(odd, 4)) \(odd.count == 1 ? "is a video" : "are videos"), so set was used: “muted” takes the sound away and leaves the picture.") { throw d }
             // What it says can be what is named, too, or lie over it.
-            let every = c.clips.filter { fits($0, c) }.sorted { $0.start < $1.start }, over = every.filter { k in odd.contains { k.start < $0.end && $0.start < k.end } }
+            let every = c.clips.filter { fits($0, c) && !stay.contains($0.id) }.sorted { $0.start < $1.start }, over = every.filter { k in odd.contains { k.start < $0.end && $0.start < k.end } }
             // ("text": "Hello" beside a video names the text.)
             let told = open ? nil : call.takeRest(says).lazy.compactMap { try? f.clips($0.value) }.first { !$0.isEmpty && $0.allSatisfy { fits($0, c) } }
             let good = told ?? named.filter { fits($0, c) }, right = good.isEmpty ? over.isEmpty ? every : over : good, each = Titles.each(right, c).map(\.named), none = "There are no \(main.many) on the timeline."
@@ -229,8 +237,7 @@ enum Habits {
                     if main.one == "a sound", case let k = c.clips.filter(sounds), !k.isEmpty { throw CommandError("Nothing on the timeline is only a sound. \(mute(k))") }
                     return CommandResult("Nothing to delete. \(none) \(f.roster())")
                 }
-                let heard = own ? c.clips.filter(sounds) : []
-                throw CommandError("delete_clips needs “clip”: which one is to go. \(each.count < 3 ? each.map { way($0, c) }.joined(separator: " ") : "There are \(each.count) \(main.many): \(names(right, c)). \(way(right, c, "all of them"))")\(heard.isEmpty ? "" : " " + mute(heard))")
+                throw CommandError("delete_clips needs “clip”: which one is to go. \(each.count < 3 ? each.map { way($0, c) }.joined(separator: " ") : "There are \(each.count) \(main.many): \(names(right, c)). \(way(right, c, "all of them"))")\(loud.isEmpty ? "" : " " + mute(loud))")
             }
             let what = main.one == "something over the main lane" ? "on the main lane" : odd.count == 1 ? odd[0].article : ""
             let heard = main.one == "a sound" ? odd.filter(sounds) : []
