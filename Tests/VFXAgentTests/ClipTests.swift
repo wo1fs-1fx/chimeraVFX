@@ -853,6 +853,11 @@ import VFXCore
             }
         }
         #expect(b.ok(["op": "group", "clip": .string("\(v), \(w)")]).warnings.isEmpty)
+        b.ok(["op": "undo"])
+        // A still stood still before.
+        let still = b.ok(["op": "freeze_frame", "clip": .string(v), "at": 3, "duration": 2]).clip
+        b.ok(["op": "add_transition", "clip": .string(w), "transition": "crossfade", "align": "center"])
+        #expect(b.ok(["op": "group", "clip": .string(still)]).warnings.isEmpty)
     }
 
     /// Expressions read the same of each other when some of the clips are in a group, and when it is taken apart.

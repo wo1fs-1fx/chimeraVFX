@@ -1658,7 +1658,7 @@ enum Editing {
         if let k, let c = p.comp(comp), let old = call.base, let was = old.comp(comp), case let all = Timeline.transitions(c).filter({ $0.from != nil && $0.to != nil }) {
             for w in all where w.from == id || w.to == id {
                 let out = w.from == id
-                guard (out ? w.end - k.end : k.start - w.start) > c.frame / 2, let o = was.clip(out ? w.to : w.from), let x = Timeline.neighbor(o, after: !out, in: was), x.kind.hasSourceTime else { continue }
+                guard (out ? w.end - k.end : k.start - w.start) > c.frame / 2, let o = was.clip(out ? w.to : w.from), let x = Timeline.neighbor(o, after: !out, in: was), x.kind.hasSourceTime, !Edits.shown(x).isStill else { continue }
                 let h = Timeline.handles(x, in: old), isStill = out ? w.start > k.end - c.frame : w.end < k.start + c.frame
                 guard (out ? h.after : h.before) > c.frame / 2 else { continue }
                 // (With one more transition beside them the same would be said of that next.)
