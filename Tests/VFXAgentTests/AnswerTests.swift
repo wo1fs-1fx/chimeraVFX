@@ -58,10 +58,10 @@ import VFXRender
     @Test func wordsInPlaceOfAPreset() throws {
         let b = try Bench.colors()
         let strong = b.ok(["op": "add_effect", "clip": "c1", "effect": "vhs", "preset": "strong tracking errors"])
-        #expect(try b.clip("c1").effects[0].params["tracking"]?.value.number ?? 0 > 60 && strong.warnings.contains { $0.contains("is no preset of VHS Tape, so it was read as tracking error") }, "\(strong.all)")
+        #expect(try b.clip("c1").effects[0].params["tracking"]?.value.number ?? 0 > 60 && strong.warnings.contains { $0.contains("is no preset of VHS Tape, so it was read as tracking ") }, "\(strong.all)")
         let gray = b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"])
         #expect(try b.clip("c2").effects[0].params["saturation"]?.value.number == 0 && gray.warnings.contains { $0.contains(#"undo, then add_effect {"clip": "c2", "effect": "blackWhite"}"#) }, "\(gray.all)")
-        // One word of its name is enough, when it isn't in another.
+        // One telling word of its name is enough, when it isn't in another.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "vhs", "preset": "tracking"])
         #expect(try (b.clip("c3").effects[0].params["tracking"]?.value.number ?? 0) > 50)
         // What fits nothing is said, with all there are.
@@ -77,13 +77,51 @@ import VFXRender
         #expect(try now("amount") == 60)
         for (word, amount) in [("stronger", 90), ("a bit less", 72), ("very strong", 180), ("much weaker", 90), ("more subtle", 60)] as [(String, Double)] {
             let r = b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "preset": .string(word)]), got = try now("amount")
-            #expect(got == amount && r.warnings.contains { $0.contains("“\(word)” was read as") }, "\(word): \(got), \(r.all)")
+            #expect(got == amount && r.warnings.contains { $0.contains("“\(word)”") && $0.contains("was read as") }, "\(word): \(got), \(r.all)")
         }
         b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["amount": "stronger"]])
         b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "preset": "large radius"])
         b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "preset": "purple"])
         #expect(try now("amount") == 90 && now("radius") == 66 && b.clip("c1").effects[0].params["tint"]?.value.color == Read.color("purple"))
         b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "preset": "Blue Moon"], "Presets: ")
+    }
+
+    /// Small dots are not “Giant Dots”: one word of a name, or some letters in it, are not enough. And what somebody has set gives way only to a preset that is named.
+    @Test func presetsThatOnlySoundAlike() throws {
+        let b = try Bench.colors()
+        for (e, w) in [("digitalGlitch", "thick lines"), ("filmGrain", "large gauge"), ("pixelate", "dots on white"), ("colorAdjust", "warm morning"), ("glow", "neon green"), ("vhs", "dirty playback"), ("blackWhite", "old"), ("vignette", "hot"), ("findEdges", "rain")] {
+            let r = b.ok(["op": "add_effect", "clip": "c1", "effect": .string(e), "preset": .string(w)])
+            #expect(try b.clip("c1").effects.last?.params == [:] && r.warnings.contains { $0.contains("“\(w)”, so none is on. It has: ") }, "\(e) \(w): \(r.all)")
+        }
+        let wipe = b.ok(["op": "add_transition", "clip": "c2", "transition": "wipe", "preset": "black line"])
+        #expect(b.k("c2").transitionIn?.params == [:] && wipe.all.contains("To put the first one on: add_transition {") && wipe.all.contains(#""preset": "Hard Diagonal"}"#), "\(wipe.all)")
+        let snow = b.ok(["op": "add_generator", "generator": "snow", "preset": "small flakes"])
+        #expect(b.k(snow.clip).effects[0].params == [:] && snow.all.contains(#"set_effect {"clip": "\#(snow.clip)", "effect": "snow", "preset": "Quiet Night"}"#), "\(snow.all)")
+        b.ok(["op": "add_effect", "clip": "c3", "effect": "halftone", "settings": ["size": 12, "ink": "red"]])
+        let had = try b.clip("c3").effects
+        b.no(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "small dots"], "Presets: Comic")
+        b.no(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "dots"], #"set_effect {"clip": "c3", "effect": "\#(had[0].id)", "preset": "Giant Dots"}"#)
+        b.ok(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "Halftone"])
+        #expect(try b.clip("c3").effects == had)
+        b.ok(["op": "add_effect", "clip": "c5", "effect": "controls", "settings": ["slider": 40]])
+        #expect(try b.ok(["op": "set_effect", "clip": "c5", "effect": "controls", "preset": "smooth"]).all.contains("has no presets") && !b.clip("c5").effects[0].params.isEmpty)
+        // Faded colors are no fade.
+        #expect(!b.ok(["op": "add_effect", "clip": "c4", "effect": "vhs", "preset": "faded colors"]).all.contains("fade to black") && b.ok(["op": "add_effect", "clip": "c4", "effect": "glow", "preset": "fade out"]).all.contains("fade to black"))
+    }
+
+    /// “In a few words how it should be”, as the definition puts it.
+    @Test func howMuchInPlaceOfAPreset() throws {
+        let b = try Bench.colors()
+        for (e, w, id, v) in [("glow", "strong", "amount", 150), ("glow", "strong glow", "amount", 150), ("glow", "subtle", "amount", 60), ("filmGrain", "heavy grain", "amount", 81), ("vignette", "light", "amount", 43), ("gaussianBlur", "light blur", "radius", 8),
+                              ("gaussianBlur", "radius 20", "radius", 20), ("kaleidoscope", "8 segments", "segments", 8), ("vhs", "no colors", "saturation", 0)] {
+            let r = b.ok(["op": "add_effect", "clip": "c1", "effect": .string(e), "preset": .string(w), "called": .string("\(e) \(w)")])
+            #expect(try b.clip("c1").effects.last?.params == [id: Prop(.number(Double(v)))], "\(e) \(w): \(r.all)")
+        }
+        // Beside a number of its own it says nothing more, and on one that is there only that setting changes.
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "glow", "preset": "strong", "settings": ["amount": 40, "tint": "red"]])
+        #expect(try b.clip("c2").effects[0].params["amount"]?.value.number == 40)
+        b.ok(["op": "set_effect", "clip": "c2", "effect": "glow", "preset": "strong"])
+        #expect(try b.clip("c2").effects[0].params["amount"]?.value.number == 150 && b.clip("c2").effects[0].params["tint"] != nil)
     }
 
     /// The name of our look tool as the name of an effect or of a look, and the name of an effect as a look with values of its own.

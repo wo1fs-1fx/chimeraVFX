@@ -212,6 +212,37 @@ import VFXRender
         #expect(b.k("c6").effects.count == n)
     }
 
+    /// Words, a song or a transition are no effect on a clip, though some effect or other is tagged with each of these.
+    @Test func whatIsAThingOfItsOwnIsNoEffect() throws {
+        let b = try Bench.colors()
+        for (n, words) in [("text", "add_text {\"text\": \"<your words>\", \"at\": 2, \"duration\": 2}"), ("music", "add_clip {\"media\": \"<the sound file>\"}"), ("sound effect", "list_effects {\"kind\": \"sounds\"}"), ("photo", "\"lane\": 1"), ("picture in picture", "\"scale\": 32"),
+                           ("transition", "add_transition {\"transition\": \"crossfade\", \"clip\": \"c2\"}"), ("animation", "apply_motion {\"clip\": \"c2\", \"motion\": \"fade in\"}"), ("speed up", "set {\"clip\": \"c2\", \"speed\": 2}"),
+                           ("background", "add_effect {\"clip\": \"c2\", \"effect\": \"backgroundBlur\"}"), ("background", "\"lane\": -1")] { b.no(["op": "add_effect", "clip": "c2", "effect": .string(n)], words) }
+        b.no(["op": "add_effect", "clip": "c6", "effect": "text", "settings": ["text": "Bye"]], "set {\"clip\": \"c6\"")
+        #expect(b.k("c2").effects.isEmpty && b.k("c6").prop("text").value.text == "Hello")
+        // With what it needs beside it, it is done.
+        let t = b.k(b.ok(["op": "add_effect", "clip": "c2", "effect": "text", "settings": ["text": "Hi", "position": "top"]]).clip)
+        #expect(t.kind == .text && t.prop("text").value.text == "Hi" && t.start == 2 && t.prop("position").value.point.y < 0)
+        let r = b.ok(["op": "add_effect", "clip": "c3", "effect": "transition", "settings": ["type": "wipe", "duration": 0.5]])
+        #expect(b.k("c3").transitionIn?.type == "wipe" && b.k("c3").transitionIn?.duration == 0.5 && r.warnings == ["“transition” is no effect. What joins two clips is a transition, so add_transition was used."], "\(r.all)")
+        // Something that only has to do with the word says so.
+        #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "camera"]).warnings.first?.hasPrefix("There is no effect called “camera”, so “") ?? false)
+    }
+
+    /// “Night vision look” is Night Vision and no color grade for the night. A “cinematic look” is one.
+    @Test func lookAtTheEndOfAnEffectsName() throws {
+        let b = try Bench.colors()
+        for (n, id) in ["night vision look": "nightVision", "old tv look": "crt", "old film look": "oldFilm", "disposable camera look": "disposableCamera", "vhs look": "vhs", "glitch look": "digitalGlitch", "comic book style": "comicBook", "film look": "filmTone"] { put(n, on: b, is: id) }
+        for n in ["cinematic look", "noir look", "teal punch look"] { #expect(put(n, on: b, is: ChimeraFX.effect)["look"] != nil, "\(n)") }
+        // The list shows both, and first what is really called that.
+        func found(_ q: String) -> String { b.ok(["op": "list_effects", "query": .string(q)]).message }
+        for (q, first, look) in [("colorPop", "colorPop", "apply_look"), ("film tone", "filmTone", "Golden Reel"), ("night vision look", "nightVision", "Midnight Blue"), ("glow look", "glow", "Sodium Glow")] {
+            let lines = found(q).components(separatedBy: "\n")
+            #expect(lines.count > 1 && lines[1].contains("\(first): ") && found(q).contains(look), "\(q): \(lines.prefix(3))")
+        }
+        #expect(found("old tv look").contains("crt: ") && found("warm cinematic color grade").contains("filmTone: "))
+    }
+
     /// Names with a color, a preset or a style in them.
     /// They flash in the light. The embers of a fire came instead.
     @Test func sparklesAreNoFire() throws {
@@ -383,6 +414,10 @@ import VFXRender
         b.ok(["op": "add_effect", "clip": .string(m), "effect": "vhs"])
         #expect(b.k(m).effects.map(\.type) == ["echo", "tapeWobble"])
         b.no(["op": "add_effect", "clip": .string(m), "effect": "gaussian blur"], "changes pictures")
+        #expect(b.ok(["op": "add_effect", "clip": .string(m), "effect": "distorted"]).warnings == ["There is no effect called “distorted”, so “Distortion” was taken."])
+        let n = b.no(["op": "add_effect", "clip": .string(m), "effect": "loud"], "no sound effect “loud”", "compressor").message
+        #expect(EffectRegistry.shared.all.allSatisfy { $0.kind == .audio || !n.contains($0.id) }, "\(n)")
+        b.no(["op": "add_effect", "clip": .string(m), "effect": "sped up"], #""clip": "\#(m)", "set": {"speed": 1.25}}"#)
     }
 
     // MARK: Effects that wait or change nothing
