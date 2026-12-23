@@ -100,8 +100,8 @@ struct FollowChoice: View {
             HStack(spacing: 4) {
                 if f.spot == nil {
                     if words { Text("Also").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui) }
-                    Chip("Size", on: f.grows) { model.viewer.following?.grows.toggle() }.help("What sticks to it also gets larger and smaller with it")
-                    Chip("Turn", on: f.turns) { model.viewer.following?.turns.toggle() }.help("What sticks to it also turns with it")
+                    Chip("Size", on: f.grows) { model.viewer.following?.grows.toggle() }.help("What sticks to it also gets larger and smaller with it").accessibilityLabel("Follow its size too")
+                    Chip("Turn", on: f.turns) { model.viewer.following?.turns.toggle() }.help("What sticks to it also turns with it").accessibilityLabel("Follow how it turns too")
                 }
                 TextButton("Follow", style: .accent, height: 22) { model.follow(f) }
             }
