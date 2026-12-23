@@ -96,7 +96,7 @@ import VFXCore
     @Test func aCameraMoveOnOwnKeyframes() throws {
         let (b, id) = try film(), clip = JSON.string(id)
         b.ok(["op": "animate", "clip": clip, "property": "scale", "from": 100, "to": 120])
-        let r = b.ok(["op": "apply_motion", "clip": clip, "motion": "slow pull out"]), note = try #require(r.warnings.first { $0.contains("keyframes of its own") })
+        let r = b.ok(["op": "apply_motion", "clip": clip, "motion": "slow pull out"]), note = try #require(r.warnings.first { $0.contains("has keyframes for the scale already") })
         for c in try calls(note) { b.ok(c) }
         let k = try keys(b, id, "scale")
         #expect(k.count == 2 && k[0] > k[1] && k[1] == 100, "\(k)")

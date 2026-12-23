@@ -117,6 +117,19 @@ import VFXCore
         b.no(["op": "trim", "clip": "c2", "in": 4], "has a speed ramp and shows only 0:00.50–0:02.4", #"set {"clip": "c2", "set": {"in": 4}}"#)
     }
 
+    /// Where there is no more of the file nothing is told as done, and the length that is offered is one that makes the clip shorter.
+    @Test func aFileHasItsEnds() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        func slip(_ s: Double) -> CommandResult { b.ok(["op": "slip", "clip": .string(k), "by": .number(s)]) }
+        #expect(slip(1).message == "Nothing was changed: \(k) “beach” shows 0:00.00–0:06.00 of its file, and there is no more of it after that.")
+        b.ok(["op": "trim", "clip": .string(k), "in": 2, "out": 4])
+        let far = slip(5)
+        #expect(far.message.contains("shows 0:04.00–0:06.00 of its file now") && far.warnings.contains { $0.contains("so it moved by 2 s instead of 5 s") }, "\(far.all)")
+        #expect(slip(-9).message.contains("shows 0:00.00–0:02.00") && slip(-1).message.hasSuffix("there is no more of it before that."))
+        let text = b.ok(["op": "add_text", "text": "Hi", "at": 5, "duration": 0.1]).clip
+        b.no(["op": "trim", "clip": .string(text), "end": 2], #"would be empty"#, #"trim {"clip": "\#(text)", "duration": 0.05}"#)
+    }
+
     /// “in” and a length are one part of the file. A clip that had all of it began with its first second all the same.
     @Test func aPartOfTheFileIsSetAtOnce() throws {
         let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip

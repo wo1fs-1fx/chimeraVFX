@@ -708,7 +708,7 @@ public enum Adding {
             if more.isEmpty, twin == nil, under == nil, !["motion", "lane", "effect"].contains(where: call.has), case let there = c.clips.filter({ $0.id != id && Check.isText($0, c) && min($0.end, k.end) - max($0.start, k.start) > max($0.duration, k.duration) * 0.9 && !Check.isBehind($0, new, c, except: id) }), there.count == 1, Titles.parts(there[0].id, c).isEmpty {
                 call.warn("\(there[0].label) is there at the same time.\(call.otherwise("If the new words were to take its place", Show.call("set", ["clip": .string(there[0].id), "set": ["text": .string(words)]]), made: [id]))")
             }
-            Check.overlaps(k, new, c, except: own).forEach { s in call.warn(s + (under.map { call.otherwise("If it was to take the place of \($0.id)", Show.call("set", ["clip": .string($0.id), "set": ["text": .string(words)]]), made: [id]) } ?? "")) }
+            Check.overlaps(k, new, c, except: own).forEach { s in call.warn(s + (under.map { $0.says == words ? "" : call.otherwise("If it was to take the place of \($0.id)", Show.call("set", ["clip": .string($0.id), "set": ["text": .string(words)]]), made: [id]) } ?? "")) }
         }
         return report([id], call, comp, new)
     }

@@ -534,6 +534,9 @@ final class Draft {
     /// The ids of all that is there whatever becomes of the batch. nil when nothing goes with a step that fails.
     func lasting(_ id: ID?) -> Set<ID>? { isLoose ? nil : id.flatMap { entries[$0] }.map { $0.base.map(Call.ids) ?? [] } }
 
+    /// The ids of all that is there by now. nil when the steps are about several projects.
+    func known(_ id: ID?) -> Set<ID>? { entries.count == 1 ? id.flatMap { entries[$0] }.map { Call.ids($0.now) } : nil }
+
     func afterwards(_ work: @escaping () -> String?) { after.append(work) }
 
     /// The same for work that throws.

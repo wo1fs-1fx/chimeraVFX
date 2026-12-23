@@ -639,7 +639,7 @@ enum Editing {
                     call.warn("There is no more of its source, so \(k.id) ends where that does. Slow it down (speed) or freeze its last frame to fill the time.")
                     b = k.end + room
                 }
-                guard b > a else { throw CommandError("\(k.label) would be empty: it is at \(Show.span(k)), so its end can't be \(Show.time(b)) with a start of \(Show.time(a)). To make it shorter say how long it should be: \(Show.call("trim", ["clip": .string(k.id), "duration": .number((k.duration * 0.75 * 10).rounded() / 10)])).") }
+                guard b > a else { throw CommandError("\(k.label) would be empty: it is at \(Show.span(k)), so its end can't be \(Show.time(b)) with a start of \(Show.time(a)). To make it shorter say how long it should be: \(Show.call("trim", ["clip": .string(k.id), "duration": .number(k.duration > 1 ? (k.duration * 0.75 * 10).rounded() / 10 : max(f.comp.frame, k.duration / 2).tidy)])).") }
                 middle = clips.count == 1 && a > k.start + 0.05 && b < k.end - 0.05 ? (a, b) : nil
                 var said: [String] = [], along: Set<ID> = []
                 // Another place altogether: each end alone would stop at the clip that lies between, so it goes to a lane that is free all the way.
@@ -1212,6 +1212,7 @@ enum Editing {
     }
 
     static func slip(_ call: Call) throws -> CommandResult {
+        var by = 0.0
         let (id, along, old, comp, p): (ID, [ID], Double, ID, Project) = try call.edit { p in
             let f = try call.finder(p), k = try f.editable(one: "clip"), along = Edits.source(k, f.comp)
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only video, sound and groups have a source to slip.") }
@@ -1223,11 +1224,13 @@ enum Editing {
             } else { throw CommandError("Say how far: “by” (seconds) or “in” (the first second of the file to show).") }
             Timeline.slip(Set(along + [k.id]), by: d / k.speed, comp: f.comp.id, in: &p)
             let now = p.comp(f.comp.id)?.clip(k.id).map { Edits.shown($0).from } ?? 0
-            if abs(now - from - d) > f.comp.frame { call.warn("There is no more of the file, so it moved by \(Show.seconds(now - from)) instead of \(Show.seconds(d)).") }
+            by = abs(d) > f.comp.frame && abs(now - from) < f.comp.frame / 2 ? d : 0
+            if by == 0, abs(now - from - d) > f.comp.frame { call.warn("There is no more of the file, so it moved by \(Show.seconds(now - from)) instead of \(Show.seconds(d)).") }
             return ((k.id, along, from, f.comp.id, p), "Slip “\(k.name)”")
         }
         guard let k = p.comp(comp)?.clip(id) else { return CommandResult("Done.") }
         let now = Edits.shown(k)
+        if by != 0 { return CommandResult("Nothing was changed: \(k.label) shows \(now.isStill ? Show.time(now.from) : Show.span(now.from, now.to)) of its file, and there is no more of it \(by > 0 ? "after" : "before") that.", data: data([id])) }
         return CommandResult("\(k.label) shows \(now.isStill ? Show.time(now.from) : Show.span(now.from, now.to)) of its file now (it \(now.isStill ? "was" : "started at") \(Show.time(old)))\(Edits.with(along)).", data: data([id]))
     }
 
