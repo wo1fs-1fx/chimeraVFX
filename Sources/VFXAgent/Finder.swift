@@ -218,7 +218,7 @@ final class Finder {
             func isID(_ w: String) -> Bool { w.range(of: #"^[cC]\d+$"#, options: .regularExpression) != nil }
             if parts.count > 1, parts.allSatisfy(isID) { return parts }
             // "c5 → c6 at 0:06.00" is how a cut is written in answers.
-            if let r = s.range(of: #"^[cC]\d+\s*(→|[-–=]+>|-|–|into|to|through|\.\.+)\s*[cC]\d+(\s+at\s+[\d:.]+|\s*“[^”]*”)?$"#, options: .regularExpression), !r.isEmpty {
+            if s.range(of: #"^[cC]\d+(\b[^→>]*(→|[-–=]+>)\s*[cC]\d+\b[^→>]*|(\s*[“"][^”"]*[”"])?\s*(-|–|into|to|through|\.\.+)\s*[cC]\d+(\s+at\s+[\d:.]+|\s*[“"][^”"]*[”"])?)$"#, options: .regularExpression) != nil {
                 let ends = s.components(separatedBy: CharacterSet.alphanumerics.inverted).flatMap { $0.components(separatedBy: "to") }.filter(isID)
                 if ends.count == 2, let a = try byID(ends[0]), let b = try byID(ends[1]) {
                     if call.op.name == "delete_clips", s.range(of: "→|>|into", options: .regularExpression) != nil { throw CommandError("“\(s)” is the cut between two clips. To take its transition off: \(Show.call("remove_transition", ["clip": .string("\(a.id), \(b.id)")])). To delete both clips: \(call.again(["clip": .string("\(a.id), \(b.id)")])).") }
@@ -258,6 +258,11 @@ final class Finder {
 
     /// "c2 and its audio": a clip with its own sound, which can be on another lane. “c2 and the audio” can mean every sound as well.
     private func sounding(_ s: String) throws -> [String]? {
+        // "c2's audio", "the sound of c2". (Where clips are deleted that is told before.)
+        if s.range(of: #"^((the )?(audio|sound)( track)? (of|from|in|on) [cC]\d+|[cC]\d+(['’]s)? (audio|sound)( track)?)$"#, options: [.regularExpression, .caseInsensitive]) != nil, let r = s.range(of: #"[cC]\d+"#, options: .regularExpression), let c = headed(String(s[r])), c.kind == .video || c.kind == .comp {
+            let own = comp.clips.filter { $0.kind == .audio && $0.link != nil && $0.link == c.link }
+            return own.isEmpty ? [c.id] : own.map(\.id)
+        }
         guard let r = s.range(of: #"\s+(and|with|including|plus|&|\+)(\s+(its|the|own|linked))*\s+(audio|sound)$"#, options: [.regularExpression, .caseInsensitive]), Finder.apart(String(s[..<r.lowerBound])).count == 1, let c = headed(s), c.kind == .video || c.kind == .comp else { return nil }
         let all = comp.clips.filter { $0.kind == .audio }, own = all.filter { $0.link != nil && $0.link == c.link }, with = ([c] + own).map(\.id)
         if own.count == all.count || !Set(Op.words(String(s[r]))).isDisjoint(with: ["its", "own", "linked", "with", "including"]) { return with }
@@ -291,14 +296,14 @@ final class Finder {
     private func behind(_ word: String, _ c: Clip) throws {
         guard let r = word.range(of: #"^\s*[cC]\d+(?=[\s:(“"])"#, options: .regularExpression), case let rest = String(word[r.upperBound...]), case let k = Easing.key(rest), !k.isEmpty, Easing.key(word) != Easing.key(c.name) else { return }
         let own = [c.name, c.says].map(Easing.key).filter { !$0.isEmpty }, w = Op.words(rest), bare = Easing.key(rest.replacingOccurrences(of: #"^[\s:(]*(and|or|the)\s"#, with: "", options: [.regularExpression, .caseInsensitive]))
-        let named = own.contains(bare) ? nil : comp.clips.first { $0.id != c.id && Easing.key($0.name) == bare }
-        if named == nil, own.contains(where: { $0.count > 2 ? k.contains($0) : w.contains($0) }) || own.contains(where: { k.count > 2 && $0.hasPrefix(k) }) { return }
-        // (“c5, not c6” is c5.)
-        if named == nil, rest.range(of: #"^[\s:(,]*(but not|not|without|except|instead of|rather than)\s"#, options: [.regularExpression, .caseInsensitive]) != nil { return }
-        if let other = named ?? comp.clips.first(where: { $0.id != c.id && w.contains($0.id) }) {
+        // (“c5, not c6” is c5, and so is a line of an outline that tells in brackets where it comes from.)
+        let plain = rest.replacingOccurrences(of: #"\[[^\]]*\]|\{[^}]*\}|<[^>]*>|“[^”]*”|"[^"]*""#, with: " ", options: .regularExpression), ids = Op.words(plain)
+        let isNot = plain.range(of: #"^[\s:(,]*(but not|not|without|except|instead of|rather than)\s"#, options: [.regularExpression, .caseInsensitive]) != nil
+        if let other = own.contains(bare) ? nil : comp.clips.first(where: { $0.id != c.id && Easing.key($0.name) == bare }) ?? (isNot ? nil : comp.clips.first { $0.id != c.id && ids.contains($0.id) }) {
             guard call.op.takesAway else { return call.warn("“\(word)” was read as \(c.label).") }
             throw CommandError("“\(word)” names \(c.label) and \(other.label). For the first one: \(call.again(["clip": .string(c.id)])). For both: \(call.again(["clip": .string("\(c.id), \(other.id)")])).")
         }
+        if isNot || own.contains(where: { $0.count > 2 ? k.contains($0) : w.contains($0) }) || own.contains(where: { k.count > 2 && $0.hasPrefix(k) }) { return }
         // (“c5 text” and “c5 at 0:01.00” are the same clip.)
         let isSame = w.allSatisfy { ["clip", "layer", "the", "at", "on", "lane", "from", "to", "s", "sec", "seconds"].contains($0) || Finder.kinds[$0] == c.kind || $0 == c.what || $0.allSatisfy(\.isNumber) }
             && owns(Finder.times(rest), c).all
