@@ -197,7 +197,9 @@ final class Finder {
 
     /// The calls that unlock clips. On a locked lane it is the lane.
     func unlock(_ shut: [Clip]) -> String {
-        let own = shut.filter(\.locked), lanes = Set(shut.map(\.lane).filter { comp.lane($0).locked }).sorted()
+        // (“The title” is locked with all of its clips.)
+        let isTitle = ["title", "thetitle"].contains { Easing.key(call["clip"]?.text ?? "").hasPrefix($0) }, all = Set((isTitle ? Titles.whole(shut, comp) : shut).map(\.id))
+        let own = isTitle ? comp.clips.filter { $0.locked && all.contains($0.id) } : shut.filter(\.locked), lanes = Set(shut.map(\.lane).filter { comp.lane($0).locked }).sorted()
         return ((own.isEmpty ? [] : [Show.call("set", ["clip": .string(own.map(\.id).joined(separator: ", ")), "set": ["locked": false]])]) + lanes.map { Finder.unlock($0, comp, project) }).joined(separator: " and ")
     }
     static func unlock(_ lane: Int, _ c: Comp, _ p: Project) -> String {

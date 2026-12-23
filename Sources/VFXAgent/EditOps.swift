@@ -756,11 +756,13 @@ enum Editing {
             for one in clips {
                 guard let now = p.comp(f.comp.id), var k = now.clip(one.id) else { continue }
                 let title = Titles.parts(k.id, now)
-                if let from = title.map(\.start).min(), let to = title.map(\.end).max() {
+                if !title.isEmpty {
+                    if let e = Titles.stuck(title, "be trimmed", f) { if clips.count == 1 { throw e }; call.warn("\(e)"); continue }
+                    // (It is the time of those that get another one.)
+                    let free = try f.unlocked(title), from = free.map(\.start).min() ?? k.start, to = free.map(\.end).max() ?? k.end
                     k.start = from; k.duration = to - from
                     let (a, b) = try edges(k, f, call)
                     guard b > a else { throw CommandError("The title would be empty: its end (\(Show.time(b))) has to be after its start (\(Show.time(a))).") }
-                    let free = try f.unlocked(title)
                     if let t = try Titles.trim(free, start: a, end: b, call, f.comp.id, in: &p) { done += free.map { ($0.id, [t]) } }
                     continue
                 }
@@ -1006,7 +1008,16 @@ enum Editing {
         }
         let (ids, along, comp, was, p): ([ID], Set<ID>, ID, Comp, Project) = try call.edit { p in
             // A title is one thing, whichever of its clips is named. What else is linked goes along.
-            let f = try call.finder(p), named = try f.editable(), c = f.comp, clips = try f.unlocked(Titles.whole(named, c)).sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
+            let f = try call.finder(p), named = try f.editable(), c = f.comp
+            var whole = Titles.whole(named, c)
+            // (Words are seen only while their window is there. On another lane they still are.)
+            for t in Titles.each(whole, c) where ["to", "by", "after", "before"].contains(where: call.has) {
+                guard let e = Titles.stuck(t.title, "be moved", f) else { continue }
+                whole.removeAll { k in t.title.contains { $0.id == k.id } }
+                if whole.isEmpty { throw e }
+                call.warn("\(e)")
+            }
+            let clips = try f.unlocked(whole).sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
             guard var first = clips.first else { throw CommandError("Say which clip.") }
             let own = Set(clips.map(\.id)), along = Edits.partners(own, c), set = own.union(along)
             let up = ["up": 1, "down": -1, "higher": 1, "lower": -1][Easing.key(call["lane"]?.text ?? "")]

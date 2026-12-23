@@ -192,6 +192,13 @@ enum Titles {
         return min(most(b.min.x, b.max.x, c.size.x), most(b.min.y, b.max.y, c.size.y))
     }
 
+    /// How large a clip of a title is shown, with what it hangs on in there: 1.5 at a scale of 150 %. (What pops in begins with 0.)
+    private static func shown(_ k: Clip, _ parts: [Clip]) -> Double {
+        var by = 1.0, next: Clip? = k, seen: Set<ID> = []
+        while let x = next, seen.insert(x.id).inserted { by *= abs(x.prop("scale").largest) / 100; next = x.parent.flatMap { i in parts.first { $0.id == i } } }
+        return by
+    }
+
     static func grow(_ parts: [Clip], _ k: Double, from b: Box, _ c: Comp, in p: inout Project) {
         let m = Vec2(still(b.min.x, b.max.x, c.size.x), still(b.min.y, b.max.y, c.size.y))
         change(parts, c.id, in: &p) { x in
@@ -202,7 +209,7 @@ enum Titles {
 
     // MARK: Settings
 
-    private enum Common { case place, scale, turn, start, end, duration, lane }
+    private enum Common { case place, scale, size, turn, start, end, duration, lane }
     private static func common(_ name: String) -> Common? {
         switch Easing.key(name) {
         case "position", "pos", "xy", "location", "translate", "x", "y", "positionx", "positiony", "center", "centered", "centre": return .place
@@ -219,6 +226,13 @@ enum Titles {
     static func isCommon(_ name: String) -> Bool { common(name) != nil }
     static func isPlace(_ name: String) -> Bool { common(name) == .place }
 
+    /// Whether a setting is the size of all of a title: when that is what was named, as a title or with all of its clips. The same size for each of
+    /// its lines would lay them over each other, and let them stick out of their boxes. One line by its name gets its size alone.
+    static func isSize(_ name: String, of title: [Clip], _ ids: [ID], isNamed: Bool, _ c: Comp) -> Bool {
+        guard ["size", "fontsize", "textsize"].contains(Easing.key(name)), case let seen = seen(title, c), seen.count > 1 else { return false }
+        return (isNamed ? seen.filter { $0.kind == .text } : seen).allSatisfy { ids.contains($0.id) }
+    }
+
     /// What of a title can be changed. (The clip that moves it as a whole is nothing that anybody sees and locks.)
     static func free(_ title: [Clip], _ c: Comp) -> [Clip] { title.filter { Carrier.isOne($0) || !c.isLocked($0) } }
 
@@ -228,15 +242,22 @@ enum Titles {
     }
 
     /// Those that are locked and wouldn't stay as they are when the rest of the title gets something else: they hang on it, or are seen through it.
+    /// (Through a window that is there at another time nothing is seen, whichever of the two is locked.)
     private static func tied(_ what: Common, _ title: [Clip], _ c: Comp) -> [Clip] {
-        let free = free(title, c), place = [.place, .scale, .turn].contains(what)
-        func hangs(_ a: Clip, _ b: Clip) -> Bool { a.parent == b.id && (place || b.props.values.contains(where: \.isAnimated)) || place && a.matte?.clip == b.id }
-        return what == .lane ? [] : title.filter { k in !Carrier.isOne(k) && c.isLocked(k) && free.contains { hangs(k, $0) || place && hangs($0, k) } }
+        let free = free(title, c), place = [.place, .scale, .size, .turn].contains(what)
+        func hangs(_ a: Clip, _ b: Clip) -> Bool { a.parent == b.id && (place || b.props.values.contains(where: \.isAnimated)) || a.matte?.clip == b.id }
+        return what == .lane ? [] : title.filter { k in !Carrier.isOne(k) && c.isLocked(k) && free.contains { hangs(k, $0) || place && hangs($0, k) || $0.matte?.clip == k.id } }
+    }
+
+    /// Why a title can't be somewhere else in time. nil when what is free in it can go alone.
+    static func stuck(_ title: [Clip], _ what: String, _ f: Finder) -> CommandError? {
+        let tied = tied(.start, title, f.comp)
+        return tied.isEmpty ? nil : held(title, tied, what, f)
     }
 
     /// One setting of a whole title. nil when it was like that already. What is locked in it stays as it is.
     static func set(_ name: String, _ v: JSON, _ title: [Clip], named: [ID], _ s: Setter, in p: inout Project) throws -> String? {
-        guard let what = common(name), let c = p.comp(s.comp), case let all = title.compactMap({ c.clip($0.id) }), !all.isEmpty else { return nil }
+        guard let what = common(name) ?? (["size", "fontsize", "textsize"].contains(Easing.key(name)) ? .size : nil), let c = p.comp(s.comp), case let all = title.compactMap({ c.clip($0.id) }), !all.isEmpty else { return nil }
         let before = p, f = Finder(project: p, comp: c, open: s.call.open, call: s.call), shut = all.filter { !Carrier.isOne($0) && c.isLocked($0) }, tied = tied(what, all, c)
         if !shut.isEmpty, free(all, c).allSatisfy(Carrier.isOne) { _ = try f.unlocked(shut) }
         let done = try set(what, name, v, all, named: named, s, f, in: &p)
@@ -296,6 +317,15 @@ enum Titles {
             guard abs(new.point.x - old.point.x) > 0.005 else { return nil }
             grow(parts, new.point.x / old.point.x, from: b, c, in: &p)
             return "\(slot.name) \(slot.show(old)) → \(slot.show(new))"
+        case .size:
+            guard let b = box(parts, p, c), let k = main(parts) else { return nil }
+            let slot = try f.slot(name, k, value: v), scale = shown(k, parts), old = Value.number(k.prop("size").value.number * scale)
+            let new = try Read.value(v, slot.reading, old: old, name: slot.name, f.scene(k), note: s.call.warn)
+            guard old.number > 0.01, new.number > 0.01, abs(new.number - old.number) > 0.05 else { return nil }
+            grow(parts, new.number / old.number, from: b, c, in: &p)
+            s.call.warn("All of the title was scaled, so its main line \(k.label) is \(slot.show(new)) large now, and the rest keeps its proportions.")
+            let scales = try f.slot("scale", k), now = scale * new.number / old.number
+            return "scale \(scales.show(.point(Vec2(scale, scale) * 100))) → \(scales.show(.point(Vec2(now, now) * 100)))"
         }
     }
 

@@ -24,11 +24,14 @@ struct Setter {
         // Who says "all" means those it makes sense for.
         let asked = Set((call["clip"]?.string() ?? "").split { !$0.isLetter && !$0.isNumber }.map(String.init)), vague = ids.count > 1 && !ids.contains(where: asked.contains)
         var all = Setter.ordered(settings)
-        let some = all.contains { Titles.isCommon($0.name) }, one = Setter(call: call, comp: comp, own: own.union(ids), flips: all.contains { let k = Easing.key($0.name); return k.hasPrefix("flip") || k.hasPrefix("mirror") })
+        let one = Setter(call: call, comp: comp, own: own.union(ids), flips: all.contains { let k = Easing.key($0.name); return k.hasPrefix("flip") || k.hasPrefix("mirror") })
         // New words for "the title" are for its main line.
         let words = Easing.key(call["clip"]?.text ?? "").hasPrefix("title") ? Set(all.map(\.name).filter { ["text", "content", "words", "caption", "title"].contains(Easing.key($0)) }) : []
         var kept: [Clip] = []
         let before = p.comp(comp)
+        // (“The title” is all of it, with its boxes and lines.)
+        let isTitle = ["title", "thetitle"].contains { Easing.key(call["clip"]?.text ?? "").hasPrefix($0) }
+        func isCommon(_ n: String, _ title: [Clip]) -> Bool { Titles.isCommon(n) || before.map { Titles.isSize(n, of: title, ids, isNamed: isTitle || vague, $0) } ?? false }
         // Several go to a lane together. One by one the main lane would close up behind each that leaves it and take along what is above it by then, and
         // each would go in front of the one before it, every time anew.
         func isLane(_ s: (name: String, value: JSON)) -> Bool { ["lane", "track", "layer"].contains(Easing.key(s.name)) }
@@ -57,17 +60,17 @@ struct Setter {
         for id in order {
             var changes: [String] = []
             let all = one.placeFirst(one.ended(gone.contains(id) ? all.filter { !isLane($0) } : all, id, p), id, p)
-            let title = some ? p.comp(comp).map { Titles.parts(id, $0) } ?? [] : [], list = title.isEmpty ? all : all.filter { !Titles.isCommon($0.name) }
+            let title = p.comp(comp).map { Titles.parts(id, $0) }.flatMap { t in all.contains { isCommon($0.name, t) } ? t : nil } ?? [], list = title.isEmpty ? all : all.filter { !isCommon($0.name, title) }
             if !title.isEmpty, titles.isDisjoint(with: title.map(\.id)) {
                 titles.formUnion(title.map(\.id))
                 let named = ids.filter { i in title.contains { $0.id == i } }
                 // (What the same call unlocks can have the rest of it, too.)
-                let freed = all.contains { ["locked", "lock"].contains(Easing.key($0.name)) && $0.value.bool == false } ? title.filter { $0.locked && named.contains($0.id) }.map(\.id) : []
+                let freed = all.contains { ["locked", "lock"].contains(Easing.key($0.name)) && $0.value.bool == false } ? title.filter { $0.locked && (isTitle || named.contains($0.id)) }.map(\.id) : []
                 for i in freed { Edits.change(i, comp, in: &p) { $0.locked = false } }
                 defer { for i in freed { Edits.change(i, comp, in: &p) { $0.locked = true } } }
                 do {
-                    let done = try all.filter { Titles.isCommon($0.name) }.compactMap { try Titles.set($0.name, $0.value, title, named: named, one, in: &p) }.filter { !$0.isEmpty }
-                    took.formUnion(all.map(\.name).filter(Titles.isCommon))
+                    let done = try all.filter { isCommon($0.name, title) }.compactMap { try Titles.set($0.name, $0.value, title, named: named, one, in: &p) }.filter { !$0.isEmpty }
+                    took.formUnion(all.map(\.name).filter { isCommon($0, title) })
                     if !done.isEmpty, let c = p.comp(comp), case let new = title.compactMap({ c.clip($0.id) }), case let free = Titles.free(new, c) {
                         out += free.map { ($0.id, done) }
                         try spare(new, c, p)
@@ -116,6 +119,16 @@ struct Setter {
             call.warn("The main lane has no gaps: \(off.count == 1 ? "\(id) took its place in the row and" : "they took their place in the row, and \(id)") starts at \(Show.time(k.start)), not \(Show.time(t)). Clips on other lanes can be anywhere.")
         }
         call.due = [:]
+        // “The title” is locked when all of it is: without its window or its box it would be a ruin. (What this unlocks can have the rest, too.)
+        let locks = all.filter { ["locked", "lock"].contains(Easing.key($0.name)) }
+        func lock(_ on: Bool) throws {
+            guard isTitle, let c = p.comp(comp), case let locks = locks.filter({ ($0.value.bool ?? true) == on }), !locks.isEmpty else { return }
+            for k in Titles.each(ids.compactMap(c.clip), c).flatMap(\.title) where !ids.contains(k.id) && !Carrier.isOne(k) {
+                let done = try locks.compactMap { try one.set(k.id, $0.name, $0.value, in: &p) }.filter { !$0.isEmpty }
+                if let i = out.firstIndex(where: { $0.0 == k.id }) { out[i].1 += done } else if !done.isEmpty { out.append((k.id, done)) }
+            }
+        }
+        try lock(false)
         // “The title” is off when all of it is: its boxes and lines stayed behind.
         let light = all.filter { ["enabled", "visible", "shown", "show", "active", "hidden", "hide", "disabled", "opacity", "transparency"].contains(Easing.key($0.name)) }
         if !light.isEmpty, Easing.key(call["clip"]?.text ?? "").hasPrefix("title"), let c = p.comp(comp) {
@@ -128,6 +141,7 @@ struct Setter {
                 try spare(seen.filter { !ids.contains($0.id) || !c.isLocked($0) }, c, p)
             }
         }
+        try lock(true)
         // (What others of them have, and had already, is no mistake.)
         if out.isEmpty, let e = failures.first?.error ?? unfit.first(where: { !took.contains($0.name) })?.error { throw e }
         // (What none of them has was dropped without a word.)
