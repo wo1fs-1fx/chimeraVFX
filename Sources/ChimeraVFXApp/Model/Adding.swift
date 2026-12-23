@@ -531,12 +531,16 @@ extension AppModel {
                 // An effect that works inside a mask brings that one along.
                 var names: [ID: ID] = [:]
                 let masks = from.masks.filter { m in motion || from.effects.contains { $0.mask == m.id } }.map { m in var n = m; n.id = p.newID("k"); names[m.id] = n.id; return n }
-                let fresh = from.effects.map { e in var n = e.copy(p.newID("e")); n.mask = e.mask.flatMap { names[$0] }; return n }
+                var copy = [from]
+                copy[0].effects = from.effects.map { e in var n = e.copy(p.newID("e")); n.mask = e.mask.flatMap { names[$0] }; return n }
+                // (What they read of each other by its id, they read of the copies.)
+                Timeline.readCopies(&copy, of: [from])
+                let new = copy[0], fresh = new.effects
                 _ = p.edit(compID) { c in
                     guard let i = c.index(id) else { return }
                     if effects { c.clips[i].add(fresh.filter { e in EffectRegistry.shared[e.type].map { $0.kind == .audio ? c.clips[i].kind.hasAudio : c.clips[i].kind.isVisual } ?? false }) }
                     if c.clips[i].kind.isVisual { c.clips[i].masks += masks }
-                    if motion { for s in ClipProps.transform where c.clips[i].spec(s.id) != nil { c.clips[i].props[s.id] = from.props[s.id] }; c.clips[i].blend = from.blend; if moving, playsVideo(c.clips[i]) { c.clips[i].slowMotion = from.slowMotion } }
+                    if motion { for s in ClipProps.transform where c.clips[i].spec(s.id) != nil { c.clips[i].props[s.id] = new.props[s.id] }; c.clips[i].blend = from.blend; if moving, playsVideo(c.clips[i]) { c.clips[i].slowMotion = from.slowMotion } }
                 }
             }
         }
