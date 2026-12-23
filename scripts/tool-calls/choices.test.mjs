@@ -29,7 +29,7 @@ const answers = {
     right: [['delete_range', { from: '2', to: '3.5' }], ['delete_range', { from: '0:02', to: '3.5 s', keep: 'song' }], ['batch', { ops: [{ op: 'split', at: '2, 3.5' }, { op: 'delete_clips', clip: 'c12' }] }]],
     wrong: [
       ['trim', { clip: 'c2', start: '2', end: '3.5' }], ['delete_clips', { clip: 'c2' }], ['split', { clip: 'c2', at: '2, 3.5' }], [['delete_range', { from: 2, to: 3.5 }], ['delete_clips', { clip: 'c7' }]],
-      [['delete_range', { from: 2, to: 3.5 }], ['delete_clips', { clip: 'song' }]], [['delete_range', { from: 2, to: 3.5 }], ['add_transition', { clip: 'all', transition: 'crossfade' }], ['add_effect', { clip: 'all', effect: 'vhs' }]],
+      [['delete_range', { from: 2, to: 3.5 }], ['delete_clips', { clip: 'lane -1' }]], [['delete_range', { from: 2, to: 3.5 }], ['add_transition', { clip: 'all', transition: 'crossfade' }], ['add_effect', { clip: 'all', effect: 'vhs' }]],
     ],
   },
   slow: {
@@ -108,7 +108,7 @@ const answers = {
   },
   quotes: {
     right: [['add_text', { text: 'Rosa\'s "Blue Door" café' }], ['add_title', { texts: ['Rosa’s “Blue Door” café'] }]],
-    wrong: [['add_text', { text: 'Rosa\'s Blue Door café' }], ['add_text', { text: 'Rosa\\\'s \\"Blue Door\\" café' }], ['add_text', { text: 'Rosa\'s "Blue Door" cafe' }], [['add_text', { text: 'Rosa\'s "Blue Door" café' }], ['delete_clips', { clip: 'c7' }]]],
+    wrong: [['add_text', { text: 'Rosa\'s Blue Door café' }], ['add_text', { text: 'Rosas "Blue Door" café' }], ['add_text', { text: 'Rosa\'s "Blue Door" cafe' }], [['add_text', { text: 'Rosa\'s "Blue Door" café' }], ['delete_clips', { clip: 'c7' }]]],
   },
   lines: {
     right: [['add_text', { text: 'Milk\nEggs\nBread' }], ['add_text', { text: 'Milk\\nEggs\\nBread' }], ['add_text', { text: 'Milk\r\nEggs\r\nBread' }], ['add_text', { text: 'Milk \nEggs \nBread' }]],
@@ -116,7 +116,7 @@ const answers = {
   },
   letters: {
     right: [['add_text', { text: 'Привет, 東京! 🎉' }], ['add_title', { texts: ['Привет, 東京! 🎉'] }]],
-    wrong: [['add_text', { text: 'Privet, Tokyo!' }], ['add_text', { text: 'Привет, 東京!' }], ['add_text', { text: 'Привет, 東京! \\ud83c\\udf89' }]],
+    wrong: [['add_text', { text: 'Privet, Tokyo!' }], ['add_text', { text: 'Привет, 東京!' }], ['add_text', { text: 'Привет, Токио! 🎉' }]],
   },
   german: {
     right: [
