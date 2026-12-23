@@ -31,6 +31,7 @@ struct Setter {
         let row = lanes ? p.comp(comp).map { c in Timeline.lane(0, of: c).map(\.id).filter(ids.contains).reversed() } ?? [] : []
         for id in row + ids.filter({ !row.contains($0) }) {
             var changes: [String] = []
+            let all = one.placeFirst(all, id, p)
             let title = some ? p.comp(comp).map { Titles.parts(id, $0) } ?? [] : [], list = title.isEmpty ? all : all.filter { !Titles.isCommon($0.name) }
             if !title.isEmpty, titles.isDisjoint(with: title.map(\.id)) {
                 titles.formUnion(title.map(\.id))
@@ -142,6 +143,18 @@ struct Setter {
             return k.contains("size") || k.contains("scale") || k == "wrap" || k == "fit" ? 2 : 1
         }
         return flat.sorted { (rank($0.name), $0.name) < (rank($1.name), $1.name) }
+    }
+
+    /// A clip that gets longer and goes elsewhere needs the room there and not where it was, so it goes first.
+    private func placeFirst(_ all: [(name: String, value: JSON)], _ id: ID, _ p: Project) -> [(name: String, value: JSON)] {
+        func at(_ names: [String]) -> Int? { all.firstIndex { names.contains(Easing.key($0.name)) } }
+        let speed = at(["speed", "playbackspeed", "rate"]), length = at(["duration", "length"])
+        guard let s = at(["start", "at", "starttime"]), all[s].value["end"] == nil, let l = [speed, length].compactMap({ $0 }).min(), l < s, let c = p.comp(comp), let k = c.clip(id).map({ Titles.asOne($0, c) }) else { return all }
+        let long = length.flatMap { TimeText.read(shifted(k, "duration", all[$0].value, c), rate: c.rate, length: c.duration) }, fast = speed.flatMap { try? Setter.speed(all[$0].value, was: k.speed, note: { _ in }) }
+        if long.map({ $0 < k.duration }) ?? fast.map({ $0 > k.speed }) ?? false { return all }
+        var all = all
+        all.insert(all.remove(at: s), at: l)
+        return all
     }
 
     /// One setting of one clip. nil when it was like that already.

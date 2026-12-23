@@ -658,10 +658,17 @@ import VFXCore
     @Test func whatStandsBehindAnID() throws {
         let b = try film(), beach = try id("beach", b), hello = try id("Hello", b), world = try id("World", b)
         for (said, way) in [("audio", #"set {"clip": "\#(beach)", "set": {"muted": true}}"#), ("effects", #"remove_effect {"clip": "\#(beach)", "effect": "all"}"#), ("transition", #"remove_transition {"clip": "\#(beach)"}"#), ("from 1 to 3", #"delete_range {"from": 1, "to": 3}"#),
-                            ("0:01.00–0:03.00", #"delete_range {"from": 1, "to": 3}"#), ("after 4", #"delete_range {"from": 4, "to": 6}"#), ("second half", "delete_range {")] { b.no(["op": "delete_clips", "clip": .string("\(beach) \(said)")], way, #""clip": "\#(beach)"}"#) }
+                            ("0:01.00–0:03.00", #"delete_range {"from": 1, "to": 3}"#), ("after 4", #"delete_range {"from": 4, "to": 6}"#), ("last 2 seconds", #"delete_range {"from": 4, "to": 6}"#), ("first half", #"delete_range {"from": 0, "to": 3}"#),
+                            ("beginning", "delete_range {"), ("from 1 to 2 and 4 to 5", "delete_range {")] { b.no(["op": "delete_clips", "clip": .string("\(beach) \(said)")], way, #""clip": "\#(beach)"}"#) }
         for (k, v) in [("audio", true), ("only", "audio"), ("part", "sound")] as [(String, JSON)] { b.no(.object(["op": "delete_clips", "clip": .string(beach), k: v]), "To take only its sound away: set {") }
         for said in ["or \(world)", "World"] { b.no(["op": "delete_clips", "clip": .string("\(hello) \(said)")], "names \(hello) “Hello” and \(world) “World”", #""clip": "\#(hello), \#(world)"}"#) }
+        b.no(["op": "delete_clips", "clip": .string("the last second of \(hello)")], #"split {"at": "3", "clip": "\#(hello)"}, then delete_clips with that part"#)
+        for list in [["\(hello)", "\(beach) audio"], .string("\(hello), \(beach) audio")] as [JSON] { b.no(["op": "delete_clips", "clip": list], "“\(beach) audio” is only a part of", #""clip": "\#(hello), \#(beach)"}"#) }
         #expect(try left(b) == ["song", "beach", "street", "Hello", "World"])
+        for said in ["(first clip)", "video “beach” 0:00.00–0:06.00 (from 0:00.00 of its file) {volume 50%} <from \(hello) with Wipe 0.7 s>"] {
+            #expect(b.ok(["op": "delete_clips", "clip": .string("\(beach) \(said)")]).message.hasPrefix("Deleted \(beach) “beach”."), "\(said)")
+            b.ok(["op": "undo"])
+        }
         // What changes nothing for good is done, and told.
         let r = b.ok(["op": "set", "clip": .string("\(beach) from 1 to 3"), "set": ["opacity": 50]])
         #expect(r.warnings == ["“\(beach) from 1 to 3” was read as \(beach) “beach”."])
