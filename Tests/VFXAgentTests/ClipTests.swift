@@ -1334,5 +1334,59 @@ import VFXCore
         #expect(k.media == "m3" && k.effects.count == 2)
         b.no(["op": "replace_media", "clip": "c4", "media": "street.mov"])
         b.no(["op": "replace_media", "clip": "c1", "media": "song.mp3"])
+        // It plays backwards, slower and faster, or stands still as before. A ramp that the file is too short for is told.
+        let talk = JSON.string(Material.talk.path)
+        func times(_ id: ID) throws -> [Double] { try b.clip(id).props["timeRemap"]?.keys.map(\.v.number) ?? [] }
+        b.ok(["op": "undo"]); b.ok(["op": "set", "clip": "c1", "set": ["reversed": true]]); b.ok(["op": "replace_media", "clip": "c1", "media": talk, "in": 2])
+        #expect(try b.clip("c1").reversed && b.clip("c1").sourceIn == 2)
+        b.ok(["op": "undo"]); b.ok(["op": "undo"]); b.ok(["op": "speed_ramp", "clip": "c1", "style": "hero"])
+        let long = try b.clip("c1").duration, ramp = try times("c1"), r = b.ok(["op": "replace_media", "clip": "c1", "media": talk, "in": 2])
+        #expect(try b.clip("c1").duration == long && zip(times("c1"), ramp).allSatisfy { abs($0 - $1 - 2) < 1e-6 } && times("c1").count == ramp.count && r.message.hasSuffix("with the movement and effects it had."), "\(r.all)")
+        b.ok(["op": "undo"])
+        let short = b.ok(["op": "replace_media", "clip": "c1", "media": "street.mov"])
+        #expect(try times("c1").isEmpty && short.message.contains("but without its speed ramp: that needs 5 s of the file. A new one: speed_ramp {\"clip\": \"c1\", \"style\": \"hero\"}."), "\(short.all)")
+        b.ok(["op": "undo"]); b.ok(["op": "undo"])
+        let still = b.ok(["op": "freeze_frame", "clip": "c1", "at": 2, "duration": 4]).clip
+        b.ok(["op": "replace_media", "clip": .string(still), "media": "street.mov", "in": 1])
+        #expect(try Edits.shown(b.clip(still)) == (1, 1, true) && b.clip(still).duration == 4)
+    }
+
+    /// A logo in a corner is meant to lie over the video. In the row it comes after it, and the call puts it where it belongs.
+    @Test func aLogoComesAfterTheVideo() throws {
+        let b = try Bench.trip(), logo = JSON.string(Material.tower.path)
+        b.ok(["op": "add_clip", "media": .string(Material.sunset.path), "duration": 4])
+        let r = b.ok(["op": "add_clip", "media": logo, "position": "bottom right", "scale": 20]), over = "set {\"clip\": \"\(r.clip)\", \"set\": {\"duration\": 4, \"lane\": 1, \"start\": 0}}"
+        #expect(r.warnings.contains("It comes after the other pictures and doesn't lie over them. To lay it over all of the video: \(over).") && !r.all.contains("bars"), "\(r.all)")
+        b.ok(["op": "set", "clip": .string(r.clip), "set": ["duration": 4, "lane": 1, "start": 0]])
+        #expect(try b.row(1) == "\(r.clip) 0-4")
+        b.ok(["op": "undo"]); b.ok(["op": "undo"])
+        let some = b.ok(["op": "add_clip", "media": logo, "position": "bottom right", "scale": 20, "duration": 2])
+        #expect(some.all.contains("To lay it over the video from its start on: move {\"clip\": \"\(some.clip)\", \"to\": 0, \"lane\": 1}."), "\(some.all)")
+        b.ok(["op": "undo"])
+        // (Where it was sent, or large, it is meant to be there.)
+        for more in [["at": 0, "scale": 20], ["at": "end", "scale": 20], ["scale": 400]] as [[String: JSON]] {
+            #expect(!b.ok(.object(more.merging(["op": "add_clip", "media": logo]) { $1 })).all.contains("lie over"), "\(more)")
+            b.ok(["op": "undo"])
+        }
+    }
+
+    /// A picture with clear parts, and one that would lose most of itself, isn't made to fill the frame because the others do.
+    @Test func aLogoIsShownWhole() throws {
+        for (w, h, first, second, isWhole) in [(640, 360, Material.sunset, Material.tower, true), (640, 360, Material.sunset, Material.street, true), (360, 640, Material.sunset, Material.beach, false), (640, 480, Material.sunset, Material.beach, false)] as [(Int, Int, URL, URL, Bool)] {
+            let b = try Bench.trip(width: w, height: h)
+            b.ok(["op": "add_clip", "media": .string(first.path), "fit": "fill"])
+            let r = b.ok(["op": "add_clip", "media": .string(second.path)]), said = "is shown whole: filled like c2 it would lose its top and bottom. To fill the frame all the same: set {\"clip\": \"\(r.clip)\", \"set\": {\"fit\": \"fill\"}}."
+            #expect(try (b.clip(r.clip).fit == .fit) == isWhole && r.all.contains(said) == isWhole && r.all.contains("It fills the frame like c2") == !isWhole && !r.all.contains("bars"), "\(w)×\(h) \(second.lastPathComponent): \(r.all)")
+        }
+    }
+
+    /// What is deleted in a group makes that empty or shorter, not the timeline.
+    @Test func aGroupIsNamed() throws {
+        let b = try Bench.full()
+        #expect(b.ok(["op": "delete_clips", "clip": "c20, c21"]).message.hasSuffix("“Intro” is empty now; undo brings it all back."))
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "delete_clips", "clip": "c20"]).message.hasSuffix("The main lane in “Intro” is empty now."))
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "delete_range", "comp": "comp1", "from": 0.5, "to": 1]).message.contains("“Intro” is 0:01.50 long now."))
     }
 }

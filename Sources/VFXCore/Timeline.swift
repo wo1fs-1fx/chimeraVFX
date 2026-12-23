@@ -751,9 +751,11 @@ public enum Timeline {
             let others = c.clips.filter { $0.link == l && $0.id != id }
             // Right parts of those that were cut here before.
             let parts = others.filter { abs($0.end - at) < e }.compactMap { x in neighbor(x, after: true, in: c).flatMap { $0.link != nil && $0.kind == x.kind && $0.media == x.media && $0.name == x.name ? $0 : nil } }
-            if let done = parts.first(where: { $0.link != l }) { right.link = done.link } else if !parts.isEmpty {
+            // What begins later goes on with the right part: the rest of its sound, when that was cut before.
+            let later = others.filter { $0.start > at - e }
+            if let done = parts.first(where: { $0.link != l }) { right.link = done.link } else if !parts.isEmpty || !later.isEmpty && !others.contains(where: { $0.start < at - e && $0.end > at + e }) {
                 right.link = p.newID("l")
-                p.edit(comp) { c in for x in parts { if let i = c.index(x.id) { c.clips[i].link = right.link } } }
+                p.edit(comp) { c in for x in later { if let i = c.index(x.id) { c.clips[i].link = right.link } } }
             } else if !others.contains(where: { $0.end > at + e }) { right.link = nil }
         }
         if let up = c.clip(k.parent), abs(up.end - at) < e, let r = rest(up, in: c) { right.parent = r.id }

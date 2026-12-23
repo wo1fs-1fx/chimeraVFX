@@ -925,7 +925,19 @@ struct Setter {
         guard atStart ? t < k.end - c.frame * 0.5 : t > k.start + c.frame * 0.5 else { throw CommandError("\(k.label) runs from \(Show.time(k.start)) to \(Show.time(k.end)); \(atStart ? "its start can't go to" : "its end can't go to") \(Show.time(t)). To remove it use delete_clips.") }
         func meets(_ x: Clip) -> Bool { abs(atStart ? x.start - k.start : x.end - k.end) < c.frame * 0.51 }
         if goes(k, with: own, c) { return nil }
-        let more = Edits.partners([k.id], c).filter { i in c.clip(i).map { meets($0) && (!own.contains(i) || goes($0, with: own, c)) } ?? false }, before = p
+        var more = Edits.partners([k.id], c).filter { i in c.clip(i).map { meets($0) && (!own.contains(i) || goes($0, with: own, c)) } ?? false }
+        let before = p, e = c.frame * 0.51
+        // A piece of its sound that lies wholly in what is cut off goes with that, as when those seconds are deleted. The piece that runs at the new
+        // edge ends there. (Other things that are linked to it stay: only their time is the same.)
+        func isIn(_ x: Clip) -> Bool { atStart ? x.end < t + e : x.start > t - e }
+        if case let shut = more.filter({ c.clip($0).map(isIn) ?? false }), !shut.isEmpty {
+            let same = Edits.source(k, c).compactMap(c.clip).filter { !own.contains($0.id) && (atStart ? $0.start > k.start - e : $0.end < k.end + e) }, gone = same.filter(isIn)
+            more = more.subtracting(shut).union(same.filter { !isIn($0) && $0.start < t - e && $0.end > t + e }.map(\.id))
+            Timeline.remove(Set(gone.map(\.id)), comp: comp, in: &p)
+            if !gone.isEmpty { call.warn("\(Finder.some(gone)) \(gone.count == 1 ? "belongs" : "belong") to \(k.id) and lay wholly in what was cut off, so \(gone.count == 1 ? "it was" : "they were") deleted with it.") }
+            let other = shut.subtracting(gone.map(\.id)).compactMap(c.clip)
+            if !other.isEmpty { call.warn("\(Finder.some(other)) \(other.count == 1 ? "is" : "are") linked to \(k.id) and lay wholly in what was cut off. \(other.count == 1 ? "It wasn't" : "They weren't") cut.") }
+        }
         Timeline.trim(more.union([k.id]), atStart: atStart, to: t, ripple: ripple, comp: comp, in: &p)
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
         along.formUnion(more)
