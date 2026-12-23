@@ -747,7 +747,7 @@ import VFXCore
         // The cut that is written is the one behind the first clip.
         let c = try Bench.colors()
         func with() throws -> [ID] { try c.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() }
-        for call: JSON in [["clip": "c2 → c3"], ["clip": "c2 “Solid” → c3 “Solid”"], ["clip": "c2 → c3 at 0:04.00"], ["clip": "c2 -> c3"], ["clip": "between c2 and c3"], ["at": "c2 → c3 at 0:04.00"]] {
+        for call: JSON in [["clip": "c2 → c3"], ["clip": "c2 “Solid” → c3 “Solid”"], ["clip": "c2 → c3 at 4 s"], ["clip": "c2 → c3 at 0:04.00"], ["clip": "c2 -> c3"], ["clip": "between c2 and c3"], ["at": "c2 → c3 at 4 s"], ["at": "c2 → c3 at 0:04.00"]] {
             c.ok(.object((call.object ?? [:]).merging(["op": "add_transition", "transition": "wipe"]) { a, _ in a }))
             #expect(try with() == ["c3"], "\(call.string())")
             c.ok(["op": "undo"])
