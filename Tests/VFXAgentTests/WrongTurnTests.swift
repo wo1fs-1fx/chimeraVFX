@@ -929,6 +929,11 @@ import VFXRender
         let again = t.call("add_text", add).text
         #expect(again.hasPrefix("You added exactly this before and deleted it (\(first.id)). You are finished when") && again.contains("\nAdded "), "\(again)")
         #expect(!t.call("add_text", ["project": "Trip", "text": "Bye", "at": 1]).text.contains("before"))
+        // Nothing is finished while it is black behind the song.
+        let c = try Bench.colors(), u = Talk(c), song: JSON = ["project": "trip", "media": .string(Material.song.path)]
+        _ = u.call("add_clip", song); _ = u.call("delete_clips", ["project": "trip", "clip": "song"])
+        let black = u.call("add_clip", song).text
+        #expect(black.contains("deleted it (c8). There is still a problem: The picture ends at 0:10.00") && !black.contains("You are finished"), "\(black)")
     }
 
     /// "m1, m2, m3, m4" with a song among them: it came after the pictures, on the main lane, and was heard over a black frame. With "duration": 3

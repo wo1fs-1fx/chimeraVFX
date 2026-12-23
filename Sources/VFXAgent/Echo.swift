@@ -237,8 +237,8 @@ struct Echo {
         }
         if did {
             if Echo.making.contains(op.name), let c = old.answer.data["clip"]?.text, r.data["clip"]?.text != c, deleted(c) != nil {
-                // Adding, deleting, adding the same once more: that could go on for ever.
-                out.message = "You added exactly this before and deleted it (\(c)). \(Echo.end)\n\(r.message)"
+                // Adding, deleting, adding the same once more: that could go on for ever. (What is wrong is only said with the call that puts it right.)
+                out.message = "You added exactly this before and deleted it (\(c)). \(id.flatMap { Echo.wrong(read($0).warnings.filter { $0.contains(" → ") }) } ?? Echo.end)\n\(r.message)"
             } else if done > 1, Echo.adding.contains(op.name), !r.warnings.contains(where: { $0.contains("took their place") }) {
                 // (One way to put it right. With another one beside it both are taken, and nothing is left.)
                 out.warnings.removeAll { $0.contains(" twice now") || $0.contains(" times now") }
