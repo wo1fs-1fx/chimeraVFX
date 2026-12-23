@@ -724,11 +724,16 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         repeat { ranges.append(c.currentSampleStorageRange) } while c.stepInDecodeOrder(byCount: 1) == 1
         let f = try FileHandle(forUpdating: stage.file("d.mov"))
         for i in [0, 10, 11] { try f.seek(toOffset: UInt64(ranges[i].offset)); f.write(Data(count: Int(ranges[i].length))) }
+        // Of a fourth one only the middle: there the decoder says that it broke down itself.
+        try f.seek(toOffset: UInt64(ranges[20].offset + ranges[20].length / 2)); f.write(Data(count: Int(ranges[20].length / 4)))
         try f.close()
-        let d = try stage.item(stage.file("d.mov"))
-        #expect(numbers(d, [0, 0.3, 10.0 / 30, 11.0 / 30, 0.4, 0]) == [1, 9, 9, 9, 12, 1])
+        let d = try stage.item(stage.file("d.mov")), began = CACurrentMediaTime()
+        #expect(numbers(d, [0, 0.3, 10.0 / 30, 11.0 / 30, 0.4, 20.0 / 30, 0.7, 0]) == [1, 9, 9, 9, 12, 19, 21, 1])
         // Looking through it doesn't end there either.
-        #expect(try read(d) == [1] + (1..<10) + [9, 9] + (12..<30))
+        var shown = Array(0..<30)
+        shown[0] = 1; shown[10] = 9; shown[11] = 9; shown[20] = 19
+        #expect(try read(d) == shown)
+        #expect(CACurrentMediaTime() - began < 20)
     }
 
     /// The numbers of the pictures that somebody gets who looks through a film.
