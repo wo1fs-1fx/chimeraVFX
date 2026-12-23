@@ -604,7 +604,7 @@ import VFXRender
         b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end", "fadeOut": 2])
         let c = try b.comp, blue = c.clips[0].id, song = try #require(c.clips.first { $0.kind == .audio }), hello = try #require(c.clips.first { $0.says == "Hello" }?.id)
         b.ok(["op": "group", "clip": "all", "name": "Everything"])
-        let g = try b.comp.clips[0].label
+        let k = try b.comp.clips[0], g = k.label
         var r = b.ok(["op": "check", "quick": true]).message
         for w in ["- Pictures: \(g) 6 s (with \(blue) “Blue” in it).", "“Hello” (\(hello) in \(g)) 0:01.00–0:03.00", "“Late”", "\(song.label) in \(g) 0:00.00–0:06.00 (fading out in its last 2 s)."] { #expect(r.contains(w), "\(w): \(r)") }
         #expect(try b.ok(["op": "read_project"]).data["lacks"]?.array?.isEmpty ?? false)
@@ -612,8 +612,13 @@ import VFXRender
         b.ok(["op": "trim", "clip": "all", "duration": 4]); b.ok(["op": "move", "clip": "all", "to": 1, "lane": 1]); b.ok(["op": "add_solid", "color": "green", "duration": 6, "at": 0, "lane": 0])
         r = b.ok(["op": "check", "quick": true]).message
         #expect(r.contains("“Hello” (\(hello) in \(g)) 0:02.00–0:04.00.") && !r.contains("“Late”") && r.contains("\(song.label) in \(g) 0:01.00–0:05.00."), "\(r)")
-        b.ok(["op": "set", "clip": "Everything", "set": ["volume": 0]])
-        #expect(b.ok(["op": "check", "quick": true]).message.contains("- Music and other sounds: none."))
+        // Backwards the end comes first: “Late” from 5 to 6 s is seen in the first second.
+        b.ok(["op": "trim", "clip": .string(k.id), "duration": 6]); b.ok(["op": "reverse", "clip": .string(k.id)])
+        r = b.ok(["op": "check", "quick": true]).message
+        for w in ["“Hello” (\(hello) in \(g)) 0:04.00–0:06.00 (reversed)", " in \(g)) 0:01.00–0:02.00 (reversed)", "\(song.label) in \(g) 0:01.00–0:07.00."] { #expect(r.contains(w), "\(w): \(r)") }
+        b.ok(["op": "trim", "clip": .string(k.id), "end": 6]); b.ok(["op": "set", "clip": .string(k.id), "set": ["volume": 0, "opacity": 0]])
+        r = b.ok(["op": "check", "quick": true]).message
+        for w in ["- Music and other sounds: none.", "- Words: none.", "- There, but not seen: \(g) (at 0% opacity)."] { #expect(r.contains(w), "\(w): \(r)") }
     }
 
     /// Twelve of fourteen files stood in the call that was offered, and nobody missed the others.
