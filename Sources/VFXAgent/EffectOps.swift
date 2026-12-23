@@ -1776,7 +1776,7 @@ public enum Effects {
         let word = u.text ?? ""
         guard let l = Words.anyLook(word) else {
             if Words.noLook(word) { throw CommandError("“\(word)” is no look. To take one off: \(Show.call("remove_effect", ["clip": "<the clip>", "effect": .string(ChimeraFX.effect)])).") }
-            if let v = values(in: word) { throw CommandError("“\(word)” is no look. As a look of its own: \(JSON.object(["look": .object(v.of)]).string()). To change the one that is there: \(Show.call("apply_look", .object(asked(v).merging(["clip": "<the clip>"]) { $1 }))).") }
+            if let v = values(in: word) { throw CommandError("“\(word)” is no look. As a look of its own: \(JSON.object(["look": .object(v.of.mapValues(exact))]).string()). To change the one that is there: \(Show.call("apply_look", .object(asked(v).merging(["clip": "<the clip>"]) { $1 }))).") }
             // (What only has to do with the word, like a title for “default”, is no answer to that.)
             let other = Words.place(word, except: "apply_look").flatMap { $0.sure && $0.what != "a sound effect" ? " " + $0.hint : nil }
             throw CommandError("There is no look called “\(word)”.\(other ?? " There are: \(LookStore.shared.all.map(\.name).joined(separator: ", ")).")")
@@ -1837,7 +1837,9 @@ public enum Effects {
         guard !Op.words(words).contains("too"), !r.parts.isEmpty, r.parts.allSatisfy({ $0.kind == .grade }), r.without.isEmpty, r.unknown.isEmpty, r.spare.isEmpty else { return nil }
         return (r.parts.flatMap(\.ops).reduce(into: [:]) { o, x in for (k, v) in x where k != "op" { o[k] = v } }, Set(r.parts.filter(\.isValue).flatMap(\.ops).flatMap(\.keys)))
     }
-    private static func asked(_ v: (of: [String: JSON], whole: Set<String>)) -> [String: JSON] { v.of.reduce(into: [:]) { $0[$1.key] = v.whole.contains($1.key) ? $1.value : more($1.value) } }
+    private static func asked(_ v: (of: [String: JSON], whole: Set<String>)) -> [String: JSON] { v.of.reduce(into: [:]) { $0[$1.key] = v.whole.contains($1.key) ? exact($1.value) : more($1.value) } }
+    /// A small number as percent: a plain 2.5 would be read as stops, and a 1.2 as a fifth more.
+    static func exact(_ j: JSON) -> JSON { j.double.map { abs($0) <= 3 && $0 != 0 ? .string("\($0.short)%") : j } ?? j }
 
     /// So much more or less than there is.
     private static func more(_ j: JSON) -> JSON { j.double.map { .string("+=\($0.short)") } ?? j }
@@ -1865,7 +1867,8 @@ public enum Effects {
     }
 
     static func look(_ call: Call) throws -> CommandResult {
-        if let n = call["look"]?.text, let p = dosed(n) {
+        // (“Contrast 20%” isn't 20% of some look.)
+        if let n = call["look"]?.text, values(in: n) == nil, let p = dosed(n) {
             call.put(.string(p.look), as: "look")
             if call.has("strength") { call.warn("“\(p.strength)” in “\(n)” was left out, as “strength” says how much of it.") } else { call.put(.string(p.strength), as: "strength") }
         }
