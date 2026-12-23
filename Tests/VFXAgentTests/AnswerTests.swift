@@ -608,11 +608,12 @@ import VFXRender
     @Test func howLargeAFileIs() throws {
         let wide = Comp(id: "a", name: "a", width: 1920, height: 1080, fps: 30), tall = Comp(id: "b", name: "b", width: 1080, height: 1920, fps: 30), old = Comp(id: "c", name: "c", width: 640, height: 480, fps: 30)
         for (s, c, w, h) in [("1080", wide, 1920, 1080), ("720", wide, 1280, 720), ("900", wide, 900, 506), ("0.5", wide, 960, 540), ("1080", tall, 1080, 1920), ("1920", tall, 1080, 1920), ("720p", tall, 720, 1280), ("2x", old, 1280, 960), ("4:3", old, 640, 480), ("classic", old, 640, 480),
-                             ("1920x1080 landscape", wide, 1920, 1080), ("4k 16:9", wide, 3840, 2160)] as [(String, Comp, Int, Int)] {
+                             ("1920x1080 landscape", wide, 1920, 1080), ("4k 16:9", wide, 3840, 2160), ("hd 1280x720", wide, 1280, 720), ("1280:720", wide, 1280, 720), ("960 px wide", wide, 960, 540), ("720 pixels", wide, 1280, 720), ("360", tall, 360, 640), ("original size", old, 640, 480),
+                             ("1080p (Full HD)", tall, 1080, 1920), ("HD 720p", tall, 720, 1280), ("1080p, high quality", tall, 1080, 1920), ("1080p 30 fps", tall, 1080, 1920), ("4K Ultra HD", tall, 2160, 3840), ("9:16 1080p", tall, 1080, 1920), ("720p portrait", tall, 720, 1280), ("16:9 720p", wide, 1280, 720)] as [(String, Comp, Int, Int)] {
             let r = try Output.size(s, c)
             #expect(r.w == w && r.h == h, "\(s) of \(c.width)×\(c.height): \(r)")
         }
-        for s in ["50", "20", "8mbps", "20mbps"] { #expect(throws: CommandError.self) { try Output.size(s, wide) } }
+        for s in ["50", "20", "8mbps", "20mbps", "1080x", "3%"] { #expect(throws: CommandError.self) { try Output.size(s, wide) } }
         let b = try Bench.colors(), u = b.folder.appendingPathComponent("a.mp4")
         let r = b.ok(["op": "export_video", "file": .string("\"\(b.folder.path)/a.avi\""), "format": "video/mp4", "size": "20MB", "quality": "best", "to": 0.2])
         #expect(r.warnings == ["“20MB” says how large the file may be, so it was read as \"max_mb\": 20.", "The file ends in .mp4 instead of .avi, to fit what is in it."], "\(r.all)")
@@ -621,6 +622,12 @@ import VFXRender
         b.no(["op": "export_video", "file": .string(u.path), "max_mb": "1 KB"], "don't fit into a file")
         b.no(["op": "export_video", "size": 50], #"For 50% of the frame: export_video {"project": "trip", "size": "50%"}. For a file of 50 MB: export_video {"project": "trip", "max_mb": 50}."#)
         #expect(b.ok(["op": "export_video", "file": .string(u.path), "quality": 180, "to": 0.2, "overwrite": true]).warnings == ["“180” was read as 180 pixels wide, which is 180×102 here."])
+        // Of two things that are said in one text none gets lost.
+        let both = b.ok(["op": "export_video", "file": .string(u.path), "size": "720p60 (max 20 MB)", "to": 0.2, "overwrite": true]).warnings
+        #expect(both == ["“720p60 (max 20 MB)” was read as \"size\": \"720p60\" and \"max_mb\": 20.", "“720p60” was read as “720p” with 60 frames per second."], "\(both)")
+        #expect(try MediaProbe.inspect(u).width == 1280 && MediaProbe.inspect(u).fps == 60)
+        b.no(["op": "export_video", "size": "9:16 1080p"], #"For 1080p in the shape it has: export_video {"project": "trip", "size": "1080p"}. For the other shape change the project first: update_project {"project": "trip", "format": "1080x1920"}."#)
+        b.no(["op": "export_video", "size": 2], #"For 2 times the size of the frame: export_video {"project": "trip", "size": "2x"}. For a file of 2 MB: export_video {"project": "trip", "max_mb": 2}."#)
         // What is said beside a shape counts as well.
         #expect(b.ok(["op": "export_video", "file": .string(u.path), "format": "landscape", "quality": "small", "max_mb": 3, "to": 0.2, "overwrite": true]).warnings.isEmpty)
     }
