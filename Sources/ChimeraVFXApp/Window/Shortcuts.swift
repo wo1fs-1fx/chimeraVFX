@@ -23,7 +23,7 @@ enum Shortcuts {
         (overFiles, [("I  O", "Mark the part to use"), ("X", "Clear the marks"), ("Space", "Play it"), ("E", "Append at the end"), ("W", "Insert at the playhead"), ("Q", "Connect over the playhead"), ("D", "Overwrite at the playhead"), ("R", "Replace the selected clip")]),
         ("Tools", [("V  or  A", "Select"), ("B", "Blade"), ("Y", "Slip, with ⌥ slide"), ("H", "Pan"), ("Z", "Zoom"), ("N", "Snapping on or off")]),
         ("On the picture", [("Q", "Draw a rectangle, Q again an ellipse"), ("W", "Pen"), ("C", "Crop"), ("⌘ arrows", "Move by a pixel, with ⇧ by ten"), ("⌥ drag", "Move a copy; on the cross, the anchor"), ("⌘ held", "Without snapping"), ("⇧⌘F", "Only the picture")]),
-        ("Properties", [("P", "Position"), ("S", "Scale"), ("R", "Rotation"), ("T", "Opacity"), ("U", "Everything animated"), ("G", "Curve editor"), ("F9", "Easy ease"), ("⌥ click", "On a diamond: write an expression")]),
+        ("Properties", [("P", "Position"), ("S", "Scale"), ("R", "Rotation"), ("T", "Opacity"), ("U", "Everything animated"), ("E", "The effects, one after the other"), ("G", "Curve editor"), ("F9", "Easy ease"), ("⌥ click", "On a diamond: write an expression")]),
         ("Clip", [(",  .", "Move by a frame, or trim the edge clicked last"), ("⇧,  ⇧.", "The same by ten frames"), ("⌥ drag", "Copy a clip; on an edge, move the cut"), ("⌘ held", "Without snapping")]),
         ("Marking", [("M", "Marker"), ("I  O", "Range start and end"), ("⌥X", "Clear the range")]),
     ]
@@ -64,6 +64,7 @@ enum Shortcuts {
         case "s": show("scale", m, adding: shift)
         case "r": show("rotation", m, adding: shift)
         case "t": show("opacity", m, adding: shift)
+        case "e": m.showEffects()
         default: return false
         }
         return true

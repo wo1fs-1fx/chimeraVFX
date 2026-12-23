@@ -67,7 +67,7 @@ struct ShellTests {
         let readings = p.readings
         p.open()
         #expect(readings > 0 && p.readings == readings)
-        let meant = ["precompose": "Nest Clips", "compound clip": "Nest Clips", "razor": "Blade Tool", "graph editor": "Curve Editor", "render": "Export…", "preferences": "Settings…", "ripple delete": "Delete and Close Gap",
+        let meant = ["precompose": "Nest Clips", "compound clip": "Nest Clips", "razor": "Blade Tool", "graph editor": "Curve Editor", "roving keyframes": "Rove Across Time", "rove": "Rove Across Time", "render": "Export…", "preferences": "Settings…", "ripple delete": "Delete and Close Gap",
                      "paste attributes": "Paste Effects", "in point": "Range Start", "extract audio": "Detach Audio", "fullscreen": "Picture Only", "claude": "Connect an Agent…", "adjustment layer": "Adjustment Clip",
                      "null object": "Null", "circle": "Ellipse", "love": "Heart", "crossfade": "Cross Dissolve", "hand tool": "Pan Tool", "transparency": "Opacity", "time remapping": "Time Remap", "save": "Save",
                      "screenshot": "Save Picture…", "aspect ratio": "Project Format", "fps": "Project Format", "mp4": "Export…", "flip horizontal": "Flip Horizontally", "align": "Center in Frame", "volume": "Volume", "title": "Text",
@@ -116,7 +116,7 @@ struct ShellTests {
         for q in ["voice over", "Voice-Over", "narration", "record my voice"] { #expect(CommandWords.missing(q)?.contains("recorded") == true, "\(q)") }
         // What was missing once leads to where it is now.
         for q in ["stabilize", "Stabilise", "video stabilization", "warp stabilizer", "shaky video", "smooth camera", "steady", "gyro"] { #expect(CommandWords.missing(q) == nil && EffectRegistry.shared.search(q).first?.id == "steady", "\(q)") }
-        for (q, says) in ["track motion": "by hand", "frame blending": "60 fps", "Optical Flow": "longer", "pixel motion blur": "Real Motion Blur", "roving keyframes": "Auto", "expressions": "⌥-click", "track matte": "Matte", "trim paths": "Trim and Dash", "3D layer": "3D"] { #expect(CommandWords.missing(q)?.contains(says) == true, "\(q)") }
+        for (q, says) in ["track motion": "by hand", "frame blending": "60 fps", "Optical Flow": "longer", "pixel motion blur": "Real Motion Blur", "expressions": "⌥-click", "track matte": "Matte", "trim paths": "Trim and Dash", "3D layer": "3D"] { #expect(CommandWords.missing(q)?.contains(says) == true, "\(q)") }
         for q in ["", "voice", "vinyl record", "shake", "handheld", "improve", "camera", "matte", "tracking", "keyframes", "motion blur", "blend mode", "frame rate"] { #expect(CommandWords.missing(q) == nil, "\(q)") }
 
         // In the list of other words stand only names that exist.

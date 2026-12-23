@@ -119,7 +119,7 @@ final class HeadsView: NSView {
 
     private struct Texts { var parts: [String] = []; var swatch: NSColor?; var isWord = false }
     private func texts(_ v: Value, _ s: ParamSpec) -> Texts {
-        func n(_ d: Double) -> String { Calc.text(d, digits: abs(d) >= 100 ? 0 : (s.unit == .percent || s.unit == .degrees || s.unit == .px ? 1 : 2)) }
+        func n(_ d: Double) -> String { Calc.text(d, digits: abs(d) >= 100 ? 0 : (s.unit == .percent || s.unit == .degrees || s.unit == .px ? 1 : max(2, s.digits))) }
         switch v {
         case .number(let d):
             if s.kind == .toggle { return Texts(parts: [d != 0 ? "On" : "Off"]) }
@@ -133,21 +133,23 @@ final class HeadsView: NSView {
         }
     }
 
-    private static let valueFont = Theme.digits(9.5, .medium), rowFont = Theme.font(10.5, 500)
-    private static let valueEnd: CGFloat = 104
+    /// Long numbers are a little smaller, so that the name of the setting stays whole.
+    private static let valueFonts = [9.5, 8.75, 8].map { Theme.digits($0, .medium) }, rowFont = Theme.font(10.5, 500)
+    private static let valueEnd = CGFloat(TimelineState.header) - 44, arrowMid = CGFloat(TimelineState.header) - 23
 
     private func rowRect(_ b: LaneLayout.Band, _ i: Int) -> CGRect { CGRect(x: 0, y: b.rowsTop - top + CGFloat(i) * LaneLayout.row, width: bounds.width, height: LaneLayout.row) }
     /// Where the parts of a value are, right to left before the arrows.
-    private func valueRects(_ q: Reading, _ r: CGRect) -> [CGRect] {
+    private func valueRects(_ q: Reading, _ r: CGRect) -> (font: NSFont, list: [CGRect]) {
         var x = HeadsView.valueEnd, out: [CGRect] = []
-        // A long word leaves the name of the setting its room.
-        let most = q.texts.isWord ? max(24, x - 12 - 6 - Ink.line(q.title, HeadsView.rowFont, Theme.text).width) : 74
+        let room = x - 12 - 6 - Ink.line(q.title, HeadsView.rowFont, Theme.text).width, fonts = HeadsView.valueFonts
+        func width(_ s: String, _ f: NSFont) -> CGFloat { Ink.line(s, f, Theme.text).width }
+        let font = q.texts.isWord ? fonts[0] : fonts.first { f in q.texts.parts.reduce(-5) { $0 + width($1, f) + 5 } <= room } ?? fonts[fonts.count - 1]
         for s in q.texts.parts.reversed() {
-            let w = min(most, Ink.line(s, HeadsView.valueFont, Theme.text).width)
+            let w = min(q.texts.isWord ? max(24, room) : 74, width(s, font))
             out.insert(CGRect(x: x - w, y: r.minY, width: w, height: r.height), at: 0)
             x -= w + 5
         }
-        return out
+        return (font, out)
     }
 
     // MARK: Drawing
@@ -239,9 +241,10 @@ final class HeadsView: NSView {
                 c.fillPath()
                 left = box.minX
             }
-            for (n, box) in valueRects(q, r).enumerated() {
+            let values = valueRects(q, r)
+            for (n, box) in values.list.enumerated() {
                 let hot = over == .value(b.lane, i, n)
-                Ink.draw(Ink.line(t.parts[n], HeadsView.valueFont, hot ? Theme.text : (q.keyed ? Theme.accentBright : Theme.text2)), at: CGPoint(x: box.minX, y: base), width: box.width, ground: Theme.hex(0x18171E), in: c)
+                Ink.draw(Ink.line(t.parts[n], values.font, hot ? Theme.text : (q.keyed ? Theme.accentBright : Theme.text2)), at: CGPoint(x: box.minX, y: base), width: box.width, ground: Theme.hex(0x18171E), in: c)
                 if hot { c.setFillColor(Theme.accent.cgColor); c.fill(CGRect(x: box.minX, y: base + 2, width: box.width, height: 1)) }
                 left = min(left, box.minX)
             }
@@ -270,7 +273,6 @@ final class HeadsView: NSView {
             Ink.draw(Ink.symbol(name, 8, over == p && can ? Theme.accentBright : Theme.text2, .bold), around: CGPoint(x: x, y: m.y), alpha: can ? 1 : 0.35, in: c)
         }
     }
-    private static let arrowMid: CGFloat = 125
 
     // MARK: The pointer
 
@@ -282,7 +284,7 @@ final class HeadsView: NSView {
             if p.x > m - 6.5 { return .diamond(b.lane, i) }
             if p.x > m - 20 { return .previous(b.lane, i) }
             if let q = reading(b, i) {
-                let rects = valueRects(q, rowRect(b, i))
+                let rects = valueRects(q, rowRect(b, i)).list
                 // (A short number is as easy to hit as a long one.)
                 if let n = rects.indices.first(where: { p.x <= rects[$0].maxX + 4 && p.x >= rects[$0].minX - 4 - ($0 == 0 ? max(0, 20 - rects[$0].width) : 0) }) { return .value(b.lane, i, n) }
                 if q.texts.swatch != nil, p.x > HeadsView.valueEnd - 22 { return .value(b.lane, i, 0) }
@@ -328,7 +330,7 @@ final class HeadsView: NSView {
         let r = rowRect(b, i), m = HeadsView.arrowMid
         switch q {
         case .value(_, _, let n):
-            let all = reading(b, i).map { valueRects($0, r) } ?? []
+            let all = reading(b, i).map { valueRects($0, r).list } ?? []
             return all.indices.contains(n) ? all[n] : CGRect(x: HeadsView.valueEnd - 22, y: r.minY, width: 22, height: r.height)
         case .previous: return CGRect(x: m - 20, y: r.minY, width: 13, height: r.height)
         case .diamond: return CGRect(x: m - 6.5, y: r.minY, width: 13, height: r.height)
@@ -405,7 +407,7 @@ final class HeadsView: NSView {
         down = d
         let q = s.slider ?? s.range ?? 0...100, length = q.upperBound - q.lowerBound
         let step = (length < 2000 ? length / 400 : 1) * (e.modifierFlags.contains(.shift) ? 10 : (e.modifierFlags.contains(.option) ? 0.1 : 1))
-        change(r, by: Double(p.x - d.at.x) * step, from: d.value, n, s, gesture: "row value")
+        change(r, by: Double(p.x - d.at.x) * step, from: d.value, n, s, digits: s.digits + (e.modifierFlags.contains(.option) ? 1 : 0), gesture: "row value")
         pane.sync()
     }
 
@@ -421,9 +423,10 @@ final class HeadsView: NSView {
         mouseMoved(with: e)
     }
 
-    /// Changes one number of a value, or both when they belong together.
-    private func adding(_ d: Double, to v: Value, _ n: Int, _ s: ParamSpec) -> Value {
-        func tidy(_ x: Double) -> Double { s.integer ? x.rounded() : (x * 100).rounded() / 100 }
+    /// Changes one number of a value, or both when they belong together. What is dragged gets as round as in the inspector, what is typed stays.
+    private func adding(_ d: Double, to v: Value, _ n: Int, _ s: ParamSpec, digits: Int = 6) -> Value {
+        let round = pow(10, Double(digits))
+        func tidy(_ x: Double) -> Double { s.integer ? x.rounded() : (x * round).rounded() / round }
         guard case .point(let p) = v else { return .number(tidy(v.number + d)) }
         if s.isLinked, abs(p.x - p.y) < 1e-6 { let v = tidy(p.x + d); return .point(Vec2(v, v)) }
         if s.isLinked, abs(p.x) > 1e-6, abs(p.y) > 1e-6 {
@@ -434,8 +437,8 @@ final class HeadsView: NSView {
     }
 
     /// Changes a value from what it was; the other selected clips change by as much.
-    private func change(_ r: PropRef, by d: Double, from was: Value, _ n: Int, _ s: ParamSpec, gesture: String? = nil) {
-        let now = model.value(r), new = adding(d, to: was, n, s)
+    private func change(_ r: PropRef, by d: Double, from was: Value, _ n: Int, _ s: ParamSpec, digits: Int = 6, gesture: String? = nil) {
+        let now = model.value(r), new = adding(d, to: was, n, s, digits: digits)
         func part(_ v: Value) -> Double { v.components.map { $0[min(n, $0.count - 1)] } ?? 0 }
         let step = part(new) - part(now)
         Held.by({ $0 + step }) { model.set(r, new, part: s.kind == .point && !s.isLinked ? n : nil, gesture: gesture) }
@@ -470,8 +473,8 @@ final class HeadsView: NSView {
         if s.kind == .toggle { model.set(r, .bool(!v.bool)); return }
         let row = rowRect(b, i), number = s.kind == .number || s.kind == .angle || s.kind == .point
         let now = v.components.map { $0[min(n, $0.count - 1)] } ?? 0
-        let q = reading(b, i).map { valueRects($0, row) } ?? [], end = q.indices.contains(n) ? q[n].maxX : HeadsView.valueEnd, w: CGFloat = number ? 52 : 92
-        InlineField.show(in: self, CGRect(x: max(4, end - w + 3), y: row.minY - 1, width: w, height: 20), number ? Calc.text(now, digits: 3) : v.text, font: HeadsView.valueFont, align: number ? .right : .left) { [weak self] text in
+        let q = reading(b, i).map { valueRects($0, row).list } ?? [], end = q.indices.contains(n) ? q[n].maxX : HeadsView.valueEnd, w: CGFloat = number ? 52 : 92
+        InlineField.show(in: self, CGRect(x: max(4, end - w + 3), y: row.minY - 1, width: w, height: 20), number ? Calc.text(now, digits: 3) : v.text, font: HeadsView.valueFonts[0], align: number ? .right : .left) { [weak self] text in
             guard let self, let text else { return }
             if !number { if let new = s.coerce(.text(text)) { self.model.set(r, new) }; return }
             let typed = s.unit == .percent ? Calc.percents(text) : text

@@ -148,6 +148,7 @@ final class CardPainter: @unchecked Sendable {
         case .effect, .generator, .transition, .look:
             let (def, values) = try settings(item)
             if def.kind == .audio { return try sounds.draw(def, values, width: CardPainter.width, height: CardPainter.height) }
+            if def.onlyHolds { return try controls() }
             return try preview(b, for: def).poster(def, values: values, width: CardPainter.width, height: CardPainter.height)
         case .stack(let id): return try stack(id, on: b, at: CardPainter.moment)
         case .title(let id):
@@ -171,8 +172,14 @@ final class CardPainter: @unchecked Sendable {
     func without(_ item: LibraryItem, on b: Backdrop) throws -> CGImage {
         guard let def = try? settings(item).0, def.kind != .transition, def.kind != .generator else { return try plain(b) }
         if def.kind == .audio { return try sounds.draw(def, [:], without: true, width: CardPainter.width, height: CardPainter.height) }
+        if def.onlyHolds { return try controls() }
         // The same way through the engine with nothing of the effect: cut out where the effect works on cutouts.
         return try preview(b, for: def).image(def, values: ["mix": .number(0)], width: CardPainter.width, height: CardPainter.height, at: def.poster)
+    }
+
+    private func controls() throws -> CGImage {
+        guard let i = ControlsPicture.draw(width: CardPainter.width, height: CardPainter.height) else { throw CommandError("The picture could not be made.") }
+        return i
     }
 
     // MARK: Moving
@@ -183,6 +190,7 @@ final class CardPainter: @unchecked Sendable {
         case .effect, .generator, .transition, .look:
             let (def, values) = try settings(item)
             if def.kind == .audio { return try sounds.draw(def, values, width: CardPainter.width, height: CardPainter.height) }
+            if def.onlyHolds { return try controls() }
             var progress: Double?
             if def.kind == .transition {
                 // One picture, the change as fast as it usually is, the other picture, and again.
