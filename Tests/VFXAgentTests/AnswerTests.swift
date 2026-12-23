@@ -62,11 +62,25 @@ import VFXRender
         let gray = b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"])
         #expect(try b.clip("c2").effects[0].params["saturation"]?.value.number == 0 && gray.warnings.contains { $0.contains(#"undo, then add_effect {"clip": "c2", "effect": "blackWhite"}"#) }, "\(gray.all)")
         // In a batch “undo” would take back all of it.
-        let some = b.ok(["op": "batch", "commands": [["op": "set", "clip": "c2", "opacity": 90], ["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"]]])
-        #expect(some.all.contains("so its “saturation” is") && !some.all.contains("undo, then"), "\(some.all)")
+        let both = b.ok(["op": "batch", "commands": [["op": "set", "clip": "c2", "opacity": 90], ["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"]]])
+        #expect(both.all.contains("so its “saturation” is") && !both.all.contains("undo, then"), "\(both.all)")
         // One telling word of its name is enough, when it isn't in another.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "vhs", "preset": "tracking"])
         #expect(try (b.clip("c3").effects[0].params["tracking"]?.value.number ?? 0) > 50)
+        // “More” and “less” are meant from what it has: after 5% “less noise” had been 14%. “Not too much” is less than usual, and every value counts.
+        let some = b.ok(["op": "add_effect", "clip": "c5", "effect": "vhs", "preset": "noise 80%, tracking 90"]), first = try b.clip("c5").effects[0].params
+        #expect(first["noise"]?.value == .number(80) && first["tracking"]?.value == .number(90) && some.warnings.contains { $0.contains("so it was read as noise 80% and tracking 90%.") }, "\(some.all)")
+        for (words, noise) in [("less noise", 32.0), ("half the noise", 16), ("not too much noise", 16)] {
+            b.ok(["op": "set_effect", "clip": "c5", "effect": "vhs", "preset": .string(words)])
+            #expect(try b.clip("c5").effects[0].params["noise"]?.value == .number(noise), "\(words)")
+        }
+        // “Not too strong” is about what was named without a word for how much, or else about all of it.
+        for (words, set, left) in [("noise, but not too strong", ["noise": 16.0], ""), ("large radius, not too strong", ["radius": 66, "amount": 40], ""), ("large radius, low flurb", ["radius": 66], "“low flurb” was left out.")] as [(String, [String: Double], String)] {
+            let r = b.ok(["op": "add_effect", "clip": "c6", "effect": .string(set["noise"] == nil ? "glow" : "vhs"), "preset": .string(words), "called": .string(words)]), e = try b.clip("c6").effects.last
+            #expect(e?.params.mapValues(\.value.number) == set && r.all.contains(left.isEmpty ? "so it was read as" : left), "\(words): \(r.all)")
+        }
+        b.ok(["op": "set_effect", "clip": "c5", "effect": "vhs", "settings": ["tracking": 100]])
+        #expect(b.ok(["op": "set_effect", "clip": "c5", "effect": "vhs", "preset": "more tracking errors"]).message.hasPrefix("Nothing to change"))
         // What fits nothing is said, with all there are.
         let odd = b.ok(["op": "add_effect", "clip": "c4", "effect": "vhs", "preset": "Blue Moon"])
         #expect(odd.warnings.contains { $0.contains("so none is on. It has: ") && $0.contains("Tracking Trouble") }, "\(odd.all)")
@@ -143,6 +157,17 @@ import VFXRender
     @Test func aColorIsNoGenerator() throws {
         let b = try Bench.colors(), r = b.ok(["op": "add_generator", "generator": "black", "duration": 2])
         #expect(try b.clip(r.clip).kind == .solid && b.clip(r.clip).effects.isEmpty && r.warnings.contains { $0.contains(#"To fade the video to black instead: undo, then add_transition {"transition": "fade to black", "at": "end"}"#) }, "\(r.all)")
+    }
+
+    /// “Fade” is written with the letters of a color, and #FFAADDEE was the tint of a glow and the color of a gradient.
+    @Test func aFadeIsNoColor() throws {
+        for w in ["fade", "face", "Cafe", "dead", "facade"] { #expect(!Settings.isColor(.string(w)), "\(w)") }
+        for w in ["fff", "AABBCC", "#fade", "red", "f00", "decaf0"] { #expect(Settings.isColor(.string(w)), "\(w)") }
+        let b = try Bench.colors()
+        let glow = b.ok(["op": "add_effect", "clip": "c1", "effect": "glow", "motion": "fade"]), g = b.ok(["op": "add_generator", "generator": "gradient", "duration": 2, "motion": "fade"])
+        #expect(try b.clip("c1").effects[0].params.isEmpty && glow.warnings.contains { $0.contains("“motion”, so it was ignored") }, "\(glow.all)")
+        #expect(try b.clip(g.clip).effects[0].params.isEmpty && g.warnings.contains { $0.contains("“motion”") }, "\(g.all)")
+        b.no(["op": "add_generator", "generator": "fade"], #"add_transition {"transition": "fade to black", "at": "end"}"#, #""motion": "fade out"}"#)
     }
 
     // MARK: Transitions

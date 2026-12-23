@@ -64,6 +64,118 @@ struct StyleTests {
         }
     }
 
+    /// What comes and goes is a movement, whatever effect has such a word among its tags: “fade” was a Gradient Blur, “bounce in” a Beat Pulse.
+    @Test func comingAndGoingIsAMovement() throws {
+        for (words, name) in [("fade", "Fade In"), ("fades in", "Fade In"), ("fade away", "Fade Out"), ("slide in", "Slide from Left"), ("fly in from the right", "Slide from Right"), ("bounce in", "Pop"), ("dissolve", "Cross Dissolve"), ("fade to black", "Fade to Black"),
+                              ("split screen", "Split Panels"), ("faded", "Faded Denim")] { #expect(names(words) == [name], "\(words): \(names(words))") }
+        #expect(names("slide in, glow") == ["Slide from Left", "Glow"] && names("glow pulse").count == 2)
+        let b = try Bench.colors()
+        b.ok(["op": "style", "clip": "c2", "style": "VHS, fade to black"])
+        #expect(try b.clip("c2").effects.map(\.type) == ["vhs"] && b.clip("c3").transitionIn?.type == "dipToColor")
+        // For all of it that is the end of the video, not every cut.
+        #expect(b.ok(["op": "style", "clip": "all", "style": "fade to black"]).message == "c5 “Solid”: fade to black → the transition Fade to Black at the end of the video.")
+        #expect(try b.clip("c5").transitionOut?.type == "dipToColor" && b.clip("c4").transitionIn == nil)
+        // A bare fade is one at the start, and the other one is told.
+        #expect(b.ok(["op": "style", "clip": "c4", "style": "fade"]).warnings.contains { $0.contains(#"For a fade at the end: apply_motion {"clip": "c4", "motion": "fade out"}"#) })
+        // What no style can do is told with the call that does it.
+        let full = try Bench.full()
+        for (words, call) in [("freeze frame", #"{"op": "freeze_frame", "project": "trip", "clip": "c1", "at": "#), ("no effects", #"remove_effect {"clip": "c1", "effect": "all"}"#), ("stop the movement", #"clear_animation {"clip": "c1"}"#), ("without music", #"set {"clip": "c1", "set": {"muted": true}}"#), ("captions", "add_captions")] { full.no(["op": "style", "clip": "c1", "style": .string(words)], "“\(words)” is", call) }
+    }
+
+    /// “Not” alone leaves it out, but “not too much” asks for a little of it. It had been twice as much as usual.
+    @Test func notTooMuchIsLittle() {
+        func set(_ s: String) -> JSON? { Style.read(s).parts.last?.ops.last?["settings"] }
+        for s in ["a not too strong glow", "glow, but not too strong", "glow but not too much", "not such a heavy glow", "a subtle glow"] { #expect(set(s) == ["amount": 40], "\(s): \(set(s)?.string() ?? "")") }
+        for s in ["vhs, not too much noise", "VHS with not so much noise", "vhs without too much noise"] { #expect(set(s) == ["noise": 16], "\(s): \(set(s)?.string() ?? "")") }
+        #expect(set("half as strong vhs") == ["wear": 25] && set("vhs at half strength") == ["mix": 50] && set("vhs, twice the noise") == ["noise": 80])
+        for (s, parts, without) in [("no strong glow", [], ["Glow"]), ("noir, not too dark", ["Hard Shadow + Film Grain"], ["darker"]), ("no glow or vignette", [], ["Glow", "Vignette"]), ("without glow, and a vignette", ["Vignette"], ["Glow"]), ("less dark", ["brighter"], [])] {
+            let r = Style.read(s)
+            #expect(r.parts.map(\.name) == parts && r.without.map(\.name) == without && r.unknown.isEmpty, "\(s): \(r.parts.map(\.name)) \(r.without.map(\.name))")
+        }
+    }
+
+    // MARK: On clips
+
+    /// A clip has one look, and with two words about colors the second had taken the place of the first.
+    @Test func allAboutColorsIsOneLook() throws {
+        let b = try Bench.colors()
+        func look(_ id: ID) throws -> (name: String, has: [Double]) {
+            let fx = try b.clip(id).effects.filter { $0.type == ChimeraFX.effect }, text = try #require(fx.first?.params["look"]?.value.text), l = try JSON.parse(text)
+            #expect(fx.count == 1)
+            return (l["name"]?.text ?? "", ["temperature", "contrast", "exposure"].map { ChimeraFX.amount(of: $0, in: l).tidy })
+        }
+        b.ok(["op": "style", "clip": "c1", "style": "warmer, more contrast, a bit brighter"])
+        #expect(try look("c1").has == [35, 35, 15])
+        // A look that is named beside them has all of it, and a word that only stands for colors changes it as well.
+        b.ok(["op": "apply_look", "clip": "c2", "look": "Midnight Blue"])
+        b.ok(["op": "style", "clip": "c3", "style": "moody, warm"])
+        let night = try look("c2"), warm = try look("c3")
+        #expect(warm.name == "Midnight Blue" && abs(warm.has[0] - night.has[0] - 35) < 0.1)
+        // A look that is there stays, and the call that puts the other one on is told.
+        b.ok(["op": "apply_look", "clip": "c4", "look": "Golden Reel"])
+        let kept = b.ok(["op": "style", "clip": "c4", "style": "warm"]), two = b.ok(["op": "style", "clip": "c5", "style": "vintage, noir"])
+        #expect(try look("c4").name == "Golden Reel" && kept.warnings.contains { $0.contains(#"To have “Honey Hour” instead: apply_look {"clip": "c4", "look": "Honey Hour"}"#) }, "\(kept.all)")
+        #expect(try look("c5").name == "Old Postcard" && two.warnings.contains { $0.contains(#"“Hard Shadow” was left out. To have it instead: apply_look {"clip": "c5", "look": "Hard Shadow"}"#) }, "\(two.all)")
+        #expect(b.ok(["op": "style", "clip": "c1", "style": "brighter, darker"]).warnings.contains("“brighter” and “darker” are opposites, so only the second was done."))
+    }
+
+    @Test func whatIsLeftOutGoes() throws {
+        let b = try Bench.full()
+        func types() throws -> [String] { try b.clip("c1").effects.map(\.type) }
+        #expect(try b.ok(["op": "style", "clip": "c1", "style": "vhs, no glow"]).message.contains("Taken off: Glow (e5).") && types() == ["vignette", "vhs"])
+        #expect(b.ok(["op": "style", "clip": "c1", "style": "no glow"]).message.hasPrefix("Nothing was changed: c1 “beach” has no Glow."))
+        // A look without a part of it, and a tape that is there without its noise: a second one over it would show the noise of the first.
+        b.ok(["op": "style", "clip": "c1", "style": "noir without grain, vhs without noise"])
+        #expect(try types().sorted() == [ChimeraFX.effect, "vhs", "vignette"].sorted() && b.clip("c1").effects.first { $0.type == "vhs" }?.params["noise"]?.value == .number(0))
+        b.ok(["op": "style", "clip": "c1", "style": "without vhs and vignette, not mirrored"])
+        #expect(try types() == [ChimeraFX.effect] && b.clip("c1").prop("scale").value.point.x == 100)
+        // What is a clip of its own and what moves stays, with the call that takes it out.
+        b.ok(["op": "style", "clip": "c1", "style": "snow, slow push in"])
+        let snow = try #require(try b.comp.clips.first { $0.effects.first?.type == "snow" }).id, was = try b.comp, r = b.ok(["op": "style", "clip": "c1", "style": "no snow, no zoom"])
+        #expect(try b.comp == was && r.message.hasPrefix("Nothing was changed") && r.all.contains(#"delete_clips {"clip": "\#(snow)"}"#) && r.all.contains(#"clear_animation {"clip": "c1"}"#), "\(r.all)")
+        // Less of it is another thing.
+        b.ok(["op": "style", "clip": "c1", "style": "less snow"])
+        #expect(try b.clip(snow).effects[0].params["amount"]?.value.number ?? 100 < 50)
+        // What went for a style that takes the place of all others is told, too.
+        #expect(try b.ok(["op": "style", "clip": "c1", "style": "crt", "replace": true]).message.contains("Taken off: “Hard Shadow” (") && types() == ["crt"])
+    }
+
+    @Test func moreAndLessAreMeantFromNow() throws {
+        let b = try Bench.colors()
+        func value(_ type: String, _ name: String) throws -> Double { let e = try b.clip("c1").effects.filter { $0.type == type }; #expect(e.count == 1); return e.first?.params[name]?.value.number ?? -1 }
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "vhs", "settings": ["noise": 10]])
+        for (words, noise) in [("vhs, less noise", 4.0), ("vhs with more noise", 71), ("vhs, half the noise", 36), ("a bit less noise", 25), ("no noise", 0)] {
+            b.ok(["op": "style", "clip": "c1", "style": .string(words)])
+            #expect(try value("vhs", "noise") == noise, "\(words)")
+        }
+        #expect(b.ok(["op": "style", "clip": "c1", "style": "less glow"]).message.hasPrefix("Nothing was changed: c1 “Solid” has no Glow."))
+        b.ok(["op": "style", "clip": "c1", "style": "glow, heavy"])
+        let was = try value("glow", "amount")
+        b.ok(["op": "style", "clip": "c1", "style": "more glow"])
+        #expect(try value("glow", "amount") > was)
+        b.ok(["op": "style", "clip": "c1", "style": "half the glow, warm"])
+        #expect(try value("glow", "amount") < was)
+    }
+
+    /// The answer names who has it afterwards. Titles had got looks and a song a tape, and a locked clip was named with those that were changed.
+    @Test func theAnswerNamesWhoHasIt() throws {
+        let b = try Bench.full(), over = b.ok(["op": "add_adjustment", "effect": "vignette"]).clip
+        b.ok(["op": "set", "clip": "c2", "set": ["locked": true]])
+        let r = b.ok(["op": "style", "clip": "all", "style": "vhs, warm, mirrored"]), c = try b.comp
+        #expect(c.clips.filter { $0.effects.contains { $0.type == "vhs" } }.map(\.id).sorted() == ["c1", "c3", "c4", "c5", "c7"] && c.clips.filter { $0.effects.contains { $0.type == ChimeraFX.effect } }.map(\.id).sorted() == ["c1", "c3", "c5", "c7"])
+        #expect(!["c2 ", "c6 ", "\(over) "].contains(where: r.message.contains) && r.warnings.contains { $0.contains("c2 “beach” is locked") } && r.warnings.contains("A look is for footage: c4 “Hello” kept its colors."), "\(r.all)")
+        #expect(b.ok(["op": "style", "clip": "c3, c6", "style": "glow"]).warnings.contains("c6 “song” can't have “glow” and stayed without it."))
+    }
+
+    @Test func theSameStyleTwiceIsOnce() throws {
+        let b = try Bench.full()
+        for s in ["mirrored", "cinematic", "a not too strong glow, noir", "slow push in, VHS, snow", "upside down", "fade to black", "cinematic without grain"] {
+            b.ok(["op": "style", "clip": "c1, c5", "style": .string(s)])
+            let was = try b.comp, r = b.ok(["op": "style", "clip": "c1, c5", "style": .string(s)])
+            #expect(try r.message.hasPrefix("Nothing was changed: ") && b.comp == was, "\(s): \(r.message)")
+        }
+    }
+
     @Test func puttingItOnClips() throws {
         let b = try Bench.full()
         let r = b.ok(["op": "style", "clip": "c3", "style": "VHS, a bit warmer, snow, turn it upside down"]), c = try b.comp

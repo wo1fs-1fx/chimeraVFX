@@ -180,6 +180,22 @@ import VFXCore
         b.no(["op": "split"], "at")
     }
 
+    @Test func aCutThatIsThereAlready() throws {
+        let b = try Bench.colors(), two: JSON = ["op": "split", "clip": "c6", "at": "0.5, 1.5"], all: JSON = ["op": "split", "clip": "all", "at": 5], marks: JSON = ["op": "split", "clip": "c4", "at": "markers"]
+        #expect(b.ok(["op": "split", "clip": "c2", "at": 4]).message == "Nothing was cut: c2 “Solid” and c3 “Solid” meet at 0:04.00 already.")
+        b.ok(two)
+        #expect(b.ok(two).message == "Nothing was cut: clips begin or end at 0:00.50 and 0:01.50 already.")
+        // Not counted from the start of the long one either.
+        b.ok(["op": "add_text", "text": "Long", "at": 3, "duration": 17]); b.ok(all)
+        #expect(b.ok(all).message == "Nothing was cut: c3 “Solid” and c11 “Solid” meet at 0:05.00 already.")
+        b.ok(["op": "add_markers", "at": "7, 9"]); b.ok(marks)
+        let before = try b.row()
+        #expect(b.ok(marks).message.hasPrefix("Nothing was cut: c4 “Solid” and "))
+        #expect(try b.row() == before && b.row(1) == "c6 0-0.5, c7 0.5-1.5, c8 1.5-2, c9 3-5, c10 5-20")
+        // One of these times is none where it is cut.
+        b.no(["op": "split", "clip": "c6", "at": "0.5, 1"], "isn't running at 0:00.50, 0:01.00")
+    }
+
     /// What is between the two goes, or it is all that stays: one of the two destroys most of the clip.
     @Test func aCutWithAStartAndAnEnd() throws {
         let b = try Bench.colors(), before = try b.row()
@@ -690,6 +706,20 @@ import VFXCore
         #expect(try b.clip("c1").prop("scale") == old && b.ok(["op": "set", "clip": "c1", "set": ["flip": false]]).message.contains("like that already"))
         // One side alone takes the movement of both, and that is said.
         #expect(b.ok(["op": "set", "clip": "c1", "set": ["scale.x": 50]]).warnings.contains { $0.contains("scale of c1 had 3 keyframes; they were removed so that 50, 100% holds") })
+    }
+
+    /// To flip turns a clip round. “Mirrored” is how it should be, so said again it stays so.
+    @Test func mirroredIsHowItShouldBe() throws {
+        let b = try Bench.full()
+        func wide() throws -> [Bool] { try ["c1", "c3"].map { let s = try b.clip($0).prop("scale"); return (s.keys.first?.v ?? s.value).point.x < 0 } }
+        for (set, mirrored) in [(["mirrored": true], true), (["mirrored": true], true), (["isFlipped": true], true), (["flip": true], false), (["flip": "horizontal"], true), (["mirrored": false], false), (["mirrored": false], false)] as [(JSON, Bool)] {
+            b.ok(["op": "set", "clip": "c1, c3", "set": set])
+            #expect(try wide() == [mirrored, mirrored], "\(set.string())")
+        }
+        // One of them is so already.
+        b.ok(["op": "set", "clip": "c1", "set": ["flip": true]])
+        b.ok(["op": "set", "clip": "c1, c3", "set": ["mirrored": true]])
+        #expect(try wide() == [true, true] && b.ok(["op": "set", "clip": "c1, c3", "set": ["mirrored": true]]).message.hasPrefix("Nothing to change"))
     }
 
     @Test func fadesAreForPicturesToo() throws {

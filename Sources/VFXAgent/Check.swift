@@ -65,6 +65,8 @@ enum Check {
         if steps.count == 1, let s = steps.first, bare[0] < s { return nil }
         let at = bare.map { joints[$0] }, usual = Timeline.newTransition(t.type, on: at[0], atStart: true, in: c).duration
         var call: [String: JSON] = ["project": .string(p.id), "clip": .string(at.map(\.id).joined(separator: ", ")), "transition": .string(t.type)]
+        // (Two clips that follow each other would be the cut between them.)
+        if at.count > 1 { call["side"] = "start" }
         if others.allSatisfy({ abs($0.duration - t.duration) < 0.01 }), abs(usual - t.duration) > 0.01 { call["duration"] = .number(t.duration.tidy) }
         // (Two clips that follow each other would be the cut between them.)
         if at.count > 1 { call["side"] = "start" }
@@ -140,12 +142,19 @@ enum Check {
         let end = c.fixedDuration ?? c.duration
         if end > last + c.frame * 1.01 {
             let late = c.clips.filter { $0.end > last + c.frame && $0.enabled }.sorted { $0.end > $1.end }
+            /// Each ends there, a title as one thing.
+            func ended(_ l: [Clip]) -> JSON? {
+                let all = Titles.each(l, c), ways = all.prefix(12).compactMap { title, named in ending(Titles.main(title) ?? named[0], at: last, c) }
+                guard ways.count == min(12, all.count) else { return nil }
+                let ops = ways.map { w -> [String: JSON] in w.args.merging(["op": .string(w.name)]) { a, _ in a } }
+                return ops.count == 1 ? .object(ops[0].merging(["project": .string(p.id)]) { a, _ in a }) : ["op": "batch", "project": .string(p.id), "ops": .array(ops.map(JSON.object))]
+            }
             let fix: JSON? = late.contains { $0.kind == .audio } && late.allSatisfy { $0.kind == .audio && $0.start < last - c.frame } ? late.count == 1 ? .object((Tune.fit(late[0], until: last).object ?? [:]).merging(["op": "set", "project": .string(p.id)]) { a, _ in a }) : ["op": "end_with_picture", "project": .string(p.id), "comp": .string(c.id)] : late.count != 1 ? late.isEmpty || late.contains { $0.kind == .audio } ? .none
                 // Words that hang over the end go back together, as far as they do. (From the start there is no way back: they end with the picture.)
                 : (late.map(\.start).min() ?? 0) >= end - last - c.frame ? ["op": "move", "project": .string(p.id), "clip": .string(late.sorted { $0.start < $1.start }.map(\.id).joined(separator: ", ")), "to": .number(max(0, (late.map(\.start).min() ?? 0) - (end - last)).tidy)]
-                : late.allSatisfy { $0.start < last - c.frame } ? ["op": "batch", "project": .string(p.id), "ops": .array(late.prefix(12).map { ["op": "trim", "clip": .string($0.id), "end": .number(last.tidy)] })] : .none
+                : late.allSatisfy { $0.start < last - c.frame } ? ended(late) : .none
                 // (What begins after the last picture has nothing to be trimmed to: it goes under the pictures, or over the last one.)
-                : late[0].start < last - c.frame ? ["op": "trim", "project": .string(p.id), "clip": .string(late[0].id), "end": .number(last.tidy)]
+                : late[0].start < last - c.frame ? ended(late)
                 : ["op": "move", "project": .string(p.id), "clip": .string(late[0].id), "to": .number(late[0].kind == .audio ? 0 : max(0, last - late[0].duration).tidy)]
             if seen(last, end).card { return out + [Item(level: .hint, text: "The last picture ends at \(Show.time(last)); after it \(Finder.some(late, 4)) \(late.count == 1 ? "is" : "are") on black until \(Show.time(end)).", clips: late.map(\.id), time: last)] }
             out.append(Item(text: "The picture ends at \(Show.time(last)), but \(late.isEmpty ? "the video" : Finder.some(late, 4)) \(late.count > 1 ? "go" : "goes") on until \(Show.time(end)): black at the end.", clips: late.map(\.id), time: last, fix: fix))
@@ -291,6 +300,13 @@ enum Check {
         }
     }
 
+    /// The call that lets a clip end at a moment. A title that would be too short for its words then goes there as it is, if there is room for it.
+    private static func ending(_ k: Clip, at end: Double, _ c: Comp) -> (name: String, args: [String: JSON])? {
+        let title = Titles.parts(k.id, c), long = (title.map(\.end).max() ?? k.end) - (title.map(\.start).min() ?? k.start)
+        if title.isEmpty || Titles.canEnd(title, at: end, c) { return ("trim", ["clip": .string(k.id), "end": .number(end.tidy)]) }
+        return long < end + c.frame / 2 ? ("move", ["clip": .string(k.id), "to": .number(max(0, end - long).tidy)]) : nil
+    }
+
     /// Words and sound that go on after the last picture, over nothing, and how they end with it: those that are new, and those that didn't, or
     /// not that long, before the last change.
     static func outlasting(_ p: Project, since old: Project?) -> [String] {
@@ -324,11 +340,11 @@ enum Check {
             var way = ""
             // What begins under a picture ends with the last one. What only begins after it has nothing to play to.
             let under = all.filter { $0.start < pictures - e }, after = all.filter { $0.start >= pictures - e }, isSound = first.clip.kind == .audio
-            func fit(_ x: Late) -> String { x.clip.kind == .audio ? Show.call("set", Tune.fit(x.clip, until: pictures)) : Show.call("trim", ["clip": .string(x.clip.id), "end": .number(pictures.tidy)]) }
-            let ends = under.prefix(4).map(fit).joined(separator: ", then ")
+            func fit(_ x: Late) -> String? { x.clip.kind == .audio ? Show.call("set", Tune.fit(x.clip, until: pictures)) : ending(x.clip, at: pictures, c).map { Show.call($0.name, .object($0.args)) } }
+            let ends = under.prefix(4).compactMap(fit).joined(separator: ", then ")
             // (A song from the start that went along with the first picture belongs there again.)
             let went = all.count == 1 && isSound && first.start > e && was?.clip(first.clip.id).map { $0.start < e } ?? false
-            if after.isEmpty, !went { way = " To let \(all.count == 1 ? "it" : "them") end with the picture: \(ends)." }
+            if after.isEmpty, !went { way = ends.isEmpty ? "" : " To let \(all.count == 1 ? "it" : "them") end with the picture: \(ends)." }
             // (Under the pictures it would be heard twice where it plays already.)
             else if all.count == 1, isSound, !went, let twin = c.clips.first(where: { $0.id != first.clip.id && $0.kind == .audio && $0.media == first.clip.media && $0.start < pictures - e }) { way = " \(Show.big(twin.id)) plays the same under the pictures already. To take this one away: \(Show.call("delete_clips", ["clip": .string(first.clip.id)]))." }
             else if all.count == 1, isSound { way = " \(went ? "It begins at \(Show.time(first.start)) now. " : "")To have it under the pictures\(went ? " from the start" : ""): \(first.end - first.start > pictures ? Show.call("set", Tune.fit(first.clip, until: pictures, from: 0)) : Show.call("move", ["clip": .string(first.clip.id), "to": 0]))." }

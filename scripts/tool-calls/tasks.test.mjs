@@ -210,6 +210,7 @@ const edits = clips => {
     'keyframes that go too far and come back': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'scale', keyframes: [{ time: 0, value: 0 }, { time: 0.3, value: 120 }, { time: 0.5, value: 100 }] }), chrome, sparkles, dark] },
     'every clip fades by itself': { calls: [...sky, says({ motion: 'Elastic' }), chrome, sparkles, dreams.set({ clip: 'all', set: { fadeOut: 1 } })] },
     'every clip gets clear at the end': { calls: [...sky, says(), chrome, sparkles, dreams.animate({ clip: 'all', property: 'opacity', from: 100, to: 0, start: -1 })] },
+    'a small star beside the title': { calls: [...sky, says(), chrome, dreams.add_text({ text: '✨', at: 1, duration: 3, size: 60, position: '700, -200' }), dark] },
     'an ease that bounces': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'scale', from: 0, to: 100, duration: 0.8, ease: 'bounce' }), chrome, sparkles, dark] },
     'a title that drops and bounces, by its ease': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'position', from: [0, -600], to: [0, 0], duration: 0.8, ease: 'bounce' }), chrome, sparkles, dark] },
     'a sunset that comes out of the dark': { calls: [...sky, says(), chrome, sparkles, dreams.add_transition({ clip: 'Synth Horizon', side: 'start', duration: 1 }), dark] },
@@ -224,8 +225,9 @@ const edits = clips => {
     'a small title in a corner': { calls: [...sky, says({ size: 60, position: 'top left' }), chrome, sparkles, dark], fails: [3] },
     'a title without chrome, and nothing sparkles': { calls: [...sky, says(), dark], fails: [4, 5] },
     'only the word sunset': { calls: [sky[0], dreams.add_text({ text: 'Synthwave Sunset', at: 0, duration: 5, position: 'top', size: 60 }), says(), chrome, sparkles, dark], fails: [2] },
+    'sparks behind the sunset': { calls: [...sky, says(), chrome, dreams.add_generator({ generator: 'sparks', at: 0, duration: 5, lane: -1 }), dark], fails: [5] },
     'black over the sunset': { calls: [...sky, dreams.add_clip({ media: 'solid black', at: 0, duration: 5, lane: 1 }), says(), chrome, sparkles, dark], fails: [2] },
-    'the title under the sunset': { calls: [...sky, says({ lane: -1 }), chrome, sparkles, dark], fails: [3] },
+    'the title under the sunset': { calls: [...sky, says({ lane: -1 }), chrome, sparkles, dark], fails: [3, 5] },
     'a title that comes in slowly at its end': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'scale', from: 0, to: 100, duration: 0.8, ease: 'snappy' }), chrome, sparkles, dark], fails: [6] },
     'twice as long, on plain blue': { calls: [sky[0], dreams.add_clip({ media: 'solid blue', at: 0, duration: 10 }), says({ duration: 10 }), chrome, sparkles, dark], fails: [1, 2] },
   }
