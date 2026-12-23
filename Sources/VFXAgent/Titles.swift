@@ -306,8 +306,45 @@ enum Titles {
             }
         }
         p.edit(comp) { Timeline.pack(&$0) }
+        tellCount(p.comp(comp).map { c in parts.compactMap { c.clip($0.id) } } ?? [], from: count(parts), call)
         if up != 0 { call.warn("There was no room on its lanes, so the title went \(up > 0 ? "up" : "down") by \(Read.count(abs(up), "lane")).") }
         return "\(abs(more) > 1e-6 ? "\(Show.seconds(to - from)) → \(Show.seconds(long)) long" : "moved") (\(Show.span(from + by, from + by + long)))"
+    }
+
+    /// The number that a countdown begins with.
+    static func count(_ parts: [Clip]) -> Int? { parts.first { $0.kind == .text && !$0.prop("text").keys.isEmpty }.flatMap { Int($0.says) } }
+
+    /// What it is to count from: 10 in "10", "10 s", "0:10", "10-1" and "Starts in 10".
+    static func countFrom(_ s: String) -> Int? {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.contains("%"), let d = TimeText.read(.string(t), rate: FrameRate(30), length: 0), d >= 0.5, d < 1e6 { return Int(d.rounded()) }
+        let first = t.drop { !$0.isNumber }.prefix { $0.isNumber }
+        return Int(first)
+    }
+
+    /// Each of its numbers shows for a moment at least, so one that is too short for all of them begins with a lower one.
+    static func tellCount(_ parts: [Clip], from wanted: Int?, _ call: Call) {
+        guard let wanted, let now = count(parts), now < wanted else { return }
+        let steps = min(wanted, 99) + (parts.filter { $0.kind == .text }.count > 1 ? 1 : 0)
+        call.warn("It counts from \(now), not from \(wanted): \(now == 99 ? "that is the most it can" : "a number shows for at least 0.12 s, so for \(min(wanted, 99)) it has to last \(Show.seconds((Double(steps) * 1.2).rounded(.up) / 10))").")
+    }
+
+    /// Another number for a countdown to begin with: all that come after it are made from it. nil for other texts, "" when it is that one already.
+    static func recount(_ k: Clip, _ s: String, _ c: Comp, _ call: Call, in p: inout Project) throws -> String? {
+        guard let use = TitleUse.find(k.id, in: c), use.counts(k.id) else { return nil }
+        let row = use.clips.compactMap { c.clip($0) }, first = count([k]) ?? 3, from = row.map(\.start).min() ?? k.start, long = (row.map(\.end).max() ?? k.end) - from
+        guard let n = countFrom(s), n > 0 else {
+            let anew: JSON = ["title": .string(use.preset.name), "texts": .list([String(first), s]), "at": .number(from.tidy), "duration": .number(long.tidy)]
+            let way = use.clip(of: 1).map { Show.call("set", ["clip": .string($0), "text": .string(s)]) } ?? "\(Show.call("delete_clips", ["clip": .string(k.id)])), then \(Show.call("add_title", anew))"
+            throw CommandError("\(k.label) counts down, so it takes a number. To show “\(s)” after it: \(way).")
+        }
+        if n == first { return "" }
+        let was = p
+        Edits.change(k.id, c.id, in: &p) { $0.props["text"] = Prop(.text(String(n))) }
+        TitleUse.follow(from: was, to: &p, lines: false)
+        let now = p.comp(c.id).map { c in row.compactMap { c.clip($0.id) } } ?? []
+        tellCount(now, from: n, call)
+        return count(now).map { $0 == first ? "" : "counts from \($0) now" }
     }
 
     /// The design of a title knows when its words come and go, whatever its length. This gives its clips the times for another one. What
