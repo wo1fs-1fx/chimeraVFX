@@ -224,6 +224,38 @@ import VFXCore
         try check(b, pairs: 1, "cut before them")
     }
 
+    /// Sound that was cut is several clips. Those that lie wholly in what the picture loses go with it, and the one at the new edge ends there.
+    @Test func aCutInTheSound() throws {
+        var note = Clip(id: "n", kind: .text, name: "Note", lane: 3, start: 6.5, duration: 1.5)
+        note.link = "l1"
+        let b = try film { [note] p in p.comps[0].clips.append(note) }
+        b.ok(["op": "split", "clip": "s", "at": 6])
+        let late = try #require(try b.comp.clips.first { $0.kind == .audio && $0.start == 6 }).id
+        for (json, sound, gone) in [(["op": "trim", "clip": "b", "end": 5], "s 4-5", late), (["op": "set", "clip": "b", "set": ["duration": 1]], "s 4-5", late), (["op": "trim", "clip": "b", "start": 7], "\(late) 4-5", "s"),
+                                    (["op": "batch", "ops": [["op": "trim", "clip": "b", "end": 6]]], "s 4-6", late)] as [(JSON, String, ID)] {
+            let r = b.ok(json)
+            #expect(try b.row(-1) == sound && r.all.contains("\(gone) “Clip s” belongs to b and lay wholly in what was cut off, so it was deleted with it.") && !r.all.contains("could only become"), "\(json.string()): \(r.all)")
+            // (Other things that are linked to it keep their length.)
+            #expect(try b.clip("n").duration == 1.5)
+            try check(b, pairs: 1, json.string())
+            b.ok(["op": "undo"])
+        }
+        // Each half of the picture has its own pieces, and takes them along.
+        b.ok(["op": "delete_clips", "clip": "n"]); b.ok(["op": "split", "clip": "b", "at": 5])
+        let half = try #require(try b.comp.clips.first { $0.kind == .video && $0.start == 5 }).id
+        b.ok(["op": "move", "clip": .string(half), "after": "c"])
+        let c = try b.comp, own = c.clips.filter { $0.kind == .audio && $0.link == c.clip(half)?.link }.map { "\($0.start)-\($0.end)" }.sorted()
+        #expect(own == ["10.0-12.0", "9.0-10.0"] && c.clip("s")?.end == 5 && c.clip("s")?.link == c.clip("b")?.link, "\(own)")
+    }
+
+    /// Two pictures that change places take their sound along, on other lanes as in the row.
+    @Test func soundGoesAlongWithASwap() throws {
+        func clip(_ id: ID, _ kind: ClipKind, _ a: Double, _ z: Double, lane: Int, _ link: ID) -> Clip { var k = Clip(id: id, kind: kind, name: "Clip \(id)", lane: lane, start: a, duration: z - a); (k.media, k.link) = ("m1", link); return k }
+        let more = [clip("x", .video, 20, 23, lane: 3, "lx"), clip("xs", .audio, 20, 23, lane: -2, "lx"), clip("y", .video, 30, 34, lane: 3, "ly"), clip("ys", .audio, 29.5, 34, lane: -2, "ly")]
+        let b = try film { [more] p in p.comps[0].clips += more }, r = b.ok(["op": "move", "clip": "x", "swap": "y"])
+        #expect(try b.row(3) == "y 20-24, x 30-33" && b.row(-2) == "ys 19.5-24, xs 30-33" && r.message == "Changed places: y “Clip y” 0:20.00–0:24.00, x “Clip x” 0:30.00–0:33.00, their sound with them (xs and ys)." && r.warnings.isEmpty, "\(r.all)")
+    }
+
     /// Sound is taken off once: a second time it would be twice as loud.
     @Test func soundComesOffOnce() throws {
         let b = try film(), before = try b.comp

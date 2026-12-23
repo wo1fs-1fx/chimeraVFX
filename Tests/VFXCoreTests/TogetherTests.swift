@@ -266,6 +266,14 @@ import Testing
         #expect(c.clip(new[0])!.link != nil && c.clip(new[0])!.link != "l1" && c.clip(new[0])!.link == c.clip(new[1])!.link)
         Timeline.move(["c2"], by: 9, lanes: 0, comp: "main", in: &p)
         #expect(starts(p)["a2"] == starts(p)["c2"] && starts(p)[new[1]] == starts(p)[new[0]])
+        // A piece of the sound that begins after the cut belongs to the right half, whether something of the sound runs there or not.
+        for gap in [false, true] {
+            var q = detached()
+            guard let late = Timeline.blade("a2", at: 6, comp: "main", in: &q) else { Issue.record("not cut"); continue }
+            if gap { Timeline.remove(["a2"], comp: "main", in: &q) }
+            let new = Timeline.blade(["c2", "a2"], at: 5, comp: "main", in: &q), c = q.comps[0]
+            #expect(new.count == (gap ? 1 : 2) && Set((new + [late]).map { c.clip($0)?.link }).count == 1 && c.clip(late)?.link != "l1" && c.clip("c2")?.link == "l1")
+        }
     }
 
     // MARK: Copies
