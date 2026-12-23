@@ -94,6 +94,7 @@ Write `float4 effect(FX fx, P p)`. Return the color of the pixel at `fx.uv`: **m
 | `centered()`, `centered(c)`, `uncentered(q, c)` | square coordinates around a point: y from -0.5 to 0.5 |
 | `inside(uv)`, `wrap(uv, edges)`, `margin` | 1 inside the picture; edge rules by hand; true when it has room around it |
 | `whole`, `middle` | the size of the whole frame, in the same pixels as `size`, and where its middle is on the picture (uv) |
+| `part` | what the clip's crop leaves of the picture: left, top, right, bottom (uv). The rest of it is clear |
 
 `plain(c)` gives the color without its alpha multiplied in, `premul(rgb, a)` puts it back. The prelude
 (`Sources/VFXRender/Engine/Prelude.swift`) has color spaces (`rgb2hsv`, `rgb2hsl`, `rgb2oklab`, `rgb2yiq`, `toLinear`, `hueShift`, `mixColor`,

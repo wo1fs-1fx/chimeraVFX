@@ -574,7 +574,7 @@ struct AddingTests {
         for n in ["a.mp4", "b.mov"] { try Data().write(to: folder.appendingPathComponent(n)) }
         m.place(files: [folder], at: .playhead)
         #expect(await ModelBench.until { m.importing == 0 && m.toast != nil })
-        #expect(m.comp.clips.map(\.name) == ["Good"] && m.toast?.text == "2 of the 3 files can’t be used.")
+        #expect(m.comp.clips.map(\.name) == ["Good"] && m.done.map(\.name) == ["Add Good"] && m.toast?.text == "2 of the 3 files can’t be used.")
         m.toast?.buttons.first?.run()
         let q = try #require(m.panels.question)
         #expect(q.cancel.isEmpty && q.text.contains("“a.mp4” is empty") && q.text.contains("“b.mov” is empty"))

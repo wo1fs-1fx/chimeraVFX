@@ -387,6 +387,24 @@ import VFXRender
         b.no(["op": "set_effect", "clip": "c1", "effect": "Nothing", "settings": ["slider": 1]], "“Tempo” (Controls)")
         b.ok(["op": "remove_effect", "clip": "c1", "effect": "Tempo"])
         #expect(try b.clip("c1").effects.count == 3)
+        // By its type the one is meant that has no name of its own, also when another one came later. Expressions read that one, too.
+        b.ok(["op": "add_effect", "clip": "c3", "effect": "controls", "settings": ["slider": 5]])
+        b.ok(["op": "add_effect", "clip": "c3", "effect": "controls", "called": "Speed", "settings": ["slider": 30]])
+        b.ok(["op": "set_effect", "clip": "c3", "effect": "Controls", "settings": ["slider": 6]])
+        #expect(try b.clip("c3").effects.map { $0.params["slider"]?.value } == [.number(6), .number(30)])
+        // A name that another one has already is said to be taken, and what it is called instead.
+        for (command, name) in [(["op": "add_effect", "clip": "c3", "effect": "glow", "called": "Speed"], "Speed 2"), (["op": "set_effect", "clip": "c3", "effect": "Controls", "name": "Speed"], "Speed 3"), (["op": "set_effect", "clip": "c3", "effect": "Speed 2", "name": "Tempo"], "Tempo")] as [(JSON, String)] {
+            let r = b.ok(command)
+            #expect(r.message.contains("“\(name)”") && r.warnings.contains { $0.contains("is called “Speed”, so this one is “\(name)”") } == (name != "Tempo"), "\(r.message) \(r.warnings)")
+        }
+        #expect(try b.clip("c3").effects.map(b.clip("c3").called) == ["Speed 3", "Speed", "Tempo"])
+        // Copied to another clip they go on reading each other, also by their ids, which are other ones there.
+        let ids = try b.clip("c3").effects.map(\.id)
+        b.ok(["op": "set_expression", "clip": "c3", "property": "Speed.slider", "expression": .string("effect(\"\(ids[0])\")(\"Slider\") + 1")])
+        b.ok(["op": "set_expression", "clip": "c3", "property": "rotation", "expression": .string("effect(\"\(ids[1])\")(\"Slider\")")])
+        b.ok(["op": "copy_effects", "from": "c3", "to": "c2", "replace": true, "properties": true])
+        b.ok(["op": "delete", "clip": "c3"])
+        #expect(try turned() == 7)
     }
 
     /// Expressions become keyframes that do the same at every frame, as one step.

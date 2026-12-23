@@ -444,11 +444,8 @@ extension AppModel {
         edit("Delete and Leave Gap") { p in letGo(of: ids, in: &p); Timeline.lift(ids, comp: id, in: &p) }
     }
 
-    /// What follows clips that are about to go stays where it is on the picture. (A title without what moved it is as it was before.)
-    private func letGo(of ids: Set<ID>, in p: inout Project) {
-        let c = comp, e = evaluator, t = StageScene.shown(self), held = ids.filter { i in c.clip(i).map { !Carrier.isOne($0) } ?? false }
-        _ = p.edit(c.id) { $0.letGo(of: held, e, at: t) }
-    }
+    /// What follows clips that are about to go stays where it is on the picture.
+    private func letGo(of ids: Set<ID>, in p: inout Project) { let e = evaluator, t = StageScene.shown(self); _ = p.edit(compID) { $0.part(from: ids, e, at: t) } }
 
     /// Cuts the marked range out of everything and closes up. Music that runs on over it stays whole: it would jump.
     func deleteRange() {
@@ -668,7 +665,7 @@ extension AppModel {
 
     /// Turns the selected clips into one clip that plays a composition of its own.
     func nest(_ name: String = "Nested Clip") {
-        let list = unlocked(clips), id = compID
+        let list = unlocked(clips), id = compID, e = evaluator, t = StageScene.shown(self)
         guard !list.isEmpty, let a = list.map(\.start).min(), let b = list.map(\.end).max() else { return }
         var made: ID?, alone: [Clip] = []
         edit("Nest Clips") { p in
@@ -683,7 +680,11 @@ extension AppModel {
             let from = onMain ? 0 : open.max() ?? list.map(\.lane).max()!, lane = onMain && c.magnetic ? 0 : Timeline.freeLane(from: from, a, b, in: c, down: from < 0, except: ids)
             // They begin at 0 in there, unless something goes by when they are.
             let zero = Timeline.needClock(ids, in: id, p) ? 0 : a
-            inner.clips = list.map { var k = $0; k.start -= zero; k.lane -= down; return k }
+            // Nobody can follow, or show through, a clip in another composition. What did stays where it is on the picture.
+            let rest = Set(c.clips.map(\.id)).subtracting(ids)
+            var own = c
+            own.part(from: rest, e, at: t)
+            inner.clips = list.map { var k = own.clip($0.id) ?? $0; k.start -= zero; k.lane -= down; return k }
             inner.lanes = Timeline.lanes(for: list, down: down, on: lane, in: c)
             var k = Clip(id: p.newID("c"), kind: .comp, name: name, lane: lane, start: a, duration: b - a)
             k.sourceIn = a - zero
@@ -692,14 +693,13 @@ extension AppModel {
             inner.magnetic = c.magnetic && onMain && zip(row, starts).allSatisfy { abs($0.start - $1) < c.frame / 2 }
             if onMain, let f = row.first, f.start < a - zero + c.frame / 2, let i = inner.index(f.id) { k.transitionIn = f.transitionIn; inner.clips[i].transitionIn = nil }
             if onMain, let l = row.last, l.end > b - zero - c.frame / 2, let i = inner.index(l.id) { k.transitionOut = l.transitionOut; inner.clips[i].transitionOut = nil }
-            // Nobody can follow, or show through, a clip in another composition.
-            let rest = Set(c.clips.map(\.id)).subtracting(ids)
             alone = c.clips.filter { k in let gone = ids.contains(k.id) ? rest : ids; return k.parent.map(gone.contains) ?? false || k.matte.map { gone.contains($0.clip) } ?? false }
             Timeline.forget(rest, in: &inner)
             p.comps.append(inner)
             k.comp = inner.id
             made = k.id
             _ = p.edit(id) { c in
+                c.part(from: ids, e, at: t)
                 c.clips.removeAll { ids.contains($0.id) }
                 Timeline.forget(ids, in: &c)
                 c.clips.append(k)

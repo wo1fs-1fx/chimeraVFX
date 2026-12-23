@@ -96,12 +96,12 @@ extension AppModel {
 
     /// Takes the pauses out of speech, on all lanes. Music under it stays whole.
     func cutPauses() {
-        let before = comp.duration
         helper.run("Cut Out Pauses", "Listening for pauses…", named("remove_silence")) { [weak self] r in
             guard let self else { return }
             guard r.ok else { say(r.message.contains("“clip”") ? "Select a clip somebody speaks in." : r.message, bad: true); return }
-            let n = r.data["cuts"]?.int ?? 0
-            say(n == 0 ? "There are no pauses of half a second or more in there." : "\(n) pause\(n == 1 ? "" : "s") cut out: \(shortText(max(0, before - comp.duration))) less.", n == 0 ? [] : [undoing])
+            let n = r.data["cuts"]?.int ?? 0, ends = clips(r, "ends")
+            guard n > 0 else { say("There are no pauses of half a second or more in there."); return }
+            say("\(n) pause\(n == 1 ? "" : "s") cut out: \(shortText(r.data["seconds"]?.double ?? 0)) less." + (ends.isEmpty ? "" : " \(words(ends, "ends with the picture now.", "end with the picture now."))"), [undoing])
         }
     }
 

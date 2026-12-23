@@ -494,9 +494,10 @@ struct ClipEditTests {
         #expect(m.done.count == 1 && m.toast != nil)
     }
 
-    /// What follows a clip that is nested, or shows through it, can't do so any longer; neither can those in there.
+    /// What follows a clip that is nested, or shows through it, can't do so any longer; neither can those in there. It stays where it is.
     @Test func nesting() throws {
         let m = try film(magnetic: false) { p in
+            p.mainComp.clips[1].props["position"] = Prop(.point(Vec2(200, -50)))
             p.mainComp.clips[4].parent = "b"
             p.mainComp.clips[2].matte = Matte(clip: "t")
             p.mainComp.clips[1].matte = Matte(clip: "t")
@@ -505,6 +506,11 @@ struct ClipEditTests {
         m.nest()
         let inner = try #require(m.project?.comps.last)
         #expect(m.comp.clip("t")!.parent == nil && m.comp.clip("c")!.matte != nil && inner.clip("b")!.matte == nil && inner.clips.count == 2)
+        func place(_ k: Clip?) -> Vec2? { k?.prop("position").value.point }
+        #expect(place(m.comp.clip("t")) == Vec2(200, -50) && place(inner.clip("b")) == Vec2(200, -50))
+        m.undo(); m.select("t"); m.nest()
+        let alone = try #require(m.project?.comps.last?.clip("t"))
+        #expect(alone.parent == nil && place(alone) == Vec2(200, -50))
     }
 
     /// Pasted into the main lane again and again they come one after the other, as with files from the library. A title stays where the playhead is.

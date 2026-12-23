@@ -391,15 +391,17 @@ public enum Timeline {
     static func hide(_ k: inout Clip) { if k.kind.hasAudio, !k.muted { k.props["opacity"] = Prop(0) } else { k.enabled = false } }
 
     /// A second clip made from another one: the effects and masks on it need ids of their own.
-    static func renewed(_ k: Clip, _ newID: (String) -> ID) -> Clip {
-        var k = k
+    public static func renewed(_ clip: Clip, _ newID: (String) -> ID) -> Clip {
+        var k = clip
         for i in k.effects.indices { k.effects[i].id = newID("e") }
         for i in k.masks.indices {
             let old = k.masks[i].id, new = newID("k")
             k.masks[i].id = new
             for j in k.effects.indices where k.effects[j].mask == old { k.effects[j].mask = new }
         }
-        return k
+        var copy = [k]
+        readCopies(&copy, of: [clip])
+        return copy[0]
     }
 
     // MARK: What goes along

@@ -304,6 +304,7 @@ struct LibraryPanelTests {
             var a = Clip(id: "a", kind: .shape, duration: 3), b = a
             a.effects = [Effect(id: "e1", type: "glow", params: ["amount": Prop(.number(0), keys: [Keyframe(0, .number(40)), Keyframe(2, .number(80))])]), Effect(id: "e2", type: "vhs", enabled: false),
                          Effect(id: "e3", type: "vignette", params: ["amount": Prop(.number(70))])]
+            a.effects[2].name = "Edges"
             b.id = "b"; b.lane = 1
             p.mainComp.clips = [a, b]
         }
@@ -319,6 +320,7 @@ struct LibraryPanelTests {
         m.use(card.item)
         let got = try #require(m.comp.clip("b")).effects
         #expect(got.map(\.type) == ["glow", "vignette"] && got[0].params["amount"] == Prop(.number(60)) && got[1].params["amount"] == Prop(.number(70)))
+        #expect(got.map(\.name) == [nil, "Edges"])
         // A favorite stays one under its new name, and no stack takes the place of another.
         s.favor(card.item)
         #expect(throws: CommandError.self) { try CustomStacks.rename("my.Night - Day", to: "Another") }

@@ -109,7 +109,7 @@ extension AppModel {
         var made: [ID] = []
         edit("Add \(s.name)") { p in
             for k in list {
-                let new = s.effects.filter { EffectRegistry.shared[$0.type] != nil }.map { Effect(id: p.newID("e"), type: $0.type, params: $0.params.mapValues { Prop($0) }) }
+                let new = zip(s.effects, s.names).filter { e, _ in EffectRegistry.shared[e.type] != nil }.map { e, name in var x = Effect(id: p.newID("e"), type: e.type, params: e.params.mapValues { Prop($0) }); x.name = name; return x }
                 made += new.map(\.id)
                 _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].add(new) } }
             }
@@ -320,8 +320,8 @@ extension AppModel {
     // MARK: Files
 
     /// Adds files, and those in folders, to the project in the background, then hands over their ids. What is already in it isn't added twice.
-    /// What `also` does with them belongs to the same undo step, which can have a name of its own.
-    func importFiles(_ all: [URL], step: String? = nil, then done: (([ID]) -> Void)? = nil, also: ((inout Project, [ID]) -> Void)? = nil) {
+    /// What `also` does with them, which is to put them on the timeline, belongs to the same undo step.
+    func importFiles(_ all: [URL], then done: (([ID]) -> Void)? = nil, also: ((inout Project, [ID]) -> Void)? = nil) {
         // Subtitles know their own times.
         if let c = Intake.captions(in: all) { writeCaptions(from: c) }
         let urls = all.filter { !Intake.isCaptions($0) }
@@ -344,23 +344,20 @@ extension AppModel {
                         return n.id
                     }
                     also?(&p, ids)
-                    return (ids, step ?? (items.count == 1 ? "Import \(items[0].name)" : "Import \(items.count) Files"))
+                    return (ids, "\(also == nil ? "Import" : "Add") \(items.count == 1 ? items[0].name : "\(items.count) \(also == nil ? "Files" : "Clips")")")
                 } ?? []
                 if !ids.isEmpty { done?(ids) }
                 self.tell(looked)
-                if !looked.foreign.isEmpty { self.offerToConvert(looked.foreign) { [weak self] in self?.importFiles($0, step: also == nil ? nil : AppModel.adding($0), then: done, also: also) } }
+                if !looked.foreign.isEmpty { self.offerToConvert(looked.foreign) { [weak self] in self?.importFiles($0, then: done, also: also) } }
             } }
         }
     }
-
-    /// What the step is called that puts files on the timeline.
-    private static func adding(_ files: [URL]) -> String { files.count == 1 ? "Add \(files[0].deletingPathExtension().lastPathComponent)" : "Add \(files.count) Clips" }
 
     /// Files dropped on the timeline or the picture: imported and placed, as one step.
     func place(files: [URL], at place: Place) {
         let there = compID
         var made: [ID] = []
-        importFiles(files, step: AppModel.adding(files)) { [weak self] _ in
+        importFiles(files) { [weak self] _ in
             guard let self else { return }
             if made.isEmpty { self.say("The files are in the library now, but not on the timeline: another one is open.") }
             // (Someone who is dragging or typing goes on with that.)
@@ -531,12 +528,16 @@ extension AppModel {
                 // An effect that works inside a mask brings that one along.
                 var names: [ID: ID] = [:]
                 let masks = from.masks.filter { m in motion || from.effects.contains { $0.mask == m.id } }.map { m in var n = m; n.id = p.newID("k"); names[m.id] = n.id; return n }
-                let fresh = from.effects.map { e in var n = e.copy(p.newID("e")); n.mask = e.mask.flatMap { names[$0] }; return n }
+                var copy = [from]
+                copy[0].effects = from.effects.map { e in var n = e.copy(p.newID("e")); n.mask = e.mask.flatMap { names[$0] }; return n }
+                // (What they read of each other by its id, they read of the copies.)
+                Timeline.readCopies(&copy, of: [from])
+                let new = copy[0], fresh = new.effects
                 _ = p.edit(compID) { c in
                     guard let i = c.index(id) else { return }
                     if effects { c.clips[i].add(fresh.filter { e in EffectRegistry.shared[e.type].map { $0.kind == .audio ? c.clips[i].kind.hasAudio : c.clips[i].kind.isVisual } ?? false }) }
                     if c.clips[i].kind.isVisual { c.clips[i].masks += masks }
-                    if motion { for s in ClipProps.transform where c.clips[i].spec(s.id) != nil { c.clips[i].props[s.id] = from.props[s.id] }; c.clips[i].blend = from.blend; if moving, playsVideo(c.clips[i]) { c.clips[i].slowMotion = from.slowMotion } }
+                    if motion { for s in ClipProps.transform where c.clips[i].spec(s.id) != nil { c.clips[i].props[s.id] = new.props[s.id] }; c.clips[i].blend = from.blend; if moving, playsVideo(c.clips[i]) { c.clips[i].slowMotion = from.slowMotion } }
                 }
             }
         }
@@ -617,7 +618,7 @@ extension Project {
         for k in list { ids[k.id] = newID("c") }
         var seeds = ids
         for k in beside where ids[k.id] == nil { ids[k.id] = k.id }
-        return list.map { k in
+        var copies = list.map { k in
             var n = k
             n.id = ids[k.id]!
             n.media = k.media.map { files[$0] ?? $0 }
@@ -634,6 +635,8 @@ extension Project {
             n.reseed(&seeds)
             return n
         }
+        Timeline.readCopies(&copies, of: list)
+        return copies
     }
 }
 

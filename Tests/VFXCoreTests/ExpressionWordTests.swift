@@ -239,7 +239,9 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         }
         #expect(after("Rig") == ([112, 101], #"thisComp.layer("Rig").rotation + thisComp.layer( 'Rig' ).rotation + thisComp.layer("Card 2").rotation + comp("Other").layer("Card").rotation"#))
         // With all kinds of quotes, and by its id where another one has that name already.
-        for n in [#"The "big" one's \ here"#, "Card 2", "", "Card"] { let r = after(n); #expect(r.values == [112, 101], "\(n): \(r)") }
+        // And where it is a name that expressions can't have: with two _, or two lines.
+        for n in [#"The "big" one's \ here"#, "Card 2", "", "shot__01", "Two\nlines", "Card"] { let r = after(n); #expect(r.values == [112, 101], "\(n): \(r)") }
+        #expect(Timeline.quoted(#"a`${b}"\"#, "`") == #"`a\`\${b}"\\`"#)
         // One that nobody means can be called what it likes.
         let was = p.comps[0].clips[0]
         #expect(after("Something", "c3").values == [112, 101] && p.comps[0].clips[0] == was)
@@ -271,7 +273,7 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         change { $0.clips[0].effects.append(knobs("e5", 7)) }
         #expect(names() == ["Word Holder 2", "Word Other", "Word Holder"] && value(1).value == 7 && value(2).value == 200)
         // Called something else, by names with all kinds of quotes, like another one, and by nothing.
-        for n in ["Bounce", #"The "big" one's \ knob"#, "Word Holder", "Größe 2", "🎛", nil] {
+        for n in ["Bounce", #"The "big" one's \ knob"#, "Word Holder", "Größe 2", "🎛", "left__knob", "Two\nlines", "e5", String(repeating: "Long ", count: 60), nil] {
             change { $0.clips[0].effects[0].name = n }
             #expect(value(1).value == 7 && value(2).value == 200, "\(n ?? "none"): \(value(1)) \(value(2)) \(p.comps[0].clips[2].props["rotation"]?.expression ?? "")")
         }
@@ -285,6 +287,26 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         #expect(p.comps[0].clips[4].effects.map(p.comps[0].clips[4].called) == ["Speed", "Word Other", "Word Holder 2", "Speed 2"])
         // It is in the file.
         #expect((try? JSONDecoder().decode(Project.self, from: JSONEncoder().encode(p)))?.comps[0].clips[0].effects.map(\.name) == ["Speed", nil, "Word Holder 2"])
+    }
+
+    /// As tutorials write it: a word stands for the clip, or it is the one that this one follows.
+    @Test func effectsOfWordsFollow() {
+        let ways = [#"var c = thisComp.layer("Card"); c.effect("Speed")("Knob") + c . effect('Speed')(1)"#, "ctrl = thisComp.layer('Card')\nctrl.effect(\"Speed\")(\"Knob\") * 2", #"const a = 1, $b = comp("Main").layer("Card"), d = 2; $b.effect(`Speed`)("Knob") * d"#, #"parent.effect("Speed")("Knob") * 2"#,
+                    // It could be either: these stay as they are, and so does what isn't an effect's name.
+                    #"var c = thisComp.layer("Card"); c = thisComp.layer("Other"); c.effect("Speed")("Knob") * 6"#, #"var c = thisComp.layer("Other"); c.effect("Speed")("Knob") * 6"#, #"thisComp.layer(index - 1).effect("Speed")("Knob") * 6"#]
+        var card = clip("c", "Card", effects: [effect("e1", "wordHolder", ["knob": 30])]), other = clip("o", "Other", effects: [effect("e2", "wordHolder", ["knob": 10])]), p = Project(id: "p", name: "P")
+        card.effects[0].name = "Speed"; other.effects[0].name = "Speed"
+        p.comps[0].name = "Main"
+        p.comps[0].clips = [card] + ways.enumerated().flatMap { i, code in [Clip(id: "g\(i)", kind: .null), clip("r\(i)", "R\(i)", ["rotation": Prop(0, expression: code)], parent: "c")] }
+        p.comps[0].clips[13] = other
+        func values() -> [Double] { p.comps[0].clips.filter { $0.id.hasPrefix("r") }.map { Evaluator(project: p, comp: p.comps[0]).value($0, "rotation", at: 0).number } }
+        #expect(values() == [60, 60, 60, 60, 60, 60, 60])
+        for n in ["Pace", "a__b", #"The "big" `one`"#, "Speed"] {
+            let old = p
+            p.comps[0].clips[0].effects[0].name = n; p.comps[0].clips[0].name = "Rig \(n)"
+            Timeline.namesFollow(from: old, to: &p)
+            #expect(values() == [60, 60, 60, 60, 60, 60, 60], "\(n): \(values()) \(p.comps[0].clips.compactMap { $0.props["rotation"]?.expression })")
+        }
     }
 
     /// Clips that go into another composition, and come out of it.
@@ -322,12 +344,88 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         move(["c1"], 0, 1)
         #expect(values() == was && code("a") == #"comp("k2").layer("Card").rotation"#)
         // The composition is called something else.
-        let old = p
-        p.edit("k2") { $0.name = #"The "Deck""# }
-        Timeline.namesFollow(from: old, to: &p)
-        #expect(values() == was)
+        for n in ["Two\nlines", "deck__2", #"The "Deck""#] {
+            let old = p
+            p.edit("k2") { $0.name = n }
+            Timeline.namesFollow(from: old, to: &p)
+            #expect(values() == was, "\(n): \(code("a"))")
+        }
         move(["c1"], 1, 0)
         #expect(values() == was && code("b") == #"thisComp.layer("Card").rotation + thisComp.layer("a").rotation"#)
+    }
+
+    /// The markers of a clip are those of the timeline it is on, from where it begins on. In a composition of its own it goes on reading them.
+    @Test func markersFollow() {
+        let ways = [#"marker.key("Drop").time * 100"#, #"thisLayer.marker.key('Drop').time * 100"#, "marker . nearestKey(time).time * 100", "marker.numKeys", "time > marker.key(2).time ? 1 : marker.key(1).index"]
+        for (first, same) in [(4.0, [0, 1, 2, 3, 4]), (1, [0, 1])] {
+            var p = Project(id: "p", name: "P")
+            p.comps[0].name = "Main"
+            p.comps[0].clips = ways.enumerated().map { i, code in clip("r\(i)", "R\(i)", ["rotation": Prop(0, expression: code)], start: 2) }
+            p.comps[0].markers = [Marker(id: "m1", t: first, name: "Intro"), Marker(id: "m2", t: 5, name: "Drop"), Marker(id: "m3", t: 3, kind: .beat)]
+            p.comps.append(Comp(id: "k2", name: "Nest", width: 1920, height: 1080, fps: 30))
+            let main = p.comps[0].id, ids = Set(p.comps[0].clips.map(\.id)), start = p
+            func values() -> [Double] { p.comps.flatMap { c in c.clips.map { ($0.id, Evaluator(project: p, comp: c).value($0, "rotation", at: 0).number) } }.sorted { $0.0 < $1.0 }.map(\.1) }
+            let was = values()
+            for id in ids { #expect(Timeline.needClock([id], in: main, p)) }
+            p.comps[1].clips = p.comps[0].clips; p.comps[0].clips = []
+            Timeline.namesFollow(from: start, to: &p)
+            let codes = p.comps[1].clips.map { $0.props["rotation"]?.expression ?? "" }, now = values()
+            for i in same { #expect(now[i] == was[i] && codes[i].contains(#"comp("Main").marker."#), "\(codes[i]): \(now[i]), before \(was[i])") }
+            // (Where the numbers would be other ones, it says what it said.)
+            for i in ways.indices where !same.contains(i) { #expect(codes[i] == ways[i]) }
+            let nested = p
+            p.comps[0].clips = p.comps[1].clips; p.comps[1].clips = []
+            Timeline.namesFollow(from: nested, to: &p)
+            #expect(values() == was)
+        }
+    }
+
+    /// Clips that are cut, and clips that are copied together, have effects with other ids. What is read by its id is read of the copy then.
+    @Test func copiesReadThemselves() throws {
+        func reads(_ id: ID, _ code: String) -> Clip { var q = Prop(0); q.expression = code; return clip(id, "Card", ["rotation": q], effects: [effect("e\(id)", "wordHolder", ["knob": 30])]) }
+        var p = Project(id: "p", name: "P")
+        func values() -> [String] { p.comps[0].clips.map { k in let e = Evaluator(project: p, comp: p.comps[0]), v = e.value(k, "rotation", at: 0).number; return e.errors.values.first ?? v.short }.sorted() }
+        p.comps[0].magnetic = false
+        p.comps[0].clips = [reads("a", #"effect("ea")("Knob") + 1"#), reads("b", #"thisLayer . effect( 'eb' )(1) + thisComp.layer("a").effect("ea")("Knob") + thisComp.layer("b").effect("eb")("Knob")"#), clip("x", "ea", ["rotation": 7]), reads("y", #"thisComp.layer("ea").rotation"#)]
+        let main = p.comps[0].id, first = p
+        // Cut in two, by hand and by what is laid over its middle.
+        #expect(Timeline.blade(["a", "b", "y"], at: 2, comp: main, in: &p).count == 3)
+        #expect(values() == ["31", "31", "7", "7", "7", "90", "90"], "\(values())")
+        p = first
+        p.edit(main) { Timeline.clear(0, 1, 2, in: &$0) }
+        #expect(values() == ["31", "31", "7", "7", "7", "7", "90", "90"], "\(values())")
+        // Copied together they belong together: with the first ones gone they read each other. Of one that wasn't copied, they read that one.
+        for both in [true, false] {
+            p = first
+            let all = p.comps[0].clips, old = both ? all : Array(all[1...])
+            var new = old.map { k in var n = Timeline.renewed(k) { p.newID($0) }; n.id = p.newID("c"); return n }
+            Timeline.readCopies(&new, of: old)
+            p.comps[0].clips = both ? new : [all[0]] + new
+            #expect(values() == ["31", "7", "7", "90"], "\(values())")
+        }
+    }
+
+    /// A nested clip that plays in two places is taken apart in one: what its clips read of each other they go on reading, also where another one
+    /// has the same name out there.
+    @Test func apartWithOthersOfTheName() {
+        func reads(_ id: ID, _ code: String) -> Clip { var q = Prop(0); q.expression = code; return clip(id, id, ["rotation": q]) }
+        var p = Project(id: "p", name: "P"), pair = Comp(id: "k2", name: "Pair", width: 1920, height: 1080, fps: 30)
+        pair.clips = [clip("c1", "Card", ["rotation": 5], effects: [effect("e1", "wordHolder", ["knob": 30])]),
+                      reads("n", #"thisComp.layer("Card").rotation + thisComp.layer("Card").effect("Word Holder")("Knob")"#), reads("i", #"thisComp.layer("c1").rotation + thisComp.layer("c1").effect("e1")("Knob")"#),
+                      clip("late", "Late", ["rotation": 100], start: 20), reads("l", #"thisComp.layer("Late").rotation"#)]
+        for i in pair.clips.indices { pair.clips[i].lane = i }
+        let uses = [("x", 0.0), ("y", 4.0)].map { id, t in var k = clip(id, "Pair", start: t); k.kind = .comp; k.comp = "k2"; return k }
+        p.comps[0].clips = [clip("o", "Card", ["rotation": 900], start: 9)] + uses
+        p.comps.append(pair)
+        func values(_ c: Comp) -> [String: Double] { Dictionary(c.clips.map { ($0.name, Evaluator(project: p, comp: c).value($0, "rotation", at: 0).number) }) { _, b in b } }
+        let was = values(pair), old = p
+        #expect(was["n"] == 35 && was["i"] == 35 && was["l"] == 100)
+        #expect(Timeline.unnest("y", in: p.comps[0].id, &p)?.clips.count == 4)
+        Timeline.namesFollow(from: old, to: &p)
+        let now = values(p.comps[0])
+        #expect(now["n"] == 35 && now["i"] == 35 && now["l"] == 100, "\(p.comps[0].clips.map { ($0.id, $0.props["rotation"]?.expression ?? "") })")
+        // In there nothing has changed.
+        #expect(p.comp("k2") == pair)
     }
 
     /// A trail: each clip is where the one before was a moment ago. On the small stacks of the renderer it goes on from thread to thread.

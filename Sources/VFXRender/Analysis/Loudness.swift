@@ -112,8 +112,9 @@ extension Analysis {
 
     /// Quiet parts at least `minimum` seconds long, below `threshold` decibels, as seconds into the file. The words around them stay whole.
     public static func silences(_ item: MediaItem, project: ID, threshold: Double = -38, minimum: Double = 0.5) throws -> [ClosedRange<Double>] {
-        let l = try levels(item, project: project)
-        return quiet(l.db, l.seconds, threshold: threshold, minimum: minimum)
+        // (Where a picture goes on after its sound has ended, it is silent.)
+        let l = try levels(item, project: project), rest = max(0, Int(((item.duration - l.seconds) * 100).rounded()))
+        return quiet(l.db + [Float](repeating: -120, count: rest), rest > 0 ? item.duration : l.seconds, threshold: threshold, minimum: minimum)
     }
 
     /// How loud it is in a recording while nobody speaks, and while somebody does, in decibels.

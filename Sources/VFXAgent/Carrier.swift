@@ -3,6 +3,13 @@ import simd
 import VFXCore
 import VFXRender
 
+public extension Comp {
+    /// Some clips are deleted, or go into another composition: what follows them stays where it is on the picture. (A title without what moved it
+    /// is as it was before.)
+    ///   - now: the moment at which it does. Without one it is the middle of its time.
+    mutating func part(from ids: Set<ID>, _ e: Evaluator, at now: Double? = nil) { letGo(of: ids.filter { i in e.comp.clip(i).map { !Carrier.isOne($0) } ?? false }, e, at: now) }
+}
+
 /// Moves a title as one thing. All it is made of follows an invisible clip, so what its design does by itself goes on as it was. While a command is
 /// at work that clip is a rectangle as large as the title: whatever can move a clip can move it.
 public enum Carrier {
