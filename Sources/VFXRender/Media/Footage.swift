@@ -13,7 +13,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
     /// nil for animated images.
     let file: VideoFile?
     /// Tells its pictures apart from those of other files, and from its own before the file was changed.
-    private let seed: Int
+    let seed: Int
     private let make: (Footage, ID, Bool) -> Decoder
     private let store = FrameStore.shared
     private var id = 0

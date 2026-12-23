@@ -115,6 +115,8 @@ final class AppModel {
         var buttons: [Button] = []
         /// Something is being done, and this says what: it stays until that is over.
         var busy = false
+        /// How much of that is done, from 0 to 1.
+        var share: (@MainActor () -> Double)?
         static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
     }
     private(set) var toast: Toast?
@@ -141,9 +143,9 @@ final class AppModel {
     @ObservationIgnored var looked: ((NSEvent) -> Bool)?
 
     /// A short message at the bottom of the window, with buttons for what one may want to do next ("Undo", "Show in Finder").
-    func say(_ text: String, bad: Bool = false, busy: Bool = false, _ buttons: [Toast.Button] = []) {
+    func say(_ text: String, bad: Bool = false, busy: Bool = false, share: (@MainActor () -> Double)? = nil, _ buttons: [Toast.Button] = []) {
         toasts += 1
-        let t = Toast(text: text, bad: bad, id: toasts, buttons: buttons, busy: busy)
+        let t = Toast(text: text, bad: bad, id: toasts, buttons: buttons, busy: busy, share: share)
         toast = t
         toastHeld = false
         if !busy { endToast(t.id, after: buttons.isEmpty ? (bad ? 6 : 3) : 9) }
@@ -206,6 +208,7 @@ final class AppModel {
         saving?.cancel()
         unsaved = false; saveProblem = nil
         project = nil
+        Steadying.shared.prepare(nil)
         trail = []; doors = [:]
         breakGesture()
         undone = []; done = []

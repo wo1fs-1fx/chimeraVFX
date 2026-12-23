@@ -1,6 +1,7 @@
 import Foundation
 
-// Expressions turned into keyframes: what they do is looked at frame by frame, and drawn again with as few keyframes as it takes.
+// Movements turned into keyframes: what an expression does, or something in a video, is looked at frame by frame, and drawn again with as few
+// keyframes as it takes.
 
 public extension Evaluator {
     /// The same movement without the expression. nil when there is none, or when it doesn't work.
@@ -24,6 +25,13 @@ public extension Evaluator {
         }
         if out.keys.count == 1 || out.keys.allSatisfy({ $0.v == all[0] }) { out.keys = [] }
         return out
+    }
+}
+
+public extension Keyframe {
+    /// As few keyframes as it takes to come within `near` of samples that are `step` seconds apart. `value` makes the value of one of them.
+    static func through(_ samples: [[Double]], step: Double, near: Double, _ value: (Int) -> Value) -> [Keyframe] {
+        samples.count > 1 ? Fit(samples, near: near).keys(step, value) : samples.isEmpty ? [] : [Keyframe(0, value(0))]
     }
 }
 

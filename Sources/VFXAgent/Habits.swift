@@ -245,8 +245,7 @@ enum Habits {
         let key = Easing.key(word)
         if what == "transition" { return nil }
         switch key {
-        case "stabilize", "stabilise", "stabilizer", "stabilization", "stabilisation", "warpstabilizer", "stabilizevideo", "stabilizeclip", "removeshake", "deshake", "steady":
-            return "Nothing here can steady a shaky shot. Slower it looks calmer (set with “speed”: 0.6), and analyze_media with “find”: “content” shows the calmer parts of it."
+        case "stabilizevideo", "stabilizeclip", "removeshake", "deshake", "fixshake": return "add_effect with “effect”: “steady” takes the shake out of a clip."
         case "3drotate", "3drotation", "rotate3d", "rotation3d", "3dtilt", "tilt3d", "3dtransform", "basic3d": return "Turning in 3D is a property of a clip: set with rotationX (forward and back) and rotationY (to the side) in degrees; animate moves them."
         case "fliphorizontal", "flipvertical", "fliph", "flipv", "hflip", "vflip", "horizontalflip", "verticalflip", "mirrorhorizontal", "mirrorvertical": return "Flipping is a property of a clip: set with “flip”: “horizontal” or “vertical”."
         case "zoom", "zoomeffect", "slowzoom", "zoomin", "zoomout": return what.map { _ in "A slow zoom is a movement: apply_motion with “motion”: “Slow Push In” or “Slow Pull Out”. Any other is animate with “property”: “scale”." }
@@ -259,7 +258,8 @@ enum Habits {
         case "addtrack", "createtrack", "newtrack", "addlane", "createlane", "addlayer", "createlayer", "addvideotrack": return "Lanes need not be made: give a clip “lane”: 1 (or 2, -1…) and it is there."
         case "addwatermark", "watermark", "addlogo": return "Use add_text for words or add_clip for a picture, with \"position\": \"bottom right\", “opacity” and, for a picture, “scale”."
         case "faceblur", "blurface", "blurfaces", "hideface", "hidefaces", "facetracking", "trackface", "anonymize": return "add_effect with “effect”: “hideFaces” finds the faces by itself and stays on them."
-        case "trackmotion", "motiontracking", "track", "tracker", "rotoscope": return "Things aren't tracked by themselves here, only faces (add_effect hideFaces) and the main person (add_effect cutout). add_mask with an effect (blur, mosaic) covers a place, and animate moves clips along by hand."
+        case "trackcamera", "cameratracking", "cameratracker", "3dcameratracker": return "The camera itself isn't worked out, but whatever stands still in the picture can be followed: track with a “box” around it, and what is hung on that stays there."
+        case "rotoscope", "rotobrush": return "add_effect with “effect”: “cutout” cuts out the main person or thing. For anything else: add_mask, and track with “effect”: \"mask\" makes it go along with what moves."
         case "addnullobject", "addnull", "nullobject", "createnull", "addcamera": return "It isn't needed: “parent” in set lets clips follow another one, and group makes one clip of several."
         case "voiceover", "texttospeech", "tts", "generatevoice", "speak", "generatemusic", "generateaudio", "generateimage", "generatevideo", "createimage": return "That can't be made here: bring it as a file with import_media or add_clip. add_generator makes backgrounds, add_text writes."
         case "swap", "swapclips": return "Two clips change places with move {\"clip\": \"c1\", \"swap\": \"c3\"}; another order is move {\"clip\": \"c3\", \"before\": \"c1\"}."

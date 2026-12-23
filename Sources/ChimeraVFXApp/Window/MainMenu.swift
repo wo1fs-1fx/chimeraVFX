@@ -274,6 +274,7 @@ enum MainMenu {
             ActionItem("Link Clips", if: { m.selection.count > 1 }) { m.setLinked(true) },
             ActionItem("Unlink Clips", if: { m.clips.contains { $0.link != nil } }) { m.setLinked(false) },
             ActionItem("Follow a New Null", if: { m.canFollow }) { m.followNull() },
+            ActionItem("Follow Something in the Video…", if: { m.canFollowInVideo }) { m.openFollowing() },
             ActionItem("Nest Clips", "g", .option, if: some) { m.nest() },
             ActionItem("Unnest Clips", "g", [.option, .shift], if: { !m.unnestable.isEmpty }) { m.unnest() },
             ActionItem("Open Nested Clip", "]", if: { m.clip?.kind == .comp }) { if let c = m.clip?.comp { m.enter(c) } },

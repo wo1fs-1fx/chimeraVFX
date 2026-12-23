@@ -21,6 +21,11 @@ public final class RenderEngine: @unchecked Sendable {
     public var subjects: SubjectSource?
     /// Where each clip with a subject was in the frame before.
     var subjectTimes: [String: Double] = [:]
+    /// How many seconds a frame waits at most for what can take long to find out: how the camera moved in footage that is to be steadied. What was
+    /// found before is there within one. With `hurry` it doesn't wait.
+    public var patience = 1.0
+    /// What the steadied clips of each composition ask for, for one state of the project.
+    var steady: (project: Int, wishes: [ID: [ID: Steadying.Wish]]) = (0, [:])
 
     let memory = FeedbackMemory()
     let pictures = PictureCache()
@@ -78,7 +83,7 @@ public final class RenderEngine: @unchecked Sendable {
         public let problems: [ID: String]
         /// What isn't wrong and still surprises, by effect id.
         public let notes: [ID: String]
-        /// It was drawn in a hurry, with a look that isn't ready. `ChimeraFX.ready` tells when to draw it again.
+        /// It was drawn in a hurry, with a look that isn't ready, or before it was known how the camera moved. `ChimeraFX.ready` tells when to draw it again.
         public let unfinished: Bool
         public let commands: MTLCommandBuffer
         /// Everything that was sent for the frame; `commands` are the last of them.
@@ -177,7 +182,7 @@ public final class RenderEngine: @unchecked Sendable {
 
     // MARK: Effects drawn by Swift code
 
-    nonisolated(unsafe) private static var customs: [String: CustomEffect] = [:]
+    nonisolated(unsafe) private static var customs: [String: CustomEffect] = [Steadying.effect: { try FrameContext.steady($0) }]
     private static let customLock = NSLock()
 
     /// Adds the drawing of an effect whose definition says `custom: true`.

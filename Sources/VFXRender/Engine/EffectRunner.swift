@@ -349,7 +349,7 @@ extension FrameContext {
         if let media = engine.media, let item = project.item(m.clip.media) { film = { [id = project.id, viewer = "\(m.comp.id).\(m.clip.id).faces"] in media.frame(item, project: id, number: $0, viewer: viewer) } }
         let r = try seen { try finder.faces(of: frame, film: film, quick: draft, device: engine.gpu.device) }
         if !r.isSure { guesses += 1 }
-        return r.list
+        return frame.moved.map { m in r.list.map { m($0) } } ?? r.list
     }
 
     private func asset(_ a: EffectAsset, _ v: ParamValues, _ pic: Picture, _ moment: EffectMoment, at t: Double, _ source: SourceFrame?, px: Double) throws -> Tex? {
@@ -371,7 +371,7 @@ extension FrameContext {
             if let s = samples?.subject { return s }
             guard let source, let finder = engine.subjects else { return nil }
             expectSubjects(moment, finder)
-            func mask(_ f: SourceFrame) throws -> Tex? { try seen { try finder.subject(of: f, device: engine.gpu.device) }.map { Tex($0) } }
+            func mask(_ f: SourceFrame) throws -> Tex? { try seen { try finder.subject(of: f, device: engine.gpu.device) }.map { moved($0, with: f) } }
             guard let b = source.between else { return try mask(source) }
             return try between(mask(source), mask(b.next), b)
         case .faces:

@@ -198,7 +198,7 @@ enum Material {
         guard CGImageDestinationFinalize(d) else { throw CommandError("not written") }
     }
 
-    static func movie(_ url: URL, width w: Int = 320, height h: Int = 180, fps: Int = 30, seconds: Double, sound: Bool = true, hue: Double = 0.6, tone: @escaping (Double) -> Double = { 0.3 * sin(2 * .pi * 440 * $0) }) throws {
+    static func movie(_ url: URL, width w: Int = 320, height h: Int = 180, fps: Int = 30, seconds: Double, sound: Bool = true, hue: Double = 0.6, tone: @escaping (Double) -> Double = { 0.3 * sin(2 * .pi * 440 * $0) }, paint: (@Sendable (CGContext, Int) -> Void)? = nil) throws {
         let out = try AVAssetWriter(outputURL: url, fileType: .mov)
         let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h,
                                                                                   // The video hardware breaks down now and then when many programs want it.
@@ -223,7 +223,7 @@ enum Material {
                 CVPixelBufferLockBaseAddress(b, [])
                 if let g = CGContext(data: CVPixelBufferGetBaseAddress(b), width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) {
                     let k = Double(i) / Double(frames)
-                    draw(g, w, h, hue: k < 0.5 ? hue : hue + 0.47, k: k)
+                    if let paint { paint(g, i) } else { draw(g, w, h, hue: k < 0.5 ? hue : hue + 0.47, k: k) }
                 }
                 CVPixelBufferUnlockBaseAddress(b, [])
                 fit.append(b, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: CMTimeScale(fps)))

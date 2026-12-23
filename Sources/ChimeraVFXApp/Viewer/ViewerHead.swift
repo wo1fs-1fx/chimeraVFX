@@ -29,9 +29,10 @@ struct ViewerHead: View {
     var body: some View {
         GeometryReader { g in
             HStack(spacing: 2) {
-                tools
+                tools(all: g.size.width > 480 || model.viewer.tool != .follow)
                 Spacer(minLength: 8)
                 DrawChoice(look: view.look, viewer: model.viewer, words: g.size.width > 640)
+                FollowChoice(model: model, words: g.size.width > 560)
                 if g.size.width > 640 { StageHint(look: view.look); Spacer(minLength: 8) }
                 ProblemSign(model: model, view: view)
                 BeforeButton(model: model, look: view.look, words: g.size.width > 480)
@@ -45,16 +46,19 @@ struct ViewerHead: View {
         .disabled(!view.look.isOpen)
     }
 
-    private var tools: some View {
+    /// (With little room there is only the arrow beside the choices for following something: it is the way out.)
+    private func tools(all: Bool) -> some View {
         HStack(spacing: 2) {
             tool(.select, "cursorarrow", "Select and move (V)")
-            Line(vertical: true).frame(height: 14).padding(.horizontal, 4)
-            tool(.rectangle, "rectangle", "Rectangle (Q): a new shape, or a mask on the selected clip")
-            tool(.ellipse, "circle", "Ellipse (Q again): a new shape, or a mask on the selected clip")
-            tool(.pen, "scribble.variable", "Pen (W): a new shape, or a mask on the selected clip")
-            tool(.text, "character.cursor.ibeam", "Text: click on the picture and write")
-            Line(vertical: true).frame(height: 14).padding(.horizontal, 4)
-            tool(.crop, "crop", "Crop the selected clip (C)")
+            if all {
+                Line(vertical: true).frame(height: 14).padding(.horizontal, 4)
+                tool(.rectangle, "rectangle", "Rectangle (Q): a new shape, or a mask on the selected clip")
+                tool(.ellipse, "circle", "Ellipse (Q again): a new shape, or a mask on the selected clip")
+                tool(.pen, "scribble.variable", "Pen (W): a new shape, or a mask on the selected clip")
+                tool(.text, "character.cursor.ibeam", "Text: click on the picture and write")
+                Line(vertical: true).frame(height: 14).padding(.horizontal, 4)
+                tool(.crop, "crop", "Crop the selected clip (C)")
+            }
         }
     }
 
@@ -110,6 +114,7 @@ extension ViewerView {
         case .pen: return (maskable != nil ? "Click" : k?.isBlankShape ?? false ? "Draw the shape: click" : "New shape: click") + " for corners, drag for curves"
         case .text: return "Click where the text should go, or drag to set its width"
         case .crop: return name.map { "Crop \($0), then press ↩" }
+        case .follow: return model.viewer.following?.goesOn != true ? "Put the box around what should be followed, then press ↩" : "Where it shows again, put the box around it, then press ↩"
         }
     }
     private func short(_ k: Clip) -> String { "“\(k.name.count > 24 ? k.name.prefix(23) + "…" : k.name)”" }

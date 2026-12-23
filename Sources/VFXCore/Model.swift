@@ -583,6 +583,11 @@ public struct Comp: Hashable, Sendable, Identifiable {
 
     public func clip(_ id: ID?) -> Clip? { id.flatMap { i in clips.first { $0.id == i } } }
     public func index(_ id: ID?) -> Int? { id.flatMap { i in clips.firstIndex { $0.id == i } } }
+    /// A name that no clip has yet: "Rectangle", then "Rectangle 2". Lists and expressions know clips by their names.
+    public func freeName(_ n: String) -> String {
+        let taken = Set(clips.map(\.name))
+        return n.isEmpty || !taken.contains(n) ? n : (2...).lazy.map { "\(n) \($0)" }.first { !taken.contains($0) } ?? n
+    }
 
     /// The nearest frame boundary.
     public func snapToFrame(_ t: Double) -> Double { rate.time(ofFrame: rate.nearestFrame(t)) }

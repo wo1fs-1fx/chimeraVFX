@@ -61,6 +61,7 @@ enum Guide {
     - Titles have at most six words, are big, stay inside the frame, and stay for a second plus 0.3 for each word.
     - Movement speeds up and slows down (an ease). Only slow zooms over a whole clip are linear.
     - One look for all of it, one kind of transition, one or two strong effects where they matter. Most cuts need nothing.
+    - Nothing shakes that shouldn't: add_effect with "effect": "steady" calms what was filmed by hand, and pans stay.
     - No black bars: fit_media. Music under a voice at 25 to 35 percent, or with the effect ducking.
     - It ends on purpose: with the music, a last title or a fade (add_transition with "at": "end").
     """
@@ -240,6 +241,7 @@ enum Guide {
     - Directions: "direction": "left" (or up, "from the top", horizontal…), or in the name: "wipe up", "slide in left", "fade to white".
     - Animation: animate moves one property from … to … between two times of the clip (0 is its start). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
       A title moves, turns, grows and fades as a whole, whichever of its clips is named. Words, letters, colors and effects are those of the clip that is named.
+    - Titles and stickers stick to what moves in a video: {"op": "track", "project": "trip", "clip": "c1", "box": "40, 25, 52, 48", "at": 2, "attach": "c5"}. The box: left, top, right, bottom in percent of the render_frame at that moment. Or "follow": "face".
     - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
     - Colors: names (gold, hot pink) or "#RRGGBB", with two more digits for how opaque.
     - Places: "center", "top left", "bottom", "x, y" in pixels from the middle (y goes down), or "50%, 80%" from the top left corner.

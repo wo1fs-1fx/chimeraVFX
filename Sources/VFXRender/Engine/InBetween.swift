@@ -74,9 +74,21 @@ extension FrameContext {
     /// What a video clip shows at a moment: the time of its picture, and where it doesn't repeat pictures and is between two of them, the time of
     /// the next one and how far on the way to it the moment is.
     func moment(of clip: Clip, _ item: MediaItem, _ comp: Comp, at t: Double) -> (now: Double, next: Double?, part: Double) {
-        let e = evaluator(comp), now = e.pictureTime(clip, at: t)
-        guard slowMotion(of: clip) != .repeatFrames, let way = engine.media?.way(item, project: project.id, at: now) else { return (now, nil, 0) }
-        let steps = strides(of: clip, comp, at: t)
+        evaluator(comp).moment(of: clip, at: t, frame: stride ?? comp.frame, filling: filling) { engine.media?.way(item, project: project.id, at: $0) }
+    }
+    func strides(of clip: Clip, _ comp: Comp, at t: Double) -> [Double] { evaluator(comp).strides(of: clip, at: t, frame: stride ?? comp.frame) }
+
+    /// What a clip shows between its pictures: what was chosen for it, or for the composition it is in where that is played slowly.
+    func slowMotion(of clip: Clip) -> SlowMotion { clip.slowMotion == .repeatFrames ? filling : clip.slowMotion }
+}
+
+extension Evaluator {
+    /// The same for whoever knows the times of the pictures: `way` tells where a time is between two of them. `filling` is what is shown there when
+    /// nothing was chosen for the clip.
+    func moment(of clip: Clip, at t: Double, frame: Double, filling: SlowMotion = .repeatFrames, way: (Double) -> (next: Double, part: Double, rate: Double)?) -> (now: Double, next: Double?, part: Double) {
+        let now = pictureTime(clip, at: t)
+        guard clip.slowMotion != .repeatFrames || filling != .repeatFrames, let way = way(now) else { return (now, nil, 0) }
+        let steps = strides(of: clip, at: t, frame: frame)
         // Where it stands still it is one picture as it was taken.
         if !steps.contains(where: { $0 > 1e-6 }) || steps.contains(where: { $0 < 1e-6 }) { return (way.part > 0.499 ? way.next : now, nil, 0) }
         // At the pace of its pictures each of them shows once, also when they never fall exactly on a frame.
@@ -85,15 +97,14 @@ extension FrameContext {
         return (now, way.next, way.part)
     }
 
-    /// What a clip shows between its pictures: what was chosen for it, or for the composition it is in where that is played slowly.
-    func slowMotion(of clip: Clip) -> SlowMotion { clip.slowMotion == .repeatFrames ? filling : clip.slowMotion }
-
     /// How far a clip gets in what it plays from frame to frame: with the one before and the one after.
-    func strides(of clip: Clip, _ comp: Comp, at t: Double) -> [Double] {
-        let e = evaluator(comp), now = e.pictureTime(clip, at: t), frame = stride ?? comp.frame
-        return [t - frame, t + frame].filter { $0 > -.sameTime && $0 < clip.duration - .sameTime }.map { abs(e.pictureTime(clip, at: $0) - now) }
+    func strides(of clip: Clip, at t: Double, frame: Double) -> [Double] {
+        let now = pictureTime(clip, at: t)
+        return [t - frame, t + frame].filter { $0 > -.sameTime && $0 < clip.duration - .sameTime }.map { abs(pictureTime(clip, at: $0) - now) }
     }
+}
 
+extension FrameContext {
     /// The ways between two pictures of the same size. `pair` stands for the two.
     func ways(_ a: Tex, _ b: Tex, pair: Int) -> Ways? {
         var h = Hasher()

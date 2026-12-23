@@ -142,6 +142,7 @@ struct ExtraBody: View, Equatable {
         func loops(_ o: Clip) -> Bool { var x: Clip? = o, n = 0; while let y = x, n < 200 { if ids.contains(y.id) { return true }; x = c.clip(y.parent); n += 1 }; return false }
         let list = stack.filter { $0.kind != .audio && !loops($0) }
         return [.act("Nothing", on: k.parent == nil) { desk.model.follow(nil) }, .act("New Null", image: Menus.symbol(Theme.symbol(.null))) { desk.model.followNull() }]
+            + (desk.model.canFollowInVideo ? [.act("Something in the Video…", image: Menus.symbol("scope")) { desk.model.openFollowing() }] : [])
             + (list.isEmpty ? [] : [.line]) + list.map { o in item(o, list, on: o.id == k.parent) { desk.model.follow(o.id) } }
     }
 

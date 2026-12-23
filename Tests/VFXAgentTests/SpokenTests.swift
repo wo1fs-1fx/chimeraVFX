@@ -13,7 +13,7 @@ import VFXCore
             "render_video": "export_video", "get_timeline": "read_project", "add_video": "add_clip", "add_audio_track": "add_clip", "insert_clip": "add_clip", "addVideoToTimeline": "add_clip", "add_image_to_timeline": "add_clip",
             "load_media": "import_media", "upload_file": "import_media", "add_text_overlay": "add_text", "create_text_layer": "add_text", "add_subtitle": "add_captions", "burn_subtitles": "add_captions",
             "cut_segment": "delete_range", "remove_section": "delete_range", "razor": "split", "split_clip_at_playhead": "split", "delete_clip": "delete_clips", "remove_layer": "delete_clips", "move_clip": "move", "reorder_clips": "move",
-            "set_opacity": "set", "set_volume": "set", "change_speed": "set", "add_keyframe": "animate", "set_keyframes": "animate", "apply_filter": "add_effect", "add_vhs_effect": "add_effect", "remove_filter": "remove_effect",
+            "set_opacity": "set", "set_volume": "set", "change_speed": "set", "add_keyframe": "animate", "set_keyframes": "animate", "apply_filter": "add_effect", "add_vhs_effect": "add_effect", "stabilize_video": "add_effect", "stabilize_clip": "add_effect", "warp_stabilizer": "add_effect", "remove_filter": "remove_effect",
             "add_crossfade": "add_transition", "crossfade_transition": "add_transition", "apply_lut": "apply_look", "color_grade": "apply_look", "get_screenshot": "render_frame", "preview_frame": "render_frame", "generate_storyboard": "contact_sheet",
             "new_sequence": "create_project", "create_composition": "create_project", "detect_beats": "analyze_media", "get_video_info": "look_at_media", "ffprobe": "look_at_media", "list_filters": "list_effects",
         ]
@@ -21,7 +21,7 @@ import VFXCore
             var given: [String: JSON] = [:]
             #expect((Op.find(word)?.name ?? Habits.command(word, &given)?.op.name) == op, "\(word) leads to \(Op.find(word)?.name ?? Habits.command(word, &given)?.op.name ?? "nothing")")
         }
-        #expect(CommandEngine.unknown("stabilize_video").contains("steady") && CommandEngine.unknown("play_video").contains("contact_sheet"))
+        #expect(CommandEngine.unknown("remove_shake").contains("steady") && CommandEngine.unknown("play_video").contains("contact_sheet"))
     }
 
     // MARK: Arguments
