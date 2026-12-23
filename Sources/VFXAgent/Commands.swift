@@ -433,8 +433,8 @@ public final class CommandEngine: @unchecked Sendable {
     private static func settle(_ r: inout CommandResult, _ op: Op) {
         guard r.ok, r.changed == false, op.use == .changes, !["undo", "redo"].contains(op.name) else { return }
         r.warnings = r.warnings.map(withoutUndo).filter { !$0.isEmpty }
-        // (What it says is so, and was so before. Read as done just now, undo took back something else.)
-        if !["Nothing", "No ", "There is nothing", "That is done"].contains(where: r.message.hasPrefix), !["analyze_media", "versions", "import_media", "relink_media"].contains(op.name) { r.message = still + (r.message.hasPrefix("The title ") ? "t" + r.message.dropFirst() : r.message) }
+        // (What it says is so, and was so before. Read as done just now, undo took back something else. A `style` without a clip only tells what fits.)
+        if !["Nothing", "No ", "There is nothing", "That is done"].contains(where: r.message.hasPrefix), !r.message.contains("Nothing was changed"), !["analyze_media", "versions", "import_media", "relink_media"].contains(op.name) { r.message = still + (r.message.hasPrefix("The title ") ? "t" + r.message.dropFirst() : r.message) }
     }
 
     static let still = "Nothing to change, it is like that already: "

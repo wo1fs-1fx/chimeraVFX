@@ -212,6 +212,12 @@ enum Motion {
             })
         }
         guard given["property"] == nil else { return }
+        // "motion": "typewriter" is a ready-made one, "type": "opacity" is what moves.
+        for k in rest.keys.sorted() where ["motion", "animation", "preset", "type", "style", "effect", "name", "kind"].contains(Easing.key(k)) {
+            guard let w = rest[k]?.text else { continue }
+            if Setter.known.contains(Easing.key(w)), given["from"] != nil || given["to"] != nil || given["keyframes"] != nil { (given["property"], rest[k]) = (.string(w), nil); return }
+            if given["from"] == nil, given["to"] == nil, given["keyframes"] == nil, called(w) || !MotionWords.meant(w).isEmpty, let op = Op.find("apply_motion") { throw Detour(op: op, args: given.merging(rest) { a, _ in a }, note: "“\(w)” is a ready-made movement, so apply_motion was used.") }
+        }
         let all = (given["keyframes"]?.array ?? []) + ["from", "to"].compactMap { given[$0].map(Call.unpacked) }
         let names = Set(all.flatMap { Array(($0.object ?? [:]).keys) }).filter { !own.contains(Easing.key($0)) }
         if !names.isEmpty { given["property"] = .list(names == ["x", "y"] ? ["position"] : names.sorted()) }

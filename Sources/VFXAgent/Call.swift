@@ -82,6 +82,8 @@ final class Call {
             return w.count == 1 && (Habits.things.contains(w[0]) || Habits.sounds.contains(w[0]) || ["element", "elements", "item", "items", "object", "objects", "segment", "segments"].contains(w[0])) && Finder.ids(rest[k]) != nil
         }
         if let own, named.count == 1, let v = rest.removeValue(forKey: named[0]) { given[own] = v; warn("“\(named[0])” was taken as “\(own)”.") }
+        // ("layer" is the lane for some commands.)
+        if let own, given[own] == nil, Finder.ids(given["lane"]) != nil, let v = given.removeValue(forKey: "lane") { given[own] = v; warn("“\(v.text ?? "")” is no lane, so it was taken as “\(own)”.") }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref, warnings) }
         lengthOfPart()
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
@@ -363,6 +365,7 @@ final class Call {
             // (With other values in it than those that were asked for it was sent as it stood.)
             let f = op.use == .none ? nil : try finder(try project())
             if op.name == "set", let o = said["set"].map(Call.unpacked)?.object ?? (said["set"] == nil && wrong.isEmpty ? rest : nil), case let real = o.filter({ n, v in f.map { fits(n, v, $0) } ?? true }) { said["set"] = real.isEmpty ? nil : .object(real) }
+            if said["clip"] == "?" { said["clip"] = f.flatMap { Habits.one(op.said, $0.comp) }.map(JSON.string) }
             let e = try Missing.example(op, said, f)
             // Which clip is meant only the one who asks can know.
             let choice = f.flatMap { f in op.arg("clip")?.required ?? false && given["clip"] == nil && f.comp.clips.count > 1 ? "Clips: \(Finder.some(f.comp.clips.filter { !Carrier.isOne($0) }.sorted { $0.start < $1.start })). " : nil } ?? ""
