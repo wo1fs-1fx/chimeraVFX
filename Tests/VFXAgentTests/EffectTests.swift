@@ -282,6 +282,8 @@ import VFXRender
         b.ok(["op": "add_effect", "clip": "c1", "effect": "vhs"]); b.ok(["op": "add_effect", "clip": "c2", "effect": "glow"])
         let r = b.ok(["op": "add_effect", "clip": "c1, c2", "effect": "vhs, glow"])
         #expect(r.message.hasPrefix("Added Glow (") && r.message.contains(") to c1 “Solid” and VHS Tape (") && r.warnings == ["c1 “Solid” had VHS Tape already and c2 “Solid” had Glow already, so those weren't added again."], "\(r.all)")
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path)]), two = b.ok(["op": "add_effect", "clip": .string("\(song.clip), c5"), "effect": "vignette, reverb"])
+        #expect(two.warnings == ["\(b.k(song.clip).label) can't have Vignette and c5 “Solid” can't have Reverb."] && b.k("c5").effects.map(\.type) == ["vignette"], "\(two.all)")
         let oval: JSON = ["op": "add_mask", "clip": "c3", "shape": "ellipse"], m = b.ok(oval).data["mask"]?.text ?? "", again = b.ok(oval)
         #expect(again.message.hasPrefix("Nothing was added: c3 “Solid” has this mask already (\(m)). To change it: set_mask {") && b.k("c3").masks.count == 1, "\(again.all)")
         for c in try calls(again.message) { b.ok(c) }

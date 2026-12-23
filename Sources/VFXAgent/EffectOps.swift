@@ -608,15 +608,15 @@ public enum Effects {
         struct There: Error { var had: [(clip: Clip, effect: ID)]; var name: String }
         func change(_ p: inout Project) throws -> (([(clip: ID, changes: [String])], [ID], ID, Project), String) {
             let f = try call.finder(p), clips = try f.editable()
-            var done: [(clip: ID, changes: [String])] = [], ids: [ID] = [], odd: [Clip] = [], small: [Clip] = [], had: [(clip: Clip, effect: ID)] = []
+            var done: [(clip: ID, changes: [String])] = [], ids: [ID] = [], odd: [(clip: Clip, effect: String)] = [], small = odd, had: [(clip: Clip, effect: ID)] = []
             given = []
             for k in once(clips, call) {
                 var said: [String] = []
                 for w in list {
                     let settings = w.settings.merging(settings) { a, _ in a }, name = Words.fitting(w.name, settings), d = try def(name, kinds, "effect", over: first ?? k)
                     // With "all" the ones it can't work on are left out.
-                    if clips.count > 1, d.kind == .audio ? !k.kind.hasAudio : !k.kind.isVisual { odd.append(k); continue }
-                    if [.text, .shape].contains(k.kind), isFrame(d), clips.contains(where: { $0.kind.isVisual && ![.text, .shape, .null].contains($0.kind) }) { small.append(k); continue }
+                    if clips.count > 1, d.kind == .audio ? !k.kind.hasAudio : !k.kind.isVisual { odd.append((k, d.name)); continue }
+                    if [.text, .shape].contains(k.kind), isFrame(d), clips.contains(where: { $0.kind.isVisual && ![.text, .shape, .null].contains($0.kind) }) { small.append((k, d.name)); continue }
                     let m = try mask.map { m -> ID in
                         guard let x = k.masks.first(where: { $0.id == m || Easing.key($0.name) == Easing.key(m) }) else { throw CommandError("\(k.label) has no mask “\(m)”.\(k.masks.isEmpty ? " Add one with add_mask." : " It has: \(k.masks.map(\.id).joined(separator: ", ")).")") }
                         return x.id
@@ -636,8 +636,8 @@ public enum Effects {
                 call.warn("\(Read.list(there)), so \(had.count == 1 ? "that one wasn't" : "those weren't") added again.")
             }
             // (That the music of "all" has no picture goes without saying.)
-            if !odd.isEmpty, !isAll(call) { call.warn("\(Finder.some(odd)) can't have it and stayed as \(odd.count == 1 ? "it was" : "they were").") }
-            if !small.isEmpty { call.warn("It is a frame for whole pictures, so \(Finder.some(small)) stayed as \(small.count == 1 ? "it was" : "they were").") }
+            if !odd.isEmpty, !isAll(call) { call.warn(list.count == 1 ? "\(Finder.some(each(odd))) can't have it and stayed as \(odd.count == 1 ? "it was" : "they were")." : "\(Read.list(each(odd).map { k in "\(k.label) can't have \(Read.list(odd.filter { $0.clip.id == k.id }.map(\.effect), "or"))" })).") }
+            for n in Set(small.map(\.effect)).sorted() { call.warn("\(n) is a frame for whole pictures, so \(Finder.some(small.filter { $0.effect == n }.map(\.clip))) didn't get it.") }
             return ((done, ids, f.comp.id, p), "Add \(used(ids, p.comp(f.comp.id)).map(\.name).joined(separator: ", "))")
         }
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project)
