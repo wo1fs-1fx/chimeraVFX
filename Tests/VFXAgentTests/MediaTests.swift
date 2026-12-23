@@ -143,6 +143,21 @@ import VFXRender
             #expect(try Data(contentsOf: folder.appendingPathComponent("film.mp4")) == film && Data(contentsOf: folder.appendingPathComponent("still.png")) == still)
         }
     }
+
+    /// "overwrite" was said of film.avi, and the film.mp4 beside it, which nobody had named, was gone.
+    @Test func overwriteIsForTheFileThatWasNamed() throws {
+        let b = try Bench.trip(width: 64, height: 36), mine = ["film.mp4", "film.srt"].map(b.folder.appendingPathComponent)
+        func place(_ name: String) -> String { b.folder.appendingPathComponent(name).path }
+        b.ok(["op": "add_solid", "color": "teal", "duration": 0.2]); b.ok(["op": "add_captions", "captions": [["start": 0, "end": 0.2, "text": "Hi"]]])
+        for u in mine { try Data("Mine".utf8).write(to: u) }
+        for (more, end) in [([:], "mp4"), (["format": "srt"], "srt")] as [([String: JSON], String)] {
+            let r = b.ok(.object(["op": "export_video", "file": .string(place("film.avi")), "overwrite": true].merging(more) { $1 }))
+            #expect(r.data["file"]?.text == place("film 2.\(end)") && r.warnings.contains { $0.contains("“film.\(end)”, which is not the file you named, so this one is “film 2.\(end)”. To replace it: export_video {") && $0.contains(#""file": "\#(place("film.\(end)"))""#) }, "\(r.all)")
+        }
+        #expect(try mine.allSatisfy { try String(contentsOf: $0, encoding: .utf8) == "Mine" })
+        // One that was made here by such a call is replaced by the next.
+        for _ in 0..<2 { #expect(b.ok(["op": "export_video", "file": .string(place("new.avi")), "overwrite": true]).data["file"]?.text == place("new.mp4")) }
+    }
 }
 
 /// How words are understood when they aren't quite right.

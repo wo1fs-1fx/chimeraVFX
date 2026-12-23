@@ -475,6 +475,7 @@ import VFXRender
         #expect(try MediaProbe.inspect(u).width == 640)
         #expect(b.ok(["op": "export_video", "file": .string(u.path), "size": 720, "to": 0.2, "overwrite": true]).warnings == ["“720” was read as 720p, which is 1280×720 here."])
         b.no(["op": "export_video", "file": .string(u.path), "max_mb": "1 KB"], "don't fit into a file")
+        b.no(["op": "export_video", "size": 50], #"For 50% of the frame: export_video {"project": "trip", "size": "50%"}. For a file of 50 MB: export_video {"project": "trip", "max_mb": 50}."#)
         // What is said beside a shape counts as well.
         #expect(b.ok(["op": "export_video", "file": .string(u.path), "format": "landscape", "quality": "small", "max_mb": 3, "to": 0.2, "overwrite": true]).warnings.isEmpty)
     }

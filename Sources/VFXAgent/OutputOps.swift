@@ -291,6 +291,9 @@ enum Output {
             call.warn(most == nil ? "“\(z)” says how large the file may be, so it was read as \"max_mb\": \(m.short)." : "“size” is about the picture and “\(z)” about the file. For that “max_mb” was sent too, so “size” was left out.")
             (most, asked) = (most ?? m, nil)
         }
+        if let z = asked, let n = Double(z), n > 1, n <= 100 {
+            throw CommandError("“size”: \(z) can mean two things. For \(z)% of the frame: \(call.again(["size": .string("\(z)%")])). For a file of \(z) MB: \(call.again(["size": .null, "max_mb": .number(n)])).")
+        }
         if let z = asked {
             let r = try size(z, c, p, note: call.warn), shape = Double(r.w) / Double(r.h), own = Double(c.width) / Double(c.height)
             s.width = r.w; s.height = r.h
@@ -323,7 +326,7 @@ enum Output {
             url = (isEnding ? url.deletingPathExtension() : url).appendingPathExtension(end)
             if isEnding { call.warn("The file ends in .\(end) instead of .\(own), to fit what is in it.") }
         }
-        url = try free(url, named: path != nil, call)
+        url = try free(url, named: path != nil, other: isEnding && own != end && s.format != .png, call)
         if let path, !["/", "~", "file:"].contains(where: path.hasPrefix) { call.warn("“file” is no full path, so it is in the usual folder. If you were told another place, export it again with the full path.") }
         let bad = Check.structure(p).filter { $0.level == .problem }
         bad.prefix(4).forEach { call.warn($0.line) }
@@ -341,10 +344,15 @@ enum Output {
     }
 
     /// The place itself, when nothing is there yet or it may be replaced; else the same with a number.
-    private static func free(_ url: URL, named: Bool, _ call: Call) throws -> URL {
+    /// - Parameter other: it got another ending than it was asked for with. What is there under that name nobody has named.
+    private static func free(_ url: URL, named: Bool, other: Bool, _ call: Call) throws -> URL {
         let free = Exporter.freeName(url), isThere = FileManager.default.fileExists(atPath: url.path), used = isThere ? try used(url, call) : nil
         if try call.flag("overwrite") ?? false, isThere {
-            guard let used else { return url }
+            if used == nil, !other || call.engine.exports.all.contains(where: { $0.url.path == url.path }) { return url }
+            guard let used else {
+                call.warn("There already is a “\(url.lastPathComponent)”, which is not the file you named, so this one is “\(free.lastPathComponent)”. To replace it: \(call.again(["file": .string(url.path)])).")
+                return free
+            }
             throw CommandError("\(used), so nothing is written over it. Take another name: \(call.again(["file": .string(free.path), "overwrite": .null])).")
         }
         if free != url, named { call.warn(used.map { "\($0), so this one is “\(free.lastPathComponent)”." } ?? "There already is a “\(url.lastPathComponent)”, so this one is “\(free.lastPathComponent)”. Send \"overwrite\": true to replace it.") }
@@ -366,8 +374,9 @@ enum Output {
         }
         guard !cues.isEmpty else { throw CommandError("There are no captions \(from > 0 || to.isFinite ? "in this part" : "on the timeline"). add_captions puts them there.") }
         var url = try file(path ?? p.name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-"), ending, call)
-        if url.pathExtension.lowercased() != ending { url = url.deletingPathExtension().appendingPathExtension(ending) }
-        url = try free(url, named: path != nil, call)
+        let other = url.pathExtension.lowercased() != ending
+        if other { url = url.deletingPathExtension().appendingPathExtension(ending) }
+        url = try free(url, named: path != nil, other: other, call)
         let write = { [url, cues] in
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Captions(cues).write(to: url)
