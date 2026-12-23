@@ -15,6 +15,35 @@ enum Habits {
         return (name == "delete_clips" ? taking(word, op) : about(word, op), "“\(word)” is called \(name) here\(with.isEmpty ? "" : ", with \(with)").")
     }
 
+    /// "fade" joins two clips, or all of them, unless it says which end is meant: {"in": 1, "out": 2}, {"type": "out"}. Then the clip fades there, or the
+    /// whole video when none is named.
+    static func fade(_ word: String, _ given: inout [String: JSON]) -> (op: Op, note: String)? {
+        let key = Easing.key(word), both = ["fadeinout", "fadeinandout", "addfadeinout", "fadeinfadeout"].contains(key)
+        guard both || ["fade", "addfade", "applyfade", "fadeclip", "fadevideo"].contains(key) else { return nil }
+        var o = given
+        for box in ["arguments", "args", "input", "parameters", "params", "settings"] { if let inner = o[box].map({ Call.unpacked($0) })?.object { o[box] = nil; o.merge(inner) { a, _ in a } } }
+        var ends = Motion.fades(&o)
+        if ends.isEmpty, both { ends = [(false, nil), (true, nil)] }
+        guard !ends.isEmpty else { return nil }
+        if o.keys.contains(where: { ["clip", "clips", "clipid", "clipids", "id", "ids", "target"].contains(Easing.key($0)) }) {
+            o["motion"] = ends.count == 2 ? "fade" : ends[0].out ? "fade out" : "fade in"
+            if ends.count == 2 { for e in ends { o[e.out ? "out" : "in"] = e.long ?? true } } else if let l = ends[0].long { o["duration"] = o["duration"] ?? l }
+            given = o
+            return Op.find("apply_motion").map { ($0, "“\(word)” is called apply_motion here, with \"motion\": \"fade in\" or \"fade out\".") }
+        }
+        func at(_ out: Bool) -> JSON { out ? "end" : 0 }
+        let note = "“\(word)” is called add_transition here, with \"at\": 0 for the start of the video and \"end\" for its end."
+        if ends.count == 2, ends[0].long != ends[1].long, o["duration"] == nil {
+            let steps = ends.map { e in JSON.object(o.merging(["op": "add_transition", "at": at(e.out), "duration": e.long ?? .null]) { $1 }) }
+            given = ["ops": .array(steps)]
+            return Op.find("batch").map { ($0, note) }
+        }
+        o["at"] = ends.count == 2 ? "0, end" : at(ends[0].out)
+        if let l = ends[0].long { o["duration"] = o["duration"] ?? l }
+        given = o
+        return Op.find("add_transition").map { ($0, note) }
+    }
+
     /// Only which command it would be.
     static func op(_ word: String) -> Op? { var none: [String: JSON] = [:]; return command(word, &none)?.op }
 

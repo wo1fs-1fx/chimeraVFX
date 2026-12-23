@@ -205,6 +205,9 @@ import VFXRender
         #expect(try b.clip("c2").effects.map(\.type) == ["vhs", "filmGrain", "vignette"])
         b.ok(["op": "reorder_effects", "clip": "c2", "effect": "vignette", "to": "first"])
         #expect(try b.clip("c2").effects.map(\.type) == ["vignette", "vhs", "filmGrain"])
+        // A preset with a change of its own, sent again, changes nothing: no “28% → 30%” is told then.
+        let fine: JSON = ["op": "set_effect", "clip": "c2", "effect": "filmGrain", "preset": "Fine Stock", "settings": ["amount": 30]]
+        #expect(b.ok(fine).message.contains("preset Fine Stock, amount") && b.ok(fine).message == "Nothing to change: it is like that already.")
         // The tape is there already, with the same settings.
         #expect(b.ok(["op": "copy_effects", "from": "c2", "to": "c3, c5"]).message.contains("Copied Vignette, Film Grain from c2"))
         #expect(try b.clip("c3").effects.map(\.type) == ["vhs", "vignette", "filmGrain"])

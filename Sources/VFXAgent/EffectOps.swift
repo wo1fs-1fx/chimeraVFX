@@ -1437,7 +1437,8 @@ public enum Effects {
                     said += Settings.wake(&x.effects[i].params, for: given.map(\.spec.id), d, note: call.warn).map { "\($0.spec.id) \($0.spec.describe($0.value))" }
                 }
                 let now = p.comp(f.comp.id)?.clip(k.id) ?? k
-                if !said.isEmpty { done.append((k.id, ["\(now.effects.first { $0.id == e.id }.map { Show.named($0, now) } ?? d.name): \(said.map { $0.replacingOccurrences(of: "\(d.id).", with: "") }.joined(separator: ", "))"])) }
+                // (A preset and what was changed of it, sent again, end where they were.)
+                if !said.isEmpty, now.effects.first(where: { $0.id == e.id }) != e { done.append((k.id, ["\(now.effects.first { $0.id == e.id }.map { Show.named($0, now) } ?? d.name): \(said.map { $0.replacingOccurrences(of: "\(d.id).", with: "") }.joined(separator: ", "))"])) }
                 ids.append(e.id)
             }
             if ids.isEmpty { throw CommandError("None of these clips has \(name.flatMap { every ? Optional<String>.none : "an effect “\($0)”" } ?? "an effect"): \(Finder.some(clips)).") }

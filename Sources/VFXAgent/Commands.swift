@@ -146,6 +146,9 @@ public final class CommandEngine: @unchecked Sendable {
         }
         for k in ["op", "command", "tool", "action", "cmd", "method", "function", "tool_name", "operation", "name"] {
             guard let name = o[k]?.text, k != "name" || o["arguments"] != nil || o["args"] != nil || o["input"] != nil || o["parameters"] != nil else { continue }
+            var own = o
+            own[k] = nil
+            if let h = Habits.fade(name, &own) { return (h.op, own, h.note) }
             guard let op = Op.find(name) else {
                 // {"command": "add_text trip text=Hello"}: a line for the shell.
                 let line = Line.split(name)
