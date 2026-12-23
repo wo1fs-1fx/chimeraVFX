@@ -1075,15 +1075,14 @@ public enum Effects {
 
     /// “VHS and glow” are two, where nothing is called that (“black and white” is one). A word like “dark and moody” rather means a look, unless both are names of effects.
     private static func apart(_ w: Wanted) -> [Wanted] {
-        let kinds: Set<EffectDef.Kind> = [.filter, .audio], parts = w.name.replacingOccurrences(of: #"\s*(\+|&|\b(and|plus|with)\b)\s*"#, with: ",", options: [.regularExpression, .caseInsensitive]).split(separator: ",").map(String.init)
+        let kinds: Set<EffectDef.Kind> = [.filter, .audio]
         // “VHS with strong noise” and “glow with a radius of 20”: what comes after it is a setting of that one.
         if let r = w.name.range(of: #"\s+with\s+(an?\s+)?"#, options: [.regularExpression, .caseInsensitive]), case let name = String(w.name[..<r.lowerBound]), case let rest = String(w.name[r.upperBound...]), let d = base(name) {
             let at = rest.range(of: #"(\s+of)?\s+\d+(\.\d+)?\s*(%|px)?$"#, options: .regularExpression)
             let own = at.map { (of: String(rest[..<$0.lowerBound]), how: rest[$0].replacingOccurrences(of: "of", with: "").trimmingCharacters(in: .whitespaces)) } ?? Words.portion(rest) { _, of in d.param(of) != nil }.map { (of: $0.of, how: $0.how) }
             if let own, d.param(own.of) != nil { return [Wanted(name: name, settings: [own.of: .string(own.how)].merging(w.settings) { $1 }, preset: w.preset)] }
         }
-        // (“Black and white and grain” are two.)
-        let all = parts.reduce(into: [String]()) { l, n in if let a = l.last, Words.known("\(a) and \(n)", kinds) != nil { l[l.count - 1] = "\(a) and \(n)" } else { l.append(n) } }
+        let all = pieces(w.name)
         func isLook(_ n: String) -> Bool { let k = Easing.key(dosed(n)?.look ?? n); return LookStore.shared.all.contains { [Easing.key($0.id), Easing.key($0.name)].contains(k) } }
         // (“More contrast and less color” are two wishes for one tool.)
         guard all.count > 1, Words.known(w.name, kinds) == nil, !isLook(w.name), EffectRegistry.shared["colorAdjust"].flatMap({ grade(w.name, $0) }) == nil else { return [w] }
@@ -1097,6 +1096,12 @@ public enum Effects {
         let isMore = all.allSatisfy { properties[Easing.key($0)] != nil } || whole == "apply_motion" && MotionWords.meant(w.name).count < all.count && !all.allSatisfy { isElse($0) && !isOwn($0) } || whole == "apply_look" && all.contains(where: isLook)
         guard all.allSatisfy({ n in (whole == nil || isMore) && isElse(n) || base(n) != nil && (whole == nil || isMore || whole == "apply_motion" || isCalled(n)) }) else { return [w] }
         return all.map { Wanted(name: $0, settings: w.settings, preset: w.preset) }
+    }
+
+    /// What “and”, “with” and commas hold together. (“Black and white and grain” are two.)
+    private static func pieces(_ name: String) -> [String] {
+        let parts = name.replacingOccurrences(of: #"\s*(\+|&|\b(and|plus|with)\b)\s*"#, with: ",", options: [.regularExpression, .caseInsensitive]).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return parts.reduce(into: []) { l, n in if let a = l.last, Words.known("\(a) and \(n)", [.filter, .audio]) != nil { l[l.count - 1] = "\(a) and \(n)" } else { l.append(n) } }
     }
 
     /// The effect that is meant, also in “strong vhs” and “golden glow”, which say how it should be.
@@ -1967,9 +1972,10 @@ public enum Effects {
     /// The way add_effect takes it: {"effect": "Honey Hour"}, {"effect": "chimeraFX", "settings": {"strength": 70}}. Refused, it came 35 times in a row.
     /// An effect beside a look is none of the look's values: both are put on.
     static func beside(_ given: inout [String: JSON], _ rest: inout [String: JSON]) throws {
-        // (“Golden Reel and vhs” names them in one.)
-        if let n = given["look"]?.text, !rest.keys.contains(where: { Easing.key($0).hasPrefix("effect") }), case let all = apart(Wanted(name: n)).map(\.name), all.count > 1, all.contains(where: { Words.isLook(dosed($0)?.look ?? $0) }) || Words.anyLook(n) == nil {
-            (given["look"], rest["effect"]) = (nil, .array(all.map(JSON.string)))
+        if let n = given["look"]?.text, !rest.keys.contains(where: { Easing.key($0).hasPrefix("effect") }), let all = together(n) {
+            given.merge(all.values) { a, _ in a }
+            given["look"] = nil
+            if !all.names.isEmpty { rest["effect"] = .array(all.names.map(JSON.string)) }
         }
         guard let key = rest.keys.first(where: { ["effect", "effectname", "effects"].contains(Easing.key($0)) }), let v = rest.removeValue(forKey: key).map({ Call.unpacked($0) }), let put = Op.find("add_effect"), let batch = Op.find("batch") else { return }
         if let n = given["look"]?.text, behind(n) == "" { given["look"] = nil }
@@ -1993,13 +1999,29 @@ public enum Effects {
         if given["look"] == nil, fx.count == 1, fx[0].text != nil { given["look"] = fx[0]; return }
         guard !fx.isEmpty else { return }
         // (One that isn't there is told here: in the batch it would be a step that nobody sent.)
-        for n in fx.compactMap({ $0.text ?? $0.field("type", "effect", "name", "id")?.text }) { do { _ = try def(n, [.filter, .audio], "effect") } catch let e as CommandError { throw e } catch {} }
+        for n in fx.compactMap({ $0.text ?? $0.field("type", "effect", "name", "id")?.text }) where base(n) == nil { do { _ = try def(n, [.filter, .audio], "effect") } catch let e as CommandError { throw e } catch {} }
         let effect = fx.count == 1 ? fx[0] : JSON.array(fx)
         guard given["look"] != nil else { throw Detour(op: put, args: given.merging(rest) { a, _ in a }.merging(["effect": effect]) { $1 }, note: "An effect is no look, so add_effect was used.") }
         var add = given.filter { ["clip", "comp"].contains($0.key) }
         (add["op"], add["effect"]) = ("add_effect", effect)
         if let s = rest.keys.first(where: { ["settings", "params", "parameters", "options"].contains(Easing.key($0)) }) { add["settings"] = rest.removeValue(forKey: s) }
         throw Detour(op: batch, args: ["ops": [.object(given.merging(rest) { a, _ in a }.merging(["op": "apply_look"]) { $1 }), .object(add)]], note: "An effect is no part of a look, so it was given to add_effect.")
+    }
+
+    /// “Golden Reel and vhs” in the place of a look are both, “Honey Hour, more contrast” is that look with a value of its own, and “exposure 20, grain 30” are only values. (“Desaturated and warm” says what one look is like.)
+    private static func together(_ name: String) -> (names: [String], values: [String: JSON])? {
+        func isLook(_ n: String) -> Bool { Words.isLook(dosed(n)?.look ?? n) }
+        guard name.utf8.count < 400, !name.contains(where: { "{[/".contains($0) }), !isLook(name), values(in: name) == nil, let op = Op.find("apply_look") else { return nil }
+        let all = pieces(name.replacingOccurrences(of: #"\s+but\s+"#, with: ", ", options: [.regularExpression, .caseInsensitive])), looks = all.filter(isLook)
+        var fx: [String] = [], own: [String: JSON] = [:]
+        for n in all where !isLook(n) {
+            if let v = values(in: n) { own.merge(asked(v)) { $1 } }
+            else if let r = n.range(of: #"\s*[\s:=]\s*[-+]?\d+(\.\d+)?\s*%?$"#, options: .regularExpression), let a = op.arg(String(n[..<r.lowerBound])), amounts.contains(a.name) { own[a.name] = .string(n[r].trimmingCharacters(in: CharacterSet(charactersIn: " :="))) }
+            else { fx.append(n) }
+        }
+        guard all.count > 1, fx.allSatisfy({ n in base(n).map { !looks.isEmpty || !idle.contains($0.id) } ?? ["apply_motion", "add_transition"].contains(Words.place(n, except: "apply_look", onto: true)?.command) }) else { return nil }
+        if looks.isEmpty { guard fx.isEmpty ? all.allSatisfy({ $0.contains(where: \.isNumber) }) : own.isEmpty && fx.contains(where: { base($0) != nil }) && Words.anyLook(name) == nil else { return nil } }
+        return (looks + fx, own)
     }
 
     /// “More contrast” and “a bit warmer” name no look: they are values, and those change the one that is there. `whole`: “contrast 20” is what it is to have.
