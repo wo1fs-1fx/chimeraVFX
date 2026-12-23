@@ -392,12 +392,13 @@ extension FrameContext {
             let crop = cropValues(clip, e, t)
             let now = e.pictureTime(clip, at: t), last = max(0, inner.duration - inner.frame), own = inner.rate.frame(at: now.clamped(0, last))
             // It shows its own frames. Slowed down it is drawn in between them: each of them several times would stutter.
-            // (Also when that is because the composition it is in plays slowly.)
-            let slow = abs(e.pictureTime(clip, at: t + (stride ?? comp.frame)) - now) < comp.frame * 0.999
+            // (Also when that is because the composition it is in plays slowly, or an effect asks for what is between two frames.)
+            let between = aside && (slowMotion(of: clip) != .repeatFrames || abs(inner.fps - comp.fps) < 0.01)
+            let slow = between || abs(e.pictureTime(clip, at: t + (stride ?? comp.frame)) - now) < comp.frame * 0.999
             let time = slow && abs(inner.rate.time(ofFrame: own) - now) > .sameTime ? now.clamped(0, last) : inner.rate.time(ofFrame: own)
             // Then the videos in it are between their pictures, too.
             let step = slow ? strides(of: clip, comp, at: t).min() : nil, way = slow ? slowMotion(of: clip) : .repeatFrames
-            h.combine(time); h.combine(crop); h.combine(fingerprint); h.combine(step); h.combine(way)
+            h.combine(time); h.combine(crop); h.combine(fingerprint); h.combine(step); h.combine(way); h.combine(aside)
             return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), draw: { mask in
                 let outside = (self.depth, self.stride, self.filling)
                 self.nest.append((clip.id, comp.id)); self.depth = 0; self.stride = step; self.filling = way

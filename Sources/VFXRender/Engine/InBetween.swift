@@ -74,7 +74,7 @@ extension FrameContext {
     /// What a video clip shows at a moment: the time of its picture, and where it doesn't repeat pictures and is between two of them, the time of
     /// the next one and how far on the way to it the moment is.
     func moment(of clip: Clip, _ item: MediaItem, _ comp: Comp, at t: Double) -> (now: Double, next: Double?, part: Double) {
-        evaluator(comp).moment(of: clip, at: t, frame: stride ?? comp.frame, filling: filling) { engine.media?.way(item, project: project.id, at: $0) }
+        evaluator(comp).moment(of: clip, at: t, frame: stride ?? comp.frame, filling: filling, aside: aside) { engine.media?.way(item, project: project.id, at: $0) }
     }
     func strides(of clip: Clip, _ comp: Comp, at t: Double) -> [Double] { evaluator(comp).strides(of: clip, at: t, frame: stride ?? comp.frame) }
 
@@ -84,15 +84,15 @@ extension FrameContext {
 
 extension Evaluator {
     /// The same for whoever knows the times of the pictures: `way` tells where a time is between two of them. `filling` is what is shown there when
-    /// nothing was chosen for the clip.
-    func moment(of clip: Clip, at t: Double, frame: Double, filling: SlowMotion = .repeatFrames, way: (Double) -> (next: Double, part: Double, rate: Double)?) -> (now: Double, next: Double?, part: Double) {
+    /// nothing was chosen for the clip. `aside`: the moment is not a frame of the composition but one between two.
+    func moment(of clip: Clip, at t: Double, frame: Double, filling: SlowMotion = .repeatFrames, aside: Bool = false, way: (Double) -> (next: Double, part: Double, rate: Double)?) -> (now: Double, next: Double?, part: Double) {
         let now = pictureTime(clip, at: t)
         guard clip.slowMotion != .repeatFrames || filling != .repeatFrames, let way = way(now) else { return (now, nil, 0) }
         let steps = strides(of: clip, at: t, frame: frame)
         // Where it stands still it is one picture as it was taken.
         if !steps.contains(where: { $0 > 1e-6 }) || steps.contains(where: { $0 < 1e-6 }) { return (way.part > 0.499 ? way.next : now, nil, 0) }
         // At the pace of its pictures each of them shows once, also when they never fall exactly on a frame.
-        if way.rate > 0, steps.allSatisfy({ let n = $0 * way.rate; return n > 0.5 && abs(n - n.rounded()) < 0.01 }) { return (now, nil, 0) }
+        if !aside, way.rate > 0, steps.allSatisfy({ let n = $0 * way.rate; return n > 0.5 && abs(n - n.rounded()) < 0.01 }) { return (now, nil, 0) }
         if way.part < 0.02 || way.part > 0.98 { return (way.part > 0.5 ? way.next : now, nil, 0) }
         return (now, way.next, way.part)
     }

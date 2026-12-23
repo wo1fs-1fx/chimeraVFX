@@ -136,6 +136,35 @@ import Testing
         }
     }
 
+    /// The effect Velocity drags a clip that plays at its normal speed. What that shows is between its pictures then, too. So are the videos in a
+    /// nested composition, and what the app moves itself in there is where it should be.
+    @Test(arguments: [false, true]) func whereVelocityDrags(nested: Bool) throws {
+        let engine = RenderEngine(media: Reel(Self.beat(30), Self.ball)), def = try #require(EffectRegistry.shared["velocity"])
+        var drag = Effect(id: "v", type: "velocity")
+        drag.params = ["amount": Prop(85), "blur": Prop(0), "punch": Prop(0)]
+        let set = def.values(drag.params.mapValues(\.value))
+        for way in [SlowMotion.repeatFrames, .opticalFlow] {
+            var p = project(way, speed: 1) { if !nested { $0.effects = [drag] } }
+            if nested {
+                var k = Clip(id: "n", kind: .comp, duration: 2), inner = try #require(p.comp("main")), bar = Clip(id: "b", kind: .shape, duration: 4)
+                bar.lane = 1
+                bar.props = ["shapeSize": Prop(.point(Vec2(60, 20))), "fill": Prop(.color(RGBA("#00FF00")!)), "position": Prop(.point(Vec2(-140, 120)), keys: [Keyframe(0, .point(Vec2(-140, 120))), Keyframe(1, .point(Vec2(340, 120)))])]
+                inner.clips[0].slowMotion = .repeatFrames; inner.clips.append(bar)
+                inner.id = "inner"; k.comp = "inner"; k.slowMotion = way; k.effects = [drag]
+                p.comps.append(inner)
+                p.edit("main") { $0.clips = [k] }
+            }
+            for f in [3, 4, 5, 8, 10, 13] {
+                let t = Double(f) / 30, at = t + TimeEffects.warp(set, t), seen = way == .opticalFlow ? at : (at * 30 + 1e-6).rounded(.down) / 30, s = try shot(p, engine, f), m = middle(s)
+                // (It goes by sixteenths of a frame: one is a pixel here.)
+                #expect(abs(m - (100 + 480 * seen)) < 1.4, "\(way), \(f): \(m), not \(100 + 480 * seen)")
+                guard nested else { continue }
+                let green = (0..<s.w).filter { let c = s.at($0, 255); return c[1] > 200 && c[0] < 90 }, there = green.isEmpty ? 0 : Double(green[0] + green[green.count - 1] + 1) / 2
+                #expect(abs(there - (100 + 480 * at)) < 1.4, "\(way), \(f): the bar is at \(there), not \(100 + 480 * at)")
+            }
+        }
+    }
+
     /// Set on the nested composition it is for the videos in it that have none of their own, and only where that plays slowly.
     @Test func forAllInANestedComposition() throws {
         let engine = RenderEngine(media: Reel(Self.beat(24), Self.ball))
