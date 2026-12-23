@@ -216,6 +216,11 @@ struct StyleTests {
         k = try style("red glow, black and white").k
         #expect(has(k, "color") == "#000000" && k.effects.map(\.type) == ["outline", "glow", "blackWhite"], "\(k.effects.map(\.type))")
         #expect(try has(style("not bold").k, "weight") == 400 && has(style("bold, no italics").k, "weight") == 700)
+        // The commands for texts have no “style”, but they know that this is one.
+        let css = "font: Helvetica; color: #ff0000", n = b.ok(["op": "add_text", "text": "Two", "at": 1, "style": .string(css)])
+        #expect(n.warnings.contains { $0.contains("To give it that look: style {\"style\": \"\(css)\", \"clip\": \"\(n.clip)\"}") }, "\(n.all)")
+        b.ok(["op": "set", "clip": .string(n.clip), "set": ["style": .string(css)]])
+        #expect(try has(b.clip(n.clip), "font") == "Helvetica" && has(b.clip(n.clip), "color") == "#FF0000")
         // A white circle is no more red by an effect than white letters are.
         let s = b.ok(["op": "add_shape", "shape": "circle"]).clip
         b.ok(["op": "style", "clip": .string(s), "style": "red, glow"])

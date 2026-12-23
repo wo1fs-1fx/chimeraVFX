@@ -15,6 +15,8 @@ public struct CommandResult: Sendable {
     public var picture: Data?
     /// Whether a project is another way now than before the command. nil from an app that is too old to tell.
     public var changed: Bool?
+    /// The command that did it in the end, where the one that was sent handed over: a batch names its steps by it.
+    var by: String?
     public init(ok: Bool = true, _ message: String, project: ID? = nil, data: JSON = .null, warnings: [String] = [], picture: Data? = nil) {
         self.ok = ok; self.message = message; self.project = project; self.data = data; self.warnings = warnings; self.picture = picture
     }
@@ -207,6 +209,7 @@ public final class CommandEngine: @unchecked Sendable {
         } catch let d as Detour where detours > 0 {
             tidy(false)
             var r = perform(d.op, d.args, who: who, draft: draft, progress: progress, detours: detours - 1)
+            if d.op.name != "batch" { r.by = r.by ?? d.op.name }
             // (Of several that were made of one call none was done.)
             if !r.ok, d.op.name == "batch", op.name != "batch" { let why = CommandEngine.withoutSteps(r.message); r.message = draft != nil || why.hasPrefix("Nothing") ? why : "None of it was done: \(why)" } else { r.warnings = (d.note.isEmpty ? [] : [d.note]) + read.filter { !r.warnings.contains($0) && !d.note.contains($0) } + r.warnings }
             CommandEngine.settle(&r, d.op)
@@ -361,7 +364,7 @@ public final class CommandEngine: @unchecked Sendable {
             if !r.ok {
                 failed += 1
                 // (The other steps are taken back, and with them all that was said of them.)
-                if all { return CommandResult(ok: false, "Step \(n) (\(name)) failed: \(r.message)\nNothing was changed. Correct that step and send the whole batch again.", project: draft.isNew(project) ? nil : project, data: .object(["failed": .num(n)].merging(r.data.object?.filter { ["projects", "called"].contains($0.key) } ?? [:]) { $1 }), warnings: warnings.dropFirst(told).filter { w in draft.lasting(project).map { Call.strange(w, to: $0).isEmpty } ?? true }) }
+                if all { return CommandResult(ok: false, "Step \(n) (\(r.by ?? name)) failed: \(r.message)\nNothing was changed. Correct that step and send the whole batch again.", project: draft.isNew(project) ? nil : project, data: .object(["failed": .num(n)].merging(r.data.object?.filter { ["projects", "called"].contains($0.key) } ?? [:]) { $1 }), warnings: warnings.dropFirst(told).filter { w in draft.lasting(project).map { Call.strange(w, to: $0).isEmpty } ?? true }) }
             }
             // (That a project was made is nothing undo takes back.)
             if r.changed == true { changed += 1; undoable += name != "create_project" || r.data["changed"] != nil ? 1 : 0 }
@@ -369,7 +372,7 @@ public final class CommandEngine: @unchecked Sendable {
             picture = r.picture ?? picture
             // (What comes next is in the batch already, and what was looked for is why it was sent.)
             let text = n < list.count ? CommandEngine.withoutNext(r.message) : r.message
-            said.append(("\(n). \(r.ok ? "" : "FAILED ")\(name): ", looks ? text : CommandEngine.short(text)))
+            said.append(("\(n). \(r.ok ? "" : "FAILED ")\(r.by ?? name): ", looks ? text : CommandEngine.short(text)))
             data.append(r.ok ? r.data : ["error": .string(r.message)])
             call.progress(Double(n) / Double(list.count), "\(n) of \(list.count): \(name)")
         }

@@ -839,6 +839,8 @@ enum Style {
         return one(first).map { ($0, 1) }
     }
 
+    static func isAboutLetters(_ words: String) -> Bool { !letters(words).parts.isEmpty }
+
     /// What is said about the letters of a text: “bold red”, “font: Helvetica, size 72”, “white text on a black box”. On other clips these words are about something else.
     /// Gives the rest of what was said as well, a word for a size that says no number, and words that can't be set. (A shape has only a color.)
     private static func letters(_ given: String, isShape: Bool = false) -> (parts: [Part], rest: String, big: String?, spare: [String]) {
