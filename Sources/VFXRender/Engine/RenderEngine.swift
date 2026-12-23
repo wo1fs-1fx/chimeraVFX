@@ -132,7 +132,7 @@ public final class RenderEngine: @unchecked Sendable {
         turn.lock(); defer { turn.unlock() }
         if failed.withLock({ f in defer { f = false }; return f }) { forget() }
         return try autoreleasepool {
-            pictures.tick(); memory.tick(); pool.tick()
+            pictures.tick(); memory.tick(); ways.tick(); pool.tick()
             // Pictures are kept while they are only planned. When a frame is given up, some of them will never be drawn.
             do { return try work(FrameContext(self, project: project, scale: scale, draft: draft, hurry: hurry)) } catch { forget(); throw error }
         }

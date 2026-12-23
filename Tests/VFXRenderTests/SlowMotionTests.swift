@@ -236,6 +236,21 @@ import Testing
         #expect(all.count == 2 && abs(all[0].x - 0.21) < 1e-9 && abs(all[0].down - 0.17) < 1e-9 && abs(all[0].tilt - 3.0708) < 1e-3 && all[1] == alone, "\(all)")
     }
 
+    /// Where it stops after playing it shows what is exported. (Quickly drawn a small video is softer in a large picture, and what is found in it goes other ways.)
+    @Test func stillsAfterPlayingAreExact() throws {
+        let reel = Reel(Self.beat(30), Self.ball), engine = RenderEngine(media: reel)
+        var p = project(.opticalFlow, speed: 0.3)
+        p.media[0].width = 240; p.media[0].height = 135
+        for f in [4, 5, 7, 8] {
+            _ = try engine.render(p, at: Double(f) / 30, draft: true)
+            #expect(try shot(p, engine, f).data == shot(p, RenderEngine(media: reel), f).data, "\(f)")
+        }
+        // What was found for it doesn't stay in memory when something else is shown.
+        #expect(engine.ways.count > 0)
+        for f in [130, 131, 132] { _ = try engine.render(p, at: Double(f) / 30) }
+        #expect(engine.ways.count == 0)
+    }
+
     /// Whichever of its pictures the graphics processor has no memory for: the frame is given up with words, and the next one is right.
     @Test func withoutMemoryTheFrameIsGivenUp() throws {
         let engine = RenderEngine(media: Reel(Self.beat(30), Self.ball)), p = project(.opticalFlow)

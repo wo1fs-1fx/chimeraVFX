@@ -25,11 +25,15 @@ final class Ways {
 /// The ways found last. Played at 40 % each pair is needed two or three times, and effects that look at other moments need several at once.
 final class WayMemory {
     fileprivate var list: [Ways] = []
-    /// Counts the frames that are drawn. Ways that weren't needed for a few of them go: they take 8 MB each.
-    var frame = 0
+    /// Counts the frames that are drawn.
+    fileprivate var frame = 0
     /// Where spots arrive. Frames are drawn one after the other, so one is enough.
     fileprivate var arrivals: MTLBuffer?
+    /// Called for every frame. Ways that weren't needed for a few of them go: they take 8 MB each.
+    func tick() { frame += 1; list.removeAll { frame - $0.frame > 2 } }
     func clear() { list = []; arrivals = nil }
+    /// For tests.
+    var count: Int { list.count }
 }
 
 /// The compiled shaders. On a new Mac the first who needs them waits about a third of a second; `GPU.prepare` does that ahead.
@@ -108,7 +112,8 @@ extension FrameContext {
     /// The ways between two pictures of the same size. `pair` stands for the two.
     func ways(_ a: Tex, _ b: Tex, pair: Int) -> Ways? {
         var h = Hasher()
-        h.combine(pair); h.combine(a.width); h.combine(a.height)
+        // (Quickly drawn pictures are a little other ones.)
+        h.combine(pair); h.combine(a.width); h.combine(a.height); h.combine(draft)
         let key = h.finalize(), memory = engine.ways
         if let w = memory.list.first(where: { $0.key == key }) { w.frame = memory.frame; return w }
         let k = min(1, Ways.longest / Double(max(a.width, a.height))), w = Int((Double(a.width) * k).rounded()), h2 = Int((Double(a.height) * k).rounded())
@@ -152,7 +157,6 @@ extension FrameContext {
         step("judge", [there.mtl, back.mtl, sa.mtl, sb.mtl], u, (1, 1), plan, 64)
         let found = Ways(key: key, size: u.size, there: filled(there, sa), back: filled(back, sb), plan: plan)
         found.frame = memory.frame
-        memory.list.removeAll { memory.frame - $0.frame > 2 }
         if memory.list.count >= 12 { memory.list.removeFirst() }
         memory.list.append(found)
         return found
