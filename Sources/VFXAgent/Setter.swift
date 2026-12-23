@@ -163,7 +163,7 @@ struct Setter {
         func rank(_ n: String) -> Int {
             let k = Easing.key(n)
             if ["text", "font", "content"].contains(k) { return 0 }
-            if ["position", "pos", "x", "y", "positionx", "positiony", "location", "xy", "left", "top"].contains(k) || k.hasPrefix("flip") || k.hasPrefix("mirror") { return 3 }
+            if ["position", "pos", "x", "y", "positionx", "positiony", "location", "xy", "left", "top", "center", "centered", "centre"].contains(k) || k.hasPrefix("flip") || k.hasPrefix("mirror") { return 3 }
             // A fade is made of keyframes at the ends: it needs the length, and an opacity beside it is what it fades from.
             if ["fadein", "fadeout"].contains(k) { return 99 }
             if let i = ["speed", "in", "out", "sourcein", "sourceout", "duration", "length", "end", "start", "at", "lane", "track", "layer"].firstIndex(of: k) { return 4 + i }
