@@ -292,6 +292,9 @@ import VFXCore
         #expect(try ramp(["0%", 1, 2]).at == ramp([0, 1, 2]).at)
         _ = try ramp([0, 2, 4], [1, 4, 1])
         _ = try ramp([0, 1, 1], [1, 1, 0.5])
+        // How long it was is only told where it is another length now.
+        let hero: JSON = ["op": "speed_ramp", "clip": "c1", "style": "hero"], first = b.ok(hero).message, second = b.ok(hero).message
+        #expect(first.contains(" s long (was ") && second.hasPrefix("Nothing to change, ") && second.contains(" s long.") && !second.contains("(was"), "\(second)")
     }
 
     @Test func transitionsBetweenTwoClips() throws {

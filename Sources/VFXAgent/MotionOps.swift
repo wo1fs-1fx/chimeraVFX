@@ -120,6 +120,12 @@ enum Motion {
         return s
     }
 
+    /// “transparency” is opacity the other way round: at 100 nothing is seen.
+    private static func seen(_ j: JSON, _ name: String, _ s: Slot) -> JSON {
+        guard s.spec.id == "opacity", Easing.key(name).hasSuffix("transparency"), let n = Read.number(j), n.unit.isEmpty || n.unit == "%", (0...100).contains(n.value) else { return j }
+        return .string("\((100 - (n.unit.isEmpty && n.value <= 1 ? n.value * 100 : n.value)).tidy.short)%")
+    }
+
     private static func now(_ s: Slot, _ k: Clip, at t: Double) -> Value { let q = s.prop(k); return q.keyed(at: t, path: q.followsPath(s.spec)) }
 
     // MARK: animate
@@ -254,8 +260,15 @@ enum Motion {
                 let whole = title.isEmpty ? [] : names.filter { Carrier.moves($0, title, named[0]) }, own = names.filter { !whole.contains($0) }
                 if !own.isEmpty { for k in named { done.append((k.id, [try move(own, k, in: &p)])) } }
                 if whole.isEmpty { continue }
-                let said = try Carrier.change(title, seen: named.count == 1 && !namesSpot(call) ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try move(whole, k, in: &p) }
-                done += all(title, named).map { ($0, [said]) }
+                // One keyframe of its opacity belongs to those that are there already.
+                func lone(_ n: String) -> JSON? {
+                    guard Carrier.fades(n, title), !(call.has("from") && call.has("to")), let all = call["keyframes"].flatMap({ try? points($0, n, all: names.count == 1, note: { _ in }) }), all.count == 1 else { return nil }
+                    return all[0].time
+                }
+                var said = try whole.compactMap { n in try lone(n).map { t in try Carrier.moment(title, f.comp.id, call, in: &p, at: { try time(t, "time", $0, f, note: { _ in }) }) { k, p in try move([n], k, in: &p) } } }
+                let rest = whole.filter { lone($0) == nil }
+                if !rest.isEmpty { said.append(try Carrier.change(title, seen: named.count == 1 && !namesSpot(call) ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try move(rest, k, in: &p) }) }
+                done += all(title, named).map { ($0, [said.joined(separator: "; ")]) }
                 Titles.tell(title, named.map(\.id), "moves", call)
             }
             return ((done, keys, f.comp.id, p), "Animate \(names.joined(separator: ", ")) of \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
@@ -314,7 +327,7 @@ enum Motion {
         let loud = [start, goal].compactMap { $0 } + (call["keyframes"].flatMap { try? points($0, name, all: alone, note: { _ in }) } ?? []).map(\.value)
         let decibels = s.spec.id == "volume" && s.owner == .clip && loud.contains { Read.number($0).map { $0.unit == "db" || $0.unit.isEmpty && $0.value < 0 } ?? false }
         func unit(_ j: JSON) -> JSON { decibels ? Read.number(j).flatMap { $0.unit.isEmpty && (0...24).contains($0.value) ? .string("\($0.value.tidy.short)dB") : nil } ?? j : j }
-        func value(_ j: JSON, at t: Double) throws -> Value { s.merged(try Read.value(unit(j), s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t)) }
+        func value(_ j: JSON, at t: Double) throws -> Value { s.merged(try Read.value(unit(seen(j, name, s)), s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t)) }
         var list: [(t: Double, v: Value, ease: EaseCurve)] = []
         // (One keyframe moves nothing: with a start and a goal besides it, those are meant.)
         if let j = call["keyframes"], case var given = try points(j, name, all: alone, note: call.warn), given.count > 1 || start == nil || goal == nil {
@@ -349,8 +362,8 @@ enum Motion {
             }
             // An end and a length say when it starts, too.
             var a = starts ? t[0] : long.flatMap { l in z.map { max(0, $0 - l) } } ?? 0, b = z ?? long.map { a + $0 } ?? k.duration
-            // What is gone after its first moments is seen no more: a fade to nothing is how a clip leaves, so it belongs to its end. (A white flash is another matter.)
-            if let long, !starts, z == nil, !call.has("loop"), long < k.duration * 0.6, ["opacity", "volume", "reveal"].contains(s.name), [.text, .video, .image, .comp, .audio].contains(k.kind), let goal, try value(goal, at: long).number == 0 {
+            // What is gone after its first moments is seen no more: a fade to nothing is how a clip leaves, so it belongs to its end. (A white flash is another matter. What stands for a title is a shape with a link.)
+            if let long, !starts, z == nil, !call.has("loop"), long < k.duration * 0.6, ["opacity", "volume", "reveal"].contains(s.name), [.text, .video, .image, .comp, .audio].contains(k.kind) || k.kind == .shape && k.link != nil, let goal, try value(goal, at: long).number == 0 {
                 (a, b) = (k.duration - long, k.duration)
                 call.warn("Without a “start” \(s.name == "reveal" ? "the letters of \(k.id) go" : "\(k.id) fades") at its end, from \(Show.seconds(a)) to \(Show.seconds(b)). Gone right after its beginning, it would be missing for the rest of its time; \"start\": 0 does that.")
             }
@@ -382,8 +395,7 @@ enum Motion {
         Edits.change(k.id, f.comp.id, in: &p) { s.set(q, in: &$0) }
         let path = q.followsPath(s.spec), row = list.sorted { $0.t < $1.t }
         if last > k.duration + 0.02 {
-            let got = s.show(q.keyed(at: k.duration, path: path)), goal = s.show(q.keyed(at: last, path: path))
-            var note = "\(k.id) is only \(Show.seconds(k.duration)) long, so the movement (until \(Show.seconds(last))) is cut off by its end\(got == goal ? "" : ": \(s.name) gets to \(got) and not to \(goal)")."
+            var note = cut(k, s, q, last)
             // As long as just one other clip: a text was moved for the six seconds of the video under it.
             let fits = one && first < f.comp.frame ? f.comp.clips.filter { $0.id != k.id && abs($0.duration - last) < f.comp.frame && $0.spec(s.spec.id) != nil && s.owner == .clip } : []
             if fits.count == 1 { note += call.otherwise("\(fits[0].label) is \(Show.seconds(last)) long. If that one was meant", call.again(["clip": .string(fits[0].id)])) }
@@ -419,6 +431,12 @@ enum Motion {
         return (text, .array(q.keys.map { ["time": .number($0.t.tidy), "value": s.reading($0.v).json] }))
     }
 
+    /// A movement that goes on after its clip.
+    private static func cut(_ k: Clip, _ s: Slot, _ q: Prop, _ last: Double) -> String {
+        let path = q.followsPath(s.spec), got = s.show(q.keyed(at: k.duration, path: path)), goal = s.show(q.keyed(at: last, path: path))
+        return "\(k.id) is only \(Show.seconds(k.duration)) long, so the movement (until \(Show.seconds(last))) is cut off by its end\(got == goal ? "" : ": \(s.name) gets to \(got) and not to \(goal)")."
+    }
+
     /// Keyframes in the ways people write them: objects, pairs, or {"0": 0, "1.5": 100}. `all`: every one of them has to have a value for the property.
     private static func points(_ j: JSON, _ name: String, all: Bool, note: (String) -> Void) throws -> [(time: JSON, value: JSON, ease: String?)] {
         if let o = j.object, o["time"] == nil, o["t"] == nil { return o.map { (.string($0.key), $0.value, nil) } }
@@ -447,10 +465,12 @@ enum Motion {
             let whole = title.isEmpty ? [] : list.filter { Carrier.moves($0.name, title, named[0]) }, own = list.filter { x in !whole.contains { $0.name == x.name } }
             if !own.isEmpty { done += try key(own, at: j, each: named, f, call, in: &p) }
             if whole.isEmpty { continue }
-            let spots = whole.contains { $0.value.text.flatMap(ParamSpec.namedSpot) != nil }
-            let said = try Carrier.change(title, seen: named.count == 1 && !spots ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try key(whole, at: j, each: [k], f, call, in: &p) }
+            let spots = whole.contains { $0.value.text.flatMap(ParamSpec.namedSpot) != nil }, fades = whole.filter { Carrier.fades($0.name, title) }, rest = whole.filter { !Carrier.fades($0.name, title) }
+            var said: [String] = []
+            if !fades.isEmpty { said += try Carrier.moment(title, f.comp.id, call, in: &p, at: { try time(j, "at", $0, f, note: { _ in }) }) { k, p in try key(fades, at: j, each: [k], f, call, in: &p) }.first?.changes ?? [] }
+            if !rest.isEmpty { said += try Carrier.change(title, seen: named.count == 1 && !spots ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try key(rest, at: j, each: [k], f, call, in: &p) }.first?.changes ?? [] }
             if said.isEmpty { continue }
-            done += all(title, named).map { ($0, said[0].changes) }
+            done += all(title, named).map { ($0, said) }
             Titles.tell(title, named.map(\.id), "moves", call)
         }
         return done
@@ -469,7 +489,7 @@ enum Motion {
                     if let r = r.first(where: { $0.clip == k.id }) { said += r.changes; call.warn("“\(x.name)” can't be animated, so it was set for the whole clip.") }
                     continue
                 }
-                let old = Motion.now(s, now, at: t), v = s.merged(try Read.value(x.value, s.reading, old: s.reading(old), name: s.name, f.scene(now), note: call.warn), over: old)
+                let old = Motion.now(s, now, at: t), v = s.merged(try Read.value(seen(x.value, x.name, s), s.reading, old: s.reading(old), name: s.name, f.scene(now), note: call.warn), over: old)
                 var q = s.prop(now)
                 let path = q.followsPath(s.spec), fresh = q.keys.isEmpty && t > 0.001
                 if fresh { q.setKey(0, q.value, path: path) }
@@ -477,6 +497,7 @@ enum Motion {
                 if !had, i > 0 { q.setCurve(i - 1, try curve("easyEase"), path: path) }
                 q.value = q.keys.last?.v ?? v
                 Edits.change(k.id, f.comp.id, in: &p) { s.set(q, in: &$0) }
+                if t > k.duration + 0.02 { call.warn(cut(k, s, q, t)) }
                 said.append(fresh ? "\(s.name) goes from \(s.show(old)) at \(Show.time(0)) to \(s.show(v)) at \(Show.time(t)) of the clip" : "\(s.name) \(s.show(v)) at \(Show.time(t)) of the clip (\(Read.count(q.keys.count, "keyframe")))")
             }
             if !said.isEmpty { done.append((k.id, said)) }
@@ -504,7 +525,8 @@ enum Motion {
     /// The animated properties with these names; all of them without any.
     private static func chosen(_ k: Clip, _ names: [String], _ f: Finder) throws -> [Slot] {
         let all = moving(k)
-        if names.isEmpty || names.contains(where: { ["all", "everything"].contains(Easing.key($0)) }) { return all }
+        // (The hold of a still is no movement.)
+        if names.isEmpty || names.contains(where: { ["all", "everything"].contains(Easing.key($0)) }) { return Edits.shown(k).isStill ? all.filter { $0.owner != .clip || $0.spec.id != "timeRemap" } : all }
         return try names.map { n in
             let s = try f.slot(n, k)
             guard s.prop(k).isAnimated else { throw CommandError("\(s.name) of \(k.label) has no keyframes.\(all.isEmpty ? " Nothing on it moves." : " These have: \(all.map(\.name).joined(separator: ", ")).")") }
@@ -637,14 +659,15 @@ enum Motion {
                 }
                 for s in try ways.isEmpty || !others.isEmpty ? chosen(k, others, f) : [] {
                     if s.spec.id == "timeRemap", s.owner == .clip {
-                        // Without its ramp the clip plays on from where it started, as long as there is footage.
-                        let from = s.prop(k).keys.first?.v.number ?? k.sourceIn, room = (Timeline.sourceLength(k, in: p) ?? .infinity) - from
-                        let twins = Edits.twins(k, f.comp).map(\.id)
+                        // Without its ramp the clip plays on from where it starts, the same way round, as long as there is footage.
+                        let from = k.sourceTime(at: 0), back = k.playsBackwards, room = back ? from : (Timeline.sourceLength(k, in: p) ?? .infinity) - from
+                        guard room > f.comp.frame else { throw CommandError("\(k.label) shows the last frame of its file, so there is nothing to play on with.") }
+                        let twins = Edits.twins(k, f.comp).map(\.id), long = k.duration > room ? f.comp.rate.time(ofFrame: f.comp.rate.frame(at: room)) : k.duration
                         for i in [k.id] + twins {
-                            Edits.change(i, f.comp.id, in: &p) { $0.props["timeRemap"] = nil; $0.sourceIn = from }
-                            if k.duration > room { Timeline.setLength(i, f.comp.rate.time(ofFrame: f.comp.rate.frame(at: room)), comp: f.comp.id, in: &p) }
+                            Edits.change(i, f.comp.id, in: &p) { $0.props["timeRemap"] = nil; $0.sourceIn = back ? max(0, from - long) : from; $0.speed = 1; $0.reversed = back }
+                            if long < k.duration { Timeline.setLength(i, long, comp: f.comp.id, in: &p) }
                         }
-                        said.append("plays at normal speed again\(Edits.with(twins))")
+                        said.append("plays \(back ? "backwards " : "")at normal speed again\(Edits.with(twins))")
                         continue
                     }
                     let v = now(s, k, at: k.duration / 2)

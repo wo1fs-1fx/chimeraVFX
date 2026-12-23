@@ -28,13 +28,24 @@ enum Edits {
         let s = k.sourceSeen
         return (s.lowerBound, s.upperBound, k.hasTimeCurve && s.upperBound - s.lowerBound < 0.001)
     }
+    /// The part of its file that a clip plays, for the same part at another speed. What a curve for its time does outside the clip was cut off. (Less than
+    /// a frame of it is the end that didn't fall on one: then the same change again comes to the same.)
+    static func played(_ k: Clip, _ c: Comp) -> (from: Double, to: Double) {
+        let seen = k.sourceSeen, all = [seen.lowerBound, seen.upperBound] + (k.props["timeRemap"]?.keys.filter { $0.t > -c.frame && $0.t < k.duration + c.frame }.map(\.v.number) ?? [])
+        return ((all.min() ?? 0).tidy, (all.max() ?? 0).tidy)
+    }
+    /// Why a still has no speed.
+    static func noSpeed(_ k: Clip) -> CommandError {
+        CommandError("\(k.label) shows one frame all the time, so it has no speed. To let it play on from there: \(Show.call("clear_animation", ["clip": .string(k.id), "property": "timeRemap"])).")
+    }
     static func ramp(_ k: Clip) -> String { "\(k.label) has a speed ramp and shows only \(Show.span(shown(k).from, shown(k).to)) of its file" }
     static func begins(_ was: (from: Double, to: Double, isStill: Bool), _ now: Double) -> String {
         was.isStill ? "shows \(Show.time(now)) of its file instead of \(Show.time(was.from))" : "source from \(Show.time(was.from)) → \(Show.time(now))"
     }
     /// Why a still has no part of its file to choose.
     static func noPart(_ k: Clip, _ s: Double) -> CommandError {
-        CommandError("\(k.label) shows one picture of its file, the one at \(Show.time(shown(k).from)), so “in” and “out” have no part of it to choose. To show another one: \(Show.call("set", ["clip": .string(k.id), "set": ["in": .number(s.tidy)]])). For another length use “duration”.")
+        let now = shown(k).from, other = abs(now - s) < 0.02 ? "" : " To show another one: \(Show.call("set", ["clip": .string(k.id), "set": ["in": .number(s.tidy)]]))."
+        return CommandError("\(k.label) shows one picture of its file, the one at \(Show.time(now)), so “in” and “out” have no part of it to choose.\(other) For another length use “duration”.")
     }
     /// When on the timeline a clip shows a second of its file; the nearest end of the clip when it never does.
     static func moment(of s: Double, in k: Clip) -> Double {
@@ -66,6 +77,28 @@ enum Edits {
             return [(main.lane, from, "the title \(Titles.ids(title)) “\(main.says)”")]
         }.sorted { ($0.lane == 0 ? 0 : 1, $0.start) < ($1.lane == 0 ? 0 : 1, $1.start) }
         if !all.isEmpty { call.warn("Because of that others moved as well: \(all.prefix(3).map { "\($0.name) to \(Show.time($0.start))" }.joined(separator: ", "))\(all.count > 3 ? " and \(all.count - 3) more" : "").") }
+    }
+
+    /// Says what plays at once now, or lies in front of another: of two that came one after the other the first stayed whole, and the second closed up.
+    /// (About two texts Check tells.)
+    static func tellMet(_ was: Comp, _ c: Comp, _ call: Call) {
+        let e = c.frame / 2, moved = c.clips.filter { k in was.clip(k.id).map { $0.lane != k.lane } ?? false }, end = pictureEnd(c)
+        func stays(_ k: Clip) -> Bool { was.clip(k.id).map { abs($0.start - k.start) < e } ?? false }
+        var told: Set<Set<ID>> = []
+        for k in moved where k.kind != .audio || k.link == nil || !moved.contains(where: { $0.link == k.link && $0.kind != .audio }) {
+            guard let lane = was.clip(k.id)?.lane, let o = c.clips.first(where: { $0.id != k.id && was.clip($0.id)?.lane == lane && $0.start < k.end - e && $0.end > k.start + e }), !told.contains([k.id, o.id]) else { continue }
+            let (low, high) = k.lane < o.lane ? (k, o) : (o, k), (first, next) = k.start < o.start ? (k, o) : (o, k), isSound = k.kind == .audio && o.kind == .audio
+            guard isSound || ![.audio, .text, .shape, .null].contains(high.kind) && low.kind != .audio, !call.warnings.contains(where: { $0.contains("can't be seen") && $0.contains(low.label) }) else { continue }
+            told.insert([k.id, o.id])
+            if told.count > 2 { continue }
+            let (stay, late) = stays(k) && !stays(o) ? (k, o) : (o, k), span = "from \(Show.time(next.start)) to \(Show.time(min(k.end, o.end)))"
+            // (In a batch the next step is fixed already.)
+            let way = call.draft != nil ? "" : !c.isLocked(late) && stay.end + late.duration < end + c.frame
+                ? " To let \(late.id) come after \(stay.id): \(Show.call("move", ["clip": .string(late.id), "to": .number(stay.end.tidy)]))."
+                : !c.isLocked(first) && next.start - first.start > 0.5 ? " To let \(first.id) end where \(next.id) begins: \(Show.call("trim", ["clip": .string(first.id), "end": .number(next.start.tidy)]))." : ""
+            call.warn(isSound ? "\(first.label) and \(next.label) play at the same time now, \(span).\(way)" : "\(high.label) lies in front of \(low.label) now, \(span).\(way)")
+        }
+        if told.count > 2 { call.warn("So it is with \(told.count - 2) more.") }
     }
 
     static func change(_ id: ID, _ comp: ID, in p: inout Project, _ f: (inout Clip) throws -> Void) rethrows {

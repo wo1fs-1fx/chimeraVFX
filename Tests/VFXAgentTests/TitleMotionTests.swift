@@ -214,6 +214,49 @@ import simd
         #expect(part.contains("New, because it was cut in two: the title c") && !part.contains("Whole title"), "\(part)")
         b.ok(["op": "undo"])
         #expect(b.ok(["op": "delete_range", "from": 0, "to": 6]).message.contains(" The title c1–c4 “Ada Lovelace” was all in there, so it is gone."))
+        // Nor where nothing is new.
+        b.ok(["op": "undo"])
+        let all: JSON = ["op": "set", "clip": "all", "set": ["enabled": false]]
+        b.ok(all)
+        #expect(Set(b.ok(all).message.components(separatedBy: " and ").flatMap { $0.components(separatedBy: ": ") }) == ["Nothing to change", "c5 “Solid”", "the title c1–c4 “Ada Lovelace” are like that already."])
+    }
+
+    /// A fade to nothing with only a length is how a title leaves, like any other clip. At its beginning it would be gone for the rest of its time.
+    @Test func aTitleFadesAtItsEnd() throws {
+        let b = try bench(), r = b.ok(["op": "animate", "clip": "c3", "property": "opacity", "to": 0, "duration": 1])
+        let seen = [2.5, 4.9, 5.9].map { value("c3", "opacity", b, $0) }
+        #expect(near(seen[0], 100) && near(seen[1], 100) && seen[2] < 5, "\(seen)")
+        #expect(r.warnings.contains { $0.hasPrefix("Without a “start” the title c1–c4 fades at its end, from 4 s to 5 s.") }, "\(r)")
+    }
+
+    /// The opacity of a title is set moment by moment, like that of a text: each joins those that are there. They multiplied each other, and a title that
+    /// began at 0 was never seen again.
+    @Test func opacityMomentByMoment() throws {
+        for (design, isSet) in ["clean line", "cinematic", "chapter", "glitch title", "word slam"].flatMap({ [($0, true), ($0, false)] }) {
+            let b = try bench(design), main = JSON.string(try #require(Titles.main(title(b))).id)
+            for (t, v) in [(0, 0), (1, 100), (3, 60)] as [(JSON, JSON)] {
+                b.ok(isSet ? ["op": "set", "clip": main, "at": t, "set": ["opacity": v]] : ["op": "animate", "clip": main, "property": "opacity", "keyframes": [["time": t, "value": v]]])
+            }
+            for (t, v) in [(1, 0), (2, 100), (4, 60)] as [(Double, Double)] {
+                for k in Titles.seen(title(b), b.c) where k.contains(t) { let now = value(k.id, "opacity", b, t); #expect(near(now, v), "\(design), \(k.label) at \(t): \(now)") }
+            }
+        }
+        // What was 0 all the time comes back as well.
+        let b = try bench()
+        b.ok(["op": "set", "clip": "title", "set": ["opacity": 0]])
+        b.ok(["op": "animate", "clip": "c3", "property": "opacity", "from": 0, "to": 100, "duration": 1])
+        let now = value("c3", "opacity", b, 3)
+        #expect(near(now, 100), "\(now)")
+        // In a batch one alone is told when no other came.
+        let c = try bench(), one: JSON = ["op": "animate", "clip": "c3", "property": "opacity", "keyframes": [["time": 1, "value": 50]]], two: JSON = ["op": "animate", "clip": "c3", "property": "opacity", "keyframes": [["time": 2, "value": 80]]]
+        func alone(_ steps: [JSON]) -> Bool { defer { c.ok(["op": "undo"]) }; return c.ok(["op": "batch", "commands": .array(steps)]).warnings.contains { $0.hasPrefix("One keyframe alone moves nothing: opacity of the title c1–c4 is 50% all the time.") } }
+        let told = (alone([one]), alone([one, two]))
+        #expect(told == (true, false))
+        // What comes after its end is told, for the title as well as for one clip.
+        for (id, name, last) in [("c3", "The title c1–c4", 5.0), ("c5", "c5", 12)] {
+            let r = c.ok(["op": "set", "clip": .string(id), "at": 20, "set": ["opacity": 0]]), now = value(id, "opacity", c, (id == "c3" ? 1 : 0) + last - 0.3)
+            #expect(r.warnings.contains { $0.hasPrefix("\(name) is only \(Int(last)) s long, so the movement (until 20 s) is cut off by its end: opacity gets to ") } && now > 20, "\(r.all) \(now)")
+        }
     }
 
     @Test func keyframesOneByOne() throws {

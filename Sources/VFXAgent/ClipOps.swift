@@ -1151,11 +1151,16 @@ public enum Adding {
         return Detour(op: Op.batch, args: ["ops": .array(steps)], note: "They have times of their own, so each got its own \(name).")
     }
 
+    /// Names for the first and the second line, whatever they are called in a design.
+    private static let first: Set<String> = ["headline", "heading", "header", "maintext", "main", "name", "line1", "toptext"]
+    static let second: Set<String> = ["subtitle", "subtext", "sub", "subheading", "subheadline", "tagline", "role", "jobtitle", "description", "line2", "secondary", "secondarytext", "bottomtext", "secondline"]
+    /// Everything that a line of a title is called, except for what a clip has itself.
+    static let lineNames = Set(PresetRegistry.shared.titles.flatMap { $0.fields.map { Easing.key($0.name) } }).union(second).subtracting(["start", "place"])
+
     /// The texts of a title, by the order or the names of its fields.
     /// `more` gets what else is said there, like {"text": "HELLO", "position": "top"}.
     private static func lines(_ j: JSON?, _ t: TitlePreset, _ call: Call, _ more: inout [(name: String, value: JSON)]) throws -> [String] {
         var out = t.fields.map { _ in "" }
-        let first: Set<String> = ["headline", "heading", "header", "maintext", "main", "name", "line1", "toptext"], second: Set<String> = ["subtitle", "subtext", "sub", "subheading", "subheadline", "tagline", "role", "jobtitle", "description", "line2", "secondary", "secondarytext", "bottomtext", "secondline"]
         /// What is too much goes on in the last field, as it does with the lines of one text.
         func further(_ s: String) { if !out.isEmpty { out[out.count - 1] += (out[out.count - 1].isEmpty ? "" : "\n") + s } }
         func field(_ k: String) -> Int? { (t.fields.firstIndex { Easing.key($0.name) == Easing.key(k) } ?? Int(k).map { $0 - 1 }).flatMap { out.indices.contains($0) ? $0 : nil } }

@@ -165,7 +165,8 @@ public final class MCPServer: @unchecked Sendable {
         if let op { command = echo.patient(op, command) }
         // (Not in a batch: that is one step, and has its own order.)
         let undone = op.flatMap { echo.forgotUndo($0, said) }.map { takeBack("Trim", .string($0), who) } ?? false
-        let told = Late<(at: Date, k: Double)>(), from = Date()
+        func look(_ id: ID) -> CommandResult { run(["op": "read_project", "project": .string(id)], who) { _, _ in } }
+        let told = Late<(at: Date, k: Double)>(), left = op.flatMap { echo.again($0, said) }.flatMap { look($0).data["modified"]?.double }, from = Date()
         told.value = (.distantPast, -1)
         func send() -> CommandResult { run(.object(command), who) { [self] k, text in
             guard let token, token != .null else { return }
@@ -189,7 +190,7 @@ public final class MCPServer: @unchecked Sendable {
         }
         if let op {
             echo.who = CommandEngine.author(who)
-            r = echo.hear(op, said, r, from: from) { id in self.run(["op": "read_project", "project": .string(id)], who, { _, _ in }) }
+            r = echo.hear(op, said, r, from: from, left: left, read: look)
             r.message = echo.home(r.message)
             if undone { r.warnings.insert("The trim before was taken back first: it had kept only this part.", at: 0) }
             if forgot, !echo.told, r.ok, op.use == .changes, let p = r.project { r.warnings.append("Without “project” it goes on with “\(p)”."); echo.told = true }
@@ -201,7 +202,7 @@ public final class MCPServer: @unchecked Sendable {
     private func takeBack(_ what: String, _ project: JSON, _ who: String) -> Bool {
         func send(_ op: JSON) -> CommandResult { run(["op": op, "project": project], who) { _, _ in } }
         let r = send("undo")
-        if r.ok, !r.message.hasPrefix("Undid: \(what)") || r.message.contains(" (by ") { _ = send("redo"); return false }
+        if r.ok, !r.message.hasPrefix("Undid: \(what)") || Echo.others(r.message) { _ = send("redo"); return false }
         return r.ok
     }
 

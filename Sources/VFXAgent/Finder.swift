@@ -147,13 +147,15 @@ final class Finder {
         for w in named {
             let r = try find(w)
             if r.clips.isEmpty { throw CommandError(missing(w)) }
+            if r.clips.count == 1 { try behind(w, r.clips[0]) }
             // Whatever is named next is in the same place, or it isn't what was meant.
             settled = true
             if r.clips.count > 1 && !r.group {
                 let list = r.clips.prefix(12).map { "\($0.id) at \(TimeText.clock($0.start))" }.joined(separator: ", ")
                 let all = call.op.name == "delete_clips" ? " For all of them: \(call.again(["clip": .string(r.clips.map(\.id).joined(separator: ", "))]))." : ""
                 if strict { throw CommandError("“\(w)” fits \(r.clips.count) clips: \(list). Use the id of the one you mean.\(all)") }
-                call.warn("“\(w)” fits \(r.clips.count) clips (\(list)); all of them \(isBut ? "stayed as they were" : "were used"). Use ids to pick.")
+                // (It is there in an answer that refuses the call as well.)
+                call.warn("“\(w)” fits \(r.clips.count) clips (\(list)); \(isBut ? "all of them stayed as they were" : "it was read as all of them"). Use ids to pick.")
             }
             for c in r.clips where seen.insert(c.id).inserted { out.append(c) }
         }
@@ -202,21 +204,29 @@ final class Finder {
         case .object: return j.field("id", "clip", "clip_id", "name").flatMap(\.text).map { [$0] } ?? []
         default:
             var s = (j.text ?? "").trimmingCharacters(in: .whitespaces)
+            // ("from c5" alone can mean everything behind it, too.)
+            s = s.replacingOccurrences(of: #"^((both|only|just|the clips?|clips?)\s+(?=[cC]\d+\b)|(from|between)\s+(?=[cC]\d+\s*(→|[-–=]+>|-|–|to|and)\s*[cC]\d+))"#, with: "", options: [.regularExpression, .caseInsensitive])
+            s = s.replacingOccurrences(of: #"^[#@]?([cC]\d+)[.!?:]?$"#, with: "$1", options: .regularExpression)
+            if let l = try sounding(s) ?? labels(s) { return l }
             // A line of an outline: "title c2–c5 0:01.00–0:04.00 on lanes 1 to 4: …".
-            if let r = s.range(of: #"^title [cC]\d+(–[cC]\d+|(, [cC]\d+)* and [cC]\d+)?(?= |:|$)"#, options: .regularExpression) { s = String(s[r].dropFirst(6)) }
+            if let r = s.range(of: #"^(the )?title [cC]\d+(–[cC]\d+|(, [cC]\d+)* and [cC]\d+)?(?= |:|$)"#, options: [.regularExpression, .caseInsensitive]) { s = String(s[r]).replacingOccurrences(of: "^(the )?title ", with: "", options: [.regularExpression, .caseInsensitive]) }
             // "c1 c2", "c1, c2 and c3", "c1-c4": ids can't be anything else.
             let parts = s.split(whereSeparator: { " ,&+;".contains($0) }).map(String.init).filter { $0.lowercased() != "and" }
             func isID(_ w: String) -> Bool { w.range(of: #"^[cC]\d+$"#, options: .regularExpression) != nil }
             if parts.count > 1, parts.allSatisfy(isID) { return parts }
-            if let r = s.range(of: #"^[cC]\d+\s*(-|–|to|\.\.+)\s*[cC]\d+$"#, options: .regularExpression), !r.isEmpty {
+            // "c5 → c6 at 0:06.00" is how a cut is written in answers.
+            if let r = s.range(of: #"^[cC]\d+\s*(→|[-–=]+>|-|–|into|to|through|\.\.+)\s*[cC]\d+(\s+at\s+[\d:.]+|\s*“[^”]*”)?$"#, options: .regularExpression), !r.isEmpty {
                 let ends = s.components(separatedBy: CharacterSet.alphanumerics.inverted).flatMap { $0.components(separatedBy: "to") }.filter(isID)
                 if ends.count == 2, let a = try byID(ends[0]), let b = try byID(ends[1]) {
+                    if call.op.name == "delete_clips", s.range(of: "→|>|into", options: .regularExpression) != nil { throw CommandError("“\(s)” is the cut between two clips. To take its transition off: \(Show.call("remove_transition", ["clip": .string("\(a.id), \(b.id)")])). To delete both clips: \(call.again(["clip": .string("\(a.id), \(b.id)")])).") }
                     if a.lane == b.lane { return Timeline.lane(a.lane, of: comp).filter { $0.start >= min(a.start, b.start) && $0.start <= max(a.start, b.start) }.map(\.id) }
                     // On several lanes, like the clips of a title, only their numbers have an order.
                     let n = [number(a.id), number(b.id)].sorted()
                     return comp.clips.filter { number($0.id) >= n[0] && number($0.id) <= n[1] }.sorted { number($0.id) < number($1.id) }.map(\.id)
                 }
             }
+            // (“c5 “Hello”, white”: what is no clip tells of the one before it.)
+            if headed(s) != nil { return [s] }
             // A name can have a comma in it, or an “and”.
             let and = s.range(of: #"\s(and|&|\+)\s"#, options: [.regularExpression, .caseInsensitive])
             if !s.contains(","), and == nil { return s.isEmpty ? [] : [s] }
@@ -230,6 +240,83 @@ final class Finder {
             (comp, settled) = was
             return sides.count == 2 && sides.allSatisfy({ x in !x.isEmpty && x.allSatisfy { !look($0, whole: true).clips.isEmpty } }) ? try l.flatMap { try words(.string($0)) } : [s]
         }
+    }
+
+    /// "c5 “Hello” and the title c9–c12 “Ada”": clips as answers write them, each with its id. In “c5 and the song” there are two as well.
+    private func labels(_ s: String) throws -> [String]? {
+        func isOne(_ w: String) -> Bool { headed(w) != nil || w.range(of: #"^(the )?title [cC]\d+"#, options: [.regularExpression, .caseInsensitive]) != nil }
+        guard isOne(s) else { return nil }
+        // (A name can have an “and” in it. What a line of an outline tells of a clip is no other clip.)
+        let bare = comp.clips.reduce(s) { t, k in Finder.apart(k.name).count > 1 ? t.replacingOccurrences(of: k.name, with: " ", options: .caseInsensitive) : t }
+        let all = Finder.apart(bare), isLine = s.range(of: #"\d:\d\d"#, options: .regularExpression) != nil
+        guard all.count > 1, Stretch.isID(all[0]) || all.allSatisfy({ isOne($0) || !isLine && !look($0, whole: true).clips.isEmpty }) else { return nil }
+        return try all.flatMap { try words(.string($0)) }
+    }
+
+    /// "c2 and its audio": a clip with its own sound, which can be on another lane. “c2 and the audio” can mean every sound as well.
+    private func sounding(_ s: String) throws -> [String]? {
+        guard let r = s.range(of: #"\s+(and|with|including|plus|&|\+)(\s+(its|the|own|linked))*\s+(audio|sound)$"#, options: [.regularExpression, .caseInsensitive]), Finder.apart(String(s[..<r.lowerBound])).count == 1, let c = headed(s), c.kind == .video || c.kind == .comp else { return nil }
+        let all = comp.clips.filter { $0.kind == .audio }, own = all.filter { $0.link != nil && $0.link == c.link }, with = ([c] + own).map(\.id)
+        if own.count == all.count || !Set(Op.words(String(s[r]))).isDisjoint(with: ["its", "own", "linked", "with", "including"]) { return with }
+        guard call.op.takesAway, !own.isEmpty || !c.muted && project.item(c.media)?.hasAudio ?? false else { return nil }
+        throw CommandError("“\(s)” can mean \(c.label) with its own sound or with every sound. For its own: \(call.again(["clip": .string(with.joined(separator: ", "))])). For every sound: \(call.again(["clip": .string(([c] + all).map(\.id).joined(separator: ", "))])).")
+    }
+
+    /// The clip whose id a text begins with.
+    private func headed(_ s: String) -> Clip? {
+        s.range(of: #"^[cC]\d+(?![\w-])"#, options: .regularExpression).flatMap { r in let id = s[r].lowercased(); return comp.clip(id) ?? project.comps.lazy.compactMap { $0.clip(id) }.first }
+    }
+
+    /// A text at its commas and at every “and”. What stands between quotation marks or brackets is one thing.
+    private static func apart(_ s: String) -> [String] {
+        let own = Array(s), ends: [Character: Character] = ["“": "”", "\"": "\"", "(": ")", "[": "]", "{": "}"]
+        var bare = own, end: Character?
+        for (i, c) in own.enumerated() {
+            if let z = end { bare[i] = "_"; if c == z { end = nil } } else if let z = ends[c] { bare[i] = "_"; end = z }
+        }
+        let all = String(bare)
+        var out: [String] = [], from = 0, seek = all.startIndex
+        while let r = all.range(of: #"\s*[,;/|&+\n、，；]\s*((and|und|et)\s+)?|\s+(and|und|et|y|e|en|og|och|i|и|plus|then)\s+"#, options: [.regularExpression, .caseInsensitive], range: seek..<all.endIndex) {
+            out.append(String(own[from..<all.distance(from: all.startIndex, to: r.lowerBound)]))
+            (from, seek) = (all.distance(from: all.startIndex, to: r.upperBound), r.upperBound)
+        }
+        return (out + [String(own[from...])]).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
+    /// What stands behind an id is the name of the clip, or what a line of an outline tells of it. “c5 or c6” and “c5 World” name another one there, and
+    /// “c2 from 1 to 3” is only a part of it.
+    private func behind(_ word: String, _ c: Clip) throws {
+        guard let r = word.range(of: #"^\s*[cC]\d+(?=[\s:(“"])"#, options: .regularExpression), case let rest = String(word[r.upperBound...]), case let k = Easing.key(rest), !k.isEmpty else { return }
+        let own = [c.name, c.says].map(Easing.key).filter { !$0.isEmpty }, w = Op.words(rest), bare = Easing.key(rest.replacingOccurrences(of: #"^[\s:(]*(and|or|the)\s"#, with: "", options: [.regularExpression, .caseInsensitive]))
+        let named = own.contains(bare) ? nil : comp.clips.first { $0.id != c.id && Easing.key($0.name) == bare }
+        if named == nil, own.contains(where: { $0.count > 2 ? k.contains($0) : w.contains($0) }) || own.contains(where: { k.count > 7 && $0.hasPrefix(k) }) { return }
+        // (“c5, not c6” is c5.)
+        if named == nil, rest.range(of: #"^[\s:(,]*(but not|not|without|except|instead of|rather than)\s"#, options: [.regularExpression, .caseInsensitive]) != nil { return }
+        if let other = named ?? comp.clips.first(where: { $0.id != c.id && w.contains($0.id) }) {
+            guard call.op.takesAway else { return call.warn("“\(word)” was read as \(c.label).") }
+            throw CommandError("“\(word)” names \(c.label) and \(other.label). For the first one: \(call.again(["clip": .string(c.id)])). For both: \(call.again(["clip": .string("\(c.id), \(other.id)")])).")
+        }
+        // (“c5 text” and “c5 at 0:01.00” are the same clip.)
+        let isSame = w.allSatisfy { ["clip", "layer", "the", "at", "on", "lane", "from", "to", "s", "sec", "seconds"].contains($0) || Finder.kinds[$0] == c.kind || $0 == c.what || $0.allSatisfy(\.isNumber) }
+            && owns(Finder.times(rest), c).all
+        if !isSame { call.warn("“\(word)” was read as \(c.label).") }
+    }
+
+    /// Whether numbers behind an id only say of the clip where it is, and whether both its ends are among them.
+    func owns(_ times: [String], _ c: Clip) -> (all: Bool, ends: Bool) {
+        let t = times.map { TimeText.read(.string($0), rate: comp.rate, length: comp.duration) ?? -1 }
+        func has(_ x: Double) -> Bool { t.contains { abs($0 - x) < 0.01 } }
+        return (t.allSatisfy { x in [c.start, c.end, c.duration, Double(abs(c.lane))].contains { abs($0 - x) < 0.01 } }, has(c.start) && has(c.end))
+    }
+
+    /// "c2 audio, c4 audio": the texts in one that begin with the id of a clip each.
+    func each(_ s: String) -> [String] { let l = Finder.apart(s); return l.allSatisfy { headed($0) != nil } ? l : [s] }
+
+    /// The times and numbers in a text: "0:01.00–0:04.00", "1 to 3".
+    static func times(_ s: String) -> [String] {
+        var out: [String] = [], from = s.startIndex
+        while let r = s.range(of: #"\d+:\d\d(\.\d+)?|\d+(\.\d+)?"#, options: .regularExpression, range: from..<s.endIndex) { out.append(String(s[r])); from = r.upperBound }
+        return out
     }
 
     private static let kinds: [String: ClipKind] = [
@@ -554,7 +641,7 @@ final class Finder {
             call.warn("“\(name)”: \"\(s)\" is \(Show.seconds(t)), but \(clip.map { "\($0.id) is only \(Show.seconds($0.duration))" } ?? "the video is only \(Show.seconds(whole))") long, so it was read as \(Show.seconds(v)). Plain seconds, like \(v.tidy.short), are always understood.")
             return v
         }
-        if let t = try word(s) { return t - (clip?.start ?? 0) }
+        if let t = try word(s, in: clip) { return t - (clip?.start ?? 0) }
         if let i = s.lastIndex(where: { "+-–−".contains($0) }), i > s.startIndex {
             let tail = JSON.string(String(s[s.index(after: i)...]))
             if let d = TimeText.read(tail, rate: comp.rate, length: comp.duration), let base = try? time(.string(String(s[..<i])), name, in: clip) { return s[i] == "+" ? base + d : base - d }
@@ -568,7 +655,7 @@ final class Finder {
         return TimeText.read(less ?? j, rate: rate, length: length).map { less == nil ? $0 : length - $0 }
     }
 
-    private func word(_ s: String) throws -> Double? {
+    private func word(_ s: String, in clip: Clip?) throws -> Double? {
         let k = Easing.key(s)
         if k.isEmpty { return nil }
         if ["playhead", "now", "here", "current", "cursor"].contains(k) {
@@ -583,13 +670,15 @@ final class Finder {
         }
         if let m = marks.first(where: { !$0.name.isEmpty && (Easing.key($0.name) == k || "marker" + Easing.key($0.name) == k) }) ?? marks.first(where: { $0.id == s }) { return m.t }
         let l = s.lowercased()
+        // A title of several clips begins and ends as a whole. Among themselves its clips have their own times.
+        func whole(_ k: Clip) -> Clip { clip?.id == k.id ? clip ?? k : k.link != nil && clip?.link == k.link ? k : Titles.asOne(k, comp) }
         for (w, part) in [("start of ", 0.0), ("beginning of ", 0), ("before ", 0), ("end of ", 1), ("after ", 1), ("middle of ", 0.5)] where l.hasPrefix(w) {
             let name = String(s.dropFirst(w.count))
             // (The end of the video isn't that of a clip; a clip that isn't there should be told.)
-            if let c = name.range(of: #"^c\d+$"#, options: .regularExpression) == nil ? try? clip(.string(name)) : try clip(.string(name)) { return c.start + c.duration * part }
+            if let k = name.range(of: #"^c\d+$"#, options: .regularExpression) == nil ? try? self.clip(.string(name)) : try self.clip(.string(name)), case let c = whole(k) { return c.start + c.duration * part }
         }
         for (w, part) in [(".start", 0.0), (".end", 1), (" start", 0), (" end", 1), ("'s end", 1), ("'s start", 0)] where l.hasSuffix(w) {
-            if let c = try? clip(.string(String(s.dropLast(w.count)))) { return c.start + c.duration * part }
+            if let k = try? self.clip(.string(String(s.dropLast(w.count)))), case let c = whole(k) { return c.start + c.duration * part }
         }
         if let c = comp.clip(s) { return c.start }
         return nil

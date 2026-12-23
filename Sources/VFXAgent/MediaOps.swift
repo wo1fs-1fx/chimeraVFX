@@ -621,7 +621,8 @@ enum Media {
             var m = old.playing(new)
             // (The number that a copy got behind its name is nobody's concern, and two of one name can't be told apart.)
             m.name = given.name == old.name || p.media.contains { $0.id != old.id && $0.path == new.path } ? old.name : new.name
-            if m == old { return (gone ? "\(old.label) plays \(m.path) again." : "Nothing to change: \(old.label) plays \(m.path) already.", "Relink “\(old.name)”") }
+            // (A file that is there again is a change, though the project says the same.)
+            if m == old { call.didChange = call.didChange || gone; return (gone ? "\(old.label) plays \(m.path) again." : "Nothing to change: \(old.label) plays \(m.path) already.", "Relink “\(old.name)”") }
             p.media[i] = m
             let short = p.comps.flatMap(\.clips).filter { $0.media == m.id && m.duration > 0 && $0.sourceIn + $0.sourceDuration > m.duration + 0.05 }
             if !short.isEmpty { call.warn("The new file is shorter than \(Finder.some(short)) need\(short.count == 1 ? "s" : ""); the last frame will stand still there.") }
