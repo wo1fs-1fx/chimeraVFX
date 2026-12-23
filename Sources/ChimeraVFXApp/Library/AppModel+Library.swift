@@ -103,7 +103,7 @@ extension AppModel {
 
     /// The person shows where a missing file is now. Others that are missing are looked for where they must be when it moved with them.
     func locate(_ id: ID) {
-        guard let m = project?.item(id), let u = Finder.choose("Where is “\((m.path as NSString).lastPathComponent)” now?", "Use This File").first else { return }
+        guard let m = project?.item(id), let u = Finder.choose("Where is “\((m.place as NSString).lastPathComponent)” now?", "Use This File").first else { return }
         relink(id, to: u)
     }
 

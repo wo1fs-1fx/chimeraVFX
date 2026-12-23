@@ -92,10 +92,10 @@ final class FileWatch {
         let used = Set(p.comps.flatMap(\.clips).compactMap(\.media))
         if let first = p.media.first(where: { gone.contains($0.id) && used.contains($0.id) }) {
             let n = gone.intersection(used).count
-            m.say(n == 1 ? "“\((first.path as NSString).lastPathComponent)” can’t be found." : "\(n) files of this project can’t be found.", bad: true, [.init(title: "Locate…") { m.locate(first.id) }])
+            m.say(n == 1 ? "“\((first.place as NSString).lastPathComponent)” can’t be found." : "\(n) files of this project can’t be found.", bad: true, [.init(title: "Locate…") { m.locate(first.id) }])
         }
         guard let t = trash.first(where: { used.contains($0.id) }) else { return }
         thrown.formUnion(trash.map(\.id))
-        m.say(trash.count == 1 ? "“\((t.path as NSString).lastPathComponent)” is in the Trash. This project uses it." : "\(trash.count) files this project uses are in the Trash.", bad: true)
+        m.say(trash.count == 1 ? "“\((t.place as NSString).lastPathComponent)” is in the Trash. This project uses it." : "\(trash.count) files this project uses are in the Trash.", bad: true)
     }
 }

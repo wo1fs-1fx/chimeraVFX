@@ -57,7 +57,7 @@ struct DetailStrip: View {
         if case .look = card.item, card.about.isEmpty { return told?.card == card ? told?.tools ?? "" : " \n " }
         if !files.isEmpty { return MediaWords.about(files) }
         guard let m = state.file(card.item) else { return card.about.typeset }
-        if state.missing.contains(m.id) { return "This file isn’t where it was: \((m.path as NSString).abbreviatingWithTildeInPath)" }
+        if state.missing.contains(m.id) { return "This file isn’t where it was: \((m.place as NSString).abbreviatingWithTildeInPath)" }
         guard state.model.parts[m.id] != nil, case let p = state.model.part(of: m) else { return card.about }
         return "\(MediaWords.exact(p.upperBound - p.lowerBound)) marked, from \(MediaWords.exact(p.lowerBound)) to \(MediaWords.exact(p.upperBound))"
     }
