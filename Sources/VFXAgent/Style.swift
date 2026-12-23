@@ -1116,6 +1116,7 @@ enum Style {
                     else if let (share, last) = share(w, i, end, plain: !exact && ![.motion, .turn].contains(p.kind)) { p.take(share); used.formUnion(last > end ? end..<last : i - 2..<i); end = last }
                     else if let how, how.much == .more { p.want(how) }
                     else if let how, how.much == .twice || how.isThan && p.kind != .grade { p.take(how) }
+                    else if lead.contains("soft"), let s = p.def.flatMap({ Settings.softness($0) }), let v = try? Read.value(.string(lead.contains("very") ? "very soft" : "soft"), s, old: s.def, Read.Scene(frame: .zero), note: { _ in }) { p.set(s, v.number) }
                     else if how?.much == .little || lead.contains(where: few.contains) { p.take(Dose(much: .little)) }
                     // “Heavy grain”, “a really old VHS tape”; but “is there a way to make it VHS” isn't about how much.
                     else if p.kind == .grade ? lead.contains(where: many.contains) : lead.last(where: { !same.contains($0) && !["a", "an", "the", "of"].contains($0) }).map({ $0 != "way" && many.contains($0) }) ?? false { p.take(Dose(much: .lots)) }
@@ -1225,6 +1226,7 @@ enum Style {
                 (#"\b(?:(?:turn|bring|pump|crank) )?(?:the |its )?\#(names) up\b"#, "more $1"), (#"\b(?:(?:turn|bring) )?(?:the |its )?\#(names) down\b"#, "less $1"),
                 (#"\b(?:lots|a lot|plenty|tons) of (?=\#(names)\b)"#, "much "), (#"\ba (?:little|(?:little )?bit of|touch of|hint of) (?=\#(names)\b)|\b(?:soft|subtle|gentle|slight|mild) (?=warmth\b)"#, "a little more "), (#"\b(more|less|higher|lower|high|low|increase|raise|boost|reduce|decrease) \#(names) (?:and|&) (?=\#(names)\b)"#, "$1 $2 and $1 "), (#"\btinted\b"#, "tint"),
                 (#"\b(?:twice|double) the (brightness|exposure|contrast|saturation)\b"#, "$1 200 percent"), (#"\bhalf (?:the )?(brightness|exposure|contrast|saturation)\b"#, "$1 -50"),
+                (#"\b(?:the )?same (?:colou?rs?|look|grade|grading|tones?) (?:as|like|of) (?:clip )?(?=[cm]\d+\b)"#, "match "), (#"\b(?:make (?:it|this|them) )?looks? like (?:clip )?(?=[cm]\d+\b)"#, "match "),
                 // “Black and white except red”, “black and white with red accents” and “only the red stays” keep one color.
                 (#"\b(?:everything |all )?(?:is |in )?\#(gray)(?: picture| image| video| footage)?,? ?(?:(?:except|but|apart from|other than)(?: for)?|(?:and |with )?only)(?: the| a| some| only)* \#(hue)\b(?: (?:parts?|things?|objects?|details?|colou?rs?|accents?|stays?|remains?|left|kept|visible|in colou?r))*"#, "color pop $1"),
                 (#"\b\#(gray)(?: picture| image| video| footage)?(?:,| with|, with)(?: the| a| some| one| small| bright)* \#(hue) (?:accents?|details?|highlights?|elements?|pops?|parts?|objects?)\b"#, "color pop $1"),
@@ -1434,12 +1436,25 @@ enum Style {
         }
         // To a sound a “cathedral” is what the ear knows by that name, and “muted” is not about colors.
         if call.has("clip"), isSound(all), case let heard = read.filter({ $0.def == nil && ($0.words == "muted" || Words.sound($0.words) != nil) }).map(\.words), !heard.isEmpty { read.removeAll { heard.contains($0.words) }; unknown += heard }
+        // “Match the colors of c4” is about the file that c4 shows, and without one this effect changes nothing.
+        var match: String?
+        if call.has("clip"), !isSound(all), let f, let i = read.firstIndex(where: { $0.def?.id == "colorMatch" }), let d = read[i].def {
+            if let m = model(Op.words(text), f) {
+                read[i].take(["from": .string(m.file.id)], of: d)
+                read[i].said.removeAll { $0.id == "from" }; read[i].said.append(("from", "the colors of \(m.file.label)"))
+                spare.removeAll { m.word.contains($0) }; unknown.removeAll { m.word.contains($0) }
+            } else {
+                let on = f.comp.clips.filter { k in f.project.item(k.media).map { $0.kind != .audio } ?? false }, other = on.first { k in !all.contains { $0.id == k.id } } ?? (all.count > 1 ? on.first : nil)
+                match = "“\(read[i].words)” needs another picture whose colors are taken\(other.map { ", like that of \($0.label): \(Show.call("style", ["clip": call["clip"] ?? "all", "style": .string("match the colors of \($0.id)")]))" } ?? ". It can be brought in with import_media")."
+                read.remove(at: i)
+            }
+        }
         // (A name of several words goes first: a “Space Trip” is no space.)
         let told = unknown.map { s in (words: s, other: (s.contains(" ") ? ready(s, call, all).map { ($0, false) } : nil) ?? elsewhere(s, call, f, beside: read) ?? ready(s, call, all).map { ($0, false) }) }, odd = told.filter { $0.other == nil }.map(\.words), none = told.compactMap { $0.other.flatMap { $0.none && !$0.text.isEmpty ? $0.text : nil } }
         // Nothing but what isn't there was to be taken off: that is no mistake.
         let isNone = none.count == told.count && read.isEmpty && without.isEmpty && !none.isEmpty
         let bare = none.isEmpty ? nil : "\(Finder.some(all, 4)) \(all.count == 1 ? "has" : "have") no \(Read.list(none.reduce(into: []) { l, n in if !l.contains(n) { l.append(n) } }, "or"))."
-        let other = (told.compactMap { $0.other.flatMap { $0.none ? nil : $0.text } } + (isNone ? [] : [bare].compactMap { $0 })).joined(separator: " ")
+        let other = ([match].compactMap { $0 } + told.compactMap { $0.other.flatMap { $0.none ? nil : $0.text } } + (isNone ? [] : [bare].compactMap { $0 })).joined(separator: " ")
         if !odd.isEmpty, f == nil || !call.has("clip") || !read.isEmpty || !without.isEmpty { call.warn("Nothing in the library fits \(Read.list(odd.map { "“\($0)”" }, "or")). list_effects without a query shows all names.") }
         // (“Glitch text” on texts says nothing that isn't so.)
         let idle = spare.filter { s in !(["text", "texts", "title", "titles", "letters", "lettering"].contains(s) && !all.isEmpty && all.allSatisfy { $0.kind == .text }) }
@@ -1469,6 +1484,18 @@ enum Style {
         plan.make(replace: replace)
         if !plan.ops.isEmpty { try call.engine.together(plan.ops, call, label: "Style: \((read + without).map(\.name).joined(separator: ", "))") }
         return plan.answer((try? call.project())?.comp(f.comp.id) ?? f.comp, data)
+    }
+
+    /// The file whose colors are wanted: “match the colors of c4”, “color match with hills60”.
+    private static func model(_ w: [String], _ f: Finder) -> (word: [String], file: MediaItem)? {
+        for i in w.indices.dropFirst() where ["of", "to", "with", "from", "like", "as", "match", "clip", "video", "image", "file", "shot"].contains(w[i - 1]) && !filler.contains(w[i]) {
+            if let k = f.comp.clip(w[i]) { return f.project.item(k.media).map { ([w[i]], $0) } }
+            for n in [3, 2, 1] where i + n <= w.count {
+                let m = f.item(w[i..<i + n].joined(separator: " ")).filter { $0.kind != .audio }
+                if m.count == 1 { return (Array(w[i..<i + n]), m[0]) }
+            }
+        }
+        return nil
     }
 
     /// A part in words: “warm → the look Honey Hour”. What only means itself, like “warmer”, is said once.

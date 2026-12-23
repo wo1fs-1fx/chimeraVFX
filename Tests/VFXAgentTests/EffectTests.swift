@@ -306,7 +306,8 @@ import VFXRender
         for d in EffectRegistry.shared.all where d.stage != .shaky && (d.kind == .audio || d.kind == .filter && d.param("mix") == nil && d.id != "controls") {
             let add: JSON = ["op": "add_effect", "clip": .string(d.kind == .audio ? song : "c5"), "effect": .string(d.id)]
             guard b.run(add).ok, case let r = b.ok(add), let c = try calls(r.message).first else { continue }
-            #expect(r.message.hasPrefix("Nothing was added") && b.ok(c).message.contains("→"), "\(d.id): \(r.all)")
+            // (An equalizer that does nothing yet gets a preset.)
+            #expect(r.message.hasPrefix("Nothing was added") && ["→", "preset"].contains(where: b.ok(c).message.contains), "\(d.id): \(r.all)")
             tried += 1
         }
         #expect(tried > 15)

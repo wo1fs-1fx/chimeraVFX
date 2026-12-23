@@ -139,7 +139,9 @@ import VFXRender
                               ("gaussianBlur", "radius 20", "radius", 20), ("kaleidoscope", "8 segments", "segments", 8), ("vhs", "no colors", "saturation", 0),
                               ("vhs", "strong colors", "saturation", 173), ("vhs", "soft colors", "saturation", 69), ("colorAdjust", "strong colors", "saturation", 70), ("halftone", "small dots", "size", 7.2), ("filmGrain", "large grain", "size", 3.9),
                               // Strong trails are long ones, and the fewer steps are left, the stronger it is.
-                              ("trails", "strong", "length", 1.5), ("twirl", "strong", "angle", 315), ("twirl", "a bit weaker", "angle", 168), ("posterize", "strong", "steps", 5), ("posterize", "subtle", "steps", 12)] as [(String, String, String, Double)] {
+                              ("trails", "strong", "length", 1.5), ("twirl", "strong", "angle", 315), ("twirl", "a bit weaker", "angle", 168), ("posterize", "strong", "steps", 5), ("posterize", "subtle", "steps", 12),
+                              // A soft shadow has soft edges, and a subtle one is faint.
+                              ("dropShadow", "soft", "soft", 48), ("dropShadow", "subtle", "opacity", 43), ("spotlight", "soft", "softness", 45), ("vignette", "soft edges", "soft", 120), ("vignette", "soft", "amount", 29)] as [(String, String, String, Double)] {
             let r = b.ok(["op": "add_effect", "clip": "c1", "effect": .string(e), "preset": .string(w), "called": .string("\(e) \(w)")])
             #expect(try b.clip("c1").effects.last?.params == [id: Prop(.number(v))], "\(e) \(w): \(r.all)")
         }
@@ -156,6 +158,11 @@ import VFXRender
         }
         b.ok(["op": "set_effect", "clip": "c2", "effect": "glow", "preset": "strong"])
         #expect(try b.clip("c2").effects[0].params["amount"]?.value.number == 150 && b.clip("c2").effects[0].params["tint"] != nil)
+        for (w, v) in [("softer", 48), ("soft", 48), ("a bit softer", 60), ("less", 40)] as [(String, Double)] {
+            if w == "softer" { b.ok(["op": "add_effect", "clip": "c4", "effect": "dropShadow"]) }
+            let r = b.ok(["op": "set_effect", "clip": "c4", "effect": "dropShadow", "settings": ["softness": .string(w)]])
+            #expect(b.k("c4").effects[0].params["soft"]?.value.number == v, "\(w): \(r.all)")
+        }
     }
 
     /// A tool that changes nothing yet has nothing to be more or less of. “Low” beside “contrast” is about the contrast, and “warmer” is a setting.

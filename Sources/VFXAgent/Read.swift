@@ -207,7 +207,8 @@ enum Read {
             if way, let d = j.text.flatMap(Way.read)?.value(s)?.double { return .number(d) }
             if !way, let v = much(j, s, scene) { return rated(v) }
             // "noise": true is as much of it as is usual, and not 1 %.
-            let on = j.text.flatMap { Easing.key($0).isEmpty || Double($0) != nil ? nil : j.bool }
+            let isNone = !["scale", "opacity", "speed"].contains(s.id) && ["none", "nothing"].contains(j.text.map(Easing.key) ?? "")
+            let on = isNone ? false : j.text.flatMap { Easing.key($0).isEmpty || Double($0) != nil ? nil : j.bool }
             if !way, let on, !on || s.def.number != 0 {
                 note("“\(name)” is a number: \(quoted(j)) was read as \(s.describe(on ? s.def : .number(0)))\(on ? ", which is usual" : "").")
                 return on ? s.def : limited(0, s, name, note: note)
@@ -281,7 +282,7 @@ enum Read {
             return old.with(components: new)
         }
         guard let t = j.text?.trimmingCharacters(in: .whitespaces), let was = old.components, s.kind != .color else { return nil }
-        if s.id != "position", s.id == "scale" || s.range?.lowerBound ?? -1 >= 0, was.contains(where: { $0 != 0 }), let k = change(t) {
+        if s.id != "position", s.id == "scale" || s.range?.lowerBound ?? -1 >= 0, was.contains(where: { $0 != 0 }), let k = change(isSoft(s) ? t.lowercased().replacingOccurrences(of: "softer", with: "more") : t) {
             let new = old.with(components: was.map { let v = $0 * k; return abs(v) >= 10 ? v.rounded() : (v * 100).rounded() / 100 }), v = s.coerce(new) ?? new
             note(v == old ? "“\(name)” stays at \(Show.value(old, s)): that is the \(k > 1 ? "most" : "least")." : "“\(name)”: \(quoted(j)) was read as \(((k * 100).rounded() / 100).short) times what it was, \(Show.value(old, s)) → \(Show.value(v, s)).")
             return v
@@ -359,6 +360,10 @@ enum Read {
         return way.isSubset(of: up) == w.isDisjoint(with: soft) ? k : 1 / k
     }
 
+    /// “Soft” and “softer” are more of a softness, and less of everything else.
+    private static func isSoft(_ s: ParamSpec) -> Bool { ["soft", "softness", "soften", "feather", "cropFeather"].contains(s.id) }
+    private static func degree(_ text: String, _ s: ParamSpec) -> (times: Double, part: Double)? { (isSoft(s) ? ["soft": (1.5, 0.4), "verysoft": (2, 0.6)][Easing.key(text)] : nil) ?? degree(text) }
+
     /// Kelvin tell which light a picture was taken in, and not which way it is to go.
     static func kelvin(_ name: String, _ j: JSON, _ way: (Double) -> String) -> CommandError? {
         guard let n = number(j), n.unit == "k" || abs(n.value) >= 1000 else { return nil }
@@ -392,9 +397,9 @@ enum Read {
 
     private static func much(_ j: JSON, _ s: ParamSpec, _ scene: Scene) -> Double? {
         if isShare(s) || s.id == "semitones", let t = j.text, let part = sides[s.id]?[Easing.key(t)], let r = s.slider ?? s.range { return ((part < 0 ? -r.lowerBound : r.upperBound) * part * 100).rounded() / 100 }
-        guard let t = j.text, let d = degree(t), let top = most(s) else { return nil }
+        guard let t = j.text, let d = degree(t, s), let top = most(s) else { return nil }
         // (Soft contrast is less, and soft warmth is some.)
-        let share = isShare(s), soft = ["contrast", "saturation"].contains(s.id) ? 0.3 : 0, less: Double = ["low": 0.3, "weak": 0.3, "little": 0.3, "soft": soft, "verylow": 0.6, "veryweak": 0.6, "verylittle": 0.6, "verysoft": soft * 2, "minimal": 0.6][Easing.key(t)] ?? 0
+        let share = isShare(s), mild = ["contrast", "saturation"].contains(s.id) ? 0.3 : 0, less: Double = ["low": 0.3, "weak": 0.3, "little": 0.3, "soft": mild, "verylow": 0.6, "veryweak": 0.6, "verylittle": 0.6, "verysoft": mild * 2, "minimal": 0.6][Easing.key(t)] ?? 0
         if share || s.unit == .degrees && s.def.number == 0, ["normal", "default", "regular", "standard", "average"].contains(Easing.key(t)) { return 0 }
         if share, less > 0, let v = (s.slider ?? s.range).map({ $0.lowerBound * less }) { return abs(v) >= 10 ? v.rounded() : (v * 100).rounded() / 100 }
         // Low is quiet, not a little less than full.

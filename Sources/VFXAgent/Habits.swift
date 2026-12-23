@@ -102,6 +102,16 @@ enum Habits {
         // Music that is only to end does so with the picture. "trim_music" {"end": 5} says where, and a clip that is to fade out does.
         case _ where ["trimmusic", "cutmusic", "fadeoutmusic"].contains(key) && given.keys.allSatisfy { ["project", "projectid", "comp"].contains(Easing.key($0)) || key != "fadeoutmusic" && (Easing.key($0) == "clips" || Finder.isClip($0)) }: return ("end_with_picture", [:])
         case _ where ["setcaptions", "setsubtitles"].contains(key) && has("captions", "subtitles", "lines", "segments", "srt"): return ("add_captions", [:])
+        case "lowermusic", "turndownmusic", "reducemusic", "quietmusic", "softermusic", "quietermusic", "lowerthemusic":
+            // Under a voice, unless it is said how loud or by how much.
+            guard let k = given.keys.sorted().first(where: { ["by", "to", "volume", "level", "amount", "percent", "value"].contains(Easing.key($0)) }), let v = given[k].flatMap(Read.number) else { return ("duck_music", [:]) }
+            given[k] = nil
+            return ("set", ["clip": "music", "volume": Easing.key(k) == "by" || Easing.key(k) == "amount" ? .string("-\(abs(v.value).tidy.short)\(v.unit == "db" ? " dB" : "%")") : .string("\(v.value.tidy.short)\(v.unit == "db" ? " dB" : "%")")])
+        case "setaspectratio", "changeaspectratio", "setaspect", "changeaspect", "aspectratio", "setframerate", "changeframerate", "setfps", "changefps", "setprojectname", "changeprojectname", "renameproject":
+            // {"value": "9:16"}, {"to": "Holiday"}
+            let what = key.contains("aspect") ? "aspect" : key.contains("name") ? "name" : "fps"
+            if !has(what), let k = given.keys.sorted().first(where: { ["value", "to", "new", "newname", "ratio", "rate", "title", "target"].contains(Easing.key($0)) }) { given[what] = given.removeValue(forKey: k) }
+            return ("update_project", [:])
         case "audiofadein", "fadeinaudio", "fadeinmusic", "musicfadein", "audiofadeout", "fadeoutaudio", "fadeoutmusic", "musicfadeout", "fadeaudio", "fademusic":
             let time = given.keys.first { ["duration", "seconds", "length", "time", "value"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) } ?? 1
             return ("set", [key.contains("in") && !key.contains("out") ? "fadeIn" : "fadeOut": time])
@@ -299,7 +309,7 @@ enum Habits {
     /// the usual example has any clip in it, and sent as it stood it moved the video. {"old": "morning", "new": "evening"} is found by its words.
     private static func about(_ word: String, _ o: Op) -> Op {
         // ("set_text_position" is about a text as well, but what is new isn't its words.)
-        let w = Op.words(word), last = ([w.last ?? ""] + w.dropFirst()).first { k in sorts.contains { $0.words.contains(k) } } ?? "", isWhole = last == w.last || w.last == "content"
+        let w = Op.words(word), last = ([w.last ?? ""] + w.dropFirst() + w.prefix(1)).first { k in sorts.contains { $0.words.contains(k) } } ?? "", isWhole = last == w.last || w.last == "content"
         let isNew = isWhole && ["set", "change", "update", "edit", "modify", "replace"].contains(w.first ?? "")
         // (A new name can be for the project as well.)
         guard w.count > 1, w[0] != "rename", let sort = sorts.first(where: { $0.words.contains(last) }), ["set", "move", "trim", "split", "duplicate", "reverse", "animate", "apply_motion", "freeze_frame", "add_effect", "set_effect", "remove_effect", "style"].contains(o.name), !["split", "trim"].contains(o.name) || sort.one != "a video" else { return o }
