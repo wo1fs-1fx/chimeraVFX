@@ -622,8 +622,23 @@ public enum Adding {
             let comp = Spot.home(call, f).id, was = p
             // A small picture, one that shows what is below, or somebody cut out may well be meant to lie over the words.
             let hides = try !more.contains { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) } && !Effects.wanted(call).contains { Words.known($0.name, [.filter])?.category == .key }
-            // (With a size or a place of its own it has no bars, and doesn't fill the frame like the others.)
             let isPlaced = more.contains { ["scale", "size", "position", "pos", "x", "y", "width", "height"].contains(Easing.key($0.name)) }
+            // It fills the frame as it was done with the others that were there, or the bars are told.
+            func frame(_ k: Clip, _ m: MediaItem, in p: inout Project) {
+                var k = k
+                let c = was.comp(comp) ?? f.comp, one = others.count == 1
+                if !call.has("fit"), hasBars(k, m, c), let like = filled(c, p) {
+                    let e = p.newID("e")
+                    if like.fit == .fill, isCut(k, m, c, p) {
+                        call.warn("\(k.label) is shown whole: filled like \(like.id), the \(Double(m.width) / Double(m.height) > c.size.x / c.size.y ? "sides" : "top and bottom") would be cut off. To fill the frame all the same: \(Show.call("set", ["clip": .string(k.id), "set": ["fit": "fill"]])).")
+                        return
+                    }
+                    if like.fit == .fill { k.fit = .fill } else { k.blurBars(true, e) }
+                    Edits.change(k.id, comp, in: &p) { $0.fit = k.fit; $0.effects = k.effects }
+                    call.warn(like.fit == .fill ? "\(one ? "It fills" : "They fill") the frame like \(like.id) (“fit”: “fill”)." : "\(one ? "It has a blurred copy behind it" : "They have a blurred copy behind them") like \(like.id) (“fit”: “blur”).")
+                }
+                bars(k, m, before.comp(comp) ?? c, p, call)
+            }
             var ids: [ID] = [], last: ID?
             for x in others {
                 let m = Edits.media(x, in: &p)
@@ -647,20 +662,7 @@ public enum Adding {
                 } else { placed = try Spot.place(k, m.kind == .audio ? .sound : .main, hides: hides && m.kind != .audio, call, f, in: &p) }
                 last = placed.id
                 ids.append(placed.id)
-                var isWhole = false
-                if !call.has("fit"), !isPlaced, hasBars(placed, m, f.comp), let like = filled(f.comp, p) {
-                    // As it was done with the others.
-                    let one = ids.count == 1, e = p.newID("e")
-                    if like.fit == .fill, isCut(placed, m, like, f.comp, p) {
-                        isWhole = true
-                        call.warn("\(placed.label) is shown whole: filled like \(like.id) it would lose \(Double(m.width) / Double(m.height) > f.comp.size.x / f.comp.size.y ? "its sides" : "its top and bottom"). To fill the frame all the same: \(Show.call("set", ["clip": .string(placed.id), "set": ["fit": "fill"]])).")
-                    } else {
-                        if like.fit == .fill { placed.fit = .fill } else { placed.blurBars(true, e) }
-                        Edits.change(placed.id, comp, in: &p) { $0.fit = placed.fit; $0.effects = placed.effects }
-                        call.warn(like.fit == .fill ? "\(one ? "It fills" : "They fill") the frame like \(like.id) (“fit”: “fill”)." : "\(one ? "It has a blurred copy behind it" : "They have a blurred copy behind them") like \(like.id) (“fit”: “blur”).")
-                    }
-                }
-                if !isPlaced, !isWhole { bars(placed, m, before.comp(comp) ?? f.comp, p, call) }
+                if !isPlaced { frame(placed, m, in: &p) }
                 // What is laid on top hides what is below; people mean that less often than it happens.
                 if placed.lane > 0, m.kind != .audio, hides, p.comp(comp)?.lane(placed.lane).hidden != true, Timeline.lane(0, of: f.comp).contains(where: { $0.start < placed.end - 1e-6 && $0.end > placed.start + 1e-6 }) {
                     call.warn("\(placed.label) lies on top and hides the main lane from \(Show.time(placed.start)) to \(Show.time(placed.end)). For a small picture in the picture set “scale” and “position”; to put it between the other clips use \"how\": \"insert\".")
@@ -674,6 +676,8 @@ public enum Adding {
                 Edits.tellReplaced(old, p.comp(comp), by: ids.compactMap { p.comp(comp)?.clip($0) }, call)
             }
             try finish(ids, more, call, comp, in: &p)
+            // (With a size or a place of its own it has no bars. 100 % in the middle is what it has anyway.)
+            if isPlaced { for id in ids { if let k = p.comp(comp)?.clip(id), k.prop("scale").value.point == Vec2(100, 100), k.prop("position").value.point == .zero, let m = p.item(k.media) { frame(k, m, in: &p) } } }
             // A small picture is a logo, or one in the picture. In the row it is seen after the video, over nothing.
             if isPlaced, !["at", "lane", "after", "before", "how", "end"].contains(where: call.has), let old = was.comp(comp), case let end = Edits.pictureEnd(old), end > 0, let c = p.comp(comp), case let new = ids.compactMap(c.clip), new.allSatisfy({ k in
                 k.lane == 0 && k.start > end - c.frame && Sizing.box(k, p, c, at: k.start + k.duration / 2).map { $0.max.x - $0.min.x < c.size.x * 0.9 && $0.max.y - $0.min.y < c.size.y * 0.9 } ?? false
@@ -873,11 +877,11 @@ public enum Adding {
         m.width > 0 && k.fit == .fit && !k.blursBars && k.lane == 0 && abs(Double(m.width) / Double(m.height) / (c.size.x / c.size.y) - 1) > 0.03
     }
 
-    /// Whether filling the frame like another clip would take away what has to be seen: a logo has clear parts, and of other pictures more than a third
-    /// would be gone, and more than of that clip.
-    private static func isCut(_ k: Clip, _ m: MediaItem, _ like: Clip, _ c: Comp, _ p: Project) -> Bool {
+    /// Whether filling the frame like the others would take away what has to be seen: a logo has clear parts, and of other pictures more than a third
+    /// would be gone, and more than of those.
+    private static func isCut(_ k: Clip, _ m: MediaItem, _ c: Comp, _ p: Project) -> Bool {
         func lost(_ m: MediaItem?) -> Double { m.flatMap { m in m.width > 0 && m.height > 0 ? Double(m.width) / Double(m.height) / (c.size.x / c.size.y) : nil }.map { 1 - min($0, 1 / $0) } ?? 0 }
-        return Check.isGlassy(k, p) || lost(m) > 1 / 3.0 && lost(m) > lost(p.item(like.media)) + 0.15
+        return Check.isClear(k, p) || lost(m) > max(1 / 3.0, 0.15 + (Timeline.lane(0, of: c).filter { $0.fit == .fill }.map { lost(p.item($0.media)) }.max() ?? 0))
     }
 
     /// A clip on the main lane that was made to fill the frame, when at least half of them were: cut off, or with a soft copy behind it.

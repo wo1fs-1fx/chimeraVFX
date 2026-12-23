@@ -1372,12 +1372,21 @@ import VFXCore
 
     /// A picture with clear parts, and one that would lose most of itself, isn't made to fill the frame because the others do.
     @Test func aLogoIsShownWhole() throws {
-        for (w, h, first, second, isWhole) in [(640, 360, Material.sunset, Material.tower, true), (640, 360, Material.sunset, Material.street, true), (360, 640, Material.sunset, Material.beach, false), (640, 480, Material.sunset, Material.beach, false)] as [(Int, Int, URL, URL, Bool)] {
+        // (40 × 20, with nothing around an orange box. The other PNG could have clear parts, too, and has none, like a screenshot.)
+        let logo = FileManager.default.temporaryDirectory.appendingPathComponent("logo-\(UUID().uuidString).png")
+        try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAYAAAD/Rn+7AAAAKElEQVR42u3OwQkAAAjEsBvb7XUKQSSB/psAz3WlNzNo0KDB64PAcQN8uNiQBI3hUwAAAABJRU5ErkJggg==")).write(to: logo)
+        defer { try? FileManager.default.removeItem(at: logo) }
+        for (w, h, first, second, isWhole) in [(640, 360, Material.sunset, Material.tower, true), (640, 360, Material.sunset, Material.street, true), (640, 360, Material.sunset, logo, true), (360, 640, Material.sunset, Material.tower, false), (360, 640, Material.sunset, Material.beach, false), (640, 480, Material.sunset, Material.beach, false)] as [(Int, Int, URL, URL, Bool)] {
             let b = try Bench.trip(width: w, height: h)
             b.ok(["op": "add_clip", "media": .string(first.path), "fit": "fill"])
-            let r = b.ok(["op": "add_clip", "media": .string(second.path)]), said = "is shown whole: filled like c2 it would lose its top and bottom. To fill the frame all the same: set {\"clip\": \"\(r.clip)\", \"set\": {\"fit\": \"fill\"}}."
+            let r = b.ok(["op": "add_clip", "media": .string(second.path)]), said = "is shown whole: filled like c2, the \(second == logo ? "sides" : "top and bottom") would be cut off. To fill the frame all the same: set {\"clip\": \"\(r.clip)\", \"set\": {\"fit\": \"fill\"}}."
             #expect(try (b.clip(r.clip).fit == .fit) == isWhole && r.all.contains(said) == isWhole && r.all.contains("It fills the frame like c2") == !isWhole && !r.all.contains("bars"), "\(w)×\(h) \(second.lastPathComponent): \(r.all)")
         }
+        // 100 % in the middle says nothing: many fill in every argument. And several are all compared with what was there.
+        let b = try Bench.trip(width: 360, height: 640)
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path), "fit": "fill"])
+        let r = b.ok(["op": "add_clip", "media": [.string(Material.tower.path), .string(Material.sunset.path)], "scale": 100, "position": "center"])
+        #expect(try r.clips.allSatisfy { try b.clip($0).fit == .fill } && r.warnings == ["They fill the frame like c2 (“fit”: “fill”)."], "\(r.all)")
     }
 
     /// What is deleted in a group makes that empty or shorter, not the timeline.

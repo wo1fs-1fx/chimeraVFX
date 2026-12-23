@@ -444,7 +444,7 @@ import simd
         let r = b.ok(["op": "set", "clip": "title", "set": ["size": .number(was * 1.5)]])
         #expect(large(1.5) && r.message.contains("scale 100% → 150%") && r.warnings.contains("\(name.label) is \((was * 1.5).short) px large now. All of the title was scaled, so the rest keeps its proportions."), "\(r)")
         // Sent twice it changes nothing, and other words for it do the same.
-        #expect(b.ok(["op": "set", "clip": "title", "set": ["size": .number(was * 1.5)]]).message.hasPrefix("Nothing to change"))
+        #expect(b.ok(["op": "set", "clip": "title", "set": ["size": .number(was * 1.5)]]).message.hasPrefix("Nothing to change: the title c1"))
         b.ok(["op": "undo"])
         for call in [["clip": "title", "font_size": "bigger"], ["clip": "texts", "text_size": .number(was * 1.5)], ["clip": .list(Titles.parts("c1", b.c).map(\.id)), "size": "150%"]] as [[String: JSON]] {
             b.ok(.object(call.merging(["op": "set"]) { $1 }))
