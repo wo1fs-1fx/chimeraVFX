@@ -393,13 +393,15 @@ import simd
         let was = b.k("c3")
         // The words are seen through the window, so they can't be without it, and not at another time.
         for (name, v) in [("position", "center"), ("x", 100), ("scale", 120), ("rotation", 10), ("start", 3), ("duration", 4), ("end", 5)] as [(String, JSON)] { b.no(["op": "set", "clip": "c1", "set": [name: v]], "The title c1–c4 can't get another “\(name)” while c3 “Ada Lovelace” in it is locked. \(unlock)") }
-        b.no(["op": "move", "clip": "c1", "to": 3], "The title c1–c4 can't be moved while c3 “Ada Lovelace” in it is locked. " + unlock)
-        b.no(["op": "trim", "clip": "c1", "duration": 4], "The title c1–c4 can't get another length while c3 “Ada Lovelace” in it is locked. " + unlock)
         for call in [["op": "set", "clip": "c1", "set": ["lane": 6]], ["op": "move", "clip": "c1", "lane": 6]] as [JSON] {
             let r = b.ok(call)
             #expect(b.k("c3") == was && b.k("c1").lane == 6 && r.warnings.contains("c3 “Ada Lovelace” is locked, so it was left out."), "\(r)")
             b.ok(["op": "undo"])
         }
+        for (call, what) in [(["op": "trim", "duration": 4], "trimmed"), (["op": "move", "to": 3], "moved"), (["op": "move", "by": 1, "lane": 6], "moved")] as [([String: JSON], String)] { b.no(.object(call.merging(["clip": "c1"]) { $1 }), "The title c1–c4 can't be \(what) while c3 “Ada Lovelace” in it is locked. \(unlock)") }
+        let lane = b.ok(["op": "set", "clip": "c1", "set": ["lane": 6]])
+        #expect(b.k("c3") == was && lane.warnings.contains("c3 “Ada Lovelace” is locked, so it was left out.") && lane.message.hasPrefix("c1 “Line”, c2 “Window”, c4 “Mathematician”: ") && lane.warnings.contains { $0.contains("changed except what is locked") }, "\(lane)")
+        b.ok(["op": "undo"])
         for (name, v) in [("enabled", false), ("opacity", 50)] as [(String, JSON)] {
             let r = b.ok(["op": "set", "clip": "title", "set": [name: v]])
             #expect(b.k("c3") == was && r.message.hasPrefix("c4 “Mathematician”, c1 “Line”: ") && r.warnings == ["c3 “Ada Lovelace” is locked, so it was left out."], "\(name): \(r)")
@@ -412,6 +414,12 @@ import simd
         b.ok(["op": "undo"])
         #expect(b.ok(["op": "add_transition", "clip": "c1", "transition": "crossfade"]).warnings.contains("c3 “Ada Lovelace” is locked, so it was left out.") && b.k("c3") == was)
         b.ok(["op": "undo"])
+        // So it is with the window, and other clips go without this title.
+        b.ok(["op": "set", "clip": "c3", "locked": false]); b.ok(["op": "set", "clip": "c2", "locked": true])
+        b.no(["op": "move", "clip": "title", "to": 3], "The title c1–c4 can't be moved while c2 “Window” in it is locked.")
+        let hi = b.ok(["op": "add_text", "text": "Hi", "at": 7, "duration": 1]).clip, some = b.ok(["op": "move", "clip": "texts", "by": 1])
+        #expect(b.k(hi).start == 8 && b.k("c3").start == was.start && some.warnings.contains { $0.contains("The title c1–c4 can't be moved while c2 “Window” in it is locked.") }, "\(some)")
+        b.ok(["op": "undo"]); b.ok(["op": "undo"]); b.ok(["op": "set", "clip": "c2", "locked": false]); b.ok(["op": "set", "clip": "c3", "locked": true])
         // What the same call unlocks goes along, and a line that nothing hangs on stays alone.
         b.ok(["op": "set", "clip": "title", "set": ["locked": false, "position": "center"]])
         #expect(!b.k("c3").locked && b.k("c3").props != was.props)
@@ -425,13 +433,47 @@ import simd
         }
         b.ok(["op": "undo"])
         #expect(b.ok(["op": "trim", "clip": "c3", "duration": 3]).message.contains(" s long (") && b.k("c1") == line)
+        b.ok(["op": "undo"])
+        // Another length is the same with each command.
+        let long = [["op": "set", "clip": "title", "duration": 4], ["op": "trim", "clip": "title", "duration": 4]].map { (j: JSON) -> (String, [Clip]) in let r = b.ok(j), all = title(b); b.ok(["op": "undo"]); return (r.message, all) }
+        #expect(long[0].0.hasPrefix("c2 “Window”, c3 “Ada Lovelace”, c4 “Mathematician”: 4.6 s → 4 s long (0:01.20–0:05.20)") && long[0] == long[1] && long[0].1.first == line, "\(long)")
         // Locked after the title was moved as a whole: it hangs on what moves the title.
         b.ok(["op": "set", "clip": "c1", "locked": false]); b.ok(["op": "apply_motion", "clip": "title", "motion": "slow push in"]); b.ok(["op": "set", "clip": "c3", "locked": true])
         let all = b.c.clips
         for call in [["op": "set", "clip": "title", "position": "top"], ["op": "set", "clip": "title", "start": 3], ["op": "apply_motion", "clip": "title", "motion": "pulse"], ["op": "animate", "clip": "c4", "property": "x", "from": 0, "to": 90],
                      ["op": "ease", "clip": "c4", "property": "scale", "ease": "snappy"], ["op": "clear_animation", "clip": "c4"]] as [JSON] { b.no(call, "The title c1–c4 can't get another", unlock) }
-        let some = b.ok(["op": "apply_motion", "clip": "all", "motion": "pulse"])
-        #expect(b.c.clips.filter { $0.kind != .solid } == all.filter { $0.kind != .solid } && some.message.contains("Pulse") && some.warnings.contains { $0.contains(unlock) }, "\(some)")
+        let pulse = b.ok(["op": "apply_motion", "clip": "all", "motion": "pulse"])
+        #expect(b.c.clips.filter { $0.kind != .solid } == all.filter { $0.kind != .solid } && pulse.message.contains("Pulse") && pulse.warnings.contains { $0.contains(unlock) }, "\(pulse)")
+    }
+
+    /// “The title” is locked and unlocked with its line and its window, so nothing takes them from it.
+    @Test func aTitleIsLockedAsAWhole() throws {
+        let b = try bench()
+        #expect(b.ok(["op": "set", "clip": "title", "set": ["locked": true]]).message.hasPrefix("The title c1–c4 “Ada Lovelace”: locked off → on."))
+        let was = b.c.clips.filter { $0.kind != .solid }
+        b.ok(["op": "delete_clips", "clip": "all"])
+        #expect(b.c.clips == was && was.count == 4)
+        for call in [["op": "set", "clip": "title", "position": "top"], ["op": "move", "clip": "title", "to": 3], ["op": "delete_clips", "clip": "title"]] as [JSON] { b.no(call, #"Unlock with set {"clip": "c1, c2, c3, c4", "set": {"locked": false}}"#) }
+        #expect(b.ok(["op": "set", "clip": "title", "set": ["locked": false, "opacity": 50]]).warnings.allSatisfy { !$0.contains("left out") } && b.k("c1").prop("opacity").value.number == 50)
+    }
+
+    /// A size for “the title” is one for all of it: with the same size its lines would lie over each other, and stick out of their box.
+    @Test(arguments: ["clean line", "solid bar", "clean title"]) func theSizeOfATitle(_ design: String) throws {
+        let b = try bench(design), first = boxes(b, 3), name = try #require(Titles.main(Titles.parts("c1", b.c))), was = name.prop("size").value.number
+        func large(_ by: Double) -> Bool { let now = boxes(b, 3); return !first.isEmpty && first.allSatisfy { id, x in now[id].map { near($0.max - $0.min, (x.max - x.min) * by, 2) } ?? false } }
+        let r = b.ok(["op": "set", "clip": "title", "set": ["size": .number(was * 1.5)]])
+        #expect(large(1.5) && r.message.contains("scale 100% → 150%") && r.warnings.contains("All of the title was scaled, so its main line \(name.label) is \((was * 1.5).short) px large now, and the rest keeps its proportions."), "\(r)")
+        // Sent twice it changes nothing, and other words for it do the same.
+        #expect(b.ok(["op": "set", "clip": "title", "set": ["size": .number(was * 1.5)]]).message.hasPrefix("Nothing to change"))
+        b.ok(["op": "undo"])
+        for call in [["clip": "title", "font_size": "bigger"], ["clip": "texts", "text_size": .number(was * 1.5)], ["clip": .list(Titles.parts("c1", b.c).map(\.id)), "size": "150%"]] as [[String: JSON]] {
+            b.ok(.object(call.merging(["op": "set"]) { $1 }))
+            #expect(large(1.5), "\(call)")
+            b.ok(["op": "undo"])
+        }
+        // One line by its id gets its size alone.
+        b.ok(["op": "set", "clip": .string(name.id), "size": 30])
+        #expect(b.k(name.id).prop("size").value.number == 30 && b.k(name.id).prop("scale") == name.prop("scale"))
     }
 
     /// In a frame of another shape it stands where it would stand without its movement, and moves as far as before, as a part of the frame.
