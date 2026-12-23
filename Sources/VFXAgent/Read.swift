@@ -167,6 +167,12 @@ enum Read {
                 note("“\(name)” is in px: \(quoted(j)) was read as \(n.value.short) times what it was, \((was * n.value).short) px.")
                 return limited(was * n.value, s, name, note: note)
             }
+            // Letters of 120 % are larger than they were. Of a small share only the frame can be meant.
+            if n.unit == "%", s.id == "size", s.group == "Text", n.value > 0 {
+                let was = old.number == 0 ? s.def.number : old.number, times = n.value >= 40, whole = times ? was : min(scene.frame.x, scene.frame.y), v = (whole * n.value / 10).rounded() / 10
+                note("“\(name)” is in px: \(quoted(j)) was read as \(n.value.short)% of \(times ? "" : "the frame's ")\(whole.tidy.short) px, which is \(v.short) px.")
+                return limited(v, s, name, note: note)
+            }
             return limited(scaled(n, s, name, scene, note: note), s, name, note: note)
         case .point:
             return try point(j, s, name, scene, note: note)
@@ -207,21 +213,35 @@ enum Read {
         }
     }
 
-    /// "+=10", "-=5%", "*=1.5"
+    /// "+=10", "-=5%", "*=1.5", and "+20%" or "-10" of what is never below zero, where a sign can only mean more or less than now.
     private static func relative(_ j: JSON, _ s: ParamSpec, old: Value, name: String, _ scene: Scene, note: (String) -> Void) throws -> Value? {
-        guard let t = j.text?.trimmingCharacters(in: .whitespaces), let sign = ["+=", "-=", "*=", "/="].first(where: { t.hasPrefix($0) }), let was = old.components, s.kind != .color else { return nil }
-        guard let by = numbers(.string(String(t.dropFirst(2)))) else { throw CommandError("“\(name)”: after \(sign) comes a number, not \(quoted(j)).") }
-        let now = was.enumerated().map { i, v -> Double in
-            let d = by[min(i, by.count - 1)].value
-            switch sign {
-            case "+=": return v + d
-            case "-=": return v - d
-            case "*=": return v * d
-            default: return d == 0 ? v : v / d
-            }
+        guard let t = j.text?.trimmingCharacters(in: .whitespaces), let was = old.components, s.kind != .color else { return nil }
+        let own = ["+=", "-=", "*=", "/="].first { t.hasPrefix($0) }, bare = own == nil && s.id != "position" && (s.id == "scale" || s.range?.lowerBound ?? -1 >= 0)
+        guard let sign = own ?? (bare ? ["+": "+=", "-": "-="][String(t.prefix(1))] : nil) else { return nil }
+        guard let by = numbers(.string(String(t.dropFirst(own == nil ? 1 : 2)))) else {
+            if own == nil { return nil }
+            throw CommandError("“\(name)”: after \(sign) comes a number, not \(quoted(j)).")
         }
-        let v = old.with(components: now)
-        return s.coerce(v) ?? v
+        // (“-6 dB” is a volume, and so is “-6”. "-100%" of a scale is a mirrored picture.)
+        if own == nil, by.count > 1 || !["", "%", s.unit.rawValue].contains(by[0].unit) || sign == "-=" && (s.id == "volume" && by[0].unit.isEmpty || s.id == "scale" && by[0].value >= 100) { return nil }
+        let now = was.enumerated().map { i, v -> Double in
+            let n = by[min(i, by.count - 1)]
+            var d = n.value
+            if ["*=", "/="].contains(sign) { d = n.unit == "%" ? d / 100 : d; return sign == "*=" ? v * d : d == 0 ? v : v / d }
+            // Percent of what isn't counted in percent are a share of it, or of the frame for a place.
+            if n.unit == "%", s.unit != .percent { d *= (s.id == "position" ? (i == 1 || name.hasSuffix(".y") ? scene.frame.y : scene.frame.x) : v) / 100 }
+            else if n.unit.isEmpty, s.unit == .percent, d < 1 { d *= 100 }
+            // A mirrored picture gets larger by going further below zero.
+            return v + (sign == "+=" ? d : -d) * (s.id == "scale" && v < 0 ? -1 : 1)
+        }
+        if own == nil, s.id == "scale", zip(was, now).contains(where: { $0 * $1 <= 0 }) { return nil }
+        let new = old.with(components: now), v = s.coerce(new) ?? new
+        if own == nil {
+            let much = by[0].value.short + (by[0].unit.isEmpty && s.unit != .none ? (s.unit == .percent ? "" : " ") + s.unit.rawValue : by[0].unit)
+            note("“\(name)”: \(quoted(j)) was read as a change, \(Show.value(old, s)) \(sign.prefix(1)) \(much) = \(Show.value(new, s)).\(by[0].unit == "%" && s.unit != .percent ? "" : " To set it to \(much) write \(quoted(.string(much.replacingOccurrences(of: " ", with: "")))).")")
+        }
+        if v != new, let b = bounds(s) { note("“\(name)” goes \(b), so it is \(Show.value(v, s)).") }
+        return v
     }
 
     /// "large" and "subtle": so many times what is usual, or so much of the most where nothing is usual.
@@ -249,7 +269,7 @@ enum Read {
         if n.unit == "%", s.unit == .px {
             // One side of a place, measured from the left or the top as people do.
             if s.id == "position" { return (v / 100 - 0.5) * (name.hasSuffix(".y") ? scene.frame.y : scene.frame.x) }
-            return v / 100 * min(scene.frame.x, scene.frame.y)
+            return v / 100 * (s.id == "wrap" ? scene.frame.x : min(scene.frame.x, scene.frame.y))
         }
         if s.unit == .degrees, let k = ["rad": 180 / Double.pi, "turn": 360, "turns": 360][n.unit] { return v * k }
         // "40px" for something in percent: the number is right more often than not, but it has to be said.

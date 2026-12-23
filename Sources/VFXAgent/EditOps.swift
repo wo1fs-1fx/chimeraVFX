@@ -565,7 +565,7 @@ enum Editing {
             b = a + to
             if !call.has("duration") { call.warn("\(k.id) has no file, so “out” was read as its length.") }
         }
-        if let d = try f.length("duration") {
+        if let d = try shifted("duration", k.duration) ?? f.length("duration") {
             // "end": 84, "duration": 2 of a clip that ends at 86: these are the two seconds that come off.
             if call.has("end"), b < k.end, abs(k.end - b - d) < f.comp.frame, abs(a + d - b) > f.comp.frame {
                 call.warn("The new end is \(Show.seconds(d)) before the old one, so “duration” was read as what comes off, not as the new length.")

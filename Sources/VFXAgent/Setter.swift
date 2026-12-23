@@ -186,9 +186,17 @@ struct Setter {
     static let flags = Set(["name", "blend", "blendmode", "blending", "fit", "enabled", "visible", "hidden", "disabled", "locked", "lock", "muted", "mute", "solo", "motionblur", "reversed", "notes", "parent", "link",
                                      "in", "out", "sourcein", "sourceout", "duration", "length", "end", "start", "at", "starttime", "lane", "track", "layer"] + SlowMotionWords.names.keys)
 
+    /// "+1" and "-0.5" for a time or a length: that much later or longer than it is. None of them is ever below zero.
+    private func shifted(_ k: Clip, _ key: String, _ v: JSON, _ c: Comp) -> JSON {
+        guard let now = ["duration": k.duration, "length": k.duration, "start": k.start, "at": k.start, "starttime": k.start, "end": k.end][key] else { return v }
+        if let o = v.object { return .object(o.merging(["time": o["time"].map { shifted(k, "start", $0, c) }, "end": o["end"].map { shifted(k, "end", $0, c) }].compactMapValues { $0 }) { $1 }) }
+        guard let t = (v.text ?? v.double.map(\.short))?.trimmingCharacters(in: .whitespaces), let sign = t.first, "+-−".contains(sign), let d = TimeText.read(.string(String(t.dropFirst())), rate: c.rate, length: k.duration) else { return v }
+        return .number(now + (sign == "+" ? d : -d))
+    }
+
     /// Things of a clip that aren't properties. nil when the name isn't one of them, "" when nothing changed.
     private func flag(_ k: Clip, _ name: String, _ v: JSON, _ c: Comp, in p: inout Project) throws -> String? {
-        let key = Easing.key(name)
+        let key = Easing.key(name), v = shifted(k, key, v, c)
         func change(_ what: String, _ a: String, _ b: String, _ f: (inout Clip) -> Void) -> String {
             if a == b { return "" }
             Edits.change(k.id, comp, in: &p, f)
@@ -265,7 +273,7 @@ struct Setter {
                 if let up = c.clip(k.parent), Carrier.isOne(up) { x.parent = nil }
             }
         case "speed", "playbackspeed", "rate":
-            return try speed(k, try Setter.speed(v, note: call.warn), in: &p)
+            return try speed(k, try Setter.speed(v, was: k.speed, note: call.warn), in: &p)
         case _ where SlowMotionWords.names[key] != nil: return try slowMotion(k, name, v, in: &p)
         case "in", "sourcein", "inpoint", "sourcestart",
              "trimstart" where k.spec("trimStart") == nil:
@@ -510,8 +518,16 @@ struct Setter {
     }
 
     /// 2, "2x", "200%", "half": how fast something plays.
-    static func speed(_ v: JSON, note: (String) -> Void) throws -> Double {
+    static func speed(_ v: JSON, was: Double = 1, note: (String) -> Void) throws -> Double {
         if let w = ["half": 0.5, "double": 2, "normal": 1, "slow": 0.5, "slowmotion": 0.4, "slowmo": 0.4, "fast": 2][Easing.key(v.text ?? "")] { return w }
+        // "+20%" is that much faster than it is. (Below zero would be backwards.)
+        if let t = v.text?.trimmingCharacters(in: .whitespaces), let sign = ["+=", "-=", "*=", "/=", "+", "-"].first(where: { t.hasPrefix($0) }), let n = Read.number(.string(String(t.dropFirst(sign.count)))), n.value > 0, sign != "-" || n.unit == "%" {
+            let k = n.unit == "%" ? n.value / 100 : n.value, by = n.unit == "%" ? k * was : k, new = ["*=": was * k, "/=": was / k][sign] ?? (sign.hasPrefix("+") ? was + by : was - by)
+            if new > 0 {
+                if sign.count == 1 { note("“speed”: \(Read.quoted(v)) was read as a change, \(was.short)× \(sign) \(n.value.short)\(n.unit) = \(new.tidy.short)×.") }
+                return try speed(.number(new.tidy), note: note)
+            }
+        }
         guard let n = Read.number(v), n.value != 0 else { throw CommandError("“speed” is a factor: 2 is twice as fast, 0.5 half speed. \(Read.quoted(v)) isn't one.") }
         if n.value < 0 { throw CommandError("“speed” has to be more than 0. To play backwards use reverse (or \"reversed\": true).") }
         var s = n.unit == "%" ? n.value / 100 : n.value

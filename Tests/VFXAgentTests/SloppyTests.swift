@@ -63,7 +63,7 @@ import VFXCore
         for (name, value, want, note) in [
             ("opacity", 0.5, 50, true), ("opacity", "50%", 50, false), ("opacity", 40, 40, false), ("opacity", 1, 100, true), ("opacity", "1%", 1, false), ("opacity", "0.25x", 25, false),
             ("rotation", "0.5turn", 180, false), ("rotation", "45°", 45, false), ("rotation", "45%", 45, true), ("leading", 1.2, 120, true), ("leading", 130, 130, false),
-            ("size", 40, 40, false), ("size", "2x", 80, true),
+            ("size", 40, 40, false), ("size", "2x", 80, true), ("size", "150%", 120, true), ("size", "10%", 36, true),
         ] as [(String, JSON, Double, Bool)] {
             let r = b.ok(["op": "set", "clip": "c6", "set": [name: value]]), now = try number(b, "c6", name)
             #expect(abs(now - want) < 0.01, "\(name) \(value.string()) became \(now)")
@@ -77,6 +77,45 @@ import VFXCore
         #expect(try b.clip("c6").prop("case").value.text == "upper")
         b.ok(["op": "set", "clip": "c6", "uppercase": false])
         #expect(try b.clip("c6").prop("case").value.text == "asTyped")
+    }
+
+    /// "+20%" and "-10" are more and less than now, where nothing is ever below zero.
+    @Test func aSignMeansMoreOrLess() throws {
+        let b = try Bench.full()
+        for (clip, name, value, want, note) in [
+            ("c6", "volume", "80%", 80, false), ("c6", "volume", "+20%", 100, true), ("c6", "volume", "-30%", 70, true), ("c6", "volume", "+30", 100, true), ("c6", "volume", "-6", 50.1, true), ("c6", "volume", "+6 dB", 199.5, false),
+            ("c4", "opacity", "-20%", 80, true), ("c4", "opacity", "+50%", 100, true), ("c4", "opacity", "-=0.3", 70, false), ("c4", "size", 40, 40, false), ("c4", "size", "+10", 50, true), ("c4", "size", "-10%", 45, true), ("c4", "size", "+=10%", 49.5, false),
+            // What can be below zero is set.
+            ("c4", "rotation", "-20", -20, false), ("c4", "tracking", "+5", 5, false), ("c4", "x", "+400", 400, false), ("c4", "x", "-400", -400, false), ("c4", "x", "+=10%", -336, false),
+        ] as [(String, String, JSON, Double, Bool)] {
+            let r = b.ok(["op": "set", "clip": .string(clip), "set": [name: value]]), now = name == "x" ? try point(b, clip, "position").x : try number(b, clip, name)
+            #expect(abs(now - want) < 0.05, "\(name) \(value.string()) became \(now)")
+            #expect(r.warnings.contains { $0.contains("read as a") || $0.contains("read as -6 dB") } == note, "\(name) \(value.string()): \(r.warnings)")
+        }
+        // The call in the note sets it.
+        #expect(b.ok(["op": "set", "clip": "c6", "volume": "-50%"]).all.contains("- 50% = 149.5%. To set it to 50% write “50%”."))
+        for (value, want) in [("80%", Vec2(80, 80)), ("+20%", Vec2(100, 100)), ("-50%", Vec2(50, 50)), ("-100%", Vec2(-100, -100)), ("+=10", Vec2(-110, -110))] as [(JSON, Vec2)] {
+            b.ok(["op": "set", "clip": "c1", "scale": value])
+            #expect(try point(b, "c1", "scale") == want, "\(value.string())")
+        }
+        // Times and lengths, as trim has them.
+        for (value, start, end) in [(["duration": "+1"], 1, 5), (["length": "-50%"], 1, 3), (["start": "+0.5"], 1.5, 3.5), (["end": "-1"], 1.5, 2.5)] as [(JSON, Double, Double)] {
+            b.ok(["op": "set", "clip": "c4", "set": value])
+            let k = try b.clip("c4")
+            #expect(k.start == start && k.end == end, "\(value.string()): \(k.start)–\(k.end)")
+        }
+        b.ok(["op": "trim", "clip": "c4", "duration": "+1"])
+        #expect(try b.clip("c4").duration == 2)
+        for (value, want) in [("+20%", 1.2), ("-50%", 0.6), ("+=0.4", 1), ("+1", 2), ("50%", 0.5)] as [(JSON, Double)] {
+            b.ok(["op": "set", "clip": "c1", "speed": value])
+            #expect(try b.clip("c1").speed == want, "\(value.string())")
+        }
+        // Settings of effects, and the ends of a movement.
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "set": ["amount": 40]])
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "set": ["amount": "+20%"]])
+        #expect(try b.clip("c1").effects.first { $0.type == "glow" }?.params["amount"]?.value == .number(60))
+        b.ok(["op": "animate", "clip": "c4", "property": "size", "from": "100%", "to": "+20%"])
+        #expect(try b.clip("c4").prop("size").keys.map(\.v.number) == [49.5, 59.4])
     }
 
     @Test func loudness() throws {

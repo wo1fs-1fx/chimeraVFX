@@ -480,9 +480,9 @@ public enum Adding {
     }
 
     private static func volume(_ k: inout Clip, _ m: MediaItem, _ call: Call, _ f: Finder) throws {
-        guard let v = try call.percent("volume", fractions: 4) else { return }
+        guard let v = call["volume"] else { return }
         guard k.kind.hasAudio else { return call.warn("\(m.label) is a picture: “volume” does nothing there.") }
-        k.props["volume"] = Prop(try Read.value(.string("\(v)%"), ClipProps.audio[0], old: 100, f.scene(k), note: call.warn))
+        k.props["volume"] = Prop(try Read.value(v, ClipProps.audio[0], old: 100, f.scene(k), note: call.warn))
     }
 
     /// Sound that comes in one call with pictures: under them, and at most until they end, several one after the other. What was said about
