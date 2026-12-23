@@ -337,7 +337,7 @@ extension FrameContext {
             let shown = clip.kind == .image ? (now: 0, next: nil, part: 0) : moment(of: clip, item, comp, at: t), at = shown.now, way = slowMotion(of: clip)
             func frame(_ at: Double) -> SourceFrame? { engine.media?.frame(item, project: project.id, at: at, viewer: "\(comp.id).\(clip.id)", longSide: wanted) }
             guard var f = frame(at) else {
-                problems[clip.id] = "“\(item.name)” can't be read: \(item.path)"
+                problems[clip.id] = "“\(item.name)” can't be read: \(item.place)"
                 guesses += 1
                 let l = known ?? layout(Double(max(1, item.width)), Double(max(1, item.height)))
                 return missing(comp, clip, l.px, l.size)
