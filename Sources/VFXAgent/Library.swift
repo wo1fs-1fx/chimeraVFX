@@ -55,10 +55,16 @@ enum Library {
         groups.append(("Movements", "apply_motion", "motions", rank(ready.motions) { ($0.name, $0.about, SearchText($0)) }))
         groups.append(("Titles", "add_title", "titles", rank(ready.titles) { ($0.name, $0.about, SearchText($0)) }))
         groups.append(("Stacks, several effects at once", "apply_stack", "stacks", rank(ready.stacks) { ($0.name, $0.about, SearchText($0)) }))
-        groups.append(("Looks, color grades", "apply_look", "looks", rank(LookStore.shared.all) { ($0.name, ChimeraFX.describe($0), SearchText($0.name, id: $0.id, groups: [$0.category])) }))
+        var graded = rank(LookStore.shared.all) { ($0.name, $0.about.isEmpty ? ChimeraFX.describe($0) : $0.about, SearchText($0.name, id: $0.id, groups: [$0.category])) }
+        // What a word means for a look stands in no description: "cinematic", "warm cinematic color grade". Two of three searches for one showed none.
+        let colors: Set<String> = ["color", "colors", "colour", "colours", "grade", "grading", "look", "looks", "lut", "tone", "tones"], isColor = Op.words(query).contains(where: colors.contains)
+        if let l = Words.look(query) ?? (isColor ? Library.looks(fitting: Op.words(query).filter { !colors.contains($0) }.joined(separator: " ")).first ?? Op.words(query).lazy.compactMap { Words.look($0) }.first : nil) {
+            graded = [("", l.name, l.about.isEmpty ? ChimeraFX.describe(l) : l.about, max(isColor ? 1000 : 14, graded.first?.score ?? 0))] + graded.filter { $0.name != l.name }
+        }
+        groups.append(("Looks, color grades", "apply_look", "looks", graded))
 
         // The best group comes first and gets the most room; what only mentions the word somewhere is left out when others are named after it.
-        let best = groups.flatMap(\.hits).map(\.score).max() ?? 0
+        let best = groups.flatMap(\.hits).map { min($0.score, 999) }.max() ?? 0
         groups = groups.map { g in (g.title, g.command, g.kind, g.hits.filter { $0.score * 3 >= best }) }.filter { !$0.hits.isEmpty }
         groups = groups.enumerated().sorted { a, b in let x = a.element.hits[0].score, y = b.element.hits[0].score; return x == y ? a.offset < b.offset : x > y }.map(\.element)
         let byHand = hand(asked.list), follows = Track.isMeant(query)
@@ -73,7 +79,9 @@ enum Library {
         var out: [String] = [], ids: [String] = []
         for (i, g) in groups.enumerated() {
             let room = i == 0 ? 8 : 4, shown = g.hits.prefix(room), long = g.hits.count <= 3
-            out.append("\(g.title) (\(g.command)):")
+            // (With the argument: "effect": "Golden Reel" was sent for a look.)
+            let arg = Op.find(g.command)?.args.first { $0.required && $0.name != "clip" }?.name ?? (g.command == "apply_look" ? "look" : g.command == "add_transition" ? "transition" : "title")
+            out.append("\(g.title) (\(g.command) with \"\(arg)\"):")
             for h in shown { out.append("  \(h.id.isEmpty ? h.name : "\(h.id): \(h.name)") — \(long ? h.about : first(h.about))"); ids.append(h.id.isEmpty ? h.name : h.id) }
             if g.hits.count > room { out.append("  … and \(g.hits.count - room) more with \"kind\": \"\(g.kind)\"") }
         }
@@ -191,7 +199,7 @@ enum Library {
         if needs.contains(.subject) { out.append("needs: a person or a thing that stands out in the picture") }
         if needs.contains(.face) { out.append("needs: a face in the picture") }
         if Effects.idle.contains(d.id) { out.append("It changes nothing until something is set.") }
-        out.append("example: \(example(d))")
+        out.append("example: \(d.id == ChimeraFX.effect ? Show.call("apply_look", ["clip": "<the clip>", "look": .string(LookStore.shared.all.first?.name ?? "Golden Reel"), "strength": 70]) : example(d))")
         return out.joined(separator: "\n")
     }
 

@@ -192,7 +192,8 @@ export default ({ clips }) => {
         ({ song, heard, e = last(song), was = heard(e - 0.6, e - 0.5), is = heard(e - 0.1, e) }) => [is < was * 0.5 && heard(e / 2, e / 2 + 0.5) > 0.6 * heard(0, 1), song.length ? `the last half second of the song goes from ${say(was * 100)} to ${say(is * 100)} %` : 'there is no song that could fade out'],
         ({ t }) => [t.start <= 1 && t.end >= 2 && t.end <= 4.1, `${t.found}${t.clips.length ? ` shows from ${say(t.start)} to ${say(t.end)} s` : ''}`],
         ({ t, alone }) => [alone.some(f => unlike(f, at(alone, (t.start + t.end) / 2)) > 0.05), !t.clips.length ? 'there is no title that could move' : alone.every(f => contrast(f) < 20) ? 'the title can’t be seen' : `in ${alone.filter(f => unlike(f, at(alone, (t.start + t.end) / 2)) > 0.05).length} of ${alone.length} pictures the title looks another way than in the middle of its time`],
-        ({ file, made }) => [made && made.width === 1080 && made.height === 1920 && made.seconds > 10.5 && made.seconds < 14 && made.sound && made.same,
+        // (As long as the video is. Whether that is as long as it should be was asked above.)
+        ({ file, made, length }) => [made && made.width === 1080 && made.height === 1920 && near(made.seconds, length, 0.5) && made.sound && made.same,
           !made ? `there is no file at ${file}` : made.broken ? `${file} is no video` : `the exported file is ${made.width}x${made.height}, ${say(made.seconds)} s, ${made.sound ? 'with' : 'without'} sound, and ${made.same ? 'the same as' : `${made.odd || 'what it shows'} is something else than in`} the project`],
       ],
     },
@@ -222,7 +223,13 @@ export default ({ clips }) => {
         const zoom = frames.map(({ width, height, rgb }) => rgb.subarray((height >> 1) * width * 3, ((height >> 1) + 1) * width * 3).reduce((s, v) => s + v, 0) / 7.65 / width * 2)
         const texts = clipsOf(p).some(isText) ? await film(x, p, { change: c => isText(c) ? [c] : [], frame: gray, from: 0, to: 6, fps: 15 }) : []
         const part = k => zoom[Math.round((zoom.length - 1) * k)]
-        return { zoom, part, grows: part(1) > part(0) + 1, way: z => (z - part(0)) / (part(1) - part(0)) * 100, seen: texts.map(f => ({ t: f.t, much: contrast(f) / 127 })) }
+        // What was done beside it. (Not the outline, box or shadow of the text: the tool itself advises them when words are hard to read.)
+        const b = shots(p)[1], words = clipsOf(p).filter(isText), moves = c => Object.entries(c?.props || {}).filter(([, v]) => v?.keys?.length).map(([k]) => k), called = c => source(p, c) || c.name || c.kind
+        const more = [
+          ...[a, b, ...words].filter(Boolean).flatMap(c => [...effects(p, c).map(e => `${e.type} on “${called(c)}”`), ...(c.kind === 'video' && (c.transitionIn || c.transitionOut) ? [`a transition on “${called(c)}”`] : [])]),
+          ...moves(a).filter(k => k !== 'scale').map(k => `the ${k} of “${called(a)}” changes`), ...moves(b).map(k => `the ${k} of “${called(b)}” changes`), ...(words.length > 1 ? [`${words.length} texts`] : []), ...(shots(p).length > 2 ? [`${shots(p).length} videos`] : []),
+        ]
+        return { more, zoom, part, grows: part(1) > part(0) + 1, way: z => (z - part(0)) / (part(1) - part(0)) * 100, seen: texts.map(f => ({ t: f.t, much: contrast(f) / 127 })) }
       },
       checks: [
         ({ zoom, grows, part }) => [grows && zoom.every((z, i) => !i || z > zoom[i - 1] - 0.1), `the clip's size on its way: ${say([0, 0.25, 0.5, 0.75, 1].map(part))} %`],
@@ -232,6 +239,7 @@ export default ({ clips }) => {
         ({ grows, way, part }) => [grows && way(part(0.05)) < 3 && way(part(0.95)) > 97, grows ? `of its way it has gone ${say(way(part(0.05)))} % after 5 % of the time and ${say(way(part(0.95)))} % after 95 %` : 'it doesn’t grow'],
         ({ seen, there = seen.filter(f => f.much > 0.1), much = t => at(seen, t)?.much, before = there.at(-1)?.t }) => [near(there[0]?.t, 1, 0.1) && near(before, 3.95, 0.1) && much(3.25) > 0.95 && much(3.95) < 0.2 && seen.filter(f => f.t > 3.4 && f.much > 0.1 && f.much < 0.95).length > 1,
           there.length ? `the text shows from second ${say(there[0].t)} to ${say(before)}, and of it at 3.25, 3.75 and 3.95 s: ${say([3.25, 3.75, 3.95].map(t => much(t) * 100))} %` : 'there is no text'],
+        ({ more }) => [!more.length, more.length ? `what nobody asked for: ${list(more)}` : 'nothing else was done'],
       ],
     },
     {

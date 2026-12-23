@@ -130,7 +130,7 @@ public final class MCPServer: @unchecked Sendable {
     // MARK: Tools
 
     static let instructions = """
-    chimeraVFX is a video editor on this Mac. Usual way: create_project, import_media (full paths), add_clip / add_text / cut_to_beat, effects and animation, then look at the result with render_frame and check it, then export_video. The guide says how to make it good, with whole edits to copy.
+    chimeraVFX is a video editor on this Mac. Usual way for a new video: create_project, import_media (full paths), add_clip / add_text / cut_to_beat, effects and animation, then look at the result with render_frame and check it, then export_video. For a project that is there: read_project first. The guide says how to make it good, with whole edits to copy.
     - The main lane is the story: its clips follow each other by themselves, so add them in their order without “at”. Texts and overlays lie above it, music below.
     - Every message names the ids of what was made (c1 is a clip, m1 a file, e1 an effect); use them in later calls. Times are seconds; "end", "end of c3" and "beat 8" (of the music) work too.
     - Pictures of another shape than the video: "fit": "fill", or fit_media. Music that ends with the video: add_clip with "end": "end" and "fadeOut": 2. To take a part out: delete_range.

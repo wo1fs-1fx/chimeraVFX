@@ -4,14 +4,14 @@ import VFXCore
 import VFXRender
 
 extension Arg {
-    static let media = Arg.need("media", .media, "Media id or name, or the full path of a file", aliases: ["file", "path", "source", "src", "item", "id", "media_id", "asset", "filename"])
+    static let media = Arg.need("media", .media, "Media id, name or full path of a file", aliases: ["file", "path", "source", "src", "item", "id", "media_id", "asset", "filename"])
     /// For looking: where there is only one, it needs no name.
     static func media(orElse what: String) -> Arg { Arg("media", .media, "\(media.help). \(what)", aliases: media.aliases) }
 }
 
 extension Op {
     static let mediaOps: [Op] = [
-        Op("import_media", .media, .changes, "Brings videos, pictures, sound or whole folders into a project, and says what is in them. add_clip then puts them on the timeline", [
+        Op("import_media", .media, .changes, "Brings videos, pictures, sound or whole folders into a project, and says what is in them. add_clip puts them on the timeline", [
             .need("files", .files, "Full paths of files or folders", aliases: ["file", "path", "paths", "media", "folder", "folders", "source", "sources"]),
             Arg("describe", .flag, "true (default): also looks at the pictures and says what they show"),
             Arg("convert", .flag, "true: also makes copies of files macOS can't open (WebM, MKV…) that work. It can take minutes", aliases: ["transcode"]),
@@ -19,10 +19,10 @@ extension Op {
         Op("list_media", .media, .reads, "The media of a project with sizes, lengths and what they show", [
             Arg("query", .text, "Only those with this in their name or in what they show, or a kind: video, image, audio", aliases: ["search", "filter", "kind", "type"]),
         ], aliases: ["get_media", "media", "media_pool"], order: ["query"], run: Media.list),
-        Op("look_at_media", .media, .reads, "A picture of a media file: frames from all of a video side by side, or one moment; of several files (\"all\") a row each. Look before you cut", [
+        Op("look_at_media", .media, .reads, "A picture of a media file: moments of a video side by side, or a single one; of several files (\"all\") a row each. Look before you cut", [
             .media(orElse: "All of them without it"),
             Arg("time", .time, "One moment of a video, in its own seconds", aliases: ["at", "second"]),
-            Arg("count", .integer, "How many frames of a video side by side; 12 without it", aliases: ["frames", "n"]),
+            Arg("count", .integer, "How many moments side by side; 12 without it", aliases: ["frames", "n"]),
         ], aliases: ["view_media", "preview_media", "inspect_media", "see_media"], order: ["media", "time"], example: ["media": "beach.mov"], run: Media.look),
         Op("analyze_media", .media, .changes, "Finds the beats of music, the shots and best moments of a video, pauses, speech and what is said", [
             .media(orElse: "Not needed when there is only one song"),
@@ -71,6 +71,7 @@ enum Media {
     /// Files that are going to be in the project. Of what lies in a folder for temporary things it gets a copy of its own.
     static func kept(_ list: [MediaItem], _ call: Call) throws -> [MediaItem] {
         let p = try call.project(), stock = Dictionary(p.media.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+        call.engine.remember(filesOf: list.map(\.path), in: p.id)
         var copied = false
         let out = try list.map { m -> MediaItem in
             guard m.path.hasPrefix("/"), case let u = URL(fileURLWithPath: m.path), case let own = try call.copies.kept(u, project: p.id), own != u else { return m }
@@ -125,7 +126,17 @@ enum Media {
     /// What an argument names: media of the project, or files that aren't in it yet (looked at, but not added).
     /// `clips`: those on the timeline stand for their files. `looks`: they are only looked at, and don't get into the project.
     static func sources(_ j: JSON, _ call: Call, _ f: Finder, clips: Bool = false, looks: Bool = false) throws -> [MediaItem] {
-        let words = j.text.map { s in FileManager.default.fileExists(atPath: (s as NSString).expandingTildeInPath) || !f.item(s).isEmpty ? [s] : j.strings ?? [s] } ?? j.strings ?? j.object?["id"]?.text.map { [$0] } ?? []
+        /// Without what lines of the list say besides: "m1 “coast” video 1920×1080, 6 s long, 30 fps (sky, water)" is one file.
+        func plain(_ s: JSON) -> [String] {
+            let bare = s.text.map { JSON.string($0.replacingOccurrences(of: #"(long|fps|silent|bpm|shots?|timeline|\d×|×\d+) \([^()]*\)"#, with: "$1", options: .regularExpression)) } ?? s
+            let all = bare.strings ?? []
+            return all.count < 2 ? all : all.filter { $0.range(of: #"^(\d[\d:. ()s]*long|[\d.]+ fps|silent|\d+ (bpm|shots?)|not on the timeline|used \d+×)$"#, options: .regularExpression) == nil || !f.item($0).isEmpty }
+        }
+        let words = j.text.map { s -> [String] in
+            if FileManager.default.fileExists(atPath: (s as NSString).expandingTildeInPath) || f.project.media.contains(where: { $0.name == s }) { return [s] }
+            let parts = plain(j)
+            return !f.item(s).isEmpty && parts.filter { !f.item($0).isEmpty }.count < 2 || parts.isEmpty ? [s] : parts
+        } ?? j.strings?.flatMap { s in plain(.string(s)).filter { !f.item($0).isEmpty }.count > 0 && !s.contains("/") ? plain(.string(s)) : [s] } ?? j.object?["id"]?.text.map { [$0] } ?? []
         if words.isEmpty { throw CommandError("Say which media. \(f.stock())") }
         return try words.flatMap { w -> [MediaItem] in
             let known = f.item(w)
@@ -134,11 +145,31 @@ enum Media {
             guard w.contains("/") || w.hasPrefix("~") else {
                 let old = f.project.comps.flatMap(\.clips).first { $0.id == w }
                 if clips || looks, let m = f.project.item(old?.media) { return [m] }
+                // "c10", where m10 is a file and no clip has that number.
+                if old == nil, w.range(of: #"^[cC]\d+$"#, options: .regularExpression) != nil, let m = f.project.item("m" + w.dropFirst()) { call.warn("There is no “\(w)”, so the file \(m.label) was taken."); return [m] }
+                if old == nil, let path = try beside(w, f.project, call) {
+                    call.warn("“\(w)” was taken from the folder the other files came from: \(path).")
+                    let found = try probe(try Tools.files([path]).files, call)
+                    return looks ? found : try kept(found, call)
+                }
                 throw CommandError(old.map { "\($0.label) is on the timeline already, at \(Show.span($0)). Change it with set or animate; duplicate makes a second one." } ?? f.noMedia(w))
             }
             let found = try probe(try Tools.files([w]).files, call)
             return looks ? found : try kept(found, call)
         }
+    }
+
+    /// The file of that name in the folder the project's files came from, and only there. After two files with their full paths the others were often
+    /// named without one.
+    static func beside(_ name: String, _ p: Project, _ call: Call) throws -> String? {
+        guard name.count > 2, name.count < 200, !name.hasPrefix("."), !name.contains("/"), !name.contains("*") else { return nil }
+        let dirs = (call.engine.folders(of: p.id) + p.media.map(\.path).filter { $0.hasPrefix("/") }.map { ($0 as NSString).deletingLastPathComponent }).reduce(into: [String]()) { if !$0.contains($1), $0.count < 8 { $0.append($1) } }
+        var hits = dirs.map { ($0 as NSString).appendingPathComponent(name) }.filter { FileManager.default.fileExists(atPath: $0) }
+        // Without its ending, when only one file is called that.
+        if hits.isEmpty, (name as NSString).pathExtension.isEmpty { hits = dirs.flatMap { d in ((try? FileManager.default.contentsOfDirectory(atPath: d)) ?? []).filter { ($0 as NSString).deletingPathExtension.lowercased() == name.lowercased() }.map { (d as NSString).appendingPathComponent($0) } } }
+        hits = hits.filter { (try? Tools.files([$0]).files.count) == 1 }
+        if hits.count > 1 { throw CommandError("There \(hits.count == 2 ? "are two files" : "are \(hits.count) files") “\(name)”: \(Read.list(Array(hits.prefix(4)))). Send the full path of the one you mean.") }
+        return hits.first
     }
 
     static func importFiles(_ call: Call) throws -> CommandResult {
@@ -153,11 +184,16 @@ enum Media {
             return stock.first { Easing.key(($0.path as NSString).lastPathComponent) == k || Easing.key($0.name) == k || $0.id == w }
                 ?? stock.first { Easing.key((($0.path as NSString).lastPathComponent as NSString).deletingPathExtension) == Easing.key(((w as NSString).lastPathComponent as NSString).deletingPathExtension) }
         }
-        let there = whole.compactMap(here), others = whole.filter { here($0) == nil }
+        let there = whole.compactMap(here), others = try whole.filter { here($0) == nil }.map { w in try w.contains("/") || FileManager.default.fileExists(atPath: w) ? w : beside(w, call.project(), call) ?? w }
         if others.isEmpty {
             let clips = try call.finder(call.project()).comp.clips.filter { k in there.contains { $0.id == k.media } }
             let next = try Show.next(call.project(), idle: true) ?? (clips.isEmpty ? "Use \(there.count == 1 ? "it" : "them"): \(Show.call("add_clip", ["project": .string(id), "media": .string(there.map(\.id).joined(separator: ", "))]))." : "On the timeline: \(Finder.some(clips, 8)).")
             return CommandResult("Nothing to import: \(there.map(\.label).joined(separator: ", ")) \(there.count == 1 ? "is" : "are") in the project already. \(next)", data: ["media": .list(there.map(\.id))])
+        }
+        if let s = others.lazy.compactMap(Missing.stands).first { throw CommandError(s) }
+        // (Looked for in whatever folder this program was started from, the answer named a place that has nothing to do with it.)
+        if others.allSatisfy({ !$0.contains("/") && !FileManager.default.fileExists(atPath: $0) }) {
+            throw CommandError("\(Read.list(others.prefix(6).map { "“\($0)”" })) \(others.count == 1 ? "is a name and not a place: send its full path" : "are names and not places: send their full paths"), from the first / on, as you were given \(others.count == 1 ? "it" : "them").\(stock.isEmpty ? "" : " In the project already: \(stock.prefix(20).map(\.label).joined(separator: ", ")).")")
         }
         if !there.isEmpty { call.warn("\(there.map(\.label).joined(separator: ", ")) \(there.count == 1 ? "is" : "are") in the project already.") }
         let found: (files: [String], skipped: Int, missing: [String])
@@ -257,7 +293,7 @@ enum Media {
         }
         guard let picture = stack(rows) else { throw CommandError("None of these can be shown.") }
         if list.count > most { call.warn("Only the first \(most) of \(list.count). For the others name them.") }
-        return CommandResult("A row for each file, with 4 frames of a video from its start to its end:\n\(said.joined(separator: "\n"))\nMore of one: look_at_media with only that one.", data: ["media": .list(list.prefix(most).map(\.id))], picture: try Tools.encode(picture))
+        return CommandResult("A row for each file, with 4 moments of a video from its start to its end:\n\(said.joined(separator: "\n"))\nMore of one: look_at_media with only that one.", data: ["media": .list(list.prefix(most).map(\.id))], picture: try Tools.encode(picture))
     }
 
     /// Pictures under each other.
@@ -307,7 +343,7 @@ enum Media {
             let seen = [0.15, 0.5, 0.85].compactMap { k in (try? tools.picture(of: m, project: p.id, at: m.duration * k)).map { "\(Show.time(m.duration * k)) \(words(Analysis.see($0)))" } }
             said = "It shows: \(seen.joined(separator: "; ")).\nEvery shot of it, and its best moments: analyze_media with \"find\": \"content\"."
         }
-        return CommandResult("\(Summary.line(m, uses: 1, gone: false)). \(n) frames from start to end, with their times in the file.\n\(said)", data: .object(data), picture: try Tools.encode(sheet))
+        return CommandResult("\(Summary.line(m, uses: 1, gone: false))\(m.fps > 0 ? ", so \(Int((m.duration * m.fps).rounded())) frames" : ""). The picture shows \(n) moments of it, from start to end, with their times in the file.\n\(said)", data: .object(data), picture: try Tools.encode(sheet))
     }
 
     // MARK: Analysis
@@ -380,7 +416,7 @@ enum Media {
             if let n = found.note { said.append("It \(n)") }
             data["silence"] = .array(s.prefix(200).map { [.number($0.lowerBound.tidy), .number($0.upperBound.tidy)] })
         }
-        if let bpm = new.bpm, m.kind == .audio, !p.media.allSatisfy({ $0.kind == .audio }) { said.append("To cut the videos to it: \(Show.call("cut_to_beat", ["project": .string(p.id), "music": .string(m.id), "every": 4])) for a new shot every 4 beats (\(Show.seconds(240 / bpm)))") }
+        if let bpm = new.bpm, m.kind == .audio, !p.media.allSatisfy({ $0.kind == .audio }) { said.append("To cut the videos to it: \(Show.call("cut_to_beat", ["project": .string(p.id), "music": .string(m.id), "beats": 4])) for a new shot every 4 beats (\(Show.seconds(240 / bpm)))") }
         if want("content", m.kind == .video && m.duration <= 300) {
             call.progress(0.3, "Looking at \(m.name)")
             let f = try call.engine.tools.footage(of: new, project: p.id)

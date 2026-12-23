@@ -121,7 +121,9 @@ enum Check {
         let end = c.fixedDuration ?? c.duration
         if end > last + c.frame * 1.01 {
             let late = c.clips.filter { $0.end > last + c.frame && $0.enabled }.sorted { $0.end > $1.end }
-            let fix: JSON? = late.contains { $0.kind == .audio } && late.allSatisfy { $0.kind == .audio && $0.start < last - c.frame } ? ["op": "end_with_picture", "project": .string(p.id), "comp": .string(c.id)] : late.count != 1 ? .none
+            let fix: JSON? = late.contains { $0.kind == .audio } && late.allSatisfy { $0.kind == .audio && $0.start < last - c.frame } ? late.count == 1 ? .object((Tune.fit(late[0], until: last).object ?? [:]).merging(["op": "set", "project": .string(p.id)]) { a, _ in a }) : ["op": "end_with_picture", "project": .string(p.id), "comp": .string(c.id)] : late.count != 1 ? late.isEmpty || late.contains { $0.kind == .audio } ? .none
+                // Words that hang over the end go back together, as far as they do.
+                : ["op": "move", "project": .string(p.id), "clip": .string(late.sorted { $0.start < $1.start }.map(\.id).joined(separator: ", ")), "to": .number(max(0, (late.map(\.start).min() ?? 0) - (end - last)).tidy)]
                 // (What begins after the last picture has nothing to be trimmed to: it goes under the pictures, or over the last one.)
                 : late[0].start < last - c.frame ? ["op": "trim", "project": .string(p.id), "clip": .string(late[0].id), "end": .number(last.tidy)]
                 : ["op": "move", "project": .string(p.id), "clip": .string(late[0].id), "to": .number(late[0].kind == .audio ? 0 : max(0, last - late[0].duration).tidy)]
@@ -205,6 +207,11 @@ enum Check {
         var told: Set<String> = []
         for k in list.prefix(200) {
             for o in crossing(k, p, c, except: []) where told.insert([k.id, o.id].sorted().joined(separator: "+")).inserted {
+                if Easing.key(k.prop("text").value.text) == Easing.key(o.prop("text").value.text) {
+                    let new = (Int(k.id.dropFirst()) ?? 0) > (Int(o.id.dropFirst()) ?? 0) ? k : o
+                    out.append(Item(text: "\(k.label) and \(o.label) say the same at the same time, one over the other. Only one of them is needed.", clips: [k.id, o.id], time: max(k.start, o.start), fix: ["op": "delete_clips", "project": .string(p.id), "clip": .string(new.id)]))
+                    continue
+                }
                 out.append(Item(text: "\(k.label) and \(o.label) lie over each other from \(Show.time(max(k.start, o.start))) to \(Show.time(min(k.end, o.end))). Give one of them another “position” or time.", clips: [k.id, o.id], time: max(k.start, o.start)))
             }
         }
@@ -244,6 +251,12 @@ enum Check {
         return c.clips.contains { $0.lane > low && $0.lane < high && hides($0, at: t, p, c) }
     }
 
+    /// Whether a picture lies in front of it, so that nobody sees it.
+    static func isBehind(_ k: Clip, _ p: Project, _ c: Comp, except: ID? = nil) -> Bool {
+        let t = settled(k)
+        return c.clips.contains { $0.lane > k.lane && $0.id != except && hides($0, at: t, p, c) }
+    }
+
     /// Whether a clip fills the frame at a moment, so that nothing of what lies below it is seen. Grades and the soft copy behind a picture of
     /// another shape change nothing about that; with other effects nobody knows without looking.
     static func hides(_ m: Clip, at t: Double, _ p: Project, _ c: Comp) -> Bool {
@@ -255,8 +268,10 @@ enum Check {
         return r.min.x < 2 - c.size.x / 2 && r.min.y < 2 - c.size.y / 2 && r.max.x > c.size.x / 2 - 2 && r.max.y > c.size.y / 2 - 2
     }
 
-    /// A gradient that ends in nothing.
-    private static func isFaint(_ e: Effect) -> Bool { e.params.values.contains { if case .color(let c) = $0.value { return c.a < 0.99 }; return false } }
+    /// A gradient that ends in nothing, or one that is only half there.
+    private static func isFaint(_ e: Effect) -> Bool {
+        e.params.values.contains { if case .color(let c) = $0.value { return c.a < 0.99 }; return false } || ["mix", "opacity"].contains { e.params[$0].map { $0.value.number < 95 || !$0.keys.isEmpty || $0.expression != nil } ?? false }
+    }
 
     /// A logo or a frame from a file: it has clear parts.
     private static func isGlassy(_ k: Clip, _ p: Project) -> Bool {
@@ -267,12 +282,14 @@ enum Check {
     /// Music or a grade for all of it that ends before the picture does: the video got longer since, or the song is short.
     static func short(_ k: Clip, _ p: Project, _ c: Comp) -> Item? {
         let end = Edits.pictureEnd(c), left = end - k.end, isSound = k.kind == .audio
-        guard isSound || k.kind == .adjustment && k.effects.contains(where: \.enabled), left > (isSound ? 1 : 0.2), k.start < 1, k.duration > end * (isSound ? 0.4 : 0.7), k.enabled, !k.muted, !c.lane(k.lane).hidden, !c.lane(k.lane).muted else { return nil }
+        // (Two seconds of a song, and then ten without: it is the only one, and there is more of it.)
+        let only = isSound && Timeline.handles(k, in: p).after > left - c.frame && !c.clips.contains { $0.kind == .audio && $0.id != k.id }
+        guard isSound || k.kind == .adjustment && k.effects.contains(where: \.enabled), left > (isSound ? 1 : 0.2), k.start < 1, k.duration > end * (only ? 0 : isSound ? 0.4 : 0.7), k.enabled, !k.muted, !c.lane(k.lane).hidden, !c.lane(k.lane).muted else { return nil }
         let own: [String: JSON] = ["op": "trim", "project": .string(p.id)], fit = JSON.object(own.merging(["clip": .string(k.id), "end": .number(end.tidy)]) { a, _ in a })
         func item(_ s: String, _ fix: JSON?) -> Item { Item(level: .hint, text: "\(k.label) ends at \(Show.time(k.end)), \(Show.seconds(left)) before the picture\(s)", clips: [k.id], time: k.end, fix: fix) }
         guard isSound else { return item(", which looks different from there on.", fit) }
         guard p.item(k.media)?.isMusic ?? false, !c.clips.contains(where: { $0.kind == .audio && $0.id != k.id && $0.end > k.end + 0.5 }) else { return nil }
-        if Timeline.handles(k, in: p).after > left - c.frame { return item(".", fit) }
+        if Timeline.handles(k, in: p).after > left - c.frame { return item(".", .object((Tune.fit(k, until: end).object ?? [:]).merging(["op": "set", "project": .string(p.id)]) { a, _ in a })) }
         // Pictures can be as short as one likes.
         let row = Timeline.lane(0, of: c), each = (k.end / Double(max(1, row.count)) * 100).rounded(.down) / 100
         return row.allSatisfy { $0.kind == .image } && each > 0.5
@@ -295,7 +312,7 @@ enum Check {
     }
 
     /// How much of the smaller of two clips the other one covers, 0…1, in the middle of the time they have in common.
-    private static func shared(_ k: Clip, _ o: Clip, _ p: Project, _ c: Comp) -> Double {
+    static func shared(_ k: Clip, _ o: Clip, _ p: Project, _ c: Comp) -> Double {
         let t = (max(k.start, o.start) + min(k.end, o.end)) / 2
         guard let x = Sizing.box(k, p, c, at: t), let y = Sizing.box(o, p, c, at: t) else { return 0 }
         let wide = min(x.max.x, y.max.x) - max(x.min.x, y.min.x), high = min(x.max.y, y.max.y) - max(x.min.y, y.min.y)

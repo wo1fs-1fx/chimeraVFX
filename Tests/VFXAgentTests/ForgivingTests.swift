@@ -99,7 +99,7 @@ import VFXCore
         b.ok(["op": "add_adjustment", "look": "Teal Punch"])
         let look = try #require(try b.comp.clips.first { $0.kind == .adjustment }?.id), r = b.ok(["op": "add_transition", "transition": "fade to black", "at": "end", "duration": 1.5])
         #expect(try b.clip("c5").transitionOut?.type == "dipToColor" && b.clip(title).transitionOut?.type == "crossfade" && b.clip(title).transitionOut?.duration == 1.5 && b.clip(look).transitionOut?.type == "crossfade" && b.clip(look).transitionOut?.ease == "rush", "\(r.all)")
-        #expect(r.message.contains("“The End” and \(look) “Teal Punch” dissolve with it.") && !r.message.contains("every"), "\(r.message)")
+        #expect(r.message.contains("“The End” and \(look) “Teal Punch” go with it.") && !r.message.contains("every"), "\(r.message)")
         b.ok(["op": "add_transition", "at": "end"])
         #expect(try b.clip("c5").transitionOut?.type == "crossfade" && b.clip(look).transitionOut?.ease == "rush")
         b.ok(["op": "add_transition", "transition": "fade from black", "at": 0])
@@ -201,7 +201,7 @@ import VFXCore
         #expect(b.no(["op": "set_effect", "clip": "c1", "effect": .string(id), "settings": ["tracking": 10]]).message.contains("is on c2"))
         b.ok(["op": "set_effect", "clip": "c2", "effect": "vhs", "settings": ["enabled": false]])
         #expect(try !b.clip("c2").effects[0].enabled)
-        b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "enabled": false])
+        #expect(try b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "enabled": false]).message == "Nothing to switch off: c1 “Solid” has no effects." && b.clip("c1").effects.isEmpty)
         let t = try Bench.trip(width: 360, height: 640), k = t.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
         t.ok(["op": "set_effect", "clip": .string(k), "effect": "fill", "settings": ["fit": "fill"]])
         #expect(try t.clip(k).fit == .fill)

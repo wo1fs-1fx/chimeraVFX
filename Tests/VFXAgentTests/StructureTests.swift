@@ -68,7 +68,7 @@ import VFXRender
         let b = try Bench.colors()
         // Spoken words are read faster than titles, and a design that colors one word after the other is no mistake.
         let r = b.ok(["op": "add_captions", "style": "Karaoke", "captions": [["start": 0.5, "end": 1.5, "text": "about making bread now"], ["start": 1.5, "end": 3, "text": "at home"]]])
-        #expect(b.ok(["op": "check"]).message.hasPrefix("No problems"), "\(b.run(["op": "check"]).message)")
+        #expect(b.ok(["op": "check"]).message.hasPrefix("Nothing is broken"), "\(b.run(["op": "check"]).message)")
         b.ok(["op": "set", "clip": "captions", "set": ["size": 44]])
         #expect(try r.clips.allSatisfy { try b.clip($0).props["size"]?.value == .number(44) } && b.clip("c6").props["size"]?.value != .number(44))
         b.ok(["op": "delete_clips", "clip": "captions"])
@@ -85,7 +85,7 @@ import VFXRender
             o["op"] = "add_title"
             if o["at"] == nil { o["at"] = 0 }
             let r = b.ok(.object(o)), c = b.ok(["op": "check"])
-            #expect(c.message.hasPrefix("No problems"), "\(r.message) \(c.message)")
+            #expect(c.message.hasPrefix("Nothing is broken"), "\(r.message) \(c.message)")
             b.ok(["op": "undo"])
         }
         // The path in a list, in brackets or in quotes. "remove_captions" takes out all of them, and nothing else.
@@ -230,7 +230,7 @@ import VFXRender
         // It moves along, and the music under both ends with them.
         let hiss = try #require(try v.comp.clips.last { $0.name == "hiss" }), song = try #require(try v.comp.clips.first { $0.name == "song" })
         #expect(abs(hiss.duration - length) < 0.1 && hiss.end < length * 2 - 0.9 && song.start == 0 && abs(song.end - hiss.end) < 0.05, "\(hiss.start)–\(hiss.end), song to \(song.end)")
-        #expect(v.ok(["op": "remove_silence", "clip": "hiss"]).message.contains("nobody talks in it"))
+        #expect(v.ok(["op": "remove_silence", "clip": "hiss"]).message.hasPrefix("Nothing was cut: nobody talks in "))
         #expect(v.ok(["op": "remove_silence", "clip": "hiss", "threshold": -20]).message.contains("nothing of it was cut: try -30"))
         #expect(try v.comp.clips.last { $0.name == "hiss" }.map { abs($0.duration - length) < 0.1 } == true)
     }

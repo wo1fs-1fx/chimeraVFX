@@ -122,9 +122,11 @@ enum Montage {
     /// Even cuts without music.
     static func even(_ length: Double, _ n: Int) -> [Shot] { (0..<max(1, n)).map { Shot(start: length * Double($0) / Double(n), end: length * Double($0 + 1) / Double(n), level: 0.5) } }
 
-    /// Which of `n` files each shot shows: all of them as they come, then every other one first, so that it doesn't feel like a loop.
-    static func order(_ n: Int, _ count: Int) -> [Int] {
+    /// Which of `n` files each shot shows: all of them as they come, then every other one first, so that it doesn't feel like a loop. Two go by turns,
+    /// and so do those whose order was said.
+    static func order(_ n: Int, _ count: Int, said: Bool = false) -> [Int] {
         guard n > 0 else { return [] }
+        if said || n == 2 { return (0..<count).map { $0 % n } }
         var out: [Int] = []
         while out.count < count {
             var row = (out.count / n) % 2 == 0 ? Array(0..<n) : Array(stride(from: 1, to: n, by: 2)) + Array(stride(from: 0, to: n, by: 2))
@@ -204,7 +206,10 @@ enum Montage {
             guard m.count == 1 else { throw CommandError("“music” is one file: \(Read.quoted(j)) is \(m.count).") }
             return m[0]
         }
-        let named = try call["media"].map { try Media.sources($0, call, f, clips: true).reduce(into: [MediaItem]()) { l, m in if !l.contains(where: { $0.path == m.path }) { l.append(m) } } }
+        let listed = try call["media"].map { try Media.sources($0, call, f, clips: true) }
+        // "m1, m2, m1": one after the other, over and over, as it is written there. A folder and "all" say no order.
+        let said = listed.map { l in l.count > 1 && call["media"].map(Call.unpacked)?.strings?.count == l.count } ?? false
+        let named = listed.map { said ? $0 : $0.reduce(into: [MediaItem]()) { l, m in if !l.contains(where: { $0.path == m.path }) { l.append(m) } } }
         // A folder with pictures and a song, or both in one list: that is the music.
         if song == nil { song = named?.filter { $0.kind == .audio }.max { $0.duration < $1.duration } }
         if song == nil {
@@ -252,7 +257,8 @@ enum Montage {
             if ["beat", "everybeat"].contains(t) { return 1 }
             if ["bar", "everybar", "measure", "bars", "downbeat", "downbeats"].contains(t) { return bars.count > 1 && beats.count > 1 ? max(2, Int(((bars[1] - bars[0]) / median(beats)).rounded())) : 4 }
             if t.contains("other") || t.contains("second") { return 2 }
-            guard let n = Int(t.filter(\.isNumber)), (1...32).contains(n) else { throw CommandError("“beats” is a number from 1 to 32, or \"energy\", not \(call["beats"].map(Read.quoted) ?? "").") }
+            let words = ["one": 1, "two": 2, "three": 3, "four": 4, "six": 6, "eight": 8, "sixteen": 16], said = Op.words(call["beats"]?.text ?? "").lazy.compactMap { words[$0] }.first
+            guard let n = Int(t.filter(\.isNumber)) ?? said, (1...32).contains(n) else { throw CommandError("“beats” is a number from 1 to 32, or \"energy\", not \(call["beats"].map(Read.quoted) ?? "").") }
             return n
         }
         let grid = every == nil ? Montage.grid(beats, bars: bars) : beats
@@ -367,7 +373,7 @@ enum Montage {
             var used: [ID: [ClosedRange<Double>]] = [:], times: [ID: Int] = [:], ids: [ID] = [], row: [Clip] = []
             // Whole frames, counted from the start, so rounding never adds up.
             let marks = shots.map { c.snapToFrame($0.start) } + [c.snapToFrame(shots.last?.end ?? 0)]
-            let order = Montage.order(stock.count, shots.count)
+            let order = Montage.order(stock.count, shots.count, said: said)
             for (i, s) in shots.enumerated() {
                 let d = marks[i + 1] - marks[i], need = d * speed
                 guard d > c.frame * 0.5 else { continue }
@@ -456,11 +462,28 @@ enum Montage {
         if let cut, r.joins == 0, clips.count > 1 {
             call.warn("No cut has \(cut.name): " + (clips.count > nth ? "shots of \(Show.seconds(clips[0].duration)) are too short for it. More “beats” make them longer." : "there \(clips.count == 2 ? "is only 1 cut" : "are only \(clips.count - 1) cuts")."))
         }
-        // Which one was meant by "smooth" or "glitchy" is good to know, and how to have it less often.
-        let joined = r.joins == 0 ? "" : ", with \(cut?.name ?? accent?.name ?? "a transition") at \(r.joins == clips.count - 1 ? "every cut" : Read.count(r.joins, "cut"))"
-        let fewer = cut.map { d in r.joins > 1 && r.joins == clips.count - 1 && r.base == 0 ? " For only every second cut: \(Show.call("add_transition", ["project": .string(r.project.id), "clip": "all", "transition": .string(d.id), "every": 2]))." : "" } ?? ""
+        // Which one was meant by "smooth" or "glitchy" is good to know, and how to have it less often. (On a line of its own, and as something that is still to
+        // do: "at every cut. For only every second cut: …" in the first line was read as what had been done, by nine of nine.)
+        let joins = clips.count - 1, at = clips.dropFirst().filter { $0.transitionIn != nil }.map { Show.time($0.start) }, name = cut?.name ?? accent?.name ?? "A transition"
+        let nths = [2: "second", 3: "third", 4: "fourth"][nth] ?? "\(nth)th"
+        var joined = ""
+        if r.joins == 0 {} else if cut == nil { joined = "\n\(name) is at \(Read.count(r.joins, "cut")), where the music gets louder (\(at.joined(separator: ", ")))." } else if nth > 1 {
+            joined = "\n\(name) is at every \(nths) cut: \(r.joins) of \(joins) (\(at.prefix(12).joined(separator: ", "))\(at.count > 12 ? "…" : ""))."
+        } else if r.joins < joins { joined = "\n\(name) is at \(r.joins) of \(joins) cuts; beside the others a shot is too short for it." } else {
+            joined = "\n\(name) is at \(joins == 1 ? "the only cut" : "all \(joins) cuts")\(joins > 1 && !call.has("transition_every") && r.base == 0 ? ", because “transition_every” was not given. If only every second cut was to have it, that is still to do: \(Show.call("add_transition", ["project": .string(r.project.id), "clip": "all", "transition": .str(cut?.id), "every": 2]))" : "")."
+        }
+        // How long a shot is, in what was asked for: “2” had been taken for beats where every second cut was meant, and nothing in the answer said so.
+        let lens = clips.map(\.duration), short = lens.min() ?? 0, long = lens.max() ?? 0
+        let time = long - short < 0.15 ? Show.seconds(((lens.reduce(0, +) / Double(max(1, lens.count))) * 10).rounded() / 10) : "\(Show.seconds((short * 10).rounded() / 10)) to \(Show.seconds((long * 10).rounded() / 10))"
+        var each = " of \(time)"
+        if !beats.isEmpty, let bpm = song?.bpm, bpm > 0 {
+            let n = lens.map { max(1, Int(($0 * bpm / 60).rounded())) }, a = n.min() ?? 1, b = n.max() ?? 1
+            each = " of \(every.map { Read.count($0, "beat") } ?? (a == b ? Read.count(a, "beat") : "\(a) to \(b) beats")) (\(time))"
+        }
+        let out = clips.last?.transitionOut != nil, fades = r.music.flatMap { c.clip($0) }.map { $0.prop("fadeOut").value.number > 0 } ?? false
+        let ends = out ? " In its last second the picture fades out\(fades ? ", and so does the song" : "")." : fades ? " The song fades out at the end." : ""
         let shown = clips.prefix(24).map { k in "\(k.label) \(Show.seconds(k.duration))\(k.kind == .video ? " from \(Show.time(k.sourceIn))" : "")" }.joined(separator: ", ")
-        return CommandResult("Made a montage of \(Show.seconds(end - r.base)): \(Read.count(clips.count, "shot")) from \(Read.count(files, "file"))\(music)\(joined).\(fewer)\(again)\(blurred)\nShots: \(shown)\(clips.count > 24 ? " and \(clips.count - 24) more" : "").\nLook at it with contact_sheet. export_video writes the file, if one is wanted.",
+        return CommandResult("Made a montage of \(Show.seconds(end - r.base)): \(Read.count(clips.count, "shot"))\(each) from \(Read.count(files, "file"))\(music).\(ends)\(again)\(blurred)\nShots: \(shown)\(clips.count > 24 ? " and \(clips.count - 24) more" : "").\(joined)\nLook at it with contact_sheet. export_video writes the file, if one is wanted.",
                              data: ["clip": .str(r.ids.first), "clips": .list(r.ids), "music": .str(r.music), "duration": .number((end - r.base).tidy), "bpm": .number(((song?.bpm ?? 0) * 10).rounded() / 10), "shots": .num(clips.count), "files": .num(files)])
     }
 

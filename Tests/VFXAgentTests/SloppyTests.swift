@@ -303,10 +303,12 @@ import VFXCore
         #expect(try texts(["text": "Just words"]) == ["Just words"])
         // More texts than the design has fields: none is lost.
         #expect(try texts(["title": "big headline", "texts": ["Opening", "Night"]]) == ["Opening\nNight"])
-        #expect(b.ok(["op": "add_title", "text": "Just words"]).warnings.contains { $0.contains("Clean Title") })
+        #expect(b.ok(["op": "add_title", "text": "Other words"]).warnings.contains { $0.contains("Clean Title") })
         b.no(["op": "add_title", "title": "Wobble Title", "text": "Hello"], "There is no title “Wobble Title”", "Neon Sign")
         // A look that is only a little like it is no help to anybody who wants a title.
-        for name in ["Pop Block", "Neon Glow Title"] { #expect(!b.no(["op": "add_title", "title": .string(name), "text": "Hello"], "There is no title “\(name)”", "Titles: ", "Neon Sign").message.contains("is a look")) }
+        #expect(!b.no(["op": "add_title", "title": "Pop Block", "text": "Hello"], "There is no title “Pop Block”", "Titles: ", "Neon Sign").message.contains("is a look"))
+        // A word that only one design has is the one that is meant.
+        #expect(b.ok(["op": "add_title", "title": "Neon Glow Title", "text": "Hello"]).warnings.contains { $0.contains("There is no title “Neon Glow Title”, so “Neon Sign” was taken.") })
         b.no(["op": "add_title", "title": "lower third"], "What should it say?")
     }
 

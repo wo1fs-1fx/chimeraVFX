@@ -55,7 +55,7 @@ import VFXCore
         b.ok(["op": "add_solid", "color": "teal", "duration": 4])
         b.ok(["op": "add_text", "text": "The End", "at": 4, "duration": 3])
         let m = lines(b)
-        #expect(m.hasPrefix("No problems") && m.contains("on black until 0:07.00"), "\(m)")
+        #expect(m.hasPrefix("Nothing is broken") && m.contains("on black until 0:07.00"), "\(m)")
     }
 
     @Test func blackBesideThePicture() throws {
@@ -65,7 +65,7 @@ import VFXCore
         #expect(m.contains("\(row[1]) “tower” leaves the frame black at the left and right") && m.contains("→ fit_media {\"clip\": \"\(row[1])\"}") && !m.contains(row[0]), "\(m)")
         // The command it names puts it right.
         b.ok(["op": "fit_media", "clip": .string(row[1])])
-        #expect(lines(b).hasPrefix("No problems") && !lines(b).contains("black"), "\(lines(b))")
+        #expect(lines(b).hasPrefix("Nothing is broken") && !lines(b).contains("black"), "\(lines(b))")
         // A small picture on a color is a design.
         b.ok(["op": "undo"])
         b.ok(["op": "update_project", "background": "navy"])
@@ -83,7 +83,7 @@ import VFXCore
         let marks = b.ok(["op": "render_frame", "at": 1]).warnings.first { $0.contains("Beat Pulse") } ?? ""
         #expect(marks.contains("→ analyze_media {") && marks.contains("\"markers\": true"), "\(marks)")
         b.ok(["op": "analyze_media", "media": "song", "find": "beats", "markers": true])
-        #expect(!lines(b).contains("Beat Pulse") && b.ok(["op": "render_frame", "at": 1]).warnings.isEmpty, "\(lines(b))")
+        #expect(!lines(b).contains("It waits for beats") && b.ok(["op": "render_frame", "at": 1]).warnings.isEmpty, "\(lines(b))")
         b.ok(["op": "delete_clips", "clip": "song"])
         let bars = b.ok(["op": "add_generator", "generator": "audio wave", "at": 0])
         #expect(!bars.warnings.contains { $0.contains("moves with the sound") }, "The video has a sound: \(bars.all)")
@@ -187,9 +187,11 @@ import VFXCore
         b.ok(["op": "add_clip", "media": .string(Material.song.path), "duration": 10, "fadeOut": 1])
         #expect(!lines(b).contains("before the picture"), "\(lines(b))")
         b.ok(["op": "set", "clip": "c5", "duration": 4])
-        let m = lines(b), fixes = m.split(separator: "\n").compactMap { $0.components(separatedBy: "→ trim ").dropFirst().first }.compactMap { try? JSON.parse(Data($0.utf8)).object }
-        #expect(m.hasPrefix("No problems") && m.contains("“Vignette” ends at 0:10.00, 2 s before the picture, which looks different from there on.") && m.contains("“song” ends at 0:10.00, 2 s before the picture.") && fixes.count == 2, "\(m)")
-        for f in fixes { b.ok(.object(f.merging(["op": "trim"]) { a, _ in a })) }
+        let m = lines(b), fixes = m.split(separator: "\n").compactMap { $0.components(separatedBy: "→ ").dropFirst().first }.compactMap { s in s.firstIndex(of: "{").flatMap { i in (try? JSON.parse(Data(s[i...].utf8)).object)?.merging(["op": .string(s[..<i].trimmingCharacters(in: .whitespaces))]) { a, _ in a } } }
+        #expect(m.hasPrefix("Nothing is broken") && m.contains("“Vignette” ends at 0:10.00, 2 s before the picture, which looks different from there on.") && m.contains("“song” ends at 0:10.00, 2 s before the picture.") && fixes.count == 2, "\(m)")
+        for f in fixes { b.ok(.object(f)) }
+        // (The song still fades out where it ends now. Trimmed, it had kept its fade where the video had ended before.)
+        #expect(try b.comp.clips.first { $0.kind == .audio }.map { [$0.duration, $0.prop("fadeOut").value.number] } == [12, 1])
         #expect(!lines(b).contains("before the picture"), "\(lines(b))")
         // A song that is shorter than all the pictures: that is said when it comes in, with what would fit.
         let c = try Bench.trip()

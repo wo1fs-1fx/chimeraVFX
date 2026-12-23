@@ -162,7 +162,7 @@ import VFXRender
         #expect(try b.clip("c1").effects.isEmpty)
         #expect(b.ok(["op": "remove_effect", "clip": "c1"]).message == "Nothing to remove: c1 “Solid” has no effects.")
         b.no(["op": "remove_effect", "clip": "c1", "effect": "glow"], "no effect “glow”")
-        b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "enabled": false], "has no effect")
+        #expect(b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "enabled": false]).message == "Nothing to switch off: c1 “Solid” has no effects.")
         b.no(["op": "add_effect", "clip": "c1", "effect": "sparkledust"], "There is no effect “sparkledust”")
         b.no(["op": "set", "clip": "c1", "set": ["scale": 120, "effect": "sparkledust"]], "There is no effect “sparkledust”")
         b.no(["op": "add_effect", "clip": "c1"], "effect")
@@ -174,7 +174,7 @@ import VFXRender
         #expect(r.warnings.isEmpty && b.k("c6").effects.isEmpty, "\(r.warnings)")
         for id in ["c1", "c2", "c3", "c5", "c7", "c4"] { #expect(try b.clip(id).effects.last?.type == "vhs") }
         // The effect was wanted in any case; on one that is there already a preset is all that was asked for.
-        #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"]).warnings.contains { $0.contains("has no preset “Blue Moon”, so it is as it comes") })
+        #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"]).warnings.contains { $0.contains("has no preset “Blue Moon”, so none is on. It has: ") && $0.contains(#"To put one on: set_effect {"#) })
         b.ok(["op": "undo"])
         b.no(["op": "set_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"], "Presets: ")
         b.no(["op": "add_effect", "clip": "c6", "effect": "glow"], "changes pictures")

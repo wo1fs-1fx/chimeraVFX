@@ -86,7 +86,7 @@ enum Format {
 }
 
 extension Op {
-    private static let format = Arg("format", .text, "landscape (1920×1080), vertical (1080×1920), square, portrait (4:5), 4k, a size like 1280x720, or a picture's or video's path to have its shape", aliases: ["size", "aspect", "aspect_ratio", "resolution", "ratio", "preset", "orientation"])
+    private static let format = Arg("format", .text, "landscape (1920×1080), vertical (1080×1920), square, portrait (4:5), 4k, a size like 1280x720, or a file's path to have its shape", aliases: ["size", "aspect", "aspect_ratio", "resolution", "ratio", "preset", "orientation"])
     private static let width = Arg("width", .integer, "Frame width in pixels, instead of a format"), height = Arg("height", .integer, "Frame height in pixels")
 
     static let batch = Op("batch", .projects, .none, "Runs several commands as one undo step. A later step can use what an earlier one made: \"$1.clip\", or \"$name.clip\" for a step with \"as\": \"name\"", [
@@ -184,7 +184,7 @@ extension Op {
             if !p.log.isEmpty, full { text += "\nlast changes: " + p.log.suffix(5).map { "\($0.who): \($0.what)" }.joined(separator: "; ") }
             if let n = Show.next(p) { text += "\n\(n)" }
             let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), missing = p.media.filter { used.contains($0.id) && Places.file($0, project: p.id) == nil }
-            return CommandResult(text, project: p.id, data: ["missing": .list(missing.map(\.name)), "next": .str(Show.next(p, idle: true)), "duration": .number(f.comp.duration.tidy), "clips": .num(f.comp.clips.count), "width": .num(f.comp.width), "height": .num(f.comp.height), "fps": .number(f.comp.fps)], warnings: Array(bad))
+            return CommandResult(text, project: p.id, data: ["missing": .list(missing.map(\.name)), "next": .str(Show.next(p, idle: true)), "lacks": .array(Contents.lacks(p).map { ["what": .string($0.what), "call": .string($0.call)] }), "duration": .number(f.comp.duration.tidy), "clips": .num(f.comp.clips.count), "width": .num(f.comp.width), "height": .num(f.comp.height), "fps": .number(f.comp.fps)], warnings: Array(bad))
         },
         Op("update_project", .projects, .changes, "Changes a project: frame size, name, frame rate, background…", [
             Arg("name", .text, "A new name", aliases: ["title", "rename"]), Arg("format", .text, "vertical, landscape, square, or a size like 1080x1920", aliases: format.aliases), width, height,
@@ -299,13 +299,22 @@ extension Op {
 
     /// A project that is asked for once more: it is given back, an empty one with the frame that is wanted now.
     private static func again(_ old: Project, _ new: Project, _ call: Call, beside filled: [ProjectInfo]) throws -> CommandResult {
-        let a = old.mainComp, b = new.mainComp
+        let a = old.mainComp
+        var b = new.mainComp
+        // Only what was named: one that somebody had set up lost its shape, its frame rate and its color to a call with nothing but its name.
+        if a.clips.isEmpty {
+            if !["format", "width", "height"].contains(where: call.has) { (b.width, b.height) = (a.width, a.height) }
+            if !call.has("fps") { b.setRate(a.fps) }
+            if !call.has("background") { b.background = a.background }
+        }
         var data = frame(old.id, a.clips.isEmpty ? b : a).object ?? [:]
         guard a.clips.isEmpty else {
             let size = (call.has("format") || call.has("width") || call.has("height")) && a.size != b.size, change = Show.call("update_project", ["project": .string(old.id), "format": .string("\(b.width)x\(b.height)")])
             // "Make it vertical" began like this, and as a note it was passed over. (1920×1080 is what many write without being asked.)
             if size, (b.width, b.height) != (1920, 1080) { throw CommandError("The project “\(old.name)” is there already, so nothing new was made. It is \(a.width)×\(a.height). To make it \(b.width)×\(b.height): \(change). For another project use another name.") }
             if size { call.warn("It is \(a.width)×\(a.height), not \(b.width)×\(b.height). To change that: \(change).") }
+            // (30 is what many write without being asked.)
+            if call.has("fps"), b.fps != a.fps, b.fps != 30 { call.warn("It has \(a.rate.name) fps, not \(b.rate.name). To change that: \(Show.call("update_project", ["project": .string(old.id), "fps": .number(b.fps)])).") }
             call.engine.tell(call.who, of: old)
             // (Small models that begin all over again would import and add everything once more.)
             let clips = Finder.some(a.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, 8), one = a.clips.count == 1
@@ -320,6 +329,8 @@ extension Op {
                 return ((), "Project settings")
             }
             data["changed"] = true
+            let was = [a.size == b.size ? nil : "\(a.width)×\(a.height)", a.fps == b.fps ? nil : "\(a.rate.name) fps", a.background == b.background ? nil : "the background \(a.background.hex)"].compactMap { $0 }
+            call.warn("It had \(Read.list(was)) before; undo brings that back.")
         }
         kept(filled, call)
         return CommandResult(made(old, b, beside: filled), project: old.id, data: .object(data))
@@ -333,7 +344,13 @@ extension Op {
 
     /// Asked twice, it says the same: who reads that a project was there already wants a fresh one, and asks for ever.
     private static func made(_ p: Project, _ c: Comp, beside filled: [ProjectInfo]) -> String {
-        "Done. \(filled.isEmpty ? "The" : "A new") project “\(p.name)” is created: \(Show.frame(c)), \(p.media.isEmpty ? "empty" : "with \(Read.count(p.media.count, "file")) and nothing on the timeline yet"). Its id is \(p.id), for “project” in every call from now on. \(Show.next(p) ?? "")"
+        "Done. \(filled.isEmpty ? "The" : "A new") project “\(p.name)” is created: \(Show.frame(c)), \(p.media.isEmpty ? "empty" : "with \(Read.count(p.media.count, "file")) and nothing on the timeline yet"). Its id is \(p.id), for “project” in every call from now on. \(stock(p))\(Show.next(p) ?? "")"
+    }
+
+    /// The files that are in it, by name. With only their number the next call was an import of five paths that were made up.
+    private static func stock(_ p: Project) -> String {
+        let m = p.media.prefix(8).map(\.label), more = p.media.count - m.count
+        return m.isEmpty ? "" : "\(m.count == 1 && more == 0 ? "Its file needs" : "Its files need") no import: \(more > 0 ? m.joined(separator: ", ") + " and \(more) more" : Read.list(m)). "
     }
 
     private static func frame(_ id: ID, _ c: Comp) -> JSON { ["project": .string(id), "width": .num(c.width), "height": .num(c.height), "fps": .number(c.fps)] }

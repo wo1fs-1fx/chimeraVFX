@@ -219,7 +219,7 @@ import VFXRender
         b.ok(["op": "set", "clip": "c2", "duration": 6])
         let slow = b.ok(["op": "apply_motion", "clip": "c2", "motion": "zoom in", "duration": 6])
         #expect(slow.message.contains("Slow Push In over the whole clip"), "\(slow.message)")
-        #expect(b.ok(["op": "apply_motion", "clip": "c2", "motion": "zoom in"]).warnings.contains { $0.contains("\"motion\": \"Slow Push In\"") })
+        #expect(b.ok(["op": "apply_motion", "clip": "c2", "motion": "zoom in"]).warnings.contains { $0.contains("only how c2 arrives, in its first 1 s") && $0.contains(#"animate {"clip": "c2", "property": "scale", "from": 100, "to": 120}"#) })
         // One keyframe moves nothing; the start and the goal beside it do.
         b.ok(["op": "animate", "clip": "c3", "property": "opacity", "from": 100, "to": 0, "keyframes": [["time": 2, "value": 0]]])
         #expect(try b.clip("c3").props["opacity"]?.keys.map(\.v.number) == [100, 0])
@@ -317,8 +317,9 @@ import VFXRender
         let look: JSON = ["project": "trip", "at": 1, "width": 160]
         #expect(t.call("render_frame", look).parts.count == 2)
         let second = t.call("render_frame", look), third = t.call("render_frame", look)
-        #expect(second.parts.count == 1 && second.text.hasPrefix("The answer is the same as before.") && second.text.contains("You are finished") && second.text.contains("at 0:01") && second.text.contains("picture is the one you have"), "\(second.text)")
-        #expect(third.text.contains("You are finished") && !third.text.contains("at 0:01"), "\(third.text)")
+        #expect(second.parts.count == 1 && second.text.hasPrefix("Nothing was changed since, so 0:01.00 looks the same as before. You are finished when") && second.text.contains(#"Other moments: render_frame {"project": "trip", "at": ""#), "\(second.text)")
+        #expect(second.text.contains("at 0:01") && second.text.hasSuffix("The picture is the one you have already."), "\(second.text)")
+        #expect(third.text.hasPrefix("Looking is finished") && third.text.contains(#"export_video {"project": "trip"}"#) && !third.text.contains("at 0:01"), "\(third.text)")
         // Long ago it is a new question.
         for i in 0..<9 { _ = t.call("get_clip", ["project": "trip", "clip": .string("c\(i % 5 + 1)")]) }
         #expect(t.call("render_frame", look).parts.count == 2)
@@ -327,10 +328,10 @@ import VFXRender
         #expect(t.call("render_frame", look).parts.count == 2)
         b.ok(["op": "set", "clip": "c1", "opacity": 20])
         #expect(t.call("render_frame", look).parts.count == 2)
-        let star: JSON = ["project": "trip", "shape": "star", "at": 3]
-        #expect(!t.call("add_shape", star).text.contains("done twice") && t.call("add_shape", star).text.contains("done twice"))
+        let copy: JSON = ["project": "trip", "clip": "c5"]
+        #expect(!t.call("duplicate", copy).text.contains("done twice") && t.call("duplicate", copy).text.contains("done twice"))
         _ = t.call("undo", ["project": "trip"])
-        #expect(t.call("add_shape", star).text.contains("took it back"))
+        #expect(t.call("duplicate", copy).text.contains("took it back"))
         // What is deleted already is no mistake.
         #expect(!t.call("delete_clips", ["project": "trip", "clip": "c5"]).bad)
         let gone = t.call("delete_clips", ["project": "trip", "clip": "c5"])
@@ -341,7 +342,7 @@ import VFXRender
         #expect(!t.call("remove_effect", glow).bad && t.call("remove_effect", glow).text.contains("That is done"))
         // A movement takes its own place: it isn't there twice.
         let fade: JSON = ["project": "trip", "clip": "c1", "effect": "fadeOut", "settings": ["duration": 1]], once = t.call("add_effect", fade), more = t.call("add_effect", fade)
-        #expect(once.text.contains("its last 1 s") && !once.text.contains("settings") && more.text.hasPrefix("The answer is the same"), "\(once.text) \(more.text)")
+        #expect(once.text.contains("its last 1 s") && !once.text.contains("settings") && more.text.hasPrefix("The same again changed nothing more."), "\(once.text) \(more.text)")
     }
 
     /// "You are finished" was the answer to a file that was imported again and again, and lay there unused all the time.
@@ -404,12 +405,15 @@ import VFXRender
             b.ok(.object(j.merging(["op": "add_transition", "transition": "glitch"]) { a, _ in a }))
             #expect(try cuts(b) == (j["clip"] == "all" ? ["c2", "c3", "c4", "c5"] : ["c2"]) && b.comp.clips.allSatisfy { $0.transitionOut == nil }, "\(j)")
         }
-        // A fade by its name stays where it was put, and so does one of what begins there together.
+        // A fade by its name stays where it was put. A crossfade joins, and there is nothing before the start: c6 came in alone, and the answer said that
+        // all of the video did.
         let c = try Bench.colors()
         c.ok(["op": "add_transition", "at": "0", "clip": "c1, c2", "transition": "fade in"])
         #expect(try !cuts(c).contains("c2") && cuts(c).contains("c1"))
         c.ok(["op": "undo"])
-        c.ok(["op": "add_transition", "at": "0", "clip": "c1, c6", "transition": "crossfade"])
+        c.no(["op": "add_transition", "at": "0", "clip": "c1, c6", "transition": "crossfade"], "Nothing comes before c1", "fade from black")
+        #expect(try cuts(c).isEmpty)
+        c.ok(["op": "add_transition", "at": "0", "clip": "c1, c6", "transition": "fade in"])
         #expect(try Set(cuts(c)) == ["c1", "c6"])
     }
 
@@ -475,7 +479,7 @@ import VFXRender
         #expect(b.ok(["op": "add_effect", "clip": "c1", "effect": "oil paint", "settings": ["size": 8]]).message.hasPrefix("Added "))
         // Sent the third time in a row, it is time to do something else.
         let t = Talk(b), glow: JSON = ["project": "trip", "clip": "c3", "effect": "glow"]
-        #expect(t.call("add_effect", glow).text.hasPrefix("Added Glow") && t.call("add_effect", glow).text.hasPrefix("Nothing was added") && t.call("add_effect", glow).text.contains("You are finished"))
+        #expect(t.call("add_effect", glow).text.hasPrefix("Added Glow") && t.call("add_effect", glow).text.hasPrefix("Nothing was added") && t.call("add_effect", glow).text.hasPrefix("Nothing changed, and this was the 3rd time."))
     }
 
     /// apply_look {"effect": "Honey Hour"} was refused 35 times in a row with "A look has no “effect”. It can have: name, category, base…"
@@ -495,11 +499,14 @@ import VFXRender
     /// A dissolve at an end of the video joins nothing. Who wanted the clips joined was told that it is done.
     @Test func aFadeSaysThatItJoinsNothing() throws {
         let b = try Bench.colors(), all = #"undo, then add_transition {"project": "trip", "transition": "crossfade", "clip": "all"}"#
-        for j in [["at": "end", "side": "both"], ["at": "c1", "side": "start"], ["clip": "c1", "side": "start"]] as [[String: JSON]] {
-            let r = b.ok(.object(j.merging(["op": "add_transition", "transition": "crossfade"]) { a, _ in a }))
-            #expect(r.message.contains("no clips are joined") && r.message.contains(all), "\(j): \(r.message)")
-            b.ok(["op": "undo"])
+        let end = b.ok(["op": "add_transition", "transition": "crossfade", "at": "end", "side": "both"])
+        #expect(end.message.hasPrefix("The whole video fades to black in its last 1 s") && end.message.contains("No clips are joined by that.") && end.message.contains(all), "\(end.message)")
+        b.ok(["op": "undo"])
+        // At the start there is nothing to go over from, and both that can be meant are named.
+        for j in [["at": "c1", "side": "start"], ["clip": "c1", "side": "start"], ["at": 0]] as [[String: JSON]] {
+            b.no(.object(j.merging(["op": "add_transition", "transition": "crossfade"]) { a, _ in a }), "Nothing comes before c1", #""clip": "c2""#, #""transition": "fade from black""#)
         }
+        #expect(try b.comp.clips.allSatisfy { $0.transitionIn == nil })
         for n in ["fade to black", "dipToColor"] { #expect(!b.ok(["op": "add_transition", "transition": .string(n), "at": "end"]).message.contains("joined")) }
         // The start of a title is no cut, and most often its end was meant.
         let r = b.ok(["op": "add_effect", "project": "Trip", "clip": "c6", "effect": "dipToColor"])
@@ -576,7 +583,7 @@ import VFXRender
         #expect(b.ok(["op": "add_text", "text": "Hello", "at": 0, "duration": 2, "mood": "happy"]).warnings.contains { $0.contains("mood") })
         b.ok(["op": "undo"])
         let red = t.call("add_text", ["project": "Trip", "text": "Hello", "at": "0:00", "color": "red", "duration": "2"]), all = red.parts.compactMap { $0["text"]?.text }.joined()
-        #expect(try b.comp.clips.count == 7 && all.contains("says the same already") && !all.contains("delete_clips"), "\(all)")
+        #expect(try b.comp.clips.count == 7 && all.contains("says the same, at the same time") && all.contains(#"undo keeps the old one, delete_clips {"clip": "c6"} keeps the new one"#), "\(all)")
     }
 
     /// The same for a file: "take this one back with undo" took away the only one.
@@ -667,7 +674,7 @@ import VFXRender
     @Test func aSilentSong() throws {
         let b = try Bench.colors(), song: JSON = .string(Material.song.path)
         let r = b.ok(["op": "add_clip", "end": "end", "media": song, "out": "end", "project": "trip", "volume": 0])
-        #expect(r.warnings.contains { $0.contains(#"set {"clip": "\#(r.clip)", "set": {"volume": 100}}"#) && $0.contains("fadeOut") }, "\(r.all)")
+        #expect(r.warnings.contains { $0.contains(#"If it was only to fade out at its end: set {"clip": "\#(r.clip)", "set": {"fadeOut": 2, "volume": 100}}"#) }, "\(r.all)")
         #expect(!b.ok(["op": "add_clip", "media": song, "at": 2, "duration": 1, "volume": 40]).warnings.contains { $0.contains("heard at") })
     }
 
@@ -693,10 +700,11 @@ import VFXRender
         let r = b.ok(["op": "cut_to_beat", "duration": "8", "every": "4", "look": "glitch", "music": .string(Material.song.path), "media": .array(files)]), shots = try b.comp.clips.filter { $0.lane == 0 }
         func joined() throws -> Int { try b.comp.clips.filter { $0.lane == 0 && $0.transitionIn != nil }.count }
         #expect(try shots.count > 3 && joined() == shots.count - 1 && !r.message.contains("title"), "\(r.message)")
-        #expect(r.message.contains(#"For only every second cut: add_transition {"project": "trip", "transition": "glitchCut", "clip": "all", "every": 2}"#), "\(r.message)")
+        #expect(r.message.contains("Glitch Cut is at all \(shots.count - 1) cuts, because “transition_every” was not given."), "\(r.message)")
+        #expect(r.message.contains(#"that is still to do: add_transition {"project": "trip", "transition": "glitchCut", "clip": "all", "every": 2}"#), "\(r.message)")
         b.ok(["op": "add_transition", "project": "trip", "transition": "glitchCut", "clip": "all", "every": 2])
         #expect(try joined() == (shots.count - 1) / 2)
-        #expect(!b.ok(["op": "cut_to_beat", "duration": 8, "every": 4, "replace": true, "transition": "glitch at every second cut"]).message.contains("For only every second"))
+        #expect(!b.ok(["op": "cut_to_beat", "duration": 8, "every": 4, "replace": true, "transition": "glitch at every second cut"]).message.contains("still to do"))
         // Shots of one beat have no room for it, and nobody said so.
         #expect(b.ok(["op": "cut_to_beat", "duration": "4", "every": "1", "replace": true, "transition": "glitch"]).warnings.contains { $0.contains("No cut has Glitch Cut: shots of 0.5 s are too short") && $0.contains("“beats”") })
         #expect(try joined() == 0)
@@ -773,7 +781,8 @@ import VFXRender
         let b = try Bench.trip(), files: [JSON] = [.string(Material.beach.path), .string(Material.street.path), .string(Material.song.path)]
         // What is offered is both of them, or the montage instead.
         let next = b.ok(["op": "import_media", "project": "trip", "files": .array(files)]).message
-        #expect(next.contains(#"add_clip {"project": "trip", "media": "m1, m2, m3"} puts them on the timeline, one after the other, with the song under them. Or instead of that cut_to_beat"#), "\(next)")
+        #expect(next.contains(#"add_clip {"project": "trip", "media": "m1, m2, m3"} puts them on the timeline, one after the other, each as long as its file: 9 s together, with the song under them. For only some seconds of each add “duration” to it."#), "\(next)")
+        #expect(next.contains("cut_to_beat"), "\(next)")
         func clips(_ kind: ClipKind) throws -> [Clip] { try b.comp.clips.filter { $0.kind == kind }.sorted { $0.start < $1.start } }
         for media: JSON in ["m1, m2, m3", ["m3", "m1", "m2"], "all"] {
             let r = b.ok(["op": "add_clip", "project": "trip", "media": media, "duration": "3", "lane": 0]), song = try #require(try clips(.audio).first)
@@ -1052,7 +1061,9 @@ import VFXRender
         let id = try #require(b.ok(["op": "add_text", "text": "Hello", "at": 1, "duration": 3]).clip), before = try b.comp.clips
         for more: [String: JSON] in [["at": "0:01"], [:], ["at": "0:01", "color": "white", "size": 96, "position": "center", "duration": "5"]] {
             let r = b.ok(.object(more.merging(["op": "add_text", "project": "Trip", "text": "Hello"]) { a, _ in a }))
-            #expect(r.message.contains("\(id) “Hello” says that already, at 0:01.00–0:04.00. To change it: set {\"clip\": \"\(id)\", \"set\": {\"fadeOut\": 0.5}}") && r.clip == id, "\(more): \(r.all)")
+            #expect(r.message.hasPrefix("Nothing was added: \(id) “Hello” says that already, at 0:01.00–0:04.00. For a second one say where or when, with “position” or “at”.") && r.clip == id, "\(more): \(r.all)")
+            // One call for each wish. (With the fade alone it was copied by those who wanted the words to grow.)
+            for w in [#"set {"clip": "\#(id)", "set": {"text": "<the new words>"}}"#, #"animate {"clip": "\#(id)", "property": "scale", "from": 100, "to": 120}"#, #"set {"clip": "\#(id)", "set": {"fadeOut": 0.5}}"#] { #expect(r.message.contains(w), "\(more): \(r.message)") }
         }
         #expect(try b.comp.clips == before)
         // At another time, in another place or with other looks it is another one.

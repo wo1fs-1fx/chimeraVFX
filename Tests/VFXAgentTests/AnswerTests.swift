@@ -1,0 +1,315 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+
+/// What an answer has to say. Every failed job of small models was read call by call: which words sent them somewhere else, what was taken for done, and
+/// what nobody had told them. The comments say what had happened.
+@Lane3 struct AnswerTests {
+    // MARK: How something moves
+
+    /// “scale 100% → 120%” was the answer to a new size and to a zoom alike, so a size was reported as a zoom.
+    @Test func aSizeIsNoZoom() throws {
+        let b = try Bench.colors()
+        #expect(b.ok(["op": "set", "clip": "c2", "set": ["scale": 120]]).message == "c2 “Solid”: scale is 120% now, all the time (it was 100%).")
+        let zoom = b.ok(["op": "animate", "clip": "c3", "property": "scale", "from": 100, "to": 120]).message
+        #expect(zoom.contains("scale 100% → 120% over its whole length (0:00.00–0:02.00 of the clip, 0:04.00–0:06.00 of the video), easy ease"), "\(zoom)")
+        // Where something is, is no movement in anybody's eyes.
+        #expect(b.ok(["op": "set", "clip": "c6", "set": ["x": 100]]).message.contains("position.x 0 px → 100 px"))
+    }
+
+    /// Opacity 100 → 120 for "get bigger slowly": the note told why nothing moves, and the next try went from 80 to 120.
+    @Test func whatGetsBiggerIsTheScale() throws {
+        let b = try Bench.colors()
+        let scale = #"What gets bigger is “scale”: animate {"clip": "c2", "property": "scale", "from": 100, "to": 120}"#
+        b.no(["op": "animate", "clip": "c2", "property": "opacity", "from": 100, "to": 120], "Nothing was changed: opacity ends at 100%", scale)
+        #expect(b.ok(["op": "animate", "clip": "c2", "property": "opacity", "from": 80, "to": 120]).warnings.contains { $0.contains(scale) })
+        #expect(!b.ok(["op": "animate", "clip": "c2", "property": "opacity", "from": 100, "to": 0]).all.contains("bigger"))
+    }
+
+    /// The length of the video as the end of a movement in a shorter clip: it stopped at 112.7 %.
+    @Test func aMovementEndsWithItsClip() throws {
+        let b = try Bench.colors(), r = b.ok(["op": "animate", "clip": "c3", "property": "scale", "from": 100, "to": 120, "end": "0:10.00"])
+        #expect(try b.clip("c3").prop("scale").keys.map(\.t) == [0, 2] && r.warnings.contains { $0.contains("The video is 10 s long, but c3 only 2 s, so the movement ends with the clip.") }, "\(r.all)")
+    }
+
+    /// "fade" is the start of a clip, and most of those who sent it wanted the end. By any way it takes the other one is named.
+    @Test func whichEndAFadeIsAt() throws {
+        let other = #"undo, then apply_motion {"clip": "c6", "motion": "fade out"}"#
+        for (op, name) in [("apply_motion", "motion"), ("add_effect", "effect"), ("set_effect", "effect")] {
+            let b = try Bench.colors(), r = b.ok(["op": .string(op), "clip": "c6", name: "fade"])
+            #expect(r.message.contains("arrives with Fade In") && r.all.contains(other), "\(op): \(r.all)")
+            #expect(try b.clip("c6").prop("opacity").keys.map(\.v) == [.number(0), .number(100)])
+        }
+        // Said beside it, it is the end.
+        for s: JSON in [["direction": "out"], ["out": true], ["type": "fade_out"]] {
+            let b = try Bench.colors(), r = b.ok(["op": "add_effect", "clip": "c6", "effect": "fade", "settings": s])
+            #expect(try b.clip("c6").prop("opacity").keys.map(\.v) == [.number(100), .number(0)] && !r.all.contains("undo"), "\(s.string()): \(r.all)")
+        }
+        // Nothing moves, and nothing is changed: a fade of no length is none.
+        let b = try Bench.colors()
+        #expect(b.ok(["op": "set", "clip": "c6", "set": ["fadeOut": 0]]).message.hasPrefix("Nothing to change"))
+    }
+
+    // MARK: Effects and looks
+
+    /// Nine of nine that wanted a tape with strong errors sent them as the name of a preset, and got one as it comes.
+    @Test func wordsInPlaceOfAPreset() throws {
+        let b = try Bench.colors()
+        let strong = b.ok(["op": "add_effect", "clip": "c1", "effect": "vhs", "preset": "strong tracking errors"])
+        #expect(try b.clip("c1").effects[0].params["tracking"]?.value.number ?? 0 > 60 && strong.warnings.contains { $0.contains("is no preset of VHS Tape, so it was read as tracking error") }, "\(strong.all)")
+        let gray = b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"])
+        #expect(try b.clip("c2").effects[0].params["saturation"]?.value.number == 0 && gray.warnings.contains { $0.contains(#"undo, then add_effect {"clip": "c2", "effect": "blackWhite"}"#) }, "\(gray.all)")
+        // One word of its name is enough, when it isn't in another.
+        b.ok(["op": "add_effect", "clip": "c3", "effect": "vhs", "preset": "tracking"])
+        #expect(try (b.clip("c3").effects[0].params["tracking"]?.value.number ?? 0) > 50)
+        // What fits nothing is said, with all there are.
+        let odd = b.ok(["op": "add_effect", "clip": "c4", "effect": "vhs", "preset": "Blue Moon"])
+        #expect(odd.warnings.contains { $0.contains("so none is on. It has: ") && $0.contains("Tracking Trouble") }, "\(odd.all)")
+    }
+
+    /// The name of our look tool as the name of an effect or of a look, and the name of an effect as a look with values of its own.
+    @Test func looksAndEffectsMixedUp() throws {
+        let b = try Bench.colors()
+        let r = b.ok(["op": "add_effect", "clip": "c2", "effect": "chimeraFX", "settings": ["look": "Teal Punch"]])
+        #expect(try b.clip("c2").effects.map(\.type) == ["chimeraFX"] && r.message.contains("has the look “Teal Punch”") && r.warnings.contains { $0.contains("put on by apply_look") }, "\(r.all)")
+        b.no(["op": "add_effect", "clip": "c3", "effect": "chimeraFX"], "“chimeraFX” is the tool, not one of its looks", #"apply_look {"clip": "c3", "look": "#)
+        let v = b.ok(["op": "apply_look", "clip": "c4", "look": "vhs", "contrast": 20])
+        #expect(try b.clip("c4").effects.count == 1 && v.warnings.contains { $0.contains("the colors were made from your values") && $0.contains(#"add_effect {"clip": "c4", "effect": "vhs"}"#) }, "\(v.all)")
+        // Nothing is on that could be switched off, and nothing is put on for it.
+        #expect(b.ok(["op": "set_effect", "clip": "c5", "effect": "glow", "enabled": false]).message == "Nothing to switch off: c5 “Solid” has no effects.")
+    }
+
+    /// add_generator "black" for "fades to black at the end".
+    @Test func aColorIsNoGenerator() throws {
+        let b = try Bench.colors(), r = b.ok(["op": "add_generator", "generator": "black", "duration": 2])
+        #expect(try b.clip(r.clip).kind == .solid && b.clip(r.clip).effects.isEmpty && r.warnings.contains { $0.contains(#"To fade the video to black instead: undo, then add_transition {"transition": "fade to black", "at": "end"}"#) }, "\(r.all)")
+    }
+
+    // MARK: Transitions
+
+    @Test func aFadeInTheWordsItIsAskedFor() throws {
+        let b = try Bench.colors()
+        #expect(b.ok(["op": "add_transition", "transition": "fade to black"]).message == "The whole video fades to black in its last 1 s (0:09.00–0:10.00): Dip to Color (1 s, its usual “duration”, color #000000).")
+        #expect(b.ok(["op": "add_transition", "transition": "fade from black", "at": 0]).message.hasPrefix("The whole video fades in from black in its first 1 s (0:00.00–0:01.00)"))
+        let lines = b.ok(["op": "read_project"]).message.split(separator: "\n")
+        #expect(lines.contains { $0.contains("c5 ") && $0.contains("<fades to black in its last 1 s>") } && lines.contains { $0.contains("c1 ") && $0.contains("<fades in from black in its first 1 s>") }, "\(lines)")
+        // What can be seen of it at such a moment.
+        #expect(b.ok(["op": "render_frame", "at": 9.5, "width": 160]).message.contains("c5 “Solid” is fading to black there, from 0:09.00 to 0:10.00."))
+        #expect(!b.ok(["op": "render_frame", "at": 5, "width": 160]).message.contains("fading"))
+        // With all clips it can be the cuts or the end of the video, and both are named.
+        let all = try Bench.colors(), r = all.ok(["op": "add_transition", "transition": "fade to black", "clip": "all"])
+        #expect(try all.comp.clips.filter { $0.transitionIn?.type == "dipToColor" }.count == 4 && r.message.contains(#"If only the end of the whole video was meant: undo, then add_transition {"project": "trip", "transition": "fade to black", "at": "end"}"#), "\(r.message)")
+        #expect(all.ok(["op": "undo"]).ok && all.ok(["op": "add_transition", "transition": "fade to black", "clip": "all", "side": "end"]).message.hasPrefix("The whole video fades to black"))
+    }
+
+    /// The same transition was sent 33 times in a row, and the answer was always the same.
+    @Test func allCutsHaveItAlready() throws {
+        let b = try Bench.colors(), t = Talk(b), all: JSON = ["project": "trip", "clip": "all", "transition": "crossfade"]
+        #expect(t.call("add_transition", all).text.contains("It is at all 4 cuts. If only every second one was to have it: the same with \"every\": 2."))
+        let steps = try b.project.log.count, again = t.call("add_transition", all).text, third = t.call("add_transition", all).text
+        #expect(again.hasPrefix("Nothing changed: all 4 cuts have Cross Dissolve already.\nThe video has no music yet.") && again.contains(#"add_clip {"project": "trip", "media": "<full path of the song>", "end": "end", "fadeOut": 2}"#), "\(again)")
+        #expect(third.hasPrefix("Nothing changed, and this was the 3rd time. Send another call now."), "\(third)")
+        #expect(try b.project.log.count == steps)
+        // Another curve or length is a change.
+        #expect(!t.call("add_transition", ["project": "trip", "clip": "all", "transition": "crossfade", "duration": 0.5]).text.hasPrefix("Nothing"))
+    }
+
+    @Test func aTransitionIsNoMinuteLong() throws {
+        let b = try Bench.colors()
+        b.no(["op": "add_transition", "clip": "c2", "transition": "crossfade", "duration": 50], "“50” is too long for a transition", #""duration": 0.5}"#)
+        b.ok(["op": "add_transition", "clip": "c2", "transition": "crossfade", "duration": 500])
+        #expect(try b.clip("c2").transitionIn?.duration == 0.5)
+        // "all" are the cuts of the main lane, also where a song ends at the same moment.
+        b.ok(["op": "add_clip", "media": .string(Material.song.path), "duration": 4])
+        b.ok(["op": "add_transition", "clip": "all", "at": 4, "transition": "wipe"])
+        #expect(try b.clip("c3").transitionIn?.type == "wipe" && b.comp.clips.filter { $0.kind == .audio }.allSatisfy { $0.transitionIn == nil && $0.transitionOut == nil })
+    }
+
+    // MARK: Adding
+
+    /// "Four shots of three seconds each": ten of ten put the files on in full.
+    @Test func howLongTheFilesPlay() throws {
+        let b = try Bench.trip(), r = b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]])
+        #expect(r.message.contains("Each plays from start to end, 9 s together. For only some seconds of each: trim {\"clip\": \"\(r.clips.joined(separator: ", "))\", \"duration\": \"<seconds>\"}."), "\(r.message)")
+        #expect(!b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)], "duration": 2]).message.contains("For only some seconds"))
+    }
+
+    /// A song that ended with the pictures, and then more pictures.
+    @Test func picturesBehindTheEndOfTheSong() throws {
+        let b = try Bench.colors(), song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end", "fadeOut": 2]).clip
+        let r = b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        #expect(r.warnings.contains { $0.contains("\(song) “song” ends at 0:10.00, 6 s before the picture.") && $0.contains(#""duration": 16"#) }, "\(r.all)")
+        // What was silent there before is nobody's news.
+        #expect(!b.ok(["op": "add_text", "text": "Bye", "at": 12]).all.contains("before the picture"))
+    }
+
+    /// The same title, the same star once more: it was there twice, on top of each other.
+    @Test func theSameIsNotAddedTwice() throws {
+        let b = try Bench.colors()
+        for call: JSON in [["op": "add_title", "title": "Big Headline", "texts": ["CITY NIGHT"], "at": 2, "duration": 2], ["op": "add_shape", "shape": "star", "at": 5, "duration": 1], ["op": "add_generator", "generator": "confetti", "at": 0, "duration": 2, "lane": 3]] {
+            b.ok(call)
+            let n = try (b.comp.clips.count, b.project.log.count), r = b.ok(call)
+            #expect(try r.message.hasPrefix("Nothing was added: ") && b.comp.clips.count == n.0 && b.project.log.count == n.1, "\(r.all)")
+        }
+        // Another place, time or color is another one.
+        #expect(b.ok(["op": "add_shape", "shape": "star", "at": 5, "duration": 1, "position": "top left"]).message.hasPrefix("Added "))
+        #expect(b.ok(["op": "add_title", "title": "Big Headline", "texts": ["CITY NIGHT"], "at": 6, "duration": 2]).message.hasPrefix("Added "))
+    }
+
+    /// After two files with their full paths the others were named without one.
+    @Test func filesByTheirNames() throws {
+        let b = try Bench.trip()
+        b.no(["op": "add_clip", "media": "street.mov"], "isn't in this project yet, and its name alone doesn't say where it is", "full path")
+        b.no(["op": "import_media", "files": ["street.mov"]], "“street.mov” is a name and not a place: send its full path")
+        b.no(["op": "import_media", "files": ["street.mov", "beach.mov"]], "are names and not places: send their full paths")
+        b.ok(["op": "import_media", "files": [.string(Material.beach.path)]])
+        // Now there is a folder to look in, and no other one is looked through.
+        let r = b.ok(["op": "add_clip", "media": "street.mov"])
+        #expect(try b.clip(r.clip).kind == .video && r.warnings.contains { $0.contains("“street.mov” was taken from the folder the other files came from") }, "\(r.all)")
+        let more = [Material.tower, Material.song].map { JSON.string($0.lastPathComponent) }, both = b.ok(["op": "import_media", "files": .array(more)])
+        #expect(try Set(b.project.media.map(\.name)) == ["beach", "street", "tower", "song"], "\(both.all)")
+        b.no(["op": "add_clip", "media": "nothing-like-that.mov"], "isn't in this project yet")
+        // Another project has other folders.
+        b.id = b.ok(["op": "create_project", "name": "Other"]).project ?? ""
+        b.no(["op": "add_clip", "media": "street.mov"], "isn't in this project yet")
+    }
+
+    /// A line of the list of files, copied as it stands, and "c1" where only a file has that number.
+    @Test func linesOfTheListAsMedia() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.street.path), .string(Material.song.path)]])
+        let text = b.ok(["op": "read_project"]).message, lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.range(of: #"^m\d “"#, options: .regularExpression) != nil }
+        #expect(lines.count == 3 && lines[0].contains("“beach” video 320×180, 6 s long, 30 fps") && lines[1].contains("3 s long, 30 fps, silent") && lines[2].contains("“song” audio, 24 s long") && lines.allSatisfy { $0.contains("not on the timeline") }, "\(text)")
+        for media: JSON in [.string(lines[0]), .string("\(lines[0]), \(lines[1])"), [.string(lines[0]), .string(lines[1])], .string(lines[2])] {
+            let r = b.ok(["op": "add_clip", "media": media]), n = try b.comp.clips.compactMap(\.media)
+            #expect(r.warnings.allSatisfy { !$0.contains("no ") } && n == (media == .string(lines[0]) ? ["m1"] : media == .string(lines[2]) ? ["m3"] : ["m1", "m2"]), "\(media.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        let c = b.ok(["op": "add_clip", "media": "c1"])
+        #expect(try b.clip(c.clip).media == "m1" && c.warnings.contains { $0.contains("There is no “c1”, so the file m1 “beach” was taken.") }, "\(c.all)")
+        b.no(["op": "move", "clip": "c3", "to": 5], "There is no clip “c3”, but a file: m3 “song” is in the project and not on the timeline", #"add_clip {"media": "m3""#)
+    }
+
+    // MARK: Cutting
+
+    /// "duration": 12 without a clip was refused with a list of ids, "end": 10 for a clip that isn't there as well.
+    @Test func whatATrimIsAbout() throws {
+        let b = try Bench.colors()
+        b.no(["op": "trim", "duration": 1], "Say which “clip” to trim. “duration” is the new length of a clip", #"trim {"end": "-1"}"#)
+        b.no(["op": "trim", "clip": "c9", "end": 5], "At 0:05.00 it is c3 “Solid” (0:04.00–0:06.00): trim {\"clip\": \"c3\", \"end\": 5}")
+        // Several in a row have one end between them.
+        let r = b.ok(["op": "trim", "clip": "c2, c3, c4", "end": 7])
+        #expect(try b.row() == "c1 0-2, c2 2-4, c3 4-6, c4 6-7, c5 7-9" && r.warnings.contains { $0.contains("it is the last one, c4, that ends at 0:07.00") }, "\(r.all)")
+        b.ok(["op": "undo"])
+        let steps = try b.project.log.count
+        b.no(["op": "trim", "clip": "c2, c3, c4", "end": 8], "nothing of these clips is after 0:08.00", #"trim {"end": "-<seconds>"}"#)
+        b.no(["op": "trim", "clip": "c2, c3, c4", "end": 5], "they can't all end at 0:05.00", #"trim {"end": 5}"#)
+        #expect(try b.project.log.count == steps)
+        // Shorter and fading out are one wish.
+        b.ok(["op": "trim", "clip": "c5", "duration": 1.5, "fadeOut": 0.5])
+        #expect(try b.clip("c5").duration == 1.5 && b.clip("c5").prop("opacity").keys.map(\.t) == [1, 1.5])
+        // Without a clip it is the whole video, and that is said.
+        #expect(b.ok(["op": "trim", "end": 9]).warnings.contains { $0.contains("this is about the whole video") })
+        #expect(try b.comp.duration == 9)
+    }
+
+    /// The music was cut as well, or it was all that was meant.
+    @Test func whatARangeTakesAndKeeps() throws {
+        let b = try Bench.colors(), song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"]).clip
+        let cut = b.ok(["op": "delete_range", "from": 3, "to": 4])
+        #expect(cut.warnings.contains { $0.contains("\(song) “song” was cut as well and jumps at 0:03.00. To keep it whole: undo, then delete_range {") && $0.contains(#""keep": "\#(song)""#) }, "\(cut.all)")
+        b.ok(["op": "undo"])
+        #expect(!b.ok(["op": "delete_range", "from": 3, "to": 4, "keep": .string(song)]).all.contains("jumps"))
+        b.ok(["op": "undo"])
+        let steps = try b.project.log.count, none = b.ok(["op": "delete_range", "from": 0, "to": 1, "keep": "all"])
+        #expect(try none.message.hasPrefix("Nothing was taken out: from 0:00.00 to 0:01.00 there is only") && none.message.contains("delete_clips {") && b.project.log.count == steps, "\(none.all)")
+        #expect(b.ok(["op": "delete_range", "from": "end-2", "to": "end"]).message.contains("0:08.00–0:10.00"))
+    }
+
+    /// "Take the music out" was sent to remove_silence, and a video in which nobody talks was cut to pieces.
+    @Test func silenceIsForVideosWithTalk() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"]).clip, before = try b.comp.clips, steps = try b.project.log.count
+        let r = b.ok(["op": "remove_silence", "clip": .string(song)])
+        #expect(try r.message.hasPrefix("Nothing was cut: nobody talks in \(song) “song”.") && r.message.contains(#"delete_clips {"clip": "\#(song)"}"#) && b.comp.clips == before && b.project.log.count == steps, "\(r.all)")
+    }
+
+    /// The first shot was sent to the end, and nobody said what that did to the others.
+    @Test func whatMovesAlong() throws {
+        let b = try Bench.colors(), r = b.ok(["op": "move", "clip": "c4", "to": 0])
+        #expect(try b.row() == "c4 0-2, c1 2-4, c2 4-6, c3 6-8, c5 8-10" && r.warnings.contains { $0.contains("Because of that others moved as well: c1 “Solid” to 0:02.00, c2 “Solid” to 0:04.00") }, "\(r.all)")
+    }
+
+    /// "Play everything after second 6 at half speed" was sent as a ramp for no clip. Which one is meant is said and not guessed.
+    @Test func aRampForNoClip() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]])
+        let ids = try b.comp.clips.map(\.id), before = try b.comp.clips
+        let r = b.no(["op": "speed_ramp", "points": [["time": 6, "speed": 0.5], ["time": 9, "speed": 0.5]]], "Say which “clip” it is about", "one speed for all of it is no ramp")
+        #expect(r.message.contains(#"set {"clip": "\#(ids[1])", "set": {"speed": 0.5}}"#), "\(r.message)")
+        b.no(["op": "speed_ramp", "style": "hero"], "speed_ramp needs “clip”")
+        #expect(try b.comp.clips == before)
+    }
+
+    // MARK: Projects
+
+    /// The name of an empty project sent once more took its shape, its frame rate and its color away.
+    @Test func theSameProjectAgain() throws {
+        let b = Bench()
+        b.id = b.ok(["op": "create_project", "name": "City Night", "format": "vertical", "fps": 25, "background": "#223344"]).project ?? ""
+        #expect(b.ok(["op": "create_project", "name": "City Night"]).warnings.isEmpty)
+        #expect(try b.comp.width == 1080 && b.comp.height == 1920 && b.comp.fps == 25 && b.comp.background == RGBA(hex: 0x223344))
+        let r = b.ok(["op": "create_project", "name": "City Night", "fps": 50])
+        #expect(try b.comp.fps == 50 && b.comp.width == 1080 && r.warnings.contains { $0.contains("It had 25 fps before; undo brings that back.") }, "\(r.all)")
+        b.ok(["op": "undo"])
+        #expect(try b.comp.fps == 25)
+        // With something on it nothing is changed, and what was asked for in vain is said.
+        b.ok(["op": "add_solid", "color": "red", "duration": 2])
+        let full = b.ok(["op": "create_project", "name": "City Night", "fps": 60])
+        #expect(try b.comp.fps == 25 && full.warnings.contains { $0.contains("It has 25 fps, not 60.") && $0.contains(#"update_project {"project": "city-night", "fps": 60}"#) }, "\(full.all)")
+    }
+
+    /// Everything was taken back with undo, and then the clips were asked for that "had been there from the start".
+    @Test func emptiedByUndo() throws {
+        let b = try Bench.trip(), t = Talk(b)
+        for c in ["red", "green"] { _ = t.call("add_solid", ["project": "trip", "color": .string(c), "duration": 2]) }
+        _ = t.call("undo", ["project": "trip"]); _ = t.call("undo", ["project": "trip"])
+        let r = t.call("read_project", ["project": "trip"]).text
+        #expect(r.hasPrefix(#"The timeline is empty, and 2 steps were taken back with undo. To have them back: redo {"project": "trip", "steps": 2}."#), "\(r)")
+        _ = t.call("redo", ["project": "trip", "steps": 2])
+        #expect(try b.comp.clips.count == 2)
+        #expect(!t.call("read_project", ["project": "trip"]).text.contains("undo"))
+    }
+
+    // MARK: Done or not
+
+    /// “No problems found” was read as "everything that was asked for is there". Now it says what there is.
+    @Test func aCheckTellsWhatIsInIt() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_transition", "clip": "all", "transition": "crossfade"])
+        b.ok(["op": "add_transition", "transition": "fade to black", "at": "end"])
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs"])
+        let r = b.ok(["op": "check"]).message
+        #expect(r.hasPrefix("Nothing is broken in “Trip”."), "\(r)")
+        for w in ["- 10 s long, 640×360.", "c2 “Solid” 2 s (VHS Tape)", "- On the cuts: Cross Dissolve at all 4.", "- It fades to black in its last 1 s.", "- Words: “Hello” (c6) 0:00.00–0:02.00.", "- Music and other sounds: none.", "If something that was asked for is missing, add it now.", #"export_video {"project": "trip"}"#] { #expect(r.contains(w), "“\(w)” is missing in: \(r)") }
+        // What is broken comes first, and then nobody is told to export.
+        for (at, color) in [(4, "white"), (4.5, "yellow")] as [(Double, String)] { b.ok(["op": "add_text", "text": "Same", "at": .number(at), "duration": 2, "color": .string(color), "position": "0, 0"]) }
+        let twice = b.ok(["op": "check"]).message
+        #expect(!twice.hasPrefix("Nothing is broken") && twice.contains("say the same at the same time, one over the other") && twice.contains("delete_clips {") && !twice.contains("the video is done"), "\(twice)")
+        // What a list needs that is asked for by a program.
+        #expect(try b.ok(["op": "read_project"]).data["lacks"]?.array?.compactMap { $0["what"]?.text } == ["music"])
+        #expect(try Bench.trip().ok(["op": "read_project"]).data["lacks"]?.array?.compactMap { $0["what"]?.text } ?? [] == ["music", "words"])
+    }
+
+    /// "format": "vertical" for a video that isn't: the file came out as it was, or with bars.
+    @Test func theShapeOfAFile() throws {
+        let b = try Bench.colors(), out = b.folder.appendingPathComponent("a.mp4").path
+        b.no(["op": "export_video", "format": "vertical"], "“Trip” is 640×360, so its file can't be “vertical”", #"update_project {"project": "trip", "format": "1080x1920"}"#)
+        let r = b.ok(["op": "export_video", "file": .string(out), "size": "360x640", "to": 0.2])
+        #expect(r.warnings.contains { $0.contains("360×640 has another shape than the video (640×360), so the file has bars at the top and the bottom") }, "\(r.all)")
+        #expect(b.ok(["op": "export_video", "file": .string(out), "size": "320x180", "to": 0.2, "overwrite": true]).warnings.allSatisfy { !$0.contains("bars") })
+        #expect(b.ok(["op": "export_video", "file": .string(out), "format": "landscape", "to": 0.2, "overwrite": true]).ok)
+    }
+}

@@ -80,7 +80,8 @@ import VFXRender
     @Test func musicEndsWithThePicture() throws {
         let b = try Bench.colors()
         let id = try add(b, Material.song, at: 1, lane: -1, duration: 20, spoken: false)
-        let fix = try #require(b.ok(["op": "check"]).data["items"]?.array?.compactMap { $0["fix"] }.first { $0["op"] == "end_with_picture" })
+        let fix = try #require(b.ok(["op": "check"]).data["items"]?.array?.compactMap { $0["fix"] }.first { $0["clip"]?.text == id })
+        #expect(fix["op"] == "set", "models with the small set of tools have no end_with_picture: \(fix)")
         b.ok(fix)
         let k = try b.clip(id)
         #expect(abs(k.end - 10) < 1e-6 && k.prop("fadeOut").value.number == 2 && k.sourceIn == 0)
@@ -97,7 +98,9 @@ import VFXRender
         b.ok(try fix("pressed flat"))
         #expect(abs(try level(b, id) + 14) < 0.5)
         b.ok(["op": "set", "clip": .string(id), "volume": 10])
-        b.ok(try fix("is soft"))
+        // Soft may be how it was wanted: that is only a hint.
+        #expect(b.ok(["op": "check"]).data["items"]?.array?.first { $0["text"]?.text?.contains("The sound is soft") ?? false }.map { $0["fix"] == nil } == true)
+        b.ok(["op": "match_loudness"])
         #expect(abs(try level(b, id) + 14) < 0.5)
         _ = try add(b, Self.tone("voice20", -20, 1000), at: 0, lane: -2, spoken: true)
         b.ok(try fix("words get lost"))

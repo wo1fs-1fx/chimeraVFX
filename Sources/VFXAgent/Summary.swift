@@ -30,6 +30,9 @@ extension MediaItem {
 
 /// How things are written in answers: short, and in words people and small models read easily.
 enum Show {
+    /// The same as the beginning of a sentence. An id stays as it is: there is no “C6”.
+    static func big(_ s: String) -> String { s.range(of: #"^[a-z]\d+\b"#, options: .regularExpression) == nil ? s.prefix(1).uppercased() + s.dropFirst() : s }
+
     /// Ids that follow each other as "c8–c31", the way a clip argument takes them, too.
     static func ids(_ list: [ID]) -> String {
         var runs: [(from: Int, to: Int)] = []
@@ -76,9 +79,23 @@ enum Show {
     }
 
     static func time(_ t: Double) -> String { TimeText.clock(t) }
+    /// How long something is. ("0:04.00" in the list of files was read as its place on the timeline, and "1:26.00 long" as 26 seconds.)
+    static func long(_ d: Double) -> String { d < 60 ? seconds(d) : "\(time(d)) (\(seconds(d.rounded())))" }
     static func span(_ a: Double, _ b: Double) -> String { "\(TimeText.clock(a))–\(TimeText.clock(b))" }
     static func span(_ c: Clip) -> String { span(c.start, c.end) }
+    /// Where in a clip something happens, in the words people have for it: "in its last 0.5 s".
+    static func part(_ a: Double, _ b: Double, of long: Double) -> String? {
+        let first = a < 0.02, last = abs(b - long) < 0.02
+        return first && last ? "over its whole length" : first && b < long ? "in its first \(seconds(b - a))" : last ? "in its last \(seconds(b - a))" : nil
+    }
     static func seconds(_ d: Double) -> String { "\(((d * 100).rounded() / 100).short) s" }
+
+    /// The color a dip goes to, in words. nil for others.
+    static func dip(_ t: Transition) -> String? {
+        guard t.type == "dipToColor" else { return nil }
+        let c = t.params["color"]?.value.color ?? RGBA(0, 0, 0, 1)
+        return c == RGBA(0, 0, 0, 1) ? "black" : c == RGBA(1, 1, 1, 1) ? "white" : c.hex
+    }
 
     static func ago(_ d: Date) -> String {
         let s = Date().timeIntervalSince(d)
@@ -121,7 +138,9 @@ enum Show {
         if let s = song { montage["music"] = .string(s.id) }
         // (Two offers side by side are both taken up, and everything is there twice. So it says that it is one or the other.)
         let list = seen.prefix(12) + [song].compactMap { $0 }, one = seen.count == 1
-        return "Next: \(call("add_clip", ["project": id, "media": .string(list.map(\.id).joined(separator: ", "))])) puts \(one ? "it" : "them") on the timeline\(one ? "" : ", one after the other")\(song == nil ? "" : ", with the song under \(one ? "it" : "them")").\(seen.count > 1 || song != nil ? " Or instead of that \(call("cut_to_beat", .object(montage))) makes a whole montage\(song == nil ? "" : " with cuts on the beat")." : "")"
+        // (Ten of ten that were asked for "four shots of three seconds" put the files on in full, because nothing said how long that gets.)
+        let films = seen.prefix(12).contains { $0.kind == .video }, long = seen.prefix(12).reduce(0) { $0 + ($1.kind == .image || $1.duration <= 0 ? 5 : $1.duration) }
+        return "Next: \(call("add_clip", ["project": id, "media": .string(list.map(\.id).joined(separator: ", "))])) puts \(one ? "it" : "them") on the timeline\(one ? "" : films ? ", one after the other, each as long as its file: \(Show.seconds(long)) together" : ", one after the other")\(song == nil ? "" : ", with the song under \(one ? "it" : "them")").\(one || !films ? "" : " For only some seconds of each add “duration” to it.")\(seen.count > 1 || song != nil ? " Or instead of that \(call("cut_to_beat", .object(montage))) makes a whole montage\(song == nil ? "" : " with cuts on the beat")." : "")"
     }
 
     /// JSON with the spaces people put in.
@@ -145,13 +164,13 @@ enum Show {
         return "“\((try? JSON.parse(t))?["name"]?.text ?? LookStore.shared.find(t)?.name ?? "a grade")”"
     }
 
-    /// An animated or fixed property: "100%", "0% → 100% (2 keyframes, 0:00.00–0:00.50)".
-    static func prop(_ p: Prop, _ s: ParamSpec, full: Bool = false) -> String {
+    /// An animated or fixed property: "100%", "0% → 100% in its first 0.5 s (2 keyframes)".
+    static func prop(_ p: Prop, _ s: ParamSpec, full: Bool = false, of k: Clip? = nil) -> String {
         var t = value(p.value, s)
         if s.kind == .text, t.count > 80, !full { t = String(t.prefix(78)) + "…" }
         if let a = p.keys.first, let b = p.keys.last {
             if full { t = p.keys.map { k in "\(TimeText.clock(k.t)) \(s.describe(k.v))\(ease(k).map { " (\($0))" } ?? "")" }.joined(separator: ", ") } else {
-                t = p.keys.count == 1 ? "\(s.describe(a.v)) (1 keyframe)" : "\(s.describe(a.v)) → \(s.describe(b.v)) (\(p.keys.count) keyframes, \(span(a.t, b.t)))"
+                t = p.keys.count == 1 ? "\(s.describe(a.v)) (1 keyframe)" : k.flatMap { part(a.t, b.t, of: $0.duration) }.map { "\(s.describe(a.v)) → \(s.describe(b.v)) \($0) (\(p.keys.count) keyframes)" } ?? "\(s.describe(a.v)) → \(s.describe(b.v)) (\(p.keys.count) keyframes, \(span(a.t, b.t)) of the clip)"
             }
         }
         if let e = p.expression { t += " expression: \(full || e.count < 60 ? e : String(e.prefix(58)) + "…")" }
@@ -176,7 +195,7 @@ enum Show {
         let fx = c.effects.map { e -> String in
             let d = EffectRegistry.shared[e.type], n = "\(effect(e, c))\(e.enabled ? "" : " (off)")"
             guard full, let d, !e.params.isEmpty else { return n }
-            return n + ": " + e.params.sorted { $0.key < $1.key }.compactMap { k, p in d.param(k).map { s in "\(k) \(prop(p, s))" } }.joined(separator: ", ")
+            return n + ": " + e.params.sorted { $0.key < $1.key }.compactMap { k, p in d.param(k).map { s in "\(k) \(prop(p, s, of: c))" } }.joined(separator: ", ")
         }
         if !fx.isEmpty { out.append("[effects: \(fx.joined(separator: full ? "; " : ", "))]") }
         if !c.masks.isEmpty { out.append("[masks: \(c.masks.map { "\($0.id) \($0.shape.rawValue)" }.joined(separator: ", "))]") }
@@ -186,7 +205,7 @@ enum Show {
         if moving.count > 3 { moving = moving.prefix(2) + ["\(moving.count - 2) more animated"] }
         for s in c.specs where s.id != "text" && s.id != "path" {
             guard let p = c.props[s.id] else { continue }
-            if full { flags.append("\(s.id) \(prop(p, s))") } else if p.expression != nil { flags.append("\(s.id) by expression") } else if !p.keys.isEmpty { continue } else if ["opacity", "scale", "position", "volume", "rotation"].contains(s.id) { flags.append("\(s.id) \(s.describe(p.value))") }
+            if full { flags.append("\(s.id) \(prop(p, s, of: c))") } else if p.expression != nil { flags.append("\(s.id) by expression") } else if !p.keys.isEmpty { continue } else if ["opacity", "scale", "position", "volume", "rotation"].contains(s.id) || c.kind == .audio && ["fadeIn", "fadeOut"].contains(s.id) && p.value.number > 0 { flags.append("\(s.id) \(s.describe(p.value))") }
         }
         flags += moving
         if c.speed != 1 { flags.append("speed \(c.speed.short)×") }
@@ -232,7 +251,7 @@ struct Summary {
     func text(_ p: Project, comp only: ID? = nil, files: Bool = true) -> String {
         var out: [String] = []
         let c = p.comp(only) ?? p.mainComp
-        out.append("\(p.name) (project \(p.id)): \(Show.frame(c)), \(Show.time(c.duration)) long, \(Read.count(c.clips.count, "clip"))\(p.comps.count > 1 ? ", \(p.comps.count) compositions" : "")")
+        out.append("\(p.name) (project \(p.id)): \(Show.frame(c)), \(Show.long(c.duration)) long, \(Read.count(c.clips.count, "clip"))\(p.comps.count > 1 ? ", \(p.comps.count) compositions" : "")")
         if let n = p.notes, !n.isEmpty { out.append("notes: \(n.prefix(full ? 2000 : 200))") }
         let users = Dictionary(grouping: p.comps.flatMap(\.clips).filter { $0.comp != nil }) { $0.comp ?? "" }
         if c.id == p.main, only == nil { out += body(c) } else { out += [title(c, users[c.id])] + body(c) }
@@ -267,6 +286,12 @@ struct Summary {
                 var s = "    " + Show.line(k, c, full: full)
                 for w in windows where w.owner == k.id {
                     let n = EffectRegistry.shared[w.transition.type]?.name ?? w.transition.type
+                    // A dissolve or a dip where nothing follows is a fade.
+                    if w.from == nil || w.to == nil, ["crossfade", "dipToColor"].contains(w.transition.type) {
+                        let color = Show.dip(w.transition)
+                        s += w.from == nil ? " <fades in\(color.map { " from \($0)" } ?? "") in its first \(Show.seconds(w.end - w.start))>" : " <fades \(color.map { "to \($0)" } ?? "out") in its last \(Show.seconds(w.end - w.start))>"
+                        continue
+                    }
                     s += " <\(w.atStart ? (w.from == nil ? "starts with" : "from \(w.from ?? "") with") : (w.to == nil ? "ends with" : "to \(w.to ?? "") with")) \(n) \(Show.seconds(w.end - w.start))>"
                 }
                 out.append(s)
@@ -294,13 +319,14 @@ struct Summary {
     static func line(_ m: MediaItem, uses: Int, gone: Bool, full: Bool = false) -> String {
         var s = "\(m.label) \(m.kind.rawValue)"
         if m.width > 0 { s += " \(m.width)×\(m.height)" }
-        if m.duration > 0 { s += " \(Show.time(m.duration))" }
-        if m.kind == .video { s += m.fps > 0 ? " \(FrameRate(m.fps).name) fps" : ""; if !m.hasAudio { s += " silent" } }
-        if let b = m.bpm { s += " \(Int(b.rounded())) bpm" }
-        if let c = m.scenes, !c.isEmpty { s += " \(Read.count(c.count + 1, "shot"))" }
+        if m.duration > 0 { s += ", \(Show.long(m.duration)) long" }
+        if m.kind == .video { s += m.fps > 0 ? ", \(FrameRate(m.fps).name) fps" : ""; if !m.hasAudio { s += ", silent" } }
+        if let b = m.bpm { s += ", \(Int(b.rounded())) bpm" }
+        if let c = m.scenes, !c.isEmpty { s += ", \(Read.count(c.count + 1, "shot"))" }
+        // ("unused" at the end was taken for what can go, when a clip was to be left out of the video.)
+        if uses == 0 { s += ", not on the timeline" } else if full, uses > 1 { s += ", used \(uses)×" }
         if let l = m.labels, !l.isEmpty { s += " (\(l.prefix(full ? 12 : 4).joined(separator: ", ")))" }
         if gone { s += " MISSING: \(m.path)" } else if full { s += " \(m.path)" }
-        if uses == 0 { s += " unused" } else if full, uses > 1 { s += " used \(uses)×" }
         if full, let n = m.notes, !n.isEmpty { s += " notes: \(n)" }
         return s
     }

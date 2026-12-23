@@ -116,8 +116,8 @@ import VFXCore
         // An effect needs a picture, so it lies over all of them.
         #expect(try b.clip(b.ok(["op": "add_generator", "generator": "vhs"]).clip).kind == .adjustment)
         // With a clip it goes on that, however the clip is named.
-        for n in ["clip", "over"] { b.ok(.object(["op": "add_generator", "generator": "vhs", n: "c1"])) }
-        #expect(try b.clip("c1").effects.map(\.type) == ["vhs", "vhs"])
+        for (n, e) in [("clip", "vhs"), ("over", "crt")] { b.ok(.object(["op": "add_generator", "generator": .string(e), n: "c1"])) }
+        #expect(try b.clip("c1").effects.map(\.type) == ["vhs", "crt"])
     }
 
     /// What would hide the video follows it; what the video shows through lies over it.
@@ -564,7 +564,7 @@ import VFXCore
         let k = try b.clip("c6")
         #expect(k.props["size"]?.value == .number(40) && k.props["position"]?.value == .point(Vec2(20, -10)) && k.props["opacity"]?.value == .number(50))
         #expect(k.blend == .screen && k.name == "Hi")
-        #expect(r.message.contains("opacity 100% → 50%"))
+        #expect(r.message.contains("opacity is 50% now, all the time (it was 100%)"))
         // Without the box, in JSON text, relative, as a fraction, turned around.
         b.ok(["op": "set", "clip": "c6", "opacity": "+=20"])
         #expect(try b.clip("c6").props["opacity"]?.value == .number(70))

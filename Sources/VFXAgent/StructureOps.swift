@@ -16,7 +16,7 @@ extension Op {
             Arg("captions", .value, "Path of a .srt or .vtt file, its content, or a list of {\"start\": 0, \"end\": 1.8, \"text\": \"…\"}. Without it what is said is written down, on this Mac", aliases: ["file", "srt", "vtt", "text", "subtitles", "path", "items", "lines", "list"]),
             Arg("style", .text, "A caption design (list_titles with captions); a plain box without it", aliases: ["title", "preset", "design", "template"]),
             Arg("words", .integer, "At most so many words at a time: 3 or 4 for shorts", aliases: ["max_words", "words_per_caption"]),
-            Arg("clip", .clips, "Whose words are written down; the clips with sound on the main lane without it", aliases: ["clips", "ids", "target", "voice"]),
+            Arg("clip", .clips, "Whose words are written down; all on the main lane without it", aliases: ["clips", "ids", "target", "voice"]),
             Arg("language", .text, "That is spoken, like \"en-US\" or \"de\"; that of the Mac without it", aliases: ["lang", "locale"]),
             Arg("offset", .time, "Seconds all of them come later", aliases: ["shift", "delay", "start"]), Arg("replace", .flag, "Removes the captions that were added before", aliases: ["overwrite"]), .comp,
         ], aliases: ["add_subtitles", "captions", "subtitles", "import_srt", "import_captions", "add_caption", "add_subtitle"], order: ["captions"], example: ["captions": [["start": 0, "end": 1.8, "text": "This is Rome"], ["start": 1.8, "end": 4, "text": "in the summer of 1962"]]], reading: { given, rest in
@@ -29,22 +29,29 @@ extension Op {
             if one["start"] == nil, let o = given["offset"] { (one["start"], given["offset"]) = (o, nil) }
             if one.count > 1 { given["captions"] = .array([.object(one)]) }
         }, run: Structure.captions),
-        Op("remove_silence", .structure, .changes, "Cuts the pauses out of speech (jump cuts), on all lanes. Music under it and pictures put over it stay whole", [
+        Op("remove_silence", .structure, .changes, "For videos in which somebody talks: cuts the pauses out (jump cuts), on all lanes. Music under it stays whole. To remove music: delete_clips", [
             Arg("clip", .clips, "Whose pauses; everybody who talks without it", aliases: ["clips", "id", "ids", "target"]),
-            Arg("threshold", .number, "What counts as silence, in dB, like -38 (-30 cuts more); what suits each recording without it", aliases: ["level", "db"]), Arg("minimum", .time, "Shortest pause to cut; 0.5 seconds without it", aliases: ["min", "min_duration", "min_silence"]),
+            Arg("threshold", .number, "What counts as silence, in dB, like -38 (-30 cuts more)", aliases: ["level", "db"]), Arg("minimum", .time, "Shortest pause to cut; 0.5 seconds without it", aliases: ["min", "min_duration", "min_silence"]),
             Arg("padding", .time, "Quiet that stays around the words; 0.12 seconds without it", aliases: ["margin", "pad"]), Arg("keep", .clips, "Clips that stay whole, like the music"), .comp,
         ], aliases: ["cut_silence", "jump_cut", "jump_cuts", "delete_silence", "tighten"], order: ["clip"], example: ["clip": "c1"], run: Structure.silence),
         Op("cut_to_beat", .structure, .changes, "Makes a whole montage in one go: photos and videos cut to the beat of a song, with their best moments", [
-            Arg("media", .media, "What it shows, in this order; all videos and pictures of the project without it", aliases: ["clips", "files", "videos", "images", "items", "sources"]),
+            Arg("media", .media, "What it shows, in this order; all of the project's files without it", aliases: ["clips", "files", "videos", "images", "items", "sources"]),
             Arg("music", .media, "The song: media id, name or path; the one in the project without it", aliases: ["song", "audio", "track", "soundtrack"]),
-            Arg("duration", .time, "Seconds; fitting the material without it", aliases: ["length"]), Arg("beats", .text, "How many beats each shot lasts; without it that follows the energy of the song", aliases: ["every", "beats_per_cut", "rhythm", "cuts", "cut_every", "cut_on", "beats_per_shot", "beat_interval", "interval", "pace"]),
-            Arg("music_start", .text, "Second of the song to start at; the best part without it", aliases: ["from", "music_from", "music_in"]), Arg("transition", .text, "Between the shots, like \"glitch\"; plain cuts on the beat without it", aliases: ["transitions"]),
+            Arg("duration", .time, "Seconds; fitting the material without it", aliases: ["length"]), Arg("beats", .text, "How many beats each shot lasts; without it that follows the energy of the song", aliases: ["beats_per_cut", "rhythm", "cuts", "cut_every", "cut_on", "beats_per_shot", "beat_interval", "interval", "pace"]),
+            Arg("music_start", .text, "Second of the song to start at; the best part without it", aliases: ["from", "music_from", "music_in"]), Arg("transition", .text, "At every cut, like \"glitch\"; plain cuts on the beat without it", aliases: ["transitions"]),
             Arg("transition_every", .text, "2: only at every second cut", aliases: ["transition_at", "transition_cuts", "transition_interval", "transition_step", "every_nth_cut", "transition_each"]),
             Arg("motion", .text, "Movement of every shot (list_motions); slow zooms and small hits without it, \"none\" for still", aliases: ["animation"]), Arg("look", .value, "A ChimeraFX look over all of it", aliases: ["grade"]),
             Arg("fit", .choice(["crop", "blur"]), "Shots of another shape than the frame: crop fills it, blur shows all of the shot over a blurred copy. Without it they are cropped when little is lost", aliases: ["fill"]),
             Arg("speed", .value, "How fast the videos play, like 0.5 for slow motion", aliases: ["rate"]),
             Arg("keep_sound", .flag, "Keeps the sound of the videos under the music", aliases: ["original_audio", "keep_audio"]), Arg("replace", .flag, "Clears the timeline first", aliases: ["clear", "overwrite"]),
-        ], aliases: ["montage", "beat_montage", "make_montage", "beat_sync", "sync_to_beat", "beat_cut"], order: ["music"], example: ["music": "song.mp3", "duration": 30], run: Montage.make),
+        ], aliases: ["montage", "beat_montage", "make_montage", "beat_sync", "sync_to_beat", "beat_cut"], order: ["music"], example: ["music": "song.mp3", "duration": 30], reading: { given, rest in
+            // Alone it is what “beats” was called before. Beside that it can only be meant as in add_transition: at every second cut.
+            guard let k = rest.keys.first(where: { Easing.key($0) == "every" }), let v = rest[k] else { return }
+            if given["beats"] == nil { given["beats"] = v; rest[k] = nil } else if given["transition"] != nil || given["beats"] == v {
+                if given["beats"] != v { given["transition_every"] = given["transition_every"] ?? v }
+                rest[k] = nil
+            }
+        }, run: Montage.make),
         Op("fit_media", .structure, .changes, "Fills the bars around clips of another shape: with a blurred copy, or by cropping", [
             Arg("clip", .clips, "Which ones; all that have bars without it", aliases: ["clips", "id", "ids", "target"]),
             Arg("style", .choice(["blur", "crop"]), "blur without it", aliases: ["mode", "how", "type"]), Arg("blur", .number, "How soft, in pixels", aliases: ["radius", "amount"]), .comp,
@@ -333,7 +340,13 @@ enum Structure {
         let beds = f.comp.clips.filter { k in
             kept.contains(k.id) || k.kind == .audio && !voices.contains { $0.lane == k.lane } && (k.link == nil || !voices.contains { $0.link == k.link }) && k.duration > min(10, f.comp.duration * 0.5)
         }
-        let keep = Set(beds.map(\.id))
+        let keep = Set(beds.map(\.id)), spoken = Set(talk.map(\.id)), music = f.comp.clips.filter { $0.kind == .audio && before.item($0.media)?.isMusic ?? false && !spoken.contains($0.id) }
+        // Nobody talks anywhere, and no clip was named: the quiet places of a landscape are no pauses. Of six seconds two were left, in two pieces.
+        if !named, talk.isEmpty, threshold == nil, voices.allSatisfy(silent) {
+            let quiets = voices.map { k in (clip: k, spans: quiet([(clip: k, silent: found[k.media ?? ""]?.silent ?? [])], padding: padding, minimum: minimum, f.comp)) }.filter { !$0.spans.isEmpty }
+            let tell = quiets.first.map { q in " \(q.clip.label) has \(Read.count(q.spans.count, "quiet place")), \(Show.seconds(q.spans.reduce(0) { $0 + $1.1 - $1.0 })) in all. To cut \(q.spans.count == 1 ? "it" : "them") out anyway: \(Show.call("remove_silence", ["clip": .string(quiets.map(\.clip.id).joined(separator: ", "))]))." } ?? ""
+            return CommandResult("Nothing was cut: nobody talks in this video.\(tell)\(music.first.map { " To take the music out: \(Show.call("delete_clips", ["clip": .string($0.id)]))." } ?? "")", data: ["cuts": 0])
+        }
         func pauses(_ c: Comp) -> [(Double, Double)] {
             quiet(voices.compactMap { k in c.clip(k.id).map { (clip: $0, silent: found[$0.media ?? ""]?.silent ?? []) } }, padding: padding, minimum: minimum, c)
         }
@@ -362,6 +375,9 @@ enum Structure {
         if !rest.isEmpty { notes.append(" \(Finder.some(rest)) stayed whole: nobody talks in \(rest.count == 1 ? "it" : "them").") }
         if !shorter.isEmpty { notes.append(" \(Finder.some(shorter)) \(shorter.count == 1 ? "was" : "were") put over it and got shorter, in one piece.") }
         if !lost.isEmpty { notes.append(" \(Finder.some(lost)) lay over a pause and went with it.") }
+        if cuts == 0, named, !voices.isEmpty, voices.allSatisfy({ k in silent(k) && music.contains { $0.id == k.id } }) {
+            return CommandResult("Nothing was cut: nobody talks in \(Finder.some(voices)). To take \(voices.count == 1 ? "it" : "them") out of the video: \(Show.call("delete_clips", ["clip": .string(voices.map(\.id).joined(separator: ", "))])).", data: ["cuts": 0])
+        }
         if cuts == 0 { return CommandResult("No pause of \(Show.seconds(minimum)) or more was found in \(Finder.some(voices))\(voices.allSatisfy(silent) ? ": nobody talks in \(voices.count == 1 ? "it" : "them")." : (below.isEmpty ? ". “threshold” -30 finds more, “minimum” 0.3 shorter ones." : "."))\(notes.joined())", data: ["cuts": 0]) }
         return CommandResult("Cut \(Read.count(cuts, "pause")) out (\(Show.seconds(gone))): the timeline went from \(Show.time(old)) to \(Show.time(c?.duration ?? 0)).\(notes.joined())", data: ["cuts": .num(cuts), "seconds": .number(gone.tidy), "ends": .list(ends.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
     }

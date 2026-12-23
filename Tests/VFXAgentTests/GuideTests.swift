@@ -54,7 +54,7 @@ import VFXCore
             guard let id = r.project else { Issue.record("\(name) made no project"); continue }
             b.id = id
             let c = b.ok(["op": "check"])
-            #expect(c.message.hasPrefix("No problems"), "\(name): \(c.message)")
+            #expect(c.message.hasPrefix("Nothing is broken"), "\(name): \(c.message)")
         }
     }
 

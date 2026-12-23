@@ -476,6 +476,15 @@ enum Style {
         return used
     }
 
+    /// What words say about the settings of one effect: "strong tracking errors", "heavy noise, no flicker". Only with a word for how much.
+    static func settings(_ text: String, of d: EffectDef) -> (values: [String: JSON], said: String)? {
+        let w = Op.words(text)
+        guard w.count > 1, w.contains(where: { more.contains($0) || fewer.contains($0) || not.contains($0) || Double($0) != nil }) else { return nil }
+        let p = read("\(d.name) with \(text.contains("%") ? text : w.joined(separator: " "))").parts.first { $0.def?.id == d.id }
+        guard let p, let s = p.ops.first?["settings"]?.object, !s.isEmpty, !p.details.isEmpty else { return nil }
+        return (s, Read.list(p.details))
+    }
+
     /// An everyday word is meant as a style by what stands around it.
     private static func said(_ lead: [String], _ next: String) -> Bool {
         if after.contains(next) { return true }
@@ -537,6 +546,7 @@ enum Style {
         let now = (try? call.project())?.comp(f.comp.id), old = Set(f.comp.clips.flatMap { [$0.id] + $0.effects.map(\.id) }), over = now?.clips.filter { !old.contains($0.id) } ?? []
         let fx = clips.map { k in (clip: k.id, ids: now?.clip(k.id)?.effects.map(\.id).filter { !old.contains($0) } ?? []) }.filter { !$0.ids.isEmpty }
         let made = [fx.isEmpty ? nil : "the effect\(fx.count == 1 && fx[0].ids.count == 1 ? "" : "s") \(Show.made(fx))", over.isEmpty ? nil : Finder.some(over)].compactMap { $0 }
+        if let now, now.clips == f.comp.clips { return CommandResult("Nothing was changed: \(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") all of that already: \(parts.map(what).joined(separator: "; ")).", data: .object(data.merging(["clips": ids]) { a, _ in a })) }
         return CommandResult("\(Finder.some(clips)): \(parts.map(what).joined(separator: "; ")).\(made.isEmpty ? "" : " New: \(made.joined(separator: " and ")).")", data: .object(data.merging(["clips": ids]) { a, _ in a }))
     }
 

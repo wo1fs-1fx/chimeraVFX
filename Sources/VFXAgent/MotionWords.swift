@@ -101,6 +101,9 @@ enum MotionWords {
         words(Op.words(s)).filter { !filler.contains($0) && !slow.contains($0) && !["hard", "strong", "strongly", "heavy", "heavily", "light", "lightly", "little", "nice", "nicely"].contains($0) }.joined(separator: " ")
     }
 
+    /// "fade", "Fade effect": without a word about which of the two.
+    static func isBareFade(_ s: String) -> Bool { let w = words(Op.words(s)).filter { !["effect", "animation", "motion", "a", "the", "smooth", "soft"].contains($0) }; return w == ["fade"] }
+
     /// Whether somebody says that nothing should move.
     static func isNone(_ s: String) -> Bool { ["", "none", "no", "nothing", "static", "still", "off", "false"].contains(Easing.key(s)) }
 

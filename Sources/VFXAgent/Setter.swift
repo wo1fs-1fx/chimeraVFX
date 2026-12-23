@@ -113,6 +113,7 @@ struct Setter {
         if let r = try shortcut(k, Easing.key(name), value, f, in: &p) { return r.isEmpty ? nil : r }
         let slot: Slot
         do { slot = try f.slot(name, k, value: value) } catch let e as UnknownProperty {
+            if isUsual(name, value, k, f) { return nil }
             // "volume_db": -12, "new_text", "clip_name"
             if let u = Call.unit(name, value) { return try set(id, u.name, u.value, in: &p) }
             if Settings.blend(value) != nil || !Easing.key(name).contains("gradient"), let r = try picture(k, name, value, in: &p) { return r.isEmpty ? nil : r }
@@ -126,6 +127,7 @@ struct Setter {
         let value = slot.spec.id == "position" && slot.part == nil && slot.owner == .clip ? corner(value, size: f.scene(k).size, letters: k.kind == .text, c) ?? value : value
         let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), note: call.warn), over: old)
         if !prop.keys.isEmpty {
+            if Setter.rests(prop, at: new, k) { call.warn("\(slot.name) of \(id) is \(slot.show(new)) already when its movement is over, so that stays. clear_animation removes it."); return nil }
             call.warn("\(slot.name) of \(id) had \(Read.count(prop.keys.count, "keyframe")); they were removed so that \(slot.show(new)) holds for the whole clip. To change a movement use animate; undo brings it back.")
         } else if prop.expression != nil { call.warn("\(slot.name) of \(id) also has an expression, which still runs on top of the new value (clear_animation removes it).") }
         let was = prop
@@ -136,7 +138,28 @@ struct Setter {
             slot.set(prop, in: &x)
             if slot.spec.id == "text", slot.owner == .clip { x.says(new.text, before: old.text) }
         }
-        return slot.spec.kind == .text ? "\(slot.name) is now “\(new.text.replacingOccurrences(of: "\n", with: " / "))”" : "\(slot.name) \(slot.show(old)) → \(slot.show(new))"
+        return slot.spec.kind == .text ? "\(slot.name) is now “\(new.text.replacingOccurrences(of: "\n", with: " / "))”"
+            // (An arrow stands for a movement: “scale 100% → 120%” was taken for the zoom that had been asked for.)
+            : slot.owner == .clip && ["scale", "rotation", "opacity"].contains(slot.spec.id) ? "\(slot.name) is \(slot.show(new)) now, all the time (it was \(slot.show(old)))" : "\(slot.name) \(slot.show(old)) → \(slot.show(new))"
+    }
+
+    /// "volume": 100 for a title. Some fill in all there is beside the one thing they want, and for the rest this says: as usual. The whole call was refused.
+    private func isUsual(_ name: String, _ v: JSON, _ k: Clip, _ f: Finder) -> Bool {
+        [ClipKind.video, .text, .shape].contains { kind in
+            guard kind != k.kind, let s = Finder.slot(name, Clip(id: k.id, kind: kind, name: "", duration: k.duration), note: { _ in }), s.owner == .clip, s.part == nil else { return false }
+            return (try? Read.value(v, s.reading, old: s.spec.def, name: s.name, f.scene(k), note: { _ in })) == s.spec.def
+        }
+    }
+
+    /// The value it has anyway for at least half of the clip, between a movement at its start and one at its end. {"scale": 100, "opacity": 100} beside
+    /// what was really wanted took a title the bounce it came in with.
+    private static func rests(_ p: Prop, at v: Value, _ k: Clip) -> Bool {
+        func same(_ a: Value) -> Bool {
+            guard let x = a.components, let y = v.components, x.count == y.count else { return a == v }
+            return zip(x, y).allSatisfy { abs($0 - $1) <= (x.count == 2 ? 0.6 : 0.01) }
+        }
+        let t = [0] + p.keys.map(\.t).filter { $0 > 0 && $0 < k.duration } + [k.duration]
+        return zip(t, t.dropFirst()).contains { a, b in b - a >= k.duration / 2 && [a, (a + b) / 2, b].allSatisfy { same(p.keyed(at: $0, path: false)) } }
     }
 
     /// A place measured from the top left corner, as web pages do it, where only that makes sense: from the middle most of the clip would be outside the frame.
@@ -378,7 +401,18 @@ struct Setter {
             }
             guard let d = TimeText.read(v, rate: f.comp.rate, length: k.duration), d >= 0 else { throw CommandError("“\(key == "fadein" ? "fadeIn" : "fadeOut")” is a number of seconds, not \(Read.quoted(v)).") }
             let long = min(d, k.duration / 2), full = Value.number(k.prop("opacity").keys.map(\.v.number).max() ?? k.prop("opacity").value.number), ease = Easing.named("easyEase") ?? Easing.all[2]
-            guard long > 0 else { return "" }
+            // None at all: the fade that is there goes.
+            guard long > 0 else {
+                let q = k.prop("opacity"), out = key == "fadeout"
+                guard let i = out ? q.keys.indices.last : q.keys.indices.first, q.keys.count > 1, q.keys[i].v.number < 0.5, out ? q.keys[i].t > k.duration - 0.05 : q.keys[i].t < 0.05 else { return "" }
+                Edits.change(k.id, comp, in: &p) { c in
+                    var o = c.prop("opacity")
+                    o.keys.remove(at: i)
+                    if o.keys.count == 1 { o = Prop(o.keys[0].v) }
+                    c.props["opacity"] = o
+                }
+                return "no longer fades \(out ? "out" : "in")"
+            }
             Edits.change(k.id, comp, in: &p) { c in
                 var o = c.prop("opacity")
                 let none = Value.number(0), out = key == "fadeout"

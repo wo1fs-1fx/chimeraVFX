@@ -68,7 +68,7 @@ import VFXCore
             _ = t.call(o.name, .object(args))
             func read() -> String { b.ok(["op": "read_project"]).message }
             let before = read(), comps = try b.store.load("trip").comps, text = t.call(o.name, .object(args)).text
-            if text.contains("The answer is the same") { same.append(o.name); #expect(before == read(), "\(o.name): \(text)") }
+            if text.contains("The answer is the same") || text.hasPrefix("The same again changed nothing more.") || text.hasPrefix("Nothing ") { same.append(o.name); #expect(before == read(), "\(o.name): \(text)") }
             if text.contains("done twice") { twice.append(o.name); #expect(try comps != b.store.load("trip").comps, "\(o.name): \(text)") }
         }
         #expect(same.count > 8 && twice.count > 8, "\(same) \(twice)")

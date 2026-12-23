@@ -214,7 +214,7 @@ enum Loud {
         if l.squashed > 2.5 {
             out.append(Check.Item(text: "The sound is too loud: to keep it from clipping it is pressed flat, by \(l.squashed.rounded().short) dB. Lower the “volume” of \(Finder.some(all, 4)), or let match_loudness find the right one.", clips: all.map(\.id), fix: matching(target)))
         } else if level < -24 {
-            out.append(Check.Item(level: .hint, text: "The sound is soft: \(Int(level.rounded())) LUFS, where videos on the web play at \(Loudness.usual.short). match_loudness finds the right “volume”.", clips: all.map(\.id), fix: matching(target)))
+            out.append(Check.Item(level: .hint, text: "The sound is \(all.allSatisfy { $0.prop("volume") == Prop(.number(100)) } ? "as soft as in its file\(all.count == 1 ? "" : "s")" : "soft"): \(Int(level.rounded())) LUFS, where videos on the web play at \(Loudness.usual.short). Leave it, unless louder sound was asked for; match_loudness does that.", clips: all.map(\.id)))
         }
         // People who speak one after the other should be as loud as each other.
         let talk = all.filter { Voices.isVoice($0, c, p) }.sorted { $0.start < $1.start }, row = talk.prefix(24).map { k in (clip: k, level: talk.count > 1 ? tools.mixer.measure(p, comp: c.id, clip: k.id).raw : nil) }

@@ -287,8 +287,14 @@ final class Finder {
             return "“\(w)” is a time, not a clip. \(then.isEmpty ? "Nothing shows then." : "Then \(then.count == 1 ? "there is" : "there are") \(Finder.some(then)).") \(roster())"
         }
         // "m10": a file that isn't on the timeline yet.
-        if let m = project.media.first(where: { $0.id == w.lowercased() }), !all.contains(where: { $0.media == m.id }) {
-            return "\(m.label) is a file of the project that no clip shows yet. To put it on the timeline: \(Show.call("add_clip", ["media": .string(m.id)])). \(roster())"
+        // (Also by its name, and as "c10": ids count everything in a project, so there is no clip of that number then.)
+        let number = w.range(of: #"^[cC]\d+$"#, options: .regularExpression) != nil ? "m" + w.dropFirst() : w.lowercased()
+        if let m = project.media.first(where: { $0.id == number || Easing.key($0.name) == Easing.key(w) }), !all.contains(where: { $0.media == m.id }) {
+            let at = call.op.name == "move" ? call["to"] : call["at"]
+            return "\(m.id == w.lowercased() ? "" : "There is no clip “\(w)”, but a file: ")\(m.label) is \(m.id == w.lowercased() ? "a file of the project that no clip shows yet" : "in the project and not on the timeline"). To put it there: \(Show.call("add_clip", .object((["media": .string(m.id), "at": at] as [String: JSON?]).compactMapValues { $0 }))). \(roster())"
+        }
+        if w.lowercased() != number, let m = project.media.first(where: { $0.id == number }), case let shown = all.filter({ $0.media == m.id }), !shown.isEmpty {
+            return "There is no clip “\(w)”. The file \(m.label) is on the timeline as \(Self.some(shown, 4)). \(roster())"
         }
         let near = Words.near(w, all.map(\.name) + all.map(\.id)).flatMap { n in all.first { $0.name == n || $0.id == n } }
         // Ids count everything in a project; "c2" is often meant to be the second clip.
@@ -353,6 +359,10 @@ final class Finder {
 
     func noMedia(_ w: String) -> String {
         if let s = Missing.stands(w) { return "\(s) \(stock())" }
+        // "hills60.mp4" is a file, and where it is nobody said.
+        if !w.contains("/"), ["mp4", "mov", "m4v", "mkv", "webm", "avi", "mp3", "wav", "m4a", "aac", "aif", "aiff", "flac", "png", "jpg", "jpeg", "heic", "gif", "tif", "tiff", "webp"].contains((w as NSString).pathExtension.lowercased()) {
+            return "The file “\(w)” isn't in this project yet, and its name alone doesn't say where it is. Send its full path, from the first / on. \(stock())"
+        }
         return "There is no media “\(w)” in this project.\(Words.meant(w, project.media.map(\.name))) \(stock())"
     }
 

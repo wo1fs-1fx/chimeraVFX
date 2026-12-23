@@ -30,7 +30,7 @@ extension Op {
             .clips, Arg("property", .text, "Only this one; all without it", aliases: ["prop", "param", "properties"]), .comp,
         ], aliases: ["remove_animation", "remove_keyframes", "delete_keyframes", "clear_keyframes", "stop_animation"], order: ["clip", "property"], example: ["clip": "c3", "property": "scale"], run: Motion.clear),
         Op("apply_motion", .motion, .changes, "Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_motions)", [
-            .clips, .need("motion", .text, "Name of the motion, several with commas, like \"fade in, fade out\"", aliases: ["name", "preset", "animation", "type", "motions", "effect", "style"]),
+            .clips, .need("motion", .text, "Name of the motion, or several, like \"fade in, fade out\"", aliases: ["name", "preset", "animation", "type", "motions", "effect", "style"]),
             Arg("duration", .time, "Seconds it takes; of a loop: one round", aliases: ["length"]), Arg("amount", .number, "How strong; 1 is as designed, 2 twice as much", aliases: ["strength", "intensity"]),
             Arg("at", .time, "For accents: seconds from the clip's start", aliases: ["time", "start"]), .comp,
         ], aliases: ["motion", "add_motion", "apply_animation", "motion_preset", "animate_preset"], order: ["clip", "motion"], example: ["clip": "c3", "motion": "fade in"], reading: Motion.ways, run: Motion.apply),
@@ -222,7 +222,7 @@ enum Motion {
                 return try list.compactMap { n -> String? in
                     guard let now = p.comp(f.comp.id)?.clip(k.id) else { return nil }
                     let r: (text: String, keys: JSON)
-                    do { r = try track(n, alone: names.count == 1, now, f, call, usual: usual, loop: loop, in: &p) } catch let e as UnknownProperty where Easing.key(e.name) == "speed" && k.kind.hasSourceTime { throw pace(k, call) }
+                    do { r = try track(n, alone: names.count == 1, one: clips.count == 1, now, f, call, usual: usual, loop: loop, in: &p) } catch let e as UnknownProperty where Easing.key(e.name) == "speed" && k.kind.hasSourceTime { throw pace(k, call) }
                     keys.append(["property": .string(n), "keyframes": r.keys])
                     return r.text
                 }.joined(separator: "; ")
@@ -261,7 +261,7 @@ enum Motion {
     }
 
     /// Moves one property of a clip. Says how, and gives its keyframes.
-    private static func track(_ name: String, alone: Bool, _ k: Clip, _ f: Finder, _ call: Call, usual: EaseCurve, loop: String, in p: inout Project) throws -> (text: String, keys: JSON) {
+    private static func track(_ name: String, alone: Bool, one: Bool, _ k: Clip, _ f: Finder, _ call: Call, usual: EaseCurve, loop: String, in p: inout Project) throws -> (text: String, keys: JSON) {
         /// The part of {"scale": 100, "opacity": 0} that is about this property.
         func mine(_ j: JSON?) -> JSON? {
             guard let o = j.map(Call.unpacked)?.object, let hit = o.first(where: { Easing.key($0.key) == Easing.key(name) })?.value else { return alone || j?.object == nil ? j : nil }
@@ -307,7 +307,12 @@ enum Motion {
             }
             let starts = call.has("start")
             let ends = ["start", "end"].compactMap { n in n == "end" && (long != nil && starts || late != nil) ? nil : call[n].map { (name: n, value: $0) } }, t = try times(ends, k, f, note: call.warn)
-            let z = ends.last?.name == "end" ? t.last : nil
+            var z = ends.last?.name == "end" ? t.last : nil
+            // The same for an end that is the one of the video. (One time for several clips is meant as it is.)
+            if let e = z, one, !starts || t[0] < f.comp.frame, e > k.duration + f.comp.frame, abs(e - f.comp.duration) < f.comp.frame {
+                z = k.duration
+                call.warn("The video is \(Show.seconds(e)) long, but \(k.id) only \(Show.seconds(k.duration)), so the movement ends with the clip.")
+            }
             // An end and a length say when it starts, too.
             var a = starts ? t[0] : long.flatMap { l in z.map { max(0, $0 - l) } } ?? 0, b = z ?? long.map { a + $0 } ?? k.duration
             // What is gone after its first moments is seen no more: a fade to nothing is how a clip leaves, so it belongs to its end. (A white flash is another matter.)
@@ -322,12 +327,18 @@ enum Motion {
             }
             guard b > a + 1e-6 else { throw CommandError("The movement has to end after it starts: \(Show.seconds(a)) to \(Show.seconds(b)) doesn't.") }
             let from = try start.map { try value($0, at: a) } ?? now(s, k, at: goal != nil ? a : b), to = try goal.map { try value($0, at: b) } ?? now(s, k, at: b)
+            // "From 100 to 120" is how something gets bigger, and opacity ends at 100. “Nothing moves” was read as advice to begin at 80.
+            if s.spec.id == "opacity", s.owner == .clip, let far = [start, goal].compactMap({ $0.flatMap(Read.number)?.value }).max(), far > 100 {
+                let more = ["start", "end", "duration", "ease"].reduce(into: ["clip": call["clip"] ?? .string(k.id), "property": "scale", "from": start.flatMap(Read.number).map { .number(max(100, $0.value).tidy) } ?? 100, "to": goal.flatMap(Read.number).map { .number(max(100, $0.value).tidy) } ?? 100] as [String: JSON]) { $0[$1] = call[$1] }
+                let grows = "What gets bigger is “scale”: \(Show.call("animate", .object(more)))."
+                if from == to { throw CommandError("Nothing was changed: opacity ends at 100%, so from \(s.show(from)) on nothing would move. \(grows)") }
+                call.warn("Opacity is how well \(k.id) can be seen. \(grows)")
+            }
             list = [(a, from, usual), (b, to, usual)]
             if let j = late { call.warn("“end” is a time, and \(Read.number(j)?.value == 0 ? "nothing ends at 0" : "\(k.id) is only \(Show.seconds(k.duration)) long"), so \(j.text ?? "") was taken as “to”.") }
             if from == to { call.warn("\(s.name) of \(k.id) is \(s.show(from)) at both ends, so nothing moves.") }
         }
         guard let last = list.map(\.t).max(), let first = list.map(\.t).min() else { throw CommandError("“keyframes” is empty.") }
-        if last > k.duration + 0.02 { call.warn("\(k.id) is only \(Show.seconds(k.duration)) long, so the movement (until \(Show.seconds(last))) is cut off by its end.") }
         if first < -1e-6 { throw CommandError("“time” counts from the start of the clip and can't be less than 0.") }
         var q = s.prop(k)
         let before = q.keys.count
@@ -335,10 +346,27 @@ enum Motion {
         if loop != "no" { q.expression = "loopOut(\"\(loop)\")" } else if q.expression != nil { call.warn("\(s.name) of \(k.id) also has an expression, which runs on top of the keyframes (clear_animation removes both).") }
         Edits.change(k.id, f.comp.id, in: &p) { s.set(q, in: &$0) }
         let path = q.followsPath(s.spec), row = list.sorted { $0.t < $1.t }
+        if last > k.duration + 0.02 {
+            let got = s.show(q.keyed(at: k.duration, path: path)), goal = s.show(q.keyed(at: last, path: path))
+            var note = "\(k.id) is only \(Show.seconds(k.duration)) long, so the movement (until \(Show.seconds(last))) is cut off by its end\(got == goal ? "" : ": \(s.name) gets to \(got) and not to \(goal)")."
+            // As long as just one other clip: a text was moved for the six seconds of the video under it.
+            let fits = one && first < f.comp.frame ? f.comp.clips.filter { $0.id != k.id && abs($0.duration - last) < f.comp.frame && $0.spec(s.spec.id) != nil && s.owner == .clip } : []
+            if fits.count == 1 { note += " \(fits[0].label) is \(Show.seconds(last)) long: if that one was meant, undo, then \(call.again(["clip": .string(fits[0].id)]))." }
+            call.warn(note)
+        }
+        // How a clip arrives stays when it is to move otherwise as well: under a slow zoom it still came flying out of the dark.
+        if s.spec.id == "scale", s.owner == .clip, let d = k.props["depth"]?.keys, let z = d.last, z.t < k.duration * 0.6, z.t < 3 {
+            let with = ["depth", "opacity", "position", "rotation"].filter { k.props[$0]?.keys.isEmpty == false }
+            call.warn("\(k.id) also arrives with a movement: its \(Read.list(with)) \(with.count == 1 ? "moves" : "move") in its first \(Show.seconds(z.t)). To take that off: \(Show.call("clear_animation", ["clip": .string(k.id), "property": .string(with.joined(separator: ", "))])).")
+        }
         var text = "\(s.name) "
         if row.count == 1 { text += "\(s.show(q.keyed(at: first, path: path))) at \(Show.time(first)) of the clip" }
         else if row.count > 2 { text += row.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ") }
-        else { text += "\(s.show(q.keyed(at: first, path: path))) → \(s.show(q.keyed(at: last, path: path))), \(Show.time(first))–\(Show.time(last)) of the clip" }
+        else {
+            // In the words people ask in ("during its last half second"), and by both clocks: the other times were taken for a mistake.
+            let clocks = "\(Show.span(first, last)) of the clip\(k.start > f.comp.frame / 2 ? ", \(Show.span(k.start + first, k.start + last)) of the video" : "")"
+            text += "\(s.show(q.keyed(at: first, path: path))) → \(s.show(q.keyed(at: last, path: path)))\(Show.part(first, last, of: k.duration).map { " \($0) (\(clocks))" } ?? ", \(clocks)")"
+        }
         let ways = row.dropLast().map { said($0.ease) }, same = Set(ways).count < 2
         text += (row.count == 1 ? "" : ", \(same ? ways.first ?? said(usual) : ways.joined(separator: ", then "))") + (loop == "no" ? "" : loop == "cycle" ? ", repeating" : ", back and forth")
         if q.keys.count == 1 {
@@ -629,7 +657,11 @@ enum Motion {
         var n = k
         m.apply(&n, MotionPreset.Context(comp: c, size: size, duration: max(c.frame, long), amount: amount.clamped(0, 10), at: min(t, max(0, k.duration - c.frame))))
         Edits.change(id, comp, in: &p) { $0 = n }
-        if let slow, duration == nil { call.warn("“\(m.name)” is how \(k.id) arrives. For a slow zoom while it plays: \(Show.call("apply_motion", ["clip": .string(k.id), "motion": .string(slow)])), or \(Show.call("animate", ["clip": .string(k.id), "property": "scale", "from": 100, "to": 120])).") }
+        if let slow, duration == nil {
+            let away = slow == "Slow Pull Out"
+            call.warn("“\(m.name)” is only how \(k.id) arrives, in its first \(Show.seconds(long)). If a slow zoom while it plays was meant: undo, then \(Show.call("animate", ["clip": .string(k.id), "property": "scale", "from": away ? 120 : 100, "to": away ? 100 : 120])).")
+        }
+        if m.name == "Fade In", MotionWords.isBareFade(name) { call.warn("“\(name)” was read as Fade In: \(k.id) appears softly. \(fadesOut(call["clip"] ?? .string(k.id)))") }
         if case let lacks = p.missing(m.needs, in: c), !lacks.isEmpty { call.warn("“\(m.name)” stands still for now. \(EffectNeed.tell(lacks))") }
         switch m.group {
         case .enter: return "arrives with \(m.name) (its first \(Show.seconds(long)))"
@@ -638,6 +670,17 @@ enum Motion {
         case .camera, .loop: return "\(m.name) over the whole clip\(m.timed ? " (\(Show.seconds(long)) a round)" : "")"
         }
     }
+
+    /// “fade” is both, and nothing said that one of them was chosen.
+    /// Whether a clip can be seen less and less at its end.
+    static func leaves(_ k: Clip) -> Bool {
+        if k.transitionOut != nil { return true }
+        let l = k.prop("opacity").keys
+        guard let a = l.dropLast().last, let b = l.last else { return false }
+        return b.v.number < 5 && a.v.number > b.v.number && b.t > k.duration - 0.2
+    }
+
+    static func fadesOut(_ clip: JSON) -> String { "If it was to disappear softly at its end: undo, then \(Show.call("apply_motion", ["clip": clip, "motion": "fade out"]))." }
 
     /// {"motion": "zoom", "from": 100, "to": 120} is a movement of one's own.
     private static func own(_ name: String, _ call: Call) -> Detour? {

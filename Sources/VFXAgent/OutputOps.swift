@@ -19,7 +19,7 @@ extension Op {
         Op("contact_sheet", .output, .reads, "The whole video at a glance: one small picture for each shot, with times", [
             Arg("count", .integer, "How many pictures, evenly spread, instead of one for each shot", aliases: ["frames", "n"]), Arg("from", .time, "Only after this time"), Arg("to", .time, "Only before this time"), .comp,
         ], aliases: ["storyboard", "overview", "sheet", "filmstrip"], order: ["count"], example: ["project": "trip"], run: Output.sheet),
-        Op("check", .output, .reads, "Looks for problems people would notice: black gaps, unreadable text, missing files, distorted sound. Do this before exporting", [
+        Op("check", .output, .reads, "Looks for problems (black gaps, unreadable text, missing files, distorted sound) and says what is in the video. Do this before exporting", [
             Arg("quick", .flag, "Only what can be told without drawing the video"), .comp,
         ], aliases: ["validate", "lint", "review", "check_project"], example: ["project": "trip"], run: Output.check),
         Op("export_video", .output, .reads, "Writes the video to a file, in ~/Movies/chimeraVFX without a path. Long ones go on in the background: export_status", [
@@ -93,6 +93,43 @@ enum Output {
         return h.isEmpty && v.isEmpty ? "in the middle" : "at the \([v, h].filter { !$0.isEmpty }.joined(separator: " "))"
     }
 
+    /// "On the cuts: Glitch Cut at 3 of 7 (…)." Pictures of the shots don't show it, and eight of nine models that looked at their work this way went on
+    /// to report a glitch at every second cut that was at all of them.
+    static func cuts(_ c: Comp) -> String? {
+        let row = Timeline.lane(0, of: c).filter { !Timeline.isGap($0) }, joints = zip(row, row.dropFirst()).filter { abs($0.end - $1.start) < c.frame / 2 }.map(\.1)
+        guard !joints.isEmpty else { return nil }
+        let on = Dictionary(Timeline.transitions(c).compactMap { w in w.from == nil ? nil : w.to.map { ($0, w.transition.type) } }) { a, _ in a }
+        var kinds: [(name: String, at: [String])] = []
+        for k in joints {
+            guard let t = on[k.id], case let n = EffectRegistry.shared[t]?.name ?? t else { continue }
+            if let i = kinds.firstIndex(where: { $0.name == n }) { kinds[i].at.append(Show.time(k.start)) } else { kinds.append((n, [Show.time(k.start)])) }
+        }
+        if kinds.isEmpty { return joints.count == 1 ? "The cut is a plain one." : "\(joints.count == 2 ? "Both" : "All \(joints.count)") cuts are plain ones." }
+        let with = kinds.reduce(0) { $0 + $1.at.count }, list = kinds.prefix(5).map { k in
+            k.at.count == joints.count ? "\(k.name) at \(joints.count == 1 ? "the only one" : "all \(joints.count)")" : "\(k.name) at \(k.at.count) of \(joints.count) (\(k.at.prefix(8).joined(separator: ", "))\(k.at.count > 8 ? "…" : ""))"
+        }
+        return "On the cuts: \(list.joined(separator: ", ")).\(with < joints.count ? " The others are plain." : "")"
+    }
+
+    /// The transition that is on screen at a moment, in words. A picture in the middle of one is torn, and was described as "screenshot, document".
+    private static func passing(_ c: Comp, at t: Double) -> String? {
+        guard let w = Timeline.transitions(c, near: t).first(where: { t > $0.start + c.frame / 2 && t < $0.end - c.frame / 2 }) else { return nil }
+        let n = EffectRegistry.shared[w.transition.type]?.name ?? w.transition.type, a = w.from.flatMap { c.clip($0) }, b = w.to.flatMap { c.clip($0) }
+        // Where nothing follows it is a fade, and the picture is dark because of that.
+        if a == nil || b == nil, ["crossfade", "dipToColor"].contains(w.transition.type) {
+            let color = Show.dip(w.transition)
+            return "\((a ?? b)?.label ?? "The picture") is fading \(a == nil ? "in\(color.map { " from \($0)" } ?? "")" : color.map { "to \($0)" } ?? "out") there, from \(Show.time(w.start)) to \(Show.time(w.end))."
+        }
+        return "It is in the middle of \(n)\(a == nil || b == nil ? ", at the \(a == nil ? "start" : "end") of \((a ?? b)?.label ?? "a clip")" : ", from \(a?.label ?? "") to \(b?.label ?? "")")."
+    }
+
+    /// The middle of the video, or of the shot that is on then: the middle of a montage with an even number of shots is a cut.
+    static func middle(_ c: Comp) -> Double {
+        let t = c.duration / 2, row = Timeline.lane(0, of: c).filter { !Timeline.isGap($0) }
+        guard row.count > 1, let k = row.first(where: { $0.contains(t) }), passing(c, at: t) != nil || t - k.start < c.frame * 1.5 else { return t }
+        return k.start + k.duration / 2
+    }
+
     private static func tell(_ list: [ID: String], _ c: Comp, _ call: Call) {
         for (id, e) in list.sorted(by: { $0.key < $1.key }).prefix(6) { call.warn("\(Check.whose(id, c).name): \(e)") }
     }
@@ -105,7 +142,7 @@ enum Output {
             if times.count > 36 { call.warn("Only the first 36 of the \(times.count) moments.") }
             return try sheet(p, c, try times.prefix(36).map { try f.time($0, "at") }, call, width: call.integer("width", 64...1920), saves: true)
         }
-        var t = try times.first.map { try f.time($0, "at") } ?? f.open?.playhead ?? c.duration / 2
+        var t = try times.first.map { try f.time($0, "at") } ?? f.open?.playhead ?? middle(c)
         guard t > -1e-6 else { throw CommandError("“at” is before the start. For a moment before the end write \"end-\((-t).short)\".") }
         if t > c.duration { call.warn("The video is only \(Show.time(c.duration)) long; this is its last frame.") }
         t = t.clamped(0, max(0, c.duration - c.frame))
@@ -116,7 +153,7 @@ enum Output {
         tell(r.problems, c, call)
         tell(r.notes, c, call)
         for w in Effects.waiting(p, where: { $0.contains(t) }) where w.comp.id == c.id { call.warn(w.item(p, clips: true).line) }
-        let there = scene(p, c, at: t), seen = there.contains("nothing is on screen") ? "" : " What can be made out in it: \(Media.words(Analysis.see(r.image)))."
+        let there = scene(p, c, at: t), passes = passing(c, at: t), seen = there.contains("nothing is on screen") ? "" : passes.map { " \($0)" } ?? " What can be made out in it: \(Media.words(Analysis.see(r.image)))."
         // (Many videos are called like their title, which “City Night” at 0:06 was taken for.)
         var text = "The project “\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(there)\(seen)"
         var data: [String: JSON] = ["time": .number(t.tidy)]
@@ -129,7 +166,9 @@ enum Output {
 
     /// Writes a picture to where “file” says, if it does.
     private static func save(_ call: Call, _ picture: () throws -> CGImage) throws -> URL? {
-        guard let path = try call.text("file") else { return nil }
+        guard var path = try call.text("file"), !["false", "no", "none"].contains(path.lowercased()) else { return nil }
+        // "file": true wants one, wherever.
+        if ["true", "yes"].contains(path.lowercased()) { path = "\(Slug.make(try call.project().name))\(call["at"].flatMap(Read.number).map { "-\($0.value.short)s" } ?? "").png" }
         // "file": "trip.mp4" means the video, and this would be written over it.
         guard ["", "png", "jpg", "jpeg", "heic", "tif", "tiff"].contains((path as NSString).pathExtension.lowercased()) else {
             call.warn("“file” is where this one picture is saved, so it ends in .png or .jpg. Nothing was written to “\((path as NSString).lastPathComponent)”; export_video makes the video.")
@@ -178,7 +217,7 @@ enum Output {
         var what: [(from: Int, to: Int, what: String)] = []
         for (n, t) in times.enumerated() { let s = seen(t); if let l = what.last, l.what == s { what[what.count - 1].to = n } else { what.append((n, n, s)) } }
         let lines = what.map { w -> String in "\(w.from + 1)\(w.to > w.from ? "–\(w.to + 1)" : ""). \(Show.time(times[w.from]))\(w.to > w.from ? "–\(Show.time(times[w.to]))" : "") \(w.what.isEmpty ? "nothing" : w.what)" }
-        var data: [String: JSON] = ["times": .array(times.map { .number($0.tidy) })], text = "“\(p.name)” (\(Show.time(c.duration))) in \(times.count) pictures, from left to right and top to bottom:\n\(lines.joined(separator: "\n"))"
+        var data: [String: JSON] = ["times": .array(times.map { .number($0.tidy) })], text = "“\(p.name)” (\(Show.time(c.duration))) in \(times.count) pictures, from left to right and top to bottom:\n\(lines.joined(separator: "\n"))\(cuts(c).map { "\n\($0)" } ?? "")"
         if saves, let url = try save(call, { i }) {
             text += "\nSaved side by side as one picture: \(url.path). For one in full size name one moment."
             data["file"] = .string(url.path)
@@ -197,8 +236,11 @@ enum Output {
         if !quick { list += Check.senses(q, c, call.engine.tools, progress: call.progress) }
         let bad = list.filter { $0.level == .problem }, hints = list.filter { $0.level == .hint }
         func lines(_ l: [Check.Item]) -> String { l.prefix(20).map { "- \($0.line)" }.joined(separator: "\n") + (l.count > 20 ? "\n- and \(l.count - 20) more" : "") }
-        let head = bad.isEmpty ? "No problems found in “\(p.name)” (\(Show.time(c.duration)), \(Read.count(c.clips.count, "clip")))\(quick ? ", without drawing it" : "")." : "\(Read.count(bad.count, "problem")) in “\(p.name)”:\n\(lines(bad))"
-        return CommandResult(head + (hints.isEmpty ? "" : "\nWorth a look:\n\(lines(hints))"), project: p.id, data: ["problems": .num(bad.count), "items": .array(list.prefix(40).map(\.json))])
+        // (After "No problems found" five of nine went on to the export, with a song that stopped after two seconds and plain cuts for the crossfades they
+        // had been asked for. What there is can be held against that.)
+        let head = bad.isEmpty ? "Nothing is broken in “\(p.name)”\(quick ? ", as far as can be told without drawing it" : "")." : "\(Read.count(bad.count, "problem")) in “\(p.name)”:\n\(lines(bad))"
+        let tail = bad.isEmpty ? "\nThis is in it:\n\(Contents.lines(p, c))\nIf something that was asked for is missing, add it now. If not, the video is done: \(Show.call("export_video", ["project": .string(p.id)])) writes the file." : cuts(c).map { "\n\($0)" } ?? ""
+        return CommandResult(head + (hints.isEmpty ? "" : "\nWorth a look:\n\(lines(hints))") + tail, project: p.id, data: ["problems": .num(bad.count), "items": .array(list.prefix(40).map(\.json))])
     }
 
     // MARK: Export
@@ -228,6 +270,11 @@ enum Output {
         let path = try call.text("file"), ending = ((path ?? "") as NSString).pathExtension.lowercased()
         // "video/mp4"
         if let s = call["format"]?.text, let i = s.lastIndex(of: "/") { return try export(call.but("format", .string(String(s[s.index(after: i)...])))) }
+        // "format": "vertical", as create_project has it: that is about the frame.
+        if let s = call["format"]?.text, formats[s.lowercased()] == nil, words[Easing.key(s)] == nil, !captions.contains(s.lowercased()), Format.size(s) != nil {
+            _ = try size(s, c, p)
+            return try export(call.has("size") ? call.but("format", .null) : call.but("format", .null).but("size", .string(s)))
+        }
         let named = try call.choice("format", (formats.keys + captions).sorted(), also: words)
         if captions.contains(named ?? ending) { return try subtitles(call, f, path, named ?? ending) }
         // The ending of the file says it as well.
@@ -235,7 +282,14 @@ enum Output {
         let format = named ?? byFile ?? "mp4"
         s.format = formats[format] ?? .h264
         s.quality = try call.choice("quality", ExportSettings.Quality.allCases.map(\.rawValue), also: ["low": "small", "medium": "good", "draft": "small", "normal": "good", "max": "best", "maximum": "best", "highest": "best", "lossless": "best"]).flatMap(ExportSettings.Quality.init) ?? .high
-        if let z = try call.text("size") { let r = try size(z, c); s.width = r.w; s.height = r.h }
+        if let z = try call.text("size") {
+            let r = try size(z, c, p), shape = Double(r.w) / Double(r.h), own = Double(c.width) / Double(c.height)
+            s.width = r.w; s.height = r.h
+            // Another shape is made with bars. Who sends one wants the video in it, and nobody looks at a file.
+            if abs(shape / own - 1) > 0.02 {
+                call.warn("\(r.w)×\(r.h) has another shape than the video (\(c.width)×\(c.height)), so the file has bars \(shape > own ? "left and right" : "at the top and the bottom"). To fill it: \(Show.call("update_project", ["project": .string(p.id), "format": .string("\(r.w)x\(r.h)")])), look at it with contact_sheet, and export it without “size”.")
+            }
+        }
         if let r = try call.number("fps") { guard r >= 1, r <= 240 else { throw CommandError("“fps” can be 1 to 240.") }; s.fps = FrameRate(r).value }
         s.from = try f.moment("from")
         s.to = try f.moment("to")
@@ -316,7 +370,7 @@ enum Output {
     }
 
     /// "4k", "1080p", "50%", "1280x720"
-    static func size(_ s: String, _ c: Comp) throws -> (w: Int, h: Int) {
+    static func size(_ s: String, _ c: Comp, _ p: Project? = nil) throws -> (w: Int, h: Int) {
         let k = Easing.key(s), short = Double(min(c.width, c.height)), long = Double(max(c.width, c.height))
         func by(_ f: Double) -> (Int, Int) { (max(2, (Double(c.width) * f / 2).whole * 2), max(2, (Double(c.height) * f / 2).whole * 2)) }
         if ["original", "full", "same", "project"].contains(k) { return by(1) }
@@ -332,6 +386,13 @@ enum Output {
             if n.count == 1, a.unit == "%" { return by((a.value / 100).clamped(0.05, 4)) }
             if n.count == 1, a.value >= 16 { return by(a.value / Double(c.width)) }
             if n.count == 2, a.value >= 16, n[1].value >= 16, a.value <= 8192, n[1].value <= 8192 { return (Int(a.value / 2) * 2, Int(n[1].value / 2) * 2) }
+        }
+        // "vertical (1080x1920)", "4k vertical", "9:16": a shape, and only sometimes a size as well.
+        if let f = Format.size(s) {
+            guard abs(Double(f.w) / Double(f.h) / (Double(c.width) / Double(c.height)) - 1) < 0.02 else {
+                throw CommandError("\(p.map { "“\($0.name)”" } ?? "The project") is \(c.width)×\(c.height), so its file can't be “\(s)”. Change the project first: \(Show.call("update_project", ["project": .str(p?.id), "format": .string("\(f.w)x\(f.h)")])). Then export it without “size”.")
+            }
+            return s.contains(where: \.isNumber) && k != "916" && k != "169" && k != "11" && k != "45" ? f : by(1)
         }
         throw CommandError("“size” can be 4k, 1080p, 720p, 50% or a size like 1280x720, not “\(s)”.")
     }

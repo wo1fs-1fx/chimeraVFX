@@ -324,9 +324,9 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 
 | command | arguments | what it does |
 |---|---|---|
-| `import_media` | `files`, `describe?`, `convert?` | Brings videos, pictures, sound or whole folders into a project, and says what is in them. add_clip then puts them on the timeline |
+| `import_media` | `files`, `describe?`, `convert?` | Brings videos, pictures, sound or whole folders into a project, and says what is in them. add_clip puts them on the timeline |
 | `list_media` | `query?` | The media of a project with sizes, lengths and what they show |
-| `look_at_media` | `media?`, `time?`, `count?` | A picture of a media file: frames from all of a video side by side, or one moment; of several files ("all") a row each. Look before you cut |
+| `look_at_media` | `media?`, `time?`, `count?` | A picture of a media file: moments of a video side by side, or a single one; of several files ("all") a row each. Look before you cut |
 | `analyze_media` | `media?`, `find?`, `language?`, `markers?`, `bpm?` | Finds the beats of music, the shots and best moments of a video, pauses, speech and what is said |
 | `remove_media` | `media`, `clips?` | Takes media out of the project. The files themselves stay on the disk |
 | `relink_media` | `media`, `file` | Connects media to its file again after the file was moved, or swaps it for another file |
@@ -335,9 +335,9 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 
 | command | arguments | what it does |
 |---|---|---|
-| `add_clip` | `media`, `at?`, `after?`, `before?`, `lane?`, `how?`, `in?`, `out?`, `duration?`, `end?`, `speed?`, `volume?`, `fit?`, `motion?`, `effect?` | Puts media on the timeline: at the end of the main lane, or where you say. Several files follow each other. Sound goes below, from the start. Properties like scale or opacity can be given too |
+| `add_clip` | `media`, `at?`, `after?`, `before?`, `lane?`, `how?`, `in?`, `out?`, `duration?`, `end?`, `speed?`, `volume?`, `fit?`, `motion?`, `effect?` | Puts media on the timeline: at the end of the main lane, or where you say. Several files follow each other. Sound goes below, from the start. Properties like scale can be given too |
 | `add_text` | `text`, `at?`, `duration?`, `end?`, `position?`, `size?`, `color?`, `font?`, `motion?`, `lane?`, `effect?` | Puts a new text over the video (set changes one that is there). Any text property can be given: weight, strokeWidth, boxColor… |
-| `add_title` | `title?`, `texts?`, `at?`, `duration?`, `end?`, `position?`, `scale?`, `color?`, `lane?` | Puts a designed, animated title on the video: lower thirds, openers, captions, credits |
+| `add_title` | `title?`, `texts?`, `at?`, `duration?`, `end?`, `position?`, `scale?`, `color?`, `motion?`, `lane?` | Puts a designed, animated title on the video: lower thirds, openers, captions, credits |
 | `list_titles` | `query?` | The title designs with their fields |
 | `add_shape` | `shape?`, `at?`, `duration?`, `end?`, `position?`, `size?`, `from?`, `to?`, `fill?`, `stroke?`, `strokeWidth?`, `motion?`, `lane?` | Puts a shape over the video: rectangle, ellipse, line, arrow, star, heart, bubble… Any shape property can be given |
 | `add_solid` | `color?`, `duration?`, `at?`, `after?`, `before?`, `lane?`, `how?`, `end?` | Puts a full frame of one color on the timeline, for backgrounds and pauses |
@@ -346,10 +346,10 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `set` | `clip`, `set?`, `at?` | Changes clips. How loud: volume 50 is half as loud. How fast: speed 0.5 is half speed, slow motion. What a text says: text. And position, scale, rotation, opacity, crop, blend, fit, start, duration, lane, muted, enabled, all text and shape properties |
 | `get_clip` | `clip` | Everything about a clip: times, source, all properties with units, keyframes, effects with their settings |
 | `split` | `at`, `clip?` | Cuts clips in two at one or more times. The left part keeps its id |
-| `trim` | `clip`, `start?`, `end?`, `duration?`, `in?`, `out?`, `ripple?` | Makes a clip shorter or longer: what is between its new start and end stays. To take a piece out of the middle use delete_range |
+| `trim` | `clip?`, `start?`, `end?`, `duration?`, `in?`, `out?`, `ripple?` | Makes a clip shorter or longer: what is between its new start and end stays. A piece out of the middle: delete_range |
 | `move` | `clip`, `to?`, `by?`, `after?`, `before?`, `lane?` | Moves clips to another time, place in the row or lane |
 | `delete_clips` | `clip`, `ripple?` | Removes clips: videos, texts, music. The main lane closes the gap |
-| `delete_range` | `from`, `to`, `keep?` | Cuts a piece out of the middle of the video, on all lanes. What comes after closes up |
+| `delete_range` | `from`, `to`, `keep?` | Cuts a piece out of the middle of the video, on all lanes; what comes after closes up. Whole clips: delete_clips |
 | `duplicate` | `clip`, `to?`, `count?`, `lane?` | Copies clips with everything on them |
 | `slip` | `clip`, `by?`, `in?` | Shows an earlier or later part of the file without moving the clip |
 | `set_lane` | `lane`, `name?`, `hidden?`, `muted?`, `locked?` | Names, hides, mutes or locks a whole lane |
@@ -401,7 +401,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | command | arguments | what it does |
 |---|---|---|
 | `list_transitions` | `query?` | The transitions, or those that fit some words |
-| `add_transition` | `transition?`, `clip?`, `side?`, `at?`, `every?`, `duration?`, `ease?`, `align?`, `settings?`, `preset?` | Puts a transition on a cut: before a clip, between two clips, on all cuts, or as a fade at the start or end of a clip |
+| `add_transition` | `transition?`, `clip?`, `side?`, `at?`, `every?`, `duration?`, `ease?`, `align?`, `settings?`, `preset?` | Puts a transition, like a crossfade, on one cut or on all of them, or as a fade at the start or end of a clip |
 | `remove_transition` | `clip`, `side?` | Takes transitions off |
 
 ### Markers, captions, whole edits
@@ -411,7 +411,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `add_markers` | `at?`, `name?`, `kind?`, `color?`, `markers?` | Marks moments on the timeline, to find them again ("at": "Chorus") or as chapters |
 | `remove_markers` | `markers` | Takes markers off the timeline |
 | `add_captions` | `captions?`, `style?`, `words?`, `clip?`, `language?`, `offset?`, `replace?` | Puts subtitles on the video, from an SRT or VTT file, its text, a list, or from what is said in it. Text properties can be given |
-| `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?` | Cuts the pauses out of speech (jump cuts), on all lanes. Music under it and pictures put over it stay whole |
+| `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?` | For videos in which somebody talks: cuts the pauses out (jump cuts), on all lanes. Music under it stays whole. To remove music: delete_clips |
 | `cut_to_beat` | `media?`, `music?`, `duration?`, `beats?`, `music_start?`, `transition?`, `transition_every?`, `motion?`, `look?`, `fit?`, `speed?`, `keep_sound?`, `replace?` | Makes a whole montage in one go: photos and videos cut to the beat of a song, with their best moments |
 | `fit_media` | `clip?`, `style?`, `blur?` | Fills the bars around clips of another shape: with a blurred copy, or by cropping |
 | `match_loudness` | `clip?`, `loudness?` | Makes clips equally loud, as loud as videos on the web. Louder or quieter than now: set "volume" |
@@ -425,7 +425,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 |---|---|---|
 | `render_frame` | `at?`, `width?`, `file?`, `transparent?` | A picture of the video at a moment, and in words what is on screen. Look at your work with it |
 | `contact_sheet` | `count?`, `from?`, `to?` | The whole video at a glance: one small picture for each shot, with times |
-| `check` | `quick?` | Looks for problems people would notice: black gaps, unreadable text, missing files, distorted sound. Do this before exporting |
+| `check` | `quick?` | Looks for problems (black gaps, unreadable text, missing files, distorted sound) and says what is in the video. Do this before exporting |
 | `export_video` | `file?`, `format?`, `quality?`, `size?`, `fps?`, `max_mb?`, `from?`, `to?`, `audio?`, `transparent?`, `overwrite?`, `wait?`, `clip?` | Writes the video to a file, in ~/Movies/chimeraVFX without a path. Long ones go on in the background: export_status |
 | `export_status` | `export?`, `wait?` | How far exports are |
 | `cancel_export` | `export?` | Stops an export |

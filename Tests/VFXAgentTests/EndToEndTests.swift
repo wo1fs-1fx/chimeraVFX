@@ -49,7 +49,7 @@ import VFXRender
             ["op": "apply_look", "clip": "all", "look": "Golden Reel", "strength": 60],
         ]])
         let c = try b.comp
-        #expect(b.ok(["op": "check"]).message.hasPrefix("No problems"), "\(b.run(["op": "check"]).message)")
+        #expect(b.ok(["op": "check"]).message.hasPrefix("Nothing is broken"), "\(b.run(["op": "check"]).message)")
         #expect(b.ok(["op": "contact_sheet"]).picture.map { $0.count > 5000 && $0.count < 1_000_000 } == true)
 
         let r = b.ok(["op": "export_video", "file": .string(out.path), "wait": 100])
@@ -62,7 +62,7 @@ import VFXRender
             let drawn = try #require(Glance(try b.engine.tools.frame(b.project, b.project.main, at: t, side: 640).image)), seen = try film.picture(at: t)
             #expect(seen.mean > 0.05 && seen.change(to: drawn) < 0.05, "at \(t): \(seen.change(to: drawn))")
         }
-        #expect(try film.picture(at: 0.5).change(to: film.picture(at: 3.5)) > 0.02)
+        #expect(try film.picture(at: 0.5).change(to: film.picture(at: 1.5)) > 0.02, "\(made.message)")
         // All of it can be taken back, step by step.
         for _ in 0..<2 { b.ok(["op": "undo"]) }
         #expect(try b.comp.clips.isEmpty)

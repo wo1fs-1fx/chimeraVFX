@@ -96,7 +96,7 @@ import simd
     @Test func turnsAreThoseOfTheWholeTitle() throws {
         let b = try bench("two boxes"), old = b.c.clips, before = boxes(b, 3)
         let r = b.ok(["op": "set", "clip": "c4", "rotation": 90])
-        #expect(r.message.contains("rotation 0° → 90°") && r.message.hasPrefix("The title c1–c4") && r.warnings.contains { $0.contains("all of it changed") }, "\(r)")
+        #expect(r.message.contains("rotation is 90° now, all the time (it was 0°)") && r.message.hasPrefix("The title c1–c4") && r.warnings.contains { $0.contains("all of it changed") }, "\(r)")
         // All of it turned around one point: what lay below lies left of it now.
         let now = boxes(b, 3)
         func middle(_ x: Titles.Box?) -> Vec2 { x.map { ($0.min + $0.max) * 0.5 } ?? Vec2(9999, 0) }

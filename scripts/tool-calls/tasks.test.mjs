@@ -67,13 +67,16 @@ const edits = clips => {
     'a zoom to 150 %': { calls: [orchard.animate({ clip: 'coast', property: 'scale', from: '100', to: '150' }), fade], fails: [2] },
     'a zoom out': { calls: [orchard.animate({ clip: 'coast', property: 'scale', from: '120', to: '100' }), fade], fails: [1, 2, 3, 4] },
     'a zoom for two seconds': { calls: [orchard.animate({ clip: 'coast', property: 'scale', from: '100', to: '120', duration: 2 }), fade], fails: [3, 4] },
-    'a zoom of the other clip': { calls: [orchard.animate({ clip: 'zebra25', property: 'scale', from: '100', to: '120' }), fade], fails: [1, 2, 3, 4] },
+    'a zoom of the other clip': { calls: [orchard.animate({ clip: 'zebra25', property: 'scale', from: '100', to: '120' }), fade], fails: [1, 2, 3, 4, 6] },
+    'a zoom of both clips': { calls: [zoom, orchard.animate({ clip: 'zebra25', property: 'scale', from: '100', to: '120' }), fade], fails: [6] },
+    'a glow that nobody asked for': { calls: [zoom, fade, orchard.add_effect({ clip: 'Hello', effect: 'glow' })], fails: [6] },
+    'an outline so that it can be read': { calls: [zoom, fade, orchard.set({ clip: 'Hello', set: { strokeWidth: 4, strokeColor: 'black' } })] },
     'a larger clip that stands still': { calls: [orchard.set({ clip: 'coast', set: { scale: 120 } }), fade], fails: [1, 2, 3, 4] },
     'a text that fades from its start': { calls: [zoom, orchard.animate({ clip: 'Hello', property: 'opacity', from: '100', to: '0' })], fails: [5] },
     'a text that fades in': { calls: [zoom, orchard.apply_motion({ clip: 'Hello', motion: 'fade in', duration: '0.5' })], fails: [5] },
     'a text that slides away': { calls: [zoom, orchard.apply_motion({ clip: 'Hello', motion: 'Slide to Left', duration: '0.5' })], fails: [5] },
     'the text deleted': { calls: [zoom, orchard.delete_clips({ clip: 'Hello' })], fails: [5] },
-    'the text doubled': { calls: [orchard.animate({ clip: 'c2', property: 'scale', from: '100', to: '120', duration: 'end', ease: 'easyEase' }), orchard.add_title({ texts: ['Hello'] }), orchard.delete_clips({ clip: 'c5' }), orchard.add_title({ texts: ['Hello'] }), orchard.apply_motion({ clip: 'texts', motion: 'fade out', duration: '0.5' })], fails: [5] },
+    'the text doubled': { calls: [zoom, orchard.duplicate({ clip: 'Hello' }), orchard.apply_motion({ clip: 'texts', motion: 'fade out', duration: '0.5' })], fails: [5, 6] },
   }
 
   const vertical = ['create_project', { name: 'City Night', format: 'vertical' }], put = more => four.map(f => city.add_clip({ media: file(f), duration: '3', ...more })), fades = city.add_transition({ clip: 'all' })
@@ -253,5 +256,5 @@ test('the checks of the tasks', { skip, concurrency: 4 }, async t => {
       }
     } finally { await server.end(); rmSync(home, { recursive: true, force: true }) }
   })))
-  if (!process.env.ONLY) await t.test('there are 46 checks', () => assert.equal(Object.values(size).reduce((a, b) => a + b), 46))
+  if (!process.env.ONLY) await t.test('there are 47 checks', () => assert.equal(Object.values(size).reduce((a, b) => a + b), 47))
 })

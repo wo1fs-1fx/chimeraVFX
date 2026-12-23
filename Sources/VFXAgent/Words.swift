@@ -74,6 +74,7 @@ enum Words {
         inkDrawing: ink, line art
         vhs: vcr, tape, old tape, video tape, old video tape, videotape, retro tape, retro, vaporwave, 90s, nineties
         broadcast80s: 80s, eighties
+        bling: sparkle, sparkles, sparkling
         crt: tv, old tv, retro tv, television, monitor, scan lines, scanlines, tv scanlines, tv lines
         securityCam: cctv, security camera, surveillance
         filmGrain: grain, grainy, noise, film noise
@@ -144,7 +145,7 @@ enum Words {
         vinyl: record, crackle
         """
     private static let transitions = """
-        crossfade: fade, dissolve, cross dissolve, mix, blend, smooth, default, distance, simple
+        crossfade: fade, dissolve, cross dissolve, mix, blend, smooth, default, distance, simple, cross, x fade, crossing, fade cross, cross blend
         dipToColor: dip, fade to black, fade through black, dip to black, black, fade from black, fade out, fade in, fade to white, dip to white, fade through white
         dipToColor.color=#808080: fadegrays
         blurDissolve: blur, cross blur, motion blur, blur fade, hblur
@@ -404,8 +405,11 @@ enum Words {
         var sure = true
         /// The argument of the command that names it.
         var arg: String { command.drop { $0 != "_" }.dropFirst().description }
-        /// “Rise” is a motion: use apply_motion.
-        var hint: String { "“\(name)” is \(what): use \(command)." }
+        /// “Rise” is a motion: use apply_motion {"clip": "<the clip>", "motion": "Rise"}. The command alone was followed by its name as the value.
+        var hint: String {
+            let clip: JSON? = ["add_generator": nil, "add_title": nil, "add_transition": .some("<the clip after the cut>"), "apply_look": .some("all")][command] ?? .some("<the clip>")
+            return "“\(name)” is \(what): use \(Show.call(command, .object([arg: .string(name), "clip": clip, "texts": command == "add_title" ? ["<your words>"] : nil].compactMapValues { $0 })))."
+        }
     }
 
     /// Where something is that was looked for in the wrong place: “Rise” is a motion, for apply_motion. What is really called that goes first, then

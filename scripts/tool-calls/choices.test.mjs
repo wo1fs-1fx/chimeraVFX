@@ -69,8 +69,8 @@ const answers = {
     wrong: [['duck_music', {}], ['set', { clip: 'all', set: { volume: 50 } }], ['set', { clip: 'c9', set: { muted: true } }]],
   },
   two: {
-    right: [['delete_clips', { clip: 'c3, c5' }], [['delete_clips', { clip: 'Clouds' }], ['delete_clips', { clip: 'Stripes' }]]],
-    wrong: [['delete_clips', { clip: 'c3' }], ['delete_clips', { clip: 'all' }], ['remove_effect', { clip: 'c3, c5', effect: 'all' }]],
+    right: [['delete_clips', { clip: 'c3, c5' }], [['delete_clips', { clip: 'Clouds' }], ['delete_clips', { clip: 'Stripes' }]], { turns: [['delete_clips', { clip: 'c3' }], ['delete_clips', { clip: 'c5' }]] }],
+    wrong: [{ turns: [['delete_clips', { clip: 'c3' }], ['delete_clips', { clip: 'c2' }]] }, { turns: [['delete_clips', { clip: 'c3' }]] }, ['delete_clips', { clip: 'all' }], ['remove_effect', { clip: 'c3, c5', effect: 'all' }]],
   },
   plain: {
     right: [['add_clip', { media: 'm10' }], [['add_clip', { media: 'zebra25', after: 'c5' }], ['render_frame', { at: '87' }]]],
@@ -145,6 +145,8 @@ const server = createServer((q, r) => {
     const { model, messages } = JSON.parse(body), asked = messages.findLast(m => m.role === 'user').content, task = tasks.find(t => asked.startsWith(t.prompt.split('{home}')[0]))
     const [, kind, n] = model.match(/^(right|wrong)-(\d)$/) || [], home = asked.match(/ (\/.*)\/start\.mp4/)?.[1]
     let a = kind ? answers[task.name][kind][n] : model === 'silent' ? '' : model
+    // One call after the other, and then a word.
+    if (a?.turns) a = a.turns[messages.filter(m => m.role === 'assistant').length] ?? 'They are gone.'
     const last = Array.isArray(a?.[0]) && typeof a.at(-1) === 'string' && a.at(-1)
     if (last) a = messages.at(-1).role === 'tool' ? last : a.slice(0, -1)
     const calls = Array.isArray(a) && [Array.isArray(a[0]) ? a : [a]].flat().map(([name, args], i) => ({ id: `call_${i}`, type: 'function', function: { name, arguments: JSON.stringify({ project: name === 'create_project' ? undefined : 'orchard', ...args }).replaceAll('{home}', home) } }))

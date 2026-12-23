@@ -227,7 +227,7 @@ enum Read {
     /// "large" and "subtle": so many times what is usual, or so much of the most where nothing is usual.
     static let degrees: [String: (times: Double, part: Double)] = Dictionary([
         (["tiny", "verylow", "verysmall", "veryweak", "minimal"], (0.3, 0.1)), (["low", "small", "subtle", "light", "soft", "weak", "slight", "mild", "gentle"], (0.6, 0.2)),
-        (["medium", "normal", "moderate", "default", "regular", "standard", "average"], (1, 0.4)), (["high", "large", "strong", "big", "intense"], (1.5, 0.65)), (["heavy", "veryhigh", "verystrong", "verylarge"], (1.8, 0.8)),
+        (["medium", "normal", "moderate", "default", "regular", "standard", "average"], (1, 0.4)), (["high", "large", "strong", "big", "intense"], (1.5, 0.7)), (["heavy", "veryhigh", "verystrong", "verylarge"], (1.8, 0.8)),
         (["extreme", "huge", "max", "maximum", "extralarge", "giant", "massive"], (2.2, 1)),
     ].flatMap { words, v in words.map { ($0, v) } }) { a, _ in a }
 
@@ -236,6 +236,8 @@ enum Read {
         // Low is quiet, not a little less than full.
         if s.id == "volume" { return min(100, 125 * d.part).rounded() }
         // The letters of a text count in the frame's own pixels.
+        // (Half as much again of a quarter isn't strong yet: a share of the whole is one at 70 %.)
+        if s.unit == .percent, top == 100, s.range?.lowerBound == 0, d.times > 1 { return max(min(top, s.def.number * d.times), top * d.part).rounded() }
         let usual = s.def.number, v = usual == 0 ? top * d.part : min(top, usual * d.times) * (s.id == "size" && s.unit == .px && scene.frame != .zero ? min(scene.frame.x, scene.frame.y) / 1080 : 1)
         return s.integer || abs(v) >= 10 ? v.rounded() : (v * 100).rounded() / 100
     }
@@ -312,6 +314,8 @@ enum Read {
         if let t = j.text ?? j.array?.compactMap(\.text).joined(separator: " "), let spot = ParamSpec.namedSpot(t) {
             if s.isPosition { return .point(place(spot, scene)) }
             if s.unit == .percent, !s.isLinked { return .point(spot) }
+            // (An anchor counts from the middle of the clip.)
+            if s.id == "anchor", spot == Vec2(50, 50) { return s.def }
         }
         // {"x": "center", "y": 200}: a word for one side or both.
         let sides = j.array ?? [j.first("x"), j.first("y")].compactMap { $0 }

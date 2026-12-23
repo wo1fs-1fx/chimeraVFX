@@ -59,6 +59,14 @@ public final class CommandEngine: @unchecked Sendable {
     /// Whoever was told and asks once more, with nothing changed in between, wants a new one. (Small models would ask for ever.)
     func insists(_ who: String, on p: Project) -> Bool { lock.withLock { told[who + "/" + p.id] == p.comps } }
 
+    /// Where the files of a project came from. (Of what lies in a folder for temporary things the project knows only its own copy.)
+    private var folders: [ID: [String]] = [:]
+    func folders(of project: ID) -> [String] { lock.withLock { folders[project] ?? [] } }
+    func remember(filesOf paths: [String], in project: ID) {
+        let new = paths.filter { $0.hasPrefix("/") }.map { ($0 as NSString).deletingLastPathComponent }
+        lock.withLock { folders[project] = Array((folders[project] ?? []).filter { !new.contains($0) } + new.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }).suffix(8) }
+    }
+
     public init(host: CommandHost) {
         self.host = host
         _ = CommandEngine.library

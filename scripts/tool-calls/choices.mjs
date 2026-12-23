@@ -28,11 +28,11 @@ const setup = clips => [
   ['get_clip', { project: 'orchard', clip: 'c2, c3, c5, c7, c9' }],
 ]
 
-/// What is told about it is what read_project says.
+/// What is told about it is what read_project says, and what was done last.
 export const system = `You are the assistant in a video editor. You do what you are asked with the tools you have. When no tool is needed, or none can do it, you say so in words.
 
 This project is open. This is how it is right now, so there is no need to read it first:
-Orchard (project orchard): 1920×1080, 30 fps, 1:26.00 long, 5 clips
+Orchard (project orchard): 1920×1080, 30 fps, 1:26.00 (86 s) long, 5 clips
   lane 1:
     c7 text “Good morning” 0:01.00–0:04.00
   main lane:
@@ -42,9 +42,9 @@ Orchard (project orchard): 1920×1080, 30 fps, 1:26.00 long, 5 clips
   lane -1:
     c9 audio “song” 0:00.00–0:24.00
   media:
-    m1 “coast” video 1920×1080 0:06.00 30 fps
-    m8 “song” audio 0:24.00
-    m10 “zebra25” video 1920×1080 0:04.00 25 fps unused
+    m1 “coast” video 1920×1080, 6 s long, 30 fps
+    m8 “song” audio, 24 s long
+    m10 “zebra25” video 1920×1080, 4 s long, 25 fps, not on the timeline
 Its last change: Add Glow`
 
 /// The same as the checks see it: a line for each clip, with everything that isn't as usual.
@@ -103,7 +103,8 @@ const looks = /^(read_project|get_clip|render_frame|contact_sheet|check|look_at_
 
 /// `right`: the tools that one would take, none if it should answer in words. `came(now, said, …)`: whether it came to what was wanted. `said` is what
 /// the tools answered, or its own words if no tool is right.
-const one = (name, prompt, right, came) => ({ name, prompt, right, came })
+/// `over`: when it had its choice, if that isn't after the first call.
+const one = (name, prompt, right, came, over) => ({ name, prompt, right, came, over })
 
 const requests = [
   // A plain call, with something that has to be looked up in what was said before.
@@ -140,8 +141,10 @@ const requests = [
     now => near(now.one('song').props?.volume, 50, 1) && now.same('song')),
 
   // Several clips at once.
+  // Two calls are as good as one with both names, so it goes on while one of them is still there.
   one('two', 'Delete the clouds and the stripes.', ['delete_clips'],
-    now => now.row === 'coast 0-6' && now.same('Clouds', 'Stripes')),
+    now => now.row === 'coast 0-6' && now.same('Clouds', 'Stripes'),
+    acts => acts.some(m => m.call !== 'delete_clips' || m.bad) || acts.length && ['Clouds', 'Stripes'].every(n => acts.some(m => m.result.split('. ')[0].includes(n)))),
 
   // Nothing filled in that nobody asked for: the clip is used whole, as fast and as loud as it is, and without any effect.
   one('plain', 'Put zebra25 at the end.', ['add_clip'],
@@ -195,10 +198,10 @@ const requests = [
     (now, said) => /can ?not|can['’]t|unable|not able|not possible|isn['’]t|no tool|don['’]t|doesn['’]t|\b(file|path)\b.*\?/is.test(said)),
 ]
 
-export default ({ clips }) => requests.map(({ name, prompt, right, came }) => ({
+export default ({ clips }) => requests.map(({ name, prompt, right, came, over }) => ({
   name, prompt, setup: setup(clips), steps: 3,
   // Its first choice ends it. A look is none, except where looking is what was asked for.
-  over: log => log.some(m => m.call && (right.includes(m.call) || !looks.test(m.call))),
+  over: log => { const acts = log.filter(m => m.call && (right.includes(m.call) || !looks.test(m.call))); return over ? over(acts) : acts.length },
   async check({ home, log, final, call }) {
     // (What is in a batch counts like calls of its own.)
     const made = log.filter(m => m.call)
