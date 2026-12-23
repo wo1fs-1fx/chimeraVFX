@@ -1032,6 +1032,17 @@ import VFXRender
         #expect(try joined() == 0)
     }
 
+    /// “Vhs” is what an effect is called, and that lies over all shots as a look does. A “style” or “mood” is a look when there is one for the word.
+    @Test func whatLiesOverAMontage() throws {
+        let b = try Bench.trip(), files: [JSON] = [Material.beach, Material.street].map { .string($0.path) }
+        for (name, word, type, says) in [("style", "cinematic", "chimeraFX", "“Golden Reel” lies over all of it."), ("look", "vhs", "vhs", "“VHS Tape” lies over all of it."), ("effect", "subtle vhs", "vhs", "“VHS Tape” lies over all of it."), ("mood", "warm and moody", "chimeraFX", "“Candle Room” lies over all of it.")] {
+            let r = b.ok(["op": "cut_to_beat", "duration": 4, "music": .string(Material.song.path), "media": .array(files), "replace": true, name: .string(word)]), all = try b.comp.clips
+            #expect(all.last { $0.kind == .adjustment }?.effects.map(\.type) == [type] && all.allSatisfy { $0.transitionIn == nil } && r.message.contains(says), "\(name) \(word): \(r.all)")
+        }
+        // (It takes the place of the one before, and doesn't come on top of it.)
+        #expect(try b.comp.clips.filter { $0.kind == .adjustment && $0.effects.map(\.type) == ["vhs"] }.count == 1)
+    }
+
     /// "Music makes a big difference: add_clip with a sound file." Two of three models made up a file then, and one told the person that the video was not done.
     @Test func aSilentVideoIsNoTask() throws {
         let b = try Bench.colors(), r = b.ok(["op": "check"])

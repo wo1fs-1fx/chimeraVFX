@@ -267,7 +267,13 @@ import VFXRender
         let r = b.ok(["op": "apply_look", "clip": "c3", "look": "a bit warmer"])
         #expect(r.message.contains("the look “Honey Hour” with your changes: Warm / Cool (Warmer 39.5") && r.warnings == ["“a bit warmer” is no look, so “temperature” was changed by 17.5."], "\(r.all)")
         #expect(b.ok(["op": "apply_look", "clip": "c3", "look": "less saturated"]).message.contains("(Sat 60%"))
-        b.no(["op": "add_adjustment", "at": 0, "duration": 1, "look": "more contrast"], #"{"look":{"contrast":35}}"#, #"apply_look {"clip": "<the clip>", "contrast": "+=35"}"#)
+        b.no(["op": "set_effect", "clip": "c3", "effect": "chimeraFX", "settings": ["look": "film grain"]], #"“Film Grain” is an effect: use add_effect {"clip": "c3", "effect": "Film Grain"}"#)
+        b.no(["op": "set_effect", "clip": "c3", "effect": "chimeraFX", "settings": ["look": "more contrast"]], #"{"look":{"contrast":35}}"#, #"apply_look {"clip": "c3", "contrast": "+=35"}"#)
+        // Over everything it is the same, but there is no look yet that could change.
+        func over(_ w: String) throws -> (said: [String], effects: [Effect]) { let r = b.ok(["op": "add_adjustment", "at": 0, "duration": 1, "look": .string(w)]); return (r.warnings, try b.clip(r.clip).effects) }
+        for (w, id) in ["film grain": "filmGrain", "vhs": "vhs", "strong vignette": "vignette"] { #expect(try over(w).effects.map(\.type) == [id], "\(w)") }
+        let own = try over("more contrast")
+        #expect(own.said == ["“more contrast” is no look, so “contrast” was set to 35."] && own.effects.map(\.type) == ["chimeraFX"], "\(own.said)")
     }
 
     /// All of the words count, whichever comes first: warm and moody is no blue night. What no look is gets none.
