@@ -23,8 +23,8 @@ enum Style {
         var details: [String] { said.map(\.text) }
         /// Settings that are to be more or less than they are. The numbers in `ops` are for a clip that has nothing of it yet.
         var than: [ID: Dose] = [:]
-        /// The setting that was spoken of last: “noise, but not too strong”.
-        private(set) var last: ParamSpec?
+        /// The setting that was spoken of last without a word for how much: “noise, but not too strong”.
+        fileprivate(set) var last: ParamSpec?
         /// Percent of a stack: it has no setting for that.
         private(set) var share: Double?
         /// Of what is to be left out: only that much less of it.
@@ -43,7 +43,7 @@ enum Style {
             said.removeAll { $0.id == s.id }
             said.append((s.id, "\(s.name.lowercased()) \(s.describe(.number(v)))"))
             than[s.id] = d.flatMap { $0.isThan ? $0 : nil }
-            last = s
+            last = d?.much == .some ? s : nil
         }
 
         /// So much of it: 50% of a glow lets through half of it, 200% is twice as strong.
@@ -698,14 +698,24 @@ enum Style {
     /// What words say about the settings of one effect: "strong tracking errors", "heavy noise, no flicker". Only with a word for how much.
     /// `now` is what it has, for “more” and “less”; `left` are the words nothing came of.
     static func settings(_ text: String, of d: EffectDef, now: [String: Prop]? = nil) -> (values: [String: JSON], said: String, left: [String])? {
-        var p = effect(d), left: [String] = []
+        var p = effect(d), left: [String] = [], named: (spec: ParamSpec, words: String)?
         for phrase in clean(text).components(separatedBy: CharacterSet(charactersIn: ",;\n")) where !Easing.key(phrase).isEmpty {
-            let verbs = ["increase": "more", "raise": "more", "boost": "more", "reduce": "less", "decrease": "less", "lower": "less"]
+            let verbs = ["increase": "more", "raise": "more", "boost": "more", "reduce": "less", "decrease": "less", "lower": "less"], said = phrase.trimmingCharacters(in: .whitespaces)
             let w = ["with"] + phrase.split(separator: " ").flatMap { Double($0) == nil ? Op.words(String($0)) : [String($0)] }.map { verbs[$0] ?? $0 }
-            guard w.contains(where: { isMuch($0) || Double($0) != nil }) else { left.append(phrase.trimmingCharacters(in: .whitespaces)); continue }
+            guard w.contains(where: { isMuch($0) || Double($0) != nil }) else {
+                // “Large radius” means the same in a list as on its own.
+                if w.count > 2, let s = setting(w[w.count - 1], d, any: true), case let how = w[1..<(w.count - 1)].joined(separator: " "), Read.degree(how) != nil,
+                   let v = try? Read.value(.string(how), s, old: s.def, Read.Scene(frame: .zero), note: { _ in }) { p.set(s, v.number) }
+                else if named == nil, let s = setting(w.dropFirst().joined(), d, any: true) { named = (s, said) } else { left.append(said) }
+                continue
+            }
             if !details(&p, w, 0, isStyle: { _ in false }, false, any: true).isEmpty { continue }
-            if let (n, _) = share(w, 0, 1) { p.take(n) } else if !p.take(bare: w, plain: false) { left.append(phrase.trimmingCharacters(in: .whitespaces)) }
+            // “Noise, but not too strong”
+            if let n = named { p.last = n.spec }
+            if let (v, _) = share(w, 0, 1) { if let n = named { p.set(n.spec, v) } else { p.take(v) } } else if !p.take(bare: w, plain: false) { left.append(said); continue }
+            named = nil
         }
+        if let named { left.append(named.words) }
         if let now { p.count(from: now, d) }
         guard let s = p.ops[0]["settings"]?.object, !s.isEmpty else { return nil }
         return (s, Read.list(p.details), left)

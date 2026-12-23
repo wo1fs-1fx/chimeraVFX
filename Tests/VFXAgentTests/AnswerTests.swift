@@ -71,6 +71,11 @@ import VFXRender
             b.ok(["op": "set_effect", "clip": "c5", "effect": "vhs", "preset": .string(words)])
             #expect(try b.clip("c5").effects[0].params["noise"]?.value == .number(noise), "\(words)")
         }
+        // “Not too strong” is about what was named without a word for how much, or else about all of it.
+        for (words, set, left) in [("noise, but not too strong", ["noise": 16.0], ""), ("large radius, not too strong", ["radius": 66, "amount": 40], ""), ("large radius, low flurb", ["radius": 66], "“low flurb” was left out.")] as [(String, [String: Double], String)] {
+            let r = b.ok(["op": "add_effect", "clip": "c6", "effect": .string(set["noise"] == nil ? "glow" : "vhs"), "preset": .string(words), "called": .string(words)]), e = try b.clip("c6").effects.last
+            #expect(e?.params.mapValues(\.value.number) == set && r.all.contains(left.isEmpty ? "so it was read as" : left), "\(words): \(r.all)")
+        }
         b.ok(["op": "set_effect", "clip": "c5", "effect": "vhs", "settings": ["tracking": 100]])
         #expect(b.ok(["op": "set_effect", "clip": "c5", "effect": "vhs", "preset": "more tracking errors"]).message.hasPrefix("Nothing to change"))
         // What fits nothing is said, with all there are.
