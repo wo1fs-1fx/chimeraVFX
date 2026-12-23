@@ -145,10 +145,11 @@ const plain = (c, color, effects = []) => ({ ...c, kind: 'solid', effects, props
 const painted = (c, color) => ({ ...c, effects: [{ id: 'paint', type: 'gradientMap', params: Object.fromEntries([1, 2, 3, 4, 5].map(i => [`color${i}`, color])) }, ...(c.effects || []).filter(e => e.type === 'fillBars')] })
 
 /// Where one video goes over into the next. In turn they become red and blue: in a crossfade every pixel in the middle of the picture is some of both and
-/// as bright as before. In wipes and glitches some are still the one and some the other already, and a dip or a flash is darker or brighter.
+/// as bright as before. In wipes and glitches some are still the one and some the other already, and a dip or a flash is darker or brighter. (They have to
+/// keep their shape: what fills an upright frame is much wider than it, and can lie far to one side.)
 async function crossfades(x, p, fps) {
   const l = shots(p), fades = []
-  for (const f of await film(x, p, { fps, change: c => l.includes(c) ? [plain(c, l.indexOf(c) % 2 ? '#0000FF' : '#FF0000')] : [] })) {
+  for (const f of await film(x, p, { fps, change: c => l.includes(c) ? [painted(c, l.indexOf(c) % 2 ? '#0000FF' : '#FF0000')] : [] })) {
     if (!everyPixel(f, (r, g, b) => r > 2 && b > 2 && g < 12 && near(r + b, 255, 12), 0.1)) continue
     if (fades.length && f.t - fades.at(-1).to < 1.5 / fps) fades.at(-1).to = f.t; else fades.push({ from: f.t, to: f.t })
   }
@@ -240,12 +241,12 @@ export default ({ clips }) => {
         // Whatever makes the looks and the crossfade was asked for. Where the two pictures overlap for it, the second one and the end come up to a second earlier.
         const earlier = Math.min(1, Math.max(0, 10 - last(clipsOf(p)))), when = t => t < 5.4 ? t : t > 6.1 ? t + earlier : null
         const what = beside(x, { when, free: { coast: /^(effect|transitionOut)/, zebra25: /^(effect|transitionIn)/ } })
-        return { ...what, l: shots(p), a: a.map(e => e.type), b: b.map(e => e.type), tape: b.find(e => e.type === 'vhs'), fades: await crossfades(x, p, 15) }
+        return { ...what, l: shots(p), a: a.map(e => e.type), b: b.map(e => e.type), errors: Math.max(...b.filter(e => e.type === 'vhs').map(e => number(e.params?.tracking) ?? 25)), fades: await crossfades(x, p, 15) }
       },
       checks: [
         ({ a, b }) => [a.includes('oilPaint') && !b.includes('oilPaint'), `on the first clip: ${list(a, 'no effect')}`],
         ({ a, b }) => [b.includes('vhs') && !a.includes('vhs'), `on the second clip: ${list(b, 'no effect')}`],
-        ({ tape }) => [tape && (number(tape.params?.tracking) ?? 25) >= 50, tape ? `the tape's tracking errors are at ${say(number(tape.params?.tracking) ?? 25)} % (25 is usual)` : 'there is no tape with tracking errors'],
+        ({ errors }) => [errors >= 50, errors >= 0 ? `the tape's tracking errors are at ${say(errors)} % (25 is usual)` : 'there is no tape with tracking errors'],
         // (Its first and last pictures can't be told from plain ones.)
         ({ l, fades, seconds = fades.map(f => f.to - f.from + 1 / 15) }) => [l.length === 2 && fades.length === 1 && near(seconds[0], 0.5, 0.12), fades.length ? `a crossfade of about ${say(seconds)} s` : 'there is no crossfade'],
         nothingElse,
@@ -255,10 +256,10 @@ export default ({ clips }) => {
       name: 'pushin', setup: [...orchard, ['add_text', { project: 'orchard', text: 'Hello', at: 1, duration: 3 }]],
       prompt: 'In the project "Orchard", let the first clip slowly zoom in from 100% to 120% over its whole length, with a soft start and end (easy ease). And let the text "Hello" fade out during its last half second.',
       async look(x) {
-        const p = named(x.home, 'orchard'), a = shots(p)[0], isText = c => c.kind === 'text' || c.kind === 'comp'
-        // A white box that is half as wide as the frame takes the video's place, with its movement.
+        const p = named(x.home, 'orchard'), coast = shots(p).filter(c => source(p, c) === 'coast'), isText = c => c.kind === 'text' || c.kind === 'comp'
+        // A white box that is half as wide as the frame takes the video's place, with its movement. (It can be in several pieces.)
         const box = { color: '#FFFFFF', cropLeft: 25, cropRight: 25, cropTop: 25, cropBottom: 25 }
-        const frames = a ? await film(x, p, { change: c => c === a ? [{ ...plain(c, '#FFFFFF'), props: { ...c.props, ...box } }] : c.kind === 'null' ? [c] : [], from: a.start, to: end(a), fps: 10 }) : []
+        const frames = coast.length ? await film(x, p, { change: c => coast.includes(c) ? [{ ...plain(c, '#FFFFFF'), props: { ...c.props, ...box } }] : c.kind === 'null' ? [c] : [], from: first(coast), to: last(coast), fps: 10 }) : []
         const zoom = frames.map(({ width, height, rgb }) => rgb.subarray((height >> 1) * width * 3, ((height >> 1) + 1) * width * 3).reduce((s, v) => s + v, 0) / 7.65 / width * 2)
         const texts = clipsOf(p).some(isText) ? await film(x, p, { change: c => isText(c) ? [c] : [], frame: gray, from: 0, to: 6, fps: 15 }) : []
         const part = k => zoom[Math.round((zoom.length - 1) * k)]
