@@ -157,6 +157,15 @@ import VFXCore
         }
     }
 
+    /// Whoever takes the table elsewhere looks the tools up in full.json. What isn't there is named.
+    @Test func toolsThatAreNotShown() {
+        let shown = Set(ToolLists.full.map(\.op.name)), projects = (Self.table["projects"]?.object ?? [:]).values.flatMap { $0["calls"]?.array ?? [] }
+        let means = Self.list("calls").compactMap { $0["means"] } + Self.list("talks").flatMap { $0["means"]?.array ?? [] } + projects
+        let used = means.flatMap { m in [m["name"]?.text ?? "?"] + (m["arguments"]?["ops"]?.array ?? []).compactMap { $0["op"]?.text } }
+        let hidden = Set(used).subtracting(shown).sorted(), said = Self.table["about"]?["docs"]?.text ?? ""
+        #expect(said.contains(Read.list(hidden, "and") + " aren't in it"), "\(hidden)")
+    }
+
     @Test func toolsOfOtherPrograms() {
         _ = CommandEngine.library
         for (word, name) in Self.table["tools"]?.object ?? [:] {

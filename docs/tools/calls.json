@@ -8,7 +8,7 @@
   "wrapped": "One call in the forms that calls arrive in, where a program takes them from anywhere (here its web API and its command line). A form is no mistake, so the answer doesn't speak of it.",
   "talks": "Calls over one connection, one after the other. “says” has to be in the answer and “saysNot” must not be; “same” is the same answer as the one before; “picture” is whether a picture comes with it. “means” are calls that lead to the same projects; none if nothing changes.",
   "tools": "What tools are called elsewhere, and the one that does it here.",
-  "docs": "The tools are described in full.json. add_mask, add_solid, delete_project, group and update_project aren't in it: models aren't shown them, but they work.",
+  "docs": "The tools are described in full.json. add_mask, add_solid, delete_project and group aren't in it: models aren't shown them, but they work.",
   "proof": "The test CallTableTests.swift plays every line against the program. A new line needs nothing else."
 },
 "projects": {
