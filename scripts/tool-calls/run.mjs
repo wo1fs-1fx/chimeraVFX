@@ -228,9 +228,11 @@ async function run(task, turn) {
       if (task.over?.(log)) break
       if (step > (task.steps || options.steps)) { if (!task.steps) trouble = `not finished after ${options.steps} turns`; break }
       const j = await chat(messages, tools), { message, finish_reason } = j.choices[0], wanted = (message.tool_calls || []).map((c, i) => understood(c, `call_${step}_${i}`)), said = message.content?.trim() || ''
+      const thoughts = message.reasoning || message.reasoning_content
+      // A server whose graphics processor failed can say that all is well and send nothing, again and again. A model that has nothing to say has at least read what it was asked.
+      if (!wanted.length && !said && !thoughts && j.usage && !j.usage.prompt_tokens && !j.usage.completion_tokens) throw new Error('the model server answered with nothing at all, not one token was read. If it goes on like that, start it anew.')
       context = Math.max(context, j.usage?.prompt_tokens || 0); written += j.usage?.completion_tokens || 0
       messages.push({ role: 'assistant', content: message.content || '', ...(wanted.length && { tool_calls: wanted.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.sent } })) }) })
-      const thoughts = message.reasoning || message.reasoning_content
       if (thoughts) log.push({ thinks: thoughts })
       if (wanted.length && said) log.push({ says: said })
       // Models that think often have the answer in their thoughts and send nothing. Without a word that would count as finished.

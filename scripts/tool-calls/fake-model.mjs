@@ -11,6 +11,7 @@
 //   "says": "It is 21 degrees."      "thinks": "I have to look that up."
 //   "cut": true                      it ran out of tokens there
 //   "fails": 500                     no answer, but this error of the server
+//   "lost": true                     “200 OK” with nothing in it and no token counted, as servers send it whose graphics processor failed
 //   "waits": 5                       seconds before it answers
 //
 // Which turn it is, is counted from the model's messages in the request, and from what failed before. A request that has no more of them than one that was
@@ -26,7 +27,7 @@ import { fileURLToPath } from 'node:url'
 /// Starts it. The server that comes back has an `address`, and in `asked` every request it got: what an app sends is worth a test, too. `keep` gets them
 /// as they come.
 export async function fakeModel(turns, port = 0, keep = () => {}) {
-  let failed = 0, answered = -1
+  let failed = 0, answered = -1, lost = null
   const asked = [], model = 'fake', pieces = s => String(s || '').match(/[^]{1,12}/gu) || []
   const server = createServer(async (q, r) => {
     let text = ''
@@ -48,25 +49,29 @@ export async function fakeModel(turns, port = 0, keep = () => {}) {
     const isOdd = c => { try { return typeof c.function.arguments === 'string' && !JSON.parse(c.function.arguments) } catch { return true } }
     if (body.messages.some(m => m?.tool_calls?.some(isOdd))) return fail(400, 'invalid tool call arguments')
     const said = body.messages.filter(m => m?.role === 'assistant').length
+    // (An app may ask again after an answer with nothing in it, or go on with that in the talk.)
+    if (lost !== null && said > lost) failed--
+    lost = null
     if (said <= answered) (failed = 0, answered = -1)
     const n = said + failed, turn = turns[Math.min(n, turns.length - 1)]
     if (turn.waits) await pause(turn.waits * 1000)
     if (turn.fails) { failed++; return fail(turn.fails, 'It fails, as it was told to.') }
+    if (turn.lost) { failed++; lost = said }
     const calls = (turn.calls || []).map((c, i) => ({ id: `call_${n}_${i}`, type: 'function', function: { name: c.name, arguments: typeof c.arguments === 'string' ? c.arguments : JSON.stringify(c.arguments ?? {}) } }))
-    const says = turn.says || '', thinks = turn.thinks, usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }
+    const says = turn.says || '', thinks = turn.thinks, usage = turn.lost ? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } : { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }
     if (ollama) {
       // Arguments are no string here, so broken ones can't be sent.
       let tool_calls
       try { tool_calls = calls.map((c, index) => ({ id: c.id, function: { index, name: c.function.name, arguments: JSON.parse(c.function.arguments) } })) } catch (e) { failed++; return fail(500, `The call can't be read: ${e.message}`) }
-      answered = said
+      if (!turn.lost) answered = said
       const line = (message, end) => ({ model, created_at: new Date().toISOString(), message: { role: 'assistant', content: '', ...message }, done: !!end, ...end })
-      const end = { done_reason: turn.cut ? 'length' : 'stop', prompt_eval_count: 1, eval_count: 1 }, last = calls.length ? { tool_calls } : {}
+      const end = { done_reason: turn.cut ? 'length' : 'stop', ...(!turn.lost && { prompt_eval_count: 1, eval_count: 1 }) }, last = calls.length ? { tool_calls } : {}
       if (body.stream === false) return send(line({ content: says, ...(thinks && { thinking: thinks }), ...last }, end))
       r.writeHead(200, { 'content-type': 'application/x-ndjson' })
       for (const l of [...pieces(thinks).map(thinking => line({ thinking })), ...pieces(says).map(content => line({ content })), ...(calls.length ? [line(last)] : []), line({}, end)]) r.write(JSON.stringify(l) + '\n')
       return r.end()
     }
-    answered = said
+    if (!turn.lost) answered = said
     const finish_reason = turn.cut ? 'length' : calls.length ? 'tool_calls' : 'stop'
     if (!body.stream) return send({ id: 'fake', object: 'chat.completion', created: 0, model, usage, choices: [{ index: 0, finish_reason, message: { role: 'assistant', content: says, ...(thinks && { reasoning_content: thinks }), ...(calls.length && { tool_calls: calls }) } }] })
     // The arguments of a call come in pieces, and the pieces are no JSON.

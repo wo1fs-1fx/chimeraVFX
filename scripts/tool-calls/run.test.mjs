@@ -142,6 +142,13 @@ export default () => [
       assert.match(dead.text, /The MCP server ended \(3\)\. That was during die/)
       assert.ok(dead.seconds < 20)
     })
+    test('an answer without a single token comes from the server, not from the model', async () => {
+      const [once, middle] = await Promise.all([run([{ lost: true }, lisbon, done]), run([lisbon, { lost: true }])])
+      assert.match(once.text, /----  weather: no result: the model server answered with nothing at all[^]*PASS  weather: 2 of 2 checks, 1 calls/)
+      assert.equal(once.code, 0)
+      assert.match(middle.text, /1 more have no result/)
+      assert.doesNotMatch(middle.text, /PASS|FAIL|one empty reply/)
+    })
     test('servers that are strange', async () => {
       const [asks, stubborn, locked, gone, none] = await Promise.all([run([lisbon, done], { how: 'asks' }), run([calls('number'), done], { how: 'stubborn' }), run([done], { how: 'locked' }), run([done], { how: 'gone' }), node(join(here, 'run.mjs'), '--server', 'there-is-no-such-server', '--tasks', tasks, '--url', 'http://127.0.0.1:9')])
       assert.match(asks.text, /PASS/)
@@ -227,6 +234,20 @@ export default () => [
     const others = [['/api/generate', { model: 'fake', keep_alive: -1 }, 'POST', 200], ['/api/delete', { model: 'fake' }, 'DELETE', 404], ['/v1/chat/completions', null, 'POST', 400], ['/', null, 'HEAD', 400], ['/v1/chat/completions', null, 'OPTIONS', 204], ['/v1/models', null, 'GET', 200]]
     for (const [path, body, method, status] of others) assert.equal((await send(path, body, method)).status, status, `${method} ${path}`)
     assert.deepEqual(kept, model.asked)
+    model.close()
+  })
+
+  test('answers with nothing in them, whether an app keeps them or asks again', async () => {
+    const model = await fakeModel([{ lost: true }, calls('number'), { lost: true }, { lost: true }, done])
+    for (const path of ['/v1/chat/completions', '/api/chat']) for (const keeps of [false, true, false]) {
+      const talk = [{ role: 'user', content: 'Which number?' }], got = []
+      for (let i = 0; i < 5; i++) {
+        const j = await (await fetch(model.address + path, { method: 'POST', body: JSON.stringify({ messages: talk, stream: false }) })).json(), m = j.message || j.choices[0].message, tokens = j.usage?.prompt_tokens ?? j.prompt_eval_count ?? 0
+        got.push(tokens ? m.tool_calls ? 'call' : m.content : 'nothing')
+        if (tokens || keeps) talk.push({ role: 'assistant', content: m.content })
+      }
+      assert.deepEqual(got, ['nothing', 'call', 'nothing', 'nothing', 'It is 21 degrees.'], `${path} ${keeps}`)
+    }
     model.close()
   })
 }
