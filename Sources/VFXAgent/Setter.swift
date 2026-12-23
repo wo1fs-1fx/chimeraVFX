@@ -538,8 +538,23 @@ struct Setter {
         return []
     }
 
+    /// Width and height in pixels where a clip takes percent: "960x540", {"width": 960, "height": 540}, or two numbers so large that nobody means percent.
+    /// nil for all that is in percent. (A shape has a size in pixels, and that of a text is the one of its letters.) `all` are the sizes of one movement: they
+    /// are counted in the same way.
+    static func pixels(_ name: String, _ v: JSON, _ k: Clip, of all: [JSON] = [], note: (String) -> Void) -> JSON? {
+        let key = Easing.key(name), isSize = key == "size", text = v.double == nil ? v.text?.lowercased() : nil
+        guard isSize || ["scale", "zoom"].contains(key), k.spec("scale") != nil, k.spec("width") == nil, k.spec("shapeSize") == nil, !isSize || k.spec("size") == nil,
+              let n = Read.numbers(text.map { .string($0.replacingOccurrences(of: "px", with: " ")) } ?? v), n.count == 2, n.allSatisfy({ $0.value > 0 && ["", "px"].contains($0.unit) }) else { return nil }
+        let px = text?.contains("px") ?? n.contains { $0.unit == "px" }, named = text.map { $0.replacingOccurrences(of: "px", with: "").contains { "x×".contains($0) } } ?? v.object?.keys.contains { ["width", "height", "w", "h"].contains(Easing.key($0)) } ?? false
+        let a = n[0].value, b = n[1].value, low = min(a, b), high = max(a, b)
+        guard px || (isSize ? high > 200 || named && low >= 20 : low > 800 || low > 100 && high > 400 && a != b || named && low >= 100) || all.contains(where: { pixels(name, $0, k, note: { _ in }) != nil }) else { return nil }
+        if !px, !named { note("“\(name)” is in percent, so \(a.short)×\(b.short) was read as pixels.") }
+        return [.number(a), .number(b)]
+    }
+
     /// Words that stand for a combination of properties.
     private func shortcut(_ k: Clip, _ key: String, _ v: JSON, _ f: Finder, in p: inout Project) throws -> String? {
+        if let px = Setter.pixels(key, v, k, note: call.warn) { return try shortcut(k, "widthheight", px, f, in: &p) }
         func each(_ list: [(String, JSON)]) throws -> String { try list.compactMap { try set(k.id, $0.0, $0.1, in: &p) }.joined(separator: ", ") }
         switch key {
         case "crop" where k.spec("cropLeft") != nil:
@@ -704,10 +719,10 @@ struct Setter {
         return across || up ? [across ? true : nil, up ? true : nil] : word.isEmpty || v.bool == true ? [true, nil] : nil
     }
 
-    /// One number says how large a clip gets, so what is mirrored stays that. (Two numbers say it of each side, and one below 0 turns it itself. By that
-    /// both sides are below 0, and for the whole clip the next number turns it back.)
+    /// Numbers say how large a clip gets, one for both sides or one for each, so what is mirrored stays that. (One below 0 turns it itself. By that both sides
+    /// can be below 0, and for the whole clip the next number turns it back.)
     static func facing(_ v: Value, _ j: JSON, _ s: Slot, _ k: Clip, note: (String) -> Void) -> Value {
-        guard s.owner == .clip, s.spec.id == "scale", s.part == nil, Read.number(j) != nil, v.point.x > 0, v.point.y > 0 else { return v }
+        guard s.owner == .clip, s.spec.id == "scale", s.part == nil, Read.numbers(j) != nil, v.point.x > 0, v.point.y > 0 else { return v }
         let q = k.prop("scale"), now = (q.keys.isEmpty ? [q.value] : q.keys.map(\.v)).map(\.point), isBack = [now.reduce(0) { $0 + $1.x } < 0, now.reduce(0) { $0 + $1.y } < 0]
         guard isBack.contains(true) else { return v }
         note("\(k.label) stays \(mirrored(isBack, isBack)). To turn it back: \(Show.call("set", ["clip": .string(k.id), "set": ["flip": false]])).")

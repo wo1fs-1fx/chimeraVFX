@@ -114,6 +114,23 @@ import VFXCore
             #expect(b.ok(["op": "apply_motion", "clip": clip, "motion": .string(name), "duration": 2]).warnings == ["“\(name)” always takes as long as its clip (6 s)."])
             b.ok(["op": "undo"])
         }
+        // Of several each begins with the size that it has. A small picture in a corner became as large as the frame.
+        b.ok(["op": "clear_animation", "clip": clip])
+        let small = b.ok(["op": "add_clip", "media": .string(Material.sunset.path), "at": 1, "lane": 1, "duration": 4, "scale": 30]).clip, last = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        let all = b.ok(["op": "apply_motion", "clip": "all", "motion": "slow push in", "duration": 2]), next = try #require(Echo.advised(all.all)), ops = try JSON.parse(String(next.drop { $0 != "{" }))["ops"]?.array ?? []
+        b.ok(["op": "undo"])
+        #expect(next.hasPrefix("batch {") && ops.map { $0["clip"]?.text } == ["\(id), \(last)", small] && all.warnings.filter { $0.contains("undo, then") }.count == 1, "\(all)")
+        b.ok(["op": "batch", "ops": .array(ops)])
+        #expect(try keys(b, id, "scale") == [100, 115] && keys(b, last, "scale") == [100, 115] && keys(b, small, "scale") == [30, 35] && b.clip(small).prop("scale").keys.last?.t == 2)
+        b.ok(["op": "undo"])
+        let zoom = b.ok(["op": "apply_motion", "clip": "all", "motion": "zoom in"]).warnings
+        #expect(zoom.contains { $0.hasSuffix(#"undo, then apply_motion {"clip": "all", "motion": "Slow Push In"}."#) } && !zoom.contains { $0.contains("animate {") }, "\(zoom)")
+        // One that grows already has none, and the others leave it as it is.
+        b.ok(["op": "undo"]); b.ok(["op": "animate", "clip": .string(last), "property": "scale", "from": 100, "to": 110])
+        #expect(b.ok(["op": "apply_motion", "clip": .string("\(id), \(last)"), "motion": "slow push in", "duration": 2]).warnings.contains { $0.contains("For one of 2 s: clear_animation {\"clip\": \"\(id)\", \"property\": \"scale\"}, then animate {\"clip\": \"\(id)\", ") })
+        // It is said once for those that are of the same length.
+        let two = b.ok(["op": "add_clip", "media": [.string(Material.sunset.path), .string(Material.beach.path)], "lane": 3, "duration": 4, "motion": "slow push in 2s"]).warnings
+        #expect(two.filter { $0.contains("always takes as long as its clip (4 s)") }.count == 1, "\(two)")
     }
 
     /// The time, the length and the strength in an answer are those that an accent has.
@@ -122,6 +139,12 @@ import VFXCore
         for (at, said, from) in [(7, "Pulse (0.5 s at 0:02.50).", 2.5), (2.9, "Pulse (0.5 s at 0:02.50).", 2.5), (2.7, "Pulse (0.3 s at 0:02.70).", 2.7), (1, "Pulse (0.5 s at 0:01.00).", 1)] as [(Double, String, Double)] {
             let r = b.ok(["op": "apply_motion", "clip": .string(text), "motion": "pulse", "at": .number(at)]), t = try b.clip(text).prop("scale").keys.map(\.t)
             #expect(r.message.hasSuffix(said) && abs((t.first ?? 0) - from) < 0.01 && r.warnings.contains { $0.contains("is only 3 s long, so Pulse is in its last 0.5 s and not at") } == (at > 2.8), "\(r) \(t)")
+            b.ok(["op": "undo"])
+        }
+        // How long it is counts from there on.
+        for (more, why) in [(["at": 1, "duration": 5], "“Pulse” takes 2 s instead of 5 s: from 0:01.00 on only 2 s of \(text) is left."), (["at": 2, "duration": 2], "“Pulse” takes 1 s instead of 2 s: from 0:02.00 on only 1 s of \(text) is left."), (["duration": 5], "“Pulse” takes 3 s instead of 5 s: \(text) is only 3 s long.")] as [([String: JSON], String)] {
+            let r = b.ok(.object(["op": "apply_motion", "clip": .string(text), "motion": "pulse"].merging(more) { $1 }))
+            #expect(r.warnings == [why], "\(r)")
             b.ok(["op": "undo"])
         }
         func far(_ amount: JSON) throws -> (Double, CommandResult) {

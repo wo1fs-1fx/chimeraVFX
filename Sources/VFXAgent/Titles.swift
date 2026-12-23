@@ -268,8 +268,8 @@ enum Titles {
         guard let what = common(name) ?? (["size", "fontsize", "textsize"].contains(Easing.key(name)) ? .size : nil), let c = p.comp(s.comp), case let all = title.compactMap({ c.clip($0.id) }), !all.isEmpty else { return nil }
         let before = p, f = Finder(project: p, comp: c, open: s.call.open, call: s.call).here(), shut = all.filter { !Carrier.isOne($0) && c.isLocked($0) }, tied = tied(what, all, c)
         if !shut.isEmpty, free(all, c).allSatisfy(Carrier.isOne) { _ = try f.unlocked(shut) }
-        let done = try set(what, name, v, all, named: named, s, f, in: &p)
-        if !tied.isEmpty, !(done ?? "").isEmpty { p = before; throw held(all, tied, "get another “\(name)”", f) }
+        let told = s.call.warnings.count, done = try set(what, name, v, all, named: named, s, f, in: &p)
+        if !tied.isEmpty, !(done ?? "").isEmpty { p = before; s.call.unsay(after: told); throw held(all, tied, "get another “\(name)”", f) }
         return done
     }
 

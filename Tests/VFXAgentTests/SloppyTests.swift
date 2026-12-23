@@ -187,11 +187,13 @@ import VFXCore
         b.no(["op": "set", "clip": "c6", "position": 5], "two numbers")
         #expect(b.no(["op": "set", "clip": "c6", "position": 0.5], "two numbers").warnings.isEmpty)
         // Parts of the frame, as many tools count them. Whole numbers alone are pixels, and what says so is, too.
-        for (said, x, y) in [(["position": [0.5, 0.85]], 0, 126), (["x": 0.25, "y": 1], -160, 180), (["position": "0.5, 0.25"], 0, -90), (["position": ["x": "center", "y": 0.75]], 0, 90), (["y": 0.85], 7, 126)] as [(JSON, Double, Double)] {
+        for (said, x, y) in [(["position": [0.5, 0.85]], 0, 126), (["x": 0.25, "y": 1], -160, 180), (["position": "0.5, 0.25"], 0, -90), (["position": ["x": "center", "y": 0.75]], 0, 90), (["y": 0.85], 7, 126),
+                             // It can be a little outside.
+                             (["position": [0.5, 1.1]], 0, 216), (["position": "-0.25, 0.5"], -480, 0), (["x": 0.5, "y": 1.25], 0, 270), (["position": [-0.25, 1.25]], -480, 270)] as [(JSON, Double, Double)] {
             let r = try put(said)
             #expect((r.at - Vec2(x, y)).length < 1e-6 && r.notes.contains { $0.contains("as parts of the frame, from its ") }, "\(said): \(r)")
         }
-        for (said, x, y) in [(["position": [1, 1]], 1, 1), (["position": [0, 1]], 0, 1), (["x": 1], 1, 7), (["position": ["0.5px", "0.5px"]], 0.5, 0.5), (["x": "+=0.5"], 7.5, 7), (["position": [0.5, 40]], 0.5, 40)] as [(JSON, Double, Double)] {
+        for (said, x, y) in [(["position": [1, 1]], 1, 1), (["position": [0, 1]], 0, 1), (["x": 1], 1, 7), (["position": ["0.5px", "0.5px"]], 0.5, 0.5), (["x": "+=0.5"], 7.5, 7), (["position": [0.5, 40]], 0.5, 40), (["x": -0.2], -0.2, 7), (["position": [-1.5, 1.5]], -1.5, 1.5)] as [(JSON, Double, Double)] {
             let r = try put(said)
             #expect((r.at - Vec2(x, y)).length < 1e-6 && r.notes.isEmpty, "\(said): \(r)")
         }
@@ -217,6 +219,13 @@ import VFXCore
         #expect(try goes(["property": "x", "from": 0, "to": 0.5]) == [Vec2(-320, 0), .zero])
         #expect(try goes(["property": "x, y", "from": ["x": 0.5, "y": 1], "to": ["x": 0.75, "y": 1]]) == [Vec2(0, 180), Vec2(160, 180)])
         #expect(try goes(["property": "position", "from": [0, 0], "to": [1, 1]]) == [.zero, Vec2(1, 1)])
+        // From below the frame, and from the left of it.
+        #expect(try goes(["property": "position", "from": [0.5, 1.2], "to": [0.5, 0.85]]) == [Vec2(0, 252), Vec2(0, 126)])
+        #expect(try goes(["from": ["x": -0.3, "y": 0.5], "to": ["x": 0.5, "y": 0.5]]) == [Vec2(-512, 0), .zero])
+        #expect(try goes(["property": "position", "keyframes": [[0, [0.5, 1.2]], [1, [0.5, 1]]]]) == [Vec2(0, 252), Vec2(0, 180)])
+        #expect(try goes(["property": "position", "from": ["50%", "50%"], "to": [0.5, 0.75]]) == [.zero, Vec2(0, 90)])
+        // A shake made by hand is one in pixels.
+        #expect(try goes(["property": "position", "keyframes": [[0, [0, 0]], [0.1, [1.5, -1]], [0.2, [0.5, 0.5]], [0.3, [0, 0]]]]) == [.zero, Vec2(1.5, -1), Vec2(0.5, 0.5), .zero])
         b.ok(["op": "set", "clip": "c6", "at": 1, "set": ["position": [0.75, 0.5]]])
         #expect(try b.clip("c6").prop("position").keys.map(\.v.point) == [.zero, Vec2(160, 0)])
         // A title goes there as a whole.
@@ -233,6 +242,18 @@ import VFXCore
         // A shape has a size of its own.
         let s = b.ok(["op": "add_shape", "shape": "circle", "width": 90, "height": 60]).clip
         #expect(try point(b, s, "shapeSize") == Vec2(90, 60))
+        // “Size” in pixels is the same, and of two large numbers nobody means percent.
+        for (name, v, to, isTold) in [("size", "320x180", Vec2(50, 50), false), ("size", ["width": 320, "height": 180], Vec2(50, 50), false), ("size", [320, 180], Vec2(50, 50), true), ("scale", [480, 270], Vec2(75, 75), true), ("size", [60, 60], Vec2(60, 60), false), ("scale", [150, 120], Vec2(150, 120), false)] as [(String, JSON, Vec2, Bool)] {
+            let r = b.ok(["op": "set", "clip": "c1", "set": [name: v]])
+            #expect(try point(b, "c1", "scale") == to && r.warnings.contains { $0.contains("“\(name)” is in percent, so ") && $0.contains(" was read as pixels.") } == isTold, "\(name) \(v.string()): \(r)")
+        }
+        #expect(b.ok(["op": "set", "clip": "c1", "set": ["size": "320x180"]]).message.hasSuffix("scale is 50% now, all the time (it was 150, 120%) (320×180 px)."))
+        b.ok(["op": "set", "clip": "c1", "at": 1, "set": ["size": [640, 360]]])
+        #expect(b.k("c1").prop("scale").keys.map(\.v.point) == [Vec2(50, 50), Vec2(100, 100)])
+        b.ok(["op": "animate", "clip": "c1", "property": "size", "from": [160, 90], "to": "320x180"])
+        #expect(b.k("c1").prop("scale").keys.map(\.v.point) == [Vec2(25, 25), Vec2(50, 50)])
+        #expect(try point(b, b.ok(["op": "add_clip", "media": .string(Material.beach.path), "size": [320, 180]]).clip, "scale") == Vec2(50, 50))
+        #expect(try point(b, b.ok(["op": "add_shape", "shape": "rect", "size": "320x180"]).clip, "shapeSize") == Vec2(320, 180))
     }
 
     // MARK: Shapes and masks

@@ -542,8 +542,9 @@ enum Read {
     }
 
     /// A place on the frame in parts of 1, as many tools count it, in percent: 0.5, 0.85 is in the middle, near the bottom. Half a pixel is never meant. (0 and 1
-    /// alone can be pixels.) `all` are the places that belong together, as those of one movement.
-    static func parts(_ j: JSON, of all: [JSON], _ name: String, note: (String) -> Void) -> JSON {
+    /// alone can be pixels.) `all` are the places that belong together, as those of one movement. Where both sides are said, by two numbers or by an x and a y
+    /// (`both`), one of them can lie outside of the frame: 0.5, 1.2 is below it. Of -0.2 alone nobody can tell.
+    static func parts(_ j: JSON, of all: [JSON], both: Bool = false, _ name: String, note: (String) -> Void) -> JSON {
         func sides(_ j: JSON) -> [JSON] {
             if j.text != nil, j.double == nil { return numbers(j)?.map { $0.unit.isEmpty ? .number($0.value) : .string("\($0.value.short)\($0.unit)") } ?? [j] }
             return j.array ?? (j.object == nil ? [j] : [j.first("x"), j.first("y")].compactMap { $0 })
@@ -551,7 +552,9 @@ enum Read {
         // (“+0.5” is so much more than now.)
         func plain(_ j: JSON) -> Double? { number(j).flatMap { $0.unit.isEmpty ? j.text?.contains("+") ?? false ? .infinity : $0.value : nil } }
         let flat = all.map(sides), n = flat.joined().compactMap(plain), own = sides(j)
-        guard n.contains(where: { $0 != $0.rounded() }), n.allSatisfy((0...1).contains), !flat.joined().contains(where: { number($0)?.unit == "px" }), own.count == 2 || own.count == 1 && j.object == nil && !Setter.isPoint(name) else { return j }
+        // (A shake made by hand goes a pixel or two to all sides, in many steps.)
+        let few = all.count < (both ? 5 : 3), range: ClosedRange<Double> = own.count == 2 || both && few ? -1...2 : 0...1
+        guard n.contains(where: { $0 != $0.rounded() }), n.allSatisfy(range.contains), few || flat.allSatisfy({ p in p.count < 2 || p.contains { plain($0).map((0...1).contains) ?? true } }), !flat.joined().contains(where: { number($0)?.unit == "px" }), own.count == 2 || own.count == 1 && j.object == nil && !Setter.isPoint(name) else { return j }
         if let one = flat.first(where: { $0.contains { plain($0).map { $0 != $0.rounded() } ?? false } }), case let v = one.compactMap(plain) {
             let k = Easing.key(name), from = one.count > 1 ? "top left corner" : k.contains("y") || k == "top" ? "top edge" : "left edge"
             note("“\(name)” counts in pixels from the middle of the frame. Parts of 1 were read as parts of the frame, from its \(from): \(v.map(\.short).joined(separator: ", ")) is \(v.map { ($0 * 100).tidy.short }.joined(separator: ", "))%.")
