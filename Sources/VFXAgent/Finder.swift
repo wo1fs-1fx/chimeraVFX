@@ -706,7 +706,7 @@ final class Finder {
         return nil
     }
 
-    private static func isColor(_ v: JSON?) -> Bool { v.map { Read.number($0) == nil && Read.color($0) != nil } ?? false }
+    private static func isColor(_ v: JSON?) -> Bool { v.map(Settings.isColor) ?? false }
 
     /// An effect of a clip by its id, by what it is called there, or by its type.
     static func effect(_ s: String, _ c: Clip) -> Effect? {

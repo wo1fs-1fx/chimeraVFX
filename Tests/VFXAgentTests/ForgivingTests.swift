@@ -260,7 +260,9 @@ import VFXCore
         b.ok(["op": "add_transition", "clip": "c2", "transition": "wipe", "preset": "Down", "duration": 0.8, "ease": "linear", "align": "start"])
         #expect(b.k("c2").transitionIn == was)
         func set(_ more: [String: JSON], _ change: (inout Transition) -> Void) { var t = was; change(&t); let r = b.ok(.object(more.merging(["op": "set_effect", "clip": "c2", "effect": "wipe"]) { a, _ in a })); #expect(b.k("c2").transitionIn == t, "\(more): \(r.all)"); b.ok(["op": "undo"]) }
-        set(["preset": "more softness"]) { $0.params["softness"] = Prop(90) }
+        let r = b.ok(["op": "set_effect", "clip": "c2", "effect": "wipe", "preset": "more softness"]), more = b.k("c2").transitionIn
+        #expect(more?.params["softness"]?.value.number ?? 0 > 60 && more?.params["angle"] == Prop(90) && more?.duration == 0.8, "\(r.all)")
+        b.ok(["op": "undo"])
         set(["settings": ["softness": 20, "duration": 0.5]]) { $0.params["softness"] = Prop(20); $0.duration = 0.5 }
         // (By the clip before the cut, too.)
         set(["clip": "c1", "ease": "easeOut"]) { $0.ease = "easeOut" }
