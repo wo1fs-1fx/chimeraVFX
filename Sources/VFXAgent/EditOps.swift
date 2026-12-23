@@ -10,7 +10,7 @@ extension Arg {
 extension Op {
     static let editOps: [Op] = [
         // (What people ask for goes first: “half as loud” and “half speed” went to tools with such words in their names.)
-        Op("set", .clips, .changes, "How loud: volume 50 is half as loud. How fast: speed 0.5 is half speed, slow motion. And position, scale, rotation, opacity, crop…, text and shape properties, name, blend, fit, start, duration, lane, muted, enabled, parent… of clips", [
+        Op("set", .clips, .changes, "Changes clips that are there. How loud: volume 50 is half as loud. How fast: speed 0.5 is half speed, slow motion. What a text says: text. And position, scale, rotation, opacity, crop…, text and shape properties, name, blend, fit, start, duration, lane, muted, enabled, parent…", [
             .clips,
             // (The values in it change nothing: small models send an example as it is, and had two videos blended and see-through that way.)
             Arg("set", .object, "What to change, like {\"scale\": 100, \"opacity\": 100, \"blend\": \"normal\"}. \"+=10\" adds. Effect settings: \"glow.amount\"", aliases: ["props", "properties", "values", "changes", "settings", "property_values"]),
@@ -40,7 +40,7 @@ extension Op {
             }
         }, run: Editing.split),
         Op("trim", .clips, .changes, "Makes a clip shorter or longer: what is between its new start and end stays. To take a piece out of the middle use delete_range", [
-            .clips, Arg("start", .time, "New start, as a time on the timeline", aliases: ["from", "new_start"]), Arg("end", .time, "New end, as a time on the timeline; negative counts from its end", aliases: ["to", "new_end", "until"]),
+            .clips, Arg("start", .time, "New start, as a time on the timeline", aliases: ["from", "new_start"]), Arg("end", .time, "New end, as a time on the timeline; -2 takes its last two seconds off", aliases: ["to", "new_end", "until"]),
             Arg("duration", .time, "New length in seconds; the start stays", aliases: ["length"]), Arg("in", .time, "New first second of the file", aliases: ["source_in", "source_start", "in_point"]), Arg("out", .time, "New last second of the file", aliases: ["source_out", "source_end", "out_point"]),
             Arg("ripple", .flag, "Also lets later clips on other lanes follow"), .comp,
         ], aliases: ["trim_clip", "resize_clip", "set_duration", "shorten", "extend"], order: ["clip"], example: ["clip": "c2", "duration": 3], reading: { given, rest in
@@ -81,7 +81,7 @@ extension Op {
             // "to": "front" is a lane, not a time.
             if given["lane"] == nil, let w = given["to"]?.text, let l = ["front": "front", "top": "front", "forward": "front", "above": "front", "back": "back", "bottom": "back", "backward": "back", "behind": "back", "below": "back"][Easing.key(w)] { (given["lane"], given["to"]) = (.string(l), nil) }
         }, run: Editing.move),
-        Op("delete_clips", .clips, .changes, "Removes clips. The main lane closes the gap", [
+        Op("delete_clips", .clips, .changes, "Takes clips out of the video: pictures, texts, the music. The main lane closes the gap", [
             .clips, Arg("ripple", .flag, "true: later clips on their lanes close up too. false: the main lane keeps a gap", aliases: ["close_gap"]), .comp,
         ], aliases: ["delete_clip", "remove_clip", "remove_clips", "delete", "remove", "clear_clips"], order: ["clip"], example: ["clip": "c2, c5"], run: Editing.delete),
         Op("delete_range", .clips, .changes, "Cuts a piece out of the middle of the video, on all lanes. What comes after closes up", [
@@ -109,8 +109,8 @@ extension Op {
         ], aliases: ["freeze", "hold_frame", "still"], order: ["clip", "at", "duration"], example: ["clip": "c1", "at": 3, "duration": 1.5], run: Editing.freeze),
         Op("reverse", .clips, .changes, "Plays clips backwards, or forwards again", [.clips, Arg("on", .flag, "true is backwards, false forwards; the other way round without it", aliases: ["reversed", "backwards"]), .comp],
            aliases: ["reverse_clip", "play_backwards"], order: ["clip"], example: ["clip": "c2"], run: Editing.reverse),
-        Op("speed_ramp", .clips, .changes, "Changes the speed of a video while it plays: fast, slow, fast again. Slow motion all through is set with \"speed\": 0.5", [
-            .clip, Arg("style", .choice(["hero", "slow_down", "speed_up", "pulse"]), "hero: fast, slow in the middle, fast; slow_down: from fast to slow", aliases: ["preset", "type"]),
+        Op("speed_ramp", .clips, .changes, "Lets the speed of a video change while it plays, like fast, slow, fast again. The same speed all through, like half speed, is set with \"speed\": 0.5", [
+            .clip, Arg("style", .choice(["hero", "fast_to_slow", "slow_to_fast", "pulse"]), "hero: fast, slow in the middle, fast", aliases: ["preset", "type"]),
             Arg("points", .list, "Instead of a style: speeds at seconds of the clip, like {\"time\": 0, \"speed\": 2}, or at parts of its footage: {\"time\": \"50%\", \"speed\": 0.4}", aliases: ["keyframes", "ramp", "speeds", "keys"]),
             Arg("smooth", .flag, "true (default): glides from one speed to the next. false: jumps"),
             Arg("slowMotion", .choice(SlowMotion.allCases.map(\.rawValue)), "What shows between the frames of a video: opticalFlow (default) makes new ones, blendFrames mixes two, repeatFrames shows each longer"), .comp,
@@ -532,6 +532,11 @@ enum Editing {
             if !call.has("duration") { call.warn("\(k.id) has no file, so “out” was read as its length.") }
         }
         if let d = try f.length("duration") {
+            // "end": 84, "duration": 2 of a clip that ends at 86: these are the two seconds that come off.
+            if call.has("end"), b < k.end, abs(k.end - b - d) < f.comp.frame, abs(a + d - b) > f.comp.frame {
+                call.warn("The new end is \(Show.seconds(d)) before the old one, so “duration” was read as what comes off, not as the new length.")
+                return (a, b)
+            }
             if let n = ["end", "out"].first(where: call.has), abs(a + d - b) > f.comp.frame { call.warn("“duration” and “\(n)” say different things, so “\(n)” was left out: the start stays, and the length is \(Show.seconds(d)).") }
             b = a + d
         }
@@ -658,7 +663,11 @@ enum Editing {
         let (a, b, old, p): (Double, Double, Comp, Project) = try call.edit { p in
             let f = try call.finder(p), keep = try f.kept()
             guard let a = try f.moment("from"), let b = try f.moment("to") else { throw CommandError("Say “from” and “to”.") }
-            guard a < f.comp.duration - 1e-6 else { throw CommandError("The video ends at \(Show.time(f.comp.duration)), so there is nothing to take out after \(Show.time(a)).") }
+            guard a < f.comp.duration - 1e-6 else {
+                // ("from": "end", "to": 2 are its last two seconds.)
+                let last = call["from"]?.text?.trimmingCharacters(in: .whitespaces).lowercased() == "end" && b > 0 && b < f.comp.duration / 2
+                throw CommandError("The video ends at \(Show.time(f.comp.duration)), so there is nothing to take out after \(Show.time(a)).\(last ? " Its last \(Show.seconds(b)) are \(Show.call("delete_range", ["from": .string("end-\(b.short)"), "to": "end"]))." : "")")
+            }
             // ("from": "end-2", "to": 12 can only be about the end of the video.)
             if b < a, call["from"]?.text?.lowercased().hasPrefix("end") ?? false { throw CommandError("“to” is before “from”, which is at \(Show.time(a)). To let the video end at \(Show.time(b)): \(Show.call("delete_range", ["from": .number(b.tidy), "to": "end"])).") }
             guard b > a else { throw CommandError("“to” has to be after “from”.\(a > b ? " \(Show.call("delete_range", ["from": .number(b.tidy), "to": .number(a.tidy)]))" : "")") }
@@ -885,7 +894,9 @@ enum Editing {
     }
 
     static func ramp(_ call: Call) throws -> CommandResult {
-        let style = try call.choice("style", ["hero", "slow_down", "speed_up", "pulse"], also: ["fastslowfast": "hero", "slowmo": "hero", "rampdown": "slow_down", "slow": "slow_down", "fasttoslow": "slow_down", "rampup": "speed_up", "fast": "speed_up", "slowtofast": "speed_up"])
+        // (Once these were called slow_down and speed_up. "Run it at half speed" led to slow_down then in five of six tries: an option is read as an order.)
+        let style = try call.choice("style", ["hero", "fast_to_slow", "slow_to_fast", "pulse"], also: ["fastslowfast": "hero", "slowmo": "hero", "rampdown": "fast_to_slow", "slow": "fast_to_slow", "slowdown": "fast_to_slow",
+                                                                                                      "rampup": "slow_to_fast", "fast": "slow_to_fast", "speedup": "slow_to_fast"])
         let smooth = try call.flag("smooth") ?? true, way = try call["slowMotion"].map { v in
             guard let w = SlowMotionWords.read(v) else { throw CommandError("“slowMotion” can be \(SlowMotionWords.all), not \(Read.quoted(v)).") }
             return w
@@ -938,8 +949,8 @@ enum Editing {
                 }
             } else {
                 switch style ?? "hero" {
-                case "slow_down": shared([(0, 2.5), (0.45, 2.5), (0.6, 0.45), (1, 0.45)])
-                case "speed_up": shared([(0, 0.45), (0.3, 0.45), (0.5, 2.5), (1, 2.5)])
+                case "fast_to_slow": shared([(0, 2.5), (0.45, 2.5), (0.6, 0.45), (1, 0.45)])
+                case "slow_to_fast": shared([(0, 0.45), (0.3, 0.45), (0.5, 2.5), (1, 2.5)])
                 case "pulse": shared([(0, 2), (0.18, 2), (0.26, 0.5), (0.36, 0.5), (0.46, 2), (0.58, 2), (0.66, 0.5), (0.76, 0.5), (0.86, 2), (1, 2)])
                 default: shared([(0, 2.5), (0.38, 2.5), (0.47, 0.4), (0.6, 0.4), (0.69, 2.5), (1, 2.5)])
                 }
@@ -988,8 +999,8 @@ enum Editing {
         let heard = k.map { x in !x.muted && (x.prop("volume").isAnimated || x.prop("volume").value.number > 0) } ?? false
         if k?.kind != .audio, heard, p.item(k?.media)?.hasAudio ?? false { call.warn("Its sound changes speed too. Mute it with set (\"muted\": true) if music plays.") }
         let filled = k?.slowMotion == .opticalFlow ? " Between its frames new ones are made, so it moves smoothly where it is slow (“slowMotion”: “opticalFlow”)." : ""
-        // (First, because "slow_down" is often taken for one slow speed.)
-        let tip = style == "slow_down" ? "This is a ramp: \(points.isEmpty ? "\(id) starts fast and ends slow" : "the speed of \(id) changes, as “points” says"). For slow motion all through instead: \(Show.call("set", ["clip": .string(id), "set": ["speed": 0.5]])).\n" : ""
+        // (First, because who says "slow down" mostly means one slow speed.)
+        let tip = ["slow", "slowdown", "slowmo"].contains(Easing.key(call["style"]?.text ?? "")) ? "This is a ramp: \(points.isEmpty ? "\(id) starts fast and ends slow" : "the speed of \(id) changes, as “points” says"). For slow motion all through instead: \(Show.call("set", ["clip": .string(id), "set": ["speed": 0.5]])).\n" : ""
         return CommandResult("\(tip)\(k?.label ?? id) now runs at \(speeds). It is \(Show.seconds(k?.duration ?? 0)) long (was \(Show.seconds(was))).\(filled)", data: data([id], ["duration": .number((k?.duration ?? 0).tidy)]))
     }
 

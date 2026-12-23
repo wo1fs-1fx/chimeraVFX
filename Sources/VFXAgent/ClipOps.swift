@@ -42,7 +42,7 @@ extension Op {
                 throw Detour(op: op, args: args, note: "A plain color is add_solid.")
             }
         }, run: Adding.media),
-        Op("add_text", .clips, .changes, "Puts text over the video. Any text property can be given: size, font, weight, color, position, strokeWidth, boxColor…", [
+        Op("add_text", .clips, .changes, "Puts a new text over the video; what one says that is there is changed with set. Any text property can be given: size, font, weight, color, position, strokeWidth, boxColor…", [
             .need("text", .text, "The words themselves, as plain text, not as a list; \\n starts a new line", aliases: ["content", "caption", "title", "string", "message", "texts", "lines", "words"]),
             .at, .duration, .end,
             Arg("position", .value, "Where: \"center\", \"top\", \"bottom left\"… or \"x, y\" in pixels from the middle. Without it the middle, or beside other text that shows then", aliases: ["pos", "location", "place", "xy"]),
@@ -64,7 +64,7 @@ extension Op {
             for (n, v) in o where n != k { if let a = Op.find("add_text")?.arg(n) { given[a.name] = given[a.name] ?? v } else { rest[n] = rest[n] ?? v } }
         }, run: Adding.text),
         Op("add_title", .clips, .changes, "Puts a designed, animated title on the video: lower thirds, openers, captions, credits", [
-            Arg("title", .text, "Which design (list_titles); Clean Title without it"),
+            Arg("title", .text, "Which design (list_titles), or its kind, like \"lower third\"; Clean Title without it"),
             Arg("texts", .lines, "What it says: a list of lines, the main one first", aliases: ["text", "fields", "lines", "content"]),
             .at, .duration, .end, Arg("position", .value, "Where, like \"top\" or \"0, -600\" (from the middle); where the design has it without it", aliases: ["pos", "xy"]),
             Arg("scale", .number, "How large, in percent of the design", aliases: ["zoom"]), Arg("color", .value, "Main color, instead of the design's own; where it has none, that of the words"), .lane, .comp,

@@ -822,6 +822,39 @@ import VFXRender
         #expect(!b.no(["op": "trim", "project": "trip", "in": "end-2", "out": "end"], "To take end-2 to end out of it").message.contains("whole video end"))
     }
 
+    /// "Take off the last two seconds" came as "from the end, 2", and as a new end with the two seconds as the length: 38 seconds were cut off instead.
+    @Test func theLastTwoSeconds() throws {
+        let b = try Bench.colors(), long = try b.comp.duration
+        #expect(long == 10)
+        b.no(["op": "delete_range", "from": "end", "to": "2"], #"nothing to take out after 0:10.00. Its last 2 s are delete_range {"from": "end-2", "to": "end"}."#)
+        #expect(!b.no(["op": "delete_range", "from": "end", "to": 8], "nothing to take out after").message.contains("last"))
+        b.ok(["op": "delete_range", "from": "end-2", "to": "end"])
+        #expect(try b.comp.duration == 8)
+        b.ok(["op": "trim", "clip": "c4", "duration": 2])
+        let r = b.ok(["op": "trim", "clip": "c4", "end": 7.5, "duration": "0.5"])
+        #expect(try b.comp.clip("c4")?.duration == 1.5 && b.comp.duration == 7.5 && r.warnings.contains { $0.contains("read as what comes off") }, "\(r.all)")
+        // Where they say the same there is nothing to say.
+        #expect(try b.ok(["op": "trim", "clip": "c4", "end": 7, "duration": 1]).warnings.isEmpty && b.comp.clip("c4")?.duration == 1)
+        // A length that is only near: the length counts, as ever.
+        #expect(try b.ok(["op": "trim", "clip": "c1", "end": 1.5, "duration": 1]).warnings.contains { $0.contains("“end” was left out") } && b.comp.clip("c1")?.duration == 1)
+    }
+
+    /// Half speed led to the style "slow_down". Now a ramp is called what it does, and the old names still work.
+    @Test func rampsAreCalledWhatTheyDo() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        func speeds(_ style: String) throws -> (String, [Double]) {
+            let r = b.ok(["op": "speed_ramp", "clip": .string(k), "style": .string(style)]), keys = try b.clip(k).prop("timeRemap").keys
+            b.ok(["op": "undo"])
+            return (r.message, keys.map(\.v.number))
+        }
+        for (new, old) in [("fast_to_slow", "slow_down"), ("slow_to_fast", "speed_up")] {
+            let a = try speeds(new), o = try speeds(old)
+            #expect(a.1 == o.1 && a.1.count > 2 && !a.0.contains("This is a ramp"), "\(a.0)")
+            #expect(o.0.contains("This is a ramp") == (old == "slow_down"), "\(o.0)")
+        }
+        b.no(["op": "speed_ramp", "clip": .string(k), "style": "sideways"], "fast_to_slow", "slow_to_fast")
+    }
+
     /// A video without sound was taken for the song, and the answer spoke of the fade of its sound.
     @Test func theFadeOfASilentVideo() throws {
         let b = try Bench.trip(), r = b.ok(["op": "add_clip", "media": .string(Material.street.path), "end": "end", "fadeOut": "2"])

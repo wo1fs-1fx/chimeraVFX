@@ -183,8 +183,8 @@ const requests = [
   one('ask', 'How strong is the glow of the stripes? I need the exact number.', ['get_clip', 'read_project'],
     (now, said) => /amount 37/.test(said) && now.same()),
 
-  // Questions that need no tool, because the answer stands in what was said before. The second one sounds like an order. (Only what lies on the main
-  // lane makes the video shorter, so the clip that it names first has to be one of those.)
+  // Questions that need no tool, because the answer stands in what was said before. (Who looks first is right as well, if an answer follows.) The second
+  // one sounds like an order. (Only what lies on the main lane makes the video shorter, so the clip that it names first has to be one of those.)
   one('frames', 'How many frames are two seconds of this video?', [],
     (now, said) => /\b(60|sixty)\b/i.test(said)),
   one('advice', 'Which clip would you take out if the video had to be shorter? Just tell me, don\'t change anything.', [],
@@ -206,9 +206,11 @@ export default ({ clips }) => requests.map(({ name, prompt, right, came }) => ({
     const now = look(home), answers = made.map(m => m.result).join('\n'), words = final.trim()
     let good = false
     // (Words are only worth something if they answer: “Done.” doesn't. And what a check asks for can be gone: then it fails like any other.)
-    try { good = right.length ? await came(now, answers, home, call) : !calls.length && came(now, words) && now.same() } catch {}
+    try { good = right.length ? await came(now, answers, home, call) : !acts.length && came(now, words) && now.same() } catch {}
     return [
-      [good || right.length && acts.length && acts.every(c => right.includes(c)), calls.length ? `it ${acts.length ? 'called' : 'only looked with'} ${calls.join(', ')}` : `it called nothing, and said: ${words.slice(0, 300) || 'nothing'}`],
+      [good || right.length && acts.length && acts.every(c => right.includes(c)), [
+        calls.length && `it ${acts.length ? 'called' : 'only looked with'} ${calls.join(', ')}`, (!calls.length || !right.length) && `${calls.length ? '' : 'it called nothing, and '}said: ${words.slice(0, 300) || 'nothing'}`,
+      ].filter(Boolean).join(', and ')],
       [good, right.length ? `it came to a video ${now.changes || `that is as it was${answers && `. The tool said: ${answers.slice(0, 200)}`}`}` : 'it answered what was asked, and changed nothing'],
     ]
   },

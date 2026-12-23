@@ -28,7 +28,7 @@ const answers = {
   },
   slow: {
     right: [['set', { clip: 'c2', set: { speed: 0.5 } }], ['set', { clip: 'coast', set: { speed: '50%' } }], ['speed_ramp', { clip: 'c2', points: [{ time: 0, speed: 0.5 }] }]],
-    wrong: [['speed_ramp', { clip: 'c2', style: 'slow_down' }], ['set', { clip: 'c2', set: { speed: 2 } }], ['set', { clip: 'c2', set: { duration: 12 } }]],
+    wrong: [['speed_ramp', { clip: 'c2', style: 'fast_to_slow' }], ['set', { clip: 'c2', set: { speed: 2 } }], ['set', { clip: 'c2', set: { duration: 12 } }]],
   },
   grow: {
     right: [['animate', { clip: 'c7', property: 'scale', from: '100', to: '130' }], ['animate', { clip: 'c7', property: 'scale', keyframes: [{ time: 0, value: 100 }, { time: 3, value: 130 }] }]],
@@ -143,7 +143,10 @@ const server = createServer((q, r) => {
     r.setHeader('content-type', 'application/json')
     if (q.method === 'GET') return r.end('{"data": []}')
     const { model, messages } = JSON.parse(body), asked = messages.findLast(m => m.role === 'user').content, task = tasks.find(t => asked.startsWith(t.prompt.split('{home}')[0]))
-    const [, kind, n] = model.match(/^(right|wrong)-(\d)$/) || [], a = kind ? answers[task.name][kind][n] : model === 'silent' ? '' : model, home = asked.match(/ (\/.*)\/start\.mp4/)?.[1]
+    const [, kind, n] = model.match(/^(right|wrong)-(\d)$/) || [], home = asked.match(/ (\/.*)\/start\.mp4/)?.[1]
+    let a = kind ? answers[task.name][kind][n] : model === 'silent' ? '' : model
+    const last = Array.isArray(a?.[0]) && typeof a.at(-1) === 'string' && a.at(-1)
+    if (last) a = messages.at(-1).role === 'tool' ? last : a.slice(0, -1)
     const calls = Array.isArray(a) && [Array.isArray(a[0]) ? a : [a]].flat().map(([name, args], i) => ({ id: `call_${i}`, type: 'function', function: { name, arguments: JSON.stringify({ project: name === 'create_project' ? undefined : 'orchard', ...args }).replaceAll('{home}', home) } }))
     r.end(JSON.stringify({ choices: [{ finish_reason: calls ? 'tool_calls' : 'stop', message: { role: 'assistant', content: calls ? '' : a, ...(calls && { tool_calls: calls }) } }] }))
   })

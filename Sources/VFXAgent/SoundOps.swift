@@ -4,11 +4,11 @@ import VFXRender
 
 extension Op {
     static let soundOps: [Op] = [
-        Op("match_loudness", .structure, .changes, "Makes clips equally loud, as loud as videos on the web", [
+        Op("match_loudness", .structure, .changes, "Makes clips equally loud, as loud as videos on the web. Louder or quieter than now is set with \"volume\"", [
             Arg("clip", .clips, "Which ones; all that can be heard without it", aliases: ["clips", "id", "ids", "target"]),
             Arg("loudness", .number, "In LUFS; -14 without it, -28 for music behind a voice", aliases: ["lufs", "level", "target_loudness", "volume"]), .comp,
         ], aliases: ["normalize", "normalize_audio", "normalize_loudness", "normalize_volume", "level_audio", "balance_audio", "even_volume"], order: ["clip"], example: ["clip": ["c2", "c5"]], run: Loud.match),
-        Op("duck_music", .structure, .changes, "Turns music down while somebody speaks, and up again in the pauses", [
+        Op("duck_music", .structure, .changes, "Turns music down only while somebody speaks, and up again in the pauses. Quieter all through is set with \"volume\"", [
             Arg("clip", .clips, "The music; all sounds that aren't a voice without it", aliases: ["clips", "id", "ids", "target", "music"]),
             Arg("under", .text, "Who it makes room for: \"voice\" (whoever speaks), or a lane or clip", aliases: ["by", "voice", "for", "behind"]),
             Arg("amount", .number, "Decibels down; what the two recordings need without it", aliases: ["down", "db", "reduce", "reduction"]), .comp,
