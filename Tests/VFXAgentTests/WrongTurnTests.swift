@@ -565,7 +565,7 @@ import VFXRender
         #expect(b.ok(["op": "check"]).message.contains("add_clip puts it under the video"))
     }
 
-    /// One of five long paths with a figure too many: "8889884446687" for "888984446687". The video was made without that file, or not at all.
+    /// One of five long paths with a figure too many: "4477130562" for "447130562". The video was made without that file, or not at all.
     @Test func aSlipInALongPath() throws {
         let b = try Bench.trip(), odd = Material.sunset.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("materiial/sunset.jpg").path
         let r = b.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(odd), .string(Material.song.path)]])

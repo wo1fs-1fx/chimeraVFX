@@ -34,6 +34,9 @@ extension Guide {
     same projects. With the app open, every change shows up there at once, and the person can undo it like one of their
     own; without the app the commands work on the project files. Nothing leaves the Mac.
 
+    Working on tool calls, here or in another app? `docs/TOOL-CALLS.md` in the repository says what small models really send,
+    how it is read here, and how to test that, with a model and without one.
+
     ## Connect
 
     **Command line.** The tool is inside the app, and `scripts/install.sh` links it to `~/.local/bin/chimeravfx`:
@@ -119,7 +122,5 @@ extension Guide {
     `Projects/<id>.history` the versions for undo, `Effects` your own effects, `Stacks` the user's own stacks of effects, `ChimeraFX`
     saved looks. Finished videos go to `~/Movies/chimeraVFX`. Use the commands rather than writing project files: they keep the timeline
     in order, lock the file against others, and can be undone. A file that was changed by hand is read again; what can't be understood in it is told.
-
-    Working on the source code? `docs/TOOL-CALLS.md` there says how calls are read, what small models really send, and how that is tested.
     """
 }
