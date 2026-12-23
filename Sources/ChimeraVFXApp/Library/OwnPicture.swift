@@ -74,8 +74,8 @@ final class OwnPicture {
             guard let self else { return }
             let m = self.state.model
             _ = m.revision; _ = m.selection; _ = m.player.calm; _ = m.compID
-            // Nobody sees it in the media tab, and playing comes first.
-            let wanted = self.state.own && m.panels.showLibrary && self.state.tab != .media && !m.player.playing
+            // In the media tab only a search shows cards that use it, and playing comes first.
+            let wanted = self.state.own && m.panels.showLibrary && (self.state.tab != .media || self.state.searching) && !m.player.playing
             self.waiting?.cancel()
             if !self.state.own { self.show(.scene, []) }
             guard wanted else { return }
