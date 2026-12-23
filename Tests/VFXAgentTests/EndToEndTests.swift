@@ -78,7 +78,7 @@ import VFXRender
         let two = ["c.mp4", "d.mp4"].map { b.ok(["op": "export_video", "file": .string(b.folder.appendingPathComponent($0).path), "size": "25%", "to": 0.5, "wait": 0]) }, last = b.ok(["op": "export_status", "wait": 60]).message
         for x in two { #expect(!last.contains("\(x.data["export"]?.text ?? "?") is running") && b.engine.exports[x.data["export"]?.text ?? ""]?.isOver == true, "\(last)") }
         // A project stays until its last export is done: without its files the rest of it would be empty.
-        let id = b.ok(["op": "export_video", "file": .string(b.folder.appendingPathComponent("e.mp4").path), "wait": 0]).data["export"]?.text ?? ""
+        let id = b.ok(["op": "export_video", "file": .string(b.folder.appendingPathComponent("e.mp4").path), "size": "4k", "wait": 0]).data["export"]?.text ?? ""
         b.no(["op": "delete_project"], "“Trip” is being exported", #"export_status {"export": "\#(id)", "wait": 40}"#, #"cancel_export {"export": "\#(id)"}"#)
         b.ok(["op": "cancel_export", "export": .string(id)])
         b.ok(["op": "delete_project"])
