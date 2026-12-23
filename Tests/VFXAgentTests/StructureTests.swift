@@ -42,7 +42,7 @@ import VFXRender
     @Test func captionsFromAFileATextAndAList() throws {
         let b = try Bench.colors()
         let r = b.ok(["op": "add_captions", "file": .string(Material.srt.path)])
-        #expect(r.clips.count == 2 && r.message.contains("Added 2 captions from 0:00.50 to 0:03.50"))
+        #expect(r.clips.count == 2 && r.message.contains("Added 2 captions from 0.5 s to 3.5 s"))
         let k = try b.clip(r.clips[0]), z = try b.clip(r.clips[1])
         #expect(k.props["text"]?.value == .text("This is Rome") && z.props["text"]?.value == .text("in the summer\nof 1962"))
         #expect(k.start == 0.5 && abs(k.end - 1.9) < 0.02 && k.lane == 2 && k.props["boxPerLine"]?.value == .bool(true))

@@ -14,7 +14,7 @@ import VFXRender
         let b = try Bench.colors()
         #expect(b.ok(["op": "set", "clip": "c2", "set": ["scale": 120]]).message == "c2 “Solid”: scale is 120% now, all the time (it was 100%).")
         let zoom = b.ok(["op": "animate", "clip": "c3", "property": "scale", "from": 100, "to": 120]).message
-        #expect(zoom.contains("scale 100% → 120% over its whole length (0:00.00–0:02.00 of the clip, 0:04.00–0:06.00 of the video), easy ease"), "\(zoom)")
+        #expect(zoom.contains("scale 100% → 120% over its whole length (0–2 s of the clip, 4–6 s of the video), easy ease"), "\(zoom)")
         // Where something is, is no movement in anybody's eyes.
         #expect(b.ok(["op": "set", "clip": "c6", "set": ["x": 100]]).message.contains("position.x 0 px → 100 px"))
     }
@@ -256,12 +256,12 @@ import VFXRender
 
     @Test func aFadeInTheWordsItIsAskedFor() throws {
         let b = try Bench.colors()
-        #expect(b.ok(["op": "add_transition", "transition": "fade to black"]).message == "The whole video fades to black in its last 1 s (0:09.00–0:10.00): Dip to Color (1 s, its usual “duration”, color #000000).")
-        #expect(b.ok(["op": "add_transition", "transition": "fade from black", "at": 0]).message.hasPrefix("The whole video fades in from black in its first 1 s (0:00.00–0:01.00)"))
+        #expect(b.ok(["op": "add_transition", "transition": "fade to black"]).message == "The whole video fades to black in its last 1 s (9–10 s): Dip to Color (1 s, its usual “duration”, color #000000).")
+        #expect(b.ok(["op": "add_transition", "transition": "fade from black", "at": 0]).message.hasPrefix("The whole video fades in from black in its first 1 s (0–1 s)"))
         let lines = b.ok(["op": "read_project"]).message.split(separator: "\n")
         #expect(lines.contains { $0.contains("c5 ") && $0.contains("<fades to black in its last 1 s>") } && lines.contains { $0.contains("c1 ") && $0.contains("<fades in from black in its first 1 s>") }, "\(lines)")
         // What can be seen of it at such a moment.
-        #expect(b.ok(["op": "render_frame", "at": 9.5, "width": 160]).message.contains("c5 “Solid” is fading to black there, from 0:09.00 to 0:10.00."))
+        #expect(b.ok(["op": "render_frame", "at": 9.5, "width": 160]).message.contains("c5 “Solid” is fading to black there, from 9 s to 10 s."))
         #expect(!b.ok(["op": "render_frame", "at": 5, "width": 160]).message.contains("fading"))
         // With all clips it can be the cuts or the end of the video, and both are named.
         let all = try Bench.colors(), r = all.ok(["op": "add_transition", "transition": "fade to black", "clip": "all"])
@@ -269,7 +269,7 @@ import VFXRender
         #expect(all.ok(["op": "undo"]).ok && all.ok(["op": "add_transition", "transition": "fade to black", "clip": "all", "side": "end"]).message.hasPrefix("The whole video fades to black"))
         // A cut beside an end of the video is named: nothing fades in there.
         all.ok(["op": "undo"])
-        #expect(all.ok(["op": "add_transition", "at": "4, end"]).message == "Cross Dissolve (1 s, its usual “duration”) on 2 places: c2 → c3 at 0:04.00, the end of c5 (0:09.00–0:10.00).")
+        #expect(all.ok(["op": "add_transition", "at": "4, end"]).message == "Cross Dissolve (1 s, its usual “duration”) on 2 places: c2 → c3 at 4 s, the end of c5 (9–10 s).")
     }
 
     /// The same transition was sent 33 times in a row, and the answer was always the same.
@@ -308,7 +308,7 @@ import VFXRender
     @Test func picturesBehindTheEndOfTheSong() throws {
         let b = try Bench.colors(), song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end", "fadeOut": 2]).clip
         let r = b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
-        #expect(r.warnings.contains { $0.contains("\(song) “song” ends at 0:10.00, 6 s before the picture.") && $0.contains(#""duration": 16"#) }, "\(r.all)")
+        #expect(r.warnings.contains { $0.contains("\(song) “song” ends at 10 s, 6 s before the picture.") && $0.contains(#""duration": 16"#) }, "\(r.all)")
         // What was silent there before is nobody's news.
         #expect(!b.ok(["op": "add_text", "text": "Bye", "at": 12]).all.contains("before the picture"))
     }
@@ -457,14 +457,14 @@ import VFXRender
     @Test func whatATrimIsAbout() throws {
         let b = try Bench.colors()
         b.no(["op": "trim", "duration": 1], "Say which “clip” to trim. “duration” is the new length of a clip", #"trim {"end": "-1"}"#)
-        b.no(["op": "trim", "clip": "c9", "end": 5], "At 0:05.00 it is c3 “Solid” (0:04.00–0:06.00): trim {\"clip\": \"c3\", \"end\": 5}")
+        b.no(["op": "trim", "clip": "c9", "end": 5], "At 5 s it is c3 “Solid” (4–6 s): trim {\"clip\": \"c3\", \"end\": 5}")
         // Several in a row have one end between them.
         let r = b.ok(["op": "trim", "clip": "c2, c3, c4", "end": 7])
-        #expect(try b.row() == "c1 0-2, c2 2-4, c3 4-6, c4 6-7, c5 7-9" && r.warnings.contains { $0.contains("it is the last one, c4, that ends at 0:07.00") }, "\(r.all)")
+        #expect(try b.row() == "c1 0-2, c2 2-4, c3 4-6, c4 6-7, c5 7-9" && r.warnings.contains { $0.contains("it is the last one, c4, that ends at 7 s") }, "\(r.all)")
         b.ok(["op": "undo"])
         let steps = try b.project.log.count
-        b.no(["op": "trim", "clip": "c2, c3, c4", "end": 8], "nothing of these clips is after 0:08.00", #"trim {"end": "-<seconds>"}"#)
-        b.no(["op": "trim", "clip": "c2, c3, c4", "end": 5], "they can't all end at 0:05.00", #"trim {"end": 5}"#)
+        b.no(["op": "trim", "clip": "c2, c3, c4", "end": 8], "nothing of these clips is after 8 s", #"trim {"end": "-<seconds>"}"#)
+        b.no(["op": "trim", "clip": "c2, c3, c4", "end": 5], "they can't all end at 5 s", #"trim {"end": 5}"#)
         #expect(try b.project.log.count == steps)
         // Shorter and fading out are one wish.
         b.ok(["op": "trim", "clip": "c5", "duration": 1.5, "fadeOut": 0.5])
@@ -478,21 +478,21 @@ import VFXRender
     @Test func whatARangeTakesAndKeeps() throws {
         let b = try Bench.colors(), song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"]).clip
         let cut = b.ok(["op": "delete_range", "from": 3, "to": 4])
-        #expect(cut.warnings.contains { $0.contains("\(song) “song” was cut as well and jumps at 0:03.00. To keep it whole: undo, then delete_range {") && $0.contains(#""keep": "\#(song)""#) }, "\(cut.all)")
+        #expect(cut.warnings.contains { $0.contains("\(song) “song” was cut as well and jumps at 3 s. To keep it whole: undo, then delete_range {") && $0.contains(#""keep": "\#(song)""#) }, "\(cut.all)")
         b.ok(["op": "undo"])
         #expect(!b.ok(["op": "delete_range", "from": 3, "to": 4, "keep": .string(song)]).all.contains("jumps"))
         b.ok(["op": "undo"])
         let steps = try b.project.log.count, none = b.ok(["op": "delete_range", "from": 0, "to": 1, "keep": "all"])
-        #expect(try none.message.hasPrefix("Nothing was taken out: from 0:00.00 to 0:01.00 there is only") && none.message.contains("delete_clips {") && b.project.log.count == steps, "\(none.all)")
-        #expect(b.ok(["op": "delete_range", "from": "end-2", "to": "end"]).message.contains("0:08.00–0:10.00"))
+        #expect(try none.message.hasPrefix("Nothing was taken out: from 0 s to 1 s there is only") && none.message.contains("delete_clips {") && b.project.log.count == steps, "\(none.all)")
+        #expect(b.ok(["op": "delete_range", "from": "end-2", "to": "end"]).message.contains("8–10 s"))
         // A clip of the main lane keeps its time, and what lies over it.
         b.ok(["op": "undo"])
         let part = b.ok(["op": "delete_range", "from": 1, "to": 3, "keep": "c1"])
-        #expect(try part.message.hasPrefix("Took out 0:02.00–0:03.00 (1 s). c1 “Solid” stayed whole, so the rest of 0:01.00–0:03.00 is still there.") && b.clip("c6").end == 2 && b.row().hasPrefix("c1 0-2, c2 2-3, c3 3-5"), "\(part.all)")
+        #expect(try part.message.hasPrefix("Took out 2–3 s (1 s). c1 “Solid” stayed whole, so the rest of 1–3 s is still there.") && b.clip("c6").end == 2 && b.row().hasPrefix("c1 0-2, c2 2-3, c3 3-5"), "\(part.all)")
         b.ok(["op": "undo"])
         #expect(b.ok(["op": "delete_range", "from": 0.5, "to": 1, "keep": "c1"]).message.contains("c1 “Solid” is on the main lane, and “keep” says that it stays"))
         // Around a clip that stays the music jumps twice.
-        #expect(b.ok(["op": "delete_range", "from": 1, "to": 5, "keep": "c2"]).all.contains("was cut as well and jumps at 0:01.00 and 0:03.00."))
+        #expect(b.ok(["op": "delete_range", "from": 1, "to": 5, "keep": "c2"]).all.contains("was cut as well and jumps at 1 s and 3 s."))
         b.ok(["op": "undo"])
         // (The music ends where the video ends then.)
         let soft = b.ok(["op": "delete_range", "from": 5, "to": "end", "keep": "c4", "fadeOut": 1]), sounds = try b.comp.clips.filter { $0.kind == .audio }
@@ -500,7 +500,7 @@ import VFXRender
         b.no(["op": "delete_range", "from": 2.26, "to": 2.27], "is less than a frame, so there is nothing to take out")
         // Where the song is all there is, “keep” would leave nothing to take out.
         let alone = try Bench.trip(), only = alone.ok(["op": "add_clip", "media": .string(Material.song.path)]).clip, r = alone.ok(["op": "delete_range", "from": 2, "to": 4])
-        #expect(r.warnings == ["\(only) “song” jumps at 0:02.00 now."], "\(r.all)")
+        #expect(r.warnings == ["\(only) “song” jumps at 2 s now."], "\(r.all)")
     }
 
     /// A transition is never longer than the clips it joins. One that got shorter with them is told, and get_clip says the same as the outline.
@@ -523,8 +523,8 @@ import VFXRender
     /// A cut that lacks its start or its end is asked back with what it can mean, and never with times that nobody named: that call would delete something.
     @Test func aCutWithoutAnEnd() throws {
         let b = try Bench.colors(), before = try b.comp
-        b.no(["op": "delete_range", "from": 3, "keep": "texts"], #"To take out all from 0:03.00 on: delete_range {"project": "trip", "from": 3, "to": "end", "keep": "texts"}. To take out a part: delete_range {"project": "trip", "from": 3, "to": "<end>", "keep": "texts"}."#)
-        b.no(["op": "delete_range", "to": 3], #"To take out all before 0:03.00: delete_range {"project": "trip", "from": 0, "to": 3}. To take out a part: delete_range {"project": "trip", "from": "<start>", "to": 3}."#)
+        b.no(["op": "delete_range", "from": 3, "keep": "texts"], #"To take out all from 3 s on: delete_range {"project": "trip", "from": 3, "to": "end", "keep": "texts"}. To take out a part: delete_range {"project": "trip", "from": 3, "to": "<end>", "keep": "texts"}."#)
+        b.no(["op": "delete_range", "to": 3], #"To take out all before 3 s: delete_range {"project": "trip", "from": 0, "to": 3}. To take out a part: delete_range {"project": "trip", "from": "<start>", "to": 3}."#)
         b.no(["op": "delete_range", "clip": "c2"], #"To delete all of c2 “Solid”: delete_clips {"clip": "c2"}. To take out a part: delete_range {"#, #""clip": "c2""#)
         for call in [["to": 0], ["from": 0], ["to": "end"], ["from": 3, "clip": "c2"], [:], ["from": 99], ["from": "beat 4"], ["from": 3, "keep": 1000]] as [[String: JSON]] {
             let r = b.no(.object(call.merging(["op": "delete_range"]) { a, _ in a })).message
@@ -544,8 +544,8 @@ import VFXRender
         _ = add(Material.beach, 0, 6, 0); _ = add(Material.beach, 6, 6, 0)
         let song = add(Material.song, 0, 5, -1), next = add(Material.song, 5, 5, -1), shot = add(Material.beach, 0, 5, 1), over = add(Material.beach, 6, 2, 1)
         let r = b.ok(["op": "delete_range", "from": 1, "to": 3, "keep": .string("music, \(shot)")])
-        #expect(r.warnings.contains("\(song) “song” and \(next) “song” play at the same time now, from 0:03.00 to 0:05.00. To let \(next) come after \(song): move {\"clip\": \"\(next)\", \"to\": 5}."), "\(r.all)")
-        #expect(r.warnings.contains("\(over) “beach” lies in front of \(shot) “beach” now, from 0:04.00 to 0:05.00. To let \(over) come after \(shot): move {\"clip\": \"\(over)\", \"to\": 5}."), "\(r.all)")
+        #expect(r.warnings.contains("\(song) “song” and \(next) “song” play at the same time now, from 3 s to 5 s. To let \(next) come after \(song): move {\"clip\": \"\(next)\", \"to\": 5}."), "\(r.all)")
+        #expect(r.warnings.contains("\(over) “beach” lies in front of \(shot) “beach” now, from 4 s to 5 s. To let \(over) come after \(shot): move {\"clip\": \"\(over)\", \"to\": 5}."), "\(r.all)")
         b.ok(["op": "undo"])
         // Where there is no room after it, it ends where the other begins.
         b.ok(["op": "trim", "clip": .string(next), "duration": 7])
@@ -566,7 +566,7 @@ import VFXRender
     /// The first shot was sent to the end, and nobody said what that did to the others.
     @Test func whatMovesAlong() throws {
         let b = try Bench.colors(), r = b.ok(["op": "move", "clip": "c4", "to": 0])
-        #expect(try b.row() == "c4 0-2, c1 2-4, c2 4-6, c3 6-8, c5 8-10" && r.warnings.contains { $0.contains("Because of that others moved as well: c1 “Solid” to 0:02.00, c2 “Solid” to 0:04.00") }, "\(r.all)")
+        #expect(try b.row() == "c4 0-2, c1 2-4, c2 4-6, c3 6-8, c5 8-10" && r.warnings.contains { $0.contains("Because of that others moved as well: c1 “Solid” to 2 s, c2 “Solid” to 4 s") }, "\(r.all)")
     }
 
     /// The same for whatever else pushes others on or closes up: who isn't in the call is told, wherever it lies.
@@ -574,11 +574,11 @@ import VFXRender
         let b = try Bench.trip(), row = b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]]).clips, (one, two) = (row[0], row[1])
         let over = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "at": 0, "duration": 3, "lane": 1]).clip, word = b.ok(["op": "add_text", "text": "Rome", "at": 4, "duration": 1, "lane": 1]).clip
         let calls: [(op: String, id: ID, more: [String: JSON], says: String)] = [
-            ("freeze_frame", over, ["at": 2, "duration": 3], "\(word) “Rome” to 0:07.00"), ("freeze_frame", one, ["at": 5, "duration": 1], "\(two) “street” to 0:07.00"),
-            ("add_solid", "", ["color": "black", "after": .string(over), "duration": 2], "\(word) “Rome” to 0:06.00"), ("add_clip", "", ["media": .string(Material.sunset.path), "before": .string(two), "duration": 2], "\(two) “street” to 0:08.00"),
-            ("duplicate", one, [:], "\(two) “street” to 0:12.00"), ("set", one, ["duration": 5], "\(two) “street” to 0:05.00"), ("set", one, ["speed": 2], "\(two) “street” to 0:03.00, \(word) “Rome” to 0:02.00"),
-            ("trim", one, ["end": 5], "\(two) “street” to 0:05.00"), ("speed_ramp", one, ["points": [["at": 0, "speed": 1], ["at": 6, "speed": 2]]], "\(two) “street” to 0:04."),
-            ("delete_clips", over, ["ripple": true], "\(word) “Rome” to 0:01.00"), ("swap", one, ["with": .string(two)], "\(over) “beach” to 0:03.00, \(word) “Rome” to 0:07.00"), ("replace_media", one, ["media": .string(Material.street.path)], "\(two) “street” to 0:03.00")]
+            ("freeze_frame", over, ["at": 2, "duration": 3], "\(word) “Rome” to 7 s"), ("freeze_frame", one, ["at": 5, "duration": 1], "\(two) “street” to 7 s"),
+            ("add_solid", "", ["color": "black", "after": .string(over), "duration": 2], "\(word) “Rome” to 6 s"), ("add_clip", "", ["media": .string(Material.sunset.path), "before": .string(two), "duration": 2], "\(two) “street” to 8 s"),
+            ("duplicate", one, [:], "\(two) “street” to 12 s"), ("set", one, ["duration": 5], "\(two) “street” to 5 s"), ("set", one, ["speed": 2], "\(two) “street” to 3 s, \(word) “Rome” to 2 s"),
+            ("trim", one, ["end": 5], "\(two) “street” to 5 s"), ("speed_ramp", one, ["points": [["at": 0, "speed": 1], ["at": 6, "speed": 2]]], "\(two) “street” to 4."),
+            ("delete_clips", over, ["ripple": true], "\(word) “Rome” to 1 s"), ("swap", one, ["with": .string(two)], "\(over) “beach” to 3 s, \(word) “Rome” to 7 s"), ("replace_media", one, ["media": .string(Material.street.path)], "\(two) “street” to 3 s")]
         for x in calls {
             var j = x.more
             j["op"] = .string(x.op)
@@ -594,17 +594,17 @@ import VFXRender
         }
         // A group is as long as what is in it, and a main lane that closes its gaps from now on does so at once.
         let long = b.ok(["op": "add_text", "text": "Long", "at": 5, "duration": 3, "lane": 2]).clip, group = b.ok(["op": "group", "clip": .string("\(one), \(long)")])
-        #expect(group.warnings.contains("Because of that others moved as well: \(two) “street” to 0:08.00."), "\(group.all)")
+        #expect(group.warnings.contains("Because of that others moved as well: \(two) “street” to 8 s."), "\(group.all)")
         b.ok(["op": "undo"]); b.ok(["op": "update_project", "magnetic": false]); b.ok(["op": "move", "clip": .string(two), "to": 8])
         let closed = b.ok(["op": "update_project", "magnetic": true])
-        #expect(closed.warnings.contains("Because of that others moved as well: \(two) “street” to 0:06.00."), "\(closed.all)")
+        #expect(closed.warnings.contains("Because of that others moved as well: \(two) “street” to 6 s."), "\(closed.all)")
     }
 
     /// Words that begin a moment before their picture go along when the one before it is deleted. Those over the deleted one stay, and that is told.
     @Test func wordsOfADeletedPicture() throws {
         let b = try Bench.colors(), hill = b.ok(["op": "add_text", "text": "Hill", "at": 1.8, "duration": 2, "lane": 2]).clip, r = b.ok(["op": "delete_clips", "clip": "c1"])
         #expect(try b.clip(hill).start == 0 && b.clip("c6").start == 0 && b.row().hasPrefix("c2 0-2, c3 2-4"), "\(r.all)")
-        #expect(r.warnings.contains("c6 “Hello” lay over what was deleted and is still there.") && r.warnings.contains { $0.contains("others moved as well: c2 “Solid” to 0:00.00") }, "\(r.all)")
+        #expect(r.warnings.contains("c6 “Hello” lay over what was deleted and is still there.") && r.warnings.contains { $0.contains("others moved as well: c2 “Solid” to 0 s") }, "\(r.all)")
         b.ok(["op": "undo"])
         for j in [["op": "delete_clips", "clip": "c1, c6"], ["op": "batch", "commands": [["op": "delete_clips", "clip": "c1"], ["op": "delete_clips", "clip": "c6"]]], ["op": "delete_clips", "clip": "c5"]] as [JSON] {
             #expect(!b.ok(j).all.contains("still there"), "\(j.string())")
@@ -632,7 +632,7 @@ import VFXRender
         }
         // An overlay at the same place, with the same settings, is there once.
         let over: JSON = ["op": "add_clip", "media": "m1", "at": 1, "lane": 2, "scale": 40, "duration": 2], one = b.ok(over).clip, n = try b.comp.clips.count
-        #expect(try b.ok(over).message.hasPrefix("Nothing was added: \(one) “beach” is there already, at 0:01.00–0:03.00 on lane 2.") && b.comp.clips.count == n)
+        #expect(try b.ok(over).message.hasPrefix("Nothing was added: \(one) “beach” is there already, at 1–3 s on lane 2.") && b.comp.clips.count == n)
         // Its lane was taken, both times. Nothing is said about the one that didn't come to be.
         let full: JSON = ["op": "add_clip", "media": "m1", "at": 1, "lane": 2], two = b.ok(full), again = b.ok(full)
         #expect(two.warnings.contains { $0.contains("Lane 2 is taken there") } && again.message.hasPrefix("Nothing was added: \(two.clip) ") && again.warnings.isEmpty, "\(again.all)")
@@ -728,14 +728,14 @@ import VFXRender
         b.ok(["op": "update_project", "range": "1-2", "notes": "About Rome"])
         for j: JSON in [["shutter": 180], ["range": "0:01-0:02"], ["notes": "About Rome"]] { #expect(b.ok(.object(["op": "update_project"].merging(j.object ?? [:]) { $1 })).message.hasPrefix("Nothing to change"), "\(j)") }
         let some = b.ok(["op": "check", "quick": true]).message, out = b.ok(["op": "export_video", "file": .string(b.folder.path + "/part"), "size": "64x36"])
-        #expect(some.contains("- Only 0:01.00–0:02.00 of it is written to a file") && some.contains("Is it as it was asked for: 1 s long,"), "\(some)")
-        #expect(out.message.contains("(1 s, ") && out.warnings == ["Only 0:01.00–0:02.00 of it is in the file, because the “range” of the project is 0:01.00–0:02.00."], "\(out.all)")
+        #expect(some.contains("- Only 1–2 s of it is written to a file") && some.contains("Is it as it was asked for: 1 s long,"), "\(some)")
+        #expect(out.message.contains("(1 s, ") && out.warnings == ["Only 1–2 s of it is in the file, because the “range” of the project is 1–2 s."], "\(out.all)")
         #expect(b.ok(["op": "export_video", "file": .string(b.folder.path + "/part 2"), "size": "64x36", "from": 0, "to": 0.5]).warnings.isEmpty)
         // A part that lies behind the end leaves nothing to export.
-        #expect(b.ok(["op": "update_project", "range": "5-6"]).warnings == ["The video ends at 0:04.00, so there is nothing in that part yet."])
+        #expect(b.ok(["op": "update_project", "range": "5-6"]).warnings == ["The video ends at 4 s, so there is nothing in that part yet."])
         let none = b.ok(["op": "check", "quick": true]).message
-        #expect(none == "1 problem in “Trip”:\n- Nothing of it can be exported: the “range” of the project begins at 0:05.00, and the video ends at 0:04.00. → update_project {\"range\": \"all\"}", "\(none)")
-        b.no(["op": "export_video", "file": .string(b.folder.path + "/part 3")], "There is nothing to export: the “range” of the project is 0:05.00–0:06.00, and the video ends at 0:04.00.", #"update_project {"project": "trip", "range": "all"}"#)
+        #expect(none == "1 problem in “Trip”:\n- Nothing of it can be exported: the “range” of the project begins at 5 s, and the video ends at 4 s. → update_project {\"range\": \"all\"}", "\(none)")
+        b.no(["op": "export_video", "file": .string(b.folder.path + "/part 3")], "There is nothing to export: the “range” of the project is 5–6 s, and the video ends at 4 s.", #"update_project {"project": "trip", "range": "all"}"#)
         #expect(b.ok(["op": "update_project", "range": "all"]).message == "Changed range: everything." && b.ok(["op": "update_project", "range": "all"]).message.hasPrefix("Nothing to change"))
         // The one of a group can't be seen or changed from here, so it holds nothing back.
         b.ok(["op": "group_clips", "clips": "all", "name": "Intro"])
@@ -775,11 +775,11 @@ import VFXRender
         b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs"])
         let r = b.ok(["op": "check"]).message
         #expect(r.hasPrefix("Nothing is broken in “Trip”."), "\(r)")
-        for w in ["- 10 s long, 640×360.", "c2 “Solid” 2 s (VHS Tape)", "- On the cuts: Cross Dissolve at all 4.", "- It fades to black in its last 1 s.", "- Words: “Hello” (c6) 0:00.00–0:02.00.", "- Music and other sounds: none.", "Is it as it was asked for: 10 s long, with these pictures, cuts, words and sounds? Then it is done:", #"export_video {"project": "trip"}"#] { #expect(r.contains(w), "“\(w)” is missing in: \(r)") }
+        for w in ["- 10 s long, 640×360.", "c2 “Solid” 2 s (VHS Tape)", "- On the cuts: Cross Dissolve at all 4.", "- It fades to black in its last 1 s.", "- Words: “Hello” (c6) 0–2 s.", "- Music and other sounds: none.", "Is it as it was asked for: 10 s long, with these pictures, cuts, words and sounds? Then it is done:", #"export_video {"project": "trip"}"#] { #expect(r.contains(w), "“\(w)” is missing in: \(r)") }
         // One plain cut among others was forgotten. It is asked for with its call, and that call does it.
         b.ok(["op": "remove_transition", "clip": "c3", "side": "start"])
         let plain = b.ok(["op": "check"]).message, fix = #"add_transition {"project": "trip", "transition": "crossfade", "clip": "c3"}"#
-        #expect(plain.contains("Is something missing that was asked for?\n- The cut at 0:04.00 is plain, and the others have Cross Dissolve: \(fix) puts it there.\nWhen nothing is missing any more, the video is done:"), "\(plain)")
+        #expect(plain.contains("Is something missing that was asked for?\n- The cut at 4 s is plain, and the others have Cross Dissolve: \(fix) puts it there.\nWhen nothing is missing any more, the video is done:"), "\(plain)")
         b.ok(["op": "add_transition", "clip": "c3", "transition": "crossfade"])
         #expect(!b.ok(["op": "check"]).message.contains("is plain"))
         // Every second one is a choice.
@@ -805,7 +805,7 @@ import VFXRender
         b.ok(["op": "add_transition", "clip": .string(small), "side": "end", "transition": "crossfade"])
         b.ok(["op": "set", "clip": .string(all[0].id), "set": ["volume": 0]])
         let r = b.ok(["op": "check", "quick": true]).message
-        #expect(!r.contains("It fades") && r.contains("“Hello” (\(word)) 0:00.00–0:02.00 (fades in)") && r.contains("- Pictures on other lanes: \(small) “") && r.contains(" (fades out).") && r.contains("- Music and other sounds: none, only what \(all[1].id) recorded."), "\(r)")
+        #expect(!r.contains("It fades") && r.contains("“Hello” (\(word)) 0–2 s (fades in)") && r.contains("- Pictures on other lanes: \(small) “") && r.contains(" (fades out).") && r.contains("- Music and other sounds: none, only what \(all[1].id) recorded."), "\(r)")
         b.ok(["op": "add_transition", "transition": "fade to black", "at": "end"])
         #expect(b.ok(["op": "check", "quick": true]).message.contains("- It fades to black in its last 1 s."))
     }
@@ -821,16 +821,16 @@ import VFXRender
         b.ok(["op": "group", "clip": "all", "name": "Everything"])
         let k = try b.comp.clips[0], g = k.label
         var r = b.ok(["op": "check", "quick": true]).message
-        for w in ["- Pictures: \(g) 6 s (with \(blue) “Blue” in it).", "“Hello” (\(hello) in \(g)) 0:01.00–0:03.00", "“Late”", "\(song.label) in \(g) 0:00.00–0:06.00 (fading out in its last 2 s)."] { #expect(r.contains(w), "\(w): \(r)") }
+        for w in ["- Pictures: \(g) 6 s (with \(blue) “Blue” in it).", "“Hello” (\(hello) in \(g)) 1–3 s", "“Late”", "\(song.label) in \(g) 0–6 s (fading out in its last 2 s)."] { #expect(r.contains(w), "\(w): \(r)") }
         #expect(try b.ok(["op": "read_project"]).data["lacks"]?.array?.isEmpty ?? false)
         // Only what is shown of the group counts, and what isn't is named. Nor counts what is heard of a silent one.
         b.ok(["op": "trim", "clip": "all", "duration": 4]); b.ok(["op": "move", "clip": "all", "to": 1, "lane": 1]); b.ok(["op": "add_solid", "color": "green", "duration": 6, "at": 0, "lane": 0])
         r = b.ok(["op": "check", "quick": true]).message
-        #expect(r.contains("“Hello” (\(hello) in \(g)) 0:02.00–0:04.00.") && r.contains("- There, but not seen: \(late) in \(g) (\(k.id) plays only 0:00.00–0:04.00 of that group).") && r.contains("\(song.label) in \(g) 0:01.00–0:05.00."), "\(r)")
+        #expect(r.contains("“Hello” (\(hello) in \(g)) 2–4 s.") && r.contains("- There, but not seen: \(late) in \(g) (\(k.id) plays only 0–4 s of that group).") && r.contains("\(song.label) in \(g) 1–5 s."), "\(r)")
         // Backwards the end comes first: “Late” from 5 to 6 s is seen in the first second.
         b.ok(["op": "trim", "clip": .string(k.id), "duration": 6]); b.ok(["op": "reverse", "clip": .string(k.id)])
         r = b.ok(["op": "check", "quick": true]).message
-        for w in ["“Hello” (\(hello) in \(g)) 0:04.00–0:06.00 (reversed)", " in \(g)) 0:01.00–0:02.00 (reversed)", "\(song.label) in \(g) 0:01.00–0:07.00."] { #expect(r.contains(w), "\(w): \(r)") }
+        for w in ["“Hello” (\(hello) in \(g)) 4–6 s (reversed)", " in \(g)) 1–2 s (reversed)", "\(song.label) in \(g) 1–7 s."] { #expect(r.contains(w), "\(w): \(r)") }
         b.ok(["op": "trim", "clip": .string(k.id), "end": 6]); b.ok(["op": "set", "clip": .string(k.id), "set": ["volume": 0, "opacity": 0]])
         r = b.ok(["op": "check", "quick": true]).message
         for w in ["- Music and other sounds: none.", "- Words: none.", "- There, but not seen: \(g) (at 0% opacity)."] { #expect(r.contains(w), "\(w): \(r)") }

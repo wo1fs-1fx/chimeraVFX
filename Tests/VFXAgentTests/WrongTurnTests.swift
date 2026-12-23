@@ -48,9 +48,9 @@ import VFXRender
     /// What went with a range and what comes after the cut, by its ids: the next command needs them.
     @Test func rangesTellWhatTheyTook() throws {
         let b = try Bench.colors()
-        #expect(b.ok(["op": "delete_range", "from": 3, "to": 7]).message.hasPrefix("Took out 0:03.00–0:07.00 (4 s). c3 “Solid” was all in there, so it is gone. After the cut: c4 “Solid” 0:03.00–0:04.00, c5 “Solid” 0:04.00–0:06.00."))
+        #expect(b.ok(["op": "delete_range", "from": 3, "to": 7]).message.hasPrefix("Took out 3–7 s (4 s). c3 “Solid” was all in there, so it is gone. After the cut: c4 “Solid” 3–4 s, c5 “Solid” 4–6 s."))
         b.ok(["op": "undo"])
-        #expect(b.ok(["op": "delete_range", "from": 2.5, "to": 3]).message.contains("(new) 0:02.50–0:03.50, c3 “Solid” 0:03.50–0:05.50"))
+        #expect(b.ok(["op": "delete_range", "from": 2.5, "to": 3]).message.contains("(new) 2.5–3.5 s, c3 “Solid” 3.5–5.5 s"))
         b.ok(["op": "undo"])
         // A video that is too long: all of its clips can stay.
         let r = b.ok(["op": "delete_range", "from": 5, "to": "end"])
@@ -69,7 +69,7 @@ import VFXRender
 
     @Test func theSameWordsAgain() throws {
         let b = try Bench.colors(), r = b.ok(["op": "add_text", "text": "hello", "at": 5])
-        #expect(r.warnings.contains { $0.contains("c6 “Hello” says the same already, at 0:00.00–0:02.00") }, "\(r.all)")
+        #expect(r.warnings.contains { $0.contains("c6 “Hello” says the same already, at 0–2 s") }, "\(r.all)")
         #expect(!b.ok(["op": "add_text", "text": "Bye", "at": 8]).warnings.contains { $0.contains("says the same") })
     }
 
@@ -88,7 +88,7 @@ import VFXRender
         #expect(try on(b.ok(["op": "add_transition", "clip": "c2", "at": 2])) == ["c2"])
         // The first clip has only the cut at its end.
         let first = b.ok(["op": "add_transition", "clip": "c1"])
-        #expect(first.message.contains("c1 → c2 at 0:02.00") && first.message.contains("1 of the 4 cuts"), "\(first.message)")
+        #expect(first.message.contains("c1 → c2 at 2 s") && first.message.contains("1 of the 4 cuts"), "\(first.message)")
         #expect(try on(first) == ["c2"])
         #expect(try on(b.ok(["op": "add_transition", "at": "2, 6, 8"])) == ["c2", "c4", "c5"])
         // The whole video starts and ends with a fade when that is asked for.
@@ -331,9 +331,9 @@ import VFXRender
         let look: JSON = ["project": "trip", "at": 1, "width": 160]
         #expect(t.call("render_frame", look).parts.count == 2)
         let second = t.call("render_frame", look), third = t.call("render_frame", look)
-        #expect(second.parts.count == 1 && second.text.hasPrefix("Nothing was changed since, so 0:01.00 looks the same as before. You are finished when") && second.text.contains(#"Other moments: render_frame {"project": "trip", "at": ""#), "\(second.text)")
-        #expect(second.text.contains("at 0:01") && second.text.hasSuffix("The picture is the one you have already."), "\(second.text)")
-        #expect(third.text.hasPrefix("Your call was right, and nothing was changed since") && third.text.contains("Don't look again.") && third.text.contains(#"export_video {"project": "trip"}"#) && !third.text.contains("at 0:01"), "\(third.text)")
+        #expect(second.parts.count == 1 && second.text.hasPrefix("Nothing was changed since, so 1 s looks the same as before. You are finished when") && second.text.contains(#"Other moments: render_frame {"project": "trip", "at": ""#), "\(second.text)")
+        #expect(second.text.contains("at 1 s") && second.text.hasSuffix("The picture is the one you have already."), "\(second.text)")
+        #expect(third.text.hasPrefix("Your call was right, and nothing was changed since") && third.text.contains("Don't look again.") && third.text.contains(#"export_video {"project": "trip"}"#) && !third.text.contains("at 1 s"), "\(third.text)")
         // Long ago it is a new question.
         for i in 0..<9 { _ = t.call("get_clip", ["project": "trip", "clip": .string("c\(i % 5 + 1)")]) }
         #expect(t.call("render_frame", look).parts.count == 2)
@@ -439,7 +439,7 @@ import VFXRender
         #expect(try d.clip("c1").duration == 1)
         // (It isn't to be seen at that moment, and there is more to look at than that.)
         let seen = t[2].call("render_frame", look)
-        #expect(seen.text.hasPrefix("The project “Trip” at 0:05.00") && seen.parts.count > 1 && t[2].call("render_frame", look).text.contains("nothing was changed since"), "\(seen.text)")
+        #expect(seen.text.hasPrefix("The project “Trip” at 5 s") && seen.parts.count > 1 && t[2].call("render_frame", look).text.contains("nothing was changed since"), "\(seen.text)")
         for (i, c) in all.enumerated() { let r = t[i].call(c.name, c.args); #expect(!r.bad && !r.text.contains("You ") && !r.text.contains("undo."), "\(r.text)") }
         #expect(t[0].call("trim", end).text.hasPrefix("That is done: the same call did it before."))
         // With the clip itself gone it isn't done, and undo doesn't bring it back.
@@ -607,7 +607,7 @@ import VFXRender
     /// Several conversations can share one server: the next one hasn't seen the picture that the one before it got.
     @Test func afterAWhileItIsANewQuestion() throws {
         let look = try #require(Op.find("render_frame")), args: [String: JSON] = ["project": "trip", "at": 1], from = Date()
-        let picture = CommandResult("trip at 0:01", project: "trip", picture: Data([0x89, 1, 2]))
+        let picture = CommandResult("trip at 1 s", project: "trip", picture: Data([0x89, 1, 2]))
         var echo = Echo()
         func ask(_ after: Double) -> CommandResult { echo.hear(look, args, picture, at: from + after) { _ in CommandResult("one clip", data: ["clips": 1]) } }
         #expect(ask(0).picture != nil)
@@ -1071,7 +1071,7 @@ import VFXRender
         for m in [Material.beach, Material.street] { b.ok(["op": "add_clip", "media": .string(m.path)]) }
         let k = try #require(try b.comp.clips.first), m = try #require(try b.project.media.first)
         #expect(b.ok(["op": "look_at_media", "project": "Trip", "media": .string(k.id)]).picture != nil)
-        b.no(["op": "look_at_media", "media": .string(m.id), "time": "7"], "is only 0:06.00 long", "of the timeline there is", #"render_frame {"project": "trip", "at": 7}"#)
+        b.no(["op": "look_at_media", "media": .string(m.id), "time": "7"], "is only 6 s long", "of the timeline there is", #"render_frame {"project": "trip", "at": 7}"#)
         b.no(["op": "look_at_media", "media": .string(m.id), "time": "70"], "long.")
     }
 
@@ -1204,7 +1204,7 @@ import VFXRender
         let c = try Bench.colors(), u = Talk(c), song: JSON = ["project": "trip", "media": .string(Material.song.path)]
         _ = u.call("add_clip", song); _ = u.call("delete_clips", ["project": "trip", "clip": "song"])
         let black = u.call("add_clip", song).text
-        #expect(black.contains("deleted it (c8). There is still a problem: The picture ends at 0:10.00") && !black.contains("You are finished"), "\(black)")
+        #expect(black.contains("deleted it (c8). There is still a problem: The picture ends at 10 s") && !black.contains("You are finished"), "\(black)")
     }
 
     /// "m1, m2, m3, m4" with a song among them: it came after the pictures, on the main lane, and was heard over a black frame. With "duration": 3
@@ -1219,7 +1219,7 @@ import VFXRender
         for media: JSON in ["m1, m2, m3", ["m3", "m1", "m2"], "all"] {
             let r = b.ok(["op": "add_clip", "project": "trip", "media": media, "duration": "3", "lane": 0]), song = try #require(try clips(.audio).first)
             #expect(try clips(.video).map(\.start) == [0, 3] && clips(.audio).count == 1 && song.lane < 0 && song.start == 0 && song.duration == 6, "\(r.all)")
-            #expect(r.message.contains("on the main lane; \(song.label) 0:00.00–0:06.00 on lane -1") && r.warnings.contains { $0.contains("ends with the pictures; the file goes on for 18 s") }, "\(r.all)")
+            #expect(r.message.contains("on the main lane; \(song.label) 0–6 s on lane -1") && r.warnings.contains { $0.contains("ends with the pictures; the file goes on for 18 s") }, "\(r.all)")
             b.ok(["op": "undo"])
         }
         // The first sound is under all there is, and a second one follows it. For one that doesn't fit any more there is a call.
@@ -1238,7 +1238,7 @@ import VFXRender
         b.ok(["op": "add_clip", "media": "m1, m2", "duration": "3", "lane": 0])
         let before = try b.comp, r = b.no(["op": "cut_to_beat", "transition": "glitch", "motion": "slow zoom", "look": "dreamy", "project": "trip", "music": "m3", "every": "2"], "would be seen twice")
         #expect(try b.comp == before && r.message.contains(#"add_clip {"project": "trip", "media": "m3", "end": "end"}"#) && r.message.contains(#"cut_to_beat {"project": "trip", "music": "m3", "beats": "2", "transition": "glitch", "motion": "slow zoom", "look": "dreamy", "replace": true}"#), "\(r.message)")
-        #expect(b.ok(["op": "cut_to_beat", "music": "m3", "duration": 4, "replace": false]).warnings.contains { $0.contains("comes after them, at 0:06.00") })
+        #expect(b.ok(["op": "cut_to_beat", "music": "m3", "duration": 4, "replace": false]).warnings.contains { $0.contains("comes after them, at 6 s") })
         // With the song under them there are two ways left.
         b.ok(["op": "undo"])
         b.ok(["op": "add_clip", "media": "m3", "end": "end"])
@@ -1303,7 +1303,7 @@ import VFXRender
     @Test func theProjectOnTheScreen() throws {
         let b = try Bench.colors(), app = CommandEngine(host: Screen(FileHost(store: b.store), "trip"))
         let r = app.run(["op": "create_project", "name": "Trip", "format": "vertical"], who: "hydra")
-        #expect(!r.ok && r.message.contains(#"open in the app, so nothing new was made. It is project trip, 640×360, 0:10.00 long, with 6 clips. To change that one: update_project {"project": "trip", "format": "1080x1920"}. For a new video use another name: create_project {"name": "Trip 2", "format": "vertical"}."#), "\(r.message)")
+        #expect(!r.ok && r.message.contains(#"open in the app, so nothing new was made. It is project trip, 640×360, 10 s long, with 6 clips. To change that one: update_project {"project": "trip", "format": "1080x1920"}. For a new video use another name: create_project {"name": "Trip 2", "format": "vertical"}."#), "\(r.message)")
         let rate = app.run(["op": "create_project", "name": "Trip", "format": "vertical 60fps"], who: "hydra").message
         #expect(rate.contains(#"To change that one: update_project {"project": "trip", "format": "1080x1920", "fps": 60}."#), "\(rate)")
         #expect(b.store.list().count == 1 && app.run(["op": "create_project", "name": "Trip 2"], who: "hydra").ok)
@@ -1380,7 +1380,7 @@ import VFXRender
         b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]])
         let wrong = b.no(["op": "trim", "project": "trip", "in": "end-2", "out": "0:06"], #"To let the whole video end at 0:06: delete_range {"from": "0:06", "to": "end"}"#)
         #expect(!wrong.message.contains("out of it"), "\(wrong.message)")
-        b.no(["op": "delete_range", "project": "trip", "from": "end-2", "to": "0:06"], #"To let the video end at 0:06.00: delete_range {"from": 6, "to": "end"}"#)
+        b.no(["op": "delete_range", "project": "trip", "from": "end-2", "to": "0:06"], #"To let the video end at 6 s: delete_range {"from": 6, "to": "end"}"#)
         b.no(["op": "trim", "project": "trip", "in": 1, "out": 3], "To let the whole video end at 3", "To take 1 to 3 out of it")
         #expect(!b.no(["op": "trim", "project": "trip", "in": "end-2", "out": "end"], "To take end-2 to end out of it").message.contains("whole video end"))
         // The video is 9 s long, and nothing can be done behind its end.
@@ -1408,7 +1408,7 @@ import VFXRender
     @Test func theLastTwoSeconds() throws {
         let b = try Bench.colors(), long = try b.comp.duration
         #expect(long == 10)
-        b.no(["op": "delete_range", "from": "end", "to": "2"], #"nothing to take out after 0:10.00. Its last 2 s are delete_range {"from": "end-2", "to": "end"}."#)
+        b.no(["op": "delete_range", "from": "end", "to": "2"], #"nothing to take out after 10 s. Its last 2 s are delete_range {"from": "end-2", "to": "end"}."#)
         #expect(!b.no(["op": "delete_range", "from": "end", "to": 8], "nothing to take out after").message.contains("end-8"))
         b.ok(["op": "delete_range", "from": "end-2", "to": "end"])
         #expect(try b.comp.duration == 8)
@@ -1427,7 +1427,7 @@ import VFXRender
         b.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.song.path)]])
         let m = try #require(try b.project.media.first)
         // A line of the list, as it stands in read_project.
-        b.ok(["op": "add_clip", "media": .string("\(m.id) \"\(m.name)\" video \(m.width)×\(m.height) 0:06.00 30 fps unused")])
+        b.ok(["op": "add_clip", "media": .string("\(m.id) \"\(m.name)\" video \(m.width)×\(m.height) 6 s 30 fps unused")])
         b.ok(["op": "add_clip", "media": .string("\(m.id) “\(m.name)” video")])
         b.no(["op": "add_clip", "media": .string("\(m.id) forest")], "There is no media")
         #expect(try b.comp.clips.map(\.media) == [m.id, m.id])
@@ -1450,7 +1450,7 @@ import VFXRender
         b.ok(["op": "animate", "clip": .string(t), "property": "text", "from": "Good", "to": "morning"])
         b.ok(["op": "undo"])
         // A text has no file. Its “in” and “out” are where it should be.
-        b.no(["op": "trim", "project": "trip", "clip": .string(t), "in": "0:00.5", "out": "0:03.5"], "no file to trim", #"To have it at 0:00.50–0:03.50: move {"clip": "\#(t)", "to": 0.5}"#)
+        b.no(["op": "trim", "project": "trip", "clip": .string(t), "in": "0:00.5", "out": "0:03.5"], "no file to trim", #"To have it at 0.5–3.5 s: move {"clip": "\#(t)", "to": 0.5}"#)
         let r = b.no(["op": "trim", "project": "trip", "clip": .string(t), "in": 2, "out": 3.5], #"set {"clip": "\#(t)", "set": {"#)
         #expect(r.message.contains(#""start": 2"#) && r.message.contains(#""duration": 1.5"#), "\(r.message)")
         #expect(b.no(["op": "trim", "clip": .string(t), "in": 2], "no file to trim").message.hasSuffix("Use “duration”."))
@@ -1525,7 +1525,7 @@ import VFXRender
         let b = try Bench.colors()
         func joined() throws -> [Double] { try b.comp.clips.filter { $0.lane == 0 && $0.transitionIn != nil }.map(\.start).sorted() }
         let r = b.ok(["op": "add_transition", "project": "trip", "at": "end-1", "clip": "c1,c2,c3,c4,c5", "transition": "crossfade", "side": "both"])
-        #expect(try joined() == [2, 4, 6, 8] && r.warnings.contains { $0.contains("“at” is 0:09.00, where no cut is") }, "\(r.all)")
+        #expect(try joined() == [2, 4, 6, 8] && r.warnings.contains { $0.contains("“at” is 9 s, where no cut is") }, "\(r.all)")
         b.ok(["op": "undo"])
         // Where there is one, it is meant; and the end of the video is its end.
         b.ok(["op": "add_transition", "at": 5.9, "clip": "c1,c2,c3,c4,c5", "transition": "crossfade"])
@@ -1558,7 +1558,7 @@ import VFXRender
         let id = try #require(b.ok(["op": "add_text", "text": "Hello", "at": 1, "duration": 3]).clip), before = try b.comp.clips
         for more: [String: JSON] in [["at": "0:01"], [:], ["at": "0:01", "color": "white", "size": 96, "position": "center", "duration": "5"]] {
             let r = b.ok(.object(more.merging(["op": "add_text", "project": "Trip", "text": "Hello"]) { a, _ in a }))
-            #expect(r.message.hasPrefix("Nothing was added: \(id) “Hello” says that already, at 0:01.00–0:04.00. For a second one say where or when, with “position” or “at”.") && r.clip == id, "\(more): \(r.all)")
+            #expect(r.message.hasPrefix("Nothing was added: \(id) “Hello” says that already, at 1–4 s. For a second one say where or when, with “position” or “at”.") && r.clip == id, "\(more): \(r.all)")
             // One call for each wish. (With the fade alone it was copied by those who wanted the words to grow.)
             for w in [#"set {"clip": "\#(id)", "set": {"text": "<the new words>"}}"#, #"animate {"clip": "\#(id)", "property": "scale", "from": 100, "to": 120}"#, #"set {"clip": "\#(id)", "set": {"fadeOut": 0.5}}"#] { #expect(r.message.contains(w), "\(more): \(r.message)") }
         }
@@ -1570,7 +1570,7 @@ import VFXRender
         }
     }
 
-    /// First "in": 3, "out": 5, then "in": 0, "out": 3: “its end can't go to 0:03.00”. And 3 to 6 of a clip that is at 3–8 was refused as more than
+    /// First "in": 3, "out": 5, then "in": 0, "out": 3: “its end can't go to 3 s”. And 3 to 6 of a clip that is at 3–8 was refused as more than
     /// its file has, eight times in a row.
     @Test func anotherPartOfAFile() throws {
         let b = try Bench.colors(), id = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "in": 3, "out": 5]).clip
@@ -1581,13 +1581,13 @@ import VFXRender
         #expect(try part(id) == [10, 11, 4])
         b.ok(["op": "trim", "clip": .string(id), "in": 0, "out": 6])
         let r = b.ok(["op": "trim", "clip": .string(id), "in": "10", "out": "13"])
-        #expect(try part(id) == [10, 13, 0] && r.warnings.contains { $0.contains("So 0:10.00–0:13.00 was read as times on the timeline") }, "\(r.all)")
+        #expect(try part(id) == [10, 13, 0] && r.warnings.contains { $0.contains("So 10–13 s was read as times on the timeline") }, "\(r.all)")
         // On a lane of its own a clip can begin earlier. Where there is no room for that, it stays where it is.
         let top = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "at": 2, "lane": 3, "in": 3, "out": 5]).clip
         b.ok(["op": "trim", "clip": .string(top), "in": 2, "out": 5])
         #expect(try part(top) == [1, 4, 2])
         let s = b.ok(["op": "trim", "clip": .string(top), "in": 0, "out": 3])
-        #expect(try part(top) == [1, 4, 0] && s.message.contains("3 s long as before (0:01.00–0:04.00), plays 0:00.00–0:03.00 of the file") && s.warnings.isEmpty, "\(s.all)")
+        #expect(try part(top) == [1, 4, 0] && s.message.contains("3 s long as before (1–4 s), plays 0–3 s of the file") && s.warnings.isEmpty, "\(s.all)")
     }
 
     /// "side": "both" without a clip: the video faded in and out, and no cut had anything.
@@ -1654,7 +1654,7 @@ import VFXRender
         #expect(try b.clip(b.ok(["op": "add_text", "text": "Hi", "after": "c2", "end": 5]).clip).duration == 1)
         // What ends before it would begin is as long as that; and where a place was named, that is a mistake.
         let short = b.ok(["op": "add_clip", "media": beach, "end": 3])
-        #expect(try b.clip(short.clip).duration == 3 && short.warnings.contains { $0.contains("“end” 0:03.00 was read as its length") }, "\(short.all)")
+        #expect(try b.clip(short.clip).duration == 3 && short.warnings.contains { $0.contains("“end” 3 s was read as its length") }, "\(short.all)")
         b.no(["op": "add_text", "text": "Hi", "at": 4, "end": 3], "has to be after the start")
         #expect(b.ok(["op": "add_clip", "media": beach, "at": 0, "lane": 3, "end": "end"]).warnings.filter { $0.contains("has only 6 s from there") }.count == 1)
     }
@@ -1697,10 +1697,14 @@ import VFXRender
     @Test func aRampOfOneSpeed() throws {
         let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
         let r = b.ok(["op": "speed_ramp", "clip": .string(k), "speed": 0.5])
-        #expect(try b.clip(k).speed == 0.5 && b.clip(k).props["timeRemap"] == nil && r.warnings.contains { $0.contains("“speed” alone is one speed all through") }, "\(r.all)")
+        #expect(try b.clip(k).speed == 0.5 && b.clip(k).props["timeRemap"] == nil && r.warnings.allSatisfy { !$0.contains("speed_ramp") && !$0.contains("no ramp") }, "\(r.all)")
         b.ok(["op": "undo"])
-        b.ok(["op": "speed_ramp", "clip": .string(k), "style": "hero", "speed": 0.5])
-        #expect(try b.clip(k).props["timeRemap"] != nil)
+        // (Also “50%”, and for several clips at once.)
+        b.ok(["op": "speed_ramp", "clip": .string(k), "speed": "200%"])
+        #expect(try b.clip(k).speed == 2)
+        b.ok(["op": "undo"])
+        let both = b.ok(["op": "speed_ramp", "clip": .string(k), "style": "hero", "speed": 0.5])
+        #expect(try b.clip(k).props["timeRemap"] != nil && both.warnings.contains { $0.contains("beside a “style” it was left out") }, "\(both.all)")
     }
 
     /// Models write texts as if they were web pages. What stood in the picture was “<b>Sale</b>”.

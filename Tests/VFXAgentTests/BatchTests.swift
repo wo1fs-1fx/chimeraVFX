@@ -122,15 +122,15 @@ import VFXRender
             return r.warnings.filter { $0.contains("others moved") }
         }
         let first: JSON = ["op": "set", "clip": "c1", "duration": 1], second: JSON = ["op": "set", "clip": "c2", "duration": 1]
-        #expect(told([first, second]) == ["Because of that others moved as well: c3 “Solid” to 0:02.00, c4 “Solid” to 0:04.00, c5 “Solid” to 0:06.00."])
-        #expect(told([["op": "move", "clip": "c5", "to": 0], ["op": "set", "clip": "c1", "opacity": 50]]) == ["Because of that others moved as well: c1 “Solid” to 0:02.00, c2 “Solid” to 0:04.00, c3 “Solid” to 0:06.00 and 2 more."])
+        #expect(told([first, second]) == ["Because of that others moved as well: c3 “Solid” to 2 s, c4 “Solid” to 4 s, c5 “Solid” to 6 s."])
+        #expect(told([["op": "move", "clip": "c5", "to": 0], ["op": "set", "clip": "c1", "opacity": 50]]) == ["Because of that others moved as well: c1 “Solid” to 2 s, c2 “Solid” to 4 s, c3 “Solid” to 6 s and 2 more."])
         #expect(told([["op": "move", "clip": "c5", "to": 0], ["op": "move", "clip": "c5", "to": "end"], ["op": "set", "clip": "c1", "opacity": 50]]).isEmpty)
         // (What a step that failed had moved lies where it lay.)
         let r = b.ok(["op": "batch", "atomic": false, "ops": [["op": "set", "clip": "c5", "duration": 1], ["op": "set", "clip": "c1", "set": ["duration": 1, "nonsense": 1]]]])
         #expect(!r.all.contains("others moved"), "\(r.all)")
         // A step that is several says it once as well, alone and in a batch.
         let c = try Bench.trip(), row = c.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]]).clips, slow: JSON = ["op": "style", "clip": .string(row[0]), "style": "slow motion"]
-        for j in [slow, ["op": "batch", "ops": [slow]]] as [JSON] { let r = c.ok(j); #expect(r.warnings.filter { $0.contains("others moved") } == ["Because of that others moved as well: \(row[1]) “street” to 0:12.00."], "\(r.all)"); c.ok(["op": "undo"]) }
+        for j in [slow, ["op": "batch", "ops": [slow]]] as [JSON] { let r = c.ok(j); #expect(r.warnings.filter { $0.contains("others moved") } == ["Because of that others moved as well: \(row[1]) “street” to 12 s."], "\(r.all)"); c.ok(["op": "undo"]) }
     }
 
     /// What was asked for is told whole, and the rest up to the end of a sentence. Cut anywhere, the last call in it was half a call.

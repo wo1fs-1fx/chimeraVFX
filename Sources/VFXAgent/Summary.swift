@@ -91,17 +91,19 @@ enum Show {
         return ([n.localizedDescription, n.localizedRecoverySuggestion ?? ""]).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    static func time(_ t: Double) -> String { TimeText.clock(t) }
-    /// How long something is. ("0:04.00" in the list of files was read as its place on the timeline, and "1:26.00 long" as 26 seconds.)
-    static func long(_ d: Double) -> String { d < 60 ? seconds(d) : "\(time(d)) (\(seconds(d.rounded())))" }
-    static func span(_ a: Double, _ b: Double) -> String { "\(TimeText.clock(a))–\(TimeText.clock(b))" }
+    /// Times are plain seconds, as in the arguments of all commands. (Small models take the length of “1–4 s” right. That of “0:01.00–0:04.00” was 2 for them,
+    /// or 4, and they sent the wrong one.)
+    static func time(_ t: Double) -> String { seconds(t) }
+    /// How long something is.
+    static func long(_ d: Double) -> String { seconds(d) }
+    static func span(_ a: Double, _ b: Double) -> String { "\(TimeText.number(a))–\(seconds(b))" }
     static func span(_ c: Clip) -> String { span(c.start, c.end) }
     /// Where in a clip something happens, in the words people have for it: "in its last 0.5 s".
     static func part(_ a: Double, _ b: Double, of long: Double) -> String? {
         let first = a < 0.02, last = abs(b - long) < 0.02
         return first && last ? "over its whole length" : first && b < long ? "in its first \(seconds(b - a))" : last ? "in its last \(seconds(b - a))" : nil
     }
-    static func seconds(_ d: Double) -> String { "\(((d * 100).rounded() / 100).short) s" }
+    static func seconds(_ d: Double) -> String { TimeText.plain(d) }
 
     /// The color a dip goes to, in words. nil for others.
     static func dip(_ t: Transition) -> String? {
@@ -185,7 +187,7 @@ enum Show {
         var t = value(p.value, s)
         if s.kind == .text, t.count > 80, !full { t = String(t.prefix(78)) + "…" }
         if let a = p.keys.first, let b = p.keys.last {
-            if full { t = p.keys.map { k in "\(TimeText.clock(k.t)) \(s.describe(k.v))\(ease(k).map { " (\($0))" } ?? "")" }.joined(separator: ", ") } else {
+            if full { t = p.keys.map { k in "\(s.describe(k.v)) at \(time(k.t))\(ease(k).map { " (\($0))" } ?? "")" }.joined(separator: ", ") } else {
                 t = p.keys.count == 1 ? "\(s.describe(a.v)) (1 keyframe)" : k.flatMap { part(a.t, b.t, of: $0.duration) }.map { "\(s.describe(a.v)) → \(s.describe(b.v)) \($0) (\(p.keys.count) keyframes)" } ?? "\(s.describe(a.v)) → \(s.describe(b.v)) (\(p.keys.count) keyframes, \(span(a.t, b.t)) of the clip)"
             }
         }

@@ -28,6 +28,11 @@ public enum TimeText {
         return (neg ? "-" : "") + (h > 0 ? "\(h):\(String(format: "%02d", m)):" : "\(m):") + tail
     }
 
+    /// "3.2 s", "0.17 s": plain seconds in hundredths, as agents get them.
+    public static func plain(_ t: Double) -> String { "\(number(t)) s" }
+    /// The same without its unit. (“-0” is 0.)
+    public static func number(_ t: Double) -> String { let h = (t * 100).rounded(); return (h == 0 ? 0 : h / 100).short }
+
     /// "00:00:03:06": hours, minutes, seconds, frames.
     public static func timecode(_ t: Double, _ rate: FrameRate) -> String {
         let n = max(0, rate.frame(at: t)), base = rate.value.whole

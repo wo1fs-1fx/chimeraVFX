@@ -71,7 +71,7 @@ import VFXCore
 
     @Test func theMomentDecides() throws {
         let b = try Bench.colors(), r = b.ok(["op": "add_transition", "clip": "c2", "side": "start", "at": 4])
-        #expect(r.message.contains("c2 → c3 at 0:04.00") && r.warnings.contains { $0.contains("the end of c2") }, "\(r.all)")
+        #expect(r.message.contains("c2 → c3 at 4 s") && r.warnings.contains { $0.contains("the end of c2") }, "\(r.all)")
         b.ok(["op": "undo"])
         // Several clips and one moment: only the cut there.
         b.ok(["op": "add_transition", "clip": ["c2", "c3", "c4"], "at": 6])
@@ -79,7 +79,7 @@ import VFXCore
         // Nowhere near a cut: the nearest one is named with the call for it, and never the start of the video.
         let c = try Bench.trip()
         for color in ["teal", "navy"] { c.ok(["op": "add_solid", "color": .string(color), "duration": 6]) }
-        c.no(["op": "add_transition", "at": 2.5, "transition": "crossfade", "duration": 0.5], "The nearest one is at 0:06.00, where c2 begins: add_transition {\"project\": \"trip\", \"transition\": \"crossfade\", \"clip\": \"c2\", \"duration\": 0.5}")
+        c.no(["op": "add_transition", "at": 2.5, "transition": "crossfade", "duration": 0.5], "The nearest one is at 6 s, where c2 begins: add_transition {\"project\": \"trip\", \"transition\": \"crossfade\", \"clip\": \"c2\", \"duration\": 0.5}")
     }
 
     /// "side" is no moment, though "start" and "end" can be both.
@@ -294,7 +294,7 @@ import VFXCore
 
     /// A title with one locked part next to a single other clip: all of it was refused, only because there were as many clips as the title has parts.
     @Test func aLockedPartStopsOnlyItsTitle() throws {
-        let b = Bench.full()
+        let b = try Bench.full()
         b.ok(["op": "add_solid", "color": "blue", "duration": 6])
         b.ok(["op": "add_title", "title": "Lower Third", "texts": ["Ana", "Baker"], "at": 1, "duration": 3])
         let parts = b.c.clips.filter { $0.link != nil }, solid = try #require(b.c.clips.first { $0.link == nil }), one = try #require(parts.first { $0.kind == .shape && $0.lane == 2 })
@@ -360,7 +360,7 @@ import VFXCore
 
     /// The answers write a stretch as “2–4 s”, so it comes back that way. As a moment it was reckoned out: two minus four.
     @Test func aStretchInThePlaceOfAMoment() throws {
-        for s in ["3–4.5 s", "0:03.00–0:04.50", "3-4.5", "3 to 4.5", "3 s – 4.5 s", "3..4.5"] {
+        for s in ["3–4.5 s", "3–4.5 s", "3-4.5", "3 to 4.5", "3 s – 4.5 s", "3..4.5"] {
             let b = try Bench.colors(), t = try b.clip(b.ok(["op": "add_text", "text": "Now", "at": .string(s)]).clip)
             #expect(t.start == 3 && t.duration == 1.5, "\(s)")
         }
@@ -530,15 +530,15 @@ import VFXCore
             #expect(k.prop("position").keys.map { ($0.t * 100).rounded() / 100 } == [0, 0.8] && t == (words.array?.count == 3 ? [0, 0.4, 1.7, 2] : [0, 0.4]) && r.message.contains("Slide from Left (its first 0.8 s), fades in (its first 0.4 s)"), "\(words.string()): \(r)")
             b.ok(["op": "undo"])
         }
-        #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": ["name": "Pulse", "at": 1.2]]).message.hasSuffix("Pulse (0.5 s at 0:01.20)."))
+        #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": ["name": "Pulse", "at": 1.2]]).message.hasSuffix("Pulse (0.5 s at 1.2 s)."))
         b.ok(["op": "undo"])
     }
 
     /// A word means the same beside the name of a movement, in an object, in a list and beside “motion”. What has no use is told.
     @Test func wordsBesideAMovement() throws {
-        let b = try Bench.colors(), pulse = "Pulse (0.5 s at 0:01.00)", slide = "arrives with Slide from Right (its first 1 s)"
+        let b = try Bench.colors(), pulse = "Pulse (0.5 s at 1 s)", slide = "arrives with Slide from Right (its first 1 s)"
         for (motion, said) in [([["name": "Pulse", "at": 1]], [pulse]), ([["name": "pop"], ["name": "pulse", "at": 1], ["name": "fade out", "duration": 0.4]], ["Pop (its first", pulse, "Fade Out (its last 0.4 s)"]), ("pop, pulse at 1s, fade out 0.4s", ["Pop (its first", pulse, "Fade Out (its last 0.4 s)"]),
-                               ([["name": "pulse", "at": 1], ["name": "pulse", "at": 0.2]], [pulse, "Pulse (0.5 s at 0:00.20)"]), ("pulse at 1s", [pulse]), ("pulse at 0:01 for 0.5s", [pulse]), (["name": "pulse", "time": 1], [pulse]), (["name": "pulse", "start": 1, "duration": 0.4], ["Pulse (0.4 s at 0:01.00)"]), (["name": "pulse", "at": 1, "strength": 2], ["Pulse (0.5 s at 0:01.00, at 200%"]),
+                               ([["name": "pulse", "at": 1], ["name": "pulse", "at": 0.2]], [pulse, "Pulse (0.5 s at 0.2 s)"]), ("pulse at 1s", [pulse]), ("pulse at 0:01 for 0.5s", [pulse]), (["name": "pulse", "time": 1], [pulse]), (["name": "pulse", "start": 1, "duration": 0.4], ["Pulse (0.4 s at 1 s)"]), (["name": "pulse", "at": 1, "strength": 2], ["Pulse (0.5 s at 1 s, at 200%"]),
                                (["in": "fade", "out": "fade", "inDuration": 0.4, "outDuration": 0.6], ["Fade In (its first 0.4 s)", "Fade Out (its last 0.6 s)"]), (["name": "fade", "inDuration": 0.4, "outDuration": 0.6], ["Fade In (its first 0.4 s)", "Fade Out (its last 0.6 s)"]),
                                (["name": "slide in", "from": "right", "duration": 1], [slide]), ([["name": "slide in", "from": "right", "duration": 1]], [slide]), (["in": ["name": "slide", "from": "right", "duration": 1]], [slide]), (["in": ["name": "slide", "direction": "right"], "out": ["name": "slide", "to": "top"]], ["Slide from Right (", "Slide to Top ("]),
                                (["name": "slide in", "from": "bottom"], ["Slide from Bottom ("]), ([["name": "slide in", "from": "top"], ["name": "shake"]], ["Slide from Top (", "Shake ("])] as [(JSON, [String])] {
@@ -556,7 +556,7 @@ import VFXCore
         #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": ["name": "zoom", "from": 100, "to": 120]]).message.contains("scale 100% → 120%"))
         // Said twice, that of the movement itself counts.
         let twice = b.ok(["op": "apply_motion", "clip": "c6", "motion": ["name": "pulse", "at": 1, "duration": 0.4], "at": 0.2, "duration": 2])
-        #expect(twice.message.contains("Pulse (0.4 s at 0:01.00)") && twice.warnings == ["“duration” and “at” were said twice, so what was said of the movement itself was used."], "\(twice)")
+        #expect(twice.message.contains("Pulse (0.4 s at 1 s)") && twice.warnings == ["“duration” and “at” were said twice, so what was said of the movement itself was used."], "\(twice)")
         let each = b.ok(["op": "apply_motion", "clip": "c6", "motion": "fade in 0.4s, fade out 0.6s", "duration": 1])
         #expect(each.message.contains("Fade In (its first 0.4 s)") && each.message.contains("Fade Out (its last 0.6 s)") && each.warnings.contains { $0.contains("“duration” beside them was left out") }, "\(each)")
         #expect(b.ok(["op": "add_text", "text": "Short", "at": 4, "duration": 2, "motion": ["name": "pop", "duration": "short"]]).warnings.contains("“duration” of “pop” is a time, and “short” isn't one, so it takes as long as usual."))
@@ -622,7 +622,7 @@ import VFXCore
         }
         // A time at neither end is told, and the end of the whole video has a call of its own.
         let r = b.ok(["op": "add_transition", "clip": "c6", "transition": "crossfade", "at": 3])
-        #expect(r.message.contains("on the start of c6") && r.message.contains(#"for the end of the whole video: add_transition {"project": "trip", "transition": "crossfade", "at": "end"}."#) && r.warnings.contains("0:03.00 is at neither end of c6 “Hello” (0:01.00–0:05.00), and a transition is always at one of them."), "\(r)")
+        #expect(r.message.contains("on the start of c6") && r.message.contains(#"for the end of the whole video: add_transition {"project": "trip", "transition": "crossfade", "at": "end"}."#) && r.warnings.contains("3 s is at neither end of c6 “Hello” (1–5 s), and a transition is always at one of them."), "\(r)")
         #expect(b.ok(["op": "add_transition", "project": "trip", "transition": "crossfade", "at": "end"]).message.hasPrefix("The whole video fades to black"))
     }
 
@@ -636,7 +636,7 @@ import VFXCore
             for op in ["fade", "add_transition"] {
                 let r = b.ok(.object(call.merging(op == "fade" ? ["op": "fade"] : ["op": "add_transition", "transition": "crossfade"]) { a, _ in a })), now = b.c.clips.flatMap { k in [k.transitionIn.map { _ in "the start of \(k.id)" }, k.transitionOut.map { _ in "the end of \(k.id)" }].compactMap { $0 } }.joined(separator: ", ")
                 #expect(now == places && r.message.contains("The whole video") == (places == "the end of c5"), "\(call): \(r)")
-                #expect(r.warnings.contains { $0.hasPrefix("“at” and “side” say different things") } == call.keys.contains("side") && r.warnings.contains { $0.hasPrefix("0:00.00 is at neither end of these clips") } == (call["at"] == 0), "\(r)")
+                #expect(r.warnings.contains { $0.hasPrefix("“at” and “side” say different things") } == call.keys.contains("side") && r.warnings.contains { $0.hasPrefix("0 s is at neither end of these clips") } == (call["at"] == 0), "\(r)")
                 b.ok(["op": "undo"])
             }
         }
@@ -1247,7 +1247,7 @@ import VFXCore
         b.ok(["op": "animate", "clip": "c2", "property": "opacity", "from": 0, "to": 100, "start": 0.5, "end": 2])
         #expect(try b.clip("c2").prop("opacity").keys.map(\.t) == [0.5, 2])
         #expect(b.no(["op": "freeze_frame", "clip": "c1", "at": 1, "duration": "50%"]).message.contains("only videos"))
-        #expect(b.no(["op": "delete_range", "from": 10, "to": "end"]).message.contains("ends at 0:10.00"))
+        #expect(b.no(["op": "delete_range", "from": 10, "to": "end"]).message.contains("ends at 10 s"))
         #expect(b.no(["op": "add_clip", "media": "c6"]).message.contains("is on the timeline already"))
     }
 
@@ -1387,7 +1387,7 @@ import VFXCore
         #expect(b.ok(["op": "concat", "clips": "all"]).message.contains("Nothing to add"))
         #expect(try b.comp.clips.count == 2)
         let one = b.ok(["op": "animate", "clip": "beach", "property": "opacity", "keyframes": [["time": 1, "value": 0]]])
-        #expect(one.message.contains("opacity 0% at 0:01.00") && !one.message.contains("→") && one.warnings.contains { $0.contains("moves nothing") }, "\(one.message)")
+        #expect(one.message.contains("opacity 0% at 1 s") && !one.message.contains("→") && one.warnings.contains { $0.contains("moves nothing") }, "\(one.message)")
         // Set one after the other in a batch, nothing is missing at its end.
         func batch(_ times: Double...) -> [String] { b.run(["op": "batch", "ops": .array(times.map { ["op": "add_keyframe", "clip": "street", "property": "scale", "time": .number($0), "value": .number(100 + $0 * 20)] })]).warnings }
         #expect(batch(0).contains { $0.contains("moves nothing") })

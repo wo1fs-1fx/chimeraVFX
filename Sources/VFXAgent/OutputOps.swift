@@ -242,7 +242,7 @@ enum Output {
         // Pictures of the same clips in a row are one line.
         var what: [(from: Int, to: Int, what: String)] = []
         for (n, t) in times.enumerated() { let s = seen(t); if let l = what.last, l.what == s { what[what.count - 1].to = n } else { what.append((n, n, s)) } }
-        let lines = what.map { w -> String in "\(w.from + 1)\(w.to > w.from ? "–\(w.to + 1)" : ""). \(Show.time(times[w.from]))\(w.to > w.from ? "–\(Show.time(times[w.to]))" : "") \(w.what.isEmpty ? "nothing" : w.what)" }
+        let lines = what.map { w -> String in "\(w.from + 1)\(w.to > w.from ? "–\(w.to + 1)" : ""). \(w.to > w.from ? Show.span(times[w.from], times[w.to]) : Show.time(times[w.from])): \(w.what.isEmpty ? "nothing" : w.what)" }
         var data: [String: JSON] = ["times": .array(times.map { .number($0.tidy) })], text = "“\(p.name)” (\(Show.time(c.duration))) in \(times.count) pictures, from left to right and top to bottom:\n\(lines.joined(separator: "\n"))\(cuts(c).map { "\n\($0)" } ?? "")"
         if saves, let url = try save(call, at: times, { i }) {
             text += "\nSaved side by side as one picture: \(url.path). For one in full size name one moment."

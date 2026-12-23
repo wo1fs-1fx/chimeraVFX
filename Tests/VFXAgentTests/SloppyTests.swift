@@ -37,7 +37,7 @@ import VFXCore
         #expect(b.ok(["op": "set", "clip": "c6", "fade_in_ms": 1000, "fade_out_ms": 2000]).message == "c6 “song”: fadeIn 0 s → 1 s, fadeOut 0 s → 2 s.")
         let words = try b.clip(b.ok(["op": "add_text", "text": "Bye", "at": 5, "fade_in_ms": 500]).clip).prop("opacity"), film = try b.clip(b.ok(["op": "add_clip", "media": "beach", "source_in_seconds": 1, "source_out_seconds": 3]).clip)
         #expect(words.keys.map(\.t) == [0, 0.5] && film.sourceIn == 1 && film.duration == 2)
-        #expect(b.ok(["op": "trim", "clip": "c1", "source_in_ms": 1000, "source_out_ms": 3000]).message.contains("plays 0:01.00–0:03.00 of the file"))
+        #expect(b.ok(["op": "trim", "clip": "c1", "source_in_ms": 1000, "source_out_ms": 3000]).message.contains("plays 1–3 s of the file"))
         for (op, args, times) in [
             ("add_clip", ["media": "beach"], ["in": 1, "duration": 2]), ("add_clip", ["media": "beach"], ["clip_in": 1, "clip_out": 3]), ("add_clip", ["media": "song"], ["audio_fade_in": 1, "fade_out": 2]), ("add_text", ["text": "Hi"], ["start": 1, "end": 3]),
             ("set", ["clip": "c1"], ["source_in": 1, "source_out": 3]), ("set", ["clip": "c4"], ["start": 6, "end": 9]), ("set", ["clip": "c4"], ["fade_in_duration": 1]), ("trim", ["clip": "c6"], ["end": 7, "fade_out": 2]), ("trim", ["clip": "c1"], ["video_in": 1]), ("slip", ["clip": "c1"], ["trim_in": 1]),
@@ -55,7 +55,7 @@ import VFXCore
 
     @Test func framesAreMoments() throws {
         let b = try bench(), r = b.ok(["op": "render_frame", "frame": 45, "width": 160])
-        #expect(r.message.contains("0:01.50"), "\(r.message)")
+        #expect(r.message.contains("1.5 s"), "\(r.message)")
     }
 
     @Test func commandsInBoxes() throws {
@@ -693,10 +693,10 @@ import VFXCore
     /// Beside a stretch of time the name still says what is to go. The picture went with it, and what was named needn't even be there.
     @Test func aStretchIsForWhatTheNameSays() throws {
         let b = try Bench.full(), was = try b.project
-        for w in ["remove_text", "delete_text", "remove_title", "clear_texts"] { b.no(["op": .string(w), "from": 2, "to": 3], "c4 “Hello” runs from 0:01.00 to 0:04.00", #"split {"at": "2, 3", "clip": "c4"}, then delete_clips with that part"#) }
+        for w in ["remove_text", "delete_text", "remove_title", "clear_texts"] { b.no(["op": .string(w), "from": 2, "to": 3], "c4 “Hello” runs from 1 s to 4 s", #"split {"at": "2, 3", "clip": "c4"}, then delete_clips with that part"#) }
         for w in ["remove_music", "remove_background_music", "delete_song"] { b.no(["op": .string(w), "start": 8, "end": 11], #"split {"at": "8, 11", "clip": "c6"}"#) }
-        b.no(["op": "delete_text", "time_range": [5, 8]], "Nothing of it is in 0:05.00–0:08.00")
-        b.no(["op": "remove_overlay", "from": 2, "to": 3], "which one is to go. To take c4 “Hello” out of 0:02.00–0:03.00: batch {")
+        b.no(["op": "delete_text", "time_range": [5, 8]], "Nothing of it is in 5–8 s")
+        b.no(["op": "remove_overlay", "from": 2, "to": 3], "which one is to go. To take c4 “Hello” out of 2–3 s: batch {")
         b.no(["op": "remove_layer", "layer": 1, "from": 2, "to": 3], "On lane 1 is c4 “Hello”")
         b.no(["op": "batch", "ops": [["op": "remove_music", "from": 8, "to": 11]]], #"split {"at": "8, 11", "clip": "c6"}"#)
         // It can be the sound of a video as well, and with that one named its picture stays, too.
@@ -712,7 +712,7 @@ import VFXCore
         // Several clips over the picture: only from them, and the call for it works.
         let c = try Bench.colors()
         c.ok(["op": "add_text", "text": "World", "at": 3, "duration": 3])
-        c.no(["op": "remove_text", "from": 1, "to": 4], #"delete_clips takes whole clips, and not all of these are in 0:01.00–0:04.00. To take only 0:01.00–0:04.00 out of them: batch {"#, #"{"clip": "$part1.clip, c7", "op": "delete_clips"}"#)
+        c.no(["op": "remove_text", "from": 1, "to": 4], #"delete_clips takes whole clips, and not all of these are in 1–4 s. To take only 1–4 s out of them: batch {"#, #"{"clip": "$part1.clip, c7", "op": "delete_clips"}"#)
         c.ok(["op": "batch", "ops": [["op": "split", "clip": "c6", "at": "1", "as": "part1"], ["op": "split", "clip": "c7", "at": "4", "as": "part2"], ["op": "delete_clips", "clip": "$part1.clip, c7"]]])
         #expect(try c.row(1).hasPrefix("c6 0-1") && c.row(1).hasSuffix("4-6") && c.comp.duration == 10)
     }
@@ -729,13 +729,13 @@ import VFXCore
         b.no(["op": "mute", "clip": "c2", "start": 7], part("c2", "7", #""muted": true"#))
         b.no(["op": "mute", "clip": "c2", "end": 7], part("c2", "7", #""muted": true"#, "c2"))
         b.no(["op": "slow_motion", "clip": "c1", "duration": 3], part("c1", "3", #""slowMotion": 0.5"#, "c1"))
-        b.no(["op": "mute", "clip": "c2", "start": 1, "end": 3], "For only 0:06.00–0:08.00 of it", part("c2", "6, 8", #""muted": true"#))
+        b.no(["op": "mute", "clip": "c2", "start": 1, "end": 3], "For only 6–8 s of it", part("c2", "6, 8", #""muted": true"#))
         // Every kind of clip, several, and those that are only meant.
         for (w, clip, a, z) in [("hide_text", "c4", 2, 3), ("rotate_image", "c3", 10, 12), ("mute_music", "c6", 8, 11), ("hide", "c7", 17.5, 18.5)] as [(String, String, Double, Double)] { b.no(.object(["op": .string(w), "clip": .string(clip), "start": .number(a), "end": .number(z)].merging(w.hasPrefix("rotate") ? ["degrees": 5] : [:]) { $1 }), "\(clip) “", #""clip": "\#(clip)", "op": "split"}"#) }
         b.no(["op": "mute", "clip": "c1, c2", "start": 3, "end": 7], #"{"as": "part1", "at": "3", "clip": "c1", "op": "split"}, {"as": "part2", "at": "7", "clip": "c2", "op": "split"}, {"clip": "$part1.clip, c2", "op": "set""#)
         for w in ["hide_text", "hide_texts"] { b.no(["op": .string(w), "start": 2, "end": 3], part("c4", "2, 3", #""enabled": false"#)) }
         b.no(["op": "mute", "start": 1, "end": 3], "needs “clip”", part("c1, c6", "1, 3", #""muted": true"#, "$part.clips.1, $part.clips.4"), part("c1", "1, 3", #""muted": true"#))
-        b.no(["op": "hide_text", "start": 5, "end": 8], "c4 “Hello” runs from 0:01.00 to 0:04.00, and nothing of it is in 0:05.00–0:08.00")
+        b.no(["op": "hide_text", "start": 5, "end": 8], "c4 “Hello” runs from 1 s to 4 s, and nothing of it is in 5–8 s")
         b.no(["op": "mute", "clip": "c4", "start": 1, "end": 2], "has no sound")
         // Steps go into the batch that is there: no batch can be one of them.
         #expect(!b.no(["op": "batch", "ops": [["op": "mute", "clip": "c1", "start": 1, "end": 3]]], "in place of this step " + part("c1", "1, 3", #""muted": true"#)).message.contains("batch {"))
@@ -755,7 +755,7 @@ import VFXCore
         // With `set` itself they are the clip's own times, and its length is told as it was.
         let c = try Bench.full()
         #expect(c.ok(["op": "set", "clip": "c1", "set": ["start": 1, "end": 3]]).message.contains("5 s → 2 s long"))
-        #expect(c.ok(["op": "set_position", "clip": "c4", "start": 6]).message.contains("moved to 0:06.00"))
+        #expect(c.ok(["op": "set_position", "clip": "c4", "start": 6]).message.contains("moved to 6–9 s"))
     }
 
     /// The numbers beside a fade are how long it takes, or when: never what is left of the song.
@@ -777,7 +777,7 @@ import VFXCore
         b.ok(["op": "set", "clip": "c6", "set": ["fadeIn": 1, "fadeOut": 1]])
         try fades(["op": "fade_out_audio", "clip": "c6", "start": 16, "end": 19], 1, 3)
         try fades(["op": "fade_in_audio", "clip": "c6", "from": 0, "to": 3], 3, 1)
-        b.no(["op": "fade_out_audio", "clip": "c6", "start": 5, "end": 7], "goes on after 0:07.00, so nothing was changed.")
+        b.no(["op": "fade_out_audio", "clip": "c6", "start": 5, "end": 7], "goes on after 7 s, so nothing was changed.")
         b.ok(["op": "undo"])
         let was = try b.project
         b.no(["op": "fade_out_audio", "clip": "c6", "start": 5, "end": 7], #"trim {"clip": "c6", "end": 7, "fadeOut": 2}"#, #"animate {"clip": "c6", "property": "volume", "from": 100, "to": 0, "start": 5, "end": 7}"#)
@@ -1008,7 +1008,7 @@ import VFXCore
         let later = b.ok(["op": "move", "clip": "c6", "to": "+1.5"])
         #expect(try b.clip("c6").start == 2 && later.warnings == ["“to”: “+1.5” was read as “by”: 1.5 s later."], "\(later.warnings)")
         let copy = b.ok(["op": "duplicate", "clip": "c6", "to": "+1"])
-        #expect(copy.message.contains("0:03.00–") && copy.warnings.contains("“to”: “+1” was read as 1 s later than c6 “Hello”."), "\(copy.all)")
+        #expect(copy.message.contains(" 3–") && copy.warnings.contains("“to”: “+1” was read as 1 s later than c6 “Hello”."), "\(copy.all)")
         b.ok(["op": "undo"])
     }
 

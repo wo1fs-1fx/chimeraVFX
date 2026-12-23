@@ -242,7 +242,7 @@ import simd
         // Neither where one is asked to choose, nor where a title is cut or gone. It is one thing there, too.
         for r in [b.no(["op": "get_clip", "clip": "c99"], "Clips: c5"), b.no(["op": "set", "set": ["opacity": 50]], "Clips: c5")] { #expect(!r.all.contains("Whole title") && !r.all.contains(h), "\(r)") }
         let cut = b.ok(["op": "split", "clip": "all", "at": 2]).message
-        #expect(cut.hasPrefix("Cut 2 times: c5 “Solid” 0:00.00–0:02.00, ") && cut.contains(", the title c1–c4 “Ada Lovelace” 0:01.00–0:02.00, the title c"), "\(cut)")
+        #expect(cut.hasPrefix("Cut 2 times: c5 “Solid” 0–2 s, ") && cut.contains(", the title c1–c4 “Ada Lovelace” 1–2 s, the title c"), "\(cut)")
         b.ok(["op": "undo"])
         let part = b.ok(["op": "delete_range", "from": 2, "to": 3]).message
         #expect(part.contains("New, because it was cut in two: the title c") && !part.contains("Whole title"), "\(part)")
@@ -340,7 +340,7 @@ import simd
         b.ok(["op": "apply_motion", "clip": "title", "motion": "slide from left"])
         b.ok(["op": "animate", "clip": "title", "property": "rotation", "from": 0, "to": 10, "start": 4.4, "end": 5])
         let h = try #require(carrier(b)?.id), out = b.ok(["op": "read_project"]).message
-        #expect(out.contains("title c1–c4 0:01.00–0:06.00 on lanes 1 to 4: ") && out.contains("\(h) moves all of it {position animated, rotation animated}") && !out.contains("Whole title"), "\(out)")
+        #expect(out.contains("title c1–c4 1–6 s on lanes 1 to 4: ") && out.contains("\(h) moves all of it {position animated, rotation animated}") && !out.contains("Whole title"), "\(out)")
         #expect(b.ok(["op": "get_clip", "clip": "c4"]).message.contains("all of its title moves with \(h): position "))
         // Longer: it comes in as before and turns at its new end, and the design has its own times.
         b.ok(["op": "set", "clip": "c4", "duration": 8]); plain.ok(["op": "set", "clip": "c4", "duration": 8])
@@ -454,7 +454,7 @@ import simd
         b.ok(["op": "undo"])
         // Another length is the same with each command.
         let long = [["op": "set", "clip": "title", "duration": 4], ["op": "trim", "clip": "title", "duration": 4]].map { (j: JSON) -> (String, [Clip]) in let r = b.ok(j), all = title(b); b.ok(["op": "undo"]); return (r.message, all) }
-        #expect(long[0].0.hasPrefix("c2 “Window”, c3 “Ada Lovelace”, c4 “Mathematician”: 4.6 s → 4 s long (0:01.20–0:05.20)") && long[0] == long[1] && long[0].1.first == line, "\(long)")
+        #expect(long[0].0.hasPrefix("c2 “Window”, c3 “Ada Lovelace”, c4 “Mathematician”: 4.6 s → 4 s long (1.2–5.2 s)") && long[0] == long[1] && long[0].1.first == line, "\(long)")
         // Locked after the title was moved as a whole: it hangs on what moves the title.
         b.ok(["op": "set", "clip": "c1", "locked": false]); b.ok(["op": "apply_motion", "clip": "title", "motion": "slow push in"]); b.ok(["op": "set", "clip": "c3", "locked": true])
         let all = b.c.clips

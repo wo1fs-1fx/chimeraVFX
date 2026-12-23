@@ -29,10 +29,10 @@ extension Op {
             if one["start"] == nil, let o = given["offset"] { (one["start"], given["offset"]) = (o, nil) }
             if one.count > 1 { given["captions"] = .array([.object(one)]) }
         }, run: Structure.captions),
-        Op("remove_silence", .structure, .changes, "For videos in which somebody talks: cuts the pauses out (jump cuts), on all lanes. Music under it stays whole. To remove music: delete_clips", [
+        Op("remove_silence", .structure, .changes, "Cuts the pauses between words out of a video in which somebody talks (jump cuts), on all lanes", [
             Arg("clip", .clips, "Whose pauses; everybody who talks without it", aliases: ["clips", "id", "ids", "target"]),
             Arg("threshold", .number, "What counts as silence, in dB, like -38 (-30 cuts more)", aliases: ["level", "db"]), Arg("minimum", .time, "Shortest pause to cut; 0.5 seconds without it", aliases: ["min", "min_duration", "min_silence"]),
-            Arg("padding", .time, "Quiet that stays around the words; 0.12 seconds without it", aliases: ["margin", "pad"]), Arg("keep", .clips, "Clips that stay whole, like the music"), .comp,
+            Arg("padding", .time, "Quiet that stays around the words; 0.12 seconds without it", aliases: ["margin", "pad"]), Arg("keep", .clips, "Clips that aren't cut"), .comp,
         ], aliases: ["cut_silence", "jump_cut", "jump_cuts", "delete_silence", "tighten"], order: ["clip"], example: ["clip": "c1"], run: Structure.silence),
         Op("cut_to_beat", .structure, .changes, "Makes a whole montage in one go: photos and videos cut to the beat of a song, with their best moments", [
             Arg("media", .media, "What it shows, in this order; all of the project's files without it", aliases: ["clips", "files", "videos", "images", "items", "sources"]),

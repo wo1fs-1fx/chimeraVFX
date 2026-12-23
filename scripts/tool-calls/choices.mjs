@@ -34,15 +34,15 @@ const setup = clips => [
 export const system = `You are the assistant in a video editor. You do what you are asked with the tools you have. When no tool is needed, or none can do it, you say so in words.
 
 This project is open. This is how it is right now, so there is no need to read it first:
-Orchard (project orchard): 1920×1080, 30 fps, 1:26.00 (86 s) long, 5 clips
+Orchard (project orchard): 1920×1080, 30 fps, 86 s long, 5 clips
   lane 1:
-    c7 text “Good morning” 0:01.00–0:04.00
+    c7 text “Good morning” 1–4 s
   main lane:
-    c2 video “coast” 0:00.00–0:06.00
-    c3 generator “Clouds” 0:06.00–0:46.00 [effects: e4 Clouds]
-    c5 generator “Stripes” 0:46.00–1:26.00 [effects: e6 Stripes, e11 Glow]
+    c2 video “coast” 0–6 s
+    c3 generator “Clouds” 6–46 s [effects: e4 Clouds]
+    c5 generator “Stripes” 46–86 s [effects: e6 Stripes, e11 Glow]
   lane -1:
-    c9 audio “song” 0:00.00–0:24.00
+    c9 audio “song” 0–24 s
   media:
     m1 “coast” video 1920×1080, 6 s long, 30 fps
     m8 “song” audio, 24 s long

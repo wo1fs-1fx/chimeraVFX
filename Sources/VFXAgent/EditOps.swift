@@ -4,7 +4,7 @@ import VFXEffects
 import VFXRender
 
 extension Arg {
-    static let clips = Arg.need("clip", .clips, "Ids or names, or \"all\", \"lane 1\", \"texts\", \"selected\"", aliases: ["clips", "id", "ids", "target", "targets", "clip_id", "clip_ids"])
+    static let clips = Arg.need("clip", .clips, "Ids or names with commas, or \"all\", \"lane 1\", \"texts\", \"selected\"", aliases: ["clips", "id", "ids", "target", "targets", "clip_id", "clip_ids"])
     static let clip = Arg.need("clip", .clip, "Clip id or name", aliases: ["id", "target", "clip_id"])
 }
 
@@ -14,7 +14,7 @@ extension Op {
         Op("set", .clips, .changes, "Changes clips. How loud: volume 50 is half as loud. How fast: speed 0.5 is half speed, slow motion. What a text says: text. And position, scale, rotation, opacity, crop, blend, fit, start, duration, lane, muted, enabled, all text and shape properties", [
             .clips,
             // (The values in it change nothing: small models send an example as it is, and had two videos blended and see-through that way.)
-            Arg("set", .object, "What to change, like {\"scale\": 100, \"opacity\": 100, \"blend\": \"normal\"}. \"+=10\" adds. Effect settings: \"glow.amount\"", aliases: ["props", "properties", "values", "changes", "settings", "property_values"]),
+            Arg("set", .object, "What to change, like {\"speed\": 1, \"volume\": 100, \"opacity\": 100}. \"+=10\" adds. Effect settings: \"glow.amount\"", aliases: ["props", "properties", "values", "changes", "settings", "property_values"]),
             Arg("at", .time, "Sets keyframes at this second of the clip instead of one value for all of it", aliases: ["keyframe_at", "at_time"]), .comp,
         ], aliases: ["set_property", "set_properties", "update_clip", "edit_clip", "modify_clip", "change_clip", "set_clip"], order: ["clip"], example: ["clip": "c3", "set": ["scale": 120, "opacity": 80]], reading: { given, rest in
             // [{"property": "scale", "value": 120}]
@@ -51,7 +51,7 @@ extension Op {
             }
         }, run: Editing.split),
         Op("trim", .clips, .changes, "Makes a clip shorter or longer: what is between its new start and end stays. A piece out of the middle: delete_range", [
-            Arg("clip", .clips, "Ids or names. Without it “end” is about the whole video", aliases: Arg.clips.aliases), Arg("start", .time, "New start, as a time on the timeline", aliases: ["from", "new_start"]), Arg("end", .time, "New end, as a time on the timeline; -2 takes its last two seconds off", aliases: ["to", "new_end", "until"]),
+            Arg("clip", .clips, "Ids or names. Without it “end” is about the whole video", aliases: Arg.clips.aliases), Arg("start", .time, "New start, as a time on the timeline", aliases: ["from", "new_start"]), Arg("end", .time, "New end, as a time on the timeline; \"end-5\" is five seconds before the end", aliases: ["to", "new_end", "until"]),
             Arg("duration", .time, "New length in seconds; the start stays", aliases: ["length", "durations", "lengths"]), Arg("in", .time, "New first second of the file", aliases: ["source_in", "source_start", "in_point"]), Arg("out", .time, "New last second of the file", aliases: ["source_out", "source_end", "out_point"]),
             Arg("ripple", .flag, "Also lets later clips on other lanes follow"), .comp,
         ], aliases: ["trim_clip", "shorten", "extend"], order: ["clip"], example: ["clip": "c2", "duration": 3], reading: { given, rest in
@@ -123,9 +123,10 @@ extension Op {
             throw Detour(op: cut, args: rest.merging(["from": a, "to": b, "keep": stay.first ?? .null, "ripple": given["ripple"]?.bool == false ? false : .null, "comp": given["comp"] ?? .null]) { $1 },
                          note: "This is a stretch of time, so it was read as delete_range: that part goes from all lanes\(stay.isEmpty ? "" : ", and what is to stay isn't cut").")
         }, run: Editing.delete),
-        Op("delete_range", .clips, .changes, "Cuts a piece out of the middle of the video, on all lanes; what comes after closes up. Whole clips: delete_clips", [
-            .need("from", .time, "Start of the stretch; \"end-2\" is two seconds before the end", aliases: ["start", "a"]), .need("to", .time, "End of the stretch", aliases: ["end", "b", "until"]),
-            Arg("keep", .clips, "Clips that aren't cut, like the music; without it all goes", aliases: ["except"]), .comp,
+        Op("delete_range", .clips, .changes, "Cuts a piece out of the video, on all lanes; what comes after closes up. Whole clips: delete_clips", [
+            .need("from", .time, "Start of the piece, in seconds, like 4. The last five seconds: from \"end-5\" to \"end\"", aliases: ["start", "a"]), .need("to", .time, "End of the piece, in seconds", aliases: ["end", "b", "until"]),
+            // (Not in the tools' definitions: small models fill in whatever they are shown, and then the piece they meant stayed.)
+            Arg("keep", .clips, "Clips that aren't cut, like the music", aliases: ["except"]), .comp,
         ], aliases: ["cut_out", "remove_range"], order: ["from", "to"], example: ["from": 12, "to": 15.5], run: Editing.deleteRange),
         Op("duplicate", .clips, .changes, "Copies clips with everything on them", [
             .clips, Arg("to", .time, "Start of the copy. Without it right after the original, or over it on another lane", aliases: ["at", "start", "time"]), Arg("count", .integer, "How many copies", aliases: ["times", "copies", "n"]), .lane, .comp,
@@ -143,14 +144,16 @@ extension Op {
         Op("ungroup", .clips, .changes, "Takes a group apart again", [.clip, .comp], aliases: ["unnest", "ungroup_clips", "decompose"], order: ["clip"], example: ["clip": "c7"], run: Editing.ungroup),
         Op("detach_audio", .clips, .changes, "Puts the sound of videos on a lane of its own, where it can be cut or moved alone. Edits of the picture take it along", [.clips, .comp],
            aliases: ["separate_audio", "extract_audio", "unlink_audio"], order: ["clip"], example: ["clip": "c1"], run: Editing.detach),
-        Op("freeze_frame", .clips, .changes, "Holds one frame of a video for a while; the rest plays on after it", [
+        Op("freeze_frame", .clips, .changes, "Holds one frame of a video for a while; the rest plays on after it. Slow motion: set {\"speed\": 0.5}", [
             .clip, .need("at", .time, "The moment to hold, on the timeline", aliases: ["time", "t"]), Arg("duration", .time, "How long it stands still; 2 seconds without it", aliases: ["length", "seconds"]), .comp,
         ], aliases: ["freeze", "hold_frame", "still"], order: ["clip", "at", "duration"], example: ["clip": "c1", "at": 3, "duration": 1.5], run: Editing.freeze),
         Op("reverse", .clips, .changes, "Plays clips backwards, or forwards again", [.clips, Arg("on", .flag, "true is backwards, false forwards; the other way round without it", aliases: ["reversed", "backwards"]), .comp],
            aliases: ["reverse_clip", "play_backwards"], order: ["clip"], example: ["clip": "c2"], run: Editing.reverse),
-        Op("speed_ramp", .clips, .changes, "Lets the speed of a video change while it plays: fast, slow, fast again. One speed all through, like half speed, is set with \"speed\": 0.5", [
-            .clip, Arg("style", .choice(["hero", "fast_to_slow", "slow_to_fast", "pulse"]), "hero: fast, slow in the middle, fast", aliases: ["preset", "type"]),
-            Arg("points", .list, "Instead of a style: speeds at seconds of the clip, like {\"time\": 0, \"speed\": 2}, or at parts of its footage: {\"time\": \"50%\", \"speed\": 0.4}", aliases: ["keyframes", "ramp", "speeds", "keys"]),
+        Op("speed_ramp", .clips, .changes, "Changes how fast a video plays: slow motion, faster, or a ramp from fast to slow and back", [
+            // (Who looks for slow motion comes here. As long as this had no word for one speed, a ramp was made of it.)
+            .clip, Arg("speed", .number, "One speed all through: 0.5 is half speed, 2 is twice as fast", aliases: ["rate", "factor", "playback_speed", "playback_rate"]),
+            Arg("style", .choice(["hero", "fast_to_slow", "slow_to_fast", "pulse"]), "A ramp instead. hero: fast, slow in the middle, fast", aliases: ["preset", "type"]),
+            Arg("points", .list, "Or a ramp of your own: speeds at seconds of the clip, like {\"time\": 0, \"speed\": 2}, or at parts of its footage: {\"time\": \"50%\", \"speed\": 0.4}", aliases: ["keyframes", "ramp", "speeds", "keys"]),
             Arg("smooth", .flag, "true (default): glides from one speed to the next. false: jumps"),
             Arg("slowMotion", .choice(SlowMotion.allCases.map(\.rawValue)), "What shows between the frames of a video: opticalFlow (default) makes new ones, blendFrames mixes two, repeatFrames shows each longer"), .comp,
         ], aliases: ["ramp", "time_remap", "speed_curve", "velocity"], order: ["clip", "style"], example: ["clip": "c1", "style": "hero"], reading: { given, rest in
@@ -289,7 +292,7 @@ enum Editing {
     /// Where a clip is at the end: the next one of the list, or a new speed of its own, can have moved it once more.
     private static func placed(_ s: String, _ id: ID, _ c: Comp) -> String {
         guard s.contains("–") || s.hasPrefix("moved to "), let k = c.clip(id).map({ Titles.asOne($0, c, free: true) }) else { return s }
-        let all = Titles.parts(id, c), some = Titles.free(all, c), title = some.allSatisfy(Carrier.isOne) ? all : some, lane = title.isEmpty ? Show.lane(k.lane) : String(Titles.lanes(title).dropFirst(3)), span = #"\d+:[\d:.]+–\d+:[\d:.]+"#
+        let all = Titles.parts(id, c), some = Titles.free(all, c), title = some.allSatisfy(Carrier.isOne) ? all : some, lane = title.isEmpty ? Show.lane(k.lane) : String(Titles.lanes(title).dropFirst(3)), span = #"[\d.]+–[\d.]+ s"#
         return s.replacingOccurrences(of: "((^|, )moved to (\(span) on )?)(the main lane|lanes? -?\\d+( to -?\\d+)?)", with: "$1\(lane)", options: .regularExpression)
             .replacingOccurrences(of: "((^|, )(moved to |moved \\(|[\\d.]+ s (→ [\\d.]+ s )?long (as before )?\\())\(span)", with: "$1\(Show.span(k))", options: .regularExpression)
     }
@@ -1819,8 +1822,11 @@ enum Editing {
         if call["clip"]?.text == "?" { throw try whose(call) }
         let points = call["points"].map(Read.several) ?? [], given = points.compactMap { ($0.field("speed", "v", "value", "rate", "factor") ?? $0.array?.last).flatMap { try? Setter.speed($0, note: { _ in }) } }
         if let v = given.first, given.count == points.count, given.allSatisfy({ $0 == v }), let x = call.handed(to: "set", without: "points", ["set": [v < 1 && way == nil ? "slowMotion" : "speed": .number(v)], "style": .null, "smooth": .null], "All points have the same speed, so it is the speed of the whole clip.") { throw x }
-        if style == nil, points.isEmpty, call.rest.count == 1, let one = call.takeRest({ ["speed", "rate", "factor", "playbackspeed", "playbackrate"].contains(Easing.key($0)) }).first, let v = try? Setter.speed(one.value, note: { _ in }),
-           let x = call.handed(to: "set", without: "points", ["set": [v < 1 && way == nil ? "slowMotion" : "speed": .number(v)], "smooth": .null], "“\(one.name)” alone is one speed all through and no ramp, so set was used.") { throw x }
+        if let j = call["speed"] {
+            let v = try Setter.speed(j, note: call.warn)
+            if style == nil, points.isEmpty { if let x = call.handed(to: "set", without: "points", ["set": [v < 1 && way == nil ? "slowMotion" : "speed": .number(v)], "speed": .null, "smooth": .null], "") { throw x } }
+            else { call.warn("“speed” is one speed all through and no ramp, so beside \(style == nil ? "“points”" : "a “style”") it was left out.") }
+        }
         // Several clips: each gets it, or each picture when there is music among them.
         if let all = try? call.finder(call.project()).editable(), all.count > 1, let batch = Op.find("batch"), let one = call.handed(to: call.op.name, without: "", [:], "")?.args {
             let moving = all.filter(\.kind.hasSourceTime), seen = moving.filter(\.kind.isVisual), list = seen.isEmpty ? moving : seen, rest = all.filter { k in !list.contains { $0.id == k.id } }
@@ -1928,7 +1934,7 @@ enum Editing {
             }
             Spot.settle(k, call, c.id, in: &p)
             if !rest.isEmpty { call.warn("\(Read.list(rest)) \(rest.count == 1 ? "is" : "are") linked to \(k.id) but \(rest.count == 1 ? "plays" : "play") another part of the file, so the speed stayed as it was there and the two aren't in step any more.") }
-            let words = keys.map { "\(Show.time($0.t)) \($0.v.short)×" }.joined(separator: ", ")
+            let words = keys.map { "\($0.v.short)× at \(Show.time($0.t))" }.joined(separator: ", ")
             return ((k.id, c.id, k.duration, words, p), "Speed ramp on “\(k.name)”")
         }
         let k = p.comp(comp)?.clip(id)

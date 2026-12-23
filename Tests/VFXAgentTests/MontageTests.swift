@@ -89,7 +89,7 @@ struct MontageTests {
     /// Made on the main lane, a montage doesn't throw that away for one who named a group, a clip, a lane or a time.
     @Test func anotherPlaceThanTheMainLane() throws {
         let b = try Bench.colors(), files: JSON = [.string(Material.beach.path), .string(Material.sunset.path)], group = b.ok(["op": "group", "clip": "c2", "name": "One"]).clip, before = try b.project
-        for (name, value, place) in [("comp", "One", "inside of “One”"), ("group", JSON.string(group), "inside of “One”"), ("clip", "c2", "in place of only c2 “Solid”"), ("clip", .string(group), "in place of only \(group) “One”"), ("lane", 1, "on lane 1"), ("at", 4, "at 0:04.00")] {
+        for (name, value, place) in [("comp", "One", "inside of “One”"), ("group", JSON.string(group), "inside of “One”"), ("clip", "c2", "in place of only c2 “Solid”"), ("clip", .string(group), "in place of only \(group) “One”"), ("lane", 1, "on lane 1"), ("at", 4, "at 4 s")] {
             b.no(["op": "cut_to_beat", "media": files, "duration": 4, "replace": true, .init(stringLiteral: name): value], "Nothing was changed: cut_to_beat can't make a montage \(place). After all that is on the main lane: cut_to_beat {", "\"replace\": false}. In place of all of it (", "\"replace\": true}.")
             #expect(try b.project.isSaved(as: before), "\(name)")
         }

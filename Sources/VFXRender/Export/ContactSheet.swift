@@ -68,7 +68,7 @@ private struct Sheet {
             c.scaleBy(x: 1, y: -1)
             c.draw(picture, in: CGRect(x: 0, y: 0, width: w, height: h))
             c.restoreGState()
-            write([(TimeText.clock(cell.time), Sheet.text, 600), (cell.names.isEmpty ? "" : "   " + cell.names, Sheet.quiet, 450)], x, y + h, c)
+            write([(TimeText.plain(cell.time), Sheet.text, 600), (cell.names.isEmpty ? "" : "   " + cell.names, Sheet.quiet, 450)], x, y + h, c)
         }
         guard let i = c.makeImage() else { throw CommandError("The sheet couldn't be drawn.") }
         return i

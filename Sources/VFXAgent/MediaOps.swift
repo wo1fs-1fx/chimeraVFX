@@ -484,7 +484,7 @@ enum Media {
             data["best"] = .array(f.best.map { .number($0.time.tidy) })
         } else {
             // Three looks tell most of what is in a long one.
-            let seen = [0.15, 0.5, 0.85].compactMap { k in (try? tools.picture(of: m, project: p.id, at: m.duration * k)).map { "\(Show.time(m.duration * k)) \(words(Analysis.see($0)))" } }
+            let seen = [0.15, 0.5, 0.85].compactMap { k in (try? tools.picture(of: m, project: p.id, at: m.duration * k)).map { "at \(Show.time(m.duration * k)) \(words(Analysis.see($0)))" } }
             said = "It shows: \(seen.joined(separator: "; ")).\nEvery shot of it, and its best moments: analyze_media with \"find\": \"content\"."
         }
         return CommandResult("\(Summary.line(m, uses: 1, gone: false))\(m.fps > 0 ? ", so \(Int((m.duration * m.fps).rounded())) frames" : ""). The picture shows \(n) moments of it, \(asked.isEmpty ? "from start to end, " : "")with their times in the file.\n\(said)", data: .object(data), picture: try Tools.encode(sheet))

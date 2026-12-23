@@ -173,7 +173,7 @@ import VFXCore
             ("delete_range", ["comp": "One", "from": 5, "to": 8, "keep": .string(sound)])]
         for c in calls { var seen: Set<String> = []; #expect(try follow(c.op, c.args.merging(["project": "trip"]) { a, _ in a }, on: p, &seen, rest: rest) > 0, "\(c.op) \(JSON.object(c.args).string())") }
         // A sound is cut on its lane, as it is outside of a group.
-        #expect(b.no(["op": "delete_clips", "clip": .string(song), "from": 1, "to": 3]).message.contains(#"To take only 0:01.00–0:03.00 out of it: split {"at": "1, 3", "clip": "\#(song)"}, then delete_clips with that part."#))
+        #expect(b.no(["op": "delete_clips", "clip": .string(song), "from": 1, "to": 3]).message.contains(#"To take only 1–3 s out of it: split {"at": "1, 3", "clip": "\#(song)"}, then delete_clips with that part."#))
         // Around what is locked in there.
         b.ok(["op": "set", "clip": .string(sound), "set": ["locked": true]])
         var seen: Set<String> = []

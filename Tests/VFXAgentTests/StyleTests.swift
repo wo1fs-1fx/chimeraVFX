@@ -536,10 +536,10 @@ struct StyleTests {
         // Without a clip it only says what would fit.
         #expect(b.ok(["op": "style", "style": "oil painting"]).message.contains("Oil Paint"))
         // How fast a video runs is said like a style as well. (In a batch nothing else says that it got longer.)
-        #expect(b.ok(["op": "batch", "steps": [["op": "style", "clip": "c1", "style": "slow motion"]]]).message.contains("twice as long. The timeline is 0:24.00 long now."))
+        #expect(b.ok(["op": "batch", "steps": [["op": "style", "clip": "c1", "style": "slow motion"]]]).message.contains("twice as long. The timeline is 24 s long now."))
         b.ok(["op": "undo"])
         let was = try b.clip("c1").duration, slow = b.ok(["op": "style", "clip": "c1", "style": "slow motion"])
-        #expect(try slow.warnings.contains { $0.hasPrefix("Because of that others moved as well: c2 “beach” to 0:10.") } && slow.message.contains("twice as long") && b.clip("c1").speed == 0.5 && abs(b.clip("c1").duration - was * 2) < 0.05, "\(slow.all)")
+        #expect(try slow.warnings.contains { $0.hasPrefix("Because of that others moved as well: c2 “beach” to 1") } && slow.message.contains("twice as long") && b.clip("c1").speed == 0.5 && abs(b.clip("c1").duration - was * 2) < 0.05, "\(slow.all)")
         // The lists say which preset is meant, and what one can see through.
         let leaves = b.ok(["op": "list_effects", "kind": "generators", "query": "autumn leaves"])
         #expect(leaves.data["results"]?.strings?.first == "petals" && leaves.data["presets"]?.strings?.first == "Autumn Leaves" && leaves.data["overlays"]?.strings?.contains("petals") == true && leaves.message.contains("“Autumn Leaves” fits"))

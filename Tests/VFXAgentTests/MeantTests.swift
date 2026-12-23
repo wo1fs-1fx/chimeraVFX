@@ -403,7 +403,7 @@ import VFXCore
         b.ok(["op": "move", "clip": ["c4", "c2"], "after": "c5"])
         #expect(try b.row() == "c1 0-2, c3 2-4, c5 4-6, c4 6-8, c2 8-10")
         let r = b.ok(["op": "reorder_clips", "order": ["c5", "c4", "c3", "c2", "c1"]])
-        #expect(try b.row() == "c5 0-2, c4 2-4, c3 4-6, c2 6-8, c1 8-10" && r.warnings == ["Because of that others moved as well: c6 “Hello” to 0:08.00."], "\(r.all)")
+        #expect(try b.row() == "c5 0-2, c4 2-4, c3 4-6, c2 6-8, c1 8-10" && r.warnings == ["Because of that others moved as well: c6 “Hello” to 8 s."], "\(r.all)")
         #expect(b.ok(["op": "move", "clips": ["c5", "c4", "c3", "c2", "c1"], "to": 0]).message.contains("Nothing moved"))
         // What is locked keeps its place, and a place in a list that nobody knows is asked for.
         b.ok(["op": "set", "clip": "c4", "set": ["locked": true]])
@@ -421,7 +421,7 @@ import VFXCore
     @Test func whatAChangeLeavesBehind() throws {
         let b = try film(song: false), world = try id("World", b)
         let r = b.ok(["op": "move", "clip": .string(world), "to": 2])
-        #expect(r.warnings.contains { $0.contains("lie over each other now, from 0:02.00 to 0:04.00") }, "\(r.all)")
+        #expect(r.warnings.contains { $0.contains("lie over each other now, from 2 s to 4 s") }, "\(r.all)")
         b.ok(["op": "undo"])
         #expect(b.ok(["op": "delete_clips", "clip": "beach"]).warnings.contains { $0.contains("lie over each other now") })
         b.ok(["op": "undo"])
@@ -683,7 +683,7 @@ import VFXCore
         #expect(b.ok(["op": "trim", "clip": "videos", "start": 1, "end": 4, "except": .string(street)]).all.contains(#"undo, then delete_range {"from": 1, "to": 4, "keep": "\#(street)"}"#))
         b.ok(["op": "undo"])
         #expect(!b.no(["op": "delete_clips", "clip": "all", "at": 2, "except": "music"], "To do it all the same").message.contains("whole timeline"))
-        b.no(["op": "delete_clips", "clip": "texts", "from": 4.5, "to": 5.5], "none of these is in 0:04.50–0:05.50")
+        b.no(["op": "delete_clips", "clip": "texts", "from": 4.5, "to": 5.5], "none of these is in 4.5–5.5 s")
         #expect(!b.ok(["op": "add_effect", "clip": "all", "except": .string(street), "effect": "cinema bars"]).all.contains("has no setting"))
         b.no(["op": "move", "clip": "all", "except": .string(street)], #"set {"clip": "all", "except": "\#(street)", "position": "top right"}"#)
         b.ok(["op": "split", "clip": .string(street), "at": 8])
@@ -738,12 +738,12 @@ import VFXCore
             return l
         }
         for s in ["\(hello) “Hello” and \(world) “World”", "\(hello) \"Hello\", \(world) \"World\"", "\(hello): Hello, \(world): World", "\(hello) / \(world)", "\(hello)|\(world)", "\(hello) und \(world)", "Hello (\(hello)), “World” (\(world))", "clip ids \(hello), \(world)", "both \(hello) and \(world)", "\(hello) and World",
-                  "\(hello) text “Hello” 0:01.00–0:04.00\n\(world) text “World” 0:06.00–0:09.00"] { #expect(try gone(s) == [hello, world], "\(s)") }
+                  "\(hello) text “Hello” 1–4 s\n\(world) text “World” 6–9 s"] { #expect(try gone(s) == [hello, world], "\(s)") }
         #expect(try gone("\(hello), \(world) and the song") == [hello, world, song])
         let whole = try Set(Titles.parts(id("Salt & Pepper", b), b.comp).map(\.id))
         for s in [title, title.prefix(1).uppercased() + title.dropFirst()] { #expect(try gone(s) == whole, "\(s)") }
         for s in ["\(hello) “Hello” and \(title)", "\(title) and \(hello) “Hello”"] { #expect(try gone(s) == whole.union([hello]), "\(s)") }
-        for s in ["\(hello)", "\(hello) “Hello”", "\(hello) text “Hello” 0:01.00–0:04.00 [effects: glow (e8)]", "\(hello), not \(world)", "clip \(hello)", "\(hello) at 0:01.00", "\(hello) | text | Hello", "Hello (\(hello))", "clip_id: \(hello)", "\(hello) over \(beach)", "\(hello) “Hello” (it lies on \(beach))"] { #expect(try gone(s) == [hello], "\(s)") }
+        for s in ["\(hello)", "\(hello) “Hello”", "\(hello) text “Hello” 1–4 s [effects: glow (e8)]", "\(hello), not \(world)", "clip \(hello)", "\(hello) at 1 s", "\(hello) | text | Hello", "Hello (\(hello))", "clip_id: \(hello)", "\(hello) over \(beach)", "\(hello) “Hello” (it lies on \(beach))"] { #expect(try gone(s) == [hello], "\(s)") }
         // The cut that is written is the one behind the first clip.
         let c = try Bench.colors()
         func with() throws -> [ID] { try c.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() }
@@ -764,11 +764,11 @@ import VFXCore
     @Test func whatStandsBehindAnID() throws {
         let b = try film(), beach = try id("beach", b), street = try id("street", b), hello = try id("Hello", b), world = try id("World", b)
         for (said, way) in [("audio", #"set {"clip": "\#(beach)", "set": {"muted": true}}"#), ("effects", #"remove_effect {"clip": "\#(beach)", "effect": "all"}"#), ("transition", #"remove_transition {"clip": "\#(beach)"}"#), ("from 1 to 3", #"delete_range {"from": 1, "to": 3}"#),
-                            ("0:01.00–0:03.00", #"delete_range {"from": 1, "to": 3}"#), ("after 4", #"delete_range {"from": 4, "to": 6}"#), ("last 2 seconds", #"delete_range {"from": 4, "to": 6}"#), ("first half", #"delete_range {"from": 0, "to": 3}"#),
+                            ("1–3 s", #"delete_range {"from": 1, "to": 3}"#), ("after 4", #"delete_range {"from": 4, "to": 6}"#), ("last 2 seconds", #"delete_range {"from": 4, "to": 6}"#), ("first half", #"delete_range {"from": 0, "to": 3}"#),
                             ("beginning", "delete_range {"), ("from 1 to 2 and 4 to 5", "delete_range {")] { b.no(["op": "delete_clips", "clip": .string("\(beach) \(said)")], way, #""clip": "\#(beach)"}"#) }
         for (k, v) in [("audio", true), ("only", "audio"), ("part", "sound")] as [(String, JSON)] { b.no(.object(["op": "delete_clips", "clip": .string(beach), k: v]), "To take only its sound away: set {") }
         for said in ["or \(world)", "World", "“Hello” or \(world)", "“Hello” \(world) “World”"] { b.no(["op": "delete_clips", "clip": .string("\(hello) \(said)")], "names \(hello) “Hello” and \(world) “World”", #""clip": "\#(hello), \#(world)"}"#) }
-        for more in [["clip": .string("\(hello) after 5")], ["clip": .string(hello), "from": 5]] as [[String: JSON]] { b.no(.object(["op": "delete_clips"].merging(more) { $1 }), "nothing of it is after 0:05.00. To delete all of it: delete_clips {") }
+        for more in [["clip": .string("\(hello) after 5")], ["clip": .string(hello), "from": 5]] as [[String: JSON]] { b.no(.object(["op": "delete_clips"].merging(more) { $1 }), "nothing of it is after 5 s. To delete all of it: delete_clips {") }
         // One end alone can be counted from the start of the clip.
         b.no(["op": "delete_clips", "clip": .string("\(street) before 2")], #"delete_range {"from": 6, "to": 8}"#)
         b.no(["op": "delete_clips", "clip": .string(street), "from": 2], #"delete_range {"from": 8, "to": 9}"#)
@@ -779,14 +779,14 @@ import VFXCore
         let glow = try #require(try b.clip(hello).effects.first).id
         for said in ["\(hello) \(glow)", "the glow on \(hello)", "\(hello) (Glow)"] { b.no(["op": "delete_clips", "clip": .string(said)], #"To take only that effect off: remove_effect {"clip": "\#(hello)", "effect": "\#(glow)"}"#) }
         b.ok(["op": "undo"])
-        for said in ["(first clip)", "video “beach” 0:00.00–0:06.00 (from 0:00.00 of its file) {volume 50%} <from \(hello) with Wipe 0.7 s>"] {
+        for said in ["(first clip)", "video “beach” 0–6 s (from 0 s of its file) {volume 50%} <from \(hello) with Wipe 0.7 s>"] {
             #expect(b.ok(["op": "delete_clips", "clip": .string("\(beach) \(said)")]).message.hasPrefix("Deleted \(beach) “beach”."), "\(said)")
             b.ok(["op": "undo"])
         }
         // What changes nothing for good is done, and told.
         let r = b.ok(["op": "set", "clip": .string("\(beach) from 1 to 3"), "set": ["opacity": 50]])
         #expect(r.warnings == ["“\(beach) from 1 to 3” was read as \(beach) “beach”."])
-        #expect(b.ok(["op": "set", "clip": .string("\(beach) video “beach” 0:00.00–0:06.00"), "set": ["opacity": 60]]).warnings.isEmpty)
+        #expect(b.ok(["op": "set", "clip": .string("\(beach) video “beach” 0–6 s"), "set": ["opacity": 60]]).warnings.isEmpty)
         // The sound of a video is a part of it, too, until it is on a lane of its own.
         b.no(["op": "delete_clips", "clip": .string(beach), "keep": "audio"], "is in the video itself", "detach_audio {", "delete_clips {")
         let song = try id("song", b)

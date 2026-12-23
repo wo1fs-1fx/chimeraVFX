@@ -211,7 +211,7 @@ import VFXCore
     @Test func soundThatGoesOnAfterItsPicture() throws {
         let b = try Bench.trip(), v = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip, s = b.ok(["op": "detach_audio", "clip": .string(v)]).clip, w = b.ok(["op": "add_solid", "color": "red", "duration": 5]).clip
         b.ok(["op": "trim", "clip": .string(v), "end": 4]); b.ok(["op": "trim", "clip": .string(s), "end": 6])
-        for (j, says) in [(["op": "delete_range", "from": 4.5, "to": 5.5, "keep": .string(s)], "The timeline is 0:08.00 long now."), (["op": "delete_range", "from": 1, "to": 7, "keep": .string(v)], "\(s) “beach” belongs to what “keep” names and stayed whole, too.")] as [(JSON, String)] {
+        for (j, says) in [(["op": "delete_range", "from": 4.5, "to": 5.5, "keep": .string(s)], "The timeline is 8 s long now."), (["op": "delete_range", "from": 1, "to": 7, "keep": .string(v)], "\(s) “beach” belongs to what “keep” names and stayed whole, too.")] as [(JSON, String)] {
             let r = b.ok(j)
             #expect(try b.row(-1) == "\(s) 0-6" && b.row().hasPrefix("\(v) 0-4, ") && r.all.contains(says), "\(r.all)")
             b.ok(["op": "undo"])
@@ -220,7 +220,8 @@ import VFXCore
             let r = b.ok(j)
             #expect(r.all.contains("\(s) “beach” is linked to \(v) and plays up to the end of its file. To make room: trim {\"clip\": \"\(s)\", \"end\": 5}, then \(more). To let \(v) go without it: set {\"clip\": \"\(s)\", \"set\": {\"link\": \"none\"}}, then \(more)."), "\(r.all)")
             b.ok(["op": "trim", "clip": .string(s), "end": 5])
-            #expect(try b.ok(j).all.contains("0:01.00") && b.clip(v).sourceIn == 1 && b.clip(s).sourceIn == 1)
+            let all = b.ok(j).all
+            #expect(try (all.contains("1–5 s of its file") || all.contains("→ 1 s")) && b.clip(v).sourceIn == 1 && b.clip(s).sourceIn == 1)
             for _ in 0..<2 { b.ok(["op": "undo"]) }
         }
         // Where its picture moves up it would begin before the start of the video.
@@ -275,7 +276,7 @@ import VFXCore
         func clip(_ id: ID, _ kind: ClipKind, _ a: Double, _ z: Double, lane: Int, _ link: ID) -> Clip { var k = Clip(id: id, kind: kind, name: "Clip \(id)", lane: lane, start: a, duration: z - a); (k.media, k.link) = ("m1", link); return k }
         let more = [clip("x", .video, 20, 23, lane: 3, "lx"), clip("xs", .audio, 20, 23, lane: -2, "lx"), clip("y", .video, 30, 34, lane: 3, "ly"), clip("ys", .audio, 29.5, 34, lane: -2, "ly")]
         let b = try film { [more] p in p.comps[0].clips += more }, r = b.ok(["op": "move", "clip": "x", "swap": "y"])
-        #expect(try b.row(3) == "y 20-24, x 30-33" && b.row(-2) == "ys 19.5-24, xs 30-33" && r.message == "Changed places: y “Clip y” 0:20.00–0:24.00, x “Clip x” 0:30.00–0:33.00, their sound with them (xs and ys)." && r.warnings.isEmpty, "\(r.all)")
+        #expect(try b.row(3) == "y 20-24, x 30-33" && b.row(-2) == "ys 19.5-24, xs 30-33" && r.message == "Changed places: y “Clip y” 20–24 s, x “Clip x” 30–33 s, their sound with them (xs and ys)." && r.warnings.isEmpty, "\(r.all)")
     }
 
     /// Sound is taken off once: a second time it would be twice as loud.

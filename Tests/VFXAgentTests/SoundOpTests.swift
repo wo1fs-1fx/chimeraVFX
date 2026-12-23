@@ -108,7 +108,7 @@ import VFXRender
         b.ok(fix)
         let k = try b.clip(id)
         #expect(abs(k.end - 10) < 1e-6 && k.prop("fadeOut").value.number == 2 && k.sourceIn == 0)
-        #expect(b.ok(["op": "end_with_picture"]).message.hasSuffix("which ends at 0:10.00."))
+        #expect(b.ok(["op": "end_with_picture"]).message.hasSuffix("which ends at 10 s."))
         // It ends in time, but breaks off: that is told with the call for it.
         b.ok(["op": "set", "clip": .string(id), "fadeOut": 0])
         #expect(b.ok(["op": "fade_out_music"]).message.contains(#"ends there without a fade. To let it fade out: set {"clip": "\#(id)", "set": {"fadeOut": 2}}."#))
@@ -343,11 +343,11 @@ import VFXRender
             #expect(try rest() == was && cut.to == two && c.duration < 9.5, "\(call.string()): \(r.all)")
             b.ok(["op": "undo"])
         }
-        #expect(b.ok(["op": "remove_silence", "clip": .string(two)]).message.contains(": the timeline went from 0:10.00 to 0:0"))
+        #expect(b.ok(["op": "remove_silence", "clip": .string(two)]).message.contains(": the timeline went from 10 s to "))
         b.ok(["op": "undo"])
         // In a group it is the inside of that.
         b.ok(["op": "group", "clip": .string(two), "name": "Talk"])
-        #expect(b.ok(["op": "remove_silence", "clip": .string(two)]).message.contains(": “Talk” went from 0:05.00 to 0:0"))
+        #expect(b.ok(["op": "remove_silence", "clip": .string(two)]).message.contains(": “Talk” went from 5 s to "))
     }
 
     /// A clip that is a pause from its start to its end has none in it. Beside others it goes with their pauses, and that is said.
@@ -436,7 +436,7 @@ import VFXRender
         #expect(b.ok(["op": "fit_cuts_to_beats"]).message.hasPrefix("No cut had to move."))
         b.ok(["op": "group", "clip": "lane 0", "name": "One"])
         let inside = b.ok(["op": "fit_cuts_to_beats", "comp": "One"]).message
-        #expect(inside.contains(" “One” is 0:0") && !inside.contains("The timeline"), "\(inside)")
+        #expect(inside.contains(" “One” is ") && !inside.contains("The timeline"), "\(inside)")
     }
 
     /// Beats show wherever the song plays, also inside groups, and new ones take the place of old ones.

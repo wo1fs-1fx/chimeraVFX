@@ -41,16 +41,16 @@ import VFXCore
         b.ok(["op": "add_solid", "color": "teal", "duration": 4])
         b.ok(["op": "add_generator", "generator": "audio bars", "at": 0, "duration": 10])
         let long = lines(b)
-        #expect(long.contains("The picture ends at 0:04.00, but c") && long.contains("“Audio Bars” goes on until 0:10.00") && long.contains("→ trim {") && long.contains("\"end\": 4"), "\(long)")
+        #expect(long.contains("The picture ends at 4 s, but c") && long.contains("“Audio Bars” goes on until 10 s") && long.contains("→ trim {") && long.contains("\"end\": 4"), "\(long)")
         // A sky fills the frame.
         b.ok(["op": "add_generator", "generator": "clouds", "duration": 6])
         #expect(!lines(b).contains("black"), "\(lines(b))")
         b.ok(["op": "add_generator", "generator": "snow", "at": 12, "duration": 3, "lane": 1])
         b.ok(["op": "add_solid", "color": "red", "at": 15, "duration": 2, "lane": 1])
-        #expect(lines(b).contains("The picture is black behind") && lines(b).contains("“Snow” from 0:10.00 to 0:15.00"), "\(lines(b))")
+        #expect(lines(b).contains("The picture is black behind") && lines(b).contains("“Snow” from 10 s to 15 s"), "\(lines(b))")
         // From the end of the main lane it goes over the pictures and not between them.
         let c = try Bench.colors(), snow = c.ok(["op": "add_generator", "generator": "snow", "duration": 3, "lane": 0]).clip
-        #expect(lines(c).contains(#"“Snow” goes on until 0:13.00: black at the end. → move {"clip": "\#(snow)", "to": 7, "lane": 1}"#), "\(lines(c))")
+        #expect(lines(c).contains(#"“Snow” goes on until 13 s: black at the end. → move {"clip": "\#(snow)", "to": 7, "lane": 1}"#), "\(lines(c))")
         c.ok(["op": "move", "clip": .string(snow), "to": 7, "lane": 1])
         #expect(try !lines(c).contains("black at the end") && c.row(0) == "c1 0-2, c2 2-4, c3 4-6, c4 6-8, c5 8-10", "\(lines(c))")
     }
@@ -60,12 +60,12 @@ import VFXCore
         let b = try Bench.colors()
         for (hide, why, show) in [(["op": "set", "clip": "c2", "enabled": false], "c2 “Solid” is there, but switched off.", #"set {"clip": "c2", "set": {"enabled": true}}"#), (["op": "set", "clip": "c2", "opacity": 0], "c2 “Solid” is there, but at 0% opacity.", #"set {"clip": "c2", "set": {"opacity": 100}}"#)] as [(JSON, String, String)] {
             b.ok(hide)
-            #expect(lines(b).contains("The picture is black from 0:02.00 to 0:04.00: \(why) → \(show)"), "\(lines(b))")
+            #expect(lines(b).contains("The picture is black from 2 s to 4 s: \(why) → \(show)"), "\(lines(b))")
             #expect(b.run(.string(show)).ok && !lines(b).contains("is black"), "\(lines(b))")
         }
         // At the end of the video, and on a lane that is hidden.
         b.ok(["op": "set", "clip": "c4, c5", "enabled": false])
-        #expect(lines(b).contains(#"The picture is black from 0:06.00 to 0:10.00: c4 “Solid” and c5 “Solid” are there, but switched off. → set {"clip": "c4, c5", "set": {"enabled": true}}"#), "\(lines(b))")
+        #expect(lines(b).contains(#"The picture is black from 6 s to 10 s: c4 “Solid” and c5 “Solid” are there, but switched off. → set {"clip": "c4, c5", "set": {"enabled": true}}"#), "\(lines(b))")
         b.ok(["op": "set", "clip": "c4, c5", "enabled": true]); b.ok(["op": "add_solid", "color": "red", "at": 10, "duration": 2, "lane": 2]); b.ok(["op": "set_lane", "lane": 2, "hidden": true])
         #expect(lines(b).contains(#"is there, but on a hidden lane. → set_lane {"lane": 2, "hidden": false}"#), "\(lines(b))")
     }
@@ -75,7 +75,7 @@ import VFXCore
         b.ok(["op": "add_solid", "color": "teal", "duration": 4])
         b.ok(["op": "add_text", "text": "The End", "at": 4, "duration": 3])
         let m = lines(b)
-        #expect(m.hasPrefix("Nothing is broken") && m.contains("on black until 0:07.00"), "\(m)")
+        #expect(m.hasPrefix("Nothing is broken") && m.contains("on black until 7 s"), "\(m)")
     }
 
     @Test func blackBesideThePicture() throws {
@@ -151,7 +151,7 @@ import VFXCore
         b.ok(["op": "set", "clip": .string(k.id), "duration": 7])
         #expect(Check.moments(try b.clip(k.id), try b.project.mainComp) == [3.5, 5.5])
         let drawn = lines(b, quick: false)
-        #expect(drawn.contains("“Hello” is hard to read at 0:05.50: light letters on a light picture"), "\(drawn)")
+        #expect(drawn.contains("“Hello” is hard to read at 5.5 s: light letters on a light picture"), "\(drawn)")
         b.ok(["op": "set", "clip": .string(k.id), "set": ["shadow": 80]])
         #expect(!lines(b, quick: false).contains("hard to read"))
     }
@@ -196,7 +196,7 @@ import VFXCore
         #expect(lines(b).contains("c6 “Hello” can't be seen: \(id) “beach” lies in front of it and fills the frame. → move {\"clip\": \"\(id)\", \"lane\": 2}"), "\(lines(b))")
         #expect(b.ok(["op": "render_frame", "at": 1, "width": 64]).message.contains("Hidden behind that: c6 “Hello” and c1 “Solid”."))
         let sheet = b.ok(["op": "contact_sheet"]).message
-        #expect(sheet.contains("1. 0:01.00 \(id) “beach”\n"), "\(sheet)")
+        #expect(sheet.contains("1. 1 s: \(id) “beach”\n"), "\(sheet)")
         b.ok(["op": "move", "clip": .string(id), "lane": 2])
         #expect(try b.clip(id).lane == 2 && b.clip("c6").lane == 3 && !lines(b).contains("can't be seen"))
         // A flash in the middle of the word is over before anybody misses it.
@@ -207,24 +207,24 @@ import VFXCore
         b.ok(["op": "move", "clip": .string(id), "to": 5])
         let k = try b.clip(id), later = try b.comp.clips.filter { $0.kind == .text && $0.start == 5 }
         #expect(k.start == 5 && later.count == 1 && later[0].lane > k.lane)
-        #expect(b.ok(["op": "move", "clip": .string(id), "to": 5]).message.hasPrefix("Nothing moved: \(id) “beach” is at 0:05.00–0:06.00"))
+        #expect(b.ok(["op": "move", "clip": .string(id), "to": 5]).message.hasPrefix("Nothing moved: \(id) “beach” is at 5–6 s"))
     }
 
     /// A group in which nothing is seen isn't on screen, whatever the reason, and not in another group either.
     @Test func aGroupThatShowsNothing() throws {
         let b = try Bench.trip(), k = b.ok(["op": "add_solid", "color": "red", "duration": 4]).clip, group = b.ok(["op": "group", "clip": .string(k), "name": "One"]).clip, inside = try b.clip(group).comp ?? ""
         func told() -> String { b.ok(["op": "render_frame", "at": 1, "width": 64]).message + b.ok(["op": "contact_sheet", "count": 1]).message }
-        #expect(told().contains("\(group) “One” (comp) fills the frame") && told().contains("1. 0:02.00 \(group) “One”"))
+        #expect(told().contains("\(group) “One” (comp) fills the frame") && told().contains("1. 2 s: \(group) “One”"))
         for (off, on) in [(["op": "set", "clip": .string(k), "enabled": false], ["op": "set", "clip": .string(k), "enabled": true]), (["op": "set_lane", "comp": .string(inside), "lane": 0, "hidden": true], ["op": "set_lane", "comp": .string(inside), "lane": 0, "hidden": false]),
                           (["op": "set", "clip": .string(k), "opacity": 0], ["op": "set", "clip": .string(k), "opacity": 100])] as [(JSON, JSON)] {
             b.ok(off)
-            #expect(told().contains("nothing is on screen. Nothing is seen in \(group) “One” there.") && told().contains("1. 0:02.00 nothing"), "\(off): \(told())")
+            #expect(told().contains("nothing is on screen. Nothing is seen in \(group) “One” there.") && told().contains("1. 2 s: nothing"), "\(off): \(told())")
             b.ok(on)
         }
         let outer = b.ok(["op": "group", "clip": .string(group), "name": "Two"]).clip
         #expect(told().contains("\(outer) “Two” (comp) fills the frame"))
         b.ok(["op": "delete_clips", "clip": .string(k)])
-        #expect(told().contains("Nothing is seen in \(outer) “Two” there.") && told().contains("1. 0:02.00 nothing"), "\(told())")
+        #expect(told().contains("Nothing is seen in \(outer) “Two” there.") && told().contains("1. 2 s: nothing"), "\(told())")
     }
 
     /// What is said of a moment goes by the rules of the picture and of the sound: “solo” counts among clips of its kind, a hidden lane is still heard, and so is a group.
@@ -240,7 +240,7 @@ import VFXCore
         for (id, there) in [(song, [[words, sea], [song]]), (sea, [[sea], [sea]]), (words, [[words], [sea, song]])] { solo(id, true); #expect(told() == there, "\(id)"); if id != words { solo(id, false) } }
         // The words of a sheet are those of its pictures.
         let sheet = b.ok(["op": "contact_sheet", "count": 2]).message
-        #expect(sheet.contains("1. 0:01.50 \(words) “Hello”\n2. 0:04.50 nothing"), "\(sheet)")
+        #expect(sheet.contains("1. 1.5 s: \(words) “Hello”\n2. 4.5 s: nothing"), "\(sheet)")
         solo(words, false)
         b.ok(["op": "set_lane", "lane": 0, "hidden": true])
         #expect(told() == [[words], [sea, song]])
@@ -315,7 +315,7 @@ import VFXCore
         }
         // For a part of its time, and by two pictures that join on to each other. At its edge nobody misses it.
         let long = b.ok(["op": "add_text", "text": "Long", "at": 3, "duration": 6, "lane": 1])
-        #expect(try long.warnings == [note(long.clip, " from 0:04.00 to 0:08.00")], "\(long.all)")
+        #expect(try long.warnings == [note(long.clip, " from 4 s to 8 s")], "\(long.all)")
         b.ok(["op": "undo"])
         #expect(b.ok(["op": "add_text", "text": "Edge", "at": 7, "duration": 3, "lane": 1]).warnings.isEmpty)
         b.ok(["op": "undo"])
@@ -354,7 +354,7 @@ import VFXCore
         #expect(lines(b).contains("“Low” can't be seen: \(group.clip) “Group” lies in front of it") && !group.all.contains("can't be seen"), "\(lines(b)) \(group.all)")
         // What was hidden for half of its time is told again when nothing of it is left. The moment between two pictures helps nobody.
         let half = b.ok(["op": "add_text", "text": "Half", "at": 3, "duration": 2, "lane": 1]), rest = b.ok(["op": "add_solid", "color": "black", "at": 3, "duration": 0.9, "lane": 3])
-        #expect(half.all.contains("“Half” can't be seen from 0:04.00 to 0:05.00") && rest.warnings.contains { $0.contains("“Half” can't be seen: \(rest.clip) “Solid” and \(group.clip) “Group” lie in front of it") }, "\(half.all) \(rest.all)")
+        #expect(half.all.contains("“Half” can't be seen from 4 s to 5 s") && rest.warnings.contains { $0.contains("“Half” can't be seen: \(rest.clip) “Solid” and \(group.clip) “Group” lie in front of it") }, "\(half.all) \(rest.all)")
     }
 
     /// A group that holds only sounds hides behind nothing, and nothing in it ends too late or too early for a picture.
@@ -383,7 +383,7 @@ import VFXCore
         #expect(!lines(b).contains("before the picture"), "\(lines(b))")
         b.ok(["op": "set", "clip": "c5", "duration": 4])
         let m = lines(b), fixes = m.split(separator: "\n").compactMap { $0.components(separatedBy: "→ ").dropFirst().first }.compactMap { s in s.firstIndex(of: "{").flatMap { i in (try? JSON.parse(Data(s[i...].utf8)).object)?.merging(["op": .string(s[..<i].trimmingCharacters(in: .whitespaces))]) { a, _ in a } } }
-        #expect(m.hasPrefix("Nothing is broken") && m.contains("“Vignette” ends at 0:10.00, 2 s before the picture, which looks different from there on.") && m.contains("“song” ends at 0:10.00, 2 s before the picture.") && fixes.count == 2, "\(m)")
+        #expect(m.hasPrefix("Nothing is broken") && m.contains("“Vignette” ends at 10 s, 2 s before the picture, which looks different from there on.") && m.contains("“song” ends at 10 s, 2 s before the picture.") && fixes.count == 2, "\(m)")
         for f in fixes { b.ok(.object(f)) }
         // (The song still fades out where it ends now. Trimmed, it had kept its fade where the video had ended before.)
         #expect(try b.comp.clips.first { $0.kind == .audio }.map { [$0.duration, $0.prop("fadeOut").value.number] } == [12, 1])

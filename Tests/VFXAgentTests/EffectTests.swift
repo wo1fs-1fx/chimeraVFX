@@ -503,7 +503,7 @@ import VFXRender
         func new() -> String { b.c.clips.max { Int($0.id.dropFirst()) ?? 0 < Int($1.id.dropFirst()) ?? 0 }.map { k in "\(k.kind) “\(k.name)” \(k.effects.map(\.type).joined(separator: " ")) \(k.start.short)–\(k.end.short)" } ?? "" }
         for (j, says) in [(["op": "style", "style": "black and white"], "“Black & White” blackWhite"), (["op": "style", "style": "moody, vhs"], "“Midnight Blue + Vignette + VHS Tape” chimeraFX vignette vhs"), (["op": "apply_stack", "stack": "Matinee"], "“Matinee” \(stack)")] as [(JSON, String)] {
             let j = JSON.object((j.object ?? [:]).merging(["clip": "c2", "start": 1, "end": 3]) { a, _ in a }), n = b.c.clips.count, r = b.ok(j)
-            #expect(new() == "adjustment \(says) 6–8" && r.warnings.contains("An effect lasts as long as its clip. For 0:06.00–0:08.00 it is an adjustment clip over c2.") && !r.all.contains("does nothing") && b.k("c2") == beach, "\(new()): \(r.all)")
+            #expect(new() == "adjustment \(says) 6–8" && r.warnings.contains("An effect lasts as long as its clip. For 6–8 s it is an adjustment clip over c2.") && !r.all.contains("does nothing") && b.k("c2") == beach, "\(new()): \(r.all)")
             // Sent once more it is there, and all of it is one step.
             #expect(b.ok(j).message.hasPrefix("Nothing was ") && b.c.clips.count == n + 1)
             b.ok(["op": "undo"])
@@ -527,7 +527,7 @@ import VFXRender
             #expect(new() == "adjustment \(says) 1–3", "\(way)")
         }
         // A movement has times of its own.
-        #expect(b.ok(["op": "style", "clip": "c5", "style": "pulse", "start": 1, "end": 2]).message.contains("Pulse (1 s at 0:01.00)"))
+        #expect(b.ok(["op": "style", "clip": "c5", "style": "pulse", "start": 1, "end": 2]).message.contains("Pulse (1 s at 1 s)"))
         let both = try calls(b.no(["op": "style", "clip": "c5", "style": "pulse, crt", "start": 0.5, "end": 1], "is a call of its own: style {").message)
         #expect(both.count == 2 && both.map { b.ok($0).message.contains("CRT") } == [true, false])
         b.no(["op": "style", "clip": "c5", "style": "fade in, crt", "duration": 1], #""style": "fade in", "clip": "c5", "duration": 1}"#)
@@ -564,7 +564,7 @@ import VFXRender
         for c in try calls(b.no(["op": "add_effect", "clip": "lane -1", "effect": "echo", "start": 1, "duration": 2], " At that time there is only ").message) { b.ok(c) }
         #expect(try b.comp.clips.filter { $0.kind == .audio }.map(\.effects.count) == [0, 1, 0])
         let beside = try b.comp.clips.filter { $0.kind == .audio && $0.start != 1 }.map(\.id).joined(separator: ", ")
-        b.no(["op": "add_effect", "clip": .string(beside), "effect": "echo", "start": 1, "duration": 2], "None of these clips is there at 0:01.00–0:03.00.")
+        b.no(["op": "add_effect", "clip": .string(beside), "effect": "echo", "start": 1, "duration": 2], "None of these clips is there at 1–3 s.")
         // From 0 to 20 of a blur can only be its value.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "blur", "from": 0, "to": 20])
         #expect(try b.clip("c3").effects.last?.params["radius"]?.keys.map(\.v.number) == [0, 20])
@@ -659,9 +659,9 @@ import VFXRender
     @Test func nobodyToCutOut() throws {
         let b = try Bench.trip()
         b.ok(["op": "add_clip", "media": .string(Material.wall.path), "duration": 2])
-        #expect(b.ok(["op": "add_effect", "clip": "wall", "effect": "cutout"]).warnings.contains { $0.contains("Cut Out Subject at 0:01") && $0.contains("nothing stands out") })
+        #expect(b.ok(["op": "add_effect", "clip": "wall", "effect": "cutout"]).warnings.contains { $0.contains("Cut Out Subject at 1 s") && $0.contains("nothing stands out") })
         #expect(b.ok(["op": "render_frame", "at": 1]).warnings.contains { $0.contains("Cut Out Subject: Nobody and nothing stands out") })
-        #expect(b.ok(["op": "check"]).message.contains("Cut Out Subject at 0:01.00: Nobody"))
+        #expect(b.ok(["op": "check"]).message.contains("Cut Out Subject at 1 s: Nobody"))
         b.ok(["op": "remove_effect", "clip": "all", "effect": "cutout"])
         #expect(b.ok(["op": "render_frame", "at": 1]).warnings.isEmpty)
     }

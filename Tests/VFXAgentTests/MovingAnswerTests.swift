@@ -136,13 +136,13 @@ import VFXCore
     /// The time, the length and the strength in an answer are those that an accent has.
     @Test func accentsAreAsTheyAreSaidToBe() throws {
         let (b, id) = try film(), text = b.ok(["op": "add_text", "text": "Hello", "at": 1, "duration": 3]).clip
-        for (at, said, from) in [(7, "Pulse (0.5 s at 0:02.50).", 2.5), (2.9, "Pulse (0.5 s at 0:02.50).", 2.5), (2.7, "Pulse (0.3 s at 0:02.70).", 2.7), (1, "Pulse (0.5 s at 0:01.00).", 1)] as [(Double, String, Double)] {
+        for (at, said, from) in [(7, "Pulse (0.5 s at 2.5 s).", 2.5), (2.9, "Pulse (0.5 s at 2.5 s).", 2.5), (2.7, "Pulse (0.3 s at 2.7 s).", 2.7), (1, "Pulse (0.5 s at 1 s).", 1)] as [(Double, String, Double)] {
             let r = b.ok(["op": "apply_motion", "clip": .string(text), "motion": "pulse", "at": .number(at)]), t = try b.clip(text).prop("scale").keys.map(\.t)
             #expect(r.message.hasSuffix(said) && abs((t.first ?? 0) - from) < 0.01 && r.warnings.contains { $0.contains("is only 3 s long, so Pulse is in its last 0.5 s and not at") } == (at > 2.8), "\(r) \(t)")
             b.ok(["op": "undo"])
         }
         // How long it is counts from there on.
-        for (more, why) in [(["at": 1, "duration": 5], "“Pulse” takes 2 s instead of 5 s: from 0:01.00 on only 2 s of \(text) is left."), (["at": 2, "duration": 2], "“Pulse” takes 1 s instead of 2 s: from 0:02.00 on only 1 s of \(text) is left."), (["duration": 5], "“Pulse” takes 3 s instead of 5 s: \(text) is only 3 s long.")] as [([String: JSON], String)] {
+        for (more, why) in [(["at": 1, "duration": 5], "“Pulse” takes 2 s instead of 5 s: from 1 s on only 2 s of \(text) is left."), (["at": 2, "duration": 2], "“Pulse” takes 1 s instead of 2 s: from 2 s on only 1 s of \(text) is left."), (["duration": 5], "“Pulse” takes 3 s instead of 5 s: \(text) is only 3 s long.")] as [([String: JSON], String)] {
             let r = b.ok(.object(["op": "apply_motion", "clip": .string(text), "motion": "pulse"].merging(more) { $1 }))
             #expect(r.warnings == [why], "\(r)")
             b.ok(["op": "undo"])
@@ -154,7 +154,7 @@ import VFXCore
         }
         let usual = try far(1), five = try far(5), ten = try far(10), half = try far("50%"), fifty = try far(50)
         #expect(usual.0 > 0 && abs(five.0 - usual.0 * 5) < 1 && abs(ten.0 - usual.0 * 10) < 1 && abs(half.0 - usual.0 / 2) < 1 && fifty.0 == half.0)
-        #expect(usual.1.message.hasSuffix("Shake (0.6 s at 0:01.00).") && ten.1.message.hasSuffix("Shake (0.6 s at 0:01.00, at 1000% of its usual strength).") && half.1.warnings.isEmpty && fifty.1.warnings.contains { $0.contains("50 was read as 50%") }, "\(ten.1) \(fifty.1)")
+        #expect(usual.1.message.hasSuffix("Shake (0.6 s at 1 s).") && ten.1.message.hasSuffix("Shake (0.6 s at 1 s, at 1000% of its usual strength).") && half.1.warnings.isEmpty && fifty.1.warnings.contains { $0.contains("50 was read as 50%") }, "\(ten.1) \(fifty.1)")
         #expect(b.ok(["op": "apply_motion", "clip": .string(text), "motion": "fade in", "amount": 2]).warnings.contains("“Fade In” has only one strength, so “amount” was left out."))
     }
 
@@ -253,7 +253,7 @@ import VFXCore
         let (b, id) = try film(), song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "at": 0, "duration": 4]).clip
         func amounts(_ type: String, _ name: String) throws -> [Double] { try b.clip(id).effects.first { $0.type == type }?.params[name]?.keys.map { $0.v.number.rounded() } ?? [] }
         let r = b.ok(["op": "set", "clip": .string(id), "set": ["blur": 20], "at": 2])
-        #expect(r.message.hasSuffix("gaussianBlur.radius goes from 0 px at 0:00.00 to 20 px at 0:02.00 of the clip.") && r.warnings == ["“blur” is gaussianBlur.radius here, a setting of the effect Gaussian Blur, which was put on for it."], "\(r)")
+        #expect(r.message.hasSuffix("gaussianBlur.radius goes from 0 px at 0 s to 20 px at 2 s of the clip.") && r.warnings == ["“blur” is gaussianBlur.radius here, a setting of the effect Gaussian Blur, which was put on for it."], "\(r)")
         #expect(b.ok(["op": "set", "clip": .string(id), "set": ["blur": 0], "at": 3]).warnings.isEmpty && b.ok(["op": "set", "clip": .string(id), "set": ["blur": ["radius": 30]], "at": 4]).warnings.isEmpty)
         #expect(try amounts("gaussianBlur", "radius") == [0, 20, 0, 30])
         // The same word for what looks at it afterwards.
@@ -374,7 +374,7 @@ import VFXCore
         #expect(k.start == 1)
         let r = b.ok(["op": "animate", "clip": .string(id), "property": "opacity", "from": 0, "to": 100, "start": 7, "end": 8])
         let now = try #require(try b.project.comp(group.id)?.clip(id)).prop("opacity").keys.map(\.t)
-        #expect(now == [0, 1] && r.warnings.contains { $0.contains("times on the timeline") } && r.message.contains("0:07.00–0:08.00 of the video"), "\(now) \(r.message) \(r.warnings)")
+        #expect(now == [0, 1] && r.warnings.contains { $0.contains("times on the timeline") } && r.message.contains("7–8 s of the video"), "\(now) \(r.message) \(r.warnings)")
         // What the clip can have is a time of the clip.
         b.ok(["op": "clear_animation", "clip": .string(id)])
         b.ok(["op": "animate", "clip": .string(id), "property": "opacity", "from": 0, "to": 100, "start": 1, "end": 2])

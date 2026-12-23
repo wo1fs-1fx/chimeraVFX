@@ -4,9 +4,9 @@ import VFXRender
 
 extension Op {
     static let motionOps: [Op] = [
-        Op("animate", .motion, .changes, "Moves a property from one value to another with keyframes", [
+        Op("animate", .motion, .changes, "Lets something change slowly, with keyframes: a clip grows, moves, turns or fades from one value to another", [
             .clips,
-            .need("property", .text, "What moves: opacity, scale, position, x, y, rotation, volume, reveal (text), \"glow.amount\" (effect setting)…", aliases: ["prop", "param", "attribute", "what", "properties"]),
+            .need("property", .text, "What changes: scale (how large), opacity, position, x, y, rotation, volume, reveal (text), \"glow.amount\" (effect setting)…", aliases: ["prop", "param", "attribute", "what", "properties"]),
             Arg("from", .value, "Value at the start; what it is now without it", aliases: ["start_value", "from_value"]),
             Arg("to", .value, "Value at the end; what it is now without it", aliases: ["end_value", "to_value", "value"]),
             Arg("start", .time, "Seconds from the clip's start; 0 without it. Negative counts from its end", aliases: ["at", "start_time", "begin", "from_time"]),
@@ -620,7 +620,7 @@ enum Motion {
         }
         var text = "\(s.name) "
         if row.count == 1 { text += "\(s.show(q.keyed(at: first, path: path))) at \(Show.time(first)) of the clip" }
-        else if row.count > 2 { text += row.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ") }
+        else if row.count > 2 { text += row.map { "\(s.show($0.v)) at \(Show.time($0.t))" }.joined(separator: ", ") }
         else {
             // In the words people ask in ("during its last half second"), and by both clocks: the other times were taken for a mistake.
             let later = shift(f), at = k.start + (later ?? 0)
@@ -633,7 +633,7 @@ enum Motion {
             let note = "One keyframe alone moves nothing: \(s.name) of \(k.id) is \(s.show(q.keyed(at: first, path: path))) all the time. A second one, at another time, makes it move."
             if let d = call.draft { d.lone.append((f.comp.id, k.id, { s.prop($0).keys.count }, note)) } else { call.warn(note) }
         }
-        if before > 0, q.keys.count > list.count { text += " (now \(q.keys.count) keyframes: \(q.keys.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ")))" }
+        if before > 0, q.keys.count > list.count { text += " (now \(q.keys.count) keyframes: \(q.keys.map { "\(s.show($0.v)) at \(Show.time($0.t))" }.joined(separator: ", ")))" }
         return (text, .array(q.keys.map { ["time": .number($0.t.tidy), "value": s.reading($0.v).json] }))
     }
 

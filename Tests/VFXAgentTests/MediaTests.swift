@@ -17,10 +17,10 @@ import VFXRender
         // It was only looked at.
         #expect(try b.project.media.isEmpty)
         let one = b.ok(["op": "look_at_media", "media": .string(Material.beach.path), "time": "50%"])
-        #expect(one.message.contains("at 0:03.00") && one.message.contains("colors #"), "\(one.message)")
-        b.no(["op": "look_at_media", "media": .string(Material.beach.path), "time": 20], "only 0:06.00 long")
+        #expect(one.message.contains("at 3 s") && one.message.contains("colors #"), "\(one.message)")
+        b.no(["op": "look_at_media", "media": .string(Material.beach.path), "time": 20], "only 6 s long")
         // What can't be read isn't the start, and two moments are two pictures.
-        for (t, words) in [("end-1", "at 0:05.00"), ("00:00:02,500", "at 0:02.50"), ("2, end-1", "The picture shows 2 moments of it")] as [(JSON, String)] { #expect(b.ok(["op": "look_at_media", "media": .string(Material.beach.path), "time": t]).message.contains(words), "\(t)") }
+        for (t, words) in [("end-1", "at 5 s"), ("00:00:02,500", "at 2.5 s"), ("2, end-1", "The picture shows 2 moments of it")] as [(JSON, String)] { #expect(b.ok(["op": "look_at_media", "media": .string(Material.beach.path), "time": t]).message.contains(words), "\(t)") }
         #expect(b.ok(["op": "look_at_media", "media": .string(Material.beach.path), "time": [2, 5.5]]).data["times"] == [2, 5.5])
         b.no(["op": "look_at_media", "media": .string(Material.beach.path), "time": "halfway"], "“halfway” isn't one")
         b.no(["op": "look_at_media", "media": .string(Material.beach.path), "time": -1], "before the start", "\"end-1\"")
@@ -57,7 +57,7 @@ import VFXRender
     @Test func musicAndSpeechAreToldApart() throws {
         let b = try Bench.full()
         let song = b.ok(["op": "analyze_media", "media": "song.mp3", "find": "bpm, loudness"])
-        #expect(song.message.contains("120 bpm") && song.message.contains("loud 0:0"), "\(song.message)")
+        #expect(song.message.contains("120 bpm") && song.message.contains("loud 8.5–15.25 s"), "\(song.message)")
         #expect(try b.project.item("m2")?.bpm.map { abs($0 - 120) < 1 } == true)
         #expect(b.ok(["op": "analyze_media", "media": .string(Material.voice.path), "find": "pauses"]).message.contains("4 pauses"))
         // Where there is no beat none is made up.
@@ -98,7 +98,7 @@ import VFXRender
         let lines = b.ok(["op": "add_captions", "captions": "auto", "replace": true])
         let first = try b.clip(lines.clip)
         #expect(lines.clips.count == 1 && first.prop("text").value.text.hasPrefix("w4 w5 w6") && first.start == 0, "\(lines.message)")
-        #expect(b.ok(["op": "analyze_media", "media": "beach", "find": "words"]).message.contains("What is said:\n  0:00.00–"))
+        #expect(b.ok(["op": "analyze_media", "media": "beach", "find": "words"]).message.contains("What is said:\n  0–"))
     }
 
     @Test func whatStandsInTheWayOfListeningIsSaid() throws {

@@ -79,7 +79,7 @@ print(reply["message"], reply["data"]["clip"])
 ## What comes back
 
 ```json
-{"ok": true, "message": "Added c2 “forum” at 0:00.00–0:04.00 on the main lane. The timeline is 0:04.00 long.",
+{"ok": true, "message": "Added c2 “forum” at 0–4 s on the main lane. The timeline is 4 s long.",
  "project": "trip-to-rome", "data": {"clip": "c2", "clips": ["c2"], "media": "m1", "start": 0, "end": 4, "lane": 0}, "warnings": [], "changed": true}
 ```
 
@@ -350,23 +350,23 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `trim` | `clip?`, `start?`, `end?`, `duration?`, `in?`, `out?`, `ripple?` | Makes a clip shorter or longer: what is between its new start and end stays. A piece out of the middle: delete_range |
 | `move` | `clip`, `to?`, `by?`, `after?`, `before?`, `lane?` | Moves clips to another time, place in the row or lane |
 | `delete_clips` | `clip`, `ripple?` | Removes clips: videos, texts, music. The main lane closes the gap |
-| `delete_range` | `from`, `to`, `keep?` | Cuts a piece out of the middle of the video, on all lanes; what comes after closes up. Whole clips: delete_clips |
+| `delete_range` | `from`, `to`, `keep?` | Cuts a piece out of the video, on all lanes; what comes after closes up. Whole clips: delete_clips |
 | `duplicate` | `clip`, `to?`, `count?`, `lane?` | Copies clips with everything on them |
 | `slip` | `clip`, `by?`, `in?` | Shows an earlier or later part of the file without moving the clip |
 | `set_lane` | `lane`, `name?`, `hidden?`, `muted?`, `locked?` | Names, hides, mutes or locks a whole lane |
 | `group` | `clip`, `name?` | Puts clips into one clip (a nested composition), to move, animate or grade them together |
 | `ungroup` | `clip` | Takes a group apart again |
 | `detach_audio` | `clip` | Puts the sound of videos on a lane of its own, where it can be cut or moved alone. Edits of the picture take it along |
-| `freeze_frame` | `clip`, `at`, `duration?` | Holds one frame of a video for a while; the rest plays on after it |
+| `freeze_frame` | `clip`, `at`, `duration?` | Holds one frame of a video for a while; the rest plays on after it. Slow motion: set {"speed": 0.5} |
 | `reverse` | `clip`, `on?` | Plays clips backwards, or forwards again |
-| `speed_ramp` | `clip`, `style?`, `points?`, `smooth?`, `slowMotion?` | Lets the speed of a video change while it plays: fast, slow, fast again. One speed all through, like half speed, is set with "speed": 0.5 |
+| `speed_ramp` | `clip`, `speed?`, `style?`, `points?`, `smooth?`, `slowMotion?` | Changes how fast a video plays: slow motion, faster, or a ramp from fast to slow and back |
 | `replace_media` | `clip`, `media`, `in?` | Puts another file into a clip; its place, movement and effects stay |
 
 ### Motion
 
 | command | arguments | what it does |
 |---|---|---|
-| `animate` | `clip`, `property`, `from?`, `to?`, `start?`, `end?`, `duration?`, `ease?`, `keyframes?`, `loop?` | Moves a property from one value to another with keyframes |
+| `animate` | `clip`, `property`, `from?`, `to?`, `start?`, `end?`, `duration?`, `ease?`, `keyframes?`, `loop?` | Lets something change slowly, with keyframes: a clip grows, moves, turns or fades from one value to another |
 | `ease` | `clip`, `property?`, `ease?`, `influence?`, `speed?`, `keyframe?`, `side?` | Changes how existing keyframes speed up and slow down |
 | `rove` | `clip`, `keyframes?` | Spreads the middle keyframes of a position in time, so that the movement runs through them at an even speed, as in one single move. Where they are stays |
 | `clear_animation` | `clip`, `property?` | Removes keyframes and expressions; the clip stays as it is for most of its time |
@@ -412,11 +412,11 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `add_markers` | `at?`, `name?`, `kind?`, `color?`, `markers?` | Marks moments on the timeline, to find them again ("at": "Chorus") or as chapters |
 | `remove_markers` | `markers` | Takes markers off the timeline |
 | `add_captions` | `captions?`, `style?`, `words?`, `clip?`, `language?`, `offset?`, `replace?` | Puts subtitles on the video, from an SRT or VTT file, its text, a list, or from what is said in it. Text properties can be given |
-| `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?` | For videos in which somebody talks: cuts the pauses out (jump cuts), on all lanes. Music under it stays whole. To remove music: delete_clips |
+| `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?` | Cuts the pauses between words out of a video in which somebody talks (jump cuts), on all lanes |
 | `cut_to_beat` | `media?`, `music?`, `duration?`, `beats?`, `music_start?`, `transition?`, `transition_every?`, `motion?`, `look?`, `fit?`, `speed?`, `keep_sound?`, `replace?` | Makes a whole montage in one go: photos and videos cut to the beat of a song, with their best moments |
 | `fit_media` | `clip?`, `style?`, `blur?` | Fills the bars around clips of another shape: with a blurred copy, or by cropping |
-| `match_loudness` | `clip?`, `loudness?` | Makes clips equally loud, as loud as videos on the web. Louder or quieter than now: set "volume" |
-| `duck_music` | `clip?`, `under?`, `amount?` | Turns music down while somebody speaks, and up again in the pauses. Quieter all through: set "volume" |
+| `match_loudness` | `clip?`, `loudness?` | Evens out several clips: all become as loud as videos on the web are. Louder or quieter: set {"volume": 50} |
+| `duck_music` | `clip?`, `under?`, `amount?` | Turns music down while somebody speaks, and up again in the pauses. Quieter all through: set {"volume": 50} |
 | `fit_cuts_to_beats` | `clip?` | Moves the cuts of the main lane to the nearest beats of the music |
 | `end_with_picture` |  | Ends music with the last picture, fading out over two seconds |
 

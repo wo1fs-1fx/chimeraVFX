@@ -106,7 +106,7 @@ extension Guide {
     ## What comes back
 
     ```json
-    {"ok": true, "message": "Added c2 “forum” at 0:00.00–0:04.00 on the main lane. The timeline is 0:04.00 long.",
+    {"ok": true, "message": "Added c2 “forum” at 0–4 s on the main lane. The timeline is 4 s long.",
      "project": "trip-to-rome", "data": {"clip": "c2", "clips": ["c2"], "media": "m1", "start": 0, "end": 4, "lane": 0}, "warnings": [], "changed": true}
     ```
 

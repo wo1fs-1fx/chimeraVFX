@@ -179,7 +179,7 @@ final class Finder {
             // Whatever is named next is in the same place, or it isn't what was meant.
             settled = true
             if r.clips.count > 1 && !r.group {
-                let list = r.clips.prefix(12).map { "\($0.id) at \(TimeText.clock($0.start))" }.joined(separator: ", ")
+                let list = r.clips.prefix(12).map { "\($0.id) at \(Show.time($0.start))" }.joined(separator: ", ")
                 let all = call.op.name == "delete_clips" ? " For all of them: \(call.again(["clip": .string(named.flatMap { $0 == w ? r.clips.map(\.id) : [$0] }.joined(separator: ", "))]))." : ""
                 if strict { throw CommandError("“\(w)” fits \(r.clips.count) clips: \(list). Use the id of the one you mean.\(all)") }
                 // (It is there in an answer that refuses the call as well.)
@@ -263,7 +263,7 @@ final class Finder {
             // "coast (c2)"
             if let r = s.range(of: #"\s*\([cC]\d+\)$"#, options: .regularExpression), let c = headed(String(s[r]).trimmingCharacters(in: CharacterSet(charactersIn: " ()"))), Easing.key(String(s[..<r.lowerBound])) == Easing.key(c.name) { return [c.id] }
             if let l = try sounding(s) ?? labels(s) { return l }
-            // A line of an outline: "title c2–c5 0:01.00–0:04.00 on lanes 1 to 4: …".
+            // A line of an outline: "title c2–c5 1–4 s on lanes 1 to 4: …".
             if let r = s.range(of: #"^(the )?title [cC]\d+(–[cC]\d+|(, [cC]\d+)* and [cC]\d+)?(?= |:|$)"#, options: [.regularExpression, .caseInsensitive]) { s = String(s[r]).replacingOccurrences(of: "^(the )?title ", with: "", options: [.regularExpression, .caseInsensitive]) }
             // "c1 c2", "c1, c2 and c3", "c1-c4": ids can't be anything else.
             let parts = s.split(whereSeparator: { " ,&+;".contains($0) }).map(String.init).filter { $0.lowercased() != "and" }
@@ -271,8 +271,8 @@ final class Finder {
             if parts.count > 1, parts.allSatisfy(isID) { return parts }
             // (A whole page of text is no name of anything.)
             if s.utf8.count > 8000 { return [s] }
-            // "c5 → c6 at 0:06.00" is how a cut is written in answers.
-            if s.range(of: #"^[cC]\d+(\b[^→>]*(→|[-–=]+>)\s*[cC]\d+\b[^→>]*|(\s*[“"][^”"]*[”"])?\s*(-|–|into|to|through|\.\.+)\s*[cC]\d+(\s+at\s+[\d:.]+|\s*[“"][^”"]*[”"])?)$"#, options: .regularExpression) != nil {
+            // "c5 → c6 at 6 s" is how a cut is written in answers.
+            if s.range(of: #"^[cC]\d+(\b[^→>]*(→|[-–=]+>)\s*[cC]\d+\b[^→>]*|(\s*[“"][^”"]*[”"])?\s*(-|–|into|to|through|\.\.+)\s*[cC]\d+(\s+at\s+[\d:.]+(\s*s)?|\s*[“"][^”"]*[”"])?)$"#, options: .regularExpression) != nil {
                 let ends = s.components(separatedBy: CharacterSet.alphanumerics.inverted).flatMap { $0.components(separatedBy: "to") }.filter(isID)
                 if ends.count == 2, let a = try byID(ends[0]), let b = try byID(ends[1]) {
                     if call.op.name == "delete_clips", s.range(of: "→|>|into", options: .regularExpression) != nil { throw CommandError("“\(s)” is the cut between two clips. To take its transition off: \(Show.call("remove_transition", ["clip": .string("\(a.id), \(b.id)")])). To delete both clips: \(call.again(["clip": .string("\(a.id), \(b.id)")])).") }
@@ -375,7 +375,7 @@ final class Finder {
             throw CommandError("“\(word)” names \(c.label) and \(other.label). For the first one: \(call.again(["clip": .string(c.id)])). For both: \(call.again(["clip": .string("\(c.id), \(other.id)")])).")
         }
         if isNot || own.contains(where: { $0.count > 2 ? k.contains($0) : w.contains($0) }) || own.contains(where: { k.count > 2 && $0.hasPrefix(k) }) { return }
-        // (“c5 text” and “c5 at 0:01.00” are the same clip.)
+        // (“c5 text” and “c5 at 1 s” are the same clip.)
         let isSame = w.allSatisfy { ["clip", "layer", "the", "at", "on", "lane", "from", "to", "s", "sec", "seconds"].contains($0) || Finder.kinds[$0] == c.kind || $0 == c.what || $0.allSatisfy(\.isNumber) }
             && owns(Finder.times(rest), c).all
         if !isSame { call.warn("“\(word)” was read as \(c.label).") }
@@ -605,8 +605,8 @@ final class Finder {
         if settled, let c = project.comps.first(where: { c in c.id != comp.id && !named(Easing.key(w), c.clips).isEmpty }) { return "These clips are in different compositions (“\(comp.name)” and “\(c.name)”). Change them one composition at a time." }
         if !all.isEmpty, let n = none(w) { return "\(n) \(roster())" }
         if all.isEmpty { return "There is no clip “\(w)”: \(comp.id == project.main ? "the timeline" : "“\(comp.name)”") is empty. Put something on it first with add_clip or add_text." }
-        // "0:03": what is there then.
-        if w.range(of: #"^\d+:\d\d(\.\d+)?$"#, options: .regularExpression) != nil, let t = TimeText.read(.string(w), rate: comp.rate, length: comp.duration) {
+        // "0:03", "3 s": what is there then.
+        if w.range(of: #"^(\d+:\d\d(\.\d+)?|\d+(\.\d+)? ?s(ec|econds?)?)$"#, options: .regularExpression) != nil, let t = TimeText.read(.string(w), rate: comp.rate, length: comp.duration) {
             let then = all.filter { $0.contains(t) }
             return "“\(w)” is a time, not a clip. \(then.isEmpty ? "Nothing shows then." : "Then \(then.count == 1 ? "there is" : "there are") \(Finder.some(then)).") \(roster())"
         }
@@ -673,7 +673,7 @@ final class Finder {
         case "last", "newest", "latest": return all.last.map { [$0] } ?? []
         default: break
         }
-        // "m10 “zebra25” video 1920×1080 0:04.00", "zebra25 (m10)": a line of the list as it stands there. (With two ids it is a list.)
+        // "m10 “zebra25” video 1920×1080 4 s", "zebra25 (m10)": a line of the list as it stands there. (With two ids it is a list.)
         let words = Set(w.lowercased().split { !$0.isLetter && !$0.isNumber && !"/._-".contains($0) })
         if words.count > 1, case let m = all.filter({ words.contains($0.id.lowercased()[...]) }), m.count == 1, case let own = bare(m[0].name), k.contains(own) {
             // (Nor when another name is in it: “m2 hills 2” is m2 or “hills 2”.)
@@ -854,7 +854,7 @@ final class Finder {
         if t < -1e-6, let s = j.text, Easing.key(s).hasPrefix("end") {
             // "end": "end", "duration": 10 of a video of four seconds: as much of it as there is.
             if arg == "at", call.op.name.hasPrefix("add_") {
-                if comp.duration > 0 { call.warn("The video is only \(Show.seconds(comp.duration)) long, so it begins at 0:00.00.") }
+                if comp.duration > 0 { call.warn("The video is only \(Show.seconds(comp.duration)) long, so it begins at 0.") }
                 return 0
             }
             throw CommandError("The video is only \(Show.seconds(comp.duration)) long, so there is no moment \(Show.seconds(comp.duration - t)) before its end.")

@@ -239,12 +239,12 @@ import VFXEffects
         let part = b.k("c3")
         b.ok(["op": "add_effect", "clip": "c3", "effect": "blur"])
         let own = b.ok(["op": "animate", "clip": "c3", "property": "blur.radius", "from": 0, "to": 20, "start": "start of c3", "end": "end of c3"])
-        #expect(part.start > 1.05 && own.message.contains("over its whole length (0:00.00–\(Show.time(part.duration)) of the clip"), "\(own.all)")
+        #expect(part.start > 1.05 && own.message.contains("over its whole length (\(Show.span(0, part.duration)) of the clip"), "\(own.all)")
         for _ in 0..<2 { b.ok(["op": "undo"]) }
         for (side, id) in [("after", "c1"), ("after", "c4"), ("before", next[0]), ("before", next[3])] {
             let r = b.ok(["op": "add_solid", "color": "black", side: .string(id), "duration": 2]), n = b.k(r.clip), by = b.k(next[0]).start - 5
             #expect(near(n.start, side == "after" ? 4 : 5, 0.001) && near(by, 2, 0.001) && next.allSatisfy { near(b.k($0).start - (old.clip($0)?.start ?? 0), by, 0.001) }, "\(side) \(id): \(r.all)")
-            #expect(b.c.clips.allSatisfy { k in next.contains(k.id) || k.id == n.id || k.start == old.clip(k.id)?.start } && r.warnings.contains("Because of that others moved as well: the title \(next[0])–\(next[3]) “Ben” to 0:07.00."), "\(side) \(id): \(r.all)")
+            #expect(b.c.clips.allSatisfy { k in next.contains(k.id) || k.id == n.id || k.start == old.clip(k.id)?.start } && r.warnings.contains("Because of that others moved as well: the title \(next[0])–\(next[3]) “Ben” to 7 s."), "\(side) \(id): \(r.all)")
             b.ok(["op": "undo"])
         }
     }
@@ -259,10 +259,10 @@ import VFXEffects
     /// Answers name a title once, with the time and the lanes of all of it.
     @Test func answersNameATitleOnce() throws {
         let b = try bench()
-        #expect(b.ok(["op": "move", "clip": "c2", "to": 3]).message.hasPrefix("Moved the title c1–c4 “Ada Lovelace” to 0:03.00–0:06.00 on lanes 1 to 4."))
-        #expect(b.ok(["op": "duplicate", "clip": "c4", "to": 7]).message == "Made 1 copy: the title c6–c9 “Ada Lovelace” 0:07.00–0:10.00 on lanes 1 to 4.")
+        #expect(b.ok(["op": "move", "clip": "c2", "to": 3]).message.hasPrefix("Moved the title c1–c4 “Ada Lovelace” to 3–6 s on lanes 1 to 4."))
+        #expect(b.ok(["op": "duplicate", "clip": "c4", "to": 7]).message == "Made 1 copy: the title c6–c9 “Ada Lovelace” 7–10 s on lanes 1 to 4.")
         let r = b.ok(["op": "split", "clip": "c3", "at": 5])
-        #expect(r.message.hasPrefix("Cut once: the title c1–c4 “Ada Lovelace” 0:03.00–0:05.00, the title c1") && r.message.hasSuffix(" “Ada Lovelace” 0:05.00–0:06.00."), "\(r.message)")
+        #expect(r.message.hasPrefix("Cut once: the title c1–c4 “Ada Lovelace” 3–5 s, the title c1") && r.message.hasSuffix(" “Ada Lovelace” 5–6 s."), "\(r.message)")
         #expect(Titles.parts(r.data["clip"]?.text ?? "", b.c).count == 4)
         #expect(b.ok(["op": "set", "clip": "c1", "y": 0]).message.hasPrefix("The title c1–c4 “Ada Lovelace”: position"))
     }

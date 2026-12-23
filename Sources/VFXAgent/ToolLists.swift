@@ -66,7 +66,7 @@ enum ToolLists {
     move:
     duplicate:
     delete_clips: ripple
-    delete_range:
+    delete_range: keep
     fit_media: blur
     speed_ramp: smooth slowMotion
     freeze_frame:
