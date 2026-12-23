@@ -49,12 +49,15 @@ test('everything else is told', () => {
     [({ coast }) => { coast.reversed = true }, '“coast” plays another part of its file (0–6 s)'],
     [({ blue }) => { blue.effects[0].params.amount = 50 }, '“Blue”: effect glow amount 50 (6–10 s)'],
     [({ blue }) => { blue.effects = [] }, '“Blue”: effect glow amount 37 is gone (6–10 s)'],
+    [({ blue }) => { blue.effects.push({ type: 'vhs', params: { mix: { value: 0, keys: [{ t: 0, v: 0 }, { t: 2, v: 100 }, { t: 4, v: 0 }] } } }) }, '“Blue”: effect vhs mix 0→100→0 (6.2–9.8 s)'],
     [(_, clips) => clips.push({ id: 'c5', kind: 'adjustment', lane: 4, start: 5, duration: 2, effects: [{ type: 'vhs' }] }), '“coast”: effect vhs as usual (5–6 s)', '“Blue”: effect vhs as usual (6–7 s)'],
     [({ coast }, clips) => { coast.parent = 'c5'; clips.push({ id: 'c5', kind: 'null', lane: 4, start: 0, duration: 6, props: { rotation: 45 } }) }, '“coast”: rotation 45 (0–6 s)'],
     [grouped({ props: { opacity: 30 } }), '“Hello”: opacity 30 (1–4 s)'],
     [({ blue }) => { blue.transitionIn = { type: 'wipe', duration: 1 } }, '“Blue”: transitionIn wipe 1 s (6–10 s)'],
     [({ hello }) => { hello.lane = -2 }, 'from the bottom to the top there are now “Hello” and “coast” (1–4 s)'],
     [(_, clips, p) => { p.comps[0].lanes = { '-1': { muted: true } } }, '“song”: muted true (0–10 s)'],
+    [({ blue, song }) => { blue.enabled = song.enabled = false }, '“Blue” is gone (6–10 s)', '“song” is gone (0–10 s)'],
+    [(_, clips) => clips.push({ id: 'c5', kind: 'adjustment', lane: 4, start: 9, duration: 6 }), 'it is 15 s long'],
     [(_, clips, p) => { p.comps[0].width = 1080 }, 'its width is 1080 and was 1920'],
     [(_, clips, p) => { p.media.push({ id: 'm3', name: 'zebra' }) }, 'the file “zebra” was added'],
   ]
@@ -69,6 +72,8 @@ test('what was to change isn’t told, and all the rest is', () => {
   assert.deepEqual(told(({ coast }) => { coast.props = { scale: grow, opacity: 50 } }, { free }), ['“coast”: opacity 50 (0–6 s)'])
   assert.deepEqual(told(({ hello }) => { hello.props = { text: 'Glow', size: 600 } }, { free: { Hello: /^gone$/, Glow: /^new$/ } }), ['“Glow”: size 600 (1–4 s)'])
   assert.deepEqual(told(({ song }, clips) => away(clips, song), { leave: c => c.name === 'song' }), [])
+  // Clips that are switched off take their time as before. As if they had been deleted, that is black at the end.
+  assert.deepEqual(changes([project(({ blue, song }, clips) => { away(clips, blue); away(clips, song) })], [project(({ blue, song }) => { blue.enabled = song.enabled = false })]), ['it is 10 s long'])
 })
 
 test('a piece that is taken out, and what lies beside it', () => {

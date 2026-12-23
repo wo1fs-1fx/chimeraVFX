@@ -91,7 +91,7 @@ async function exported(x, p, { change = c => [c], frame, ...options }, read, no
 }
 
 /// The pictures of a video, a tenth as wide and high: [{t, width, height, rgb}]. All of them, or `fps` of each second.
-const film = (x, p, options = {}) => exported(x, p, { format: 'png', size: '10%', ...options }, folder => readdirSync(folder).sort().map((f, i) => ({ t: (options.from || 0) + i / (options.fps || main(p).fps), ...picture(join(folder, f)) })), [])
+export const film = (x, p, options = {}) => exported(x, p, { format: 'png', size: '10%', ...options }, folder => readdirSync(folder).sort().map((f, i) => ({ t: (options.from || 0) + i / (options.fps || main(p).fps), ...picture(join(folder, f)) })), [])
 /// How loud a video is: level(from, to), where 1 is as loud as it gets.
 const sound = (x, p, change) => exported(x, p, { format: 'wav', change }, loudness, () => 0)
 
@@ -121,7 +121,7 @@ function loudness(file) {
 
 const at = (frames, t) => frames.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a, frames[0])
 /// Whether all pixels are so, or those in the middle, up to `part` of the height and the width away from it.
-const everyPixel = ({ width, height, rgb }, is, part = 1) => {
+export const everyPixel = ({ width, height, rgb }, is, part = 1) => {
   for (let y = Math.floor(height * Math.max(0, 0.5 - part)); y < height * Math.min(1, 0.5 + part); y++) for (let x = Math.floor(width * Math.max(0, 0.5 - part)); x < width * Math.min(1, 0.5 + part); x++) { const i = (y * width + x) * 3; if (!is(rgb[i], rgb[i + 1], rgb[i + 2])) return false }
   return true
 }
@@ -172,14 +172,16 @@ async function barred(x, p) {
 }
 
 /// An exported file in a project of its own: size, length, sound, and whether it shows and plays the same as the project it was made from.
-async function opened(x, file, p) {
+export async function opened(x, file, p) {
+  // (An export can go on in the background.)
+  await x.call('export_status', { wait: 60 })
   if (!existsSync(file)) return null
   try {
     await x.call('create_project', { name: 'Exported file' })
     await x.call('add_clip', { project: 'exported-file', media: file })
     const q = named(x.home, 'exported-file'), m = q.media[0]
     if (!m) return { broken: true }
-    const [a, b] = [await film(x, p, { fps: 2 }), await film(x, q, { fps: 2, frame: { width: m.width, height: m.height } })], [was, is] = [await sound(x, p), await sound(x, q)]
+    const [a, b] = [await film(x, p, { fps: 2, to: Math.min(60, m.duration) }), await film(x, q, { fps: 2, frame: { width: m.width, height: m.height } })], [was, is] = [await sound(x, p), await sound(x, q)]
     const odd = [...b.filter((f, i) => !a[i] || a[i].rgb.length !== f.rgb.length || unlike(f, a[i]) > 8).map(f => `what it shows at ${say(f.t)} s`), ...b.filter(({ t }) => !near(is(t, t + 0.5), was(t, t + 0.5), 0.02 + was(t, t + 0.5) * 0.3)).map(f => `how it sounds at ${say(f.t)} s`)]
     return { width: m.width, height: m.height, seconds: m.duration, sound: m.hasAudio && is(0, m.duration) > 0.001, same: b.length > 0 && !odd.length, odd: odd[0] }
   } finally { for (const f of ['json', 'assets', 'history']) rmSync(join(x.home, 'Projects', `exported-file.${f}`), { recursive: true, force: true }) }
@@ -282,7 +284,7 @@ export default ({ clips }) => {
       async look(x) {
         const p = named(x.home, 'beat'), l = shots(p), song = clipsOf(p).filter(c => c.kind === 'audio' && source(p, c) === 'song'), shown = await seen(x, p, l, { fps: 4 })
         // (cut_to_beat lets shots move a little by itself, mutes them and leaves markers. And a glitch can also be an effect on them.)
-        const shot = /^(new|scale|position|rotation|motionBlur|muted|volume|transition|effect .*(glitch|rgb|static|pixel|jitter|signal))/i, free = { project: /^markers$/, song: /^(new|volume|fade|transition)/, coast: shot, hills60: shot, zebra25: shot, parrot2398: shot }
+        const shot = /^(new|scale|position|rotation|motionBlur|muted|volume|transition|effect .*(glitch|rgb|static|pixel|jitter|signal))/i, free = { project: /^(markers|length)$/, song: /^(new|volume|fade|transition)/, coast: shot, hills60: shot, zebra25: shot, parrot2398: shot }
         // What is on the cut before each shot but the first. It can belong to either side.
         return {
           ...beside(x, { free }), l, song, heard: await sound(x, p, c => song.includes(c) ? [c] : []), hidden: l.filter(c => !shown.some(t => near(t, c.start + c.duration / 2, 0.2))),

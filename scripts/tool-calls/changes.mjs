@@ -37,16 +37,21 @@ function at(x, t) {
   return short(Array.isArray(a.v) ? a.v.map((v, i) => between(v, b.v[i])) : between(a.v, b.v))
 }
 /// How it reads: “100→120” when it moves.
-const told = (x, t) => keysOf(x).length ? [...new Set([x.keys[0], x.keys.at(-1)].map(k => text(short(k.v))))].join('→') : text(at(x, t))
+function told(x, t) {
+  const steps = keysOf(x).map(k => text(short(k.v))).filter((v, i, all) => v !== all[i - 1])
+  return (steps.length > 4 ? [steps[0], '…', steps.at(-1)] : steps).join('→') || text(at(x, t))
+}
 
 // MARK: One moment
 
 /// What of a clip is only for the person who edits it, or is told in words of its own.
 const apart = ['id', 'name', 'kind', 'media', 'comp', 'lane', 'start', 'duration', 'in', 'speed', 'reversed', 'enabled', 'fit', 'props', 'effects', 'parent', 'link', 'locked', 'color', 'notes', 'transitionIn', 'transitionOut']
 
-/// The effects that can be seen: [“effect vhs”, “tracking 90”].
-const effects = (c, t) => (c.effects || []).filter(e => e.enabled !== false && (at(e.params?.mix, t - c.start) ?? 100) > 10)
-  .map(e => [`effect ${e.type}`, Object.entries(e.params || {}).map(([k, v]) => `${k} ${text(at(v, t - c.start))}`).filter(s => s !== 'mix 100').join(', ') || 'as usual'])
+/// The effects that can be seen: [“effect vhs”, “tracking 90”, and how that reads].
+const effects = (c, t) => (c.effects || []).filter(e => e.enabled !== false && (at(e.params?.mix, t - c.start) ?? 100) > 10).map(e => {
+  const all = read => Object.entries(e.params || {}).map(([k, v]) => `${k} ${read(v, t - c.start)}`).filter(s => s !== 'mix 100').join(', ') || 'as usual'
+  return [`effect ${e.type}`, all((v, t) => text(at(v, t))), all(told)]
+})
 
 /// What there is at second `t`, from the bottom to the top: its name, whether it lies on the main lane, its second of the file, and all that isn't as usual.
 function scene(p, comp, t, leave, outer) {
@@ -62,7 +67,7 @@ function scene(p, comp, t, leave, outer) {
     // It moves, turns and grows with the clip that it hangs on, and that one with its own.
     for (let up = c, n = 0; (up = comp.clips.find(k => k.id === up.parent)) && n < 9; n++) for (const k of ['position', 'scale', 'rotation']) if (up.props?.[k]) setting(k, up.props[k], t - up.start)
     const over = c.kind === 'audio' ? [] : on.filter(a => a.kind === 'adjustment' && (a.lane || 0) > lane && (at(a.props?.opacity, t - a.start) ?? 100) > 10)
-    for (const [k, v] of [c, ...over].flatMap(c => effects(c, t))) add(k, v)
+    for (const effect of [c, ...over].flatMap(c => effects(c, t))) add(...effect)
     for (const k of ['muted', 'hidden']) if (comp.lanes?.[lane]?.[k]) add(k, 'true')
     if (media && c.name !== media.name) add('name', c.name)
     if (media?.width && media.width / media.height !== comp.width / comp.height) add('fit', c.fit)
@@ -73,6 +78,9 @@ function scene(p, comp, t, leave, outer) {
     return [{ name: c.kind === 'text' ? text(at(c.props?.text, since)).replace(/\s+/g, ' ').trim() : media?.name || c.name || c.kind, main: onMain, sound: c.kind === 'audio', second: ['video', 'audio'].includes(c.kind) ? second : NaN, pace: (c.speed ?? 1) * (c.reversed ? -1 : 1), about }]
   })
 }
+
+/// What there is at second `t` of a project, by name. `about` is what isn't as usual: moment(p, 3).coast.about.volume.is is 50.
+export const moment = (p, t) => byName(scene(p, main(p), t, () => false))
 
 /// The same by name. The second “Hello” is “Hello (2)”.
 function byName(things) {
@@ -102,7 +110,7 @@ function differences(name, was, is, may) {
 /// `when`: which second of the video before belongs to second t of it now. null means that it doesn't matter what is there. Several are for what lies
 ///         beside the main lane: a text or a song may stay where it was or go along with its picture. The first of them is for the main lane.
 /// `free`: what was to change, by the name of the clip: its settings (scale, volume), “effect vhs”, transitionIn, transitionOut, second (of its file), gone, new.
-///         `project` is for what belongs to all of it: width, fps, markers.
+///         `project` is for what belongs to all of it: width, fps, markers, length.
 /// `leave`: which clips aren't looked at, neither before nor now.
 export function changes(before, after, { when = t => t, free = {}, leave = () => false } = {}) {
   const found = new Map(), may = name => k => !!free[name]?.test(k)
@@ -116,12 +124,15 @@ export function changes(before, after, { when = t => t, free = {}, leave = () =>
     for (const k of keys) if (text(x[k]) !== text(y[k])) tell(k === 'markers' ? 'its markers are others' : `its ${k} is ${text(y[k])} and was ${text(x[k])}`)
     for (const m of q.media) if (!p.media.some(n => n.id === m.id) && !may(m.name)('new')) tell(`the file “${m.name}” was added`)
     for (const m of p.media) if (!q.media.some(n => n.id === m.id) && !may(m.name)('gone')) tell(`the file “${m.name}” is gone`)
-    const edges = c => c.clips.flatMap(k => [k.start, end(k)]), old = edges(x), now = edges(y), length = Math.max(0, ...old, ...now), close = (list, t) => list.some(e => Math.abs(e - t) < 0.035)
+    const edges = c => c.clips.flatMap(k => leave(k) ? [] : [k.start, end(k)]), old = edges(x), now = edges(y), long = Math.max(0, ...old), longNow = Math.max(0, ...now), length = Math.max(long, longNow)
+    const close = (list, t) => list.some(e => Math.abs(e - t) < 0.035)
     // (Every fiftieth of a second, less often when somebody has made hours.)
     for (let i = 0, t, step = Math.max(0.02, length / 20000); (t = (i + 0.5) * step) < length; i++) {
       const moments = [when(t)].flat()
       // (Right beside a cut the two can be a picture apart, and that is no change.)
       if (moments[0] == null || close(now, t) || moments.some(m => close(old, m))) continue
+      // (What is switched off, and a layer over nothing, make the video longer all the same: with black.)
+      if (!may('project')('length') && !moments.some(m => (m >= 0 && m < long) === t < longNow)) tell(`it is ${Math.round(longNow * 100) / 100} s long`)
       const is = byName(scene(q, y, t, leave)), was = moments.map(m => byName(scene(p, x, m, leave)))
       for (const n of new Set([is, ...was].flatMap(s => Object.keys(s)))) {
         const ways = ((was[0][n] || is[n])?.main ? was.slice(0, 1) : was).map(w => differences(n, w[n], is[n], may(n)))
