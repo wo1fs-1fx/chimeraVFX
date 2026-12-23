@@ -421,7 +421,7 @@ struct Setter {
             if k.lane == 0, c.magnetic, row ?? 0 == 0, t > k.start - c.frame / 2, end < k.end + c.frame / 2 {
                 if let s = try Setter.trim(k, atStart: false, to: end, except: own, along: &along, call, comp, in: &p) { said.append(s) }
                 if let n = p.comp(comp)?.clip(k.id), let s = try Setter.trim(n, atStart: true, to: n.start + t - k.start, except: own, along: &along, call, comp, in: &p) { said.append(s) }
-                return said.last.map { $0 + Edits.with(along) } ?? ""
+                return said.last.map { $0.replacingOccurrences(of: #"^[\d.]+ s"#, with: Show.seconds(k.duration), options: .regularExpression) + Edits.with(along) } ?? ""
             }
             // (The shorter one of both goes: where it is long there may be no room.)
             for step in end - t < k.duration ? ["length", "place"] : ["place", "length"] {
