@@ -596,7 +596,7 @@ enum Editing {
         guard let c = p.comp(comp) else { return CommandResult("Done.") }
         let all = Titles.whole(parts.compactMap(c.clip), c), list = Titles.grouped(all, c), more = along.compactMap(c.clip).filter { k in !all.contains { $0.id == k.id } }
         let linked = more.isEmpty ? "" : " What belongs to it was cut there too: \(Finder.some(more)) \(more.count == 1 ? "is" : "are") new."
-        return CommandResult("Cut \(cuts == 1 ? "once" : "\(cuts) times"): \(list.prefix(24).map { "\($0.name) \($0.span)" }.joined(separator: ", "))\(list.count > 24 ? " and \(list.count - 24) more" : "").\(linked)", data: data(parts, ["clip": .str(parts.last)]))
+        return CommandResult("Cut \(cuts == 1 ? "once" : "\(cuts) times"): \(list.prefix(24).map { "\($0.name) \($0.span)" }.joined(separator: ", "))\(list.count > 24 ? " and \(list.count - 24) more" : "").\(linked)", data: data(parts, ["clip": .str(parts.count == cuts + 1 && cuts > 1 ? parts[1] : parts.last)]))
     }
 
     /// "clip": "c2 from 1 to 3", "c2 audio": what stands behind the id of a clip says that only a part of it is to go. (A line of an outline has the
@@ -856,7 +856,8 @@ enum Editing {
         } else if call.has("in") || call.has("out") {
             // Without a file it is the clip's own time that counts: from 0 to “out” is how long it gets.
             let from = try call["in"].map { try f.time($0, "in", in: k) } ?? 0
-            guard let to = try call["out"].map({ try f.time($0, "out", in: k) }), from < f.comp.frame, to > f.comp.frame else {
+            // (Counted from its end: "-2" takes two seconds off.)
+            guard let to = try call["out"].map({ try f.time($0, "out", in: k) }).map({ $0 < 0 ? $0 + k.duration : $0 }), from < f.comp.frame, to > f.comp.frame else {
                 // ("in": 0.5, "out": 3.5 of a text of three seconds: it should be there.)
                 let there = try call["in"].map { try f.time($0, "in") }, until = try call["out"].map { try f.time($0, "out") }, inRow = k.lane == 0 && f.comp.magnetic
                 // (In the row of the main lane it can't be put at a time.)
@@ -1536,6 +1537,8 @@ enum Editing {
         if call["clip"]?.text == "?" { throw try whose(call) }
         let points = call["points"].map(Read.several) ?? [], given = points.compactMap { ($0.field("speed", "v", "value", "rate", "factor") ?? $0.array?.last).flatMap { try? Setter.speed($0, note: { _ in }) } }
         if let v = given.first, given.count == points.count, given.allSatisfy({ $0 == v }), let x = call.handed(to: "set", without: "points", ["set": [v < 1 && way == nil ? "slowMotion" : "speed": .number(v)], "style": .null, "smooth": .null], "All points have the same speed, so it is the speed of the whole clip.") { throw x }
+        if style == nil, points.isEmpty, call.rest.count == 1, let one = call.takeRest({ ["speed", "rate", "factor", "playbackspeed", "playbackrate"].contains(Easing.key($0)) }).first, let v = try? Setter.speed(one.value, note: { _ in }),
+           let x = call.handed(to: "set", without: "points", ["set": [v < 1 && way == nil ? "slowMotion" : "speed": .number(v)], "smooth": .null], "“\(one.name)” alone is one speed all through and no ramp, so set was used.") { throw x }
         // Several clips: each gets it, or each picture when there is music among them.
         if let all = try? call.finder(call.project()).editable(), all.count > 1, let batch = Op.find("batch"), let one = call.handed(to: call.op.name, without: "", [:], "")?.args {
             let moving = all.filter(\.kind.hasSourceTime), seen = moving.filter(\.kind.isVisual), list = seen.isEmpty ? moving : seen, rest = all.filter { k in !list.contains { $0.id == k.id } }

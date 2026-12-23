@@ -147,7 +147,7 @@ enum Words {
         """
     private static let transitions = """
         crossfade: fade, dissolve, cross dissolve, mix, blend, smooth, default, distance, simple, cross, x fade, crossing, fade cross, cross blend
-        dipToColor: dip, fade to black, fade through black, dip to black, black, fade from black, fade out, fade in, fade to white, dip to white, fade through white
+        dipToColor: dip, color, colour, fade to black, fade through black, dip to black, black, fade from black, fade out, fade in, fade to white, dip to white, fade through white
         dipToColor.color=#808080: fadegrays
         blurDissolve: blur, cross blur, motion blur, blur fade, hblur
         wipe: linear wipe, swipe, soft wipe, smooth wipe, gradient wipe, fade wipe
@@ -159,7 +159,7 @@ enum Words {
         whipPan: whip, pan, fast pan, camera pan, swish, swish pan, whoosh, swoosh
         spin: rotate, rotation
         flashCut: flash, white flash, camera flash
-        glitchCut: glitch, digital glitch
+        glitchCut: glitch, digital glitch, rgb split, rgb shift, chromatic aberration
         tapeRoll: vhs, tape, vcr, rewind
         staticBurst: static, tv static, noise
         filmBurnCut: film burn, burn
@@ -182,7 +182,7 @@ enum Words {
         heartWipe: heart
         warpSpeed: warp
         matrixDissolve: matrix
-        slide: cover, uncover, reveal, slide over
+        slide: cover, uncover, reveal, slide over, sliding
         blinds: venetian blinds, venetian, shutters, slices, slice, hlslice, hrslice, vuslice, vdslice
         cameraShutter: shutter
         barnDoors: barn door, curtain, curtains, horzopen, vertopen, horzclose, vertclose
@@ -193,6 +193,14 @@ enum Words {
         stretchPan: stretch, squeeze, rubber, squeezeh, squeezev
         slideshowSpin: newspaper, spinning newspaper
         additiveDissolve: film dissolve
+        rgbSwipe: rgb, color split, colour split
+        halftoneCut: halftone, dots, halftone dots
+        ditherCut: dither, dithering, dithered
+        kaleidoCut: kaleidoscope, kaleido
+        heatWave: heat, heat haze
+        chromeSweep: chrome
+        filmRoll: film, film strip, movie
+        checkerWipe: checker, checkers, checkerboard, chessboard
         """
     private static let generators = """
         gradient: color gradient, background gradient, gradient background, linear gradient, radial gradient

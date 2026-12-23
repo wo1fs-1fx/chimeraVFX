@@ -82,6 +82,16 @@ import VFXRender
         #expect(CommandEngine.withoutNext("Added “Next: a”. It is there.\nNext: add_clip {\"media\": \"m1\"} puts it there. Or not.") == "Added “Next: a”. It is there.")
     }
 
+    /// The clip a split makes is the one between two cuts: “cut at 2 and 3.5, then delete $1.clip” took the end away.
+    @Test func thePartBetweenTwoCuts() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_solid", "color": "navy", "duration": 6]).clip
+        b.ok(["op": "batch", "ops": [["op": "split", "clip": .string(k), "at": "2, 3.5"], ["op": "delete_clips", "clip": "$1.clip"]]])
+        #expect(try b.comp.clips.map(\.duration) == [2, 2.5])
+        b.ok(["op": "undo"])
+        b.ok(["op": "batch", "ops": [["op": "split", "clip": .string(k), "at": 2], ["op": "delete_clips", "clip": "$1.clip"]]])
+        #expect(try b.comp.clips.map(\.duration) == [2])
+    }
+
     /// The numbers of ids that were taken back stay taken. That isn't a change by someone else, which would keep the batch from being saved.
     @Test func aBatchAfterAnUndoIsSavedWithNewIDs() throws {
         let b = try Bench.colors(), steps: JSON = [["op": "add_text", "text": "Rome"], ["op": "set", "clip": "$1.clip", "set": ["opacity": 50]]]
