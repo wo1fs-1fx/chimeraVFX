@@ -358,6 +358,12 @@ import VFXCore
         #expect(try keys(b, "noise").first == [1, 0] && b.clip("c1").effects[0].params["mix"]?.value.number == 50)
         b.ok(["op": "undo"])
         #expect(try b.project.comps == was.comps)
+        // Sent once more nothing is added; one with a name of its own is another one.
+        let blur: [String: JSON] = ["op": "add_effect", "clip": "c4", "effect": "blur", "settings": ["radius": ["from": 0, "to": 40]]]
+        for _ in 1...2 { b.ok(.object(blur)) }
+        #expect(try b.clip("c4").effects.count == 1)
+        for _ in 1...2 { b.ok(.object(blur.merging(["called": "Second", "settings": ["radius": ["from": 9, "to": 1]]]) { $1 })) }
+        #expect(try b.clip("c4").effects.map { $0.params["radius"]?.keys.map { $0.v.number ?? -1 } } == [[0, 40], [9, 1]])
         // (Without a name it is how much of it; the times of an effect itself are none of its values.)
         b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["from": 0, "to": 60, "duration": 1]])
         #expect(try b.clip("c1").effects[1].params["amount"]?.keys.map { [$0.t, $0.v.number ?? -1] } == [[0, 0], [1, 60]])
