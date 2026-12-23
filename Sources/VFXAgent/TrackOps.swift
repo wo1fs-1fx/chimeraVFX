@@ -181,10 +181,7 @@ enum Track {
         let times: [Double] = at.map { [$0] } ?? [0.02, 0.5, 0.25, 0.75, 0.12, 0.88].map { e.comp.snapToFrame(from + long * $0) }
         var best: (mark: Tracking.Mark, worth: Double)?
         for t in times {
-            guard let r = try call.engine.tools.things(in: k, at: t, e), let b = r.faces.first ?? (what == "face" ? nil : r.subject),
-                  let q = Stage.placement(k, e, time: t), let m = q.project(Vec2((b.midX - 0.5) * q.size.x, (b.midY - 0.5) * q.size.y)),
-                  let x = q.project(Vec2((b.maxX - 0.5) * q.size.x, (b.midY - 0.5) * q.size.y)), let y = q.project(Vec2((b.midX - 0.5) * q.size.x, (b.maxY - 0.5) * q.size.y)) else { continue }
-            let mark = Tracking.Mark(middle: m, size: Vec2((x - m).length * 2, (y - m).length * 2), at: t)
+            guard let r = try call.engine.tools.things(in: k, at: t, e), let b = r.faces.first ?? (what == "face" ? nil : r.subject), let mark = Tracking.mark(around: b, in: k, e, at: t) else { continue }
             if best == nil || mark.size.x * mark.size.y > best!.worth * 1.3 { best = (mark, mark.size.x * mark.size.y) }
         }
         guard let best else { throw CommandError("No \(what == "face" ? "face" : "person or main thing") was found in \(k.label)\(at.map { " at \(Show.time($0))" } ?? ""). Look at a render_frame and say where it is: “box” with left, top, right, bottom in percent, and “at”.") }

@@ -34,6 +34,13 @@ public enum Tracking {
         public var wasStopped = false
     }
 
+    /// The box around a part of a clip's picture, as it lies on the frame at a moment. The part is given from 0 to 1, from the upper left corner.
+    public static func mark(around b: CGRect, in k: Clip, _ e: Evaluator, at t: Double) -> Mark? {
+        let eye = Eye(clip: k, e: e, size: Vec2(1, 1))
+        guard let m = eye.seen(Vec2(b.midX, b.midY), t), let x = eye.seen(Vec2(b.maxX, b.midY), t), let y = eye.seen(Vec2(b.midX, b.maxY), t) else { return nil }
+        return Mark(middle: m, size: Vec2((x - m).length * 2, (y - m).length * 2), at: t)
+    }
+
     /// Follows what is in the box, back to `from` and on to `to`. `stop` ends it early; what is there by then is kept.
     public static func follow(_ mark: Mark, clip id: ID, in p: Project, comp: ID, from: Double? = nil, to: Double? = nil,
                               progress: @escaping @Sendable (Double) -> Void = { _ in }, stop: @escaping @Sendable () -> Bool = { false }) throws -> Found {
