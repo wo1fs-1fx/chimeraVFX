@@ -248,6 +248,13 @@ import VFXRender
         #expect(b.ok(swap).all == "Nothing to change: \(shot.label) plays asset:shot 2.png already.")
         try fm.removeItem(at: #require(b.project.item(shot.id).flatMap { try Places.file($0, project: b.project.id) }))
         #expect(b.ok(swap).all == "\(shot.label) plays asset:shot 2.png again.")
+        // The folder is enough when a file of its name is in it, and a name is looked for beside the others.
+        func relink(_ file: JSON) -> JSON { ["op": "relink_media", "media": .string(shot.id), "file": file] }
+        #expect(b.ok(relink(place("a"))).message == "\(shot.label) now plays asset:shot.png.")
+        #expect(b.ok(relink("talk.png")).message == "\(shot.label) now plays asset:talk.png.")
+        b.ok(["op": "undo"])
+        b.no(relink(place("empty")), "/empty is a folder, and there is no “shot.png” in it. Send the full path of the file.")
+        b.no(relink("nothing.png"), "“nothing.png” is a name and not a place")
         try fm.removeItem(at: there)
         let gone = b.ok(["op": "add_clip", "media": place("talk.png")])
         #expect(try gone.warnings.contains("There is no file at \(there.path)/talk.png, so m1 “talk” of this project was taken.") && b.clip(gone.clip).media == "m1", "\(gone.all)")

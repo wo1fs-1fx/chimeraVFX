@@ -496,6 +496,7 @@ public enum Adding {
         if let u = until, let k = new.comp(comp)?.clip(ids[0]) {
             call.warn("“end” is a time on the timeline: \(k.id) plays from \(Show.time(u.a)) of its file until \(Show.time(k.end)) of the video.\(u.part ? call.otherwise("For \(Show.time(u.a)) to \(Show.time(u.b)) of the file", call.again(Dictionary(more.map { ($0.name, $0.value) }) { a, _ in a }.merging(["out": .number(u.b.tidy), "end": .null]) { $1 }), made: ids) : "")")
         }
+        if let c = new.comp(comp) { tellLength(ids, more, call, c, new) }
         var r = report(ids, call, comp, new, extra: ["media": .string(used.first ?? "")])
         if let c = new.comp(comp), let s = ids.lazy.compactMap({ c.clip($0) }).compactMap({ SlowMotionWords.tip($0, new, c) }).first { r.message += " \(s)." }
         // How much of each was asked for is easily forgotten in a list. (No number here: it was taken for the one that is wanted.)
@@ -518,6 +519,21 @@ public enum Adding {
             return nil
         }
         return e > start ? (a, b, part) : nil
+    }
+
+    /// “out” beside a length in seconds: where one of the two didn't count, or how both were read.
+    private static func tellLength(_ ids: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ c: Comp, _ p: Project) {
+        guard call.has("out"), let name = ["duration", "end"].first(where: call.has), Read.number(call[name] ?? .null) != nil else { return }
+        for k in ids.compactMap({ c.clip($0) }) where k.kind.hasSourceTime {
+            guard let m = p.item(k.media), let o = Finder.second(call["out"] ?? .null, rate: m.fps > 0 ? FrameRate(m.fps) : c.rate, length: m.duration) else { continue }
+            let end = k.sourceIn + k.sourceDuration, out = min(o, m.duration), plays = ids.count == 1 ? ": \(k.id) plays \(Show.span(k.sourceIn, end)) of the file" : ""
+            if abs(end - out) < c.frame * max(1, k.speed) * 1.01 {
+                if k.sourceIn > 0, !call.has("in") { call.warn("“out” and “duration” were read as the \(Show.seconds(k.sourceDuration)) before \(Show.time(out)) of the file.") }
+                continue
+            }
+            let other = call.again(Dictionary(more.map { ($0.name, $0.value) }) { a, _ in a }.merging([name: .null]) { $1 })
+            return call.warn("“\(name)” and “out” say different things, so “out” was left out\(plays).\(ids.count == 1 && out > k.sourceIn ? call.otherwise("For \(Show.span(k.sourceIn, out)) of it", other, made: ids) : "")")
+        }
     }
 
     private static func volume(_ k: inout Clip, _ m: MediaItem, _ call: Call, _ f: Finder) throws {
@@ -619,6 +635,8 @@ public enum Adding {
             // Sound ends with the picture, a film with itself.
             let start = try Spot.begin(m.kind == .audio ? .sound : .main, call, f), video = ["video", "picture", "timeline"].contains(Easing.key(call["duration"]?.text ?? "")) || isAll(call) && m.kind == .audio && Edits.pictureEnd(c) > start
             let want = video ? min(isAll(call) ? k.duration : .infinity, max(c.frame, Edits.pictureEnd(c) - start)) : isAll(call) ? k.duration : try length(call, f, usual: k.duration, start: start)
+            // ("out": 5, "duration": 2 are the two seconds before that.)
+            if call.has("out"), !["in", "at", "end"].contains(where: call.has), Read.number(call["duration"] ?? .null) != nil, out < m.duration - c.frame { k.sourceIn = max(0, out - want * k.speed) }
             let room = (m.duration - k.sourceIn) / k.speed
             if want > room + c.frame * 0.6 {
                 let slow = room * k.speed / want, more = slow < 0.4 ? "\(m.kind == .audio ? "Add it once more, or something else," : "Add something else") to fill the rest." : m.kind == .audio ? "" : "Slower it would fill all of it: set with “speed”: \(((slow * 100).rounded(.down) / 100).short)."

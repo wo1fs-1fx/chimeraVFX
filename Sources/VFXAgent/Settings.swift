@@ -117,7 +117,7 @@ enum Settings {
 
     private static func fits(_ s: ParamSpec, _ v: JSON) -> Bool {
         switch s.kind {
-        case .number, .angle: if case .bool = v { return false }; return Read.number(v) != nil || v.text.map { Read.degree($0) != nil || Read.change($0) != nil } ?? false
+        case .number, .angle: if case .bool = v { return false }; return Read.number(v) != nil || v.text.map { Read.isAmount($0, s) } ?? false
         case .color: return isColor(v)
         case .toggle: return v.bool != nil
         case .choice: return s.coerce(.text(v.text ?? "")) != nil || v.double.flatMap { s.coerce(.number($0)) } != nil
