@@ -91,6 +91,7 @@ extension AppModel {
 
     /// Opens the expression of a setting in the inspector, to write or change it.
     func showExpression(_ r: PropRef) {
+        guard isFree(r) else { return }
         if clip?.id != r.clip { select([r.clip]) }
         panels.showInspector = true
         panels.expression = r
