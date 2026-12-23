@@ -955,6 +955,33 @@ import VFXCore
         #expect(more.warnings.contains("\(g) “Middle” is still 3 s long, so \(more.clip) isn't seen yet. To make it longer: set {\"clip\": \"\(g)\", \"set\": {\"duration\": 12}}."), "\(more.all)")
     }
 
+    /// Several clips say for which time something new is there as well: from the start of the first of them to the end of the last.
+    @Test func whatIsMadeForSeveralClipsLastsAsLongAsThey() throws {
+        let b = try Bench.colors(), vhs: [String: JSON] = ["op": "add_adjustment", "effect": "vhs"]
+        /// Where the new clips are, in the composition `c`.
+        func new(_ j: [String: JSON], _ over: JSON, as key: String = "clip", in c: ID = "main") throws -> (at: [[Double]], said: String) {
+            let old = Set(try b.project.comps.flatMap(\.clips).map(\.id)), r = b.ok(.object(j.merging([key: over]) { $1 })), at = try #require(b.project.comp(c)).clips.filter { !old.contains($0.id) && $0.link == nil }.map { [$0.start, $0.end] }.sorted { $0[0] < $1[0] }
+            b.ok(["op": "undo"])
+            return (at, r.all)
+        }
+        for j in [vhs, ["op": "add_generator", "generator": "snow"], ["op": "add_title", "texts": ["Hello world"]], ["op": "add_text", "text": "Hello world"], ["op": "add_shape", "shape": "star"], ["op": "add_solid", "color": "navy"]] as [[String: JSON]] {
+            let r = try new(j, "c2, c3"), over = try new(j, "c1, c4"), isLight = ["add_title", "add_text", "add_shape"].contains(j["op"]?.text)
+            #expect(r.at == [[2, 6]] && r.said.contains("“clip” was read as the time: from the start of c2 to the end of c3."), "\(r)")
+            // What nobody named between them gets no effect, and words can well be over it.
+            #expect(over.at == (isLight ? [[0, 8]] : [[0, 2], [6, 8]]) && over.said.contains(isLight ? "That is over c2 “Solid” and c3 “Solid” between them, too." : "so nothing lies over them: there are 2 new clips instead of one."), "\(over)")
+        }
+        for those in [["c2", "c3"], "c3 and c2", "c2-c3"] as [JSON] { #expect(try new(vhs, those).at == [[2, 6]], "\(those)") }
+        #expect(try new(vhs, "lane 0").at == [[0, 10]] && new(vhs, "solids", as: "over").at == [[0, 10]] && new(vhs, "c2").at == [[2, 4]])
+        // (A length of its own stays, and so does the one of a file.)
+        let short = try new(vhs.merging(["duration": 1]) { $1 }, "c2, c4"), film = try new(["op": "add_clip", "media": .string(Material.beach.path), "duration": 3], "c2, c3", as: "over")
+        #expect(short.at == [[2, 3]] && film.at == [[2, 5]] && film.said.contains("“over” was read as the start: it begins with c2, the first of them."), "\(short) \(film)")
+        #expect(try new(["op": "batch", "ops": [.object(vhs.merging(["clip": "c1, c4"]) { $1 }), ["op": "add_text", "text": "Hi", "clip": "c2, c3"]]], .null).at == [[0, 2], [2, 6], [6, 8]])
+        b.ok(["op": "group", "clip": "c2, c3", "name": "Middle"])
+        let inner = try #require(b.project.comps.last).id
+        #expect(try new(vhs, "c2, c3", in: inner).at == [[0, 4]])
+        b.no(.object(vhs.merging(["clip": "c1, c99"]) { $1 }), "There is no clip “c99”")
+    }
+
     @Test func theVideoIsAllThatPlays() throws {
         let b = try Bench.trip()
         b.ok(["op": "add_clip", "media": .string(Material.beach.path)])

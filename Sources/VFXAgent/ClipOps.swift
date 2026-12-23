@@ -329,11 +329,45 @@ public enum Adding {
         else if let k = rest.keys.first(where: { Easing.key($0) == "from" }), let v = rest[k], time(v) { (given["at"], rest[k]) = (v, nil) }
         else if let v = given["position"], time(v) { (given["at"], given["position"]) = (v, nil) }
         else if let k = rest.keys.first(where: { Easing.key($0) == "position" }), let v = rest[k], time(v) { (given["at"], rest[k]) = (v, nil) }
-        else if let k = rest.keys.first(where: { Finder.isClip($0) }), let v = rest[k]?.text, !v.contains(","), Easing.key(v) != "all" {
+        else if let k = rest.keys.first(where: { Finder.isClip($0) }), let v = rest[k]?.text, Stretch.isID(v) {
             (given["at"], rest[k]) = (.string("start of \(v)"), nil)
             // (A file has a length of its own.)
             if given["duration"] == nil, given["end"] == nil, given["media"] == nil { given["end"] = .string("end of \(v)") }
         }
+    }
+
+    /// The same for several clips, and for one that is called something: "clip": "c4, c6", "videos", "lane 1". That is from the start of the first of them to
+    /// the end of the last, in the composition they are in. What changes or hides the picture (`apart`) leaves out a clip between them that nobody named.
+    private static func spread(_ call: Call, apart: Bool = false) throws {
+        guard !["at", "after", "before"].contains(where: call.has), let k = call.rest.keys.sorted().first(where: { Finder.isClip($0) || Easing.key($0) == "clips" }), let v = call.rest[k].map(Call.unpacked),
+              !["", "all"].contains(Easing.key(v.text ?? v.strings?.joined() ?? "")) else { return }
+        let p = try call.project(), told = call.warnings, isLong = ["duration", "end", "media"].contains(where: call.has)
+        func put(_ a: String, _ z: String) {
+            _ = call.takeRest { $0 == k }
+            call.put(.string("start of \(a)"), as: "at")
+            if !isLong { call.put(.string("end of \(z)"), as: "end") }
+        }
+        // (“The video” is all of it, and “on lane 2” is no time.)
+        let isPlace = ["on", "above", "ontopof"].contains(Easing.key(k)) && ["lane", "track", "layer"].contains(Op.words(v.text ?? "").first ?? "")
+        if let s = v.text, try isPlace || (try? call.finder(p).time(.string("start of \(s)"))) != nil { call.hush(to: told); return put(s, s) }
+        call.hush(to: told)
+        let f = try call.finder(p), found = try f.clips(v), c = f.comp, named = Set(Titles.whole(found, c).map(\.id)), all = found.map { Titles.asOne($0, c) }.sorted { ($0.start, $1.end) < ($1.start, $0.end) }
+        var parts: [(from: Clip, to: Clip)] = [], odd: [Clip] = []
+        for x in all {
+            guard let l = parts.last?.to else { parts = [(x, x)]; continue }
+            let more = c.clips.filter { o in !named.contains(o.id) && o.enabled && o.kind.isVisual && ![.adjustment, .null].contains(o.kind) && !Timeline.isGap(o) && min(o.end, x.start) - max(o.start, l.end) > c.frame * 1.5 }
+            odd += more.filter { o in !odd.contains { $0.id == o.id } }
+            if apart, !isLong, !more.isEmpty { parts.append((x, x)) } else if x.end > l.end { parts[parts.count - 1].to = x }
+        }
+        guard let a = parts.first?.from, let z = parts.last?.to else { return }
+        put(a.id, z.id)
+        let who = Finder.some(odd, 4), them = odd.count == 1 ? "it" : "them"
+        if parts.count > 1, let batch = Op.find("batch") {
+            guard parts.count < 9 else { throw CommandError("\(Read.quoted(v)) is at \(parts.count) separate times, with other clips between them. For all of that time: \(call.again(call.rest.merging(["at": .number(a.start.tidy), "end": .number(z.end.tidy)]) { $1 })).") }
+            let steps = parts.map { x in JSON.object(call.asked.merging(call.rest) { a, _ in a }.merging(["op": .string(call.op.name), "at": .string("start of \(x.from.id)"), "end": .string("end of \(x.to.id)")]) { $1 }) }
+            throw Detour(op: batch, args: ["project": .string(try call.projectID()), "ops": .array(steps)], note: (call.warnings + ["“\(k)” was read as the time. \(who) between them \(odd.count == 1 ? "wasn't" : "weren't") named, so nothing lies over \(them): there are \(parts.count) new clips instead of one."]).joined(separator: " "))
+        }
+        if a.id != z.id { call.warn(isLong ? "“\(k)” was read as the start: it begins with \(a.id), the first of them." : "“\(k)” was read as the time: from the start of \(a.id) to the end of \(z.id).\(odd.isEmpty ? "" : " That is over \(who) between them, too.")") }
     }
 
     /// A gradient "from" one color "to" another: both words are times for all else.
@@ -612,6 +646,7 @@ public enum Adding {
     }
 
     static func media(_ call: Call) throws -> CommandResult {
+        try spread(call)
         let before = try call.project(), more = call.takeRest(), row = try call.finder(before)
         var items = try Media.sources(call["media"] ?? .null, call, row)
         if items.isEmpty { throw CommandError("There is nothing to add.") }
@@ -918,6 +953,7 @@ public enum Adding {
         let given = try call.text("text") ?? "", words = Read.plain(given), isBold = given.range(of: #"(?is)^\s*<(b|strong)>((?!</\1).)*</\1>\s*$"#, options: .regularExpression) != nil
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CommandError("“text” is empty: what should it say?") }
         try Missing.words([words])
+        try spread(call)
         var more = call.takeRest()
         for a in ["position", "size", "color", "font"] { if let v = call[a] { more.append((a, v)) } }
         more = Setter.ordered(more)
@@ -1063,6 +1099,7 @@ public enum Adding {
     static func shape(_ call: Call) throws -> CommandResult {
         let words = ["circle": "ellipse", "oval": "ellipse", "rect": "rectangle", "square": "rectangle", "box": "rectangle", "triangle": "polygon", "hexagon": "polygon", "pentagon": "polygon", "speechbubble": "bubble", "donut": "ring", "starburst": "burst", "drawing": "path", "roundedrectangle": "rectangle"]
         let said = Easing.key(call["shape"]?.text ?? ""), kind = try call.choice("shape", ClipProps.shapes.map(\.id), also: words) ?? "rectangle"
+        try spread(call)
         var more = call.takeRest()
         // A line has no inside: its color is the one of its outline.
         let bare = ["line", "arrow", "arc"].contains(kind)
@@ -1119,6 +1156,7 @@ public enum Adding {
     }
 
     static func solid(_ call: Call) throws -> CommandResult {
+        try spread(call, apart: true)
         let more = call.takeRest() + (call["color"].map { [("color", $0)] } ?? [])
         let (id, comp, new, old): (ID, ID, Project, Clip?) = try call.edit { p in
             let was = p, told = call.warnings, f = try call.finder(p), k = Clip(id: p.newID("c"), kind: .solid, name: "Solid", duration: try length(call, f, usual: 3, start: try Spot.begin(.main, call, f), clip: false))
@@ -1134,6 +1172,7 @@ public enum Adding {
     }
 
     static func adjustment(_ call: Call) throws -> CommandResult {
+        try spread(call, apart: true)
         let more = call.takeRest().flatMap { Spoken.several($0.name, $0.value) ?? [$0] }
         let (id, comp, new, old): (ID, ID, Project, Clip?) = try call.edit { p in
             let was = p, told = call.warnings, f = try call.finder(p), c = Spot.home(call, f), start = try f.moment("at") ?? 0
@@ -1215,6 +1254,7 @@ public enum Adding {
                 throw CommandError("There is no generator “\(name)”. For a background in colors of your own: \(Show.call("add_generator", ["generator": "gradient", "settings": ["color1": "orange", "color2": "purple"]])).\(like.isEmpty ? " All of them: \(Show.call("list_effects", ["kind": "generators"]))." : " These may fit: \(like.joined(separator: ", ")).")")
             }
         }
+        try spread(call, apart: true)
         var settings = try call.settings(), own: [(name: String, value: JSON)] = []
         // (A color that has a number is one of them, and the others stay as the words say.)
         if let mix, !settings.keys.contains(where: { Easing.key($0).contains("color") && $0.last?.isNumber != true }) {
@@ -1312,6 +1352,7 @@ public enum Adding {
             if let o = Words.place(name, except: "add_title"), o.sure { throw CommandError("There is no title “\(name)”. \(o.hint)") }
             throw CommandError(all.isEmpty ? "There are no title designs in this version. Use add_text with a motion instead." : "There is no title “\(name)”.\(Words.meant(name, all.map(\.name))) Titles: \(all.map(\.name).joined(separator: ", ")).")
         }
+        try spread(call)
         let own = Set(t.fields.map { Easing.key($0.name) }), given = call.takeRest { Titles.isCommon($0) && !own.contains(Easing.key($0)) } + ["position", "scale"].compactMap { n in call[n].map { (n, $0) } }
         var more = call.takeRest { isMotion($0) && !own.contains(Easing.key($0)) }
         let texts = try lines(call["texts"], t, call, &more), ways = Motion.named(try call.names("motion") + more.filter { isMotion($0.name) }.flatMap { Call.unpacked($0.value).strings ?? [] }), place = given + more.filter { m in Titles.isCommon(m.name) && !given.contains { $0.name == m.name } }

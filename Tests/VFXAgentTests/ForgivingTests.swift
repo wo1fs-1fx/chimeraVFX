@@ -371,6 +371,22 @@ import VFXCore
         #expect(b.ok(["op": "add_transition", "project": "trip", "transition": "crossfade", "at": "end"]).message.hasPrefix("The whole video fades to black"))
     }
 
+    /// Beside several clips it is the end of each of them, and never that of a clip that wasn't named.
+    @Test func fadesAtTheEndOfSeveralClips() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set", "clip": "c6", "set": ["start": 1, "duration": 4]]); b.ok(["op": "add_text", "text": "Bye", "at": 6, "duration": 2])
+        for (call, places) in [(["clip": "texts", "at": "end"], "the end of c6, the end of c7"), (["clip": "c6, c7", "at": "start"], "the start of c6, the start of c7"), (["clip": "c2, c5", "at": "end"], "the start of c3, the end of c5"),
+                               (["clip": "c2, c7", "at": "end", "side": "start"], "the start of c3, the end of c7"), (["clip": "texts", "at": 0], "the start of c6, the start of c7"), (["clip": "texts", "at": ["start", "end"]], "the start of c6, the end of c6, the start of c7, the end of c7"),
+                               (["clip": "texts", "at": "end", "to": "black"], "the end of c6, the end of c7"), (["clip": "c1, c2, c3, c4, c5", "at": "end"], "the end of c5")] as [([String: JSON], String)] {
+            for op in ["fade", "add_transition"] {
+                let r = b.ok(.object(call.merging(op == "fade" ? ["op": "fade"] : ["op": "add_transition", "transition": "crossfade"]) { a, _ in a })), now = b.c.clips.flatMap { k in [k.transitionIn.map { _ in "the start of \(k.id)" }, k.transitionOut.map { _ in "the end of \(k.id)" }].compactMap { $0 } }.joined(separator: ", ")
+                #expect(now == places && r.message.contains("The whole video") == (places == "the end of c5"), "\(call): \(r)")
+                #expect(r.warnings.contains { $0.hasPrefix("“at” and “side” say different things") } == call.keys.contains("side") && r.warnings.contains { $0.hasPrefix("0:00.00 is at neither end of these clips") } == (call["at"] == 0), "\(r)")
+                b.ok(["op": "undo"])
+            }
+        }
+    }
+
     /// Several sounds fade like one alone, also where pictures are named with them.
     @Test func soundsFadeTogether() throws {
         let b = try Bench.colors(), two = try ["song", "voice"].map { n in try #require(b.ok(["op": "add_clip", "media": .string((n == "song" ? Material.song : Material.voice).path), "at": 0, "duration": 2]).clip) }
