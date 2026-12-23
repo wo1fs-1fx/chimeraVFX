@@ -111,10 +111,11 @@ struct Spot {
         case sound }
 
     /// Puts a clip where the arguments say, or where its kind usually goes. Explains what turned out differently from what was asked.
-    static func place(_ clip: Clip, _ usual: Usual, _ call: Call, _ f: Finder, in p: inout Project) throws -> Clip {
+    /// - Parameter hides: It fills the frame, so words that are there have to stay in front of it.
+    static func place(_ clip: Clip, _ usual: Usual, hides: Bool = false, _ call: Call, _ f: Finder, in p: inout Project) throws -> Clip {
         guard let c = p.comp(f.comp.id) else { return clip }
         var k = clip
-        var how = try call.choice("how", ["append", "insert", "overwrite", "connect"], also: ["end": "append", "push": "insert", "replace": "overwrite", "overlay": "connect", "free": "connect", "above": "connect", "ripple": "insert"])
+        var how = try way(call)
         var lane = try call.lane(c)
         let t = try f.moment("at")
         var next: Clip?
@@ -149,7 +150,7 @@ struct Spot {
             }
         }
         let want = k
-        let placed: Clip
+        var placed: Clip
         if how == "overwrite" { placed = Edits.overwrite(k, c.id, in: &p) } else {
             let way = Timeline.Placement(rawValue: ["append": "append", "insert": "insert"][how ?? ""] ?? "free") ?? .free
             placed = p.edit(c.id) { Timeline.place(k, way, in: &$0) } ?? k
@@ -158,8 +159,18 @@ struct Spot {
             if placed.lane == 0, c.magnetic, want.start > placed.start { call.warn("The main lane has no gaps, so it starts right after the clip before it, at \(Show.time(placed.start)), not at \(Show.time(want.start)).") }
             else { call.warn("\(Show.time(want.start)) is inside another clip, so it went in at the nearest cut, \(Show.time(placed.start)). Use split first to cut there, or how=connect to lay it on top.") }
         }
+        if hides { slideUnder([placed.id], from: lane ?? 1, call, c.id, in: &p); placed = p.comp(c.id)?.clip(placed.id) ?? placed }
         if let lane, placed.lane != lane, call["lane"].map({ Read.number($0) != nil }) ?? false { call.warn("Lane \(lane) is taken there, so it went to lane \(placed.lane).") }
         return placed
+    }
+
+    static func way(_ call: Call) throws -> String? {
+        try call.choice("how", ["append", "insert", "overwrite", "connect"], also: ["end": "append", "push": "insert", "replace": "overwrite", "overlay": "connect", "free": "connect", "above": "connect", "ripple": "insert"])
+    }
+
+    static func slideUnder(_ ids: [ID], from lane: Int, _ call: Call, _ comp: ID, in p: inout Project) {
+        let front = Edits.slideUnder(ids, from: lane, comp, in: &p)
+        if !front.isEmpty { call.warn("\(Finder.some(front, 4)) \(front.count == 1 ? "stays" : "stay") in front of \(ids.count == 1 ? "it" : "them").") }
     }
 }
 
@@ -315,6 +326,7 @@ public enum Adding {
         let before = try call.project(), more = call.takeRest(), row = try call.finder(before)
         var items = try Media.sources(call["media"] ?? .null, call, row)
         if items.isEmpty { throw CommandError("There is nothing to add.") }
+        if call.draft == nil, let s = clips.lazy.filter({ $0.kind == .audio }).compactMap({ Check.short($0, p, c) }).first { call.warn(s.line) }
         // All of them are those that aren't there yet: nobody means to see everything twice.
         if ["all", "everything"].contains(Easing.key(call["media"]?.text ?? "")), case let used = Set(row.comp.clips.compactMap(\.media)), case let rest = items.filter({ !used.contains($0.id) }), rest.count < items.count {
             guard !rest.isEmpty else { return CommandResult("Nothing to add: all files of the project are on the timeline already\(Timeline.lane(0, of: row.comp).count > 1 ? ", and what is on the main lane plays one after the other" : ""). To have one of them a second time, name it. \(Show.call("export_video", ["project": .string(before.id)])) writes the video.") }
@@ -341,12 +353,16 @@ public enum Adding {
                     if s == "blur", m.kind != .audio { k.blurBars(true, p.newID("e")) }
                 }
                 var placed: Clip
+            // A small picture, one that shows what is below, or somebody cut out may well be meant to lie over the words.
+            let hides = try !more.contains { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) } && !Effects.wanted(call).contains { Words.known($0.name, [.filter])?.category == .key }
                 if let l = last, let was = p.comp(comp)?.clip(l) {
                     // The next ones follow the first, wherever that went.
                     k.lane = was.lane; k.start = was.end
-                    let clear = Timeline.isFree(k.lane, k.start, k.end, in: p.comp(comp) ?? f.comp)
-                    placed = p.edit(comp) { Timeline.place(k, clear && k.lane != 0 ? .free : .insert, in: &$0) } ?? k
-                } else { placed = try Spot.place(k, m.kind == .audio ? .sound : .main, call, f, in: &p) }
+                    // (On other lanes than the main one nothing gives way, unless that was asked for: captions stay with their pictures.)
+                    let free = try k.lane != 0 && ["connect", nil].contains(Spot.way(call)) || k.lane != 0 && Timeline.isFree(k.lane, k.start, k.end, in: p.comp(comp) ?? f.comp)
+                    placed = p.edit(comp) { Timeline.place(k, free ? .free : .insert, in: &$0) } ?? k
+                    if hides, m.kind != .audio, placed.lane != was.lane { Spot.slideUnder(ids + [placed.id], from: was.lane, call, comp, in: &p); placed = p.comp(comp)?.clip(placed.id) ?? placed }
+                } else { placed = try Spot.place(k, m.kind == .audio ? .sound : .main, hides: hides && m.kind != .audio, call, f, in: &p) }
                 last = placed.id
                 ids.append(placed.id)
                 if !call.has("fit"), hasBars(placed, m, f.comp), let like = filled(f.comp, p) {
@@ -358,8 +374,7 @@ public enum Adding {
                 }
                 bars(placed, m, before.comp(comp) ?? f.comp, p, call)
                 // What is laid on top hides what is below; people mean that less often than it happens.
-                if placed.lane > 0, m.kind != .audio, !more.contains(where: { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) }),
-                   Timeline.lane(0, of: f.comp).contains(where: { $0.start < placed.end - 1e-6 && $0.end > placed.start + 1e-6 }) {
+                if placed.lane > 0, m.kind != .audio, hides, Timeline.lane(0, of: f.comp).contains(where: { $0.start < placed.end - 1e-6 && $0.end > placed.start + 1e-6 }) {
                     call.warn("\(placed.label) lies on top and hides the main lane from \(Show.time(placed.start)) to \(Show.time(placed.end)). For a small picture in the picture set “scale” and “position”; to put it between the other clips use \"how\": \"insert\".")
                 }
                 f = try call.finder(p)
@@ -546,7 +561,7 @@ public enum Adding {
         let more = call.takeRest() + (call["color"].map { [("color", $0)] } ?? [])
         let (id, comp, new): (ID, ID, Project) = try call.edit { p in
             let f = try call.finder(p), k = Clip(id: p.newID("c"), kind: .solid, name: "Solid", duration: try length(call, f, usual: 3, start: try f.moment("at") ?? 0, clip: false))
-            let placed = try Spot.place(k, .main, call, f, in: &p)
+            let placed = try Spot.place(k, .main, hides: !more.contains { ["scale", "size", "position", "opacity", "blend"].contains(Easing.key($0.name)) }, call, f, in: &p)
             try finish([placed.id], more, call, f.comp.id, in: &p)
             return ((placed.id, f.comp.id, p), "Add a solid")
         }
@@ -608,7 +623,7 @@ public enum Adding {
             let row = try empty || follows || call.has("after") || call.has("before") || call.lane(c) == 0 || (at ?? 0) >= end - c.frame
             var k = Clip(id: p.newID("c"), kind: .solid, name: def.name, duration: try length(call, f, usual: row ? 5 : max(c.frame, end - (at ?? 0)), start: at ?? 0, clip: false))
             k.props["color"] = Prop(.color(.clear))
-            k = try Spot.place(k, row ? .main : .above, call, f, in: &p)
+            k = try Spot.place(k, row ? .main : .above, hides: !clear && filling.contains(def.id), call, f, in: &p)
             if !empty, k.lane == 0, !filling.contains(def.id), !call.has("after"), !call.has("before") { call.warn("On the main lane it plays after the clips there, not together with them. To lay it over the whole video: \(Show.call("move", ["clip": .string(k.id), "lane": 1, "to": 0])).") }
             let made = try Effects.add(name, settings, preset: preset, kinds: [.generator], to: k.id, c.id, call, in: &p)
             try finish([k.id], own, call, c.id, in: &p)

@@ -135,4 +135,63 @@ import VFXCore
         b.ok(["op": "set", "clip": .string(k.id), "set": ["shadow": 80]])
         #expect(!lines(b, quick: false).contains("hard to read"))
     }
+
+    /// Words stay in front of a picture that is laid over the main lane later. What hides them all the same is told, with the way out.
+    @Test func wordsBehindAPicture() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set_lane", "lane": 1, "name": "Words"])
+        let r = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "at": 0.5, "duration": 1]), id = r.clip
+        #expect(try b.clip(id).lane == 1 && b.clip("c6").lane == 2 && b.comp.lanes[2]?.name == "Words" && b.comp.lanes[1] == nil && r.warnings.contains("c6 “Hello” stays in front of it."), "\(r.all)")
+        #expect(!lines(b).contains("can't be seen"))
+        // Above them on purpose: that is where it goes.
+        b.ok(["op": "move", "clip": .string(id), "lane": 3])
+        #expect(try b.clip(id).lane == 3 && b.clip("c6").lane == 2)
+        #expect(lines(b).contains("c6 “Hello” can't be seen: \(id) “beach” lies in front of it and fills the frame. → move {\"clip\": \"\(id)\", \"lane\": 2}"), "\(lines(b))")
+        #expect(b.ok(["op": "render_frame", "at": 1, "width": 64]).message.contains("Hidden behind that: c6 “Hello” and c1 “Solid”."))
+        let sheet = b.ok(["op": "contact_sheet"]).message
+        #expect(sheet.contains("1. 0:01.00 \(id) “beach”\n"), "\(sheet)")
+        b.ok(["op": "move", "clip": .string(id), "lane": 2])
+        #expect(try b.clip(id).lane == 2 && b.clip("c6").lane == 3 && !lines(b).contains("can't be seen"))
+        // At another time it goes under the words there, too; and what stays where it is hasn't moved.
+        b.ok(["op": "add_text", "text": "Later", "at": 5, "duration": 1, "lane": 2])
+        b.ok(["op": "move", "clip": .string(id), "to": 5])
+        let k = try b.clip(id), later = try b.comp.clips.filter { $0.kind == .text && $0.start == 5 }
+        #expect(k.start == 5 && later.count == 1 && later[0].lane > k.lane)
+        #expect(b.ok(["op": "move", "clip": .string(id), "to": 5]).message.hasPrefix("Nothing moved: \(id) “beach” is at 0:05.00–0:06.00"))
+    }
+
+    /// Several in a row stay on one lane, and captions that come later stay on their moment.
+    @Test func aRowOfPicturesUnderCaptions() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_captions", "captions": [["start": 5, "end": 6, "text": "One"], ["start": 7, "end": 8, "text": "Two"]], "replace": true])
+        let words = try b.comp.clips.filter { $0.kind == .text }.map(\.start), r = b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.sunset.path)], "at": 4, "duration": 1.5])
+        let row = try b.row(1)
+        #expect(try row == "\(r.clips[0]) 4-5.5, \(r.clips[1]) 5.5-7" && b.comp.clips.filter { $0.kind == .text }.map(\.start) == words, "\(row); \(r.all)")
+        #expect(try b.comp.clips.filter { $0.kind == .text && $0.start >= 5 }.allSatisfy { $0.lane == 2 } && !lines(b).contains("can't be seen"))
+        // Backgrounds hide as much. Snow doesn't, somebody cut out is to be in front, and so is a small picture.
+        let sky = b.ok(["op": "add_generator", "generator": "clouds", "at": 7, "duration": 1])
+        #expect(try b.clip(sky.clip).lane == 1 && !lines(b).contains("can't be seen"), "\(sky.all)")
+        for more in [["op": "add_generator", "generator": "snow"], ["op": "add_clip", "media": .string(Material.beach.path), "effect": "cutout"], ["op": "add_clip", "media": .string(Material.beach.path), "scale": 30]] as [JSON] {
+            let k = try b.clip(b.ok(.object((more.object ?? [:]).merging(["at": 7, "duration": 1]) { a, _ in a })).clip)
+            #expect(k.lane > 2, "\(more)")
+        }
+    }
+
+    /// Music and a grade for all of it, when the video got longer since.
+    @Test func whatEndsBeforeThePicture() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_adjustment", "effect": "vignette"])
+        b.ok(["op": "add_clip", "media": .string(Material.song.path), "duration": 10, "fadeOut": 1])
+        #expect(!lines(b).contains("before the picture"), "\(lines(b))")
+        b.ok(["op": "set", "clip": "c5", "duration": 4])
+        let m = lines(b), fixes = m.split(separator: "\n").compactMap { $0.components(separatedBy: "→ trim ").dropFirst().first }.compactMap { try? JSON.parse(Data($0.utf8)).object }
+        #expect(m.hasPrefix("No problems") && m.contains("“Vignette” ends at 0:10.00, 2 s before the picture, which looks different from there on.") && m.contains("“song” ends at 0:10.00, 2 s before the picture.") && fixes.count == 2, "\(m)")
+        for f in fixes { b.ok(.object(f.merging(["op": "trim"]) { a, _ in a })) }
+        #expect(!lines(b).contains("before the picture"), "\(lines(b))")
+        // A song that is shorter than all the pictures: that is said when it comes in, with what would fit.
+        let c = try Bench.trip()
+        c.ok(["op": "add_clip", "media": [.string(Material.sunset.path), .string(Material.tower.path), .string(Material.wall.path)], "duration": 12])
+        let r = c.ok(["op": "add_clip", "media": .string(Material.song.path)]), row = try c.comp.clips.filter { $0.lane == 0 }.map(\.id)
+        #expect(r.warnings.contains { $0.contains("12 s before the picture, and its file isn't longer.") && $0.hasSuffix("→ trim {\"clip\": \"\(row.joined(separator: ", "))\", \"duration\": 8}") }, "\(r.all)")
+    }
 }

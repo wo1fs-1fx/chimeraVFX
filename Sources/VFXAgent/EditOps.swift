@@ -512,7 +512,7 @@ enum Editing {
     static func move(_ call: Call) throws -> CommandResult {
         if let other = call.takeRest({ ["swap", "swapwith", "exchange", "exchangewith"].contains(Easing.key($0)) }).first { return try swap(call, with: other.value) }
         guard ["to", "by", "after", "before", "lane"].contains(where: call.has) else { throw CommandError("Say where: “to” (a time), “by” (seconds), “after” or “before” (another clip), or “lane”.") }
-        let (ids, along, comp, old, p): ([ID], Set<ID>, ID, Double, Project) = try call.edit { p in
+        let (ids, along, comp, was, p): ([ID], Set<ID>, ID, Comp, Project) = try call.edit { p in
             // A title is one thing, whichever of its clips is named. What else is linked goes along.
             let f = try call.finder(p), named = try f.editable(), c = f.comp, clips = try f.unlocked(Titles.whole(named, c)).sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
             guard var first = clips.first else { throw CommandError("Say which clip.") }
@@ -539,11 +539,16 @@ enum Editing {
                     if k.lane == 0, c.magnetic, abs(k.start - t) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(k.start)), not \(Show.time(t)). Clips on other lanes can be anywhere.") }
                     if let lane, k.lane != lane { call.warn("Lane \(lane) has no room there, so \(k.id) went to lane \(k.lane).") }
                 }
+                // A picture that comes down, or only to another time, goes under the words there. One that goes up is meant to cover them.
+                if clips.count == 1, first.lane > 0, lane ?? first.lane <= first.lane, Check.hides(first, at: first.start + first.duration / 2, p, c) { Spot.slideUnder([first.id], from: lane ?? first.lane, call, c.id, in: &p) }
             }
-            return ((clips.map(\.id), along, c.id, c.duration, p), clips.count == 1 ? "Move “\(first.name)”" : "Move \(clips.count) clips")
+            return ((clips.map(\.id), along, c.id, c, p), clips.count == 1 ? "Move “\(first.name)”" : "Move \(clips.count) clips")
         }
         guard let c = p.comp(comp) else { return CommandResult("Done.") }
-        let now = Titles.grouped(ids.compactMap(c.clip), c)
+        let now = Titles.grouped(ids.compactMap(c.clip), c), old = was.duration
+        if ids.allSatisfy({ id in was.clip(id).map { o in c.clip(id).map { $0.lane == o.lane && abs($0.start - o.start) < c.frame / 2 } ?? false } ?? false }) {
+            return CommandResult("Nothing moved: \(now.prefix(20).map { "\($0.name) is at \($0.span) \($0.lanes)" }.joined(separator: ", ")) as before.", data: data(ids))
+        }
         return CommandResult("\(now.count == 1 ? "Moved" : "Moved \(now.count) clips:") \(now.prefix(20).map { "\($0.name) to \($0.span) \($0.lanes)" }.joined(separator: ", "))\(now.count > 20 ? "…" : "")\(Edits.with(along)).\(length(old, c))", data: data(ids))
     }
 

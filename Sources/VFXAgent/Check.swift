@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import VFXCore
 import VFXRender
 import Vision
@@ -37,7 +38,7 @@ enum Check {
     /// Everything that can be told without drawing. Quick enough to come with every outline.
     static func structure(_ p: Project) -> [Item] {
         let c = p.mainComp
-        return files(p) + gaps(p, c) + bars(p, c) + clips(p, c) + texts(p, c) + twice(c) + Effects.waiting(p).map { $0.item(p, clips: true) } + [unused(p)].compactMap { $0 }
+        return files(p) + gaps(p, c) + bars(p, c) + clips(p, c) + hidden(p, c) + texts(p, c) + twice(c) + Effects.waiting(p).map { $0.item(p, clips: true) } + [unused(p)].compactMap { $0 }
     }
 
     /// A few files that nobody sees were forgotten; of many somebody chose.
@@ -162,6 +163,7 @@ enum Check {
     private static func clips(_ p: Project, _ c: Comp) -> [Item] {
         var out: [Item] = []
         for k in c.clips where k.enabled {
+            if let s = short(k, p, c) { out.append(s) }
             if let m = p.item(k.media), m.width > 0, k.kind.isVisual, k.realEffects.isEmpty {
                 let s = Sizing.shown(k, p, c, at: k.duration / 2), by = min(s.x / Double(m.width), s.y / Double(m.height))
                 if by > 2.6 { out.append(Item(level: .hint, text: "\(k.label) is only \(m.width)×\(m.height) px and is shown \(((by * 10).rounded() / 10).short) times as large, so it looks soft. Show it smaller, or use a larger file.", clips: [k.id], time: k.start)) }
@@ -236,10 +238,55 @@ enum Check {
     /// Whether a picture between two clips fills the frame, so that only the upper one shows.
     private static func apart(_ a: Clip, _ b: Clip, _ p: Project, _ c: Comp) -> Bool {
         let t = (max(a.start, b.start) + min(a.end, b.end)) / 2, low = min(a.lane, b.lane), high = max(a.lane, b.lane)
-        return c.clips.contains { m in
-            guard m.lane > low, m.lane < high, m.contains(t), m.enabled, !c.lane(m.lane).hidden, [.video, .image, .solid].contains(m.kind), m.effects.isEmpty, m.masks.isEmpty, m.matte == nil, m.blend == .normal, !Timeline.isGap(m),
-                  Evaluator(project: p, comp: c).value(m, "opacity", at: t - m.start).number > 95, let r = Sizing.box(m, p, c, at: t) else { return false }
-            return r.min.x < 2 - c.size.x / 2 && r.min.y < 2 - c.size.y / 2 && r.max.x > c.size.x / 2 - 2 && r.max.y > c.size.y / 2 - 2
+        return c.clips.contains { $0.lane > low && $0.lane < high && hides($0, at: t, p, c) }
+    }
+
+    /// Whether a clip fills the frame at a moment, so that nothing of what lies below it is seen. Grades and the soft copy behind a picture of
+    /// another shape change nothing about that; with other effects nobody knows without looking.
+    static func hides(_ m: Clip, at t: Double, _ p: Project, _ c: Comp) -> Bool {
+        guard m.contains(t), m.enabled, !c.lane(m.lane).hidden, [.video, .image, .solid].contains(m.kind), m.masks.isEmpty, m.matte == nil, m.blend == .normal, !Timeline.isGap(m), !Output.isClear(m),
+              !c.clips.contains(where: { $0.matte?.clip == m.id }), Evaluator(project: p, comp: c).value(m, "opacity", at: t - m.start).number > 95,
+              m.realEffects.allSatisfy({ e in !e.enabled || EffectRegistry.shared[e.type].map { $0.category == .color || $0.kind == .generator && !isFaint(e) } ?? false }), !isGlassy(m, p) else { return false }
+        if m.blursBars { return true }
+        guard let r = Sizing.box(m, p, c, at: t) else { return false }
+        return r.min.x < 2 - c.size.x / 2 && r.min.y < 2 - c.size.y / 2 && r.max.x > c.size.x / 2 - 2 && r.max.y > c.size.y / 2 - 2
+    }
+
+    /// A gradient that ends in nothing.
+    private static func isFaint(_ e: Effect) -> Bool { e.params.values.contains { if case .color(let c) = $0.value { return c.a < 0.99 }; return false } }
+
+    /// A logo or a frame from a file: it has clear parts.
+    private static func isGlassy(_ k: Clip, _ p: Project) -> Bool {
+        guard k.kind == .image, let m = p.item(k.media), let u = Places.file(m, project: p.id), let s = CGImageSourceCreateWithURL(u as CFURL, nil) else { return false }
+        return (CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any])?[kCGImagePropertyHasAlpha] as? Bool ?? false
+    }
+
+    /// Music or a grade for all of it that ends before the picture does: the video got longer since, or the song is short.
+    static func short(_ k: Clip, _ p: Project, _ c: Comp) -> Item? {
+        let end = Edits.pictureEnd(c), left = end - k.end, isSound = k.kind == .audio
+        guard isSound || k.kind == .adjustment && k.effects.contains(where: \.enabled), left > (isSound ? 1 : 0.2), k.start < 1, k.duration > end * (isSound ? 0.4 : 0.7), k.enabled, !k.muted, !c.lane(k.lane).hidden, !c.lane(k.lane).muted else { return nil }
+        let own: [String: JSON] = ["op": "trim", "project": .string(p.id)], fit = JSON.object(own.merging(["clip": .string(k.id), "end": .number(end.tidy)]) { a, _ in a })
+        func item(_ s: String, _ fix: JSON?) -> Item { Item(level: .hint, text: "\(k.label) ends at \(Show.time(k.end)), \(Show.seconds(left)) before the picture\(s)", clips: [k.id], time: k.end, fix: fix) }
+        guard isSound else { return item(", which looks different from there on.", fit) }
+        guard p.item(k.media)?.isMusic ?? false, !c.clips.contains(where: { $0.kind == .audio && $0.id != k.id && $0.end > k.end + 0.5 }) else { return nil }
+        if Timeline.handles(k, in: p).after > left - c.frame { return item(".", fit) }
+        // Pictures can be as short as one likes.
+        let row = Timeline.lane(0, of: c), each = (k.end / Double(max(1, row.count)) * 100).rounded(.down) / 100
+        return row.allSatisfy { $0.kind == .image } && each > 0.5
+            ? item(", and its file isn't longer. To end them together show each picture for a shorter time:", .object(own.merging(["clip": .string(row.map(\.id).joined(separator: ", ")), "duration": .number(each)]) { a, _ in a }))
+            : item(", and its file isn't longer. Shorten the pictures, or add something for the rest.", nil)
+    }
+
+    /// Words that a picture in front of them hides, and how they come out again.
+    private static func hidden(_ p: Project, _ c: Comp) -> [Item] {
+        var found: [(over: Clip, words: [Clip])] = []
+        for k in c.clips.filter({ isText($0, c) }).prefix(400) {
+            guard let m = c.clips.first(where: { $0.lane > k.lane && hides($0, at: settled(k), p, c) }) else { continue }
+            if let i = found.firstIndex(where: { $0.over.id == m.id }) { found[i].words.append(k) } else { found.append((m, [k])) }
+        }
+        return found.map { m, list in
+            Item(text: "\(Finder.some(list, 4)) can't be seen: \(m.label) lies in front of \(list.count == 1 ? "it" : "them") and fills the frame.", clips: list.map(\.id) + [m.id], time: settled(list[0]),
+                 fix: ["op": "move", "project": .string(p.id), "clip": .string(m.id), "lane": .num(max(1, list.map(\.lane).min() ?? 1))])
         }
     }
 

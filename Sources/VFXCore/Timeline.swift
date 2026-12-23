@@ -105,7 +105,14 @@ public enum Timeline {
         while !isFree(l, a, b, in: c, except: except) || c.lane(l).locked || (l != lane && !isOpen(l, in: c)) { l += down ? -1 : 1; if l == 0 { l += down ? -1 : 1 } }
         return l
     }
-    static func isOpen(_ l: Int, in c: Comp) -> Bool { let x = c.lane(l); return !(x.locked || x.hidden || x.muted) }
+    public static func isOpen(_ l: Int, in c: Comp) -> Bool { let x = c.lane(l); return !(x.locked || x.hidden || x.muted) }
+
+    /// Makes room above the main lane: what lies on `lane` and higher goes one up, together with the names and switches of its lanes.
+    public static func openLane(_ lane: Int, in c: inout Comp) {
+        guard lane > 0 else { return }
+        for i in c.clips.indices where c.clips[i].lane >= lane { c.clips[i].lane += 1 }
+        c.lanes = Dictionary(uniqueKeysWithValues: c.lanes.map { ($0 >= lane ? $0 + 1 : $0, $1) })
+    }
 
     /// The lanes for a composition made of some clips, `down` by so many, when it lies on `lane` as a clip: what is hidden or muted with its
     /// lane stays so in there, unless all of it is by that lane.
