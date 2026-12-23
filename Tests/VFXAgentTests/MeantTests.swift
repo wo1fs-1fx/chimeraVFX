@@ -559,7 +559,7 @@ import VFXCore
         for call: JSON in [["op": "move", "clip": "Ada", "lane": "back"], ["op": "set", "clip": "Ada", "set": ["lane": -1]]] {
             let r = b.ok(call)
             #expect(try row() == [0, 6] && title.allSatisfy { try b.clip($0).lane < 0 }, "\(call.string())")
-            #expect(r.warnings.contains { $0.hasPrefix("The title \(title[0])–\(title[title.count - 1]) “Ada” can't be seen any more") && $0.contains(#"move {"clip": "\#(ada)", "lane": "front"}"#) }, "\(r.all)")
+            #expect(r.warnings.contains { $0.hasPrefix("The title \(title[0])–\(title[title.count - 1]) “Ada” can't be seen: ") && $0.contains(#"move {"clip": "\#(ada)", "lane": "front"}"#) }, "\(r.all)")
             let back = b.ok(["op": "move", "clip": .string(ada), "lane": "front"])
             #expect(try title.allSatisfy { try b.clip($0).lane > 0 } && !back.all.contains("can't be seen"), "\(back.all)")
         }

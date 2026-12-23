@@ -52,6 +52,10 @@ extension Op {
             Adding.placed(&given, &rest)
             // "anchor": "bottom": a place
             if given["position"] == nil, let k = rest.keys.first(where: { ["anchor", "placement", "gravity", "verticalalign", "valign", "verticalposition", "screenposition"].contains(Easing.key($0)) && rest[$0]?.text.flatMap(ParamSpec.namedSpot) != nil }) { given["position"] = rest.removeValue(forKey: k) }
+            // {"set": {"text": "Hello", "size": 40}}, as set takes it
+            if given["text"] == nil, let k = rest.keys.sorted().first(where: { rest[$0].map(Call.unpacked)?.object?.keys.contains("text") ?? false }), let o = rest.removeValue(forKey: k).map(Call.unpacked)?.object {
+                for (n, v) in o { if let a = Op.find("add_text")?.arg(n) { given[a.name] = given[a.name] ?? v } else { rest[n] = rest[n] ?? v } }
+            }
             guard let j = given["text"], case let u = Call.unpacked(j) else { return }
             if let d = Adding.several("add_text", u, given, rest) { throw d }
             // ["Milk", "Eggs"], or a list that was written into the text: its parts are lines.
@@ -139,7 +143,7 @@ struct Spot {
             (lane, how) = (-1, "connect")
         }
         if let lane { try Finder.open(lane, c, p, else: lane == 0 ? "" : " Without “lane” a free one is taken.") }
-        if let a = next {
+        if let a = next.map({ Titles.asOne($0, c) }) {
             k.lane = lane ?? a.lane
             k.start = call.has("after") ? a.end : a.start
             how = how ?? (k.lane == a.lane ? "insert" : "connect")
@@ -161,6 +165,8 @@ struct Spot {
         }
         // (Above and below it a free lane is taken.)
         if k.lane == 0 { try Finder.open(0, c, p, else: " To lay it over the pictures instead add \"how\": \"connect\".") }
+        // It is put there to be seen: where no lane was named it goes in front of what fills the frame at that time.
+        if lane == nil, k.lane > 0, try [nil, "connect"].contains(way(call)), case let front = Edits.front(k.start, k.start + k.duration, p, c), front > k.lane + (how == "insert" ? 1 : 0) { (k.lane, how) = (front, "connect") }
         let want = k
         var placed: Clip
         if how == "overwrite" { placed = Edits.overwrite(k, c.id, in: &p) } else {
@@ -178,7 +184,8 @@ struct Spot {
 
     /// "at": 0 on the main lane: the clips that were there go on after the new ones, and take along what lies over them.
     static func room(for count: Int = 1, since c: Comp, _ call: Call, in p: Project) {
-        guard call["at"] != nil, call["how"] == nil, let now = p.comp(c.id) else { return }
+        guard let now = p.comp(c.id) else { return }
+        guard call["at"] != nil, call["how"] == nil else { return Edits.tellMoved(c, now, call) }
         let later = c.clips.filter { k in now.clip(k.id).map { $0.start > k.start + c.frame * 0.6 } ?? false }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
         guard let k = later.first, let new = now.clip(k.id) else { return }
         call.warn("\(Finder.some(later, 4)) \(later.count == 1 ? "begins" : "begin") \((new.start - k.start).short) s later now, to make room for \(count == 1 ? "it" : "them").")
@@ -187,13 +194,21 @@ struct Spot {
     /// Where that will be, for those who count the time until an “end”. What nothing is said about goes behind the others in its lane.
     static func begin(_ usual: Usual, _ call: Call, _ f: Finder) throws -> Double {
         if let t = try f.moment("at") { return t }
-        if let j = call["after"] ?? call["before"], let a = try? f.clip(j) { return call.has("after") ? a.end : a.start }
+        if let j = call["after"] ?? call["before"], let a = (try? f.clip(j)).map({ Titles.asOne($0, f.comp) }) { return call.has("after") ? a.end : a.start }
         let lane = try call.lane(f.comp), row = usual == .main || usual == .above && lane == 0
         return try row && way(call) != "connect" ? Timeline.lane(lane ?? 0, of: f.comp).last?.end ?? 0 : 0
     }
 
     static func way(_ call: Call) throws -> String? {
         try call.choice("how", ["append", "insert", "overwrite", "connect"], also: ["end": "append", "push": "insert", "replace": "overwrite", "overlay": "connect", "free": "connect", "above": "connect", "ripple": "insert"])
+    }
+
+    /// After a clip got another time or length, for which its lane may have no room: a picture goes under the words there, like one that is put there.
+    /// Where it went all the same is told. `k` is how it was, `lane` the one that was asked for.
+    static func settle(_ k: Clip, on lane: Int? = nil, _ call: Call, _ comp: ID, in p: inout Project) {
+        guard case let from = lane ?? k.lane, let c = p.comp(comp), let n = c.clip(k.id), n.lane != from else { return }
+        if from > 0, n.lane > from, Check.hides(n, at: n.start + n.duration / 2, p, c) { slideUnder([k.id], from: from, call, comp, in: &p) }
+        if lane == nil, let now = p.comp(comp)?.clip(k.id)?.lane, now != from { call.warn("Another clip is in the way on lane \(from), so \(k.id) went to lane \(now).") }
     }
 
     static func slideUnder(_ ids: [ID], from lane: Int, _ call: Call, _ comp: ID, in p: inout Project) {
@@ -443,6 +458,7 @@ public enum Adding {
                 if let l = last, let was = p.comp(comp)?.clip(l) {
                     // The next ones follow the first, wherever that went.
                     k.lane = was.lane; k.start = was.end
+                    if k.lane > 0, !call.has("lane"), let c = p.comp(comp) { k.lane = max(k.lane, Edits.front(k.start, k.start + k.duration, p, c)) }
                     // (On other lanes than the main one nothing gives way, unless that was asked for: captions stay with their pictures.)
                     let free = try k.lane != 0 && ["connect", nil].contains(Spot.way(call)) || k.lane != 0 && Timeline.isFree(k.lane, k.start, k.end, in: p.comp(comp) ?? f.comp)
                     placed = p.edit(comp) { Timeline.place(k, free ? .free : .insert, in: &$0) } ?? k
@@ -698,6 +714,7 @@ public enum Adding {
             let placed = !last.isEmpty || p.comp(f.comp.id)?.clip(k.id)?.props["position"] != nil
             try finish([k.id], last, call, f.comp.id, in: &p)
             if !placed { Titles.dodge([k.id], f.comp.id, call, in: &p) }
+            Spot.room(since: f.comp, call, in: p)
             return ((k.id, f.comp.id, p), "Add text “\(Clip.title(saying: words))”")
         }
         if let c = new.comp(comp), let k = c.clip(id) {
@@ -823,11 +840,12 @@ public enum Adding {
             try finish([k.id], more, call, f.comp.id, in: &p)
             // The same once more over itself is no other picture.
             if let n = p.comp(f.comp.id)?.clip(k.id), case let l = try call.lane(f.comp), let o = f.comp.clips.first(where: { same($0, n) && (l == nil || l == $0.lane) }) { p = was; call.hush(to: told); return ((o.id, f.comp.id, p, o), "Add \(k.name.lowercased())") }
+            Spot.room(since: f.comp, call, in: p)
             return ((k.id, f.comp.id, p, nil), "Add \(k.name.lowercased())")
         }
         if let o = old { return CommandResult("Nothing was added: \(o.label) is there already, at \(Show.span(o)), and looks like that.\(new.comp(comp).map { unseen(o, $0) } ?? "") For a second one say where, with “position”. Another place for this one: \(Show.call("set", ["clip": .string(o.id), "set": ["position": "<x, y>"]])).", data: ["clip": .string(o.id), "clips": .list([o.id])]) }
         // In the middle, where nobody said anything about a place, it lies over the words.
-        if !isPlaced, let c = new.comp(comp), let k = c.clip(id), let t = c.clips.first(where: { Check.isText($0, c) && $0.lane < k.lane && min($0.end, k.end) - max($0.start, k.start) > 0.2 && Check.shared(k, $0, new, c) > 0.1 }), k.prop("fill").value.color.a > 0.5 {
+        if !isPlaced, let c = new.comp(comp), let k = c.clip(id), let t = c.clips.first(where: { Check.isText($0, c) && $0.lane < k.lane && min($0.end, k.end) - max($0.start, k.start) > 0.2 && Check.shared(k, $0, new, c) > 0.1 && !Check.isBehind($0, new, c, except: id) }), k.prop("fill").value.color.a > 0.5 {
             // (Mostly it was meant to be behind them.)
             let way = beside(k, new, c).map { " To put it elsewhere: \(Show.call("set", ["clip": .string(id), "set": ["position": .string("\(Int($0.x)), \(Int($0.y))")]]))." } ?? ""
             call.warn("It lies in front of \(t.label). To have the words in front of it: \(Show.call("move", ["clip": .string(t.id), "lane": "front"])).\(way)")
@@ -1053,6 +1071,9 @@ public enum Adding {
         let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
             let was = p, told = call.warnings, f = try call.finder(p), start = f.comp.snapToFrame(try f.moment("at") ?? 0), long = try length(call, f, usual: t.id == "progressBar" ? max(t.duration, f.comp.duration - start) : t.duration, start: start)
             let ids = try build(t, texts, start: start, duration: max(f.comp.frame, f.comp.snapToFrame(long)), color: color, lane: call.lane(f.comp), f.comp.id, in: &p)
+            if let l = try call.lane(f.comp), let c = p.comp(f.comp.id), case let made = ids.compactMap({ c.clip($0) }), let low = made.map(\.lane).min(), low != l {
+                call.warn(l < 1 ? "A title goes above the main lane, so it is \(Titles.lanes(made))." : "Lane \(l) has no room for it there, so it is \(Titles.lanes(made)).")
+            }
             // First its size, because where it fits depends on that.
             let set = Setter(call: call, comp: f.comp.id), small = p
             try set.apply(place.filter { $0.name == "scale" }, to: ids, in: &p)
@@ -1194,7 +1215,7 @@ public enum Adding {
         guard !made.isEmpty else { throw CommandError("“\(t.name)” made nothing out of these texts.") }
         var ids: [ID: ID] = [:]
         for k in made { ids[k.id] = p.newID("c") }
-        var up = max(1, lane ?? 1) - 1
+        var up = max(1, lane ?? Edits.front(start, start + duration, p, c)) - 1
         while made.contains(where: { !Timeline.isFree($0.lane + up, $0.start, $0.end, in: c) || c.lane($0.lane + up).locked || c.lane($0.lane + up).hidden }) { up += 1 }
         for m in made {
             var k = Edits.fresh(m, id: ids[m.id] ?? p.newID("c"), in: &p)
