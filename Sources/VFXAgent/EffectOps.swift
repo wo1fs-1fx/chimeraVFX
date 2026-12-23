@@ -393,15 +393,26 @@ public enum Effects {
             return [w]
         }
         guard let g = call[name] else { return [] }
-        let j = Call.unpacked(g)
-        if let s = j.text, s.contains(where: { "(=".contains($0) }) { return [written(s)] }
-        return try j.array?.flatMap(read) ?? (j.object != nil ? read(j) : (j.strings ?? []).map(written))
+        let j = Call.unpacked(g), isWritten = j.text?.contains { "(=".contains($0) } ?? false
+        let list = try isWritten ? [written(j.text ?? "")] : j.array?.flatMap(read) ?? (j.object != nil ? read(j) : (j.strings ?? []).map(written))
+        // “Strong vignette” is a vignette and how much of it, and so is “vignette, strong”.
+        return list.reduce(into: []) { all, w in
+            if let i = all.indices.last, all[i].preset == nil, w.settings.isEmpty, Read.degree(w.name) != nil { all[i].preset = w.name; return }
+            let p = parted(w.name, w.preset ?? (list.count == 1 && call.op.arg("preset") != nil ? call["preset"]?.text : nil), [.filter, .audio, .generator], call)
+            // “A bit warmer” and “more contrast, less color” are values of the tool for colors.
+            if Words.known(p.name, [.filter, .audio]) == nil, Words.place(p.name, except: "") == nil, let d = EffectRegistry.shared["colorAdjust"], let v = grade(p.name, d) {
+                call.warn("“\(p.name)” was read as \(Read.list(v.sorted { $0.key < $1.key }.map { "\($0.key) \(d.param($0.key)?.describe(.number($0.value)) ?? $0.value.short)" })) of \(d.name).")
+                all.append(Wanted(name: d.id, settings: v.mapValues { .number($0) }.merging(w.settings) { $1 }, preset: p.preset))
+            } else { all.append(Wanted(name: p.name, settings: w.settings, preset: p.preset)) }
+        }
     }
 
     /// "glow(amount=40, radius=20)" and "eq=contrast=1.2:saturation=1.1": an effect with its settings in one, as scripts and ffmpeg write it.
     private static func written(_ s: String) -> Wanted {
         // "blur 20", "glow 50%"
-        if let r = s.range(of: #"\s[+-]?\d+(\.\d+)?\s*(%|px)?\s*$"#, options: .regularExpression), s.count < 100, case let name = String(s[..<r.lowerBound]), let d = Words.known(name, [.filter, .audio]), Words.known(s, [.filter, .audio]) == nil, case let about = Words.about(name, d), about?.value == nil, let main = Settings.main(d, about: about?.setting), main.id != "mix" {
+        if let r = s.range(of: #"\s[+-]?\d+(\.\d+)?\s*(%|px)?\s*$"#, options: .regularExpression), s.count < 100, case let name = String(s[..<r.lowerBound]), let d = Words.known(name, [.filter, .audio]), Words.known(s, [.filter, .audio]) == nil, case let about = Words.about(name, d), about?.value == nil, let main = Settings.main(d, about: about?.setting), main.id != "mix",
+           // (“Glow 2” is rather the second one.)
+           main.unit != .percent || s.hasSuffix("%") || abs(Double(s[r].trimmingCharacters(in: .whitespaces)) ?? 0) >= 5 {
             return Wanted(name: name, settings: [about == nil ? main.id : name: .string(s[r].trimmingCharacters(in: .whitespaces))])
         }
         guard let i = s.firstIndex(where: { "(=".contains($0) }), i > s.startIndex else { return Wanted(name: s) }
@@ -581,16 +592,6 @@ public enum Effects {
         var list = try wanted(call), kinds: Set<EffectDef.Kind> = [.filter, .audio]
         let preset = try call.text("preset")
         guard !list.isEmpty else { throw CommandError("Say which effect; list_effects finds one.") }
-        // “Strong vignette” is a vignette and how much of it, and so is “vignette, strong”.
-        list = list.reduce(into: []) { all, w in
-            if let i = all.indices.last, all[i].preset == nil, w.settings.isEmpty, Read.degree(w.name) != nil { all[i].preset = w.name; return }
-            let p = parted(w.name, w.preset ?? (list.count == 1 ? preset : nil), kinds.union([.generator]), call)
-            // “A bit warmer” and “more contrast, less color” are values of the tool for colors.
-            if Words.known(p.name, kinds) == nil, Words.place(p.name, except: "") == nil, let d = EffectRegistry.shared["colorAdjust"], let v = grade(p.name, d) {
-                call.warn("“\(p.name)” was read as \(Read.list(v.sorted { $0.key < $1.key }.map { "\($0.key) \(d.param($0.key)?.describe(.number($0.value)) ?? $0.value.short)" })) of \(d.name).")
-                all.append(Wanted(name: d.id, settings: v.mapValues { .number($0) }.merging(w.settings) { $1 }, preset: p.preset))
-            } else { all.append(Wanted(name: p.name, settings: w.settings, preset: p.preset)) }
-        }
         var settings = try call.settings()
         // "vhs.mix" is for the VHS alone.
         if case let own = list.map({ Words.known($0.name, kinds) }), case let sorted = heads(settings.merging(call.rest) { a, _ in a }, own: own.compactMap { $0 }), let odd = sorted.keys.sorted().first(where: { !$0.isEmpty }) {

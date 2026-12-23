@@ -436,6 +436,11 @@ import VFXRender
         let rain = b.ok(["op": "add_generator", "generator": "heavy rain"]).clip
         #expect(b.k(rain).effects.last?.type == "rain" && b.k(rain).effects.last?.params["amount"]?.value.number == 100)
         #expect(b.ok(["op": "add_effect", "clip": "c5", "effect": "strong vignette", "preset": "Tunnel Vision"]).warnings == ["“strong” in “strong vignette” was left out, as “preset” is “Tunnel Vision”."])
+        // It is the same for every command that takes an effect. “Glow 2” is rather the second one than 2%.
+        let over = b.ok(["op": "add_adjustment", "effect": "strong vignette, a bit warmer"]).clip, text = b.ok(["op": "add_text", "text": "Hi", "effect": "glow 50%"]).clip
+        #expect(b.k(over).effects.map { $0.params["amount"]?.value.number ?? $0.params["temperature"]?.value.number } == [100, 17.5] && b.k(text).effects.last?.params["amount"]?.value.number == 50)
+        #expect(b.k(b.ok(["op": "add_adjustment", "look": "subtle cinematic"]).clip).effects.last?.params["strength"]?.value.number == 60)
+        b.no(["op": "add_effect", "clip": "c5", "effect": "glow 2"], "There is no effect “glow 2”. Did you mean “Glow”?")
     }
 
     /// “Subtle” beside the name of a look is how much of it, and so is “50%”. Other words say what it is like.
@@ -466,6 +471,8 @@ import VFXRender
         }
         b.no(["op": "add_effect", "clip": "c3", "effect": "remove film grain"], "There is no effect “remove film grain”")
         #expect(b.ok(["op": "add_effect", "clip": "c4", "effect": "trippy look"]).message.contains("“Acid Garden”"))
+        // A search looks for the thing and not for how much of it, and a whole name in it goes first.
+        #expect(!b.ok(["op": "list_effects", "query": "a bit warmer"]).message.contains("bitCrush") && b.ok(["op": "list_effects", "query": "high contrast black and white"]).message.hasPrefix("Effects (add_effect with \"effect\"):\n  blackWhite: "))
         // Holding a frame is a cut, a picture is flipped by its clip, and who finds nothing sees all names.
         b.no(["op": "add_effect", "clip": "c4", "effect": "flip"], #"set {"clip": "c4", "flip": "horizontal"}"#, #"add_transition {"transition": "Flip", "clip": "c4"}"#)
         b.no(["op": "add_effect", "clip": "c4", "effect": "freeze frame"], #"freeze_frame {"clip": "c4", "at": 7, "duration": 1.5}"#)

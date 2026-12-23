@@ -338,7 +338,7 @@ enum Words {
     }
 
     /// The one whose whole name of several words is in what was said: “cinematic teal and orange”. (Not in “remove film grain”.)
-    private static func within(_ name: String, _ kinds: Set<EffectDef.Kind>?) -> EffectDef? {
+    static func within(_ name: String, _ kinds: Set<EffectDef.Kind>?) -> EffectDef? {
         func words(_ s: String) -> [String] { Op.words(s).filter { $0 != "and" } }
         let w = name.utf8.count < 200 ? words(name) : []
         guard w.count > 2, !denies(name), Set(w).isDisjoint(with: ["remove", "delete", "reduce", "stop", "fix", "undo", "off", "anti"]) else { return nil }

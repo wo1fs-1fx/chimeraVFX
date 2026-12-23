@@ -906,7 +906,11 @@ public enum Adding {
             let own = more.filter { k.spec($0.name) != nil || ["name", "blend", "opacity"].contains(Easing.key($0.name)) }, rest = more.filter { m in !own.contains { $0.name == m.name } }
             // A look is an effect that is known by its own name, also when it is asked for as one.
             var graded: String?
-            func look(_ j: JSON) throws -> Effects.Wanted { let l = try Effects.look(named: j, call); graded = l.name; return Effects.Wanted(name: ChimeraFX.effect, settings: ["look": .string(l.json)]) }
+            func look(_ j: JSON) throws -> Effects.Wanted {
+                let part = j.text.flatMap(Effects.dosed), l = try Effects.look(named: part.map { .string($0.look) } ?? j, call)
+                graded = l.name
+                return Effects.Wanted(name: ChimeraFX.effect, settings: part.map { ["look": .string(l.json), "strength": .string($0.strength)] } ?? ["look": .string(l.json)])
+            }
             let list = try (call["look"].map { [try look($0)] } ?? []) + Effects.wanted(call).map { w in Words.known(w.name, [.filter, .audio]) == nil && Words.look(w.name) != nil ? try look(.string(w.name)) : w }, names = list.map(\.name)
             let fx = try list.enumerated().map { i, w in try Effects.add(w.name, i == 0 ? w.settings.merging(rest.map { ($0.name, $0.value) }) { a, _ in a } : w.settings, preset: w.preset, to: k.id, c.id, call, in: &p).text }
             call.got = fx.isEmpty ? [] : ["has \(Read.list(fx))"]

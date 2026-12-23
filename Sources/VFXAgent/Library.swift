@@ -39,13 +39,15 @@ enum Library {
     /// is searched, and every group of answers says which command uses it.
     private static func everything(_ query: String, _ call: Call) -> CommandResult {
         typealias Hit = (id: String, name: String, about: String, score: Int)
+        // (“A bit warmer” isn't about bits.)
+        let query = Words.portion(query) { how, _ in Op.words(how).contains("a") }?.of ?? query
         let asked = SearchWords(query)
         var groups: [(title: String, command: String, kind: String, hits: [Hit])] = []
         for (kind, title, command, list) in [(EffectDef.Kind.filter, "Effects", "add_effect", "effects"), (.transition, "Transitions", "add_transition", "transitions"),
                                              (.generator, "Generators", "add_generator", "generators"), (.audio, "Sound effects", "add_effect", "sounds")] {
             var hits: [Hit] = EffectRegistry.shared.ranked(query, kinds: [kind]).map { ($0.def.id, $0.def.name, $0.def.about, $0.score) }
             // What the word usually means comes first.
-            if let d = Words.known(query, [kind]) { hits = [(d.id, d.name, d.about, max(14, hits.first?.score ?? 0))] + hits.filter { $0.id != d.id } }
+            if let d = Words.known(query, [kind]) ?? Words.within(query, [kind]) { hits = [(d.id, d.name, d.about, max(14, hits.first?.score ?? 0))] + hits.filter { $0.id != d.id } }
             groups.append((title, command, list, hits))
         }
         func rank<T>(_ all: [T], _ words: (T) -> (name: String, about: String, text: SearchText)) -> [Hit] {
