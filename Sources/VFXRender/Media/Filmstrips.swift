@@ -419,7 +419,7 @@ public final class Filmstrips: @unchecked Sendable {
     }
 }
 
-private extension SourceFrame {
+extension SourceFrame {
     /// A small, upright copy.
     func image(_ item: MediaItem, height most: Int) -> CGImage? {
         guard let pixels else { return nil }

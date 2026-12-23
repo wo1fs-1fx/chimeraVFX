@@ -231,11 +231,11 @@ enum Guide {
     static let values = """
     # Commands
 
-    Names are read leniently: add_clip, addClip and "add clip" are the same, like many other words for a thing. Effects, motions and transitions work as commands, too: {"op": "vhs", "project": "trip", "clip": "c1"}. What isn't understood is told.
+    Names are read leniently: add_clip, addClip and "add clip" are the same, as are many other words. Effects, motions and transitions work as commands, too: {"op": "vhs", "project": "trip", "clip": "c1"}. What isn't understood is told.
 
     - Times: 3.5, "0:03.5", "12f" (frames), "50%", "end", "end-2", "beat 8", "bar 3", "start of c3", "end of c3", the name of a marker.
     - Clips: an id (c3), a name, several with commas, a title (c2–c5, or one of its clips), or "all", "main lane", "lane 1", "videos", "images", "texts", "music", "captions", "first", "last", "selected" (in the app).
-    - Properties: set takes many at once, for one or many clips: {"op": "set", "project": "trip", "clip": "c1, c2", "set": {"scale": 120, "opacity": "50%", "blend": "screen"}}. get_clip lists what a clip has.
+    - Properties: set takes many at once, for any clips: {"op": "set", "project": "trip", "clip": "c1, c2", "set": {"scale": 120, "opacity": "50%", "blend": "screen"}}. get_clip lists what a clip has.
       All pictures: position, scale, rotation, opacity, anchor, rotationX, rotationY, depth, skew, cropLeft…, blend, fit, motionBlur. Videos: slowMotion. Sound: volume, pan, fadeIn, fadeOut, muted. Text: text, font, size, weight, color, gradient, tracking, align, wrap, strokeWidth, strokeColor, boxColor, reveal… Shapes: shape, shapeSize, fill, gradient, stroke, strokeWidth, corner, trimEnd… Any clip: name, start, duration, speed, lane, enabled.
     - Effect settings: "glow.amount" or "e5.amount" wherever a property is asked for.
     - Directions: "direction": "left" (or up, "from the top", horizontal…), or in the name: "wipe up", "slide in left", "fade to white".
@@ -245,7 +245,7 @@ enum Guide {
     - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
     - Colors: names (gold, hot pink) or "#RRGGBB", with two more digits for how opaque.
     - Places: "center", "top left", "bottom", "x, y" in pixels from the middle (y goes down), or "50%, 80%" from the top left corner.
-    - Groups: most commands take "comp", the id of a group to work inside of.
+    - Groups: "comp" is the id of a group to work inside of.
     - Pointing at something: {"op": "add_shape", "project": "trip", "shape": "arrow", "from": "20%, 80%", "to": "55%, 40%"}.
     """
 

@@ -312,5 +312,22 @@ struct FollowTests {
         m.clearSelection()
         m.player.seek(6)
         #expect(m.canFollowInVideo)
+        // What to do stands on the picture, on the side where the box isn't.
+        let (v, w) = view(m)
+        defer { w.contentView = nil }
+        m.openFollowing()
+        #expect(v.followHint?.contains("then press ↩") ?? false)
+        var ink = StageInk(k: 1, size: CGSize(width: 676, height: 392))
+        FollowHandles(v).draw(&ink, v.scene)
+        #expect(ink.words == [v.followHint])
+        m.viewer.tool = .select
+        // A video that doesn't show can't have a box around something in it, and that is said.
+        for hide in [{ c in c.clips[1].enabled = false }, { c in c.clips[1].enabled = true; c.lanes[0] = Lane(hidden: true) }] as [(inout Comp) -> Void] {
+            m.editComp("Hide", hide)
+            m.select("late")
+            m.endToast()
+            m.openFollowing()
+            #expect(m.viewer.tool == .select && m.toast?.text.hasPrefix("“LATE” can't be seen") ?? false, "\(m.toast?.text ?? "nothing")")
+        }
     }
 }

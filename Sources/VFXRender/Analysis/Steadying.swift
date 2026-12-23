@@ -197,7 +197,7 @@ public final class Steadying: @unchecked Sendable {
                 let (i, s) = sent.removeFirst(), m = try finder.result(s)
                 if i >= first { out[i - first] = m.upright(turns: f.turns, mirrored: f.mirrored, wide: Double(wide) / Double(file.shownWidth)) }
             }
-            try Steadying.pictures(file, from: max(0, first - 1), to: end) { b, i in
+            try Steadying.pictures(f, file, from: max(0, first - 1), to: end) { b, i in
                 goes = isNeeded(p)
                 if i > last { sent.append((i, try finder.send(b, width: wide, height: high))); last = i }
                 if sent.count > 5 { try take() }
@@ -215,28 +215,20 @@ public final class Steadying: @unchecked Sendable {
 
     /// Frames of a film in a row, as fast as they can be read, with their numbers. Apart from the player's decoders, so it doesn't disturb them.
     /// `use` returns false to stop.
-    private static func pictures(_ f: VideoFile, from: Int, to: Int, _ use: (CVPixelBuffer, Int) throws -> Bool) throws {
-        let r = try AVAssetReader(asset: f.asset), t = f.table, a = 0.3 / t.rate
-        let o = AVAssetReaderTrackOutput(track: f.track, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelBufferMetalCompatibilityKey as String: true,
-        ])
-        o.alwaysCopiesSampleData = false
-        func broken() -> CommandError { CommandError("“\(f.url.lastPathComponent)” can't be read to find out how the camera moved: \(r.error?.localizedDescription ?? "the file is damaged or of an unknown kind").") }
-        guard r.canAdd(o) else { throw broken() }
-        r.add(o)
-        func time(_ s: Double) -> CMTime { CMTime(seconds: max(0, s), preferredTimescale: 90_000) }
-        r.timeRange = CMTimeRange(start: time(t.times[from] - a), end: time(t.times[to - 1] + a))
-        guard r.startReading() else { throw broken() }
-        defer { r.cancelReading() }
+    private static func pictures(_ film: Footage, _ f: VideoFile, from: Int, to: Int, _ use: (CVPixelBuffer, Int) throws -> Bool) throws {
+        let t = f.table, a = 0.3 / t.rate
         // Of several for the same place the last one counts: where a film begins later than its file, a black one comes first.
-        var held: (picture: CVPixelBuffer, number: Int)?
-        while let s = o.copyNextSampleBuffer() {
-            guard let b = CMSampleBufferGetImageBuffer(s), case let i = t.nearest(CMSampleBufferGetPresentationTimeStamp(s).seconds), i >= from, i < to else { continue }
-            if let h = held, h.number != i, try !autoreleasepool(invoking: { try use(h.picture, h.number) }) { return }
+        var held: (picture: CVPixelBuffer, number: Int)?, goes = true
+        try MediaReading.frames(f.asset, f.track, nil, from: t.times[from] - a, to: t.times[to - 1] + a, film: { film }, broken: {
+            CommandError("“\(f.url.lastPathComponent)” can't be read to find out how the camera moved: \($0?.localizedDescription ?? "the file is damaged or of an unknown kind").")
+        }) { b, at in
+            let i = t.nearest(at)
+            guard i >= from, i < to else { return true }
+            if let h = held, h.number != i { goes = try use(h.picture, h.number) }
             held = (b, i)
+            return goes
         }
-        if r.status == .failed { throw broken() }
-        if let h = held { _ = try use(h.picture, h.number) }
+        if goes, let h = held { _ = try use(h.picture, h.number) }
     }
 
     // MARK: Files

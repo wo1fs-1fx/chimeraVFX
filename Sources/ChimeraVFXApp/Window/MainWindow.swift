@@ -127,6 +127,8 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
             w.styleMask = [.titled, .fullSizeContentView]
             w.appearance = window.appearance
             w.backgroundColor = Theme.panel
+            // ⌘Q quits, whatever is open. (An export that runs is asked about.)
+            w.preventsApplicationTerminationWhenModal = false
             sheet = w
             window.beginSheet(w)
         } else if !on, let w = sheet {

@@ -117,8 +117,9 @@ private final class Stage {
     }
 
     /// The number in a picture, or -1 when there is none.
-    static func number(_ f: SourceFrame?) -> Int {
-        guard let b = f?.pixels, CVPixelBufferLockBaseAddress(b, .readOnly) == kCVReturnSuccess else { return -1 }
+    static func number(_ f: SourceFrame?) -> Int { number(f?.pixels) }
+    static func number(_ b: CVPixelBuffer?) -> Int {
+        guard let b, CVPixelBufferLockBaseAddress(b, .readOnly) == kCVReturnSuccess else { return -1 }
         defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
         let format = CVPixelBufferGetPixelFormatType(b), planar = CVPixelBufferIsPlanar(b), block = CVPixelBufferGetWidth(b) / 16
         guard let base = planar ? CVPixelBufferGetBaseAddressOfPlane(b, 0) : CVPixelBufferGetBaseAddress(b) else { return -1 }
@@ -726,6 +727,34 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         try f.close()
         let d = try stage.item(stage.file("d.mov"))
         #expect(numbers(d, [0, 0.3, 10.0 / 30, 11.0 / 30, 0.4, 0]) == [1, 9, 9, 9, 12, 1])
+        // Looking through it doesn't end there either.
+        #expect(try read(d) == [1] + (1..<10) + [9, 9] + (12..<30))
+    }
+
+    /// The numbers of the pictures that somebody gets who looks through a film.
+    private func read(_ m: MediaItem, from: Double = 0, to: Double = .infinity) throws -> [Int] {
+        var all: [Int] = []
+        try MediaReading.pictures(m, project: "p", width: Stage.width, height: Stage.height, from: from, to: to) { b, _ in all.append(Stage.number(b)); return true }
+        return all
+    }
+
+    /// macOS' reader breaks down now and then, for a moment or for a while. Whoever looks through a film doesn't notice.
+    @Test(arguments: [AVVideoCodecType.h264, .hevc]) func readingGoesOn(_ codec: AVVideoCodecType) async throws {
+        let m = try await stage.film("r.mov", codec, times: beat(50)), url = stage.file("r.mov"), left = OSAllocatedUnfairLock(initialState: 0)
+        #expect(try read(m) == Array(0..<50) && read(m, from: 0.4, to: 1) == Array(12..<30))
+        MediaReading.breaks = { a, t in (a as? AVURLAsset)?.url == url && t > 0.5 && left.withLock { $0 -= 1; return $0 >= 0 } }
+        defer { MediaReading.breaks = nil }
+        for times in [1, 3, 100] {
+            left.withLock { $0 = times }
+            #expect(try read(m) == Array(0..<50), "\(times)")
+            left.withLock { $0 = times }
+            #expect(try read(m, from: 0.4, to: 1) == Array(12..<30), "\(times)")
+        }
+        // Who has seen enough stops it.
+        var n = 0
+        left.withLock { $0 = 100 }
+        try MediaReading.pictures(m, project: "p", width: 64, height: 36) { b, _ in n += 1; return CVPixelBufferGetWidth(b) == 64 && n < 20 }
+        #expect(n == 20)
     }
 
     // MARK: Images

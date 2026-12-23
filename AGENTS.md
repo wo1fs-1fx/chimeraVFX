@@ -280,11 +280,11 @@ The same clip twice with the text between them; from the copy in front everythin
 
 ## Commands
 
-Names are read leniently: add_clip, addClip and "add clip" are the same, like many other words for a thing. Effects, motions and transitions work as commands, too: {"op": "vhs", "project": "trip", "clip": "c1"}. What isn't understood is told.
+Names are read leniently: add_clip, addClip and "add clip" are the same, as are many other words. Effects, motions and transitions work as commands, too: {"op": "vhs", "project": "trip", "clip": "c1"}. What isn't understood is told.
 
 - Times: 3.5, "0:03.5", "12f" (frames), "50%", "end", "end-2", "beat 8", "bar 3", "start of c3", "end of c3", the name of a marker.
 - Clips: an id (c3), a name, several with commas, a title (c2–c5, or one of its clips), or "all", "main lane", "lane 1", "videos", "images", "texts", "music", "captions", "first", "last", "selected" (in the app).
-- Properties: set takes many at once, for one or many clips: {"op": "set", "project": "trip", "clip": "c1, c2", "set": {"scale": 120, "opacity": "50%", "blend": "screen"}}. get_clip lists what a clip has.
+- Properties: set takes many at once, for any clips: {"op": "set", "project": "trip", "clip": "c1, c2", "set": {"scale": 120, "opacity": "50%", "blend": "screen"}}. get_clip lists what a clip has.
   All pictures: position, scale, rotation, opacity, anchor, rotationX, rotationY, depth, skew, cropLeft…, blend, fit, motionBlur. Videos: slowMotion. Sound: volume, pan, fadeIn, fadeOut, muted. Text: text, font, size, weight, color, gradient, tracking, align, wrap, strokeWidth, strokeColor, boxColor, reveal… Shapes: shape, shapeSize, fill, gradient, stroke, strokeWidth, corner, trimEnd… Any clip: name, start, duration, speed, lane, enabled.
 - Effect settings: "glow.amount" or "e5.amount" wherever a property is asked for.
 - Directions: "direction": "left" (or up, "from the top", horizontal…), or in the name: "wipe up", "slide in left", "fade to white".
@@ -294,7 +294,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
 - Colors: names (gold, hot pink) or "#RRGGBB", with two more digits for how opaque.
 - Places: "center", "top left", "bottom", "x, y" in pixels from the middle (y goes down), or "50%, 80%" from the top left corner.
-- Groups: most commands take "comp", the id of a group to work inside of.
+- Groups: "comp" is the id of a group to work inside of.
 - Pointing at something: {"op": "add_shape", "project": "trip", "shape": "arrow", "from": "20%, 80%", "to": "55%, 40%"}.
 
 ### Projects
@@ -379,8 +379,8 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 |---|---|---|
 | `list_effects` | `query?`, `kind?`, `category?` | Searches the library: effects, generators, transitions, sound effects, motions, titles, looks, stacks. Without a query it lists the names by category |
 | `describe_effect` | `effect` | All settings of an effect, generator or transition with their ranges, its presets, and an example |
-| `add_effect` | `clip`, `effect`, `settings?`, `preset?`, `mask?` | Puts a filter on clips: vhs, crt, filmGrain, oilPaint, comicBook, halftone, dither, digitalGlitch, glow, gaussianBlur, vignette, kaleidoscope and 260 more (list_effects). Colors: apply_look |
-| `set_effect` | `clip`, `effect?`, `settings?`, `preset?`, `enabled?`, `mask?`, `at?` | Changes settings of an effect that is on a clip, or switches it off and on |
+| `add_effect` | `clip`, `effect`, `settings?`, `preset?`, `mask?`, `called?` | Puts a filter on clips: vhs, crt, filmGrain, oilPaint, comicBook, halftone, dither, digitalGlitch, glow, gaussianBlur, vignette, kaleidoscope and 260 more (list_effects). Colors: apply_look |
+| `set_effect` | `clip`, `effect?`, `settings?`, `preset?`, `enabled?`, `mask?`, `at?`, `called?` | Changes an effect that is on a clip, or switches it off and on |
 | `remove_effect` | `clip`, `effect?` | Takes an effect off clips |
 | `reorder_effects` | `clip`, `effect`, `to` | Changes the order effects work in: the first one gets the picture first |
 | `copy_effects` | `from`, `to`, `effects?`, `replace?`, `properties?` | Copies the effects of one clip to others |
@@ -423,7 +423,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 | `render_frame` | `at?`, `width?`, `file?`, `transparent?` | A picture of the video at a moment, and in words what is on screen. Look at your work with it |
 | `contact_sheet` | `count?`, `from?`, `to?` | The whole video at a glance: one small picture for each shot, with times |
 | `check` | `quick?` | Looks for problems people would notice: black gaps, unreadable text, missing files, broken effects, distorted sound. Do this before exporting |
-| `export_video` | `file?`, `format?`, `quality?`, `size?`, `fps?`, `max_mb?`, `from?`, `to?`, `audio?`, `transparent?`, `overwrite?`, `wait?` | Writes the video to a file, in ~/Movies/chimeraVFX without a path. A long one goes on in the background: see export_status |
+| `export_video` | `file?`, `format?`, `quality?`, `size?`, `fps?`, `max_mb?`, `from?`, `to?`, `audio?`, `transparent?`, `overwrite?`, `wait?`, `clip?` | Writes the video to a file, in ~/Movies/chimeraVFX without a path. Long ones go on in the background: export_status |
 | `export_status` | `export?`, `wait?` | How far exports are |
 | `cancel_export` | `export?` | Stops an export |
 | `create_effect` | `definition` | Makes an effect, generator or transition of your own from a Metal function. It is checked and then works like the built-in ones (guide with topic shaders) |

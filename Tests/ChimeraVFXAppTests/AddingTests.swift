@@ -598,6 +598,17 @@ struct AddingTests {
         m.saveCaptions(to: out)
         #expect(await ModelBench.until { m.toast?.text == "Saved out.srt" })
         #expect(try String(contentsOf: out, encoding: .utf8) == String(contentsOf: u, encoding: .utf8))
+        // Texts that were written one by one are captions when they are selected.
+        m.edit("Typed") { p in p.mainComp.clips.append(.plain("typed", 3, 5, .text, lane: 4)) }
+        m.clearSelection()
+        m.edit("No Captions") { p in p.mainComp.clips.removeAll { $0.notes == "caption" } }
+        #expect(!m.hasCaptions)
+        m.select("typed")
+        #expect(m.hasCaptions)
+        m.endToast()
+        m.saveCaptions(to: ModelBench.home.appendingPathComponent("typed.srt"))
+        #expect(await ModelBench.until { m.toast?.text == "Saved typed.srt" }, "\(m.toast?.text ?? "nothing")")
+        m.undo(); m.undo()
         // All that lies on a drone's card: its notes about the flight and small copies don't come along, and nobody hears about them.
         let shot = try ModelBench.picture("DJI_1"), folder = shot.deletingLastPathComponent(), log = folder.appendingPathComponent("DJI_1.SRT")
         try "1\n00:00:00,000 --> 00:00:00,033\nFrameCnt: 1 [iso: 100]\n".write(to: log, atomically: true, encoding: .utf8)

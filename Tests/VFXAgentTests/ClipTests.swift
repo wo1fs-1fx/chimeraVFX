@@ -396,6 +396,11 @@ import VFXCore
         // Where every frame shows once there is nothing to do, and that is said.
         #expect(b.ok(["op": "set", "clip": "c2", "slowMotion": "opticalFlow"]).warnings.contains { $0.contains("nothing to put in between") })
         let drag = b.ok(["op": "add_effect", "clip": "c2", "effect": "velocity"])
+        #expect(drag.warnings.isEmpty)
+        // An effect that slows it down needs them just as much.
+        b.ok(["op": "remove_effect", "clip": "c2", "effect": "velocity"])
+        b.ok(["op": "set", "clip": "c2", "slowMotion": "repeatFrames"])
+        #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "velocity"]).warnings.contains { $0.contains("\"slowMotion\": \"opticalFlow\"") })
         #expect(b.ok(["op": "set", "clip": "c2", "set": ["slowMotion": "blendFrames"]]).warnings.isEmpty, "\(drag)")
         b.ok(["op": "remove_effect", "clip": "c2", "effect": "velocity"])
         #expect(b.ok(["op": "set", "clip": "c2", "set": ["speed": 0.5, "slowMotion": "blendFrames"]]).warnings.isEmpty)

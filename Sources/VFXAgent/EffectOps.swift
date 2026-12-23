@@ -25,7 +25,7 @@ extension Op {
             .clips, .need("effect", .text, "Id or name, like \"vhs\"", aliases: ["name", "type", "filter", "effect_name", "fx", "effects"]), .settings, .preset,
             Arg("mask", .text, "Id of a mask of the clip: the effect only works inside it"), .called, .comp,
         ], aliases: ["apply_effect", "effect", "add_filter", "apply_filter"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow", "settings": ["amount": 60]], run: Effects.add),
-        Op("set_effect", .effects, .changes, "Changes settings of an effect that is on a clip, or switches it off and on", [
+        Op("set_effect", .effects, .changes, "Changes an effect that is on a clip, or switches it off and on", [
             .clips, Arg("effect", .text, "Its id (e5), type or name; the last one on the clip without it", aliases: ["name", "type", "effect_id"]), .settings, .preset,
             Arg("enabled", .flag, "false switches it off without removing it", aliases: ["on", "visible", "active"]), Arg("mask", .text, "Only inside this mask; \"none\" for everywhere"),
             Arg("at", .time, "Sets keyframes at this second of the clip instead"), .called, .comp,
@@ -449,6 +449,9 @@ public enum Effects {
 
     /// Says when nobody and nothing stands out where effects that were just added or changed look for it, and when there is nothing to steady. Only the picture tells that.
     static func look(for ids: [ID], _ p: Project, _ comp: ID, _ call: Call) {
+        if let k = p.comp(comp)?.clips.first(where: { k in k.slowMotion == .repeatFrames && k.playsVideo(in: p) && k.effects.contains { e in ids.contains(e.id) && EffectRegistry.shared[e.type]?.slows == true } }) {
+            call.warn("Where it slows \(k.id) down, frames show several times. New ones in between: \(Show.call("set", ["project": .string(p.id), "clip": .string(k.id), "slowMotion": "opticalFlow"])).")
+        }
         let list = (p.comp(comp)?.clips ?? []).flatMap { k in k.effects.filter { ids.contains($0.id) && ($0.type == Steadying.effect || !needs($0).isDisjoint(with: [.subject, .face])) }.map { (clip: k, effect: $0) } }
         for (k, e) in list.prefix(3) {
             let t = k.start + k.duration / 2

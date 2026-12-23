@@ -243,6 +243,7 @@ struct EffectNote: View {
                 let lacks = desk.lacks(e), song = lacks.contains(.beats) ? desk.model.music : nil, listens = song.map { desk.model.searching[$0] != nil } ?? false
                 if !lacks.isEmpty { Note(symbol: lacks.contains(.beats) ? "metronome" : "waveform", text: EffectNeed.tell(lacks), action: song == nil ? "" : listens ? "Listening…" : "Find Beats") { desk.model.findBeats(selected: false) } }
                 if e.type == "reverb", let s = Timeline.slowedSpeed(k) { Note(symbol: "tortoise.fill", text: "It is deeper, but as fast as before.", action: "Slow to \(Int((s * 100).rounded())) %") { desk.model.setSpeed(s) } }
+                if desk.repeats(e, k) { Note(symbol: "tortoise.fill", text: "Where it slows down, the video shows its frames several times.", action: "Make It Smooth") { desk.model.setSlowMotion(.opticalFlow) } }
                 if desk.explained.contains(id), let d { Note(symbol: "info.circle", text: d.about.typeset, action: "OK") { desk.explained.remove(id) } }
                 if e.type == ChimeraFX.effect { LookCard(desk: desk, columns: columns, clip: k, effect: e) }
             }
@@ -404,6 +405,9 @@ extension Desk {
             }
         }
     }
+
+    /// Whether an effect slows down a video that has no frames of its own for that.
+    func repeats(_ e: Effect, _ k: Clip) -> Bool { e.enabled && k.slowMotion == .repeatFrames && EffectRegistry.shared[e.type]?.slows == true && model.playsVideo(k) }
 
     // MARK: The menu of a card
 

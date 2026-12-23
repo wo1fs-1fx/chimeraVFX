@@ -86,7 +86,7 @@ enum ToolLists {
     render_frame: transparent width
     contact_sheet: from to
     check: quick
-    export_video: audio fps transparent wait max_mb
+    export_video: audio fps transparent wait max_mb clip
     export_status:
     batch: atomic label
     """) { arg, named in !named.contains(arg.name) && arg.name != "comp" }

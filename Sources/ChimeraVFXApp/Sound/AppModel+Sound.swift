@@ -146,7 +146,9 @@ extension AppModel {
         }
     }
 
-    var hasCaptions: Bool { comp.clips.contains { $0.notes == "caption" && $0.enabled } }
+    var hasCaptions: Bool { comp.clips.contains { $0.notes == "caption" && $0.enabled } || !typedCaptions.isEmpty }
+    /// Selected texts that aren't captions by themselves: somebody wrote them one by one.
+    private var typedCaptions: [Clip] { let list = clips.filter { $0.kind == .text && $0.enabled }; return list.contains { $0.notes != "caption" } ? list : [] }
 
     /// Captions as a file of their own: video sites take them beside the video, and people can switch them off there.
     func saveCaptions() {
@@ -155,7 +157,9 @@ extension AppModel {
     }
 
     func saveCaptions(to u: URL) {
-        helper.run("Save Captions", "Writing the captions…", ["op": "export_video", "format": "srt", "file": .string(u.path), "overwrite": true]) { [weak self] r in
+        var order: [String: JSON] = ["op": "export_video", "format": "srt", "file": .string(u.path), "overwrite": true]
+        if case let list = typedCaptions, !list.isEmpty { order["clip"] = .list(list.map(\.id)) }
+        helper.run("Save Captions", "Writing the captions…", .object(order)) { [weak self] r in
             self?.say(r.ok ? "Saved \(u.lastPathComponent)" : r.message, bad: !r.ok, r.ok ? [.init(title: "Show in Finder") { Finder.show([u]) }] : [])
         }
     }

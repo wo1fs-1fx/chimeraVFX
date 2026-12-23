@@ -2,6 +2,7 @@ import Accelerate
 import AVFoundation
 import Foundation
 import VFXCore
+import VideoToolbox
 
 /// Opens media files for analysis, front to back and as fast as they can be read. Apart from the player's decoders, so it doesn't disturb them.
 enum MediaReading {
@@ -33,16 +34,31 @@ enum MediaReading {
     }
 
     /// Makes single frames, upright and no larger than this.
-    static func stills(_ a: AVAsset, _ size: CGFloat) -> AVAssetImageGenerator {
-        let g = AVAssetImageGenerator(asset: a)
-        g.appliesPreferredTrackTransform = true
-        g.maximumSize = CGSize(width: size, height: size)
-        g.requestedTimeToleranceBefore = .zero
-        g.requestedTimeToleranceAfter = .zero
-        return g
+    struct Stills {
+        private let item: MediaItem, project: ID, size: Int, maker: AVAssetImageGenerator, viewer = MediaReading.viewer()
+
+        init(_ a: AVAsset, _ item: MediaItem, project: ID, size: Int) {
+            self.item = item; self.project = project; self.size = size
+            maker = AVAssetImageGenerator(asset: a)
+            maker.appliesPreferredTrackTransform = true
+            maker.maximumSize = CGSize(width: size, height: size)
+            maker.requestedTimeToleranceBefore = .zero
+            maker.requestedTimeToleranceAfter = .zero
+        }
+
+        func at(_ t: Double) -> CGImage? {
+            func make() -> CGImage? { try? maker.copyCGImage(at: CMTime(seconds: max(0, t), preferredTimescale: 90_000), actualTime: nil) }
+            if let c = make() { return c }
+            Thread.sleep(forTimeInterval: 0.15)
+            return make() ?? film(item, project)?.frame(at: max(0, t), viewer: viewer, patience: 20)?.image(item, height: item.width > item.height ? size * item.height / item.width : size)
+        }
     }
 
-    static func still(_ g: AVAssetImageGenerator, _ t: Double) -> CGImage? { try? g.copyCGImage(at: CMTime(seconds: max(0, t), preferredTimescale: 90_000), actualTime: nil) }
+    /// Nobody else's decoder jumps about because of what is read here.
+    static func viewer() -> ID { "reading \(UUID().uuidString)" }
+
+    /// The film as the player has it.
+    static func film(_ item: MediaItem, _ project: ID) -> Footage? { if case .footage(let f)? = OpenFiles.shared.open(item, project: project) { f } else { nil } }
 
     /// The sound of a file, all its tracks and channels in one, as blocks of samples that follow each other without a gap.
     /// `use` returns false when it has heard enough.
@@ -99,30 +115,96 @@ enum MediaReading {
         return CommandError("“\(item.name)” has no \(what).")
     }
 
-    private static func broken(_ item: MediaItem, _ r: AVAssetReader) -> CommandError {
-        CommandError("“\(item.name)” can't be read: \(r.error?.localizedDescription ?? "the file is damaged or of an unknown kind").")
+    private static func broken(_ item: MediaItem, _ r: AVAssetReader) -> CommandError { broken(item, r.error) }
+    private static func broken(_ item: MediaItem, _ why: Error?) -> CommandError {
+        CommandError("“\(item.name)” can't be read: \(why?.localizedDescription ?? "the file is damaged or of an unknown kind").")
     }
 
     /// The frames of a video, small, with their times. `use` returns false to stop.
     static func pictures(_ item: MediaItem, project: ID, width: Int, height: Int, from: Double = 0, to: Double = .infinity, _ use: (CVPixelBuffer, Double) throws -> Bool) throws {
         let a = try open(item, project: project)
         guard let t = tracks(a, .video).first else { throw without("picture", item, a, project) }
-        let r = try AVAssetReader(asset: a)
-        let o = AVAssetReaderTrackOutput(track: t, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
-        ])
-        o.alwaysCopiesSampleData = false
-        guard r.canAdd(o) else { throw CommandError("The picture of “\(item.name)” can't be read.") }
-        r.add(o)
-        if from > 0 || to.isFinite { r.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 90_000), end: to.isFinite ? CMTime(seconds: to, preferredTimescale: 90_000) : .positiveInfinity) }
-        guard r.startReading() else { throw broken(item, r) }
-        defer { r.cancelReading() }
-        while let s = o.copyNextSampleBuffer() {
-            guard let b = CMSampleBufferGetImageBuffer(s) else { continue }
-            let at = CMSampleBufferGetPresentationTimeStamp(s).seconds
-            if try !autoreleasepool(invoking: { try use(b, at) }) { return }
+        try frames(a, t, (width, height), from: from, to: to, film: { film(item, project) }, broken: { broken(item, $0) }, use)
+    }
+
+    /// For checks: at which times of a film the reader breaks down, as macOS' does when too many programs want it.
+    nonisolated(unsafe) static var breaks: (@Sendable (AVAsset, Double) -> Bool)?
+
+    /// The pictures of a film from front to back with their times, as fast as they can be read. macOS' reader ends in the middle where something is damaged, and
+    /// now and then when many programs want the video hardware ("Cannot Decode"). Then it goes on from there a moment later, and when that is no use either with
+    /// the player's own decoders: they can do without the hardware, and leave out what is damaged.
+    /// - Parameters:
+    ///   - size: without it they are as large as they are in the file, and Metal can take them.
+    ///   - film: only asked for when it has to help out.
+    ///   - use: returns false to stop.
+    static func frames(_ a: AVAsset, _ t: AVAssetTrack, _ size: (width: Int, height: Int)?, from: Double, to: Double, film: () -> Footage?, broken: (Error?) -> CommandError, _ use: (CVPixelBuffer, Double) throws -> Bool) throws {
+        func time(_ s: Double) -> CMTime { CMTime(seconds: max(0, s), preferredTimescale: 90_000) }
+        var settings: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
+        if let size { settings[kCVPixelBufferWidthKey as String] = size.width; settings[kCVPixelBufferHeightKey as String] = size.height } else { settings[kCVPixelBufferMetalCompatibilityKey as String] = true }
+        var last = -Double.infinity, pause = 0.1, why: Error?
+        while pause < 1 {
+            let r = try AVAssetReader(asset: a), o = AVAssetReaderTrackOutput(track: t, outputSettings: settings), start = max(from, last + 1e-3), goesOn = last.isFinite
+            o.alwaysCopiesSampleData = false
+            guard r.canAdd(o) else { throw broken(nil) }
+            r.add(o)
+            if start > 0 || to.isFinite { r.timeRange = CMTimeRange(start: time(start), end: to.isFinite ? time(to) : .positiveInfinity) }
+            var isOver = false
+            if r.startReading() {
+                defer { r.cancelReading() }
+                while !isOver, let s = o.copyNextSampleBuffer() {
+                    guard let b = CMSampleBufferGetImageBuffer(s) else { continue }
+                    let at = CMSampleBufferGetPresentationTimeStamp(s).seconds
+                    // (The one that was on screen comes again.)
+                    if goesOn, at < last + 2e-3 { continue }
+                    if let breaks, breaks(a, at) { isOver = true; break }
+                    if at > last { last = at; pause = 0.1 }
+                    if try !autoreleasepool(invoking: { try use(b, at) }) { return }
+                }
+            }
+            guard r.status == .failed || isOver else { return }
+            why = r.error
+            Thread.sleep(forTimeInterval: pause)
+            pause *= 2
         }
-        if r.status == .failed { throw broken(item, r) }
+        guard let f = film() else { throw broken(why) }
+        let first = last.isFinite ? f.table.picture(at: last + 1e-3) + 1 : f.table.picture(at: from), viewer = viewer(), copy = try Copier()
+        // (What only begins where it ends isn't in it.)
+        var end = to.isFinite ? f.table.picture(at: to) : f.table.count - 1
+        if end > 0, f.table.times[end] > to - 1e-4 { end -= 1 }
+        guard first <= end else { return }
+        for p in first...end {
+            guard let b = f.frame(at: f.table.times[p] + 1e-4, viewer: viewer, patience: 30)?.pixels else { throw broken(why) }
+            if try !autoreleasepool(invoking: { try use(try copy.make(b, size) ?? { throw broken(why) }(), f.table.times[p]) }) { return }
+        }
+    }
+
+    /// Brings pictures into the format and size that a reader would give them.
+    private final class Copier {
+        private let session: VTPixelTransferSession
+        private var pool: CVPixelBufferPool?, now = (0, 0)
+
+        init() throws {
+            var s: VTPixelTransferSession?
+            VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &s)
+            guard let s else { throw CommandError("macOS can't convert pictures at the moment.") }
+            session = s
+        }
+        deinit { VTPixelTransferSessionInvalidate(session) }
+
+        func make(_ b: CVPixelBuffer, _ size: (width: Int, height: Int)?) throws -> CVPixelBuffer? {
+            let w = size?.width ?? CVPixelBufferGetWidth(b), h = size?.height ?? CVPixelBufferGetHeight(b)
+            if pool == nil || now != (w, h) {
+                let what: [CFString: Any] = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelBufferWidthKey: w, kCVPixelBufferHeightKey: h, kCVPixelBufferMetalCompatibilityKey: true,
+                                             kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]]
+                pool = nil
+                CVPixelBufferPoolCreate(nil, nil, what as CFDictionary, &pool)
+                now = (w, h)
+            }
+            var out: CVPixelBuffer?
+            if let pool { CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out) }
+            guard let out, VTPixelTransferSessionTransferImage(session, from: b, to: out) == noErr else { return nil }
+            return out
+        }
     }
 }
 

@@ -397,6 +397,7 @@ import VFXRender
             return said
         }
         #expect(try press(.diamond(0, 0)) && press(.diamond(0, 0), .option) && press(.value(0, 0, 0)) && press(.value(0, 0, 0), drag: true))
+        for q in [HeadsView.Part.name(0, 0), .value(0, 0, 0), .diamond(0, 0)] { #expect(heads.help(q)?.contains("It is locked") ?? false) }
         // Its name selects the clip, not its keyframes: Delete would take them away.
         #expect(try !press(.name(0, 0)) && m.selection == ["a"] && m.keys.isEmpty)
         m.toggleAnimation(r); m.setExpression(r, "value")

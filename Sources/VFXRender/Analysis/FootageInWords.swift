@@ -61,11 +61,11 @@ extension Analysis {
 
         let found = Found(looks.count), workers = 4
         DispatchQueue.concurrentPerform(iterations: workers) { w in
-            let g = MediaReading.stills(asset, 1280)
+            let stills = MediaReading.Stills(asset, item, project: project, size: 1280)
             for i in stride(from: w, to: looks.count, by: workers) {
                 autoreleasepool {
                     let l = looks[i], at = (l.start + l.end) / 2
-                    guard let c = MediaReading.still(g, at) else { return }
+                    guard let c = stills.at(at) else { return }
                     found.set(i, Footage.Shot(start: l.start, end: l.end, seen: see(c), moment: at))
                 }
             }

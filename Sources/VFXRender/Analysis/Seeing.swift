@@ -2,6 +2,8 @@ import Accelerate
 import AVFoundation
 import CoreGraphics
 import Foundation
+import os
+import QuartzCore
 import VFXCore
 import Vision
 
@@ -59,9 +61,7 @@ extension Analysis {
         var requests: [VNRequest] = [classify, read, faces, people, eye]
         var beauty: VNRequest?
         if #available(macOS 15.0, *) { let b = VNCalculateImageAestheticsScoresRequest(); beauty = b; requests.append(b) }
-        // One that fails doesn't keep the others from answering.
-        let handler = VNImageRequestHandler(cgImage: image)
-        for r in requests { try? handler.perform([r]) }
+        ask(requests, image)
 
         out.labels = words(classify.results ?? [])
         out.text = (read.results ?? []).sorted { $0.boundingBox.maxY > $1.boundingBox.maxY }.compactMap { r in
@@ -80,9 +80,22 @@ extension Analysis {
 
     /// Only where the eye goes first, which is a lot quicker.
     public static func focus(_ image: CGImage) -> [Double] {
-        let faces = VNDetectFaceRectanglesRequest(), eye = VNGenerateAttentionBasedSaliencyImageRequest(), handler = VNImageRequestHandler(cgImage: image)
-        for r in [faces, eye] as [VNRequest] { try? handler.perform([r]) }
+        let faces = VNDetectFaceRectanglesRequest(), eye = VNGenerateAttentionBasedSaliencyImageRequest()
+        ask([faces, eye], image)
         return focus(faces, eye)
+    }
+
+    /// Until when it isn't worth asking twice.
+    private static let tired = OSAllocatedUnfairLock(initialState: 0.0)
+
+    /// Lets Vision look at a picture. One question that fails doesn't keep the others from being answered. Now and then one fails because other programs
+    /// keep the Mac's neural engine or its memory busy, and is answered a moment later.
+    private static func ask(_ requests: [VNRequest], _ image: CGImage) {
+        let handler = VNImageRequestHandler(cgImage: image)
+        for r in requests where (try? handler.perform([r])) == nil && CACurrentMediaTime() > tired.withLock({ $0 }) {
+            Thread.sleep(forTimeInterval: 0.15)
+            if (try? handler.perform([r])) == nil { tired.withLock { $0 = CACurrentMediaTime() + 30 } }
+        }
     }
 
     /// The largest face, or else the middle of what stands out most.

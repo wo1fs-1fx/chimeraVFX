@@ -296,16 +296,17 @@ final class HeadsView: NSView {
     }
 
     private func tip() { toolTip = over.flatMap(help) }
-    private func help(_ q: Part) -> String? {
+    private func isLocked(_ lane: Int, _ row: Int) -> Bool { ref(lane, row).flatMap { scene.blocks[$0.clip]?.clip }.map(model.isLocked) ?? false }
+    func help(_ q: Part) -> String? {
         switch q {
         case .lane(let l): return "\(title(l)): click to select its clips, double-click to rename"
         case .eye(let l): return scene.comp.lane(l).hidden ? "Show this lane" : "Hide this lane"
         case .speaker(let l): return scene.comp.lane(l).muted ? "Unmute this lane" : "Mute this lane"
         case .lock(let l): return scene.comp.lane(l).locked ? "Unlock this lane" : "Lock this lane"
-        case .name(let l, let i): return ref(l, i).flatMap { r in scene.blocks[r.clip].map { "\($0.clip.title(r)) of \($0.name). Click to select its keyframes, double-click to see its curve" } }
-        case .value: return "Drag to change it, click to type"
+        case .name(let l, let i): return ref(l, i).flatMap { r in scene.blocks[r.clip].map { "\($0.clip.title(r)) of \($0.name). \(isLocked(l, i) ? "It is locked: double-click to see its curve" : "Click to select its keyframes, double-click to see its curve")" } }
+        case .value(let l, let i, _): return isLocked(l, i) ? "It is locked" : "Drag to change it, click to type"
         case .previous: return "Previous keyframe"
-        case .diamond(let l, let i): return ref(l, i).map { (model.key($0) == nil ? "Add a keyframe at the playhead" : "Remove this keyframe") + ". ⌥-click for an expression" }
+        case .diamond(let l, let i): return isLocked(l, i) ? "It is locked" : ref(l, i).map { (model.key($0) == nil ? "Add a keyframe at the playhead" : "Remove this keyframe") + ". ⌥-click for an expression" }
         case .next: return "Next keyframe"
         }
     }

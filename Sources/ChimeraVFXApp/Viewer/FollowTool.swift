@@ -36,6 +36,11 @@ final class FollowHandles: StageHandles {
         ink.line(m - ViewPoint(6, 0), m + ViewPoint(6, 0), StageInk.white)
         ink.line(m - ViewPoint(0, 6), m + ViewPoint(0, 6), StageInk.white)
         BoxHandles.knobs(&ink, c, sides: true, lit: view.grip?.id, prefix: "follow ")
+        // What to do stands on the picture, at the side where the box isn't.
+        guard !view.isDragging, let t = view.followHint else { return }
+        let under = b.middle.y > 0, y = s.map.view(Vec2(0, under ? a.y : z.y)).y
+        ink.raise()
+        ink.word(t, .action, at: ViewPoint(s.map.view(.zero).x, under ? max(0, y) + 10 : min(view.bounds.height, y) - 10), hang: (0.5, under ? 0 : 1))
     }
 
     func grip(at p: ViewPoint, _ flags: NSEvent.ModifierFlags, _ s: StageScene) -> StageGrip? {
@@ -123,6 +128,13 @@ extension AppModel {
     private var nested: Clip? { let t = StageScene.shown(self); return (clips.isEmpty ? comp.clips.filter { $0.contains(t) } : clips).first { k in k.kind == .comp && project.map { k.playsVideo(in: $0) } ?? false } }
     var canFollowInVideo: Bool { filmed != nil || nested != nil }
 
+    /// Nobody can put a box around something in a video that doesn't show.
+    private func isSeen(_ k: Clip) -> Bool {
+        guard !k.enabled || comp.lane(k.lane).hidden else { return true }
+        say("“\(k.title)” can't be seen: \(k.enabled ? "its lane is hidden" : "it is switched off").")
+        return false
+    }
+
     /// Lays a box over the picture for what is to be followed. What else is selected goes along with it.
     func openFollowing() {
         guard let k = filmed else {
@@ -130,6 +142,7 @@ extension AppModel {
             say("The video is inside “\(n.title)”. It can be followed in there, and what sticks to it has to be in there, too.", [.init(title: "Open It", fits: { [weak self] in self?.comp.clip(n.id) != nil }) { [weak self] in self?.enter(inside) }])
             return
         }
+        guard isSeen(k) else { return }
         let rest = clips.filter { $0.id != k.id && $0.kind != .audio && $0.spec("position") != nil }, hung = rest.isEmpty ? [] : unlocked(rest)
         guard rest.isEmpty || !hung.isEmpty else { return }
         // An effect or a mask of the video that is picked is what should go along.
@@ -168,7 +181,7 @@ extension AppModel {
     }
     /// The same box for the center of an effect or a mask. It begins where that is now.
     func openFollowing(_ r: PropRef, _ s: ParamSpec) {
-        guard canFollow(r, s), let k = comp.clip(r.clip), !unlocked([k]).isEmpty else { return }
+        guard canFollow(r, s), let k = comp.clip(r.clip), !unlocked([k]).isEmpty, isSeen(k) else { return }
         if !k.contains(StageScene.shown(self)) { player.seek(k.start) }
         let t = StageScene.shown(self), v = value(r, at: t - k.start).point, half = comp.size.y * 0.09
         let m = Rig(k, evaluator, time: t).flatMap { $0.picture.seen($0.point(percent: v)) } ?? .zero, owner = title(of: r.owner, in: k)

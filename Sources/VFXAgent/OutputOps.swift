@@ -22,14 +22,14 @@ extension Op {
         Op("check", .output, .reads, "Looks for problems people would notice: black gaps, unreadable text, missing files, broken effects, distorted sound. Do this before exporting", [
             Arg("quick", .flag, "Only what can be told without drawing the video"), .comp,
         ], aliases: ["validate", "lint", "review", "check_project"], example: ["project": "trip"], run: Output.check),
-        Op("export_video", .output, .reads, "Writes the video to a file, in ~/Movies/chimeraVFX without a path. A long one goes on in the background: see export_status", [
+        Op("export_video", .output, .reads, "Writes the video to a file, in ~/Movies/chimeraVFX without a path. Long ones go on in the background: export_status", [
             Arg("file", .file, "Where to: a full path ending in .mp4, or just a name", aliases: ["path", "output", "out", "name", "filename", "to_file"]),
             Arg("format", .choice(["mp4", "hevc", "prores", "prores4444", "gif", "png", "m4a", "wav", "srt", "vtt"]), "mp4 plays everywhere; png is a folder of frames; m4a and wav are sound only, srt and vtt the captions", aliases: ["codec", "type", "container"]),
             quality, Arg("size", .text, "4k, 1080p, 720p, 50% or 1280x720; the project's without it", aliases: ["resolution", "scale", "dimensions"]), Arg("fps", .number, "Frames per second; the project's without it", aliases: ["frame_rate"]),
             Arg("max_mb", .number, "The most megabytes an mp4 or hevc may have: it gets as good as fits, and smaller when that looks better", aliases: ["max_size", "limit", "megabytes", "mb", "max_megabytes"]),
             Arg("from", .time, "Start of the part to export", aliases: ["start"]), Arg("to", .time, "End of the part to export", aliases: ["end"]), Arg("audio", .flag, "false leaves the sound out", aliases: ["sound", "with_audio"]),
             Arg("transparent", .flag, "Without the background (prores4444, png, gif)", aliases: ["alpha"]), Arg("overwrite", .flag, "Replaces a file that is there already", aliases: ["replace", "force"]),
-            Arg("wait", .number, "Seconds to wait for it to be done"), .comp,
+            Arg("wait", .number, "Seconds to wait for it to be done"), Arg("clip", .clips, "srt, vtt: the texts to write, when they aren't captions of add_captions", aliases: ["clips", "texts", "captions"]), .comp,
         ], aliases: ["export", "render_video", "save_video", "export_project", "make_video"], order: ["file", "format"], example: ["project": "trip", "quality": "high"], reading: { given, rest in
             // "to": "/Users/me/trip.mp4" is where the file goes.
             if let s = given["to"]?.text, s.contains("/") || Exporter.endings.contains((s as NSString).pathExtension.lowercased()) { given["to"] = nil; given["file"] = given["file"] ?? .string(s) }
@@ -289,7 +289,8 @@ enum Output {
     private static func subtitles(_ call: Call, _ f: Finder, _ path: String?, _ ending: String) throws -> CommandResult {
         let p = f.project, from = try f.moment("from") ?? 0, to = try f.moment("to") ?? .infinity
         var cues: [Captions.Cue] = []
-        for k in f.comp.clips.filter({ $0.notes == Structure.note && $0.kind == .text && $0.enabled && $0.end > from && $0.start < to }).sorted(by: { ($0.start, -$0.lane) < ($1.start, -$1.lane) }) {
+        let named = call.has("clip") ? Set(try f.clips().filter { $0.kind == .text }.map(\.id)) : nil
+        for k in f.comp.clips.filter({ (named?.contains($0.id) ?? ($0.notes == Structure.note)) && $0.kind == .text && $0.enabled && $0.end > from && $0.start < to }).sorted(by: { ($0.start, -$0.lane) < ($1.start, -$1.lane) }) {
             let start = max(k.start, from) - from, text = k.prop("text").value.text
             // Some designs show one caption with several texts.
             if let l = cues.last, abs(l.start - start) < 0.01 { if !l.text.contains(text) { cues[cues.count - 1].text += "\n" + text }; continue }
