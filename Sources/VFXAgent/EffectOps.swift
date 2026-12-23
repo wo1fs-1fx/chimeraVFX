@@ -333,7 +333,7 @@ public enum Effects {
     }
 
     /// Nobody has changed anything about it since it was added.
-    private static func isAsItCame(_ e: Effect, _ d: EffectDef) -> Bool {
+    static func isAsItCame(_ e: Effect, _ d: EffectDef) -> Bool {
         e.params.isEmpty || d.presets.contains { p in e.params == p.values.mapValues { Prop($0) }.filter { a, q in d.param(a).map { Prop($0.def) != q } ?? false } }
     }
 
