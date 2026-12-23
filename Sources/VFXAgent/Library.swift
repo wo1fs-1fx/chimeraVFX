@@ -47,11 +47,11 @@ enum Library {
                                              (.generator, "Generators", "add_generator", "generators"), (.audio, "Sound effects", "add_effect", "sounds")] {
             var hits: [Hit] = EffectRegistry.shared.ranked(query, kinds: [kind]).map { ($0.def.id, $0.def.name, $0.def.about, $0.score) }
             // What the word usually means comes first.
-            if let d = Words.known(query, [kind]) ?? Words.ready(query, [kind])?.def ?? Words.within(query, [kind]) { hits = [(d.id, d.name, d.about, max(14, hits.first?.score ?? 0))] + hits.filter { $0.id != d.id } }
-            groups.append((title, command, list, hits))
+            if let d = Words.known(query, [kind]) ?? between(query, [kind]) ?? Words.ready(query, [kind])?.def ?? Words.within(query, [kind]) { hits = [(d.id, d.name, d.about, max(14, hits.first?.score ?? 0))] + hits.filter { $0.id != d.id } }
+            groups.append((title, command, list, first(hits, called: query) { [$0.id, $0.name] }))
         }
         func rank<T>(_ all: [T], _ words: (T) -> (name: String, about: String, text: SearchText)) -> [Hit] {
-            SearchText.ranked(all.map { let w = words($0); return (w, w.text) }, asked).map { ("", $0.item.name, $0.item.about, $0.fit.score) }
+            first(SearchText.ranked(all.map { let w = words($0); return (w, w.text) }, asked).map { ("", $0.item.name, $0.item.about, $0.fit.score) }, called: query) { [$0.name] }
         }
         let ready = PresetRegistry.shared
         groups.append(("Movements", "apply_motion", "motions", rank(ready.motions) { ($0.name, $0.about, SearchText($0)) }))
@@ -93,7 +93,7 @@ enum Library {
             if g.hits.count > room { out.append("  … and \(g.hits.count - room) more with \"kind\": \"\(g.kind)\"") }
         }
         if let byHand { out.append("By hand, for any property: \(byHand)") }
-        if let f = fade(query) { out.insert(f, at: 0) }
+        if let f = fade(query) { out.insert(f.text, at: 0) }
         if follows {
             // (In words: an example would name clips that aren't there.)
             let how = Track.subject(query).map { "\"follow\": \"\($0)\"" } ?? "a “box” around it at the time “at”"
@@ -102,12 +102,32 @@ enum Library {
         return CommandResult(out.joined(separator: "\n"), data: ["results": .list(ids)])
     }
 
-    /// A video that fades out is no effect, though it is looked for among them again and again: it is a transition at its end.
-    private static func fade(_ query: String) -> String? {
-        guard Op.words(query).contains(where: { ["fade", "fades", "fadeout", "fadein", "fading"].contains($0) }) else { return nil }
-        return "To fade the whole video to black at its end: \(Show.call("add_transition", .object(fadeOut))). To let one clip fade out: \(Show.call("apply_motion", ["clip": "<the clip>", "motion": "fade out"]))."
+    /// What is called exactly that comes first: “Slide to Left” isn't “Slide from Left”.
+    private static func first<T>(_ hits: [T], called query: String, _ names: (T) -> [String]) -> [T] {
+        let k = Easing.key(query)
+        guard let i = hits.firstIndex(where: { names($0).contains { Easing.key($0) == k } }) else { return hits }
+        return [hits[i]] + hits[..<i] + hits[(i + 1)...]
     }
-    private static let fadeOut: [String: JSON] = ["transition": "fade to black", "at": "end"]
+
+    /// A video that fades out is no effect, though it is looked for among them again and again: it is a transition at its end. One that fades in has it at its start, and a sound does it with its volume.
+    private static func fade(_ query: String, sound: Bool = false) -> (text: String, use: (command: String, args: [String: JSON]))? {
+        let w = Set(Op.words(query)), color = w.contains("white") ? "white" : "black"
+        guard isFade(w), w.isDisjoint(with: joins) else { return nil }
+        let isIn = !w.isDisjoint(with: ["in", "from", "fadein"]) && w.isDisjoint(with: ["out", "fadeout"]) && !query.lowercased().contains("to \(color)")
+        if sound || !w.isDisjoint(with: ["music", "audio", "sound", "sounds", "song", "voice", "volume"]) {
+            let args: [String: JSON] = ["clip": "music", "set": [isIn ? "fadeIn" : "fadeOut": 2]]
+            return ("To let the sound fade \(isIn ? "in at its start" : "out at its end"): \(Show.call("set", .object(args))).", ("set", args))
+        }
+        let args: [String: JSON] = ["transition": .string("fade \(isIn ? "from" : "to") \(color)"), "at": isIn ? "start" : "end"]
+        return ("To fade the whole video \(isIn ? "in from" : "to") \(color) at its \(isIn ? "start" : "end"): \(Show.call("add_transition", .object(args))). To let one clip fade \(isIn ? "in" : "out"): \(Show.call("apply_motion", ["clip": "<the clip>", "motion": isIn ? "fade in" : "fade out"])).", ("add_transition", args))
+    }
+    private static func isFade(_ w: Set<String>) -> Bool { !w.isDisjoint(with: ["fade", "fades", "fadeout", "fadein", "fading"]) }
+    private static let joins: Set<String> = ["cross", "between", "dissolve"]
+    /// “Fade between clips” is a cross dissolve, unless it goes through a color.
+    private static func between(_ query: String, _ of: Set<EffectDef.Kind>?) -> EffectDef? {
+        let w = Set(Op.words(query))
+        return isFade(w) && !w.isDisjoint(with: joins) && w.isDisjoint(with: ["black", "white", "color", "through"]) && of?.contains(.transition) ?? true ? EffectRegistry.shared["crossfade"] : nil
+    }
 
     /// The command for a movement that needs nothing ready-made.
     private static func hand(_ words: [String]) -> String? {
@@ -134,7 +154,7 @@ enum Library {
             category = x
         } else if let x = Library.category(query), all.contains(where: { $0.category == x }) {
             // The word may be the name of one of them, too, like grunge: that one comes first.
-            named = Words.effect(query, of)
+            named = all.first { [$0.id, $0.name].map(Easing.key).contains(Easing.key(query)) } ?? Words.effect(query, of)
             category = x; query = ""
         }
         if query.isEmpty, category == nil, all.count > 12 {
@@ -148,7 +168,9 @@ enum Library {
         let ranked = EffectRegistry.shared.ranked(query, kinds: of, category: category)
         var hits = ranked.map(\.def), fits = Dictionary(ranked.map { ($0.def.id, $0.score) }, uniquingKeysWith: max)
         // What the word usually means comes first.
-        if let d = named ?? (category == nil ? Words.known(query, of) : nil) { hits = [d] + hits.filter { $0.id != d.id }; fits[d.id] = max(14, fits[d.id] ?? 0) }
+        if let d = named ?? (category == nil ? Words.known(query, of) : nil) ?? between(query, of) { hits = [d] + hits.filter { $0.id != d.id }; fits[d.id] = max(14, fits[d.id] ?? 0) }
+        hits = first(hits, called: query) { [$0.id, $0.name] }
+        let fade = fade(query, sound: of == [.audio])
         // A category that is too narrow doesn't hide what there is.
         var elsewhere: [EffectDef] = []
         if let category, !query.isEmpty {
@@ -156,18 +178,19 @@ enum Library {
             if let d = Words.effect(query, of), d.category != category { elsewhere = [d] + elsewhere.filter { $0.id != d.id } }
         }
         if hits.isEmpty, elsewhere.isEmpty, let d = Words.find(query, kinds: of) ?? Words.near(query, all.map(\.name)).flatMap({ n in all.first { $0.name == n } }) { hits = [d]; call.warn("Nothing fits “\(query)” exactly; this is the closest.") }
+        if hits.isEmpty, elsewhere.isEmpty, let fade { return using(fade.use, fade.text, []) }
         if hits.isEmpty, elsewhere.isEmpty { return CommandResult("No \(what) fits “\(query)”. Try another word, or leave “query” out to see all names.", data: ["results": []]) }
         let asked = SearchWords(query)
         func line(_ d: EffectDef, _ long: Bool) -> String { "\(d.id): \(d.name) — \(long ? d.about : first(d.about))" + (d.preset(for: asked).map { " Its preset “\($0.name)” fits." } ?? "") }
         let kinds = Set(hits.map(\.kind)), name = kinds.count == 1 ? word(kinds.first ?? .filter) : what
         var out = [hits.isEmpty ? "Nothing in \(category?.name ?? "this category") fits “\(query)”." : "\(Read.count(hits.count, name))\(hits.count > limit ? ", the best \(limit)" : ""):"] + hits.prefix(limit).map { line($0, hits.count <= 8) }
-        if let f = fade(query) { out.insert(f, at: 0) }
+        if let fade { out.insert(fade.text, at: 0) }
         if !elsewhere.isEmpty { out += ["In other categories:"] + elsewhere.prefix(5).map { line($0, false) } }
         let told = hits.prefix(limit) + elsewhere.prefix(5)
         // (“fits”: from 8 on one of the words is a name or a tag of it.)
         let more: [String: JSON] = ["names": .list(told.map(\.name)), "presets": .list(told.map { $0.preset(for: asked)?.name ?? "" }), "overlays": .list(told.filter(\.isOverlay).map(\.id)), "fits": .array(told.map { .number(Double(fits[$0.id] ?? 0)) })]
         // (A fade is meant by nearly everybody who looks for one.)
-        if fade(query) != nil { return using(("add_transition", fadeOut), out.joined(separator: "\n"), told.map(\.id), more) }
+        if let fade { return using(fade.use, out.joined(separator: "\n"), told.map(\.id), more) }
         guard kinds.count == 1, let first = hits.first else { return CommandResult(out.joined(separator: "\n"), data: .object(more.merging(["results": .list(told.map(\.id))]) { a, _ in a })) }
         // (A category has them in no order: which one is wanted isn't known.)
         return using(use(first.kind, query.isEmpty && named == nil ? "<one of these ids>" : first.id), out.joined(separator: "\n"), told.map(\.id), more)
@@ -261,6 +284,7 @@ enum Library {
             // What only mentions one of the words somewhere is left out.
             hits = found.filter { $0.fit.score * 3 >= best }.map(\.item)
             if let n = usual(q), let x = all.first(where: { name($0) == n }) { hits = [x] + hits.filter { name($0) != n } }
+            hits = first(hits, called: q) { [name($0)] }
         }
         if hits.isEmpty {
             let good = all.filter { any.contains(name($0)) }
