@@ -635,9 +635,13 @@ public enum Effects {
             throw CommandError("\(e.id) is the \(EffectRegistry.shared[e.type]?.name ?? e.type) that \(k.label) has already. To change it: \(Show.call("set_effect", ["project": .string(p.id), "clip": .string(k.id), "effect": .string(e.id), "settings": Settings.other(e)])). To give it to other clips as well use its name, \"\(e.type)\".")
         }
         if list.count == 1 {
-            // “Dream diary 50%”: a look, and how much of it.
-            if !call.has("mask"), Words.known(list[0].name, kinds) == nil, let p = dosed(list[0].name), p.strength.contains("%"), Words.known(p.look, kinds) == nil, let l = Words.look(p.look),
-               let x = call.handed(to: "apply_look", without: "effect", ["look": .string(l.name), "strength": .string(p.strength)], "“\(l.name)” is a look, so apply_look was used.") { throw x }
+            // “Dream diary 50%”, “cinematic 50%”: how much of a stack, of a look or of an effect.
+            if !call.has("mask"), Words.known(list[0].name, kinds) == nil, Words.ready(list[0].name, kinds) == nil, let p = dosed(list[0].name), p.strength.contains("%") {
+                if Words.known(p.look, kinds) != nil { list[0] = Wanted(name: p.look, settings: ["amount": .string(p.strength)].merging(list[0].settings) { $1 }, preset: list[0].preset) } else if let x = stack(p, "effect", call) { throw x } else if let l = Words.look(p.look),
+                    let x = call.handed(to: "apply_look", without: "effect", ["look": .string(l.name), "strength": .string(p.strength)], "“\(l.name)” is a look, so apply_look was used.") { throw x }
+                // “Opacity 50%” and “volume 50%” are what every clip has.
+                if Words.known(p.look, kinds) == nil, ["opacity", "volume", "scale", "size", "zoom", "speed"].contains(Easing.key(p.look)), let x = call.handed(to: "set", without: "effect", ["set": [["size": "scale", "zoom": "scale"][Easing.key(p.look)] ?? Easing.key(p.look): .string(p.strength)]], "“\(p.look)” is a property of the clip itself, so set was used.") { throw x }
+            }
             if Words.known(list[0].name, kinds) == nil, let d = try Track.meant(by: "effect", list[0].name, call) ?? brought(list[0].name, list[0].settings.merging(settings.merging(call.rest) { a, _ in a }) { a, _ in a }, call) { throw d }
             // {"effect": "generator", "settings": {"kind": "audio bars"}}: the name is among the settings.
             if Words.known(list[0].name, kinds) == nil, Words.place(list[0].name, except: "") == nil, let hit = settings.first(where: { k, v in ["kind", "type", "name", "effect", "generator", "preset"].contains(Easing.key(k)) && v.text.map { Words.known($0, [.filter, .audio, .generator]) != nil } ?? false }) {
@@ -1652,6 +1656,7 @@ public enum Effects {
     static func stack(_ call: Call) throws -> CommandResult {
         let name = try call.text("stack") ?? "", replace = try call.flag("replace") ?? false, all = PresetRegistry.shared.stacks
         guard let s = Words.stack(name) else {
+            if let p = dosed(name), p.strength.contains("%"), let d = stack(p, "stack", call) { throw d }
             if let d = call.detour("stack", name) { throw d }
             let other = Words.elsewhere(name, except: "apply_stack")
             if !other.isEmpty { throw CommandError("There is no stack “\(name)”.\(other)") }
@@ -1900,6 +1905,12 @@ public enum Effects {
         guard name.utf8.count < 200, !LookStore.shared.all.contains(where: { Easing.key($0.name) == Easing.key(name) }) else { return nil }
         if let r = name.range(of: #"[\s(,]+\d+(\.\d+)?\s*%\s*\)?\s*$"#, options: .regularExpression), r.lowerBound > name.startIndex { return (String(name[..<r.lowerBound]), name[r].filter { $0.isNumber || ".%".contains($0) }) }
         return Words.portion(name) { how, of in Read.degree(how) != nil && Set(Op.words(how)).isDisjoint(with: ["soft", "light", "low", "high", "small", "large", "big", "minimal"]) && Words.anyLook(of) != nil && (Words.known(of, [.filter]) == nil || Words.look(of) != nil) }.map { ($0.of, $0.how) }
+    }
+
+    /// How much of a stack is for `style` to say, which knows what each of its effects makes of that.
+    private static func stack(_ p: (look: String, strength: String), _ arg: String, _ call: Call) -> Detour? {
+        guard let s = PresetRegistry.shared.stacks.first(where: { Easing.key($0.name) == Easing.key(p.look) || Easing.key($0.id) == Easing.key(p.look) }) else { return nil }
+        return call.handed(to: "style", without: arg, ["style": .string("\(s.name) \(p.strength)")], "“\(s.name)” is a stack of effects. style knows how to put on a part of it, so that was used.")
     }
 
     /// How much of a look: percent, or a word like “subtle”. There is no more than all of it.

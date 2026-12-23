@@ -149,8 +149,13 @@ import VFXCore
             b.ok(["op": "undo"])
         }
         b.no(["op": "crop_to_square", "clip": "c2"], "There is no command “crop_to_square”")
-        #expect(b.ok(["op": "add_effect", "clip": "c1", "effect": "dream diary at 50 percent"]).message.contains("has the look “Dream Diary” at 50%"))
-        b.ok(["op": "undo"])
+        // Behind a look, a stack, an effect by another name, and a property, and in front of them.
+        for (op, word, says) in [("add_effect", "honey hour at 50 percent", "has the look “Honey Hour” at 50%"), ("add_effect", "dream diary at 50 percent", "the effects Dream Diary with mix 50%"), ("apply_stack", "Dream Diary 50%", "the effects Dream Diary with mix 50%"),
+                                 ("add_effect", "cinematic 50%", "Added Film Tone (e"), ("add_effect", "50% glow", "with amount 50%"), ("add_effect", "opacity 50%", "opacity is 50% now"), ("add_effect", "saturation 50%", "with saturation 50%")] {
+            let r = b.ok(["op": .string(op), "clip": "c1", op == "add_effect" ? "effect" : "stack": .string(word)])
+            #expect(r.message.contains(says), "\(word): \(r.all)")
+            b.ok(["op": "undo"])
+        }
         let c = try Bench.trip()
         c.ok(["op": "add_clip", "media": .string(Material.beach.path)])
         c.ok(["op": "time_lapse", "clip": "all"])
