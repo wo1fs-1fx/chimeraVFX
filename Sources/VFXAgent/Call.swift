@@ -350,7 +350,7 @@ final class Call {
         if x.command == "apply_motion", op.name != "apply_motion" {
             let own = given["settings"].map(Call.unpacked)?.object ?? [:]
             // {"effect": "slide out", "direction": "right"}: the way is said beside it, so it is looked for with the words that were given.
-            if let w = given[arg]?.text, own.merging(rest, uniquingKeysWith: { a, _ in a }).contains(where: { ["direction", "side", "from", "way"].contains(Easing.key($0.key)) && $0.value.text != nil }) { more[x.arg] = .string(w) }
+            if let w = given[arg]?.text, own.merging(rest, uniquingKeysWith: { a, _ in a }).contains(where: { ["direction", "side", "from", "way"].contains(Easing.key($0.key)) && $0.value.text != nil }) { (more[x.arg], note) = (.string(w), "“\(w)” is \(x.what), so \(x.command) was used.") }
             if MotionWords.isBareFade(given[arg]?.text ?? x.said) { return fade(own, more, without: arg, note) }
         }
         return handed(to: x.command, without: arg, more, note)

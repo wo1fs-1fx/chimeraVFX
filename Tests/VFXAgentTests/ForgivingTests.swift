@@ -378,6 +378,8 @@ import VFXCore
                                   (["clip": "c1", "effect": "slide out", "direction": "right"], "leaves with Slide to Right"), (["clip": "c1", "effect": "slide in", "settings": ["from": "bottom"]], "arrives with Slide from Bottom"), (["clip": "c5", "effect": "fade out", "to": "black"], "Dip to Color (1 s")] as [([String: JSON], String)] {
                 let r = b.ok(.object(args.merging(["op": .string(op)]) { a, _ in a }))
                 #expect(r.message.contains(words), "\(op) \(args): \(r.all)")
+                // (Told by the words that came, where the way beside them makes it another one.)
+                if args["effect"] == "slide out" { #expect(r.warnings.contains("“slide out” is a motion, so apply_motion was used."), "\(r.all)") }
             }
         }
     }
