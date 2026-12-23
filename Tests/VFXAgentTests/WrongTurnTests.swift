@@ -454,6 +454,8 @@ import VFXRender
         // Nothing was taken away by a call that never had anything to delete.
         let e = try Bench.trip(), u = Talk(e)
         for _ in 0..<3 { #expect(!u.call("delete_clips", ["project": "trip", "clip": "all"]).text.contains("took it away")) }
+        _ = u.call("delete_clips", ["project": "trip", "clip": "c9"]); e.ok(["op": "add_text", "text": "Hi"])
+        #expect(u.call("delete_clips", ["project": "trip", "clip": "c9"]).text.hasPrefix("Error: There is no clip “c9”"))
     }
 
     /// The end is there already, or nothing is left after it: that isn't a mistake to put right.

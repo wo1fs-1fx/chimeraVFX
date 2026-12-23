@@ -229,7 +229,7 @@ struct Echo {
         // Deleting twice: that it is gone was the wish. (What could go on the empty timeline now is what was deleted.)
         let isEmpty = !reads && (idle || !r.ok) && id.map { read($0).data["clips"]?.double == 0 } ?? false
         let isGone = !r.ok && (op.name.hasPrefix("delete_") || op.name.hasPrefix("remove_")) && r.message.contains(" no ")
-        if old.answer.ok, isGone || isEmpty && old.answer.message.contains("The timeline is empty now") {
+        if old.answer.ok, !old.answer.message.hasPrefix("Nothing "), isGone || isEmpty && old.answer.message.contains("The timeline is empty now") {
             past[key]?.answer = old.answer
             let rest = op.name == "delete_project" ? nil : id.map { " " + CommandEngine.withoutNext(read($0).message) }
             return CommandResult("That is done: the same call took it away before.\(rest ?? "")", project: r.project)
