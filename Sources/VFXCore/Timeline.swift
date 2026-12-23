@@ -98,6 +98,38 @@ public enum Timeline {
         return links.isEmpty ? ids : ids.union(c.clips.filter { $0.link.map(links.contains) ?? false }.map(\.id))
     }
 
+    /// These clips and all they stay together with: what is linked to them, and what gives them their shape.
+    public static func together(_ ids: Set<ID>, in c: Comp) -> Set<ID> {
+        let groups = Groups(c.clips, magnetic: c.magnetic)
+        var all = ids, n = 0
+        while all.count > n {
+            n = all.count
+            let own = c.clips.filter { all.contains($0.id) }, names = Set(own.compactMap { groups[$0] })
+            all.formUnion(own.compactMap { $0.matte?.clip } + c.clips.filter { groups[$0].map(names.contains) ?? false }.map(\.id))
+        }
+        return all
+    }
+
+    /// Those of some clips that stay as they are when a stretch of time is cut out and they aren't to be cut: what reaches into it, with all it
+    /// stays together with. What only begins after it goes along with the pictures there.
+    public static func kept(_ keep: Set<ID>, _ from: Double, _ to: Double, in c: Comp) -> Set<ID> {
+        guard !keep.isEmpty else { return [] }
+        let a = c.snapToFrame(max(0, from)), b = c.snapToFrame(to), e = c.frame * 0.51, all = together(keep, in: c)
+        return together(Set(c.clips.filter { all.contains($0.id) && $0.start < b - e && $0.end > a + e }.map(\.id)), in: c)
+    }
+
+    /// What goes of a stretch of time when it is cut out: not the parts in which a clip of the magnetic main lane is kept.
+    public static func free(_ keep: Set<ID>, _ from: Double, _ to: Double, in c: Comp) -> [(from: Double, to: Double)] {
+        let a = c.snapToFrame(max(0, from)), b = c.snapToFrame(to), e = c.frame * 0.51, all = c.magnetic ? kept(keep, a, b, in: c) : []
+        var out: [(from: Double, to: Double)] = [], t = a
+        for k in lane(0, of: c) where all.contains(k.id) && k.start < b - e && k.end > a + e {
+            if k.start > t + e { out.append((t, k.start)) }
+            t = max(t, k.end)
+        }
+        if b > t + e { out.append((t, b)) }
+        return out
+    }
+
     /// The nearest lane with room, starting from `lane` and going up (or down for sound). Not one that is locked, and no other one that is
     /// hidden or muted: there the clip would be gone.
     public static func freeLane(from lane: Int, _ a: Double, _ b: Double, in c: Comp, down: Bool = false, except: Set<ID> = []) -> Int {
@@ -1164,13 +1196,15 @@ public enum Timeline {
     }
 
     /// Takes a stretch of time out of everything. Two clips that still meet keep the transition between them; those that lost theirs are given back.
+    /// Where a clip of the magnetic main lane is kept its time stays, with all that lies over it.
     @discardableResult public static func deleteRange(_ from: Double, _ to: Double, keep: Set<ID> = [], comp: ID, in p: inout Project) -> [(left: ID, right: ID)] {
         guard let c = p.comp(comp) else { return [] }
         let joined = c.clips.filter { $0.start > from - 0.01 && $0.start < to + 0.01 }.compactMap { k -> (left: ID, right: ID, how: Transition)? in
             guard let l = neighbor(k, after: false, in: c), let t = k.transitionIn ?? l.transitionOut else { return nil }
             return (l.id, k.id, t)
         }
-        cutOut(from, to, keep: keep, comp: comp, in: &p)
+        let all = kept(keep, from, to, in: c), own = c.magnetic ? together(Set(lane(0, of: c).map(\.id)).intersection(all), in: c) : []
+        for r in free(keep, from, to, in: c).reversed() { cutOut(r.from, r.to, keep: all.subtracting(own), whole: own, comp: comp, in: &p) }
         var lost: [(left: ID, right: ID)] = []
         for x in joined {
             guard let c = p.comp(comp), let l = c.clip(x.left), let r = c.clip(x.right), abs(l.end - r.start) < 0.01 else { lost.append((x.left, x.right)); continue }
@@ -1182,13 +1216,14 @@ public enum Timeline {
         return lost
     }
 
-    /// Takes a stretch of time out of everything and closes the gap. Clips in `keep` (music under it all) stay as they are. Those in `whole`
-    /// aren't cut in two: they begin with what they began with, and get shorter at their end. Their sound, and what gives them their shape,
-    /// stays with them.
+    /// Takes a stretch of time out of everything and closes the gap. Clips in `keep` that reach into it (music under it all) stay as they are,
+    /// with what is linked to them. Those in `whole` aren't cut in two: they begin with what they began with, and get shorter at their end.
+    /// Their sound, and what gives them their shape, stays with them.
     public static func cutOut(_ from: Double, _ to: Double, keep: Set<ID> = [], whole: Set<ID> = [], comp: ID, in p: inout Project) {
         guard let c = p.comp(comp) else { return }
         let a = c.snapToFrame(max(0, from)), b = c.snapToFrame(to), d = b - a, e = c.frame * 0.51, row = whole.isEmpty ? nil : Row(c.clips, magnetic: c.magnetic)
         guard d > e else { return }
+        let keep = kept(keep, a, b, in: c)
         /// The picture that a sound, or a matte, belongs to.
         func picture(_ k: Clip) -> ID? {
             guard let row, let x = row.groups.line(k).last else { return nil }
