@@ -308,6 +308,15 @@ import VFXCore
         #expect(try b.clip("c5").duration == 1.5)
     }
 
+    /// “A2” is no clip any more, and “zebra25” isn't it. (Two of them were moved.)
+    @Test func aShortNameBeginsAWord() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set", "clip": "c2", "name": "Zebra25"]); b.ok(["op": "set", "clip": "c3", "name": "Old Harbor"])
+        for n in ["A2", "ra", "25", "ld"] { b.no(["op": "move", "clip": .string(n), "to": 0], "There is no clip “\(n)”") }
+        for (n, id) in [("zeb", "c2"), ("ha", "c3"), ("harbor", "c3"), ("arbor", "c3"), ("oldh", "c3")] { #expect(b.ok(["op": "set", "clip": .string(n), "set": ["opacity": 80]]).message.contains("\(id) “") || b.k(id).prop("opacity").value == .number(80), "\(n)") }
+        b.no(["op": "add_clip", "media": "A2"])
+    }
+
     /// Seen 35 times in a row: “say which clip” was answered with a clip in each point.
     @Test func aClipInItsPoints() throws {
         func run(_ c: JSON) throws -> Clip { let b = Bench(); b.ok(["op": "create_project", "name": "Trip"]); b.ok(["op": "add_clip", "media": .string(Material.beach.path)]); b.ok(c); return try #require(b.c.clip("c2")) }

@@ -520,12 +520,16 @@ final class Finder {
     /// Whether a name has this in it. For what is deleted a word of it has to begin like that at least: “end” isn't “Weekend”.
     private func holds(_ name: String, _ k: String) -> Bool {
         guard Easing.key(name).contains(k) else { return false }
-        if !isWhole, !call.op.takesAway { return true }
+        return !isWhole && !call.op.takesAway && k.count > 3 || Finder.begins(name, k) { [isWhole] in !isWhole || $0.allSatisfy(\.isNumber) }
+    }
+
+    /// Whether a word of a name begins like that: “a2”, the name of a text that is gone, isn't “zebra25”. `rest`: what may follow.
+    private static func begins(_ name: String, _ k: String, _ rest: (Substring) -> Bool = { _ in true }) -> Bool {
         let w = Op.words(name)
         return w.indices.contains { i in
             var s = ""
             for x in w[i...] where s.count < k.count { s += x }
-            return s.hasPrefix(k) && (!isWhole || s.dropFirst(k.count).allSatisfy(\.isNumber))
+            return s.hasPrefix(k) && rest(s.dropFirst(k.count))
         }
     }
 
@@ -655,7 +659,7 @@ final class Finder {
         // “coast.wav” is another file than “coast.mp4”.
         let ending = (w as NSString).pathExtension, isFile = MediaProbe.kind(ending: ending) != nil
         func hasIt(_ m: MediaItem) -> Bool { !isFile || (m.place as NSString).pathExtension.lowercased() == ending.lowercased() }
-        for test in [{ $0.id.lowercased() == w.lowercased() }, { Easing.key($0.name) == k }, { bare($0.name) == k }, { Finder.file($0) == k }, { bare($0.name) == bare(w) && hasIt($0) }, { "m\(k)" == $0.id }, { k.count > 1 && Easing.key($0.name).contains(k) }] as [(MediaItem) -> Bool] {
+        for test in [{ $0.id.lowercased() == w.lowercased() }, { Easing.key($0.name) == k }, { bare($0.name) == k }, { Finder.file($0) == k }, { bare($0.name) == bare(w) && hasIt($0) }, { "m\(k)" == $0.id }, { k.count > 3 && Easing.key($0.name).contains(k) || k.count > 1 && Finder.begins($0.name, k) }] as [(MediaItem) -> Bool] {
             let m = all.filter(test)
             // (Two that play the same file are the same.)
             if !m.isEmpty { return m.allSatisfy { $0.path == m[0].path } ? [m[0]] : m }
