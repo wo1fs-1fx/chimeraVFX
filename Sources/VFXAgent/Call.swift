@@ -672,7 +672,7 @@ final class Draft {
                 let some = moved.filter { $0.project == id && $0.comp == c.id }, own = some.reduce(into: Set<ID>()) { $0.formUnion($1.own) }, others = some.reduce(into: Set<ID>()) { $0.formUnion($1.others) }
                 return e.base?.comp(c.id).flatMap { was in Edits.along(Edits.elsewhere(was, c).filter { others.contains($0.id) && !own.contains($0.id) }, c) }
             }
-            return along + late.filter { $0.project == id }.compactMap { $0.note(e.now) }
+            return late.filter { $0.project == id }.compactMap { $0.note(e.now) }.reduce(into: along) { if !$0.contains($1) { $0.append($1) } }
         }
     }
 

@@ -227,7 +227,7 @@ enum Output {
         let i = try Exporter.contactSheet(p, comp: c.id, times: times, columns: columns, width: width ?? (wide ? 1280 : 1120), engine: call.engine.tools.engine) { lacks.merge($0) { a, _ in a } }
         tell(lacks, c, call)
         // The lines and boxes of a title go without saying.
-        let extras = Set(Titles.all(c).joined().filter { $0.kind != .text }.map(\.id)), shown = Exporter.visible(c).filter { $0.kind != .adjustment && !extras.contains($0.id) }
+        let extras = Set(Titles.all(c).joined().filter { $0.kind != .text }.map(\.id)), shown = Exporter.visible(c).filter { $0.kind != .adjustment && !extras.contains($0.id) && !Check.isHeard($0, p) }
         func seen(_ t: Double) -> String { let floor = floor(p, c, at: t); return shown.filter { $0.contains(t) && $0.lane >= floor }.sorted { $0.lane < $1.lane }.map(\.label).joined(separator: " + ") }
         // Pictures of the same clips in a row are one line.
         var what: [(from: Int, to: Int, what: String)] = []

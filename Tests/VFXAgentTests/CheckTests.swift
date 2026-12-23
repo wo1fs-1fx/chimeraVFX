@@ -349,7 +349,7 @@ import VFXCore
         let group = b.ok(["op": "group", "clip": .string("\(song), \(voice)")])
         silent(group)
         silent(b.ok(["op": "move", "clip": .string(group.clip), "lane": 2]))
-        #expect(!b.ok(["op": "render_frame", "at": 2, "width": 64]).message.contains("(comp)"))
+        #expect(!b.ok(["op": "render_frame", "at": 2, "width": 64]).message.contains("(comp)") && !b.ok(["op": "contact_sheet", "count": 2]).message.contains(group.clip))
         let outer = b.ok(["op": "group", "clip": .string(group.clip)])
         silent(outer)
         silent(b.ok(["op": "set", "clip": .string(voice), "duration": 4]))

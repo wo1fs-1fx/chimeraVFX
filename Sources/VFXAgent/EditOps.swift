@@ -1927,7 +1927,7 @@ enum Editing {
                 var set: [String: JSON] = large ? ["scale": 100] : [:]
                 if k.fit == .fill { set["fit"] = "fit" }
                 if !at.isAnimated, at.value.point != .zero { set["position"] = "center" }
-                return "\(k.label) \(k.fit == .fill ? "fills the frame" : "is \(size.value.point.x.short)% large") like the picture before it, so \(Int((now.lost * 100).rounded()))% of it is cut off. To show all of it: \(Show.call("set", ["clip": .string(id), "set": .object(set)]))."
+                return "\(k.label) \(k.fit == .fill ? "fills the frame" : "is \(size.value.point.x.rounded().short)% large") like the picture before it, so \(Int((now.lost * 100).rounded()))% of it is cut off. To show all of it: \(Show.call("set", ["clip": .string(id), "set": .object(set)]))."
             }
             if let d = call.draft { if let p = try? call.projectID() { d.late.append((p, cut)) } } else if let s = call.edited.flatMap(cut) { call.warn(s) }
         }
