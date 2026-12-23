@@ -348,6 +348,8 @@ import VFXRender
     @Test func namesOfSignsAreNamesToo() throws {
         let b = Bench(), ids = ["!!!", "???", "C++", "C", "Rome!"].map { b.ok(["op": "create_project", "name": .string($0)]).project ?? "" }
         #expect(Set(ids).count == 5, "\(ids)")
+        // An id that isn't all of the name doesn't stand for it.
+        #expect(b.ok(["op": "list_projects"]).message.contains("\(ids[2]) “C++” ") && b.no(["op": "read_project", "project": "Paris"], "Projects: ").message.contains("\(ids[2]) (“C++”)"))
         for (name, i) in [("???", 1), ("c++", 2), ("c", 3), ("rome", 4)] { #expect(b.ok(["op": "create_project", "name": .string(name)]).project == ids[i], "\(name)") }
     }
 

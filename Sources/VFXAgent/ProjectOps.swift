@@ -127,7 +127,7 @@ extension Op {
             let list = q.isEmpty ? all : all.filter { p in [p.name, p.id].contains { k.isEmpty ? $0.contains(q) : Easing.key($0).contains(k) } }
             let bad = call.engine.host.store.problems().map(\.text)
             guard !list.isEmpty else { return CommandResult(all.isEmpty ? try call.engine.listing() : "No project has “\(q)” in its name. \(try call.engine.listing())", data: ["projects": []], warnings: bad) }
-            let lines = list.prefix(40).map { p in "\(p.id)\(Easing.key(p.id) == Easing.key(p.name) ? "" : " “\(p.name)”") \(p.width)×\(p.height) \(Show.time(p.duration)), \(Read.count(p.clips, "clip")), changed \(Show.ago(p.modified))\(p.id == open ? ", open in the app" : "")" }
+            let lines = list.prefix(40).map { p in "\(p.id)\(alike(p.id, p.name) ? "" : " “\(p.name)”") \(p.width)×\(p.height) \(Show.time(p.duration)), \(Read.count(p.clips, "clip")), changed \(Show.ago(p.modified))\(p.id == open ? ", open in the app" : "")" }
             return CommandResult("\(Read.count(list.count, "project")):\n" + lines.joined(separator: "\n") + (list.count > 40 ? "\n… and \(list.count - 40) more; narrow it down with “query”" : ""),
                                  data: ["projects": .array(list.prefix(40).map { ["id": .string($0.id), "name": .string($0.name)] })], warnings: bad)
         },
@@ -295,7 +295,7 @@ extension Op {
     }
 
     /// Whether two names stand for one project: "birthday_video" and "Birthday Video" do, “C” and “C++” don't, nor do two that are only signs.
-    private static func alike(_ a: String, _ b: String) -> Bool {
+    static func alike(_ a: String, _ b: String) -> Bool {
         let k = Easing.key(a)
         return k.isEmpty ? a.lowercased() == b.lowercased() : k == Easing.key(b) && a.filter("+#".contains) == b.filter("+#".contains)
     }

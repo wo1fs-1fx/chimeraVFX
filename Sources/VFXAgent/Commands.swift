@@ -237,7 +237,7 @@ public final class CommandEngine: @unchecked Sendable {
     func listing() throws -> String {
         let all = try host.projects()
         if all.isEmpty { return host.store.problems().isEmpty ? "There are no projects yet: make one with create_project." : "None of the projects can be opened: list_projects says why." }
-        return "Projects: " + all.prefix(12).map { "\($0.id)\(Easing.key($0.id) == Easing.key($0.name) ? "" : " (“\($0.name)”)")" }.joined(separator: ", ") + (all.count > 12 ? " and \(all.count - 12) more" : "") + "."
+        return "Projects: " + all.prefix(12).map { "\($0.id)\(Op.alike($0.id, $0.name) ? "" : " (“\($0.name)”)")" }.joined(separator: ", ") + (all.count > 12 ? " and \(all.count - 12) more" : "") + "."
     }
 
     // MARK: Several commands as one
