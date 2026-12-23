@@ -460,8 +460,8 @@ public enum Effects {
         guard let g = call[name] else { return [] }
         let j = Call.unpacked(g), isWritten = j.text?.contains { "(=".contains($0) } ?? false
         let list = try isWritten ? [written(j.text ?? "")] : j.array?.flatMap(read) ?? (j.object != nil ? read(j) : (j.strings ?? []).map(written))
-        // “Strong vignette” is a vignette and how much of it, and so is “vignette, strong”.
-        return list.flatMap(apart).map { w in let x = written(w.name); return Wanted(name: x.name, settings: x.settings.merging(w.settings) { a, _ in a }, preset: w.preset ?? x.preset) }.reduce(into: []) { all, w in
+        // “Strong vignette” is a vignette and how much of it, and so is “vignette, strong”. (A new clip with the effect “none” comes without one.)
+        return list.filter { !Echo.making.contains(call.op.name) || !Words.noLook($0.name) }.flatMap(apart).map { w in let x = written(w.name); return Wanted(name: x.name, settings: x.settings.merging(w.settings) { a, _ in a }, preset: w.preset ?? x.preset) }.reduce(into: []) { all, w in
             if let i = all.indices.last, all[i].preset == nil, w.settings.isEmpty, Read.degree(w.name) != nil { all[i].preset = w.name; return }
             // (For a song “a little warmth” is the preset of that name, and no color.)
             if Words.preset(w.name, [.audio]) != nil, let on = try? call.finder(call.project()).clips(), on.allSatisfy({ $0.kind == .audio }) { all.append(w); return }
@@ -659,10 +659,23 @@ public enum Effects {
         return b.min.x < 2 - c.size.x / 2 && b.min.y < 2 - c.size.y / 2 && b.max.x > c.size.x / 2 - 2 && b.max.y > c.size.y / 2 - 2
     }
 
+    /// “None” is no effect, and what is on these clips doesn't go by a guess.
+    private static func notNone(_ names: [String], _ call: Call) throws {
+        guard let n = names.first(where: { Words.noLook($0) && Words.known($0, nil) == nil }) else { return }
+        // (What a generator shows is an effect, too, and stays.)
+        func own(_ k: Clip) -> [Effect] { k.effects.filter { EffectRegistry.shared[$0.type]?.kind != .generator } }
+        let clips = try call.finder(call.project()).editable(), on = clips.filter { !own($0).isEmpty }, isAll = on.allSatisfy { own($0).count == $0.effects.count }
+        guard clips.allSatisfy({ Finder.effect(n, $0) == nil }) else { return }
+        if on.isEmpty { throw CommandError("“\(n)” is no effect, and \(clips.count == 1 ? "\(clips[0].label) has none" : "none of these clips has one") to take off.") }
+        let one = on.count == 1 ? on[0] : nil, there = one.map { k in "\(k.label) has \(Read.list(own(k).map { Show.effect($0, k) })). To take \(own(k).count == 1 ? "that" : "them") off" } ?? "To take all effects off \(Finder.some(on))"
+        throw CommandError("“\(n)” is no effect. \(there): \(Show.call("remove_effect", ["clip": .string(on.map(\.id).joined(separator: ", ")), "effect": .string(isAll ? "all" : on.flatMap(own).map(\.id).joined(separator: ", "))])).")
+    }
+
     static func add(_ call: Call) throws -> CommandResult {
         var list = try wanted(call), kinds: Set<EffectDef.Kind> = [.filter, .audio]
         let preset = try call.text("preset")
         guard !list.isEmpty else { throw CommandError("Say which effect; list_effects finds one.") }
+        try notNone(list.map(\.name), call)
         var settings = try call.settings()
         // "vhs.mix" is for the VHS alone.
         if case let own = list.map({ Words.known($0.name, kinds) }), case let sorted = heads(settings.merging(call.rest) { a, _ in a }, own: own.compactMap { $0 }), let odd = sorted.keys.sorted().first(where: { !$0.isEmpty }) {
@@ -747,6 +760,9 @@ public enum Effects {
                 if e.place.command == "add_generator" { throw over(on, e.place, list[0], settings.merging(call.rest) { a, _ in a }, preset, call) }
                 if let d = handed(over: e.place, list[0].settings.merging(settings) { a, _ in a }, list[0].preset ?? preset, call) { throw d }
                 throw CommandError(e.description)
+            } catch let e as CommandError where on.count > 1 && !["freeze_frame", first?.label ?? ""].contains(where: e.message.contains) && (isAll(call) || on.allSatisfy { $0.kind == first?.kind }) {
+                // (What is offered for one of them is for the others, too, unless it is about that one.)
+                throw CommandError(e.message.replacingOccurrences(of: "\"clip\": \"\(first?.id ?? "")\"", with: "\"clip\": \(call["clip"]?.string() ?? "\"all\"")"))
             }
         }
         settings = call.takeRest().reduce(into: settings) { $0[$1.name] = $1.value }
@@ -1407,6 +1423,7 @@ public enum Effects {
         let clips = try call.finder(call.project()).editable()
         // "enabled": "toggle", for “toggle_effect”
         let flips = Easing.key(call["enabled"]?.text ?? "") == "toggle", isShut = try !flips && call.flag("enabled") == false
+        try notNone((try? call.names("effect")) ?? [], call)
         // Several at once, each for itself. What stands beside the effect is about the one that is named there.
         func apart(_ list: [(effect: String?, settings: [String: JSON])], named: String? = nil, _ note: String) -> Detour? {
             let steps: [JSON] = list.map { x in
