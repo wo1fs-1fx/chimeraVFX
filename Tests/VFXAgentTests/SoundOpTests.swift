@@ -391,6 +391,9 @@ import VFXRender
         let v = try Bench.trip(), film = try add(v, Material.talk, at: 0, lane: 0, spoken: true)
         v.ok(["op": "speed_ramp", "clip": .string(film), "points": [["at": 0, "speed": 1], ["at": 3, "speed": 2]]])
         for j in [["op": "remove_silence"], ["op": "remove_silence", "clip": .string(film)], ["op": "add_captions"]] as [JSON] { v.no(j, "\(film) “talk” has a speed ramp.", #"set {"project": "trip", "clip": "\#(film)", "set": {"speed": 1}}"#, "That takes the ramp away.") }
+        let deep = v.ok(["op": "group", "clip": .string(film), "name": "Film"]).clip
+        for j in [["op": "remove_silence"], ["op": "remove_silence", "clip": .string(deep)], ["op": "add_captions"]] as [JSON] { v.no(j, "\(film) “talk” in the group \(deep) “Film” has a speed ramp.", #"set {"project": "trip", "clip": "\#(film)", "set": {"speed": 1}}, then "#, #" {"project": "trip", "clip": "\#(film)"}. That takes the ramp away."#) }
+        v.ok(["op": "ungroup", "clip": .string(deep)])
         // Beside somebody else who talks it is only told that nothing was done to them.
         _ = try add(v, Material.voice, at: 20, lane: -1, spoken: true)
         let inside = try add(v, Material.voice, at: 30, lane: -1, spoken: true), talk = v.ok(["op": "group", "clip": .string(inside), "name": "Talk"]).clip

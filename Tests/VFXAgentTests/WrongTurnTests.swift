@@ -1272,6 +1272,10 @@ import VFXRender
         let b = try Bench.colors()
         let r = b.no(["op": "create_project", "format": "vertical", "fps": 30, "background": "black", "name": "Trip"], "is there already")
         #expect(r.message.contains(#"It is 640×360. To make it 1080×1920: update_project {"project": "trip", "format": "1080x1920"}"#), "\(r.message)")
+        // The rate and the color go along, and only where they are others.
+        for (more, call, says) in [(["format": "vertical 60fps"], #""format": "1080x1920", "fps": 60}"#, "It is 640×360 with 30 fps. To make it 1080×1920 with 60 fps: "), (["format": "square", "fps": 24, "background": "navy"], #""format": "1080x1080", "fps": 24, "background": "navy"}"#, "with 24 fps and the background navy: ")] as [([String: JSON], String, String)] {
+            b.no(.object(more.merging(["op": "create_project", "name": "Trip"]) { $1 }), says + #"update_project {"project": "trip", "# + call)
+        }
         // The usual frame is written without being asked for.
         #expect(b.ok(["op": "create_project", "format": "1920x1080", "name": "Trip"]).message.contains("nothing new was made"))
         b.ok(["op": "update_project", "project": "trip", "format": "1080x1920"])
@@ -1298,6 +1302,8 @@ import VFXRender
         let b = try Bench.colors(), app = CommandEngine(host: Screen(FileHost(store: b.store), "trip"))
         let r = app.run(["op": "create_project", "name": "Trip", "format": "vertical"], who: "hydra")
         #expect(!r.ok && r.message.contains(#"open in the app, so nothing new was made. It is project trip, 640×360, 0:10.00 long, with 6 clips. To change that one: update_project {"project": "trip", "format": "1080x1920"}. For a new video use another name: create_project {"name": "Trip 2", "format": "vertical"}."#), "\(r.message)")
+        let rate = app.run(["op": "create_project", "name": "Trip", "format": "vertical 60fps"], who: "hydra").message
+        #expect(rate.contains(#"To change that one: update_project {"project": "trip", "format": "1080x1920", "fps": 60}."#), "\(rate)")
         #expect(b.store.list().count == 1 && app.run(["op": "create_project", "name": "Trip 2"], who: "hydra").ok)
         // One that isn't on the screen stays what it is, and the new one is told apart by its id: asked which is meant, a model that was to make
         // a new video worked on the old one.
