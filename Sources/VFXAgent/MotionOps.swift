@@ -525,7 +525,8 @@ enum Motion {
     /// The animated properties with these names; all of them without any.
     private static func chosen(_ k: Clip, _ names: [String], _ f: Finder) throws -> [Slot] {
         let all = moving(k)
-        if names.isEmpty || names.contains(where: { ["all", "everything"].contains(Easing.key($0)) }) { return all }
+        // (The hold of a still is no movement.)
+        if names.isEmpty || names.contains(where: { ["all", "everything"].contains(Easing.key($0)) }) { return Edits.shown(k).isStill ? all.filter { $0.owner != .clip || $0.spec.id != "timeRemap" } : all }
         return try names.map { n in
             let s = try f.slot(n, k)
             guard s.prop(k).isAnimated else { throw CommandError("\(s.name) of \(k.label) has no keyframes.\(all.isEmpty ? " Nothing on it moves." : " These have: \(all.map(\.name).joined(separator: ", ")).")") }
@@ -658,14 +659,15 @@ enum Motion {
                 }
                 for s in try ways.isEmpty || !others.isEmpty ? chosen(k, others, f) : [] {
                     if s.spec.id == "timeRemap", s.owner == .clip {
-                        // Without its ramp the clip plays on from where it started, as long as there is footage.
-                        let from = s.prop(k).keys.first?.v.number ?? k.sourceIn, room = (Timeline.sourceLength(k, in: p) ?? .infinity) - from
-                        let twins = Edits.twins(k, f.comp).map(\.id)
+                        // Without its ramp the clip plays on from where it starts, the same way round, as long as there is footage.
+                        let from = k.sourceTime(at: 0), back = k.playsBackwards, room = back ? from : (Timeline.sourceLength(k, in: p) ?? .infinity) - from
+                        guard room > f.comp.frame else { throw CommandError("\(k.label) shows the last frame of its file, so there is nothing to play on with.") }
+                        let twins = Edits.twins(k, f.comp).map(\.id), long = k.duration > room ? f.comp.rate.time(ofFrame: f.comp.rate.frame(at: room)) : k.duration
                         for i in [k.id] + twins {
-                            Edits.change(i, f.comp.id, in: &p) { $0.props["timeRemap"] = nil; $0.sourceIn = from }
-                            if k.duration > room { Timeline.setLength(i, f.comp.rate.time(ofFrame: f.comp.rate.frame(at: room)), comp: f.comp.id, in: &p) }
+                            Edits.change(i, f.comp.id, in: &p) { $0.props["timeRemap"] = nil; $0.sourceIn = back ? max(0, from - long) : from; $0.speed = 1; $0.reversed = back }
+                            if long < k.duration { Timeline.setLength(i, long, comp: f.comp.id, in: &p) }
                         }
-                        said.append("plays at normal speed again\(Edits.with(twins))")
+                        said.append("plays \(back ? "backwards " : "")at normal speed again\(Edits.with(twins))")
                         continue
                     }
                     let v = now(s, k, at: k.duration / 2)

@@ -165,7 +165,7 @@ import VFXRender
         // One command alone.
         let text = b.no(["op": "add_text", "text": "Hi", "motion": "Draw On"], "“Draw On” is for shape clips; “Hi” is a text clip.")
         #expect(text.warnings.isEmpty && !b.ok(["op": "add_text", "text": "Hi"]).warnings.isEmpty, "\(text)")
-        #expect(b.no(["op": "move", "clip": "Solid", "after": "c1"], "next to itself").warnings.contains { $0.contains("“Solid” fits 5 clips") })
+        #expect(b.no(["op": "move", "clip": "Solid", "after": "c1"], "next to itself").warnings.contains { $0.contains("“Solid” fits 5 clips") && $0.hasSuffix("; it was read as all of them. Use ids to pick.") })
         // No call is offered for what a later step took away.
         let twice: JSON = ["op": "add_text", "text": "Hello", "at": 5, "duration": 2, "as": "x"], kept = b.ok(["op": "batch", "ops": [twice, ["op": "set", "clip": "$x.clip", "set": ["color": "gold"]]]])
         #expect(kept.warnings.contains { $0.contains("c6 “Hello” says the same already") && $0.contains("If that one was meant: delete_clips {\"clip\": ") }, "\(kept)")

@@ -50,6 +50,10 @@ enum Transitions {
     @Sendable static func pair(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         // "position": 6 is a time.
         if given["at"] == nil, let v = given["side"], v.text?.contains(where: \.isNumber) ?? true, Read.number(v) != nil || TimeText.read(v, rate: FrameRate(30), length: 0) != nil { (given["at"], given["side"]) = (v, nil) }
+        // "at": "c5 → c6 at 0:06.00" is a cut as answers write it.
+        func isCut(_ v: JSON?) -> Bool { v?.text?.range(of: #"^\s*[cC]\d+\s*(→|[-–=]+>)\s*[cC]\d+"#, options: .regularExpression) != nil }
+        if given["clip"] == nil, isCut(given["at"]) { given["clip"] = given.removeValue(forKey: "at") }
+        if given["clip"] == nil, let k = rest.keys.sorted().first(where: { ["at", "cut"].contains(Easing.key($0)) && isCut(rest[$0]) }) { given["clip"] = rest.removeValue(forKey: k) }
         // How long it takes is no setting of it.
         if given["duration"] == nil, var s = given["settings"]?.object, let d = s.removeValue(forKey: "duration") { (given["duration"], given["settings"]) = (d, .object(s)) }
         if given["clip"] == nil, let k = rest.keys.first(where: { ["all", "allcuts", "allclips", "everycut"].contains(Easing.key($0)) }), rest[k]?.bool == true { (given["clip"], rest[k]) = ("all", nil); return }
