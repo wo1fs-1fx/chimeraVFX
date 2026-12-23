@@ -89,12 +89,12 @@ enum Read {
             // "is a text clip" → "are text clips"
             var s = g.form.replacingOccurrences(of: "\u{1} is an? (\\w+) clip", with: "\u{1} are $1 clips", options: .regularExpression)
             if s != g.form { s = s.replacingOccurrences(of: " and has ", with: " and have ") }
-            for (a, b) in [("has", "have"), ("is", "are"), ("was", "were"), ("lies", "lie"), ("runs", "run"), ("goes", "go"), ("shows", "show"), ("appears", "appear"), ("had", "had")] { s = s.replacingOccurrences(of: "\u{1} \(a) ", with: "\u{1} \(b) ") }
-            s = s.replacingOccurrences(of: ". Give it another", with: ". Give them another").replacingOccurrences(of: "\u{1} arrives, in its first", with: "\u{1} arrive, in their first")
+            for (a, b) in [("has", "have"), ("is", "are"), ("was", "were"), ("lies", "lie"), ("runs", "run"), ("goes", "go"), ("shows", "show"), ("appears", "appear"), ("had", "had"), ("also arrives", "also arrive")] { s = s.replacingOccurrences(of: "\u{1} \(a) ", with: "\u{1} \(b) ") }
+            s = s.replacingOccurrences(of: ". Give it another", with: ". Give them another").replacingOccurrences(of: "\u{1} arrives, in its first", with: "\u{1} arrive, in their first").replacingOccurrences(of: ", in its first ", with: g.form.hasPrefix("\u{1} also arrives") ? ", in their first " : ", in its first ")
             // Named once; a command further on takes all of them, or the first where it works on one clip.
             if let r = s.range(of: "\u{1}") { s = s.replacingCharacters(in: r, with: who) }
             let ids = g.names.map { String($0.prefix { $0 != " " }) }
-            for op in ["set", "fit_media"] { s = s.replacingOccurrences(of: "\(op) {\"clip\": \"\u{1}\"", with: "\(op) {\"clip\": \"\(ids.joined(separator: ", "))\"") }
+            for op in ["set", "fit_media", "clear_animation"] { s = s.replacingOccurrences(of: "\(op) {\"clip\": \"\u{1}\"", with: "\(op) {\"clip\": \"\(ids.joined(separator: ", "))\"") }
             return s.replacingOccurrences(of: "\u{1}", with: ids[0])
         }
     }

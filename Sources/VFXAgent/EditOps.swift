@@ -68,15 +68,8 @@ extension Op {
             let from = given["duration"].flatMap(second).flatMap { d in second(end).flatMap { $0 > d ? JSON.number(($0 - d).tidy) : nil } }
             // ("except": "song" is what isn't cut.)
             let stay = given["except"] ?? rest["keep"] ?? .null
-            guard var a = given["start"] ?? given["in"] ?? from, second(a) != 0 else { throw Detour(op: cut, args: rest.merging(["from": last, "to": "end", "keep": stay, "comp": given["comp"] ?? .null]) { $1 }, note: whole ? "All clips can't end at the same time, so this was read as the end of the video." : "No “clip” was named, so this is about the whole video.") }
-            var b = end
-            if let x = second(a), let y = second(b), y > 0, x > y { swap(&a, &b) }
-            // (Nothing goes from "end-2" to a time that is counted from the front, and nothing has to be done for a video that ends at its end.)
-            func late(_ j: JSON) -> Bool { j.text.map { Easing.key($0).hasPrefix("end") && !$0.lowercased().contains("end of") } ?? false }
-            var ways: [String] = []
-            if !late(end) { ways.append("To let the whole video end at \(end.text ?? "that"): \(Show.call("delete_range", ["from": last, "to": "end", "keep": stay])).") }
-            if !late(a) || late(end) { ways = [Editing.keeping(a, b, but: stay)] + ways + ["To take \(a.text ?? "that") to \(b.text ?? "that") out of it: \(Show.call("delete_range", ["from": a, "to": b, "keep": stay]))."] }
-            throw CommandError("trim needs “clip”: which one to make shorter. \(ways.joined(separator: " "))")
+            // (Both ends are told by `Editing.part`, which knows how long the video is.)
+            guard let a = given["start"] ?? given["in"] ?? from, second(a) != 0 else { throw Detour(op: cut, args: rest.merging(["from": last, "to": "end", "keep": stay, "comp": given["comp"] ?? .null]) { $1 }, note: whole ? "All clips can't end at the same time, so this was read as the end of the video." : "No “clip” was named, so this is about the whole video.") }
         }, run: Editing.trim),
         Op("move", .clips, .changes, "Moves clips to another time, place in the row or lane", [
             .clips, Arg("to", .time, "New start on the timeline", aliases: ["at", "start", "time", "position", "start_time"]), Arg("by", .text, "Seconds later; negative is earlier", aliases: ["offset", "delta", "shift"]),
@@ -548,9 +541,33 @@ enum Editing {
         return CommandResult("Cut \(cuts == 1 ? "once" : "\(cuts) times"): \(list.prefix(24).map { "\($0.name) \($0.span)" }.joined(separator: ", "))\(list.count > 24 ? " and \(list.count - 24) more" : "").\(linked)", data: data(parts, ["clip": .str(parts.last)]))
     }
 
+    /// Both ends and no clip are about a part of the video. Is it what stays, or what goes?
+    private static func part(_ call: Call, _ c: Comp) -> CommandError? {
+        let all = c.duration, e = c.frame / 2, stay = call["except"] ?? call.takeRest { Easing.key($0) == "keep" }.first?.value ?? .null
+        func second(_ j: JSON) -> Double? { TimeText.read(j, rate: c.rate, length: all) }
+        /// Counted from the end.
+        func late(_ j: JSON) -> Bool { j.text.map { Easing.key($0).hasPrefix("end") && !$0.lowercased().contains("end of") } ?? false }
+        guard all > 0, let end = call["end"] ?? call["out"] else { return nil }
+        let last: JSON = end.text.map { $0.hasPrefix("-") ? .string("end\($0)") : end } ?? end
+        guard var a = call["start"] ?? call["in"] ?? call["duration"].flatMap(second).flatMap({ d in second(last).flatMap { $0 > d ? JSON.number(($0 - d).tidy) : nil } }) else { return nil }
+        var b = last
+        if let x = second(a), let y = second(b), y > 0, x > y { (a, b) = (b, a) }
+        let head = "trim needs “clip”: which one to make shorter."
+        if let x = second(a), x > all - e { return CommandError("\(head) The whole video is only \(Show.seconds(all)) long.") }
+        let isOver = second(b).map { $0 > all - e } ?? false
+        if isOver, second(a).map({ $0 < e }) ?? false { return CommandError("\(head) \(a.text ?? "0") to \(b.text ?? "the end") is all of the video.") }
+        if isOver, !late(b) { b = "end" }
+        var ways: [String] = []
+        // (Nothing goes from "end-2" to a time that is counted from the front, and nothing has to be done for a video that ends at its end or before.)
+        if !late(last), !(second(last).map { $0 > all - e } ?? false) { ways.append("To let the whole video end at \(end.text ?? "that"): \(Show.call("delete_range", ["from": last, "to": "end", "keep": stay])).") }
+        if late(a) == late(last) || !late(a) { ways = [keeping(a, b, but: stay)] + ways + ["To take \(a.text ?? "that") to \(b.text ?? "that") out of it: \(Show.call("delete_range", ["from": a, "to": b, "keep": stay]))."] }
+        return CommandError("\(head) \(ways.joined(separator: " "))")
+    }
+
     static func trim(_ call: Call) throws -> CommandResult {
         guard call.has("clip") else {
             let f = try call.finder(call.project()), all = f.comp.duration
+            if let e = part(call, f.comp) { throw e }
             var way = ""
             if let d = call["duration"].flatMap({ TimeText.read($0, rate: f.comp.rate, length: all) }), d > 0 {
                 way = " “duration” is the new length of a clip."
