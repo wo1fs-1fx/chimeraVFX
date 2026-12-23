@@ -69,7 +69,7 @@ enum Media {
     }
 
     /// Files that are going to be in the project. Of what lies in a folder for temporary things it gets a copy of its own.
-    static func kept(_ list: [MediaItem], _ call: Call) throws -> [MediaItem] {
+    static func kept(_ list: [MediaItem], _ call: Call, replaces: Bool = false) throws -> [MediaItem] {
         let p = try call.project(), stock = Dictionary(p.media.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
         call.engine.remember(filesOf: list.map(\.path), in: p.id)
         var copied = false
@@ -79,13 +79,13 @@ enum Media {
             n.path = Places.path(own, project: p.id)
             n.bookmark = nil
             copied = copied || stock[n.path] == nil
-            if own.lastPathComponent != u.lastPathComponent, let old = stock["asset:" + u.lastPathComponent] {
-                call.warn("The project has another “\(u.lastPathComponent)” already, \(old.id). To put this one in its place, in all its clips: \(Show.call("relink_media", ["project": .string(p.id), "media": .string(old.id), "file": .string(m.path)])).")
+            if !replaces, own.lastPathComponent != u.lastPathComponent, let old = stock["asset:" + u.lastPathComponent] {
+                call.onceDone("The project has another “\(u.lastPathComponent)” already, \(old.id). To put this one in its place, in all its clips: \(Show.call("relink_media", ["project": .string(p.id), "media": .string(old.id), "file": .string(m.path)])).")
             }
             return n
         }
         // Once for each project, and not with every file.
-        if copied, !stock.keys.contains(where: { $0.hasPrefix("asset:") }) { call.warn("What lies in a folder for temporary things is copied into the project, so it stays when that folder is emptied.") }
+        if copied, !stock.keys.contains(where: { $0.hasPrefix("asset:") }) { call.onceDone("What lies in a folder for temporary things is copied into the project, so it stays when that folder is emptied.") }
         return out
     }
 
@@ -124,26 +124,116 @@ enum Media {
         }
     }
 
+    /// What our lists say about a file behind its name: "video 1920×1080, 6 s long, 30 fps, silent, not on the timeline (sky, water)".
+    private static let facts = #"^[ ,(–-]*(video|image|audio)\b( \d+[×x]\d+)?(,? ([\d.:]+( \([\d.]+ s\)| s)? long|[\d.]+ s\b|[\d.]+ fps|silent|\d+ bpm|\d+ shots?|not on the timeline|used \d+×))*( \((?![^()]*\bm\d+\b)([^()]|\([^()]*\))*\))*|^ \(on the timeline as [^()]*\)"#
+
+    /// The ids, names and paths in what is to name media, however they are written: a list, one text with commas, “and” or line breaks, lines of our own
+    /// lists, {"path": …}. What fits nothing stays in it, to be told.
+    static func names(_ j: JSON, _ f: Finder, _ call: Call) -> [String] {
+        let media = f.project.media, ids = Dictionary(media.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let exact = Set(media.flatMap { [$0.id, $0.name, ($0.place as NSString).lastPathComponent] }.map { $0.lowercased() })
+        func trimmed(_ s: String) -> String { s.trimmingCharacters(in: CharacterSet(charactersIn: ",;").union(.whitespacesAndNewlines)).replacingOccurrences(of: #"^(and|&|\+)(\s+|$)|\s+(and|&|\+)$"#, with: "", options: [.regularExpression, .caseInsensitive]) }
+        func isPath(_ w: String) -> Bool { ["/", "~", "file://"].contains { w.hasPrefix($0) } }
+        func ends(_ w: String) -> Bool { MediaProbe.kind(ending: (Tools.plain(w) as NSString).pathExtension) != nil }
+        func isID(_ w: String) -> Bool { w.range(of: #"^[mMcC]\d+$"#, options: .regularExpression) != nil }
+        /// One file, whatever signs are in its name.
+        func one(_ w: String) -> String? { [w, Tools.plain(w)].first { exact.contains($0.lowercased()) || !$0.isEmpty && FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath) } }
+        func fits(_ w: String) -> Bool { one(w) != nil || isPath(Tools.plain(w)) && ends(w) || !f.item(w).isEmpty }
+        /// In the folder the other files came from. (Two of that name are told by who looks there again.)
+        func isBeside(_ w: String) -> Bool { do { return try beside(Tools.plain(w), f.project, call) != nil } catch { return true } }
+        /// "m1 and m2", "m1 m2", "m1–m3", "/a/x.mp4 /a/y.mp4": what can't be a single name.
+        func several(_ w: String) -> [String]? {
+            let words = w.split { " \t&+".contains($0) }.map(String.init).filter { $0.lowercased() != "and" }
+            if words.count > 1, words.allSatisfy(isID) { return words }
+            if w.range(of: #"^m\d+\s*(-|–|—|to|\.\.+|…)\s*m\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+                let n = w.split { !$0.isNumber }.compactMap { Int($0) }, all = media.filter { m in isID(m.id) && Int(m.id.dropFirst()).map { $0 >= n.min()! && $0 <= n.max()! } ?? false }
+                return n.allSatisfy { ids["m\($0)"] != nil } ? all.map(\.id) : nil
+            }
+            let parts = w.replacingOccurrences(of: #"\s+(and|&|\+)\s+|\s+(?=["'“‘]?(/|~/|file://))"#, with: "\n", options: [.regularExpression, .caseInsensitive]).components(separatedBy: "\n")
+            guard parts.count > 1, parts.allSatisfy({ several($0) != nil || fits($0) }) || parts.allSatisfy({ fits($0) || ends($0) }) && !isBeside(w) else { return nil }
+            return parts.flatMap { several($0) ?? [one($0) ?? Tools.plain($0)] }
+        }
+        /// With commas between them, which names may have as well: as much as is one name stays one.
+        func list(_ text: String) -> [String] {
+            let s = trimmed(text)
+            guard !s.isEmpty else { return [] }
+            if let w = one(s) { return [w] }
+            // All of it is known, whatever stands between the names and in them: “Rome, Italy and salt and pepper” can be two.
+            var all: [Range<String.Index>] = [], sure: [String] = [], from = s.startIndex
+            while s.utf8.count < 40_000, let r = s.range(of: #"\s*[,;]\s*((and|&)\s+)?|\s+(and|&|\+)\s+"#, options: [.regularExpression, .caseInsensitive], range: from..<s.endIndex) { all.append(from..<r.lowerBound); from = r.upperBound }
+            all.append(from..<s.endIndex)
+            var i = 0
+            while i < all.count, let (n, name) = (i + 1...min(all.count, i + 6)).reversed().lazy.compactMap({ n in one(String(s[all[i].lowerBound..<all[n - 1].upperBound])).map { (n, $0) } }).first { sure.append(name); i = n }
+            if i == all.count { return sure }
+            let parts = s.split { ",;".contains($0) }, far = parts.count > 2000 ? 1 : 6
+            var out: [String] = []
+            i = 0
+            func join(_ n: Int) -> String { trimmed(String(s[parts[i].startIndex..<parts[n - 1].endIndex])) }
+            while i < parts.count {
+                let w = join(i + 1), last = min(parts.count, i + far)
+                if w.isEmpty { i += 1; continue }
+                let sure = (i + 1...last).reversed().lazy.compactMap { n in one(join(n)).map { (n, $0) } }.first
+                if let (n, name) = sure, n > i + 1 { out.append(name); i = n; continue }
+                if last > i + 1, !isPath(w), !ends(w), !fits(trimmed(String(parts[i + 1]))), let n = (i + 2...last).reversed().first(where: { (parts.count < 7 || ends(join($0))) && isBeside(join($0)) }) { out.append(Tools.plain(join(n))); i = n; continue }
+                if let more = sure.map({ [$0.1] }) ?? several(w) ?? (parts.count > 2000 || ends(w) || !f.item(w).isEmpty ? [Tools.plain(w)] : nil) { out += more; i += 1; continue }
+                // What isn't there goes on up to its ending: “/a/Rome, Italy.mp4”.
+                if let n = (i + 1..<max(last, i + 1)).first(where: { k in let p = trimmed(String(parts[k])); return isPath(p) || ends(p) || !f.item(p).isEmpty }), case let p = trimmed(String(parts[n])), !isPath(p), f.item(p).isEmpty { out.append(Tools.plain(join(n + 1))); i = n + 1; continue }
+                if parts.count == 1 || w.range(of: #"^(\d[\d:. ()s]*long|[\d.]+ fps|silent|\d+ (bpm|shots?)|not on the timeline|used \d+×)$"#, options: .regularExpression) == nil { out.append(Tools.plain(w)) }
+                i += 1
+            }
+            return out
+        }
+        func text(_ s: String) -> [String] {
+            var s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let w = one(s) { return [w] }
+            if s.hasPrefix("["), s.hasSuffix("]") { s = String(s.dropFirst().dropLast()) }
+            let lines = s.split(whereSeparator: \.isNewline).map(String.init)
+            if lines.count > 1 { return lines.flatMap(text) }
+            if s.utf8.count > 40_000 { return list(s) }
+            // "- m1 “coast”", "2. m2 “street”"
+            if let r = s.range(of: #"^([-*•–]|\d+[.)])\s+(?=[mM]\d+\b|["'“‘]?(/|~/|file://))"#, options: .regularExpression) { s = String(s[r.upperBound...]) }
+            // An id and the name behind it are one file, and what it is like says nothing new.
+            var out: [String] = [], from = s.startIndex, at = s.startIndex
+            while let r = s.range(of: #"(?<![\p{L}\p{N}/._-])[mM]\d+(?![\p{L}\p{N}/._-])"#, options: .regularExpression, range: at..<s.endIndex) {
+                at = r.upperBound
+                guard let m = ids[s[r].lowercased()] else { continue }
+                let name = [m.name, (m.place as NSString).lastPathComponent].map(NSRegularExpression.escapedPattern).joined(separator: "|")
+                if let n = s.range(of: #"^\s*[:=–—-]?\s*[“"„«‘'`(](\#(name))([”"“»’'`)]|$)"#, options: [.regularExpression, .caseInsensitive], range: at..<s.endIndex) { at = n.upperBound } else if s.range(of: #"^ (video|image|audio)\b"#, options: .regularExpression, range: at..<s.endIndex) == nil { continue }
+                out += list(String(s[from..<r.lowerBound])) + [m.id]
+                if let n = s.range(of: facts, options: .regularExpression, range: at..<s.endIndex) { at = n.upperBound }
+                for x in [" (\((m.place as NSString).lastPathComponent))", " MISSING: \(m.path)", " \(m.path)", " notes: \(m.notes ?? "")"] where s[at...].hasPrefix(x) { at = s.index(at, offsetBy: x.count) }
+                // Up to the next comma it is still about this one.
+                let end = s.range(of: #"[,;]|\s(and|&|\+)\s|\s(?=m\d+\b|/|~/|file://)"#, options: [.regularExpression, .caseInsensitive], range: at..<s.endIndex)?.lowerBound ?? s.endIndex, more = s[at..<end].trimmingCharacters(in: .whitespaces)
+                if more.contains(where: { $0.isLetter || $0.isNumber }) { call.warn("“\(more)” behind \(m.label) says nothing about which file it is, so it was left out.") }
+                (at, from) = (end, end)
+            }
+            return out + list(String(s[from...]))
+        }
+        func all(_ j: JSON) -> [String] {
+            if let a = j.array {
+                // An entry of a list is one thing, unless there is more than one in it.
+                return a.flatMap { x -> [String] in let w = all(x); return w.count > 1 && !w.contains(where: fits) ? x.text.map { [Tools.plain($0)] } ?? w : w }
+            }
+            guard let o = j.object else { return j.text.map(text) ?? [] }
+            guard let v = j.field("id", "media", "path", "file", "src", "source", "url", "name", "files", "paths") else { return [j.string()] }
+            // (A description of ours has more in it, and that says nothing new.)
+            let more = o["kind"] == nil ? o.keys.filter { k in Easing.key(k) != "name" && call.op.arg(k).map { ![.media, .files].contains($0.kind) } ?? false }.sorted() : []
+            if !more.isEmpty { call.warn("\(Read.list(more.map { "“\($0)”" })) \(more.count == 1 ? "belongs" : "belong") beside “\(call.op.args.first { [.media, .files].contains($0.kind) }?.name ?? "media")” and not into it, so only the file was taken from there.") }
+            return all(v)
+        }
+        return all(j)
+    }
+
     /// What an argument names: media of the project, or files that aren't in it yet (looked at, but not added).
     /// `clips`: those on the timeline stand for their files. `looks`: they are only looked at, and don't get into the project.
     static func sources(_ j: JSON, _ call: Call, _ f: Finder, clips: Bool = false, looks: Bool = false) throws -> [MediaItem] {
-        /// Without what lines of the list say besides: "m1 “coast” video 1920×1080, 6 s long, 30 fps (sky, water)" is one file.
-        func plain(_ s: JSON) -> [String] {
-            let bare = s.text.map { JSON.string($0.replacingOccurrences(of: #"(long|fps|silent|bpm|shots?|timeline|\d×|×\d+) \([^()]*\)"#, with: "$1", options: .regularExpression)) } ?? s
-            let all = bare.strings ?? []
-            return all.count < 2 ? all : all.filter { $0.range(of: #"^(\d[\d:. ()s]*long|[\d.]+ fps|silent|\d+ (bpm|shots?)|not on the timeline|used \d+×)$"#, options: .regularExpression) == nil || !f.item($0).isEmpty }
-        }
-        let words = j.text.map { s -> [String] in
-            if FileManager.default.fileExists(atPath: (s as NSString).expandingTildeInPath) || f.project.media.contains(where: { $0.name == s }) { return [s] }
-            let parts = plain(j)
-            return !f.item(s).isEmpty && parts.filter { !f.item($0).isEmpty }.count < 2 || parts.isEmpty ? [s] : parts
-        } ?? j.strings?.flatMap { s in plain(.string(s)).filter { !f.item($0).isEmpty }.count > 0 && !s.contains("/") ? plain(.string(s)) : [s] } ?? j.object?["id"]?.text.map { [$0] } ?? []
+        let words = names(j, f, call)
         if words.isEmpty { throw CommandError("Say which media. \(f.stock())") }
         return try words.flatMap { w -> [MediaItem] in
             let known = f.item(w)
             if known.count == 1 || known.count > 1 && ["all", "videos", "images", "photos", "audio", "music", "pictures", "sounds"].contains(Easing.key(w)) { return known }
-            if known.count > 1 { throw CommandError("“\(w)” fits \(known.count) media items: \(known.prefix(12).map(\.label).joined(separator: ", ")). Use the id of the one you mean.") }
-            guard w.contains("/") || w.hasPrefix("~") else {
+            if known.count > 1 { throw CommandError(f.several(w, known)) }
+            guard w.hasPrefix("/") || w.hasPrefix("~") || w.contains("/") && FileManager.default.fileExists(atPath: w) else {
                 let old = f.project.comps.flatMap(\.clips).first { $0.id == w }
                 if clips || looks, let m = f.project.item(old?.media) { return [m] }
                 // "c10", where m10 is a file and no clip has that number.
@@ -153,8 +243,10 @@ enum Media {
                     let found = try probe(try Tools.files([path]).files, call)
                     return looks ? found : try kept(found, call)
                 }
+                if old == nil, case let like = f.called(w, like: true), like.count == 1 { call.warn("There is no “\(w)”, so \(like[0].label) (\((like[0].place as NSString).lastPathComponent)) was taken."); return like }
                 throw CommandError(old.map { "\($0.label) is on the timeline already, at \(Show.span($0)). Change it with set or animate; duplicate makes a second one." } ?? f.noMedia(w))
             }
+            if !FileManager.default.fileExists(atPath: Tools.place(w).path), !w.contains("*"), case let m = f.copies(of: w), m.count == 1 { return m }
             let found = try probe(try Tools.files([w]).files, call)
             return looks ? found : try kept(found, call)
         }
@@ -170,22 +262,23 @@ enum Media {
         if hits.isEmpty, (name as NSString).pathExtension.isEmpty { hits = dirs.flatMap { d in ((try? FileManager.default.contentsOfDirectory(atPath: d)) ?? []).filter { ($0 as NSString).deletingPathExtension.lowercased() == name.lowercased() }.map { (d as NSString).appendingPathComponent($0) } } }
         hits = hits.filter { (try? Tools.files([$0]).files.count) == 1 }
         if hits.count > 1 { throw CommandError("There \(hits.count == 2 ? "are two files" : "are \(hits.count) files") “\(name)”: \(Read.list(Array(hits.prefix(4)))). Send the full path of the one you mean.") }
-        return hits.first
+        return hits.first.map { Tools.place($0).path }
     }
 
     static func importFiles(_ call: Call) throws -> CommandResult {
-        let id = try call.projectID(), paths = call["files"]?.strings ?? []
-        guard !paths.isEmpty else { throw CommandError("“files” takes the full paths of files or folders, as they were given to you.") }
-        // A path can have a comma in it.
-        let whole = call["files"]?.text.map { FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath) ? [$0] : paths } ?? paths
+        let id = try call.projectID(), f = try call.finder(call.project()), stock = f.project.media, whole = names(call["files"] ?? .null, f, call)
+        guard !whole.isEmpty else { throw CommandError("“files” takes the full paths of files or folders, as they were given to you.") }
+        func isThere(_ w: String) -> Bool { FileManager.default.fileExists(atPath: (w as NSString).expandingTildeInPath) }
         // Models name what is there already by its file, wherever they think that is.
-        let stock = try call.project().media
-        func here(_ w: String) -> MediaItem? {
-            guard !FileManager.default.fileExists(atPath: (w as NSString).expandingTildeInPath), !w.contains("*"), case let k = Easing.key((w as NSString).lastPathComponent), !k.isEmpty else { return nil }
-            return stock.first { Easing.key(($0.path as NSString).lastPathComponent) == k || Easing.key($0.name) == k || $0.id == w }
-                ?? stock.first { Easing.key((($0.path as NSString).lastPathComponent as NSString).deletingPathExtension) == Easing.key(((w as NSString).lastPathComponent as NSString).deletingPathExtension) }
+        var there: [MediaItem] = [], others: [String] = []
+        for w in whole {
+            let k = Easing.key((w as NSString).lastPathComponent), isNew = isThere(w) || w.contains("*") || k.isEmpty
+            if !isNew, let m = stock.first(where: { Finder.file($0) == k || Easing.key($0.name) == k || $0.id == w }) { there.append(m); continue }
+            if !isNew, let path = try beside(w, f.project, call) { others.append(path); continue }
+            guard !isNew, let m = f.called(w, like: true).first else { others.append(w); continue }
+            call.warn("There is no “\((w as NSString).lastPathComponent)”, but \(m.label) (\((m.place as NSString).lastPathComponent)).")
+            there.append(m)
         }
-        let there = whole.compactMap(here), others = try whole.filter { here($0) == nil }.map { w in try w.contains("/") || FileManager.default.fileExists(atPath: w) ? w : beside(w, call.project(), call) ?? w }
         if others.isEmpty {
             let clips = try call.finder(call.project()).comp.clips.filter { k in there.contains { $0.id == k.media } }
             let next = try Show.next(call.project(), idle: true) ?? (clips.isEmpty ? "Use \(there.count == 1 ? "it" : "them"): \(Show.call("add_clip", ["project": .string(id), "media": .string(there.map(\.id).joined(separator: ", "))]))." : "On the timeline: \(Finder.some(clips, 8)).")
@@ -193,12 +286,13 @@ enum Media {
         }
         if let s = others.lazy.compactMap(Missing.stands).first { throw CommandError(s) }
         // (Looked for in whatever folder this program was started from, the answer named a place that has nothing to do with it.)
-        if others.allSatisfy({ !$0.contains("/") && !FileManager.default.fileExists(atPath: $0) }) {
-            throw CommandError("\(Read.list(others.prefix(6).map { "“\($0)”" })) \(others.count == 1 ? "is a name and not a place: send its full path" : "are names and not places: send their full paths"), from the first / on, as you were given \(others.count == 1 ? "it" : "them").\(stock.isEmpty ? "" : " In the project already: \(stock.prefix(20).map(\.label).joined(separator: ", ")).")")
-        }
+        let bare = others.filter { !$0.hasPrefix("/") && !$0.hasPrefix("~") && !$0.contains("*") && !isThere($0) }
+        let lost = "\(Read.list(bare.prefix(6).map { "“\($0)”" })) \(bare.count > 1 ? "are names and not places: send their full paths" : "is \(bare.first?.contains("/") ?? false ? "only the end of a path" : "a name and not a place"): send its full path"), from the first / on, as you were given \(bare.count == 1 ? "it" : "them")."
+        if bare.count == others.count { throw CommandError(lost + (stock.isEmpty ? "" : " In the project already: \(stock.prefix(20).map(\.label).joined(separator: ", ")).")) }
         if !there.isEmpty { call.warn("\(there.map(\.label).joined(separator: ", ")) \(there.count == 1 ? "is" : "are") in the project already.") }
+        if !bare.isEmpty { call.warn(lost) }
         let found: (files: [String], skipped: Int, missing: [String])
-        do { found = try Tools.files(others) } catch let e as CommandError where !stock.isEmpty {
+        do { found = try Tools.files(others.filter { !bare.contains($0) }) } catch let e as CommandError where !stock.isEmpty {
             let clips = try call.finder(call.project()).comp.clips
             func place(_ m: MediaItem) -> String { let k = clips.filter { $0.media == m.id }.map(\.id); return k.isEmpty ? "" : " (on the timeline as \(Read.list(Array(k.prefix(3))))\(k.count > 3 ? "…" : ""))" }
             throw CommandError("\(e)\nIn the project already: \(stock.prefix(20).map { $0.label + place($0) }.joined(separator: ", "))\(stock.count > 20 ? "…" : ""). \(stock.count == 1 ? "It needs" : "They need") no import: use \(stock.count == 1 ? "its id" : "these ids").")
@@ -314,7 +408,7 @@ enum Media {
 
     static func look(_ call: Call) throws -> CommandResult {
         // A file can be looked at before there is any project.
-        let alone = try call["project"] == nil && call["media"]?.text?.contains("/") ?? false && call.draft == nil && call.engine.host.projects().isEmpty
+        let alone = try call["project"] == nil && call["media"]?.string().contains("/") ?? false && call.draft == nil && call.engine.host.projects().isEmpty
         let p = try alone ? Project(id: "none", name: "None") : call.project()
         if let all = try several(call, p) { return try rows(all, p, call) }
         let m = try one(call, p, looks: true), tools = call.engine.tools
@@ -476,14 +570,16 @@ enum Media {
 
     static func relink(_ call: Call) throws -> CommandResult {
         guard let path = try call.text("file") else { throw CommandError("“file” is the full path of the file.") }
-        let new = try kept([call.engine.tools.probe(path)], call)[0]
+        let given = try call.engine.tools.probe(path), new = try kept([given], call, replaces: true)[0]
         let text: String = try call.edit { p in
             let f = try call.finder(p), items = try f.media(call["media"] ?? .null)
             guard items.count == 1, let i = p.media.firstIndex(where: { $0.id == items[0].id }) else { throw CommandError("Relink one media item at a time.") }
             let old = p.media[i]
             guard old.kind == new.kind else { throw CommandError("\(old.label) is \(old.kind == .image ? "an image" : "\(old.kind.rawValue)"), and \(new.name) is \(new.kind.rawValue). It can only be swapped for the same kind of file.") }
             var m = old.playing(new)
-            m.name = new.name
+            // (The number that a copy got behind its name is nobody's concern.)
+            m.name = given.name == old.name ? old.name : new.name
+            if m == old { return ("Nothing to change: \(old.label) plays \(m.path) already.", "Relink “\(old.name)”") }
             p.media[i] = m
             let short = p.comps.flatMap(\.clips).filter { $0.media == m.id && m.duration > 0 && $0.sourceIn + $0.sourceDuration > m.duration + 0.05 }
             if !short.isEmpty { call.warn("The new file is shorter than \(Finder.some(short)) need\(short.count == 1 ? "s" : ""); the last frame will stand still there.") }

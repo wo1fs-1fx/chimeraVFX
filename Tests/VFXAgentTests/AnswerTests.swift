@@ -170,6 +170,14 @@ import VFXCore
         let more = [Material.tower, Material.song].map { JSON.string($0.lastPathComponent) }, both = b.ok(["op": "import_media", "files": .array(more)])
         #expect(try Set(b.project.media.map(\.name)) == ["beach", "street", "tower", "song"], "\(both.all)")
         b.no(["op": "add_clip", "media": "nothing-like-that.mov"], "isn't in this project yet")
+        // Beside a path a name is still a name, and nobody has to hear of the folder that this program was started from.
+        for (name, what) in [("dawn.mp4", "“dawn.mp4” is a name and not a place: send its full path"), ("clips/dawn.mp4", "“clips/dawn.mp4” is only the end of a path: send its full path")] {
+            let r = b.ok(["op": "import_media", "files": .list([Material.sunset.path, name])])
+            #expect(r.warnings.count == 1 && r.warnings[0].hasPrefix(what), "\(r.all)")
+            b.no(["op": "import_media", "files": .list([name])], what)
+            b.no(["op": "add_clip", "media": .string(name)], "its name alone doesn't say where it is")
+        }
+        #expect(b.ok(["op": "add_clip", "media": "clips/sunset.jpg"]).warnings.contains { $0.contains("There is no “clips/sunset.jpg”, so m") })
         // Another project has other folders.
         b.id = b.ok(["op": "create_project", "name": "Other"]).project ?? ""
         b.no(["op": "add_clip", "media": "street.mov"], "isn't in this project yet")
@@ -189,6 +197,66 @@ import VFXCore
         let c = b.ok(["op": "add_clip", "media": "c1"])
         #expect(try b.clip(c.clip).media == "m1" && c.warnings.contains { $0.contains("There is no “c1”, so the file m1 “beach” was taken.") }, "\(c.all)")
         b.no(["op": "move", "clip": "c3", "to": 5], "There is no clip “c3”, but a file: m3 “song” is in the project and not on the timeline", #"add_clip {"media": "m3""#)
+    }
+
+    /// Several files in one text, as answers write them and as people do: of three only the first was taken, and nothing said so.
+    @Test func severalFilesInOneText() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.street.path), .string(Material.tower.path)]])
+        let list = b.ok(["op": "list_media"]).message.split(separator: "\n").dropFirst().joined(separator: "\n")
+        for (media, want) in [("m1 “beach”, m2 “street” and m3 “tower”", "m1 m2 m3"), ("m1 “beach” and m2 “street”", "m1 m2"), (list, "m1 m2 m3"), ("- m1 “beach”\n- m3 “tower”", "m1 m3"), ("m1 and m2", "m1 m2"), ("m1 m3", "m1 m3"),
+                              ("m1-m3", "m1 m2 m3"), ("m1–m2 & m3", "m1 m2 m3"), ("beach and street.mov", "m1 m2"), ("beach (m1), tower.png", "m1 m3"), ("['m2', 'm1']", "m2 m1")] {
+            let r = b.ok(["op": "add_clip", "media": .string(media)])
+            #expect(try b.comp.clips.compactMap(\.media).joined(separator: " ") == want && !r.all.contains("Note"), "\(media): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        b.no(["op": "add_clip", "media": "m1 and m9"], "There is no media “m9” in this project")
+        b.no(["op": "add_clip", "media": "m1 “street”"], "There is no media “m1 “street”” in this project")
+        // What is no file is told.
+        #expect(b.ok(["op": "add_clip", "media": "m1 “beach” (the first 2 s), m2"]).warnings.contains { $0.contains("“(the first 2 s)” behind m1 “beach”") })
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "remove_media", "media": "m1 “beach” and m3 “tower”"]).message.contains("Took m1 “beach” and m3 “tower” out"))
+    }
+
+    /// The sound beside a video of its name was asked for, and the video came once more. And commas and “and” are in names, too.
+    @Test func filesWithLikeNames() throws {
+        let b = try Bench.trip(), folder = b.folder.appendingPathComponent("given", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (u, name) in [(Material.beach, "talk.mov"), (Material.song, "talk.wav"), (Material.street, "Rome, Italy.mov"), (Material.tower, "salt and pepper.png")] { try FileManager.default.linkItem(at: u, to: folder.appendingPathComponent(name)) }
+        func path(_ name: String) -> String { folder.appendingPathComponent(name).path }
+        func add(_ media: String) throws -> (kinds: [MediaKind], r: CommandResult) {
+            let old = try b.comp.clips.count, r = b.ok(["op": "add_clip", "media": .string(media)]), p = try b.project
+            return (p.mainComp.clips.dropFirst(old).compactMap { p.item($0.media)?.kind }, r)
+        }
+        b.ok(["op": "import_media", "files": .list([path("talk.mov")])])
+        b.no(["op": "add_clip", "media": "talk.png"], "The file “talk.png” isn't in this project yet (m1 “talk” is talk.mov)")
+        #expect(try add("talk.wav").kinds == [.audio] && add("talk.mov").kinds == [.video])
+        b.no(["op": "add_clip", "media": "talk"], "“talk” fits 2 media items: m1 “talk” (talk.mov), ", " “talk” (talk.wav)")
+        let other = try add("talk.mp4")
+        #expect(other.kinds == [.video] && other.r.warnings.contains("There is no “talk.mp4”, so m1 “talk” (talk.mov) was taken."), "\(other.r.all)")
+        #expect(try add("Rome, Italy.mov, talk.mov").kinds == [.video, .video] && add("salt and pepper.png").kinds == [.image] && add("Rome, Italy and salt and pepper").kinds == [.video, .image])
+        try FileManager.default.linkItem(at: Material.sunset, to: folder.appendingPathComponent("talk, more.jpg"))
+        #expect(try add("talk, more.jpg").kinds == [.image])
+        let all = b.ok(["op": "import_media", "files": .string("\(path("Rome, Italy.mov")), \(path("salt and pepper.png"))")])
+        #expect(all.message.contains("Nothing new") && all.warnings.isEmpty, "\(all.all)")
+        b.no(["op": "import_media", "files": .string("/nowhere/Venice, Italy.mov, \(path("none.mov"))")], "There is no file or folder at /nowhere/Venice, Italy.mov.")
+    }
+
+    /// Paths out of a shell, a browser or another list: the answer named the right file and refused it.
+    @Test func pathsAsTheyAreWritten() throws {
+        let b = try Bench.trip(), u = b.folder.appendingPathComponent("a day.mov"), p = u.path
+        try FileManager.default.linkItem(at: Material.beach, to: u)
+        for media: JSON in [.string("\(p)\n"), .string("\"\(p)\""), .string("'\(p)'"), .string(u.absoluteString), .string(p.replacingOccurrences(of: " ", with: "\\ ")), ["path": .string(p)], [["file": .string(p)]], .string("[\"\(p)\"]")] {
+            for op in ["import_media", "add_clip"] {
+                let r = b.ok(["op": .string(op), op == "add_clip" ? "media" : "files": media])
+                #expect(try b.project.media.map(\.path) == [p] && b.comp.clips.count == (op == "add_clip" ? 1 : 0) && r.warnings.filter { !$0.contains("A list of clips is") }.isEmpty, "\(media.string()): \(r.all)")
+            }
+            b.ok(["op": "undo"])
+        }
+        b.ok(["op": "import_media", "files": .string("\(Material.sunset.path)\n\(Material.song.path) \(Material.tower.path)")])
+        #expect(try b.project.media.map(\.name) == ["a day", "sunset", "song", "tower"])
+        #expect(b.ok(["op": "add_clip", "media": ["path": .string(p), "duration": 2]]).warnings.contains { $0.hasPrefix("“duration” belongs beside “media” and not into it") })
+        b.no(["op": "add_clip", "media": ["x": 1]], "There is no media “{\"x\":1}”")
     }
 
     // MARK: Cutting

@@ -253,8 +253,13 @@ final class Call {
         return taken.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
+    /// Notes that are only true when the command comes to its end.
+    private var later: [String] = []
+    func onceDone(_ s: String) { later.append(s) }
+
     /// Notes about what the command didn't do anything with. Called when it is done.
     func settle() {
+        later.forEach(warn)
         let odd = rest.keys.sorted()
         if !odd.isEmpty {
             let near = odd.count == 1 ? Words.meant(odd[0], op.args.map(\.name)) : ""

@@ -11,6 +11,12 @@ public enum MediaProbe {
     /// Kinds that macOS can't open. `convert` makes copies of them that can be imported.
     public static let convertible: Set<String> = ["mkv", "webm", "flv", "f4v", "wmv", "asf", "ogv", "divx", "mxf", "rm", "rmvb", "wma", "vob"]
 
+    /// What the ending of a name says about a file.
+    public static func kind(ending: String) -> MediaKind? {
+        let e = ending.lowercased()
+        return videos.contains(e) || convertible.contains(e) && e != "wma" ? .video : images.contains(e) ? .image : sounds.contains(e) || e == "wma" ? .audio : nil
+    }
+
     static let videos: Set<String> = ["mov", "qt", "mp4", "m4v", "mpg", "mpeg", "m2v", "ts", "mts", "m2ts", "3gp", "3g2", "dv", "avi"]
     static let images: Set<String> = ["jpg", "jpeg", "png", "apng", "heic", "heif", "hif", "heics", "avif", "webp", "gif", "tif", "tiff", "bmp", "psd", "jp2", "jxl", "exr", "tga", "ico", "svg",
                                       "dng", "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "dcr", "mrw", "iiq", "3fr", "fff", "erf", "rwl", "mos"]

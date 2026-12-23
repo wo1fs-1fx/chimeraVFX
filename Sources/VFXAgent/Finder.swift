@@ -248,7 +248,7 @@ final class Finder {
     }
 
     /// The name of an item's file with its ending. Items are called without it, but it is what people see in a folder.
-    private static func file(_ m: MediaItem) -> String { Easing.key((m.path as NSString).lastPathComponent) }
+    static func file(_ m: MediaItem) -> String { Easing.key((m.place as NSString).lastPathComponent) }
 
     private func byID(_ s: String) throws -> Clip? {
         if let c = comp.clip(s) ?? comp.clip(s.lowercased()) { return c }
@@ -322,20 +322,18 @@ final class Finder {
     /// Media items by id, name, file or "all".
     func media(_ j: JSON) throws -> [MediaItem] {
         var out: [MediaItem] = []
-        let whole = j.text.map { [$0] } ?? []
-        let words = !whole.isEmpty && !item(whole[0]).isEmpty ? whole : (j.strings ?? j.object?["id"]?.text.map { [$0] } ?? [])
-        for w in words {
-            let m = item(w)
+        for w in Media.names(j, self, call) {
+            let known = item(w), m = known.isEmpty && w.contains("/") ? copies(of: w) : known
             if m.isEmpty { throw CommandError(noMedia(w)) }
-            if m.count > 1, !["all", "videos", "images", "photos", "audio", "sounds", "music"].contains(Easing.key(w)) { throw CommandError("“\(w)” fits \(m.count) media items: \(m.prefix(12).map(\.label).joined(separator: ", ")). Use the id of the one you mean.") }
+            if m.count > 1, !["all", "videos", "images", "photos", "audio", "sounds", "music"].contains(Easing.key(w)) { throw CommandError(several(w, m)) }
             for x in m where !out.contains(where: { $0.id == x.id }) { out.append(x) }
         }
         if out.isEmpty { throw CommandError("Say which media. \(stock())") }
         return out
     }
 
-    func item(_ w: String) -> [MediaItem] {
-        let all = project.media, k = Easing.key(w)
+    func item(_ name: String) -> [MediaItem] {
+        let w = name.hasPrefix("asset:") ? String(name.dropFirst(6)) : name, all = project.media, k = Easing.key(w)
         func bare(_ s: String) -> String { Easing.key((s as NSString).deletingPathExtension) }
         if let m = all.first(where: { $0.id == w }) { return [m] }
         switch k {
@@ -347,21 +345,49 @@ final class Finder {
         case "last", "newest", "latest": return all.last.map { [$0] } ?? []
         default: break
         }
-        // "m10 “zebra25” video 1920×1080 0:04.00": a line of the list as it stands there.
-        if let first = w.split(separator: " ").first, first.count < w.count, let m = all.first(where: { $0.id.lowercased() == first.lowercased() }), k.contains(bare(m.name)) { return [m] }
-        if w.contains("/") { let p = URL(fileURLWithPath: (w as NSString).expandingTildeInPath).standardizedFileURL.path; return all.filter { $0.path == p } }
-        for test in [{ $0.id.lowercased() == w.lowercased() }, { Easing.key($0.name) == k }, { bare($0.name) == k }, { Finder.file($0) == k }, { bare($0.name) == bare(w) }, { "m\(k)" == $0.id }, { k.count > 1 && Easing.key($0.name).contains(k) }] as [(MediaItem) -> Bool] {
+        // "m10 “zebra25” video 1920×1080 0:04.00", "zebra25 (m10)": a line of the list as it stands there. (With two ids it is a list.)
+        let words = Set(w.lowercased().split { !$0.isLetter && !$0.isNumber && !"/._-".contains($0) })
+        if words.count > 1, case let m = all.filter({ words.contains($0.id.lowercased()[...]) }), m.count == 1, k.contains(bare(m[0].name)) { return m }
+        if w.contains("/") { let p = Tools.place(w).path; return all.filter { $0.path == p } }
+        // “coast.wav” is another file than “coast.mp4”.
+        let ending = (w as NSString).pathExtension, isFile = MediaProbe.kind(ending: ending) != nil
+        func hasIt(_ m: MediaItem) -> Bool { !isFile || (m.place as NSString).pathExtension.lowercased() == ending.lowercased() }
+        for test in [{ $0.id.lowercased() == w.lowercased() }, { Easing.key($0.name) == k }, { bare($0.name) == k }, { Finder.file($0) == k }, { bare($0.name) == bare(w) && hasIt($0) }, { "m\(k)" == $0.id }, { k.count > 1 && Easing.key($0.name).contains(k) }] as [(MediaItem) -> Bool] {
             let m = all.filter(test)
-            if !m.isEmpty { return m }
+            // (Two that play the same file are the same.)
+            if !m.isEmpty { return m.allSatisfy { $0.path == m[0].path } ? [m[0]] : m }
         }
         return []
+    }
+
+    /// What the project has of a file that lies elsewhere: its copy of it, or, when that file is gone by now, the one of that name.
+    func copies(of w: String) -> [MediaItem] {
+        let path = Tools.place(w).path, gone = !FileManager.default.fileExists(atPath: path)
+        let own = project.media.filter { Places.file($0, project: project.id).map { Places.origins(of: $0).contains(path) } ?? false }, m = own.isEmpty && gone ? called(w) : own
+        if gone, m.count == 1 { call.warn("There is no file at \(path), so \(m[0].label) of this project was taken.") }
+        return m
+    }
+
+    /// Those whose file has this name, wherever it is said to be. `like`: also with another ending of the same kind, .mov for .mp4.
+    func called(_ w: String, like: Bool = false) -> [MediaItem] {
+        let name = (w as NSString).lastPathComponent, k = Easing.key(name), kind = MediaProbe.kind(ending: (name as NSString).pathExtension)
+        func stem(_ s: String) -> String { Easing.key((s as NSString).deletingPathExtension) }
+        let m = k.isEmpty ? [] : project.media.filter { Finder.file($0) == k }
+        return m.isEmpty && like && kind != nil ? project.media.filter { $0.kind == kind && [stem($0.name), stem(($0.place as NSString).lastPathComponent)].contains(stem(name)) } : m
+    }
+
+    /// A name that fits more than one of them. Where they are named alike, their files tell them apart.
+    func several(_ w: String, _ m: [MediaItem]) -> String {
+        let alike = Set(m.map(\.name)).count < m.count
+        return "“\(w)” fits \(m.count) media items: \(m.prefix(12).map { alike ? "\($0.label) (\(($0.place as NSString).lastPathComponent))" : $0.label }.joined(separator: ", ")). Use the id of the one you mean."
     }
 
     func noMedia(_ w: String) -> String {
         if let s = Missing.stands(w) { return "\(s) \(stock())" }
         // "hills60.mp4" is a file, and where it is nobody said.
-        if !w.contains("/"), ["mp4", "mov", "m4v", "mkv", "webm", "avi", "mp3", "wav", "m4a", "aac", "aif", "aiff", "flac", "png", "jpg", "jpeg", "heic", "gif", "tif", "tiff", "webp"].contains((w as NSString).pathExtension.lowercased()) {
-            return "The file “\(w)” isn't in this project yet, and its name alone doesn't say where it is. Send its full path, from the first / on. \(stock())"
+        if !w.hasPrefix("/"), !w.hasPrefix("~"), MediaProbe.kind(ending: (w as NSString).pathExtension) != nil {
+            let stem = Easing.key((w as NSString).deletingPathExtension), other = project.media.first { Easing.key((($0.place as NSString).lastPathComponent as NSString).deletingPathExtension) == stem }
+            return "The file “\(w)” isn't in this project yet\(other.map { " (\($0.label) is \(($0.place as NSString).lastPathComponent))" } ?? ""), and its name alone doesn't say where it is. Send its full path, from the first / on. \(stock())"
         }
         return "There is no media “\(w)” in this project.\(Words.meant(w, project.media.map(\.name))) \(stock())"
     }

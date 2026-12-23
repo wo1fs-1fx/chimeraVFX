@@ -185,6 +185,33 @@ import VFXRender
         #expect(told(b.ok(["op": "batch", "ops": [["op": "create_project", "name": "Two"], ["op": "add_clip", "media": .list([one.path, other.path])]]])) == 1)
     }
 
+    /// A copy is known by the name of its file, in any capitals, and by where it came from, also when nothing is there any more.
+    @Test func copiesAreKnownByTheirFiles() throws {
+        let b = Bench(), fm = FileManager.default, there = fm.temporaryDirectory.appendingPathComponent("known-\(UUID().uuidString)"), empty = there.appendingPathComponent("empty")
+        defer { try? fm.removeItem(at: there) }
+        b.id = b.ok(["op": "create_project", "name": .string("Known \(UUID().uuidString.prefix(8))")]).project ?? ""
+        func place(_ s: String) -> JSON { .string(there.appendingPathComponent(s).path) }
+        try fm.createDirectory(at: empty, withIntermediateDirectories: true)
+        for (i, s) in ["talk.png", "a/shot.png", "b/shot.png"].enumerated() { try fm.createDirectory(at: there.appendingPathComponent(s).deletingLastPathComponent(), withIntermediateDirectories: true); try Material.picture(there.appendingPathComponent(s), 100 + 20 * i, 90, hue: 0.2) }
+        try fm.linkItem(at: Material.song, to: there.appendingPathComponent("talk.wav"))
+        // What is only true when it is done isn't told before.
+        #expect(!b.no(["op": "add_clip", "media": place("talk.png"), "at": "banana"], "“banana” isn't one").all.contains("is copied"))
+        let r = b.ok(["op": "import_media", "files": [place("talk.png"), place("empty"), place("talk.wav")], "describe": false])
+        #expect(r.warnings.count == 2 && r.warnings.contains { $0.contains("There is nothing in \(empty.path) that can be imported: it is empty") } && r.warnings.contains { $0.contains("is copied into the project") }, "\(r.all)")
+        for name in ["TALK.WAV", "talk.wav", "asset:talk.wav"] { let r = b.ok(["op": "add_clip", "media": .string(name), "at": 0]); #expect(try b.project.item(b.clip(r.clip).media)?.path == "asset:talk.wav" && r.warnings.isEmpty, "\(name): \(r.all)") }
+        for files: JSON in [["TALK.PNG"], [place("TALK.PNG")]] where fm.fileExists(atPath: there.appendingPathComponent("TALK.PNG").path) { #expect(b.ok(["op": "import_media", "files": files]).message.hasPrefix("Nothing ")) }
+        // Swapped for another file of its name it keeps its own, and doing it once is enough.
+        b.ok(["op": "import_media", "files": [place("a/shot.png")], "describe": false])
+        let shot = try #require(try b.project.media.last), swap: JSON = ["op": "relink_media", "media": .string(shot.id), "file": place("b/shot.png")]
+        #expect(b.ok(swap).all == "\(shot.label) now plays asset:shot 2.png.")
+        #expect(b.ok(swap).all == "Nothing to change: \(shot.label) plays asset:shot 2.png already.")
+        try fm.removeItem(at: there)
+        let gone = b.ok(["op": "add_clip", "media": place("talk.png")])
+        #expect(try gone.warnings.contains("There is no file at \(there.path)/talk.png, so m1 “talk” of this project was taken.") && b.clip(gone.clip).media == "m1", "\(gone.all)")
+        b.no(["op": "add_clip", "media": place("other.png")], "There is no file or folder at")
+        #expect(b.ok(["op": "remove_media", "media": place("b/shot.png")]).message.contains("Took \(shot.label) out"))
+    }
+
     /// Folders in folders, a list of what stayed out, and copies of what macOS can't open.
     @Test(.enabled(if: MediaProbe.converter != nil, "needs ffmpeg")) func foreignFilesAreConvertedOnRequest() throws {
         let b = try Bench.trip(), day = b.folder.appendingPathComponent("Trip/Day 1"), mkv = day.appendingPathComponent("beach.mkv")
