@@ -550,7 +550,7 @@ final class Finder {
         if name.contains("."), c.effects.isEmpty, near == nil || !name.lowercased().hasPrefix("mask") {
             throw CommandError("\(c.label) has no effects, so there is no “\(name)”. Add one first with add_effect. Its own properties: \(c.specs.map(\.id).joined(separator: ", ")).")
         }
-        throw UnknownProperty(clip: c, name: name, near: near, all: words)
+        throw UnknownProperty(clip: c, name: name, near: Easing.key(name) == "style" ? Optional<String>.none : near, all: words, style: Easing.key(name) == "style" ? value?.text : nil)
     }
 
     static func slot(_ name: String, _ c: Clip, value: JSON? = nil, note: (String) -> Void) -> Slot? {
@@ -610,6 +610,7 @@ final class Finder {
         case (.text, "bordercolor"): return slot("strokeColor")
         case (.text, "fill"), (.text, "colour"): return slot("color")
         case (.text, "background"), (.text, "box"), (.text, "bg"): return slot("boxColor")
+        case (.text, "title"), (.text, "headline"), (.text, "heading"), (.text, "words"), (.text, "message"): return slot("text")
         case (.solid, "fill"), (.solid, "background"), (.solid, "backgroundcolor"), (.solid, "colour"): return slot("color")
         case (.video, "round"), (.image, "round"), (.comp, "round"), (.solid, "round"): return slot("cropRound")
         default: break
@@ -764,6 +765,11 @@ enum Sizing {
 /// A clip has nothing by this name. Commands that make clips go on without it.
 struct UnknownProperty: Error, CustomStringConvertible {
     let clip: Clip, name: String, near: String?, all: [String]
+    /// "style": "chrome", which is no style of letters.
+    var style: String?
     var description: String { "\(clip.label) is \(clip.article) clip and has no “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "") It has: \(all.joined(separator: ", "))." }
-    var short: String { "“\(name)” isn't a property of \(clip.article) clip, so it was ignored.\(near.map { " Did you mean “\($0)”?" } ?? "") get_clip shows them all." }
+    var short: String {
+        if let style, Editing.isStyle(.string(style)) { return "“style” isn't a property of \(clip.article) clip, so “\(style)” was left out. To give it that look: \(Show.call("style", ["clip": .string(clip.id), "style": .string(style)]))." }
+        return "“\(name)” isn't a property of \(clip.article) clip, so it was ignored.\(near.map { " Did you mean “\($0)”?" } ?? "") get_clip shows them all."
+    }
 }

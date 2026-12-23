@@ -47,7 +47,13 @@ struct Setter {
                     if let t = try one.set(id, s.name, s.value, in: &p) { changes.append(t) }
                     took.insert(s.name)
                 } catch let e as UnknownProperty where lenient { call.warn(e.short) } catch {
-                    if ids.count == 1 { throw error }
+                    if ids.count == 1 {
+                        // The line and the box of a title have no words: these are in the clips beside them.
+                        if error is UnknownProperty, ["text", "title", "words", "content", "caption", "headline"].contains(Easing.key(s.name)), let c = p.comp(comp), let k = c.clip(id), case let lines = Titles.parts(id, c).filter({ $0.kind == .text }), let main = Titles.main(lines) ?? lines.first {
+                            throw CommandError("\(k.label) is a part of a title and has no words. They are in \(Finder.some(lines)): \(Show.call("set", ["clip": .string(main.id), "text": s.value])).")
+                        }
+                        throw error
+                    }
                     // (What moves a title has nothing else, and nobody meant it when all clips are named.)
                     if let k = p.comp(comp)?.clip(id), Carrier.isOne(k) { continue }
                     if vague, error is UnknownProperty || error is NotFor { if !unfit.contains(where: { $0.name == s.name }) { unfit.append((s.name, error)) }; continue }
@@ -242,7 +248,7 @@ struct Setter {
         }
         switch key {
         case "name",
-             "title" where k.kind != .text:
+             "title" where k.kind != .text && Titles.parts(k.id, c).allSatisfy { $0.kind != .text }:
             guard let n = v.text else { throw CommandError("“name” is text.") }
             return change("name", "“\(k.name)”", "“\(n)”") { $0.name = String(n.prefix(120)) }
         case "blend", "blendmode", "blending", "mode":

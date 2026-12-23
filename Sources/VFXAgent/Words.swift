@@ -200,7 +200,7 @@ enum Words {
         clouds: fractal noise, perlin noise, sky
         starfield: stars, space, galaxy, night sky
         confetti: party
-        sparks: embers, particles, particle, sparkles, sparkle
+        sparks: embers, particles, particle
         bokehLights: bokeh, lights
         dust: dust particles
         snow: snowfall, snowflakes
