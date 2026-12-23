@@ -22,6 +22,7 @@ extension Timeline {
     /// it or under it still does.
     public static func unnest(_ id: ID, in comp: ID, _ p: inout Project) -> Apart? {
         guard let c = p.comp(comp), let k = c.clip(id), k.kind == .comp, isPlain(k), var inner = p.comp(k.comp) else { return nil }
+        var was = p
         var out = Apart()
         out.loose = c.clips.filter { $0.parent == k.id || $0.matte?.clip == k.id }
         // (It can play in several places. Then it stays, and its clips keep their ids for themselves.)
@@ -77,6 +78,14 @@ extension Timeline {
                 up = leader(u)
             }
         }
+        // What copies read of each other in there they read of each other out here: as if they had had their new ids before.
+        let copies = Set((parts + leads).map(\.id)).subtracting(inner.clips.map(\.id))
+        if !copies.isEmpty {
+            var all = parts + leads
+            readCopies(&all, of: all.map { n in inner.clips.first { names[$0.id] == n.id } ?? n })
+            parts = Array(all.prefix(parts.count)); leads = Array(all.dropFirst(parts.count))
+            was.edit(inner.id) { c in for n in all { if let i = c.clips.firstIndex(where: { names[$0.id] == n.id }) { c.clips[i].id = n.id; c.clips[i].effects = n.effects } } }
+        }
         // The top one goes to its lane and the others below that, as far as there is room down to the main lane. What sounds under the main lane
         // in there does so here.
         func sinks(_ n: Clip) -> Bool { n.kind == .audio && n.lane < 0 && k.lane >= 0 }
@@ -127,6 +136,7 @@ extension Timeline {
             pack(&c)
         }
         if !stays { p.comps.removeAll { $0.id == inner.id } }
+        if !copies.isEmpty { namesFollow(from: was, to: &p, only: copies) }
         return out
     }
 }

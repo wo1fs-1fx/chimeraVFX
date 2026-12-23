@@ -299,6 +299,30 @@ import VFXCore
         }
     }
 
+    /// The number of an effect and of a clip, which every answer names, are those of the copy in a copy: of a clip that is cut or duplicated, and of a
+    /// group that is there twice when one of the two is taken apart.
+    @Test func copiesReadThemselves() throws {
+        let b = try Bench.colors()
+        let e = b.ok(["op": "add_effect", "clip": "c1", "effect": "controls", "settings": ["slider": 30]]).data["effect"]?.text ?? ""
+        b.ok(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": .string("effect(\"\(e)\")(\"Slider\")")])
+        b.ok(["op": "set_expression", "clip": "c6", "property": "rotation", "expression": .string("thisComp.layer(\"c1\").effect(\"\(e)\")(\"Slider\") + thisComp.layer(\"c1\").rotation")])
+        /// What the clips are turned by that have an expression.
+        func turned() throws -> [String: [Double]] {
+            let p = try b.project
+            return Dictionary(grouping: p.comps.flatMap { c in c.clips.filter { $0.props["rotation"] != nil }.map { k in (k.name, Evaluator(project: p, comp: c).value(k, "rotation", at: 0).number) } }, by: \.0).mapValues { $0.map(\.1) }
+        }
+        let own = try b.clip("c1").name, over = try b.clip("c6").name
+        #expect(try turned() == [own: [30], over: [60]])
+        b.ok(["op": "split", "clip": "c1", "at": 1])
+        b.ok(["op": "duplicate", "clip": "c1, c6", "to": 20])
+        #expect(try turned() == [own: [30, 30, 30], over: [60, 60]] && !b.ok(["op": "check"]).message.contains("expression"), "\(b.ok(["op": "check"]).message)")
+        b.ok(["op": "group", "clip": "c1, c6", "name": "Pair"])
+        let twin = try #require(b.ok(["op": "duplicate", "clip": "Pair", "to": 40]).clips.first)
+        b.ok(["op": "ungroup", "clip": .string(twin)])
+        let now = try turned()
+        #expect(now == [own: [30, 30, 30, 30], over: [60, 60, 60]] && !b.ok(["op": "check"]).message.contains("expression"), "\(now) \(b.ok(["op": "check"]).message)")
+    }
+
     /// Commands work on a clip in a group as on any other, without being told which group it is in.
     @Test func clipsInGroupsAreInReach() throws {
         let b = try Bench.colors()

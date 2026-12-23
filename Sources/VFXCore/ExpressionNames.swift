@@ -36,7 +36,7 @@ extension Clip {
     }
 
     /// Its effects go on being called what they were, whatever was added, taken away or moved around them. New ones get names that are free.
-    fileprivate mutating func keepNames(of old: Clip) {
+    public mutating func keepNames(of old: Clip) {
         let was = old.effectNames
         var want: [ID: String] = [:], taken: Set<String> = []
         for e in effects { if let n = was[e.id], old.effects.contains(where: { $0.id == e.id && $0.name == e.name }) { want[e.id] = n; taken.insert(Self.word(n)) } }
@@ -75,8 +75,9 @@ extension Timeline {
         + #"|(?:\bthisComp|\bcomp\(\s*(["'`])((?:\\.|[^\\])*?)\9\s*\))\s*\.\s*(?=(?:marker|duration|time)\b)"#)
 
     /// When a clip, an effect or a composition is called something else, by hand or because its words changed, when another one takes its name, and when
-    /// clips go into another composition or come out of one: the expressions that read it are changed so that they still do.
-    public static func namesFollow(from old: Project, to p: inout Project) {
+    /// clips go into another composition or come out of one: the expressions that read it are changed so that they still do. All of them, or those
+    /// of the clips in `only`.
+    public static func namesFollow(from old: Project, to p: inout Project, only: Set<ID>? = nil) {
         guard !hasSameNames(old, p) else { return }
         let was = Names(old)
         for i in p.comps.indices {
@@ -90,7 +91,8 @@ extension Timeline {
         for i in now.p.comps.indices {
             for j in now.p.comps[i].clips.indices where now.p.comps[i].clips[j].hasExpressions {
                 // (What is new was written, or copied, for how things are now.)
-                guard let from = was.place(now.p.comps[i].clips[j].id, near: now.p.comps[i].id) else { continue }
+                let id = now.p.comps[i].clips[j].id
+                guard only?.contains(id) ?? true, let from = was.place(id, near: now.p.comps[i].id) else { continue }
                 p.comps[i].clips[j].eachProp { _, q in q.expression = q.expression.map { follow($0, was, from, now, (i, j)) } }
             }
         }
@@ -122,6 +124,32 @@ extension Timeline {
     private static func matches(_ code: String) -> [NSTextCheckingResult] {
         ["layer(", "effect(", "omp"].contains(where: code.contains) ? references.matches(in: code, range: NSRange(location: 0, length: (code as NSString).length)) : []
     }
+    /// A name with its quotes, as expressions have it. nil for one that can't stand there: they refuse __, and a text in quotes has one line.
+    public static func quoted(_ name: String, _ mark: String = "\"") -> String? {
+        guard !name.isEmpty, !name.contains("__"), name.rangeOfCharacter(from: .newlines) == nil else { return nil }
+        return mark + name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: mark, with: "\\" + mark) + mark
+    }
+
+    /// Copies have ids of their own, and so have the effects on them. What one of them reads of itself or of another one by its id, it reads of the
+    /// copy then. (What it reads by a name is still the first one of that name.)
+    public static func readCopies(_ new: inout [Clip], of old: [Clip]) {
+        guard new.contains(where: \.hasExpressions) else { return }
+        var ids: [ID: ID] = [:]
+        for (o, n) in zip(old, new) { if o.id != n.id { ids[o.id] = n.id }; for (a, b) in zip(o.effects, n.effects) { ids[a.id] = b.id } }
+        for i in new.indices where new[i].hasExpressions {
+            new[i].eachProp { _, q in
+                guard let code = q.expression else { return }
+                let out = NSMutableString(string: code)
+                for m in matches(code).reversed() where part(2, m, code) == nil {
+                    // (An effect of a clip that is meant by its name stays that of the first one, too.)
+                    if let layer = part(4, m, code), ids[layer] == nil { continue }
+                    for n in [8, 6, 4] { if let id = part(n, m, code).flatMap({ ids[$0] }) { out.replaceCharacters(in: m.range(at: n), with: id) } }
+                }
+                q.expression = out as String
+            }
+        }
+    }
+
     /// What stands between the quotes.
     private static func part(_ n: Int, _ m: NSTextCheckingResult, _ code: String) -> String? {
         let r = m.range(at: n)
@@ -131,14 +159,14 @@ extension Timeline {
     private static func follow(_ code: String, _ was: Names, _ from: Names.Place, _ now: Names, _ to: Names.Place) -> String {
         let out = NSMutableString(string: code)
         for m in matches(code).reversed() {
-            /// Puts another name between the quotes.
-            func write(_ s: String, _ n: Int) {
-                let mark = (code as NSString).substring(with: m.range(at: n - 1))
-                out.replaceCharacters(in: m.range(at: n), with: s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: mark, with: "\\" + mark))
+            /// Puts another name into the quotes, or an id where that name can't be used.
+            func write(_ name: String?, _ id: ID, _ n: Int) {
+                let mark = (code as NSString).substring(with: m.range(at: n - 1)), r = m.range(at: n)
+                out.replaceCharacters(in: NSRange(location: r.location - 1, length: r.length + 2), with: name.flatMap { quoted($0, mark) } ?? mark + id + mark)
             }
             func name(_ comp: Int) -> String {
                 let c = now.p.comps[comp]
-                return "comp(\"\((now.comp(c.name) == comp ? c.name : c.id).replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\")."
+                return "comp(\((now.comp(c.name) == comp ? quoted(c.name) : nil) ?? "\"\(c.id)\""))."
             }
             // The markers of the composition it was in, and how long that is. (The time is the same everywhere.)
             if part(4, m, code) == nil, part(8, m, code) == nil {
@@ -156,10 +184,10 @@ extension Timeline {
             let k = now.p.comps[here.comp].clips[here.clip]
             // (From the back to the front, so that what comes before stays where it is.)
             let n = part(6, m, code) == nil ? 8 : 6
-            if let e = part(n, m, code), let id = was.p.comps[there.comp].clips[there.clip].effect(called: e), k.effects.contains(where: { $0.id == id }), k.effect(called: e) != id { write(k.effectNames[id] ?? id, n) }
+            if let e = part(n, m, code), let id = was.p.comps[there.comp].clips[there.clip].effect(called: e), k.effects.contains(where: { $0.id == id }), k.effect(called: e) != id { write(k.effectNames[id].flatMap { k.effect(called: $0) == id ? $0 : nil }, id, n) }
             guard let layer else { continue }
             let asks = place.map { now.comp($0) } ?? to.comp
-            if now.clip(layer, in: here.comp)?.id != k.id { write(!k.name.isEmpty && now.clip(k.name, in: here.comp)?.id == k.id ? k.name : k.id, 4) }
+            if now.clip(layer, in: here.comp)?.id != k.id { write(now.clip(k.name, in: here.comp)?.id == k.id ? k.name : nil, k.id, 4) }
             if asks != here.comp { out.replaceCharacters(in: NSRange(location: m.range.location, length: m.range(at: 3).location - m.range.location), with: (here.comp == to.comp ? "thisComp." : name(here.comp)) + "layer(") }
         }
         return out as String

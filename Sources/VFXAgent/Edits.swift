@@ -6,14 +6,8 @@ import VFXRender
 enum Edits {
     /// New ids for the effects and masks of a copied clip.
     static func fresh(_ c: Clip, id: ID, in p: inout Project) -> Clip {
-        var k = c
+        var k = Timeline.renewed(c) { p.newID($0) }
         k.id = id
-        for i in k.effects.indices { k.effects[i].id = p.newID("e") }
-        for i in k.masks.indices {
-            let old = k.masks[i].id, new = p.newID("k")
-            k.masks[i].id = new
-            for j in k.effects.indices where k.effects[j].mask == old { k.effects[j].mask = new }
-        }
         return k
     }
 

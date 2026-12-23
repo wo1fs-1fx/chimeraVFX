@@ -617,7 +617,7 @@ extension Project {
         for k in list { ids[k.id] = newID("c") }
         var seeds = ids
         for k in beside where ids[k.id] == nil { ids[k.id] = k.id }
-        return list.map { k in
+        var copies = list.map { k in
             var n = k
             n.id = ids[k.id]!
             n.media = k.media.map { files[$0] ?? $0 }
@@ -634,6 +634,8 @@ extension Project {
             n.reseed(&seeds)
             return n
         }
+        Timeline.readCopies(&copies, of: list)
+        return copies
     }
 }
 
