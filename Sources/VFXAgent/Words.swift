@@ -566,7 +566,7 @@ enum Words {
 
     private static let looksByWord = read(looks)
     /// These can be said of a movement or an effect, too.
-    private static let looksAskedFor = ["spring": "Clear Morning", "dramatic": "Teal Punch", "cute": "Blush", "ethereal": "Cloud Nine", "evening": "Honey Hour", "sunrise": "Honey Hour", "cozy": "Honey Hour", "cosy": "Honey Hour", "candlelight": "Candle Room"]
+    private static let looksAskedFor = ["spring": "Clear Morning", "dramatic": "Teal Punch", "cute": "Blush", "ethereal": "Cloud Nine", "dreamy": "Cloud Nine", "evening": "Honey Hour", "sunrise": "Honey Hour", "cozy": "Honey Hour", "cosy": "Honey Hour", "candlelight": "Candle Room"]
 
     /// The look that is usually meant by a word like "cinematic". One that is really called that goes first, and the user's own before ours.
     /// - Parameter asked: Somebody wants a look, and not an effect that this may be, too.

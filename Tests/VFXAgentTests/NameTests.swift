@@ -312,7 +312,7 @@ import VFXRender
     @Test func aLookIsNeverTheOppositeOfAWord() throws {
         let b = try Bench.colors()
         for (words, name) in [("warm and moody", "Candle Room"), ("cold and dark", "Midnight Blue"), ("bright and cold", "Glacier"), ("cinematic cold blue", "Long Take"), ("film, cold", "North Light"), ("desaturated", "After the Rain"), ("muted earth tones", "Terracotta"),
-                              ("warm vintage film", "Attic Reel"), ("evening", "Honey Hour"), ("spring", "Clear Morning"), ("orange teal", "Teal Punch")] {
+                              ("warm vintage film", "Attic Reel"), ("evening", "Honey Hour"), ("spring", "Clear Morning"), ("soft, dreamy", "Cloud Nine"), ("soft and dreamy", "Cloud Nine"), ("orange teal", "Teal Punch")] {
             let r = b.ok(["op": "apply_look", "clip": "c1", "look": .string(words)])
             #expect(b.k("c1").effects.compactMap(Show.look) == [name], "\(words): \(r.all)")
         }

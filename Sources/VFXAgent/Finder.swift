@@ -217,6 +217,8 @@ final class Finder {
             let parts = s.split(whereSeparator: { " ,&+;".contains($0) }).map(String.init).filter { $0.lowercased() != "and" }
             func isID(_ w: String) -> Bool { w.range(of: #"^[cC]\d+$"#, options: .regularExpression) != nil }
             if parts.count > 1, parts.allSatisfy(isID) { return parts }
+            // (A whole page of text is no name of anything.)
+            if s.utf8.count > 8000 { return [s] }
             // "c5 → c6 at 0:06.00" is how a cut is written in answers.
             if s.range(of: #"^[cC]\d+(\b[^→>]*(→|[-–=]+>)\s*[cC]\d+\b[^→>]*|(\s*[“"][^”"]*[”"])?\s*(-|–|into|to|through|\.\.+)\s*[cC]\d+(\s+at\s+[\d:.]+|\s*[“"][^”"]*[”"])?)$"#, options: .regularExpression) != nil {
                 let ends = s.components(separatedBy: CharacterSet.alphanumerics.inverted).flatMap { $0.components(separatedBy: "to") }.filter(isID)
@@ -238,6 +240,8 @@ final class Finder {
             func bare(_ s: String) -> String { Easing.key(s.replacingOccurrences(of: #"\s(and|&|\+)\s"#, with: " ", options: [.regularExpression, .caseInsensitive])) }
             if let same = comp.clips.first(where: { bare($0.name) == bare(s) }) { return [same.name] }
             if s.contains(",") { return try s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.flatMap { try words(.string($0.replacingOccurrences(of: "^and\\s+", with: "", options: .regularExpression))) } }
+            // (One splits off the next, which would go too deep for a long row. So those are looked up one by one.)
+            if case let row = Finder.apart(s), row.count > 9 { return row.allSatisfy { !look($0, whole: true).clips.isEmpty } ? try row.flatMap { try words(.string($0)) } : [s] }
             // (Each part has to be there, and not only as a piece of a word. Else it is one name that isn't.)
             let was = (comp, settled), l = and.map { [String(s[..<$0.lowerBound]), String(s[$0.upperBound...])] } ?? [], sides = l.compactMap { try? words(.string($0)) }
             (comp, settled) = was

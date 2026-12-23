@@ -175,6 +175,19 @@ import VFXCore
     }
 
     /// What stands beside a clip on its lane: only c4 was deleted for “c4 onwards”.
+    @Test func longTextsInThePlaceOfAClip() throws {
+        let b = try Bench.colors()
+        // A page of text ends in an answer, and nothing else.
+        for word in [String(repeating: "long words and more ", count: 100), String(repeating: "long words and more ", count: 5000), Array(repeating: "Hello", count: 90).joined(separator: " and ") + " and nobody"] {
+            for op in ["fit_media", "clear_animation", "delete_clips"] { #expect(b.run(["op": .string(op), "clip": .string(word)]).message.utf8.count < 3000, "\(op)") }
+        }
+        // As many as there are, each by its name.
+        for i in 1...12 { b.ok(["op": "add_text", "text": .string("Word \(i)"), "at": 3, "duration": 1]) }
+        let all = (1...12).map { "Word \($0)" }.joined(separator: " and "), r = b.ok(["op": "set", "clip": .string(all), "set": ["opacity": 40]])
+        #expect(r.clips.count == 12, "\(r.all)")
+        #expect(b.c.clips.filter { $0.prop("opacity").value.number == 40 }.count == 12)
+    }
+
     @Test func neighborsOfAClip() throws {
         for (word, ids) in [("c4 onwards", ["c4", "c5"]), ("from c3 on", ["c3", "c4", "c5"]), ("everything after c3", ["c4", "c5"]), ("before c3", ["c1", "c2"]), ("all clips before c2", ["c1"]), ("starting from c5", ["c5"])] {
             let b = try Bench.colors(), r = b.ok(["op": "set", "clip": .string(word), "opacity": 40])
