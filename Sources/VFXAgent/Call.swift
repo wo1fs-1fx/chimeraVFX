@@ -158,6 +158,13 @@ final class Call {
 
     func warn(_ s: String) { if !warnings.contains(s) { warnings.append(s) } }
 
+    /// A sentence for who meant it differently: “ If only c3 was meant: undo, then set {…}.” In a batch undo would take back all of its steps, so there
+    /// the clips that were `made` go instead. Where nothing was made nothing is said.
+    func otherwise(_ when: String, _ then: String, made: [ID] = []) -> String {
+        if draft == nil { return " \(when): undo, then \(then)." }
+        return made.isEmpty ? "" : " \(when): \(Show.call("delete_clips", ["clip": .string(made.joined(separator: ", "))])), then \(then)."
+    }
+
     // MARK: Arguments
 
     func has(_ name: String) -> Bool { given[name] != nil }
