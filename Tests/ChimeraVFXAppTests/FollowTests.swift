@@ -321,6 +321,16 @@ struct FollowTests {
         FollowHandles(v).draw(&ink, v.scene)
         #expect(ink.words == [v.followHint])
         m.viewer.tool = .select
+        // It is offered where people look for it: under the right button, on the timeline and on the picture.
+        let app = AppDelegate(), before = NSApp.mainMenu
+        NSApp.mainMenu = MainMenu.build(m, app)
+        defer { NSApp.mainMenu = before }
+        for (id, there) in ["a": false, "late": true] {
+            m.select(id)
+            m.player.seek(id == "a" ? 1 : 6)
+            v.changed()
+            #expect([TimelineMenus(TimelinePane(m)).clip(id), v.clipMenu([])].map { $0.items.contains { $0.title == "Follow Something in the Video…" } } == [there, there], "\(id)")
+        }
         // A video that doesn't show can't have a box around something in it, and that is said.
         for hide in [{ c in c.clips[1].enabled = false }, { c in c.clips[1].enabled = true; c.lanes[0] = Lane(hidden: true) }] as [(inout Comp) -> Void] {
             m.editComp("Hide", hide)

@@ -37,7 +37,8 @@ for (let i = 2; i < process.argv.length; i++) {
 if (options.read) { read(options.read); process.exit() }
 
 const work = join(realpathSync(tmpdir()), 'chimeravfx-tool-calls'), clips = join(work, 'clips')
-const { default: tasksWith, system } = await import(pathToFileURL(resolve(options.tasks)).href)
+const { default: tasksWith, system } = await import(pathToFileURL(resolve(options.tasks)).href).catch(e => stop(`${resolve(options.tasks)} can't be used: ${e.message}`))
+if (typeof tasksWith !== 'function') stop(`${resolve(options.tasks)} has to export a function that returns the tasks: export default () => [{ name, prompt, check }]`)
 const all = tasksWith({ clips }), only = options.only.split(',').filter(Boolean)
 if (options.list) { for (const t of all) console.log(`${t.name}: ${t.prompt}\n`); process.exit() }
 const tasks = all.filter(t => !only.length || only.includes(t.name))
@@ -126,8 +127,16 @@ async function chooseModel() {
   return names.length === 1 ? names[0] : stop(`Say which model with --model. There ${names.length ? `are: ${names.join(', ')}` : 'are none at ' + options.url}`)
 }
 
-function chat(messages, tools) {
-  return ask('/chat/completions', { model: options.model, messages, tools, tool_choice: 'auto', temperature: Number(options.temperature), max_tokens: 6000, ...(options['no-think'] && { chat_template_kwargs: { enable_thinking: false } }) }, 600)
+/// How thinking is turned off: Ollama knows the one name, llama.cpp and others the other. A server that refuses the first gets only the second.
+const silent = { chat_template_kwargs: { enable_thinking: false } }, ways = options['no-think'] ? [{ reasoning_effort: 'none', ...silent }, silent] : [{}]
+
+async function chat(messages, tools) {
+  const body = { model: options.model, messages, tools, tool_choice: 'auto', temperature: Number(options.temperature), max_tokens: 6000 }
+  try { return await ask('/chat/completions', { ...body, ...ways[0] }, 600) } catch (e) {
+    if (ways.length < 2 || !/ says 4\d\d/.test(e.message)) throw e
+    ways.shift()
+    return chat(messages, tools)
+  }
 }
 
 // MARK: One task

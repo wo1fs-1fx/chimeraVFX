@@ -52,6 +52,7 @@ extension ViewerView {
                 ActionItem("Draw with the Pen", if: can) { m.viewer.arm(.pen, cutting: true) },
             ]))
             if k.spec("cropLeft") != nil { menu.addItem(ActionItem("Crop", if: can) { m.viewer.tool = .crop }) }
+            if m.canFollowInVideo { menu.addItem(MainMenu.item("Clip/Follow Something in the Video…")) }
             menu.addItem(.separator())
         }
         if s.rigs.contains(where: { $0.clip.locked }) {
