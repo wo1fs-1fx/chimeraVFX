@@ -1282,6 +1282,9 @@ enum Style {
                 (#"(?<=percent) +(?:of )?(?:the |its )?(?:normal |original |usual |regular )?speed\b"#, " speed"), (#"\b(half|twice|double) (?:of )?(?:the |its )?(?:normal |original |usual |regular )speed\b"#, "$1 the speed"), (#"\b(?:slow down|speed up) to (?:a |one )?(?=(?:half|double|twice|quarter|three[- ]quarters?|[13]/[24])\b|\d+ +percent speed\b)"#, ""),
                 (#"\b(?:three[- ]quarters?|3/4)[- ](?:of )?(?:the |its )?(?:normal |original )?speed\b"#, "slow motion at 75 percent"), (#"\b(?:(?:a |one )?quarter|1/4)[- ](?:of )?(?:the |its )?(?:normal |original )?speed\b"#, "slow motion at 25 percent"), (#"\b1/2 (?:of )?(?:the |its )?(?:normal |original )?speed\b"#, "half speed"),
                 (#"\bspeed up (?:by |to )?(\d+(?:\.\d+)?) ?(?:x|times)\b|\bslow down (?:by |to )?(0?\.\d+)(?: ?x|\b)"#, "speed $1$2x"),
+                (#"\b(?:remove|delete|erase|take (?:out|away)|get rid of|without|no) (?:the |its |this |that )?(\#(Words.colors.sorted().joined(separator: "|"))) (?:background|backdrop|bg)\b"#, "remove $1 background"),
+                // “Rounded corners with a white border” are two things, and the color is that of the border.
+                (#"\b(round(?:ed)? (?:corners|edges)) (?:with|and|in|plus) ((?:[a-z0-9#-]+ ){0,4}(?:border|frame|outline)\b)"#, "$1, $2"),
                 (#"\bcrush(?:ing)? (?:the |its )?(blacks|shadows)\b"#, "deeper $1"), (#"\b(?:brighten|lighten)(?: up)? (?:the |its )?shadows\b"#, "lighter shadows"),
                 (#"\b(increase|raise|boost|reduce|decrease|lower) (?:the|its) "#, "$1 "), (#"\b(?:tone|dial) (?:it |this |that |them )?(?:down|back)\b(?: the| its)?"#, "less"), (#"\b(?:dial|crank|turn) (?:it|this|that|them) up\b"#, "more"),
                 (#"\b(?:turn|bring|pump|crank) up (?:the |its )?(?=\#(names)\b)"#, "more "), (#"\b(?:turn|bring) down (?:the |its )?(?=\#(names)\b)"#, "less "),

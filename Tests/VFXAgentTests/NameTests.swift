@@ -266,6 +266,39 @@ import VFXRender
         b.ok(["op": "add_effect", "clip": "c2", "effect": "removeBlack"]); b.ok(["op": "add_effect", "clip": "c2", "effect": "colorKey", "preset": "White Paper"])
     }
 
+    /// Names are also written like the ids of the effects, and then they are the same words. What is called so goes by its name.
+    @Test func wordsWrittenLikeIds() throws {
+        let b = try Bench.colors()
+        for (name, color) in [("black_background", "#000000"), ("whiteBackground", "#FFFFFF"), ("semi_transparent_black_box", "#000000A6"), ("background_#202020", "#202020")] {
+            let r = b.ok(["op": "add_effect", "clip": "c6", "effect": .string(name)])
+            #expect(b.k("c6").prop("boxColor").value.color.hex == color && b.k("c6").effects.isEmpty, "\(r.all)")
+        }
+        for (name, types) in [("vhs_and_grain", ["vhs", "filmGrain"]), ("vhsAndGlow", ["vhs", "glow"]), ("blur_20", ["gaussianBlur"]), ("black_and_white", ["blackWhite"]), ("removeBlack", ["removeBlack"])] {
+            b.ok(["op": "add_effect", "clip": "c2", "effect": .string(name)])
+            #expect(b.k("c2").effects.map(\.type) == types, "\(name)")
+            b.ok(["op": "remove_effect", "clip": "c2", "effect": .string(name == "blur_20" ? "blur" : name)])
+            #expect(b.k("c2").effects.isEmpty, "\(name)")
+        }
+    }
+
+    /// The color of a background that is to go was painted over it.
+    @Test func aBackgroundOfOneColorGoes() throws {
+        let b = try Bench.colors()
+        let ways: [(String, String, String?)] = [("remove black background", "removeBlack", nil), ("remove the black background", "removeBlack", nil), ("remove_black_background", "removeBlack", nil), ("black background removal", "removeBlack", nil),
+                                                 ("remove white background", "colorKey", "#FFFFFF"), ("remove green background", "greenScreen", nil), ("remove the blue background", "greenScreen", "#2456C8"), ("remove red background", "colorKey", "#FF0000")]
+        for (words, type, color) in ways {
+            for op in ["add_effect", "style"] where op == "add_effect" || !words.contains("_") && !words.contains("removal") && !words.contains("red") {
+                b.ok(["op": .string(op), "clip": "c2", op == "style" ? "style" : "effect": .string(words)])
+                let e = b.k("c2").effects.last
+                #expect(b.k("c2").effects.count == 1 && e?.type == type && (e?.params["color"] ?? e?.params["key"])?.value.color.hex == color, "\(op) \(words): \(String(describing: e))")
+                b.ok(["op": "remove_effect", "clip": "c2", "effect": "all"])
+            }
+        }
+        // Another one in its place is something else.
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "remove background with white"])
+        #expect(b.k("c2").effects.first?.type == "cutout" && b.k("c2").effects.first?.params["background"]?.value.text == "tint")
+    }
+
     /// A new clip with the effect “none” comes without one. On a clip that is there nothing goes by a guess, and what a generator shows is no effect to take off.
     @Test func noEffectIsNone() throws {
         let b = try Bench.colors(), file = JSON.string(Material.beach.path)

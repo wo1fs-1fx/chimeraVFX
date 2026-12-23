@@ -92,7 +92,10 @@ enum Words {
         cyberHud: sci-fi, scifi, hud
         hologram: holographic
         thermal: heat map, heatmap, heat vision
-        greenScreen: chroma key, chromakey, chroma, keying, key, blue screen, bluescreen, remove green, keylight
+        greenScreen: chroma key, chromakey, chroma, keying, key, blue screen, bluescreen, remove green, remove green background, keylight
+        greenScreen Blue Screen: remove blue background
+        colorKey White Paper: remove white background
+        removeBlack: remove black background
         cutout: remove background, background removal, background remover, remove bg, isolate, isolate subject, person cutout, rotoscope, roto
         backgroundBlur: blur background, blurred background, portrait mode, portrait, depth of field
         motionEcho: echo
@@ -422,6 +425,13 @@ enum Words {
         return effect(name, kinds)
     }
 
+    /// “Remove the black background”, “white bg removal” and “remove background black”: the color of what is to go. (“Remove the background with white” wants that color in its place.)
+    private static func gone(_ w: [String]) -> String? {
+        let off = ["remove", "removes", "removed", "removing", "removal", "remover", "delete", "erase", "without", "no"]
+        guard w.count < 9, !Set(w).isDisjoint(with: off), let i = w.firstIndex(where: ["background", "backdrop", "bg"].contains) else { return nil }
+        return [w[..<i].last, w[(i + 1)...].first { !off.contains($0) }].compactMap { $0 }.first(where: colors.contains)
+    }
+
     /// The words before the last one of “night vision look” and “comic book style”: an effect that is really called that is meant, and no color grade.
     static func styled(_ s: String) -> String? {
         let w = Op.words(s)
@@ -454,7 +464,7 @@ enum Words {
         guard way != nil || color != nil else { return nil }
         if color != nil {
             if cuts, ["", "fade", "dissolve", "dip", "cut"].contains(head) { return EffectRegistry.shared["dipToColor"] }
-            if way == nil { return known(head, kinds).flatMap { d in d.params.contains { $0.kind == .color } ? d : nil } }
+            if way == nil { return known(head, kinds).flatMap { d in d.params.contains { $0.kind == .color } ? d.id == "cutout" && gone(Op.words(name)) != nil ? EffectRegistry.shared["colorKey"] : d : nil } }
         }
         guard let way, !head.isEmpty else { return nil }
         // (A soft wipe is "smooth left" for some.)
@@ -563,7 +573,7 @@ enum Words {
     private static func forms(_ s: String) -> [String] {
         let k = Easing.key(s), bare = Op.words(s).filter { !["and", "a", "the", "add", "some"].contains($0) }.joined()
         let ends = ["effect", "effects", "filter", "transition", "generator"].filter { k.hasSuffix($0) && k.count > $0.count }.map { String(k.dropLast($0.count)) }
-        let all = [k] + ends + (bare == k || bare.isEmpty ? [] : [bare])
+        let all = [k] + ends + (bare == k || bare.isEmpty ? [] : [bare]) + (gone(Op.words(s)).map { ["remove\($0)background"] } ?? [])
         return all + all.filter { $0.count > 4 && ($0.hasSuffix("y") || $0.hasSuffix("s")) }.map { String($0.dropLast()) }
     }
 

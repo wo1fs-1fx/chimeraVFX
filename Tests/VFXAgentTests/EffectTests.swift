@@ -532,6 +532,27 @@ import VFXRender
         #expect(try b.clip("c3").effects.last?.params["radius"]?.keys.map(\.v.number) == [0, 20])
     }
 
+    /// Over round corners a border filled them up again. It lies under them and is as round as they are, whichever of the two comes first, and one wish is one border.
+    @Test func aBorderRunsAlongRoundCorners() throws {
+        let b = try Bench.colors()
+        func isJoined(_ id: ID, _ radius: Double = 90) -> Bool { let e = b.k(id).effects; return e.map(\.type) == ["border", "roundCorners"] && e[0].params["radius"]?.value.number == radius && e[1].params["border"] == nil }
+        b.ok(["op": "style", "clip": "c1", "style": "rounded corners with a white border"]); b.ok(["op": "style", "clip": "c2", "style": "white border and rounded corners"])
+        b.ok(["op": "add_effect", "clip": "c3", "effect": ["rounded corners", "white border"]]); b.ok(["op": "add_effect", "clip": "c4", "effect": "white border"])
+        #expect(b.ok(["op": "add_effect", "clip": "c4", "effect": "rounded corners"]).warnings.contains("Border runs along the round corners now: radius 0 px → 90 px."))
+        for id in ["c1", "c2", "c3", "c4"] { #expect(isJoined(id) && b.k(id).effects[0].params["color"]?.value == .color(.white), "\(id): \(b.k(id).effects)") }
+        // Sent again it is the same one.
+        #expect(b.ok(["op": "add_effect", "clip": "c4", "effect": "white border"]).message.hasPrefix("Nothing was added") && isJoined("c4"))
+        // It goes along with them, and is square without them.
+        #expect(b.ok(["op": "set_effect", "clip": "c1", "effect": "roundCorners", "settings": ["radius": 43]]).message.contains("radius 90 px → 43 px, Border radius 90 px → 43 px") && isJoined("c1", 43))
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "roundCorners", "preset": "Card"]); #expect(isJoined("c1", 69.8))
+        b.ok(["op": "set", "clip": "c1", "set": ["roundCorners.size": 100]]); #expect(isJoined("c1", 60))
+        b.ok(["op": "remove_effect", "clip": "c1", "effect": "rounded corners"]); #expect(b.k("c1").effects.map(\.type) == ["border"] && b.k("c1").effects[0].params["radius"] == nil)
+        // One that was given a radius keeps it, and one that runs outside of the picture lies over the corners.
+        b.ok(["op": "set_effect", "clip": "c2", "effect": "border", "settings": ["radius": 10]]); b.ok(["op": "set_effect", "clip": "c2", "effect": "roundCorners", "settings": ["radius": 50]]); #expect(isJoined("c2", 10))
+        b.ok(["op": "add_effect", "clip": "c5", "effect": "rounded corners"]); b.ok(["op": "add_effect", "clip": "c5", "effect": "border", "settings": ["inset": -20]])
+        #expect(b.k("c5").effects.map(\.type) == ["roundCorners", "border"] && b.k("c5").effects[1].params["radius"]?.value.number == 110)
+    }
+
     // MARK: Masks and mattes
 
     @Test func masks() throws {
@@ -561,6 +582,10 @@ import VFXRender
         b.ok(["op": "add_effect", "clip": "c2", "effect": "blur"])
         b.ok(["op": "add_mask", "clip": "c2", "effect": "blur"])
         #expect(try b.clip("c2").effects.first?.mask == b.clip("c2").masks.first?.id)
+        // (Turned around, or taken away from the picture, it leaves out its inside.)
+        for (more, words) in [(["inverted": true], "everywhere but inside it"), (["mode": "subtract"], "everywhere but inside it"), ([:], "only works inside it")] as [([String: JSON], String)] {
+            #expect(b.ok(.object(["op": "add_mask", "clip": "c2", "shape": "rectangle", "effect": "blur"].merging(more) { $1 })).message.contains(words), "\(more)")
+        }
         // The only one of its shape needs no number.
         b.ok(["op": "remove_mask", "clip": "c1", "shape": "circle"])
         #expect(try b.clip("c1").masks.map(\.shape) == [.path])
