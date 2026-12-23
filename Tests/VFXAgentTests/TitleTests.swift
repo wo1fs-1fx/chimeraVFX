@@ -185,6 +185,12 @@ import VFXEffects
         #expect(says("Ada Lovelace\\nMathematician", "clean line") == ["Ada Lovelace", "Mathematician"])
         // A comma in a sentence is a comma.
         #expect(says("Well, hello", "clean title") == ["Well, hello"])
+        // Some write a new line for a web page, and letters as codes.
+        #expect(says("Ada<br>Mathematician", "clean line") == ["Ada", "Mathematician"] && says(#"J\u00fcrgen | K\u00f6ln"#, "clean line") == ["Jürgen", "Köln"])
+        let t = b.ok(["op": "add_text", "text": .string(#"Gr\u00fc\u00dfe<br />\"Wir\"\n\ud83d\ude00"#), "at": 0, "name": .string(#"Stra\u00dfe"#)]).clip
+        #expect(b.k(t).prop("text").value.text == "Grüße\n\"Wir\"\n😀" && b.k(t).name == "Straße")
+        b.ok(["op": "set", "clip": .string(t), "set": ["text": "1 < 2<BR/>a \\ b"]])
+        #expect(b.k(t).prop("text").value.text == "1 < 2\na \\ b")
     }
 
     @Test func textsKeepOffEachOther() throws {

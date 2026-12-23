@@ -84,7 +84,8 @@ struct StyleTests {
         #expect(leaves.data["results"]?.strings?.first == "petals" && leaves.data["presets"]?.strings?.first == "Autumn Leaves" && leaves.data["overlays"]?.strings?.contains("petals") == true && leaves.message.contains("“Autumn Leaves” fits"))
         b.ok(["op": "style", "clip": "c3", "style": "falling leaves"])
         #expect(try b.comp.clips.contains { $0.effects.first?.type == "petals" && $0.effects.first?.params["kind"]?.value == .text("leaf") })
-        b.no(["op": "style", "clip": "c3", "style": "flurb"], "Nothing in the library fits “flurb”")
+        #expect(b.no(["op": "style", "clip": "c3", "style": "flurb"], "Nothing in the library fits “flurb”").warnings.isEmpty)
+        #expect(b.ok(["op": "style", "style": "bianco e nero"]).message.contains("Black & White"))
         // The bars of the cinema would leave a strip of an upright picture.
         let tall = try Bench.trip(width: 360, height: 640)
         tall.ok(["op": "add_clip", "file": .string(Material.sunset.path)])

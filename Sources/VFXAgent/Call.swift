@@ -34,7 +34,7 @@ final class Call {
         self.op = op; self.engine = engine; self.who = who; self.draft = draft; self.progress = progress
         self.copies = draft?.copies ?? copies ?? Copies()
         var flat: [String: JSON] = [:]
-        for (k, v) in command {
+        for (k, v) in command.mapValues(Read.letters) {
             // Some models put the arguments in a box of their own.
             if ["args", "arguments", "params", "parameters", "input", "kwargs", "actioninput", "toolinput"].contains(Easing.key(k)), op.arg(k) == nil, let o = Call.unpacked(v).object { flat.merge(o) { a, _ in a } } else { flat[k] = v }
         }

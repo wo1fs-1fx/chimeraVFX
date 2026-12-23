@@ -230,7 +230,7 @@ import VFXRender
         #expect(put("gold outline", on: b, is: "outline")["color"] == RGBA("gold").map { .color($0) })
         #expect(put("creepy fog", on: b, is: "haze").count > 1)
         #expect(put("earthquake", on: b, is: "shake").count > 1)
-        for (n, id) in ["film": "filmTone", "cinematic": "filmTone", "80s": "broadcast80s", "retro": "vhs", "chrome": "liquidChrome", "echo": "motionEcho", "black and white": "blackWhite", "dream": "softFocus", "y2k": "digicam"] { put(n, on: b, is: id) }
+        for (n, id) in ["film": "filmTone", "cinematic": "filmTone", "80s": "broadcast80s", "retro": "vhs", "chrome": "liquidChrome", "echo": "motionEcho", "black and white": "blackWhite", "schwarz-weiß": "blackWhite", "noir et blanc": "blackWhite", "blanco y negro": "blackWhite", "dream": "softFocus", "y2k": "digicam"] { put(n, on: b, is: id) }
         #expect(put("warm", on: b, is: "colorAdjust") == ["temperature": .number(30)])
         #expect(put("cool", ["amount": 40], on: b, is: "colorAdjust") == ["temperature": .number(-40)])
         #expect(put("darken", on: b, is: "colorAdjust")["exposure"]?.number ?? 0 < 0)

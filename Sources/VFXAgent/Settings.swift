@@ -64,6 +64,8 @@ enum Settings {
     /// is what the effect is about. Where that is only a size or a color, it is how much of the effect shows.
     static func main(_ d: EffectDef, about: String? = nil) -> ParamSpec? {
         if let s = about.flatMap(d.param), s.kind == .number || s.kind == .angle { return s }
+        // (Its amount is only the zoom that hides the edges.)
+        if d.id == "steady" { return d.param("smoothness") }
         if let s = d.params.first(where: { much.contains(Easing.key($0.id)) || $0.id == "opacity" }) ?? mains[d.id].flatMap(d.param) { return s }
         if let s = d.params.first, !s.integer, d.category != .color, !others.contains(s.id) {
             let drawn = [.print, .paint].contains(d.category)
@@ -75,7 +77,7 @@ enum Settings {
 
     /// The setting that all of an effect goes with, so that less of it is less of everything: the amount of a shake, the wear of a tape, the radius of a blur.
     static func whole(_ d: EffectDef) -> ParamSpec? {
-        d.params.first { s in s.kind == .number && (much.contains(Easing.key(s.id)) || s.id == d.params[0].id && ["wear", "radius", "blur", "height", "distance", "shift", "fade", "age"].contains(s.id)) }
+        d.id == "steady" ? d.param("smoothness") : d.params.first { s in s.kind == .number && (much.contains(Easing.key(s.id)) || s.id == d.params[0].id && ["wear", "radius", "blur", "height", "distance", "shift", "fade", "age"].contains(s.id)) }
     }
 
     /// The setting a name stands for. With a value it is one that can have it; `taken` are those that were given by their own names.

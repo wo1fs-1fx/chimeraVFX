@@ -657,7 +657,7 @@ public enum Adding {
     // MARK: Text, shapes, colors
 
     static func text(_ call: Call) throws -> CommandResult {
-        let words = (try call.text("text") ?? "").replacingOccurrences(of: "\\n", with: "\n")
+        let words = Read.plain(try call.text("text") ?? "")
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CommandError("“text” is empty: what should it say?") }
         try Missing.words([words])
         var more = call.takeRest()
@@ -1130,7 +1130,7 @@ public enum Adding {
         if let o = j?.object { put(o, nil) } else if let a = j?.array.map({ plain($0.map { x in Call.unpacked(x).object.map(JSON.object) ?? x }) }) {
             if a.count > out.count, a.allSatisfy({ o in o.object.map { !$0.keys.contains { field($0) != nil } } ?? true }) { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the texts after that are further lines of \(out.count == 1 ? "it" : "the last one").\(call.otherwise("For lines of one size", Show.call("add_text", .object(["at", "duration", "end", "after", "before", "position", "color"].reduce(into: ["text": .string(String(a.compactMap { $0.text ?? $0.object?.values.first?.text }.joined(separator: "\n").prefix(300)))]) { o, n in o[n] = call[n] }))))") }
             for (i, v) in a.enumerated() { if let o = v.object { put(o, i) } else if i < out.count { out[i] = v.text ?? "" } else if let s = v.text { further(s) } }
-        } else if let s = j?.text?.replacingOccurrences(of: "\\n", with: "\n") {
+        } else if let s = j?.text.map(Read.plain) {
             // Lines, "Ada Lovelace | Mathematician", or "Ada Lovelace, Mathematician" where a name and a role are asked for.
             let role = t.fields.count == 2 && t.fields[0].name == "Name", mark: Character = s.contains("\n") || out.count < 2 ? "\n" : s.contains("|") ? "|" : role && s.contains(",") ? "," : "\n"
             let parts = s.split(separator: mark, maxSplits: max(0, out.count - 1), omittingEmptySubsequences: false).map { mark == "\n" ? String($0) : $0.trimmingCharacters(in: .whitespaces) }
@@ -1153,7 +1153,7 @@ public enum Adding {
         // Some say something sensible without being told: 3, 2, 1, Go! A bar needs no words.
         if out.allSatisfy(\.isEmpty), let own = ["countdownNumber": t.fields.map(\.example), "followButton": t.fields.map(\.example), "progressBar": [" "]][t.id] { return own }
         if out.allSatisfy(\.isEmpty) { throw CommandError("What should it say? “\(t.name)” has the \(t.fields.count == 1 ? "field" : "fields") \(Read.list(t.fields.map(\.name))). Put your own words in this order: \(Show.call("add_title", ["project": call.found.map { .string($0) } ?? .null, "title": .string(t.name), "texts": .list(t.fields.map { "<\($0.name)>" }), "at": call["at"] ?? .null])).") }
-        return out.map { $0.replacingOccurrences(of: "\\n", with: "\n") }
+        return out.map(Read.plain)
     }
 
     /// Places the clips of a title on free lanes above, all shifted together, with ids of their own.

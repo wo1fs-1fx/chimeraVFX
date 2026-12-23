@@ -143,6 +143,32 @@ enum Read {
         return l.count == a.count ? l : nil
     }
 
+    /// Words as they are meant: the two characters \ and n are a new line, and <br> as well. Shells send that, and models that write everything twice.
+    static func plain(_ text: String) -> String {
+        guard text.contains("\\") || text.contains("<") else { return text }
+        var t = text.replacingOccurrences(of: "\\r\\n", with: "\n").replacingOccurrences(of: "\\n", with: "\n").replacingOccurrences(of: #"[ \t]*<br\s*/?>[ \t]*"#, with: "\n", options: [.regularExpression, .caseInsensitive])
+        for q in ["\"", "'"] { t = t.replacingOccurrences(of: "\\" + q, with: q) }
+        return letters(t)
+    }
+
+    /// M\u00fcnchen is München, in names and paths as well.
+    static func letters(_ text: String) -> String {
+        var t = text
+        while t.contains("\\u"), let r = t.range(of: #"(\\u[0-9a-fA-F]{4})+"#, options: .regularExpression) {
+            t.replaceSubrange(r, with: String(decoding: t[r].components(separatedBy: "\\u").compactMap { UInt16($0, radix: 16) }, as: UTF16.self))
+        }
+        return t
+    }
+    /// (A text that is JSON itself has its codes read with it.)
+    static func letters(_ j: JSON) -> JSON {
+        switch j {
+        case .string(let s): return s.contains("\\u") && !s.hasPrefix("{") && !s.hasPrefix("[") ? .string(letters(s)) : j
+        case .array(let a): return .array(a.map(letters))
+        case .object(let o): return .object(o.mapValues(letters))
+        default: return j
+        }
+    }
+
     static func value(_ j: JSON, _ s: ParamSpec, old: Value, name: String? = nil, _ scene: Scene, note: (String) -> Void) throws -> Value {
         let name = name ?? s.id
         if let r = try relative(j, s, old: old, name: name, scene, note: note) { return r }
@@ -189,8 +215,7 @@ enum Read {
             throw CommandError("“\(name)” can be \(list(s.options.map(\.id), "or")), not \(quoted(j)).\(Words.meant(j.text ?? "", s.options.map(\.id)))")
         case .text:
             guard let t = lines(j)?.joined(separator: "\n") ?? j.text else { throw fail("is text") }
-            // Shells and some models send the two characters \ and n for a new line.
-            return .text(t.replacingOccurrences(of: "\\n", with: "\n"))
+            return .text(plain(t))
         case .font:
             guard let t = j.text, t.utf8.count < 400 else { throw fail("is the name of a font") }
             return .text(font(t, note: note))

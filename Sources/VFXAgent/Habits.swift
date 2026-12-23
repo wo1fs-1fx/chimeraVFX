@@ -24,6 +24,12 @@ enum Habits {
         case "unmute", "unmuteclip": return ("set", ["muted": false])
         case "hide", "hideclip", "disable", "disableclip": return ("set", ["enabled": false])
         case "unhide", "unhideclip", "enable", "enableclip": return ("set", ["enabled": true])
+        // Of an effect it is the same: it stays on the clip.
+        case "disableeffect", "turnoffeffect", "switchoffeffect", "hideeffect", "deactivateeffect", "bypasseffect", "disablefilter", "turnofffilter": return ("set_effect", ["enabled": false])
+        case "enableeffect", "turnoneffect", "switchoneffect", "showeffect", "unhideeffect", "activateeffect", "enablefilter", "turnonfilter": return ("set_effect", ["enabled": true])
+        case "toggleeffect", "togglefilter": return ("set_effect", has("enabled", "on", "active", "visible") ? [:] : ["enabled": "toggle"])
+        case "disableeffects", "enableeffects", "disablealleffects", "enablealleffects", "disablefilters", "enablefilters":
+            return ("set_effect", ["enabled": .bool(key.hasPrefix("enable"))].merging(has("effect", "effects", "name", "type", "filter", "fx") ? [:] : ["effect": "all"]) { a, _ in a })
         case "lock", "lockclip": return ("set", ["locked": true])
         case "unlock", "unlockclip": return ("set", ["locked": false])
         case "flip", "flipclip", "mirror", "mirrorclip", "fliphorizontal": return ("set", ["flip": "horizontal"])
