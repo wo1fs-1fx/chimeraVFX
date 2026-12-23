@@ -135,14 +135,13 @@ enum Prelude {
     static float4 toGamma(float4 c) { float4 u = unpremul(c); return float4(toGamma(u.rgb) * u.a, u.a); }
     static float3 saturateColor(float3 c, float k) { return mix(float3(luma(c)), c, k); }
     static float3 contrastAround(float3 c, float k, float pivot) { return (c - pivot) * k + pivot; }
+    // Hue, saturation and value or lightness: the formulas as textbooks have them. Hue goes once around from 0 to 1.
     static float3 rgb2hsv(float3 c) {
-      float4 K = float4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
-      float4 p = c.g < c.b ? float4(c.bg, K.wz) : float4(c.gb, K.xy);
-      float4 q = c.r < p.x ? float4(p.xyw, c.r) : float4(c.r, p.yzx);
-      float d = q.x - min(q.w, q.y);
-      return float3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-10)), d / (q.x + 1e-10), q.x);
+      float hi = max3(c.r, c.g, c.b), d = hi - min3(c.r, c.g, c.b), k = 1.0 / (d + 1e-10);
+      float h = hi == c.r ? (c.g - c.b) * k + (c.g < c.b ? 6.0 : 0.0) : (hi == c.g ? (c.b - c.r) * k + 2.0 : (c.r - c.g) * k + 4.0);
+      return float3(h / 6.0, d / (hi + 1e-10), hi);
     }
-    static float3 hsv2rgb(float3 c) { float3 p = abs(fract(c.xxx + float3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0); return c.z * mix(float3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y); }
+    static float3 hsv2rgb(float3 c) { float3 k = fract(c.x + float3(5.0, 3.0, 1.0) / 6.0) * 6.0; return c.z * (1.0 - c.y * clamp(min(k, 4.0 - k), 0.0, 1.0)); }
     static float3 rgb2hsl(float3 c) {
       float hi = max3(c.r, c.g, c.b), lo = min3(c.r, c.g, c.b), l = (hi + lo) * 0.5, d = hi - lo;
       if (d < 1e-6) return float3(0.0, 0.0, l);
@@ -150,7 +149,7 @@ enum Prelude {
       float h = hi == c.r ? (c.g - c.b) / d + (c.g < c.b ? 6.0 : 0.0) : (hi == c.g ? (c.b - c.r) / d + 2.0 : (c.r - c.g) / d + 4.0);
       return float3(h / 6.0, s, l);
     }
-    static float3 hsl2rgb(float3 c) { float3 p = clamp(abs(fmod(c.x * 6.0 + float3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); return c.z + c.y * (p - 0.5) * (1.0 - abs(2.0 * c.z - 1.0)); }
+    static float3 hsl2rgb(float3 c) { float3 k = fmod(c.x * 12.0 + float3(0.0, 8.0, 4.0), 12.0); return c.z - c.y * min(c.z, 1.0 - c.z) * clamp(min(k - 3.0, 9.0 - k), -1.0, 1.0); }
     static float3 rgb2yiq(float3 c) { return float3(dot(c, float3(0.299, 0.587, 0.114)), dot(c, float3(0.596, -0.274, -0.322)), dot(c, float3(0.211, -0.523, 0.312))); }
     static float3 yiq2rgb(float3 c) { return float3(c.x + 0.956 * c.y + 0.621 * c.z, c.x - 0.272 * c.y - 0.647 * c.z, c.x - 1.106 * c.y + 1.703 * c.z); }
     // Oklab: an even-looking color space for mixing and shifting hues. Takes and gives gamma-encoded colors.
