@@ -208,7 +208,7 @@ extension Op {
             Arg("notes", .text, "What the video is about, for you and others who work on it", aliases: ["description", "brief"]),
             Arg("magnetic", .flag, "true (default): the main lane closes its gaps by itself"),
             Arg("shutter", .number, "Shutter angle of motion blur in degrees; 180 looks like film"),
-        ], aliases: ["set_project", "rename_project", "project_settings", "edit_project"], example: ["format": "vertical"]) { call in
+        ], aliases: ["set_project", "project_settings", "edit_project"], example: ["format": "vertical"]) { call in
             if let d = try forClips(call) { throw d }
             let changes: [String] = try call.edit { p in
                 var said: [String] = []

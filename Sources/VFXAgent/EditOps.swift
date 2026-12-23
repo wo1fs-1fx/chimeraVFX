@@ -256,7 +256,9 @@ enum Editing {
         let lines = groups.prefix(20).map { g -> String in
             let names = c.map { c in Titles.grouped(g.ids.compactMap(c.clip), c).map(\.name) } ?? g.ids
             let who = "\(names.prefix(8).joined(separator: ", "))\(names.count > 8 ? " and \(names.count - 8) more" : "")"
-            return "\(who.hasPrefix("the ") ? "T" + who.dropFirst() : who): \(g.text)"
+            // (Several of them “arrive with Fade In (their first 0.5 s)”.)
+            let text = names.count == 1 ? g.text : g.text.replacingOccurrences(of: #"(^|, )(arrive|leave)s with "#, with: "$1$2 with ", options: .regularExpression).replacingOccurrences(of: #"\(its (first|last) "#, with: "(their $1 ", options: .regularExpression)
+            return "\(who.hasPrefix("the ") ? "T" + who.dropFirst() : who): \(text)"
         }
         return lines.joined(separator: "\n") + (groups.count > 20 ? "\n… and \(groups.count - 20) more" : "")
     }

@@ -85,13 +85,22 @@ enum Settings {
 
     /// The setting that all of an effect goes with, so that less of it is less of everything: the amount of a shake, the wear of a tape, the radius of a blur.
     static func whole(_ d: EffectDef) -> ParamSpec? {
-        d.id == "steady" ? d.param("smoothness") : d.params.first { s in s.kind == .number && (much.contains(Easing.key(s.id)) || s.id == d.params[0].id && ["wear", "radius", "blur", "height", "distance", "shift", "fade", "age"].contains(s.id)) }
+        d.id == "steady" ? d.param("smoothness") : d.id == "dropShadow" ? d.param("opacity") : d.params.first { s in s.kind == .number && (much.contains(Easing.key(s.id)) || s.id == d.params[0].id && ["wear", "radius", "blur", "height", "distance", "shift", "fade", "age"].contains(s.id)) }
+    }
+
+    /// What “soft” is about: a soft shadow has soft edges and is no near one. (A soft vignette and a soft tape are faint ones.)
+    static func softness(_ d: EffectDef, edges: Bool = false) -> ParamSpec? {
+        if !edges, ["vignette", "haze", "halation", "heartBokeh", "vhs", "homeMovie", "thermal"].contains(d.id) { return nil }
+        return ["soft", "softness", "feather", "soften"].lazy.compactMap(d.param).first { $0.kind == .number }
     }
 
     /// The setting a name stands for. With a value it is one that can have it; `taken` are those that were given by their own names.
     static func named(_ name: String, _ value: JSON?, _ d: EffectDef, about: String? = nil, taken: Set<String> = []) -> ParamSpec? {
         let all = d.allParams, own = Finder.pick(name, all), words = parts(name)
         if let own, value.map({ fits(own, $0) }) ?? true { return own }
+        // (A blur of “none” isn't a color.)
+        let isNone = value?.text?.lowercased() == "none"
+        if isNone, let s = own.map({ [.number, .angle].contains($0.kind) ? $0 : nil }) ?? named(Easing.key(name), nil, d, about: about, taken: taken), [.number, .angle].contains(s.kind) { return s }
         if value.map(isColor) ?? words.contains(where: { ["color", "colour"].contains($0) }) { return color(words, d, taken) ?? own }
         func first(_ ids: [String]) -> ParamSpec? {
             ids.lazy.compactMap { id in all.first { s in Easing.key(s.id) == id && !taken.contains(s.id) && (value.map { fits(s, $0) } ?? [.number, .angle, .point].contains(s.kind)) } }.first

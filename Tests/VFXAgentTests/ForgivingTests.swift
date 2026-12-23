@@ -158,6 +158,52 @@ import VFXCore
         #expect(shot.message.contains("Honey Hour") && shot.message.contains("40%") && shot.message.contains("Fade In (its first 0.4 s)"), "\(shot.all)")
     }
 
+    /// “Crossfade 1s”, “fade in 1s” as an effect, a stack “without” a part of it: what stands in a name or beside it is read, not left out.
+    @Test func whatStandsInOrBesideAName() throws {
+        let b = try Bench.colors()
+        #expect(b.ok(["op": "add_transition", "clip": "c2", "transition": "crossfade 0.8s"]).message.hasPrefix("Cross Dissolve (0.8 s) on c1 → c2"))
+        #expect(b.ok(["op": "set", "clip": "c3", "transition": ["type": "glitch", "duration": 0.4]]).message.hasPrefix("Glitch Cut (0.4 s) on c2 → c3"))
+        let t = b.ok(["op": "add_text", "text": "Hey", "at": 3, "effect": "fade in 0.4s, glow"])
+        #expect(t.message.contains("arrives with Fade In (its first 0.4 s)") && b.k(t.clip).effects.map(\.type) == ["glow"], "\(t.all)")
+        let j = b.ok(["op": "add_text", "text": "Jump", "at": 6, "effect": "bounce"])
+        #expect(j.message.contains("Bounce Drop") && b.k(j.clip).effects.isEmpty, "\(j.all)")
+        b.ok(["op": "style", "clip": "c4", "style": "vintage film", "without": "grain"])
+        #expect(b.k("c4").effects.first?.params["grain"]?.value.number == 0)
+        b.ok(["op": "apply_stack", "clip": "c5", "stack": "Dream Diary", "without": "glow"])
+        #expect(b.k("c5").effects.count > 1 && b.k("c5").effects[0].params["glow"]?.value.number == 0)
+        b.no(["op": "remove_look", "clip": "c1"], "c1 “Solid” has no look to remove.")
+    }
+
+    /// What stands beside a clip on its lane: only c4 was deleted for “c4 onwards”.
+    @Test func neighborsOfAClip() throws {
+        for (word, ids) in [("c4 onwards", ["c4", "c5"]), ("from c3 on", ["c3", "c4", "c5"]), ("everything after c3", ["c4", "c5"]), ("before c3", ["c1", "c2"]), ("all clips before c2", ["c1"]), ("starting from c5", ["c5"])] {
+            let b = try Bench.colors(), r = b.ok(["op": "set", "clip": .string(word), "opacity": 40])
+            #expect(b.c.clips.filter { $0.prop("opacity").value.number == 40 }.sorted { $0.start < $1.start }.map(\.id) == ids, "\(word): \(r.all)")
+            #expect(r.warnings.contains { $0.contains("“\(word)” was read as") }, "\(word): \(r.all)")
+        }
+        let b = try Bench.colors()
+        b.no(["op": "delete_clips", "clip": "after c5"], "There is nothing after c5 “Solid” on the main lane.")
+        b.ok(["op": "delete_clips", "clip": "c4 onwards"])
+        #expect(b.c.clips.filter { $0.lane == 0 }.count == 3 && b.c.clip("c4") == nil && b.c.clip("c5") == nil)
+        #expect(b.ok(["op": "apply_motion", "clip": "c1, c2", "motion": "fade in"]).message.contains("arrive with Fade In (their first 0.5 s)"))
+    }
+
+    /// The names other programs have for the music and the format, with a bare value.
+    @Test func valuesWithoutAName() throws {
+        let b = try Bench.colors(), m = b.ok(["op": "add_clip", "media": .string(Material.song.path), "lane": -1]).clip
+        b.ok(["op": "lower_music", "by": 20])
+        #expect(b.k(m).prop("volume").value.number == 80)
+        b.ok(["op": "turn_down_music", "to": 30])
+        #expect(b.k(m).prop("volume").value.number == 30 && b.k(m).effects.isEmpty)
+        #expect(b.ok(["op": "lower_music"]).message.contains("while somebody speaks"))
+        #expect(b.ok(["op": "music_fade_out"]).message.contains("fadeOut 0 s → 1 s"))
+        b.ok(["op": "set_aspect_ratio", "value": "1:1"]); b.ok(["op": "set_fps", "value": 25]); b.ok(["op": "rename_project", "to": "Holiday"])
+        #expect(b.p.mainComp.width == b.p.mainComp.height && b.p.mainComp.fps == 25 && b.p.name == "Holiday")
+        #expect(b.ok(["op": "set", "clip": "background music", "volume": 50]).message.contains("volume"))
+        let r = b.ok(["op": "add_mask", "clip": .string("c1, \(m)"), "shape": "ellipse"])
+        #expect(b.k("c1").masks.count == 1 && b.k(m).masks.isEmpty && r.warnings.contains { $0.contains("is sound and got no mask") }, "\(r.all)")
+    }
+
     /// Words that led nowhere, and “40 percent”, which was lost where “40%” wasn't.
     @Test func percentsAndShapesInWords() throws {
         let b = try Bench.colors()
@@ -445,6 +491,11 @@ import VFXCore
         b.ok(["op": "remove_effect", "clip": clip, "effect": "all"]); b.ok(["op": "add_effect", "clip": clip, "effect": "colorAdjust", "settings": ["contrast": 20]])
         b.ok(["op": "set_effect", "clip": clip, "effect": "contrast", "value": 40]); b.ok(["op": "set_effect", "clip": clip, "effect": "more contrast"]); b.ok(["op": "set_effect", "clip": clip, "effect": "cool", "settings": ["amount": 30]])
         #expect(try now(k) == [["contrast": 75, "temperature": -30]])
+        // Only that goes again, and of two of them it is the one where it is set.
+        b.ok(["op": "remove_effect", "clip": clip, "effect": "strong contrast"]); b.ok(["op": "add_effect", "clip": clip, "effect": "colorAdjust", "called": "Second", "settings": ["contrast": 20]])
+        #expect(try now(k) == [["temperature": -30], ["contrast": 20]])
+        b.ok(["op": "remove_effect", "clip": clip, "effect": "cool"])
+        #expect(try now(k) == [["contrast": 20]])
         b.no(["op": "set_effect", "clip": clip, "effect": "contrast"], "like set_effect {\"project\": \"trip\", \"clip\": \"\(k)\", \"effect\": \"contrast\", \"settings\": {\"contrast\": 20}}")
         // New clips and words read it as well.
         #expect(try b.clip(b.ok(["op": "add_text", "text": "Hi", "effect": "vhs and strong glow"]).clip).effects.map(\.type) == ["vhs", "glow"])

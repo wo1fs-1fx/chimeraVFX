@@ -1120,6 +1120,7 @@ enum Style {
                     else if let (share, last) = share(w, i, end, plain: !exact && ![.motion, .turn].contains(p.kind)) { p.take(share); used.formUnion(last > end ? end..<last : i - 2..<i); end = last }
                     else if let how, how.much == .more { p.want(how) }
                     else if let how, how.much == .twice || how.isThan && p.kind != .grade { p.take(how) }
+                    else if lead.contains("soft"), let s = p.def.flatMap({ Settings.softness($0) }), let v = try? Read.value(.string(lead.contains("very") ? "very soft" : "soft"), s, old: s.def, Read.Scene(frame: .zero), note: { _ in }) { p.set(s, v.number) }
                     else if how?.much == .little || lead.contains(where: few.contains) { p.take(Dose(much: .little)) }
                     // “Heavy grain”, “a really old VHS tape”; but “is there a way to make it VHS” isn't about how much.
                     else if p.kind == .grade ? lead.contains(where: many.contains) : lead.last(where: { !same.contains($0) && !["a", "an", "the", "of"].contains($0) }).map({ $0 != "way" && many.contains($0) }) ?? false { p.take(Dose(much: .lots)) }

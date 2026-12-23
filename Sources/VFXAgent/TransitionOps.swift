@@ -48,6 +48,16 @@ enum Transitions {
 
     /// "from_clip" and "to_clip" name the cut between them.
     @Sendable static func pair(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
+        // {"transition": {"type": "glitch", "duration": 0.5}}
+        if let o = given["transition"].map({ Call.unpacked($0) })?.object, let k = o.keys.sorted().first(where: { ["type", "name", "transition", "kind", "style", "id", "effect"].contains(Easing.key($0)) }) {
+            given["transition"] = o[k]
+            for (n, v) in o where n != k { if let a = Op.find("add_transition")?.arg(n) { given[a.name] = given[a.name] ?? v } else { rest[n] = rest[n] ?? v } }
+        }
+        // “Crossfade 1s”
+        if let n = given["transition"]?.text, case let all = MotionWords.timed(n), all.count == 1, let long = all[0].long {
+            given["transition"] = .string(all[0].name)
+            given["duration"] = given["duration"] ?? .number(long)
+        }
         // "position": 6 is a time.
         if given["at"] == nil, let v = given["side"], v.text?.contains(where: \.isNumber) ?? true, Read.number(v) != nil || TimeText.read(v, rate: FrameRate(30), length: 0) != nil { (given["at"], given["side"]) = (v, nil) }
         // "at": "c5 → c6 at 0:06.00" is a cut as answers write it.
