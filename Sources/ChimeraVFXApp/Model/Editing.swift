@@ -587,6 +587,17 @@ extension AppModel {
     func setSpeed(_ s: Double, gesture: String? = nil) {
         let ids = Set(unlocked(clips.filter { $0.kind.hasSourceTime }).map(\.id)), id = compID
         edit("Change Speed", gesture: gesture) { p in Timeline.setSpeed(ids, s, comp: id, in: &p) }
+        // Slow motion shows frames several times at first, and nothing else says that it can be smooth.
+        let rough = { [weak self] () -> [Clip] in
+            guard let p = self?.project, let c = p.comp(id) else { return [] }
+            return c.clips.filter { ids.contains($0.id) && SlowMotionWords.stutters($0, p, c) }
+        }
+        let list = rough()
+        guard let k = list.first else { return }
+        say("\(list.count == 1 ? "“\(k.title)”" : "These clips") can stutter at this speed.", [.init(title: "Make It Smooth", fits: { !rough().isEmpty }) { [weak self] in
+            let ids = Set(rough().map(\.id))
+            self?.edit("Slow Motion") { p in p.edit(id) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].slowMotion = .opticalFlow } } }
+        }])
     }
 
     /// Makes the speed keyframable: the clip keeps playing as it did until its time curve is changed.
