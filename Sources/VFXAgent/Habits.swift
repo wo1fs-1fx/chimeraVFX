@@ -198,6 +198,7 @@ enum Habits {
         switch l.op {
         case "export_video": return (l.op, all.contains("gif") ? ["format": "gif"] : all.contains("prores") ? ["format": "prores"] : [:])
         case "analyze_media": return (l.op, all.contains { $0.hasPrefix("beat") || ["tempo", "bpm"].contains($0) } ? ["find": "beats"] : all.contains { $0.hasPrefix("scene") || $0 == "shots" } ? ["find": "scenes"] : all.contains { $0.hasPrefix("silence") } ? ["find": "silence"] : [:])
+        case "delete_clips": return (l.op, all.isDisjoint(with: ["captions", "subtitles"]) ? [:] : ["clip": "captions"])
         case "delete_range": return (has("clip", "clips", "clipid", "id") && !has("from", "start", "starttime") ? "delete_clips" : l.op, [:])
         case "split": return (has("start", "from", "starttime") && has("end", "to", "endtime") ? "trim" : l.op, all.contains("playhead") ? ["at": "playhead"] : [:])
         case "animate": return (!has("property", "properties", "keyframes", "from", "to", "values") && has("animation", "motion", "preset", "style", "effect", "type", "name") ? "apply_motion" : l.op, [:])
