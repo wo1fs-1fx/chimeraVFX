@@ -368,6 +368,7 @@ enum Style {
         motion Handheld: handheld, hand held, handheld camera, shaky cam, shaky camera, wobbly camera
         motion Float: floating, hover, hovering
         motion Sway: swaying, swing, swinging, rocking
+        motion Bounce Drop: bouncy, bouncy animation, bouncy movement, bouncy entrance
         motion Breathe: breathe, breathing, pulsing, pulsating
         motion Spin: spin, spinning, rotate, rotating
         motion Fade In + motion Fade Out: fade in and out, fades in and out
@@ -569,7 +570,7 @@ enum Style {
 
     /// What takes away all of a kind: “no effects”, “stop the movement”, and who has some of it. The words in `also` say so themselves: “original colors”.
     private static let offs: [(kind: Kind?, names: Set<String>, also: Set<String>, what: String, none: String, op: String, more: [String: JSON], has: (Clip, Finder) -> Bool)] = [
-        (nil, ["sound", "sounds", "audio", "music", "voice", "voices", "mute", "silence", "silent"], ["mute", "silence", "silent", "stop"], "To switch the sound off", "sound", "set", ["set": ["muted": true]], { k, f in f.project.isHeard(k, in: f.comp) }),
+        (nil, ["sound", "sounds", "audio", "music", "voice", "voices", "mute", "muted", "silence", "silent"], ["mute", "muted", "silence", "silent", "stop"], "To switch the sound off", "sound", "set", ["set": ["muted": true]], { k, f in f.project.isHeard(k, in: f.comp) }),
         (.motion, ["transition", "transitions"], ["stop", "clear", "reset"], "To take transitions off", "transition", "remove_transition", [:], { k, _ in k.transitionIn != nil || k.transitionOut != nil }),
         (.motion, ["movement", "movements", "motion", "animation", "animations", "keyframes"], ["stop", "clear", "reset"], "To take all movement off", "movement", "clear_animation", [:], { k, _ in k.props.values.contains { !$0.keys.isEmpty || $0.expression != nil } }),
         (.look, ["grade", "grading", "look", "looks", "color", "colour", "colors", "colours"], ["original", "default", "normal", "reset"], "To take the look off", "look", "remove_effect", ["effect": "look"], { k, _ in k.effects.contains { $0.type == ChimeraFX.effect } }),
@@ -605,12 +606,13 @@ enum Style {
         if ["transition", "transitions"].contains(said), !isSound(all ?? []) { return ("“\(words)” is no style. For the cuts between clips: \(Show.call("add_transition", ["clip": "all"])).", false) }
         // “Bigger” and “top left” are about the clip in the frame.
         if let n = ["bigger", "larger", "smaller"].first(where: { said == $0 }) { return (unseen ?? "“\(words)” is no style. The size in the frame: \(Show.call("set", ["clip": clip, "set": ["scale": .string(n == "smaller" ? n : "bigger")]])).", false) }
-        if let spot = ParamSpec.namedSpot(said), named(said) == nil {
+        let isLower = said.hasSuffix("lower third") || said.hasSuffix("lower thirds"), place = isLower ? "lower third" : said
+        if let spot = ParamSpec.namedSpot(place), named(said) == nil, !isLower || !(all ?? []).isEmpty && (all ?? []).allSatisfy({ $0.kind == .text }) {
             let isMiddle = spot == Vec2(50, 50), some = (all ?? []).filter(\.kind.isVisual)
             if unseen == nil, isMiddle, !some.isEmpty, some.allSatisfy({ $0.prop("position").keys.isEmpty && $0.prop("position").value.point == .zero }) { return ("“\(words)” is no style, and \(Finder.some(some, 4)) \(some.count == 1 ? "is" : "are") in the middle already.", false) }
             // (What fills the frame has no other place in it.)
             let fills = !isMiddle && some.contains { ![.text, .shape].contains($0.kind) && $0.prop("scale").value.point.x >= 100 }
-            return (unseen ?? "“\(words)” is no style. The place in the frame\(fills ? ", for a smaller picture" : ""): \(Show.call("set", ["clip": clip, "set": .object((fills ? ["scale": 40] : [:]).merging(["position": .string(said)]) { $1 })])).", false)
+            return (unseen ?? "“\(words)” is no style. The place in the frame\(fills ? ", for a smaller picture" : ""): \(Show.call("set", ["clip": clip, "set": .object((fills ? ["scale": 40] : [:]).merging(["position": .string(place)]) { $1 })])).", false)
         }
         // “Contrast” can be more of it or less.
         if !w.contains(where: isMuch), let t = tuned.first(where: { $0.isBare && $0.names.contains(rest.joined(separator: " ")) }) {
@@ -665,16 +667,19 @@ enum Style {
         // (“Original sound” is no reason for sound waves.)
         if !goes, w.contains(where: ["sound", "sounds", "audio", "voice", "voices"].contains), rest.allSatisfy({ offs[0].names.contains($0) || ["original", "clean", "better", "loud", "quiet", "natural"].contains($0) }) { return ("“\(words)” is no style. Sound effects: \(Show.call("list_effects", ["kind": "sounds"])).", false) }
         // “A fancy font”
-        let hand = w.contains { ["handwritten", "handwriting", "cursive", "script"].contains($0) }, inUse = (all ?? []).filter { $0.kind == .text }
-        if !goes, !inUse.isEmpty, hand || w.contains(where: ["font", "fonts", "typeface"].contains), let font = (hand ? ["Bradley Hand", "Snell Roundhand"] : ["Futura", "Georgia", "Archivo"]).first(where: { n in Read.hasFont(n) && !inUse.contains { $0.prop("font").value.text == n } }) {
+        let hand = w.contains { ["handwritten", "handwriting", "cursive", "script"].contains($0) }, even = w.contains { $0.hasPrefix("monospace") }, inUse = (all ?? []).filter { $0.kind == .text }
+        if !goes, !inUse.isEmpty, hand || even || w.contains(where: ["font", "fonts", "typeface"].contains), let font = (hand ? ["Bradley Hand", "Snell Roundhand"] : even ? ["Menlo", "Courier New"] : ["Futura", "Georgia", "Archivo"]).first(where: { n in Read.hasFont(n) && !inUse.contains { $0.prop("font").value.text == n } }) {
             return ("“\(words)” is no style. For another font: \(Show.call("set", ["clip": .string(inUse.map(\.id).joined(separator: ", ")), "set": ["font": .string(font)]])).", false)
+        }
+        if !goes, said.contains("letter spac") || said.contains("letterspac"), let k = inUse.first {
+            return ("“\(words)” is no style. The space between the letters: \(Show.call("set", ["clip": .string(inUse.map(\.id).joined(separator: ", ")), "set": ["tracking": .number((k.prop("tracking").value.number ?? 0) + (w.contains(where: below.contains) ? -5 : 10))]])).", false)
         }
         // “Bold text” is no effect that makes letters of the picture.
         let texts: Set<String> = ["text", "texts", "title", "titles", "lettering", "letters", "headline", "words"], written = all?.contains { $0.kind == .text } ?? false
         if goes, !rest.isEmpty, rest.allSatisfy({ texts.contains($0) || ["caption", "captions", "subtitle", "subtitles"].contains($0) }) { return ("A style adds no texts\(written ? ", and those that are there stay" : "").", false) }
-        if !goes, said.hasPrefix("lower third") || w.contains(where: texts.contains) && rest.allSatisfy({ texts.contains($0) || Words.colors.contains($0) || ["bold", "large", "small", "simple", "animated", "screen"].contains($0) }) {
+        if !goes, isLower || w.contains(where: texts.contains) && rest.allSatisfy({ texts.contains($0) || Words.colors.contains($0) || ["bold", "large", "small", "simple", "animated", "screen"].contains($0) }) {
             let look = letters(words).parts.reduce(into: [String: JSON]()) { $0.merge($1.ops[0]["set"]?.object ?? [:]) { $1 } }
-            return ("“\(words)” is no style. \(written ? look.isEmpty ? "How a text looks is changed by set, with “font”, “size”, “color” and “weight”" : "For the letters: \(Show.call("set", ["clip": .string((all ?? []).filter { $0.kind == .text }.map(\.id).joined(separator: ", ")), "set": .object(look)]))" : "Words on the picture are clips of their own: \(Show.call("add_title", ["texts": ["<your words>"], "at": 0, "duration": 3]))").", false)
+            return ("“\(words)” is no style. \(written && !isLower ? look.isEmpty ? "How a text looks is changed by set, with “font”, “size”, “color” and “weight”" : "For the letters: \(Show.call("set", ["clip": .string((all ?? []).filter { $0.kind == .text }.map(\.id).joined(separator: ", ")), "set": .object(look)]))" : "Words on the picture are clips of their own: \(Show.call("add_title", ["title": isLower ? Words.title(place).map { .string($0.name) } ?? .null : .null, "texts": ["<your words>"], "at": 0, "duration": 3]))").", false)
         }
         // “Freeze the last frame”
         let still = w.contains(where: ["freeze", "freezes", "frozen"].contains) && rest.allSatisfy { ["freeze", "freezes", "frozen", "frame", "frames", "still", "moment", "last", "first", "end", "start", "beginning"].contains($0) } ? Op.find("freeze_frame") : nil
@@ -872,6 +877,13 @@ enum Style {
 
     static func isAboutLetters(_ words: String) -> Bool { !letters(words).parts.isEmpty }
 
+    /// “Wide letter spacing” gives no number, and to a picture “pop” and “handwriting” are something else than to letters.
+    private static let ownWords: [(way: String, with: String)] = [
+        (#"(?:wide|loose|airy)(?:ly)?[- ]+(?:letter[- ]?)?(?:spac(?:ing|ed)|tracking)(?: letters)?|(?:letter[- ]?spac(?:ing|ed)|tracking)[: ]+(?:is |to )?(?:wide|loose|airy)|(?:letters? )?spaced[- ]out"#, "letter spacing 20"),
+        (#"(?:tight|narrow)(?:ly)?[- ]+(?:letter[- ]?)?(?:spac(?:ing|ed)|tracking)(?: letters)?|(?:letter[- ]?spac(?:ing|ed)|tracking)[: ]+(?:is |to )?(?:tight|narrow)"#, "letter spacing -4"),
+        (#"tracking(?=[ :=]*-?\d)"#, "letter spacing"), (#"typewriter (?:font|typeface|letters)"#, "monospace"), ("handwriting", "handwritten"), (#"(?<!color |colors |colour |colours )pop(?! ?(?:in|out|up|art|of|colou?rs?)\b)"#, "pop in")]
+    private static func toLetters(_ s: String) -> String { ownWords.reduce(s) { $0.replacingOccurrences(of: "(?i)\\b(?:\($1.way))\\b", with: $1.with, options: .regularExpression) } }
+
     /// What is said about the letters of a text: “bold red”, “font: Helvetica, size 72”, “white text on a black box”. On other clips these words are about something else.
     /// Gives the rest of what was said as well, a word for a size that says no number, and words that can't be set. (A shape has only a color.)
     private static func letters(_ given: String, isShape: Bool = false) -> (parts: [Part], rest: String, big: String?, spare: [String]) {
@@ -880,10 +892,10 @@ enum Style {
         func put(_ words: String, _ name: String, _ set: String, _ v: JSON) { let set = isShape && set == "color" ? "fill" : set; parts.removeAll { $0.ops[0]["set"]?[set] != nil }; parts.append(Part(words: words, kind: .turn, name: name, ops: [["op": "set", "set": .object([set: v])]])) }
         let pair = "(?i)\\b(\(all)) ?(?:and|&|to|into|/|-) ?(\(all))\\b"
         // “White on black”
-        let given = given.replacingOccurrences(of: #"(?i)[:=] ?(true|yes)\b"#, with: "", options: .regularExpression).replacingOccurrences(of: "(?i)\\b(\(all))( [a-z]+)? on (?:an? )?(\(all))\\b(?! (?:background|box|backdrop))", with: "$1$2, $3 background", options: .regularExpression)
+        let given = toLetters(given).replacingOccurrences(of: #"(?<!\w)-(?=\d)"#, with: "−", options: .regularExpression).replacingOccurrences(of: #"(?i)[:=] ?(true|yes)\b"#, with: "", options: .regularExpression).replacingOccurrences(of: "(?i)\\b(\(all))( [a-z]+)? on (?:an? )?(\(all))\\b(?! (?:background|box|backdrop))", with: "$1$2, $3 background", options: .regularExpression)
         // (A black and white text is one without colors.)
         for piece in given.components(separatedBy: CharacterSet(charactersIn: ",;\n{}()")).flatMap({ s in s.range(of: pair, options: .regularExpression) != nil ? [s] : s.replacingOccurrences(of: #"(?i) (and|with|but|plus|on) "#, with: "\n$1 ", options: .regularExpression).components(separatedBy: "\n") }) {
-            let w = piece.split { !$0.isLetter && !$0.isNumber && !"#.%".contains($0) }.map(String.init), low = w.map { $0.lowercased() }
+            let w = piece.split { !$0.isLetter && !$0.isNumber && !"#.%−".contains($0) }.map(String.init), low = w.map { $0.lowercased() }
             var found: [(at: Range<Int>, name: String, set: String, value: JSON)] = [], odd: [Int] = [], airs: [Int] = [], i = 0, large: String?
             let aligns = low.contains { ["align", "aligned", "alignment"].contains($0) }, isBox = low.contains(where: boxes.contains)
             // “Arial”, “Helvetica Neue Bold”
@@ -894,7 +906,7 @@ enum Style {
                 if let n = [2, 1].first(where: { faces[$0 == 2 ? two : low[i]] != nil }), let k = faces[n == 2 ? two : low[i]] {
                     let isMore = k.value == "bold" && ["very", "extra"].contains(before)
                     found.append((i..<i + n, k.name == "size" ? "\(k.value == "bigger" ? "larger" : "smaller") letters" : k.name == "align" ? "align center" : isMore ? "extra bold" : w[i..<i + n].joined(separator: " ").lowercased(), k.name, isMore ? "extrabold" : k.value)); i += n
-                } else if ["letterspacing", "lineheight", "linespacing"].contains(two), i + 2 < low.count, let n = Read.number(.string(low[i + 2]))?.value {
+                } else if ["letterspacing", "lineheight", "linespacing"].contains(two), i + 2 < low.count, let n = Read.number(.string(low[i + 2].replacingOccurrences(of: "−", with: "-")))?.value {
                     let isLine = low[i] == "line", v = isLine && n < 4 ? n * 100 : n
                     found.append((i..<i + 3, isLine ? "line height \(v.short)%" : "tracking \(v.short)", isLine ? "leading" : "tracking", .number(v))); i += 3
                 } else if places.contains(low[i]), aligns || !(before == "on" || next == "third") {
@@ -977,7 +989,7 @@ enum Style {
             return all
         }
         // “Fast cuts” and “crop the top” take nothing out of the picture.
-        unknown += found(cuts)
+        unknown += found(cuts) + found(#"\b((?:(?:minimal|minimalist|simple|clean|modern|animated|elegant|professional|sleek) )*lower thirds?)\b"#) + found(#"\b((?:[a-z]+ )?letter[- ]?spac(?:ing|ed))\b"#)
         let kelvin = found(#"\b(?:(?:colou?r )?temp(?:erature)?(?: of)? )?(\d{4,5} ?k(?:elvin)?)\b"#), forms = found(shapes).map { String($0.filter { $0 != " " }.map { "x/".contains($0) ? ":" : $0 }) }, rate = found(rates).map { "\($0) fps" }
         // (“At 0:05” is no 5% of anything.)
         spare += found(camera) + found(#"(?<![\d:])(\d{1,2}:\d{2})(?![\d:])"#)
@@ -1412,15 +1424,15 @@ enum Style {
         let text = try call.text("style") ?? "", replace = try call.flag("replace") ?? false
         let project = call.has("clip") ? try call.project() : try? call.project(), f = try project.map { try call.finder($0) }, all = f.flatMap { f in try? f.clips() } ?? [], exact = try call.flag("exact") ?? false
         let own = !exact && call.has("clip") && !all.isEmpty && all.allSatisfy { [.text, .shape].contains($0.kind) } ? letters(text, isShape: all.contains { $0.kind == .shape }) : nil
-        var (read, without, unknown, spare) = own.map { $0.parts.isEmpty && $0.big == nil } ?? true ? read(text, exact: exact) : read(own?.rest ?? "")
+        var (read, without, unknown, spare) = own.map { $0.parts.isEmpty && $0.big == nil } ?? true ? read(own != nil ? toLetters(text) : text, exact: exact) : read(own?.rest ?? "")
         if let own { read.insert(contentsOf: own.parts, at: 0); if !own.parts.isEmpty { spare += own.spare } }
         if let b = own?.big, case let isSmall = ["small", "tiny"].contains(b) {
             let way = "To make the letters \(isSmall ? "smaller" : "bigger"): \(Show.call("set", ["clip": call["clip"] ?? "all", "set": ["size": isSmall ? "smaller" : "bigger"]]))."
             if read.isEmpty, without.isEmpty, unknown.isEmpty { throw CommandError("“\(b)” doesn't say how \(isSmall ? "small" : "big"). \(way)") }
             call.warn("“\(b)” doesn't say how \(isSmall ? "small" : "big"), so the size stayed. \(way)")
         }
-        // To a sound a “cathedral” is what the ear knows by that name.
-        if call.has("clip"), isSound(all), case let heard = read.filter({ $0.def == nil && Words.sound($0.words) != nil }).map(\.words), !heard.isEmpty { read.removeAll { heard.contains($0.words) }; unknown += heard }
+        // To a sound a “cathedral” is what the ear knows by that name, and “muted” is not about colors.
+        if call.has("clip"), isSound(all), case let heard = read.filter({ $0.def == nil && ($0.words == "muted" || Words.sound($0.words) != nil) }).map(\.words), !heard.isEmpty { read.removeAll { heard.contains($0.words) }; unknown += heard }
         // (A name of several words goes first: a “Space Trip” is no space.)
         let told = unknown.map { s in (words: s, other: (s.contains(" ") ? ready(s, call, all).map { ($0, false) } : nil) ?? elsewhere(s, call, f, beside: read) ?? ready(s, call, all).map { ($0, false) }) }, odd = told.filter { $0.other == nil }.map(\.words), none = told.compactMap { $0.other.flatMap { $0.none && !$0.text.isEmpty ? $0.text : nil } }
         // Nothing but what isn't there was to be taken off: that is no mistake.
