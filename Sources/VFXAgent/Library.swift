@@ -59,8 +59,8 @@ enum Library {
         let best = groups.flatMap(\.hits).map(\.score).max() ?? 0
         groups = groups.map { g in (g.title, g.command, g.kind, g.hits.filter { $0.score * 3 >= best }) }.filter { !$0.hits.isEmpty }
         groups = groups.enumerated().sorted { a, b in let x = a.element.hits[0].score, y = b.element.hits[0].score; return x == y ? a.offset < b.offset : x > y }.map(\.element)
-        let byHand = hand(asked.list)
-        if groups.isEmpty, byHand == nil {
+        let byHand = hand(asked.list), follows = Track.isMeant(query)
+        if groups.isEmpty, byHand == nil, !follows {
             let all = EffectRegistry.shared.all
             guard let d = Words.find(query) ?? Words.near(query, all.map(\.name)).flatMap({ n in all.first { $0.name == n } }) else {
                 return CommandResult("No effect fits “\(query)”, and no transition, movement or title. Try another word, or leave “query” out to see all names.", data: ["results": []])
@@ -76,6 +76,10 @@ enum Library {
             if g.hits.count > room { out.append("  … and \(g.hits.count - room) more with \"kind\": \"\(g.kind)\"") }
         }
         if let byHand { out.append("By hand, for any property: \(byHand)") }
+        if follows {
+            let how = Track.subject(query).map { "{\"op\": \"track\", \"project\": \"trip\", \"clip\": \"c1\", \"follow\": \"\($0)\", \"attach\": \"c5\"}" } ?? Op.find("track")?.exampleJSON ?? ""
+            out.insert("To make a title, a sticker or an effect follow what moves in a video: \(how)", at: 0)
+        }
         return CommandResult(out.joined(separator: "\n"), data: ["results": .list(ids)])
     }
 

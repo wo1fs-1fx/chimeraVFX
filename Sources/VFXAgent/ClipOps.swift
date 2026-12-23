@@ -294,10 +294,17 @@ public enum Adding {
     static func finish(_ ids: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ comp: ID, in p: inout Project) throws {
         if !more.isEmpty { try Setter(call: call, comp: comp).apply(more, to: ids, lenient: true, in: &p) }
         if call.op.arg("effect") != nil { for w in try Effects.wanted(call) { for id in ids { try Effects.add(w.name, w.settings, preset: w.preset, to: id, comp, call, in: &p) } } }
-        if call.op.arg("motion") != nil { for n in Motion.named(try call.names("motion")) { for id in ids { _ = try Motion.apply(n, to: id, comp, call, in: &p) } } }
+        if call.op.arg("motion") != nil {
+            for n in Motion.named(try call.names("motion")) {
+                if Track.isMeant(n), let id = ids.first { call.warn(Track.tip(n, id)); continue }
+                for id in ids { _ = try Motion.apply(n, to: id, comp, call, in: &p) }
+            }
+        }
     }
 
     /// Where the new clips are and what that did to the video.
+        var more = more
+        if let id = ids.first, let s = Track.taken(from: &more, try call.finder(p)) { call.warn(Track.tip(s, id)) }
     static func report(_ ids: [ID], _ call: Call, _ comp: ID, _ p: Project, title: String? = nil, extra: [String: JSON] = [:]) -> CommandResult {
         guard let c = p.comp(comp) else { return CommandResult("Done.") }
         let clips = ids.compactMap { c.clip($0) }

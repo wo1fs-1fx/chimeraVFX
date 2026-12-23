@@ -581,6 +581,7 @@ enum Motion {
 
     static func apply(_ call: Call) throws -> CommandResult {
         let given = try call.names("motion"), names = named(given), amount = try call.number("amount") ?? 1
+        if given.count == 1, let d = try Track.meant(by: "motion", given[0], call) { throw d }
         guard !names.isEmpty else { throw CommandError(given.isEmpty ? "Say which motion; list_motions shows them." : "Nothing was changed. clear_animation takes the movement off a clip.") }
         if names.count == 1, let d = own(names[0], call) { throw d }
         if names.count == 1 { _ = try call.detoured("motion") { try preset(names[0]) } }

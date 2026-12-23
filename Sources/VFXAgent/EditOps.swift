@@ -237,6 +237,10 @@ enum Editing {
         if let j = call["set"] {
             if let o = j.object { list += o.map { ($0.key, $0.value) } } else if let s = j.text { list += try pairs(s) } else { throw CommandError("“set” is an object like {\"scale\": 120, \"opacity\": 50}.") }
         }
+        if case let f = try call.finder(call.project()), let s = Track.taken(from: &list, f) {
+            if list.isEmpty, let d = try Track.meant(by: "set", s, call) { throw d }
+            if let k = try f.editable().first(where: { $0.kind != .video }) { call.warn(Track.tip(s, k.id)) }
+        }
         // [{"id": "c3", "opacity": 50}, {"id": "c4", "opacity": 20}]: every clip with its own values.
         typealias Settings = [(name: String, value: JSON)]
         var own: [(who: JSON, what: Settings)] = []
