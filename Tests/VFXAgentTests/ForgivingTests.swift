@@ -545,6 +545,8 @@ import VFXCore
         b.ok(["op": "remove_effect", "clip": clip, "effect": "cool"])
         #expect(try now(k) == [["contrast": 20]])
         b.no(["op": "set_effect", "clip": clip, "effect": "contrast"], "like set_effect {\"project\": \"trip\", \"clip\": \"\(k)\", \"effect\": \"contrast\", \"settings\": {\"contrast\": 20}}")
+        // With all that is set in it the tool goes, and what wasn't set is told.
+        #expect(try b.ok(["op": "remove_effect", "clip": clip, "effect": "warm, contrast"]).warnings.contains { $0.hasPrefix("“warm” wasn't set in ") } && now(k).isEmpty)
         // New clips and words read it as well.
         #expect(try b.clip(b.ok(["op": "add_text", "text": "Hi", "effect": "vhs and strong glow"]).clip).effects.map(\.type) == ["vhs", "glow"])
     }
@@ -667,6 +669,9 @@ import VFXCore
         #expect(b.k("c4").transitionIn?.duration == 0.4 && b.k("c4").prop("opacity").keys.isEmpty && b.k("c6").prop("opacity").keys.map(\.t) == [0, 0.4])
         b.ok(["op": "remove_effect", "clip": "c3", "effect": "dissolve"])
         #expect(b.k("c4").transitionIn == nil)
+        // An effect of that name is switched off, whatever is at the cut.
+        b.ok(["op": "add_transition", "clip": "c5", "transition": "glitch"]); b.ok(["op": "add_effect", "clip": "c5", "effect": "glitch"]); b.ok(["op": "set_effect", "clip": "c5", "effect": "glitch", "enabled": false])
+        #expect(b.k("c5").effects.map(\.enabled) == [false] && b.k("c5").transitionIn != nil)
     }
 
     /// true is no 1%, and “2x” is no 200% where that isn't twice of what it was.
@@ -791,6 +796,17 @@ import VFXCore
         b.ok(["op": "set_effect", "clip": "c2", "effect": "vhs"]); b.ok(["op": "set_effect", "clip": "all", "effect": "crossfade"])
         #expect(try b.k("c2").effects.map(\.type) == ["vhs"] && b.comp.clips.filter { $0.transitionIn?.type == "crossfade" }.count == 4)
         #expect(b.ok(["op": "add_effect", "clip": "c3", "effect": "crossfade", "preset": "smooth"]).warnings.contains { $0.contains("has no presets") })
+        // “Subtle” is how much of a look, wherever it stands, and the usual one is all of it.
+        for (j, much) in [(["op": "add_effect", "effect": "Golden Reel", "preset": "subtle"], 60), (["op": "set_effect", "effect": "Golden Reel", "preset": "default"], 100), (["op": "set_effect", "effect": "Golden Reel (subtle)"], 60), (["op": "apply_look", "look": "Golden Reel (very subtle)"], 30), (["op": "set_effect", "effect": "Golden Reel", "preset": "subtle"], 60)] as [([String: JSON], Double)] {
+            let r = b.ok(.object(j.merging(["clip": "c4"]) { $1 })), e = b.k("c4").effects
+            #expect(e.count == 1 && e.first.flatMap(Show.look) == "Golden Reel" && (e.first?.params["strength"]?.value.number ?? 100) == much && !r.all.contains("ignored"), "\(j): \(r.all)")
+        }
+        // A preset in brackets goes on, and a mask of “none” is none.
+        for j in [["op": "add_effect", "clip": "c5", "effect": "glow (golden)", "mask": "none"], ["op": "set_effect", "clip": "c5", "effect": "glow (golden)"]] as [JSON] {
+            b.ok(j)
+            #expect(try b.clip("c5").effects.map { $0.params["radius"] } == [Prop(80)])
+            b.ok(["op": "undo"])
+        }
     }
 
     // MARK: Words and times

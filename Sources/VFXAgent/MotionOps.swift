@@ -79,7 +79,7 @@ enum Motion {
     static func time(_ j: JSON, _ name: String, _ k: Clip, _ f: Finder, note: (String) -> Void) throws -> Double { try times([(name, j)], k, f, note: note)[0] }
 
     /// Times that belong together: when one of them can only be a time on the timeline, all of them are.
-    private static func times(_ list: [(name: String, value: JSON)], _ k: Clip, _ f: Finder, note: (String) -> Void) throws -> [Double] {
+    static func times(_ list: [(name: String, value: JSON)], _ k: Clip, _ f: Finder, note: (String) -> Void) throws -> [Double] {
         var read = try list.map { x -> (t: Double, plain: Bool) in
             // (“beat 8” and “end of c3” are on the timeline anyway, “50%” and -1 never.)
             let t = try f.time(x.value, x.name, in: k)

@@ -65,7 +65,8 @@ extension FrameContext {
             let room = m(values), f = moment.frame
             /// As far as the frame's edges.
             func far(_ middle: Double, _ size: Double, _ own: Int) -> Double { (abs(middle) + size / 2) * input.scale - Double(own) / 2 }
-            let need = Int(min(2048, room.isInfinite ? max(0, far(f.middle.x, f.size.x, pic.width), far(f.middle.y, f.size.y, pic.height)) : room * px).rounded(.up))
+            // (Where the picture is as large as the frame, a crop or a mask leaves some of it free all the same.)
+            let need = Int(min(2048, room.isInfinite ? max(1, far(f.middle.x, f.size.x, pic.width), far(f.middle.y, f.size.y, pic.height)) : room * px).rounded(.up))
             if need > 0 {
                 // A little more than it asks for: there, what is left of its light fades out. Rounded up, so that a glow that grows
                 // doesn't need a new size of texture for every frame.
