@@ -207,6 +207,28 @@ import VFXCore
         #expect(try v.row(3) == "b 4-8" && both.warnings.contains("b “Clip b” belongs to what “keep” names and stayed whole, too."), "\(both.all)")
     }
 
+    /// Sound that goes on after its picture stays whole with that, or it is told that it couldn't. Where its file has no more it holds its picture up.
+    @Test func soundThatGoesOnAfterItsPicture() throws {
+        let b = try Bench.trip(), v = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip, s = b.ok(["op": "detach_audio", "clip": .string(v)]).clip, w = b.ok(["op": "add_solid", "color": "red", "duration": 5]).clip
+        b.ok(["op": "trim", "clip": .string(v), "end": 4]); b.ok(["op": "trim", "clip": .string(s), "end": 6])
+        for (j, says) in [(["op": "delete_range", "from": 4.5, "to": 5.5, "keep": .string(s)], "The timeline is 0:08.00 long now."), (["op": "delete_range", "from": 1, "to": 7, "keep": .string(v)], "\(s) “beach” belongs to what “keep” names and stayed whole, too.")] as [(JSON, String)] {
+            let r = b.ok(j)
+            #expect(try b.row(-1) == "\(s) 0-6" && b.row().hasPrefix("\(v) 0-4, ") && r.all.contains(says), "\(r.all)")
+            b.ok(["op": "undo"])
+        }
+        for (j, more) in [(["op": "slip", "clip": .string(v), "by": 1], #"slip {"clip": "\#(v)", "by": 1}"#), (["op": "set", "clip": .string(v), "set": ["in": 1]], #"set {"clip": "\#(v)", "set": {"in": 1}}"#)] as [(JSON, String)] {
+            let r = b.ok(j)
+            #expect(r.all.contains("\(s) “beach” is linked to \(v) and plays up to the end of its file. To make room: trim {\"clip\": \"\(s)\", \"end\": 5}, then \(more). To let \(v) go without it: set {\"clip\": \"\(s)\", \"set\": {\"link\": \"none\"}}, then \(more)."), "\(r.all)")
+            b.ok(["op": "trim", "clip": .string(s), "end": 5])
+            #expect(try b.ok(j).all.contains("0:01.00") && b.clip(v).sourceIn == 1 && b.clip(s).sourceIn == 1)
+            for _ in 0..<2 { b.ok(["op": "undo"]) }
+        }
+        // Where its picture moves up it would begin before the start of the video.
+        b.ok(["op": "move", "clip": .string(w), "to": 0]); b.ok(["op": "move", "clip": .string(s), "to": 0.5])
+        let r = b.ok(["op": "delete_range", "from": 1, "to": 3, "keep": .string(v)])
+        #expect(try b.row(-1) == "\(s) 0-4.5" && r.warnings.contains("\(s) “beach” couldn't stay whole: it is 4.5 s long now instead of 6 s.") && !r.all.contains("stayed whole"), "\(r.all)")
+    }
+
     /// A sound that is locked stays when its picture is changed, and that is said, also at the end of a batch. Where it would have to be cut it is
     /// unlocked first.
     @Test func aLockedSoundStays() throws {

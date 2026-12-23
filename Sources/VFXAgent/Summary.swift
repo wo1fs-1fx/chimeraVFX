@@ -271,7 +271,9 @@ struct Summary {
         if let n = p.notes, !n.isEmpty { out.append("notes: \(n.prefix(full ? 2000 : 200))") }
         let users = Dictionary(grouping: p.comps.flatMap(\.clips).filter { $0.comp != nil }) { $0.comp ?? "" }
         if c.id == p.main, only == nil { out += body(c) } else { out += [title(c, users[c.id])] + body(c) }
-        if only == nil { for x in p.comps where x.id != p.main { out.append(title(x, users[x.id])); out += body(x) } }
+        // (The times are those of the video. What a group plays has its own.)
+        let all = Summary(full: full, limit: limit)
+        if only == nil { for x in p.comps where x.id != p.main { out.append(title(x, users[x.id])); out += all.body(x) } }
         if files, !p.media.isEmpty { out.append("media:"); out += media(p) }
         return out.joined(separator: "\n")
     }

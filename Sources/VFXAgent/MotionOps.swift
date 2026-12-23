@@ -429,7 +429,7 @@ enum Motion {
         let goal = mine(call["to"]) ?? late
         // (“Blur” is a setting of an effect, which has to be there.)
         var k = k, f = f, real = name
-        if Setter.inEffect(name) != nil, Finder.slot(name, k, note: { _ in }) ?? Setter.slot(name, k) == nil, let x = try Setter(call: call, comp: f.comp.id).moving((name, 1), k.id, in: &p), let c = p.comp(f.comp.id), let n = c.clip(k.id) { (real, k, f) = (x.name, n, Finder(project: p, comp: c, open: call.open, call: call)) }
+        if Setter.inEffect(name) != nil, Finder.slot(name, k, note: { _ in }) ?? Setter.slot(name, k) == nil, let x = try Setter(call: call, comp: f.comp.id).moving((name, 1), k.id, in: &p), let c = p.comp(f.comp.id), let n = c.clip(k.id) { (real, k, f) = (x.name, n, Finder(project: p, comp: c, open: call.open, call: call).here()) }
         let s = try slot(real, k, f, value: goal ?? start), scene = f.scene(k)
         // Where one loudness is below 0 all of them are in decibels: from -20 to 0 is from faint to as recorded, not to silence.
         let loud = [start, goal].compactMap { $0 } + (call["keyframes"].flatMap { try? points($0, name, all: alone, note: { _ in }) } ?? []).map(\.value)

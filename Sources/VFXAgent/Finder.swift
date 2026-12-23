@@ -73,8 +73,13 @@ final class Finder {
     private(set) var spared: Set<ID> = []
     /// Those of them that had been named.
     private(set) var omitted: Set<ID> = []
+    /// Clips that a time named and that groups show here.
+    private(set) var inside: [(clip: Clip, groups: [Clip])] = []
 
     init(project: Project, comp: Comp, open: OpenState?, call: Call) { self.project = project; self.comp = comp; self.open = open; self.call = call }
+
+    /// For what is about the video as one sees it: a time that names a clip in a group is then the moment at which the group shows that clip.
+    func here() -> Finder { settled = true; return self }
 
     // MARK: Clips
 
@@ -177,7 +182,22 @@ final class Finder {
         guard let j = call["keep"], j != .array([]) else { return [] }
         isBut = true
         defer { isBut = false }
-        return Set(try clips(j).map(\.id))
+        let own = comp, told = call.warnings
+        do { return Set(try clips(j).map(\.id)) } catch {
+            // (Of a group nothing can stay by itself, so all that shows it here does.)
+            call.hush(to: told)
+            (comp, settled) = (own, false)
+            defer { (comp, settled) = (own, true) }
+            return Set(try words(j).flatMap { w -> [ID] in
+                (comp, settled) = (own, false)
+                let l = try clips(.string(w))
+                if comp.id == own.id { return l.map(\.id) }
+                let groups = l.flatMap { k in shown(k.start, k.end, of: comp.id, in: own).flatMap(\.groups) }.reduce(into: [Clip]()) { a, g in if !a.contains(where: { $0.id == g.id }) { a.append(g) } }
+                if groups.isEmpty { throw error }
+                call.onceDone("\(Finder.some(l)) \(l.count == 1 ? "is" : "are") in \(Finder.some(groups)), so all of \(groups.count == 1 ? "\(groups[0].id) stays" : "them stay").")
+                return groups.map(\.id)
+            })
+        }
     }
 
     /// Clips that can be changed: people lock what is finished.
@@ -716,18 +736,53 @@ final class Finder {
         }
         if let m = marks.first(where: { !$0.name.isEmpty && (Easing.key($0.name) == k || "marker" + Easing.key($0.name) == k) }) ?? marks.first(where: { $0.id == s }) { return m.t }
         let l = s.lowercased()
-        // A title of several clips begins and ends as a whole. Among themselves its clips have their own times.
-        func whole(_ k: Clip) -> Clip { clip?.id == k.id ? clip ?? k : k.link != nil && clip?.link == k.link ? k : Titles.asOne(k, comp) }
         for (w, part) in [("start of ", 0.0), ("beginning of ", 0), ("before ", 0), ("end of ", 1), ("after ", 1), ("middle of ", 0.5)] where l.hasPrefix(w) {
-            let name = String(s.dropFirst(w.count))
             // (The end of the video isn't that of a clip; a clip that isn't there should be told.)
-            if let k = name.range(of: #"^c\d+$"#, options: .regularExpression) == nil ? try? self.clip(.string(name)) : try self.clip(.string(name)), case let c = whole(k) { return c.start + c.duration * part }
+            let name = String(s.dropFirst(w.count))
+            if let t = try moment(of: name, part, in: clip, s, isID: name.range(of: #"^c\d+$"#, options: .regularExpression) != nil) { return t }
         }
         for (w, part) in [(".start", 0.0), (".end", 1), (" start", 0), (" end", 1), ("'s end", 1), ("'s start", 0)] where l.hasSuffix(w) {
-            if let k = try? self.clip(.string(String(s.dropLast(w.count)))), case let c = whole(k) { return c.start + c.duration * part }
+            if let t = try moment(of: String(s.dropLast(w.count)), part, in: clip, s) { return t }
         }
         if let c = comp.clip(s) { return c.start }
         return nil
+    }
+
+    /// When a clip begins (0), ends (1), or is half over. Where the work is in one composition already, one in a group counts by when the group shows it there.
+    private func moment(of name: String, _ part: Double, in clip: Clip?, _ said: String, isID: Bool = false) throws -> Double? {
+        let own = comp, isHere = settled
+        if isHere { settled = false }
+        defer { if isHere { (comp, settled) = (own, true) } }
+        guard let k = isID ? try self.clip(.string(name)) : try? self.clip(.string(name)) else { return nil }
+        // A title of several clips begins and ends as a whole. Among themselves its clips have their own times.
+        let c = clip?.id == k.id ? clip ?? k : k.link != nil && clip?.link == k.link ? k : Titles.asOne(k, comp)
+        if !isHere || comp.id == own.id { return c.start + c.duration * part }
+        let all = shown(c.start, c.end, of: comp.id, in: own), e = own.frame / 2
+        guard let a = all.first, let z = all.last else {
+            throw CommandError("\(k.label) isn't in “\(own.name)”, so “\(said)” is no time there. Give it in seconds\(own.id == project.main ? "" : ", counted from the start of “\(own.name)”").")
+        }
+        // (A group that was cut in two goes on in its next part, wherever that is.)
+        guard all.count == 1 || part != 0.5 && zip(all, all.dropFirst()).allSatisfy({ abs($0.to - $1.from) < e || abs($0.from - $1.to) < e }) else {
+            throw CommandError("\(k.label) is seen \(all.count) times, so “\(said)” can be \(Read.list(all.prefix(9).map { Show.time($0.start + ($0.end - $0.start) * part) }, "or")). Give the one you mean in seconds.")
+        }
+        inside.append((k, all.flatMap(\.groups)))
+        return a.start + (z.end - a.start) * part
+    }
+
+    /// When a composition shows a stretch of another one that groups play in it: the times there, those groups, and what of the stretch it is.
+    private func shown(_ a: Double, _ b: Double, of inner: ID, in c: Comp, _ deep: Int = 0) -> [(start: Double, end: Double, groups: [Clip], from: Double, to: Double)] {
+        let e = c.frame / 2
+        var out: [(start: Double, end: Double, groups: [Clip], from: Double, to: Double)] = []
+        for g in c.clips.filter({ $0.comp != nil }).sorted(by: { ($0.start, $0.lane) < ($1.start, $1.lane) }) {
+            let parts: [(start: Double, end: Double)] = g.comp == inner ? [(a, b)] : deep > 8 ? [] : project.comp(g.comp).map { shown(a, b, of: inner, in: $0, deep + 1).map { ($0.start, $0.end) } } ?? []
+            for s in parts {
+                let seen = g.sourceSeen, from = max(s.start, seen.lowerBound), to = min(s.end, seen.upperBound)
+                guard to - from > e else { continue }
+                let t = [from, to].map { s in g.reversed && !g.hasTimeCurve ? g.end - (s - g.sourceIn) / g.speed : Edits.moment(of: s, in: g) }.sorted()
+                if let i = out.firstIndex(where: { abs($0.end - t[0]) < e && (abs($0.to - from) < e || abs($0.from - to) < e) }) { out[i] = (out[i].start, t[1], out[i].groups + [g], min(out[i].from, from), max(out[i].to, to)) } else { out.append((t[0], t[1], [g], from, to)) }
+            }
+        }
+        return out
     }
 
     /// The beats on the timeline: those that are marked, or those of the music that is there.

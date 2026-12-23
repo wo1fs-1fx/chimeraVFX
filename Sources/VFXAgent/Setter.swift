@@ -212,7 +212,7 @@ struct Setter {
     private func ended(_ all: [(name: String, value: JSON)], _ id: ID, _ p: Project) -> [(name: String, value: JSON)] {
         func at(_ names: [String]) -> Int? { all.firstIndex { names.contains(Easing.key($0.name)) } }
         guard let l = at(["duration", "length"]), let c = p.comp(comp), let k = c.clip(id).map({ Titles.asOne($0, c) }) else { return all }
-        let f = Finder(project: p, comp: c, open: call.open, call: call), place = at(["start", "at", "starttime"]), own = at(["end", "endtime"]), row = at(["lane", "track", "layer"])
+        let f = Finder(project: p, comp: c, open: call.open, call: call).here(), place = at(["start", "at", "starttime"]), own = at(["end", "endtime"]), row = at(["lane", "track", "layer"])
         func time(_ name: String, _ v: JSON) -> Double? { try? f.time(shifted(k, name, v, c), name) }
         guard let i = place ?? own, let v = place.map({ all[$0].value["end"] }) ?? all[i].value, let long = time("duration", all[l].value), long > 0, let end = time("end", v) else { return all }
         var all = all
@@ -447,7 +447,7 @@ struct Setter {
              "trimstart" where k.spec("trimStart") == nil:
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: it has no source to start later in.") }
             if let first = v["time"], let a = v["from"], let b = v["to"] {
-                let f = Finder(project: p, comp: c, open: call.open, call: call), long = try f.time(shifted(k, "end", b, c), "end") - f.time(shifted(k, "start", a, c), "start")
+                let f = Finder(project: p, comp: c, open: call.open, call: call).here(), long = try f.time(shifted(k, "end", b, c), "end") - f.time(shifted(k, "start", a, c), "start")
                 return try long > c.frame / 2 ? part(k, name, from: first, "duration", .number(long), c, in: &p) : flag(k, name, first, c, in: &p)
             }
             if let first = v["time"], let l = v.object?.first(where: { $0.key != "time" }) { return try part(k, name, from: first, l.key, shifted(k, Easing.key(l.key), l.value, c), c, in: &p) }
@@ -459,7 +459,7 @@ struct Setter {
             return abs(now - was.from) < 1e-6 ? "" : Edits.begins(was, now) + Edits.with(along)
         case "duration", "length", "end", "out", "sourceout", "outpoint",
              "trimend" where k.spec("trimEnd") == nil:
-            let f = Finder(project: p, comp: c, open: call.open, call: call)
+            let f = Finder(project: p, comp: c, open: call.open, call: call).here()
             let isOut = ["out", "sourceout", "outpoint"].contains(key)
             var t = try isOut ? Finder.second(v, rate: c.rate, length: Timeline.sourceLength(k, in: p) ?? k.duration) ?? f.time(v, name) : f.time(v, name)
             if key == "duration" || key == "length" { guard t > 0 else { throw CommandError("“\(name)” has to be more than 0 seconds.") }; t += k.start }
@@ -474,7 +474,7 @@ struct Setter {
             }
             return try Setter.trim(k, atStart: false, to: t, except: own, along: &along, call, comp, in: &p).map { $0 + Edits.with(along) } ?? ""
         case "start", "at", "starttime":
-            let f = Finder(project: p, comp: c, open: call.open, call: call), t = try f.time(v["time"] ?? v, name), row = try v["lane"].map(lane)
+            let f = Finder(project: p, comp: c, open: call.open, call: call).here(), t = try f.time(v["time"] ?? v, name), row = try v["lane"].map(lane)
             guard let end = try v["end"].map({ try f.time($0, "end") }) else { return Setter.move(k, to: t, lane: row, except: own, call, comp, in: &p) ?? "" }
             guard end > t + c.frame / 2 else { throw CommandError("“end” (\(Show.time(end))) has to be after “start” (\(Show.time(t))).") }
             // In the row of the main lane it can't begin at a time, so these are the edges of what stays. Elsewhere it goes there and is that long.
@@ -897,12 +897,13 @@ struct Setter {
     private func late(_ k: Clip, _ t: Double, _ now: Double, _ p: Project) -> String {
         // (Of a speed ramp trim only cuts what it shows.)
         let isThere = !k.hasTimeCurve && t < (Timeline.sourceLength(k, in: p) ?? 0) - 0.1
+        if let c = p.comp(comp), let s = Edits.heldUp(k.id, by: t - now, c, p, then: { Show.call("set", ["clip": .string(k.id), "set": ["in": .number((now + $0).tidy)]]) }) { return "\(k.id) can only start at \(Show.time(now)) of its source: \(s)" }
         return "\(k.id) can only start at \(Show.time(now)) of its source: otherwise it would run out before the clip ends.\(isThere ? " To let it start at \(Show.time(t)) and get shorter: \(Show.call("trim", ["clip": .string(k.id), "in": .number(t.tidy)]))." : "")"
     }
     /// The length comes before the start where the clip gets shorter: all of a file has nothing to begin later in.
     private func part(_ k: Clip, _ name: String, from a: JSON, _ what: String, _ b: JSON, _ c: Comp, in p: inout Project) throws -> String {
         if Setter.goes(k, with: own, c) { return "" }
-        let f = Finder(project: p, comp: c, open: call.open, call: call), full = Timeline.sourceLength(k, in: p) ?? 0, key = Easing.key(what), isOut = key.contains("out")
+        let f = Finder(project: p, comp: c, open: call.open, call: call).here(), full = Timeline.sourceLength(k, in: p) ?? 0, key = Easing.key(what), isOut = key.contains("out")
         guard let s = Finder.second(a, rate: c.rate, length: full) else { throw CommandError("“\(name)” is a time in the source, not \(Read.quoted(a)).") }
         let t = try isOut ? Finder.second(b, rate: c.rate, length: full) ?? f.time(b, what) : f.time(b, what), was = Edits.shown(k)
         if isOut, was.isStill { throw Edits.noPart(k, s) }

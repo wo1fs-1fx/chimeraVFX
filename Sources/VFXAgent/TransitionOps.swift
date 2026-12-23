@@ -132,7 +132,7 @@ enum Transitions {
         if let n = try call.text("preset") { settings["preset"] = .string(n) }
         let every = try call.integer("every", 1...100) ?? 1
         let (text, edges, comp): (String, [Edge], ID) = try call.edit { p in
-            let f = try call.finder(p), list = try call.has("clip") ? f.editable() : [], c = f.comp, wish = try f.length("duration")
+            let f = try call.finder(p), list = try call.has("clip") ? f.editable() : [], c = f.here().comp, wish = try f.length("duration")
             // No transition lasts that long: 500 means milliseconds.
             let small = wish.map { w in w >= 50 && call["duration"].flatMap { $0.double ?? $0.text.flatMap(Double.init) } == w } ?? false, given = small ? wish.map { $0 / 1000 } : wish
             if small, let given {

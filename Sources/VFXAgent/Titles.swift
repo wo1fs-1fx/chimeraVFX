@@ -266,7 +266,7 @@ enum Titles {
     /// One setting of a whole title. nil when it was like that already. What is locked in it stays as it is.
     static func set(_ name: String, _ v: JSON, _ title: [Clip], named: [ID], _ s: Setter, in p: inout Project) throws -> String? {
         guard let what = common(name) ?? (["size", "fontsize", "textsize"].contains(Easing.key(name)) ? .size : nil), let c = p.comp(s.comp), case let all = title.compactMap({ c.clip($0.id) }), !all.isEmpty else { return nil }
-        let before = p, f = Finder(project: p, comp: c, open: s.call.open, call: s.call), shut = all.filter { !Carrier.isOne($0) && c.isLocked($0) }, tied = tied(what, all, c)
+        let before = p, f = Finder(project: p, comp: c, open: s.call.open, call: s.call).here(), shut = all.filter { !Carrier.isOne($0) && c.isLocked($0) }, tied = tied(what, all, c)
         if !shut.isEmpty, free(all, c).allSatisfy(Carrier.isOne) { _ = try f.unlocked(shut) }
         let done = try set(what, name, v, all, named: named, s, f, in: &p)
         if !tied.isEmpty, !(done ?? "").isEmpty { p = before; throw held(all, tied, "get another “\(name)”", f) }

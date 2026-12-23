@@ -1228,8 +1228,12 @@ public enum Timeline {
             guard let l = neighbor(k, after: false, in: c), let t = k.transitionIn ?? l.transitionOut else { return nil }
             return (l.id, k.id, t)
         }
-        let all = kept(keep, from, to, in: c), own = c.magnetic ? together(Set(lane(0, of: c).map(\.id)).intersection(all), in: c) : []
-        for r in free(keep, from, to, in: c).reversed() { cutOut(r.from, r.to, keep: all.subtracting(own), whole: own, comp: comp, in: &p) }
+        let all = kept(keep, from, to, in: c), row = c.magnetic ? lane(0, of: c).filter { all.contains($0.id) } : []
+        for r in free(keep, from, to, in: c).reversed() {
+            // (What is kept behind the cut moves up with its sound. Before it nothing moves, so sound that goes on from there stays as long as it is.)
+            let own = together(Set(row.filter { $0.end > r.from + c.frame * 0.51 }.map(\.id)), in: c)
+            cutOut(r.from, r.to, keep: all.subtracting(own), whole: own, comp: comp, in: &p)
+        }
         var lost: [(left: ID, right: ID)] = []
         for x in joined {
             guard let c = p.comp(comp), let l = c.clip(x.left), let r = c.clip(x.right), abs(l.end - r.start) < 0.01 else { lost.append((x.left, x.right)); continue }
