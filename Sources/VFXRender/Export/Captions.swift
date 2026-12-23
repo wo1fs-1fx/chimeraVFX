@@ -158,15 +158,19 @@ public struct Captions: Sendable, Hashable, Codable {
         }.joined(separator: "\n")
     }
 
-    /// Writes the format its ending says.
-    public func write(to url: URL) throws {
+    /// Writes the format its ending says, and says where it is: without `over` what is there stays, and this gets the next free name.
+    @discardableResult public func write(to url: URL, over: Bool = true) throws -> URL {
         let text: String
         switch url.pathExtension.lowercased() {
         case "srt": text = srt
         case "vtt": text = vtt
         default: throw CommandError("Captions are saved as .srt or .vtt, not “\(url.lastPathComponent)”.")
         }
-        do { try text.write(to: url, atomically: true, encoding: .utf8) } catch { throw CommandError("Can't write \(url.path): \(error.localizedDescription)") }
+        do {
+            if over { try text.write(to: url, atomically: true, encoding: .utf8); return url }
+            var u = url
+            while true { do { try Data(text.utf8).write(to: u, options: .withoutOverwriting); return u } catch CocoaError.fileWriteFileExists { u = Exporter.freeName(url) } }
+        } catch { throw CommandError("Can't write \(url.path): \(error.localizedDescription)") }
     }
 
     /// Neither empty lines nor arrows, which would end a cue early.

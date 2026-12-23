@@ -395,6 +395,20 @@ import VideoToolbox
         #expect(meanwhile == ["Trip 2.mp4"])
     }
 
+    /// What comes to its place while a file is being made, from another program for example, stays. Only what was there before is replaced.
+    @Test func whatCameInTheMeantimeStays() throws {
+        let p = project([solid("a", "#B48EF7", duration: 0.5)], 64, 36), fm = FileManager.default
+        for (name, s, other) in [("Trip.mp4", settings(.h264), "Trip 2.mp4"), ("Trip", settings(.png), "Trip 2")] {
+            let u = folder.appendingPathComponent(name), theirs = s.format == .png ? u.appendingPathComponent("theirs") : u
+            let r = try export(p, name, s) { if $0 > 0, $0 < 1, !fm.fileExists(atPath: u.path) { try? fm.createDirectory(at: theirs.deletingLastPathComponent(), withIntermediateDirectories: true); try? Data("theirs".utf8).write(to: theirs) }; return true }
+            #expect(r.url.lastPathComponent == other && r.notes == ["There already was a “\(name)” when it was done, so this one is “\(other)”."] && r.bytes > 0)
+            #expect(try String(contentsOf: theirs, encoding: .utf8) == "theirs")
+        }
+        #expect(try fm.contentsOfDirectory(atPath: folder.appendingPathComponent("Trip 2").path).allSatisfy { $0.hasPrefix("Trip 2_") })
+        #expect(try export(p, "Trip.mp4", settings(.h264)).url.lastPathComponent == "Trip.mp4" && files == ["Trip", "Trip 2", "Trip 2.mp4", "Trip.mp4"])
+        #expect(try MediaProbe.inspect(folder.appendingPathComponent("Trip.mp4")).duration > 0.4)
+    }
+
     /// What a program left behind that was killed in the middle goes away. One that is still at work isn't disturbed.
     @Test func leftoversAreClearedAway() throws {
         let gone = Process()

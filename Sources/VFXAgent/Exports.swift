@@ -68,21 +68,22 @@ final class Exports: @unchecked Sendable {
     /// Letters and digits that can't be mistaken for each other.
     static func newID() -> String { String((0..<4).map { _ in "abcdefghjkmnpqrstuvwxyz23456789".randomElement() ?? "x" }) }
 
-    func start(_ p: Project, comp: ID, to url: URL, _ s: ExportSettings, who: String, id: String = newID()) -> Job {
-        let job = Job(id: id, project: p.id, title: "“\(p.name)”", url: url, isBehind: busy)
+    /// - Parameter over: what is at its place may go.
+    func start(_ p: Project, comp: ID, to place: Exporter.Promise, over: Bool, _ s: ExportSettings, who: String, id: String = newID()) -> Job {
+        let url = place.url, job = Job(id: id, project: p.id, title: "“\(p.name)”", url: url, isBehind: busy)
         @Sendable func tell(_ state: ExportNews.State) { news?(ExportNews(id: id, who: who, project: p, comp: comp, settings: s, url: url, state: state)) }
         lock.lock(); jobs.append(job); lock.unlock()
-        Exporter.promise(url)
         tell(.waiting)
         queue.async { [self] in
-            defer { Exporter.release(url) }
+            // (The name is kept until then.)
+            defer { withExtendedLifetime(place) {} }
             change(id) { if $0.state == .waiting { $0.state = .running; $0.began = Date() } }
             guard let j = self[id], j.state == .running else { return tell(.stopped) }
             var told = 0.0
             do {
                 // Its own decoders and mixer, so pictures for agents don't wait for it.
                 let mixer = Mixer()
-                let r = try Exporter.export(p, comp: comp, to: url, s, media: MediaPool(), sound: mixer, subjects: SubjectFinder()) { k in
+                let r = try Exporter.export(p, comp: comp, to: url, s, media: MediaPool(), sound: mixer, subjects: SubjectFinder(), over: over) { k in
                     self.change(id) { if $0.progress == 0, k > 0 { $0.moving = Date() }; $0.progress = k.clamped(0, 1) }
                     let now = ProcessInfo.processInfo.systemUptime
                     if now - told > 0.1 { told = now; tell(.running(k.clamped(0, 1))) }

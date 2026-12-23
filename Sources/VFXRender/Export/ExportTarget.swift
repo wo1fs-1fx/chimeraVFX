@@ -5,7 +5,7 @@ import VFXCore
 /// Where an export goes. It is made in a folder of its own next to its place and moved out at the end, so a broken file never
 /// appears there, and whatever the system leaves behind while writing goes away with the folder.
 struct ExportTarget {
-    let final: URL
+    private(set) var final: URL
     /// The file (or folder of frames) while it is being made. Every try has its own: an encoder that hung can come to later, and then it removes what it
     /// had begun.
     private(set) var temp: URL
@@ -103,12 +103,29 @@ struct ExportTarget {
     /// How large it is before it goes to its place.
     var written: Int { ((try? FileManager.default.attributesOfItem(atPath: temp.path))?[.size] as? Int) ?? 0 }
 
-    /// Puts the finished file in its place, over an older one of the same name.
-    func finish() throws {
-        if ExportTarget.isFolder(final) { _ = try FileManager.default.replaceItemAt(final, withItemAt: temp) } else if rename(temp.path, final.path) != 0 {
-            throw CommandError("The finished file couldn't be put at \(final.path): \(String(cString: strerror(errno))).")
+    /// Puts the finished file in its place, over an older one of the same name if that may go (`over`). If not, something came there in the meantime,
+    /// from another program for example: that stays, and this one gets the next free name.
+    mutating func finish(over: Bool = true) throws {
+        let fm = FileManager.default, wanted = final
+        while true {
+            // (An empty folder was made for this.)
+            if ExportTarget.isFolder(final), over || (try? fm.contentsOfDirectory(atPath: final.path))?.allSatisfy({ $0.hasPrefix(".") }) ?? false { _ = try fm.replaceItemAt(final, withItemAt: temp); break }
+            if over ? rename(temp.path, final.path) == 0 : ExportTarget.move(temp, to: final) { break }
+            guard !over, errno == EEXIST else { throw CommandError("The finished file couldn't be put at \(final.path): \(String(cString: strerror(errno))).") }
+            let old = final.lastPathComponent
+            final = Exporter.freeName(wanted)
+            // Frames are called like their folder.
+            if ExportTarget.isFolder(temp) { for f in try fm.contentsOfDirectory(atPath: temp.path) where f.hasPrefix(old + "_") { try fm.moveItem(at: temp.appendingPathComponent(f), to: temp.appendingPathComponent(final.lastPathComponent + f.dropFirst(old.count))) } }
         }
         discard()
+    }
+
+    /// Never over anything. (Some disks can't see to that themselves.)
+    private static func move(_ a: URL, to b: URL) -> Bool {
+        if renamex_np(a.path, b.path, UInt32(RENAME_EXCL)) == 0 { return true }
+        guard errno == ENOTSUP else { return false }
+        if FileManager.default.fileExists(atPath: b.path) { errno = EEXIST; return false }
+        return rename(a.path, b.path) == 0
     }
 
     func discard() { workshop.remove() }

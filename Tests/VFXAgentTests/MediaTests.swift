@@ -193,6 +193,28 @@ import VFXRender
         // One that was made here by such a call is replaced by the next.
         for _ in 0..<2 { #expect(b.ok(["op": "export_video", "file": .string(place("new.avi")), "overwrite": true]).data["file"]?.text == place("new.mp4")) }
     }
+
+    /// No export takes the file of another: not in one batch, not at the same moment, and not while the folder isn't there yet. In a batch each shows what there is at its step.
+    @Test func everyExportHasAFileOfItsOwn() throws {
+        let b = try Bench.trip(width: 64, height: 36), folder = URL(fileURLWithPath: "/private" + b.folder.path).appendingPathComponent("new")
+        func file(_ name: String, _ more: [String: JSON] = [:]) -> JSON { .object(["op": "export_video", "file": .string(folder.appendingPathComponent(name).path)].merging(more) { $1 }) }
+        func names() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() }
+        func long(_ name: String) throws -> Double { try MediaProbe.inspect(folder.appendingPathComponent(name)).duration }
+        b.ok(["op": "add_solid", "color": "teal", "duration": 0.2]); b.ok(["op": "add_captions", "captions": [["start": 0, "end": 0.2, "text": "Hi"]]])
+        // A batch that is given up keeps no names.
+        b.no(["op": "batch", "ops": [file("a.mp4"), file("a.srt"), ["op": "delete_media", "media": "nothing"]]])
+        let r = b.ok(["op": "batch", "ops": [file("a.mp4"), file("a.srt"), ["op": "add_solid", "color": "red", "duration": 0.4], file("a.mp4"), file("a.srt", ["to": 0.1])]])
+        #expect(r.warnings.contains { $0.hasPrefix("step 4: Another export writes “a.mp4”, so this one is “a 2.mp4”.") }, "\(r.all)")
+        b.ok(["op": "export_status", "wait": 60])
+        #expect(names() == ["a 2.mp4", "a 2.srt", "a.mp4", "a.srt"])
+        #expect(try abs(long("a.mp4") - 0.2) < 0.02 && abs(long("a 2.mp4") - 0.6) < 0.02)
+        try FileManager.default.removeItem(at: folder)
+        for _ in 0..<2 { b.ok(file("b.mp4", ["wait": 0])) }
+        // Who sends “overwrite” means that very file, also while it is on its way.
+        #expect(b.ok(file("b.mp4", ["wait": 60, "overwrite": true])).data["file"]?.text?.hasSuffix("/b.mp4") == true)
+        DispatchQueue.concurrentPerform(iterations: 4) { _ in for n in ["c.mp4", "c.srt"] { b.ok(file(n, ["wait": 60])) } }
+        #expect(names() == ["b 2.mp4", "b.mp4"] + ["c 2", "c 3", "c 4", "c"].flatMap { ["\($0).mp4", "\($0).srt"] })
+    }
 }
 
 /// How words are understood when they aren't quite right.

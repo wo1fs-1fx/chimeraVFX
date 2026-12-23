@@ -620,6 +620,8 @@ final class Draft {
 
     /// The same for work that throws.
     func afterwards(_ what: String, _ work: @escaping () throws -> Void) { afterwards { do { try work(); return nil } catch { return "\(what): \(Show.error(error))" } } }
+    /// All of it is done, or isn't wanted any more: names of files that were kept for it are free again.
+    func letGo() { after = [] }
 
     /// A step that fails halfway leaves nothing of itself behind.
     func trying(_ step: () -> CommandResult) -> CommandResult {

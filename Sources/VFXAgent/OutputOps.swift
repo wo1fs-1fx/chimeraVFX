@@ -373,7 +373,7 @@ enum Output {
         // Frames get a folder of their own in one that was named and has other things in it.
         let shares = path != nil && s.format == .png && Replaced(url).isEmpty && contents(url)?.isEmpty == false
         if shares { url.appendPathComponent(Exporter.fileName(p, comp: c.id, s)) }
-        url = try free(url, named: path != nil, other: shares || isEnding && own != end && s.format != .png, call)
+        let (place, over) = try free(url, named: path != nil, other: shares || isEnding && own != end && s.format != .png, call)
         if let path, !["/", "~", "file:"].contains(where: path.hasPrefix) { call.warn("“file” is no full path, so it is in the usual folder. If you were told another place, export it again with the full path.") }
         let bad = Check.structure(p, dropped: call.engine.dropped(of: p.id)).filter { $0.level == .problem }
         bad.prefix(4).forEach { call.warn($0.line) }
@@ -383,33 +383,37 @@ enum Output {
         if let d = call.draft {
             // Nothing leaves the house before the whole batch is safe.
             let id = Exports.newID()
-            d.afterwards { [url, s] in _ = x.start((try? call.engine.host.load(p.id)) ?? p, comp: c.id, to: url, s, who: call.who, id: id); return nil }
-            return CommandResult("Export \(id) starts when the batch is saved. It will be \(url.path); export_status tells how far it is.", project: p.id, data: ["export": .string(id), "file": .string(url.path)])
+            // (It shows what there is at this step. What comes after it belongs to the next file.)
+            d.afterwards { [s] in _ = x.start(p, comp: c.id, to: place, over: over, s, who: call.who, id: id); return nil }
+            return CommandResult("Export \(id) starts when the batch is saved. It will be \(place.url.path); export_status tells how far it is.", project: p.id, data: ["export": .string(id), "file": .string(place.url.path)])
         }
-        let job = x.start(p, comp: c.id, to: url, s, who: call.who), now = x.wait(job.id, wait, news: call.progress) ?? job
+        let job = x.start(p, comp: c.id, to: place, over: over, s, who: call.who), now = x.wait(job.id, wait, news: call.progress) ?? job
         return report(now, call, p.id)
     }
 
     /// What people see in a folder; nil when it is none.
     private static func contents(_ u: URL) -> [String]? { (try? FileManager.default.contentsOfDirectory(atPath: u.path))?.filter { !$0.hasPrefix(".") } }
 
-    /// The place itself, when nothing is there yet or it may be replaced; else the same with a number.
+    /// The place itself, when nothing is there yet or it may be replaced; else the same with a number. The name is kept, for the file can come much later.
     /// - Parameter other: it isn't the one that was asked for: the ending is another, or it is a folder in the one that was named. What is there nobody has named.
-    private static func free(_ url: URL, named: Bool, other: Bool, _ call: Call) throws -> URL {
-        let free = Exporter.freeName(url), isThere = FileManager.default.fileExists(atPath: url.path), used = isThere ? try used(url, call) : nil
+    /// - Returns: `over` when what is there may go.
+    private static func free(_ url: URL, named: Bool, other: Bool, _ call: Call) throws -> (place: Exporter.Promise, over: Bool) {
         // An empty folder was made for this.
-        if contents(url)?.isEmpty == true { return url }
+        func isBare(_ u: URL) -> Bool { contents(u)?.isEmpty == true }
+        let isThere = FileManager.default.fileExists(atPath: url.path) && !isBare(url), used = isThere ? try used(url, call) : nil, over = try call.flag("overwrite") ?? false
         let mine = !other || call.engine.exports.all.contains { $0.url.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path }
-        if try call.flag("overwrite") ?? false, isThere {
-            if used == nil, mine { return url }
+        // (Also what another export is about to write there: this one comes after it.)
+        if over, used == nil, mine { return (Exporter.keep(url, itself: true), true) }
+        let place = Exporter.keep(url, mine: isBare), free = place.url
+        if over, isThere {
             guard let used else {
                 call.warn("There already is a “\(url.lastPathComponent)”, which is not the file you named, so this one is “\(free.lastPathComponent)”. To replace it: \(call.again(["file": .string(url.path)])).")
-                return free
+                return (place, false)
             }
             throw CommandError("\(used), so nothing is written over it. Take another name: \(call.again(["file": .string(free.path), "overwrite": .null])).")
         }
-        if free != url, named { call.warn(used.map { "\($0), so this one is “\(free.lastPathComponent)”." } ?? "There already is a “\(url.lastPathComponent)”, so this one is “\(free.lastPathComponent)”. \(mine ? "Send \"overwrite\": true to replace it." : "To replace it: \(call.again(["file": .string(url.path), "overwrite": true])).")") }
-        return free
+        if free != url, named { call.warn(used.map { "\($0), so this one is “\(free.lastPathComponent)”." } ?? "\(isThere ? "There already is a" : "Another export writes") “\(url.lastPathComponent)”, so this one is “\(free.lastPathComponent)”. \(mine ? "Send \"overwrite\": true to replace it." : "To replace it: \(call.again(["file": .string(url.path), "overwrite": true])).")") }
+        return (place, false)
     }
 
     private static let captions = ["srt", "vtt"]
@@ -429,12 +433,14 @@ enum Output {
         var url = try file(path ?? p.name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-"), ending, call)
         let other = url.pathExtension.lowercased() != ending
         if other { url = url.deletingPathExtension().appendingPathExtension(ending) }
-        url = try free(url, named: path != nil, other: other, call)
-        let write = { [url, cues] in
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Captions(cues).write(to: url)
+        let (place, over) = try free(url, named: path != nil, other: other, call)
+        url = place.url
+        func write() throws -> String? {
+            try FileManager.default.createDirectory(at: place.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            url = try Captions(cues).write(to: place.url, over: over)
+            return url == place.url ? nil : Exporter.taken(place.url, url)
         }
-        if let d = call.draft { d.afterwards("“\(url.lastPathComponent)” was not written", write) } else { try write() }
+        if let d = call.draft { d.afterwards { do { return try write() } catch { return "“\(place.url.lastPathComponent)” was not written: \(Show.error(error))" } } } else if let w = try write() { call.warn(w) }
         return CommandResult("Wrote \(Read.count(cues.count, "caption")) to \(url.path).", project: p.id, data: ["file": .string(url.path), "captions": .num(cues.count)])
     }
 
