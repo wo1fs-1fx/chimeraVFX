@@ -285,9 +285,9 @@ final class Call {
     }
 
     /// The lane that is meant, if one was named.
-    func lane(_ c: Comp) throws -> Int? {
+    func lane(_ c: Comp, own: Set<ID> = []) throws -> Int? {
         guard let j = self["lane"] else { return nil }
-        guard let l = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+        guard let l = Setter.lane(j, c, own: own) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
         return l
     }
 

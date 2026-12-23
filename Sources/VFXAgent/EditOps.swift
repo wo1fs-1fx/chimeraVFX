@@ -853,7 +853,7 @@ enum Editing {
                 throw CommandError("Nothing moved: \(Read.list(who)) \(who.count == 1 ? "is" : "are") on lane \(-up), right \(up < 0 ? "above" : "below") the main lane. To put \(it) between the clips of the main lane, which make room for \(it): \(call.again(["lane": 0])). To put \(it) \(up < 0 ? "behind" : "in front of") the pictures: \(call.again(["lane": up < 0 ? "back" : "front"])).")
             }
             // The lane of several clips, like those of a title, is their lowest one.
-            let aim = try Titles.aim(clips, up == nil ? call.lane(c) : nil, up: up, c, call), lane = aim.to
+            let aim = try Titles.aim(clips, up == nil ? call.lane(c, own: set) : nil, up: up, c, call), lane = aim.to
             first.lane = aim.from
             if let lane { try Finder.open(lane, c, p) }
             for side in ["after", "before"] {
@@ -900,7 +900,8 @@ enum Editing {
         let stayed = ids.filter { id in was.clip(id).map { o in c.clip(id).map { $0.lane == o.lane && abs($0.start - o.start) < c.frame / 2 } ?? false } ?? false }, old = was.duration
         let now = Titles.grouped((stayed.count == ids.count ? ids : ids.filter { !stayed.contains($0) }).compactMap(c.clip), c)
         if stayed.count == ids.count {
-            return CommandResult("Nothing moved: \(now.prefix(20).map { "\($0.name) is at \($0.span) \($0.lanes)" }.joined(separator: ", ")) as before.", data: data(ids))
+            let all = Set(ids).union(along), w = Easing.key(call["lane"]?.text ?? ""), end = ["front", "top"].contains(w) ? "in front of" : ["back", "bottom"].contains(w) ? "behind" : nil
+            return CommandResult("Nothing moved: \(now.prefix(20).map { "\($0.name) is at \($0.span) \($0.lanes)" }.joined(separator: ", ")) as before\(c.clips.allSatisfy { all.contains($0.id) } ? "" : end.map { ", \($0) everything else" } ?? "").", data: data(ids))
         }
         Edits.tellMoved(was, c, but: Set(ids).union(along), call)
         return CommandResult("\(now.count == 1 ? "Moved" : "Moved \(now.count) clips:") \(now.prefix(20).map { "\($0.name) to \($0.span) \($0.lanes)" }.joined(separator: ", "))\(now.count > 20 ? "…" : "")\(Edits.with(along)).\(stayed.isEmpty ? "" : " \(Finder.some(stayed.compactMap(c.clip), 6)) stayed where \(stayed.count == 1 ? "it was" : "they were").")\(length(old, c, p))", data: data(ids))
