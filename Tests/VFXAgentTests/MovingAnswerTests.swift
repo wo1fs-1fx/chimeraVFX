@@ -125,7 +125,6 @@ import VFXCore
         #expect(try keys(b, id, "opacity") == [0, 100])
     }
 
-    /// Words that appear one letter after the other are no keyframes for the words.
     /// Without its movement a clip is as it was. In the middle of a pulse it was larger, in that of a spin it stood askew, and so it stayed.
     @Test func whatMovesNoMoreIsAtRest() throws {
         let b = try Bench.trip(), id = b.ok(["op": "add_text", "text": "Hello", "duration": 3]).clip, clip = JSON.string(id)
@@ -147,6 +146,16 @@ import VFXCore
         }
         let late = try stays("opacity", [(0, 0), (2, 0), (2.2, 80), (2.8, 80), (3, 0)]), there = try stays("position", [(0, [-600, 50]), (1.5, [0, 50]), (3, [-600, 50])]), round = try stays("rotation", [(0, 0), (3, 360)]), small = try stays("scale", [(0, 100), (1, 40)])
         #expect(late == .number(80) && there == .point(Vec2(0, 50)) && round == .number(0) && small == .point(Vec2(40, 40)), "\(late) \(there) \(round) \(small)")
+        // A picture is made larger for a pan, so that no edge is seen on the way. Without the pan it has its size again, also when something else moves it, too.
+        let (v, film) = try film()
+        for (m, more, said) in [("Pan Left", nil, "scale is 100% again"), ("Handheld", nil, "scale is 100% again"), ("Pan Left", "Pulse", "scale stays at 100%"), ("Slow Push In", nil, "scale stays at 100%")] as [(String, String?, String)] {
+            for m in [m, more].compactMap({ $0 }) { v.ok(["op": "apply_motion", "clip": .string(film), "motion": .string(m)]) }
+            let r = v.ok(["op": "clear_animation", "clip": .string(film)])
+            #expect(try v.clip(film).prop("scale").value == .point(Vec2(100, 100)) && v.clip(film).props.values.allSatisfy { !$0.isAnimated } && r.message.contains(said), "\(m): \(r.all)")
+        }
+        // What was larger by itself stays so.
+        v.ok(["op": "set", "clip": .string(film), "scale": 140]); v.ok(["op": "apply_motion", "clip": .string(film), "motion": "Pan Left"]); v.ok(["op": "clear_animation", "clip": .string(film)])
+        #expect(try v.clip(film).prop("scale").value == .point(Vec2(140, 140)))
     }
 
     @Test func transparencyIsTheOtherWayRound() throws {
@@ -161,6 +170,7 @@ import VFXCore
         #expect(all == [[[0, 100], [1, 0]], [[0, 100], [1, 0]], [[0, 70], [1, 50]], [[0, 100], [1, 30]]])
     }
 
+    /// Words that appear one letter after the other are no keyframes for the words.
     @Test func wordsThatAppear() throws {
         let (b, _) = try film(), id = b.ok(["op": "add_text", "text": "Hello world", "at": 1, "duration": 3]).clip, clip = JSON.string(id)
         #expect(b.ok(["op": "animate", "clip": clip, "property": "text", "from": "", "to": "Hello world", "duration": 1]).warnings.contains { $0.contains("“reveal”") })
