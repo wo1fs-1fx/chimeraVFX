@@ -1051,6 +1051,7 @@ enum Editing {
         }
         let now = [b, a].compactMap { p.comp(comp)?.clip($0) }
         Edits.tellMoved(call.base?.comp(comp), p.comp(comp), but: Set(now.map(\.id)).union(along), call)
+        Spot.tellUnseen(now.map(\.id) + along, since: call.base?.comp(comp), call, comp, in: p)
         return CommandResult("Changed places: \(now.map { "\($0.label) \(Show.span($0))" }.joined(separator: ", "))\(along.isEmpty ? "" : ", \(along.allSatisfy { p.comp(comp)?.clip($0)?.kind == .audio } ? "their sound" : "what is linked to them") with them (\(Show.ids(along.sorted { ($0.count, $0) < ($1.count, $1) })))").", data: Editing.data(now.map(\.id)))
     }
 
@@ -1120,9 +1121,9 @@ enum Editing {
             }
             let next = try call["after"].map { try f.clip($0) } ?? call["before"].map { try f.clip($0) }, after = call.has("after")
             if let n = next, set.contains(n.id) { throw CommandError(own.contains(n.id) ? "\(n.label) can't be moved next to itself." : "\(n.label) is linked to \(Finder.some(clips)), so they move together.") }
-            // In the row of the main lane those of the main lane count, not a title that starts before them.
+            // In the row of the main lane those of the main lane count, not a title that starts before them. (Sounds have no place in it.)
             let row = clips.first { $0.lane == 0 } ?? first
-            if let n = next, n.lane == 0, lane ?? row.lane == 0, c.magnetic { Timeline.move(set, nextTo: n.id, after: after, lanes: 0 - row.lane, comp: c.id, in: &p) } else {
+            if let n = next, n.lane == 0, lane ?? row.lane == 0, c.magnetic, row.lane == 0 || clips.contains(where: { $0.kind != .audio }) { Timeline.move(set, nextTo: n.id, after: after, lanes: 0 - row.lane, comp: c.id, in: &p) } else {
                 var t = first.start
                 if let n = next.map({ Titles.asOne($0, c) }) { t = after ? n.end : n.start - ((clips.map(\.end).max() ?? first.end) - first.start) }
                 else if let j = call["to"], !call.has("by"), case let d = try f.time(j, "to"), d < 0 || j.text?.trimmingCharacters(in: .whitespaces).hasPrefix("+") ?? false {
@@ -1167,6 +1168,7 @@ enum Editing {
             return CommandResult("Nothing moved: \(now.prefix(20).map { "\($0.name) is at \($0.span) \($0.lanes)" }.joined(separator: ", ")) as before\(c.clips.allSatisfy { all.contains($0.id) } ? "" : end.map { ", \($0) everything else" } ?? "").", data: data(ids))
         }
         Edits.tellMoved(was, c, but: Set(ids).union(along), call)
+        Spot.tellUnseen(ids + along, since: was, call, comp, in: p)
         return CommandResult("\(now.count == 1 ? "Moved" : "Moved \(now.count) clips:") \(now.prefix(20).map { "\($0.name) to \($0.span) \($0.lanes)" }.joined(separator: ", "))\(now.count > 20 ? "…" : "")\(Edits.with(along)).\(stayed.isEmpty ? "" : " \(Finder.some(stayed.compactMap(c.clip), 6)) stayed where \(stayed.count == 1 ? "it was" : "they were").")\(length(old, c, p))", data: data(ids))
     }
 
@@ -1557,6 +1559,7 @@ enum Editing {
         guard let c = p.comp(comp) else { return CommandResult("Done.") }
         let list = Titles.grouped(new.compactMap(c.clip), c)
         Edits.tellMoved(call.base?.comp(comp), c, call)
+        Spot.tellUnseen(new + along, since: call.base?.comp(comp), call, comp, in: p)
         return CommandResult("Made \(Read.count(list.count, "copy").replacingOccurrences(of: "copys", with: "copies")): \(list.prefix(20).map { "\($0.name) \($0.span) \($0.lanes)" }.joined(separator: ", "))\(list.count > 20 ? "…" : "")\(Edits.with(along)).\(length(old, c, p))", data: data(new))
     }
 
@@ -1615,7 +1618,10 @@ enum Editing {
 
     static func group(_ call: Call) throws -> CommandResult {
         let (id, inner, count, comp, p): (ID, ID, Int, ID, Project) = try call.edit { p in
-            let f = try call.finder(p), named = try f.editable(), c = f.comp, list = try f.unlocked(Titles.whole(named, c)).sorted { $0.start < $1.start }, ids = Set(list.map(\.id)), name = try call.text("name") ?? "Group"
+            let told = call.warnings, f = try call.finder(p), named = try f.editable(), c = f.comp, all = Titles.whole(named, c)
+            // (Without its window or its box a title would be a ruin, whatever is grouped with it.)
+            if let t = Titles.each(all, c).map(\.title).first(where: { $0.contains(where: c.isLocked) }) { call.hush(to: told); throw Titles.held(t, t.filter(c.isLocked), "be grouped", f) }
+            let list = try f.unlocked(all).sorted { $0.start < $1.start }, ids = Set(list.map(\.id)), name = try call.text("name") ?? "Group"
             guard let a = list.map(\.start).min(), let b = list.map(\.end).max(), let low = list.map(\.lane).min(), let high = list.map(\.lane).max() else { throw CommandError("Say which clips.") }
             let main = list.filter { $0.lane == 0 }
             if let x = main.first?.start, let y = main.last?.end, case let between = Timeline.lane(0, of: c).filter({ $0.start > x && $0.start < y - c.frame / 2 && !ids.contains($0.id) }), !between.isEmpty {

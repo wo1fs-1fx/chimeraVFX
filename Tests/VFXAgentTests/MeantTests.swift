@@ -606,6 +606,13 @@ import VFXCore
             let r = b.ok(call)
             #expect(r.message.hasPrefix("Nothing ") && r.warnings.contains { $0.contains("Sounds stay on the lanes below the pictures") }, "\(r.all)")
         }
+        // Beside a picture it goes there all the same.
+        let bell = b.ok(["op": "add_clip", "media": .string(Material.voice.path), "at": 0, "duration": 2]).clip, street = try id("street", b)
+        for (side, lane, start) in [("after", 0, 9), ("before", "main", 4)] as [(String, JSON, Double)] {
+            let r = b.ok(["op": "move", "clip": .string(bell), .init(side): .string(street), "lane": lane])
+            #expect(try b.clip(bell).start == start && row() == [0, 6] && r.warnings.contains { $0.contains("Sounds stay on the lanes below the pictures, so \(bell) is on lane ") }, "\(r.all)")
+        }
+        b.ok(["op": "delete_clips", "clip": .string(bell)])
         b.ok(["op": "add_title", "title": "Lower Third", "texts": ["Ada", "Host"], "at": 2, "duration": 3])
         let ada = try id("Ada", b), title = try Titles.parts(ada, b.comp).map(\.id)
         for call: JSON in [["op": "move", "clip": "Ada", "lane": "back"], ["op": "set", "clip": "Ada", "set": ["lane": -1]]] {

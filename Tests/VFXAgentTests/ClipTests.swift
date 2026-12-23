@@ -104,6 +104,20 @@ import VFXCore
         let seen = b.ok(["op": "add_clip", "media": .string(Material.sunset.path), "at": 3, "lane": 1]), heard = b.ok(["op": "add_clip", "media": song, "at": 3, "duration": 2, "lane": -1])
         #expect(seen.warnings.contains("Lane 1 is hidden, so nobody sees it. To show it: set_lane {\"lane\": 1, \"hidden\": false}.") && !seen.all.contains("hides the main lane"), "\(seen.all)")
         #expect(heard.warnings.contains("Lane -1 is muted, so nobody hears it. To hear it: set_lane {\"lane\": -1, \"muted\": false}."), "\(heard.all)")
+        // What comes to such a lane from another one tells it, too, and what only stays on it doesn't.
+        b.ok(["op": "undo"]); b.ok(["op": "undo"])
+        let free = b.ok(["op": "add_text", "text": "Hi", "at": 7, "duration": 1]).clip, bell = b.ok(["op": "add_clip", "media": song, "at": 3, "duration": 2]).clip
+        for (call, lane) in [(["op": "move", "clip": .string(free), "lane": 1], 1), (["op": "set", "clip": .string(free), "set": ["lane": 1]], 1), (["op": "set", "clip": "c4, c5", "set": ["lane": 1]], 1), (["op": "move", "clip": .string(free), "swap": "c6"], 1), (["op": "duplicate", "clip": "c3", "lane": 1], 1),
+                             (["op": "add_adjustment", "effect": "vhs", "lane": 1, "at": 4], 1), (["op": "move", "clip": .string(bell), "lane": -1], -1), (["op": "duplicate", "clip": .string(bell), "lane": -1, "to": 6], -1), (["op": "move", "clip": "c6", "by": 1], 0)] as [(JSON, Int)] {
+            let r = b.ok(call), told = r.warnings.filter { $0.contains("set_lane") }
+            #expect(told == (lane == 0 ? [] : [lane > 0 ? "Lane 1 is hidden, so nobody sees it. To show it: set_lane {\"lane\": 1, \"hidden\": false}." : "Lane -1 is muted, so nobody hears it. To hear it: set_lane {\"lane\": -1, \"muted\": false}."]), "\(call.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // In a group it is a lane of that group.
+        let g = b.ok(["op": "group", "clip": "c1, c6", "name": "One"])
+        let inner = g.data["comp"]?.text ?? "?"
+        b.ok(["op": "set_lane", "comp": .string(inner), "lane": 1, "hidden": true])
+        for call in [["op": "duplicate", "clip": "c6", "lane": 1, "to": 2], ["op": "add_text", "comp": .string(inner), "text": "Hello", "at": 0, "duration": 2, "lane": 1]] as [JSON] { #expect(b.ok(call).all.contains("Lane 1 is hidden, so nobody sees it. To show it: set_lane {\"lane\": 1, \"hidden\": false, \"comp\": \"\(inner)\"}."), "\(call.string())") }
     }
 
     /// Where in its file a clip starts is worth a word when it isn't the beginning.

@@ -409,6 +409,11 @@ import simd
         }
         // A cut would tear it apart, and what is named beside it is cut nevertheless.
         for who in ["title", "c1"] { b.no(["op": "split", "clip": .string(who), "at": 3], "The title c1–c4 can't be cut while c3 “Ada Lovelace” in it is locked. " + unlock) }
+        // So would a group that has only the rest of it.
+        for who in ["title", "c4", "c5, title", "all"] {
+            let r = b.no(["op": "group", "clip": .string(who)], "The title c1–c4 can't be grouped while c3 “Ada Lovelace” in it is locked. " + unlock)
+            #expect(title(b).count == 4 && !r.all.contains("left out"), "\(r.all)")
+        }
         let cut = b.ok(["op": "split", "clip": "all", "at": 3])
         #expect(b.k("c3") == was && b.k("c1").duration == 5 && cut.message.hasPrefix("Cut once: c5 “Solid” ") && cut.warnings.contains { $0.contains("The title c1–c4 can't be cut") }, "\(cut)")
         b.ok(["op": "undo"])
