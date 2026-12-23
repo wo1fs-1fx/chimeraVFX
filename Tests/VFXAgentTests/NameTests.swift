@@ -234,6 +234,12 @@ import VFXRender
         let mix = b.ok(["op": "add_effect", "clip": "c4", "effect": "soft light", "settings": ["opacity": 50]])
         #expect(b.k("c4").blend == .softLight && b.k("c4").prop("opacity").value.number == 50 && b.k("c4").effects.isEmpty && mix.warnings == ["“soft light” is no effect: every clip has a “blend”, so set was used."], "\(mix.all)")
         for n in [JSON("screen"), ["multiply", "vignette"]] { b.no(["op": "add_effect", "clip": "c4", "effect": n], #"set {"clip": "c4", "blend": "\#(n.text ?? "multiply")"}"#) }
+        // What is offered fits the clip: words have a box behind them, and a song has no picture.
+        b.no(["op": "add_effect", "clip": "c6", "effect": "background"], #"set {"clip": "c6", "boxColor": "navy"}"#)
+        b.no(["op": "add_effect", "clip": "c6", "effect": "freeze frame"], "is a text clip: only videos and groups have frames to hold")
+        let f = try Bench.full()
+        f.no(["op": "add_effect", "clip": "c2", "effect": "freeze frame"], #"freeze_frame {"clip": "c2", "at": 7, "duration": 1.5}"#)
+        for (n, words) in [("background", #"set {"clip": "c6", "volume": 25}"#), ("photo", #""lane": 1"#), ("flip", "There is no sound effect “flip”. There are: voiceIsolation"), ("screen", "There is no sound effect “screen”")] { f.no(["op": "add_effect", "clip": "c6", "effect": .string(n)], words) }
         // Something that only has to do with the word says so.
         #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "camera"]).warnings.first?.hasPrefix("There is no effect called “camera”, so “") ?? false)
     }
@@ -242,7 +248,7 @@ import VFXRender
     @Test func lookAtTheEndOfAnEffectsName() throws {
         let b = try Bench.colors()
         for (n, id) in ["night vision look": "nightVision", "old tv look": "crt", "old film look": "oldFilm", "disposable camera look": "disposableCamera", "vhs look": "vhs", "glitch look": "digitalGlitch", "comic book style": "comicBook", "film look": "filmTone"] { put(n, on: b, is: id) }
-        for n in ["cinematic look", "noir look", "teal punch look"] { #expect(put(n, on: b, is: ChimeraFX.effect)["look"] != nil, "\(n)") }
+        for n in ["cinematic look", "noir look", "teal punch look", "dramatic look"] { #expect(put(n, on: b, is: ChimeraFX.effect)["look"] != nil, "\(n)") }
         // The list shows both, and first what is really called that.
         func found(_ q: String) -> String { b.ok(["op": "list_effects", "query": .string(q)]).message }
         for (q, first, look) in [("colorPop", "colorPop", "apply_look"), ("film tone", "filmTone", "Golden Reel"), ("night vision look", "nightVision", "Midnight Blue"), ("glow look", "glow", "Sodium Glow"), ("old tv look", "crt", "Old Postcard")] {
@@ -250,6 +256,7 @@ import VFXRender
             #expect(lines.count > 1 && lines[1].contains("\(first): ") && found(q).contains(look), "\(q): \(lines.prefix(3))")
         }
         #expect(found("warm cinematic color grade").contains("filmTone: ") && found("cinematic look").components(separatedBy: "\n")[1].contains("Golden Reel"))
+        #expect(found("warm look").components(separatedBy: "\n")[1].contains("Honey Hour"))
     }
 
     /// A look is known by its name, by a word for it, and by whole words of what is told about it. Letters inside other words say nothing, and nor do “on” or “light”.
@@ -317,6 +324,9 @@ import VFXRender
         b.no(["op": "remove_effect", "clip": "c1", "effect": "Golden Reel"], "not “Golden Reel”", "remove_effect {\"clip\": \"c1\", \"effect\": \"\(id)\"}")
         #expect(b.k("c1").effects == was)
         #expect(b.ok(["op": "set_effect", "clip": "c1", "effect": "honey hour look", "settings": ["strength": 40]]).message.contains("strength 100% → 40%"))
+        // “Warm” alone would be a color.
+        #expect(b.ok(["op": "set_effect", "clip": "c1", "effect": "warm look", "settings": ["strength": 60]]).message.contains("strength 40% → 60%"))
+        b.no(["op": "set_effect", "clip": "c1", "effect": "cold look", "settings": ["strength": 60]], "has the look “Honey Hour” (\(id)), not “North Light”")
         #expect(b.ok(["op": "set_effect", "clip": "c2", "effect": "Golden Reel", "settings": ["strength": 40]]).message.contains("has the look “Golden Reel” at 40%"))
         for j in [["op": "apply_look", "look": "none"], ["op": "apply_look", "look": "original colors"], ["op": "set_effect", "effect": "chimeraFX", "preset": "none"], ["op": "set_effect", "effect": "chimeraFX", "settings": ["look": "off"]]] as [[String: JSON]] {
             b.ok(["op": "apply_look", "clip": "c1", "look": "Honey Hour"])
@@ -547,9 +557,8 @@ import VFXRender
         #expect(b.ok(["op": "add_effect", "clip": "c4", "effect": "trippy look"]).message.contains("“Acid Garden”"))
         // A search looks for the thing and not for how much of it, and a whole name in it goes first.
         #expect(!b.ok(["op": "list_effects", "query": "a bit warmer"]).message.contains("bitCrush") && b.ok(["op": "list_effects", "query": "high contrast black and white"]).message.hasPrefix("Effects (add_effect with \"effect\"):\n  blackWhite: "))
-        // Holding a frame is a cut, a picture is flipped by its clip, and who finds nothing sees all names.
+        // A picture is flipped by its clip, and who finds nothing sees all names.
         b.no(["op": "add_effect", "clip": "c4", "effect": "flip"], #"set {"clip": "c4", "flip": "horizontal"}"#, #"add_transition {"transition": "Flip", "clip": "c4"}"#)
-        b.no(["op": "add_effect", "clip": "c4", "effect": "freeze frame"], #"freeze_frame {"clip": "c4", "at": 7, "duration": 1.5}"#)
         b.no(["op": "add_effect", "clip": "c4", "effect": "blorp"], "Look for others: list_effects {}.")
     }
 
