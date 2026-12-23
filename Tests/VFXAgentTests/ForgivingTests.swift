@@ -283,6 +283,32 @@ import VFXCore
         #expect(b.no(["op": "set_effect", "clip": "c3", "effect": "grain", "preset": "Gold Dust"], "has no preset “Gold Dust”").message.contains("of its own") == false)
     }
 
+    /// One clip and both of its ends: the whole video faded in and out, and the clip got nothing.
+    @Test func whoseEndsAreMeant() throws {
+        func ends(_ c: JSON, group: Bool = false) throws -> (Bench, String) {
+            let b = try Bench.colors()
+            b.ok(["op": "add_text", "text": "Second", "at": 5, "duration": 3])
+            if group { b.ok(["op": "group", "clip": "c4, c5", "name": "One"]) }
+            return (b, b.ok(c).all)
+        }
+        for at in ["start, end", ["start", "end"]] as [JSON] {
+            let (b, said) = try ends(["op": "fade", "clip": "c6", "at": at]), k = b.k("c6")
+            #expect(k.transitionIn != nil && k.transitionOut != nil && b.k("c1").transitionIn == nil && b.k("c5").transitionOut == nil, "\(said)")
+        }
+        // “side” is that of each clip that is named, and so is the word “start”. A 0 is only filled in.
+        var (b, said) = try ends(["op": "fade", "clip": "c2, c5", "side": "end"])
+        #expect(b.k("c3").transitionIn != nil && b.k("c5").transitionOut != nil, "\(said)")
+        (b, said) = try ends(["op": "fade", "clip": "c2, c3", "at": "start"])
+        #expect(b.k("c2").transitionIn != nil && b.k("c3").transitionIn != nil && b.k("c1").transitionIn == nil, "\(said)")
+        (b, said) = try ends(["op": "fade", "clip": "c6, c7", "at": 8])
+        #expect(b.k("c7").transitionOut != nil && !said.contains("To let it go out so"), "\(said)")
+        // In a group it is the end of that group, and so are the calls that are offered.
+        (b, said) = try ends(["op": "add_transition", "comp": "One", "transition": "crossfade", "at": "end"], group: true)
+        #expect(said.contains("All of “One” fades to nothing in its last ") && !said.contains("#00"), "\(said)")
+        (b, said) = try ends(["op": "add_transition", "comp": "One", "transition": "crossfade", "clip": "c4"], group: true)
+        #expect(said.contains("To let “One” fade in from black instead: undo, then add_transition {") && said.contains(#""at": 0, "comp": ""#), "\(said)")
+    }
+
     /// The answers write a stretch as “2–4 s”, so it comes back that way. As a moment it was reckoned out: two minus four.
     @Test func aStretchInThePlaceOfAMoment() throws {
         for s in ["3–4.5 s", "0:03.00–0:04.50", "3-4.5", "3 to 4.5", "3 s – 4.5 s", "3..4.5"] {
