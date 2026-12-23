@@ -826,12 +826,9 @@ enum Motion {
         if let duration, !m.timed, abs(duration - k.duration) > c.frame { call.warn("“\(m.name)” always takes as long as its clip (\(Show.seconds(k.duration))). A shorter move: \(Show.call("animate", ["clip": .string(k.id), "property": "scale", "to": 110, "duration": .number(duration)])).") }
         if let duration, !m.whole, duration > long + 1e-6 { call.warn("“\(m.name)” takes \(Show.seconds(long)) instead of \(Show.seconds(duration)): \(k.id) is only \(Show.seconds(k.duration)) long.") }
         let size = Sizing.natural(k, p, c), t = at ?? max(0, k.duration / 2 - long / 2)
-        // There is one way to arrive, one to leave and one move of the camera. (A clip can have two at once: its own, and the fade of its title.)
-        var n = k, old: [String] = []
-        while [.enter, .leave, .camera].contains(m.group), let o = MotionPreset.applied(m.group, to: n, comp: c, size: size)?.preset.name, o != m.name, !old.contains(o) {
-            old.append(o)
-            if m.group != .camera { MotionPreset.remove(m.group, from: &n, comp: c, size: size) }
-        }
+        // (There is one way to arrive, one to leave and one move of the camera.)
+        var n = k, old = [.enter, .leave].contains(m.group) ? free(m.group, &n, c, size, but: [m.name]) : []
+        if m.group == .camera, let o = MotionPreset.applied(m.group, to: k, comp: c, size: size)?.preset.name, o != m.name { old = [o] }
         let instead = old.isEmpty ? "" : " instead of \(Read.list(old))"
         m.apply(&n, MotionPreset.Context(comp: c, size: size, duration: max(c.frame, long), amount: amount.clamped(0, 10), at: min(t, max(0, k.duration - c.frame))))
         Edits.change(id, comp, in: &p) { $0 = n }
@@ -851,8 +848,8 @@ enum Motion {
             let how = back ? " If it was to disappear softly at its end: undo, then \(other("fade out"))." : leaves(n) ? "" : " To let \(many ? "them disappear softly at their" : "it disappear softly at its") end as well: \(Show.call("apply_motion", ["clip": clip, "motion": "fade out"]))."
             call.warn("“\(name)” was read as Fade In: \(who) \(many ? "appear" : "appears") softly.\(how)")
         }
-        // Keyframes that somebody made stay, and the move comes on top of them: a slow pull out of a growing picture still grows.
-        if m.group == .camera, old.isEmpty, let own = k.props["scale"]?.keys, let a = own.first, let z = own.last, z.t - a.t > k.duration / 2, let new = n.props["scale"]?.keys, let x = new.first?.v.point.x, let y = new.last?.v.point.x {
+        // Keyframes that somebody made stay, and the move comes on top of them: a slow pull out of a growing picture still grows. (Not those of the same move from before.)
+        if m.group == .camera, MotionPreset.applied(.camera, to: k, comp: c, size: size) == nil, let own = k.props["scale"]?.keys, let a = own.first, let z = own.last, z.t - a.t > k.duration / 2, let new = n.props["scale"]?.keys, let x = new.first?.v.point.x, let y = new.last?.v.point.x {
             call.warn("\(seen) has keyframes for the scale already (\(a.v.point.x.short)% to \(z.v.point.x.short)%), and both work together: it goes from \(x.short)% to \(y.short)% now. For \(m.name) alone: \(Show.call("set", ["clip": .string(seen), "set": ["scale": 100]])), then \(other(name)).")
         }
         if case let lacks = p.missing(m.needs, in: c), !lacks.isEmpty { call.warn("“\(m.name)” stands still for now. \(EffectNeed.tell(lacks))") }
@@ -901,15 +898,25 @@ enum Motion {
         return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip)))
     }
 
+    /// Takes the ready-made ways in, or out, off a clip, and says which. It can have two at once: its own, and the fade of its title.
+    private static func free(_ g: MotionPreset.Group, _ k: inout Clip, _ c: Comp, _ size: Vec2, but keep: [String]) -> [String] {
+        var gone: [String] = []
+        while let o = MotionPreset.applied(g, to: k, comp: c, size: size)?.preset.name, !keep.contains(o), !gone.contains(o) {
+            gone.append(o)
+            MotionPreset.remove(g, from: &k, comp: c, size: size)
+        }
+        return gone
+    }
+
     /// A design comes and goes in its own way, and another one takes the place of that: under its flight out of the depth nobody saw a title bounce.
     /// What comes later or goes sooner than the rest stays as it is, and so do letters that are typed: that is the design. Says what gave way.
     private static func yield(_ g: MotionPreset.Group, _ title: [Clip], _ c: Comp, in p: inout Project) -> String? {
         let rest = title.filter { !Carrier.isOne($0) }, from = rest.map(\.start).min() ?? 0, to = rest.map(\.end).max() ?? 0
         var gone: [String] = []
         for k in rest where !k.locked && !c.lane(k.lane).locked && abs(g == .enter ? k.start - from : to - k.end) < 0.12 {
-            guard let now = p.comp(c.id)?.clip(k.id), case let size = Sizing.natural(now, p, c), let m = MotionPreset.applied(g, to: now, comp: c, size: size), m.preset.name != "Typewriter", m.preset.name != "Delete Text" else { continue }
-            Edits.change(k.id, c.id, in: &p) { MotionPreset.remove(g, from: &$0, comp: c, size: size) }
-            if !gone.contains(m.preset.name) { gone.append(m.preset.name) }
+            guard var now = p.comp(c.id)?.clip(k.id), case let l = free(g, &now, c, Sizing.natural(now, p, c), but: ["Typewriter", "Delete Text"]), !l.isEmpty else { continue }
+            Edits.change(k.id, c.id, in: &p) { $0 = now }
+            gone += l.filter { !gone.contains($0) }
         }
         return gone.isEmpty ? nil : Read.list(gone)
     }
@@ -926,8 +933,8 @@ enum Motion {
     static func give(_ names: [String], _ clips: [Clip], _ c: Comp, _ call: Call, in p: inout Project, _ move: ([String], Clip, inout Project) throws -> [String]) throws -> (done: [(clip: ID, changes: [String])], odd: [Clip]) {
         var done: [(clip: ID, changes: [String])] = [], odd: [Clip] = []
         for (title, named) in Titles.each(clips, c) {
-            // (Letters that come one by one are the text's own business.)
-            let whole = title.isEmpty ? [] : try names.filter { let m = try preset($0); return m.kinds != [.text] && m.kinds.contains(.shape) }, own = names.filter { !whole.contains($0) }
+            // (Letters that come one by one are the text's own business, and an outline that draws itself is the shape's.)
+            let whole = title.isEmpty ? [] : try names.filter { let m = try preset($0); return m.kinds != [.text] && m.kinds != [.shape] && m.kinds.contains(.shape) }, own = names.filter { !whole.contains($0) }
             for k in named where !own.isEmpty {
                 let list = clips.count > 1 ? try own.filter { try preset($0).kinds.contains(k.kind) } : own
                 if list.count < own.count { odd.append(k) }

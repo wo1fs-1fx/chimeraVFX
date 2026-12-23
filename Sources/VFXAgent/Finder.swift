@@ -385,7 +385,7 @@ final class Finder {
         switch k {
         case "main", "mainlane", "maintrack", "primary", "storyline": return (Timeline.lane(0, of: comp), true)
         case "overlays", "above": return (clips.filter { $0.lane > 0 }, true)
-        case "captions", "subtitles", "allcaptions": let m = clips.filter { $0.notes == Structure.note }; if !m.isEmpty { return (m, true) }
+        case "captions", "subtitles", "allcaptions", "caption", "subtitle": let m = clips.filter { $0.notes == Structure.note }; if !m.isEmpty { return (m, k.hasSuffix("s") || m.count == 1) }
         default: break
         }
         // "lane 1", "track -1", "lane:2"

@@ -468,6 +468,9 @@ import VFXRender
         }
         #expect(try b.comp == before)
         #expect(try b.ok(["op": "delete_range", "from": "end-2"]).all.contains("read as the end of the video") && b.comp.duration == 8)
+        // Without any clips it isn't the times that are wrong.
+        let empty = try Bench.trip()
+        for call in [["op": "delete_range", "from": 2, "to": 4], ["op": "trim", "end": 5]] as [JSON] { empty.no(call, "There is nothing to take out. The timeline is empty") }
     }
 
     /// What closes up can run into what stayed whole on its lane: then both play at once, or one lies in front of the other.

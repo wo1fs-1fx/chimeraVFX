@@ -242,6 +242,10 @@ import VFXCore
             #expect(!both.all.contains("undo, then"), "\(both.all)")
             _ = alone
         }
+        // Of a call that failed there is nothing to take back, and what was read before another command took over is told all the same.
+        let full = try Bench.full(), song = full.no(["op": "move", "clip": "c6", "to": "top"], "has no “position”")
+        #expect(song.warnings.contains { $0.contains(#"If over the other clips was meant: move {"clip": "c6", "lane": "front"}"#) }, "\(song.all)")
+        #expect(full.ok(["op": "move", "clip": "c4", "to": "top", "at": 2]).warnings.contains { $0.contains("“at” means the same as “to”") })
     }
 
     // MARK: Times and lengths
@@ -309,7 +313,8 @@ import VFXCore
     /// Without a clip the example names one that has what is to be set.
     @Test func theExampleFitsWhatIsSet() throws {
         let b = try film(song: false), hello = try id("Hello", b)
-        b.no(["op": "set_text", "text": "Bye"], #""clip": "\#(hello)""#, #""text":"Bye""#)
+        b.no(["op": "set_text", "text": "Bye"], #""clip": "\#(hello)", "text": "Bye"}"#)
+        b.no(["op": "set", "text": "Bye"], #""clip": "\#(hello)""#, #""text":"Bye""#)
         b.no(["op": "set", "set": ["volume": 40]], #""clip": "\#(try id("beach", b))""#)
     }
 
