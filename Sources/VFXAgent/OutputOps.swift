@@ -586,8 +586,8 @@ enum Output {
 
     /// Whether an export is the one that is named: by its id, by its project or by its file.
     private static func isMeant(_ j: Exports.Job, _ name: String, _ w: String) -> Bool {
-        let project = [j.project, j.title], file = [j.url.path, j.url.lastPathComponent, j.url.deletingPathExtension().lastPathComponent], k = Easing.key((w as NSString).expandingTildeInPath)
-        return (Easing.key(name).hasPrefix("project") ? project : isPlace(name) ? file : [j.id] + project + file).contains { Easing.key($0) == k }
+        let project = [j.project, j.title], file = [j.url.path, j.url.lastPathComponent, j.url.deletingPathExtension().lastPathComponent], w = (w as NSString).expandingTildeInPath
+        return (Easing.key(name).hasPrefix("project") ? project : isPlace(name) ? file : [j.id] + project + file).contains { Op.alike($0, w) }
     }
 
     // MARK: Own effects

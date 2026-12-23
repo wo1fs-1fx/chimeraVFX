@@ -226,13 +226,38 @@ enum Titles {
     static func isCommon(_ name: String) -> Bool { common(name) != nil }
     static func isPlace(_ name: String) -> Bool { common(name) == .place }
 
-    /// Whether a setting is the size of all of a title: when that is what was named, as a title or with all of its clips. The same size for each of
-    /// its lines would lay them over each other, and let them stick out of their boxes. One line by its name gets its size alone.
+    /// Whether a setting is the size of all of a title: when that is what was named, as a title or with all of its lines. The same size for each of
+    /// them would lay them over each other, and let them stick out of their boxes. One line by its name gets its size alone.
     static func isSize(_ name: String, of title: [Clip], _ ids: [ID], isNamed: Bool, _ c: Comp) -> Bool {
         guard ["size", "fontsize", "textsize"].contains(Easing.key(name)), case let seen = seen(title, c).compactMap({ c.clip($0.id) }), seen.count > 1, main(seen) != nil else { return false }
         // (Words that are there twice, like those that a karaoke fills with color, lie on each other with any size.)
         if seen.allSatisfy({ k in k.kind == .text && ["text", "size", "position", "scale"].allSatisfy { k.prop($0) == seen[0].prop($0) } }) { return false }
-        return (isNamed ? seen.filter { $0.kind == .text } : seen).allSatisfy { ids.contains($0.id) }
+        let lines = seen.filter { $0.kind == .text }
+        return (isNamed || lines.count > 1 ? lines : seen).allSatisfy { ids.contains($0.id) }
+    }
+
+    /// Whether a call means a title without naming its lines: as what was made last, or as what a step of its batch made.
+    static func isMeant(_ title: [Clip], _ call: Call) -> Bool {
+        let made = call.draft?.named ?? []
+        return !title.isEmpty && (Finder.newest.contains(Easing.key(call["clip"]?.text ?? "")) || title.allSatisfy { Carrier.isOne($0) || made.contains($0.id) })
+    }
+
+    /// A size that moves, for all of a title, as the scale of the title. nil when only a line of it is meant.
+    static func scaled(_ name: String, _ clips: [Clip], _ f: Finder, _ call: Call) -> Detour? {
+        let title = clips.first.map { parts($0.id, f.comp).filter { !Carrier.isOne($0) } } ?? [], ids = title.map(\.id), isNamed = ["title", "thetitle"].contains { Easing.key(call["clip"]?.text ?? "").hasPrefix($0) }
+        guard clips.allSatisfy({ ids.contains($0.id) }), isSize(name, of: title, isMeant(title, call) ? ids : clips.map(\.id), isNamed: isNamed, f.comp), let k = main(title), case let size = k.prop("size").value.number * shown(k, title), size > 0.01 else { return nil }
+        // (“200%” and “bigger” say the same of both.)
+        func percent(_ j: JSON) -> JSON {
+            let v = Call.unpacked(j).object?.first { Easing.key($0.key) == Easing.key(name) }?.value ?? j
+            return "+-−*x×".contains(v.text?.first ?? " ") ? v : Read.number(v).flatMap { ["", "px"].contains($0.unit) ? .string("\(($0.value / size * 100).tidy)%") : nil } ?? v
+        }
+        var more: [String: JSON] = ["property": "scale", "clip": .string(title.filter { !f.comp.isLocked($0) }.map(\.id).joined(separator: ", "))]
+        for n in ["from", "to"] { if let j = call[n] { more[n] = percent(j) } }
+        if let j = call["keyframes"] {
+            guard let list = try? Motion.points(j, name, all: true, note: { _ in }) else { return nil }
+            more["keyframes"] = .array(list.map { x in .object((["time": x.time, "value": percent(x.value), "ease": x.ease.map { .string($0) }] as [String: JSON?]).compactMapValues { $0 }) })
+        }
+        return call.handed(to: "animate", without: "property", more, "“\(name)” of all of a title is its “scale”, so that its lines keep their proportions: at 100% \(k.label) is \(size.short) px large.")
     }
 
     /// What of a title can be changed. (The clip that moves it as a whole is nothing that anybody sees and locks.)

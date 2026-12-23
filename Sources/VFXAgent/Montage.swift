@@ -558,14 +558,15 @@ enum Montage {
                 let s = cuts(length, every).shots
                 return Set(picks(s).map { items[$0].path }) == paths && (!whole || (s.last?.length ?? 0) > 0.9 * (s.last?.end ?? 0) / Double(max(1, s.count)))
             }
-            let most = (total - (start ?? 0)).rounded(.down), fewer: [Int?] = Array(stride(from: (every ?? 9) - 1, to: 0, by: -1))
+            // (Second by second at first: a long song has too many of them.)
+            let most = (total - (start ?? 0)).rounded(.down), lengths = Array(sequence(first: length.rounded(.up)) { $0 + max(1, (($0 - length) / 10).rounded()) }.prefix { $0 <= most }), fewer: [Int?] = Array(stride(from: (every ?? 9) - 1, to: 0, by: -1))
             var way: [String: JSON]?
             // (Best where the last shot is no leftover.)
             search: for whole in [true, false] {
                 for e in [every] + fewer {
                     let pace: [String: JSON] = e.map { e == every ? [:] : ["beats": .num($0)] } ?? [:]
                     if e != every, isAll(length, e, whole: whole) { way = pace; break search }
-                    if isAll(most, e), let n = stride(from: length.rounded(.up), through: most, by: 1).first(where: { isAll($0, e, whole: whole) }) { way = pace.merging(["duration": .number(n)]) { $1 }; break search }
+                    if isAll(most, e), let n = lengths.first(where: { isAll($0, e, whole: whole) }) { way = pace.merging(["duration": .number(n)]) { $1 }; break search }
                 }
             }
             let names = r.project.media.filter { left.contains($0.path) }.map(\.label), one = names.count == 1, all = paths.count == 2 ? "both" : "all \(paths.count)"

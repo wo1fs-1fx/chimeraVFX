@@ -480,6 +480,32 @@ import simd
         #expect(bar.c.clips.filter { $0.kind == .shape }.allSatisfy { $0.prop("shapeSize").value.point == Vec2(80, 30) })
     }
 
+    /// All of its lines together, what was made last or by a step of a batch, and “title” for one in a group are the whole title for a size, standing or moving.
+    @Test func aSizeForAllOfItsLines() throws {
+        let b = try bench("solid bar"), name = try #require(Titles.main(title(b))), lines = JSON.list(title(b).filter { $0.kind == .text }.map(\.id)), first = boxes(b, 3)
+        func large() -> Bool { let now = boxes(b, 3); return first.count == 4 && first.allSatisfy { id, x in now[id].map { near($0.max - $0.min, (x.max - x.min) * 1.5, 2) } ?? false } }
+        let r = b.ok(["op": "set", "clip": lines, "size": 90])
+        #expect(large() && r.message.contains("scale 100% → 150%") && r.warnings == ["\(name.label) is 90 px large now. All of the title was scaled, so the rest keeps its proportions."], "\(r)")
+        b.ok(["op": "undo"])
+        for more in [["clip": "title", "from": 60, "to": 90], ["clip": lines, "from": ["size": 60], "to": ["size": "90px"]], ["clip": "title", "keyframes": [["time": 0, "value": 60], ["time": 1, "value": "150%"]]]] as [[String: JSON]] {
+            let r = b.ok(.object(["op": "animate", "property": "size", "duration": 1].merging(more) { $1 }))
+            #expect(large() && r.message.contains("150%") && r.warnings.contains { $0.hasSuffix("at 100% \(name.label) is 60 px large.") }, "\(more): \(r)")
+            b.ok(["op": "undo"])
+        }
+        #expect(b.ok(["op": "animate", "clip": .string(name.id), "property": "size", "from": 60, "to": 70]).message.contains("size 60 px → 70 px") && carrier(b) == nil)
+        // By the step that made it, and as what was made last.
+        let n = try Bench.trip(width: 1920, height: 1080)
+        for who in ["$t", "$1", "$1.clip", "$last", "last"] {
+            n.ok(["op": "batch", "steps": [["op": "add_title", "title": "solid bar", "texts": ["Ada Lovelace", "Mathematician"], "at": 1, "as": "t"], ["op": "set", "clip": .string(who), "size": 90]]])
+            let all = try #require(Titles.all(n.c).first)
+            #expect(all.filter { $0.kind == .text }.allSatisfy { $0.prop("scale").value.point == Vec2(150, 150) } && Titles.main(all)?.prop("size").value.number == 60, "\(who)")
+            n.ok(["op": "undo"])
+        }
+        let g = try bench("solid bar"), group = g.ok(["op": "group", "clip": "title", "name": "Words"]).clip
+        g.ok(["op": "set", "clip": "title", "size": 90])
+        #expect(g.p.comp(g.k(group).comp)?.clips.filter { $0.kind == .text }.map { $0.prop("scale").value.point.x } == [150, 150])
+    }
+
     /// In a frame of another shape it stands where it would stand without its movement, and moves as far as before, as a part of the frame.
     @Test(arguments: ["clean line", "two boxes", "clean title", "rolling credits"]) func anotherFrame(_ design: String) throws {
         let b = try bench(design), plain = try bench(design)

@@ -621,6 +621,8 @@ final class Draft {
     private(set) var isPart = false
     /// Whether they are kept then.
     var isLoose = false
+    /// The clips that the step which is at work names by the steps that made them.
+    var named: Set<ID> = []
 
     /// The ids of all that is there whatever becomes of the batch. nil when nothing goes with a step that fails.
     func lasting(_ id: ID?) -> Set<ID>? { isLoose ? nil : id.flatMap { entries[$0] }.map { $0.base.map(Call.ids) ?? [] } }

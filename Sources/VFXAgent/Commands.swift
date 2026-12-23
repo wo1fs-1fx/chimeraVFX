@@ -358,6 +358,7 @@ public final class CommandEngine: @unchecked Sendable {
                 if let note { warnings.append("step \(n): \(note)") }
                 if ["batch", "undo", "redo", "delete_project"].contains(name) { throw CommandError("\(name) can't be part of a batch. Send it on its own.") }
                 tag = args["as"]?.text
+                draft.named = refs.named(in: args, op)
                 args = try refs.filled(args, op)
                 if op.use != .none, !Missing.project(in: args), let project { args["project"] = .string(project) }
                 r = draft.trying { perform(op, args, who: call.who, draft: draft) { k, s in call.progress((Double(i) + k) / Double(list.count), "\(n)/\(list.count) \(s)") } }
@@ -479,6 +480,16 @@ struct References {
         made[String(step)] = .object(d)
         made["last"] = .object(d)
         if let tag { made[tag.hasPrefix("$") ? String(tag.dropFirst()) : tag] = .object(d) }
+    }
+
+    /// All clips of the steps that a call names: “$1” is the main line of the title that was made there, and all of it where a title is one thing.
+    func named(in args: [String: JSON], _ op: Op) -> Set<ID> {
+        let said = args.filter { k, _ in Finder.isClip(k) || op.arg(k).map { [.clip, .clips].contains($0.kind) } ?? false }.values.flatMap { $0.strings ?? [] }
+        // (“3” alone is a clip and no step.)
+        return Set(said.filter { Int($0) == nil }.flatMap { w -> [ID] in
+            let n = w.drop { $0 == "$" }
+            return made[String(n.hasSuffix(".clip") ? n.dropLast(5) : n)]?["clips"]?.strings ?? []
+        })
     }
 
     /// Words that are shown to people are left as they are: "$5" in a title is a price.
