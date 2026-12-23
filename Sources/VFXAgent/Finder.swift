@@ -827,6 +827,13 @@ final class Finder {
         // "Bounce", which somebody called it, and "Glow 2".
         let names = c.effectNames
         if let e = c.effects.first(where: { e in names[e.id].map { Easing.key($0) == k && (e.name != nil || $0 != e.title) } ?? false }) { return e }
+        // "e5 Glow" and "Glow (e5)" is how answers write it.
+        if let r = s.range(of: #"\b[eE]\d+\b"#, options: .regularExpression), let e = c.effects.first(where: { $0.id == s[r].lowercased() }) {
+            let rest = Op.words(s.replacingCharacters(in: r, with: " ")).filter { !["effect", "the", "id"].contains($0) }.joined(separator: " ")
+            var one = c
+            one.effects = [e]
+            return rest.isEmpty || names[e.id].map { Easing.key($0) == Easing.key(rest) } ?? false ? e : effect(rest, one)
+        }
         // The one added last is the one people talk about. (One with a name of its own is meant by its type when there is no other.)
         let same = c.effects.filter { Easing.key($0.type) == k || Easing.key(EffectRegistry.shared[$0.type]?.name ?? "") == k }
         if let e = same.last(where: { $0.name == nil }) ?? same.last { return e }

@@ -675,6 +675,11 @@ public enum Effects {
             }
             throw Detour(op: batch, args: ["project": .string(try call.projectID()), "ops": .array(steps)], note: "Not all of these are effects, so each was put on by itself.")
         }
+        // (Times beside a setting that moves are those of its movement.)
+        if list.count == 1, case let own = list[0].settings.merging(settings) { a, _ in a }, own["from"] != nil || own.merging(call.rest) { a, _ in a }.contains(where: { $1.object != nil }), case let on = try call.finder(call.project()).editable(), let d = try? def(list[0].name, kinds, "effect", over: on.first { $0.kind.isVisual } ?? on.first) {
+            let beside = Dictionary(call.rest.map { (["from": "start", "at": "start", "to": "end"][$0.key] ?? $0.key, $0.value) }) { a, _ in a }
+            if let x = moved(d, as: d.id, own.merging(beside) { a, _ in a }, list[0].preset ?? preset, call) { throw x }
+        }
         if let d = try part(list, settings, preset, call) ?? whole(list, settings, preset, call) { throw d }
         let on = try call.finder(try call.project()).editable(), mask = try call.text("mask"), called = try call.text("called")
         // One name is one effect for all of them, and "grain" is for the pictures when there are any.
@@ -1141,12 +1146,13 @@ public enum Effects {
         func read(_ o: inout [String: JSON], _ names: Set<String>) {
             func find(_ l: Set<String>) -> String? { o.keys.sorted().first { l.contains(Easing.key($0)) } }
             // (The “key” of a green screen is a color.)
-            guard let n = find(names), let name = o[n]?.text, Read.number(.string(name)) == nil, !Settings.isColor(.string(name)), let v = find(["value", "newvalue", "settingvalue", "to"]), find(["from"]) == nil else { return }
+            guard let n = find(names), let name = o[n]?.text, Read.number(.string(name)) == nil, !Settings.isColor(.string(name)), let v = find(["value", "newvalue", "settingvalue", "to"]) else { return }
             let isEffect = Easing.key(name) == Easing.key(effect)
             // (A “name” can be one that it is to get.)
             if Easing.key(n) == "name", !isEffect, let d = Words.known(effect, [.filter, .audio]), Settings.named(name, nil, d) == nil { return }
             o[n] = nil
-            if !isEffect { o[name] = o.removeValue(forKey: v) }
+            // {"setting": "noise", "from": 0, "to": 85} lets it move.
+            if let from = find(["from"]).flatMap({ o.removeValue(forKey: $0) }) { o[isEffect ? "amount" : name] = ["from": from, "to": o.removeValue(forKey: v) ?? .null] } else if !isEffect { o[name] = o.removeValue(forKey: v) }
         }
         read(&rest, names)
         guard var s = given["settings"].map(Call.unpacked)?.object else { return }
@@ -1239,6 +1245,29 @@ public enum Effects {
         throw CommandError("\(k.label) has no effect “\(name)”. It has: \(k.effects.map { Show.effect($0, k) }.joined(separator: ", ")).")
     }
 
+    /// {"noise": {"from": 0, "to": 85, "duration": 2}} lets a setting move: animate does that, once the effect is there with the others.
+    private static func moved(_ d: EffectDef, as head: String, _ settings: [String: JSON], _ preset: String?, _ call: Call) -> Detour? {
+        func moving(_ n: String, _ v: JSON) -> String? { (Finder.pick(n, d.allParams) ?? Settings.named(n, v, d)).flatMap { [.number, .angle, .point, .color].contains($0.kind) ? $0.id : nil } }
+        var moves: [String: JSON] = [:], settings = settings
+        for (n, v) in settings where v.object != nil { if v.field("from", "to", "start", "end", "keyframes") != nil, let s = moving(n, v.field("to", "end") ?? .number(1)) { moves[s] = v; settings[n] = nil } }
+        // {"from": 0, "to": 40} alone is about how much of it.
+        if moves.isEmpty, d.param("from") == nil, let to = settings["to"], let from = settings["from"], let s = moving("amount", to) { moves[s] = ["from": from, "to": to]; (settings["from"], settings["to"]) = (nil, nil) }
+        guard !moves.isEmpty, let animate = Op.find("animate"), let batch = Op.find("batch"), let project = try? call.projectID() else { return nil }
+        let times = settings.filter { ["duration", "start", "end", "ease", "easing"].contains(Easing.key($0.key)) && d.param($0.key) == nil }, left = settings.filter { times[$0.key] == nil }
+        let clips = Dictionary(call.asked.compactMap { k, v in ["clip": "clip", "except": "except", "comp": "comp", "at": "start"][k].map { ($0, v) } }) { a, _ in a }, note = "A setting that goes from one value to another moves, so animate was used."
+        let way = times.merging(clips) { $1 }.merging(["property": .object(Dictionary(uniqueKeysWithValues: moves.map { ("\(head).\($0.key)", $0.value) }))]) { $1 }
+        if call.op.name == "set_effect", left.isEmpty, preset == nil, !["enabled", "mask", "called"].contains(where: call.has) { return Detour(op: animate, args: way.merging(["project": .string(project)]) { $1 }, note: note) }
+        let first = call.asked.merging(["op": .string(call.op.name), "settings": .object(left), "preset": .str(preset)]) { $1 }
+        return Detour(op: batch, args: ["project": .string(project), "ops": [.object(first), .object(way.merging(["op": "animate"]) { $1 })]], note: note)
+    }
+
+    /// “VHS and glow” are two, where both are there and nothing is called that.
+    private static func several(_ name: String, on clips: [Clip]) -> [String] {
+        func isThere(_ n: String) -> Bool { clips.contains { Finder.effect(n, $0) != nil } }
+        let all = name.replacingOccurrences(of: #"\s*(\+|&|\band\b)\s*"#, with: ",", options: [.regularExpression, .caseInsensitive]).split(separator: ",").map(String.init)
+        return all.count > 1 && !isThere(name) && all.allSatisfy(isThere) ? all : [name]
+    }
+
     /// Another look is on these clips than the one that was named. Which one, and the ways to go on: `way` gets the clips and the effect.
     private static func otherLook(_ name: String, _ clips: [Clip], _ way: (_ clip: JSON, _ effect: JSON, _ look: String) -> String) -> CommandError? {
         let on = clips.compactMap { k in k.effects.last { $0.type == ChimeraFX.effect }.map { (clip: k, effect: $0) } }
@@ -1264,7 +1293,7 @@ public enum Effects {
             }
             return Op.find("batch").map { Detour(op: $0, args: ["project": .str(call.found), "ops": .array(steps)], note: note) }
         }
-        if let l = call["effect"].map(Call.unpacked), case let all = l.array?.compactMap(\.text) ?? l.strings ?? [], all.count > 1, l.array != nil || all.contains(where: { n in clips.contains { Finder.effect(n, $0) != nil } }) && !clips.contains(where: { Finder.effect(call["effect"]?.text ?? "", $0) != nil }) {
+        if let l = call["effect"].map(Call.unpacked), case let all = l.array?.compactMap(\.text) ?? (l.strings ?? []).flatMap({ several($0, on: clips) }), all.count > 1, l.array != nil || all.contains(where: { n in clips.contains { Finder.effect(n, $0) != nil } }) && !clips.contains(where: { Finder.effect(call["effect"]?.text ?? "", $0) != nil }) {
             // (What is to go off has to be there. With settings it would be added.)
             if try call.flag("enabled") == false, let none = all.first(where: { n in clips.allSatisfy { Finder.effect(n, $0) == nil } }) {
                 if clips.count == 1 { _ = try one(none, clips[0]) }
@@ -1332,6 +1361,7 @@ public enum Effects {
             if clips.allSatisfy(\.effects.isEmpty) { do { _ = try def(name, [.filter, .audio], "effect") } catch let e as Elsewhere { throw CommandError(e.description) } }
             if clips.count == 1 { _ = try one(name, clips[0]) }
         }
+        if settings.contains(where: { $1.object != nil || $0 == "from" }), let e = try clips.lazy.compactMap({ k in k.effects.isEmpty ? nil : try name == nil ? fitting(settings, presetName, k, call) : Finder.effect(name ?? "", k) }).first, let d = EffectRegistry.shared[e.type], let x = moved(d, as: clips.count == 1 ? e.id : d.id, settings, presetName, call) { throw x }
         guard !settings.isEmpty || presetName != nil || on != nil || mask != nil || called != nil else { throw CommandError("Say what to change in “settings”, like {\"amount\": 30}, or “preset” or “enabled”.") }
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), s = Setter(call: call, comp: f.comp.id)
@@ -1414,7 +1444,7 @@ public enum Effects {
         // “VHS and fade in” went on in one call, so it comes off in one: the effect here, and the movement where that goes.
         if !all, !names.isEmpty, case let on = try call.finder(call.project()).editable() {
             func isThere(_ n: String) -> Bool { on.contains { Finder.effect(n, $0) != nil } }
-            names = names.flatMap { n in isThere(n) ? [n] : apart(Wanted(name: n)).map(\.name) }
+            names = names.flatMap { several($0, on: on) }.flatMap { n in isThere(n) ? [n] : apart(Wanted(name: n)).map(\.name) }
             let others = names.filter { !isThere($0) }
             if names.count > 1, !others.isEmpty, others.allSatisfy(isElse), others.count < names.count || MotionWords.meant(names.joined(separator: " and ")).count != names.count, let batch = Op.find("batch") {
                 // (The effects last: when one of the others isn't there, the answer tells which effects are.)
@@ -1512,7 +1542,7 @@ public enum Effects {
         let (text, ids): (String, [ID]) = try call.edit { p in
             let f = try call.finder(p), from = try f.clip("from"), to = try f.editable("to").filter { $0.id != from.id }
             guard !to.isEmpty else { throw CommandError("“to” only names the clip the effects come from.") }
-            let list = only.isEmpty ? from.effects : try only.map { try one($0, from) }
+            let list = only.isEmpty ? from.effects : try only.flatMap { several($0, on: [from]) }.map { try one($0, from) }
             guard !list.isEmpty || props else { throw CommandError("\(from.label) has no effects to copy.\(from.props.isEmpty ? "" : " With \"properties\": true its scale, opacity and so on are copied.")") }
             var done: [Clip] = [], made: [(clip: ID, ids: [ID])] = [], had: [Clip] = [], old: [(clip: Clip, effects: [Effect])] = [], used: Set<ID> = [], odd: [(clip: Clip, effect: String)] = []
             // What add_effect and apply_look leave out where pictures and texts are named together stays out here, too.
