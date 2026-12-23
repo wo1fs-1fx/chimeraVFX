@@ -250,7 +250,7 @@ enum Editing {
     static func said(_ list: [(clip: ID, changes: [String])], _ c: Comp?) -> String {
         var groups: [(ids: [ID], text: String)] = []
         for x in list {
-            let t = x.changes.joined(separator: ", ")
+            let t = x.changes.map { s in c.flatMap { c in c.clip(x.clip).map { list.count > 1 ? placed(s, $0, c) : s } } ?? s }.joined(separator: ", ")
             if let i = groups.firstIndex(where: { $0.text == t }) { groups[i].ids.append(x.clip) } else { groups.append(([x.clip], t)) }
         }
         let lines = groups.prefix(20).map { g -> String in
@@ -259,6 +259,13 @@ enum Editing {
             return "\(who.hasPrefix("the ") ? "T" + who.dropFirst() : who): \(g.text)"
         }
         return lines.joined(separator: "\n") + (groups.count > 20 ? "\n… and \(groups.count - 20) more" : "")
+    }
+
+    /// Where a clip is at the end: the next one of the list can have moved it once more, in the row of the main lane.
+    private static func placed(_ s: String, _ k: Clip, _ c: Comp) -> String {
+        guard s.contains("moved to ") || s.contains(" long ("), case let title = Titles.parts(k.id, c), let n = Titles.grouped(title.isEmpty ? [k] : title, c).first else { return s }
+        return s.replacingOccurrences(of: #"moved to [\d:.]+–[\d:.]+ on (the main lane|lanes? -?\d+( to -?\d+)?)"#, with: "moved to \(n.span) \(n.lanes)", options: .regularExpression)
+            .replacingOccurrences(of: #" long \([\d:.]+–[\d:.]+\)"#, with: " long (\(n.span))", options: .regularExpression)
     }
 
     static func data(_ ids: [ID], _ more: [String: JSON] = [:]) -> JSON {
@@ -322,7 +329,7 @@ enum Editing {
     }
 
     /// "chrome" and "old camcorder", but not "bold", which is one of letters.
-    static func isStyle(_ v: JSON?) -> Bool { v?.text.map { Spoken.several("style", .string($0)) == nil && !Style.read($0).parts.isEmpty } ?? false }
+    static func isStyle(_ v: JSON?) -> Bool { v?.text.map { Spoken.several("style", .string($0)) == nil && (!Style.read($0).parts.isEmpty || Style.isAboutLetters($0)) } ?? false }
 
     /// Properties that can move, in small letters.
     private static let moving = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.filter { $0.animatable && [.number, .angle, .point, .color].contains($0.kind) && $0.id != "timeRemap" }.map { Easing.key($0.id) } + ["x", "y"])

@@ -827,6 +827,16 @@ final class Finder {
         // "Bounce", which somebody called it, and "Glow 2".
         let names = c.effectNames
         if let e = c.effects.first(where: { e in names[e.id].map { Easing.key($0) == k && (e.name != nil || $0 != e.title) } ?? false }) { return e }
+        // “e5 Glow” and “Glow (e5)”, as the answers write it. (With the name of something else it isn't clear which one is meant.)
+        if let r = s.range(of: #"\b[eE]\d+\b"#, options: .regularExpression), let e = c.effects.first(where: { $0.id == s[r].lowercased() }) {
+            let rest = Op.words(s.replacingCharacters(in: r, with: " ")).filter { !["effect", "the", "id"].contains($0) }
+            let d = EffectRegistry.shared[e.type], own = [e.type, d?.name, e.name, names[e.id], Show.look(e)].compactMap { $0 } + (d?.presets.map(\.name) ?? [])
+            var one = c
+            one.effects = [e]
+            return Set(rest).isSubset(of: own.flatMap { Op.words($0) + [Easing.key($0)] }) ? e : effect(rest.joined(separator: " "), one)
+        }
+        // “Glow “Dreamy””, while there is something of that left.
+        if let r = Words.ready(s, [.filter, .audio]), let p = r.def.presets.first(where: { $0.name == r.preset }), let e = c.effects.last(where: { e in e.type == r.def.id && p.values.contains { e.params[$0.key]?.value == $0.value } }) { return e }
         // The one added last is the one people talk about. (One with a name of its own is meant by its type when there is no other.)
         let same = c.effects.filter { Easing.key($0.type) == k || Easing.key(EffectRegistry.shared[$0.type]?.name ?? "") == k }
         if let e = same.last(where: { $0.name == nil }) ?? same.last { return e }

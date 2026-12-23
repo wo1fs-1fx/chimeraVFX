@@ -448,7 +448,7 @@ import VFXRender
             #expect(r.contains("You did exactly this before and took it back.") && r.contains("It came out the same this time.") == same, "\(r)")
         }
         // Both are done with set, and are two things all the same.
-        #expect(!t.call("mute", c3).text.contains("You sent") && t.call("flip", ["clip": "c4"]).text.contains("c4 “Solid”: scale.x is -100%"))
+        #expect(!t.call("mute", c3).text.contains("You sent") && t.call("flip", ["clip": "c4"]).text.contains("c4 “Solid”: mirrored left to right, so scale.x is -100% now"))
         // The second half of "undo, then delete_range".
         _ = t.call("trim", ["project": "trip", "clip": "c2", "start": 2.5, "end": 3.5])
         #expect(t.call("ripple_delete", ["project": "trip", "from": 2.5, "to": 3.5]).text.contains("taken back first"))
@@ -641,6 +641,10 @@ import VFXRender
         // A batch for one that only changes the other one is taken back there.
         let red = (0..<3).map { _ in u.call("batch", ["project": "one", "ops": [["op": "add_solid", "project": "two", "color": "red", "duration": 1]]]).text }
         #expect(red[2].contains(#"If once was meant: undo {"project": "two", "steps": 2}."#), "\(red[2])")
+        // One for both is a change in each of them.
+        let both = (0..<3).map { _ in u.call("batch", ["ops": .array(["one", "two"].map { ["op": "add_solid", "project": .string($0), "color": "blue", "duration": 1] })]).text }
+        #expect(both[0].hasPrefix("2 steps done, saved as one change in each project (one, two):") && both[1].contains(#"If once was meant: undo {"project": "one"} and undo {"project": "two"}."#), "\(both)")
+        #expect(both[2].contains(#"If once was meant: undo {"project": "one", "steps": 2} and undo {"project": "two", "steps": 2}."#), "\(both[2])")
     }
 
     /// The name of two projects means the one that was worked on last. Deleting goes by the id alone: sent twice, the call took the other one as well.
@@ -1032,6 +1036,17 @@ import VFXRender
         // Shots of one beat have no room for it, and nobody said so.
         #expect(b.ok(["op": "cut_to_beat", "duration": "4", "every": "1", "replace": true, "transition": "glitch"]).warnings.contains { $0.contains("No cut has Glitch Cut: shots of 0.5 s are too short") && $0.contains("“beats”") })
         #expect(try joined() == 0)
+    }
+
+    /// “Vhs” is what an effect is called, and that lies over all shots as a look does. A “style” or “mood” is a look when there is one for the word.
+    @Test func whatLiesOverAMontage() throws {
+        let b = try Bench.trip(), files: [JSON] = [Material.beach, Material.street].map { .string($0.path) }
+        for (name, word, type, says) in [("style", "cinematic", "chimeraFX", "“Golden Reel” lies over all of it."), ("look", "vhs", "vhs", "“VHS Tape” lies over all of it."), ("effect", "subtle vhs", "vhs", "“VHS Tape” lies over all of it."), ("mood", "warm and moody", "chimeraFX", "“Candle Room” lies over all of it.")] {
+            let r = b.ok(["op": "cut_to_beat", "duration": 4, "music": .string(Material.song.path), "media": .array(files), "replace": true, name: .string(word)]), all = try b.comp.clips
+            #expect(all.last { $0.kind == .adjustment }?.effects.map(\.type) == [type] && all.allSatisfy { $0.transitionIn == nil } && r.message.contains(says), "\(name) \(word): \(r.all)")
+        }
+        // (It takes the place of the one before, and doesn't come on top of it.)
+        #expect(try b.comp.clips.filter { $0.kind == .adjustment && $0.effects.map(\.type) == ["vhs"] }.count == 1)
     }
 
     /// "Music makes a big difference: add_clip with a sound file." Two of three models made up a file then, and one told the person that the video was not done.

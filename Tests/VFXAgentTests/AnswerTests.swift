@@ -684,6 +684,12 @@ import VFXRender
         _ = t.call("redo", ["project": "trip", "steps": 2])
         #expect(try b.comp.clips.count == 2)
         #expect(!t.call("read_project", ["project": "trip"]).text.contains("undo"))
+        // They were deleted before that: redo goes as far as they were there.
+        _ = t.call("delete_clips", ["project": "trip", "clip": "all"])
+        for _ in 0..<3 { _ = t.call("undo", ["project": "trip"]) }
+        #expect(t.call("read_project", ["project": "trip"]).text.contains(#"To have them back: redo {"project": "trip", "steps": 2}."#))
+        _ = t.call("redo", ["project": "trip", "steps": 2])
+        #expect(try b.comp.clips.count == 2)
     }
 
     // MARK: Done or not

@@ -314,6 +314,107 @@ import Testing
         #expect(failed > 20)
     }
 
+    /// Writes the same number everywhere.
+    static func fill(_ t: MTLTexture, _ x: Float) {
+        func bytes<T>(_ v: T, _ n: Int) -> [UInt8] { withUnsafeBytes(of: v) { b in (0..<n).flatMap { _ in Array(b) } } }
+        let part = UInt8(max(0, min(1, x)) * 255), fine = UInt16(max(0, min(1, x)) * 65535), one: [UInt8]
+        switch t.pixelFormat {
+        case .rgba16Float: one = bytes(Float16(x), 4)
+        case .rg16Float: one = bytes(Float16(x), 2)
+        case .r16Float: one = bytes(Float16(x), 1)
+        case .rgba32Float: one = bytes(x, 4)
+        case .rg32Float: one = bytes(x, 2)
+        case .r32Float: one = bytes(x, 1)
+        case .r8Unorm: one = bytes(part, 1)
+        case .rg8Unorm: one = bytes(part, 2)
+        case .rgba8Unorm, .bgra8Unorm, .rgba8Unorm_srgb, .bgra8Unorm_srgb: one = bytes(part, 4)
+        case .r16Unorm: one = bytes(fine, 1)
+        case .rg16Unorm: one = bytes(fine, 2)
+        case .rgba16Unorm: one = bytes(fine, 4)
+        default: Issue.record("Nobody has said how to fill a picture of the format \(t.pixelFormat.rawValue)."); return
+        }
+        for level in 0..<t.mipmapLevelCount {
+            let w = max(1, t.width >> level), h = max(1, t.height >> level), size = w * h * one.count
+            let all = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
+            defer { all.deallocate() }
+            memset_pattern16(all, (0..<16).map { one[$0 % one.count] }, size)
+            t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: level, withBytes: all, bytesPerRow: w * one.count)
+        }
+    }
+
+    /// Pictures are used again with what was in them before. Whatever is read has to be drawn first, or else a frame is wrong once in a while and
+    /// nobody can say why. And nobody may give one back that is still needed.
+    @Test(arguments: 0..<4) func nothingShowsWhatNobodyDrew(_ part: Int) throws {
+        ChimeraFX.install()
+        let reel = Reel(), rounds = RandomPictureTests.more, sizes = [(96, 54), (64, 36), (41, 73)]
+        let clean = RenderEngine(media: reel), dirty = RenderEngine(media: reel), used = RenderEngine(media: reel)
+        var wrong: [String] = [], filled = 0
+        clean.pool.dirt = { RandomPictureTests.fill($0, 0) }
+        func look(_ what: String, _ p: Project, _ t: Double) throws {
+            let name = "\(what), \(p.mainComp.width)×\(p.mainComp.height)"
+            let right = Shot(try clean.render(p, at: t).texture)
+            for x: Float in [6, -3] {
+                dirty.pool.dirt = { RandomPictureTests.fill($0, x); filled += 1 }
+                let far = RandomPictureTests.apart(Shot(try dirty.render(p, at: t).texture), right)
+                if far > 0 { wrong.append("\(name), full of \(x): \(far)") }
+            }
+            let far = RandomPictureTests.apart(Shot(try used.render(p, at: t).texture), right)
+            if far > 0 { wrong.append("\(name), used again: \(far)") }
+        }
+        var d = Dice(400 + part)
+        func project(_ size: (Int, Int), _ change: (inout Comp) -> Void) -> Project {
+            var p = RandomPictureTests.project(&d, all: true, size: size)
+            p.comps[0].clips = []; p.comps[0].markers = []
+            change(&p.comps[0])
+            return p
+        }
+        /// One that fills the frame, or one with holes that leaves room around it.
+        func clip(_ id: ID, _ hole: Bool) -> Clip {
+            var k = Clip(id: id, kind: hole ? .image : .video, duration: 2)
+            k.media = hole ? "i2" : "v1"
+            if hole { k.props["scale"] = 70 } else { k.fit = .fill }
+            return k
+        }
+        func mine<T>(_ all: [T]) -> [T] { all.enumerated().filter { $0.offset % 4 == part }.map(\.element) }
+        for def in mine(RandomPictureTests.effects(true)) {
+            for n in 0..<2 + rounds {
+                var e = Effect(id: "e", type: def.id, params: (n == 0 ? def.showcase : [:]).mapValues { Prop($0) })
+                for s in def.allParams where n > 0 && d.chance(0.6) { if let v = RandomPictureTests.value(s, &d) { e.params[s.id] = Prop(v) } }
+                try look("\(def.id) \(e.params.mapValues(\.value.text))", project(sizes[(n + def.id.count) % 3]) { var k = clip("k", n % 2 == 0); k.effects = [e]; $0.clips = [k] }, 0.5)
+            }
+        }
+        for l in mine(LookStore.shared.all.filter { $0.origin == .builtIn }) {
+            for (n, size) in sizes.enumerated() {
+                let e = Effect(id: "e", type: ChimeraFX.effect, params: ["look": Prop(.text(l.json)), "strength": Prop(.number(n == 1 ? 60 : 100))])
+                let p = project(size) { var k = clip("k", n == 1); k.effects = [e, Effect(id: "g", type: "filmGrain")]; $0.clips = [k] }
+                try look(l.name, p, 0.5)
+                var plain = p
+                plain.comps[0].clips[0].effects.removeFirst()
+                #expect(try RandomPictureTests.apart(Shot(clean.render(p, at: 0.5).texture), Shot(clean.render(plain, at: 0.5).texture)) > 3, "\(l.name) isn't drawn")
+            }
+        }
+        for def in mine(EffectRegistry.shared.all.filter { $0.kind == .transition }) {
+            for n in 0..<2 {
+                try look(def.id, project(sizes[n]) {
+                    var a = clip("a", n == 1), b = clip("b", false)
+                    a.duration = 1; b.start = 1; b.sourceIn = 1
+                    b.transitionIn = Transition(type: def.id, duration: 0.8, align: .center)
+                    $0.clips = [a, b]
+                }, n == 0 ? 0.9 : 1.2)
+            }
+        }
+        for seed in 0..<10 + rounds * 10 {
+            var d = Dice(70_000 + part * 10_000 + seed)
+            let p = RandomPictureTests.project(&d, all: true, size: d.pick(sizes)), t = Double(d.upTo(20)) / 30
+            try look("project \(part * 10_000 + seed)", p, t)
+        }
+        #expect(wrong.isEmpty, "\(wrong.joined(separator: "\n"))")
+        // What is filled stays so until it is drawn on.
+        var a = [Float16](repeating: 0, count: 7 * 5 * 4)
+        dirty.pool.take(7, 5).mtl.getBytes(&a, bytesPerRow: 7 * 8, from: MTLRegionMake2D(0, 0, 7, 5), mipmapLevel: 0)
+        #expect(a.allSatisfy { $0 == -3 } && filled > 1000, "\(filled)")
+    }
+
     /// Looks for a random project that a change should not matter for, but does.
     private func compare(_ name: String, seeds: Int = 8, within: Int = 3, all: Bool? = nil, _ prepare: (inout Project, inout Dice) -> Void = { _, _ in }, _ pair: (Project, Double, Reel) throws -> (Shot, Shot)) throws {
         let reel = Reel(), rounds = RandomPictureTests.more

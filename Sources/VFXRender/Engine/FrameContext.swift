@@ -139,7 +139,7 @@ public final class FrameContext {
         d.colorAttachments[0].loadAction = load
         d.colorAttachments[0].clearColor = clear
         d.colorAttachments[0].storeAction = .store
-        guard let e = commands.makeRenderCommandEncoder(descriptor: d) else { return }
+        guard let e = commands.makeRenderCommandEncoder(descriptor: d) else { return pool.miss() }
         e.label = label
         e.setRenderPipelineState(pipeline)
         set(e)
@@ -153,7 +153,8 @@ public final class FrameContext {
         d.colorAttachments[0].loadAction = .clear
         d.colorAttachments[0].clearColor = c
         d.colorAttachments[0].storeAction = .store
-        commands.makeRenderCommandEncoder(descriptor: d)?.endEncoding()
+        guard let e = commands.makeRenderCommandEncoder(descriptor: d) else { return pool.miss() }
+        e.endEncoding()
     }
 
     /// The same picture with another margin (and, if given, the same texture size as `like`).

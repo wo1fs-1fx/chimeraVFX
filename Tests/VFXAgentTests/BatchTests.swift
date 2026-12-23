@@ -50,6 +50,12 @@ import VFXRender
     }
 
     /// What a batch puts into a project of its own is one change, which undo takes back. Sent once more it makes another project, and says so.
+    /// “delete_clips: muted” would leave it open whether the clip is gone.
+    @Test func aStepHasTheNameOfWhatDidIt() throws {
+        let b = try Bench.full(), r = b.ok(["op": "batch", "ops": [["op": "remove_audio", "clip": "c6"], ["op": "remove_audio", "clip": "c1"], ["op": "animate_text", "clip": "c4", "motion": "typewriter"]]])
+        for s in ["1. delete_clips: Deleted c6", "2. set: c1 ", "3. apply_motion: c4 "] { #expect(r.message.contains(s), "\(r.all)") }
+    }
+
     @Test func aProjectMadeInABatch() throws {
         let b = Bench(), t = Talk(b), make: JSON = ["ops": [["op": "create_project", "name": "Two"], ["op": "add_solid", "color": "red"], ["op": "add_text", "text": "Hi"]]]
         func clips() throws -> Int { try b.store.load("two").mainComp.clips.count }
