@@ -682,7 +682,10 @@ public enum Effects {
             var left = sorted
             settings = left.removeValue(forKey: "") ?? [:]
             _ = call.takeRest()
-            for (h, s) in sorted where !h.isEmpty { if let i = list.indices.first(where: { Easing.key(list[$0].name) == Easing.key(h) || own[$0] != nil && own[$0]?.id == Words.known(h, kinds)?.id }) { list[i].settings.merge(s) { a, _ in a }; left[h] = nil } }
+            for (h, s) in sorted where !h.isEmpty { if let i = list.indices.first(where: { Easing.key(list[$0].name) == Easing.key(h) || own[$0] != nil && own[$0]?.id == Words.known(h, kinds)?.id }) {
+                if list.count == 1, case let (all, twice) = merged(["": settings.filter { s[$0.key] != nil }, h: s]) { list[i].settings.merge(all) { a, _ in a }; if !twice.isEmpty { call.warn(String(twice.dropFirst())) } } else { list[i].settings.merge(s) { a, _ in a } }
+                left[h] = nil
+            } }
             if let (h, s) = left.first, case let n = list[0].name, case let k = try call.finder(call.project()).editable().first(where: { Finder.effect(h, $0) != nil }) {
                 let mine = settings.merging(s.filter { own[0]?.param($0.key) != nil }) { a, _ in a }
                 let its = k.map { Show.call("set_effect", ["project": .str(call.found), "clip": .string($0.id), "effect": .str(Finder.effect(h, $0)?.id), "settings": .object(s)]) } ?? call.again(["effect": .string(h), "settings": .object(s)])
@@ -1337,6 +1340,13 @@ public enum Effects {
         return out
     }
 
+    /// What `heads` parted, for one effect. In {"vhs": 80, "wear": 20} the wear is given twice: its own name counts.
+    private static func merged(_ list: [String: [String: JSON]]) -> (all: [String: JSON], note: String) {
+        list.sorted { $0.key < $1.key }.flatMap(\.value).reduce(into: (all: [:], note: "")) { r, x in
+            if let a = r.all[x.key], a != x.value { r.note += " “\(x.key)” was given twice, so \(a.string()) was taken and \(x.value.string()) was left out." } else { r.all[x.key] = x.value }
+        }
+    }
+
     /// Without a name the last effect is meant, unless what was given is only for another one.
     private static func fitting(_ settings: [String: JSON], _ preset: String?, _ k: Clip, _ call: Call) throws -> Effect {
         let last = try one(nil, k)
@@ -1483,13 +1493,13 @@ public enum Effects {
         let sorted = heads(settings, own: named, on: clips), heads = sorted.keys.filter { !$0.isEmpty }.sorted()
         if !heads.isEmpty {
             func isSame(_ a: String, _ b: String) -> Bool { clips.contains { k in Finder.effect(a, k).map { $0.id == Finder.effect(b, k)?.id } ?? false } || Easing.key(a) == Easing.key(b) }
-            let bare = sorted.values.reduce(into: [:]) { $0.merge($1) { a, _ in a } }
+            let (bare, twice) = merged(sorted)
             // (Where no effect is named, "noise" beside "grain.amount" is for the one that has it.)
             func has(_ e: Effect, _ n: String) -> Bool { EffectRegistry.shared[e.type]?.param(n) != nil }
             let isMore = name == nil && (sorted[""] ?? [:]).keys.contains { n in clips.contains { k in k.effects.contains { has($0, n) } && !(Finder.effect(heads[0], k).map { has($0, n) } ?? true) } }
-            if !isMore, (heads + [name].compactMap { $0 }).allSatisfy({ isSame($0, heads[0]) }) { (name, settings) = (name ?? heads[0], bare) } else if let name {
-                let mine = sorted.filter { $0.key.isEmpty || isSame($0.key, name) }.values.reduce(into: [:]) { $0.merge($1) { a, _ in a } }, others = heads.filter { !isSame($0, name) }
-                if !mine.isEmpty || presetName != nil || mask != nil || called != nil || isShut, let d = apart([(name, mine)] + others.map { ($0, sorted[$0] ?? [:]) }, named: name, "\(Read.list([name] + others)) are \(Read.count(others.count + 1, "effect")), so each was set by itself.") { throw d }
+            if !isMore, (heads + [name].compactMap { $0 }).allSatisfy({ isSame($0, heads[0]) }) { (name, settings) = (name ?? heads[0], bare); if !twice.isEmpty { call.warn(String(twice.dropFirst())) } } else if let name {
+                let (mine, twice) = merged(sorted.filter { $0.key.isEmpty || isSame($0.key, name) }), others = heads.filter { !isSame($0, name) }
+                if !mine.isEmpty || presetName != nil || mask != nil || called != nil || isShut, let d = apart([(name, mine)] + others.map { ($0, sorted[$0] ?? [:]) }, named: name, "\(Read.list([name] + others)) are \(Read.count(others.count + 1, "effect")), so each was set by itself.\(twice)") { throw d }
                 // (Only an effect that has one of these can be meant as well.)
                 let has = named?.contains { d in bare.contains { n, v in Finder.pick(n, d.allParams) != nil || Settings.named(n, v, d) != nil } } ?? false
                 let ways = others.map { "For \($0): \(call.again(["effect": .string($0), "settings": .object(sorted[$0] ?? [:])]))." } + (has ? ["For \(name): \(call.again(["effect": .string(name), "settings": .object(bare)]))."] : [])
