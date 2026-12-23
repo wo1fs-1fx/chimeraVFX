@@ -298,7 +298,7 @@ import VFXRender
             let r = b.ok(["op": "apply_look", "clip": "c1", "look": .string(words)])
             #expect(b.k("c1").effects.compactMap(Show.look) == [name], "\(words): \(r.all)")
         }
-        for words in ["bright night", "desaturated and warm"] { b.no(["op": "apply_look", "clip": "c2", "look": .string(words)], "There is no look called “\(words)”. There are: Clear Morning") }
+        for words in ["bright night", "desaturated and warm", "warm and contrasty"] { b.no(["op": "apply_look", "clip": "c2", "look": .string(words)], "There is no look called “\(words)”. There are: Clear Morning") }
         // What several words call an effect is that, and no look for one of them.
         for (clip, words, type) in [("c2", "silent film", "oldFilm"), ("c3", "90s camcorder", "camcorder"), ("c4", "old movie", "oldFilm")] {
             b.ok(["op": "apply_look", "clip": .string(clip), "look": .string(words)])
