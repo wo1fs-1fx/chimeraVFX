@@ -168,6 +168,26 @@ import VFXRender
         b.no(["op": "add_effect", "clip": "c1"], "effect")
     }
 
+    /// “It is like that already” was read as done. And another effect than the named one was gone.
+    @Test func settingsAndNamesNobodyKnows() throws {
+        let b = try Bench.full(), before = try b.clip("c1").effects
+        b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["sparkle": 80]], "Nothing was changed: “Glow” has no setting “sparkle”. It has: amount")
+        let one = b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["sparkle": 80, "amount": 20]])
+        #expect(one.message.contains("20%") && one.warnings.contains { $0.contains("“sparkle”, so it was ignored") }, "\(one.all)")
+        b.ok(["op": "undo"])
+        for word in ["filter", "filter_name", "fx"] {
+            b.no(["op": "remove_effect", "clip": "c1", .init(word): "vhs"], "no effect “vhs”")
+            b.no(["op": "set_effect", "clip": "c1", .init(word): "crt", "enabled": false], "no effect “crt”")
+            #expect(try b.clip("c1").effects == before)
+        }
+        b.ok(["op": "remove_filter", "clip": "c1", "filter": "vignette"])
+        #expect(try b.clip("c1").effects.map(\.type) == ["glow"])
+        // What a look has no setting for is changed in the look.
+        b.ok(["op": "apply_look", "clip": "c2", "look": "Honey Hour"])
+        let look = b.ok(["op": "set_effect", "clip": "c2", "effect": "chimeraFX", "settings": ["exposure": 15, "strength": 40]])
+        #expect(look.message.contains("keeps the look “Honey Hour” at 40% with your changes") && look.message.contains("Exposure"), "\(look.all)")
+    }
+
     @Test func presetsAndSeveralAtOnce() throws {
         let b = try Bench.full()
         let r = b.ok(["op": "add_effect", "clip": "all", "effect": "vhs", "preset": "Tracking Trouble"])

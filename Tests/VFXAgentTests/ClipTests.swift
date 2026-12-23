@@ -48,6 +48,25 @@ import VFXCore
         #expect(lines.contains { $0.contains("c2") && $0.contains("from 0:01.00 of its file") } && !lines.contains { $0.contains("c3 ") && $0.contains("of its file") }, "\(lines)")
     }
 
+    /// “end” is on the timeline, as its description says. Where that can't be it is a second of the file, as "to" is beside "from".
+    @Test func anEndBesideAFirstSecond() throws {
+        let b = try Bench.trip(), beach = JSON.string(Material.beach.path)
+        b.ok(["op": "add_clip", "media": beach]); b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"])
+        for (more, media, start, end, second, note) in [
+            (["in": 8, "end": 5], "song", 0, 5, 8, "“end” is a time on the timeline"), (["in": 14, "end": 3], "song", 0, 3, 14, "“end” is a time on the timeline"), (["in": 14, "end": 20], "song", 0, 6, 14, "read as “out”"),
+            (["from": 8, "to": 11], "song", 0, 3, 8, nil), (["in": 1, "end": 3], "beach", 6, 8, 1, "read as “out”"), (["from": 1, "to": 3], "beach", 6, 8, 1, nil), (["range": [1, 3]], "beach", 6, 8, 1, nil),
+            (["in": 1, "end": 8], "beach", 6, 8, 1, "“end” is a time on the timeline"), (["in": 1, "end": 3, "lane": 1], "beach", 0, 2.99, 1, "“end” is a time on the timeline"),
+        ] as [([String: JSON], JSON, Double, Double, Double, String?)] {
+            let r = b.ok(.object(more.merging(["op": "add_clip", "media": media]) { a, _ in a })), k = try b.clip(r.clip), said = r.warnings.filter { $0.contains("“end”") }
+            #expect(k.start == start && abs(k.end - end) < 0.02 && k.sourceIn == second, "\(more): \(k.start)–\(k.end) from \(k.sourceIn)")
+            #expect(note.map { n in said.count == 1 && said[0].contains(n) } ?? said.isEmpty, "\(more): \(r.warnings)")
+            b.ok(["op": "undo"])
+        }
+        // The call for the other reading keeps the rest.
+        let r = b.ok(["op": "add_clip", "media": "song", "in": 8, "end": 11, "volume": 30, "fadeOut": 1])
+        #expect(r.all.contains(#"undo, then add_clip {"project": "trip", "media": "song", "in": 8, "out": 11, "volume": 30, "fadeOut": 1}."#), "\(r.all)")
+    }
+
     @Test func addingSaysWhatIsWrong() throws {
         let b = try Bench.trip(), file = Material.beach.path
         b.no(["op": "add_clip"], "media")
@@ -65,6 +84,14 @@ import VFXCore
         #expect(long.warnings.contains { $0.contains("has only 2 s from there") })
         let odd = b.ok(["op": "add_clip", "media": "beach", "colour": "red", "sparkle": 3])
         #expect(odd.warnings.contains { $0.contains("sparkle") })
+    }
+
+    /// The song takes all the time the picture has. What the answer offers for the other sound works as it stands.
+    @Test func aSoundThatIsLeftOut() throws {
+        let b = try Bench.trip(), r = b.ok(["op": "add_clip", "media": .list([Material.sunset.path, Material.song.path, Material.voice.path])])
+        let m = try #require(try b.project.media.last)
+        #expect(r.clips.count == 2 && r.warnings.contains { $0.contains("was left out") && $0.hasSuffix(#"To hear both together: add_clip {"media": "\#(m.id)", "at": 0}."#) }, "\(r.warnings)")
+        #expect(try b.clip(b.ok(["op": "add_clip", "media": .string(m.id), "at": 0]).clip).name == "voice")
     }
 
     @Test func picturesAndSound() throws {
@@ -226,6 +253,14 @@ import VFXCore
         #expect(try b.comp.duration == 6)
         #expect(try b.row() == "c1 0-1, c3 1-2, \(r.clip) 2-4, c5 4-6")
         b.no(["op": "delete_range", "from": 3, "to": 1])
+        // How long it is says where it ends, or where it begins.
+        for (more, row) in [(["from": 1, "duration": 0.5], "c1 0-1, c3 1-1.5"), (["at": "0:01", "length": "0.5s"], "c1 0-1, c3 1-1.5"), (["to": 1, "seconds": 0.5], "c1 0-0.5, c3 0.5-1.5"), (["start": "end-0.5", "duration": 0.5], "c5 4-5.5")] as [([String: JSON], String)] {
+            b.ok(.object(more.merging(["op": "delete_range"]) { a, _ in a }))
+            let now = try b.row()
+            #expect(now.contains(row), "\(more): \(now)")
+            b.ok(["op": "undo"])
+        }
+        b.no(["op": "delete_range", "duration": 1], "“from”", "“to”")
         b.ok(["op": "delete_clips", "clip": "texts"])
         #expect(try b.comp.clips.allSatisfy { $0.kind != .text })
         b.ok(["op": "delete", "clip": "all"])
