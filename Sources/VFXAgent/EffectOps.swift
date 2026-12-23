@@ -1427,7 +1427,7 @@ public enum Effects {
     private static let amounts = ["exposure", "contrast", "saturation", "temperature", "teal_orange", "fade", "grain", "vignette", "glow", "black_white"]
 
     /// Values as the look builder wants them: it counts from -100 to 100, and 0 changes nothing. Stops, fractions, words and 1.2 for a little more, which many people write, are read as such.
-    private static func described(_ given: [String: JSON], _ note: (String) -> Void) throws -> [String: JSON] {
+    static func described(_ given: [String: JSON], _ note: (String) -> Void) throws -> [String: JSON] {
         var out = given
         for (k, v) in given.sorted(by: { $0.key < $1.key }) {
             let key = ["brightness": "exposure", "warmth": "temperature", "temp": "temperature"][Easing.key(k)] ?? Easing.key(k)

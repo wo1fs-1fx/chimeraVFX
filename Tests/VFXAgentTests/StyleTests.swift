@@ -97,7 +97,9 @@ struct StyleTests {
         b.ok(["op": "style", "clip": "c2", "style": "slow push in, warm"])
         for (id, words, call) in [("c1", "freeze frame", #"freeze_frame {"project": "trip", "clip": "c1", "at": 3, "#), ("c1", "freeze the last frame", #""clip": "c1", "at": 5, "#), ("c1", "no effects", #"remove_effect {"clip": "c1", "effect": "all"}"#), ("c2", "stop the movement", #"clear_animation {"clip": "c2"}"#),
                                   ("c2", "take the look off", #"remove_effect {"clip": "c2", "effect": "look"}"#), ("c1", "turn off the sound", #"set {"clip": "c1", "set": {"muted": true}}"#), ("c1", "captions", "add_captions"), ("c1", "bold text", "add_title {"), ("c4", "bold text", "changed by set"),
-                                  ("c1, c6", "reverb", #"add_effect {"clip": "c1, c6", "effect": "Reverb"}"#), ("c1", "cube", "add_transition {"), ("c1", "follow button", "add_title {"), ("c1", "aurora", #"add_generator {"generator": "Aurora"}"#), ("c1", "clouds", "add_effect {"), ("c1", "clear voice", "list_effects {")] { b.no(["op": "style", "clip": .string(id), "style": .string(words)], "“\(words)” ", call) }
+                                  ("c1, c6", "reverb", #"add_effect {"clip": "c1, c6", "effect": "Reverb"}"#), ("c1", "cube", "add_transition {"), ("c1", "follow button", "add_title {"), ("c1", "aurora", #"add_generator {"generator": "Aurora"}"#), ("c1", "clouds", "add_effect {"), ("c1", "clear voice", "list_effects {"),
+                                  ("c1", "hue", #"style {"style": "hue shift 90", "clip": "c1"}"#), ("c1", "coarse burlap", #"add_effect {"clip": "c1", "effect": "canvas", "preset": "Coarse Burlap"}"#), ("c1", "white background", #"update_project {"background": "white"}"#), ("c1", "more speed", "“speed”: 0.5"),
+                                  ("c1", "4:3", #""settings": {"ratio": "43"}}. The shape of the whole project: update_project {"format": "4:3"}."#), ("c1", "24 fps", #"update_project {"fps": 24}"#), ("c6", "cathedral", #"add_effect {"clip": "c6", "effect": "Reverb", "preset": "Cathedral"}"#)] { b.no(["op": "style", "clip": .string(id), "style": .string(words)], "“\(words)” ", call) }
         for (id, words, none) in [("c1", "no movement", "movement"), ("c1", "original colors, no transitions", "look or transition"), ("c2", "no effects, no sound effects", "sound effects"), ("c1", "no silent movie", "Silent Movie"), ("c6", "no reverb", "Reverb")] {
             let was = try b.comp, r = Talk(b, tools: .all).call("style", ["project": "trip", "clip": .string(id), "style": .string(words)])
             #expect(try b.comp == was && r.text.contains("” has no \(none)."), "\(r.text)")
@@ -142,6 +144,50 @@ struct StyleTests {
         #expect(try look("c4").name == "Golden Reel" && kept.warnings.contains { $0.contains(#"To have “Honey Hour” instead: apply_look {"clip": "c4", "look": "Honey Hour"}"#) }, "\(kept.all)")
         #expect(try look("c5").name == "Old Postcard" && two.warnings.contains { $0.contains(#"“Hard Shadow” was left out. To have it instead: apply_look {"clip": "c5", "look": "Hard Shadow"}"#) }, "\(two.all)")
         #expect(b.ok(["op": "style", "clip": "c1", "style": "brighter, darker"]).warnings.contains("“brighter” and “darker” are opposites, so only the second was done."))
+    }
+
+    /// “Contrast 20” is a value and stays 20, “more contrast” is a change of it.
+    @Test func colorsHaveValues() throws {
+        let b = try Bench.colors()
+        func style(_ words: String) -> CommandResult { b.ok(["op": "style", "clip": "c1", "style": .string(words)]) }
+        func has() throws -> [Double] {
+            let text = try #require(try b.clip("c1").effects.first { $0.type == ChimeraFX.effect }?.params["look"]?.value.text), l = try JSON.parse(text)
+            return ["contrast", "saturation", "exposure"].map { ChimeraFX.amount(of: $0, in: l).tidy }
+        }
+        let first = style("contrast 20, saturation 150%")
+        #expect(first.message.hasPrefix("c1 “Solid”: contrast 20 → contrast +20; saturation 150% → saturation +50.") && first.warnings.contains("“saturation” counts from 0, where nothing changes: 150% was read as 50."), "\(first.all)")
+        #expect(try has() == [20, 50, 0] && style("contrast 20, saturation 150%").message.hasPrefix("Nothing was changed: "))
+        _ = style("increase the contrast by 10%, dim")
+        #expect(try has() == [30, 50, -30])
+        // “Too dark” is what is wrong now, and “less dark” is brighter, too.
+        _ = style("too dark"); _ = style("less dark")
+        #expect(try has() == [30, 50, 0])
+        #expect(style("vhs, brightness").warnings.contains("“brightness” doesn't say how much: style {\"style\": \"brighter\", \"clip\": \"c1\"} or style {\"style\": \"darker\", \"clip\": \"c1\"}."))
+    }
+
+    /// Many names say how an effect is to be: in what color, in what direction, or which preset it is.
+    @Test func aNameSaysHowItIs() throws {
+        let b = try Bench.full()
+        for (words, type, want) in [("blue glow", "glow", ["tint": "#0000FF"]), ("red tint", "hueSaturation", ["colorize": true, "color": "#FF0000"]), ("horizontal blur", "gaussianBlur", ["direction": "horizontal"]),
+                                    ("pinch", "bulge", ["amount": -70]), ("VHS (Clean Playback)", "vhs", ["tracking": 0]), ("duotone, red and blue", "duotone", ["dark": "#FF0000", "light": "#0000FF"])] as [(String, ID, [ID: JSON])] {
+            let r = b.ok(["op": "style", "clip": "c5", "style": .string(words)]), e = try b.clip("c5").effects.last
+            #expect(e?.type == type && want.allSatisfy { e?.params[$0.key]?.value.json == $0.value }, "\(words): \(r.message)")
+            #expect(b.ok(["op": "style", "clip": "c5", "style": .string(words)]).message.hasPrefix("Nothing was changed: "), "\(words)")
+        }
+    }
+
+    @Test func numbersAndTimesCount() throws {
+        let b = try Bench.full()
+        func style(_ words: String) throws -> Clip { let r = b.ok(["op": "style", "clip": "c5", "style": .string(words)]); #expect(r.warnings.isEmpty, "\(r.all)"); return try b.clip("c5") }
+        func number(_ words: String, _ type: ID, _ name: ID) throws -> Double? { try style(words).effects.last { $0.type == type }?.params[name]?.value.number }
+        #expect(try number("vhs 50", "vhs", "mix") == 50 && number("vhs, but only 30%", "vhs", "mix") == 30 && number("blur 10 px", "gaussianBlur", "radius") == 10 && number("vhs, noise 80%", "vhs", "noise") == 80)
+        #expect(try style("2.35:1 letterbox").effects.last?.type == "cinemaBars" && style("letterbox 1.85:1").effects.last?.params["ratio"]?.value.text == "185")
+        let k = try style("opacity 50%, rotate 90")
+        #expect(k.props["opacity"]?.value.number == 50 && k.props["rotation"]?.value.number == 90)
+        // What none of the clips can have keeps nothing else away from them.
+        let r = b.ok(["op": "style", "clip": "c5", "style": "slow motion at 25%, opacity 60%"])
+        #expect(try b.clip("c5").props["opacity"]?.value.number == 60 && r.warnings.contains("c5 “tower” can't have “slow motion” and stayed without it."), "\(r.all)")
+        #expect(try style("fade in over two seconds").props["opacity"]?.keys.last?.t == 2)
     }
 
     @Test func whatIsLeftOutGoes() throws {
