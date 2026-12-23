@@ -242,7 +242,8 @@ private struct StorageSettings: View {
 }
 
 private struct AboutSettings: View {
-    @State private var license = false
+    /// The text that is open, by its file.
+    @State private var open: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 18) {
@@ -256,11 +257,18 @@ private struct AboutSettings: View {
             Text("Part of the Chimera family.\nEverything it does happens on this Mac. It never connects to the internet.").font(Theme.font(12.5, 460).ui).foregroundStyle(Theme.text2.ui).lineSpacing(4).padding(.top, 14)
             Label10("Built With").padding(.top, 24).padding(.bottom, 3)
             Setting("ChimeraFX", "The family’s own looks, from ChimeraFX Studio.") { EmptyView() }
-            Setting("Archivo", "Typeface by Omnibus-Type, under the SIL Open Font License.") { TextButton(license ? "Hide License" : "License", height: 24) { license.toggle() } }
-            if license {
-                ScrollView { Text((try? String(contentsOf: Places.resources.appendingPathComponent("Archivo-OFL.txt"), encoding: .utf8)) ?? "The license is at openfontlicense.org.").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Theme.text2.ui).textSelection(.enabled).padding(12).frame(maxWidth: .infinity, alignment: .leading) }
-                    .frame(height: 150).well().padding(.top, 4)
-            }
+            Setting("Archivo", "Typeface by Omnibus-Type, under the SIL Open Font License.") { button("License", "Archivo-OFL.txt") }
+            text("Archivo-OFL.txt")
+            Setting("Code by Others", "Published code and icons, with their licenses.") { button("Notices", "THIRD-PARTY.txt") }
+            text("THIRD-PARTY.txt")
+        }
+    }
+
+    private func button(_ name: String, _ file: String) -> some View { TextButton(open == file ? "Hide \(name)" : name, height: 24) { open = open == file ? nil : file } }
+    @ViewBuilder private func text(_ file: String) -> some View {
+        if open == file {
+            ScrollView { Text((try? String(contentsOf: Places.resources.appendingPathComponent(file), encoding: .utf8)) ?? "\(file) is missing in this copy of the app.").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Theme.text2.ui).textSelection(.enabled).padding(12).frame(maxWidth: .infinity, alignment: .leading) }
+                .frame(height: 150).well().padding(.top, 4)
         }
     }
 }
