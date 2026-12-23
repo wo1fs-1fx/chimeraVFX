@@ -1231,6 +1231,12 @@ import VFXRender
         c.ok(["op": "set", "clip": .string(small), "set": ["scale": 40]])
         #expect(c.ok(["op": "update_project", "format": "1080x1920"]).warnings.contains { $0.contains("2 clips no longer fill the frame. Next: fit_media {\"project\": \"trip\", \"clip\": \"\(main), \(over)\", \"style\": \"crop\"}") })
         c.ok(["op": "undo"])
+        // In a batch only those are named that no other step took care of.
+        for (k, left) in [(main, true), ("\(main), \(over)", false)] {
+            let r = c.ok(["op": "batch", "ops": [["op": "update_project", "format": "1080x1920"], ["op": "fit_media", "clip": .string(k)]]])
+            #expect(r.all.contains("1 clip no longer fills the frame. Next: fit_media {\"project\": \"trip\", \"clip\": \"\(over)\"") == left && r.all.contains("no longer fill") == left, "\(r.all)")
+            c.ok(["op": "undo"])
+        }
         c.ok(["op": "set", "clip": .string(main), "set": ["locked": true]])
         #expect(c.ok(["op": "update_project", "format": "1080x1920"]).warnings.contains { $0.contains("1 clip no longer fills the frame. Next: fit_media {\"project\": \"trip\", \"clip\": \"\(over)\"") })
     }

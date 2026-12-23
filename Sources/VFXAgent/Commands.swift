@@ -346,8 +346,6 @@ public final class CommandEngine: @unchecked Sendable {
                 r = draft.trying { perform(op, args, who: call.who, draft: draft) { k, s in call.progress((Double(i) + k) / Double(list.count), "\(n)/\(list.count) \(s)") } }
                 if op.name == "create_project" || project == nil, let id = r.project { project = id }
             } catch { r = CommandResult(ok: false, Show.error(error)) }
-            // (What a note before said comes next is done now.)
-            if r.ok { warnings.removeAll { $0.contains("Next: \(name) {") } }
             // Undo takes back all steps. What this one added goes alone when it is deleted.
             if list.count > 1, Echo.making.contains(name), let made = r.data["clips"]?.strings, !made.isEmpty {
                 let away = Show.call("delete_clips", ["clip": .string(made.joined(separator: ", "))])
