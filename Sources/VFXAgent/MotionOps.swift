@@ -424,7 +424,11 @@ enum Motion {
         // "from": 100, "end": 120: a clip of six seconds has no second 120, so that is the value. "end": 0 is one, too.
         var late: JSON?
         if !call.has("to"), start != nil, !call.has("keyframes"), let j = call["end"], Double(j.text ?? "").map({ $0 > k.duration + 1 }) ?? false || Read.number(j)?.value == 0 { late = j }
-        let goal = mine(call["to"]) ?? late, s = try slot(name, k, f, value: goal ?? start), scene = f.scene(k)
+        let goal = mine(call["to"]) ?? late
+        // (“Blur” is a setting of an effect, which has to be there.)
+        var k = k, f = f, real = name
+        if Setter.inEffect(name) != nil, Finder.slot(name, k, note: { _ in }) ?? Setter.slot(name, k) == nil, let x = try Setter(call: call, comp: f.comp.id).moving((name, 1), k.id, in: &p), let c = p.comp(f.comp.id), let n = c.clip(k.id) { (real, k, f) = (x.name, n, Finder(project: p, comp: c, open: call.open, call: call)) }
+        let s = try slot(real, k, f, value: goal ?? start), scene = f.scene(k)
         // Where one loudness is below 0 all of them are in decibels: from -20 to 0 is from faint to as recorded, not to silence.
         let loud = [start, goal].compactMap { $0 } + (call["keyframes"].flatMap { try? points($0, name, all: alone, note: { _ in }) } ?? []).map(\.value)
         let decibels = s.spec.id == "volume" && s.owner == .clip && loud.contains { Read.number($0).map { $0.unit == "db" || $0.unit.isEmpty && $0.value < 0 } ?? false }
@@ -587,12 +591,15 @@ enum Motion {
         for k in clips {
             let t = try time(j, "at", k, f, note: call.warn)
             var said: [String] = []
-            for x in k.kind.hasSourceTime ? Setter.parted(list) : list {
-                guard let now = p.comp(f.comp.id)?.clip(k.id) else { continue }
-                guard let s = Finder.slot(x.name, now, value: x.value, note: call.warn), s.spec.animatable else {
+            for var x in k.kind.hasSourceTime ? Setter.parted(list) : list {
+                guard var now = p.comp(f.comp.id)?.clip(k.id) else { continue }
+                var there = Finder.slot(x.name, now, value: x.value, note: call.warn)
+                if there == nil, let y = try Setter(call: call, comp: f.comp.id).moving(x, k.id, in: &p), let n = p.comp(f.comp.id)?.clip(k.id) { (x, now, there) = (y, n, Finder.slot(y.name, n, note: call.warn)) }
+                guard let s = there, s.spec.animatable else {
                     // Names, times and flags have no keyframes.
+                    let alone = "“\(x.name)” can't be animated, so it was set for the whole clip."
                     let r = try Setter(call: call, comp: f.comp.id).apply([x], to: [k.id], in: &p)
-                    if let r = r.first(where: { $0.clip == k.id }) { said += r.changes; call.warn("“\(x.name)” can't be animated, so it was set for the whole clip.") }
+                    if let r = r.first(where: { $0.clip == k.id }) { said += r.changes; call.warn(there == nil ? Setter.inEffect(x.name).map { "“\(x.name)” was set for the whole clip. For keyframes name one setting: “\($0.id).\($0.amount)”." } ?? alone : alone) }
                     continue
                 }
                 let old = Motion.now(s, now, at: t), v = Setter.facing(s.merged(try Read.value(seen(x.value, x.name, s), s.reading, old: s.reading(old), name: s.name, f.scene(now), note: call.warn), over: old), x.value, s, now, note: call.warn)
@@ -699,7 +706,7 @@ enum Motion {
 
     /// Who says "all" means those that have it: with a song among them nothing moved. Those that haven't are told.
     private static func having(_ names: [String], _ named: [Clip], _ f: Finder, _ call: Call) -> [Clip] {
-        func has(_ k: Clip) -> Bool { names.contains { n in (try? f.slot(n, k)) != nil || (k.kind.hasSourceTime && Easing.key(n) == "speed") } || Titles.parts(k.id, f.comp).count > 1 && names.contains(where: Titles.isCommon) }
+        func has(_ k: Clip) -> Bool { names.contains { n in (try? f.slot(n, k)) != nil || (k.kind.hasSourceTime && Easing.key(n) == "speed") || k.kind.isVisual && Setter.inEffect(n) != nil } || Titles.parts(k.id, f.comp).count > 1 && names.contains(where: Titles.isCommon) }
         let fit = named.count > 1 ? named.filter(has) : [], clips = fit.isEmpty ? named : fit, not = named.filter { k in !clips.contains { $0.id == k.id } && !Carrier.isOne(k) }
         if !not.isEmpty { call.warn("\(Finder.some(not)) \(not.count == 1 ? "has" : "have") no \(Read.list(names.map { "“\($0)”" }, "or")) and \(not.count == 1 ? "stayed as it was" : "stayed as they were").") }
         return clips
