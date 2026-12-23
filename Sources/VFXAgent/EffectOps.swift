@@ -1823,6 +1823,7 @@ public enum Effects {
 
     /// What is put on a new clip by the name of a look, and what that is called: the look, as strong as was said, or the effect if it is one.
     static func over(_ j: JSON, own: [String: JSON] = [:], _ call: Call) throws -> (put: Wanted, name: String) {
+        let j = Call.percents(j)
         if let n = j.text, let d = effect(for: n) {
             call.warn("“\(d.name)” is an effect and no look, so it was put on as an effect.")
             return (Wanted(name: d.id, settings: own, preset: parted(n, nil, [.filter], call).preset), d.name)

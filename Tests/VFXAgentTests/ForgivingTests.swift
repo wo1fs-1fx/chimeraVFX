@@ -133,6 +133,31 @@ import VFXCore
         #expect(c.no(["op": "add_transition", "clip": "all", "transition": "dipToColor"]).message.contains("add_transition {\"project\": \"trip\", \"transition\": \"dipToColor\", \"clip\": \"all\", \"side\": \"end\"}"))
     }
 
+    /// The movements of a new clip had no length of their own, and “fade in 1s” cost the whole clip.
+    @Test func howLongANewClipTakesToCome() throws {
+        let b = try Bench.colors()
+        func of(_ k: Clip) -> [String] {
+            let size = Sizing.natural(k, b.p, b.c)
+            return [MotionPreset.Group.enter, .leave].compactMap { MotionPreset.applied($0, to: k, comp: b.c, size: size) }.map { "\($0.preset.name) \(Show.seconds($0.duration))" }
+        }
+        for (more, both) in [(["motion": "fade in 1s, fade out 0.4s"], ["Fade In 1 s", "Fade Out 0.4 s"]), (["motion": "fade", "in": 0.4, "out": 0.6], ["Fade In 0.4 s", "Fade Out 0.6 s"]), (["motion": "slide in over 0.4s"], ["Slide from Left 0.4 s"]),
+                             (["animation": ["in": "fade", "out": "slide"]], ["Fade In 0.5 s", "Slide to Left 0.7 s"]), (["animation": ["in": ["type": "fade", "duration": 0.3], "out": "none"]], ["Fade In 0.3 s"]),
+                             (["animation": ["type": "fade", "duration": 0.8]], ["Fade In 0.8 s"]), (["animation": ["type": "slide", "direction": "right"]], ["Slide from Right 0.9 s"]), (["fade": true], ["Fade In 0.5 s", "Fade Out 0.5 s"]), (["fade": "out"], ["Fade Out 0.5 s"]),
+                             (["motion": "fade in and out 0.3s"], ["Fade In 0.3 s", "Fade Out 0.3 s"]), (["motion": ["fade in", "slide out"]], ["Fade In 0.5 s", "Slide to Left 0.7 s"])] as [(JSON, [String])] {
+            let r = b.ok(.object(["op": "add_text", "text": "Hi there", "at": 4, "duration": 3].merging(more.object ?? [:]) { $1 })), k = try b.clip(r.clip)
+            #expect(of(k) == both && !r.all.contains("ignored"), "\(more.string()): \(of(k)) \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // A look keeps its share there, too, and a number is how well a clip can be seen.
+        let r = b.ok(["op": "add_solid", "color": "teal", "duration": 2, "look": "golden hour at 40 percent"])
+        #expect(try b.clip(r.clip).effects.isEmpty || !r.all.contains("“golden hour at 40 percent”"), "\(r.all)")
+        let faint = b.ok(["op": "add_text", "text": "Hi", "at": 0, "fade": 50])
+        #expect(b.k(faint.clip).prop("opacity").value.number == 50)
+        let c = try Bench.trip()
+        let shot = c.ok(["op": "add_clip", "media": .string(Material.beach.path), "look": "golden hour at 40 percent", "motion": "fade in 0.4s"])
+        #expect(shot.message.contains("Honey Hour") && shot.message.contains("40%") && shot.message.contains("Fade In (its first 0.4 s)"), "\(shot.all)")
+    }
+
     /// Words that led nowhere, and “40 percent”, which was lost where “40%” wasn't.
     @Test func percentsAndShapesInWords() throws {
         let b = try Bench.colors()
