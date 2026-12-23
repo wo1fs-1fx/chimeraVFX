@@ -8,7 +8,7 @@ enum Speech {
     static func words(in m: MediaItem, _ call: Call, _ project: ID) throws -> [Captions.Word] {
         let language = try call.text("language")
         do { return try call.engine.tools.words(in: m, project: project, language: language) } catch let e as CommandError where call.engine.host is FileHost && [.notAsked, .refused].contains(Analysis.canTranscribe(language)) {
-            throw CommandError("\(e) Then keep the app open: it listens for this tool, which can't get the permission itself.")
+            throw CommandError("\(e) Then keep the app open: it listens for this tool, which can't get the permission itself. If you know the words, none of that is needed: give them as “captions”, a list with “start”, “end” and “text” for each.")
         }
     }
 

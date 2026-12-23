@@ -158,6 +158,9 @@ enum Structure {
         }
         guard let s = j.text else { throw CommandError("“captions” is a path, the text of an SRT or VTT file, or a list.") }
         if s.contains("-->") { return try Captions(s.contains("\n") ? s : s.replacingOccurrences(of: "\\n", with: "\n")).cues }
+        // Several lines are what the captions say. When, only who wrote them can tell.
+        let lines = s.replacingOccurrences(of: "\\n", with: "\n").split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if lines.count > 1, !s.contains("{") { throw CommandError("These are \(lines.count) lines without their times. Send a list with an entry for each of them and the seconds it is shown from and to, like {\"start\": 0, \"end\": 2, \"text\": \"\(lines[0])\"}.") }
         let path = (s as NSString).expandingTildeInPath
         guard path.hasPrefix("/") else { throw CommandError("“captions” can be the full path of a .srt or .vtt file, its text, or a list of {\"start\", \"end\", \"text\"}. “\(s.prefix(60))” is none of these.\(untimed)") }
         return try Files.patiently("“\((path as NSString).lastPathComponent)”") { try Captions(contentsOf: URL(fileURLWithPath: path)).cues }

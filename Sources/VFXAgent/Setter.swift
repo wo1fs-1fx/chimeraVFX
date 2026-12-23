@@ -369,7 +369,11 @@ struct Setter {
         case "fadein", "fadeout":
             // Sound has these as settings; pictures fade by their opacity.
             guard k.spec("fadeIn") == nil, k.spec("opacity") != nil else {
-                if k.kind == .video || k.kind == .comp { call.warn("“\(key == "fadein" ? "fadeIn" : "fadeOut")” fades the sound of \(k.id). For its picture use add_transition at its \(key == "fadein" ? "start" : "end").") }
+                let into = key == "fadein"
+                if k.kind == .video || k.kind == .comp {
+                    let silent = p.item(k.media).map { !$0.hasAudio } ?? false
+                    call.warn("“\(into ? "fadeIn" : "fadeOut")” \(silent ? "is for sound, and \(k.label) is a video without any" : "fades the sound of \(k.id)"). For its picture use add_transition at its \(into ? "start" : "end").")
+                }
                 return nil
             }
             guard let d = TimeText.read(v, rate: f.comp.rate, length: k.duration), d >= 0 else { throw CommandError("“\(key == "fadein" ? "fadeIn" : "fadeOut")” is a number of seconds, not \(Read.quoted(v)).") }
