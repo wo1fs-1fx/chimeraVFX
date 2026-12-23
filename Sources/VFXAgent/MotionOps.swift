@@ -277,7 +277,13 @@ enum Motion {
             if start != nil || goal != nil { call.warn("“keyframes” were given, so “from” and “to” were ignored.") }
         } else {
             // (A length of "end" is one until the clip ends.)
-            let long = Adding.isAll(call) ? nil : try f.length("duration", in: k), starts = call.has("start")
+            var long = Adding.isAll(call) ? nil : try f.length("duration", in: k)
+            // As long as the video, for a clip that is shorter: its own whole length is meant.
+            if let l = long, l > k.duration + f.comp.frame, abs(l - f.comp.duration) < f.comp.frame {
+                long = nil
+                call.warn("The video is \(Show.seconds(l)) long, but \(k.id) only \(Show.seconds(k.duration)), so the movement ends with the clip.")
+            }
+            let starts = call.has("start")
             let ends = ["start", "end"].compactMap { n in n == "end" && (long != nil && starts || late != nil) ? nil : call[n].map { (name: n, value: $0) } }, t = try times(ends, k, f, note: call.warn)
             let z = ends.last?.name == "end" ? t.last : nil
             // An end and a length say when it starts, too.

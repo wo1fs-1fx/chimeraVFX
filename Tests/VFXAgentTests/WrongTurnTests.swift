@@ -372,6 +372,9 @@ import VFXRender
         // As long as the clip, and not as the video.
         b.ok(["op": "animate", "project": "Trip", "clip": "c6", "property": "scale", "from": "100", "to": "120", "duration": "end", "ease": "easyEase"])
         #expect(try keys("scale") == [0, 2])
+        b.ok(["op": "clear_animation", "clip": "c6"])
+        #expect(b.ok(["op": "set", "duration": "0:10.00", "project": "trip", "clip": "c6", "scale": 120, "ease": "easyEase"]).warnings.contains { $0.contains("ends with the clip") })
+        #expect(try keys("scale") == [0, 2])
         // Gone after half a second was not what "fade out" means.
         let fade: [String: JSON] = ["op": "animate", "clip": "c6", "property": "opacity", "from": "100", "to": "0", "duration": "0.5"]
         #expect(b.ok(.object(fade)).warnings.contains { $0.contains("fades at its end") })
