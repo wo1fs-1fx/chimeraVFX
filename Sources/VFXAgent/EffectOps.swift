@@ -641,7 +641,13 @@ public enum Effects {
             for k in to {
                 let fit = list.filter { e in EffectRegistry.shared[e.type]?.kind == .audio ? k.kind.hasAudio : k.kind.isVisual }
                 if fit.isEmpty, !props { call.warn("\(k.label) can't have these effects and stayed as it was."); continue }
-                var new = fit.map { $0.copy(p.newID("e")) }
+                // (What they read of each other by its id, they read of the copies.)
+                var like = from
+                like.effects = fit
+                var copy = [like]
+                copy[0].effects = fit.map { $0.copy(p.newID("e")) }
+                Timeline.readCopies(&copy, of: [like])
+                var new = copy[0].effects
                 // An animated effect fits its movement to the clip it lands on.
                 if from.duration > k.duration + 0.05, new.contains(where: { $0.params.values.contains { ($0.keys.last?.t ?? 0) > k.duration } }) {
                     for i in new.indices { for (n, q) in new[i].params where !q.keys.isEmpty { var q = q; q.stretchKeys(by: k.duration / from.duration); new[i].params[n] = q } }
@@ -649,7 +655,7 @@ public enum Effects {
                 Edits.change(k.id, f.comp.id, in: &p) { x in
                     if replace { x.effects = [] }
                     x.add(new)
-                    if props { Edits.look(of: from, on: &x) }
+                    if props { Edits.look(of: copy[0], on: &x) }
                 }
                 done.append(k)
             }

@@ -176,6 +176,11 @@ struct ClipCommandTests {
         // They belong together: the first ones can go.
         m.select(["a", "b"]); m.deleteSelection()
         #expect(turned() == [30, 30] && m.evaluator.errors.isEmpty, "\(m.comp.clips.map { $0.props["rotation"]?.expression ?? "" })")
+        // Its effect and its motion go on another clip, and it goes away.
+        let rig = try #require(m.comp.clips.first { $0.name == "rig__01" }), other = try #require(m.comp.clips.first { $0.name != "rig__01" })
+        m.select(rig.id); m.copy(); m.select(other.id); m.pasteAttributes(motion: true)
+        m.select(rig.id); m.deleteSelection()
+        #expect(turned() == [30] && m.evaluator.errors.isEmpty, "\(m.comp.clips.map { $0.props["rotation"]?.expression ?? "" })")
     }
 
     /// What lay outside of the part that was shown is gone. Nothing follows it any more, and what wasn't to be seen because of it still isn't.
