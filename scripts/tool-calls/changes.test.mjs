@@ -12,7 +12,7 @@ const project = (edit = () => {}) => {
     { id: 'c1', kind: 'video', name: 'coast', media: 'm1', lane: 0, start: 0, duration: 6 }, { id: 'c2', kind: 'solid', name: 'Blue', lane: 0, start: 6, duration: 4, props: { color: '#0000FF' }, effects: [{ id: 'e1', type: 'glow', params: { amount: 37 } }] },
     { id: 'c3', kind: 'text', name: 'Hello', lane: 1, start: 1, duration: 3, props: { text: 'Hello' } }, { id: 'c4', kind: 'audio', name: 'song', media: 'm2', lane: -1, start: 0, duration: 10 },
   ]
-  const clips = [coast, blue, hello, song], p = { id: 'trip', name: 'Trip', main: 'main', media: [{ id: 'm1', name: 'coast', width: 1920, height: 1080 }, { id: 'm2', name: 'song', width: 0 }], comps: [{ id: 'main', width: 1920, height: 1080, fps: 30, clips }] }
+  const clips = [coast, blue, hello, song], p = { id: 'trip', name: 'Trip', main: 'main', media: [{ id: 'm1', name: 'coast', path: '/films/coast.mp4', width: 1920, height: 1080 }, { id: 'm2', name: 'song', width: 0 }], comps: [{ id: 'main', width: 1920, height: 1080, fps: 30, clips }] }
   edit({ coast, blue, hello, song }, clips, p)
   return p
 }
@@ -33,6 +33,8 @@ test('what comes to the same video is no change', () => {
     'in a group': grouped(),
     'a clip that is switched off': ({ hello }, clips) => { clips.push({ ...hello, id: 'c5', enabled: false }) },
     'locked, colored and with a note': ({ coast }) => { Object.assign(coast, { locked: true, color: 'mint', notes: 'the best one' }) },
+    'what is empty or off': ({ coast }) => { Object.assign(coast, { masks: [], muted: false }) },
+    'a file that was taken into the project': (_, clips, p) => { p.media[0].path = 'asset:coast.mp4' },
   }
   for (const [name, edit] of Object.entries(same)) assert.deepEqual(told(edit), [], name)
 })
@@ -60,6 +62,8 @@ test('everything else is told', () => {
     [(_, clips) => clips.push({ id: 'c5', kind: 'adjustment', lane: 4, start: 9, duration: 6 }), 'it is 15 s long'],
     [(_, clips, p) => { p.comps[0].width = 1080 }, 'its width is 1080 and was 1920'],
     [(_, clips, p) => { p.media.push({ id: 'm3', name: 'zebra' }) }, 'the file “zebra” was added'],
+    [(_, clips, p) => { p.media[0].path = '/films/hills.mp4' }, 'the file “coast” is another one'],
+    [({ coast }) => { coast.masks = [{ shape: 'ellipse' }] }, '“coast”: masks [{"shape":"ellipse"}] (0–6 s)'],
   ]
   for (const [edit, ...expected] of other) assert.deepEqual(told(edit).sort(), expected.sort(), String(edit))
   assert.deepEqual(changes([project()], [project(), { ...project(), id: 'mine', name: 'Mine' }]), ['there is another project, “Mine”'])

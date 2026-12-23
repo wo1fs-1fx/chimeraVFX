@@ -12,10 +12,13 @@
 // changes.test.mjs shows what it finds and what it lets through. It needs nothing but Node.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 export const projects = home => (existsSync(join(home, 'Projects')) ? readdirSync(join(home, 'Projects')) : []).filter(f => f.endsWith('.json')).map(f => { const j = JSON.parse(readFileSync(join(home, 'Projects', f))); return j.project || j })
 export const main = p => p.comps.find(c => c.id === p.main) || p.comps[0]
+
+/// Which file it is, wherever it lies: a project can take its files into a folder of its own.
+const file = m => m.bytes ?? basename(m.path || '').replace(/^asset:/, '')
 
 const end = c => c.start + c.duration, text = x => typeof x === 'string' ? x : JSON.stringify(x) ?? 'nothing', brief = s => s.length > 60 ? `${s.slice(0, 60)}…` : s
 
@@ -23,7 +26,7 @@ const end = c => c.start + c.duration, text = x => typeof x === 'string' ? x : J
 
 /// What a setting is that nobody touched, where that isn't 0 or nothing.
 const usual = { scale: 100, opacity: 100, volume: 100, size: 96, weight: 700, width: 100, leading: 110, font: 'Archivo', align: 'center', color: '#FFFFFF' }
-const asUsual = (k, v) => k in usual ? v === usual[k] : !v || v === 'none'
+const asUsual = (k, v) => k in usual ? v === usual[k] : !v || ['none', 'false', '[]', '{}'].includes(v)
 /// [100, 100] is 100, and what is less than a hundredth doesn't count.
 const short = v => Array.isArray(v) && v.length && v.every(n => n === v[0]) ? short(v[0]) : typeof v === 'number' ? Math.round(v * 100) / 100 : v
 
@@ -66,7 +69,7 @@ function scene(p, comp, t, leave, outer) {
     for (const k of ['transitionIn', 'transitionOut']) if (c[k]) add(k, `${c[k].type} ${c[k].duration} s`)
     // It moves, turns and grows with the clip that it hangs on, and that one with its own.
     for (let up = c, n = 0; (up = comp.clips.find(k => k.id === up.parent)) && n < 9; n++) for (const k of ['position', 'scale', 'rotation']) if (up.props?.[k]) setting(k, up.props[k], t - up.start)
-    const over = c.kind === 'audio' ? [] : on.filter(a => a.kind === 'adjustment' && (a.lane || 0) > lane && (at(a.props?.opacity, t - a.start) ?? 100) > 10)
+    const over = c.kind === 'audio' ? [] : on.filter(a => a.kind === 'adjustment' && (a.lane || 0) > lane && !comp.lanes?.[a.lane]?.hidden && (at(a.props?.opacity, t - a.start) ?? 100) > 10)
     for (const effect of [c, ...over].flatMap(c => effects(c, t))) add(...effect)
     for (const k of ['muted', 'hidden']) if (comp.lanes?.[lane]?.[k]) add(k, 'true')
     if (media && c.name !== media.name) add('name', c.name)
@@ -123,7 +126,10 @@ export function changes(before, after, { when = t => t, free = {}, leave = () =>
     if (q.name !== p.name) tell(`the project is called “${q.name}”`)
     for (const k of keys) if (text(x[k]) !== text(y[k])) tell(k === 'markers' ? 'its markers are others' : `its ${k} is ${text(y[k])} and was ${text(x[k])}`)
     for (const m of q.media) if (!p.media.some(n => n.id === m.id) && !may(m.name)('new')) tell(`the file “${m.name}” was added`)
-    for (const m of p.media) if (!q.media.some(n => n.id === m.id) && !may(m.name)('gone')) tell(`the file “${m.name}” is gone`)
+    for (const m of p.media) {
+      const n = q.media.find(n => n.id === m.id)
+      if (!n) { if (!may(m.name)('gone')) tell(`the file “${m.name}” is gone`) } else if (file(n) !== file(m)) tell(`the file “${m.name}” is another one`)
+    }
     const edges = c => c.clips.flatMap(k => leave(k) ? [] : [k.start, end(k)]), old = edges(x), now = edges(y), long = Math.max(0, ...old), longNow = Math.max(0, ...now), length = Math.max(long, longNow)
     const close = (list, t) => list.some(e => Math.abs(e - t) < 0.035)
     // (Every fiftieth of a second, less often when somebody has made hours.)
