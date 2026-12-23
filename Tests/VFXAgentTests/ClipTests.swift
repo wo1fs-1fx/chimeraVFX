@@ -440,6 +440,10 @@ import VFXCore
         b.ok(["op": "undo"])
         b.ok(["op": "set", "clip": .string(k), "scale": 30])
         #expect(b.ok(["op": "set", "clip": .string(k), "speed": 0.4]).warnings == ["Another clip is in the way on lane 1, so \(k) went to lane 2."])
+        // A clip of a main lane that keeps its gaps goes under them as well.
+        b.ok(["op": "undo"]); b.ok(["op": "update_project", "magnetic": false])
+        let r = b.ok(["op": "move", "clip": "c2", "to": 3])
+        #expect(try b.clip("c2").lane == 1 && b.clip(word).lane == 2 && r.warnings.contains("Another clip is in the way on the main lane, so c2 went to lane 1."), "\(r.all)")
     }
 
     /// Where a copy can't be at the time or on the lane that was asked for, it says so, as a move does.
