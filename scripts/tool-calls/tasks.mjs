@@ -156,10 +156,11 @@ async function crossfades(x, p, fps) {
   return fades
 }
 
-/// When these clips can be seen: the picture is another one without them. (A clip can be clear, or small, or lie under another one.) `much` is by how much.
-async function seen(x, p, clips, { much = 0.2, ...options }) {
+/// When these clips can be seen: the picture is another one without them. (A clip can be clear, or small, or lie under another one.) `much` is by how much,
+/// and `without` can leave something of a clip, as when only an effect is meant.
+async function seen(x, p, clips, { much = 0.2, without = () => [], ...options }) {
   if (!clips.length) return []
-  const [all, rest] = [await film(x, p, options), await film(x, p, { ...options, change: c => clips.includes(c) ? [] : [c] })]
+  const [all, rest] = [await film(x, p, options), await film(x, p, { ...options, change: c => clips.includes(c) ? without(c) : [c] })]
   return all.filter((f, i) => (rest[i] ? unlike(f, rest[i]) : average(f)) > much).map(f => f.t)
 }
 
@@ -365,7 +366,12 @@ export default ({ clips }) => {
         // The letters of the title on their own while they arrive, plain white and a fifth as large.
         const letters = t.clips.length ? (await film(x, p, { change: k => t.clips.includes(k) && k.kind !== 'shape' ? [{ ...k, effects: [], props: { ...k.props, fill: '#FFFFFF', fill2: '#FFFFFF' } }] : [], frame: gray, from: t.start, to: Math.min(t.end, t.start + 2.2), size: '20%' })).map(box) : []
         const sun = c.filter(k => k.kind !== 'text' && (/\bsun(set)?\b/i.test(k.name) || effects(p, k).some(e => /synthHorizon|sunset/i.test(e.type)))), sunny = await seen(x, p, sun, { much: 5, fps: 5 }), shown = await seen(x, p, t.clips, { fps: 5 })
-        return { p, c, t, length, sun, sunny, shown, ending: ending.map(f => ({ left: length - f.t, light: average(f), most: f.rgb.reduce((a, b) => Math.max(a, b), 0) })), letters: letters.filter(Boolean), used: [...new Set(c.flatMap(k => effects(p, k)).map(e => e.type))] }
+        // (Sparkles are small, so the picture has to be larger for them. And what lies behind the sunset shines through when that gets dark, which doesn't count.)
+        const light = ending.map(f => average(f)), dusk = ending.findLast((_, i) => light[i] > Math.max(...light) * 0.9)?.t ?? 0
+        const star = k => k.props?.shape === 'star' || /[✨✦✧⭐]/u.test(text(k.props?.text)), sparkly = e => /bling|glint|glitter|sparkle|sparks|pixelStars/i.test(e.type), some = k => star(k) || (k.effects || []).some(sparkly)
+        const stars = c.filter(k => some(k) || inside(p, k).some(some)), without = k => star(k) || inside(p, k).some(some) ? [] : [{ ...k, effects: k.effects.filter(e => !sparkly(e)) }]
+        const twinkle = (await seen(x, p, stars, { much: 0.005, fps: 4, size: '50%', without })).filter(t => t <= dusk)
+        return { p, c, t, length, sun, sunny, shown, stars, twinkle, ending: ending.map((f, i) => ({ left: length - f.t, light: light[i], most: f.rgb.reduce((a, b) => Math.max(a, b), 0) })), letters: letters.filter(Boolean), used: [...new Set(c.flatMap(k => effects(p, k)).map(e => e.type))] }
       },
       checks: [
         ({ p, c, length }) => [near(length, 5, 0.3) && main(p).width === 1920 && main(p).height === 1080 && /dreams/i.test(p.name), c.length ? `“${p.name}” is ${main(p).width}x${main(p).height} and lasts ${say(length)} s` : 'there is no video'],
@@ -373,7 +379,7 @@ export default ({ clips }) => {
         ({ c, length, sun, sunny }) => [sunny[0] < 0.7 && sunny.at(-1) > length - 1.7 && sunny.length / 5 > length - 2.2, sunny.length ? `the synthwave sunset can be seen for ${say(sunny.length / 5)} of ${say(length)} s, from second ${say(sunny[0])} to ${say(sunny.at(-1) + 0.2)}` : sun.length ? 'the synthwave sunset can’t be seen' : `there is no synthwave sunset, only ${list(c.map(k => k.name))}`],
         ({ t, letters, shown, b = letters.at(-1) }) => [b?.wide > 34 && near(b.x, 50, 8) && near(b.y, 50, 12) && shown.length > 5, b ? `${t.found} is ${say(b.wide)} % as wide as the frame, and its middle is at ${say(b.x, b.y)} %${shown.length > 5 ? '' : ', but it can’t be seen'}` : t.found],
         ({ p, t, on = t.clips.flatMap(k => effects(p, k)).map(e => e.type) }) => [on.some(e => /chrome/i.test(e)), t.clips.length ? `on the title: ${list(on, 'no effect')}` : 'there is no title that could be of chrome'],
-        ({ c, used }) => [used.some(e => /bling|glint|glitter|sparkle|sparks|pixelStars/i.test(e)) || c.some(k => k.props?.shape === 'star' || /[✨✦✧⭐]/u.test(text(k.props?.text))), `the effects: ${list(used)}`],
+        ({ stars, twinkle, used }) => [twinkle.length > 0, twinkle.length ? `sparkles can be seen for ${say(twinkle.length / 4)} s` : stars.length ? 'the sparkles can’t be seen' : `nothing sparkles, the effects are: ${list(used)}`],
         // It starts small, or far away, comes to its size or place, and leaves it once more. (Letters that are typed start narrow, but as high as they stay.)
         ({ t, letters, a = letters[0], z = letters.at(-1) }) => [z && (a.wide < z.wide * 0.97 && (a.wide > z.wide / 2 || a.high < z.high * 0.9) && comesBack(letters.map(b => b.wide / z.wide * 100), 1.2) || ['x', 'y'].some(k => comesBack(letters.map(b => b[k]), 2.5))),
           z ? `how wide the title is, every tenth of a second, in % of how it stays: ${say(letters.filter((_, i) => i % 3 === 0 && i < 31).map(b => b.wide / z.wide * 100))}` : 'there is no title that could pop in'],
