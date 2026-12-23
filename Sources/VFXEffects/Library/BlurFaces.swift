@@ -4,7 +4,7 @@ extension BlurEffects {
     /// Its asset lists the faces: in the upper row the middle and half of the size of each, below how far it is tilted.
     static let hideFaces = EffectDef(
         "hideFaces", "Hide Faces", .blur,
-        about: "Finds every face by itself and covers it with a blur, blocks, a bar or a smiley that stays on it while people move. It can miss a face that is very small, turned away or mostly hidden: watch the clip once before it goes out.",
+        about: "Finds every face by itself and covers it with a blur, blocks, a bar or a smiley that stays on it while people move. It can miss a face that is very small, turned away or mostly hidden: watch the clip once before it goes out, and cover the rest with Censor.",
         tags: ["blur face", "blur faces", "face", "anonymous", "privacy", "pixelate face", "censor", "hide", "protect", "kids", "children", "people", "crowd", "witness", "interview", "mosaic", "emoji", "smiley", "automatic", "tracking", "unknown"],
         params: [
             .choice("look", "Look", "blur", [("blur", "Blur"), ("blocks", "Blocks"), ("bar", "Bar Over the Eyes"), ("oval", "Plain Oval"), ("smiley", "Smiley")], "What covers them"),

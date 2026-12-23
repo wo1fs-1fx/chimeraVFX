@@ -56,6 +56,19 @@ public extension Clip {
     }
 }
 
+public extension Comp {
+    /// Some clips are about to be deleted: what followed one of them follows what that followed, or nothing, and stays where it is.
+    ///   - now: the moment at which it does. Without one it is the middle of its time.
+    mutating func letGo(of gone: Set<ID>, _ e: Evaluator, at now: Double? = nil) {
+        for i in clips.indices where !gone.contains(clips[i].id) && clips[i].parent.map(gone.contains) ?? false {
+            var up = clip(clips[i].parent)
+            while let u = up, gone.contains(u.id) { up = clip(u.parent) }
+            let to = up
+            clips[i].hang(on: to?.id, e, at: now ?? clips[i].start + clips[i].duration / 2) { e.space(of: to, $0) }
+        }
+    }
+}
+
 /// The angles of a flat picture after its space was turned, stretched or tilted, and how much larger it is then.
 private struct Turned {
     var z: Double, tilt: Vec2, skew: Double, size: Vec2

@@ -3,7 +3,7 @@ import VFXCore
 extension BlurEffects {
     static let censor = EffectDef(
         "censor", "Censor", .blur,
-        about: "Hides a face, a license plate, a name or a whole person behind blocks, a strong blur or a bar; keyframe its position to follow someone who moves.",
+        about: "Hides a face, a license plate, a name or a whole person behind blocks, a strong blur or a bar. To stay on something that moves it needs Follow Something in the Video, in the Clip menu.",
         tags: ["hide", "face", "license", "plate", "number", "anonymous", "privacy", "pixelate", "mosaic", "blur face", "bar", "redact", "cover", "witness", "interview", "unknown", "tv", "swear", "nsfw"],
         params: [
             .choice("look", "Look", "blocks", [("blocks", "Blocks"), ("blur", "Blur"), ("bar", "Solid Bar")], "What covers it"),

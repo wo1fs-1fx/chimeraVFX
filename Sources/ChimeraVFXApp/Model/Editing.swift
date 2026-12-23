@@ -424,14 +424,20 @@ extension AppModel {
         if let m = mask, let k = lead { removeMask(m, on: k); return }
         let ids = Set(unlocked(clips).map(\.id)), id = compID
         guard !ids.isEmpty else { return }
-        edit(ids.count == 1 ? "Delete Clip" : "Delete Clips") { p in Timeline.remove(ids, ripple: ripple, comp: id, in: &p) }
+        edit(ids.count == 1 ? "Delete Clip" : "Delete Clips") { p in letGo(of: ids, in: &p); Timeline.remove(ids, ripple: ripple, comp: id, in: &p) }
     }
 
     /// Takes the selected clips out and leaves everything else where it is.
     func deleteLeavingGap() {
         let ids = Set(unlocked(clips).map(\.id)), id = compID
         guard !ids.isEmpty else { return }
-        edit("Delete and Leave Gap") { p in Timeline.lift(ids, comp: id, in: &p) }
+        edit("Delete and Leave Gap") { p in letGo(of: ids, in: &p); Timeline.lift(ids, comp: id, in: &p) }
+    }
+
+    /// What follows clips that are about to go stays where it is on the picture. (A title without what moved it is as it was before.)
+    private func letGo(of ids: Set<ID>, in p: inout Project) {
+        let c = comp, e = evaluator, t = StageScene.shown(self), held = ids.filter { i in c.clip(i).map { !Carrier.isOne($0) } ?? false }
+        _ = p.edit(c.id) { $0.letGo(of: held, e, at: t) }
     }
 
     /// Cuts the marked range out of everything and closes up. Music that runs on over it stays whole: it would jump.
@@ -581,7 +587,7 @@ extension AppModel {
     func reverse(_ on: Bool? = nil) {
         let list = unlocked(clips).filter { $0.kind.hasSourceTime }, ids = Set(list.map(\.id)), on = on ?? !list.allSatisfy(\.playsBackwards)
         guard !list.isEmpty else { return }
-        editComp("Reverse") { c in for i in c.clips.indices where ids.contains(c.clips[i].id) && c.clips[i].playsBackwards != on { c.clips[i].reverse() } }
+        editComp("Reverse") { c in for i in ids where c.clip(i)?.playsBackwards == !on { Timeline.reverse(i, in: &c) } }
     }
 
     func setSpeed(_ s: Double, gesture: String? = nil) {

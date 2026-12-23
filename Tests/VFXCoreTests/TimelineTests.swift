@@ -399,6 +399,75 @@ import Testing
         }.value
     }
 
+    /// A title follows an invisible clip whose keyframes go along with something in the video under it. Whatever is done to that video, they fit
+    /// the same pictures afterwards.
+    @Test func whatGoesAlongWithAVideoStaysInStep() {
+        /// c2 shows its file from 5 to 9 s between 4 and 8 s. What moves in it is at 100 times the time of the file.
+        func film() -> Project {
+            var p = project()
+            p.edit("main") { c in
+                var n = Clip(id: "n1", kind: .null, name: "Spot", lane: 2, start: 4.5, duration: 3.5)
+                n.props["position"] = Prop(.point(Vec2(550, 0)), keys: [Keyframe(0, .point(Vec2(550, 0))), Keyframe(3.5, .point(Vec2(900, 0)))])
+                n.notes = Clip.track(in: c.clip("c2")!)
+                c.clips.append(n)
+                c.clips[c.index("t1")!].parent = "n1"
+            }
+            return p
+        }
+        /// How far titles are from it at most, and for how long they go along with it.
+        func off(_ p: Project) -> (far: Double, long: Double) {
+            let c = p.comps[0]
+            var far = 0.0, long = 0.0
+            for t in c.clips where t.name == "Title" {
+                for i in 0..<Int((t.duration * 30).rounded()) {
+                    let at = t.start + Double(i) / 30
+                    guard let v = c.clips.first(where: { $0.lane == 0 && $0.contains(at) }), v.name == "Take 2", let n = c.clip(t.parent), n.contains(at) else { continue }
+                    far = max(far, abs(n.prop("position").keyed(at: at - n.start, path: false).point.x - 100 * v.pictureTime(at: at - v.start, frame: 1 / 30))); long += 1 / 30
+                }
+            }
+            return (far, long)
+        }
+        func check(_ what: String, _ long: Double, _ change: (inout Project) -> Void) {
+            var p = film()
+            change(&p)
+            let r = off(p)
+            // (Half a frame at double speed is three and a half.)
+            #expect(r.far < 3.5 && abs(r.long - long) < 0.05, "\(what): \(r)")
+        }
+        check("nothing", 2) { _ in }
+        for t in [3, 4.3, 5, 6.5] { check("its start goes to \(t)", t == 6.5 ? 1.5 : 2) { p in Timeline.trim("c2", atStart: true, to: t, comp: "main", in: &p) } }
+        check("another place", 2) { p in Timeline.move(["c2"], nextTo: "c1", after: false, comp: "main", in: &p) }
+        // (What begins with the part that is gone, and what runs on over it.)
+        check("a part of it is taken out", 1.3) { p in _ = Timeline.deleteRange(5.5, 6.2, comp: "main", in: &p) }
+        check("a part of it is taken out", 1.5) { p in _ = Timeline.deleteRange(4.8, 5.5, comp: "main", in: &p) }
+        for order in [["c2", "t1", "n1"], ["n1", "c2", "t1"]] {
+            check("cut twice, the middle deleted", 1.4) { p in
+                for t in [5.6, 6.2] {
+                    let here = p.comps[0].clips.filter { t > $0.start && t < $0.end }
+                    for id in order { if let k = here.first(where: { $0.name == p.comps[0].clip(id)?.name }) { Timeline.blade(k.id, at: t, comp: "main", in: &p) } }
+                }
+                Timeline.remove(Set(p.comps[0].clips.filter { $0.start > 5.5 && $0.end < 6.3 }.map(\.id)), comp: "main", in: &p)
+            }
+        }
+        func back(_ p: inout Project) { p.edit("main") { Timeline.reverse("c2", in: &$0) } }
+        check("backwards", 2) { p in back(&p) }
+        check("backwards and forwards again", 2) { p in back(&p); back(&p) }
+        check("slipped", 2) { p in Timeline.slip("c2", by: 0.6, comp: "main", in: &p) }
+        check("slipped backwards", 2) { p in back(&p); Timeline.slip("c2", by: 0.4, comp: "main", in: &p) }
+        for s in [0.5, 1.6, 2] { for keeps in [false, true] { check("\(s) times as fast\(keeps ? ", as long" : "")", min(2, keeps ? 4 / s - 1 : 3 / s)) { p in Timeline.setSpeed("c2", s, keepLength: keeps, comp: "main", in: &p) } } }
+
+        // One with a movement of its own, or that of another video, isn't cut: it waits with all of it.
+        for other in [nil, "Goes along with something in the video m9."] {
+            var p = film()
+            p.edit("main") { $0.clips[$0.index("n1")!].notes = other }
+            let was = p.comps[0].clip("n1")?.props
+            p.edit("main") { Timeline.reverse("c2", in: &$0) }
+            Timeline.trim("c2", atStart: true, to: 6.5, comp: "main", in: &p)
+            Timeline.setSpeed("c2", 2, comp: "main", in: &p)
+            #expect(p.comps[0].clip("n1")?.props == was && p.comps[0].clip("n1")?.duration == 3.5)
+        }
+    }
+
     @Test func liftLeavesAGap() {
         var p = project()
         Timeline.lift(["c2"], comp: "main", in: &p)

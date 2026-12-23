@@ -79,13 +79,14 @@ enum Track {
                 }
                 guard var n = null, let i = c.index(n.id) else { throw CommandError("The invisible clip isn't there any more.") }
                 found.write(on: &n, c, size: size, turn: turn)
+                n.notes = n.notes ?? Clip.track(in: k)
                 c.clips[i] = n
                 null = n
                 keys = n.prop("position").keys.count
                 let e = Evaluator(project: p, comp: c)
                 let hanging = roots(hung, c).filter { $0 != n.id }
                 for id in hanging { if let i = c.index(id) { c.clips[i].hang(on: n.id, e, at: mark.at) { Geometry.world(n, e, time: $0) } } }
-                if let side { put(hanging, side, of: mark, on: n, &c, p) }
+                if let side { put(hanging, side, of: mark, on: n, hair: what == "face" ? 0.55 : 0, &c, p) }
             }
             for s in spots { if let i = c.index(k.id) { keys = max(keys, write(found, s, on: &c.clips[i], c, p, goesOn: call.has("from"))) } }
             _ = p.edit(c.id) { $0 = c }
@@ -110,10 +111,15 @@ enum Track {
         }
         if let t = found.lostBefore, !found.wasStopped { s += " Before \(Show.time(t)) it isn't there\(found.lostAfter == nil ? ": \(why)" : "")." }
         for r in found.covered.prefix(3) { call.warn("From \(Show.time(r.lowerBound)) to \(Show.time(r.upperBound)) something is in front of it. There it goes on as it must have gone.") }
-        if let null {
-            let some = [0.1, 0.5, 0.9].map { (share: Double) -> String in (((first + (last - first) * share) * 100).rounded() / 100).short }
-            s += hung.isEmpty ? " Hang clips on it with \(Show.call("set", ["clip": "…", "set": ["parent": .string(null.id), "position": "0, 0"]])): their position counts from it then." : " Look at a few moments with render_frame at \"\(some.joined(separator: ", "))\"."
-        }
+        if let null, hung.isEmpty { s += " Hang clips on it with \(Show.call("set", ["clip": "…", "set": ["parent": .string(null.id), "position": "0, 0"]])): their position counts from it then." }
+        // Whoever sees only single pictures can tell from these whether it was the right thing.
+        func near(_ share: Double) -> Tracking.Place? { let t = first + (last - first) * share; return found.places.min { abs($0.t - t) < abs($1.t - t) } }
+        func percent(_ x: Double, of all: Double) -> Int { Int((x / all * 100 + 50).rounded()) }
+        let some = [0.1, 0.5, 0.9].compactMap(near), times = some.map { (($0.t * 100).rounded() / 100).short }
+        let there = some.map { "(\(percent($0.position.x, of: c.size.x)), \(percent($0.position.y, of: c.size.y)))" }
+        if found.places.count > 2 { s += " Look at render_frame with “at” \"\(times.joined(separator: ", "))\": its middle should be at \(Read.list(there)) percent of the frame there." }
+        let far = found.places.map { ($0.position - mark.middle).length }.max() ?? 0
+        if last - first > 0.5, far < c.size.x * 0.004 { call.warn("It hardly moves, by \(Read.count(Int(far.rounded(.up)), "pixel")) at most. If it does in the video, the box was beside it.") }
         func time(_ t: Double?) -> JSON { t.map { .number($0.tidyTime) } ?? .null }
         return CommandResult(s, data: ["null": null.map { .string($0.id) } ?? .null, "clip": .string(k.id), "from": time(first), "to": time(last), "at": time(mark.at), "box": spot(mark, c), "lost_after": time(found.lostAfter), "lost_before": time(found.lostBefore),
                                        "why": all ? .null : .string(found.wasStopped ? "stopped" : found.why.rawValue), "keyframes": .number(Double(keys)), "attached": .list(hung.map(\.id)),
@@ -128,6 +134,10 @@ enum Track {
 
     private static func clip(_ named: Clip?, _ at: Double?, _ old: Clip?, _ call: Call, _ f: Finder) throws -> Clip {
         if let named {
+            if named.kind == .comp {
+                let inner = f.project.comp(named.comp)?.clips.filter { $0.kind == .video } ?? []
+                throw CommandError("\(named.label) is a nested composition. \(inner.isEmpty ? "There is no video in it." : "Name the video in it: \(Finder.some(inner)).") What goes along has to be in there, too.")
+            }
             // The title was named, and it is what is to go along.
             if named.kind != .video { throw CommandError("\(named.label) is \(named.article). “clip” is the video in which something moves; what goes along with it is named in “attach”.") }
             return named
@@ -203,13 +213,14 @@ enum Track {
     }
 
     /// Lays clips on the thing or beside it, all of them as one.
-    private static func put(_ ids: [ID], _ side: String, of m: Tracking.Mark, on null: Clip, _ c: inout Comp, _ p: Project) {
+    ///   - hair: what is above the box and belongs to it, in parts of its height. A face ends at the forehead.
+    private static func put(_ ids: [ID], _ side: String, of m: Tracking.Mark, on null: Clip, hair: Double, _ c: inout Comp, _ p: Project) {
         var q = p
         _ = q.edit(c.id) { $0 = c }
         let all = ids.flatMap { id in [id] + c.clips.filter { $0.parent == id }.map(\.id) }, boxes = all.compactMap { id in c.clip(id).flatMap { k in Sizing.box(k, q, c, at: k.near(m.at)) } }
         guard let a = boxes.map(\.min.x).min(), let b = boxes.map(\.min.y).min(), let x = boxes.map(\.max.x).max(), let y = boxes.map(\.max.y).max() else { return }
         let gap = c.size.y * 0.015, half = Vec2((x - a + m.size.x) / 2 + gap, (y - b + m.size.y) / 2 + gap)
-        let to = m.middle + (["above": Vec2(0, -half.y), "below": Vec2(0, half.y), "left": Vec2(-half.x, 0), "right": Vec2(half.x, 0)][side] ?? .zero)
+        let to = m.middle + (["above": Vec2(0, -half.y - m.size.y * hair), "below": Vec2(0, half.y), "left": Vec2(-half.x, 0), "right": Vec2(half.x, 0)][side] ?? .zero)
         // From where they hang.
         let w = Geometry.world(null, Evaluator(project: q, comp: c), time: m.at).inverse, v = w * SIMD4(to.x - (a + x) / 2, to.y - (b + y) / 2, 0, 0), by = Vec2(v.x.tidy, v.y.tidy)
         for id in ids {

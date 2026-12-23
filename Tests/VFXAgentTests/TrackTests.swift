@@ -126,6 +126,27 @@ import simd
         #expect(try b.clip("c2") == shut && b.clip("c3").parent != nil)
     }
 
+    /// Somebody who sees only single pictures can tell from the answer whether it was the right thing.
+    @Test func theAnswerSaysWhereItMustBe() throws {
+        let b = try bench(), r = b.ok(["op": "track", "clip": "c2", "box": box(1), "at": 1, "to": 1.9])
+        let words = r.message.components(separatedBy: "with “at” ").last ?? "", halves = words.components(separatedBy: "its middle should be at"), numbers = CharacterSet(charactersIn: "0123456789.-").inverted
+        func all(_ s: String) -> [Double] { s.components(separatedBy: numbers).compactMap(Double.init) }
+        let times = all(halves[0]), there = all(halves.last ?? "")
+        try #require(times.count == 3 && there.count == 6, "\(r.message)")
+        for (i, t) in times.enumerated() { #expect(abs(there[2 * i] - (160 + 90 * t) / 6.4) < 1 && abs(there[2 * i + 1] - 50) < 1, "\(r.message)") }
+        #expect(times[0] < 0.4 && times[2] > 1.5 && r.warnings.isEmpty, "\(r.warnings)")
+        b.ok(["op": "undo"])
+
+        // Beside it nothing moves.
+        let still = b.ok(["op": "track", "clip": "c2", "box": "70, 20, 82, 40", "at": 1, "to": 1.9])
+        #expect(still.warnings.contains { $0.contains("hardly moves") }, "\(still.message) \(still.warnings)")
+        b.ok(["op": "undo"])
+
+        // Inside a nested clip: which video it is, and that what goes along belongs there.
+        let group = try #require(b.ok(["op": "nest", "clips": "c2"]).data["clip"]?.text)
+        b.no(["op": "track", "clip": .string(group), "box": box(1), "at": 1], "nested composition", "c2 “moving”", "in there, too")
+    }
+
     @Test func whatIsMissingIsSaid() throws {
         let b = try bench()
         b.no(["op": "track", "clip": "c2", "box": box(1)], "“at” is missing", "render_frame")
