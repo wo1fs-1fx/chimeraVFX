@@ -40,7 +40,11 @@ extension Op {
                 given["at"] = .array((1..<Int(n)).map { i -> JSON in .string("\(100 * Double(i) / Double(Int(n)))%") })
             }
             // "start": 2, "end": 3.5, and "at": 2, "end": 3.5
-            if let s = Stretch(given["at"].map { at in rest.merging(["from": at]) { a, _ in a } } ?? rest), given["at"] == nil || s.from != nil && s.to != nil, let e = Editing.either(s, given["clip"]) { throw e }
+            let ends = given["at"].map { at in rest.merging(["from": at]) { a, _ in a } } ?? rest
+            if let s = Stretch(ends), given["at"] == nil || s.from != nil && s.to != nil, !s.isBackwards {
+                for n in s.names { rest[n] = nil }
+                given["at"] = .object(ends.filter { s.names.contains($0.key) })
+            }
         }, run: Editing.split),
         Op("trim", .clips, .changes, "Makes a clip shorter or longer: what is between its new start and end stays. A piece out of the middle: delete_range", [
             Arg("clip", .clips, "Ids or names. Without it “end” is about the whole video", aliases: Arg.clips.aliases), Arg("start", .time, "New start, as a time on the timeline", aliases: ["from", "new_start"]), Arg("end", .time, "New end, as a time on the timeline; -2 takes its last two seconds off", aliases: ["to", "new_end", "until"]),
@@ -174,6 +178,9 @@ struct Stretch {
         (from, to, names) = (a?.value ?? span?.from, b?.value ?? span?.to, [a?.key, b?.key, span == nil ? nil : whole?.key].compactMap { $0 })
         if names.isEmpty || [from, to].allSatisfy({ $0.map { Read.number($0)?.value == 0 } ?? true }) { return nil }
     }
+
+    /// (A 0 is filled in by some for what they don't mean.)
+    var isBackwards: Bool { from.flatMap(Read.number).flatMap { a in to.flatMap(Read.number).map { $0.value <= a.value } } ?? false }
 }
 
 /// Commands that change clips that are there.
@@ -189,16 +196,25 @@ enum Editing {
     }
 
     /// A cut with a start and an end: what is between them goes, or it is all that stays. One of the two destroys most of a clip.
-    static func either(_ s: Stretch, _ clip: JSON?) -> CommandError? {
-        let one: JSON? = clip.map(isAll) ?? true ? Optional<JSON>.none : clip
-        // (A 0 is filled in by some for what they don't mean.)
-        if let a = s.from.flatMap(Read.number)?.value, let b = s.to.flatMap(Read.number)?.value, b <= a { return nil }
+    private static func either(_ s: Stretch, _ call: Call) throws -> CommandError {
+        let f = try call.finder(try call.project()), named = try call["clip"].map { isAll($0) ? [] : try f.clips($0) } ?? []
+        if f.comp.clips.isEmpty { return CommandError(f.roster()) }
         guard let a = s.from, let b = s.to else {
-            guard let t = s.from ?? s.to, let name = s.names.first else { return nil }
-            let way = one.map { Show.call("trim", ["clip": $0, s.to == nil ? "start" : "end": t]) } ?? (s.to == nil ? Show.call("delete_range", ["from": 0, "to": t]) : Show.call("trim", ["end": t]))
-            return CommandError("“\(name)” can mean two things here. To cut in two at that time: \(Show.call("split", one.map { ["clip": $0, "at": t] } ?? ["at": t])). To let \(one?.text ?? "the video") \(s.to == nil ? "begin" : "end") there: \(way).")
+            let t = s.from ?? s.to ?? 0, end = s.to == nil ? "start" : "end", ways = named.prefix(3).map { Show.call("trim", ["clip": .string($0.id), end: t]) }
+            let way = ways.isEmpty ? s.to == nil ? Show.call("delete_range", ["from": 0, "to": t]) : Show.call("trim", ["end": t]) : ways.joined(separator: ", then ")
+            return CommandError("“\(s.names.first ?? end)” can mean two things here. To cut in two at that time: \(call.again(["at": t])). To let \(named.isEmpty ? "the video" : Finder.some(Array(named.prefix(3)))) \(s.to == nil ? "begin" : "end") there: \(way).")
         }
-        return CommandError("A cut from \(a.text ?? "") to \(b.text ?? "") can mean two things. To take that part out: \(Show.call("delete_range", one.map { ["clip": $0, "from": a, "to": b] } ?? ["from": a, "to": b])). \(one.map { "To keep only that part: \(Show.call("trim", ["clip": $0, "start": a, "end": b]))." } ?? keeping(a, b))")
+        let two = "A cut from \(a.text ?? "") to \(b.text ?? "") can mean two things. "
+        guard named.count == 1 else { return CommandError("\(two)To take that part out\(named.isEmpty ? "" : " of the whole video"): \(Show.call("delete_range", ["from": a, "to": b])). \(keeping(a, b))") }
+        let id = JSON.string(named[0].id), from = try f.time(a, "from"), to = try f.time(b, "to")
+        do {
+            let part = try stretch(of: id, from, to, f, call), x = JSON.number(part.from.tidy), y = JSON.number(part.to.tidy)
+            return CommandError("\(two)To take that part out: \(Show.call("delete_range", ["clip": id, "from": x, "to": y])). To keep only that part: \(Show.call("trim", ["clip": id, "start": x, "end": y])).")
+        } catch {
+            // (Of a clip on another lane it says how that goes, and of one that doesn't run then which part of the video it is.)
+            let said = Show.error(error), lanes = "delete_range cuts all lanes. "
+            return CommandError(said.hasPrefix(lanes) ? "\(two)\(said.dropFirst(lanes.count)) To keep only that part: \(Show.call("trim", ["clip": id, "start": a, "end": b]))." : said)
+        }
     }
 
     /// The call that takes only something of a clip away and leaves the clip, by what a call names beside it.
@@ -486,6 +502,8 @@ enum Editing {
 
     static func split(_ call: Call) throws -> CommandResult {
         guard let j = call["at"] else { throw CommandError("Say where to cut.") }
+        // (Times of a start and an end, see `reading`.)
+        if let s = j.object.flatMap(Stretch.init) { throw try either(s, call) }
         let word = Easing.key(j.text ?? ""), scenes = ["scenes", "scene", "shots", "scenecuts"].contains(word)
         // Shots are looked for before the change, because it can take a while.
         var found: [ID: [Double]] = [:]
