@@ -229,6 +229,31 @@ import simd
         #expect(r.warnings.contains { $0.hasPrefix("Without a “start” the title c1–c4 fades at its end, from 4 s to 5 s.") }, "\(r)")
     }
 
+    /// The opacity of a title is set moment by moment, like that of a text: each joins those that are there. They multiplied each other, and a title that
+    /// began at 0 was never seen again.
+    @Test func opacityMomentByMoment() throws {
+        for (design, isSet) in ["clean line", "cinematic", "chapter", "glitch title", "word slam"].flatMap({ [($0, true), ($0, false)] }) {
+            let b = try bench(design), main = JSON.string(try #require(Titles.main(title(b))).id)
+            for (t, v) in [(0, 0), (1, 100), (3, 60)] as [(JSON, JSON)] {
+                b.ok(isSet ? ["op": "set", "clip": main, "at": t, "set": ["opacity": v]] : ["op": "animate", "clip": main, "property": "opacity", "keyframes": [["time": t, "value": v]]])
+            }
+            for (t, v) in [(1, 0), (2, 100), (4, 60)] as [(Double, Double)] {
+                for k in Titles.seen(title(b), b.c) where k.contains(t) { let now = value(k.id, "opacity", b, t); #expect(near(now, v), "\(design), \(k.label) at \(t): \(now)") }
+            }
+        }
+        // What was 0 all the time comes back as well.
+        let b = try bench()
+        b.ok(["op": "set", "clip": "title", "set": ["opacity": 0]])
+        b.ok(["op": "animate", "clip": "c3", "property": "opacity", "from": 0, "to": 100, "duration": 1])
+        let now = value("c3", "opacity", b, 3)
+        #expect(near(now, 100), "\(now)")
+        // In a batch one alone is told when no other came.
+        let c = try bench(), one: JSON = ["op": "animate", "clip": "c3", "property": "opacity", "keyframes": [["time": 1, "value": 50]]], two: JSON = ["op": "animate", "clip": "c3", "property": "opacity", "keyframes": [["time": 2, "value": 80]]]
+        func alone(_ steps: [JSON]) -> Bool { defer { c.ok(["op": "undo"]) }; return c.ok(["op": "batch", "commands": .array(steps)]).warnings.contains { $0.hasPrefix("One keyframe alone moves nothing: opacity of c3 is 50% all the time.") } }
+        let told = (alone([one]), alone([one, two]))
+        #expect(told == (true, false))
+    }
+
     @Test func keyframesOneByOne() throws {
         let b = try bench()
         let r = b.ok(["op": "set", "clip": "c3", "scale": 100, "at": 1])
