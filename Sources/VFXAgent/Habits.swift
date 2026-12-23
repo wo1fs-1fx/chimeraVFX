@@ -7,7 +7,7 @@ import VFXRender
 enum Habits {
     /// The command a word stands for; what goes with it is added to the arguments, unless something else was said.
     static func command(_ word: String, _ given: inout [String: JSON]) -> (op: Op, note: String)? {
-        guard let (name, more) = known(Easing.key(word), &given) ?? several(word, &given) ?? gone(word, &given) ?? library(word, given) ?? built(word, &given), let op = Op.find(name) else { return nil }
+        guard let (name, more) = known(Easing.key(word), &given) ?? switched(word, given) ?? several(word, &given) ?? gone(word, &given) ?? library(word, given) ?? built(word, &given), let op = Op.find(name) else { return nil }
         for (k, v) in more where !given.contains(where: { op.arg(k)?.answers(to: Easing.key($0.key)) ?? (Easing.key($0.key) == Easing.key(k)) }) { given[k] = v }
         let with = more.sorted { $0.key < $1.key }.map { "\"\($0.key)\": \($0.value.string())" }.joined(separator: ", ")
         if name == "delete_clips", hasSound(word) { return (taking(word, op), "“\(word)” is called set here, with \"muted\": true. For a clip that is only a sound it is delete_clips.") }
@@ -24,12 +24,6 @@ enum Habits {
         case "unmute", "unmuteclip": return ("set", ["muted": false])
         case "hide", "hideclip", "disable", "disableclip": return ("set", ["enabled": false])
         case "unhide", "unhideclip", "enable", "enableclip": return ("set", ["enabled": true])
-        // Of an effect it is the same: it stays on the clip.
-        case "disableeffect", "turnoffeffect", "switchoffeffect", "hideeffect", "deactivateeffect", "bypasseffect", "disablefilter", "turnofffilter": return ("set_effect", ["enabled": false])
-        case "enableeffect", "turnoneffect", "switchoneffect", "showeffect", "unhideeffect", "activateeffect", "enablefilter", "turnonfilter": return ("set_effect", ["enabled": true])
-        case "toggleeffect", "togglefilter": return ("set_effect", has("enabled", "on", "active", "visible") ? [:] : ["enabled": "toggle"])
-        case "disableeffects", "enableeffects", "disablealleffects", "enablealleffects", "disablefilters", "enablefilters":
-            return ("set_effect", ["enabled": .bool(key.hasPrefix("enable"))].merging(has("effect", "effects", "name", "type", "filter", "fx") ? [:] : ["effect": "all"]) { a, _ in a })
         case "lock", "lockclip": return ("set", ["locked": true])
         case "unlock", "unlockclip": return ("set", ["locked": false])
         case "flip", "flipclip", "mirror", "mirrorclip", "fliphorizontal": return ("set", ["flip": "horizontal"])
@@ -100,6 +94,26 @@ enum Habits {
             return ("trim", [:])
         default: return nil
         }
+    }
+
+    /// "disable_effect", "turn_off_all_effects", "bypass_glow": an effect goes off and on as a clip does, and stays where it is.
+    private static func switched(_ word: String, _ given: [String: JSON]) -> (String, [String: JSON])? {
+        var w = Op.words(word).filter { !["all", "the"].contains($0) }
+        guard let verb = w.first else { return nil }
+        let to: JSON
+        switch verb {
+        case "disable", "deactivate", "bypass", "hide": to = false
+        case "enable", "activate", "reenable", "unhide": to = true
+        case "toggle": to = "toggle"
+        case "turn", "switch":
+            guard let i = w.firstIndex(where: { ["off", "on"].contains($0) }) else { return nil }
+            to = .bool(w.remove(at: i) == "on")
+        default: return nil
+        }
+        let name = w.dropFirst().joined(separator: " "), all = ["effects", "filters"].contains(name)
+        guard all || ["effect", "filter", "fx"].contains(name) || Words.known(name, [.filter, .audio]) != nil else { return nil }
+        let isNamed = given.keys.contains { Op.find("set_effect")?.arg($0)?.name == "effect" }, isSaid = given.contains { ["enabled", "on", "active", "visible"].contains(Easing.key($0.key)) && $0.value.bool != nil }
+        return ("set_effect", (isSaid ? [:] : ["enabled": to]).merging(isNamed || ["effect", "filter", "fx"].contains(name) ? [:] : ["effect": .string(all ? "all" : name)]) { a, _ in a })
     }
 
     /// "trim_clips", "delete_items", "scale_layer": the same as for one clip, whatever clips are called elsewhere. (A layer can be a lane as well,

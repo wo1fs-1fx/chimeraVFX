@@ -38,7 +38,7 @@ extension Op {
             Arg("mask", .text, "Id of a mask of the clip: the effect only works inside it"), .called, .comp,
         ], aliases: ["apply_effect", "effect", "add_filter", "apply_filter"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow", "settings": ["amount": 60]], run: Effects.add),
         Op("set_effect", .effects, .changes, "Changes an effect that is on a clip, or switches it off and on", [
-            .clips, Arg("effect", .text, "Its id (e5), type or name; the last one on the clip without it", aliases: ["name", "type", "effect_id", "filter", "filter_name", "fx"]), Arg("settings", .object, "\(Arg.settings.help); describe_effect lists them", aliases: Arg.settings.aliases), .preset,
+            .clips, Arg("effect", .text, "Its id (e5), type or name; the last one on the clip without it", aliases: ["name", "type", "effect_id", "effects", "filter", "filter_name", "filters", "fx"]), Arg("settings", .object, "\(Arg.settings.help); describe_effect lists them", aliases: Arg.settings.aliases), .preset,
             Arg("enabled", .flag, "false switches it off without removing it", aliases: ["on", "visible", "active"]), Arg("mask", .text, "Only inside this mask; \"none\" for everywhere"),
             Arg("at", .time, "Sets keyframes at this second of the clip instead"), .called, .comp,
         ], aliases: ["rename_effect", "update_effect", "edit_effect", "change_effect", "set_effect_params", "set_effect_settings"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow", "settings": ["amount": 30]], run: Effects.set),
@@ -566,7 +566,7 @@ public enum Effects {
         // Where one works a second one finds nothing left to do, so it is the first that is changed.
         if list.count == 1, let d = try? def(list[0].name, kinds, "effect", over: first), d.stage == .shaky, case let had = on.compactMap({ k in k.effects.first { $0.type == d.id && $0.enabled }.map { (clip: k, effect: $0.id) } }), !had.isEmpty, had.count == on.filter(\.kind.isVisual).count {
             let s = list[0].settings.merging(all) { a, _ in a }, ready = list[0].preset ?? preset, who = "\(Finder.some(had.map(\.clip), 4)) \(had.count == 1 ? "has" : "have") \(d.name)\(had.count == 1 ? " (\(had[0].effect))" : "") already, and a second one would do nothing"
-            if !s.isEmpty || ready != nil, let x = call.handed(to: "set_effect", without: "effect", ["effect": .string(d.id), "settings": .object(s), "preset": .str(ready)], "\(who), so \(had.count == 1 ? "that one was" : "those were") changed.") { throw x }
+            if !s.isEmpty || ready != nil || mask != nil || called != nil, let x = call.handed(to: "set_effect", without: "effect", ["effect": .string(d.id), "settings": .object(s), "preset": .str(ready)], "\(who), so \(had.count == 1 ? "that one was" : "those were") changed.") { throw x }
             return CommandResult("Nothing was added: \(who). To change it: \(Show.call("set_effect", ["project": .string(try call.projectID()), "clip": .string(had.map(\.clip.id).joined(separator: ", ")), "effect": .string(had.count == 1 ? had[0].effect : d.id), "settings": ["smoothness": 80]])).", data: Editing.data(had.map(\.clip.id), ["effect": .string(had[0].effect)]))
         }
         var given: Set<String> = []
@@ -874,7 +874,8 @@ public enum Effects {
     }
 
     static func set(_ call: Call) throws -> CommandResult {
-        let name = try call.text("effect"), mask = try call.text("mask"), called = try call.text("called")
+        // ("glow, vhs" are two of them.)
+        let list = try call.names("effect"), several = list.count > 1 ? list : [], name = several.isEmpty ? list.first : nil, mask = try call.text("mask"), called = try call.text("called")
         var presetName = try call.text("preset"), settings = try call.settings()
         for r in call.takeRest() { settings[r.name] = r.value }
         // "settings": {"preset": "Tight"}, as add_effect takes it
@@ -887,7 +888,7 @@ public enum Effects {
         if on == false, presetName == nil, mask == nil, called == nil, settings.isEmpty, properties[Easing.key(name ?? "")] != .bool(true), case let clips = try call.finder(call.project()).editable(), clips.allSatisfy(\.effects.isEmpty) {
             return CommandResult("Nothing to switch off: \(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") no effects.", data: Editing.data(clips.map(\.id)))
         }
-        if on == nil, presetName == nil, mask == nil, called == nil, !settings.isEmpty, let d = try own(name, settings, call) ?? graded(name, settings, call) { throw d }
+        if on == nil, presetName == nil, mask == nil, called == nil, !settings.isEmpty, several.isEmpty, let d = try own(name, settings, call) ?? graded(name, settings, call) { throw d }
         if let name, !every, case let f = try call.finder(call.project()), case let clips = try f.editable(), clips.allSatisfy({ Finder.effect(name, $0) == nil }) {
             if let d = try property(name, settings.merging(presetName.map { ["preset": .string($0)] } ?? [:]) { a, _ in a }, on: on, call) { throw d }
             if Words.known(name, [.filter, .audio]) == nil, let to = Words.place(name, except: "set_effect", onto: true), ["add_transition", "apply_motion"].contains(to.command), let x = call.detour("effect", to) { throw x }
@@ -902,7 +903,13 @@ public enum Effects {
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), s = Setter(call: call, comp: f.comp.id)
             var done: [(clip: ID, changes: [String])] = [], ids: [ID] = [], without: [Clip] = [], odd: String?, held: [String] = [], some = false
-            for (k, name) in clips.flatMap({ (k: Clip) -> [(Clip, String?)] in every ? k.effects.map { (k, $0.id) } : [(k, name)] }) {
+            if let none = several.first(where: { n in clips.allSatisfy { Finder.effect(n, $0) == nil } }) { _ = try clips.count == 1 ? one(none, clips[0]) : nil; throw CommandError("None of these clips has an effect “\(none)”: \(Finder.some(clips)).") }
+            /// Those of a clip that are meant.
+            func meantOn(_ k: Clip) -> [String?] {
+                let l = every ? k.effects.map(\.id) : several.filter { Finder.effect($0, k) != nil }
+                return every || !l.isEmpty ? l : [name ?? several.first]
+            }
+            for (k, name) in clips.flatMap({ k in meantOn(k).map { (k, $0) } }) {
                 if clips.count > 1, (try? one(name, k)) == nil { without.append(k); continue }
                 let e = try one(name, k)
                 guard let d = EffectRegistry.shared[e.type] else { throw CommandError("The effect “\(e.type)” isn't in this version, so it can't be changed. remove_effect takes it off.") }
