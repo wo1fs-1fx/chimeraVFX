@@ -133,7 +133,8 @@ import VFXRender
             for (op, name) in [("export_video", "film.mp4"), ("render_frame", "still.png")] { b.ok(["op": .string(op), "file": place(name)]); b.ok(["op": "add_clip", "media": place(name), "duration": 0.2]) }
             let film = try Data(contentsOf: folder.appendingPathComponent("film.mp4")), still = try Data(contentsOf: folder.appendingPathComponent("still.png"))
             for name in ["film.mp4", "film.avi", "FILM.MP4", "film"] {
-                b.no(["op": "export_video", "file": place(name), "overwrite": true], "is used in this project, so nothing is written over it. Take another name: export_video {\"project\": \"trip\", \"file\": \"\(folder.path)/")
+                let r = b.no(["op": "export_video", "file": place(name), "overwrite": true], "is used in this project, so nothing is written over it. Take another name: export_video {\"project\": \"trip\", \"file\": \"\(folder.path)/")
+                #expect(r.warnings.isEmpty, "\(r.all)")
                 b.no(["op": "export_video", "project": "other", "file": place(name), "overwrite": true], "is used in the project “Trip”")
             }
             #expect(throws: CommandError.self) { try Exporter.export(b.project, to: folder.appendingPathComponent("Film.mp4"), ExportSettings(), media: MediaPool(), sound: Mixer(), subjects: nil) }

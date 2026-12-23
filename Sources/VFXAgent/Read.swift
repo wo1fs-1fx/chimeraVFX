@@ -89,7 +89,7 @@ enum Read {
             // "is a text clip" → "are text clips"
             var s = g.form.replacingOccurrences(of: "\u{1} is an? (\\w+) clip", with: "\u{1} are $1 clips", options: .regularExpression)
             if s != g.form { s = s.replacingOccurrences(of: " and has ", with: " and have ") }
-            for (a, b) in [("has", "have"), ("is", "are"), ("was", "were"), ("lies", "lie"), ("runs", "run"), ("goes", "go"), ("shows", "show"), ("appears", "appear"), ("had", "had"), ("fades", "fade"), ("fills", "fill"), ("stands", "stand"), ("also arrives", "also arrive")] { s = s.replacingOccurrences(of: "\u{1} \(a) ", with: "\u{1} \(b) ") }
+            for (a, b) in [("has", "have"), ("is", "are"), ("was", "were"), ("lies", "lie"), ("runs", "run"), ("goes", "go"), ("shows", "show"), ("appears", "appear"), ("had", "had"), ("also arrives", "also arrive"), ("fades", "fade"), ("fills", "fill"), ("stands", "stand")] { s = s.replacingOccurrences(of: "\u{1} \(a) ", with: "\u{1} \(b) ") }
             s = s.replacingOccurrences(of: ". Give it another", with: ". Give them another").replacingOccurrences(of: ". Change its ", with: ". Change their ").replacingOccurrences(of: "\u{1} arrives, in its first", with: "\u{1} arrive, in their first").replacingOccurrences(of: ", in its first ", with: g.form.hasPrefix("\u{1} also arrives") ? ", in their first " : ", in its first ")
             // Named once; a command further on takes all of them, or the first where it works on one clip.
             if let r = s.range(of: "\u{1}") { s = s.replacingCharacters(in: r, with: who) }
@@ -190,11 +190,22 @@ enum Read {
                 note("“\(name)”: \(quoted(j)) was read as \(v.short)\(s.unit == .none ? "" : [.percent, .degrees, .times].contains(s.unit) ? s.unit.rawValue : " " + s.unit.rawValue).")
                 return .number(v)
             }
+            // "noise": true is as much of it as is usual, and not 1 %.
+            let on = j.text.flatMap { Easing.key($0).isEmpty || Double($0) != nil ? nil : j.bool }
+            if !way, let on, !on || s.def.number != 0 {
+                note("“\(name)” is a number: \(quoted(j)) was read as \(s.describe(on ? s.def : .number(0)))\(on ? ", which is usual" : "").")
+                return on ? s.def : limited(0, s, name, note: note)
+            }
             if ["temperature", "warmth"].contains(s.id), s.range?.upperBound ?? 0 <= 100, let e = kelvin(name, j, { "\"\(s.id)\": \($0.short)" }) { throw e }
-            guard let n = number(j) else { throw fail(way ? "is a direction: left, right, up, down, or degrees" : "is a number\(bounds(s).map { " \($0)" } ?? "")") }
+            guard let n = number(j), on == nil else { throw fail(way ? "is a direction: left, right, up, down, or degrees" : "is a number\(bounds(s).map { " \($0)" } ?? "")") }
             // "size": "2x"
             if n.unit == "x", s.unit == .px, case let was = old.number, was != 0 {
                 note("“\(name)” is in px: \(quoted(j)) was read as \(n.value.short) times what it was, \((was * n.value).short) px.")
+                return limited(was * n.value, s, name, note: note)
+            }
+            // "noise": "0.5x" is half of what it is now. (Where 100 % is the thing itself, it is a share of that.)
+            if n.unit == "x", s.unit == .percent, !["opacity", "scale", "volume", "mix"].contains(s.id), case let was = old.number == 0 ? s.def.number : old.number, was != 0 {
+                note("“\(name)”: \(quoted(j)) was read as \(n.value.short) times what it was, \((was * n.value).tidy.short)%.")
                 return limited(was * n.value, s, name, note: note)
             }
             // Letters of 120 % are larger than they were. Of a small share only the frame can be meant.
@@ -250,6 +261,11 @@ enum Read {
             note("“\(name)”: \(quoted(j)) was read as \(((k * 100).rounded() / 100).short) times what it was, \(Show.value(old, s)) → \(Show.value(v, s)).")
             return v
         }
+        if was.count == 1, let d = step(t, s) {
+            let new = old.with(components: [was[0] + d]), v = s.coerce(new) ?? new, unit = s.unit == .none ? "" : (s.unit == .percent ? "" : " ") + s.unit.rawValue
+            note("“\(name)”: \(quoted(j)) was read as a change, \(Show.value(old, s)) \(d < 0 ? "-" : "+") \(abs(d).short)\(unit) = \(Show.value(v, s)).")
+            return v
+        }
         // (From 0 it comes to the same. Stops and decibels are often written with a plus.)
         let up = more && t.hasPrefix("+") && [.percent, .degrees].contains(s.unit) && was.contains { $0 != 0 }
         let own = ["+=", "-=", "*=", "/="].first { t.hasPrefix($0) }, bare = own == nil && s.id != "position" && (s.id == "scale" || up || s.range?.lowerBound ?? -1 >= 0)
@@ -269,7 +285,7 @@ enum Read {
             if ["*=", "/="].contains(sign) { d = n.unit == "%" ? d / 100 : d; return sign == "*=" ? v * d : d == 0 ? v : v / d }
             // Percent of what isn't counted in percent are a share of it, or of the frame for a place.
             if n.unit == "%", s.unit != .percent { d *= (s.id == "position" ? (i == 1 || name.hasSuffix(".y") ? scene.frame.y : scene.frame.x) : v) / 100 }
-            else if n.unit.isEmpty, s.unit == .percent, d < 1 { d *= 100 }
+            else if n.unit.isEmpty, s.unit == .percent, abs(d) < 1 { d *= 100 }
             // A mirrored picture gets larger by going further below zero.
             return v + (sign == "+=" ? d : -d) * (s.id == "scale" && v < 0 ? -1 : 1)
         }
@@ -320,8 +336,29 @@ enum Read {
         s.def.number == 0 && (s.id == "exposure" || s.unit == .decibels || s.unit == .percent && s.range?.lowerBound == -100 && !["tint", "balance", "corners", "height"].contains(s.id))
     }
 
+    /// The most that is usual. (Twice as much color as there was is a lot.)
+    private static func most(_ s: ParamSpec) -> Double? { (s.slider ?? s.range).map { isShare(s) && s.unit == .percent ? min(100, $0.upperBound) : $0.upperBound } }
+
+    /// What its two sides are called, as parts of the most it can be.
+    private static let sides: [String: [String: Double]] = [
+        "temperature": ["warm": 0.3, "hot": 0.6, "verywarm": 0.6, "cool": -0.3, "cold": -0.3, "icy": -0.6, "verycold": -0.6, "verycool": -0.6],
+        "exposure": ["bright": 0.2, "verybright": 0.4, "dark": -0.2, "dim": -0.2, "verydark": -0.4]]
+
+    /// "more", "a bit less" and "warmer" where 0 is as much as there was: so far from what it is now.
+    static func step(_ text: String, _ s: ParamSpec) -> Double? {
+        guard isShare(s), let top = most(s) else { return nil }
+        let own = ["temperature": ["warmer": "more", "hotter": "more", "colder": "less", "cooler": "less"], "exposure": ["brighter": "more", "lighter": "more", "darker": "less", "dimmer": "less"]][s.id] ?? [:]
+        guard let k = change(Op.words(text).map { own[$0] ?? $0 }.joined(separator: " ")) else { return nil }
+        let one = s.id == "exposure" ? (s.unit == .percent ? 30 : 0.6) : top * 0.35, far = max(k, 1 / k)
+        return (k < 1 ? -one : one) * (far < 1.3 ? 0.5 : far < 1.6 ? 1 : 2)
+    }
+
+    /// Whether a word says how much of it.
+    static func isAmount(_ text: String, _ s: ParamSpec) -> Bool { degree(text) != nil || change(text) != nil || step(text, s) != nil || sides[s.id]?[Easing.key(text)] != nil }
+
     private static func much(_ j: JSON, _ s: ParamSpec, _ scene: Scene) -> Double? {
-        guard let t = j.text, let d = degree(t), let top = (s.slider ?? s.range)?.upperBound else { return nil }
+        if isShare(s), let t = j.text, let part = sides[s.id]?[Easing.key(t)], let r = s.slider ?? s.range { return ((part < 0 ? -r.lowerBound : r.upperBound) * part * 100).rounded() / 100 }
+        guard let t = j.text, let d = degree(t), let top = most(s) else { return nil }
         let share = isShare(s), less: Double = ["low": 0.3, "weak": 0.3, "verylow": 0.6, "veryweak": 0.6, "minimal": 0.6][Easing.key(t)] ?? 0
         if share || s.unit == .degrees && s.def.number == 0, ["normal", "default", "regular", "standard", "average"].contains(Easing.key(t)) { return 0 }
         if share, less > 0, let v = (s.slider ?? s.range).map({ $0.lowerBound * less }) { return abs(v) >= 10 ? v.rounded() : (v * 100).rounded() / 100 }

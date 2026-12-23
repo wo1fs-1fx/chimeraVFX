@@ -409,6 +409,12 @@ enum Check {
             : item(", and its file isn't longer. Shorten the pictures, or add something for the rest.", nil)
     }
 
+    /// The call that puts clips in front of everything. A title goes there by one of its clips.
+    private static func forward(_ list: [Clip], _ p: Project, _ c: Comp) -> JSON {
+        let ids = list.map { Titles.main(Titles.parts($0.id, c))?.id ?? $0.id }.reduce(into: [ID]()) { if !$0.contains($1) { $0.append($1) } }
+        return ["op": "move", "project": .string(p.id), "clip": .string(ids.joined(separator: ", ")), "lane": "front"]
+    }
+
     /// Words that could be seen before and lie behind a picture that fills the frame now, as long as they last. So do pictures that were put behind it.
     static func buried(_ p: Project, since old: Project) -> [String] {
         p.comps.compactMap { c -> String? in
@@ -420,11 +426,10 @@ enum Check {
                 guard k.lane != 0, k.enabled, !c.lane(k.lane).hidden, isBehind(k, p, c), let o = was.clip(k.id), [.text, .shape].contains(k.kind) || o.lane != k.lane && [.image, .video, .comp].contains(k.kind) else { return false }
                 return !isSeen(k, p, c) && isSeen(o, old, was) && !c.clips.contains { $0.matte?.clip == k.id }
             }
-            if gone.isEmpty { return nil }
-            // (A title is one thing with the shapes that only cut its words, and goes along with any of its clips.)
-            let ids = gone.map { Titles.main(Titles.parts($0.id, c))?.id ?? $0.id }.reduce(into: [ID]()) { if !$0.contains($1) { $0.append($1) } }
+            guard !gone.isEmpty, let fix = forward(gone, p, c).object else { return nil }
+            // (A title is one thing with the shapes that only cut its words.)
             let names = Titles.grouped(gone + c.clips.filter { m in gone.contains { $0.matte?.clip == m.id } }, c).map(\.name), it = names.count == 1 ? "it" : "them", who = names.count > 4 ? "\(names.prefix(3).joined(separator: ", ")) and \(names.count - 3) more" : Read.list(names)
-            return "\(who.hasPrefix("the ") ? "T" + who.dropFirst() : who) can't be seen any more: a picture that fills the frame lies in front of \(it).\(gone.contains(where: c.isLocked) ? "" : " To have \(it) in front: \(Show.call("move", ["clip": .string(ids.joined(separator: ", ")), "lane": "front"])).")"
+            return "\(who.hasPrefix("the ") ? "T" + who.dropFirst() : who) can't be seen any more: a picture that fills the frame lies in front of \(it).\(gone.contains(where: c.isLocked) ? "" : " To have \(it) in front: \(Show.call("move", .object(fix.filter { !["op", "project"].contains($0.key) }))).")"
         }
     }
 
@@ -439,8 +444,9 @@ enum Check {
         let gone = Set(found.flatMap { $0.words.map(\.id) })
         func front(_ words: [Clip]) -> JSON? {
             let open = words.filter { !c.isLocked($0) }
+            // (Not in one line: a nil there would be a JSON null, and that is a fix.)
             if open.isEmpty { return nil }
-            return ["op": "move", "project": .string(p.id), "clip": .string(open.map(\.id).joined(separator: ", ")), "lane": "front"]
+            return forward(open, p, c)
         }
         /// A picture goes below words that have their lanes to themselves. From everywhere else the words come to the front.
         func way(_ m: Clip, _ words: [Clip]) -> JSON? {

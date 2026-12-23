@@ -433,7 +433,7 @@ final class Finder {
 
     func roster() -> String {
         // (What the steps of a batch made is gone when one of them fails.)
-        let all = comp.clips.sorted { $0.start < $1.start }, lasting = call.draft?.lasting(project.id), old = all.filter { lasting?.contains($0.id) ?? true }, new = all.filter { !(lasting?.contains($0.id) ?? true) }
+        let all = comp.clips.filter { !Carrier.isOne($0) }.sorted { $0.start < $1.start }, lasting = call.draft?.lasting(project.id), old = all.filter { lasting?.contains($0.id) ?? true }, new = all.filter { !(lasting?.contains($0.id) ?? true) }
         if all.isEmpty { return "The timeline is empty: add something with add_clip or add_text." }
         return "\(old.isEmpty ? "" : "Clips: \(Finder.some(old)). ")\(new.isEmpty ? "" : "\(Finder.some(new)) \(new.count == 1 ? "is" : "are") only there once the whole batch works. ")Lanes (\"lane 1\"), kinds (\"texts\") and \"all\" work too."
     }
@@ -479,7 +479,11 @@ final class Finder {
         }
         // "m10 “zebra25” video 1920×1080 0:04.00", "zebra25 (m10)": a line of the list as it stands there. (With two ids it is a list.)
         let words = Set(w.lowercased().split { !$0.isLetter && !$0.isNumber && !"/._-".contains($0) })
-        if words.count > 1, case let m = all.filter({ words.contains($0.id.lowercased()[...]) }), m.count == 1, k.contains(bare(m[0].name)) { return m }
+        if words.count > 1, case let m = all.filter({ words.contains($0.id.lowercased()[...]) }), m.count == 1, case let own = bare(m[0].name), k.contains(own) {
+            // (Nor when another name is in it: “m2 hills 2” is m2 or “hills 2”.)
+            let left = k.replacingOccurrences(of: own, with: " ").replacingOccurrences(of: m[0].id.lowercased(), with: " ")
+            if !all.contains(where: { let n = bare($0.name); return $0.id != m[0].id && n.count > 1 && (left.contains(n) || n.count > own.count && n.contains(own) && k.contains(n)) }) { return m }
+        }
         if w.contains("/") { let p = Tools.place(w).path; return all.filter { $0.path == p } }
         // “coast.wav” is another file than “coast.mp4”.
         let ending = (w as NSString).pathExtension, isFile = MediaProbe.kind(ending: ending) != nil
@@ -504,6 +508,8 @@ final class Finder {
     func called(_ w: String, like: Bool = false) -> [MediaItem] {
         let name = (w as NSString).lastPathComponent, k = Easing.key(name), kind = MediaProbe.kind(ending: (name as NSString).pathExtension)
         func stem(_ s: String) -> String { Easing.key((s as NSString).deletingPathExtension) }
+        // (“/a/x.mp4 then /a/y.mp4” are two, and the second alone would be half of what was asked for.)
+        if (w as NSString).deletingLastPathComponent.split(whereSeparator: { " \t\"'”’`".contains($0) }).contains(where: { MediaProbe.kind(ending: ($0 as NSString).pathExtension) != nil }) { return [] }
         let m = k.isEmpty ? [] : project.media.filter { Finder.file($0) == k }
         return m.isEmpty && like && kind != nil ? project.media.filter { $0.kind == kind && [stem($0.name), stem(($0.place as NSString).lastPathComponent)].contains(stem(name)) } : m
     }
@@ -731,11 +737,10 @@ final class Finder {
         if let e = c.effects.last(where: { e in Show.look(e).map { Easing.key($0) == k || $0 == Words.look(s)?.name } ?? false }) { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }
         if let d = Words.known(s, [.filter, .audio]) ?? Words.preset(s, [.filter, .audio]), d.id != ChimeraFX.effect, let e = c.effects.last(where: { $0.type == d.id }) { return e }
-        // A look has a name of its own, and another look isn't meant by it.
+        // (By the name of another look it isn't meant.)
         if let e = c.effects.last(where: { $0.type == ChimeraFX.effect }) {
-            let on = Effects.lookName(e).map(Easing.key), l = Words.look(s)
-            if k == on || k == on.map({ $0 + "look" }) || l.map({ Easing.key($0.name) == on }) ?? (Effects.behind(s) == "" || ["lut", "filter", "colorgrading", "colorcorrection"].contains(k)) { return e }
-            if l != nil { return nil }
+            if Words.look(s) != nil { return nil }
+            if Effects.behind(s) == "" || ["lut", "filter", "colorgrading", "colorcorrection"].contains(k) { return e }
         }
         // Whole words of its name: “rain” isn't in Film Grain.
         let w = Set(Op.words(s)).subtracting(["effect", "filter", "the"])

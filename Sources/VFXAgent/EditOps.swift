@@ -365,7 +365,11 @@ enum Editing {
             return ((done, ids, f.comp, p), "Set \(names.prefix(3).joined(separator: ", "))\(names.count > 3 ? "…" : "") of \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
         }
         let now = call.edited ?? p, c = now.comp(was.id)
-        if done.isEmpty { return CommandResult("\(call.limited ? "Nothing was changed:" : "Nothing to change:") \(Finder.some(all.compactMap { c?.clip($0) })) \(call.limited ? all.count == 1 ? "stays as it is" : "stay as they are" : "\(all.count == 1 ? "is" : "are") like that already").", data: data(all)) }
+        if done.isEmpty {
+            // (Of all clips, those that can have it: a song has no opacity.)
+            let clips = all.compactMap { c?.clip($0) }, able = clips.filter { k in every.contains { Finder.slot($0.name, k, note: { _ in }) != nil } }, all = able.isEmpty ? clips : able
+            return CommandResult("\(call.limited ? "Nothing was changed:" : "Nothing to change:") \(Finder.some(all)) \(call.limited ? all.count == 1 ? "stays as it is" : "stay as they are" : "\(all.count == 1 ? "is" : "are") like that already").", data: data(clips.map(\.id)))
+        }
         if let c {
             for d in done.prefix(12) { if let k = c.clip(d.clip) { Check.place(k, now, c).forEach(call.warn) } }
             func says(_ names: Set<String>) -> Bool { every.contains { names.contains(Easing.key($0.name)) } }
@@ -535,7 +539,9 @@ enum Editing {
             }
             // (What shows through one of them, or hangs on it, was cut with it.)
             let made = parts.flatMap { $0 }, along = p.comp(c.id)?.clips.map(\.id).filter { !old.contains($0) && !made.contains($0) } ?? []
-            return ((made, along, cuts, c.id, p), cuts == 1 ? "Split “\(clips[0].name)”" : "Split into \(made.count) clips")
+            // (A title is cut once, however many clips it is made of.)
+            let now = p.comp(c.id) ?? c, had = Titles.grouped(Titles.whole(clips, c), c).count, has = Titles.grouped(Titles.whole(made.compactMap(now.clip), now), now).count
+            return ((made, along, max(1, has - had), c.id, p), cuts == 1 ? "Split “\(clips[0].name)”" : "Split into \(made.count) clips")
         }
         if parts.isEmpty { return CommandResult("Nothing was cut: \(there).", data: data([])) }
         guard let c = p.comp(comp) else { return CommandResult("Done.") }
@@ -1092,10 +1098,10 @@ enum Editing {
         call.engine.dropped(lost.compactMap(\.media), of: p.id)
         let next = Timeline.lane(0, of: c).filter { $0.start > a - c.frame / 2 }
         var said = "Took out \(Show.span(a, b)) (\(Show.seconds(b - a)))."
-        if !lost.isEmpty { said += " \(Finder.some(lost, 6)) \(lost.count == 1 ? "was" : "were") all in there, so \(lost.count == 1 ? "it is" : "they are") gone." }
+        if !lost.isEmpty, case let l = Titles.some(lost, old, 6) { said += " \(Show.big(l.text)) \(l.count == 1 ? "was" : "were") all in there, so \(l.count == 1 ? "it is" : "they are") gone." }
         // (The end of a clip that was cut in two is a new clip.)
         let parts = c.clips.filter { k in old.clip(k.id) == nil && !next.prefix(4).contains { $0.id == k.id } }
-        if !parts.isEmpty { said += " New, because it was cut in two: \(Finder.some(parts, 6))." }
+        if !parts.isEmpty { said += " New, because it was cut in two: \(Titles.some(parts, c, 6).text)." }
         if !next.isEmpty { said += " After the cut: \(next.prefix(4).map { "\($0.label)\(old.clip($0.id) == nil ? " (new)" : "") \(Show.span($0))" }.joined(separator: ", "))\(next.count > 4 ? "…" : "")." }
         let main = Timeline.lane(0, of: old), whole = lost.filter { $0.lane == 0 && !Timeline.isGap($0) }
         // Music that lost a piece: its end, or a jump in the middle of it. Six of twenty-four seconds were left, and nothing said so.

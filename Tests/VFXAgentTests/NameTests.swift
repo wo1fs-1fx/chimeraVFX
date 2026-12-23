@@ -216,7 +216,7 @@ import VFXRender
     @Test func whatIsAThingOfItsOwnIsNoEffect() throws {
         let b = try Bench.colors()
         for (n, words) in [("text", "add_text {\"text\": \"<your words>\", \"at\": 2, \"duration\": 2}"), ("music", "add_clip {\"media\": \"<the sound file>\"}"), ("sound effect", "list_effects {\"kind\": \"sounds\"}"), ("photo", "\"lane\": 1"), ("picture in picture", "\"scale\": 32"),
-                           ("transition", "add_transition {\"transition\": \"crossfade\", \"clip\": \"c2\"}"), ("animation", "apply_motion {\"clip\": \"c2\", \"motion\": \"fade in\"}"), ("speed up", "\"clip\": \"c2\", \"set\": {\"speed\": 2}}"),
+                           ("transition", "add_transition {\"transition\": \"crossfade\", \"clip\": \"c2\"}"), ("animation", "apply_motion {\"clip\": \"c2\", \"motion\": \"fade in\"}"), ("speed up", "only video, sound and nested compositions have a speed"),
                            ("background", "add_effect {\"clip\": \"c2\", \"effect\": \"backgroundBlur\"}"), ("background", "\"lane\": -1")] { b.no(["op": "add_effect", "clip": "c2", "effect": .string(n)], words) }
         b.no(["op": "add_effect", "clip": "c6", "effect": "text", "settings": ["text": "Bye"]], "set {\"clip\": \"c6\"")
         #expect(b.k("c2").effects.isEmpty && b.k("c6").prop("text").value.text == "Hello")
@@ -246,7 +246,7 @@ import VFXRender
     /// A look is known by its name, by a word for it, and by whole words of what is told about it. Letters inside other words say nothing, and nor do “on” or “light”.
     @Test func looksByOtherWords() throws {
         let b = try Bench.colors()
-        func on(_ k: ID) -> [String] { b.k(k).effects.compactMap(Effects.lookName) }
+        func on(_ k: ID) -> [String] { b.k(k).effects.compactMap { Show.look($0) } }
         for (w, n) in ["cinematic": "Golden Reel", "the Golden Reel look, please": "Golden Reel", "goldn reel": "Golden Reel", "teal/orange": "Teal Punch", "warm colors": "Honey Hour", "film noir look": "Hard Shadow", "day": "Daylight Studio", "postcard": "Old Postcard", "chimeraFX: Honey Hour": "Honey Hour", "Look - Silver": "Silver"] {
             b.ok(["op": "add_effect", "clip": "c1", "effect": "chimeraFX", "preset": .string(w)])
             #expect(on("c1") == [n], "\(w): \(on("c1"))")
@@ -279,18 +279,19 @@ import VFXRender
         for j in [["op": "apply_look", "look": "none"], ["op": "apply_look", "look": "original colors"], ["op": "set_effect", "effect": "chimeraFX", "preset": "none"], ["op": "set_effect", "effect": "chimeraFX", "settings": ["look": "off"]]] as [[String: JSON]] {
             b.ok(["op": "apply_look", "clip": "c1", "look": "Honey Hour"])
             let j = JSON.object(j.merging(["clip": "c1"]) { $1 })
-            #expect(b.ok(j).message.hasSuffix("ChimeraFX Look removed.") && b.k("c1").effects.isEmpty)
+            let text = b.ok(j).message
+            #expect(text.contains("“Honey Hour” (e") && text.hasSuffix(", ChimeraFX Look) removed.") && b.k("c1").effects.isEmpty, "\(text)")
             #expect(b.ok(j).message.hasPrefix("Nothing to take off: c1"))
         }
         // The name it was given stays with it.
         #expect(b.ok(["op": "add_effect", "clip": "c1", "effect": "chimeraFX", "preset": "cinematic", "called": "My grade"]).message.contains("called “My grade”"))
         b.ok(["op": "add_effect", "clip": "c1", "effect": "Hard Shadow", "called": "Darker"])
-        #expect(b.k("c1").effects.map(\.name) == ["Darker"] && b.k("c1").effects.compactMap(Effects.lookName) == ["Hard Shadow"])
+        #expect(b.k("c1").effects.map(\.name) == ["Darker"] && b.k("c1").effects.compactMap { Show.look($0) } == ["Hard Shadow"])
         let m = b.ok(["op": "add_mask", "clip": "c1", "shape": "circle"]).data["mask"]?.text ?? ""
         b.ok(["op": "apply_look", "clip": "c1", "look": "Silver", "mask": .string(m), "called": "Face"])
         #expect(b.k("c1").effects.map(\.name) == ["Darker", "Face"] && b.k("c1").effects.map(\.mask) == [nil, m])
         let r = b.ok(["op": "apply_look", "clip": "c2", "look": "Silver", "at": 2.5, "duration": 1]), k = b.k(r.clip)
-        #expect(k.kind == .adjustment && k.start == 2.5 && k.duration == 1 && k.effects.compactMap(Effects.lookName) == ["Silver"] && r.warnings.contains { $0.contains("it is an adjustment clip over c2") }, "\(r.all)")
+        #expect(k.kind == .adjustment && k.start == 2.5 && k.duration == 1 && k.effects.compactMap { Show.look($0) } == ["Silver"] && r.warnings.contains { $0.contains("it is an adjustment clip over c2") }, "\(r.all)")
         b.no(["op": "apply_look", "clip": "all", "look": "Silver", "at": 1, "duration": 1], #"add_adjustment {"#, #""look": "Silver""#)
     }
 
@@ -390,7 +391,7 @@ import VFXRender
             #expect(value("colorAdjust", [id: .string(word)], id) == v, "\(id) \(word)")
         }
         #expect(value("colorAdjust", ["contrast": "normal", "tint": "low"], "contrast") == nil && value("motionTile", ["speed": "low"], "speed") == 40 && value("hueSaturation", ["brightness": "low"], "brightness") == -30 && value("lensDistortion", ["corners": "low"], "corners") == 20)
-        #expect(b.ok(["op": "set", "clip": "c2", "contrast": "low"]).message.contains("contrast -30%") && b.ok(["op": "set", "clip": "c2", "temperature": "warm"]).warnings.contains("“temperature” takes a number here, so “warm” was ignored."))
+        #expect(b.ok(["op": "set", "clip": "c2", "contrast": "low"]).message.contains("contrast -30%") && b.ok(["op": "set", "clip": "c2", "saturation": "vivid"]).warnings.contains("“saturation” takes a number here, so “vivid” was ignored."))
         func now(_ v: String, _ id: String = "contrast") -> Double? { b.ok(["op": "set_effect", "clip": "c2", "effect": "colorAdjust", "settings": [id: .string(v)]]); return b.k("c2").effects.last?.params[id]?.value.number }
         #expect(now("30") == 30 && now("+10") == 40 && now("+2") == 42 && now("-10") == -10 && now("1", "exposure") == 1 && now("+0.5", "exposure") == 0.5)
         #expect(b.ok(["op": "set", "clip": "c2", "exposure": "+1"]).warnings == ["“colorAdjust.exposure”: “+1” was read as the value 1. For so much more than there was write “+=1”."])
@@ -399,6 +400,19 @@ import VFXRender
         let moves = b.k("c2").effects.last?.params["contrast"]?.keys ?? []
         #expect(moves.map(\.v) == [.number(20), .number(40)])
         for v in [5600, "3200K"] as [JSON] { b.no(["op": "set_effect", "clip": "c2", "effect": "colorAdjust", "settings": ["temperature": v]], "isn't in Kelvin", "Warmer: \"temperature\": 30. Colder: \"temperature\": -30.") }
+    }
+
+    /// “More contrast” and “warmer” start from what there is, “warm” and “dark” are so much in themselves.
+    @Test func moreContrastAndWarmer() throws {
+        let b = try Bench.colors()
+        func now(_ v: String, _ id: String = "contrast") -> Double? { b.ok(["op": "set", "clip": "c1", id: .string(v)]); return b.k("c1").effects.last?.params[id]?.value.number }
+        #expect(now("more") == 35 && now("a bit less") == 17.5 && now("much more") == 87.5 && now("less", "saturation") == -35 && now("high", "saturation") == 70)
+        #expect(now("warm", "temperature") == 30 && now("warmer", "temperature") == 65 && now("cold", "temperature") == -30 && now("dark", "exposure") == -0.6 && now("a bit brighter", "exposure") == -0.3)
+        #expect(b.ok(["op": "set", "clip": "c1", "contrast": "less"]).warnings == ["“colorAdjust.contrast”: “less” was read as a change, 87.5% - 35% = 52.5%."])
+        // A look counts in the same way.
+        #expect(b.ok(["op": "apply_look", "clip": "c2", "temperature": "warm", "contrast": "more"]).message.contains("Contrast (+28%), Warm / Cool (Warmer 30)"))
+        #expect(b.ok(["op": "apply_look", "clip": "c2", "temperature": "warmer"]).message.contains("Warm / Cool (Warmer 65)"))
+        b.no(["op": "set_effect", "clip": "c1", "effect": "colorAdjust", "settings": ["tint": "more"]], "“colorAdjust.tint” is a number from -100 to 100%, not “more”")
     }
 
     /// The values of a look go from -100 to 100, and 0 changes nothing. What is counted in another way is read so or refused, and what goes too far is told.
@@ -412,6 +426,9 @@ import VFXRender
         look(["contrast": 1.2, "saturation": 1.3], "Contrast (+16%), Saturation (Sat 130%)", "“contrast” counts from 0, where nothing changes: 1.2 was read as 20.", "“saturation” counts from 0, where nothing changes: 1.3 was read as 30.")
         look(["contrast": "110%", "saturation": 80], "Contrast (+8%), Saturation (Sat 180%)", "“contrast” counts from 0, where nothing changes: 110% was read as 10.")
         look(["brightness": 200], "Exposure (+1.00 stops)")
+        // A brightness of 1.2 is a fifth more, an exposure of 1.2 is in stops.
+        look(["brightness": 1.2], "Exposure (+0.26 stops)", "“exposure” counts from 0, where nothing changes: 1.2x was read as 13.2.")
+        look(["exposure": 1.2], "Exposure (+1.20 stops)", "“exposure” 1.2 was read as stops: 60, where 50 is one stop.")
         look(["contrast": "low", "grain": "strong", "vignette": "none"], "Contrast (-24%), Film Grain (70%", "“contrast”: “low” was read as -30%.")
         look(["glow": 150, "temperature": 400], "Warm / Cool (Warmer 100)", "“glow” goes from 0 to 100, so 150 became 100.", "“temperature” goes from -100 to 100, so 400 became 100.")
         for v in [5600, 3200, "6500K"] as [JSON] { b.no(["op": "apply_look", "clip": "c1", "temperature": v], "isn't in Kelvin", #""clip": "c1", "temperature": 30}"#, #""clip": "c1", "temperature": -30}"#) }

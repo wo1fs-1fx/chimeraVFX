@@ -360,7 +360,7 @@ final class Call {
             if op.name == "set", said["set"] == nil, !rest.isEmpty, wrong.isEmpty { said["set"] = .object(rest) }
             let f = op.use == .none ? nil : try finder(try project()), e = try Missing.example(op, said, f)
             // Which clip is meant only the one who asks can know.
-            let choice = f.flatMap { f in op.arg("clip")?.required ?? false && given["clip"] == nil && f.comp.clips.count > 1 ? "Clips: \(Finder.some(f.comp.clips.sorted { $0.start < $1.start })). " : nil } ?? ""
+            let choice = f.flatMap { f in op.arg("clip")?.required ?? false && given["clip"] == nil && f.comp.clips.count > 1 ? "Clips: \(Finder.some(f.comp.clips.filter { !Carrier.isOne($0) }.sorted { $0.start < $1.start })). " : nil } ?? ""
             return "\(choice)Example: \(e)"
         } catch { return Show.error(error) }
     }

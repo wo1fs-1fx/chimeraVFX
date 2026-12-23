@@ -80,7 +80,8 @@ struct Setter {
                 }
             }
         }
-        if out.isEmpty, let e = failures.first?.error ?? unfit.first?.error { throw e }
+        // (What others of them have, and had already, is no mistake.)
+        if out.isEmpty, let e = failures.first?.error ?? unfit.first(where: { !took.contains($0.name) })?.error { throw e }
         // (What none of them has was dropped without a word.)
         for u in unfit where !took.contains(u.name) {
             let near = (u.error as? UnknownProperty).map { e in "None of these clips has “\(u.name)”, so it was ignored.\(e.near.map { " Did you mean “\($0)”?" } ?? "")" }
@@ -287,7 +288,7 @@ struct Setter {
             guard let s = v.text?.lowercased(), let n = Palette.names.first(where: { $0 == s }) ?? ["red": "brick", "purple": "violet", "blue": "ice", "yellow": "amber", "orange": "amber", "pink": "rose", "gray": "slate", "grey": "slate"][s] else {
                 throw CommandError("“\(name)” is the color of the clip on the timeline: \(Read.list(Palette.names, "or")). To color the picture use an effect or a look (apply_look).")
             }
-            if Easing.key(name) == "color" { call.warn("This is the color of the clip on the timeline, and the picture looks as before. To color the picture use an effect or a look (apply_look).") }
+            if Easing.key(name) == "color" { call.warn("“label” is the color of the clip on the timeline; nobody sees it in the video. To color the picture use an effect or a look (apply_look).") }
             return change("label", k.color ?? "none", n) { $0.color = n }
         case "enabled", "visible", "shown", "active", "show": return try toggle("enabled", k.enabled) { $0.enabled = $1 }
         case "hidden", "disabled", "hide": return try toggle("enabled", k.enabled, inverted: true) { $0.enabled = $1 }
@@ -569,8 +570,8 @@ struct Setter {
         // "shadow": 1 only says that there should be one.
         let plain = v == .bool(true) || v.text == "true" || (number?.value == 1 && number?.unit == "" && e.id != "colorAdjust")
         if v.object == nil, !plain {
-            // (Also "low" and "strong".)
-            if number != nil || v.text.map({ Read.degrees[Easing.key($0)] != nil }) ?? false { settings[key == "brightness" ? key : e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
+            // (Also "low", "strong" and "warm".)
+            if number != nil || v.text.flatMap({ w in d.param(e.amount).map { Read.isAmount(w, $0) } }) ?? false { settings[key == "brightness" ? key : e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
             else if let w = v.text, !w.isEmpty, v.bool == nil { call.warn("“\(key)” takes a number here, so “\(w)” was ignored.") }
         }
         if let old { return try Settings.read(settings, d, note: call.warn).compactMap { try set(k.id, "\(old.id).\($0.spec.id)", $0.value, in: &p) }.joined(separator: ", ") }

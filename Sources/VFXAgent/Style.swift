@@ -75,7 +75,7 @@ enum Style {
 
         /// What more and less come to for an effect that has these values.
         mutating func count(from now: [String: Prop], _ d: EffectDef) {
-            for (id, how) in than { if let s = d.param(id) { set(s, Style.amount(s, how.much, now: now[id]?.value.number ?? s.def.number, bit: how.bit), how) } }
+            for s in d.params { if let how = than[s.id] { set(s, Style.amount(s, how.much, now: now[s.id]?.value.number ?? s.def.number, bit: how.bit), how) } }
         }
 
         /// “More glow”: as it comes where there is none, and more than there is where there is one.
@@ -91,6 +91,8 @@ enum Style {
         /// Less of what bends or moves the picture is a smaller move: mixed with the picture as it was, everything would be there twice.
         private mutating func mix(_ percent: Double, _ how: Dose? = nil) {
             if let d = def, [.distort, .blur, .time].contains(d.category), let s = Settings.whole(d) { return set(s, s.def.number * percent / 100, how) }
+            // (A sound can't always be mixed with how it was: it gets less of everything.)
+            if let d = def, d.param("mix") == nil { return (d.param("blend").map { [$0] } ?? d.params.filter { $0.kind == .number && $0.unit == .percent && $0.range?.lowerBound == 0 }).forEach { set($0, $0.def.number * percent / 100, how) } }
             ops = ops.map { Style.scaled($0, percent / 100) }
             if kind == .stack { share = percent }
             than["mix"] = def == nil ? nil : how.flatMap { $0.isThan ? $0 : nil }
@@ -158,7 +160,7 @@ enum Style {
         look Golden Reel + effect filmGrain: film, film look, filmic, analog, analogue, 35mm, kodak, film photo, shot on film, on film
         look Old Postcard + effect filmGrain: vintage, nostalgic, nostalgia, 70s, 1970s, seventies, aged, old
         stack Found Postcard: old photo, old photograph, old picture, antique, antique photo
-        effect vhs: 80s, 1980s, eighties, retro, videotape
+        effect vhs: 80s, 1980s, eighties, retro, videotape, lofi, lo fi
         effect camcorder: 90s, 1990s, nineties, home video, old home video, old video
         effect homeMovie: 50s, 60s, 1950s, 1960s, fifties, sixties, old home movie
         stack Silent Movie: 20s, 1920s, twenties, silent film, silent movie, old movie, charlie chaplin
@@ -178,6 +180,7 @@ enum Style {
         look North Light: cool colors, cool tones, cool colours, blue, bluish
         look Faded Denim: faded, washed out, matte, faded colors
         look After the Rain: muted, muted colors, desaturated
+        look Quiet Natural: natural, natural colors, natural colours, neutral, neutral colors
         effect goldenHour: golden hour, sunset, sunset light, evening sun, evening light, sunny, golden light, golden, summer
         stack Acid Garden: trippy, psychedelic, lsd, acid, acid trip, hallucination
         stack Warehouse Party: rave, nightclub, club, techno, warehouse party
@@ -194,6 +197,7 @@ enum Style {
         effect penHatching: manga
         effect pencilSketch: drawn, sketched, pencil drawing, leonardo da vinci, da vinci
         effect inkDrawing: line drawing
+        effect wordArt: 3d text, 3d title, 3d titles, 3d letters, 3d lettering
         effect toyBricks: lego, legos, lego bricks
         effect blocks3d: minecraft, voxel, voxels
         effect pocketConsole: gameboy, game boy
@@ -242,6 +246,7 @@ enum Style {
         turn half the speed and twice as long: slow motion, slow mo, slowmo, slowed, slowed down, half speed, half the speed, half as fast
         turn twice the speed and half as long: fast motion, sped up, double speed, twice as fast, twice the speed, double the speed
         turn backwards: backwards, backward, reversed, in reverse, reverse
+        turn normal speed: normal speed, original speed, regular speed, real speed, real time
         grade exposure 30: brighter, lighter, bright, more light
         grade exposure -30: darker, dark, dimmer, less bright, less light
         grade temperature 35: warmer
@@ -292,7 +297,7 @@ enum Style {
     private static let trouble: Set<String> = ["error", "errors", "problem", "problems", "trouble", "issue", "issues", "glitch", "glitches", "artifact", "artifacts", "line", "lines", "mark", "marks", "failure", "failures", "color", "colors", "colour", "colours"]
     /// Beside a style they say what it is anyway: an old VHS tape, a real CRT television.
     private static let same: Set<String> = ["old", "older", "real", "true", "classic", "typical", "authentic", "proper", "tape", "tv", "television", "screen", "monitor", "camera", "era", "time", "times", "days", "type", "tone", "touch"]
-    private static let not: Set<String> = ["no", "without", "not", "remove", "less", "minus", "dont", "drop", "lose", "never"]
+    private static let not: Set<String> = ["no", "without", "not", "remove", "less", "minus", "dont", "drop", "lose", "never", "delete", "disable"]
     /// “Not too strong a glow” is a glow, but “no strong glow” is none.
     private static let nots: Set<String> = ["not", "dont", "isnt", "arent", "shouldnt"]
     /// These are meant from what is there.
@@ -343,7 +348,7 @@ enum Style {
         case .look: return Words.look(w[1]).map(look)
         case .motion: return PresetRegistry.shared.motion(w[1]).map(motion)
         case .turn:
-            let ways: [String: JSON] = ["mirrored": ["mirrored": true], "upside down": ["rotation": 180], "backwards": ["reversed": true], "half the speed and twice as long": ["slowMotion": 0.5]]
+            let ways: [String: JSON] = ["mirrored": ["mirrored": true], "upside down": ["rotation": 180], "backwards": ["reversed": true], "half the speed and twice as long": ["slowMotion": 0.5], "normal speed": ["speed": 1]]
             return Part(words: "", kind: .turn, name: w[1], ops: [["op": "set", "set": ways[w[1]] ?? ["speed": 2]]])
         case .grade:
             let v = w[1].split(separator: " ").map(String.init)
@@ -381,6 +386,7 @@ enum Style {
         else if let n = Words.allStacks.first(where: { $0.word == k })?.name, let s = r.stack(n) { p = stack(s) }
         else if let s = r.stacks.first(where: { Easing.key($0.name) == k }) { p = stack(s) }
         else if let l = Words.look(k) { p = look(l) }
+        else if let d = EffectRegistry.shared.all.first(where: { $0.isOverlay && Easing.key($0.name) == k }) { p = overlay(d); p?.isCommon = true; return p }
         p?.isCommon = common.contains(k)
         return p
     }
@@ -407,31 +413,93 @@ enum Style {
             let out = w.contains("to")
             return Part(words: "", kind: .motion, name: "Fade \(out ? "to" : "from") \(w[w.count - 1].capitalized)", ops: [["op": "add_transition", "transition": .string("fade \(out ? "to" : "from") \(w[w.count - 1])"), "side": .string(out ? "end" : "start")]])
         }
-        // (“Split screen” and “stretch” are effects first. A transition is meant by its whole name, and by words for nothing else.)
+        // (“Split panels” and “stretch” are effects first. A transition is meant by its whole name, and by words for nothing else.)
         let d = Words.known(s, [.transition]), sure = ["cross", "wipe"].contains { a.hasPrefix($0) } || s == "dissolve" || w.contains("transition")
         return (sure ? d ?? Words.turned(s, [.transition]) : d.flatMap { w.count > 1 && Easing.key($0.name) == Easing.key(s) ? $0 : nil }).map { Part(words: "", kind: .motion, name: $0.name, ops: [["op": "add_transition", "transition": .string(s)]]) }
     }
 
-    /// What takes away all of a kind: “no effects”, “stop the movement”, “without music”.
-    private static let offs: [(names: Set<String>, what: String, op: String, more: [String: JSON])] = [
-        (["sound", "sounds", "audio", "music", "voice", "voices", "mute"], "To switch the sound off", "set", ["set": ["muted": true]]),
-        (["transition", "transitions"], "To take transitions off", "remove_transition", [:]),
-        (["movement", "movements", "motion", "animation", "animations", "keyframes"], "To take all movement off", "clear_animation", [:]),
-        (["grade", "grading", "look", "looks"], "To take the look off", "remove_effect", ["effect": "look"]),
-        (["effect", "effects", "filter", "filters", "style", "styles", "everything"], "To take all effects off", "remove_effect", ["effect": "all"])]
+    /// What takes away all of a kind: “no effects”, “stop the movement”, and who has some of it. The words in `also` say so themselves: “original colors”.
+    private static let offs: [(kind: Kind?, names: Set<String>, also: Set<String>, what: String, none: String, op: String, more: [String: JSON], has: (Clip, Finder) -> Bool)] = [
+        (nil, ["sound", "sounds", "audio", "music", "voice", "voices", "mute", "silence", "silent"], ["mute", "silence", "silent", "stop"], "To switch the sound off", "sound", "set", ["set": ["muted": true]], { k, f in f.project.isHeard(k, in: f.comp) }),
+        (.motion, ["transition", "transitions"], ["stop", "clear", "reset"], "To take transitions off", "transition", "remove_transition", [:], { k, _ in k.transitionIn != nil || k.transitionOut != nil }),
+        (.motion, ["movement", "movements", "motion", "animation", "animations", "keyframes"], ["stop", "clear", "reset"], "To take all movement off", "movement", "clear_animation", [:], { k, _ in k.props.values.contains { !$0.keys.isEmpty || $0.expression != nil } }),
+        (.look, ["grade", "grading", "look", "looks", "color", "colour", "colors", "colours"], ["original", "default", "normal", "reset"], "To take the look off", "look", "remove_effect", ["effect": "look"], { k, _ in k.effects.contains { $0.type == ChimeraFX.effect } }),
+        (.effect, ["effect", "effects", "filter", "filters", "style", "styles", "everything", "none", "nothing", "original", "default", "normal", "reset"], ["none", "nothing", "original", "default", "normal", "reset", "clear", "stop"], "To take all effects off", "effects", "remove_effect", ["effect": "all"], { k, _ in k.effects.contains { EffectRegistry.shared[$0.type]?.kind != .generator } })]
 
-    /// What to say about words for something that isn't done by a style: a frame that is held, captions, the opacity.
-    private static func elsewhere(_ words: String, _ call: Call?, _ f: Finder?) -> String? {
-        if let a = Habits.advice(words, instead: "style") { return "“\(words)” is no style. \(a)" }
-        let w = Op.words(words), clip = call?["clip"] ?? "all"
-        if dose(among: w)?.no != nil || w.contains("stop") || w.contains("mute") {
-            for (names, what, op, more) in offs where w.contains(where: names.contains) && w.allSatisfy({ names.contains($0) || filler.contains($0) || isMuch($0) || $0 == "stop" }) {
-                return "“\(words)” is no style. \(what): \(Show.call(op, .object(more.merging(["clip": clip]) { a, _ in a })))."
-            }
+    /// “Take the snow out”, “turn off the sound”, “get rid of the glow”
+    private static let taking: Set<String> = ["take", "turn", "switch", "get"], away: Set<String> = ["out", "off", "away", "rid"]
+
+    /// What to say about words for something that isn't done by a style: a frame that is held, captions, the opacity. With `none` only what no clip has was to go, and the text names that.
+    /// `beside`: what comes at the same time.
+    private static func elsewhere(_ words: String, _ call: Call?, _ f: Finder?, beside: [Part] = []) -> (text: String, none: Bool)? {
+        let w = Array(Op.words(words).drop { ["a", "an", "the"].contains($0) }), said = w.joined(separator: " "), clip = call?["clip"] ?? "all", all = f.flatMap { f in try? f.clips() }
+        let quiet = filler.subtracting(["slow", "slowly", "fast", "quick", "quickly"]).union(taking).union(away).union(["other", "else", "extra", "camera"]), rest = w.filter { !quiet.contains($0) && !isMuch($0) }
+        let own = rest.count == 1 ? ["faster": "speed", "slower": "speed", "louder": "volume", "quieter": "volume"][rest[0]] : nil
+        if let a = Habits.advice(own ?? said, instead: "style") { return ("“\(words)” is no style. \(a)", false) }
+        let goes = dose(among: w)?.no != nil || !taking.isDisjoint(with: w) && !away.isDisjoint(with: w)
+        /// The effects among these that are there, by their ids.
+        func remove(_ what: String, _ name: String, _ isOne: (EffectDef) -> Bool) -> (text: String, none: Bool) {
+            guard let f, let all else { return ("", false) }
+            let there = all.map { k in (clip: k, ids: k.effects.filter { EffectRegistry.shared[$0.type].map(isOne) ?? false }.map(\.id)) }.filter { !$0.ids.isEmpty }, ids = there.flatMap(\.ids), shut = there.map(\.clip).filter(f.comp.isLocked)
+            if ids.isEmpty { return (name, true) }
+            let way = Show.call("remove_effect", ["clip": .string(there.map(\.clip.id).joined(separator: ", ")), "effect": ids.count == 1 ? .string(ids[0]) : .list(ids)])
+            return ("“\(words)” is no style. \(what): \(shut.count == there.count ? "\(f.unlock(shut)), then " : "")\(way).", false)
         }
-        guard let op = Op.find(words), ["freeze_frame", "speed_ramp"].contains(op.name) else { return nil }
-        let example = try? Missing.example(op, call?["clip"].map { ["clip": $0] } ?? [:], f)
-        return "“\(words)” is a command of its own: \(example ?? op.name)."
+        // “No sound effects”, “no reverb”
+        if goes, !offs[0].names.isDisjoint(with: w), w.contains(where: ["effect", "effects", "filter", "filters"].contains), rest.allSatisfy(offs[0].names.contains) { return remove("To take the sound effects off", "sound effects") { $0.kind == .audio } }
+        if goes, !rest.isEmpty, named(rest.joined()) == nil, let d = Words.known(rest.joined(separator: " "), [.audio]) { return remove("To take \(d.name) off", d.name) { $0.id == d.id } }
+        if let o = offs.first(where: { o in w.contains { o.names.contains($0) } && (goes || w.contains { o.also.contains($0) }) && rest.allSatisfy { o.names.contains($0) || o.also.contains($0) } }) {
+            guard let f, let all else { return ("“\(words)” is no style. \(o.what): \(Show.call(o.op, .object(o.more.merging(["clip": clip]) { a, _ in a }))).", false) }
+            let some = Titles.whole(all, f.comp).filter { o.has($0, f) }, shut = some.filter(f.comp.isLocked), colors = beside.contains { [.look, .grade].contains($0.kind) }, moves = o.kind == .motion && beside.contains { $0.kind == .motion }
+            // What comes at the same time isn't what was to go. (And a look comes in place of the one that is there.)
+            if o.kind == .look, colors, some.isEmpty || beside.contains(where: { $0.kind == .look }) { return ("", true) }
+            if o.kind == .effect, !beside.isEmpty { return remove("To take off what was there", "other effects") { d in d.kind != .generator && !(colors && d.id == ChimeraFX.effect) && !beside.contains { $0.defs.contains { $0.id == d.id } } } }
+            if some.isEmpty { return ((moves ? "other " : "") + o.none, true) }
+            if moves { return ("The \(o.none) that was there stayed.", false) }
+            let way = Show.call(o.op, .object(o.more.merging(["clip": call.map(Effects.isAll) ?? true ? "all" : some.count == all.count ? clip : .string(some.map(\.id).joined(separator: ", "))]) { a, _ in a }))
+            return ("“\(words)” is no style. \(o.what): \(shut.count == some.count ? "\(f.unlock(shut)), then " : "")\(way).", false)
+        }
+        // (“Original sound” is no reason for sound waves.)
+        if !goes, w.contains(where: ["sound", "sounds", "audio", "voice", "voices"].contains), rest.allSatisfy({ offs[0].names.contains($0) || ["original", "clean", "better", "loud", "quiet", "natural"].contains($0) }) { return ("“\(words)” is no style. Sound effects: \(Show.call("list_effects", ["kind": "sounds"])).", false) }
+        // “Bold text” is no effect that makes letters of the picture.
+        let texts: Set<String> = ["text", "texts", "title", "titles", "lettering", "letters", "headline", "words"], written = all?.contains { $0.kind == .text } ?? false
+        if goes, !rest.isEmpty, rest.allSatisfy({ texts.contains($0) || ["caption", "captions", "subtitle", "subtitles"].contains($0) }) { return ("A style adds no texts\(written ? ", and those that are there stay" : "").", false) }
+        if !goes, w.contains(where: texts.contains), rest.allSatisfy({ texts.contains($0) || Words.colors.contains($0) || ["bold", "large", "small", "simple", "animated", "screen"].contains($0) }) {
+            return ("“\(words)” is no style. \(written ? "How a text looks is changed by set, with “font”, “size”, “color” and “weight”" : "Words on the picture are clips of their own: \(Show.call("add_title", ["texts": ["<your words>"], "at": 0, "duration": 3]))").", false)
+        }
+        // “Freeze the last frame”
+        let still = w.contains(where: ["freeze", "freezes", "frozen"].contains) && rest.allSatisfy { ["freeze", "freezes", "frozen", "frame", "frames", "still", "moment", "last", "first", "end", "start", "beginning"].contains($0) } ? Op.find("freeze_frame") : nil
+        if let op = still ?? Op.find(said), ["freeze_frame", "speed_ramp"].contains(op.name) {
+            let film = (all ?? []).filter { k in (still == nil ? k.kind.hasSourceTime : [.video, .comp].contains(k.kind)) && !(f?.comp.isLocked(k) ?? false) }, last = still != nil && w.contains { ["last", "end"].contains($0) }
+            var given: [String: JSON] = [:]
+            if let k = last ? film.max(by: { $0.end < $1.end }) : film.min(by: { $0.start < $1.start }) {
+                given["clip"] = .string(k.id)
+                if last { given["at"] = .number(k.end) } else if still != nil, w.contains(where: { ["first", "start", "beginning"].contains($0) }) { given["at"] = .number(k.start) }
+            }
+            let ready = (try? Missing.example(op, given, f)).flatMap { try? JSON.parse($0) }?.object
+            return ("“\(words)” is a command of its own: \(ready.map { o in Show.call(op.name, .object(o.filter { $0.key != "op" })) } ?? op.name).", false)
+        }
+        return goes ? nil : belongs(said, clip, all).map { ($0, false) }
+    }
+
+    /// Something of the library that is no style: a sound effect, the design of a title, a transition, a background.
+    private static func belongs(_ words: String, _ clip: JSON, _ all: [Clip]?) -> String? {
+        guard let p = Words.place(words, except: "style"), p.sure else { return nil }
+        let name = JSON.string(p.name)
+        switch p.command {
+        case "add_effect" where p.what == "a sound effect":
+            let some = all?.filter(\.kind.hasAudio)
+            if let some, some.isEmpty { return "“\(words)” is a sound effect, and \(Finder.some(all ?? [], 4)) can't be heard." }
+            return "“\(words)” is a sound effect: \(Show.call("add_effect", ["clip": some.map { $0.count < all?.count ?? 0 && clip != "all" ? .string($0.map(\.id).joined(separator: ", ")) : clip } ?? clip, "effect": name]))."
+        case "add_title": return "“\(words)” is a title: \(Show.call("add_title", ["title": name, "texts": ["<your words>"]]))."
+        // (Texts have no cuts between them, so it is for one of them.)
+        case "add_transition": return "“\(words)” is a transition for a cut: \(Show.call("add_transition", ["clip": all.flatMap { l in l.contains { $0.lane == 0 } ? nil : l.first.map { .string($0.id) } } ?? clip, "transition": name]))."
+        case "add_generator":
+            let own = "a picture of its own: \(Show.call("add_generator", ["generator": name]))."
+            guard all?.contains(where: \.kind.isVisual) ?? true, let q = nearest(words), let o = q.ops.first, let op = o["op"]?.text, op != "add_generator" else { return "“\(words)” is \(own)" }
+            return "“\(words)” can be the \(q.kind == .stack ? "effects" : q.kind == .motion ? "movement" : q.kind.rawValue) \(q.name): \(Show.call(op, .object(o.filter { $0.key != "op" }.merging(["clip": clip]) { a, _ in a }))). Or \(own)"
+        default: return nil
+        }
     }
 
     /// What comes nearest to words that are no name, by what the library says about its things. nil when that would be a guess.
@@ -463,7 +531,7 @@ enum Style {
         func add(_ p: Part) { if let i = parts.firstIndex(where: { $0.name == p.name }) { if !p.said.isEmpty { parts[i] = p } } else { parts.append(p) } }
         for phrase in clean(text.lowercased()).components(separatedBy: CharacterSet(charactersIn: ",;.!?:()[]{}\"“”„\n/+|")) {
             let w = phrase.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "&" }).map(String.init), and: Set = ["and", "with", "plus"]
-            var i = 0, from = 0, rest: [Int] = [], found = false, used: Set<Int> = [], also: Dose?
+            var i = 0, from = 0, rest: [Int] = [], found = false, used: Set<Int> = [], also: Dose?, went = without.count
             /// What these words stand for.
             func means(_ r: Range<Int>) -> Part? {
                 if let p = named(w[r].joined()) ?? (r.count == 2 ? overlay(w[r.lowerBound], w[r.lowerBound + 1]) : nil) { return p }
@@ -482,10 +550,12 @@ enum Style {
                 if used.contains(j) || filler.contains(w[j]) || Words.colors.contains(w[j]) { return false }
                 return !(isListed(j..<j + 1) || j > 0 && isListed(j - 1..<j + 1) || j + 1 < w.count && isListed(j..<j + 2))
             }
-            // “Freeze frame” isn't about frames.
-            let whole = w.drop { ["a", "an", "the", "add"].contains($0) || and.contains($0) }.joined(separator: " ")
-            if !exact, elsewhere(whole, nil, nil) != nil, means(0..<w.count) == nil { unknown.append(whole); continue }
+            // “Freeze frame” isn't about frames. (But “no silent movie” is about a silent movie.)
+            let whole = w.drop { $0 == "add" || and.contains($0) }.joined(separator: " ")
+            func isName(_ k: String) -> Bool { table[k] != nil || named(k).map { Easing.key($0.name) == k } ?? false }
+            if !exact, elsewhere(whole, nil, nil) != nil, means(0..<w.count) == nil, !w.indices.contains(where: { i in !not.contains(w[i]) && (2...6).contains { i + $0 <= w.count && isName(w[i..<i + $0].joined()) } }) { unknown.append(whole); continue }
             while i < w.count {
+                if !exact, w[i] == "freeze" { let n = i + 1 < w.count && w[i + 1].hasPrefix("frame") ? 2 : 1; unknown.append(w[i..<i + n].joined(separator: " ")); i += n; from = i; continue }
                 let n = (1...min(6, w.count - i)).reversed().first { n in
                     // “a soft glow” is a glow: a word for how much is no style of its own in front of one.
                     n > 1 ? means(i..<i + n) != nil : !((few.contains(w[i]) || many.contains(w[i])) && starts(i + 1)) && means(i..<i + 1) != nil
@@ -505,12 +575,12 @@ enum Style {
                 }
                 // “It looks old” is a style, an old camcorder is a camcorder.
                 if n == 1, w[i] == "old", !next.isEmpty, !after.contains(next) { i += 1; continue }
-                if n == 1, found, lead.isEmpty, kinds.contains(w[i]) { i += 1; from = i; continue }
+                if n == 1, found, lead.isEmpty, kinds.contains(w[i]) || after.contains(w[i]) { i += 1; from = i; continue }
                 // Alone between two commas it can only be the style, unless it is what the video is of or made from.
                 let alone = !(0..<i).contains { isOther($0) || ["of", "from", "my", "our"].contains(w[$0]) } && !(i + n..<w.count).contains(where: isOther) && !things.contains(next)
                 // “No snow”, “take the snow out”, “get rid of the snow”. (“A not too strong glow” is one, but “not too dark” wants nothing to be darker.)
                 let gone = how.map { $0.much == .none || $0.much == .less && lead.last != "weaker" || $0.much == .half && !lead.contains("as") || $0.isFirm || $0.no != nil && p.kind == .grade } ?? false
-                    || lead.contains(where: ["take", "turn", "switch", "get"].contains) && ["out", "off", "away", "rid"].contains { $0 == next || lead.contains($0) }
+                    || lead.contains(where: taking.contains) && away.contains { $0 == next || lead.contains($0) }
                 var no = gone && p.ops[0]["effect"] != "cutout", words = w[i..<i + n].joined(separator: " ")
                 // “Less dark” is a little brighter.
                 if p.kind == .grade, how?.much == .less || how?.much == .half, let v = p.ops[0].first(where: { $0.value.double != nil }), let q = part("grade \(v.key) \(-(v.value.double ?? 0) / 2)") { (p, no, words) = (q, false, "less \(words)") }
@@ -545,7 +615,7 @@ enum Style {
                 found = !took.isEmpty
                 rest.removeAll(where: took.contains)
             }
-            let odd = rest.map { w[$0] }.filter { !filler.contains($0) && !isMuch($0) && Double($0) == nil && !(ends.contains($0) && parts.last?.kind == .motion) }
+            let odd = rest.map { w[$0] }.filter { !filler.contains($0) && !isMuch($0) && Double($0) == nil && !(ends.contains($0) && parts.last?.kind == .motion) && !(without.count > went && (taking.contains($0) || away.contains($0))) }
             if exact || odd.isEmpty { continue }
             // Beside a style that was found the other words only say more about it: “arcade CRT”.
             if found {
@@ -751,9 +821,15 @@ enum Style {
     static func run(_ call: Call) throws -> CommandResult {
         let text = try call.text("style") ?? "", (read, without, unknown, spare) = read(text, exact: try call.flag("exact") ?? false), replace = try call.flag("replace") ?? false
         let project = call.has("clip") ? try call.project() : try? call.project(), f = try project.map { try call.finder($0) }
-        let odd = unknown.filter { elsewhere($0, nil, nil) == nil }, other = unknown.compactMap { elsewhere($0, call, f) }.joined(separator: " ")
+        let told = unknown.map { (words: $0, other: elsewhere($0, call, f, beside: read)) }, odd = told.filter { $0.other == nil }.map(\.words), none = told.compactMap { $0.other.flatMap { $0.none && !$0.text.isEmpty ? $0.text : nil } }
+        // Nothing but what isn't there was to be taken off: that is no mistake.
+        let isNone = none.count == told.count && read.isEmpty && without.isEmpty && !none.isEmpty, all = f.flatMap { f in try? f.clips() } ?? []
+        let bare = none.isEmpty ? nil : "\(Finder.some(all, 4)) \(all.count == 1 ? "has" : "have") no \(Read.list(none.reduce(into: []) { l, n in if !l.contains(n) { l.append(n) } }, "or"))."
+        let other = (told.compactMap { $0.other.flatMap { $0.none ? nil : $0.text } } + (isNone ? [] : [bare].compactMap { $0 })).joined(separator: " ")
         if !odd.isEmpty, f == nil || !call.has("clip") || !read.isEmpty || !without.isEmpty { call.warn("Nothing in the library fits \(Read.list(odd.map { "“\($0)”" }, "or")). list_effects without a query shows all names.") }
-        if !spare.isEmpty { call.warn("\(Read.list(spare.map { "“\($0)”" })) \(spare.count == 1 ? "was" : "were") left out: nothing here can be set by \(spare.count == 1 ? "that word" : "these words").") }
+        // (“Glitch text” on texts says nothing that isn't so.)
+        let idle = spare.filter { s in !(["text", "texts", "title", "titles", "letters", "lettering"].contains(s) && !all.isEmpty && all.allSatisfy { $0.kind == .text }) }
+        if !idle.isEmpty { call.warn("\(Read.list(idle.map { "“\($0)”" })) \(idle.count == 1 ? "was" : "were") left out: nothing here can be set by \(idle.count == 1 ? "that word" : "these words").") }
         let data: [String: JSON] = ["parts": .array(read.map(\.json)), "without": .array(without.map(\.json)), "unknown": .list(unknown + spare)]
         guard let f, call.has("clip") else {
             if !other.isEmpty { call.warn(other) }
@@ -763,7 +839,10 @@ enum Style {
             if let project { ready["project"] = .string(project.id) }
             return CommandResult("This fits: \(read.map { what($0) }.joined(separator: "; ")).\(without.isEmpty ? "" : " To be left out: \(Read.list(without.map(\.name))).") Nothing was changed: “clip” says where it goes, like \(Show.call("style", .object(ready)))", data: .object(data))
         }
-        guard !read.isEmpty || !without.isEmpty else { throw CommandError(other.isEmpty ? "Nothing in the library fits “\(text)”. Try other words, or look with list_effects." : other) }
+        guard !read.isEmpty || !without.isEmpty else {
+            if isNone, let bare { return CommandResult("Nothing was changed: \(bare)", data: .object(data)) }
+            throw CommandError(other.isEmpty ? "Nothing in the library fits “\(text)”. Try other words, or look with list_effects." : other)
+        }
         if !other.isEmpty { call.warn(other) }
         let plan = try Plan(call, f, read, without)
         plan.make(replace: replace)
@@ -773,9 +852,10 @@ enum Style {
 
     /// A part in words: “warm → the look Honey Hour”.
     private static func what(_ p: Part) -> String {
-        let more = (p.details.isEmpty ? "" : " with \(Read.list(p.details))") + (p.lacks.isEmpty ? "" : " without \(Read.list(p.lacks))"), cut = p.ops.first?["op"] == "add_transition"
-        return "\(p.words) → \([.grade, .turn].contains(p.kind) ? p.name : "the \(cut ? "transition" : p.kind == .stack ? "effects" : p.kind == .motion ? "movement" : p.kind.rawValue) \(p.name)")\(more)"
+        let cut = p.ops.first?["op"] == "add_transition"
+        return "\(p.words) → \([.grade, .turn].contains(p.kind) ? "" : "the \(cut ? "transition" : p.kind == .stack ? "effects" : p.kind == .motion ? "movement" : p.kind.rawValue) ")\(full(p))"
     }
+    private static func full(_ p: Part) -> String { p.name + (p.details.isEmpty ? "" : " with \(Read.list(p.details))") + (p.lacks.isEmpty ? "" : " without \(Read.list(p.lacks))") }
 
     // MARK: On clips
 
@@ -848,7 +928,7 @@ enum Style {
             var odd: [(clips: [Clip], looks: Bool, words: [String])] = []
             for (p, fit) in zip(parts, fits) {
                 let rest = clips.filter { k in !fit.contains { $0.id == k.id } && !(all && [.audio, .null, .adjustment].contains(k.kind)) }, looks = all && [.look, .grade].contains(p.kind)
-                if rest.isEmpty || all && !looks && p.kind != .turn { continue }
+                if rest.isEmpty || p.ops.isEmpty || all && !looks && p.kind != .turn { continue }
                 if let i = odd.firstIndex(where: { $0.looks == looks && $0.clips.map(\.id) == rest.map(\.id) }) { odd[i].words.append("“\(p.words)”") } else { odd.append((rest, looks, ["“\(p.words)”"])) }
             }
             for o in odd {
@@ -912,8 +992,16 @@ enum Style {
 
         /// Where the effect is, what was said about it changes that one: a second one would lie over it, and the first could still be seen.
         private func effect(_ i: Int, _ o: [String: JSON], _ fit: [Clip]) {
-            guard let d = o["effect"]?.text.flatMap({ EffectRegistry.shared[$0] }) else { return }
-            let p = parts[i]
+            guard var d = o["effect"]?.text.flatMap({ EffectRegistry.shared[$0] }) else { return }
+            var p = parts[i], new = o
+            // A sound gets what goes by that name for the ear, and that has settings of its own.
+            if fit.allSatisfy({ $0.kind == .audio }), let s = Plan.heard(p.words, d) {
+                if !p.said.isEmpty { call.warn("\(Read.list(p.details)) is about \(d.name), which is for pictures. \(Finder.some(fit)) \(fit.count == 1 ? "has" : "have") the sound effect \(s.name) as it comes.") }
+                (p, d, new) = (Style.effect(s), s, ["effect": .string(s.id)])
+                p.words = parts[i].words
+                new["preset"] = [p.words, d.id, o["effect"]?.text ?? ""].lazy.compactMap { n in s.presets.first { Easing.key($0.name) == Easing.key(n) } }.first.map { .string($0.name) }
+                parts[i] = p
+            }
             // Bars and the display of a camera lie over several clips once.
             if fit.count > 1, ["cinemaBars", "viewfinder"].contains(d.id), let k = over([d.id]).first, k.start < from + f.comp.frame, k.end > to - f.comp.frame, let e = there(d.id, k) {
                 let (q, new) = change(p, o, e, d, k)
@@ -922,12 +1010,15 @@ enum Style {
             var lack: [Clip] = []
             for k in fit { if let e = there(d.id, k) { let (q, new) = change(p, o, e, d, k); note(i, q, k, new: new) } else { lack.append(k) } }
             if lack.isEmpty { return }
-            send("add_effect", lack, o)
+            send("add_effect", lack, new)
             for k in lack {
                 note(i, p, k, new: true)
                 on[k.id, default: []].append(Effect(id: "", type: d.id, params: (o["settings"]?.object ?? [:]).compactMapValues { $0.double.map { Prop(.number($0)) } }))
             }
         }
+
+        /// “VHS” for the ear is the wobble of a tape.
+        private static func heard(_ words: String, _ d: EffectDef) -> EffectDef? { [words, d.id].lazy.compactMap { Words.known($0, [.audio]) ?? Words.preset($0, [.audio]) }.first }
 
         private func there(_ type: ID, _ k: Clip) -> Effect? { (on[k.id] ?? k.effects).last { $0.type == type && $0.enabled && $0.mask == nil } }
 
@@ -951,7 +1042,7 @@ enum Style {
             // The bars of the cinema leave a strip of a picture that isn't wide.
             let tall = f.comp.width * 2 < f.comp.height * 3, want = s.effects.filter { !out.contains($0.type) && !(tall && $0.type == "cinemaBars") }
             var new: [Clip] = [], p = parts[i]
-            if p.share != nil, want.contains(where: { $0.type == "cinemaBars" }) { p.said = p.said.map { ($0.id, $0.text + ", but whole bars") } }
+            if p.share != nil, want.contains(where: { $0.type == "cinemaBars" }) { p.said = p.said.map { ($0.id, $0.text + ", except for the bars") } }
             for k in fit {
                 let had = self.had(s, k), lack = want.filter { e in !had.contains { $0.type == e.type } }
                 if had.isEmpty { new.append(k) } else { for e in lack { send("add_effect", [k], ["effect": .string(e.type), "settings": .object(e.params.mapValues(\.json))]) } }
@@ -965,23 +1056,40 @@ enum Style {
             if let share = p.share { for e in want where e.type != "cinemaBars" { send("set_effect", fit, ["effect": .string(e.type), "settings": ["mix": .number(share * (e.params["mix"]?.number ?? 100) / 100)]]) } }
         }
 
-        /// What a clip has of a stack: with its settings, and with others when something beside it is just as it comes.
+        /// What a clip has of a stack: with its settings, and with others when something beside it is just as it comes, or when most of it is only weaker or stronger.
         private func had(_ s: EffectStack, _ k: Clip) -> [Effect] {
             let fx = (on[k.id] ?? []).filter { $0.enabled && $0.mask == nil }
-            func same(_ e: (type: String, params: [String: Value])) -> Effect? { fx.last { $0.type == e.type && $0.params == e.params.mapValues { Prop($0) } } }
-            return s.effects.contains { same($0) != nil } ? s.effects.compactMap { e in same(e) ?? fx.last { $0.type == e.type } } : []
+            func same(_ e: (type: String, params: [String: Value]), but some: Set<ID> = []) -> Effect? {
+                fx.last { f in f.type == e.type && Set(f.params.keys).union(e.params.keys).subtracting(some).allSatisfy { f.params[$0] == e.params[$0].map { Prop($0) } } }
+            }
+            let much = s.effects.filter { e in EffectRegistry.shared[e.type].map { same(e, but: Set([Settings.main($0), Settings.whole($0)].compactMap { $0?.id } + ["mix"])) != nil } ?? false }.count
+            return s.effects.contains { same($0) != nil } || much >= min(3, s.effects.count) ? s.effects.compactMap { e in same(e) ?? fx.last { $0.type == e.type } } : []
         }
 
         /// Clips over this stretch that show one of these.
         private func over(_ types: Set<ID>) -> [Clip] { f.comp.clips.filter { k in k.enabled && k.start < to - f.comp.frame && k.end > from + f.comp.frame && k.effects.contains { types.contains($0.type) && $0.enabled } && [.adjustment, .solid].contains(k.kind) } }
 
+        /// What is locked has to be unlocked before that.
+        private func way(_ list: [Clip], _ call: String) -> String {
+            let shut = list.filter(f.comp.isLocked)
+            return shut.isEmpty ? call : "\(f.unlock(shut)), then \(call)"
+        }
+        private func stay(_ shut: [Clip]) {
+            let one = shut.count == 1
+            call.warn("\(Finder.some(shut)) \(one ? "is" : "are") locked and stayed as \(one ? "it was" : "they were"). To unlock \(one ? "it" : "them"): \(f.unlock(shut)).")
+        }
+
         private func overlay(_ i: Int, _ o: [String: JSON]) {
             guard let d = parts[i].def else { return }
-            let ready = o["preset"]?.text.flatMap { n in d.presets.first { $0.name == n } }?.values ?? [:]
-            if let k = over([d.id]).first(where: { k in k.start < from + f.comp.frame && k.end > to - f.comp.frame && ready.allSatisfy { k.effects[0].params[$0.key]?.value == $0.value } }), let e = there(d.id, k) {
-                let (q, new) = k.locked || f.comp.lane(k.lane).locked ? (parts[i], false) : change(parts[i], o.filter { $0.key != "preset" }, e, d, k)
+            let ready = o["preset"]?.text.flatMap { n in d.presets.first { $0.name == n } }?.values ?? [:], old = over([d.id])
+            let whole = old.filter { $0.start < from + f.comp.frame && $0.end > to - f.comp.frame }, same = whole.first { k in ready.allSatisfy { there(d.id, k)?.params[$0.key]?.value == $0.value } }
+            // “Heavy snow” is the snow that is there, only heavier, when nobody has changed anything about that.
+            if let k = same ?? whole.first(where: { k in !f.comp.isLocked(k) && there(d.id, k).map { Effects.isAsItCame($0, d) } ?? false }), let e = there(d.id, k) {
+                var q = parts[i], new = false
+                if !f.comp.isLocked(k) { (q, new) = change(q, same == nil ? o : o.filter { $0.key != "preset" }, e, d, k) } else if !q.than.isEmpty || !q.said.isEmpty { q.said = []; stay([k]) }
                 return clips.forEach { note(i, q, $0, new: new) }
             }
+            if !old.isEmpty { call.warn("\(Finder.some(old)) \(old.count == 1 ? "lies" : "lie") there as well. To take \(old.count == 1 ? "it" : "them") out: \(way(old, Show.call("delete_clips", ["clip": Plan.ids(old)]))).") }
             var o = o
             o["at"] = .number(from)
             o["how"] = "connect"
@@ -1004,7 +1112,7 @@ enum Style {
             var left: [Int] = []
             for i in looks where i != main && parts[i].tone == nil {
                 let n = parts[i].look ?? ""
-                call.warn("A clip has one look, so “\(n)” was left out. To have it instead: \(Show.call("apply_look", ["clip": call["clip"] ?? "all", "look": .string(n)])).")
+                if fit.contains(where: \.kind.isVisual) { call.warn("A clip has one look, so “\(n)” was left out. To have it instead: \(Show.call("apply_look", ["clip": Plan.ids(all ? [] : fit), "look": .string(n)])).") }
                 left.append(i)
             }
             var groups: [(main: Bool, was: String?, clips: [Clip])] = []
@@ -1054,13 +1162,14 @@ enum Style {
                 let fx = self.on[k.id] ?? []
                 if w.kind == .stack { return w.ops[0]["stack"]?.text.flatMap { PresetRegistry.shared.stack($0) }.map { had($0, k) } ?? [] }
                 if let l = w.look, look(k) != l { return [] }
-                let types = Set(w.defs.map(\.id)).union(w.look == nil ? [] : [ChimeraFX.effect])
+                let types = Set(w.defs.map(\.id) + (k.kind == .audio ? w.defs.compactMap { Plan.heard(w.words, $0)?.id } : [])).union(w.look == nil ? [] : [ChimeraFX.effect])
                 return fx.filter { types.contains($0.type) }
             }
             func weaker(_ e: Effect, _ k: Clip) {
                 guard let how = w.less, let d = EffectRegistry.shared[e.type] else { return }
                 var q = e.type == ChimeraFX.effect ? w : d.kind == .generator ? Style.overlay(d) : Style.effect(d)
                 q.words = "less \(w.words)"
+                if w.kind == .stack { q.kind = .stack }
                 if e.type == ChimeraFX.effect {
                     let v = Style.even(ParamSpec.percent("strength", "", 100, 0...100), (e.params["strength"]?.value.number ?? 100) * (how.much == .half ? 0.5 : how.bit ? 0.7 : 0.4))
                     send("apply_look", [k], ["strength": .number(v)])
@@ -1069,7 +1178,7 @@ enum Style {
                 }
                 q.take(how)
                 let (p, new) = change(q, q.ops[0], e, d, k)
-                weak.append((k, Style.what(p), new))
+                if w.kind == .stack, let i = weak.firstIndex(where: { $0.clip.id == k.id }) { weak[i] = (k, "\(weak[i].text), \(Style.full(p))", weak[i].new || new) } else { weak.append((k, Style.what(p), new)) }
             }
             var found = false
             switch w.kind {
@@ -1096,15 +1205,19 @@ enum Style {
                         }
                     }
                 }
-                if !found, let k = over(Set(w.defs.map(\.id))).first(where: { k in !clips.contains { $0.id == k.id } }), let e = k.effects.first(where: { e in w.defs.contains { $0.id == e.type } }) {
+                if !found, case let there = over(Set(w.defs.map(\.id))).filter({ k in !clips.contains { $0.id == k.id } }), let e = there.first?.effects.first(where: { e in w.defs.contains { $0.id == e.type } }) {
                     found = true
-                    call.warn("\(Show.named(e, k)) is on \(k.label), which lies over it, and stayed. To take it off there: \(Show.call("remove_effect", ["clip": .string(k.id), "effect": .string(e.id)])).")
+                    let one = there.count == 1, name = one ? Show.named(e, there[0]) : there[0].called(e)
+                    call.warn("\(name) is on \(Finder.some(there)), which \(one ? "lies" : "lie") over it, and stayed. To take it off there: \(way(there, Show.call("remove_effect", ["clip": Plan.ids(there), "effect": .string(one ? e.id : e.type)]))).")
                 }
             case .overlay:
-                for k in over(Set(w.defs.map(\.id))) {
-                    found = true
-                    if w.less != nil, !k.locked, !f.comp.lane(k.lane).locked, let e = k.effects.first { weaker(e, k); continue }
-                    call.warn("\(k.label) is a clip of its own and stayed. To take it out: \(Show.call("delete_clips", ["clip": .string(k.id)])).")
+                let there = over(Set(w.defs.map(\.id))), one = there.count == 1
+                found = !there.isEmpty
+                if w.less != nil {
+                    for k in there where !f.comp.isLocked(k) { if let e = k.effects.first { weaker(e, k) } }
+                    if case let shut = there.filter(f.comp.isLocked), !shut.isEmpty { stay(shut) }
+                } else if found {
+                    call.warn("\(Finder.some(there)) \(one ? "is a clip of its" : "are clips of their") own and stayed. To take \(one ? "it" : "them") out: \(way(there, Show.call("delete_clips", ["clip": Plan.ids(there)]))).")
                 }
             case .motion:
                 let cut = w.ops[0]["op"] == "add_transition"
@@ -1118,7 +1231,8 @@ enum Style {
                 found = true
                 call.warn("“\(w.name)” was left out. For the opposite: \(Show.call("style", ["clip": on, "style": .string("a bit \(q.name)")])).")
             }
-            if !found, !parts.contains(where: { $0.lacks.contains(w.name) }) { none.append(w.name) }
+            let name = w.kind != .motion ? w.name : w.ops[0]["op"] == "add_transition" ? "transition" : "movement"
+            if !found, !parts.contains(where: { $0.lacks.contains(w.name) }), !none.contains(name) { none.append(name) }
         }
 
         // MARK: The answer
@@ -1127,7 +1241,11 @@ enum Style {
             // Clips that got the same are one sentence.
             let same = now.clips == f.comp.clips
             var lines: [(clips: [Clip], new: Bool, text: [String])] = []
-            for part in came {
+            /// Whether a clip is beside a cut with a transition.
+            func isCut(_ k: Clip) -> Bool { now.clip(k.id).map { n in n.transitionIn != nil || n.transitionOut != nil || now.clips.contains { $0.lane == n.lane && $0.transitionIn != nil && abs($0.start - n.end) < now.frame } } ?? false }
+            for (i, all) in came.enumerated() {
+                // (A crossfade for all of it isn't on the texts.)
+                let part = i < parts.count && parts[i].ops.first?["op"] == "add_transition" && all.contains { isCut($0.clip) } ? all.filter { isCut($0.clip) } : all
                 var own: [(text: String, new: Bool, clips: [Clip])] = []
                 for c in part { let new = c.new && !same; if let i = own.firstIndex(where: { $0.text == c.text && $0.new == new }) { own[i].clips.append(c.clip) } else { own.append((c.text, new, [c.clip])) } }
                 for o in own { if let i = lines.firstIndex(where: { $0.new == o.new && $0.clips.map(\.id) == o.clips.map(\.id) }) { lines[i].text.append(o.text) } else { lines.append((o.clips, o.new, [o.text])) } }
@@ -1135,7 +1253,7 @@ enum Style {
             let meant = clips.filter { k in lines.contains { $0.clips.contains { $0.id == k.id } } || gone.contains { $0.clip.id == k.id } }, ids = JSON.list((meant.isEmpty ? clips : meant).map(\.id)), data = data.merging(["clips": ids]) { a, _ in a }
             let lack = none.isEmpty ? "" : " There was no \(Read.list(none, "or")) to take off."
             if same {
-                if lines.isEmpty { return CommandResult("Nothing was changed\(none.isEmpty ? "" : ": \(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") no \(Read.list(none, "or"))").", data: .object(data)) }
+                if lines.isEmpty { return CommandResult("Nothing was changed\(none.isEmpty ? "" : ": \(clips.count > 4 ? "none of these \(clips.count) clips has" : clips.count == 1 ? "\(Finder.some(clips)) has no" : "\(Finder.some(clips)) have no") \(Read.list(none, "or"))").", data: .object(data)) }
                 return CommandResult("Nothing was changed: \(lines.map { "\(Finder.some($0.clips)) \($0.clips.count == 1 ? "has" : "have") all of that already: \($0.text.joined(separator: "; "))" }.joined(separator: "; ")).\(lack)", data: .object(data))
             }
             var text = lines.filter(\.new).map { "\(Finder.some($0.clips)): \($0.text.joined(separator: "; "))." } + lines.filter { !$0.new }.map { "Already on \(Finder.some($0.clips)): \($0.text.joined(separator: "; "))." }
@@ -1143,6 +1261,8 @@ enum Style {
                 let names = gone.reduce(into: [String]()) { l, g in if !l.contains(g.name) { l.append(g.name) } }
                 text.append("Taken off: \(names.map { n in clips.count == 1 ? n : "\(n) from \(Show.ids(gone.filter { $0.name == n }.map(\.clip.id)))" }.joined(separator: clips.count == 1 ? ", " : "; ")).")
             }
+            let bare = clips.filter { $0.kind == .adjustment && !$0.effects.isEmpty && now.clip($0.id)?.effects.isEmpty == true }
+            if !bare.isEmpty { call.warn("\(Finder.some(bare)) \(bare.count == 1 ? "has" : "have") no effect any more, so nothing of \(bare.count == 1 ? "it" : "them") can be seen. To take \(bare.count == 1 ? "it" : "them") out: \(Show.call("delete_clips", ["clip": Plan.ids(bare)])).") }
             // (The steps have said what they made, and nobody sees their answers.)
             let old = Set(f.comp.clips.flatMap { [$0.id] + $0.effects.map(\.id) }), above = now.clips.filter { !old.contains($0.id) }
             let fx = clips.map { k in (clip: k.id, ids: now.clip(k.id)?.effects.map(\.id).filter { !old.contains($0) } ?? []) }.filter { !$0.ids.isEmpty }
