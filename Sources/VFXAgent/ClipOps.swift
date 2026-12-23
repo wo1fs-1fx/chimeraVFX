@@ -375,11 +375,14 @@ public enum Adding {
         var list: [Effects.Wanted] = [], moves: [String] = []
         for w in call.op.arg("effect") != nil ? try Effects.wanted(call) : [] {
             if w.settings.isEmpty, w.preset == nil, call.op.arg("motion") != nil {
-                do { _ = try Effects.def(w.name, [.filter, .audio], "effect", over: p.comp(comp)?.clip(id)) } catch let e as Elsewhere where e.place.command == "apply_motion" {
-                    moves.append(w.name)
-                    call.warn("“\(e.place.name)” is \(e.place.what), so “effect” was read as “motion”.")
-                    continue
-                } catch {}
+                do { _ = try Effects.def(w.name, [.filter, .audio], "effect", over: p.comp(comp)?.clip(id)) } catch {
+                    let place = (error as? Elsewhere)?.place, ready = place == nil ? try? Motion.preset(w.name) : nil
+                    if place?.command == "apply_motion" || ready != nil || SlowMotionWords.names[Easing.key(w.name)] == .opticalFlow {
+                        moves.append(w.name)
+                        if let n = place?.name ?? ready?.name { call.warn("“\(n)” is a motion, so “effect” was read as “motion”.") }
+                        continue
+                    }
+                }
             }
             list.append(w)
         }
@@ -412,7 +415,14 @@ public enum Adding {
         more.removeAll { x.theirs.contains($0.name) }
         if !more.isEmpty { try Setter(call: call, comp: comp).apply(more, to: ids, lenient: true, in: &p) }
         call.got = []
-        let fx = try x.effects.map { w in try ids.map { try Effects.add(w.name, w.settings, preset: w.preset, to: $0, comp, call, in: &p) } }.compactMap(\.first)
+        let fx = try x.effects.compactMap { w in
+            do { return try ids.map { try Effects.add(w.name, w.settings, preset: w.preset, to: $0, comp, call, in: &p) }.first } catch {
+                // (“Freeze” is no effect but another command. What is offered is for this clip, so it has to be there.)
+                guard ids.contains(where: { "\(error)".contains("\"\($0)\"") }) else { throw error }
+                call.warn("\(error)")
+                return nil
+            }
+        }
         // (On several clips each has an id of its own.)
         if !fx.isEmpty { call.got.append("has \(Read.list(fx.map { ids.count == 1 ? $0.text : $0.text.replacingOccurrences(of: " (\($0.id))", with: "").replacingOccurrences(of: "(\($0.id), ", with: "(") }))") }
         for n in x.moves {
@@ -793,8 +803,8 @@ public enum Adding {
         func fits(_ k: Clip, _ more: [(name: String, value: JSON)], _ ways: [String], bare: Bool) -> Bool {
             var p = now
             if bare { Edits.change(k.id, f.comp.id, in: &p) { x in for w in ways { if let m = try? Motion.preset(w) { MotionPreset.remove(m.group, from: &x, comp: f.comp, size: Sizing.natural(k, now, f.comp)) } } } }
-            guard more.allSatisfy({ x in do { return try s.set(k.id, x.name, x.value, in: &p) == nil } catch { return false } }) else { return false }
-            // (A movement it has already changes nothing either. As they are saved: times are rounded then.)
+            // (A fade it has already changes nothing, though it is put on once more, and neither does a movement. As they are saved: times are rounded then.)
+            guard more.allSatisfy({ x in do { _ = try s.set(k.id, x.name, x.value, in: &p); return true } catch { return false } }) else { return false }
             return ways.allSatisfy { (try? Motion.apply($0, to: k.id, f.comp.id, call, in: &p)) != nil } && p.comp(f.comp.id)?.clip(k.id).map { JSON.from($0) == JSON.from(k) } ?? false
         }
         /// Whether it has this effect. (With settings it is only the same with these.)
@@ -1153,7 +1163,11 @@ public enum Adding {
                 do {
                     let done = try Motion.give([w], ids.compactMap(c.clip), c, call, in: &p) { list, k, p in try list.map { Motion.does(try Motion.apply($0, to: k.id, c.id, new: ids, call, in: &p)) } }.done
                     if let d = done.first { moves += d.changes } else { odd.append("“\(w)” is nothing for this title, so it was left out.") }
-                } catch { odd.append("\(error)".replacingOccurrences(of: "\"<the clip>\"", with: "\"\(ids.filter { c.clip($0)?.kind == .text }.joined(separator: ", "))\"")) }
+                } catch {
+                    // (An effect is for its words, as with “title” in add_effect.)
+                    let words = ids.filter { c.clip($0)?.kind == .text }
+                    odd.append("\(error)".replacingOccurrences(of: "\"<the clip>\"", with: "\"\((words.isEmpty ? ids : words).joined(separator: ", "))\""))
+                }
             }
             // The same design with the same words at the same time: a call that was sent again. (Where it is says nothing: a second one makes room for the first.)
             func row(_ l: [Clip]) -> [Clip] { l.sorted { ($0.lane, $0.start) < ($1.lane, $1.start) } }
