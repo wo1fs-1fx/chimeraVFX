@@ -108,8 +108,9 @@ Where an outline is worked on, the clip itself can't be dragged by accident.
 how large and how turned, where it was lost and why. Each picture is compared with the first one, so nothing drifts; a newer likeness counts only when
 the thing itself has changed. `Found.write` makes keyframes of it, as few as stay within half a pixel. People and agents use the same command, `track`
 (`TrackOps.swift`): the movement lies on a null, and what goes along hangs on that. A place in the video's own picture, the center of an effect or a mask
-(`AppModel.canFollow`), gets the keyframes itself. The box over the picture is `viewer.following`, and the tool `.follow` is in the hand only while there
-is one. `TrackingTests` makes small films in which it is known where the thing is: whoever changes the `Follower` measures there first.
+(`AppModel.canFollow`), gets the keyframes itself. The null has a note which video it was made from (`Clip.track(in:)`): when that is trimmed, cut, slipped,
+turned round or gets another speed, `Timeline` keeps the keyframes with their pictures. A time curve, a held picture or something put in between does not.
+The box over the picture is `viewer.following`, and the tool `.follow` is in the hand only while there is one. `TrackingTests` makes small films in which it is known where the thing is: whoever changes the `Follower` measures there first.
 
 ### Playing
 
