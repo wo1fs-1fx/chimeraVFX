@@ -292,6 +292,9 @@ import VFXCore
         #expect(try ramp(["0%", 1, 2]).at == ramp([0, 1, 2]).at)
         _ = try ramp([0, 2, 4], [1, 4, 1])
         _ = try ramp([0, 1, 1], [1, 1, 0.5])
+        // How long it was is only told where it is another length now.
+        let hero: JSON = ["op": "speed_ramp", "clip": "c1", "style": "hero"], first = b.ok(hero).message, second = b.ok(hero).message
+        #expect(first.contains(" s long (was ") && second.hasPrefix("Nothing to change, ") && second.contains(" s long.") && !second.contains("(was"), "\(second)")
     }
 
     @Test func transitionsBetweenTwoClips() throws {
@@ -504,6 +507,9 @@ import VFXCore
         b.ok(["op": "move", "clip": "c2", "to": "top"])
         #expect(try b.clip("c2").lane > 0 && point(b, "c2", "position") == .zero)
         b.no(["op": "move", "clip": "c6"], "For its place in the picture: set {\"clip\": \"c6\", \"position\": \"top right\"}")
+        // (It has none in the picture, and neither has a clip that isn't there.)
+        #expect(!b.no(["op": "move", "clip": "c2"], "Say where: ").all.contains("top right"))
+        b.no(["op": "move", "clip": "c99"], "There is no clip “c99”.")
     }
 
     /// Nothing of a refused call has happened, so the text is called what it was.
@@ -682,6 +688,8 @@ import VFXCore
         }
         let three = b.ok(["op": "add_title", "texts": [["text": "Milk"], ["text": "Eggs"], ["text": "Bread"]], "at": 3])
         #expect(try texts(three) == ["Milk", "Eggs\nBread"] && three.warnings.contains { $0.contains("further lines") }, "\(three.warnings)")
+        // (Beside an error there is nothing to undo.)
+        #expect(!b.no(["op": "add_title", "title": "clean title", "texts": ["Milk", "Eggs", "Bread"], "color": "blue to pink"], "is a color").all.contains("undo"))
         #expect(try texts(b.ok(["op": "add_title", "texts": [["main": "Ada", "sub": "Mathematician"]], "at": 3])) == ["Ada", "Mathematician"])
         #expect(try texts(b.ok(["op": "add_title", "title": "Speech Bubble", "texts": [["text": "One"], ["text": "Two"]], "at": 3])) == ["One", "Two"])
         // With more than its words, and one too many.

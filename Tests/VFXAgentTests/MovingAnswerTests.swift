@@ -96,12 +96,12 @@ import VFXCore
     @Test func aCameraMoveOnOwnKeyframes() throws {
         let (b, id) = try film(), clip = JSON.string(id)
         b.ok(["op": "animate", "clip": clip, "property": "scale", "from": 100, "to": 120])
-        let r = b.ok(["op": "apply_motion", "clip": clip, "motion": "slow pull out"]), note = try #require(r.warnings.first { $0.contains("keyframes of its own") })
+        let r = b.ok(["op": "apply_motion", "clip": clip, "motion": "slow pull out"]), note = try #require(r.warnings.first { $0.contains("has keyframes for the scale already") })
         for c in try calls(note) { b.ok(c) }
         let k = try keys(b, id, "scale")
         #expect(k.count == 2 && k[0] > k[1] && k[1] == 100, "\(k)")
         // One camera move after the other needs no word.
-        #expect(!b.ok(["op": "apply_motion", "clip": clip, "motion": "slow push in"]).warnings.contains { $0.contains("of its own") })
+        #expect(!b.ok(["op": "apply_motion", "clip": clip, "motion": "slow push in"]).warnings.contains { $0.contains("for the scale already") })
     }
 
     // MARK: Values
@@ -126,6 +126,41 @@ import VFXCore
     }
 
     /// Words that appear one letter after the other are no keyframes for the words.
+    /// Without its movement a clip is as it was. In the middle of a pulse it was larger, in that of a spin it stood askew, and so it stayed.
+    @Test func whatMovesNoMoreIsAtRest() throws {
+        let b = try Bench.trip(), id = b.ok(["op": "add_text", "text": "Hello", "duration": 3]).clip, clip = JSON.string(id)
+        for more: JSON in [["scale": 100], ["scale": 140, "rotation": 10, "position": [40, -60], "opacity": 60]] {
+            b.ok(["op": "set", "clip": clip, "set": more])
+            let was = try b.clip(id)
+            for m in PresetRegistry.shared.motions where [.emphasis, .enter, .leave].contains(m.group) && m.kinds.contains(.text) {
+                b.ok(["op": "apply_motion", "clip": clip, "motion": .string(m.id)]); b.ok(["op": "clear_animation", "clip": clip])
+                let now = try b.clip(id), off = ["scale", "position", "rotation", "rotationX", "rotationY", "depth", "opacity"].filter { now.prop($0).value != was.prop($0).value }
+                #expect(off.isEmpty && now.effects.allSatisfy { $0.params["amount"]?.value.number ?? 0 == 0 }, "\(m.name): \(off.map { "\($0) \(now.prop($0).value)" }) \(now.effects)")
+                b.ok(["op": "undo", "steps": 2])
+            }
+        }
+        // It stays where it can be seen, however short that was.
+        func stays(_ name: String, _ keys: [(Double, JSON)]) throws -> Value {
+            b.ok(["op": "animate", "clip": clip, "property": .string(name), "keyframes": .array(keys.map { ["time": .number($0.0), "value": $0.1] })]); b.ok(["op": "clear_animation", "clip": clip])
+            defer { b.ok(["op": "undo", "steps": 2]) }
+            return try b.clip(id).prop(name).value
+        }
+        let late = try stays("opacity", [(0, 0), (2, 0), (2.2, 80), (2.8, 80), (3, 0)]), there = try stays("position", [(0, [-600, 50]), (1.5, [0, 50]), (3, [-600, 50])]), round = try stays("rotation", [(0, 0), (3, 360)]), small = try stays("scale", [(0, 100), (1, 40)])
+        #expect(late == .number(80) && there == .point(Vec2(0, 50)) && round == .number(0) && small == .point(Vec2(40, 40)), "\(late) \(there) \(round) \(small)")
+    }
+
+    @Test func transparencyIsTheOtherWayRound() throws {
+        let b = try Bench.colors()
+        func keys(_ call: [String: JSON]) throws -> [[Double]] {
+            defer { b.ok(["op": "undo"]) }
+            b.ok(.object(call.merging(["clip": "c1"]) { a, _ in a }))
+            return try b.clip("c1").prop("opacity").keys.map { [$0.t, $0.v.number] }
+        }
+        let all = try [keys(["op": "animate", "property": "transparency", "from": 0, "to": 100, "start": 0, "end": 1]), keys(["op": "animate", "property": "transparency", "from": 0, "to": 1, "start": 0, "end": 1]),
+                       keys(["op": "animate", "property": "transparency", "keyframes": [["time": 0, "value": "30%"], ["time": 1, "value": 0.5]]]), keys(["op": "set", "at": 1, "set": ["transparency": 70]])]
+        #expect(all == [[[0, 100], [1, 0]], [[0, 100], [1, 0]], [[0, 70], [1, 50]], [[0, 100], [1, 30]]])
+    }
+
     @Test func wordsThatAppear() throws {
         let (b, _) = try film(), id = b.ok(["op": "add_text", "text": "Hello world", "at": 1, "duration": 3]).clip, clip = JSON.string(id)
         #expect(b.ok(["op": "animate", "clip": clip, "property": "text", "from": "", "to": "Hello world", "duration": 1]).warnings.contains { $0.contains("“reveal”") })

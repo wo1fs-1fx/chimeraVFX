@@ -185,6 +185,8 @@ import simd
         #expect(title(b).flatMap(\.effects).allSatisfy { $0.params["radius"]?.keys.map(\.v.number) == [0, 60] }, "\(title(b))")
         b.ok(["op": "clear_animation", "clip": "c3", "property": "exit"])
         #expect(title(b).flatMap(\.effects).isEmpty, "\(title(b))")
+        let c = try bench(), t = Talk(c), blur: JSON = ["project": "trip", "clip": "title", "motion": "blur in"], said = [t.call("apply_motion", blur).text, t.call("apply_motion", blur).text]
+        #expect(said[0].hasPrefix("The title c1–c4") && said[1].hasPrefix("The same again changed nothing more. The title c1–c4"), "\(said)")
         // What somebody gave one of its clips stays there, and there alone.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "glow"])
         b.ok(["op": "animate", "clip": "c3", "property": "glow.amount", "from": 0, "to": 80])
@@ -214,6 +216,49 @@ import simd
         #expect(part.contains("New, because it was cut in two: the title c") && !part.contains("Whole title"), "\(part)")
         b.ok(["op": "undo"])
         #expect(b.ok(["op": "delete_range", "from": 0, "to": 6]).message.contains(" The title c1–c4 “Ada Lovelace” was all in there, so it is gone."))
+        // Nor where nothing is new.
+        b.ok(["op": "undo"])
+        let all: JSON = ["op": "set", "clip": "all", "set": ["enabled": false]]
+        b.ok(all)
+        #expect(Set(b.ok(all).message.components(separatedBy: " and ").flatMap { $0.components(separatedBy: ": ") }) == ["Nothing to change", "c5 “Solid”", "the title c1–c4 “Ada Lovelace” are like that already."])
+    }
+
+    /// A fade to nothing with only a length is how a title leaves, like any other clip. At its beginning it would be gone for the rest of its time.
+    @Test func aTitleFadesAtItsEnd() throws {
+        let b = try bench(), r = b.ok(["op": "animate", "clip": "c3", "property": "opacity", "to": 0, "duration": 1])
+        let seen = [2.5, 4.9, 5.9].map { value("c3", "opacity", b, $0) }
+        #expect(near(seen[0], 100) && near(seen[1], 100) && seen[2] < 5, "\(seen)")
+        #expect(r.warnings.contains { $0.hasPrefix("Without a “start” the title c1–c4 fades at its end, from 4 s to 5 s.") }, "\(r)")
+    }
+
+    /// The opacity of a title is set moment by moment, like that of a text: each joins those that are there. They multiplied each other, and a title that
+    /// began at 0 was never seen again.
+    @Test func opacityMomentByMoment() throws {
+        for (design, isSet) in ["clean line", "cinematic", "chapter", "glitch title", "word slam"].flatMap({ [($0, true), ($0, false)] }) {
+            let b = try bench(design), main = JSON.string(try #require(Titles.main(title(b))).id)
+            for (t, v) in [(0, 0), (1, 100), (3, 60)] as [(JSON, JSON)] {
+                b.ok(isSet ? ["op": "set", "clip": main, "at": t, "set": ["opacity": v]] : ["op": "animate", "clip": main, "property": "opacity", "keyframes": [["time": t, "value": v]]])
+            }
+            for (t, v) in [(1, 0), (2, 100), (4, 60)] as [(Double, Double)] {
+                for k in Titles.seen(title(b), b.c) where k.contains(t) { let now = value(k.id, "opacity", b, t); #expect(near(now, v), "\(design), \(k.label) at \(t): \(now)") }
+            }
+        }
+        // What was 0 all the time comes back as well.
+        let b = try bench()
+        b.ok(["op": "set", "clip": "title", "set": ["opacity": 0]])
+        b.ok(["op": "animate", "clip": "c3", "property": "opacity", "from": 0, "to": 100, "duration": 1])
+        let now = value("c3", "opacity", b, 3)
+        #expect(near(now, 100), "\(now)")
+        // In a batch one alone is told when no other came.
+        let c = try bench(), one: JSON = ["op": "animate", "clip": "c3", "property": "opacity", "keyframes": [["time": 1, "value": 50]]], two: JSON = ["op": "animate", "clip": "c3", "property": "opacity", "keyframes": [["time": 2, "value": 80]]]
+        func alone(_ steps: [JSON]) -> Bool { defer { c.ok(["op": "undo"]) }; return c.ok(["op": "batch", "commands": .array(steps)]).warnings.contains { $0.hasPrefix("One keyframe alone moves nothing: opacity of the title c1–c4 is 50% all the time.") } }
+        let told = (alone([one]), alone([one, two]))
+        #expect(told == (true, false))
+        // What comes after its end is told, for the title as well as for one clip.
+        for (id, name, last) in [("c3", "The title c1–c4", 5.0), ("c5", "c5", 12)] {
+            let r = c.ok(["op": "set", "clip": .string(id), "at": 20, "set": ["opacity": 0]]), now = value(id, "opacity", c, (id == "c3" ? 1 : 0) + last - 0.3)
+            #expect(r.warnings.contains { $0.hasPrefix("\(name) is only \(Int(last)) s long, so the movement (until 20 s) is cut off by its end: opacity gets to ") } && now > 20, "\(r.all) \(now)")
+        }
     }
 
     @Test func keyframesOneByOne() throws {
@@ -235,6 +280,13 @@ import simd
         // By name what the design does can be stopped, too.
         b.ok(["op": "clear_animation", "clip": "c3", "property": "position"])
         #expect(!b.k("c3").prop("position").isAnimated && b.k("c4").prop("position").isAnimated)
+        // Where nothing moves it as one thing it stands still with all of its clips, as it is for most of its time.
+        let c = try bench()
+        c.ok(["op": "apply_motion", "clip": "c3", "motion": "flash"])
+        let clear = c.ok(["op": "clear_animation", "clip": "c3"]), was = boxes(try bench(), 4), now = boxes(c, 5.5)
+        #expect(title(c).allSatisfy { Motion.moving($0).isEmpty && $0.effects.allSatisfy { $0.params["amount"]?.value.number == 0 } } && ["c1", "c3", "c4"].allSatisfy { near(was[$0]?.min ?? Vec2(9, 9), now[$0]?.min ?? .zero) }, "\(was) \(now) \(clear.all)")
+        #expect(clear.warnings.contains { $0.hasPrefix("c1–c4 are one title, so all of it stands still. To change c3 alone, ") }, "\(clear.all)")
+        #expect(c.ok(["op": "clear_animation", "clip": "c3"]).all.hasPrefix("Nothing moves there"))
     }
 
     @Test func expressionsMoveAllOfIt() throws {
@@ -355,5 +407,49 @@ import simd
         b.ok(["op": "add_title", "title": "solid bar", "texts": ["Ada", "Poet"], "at": 10])
         #expect(b.ok(["op": "set", "clip": "title", "color": "red"]).warnings.contains { $0.contains("fits") })
         #expect(b.ok(["op": "set", "clip": "titles", "color": "white"]).warnings.isEmpty)
+    }
+
+    // MARK: What a design brings with it
+
+    /// Which ready-made way a clip comes or goes in.
+    private func way(_ g: MotionPreset.Group, _ k: Clip, _ b: Bench) -> String? { MotionPreset.applied(g, to: k, comp: b.c, size: Sizing.natural(k, b.p, b.c))?.preset.name }
+    private func words(_ b: Bench) -> Clip? { b.c.clips.first { $0.kind == .text } }
+
+    /// “A title that bounces in”: it did, and nobody saw it, because the design had it come out of the depth at the same time.
+    @Test func whatIsAskedForReplacesTheDesignsOwnWay() throws {
+        let b = try Bench.trip(width: 1920, height: 1080)
+        b.ok(["op": "add_title", "title": "Chrome Y2K", "texts": ["Y2K DREAMS"], "at": 0, "duration": 4])
+        let plain = try #require(words(b))
+        try #require(way(.enter, plain, b) == "Zoom In" && way(.leave, plain, b) == "Zoom Past")
+        b.ok(["op": "delete_clips", "clip": "all"])
+        let r = b.ok(["op": "add_title", "title": "Chrome Y2K", "texts": ["Y2K DREAMS"], "motion": "bounce in", "at": 0, "duration": 4])
+        #expect(r.message.contains("It arrives with Pop") && r.message.contains("instead of Zoom In") && r.warnings.isEmpty, "\(r.all)")
+        let now = try #require(words(b)), all = try #require(Carrier.of(Titles.parts(now.id, b.c)))
+        /// Whether the words come in at once, as Pop has it, and from no distance.
+        func popped() -> Bool { let k = b.k(now.id), o = k.props["opacity"]?.keys ?? []; return (k.props["depth"]?.keys ?? []).allSatisfy { $0.t > 3 } && o.count > 1 && o[1].t < 0.1 }
+        #expect(popped() && way(.leave, now, b) == "Zoom Past" && !(all.props["scale"]?.keys.isEmpty ?? true))
+        // Other words leave it like that, and the end can be another one as well.
+        b.ok(["op": "set", "clip": .string(now.id), "text": "Y2K FOREVER"])
+        #expect(popped())
+        let out = b.ok(["op": "apply_motion", "clip": .string(now.id), "motion": "fade out"])
+        #expect(out.message.contains("leaves with Fade Out") && out.message.contains("instead of Zoom Past") && way(.leave, b.k(now.id), b) == "Fade Out" && b.k(now.id).props["depth"] == nil, "\(out.all)")
+    }
+
+    /// Words that come from behind an edge do that later than the title begins, and letters that are typed are what the design is: both stay, and the first is told.
+    @Test func whatIsTheDesignStays() throws {
+        let b = try Bench.trip(width: 1920, height: 1080), r = b.ok(["op": "add_title", "title": "Line Reveal", "texts": ["Rome"], "motion": "bounce in", "at": 0, "duration": 4])
+        #expect(r.warnings.contains { $0.contains("come 0.4 s later, in a way of their own") && $0.contains("not much of Pop") }, "\(r.all)")
+        let there = try #require(words(b))
+        #expect(way(.enter, there, b) == "Slide from Bottom")
+        for d in PresetRegistry.shared.titles {
+            b.ok(["op": "delete_clips", "clip": "all"])
+            b.ok(["op": "add_title", "title": .string(d.id), "texts": ["Rome", "in May"], "at": 0, "duration": 5])
+            let typed = b.c.clips.filter { way(.enter, $0, b) == "Typewriter" }.map(\.id)
+            // (A title of one clip is moved like any other text: the new way in takes the place of the old one, and that is told.)
+            guard let one = typed.first, Titles.parts(one, b.c).count > 1 else { continue }
+            let letters = typed.map { b.k($0).props["reveal"] }
+            b.ok(["op": "apply_motion", "clip": .string(one), "motion": "pop"])
+            #expect(typed.map { b.k($0).props["reveal"] } == letters, "\(d.name)")
+        }
     }
 }

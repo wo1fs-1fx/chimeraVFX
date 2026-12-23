@@ -207,8 +207,8 @@ struct Spot {
     /// Where it went all the same is told. `k` is how it was, `lane` the one that was asked for.
     static func settle(_ k: Clip, on lane: Int? = nil, _ call: Call, _ comp: ID, in p: inout Project) {
         guard case let from = lane ?? k.lane, let c = p.comp(comp), let n = c.clip(k.id), n.lane != from else { return }
-        if from > 0, n.lane > from, Check.hides(n, at: n.start + n.duration / 2, p, c) { slideUnder([k.id], from: from, call, comp, in: &p) }
-        if lane == nil, let now = p.comp(comp)?.clip(k.id)?.lane, now != from { call.warn("Another clip is in the way on lane \(from), so \(k.id) went to lane \(now).") }
+        if from >= 0, n.lane > from, Check.hides(n, at: n.start + n.duration / 2, p, c) { slideUnder([k.id], from: max(1, from), call, comp, in: &p) }
+        if lane == nil, let now = p.comp(comp)?.clip(k.id)?.lane, now != from { call.warn("Another clip is in the way on \(Show.lane(from)), so \(k.id) went to \(Show.lane(now)).") }
     }
 
     static func slideUnder(_ ids: [ID], from lane: Int, _ call: Call, _ comp: ID, in p: inout Project) {
@@ -543,7 +543,7 @@ public enum Adding {
                 if k.sourceIn > 0, !call.has("in") { call.warn("“out” and “duration” were read as the \(Show.seconds(k.sourceDuration)) before \(Show.time(out)) of the file.") }
                 continue
             }
-            let other = call.again(Dictionary(more.map { ($0.name, $0.value) }) { a, _ in a }.merging([name: .null]) { $1 })
+            let other = call.again(Dictionary(more.map { ($0.name, $0.value) }) { a, _ in a }.merging(["duration": .null, "end": .null]) { $1 })
             return call.warn("“\(name)” and “out” say different things, so “out” was left out\(plays).\(ids.count == 1 && out > k.sourceIn ? call.otherwise("For \(Show.span(k.sourceIn, out)) of it", other, made: ids) : "")")
         }
     }
@@ -693,11 +693,16 @@ public enum Adding {
     // MARK: Text, shapes, colors
 
     static func text(_ call: Call) throws -> CommandResult {
-        let words = Read.plain(try call.text("text") ?? "")
+        let given = try call.text("text") ?? "", words = Read.plain(given), isBold = given.range(of: #"(?is)^\s*<(b|strong)>((?!</\1).)*</\1>\s*$"#, options: .regularExpression) != nil
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CommandError("“text” is empty: what should it say?") }
         try Missing.words([words])
         var more = call.takeRest()
         for a in ["position", "size", "color", "font"] { if let v = call[a] { more.append((a, v)) } }
+        if Read.untagged(given) != given {
+            let all = isBold && !more.contains { ["bold", "weight"].contains(Easing.key($0.name)) }
+            if all { more.append(("weight", 800)) }
+            call.warn("Tags like <b> aren't shown: a text has one look all through.\(all ? " All of it is bold." : " For bold letters: “weight”: 800.")")
+        }
         if let (k, same) = try there(words, more, call) {
             let c = try call.finder(call.project()).comp
             return CommandResult("Nothing was added: \(k.label) \(same ? "is there already, at \(Show.span(k)), and looks like that." : "says that already, at \(Show.span(k)). For a second one say where or when, with “position” or “at”.")\(unseen(k, c))\n\(changes(k))", data: ["clip": .string(k.id), "clips": .list([k.id])])
@@ -725,7 +730,7 @@ public enum Adding {
             if more.isEmpty, twin == nil, under == nil, !["motion", "lane", "effect"].contains(where: call.has), case let there = c.clips.filter({ $0.id != id && Check.isText($0, c) && min($0.end, k.end) - max($0.start, k.start) > max($0.duration, k.duration) * 0.9 && !Check.isBehind($0, new, c, except: id) }), there.count == 1, Titles.parts(there[0].id, c).isEmpty {
                 call.warn("\(there[0].label) is there at the same time.\(call.otherwise("If the new words were to take its place", Show.call("set", ["clip": .string(there[0].id), "set": ["text": .string(words)]]), made: [id]))")
             }
-            Check.overlaps(k, new, c, except: own).forEach { s in call.warn(s + (under.map { call.otherwise("If it was to take the place of \($0.id)", Show.call("set", ["clip": .string($0.id), "set": ["text": .string(words)]]), made: [id]) } ?? "")) }
+            Check.overlaps(k, new, c, except: own).forEach { s in call.warn(s + (under.map { $0.says == words ? "" : call.otherwise("If it was to take the place of \($0.id)", Show.call("set", ["clip": .string($0.id), "set": ["text": .string(words)]]), made: [id]) } ?? "")) }
         }
         return report([id], call, comp, new)
     }
@@ -906,7 +911,11 @@ public enum Adding {
             let own = more.filter { k.spec($0.name) != nil || ["name", "blend", "opacity"].contains(Easing.key($0.name)) }, rest = more.filter { m in !own.contains { $0.name == m.name } }
             // A look is an effect that is known by its own name, also when it is asked for as one.
             var graded: String?
-            func look(_ j: JSON) throws -> Effects.Wanted { let l = try Effects.look(named: j, call); graded = l.name; return Effects.Wanted(name: ChimeraFX.effect, settings: ["look": .string(l.json)]) }
+            func look(_ j: JSON) throws -> Effects.Wanted {
+                let part = j.text.flatMap(Effects.dosed), l = try Effects.look(named: part.map { .string($0.look) } ?? j, call)
+                graded = l.name
+                return Effects.Wanted(name: ChimeraFX.effect, settings: part.map { ["look": .string(l.json), "strength": .string($0.strength)] } ?? ["look": .string(l.json)])
+            }
             let list = try (call["look"].map { [try look($0)] } ?? []) + Effects.wanted(call).map { w in Words.known(w.name, [.filter, .audio]) == nil && Words.look(w.name) != nil ? try look(.string(w.name)) : w }, names = list.map(\.name)
             let fx = try list.enumerated().map { i, w in try Effects.add(w.name, i == 0 ? w.settings.merging(rest.map { ($0.name, $0.value) }) { a, _ in a } : w.settings, preset: w.preset, to: k.id, c.id, call, in: &p).text }
             call.got = fx.isEmpty ? [] : ["has \(Read.list(fx))"]
@@ -946,7 +955,8 @@ public enum Adding {
     }
 
     static func generator(_ call: Call) throws -> CommandResult {
-        let asked = try call.text("generator") ?? "", mix = Words.known(asked, [.generator]) == nil ? mixed(asked) : nil, name = try mix != nil ? "gradient" : Words.known(asked, [.generator]) == nil ? named(asked, first: call.finder(call.project()).comp.clips.isEmpty) ?? asked : asked
+        // (“Heavy rain” is rain, and a lot of it.)
+        let part = Effects.parted(try call.text("generator") ?? "", try call.text("preset"), [.generator], call), asked = part.name, mix = Words.known(asked, [.generator]) == nil ? mixed(asked) : nil, name = try mix != nil ? "gradient" : Words.known(asked, [.generator]) == nil ? named(asked, first: call.finder(call.project()).comp.clips.isEmpty) ?? asked : asked
         if Words.known(name, [.generator]) == nil {
             if ["solid", "color", "solidcolor", "plaincolor", "plain", "colorsolid", "solidbackground"].contains(Easing.key(name)), let d = call.handed(to: "add_solid", without: "generator", [:], "A plain color is add_solid.") { throw d }
             // "black": a picture of that color. It went to the transition of that name, four and a half seconds of it between two clips.
@@ -975,7 +985,7 @@ public enum Adding {
             let clips = Setter.flags.contains(Easing.key(r.name)) || !Settings.isColor(r.value) && Finder.slot(r.name, plain, note: { _ in }) != nil
             if Finder.pick(r.name, def.allParams) != nil || !clips && !Settings.read([r.name: r.value], def, note: { _ in }).isEmpty { settings[r.name] = r.value } else { own.append(r) }
         }
-        let preset = try call.text("preset")
+        let preset = part.preset
         let faint = Settings.read(settings, def, note: { _ in }).contains { $0.spec.id == "mix" && (Read.number($0.value).map { $0.value > 0 && $0.value < ($0.unit != "%" && $0.value <= 1 ? 1 : 100) } ?? false) }
         let clear = faint || settings.values.contains { ["clear", "none", "transparent"].contains(Easing.key($0.text ?? "")) } || own.contains { ["opacity", "blend", "scale", "size"].contains(Easing.key($0.name)) }
         // One that would hide the video follows it, unless it is told where to go.
@@ -1089,7 +1099,7 @@ public enum Adding {
             try set.apply(place.filter { $0.name != "scale" }, to: ids, in: &p)
             let isPlaced = call.has("position") || place.contains { Titles.isPlace($0.name) }
             if !place.contains(where: { Titles.isPlace($0.name) }) { Titles.dodge(ids, f.comp.id, call, in: &p) }
-            // A movement as add_text has it comes to the design's own. (One that isn't known costs nobody the title.)
+            // A movement as add_text has it takes the place of the design's own. (One that isn't known costs nobody the title.)
             moves = []
             var odd: [String] = []
             for w in ways {
@@ -1146,11 +1156,16 @@ public enum Adding {
         return Detour(op: Op.batch, args: ["ops": .array(steps)], note: "They have times of their own, so each got its own \(name).")
     }
 
+    /// Names for the first and the second line, whatever they are called in a design.
+    private static let first: Set<String> = ["headline", "heading", "header", "maintext", "main", "name", "line1", "toptext"]
+    static let second: Set<String> = ["subtitle", "subtext", "sub", "subheading", "subheadline", "tagline", "role", "jobtitle", "description", "line2", "secondary", "secondarytext", "bottomtext", "secondline"]
+    /// Everything that a line of a title is called, except for what a clip has itself.
+    static let lineNames = Set(PresetRegistry.shared.titles.flatMap { $0.fields.map { Easing.key($0.name) } }).union(second).subtracting(["start", "place"])
+
     /// The texts of a title, by the order or the names of its fields.
     /// `more` gets what else is said there, like {"text": "HELLO", "position": "top"}.
     private static func lines(_ j: JSON?, _ t: TitlePreset, _ call: Call, _ more: inout [(name: String, value: JSON)]) throws -> [String] {
         var out = t.fields.map { _ in "" }
-        let first: Set<String> = ["headline", "heading", "header", "maintext", "main", "name", "line1", "toptext"], second: Set<String> = ["subtitle", "subtext", "sub", "subheading", "subheadline", "tagline", "role", "jobtitle", "description", "line2", "secondary", "secondarytext", "bottomtext", "secondline"]
         /// What is too much goes on in the last field, as it does with the lines of one text.
         func further(_ s: String) { if !out.isEmpty { out[out.count - 1] += (out[out.count - 1].isEmpty ? "" : "\n") + s } }
         func field(_ k: String) -> Int? { (t.fields.firstIndex { Easing.key($0.name) == Easing.key(k) } ?? Int(k).map { $0 - 1 }).flatMap { out.indices.contains($0) ? $0 : nil } }
@@ -1178,7 +1193,7 @@ public enum Adding {
             return a.count > 1 && (keys.count == 1 || !keys.contains { field($0) != nil }) ? Read.lines(.array(a))?.map(JSON.string) ?? a : a
         }
         if let o = j?.object { put(o, nil) } else if let a = j?.array.map({ plain($0.map { x in Call.unpacked(x).object.map(JSON.object) ?? x }) }) {
-            if a.count > out.count, a.allSatisfy({ o in o.object.map { !$0.keys.contains { field($0) != nil } } ?? true }) { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the texts after that are further lines of \(out.count == 1 ? "it" : "the last one").\(call.otherwise("For lines of one size", Show.call("add_text", .object(["at", "duration", "end", "after", "before", "position", "color"].reduce(into: ["text": .string(String(a.compactMap { $0.text ?? $0.object?.values.first?.text }.joined(separator: "\n").prefix(300)))]) { o, n in o[n] = call[n] }))))") }
+            if a.count > out.count, a.allSatisfy({ o in o.object.map { !$0.keys.contains { field($0) != nil } } ?? true }) { call.onceDone("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the texts after that are further lines of \(out.count == 1 ? "it" : "the last one").\(call.otherwise("For lines of one size", Show.call("add_text", .object(["at", "duration", "end", "after", "before", "position", "color"].reduce(into: ["text": .string(String(a.compactMap { $0.text ?? $0.object?.values.first?.text }.joined(separator: "\n").prefix(300)))]) { o, n in o[n] = call[n] }))))") }
             for (i, v) in a.enumerated() { if let o = v.object { put(o, i) } else if i < out.count { out[i] = v.text ?? "" } else if let s = v.text { further(s) } }
         } else if let s = j?.text.map(Read.plain) {
             // Lines, "Ada Lovelace | Mathematician", or "Ada Lovelace, Mathematician" where a name and a role are asked for.

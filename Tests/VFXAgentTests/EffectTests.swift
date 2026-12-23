@@ -214,6 +214,22 @@ import VFXRender
         #expect(Set(ids).count == ids.count)
     }
 
+    /// Among “all” are texts: nothing shakes in them, a frame is for whole pictures, and a look for footage.
+    @Test func copiesGoWhereTheyShow() throws {
+        let b = try Bench.full()
+        func on(_ id: ID) -> [String] { b.k(id).effects.map(\.type) }
+        b.ok(["op": "remove_effect", "clip": "all", "effect": "all"])
+        for e in ["steady", "glow", "polaroid"] { b.ok(["op": "add_effect", "clip": "c1", "effect": .string(e)]) }
+        b.ok(["op": "apply_look", "clip": "c1", "look": "Honey Hour"])
+        func copy(_ to: JSON) -> CommandResult { b.ok(["op": "copy_effects", "from": "c1", "effects": ["steady", "glow", "instantPhoto", "chimeraFX"], "to": to]) }
+        let all = on("c1"), r = copy("all")
+        #expect(all.count == 4 && on("c2") == all && on("c3") == all.filter { $0 != "steady" } && on("c4") == ["glow"] && on("c6").isEmpty)
+        #expect(r.warnings.contains { $0.hasPrefix("Steady isn't for ") && $0.hasSuffix(", so it was left out there.") } && r.warnings.contains { $0.contains("aren't for \(b.k("c4").label), so they were left out there.") }, "\(r.all)")
+        // Who is named with its id gets the look.
+        b.ok(["op": "undo"]); _ = copy("c2, c4")
+        #expect(on("c4") == ["glow", ChimeraFX.effect] && on("c3").isEmpty)
+    }
+
     /// Sent once more, a stack or a copy would show twice, and of two Steadys one does nothing.
     @Test func whatIsThereIsNotAddedAgain() throws {
         var b = try Bench.full()
@@ -495,7 +511,8 @@ import VFXRender
         #expect(b.no(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": "thisComp.layer(\"Nobody\").rotation"]).message.utf8.count < 160)
         #expect(try b.clip("c1").props["rotation"]?.expression == "time * 90")
         b.ok(["op": "clear_animation", "clip": "c1"])
-        #expect(try b.clip("c1").props["rotation"]?.expression == nil && b.clip("c1").props["opacity"]?.keys.isEmpty == true)
+        let k = try b.clip("c1")
+        #expect(k.prop("rotation").expression == nil && k.prop("opacity").keys.isEmpty && k.prop("opacity").value == .number(100))
     }
 
     /// "name" beside "effect" is what it is called. Lists say so, and commands and expressions find it by that, also after it was renamed.

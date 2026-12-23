@@ -29,6 +29,11 @@ import VFXCore
             b.ok(["op": "undo"])
         }
         #expect(try b.project.same(as: all))
+        // (That it is still there is told of what wasn't to stay.)
+        #expect(b.ok(["op": "delete_clips", "clip": .string(beach)]).all.contains("“Hello” lay over what was deleted and is still there"))
+        b.ok(["op": "undo"])
+        #expect(!b.ok(["op": "delete_clips", "clip": "everything except texts"]).all.contains("still there"))
+        b.ok(["op": "undo"])
         b.ok(["op": "delete_clips", "clip": "all except the music and beach"])
         #expect(try left(b).count == 2 && left(b).contains("beach"))
         b.ok(["op": "undo"])
@@ -415,6 +420,16 @@ import VFXCore
         #expect(b.ok(["op": "check"]).message.contains("covers all of it. → \(front)"))
         b.ok(["op": "move", "clip": .string(t), "lane": "front"])
         #expect(!b.ok(["op": "check"]).message.contains("covers"))
+        // Once is enough: it doesn't go one lane higher each time. The same for both together, for the back, and for a title of several clips.
+        let high = try b.clip(t).lane, both = JSON.string("\(t), \(s.clip)")
+        #expect(b.ok(["op": "move", "clip": .string(t), "lane": "front"]).message.hasSuffix("on lane \(high) as before, in front of everything else."))
+        for call: JSON in [["op": "set", "clip": .string(t), "set": ["lane": "top"]], ["op": "move", "clip": both, "lane": "front"]] { #expect(b.ok(call).message.hasPrefix("Nothing")) }
+        #expect(try b.clip(t).lane == high)
+        let title = b.ok(["op": "add_title", "title": "lowerThird", "texts": ["Ada", "Guide"], "at": 1, "duration": 3]).clip
+        for (id, end) in [(t, "back"), (title, "back"), (title, "front"), (t, "front")] {
+            #expect(!b.ok(["op": "move", "clip": .string(id), "lane": .string(end)]).message.hasPrefix("Nothing"))
+            #expect(b.ok(["op": "move", "clip": .string(id), "lane": .string(end)]).message.hasPrefix("Nothing moved"))
+        }
         #expect(b.ok(["op": "add_solid", "color": "black", "duration": 3, "end": "end"]).warnings.contains { $0.contains("hides the main lane") })
         // Signs are words, too: "!!!" isn't "???".
         let c = try film(words: false, song: false)
@@ -580,6 +595,7 @@ import VFXCore
         #expect(!b.no(["op": "delete_clips", "clip": "all", "at": 2, "except": "music"], "To do it all the same").message.contains("whole timeline"))
         b.no(["op": "delete_clips", "clip": "texts", "from": 4.5, "to": 5.5], "none of these is in 0:04.50–0:05.50")
         #expect(!b.ok(["op": "add_effect", "clip": "all", "except": .string(street), "effect": "cinema bars"]).all.contains("has no setting"))
+        b.no(["op": "move", "clip": "all", "except": .string(street)], #"set {"clip": "all", "except": "\#(street)", "position": "top right"}"#)
         // Clips of the main lane can't be moved together to a time: nothing of the kind is offered.
         #expect(!b.ok(["op": "set", "clip": "all", "set": ["start": 3]]).all.contains("To move them together"))
     }
@@ -597,5 +613,116 @@ import VFXCore
         #expect(try b.clip(song).playsBackwards && r.warnings.contains { $0.contains("are text clips") }, "\(r.all)")
         #expect(b.ok(["op": "set", "clip": "all", "set": ["speed": 2]]).warnings.contains { $0.contains("Change their “duration” instead") })
         #expect(b.ok(["op": "set", "clip": "beach", "set": ["color": "blue"]]).warnings.contains { $0.contains("the picture looks as before") })
+    }
+
+    /// What wasn't running at the time of a cut isn't among its parts.
+    @Test func onlyWhatWasCut() throws {
+        // (The time can stand behind the clip.)
+        let c = try Bench.colors()
+        c.ok(["op": "split", "clip": "c2 at 3"])
+        #expect(try c.clip("c2").end == 3 && c.comp.clips.contains { $0.start == 3 && $0.end == 4 })
+        let b = try film(), beach = try id("beach", b), street = try id("street", b)
+        let all = b.ok(["op": "split", "clip": "all", "at": 3])
+        #expect(all.message.hasPrefix("Cut 3 times: ") && !all.message.contains("street") && !all.message.contains("World") && all.warnings.isEmpty, "\(all.all)")
+        b.ok(["op": "undo"])
+        let two = b.ok(["op": "split", "clip": .string("\(beach), \(street)"), "at": 3])
+        #expect(two.message.hasPrefix("Cut once: \(beach) ") && !two.message.contains("street") && two.warnings == ["\(street) “street” isn't running there and stayed as it is."], "\(two.all)")
+    }
+
+    /// Answers write clips with their names and cuts with an arrow, and models send that back. All of them are meant, and the cut is that one.
+    @Test func namesAsAnswersWriteThem() throws {
+        let b = try film(), beach = try id("beach", b), street = try id("street", b), hello = try id("Hello", b), world = try id("World", b), song = try id("song", b)
+        b.ok(["op": "add_title", "title": "Lower Third", "texts": ["Salt & Pepper", "Host"], "at": 2, "duration": 3])
+        let title = try Titles.grouped(Titles.parts(id("Salt & Pepper", b), b.comp), b.comp)[0].name, all = try Set(b.comp.clips.map(\.id))
+        func gone(_ clip: String) throws -> Set<ID> {
+            b.ok(["op": "delete_clips", "clip": .string(clip)])
+            let l = try all.subtracting(b.comp.clips.map(\.id))
+            b.ok(["op": "undo"])
+            return l
+        }
+        for s in ["\(hello) “Hello” and \(world) “World”", "\(hello) \"Hello\", \(world) \"World\"", "\(hello): Hello, \(world): World", "\(hello) / \(world)", "\(hello)|\(world)", "\(hello) und \(world)", "Hello (\(hello)), “World” (\(world))", "clip ids \(hello), \(world)", "both \(hello) and \(world)", "\(hello) and World",
+                  "\(hello) text “Hello” 0:01.00–0:04.00\n\(world) text “World” 0:06.00–0:09.00"] { #expect(try gone(s) == [hello, world], "\(s)") }
+        #expect(try gone("\(hello), \(world) and the song") == [hello, world, song])
+        let whole = try Set(Titles.parts(id("Salt & Pepper", b), b.comp).map(\.id))
+        for s in [title, title.prefix(1).uppercased() + title.dropFirst()] { #expect(try gone(s) == whole, "\(s)") }
+        for s in ["\(hello) “Hello” and \(title)", "\(title) and \(hello) “Hello”"] { #expect(try gone(s) == whole.union([hello]), "\(s)") }
+        for s in ["\(hello)", "\(hello) “Hello”", "\(hello) text “Hello” 0:01.00–0:04.00 [effects: glow (e8)]", "\(hello), not \(world)", "clip \(hello)", "\(hello) at 0:01.00", "\(hello) | text | Hello", "Hello (\(hello))", "clip_id: \(hello)"] { #expect(try gone(s) == [hello], "\(s)") }
+        // The cut that is written is the one behind the first clip.
+        let c = try Bench.colors()
+        func with() throws -> [ID] { try c.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() }
+        for call: JSON in [["clip": "c2 → c3"], ["clip": "c2 → c3 at 0:04.00"], ["clip": "c2 -> c3"], ["clip": "between c2 and c3"], ["at": "c2 → c3 at 0:04.00"]] {
+            c.ok(.object((call.object ?? [:]).merging(["op": "add_transition", "transition": "wipe"]) { a, _ in a }))
+            #expect(try with() == ["c3"], "\(call.string())")
+            c.ok(["op": "undo"])
+            c.ok(["op": "add_transition", "clip": "all", "transition": "wipe"])
+            c.ok(.object((call.object ?? [:]).merging(["op": "remove_transition"]) { a, _ in a }))
+            #expect(try with() == ["c2", "c4", "c5"], "\(call.string())")
+            c.ok(["op": "undo"]); c.ok(["op": "undo"])
+        }
+        c.no(["op": "delete_clips", "clip": "c2 → c3"], "is the cut between two clips", #"remove_transition {"clip": "c2, c3"}"#, #"delete_clips {"project": "trip", "clip": "c2, c3"}"#)
+        #expect(try b.clip(beach).id == beach && b.clip(street).id == street)
+    }
+
+    /// Behind an id can stand that only a part is meant, or another clip.
+    @Test func whatStandsBehindAnID() throws {
+        let b = try film(), beach = try id("beach", b), hello = try id("Hello", b), world = try id("World", b)
+        for (said, way) in [("audio", #"set {"clip": "\#(beach)", "set": {"muted": true}}"#), ("effects", #"remove_effect {"clip": "\#(beach)", "effect": "all"}"#), ("transition", #"remove_transition {"clip": "\#(beach)"}"#), ("from 1 to 3", #"delete_range {"from": 1, "to": 3}"#),
+                            ("0:01.00–0:03.00", #"delete_range {"from": 1, "to": 3}"#), ("after 4", #"delete_range {"from": 4, "to": 6}"#), ("last 2 seconds", #"delete_range {"from": 4, "to": 6}"#), ("first half", #"delete_range {"from": 0, "to": 3}"#),
+                            ("beginning", "delete_range {"), ("from 1 to 2 and 4 to 5", "delete_range {")] { b.no(["op": "delete_clips", "clip": .string("\(beach) \(said)")], way, #""clip": "\#(beach)"}"#) }
+        for (k, v) in [("audio", true), ("only", "audio"), ("part", "sound")] as [(String, JSON)] { b.no(.object(["op": "delete_clips", "clip": .string(beach), k: v]), "To take only its sound away: set {") }
+        for said in ["or \(world)", "World"] { b.no(["op": "delete_clips", "clip": .string("\(hello) \(said)")], "names \(hello) “Hello” and \(world) “World”", #""clip": "\#(hello), \#(world)"}"#) }
+        b.no(["op": "delete_clips", "clip": .string("the last second of \(hello)")], #"split {"at": "3", "clip": "\#(hello)"}, then delete_clips with that part"#)
+        for list in [["\(hello)", "\(beach) audio"], .string("\(hello), \(beach) audio")] as [JSON] { b.no(["op": "delete_clips", "clip": list], "“\(beach) audio” is only a part of", #""clip": "\#(hello), \#(beach)"}"#) }
+        #expect(try left(b) == ["song", "beach", "street", "Hello", "World"])
+        b.ok(["op": "add_effect", "clip": .string(hello), "effect": "glow"])
+        let glow = try #require(try b.clip(hello).effects.first).id
+        for said in ["\(hello) \(glow)", "the glow on \(hello)", "\(hello) (Glow)"] { b.no(["op": "delete_clips", "clip": .string(said)], #"To take only that effect off: remove_effect {"clip": "\#(hello)", "effect": "\#(glow)"}"#) }
+        b.ok(["op": "undo"])
+        for said in ["(first clip)", "video “beach” 0:00.00–0:06.00 (from 0:00.00 of its file) {volume 50%} <from \(hello) with Wipe 0.7 s>"] {
+            #expect(b.ok(["op": "delete_clips", "clip": .string("\(beach) \(said)")]).message.hasPrefix("Deleted \(beach) “beach”."), "\(said)")
+            b.ok(["op": "undo"])
+        }
+        // What changes nothing for good is done, and told.
+        let r = b.ok(["op": "set", "clip": .string("\(beach) from 1 to 3"), "set": ["opacity": 50]])
+        #expect(r.warnings == ["“\(beach) from 1 to 3” was read as \(beach) “beach”."])
+        #expect(b.ok(["op": "set", "clip": .string("\(beach) video “beach” 0:00.00–0:06.00"), "set": ["opacity": 60]]).warnings.isEmpty)
+        // The sound of a video is a part of it, too, until it is on a lane of its own.
+        b.no(["op": "delete_clips", "clip": .string(beach), "keep": "audio"], "is in the video itself", "detach_audio {", "delete_clips {")
+        let street = try id("street", b), song = try id("song", b)
+        b.no(["op": "delete_clips", "clip": "all", "keep_audio": true], #"detach_audio {"clip": "\#(beach)"}, then delete_clips {"clip": "\#(beach), \#(hello), \#(street), \#(world)"}"#)
+        b.ok(["op": "delete_clips", "clip": .string(song)])
+        b.no(["op": "delete_clips", "clip": "all", "keep": "audio"], #"detach_audio {"clip": "\#(beach)"}"#)
+        b.ok(["op": "undo"])
+        b.ok(["op": "detach_audio", "clip": .string(beach)])
+        let own = try #require(try b.comp.clips.first { $0.kind == .audio && $0.link != nil }).id
+        for said in ["\(beach) audio", "\(beach)'s audio", "the sound of \(beach)"] { b.no(["op": "delete_clips", "clip": .string(said)], "“\(said)” is only a part of", #"To take only its sound away: delete_clips {"clip": "\#(own)"}"#) }
+        b.no(["op": "delete_clips", "clip": .string("\(beach) and the audio")], #"For its own: delete_clips {"project": "trip", "clip": "\#(beach), \#(own)"}"#, #"For every sound: delete_clips {"project": "trip", "clip": "\#(beach), \#(song), \#(own)"}"#)
+        for said in ["and its audio", "with sound"] {
+            b.ok(["op": "delete_clips", "clip": .string("\(beach) \(said)")])
+            #expect(try Set(left(b)) == ["song", "street", "Hello", "World"] && b.comp.clip(own) == nil, "\(said)")
+            b.ok(["op": "undo"])
+        }
+        b.ok(["op": "delete_clips", "clip": .string(beach), "keep": "audio"])
+        #expect(try b.clip(own).kind == .audio)
+    }
+
+    /// The names of transitions lie in the names of effects: "transition": "rgb" put the effect RGB Split on every clip.
+    @Test func aTransitionIsLookedForAmongTransitions() throws {
+        let b = try Bench.colors()
+        for (said, name) in ["rgb": "RGB Swipe", "chromatic aberration": "Glitch Cut", "halftone": "Halftone Dots", "dither": "Dither", "kaleidoscope": "Kaleidoscope", "heat": "Heat", "chrome": "Chrome", "film": "Film", "checker": "Checker", "sliding": "Slide", "color": "Dip"] {
+            let r = b.ok(["op": "add_transition", "clip": "c2", "transition": .string(said)])
+            #expect(r.message.hasPrefix(name) && r.message.contains(" on c1 → c2"), "\(said): \(r.all)")
+            #expect(try b.comp.clips.allSatisfy(\.effects.isEmpty), "\(said)")
+            b.ok(["op": "undo"])
+        }
+    }
+
+    /// What an effect is called goes before a look that only has one of the words in it: “old VHS tape” was “Old Postcard”.
+    @Test func anEffectInsteadOfALook() throws {
+        let b = try Bench.colors(), r = b.ok(["op": "apply_look", "clip": "c1", "look": "old VHS tape"])
+        #expect(try b.clip("c1").effects.map(\.type) == ["vhs"] && r.warnings.contains { $0.contains("has “VHS Tape” in it, which is an effect") }, "\(r.all)")
+        // A look by its name, and words that only look like one, are looks.
+        #expect(b.ok(["op": "apply_look", "clip": "c2", "look": "Golden Reel"]).message.contains("Golden Reel"))
+        #expect(b.ok(["op": "describe_effect", "effect": "all"]).message.contains("vhs, crt"))
     }
 }

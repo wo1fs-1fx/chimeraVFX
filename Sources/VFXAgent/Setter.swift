@@ -31,6 +31,7 @@ struct Setter {
         let row = lanes ? p.comp(comp).map { c in Timeline.lane(0, of: c).map(\.id).filter(ids.contains).reversed() } ?? [] : []
         for id in row + ids.filter({ !row.contains($0) }) {
             var changes: [String] = []
+            let all = one.placeFirst(all, id, p)
             let title = some ? p.comp(comp).map { Titles.parts(id, $0) } ?? [] : [], list = title.isEmpty ? all : all.filter { !Titles.isCommon($0.name) }
             if !title.isEmpty, titles.isDisjoint(with: title.map(\.id)) {
                 titles.formUnion(title.map(\.id))
@@ -142,6 +143,18 @@ struct Setter {
             return k.contains("size") || k.contains("scale") || k == "wrap" || k == "fit" ? 2 : 1
         }
         return flat.sorted { (rank($0.name), $0.name) < (rank($1.name), $1.name) }
+    }
+
+    /// A clip that gets longer and goes elsewhere needs the room there and not where it was, so it goes first.
+    private func placeFirst(_ all: [(name: String, value: JSON)], _ id: ID, _ p: Project) -> [(name: String, value: JSON)] {
+        func at(_ names: [String]) -> Int? { all.firstIndex { names.contains(Easing.key($0.name)) } }
+        let speed = at(["speed", "playbackspeed", "rate"]), length = at(["duration", "length"])
+        guard let s = at(["start", "at", "starttime"]), all[s].value["end"] == nil, let l = [speed, length].compactMap({ $0 }).min(), l < s, let c = p.comp(comp), let k = c.clip(id).map({ Titles.asOne($0, c) }) else { return all }
+        let long = length.flatMap { TimeText.read(shifted(k, "duration", all[$0].value, c), rate: c.rate, length: c.duration) }, fast = speed.flatMap { try? Setter.speed(all[$0].value, was: k.speed, note: { _ in }) }
+        if long.map({ $0 < k.duration }) ?? fast.map({ $0 > k.speed }) ?? false { return all }
+        var all = all
+        all.insert(all.remove(at: s), at: l)
+        return all
     }
 
     /// One setting of one clip. nil when it was like that already.
@@ -268,7 +281,7 @@ struct Setter {
             throw CommandError("“\(name)” can be \(Read.list(all, "or")), not \(Read.quoted(v)).\(Words.meant(s, all))")
         }
         func lane(_ j: JSON) throws -> Int {
-            guard let n = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            guard let n = Setter.lane(j, c, own: Edits.partners([k.id], c).union([k.id])) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
             if n != k.lane { try Finder.open(n, c, p) }
             return n
         }
@@ -309,6 +322,7 @@ struct Setter {
         case "motionblur": return try toggle("motion blur", k.motionBlur) { $0.motionBlur = $1 }
         case "reversed", "reverse", "backwards":
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only video, sound and nested compositions can play backwards.") }
+            if Edits.shown(k).isStill, v.bool == true { call.warn("\(k.label) shows one frame all the time, so “reversed” does nothing there."); return "" }
             // (A speed ramp has its own direction.)
             let t = try toggle("reversed", k.playsBackwards) { _, _ in }
             guard !t.isEmpty, let on = v.bool else { return t }
@@ -337,12 +351,16 @@ struct Setter {
         case "in", "sourcein", "inpoint", "sourcestart",
              "trimstart" where k.spec("trimStart") == nil:
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: it has no source to start later in.") }
+            if let first = v["time"], let a = v["from"], let b = v["to"] {
+                let f = Finder(project: p, comp: c, open: call.open, call: call), long = try f.time(shifted(k, "end", b, c), "end") - f.time(shifted(k, "start", a, c), "start")
+                return try long > c.frame / 2 ? part(k, name, from: first, "duration", .number(long), c, in: &p) : flag(k, name, first, c, in: &p)
+            }
             if let first = v["time"], let l = v.object?.first(where: { $0.key != "time" }) { return try part(k, name, from: first, l.key, shifted(k, Easing.key(l.key), l.value, c), c, in: &p) }
             guard let t = Finder.second(v, rate: c.rate, length: Timeline.sourceLength(k, in: p) ?? 0) else { throw CommandError("“\(name)” is a time in the source, not \(Read.quoted(v)).") }
             let along = Edits.source(k, c).filter { !own.contains($0) }, was = Edits.shown(k)
             Timeline.slip(Set(along + [k.id]), by: (t - was.from) / k.speed, comp: comp, in: &p)
             let now = p.comp(comp)?.clip(k.id).map { Edits.shown($0).from } ?? t
-            if abs(now - t) > c.frame { call.limited = true; call.warn(was.isStill ? "\(k.id) can only show \(Show.time(now)) of its source: that is where it ends." : "\(k.id) can only start at \(Show.time(now)) of its source: otherwise it would run out before the clip ends.") }
+            if abs(now - t) > c.frame { call.limited = true; call.warn(was.isStill ? "\(k.id) can only show \(Show.time(now)) of its source: that is where it ends." : late(k, t, now, p)) }
             return abs(now - was.from) < 1e-6 ? "" : Edits.begins(was, now) + Edits.with(along)
         case "duration", "length", "end", "out", "sourceout", "outpoint",
              "trimend" where k.spec("trimEnd") == nil:
@@ -595,13 +613,14 @@ struct Setter {
 
     // MARK: Shared with other commands
 
-    static func lane(_ j: JSON, _ c: Comp) -> Int? {
+    /// `own`: what goes there. In front of all others it stays where it is, or each time it would lie one lane higher.
+    static func lane(_ j: JSON, _ c: Comp, own: Set<ID> = []) -> Int? {
         if let i = j.int { return i.clamped(-99, 99) }
-        let k = Easing.key(j.text ?? "")
+        let k = Easing.key(j.text ?? ""), mine = c.clips.filter { own.contains($0.id) && $0.kind != .audio }.map(\.lane), rest = c.clips.filter { !own.contains($0.id) }.map(\.lane) + [0]
         switch k {
         case "main", "mainlane", "primary", "video", "base": return 0
-        case "top", "front", "above", "new", "newlane", "overlay", "overlays", "text", "titles", "graphics": return Edits.top(c)
-        case "bottom", "back", "behind", "below": return min(0, c.clips.map(\.lane).min() ?? 0) - 1
+        case "top", "front", "above", "new", "newlane", "overlay", "overlays", "text", "titles", "graphics": return mine.min().flatMap { $0 > rest.max() ?? 0 ? $0 : nil } ?? Edits.top(c)
+        case "bottom", "back", "behind", "below": return mine.max().flatMap { $0 < rest.min() ?? 0 ? $0 : nil } ?? min(0, c.clips.map(\.lane).min() ?? 0) - 1
         case "audio", "sound", "music", "voice", "voiceover", "sfx": return -1
         // V1 is the main lane in other programs, V2 the first above it, A1 the first sound.
         case _ where k.range(of: #"^(v|video|videotrack|a|audio|audiotrack)[1-9]\d?$"#, options: .regularExpression) != nil:
@@ -637,12 +656,13 @@ struct Setter {
             if s == 1 { return "" }
             throw CommandError("\(k.label) is \(k.article) clip: only video, sound and nested compositions have a speed. Change its “duration” instead.")
         }
-        if let c = p.comp(comp), let ramp = k.props["timeRemap"]?.keys, let a = ramp.first?.v.number, let b = ramp.last?.v.number {
-            // One speed takes the place of a ramp and shows the same part of the file.
-            guard b - a > c.frame else { throw CommandError("\(k.label) shows a still or runs backwards by its keyframes for time, so it has no single speed. Remove them first: \(Show.call("clear_animation", ["clip": .string(k.id), "property": "timeRemap"])).") }
+        if let c = p.comp(comp), k.hasTimeCurve {
+            // One speed takes the place of a ramp and shows the same part of the file, the same way round.
+            if Edits.shown(k).isStill { throw Edits.noSpeed(k) }
+            let part = Edits.played(k, c), back = k.playsBackwards
             for i in [k.id] + Edits.twins(k, c).map(\.id) {
-                Edits.change(i, comp, in: &p) { $0.props["timeRemap"] = nil; $0.sourceIn = a; $0.speed = 1; $0.reversed = false }
-                Timeline.setLength(i, c.snapToFrame(b - a), comp: comp, in: &p)
+                Edits.change(i, comp, in: &p) { $0.props["timeRemap"] = nil; $0.sourceIn = part.from; $0.speed = 1; $0.reversed = back }
+                Timeline.setLength(i, c.snapToFrame(part.to - part.from), comp: comp, in: &p)
             }
             guard let even = p.comp(comp)?.clip(k.id) else { return "" }
             let said = try speed(even, s, in: &p)
@@ -659,13 +679,24 @@ struct Setter {
     }
 
     /// “in” and a length are one part of the file, so they are set together.
-    private static func parted(_ list: [(name: String, value: JSON)]) -> [(name: String, value: JSON)] {
+    static func parted(_ list: [(name: String, value: JSON)]) -> [(name: String, value: JSON)] {
         func time(_ names: [String]) -> Int? { list.lastIndex { names.contains(Easing.key($0.name)) && $0.value.object == nil } }
-        guard let i = time(["in", "sourcein", "inpoint", "sourcestart"]), let l = time(["out", "sourceout", "outpoint"]) ?? time(["duration", "length"]) ?? time(["end"]) else { return list }
+        guard let i = time(["in", "sourcein", "inpoint", "sourcestart"]) else { return list }
         var list = list
-        list[i].value = .object(["time": list[i].value, list[l].name: list[l].value])
-        list.remove(at: l)
+        if let l = time(["out", "sourceout", "outpoint"]) ?? time(["duration", "length"]) ?? time(["end"]) {
+            list[i].value = .object(["time": list[i].value, list[l].name: list[l].value])
+            list.remove(at: l)
+        } else if let s = list.last(where: { ["start", "at", "starttime"].contains(Easing.key($0.name)) })?.value, let a = s["time"], let b = s["end"], ![a, b].contains(where: { $0.text.flatMap(\.first).map("+-−".contains) ?? false }) {
+            // (A start and an end are a place, which comes after it. How long that is counts here.)
+            list[i].value = .object(["time": list[i].value, "from": a, "to": b])
+        }
         return list
+    }
+    /// Why a clip doesn't begin where it was to.
+    private func late(_ k: Clip, _ t: Double, _ now: Double, _ p: Project) -> String {
+        // (Of a speed ramp trim only cuts what it shows.)
+        let isThere = !k.hasTimeCurve && t < (Timeline.sourceLength(k, in: p) ?? 0) - 0.1
+        return "\(k.id) can only start at \(Show.time(now)) of its source: otherwise it would run out before the clip ends.\(isThere ? " To let it start at \(Show.time(t)) and get shorter: \(Show.call("trim", ["clip": .string(k.id), "in": .number(t.tidy)]))." : "")"
     }
     /// The length comes before the start where the clip gets shorter: all of a file has nothing to begin later in.
     private func part(_ k: Clip, _ name: String, from a: JSON, _ what: String, _ b: JSON, _ c: Comp, in p: inout Project) throws -> String {
@@ -682,7 +713,7 @@ struct Setter {
         let length = try set(k.id, "duration", .number(long), in: &p)
         begin(at: s)
         let now = p.comp(comp)?.clip(k.id).map { Edits.shown($0).from } ?? s
-        if abs(now - s) > c.frame { call.limited = true; call.warn("\(k.id) can only start at \(Show.time(now)) of its source: otherwise it would run out before the clip ends.") }
+        if abs(now - s) > c.frame { call.limited = true; call.warn(late(k, s, now, p)) }
         return ([abs(now - was.from) < 1e-6 ? nil : Edits.begins(was, now), length].compactMap { $0 }.joined(separator: ", ")) + (length == nil && abs(now - was.from) > 1e-6 ? Edits.with(along) : "")
     }
 
@@ -735,7 +766,7 @@ struct Setter {
         guard let c = p.comp(comp) else { return nil }
         let at = max(0, t), along = Edits.partners([k.id], c).subtracting(own)
         Timeline.move(along.union([k.id]), by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp: comp, in: &p)
-        if lane ?? k.lane <= k.lane { Spot.settle(k, on: lane, call, comp, in: &p) }
+        if k.lane == 0 || lane ?? k.lane <= k.lane { Spot.settle(k, on: lane, call, comp, in: &p) }
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
         if let lane, n.lane != lane { call.warn(Setter.missed(lane, n)); if n.lane == k.lane { call.limited = true } }
         if c.magnetic, n.lane == 0, abs(n.start - at) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(n.start)), not \(Show.time(at)). Clips on other lanes can be anywhere.") }

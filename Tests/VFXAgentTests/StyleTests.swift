@@ -22,7 +22,8 @@ struct StyleTests {
         for l in Style.all where !l.line.contains("normal speed") {
             let words = l.line.components(separatedBy: ": ")[1].components(separatedBy: ", ")[0], was = try b.comp
             let r = b.ok(["op": "style", "clip": "c1", "style": .string(words)])
-            #expect(try b.comp != was && r.message.hasPrefix("c1 “beach”: \(words) → "), "\(words): \(r.message)")
+            // (“warmer” only means itself.)
+            #expect(try b.comp != was && [" → ", "."].contains { r.message.hasPrefix("c1 “beach”: \(words)\($0)") }, "\(words): \(r.message)")
             b.ok(["op": "undo"])
             #expect(try b.comp == was, "\(words)")
         }
@@ -131,7 +132,9 @@ struct StyleTests {
             #expect(fx.count == 1)
             return (l["name"]?.text ?? "", ["temperature", "contrast", "exposure"].map { ChimeraFX.amount(of: $0, in: l).tidy })
         }
-        b.ok(["op": "style", "clip": "c1", "style": "warmer, more contrast, a bit brighter"])
+        // (Not “warmer → warmer”.)
+        let r = b.ok(["op": "style", "clip": "c1", "style": "warmer, more contrast, a bit brighter"])
+        #expect(r.message.contains(": warmer; more contrast; brighter."), "\(r.all)")
         #expect(try look("c1").has == [35, 35, 15])
         // A look that is named beside them has all of it, and a word that only stands for colors changes it as well.
         b.ok(["op": "apply_look", "clip": "c2", "look": "Midnight Blue"])
@@ -155,7 +158,7 @@ struct StyleTests {
             return ["contrast", "saturation", "exposure"].map { ChimeraFX.amount(of: $0, in: l).tidy }
         }
         let first = style("contrast 20, saturation 150%")
-        #expect(first.message.hasPrefix("c1 “Solid”: contrast 20 → contrast +20; saturation 150% → saturation +50.") && first.warnings.contains("“saturation” counts from 0, where nothing changes: 150% was read as 50."), "\(first.all)")
+        #expect(first.message.hasPrefix("c1 “Solid”: contrast +20; saturation 150% → saturation +50.") && first.warnings.contains("“saturation” counts from 0, where nothing changes: 150% was read as 50."), "\(first.all)")
         #expect(try has() == [20, 50, 0] && style("contrast 20, saturation 150%").message.hasPrefix("Nothing was changed: "))
         _ = style("increase the contrast by 10%, dim")
         #expect(try has() == [30, 50, -30])

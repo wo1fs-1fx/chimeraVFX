@@ -236,7 +236,7 @@ enum Titles {
             guard case let d = try f.time(v, name), d > 0 else { throw CommandError("“\(name)” has to be more than 0 seconds.") }
             return try trim(parts, start: from, end: from + d, s.call, s.comp, in: &p)
         case .lane:
-            guard let n = Setter.lane(v, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            guard let n = Setter.lane(v, c, own: Set(parts.map(\.id))) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
             // (`lay` keeps their order where they have to give way.)
             let go = aim(parts, n, c, s.call), goal = go.to ?? n
             Timeline.move(Set(parts.map(\.id)), by: 0, lanes: goal - go.from, comp: s.comp, in: &p)
@@ -294,10 +294,10 @@ enum Titles {
         guard abs(by) > 1e-6 || abs(more) > 1e-6 else { return nil }
         let (plan, now, lost) = edges(parts, by: by, long: long, c)
         if let k = lost { throw CommandError("\(Show.seconds(long)) is too short for this title: its “\(k.name)” only comes after \(Show.seconds(k.start - from)).") }
-        // All of it goes up together where a lane has no room.
-        let ids = Set(parts.map(\.id))
+        // All of it goes up together where a lane has no room, or down below the main lane.
+        let ids = Set(parts.map(\.id)), step = parts.allSatisfy { $0.lane < 0 } ? -1 : 1
         var up = 0
-        while zip(parts, now).contains(where: { !Timeline.isFree($0.lane + up, $1.start, $1.end, in: c, except: ids) || c.lane($0.lane + up).locked }) { up += 1 }
+        while zip(parts, now).contains(where: { !Timeline.isFree($0.lane + up, $1.start, $1.end, in: c, except: ids) || c.lane($0.lane + up).locked }) { up += step }
         for (k, n) in zip(parts, now) {
             Edits.change(k.id, comp, in: &p) { x in
                 if let d = plan?[k.id] { x = d }
@@ -306,7 +306,7 @@ enum Titles {
             }
         }
         p.edit(comp) { Timeline.pack(&$0) }
-        if up > 0 { call.warn("There was no room on its lanes, so the title went up by \(Read.count(up, "lane")).") }
+        if up != 0 { call.warn("There was no room on its lanes, so the title went \(up > 0 ? "up" : "down") by \(Read.count(abs(up), "lane")).") }
         return "\(abs(more) > 1e-6 ? "\(Show.seconds(to - from)) → \(Show.seconds(long)) long" : "moved") (\(Show.span(from + by, from + by + long)))"
     }
 

@@ -157,6 +157,10 @@ import VFXEffects
         #expect(b.ok(["op": "set", "clip": "c3", "lane": 0]).warnings.contains { $0.contains("so it lies above the main lane") } && lanes() == up)
         let copy = b.ok(["op": "duplicate", "clip": "c2", "lane": -1]).clips.map { b.k($0) }
         #expect(copy.map(\.lane) == below && copy.map(\.start) == all.map { b.k($0).start } && b.k("c5").start == 0)
+        // Where its lanes are taken down there it goes further down, not up through the main lane.
+        b.ok(["op": "duplicate", "clip": .string(copy[0].id), "to": .number(copy.map(\.end).max() ?? 0)])
+        let down = b.ok(["op": "set", "clip": .string(copy[0].id), "start": .number(copy[0].start + 1)])
+        #expect(copy.map { b.k($0.id).lane } == [-8, -7, -6, -5] && down.warnings.contains("There was no room on its lanes, so the title went down by 4 lanes."), "\(down.all)")
         // One that is put there from the first is where it can be, and says so.
         let low = b.ok(["op": "add_title", "title": "clean line", "texts": ["Ada", "Poet"], "at": 6, "duration": 3, "lane": -1])
         #expect(low.clips.map { b.k($0).lane } == up && low.warnings.contains("A title goes above the main lane, so it is on lanes 1 to 4."), "\(low.all)")
@@ -165,6 +169,17 @@ import VFXEffects
     /// What is put before or behind a part of a title goes before or behind all of it, and the next title makes room as a whole. It is named once.
     @Test func titlesMakeRoomAsAWhole() throws {
         let b = try bench(), next = b.ok(["op": "add_title", "title": "clean line", "texts": ["Ben", "Cook"], "at": 5, "duration": 3]).clips, old = b.c
+        for j in [["op": "add_text", "text": "Then"], ["op": "add_shape", "shape": "star"], ["op": "add_title", "title": "clean title", "texts": ["Then"]]] as [JSON] {
+            let r = b.ok(.object((j.object ?? [:]).merging(["after": "c3", "duration": 1]) { a, _ in a }))
+            #expect(near(b.k(r.clip).start, 4, 0.001), "\(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // Among themselves the clips of a title have their own times.
+        let part = b.k("c3")
+        b.ok(["op": "add_effect", "clip": "c3", "effect": "blur"])
+        let own = b.ok(["op": "animate", "clip": "c3", "property": "blur.radius", "from": 0, "to": 20, "start": "start of c3", "end": "end of c3"])
+        #expect(part.start > 1.05 && own.message.contains("over its whole length (0:00.00–\(Show.time(part.duration)) of the clip"), "\(own.all)")
+        for _ in 0..<2 { b.ok(["op": "undo"]) }
         for (side, id) in [("after", "c1"), ("after", "c4"), ("before", next[0]), ("before", next[3])] {
             let r = b.ok(["op": "add_solid", "color": "black", side: .string(id), "duration": 2]), n = b.k(r.clip), by = b.k(next[0]).start - 5
             #expect(near(n.start, side == "after" ? 4 : 5, 0.001) && near(by, 2, 0.001) && next.allSatisfy { near(b.k($0).start - (old.clip($0)?.start ?? 0), by, 0.001) }, "\(side) \(id): \(r.all)")
@@ -244,6 +259,18 @@ import VFXEffects
             b.ok(["op": "set", "clip": .string(role), "texts": ["Baker"]])
             #expect(b.k(name).says == "Cy" && b.k(role).says == "Baker", "\(design)")
             b.no(["op": "set", "clip": .string(box), "texts": ["Di", "Judge", "Rome"]], "like set {\"clip\": \"\(name)\", \"text\": \"Di\"}.")
+        }
+        // By the names that the design has for them. (A clip has a name as well, but nobody sees that one.)
+        let l = try Bench.trip()
+        l.ok(["op": "add_title", "title": "Lower Third", "texts": ["Ada", "Poet"], "at": 0])
+        let line = try #require(l.c.clips.first { $0.kind == .shape }).id, name = try #require(l.c.clips.first { $0.says == "Ada" }).id, role = try #require(l.c.clips.first { $0.says == "Poet" }).id
+        #expect(l.ok(["op": "set", "clip": .string(name), "name": "Ben"]).warnings.contains("“name” was read as the words of \(name), the line “Name” of this title.") && l.k(name).says == "Ben" && l.k(name).name == "Name")
+        for (said, now) in [(["name": "Cy", "role": "Cook"], ["Cy", "Cook"]), (["title": "Di", "subtitle": "Judge"], ["Di", "Judge"]), (["name": "Eve", "tagline": "Pilot"], ["Eve", "Pilot"])] as [(JSON, [String])] {
+            for k in [line, role, "title"] {
+                l.ok(["op": "set", "clip": .string(k), "set": said])
+                #expect([l.k(name).says, l.k(role).says] == now, "\(k) \(said.string())")
+                l.ok(["op": "undo"])
+            }
         }
         // A text that stands alone has them as its lines.
         let b = try Bench.colors()

@@ -142,6 +142,8 @@ import VFXRender
     /// Of "undo, then delete_range" only the second half comes: the trim is taken back all the same, but only when it was the last thing.
     @Test func theUndoIsForgotten() throws {
         let b = try Bench.colors(), t = Talk(b), range: JSON = ["project": "trip", "from": "2.5", "to": 3.5]
+        // (A name isn't who did it.)
+        b.ok(["op": "set", "clip": "c2", "name": "Yesterday (by The Beatles)"])
         _ = t.call("trim", ["project": "trip", "clip": "c2", "start": 2.5, "end": 3.5])
         let r = t.call("delete_range", range)
         #expect(!r.bad && r.text.contains("taken back first"), "\(r.text)")
@@ -364,7 +366,7 @@ import VFXRender
 
     /// What goes on with every call is counted, and the undo that is offered leads back to where it was done once.
     @Test func doneOnceMoreEachTime() throws {
-        let calls: [(String, [String: JSON])] = [("trim", ["clip": "c1", "start": 0.5]), ("move", ["clip": "c6", "by": 1]), ("add_markers", ["at": "1, 2"]), ("add_solid", ["color": "teal", "duration": 1]), ("delete_clips", ["clip": "last"]), ("split", ["clip": "last", "at": "50%"]), ("ripple_delete", ["from": 1, "to": 2]), ("batch", ["ops": [["op": "add_solid", "color": "red", "duration": 1]]])]
+        let calls: [(String, [String: JSON])] = [("trim", ["clip": "c1", "start": 0.5]), ("move", ["clip": "c6", "by": 1]), ("move", ["clip": "c1, c2", "by": 3]), ("add_markers", ["at": "1, 2"]), ("add_solid", ["color": "teal", "duration": 1]), ("delete_clips", ["clip": "last"]), ("split", ["clip": "last", "at": "50%"]), ("ripple_delete", ["from": 1, "to": 2]), ("batch", ["ops": [["op": "add_solid", "color": "red", "duration": 1]]])]
         for (name, more) in calls {
             let b = try Bench.colors(), t = Talk(b), args = JSON.object(more.merging(["project": "trip"]) { a, _ in a })
             // (The text was made last, and “last” to delete is only certain without it.)
@@ -389,11 +391,43 @@ import VFXRender
         _ = t.call("duplicate_project", ["project": "trip"])
         let r = t.call("duplicate_project", ["project": "trip"]).text
         #expect(r.contains("one copy more now. One is enough: go on with trip-copy-2.") && !r.contains("undo"), "\(r)")
-        // A montage that takes the place of the one before is there once.
-        let c = try Bench.trip(), u = Talk(c), cuts: JSON = ["project": "trip", "beats": 4, "duration": 4]
+        // A montage that takes the place of the one before is there once, and so are effects.
+        let c = try Bench.trip(), u = Talk(c)
         c.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.street.path), .string(Material.song.path)]])
-        _ = u.call("cut_to_beat", cuts)
-        #expect(!u.call("cut_to_beat", cuts).text.contains("done twice"))
+        for (name, args) in [("cut_to_beat", ["project": "trip", "beats": 4, "duration": 4]), ("style", ["project": "trip", "clip": "main lane", "style": "dreamy", "replace": true])] as [(String, JSON)] {
+            _ = u.call(name, args)
+            for _ in 0..<2 { let r = u.call(name, args).text; #expect(r.contains("This took the place of that, so it is there once.") && !r.contains("twice") && !r.contains("undo"), "\(r)") }
+        }
+    }
+
+    /// The person took it back, deleted it or changed it by hand, and asked for it once more. “Done twice: take this one back with undo” took it away again.
+    @Test func whatSomebodyElseChangedIsDoneAnew() throws {
+        let hi: JSON = ["project": "trip", "text": "Hi", "at": 5, "duration": 1], half: JSON = ["project": "trip", "clip": "c1", "opacity": 50], end: JSON = ["project": "trip", "clip": "c5", "start_offset": 0.5, "end_offset": 0.5]
+        let all: [(name: String, args: JSON, other: JSON)] = [("trim", end, ["op": "undo"]), ("add_text", hi, ["op": "delete_clips", "clip": "c7"]), ("set", half, ["op": "set", "clip": "c1", "opacity": 80])]
+        let b = try all.map { _ in try Bench.colors() }, t = b.map { Talk($0) }
+        let d = try Bench.colors(), v = Talk(d); _ = v.call("trim", ["project": "trip", "clip": "c1", "duration": 1])
+        // (In the file there are whole seconds.)
+        func wait() { Thread.sleep(forTimeInterval: 1.1) }
+        wait(); for (i, c) in all.enumerated() { _ = t[i].call(c.name, c.args) }
+        let look: JSON = ["project": "trip", "at": 5]; _ = t[2].call("render_frame", look)
+        let c = try Bench.colors(), u = Talk(c); _ = u.call("set", half); _ = u.call("undo", ["project": "trip"])
+        #expect(v.call("trim", ["project": "trip", "clip": "c2", "start": 1.5, "end": 2.5]).text.hasPrefix("c2")); d.ok(["op": "undo"])
+        wait(); for (i, c) in all.enumerated() { b[i].ok(c.other) }
+        // What undo took back is only there for redo as long as nobody changed anything.
+        c.ok(["op": "delete_clips", "clip": "all"]); #expect(!u.call("read_project", ["project": "trip"]).text.contains("redo"))
+        // The trim whose range is to go is taken back already, and the one before it stays.
+        #expect(!v.call("delete_range", ["project": "trip", "from": 1.5, "to": 2.5]).text.contains("taken back"))
+        #expect(try d.clip("c1").duration == 1)
+        // (It isn't to be seen at that moment, and there is more to look at than that.)
+        let seen = t[2].call("render_frame", look)
+        #expect(seen.text.hasPrefix("The project “Trip” at 0:05.00") && seen.parts.count > 1 && t[2].call("render_frame", look).text.contains("nothing was changed since"), "\(seen.text)")
+        for (i, c) in all.enumerated() { let r = t[i].call(c.name, c.args); #expect(!r.bad && !r.text.contains("You ") && !r.text.contains("undo."), "\(r.text)") }
+        #expect(t[0].call("trim", end).text.hasPrefix("That is done: the same call did it before."))
+        // With the clip itself gone it isn't done, and undo doesn't bring it back.
+        b[0].ok(["op": "undo", "steps": 3])
+        #expect(t[0].call("trim", end).text.hasPrefix("Error: There is no clip “c5”"))
+        b[0].ok(["op": "redo"]); wait(); _ = t[0].call("delete_clips", ["project": "trip", "clip": "c5"]); b[0].ok(["op": "undo", "steps": 2])
+        #expect(t[0].call("flip", ["project": "trip", "clip": "c5"]).text.contains("You deleted c5 before. What is added new has a new id."))
     }
 
     /// A command by the name another program has for it was as if nothing had happened: the undo after it was for the call before.
@@ -437,6 +471,11 @@ import VFXRender
         #expect(one.hasPrefix("“Listen”: 1 step done:\n"), "\(one)")
         #expect(u.call("redo", ["project": "trip"]).bad && !u.call("read_project", ["project": "trip"]).text.contains("redo"))
         #expect(try u.call("undo", ["project": "trip"]).text.hasPrefix("Undid: Import “song”") && c.project.media.isEmpty)
+        // And a trim that somebody meant to take back is still the last thing.
+        let d = try Bench.colors(), v = Talk(d)
+        _ = v.call("import_media", song); _ = v.call("trim", ["project": "trip", "clip": "c2", "start": 2.5, "end": 3.5])
+        Thread.sleep(forTimeInterval: 1.1); _ = v.call("analyze_media", beats)
+        #expect(v.call("delete_range", ["project": "trip", "from": 2.5, "to": 3.5]).text.contains("taken back first"))
     }
 
     /// "You are finished", before anything was made or while something was wrong, was the end of the work.
@@ -597,6 +636,9 @@ import VFXRender
         #expect(more.hasPrefix("Added c2") && !more.contains("deleted"), "\(more)")
         _ = u.call("undo", ["project": "one", "steps": 3]); _ = u.call("add_text", ["project": "two", "text": "Bye"])
         #expect(u.call("read_project", ["project": "one"]).text.hasPrefix(#"The timeline is empty, and 3 steps were taken back with undo. To have them back: redo {"project": "one", "steps": 3}."#))
+        // A batch for one that only changes the other one is taken back there.
+        let red = (0..<3).map { _ in u.call("batch", ["project": "one", "ops": [["op": "add_solid", "project": "two", "color": "red", "duration": 1]]]).text }
+        #expect(red[2].contains(#"If once was meant: undo {"project": "two", "steps": 2}."#), "\(red[2])")
     }
 
     /// The name of two projects means the one that was worked on last. Deleting goes by the id alone: sent twice, the call took the other one as well.
@@ -610,6 +652,12 @@ import VFXRender
         #expect(try texts("trip") == ["Old"] && texts("trip-2") == ["New"] && r.contains("“Trip” was taken as trip-2, the one you worked on last. trip is called that too."), "\(r)")
         // It is said once, and the id is the id.
         #expect(try !add("Trip", "More").contains("was taken as") && add("trip", "Very old").hasPrefix("Added") && texts("trip") == ["Old", "Very old"])
+        // The steps of a batch mean the same one.
+        _ = t.call("read_project", ["project": "trip-2"])
+        for (i, j) in ([["project": "Trip", "ops": [["op": "add_text", "project": "Trip", "text": "A", "at": 9]]], ["ops": [["op": "add_text", "project": "trip-2", "text": "B", "at": 9], ["op": "add_text", "project": "Trip", "text": "C", "at": 9]]]] as [JSON]).enumerated() {
+            let r = t.call("batch", j)
+            #expect(try !r.bad && texts("trip").count == 2 && texts("trip-2").count == 3 + 2 * i, "\(r.text)")
+        }
         // Whoever didn't work on either is asked.
         #expect(!b.engine.run(["op": "add_text", "project": "Trip", "text": "?"], who: "x").ok)
         b.ok(["op": "duplicate_project", "project": "trip-2", "name": "Trip"])
@@ -1504,5 +1552,52 @@ import VFXRender
         #expect(try b.clip(k).duration == 3)
         b.ok(["op": "trim", "clip": .string(k), "in": "50%", "out": "end"])
         #expect(try b.clip(k).sourceIn == 3 && b.clip(k).duration == 3)
+    }
+
+    /// "disabled": true is "enabled": false. It was refused, as a setting that Glow doesn't have.
+    @Test func switchedOffInOtherWords() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "glow"])
+        func isOn() throws -> Bool { try b.clip("c1").effects.first?.enabled ?? false }
+        for word in ["disabled", "bypass", "hidden", "off", "muted"] {
+            for off in [true, false] {
+                b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", .init(stringLiteral: word): .bool(off)])
+                #expect(try isOn() == !off, "\(word) \(off)")
+            }
+        }
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "glow", "settings": ["disabled": true, "amount": 30]])
+        #expect(try !isOn() && b.clip("c1").effects.first?.params["amount"]?.value.number == 30)
+    }
+
+    /// "out": "-2" takes two seconds off the end. A color has no file, but it has an end.
+    @Test func offTheEndWithoutAFile() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_solid", "color": "navy", "duration": 6]).clip
+        b.ok(["op": "trim", "clip": .string(k), "out": "-2"])
+        #expect(try b.clip(k).duration == 4)
+        b.no(["op": "trim", "clip": .string(k), "out": "-9"], "Use “duration”")
+    }
+
+    /// One speed is no ramp. It was left out, and the clip went fast, slow and fast.
+    @Test func aRampOfOneSpeed() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        let r = b.ok(["op": "speed_ramp", "clip": .string(k), "speed": 0.5])
+        #expect(try b.clip(k).speed == 0.5 && b.clip(k).props["timeRemap"] == nil && r.warnings.contains { $0.contains("“speed” alone is one speed all through") }, "\(r.all)")
+        b.ok(["op": "undo"])
+        b.ok(["op": "speed_ramp", "clip": .string(k), "style": "hero", "speed": 0.5])
+        #expect(try b.clip(k).props["timeRemap"] != nil)
+    }
+
+    /// Models write texts as if they were web pages. What stood in the picture was “<b>Sale</b>”.
+    @Test func tagsInTexts() throws {
+        let b = try Bench.trip()
+        func say(_ t: String, _ more: [String: JSON]) throws -> (String, Double, [String]) {
+            let r = b.ok(.object((["op": "add_text", "text": .string(t), "duration": 1] as [String: JSON]).merging(more) { $1 })), k = try b.clip(r.clip)
+            return (k.prop("text").value.text, k.prop("weight").value.number, r.warnings)
+        }
+        let all = try say("<b>Sale</b>", [:]), some = try say("<b>Milk</b><br>and <i class=\"x\">eggs</i>", [:]), own = try say("<strong>Thin</strong>", ["weight": 300])
+        #expect(all.0 == "Sale" && all.1 == 800 && all.2 == ["Tags like <b> aren't shown: a text has one look all through. All of it is bold."], "\(all)")
+        #expect(some.0 == "Milk\nand eggs" && some.1 < 800 && some.2.first?.contains("“weight”: 800") == true, "\(some)")
+        #expect(own.0 == "Thin" && own.1 == 300, "\(own)")
+        for t in ["I <3 you & a < b", "<name> goes here", "5 > 3", "x</b>"] { let r = try say(t, [:]); #expect(r.0 == t && !r.2.contains { $0.hasPrefix("Tags") }, "\(r)") }
     }
 }

@@ -82,6 +82,16 @@ import VFXRender
         #expect(CommandEngine.withoutNext("Added “Next: a”. It is there.\nNext: add_clip {\"media\": \"m1\"} puts it there. Or not.") == "Added “Next: a”. It is there.")
     }
 
+    /// The clip a split makes is the one between two cuts: “cut at 2 and 3.5, then delete $1.clip” took the end away.
+    @Test func thePartBetweenTwoCuts() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_solid", "color": "navy", "duration": 6]).clip
+        b.ok(["op": "batch", "ops": [["op": "split", "clip": .string(k), "at": "2, 3.5"], ["op": "delete_clips", "clip": "$1.clip"]]])
+        #expect(try b.comp.clips.map(\.duration) == [2, 2.5])
+        b.ok(["op": "undo"])
+        b.ok(["op": "batch", "ops": [["op": "split", "clip": .string(k), "at": 2], ["op": "delete_clips", "clip": "$1.clip"]]])
+        #expect(try b.comp.clips.map(\.duration) == [2])
+    }
+
     /// The numbers of ids that were taken back stay taken. That isn't a change by someone else, which would keep the batch from being saved.
     @Test func aBatchAfterAnUndoIsSavedWithNewIDs() throws {
         let b = try Bench.colors(), steps: JSON = [["op": "add_text", "text": "Rome"], ["op": "set", "clip": "$1.clip", "set": ["opacity": 50]]]
@@ -165,7 +175,14 @@ import VFXRender
         // One command alone.
         let text = b.no(["op": "add_text", "text": "Hi", "motion": "Draw On"], "“Draw On” is for shape clips; “Hi” is a text clip.")
         #expect(text.warnings.isEmpty && !b.ok(["op": "add_text", "text": "Hi"]).warnings.isEmpty, "\(text)")
-        #expect(b.no(["op": "move", "clip": "Solid", "after": "c1"], "next to itself").warnings.contains { $0.contains("“Solid” fits 5 clips") })
+        #expect(b.no(["op": "move", "clip": "Solid", "after": "c1"], "next to itself").warnings.contains { $0.contains("“Solid” fits 5 clips") && $0.hasSuffix("; it was read as all of them. Use ids to pick.") })
+        // No call is offered for what a later step took away.
+        let twice: JSON = ["op": "add_text", "text": "Hello", "at": 5, "duration": 2, "as": "x"], kept = b.ok(["op": "batch", "ops": [twice, ["op": "set", "clip": "$x.clip", "set": ["color": "gold"]]]])
+        #expect(kept.warnings.contains { $0.contains("c6 “Hello” says the same already") && $0.contains("If that one was meant: delete_clips {\"clip\": ") }, "\(kept)")
+        b.ok(["op": "undo"])
+        let gone = b.ok(["op": "batch", "ops": [twice, ["op": "delete_clips", "clip": "$x.clip"]]])
+        #expect(gone.warnings.contains { $0.contains("c6 “Hello” says the same already") && $0.contains("Other words: set {\"clip\": \"c6\"") } && !gone.all.contains("delete_clips {"), "\(gone)")
+        #expect(gone.warnings.allSatisfy { $0.hasPrefix("step 1: ") } && Call.strange(#"“c1”: add_clip {"media": "/m4/c5.mov", "after": "c9"}"#, to: []) == ["c9"], "\(gone)")
     }
 
     /// Folders and songs are called “A$AP” and “$1 party”, and people write about “$100 bills”.

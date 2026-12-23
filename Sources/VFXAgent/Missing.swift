@@ -144,8 +144,8 @@ enum Missing {
                 let e = on.flatMap { k in args["effect"]?.text.flatMap { Finder.effect($0, k) } ?? k.effects.last }, s = e.flatMap { EffectRegistry.shared[$0.type] }?.params.first { $0.kind == .number }
                 if let s { args[a.name] = .object([s.id: .number(s.def.number)]) } else { args["enabled"] = true }
             case (_, "settings") where args["effect"] != usual["effect"]:
-                // Another effect has settings of its own.
-                let s = args["effect"]?.text.flatMap { Words.find($0) }?.params.first { $0.kind == .number }
+                // Another effect has settings of its own. (“Zoom in” is none, so it has no settings.)
+                let s = args["effect"]?.text.flatMap { Words.known($0, [.filter, .audio]) }?.params.first { $0.kind == .number }
                 if let s { args[a.name] = .object([s.id: .number(s.def.number)]) }
             case (_, "markers") where op.name == "remove_markers":
                 guard let m = c.markers.first else { throw CommandError("There are no markers here.") }

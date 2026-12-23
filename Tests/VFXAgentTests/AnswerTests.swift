@@ -119,10 +119,13 @@ import VFXRender
         #expect(b.k(snow.clip).effects[0].params == [:] && snow.all.contains(#"set_effect {"clip": "\#(snow.clip)", "effect": "snow", "preset": "Quiet Night"}"#), "\(snow.all)")
         b.ok(["op": "add_effect", "clip": "c3", "effect": "halftone", "settings": ["size": 12, "ink": "red"]])
         let had = try b.clip("c3").effects
-        b.no(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "small dots"], "Presets: Comic")
+        b.no(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "small lines"], "Presets: Comic")
         b.no(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "dots"], #"set_effect {"clip": "c3", "effect": "\#(had[0].id)", "preset": "Giant Dots"}"#)
         b.ok(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "Halftone"])
         #expect(try b.clip("c3").effects == had)
+        // Dots are what it is made of, so they can be small, and the rest stays as it was.
+        b.ok(["op": "set_effect", "clip": "c3", "effect": "halftone", "preset": "small dots"])
+        #expect(try b.clip("c3").effects[0].params == had[0].params.merging(["size": Prop(.number(7.2))]) { $1 })
         b.ok(["op": "add_effect", "clip": "c5", "effect": "controls", "settings": ["slider": 40]])
         #expect(try b.ok(["op": "set_effect", "clip": "c5", "effect": "controls", "preset": "smooth"]).all.contains("has no presets") && !b.clip("c5").effects[0].params.isEmpty)
         // Faded colors are no fade.
@@ -133,10 +136,13 @@ import VFXRender
     @Test func howMuchInPlaceOfAPreset() throws {
         let b = try Bench.colors()
         for (e, w, id, v) in [("glow", "strong", "amount", 150), ("glow", "strong glow", "amount", 150), ("glow", "subtle", "amount", 60), ("filmGrain", "heavy grain", "amount", 81), ("vignette", "light", "amount", 43), ("gaussianBlur", "light blur", "radius", 8),
-                              ("gaussianBlur", "radius 20", "radius", 20), ("kaleidoscope", "8 segments", "segments", 8), ("vhs", "no colors", "saturation", 0)] {
+                              ("gaussianBlur", "radius 20", "radius", 20), ("kaleidoscope", "8 segments", "segments", 8), ("vhs", "no colors", "saturation", 0),
+                              ("vhs", "strong colors", "saturation", 173), ("vhs", "soft colors", "saturation", 69), ("colorAdjust", "strong colors", "saturation", 70), ("halftone", "small dots", "size", 7.2), ("filmGrain", "large grain", "size", 3.9)] as [(String, String, String, Double)] {
             let r = b.ok(["op": "add_effect", "clip": "c1", "effect": .string(e), "preset": .string(w), "called": .string("\(e) \(w)")])
-            #expect(try b.clip("c1").effects.last?.params == [id: Prop(.number(Double(v)))], "\(e) \(w): \(r.all)")
+            #expect(try b.clip("c1").effects.last?.params == [id: Prop(.number(v))], "\(e) \(w): \(r.all)")
         }
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "vhs", "preset": "heavy noise, no colors", "called": "two"])
+        #expect(try b.clip("c1").effects.last?.params == ["noise": Prop(.number(82)), "saturation": Prop(.number(0))])
         // Beside a number of its own it says nothing more, and on one that is there only that setting changes.
         b.ok(["op": "add_effect", "clip": "c2", "effect": "glow", "preset": "strong", "settings": ["amount": 40, "tint": "red"]])
         #expect(try b.clip("c2").effects[0].params["amount"]?.value.number == 40)
@@ -438,6 +444,9 @@ import VFXRender
         #expect(try part.message.hasPrefix("Took out 0:02.00–0:03.00 (1 s). c1 “Solid” stayed whole, so the rest of 0:01.00–0:03.00 is still there.") && b.clip("c6").end == 2 && b.row().hasPrefix("c1 0-2, c2 2-3, c3 3-5"), "\(part.all)")
         b.ok(["op": "undo"])
         #expect(b.ok(["op": "delete_range", "from": 0.5, "to": 1, "keep": "c1"]).message.contains("c1 “Solid” is on the main lane, and “keep” says that it stays"))
+        // Around a clip that stays the music jumps twice.
+        #expect(b.ok(["op": "delete_range", "from": 1, "to": 5, "keep": "c2"]).all.contains("was cut as well and jumps at 0:01.00 and 0:03.00."))
+        b.ok(["op": "undo"])
         // (The music ends where the video ends then.)
         let soft = b.ok(["op": "delete_range", "from": 5, "to": "end", "keep": "c4", "fadeOut": 1]), sounds = try b.comp.clips.filter { $0.kind == .audio }
         #expect(sounds.map(\.end) == [5, 7] && sounds.map { $0.prop("fadeOut").value.number } == [0, 1], "\(soft.all)")
@@ -445,6 +454,37 @@ import VFXRender
         // Where the song is all there is, “keep” would leave nothing to take out.
         let alone = try Bench.trip(), only = alone.ok(["op": "add_clip", "media": .string(Material.song.path)]).clip, r = alone.ok(["op": "delete_range", "from": 2, "to": 4])
         #expect(r.warnings == ["\(only) “song” jumps at 0:02.00 now."], "\(r.all)")
+    }
+
+    /// A cut that lacks its start or its end is asked back with what it can mean, and never with times that nobody named: that call would delete something.
+    @Test func aCutWithoutAnEnd() throws {
+        let b = try Bench.colors(), before = try b.comp
+        b.no(["op": "delete_range", "from": 3, "keep": "texts"], #"To take out all from 0:03.00 on: delete_range {"project": "trip", "from": 3, "to": "end", "keep": "texts"}. To take out a part: delete_range {"project": "trip", "from": 3, "to": "<end>", "keep": "texts"}."#)
+        b.no(["op": "delete_range", "to": 3], #"To take out all before 0:03.00: delete_range {"project": "trip", "from": 0, "to": 3}. To take out a part: delete_range {"project": "trip", "from": "<start>", "to": 3}."#)
+        b.no(["op": "delete_range", "clip": "c2"], #"To delete all of c2 “Solid”: delete_clips {"clip": "c2"}. To take out a part: delete_range {"#, #""clip": "c2""#)
+        for call in [["to": 0], ["from": 0], ["to": "end"], ["from": 3, "clip": "c2"], [:], ["from": 99], ["from": "beat 4"], ["from": 3, "keep": 1000]] as [[String: JSON]] {
+            let r = b.no(.object(call.merging(["op": "delete_range"]) { a, _ in a })).message
+            #expect(!r.contains("Example") && r.components(separatedBy: "delete_range {").count == 2 && r.contains("<"), "\(r)")
+        }
+        #expect(try b.comp == before)
+        #expect(try b.ok(["op": "delete_range", "from": "end-2"]).all.contains("read as the end of the video") && b.comp.duration == 8)
+    }
+
+    /// What closes up can run into what stayed whole on its lane: then both play at once, or one lies in front of the other.
+    @Test func whatStaysIsInTheWay() throws {
+        let b = try Bench.trip()
+        func add(_ m: URL, _ at: Double, _ long: Double, _ lane: Double) -> ID { b.ok(["op": "add_clip", "media": .string(m.path), "at": .number(at), "duration": .number(long), "lane": .number(lane)]).clip }
+        _ = add(Material.beach, 0, 6, 0); _ = add(Material.beach, 6, 6, 0)
+        let song = add(Material.song, 0, 5, -1), next = add(Material.song, 5, 5, -1), shot = add(Material.beach, 0, 5, 1), over = add(Material.beach, 6, 2, 1)
+        let r = b.ok(["op": "delete_range", "from": 1, "to": 3, "keep": .string("music, \(shot)")])
+        #expect(r.warnings.contains("\(song) “song” and \(next) “song” play at the same time now, from 0:03.00 to 0:05.00. To let \(next) come after \(song): move {\"clip\": \"\(next)\", \"to\": 5}."), "\(r.all)")
+        #expect(r.warnings.contains("\(over) “beach” lies in front of \(shot) “beach” now, from 0:04.00 to 0:05.00. To let \(over) come after \(shot): move {\"clip\": \"\(over)\", \"to\": 5}."), "\(r.all)")
+        b.ok(["op": "undo"])
+        // Where there is no room after it, it ends where the other begins.
+        b.ok(["op": "trim", "clip": .string(next), "duration": 7])
+        #expect(b.ok(["op": "delete_range", "from": 1, "to": 3, "keep": "music"]).all.contains("To let \(song) end where \(next) begins: trim {\"clip\": \"\(song)\", \"end\": 3}."))
+        b.ok(["op": "trim", "clip": .string(song), "end": 3])
+        #expect(try b.clip(song).end == b.clip(next).start)
     }
 
     /// "Take the music out" was sent to remove_silence, and a video in which nobody talks was cut to pieces.
@@ -591,6 +631,15 @@ import VFXRender
         let again = b.ok(["op": "set", "clip": "all", "set": ["opacity": 80]])
         #expect(again.message.hasPrefix("Nothing to change: ") && !again.message.contains(song), "\(again.all)")
         b.no(["op": "set", "clip": "c2, \(song)", "set": ["opacity": 80]], "\(song) “song” is an audio clip and has no “opacity”")
+        // Whatever the command is, what it says is told as something that was so before.
+        for call: JSON in [["op": "set_mask", "clip": "c2", "set": ["feather": 20]], ["op": "apply_motion", "clip": "c6", "motion": "Fade In"], ["op": "animate", "clip": "c3", "property": "scale", "from": 100, "to": 120],
+                           ["op": "set_lane", "lane": 1, "name": "Words"], ["op": "duck_music"], ["op": "apply_look", "clip": "c4", "look": "warm"]] {
+            let first = b.ok(call).message
+            b.ok(["op": "add_markers", "at": 1])
+            let n = try b.project.log.count, r = b.ok(call)
+            #expect(try !first.contains("Nothing") && r.message == "Nothing to change, it is like that already: \(first)" && b.project.log.count == n, "\(call.string()) \(r.all)")
+        }
+        #expect(!b.ok(["op": "batch", "commands": [["op": "delete_clips", "clip": .string(song)], ["op": "set_lane", "lane": 1, "name": "Words"]]]).message.hasPrefix("Nothing"))
     }
 
     /// “It is like that already” was the answer to a call that didn't say like what.
@@ -602,8 +651,21 @@ import VFXRender
         b.ok(["op": "add_solid", "color": "red", "duration": 4])
         b.ok(["op": "update_project", "range": "1-2", "notes": "About Rome"])
         for j: JSON in [["shutter": 180], ["range": "0:01-0:02"], ["notes": "About Rome"]] { #expect(b.ok(.object(["op": "update_project"].merging(j.object ?? [:]) { $1 })).message.hasPrefix("Nothing to change"), "\(j)") }
-        #expect(b.ok(["op": "check", "quick": true]).message.contains("- Only 0:01.00–0:02.00 of it is written to a file"))
+        let some = b.ok(["op": "check", "quick": true]).message, out = b.ok(["op": "export_video", "file": .string(b.folder.path + "/part"), "size": "64x36"])
+        #expect(some.contains("- Only 0:01.00–0:02.00 of it is written to a file") && some.contains("Is it as it was asked for: 1 s long,"), "\(some)")
+        #expect(out.message.contains("(1 s, ") && out.warnings == ["Only 0:01.00–0:02.00 of it is in the file, because the “range” of the project is 0:01.00–0:02.00."], "\(out.all)")
+        #expect(b.ok(["op": "export_video", "file": .string(b.folder.path + "/part 2"), "size": "64x36", "from": 0, "to": 0.5]).warnings.isEmpty)
+        // A part that lies behind the end leaves nothing to export.
+        #expect(b.ok(["op": "update_project", "range": "5-6"]).warnings == ["The video ends at 0:04.00, so there is nothing in that part yet."])
+        let none = b.ok(["op": "check", "quick": true]).message
+        #expect(none == "1 problem in “Trip”:\n- Nothing of it can be exported: the “range” of the project begins at 0:05.00, and the video ends at 0:04.00. → update_project {\"range\": \"all\"}", "\(none)")
+        b.no(["op": "export_video", "file": .string(b.folder.path + "/part 3")], "There is nothing to export: the “range” of the project is 0:05.00–0:06.00, and the video ends at 0:04.00.", #"update_project {"project": "trip", "range": "all"}"#)
         #expect(b.ok(["op": "update_project", "range": "all"]).message == "Changed range: everything." && b.ok(["op": "update_project", "range": "all"]).message.hasPrefix("Nothing to change"))
+        // The one of a group can't be seen or changed from here, so it holds nothing back.
+        b.ok(["op": "group_clips", "clips": "all", "name": "Intro"])
+        let group = try #require(try b.project.comps.first { $0.name == "Intro" }?.id)
+        try b.engine.host.edit("trip", who: "t") { p in (p.edit(group) { ($0.rangeIn, $0.rangeOut) = (5, 6) }, "Range") }
+        #expect(b.ok(["op": "export_video", "comp": .string(group), "file": .string(b.folder.path + "/part 4"), "size": "64x36"]).all.contains("(4 s, "))
         // Two projects of one name can only be told apart by their ids.
         b.ok(["op": "create_project", "name": "Beta"])
         #expect(b.ok(["op": "update_project", "project": "beta", "name": "Trip"]).warnings == ["Another project is called “Trip” as well: trip. For this one say its id, beta."])
@@ -756,6 +818,8 @@ import VFXRender
             #expect(r.w == w && r.h == h, "\(s) of \(c.width)×\(c.height): \(r)")
         }
         for s in ["50", "20", "8mbps", "20mbps", "1080x", "3%"] { #expect(throws: CommandError.self) { try Output.size(s, wide) } }
+        // So many megabytes a second say nothing about the whole file.
+        #expect(Output.megabytes("1080p 5mb/s") == nil && Output.megabytes("8 Mbps") == nil && Output.megabytes("1080p, max 20 MB") == 20)
         let b = try Bench.colors(), u = b.folder.appendingPathComponent("a.mp4")
         let r = b.ok(["op": "export_video", "file": .string("\"\(b.folder.path)/a.avi\""), "format": "video/mp4", "size": "20MB", "quality": "best", "to": 0.2])
         #expect(r.warnings == ["“20MB” says how large the file may be, so it was read as \"max_mb\": 20.", "The file ends in .mp4 instead of .avi, to fit what is in it."], "\(r.all)")
@@ -781,6 +845,9 @@ import VFXRender
         // In a folder every moment is a file of its own.
         for (at, name) in [(1, "trip-1s.png"), (2.5, "trip-2.5s.png"), ("1, 2.5", "trip-1s-2.5s.png")] as [(JSON, String)] { #expect(b.ok(["op": "render_frame", "at": at, "file": .string(b.folder.path + "/stills/"), "width": 64]).message.contains("/stills/\(name).")) }
         #expect(try FileManager.default.contentsOfDirectory(atPath: b.folder.path + "/stills").count == 3)
+        for (more, name) in [(["output_dir": .string(b.folder.path), "filename": "Two words"], "Two words.mp4"), (["folder": .string(b.folder.path + "/")], "trip.mp4")] as [([String: JSON], String)] {
+            #expect(b.ok(.object(["op": "export_video", "to": 0.1].merging(more) { $1 })).data["file"]?.text == b.folder.path + "/" + name)
+        }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("Mine".utf8).write(to: notes)
         let r = b.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.1, "overwrite": true]), place = try #require(r.data["file"]?.text)
