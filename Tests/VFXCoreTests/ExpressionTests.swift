@@ -351,6 +351,34 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
         }
     }
 
+    /// Each does what the one before it did a moment ago, so each looks at it twice: now and then. That doubled the work with every clip,
+    /// for more than fifty of them, and for twenty when the first one listens to the sound.
+    @Test func rowsThatTrail() {
+        for (n, first) in [(20, "audio() * 100"), (80, "time * 100")] {
+            var clips = [solid("k0", ["rotation": Prop(0, expression: first)])]
+            for i in 1..<n { clips.append(solid("k\(i)", ["rotation": Prop(0, expression: "thisComp.layer('k\(i - 1)').rotation.valueAtTime(time - 0.01)")])) }
+            var p = Project(id: "p", name: "P")
+            p.comps[0].clips = clips
+            let e = Evaluator(project: p, comp: p.mainComp), from = Date()
+            e.loudness = { $0 }
+            #expect(near(e.value(clips[n - 1], "rotation", at: 2).number, 200 - Double(n - 1)), "\(n) clips: \(e.value(clips[n - 1], "rotation", at: 2).number)")
+            #expect(e.errors.isEmpty && Date().timeIntervalSince(from) < 10, "\(n) clips took \(Date().timeIntervalSince(from)) s, \(e.errors)")
+            // The sound can be there only now.
+            e.loudness = { $0 * 2 }
+            if n == 20 { #expect(near(e.value(clips[n - 1], "rotation", at: 2).number, 400 - 2 * Double(n - 1))) }
+        }
+    }
+
+    /// Ways that branch without an end: it says so instead of never coming back.
+    @Test(.timeLimit(.minutes(1))) func tooManyLooks() {
+        var clips = [solid("k0", ["rotation": Prop(0, expression: "time")])]
+        for i in 1..<40 { clips.append(solid("k\(i)", ["rotation": Prop(0, expression: "var a = thisComp.layer('k\(i - 1)').rotation; a.valueAtTime(time - random()) + a.valueAtTime(time + random())")])) }
+        var p = Project(id: "p", name: "P")
+        p.comps[0].clips = clips
+        let e = Evaluator(project: p, comp: p.mainComp)
+        #expect(e.value(clips[39], "rotation", at: 2).number == 0 && e.errors["k39.rotation"]?.contains("looks at other clips") == true, "\(e.errors.count)")
+    }
+
     @Test func circlesAreErrors() {
         let a = solid("a", ["rotation": Prop(1, expression: "thisComp.layer('B').rotation + 1")]), b = solid("b", ["rotation": Prop(2, expression: "thisComp.layer('A').rotation + 1")]), e = scene(a, b)
         #expect(e.value(a, "rotation", at: 0).number == 1 && e.errors["a.rotation"] != nil, "\(e.errors)")
