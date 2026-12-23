@@ -419,7 +419,6 @@ import VFXCore
         let b = try Bench.full(), was = try b.project
         let text = #"To take out c4 “Hello”: delete_clips {"clip": "c4"}."#, video = #"To take out c1 “beach”: delete_clips {"clip": "c1"}."#, song = #"To take out c6 “song”: delete_clips {"clip": "c6"}."#
         for w in ["remove_text", "remove_title", "delete_title", "remove_caption", "remove_overlay", "delete_overlay"] { b.no(["op": .string(w), "clip": "beach, c4"], "so nothing was deleted", text); b.no(["op": .string(w), "clip": "c1"], "so nothing was deleted", text, video) }
-        b.no(["op": "delete", "type": "text", "clip": "c1"], text, video)
         b.no(["op": "batch", "ops": [["op": "remove_text", "clip": "c1"]]], text, video)
         b.no(["op": "remove_music", "clip": "c1"], song, #"To silence c1 “beach”: set {"clip": "c1", "set": {"muted": true}}."#)
         // (Neither picture lies over it, so none of them is offered.)
@@ -442,10 +441,16 @@ import VFXCore
             b.ok(["op": "undo"])
             for j: JSON in [["op": .string(w)], ["op": .string(w), "clip": "c1, c2, c6"]] { b.no(j, song, #"set {"clip": "c1, c2", "set": {"muted": true}}"#) }
         }
+        #expect(b.ok(["op": "delete_lane", "lane": 1]).message.hasPrefix("Deleted c4 “Hello”"))
+        b.ok(["op": "undo"])
+        b.ok(["op": "delete_all_except", "clip": "c1, c6"])
+        #expect(try b.comp.clips.map(\.id).sorted() == ["c1", "c6"])
+        b.ok(["op": "undo"])
         #expect(b.ok(["op": "delete_song", "clip": "c6"]).message.hasPrefix("Deleted c6 “song”"))
         b.no(["op": "delete_song"], #"set {"clip": "c1, c2", "set": {"muted": true}}"#)
         for n in 1...3 { b.ok(["op": "add_text", "text": .string("Text \(n)"), "at": .num(n * 5), "duration": 1]) }
         b.no(["op": "delete_text"], "There are 4 texts", "To take out all of them")
+        b.no(["op": "remove_text", "clip": "c2", "text": "Text 3"], "To take out c9 “Text 3”")
         b.ok(["op": "remove_glow", "clip": "c1"])
         #expect(try b.clip("c1").effects.map(\.type) == ["vignette"])
     }

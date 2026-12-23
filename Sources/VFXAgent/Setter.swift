@@ -213,7 +213,7 @@ struct Setter {
     private func shifted(_ k: Clip, _ key: String, _ v: JSON, _ c: Comp) -> JSON {
         guard let now = ["duration": k.duration, "length": k.duration, "start": k.start, "at": k.start, "starttime": k.start, "end": k.end][key] else { return v }
         if let o = v.object { return .object(o.merging(["time": o["time"].map { shifted(k, "start", $0, c) }, "end": o["end"].map { shifted(k, "end", $0, c) }].compactMapValues { $0 }) { $1 }) }
-        guard let t = (v.text ?? v.double.map(\.short))?.trimmingCharacters(in: .whitespaces), let sign = t.first, "+-−".contains(sign), let d = TimeText.read(.string(String(t.dropFirst())), rate: c.rate, length: k.duration) else { return v }
+        guard let t = v.text?.trimmingCharacters(in: .whitespaces), let sign = t.first, "+-−".contains(sign), let d = TimeText.read(.string(String(t.dropFirst())), rate: c.rate, length: k.duration) else { return v }
         return .number(now + (sign == "+" ? d : -d))
     }
 
