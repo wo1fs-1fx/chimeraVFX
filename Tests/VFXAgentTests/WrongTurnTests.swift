@@ -639,6 +639,10 @@ import VFXRender
         // A batch for one that only changes the other one is taken back there.
         let red = (0..<3).map { _ in u.call("batch", ["project": "one", "ops": [["op": "add_solid", "project": "two", "color": "red", "duration": 1]]]).text }
         #expect(red[2].contains(#"If once was meant: undo {"project": "two", "steps": 2}."#), "\(red[2])")
+        // One for both is a change in each of them.
+        let both = (0..<3).map { _ in u.call("batch", ["ops": .array(["one", "two"].map { ["op": "add_solid", "project": .string($0), "color": "blue", "duration": 1] })]).text }
+        #expect(both[0].hasPrefix("2 steps done, saved as one change in each project (one, two):") && both[1].contains(#"If once was meant: undo {"project": "one"} and undo {"project": "two"}."#), "\(both)")
+        #expect(both[2].contains(#"If once was meant: undo {"project": "one", "steps": 2} and undo {"project": "two", "steps": 2}."#), "\(both[2])")
     }
 
     /// The name of two projects means the one that was worked on last. Deleting goes by the id alone: sent twice, the call took the other one as well.
