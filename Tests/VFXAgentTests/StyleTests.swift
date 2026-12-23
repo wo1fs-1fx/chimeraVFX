@@ -16,6 +16,18 @@ struct StyleTests {
         for l in Style.all { #expect(l.parts == l.wanted, "\(l.line)") }
     }
 
+    /// And every phrase does something to a clip. A storm of rain and lightning had come to nothing.
+    @Test func allOfTheTableDoesSomething() throws {
+        let b = try Bench.full()
+        for l in Style.all where !l.line.contains("normal speed") {
+            let words = l.line.components(separatedBy: ": ")[1].components(separatedBy: ", ")[0], was = try b.comp
+            let r = b.ok(["op": "style", "clip": "c1", "style": .string(words)])
+            #expect(try b.comp != was && r.message.hasPrefix("c1 “beach”: \(words) → "), "\(words): \(r.message)")
+            b.ok(["op": "undo"])
+            #expect(try b.comp == was, "\(words)")
+        }
+    }
+
     @Test func plainWords() {
         #expect(names("old camcorder, slow push in, a bit warmer, snow") == ["Camcorder", "Slow Push In", "warmer", "Snow"])
         for (words, name) in [("dreamy", "Dream Diary"), ("like van gogh", "Oil Paint"), ("cyberpunk", "Neon Noir"), ("a soft glow", "Glow"), ("zoom out slowly", "Slow Pull Out"), ("make it warm", "Honey Hour"),
@@ -173,6 +185,62 @@ struct StyleTests {
         #expect(try value("glow", "amount") > was)
         b.ok(["op": "style", "clip": "c1", "style": "half the glow, warm"])
         #expect(try value("glow", "amount") < was)
+    }
+
+    /// “Very” and “more” had come to nothing for what has no setting of its own for how strong it is: stacks, looks and all that is made of several things.
+    @Test func veryAndMoreCountForAllOfAStyle() throws {
+        let b = try Bench.full()
+        func much(_ id: String, _ type: String, _ name: String) throws -> Double { try b.clip(id).effects.last { $0.type == type }?.params[name]?.value.number ?? -1 }
+        func say(_ id: String, _ words: String) -> CommandResult { b.ok(["op": "style", "clip": .string(id), "style": .string(words)]) }
+        _ = say("c3", "cinematic")
+        let usual = try much("c3", "vignette", "amount")
+        #expect(say("c3", "very cinematic").message == "c3 “sunset”: cinematic → the effects Matinee, stronger than usual.")
+        let very = try much("c3", "vignette", "amount")
+        #expect(very > usual && say("c3", "very cinematic").message.hasPrefix("Nothing was changed: c3 “sunset” has all of that already: "))
+        #expect(say("c3", "even more cinematic").warnings.isEmpty)
+        #expect(try much("c3", "vignette", "amount") > very)
+        // A bit more is a little where there is none, and a little more where there is some.
+        _ = say("c5", "a bit more cinematic")
+        #expect(try much("c5", "vignette", "mix") == 50)
+        _ = say("c5", "a bit more cinematic")
+        #expect(try much("c5", "vignette", "mix") > 50 && much("c5", "vignette", "mix") < 90)
+        // A look can't be more than whole, but the grain beside it can.
+        #expect(say("c7", "very vintage").warnings.isEmpty)
+        let grain = try much("c7", "filmGrain", "amount")
+        #expect(grain > 40 && say("c7", "very vintage").message.hasPrefix("Nothing was changed: "))
+        b.ok(["op": "apply_look", "clip": "c7", "look": "Old Postcard", "strength": 50])
+        _ = say("c7", "more vintage")
+        #expect(try much("c7", ChimeraFX.effect, "strength") == 85)
+        _ = say("c7", "very vintage")
+        #expect(try b.clip("c7").effects.last { $0.type == ChimeraFX.effect }?.params["strength"] == nil)
+        #expect(say("c7", "very natural").warnings.contains("“natural” is at full strength, so it can't get any stronger."))
+        #expect(say("c7", "very black and white").warnings.contains("“black and white” is at full strength. Its other settings: describe_effect {\"effect\": \"blackWhite\"}."))
+        // “Very warm” is warmer than warm.
+        _ = say("c1", "warm")
+        let warm = try b.clip("c1")
+        #expect(say("c1", "very warm").message.hasSuffix("warm → the look Honey Hour, warmer."))
+        #expect(try b.clip("c1") != warm && say("c1", "very warm").message.hasPrefix("Nothing was changed: "))
+    }
+
+    /// A speed in percent was dropped, “less slow motion” had taken all of it off, and a fade was as long as ever, however slow it was to be.
+    @Test func speedsAndMovesAreMoreAndLess() throws {
+        let b = try Bench.full()
+        for (words, speed) in [("slow motion at 25%", 0.25), ("less slow motion", 0.5), ("more slow motion", 0.25), ("no slow motion", 1), ("very slow motion", 0.25), ("slow motion, but not too slow", 0.75), ("very fast motion", 4), ("less fast motion", 2)] {
+            b.ok(["op": "style", "clip": "c1", "style": .string(words)])
+            #expect(try b.clip("c1").speed == speed, "\(words)")
+        }
+        b.no(["op": "style", "clip": "c1", "style": "make it slow"], "“speed”: 0.5")
+        func zoom(_ words: String) throws -> Double { b.ok(["op": "style", "clip": "c5", "style": .string(words)]); return try b.clip("c5").props["scale"]?.keys.last?.v.point.x ?? 0 }
+        let usual = try zoom("zoom"), more = try zoom("more zoom"), most = try zoom("more zoom, please"), less = try zoom("less zoom")
+        #expect(usual > 100 && more > usual && most > more && less < most && less > 100, "\(usual) \(more) \(most) \(less)")
+        for (words, end) in [("a slow fade in", 1), ("fades in quickly", 0.3)] {
+            b.ok(["op": "style", "clip": "c7", "style": .string(words)])
+            let long = try b.clip("c7").props["opacity"]?.keys.last?.t ?? 0
+            #expect(abs(long - end) < 0.02, "\(words)")
+        }
+        // A turn has no strength, so more of it is a faster one.
+        for (words, said) in [("spin", "Spin."), ("more spin", "Spin with 4 s a round."), ("a gentle spin", "Spin with 16 s a round.")] { #expect(b.ok(["op": "style", "clip": "c5", "style": .string(words)]).message.hasSuffix(said), "\(words)") }
+        #expect(b.ok(["op": "style", "clip": "c5", "style": "a slow vhs"]).warnings.contains("“slow” was left out: nothing here can be set by that word."))
     }
 
     /// The answer names who has it afterwards. Titles had got looks and a song a tape, and a locked clip was named with those that were changed.

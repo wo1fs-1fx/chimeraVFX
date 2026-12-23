@@ -591,6 +591,15 @@ import VFXRender
         let again = b.ok(["op": "set", "clip": "all", "set": ["opacity": 80]])
         #expect(again.message.hasPrefix("Nothing to change: ") && !again.message.contains(song), "\(again.all)")
         b.no(["op": "set", "clip": "c2, \(song)", "set": ["opacity": 80]], "\(song) “song” is an audio clip and has no “opacity”")
+        // Whatever the command is, what it says is told as something that was so before.
+        for call: JSON in [["op": "set_mask", "clip": "c2", "set": ["feather": 20]], ["op": "apply_motion", "clip": "c6", "motion": "Fade In"], ["op": "animate", "clip": "c3", "property": "scale", "from": 100, "to": 120],
+                           ["op": "set_lane", "lane": 1, "name": "Words"], ["op": "duck_music"], ["op": "apply_look", "clip": "c4", "look": "warm"]] {
+            let first = b.ok(call).message
+            b.ok(["op": "add_markers", "at": 1])
+            let n = try b.project.log.count, r = b.ok(call)
+            #expect(try !first.contains("Nothing") && r.message == "Nothing to change, it is like that already: \(first)" && b.project.log.count == n, "\(call.string()) \(r.all)")
+        }
+        #expect(!b.ok(["op": "batch", "commands": [["op": "delete_clips", "clip": .string(song)], ["op": "set_lane", "lane": 1, "name": "Words"]]]).message.hasPrefix("Nothing"))
     }
 
     /// “It is like that already” was the answer to a call that didn't say like what.
@@ -602,8 +611,21 @@ import VFXRender
         b.ok(["op": "add_solid", "color": "red", "duration": 4])
         b.ok(["op": "update_project", "range": "1-2", "notes": "About Rome"])
         for j: JSON in [["shutter": 180], ["range": "0:01-0:02"], ["notes": "About Rome"]] { #expect(b.ok(.object(["op": "update_project"].merging(j.object ?? [:]) { $1 })).message.hasPrefix("Nothing to change"), "\(j)") }
-        #expect(b.ok(["op": "check", "quick": true]).message.contains("- Only 0:01.00–0:02.00 of it is written to a file"))
+        let some = b.ok(["op": "check", "quick": true]).message, out = b.ok(["op": "export_video", "file": .string(b.folder.path + "/part"), "size": "64x36"])
+        #expect(some.contains("- Only 0:01.00–0:02.00 of it is written to a file") && some.contains("Is it as it was asked for: 1 s long,"), "\(some)")
+        #expect(out.message.contains("(1 s, ") && out.warnings == ["Only 0:01.00–0:02.00 of it is in the file, because the “range” of the project is 0:01.00–0:02.00."], "\(out.all)")
+        #expect(b.ok(["op": "export_video", "file": .string(b.folder.path + "/part 2"), "size": "64x36", "from": 0, "to": 0.5]).warnings.isEmpty)
+        // A part that lies behind the end leaves nothing to export.
+        #expect(b.ok(["op": "update_project", "range": "5-6"]).warnings == ["The video ends at 0:04.00, so there is nothing in that part yet."])
+        let none = b.ok(["op": "check", "quick": true]).message
+        #expect(none == "1 problem in “Trip”:\n- Nothing of it can be exported: the “range” of the project begins at 0:05.00, and the video ends at 0:04.00. → update_project {\"range\": \"all\"}", "\(none)")
+        b.no(["op": "export_video", "file": .string(b.folder.path + "/part 3")], "There is nothing to export: the “range” of the project is 0:05.00–0:06.00, and the video ends at 0:04.00.", #"update_project {"project": "trip", "range": "all"}"#)
         #expect(b.ok(["op": "update_project", "range": "all"]).message == "Changed range: everything." && b.ok(["op": "update_project", "range": "all"]).message.hasPrefix("Nothing to change"))
+        // The one of a group can't be seen or changed from here, so it holds nothing back.
+        b.ok(["op": "group_clips", "clips": "all", "name": "Intro"])
+        let group = try #require(try b.project.comps.first { $0.name == "Intro" }?.id)
+        try b.engine.host.edit("trip", who: "t") { p in (p.edit(group) { ($0.rangeIn, $0.rangeOut) = (5, 6) }, "Range") }
+        #expect(b.ok(["op": "export_video", "comp": .string(group), "file": .string(b.folder.path + "/part 4"), "size": "64x36"]).all.contains("(4 s, "))
         // Two projects of one name can only be told apart by their ids.
         b.ok(["op": "create_project", "name": "Beta"])
         #expect(b.ok(["op": "update_project", "project": "beta", "name": "Trip"]).warnings == ["Another project is called “Trip” as well: trip. For this one say its id, beta."])

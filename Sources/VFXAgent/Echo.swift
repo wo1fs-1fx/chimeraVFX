@@ -4,8 +4,9 @@ import VFXCore
 /// What one client asked lately. Small models go in circles: they send the same call again and again and don't see that nothing comes of it.
 /// They get another answer then, one that leads on.
 struct Echo {
-    /// `project` it was about. `times` it was answered the same, `sent` with nothing changed in between, whatever the answer, and `done` something each time.
-    private struct Past { var answer: CommandResult, project: ID?, times: Int, sent: Int, done: Int, at: Int, call: Int, when: Date, undone = false, alone = false }
+    /// `project` it was about. `times` it was answered the same, `sent` with nothing changed in between, whatever the answer, and `done` something each time,
+    /// the last time during `step`.
+    private struct Past { var answer: CommandResult, project: ID?, times: Int, sent: Int, done: Int, at: Int, call: Int, when: Date, step: (from: Double, to: Double)?, undone = false, alone = false }
     private var past: [String: Past] = [:]
     /// All calls so far. Only the last ones of the last minutes count: what was asked before them may be forgotten, and is a new question. (Several
     /// conversations can share one server. The next one has seen nothing yet of what the one before it got.)
@@ -28,7 +29,9 @@ struct Echo {
     }
     private var memory: [ID: Memory] = [:]
     /// What projects were called in the calls, with the ids that turned out to be meant.
-    private(set) var names: [String: ID] = [:]
+    private var names: [String: ID] = [:]
+    /// Whether that name has not meant this project so far. From now on it does.
+    mutating func isNew(_ name: String, for id: ID) -> Bool { defer { names[name] = id }; return names[name] != id }
     private func changes(in id: ID?) -> Int { id.map { memory[$0]?.changes ?? 0 } ?? changes }
     /// The one of these that a call was about last.
     func last(of ids: [ID]) -> ID? { ids.filter { memory[$0] != nil }.max { memory[$0]?.call ?? 0 < memory[$1]?.call ?? 0 } }
@@ -129,7 +132,7 @@ struct Echo {
         // (A batch with a step that fails each time isn't done.)
         let failed = r.message.split(whereSeparator: \.isNewline).map { $0.replacingOccurrences(of: #"^(\d+)\. FAILED (\w+):"#, with: "\u{1}Step $1 ($2):", options: .regularExpression) }.first { $0.hasPrefix("\u{1}") }?.dropFirst()
         let rest = failed.map { "\(n == 2 ? $0.prefix { $0 != ":" } + " failed again" : "\($0)\nIt fails each time"). Correct it, or leave it out." } ?? wrong(now.warnings) ?? "\(missing)If nothing\(lacks.isEmpty ? " that was asked for" : "") is missing, it is done: \(Show.call("export_video", ["project": .string(id)])) writes the file, if one is wanted."
-        if n == 2 { out.message = "\(idle ? "" : "The same again changed nothing more. ")\(r.message)\n\(rest)"; return out }
+        if n == 2 { out.message = "\(idle ? "" : "The same again changed nothing more. ")\(idle ? r.message : r.message.replacingOccurrences(of: CommandEngine.still, with: ""))\n\(rest)"; return out }
         out.message = "Nothing changed, and this was the \(n)\(n % 100 / 10 == 1 ? "th" : ["th", "st", "nd", "rd"][n % 10 < 4 ? n % 10 : 0]) time. Send another call now. \(rest)"
         out.warnings = []
         return out
@@ -148,8 +151,8 @@ struct Echo {
         }
     }
 
-    /// Looks at an answer before it goes out. `read` tells what there is in a project.
-    mutating func hear(_ op: Op, _ args: [String: JSON], _ heard: CommandResult, at moment: Date = Date(), read: (ID) -> CommandResult) -> CommandResult {
+    /// Looks at an answer before it goes out. `read` tells what there is in a project, `from` when the call came in.
+    mutating func hear(_ op: Op, _ args: [String: JSON], _ heard: CommandResult, from: Date? = nil, at moment: Date = Date(), read: (ID) -> CommandResult) -> CommandResult {
         var r = heard
         calls += 1
         past = past.filter { calls - $0.value.call <= Echo.recent && moment.timeIntervalSince($0.value.when) < Echo.fresh }
@@ -185,7 +188,7 @@ struct Echo {
         }
         // (A batch that makes a project makes another one each time.)
         let key = op.name + JSON.object(args.filter { $0.key != "op" }).string(), makes = op.name == "batch" && isNew, old = past[key].flatMap { r.project == nil || makes || [nil, id].contains($0.project) ? $0 : nil }
-        let reads = op.use != .changes && op.name != "batch", idle = r.ok && r.message.hasPrefix("Nothing ")
+        let reads = op.use != .changes && op.name != "batch", idle = r.ok && r.message.hasPrefix("Nothing ") && !r.message.hasPrefix(CommandEngine.still)
         let same = old.map { $0.answer.message == r.message && $0.answer.picture == r.picture && $0.answer.ok == r.ok } ?? false, still = old.map { $0.at == changes(in: $0.project) } ?? false
         // The words don't tell it: of two changes that take turns each is answered the same every time. (An app from before may not say what changed.)
         let did = r.ok && (r.changed ?? (!reads && !same && !idle)), back = id.flatMap { memory[$0]?.back }
@@ -217,19 +220,26 @@ struct Echo {
         }
         // (With another frame it was changed again, and redo has nothing any more.)
         if op.name == "create_project", did, let id, let v = r.data["version"], let b = back, b.clips { r.warnings.append("What you took back before is kept as an earlier version. To have it back: \(Show.call("versions", ["project": .string(id), "restore": v])).") }
-        let times = same && !did ? (old?.times ?? 0) + 1 : 1, sent = still ? (old?.sent ?? 0) + 1 : 1, done = (still ? old?.done ?? 0 : 0) + (did ? 1 : 0)
-        past[key] = Past(answer: r, project: id, times: times, sent: sent, done: done, at: changes(in: id), call: calls, when: moment)
+        /// Whether what an earlier call did is still in the log. (The person at the app, or another agent, can have taken it back. The times there are whole seconds.)
+        func stands(_ p: Past) -> Bool {
+            guard let s = p.step, let l = p.project.flatMap({ read($0).data["times"]?.array })?.compactMap(\.double).dropLast(did && p.project == id ? 1 : 0) else { return true }
+            return l.count > 28 && l.first ?? 0 > s.from - 1.01 || l.contains { $0 > s.from - 1.01 && $0 < s.to + 0.01 }
+        }
+        let taken = did && still && old.map { $0.done > 0 && !stands($0) } ?? false
+        let times = same && !did ? (old?.times ?? 0) + 1 : 1, sent = still && !taken ? (old?.sent ?? 0) + 1 : 1, done = (still && !taken ? old?.done ?? 0 : 0) + (did ? 1 : 0)
+        past[key] = Past(answer: r, project: id, times: times, sent: sent, done: done, at: changes(in: id), call: calls, when: moment, step: did ? ((from ?? moment).timeIntervalSince1970, moment.timeIntervalSince1970) : still ? old?.step : nil)
         /// Whether the last changes of it are all by the one who asks. (Undo takes back what others did as well.)
         func own(_ n: Int) -> Bool { id.flatMap { read($0).data["authors"]?.strings }?.suffix(n).allSatisfy { $0 == who } ?? false }
         /// Whether a call from before deleted that clip.
         func deleted(_ clip: ID) -> Past? { past.values.first { $0.project == id && $0.answer.ok && !$0.undone && $0.answer.data["deleted"]?.strings?.contains(clip) == true } }
         // Whoever deletes a clip and goes on with it is told where it went.
         if !r.ok, let c = r.message.range(of: #"(?<=There is no clip “)c\d+(?=”)"#, options: [.regularExpression, .caseInsensitive]).map({ r.message[$0].lowercased() }), let x = deleted(c) {
-            r.message += "\nYou deleted \(c) before.\(x.at == changes(in: id) && own(1) ? " To have it back: undo." : " What is added new has a new id.")"
+            r.message += "\nYou deleted \(c) before.\(x.at == changes(in: id) && own(1) && stands(x) ? " To have it back: undo." : " What is added new has a new id.")"
             return r
         }
         guard let old, same || !reads else { return r }
         var out = r
+        if taken { out.warnings.insert("You did exactly this before, and it was taken back since.", at: 0); return out }
         // (The same words can stand for another video. Only when nothing but that one step was taken back is it the same.)
         if r.ok, old.undone { out.warnings.insert("You did exactly this before and took it back.\(same && old.alone && changes(in: id) == old.at + (did ? 2 : 1) ? " It came out the same this time." : "")", at: 0); return out }
         // Deleting twice: that it is gone was the wish. (What could go on the empty timeline now is what was deleted.)
@@ -246,7 +256,7 @@ struct Echo {
             return CommandResult("That is done: the same call took it away before.\(rest ?? "")", project: r.project)
         }
         // The end is there already, or nothing is left after it: once more it can't be done, but it is. (Read as a failure, it was done in another way as well.)
-        if !r.ok, old.answer.ok, still, old.done > 0, own(1), let id {
+        if !r.ok, old.answer.ok, still, old.done > 0, own(1), stands(old), let id {
             past[key]?.answer = old.answer
             let now = read(id), done = "That is done: the same call did it before."
             return isEmpty ? CommandResult("\(done) \(now.data["next"]?.text ?? "")", project: r.project) : Echo.onwards(CommandResult(done, project: r.project), true, sent, id, now)

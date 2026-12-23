@@ -285,9 +285,9 @@ final class Call {
     }
 
     /// The lane that is meant, if one was named.
-    func lane(_ c: Comp) throws -> Int? {
+    func lane(_ c: Comp, own: Set<ID> = []) throws -> Int? {
         guard let j = self["lane"] else { return nil }
-        guard let l = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+        guard let l = Setter.lane(j, c, own: own) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
         return l
     }
 
@@ -538,6 +538,9 @@ final class Draft {
     /// The ids of all that is there whatever becomes of the batch. nil when nothing goes with a step that fails.
     func lasting(_ id: ID?) -> Set<ID>? { isLoose ? nil : id.flatMap { entries[$0] }.map { $0.base.map(Call.ids) ?? [] } }
 
+    /// The ids of all that is there by now. nil when the steps are about several projects.
+    func known(_ id: ID?) -> Set<ID>? { entries.count == 1 ? id.flatMap { entries[$0] }.map { Call.ids($0.now) } : nil }
+
     func afterwards(_ work: @escaping () -> String?) { after.append(work) }
 
     /// The same for work that throws.
@@ -593,6 +596,8 @@ final class Draft {
     /// Whether it makes or changes a project, and whether undo finds something to take back then.
     var isChanged: Bool { entries.values.contains { e in e.base.map { !e.now.isSaved(as: $0) } ?? true } }
     var isUndoable: Bool { entries.values.contains { e in !e.now.isSaved(as: e.base ?? e.empty ?? e.now) } }
+    /// The project it was sent for, or when only others were changed, one of them: that is where undo takes it back.
+    func about(_ id: ID?) -> ID? { let l = entries.filter { $0.value.base != $0.value.now }.keys.sorted(); return l.isEmpty || l.contains(id ?? "") ? id : l[0] }
 
     func project(_ id: ID, _ host: CommandHost) throws -> Project {
         if let e = entries[id] { return e.now }
