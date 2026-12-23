@@ -1098,6 +1098,17 @@ enum Sizing {
         let q = [Vec2(r.minX, r.minY), Vec2(r.maxX, r.minY), Vec2(r.maxX, r.maxY), Vec2(r.minX, r.maxY)].compactMap { place.project($0) }
         return q.count == 4 ? q : nil
     }
+
+    /// Whether it leaves nothing of the frame empty. One that is turned a little doesn't reach the corners, though the box around it does.
+    static func fills(_ c: Clip, _ p: Project, _ comp: Comp, at time: Double, _ known: Evaluator? = nil) -> Bool {
+        guard let q = corners(c, p, comp, at: time, known) else { return false }
+        let w = comp.size.x / 2 - 2, h = comp.size.y / 2 - 2, sides = zip(q, q.dropFirst() + q.prefix(1))
+        // (Each corner of the frame is on the same side of all four edges, whichever way round they go.)
+        return [Vec2(-w, -h), Vec2(w, -h), Vec2(w, h), Vec2(-w, h)].allSatisfy { x in
+            let s = sides.map { (a: Vec2, b: Vec2) -> Double in (b.x - a.x) * (x.y - a.y) - (b.y - a.y) * (x.x - a.x) }
+            return s.allSatisfy { $0 > 0 } || s.allSatisfy { $0 < 0 }
+        }
+    }
 }
 
 /// A clip has nothing by this name. Commands that make clips go on without it.

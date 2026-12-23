@@ -210,6 +210,23 @@ import VFXCore
         #expect(b.ok(["op": "move", "clip": .string(id), "to": 5]).message.hasPrefix("Nothing moved: \(id) “beach” is at 0:05.00–0:06.00"))
     }
 
+    /// A group in which nothing is seen isn't on screen, whatever the reason, and not in another group either.
+    @Test func aGroupThatShowsNothing() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_solid", "color": "red", "duration": 4]).clip, group = b.ok(["op": "group", "clip": .string(k), "name": "One"]).clip, inside = try b.clip(group).comp ?? ""
+        func told() -> String { b.ok(["op": "render_frame", "at": 1, "width": 64]).message + b.ok(["op": "contact_sheet", "count": 1]).message }
+        #expect(told().contains("\(group) “One” (comp) fills the frame") && told().contains("1. 0:02.00 \(group) “One”"))
+        for (off, on) in [(["op": "set", "clip": .string(k), "enabled": false], ["op": "set", "clip": .string(k), "enabled": true]), (["op": "set_lane", "comp": .string(inside), "lane": 0, "hidden": true], ["op": "set_lane", "comp": .string(inside), "lane": 0, "hidden": false]),
+                          (["op": "set", "clip": .string(k), "opacity": 0], ["op": "set", "clip": .string(k), "opacity": 100])] as [(JSON, JSON)] {
+            b.ok(off)
+            #expect(told().contains("nothing is on screen. Nothing is seen in \(group) “One” there.") && told().contains("1. 0:02.00 nothing"), "\(off): \(told())")
+            b.ok(on)
+        }
+        let outer = b.ok(["op": "group", "clip": .string(group), "name": "Two"]).clip
+        #expect(told().contains("\(outer) “Two” (comp) fills the frame"))
+        b.ok(["op": "delete_clips", "clip": .string(k)])
+        #expect(told().contains("Nothing is seen in \(outer) “Two” there.") && told().contains("1. 0:02.00 nothing"), "\(told())")
+    }
+
     /// What is said of a moment goes by the rules of the picture and of the sound: “solo” counts among clips of its kind, a hidden lane is still heard, and so is a group.
     @Test func whatIsSeenAndHeardAtAMoment() throws {
         let b = try Bench.trip(), file = b.folder.appendingPathComponent("sea.mov")

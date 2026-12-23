@@ -68,7 +68,8 @@ enum Output {
     static func scene(_ p: Project, _ c: Comp, at t: Double) -> String {
         let on = Exporter.visible(c).filter { $0.contains(t) }.sorted { $0.lane > $1.lane }
         let floor = Output.floor(p, c, at: t), lost = on.filter { $0.lane < floor }, e = Evaluator(project: p, comp: c)
-        let pictures = on.filter { $0.lane >= floor }.map { k -> String in
+        let bare = on.filter { $0.lane >= floor && isBare($0, p, at: t) }
+        let pictures = on.filter { k in k.lane >= floor && !bare.contains { $0.id == k.id } }.map { k -> String in
             let o = e.value(k, "opacity", at: t - k.start).number
             let see = k.spec("opacity") != nil && o < 99 ? ", \(Int(o.rounded()))% visible" : "", fx = Show.worn(k)
             let inside = k.matte.flatMap { m in c.clip(m.clip).map { "\(m.inverted ? " outside" : " only inside") \($0.label)" } } ?? ""
@@ -76,12 +77,21 @@ enum Output {
             if k.kind == .adjustment { return "\(k.label) changes everything below\(with)" }
             guard let b = Sizing.box(k, p, c, at: t, e) else { return "\(k.label) (\(k.what), not visible)" }
             let w = b.max.x - b.min.x, h = b.max.y - b.min.y, covers = b.min.x <= -c.size.x / 2 + 2 && b.max.x >= c.size.x / 2 - 2 && b.min.y <= -c.size.y / 2 + 2 && b.max.y >= c.size.y / 2 - 2
-            let place = covers && isClear(k) ? "all over the frame, and what is behind it shows through" : covers ? "fills the frame" : "\(Int(w.rounded()))×\(Int(h.rounded())) px, \(spot(Vec2((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2), c.size))"
+            let place = covers && isClear(k) ? "all over the frame, and what is behind it shows through" : covers ? Sizing.fills(k, p, c, at: t, e) ? "fills the frame" : "is turned, so the corners of the frame are empty" : "\(Int(w.rounded()))×\(Int(h.rounded())) px, \(spot(Vec2((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2), c.size))"
             return "\(k.label) (\(k.what)) \(place)\(see)\(with)"
         }
         let sounds = heard(p, c, at: t).sorted { $0.lane > $1.lane }
         let list = pictures.isEmpty ? "nothing is on screen" : pictures.joined(separator: "; ")
-        return "From front to back: \(list).\(lost.isEmpty ? "" : " Hidden behind that: \(Finder.some(lost, 5)).")\(sounds.isEmpty ? "" : " Sound: \(sounds.map(\.label).joined(separator: ", ")).")"
+        return "From front to back: \(list).\(bare.isEmpty ? "" : " Nothing is seen in \(Finder.some(bare, 5)) there.")\(lost.isEmpty ? "" : " Hidden behind that: \(Finder.some(lost, 5)).")\(sounds.isEmpty ? "" : " Sound: \(sounds.map(\.label).joined(separator: ", ")).")"
+    }
+
+    /// Whether nothing is seen in a group at a moment: it is empty there, or what is in it is off, clear or on a hidden lane.
+    private static func isBare(_ k: Clip, _ p: Project, at t: Double, deep: Int = 0) -> Bool {
+        guard k.kind == .comp, let c = p.comp(k.comp), c.background.a < 0.01, deep < 9 else { return false }
+        let s = k.sourceTime(at: t - k.start), e = Evaluator(project: p, comp: c)
+        return Exporter.visible(c).filter { $0.contains(s) }.allSatisfy { x in
+            x.kind == .adjustment || Timeline.isGap(x) || x.spec("opacity") != nil && e.value(x, "opacity", at: s - x.start).number < 0.5 || isBare(x, p, at: s, deep: deep + 1)
+        }
     }
 
     /// The lane of what fills the frame at a moment. Below it nothing is seen.
@@ -228,7 +238,7 @@ enum Output {
         tell(lacks, c, call)
         // The lines and boxes of a title go without saying.
         let extras = Set(Titles.all(c).joined().filter { $0.kind != .text }.map(\.id)), shown = Exporter.visible(c).filter { $0.kind != .adjustment && !extras.contains($0.id) }
-        func seen(_ t: Double) -> String { let floor = floor(p, c, at: t); return shown.filter { $0.contains(t) && $0.lane >= floor }.sorted { $0.lane < $1.lane }.map(\.label).joined(separator: " + ") }
+        func seen(_ t: Double) -> String { let floor = floor(p, c, at: t); return shown.filter { $0.contains(t) && $0.lane >= floor && !isBare($0, p, at: t) }.sorted { $0.lane < $1.lane }.map(\.label).joined(separator: " + ") }
         // Pictures of the same clips in a row are one line.
         var what: [(from: Int, to: Int, what: String)] = []
         for (n, t) in times.enumerated() { let s = seen(t); if let l = what.last, l.what == s { what[what.count - 1].to = n } else { what.append((n, n, s)) } }

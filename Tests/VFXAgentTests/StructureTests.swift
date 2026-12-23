@@ -410,6 +410,39 @@ import VFXRender
         #expect(try Bench.trip().ok(["op": "fit_media"]).message == "Nothing to do: there is no clip on the main lane.")
     }
 
+    /// How a picture is turned and how large it is already counts: lying down it can have the shape of the frame, and turned a little it leaves the corners empty.
+    @Test func turnedAndLargePictures() throws {
+        let b = try Bench.trip(width: 360, height: 640), id = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip, crop: JSON = ["op": "fit_media", "style": "crop"]
+        func set(_ more: JSON) throws { b.ok(["op": "set", "clip": .string(id), "set": more]) }
+        try set(["rotation": 90, "position": [20, 40]])
+        let r = b.ok(crop), k = try b.clip(id)
+        #expect(r.message == "\(id) “beach” fills the frame now, turned by 90° as it is, and nothing of it is cut off. \(id): its scale is 178% now (it was 100%)." && r.warnings == ["\(id) “beach” was moved for that: where it was, it left a side of the frame empty."], "\(r.all)")
+        #expect(k.fit == .fit && k.prop("scale").value.point == Vec2(178, 178) && k.prop("position").value.point == .zero)
+        try set(["rotation": 0, "scale": 317])
+        for large in [[:], ["rotation": 90, "scale": 178]] as [JSON] {
+            if large != [:] { try set(large) }
+            #expect(try b.ok(["op": "fit_media", "style": "fill"]).message.hasPrefix("Nothing to do: all clips on the main lane fill the frame already.") && b.clip(id).fit == .fit, "\(large)")
+        }
+        // Larger than it was, but not large enough: no more of it is cut off than has to be, and what moves goes on moving.
+        try set(["rotation": 0, "scale": 150])
+        #expect(try b.ok(crop).message.hasSuffix(" \(id): its scale is 100% now (it was 150%).") && b.clip(id).fit == .fill && b.clip(id).prop("scale").value.point == Vec2(100, 100))
+        let m = try Bench.trip(width: 360, height: 640), zoom = m.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        m.ok(["op": "animate", "clip": .string(zoom), "property": "scale", "from": 200, "to": 240])
+        m.ok(crop)
+        #expect(try m.clip(zoom).prop("scale").keys.map { $0.v.point.x.rounded() } == [100, 120])
+        // Of the shape of the frame, and turned by a few degrees: the call fills the corners, and then there is nothing to do.
+        let c = try Bench.trip(), other = c.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        func seen() -> String { c.ok(["op": "render_frame", "at": 1, "width": 64]).message }
+        for (by, scale) in [(5, 116), (-2, 107), (45, 197)] {
+            c.ok(["op": "set", "clip": .string(other), "set": ["rotation": .num(by), "scale": 100]])
+            let say = c.ok(crop).message, call = #"set {"clip": "\#(other)", "set": {"position": "center", "scale": \#(scale)}}"#
+            #expect(say == "Nothing was changed: \(other) “beach” is turned by \(by)°, and so it doesn't fill the frame. To let it fill it: \(call).", "\(say)")
+            #expect(seen().contains("“beach” (video) is turned, so the corners of the frame are empty"))
+            c.ok(.string(call))
+            #expect(c.ok(crop).message.hasPrefix("Nothing to do: ") && seen().contains("“beach” (video) fills the frame"))
+        }
+    }
+
     // MARK: Pictures as numbers
 
     @Test func aGlanceTellsBrightFromDark() {
