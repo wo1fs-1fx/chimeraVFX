@@ -57,7 +57,7 @@ final class Call {
             if v == .null || v == .string("null") || !Missing.says(v, k, op.arg(k), of: op) { continue }
             if op.use != .none, ["project", "projectid", "projectname"].contains(key) { ref = (v.text ?? v.field("id", "name")?.text ?? v.strings?.first)?.trimmingCharacters(in: .whitespaces); continue }
             guard let a = op.arg(k) else {
-                if let u = Call.unit(k, v), let a = op.arg(u.name) { try take(a, k, u.value) } else { rest[k] = v }
+                if let u = Call.unit(k, v), let a = op.arg(u.name) { try take(a, k, u.value) } else if let t = Call.time(k, v), flat[t.name] == nil { rest[t.name] = t.value } else { rest[k] = v }
                 continue
             }
             // Where they have nothing to say, some models send what the description says about that.
@@ -177,12 +177,22 @@ final class Call {
         for c in p.comps { beats[c.id] = c.markers.filter { $0.kind == .beat } }
     }
 
+    /// What comes in, or has an in point. Nothing of it is a length or a time, so none of it can be "in seconds".
+    private static let ins = Habits.things.union(Habits.sounds).union(["fade", "source", "trim", "clip", "clips", "media", "file", "animation", "animate", "anim", "motion", "transition", "zoom", "slide", "push", "pop", "ease", "cut", "mark"]),
+        ofTime: Set = ["seconds", "secs", "sec", "s", "ms", "millis", "milliseconds", "frame", "frames"], times: Set = ["in", "out", "inpoint", "outpoint", "fadein", "fadeout", "duration", "length", "at", "time"]
+
+    /// The same for a time alone. Those are looked for by their names, two of them as a stretch, so they are given the usual ones first.
+    static func time(_ name: String, _ v: JSON) -> (name: String, value: JSON)? {
+        guard let last = Op.words(name).last, ofTime.contains(last), let u = unit(name, v), Stretch.isEnd(u.name) || times.contains(Easing.key(u.name)) else { return nil }
+        return u
+    }
+
     /// "start_ms": 1500 is a start of 1.5 seconds: a unit at the end of a name belongs to the value.
     static func unit(_ name: String, _ v: JSON) -> (name: String, value: JSON)? {
         var w = Op.words(name)
         guard w.count > 1, let unit = w.popLast() else { return nil }
-        // durationInFrames
-        if w.count > 1, w.last == "in" { w.removeLast() }
+        // durationInFrames. (In “fade_in_ms” and “source_in_seconds” it belongs to the name.)
+        if w.count > 1, w.last == "in", !(ins.contains(w[w.count - 2]) && ofTime.contains(unit)) { w.removeLast() }
         let bare = w.joined(separator: "_"), n = v.double
         switch unit {
         case "seconds", "secs", "sec", "s", "px", "pixels", "degrees", "deg": return (bare, v)

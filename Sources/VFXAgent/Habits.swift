@@ -7,6 +7,7 @@ import VFXRender
 enum Habits {
     /// The command a word stands for; what goes with it is added to the arguments, unless something else was said.
     static func command(_ word: String, _ given: inout [String: JSON]) -> (op: Op, note: String)? {
+        timed(&given)
         guard let (name, all) = known(Easing.key(word), &given) ?? switched(word, given) ?? several(word, &given) ?? gone(word, &given) ?? library(word, given) ?? built(word, &given), let op = Op.find(name) else { return nil }
         let more = all.filter { k, _ in !given.contains { op.arg(k)?.answers(to: Easing.key($0.key)) ?? (Easing.key($0.key) == Easing.key(k)) } }
         given.merge(more) { $1 }
@@ -16,6 +17,11 @@ enum Habits {
         return (name == "delete_clips" ? taking(word, op) : name == "set" ? lasting(word, about(word, op)) : about(word, op), "“\(word)” is called \(name) here\(with.isEmpty ? "" : ", with \(with)").")
     }
 
+    /// "out_ms": 500 beside "fade", "duration_seconds": 2 beside "mute".
+    private static func timed(_ given: inout [String: JSON]) {
+        for (k, v) in given.sorted(by: { $0.key < $1.key }) { if let t = Call.time(k, v), given[t.name] == nil { (given[k], given[t.name]) = (nil, t.value) } }
+    }
+
     /// "fade" joins two clips, or all of them, unless it says which end is meant: {"in": 1, "out": 2}, {"type": "out"}. Then the clip fades there, or the
     /// whole video when none is named.
     static func fade(_ word: String, _ given: inout [String: JSON]) -> (op: Op, note: String)? {
@@ -23,6 +29,7 @@ enum Habits {
         guard both || ["fade", "addfade", "applyfade", "fadeclip", "fadevideo"].contains(key) else { return nil }
         var o = given
         for box in ["arguments", "args", "input", "parameters", "params", "settings"] { if let inner = o[box].map({ Call.unpacked($0) })?.object { o[box] = nil; o.merge(inner) { a, _ in a } } }
+        timed(&o)
         var ends = Motion.fades(&o)
         if ends.isEmpty, both { ends = [(false, nil), (true, nil)] }
         guard !ends.isEmpty else { return nil }
