@@ -55,8 +55,8 @@ import VideoToolbox
     }
 
     /// A thing 70 pixels wide and 60 high with a pattern and a bright green dot in its middle goes its way over a room full of boxes. From `cut` on it
-    /// is another room; `over` draws what is in front, and `shake` is how far the camera pushes all of it.
-    func film(_ frames: Int, cut: Int? = nil, shake: ((Int) -> Vec2)? = nil, over: (Int, CGContext) -> Void = { _, _ in }, _ way: (Int) -> Spot?) throws -> MediaItem {
+    /// is another room; `over` draws what is in front, and `shake` is how far the camera pushes all of it. The first picture comes `late` pictures after 0.
+    func film(_ frames: Int, fps: Int = 30, late: Int = 0, cut: Int? = nil, shake: ((Int) -> Vec2)? = nil, over: (Int, CGContext) -> Void = { _, _ in }, _ way: (Int) -> Spot?) throws -> MediaItem {
         let u = folder.appendingPathComponent("\(UUID().uuidString).mov"), w = try AVAssetWriter(url: u, fileType: .mov), all = CGRect(x: 0, y: 0, width: Self.wide, height: Self.high)
         // Without the video hardware, which breaks down now and then when many programs want it.
         let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Self.wide, AVVideoHeightKey: Self.high, AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 6_000_000],
@@ -93,15 +93,15 @@ import VideoToolbox
             over(i, g)
             CVPixelBufferUnlockBaseAddress(b, [])
             while !v.isReadyForMoreMediaData, w.status == .writing { usleep(500) }
-            #expect(to.append(b, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: 30)))
+            #expect(to.append(b, withPresentationTime: CMTime(value: CMTimeValue(late + i), timescale: CMTimeScale(fps))))
         }
         v.markAsFinished()
-        w.endSession(atSourceTime: CMTime(value: CMTimeValue(frames), timescale: 30))
+        w.endSession(atSourceTime: CMTime(value: CMTimeValue(late + frames), timescale: CMTimeScale(fps)))
         let done = DispatchSemaphore(value: 0)
         w.finishWriting { done.signal() }
         done.wait()
         #expect(w.status == .completed, "\(String(describing: w.error))")
-        return MediaItem(id: "m", name: "film", kind: .video, path: u.path, duration: Double(frames) / 30, width: Self.wide, height: Self.high, fps: 30)
+        return MediaItem(id: "m", name: "film", kind: .video, path: u.path, duration: Double(late + frames) / Double(fps), width: Self.wide, height: Self.high, fps: Double(fps))
     }
 
     /// The film as the clip c1 of a composition.
@@ -161,6 +161,17 @@ import VideoToolbox
         var plain = Clip(id: "n", kind: .null, name: "Spot", lane: 1, duration: c.duration)
         found.write(on: &plain, c, size: false, turn: false)
         #expect(plain.props["scale"] == nil && plain.props["rotation"] == nil && plain.prop("position") == null.prop("position"))
+    }
+
+    /// Five pictures a second, or a film that begins half a second later than its sound: what lies in the box is what was seen when it was drawn.
+    @Test(arguments: [(5, 0), (30, 15)]) func slowFilmsAndLateOnes(_ fps: Int, _ late: Int) throws {
+        func way(_ n: Int) -> Spot { Spot(x: 150 + 6 * Double(n), y: 140 + 2 * Double(n)) }
+        let p = try project(film(50, fps: fps, late: late, way)).p
+        for n in [0, 33] {
+            let found = try follow(p, Self.middle(way(n)), at: Double(late + n) / Double(fps) + 0.01)
+            let off = errors(found) { Self.middle(way(max(0, Int($0 * Double(fps) + 0.01) - late))) }
+            #expect(off.most < 0.3 && found.lostAfter == nil && found.lostBefore == nil, "from picture \(n): \(off)")
+        }
     }
 
     /// The dot in the thing's middle is looked for in the finished picture: that is where what follows has to be.

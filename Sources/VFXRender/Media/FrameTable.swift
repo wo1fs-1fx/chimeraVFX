@@ -81,6 +81,15 @@ struct FrameTable: Sendable {
         return Int(starts[i])
     }
 
+    /// The picture to begin with when a film is read in a row so that this one comes too: macOS' reader leaves out what is stored after a start but
+    /// shown before it, unless it begins with something from before that start.
+    func lead(to picture: Int) -> Int {
+        let start = Int(starts[max(0, starts.partitioningIndex { $0 > samples[picture] } - 1)])
+        var p = picture
+        while p > 0, Int(samples[p]) > start, stamps[Int(samples[p])] < stamps[start] { p -= 1 }
+        return p
+    }
+
     // MARK: Making one
 
     /// Reads it from a track: about 0.1 ms for a thousand pictures. Empty when the track doesn't tell.

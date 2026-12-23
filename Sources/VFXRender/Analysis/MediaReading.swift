@@ -116,7 +116,7 @@ enum MediaReading {
     }
 
     private static func broken(_ item: MediaItem, _ r: AVAssetReader) -> CommandError { broken(item, r.error) }
-    private static func broken(_ item: MediaItem, _ why: Error?) -> CommandError {
+    static func broken(_ item: MediaItem, _ why: Error?) -> CommandError {
         CommandError("“\(item.name)” can't be read: \(why?.localizedDescription ?? "the file is damaged or of an unknown kind").")
     }
 
@@ -125,6 +125,23 @@ enum MediaReading {
         let a = try open(item, project: project)
         guard let t = tracks(a, .video).first else { throw without("picture", item, a, project) }
         try frames(a, t, (width, height), from: from, to: to, film: { film(item, project) }, broken: { broken(item, $0) }, use)
+    }
+
+    /// Pictures of a film in a row, each once and with its number, as fast as they can be read and lying as they do in the file. Apart from the player's
+    /// decoders, so it doesn't disturb them. `use` returns false to stop.
+    static func pictures(of film: Footage, _ f: VideoFile, _ wanted: Range<Int>, size: (width: Int, height: Int)? = nil, broken: (Error?) -> CommandError, _ use: (CVPixelBuffer, Int) throws -> Bool) throws {
+        let t = f.table, a = 0.3 / t.rate
+        // Of several for the same place the last one counts: the one before the first is still on screen where it begins, and where a film begins later than
+        // its file, a black one comes first.
+        var held: (picture: CVPixelBuffer, number: Int)?, goes = true
+        try frames(f.asset, f.track, size, from: t.times[t.lead(to: wanted.lowerBound)] - a, to: t.times[wanted.upperBound - 1] + a, film: { film }, broken: broken) { b, at in
+            let i = t.nearest(at)
+            guard wanted.contains(i) else { return true }
+            if let h = held, h.number != i { goes = try use(h.picture, h.number) }
+            held = (b, i)
+            return goes
+        }
+        if goes, let h = held { _ = try use(h.picture, h.number) }
     }
 
     /// For checks: at which times of a film the reader breaks down, as macOS' does when too many programs want it.
@@ -143,7 +160,8 @@ enum MediaReading {
         if let size { settings[kCVPixelBufferWidthKey as String] = size.width; settings[kCVPixelBufferHeightKey as String] = size.height } else { settings[kCVPixelBufferMetalCompatibilityKey as String] = true }
         var last = -Double.infinity, pause = 0.1, why: Error?
         while pause < 1 {
-            let r = try AVAssetReader(asset: a), o = AVAssetReaderTrackOutput(track: t, outputSettings: settings), start = max(from, last + 1e-3), goesOn = last.isFinite
+            // (Half a second before it: right behind it, pictures that are made from earlier ones could be left out.)
+            let r = try AVAssetReader(asset: a), o = AVAssetReaderTrackOutput(track: t, outputSettings: settings), start = max(from, last - 0.5), goesOn = last.isFinite
             o.alwaysCopiesSampleData = false
             guard r.canAdd(o) else { throw broken(nil) }
             r.add(o)
@@ -154,8 +172,7 @@ enum MediaReading {
                 while !isOver, let s = o.copyNextSampleBuffer() {
                     guard let b = CMSampleBufferGetImageBuffer(s) else { continue }
                     let at = CMSampleBufferGetPresentationTimeStamp(s).seconds
-                    // (The one that was on screen comes again.)
-                    if goesOn, at < last + 2e-3 { continue }
+                    if goesOn, at < last + 1e-4 { continue }
                     if let breaks, breaks(a, at) { isOver = true; break }
                     if at > last { last = at; pause = 0.1 }
                     if try !autoreleasepool(invoking: { try use(b, at) }) { return }
@@ -167,7 +184,9 @@ enum MediaReading {
             pause *= 2
         }
         guard let f = film() else { throw broken(why) }
-        let first = last.isFinite ? f.table.picture(at: last + 1e-3) + 1 : f.table.picture(at: from), viewer = viewer(), copy = try Copier()
+        // Times that were put on the beat can be a little off. And all that has come so far may be the black from before the film begins.
+        let near = f.table.steady ? 0.26 / f.table.rate : 1e-4, isBegun = last > (f.table.times.first ?? 0) - near
+        let first = isBegun ? f.table.picture(at: last + near) + 1 : f.table.picture(at: from), viewer = viewer(), copy = try Copier()
         // (What only begins where it ends isn't in it.)
         var end = to.isFinite ? f.table.picture(at: to) : f.table.count - 1
         if end > 0, f.table.times[end] > to - 1e-4 { end -= 1 }
