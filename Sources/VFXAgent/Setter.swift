@@ -257,6 +257,7 @@ struct Setter {
         }
         func lane(_ j: JSON) throws -> Int {
             guard let n = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            if n != k.lane { try Finder.open(n, c, p) }
             return n
         }
         switch key {
@@ -284,7 +285,10 @@ struct Setter {
             return change("label", k.color ?? "none", n) { $0.color = n }
         case "enabled", "visible", "shown", "active", "show": return try toggle("enabled", k.enabled) { $0.enabled = $1 }
         case "hidden", "disabled", "hide": return try toggle("enabled", k.enabled, inverted: true) { $0.enabled = $1 }
-        case "locked", "lock": return try toggle("locked", k.locked) { $0.locked = $1 }
+        case "locked", "lock":
+            let t = try toggle("locked", k.locked) { $0.locked = $1 }
+            if p.comp(comp)?.clip(k.id)?.locked == false, c.lane(k.lane).locked { call.warn("\(Show.big(Show.lane(k.lane))) is locked, so \(k.id) still can't be changed. To unlock all of it: \(Finder.unlock(k.lane, c, p)).") }
+            return t
         case "muted", "mute":
             guard k.kind.hasAudio else { throw NotFor("\(k.label) is \(k.article) clip and has no sound.") }
             return try toggle("muted", k.muted) { $0.muted = $1 }

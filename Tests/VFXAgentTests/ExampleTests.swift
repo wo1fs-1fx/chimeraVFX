@@ -94,7 +94,8 @@ import VFXCore
     @Test func examplesInErrorsAreReal() throws {
         var words: Set<String> = [], tried = 0
         for o in Op.all where o.use != .none {
-            for a in o.args where a.required {
+            // (The id of an effect says on which clip it is.)
+            for a in o.args where a.required && (o.name, a.name) != ("reorder_effects", "clip") {
                 let b = try nine()
                 var j = try JSON.parse(o.exampleJSON.replacingOccurrences(of: #"\bc(\d+)\b"#, with: "c5$1", options: .regularExpression).replacingOccurrences(of: #""m(\d+)""#, with: "\"m7$1\"", options: .regularExpression)).object ?? [:]
                 j["project"] = "nine"; j[a.name] = nil
