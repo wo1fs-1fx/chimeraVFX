@@ -457,6 +457,10 @@ import VFXRender
         // “Duration” is another word for the pause between two strikes, but not beside a start.
         #expect(try new(b.ok(["op": "add_effect", "clip": "c2", "effect": "lightning", "start": 1, "duration": 2])) == "solid lightning 6–8")
         #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "start": 0, "duration": 4]).warnings == ["c2 is 4 s long, so all of it has the effect."])
+        // Among the settings they are meant the same way, and each of several can have its own.
+        #expect(try new(b.ok(["op": "add_effect", "clip": "c2", "effect": "pixelate", "settings": ["size": 40, "start": 1, "end": 3]])) == "adjustment pixelate 6–8")
+        b.ok(["op": "add_effect", "clip": "c5", "effect": [["type": "vhs", "start": 1, "duration": 2], ["type": "vignette"]]]); b.ok(["op": "add_effect", "clip": "c5", "effect": "crt, Silver", "start": 1, "duration": 2])
+        #expect(try b.clip("c5").effects.map(\.type) == ["vignette"] && b.comp.clips.filter { $0.kind == .adjustment && $0.start == 14 && $0.end == 16 }.count == 3)
         // Beside the clip: both calls work.
         let over = b.no(["op": "add_effect", "clip": "c2", "effect": "crt", "start": 12, "end": 14], "c2 “beach” is over by then: it is 4 s long, and “start” and “end” are seconds from its start. For its last 2 s: add_effect {", " For that time of the video, whatever is there: add_adjustment {"), ways = try calls(over.message)
         #expect(try ways.map { try new(b.ok($0)) } == ["adjustment crt 7–9", "adjustment crt 12–14"], "\(over.message)")
@@ -469,6 +473,8 @@ import VFXRender
         // A sound has no adjustment clip, so it is cut.
         for c in try calls(b.no(["op": "add_effect", "clip": "c6", "effect": "echo", "start": 1, "duration": 2], "A sound effect lasts as long as its clip.").message) { b.ok(c) }
         #expect(try b.row(-1).hasPrefix("c6 0-1, ") && b.comp.clips.contains { $0.kind == .audio && $0.start == 1 && $0.end == 3 })
+        for c in try calls(b.no(["op": "add_effect", "clip": "lane -1", "effect": "echo", "start": 1, "duration": 2], " At that time there is only ").message) { b.ok(c) }
+        #expect(try b.comp.clips.filter { $0.kind == .audio }.map(\.effects.count) == [0, 1, 0])
         // From 0 to 20 of a blur can only be its value.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "blur", "from": 0, "to": 20])
         #expect(try b.clip("c3").effects.last?.params["radius"]?.keys.map(\.v.number) == [0, 20])
