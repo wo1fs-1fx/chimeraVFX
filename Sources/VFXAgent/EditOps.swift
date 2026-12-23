@@ -1285,8 +1285,17 @@ enum Editing {
                     keys.append((t, from + (to - from) * m.at, m.v))
                 }
             }
-            // "0%", "50%", "100%"
-            let shares: [Double] = points.compactMap { j in (j.field("time", "t", "at", "position") ?? j.array?.first).flatMap(Read.number).flatMap { $0.unit == "%" ? ($0.value / 100).clamped(0, 1) : nil } }
+            // "0%", "50%", "100%". The start and the end are the same places in seconds, and another second among them is what shows then.
+            func part(_ j: JSON) -> Double? { Read.number(j).flatMap { $0.unit == "%" ? ($0.value / 100).clamped(0, 1) : nil } }
+            func share(_ j: JSON) -> Double? {
+                if let s = j.text, !s.contains(where: \.isNumber) { return TimeText.read(j, rate: c.rate, length: 1) }
+                guard part(j) == nil, let t = TimeText.read(j, rate: c.rate, length: k.duration) else { return part(j) }
+                if t < c.frame / 2 || t > k.duration - c.frame / 2 { return t < c.frame / 2 ? 0 : 1 }
+                let x = k.props["timeRemap"] == nil ? t / k.duration : ((k.sourceTime(at: t) - from) / (to - from)).clamped(0, 1)
+                call.warn("“time”: \(Read.quoted(j)) stands beside percents, so it was read as \((x * 100).short)%: what \(k.id) showed at \(Show.seconds(t)).")
+                return x
+            }
+            let places = points.compactMap { $0.field("time", "t", "at", "start", "position") ?? $0.array?.first }, shares = places.contains { part($0) ?? 0 > 0 } ? places.compactMap(share) : []
             if !points.isEmpty, shares.count == points.count {
                 var marks = try zip(shares, points).map { s, j -> (at: Double, v: Double) in
                     guard let v = j.field("speed", "v", "value", "rate", "factor") ?? j.array?.last else { throw CommandError("Every point needs a “speed”: {\"time\": \"50%\", \"speed\": 0.4}.") }
@@ -1303,7 +1312,7 @@ enum Editing {
                 if pts[0].t > 0 { pts.insert((0, pts[0].v), at: 0) }
                 var s = from
                 for (i, q) in pts.enumerated() {
-                    if i > 0 { let d = q.t - pts[i - 1].t; if d < 1e-6 { continue }; s += d * (smooth ? (q.v + pts[i - 1].v) / 2 : pts[i - 1].v) }
+                    if i > 0 { s += (q.t - pts[i - 1].t) * (smooth ? (q.v + pts[i - 1].v) / 2 : pts[i - 1].v) }
                     keys.append((q.t, s, q.v))
                 }
             } else {
@@ -1321,12 +1330,17 @@ enum Editing {
             if let i = keys.firstIndex(where: { $0.s > full + 1e-6 }), i > 0 {
                 let a = keys[i - 1], b = keys[i], left = full - a.s, k2 = smooth ? (b.v - a.v) / max(1e-9, b.t - a.t) : 0
                 let d = abs(k2) < 1e-9 ? left / a.v : ((a.v * a.v + 2 * k2 * left).squareRoot() - a.v) / k2
-                keys = Array(keys[..<i]) + [(a.t + d, full, a.v + k2 * d)]
+                keys = Array(keys[..<i]) + (d > 1e-6 ? [(a.t + d, full, a.v + k2 * d)] : [])
                 call.warn("The file ends before the last points of the ramp, so the clip ends there.")
             }
             let end = c.snapToFrame(keys[keys.count - 1].t)
             var q = Prop(.number(from))
             for (i, x) in keys.enumerated() {
+                // Two speeds at one place: it gets there with the first and goes on with the other.
+                if let z = q.keys.last, x.t - z.t < 1e-6 {
+                    if smooth { q.keys[q.keys.count - 1].outEase = [Ease(speed: i == keys.count - 1 ? 0 : x.v)] }
+                    continue
+                }
                 var n = Keyframe(x.t, .number(x.s))
                 if smooth {
                     // One third of the way with these speeds makes the speed change evenly.
