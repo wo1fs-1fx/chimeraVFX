@@ -83,7 +83,8 @@ struct Echo {
         let time: Double? = op.name == "render_frame" ? r.data["time"]?.double : nil
         let what: String = time.map(Show.time) ?? (op.name == "look_at_media" ? "it" : "the video")
         let export: String = id.map { Show.call("export_video", ["project": .string($0)]) } ?? "export_video"
-        guard times == 2 else { return "Looking is finished: nothing was changed since, so \(what) looks the same every time. For a file, next: \(export). Else don't call a tool, but say what you did." }
+        // (Said like this, the same look came once more in 3 of 24 tries. After “Looking is finished: … don't call a tool, but say what you did” it did in 13.)
+        guard times == 2 else { return "Your call was right, and nothing was changed since, so \(what) looks the same. Don't look again. Say now in one sentence what you made; if a file is wanted, first \(export)." }
         var more = ""
         if let time, let id, long > 1 {
             let all: [Double] = (0..<5).map { i -> Double in (long * (Double(i) + 0.5) / 5 * 10).rounded() / 10 }

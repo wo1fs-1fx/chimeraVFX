@@ -316,7 +316,7 @@
   {"about": "The same question again, and nothing has changed: the model is told that it is finished, and that it has the picture", "calls": [
     {"sent": {"name": "render_frame", "arguments": {"project": "trip", "at": "1"}}, "picture": true},
     {"sent": {"name": "render_frame", "arguments": {"project": "trip", "at": "1"}}, "says": ["Nothing was changed since, so 0:01.00 looks the same as before. You are finished", "Other moments: render_frame {", "at 0:01", "The picture is the one you have already."], "picture": false},
-    {"sent": {"name": "render_frame", "arguments": {"project": "trip", "at": "1"}}, "says": ["Looking is finished", "export_video {"], "saysNot": ["at 0:01"], "picture": false}
+    {"sent": {"name": "render_frame", "arguments": {"project": "trip", "at": "1"}}, "says": ["Your call was right", "Don't look again.", "export_video {"], "saysNot": ["at 0:01"], "picture": false}
   ], "means": []},
   {"about": "After a change it is a new question", "calls": [
     {"sent": {"name": "render_frame", "arguments": {"project": "trip", "at": "1"}}, "picture": true},

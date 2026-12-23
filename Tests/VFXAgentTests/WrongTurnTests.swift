@@ -319,7 +319,7 @@ import VFXRender
         let second = t.call("render_frame", look), third = t.call("render_frame", look)
         #expect(second.parts.count == 1 && second.text.hasPrefix("Nothing was changed since, so 0:01.00 looks the same as before. You are finished when") && second.text.contains(#"Other moments: render_frame {"project": "trip", "at": ""#), "\(second.text)")
         #expect(second.text.contains("at 0:01") && second.text.hasSuffix("The picture is the one you have already."), "\(second.text)")
-        #expect(third.text.hasPrefix("Looking is finished") && third.text.contains(#"export_video {"project": "trip"}"#) && !third.text.contains("at 0:01"), "\(third.text)")
+        #expect(third.text.hasPrefix("Your call was right, and nothing was changed since") && third.text.contains("Don't look again.") && third.text.contains(#"export_video {"project": "trip"}"#) && !third.text.contains("at 0:01"), "\(third.text)")
         // Long ago it is a new question.
         for i in 0..<9 { _ = t.call("get_clip", ["project": "trip", "clip": .string("c\(i % 5 + 1)")]) }
         #expect(t.call("render_frame", look).parts.count == 2)
