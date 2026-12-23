@@ -614,6 +614,25 @@ import VFXCore
 
     // MARK: Properties
 
+    /// Both were answered with “Did you mean “scale”?”
+    @Test func aStyleAndATitleForSet() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set", "clip": "c6", "title": "Good evening"])
+        #expect(try b.clip("c6").says == "Good evening")
+        let r = b.ok(["op": "set", "clip": "c6", "style": "chrome", "size": 90])
+        #expect(try b.clip("c6").effects.map(\.type) == ["liquidChrome"] && b.clip("c6").prop("size").value.number == 90 && r.warnings.contains { $0.contains("so the command style was used") }, "\(r.all)")
+        b.ok(["op": "set", "clip": "c6", "style": "italic"])
+        #expect(try b.clip("c6").prop("italic").value == .bool(true) && b.clip("c6").effects.count == 1)
+        #expect(!b.no(["op": "set", "clip": "c6", "style": "zzgrmpf"], "has no “style”").message.contains("Did you mean"))
+        // A new text is made in any case, and the call for the rest is there.
+        let new = b.ok(["op": "add_text", "text": "Y2K", "at": 4, "duration": 1, "style": "chrome"])
+        #expect(new.warnings.contains { $0.contains(#"style {"style": "chrome", "clip": "\#(new.clip)"}"#) }, "\(new.warnings)")
+        // The line of a title has no words; they are beside it.
+        b.ok(["op": "add_title", "title": "Lower Third", "texts": ["Ann", "Editor"], "at": 5])
+        let line = try #require(try b.comp.clips.first { $0.link != nil && $0.kind == .shape }).id, ann = try #require(try b.comp.clips.first { $0.says == "Ann" }).id
+        for word in ["text", "title"] { b.no(["op": "set", "clip": .string(line), .init(word): "Anna"], #"set {"clip": "\#(ann)", "text": "Anna"}"#) }
+    }
+
     @Test func setUnderstandsManyWays() throws {
         let b = try Bench.colors()
         let r = b.ok(["op": "set", "clip": "c6", "set": ["font_size": "40 px", "xPosition": 20, "y": "-10", "opacity": "50%", "color": "#ff8800", "letterSpacing": 5, "blend": "screen", "name": "Hi"]])

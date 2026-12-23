@@ -213,6 +213,17 @@ import VFXRender
     }
 
     /// Names with a color, a preset or a style in them.
+    /// They flash in the light. The embers of a fire came instead.
+    @Test func sparklesAreNoFire() throws {
+        let b = try Bench.colors()
+        for word in ["sparkles", "sparkle"] {
+            let r = b.ok(["op": "add_generator", "generator": .string(word), "at": 0, "duration": 1])
+            #expect(try b.clip(r.clip).effects.map(\.type) == ["bling"] && b.clip(r.clip).kind == .adjustment && r.warnings.contains { $0.contains("“Bling Sparkles” is an effect") }, "\(r.all)")
+            b.ok(["op": "undo"])
+        }
+        #expect(try b.clip(b.ok(["op": "add_generator", "generator": "sparks", "at": 0, "duration": 1]).clip).effects.map(\.type) == ["sparks"])
+    }
+
     @Test func namesSayMoreThanTheEffect() throws {
         let b = try Bench.colors()
         #expect(put("red neon", on: b)["color"] == .color(RGBA(1, 0, 0, 1)) && put("red neon", on: b)["coloring"] != nil)

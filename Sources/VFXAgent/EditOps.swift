@@ -228,10 +228,10 @@ enum Editing {
     /// What other commands do to a clip, named as if it were one of its properties: {"effect": "vhs", "preset": "Clean Playback"}, {"scale": 120, "look": "Noir"},
     /// {"scaleStart": 100, "scaleEnd": 120, "ease": "easyEase"}.
     static func others(_ given: [String: JSON], _ rest: [String: JSON]) -> Detour? {
-        let kinds = ["effect": ["effect", "effects", "filter", "filters", "fx"], "look": ["look", "colorlook", "grade", "colorgrade", "lut"], "transition": ["transition"], "motion": ["motion", "animation"], "stack": ["stack", "effectstack"]]
+        let kinds = ["effect": ["effect", "effects", "filter", "filters", "fx"], "look": ["look", "colorlook", "grade", "colorgrade", "lut"], "transition": ["transition"], "motion": ["motion", "animation"], "stack": ["stack", "effectstack"], "style": ["style", "vibe"]]
         var all = rest.merging(given["set"].map(Call.unpacked)?.object ?? [:]) { a, _ in a }, notes: [String] = [], steps: [[String: JSON]] = []
         guard let batch = Op.find("batch"), !(given["clip"]?.array?.contains { $0.object != nil } ?? false) else { return nil }
-        let found = kinds.compactMap { kind, names in all.keys.sorted().first { names.contains(Easing.key($0)) }.map { (kind: kind, name: $0) } }.sorted { $0.kind < $1.kind }
+        let found = kinds.compactMap { kind, names in all.keys.sorted().first { names.contains(Easing.key($0)) && (kind != "style" || isStyle(all[$0])) }.map { (kind: kind, name: $0) } }.sorted { $0.kind < $1.kind }
         // With a place in time the length is that of the clip, otherwise that of the movement or the transition.
         let isPlaced = all.keys.contains { ["start", "starttime", "end", "endtime", "in", "out", "speed"].contains(Easing.key($0)) }, alone = all.count == 1
         if var move = movement(&all) {
@@ -242,7 +242,7 @@ enum Editing {
         var used: [String] = [], names: [String] = []
         for x in found {
             guard var v = all.removeValue(forKey: x.name).map(Call.unpacked) else { continue }
-            var name = ["effect": "set_effect", "look": "apply_look", "transition": "add_transition", "motion": "apply_motion"][x.kind] ?? "apply_stack"
+            var name = ["effect": "set_effect", "look": "apply_look", "transition": "add_transition", "motion": "apply_motion", "style": "style"][x.kind] ?? "apply_stack"
             if v == .null || v == .bool(false) || ["none", "off", "no", ""].contains(v.text?.lowercased() ?? "-") {
                 // Beside other things it only says that nothing is to be added.
                 guard alone else { continue }
@@ -261,7 +261,7 @@ enum Editing {
             for (k, w) in all where belongs(k, w) { step[k] = w; all[k] = nil }
             step["op"] = .string(op.name); step[x.kind] = v
             steps.append(step)
-            used.append(x.name); names.append(op.name)
+            used.append(x.name); names.append(op.name == "style" ? "the command style" : op.name)
         }
         guard !steps.isEmpty || !found.isEmpty else { return nil }
         if !used.isEmpty { notes.append("\(Read.list(used.map { "“\($0)”" })) \(used.count == 1 ? "isn't a property" : "aren't properties") of a clip, so \(Read.list(names)) \(names.count == 1 ? "was" : "were") used.") }
@@ -273,6 +273,9 @@ enum Editing {
         guard steps.count == 1, var one = steps.first, let op = one.removeValue(forKey: "op")?.text.flatMap(Op.find) else { return Detour(op: batch, args: ["ops": .array(steps.map { .object($0) })], note: note) }
         return Detour(op: op, args: one, note: note)
     }
+
+    /// "chrome" and "old camcorder", but not "bold", which is one of letters.
+    static func isStyle(_ v: JSON?) -> Bool { v?.text.map { Spoken.several("style", .string($0)) == nil && !Style.read($0).parts.isEmpty } ?? false }
 
     /// Properties that can move, in small letters.
     private static let moving = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.filter { $0.animatable && [.number, .angle, .point, .color].contains($0.kind) && $0.id != "timeRemap" }.map { Easing.key($0.id) } + ["x", "y"])
