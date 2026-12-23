@@ -157,12 +157,14 @@ public final class MCPServer: @unchecked Sendable {
             command["op"] = inner
         } else { command["op"] = .string(tool) }
         lock.lock(); let who = name ?? (client.isEmpty ? "agent" : client); lock.unlock()
+        // (Also by the name another program has for it: “ripple_delete” is delete_range here, and is remembered as that.)
+        let read = try? CommandEngine.understand(.object(command)), op = read?.op, said = read?.args ?? args
         // Who names no project goes on with the one of the last call, whatever is open in the app.
-        let op = (command["op"]?.text).flatMap(Op.find), forgot = op.map { ($0.use != .none && $0.name != "delete_project" || $0.name == "batch") && !Missing.project(in: command) } ?? false
+        let forgot = op.map { ($0.use != .none && $0.name != "delete_project" || $0.name == "batch") && !Missing.project(in: said) } ?? false
         if forgot, let p = echo.project { command["project"] = .string(p) }
         if let op { command = echo.patient(op, command) }
         // (Not in a batch: that is one step, and has its own order.)
-        let undone = op.flatMap { echo.forgotUndo($0, command) }.map { takeBack("Trim", .string($0), who) } ?? false
+        let undone = op.flatMap { echo.forgotUndo($0, said) }.map { takeBack("Trim", .string($0), who) } ?? false
         let told = Late<(at: Date, k: Double)>()
         told.value = (.distantPast, -1)
         func send() -> CommandResult { run(.object(command), who) { [self] k, text in
@@ -183,7 +185,7 @@ public final class MCPServer: @unchecked Sendable {
             if echo.names[word] != p { r.warnings.insert("“\(word)” was taken as \(p), the one you worked on last. \(Read.list(ids.filter { $0 != p })) \(ids.count == 2 ? "is" : "are") called that too.", at: 0) }
         }
         if let op {
-            r = echo.hear(op, args, r) { id in self.run(["op": "read_project", "project": .string(id)], who, { _, _ in }) }
+            r = echo.hear(op, said, r) { id in self.run(["op": "read_project", "project": .string(id)], who, { _, _ in }) }
             r.message = echo.home(r.message)
             if undone { r.warnings.insert("The trim before was taken back first: it had kept only this part.", at: 0) }
             if forgot, !echo.told, r.ok, op.use == .changes, let p = r.project { r.warnings.append("Without “project” it goes on with “\(p)”."); echo.told = true }

@@ -458,6 +458,7 @@ public enum Effects {
             }
             if ["mask", "masks", "masking"].contains(Easing.key(list[0].name)), let d = call.handed(to: "add_mask", without: "effect", [:], "A mask is no effect, so add_mask was used.") { throw d }
             // What every clip has needs no effect.
+            if let e = try said(list[0].name, call) { throw e }
             if Words.known(list[0].name, kinds) == nil, let d = try property(list[0].name, list[0].settings.merging(settings.merging(call.rest) { a, _ in a }) { a, _ in a }.merging((list[0].preset ?? preset).map { ["preset": .string($0)] } ?? [:]) { a, _ in a }, call) { throw d }
         }
         if let d = try part(list, settings, preset, call) ?? whole(list, settings, preset, call) { throw d }
@@ -521,6 +522,9 @@ public enum Effects {
         look(for: ids, p, comp, call)
         if let k = k.first(where: { k in k.effects.contains { ids.contains($0.id) && $0.type == "reverb" } }), let s = Timeline.slowedSpeed(k) {
             call.warn("It is deeper, but as fast as before. For the slowed sound: \(Show.call("set", ["project": .string(p.id), "clip": .string(k.id), "speed": .number(s)])).")
+        }
+        if list.count == 1, Easing.key(list[0].name).hasPrefix("nightcore"), let k = k.first(where: { $0.kind.hasSourceTime && $0.keepPitch && !$0.hasTimeCurve && $0.speed < 1.03 }) {
+            call.warn("It is higher, but as fast as before. Nightcore is faster as well: \(Show.call("set", ["project": .string(p.id), "clip": .string(k.id), "speed": 1.25])).")
         }
         // Its settings as they are now, so that they can be tweaked without asking first.
         let e = k.first?.effects.first { $0.id == ids.first }
@@ -610,6 +614,22 @@ public enum Effects {
                                                      "blend": "screen", "blendmode": "screen", "mute": true, "muted": true, "reverse": true, "reversed": true, "backwards": true, "duration": 2]
 
     private static let proper = ["zoom": "scale", "transparency": "opacity", "slowmotion": "slowMotion", "rotate": "rotation", "backwards": "reversed"]
+
+    /// "louder" and "slower" are said of a clip, and mean its volume and its speed: how many times what it is now.
+    private static let said: [String: (name: String, by: Double)] = [
+        "louder": ("volume", 1.5), "quieter": ("volume", 0.5), "softer": ("volume", 0.5), "slower": ("speed", 0.5), "slowed": ("speed", 0.5), "sloweddown": ("speed", 0.5), "slowdown": ("speed", 0.5),
+        "faster": ("speed", 2), "spedup": ("speed", 2), "bigger": ("scale", 1.2), "larger": ("scale", 1.2), "smaller": ("scale", 0.8)]
+
+    /// Of a voice "louder" is an effect, and of a song "slowed": these go on.
+    private static func said(_ w: String, _ call: Call) throws -> CommandError? {
+        let k = Easing.key(w), p = try call.project(), f = try call.finder(p)
+        guard let (name, by) = said[k], let on = try? f.editable(), !on.isEmpty else { return nil }
+        let sound = on.allSatisfy { $0.kind == .audio }
+        if k == "louder" && on.allSatisfy({ Voices.isVoice($0, f.comp, p) }) || k == "slowed" && sound { return nil }
+        let one = on.count == 1 ? on[0] : nil, now: Double = name == "speed" ? one?.speed ?? 1 : (one.map { $0.prop(name) }).flatMap { $0.isAnimated ? nil : $0.value.components?.first } ?? 100
+        let new = now * (sound && by == 2 ? 1.25 : by), most = name == "volume" ? 400.0 : .infinity
+        return CommandError("“\(w)” is no effect: every clip has a \(name). \(Show.call("set", ["project": .string(p.id), "clip": call["clip"] ?? "all", "set": [name: .number((min(most, new) * 100).rounded() / 100)]]))")
+    }
 
     /// What else the value of such a property is called.
     private static let goals: [String: [String]] = ["scale": ["zoom", "size", "factor"], "size": ["scale", "zoom"], "rotation": ["rotate", "angle", "degrees", "turn"], "opacity": ["alpha"], "volume": ["gain", "loudness"], "speed": ["rate", "factor"],

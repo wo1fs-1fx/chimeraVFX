@@ -361,9 +361,11 @@ import VFXRender
 
     /// What goes on with every call is counted, and the undo that is offered leads back to where it was done once.
     @Test func doneOnceMoreEachTime() throws {
-        let calls: [(String, [String: JSON])] = [("trim", ["clip": "c1", "start": 0.5]), ("move", ["clip": "c6", "by": 1]), ("add_markers", ["at": "1, 2"]), ("add_solid", ["color": "teal", "duration": 1]), ("batch", ["ops": [["op": "add_solid", "color": "red", "duration": 1]]])]
+        let calls: [(String, [String: JSON])] = [("trim", ["clip": "c1", "start": 0.5]), ("move", ["clip": "c6", "by": 1]), ("add_markers", ["at": "1, 2"]), ("add_solid", ["color": "teal", "duration": 1]), ("delete_clips", ["clip": "last"]), ("split", ["clip": "last", "at": "50%"]), ("ripple_delete", ["from": 1, "to": 2]), ("batch", ["ops": [["op": "add_solid", "color": "red", "duration": 1]]])]
         for (name, more) in calls {
             let b = try Bench.colors(), t = Talk(b), args = JSON.object(more.merging(["project": "trip"]) { a, _ in a })
+            // (The text was made last, and “last” to delete is only certain without it.)
+            if name == "delete_clips" { b.ok(["op": "delete_clips", "clip": "c6"]) }
             #expect(!t.call(name, args).text.contains("You sent"))
             let once = try b.comp, two = t.call(name, args).text, three = t.call(name, args).text
             #expect(two.contains("You sent exactly this just before, so it was done twice.") && !two.contains("twice now"), "\(two)")
@@ -381,6 +383,23 @@ import VFXRender
         c.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.street.path), .string(Material.song.path)]])
         _ = u.call("cut_to_beat", cuts)
         #expect(!u.call("cut_to_beat", cuts).text.contains("done twice"))
+    }
+
+    /// A command by the name another program has for it was as if nothing had happened: the undo after it was for the call before.
+    @Test func otherNamesAreRememberedToo() throws {
+        let b = try Bench.colors(), t = Talk(b), c3: JSON = ["project": "trip", "clip": "c3"], cut: JSON = ["project": "trip", "clip": "c5", "start": 8.5]
+        _ = t.call("trim", cut); _ = t.call("flip", c3); _ = t.call("undo", ["project": "trip"])
+        #expect(!t.call("trim", cut).text.contains("took it back"))
+        #expect(t.call("flip", c3).text.contains("You did exactly this before and took it back."))
+        // Both are done with set, and are two things all the same.
+        #expect(!t.call("mute", c3).text.contains("You sent") && t.call("flip", ["clip": "c4"]).text.contains("c4 “Solid”: scale.x is -100%"))
+        // The second half of "undo, then delete_range".
+        _ = t.call("trim", ["project": "trip", "clip": "c2", "start": 2.5, "end": 3.5])
+        #expect(t.call("ripple_delete", ["project": "trip", "from": 2.5, "to": 3.5]).text.contains("taken back first"))
+        // What is seen after it is new, although it looks the same.
+        let look: JSON = ["project": "trip", "at": 0.5]
+        _ = t.call("render_frame", look); _ = t.call("flip", ["project": "trip", "clip": "c4"])
+        #expect(!t.call("render_frame", look).text.contains("Nothing was changed"))
     }
 
     /// "You are finished", before anything was made or while something was wrong, was the end of the work.
@@ -892,7 +911,8 @@ import VFXRender
         let r = title(["title": "Clean Title", "motion": "bounce", "fade": 0, "opacity": 100])
         #expect(r.message.contains("It arrives with Bounce Drop") && r.warnings.contains { $0.contains("doesn't take “fade” or “opacity”, so they were") }, "\(r.all)")
         #expect(try b.clip(r.clip).props["position"]?.isAnimated ?? false || b.clip(r.clip).props["scale"]?.isAnimated ?? false)
-        #expect(title(["title": "Clean Title", "texts": [["text": "Hello", "motion": "fade in, fade out"]]]).message.contains("Fade In (its first 0.5 s) and leaves with Fade Out"))
+        let fades = title(["title": "Clean Title", "texts": [["text": "Hello", "motion": "fade in, fade out"]]]).message
+        #expect(fades.contains("arrives with Fade In (its first 0.5 s)") && fades.contains(" and leaves with Fade Out"), "\(fades)")
         // Made of several clips, it moves as one.
         let y = title(["title": "chrome", "motion": "bounce"])
         #expect(try y.message.contains("moves all of it") && b.comp.clips.filter { $0.props["position"]?.isAnimated ?? false && $0.start == 0 && $0.duration == 3 }.count <= 3, "\(y.message)")
@@ -1105,9 +1125,9 @@ import VFXRender
         #expect(b.ok(["op": "remove_effect", "project": "trip", "clip": .string(g), "effect": .string(e)]).warnings.contains { $0.contains("only a plain area of one color now") && $0.contains(#"delete_clips {"clip": "\#(g)"}"#) })
         // The words of a text don't grow from 100 to 130, and don't appear from 0 to 100.
         let t = b.ok(["op": "add_text", "text": "Good morning", "at": 1, "duration": 3]).clip
-        for (from, to, what) in [("100", "130", "scale"), ("0", "100", "reveal")] {
+        for (from, to, what) in [("100", "130", #""property": "scale", "from": "100", "to": "130""#), ("0", "100", #""property": "reveal", "from": 0, "to": 100"#)] {
             let r = b.no(["op": "animate", "project": "trip", "clip": .string(t), "property": "text", "from": .string(from), "to": .string(to)], "instead of “Good morning”")
-            #expect(r.message.contains(#"animate {"clip": "\#(t)", "property": "\#(what)", "from": "\#(from)", "to": "\#(to)"}"#), "\(r.message)")
+            #expect(r.message.contains(#""clip": "\#(t)", \#(what)}"#), "\(r.message)")
         }
         b.ok(["op": "animate", "clip": .string(t), "property": "text", "keyframes": [["time": 0, "value": "3"], ["time": 1, "value": "2"]]])
         b.ok(["op": "undo"])

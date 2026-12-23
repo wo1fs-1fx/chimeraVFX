@@ -227,8 +227,10 @@ import VFXRender
         #expect(b.engine.run(["op": "add_markers", "project": "current", "at": 1], who: "x").message.contains("No project is open"))
         #expect(Bench().engine.run(["op": "read_project"], who: "x").message.contains("no projects yet"))
         // A file can be looked at all the same.
-        let seen = Bench().engine.run(["op": "look_at_media", "media": .string(Material.beach.path)], who: "x")
-        #expect(seen.ok && seen.picture != nil, "\(seen.message)")
+        for media: JSON in [.string(Material.beach.path), [.string(Material.beach.path)]] {
+            let seen = Bench().engine.run(["op": "look_at_media", "media": media], who: "x")
+            #expect(seen.ok && seen.picture != nil, "\(seen.message)")
+        }
         #expect(Bench().engine.run(["op": "look_at_media", "media": "beach.mov"], who: "x").message.contains("no projects yet"))
     }
 

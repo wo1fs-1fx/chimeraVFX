@@ -130,12 +130,13 @@ enum Words {
         telephone Radio: radio, old radio, am radio
         telephone Laptop Speaker: small speaker, tiny speaker
         reverb: room
-        reverb Slowed + Reverb: slowed reverb, slowed and reverb
+        reverb Slowed + Reverb: slowed reverb, slowed and reverb, slowed
         reverb Hall: hall, stadium, arena, concert hall
         reverb Cathedral: church
         echo: echo sound, delay
         pan8D: 8d, 8d audio
         pitch: pitch shift
+        pitch.semitones=4: nightcore
         pitch Deep: deep voice, deeper, low voice
         pitch Chipmunk: high voice, squeaky
         tapeWobble: wow and flutter, tape
@@ -199,7 +200,7 @@ enum Words {
         clouds: fractal noise, perlin noise, sky
         starfield: stars, space, galaxy, night sky
         confetti: party
-        sparks: embers, particles, particle, sparkles, sparkle
+        sparks: embers, particles, particle
         bokehLights: bokeh, lights
         dust: dust particles
         snow: snowfall, snowflakes

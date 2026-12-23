@@ -40,9 +40,8 @@ struct Echo {
     /// The files brought into a project last, as they were written. Whoever begins it anew needs them again.
     private var brought: (project: ID, files: [String])?
 
-    /// Commands that do something once more each time.
+    /// Commands that make a new clip each time.
     static let making: Set<String> = ["add_clip", "add_text", "add_title", "add_shape", "add_solid", "add_adjustment", "add_generator"]
-    private static let adding = making.union(["add_effect", "add_mask", "add_markers", "apply_stack", "copy_effects", "style", "duplicate", "duplicate_project", "delete_range", "insert_time", "freeze_frame", "cut_to_beat", "reverse", "slip", "trim", "move", "group", "track", "add_captions", "batch"])
     /// Commands that are asked again and again for good reasons.
     private static let waiting: Set<String> = ["status", "export_status", "undo", "redo", "show", "save", "export_video"]
 
@@ -239,8 +238,8 @@ struct Echo {
             if Echo.making.contains(op.name), let c = old.answer.data["clip"]?.text, r.data["clip"]?.text != c, deleted(c) != nil {
                 // Adding, deleting, adding the same once more: that could go on for ever. (What is wrong is only said with the call that puts it right.)
                 out.message = "You added exactly this before and deleted it (\(c)). \(id.flatMap { Echo.wrong(read($0).warnings.filter { $0.contains(" → ") }) } ?? Echo.end)\n\(r.message)"
-            } else if done > 1, Echo.adding.contains(op.name), !r.warnings.contains(where: { $0.contains("took their place") }) {
-                // (One way to put it right. With another one beside it both are taken, and nothing is left.)
+            } else if done > 1, !["create_project", "import_media"].contains(op.name), !r.warnings.contains(where: { $0.contains("took their place") }) {
+                // The last clip, deleted twice, was two clips. (One way to put it right. With another one beside it both are taken, and nothing is left.)
                 out.warnings.removeAll { $0.contains(" twice now") || $0.contains(" times now") }
                 let steps = Show.call("undo", ["project": .str(id), "steps": .num(min(done - 1, 30))])
                 out.warnings.insert(op.name == "duplicate_project" || makes ? "You sent exactly this just before, so there is one \(makes ? "project" : "copy") more now. One is enough: go on with \(r.project ?? "it")."

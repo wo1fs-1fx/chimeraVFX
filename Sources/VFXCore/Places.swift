@@ -43,14 +43,27 @@ public enum Places {
         try fm.createDirectory(at: own, withIntermediateDirectories: true)
         var to = own.appendingPathComponent(file.lastPathComponent), n = 2
         while true {
-            if fm.contentsEqual(atPath: file.path, andPath: to.path) { return to }
+            if fm.contentsEqual(atPath: file.path, andPath: to.path) { note(to, from: file); return to }
             // (Somebody else may take the name in this very moment.)
-            do { try fm.copyItem(at: file, to: to); made(); return to } catch CocoaError.fileWriteFileExists {
+            do { try fm.copyItem(at: file, to: to); note(to, from: file); made(); return to } catch CocoaError.fileWriteFileExists {
                 to = own.appendingPathComponent("\(name) \(n)").appendingPathExtension(file.pathExtension)
                 n += 1
             }
         }
     }
+
+    /// The files that a copy in a project's own folder was made from, as far as it is known. It is written down with the copy itself: nothing is
+    /// ever to be written over what somebody gave.
+    public static func origins(of copy: URL) -> [String] {
+        var b = [UInt8](repeating: 0, count: 8000)
+        return String(decoding: b[..<max(0, getxattr(copy.path, from, &b, b.count, 0, 0))], as: UTF8.self).split(separator: "\n").map(String.init)
+    }
+    public static func note(_ copy: URL, from file: URL) {
+        let known = origins(of: copy), path = file.standardized.path
+        guard !known.contains(path), case let s = (known + [path]).joined(separator: "\n") else { return }
+        setxattr(copy.path, from, s, s.utf8.count, 0, 0)
+    }
+    private static let from = "engineering.chimera.vfx.from"
 
     /// A media item's file, found again through its bookmark when it was moved. nil when it is gone.
     public static func file(_ item: MediaItem, project: ID) -> URL? {

@@ -350,16 +350,22 @@ public enum Adding {
         var more = more
         if let id = ids.first, let s = Track.taken(from: &more, try call.finder(p)) { call.warn(Track.tip(s, id)) }
         if !more.isEmpty { try Setter(call: call, comp: comp).apply(more, to: ids, lenient: true, in: &p) }
-        if call.op.arg("effect") != nil { for w in try Effects.wanted(call) { for id in ids { try Effects.add(w.name, w.settings, preset: w.preset, to: id, comp, call, in: &p) } } }
+        call.got = []
+        if call.op.arg("effect") != nil {
+            let fx = try Effects.wanted(call).map { w in try ids.map { try Effects.add(w.name, w.settings, preset: w.preset, to: $0, comp, call, in: &p) } }.compactMap(\.first)
+            // (On several clips each has an id of its own.)
+            if !fx.isEmpty { call.got.append("has \(Read.list(fx.map { ids.count == 1 ? $0.text : $0.text.replacingOccurrences(of: " (\($0.id))", with: "").replacingOccurrences(of: "(\($0.id), ", with: "(") }))") }
+        }
         if call.op.arg("motion") != nil {
-            for n in Motion.named(try call.names("motion")) {
+            for n in Motion.named(try call.names("motion"), note: call.warn) {
                 if Track.isMeant(n), let id = ids.first { call.warn(Track.tip(n, id)); continue }
                 // "slow motion" is no movement but how a video plays: at the speed that was given, or at half.
                 if SlowMotionWords.names[Easing.key(n)] == .opticalFlow || Easing.key(n) == "slow" && call.has("speed") {
                     try Setter(call: call, comp: comp).apply([("slowMotion", call.has("speed") ? true : 0.5)], to: ids, lenient: true, in: &p)
                     continue
                 }
-                for id in ids { _ = try Motion.apply(n, to: id, comp, call, in: &p) }
+                let said = try ids.map { try Motion.apply(n, to: $0, comp, new: ids, call, in: &p) }
+                if let s = said.first, !s.isEmpty { call.got.append(Motion.does(s)) }
             }
         }
     }
@@ -382,6 +388,7 @@ public enum Adding {
         let twice = clips.filter { $0.kind == .audio }.flatMap { Check.doubles(of: $0, c) }.filter { !ids.contains($0.id) }
         if !twice.isEmpty { call.warn("\(Finder.some(twice, 4)) \(twice.count == 1 ? "is" : "are") the same sound at the same time, so it is heard \(twice.count == 1 ? "twice" : "\(twice.count + 1) times") now. To keep only the new one: \(Show.call("delete_clips", ["clip": .string(twice.map(\.id).joined(separator: ", "))])).") }
         let pictures = Edits.pictureEnd(c)
+        if title == nil, !call.got.isEmpty { text += " \(clips.count == 1 ? "It" : "Each") \(Read.list(call.got))." }
         text += " The timeline is \(Show.time(c.duration)) long."
         if call.draft == nil {
             let music = clips.filter { $0.kind == .audio }
@@ -857,7 +864,8 @@ public enum Adding {
             var graded: String?
             func look(_ j: JSON) throws -> Effects.Wanted { let l = try Effects.look(named: j, call); graded = l.name; return Effects.Wanted(name: ChimeraFX.effect, settings: ["look": .string(l.json)]) }
             let list = try (call["look"].map { [try look($0)] } ?? []) + Effects.wanted(call).map { w in Words.known(w.name, [.filter, .audio]) == nil && Words.look(w.name) != nil ? try look(.string(w.name)) : w }, names = list.map(\.name)
-            for (i, w) in list.enumerated() { try Effects.add(w.name, i == 0 ? w.settings.merging(rest.map { ($0.name, $0.value) }) { a, _ in a } : w.settings, preset: w.preset, to: k.id, c.id, call, in: &p) }
+            let fx = try list.enumerated().map { i, w in try Effects.add(w.name, i == 0 ? w.settings.merging(rest.map { ($0.name, $0.value) }) { a, _ in a } : w.settings, preset: w.preset, to: k.id, c.id, call, in: &p).text }
+            call.got = fx.isEmpty ? [] : ["has \(Read.list(fx))"]
             if names.isEmpty { call.warn("An adjustment clip does nothing until it has an effect: add_effect or apply_look on \(k.id).") }
             if !own.isEmpty || (names.isEmpty && !rest.isEmpty) { try Setter(call: call, comp: c.id).apply(names.isEmpty ? more : own, to: [k.id], lenient: true, in: &p) }
             if !names.isEmpty { Edits.change(k.id, c.id, in: &p) { x in if x.name == "Adjustment", let e = x.effects.first { x.name = graded ?? EffectRegistry.shared[e.type]?.name ?? x.name } } }
@@ -903,8 +911,8 @@ public enum Adding {
                let d = call.handed(to: "add_adjustment", without: "generator", ["effect": .string(name)], "“\(e.name)” is an effect. It needs a picture, so it lies over the video as an adjustment clip.") { throw d }
         }
         let def = try call.detoured("generator") {
-            do { return try Effects.def(name, [.generator], "generator") } catch let e as Elsewhere where e.place.command == "apply_look" && !e.place.sure {
-                // (A look that has to do with one of the words would tint every clip, and there still was no background.)
+            do { return try Effects.def(name, [.generator], "generator") } catch let e as Elsewhere where e.place.command == "apply_look" && Easing.key(e.place.name) != Easing.key(name) {
+                // (A look that has to do with the word would tint every clip, and there still was no background.)
                 let like = EffectRegistry.shared.search(name, kinds: [.generator]).prefix(6).map(\.id)
                 throw CommandError("There is no generator “\(name)”. For a background in colors of your own: \(Show.call("add_generator", ["generator": "gradient", "settings": ["color1": "orange", "color2": "purple"]])).\(like.isEmpty ? " All of them: \(Show.call("list_effects", ["kind": "generators"]))." : " These may fit: \(like.joined(separator: ", ")).")")
             }
@@ -1037,7 +1045,7 @@ public enum Adding {
             for w in ways {
                 guard let c = p.comp(f.comp.id) else { break }
                 do {
-                    let done = try Motion.give([w], ids.compactMap(c.clip), c, call, in: &p) { list, k, p in try list.map { try Motion.apply($0, to: k.id, c.id, call, in: &p) } }.done
+                    let done = try Motion.give([w], ids.compactMap(c.clip), c, call, in: &p) { list, k, p in try list.map { Motion.does(try Motion.apply($0, to: k.id, c.id, new: ids, call, in: &p)) } }.done
                     if let d = done.first { moves += d.changes } else { odd.append("“\(w)” is nothing for this title, so it was left out.") }
                 } catch { odd.append("\(error)") }
             }

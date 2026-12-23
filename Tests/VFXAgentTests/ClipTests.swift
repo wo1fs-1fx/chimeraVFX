@@ -180,6 +180,26 @@ import VFXCore
         b.no(["op": "split"], "at")
     }
 
+    /// What is between the two goes, or it is all that stays: one of the two destroys most of the clip.
+    @Test func aCutWithAStartAndAnEnd() throws {
+        let b = try Bench.colors(), before = try b.row()
+        for name in ["cut", "split_clip", "cut_video", "slice_clip", "cut_segment", "extract", "extract_clip"] {
+            b.no(["op": .string(name), "clip": "c2", "start": 2.5, "end": 3], #"take that part out: delete_range {"from": 2.5, "to": 3, "clip": "c2"}"#, #"keep only that part: trim {"clip": "c2", "start": 2.5, "end": 3}"#)
+        }
+        b.no(["op": "cut", "clip": "all", "from": 2.5, "duration": 0.5], #"take that part out: delete_range {"from": 2.5, "to": 3}"#, #"delete_range {"from": 3, "to": "end"}, then delete_range {"from": 0, "to": 2.5}"#)
+        b.no(["op": "cut", "clip": "c2", "start": 3], #"split {"at": 3, "clip": "c2"}"#, #"trim {"clip": "c2", "start": 3}"#)
+        #expect(try b.row() == before)
+        b.ok(["op": "delete_range", "from": 2.5, "to": 3, "clip": "c2"])
+        #expect(try b.comp.duration == 9.5 && b.clip("c2").duration == 0.5)
+        b.ok(["op": "undo"])
+        b.ok(["op": "trim", "clip": "c2", "start": 2.5, "end": 3])
+        #expect(try b.comp.duration == 8.5 && b.clip("c2").duration == 0.5)
+        // “Cut out” and “remove” say what is meant, and a 0 is only filled in.
+        for name in ["cut_out", "remove_segment"] { b.ok(["op": .string(name), "from": 1, "to": 1.5]) }
+        b.ok(["op": "split", "clip": "c1", "at": 0.5, "end": 0])
+        #expect(try b.comp.duration == 7.5 && b.clip("c1").duration == 0.5)
+    }
+
     @Test func trims() throws {
         let b = try Bench.trip()
         b.ok(["op": "add_clip", "media": .string(Material.beach.path), "in": 1, "out": 5])
@@ -593,6 +613,25 @@ import VFXCore
     }
 
     // MARK: Properties
+
+    /// Both were answered with “Did you mean “scale”?”
+    @Test func aStyleAndATitleForSet() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set", "clip": "c6", "title": "Good evening"])
+        #expect(try b.clip("c6").says == "Good evening")
+        let r = b.ok(["op": "set", "clip": "c6", "style": "chrome", "size": 90])
+        #expect(try b.clip("c6").effects.map(\.type) == ["liquidChrome"] && b.clip("c6").prop("size").value.number == 90 && r.warnings.contains { $0.contains("so the command style was used") }, "\(r.all)")
+        b.ok(["op": "set", "clip": "c6", "style": "italic"])
+        #expect(try b.clip("c6").prop("italic").value == .bool(true) && b.clip("c6").effects.count == 1)
+        #expect(!b.no(["op": "set", "clip": "c6", "style": "zzgrmpf"], "has no “style”").message.contains("Did you mean"))
+        // A new text is made in any case, and the call for the rest is there.
+        let new = b.ok(["op": "add_text", "text": "Y2K", "at": 4, "duration": 1, "style": "chrome"])
+        #expect(new.warnings.contains { $0.contains(#"style {"style": "chrome", "clip": "\#(new.clip)"}"#) }, "\(new.warnings)")
+        // The line of a title has no words; they are beside it.
+        b.ok(["op": "add_title", "title": "Lower Third", "texts": ["Ann", "Editor"], "at": 5])
+        let line = try #require(try b.comp.clips.first { $0.link != nil && $0.kind == .shape }).id, ann = try #require(try b.comp.clips.first { $0.says == "Ann" }).id
+        for word in ["text", "title"] { b.no(["op": "set", "clip": .string(line), .init(word): "Anna"], #"set {"clip": "\#(ann)", "text": "Anna"}"#) }
+    }
 
     @Test func setUnderstandsManyWays() throws {
         let b = try Bench.colors()

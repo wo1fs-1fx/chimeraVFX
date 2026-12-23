@@ -84,6 +84,8 @@ enum Habits {
             guard let k = given.keys.first(where: Finder.isClip), let v = given.removeValue(forKey: k) else { return nil }
             return ("delete_clips", ["clip": "all", "except": v])
         case "erase", "eraseclip": return ("delete_clips", [:])
+        // (split asks which of the two is meant: that it goes, or that only this stays.)
+        case "extract", "extractclip", "extractsegment", "extractpart", "extractrange", "extractsection", "extractvideo", "extractportion": return (Stretch(given)?.to == nil ? "delete_range" : "split", [:])
         // Of a clip, or of a stretch of time.
         case "rippledelete", "rippledeleteclip": return has("clip", "clips", "clipid", "clipids", "id", "ids") && !has("from", "start", "starttime") ? ("delete_clips", ["ripple": true]) : ("delete_range", [:])
         case "subclip", "subclipped":
@@ -300,8 +302,8 @@ enum Habits {
         case "export_video": return (l.op, all.contains("gif") ? ["format": "gif"] : all.contains("prores") ? ["format": "prores"] : [:])
         case "analyze_media": return (l.op, all.contains { $0.hasPrefix("beat") || ["tempo", "bpm"].contains($0) } ? ["find": "beats"] : all.contains { $0.hasPrefix("scene") || $0 == "shots" } ? ["find": "scenes"] : all.contains { $0.hasPrefix("silence") } ? ["find": "silence"] : [:])
         case "delete_clips": return (l.op, all.isDisjoint(with: ["captions", "subtitles"]) ? [:] : ["clip": "captions"])
-        case "delete_range": return (has("clip", "clips", "clipid", "id") && !has("from", "start", "starttime") ? "delete_clips" : l.op, [:])
-        case "split": return (has("start", "from", "starttime") && has("end", "to", "endtime") ? "trim" : l.op, all.contains("playhead") ? ["at": "playhead"] : [:])
+        case "delete_range": return (has("clip", "clips", "clipid", "id") && !has("from", "start", "starttime") ? "delete_clips" : w[0] == "cut" && !all.contains("out") && Stretch(given)?.to != nil ? "split" : l.op, [:])
+        case "split": return (l.op, all.contains("playhead") ? ["at": "playhead"] : [:])
         case "animate": return (!has("property", "properties", "keyframes", "from", "to", "values") && has("animation", "motion", "preset", "style", "effect", "type", "name") ? "apply_motion" : l.op, [:])
         case "add_title":
             if all.contains("third") { return third(&given) }

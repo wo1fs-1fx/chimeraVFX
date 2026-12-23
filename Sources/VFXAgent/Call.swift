@@ -66,7 +66,8 @@ final class Call {
         }
         leaveOutZeros()
         // "all", "except": "c2". With that ignored c2 went as well.
-        for (k, v) in rest where op.spares(k) && v.flag == nil && v != .array([]) { (given["except"], rest[k]) = (Call.unpacked(v), nil) }
+        // (An empty list leaves out nothing, and "skip": 2 doesn't say which.)
+        for (k, v) in rest where op.spares(k) && v.flag == nil && !(Easing.key(k) == "skip" && Read.number(v) != nil) { (given["except"], rest[k]) = (v == .array([]) || v == [:] ? given["except"] : Call.unpacked(v), nil) }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
         lengthOfPart()
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
@@ -187,6 +188,8 @@ final class Call {
     func hush(to list: [String]) { warnings = list }
     /// Whether something couldn't become as long as it was to be. (Told by a note then, and never by “it is that long already”.)
     var limited = false
+    /// The effects and movements that a new clip got in the same call, for the answer.
+    var got: [String] = []
 
     /// A sentence for who meant it differently: “ If only c3 was meant: undo, then set {…}.” In a batch undo would take back all of its steps, so there
     /// the clips that were `made` go instead. Where nothing was made nothing is said.
@@ -289,15 +292,22 @@ final class Call {
     /// What was said to a command that takes something away and that it doesn't know. It can be what is to stay, or what exactly is to go.
     var limits: [String] {
         guard op.takesAway else { return [] }
-        let remarks: Set = ["reason", "comment", "comments", "note", "notes", "why", "explanation", "description", "message", "thought", "thoughts", "intent", "purpose", "goal", "summary"]
+        let remarks: Set = ["reason", "reasoning", "rationale", "justification", "comment", "comments", "note", "notes", "why", "explanation", "description", "message", "thought", "thoughts", "intent", "purpose", "goal", "summary", "confirm", "confirmed", "confirmation", "force", "sure"]
+        // ("effects": true beside a clip can mean that only those are to go.)
+        let parts: Set = ["keep", "only", "except", "without", "exclude", "preserve", "audio", "sound", "effect", "effects", "mask", "masks", "transition", "transitions", "animation", "animations", "keyframes"]
         return rest.filter { k, v in
-            if remarks.contains(Easing.key(k)) || [.null, .string(""), .array([])].contains(v) { return false }
-            return v.flag.map { $0 && !Op.words(k).allSatisfy { !["keep", "only", "except", "without", "exclude", "preserve"].contains($0) } } ?? true
+            if !remarks.isDisjoint(with: Op.words(k)) || [.null, .string(""), .array([])].contains(v) { return false }
+            return v.flag.map { $0 && !parts.isDisjoint(with: Op.words(k)) } ?? true
         }.keys.sorted()
     }
 
+    /// Notes that are only true when the command comes to its end.
+    private var later: [String] = []
+    func onceDone(_ s: String) { later.append(s) }
+
     /// Notes about what the command didn't do anything with. Called when it is done.
     func settle() {
+        later.forEach(warn)
         let odd = rest.keys.sorted()
         if !odd.isEmpty {
             let near = odd.count == 1 ? Words.meant(odd[0], op.args.map(\.name)) : ""
@@ -320,7 +330,7 @@ final class Call {
         if x.command == "apply_motion", op.name != "apply_motion", MotionWords.isBareFade(given[arg]?.text ?? x.said) {
             let said = ((given["settings"].map(Call.unpacked)?.object ?? [:]).merging(rest) { a, _ in a }).map { (Easing.key($0.key), $0.value.text.map(Easing.key) ?? "") }
             let ends = said.contains { k, w in ["out", "fadeout", "atend"].contains(k) && !["false", "0", "no"].contains(w) || ["direction", "type", "mode", "way", "side", "kind", "style"].contains(k) && ["out", "fadeout", "end", "toblack", "leave"].contains(w) }
-            if ends { more[x.arg] = "Fade Out"; more["settings"] = .null; note = "“Fade Out” is a motion, so apply_motion was used." } else { note += Motion.fadesOut(given["clip"] ?? "all", self) }
+            if ends { more[x.arg] = "Fade Out"; more["settings"] = .null; note = "“Fade Out” is a motion, so apply_motion was used." } else { more[x.arg] = "fade" }
         }
         return handed(to: x.command, without: arg, more, note)
     }
@@ -394,6 +404,8 @@ final class Call {
         func changed(_ p: inout Project) throws -> (R, String) {
             let old = p, r = try change(&p)
             if case let l = limits, !l.isEmpty {
+                // "keep": true
+                if let k = l.first(where: op.spares), rest[k]?.flag == true { throw CommandError("Nothing was changed: “\(k)” takes the clips that are to stay, like \"c2\" or \"music\".") }
                 throw CommandError("Nothing was changed: \(op.name) doesn't take \(Read.list(l.map { "“\($0)”" }, "or")), and without \(l.count == 1 ? "it" : "them") more could go than was meant. To do it all the same: \(again([:])).")
             }
             // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out.)

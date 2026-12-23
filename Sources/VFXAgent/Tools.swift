@@ -126,17 +126,32 @@ final class Tools: @unchecked Sendable {
 
     // MARK: Files
 
+    /// A path without what is around it: quotation marks, blanks and line breaks. It may be an address (file:///Users/me/a%20trip.mp4) or written for a
+    /// shell (/Users/me/a\ trip.mp4). What is there under just that name stays as it is.
+    static func plain(_ path: String) -> String {
+        func isThere(_ s: String) -> Bool { FileManager.default.fileExists(atPath: (s as NSString).expandingTildeInPath) }
+        if isThere(path) { return path }
+        let marks = CharacterSet(charactersIn: "\"'`“”„‘’«»")
+        var s = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let a = s.unicodeScalars.first, marks.contains(a) || "/~".unicodeScalars.contains(a) { s = s.trimmingCharacters(in: marks.union(.whitespacesAndNewlines)) }
+        if s.hasPrefix("file://") { s = URL(string: s)?.path ?? String(s.dropFirst(7)) }
+        if s.contains("\\"), s.hasPrefix("/") || s.hasPrefix("~"), !isThere(s) { s = s.replacingOccurrences(of: #"\\(.)"#, with: "$1", options: .regularExpression) }
+        return s
+    }
+
     /// "/Users/yourname/Movies/trip.mp4", as in examples: nobody here has that name, so it is in the folder of the one who is at this Mac.
     static func own(_ path: String) -> String {
-        let s = (path as NSString).expandingTildeInPath, p = (s as NSString).pathComponents
+        let s = (plain(path) as NSString).expandingTildeInPath, p = (s as NSString).pathComponents
         guard p.count > 3, ["Users", "home"].contains(p[1]), !FileManager.default.fileExists(atPath: "/\(p[1])/\(p[2])") else { return s }
         return p.dropFirst(3).reduce(NSHomeDirectory()) { ($0 as NSString).appendingPathComponent($1) }
     }
 
-    /// The same for a file that is to be read: only when it is there.
-    private static func place(_ path: String) -> URL {
-        let own = own(path), s = (path as NSString).expandingTildeInPath
-        return URL(fileURLWithPath: own != s && FileManager.default.fileExists(atPath: own) ? own : s).standardizedFileURL
+    /// The same for a file that is to be read: only when it is there. It is called as on the disk, which doesn't tell large letters from small ones: “BEACH.MOV”
+    /// is no other file than “beach.mov”.
+    static func place(_ path: String) -> URL {
+        let own = own(path), s = (plain(path) as NSString).expandingTildeInPath, u = URL(fileURLWithPath: own != s && FileManager.default.fileExists(atPath: own) ? own : s).standardizedFileURL
+        guard let real = (try? u.resourceValues(forKeys: [.canonicalPathKey]))?.canonicalPath else { return u }
+        return [real, String(real.dropFirst(real.hasPrefix("/private/") ? 8 : 0))].first { $0 != u.path && $0.lowercased() == u.path.lowercased() }.map { URL(fileURLWithPath: $0) } ?? u
     }
 
     /// What a file is. The same file is only looked at once. Waits a limited time, because macOS may ask for permission.
@@ -201,6 +216,7 @@ final class Tools: @unchecked Sendable {
     static func files(_ paths: [String]) throws -> (files: [String], skipped: Int, missing: [String]) {
         try Files.patiently("the files") {
             var out: [String] = [], skipped = 0, missing: [String] = []
+            lazy var others = Set(paths.map { place($0).path })
             for p in paths {
                 if let s = Missing.stands(p) { missing.append(s); continue }
                 let u = place(p)
@@ -209,7 +225,6 @@ final class Tools: @unchecked Sendable {
                     // "~/Movies/*.mov"
                     let star = u.lastPathComponent
                     // A slip in one of several long paths: the file lies beside the others.
-                    let others = Set(paths.map { place($0).path })
                     if let v = others.map({ ($0 as NSString).deletingLastPathComponent + "/" + star }).sorted().first(where: { !others.contains($0) && FileManager.default.fileExists(atPath: $0, isDirectory: &folder) && !folder.boolValue }) {
                         out.append(v)
                         missing.append("There is nothing at \(u.path). “\(star)” lies beside the other files, so that one was taken: \(v)")
@@ -228,7 +243,8 @@ final class Tools: @unchecked Sendable {
                 let used = Set(media.map { $0.dropFirst(u.path.count).drop { $0 == "/" }.prefix { $0 != "/" } })
                 skipped += names.filter { !used.contains($0[...]) }.count
                 out += media
-                if media.isEmpty, paths.count == 1 { throw CommandError("There is nothing in \(u.path) that can be imported: \(names.isEmpty ? "it is empty" : "\(Read.count(names.count, "other file"))"). Videos, pictures and sound files work.") }
+                // (With others beside it only a note.)
+                if media.isEmpty { missing.append("There is nothing in \(u.path) that can be imported: \(names.isEmpty ? "it is empty" : "\(Read.count(names.count, "other file"))"). Videos, pictures and sound files work.") }
             }
             if out.isEmpty, let m = missing.first { throw CommandError(missing.count == 1 ? m : missing.prefix(8).joined(separator: "\n")) }
             return (out, skipped, missing)
