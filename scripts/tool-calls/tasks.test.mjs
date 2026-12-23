@@ -120,6 +120,9 @@ const edits = clips => {
     'a song that starts late and goes on after the end': { calls: [vertical, ...put({ fit: 'fill' }), fades, city.add_clip({ media: file('song.wav'), at: 4, duration: 14, fadeOut: 2 }), title, out], fails: [6, 7, 11] },
     'a title that says something else': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_text({ text: 'HELLO', at: '0', duration: '3', motion: 'pop in' })], fails: [9, 10, 11] },
     'a title that stands still': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_text({ text: 'CITY NIGHT', at: '0', duration: '3' })], fails: [10, 11] },
+    'black over the second half': { calls: [...whole, city.add_clip({ media: 'solid black', at: 6, duration: 6, lane: 5 }), out], fails: [2] },
+    'black between the videos and the title': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_clip({ media: 'solid black', at: 0, duration: 12, lane: 1 }), city.add_text({ text: 'CITY NIGHT', at: 0, duration: 3, lane: 2, motion: 'pop in' }), out], fails: [2] },
+    'a video on its side': { calls: [...whole, city.set({ clip: 'parrot2398', set: { rotation: 90 } }), out], fails: [5] },
     'a title under the videos': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_text({ text: 'CITY NIGHT', at: 0, duration: 3, lane: -2, motion: 'pop in' })], fails: [9, 11] },
     'a song that nobody can hear': { calls: [...whole.slice(0, -2), city.add_clip({ media: file('song.wav'), end: 'end', fadeOut: 2, volume: '2%' }), title], fails: [6, 11] },
     'never exported': { calls: whole, fails: [11] },
@@ -130,6 +133,7 @@ const edits = clips => {
   const hand = (transition, every = 2, length = 2) => [beat.add_clip({ media: 'song', at: 0, duration: 8 * length, fadeOut: 1, lane: -1 }), ...[...four, ...four].map((f, i) => beat.add_clip({ media: f.replace(/\..*/, ''), at: i * length, duration: length })), beat.add_transition({ clip: 'all', transition, every, duration: 0.3 })]
   const beats = {
     'in one go': { calls: [beat.cut_to_beat({ every: '4', duration: '16', transition: 'glitch at every second cut' })] },
+    'in one go, and the pictures move a little': { calls: [beat.cut_to_beat({ media: 'all', music: 'song', beats: 4, duration: 16, transition: 'glitch', transition_every: 2, motion: 'handheld' })] },
     'one by one': { calls: hand('glitchCut') },
     'one by one, like an old tape': { calls: hand('tapeRoll') },
     'cut first, the transitions afterwards': { calls: [beat.cut_to_beat({ song: 'song', every: '4', duration: '16' }), beat.add_transition({ clip: 'all', transition: 'glitch', every: 2 })] },
@@ -147,6 +151,7 @@ const edits = clips => {
     'a song that nobody can hear': { calls: [beat.add_clip({ media: 'song', at: 0, duration: 16, lane: -1, volume: '1%' }), ...hand('glitchCut').slice(1)], fails: [1] },
     'clear videos': { calls: [...hand('glitchCut'), beat.set({ clip: 'videos', set: { opacity: 0 } })], fails: [2, 8] },
     'black over all of it': { calls: [...hand('glitchCut'), beat.add_clip({ media: 'solid black', at: 0, duration: 16, lane: 3 })], fails: [2, 8] },
+    'a video in a corner, and one mirrored': { calls: [...hand('glitchCut'), beat.set({ clip: 'coast', set: { position: 'top left', scale: 50 } }), beat.set({ clip: 'zebra25', set: { flip: 'horizontal' } })], fails: [8] },
     'a title, and another format': { calls: [...hand('glitchCut'), beat.add_text({ text: 'Party', at: 0, duration: 3 }), beat.update_project({ format: 'vertical' })], fails: [8] },
   }
 
