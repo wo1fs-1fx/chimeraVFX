@@ -670,6 +670,33 @@ import VFXRender
         #expect(b.ok(["op": "create_project", "format": "1920x1080", "name": "Trip"]).warnings.contains { $0.contains("It is 1080×1920, not 1920×1080") })
     }
 
+    /// The app with a project on the screen.
+    private final class Screen: CommandHost, @unchecked Sendable {
+        let files: FileHost, on: ID
+        init(_ files: FileHost, _ on: ID) { self.files = files; self.on = on }
+        var store: ProjectStore { files.store }
+        var open: OpenState? { OpenState(project: on, comp: "main", playhead: 0, selection: []) }
+        func projects() throws -> [ProjectInfo] { try files.projects() }
+        func load(_ id: ID) throws -> Project { try files.load(id) }
+        func edit<R>(_ id: ID, who: String, _ change: (inout Project) throws -> (R, String)) throws -> R { try files.edit(id, who: who, change) }
+        func create(_ p: Project, who: String) throws { try files.create(p, who: who) }
+        func remove(_ id: ID, who: String) throws -> ProjectStore.Removed { try files.remove(id, who: who) }
+        func undo(_ id: ID, redo: Bool, who: String) throws -> String? { try files.undo(id, redo: redo, who: who) }
+        func show(project: ID?, comp: ID?, time: Double?, select: [ID]?) throws {}
+    }
+
+    /// The same with a project somebody else made. Is it on the screen, a second one of its name would be an empty video beside the one that is meant.
+    @Test func theProjectOnTheScreen() throws {
+        let b = try Bench.colors(), app = CommandEngine(host: Screen(FileHost(store: b.store), "trip"))
+        let r = app.run(["op": "create_project", "name": "Trip", "format": "vertical"], who: "hydra")
+        #expect(!r.ok && r.message.contains(#"open in the app, so nothing new was made. It is project trip, 640×360, 0:10.00 long, with 6 clips. To change that one: update_project {"project": "trip", "format": "1080x1920"}. For a new video use another name: create_project {"name": "Trip 2", "format": "vertical"}."#), "\(r.message)")
+        #expect(b.store.list().count == 1 && app.run(["op": "create_project", "name": "Trip 2"], who: "hydra").ok)
+        // One that isn't on the screen stays what it is, and the new one is told apart by its id: asked which is meant, a model that was to make
+        // a new video worked on the old one.
+        let other = CommandEngine(host: Screen(FileHost(store: b.store), "trip-2")).run(["op": "create_project", "name": "Trip"], who: "hydra")
+        #expect(other.ok && other.warnings.contains { $0.contains("This is a second one") }, "\(other.message)")
+    }
+
     /// The last bracket of the list is missing. As it was sent, twice.
     @Test func aLostBracket() throws {
         let b = try Bench.colors(), list = #"[{"start":0,"end":2,"text":"We drove [all] night"},{"start":2,"end":5,"text":"The sea was waiting"},{"start":6,"end":9,"text":"And then the stripes"}"#
@@ -692,6 +719,24 @@ import VFXRender
         b.ok(["op": "undo"])
         b.ok(["op": "add_transition", "at": "end", "clip": "c1,c2,c3,c4,c5", "transition": "crossfade"])
         #expect(try joined().isEmpty && b.clip("c5").transitionOut != nil)
+    }
+
+    /// "end": 12 behind clips that go until 10 is two seconds. It was counted from the start of the video, and five seconds were added. "end": "end"
+    /// got the advice to add the clip once more, and that was done.
+    @Test func anEndBehindTheOthers() throws {
+        let b = try Bench.colors(), beach = JSON.string(Material.beach.path)
+        let r = b.ok(["op": "add_clip", "media": beach, "end": "12"])
+        #expect(try b.clip(r.clip).start == 10 && b.clip(r.clip).duration == 2, "\(r.all)")
+        let all = b.ok(["op": "add_clip", "media": beach, "end": "end", "out": "end", "in": 1])
+        #expect(try b.clip(all.clip).duration == 5 && all.warnings.isEmpty, "\(all.all)")
+        #expect(try b.clip(b.ok(["op": "add_clip", "media": .string(Material.sunset.path), "end": 20]).clip).duration == 3)
+        #expect(try b.clip(b.ok(["op": "add_generator", "generator": "gradient", "end": 21]).clip).duration == 1)
+        #expect(try b.clip(b.ok(["op": "add_text", "text": "Hi", "after": "c2", "end": 5]).clip).duration == 1)
+        // What ends before it would begin is as long as that; and where a place was named, that is a mistake.
+        let short = b.ok(["op": "add_clip", "media": beach, "end": 3])
+        #expect(try b.clip(short.clip).duration == 3 && short.warnings.contains { $0.contains("“end” 0:03.00 was read as its length") }, "\(short.all)")
+        b.no(["op": "add_text", "text": "Hi", "at": 4, "end": 3], "has to be after the start")
+        #expect(b.ok(["op": "add_clip", "media": beach, "at": 0, "lane": 3, "end": "end"]).warnings.filter { $0.contains("has only 6 s from there") }.count == 1)
     }
 
     /// "out": "end-2" was refused four times in one run. In a file it is what it is on the timeline.
