@@ -74,6 +74,9 @@ import VFXRender
         let r = ["a.mp4", "b.mp4"].map { b.ok(["op": "export_video", "file": .string(b.folder.appendingPathComponent($0).path), "wait": 0]) }
         for x in r { b.engine.exports.cancel(x.data["export"]?.text ?? "") }
         #expect(!r[0].message.contains("waits for") && r[1].message.contains("waits for the one before it"), "\(r.map(\.message))")
+        // While one is waited for the others go on, and that is what is told about them then.
+        let two = ["c.mp4", "d.mp4"].map { b.ok(["op": "export_video", "file": .string(b.folder.appendingPathComponent($0).path), "size": "25%", "to": 0.5, "wait": 0]) }, last = b.ok(["op": "export_status", "wait": 60]).message
+        for x in two { #expect(!last.contains("\(x.data["export"]?.text ?? "?") is running") && b.engine.exports[x.data["export"]?.text ?? ""]?.isOver == true, "\(last)") }
     }
 
     /// Sizes, parts, sound alone, moving pictures: what people ask for.

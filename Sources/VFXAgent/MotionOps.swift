@@ -870,6 +870,27 @@ enum Motion {
         return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip)))
     }
 
+    /// A design comes and goes in its own way, and another one takes the place of that: under its flight out of the depth nobody saw a title bounce.
+    /// What comes later or goes sooner than the rest stays as it is, and so do letters that are typed: that is the design. Says what gave way.
+    private static func yield(_ g: MotionPreset.Group, _ title: [Clip], _ c: Comp, in p: inout Project) -> String? {
+        let rest = title.filter { !Carrier.isOne($0) }, from = rest.map(\.start).min() ?? 0, to = rest.map(\.end).max() ?? 0
+        var gone: [String] = []
+        for k in rest where !k.locked && !c.lane(k.lane).locked && abs(g == .enter ? k.start - from : to - k.end) < 0.12 {
+            guard let now = p.comp(c.id)?.clip(k.id), case let size = Sizing.natural(now, p, c), let m = MotionPreset.applied(g, to: now, comp: c, size: size), m.preset.name != "Typewriter", m.preset.name != "Delete Text" else { continue }
+            Edits.change(k.id, c.id, in: &p) { MotionPreset.remove(g, from: &$0, comp: c, size: size) }
+            if !gone.contains(m.preset.name) { gone.append(m.preset.name) }
+        }
+        return gone.isEmpty ? nil : Read.list(gone)
+    }
+
+    /// Whether a clip still comes in a way of its own: it isn't there from its first moment on.
+    private static func comes(_ k: Clip) -> Bool {
+        ["opacity", "scale", "reveal", "depth", "position"].contains { n in
+            guard let q = k.props[n], let a = q.keys.first, a.t < 0.05, let b = q.keys.dropFirst().first, b.t < 1.5 else { return false }
+            return a.v != b.v
+        }
+    }
+
     /// Moves each clip, and what is one title as a whole. `odd` are those that can't move like that.
     static func give(_ names: [String], _ clips: [Clip], _ c: Comp, _ call: Call, in p: inout Project, _ move: ([String], Clip, inout Project) throws -> [String]) throws -> (done: [(clip: ID, changes: [String])], odd: [Clip]) {
         var done: [(clip: ID, changes: [String])] = [], odd: [Clip] = []
@@ -882,7 +903,14 @@ enum Motion {
                 if !list.isEmpty { done.append((k.id, try move(list, k, &p))) }
             }
             if whole.isEmpty { continue }
-            let said = try Carrier.change(title, c.id, call, in: &p) { k, p in try move(whole, k, &p) }
+            let before = p, ways = whole.map { n in (try? preset(n)).flatMap { [.enter, .leave].contains($0.group) ? $0 : nil } }, gone = ways.map { m in m.flatMap { Motion.yield($0.group, title, c, in: &p) } }
+            let main = Titles.main(title).flatMap { k in p.comp(c.id)?.clip(k.id) }, late = main.map { k in k.start - (title.map(\.start).min() ?? k.start) } ?? 0, comes = main.map(Motion.comes) ?? false
+            var said: [String]
+            do { said = try Carrier.change(title, c.id, call, in: &p) { k, p in try move(whole, k, &p) } } catch { p = before; throw error }
+            for (i, m) in ways.enumerated() where said.indices.contains(i) {
+                if let old = gone[i], old != m?.name, !said[i].contains(" instead of ") { said[i] += " instead of \(old)" }
+                if let m, m.group == .enter, late > 0.12 || comes { call.warn("The words of this design \(late > 0.12 ? "come \(Show.seconds(late)) later, in a way of their own" : "also come in their own way"), so not much of \(m.name) is seen on them.") }
+            }
             done += all(title, named).map { ($0, said) }
             Titles.tell(title, named.map(\.id), "moves", call)
         }

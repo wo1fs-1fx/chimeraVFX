@@ -408,4 +408,48 @@ import simd
         #expect(b.ok(["op": "set", "clip": "title", "color": "red"]).warnings.contains { $0.contains("fits") })
         #expect(b.ok(["op": "set", "clip": "titles", "color": "white"]).warnings.isEmpty)
     }
+
+    // MARK: What a design brings with it
+
+    /// Which ready-made way a clip comes or goes in.
+    private func way(_ g: MotionPreset.Group, _ k: Clip, _ b: Bench) -> String? { MotionPreset.applied(g, to: k, comp: b.c, size: Sizing.natural(k, b.p, b.c))?.preset.name }
+    private func words(_ b: Bench) -> Clip? { b.c.clips.first { $0.kind == .text } }
+
+    /// “A title that bounces in”: it did, and nobody saw it, because the design had it come out of the depth at the same time.
+    @Test func whatIsAskedForReplacesTheDesignsOwnWay() throws {
+        let b = try Bench.trip(width: 1920, height: 1080)
+        b.ok(["op": "add_title", "title": "Chrome Y2K", "texts": ["Y2K DREAMS"], "at": 0, "duration": 4])
+        let plain = try #require(words(b))
+        try #require(way(.enter, plain, b) == "Zoom In" && way(.leave, plain, b) == "Zoom Past")
+        b.ok(["op": "delete_clips", "clip": "all"])
+        let r = b.ok(["op": "add_title", "title": "Chrome Y2K", "texts": ["Y2K DREAMS"], "motion": "bounce in", "at": 0, "duration": 4])
+        #expect(r.message.contains("It arrives with Pop") && r.message.contains("instead of Zoom In") && r.warnings.isEmpty, "\(r.all)")
+        let now = try #require(words(b)), all = try #require(Carrier.of(Titles.parts(now.id, b.c)))
+        /// Whether the words come in at once, as Pop has it, and from no distance.
+        func popped() -> Bool { let k = b.k(now.id), o = k.props["opacity"]?.keys ?? []; return (k.props["depth"]?.keys ?? []).allSatisfy { $0.t > 3 } && o.count > 1 && o[1].t < 0.1 }
+        #expect(popped() && way(.leave, now, b) == "Zoom Past" && !(all.props["scale"]?.keys.isEmpty ?? true))
+        // Other words leave it like that, and the end can be another one as well.
+        b.ok(["op": "set", "clip": .string(now.id), "text": "Y2K FOREVER"])
+        #expect(popped())
+        let out = b.ok(["op": "apply_motion", "clip": .string(now.id), "motion": "fade out"])
+        #expect(out.message.contains("leaves with Fade Out") && out.message.contains("instead of Zoom Past") && way(.leave, b.k(now.id), b) == "Fade Out" && b.k(now.id).props["depth"] == nil, "\(out.all)")
+    }
+
+    /// Words that come from behind an edge do that later than the title begins, and letters that are typed are what the design is: both stay, and the first is told.
+    @Test func whatIsTheDesignStays() throws {
+        let b = try Bench.trip(width: 1920, height: 1080), r = b.ok(["op": "add_title", "title": "Line Reveal", "texts": ["Rome"], "motion": "bounce in", "at": 0, "duration": 4])
+        #expect(r.warnings.contains { $0.contains("come 0.4 s later, in a way of their own") && $0.contains("not much of Pop") }, "\(r.all)")
+        let there = try #require(words(b))
+        #expect(way(.enter, there, b) == "Slide from Bottom")
+        for d in PresetRegistry.shared.titles {
+            b.ok(["op": "delete_clips", "clip": "all"])
+            b.ok(["op": "add_title", "title": .string(d.id), "texts": ["Rome", "in May"], "at": 0, "duration": 5])
+            let typed = b.c.clips.filter { way(.enter, $0, b) == "Typewriter" }.map(\.id)
+            // (A title of one clip is moved like any other text: the new way in takes the place of the old one, and that is told.)
+            guard let one = typed.first, Titles.parts(one, b.c).count > 1 else { continue }
+            let letters = typed.map { b.k($0).props["reveal"] }
+            b.ok(["op": "apply_motion", "clip": .string(one), "motion": "pop"])
+            #expect(typed.map { b.k($0).props["reveal"] } == letters, "\(d.name)")
+        }
+    }
 }

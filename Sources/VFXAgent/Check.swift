@@ -346,7 +346,9 @@ enum Check {
                 let one = x.what.count == 1, names = x.what.prefix(4).map(\.name)
                 // (Where both fill the frame one of them hides the other, and what is locked stays where it is.)
                 let way = x.what.count > 12 || x.what.contains { k in c.lane(k.clip.lane).locked || hides(k.clip, at: settled(k.clip), p, c) } ? "" : " To bring \(one ? "it" : "them") to the front: \(Show.call("move", ["clip": .string(x.what.map(\.clip.id).joined(separator: ", ")), "lane": "front"]))."
-                return "\(Show.big(x.what.count > 4 ? "\(names.joined(separator: ", ")) and \(x.what.count - 4) more" : Read.list(names))) can't be seen\(x.isPart ? " from \(Show.time(x.from)) to \(Show.time(x.to))" : ""): \(Finder.some(x.over, 3)) \(x.over.count == 1 ? "lies" : "lie") in front of \(one ? "it" : "them") and \(x.over.count == 1 ? "fills" : "fill") the frame.\(way)"
+                // (In the row of the main lane something comes after them, and that closes up.)
+                let row = !way.isEmpty && c.magnetic && x.what.contains { k in k.clip.lane == 0 && c.clips.contains { $0.lane == 0 && $0.start > k.clip.start } } ? " The clips after \(one ? "it" : "them") on the main lane start earlier then." : ""
+                return "\(Show.big(x.what.count > 4 ? "\(names.joined(separator: ", ")) and \(x.what.count - 4) more" : Read.list(names))) can't be seen\(x.isPart ? " from \(Show.time(x.from)) to \(Show.time(x.to))" : ""): \(Finder.some(x.over, 3)) \(x.over.count == 1 ? "lies" : "lie") in front of \(one ? "it" : "them") and \(x.over.count == 1 ? "fills" : "fill") the frame.\(way)\(row)"
             } + (more == 0 ? [] : ["\(more) more can't be seen either."])
         }
     }
