@@ -267,6 +267,11 @@ struct Setter {
         let old = prop.keys.isEmpty ? prop.value : prop.keyed(at: 0, path: false)
         let isPlace = slot.spec.id == "position" && slot.owner == .clip, place = isPlace ? Read.parts(value, of: [value], name, note: call.warn) : value
         let value = isPlace && slot.part == nil ? corner(place, size: f.scene(k).size, letters: k.kind == .text, c) ?? place : place
+        // A picture as large as the frame is nowhere but in its middle. (That it is “like that already” was read as done.)
+        if isPlace, slot.part == nil, [.video, .image, .comp, .solid].contains(k.kind), let word = value.text, let spot = ParamSpec.namedSpot(word), spot != Vec2(50, 50), Read.place(spot, f.scene(k)) == Read.place(Vec2(50, 50), f.scene(k)) {
+            call.limited = true
+            call.warn("\(k.label) is as \(spot.x == 50 ? "tall" : spot.y == 50 ? "wide" : "large") as the frame, so it can't go to the “\(word)”. To make it small and put it there: \(Show.call("set", ["clip": .string(id), "set": ["scale": 40, "position": .string(word)]])).")
+        }
         let read = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), more: true, note: call.warn), over: old), new = flips || old.point.x < 0 && old.point.y < 0 ? read : Setter.facing(read, value, slot, k, note: call.warn)
         if slot.spec.id == "text", slot.owner == .clip, !prop.keys.isEmpty, let r = try Titles.recount(k, new.text, c, call, in: &p) { return r.isEmpty ? nil : r }
         if !prop.keys.isEmpty {

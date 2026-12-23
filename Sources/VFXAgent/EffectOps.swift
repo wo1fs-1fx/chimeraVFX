@@ -151,7 +151,7 @@ public enum Effects {
     /// Tools that change nothing until something is set.
     static let idle: Set<String> = ["colorAdjust", "colorWheels", "curves", "levels", "hueSaturation", "channelMixer", "lut", "equalizer"]
     /// Nothing was set in it, or it has no picture whose colors it could take.
-    private static func isIdle(_ e: Effect) -> Bool { e.type == "colorMatch" ? e.params["from"]?.value.text.isEmpty ?? true : idle.contains(e.type) && e.params.keys.allSatisfy { $0 == "mix" } }
+    static func isIdle(_ e: Effect) -> Bool { e.type == "colorMatch" ? e.params["from"]?.value.text.isEmpty ?? true : idle.contains(e.type) && e.params.keys.allSatisfy { $0 == "mix" } }
     /// Another picture of the project, for an effect that takes something from one.
     static func model(for k: Clip, _ p: Project, _ c: Comp) -> MediaItem? {
         let own = c.clips.lazy.compactMap { o in o.media == k.media ? nil : p.item(o.media) }.first { $0.kind != .audio }
@@ -682,7 +682,9 @@ public enum Effects {
         if e.name == nil, let first = k.effects.first(where: { $0.type == d.id }) { call.warn("\(id) already had \(d.name); this is a second one, called “\(now.called(e))”. The first is changed by set_effect with \"effect\": \"\(first.id)\".") }
         if idle.contains(d.id), e.params.keys.allSatisfy({ $0 == "mix" }) {
             let some = Words.about(name, d).flatMap { d.param($0.setting) }.map { ", like {\"\($0.id)\": \(seen($0).short)}" } ?? ""
-            call.warn("\(d.name) changes nothing until something is set\(some): with set_effect\(d.presets.isEmpty ? "" : ", or a preset").")
+            let note = "\(d.name) changes nothing until something is set\(some): with set_effect\(d.presets.isEmpty ? "" : ", or a preset")."
+            call.warn(note)
+            call.draft?.idle.append((e.id, note))
         }
         if e.type == "colorMatch", isIdle(e) {
             let way = model(for: k, p, c).map { ", like \($0.label): \(Show.call("set_effect", ["clip": .string(id), "effect": .string(e.id), "settings": ["from": .string($0.id)]]))." }
@@ -927,6 +929,7 @@ public enum Effects {
                         guard let x = k.masks.first(where: { $0.id == m || Easing.key($0.name) == Easing.key(m) }) else { throw CommandError("\(k.label) has no mask “\(m)”.\(k.masks.isEmpty ? " Add one with add_mask." : " It has: \(k.masks.map(\.id).joined(separator: ", ")).")") }
                         return x.id
                     }
+                    if let m { tellTaken(m, by: d.name, k, call) }
                     let r = try add(name, settings, preset: w.preset ?? preset, mask: m, called: list.count == 1 ? called : nil, kinds: kinds, like: first, once: true, second: clips.contains { $0.effects.contains { $0.type == d.id } }, to: k.id, f.comp.id, call, in: &p)
                     // (“Brightness, contrast” are two settings of one effect, which got both with the first.)
                     if r.text.isEmpty { if k.effects.contains(where: { $0.id == r.id }) { had.append((k, r.id)) } else if list.filter({ $0.name == w.name }).count > 1 { call.warn("“\(w.name)” stands there more than once, and was put on once.") }; continue }
@@ -1527,6 +1530,12 @@ public enum Effects {
         return last
     }
 
+    /// A mask cuts its clip, until an effect takes it.
+    private static func tellTaken(_ m: ID, by name: String, _ k: Clip, _ call: Call) {
+        guard let x = k.masks.first(where: { $0.id == m }), x.enabled, !k.effects.contains(where: { $0.mask == m }) else { return }
+        call.warn("Until now \(m) cut \(k.label). Now it only says where \(name) is, and all of \(k.id) is seen again. If \(k.id) is to be cut as well, give it a second mask with add_mask.")
+    }
+
     /// The effect of a clip that is meant; the last one when nothing is said.
     private static func one(_ name: String?, _ k: Clip) throws -> Effect {
         guard let last = k.effects.last else { throw CommandError("\(k.label) has no effects. Add one with add_effect.") }
@@ -1779,6 +1788,7 @@ public enum Effects {
                 if let mask {
                     let none = isNoMask(mask), m = k.masks.first { $0.id == mask || Easing.key($0.name) == Easing.key(mask) }
                     guard none || m != nil else { throw CommandError("\(k.label) has no mask “\(mask)”.\(k.masks.isEmpty ? " Add one with add_mask." : " It has: \(k.masks.map(\.id).joined(separator: ", ")).")") }
+                    if let m { tellTaken(m.id, by: k.called(e), k, call) }
                     Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].mask = m?.id } }
                     if m?.id != e.mask { said.append(m.map { "only inside mask \($0.id)" } ?? "everywhere") }
                 }

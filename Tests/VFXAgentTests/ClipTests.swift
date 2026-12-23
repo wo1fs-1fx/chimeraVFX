@@ -1304,6 +1304,22 @@ import VFXCore
         #expect(try b.clip("c1").prop("position") == b.clip("c2").prop("position") && b.clip("c1").prop("position").value.point.x < -50)
     }
 
+    /// “It is like that already” was read as done.
+    @Test func aPictureAsLargeAsTheFrameHasNoOtherPlace() throws {
+        let b = try Bench.colors(), way = #"set {"clip": "c1", "set": {"position": "bottom right", "scale": 40}}"#
+        for call: JSON in [["op": "set", "clip": "c1", "set": ["position": "bottom right"]], ["op": "move", "clip": "c1", "to": "bottom right"]] {
+            let r = b.ok(call)
+            #expect(r.changed == false && r.message.hasPrefix("Nothing was changed: c1 “Solid” stays as it is.") && r.warnings.contains { $0.contains("as large as the frame, so it can't go to the “bottom right”") && $0.contains(way) }, "\(r.all)")
+        }
+        #expect(b.ok(["op": "set", "clip": "c1", "set": ["position": "top", "opacity": 90]]).warnings.contains { $0.contains("as tall as the frame") })
+        b.ok(.string(way))
+        #expect(try b.clip("c1").prop("position").value.point.x > 50)
+        // The middle is where it is, and a small one goes where it is told to.
+        for (clip, set) in [("c2", ["position": "center"]), ("c2", ["scale": 50, "position": "left"]), ("c1", ["position": "top"]), ("c6", ["position": "bottom"])] as [(String, JSON)] {
+            #expect(!b.ok(["op": "set", "clip": .string(clip), "set": set]).warnings.contains { $0.contains("as the frame") }, "\(clip) \(set)")
+        }
+    }
+
     /// Mirrored, a clip with a zoom lost it, and was wider than high.
     @Test func aMirroredClipKeepsItsZoom() throws {
         let b = try Bench.colors()

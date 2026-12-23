@@ -831,7 +831,7 @@ enum Editing {
                 if k.lane != one.lane, let c = p.comp(f.comp.id), let n = c.clip(k.id), n.lane == k.lane, Timeline.isFree(one.lane, n.start, n.end, in: c, except: [k.id]) { Edits.change(k.id, c.id, in: &p) { $0.lane = one.lane } }
                 Spot.settle(one, call, f.comp.id, in: &p)
                 guard let n = p.comp(f.comp.id)?.clip(k.id), !said.isEmpty else { continue }
-                let seen = Edits.shown(n), src = (n.kind.hasSourceTime && !seen.isStill ? ", plays \(Show.span(seen.from, seen.to)) of the file" : "") + (said.contains { $0.hasSuffix("along") } ? ", its movement goes along" : "")
+                let seen = Edits.shown(n), src = (n.kind.hasSourceTime && !seen.isStill ? ", plays \(Show.span(seen.from, seen.to)) of the \(n.kind == .comp ? "group" : "file")" : "") + (said.contains { $0.hasSuffix("along") } ? ", its movement goes along" : "")
                 if n.kind == .audio, k.start < 0.05, n.start > 0.5 { late = n }
                 let long = abs(n.duration - k.duration) < now.frame / 2 ? "\(Show.seconds(n.duration)) long as before" : "\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long"
                 done.append((k.id, ["\(long) (\(Show.span(n)))\(src)\(Edits.with(along.subtracting([k.id])))"]))

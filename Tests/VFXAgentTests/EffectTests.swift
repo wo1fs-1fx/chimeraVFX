@@ -545,6 +545,14 @@ import VFXRender
         // Parts of one are parts, not percent.
         #expect(b.ok(["op": "set_mask", "clip": "c1", "size": [0.5, 0.25]]).warnings.contains { $0.contains("percent") })
         #expect(try b.clip("c1").masks.first?.props["size"]?.value == .point(Vec2(50, 25)))
+        // An effect that takes the mask of a clip lets all of the clip be seen again. Who gives it to a second one knows.
+        for (i, call) in ([["op": "add_effect", "clip": "c3", "effect": "glow"], ["op": "set_effect", "clip": "c4", "effect": "vhs"]] as [JSON]).enumerated() {
+            let id = "c\(i + 3)", m = b.ok(["op": "add_mask", "clip": .string(id), "shape": "ellipse"]).data["mask"]?.text ?? ""
+            if i == 1 { b.ok(["op": "add_effect", "clip": .string(id), "effect": "vhs"]) }
+            let first = b.ok(.object((call.object ?? [:]).merging(["mask": .string(m)]) { $1 }))
+            #expect(first.warnings.contains { $0.hasPrefix("Until now \(m) cut \(id) “Solid”. Now it only says where") }, "\(first.all)")
+            #expect(!b.ok(["op": "add_effect", "clip": .string(id), "effect": "sepia", "mask": .string(m)]).warnings.contains { $0.contains("Until now") })
+        }
         b.ok(["op": "add_mask", "clip": "c1", "path": [[10, 10], [90, 10], [50, 90]]])
         #expect(try b.clip("c1").masks.last?.shape == .path)
         b.no(["op": "add_mask", "clip": "c1", "shape": "path"], "corners")
@@ -635,6 +643,15 @@ import VFXRender
         }
         b.ok(["op": "set", "clip": "c1", "at": 1, "set": ["blur": 10, "saturation": -100]]); b.ok(["op": "animate", "clip": "c1", "property": "Film Grain", "to": 10])
         #expect(b.k("c1").effects.map { $0.params.values.filter { $0.keys.count == 2 }.count } == [1, 0, 0, 1, 1])
+        // One that is put on to move isn't missing any settings.
+        let turning = b.ok(["op": "add_effect", "clip": "c3", "effect": "contrast", "settings": ["from": 0, "to": 50]])
+        #expect(!turning.all.contains("until something is set") && b.k("c3").effects.last?.params["contrast"]?.keys.map(\.v.number) == [0, 50], "\(turning.all)")
+        let empty = "Color Adjust changes nothing until something is set"
+        for (more, isTold) in [([], true), ([["op": "set_effect", "clip": "c4", "effect": "grade", "settings": ["contrast": 20]]], false), ([["op": "delete_clips", "clip": "c4"]], false)] as [([JSON], Bool)] {
+            let r = b.ok(["op": "batch", "ops": .array([["op": "add_effect", "clip": "c4", "effect": "color adjust", "called": "grade"]] + more)])
+            #expect(r.all.contains(empty) == isTold, "\(more): \(r.all)")
+            b.ok(["op": "undo"])
+        }
         // No effect is put on to take its movement off, or on a sound.
         let full = try Bench.full()
         for r in [b.no(["op": "clear_animation", "clip": "c2", "property": "glow"], "has no “glow”"), full.no(["op": "animate", "clip": "c6", "property": "blur", "from": 9, "to": 0], "has no “blur”")] { #expect(!r.message.contains("add_effect"), "\(r)") }

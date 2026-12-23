@@ -678,6 +678,15 @@ final class Draft {
         }
     }
 
+    /// Effects that did nothing when they were put on, with what was said of it.
+    var idle: [(effect: ID, note: String)] = []
+    /// The same for those that a later step gave something to do.
+    var filled: [String] {
+        guard !idle.isEmpty else { return [] }
+        let still = Set(entries.values.flatMap { $0.now.comps }.flatMap(\.clips).flatMap(\.effects).filter(Effects.isIdle).map(\.id))
+        return idle.filter { !still.contains($0.effect) }.map(\.note)
+    }
+
     /// What was put in and waits for beats or sound that no step brought.
     var waiting: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in e.base == e.now ? [] : Effects.waiting(e.now, since: e.base).map { $0.item(e.now).line } } }
 
