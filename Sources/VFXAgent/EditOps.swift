@@ -1341,10 +1341,7 @@ enum Editing {
             let all = Timeline.together([m.id], in: c)
             return c.clips.first { all.contains($0.id) && named.contains($0.id) }.map { (m, $0, all) }
         }
-        guard !pairs.isEmpty else {
-            if !more.isEmpty { call.onceDone("\(Finder.some(more)) \(more.count == 1 ? "belongs" : "belong") to what “keep” names and stayed whole, too.") }
-            return keep
-        }
+        guard !pairs.isEmpty else { return keep }
         let both = pairs.reduce(into: Set<ID>()) { $0.formUnion($1.all) }, own = c.clips.filter { k in pairs.contains { $0.own.id == k.id } }, one = own.count == 1
         let rest = c.clips.filter { named.contains($0.id) && !both.contains($0.id) && isIn($0) }.map(\.id)
         var again: [String: JSON] = ["from": .number(a.tidy), "to": .number(b.tidy)]
@@ -1374,7 +1371,7 @@ enum Editing {
     }
 
     static func deleteRange(_ call: Call) throws -> CommandResult {
-        var gone: [String] = [], stays: [Clip] = [], held: [Clip] = [], kept: [ID] = [], soft: [String] = [], cuts: [(from: Double, to: Double)] = []
+        var gone: [String] = [], stays: [Clip] = [], held: [Clip] = [], kept: [ID] = [], spare: [Clip] = [], soft: [String] = [], cuts: [(from: Double, to: Double)] = []
         let own = call.takeRest { Arg.clips.answers(to: Easing.key($0)) }.first?.value
         // "fadeOut": 2 beside a new end of the video is for the music that ends there.
         let fades = call.takeRest { ["fadeout", "fade"].contains(Easing.key($0)) }.map { (name: "fadeOut", value: $0.value) }
@@ -1407,6 +1404,7 @@ enum Editing {
             gone = Timeline.deleteRange(a, end, keep: keep, comp: f.comp.id, in: &p).map { "the transition between \($0.left) and \($0.right)" }
             held = f.comp.clips.filter { $0.lane == 0 && keep.contains($0.id) && $0.start < end && $0.end > a }
             kept = keep.intersection(named).sorted { (Int($0.dropFirst()) ?? 0) < (Int($1.dropFirst()) ?? 0) }
+            spare = f.comp.clips.filter { keep.contains($0.id) && $0.start < end - f.comp.frame / 2 && $0.end > a + f.comp.frame / 2 }
             // What is in “keep” was all there is, and "Took out 40 s" read like done.
             if p.comp(f.comp.id)?.clips == f.comp.clips { (stays, gone, p) = (f.comp.clips.filter { keep.contains($0.id) && $0.start < end && $0.end > a }, [], was) }
             guard let new = p.comp(f.comp.id), !new.clips.isEmpty else { throw CommandError("\(Show.span(a, end)) is all there is, so nothing would be left of the video. To make it shorter say where it ends: \(Show.call("trim", ["end": "<seconds>"])). To empty the timeline: \(Show.call("delete_clips", ["clip": "all"])).") }
@@ -1430,6 +1428,11 @@ enum Editing {
         }
         if !gone.isEmpty { call.warn("\(Show.big(Read.list(gone))) went with it.") }
         let c = (call.edited ?? p).comp(old.id) ?? old, lost = old.clips.filter { c.clip($0.id) == nil }
+        // (Sound that begins before its picture has no room at the start of the video, when both move up.)
+        let short = spare.filter { k in c.clip(k.id).map { $0.duration < k.duration - c.frame / 2 } ?? false }
+        let along = spare.filter { k in !kept.contains(k.id) && !short.contains { $0.id == k.id } && Titles.parts(k.id, old).isEmpty }
+        if !along.isEmpty { call.onceDone("\(Finder.some(along)) \(along.count == 1 ? "belongs" : "belong") to what “keep” names and stayed whole, too.") }
+        for k in short { call.warn("\(k.label) couldn't stay whole: it is \(Show.seconds(c.clip(k.id)?.duration ?? 0)) long now instead of \(Show.seconds(k.duration)).") }
         call.engine.dropped(lost.compactMap(\.media), of: p.id)
         let x = held.isEmpty ? a : cuts.first?.from ?? a, y = held.isEmpty ? b : cuts.last?.to ?? b, next = Timeline.lane(0, of: c).filter { $0.start > x - c.frame / 2 }
         var said = "Took out \(Show.span(a, b)) (\(Show.seconds(b - a)))."
@@ -1523,6 +1526,7 @@ enum Editing {
     }
 
     static func slip(_ call: Call) throws -> CommandResult {
+        var held: String?
         let (id, along, old, d, comp, p): (ID, [ID], Double, Double, ID, Project) = try call.edit { p in
             let f = try call.finder(p), k = try f.editable(one: "clip"), along = Edits.source(k, f.comp)
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only video, sound and groups have a source to slip.") }
@@ -1534,13 +1538,15 @@ enum Editing {
             } else { throw CommandError("Say how far: “by” (seconds) or “in” (the first second of the file to show).") }
             Timeline.slip(Set(along + [k.id]), by: d / k.speed, comp: f.comp.id, in: &p)
             let now = p.comp(f.comp.id)?.clip(k.id).map { Edits.shown($0).from } ?? 0
-            if abs(now - from) > 1e-6, abs(now - from - d) > f.comp.frame { call.warn("There is no more of the file, so it moved by \(Show.seconds(now - from)) instead of \(Show.seconds(d)).") }
+            held = p.comp(f.comp.id).flatMap { c in Edits.heldUp(k.id, by: d - (now - from), c, p) { Show.call("slip", ["clip": .string(k.id), "by": .number($0.tidy)]) } }
+            if abs(now - from) > 1e-6, abs(now - from - d) > f.comp.frame { call.warn(held.map { "It moved by \(Show.seconds(now - from)) instead of \(Show.seconds(d)): \($0)" } ?? "There is no more of the file, so it moved by \(Show.seconds(now - from)) instead of \(Show.seconds(d)).") }
             return ((k.id, along, from, d, f.comp.id, p), "Slip “\(k.name)”")
         }
         guard let k = p.comp(comp)?.clip(id) else { return CommandResult("Done.") }
         let now = Edits.shown(k)
         if abs(now.from - old) < 1e-6 {
             let part = now.isStill ? Show.time(now.from) : Show.span(now.from, now.to)
+            if let held { return CommandResult("Nothing was changed: \(held)", data: data([id])) }
             return CommandResult(abs(d) < k.speed / 1000 ? "Nothing to change: \(k.label) shows \(part) of its file already." : "Nothing was changed: \(k.label) shows \(part) of its file, and there is nothing \(d > 0 ? "after" : "before") that.", data: data([id]))
         }
         return CommandResult("\(k.label) shows \(now.isStill ? Show.time(now.from) : Show.span(now.from, now.to)) of its file now (it \(now.isStill ? "was" : "started at") \(Show.time(old)))\(Edits.with(along)).", data: data([id]))

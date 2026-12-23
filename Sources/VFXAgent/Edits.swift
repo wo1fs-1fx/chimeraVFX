@@ -23,6 +23,25 @@ enum Edits {
         let all = partners([k.id], c)
         return c.clips.filter { all.contains($0.id) && $0.kind.hasSourceTime && $0.media == k.media && $0.comp == k.comp }.map(\.id)
     }
+    /// They go through their file together, so one that has no more of it holds up a clip that has. Which one that is, and the calls that help, with `then` for the
+    /// seconds that can follow. nil when the clip is at the end itself.
+    static func heldUp(_ id: ID, by rest: Double, _ c: Comp, _ p: Project, then: (Double) -> String) -> String? {
+        guard let k = c.clip(id) else { return nil }
+        let isLater = rest > 0
+        /// How far it can go, in seconds of the timeline.
+        func room(_ x: Clip) -> Double { max(0, isLater ? (Timeline.sourceLength(x, in: p) ?? .infinity) - x.sourceSeen.upperBound : x.sourceSeen.lowerBound) / x.speed }
+        let go = min(abs(rest) / k.speed, room(k)), short = source(k, c).compactMap(c.clip).filter { room($0) < go - c.frame / 2 }, own = short.filter { room($0) < c.frame }
+        guard !own.isEmpty else { return nil }
+        // (Shorter at the end where it plays what it has too little of, it has as much as is needed.)
+        let cuts = short.filter { !$0.hasTimeCurve && $0.duration - go + room($0) > c.frame }.map { x -> String in
+            let less = go - room(x), end = isLater != x.reversed
+            return Show.call("trim", ["clip": .string(x.id), end ? "end" : "start": .number((end ? x.end - less : x.start + less).tidy)])
+        }
+        let next = then((isLater ? go : -go) * k.speed), one = own.count == 1
+        return "\(Finder.some(own)) \(one ? "is" : "are") linked to \(k.id) and \(one ? "plays" : "play") \(isLater ? "up to the end" : "from the start") of \(one ? "its" : "their") file."
+            + (cuts.count == short.count ? " To make room: \(cuts.joined(separator: " and ")), then \(next)." : "")
+            + " To let \(k.id) go without \(one ? "it" : "them"): \(Show.call("set", ["clip": .string(short.map(\.id).joined(separator: ", ")), "set": ["link": "none"]])), then \(next)."
+    }
     /// The seconds of its file that a clip shows. A still has a curve for its time that stays where it is.
     static func shown(_ k: Clip) -> (from: Double, to: Double, isStill: Bool) {
         let s = k.sourceSeen
