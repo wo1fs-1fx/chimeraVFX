@@ -236,7 +236,7 @@ enum Structure {
             if gone > 0 { Timeline.remove(old, comp: f.comp.id, in: &p) }
             guard let c = p.comp(f.comp.id), let first = list.first, let last = list.last else { return (([], f.comp.id, p, gone), "") }
             let tall = c.height > c.width, unit = min(c.size.x, c.size.y) / 1080
-            var lane = 1
+            var lane = Edits.front(first.start, last.end, p, c)
             while !Timeline.isFree(lane, first.start, last.end, in: c) || c.lane(lane).locked || c.lane(lane).hidden { lane += 1 }
             var ids: [ID] = [], each: [[ID]] = []
             for t in list {

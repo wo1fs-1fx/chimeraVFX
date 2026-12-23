@@ -92,6 +92,12 @@ enum Edits {
         return front
     }
 
+    /// The lane above what fills the frame between two moments: on a lower one nothing is seen.
+    static func front(_ from: Double, _ to: Double, _ p: Project, _ c: Comp) -> Int {
+        let e = c.frame / 2
+        return 1 + (c.clips.filter { $0.lane > 0 && $0.start < to - e && $0.end > from + e && Check.hides($0, at: (max($0.start, from) + min($0.end, to)) / 2, p, c) }.map(\.lane).max() ?? 0)
+    }
+
     /// A lane no clip uses, above everything.
     static func top(_ c: Comp) -> Int { max(0, c.clips.map(\.lane).max() ?? 0) + 1 }
 

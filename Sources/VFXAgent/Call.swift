@@ -410,13 +410,14 @@ final class Call {
             Timeline.namesFollow(from: old, to: &p)
             Timeline.beatsFollow(from: old, to: &p)
             isOther = !p.isSaved(as: old)
-            edited = p
+            (base, edited) = (old, p)
             // (A batch looks at the end: what is missing may still come.)
             if draft == nil {
                 Effects.waiting(p, since: old).forEach { warn($0.item(p).line) }
                 let over = Check.crossed(p, since: old)
                 over.forEach(warn)
                 crossed = !over.isEmpty
+                Check.buried(p, since: old).forEach(warn)
                 Check.outlasting(p, since: old).forEach(warn)
             }
             return r
@@ -430,8 +431,9 @@ final class Call {
         }
     }
 
-    /// The project as the last change left it.
+    /// The project as the last change left it, and as it was before that.
     private(set) var edited: Project?
+    private(set) var base: Project?
     /// Whether that put words over others.
     private(set) var crossed = false
 
@@ -517,8 +519,8 @@ final class Draft {
     /// What was put in and waits for beats or sound that no step brought.
     var waiting: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in e.base == e.now ? [] : Effects.waiting(e.now, since: e.base).map { $0.item(e.now).line } } }
 
-    /// Words that all of it together put over others, and what goes on after the last picture now.
-    var left: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in (e.base.map { Check.crossed(e.now, since: $0) } ?? []) + Check.outlasting(e.now, since: e.base) } }
+    /// Words that all of it together put over others, what it hides, and what goes on after the last picture now.
+    var left: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in (e.base.map { Check.crossed(e.now, since: $0) } ?? []) + Check.buried(e.now, since: e.base) + Check.outlasting(e.now, since: e.base) } }
 
     func has(_ id: ID) -> Bool { entries[id] != nil }
     /// Projects the batch made itself, the newest last; nobody else can see them yet.
