@@ -320,8 +320,10 @@ import VFXRender
         let first = t.call("set", wrong), again = t.call("set", wrong)
         #expect(first.bad && !first.text.contains("sent before"))
         #expect(again.bad && again.text.contains("sent before") && again.text.contains("Example: {\"op\": \"set\", \"project\": \"trip\"") && again.text.contains("main lane:"), "\(again.text)")
-        // Another mistake is a new one.
+        // Another mistake is a new one, and so is a name that is about something else.
         #expect(!t.call("set", ["project": "trip", "clip": "c8", "opacity": 50]).text.contains("sent before"))
+        let words = ["delete_text", "delete_title", "delete_text"].map { t.call($0, ["project": "trip"]).text.contains("sent before") }
+        #expect(words == [false, false, true])
         let look: JSON = ["project": "trip", "at": 1, "width": 160]
         #expect(t.call("render_frame", look).parts.count == 2)
         let second = t.call("render_frame", look), third = t.call("render_frame", look)

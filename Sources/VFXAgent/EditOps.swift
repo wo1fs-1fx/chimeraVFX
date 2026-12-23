@@ -126,7 +126,7 @@ extension Op {
         Op("set_lane", .clips, .changes, "Names, hides, mutes or locks a whole lane", [
             .need("lane", .integer, "0 is the main lane, 1, 2… above it, -1, -2… below", aliases: ["track", "layer", "index"]), Arg("name", .text, "What it is called", aliases: ["title"]), Arg("hidden", .flag, "Its pictures don't show", aliases: ["hide", "invisible"]),
             Arg("muted", .flag, "Its sound is off", aliases: ["mute"]), Arg("locked", .flag, "Nothing on it can be changed", aliases: ["lock"]), .comp,
-        ], aliases: ["lane", "set_track", "rename_lane", "mute_lane", "hide_lane", "lock_lane"], order: ["lane"], example: ["lane": 1, "name": "Titles"], run: Editing.lane),
+        ], aliases: ["lane", "set_track", "rename_lane"], order: ["lane"], example: ["lane": 1, "name": "Titles"], run: Editing.lane),
         Op("group", .clips, .changes, "Puts clips into one clip (a nested composition), to move, animate or grade them together", [
             .clips, Arg("name", .text, "What the group is called", aliases: ["title"]), .comp,
         ], aliases: ["nest", "precompose", "group_clips", "compound", "make_composition"], order: ["clip"], example: ["clip": "c2, c3", "name": "Intro"], run: Editing.group),
@@ -1397,6 +1397,12 @@ enum Editing {
     // MARK: Lanes and groups
 
     static func lane(_ call: Call) throws -> CommandResult {
+        // {"layer": "c5"} is a clip and not lane 5.
+        if let ids = Finder.ids(call["lane"]), let set = Op.find("set") {
+            var to = ["name", "muted", "locked"].reduce(into: [String: JSON]()) { $0[$1] = call[$1] }
+            if let b = try call.flag("hidden") { to["enabled"] = .bool(!b) }
+            throw Detour(op: set, args: ["clip": .string(ids.joined(separator: ", ")), "set": .object(to), "comp": call["comp"] ?? .null], note: "\(Read.list(ids)) \(ids.count == 1 ? "is a clip" : "are clips") and no lane, so set was used.").about(try call.projectID())
+        }
         let (said, n): ([String], Int) = try call.edit { p in
             let f = try call.finder(p)
             guard let n = try call.lane(f.comp) else { throw CommandError("Say which “lane”: 0 is the main one.") }

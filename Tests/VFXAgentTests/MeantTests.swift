@@ -308,7 +308,8 @@ import VFXCore
     /// Without a clip the example names one that has what is to be set.
     @Test func theExampleFitsWhatIsSet() throws {
         let b = try film(song: false), hello = try id("Hello", b)
-        b.no(["op": "set_text", "text": "Bye"], #""clip": "\#(hello)""#, #""text":"Bye""#)
+        b.no(["op": "set_text", "text": "Bye"], #""clip": "\#(hello)", "text": "Bye"}"#)
+        b.no(["op": "set", "text": "Bye"], #""clip": "\#(hello)""#, #""text":"Bye""#)
         b.no(["op": "set", "set": ["volume": 40]], #""clip": "\#(try id("beach", b))""#)
     }
 

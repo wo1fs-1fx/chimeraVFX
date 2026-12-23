@@ -589,6 +589,73 @@ import VFXCore
         b.no(["op": "remove_text", "clip": "c2", "text": "Text 3"], "To take out c9 “Text 3”")
         b.ok(["op": "remove_glow", "clip": "c1"])
         #expect(try b.clip("c1").effects.map(\.type) == ["vignette"])
+        for w in ["reset_timeline", "wipe_timeline"] { b.no(["op": .string(w)], #"delete_clips {"clip": "all"}"#) }
+    }
+
+    /// "move_text", "hide_captions": the name says what kind of clip is meant. The only one is taken, else it is asked, and a video that has nothing to do with it stays.
+    @Test func aNameWithAKindOfClipFindsIt() throws {
+        let b = try Bench.full()
+        func done(_ j: JSON, _ holds: () throws -> Bool, _ note: String = "", _ at: SourceLocation = #_sourceLocation) throws {
+            let r = b.ok(j, at), right = try holds()
+            #expect(right && (note.isEmpty || r.all.contains(note)), "\(j.string()) → \(r.all)", sourceLocation: at)
+            b.ok(["op": "undo"])
+        }
+        try done(["op": "move_text", "to": 6], { try b.clip("c4").start == 6 }, "No “clip” was named, so c4 “Hello” was taken: there is no other text.")
+        try done(["op": "trim_music", "end": 5], { try b.clip("c6").duration == 5 && b.comp.duration == 19 }, "there is no other sound")
+        #expect(b.ok(["op": "trim_music"]).message.contains("no sound goes on after the last picture"))
+        try done(["op": "hide_text"], { try !b.clip("c4").enabled })
+        try done(["op": "disable_audio", "clip": "c1"], { try b.clip("c1").muted && b.clip("c1").enabled })
+        b.no(["op": "move_image", "to": 3], "which of the 2 images is meant", "For c3 “sunset”: move {", #""clip": "c3", "to": 3}. For c5 “tower”: "#, #""clip": "c5", "to": 3}."#)
+        b.no(["op": "batch", "ops": [["op": "move_image", "to": 3]]], "which of the 2 images is meant")
+        b.no(["op": "rename_video", "name": "Rome"], "set needs “clip”")
+        // New words, and old ones that say where they go.
+        try done(["op": "change_text", "text": "Good night"], { try b.clip("c4").says == "Good night" })
+        b.ok(["op": "add_text", "text": "Hello again", "at": 5, "duration": 1])
+        b.no(["op": "change_text", "text": "Good night"], "which of the 2 texts is meant", #""clip": "c4", "text": "Good night"}"#)
+        let new = try #require(try b.comp.clips.first { $0.says == "Hello again" }).id
+        for j in [["old": "again", "new": "there"], ["from": "again", "to": "there"], ["find": "Again", "replace": "there"], ["text": "again", "with": "there"]] as [[String: JSON]] {
+            try done(.object(j.merging(["op": "replace_text"]) { a, _ in a }), { try b.clip(new).says == "Hello there" }, "“\(j["old"]?.text ?? j["from"]?.text ?? j["find"]?.text ?? "again")” is in \(new)")
+        }
+        b.no(["op": "replace_text", "old": "Hello", "new": "Bye"], "“Hello” is in 2 texts", #""clip": "c4", "text": "Bye"}"#, #""text": "Bye again"}"#)
+        b.no(["op": "replace_text", "old": "Evening", "new": "Bye"], "No text says “Evening”", "c4 “Hello”")
+        // Beside a text numbers are times, and no words.
+        b.no(["op": "set_text", "clip": "c4", "text": "Hi", "from": 2, "to": 5], "no “from”")
+        // All of a kind are all of them, and of a title it is the main line.
+        b.ok(["op": "add_captions", "captions": [["text": "Eins", "start": 0, "end": 1], ["text": "Zwei", "start": 1, "end": 2]]])
+        try done(["op": "hide_captions"], { try b.comp.clips.filter { !$0.enabled }.map(\.says).sorted() == ["Eins", "Zwei"] }, "this is about both captions")
+        #expect(b.ok(["op": "set", "clip": "caption", "color": "red"]).warnings.contains { $0.contains("fits 2 clips") })
+        let t = try Bench.colors()
+        t.ok(["op": "delete_clips", "clip": "c6"]); t.ok(["op": "add_title", "title": "Lower Third", "texts": ["Ada", "Editor"], "at": 1])
+        t.ok(["op": "set_title", "text": "Grace"])
+        #expect(try t.comp.clips.map(\.says).filter { !$0.isEmpty }.sorted() == ["Editor", "Grace"])
+    }
+
+    /// Names that say how or where, and what they came to before.
+    @Test func whatANameSaysIsDone() throws {
+        let b = try Bench.colors()
+        func scale(_ id: ID) throws -> [Double] { let s = try b.clip(id).prop("scale"); return s.keys.isEmpty ? [s.value.point.x] : s.keys.map(\.v.point.x) }
+        for (name, more, want) in [("zoom_out", ["scale": 120], [120, 100]), ("zoom_in", ["scale": 80], [80, 100]), ("zoom_in", ["scale": 130], [100, 130]), ("zoom_out", ["factor": 0.8], [100, 80])] as [(String, JSON, [Double])] {
+            let r = b.ok(.object((more.object ?? [:]).merging(["op": .string(name), "clip": "c2"]) { a, _ in a }))
+            #expect(try scale("c2") == want, "\(name) \(more.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        for (more, want) in [(["factor": 1.5], 150), (["factor": 150], 150), (["ratio": "50%"], 50)] as [(JSON, Double)] {
+            b.ok(.object((more.object ?? [:]).merging(["op": "set_scale", "clip": "c3"]) { a, _ in a }))
+            #expect(try scale("c3") == [want], "\(more.string())")
+        }
+        b.ok(["op": "set_scale", "clip": "c3", "x": 50, "y": 80])
+        #expect(try b.clip("c3").prop("scale").value.point == Vec2(50, 80) && b.clip("c3").prop("position").value.point == .zero)
+        b.ok(["op": "resize_text", "clip": "c6", "size": 90])
+        #expect(try b.clip("c6").prop("size").value.number == 90)
+        b.ok(["op": "move_to_end", "clip": "c1"])
+        #expect(try b.row().hasSuffix("c1 8-10"))
+        b.ok(["op": "move_to_lane", "clip": "c6", "lane": 3])
+        #expect(try b.clip("c6").lane == 3)
+        b.ok(["op": "color_overlay", "clip": "c2", "color": "red"])
+        #expect(try b.clip("c2").effects.count == 1 && b.comp.clips.count == 6)
+        b.ok(["op": "set_captions", "captions": [["text": "Eins", "start": 0, "end": 1]]])
+        #expect(try b.comp.clips.contains { $0.says == "Eins" })
+        #expect(Habits.op("denoise_audio") != nil && Habits.op("bring_to_front") != nil)
     }
 
     /// Whoever asks for a word like delete_scene doesn't mean the whole project.
