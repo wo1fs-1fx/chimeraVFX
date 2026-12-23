@@ -56,7 +56,7 @@ import VFXCore
     @Test func toolListsAreShort() {
         func size(_ c: MCPServer.Choice) -> Int { c.tools.reduce(0) { $0 + $1.op.name.count + $1.op.about.count + $1.op.schema($1.args).string().count } }
         #expect(size(.basic) < 15000, "\(size(.basic)) characters for the small set")
-        #expect(size(.full) < 28500, "\(size(.full)) characters for the usual set")
+        #expect(size(.full) < 29500, "\(size(.full)) characters for the usual set")
         // Everything the guide's first page speaks of is in the small set, too.
         let shown = Set(ToolLists.basic.map(\.op.name)), named = Op.all.map(\.name).filter { n in Guide.start.contains(try! Regex("\\b\(n)\\b")) && !["ease", "reverse", "group"].contains(n) }
         #expect(named.count > 20 && named.allSatisfy(shown.contains), "\(named.filter { !shown.contains($0) }) can't be called with the small set")

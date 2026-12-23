@@ -151,13 +151,23 @@ final class AppModel {
         if !busy { endToast(t.id, after: buttons.isEmpty ? (bad ? 6 : 3) : 9) }
     }
 
-    func endToast() { toast = nil; toastHeld = false }
+    func endToast() {
+        let was = toast
+        toast = nil; toastHeld = false
+        // (Somebody who clicked its own message away doesn't want to see it again.)
+        if was?.busy == false { ongoing?.tell() }
+    }
+    /// One whose buttons don't do what is meant any more goes away.
+    private func checkToast() { if let t = toast, t.buttons.contains(where: { !($0.fits?() ?? true) }) { endToast() } }
     private func endToast(_ id: Int, after s: Double) {
         DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in MainActor.assumeIsolated {
             guard let self, self.toast?.id == id else { return }
             if self.toastHeld { self.endToast(id, after: 1) } else { self.endToast() }
         } }
     }
+
+    /// What goes on in the background: its message comes back after another one, and Escape stops it when it can be stopped.
+    @ObservationIgnored var ongoing: (tell: @MainActor () -> Void, stop: (@MainActor () -> Void)?)?
 
     /// Runs something that can fail and says why when it does.
     func attempt(_ work: () throws -> Void) { do { try work() } catch { say("\(error.localizedDescription)", bad: true) } }
@@ -202,7 +212,7 @@ final class AppModel {
         player.pause()
         player.tryOut(nil)
         viewer.endPick(nil)
-        viewer.bypass = []; viewer.typing = nil; viewer.shaping = nil; viewer.fullScreen = false
+        viewer.bypass = []; viewer.typing = nil; viewer.shaping = nil; viewer.fullScreen = false; viewer.tool = .select
         Flyout.shared.close()
         StudioWindow.close()
         saving?.cancel()
@@ -213,8 +223,9 @@ final class AppModel {
         breakGesture()
         undone = []; done = []
         clearSelection()
-        problems = [:]; notes = [:]; parts = [:]
+        problems = [:]; notes = [:]; parts = [:]; searching = [:]
         timeline.opened = []; timeline.curves = []; timeline.renaming = nil
+        checkToast()
         Saved.set("lastProject", nil)
     }
 
@@ -503,7 +514,7 @@ final class AppModel {
         p.counter = max(p.counter, project?.counter ?? 0)
         project = p
         revision += 1
-        if let t = toast, t.buttons.contains(where: { !($0.fits?() ?? true) }) { endToast() }
+        checkToast()
         ChimeraFX.prepare(p, at: player.time)
         prune()
         saveSoon()
@@ -659,6 +670,7 @@ final class AppModel {
         doors[comp] = door?.id
         clearSelection()
         trail.append(comp)
+        checkToast()
         timeline.fit(0, max(5, self.comp.duration))
         player.seek(min(max(0, inside), max(0, self.comp.duration - self.comp.frame)))
         player.refresh()
@@ -677,6 +689,7 @@ final class AppModel {
         }
         clearSelection()
         if let k = door { select(k.id) }
+        checkToast()
         timeline.fit(0, max(5, comp.duration))
         player.seek(min(t, comp.duration))
         player.refresh()
@@ -714,5 +727,12 @@ final class AppModel {
     func value(_ r: PropRef, at t: Double? = nil) -> Value {
         guard let k = comp.clip(r.clip), let s = k.spec(r) else { return .number(0) }
         return evaluator.value(k.stored(r), s, clip: k, at: t ?? localTime(k), key: k.key(r))
+    }
+
+    /// What a property is like on this clip: which moment of the source shows goes from its start to its end, not over all the hours one could be long.
+    func spec(_ r: PropRef, of k: Clip) -> ParamSpec? {
+        guard let s = k.spec(r) else { return nil }
+        guard r == PropRef(k.id, ClipProps.timeRemap.id), let p = project, let long = Timeline.sourceLength(k, in: p), long > 0 else { return s }
+        return ParamSpec(id: s.id, name: s.name, kind: s.kind, def: s.def, range: s.range, slider: 0...long, unit: s.unit, help: s.help, group: s.group)
     }
 }

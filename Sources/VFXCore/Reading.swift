@@ -20,7 +20,10 @@ public final class ReadingNotes: @unchecked Sendable {
         case DecodingError.typeMismatch(_, let c), DecodingError.valueNotFound(_, let c): return at(c, "it isn't what it should be")
         case DecodingError.dataCorrupted(let c):
             let detail = (c.underlyingError as NSError?)?.userInfo["NSDebugDescription"] as? String
-            return at(c, (detail ?? c.debugDescription).trimmingCharacters(in: CharacterSet(charactersIn: ".")))
+            let said = (detail ?? c.debugDescription).trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            // A word that this version doesn't know: "Cannot initialize FitMode from invalid String value zoom".
+            if said.hasPrefix("Cannot initialize"), let v = said.range(of: " value ") { return at(c, "“\(said[v.upperBound...])” means nothing here") }
+            return at(c, said)
         default: return error.localizedDescription
         }
     }

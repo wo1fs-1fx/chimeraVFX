@@ -118,6 +118,14 @@ struct LibraryPanelTests {
         #expect(await ModelBench.until { s.shelves.map(\.title).starts(with: ["Effects", "Media"]) })
     }
 
+    /// Effects show on the selected clip wherever they are looked for: in a search that begins in the media tab, too.
+    @Test func effectsShowOnTheClip() async throws {
+        let s = try await library(.media, clips: [.plain("a", 0, 5, .text) { $0.props["text"] = Prop(.text("Hello")) }]), own = OwnPicture(s)
+        s.model.select("a")
+        s.query = "glow"
+        #expect(await ModelBench.until { own.backdrop.picture != nil })
+    }
+
     /// The command that a search offers goes when the words go, although its line is still there at that moment.
     @Test func commandsGoWithTheWords() async throws {
         let s = try await library(clips: [.plain("a", 0, 1)]), before = NSApp.mainMenu, app = AppDelegate(), bar = MainMenu.build(s.model, app)

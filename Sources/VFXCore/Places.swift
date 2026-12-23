@@ -84,7 +84,7 @@ public enum Places {
     }
 
     /// The running program itself, also when it was started through a link.
-    private static let executable: URL = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments.first ?? "/")).resolvingSymlinksInPath()
+    public static let executable: URL = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments.first ?? "/")).resolvingSymlinksInPath()
 
     /// The command line tool that belongs to this copy of the app: what agents are told to start.
     public static let tool: URL = {
