@@ -161,14 +161,21 @@ struct ClipEditTests {
         m.select("v"); m.copy()
         m.select("w"); m.pasteAttributes(motion: true)
         #expect(ways() == [.blendFrames, .repeatFrames, .blendFrames])
-        // Ramps look smooth right away.
+        // What somebody chose stays when it gets a ramp.
         m.remapTime("w")
-        #expect(ways()[2] == .opticalFlow && m.comp.clips[2].hasTimeCurve && m.done.count == 3)
+        #expect(ways()[2] == .blendFrames && m.comp.clips[2].hasTimeCurve && m.done.count == 3)
         #expect(try lines().filter { [row, .extra(.remap), .setting(.clip, "timeRemap")].contains($0) } == [.extra(.remap), .setting(.clip, "timeRemap"), row])
+        // Its slider goes over the nine seconds there are, not over a hundred hours.
+        #expect(desk.spec("timeRemap", .clip)?.slider == 0...9 && desk.spec("volume", .clip)?.slider == m.clip?.spec("volume")?.slider)
         m.undo()
         #expect(ways()[2] == .blendFrames && !m.comp.clips[2].hasTimeCurve)
         desk.reset(.time, try #require(m.clip))
         #expect(ways() == [.blendFrames, .repeatFrames, .repeatFrames])
+        // Otherwise ramps look smooth right away.
+        m.remapTime("w")
+        #expect(ways()[2] == .opticalFlow)
+        m.undo()
+        #expect(ways()[2] == .repeatFrames)
         // Nested it is set on the whole, and what is in there stays as it is. One without videos has nothing to set.
         m.select("w"); m.nest()
         let nest = try #require(m.clip), inner = try #require(nest.comp)

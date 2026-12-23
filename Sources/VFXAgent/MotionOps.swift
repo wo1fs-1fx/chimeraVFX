@@ -145,24 +145,38 @@ enum Motion {
     /// Finds out what moves when that is only said where the values are: {"time": 0, "scale": 100, "opacity": 0} or "from": {"opacity": 0, "y": 40}.
     @Sendable static func named(_ given: inout [String: JSON], _ rest: inout [String: JSON]) throws {
         func take(_ words: Set<String>) -> JSON? { rest.keys.first { words.contains(Easing.key($0)) }.flatMap { rest.removeValue(forKey: $0) } }
+        func put(_ more: [String: JSON]) { for (k, v) in more { if v == .null { given.removeValue(forKey: k) } else if Op.find("animate")?.arg(k) != nil { given[k] = v } else { rest[k] = v } } }
         // "animations": [{"property": "scale", "from": 100, "to": 120}, …] are several of them.
         if let list = take(["animations", "tweens", "tracks"]).map(Call.unpacked)?.array, let one = Op.find("animate"), let batch = Op.find("batch") {
             let steps = list.map { j in JSON.object((j.object ?? [:]).merging(given) { a, _ in a }.merging(["op": "animate"]) { _, b in b }) }
             throw steps.count == 1 ? Detour(op: one, args: steps[0].object ?? [:], note: "One animation was read from the list.") : Detour(op: batch, args: ["ops": .array(steps)], note: "Several animations are an animate for each of them.")
         }
-        // "properties": {"scale": [100, 120], "opacity": {"from": 0, "to": 100}}
-        if let o = given["property"].map(Call.unpacked)?.object {
-            var from: [String: JSON] = [:], to: [String: JSON] = [:]
+        // "properties": {"scale": [100, 120], "opacity": {"from": 0, "to": 100, "duration": 1}}
+        if let o = given["property"].map(Call.unpacked)?.object, let one = Op.find("animate"), let batch = Op.find("batch") {
+            var from: [String: JSON] = [:], to: [String: JSON] = [:], own: [String: [String: JSON]] = [:]
             for (n, v) in o {
-                if let a = v.array, a.count > 1 { (from[n], to[n]) = (a[0], a[a.count - 1]) } else if v.object != nil, let b = v.field("to", "end", "value") { from[n] = v.field("from", "start"); to[n] = b } else { to[n] = v }
+                if let a = v.array, a.count > 1 { if a.count > 2 { own[n] = spread(a, given) } else { (from[n], to[n]) = (a[0], a[1]) }; continue }
+                var more = Dictionary((v.object ?? [:]).filter { $0.value != .null }.map { k, v in Call.unit(k, v).map { ($0.name, $0.value) } ?? (k, v) }) { a, _ in a }
+                func take(_ words: String...) -> JSON? { words.lazy.compactMap { w in more.keys.first { Easing.key($0) == w } }.first.flatMap { more.removeValue(forKey: $0) } }
+                (from[n], to[n]) = (take("from", "start"), take("to", "end", "value"))
+                // (Without a start and an end it is a value: {"x": 100, "y": 200}.)
+                if from[n] == nil, to[n] == nil, !more.keys.contains(where: { one.arg($0)?.name == "keyframes" }) { to[n] = v } else if !more.isEmpty { own[n] = Dictionary(more.map { (one.arg($0.key)?.name ?? $0.key, $0.value) }) { a, _ in a } }
             }
+            // What has a length or an ease of its own is a movement of its own.
+            if !own.isEmpty, o.count > 1 {
+                let shared = given.merging(rest) { a, _ in a }
+                throw Detour(op: batch, args: ["ops": .array(o.keys.sorted().map { n in
+                    .object(shared.merging(own[n] ?? [:]) { _, b in b }.merging(["op": "animate", "property": .string(n), "from": from[n] ?? .null, "to": to[n] ?? .null]) { _, b in b })
+                })], note: "They have times or eases of their own, so each got an animate.")
+            }
+            own.values.first.map(put)
             given["property"] = .list(o.keys.sorted())
             if !from.isEmpty { given["from"] = .object(from) }
-            given["to"] = .object(to)
+            if !to.isEmpty { given["to"] = .object(to) }
         }
         // "values": [100, 120], "times": [0, 2]
         if given["keyframes"] == nil, let v = take(["values"]).map(Call.unpacked)?.array, v.count > 1 {
-            if let t = take(["times", "keytimes"]).map(Call.unpacked)?.array, t.count == v.count { given["keyframes"] = .array(zip(t, v).map { ["time": $0, "value": $1] }) } else { (given["from"], given["to"]) = (v[0], v[v.count - 1]) }
+            if let t = take(["times", "keytimes"]).map(Call.unpacked)?.array, t.count == v.count { given["keyframes"] = .array(zip(t, v).map { ["time": $0, "value": $1] }) } else if v.count > 2 { put(spread(v, given)) } else { (given["from"], given["to"]) = (v[0], v[1]) }
         }
         // "time": 1, "value": 120 is one keyframe, as scripts set them one by one.
         if given["keyframes"] == nil, given["from"] == nil, given["start"] == nil, given["end"] == nil, let v = given["to"], let t = take(["time", "attime", "t", "keytime"]) {
@@ -182,6 +196,17 @@ enum Motion {
         let all = (given["keyframes"]?.array ?? []) + ["from", "to"].compactMap { given[$0].map(Call.unpacked) }
         let names = Set(all.flatMap { Array(($0.object ?? [:]).keys) }).filter { !own.contains(Easing.key($0)) }
         if !names.isEmpty { given["property"] = .list(names == ["x", "y"] ? ["position"] : names.sorted()) }
+    }
+
+    /// More than two values and no times, like [100, 120, 100]: evenly from the start of the movement to its end, which are used up by that.
+    private static func spread(_ list: [JSON], _ given: [String: JSON]) -> [String: JSON] {
+        func seconds(_ n: String) -> Double? { given[n].flatMap { TimeText.read($0, rate: FrameRate(30), length: 0) } }
+        let a = seconds("start") ?? 0, end = (seconds("duration").map { a + $0 } ?? seconds("end")).flatMap { $0 > a && a >= 0 ? $0 : nil }
+        let keys = list.enumerated().map { i, v -> JSON in
+            let part = Double(i) / Double(list.count - 1)
+            return ["time": end.map { .number(a + ($0 - a) * part) } ?? .string("\((100 * part).tidy)%"), "value": v]
+        }
+        return ["keyframes": .array(keys)].merging(end == nil ? [:] : ["start": .null, "end": .null, "duration": .null]) { a, _ in a }
     }
 
     static func animate(_ call: Call) throws -> CommandResult {

@@ -543,6 +543,22 @@ import VideoToolbox
         }
     }
 
+    /// An encoder that hung can come to after all, when the next try is at work already. What it had begun it removes, and nothing else.
+    @Test func everyTryHasAFileOfItsOwn() throws {
+        var target = try ExportTarget(folder.appendingPathComponent("Trip.mov"), name: "Trip", .h264, bytes: 0)
+        target.begin()
+        let hung = try AVAssetWriter(outputURL: target.temp, fileType: .mov)
+        hung.add(AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 36]))
+        #expect(hung.startWriting())
+        hung.startSession(atSourceTime: .zero)
+        target.begin()
+        #expect(!FileManager.default.fileExists(atPath: hung.outputURL.path))
+        try Data("the film".utf8).write(to: target.temp)
+        hung.cancelWriting()
+        try target.finish()
+        #expect(try String(contentsOf: target.final, encoding: .utf8) == "the film" && files == ["Trip.mov"])
+    }
+
     /// Whoever exports all day, like an agent, doesn't fill the memory with what the exports were drawn with.
     @Test func enginesAreLetGo() async throws {
         let p = project([solid("a", "#204080", duration: 1), solid("b", "#B48EF7", lane: 1, duration: 1, ["scale": 25])], 128, 72, sound: true)

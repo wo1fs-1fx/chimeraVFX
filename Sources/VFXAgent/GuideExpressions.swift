@@ -20,6 +20,8 @@ extension Guide {
     - opacity: `ease(time, inPoint, inPoint + 0.5, 0, 100) * ease(time, outPoint - 0.5, outPoint, 1, 0)` fades in and out, however long the clip is
     - rotation: `posterizeTime(8); wiggle(4, 20)` eight times a second, like drawn by hand
     - scale: `seedRandom(Math.floor(time * 2), true); value * random(0.9, 1.1)` another size every half second
+    - text: `text.sourceText.substr(0, time * 12)` types itself, twelve letters a second
+    - text: `Math.round(ease(time, 0, 2, 0, 5000)).toLocaleString("en-US")` counts to 5,000
 
     ## With its keyframes
     - position: `loopOut("cycle")` begins again after the last one; also "pingpong", "offset", "continue"; loopOutDuration("cycle", 1) repeats the last second
@@ -59,7 +61,7 @@ extension Guide {
     - opacity: `time > marker.key("hit").time ? 100 : 0` appears at the marker “hit”; also marker.key(1), marker.numKeys, marker.nearestKey(time)
 
     ## All words
-    time, value, numKeys, index, inPoint, outPoint, thisComp (name, width, height, duration, frameRate, frameDuration, numLayers, time, marker, layer), thisLayer, thisProperty, transform, position, anchorPoint, scale, rotation, opacity, velocity, speed, parent, hasParent, marker, effect, comp; every property of a clip is one of its layer: thisLayer.depth.
+    time, value, numKeys, index, inPoint, outPoint, thisComp (name, width, height, duration, frameRate, frameDuration, numLayers, time, marker, layer), thisLayer, thisProperty, transform, position, anchorPoint, scale, rotation, opacity, text, name, active, velocity, speed, parent, hasParent, marker, effect, comp; every property of a clip is one of its layer: thisLayer.depth.
     valueAtTime, velocityAtTime, speedAtTime, key, nearestKey (also of what is read elsewhere: effect("Controls")("Slider").valueAtTime(1)), loopOut, loopIn, loopOutDuration, loopInDuration, smooth, wiggle, temporalWiggle, random, gaussRandom, noise, seedRandom, posterizeTime, pathAngle, audio, beat, beats, sinceBeat.
     linear, ease, easeIn, easeOut (numbers and lists), clamp, mix, length, normalize, dot, cross, add, sub, mul, div (+ - * / know lists, too), lookAt (tilt and swing from places like [x, y, depth]), degreesToRadians, radiansToDegrees, toComp, fromComp, toWorld, fromWorld and the same with Vec, rgbToHsl, hslToRgb, hexToRgb, timeToFrames, framesToTime, timeToTimecode, timeToCurrentFormat, and JavaScript's Math.
     """

@@ -9,11 +9,12 @@ final class Strips {
     var changed: @MainActor () -> Void = {}
     let made = MadePictures()
 
-    private struct Key: Hashable { let item: ID; let path: String; let n: Int; let step: Double; let height: Int }
+    // (With the project: every one of them numbers its files anew.)
+    private struct Key: Hashable { let project: ID; let item: ID; let path: String; let n: Int; let step: Double; let height: Int }
     /// When each picture was asked for: again only after a while, in case it was thrown out since.
     private var asked: [Key: Double] = [:]
     private var sized: [ObjectIdentifier: (source: CGImage, height: Int, picture: CGImage)] = [:]
-    private var waves: [ID: Double] = [:]
+    private var waves: [[ID]: Double] = [:]
 
     /// Files were changed: what was asked for before is out of date.
     func askAgain() { asked = [:]; waves = [:]; changed() }
@@ -26,7 +27,7 @@ final class Strips {
         let step = still ? 1 : max(1 / max(1, m.fps), exp2(log2(max(1e-3, spacing)).rounded(.down)))
         let n = still ? 0 : Int((t.clamped(0, max(0, m.duration)) / step).rounded())
         let at = min(Double(n) * step, max(0, m.duration - 1 / max(1, m.fps)))
-        let key = Key(item: m.id, path: m.path, n: n, step: step, height: px), now = CACurrentMediaTime()
+        let key = Key(project: project, item: m.id, path: m.path, n: n, step: step, height: px), now = CACurrentMediaTime()
         let found = Filmstrips.shared.cached(m, project: project, at: still ? 0 : at, height: px)
         if now - (asked[key] ?? -.infinity) > (found == nil ? 2 : 30) {
             if asked.count > 6000 { asked = [:] }
@@ -53,9 +54,9 @@ final class Strips {
 
     func wave(_ m: MediaItem, _ project: ID) -> Waveform? {
         if let w = Waveforms.shared.cached(m, project: project) { return w }
-        let now = CACurrentMediaTime()
-        if now - (waves[m.id] ?? -.infinity) > 5 {
-            waves[m.id] = now
+        let now = CACurrentMediaTime(), key = [project, m.id]
+        if now - (waves[key] ?? -.infinity) > 5 {
+            waves[key] = now
             Waveforms.shared.request(m, project: project) { [weak self] in self?.changed() }
         }
         return nil

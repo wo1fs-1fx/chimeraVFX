@@ -71,7 +71,11 @@ extension Desk {
     func beginTitle() {
         model.panels.writes = false
         fold(Part.text.rawValue, true)
-        ring.wanted = title == nil ? "clip text" : "words 0"
+        // All rows have to be about it by then: what is typed in one that still shows the text selected before would go into that text.
+        DispatchQueue.main.async { [self] in
+            hurry()
+            ring.wanted = title == nil ? "clip text" : "words 0"
+        }
     }
 
     /// Other words for one of its lines. The rest of the title makes room for them.

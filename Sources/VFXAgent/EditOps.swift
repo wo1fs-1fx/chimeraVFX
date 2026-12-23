@@ -16,11 +16,14 @@ extension Op {
         ], aliases: ["set_property", "set_properties", "update_clip", "edit_clip", "modify_clip", "change_clip", "set_clip", "set_text", "update_text", "set_speed", "set_volume", "set_opacity", "set_position", "set_scale"], order: ["clip"], example: ["clip": "c3", "set": ["scale": 120, "opacity": 80]], reading: { given, rest in
             // [{"property": "scale", "value": 120}]
             if let j = given["set"], Call.unpacked(j).object == nil, let o = Spoken.pairs(j) { given["set"] = o }
+            // {"property": "scale", "value": 120}, {"property": "scale", "from": 80, "to": 120}
+            func take(_ names: Set<String>) -> JSON? { rest.keys.first { names.contains(Easing.key($0)) }.flatMap { rest.removeValue(forKey: $0) } }
+            let names: Set = ["property", "propertyname", "prop", "attribute", "attributename", "key", "param", "parameter", "field"], values: Set = ["value", "propertyvalue", "attributevalue", "newvalue", "to"]
+            if let k = rest.keys.first(where: { names.contains(Easing.key($0)) }), let name = rest[k]?.text, rest.keys.contains(where: { values.contains(Easing.key($0)) || Easing.key($0) == "from" }) {
+                let from = take(["from"]), to = take(values)
+                (rest[k], rest[name]) = (nil, from.map { .object(["from": $0, "to": to ?? .null]) } ?? to)
+            }
             if let d = Editing.others(given, rest) { throw d }
-            // {"property": "scale", "value": 120}
-            func key(_ names: Set<String>) -> String? { rest.keys.first { names.contains(Easing.key($0)) } }
-            guard let k = key(["property", "propertyname", "prop", "attribute", "attributename", "key", "param", "parameter", "field"]), let name = rest[k]?.text, let v = key(["value", "propertyvalue", "attributevalue", "newvalue", "to"]), let value = rest[v] else { return }
-            (rest[k], rest[v], rest[name]) = (nil, nil, value)
         }, run: Editing.set),
         Op("get_clip", .clips, .reads, "Everything about a clip: times, source, all properties with units, keyframes, effects with their settings", [.clips, .comp],
            aliases: ["inspect_clip", "clip_info", "read_clip", "describe_clip", "show_clip"], order: ["clip"], example: ["clip": "c3"], run: Editing.get),
@@ -194,7 +197,7 @@ enum Editing {
     /// Properties that can move, in small letters.
     private static let moving = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.filter { $0.animatable && [.number, .angle, .point, .color].contains($0.kind) && $0.id != "timeRemap" }.map { Easing.key($0.id) } + ["x", "y"])
 
-    /// {"scaleStart": 100, "scaleEnd": 120}, {"scale": {"from": 100, "to": 120}}, {"scale": 120, "ease": "easyEase"}: takes them out, as a call of animate.
+    /// {"scaleStart": 100, "scaleEnd": 120}, {"scale": {"from": 100, "to": 120, "duration": 2}}, {"scale": 120, "ease": "easyEase"}: takes them out, as a call of animate.
     /// (A start and an end color are the two of a gradient.)
     private static func movement(_ all: inout [String: JSON]) -> [String: JSON]? {
         let from: Set<String> = ["start", "from", "begin", "initial", "starting"], to: Set<String> = ["end", "to", "final", "target", "ending"]
@@ -212,9 +215,13 @@ enum Editing {
         }
         for (k, v) in all where moving.contains(Easing.key(k)) {
             let v = Call.unpacked(v)
-            if ways.keys.contains(where: { Easing.key($0) == Easing.key(k) }) { all[k] = nil } else if v.object != nil, let b = v.field("to", "end") {
-                ways[k] = ["to": b]
-                if let a = v.field("from", "start") { ways[k]?["from"] = a }
+            if let n = ways.keys.first(where: { Easing.key($0) == Easing.key(k) }) {
+                // {"opacityStart": 0, "opacity": 60}: that is the end which wasn't named.
+                if let side = ["to", "from"].first(where: { ways[n]?[$0] == nil }) { ways[n]?[side] = v }
+                all[k] = nil
+            } else if let o = v.object, v.field("from", "start", "to", "end", "keyframes") != nil, Settings.blend(v)?.angle == nil {
+                // (Two colors with an angle are a gradient.)
+                ways[k] = o
                 all[k] = nil
             }
         }

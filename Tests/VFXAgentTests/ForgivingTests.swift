@@ -427,6 +427,38 @@ import VFXCore
         #expect(try b.clip(k).name == "Beach" && b.clip(k).prop("rotation").keys.last?.t == 2 && b.clip(k).duration == 6)
     }
 
+    /// What is written beside a movement or inside it isn't lost: the other end, how long it takes, its ease.
+    @Test func movementsKeepWhatTheyWereTold() throws {
+        let b = try Bench.trip()
+        let k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        func keys(_ n: String = "scale") throws -> [Double] { try b.clip(k).prop(n).keys.flatMap { [$0.t, n == "scale" ? $0.v.point.x : $0.v.number] } }
+        for (call, scale, linear) in [(["set": ["scale": 120, "scaleStart": 80]], [0, 80, 6, 120], false), (["scale": 120, "scaleEnd": 80], [0, 120, 6, 80], false), (["set": ["startScale": 50]], [0, 50, 6, 100], false),
+                                      (["set": ["scale": ["from": 80, "to": 120, "duration": 2, "ease": "linear"]]], [0, 80, 2, 120], true), (["set": ["scale": ["from": 80, "to": 120, "start": 1, "end": 3], "ease": "linear"]], [1, 80, 3, 120], true),
+                                      (["property": "scale", "value": 120, "ease": "linear"], [0, 100, 6, 120], true), (["property": "scale", "from": 80, "to": 120], [0, 80, 6, 120], false),
+                                      (["set": ["scale": ["keyframes": [["time": 1, "value": 80], ["time": 2, "value": 90]]]]], [1, 80, 2, 90], false)] as [([String: JSON], [Double], Bool)] {
+            b.ok(["op": "clear_animation", "clip": .string(k)]); b.ok(["op": "set", "clip": .string(k), "scale": 100])
+            let r = b.ok(.object(call.merging(["op": "set", "clip": .string(k)]) { a, _ in a }))
+            #expect(try keys() == scale && (b.clip(k).prop("scale").keys.first?.out == .linear) == linear, "\(call) \(r.message)")
+        }
+        // Several with a time of their own, also in animate itself, and more than two values.
+        for op in ["set", "animate"] {
+            b.ok(["op": "clear_animation", "clip": .string(k)])
+            b.ok(["op": .string(op), "clip": .string(k), "properties": ["scale": ["from": 80, "to": 120, "duration": 2], "opacity": ["from": 0, "to": 100, "duration": 1]]])
+            #expect(try keys() == [0, 80, 2, 120] && keys("opacity") == [0, 0, 1, 100], "\(op)")
+        }
+        b.ok(["op": "clear_animation", "clip": .string(k)])
+        let two = b.ok(["op": "animate", "clip": .string(k), "properties": ["scale": [100, 130, 90], "opacity": [0, 100]], "start": 1, "duration": 2])
+        #expect(try keys() == [1, 100, 2, 130, 3, 90] && keys("opacity") == [1, 0, 3, 100] && !two.all.contains("no effect"), "\(two.all)")
+        for (more, times) in [([:], [0, 3, 6]), (["duration": 2], [0, 1, 2]), (["start": 1, "end": 5], [1, 3, 5])] as [([String: JSON], [Double])] {
+            b.ok(["op": "clear_animation", "clip": .string(k)])
+            let r = b.ok(.object(more.merging(["op": "animate", "clip": .string(k), "property": "scale", "values": [100, 130, 90]]) { a, _ in a }))
+            #expect(try keys() == [times[0], 100, times[1], 130, times[2], 90] && r.warnings.isEmpty, "\(r.all)")
+        }
+        // An effect named as the property that changes.
+        b.ok(["op": "set", "clip": .string(k), "property": "effect", "value": "vhs"])
+        #expect(try b.clip(k).effects.map(\.type) == ["vhs"])
+    }
+
     /// A fade beside an opacity fades from that, and beside a new length it is at the new end.
     @Test func fadesComeLast() throws {
         let b = try Bench.trip()
@@ -452,7 +484,7 @@ import VFXCore
         let text = b.ok(["op": "add_text", "text": "Hi", "gradient": ["#FF5FA2", "#7B5CFF"]]).clip, shape = b.ok(["op": "add_shape", "shape": "rectangle"]).clip, made = b.ok(["op": "add_generator", "generator": "gradient", "duration": 5]).clip
         #expect(try b.clip(text).prop("color").value.color.hex == "#FF5FA2" && b.clip(text).prop("fill2").value.color.hex == "#7B5CFF")
         for (v, turn) in [(["#FF0000", "#0000FF"], nil), ("#FF0000 to #0000FF", nil), (["from": "red", "to": "#0000FF", "angle": 30], 30), (["colors": ["red", "blue"], "direction": "vertical"], 90), ("linear-gradient(to right, red 0%, rgb(0, 0, 255) 100%)", 0), ("linear-gradient(135deg, red, blue)", 45),
-                          (["start_color": "red", "end_color": "blue"], nil)] as [(JSON, Double?)] {
+                          (["start_color": "red", "end_color": "blue"], nil), (["red 0%", "blue 100%"], nil), (["stops": [["red", 0], ["blue", 1]], "angle": 20], 20), ("linear-gradient(0.25turn, red, blue)", 0)] as [(JSON, Double?)] {
             for (k, one, two, angle) in [(text, "color", "fill2", "fillAngle"), (shape, "fill", "fill2", "fillAngle"), (made, "color1", "color2", "angle")] {
                 b.ok(["op": "set", "clip": .string(k), "set": k == made ? ["color1": "white", "color2": "white", "color3": "white", "count": 3] : ["gradient": "none", one: "white"]])
                 let r = b.ok(["op": "set", "clip": .string(k), "set": v["start_color"] == nil ? ["gradient": v] : v])
@@ -461,6 +493,15 @@ import VFXCore
                 #expect(try k != made || now("count")?.text == "2")
             }
         }
+        // One with an angle is no movement, and a color too many is told.
+        let turned = b.ok(["op": "set", "clip": .string(shape), "fill": ["from": "red", "to": "blue", "angle": 30]])
+        #expect(try !b.clip(shape).prop("fill").isAnimated && b.clip(shape).prop("fillAngle").value.number == 30, "\(turned.message)")
+        #expect(b.ok(["op": "set", "clip": .string(text), "gradient": ["color1": "red", "color2": "white", "color3": "blue"]]).warnings.contains { $0.contains("3") })
+        #expect(b.ok(["op": "set", "clip": .string(made), "gradient": ["red", "white", "blue", "black", "teal"]]).warnings.contains { $0.contains("left out") })
+        // A round one is round where that is possible, and its angle isn't that of the whole picture.
+        b.ok(["op": "set", "clip": .string(made), "gradient": "radial-gradient(circle at center, red, blue)", "angle": 10])
+        #expect(try b.clip(made).effects[0].params["shape"]?.value.text == "radial" && b.clip(made).effects[0].params["angle"]?.value.number == 10 && b.clip(made).prop("rotation").value.number == 0)
+        #expect(b.ok(["op": "set", "clip": .string(text), "gradient": ["type": "radial", "colors": ["red", "blue"]]]).warnings.contains { $0.contains("straight") })
         // A color is still a color, and that of a generated picture is the one that shows.
         b.ok(["op": "set", "clip": .string(text), "color": "teal"])
         b.ok(["op": "set", "clip": .string(made), "color": "teal"])

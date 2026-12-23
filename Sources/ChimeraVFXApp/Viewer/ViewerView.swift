@@ -132,7 +132,7 @@ final class ViewerView: NSView, KeyTaker {
             if model.player.playing { model.player.pause() }
             if model.timeline.tool == .hand || model.timeline.tool == .zoom { model.timeline.tool = .select }
             if v.tool == .crop, !crop.isUseful(scene) { v.tool = .select; model.say("Select a video or a picture to crop it.") }
-            if v.tool == .follow, v.following == nil { v.tool = .select }
+            if v.tool == .follow, !(v.following.map(model.isThere) ?? false) { v.tool = .select }
         }
         typing.follow()
         crop.follow()

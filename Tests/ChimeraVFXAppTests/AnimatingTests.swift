@@ -111,6 +111,17 @@ import VFXCore
         #expect(m.done.isEmpty)
     }
 
+    /// What has no such setting says so by its name: a null isn't seen, and an adjustment layer lies nowhere.
+    @Test func keyframeForAMissingSetting() throws {
+        let m = try model([.plain("n", 0, 4, .null), .plain("a", 0, 4, .adjustment, lane: 1)])
+        m.select("n")
+        m.toggleKeys("opacity")
+        #expect(m.done.isEmpty && m.toast?.text == "“N” has no opacity.")
+        m.select("a")
+        m.toggleKeys("position")
+        #expect(m.done.isEmpty && m.toast?.text == "“A” has no position.")
+    }
+
     /// Selected keyframes in the middle of a path are spread so that the movement runs evenly through them, as one step, and stay selected.
     @Test func roves() throws {
         let way = [(0.0, 0.0), (1, 100), (1.5, 400), (4, 800)].map { Keyframe($0.0, .point(Vec2($0.1, 0))) }

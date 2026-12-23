@@ -100,7 +100,7 @@ public final class Exporter: @unchecked Sendable {
                               progress: (Double) -> Bool = { _ in true }) throws -> Result {
         var plan = try ExportPlan(project, comp: comp, settings)
         let began = Date()
-        let target = try ExportTarget(url, name: fileName(project, comp: comp, settings), plan.format, bytes: plan.bytes)
+        var target = try ExportTarget(url, name: fileName(project, comp: comp, settings), plan.format, bytes: plan.bytes)
         if let used = project.media.first(where: { i in Places.file(i, project: project.id).map { target.replaces($0) } ?? false }) {
             target.discard()
             throw CommandError("\(target.final.path) is a file this project uses (“\(used.name)”). Exporting there would destroy it: choose another name.")
@@ -123,7 +123,7 @@ public final class Exporter: @unchecked Sendable {
             func write() throws -> [ID: String] {
                 try EncoderTrouble.again(&broken, rest) { safe in
                     try LostFrame.again {
-                        try? FileManager.default.removeItem(at: target.temp)
+                        target.begin()
                         engine.forget()
                         let frames = FrameMaker(project, plan, engine)
                         switch plan.format {

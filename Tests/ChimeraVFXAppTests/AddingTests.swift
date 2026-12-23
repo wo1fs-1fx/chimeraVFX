@@ -130,14 +130,16 @@ struct AddingTests {
     }
 
     /// Who adds a title goes on with its words: every one of them has a field for the first line, or a text for the picture.
-    @Test func titlesAreWrittenNext() throws {
+    @Test func titlesAreWrittenNext() async throws {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }, desk = Desk(m), shown = m.panels.showInspector
         defer { m.panels.showInspector = shown }
         for t in PresetRegistry.shared.titles {
             m.panels.showInspector = true
             m.use(.title(t.id))
             #expect(m.panels.writes, "\(t.id)")
+            desk.ring.wanted = nil
             desk.beginTitle()
+            #expect(await ModelBench.until { desk.ring.wanted != nil })
             let k = try #require(desk.clip), place = try #require(desk.ring.wanted)
             #expect(!m.panels.writes && desk.places(desk.lines(k), k).contains(place), "\(t.id): \(place)")
             m.panels.showInspector = false
@@ -363,6 +365,26 @@ struct AddingTests {
         #expect(desk.title?.texts == ["Ada Holm", "Ceramic artist"] && desk.clip.map { desk.lines($0) }?.prefix(2) == [.title(.text), .words(0)])
         m.select(m.comp.clips[0].id)
         #expect(desk.title == nil)
+    }
+
+    /// The words of a title are typed into the one that was just added, not into the text that was selected before: the rows of the inspector
+    /// come to be about another clip one after the other.
+    @Test func wordsGoIntoTheNewTitle() async throws {
+        let m = try ModelBench.open(), box = PanelBox(Desk(m)), shown = m.panels.showInspector
+        let w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 320, height: 700), styleMask: .borderless, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentView = box
+        m.panels.showInspector = true
+        defer { w.contentView = nil; m.panels.showInspector = shown }
+        for (i, words) in ["One", "Two", "Three"].enumerated() {
+            m.player.seek(Double(i) * 5)
+            m.use(.title("boxedCaptions"), at: .playhead)
+            #expect(await ModelBench.until { box.layoutSubtreeIfNeeded(); return w.firstResponder is NSTextView })
+            let field = try #require(w.firstResponder as? NSTextView)
+            field.insertText(words, replacementRange: NSRange(location: 0, length: field.string.utf16.count))
+            w.makeFirstResponder(nil)
+        }
+        #expect(m.comp.clips.sorted { $0.start < $1.start }.map { $0.prop("text").value.text } == ["One", "Two", "Three"])
     }
 
     /// A video without sound has no settings for it, unless another one that is selected has some.
