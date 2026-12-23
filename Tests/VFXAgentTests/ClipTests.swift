@@ -955,6 +955,40 @@ import VFXCore
         #expect(more.warnings.contains("\(g) “Middle” is still 3 s long, so \(more.clip) isn't seen yet. To make it longer: set {\"clip\": \"\(g)\", \"set\": {\"duration\": 12}}."), "\(more.all)")
     }
 
+    @Test func theVideoIsAllThatPlays() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        b.ok(["op": "add_solid", "color": "blue", "duration": 4])
+        let all = try b.comp.duration, clip = try #require(try b.comp.clips.first { $0.kind == .video })
+        #expect(clip.duration < all)
+        // It was read as the only clip that is a video, and ended with that.
+        for (said, t) in [("end of the video", all), ("the end of my film", all), ("middle of the whole video", all / 2), ("start of the timeline", 0), ("end of \(clip.name)", clip.end)] {
+            let m = b.ok(["op": "add_markers", "at": .string(said)])
+            let there = try b.comp.markers.contains { abs($0.t - t) < 0.02 }
+            #expect(there, "\(said): \(m.message)")
+            b.ok(["op": "undo"])
+        }
+        // A clip that is called so is meant.
+        b.ok(["op": "set", "clip": .string(clip.id), "set": ["name": "Film"]])
+        b.ok(["op": "split", "at": "middle of the film"])
+        let cut = try b.comp.clips.contains { abs($0.start - clip.duration / 2) < 0.02 }
+        #expect(cut)
+    }
+
+    /// A clip follows one beside it. The name of one in a group led to a reference to nothing.
+    @Test func whatIsFollowedLiesBeside() throws {
+        let b = try Bench.colors()
+        let g = b.ok(["op": "group", "clip": "c4", "name": "Far"]).clip
+        let r = b.no(["op": "set", "clip": "c2", "set": ["parent": "c4"]], "in another composition", g)
+        let way = "set {\"clip\": \"c2\", \"set\": {\"parent\": \"\(g)\"}}"
+        #expect(r.all.contains(way), "\(r.all)")
+        b.ok(.string(way))
+        #expect(try b.clip("c2").parent == g)
+        // Why a range can't be read is said, and not only how one looks.
+        b.no(["op": "update_project", "range": "start of c99, end of c2"], "There is no clip “c99”")
+        #expect(b.ok(["op": "undo", "steps": 2]).message.contains("Group “"))
+    }
+
     /// A moment of a clip in a group is the one at which the group shows it, for all that is about the video or about a clip outside of the group.
     @Test func momentsInGroupsAreThoseOfTheVideo() throws {
         let b = try Bench.colors(), g = b.ok(["op": "group", "clip": "c3, c4", "name": "Middle"]).clip

@@ -1650,7 +1650,7 @@ enum Editing {
                 c.clips.append(k)
                 Timeline.pack(&c)
             }
-            return ((k.id, n.id, list.count, c.id, p), "Group \(list.count) clips")
+            return ((k.id, n.id, list.count, c.id, p), list.count == 1 ? "Group “\(list[0].name)”" : "Group \(list.count) clips")
         }
         let k = p.comp(comp)?.clip(id)
         Edits.tellMoved(call.base?.comp(comp), p.comp(comp), call)

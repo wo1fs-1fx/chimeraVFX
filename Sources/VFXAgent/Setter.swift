@@ -441,6 +441,11 @@ struct Setter {
         case "parent", "follow", "follows", "attachto":
             if v == .string("") || v.bool == false || v.text?.lowercased() == "none" { return change("parent", k.parent ?? "none", "none") { $0.parent = nil } }
             let up = try Finder(project: p, comp: c, open: call.open, call: call).clip(v)
+            // (One in a group is in another composition, and the reference would lead nowhere.)
+            if c.clip(up.id) == nil {
+                let g = c.clips.first { $0.comp != nil && p.comp($0.comp)?.clip(up.id) != nil }
+                throw CommandError("\(up.label) is in another composition\(g.map { ", inside \($0.label)" } ?? ""), and a clip can only follow one beside it.\(g.map { $0.id == k.id ? "" : " To follow the whole group: \(Show.call("set", ["clip": .string(k.id), "set": ["parent": .string($0.id)]]))." } ?? "")")
+            }
             var seen: Clip? = up, past: Set<ID> = []
             while let s = seen, past.insert(s.id).inserted { if s.id == k.id { throw CommandError(up.id == k.id ? "A clip can't follow itself." : "\(up.label) already follows \(k.label), so \(k.id) can't follow it too.") }; seen = c.clip(s.parent) }
             return change("parent", k.parent ?? "none", up.id) { $0.parent = up.id }

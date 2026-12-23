@@ -735,17 +735,27 @@ final class Finder {
             return beats[n - 1]
         }
         if let m = marks.first(where: { !$0.name.isEmpty && (Easing.key($0.name) == k || "marker" + Easing.key($0.name) == k) }) ?? marks.first(where: { $0.id == s }) { return m.t }
-        let l = s.lowercased()
+        let s = s.replacingOccurrences(of: #"^(at\s+)?the\s+(very\s+)?(?=(start|beginning|end|middle) of )"#, with: "", options: [.regularExpression, .caseInsensitive]), l = s.lowercased()
         for (w, part) in [("start of ", 0.0), ("beginning of ", 0), ("before ", 0), ("end of ", 1), ("after ", 1), ("middle of ", 0.5)] where l.hasPrefix(w) {
-            // (The end of the video isn't that of a clip; a clip that isn't there should be told.)
             let name = String(s.dropFirst(w.count))
+            if isWhole(name) { return comp.duration * part }
+            // (A clip that isn't there should be told.)
             if let t = try moment(of: name, part, in: clip, s, isID: name.range(of: #"^c\d+$"#, options: .regularExpression) != nil) { return t }
         }
         for (w, part) in [(".start", 0.0), (".end", 1), (" start", 0), (" end", 1), ("'s end", 1), ("'s start", 0)] where l.hasSuffix(w) {
-            if let t = try moment(of: String(s.dropLast(w.count)), part, in: clip, s) { return t }
+            let name = String(s.dropLast(w.count))
+            if isWhole(name) { return comp.duration * part }
+            if let t = try moment(of: name, part, in: clip, s) { return t }
         }
         if let c = comp.clip(s) { return c.start }
         return nil
+    }
+
+    /// "the video", "the whole timeline": all that plays, and not the one clip that is a video. (Unless a clip is called so.)
+    private func isWhole(_ name: String) -> Bool {
+        let k = Easing.key(name.replacingOccurrences(of: #"^\s*(the|this|my|our)\s+"#, with: "", options: [.regularExpression, .caseInsensitive]))
+        let words = ["video", "film", "movie", "timeline", "project", "edit", "montage", "composition", "sequence"]
+        return words.contains { k == $0 || ["whole", "entire", "full", "finished"].contains(k.replacingOccurrences(of: $0, with: "")) && k.hasSuffix($0) } && !comp.clips.contains { Easing.key($0.name) == k }
     }
 
     /// When a clip begins (0), ends (1), or is half over. Where the work is in one composition already, one in a group counts by when the group shows it there.

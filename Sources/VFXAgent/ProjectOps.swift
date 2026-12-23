@@ -425,14 +425,19 @@ extension Op {
 
     /// "2-10", "0:02 to 0:10", "2,10"
     static func range(_ s: String, _ f: Finder) throws -> (Double, Double) {
+        var why: (any Error)?
         for w in [" to ", "..", "–", "—", "-", ","] {
             let p = s.components(separatedBy: w).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            if p.count == 2, let a = try? f.time(.string(p[0]), "range"), let b = try? f.time(.string(p[1]), "range") {
+            guard p.count == 2 else { continue }
+            let r = Result { (try f.time(.string(p[0]), "range"), try f.time(.string(p[1]), "range")) }
+            // ("start of c4, end of c4": c4 is seen twice.)
+            if case .failure(let e) = r, why == nil, p.contains(where: { $0.range(of: #"^(start|beginning|middle|end) of "#, options: [.regularExpression, .caseInsensitive]) != nil }) { why = e }
+            if case .success(let (a, b)) = r {
                 guard b > a, a >= 0 else { throw CommandError("“range” has to end after it starts: \(Show.span(a, b)) doesn't.") }
                 return (a, b)
             }
         }
-        throw CommandError("“range” is two times, like \"2-10\" or \"0:02 to end\", not “\(s)”.")
+        throw why ?? CommandError("“range” is two times, like \"2-10\" or \"0:02 to end\", not “\(s)”.")
     }
 
     private static func undo(_ call: Call, redo: Bool) throws -> CommandResult {
