@@ -39,6 +39,15 @@ import VFXCore
         #expect(try b.clip("c2").sourceIn == 2)
     }
 
+    /// Who puts a clip over others is told what those lost. (One that only lost its beginning hasn't moved.)
+    @Test func whatIsWrittenOverIsTold() throws {
+        for (at, length, says) in [(2.5, 1, "1 s of c2 “Solid”, which goes on after it as c8."), (3, 2, "the last 1 s of c2 “Solid” and the first 1 s of c3 “Solid”."), (2, 3, "c2 “Solid” and the first 1 s of c3 “Solid”."),
+                                   (1, 4, "c2 “Solid”, the last 1 s of c1 “Solid” and the first 1 s of c3 “Solid”.")] as [(Double, Double, String)] {
+            let b = try Bench.colors(), r = b.ok(["op": "add_solid", "color": "navy", "at": .number(at), "duration": .number(length), "how": "overwrite"])
+            #expect(r.clip == "c7" && r.warnings.contains("c7 replaced \(says)") && !r.all.contains("others moved"), "\(r.all)")
+        }
+    }
+
     /// Where in its file a clip starts is worth a word when it isn't the beginning.
     @Test func anOutlineSaysWhereInTheFile() throws {
         let b = try Bench.trip(), file = Material.beach.path
