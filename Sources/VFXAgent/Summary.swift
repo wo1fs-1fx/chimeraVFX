@@ -100,7 +100,7 @@ enum Show {
         if seen.isEmpty {
             // In plain words: small models copy the path of an example instead of the one they were given, and take a list of calls for a plan of
             // what is still to come, the project included.
-            return "Put something on its timeline now: add_clip for a file, add_generator for a background that needs no file (gradient, starfield, synthHorizon, neonTunnel…), add_title for words."
+            return "Put something on its timeline now: the files you were given, with add_clip. If there are none, add_generator makes a background (gradient, starfield, synthHorizon, neonTunnel…). add_title is for words."
         }
         let song = p.media.first { $0.kind == .audio }
         var montage: [String: JSON] = ["project": id]

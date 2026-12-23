@@ -23,7 +23,7 @@ extension Op {
             Arg("quick", .flag, "Only what can be told without drawing the video"), .comp,
         ], aliases: ["validate", "lint", "review", "check_project"], example: ["project": "trip"], run: Output.check),
         Op("export_video", .output, .reads, "Writes the video to a file, in ~/Movies/chimeraVFX without a path. Long ones go on in the background: export_status", [
-            Arg("file", .file, "Where to: a full path ending in .mp4, or just a name", aliases: ["path", "output", "out", "name", "filename", "to_file"]),
+            Arg("file", .file, "Where to: the whole path you were given, from the first /. Else a name", aliases: ["path", "output", "out", "name", "filename", "to_file"]),
             Arg("format", .choice(["mp4", "hevc", "prores", "prores4444", "gif", "png", "m4a", "wav", "srt", "vtt"]), "mp4 plays everywhere; png is a folder of frames; m4a and wav are sound only, srt and vtt the captions", aliases: ["codec", "type", "container"]),
             quality, Arg("size", .text, "4k, 1080p, 720p, 50% or 1280x720; the project's without it", aliases: ["resolution", "scale", "dimensions"]), Arg("fps", .number, "Frames per second; the project's without it", aliases: ["frame_rate"]),
             Arg("max_mb", .number, "The most megabytes an mp4 or hevc may have: it gets as good as fits, and smaller when that looks better", aliases: ["max_size", "limit", "megabytes", "mb", "max_megabytes"]),
@@ -260,6 +260,7 @@ enum Output {
             if isEnding { call.warn("The file ends in .\(end) instead of .\(own), to fit what is in it.") }
         }
         url = try free(url, named: path != nil, call)
+        if let path, !["/", "~", "file:"].contains(where: path.hasPrefix) { call.warn("“file” is no full path, so it is in the usual folder. If you were told another place, export it again with the full path.") }
         let bad = Check.structure(p).filter { $0.level == .problem }
         bad.prefix(4).forEach { call.warn($0.line) }
         if bad.count > 4 { call.warn("There are \(bad.count - 4) more problems; check lists them all.") }

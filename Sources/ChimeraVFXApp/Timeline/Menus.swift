@@ -30,6 +30,7 @@ struct TimelineMenus {
         let heard = m.hasSound(k)
         if heard { list.append(bar("Clip/Sound")) }
         if heard { list.append(bar("Mark/Find Beats")) }
+        if k.kind.isVisual, m.canFollowInVideo { list.append(bar("Clip/Follow Something in the Video…")) }
         if k.kind.isVisual { list.append(sub("Add Transition", [bar("Insert/Cross Dissolve"), line] + transitions { c in ActionItem(c.name) { m.use(c.item) } })) }
         if k.kind == .audio, [true, false].contains(where: { Timeline.neighbor(k, after: $0, in: m.comp) != nil }) { list.append(bar("Insert/Cross Dissolve", "Crossfade")) }
         if m.selection.count > 1 { list += [bar("Clip/Stagger"), bar("Clip/Link Clips")] }

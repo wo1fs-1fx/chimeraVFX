@@ -160,6 +160,9 @@ final class Finder {
         "solid": .solid, "adjustment": .adjustment, "adjustmentlayer": .adjustment, "comp": .comp, "composition": .comp, "group": .comp, "null": .null,
     ]
 
+    /// Whether a word is a kind of clip: "text", "videos".
+    static func isKind(_ w: String) -> Bool { kinds[w] != nil || w.hasSuffix("s") && kinds[String(w.dropLast())] != nil }
+
     /// What a word stands for. `group` is true when it means several clips by itself.
     private func find(_ word: String) throws -> (clips: [Clip], group: Bool) {
         if let c = try byID(word) { return ([c], false) }
@@ -401,10 +404,10 @@ final class Finder {
         return max(0, t)
     }
 
-    /// A length in an argument: more than nothing.
-    func length(_ arg: String) throws -> Double? {
+    /// A length in an argument: more than nothing. (“50%” is half of the clip, when it is about one.)
+    func length(_ arg: String, in clip: Clip? = nil) throws -> Double? {
         guard let j = call[arg] else { return nil }
-        let t = try time(j, arg)
+        let t = try time(j, arg, in: clip)
         guard t > 0 else { throw CommandError("“\(arg)” is a length in seconds and has to be more than 0.") }
         return t
     }
@@ -511,8 +514,9 @@ final class Finder {
         // "Bounce", which somebody called it, and "Glow 2".
         let names = c.effectNames
         if let e = c.effects.first(where: { e in names[e.id].map { Easing.key($0) == k && (e.name != nil || $0 != e.title) } ?? false }) { return e }
-        // The one added last is the one people talk about.
-        if let e = c.effects.last(where: { Easing.key($0.type) == k || Easing.key(EffectRegistry.shared[$0.type]?.name ?? "") == k }) { return e }
+        // The one added last is the one people talk about. (One with a name of its own is meant by its type when there is no other.)
+        let same = c.effects.filter { Easing.key($0.type) == k || Easing.key(EffectRegistry.shared[$0.type]?.name ?? "") == k }
+        if let e = same.last(where: { $0.name == nil }) ?? same.last { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }
         if let d = Words.find(s, kinds: [.filter, .audio]), let e = c.effects.last(where: { $0.type == d.id }) { return e }
         return k.count > 2 ? c.effects.last { Easing.key(EffectRegistry.shared[$0.type]?.name ?? $0.type).contains(k) } : nil

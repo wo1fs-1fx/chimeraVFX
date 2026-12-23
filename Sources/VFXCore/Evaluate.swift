@@ -267,7 +267,7 @@ public final class Expressions: @unchecked Sendable {
     /// thousands of brackets, which take minutes to read.
     private static func refusal(_ code: String) -> String? {
         if code.utf8.count > 50_000 { return "it is longer than 50,000 characters" }
-        if code.contains("__") { return "names with __ in them are kept for the app" }
+        if code.contains("__") { return "names with __ in them are kept for the app; a clip or an effect that is called so is read by its id, like layer(\"c3\")" }
         var depth = 0
         for c in code.utf8 {
             if c == UInt8(ascii: "(") || c == UInt8(ascii: "[") || c == UInt8(ascii: "{") { depth += 1 } else if c == UInt8(ascii: ")") || c == UInt8(ascii: "]") || c == UInt8(ascii: "}") { depth -= 1 }

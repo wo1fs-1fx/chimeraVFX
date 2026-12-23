@@ -14,6 +14,8 @@ final class ActionItem: NSMenuItem, NSMenuItemValidation {
 
     /// True while something over the window has the keyboard: a sheet, a question, the command palette.
     static var resting: @MainActor () -> Bool = { false }
+    /// True while text is written somewhere.
+    static var typing: @MainActor () -> Bool = { NSApp.keyWindow?.firstResponder is NSText }
     /// Whether it works all the same.
     private let awake: @MainActor () -> Bool
 
@@ -44,8 +46,9 @@ final class ActionItem: NSMenuItem, NSMenuItemValidation {
         if let e = ActionItem.pressed, hasOtherKey(than: e) { return isEnabled }
         if let label { title = label() }
         if let mark { state = mark() ? .on : .off }
-        // Menus get keys before text fields do: while something is typed, plain letters (M, I, O, U, G, K) belong to the text.
-        if !keyEquivalent.isEmpty, keyEquivalentModifierMask.isDisjoint(with: [.command, .control]), NSApp.keyWindow?.firstResponder is NSText { return false }
+        // Menus get keys before text fields do: while something is typed, plain letters (M, I, O, U, G, K) belong to the text, and so does what
+        // deletes: ⌘⌫ takes the line away up to the cursor.
+        if !keyEquivalent.isEmpty, keyEquivalentModifierMask.isDisjoint(with: [.command, .control]) || keyEquivalent == MainMenu.key(NSBackspaceCharacter), ActionItem.typing() { return false }
         return (!ActionItem.resting() || awake()) && can()
     }
 
@@ -91,7 +94,7 @@ enum MainMenu {
         return found.map { again($0, title) } ?? .separator()
     }
 
-    private static func key(_ code: Int) -> String { String(UnicodeScalar(code)!) }
+    fileprivate static func key(_ code: Int) -> String { String(UnicodeScalar(code)!) }
 
     static func build(_ m: AppModel, _ app: AppDelegate) -> NSMenu {
         let bar = MenuBar()
@@ -119,7 +122,7 @@ enum MainMenu {
         // Pictures and titles have no speed.
         let timed = { m.clips.contains { $0.kind.hasSourceTime } }
         // While text is being edited, Cut, Copy, Paste and Undo belong to the text (Undo only as long as there is typing to take back).
-        let typing = { NSApp.keyWindow?.firstResponder is NSText }, always = { true }
+        let typing = { ActionItem.typing() }, always = { true }
         func text(_ s: Selector) -> Bool { if typing() { NSApp.sendAction(s, to: nil, from: nil); return true }; return false }
         func typed(redo: Bool) -> Bool {
             guard typing() else { return false }

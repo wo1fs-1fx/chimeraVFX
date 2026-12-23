@@ -270,12 +270,14 @@ import VideoToolbox
         #expect(try Analysis.silences(loud, project: "p", threshold: limit).count >= 3)
     }
 
-    /// Sound that begins later than the picture is where it is heard, not at the start.
+    /// Sound that begins later than the picture is where it is heard, not at the start. Where it ends sooner, the rest of the picture is silent.
     @Test func lateSound() throws {
         let item = try movie(50, sound: Self.note(300, 0.5, fade: 9).map { $0 * 0.3 }, soundAt: 1.2) { Self.place(1, $1, x: Double($0)) }
         let (db, _) = try Analysis.levels(item, project: "p")
         let loud = db.indices.filter { db[$0] > -40 }
         #expect(abs(Double(loud.first ?? 0) / 100 - 1.2) <= 0.03 && abs(Double(loud.last ?? 0) / 100 - 1.7) <= 0.03, "\(loud.first ?? -1) \(loud.last ?? -1)")
+        let quiet = try Analysis.silences(item, project: "p", minimum: 0.2)
+        #expect(quiet.count == 2 && abs((quiet.last?.lowerBound ?? 0) - 1.7) < 0.1 && quiet.last?.upperBound == item.duration, "\(quiet) of \(item.duration)")
         #expect(complaint { _ = try Analysis.scenes(try file(Self.noise(1)), project: "p") }.contains("no picture"))
     }
 

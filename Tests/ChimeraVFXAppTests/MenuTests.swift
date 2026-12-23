@@ -32,19 +32,37 @@ struct MenuTests {
         #expect(ready(view) == ["Command Palette…", "Agent Activity"])
     }
 
+    /// Presses a key of the keyboard. True when a menu item used it.
+    private func press(_ bar: NSMenu, _ code: CGKeyCode, _ f: CGEventFlags = []) throws -> Bool {
+        let k = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: code, keyDown: true))
+        k.flags = f
+        return bar.performKeyEquivalent(with: try #require(NSEvent(cgEvent: k)))
+    }
+
     /// ⇧⌘Z with nothing to redo is no ⌘Z.
     @Test func redoingNothingUndoesNothing() throws {
         _ = NSApplication.shared
         let m = try ModelBench.open(), bar = MainMenu.build(m, AppDelegate())
-        func press(_ f: CGEventFlags) throws -> Bool {
-            let k = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: 6, keyDown: true))
-            k.flags = f
-            let e = try #require(NSEvent(cgEvent: k))
-            return bar.performKeyEquivalent(with: e)
-        }
         m.edit("One") { $0.name = "One" }
-        #expect(try !press([.maskCommand, .maskShift]) && m.done.count == 1)
-        #expect(try press(.maskCommand) && m.done.isEmpty && m.undone.count == 1)
-        #expect(try press([.maskCommand, .maskShift]) && m.done.count == 1)
+        #expect(try !press(bar, 6, [.maskCommand, .maskShift]) && m.done.count == 1)
+        #expect(try press(bar, 6, .maskCommand) && m.done.isEmpty && m.undone.count == 1)
+        #expect(try press(bar, 6, [.maskCommand, .maskShift]) && m.done.count == 1)
+    }
+
+    /// While text is written its keys belong to it: letters with Option, arrows, and everything that deletes.
+    @Test func keysBelongToTheText() throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 4), .plain("b", 4, 8)]; p.mainComp.rangeIn = 1; p.mainComp.rangeOut = 2 }, bar = MainMenu.build(m, AppDelegate()), before = ActionItem.typing
+        defer { ActionItem.typing = before }
+        let letters: [CGKeyCode] = Array(0...9) + Array(11...17) + [30, 31, 32, 33, 34, 35, 37, 38, 40, 45, 46, 49], others: [CGKeyCode] = [36, 51, 115, 119, 123, 124, 125, 126]
+        m.select("a")
+        ActionItem.typing = { true }
+        for code in letters + others { for f in [[], .maskShift, .maskAlternate] as [CGEventFlags] { #expect(try !press(bar, code, f), "key \(code) with \(f.rawValue)") } }
+        #expect(try !press(bar, 51, .maskCommand) && m.done.isEmpty && m.comp.markers.isEmpty)
+        // Else they are the menus'.
+        ActionItem.typing = { false }
+        #expect(try press(bar, 35, .maskAlternate) && m.comp.clip("a")?.props["position"]?.keys.count == 1)
+        #expect(try press(bar, 51, .maskCommand) && m.comp.duration == 7)
+        #expect(try press(bar, 51) && m.comp.duration == 6)
     }
 }

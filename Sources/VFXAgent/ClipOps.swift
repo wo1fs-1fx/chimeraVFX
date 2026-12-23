@@ -101,7 +101,7 @@ extension Op {
         ], aliases: ["add_adjustment_layer", "adjustment_layer", "adjustment"], order: ["effect"], example: ["effect": "filmGrain"], reading: Adding.timed, run: Adding.adjustment),
         Op("add_generator", .clips, .changes, "Puts a moving picture on the timeline that needs no file: gradient, clouds, aurora, starfield, synthHorizon, neonTunnel, confetti, audioBars, countdown… (list_effects, kind generator)", [
             .need("generator", .text, "Which one, like \"aurora\"", aliases: ["type", "effect", "name", "kind"]),
-            Arg("settings", .object, "Its settings, like {\"speed\": 2}", aliases: ["params", "values", "options"]), Arg("preset", .text, "One of its presets"),
+            Arg("settings", .object, "Its settings, like {\"speed\": 1}", aliases: ["params", "values", "options"]), Arg("preset", .text, "One of its presets"),
             .at, .duration, .end, .after, .before, .lane, .how, .comp,
         ], aliases: ["generator", "add_generated"], order: ["generator"], example: ["generator": "gradient", "duration": 5], reading: Adding.drawn, run: Adding.generator),
     ]
@@ -189,6 +189,13 @@ public enum Adding {
         for (n, sides) in [("after", ["end", "finish"]), ("before", ["start", "beginning", "begin"])] {
             let own = rest.keys.first { Easing.key($0) == n }
             guard let s = (given[n] ?? own.flatMap { rest[$0] })?.text?.trimmingCharacters(in: .whitespaces) else { continue }
+            // "after": "0:03.00" is no clip but the time it starts at.
+            if s.range(of: #"^\d+(:\d+)+(\.\d+)?$"#, options: .regularExpression) != nil {
+                given[n] = nil
+                if let own { rest[own] = nil }
+                if given["at"] == nil { given["at"] = .string(s) }
+                continue
+            }
             let whole = "(video|timeline|project|sequence|composition|comp|main lane|everything|all|all clips)", side = "(" + sides.joined(separator: "|") + ")"
             func fits(_ p: String) -> Range<String.Index>? { s.range(of: "^" + p, options: [.regularExpression, .caseInsensitive]) }
             var at: String?, name = s
@@ -298,7 +305,7 @@ public enum Adding {
     }
 
     /// "duration": "end" or "full": for as long as there is something.
-    private static func isAll(_ call: Call) -> Bool {
+    static func isAll(_ call: Call) -> Bool {
         ["end", "theend", "totheend", "untiltheend", "untilend", "tillend", "rest", "therest", "remaining", "full", "fulllength", "all", "whole", "entire", "max"].contains(Easing.key(call["duration"]?.text ?? ""))
     }
 
@@ -338,8 +345,10 @@ public enum Adding {
         let pictures = Edits.pictureEnd(c)
         text += " The timeline is \(Show.time(c.duration)) long."
         if call.draft == nil, let s = clips.lazy.filter({ $0.kind == .audio }).compactMap({ Check.short($0, p, c) }).first { call.warn(s.line) }
+        // "volume": 0 was meant to be a fade at the end, and the song was there without being heard.
+        if call.has("volume"), let k = clips.first(where: { $0.kind == .audio && $0.prop("volume").value.number == 0 }) { call.warn("\(k.id) can't be heard at “volume” 0. To hear it: \(Show.call("set", ["clip": .string(k.id), "set": ["volume": 100]])). It fades out at its end with \"fadeOut\": 2.") }
         Effects.look(for: clips.flatMap(\.effects).map(\.id), p, comp, call)
-        if pictures > 0, first.lane != 0, end > pictures + c.frame, end > c.duration - c.frame { call.warn("\(clips.count == 1 ? "It goes" : "They go") on \(Show.seconds(end - pictures)) after the last picture on the main lane; the background is \(c.background == .black ? "black" : "empty") there. \(first.kind == .audio ? "To end with the picture: \(Show.call("trim", ["clip": .string(first.id), "end": .number(pictures.tidy)]))." : start > pictures - c.frame ? "To lay it over the last picture: \(Show.call("move", ["clip": .string(first.id), "to": .number(max(0, pictures - (end - start)).tidy)]))." : "")".trimmingCharacters(in: .whitespaces)) }
+        if pictures > 0, first.lane != 0, end > pictures + c.frame, end > c.duration - c.frame { call.warn("\(clips.count == 1 ? "It goes" : "They go") on \(Show.seconds(end - pictures)) after the last picture on the main lane; the background is \(c.background == .black ? "black" : "empty") there. \(first.kind == .audio && start > pictures - c.frame ? "To have it under the pictures: \(Show.call("move", ["clip": .string(first.id), "to": 0]))." : first.kind == .audio ? "To end with the picture: \(Show.call("trim", ["clip": .string(first.id), "end": .number(pictures.tidy)]))." : start > pictures - c.frame ? "To lay it over the last picture: \(Show.call("move", ["clip": .string(first.id), "to": .number(max(0, pictures - (end - start)).tidy)]))." : "")".trimmingCharacters(in: .whitespaces)) }
         var d: [String: JSON] = ["clip": .string(first.id), "clips": .list(clips.map(\.id)), "start": .number(start.tidy), "end": .number(end.tidy), "lane": .num(first.lane)]
         d.merge(extra) { _, b in b }
         return CommandResult(text, data: .object(d))
@@ -450,9 +459,9 @@ public enum Adding {
         k.speed = try call["speed"].map { try Setter.speed($0, note: call.warn) } ?? 1
         k.sourceIn = try at("in") ?? 0
         guard k.sourceIn < m.duration - 0.01 else {
-            // Taken for the place on the timeline: “in” 6 and “out” 11 of a file of 5 seconds.
+            // Taken for the place on the timeline: “in” 6 and “out” 11 of a file of 5 seconds. (“out” before that, like "end", is a second of the file.)
             let end = try at("out"), from = k.sourceIn
-            if !f.comp.clips.isEmpty, !call.has("at"), let d = call.handed(to: "add_clip", without: "in", ["at": .number(from), "out": .null].merging(end.map { ["duration": .number($0 - from)] } ?? [:]) { a, _ in a },
+            if !f.comp.clips.isEmpty, !call.has("at"), let d = call.handed(to: "add_clip", without: "in", ["at": .number(from)].merging(end.map { $0 > from ? ["duration": .number($0 - from), "out": .null] : [:] } ?? [:]) { a, _ in a },
                                                                          "“in” and “out” are seconds of the file, and \(m.label) is only \(Show.time(m.duration)) long. So \(Show.time(from)) was taken as its place on the timeline (“at”).") { throw d }
             throw CommandError("“in” is \(Show.time(from)), but \(m.label) is only \(Show.time(m.duration)) long.")
         }
@@ -512,6 +521,9 @@ public enum Adding {
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CommandError("“text” is empty: what should it say?") }
         var more = call.takeRest()
         for a in ["position", "size", "color", "font"] { if let v = call[a] { more.append((a, v)) } }
+        if let k = try there(words, more, call) {
+            return CommandResult("Nothing was added: \(k.label) is there already, at \(Show.span(k)), and looks like that. To change it: \(Show.call("set", ["clip": .string(k.id), "set": ["fadeOut": 0.5]])).", data: ["clip": .string(k.id), "clips": .list([k.id])])
+        }
         let (id, comp, new): (ID, ID, Project) = try call.edit { p in
             let f = try call.finder(p), start = try f.moment("at") ?? 0
             var k = Clip(id: p.newID("c"), kind: .text, name: Clip.title(saying: words), duration: try length(call, f, usual: 4, start: start))
@@ -530,12 +542,24 @@ public enum Adding {
         return report([id], call, comp, new)
     }
 
+    /// Text that is there already with the same words, at the same time and looking the same. Once more over itself it would be no other picture.
+    private static func there(_ words: String, _ more: [(name: String, value: JSON)], _ call: Call) throws -> Clip? {
+        var p = try call.project()
+        let f = try call.finder(p), s = Setter(call: call, comp: f.comp.id)
+        guard let at = try f.moment("at"), !["lane", "effect", "motion"].contains(where: call.has) else { return nil }
+        let long = try length(call, f, usual: 4, start: at)
+        let same = f.comp.clips.first { $0.kind == .text && $0.prop("text").value.text == words && abs($0.start - at) < f.comp.frame / 2 && abs($0.duration - long) < 0.05 && Titles.parts($0.id, f.comp).isEmpty }
+        // (What changes nothing on it is how it looks already.)
+        guard let k = same, more.allSatisfy({ x in do { return try s.set(k.id, x.name, x.value, in: &p) == nil } catch { return false } }) else { return nil }
+        return k
+    }
+
     /// Who writes what is there already may have meant that one.
     private static func again(_ k: Clip, _ words: String, _ c: Comp, _ call: Call, except: Set<ID> = []) {
         func plain(_ s: String) -> String { Easing.key(s) }
         guard let o = c.clips.first(where: { $0.id != k.id && !except.contains($0.id) && $0.kind == .text && plain($0.prop("text").value.text) == plain(words) }), !plain(words).isEmpty else { return }
-        let id = JSON.string(o.id), only = o.start < k.end && o.end > k.start ? " To keep only this one: \(Show.call("delete_clips", ["clip": id]))." : ""
-        call.warn("\(o.label) says the same already, at \(Show.span(o)). If that one was meant: undo, then change it, like \(Show.call("set", ["clip": id, "set": ["fadeOut": 0.5]])).\(only)")
+        // (Nothing about deleting: it is the older one that would go, and that may be somebody's work.)
+        call.warn("\(o.label) says the same already, at \(Show.span(o)). If that one was meant: undo, then change it, like \(Show.call("set", ["clip": .string(o.id), "set": ["fadeOut": 0.5]])).")
     }
 
     /// Text that is wider than the frame gets smaller or breaks into lines, so nobody has to calculate.

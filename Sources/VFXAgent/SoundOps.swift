@@ -195,7 +195,7 @@ enum Loud {
         guard !all.isEmpty else {
             let files = p.media.filter { $0.kind == .audio }, off = c.clips.contains { $0.muted && $0.enabled && $0.kind.hasAudio }
             guard c.duration > 3 else { return [] }
-            return [Check.Item(level: .hint, text: "The video has no sound\(off ? ": what has some is muted" : ""). \(files.isEmpty ? "Music makes a big difference: add_clip with a sound file." : "The project has \(Read.list(files.prefix(4).map(\.label), "and")): add_clip puts it under the video.")",
+            return [Check.Item(level: .hint, text: "The video has no sound\(off ? ": what has some is muted" : ""). \(files.isEmpty ? "That is fine if none was given or wished for." : "The project has \(Read.list(files.prefix(4).map(\.label), "and")): add_clip puts it under the video.")",
                                fix: files.first.map { ["op": "add_clip", "project": .string(p.id), "media": .string($0.id), "at": 0, "end": "end", "fadeOut": 2] })]
         }
         let l = tools.mixer.measure(p, comp: c.id)

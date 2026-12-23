@@ -1,7 +1,7 @@
-// Four short videos and a song for the tasks, made by chimeraVFX itself, so that nobody has to bring any. Their lengths and frame rates
-// matter: the tasks count on them.
+// Four short videos, made by chimeraVFX itself, and a song and some wind, written here, so that nobody has to bring any. Their lengths and frame
+// rates matter: the tasks count on them.
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const videos = [
@@ -14,17 +14,19 @@ const videos = [
 /// Puts what is missing into `folder`. `call` calls a tool of chimeravfx.
 export async function makeClips(folder, call) {
   mkdirSync(folder, { recursive: true })
-  if (!existsSync(join(folder, 'song.wav'))) writeFileSync(join(folder, 'song.wav'), wav(24, song))
-  if (!existsSync(join(folder, 'wind.wav'))) writeFileSync(join(folder, 'wind.wav'), wav(6, wind))
+  // Each gets its name when it is whole: somebody else can be at it at the same time.
+  const making = f => join(folder, `making-${process.pid}-${f}`), whole = f => renameSync(making(f), join(folder, f))
+  for (const [f, seconds, sound] of [['song.wav', 24, song], ['wind.wav', 6, wind]]) if (!existsSync(join(folder, f))) { writeFileSync(making(f), wav(seconds, sound)); whole(f) }
   const must = async (name, args) => { const r = await call(name, args); if (r.bad) throw new Error(`${name}: ${r.text}`) }
   for (const v of videos) {
-    const file = join(folder, v.file), project = v.file.replace(/\..*/, '')
-    if (existsSync(file)) continue
+    const file = making(v.file), project = v.file.replace(/\..*/, '')
+    if (existsSync(join(folder, v.file))) continue
     await must('create_project', { name: project, width: 1920, height: 1080, fps: v.fps })
     await must('add_generator', { project, generator: v.generator, duration: v.seconds })
     if (v.sound) await must('add_clip', { project, media: join(folder, 'wind.wav'), at: 0, end: 'end' })
     await must('export_video', { project, file, wait: 120 })
     if (!existsSync(file)) throw new Error(`${v.file} wasn't written.`)
+    whole(v.file)
   }
 }
 

@@ -351,11 +351,15 @@ enum Structure {
         let c = new.comp(comp), less = f.comp.clips.filter { k in c?.clip(k.id).map { $0.duration < k.duration - f.comp.frame / 2 } ?? true }.map(\.id)
         let rest = still.filter { !keep.contains($0.id) && !less.contains($0.id) }, over = f.comp.clips.filter { whole.contains($0.id) && less.contains($0.id) }
         let shorter = over.filter { c?.clip($0.id) != nil }, lost = over.filter { c?.clip($0.id) == nil }
+        // (Music that went on after the last picture ends with it now.)
+        let ends = beds.filter { less.contains($0.id) }, long = beds.filter { !less.contains($0.id) }
+        if !ends.isEmpty { notes.insert(" \(Finder.some(ends)) \(ends.count == 1 ? "goes on under the cuts and ends" : "go on under the cuts and end") with the picture.", at: 0) }
+        if !long.isEmpty { notes.insert(" \(Finder.some(long)) stayed whole.", at: 0) }
         if !rest.isEmpty { notes.append(" \(Finder.some(rest)) stayed whole: nobody talks in \(rest.count == 1 ? "it" : "them").") }
         if !shorter.isEmpty { notes.append(" \(Finder.some(shorter)) \(shorter.count == 1 ? "was" : "were") put over it and got shorter, in one piece.") }
         if !lost.isEmpty { notes.append(" \(Finder.some(lost)) lay over a pause and went with it.") }
         if cuts == 0 { return CommandResult("No pause of \(Show.seconds(minimum)) or more was found in \(Finder.some(voices))\(voices.allSatisfy(silent) ? ": nobody talks in \(voices.count == 1 ? "it" : "them")." : (below.isEmpty ? ". “threshold” -30 finds more, “minimum” 0.3 shorter ones." : "."))\(notes.joined())", data: ["cuts": 0]) }
-        return CommandResult("Cut \(Read.count(cuts, "pause")) out (\(Show.seconds(gone))): the timeline went from \(Show.time(old)) to \(Show.time(c?.duration ?? 0)).\(beds.isEmpty ? "" : " \(Finder.some(beds)) stayed whole.")\(notes.joined())", data: ["cuts": .num(cuts), "seconds": .number(gone.tidy), "duration": .number((c?.duration ?? 0).tidy)])
+        return CommandResult("Cut \(Read.count(cuts, "pause")) out (\(Show.seconds(gone))): the timeline went from \(Show.time(old)) to \(Show.time(c?.duration ?? 0)).\(notes.joined())", data: ["cuts": .num(cuts), "seconds": .number(gone.tidy), "ends": .list(ends.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
     }
 
     // MARK: Other shapes

@@ -399,11 +399,15 @@ enum FrameEffects {
         ],
         passes: [.run("copy", scale: 0.25), .blur(scale: 0.25) { $0["blur"] }, .run("effect")], margin: { _ in .infinity }, stage: .upright,
         shader: """
-        // The picture as large as it takes to cover the frame. Past its ends it is mirrored, so that the blur always has something to work with.
-        float4 copy(FX fx, P p) { return fx.src(0.5 + (fx.uv - fx.middle) / (max(fx.whole.x / fx.size.x, fx.whole.y / fx.size.y) * p.zoom), 2); }
+        // What is left of the picture by its crop, as large as it takes to cover the frame. Past its ends it is mirrored, so that the blur always has something to work with.
+        float4 copy(FX fx, P p) {
+          float2 part = max(fx.part.zw - fx.part.xy, 1e-3), size = part * fx.size;
+          float2 at = 0.5 + (fx.uv - fx.middle) / (part * max(fx.whole.x / size.x, fx.whole.y / size.y) * p.zoom);
+          return fx.src(fx.part.xy + fx.wrap(at, 2) * part, 2);
+        }
         float4 effect(FX fx, P p) {
-          float4 c = fx.src(); if (!fx.margin) return c; // it fills the frame: there are no bars
-          float3 b = plain(fx.prev(fx.uv)).rgb; b = clamp(mix(float3(luma(b)), b, p.color) * p.light, 0.0, 1.0);
+          float4 c = fx.src(), soft = fx.prev(fx.uv); if (!fx.margin || soft.a < 1e-4) return c; // it fills the frame, so there are no bars; or nothing of it shows
+          float3 b = plain(soft); b = clamp(mix(float3(luma(b)), b, p.color) * p.light, 0.0, 1.0);
           return c + float4(b, 1.0) * (1.0 - c.a);
         }
         """)

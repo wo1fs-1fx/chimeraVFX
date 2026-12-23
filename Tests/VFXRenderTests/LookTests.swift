@@ -3,6 +3,7 @@ import CCFX
 import CoreGraphics
 import Foundation
 import Metal
+import MetalPerformanceShaders
 import simd
 import Testing
 @testable import VFXCore
@@ -288,19 +289,29 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         #expect(vDSP.rootMeanSquare(grainA) > 0.008)
     }
 
+    /// The milliseconds the graphics chip needs just now for work that is always the same, about as much as a look is.
+    private func knownWork(_ ctx: FrameContext, _ pic: Tex) -> Double {
+        let out = ctx.pool.take(pic.width, pic.height)
+        for _ in 0..<40 { MPSImageGaussianBlur(device: engine.gpu.device, sigma: 12).encode(commandBuffer: ctx.commands, sourceTexture: pic.mtl, destinationTexture: out.mtl) }
+        let c = ctx.flush(wait: true)
+        return (c.gpuEndTime - c.gpuStartTime) * 1000
+    }
+
     @Test func builtInLooksPlayInRealTime() throws {
-        for (width, height, most) in [(1920, 1080, 12.0), (3840, 2160, 30.0)] {
+        // (“usual” is what the known work takes on the Mac these limits are from, when nothing else is going on.)
+        for (width, height, most, usual) in [(1920, 1080, 12.0, 4.1), (3840, 2160, 30.0, 19.0)] {
             try engine.draw(Project(id: "x", name: "x", width: width, height: height, fps: 30)) { ctx in
                 let pic = try SampleScene.picture(ctx, width: width, height: height, at: 1)
                 ctx.flush(wait: true)
                 for l in looks {
                     let plan = try LookPlan.of(l.json, size: LookPlan.small)
                     var best = Double.infinity
-                    // Other tests draw at the same time: what counts is how fast it can be.
-                    for i in 0..<12 where i < 3 || best > most {
+                    // Other tests draw at the same time: what counts is how fast it can be. And somebody else at work on the chip, like a local model,
+                    // makes everything slower, the known work too.
+                    for i in 0..<20 where i < 3 || best > most {
                         _ = LookPainter(ctx, pic, frame: i).paint(plan, amount: 1, mask: nil)
-                        let c = ctx.flush(wait: true)
-                        best = min(best, (c.gpuEndTime - c.gpuStartTime) * 1000)
+                        let c = ctx.flush(wait: true), ms = (c.gpuEndTime - c.gpuStartTime) * 1000
+                        best = min(best, ms < most ? ms : ms / max(1, knownWork(ctx, pic.tex) / usual))
                     }
                     #expect(best < most, "\(l.name) at \(width)×\(height): \(best) ms")
                 }
@@ -722,6 +733,12 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
             #expect(try ChimeraFX.describe(ChimeraFX.build(from: ["blackAndWhite": given])).contains(about), "\(given.string())")
         }
         #expect(try !ChimeraFX.describe(ChimeraFX.build(from: ["base": "Silver", "blackAndWhite": false])).contains("Black & White"))
+        // What the line about a look says can be sent as it is.
+        for (key, type, setting) in [("film", "filmStock", "stock"), ("print", "filmPrint", "print")] {
+            let tool = try #require(ChimeraFX.tools().array?.first { $0["type"]?.text == type }), names = tool["settings"]?.array?.first { $0["key"]?.text == setting }?["names"]?.array?.compactMap(\.text) ?? []
+            #expect(names.count > 5)
+            for s in names.flatMap({ [$0, $0 + " 60%"] }) { #expect(try ChimeraFX.describe(ChimeraFX.build(from: .object([key: .string(s)]))).contains("(\(s))"), "\(s)") }
+        }
     }
 
     @Test func descriptionsAndChecks() throws {

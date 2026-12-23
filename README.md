@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="AGENTS.md">Agent guide</a> ·
+  <a href="docs/TOOL-CALLS.md">Tool calls</a> ·
   <a href="#build-it">Build it</a> ·
   <a href="#the-first-five-minutes">First five minutes</a> ·
   <a href="#effects">Effects</a> ·
