@@ -393,6 +393,9 @@ import VFXRender
         // “warmer” is meant from how it looks now.
         b.ok(["op": "style", "clip": "c1", "style": "a bit warmer, brighter"])
         #expect(try has("temperature") == 39.5 && has("exposure") == 40 && look("c1")["name"]?.text == "Honey Hour")
+        // “Contrast 20” in the place of a look is what it is to have, however often it is sent.
+        for _ in 1...2 { b.ok(["op": "apply_look", "clip": "c1", "look": "contrast 20, brightness 1.2"]) }
+        #expect(try has("contrast") == 20 && has("exposure") == 13.2 && look("c1")["name"]?.text == "Honey Hour")
         b.ok(["op": "apply_look", "clip": "c3", "black_white": true])
         #expect(b.ok(["op": "apply_look", "clip": "c3", "contrast": 20]).message.contains("keeps its grade with your changes: Contrast (+16%), Black & White"))
         let all = b.ok(["op": "apply_look", "clip": "c1, c3, c5", "grain": 30]).message
