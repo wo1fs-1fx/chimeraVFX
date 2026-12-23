@@ -26,12 +26,18 @@ struct Setter {
         let words = Easing.key(call["clip"]?.text ?? "").hasPrefix("title") ? Set(all.map(\.name).filter { ["text", "content", "words", "caption", "title"].contains(Easing.key($0)) }) : []
         var kept: [Clip] = []
         let before = p.comp(comp)
-        // To another lane those of the main lane go first, from its end: without its first clip the others close up, and all of them came to lie at 0.
-        let lanes = ids.count > 1 && all.contains { ["lane", "track", "layer"].contains(Easing.key($0.name)) }
-        let row = lanes ? p.comp(comp).map { c in Timeline.lane(0, of: c).map(\.id).filter(ids.contains).reversed() } ?? [] : []
+        // To another lane those of the main lane go together, and first: one by one each would let the others close up, with what lies over them.
+        func isLane(_ n: String) -> Bool { ["lane", "track", "layer"].contains(Easing.key(n)) }
+        let goal = ids.count > 1 ? all.lazy.compactMap { isLane($0.name) ? $0.value : $0.value["lane"] }.first : nil, row = goal == nil ? [] : before.map { c in Timeline.lane(0, of: c).map(\.id).filter(ids.contains) } ?? []
+        var went: Int?
+        if row.count > 1, let goal, let c = before, c.magnetic, let n = Setter.lane(goal, c, own: Set(row)), n != 0, !c.lane(n).locked {
+            Timeline.move(Set(row).union(Edits.partners(Set(row), c)), by: 0, lanes: n, comp: comp, in: &p)
+            if n < Edits.top(c) { Spot.settle(row.compactMap(c.clip), up: n, call, comp, in: &p) }
+            went = n
+        }
         for id in row + ids.filter({ !row.contains($0) }) {
             var changes: [String] = []
-            let all = one.placeFirst(all, id, p)
+            let isGone = went != nil && row.contains(id), all = one.placeFirst(isGone ? all.filter { !isLane($0.name) } : all, id, p)
             let title = some ? p.comp(comp).map { Titles.parts(id, $0) } ?? [] : [], list = title.isEmpty ? all : all.filter { !Titles.isCommon($0.name) }
             if !title.isEmpty, titles.isDisjoint(with: title.map(\.id)) {
                 titles.formUnion(title.map(\.id))
@@ -71,6 +77,10 @@ struct Setter {
                 }
             }
             changes += try one.seen(id, list, in: &p)
+            if isGone, let went, !changes.contains(where: { $0.hasPrefix("moved to ") }), let c = p.comp(comp), let n = c.clip(id), n.lane != 0 {
+                if n.lane != went { call.warn(Setter.missed(went, n)) }
+                changes.append("moved to \(Show.span(n)) on \(Show.lane(n.lane))\(Edits.with(Edits.partners([id], c).subtracting(ids)))")
+            }
             if list.contains(where: { SlowMotionWords.names[Easing.key($0.name)] != nil }), let c = p.comp(comp), let k = c.clip(id), k.playsVideo(in: p), k.slowMotion != .repeatFrames, !SlowMotionWords.isBetween(k, p, c) {
                 call.warn("\(k.label) \(k.kind == .comp ? "plays its own frames" : "shows a frame of its own every time") at \(k.speed.short)× speed, so there is nothing to put in between. “slowMotion” works when it plays slower.")
             }
@@ -780,7 +790,8 @@ struct Setter {
         guard let c = p.comp(comp) else { return nil }
         let at = max(0, t), along = Edits.partners([k.id], c).subtracting(own)
         Timeline.move(along.union([k.id]), by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp: comp, in: &p)
-        if k.lane == 0 || lane ?? k.lane <= k.lane { Spot.settle(k, on: lane, call, comp, in: &p) }
+        // (In front of all others it is meant to lie over the words, too.)
+        if k.lane == 0 || lane ?? k.lane <= k.lane, lane ?? 0 < Edits.top(c) { Spot.settle(k, on: lane, call, comp, in: &p) }
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
         if let lane, n.lane != lane { call.warn(Setter.missed(lane, n)); if n.lane == k.lane { call.limited = true } }
         if c.magnetic, n.lane == 0, abs(n.start - at) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(n.start)), not \(Show.time(at)). Clips on other lanes can be anywhere.") }

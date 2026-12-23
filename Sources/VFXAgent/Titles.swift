@@ -111,7 +111,11 @@ enum Titles {
     static func aim(_ clips: [Clip], _ lane: Int?, up: Int? = nil, _ c: Comp, _ call: Call) -> (from: Int, to: Int?) {
         let seen = clips.filter { $0.kind != .audio }, all = (seen.isEmpty ? clips : seen).map(\.lane)
         guard let low = all.min(), let high = all.max() else { return (0, lane) }
-        if let up { return low < high && low * high > 0 && (low + up) * (high + up) <= 0 ? up < 0 ? (high, -1) : (low, 1) : (low, low + up) }
+        if let up {
+            // (With other clips beside it a title can lie on one side of the main lane, and those on the other.)
+            let enters = clips.contains { $0.lane + up == 0 && !parts($0.id, c).isEmpty }
+            return low < high && (enters || low * high > 0 && (low + up) * (high + up) <= 0) ? up < 0 ? (high, -1) : (low, 1) : (low, low + up)
+        }
         if lane == 0, low != 0, low < high, clips.contains(where: { !parts($0.id, c).isEmpty }) {
             call.warn("The main lane shows one clip at a time, and a title has several at once, so it lies above the main lane.")
             return (low, 1)

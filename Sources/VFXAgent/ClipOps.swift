@@ -211,6 +211,24 @@ struct Spot {
         if lane == nil, let now = p.comp(comp)?.clip(k.id)?.lane, now != from { call.warn("Another clip is in the way on \(Show.lane(from)), so \(k.id) went to \(Show.lane(now)).") }
     }
 
+    /// The same for several that keep their arrangement, each `up` lanes above where it was. (The clips of a title stay together, so they are left out.)
+    static func settle(_ clips: [Clip], up: Int, _ call: Call, _ comp: ID, in p: inout Project) {
+        for (lane, was) in Dictionary(grouping: clips.filter { $0.lane + up >= 0 }, by: { $0.lane + up }).sorted(by: { $0.key < $1.key }) {
+            guard let c = p.comp(comp), case let e = c.frame / 2, case let row = was.compactMap({ c.clip($0.id) }).filter({ Titles.parts($0.id, c).isEmpty }) else { return }
+            var high = row.filter { $0.lane > lane && Check.hides($0, at: $0.start + $0.duration / 2, p, c) }
+            while !high.isEmpty {
+                // (Copies can play at the same time, so each of those needs a lane.)
+                let next = high.reduce(into: [Clip]()) { all, k in if all.allSatisfy({ $0.end < k.start + e || $0.start > k.end - e }) { all.append(k) } }
+                high.removeAll { k in next.contains { $0.id == k.id } }
+                slideUnder(next.map(\.id), from: max(1, lane), call, comp, in: &p)
+                // (Those that had room there stay beside them.)
+                p.edit(comp) { c in
+                    for k in row where k.lane == lane { if let i = c.index(k.id), c.clips[i].lane == lane + 1, Timeline.isFree(lane, k.start, k.end, in: c, except: [k.id]) { c.clips[i].lane = lane } }
+                }
+            }
+        }
+    }
+
     static func slideUnder(_ ids: [ID], from lane: Int, _ call: Call, _ comp: ID, in p: inout Project) {
         let front = Edits.slideUnder(ids, from: lane, comp, in: &p)
         if !front.isEmpty { call.warn("\(Finder.some(front, 4)) \(front.count == 1 ? "stays" : "stay") in front of \(ids.count == 1 ? "it" : "them").") }
