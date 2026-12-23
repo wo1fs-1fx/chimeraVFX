@@ -476,7 +476,11 @@ final class Finder {
         }
         // "m10 “zebra25” video 1920×1080 0:04.00", "zebra25 (m10)": a line of the list as it stands there. (With two ids it is a list.)
         let words = Set(w.lowercased().split { !$0.isLetter && !$0.isNumber && !"/._-".contains($0) })
-        if words.count > 1, case let m = all.filter({ words.contains($0.id.lowercased()[...]) }), m.count == 1, k.contains(bare(m[0].name)) { return m }
+        if words.count > 1, case let m = all.filter({ words.contains($0.id.lowercased()[...]) }), m.count == 1, case let own = bare(m[0].name), k.contains(own) {
+            // (Nor when another name is in it: “m2 hills 2” is m2 or “hills 2”.)
+            let left = k.replacingOccurrences(of: own, with: " ").replacingOccurrences(of: m[0].id.lowercased(), with: " ")
+            if !all.contains(where: { let n = bare($0.name); return $0.id != m[0].id && n.count > 1 && (left.contains(n) || n.count > own.count && n.contains(own) && k.contains(n)) }) { return m }
+        }
         if w.contains("/") { let p = Tools.place(w).path; return all.filter { $0.path == p } }
         // “coast.wav” is another file than “coast.mp4”.
         let ending = (w as NSString).pathExtension, isFile = MediaProbe.kind(ending: ending) != nil
@@ -501,6 +505,8 @@ final class Finder {
     func called(_ w: String, like: Bool = false) -> [MediaItem] {
         let name = (w as NSString).lastPathComponent, k = Easing.key(name), kind = MediaProbe.kind(ending: (name as NSString).pathExtension)
         func stem(_ s: String) -> String { Easing.key((s as NSString).deletingPathExtension) }
+        // (“/a/x.mp4 then /a/y.mp4” are two, and the second alone would be half of what was asked for.)
+        if (w as NSString).deletingLastPathComponent.split(whereSeparator: { " \t\"'”’`".contains($0) }).contains(where: { MediaProbe.kind(ending: ($0 as NSString).pathExtension) != nil }) { return [] }
         let m = k.isEmpty ? [] : project.media.filter { Finder.file($0) == k }
         return m.isEmpty && like && kind != nil ? project.media.filter { $0.kind == kind && [stem($0.name), stem(($0.place as NSString).lastPathComponent)].contains(stem(name)) } : m
     }

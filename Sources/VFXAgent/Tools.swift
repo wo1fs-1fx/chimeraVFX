@@ -238,6 +238,8 @@ final class Tools: @unchecked Sendable {
                     continue
                 }
                 guard folder.boolValue, !["app", "photoslibrary", "fcpbundle"].contains(u.pathExtension.lowercased()) else { out.append(u.path); continue }
+                // (Everything on the disk was read and put on the timeline.)
+                if ["/", "/Users", "/Volumes", "/System", "/Library", "/Applications", NSHomeDirectory()].contains(u.path) { missing.append("“\(p)” is a folder with much more in it than the files for a video. Send the path of a file, or of the folder that they are in."); continue }
                 let names = try FileManager.default.contentsOfDirectory(atPath: u.path).filter { !$0.hasPrefix(".") }, media = MediaProbe.expand([u]).map(\.path)
                 // (A folder counts as one, and only when nothing in it can be used.)
                 let used = Set(media.map { $0.dropFirst(u.path.count).drop { $0 == "/" }.prefix { $0 != "/" } })
