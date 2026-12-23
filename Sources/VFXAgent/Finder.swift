@@ -171,13 +171,27 @@ final class Finder {
     func editable(one arg: String) throws -> Clip { try unlocked([try clip(arg)])[0] }
 
     func unlocked(_ list: [Clip]) throws -> [Clip] {
-        let free = list.filter { !$0.locked && !comp.lane($0.lane).locked }
+        let free = list.filter { !comp.isLocked($0) }
         if free.count == list.count { return list }
         let shut = list.filter { c in !free.contains { $0.id == c.id } }
-        let what = shut.allSatisfy(\.locked) ? "locked" : "on a locked lane"
-        if free.isEmpty { throw CommandError("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what), to keep \(shut.count == 1 ? "it" : "them") from being changed. Unlock with \(Show.call("set", ["clip": .string(shut[0].id), "set": ["locked": false]])) or set_lane, if that is wanted.") }
+        let what = shut.allSatisfy { comp.lane($0.lane).locked } ? "on a locked lane" : "locked"
+        if free.isEmpty { throw CommandError("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what), to keep \(shut.count == 1 ? "it" : "them") from being changed. Unlock with \(unlock(shut)), if that is wanted.") }
         call.warn("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what) and stayed as \(shut.count == 1 ? "it was" : "they were").")
         return free
+    }
+
+    /// The calls that unlock clips. On a locked lane it is the lane.
+    func unlock(_ shut: [Clip]) -> String {
+        let own = shut.filter(\.locked), lanes = Set(shut.map(\.lane).filter { comp.lane($0).locked }).sorted()
+        return ((own.isEmpty ? [] : [Show.call("set", ["clip": .string(own.map(\.id).joined(separator: ", ")), "set": ["locked": false]])]) + lanes.map { Finder.unlock($0, comp, project) }).joined(separator: " and ")
+    }
+    static func unlock(_ lane: Int, _ c: Comp, _ p: Project) -> String {
+        Show.call("set_lane", .object((["lane": .num(lane), "locked": false, "comp": c.id == p.main ? nil : .string(c.id)] as [String: JSON?]).compactMapValues { $0 }))
+    }
+
+    /// A lane that is locked takes nothing new.
+    static func open(_ lane: Int, _ c: Comp, _ p: Project, else other: String = "") throws {
+        if c.lane(lane).locked { throw CommandError("\(Show.big(Show.lane(lane))) is locked, so nothing can be put there. To unlock it: \(unlock(lane, c, p)).\(other)") }
     }
 
     private func words(_ j: JSON) throws -> [String] {

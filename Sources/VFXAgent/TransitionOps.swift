@@ -128,6 +128,11 @@ enum Transitions {
                     if side == "end" || side == "both", open(true) { cut(k, start: false) }
                 }
             }
+            /// A cut that is found without its clip can be on a locked lane.
+            func open() throws {
+                let free = Set(try f.unlocked(c.clips.filter { k in edges.contains { $0.clip == k.id } }).map(\.id))
+                edges.removeAll { !free.contains($0.clip) }
+            }
             /// The start or the end of the whole video: all that is seen then comes or goes together, and sound with it.
             func outer(_ start: Bool) throws {
                 let seen = c.clips.filter { $0.kind.isVisual && $0.enabled && !Timeline.isGap($0) }, edge = start ? 0 : seen.map(\.end).max() ?? c.duration
@@ -207,6 +212,7 @@ enum Transitions {
                 else if many, side == nil {
                     // Every cut between clips that touch; the two ends of the video stay clean.
                     for k in pictures { if let n = Timeline.neighbor(k, after: false, in: c), pictures.contains(where: { $0.id == n.id }) { cut(k, start: true) } }
+                    if edges.isEmpty, all, case let shut = cuts(c).map(\.clip).filter({ !f.spared.contains($0.id) }), !shut.isEmpty, shut.allSatisfy(c.isLocked) { _ = try f.unlocked(shut) }
                     if edges.isEmpty { throw CommandError("There are no cuts between these clips: \(Finder.some(list)). To let the whole video fade out at its end: \(Show.call("add_transition", ["project": .string(p.id), "clip": "all", "side": "end", "transition": .string(d.id)]))") }
                 } else {
                     ends(pictures)
@@ -221,7 +227,7 @@ enum Transitions {
             } else {
                 for k in main.dropFirst() where Timeline.neighbor(k, after: false, in: c) != nil { cut(k, start: true) }
                 guard !edges.isEmpty else { throw CommandError("Say which “clip” the transition leads to. \(f.roster())") }
-                if every == 1 { call.warn("No “clip” was named, so \(edges.count == 1 ? "the only cut" : "all \(edges.count) cuts") of the main lane got it.") }
+                if every == 1 { try open(); call.warn("No “clip” was named, so \(edges.count == 1 ? "the only cut" : "all \(edges.count) cuts") of the main lane got it.") }
             }
             // “Crossfade” joins two clips. At the start of the first one it was a fade out of black that nobody had asked for, and the cut stayed plain.
             if let n = name, d.id == dissolve.id, !Easing.key(n).hasPrefix("fade"), !Op.words(n).contains(where: ["in", "out"].contains), let first = main.first(where: { !Timeline.isGap($0) }), let i = edges.firstIndex(of: Edge(clip: first.id, start: true)),
@@ -234,9 +240,10 @@ enum Transitions {
             }
             guard edges.count >= every else { throw CommandError("There \(edges.count == 1 ? "is only one cut" : "are only \(edges.count) cuts") here, so “every” can't be \(every).") }
             edges = edges.enumerated().filter { ($0.offset + 1) % every == 0 }.map(\.element)
+            try open()
             // Where every cut had it before, "every": 2 can only mean that the others lose it. (One that had it alone was put there by somebody.)
             if every > 1, case let had = cuts(c), had.allSatisfy({ $0.clip.transitionIn?.type == d.id }) {
-                let spare = had.map(\.clip.id).filter { id in !edges.contains { $0.clip == id } }
+                let spare = had.map(\.clip).filter { k in !edges.contains { $0.clip == k.id } && !c.isLocked(k) }.map(\.id)
                 for id in spare { Edits.change(id, c.id, in: &p) { $0.transitionIn = nil } }
                 if !spare.isEmpty { call.warn("The other cuts had \(d.name) as well; it was taken off there: \(Read.list(spare)).") }
             }
@@ -384,7 +391,7 @@ enum Transitions {
                 if f.spared.contains(k.id) || o.map({ f.spared.contains($0.id) }) ?? false { return }
                 let name = o.map { "\(start ? $0.id : k.id) → \(start ? k.id : $0.id) at \(Show.time(start ? k.start : k.end))" } ?? "the \(start ? "start" : "end") of \(title.isEmpty ? k.id : "the title \(Titles.ids(title))")"
                 for (x, s) in [(k, start)] + (o.map { [($0, !start)] } ?? []) {
-                    guard let t = s ? x.transitionIn : x.transitionOut, !found.contains(where: { $0.clip == x.id && $0.start == s }) else { continue }
+                    guard let t = s ? x.transitionIn : x.transitionOut, !c.isLocked(x), !found.contains(where: { $0.clip == x.id && $0.start == s }) else { continue }
                     found.append(Found(clip: x.id, start: s, type: t.type, at: start ? k.start : k.end, name: name, joins: o != nil, lane: k.lane))
                 }
             }
@@ -394,6 +401,7 @@ enum Transitions {
                 found.removeAll { $0.type != only.id }
                 if found.isEmpty, !others.isEmpty { throw CommandError("Nothing was taken off: \(clips.count == 1 ? "\(clips[0].label) has" : "these \(clips.count) clips have") \(Read.list(others)) and no \(only.name). To take that off: \(call.again([:])).") }
             }
+            if found.isEmpty, case let shut = Titles.whole(try f.clips(), c).filter({ c.isLocked($0) && ($0.transitionIn ?? $0.transitionOut) != nil }), !shut.isEmpty { _ = try f.unlocked(shut) }
             if found.isEmpty { throw CommandError(!f.spared.isEmpty ? "Nothing was changed: there are no transitions but those of what is left out." : "\(clips.count == 1 ? "\(clips[0].label) has no transition" : "None of these \(clips.count) clips has a transition")\(side == "both" ? "" : " at the \(side)").") }
             func names(_ l: [Found]) -> [String] { l.reduce(into: []) { if !$0.contains($1.name) { $0.append($1.name) } } }
             var more = ""

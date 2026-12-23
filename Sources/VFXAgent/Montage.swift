@@ -356,12 +356,16 @@ enum Montage {
         call.progress(0.95, "Putting it together")
 
         let r: (ids: [ID], music: ID?, base: Double, markers: Int, joins: Int, project: Project) = try call.edit { p in
-            let raw = wish == nil && !p.mainComp.clips.isEmpty && isRaw(p.mainComp, p), replace = wish ?? raw
+            // (What is locked is to stay.)
+            let old = p.mainComp, shut = old.clips.filter(old.isLocked)
+            try Finder.open(0, old, p)
+            if wish == true, !shut.isEmpty { throw CommandError("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") locked, so this montage can't take \(shut.count == 1 ? "its" : "their") place. With \"replace\": false it comes after all there is. Or unlock \(shut.count == 1 ? "it" : "them"): \(Finder(project: p, comp: old, open: nil, call: call).unlock(shut)).") }
+            let raw = wish == nil && !p.mainComp.clips.isEmpty && shut.isEmpty && isRaw(p.mainComp, p), replace = wish ?? raw
             if raw { call.warn("The timeline only had these files as they are, uncut, so the montage took their place. With \"replace\": false it comes after them.") }
             let main = Timeline.lane(0, of: p.mainComp)
             if replace { p.mainComp.clips = []; p.mainComp.markers = [] }
             // Cut again, now to the music: nobody wants to see the same files a second time after the first.
-            let again = wish == nil && !raw && isDraft(main, p)
+            let again = wish == nil && !raw && !main.contains(where: \.locked) && isDraft(main, p)
             if again {
                 let gone = Set(main.map(\.id)), tune = song.map { s in Set(p.media.filter { $0.path == s.path }.map(\.id)) } ?? []
                 p.mainComp.clips.removeAll { k in gone.contains(k.id) || k.kind == .audio && k.media.map(tune.contains) ?? false || grade != nil && k.kind == .adjustment && k.effects.map(\.type) == [ChimeraFX.effect] }

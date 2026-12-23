@@ -230,7 +230,7 @@ import VFXCore
         #expect(try b.comp.clips.allSatisfy { $0.kind != .text })
         b.ok(["op": "delete", "clip": "all"])
         #expect(try b.comp.clips.isEmpty)
-        b.no(["op": "delete_clips", "clip": "all"])
+        #expect(b.ok(["op": "delete_clips", "clip": "all"]).message.contains("Nothing to delete"))
     }
 
     @Test func aCopyOverTheOriginal() throws {
