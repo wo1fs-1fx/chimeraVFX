@@ -347,6 +347,46 @@ import VFXCore
         #expect(Habits.op("blorp") == nil && Habits.op("") == nil)
     }
 
+    /// The name says what is to go. What is something else stays, and which one it is isn't guessed.
+    @Test func onlyWhatTheNameSaysIsDeleted() throws {
+        let b = try Bench.full(), was = try b.project
+        let text = #"To take out c4 “Hello”: delete_clips {"clip": "c4"}."#, video = #"To take out c1 “beach”: delete_clips {"clip": "c1"}."#, song = #"To take out c6 “song”: delete_clips {"clip": "c6"}."#
+        for w in ["remove_text", "remove_title", "delete_title", "remove_caption", "remove_overlay", "delete_overlay"] { b.no(["op": .string(w), "clip": "beach, c4"], "so nothing was deleted", text); b.no(["op": .string(w), "clip": "c1"], "so nothing was deleted", text, video) }
+        b.no(["op": "delete", "type": "text", "clip": "c1"], text, video)
+        b.no(["op": "batch", "ops": [["op": "remove_text", "clip": "c1"]]], text, video)
+        b.no(["op": "remove_music", "clip": "c1"], song, #"To silence c1 “beach”: set {"clip": "c1", "set": {"muted": true}}."#)
+        // (Neither picture lies over it, so none of them is offered.)
+        b.no(["op": "delete_image", "clip": "c1"], "The images are c3 “sunset” and c5 “tower”.", video)
+        for w in ["delete_music", "remove_song", "remove_background_music", "delete_audio"] { b.no(["op": .string(w)], song) }
+        b.no(["op": "delete_text"], text)
+        b.no(["op": "remove_layer", "layer": 1], #"On lane 1 is c4 “Hello”"#, #"delete_clips {"clip": "lane 1"}"#)
+        for w in ["delete_all", "clear_timeline", "delete_all_clips"] { b.no(["op": .string(w)], #"delete_clips {"clip": "all"}"#) }
+        #expect(try b.project == was)
+        // Named by its words it is certain. (“Delete Text” is a motion, too.)
+        for j: JSON in [["op": "delete_text", "text": "Hello"], ["op": "delete_text", "clip": "c4"], ["op": "clear_text", "clip": "c4"], ["op": "delete", "text": "Hello"], ["op": "erase", "clip": "c4"]] {
+            #expect(b.ok(j).message.hasPrefix("Deleted c4 “Hello”"), "\(j.string())")
+            b.ok(["op": "undo"])
+        }
+        #expect(b.ok(["op": "delete_song", "clip": "c6"]).message.hasPrefix("Deleted c6 “song”"))
+        b.no(["op": "delete_song"], #"set {"clip": "c1, c2", "set": {"muted": true}}"#)
+        for n in 1...3 { b.ok(["op": "add_text", "text": .string("Text \(n)"), "at": .num(n * 5), "duration": 1]) }
+        b.no(["op": "delete_text"], "There are 4 texts", "To take out all of them")
+        b.ok(["op": "remove_glow", "clip": "c1"])
+        #expect(try b.clip("c1").effects.map(\.type) == ["vignette"])
+    }
+
+    /// Whoever asks for a word like delete_scene doesn't mean the whole project.
+    @Test func aProjectGoesOnlyByItsName() {
+        _ = CommandEngine.library
+        for w in ["delete", "remove", "clear", "erase"] {
+            for n in ["music", "video", "song", "shot", "scene", "file", "background", "all", "track", "object", "sequence", "keyframe", "zoom", "stuff"] {
+                let word = "\(w)_\(n)", op = Habits.op(word)?.name ?? ""
+                #expect(op.isEmpty ? !CommandEngine.unknown(word).contains("delete_project") && !CommandEngine.unknown(word).contains("add_") : op != "delete_project", "\(word): \(op) \(CommandEngine.unknown(word))")
+            }
+        }
+        #expect(CommandEngine.unknown("delete_projects").contains("delete_project") && CommandEngine.unknown("delete_keyframe").contains("clear_animation") && CommandEngine.unknown("delete_clps").contains("Did you mean delete_clips"))
+    }
+
     @Test func adviceForWhatIsDifferentHere() throws {
         let b = try bench()
         for (word, tip) in [("crop", "cropLeft"), ("play", "contact_sheet"), ("add_track", "“lane”: 1"), ("add_watermark", "bottom right")] { b.no(["op": .string(word), "clip": "c1"], "There is no command “\(word)”", tip) }
