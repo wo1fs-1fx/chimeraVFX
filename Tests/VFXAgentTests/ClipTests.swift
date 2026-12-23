@@ -647,7 +647,7 @@ import VFXCore
         #expect(try b.comp.duration == 7)
         #expect(try b.comp.clips.count == 3)
         let still = try #require(try b.comp.clips.first { $0.props["timeRemap"] != nil })
-        b.no(["op": "set", "clip": .string(still.id), "speed": 2], "shows a still")
+        b.no(["op": "set", "clip": .string(still.id), "speed": 2], "shows one frame all the time, so it has no speed", #"clear_animation {"clip": "\#(still.id)", "property": "timeRemap"}"#)
         b.ok(["op": "undo"])
         // The answer to a ramp names the call for one slow speed. It takes the place of the ramp and shows the same part of the file.
         #expect(b.ok(["op": "speed_ramp", "clip": "c2", "style": "slow_down"]).message.contains(#"set {"clip": "c2", "set": {"speed": 0.5}}"#))
@@ -666,6 +666,32 @@ import VFXCore
         #expect(d.message.contains(sound.id) && sound.lane == -1)
         #expect(try b.clip("c2").muted)
         b.no(["op": "speed_ramp", "clip": "c2", "style": "wavy"], "wavy")
+    }
+
+    /// Another speed, another ramp or none leave a clip the part of its file that it plays now, and the way round. What was cut off doesn't come back.
+    @Test func aRampKeepsThePartAndTheWayRound() throws {
+        let b = try Bench.trip(), beach = JSON.string(Material.beach.path), k = JSON.string(b.ok(["op": "add_clip", "media": beach]).clip)
+        func ends() throws -> [Double] { let k = try b.clip("c2"); return [k.sourceTime(at: 0), k.sourceTime(at: k.duration)] }
+        func near(_ a: [Double], _ b: [Double]) -> Bool { zip(a, b).allSatisfy { abs($0 - $1) < 0.1 } }
+        for back in [false, true] {
+            b.ok(["op": "set", "clip": k, "set": ["in": 0, "duration": 6, "reversed": .bool(back)]])
+            b.ok(["op": "speed_ramp", "clip": k, "style": "fast_to_slow"])
+            b.ok(["op": "trim", "clip": k, "duration": 1])
+            let part = try ends()
+            #expect(near(part, back ? [6, 3.5] : [0, 2.5]), "backwards \(back): \(part)")
+            for change in [["op": "speed_ramp", "clip": k, "style": "slow_to_fast"], ["op": "set", "clip": k, "set": ["speed": 1]], ["op": "set", "clip": k, "set": ["speed": 0.5]]] as [JSON] {
+                let r = b.ok(change), now = try ends(), once = try b.comp
+                #expect(near(now, part), "\(change.string()), backwards \(back): \(now), \(r.message)")
+                b.ok(change)
+                #expect(try b.comp == once, "\(change.string()) twice, backwards \(back)")
+                b.ok(["op": "undo"])
+            }
+            let r = b.ok(["op": "clear_animation", "clip": k]), now = try ends()
+            #expect(near(now, back ? [6, 5] : [0, 1]) && r.message.contains(back ? "plays backwards at normal speed again" : "plays at normal speed again"), "\(now), \(r.message)")
+        }
+        // The hold of a still is no movement.
+        let still = JSON.string(b.ok(["op": "freeze_frame", "clip": k, "at": 0.5]).clip)
+        #expect(b.ok(["op": "clear_animation", "clip": still]).message.hasPrefix("Nothing moves there"))
     }
 
     /// A frame that is held looks like the clip at that moment, whatever moves it. A speed ramp turned round shows the same part.

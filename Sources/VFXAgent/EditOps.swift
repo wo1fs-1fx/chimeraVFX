@@ -1427,8 +1427,9 @@ enum Editing {
             let f = try call.finder(p), k = try f.editable(one: "clip"), c = f.comp
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only videos, sound and groups have a speed.") }
             let full = Timeline.sourceLength(k, in: p) ?? .infinity
-            // Without the ramp it may have now. (Rounded as in the file, so that the same ramp again changes nothing.)
-            let from = (k.props["timeRemap"]?.keys.first?.v.number ?? k.sourceIn).tidy, to = min(full, (k.props["timeRemap"]?.keys.last?.v.number ?? k.sourceIn + k.sourceDuration).tidy)
+            if Edits.shown(k).isStill { throw Edits.noSpeed(k) }
+            // The part it plays now, the same way round.
+            let was = Edits.played(k, c), from = was.from, to = min(full, was.to), back = k.playsBackwards, most = back ? from + to : full
             guard to - from > c.frame * 4 else { throw CommandError("\(k.label) is too short for a speed ramp.") }
             // Time in the clip, second of the file, speed there.
             var keys: [(t: Double, s: Double, v: Double)] = []
@@ -1446,7 +1447,7 @@ enum Editing {
                 if let s = j.text, !s.contains(where: \.isNumber) { return TimeText.read(j, rate: c.rate, length: 1) }
                 guard part(j) == nil, let t = TimeText.read(j, rate: c.rate, length: k.duration) else { return part(j) }
                 if t < c.frame / 2 || t > k.duration - c.frame / 2 { return t < c.frame / 2 ? 0 : 1 }
-                let x = k.props["timeRemap"] == nil ? t / k.duration : ((k.sourceTime(at: t) - from) / (to - from)).clamped(0, 1)
+                let x = k.props["timeRemap"] == nil ? t / k.duration : ((back ? to - k.sourceTime(at: t) : k.sourceTime(at: t) - from) / (to - from)).clamped(0, 1)
                 call.warn("“time”: \(Read.quoted(j)) stands beside percents, so it was read as \((x * 100).short)%: what \(k.id) showed at \(Show.seconds(t)).")
                 return x
             }
@@ -1482,25 +1483,28 @@ enum Editing {
             guard let last = keys.last else { throw CommandError("The ramp has no points.") }
             // Goes on until the footage it showed before is used up, never past the end of the file.
             if last.s < to - 1e-6 { keys.append((last.t + (to - last.s) / last.v, to, last.v)) }
-            if let i = keys.firstIndex(where: { $0.s > full + 1e-6 }), i > 0 {
-                let a = keys[i - 1], b = keys[i], left = full - a.s, k2 = smooth ? (b.v - a.v) / max(1e-9, b.t - a.t) : 0
+            if let i = keys.firstIndex(where: { $0.s > most + 1e-6 }), i > 0 {
+                let a = keys[i - 1], b = keys[i], left = most - a.s, k2 = smooth ? (b.v - a.v) / max(1e-9, b.t - a.t) : 0
                 let d = abs(k2) < 1e-9 ? left / a.v : ((a.v * a.v + 2 * k2 * left).squareRoot() - a.v) / k2
-                keys = Array(keys[..<i]) + (d > 1e-6 ? [(a.t + d, full, a.v + k2 * d)] : [])
-                call.warn("The file ends before the last points of the ramp, so the clip ends there.")
+                keys = Array(keys[..<i]) + (d > 1e-6 ? [(a.t + d, most, a.v + k2 * d)] : [])
+                call.warn("\(back ? "It gets to the start of the file" : "The file ends") before the last points of the ramp, so the clip ends there.")
             }
             let end = c.snapToFrame(keys[keys.count - 1].t)
-            var q = Prop(.number(from))
+            /// (Backwards it goes down from the last second of the part, just as fast.)
+            func second(_ s: Double) -> Double { back ? from + to - s : s }
+            func pace(_ v: Double) -> Double { back ? -v : v }
+            var q = Prop(.number(second(from)))
             for (i, x) in keys.enumerated() {
                 // Two speeds at one place: it gets there with the first and goes on with the other.
                 if let z = q.keys.last, x.t - z.t < 1e-6 {
-                    if smooth { q.keys[q.keys.count - 1].outEase = [Ease(speed: i == keys.count - 1 ? 0 : x.v)] }
+                    if smooth { q.keys[q.keys.count - 1].outEase = [Ease(speed: i == keys.count - 1 ? 0 : pace(x.v))] }
                     continue
                 }
-                var n = Keyframe(x.t, .number(x.s))
+                var n = Keyframe(x.t, .number(second(x.s)))
                 if smooth {
                     // One third of the way with these speeds makes the speed change evenly.
                     n.into = .bezier; n.out = .bezier
-                    n.intoEase = [Ease(speed: x.v)]; n.outEase = [Ease(speed: i == keys.count - 1 ? 0 : x.v)]
+                    n.intoEase = [Ease(speed: pace(x.v))]; n.outEase = [Ease(speed: i == keys.count - 1 ? 0 : pace(x.v))]
                 }
                 q.keys.append(n)
             }
@@ -1529,7 +1533,7 @@ enum Editing {
         let filled = k?.slowMotion == .opticalFlow ? " Between its frames new ones are made, so it moves smoothly where it is slow (“slowMotion”: “opticalFlow”)." : ""
         // (First, because who says "slow down" mostly means one slow speed.)
         let tip = ["slow", "slowdown", "slowmo"].contains(Easing.key(call["style"]?.text ?? "")) ? "This is a ramp: \(points.isEmpty ? "\(id) starts fast and ends slow" : "the speed of \(id) changes, as “points” says"). For slow motion all through instead: \(Show.call("set", ["clip": .string(id), "set": ["speed": 0.5]])).\n" : ""
-        return CommandResult("\(tip)\(k?.label ?? id) now runs at \(speeds). It is \(Show.seconds(k?.duration ?? 0)) long (was \(Show.seconds(was))).\(filled)", data: data([id], ["duration": .number((k?.duration ?? 0).tidy)]))
+        return CommandResult("\(tip)\(k?.label ?? id) now runs \(k?.playsBackwards ?? false ? "backwards " : "")at \(speeds). It is \(Show.seconds(k?.duration ?? 0)) long (was \(Show.seconds(was))).\(filled)", data: data([id], ["duration": .number((k?.duration ?? 0).tidy)]))
     }
 
     static func replace(_ call: Call) throws -> CommandResult {

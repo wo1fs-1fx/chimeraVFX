@@ -636,12 +636,13 @@ struct Setter {
             if s == 1 { return "" }
             throw CommandError("\(k.label) is \(k.article) clip: only video, sound and nested compositions have a speed. Change its “duration” instead.")
         }
-        if let c = p.comp(comp), let ramp = k.props["timeRemap"]?.keys, let a = ramp.first?.v.number, let b = ramp.last?.v.number {
-            // One speed takes the place of a ramp and shows the same part of the file.
-            guard b - a > c.frame else { throw CommandError("\(k.label) shows a still or runs backwards by its keyframes for time, so it has no single speed. Remove them first: \(Show.call("clear_animation", ["clip": .string(k.id), "property": "timeRemap"])).") }
+        if let c = p.comp(comp), k.hasTimeCurve {
+            // One speed takes the place of a ramp and shows the same part of the file, the same way round.
+            if Edits.shown(k).isStill { throw Edits.noSpeed(k) }
+            let part = Edits.played(k, c), back = k.playsBackwards
             for i in [k.id] + Edits.twins(k, c).map(\.id) {
-                Edits.change(i, comp, in: &p) { $0.props["timeRemap"] = nil; $0.sourceIn = a; $0.speed = 1; $0.reversed = false }
-                Timeline.setLength(i, c.snapToFrame(b - a), comp: comp, in: &p)
+                Edits.change(i, comp, in: &p) { $0.props["timeRemap"] = nil; $0.sourceIn = part.from; $0.speed = 1; $0.reversed = back }
+                Timeline.setLength(i, c.snapToFrame(part.to - part.from), comp: comp, in: &p)
             }
             guard let even = p.comp(comp)?.clip(k.id) else { return "" }
             let said = try speed(even, s, in: &p)
