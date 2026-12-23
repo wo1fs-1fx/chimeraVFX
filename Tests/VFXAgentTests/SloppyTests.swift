@@ -456,7 +456,7 @@ import VFXCore
         b.ok(["op": "hide_text", "clip": "c6"])
         #expect(try !b.clip("c6").enabled && b.comp.clips.allSatisfy { $0.transitionIn == nil && $0.transitionOut == nil && $0.effects.isEmpty })
         // What makes one, shows it, takes it away or puts another file in its place has words of its own.
-        for (w, op) in ["set_portrait": "update_project", "list_videos": "list_media", "check_video": "check", "get_errors": "check", "unnest_sequence": "ungroup", "denoise_audio": "add_effect", "split_screen_transition": "add_transition", "insert_text": "add_text", "get_texts": "get_clip", "get_captions": "get_clip", "delete_title": "delete_clips", "replace_image": "replace_media", "mute_layer": "set_lane", "crossfade_clip": "add_transition", "blur_clip": "add_effect"] { #expect(Habits.op(w)?.name == op, "\(w)") }
+        for (w, op) in ["set_portrait": "update_project", "list_videos": "list_media", "check_video": "check", "get_errors": "check", "unnest_sequence": "ungroup", "split_timeline": "split", "show_effect": "describe_effect", "denoise_audio": "add_effect", "split_screen_transition": "add_transition", "insert_text": "add_text", "get_texts": "get_clip", "get_captions": "get_clip", "delete_title": "delete_clips", "replace_image": "replace_media", "mute_layer": "set_lane", "crossfade_clip": "add_transition", "blur_clip": "add_effect"] { #expect(Habits.op(w)?.name == op, "\(w)") }
         #expect(Habits.op("split_audio") == nil && Habits.op("align_audio") == nil)
         // Two pictures beside each other are no transition of that name.
         b.no(["op": "split_screen", "clips": ["c1", "c2"]], "with “lane”: 1")
@@ -506,6 +506,12 @@ import VFXCore
         b.no(["op": "move", "clip": "c6"], "For its place in the picture: set {\"clip\": \"c6\", \"position\": \"top right\"}")
     }
 
+    /// Nothing of a refused call has happened, so the text is called what it was.
+    @Test func aRefusedTextKeepsItsName() throws {
+        let b = try bench()
+        b.no(["op": "set", "clip": "c6", "text": "Ben", "role": "Chef"], "c6 “Hello” is a text clip and has no “role”")
+    }
+
     @Test func whatHasTheIdOfAClipIsOne() throws {
         let b = try bench()
         b.ok(["op": "set", "text_id": "c6", "opacity": 50]); b.ok(["op": "set", "layer": "c2", "opacity": 40]); b.ok(["op": "trim", "video_id": "c5", "end": 9])
@@ -513,6 +519,9 @@ import VFXCore
         #expect(b.ok(["op": "delete_clips", "element_id": "c4"]).warnings.contains("“element_id” was taken as “clip”."))
         b.ok(["op": "add_effect", "clip": "c1", "effect": "glow"]); b.ok(["op": "copy_effects", "video_id": "c1", "to": "c2"])
         #expect(try b.clip("c2").effects.map(\.type) == ["glow"])
+        // The words in “set”, as set takes them
+        let t = b.ok(["op": "add_text", "set": ["text": "Late", "size": 40], "at": 9]).clip
+        #expect(try b.clip(t).says == "Late" && number(b, t, "size") == 40)
         // Two of them don't say which, and a number is a lane.
         b.no(["op": "set", "text_id": "c6", "video_id": "c2", "opacity": 10], "“text_id”")
         b.no(["op": "set", "layer": 1, "opacity": 10], "set needs “clip”")
@@ -580,8 +589,10 @@ import VFXCore
     }
 
     /// Whoever asks for a word like delete_scene doesn't mean the whole project.
-    @Test func aProjectGoesOnlyByItsName() {
-        _ = CommandEngine.library
+    @Test func aProjectGoesOnlyByItsName() throws {
+        let b = try bench()
+        // An empty project is still there.
+        for w in ["clear_project", "empty_project", "reset_project", "clear_timeline"] { #expect(b.no(["op": .string(w)], "To take everything off the timeline: delete_clips {\"clip\": \"all\"}. The files stay in the project.").message.contains("delete_project") == false) }
         for w in ["delete", "remove", "clear", "erase"] {
             for n in ["music", "video", "song", "shot", "scene", "file", "background", "all", "track", "object", "sequence", "keyframe", "zoom", "stuff"] {
                 let word = "\(w)_\(n)", op = Habits.op(word)?.name ?? ""
