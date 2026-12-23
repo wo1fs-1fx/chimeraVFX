@@ -376,11 +376,13 @@ extension FrameContext {
             // It shows its own frames. Slowed down it is drawn in between them: each of them several times would stutter.
             let slow = abs(e.pictureTime(clip, at: t + comp.frame) - now) < comp.frame * 0.999
             let time = slow && abs(inner.rate.time(ofFrame: own) - now) > .sameTime ? now.clamped(0, last) : inner.rate.time(ofFrame: own)
-            h.combine(time); h.combine(crop); h.combine(fingerprint)
+            // Then the videos in it are between their pictures, too.
+            let step = slow ? strides(of: clip, comp, at: t).min() : nil
+            h.combine(time); h.combine(crop); h.combine(fingerprint); h.combine(step)
             return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), draw: { mask in
-                let outside = self.depth
-                self.nest.append((clip.id, comp.id)); self.depth = 0
-                defer { self.nest.removeLast(); self.depth = outside }
+                let outside = (self.depth, self.stride)
+                self.nest.append((clip.id, comp.id)); self.depth = 0; self.stride = step
+                defer { self.nest.removeLast(); (self.depth, self.stride) = outside }
                 let p = try self.compose(inner, at: time, scale: Double(w) / Double(inner.width))
                 for (k, m) in self.evaluator(inner).errors { self.problems[k] = "expression: \(m)" }
                 return try self.finished(p.tex, width: w, height: h2, scale: d, crop: crop, mask: mask(0))

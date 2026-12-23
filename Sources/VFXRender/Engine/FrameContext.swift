@@ -24,6 +24,8 @@ public final class FrameContext {
     var depth = 0
     /// The clips that play the compositions we are in, from the outside in, and the compositions they are in.
     var nest: [(clip: ID, comp: ID)] = []
+    /// How far the composition we are in gets from one frame to the next, where it is played slowly. Else that is its own frame.
+    var stride: Double?
     /// How often something had to do that isn't quite right: a frame near the one asked for, a file that can't be read now. What was
     /// made with it isn't kept.
     var guesses = 0

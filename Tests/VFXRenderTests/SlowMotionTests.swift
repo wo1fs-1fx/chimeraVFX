@@ -107,6 +107,22 @@ import Testing
         }
     }
 
+    /// Also in a composition that is itself played slowly: the video in it is at its own pace there, and still between its pictures.
+    @Test func insideWhatPlaysSlowly() throws {
+        let engine = RenderEngine(media: Reel(Self.beat(30), Self.ball))
+        for way in [SlowMotion.repeatFrames, .opticalFlow] {
+            var p = project(way, speed: 1), k = Clip(id: "n", kind: .comp, duration: 2)
+            var inner = try #require(p.comp("main"))
+            inner.id = "inner"; k.comp = "inner"; k.speed = 0.4
+            p.comps.append(inner)
+            p.edit("main") { $0.clips = [k] }
+            for f in [6, 7, 8, 9, 11] {
+                let at = Double(f) / 30 * 0.4, seen = way == .opticalFlow ? at : (at * 30 + 1e-6).rounded(.down) / 30, m = try middle(shot(p, engine, f))
+                #expect(abs(m - (100 + 480 * seen)) < 0.9, "\(way), \(f): \(m), not \(100 + 480 * seen)")
+            }
+        }
+    }
+
     /// Where the pictures come at uneven times it goes by those. One that stays for long, as in recordings of a screen, does so.
     @Test func picturesAtTheirTimes() throws {
         let reel = Reel([0, 1, 2, 4, 5, 5.5, 7, 8, 9, 10, 11, 12, 36, 37, 38, 39].map { $0 / 30 }, Self.ball), engine = RenderEngine(media: reel)

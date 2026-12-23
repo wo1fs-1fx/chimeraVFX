@@ -387,6 +387,14 @@ import VFXCore
         let new = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "speed": 0.5, "slowMotion": "opticalFlow"])
         #expect(try b.clip(#require(new.data["clip"]?.text)).slowMotion == .opticalFlow && !new.message.contains("“slowMotion”"), "\(new)")
         #expect(b.ok(["op": "add_clip", "media": .string(Material.beach.path), "speed": 0.5]).message.contains("“slowMotion”"))
+        // Videos in a nested composition that is slowed down need it themselves, and the answers say so.
+        b.ok(["op": "set", "clip": "c2", "set": ["speed": 1, "slowMotion": "repeatFrames"]])
+        let nest = try #require(b.ok(["op": "group_clips", "clip": "c2", "name": "Day"]).data["clip"]?.text), inner = try #require(b.clip(nest).comp)
+        #expect(b.ok(["op": "set", "clip": .string(nest), "speed": 0.5]).message.contains(#""slowMotion": "opticalFlow""#))
+        b.no(["op": "set", "clip": .string(nest), "slowMotion": "opticalFlow"], #""comp": "\#(inner)""#)
+        let set = b.ok(["op": "set", "clip": "videos", "comp": .string(inner), "slowMotion": "opticalFlow"])
+        #expect(try set.warnings.isEmpty && #require(b.project.comp(inner)).clips.allSatisfy { $0.slowMotion == .opticalFlow }, "\(set)")
+        b.no(["op": "set", "clip": .string(nest), "slowMotion": "opticalFlow"], "smooth however slow")
     }
 
     @Test func speedAndFreeze() throws {

@@ -28,12 +28,21 @@ enum SlowMotionWords {
     /// Whether some frames of the composition fall between two of the clip's own.
     static func isBetween(_ k: Clip, _ p: Project, _ c: Comp) -> Bool {
         guard k.kind == .video, !k.hasTimeCurve, let fps = p.item(k.media)?.fps, fps > 0 else { return k.kind == .video }
+        // (At its own pace in a composition that is played slowly.)
+        if p.comps.contains(where: { $0.clips.contains { $0.kind == .comp && $0.comp == c.id && ($0.speed < 1 || $0.hasTimeCurve) } }) { return true }
         let pace = k.speed * fps / c.fps
         return pace < 0.5 || abs(pace - pace.rounded()) > 0.01
     }
 
+    /// What makes the videos in a nested composition smooth when that plays slowly. nil when there are none that repeat their frames.
+    static func inside(_ k: Clip, _ p: Project) -> String? {
+        guard k.kind == .comp, let c = p.comp(k.comp), c.clips.contains(where: { $0.kind == .video && $0.slowMotion == .repeatFrames }) else { return nil }
+        return Show.call("set", ["clip": "videos", "comp": .string(c.id), "slowMotion": .string(SlowMotion.opticalFlow.rawValue)])
+    }
+
     /// What makes a clip smooth that got slow and repeats its frames.
     static func tip(_ k: Clip, _ p: Project, _ c: Comp) -> String? {
+        if k.speed < 1, let call = inside(k, p) { return "the videos in it show each of their frames several times until this makes new ones: \(call)" }
         guard k.kind == .video, k.speed < 1, k.slowMotion == .repeatFrames, isBetween(k, p, c) else { return nil }
         return "“slowMotion”: “opticalFlow” makes new frames where it shows each of its own several times"
     }
@@ -55,7 +64,10 @@ extension Setter {
             p = q
             return [slowed, filled].filter { !$0.isEmpty }.joined(separator: ", ")
         }
-        if k.kind == .comp { throw NotFor("\(k.label) is a nested composition: it is drawn in between by itself, so it is smooth however slow it plays.") }
+        if k.kind == .comp {
+            guard let call = SlowMotionWords.inside(k, p) else { throw NotFor("\(k.label) is a nested composition: it is drawn in between by itself, so it is smooth however slow it plays.") }
+            throw NotFor("\(k.label) is a nested composition: titles and movements in it are smooth however slow it plays. Its videos need the setting themselves: \(call).")
+        }
         guard k.kind == .video else { throw NotFor("\(k.label) is \(k.article) clip: “slowMotion” is for videos.") }
         return change(way, &p)
     }

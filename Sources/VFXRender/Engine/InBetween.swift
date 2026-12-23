@@ -72,14 +72,19 @@ extension FrameContext {
     func moment(of clip: Clip, _ item: MediaItem, _ comp: Comp, at t: Double) -> (now: Double, next: Double?, part: Double) {
         let e = evaluator(comp), now = e.pictureTime(clip, at: t)
         guard clip.slowMotion != .repeatFrames, let way = engine.media?.way(item, project: project.id, at: now) else { return (now, nil, 0) }
-        // How far it gets from frame to frame: with the one before and the one after.
-        let steps = [t - comp.frame, t + comp.frame].filter { $0 > -.sameTime && $0 < clip.duration - .sameTime }.map { abs(e.pictureTime(clip, at: $0) - now) }
+        let steps = strides(of: clip, comp, at: t)
         // Where it stands still it is one picture as it was taken.
         if !steps.contains(where: { $0 > 1e-6 }) || steps.contains(where: { $0 < 1e-6 }) { return (way.part > 0.499 ? way.next : now, nil, 0) }
         // At the pace of its pictures each of them shows once, also when they never fall exactly on a frame.
         if way.rate > 0, steps.allSatisfy({ let n = $0 * way.rate; return n > 0.5 && abs(n - n.rounded()) < 0.01 }) { return (now, nil, 0) }
         if way.part < 0.02 || way.part > 0.98 { return (way.part > 0.5 ? way.next : now, nil, 0) }
         return (now, way.next, way.part)
+    }
+
+    /// How far a clip gets in what it plays from frame to frame: with the one before and the one after.
+    func strides(of clip: Clip, _ comp: Comp, at t: Double) -> [Double] {
+        let e = evaluator(comp), now = e.pictureTime(clip, at: t), frame = stride ?? comp.frame
+        return [t - frame, t + frame].filter { $0 > -.sameTime && $0 < clip.duration - .sameTime }.map { abs(e.pictureTime(clip, at: $0) - now) }
     }
 
     /// The ways between two pictures of the same size. `pair` stands for the two.
