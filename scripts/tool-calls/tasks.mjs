@@ -166,10 +166,10 @@ async function seen(x, p, clips, { much = 0.2, ...options }) {
 /// A song that is softer than this, a twentieth of how loud it was recorded, can't be heard under anything.
 const audible = 0.01
 
-/// The videos that don't fill the frame.
-async function barred(x, p) {
-  const l = shots(p), frames = await film(x, p, { fps: 1, change: c => l.includes(c) ? [painted(c, '#FF0000')] : [] })
-  return l.filter(c => { const f = at(frames, c.start + c.duration / 2); return !f || !everyPixel(f, r => r > 40) }).map(c => source(p, c))
+/// The videos that don't fill the frame, or `part` of it (see everyPixel).
+async function barred(x, p, part) {
+  const l = shots(p), frames = await film(x, p, { fps: 4, change: c => l.includes(c) ? [painted(c, '#FF0000')] : [] })
+  return l.filter(c => { const f = at(frames, c.start + c.duration / 2); return !f || !everyPixel(f, r => r > 40, part) }).map(c => source(p, c))
 }
 
 /// An exported file in a project of its own: size, length, sound, and whether it shows and plays the same as the project it was made from.
@@ -286,9 +286,11 @@ export default ({ clips }) => {
         const p = named(x.home, 'beat'), l = shots(p), song = clipsOf(p).filter(c => c.kind === 'audio' && source(p, c) === 'song'), shown = await seen(x, p, l, { fps: 4 })
         // (cut_to_beat lets shots move a little by itself, mutes them and leaves markers. And a glitch can also be an effect on them.)
         const shot = /^(new|scale|position|rotation|motionBlur|muted|volume|transition|effect .*(glitch|rgb|static|pixel|jitter|signal))/i, free = { project: /^(markers|length)$/, song: /^(new|volume|fade|transition)/, coast: shot, hills60: shot, zebra25: shot, parrot2398: shot }
+        // (A little is a little: in the middle of each shot the frame is full, but for its edges.)
+        const { more, idle } = beside(x, { free }), small = [...new Set(await barred(x, p, 0.4))].map(n => `“${n}” doesn't fill the frame`)
         // What is on the cut before each shot but the first. It can belong to either side.
         return {
-          ...beside(x, { free }), l, song, heard: await sound(x, p, c => song.includes(c) ? [c] : []), hidden: l.filter(c => !shown.some(t => near(t, c.start + c.duration / 2, 0.2))),
+          idle, more: [...more, ...small], l, song, heard: await sound(x, p, c => song.includes(c) ? [c] : []), hidden: l.filter(c => !shown.some(t => near(t, c.start + c.duration / 2, 0.2))),
           files: l.map(c => source(p, c)), cuts: l.slice(1).map((c, i) => (c.transitionIn || l[i].transitionOut)?.type), length: last(clipsOf(p)),
         }
       },
