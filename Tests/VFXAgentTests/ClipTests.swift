@@ -598,6 +598,25 @@ import VFXCore
         #expect(g.message.contains("opacity: 0:00.00 100%") && g.message.contains("0:02.00 0%"))
     }
 
+    /// Mirrored, a clip with a zoom lost it, and was wider than high.
+    @Test func aMirroredClipKeepsItsZoom() throws {
+        let b = try Bench.colors()
+        func scale() throws -> [[Double]] { try b.clip("c1").prop("scale").keys.map { $0.v.components ?? [] } }
+        b.ok(["op": "animate", "clip": "c1", "property": "scale", "keyframes": [["time": 0, "value": 100], ["time": 1, "value": 130], ["time": 2, "value": 120]], "ease": "smooth"])
+        let old = try b.clip("c1").prop("scale")
+        let r = b.ok(["op": "flip", "clip": "c1"])
+        #expect(try scale() == [[-100, 100], [-130, 130], [-120, 120]] && r.message.contains("mirrored left to right, and the 3 keyframes of its scale stay"), "\(r.all)")
+        // On the way it is as large as it was, too.
+        let new = try b.clip("c1").prop("scale")
+        for t in [0.3, 0.8, 1.2, 1.7] { #expect(abs(new.keyed(at: t, path: false).point.x + old.keyed(at: t, path: false).point.x) < 1e-6) }
+        b.ok(["op": "set", "clip": "c1", "set": ["flip": "vertical"]])
+        #expect(try scale()[1] == [-130, -130])
+        #expect(b.ok(["op": "set", "clip": "c1", "set": ["flip": false]]).message.contains("no longer mirrored left to right and top to bottom"))
+        #expect(try b.clip("c1").prop("scale") == old && b.ok(["op": "set", "clip": "c1", "set": ["flip": false]]).message.contains("like that already"))
+        // One side alone takes the movement of both, and that is said.
+        #expect(b.ok(["op": "set", "clip": "c1", "set": ["scale.x": 50]]).warnings.contains { $0.contains("scale of c1 had 3 keyframes; they were removed so that 50, 100% holds") })
+    }
+
     @Test func fadesAreForPicturesToo() throws {
         let b = try Bench.colors()
         b.ok(["op": "set", "clip": "c1", "set": ["fadeIn": 0.5, "fade_out": 0.5]])

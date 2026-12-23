@@ -128,7 +128,9 @@ struct Setter {
         let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), note: call.warn), over: old)
         if !prop.keys.isEmpty {
             if Setter.rests(prop, at: new, k) { call.warn("\(slot.name) of \(id) is \(slot.show(new)) already when its movement is over, so that stays. clear_animation removes it."); return nil }
-            call.warn("\(slot.name) of \(id) had \(Read.count(prop.keys.count, "keyframe")); they were removed so that \(slot.show(new)) holds for the whole clip. To change a movement use animate; undo brings it back.")
+            // (The keyframes of a scale are for both of its sides.)
+            let whole = slot.part == nil ? slot.name : String(slot.name.dropLast(2))
+            call.warn("\(whole) of \(id) had \(Read.count(prop.keys.count, "keyframe")); they were removed so that \(Show.value(new, slot.spec)) holds for the whole clip. To change a movement use animate; undo brings it back.")
         } else if prop.expression != nil { call.warn("\(slot.name) of \(id) also has an expression, which still runs on top of the new value (clear_animation removes it).") }
         let was = prop
         prop.keys = []
@@ -352,6 +354,7 @@ struct Setter {
             guard k.spec("scale") != nil else { return nil }
             let s = k.prop("scale").value.point, word = Easing.key(v.text ?? "")
             let up = key.hasSuffix("v") || key.hasSuffix("vertical") || word.hasPrefix("v") || word == "y", both = word == "both"
+            if !k.prop("scale").keys.isEmpty { return turned(k, v.bool == false ? nil : both ? [true, true] : [!up, up], in: &p) }
             if v.bool == false { return try each([("scale.x", .number(abs(s.x))), ("scale.y", .number(abs(s.y)))]) }
             return try each((up ? [] : [("scale.x", .string("\(-s.x)%"))]) + (up || both ? [("scale.y", .string("\(-s.y)%"))] : []))
         case "width", "height", "w", "h":
@@ -440,6 +443,22 @@ struct Setter {
         case _ where Setter.effects[key] != nil && k.kind.isVisual && (k.spec(key) == nil || key == "shadow"): return try effect(k, key, v, f, in: &p)
         default: return nil
         }
+    }
+
+    /// Mirrors a clip whose scale has keyframes: each of them is turned, so it grows or shrinks as before. nil for the sides turns back what is mirrored.
+    private func turned(_ k: Clip, _ sides: [Bool]?, in p: inout Project) -> String {
+        var s = k.prop("scale")
+        func isBack(_ i: Int) -> Bool { s.keys.reduce(0) { $0 + (i == 0 ? $1.v.point.x : $1.v.point.y) } < 0 }
+        let turn = sides ?? [isBack(0), isBack(1)]
+        func eases(_ e: [Ease]) -> [Ease] { (e.count == 1 ? [e[0], e[0]] : e).enumerated().map { i, x in turn[i] ? Ease(speed: -x.speed, influence: x.influence) : x } }
+        func way(_ v: Value) -> Value { .point(Vec2(v.point.x * (turn[0] ? -1 : 1), v.point.y * (turn[1] ? -1 : 1))) }
+        guard turn.contains(true) else { return "" }
+        for i in s.keys.indices { (s.keys[i].v, s.keys[i].intoEase, s.keys[i].outEase) = (way(s.keys[i].v), eases(s.keys[i].intoEase), eases(s.keys[i].outEase)) }
+        s.value = way(s.value)
+        Edits.change(k.id, comp, in: &p) { $0.props["scale"] = s }
+        func names(_ l: [Int]) -> String { Read.list(l.map { $0 == 0 ? "left to right" : "top to bottom" }) }
+        let some = [0, 1].filter { turn[$0] }, now = some.filter(isBack)
+        return "\(now.isEmpty ? "no longer mirrored \(names(some))" : "mirrored \(names(now))"), and the \(Read.count(s.keys.count, "keyframe")) of its scale \(s.keys.count == 1 ? "stays" : "stay")"
     }
 
     /// What people ask for like a property though an effect does it, and the setting that a bare number is for.
