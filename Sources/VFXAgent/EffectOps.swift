@@ -1321,7 +1321,8 @@ public enum Effects {
                let x = call.handed(to: "apply_look", without: "effect", settings.merging(["look": .string(l.name), "settings": .null, "enabled": .null]) { $1 }, "“\(l.name)” is a look, and \(Finder.some(clips, 4)) had none yet, so apply_look was used.") { throw x }
             if on != false, Words.known(name, [.filter, .audio]) == nil, let x = habit(name, settings, call) { throw x }
             if on != false, Words.known(name, [.filter, .audio]) == nil, let to = Words.place(name, except: "set_effect", onto: true), ["add_transition", "apply_motion", "apply_look"].contains(to.command) {
-                if to.command == "add_transition", let d = Words.known(to.said, [.transition]), let x = try changed(d, clips, settings, presetName, call) { throw x }
+                // (A “dissolve” is a movement as well, unless one is at the cut.)
+                if to.command == "add_transition" || !MotionWords.isBareFade(name), let d = Words.known(to.command == "add_transition" ? to.said : name, [.transition]), let x = try changed(d, clips, settings, presetName, call) { throw x }
                 call.forget("enabled")
                 if let x = handed(over: to, settings, presetName, call) { throw x }
             }
@@ -1425,7 +1426,8 @@ public enum Effects {
         if !all, case let name = names.joined(separator: " and "), names.count == 1 || names.count > 1 && MotionWords.meant(name).count == names.count, case let f = try call.finder(call.project()), case let clips = try f.editable(), clips.allSatisfy({ c in names.allSatisfy { Finder.effect($0, c) == nil } }) {
             let w = Easing.key(names[0]), k = said[w]?.name ?? (zooms[w] == nil ? w : "zoom"), n = proper[k] ?? k
             let isFlip = w.hasPrefix("flip") && clips.contains { $0.prop("scale").value.components?.contains { $0 < 0 } ?? false } && !f.comp.clips.contains { $0.transitionIn?.type == "flip" }
-            if properties[k] == nil, !isFlip, let t = Words.place(names[0], except: "remove_effect"), t.command == "add_transition", let d = call.handed(to: "remove_transition", without: "effect", ["transition": .string(names[0])], "“\(t.sure ? names[0] : t.name)” is a transition, so remove_transition was used.") { throw d }
+            let isCut = !MotionWords.isBareFade(names[0]) && Words.known(names[0], [.transition]).map { d in clips.contains { k in [true, false].contains { transition(k, start: $0, f.comp)?.type == d.id } } } ?? false
+            if properties[k] == nil, !isFlip, let t = Words.place(names[0], except: "remove_effect"), isCut || t.command == "add_transition", let d = call.handed(to: "remove_transition", without: "effect", ["transition": .string(names[0])], "“\(t.sure || isCut ? names[0] : t.name)” is a transition, so remove_transition was used.") { throw d }
             // A movement comes off where a clip arrives or leaves with it. (“Fade in and out” is both.)
             let moves = properties[w] == nil && said[w] == nil ? MotionWords.meant(name).compactMap { PresetRegistry.shared.motion($0)?.id } : [], ends: [(MotionPreset.Group, String)] = moves.isEmpty ? [] : [(.enter, "in"), (.leave, "out")]
             let off = ends.map { g, side in (clips: clips.filter { c in MotionPreset.applied(g, to: c, comp: f.comp, size: Sizing.natural(c, f.project, f.comp)).map { moves.contains($0.preset.id) } ?? false }.map(\.id).joined(separator: ", "), side: side) }.filter { !$0.clips.isEmpty }, told = "“\(name)” is a motion, so clear_animation was used."

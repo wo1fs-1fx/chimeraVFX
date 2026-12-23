@@ -397,6 +397,11 @@ import VFXCore
 
     /// The id of an effect says which one is meant wherever it stands, and nothing else on the clip is touched.
     @Test func theIdOfAnEffectCounts() throws {
+        // A “dissolve” is the one at the cut where there is one, and a movement elsewhere.
+        b.ok(["op": "add_transition", "clip": "c4", "transition": "dissolve"]); b.ok(["op": "set_effect", "clip": "c4", "effect": "dissolve", "duration": 0.4]); b.ok(["op": "set_effect", "clip": "c6", "effect": "dissolve", "duration": 0.4])
+        #expect(b.k("c4").transitionIn?.duration == 0.4 && b.k("c4").prop("opacity").keys.isEmpty && b.k("c6").prop("opacity").keys.map(\.t) == [0, 0.4])
+        b.ok(["op": "remove_effect", "clip": "c3", "effect": "dissolve"])
+        #expect(b.k("c4").transitionIn == nil)
         let (b, vhs, glow, crt) = try withEffects(), e = JSON.string(vhs)
         func types(_ id: ID) throws -> [String] { try b.clip(id).effects.map(\.type) }
         for (n, j) in ([["clip": e], ["clip": "c1", "id": e], ["effect": e], ["clip": "c1", "id": e, "effect": "vhs"], ["clip": "c1", "settings": ["id": e]]] as [[String: JSON]]).enumerated() {
