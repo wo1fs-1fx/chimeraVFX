@@ -136,6 +136,7 @@ struct Setter {
     /// One setting of one clip. nil when it was like that already.
     func set(_ id: ID, _ name: String, _ value: JSON, in p: inout Project) throws -> String? {
         guard let c = p.comp(comp), let k = c.clip(id) else { return nil }
+        if let r = switched(k, name, value, in: &p) { return r.isEmpty ? nil : r }
         if let r = try flag(k, name, value, c, in: &p) { return r.isEmpty ? nil : r }
         let f = Finder(project: p, comp: c, open: call.open, call: call)
         if let r = try shortcut(k, Easing.key(name), value, f, in: &p) { return r.isEmpty ? nil : r }
@@ -172,6 +173,18 @@ struct Setter {
         return slot.spec.kind == .text ? "\(slot.name) is now “\(new.text.replacingOccurrences(of: "\n", with: " / "))”"
             // (An arrow stands for a movement: “scale 100% → 120%” was taken for the zoom that had been asked for.)
             : slot.owner == .clip && ["scale", "rotation", "opacity"].contains(slot.spec.id) ? "\(slot.name) is \(slot.show(new)) now, all the time (it was \(slot.show(old)))" : "\(slot.name) \(slot.show(old)) → \(slot.show(new))"
+    }
+
+    /// "glow.enabled": an effect of the clip goes off and on, and stays on it.
+    private func switched(_ k: Clip, _ name: String, _ v: JSON, in p: inout Project) -> String? {
+        var parts = name.split(separator: ".").map(String.init)
+        guard parts.count > 1, let last = parts.popLast().map(Easing.key), ["enabled", "on", "active", "visible", "disabled", "off", "hidden", "bypass"].contains(last), let b = v.bool else { return nil }
+        if parts.count > 1, ["effects", "effect", "fx", "filters"].contains(Easing.key(parts[0])) { parts.removeFirst() }
+        guard let e = Finder.effect(parts.joined(separator: " "), k), EffectRegistry.shared[e.type]?.param(last) == nil else { return nil }
+        let on = ["disabled", "off", "hidden", "bypass"].contains(last) ? !b : b
+        if e.enabled == on { return "" }
+        Edits.change(k.id, comp, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].enabled = on } }
+        return "\(Show.named(e, k)) \(on ? "off → on" : "on → off")"
     }
 
     /// "volume": 100 for a title. Some fill in all there is beside the one thing they want, and for the rest this says: as usual. The whole call was refused.

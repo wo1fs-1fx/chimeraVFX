@@ -23,7 +23,7 @@ enum Words {
         hueSaturation.hue: hue, hue shift, hue rotate, hue rotation, rotate hue
         hueSaturation.colorize=true: tint, color tint, colorize, colourize, color overlay, colour overlay, monotone
         whiteBalance: wb, auto white balance, color cast
-        blackWhite: black and white, black white, b&w, bw, grayscale, greyscale, gray, grey, monochrome, desaturate, noir
+        blackWhite: black and white, black white, b&w, bw, grayscale, greyscale, gray, grey, monochrome, desaturate, noir, schwarz weiß, schwarz weiss, noir et blanc, blanco y negro, bianco e nero, preto e branco
         oldPhoto: sepia, western, wild west
         dayForNight: night, horror, scary, spooky
         liquidChrome: chrome, metallic, metal, liquid metal
