@@ -59,12 +59,17 @@ struct Setter {
             if !title.isEmpty, titles.isDisjoint(with: title.map(\.id)) {
                 titles.formUnion(title.map(\.id))
                 let named = ids.filter { i in title.contains { $0.id == i } }
+                // (What the same call unlocks can have the rest of it, too.)
+                let freed = all.contains { ["locked", "lock"].contains(Easing.key($0.name)) && $0.value.bool == false } ? title.filter { $0.locked && named.contains($0.id) }.map(\.id) : []
+                for i in freed { Edits.change(i, comp, in: &p) { $0.locked = false } }
+                defer { for i in freed { Edits.change(i, comp, in: &p) { $0.locked = true } } }
                 do {
                     let done = try all.filter { Titles.isCommon($0.name) }.compactMap { try Titles.set($0.name, $0.value, title, named: named, one, in: &p) }.filter { !$0.isEmpty }
                     took.formUnion(all.map(\.name).filter(Titles.isCommon))
-                    if !done.isEmpty {
-                        out += title.map { ($0.id, done) }
-                        if !lenient { Titles.tell(title, named, "changed", call) }
+                    if !done.isEmpty, let c = p.comp(comp), case let new = title.compactMap({ c.clip($0.id) }), case let free = Titles.free(new, c) {
+                        out += free.map { ($0.id, done) }
+                        try spare(new, c, p)
+                        if !lenient, free.contains(where: { !named.contains($0.id) }) { Titles.tell(title, named, free.count == title.count ? "changed" : "changed except what is locked", call) }
                     }
                 } catch { if ids.count == title.count || ids.count == 1 { throw error }; failures.append((id, error)) }
             }
@@ -113,10 +118,12 @@ struct Setter {
         let light = all.filter { ["enabled", "visible", "shown", "show", "active", "hidden", "hide", "disabled", "opacity", "transparency"].contains(Easing.key($0.name)) }
         if !light.isEmpty, Easing.key(call["clip"]?.text ?? "").hasPrefix("title"), let c = p.comp(comp) {
             for t in Titles.each(ids.compactMap(c.clip), c) {
-                for k in Titles.seen(t.title, c) where !ids.contains(k.id) {
+                let seen = Titles.seen(t.title, c)
+                for k in seen where !ids.contains(k.id) && !c.isLocked(k) {
                     let done = try light.compactMap { try one.set(k.id, $0.name, $0.value, in: &p) }
                     if !done.isEmpty { out.append((k.id, done)) }
                 }
+                try spare(seen.filter { !ids.contains($0.id) || !c.isLocked($0) }, c, p)
             }
         }
         // (What others of them have, and had already, is no mistake.)
@@ -129,6 +136,13 @@ struct Setter {
         if !kept.isEmpty { call.warn("The new words are those of the main line. \(Finder.some(kept)) \(kept.count == 1 ? "stays" : "stay") as before; name \(kept[0].id) to change \(kept.count == 1 ? "it" : "that one").") }
         for f in failures { let m = "\(f.error)"; call.warn(m.contains(f.clip) ? m : "\(f.clip): \(m)") }
         return out.map { (clip: $0.0, changes: $0.1) }
+    }
+
+    /// What is locked in a title was left out: said once, also of clips that nobody named.
+    private func spare(_ title: [Clip], _ c: Comp, _ p: Project) throws {
+        let told = call.warnings.filter { $0.contains("locked") }
+        let new = title.filter { k in !Carrier.isOne(k) && c.isLocked(k) && !told.contains { $0.range(of: "\\b\(k.id)\\b", options: .regularExpression) != nil } }
+        if !new.isEmpty, let k = title.first(where: { !c.isLocked($0) }) { _ = try Finder(project: p, comp: c, open: call.open, call: call).unlocked(new + [k]) }
     }
 
     /// Flat pairs, in the order they have to be applied: "top right" depends on the size, the size on the text, and a mirrored clip is a scale below zero; time comes last.

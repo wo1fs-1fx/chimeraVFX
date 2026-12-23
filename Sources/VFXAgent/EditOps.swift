@@ -265,8 +265,8 @@ enum Editing {
 
     /// Where a clip is at the end: the next one of the list, or a new speed of its own, can have moved it once more.
     private static func placed(_ s: String, _ id: ID, _ c: Comp) -> String {
-        guard s.contains("–") || s.hasPrefix("moved to "), let k = c.clip(id).map({ Titles.asOne($0, c) }) else { return s }
-        let title = Titles.parts(id, c), lane = title.isEmpty ? Show.lane(k.lane) : String(Titles.lanes(title).dropFirst(3)), span = #"\d+:[\d:.]+–\d+:[\d:.]+"#
+        guard s.contains("–") || s.hasPrefix("moved to "), let k = c.clip(id).map({ Titles.asOne($0, c, free: true) }) else { return s }
+        let all = Titles.parts(id, c), some = Titles.free(all, c), title = some.allSatisfy(Carrier.isOne) ? all : some, lane = title.isEmpty ? Show.lane(k.lane) : String(Titles.lanes(title).dropFirst(3)), span = #"\d+:[\d:.]+–\d+:[\d:.]+"#
         return s.replacingOccurrences(of: "((^|, )moved to (\(span) on )?)(the main lane|lanes? -?\\d+( to -?\\d+)?)", with: "$1\(lane)", options: .regularExpression)
             .replacingOccurrences(of: "((^|, )(moved to |moved \\(|[\\d.]+ s (→ [\\d.]+ s )?long (as before )?\\())\(span)", with: "$1\(Show.span(k))", options: .regularExpression)
     }
@@ -718,7 +718,7 @@ enum Editing {
         }
         guard ["start", "end", "duration", "in", "out"].contains(where: call.has) else { throw CommandError("Say what to trim: a new “start” or “end” (times on the timeline), a “duration”, or “in” and “out” (seconds of the file).") }
         /// What is left when both ends are cut, on the timeline as it was.
-        var middle: (from: Double, to: Double)?, late: Clip?, soft: [String] = []
+        var middle: (from: Double, to: Double, clip: Clip)?, late: Clip?, soft: [String] = []
         // "fadeOut": 2 beside a new end: music that is to end softly there.
         let fades = call.takeRest { ["fadein", "fadeout", "fade"].contains(Easing.key($0)) }.map { (name: Easing.key($0.name) == "fade" ? "fadeOut" : $0.name, value: $0.value) }
         let (done, ids, comp, old, p): ([(clip: ID, changes: [String])], [ID], ID, Double, Project) = try call.edit { p in
@@ -760,7 +760,8 @@ enum Editing {
                     k.start = from; k.duration = to - from
                     let (a, b) = try edges(k, f, call)
                     guard b > a else { throw CommandError("The title would be empty: its end (\(Show.time(b))) has to be after its start (\(Show.time(a))).") }
-                    if let t = try Titles.trim(try f.unlocked(title), start: a, end: b, call, f.comp.id, in: &p) { done += title.map { ($0.id, [t]) } }
+                    let free = try f.unlocked(title)
+                    if let t = try Titles.trim(free, start: a, end: b, call, f.comp.id, in: &p) { done += free.map { ($0.id, [t]) } }
                     continue
                 }
                 var (a, b) = try edges(k, f, call)
@@ -771,7 +772,7 @@ enum Editing {
                     b = k.end + room
                 }
                 guard b > a else { throw CommandError("\(k.label) would be empty: it is at \(Show.span(k)), so its end can't be \(Show.time(b)) with a start of \(Show.time(a)).\(k.duration < f.comp.frame * 1.5 ? "" : " To make it shorter say how long it should be: \(Show.call("trim", ["clip": .string(k.id), "duration": .number(k.duration < 1 ? (k.duration / 2).tidy : (k.duration * 0.75 * 10).rounded() / 10)])).")") }
-                middle = clips.count == 1 && a > k.start + 0.05 && b < k.end - 0.05 ? (a, b) : nil
+                middle = clips.count == 1 && a > k.start + 0.05 && b < k.end - 0.05 ? (a, b, k) : nil
                 var said: [String] = [], along: Set<ID> = []
                 // Another place altogether: each end alone would stop at the clip that lies between, so it goes to a lane that is free all the way.
                 if k.lane != 0 || !now.magnetic, abs(a - k.start) > now.frame / 2, abs(b - k.end) > now.frame / 2, a < k.start || b > k.end,
@@ -810,7 +811,12 @@ enum Editing {
         if done.isEmpty { return CommandResult(soft.isEmpty ? call.limited ? "Nothing was changed: \(ids.count == 1 ? "\(ids[0]) stays as long as it is" : "they stay as long as they are")." : "Nothing to trim: it is that long already." : "It is that long already. New is: \(Read.list(soft)).", data: data(ids)) }
         if soft.isEmpty, let c = p.comp(comp), let s = ids.lazy.compactMap({ c.clip($0) }).compactMap({ outlasts($0, call) ? nil : Tune.end($0, p, c) }).first { call.warn(s) }
         // Not everybody who cuts something wants to keep the middle.
-        if let m = middle { call.warn("This part is what stays; the rest of the clip is gone.\(call.otherwise("If it should go and the rest stay", Show.call("delete_range", ["from": .number(m.from.tidy), "to": .number(m.to.tidy), "keep": call["except"] ?? .null])))") }
+        if let m = middle {
+            // (On its lane alone it is cut there: delete_range takes the pictures along.)
+            let way = m.clip.lane == 0 ? Show.call("delete_range", ["from": .number(m.from.tidy), "to": .number(m.to.tidy), "keep": call["except"] ?? .null])
+                : "\(Show.call("split", ["clip": .string(m.clip.id), "at": .string("\(m.from.tidy.short), \(m.to.tidy.short)")])), then delete_clips with that part"
+            call.warn("This part is what stays; the rest of the clip is gone.\(call.otherwise("If it should go and the rest stay", way))")
+        }
         Edits.tellMoved(call.base?.comp(comp), p.comp(comp), but: Set(ids), call)
         if let late { call.warn("\(late.label) starts at \(Show.time(late.start)) now, and before that it is silent. To hear this part from the start: \(Show.call("move", ["clip": .string(late.id), "to": 0])).") }
         return CommandResult(said(done, p.comp(comp)) + (soft.isEmpty ? "" : ", \(soft.joined(separator: ", "))") + "." + length(old, p.comp(comp), p), data: data(ids, middle.map { ["kept": [.number($0.from), .number($0.to)]] } ?? [:]))

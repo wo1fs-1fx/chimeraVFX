@@ -356,7 +356,7 @@ enum Motion {
                 var said = try whole.compactMap { n in try lone(n).map { t in try Carrier.moment(title, f.comp.id, call, in: &p, at: { try time(t, "time", $0, f, note: { _ in }) }) { k, p in try move([n], k, in: &p) } } }
                 let rest = whole.filter { lone($0) == nil }
                 if !rest.isEmpty { said.append(try Carrier.change(title, seen: named.count == 1 && !namesSpot(call) ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try move(rest, k, in: &p) }) }
-                done += all(title, named).map { ($0, [said.joined(separator: "; ")]) }
+                done += all(title, named, f.comp).map { ($0, [said.joined(separator: "; ")]) }
                 Titles.tell(title, named.map(\.id), "moves", call)
             }
             return ((done, keys, f.comp.id, p), "Animate \(names.joined(separator: ", ")) of \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
@@ -373,9 +373,9 @@ enum Motion {
     }
 
     /// The clips of a title for an answer: first those that were named.
-    private static func all(_ title: [Clip], _ named: [Clip]) -> [ID] {
+    private static func all(_ title: [Clip], _ named: [Clip], _ c: Comp) -> [ID] {
         let first = named.filter { !Carrier.isOne($0) }.map(\.id)
-        return first + title.filter { !Carrier.isOne($0) && !first.contains($0.id) }.map(\.id)
+        return first + title.filter { !Carrier.isOne($0) && !c.isLocked($0) && !first.contains($0.id) }.map(\.id)
     }
 
     /// "left", "bottom right": a place for all of a title, not for one of its clips.
@@ -558,7 +558,7 @@ enum Motion {
             if !fades.isEmpty { said += try Carrier.moment(title, f.comp.id, call, in: &p, at: { try time(j, "at", $0, f, note: { _ in }) }) { k, p in try key(fades, at: j, each: [k], f, call, in: &p) }.first?.changes ?? [] }
             if !rest.isEmpty { said += try Carrier.change(title, seen: named.count == 1 && !spots ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try key(rest, at: j, each: [k], f, call, in: &p) }.first?.changes ?? [] }
             if said.isEmpty { continue }
-            done += all(title, named).map { ($0, said) }
+            done += all(title, named, f.comp).map { ($0, said) }
             Titles.tell(title, named.map(\.id), "moves", call)
         }
         return done
@@ -647,10 +647,12 @@ enum Motion {
 
     /// The clips whose keyframes are meant, each with the names of its properties; none are all of them. A title moves with one clip and fades with
     /// each of its own. What its design does on its own stays, unless that is asked for by name.
-    private static func meant(_ clips: [Clip], _ names: [String], _ c: Comp, whole p: Project? = nil) -> [(clip: Clip, names: [String])] {
-        let all = isAll(names)
-        return Titles.each(clips, c).flatMap { title, named -> [(clip: Clip, names: [String])] in
+    private static func meant(_ clips: [Clip], _ names: [String], _ f: Finder, whole p: Project? = nil) throws -> [(clip: Clip, names: [String])] {
+        let all = isAll(names), c = f.comp
+        return try Titles.each(clips, c).flatMap { title, named -> [(clip: Clip, names: [String])] in
             let carrier = Carrier.of(title)
+            // (What is locked and hangs on it would move in another way, too.)
+            if p == nil, let h = carrier, case let shut = title.filter({ c.isLocked($0) && $0.parent == h.id }), !shut.isEmpty, all ? !moving(h).isEmpty : names.contains(where: { Finder.slot($0, h, note: { _ in })?.prop(h).isAnimated ?? false }) { throw Titles.held(title, shut, "get another place or movement", f) }
             // (`whole`: where nothing moves it as one thing, all of its clips are meant, not only the one that was named.)
             if all { return (carrier.flatMap { moving($0).isEmpty ? nil : [$0] } ?? (p != nil && !title.isEmpty ? title.filter { !Carrier.isOne($0) } : named)).map { ($0, []) } }
             var out: [(clip: Clip, names: [String])] = []
@@ -698,7 +700,7 @@ enum Motion {
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
             var done: [(clip: ID, changes: [String])] = [], still: [Clip] = []
-            for (k, names) in meant(clips, try call.names("property"), f.comp) {
+            for (k, names) in try meant(clips, try call.names("property"), f) {
                 let list = try chosen(k, names, f).filter { $0.prop(k).keys.count > 1 }
                 if list.isEmpty { still.append(asked(k, clips, f.comp)); continue }
                 for s in list {
@@ -741,7 +743,7 @@ enum Motion {
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
             var done: [(clip: ID, changes: [String])] = [], without: [Clip] = [], still: [String] = []
-            for (k, _) in meant(clips, ["position"], f.comp) {
+            for (k, _) in try meant(clips, ["position"], f) {
                 var q = k.prop("position")
                 let last = q.keys.count - 1, some = (numbers.isEmpty ? Array(q.keys.indices) : Set(numbers.map { $0 - 1 }).sorted()).filter { $0 > 0 && $0 < last }
                 if last < 2 || !q.followsPath(k.spec("position")) {
@@ -834,7 +836,7 @@ enum Motion {
             // (“In and out” are both ends.)
             let asked = try call.names("property").flatMap { ends[Easing.key($0)] == "in out" || Easing.key($0) == "inandout" ? ["in", "out"] : [$0] }, all = isAll(asked)
             var shut: [Clip] = []
-            for (k, names) in meant(clips, asked, f.comp, whole: p) {
+            for (k, names) in try meant(clips, asked, f, whole: p) {
                 if !Carrier.isOne(k), k.locked || f.comp.lane(k.lane).locked { if !moving(k).isEmpty { shut.append(k) }; continue }
                 let title = Carrier.isOne(k) ? Titles.parts(k.id, f.comp) : [], named = clips.filter { x in title.contains { $0.id == x.id } }
                 let said = title.isEmpty ? try stop(k, names, in: &p) : try Carrier.change(title, seen: named.count == 1 ? named[0] : nil, f.comp.id, call, in: &p) { k, p in
@@ -1048,7 +1050,7 @@ enum Motion {
 
     /// Moves each clip, and what is one title as a whole. `odd` are those that can't move like that.
     static func give(_ names: [String], _ clips: [Clip], _ c: Comp, _ call: Call, in p: inout Project, _ move: ([String], Clip, inout Project) throws -> [String]) throws -> (done: [(clip: ID, changes: [String])], odd: [Clip]) {
-        var done: [(clip: ID, changes: [String])] = [], odd: [Clip] = []
+        var done: [(clip: ID, changes: [String])] = [], odd: [Clip] = [], held: Error?
         for (title, named) in Titles.each(clips, c) {
             // (Letters that come one by one are the text's own business, and an outline that draws itself is the shape's.)
             let whole = title.isEmpty ? [] : try names.filter { let m = try preset($0); return m.kinds != [.text] && m.kinds != [.shape] && m.kinds.contains(.shape) }, own = names.filter { !whole.contains($0) }
@@ -1067,14 +1069,22 @@ enum Motion {
                     had = Set(ways.compactMap { $0?.group }.filter { MotionPreset.applied($0, to: k, comp: c, size: Sizing.natural(k, p, c)) != nil })
                     return try move(whole, k, &p)
                 }
-            } catch { p = before; throw error }
+            } catch {
+                p = before
+                // (Others that are named beside it go on without a title that is held by what is locked in it.)
+                guard title.contains(where: c.isLocked), clips.contains(where: { k in !title.contains { $0.id == k.id } }) else { throw error }
+                held = error
+                call.warn(Show.error(error))
+                continue
+            }
             for (i, m) in ways.enumerated() where said.indices.contains(i) {
                 if let m, let old = gone[i], old != m.name, !had.contains(m.group), !said[i].contains(" instead of ") { said[i] += " instead of \(old)" }
                 if let m, m.group == .enter, late > 0.12 || comes { call.warn("The words of this design \(late > 0.12 ? "come \(Show.seconds(late)) later, in a way of their own" : "also come in their own way"), so not much of \(m.name) is seen on them.") }
             }
-            done += all(title, named).map { ($0, said) }
+            done += all(title, named, c).map { ($0, said) }
             Titles.tell(title, named.map(\.id), "moves", call)
         }
+        if done.isEmpty, let held { throw held }
         return (done, odd)
     }
 
@@ -1084,7 +1094,7 @@ enum Motion {
         let names = try call.names("property"), mixer = call.engine.tools.mixer
         func driven(_ p: Project) throws -> (f: Finder, list: [(clip: Clip, slots: [Slot])]) {
             let f = try call.finder(p)
-            return (f, try meant(try f.editable(), names, f.comp).map { k, n in (k, try (n.isEmpty ? moving(k) : n.map { try f.slot($0, k) }).filter { $0.prop(k).expression != nil }) })
+            return (f, try meant(try f.editable(), names, f).map { k, n in (k, try (n.isEmpty ? moving(k) : n.map { try f.slot($0, k) }).filter { $0.prop(k).expression != nil }) })
         }
         // Worked out before the project is changed: listening to the sound, which some of them follow, can take a while.
         let now = try call.project(), (f, list) = try driven(now), e = Evaluator(project: now, comp: f.comp, sound: { mixer.loudness(now, comp: $0, at: $1) })
@@ -1148,7 +1158,7 @@ enum Motion {
             for (title, named) in Titles.each(clips, f.comp) {
                 guard !title.isEmpty, Carrier.moves(name, title, named[0]), Finder.slot(name, named[0], note: { _ in })?.spec.id != "opacity" else { for k in named { done.append((k.id, [try put(k, in: &p)])) }; continue }
                 let said = try Carrier.change(title, f.comp.id, call, in: &p) { k, p in try put(k, in: &p) }
-                done += all(title, named).map { ($0, [said]) }
+                done += all(title, named, f.comp).map { ($0, [said]) }
                 Titles.tell(title, named.map(\.id), "moves", call)
             }
             return ((done, f.comp.id, p), code.isEmpty ? "Remove an expression" : "Expression on \(name)")
