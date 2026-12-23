@@ -21,15 +21,18 @@ extension Op {
         Op("describe_effect", .effects, .none, "All settings of an effect, generator or transition with their ranges, its presets, and an example", [
             .need("effect", .text, "Id or name", aliases: ["name", "id", "type", "transition", "generator"]),
         ], aliases: ["effect_info", "get_effect", "help_effect", "effect_help", "describe"], order: ["effect"], example: ["effect": "glow"], reading: { given, rest in
-            if given["effect"] == nil, !rest.keys.contains(where: { ["effectid", "effectname"].contains(Easing.key($0)) }), let d = Effects.ofClip(rest) { throw d }
-            if let w = given["effect"]?.text, ["all", "every", "everything", "effects", "list", "*"].contains(w.lowercased()), let op = Op.find("list_effects") { throw Detour(op: op, args: [:], note: "describe_effect tells about one of them, so list_effects was used.") }
+            let every = ["all", "every", "everything", "effects", "list", "*"].contains(given["effect"]?.text?.lowercased() ?? "")
+            if given["effect"] == nil || every, !rest.keys.contains(where: { ["effectid", "effectname"].contains(Easing.key($0)) }), let d = Effects.ofClip(rest) { throw d }
+            if every, let op = Op.find("list_effects") { throw Detour(op: op, args: [:], note: "describe_effect tells about one of them, so list_effects was used.") }
         }) { call in
             let word = try call.text("effect") ?? ""
             // One that is on a clip: what it is, and how it is set there.
             if let (k, e) = try Effects.there(word, call), let d = EffectRegistry.shared[e.type] {
                 let own = d.allParams.compactMap { s in e.params[s.id].map { "\(s.id) \(Show.prop($0, s))" } }
-                let now = "\(Show.effect(e, k)) on \(k.label)\(e.enabled ? "" : ", switched off"): \(own.isEmpty ? "everything as it comes" : own.joined(separator: ", ") + (own.count < d.allParams.count ? ", the rest as it comes" : "")).\nset_effect changes it."
-                return CommandResult(now + "\n\nAs it comes:\n" + Library.describe(d), data: ["effect": .string(d.id), "id": .string(e.id), "clip": .string(k.id), "settings": .object(Dictionary(d.allParams.map { ($0.id, (e.params[$0.id]?.value ?? $0.def).json) }, uniquingKeysWith: { a, _ in a }))])
+                // (The example of the library would put it on once more. The value in this one is the one it has.)
+                let one = d.params.first { $0.kind == .number && e.params[$0.id]?.keys.isEmpty ?? true }.map { [$0.id: (e.params[$0.id]?.value ?? $0.def).json] }
+                let now = "\(Show.effect(e, k)) on \(k.label)\(e.enabled ? "" : ", switched off"): \(own.isEmpty ? "everything as it comes" : own.joined(separator: ", ") + (own.count < d.allParams.count ? ", the rest as it comes" : "")).\nset_effect changes it: \(Show.call("set_effect", .object(["clip": .string(k.id), "effect": .string(e.id)].merging(one.map { ["settings": .object($0)] } ?? ["enabled": true]) { a, _ in a })))"
+                return CommandResult(now + "\n\nAs it comes:\n" + Library.describe(d).split(separator: "\n").filter { !$0.hasPrefix("example: ") }.joined(separator: "\n"), data: ["effect": .string(d.id), "id": .string(e.id), "clip": .string(k.id), "settings": .object(Dictionary(d.allParams.map { ($0.id, (e.params[$0.id]?.value ?? $0.def).json) }, uniquingKeysWith: { a, _ in a }))])
             }
             let d = try Effects.def(word, nil, "effect")
             return CommandResult(Library.describe(d), data: ["effect": .string(d.id), "settings": .object(Dictionary(d.allParams.map { ($0.id, $0.def.json) }, uniquingKeysWith: { a, _ in a }))])

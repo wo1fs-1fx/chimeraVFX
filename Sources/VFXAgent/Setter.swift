@@ -99,7 +99,7 @@ struct Setter {
         return out.map { (clip: $0.0, changes: $0.1) }
     }
 
-    /// Flat pairs, in the order they have to be applied: "top right" depends on the size, the size on the text; time comes last.
+    /// Flat pairs, in the order they have to be applied: "top right" depends on the size, the size on the text, and a mirrored clip is a scale below zero; time comes last.
     static func ordered(_ settings: [(name: String, value: JSON)]) -> [(name: String, value: JSON)] {
         var flat: [(name: String, value: JSON)] = []
         for s in settings {
@@ -136,7 +136,7 @@ struct Setter {
         func rank(_ n: String) -> Int {
             let k = Easing.key(n)
             if ["text", "font", "content"].contains(k) { return 0 }
-            if ["position", "pos", "x", "y", "positionx", "positiony", "location", "xy", "left", "top"].contains(k) { return 3 }
+            if ["position", "pos", "x", "y", "positionx", "positiony", "location", "xy", "left", "top"].contains(k) || k.hasPrefix("flip") || k.hasPrefix("mirror") { return 3 }
             // A fade is made of keyframes at the ends: it needs the length, and an opacity beside it is what it fades from.
             if ["fadein", "fadeout"].contains(k) { return 99 }
             if let i = ["speed", "in", "out", "sourcein", "sourceout", "duration", "length", "end", "start", "at", "lane", "track", "layer"].firstIndex(of: k) { return 4 + i }
@@ -461,18 +461,13 @@ struct Setter {
             return try each([("boxColor", .string(color.hex))] + [("boxPadding", part("padding", "margin")), ("boxRound", part("radius", "round", "corner", "corners", "cornerradius", "borderradius"))].compactMap { n, x in x.map { (n, $0) } })
         case "flip", "mirror", "mirrored", "fliphorizontal", "flipvertical", "fliph", "flipv":
             guard k.spec("scale") != nil else { return nil }
-            let q = k.prop("scale"), s = q.value.point, word = Easing.key(v.text ?? "")
-            let up = key.hasSuffix("v") || key.hasSuffix("vertical") || word.hasPrefix("v") || word == "y", both = word == "both"
-            var sides = [!up, up || both]
+            guard let way = Setter.flips(key, v) else { throw CommandError("“flip” can be horizontal, vertical, both or none, not \(Read.quoted(v)).") }
+            let q = k.prop("scale"), s = q.value.point, now = (q.keys.isEmpty ? [q.value] : q.keys.map(\.v)).map(\.point), isBack = [now.reduce(0) { $0 + $1.x } < 0, now.reduce(0) { $0 + $1.y } < 0]
             // To flip is to turn round what is there. “Mirrored” says how it should be, so said twice it stays mirrored.
-            if key == "mirrored", v.bool != false {
-                let now = (q.keys.isEmpty ? [q.value] : q.keys.map(\.v)).map(\.point)
-                sides = [sides[0] && now.reduce(0) { $0 + $1.x } >= 0, sides[1] && now.reduce(0) { $0 + $1.y } >= 0]
-                if !sides.contains(true) { return "" }
-            }
-            if !q.keys.isEmpty { return turned(k, v.bool == false ? nil : sides, in: &p) }
-            if v.bool == false { return try each([("scale.x", .number(abs(s.x))), ("scale.y", .number(abs(s.y)))]) }
-            return try each((sides[0] ? [("scale.x", .string("\(-s.x)%"))] : []) + (sides[1] ? [("scale.y", .string("\(-s.y)%"))] : []))
+            let turn = [0, 1].map { i in way[i].map { $0 ? key != "mirrored" || !isBack[i] : isBack[i] } ?? false }
+            if !turn.contains(true) { return "" }
+            if !q.keys.isEmpty { return turned(k, turn, in: &p) }
+            return try each((turn[0] ? [("scale.x", .string("\(-s.x)%"))] : []) + (turn[1] ? [("scale.y", .string("\(-s.y)%"))] : []))
         case "width", "height", "w", "h":
             // Pictures are sized by their scale; an agent that thinks in pixels gets what it asks for.
             guard k.spec("width") == nil, k.spec("scale") != nil, k.spec("shapeSize") == nil, let n = Read.number(v), n.value > 0 else { return nil }
@@ -564,14 +559,28 @@ struct Setter {
         }
     }
 
-    /// Mirrors a clip whose scale has keyframes: each of them is turned, so it grows or shrinks as before. nil for the sides turns back what is mirrored.
-    private func turned(_ k: Clip, _ sides: [Bool]?, in p: inout Project) -> String {
+    /// What a flip does left to right and top to bottom: true turns the picture round, false sets it back, nil leaves that side alone. No answer for words that say none of it.
+    private static func flips(_ key: String, _ v: JSON) -> [Bool?]? {
+        func on(_ j: JSON) -> Bool { j.bool ?? !["none", "normal", "original", "reset"].contains(Easing.key(j.text ?? "")) }
+        // {"horizontal": true, "vertical": false}
+        if let o = v.object {
+            func side(_ first: String) -> Bool? { o.first { Easing.key($0.key).first.map(first.contains) ?? false }.map { on($0.value) } }
+            let both = [side("hx"), side("vy")]
+            return both == [nil, nil] ? nil : both
+        }
+        if let one = ["horizontal", "vertical"].firstIndex(where: { key.hasSuffix($0) || key == "flip\($0.prefix(1))" }) { return [0, 1].map { $0 == one ? on(v) : nil } }
+        if !on(v) { return [false, false] }
+        let word = Easing.key(v.array?.compactMap(\.text).joined() ?? v.text ?? ""), both = word == "both" || word == "xy"
+        let across = both || word.contains("hor") || ["h", "x", "left", "right", "leftright", "lefttoright"].contains(word), up = both || word.contains("ver") || ["v", "y", "up", "down", "updown", "upsidedown", "topbottom", "toptobottom"].contains(word)
+        return across || up ? [across ? true : nil, up ? true : nil] : word.isEmpty || v.bool == true ? [true, nil] : nil
+    }
+
+    /// Mirrors a clip whose scale has keyframes: each of them is turned, so it grows or shrinks as before.
+    private func turned(_ k: Clip, _ turn: [Bool], in p: inout Project) -> String {
         var s = k.prop("scale")
         func isBack(_ i: Int) -> Bool { s.keys.reduce(0) { $0 + (i == 0 ? $1.v.point.x : $1.v.point.y) } < 0 }
-        let turn = sides ?? [isBack(0), isBack(1)]
         func eases(_ e: [Ease]) -> [Ease] { (e.count == 1 ? [e[0], e[0]] : e).enumerated().map { i, x in turn[i] ? Ease(speed: -x.speed, influence: x.influence) : x } }
         func way(_ v: Value) -> Value { .point(Vec2(v.point.x * (turn[0] ? -1 : 1), v.point.y * (turn[1] ? -1 : 1))) }
-        guard turn.contains(true) else { return "" }
         for i in s.keys.indices { (s.keys[i].v, s.keys[i].intoEase, s.keys[i].outEase) = (way(s.keys[i].v), eases(s.keys[i].intoEase), eases(s.keys[i].outEase)) }
         s.value = way(s.value)
         Edits.change(k.id, comp, in: &p) { $0.props["scale"] = s }
