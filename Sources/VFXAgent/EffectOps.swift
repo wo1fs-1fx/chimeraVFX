@@ -1273,8 +1273,14 @@ public enum Effects {
     /// “VHS and glow” are two, where both are there and nothing is called that.
     private static func several(_ name: String, on clips: [Clip]) -> [String] {
         func isThere(_ n: String) -> Bool { clips.contains { Finder.effect(n, $0) != nil } }
-        let all = name.replacingOccurrences(of: #"\s*(\+|&|\band\b)\s*"#, with: ",", options: [.regularExpression, .caseInsensitive]).split(separator: ",").map(String.init)
-        return all.count > 1 && !isThere(name) && all.allSatisfy(isThere) ? all : [name]
+        var left = isThere(name) ? [] : name.replacingOccurrences(of: #"\s*(\+|&|\band\b)\s*"#, with: ",", options: [.regularExpression, .caseInsensitive]).split(separator: ",").map(String.init), all: [String] = []
+        // (“Black and white” is one of them.)
+        while let n = (0..<left.count).last(where: { isThere(left[...$0].joined(separator: " and ")) }) {
+            let one = left[...n].joined(separator: " and ")
+            if !all.contains(one) { all.append(one) }
+            left.removeFirst(n + 1)
+        }
+        return left.isEmpty && !all.isEmpty ? all : [name]
     }
 
     /// Another look is on these clips than the one that was named. Which one, and the ways to go on: `way` gets the clips and the effect.
@@ -1603,6 +1609,7 @@ public enum Effects {
             leftOut(odd, call)
             if !had.isEmpty { call.warn("What \(Finder.some(had)) had already, with the same settings, \(had.count == 1 ? "it" : "they") didn't get a second time.") }
             doubled(old, p, call)
+            if case let inside = copied.filter({ $0.mask != nil }), !inside.isEmpty { call.warn("\(Read.list(inside.map(from.called))) \(inside.count == 1 ? "works" : "work") only inside a mask on \(from.id). A mask isn't copied, so on \(Finder.some(done)) \(inside.count == 1 ? "it covers" : "they cover") the whole picture.") }
             return (("Copied \(copied.map(from.called).joined(separator: ", "))\(props ? (copied.isEmpty ? "" : " and ") + "the properties" : "") from \(from.label) to \(Finder.some(done))\(made.isEmpty ? "" : ": \(Show.made(made))").", done.map(\.id)), "Copy effects of “\(from.name)”")
         }
         return CommandResult(text, data: Editing.data(ids))

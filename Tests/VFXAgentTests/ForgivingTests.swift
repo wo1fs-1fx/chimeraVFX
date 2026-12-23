@@ -460,8 +460,10 @@ import VFXCore
         for (n, w) in ["\(vhs) VHS Tape", "VHS Tape (\(vhs))", "effect \(vhs)"].enumerated() { b.ok(["op": "set_effect", "clip": "c1", "effect": .string(w), "settings": ["mix": .number(Double(30 + n))]]); #expect(try b.clip("c1").effects.map { $0.params["mix"]?.value.number } == [20, Double(30 + n)], "\(w)") }
         b.no(["op": "remove_effect", "clip": "c1", "effect": "\(vhs) Glow"], "has no effect “\(vhs) Glow”")
         for (n, w) in ["vhs and glow", "\(vhs) & \(glow)"].enumerated() { b.ok(["op": "set_effect", "clip": "c1", "effect": .string(w), "settings": ["mix": .number(Double(40 + n))]]); #expect(try b.clip("c1").effects.map { $0.params["mix"]?.value.number } == [Double(40 + n), Double(40 + n)], "\(w)") }
-        b.ok(["op": "copy_effects", "from": "c1", "to": "c4", "effect": "vhs and glow"]); b.ok(["op": "remove_effect", "clip": "c4", "effect": "glow and vhs"])
-        #expect(try types("c4").isEmpty)
+        // (The mask stays behind, and that is told.)
+        #expect(b.ok(["op": "copy_effects", "from": "c1", "to": "c4", "effect": "vhs and glow"]).warnings.contains { $0.hasPrefix("VHS Tape works only inside a mask on c1. A mask isn't copied, so on c4") })
+        b.ok(["op": "add_effect", "clip": "c4", "effect": "blackWhite"])
+        #expect(b.ok(["op": "remove_effect", "clip": "c4", "effect": "black and white and glow and vhs"]).message.contains("Black & White, Glow, VHS Tape removed") && b.k("c4").effects.isEmpty)
         b.ok(["op": "batch", "ops": [["op": "set_effect", "clip": e, "enabled": true], ["op": "remove_effect", "clip": "c1", "id": .string(glow)]]])
         #expect(try types("c1") == ["vhs"] && b.clip("c1").effects[0].enabled && types("c2") == ["crt"])
     }
