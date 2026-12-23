@@ -21,7 +21,7 @@ public enum CustomStacks {
             guard let k = kept(folder.appendingPathComponent(f)) else { return nil }
             let list = k.effects.map { (type: $0.type, params: $0.params.mapValues(\.value)) }
             // Nobody wrote what it does, so it says what is in it.
-            return EffectStack(mark + f.dropLast(5), k.name, about: EffectStack("", "", about: "", list).parts, list)
+            return EffectStack(mark + f.dropLast(5), k.name, about: EffectStack("", "", about: "", list).parts, list, names: k.effects.map(\.name))
         }
         PresetRegistry.shared.keep(own: all.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending })
     }

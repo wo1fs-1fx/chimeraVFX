@@ -241,6 +241,7 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         // With all kinds of quotes, and by its id where another one has that name already.
         // And where it is a name that expressions can't have: with two _, or two lines.
         for n in [#"The "big" one's \ here"#, "Card 2", "", "shot__01", "Two\nlines", "Card"] { let r = after(n); #expect(r.values == [112, 101], "\(n): \(r)") }
+        #expect(Timeline.quoted(#"a`${b}"\"#, "`") == #"`a\`\${b}"\\`"#)
         // One that nobody means can be called what it likes.
         let was = p.comps[0].clips[0]
         #expect(after("Something", "c3").values == [112, 101] && p.comps[0].clips[0] == was)
@@ -339,22 +340,22 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         var p = Project(id: "p", name: "P")
         func values() -> [String] { p.comps[0].clips.map { k in let e = Evaluator(project: p, comp: p.comps[0]), v = e.value(k, "rotation", at: 0).number; return e.errors.values.first ?? v.short }.sorted() }
         p.comps[0].magnetic = false
-        p.comps[0].clips = [reads("a", #"effect("ea")("Knob") + 1"#), reads("b", #"thisLayer . effect( 'eb' )(1) + thisComp.layer("a").effect("ea")("Knob") + thisComp.layer("b").effect("eb")("Knob")"#)]
+        p.comps[0].clips = [reads("a", #"effect("ea")("Knob") + 1"#), reads("b", #"thisLayer . effect( 'eb' )(1) + thisComp.layer("a").effect("ea")("Knob") + thisComp.layer("b").effect("eb")("Knob")"#), clip("x", "ea", ["rotation": 7]), reads("y", #"thisComp.layer("ea").rotation"#)]
         let main = p.comps[0].id, first = p
         // Cut in two, by hand and by what is laid over its middle.
-        #expect(Timeline.blade(["a", "b"], at: 2, comp: main, in: &p).count == 2)
-        #expect(values() == ["31", "31", "90", "90"], "\(values())")
+        #expect(Timeline.blade(["a", "b", "y"], at: 2, comp: main, in: &p).count == 3)
+        #expect(values() == ["31", "31", "7", "7", "7", "90", "90"], "\(values())")
         p = first
         p.edit(main) { Timeline.clear(0, 1, 2, in: &$0) }
-        #expect(values() == ["31", "31", "90", "90"], "\(values())")
+        #expect(values() == ["31", "31", "7", "7", "7", "7", "90", "90"], "\(values())")
         // Copied together they belong together: with the first ones gone they read each other. Of one that wasn't copied, they read that one.
         for both in [true, false] {
             p = first
-            let old = both ? p.comps[0].clips : [p.comps[0].clips[1]]
+            let all = p.comps[0].clips, old = both ? all : Array(all[1...])
             var new = old.map { k in var n = Timeline.renewed(k) { p.newID($0) }; n.id = p.newID("c"); return n }
             Timeline.readCopies(&new, of: old)
-            p.comps[0].clips = both ? new : [p.comps[0].clips[0]] + new
-            #expect(values() == ["31", "90"], "\(values())")
+            p.comps[0].clips = both ? new : [all[0]] + new
+            #expect(values() == ["31", "7", "7", "90"], "\(values())")
         }
     }
 

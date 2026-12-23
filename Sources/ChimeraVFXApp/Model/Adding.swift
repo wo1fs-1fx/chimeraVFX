@@ -109,7 +109,7 @@ extension AppModel {
         var made: [ID] = []
         edit("Add \(s.name)") { p in
             for k in list {
-                let new = s.effects.filter { EffectRegistry.shared[$0.type] != nil }.map { Effect(id: p.newID("e"), type: $0.type, params: $0.params.mapValues { Prop($0) }) }
+                let new = zip(s.effects, s.names).filter { e, _ in EffectRegistry.shared[e.type] != nil }.map { e, name in var x = Effect(id: p.newID("e"), type: e.type, params: e.params.mapValues { Prop($0) }); x.name = name; return x }
                 made += new.map(\.id)
                 _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].add(new) } }
             }

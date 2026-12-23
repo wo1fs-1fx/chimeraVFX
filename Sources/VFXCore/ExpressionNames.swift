@@ -127,23 +127,26 @@ extension Timeline {
     /// A name with its quotes, as expressions have it. nil for one that can't stand there: they refuse __, and a text in quotes has one line.
     public static func quoted(_ name: String, _ mark: String = "\"") -> String? {
         guard !name.isEmpty, !name.contains("__"), name.rangeOfCharacter(from: .newlines) == nil else { return nil }
-        return mark + name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: mark, with: "\\" + mark) + mark
+        let safe = name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: mark, with: "\\" + mark)
+        // (Between these, ${ } would be worked out.)
+        return mark + (mark == "`" ? safe.replacingOccurrences(of: "$", with: "\\$") : safe) + mark
     }
 
     /// Copies have ids of their own, and so have the effects on them. What one of them reads of itself or of another one by its id, it reads of the
     /// copy then. (What it reads by a name is still the first one of that name.)
     public static func readCopies(_ new: inout [Clip], of old: [Clip]) {
         guard new.contains(where: \.hasExpressions) else { return }
-        var ids: [ID: ID] = [:]
-        for (o, n) in zip(old, new) { if o.id != n.id { ids[o.id] = n.id }; for (a, b) in zip(o.effects, n.effects) { ids[a.id] = b.id } }
+        // (Apart, because a clip can be called “e1”.)
+        var clips: [ID: ID] = [:], effects: [ID: ID] = [:]
+        for (o, n) in zip(old, new) { if o.id != n.id { clips[o.id] = n.id }; for (a, b) in zip(o.effects, n.effects) { effects[a.id] = b.id } }
         for i in new.indices where new[i].hasExpressions {
             new[i].eachProp { _, q in
                 guard let code = q.expression else { return }
                 let out = NSMutableString(string: code)
                 for m in matches(code).reversed() where part(2, m, code) == nil {
                     // (An effect of a clip that is meant by its name stays that of the first one, too.)
-                    if let layer = part(4, m, code), ids[layer] == nil { continue }
-                    for n in [8, 6, 4] { if let id = part(n, m, code).flatMap({ ids[$0] }) { out.replaceCharacters(in: m.range(at: n), with: id) } }
+                    if let layer = part(4, m, code), clips[layer] == nil { continue }
+                    for (n, ids) in [(8, effects), (6, effects), (4, clips)] { if let id = part(n, m, code).flatMap({ ids[$0] }) { out.replaceCharacters(in: m.range(at: n), with: id) } }
                 }
                 q.expression = out as String
             }
