@@ -54,12 +54,15 @@ public final class RenderEngine: @unchecked Sendable {
         self.subjects = subjects
         // (It takes 40 ms the first time: the first frame that needs it doesn't have to wait then.)
         DispatchQueue.global(qos: .utility).async { _ = BlueNoise.tile }
+        Blank.make()
         queue = gpu.device.makeCommandQueue() ?? Blank.queue
         pool = TexturePool(gpu.device)
     }
 
     /// What all engines share. It is made once, with the first of them: later the graphics processor may have nothing left to give.
     private enum Blank {
+        /// (Each of them would only be made when somebody asks for it.)
+        static func make() { _ = (queue, clear, silence, lut) }
         static let queue = GPU.shared.device.makeCommandQueue()!
         static let clear = picture(.rgba8Unorm, 1, 1, [UInt8](repeating: 0, count: 4))
         static let silence = picture(.r32Float, 64, 2, [Float](repeating: 0, count: 64) + [Float](repeating: 0.5, count: 64))
