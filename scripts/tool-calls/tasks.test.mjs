@@ -213,6 +213,7 @@ const edits = clips => {
     'a black clip that fades in': { calls: [...sky, says(), chrome, sparkles, dreams.add_clip({ media: 'solid black', at: '4', duration: '1', lane: 5 }), dreams.animate({ clip: 'Solid', property: 'opacity', from: '0', to: '100' })] },
     'two texts that fall into place, sparks behind them': { calls: [...sky, says({ text: 'Y2K', position: '0, -120', motion: 'Bounce Drop' }), says({ text: 'DREAMS', position: '0, 120', motion: 'Bounce Drop' }), chrome, dreams.add_generator({ generator: 'sparks', at: 0, duration: 5, lane: 1 }), dark] },
     'a designed title that bounces': { calls: [...sky, dreams.add_title({ title: 'Chrome Y2K', texts: ['Y2K DREAMS'], at: 0, duration: 5 }), dreams.apply_motion({ clip: 'texts', motion: 'bounce' }), dark] },
+    'a designed title that comes in with a bounce': { calls: [...sky, dreams.add_title({ title: 'Chrome Y2K', texts: ['Y2K DREAMS'], motion: 'bounce in', at: 0, duration: 5 }), dark] },
     'keyframes that go too far and come back': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'scale', keyframes: [{ time: 0, value: 0 }, { time: 0.3, value: 120 }, { time: 0.5, value: 100 }] }), chrome, sparkles, dark] },
     'every clip fades by itself': { calls: [...sky, says({ motion: 'Elastic' }), chrome, sparkles, dreams.set({ clip: 'all', set: { fadeOut: 1 } })] },
     'every clip gets clear at the end': { calls: [...sky, says(), chrome, sparkles, dreams.animate({ clip: 'all', property: 'opacity', from: 100, to: 0, start: -1 })] },

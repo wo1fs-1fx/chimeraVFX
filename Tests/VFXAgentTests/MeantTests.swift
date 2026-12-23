@@ -709,4 +709,24 @@ import VFXCore
         b.ok(["op": "delete_clips", "clip": .string(beach), "keep": "audio"])
         #expect(try b.clip(own).kind == .audio)
     }
+
+    /// The names of transitions lie in the names of effects: "transition": "rgb" put the effect RGB Split on every clip.
+    @Test func aTransitionIsLookedForAmongTransitions() throws {
+        let b = try Bench.colors()
+        for (said, name) in ["rgb": "RGB Swipe", "chromatic aberration": "Glitch Cut", "halftone": "Halftone Dots", "dither": "Dither", "kaleidoscope": "Kaleidoscope", "heat": "Heat", "chrome": "Chrome", "film": "Film", "checker": "Checker", "sliding": "Slide", "color": "Dip"] {
+            let r = b.ok(["op": "add_transition", "clip": "c2", "transition": .string(said)])
+            #expect(r.message.hasPrefix(name) && r.message.contains(" on c1 → c2"), "\(said): \(r.all)")
+            #expect(try b.comp.clips.allSatisfy(\.effects.isEmpty), "\(said)")
+            b.ok(["op": "undo"])
+        }
+    }
+
+    /// What an effect is called goes before a look that only has one of the words in it: “old VHS tape” was “Old Postcard”.
+    @Test func anEffectInsteadOfALook() throws {
+        let b = try Bench.colors(), r = b.ok(["op": "apply_look", "clip": "c1", "look": "old VHS tape"])
+        #expect(try b.clip("c1").effects.map(\.type) == ["vhs"] && r.warnings.contains { $0.contains("has “VHS Tape” in it, which is an effect") }, "\(r.all)")
+        // A look by its name, and words that only look like one, are looks.
+        #expect(b.ok(["op": "apply_look", "clip": "c2", "look": "Golden Reel"]).message.contains("Golden Reel"))
+        #expect(b.ok(["op": "describe_effect", "effect": "all"]).message.contains("vhs, crt"))
+    }
 }
