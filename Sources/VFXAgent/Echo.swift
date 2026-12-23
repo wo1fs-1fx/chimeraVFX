@@ -24,8 +24,8 @@ struct Echo {
         /// The call that is to follow after an undo, as long as nothing else was changed. The other way round to the trim: a small model took its fade
         /// back, saw that something was gone, and took back one thing more.
         var next: (call: String, at: Int)?
-        /// How many steps were taken back since something was changed, and whether clips went with them. Emptied like that it was “created” six more times.
-        var back: (steps: Int, clips: Bool)?
+        /// How many steps were taken back since something was changed, whether clips went with them, and when. Emptied like that it was “created” six more times.
+        var back: (steps: Int, clips: Bool, when: Double)?
     }
     private var memory: [ID: Memory] = [:]
     /// What projects were called in the calls, with the ids that turned out to be meant.
@@ -183,7 +183,7 @@ struct Echo {
                 }
                 if !undo { for k in past.keys where past[k]?.project == id { past[k]?.undone = false } }
                 let steps = (m.back?.steps ?? 0) + (undo ? n : -n), clips = m.back?.clips ?? false || undo && r.data["had"]?.double != 0
-                m.back = steps > 0 ? (steps, clips) : nil
+                m.back = steps > 0 ? (steps, clips, moment.timeIntervalSince1970) : nil
             }
             m.changes += 1; changes += 1
             memory[id] = m
@@ -219,9 +219,9 @@ struct Echo {
             // (What was found in a file is kept without a step for undo, and redo has nothing any more.)
             memory[id]?.back = nil
         }
-        // Emptied by undo, it was asked for files that nobody had given: the clips had been there from the start.
+        // Emptied by undo, it was asked for files that nobody had given: the clips had been there from the start. (After a change by somebody else redo has nothing.)
         var redo: String?
-        if !did, let id, let b = back, b.clips, op.name == "read_project" || op.name == "import_media" || op.name == "create_project" || !r.ok && ["There is no clip", "There is no media", "is empty"].contains(where: r.message.contains), read(id).data["clips"]?.double == 0 {
+        if !did, let id, let b = back, b.clips, op.name == "read_project" || op.name == "import_media" || op.name == "create_project" || !r.ok && ["There is no clip", "There is no media", "is empty"].contains(where: r.message.contains), case let now = read(id).data, now["clips"]?.double == 0, now["modified"]?.double ?? 0 <= b.when {
             let one = b.steps == 1, call = Show.call("redo", ["project": .string(id), "steps": .num(min(b.steps, 30))])
             if op.name == "create_project" {
                 r.message = "The project \(id) is there, but empty: you took \(one ? "a step" : "\(b.steps) steps") back with undo. To have \(one ? "it" : "all of that") back: \(call).\n\(r.message)"

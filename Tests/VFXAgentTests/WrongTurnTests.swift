@@ -409,7 +409,10 @@ import VFXRender
         func wait() { Thread.sleep(forTimeInterval: 1.1) }
         wait(); for (i, c) in all.enumerated() { _ = t[i].call(c.name, c.args) }
         let look: JSON = ["project": "trip", "at": 5]; _ = t[2].call("render_frame", look)
+        let c = try Bench.colors(), u = Talk(c); _ = u.call("set", half); _ = u.call("undo", ["project": "trip"])
         wait(); for (i, c) in all.enumerated() { b[i].ok(c.other) }
+        // What undo took back is only there for redo as long as nobody changed anything.
+        c.ok(["op": "delete_clips", "clip": "all"]); #expect(!u.call("read_project", ["project": "trip"]).text.contains("redo"))
         // (It isn't to be seen at that moment, and there is more to look at than that.)
         let seen = t[2].call("render_frame", look)
         #expect(seen.text.hasPrefix("The project “Trip” at 0:05.00") && seen.parts.count > 1 && t[2].call("render_frame", look).text.contains("nothing was changed since"), "\(seen.text)")
