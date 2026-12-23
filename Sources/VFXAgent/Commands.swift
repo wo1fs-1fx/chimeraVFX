@@ -433,7 +433,7 @@ public final class CommandEngine: @unchecked Sendable {
         guard r.ok, r.changed == false, op.use == .changes, !["undo", "redo"].contains(op.name) else { return }
         r.warnings = r.warnings.map(withoutUndo).filter { !$0.isEmpty }
         // (What it says is so, and was so before. Read as done just now, undo took back something else.)
-        if !["Nothing", "No ", "There is nothing", "That is done"].contains(where: r.message.hasPrefix), !["analyze_media", "versions", "import_media"].contains(op.name) { r.message = still + r.message }
+        if !["Nothing", "No ", "There is nothing", "That is done"].contains(where: r.message.hasPrefix), !["analyze_media", "versions", "import_media", "relink_media"].contains(op.name) { r.message = still + r.message }
     }
 
     static let still = "Nothing to change, it is like that already: "
