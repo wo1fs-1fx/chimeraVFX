@@ -141,6 +141,7 @@ final class Tools: @unchecked Sendable {
 
     /// What a file is. The same file is only looked at once. Waits a limited time, because macOS may ask for permission.
     func probe(_ path: String) throws -> MediaItem {
+        if let s = Missing.stands(path) { throw CommandError(s) }
         let url = Tools.place(path)
         return try Files.patiently("“\(url.lastPathComponent)”") { [self] in
             guard let stamp = ProjectStore.Stamp(url) else {
@@ -164,7 +165,7 @@ final class Tools: @unchecked Sendable {
     private static func near(_ url: URL) -> String {
         let p = url.pathComponents, files = FileManager.default
         // "/Users/me/…", as in examples.
-        if p.count > 2, p[1] == "Users", !files.fileExists(atPath: "/Users/\(p[2])") { return " There is no “\(p[2])” on this Mac: files of its user are in \(NSHomeDirectory())." + made(url) }
+        if p.count > 2, p[1] == "Users", !files.fileExists(atPath: "/Users/\(p[2])") { return " There is no “\(p[2])” on this Mac: files of its user are in \(NSHomeDirectory()). \(Missing.paths)" + made(url) }
         var folder = url.deletingLastPathComponent(), name = url.lastPathComponent
         while folder.path != "/", !files.fileExists(atPath: folder.path) { name = folder.lastPathComponent; folder.deleteLastPathComponent() }
         let isFile = folder.path == url.deletingLastPathComponent().path && !url.pathExtension.isEmpty
@@ -201,6 +202,7 @@ final class Tools: @unchecked Sendable {
         try Files.patiently("the files") {
             var out: [String] = [], skipped = 0, missing: [String] = []
             for p in paths {
+                if let s = Missing.stands(p) { missing.append(s); continue }
                 let u = place(p)
                 var folder: ObjCBool = false
                 guard FileManager.default.fileExists(atPath: u.path, isDirectory: &folder) else {

@@ -15,7 +15,7 @@ extension Op {
             .need("files", .files, "Full paths of files or folders", aliases: ["file", "path", "paths", "media", "folder", "folders", "source", "sources"]),
             Arg("describe", .flag, "true (default): also looks at the pictures and says what they show"),
             Arg("convert", .flag, "true: also makes copies of files macOS can't open (WebM, MKV…) that work. It can take minutes", aliases: ["transcode"]),
-        ], aliases: ["import", "add_media", "import_files", "import_file", "load_media"], order: ["files"], example: ["files": ["/Users/me/Movies/Rome", "/Users/me/Music/song.mp3"]], run: Media.importFiles),
+        ], aliases: ["import", "add_media", "import_files", "import_file", "load_media"], order: ["files"], example: ["files": ["<path of a video, a picture or a song>", "<path of a folder>"]], run: Media.importFiles),
         Op("list_media", .media, .reads, "The media of a project with sizes, lengths and what they show", [
             Arg("query", .text, "Only those with this in their name or in what they show, or a kind: video, image, audio", aliases: ["search", "filter", "kind", "type"]),
         ], aliases: ["get_media", "media", "media_pool"], order: ["query"], run: Media.list),
@@ -36,7 +36,7 @@ extension Op {
         ], aliases: ["delete_media"], order: ["media"], example: ["media": "m3"], run: Media.remove),
         Op("relink_media", .media, .changes, "Connects media to its file again after the file was moved, or swaps it for another file", [
             .media.renamed("media", aliases: ["item", "id", "media_id"]), .need("file", .file, "Full path of the file", aliases: ["path", "to", "new_file", "new_path"]),
-        ], aliases: ["relink", "relocate_media"], order: ["media", "file"], example: ["media": "m3", "file": "/Users/me/Movies/beach.mov"], run: Media.relink),
+        ], aliases: ["relink", "relocate_media"], order: ["media", "file"], example: ["media": "m3", "file": "<path of the file>"], run: Media.relink),
     ]
 }
 

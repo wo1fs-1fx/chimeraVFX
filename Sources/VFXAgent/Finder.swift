@@ -331,6 +331,7 @@ final class Finder {
     }
 
     func noMedia(_ w: String) -> String {
+        if let s = Missing.stands(w) { return "\(s) \(stock())" }
         return "There is no media “\(w)” in this project.\(Words.meant(w, project.media.map(\.name))) \(stock())"
     }
 

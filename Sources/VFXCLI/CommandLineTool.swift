@@ -87,7 +87,7 @@ final class CommandLineTool: @unchecked Sendable {
     name=@file puts in what is in a file. CHIMERAVFX_PROJECT names a project that is used when none is given.
 
     Example: chimeravfx create_project "Trip to Rome" format=vertical
-             chimeravfx cut_to_beat trip-to-rome music=~/Music/song.mp3 media='~/Pictures/Rome' duration=30
+             chimeravfx cut_to_beat trip-to-rome music='<path of a song>' media='<path of a folder>' duration=30
              chimeravfx export_video trip-to-rome file=rome.mp4
     """
 

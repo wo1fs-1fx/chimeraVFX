@@ -10,20 +10,36 @@ import VFXCore
         try s.components(separatedBy: "```json\n").dropFirst().map { try JSON.parse($0.components(separatedBy: "\n```")[0]) }.filter { $0["op"] != nil }
     }
 
-    /// With files that are really there in the place of those of the examples.
+    /// With files that are really there where the examples only say what belongs there.
     private func real(_ j: JSON) throws -> JSON {
         let holiday = Material.folder.appendingPathComponent("summer", isDirectory: true)
         if !FileManager.default.fileExists(atPath: holiday.path) {
             try FileManager.default.createDirectory(at: holiday, withIntermediateDirectories: true)
             for (name, u) in [("beach.mov", Material.beach), ("jump.mov", Material.beach), ("sunset.jpg", Material.sunset), ("tower.png", Material.tower)] { try FileManager.default.copyItem(at: u, to: holiday.appendingPathComponent(name)) }
         }
-        let files = ["/Users/me/rome/forum.mov": Material.beach, "/Users/me/rome/market.mov": Material.talk, "/Users/me/rome/sunset.jpg": Material.sunset, "/Users/me/music/song.mp3": Material.song,
-                     "/Users/me/talk.mov": Material.talk, "/Users/me/screen.mov": Material.beach]
+        let files = ["a video": Material.beach, "another video": Material.talk, "a picture": Material.sunset, "a song": Material.song, "a folder with videos and pictures": holiday, "a video of a jump": Material.beach,
+                     "a video of a screen": Material.beach, "a video of a face": Material.talk, "a video of a person": Material.talk, "a video of somebody who speaks": Material.talk]
         var s = j.string()
-        for (a, b) in files { s = s.replacingOccurrences(of: "\"\(a)\"", with: "\"\(b.path)\"") }
-        s = s.replacingOccurrences(of: "/Users/me/summer", with: holiday.path)
-        #expect(!s.contains("/Users/me"), "a file nobody made: \(s)")
+        for (a, b) in files { s = s.replacingOccurrences(of: "\"<path of \(a)>\"", with: "\"\(b.path)\"") }
+        #expect(!s.contains("<path of"), "a file nobody made: \(s)")
         return try JSON.parse(s)
+    }
+
+    /// Small models go on with a path they have read, whoever it belongs to. So there is none that looks like one, only words that say what belongs there.
+    @Test func noPathLooksReal() throws {
+        let b = Bench(), ways = #/(\/Users\/|\/home\/|~\/|\/path\/)\S*/#
+        var texts = Guide.topics.map { t in ("the topic \(t.id)", b.ok(["op": "guide", "topic": .string(t.id)]).message) } + [("AGENTS.md", Guide.document), ("the first page", b.ok(["op": "guide"]).message)]
+        texts += Op.all.map { ($0.name, $0.help() + $0.schema.string()) }
+        // Where the finished videos go, and where the app keeps its own things.
+        let own = ["~/Movies/chimeraVFX", "~/Library/", "~/.local/", "~/.zshrc"]
+        for (name, s) in texts { for m in s.matches(of: ways) where !own.contains(where: m.output.0.hasPrefix) { Issue.record("\(name) has the path \(m.output.0)") } }
+        // Who copies the words gets told what they stand for.
+        for p in ["<path of a video>", "/path/to/video.mp4", "path/to/video.mp4"] {
+            b.id = b.ok(["op": "create_project", "name": "Copy"]).project ?? ""
+            for j: JSON in [["op": "import_media", "files": [.string(p)]], ["op": "add_clip", "media": .string(p)], ["op": "cut_to_beat", "music": .string(p)], ["op": "look_at_media", "media": .string(p)]] { b.no(j, "only stands for a path", "you were given") }
+        }
+        b.no(["op": "import_media"], "needs “files”", "you were given")
+        b.no(["op": "import_media", "files": ["/Users/nobody-here/Movies/beach.mov"]], "There is no “nobody-here” on this Mac", "you were given")
     }
 
     @Test func everyRecipeWorks() throws {
