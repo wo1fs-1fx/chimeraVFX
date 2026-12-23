@@ -562,8 +562,16 @@ import VFXCore
         b.ok(["op": "add_effect", "clip": "c2", "effect": "glow", "settings": ["amount": 37]])
         let on = try b.clip("c2").effects, e = try #require(on.first?.id)
         // What it is called with, and what it is set to.
-        #expect(b.ok(["op": "describe_effect", "project": "trip", "effect": .string(e)]).message.hasPrefix("\(e) Glow on c2"))
-        #expect(b.ok(["op": "describe_effect", "project": "trip", "effect": .string(e)]).message.contains("amount 37%"))
+        #expect(b.ok(["op": "create_project", "name": "Newer"]).ok)
+        for j in [["effect": .string(e)], ["effect": "glow", "clip": "c2"], ["effect": "Glow", "on": "c1, c2"], ["effect_id": .string(e), "clip": "c2"]] as [[String: JSON]] {
+            let r = b.ok(.object(j.merging(["op": "get_effect", "project": "trip"]) { a, _ in a }))
+            #expect(r.message.hasPrefix("\(e) Glow on c2") && r.message.contains("amount 37%") && r.warnings.allSatisfy { $0.contains("taken as “effect”") }, "\(r.warnings)")
+        }
+        #expect(b.ok(["op": "get_effect", "project": "trip", "clip": "c2", "effect": "vignette"]).warnings.contains { $0.contains("has no “vignette”, so this is what the library says") && $0.contains("It has: \(e) Glow.") })
+        b.no(["op": "get_effect", "project": "trip", "clip": "c99", "effect": "glow"], "no clip “c99”")
+        // With a clip and nothing to look for it is about what is on that one.
+        for w in ["get_effect", "get_effects", "list_effects"] { #expect(b.ok(["op": .string(w), "project": "trip", "clip": "c2"]).message.contains("effect \(e) Glow (glow): amount 37%"), "\(w)") }
+        #expect(b.ok(["op": "list_effects", "project": "trip", "clip": "c2", "query": "vhs"]).message.contains("vhs: VHS Tape"))
         let r = b.ok(["op": "apply_look", "clip": .string(e), "look": "Silver"])
         #expect(try b.clip("c2").effects.contains { $0.type == "chimeraFX" } && r.warnings.contains { $0.contains("is no clip but the effect") }, "\(r.warnings)")
         b.no(["op": "delete_clips", "clip": .string(e)], "is no clip but the effect", "remove_effect")

@@ -14,16 +14,21 @@ extension Op {
             Arg("query", .text, "Words like \"old tape\", \"neon\", \"zoom\"", aliases: ["search", "q", "name", "filter", "text"]),
             Arg("kind", .choice(Library.kinds), "What to look through; effects without it", aliases: ["type", "what", "library"]),
             Arg("category", .text, "Only this category: color, blur, light, distort, stylize, paint, retro, print, glitch, y2k, trippy, key, time, frame", aliases: ["group"]),
-        ], aliases: ["list_generators", "list_sounds", "list_stacks", "effects", "search_effects", "find_effect", "search", "library", "search_library", "find_effects"], order: ["query"], example: ["query": "old tape"], run: Library.list),
+        ], aliases: ["list_generators", "list_sounds", "list_stacks", "effects", "search_effects", "find_effect", "search", "library", "search_library", "find_effects"], order: ["query"], example: ["query": "old tape"], reading: { given, rest in
+            // With a clip and nothing to look for it is about what that has on it.
+            if given["query"] == nil, given["category"] == nil, given["kind"].map({ $0 == "effects" }) ?? true, let d = Effects.ofClip(rest) { throw d }
+        }, run: Library.list),
         Op("describe_effect", .effects, .none, "All settings of an effect, generator or transition with their ranges, its presets, and an example", [
             .need("effect", .text, "Id or name", aliases: ["name", "id", "type", "transition", "generator"]),
-        ], aliases: ["effect_info", "get_effect", "help_effect", "effect_help", "describe"], order: ["effect"], example: ["effect": "glow"]) { call in
+        ], aliases: ["effect_info", "get_effect", "help_effect", "effect_help", "describe"], order: ["effect"], example: ["effect": "glow"], reading: { given, rest in
+            if given["effect"] == nil, !rest.keys.contains(where: { ["effectid", "effectname"].contains(Easing.key($0)) }), let d = Effects.ofClip(rest) { throw d }
+        }) { call in
             let word = try call.text("effect") ?? ""
-            // "e11": what it is, and how it is set on its clip.
-            if word.range(of: #"^e\d+$"#, options: .regularExpression) != nil, let p = try? call.project(), let (k, e) = p.comps.flatMap(\.clips).lazy.compactMap({ k in k.effects.first { $0.id == word }.map { (k, $0) } }).first, let d = EffectRegistry.shared[e.type] {
+            // One that is on a clip: what it is, and how it is set there.
+            if let (k, e) = try Effects.there(word, call), let d = EffectRegistry.shared[e.type] {
                 let own = d.allParams.compactMap { s in e.params[s.id].map { "\(s.id) \(Show.prop($0, s))" } }
                 let now = "\(Show.effect(e, k)) on \(k.label)\(e.enabled ? "" : ", switched off"): \(own.isEmpty ? "everything as it comes" : own.joined(separator: ", ") + (own.count < d.allParams.count ? ", the rest as it comes" : "")).\nset_effect changes it."
-                return CommandResult(now + "\n\n" + Library.describe(d), data: ["effect": .string(d.id), "id": .string(e.id), "clip": .string(k.id), "settings": .object(Dictionary(d.allParams.map { ($0.id, (e.params[$0.id]?.value ?? $0.def).json) }, uniquingKeysWith: { a, _ in a }))])
+                return CommandResult(now + "\n\nAs it comes:\n" + Library.describe(d), data: ["effect": .string(d.id), "id": .string(e.id), "clip": .string(k.id), "settings": .object(Dictionary(d.allParams.map { ($0.id, (e.params[$0.id]?.value ?? $0.def).json) }, uniquingKeysWith: { a, _ in a }))])
             }
             let d = try Effects.def(word, nil, "effect")
             return CommandResult(Library.describe(d), data: ["effect": .string(d.id), "settings": .object(Dictionary(d.allParams.map { ($0.id, $0.def.json) }, uniquingKeysWith: { a, _ in a }))])
@@ -108,6 +113,23 @@ extension Op {
 
 /// Commands about effects, looks, masks and mattes.
 public enum Effects {
+    /// What is asked about the effects of a clip, get_clip answers.
+    static func ofClip(_ rest: [String: JSON]) -> Detour? {
+        guard rest.keys.contains(where: Finder.isClip), let look = Op.find("get_clip") else { return nil }
+        return Detour(op: look, args: rest, note: "A clip was named, so get_clip was used: it shows the effects on it with their settings. Without a clip list_effects shows the library.")
+    }
+
+    /// An effect on the timeline: "e11", or a name with the “clip” it is on beside it.
+    static func there(_ word: String, _ call: Call) throws -> (Clip, Effect)? {
+        let isID = word.range(of: #"^e\d+$"#, options: .regularExpression) != nil, beside = call.rest.filter { Finder.isClip($0.key) || Easing.key($0.key).hasPrefix("project") }, clip = beside.first { Finder.isClip($0.key) }
+        guard isID || clip != nil, let look = Op.find("get_clip"), let c = try? Call(look, ["clip": "all"].merging(beside) { $1 }, engine: call.engine, who: call.who, draft: call.draft), let p = try? c.project() else { return nil }
+        let all = isID ? p.comps.flatMap(\.clips) : try c.finder(p).clips(clip?.value ?? "all")
+        _ = call.takeRest(beside.keys.contains)
+        if let hit = all.lazy.compactMap({ k in Finder.effect(word, k).map { (k, $0) } }).first { return hit }
+        if !isID, let k = all.first { call.warn("\(Finder.some(all, 4)) \(all.count == 1 ? "has" : "have") no “\(word)”, so this is what the library says.\(all.count == 1 && !k.effects.isEmpty ? " It has: \(k.effects.map { Show.effect($0, k) }.joined(separator: ", "))." : "")") }
+        return nil
+    }
+
     static func known(_ kinds: Set<EffectDef.Kind>?) -> [EffectDef] { EffectRegistry.shared.all.filter { kinds?.contains($0.kind) ?? true } }
 
     /// Tools that change nothing until something is set.

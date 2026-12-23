@@ -62,6 +62,7 @@ final class Call {
         // "all", "except": "c2". With that ignored c2 went as well.
         for (k, v) in rest where op.spares(k) && v.flag == nil && v != .array([]) { (given["except"], rest[k]) = (Call.unpacked(v), nil) }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
+        lengthOfPart()
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
             // "range": [2, 6] is a start and an end.
             if ["range", "timerange", "interval", "span", "timing", "timeframe", "window"].contains(Easing.key(k)), let from = op.arg("from") ?? op.arg("start"), let to = op.arg("to") ?? op.arg("end"), given[from.name] == nil, given[to.name] == nil, let s = Call.span(v) {
@@ -84,6 +85,18 @@ final class Call {
             let odd = rest.isEmpty || op.name == "set" ? "" : " It got \(Read.list(rest.keys.sorted().map { "“\($0)”" })) instead."
             throw CommandError("\(op.name) needs \(missing.map { "“\($0.name)” (\($0.help))" }.joined(separator: " and ")).\(odd) \(example())")
         }
+    }
+
+    /// "from": 2, "duration": 3 is from 2 to 5, where a command only knows the two ends.
+    private func lengthOfPart() {
+        guard let from = op.arg("from"), let to = op.arg("to"), from.kind == .time, to.kind == .time, let k = rest.keys.first(where: { ["duration", "length", "seconds", "dur"].contains(Easing.key($0)) && op.arg($0) == nil }),
+              let v = rest[k], let long = TimeText.read(v, rate: FrameRate(30), length: 1), long > 0 else { return }
+        if given[from.name] == nil, let at = rest.keys.first(where: { ["at", "time", "starttime", "begin"].contains(Easing.key($0)) }) { given[from.name] = rest.removeValue(forKey: at) }
+        let isEnd = given[to.name] == nil
+        guard given[from.name] == nil ? !isEnd || !from.required : isEnd else { return }
+        let base = given[isEnd ? from.name : to.name] ?? 0
+        rest[k] = nil
+        given[isEnd ? to.name : from.name] = base.double.flatMap { b in v.double.map { .number((isEnd ? b + $0 : b - $0).tidy) } } ?? .string("\(base.text ?? "0")\(isEnd ? "+" : "-")\(v.text ?? "0")")
     }
 
     /// A 0 that can't be meant counts as not given, unless it is all there is to go by.

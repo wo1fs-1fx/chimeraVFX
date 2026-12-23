@@ -110,6 +110,8 @@ import VFXRender
         let r = b.ok(["op": "export_video", "file": .string(srt.path), "from": 1, "to": 1.5])
         #expect(r.warnings.contains { $0.contains("trip 2.srt") })
         #expect(try String(contentsOf: b.folder.appendingPathComponent("trip 2.srt"), encoding: .utf8).contains("00:00:00,000 --> 00:00:00,500"))
+        let same = b.ok(["op": "export_video", "file": .string(srt.path), "from": 1, "duration": 0.5, "overwrite": true])
+        #expect(try String(contentsOf: srt, encoding: .utf8).contains("00:00:00,000 --> 00:00:00,500") && same.warnings.allSatisfy { !$0.contains("duration") })
         #expect(b.ok(["op": "export_video", "file": .string(srt.path), "format": "vtt"]).message.contains("trip.vtt"))
         // Texts that somebody put there one by one are captions when they are named.
         let own = b.folder.appendingPathComponent("own.srt")

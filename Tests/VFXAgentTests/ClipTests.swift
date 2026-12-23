@@ -253,6 +253,14 @@ import VFXCore
         #expect(try b.comp.duration == 6)
         #expect(try b.row() == "c1 0-1, c3 1-2, \(r.clip) 2-4, c5 4-6")
         b.no(["op": "delete_range", "from": 3, "to": 1])
+        // How long it is says where it ends, or where it begins.
+        for (more, row) in [(["from": 1, "duration": 0.5], "c1 0-1, c3 1-1.5"), (["at": "0:01", "length": "0.5s"], "c1 0-1, c3 1-1.5"), (["to": 1, "seconds": 0.5], "c1 0-0.5, c3 0.5-1.5"), (["start": "end-0.5", "duration": 0.5], "c5 4-5.5")] as [([String: JSON], String)] {
+            b.ok(.object(more.merging(["op": "delete_range"]) { a, _ in a }))
+            let now = try b.row()
+            #expect(now.contains(row), "\(more): \(now)")
+            b.ok(["op": "undo"])
+        }
+        b.no(["op": "delete_range", "duration": 1], "“from”", "“to”")
         b.ok(["op": "delete_clips", "clip": "texts"])
         #expect(try b.comp.clips.allSatisfy { $0.kind != .text })
         b.ok(["op": "delete", "clip": "all"])
