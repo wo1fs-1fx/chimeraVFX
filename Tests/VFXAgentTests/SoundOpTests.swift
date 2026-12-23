@@ -178,7 +178,7 @@ import VFXRender
         #expect(!b.ok(["op": "duck_music"]).all.contains("quieter all the time"))
         b.ok(["op": "set", "clip": .string(more), "volume": 20])
         let both = b.ok(["op": "duck_music"])
-        #expect(both.message.hasPrefix("2 clips go down by 14 dB while somebody speaks") && both.warnings.contains { $0.hasSuffix("Until then they are as loud as before. To make them quieter all the time: set {\"clip\": \"\(song), \(more)\", \"set\": {\"volume\": 10}}.") }, "\(both.all)")
+        #expect(both.message.contains("2 clips go down by 14 dB while somebody speaks") && both.warnings.contains { $0.hasSuffix("Until then they are as loud as before. To make them quieter all the time: set {\"clip\": \"\(song), \(more)\", \"set\": {\"volume\": 10}}.") }, "\(both.all)")
     }
 
     /// Who the others make room for doesn't make room itself, and whoever they made room for before is named.

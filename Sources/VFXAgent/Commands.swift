@@ -423,7 +423,11 @@ public final class CommandEngine: @unchecked Sendable {
     private static func settle(_ r: inout CommandResult, _ op: Op) {
         guard r.ok, r.changed == false, op.use == .changes, !["undo", "redo"].contains(op.name) else { return }
         r.warnings = r.warnings.map(withoutUndo).filter { !$0.isEmpty }
+        // (What it says is so, and was so before. Read as done just now, undo took back something else.)
+        if !["Nothing", "No ", "There is nothing", "That is done"].contains(where: r.message.hasPrefix), !["analyze_media", "versions", "import_media"].contains(op.name) { r.message = still + r.message }
     }
+
+    static let still = "Nothing to change, it is like that already: "
 
     /// Without “If only c3 was meant: undo, then set {…}.”
     private static func withoutUndo(_ s: String) -> String {
