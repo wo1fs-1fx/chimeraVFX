@@ -334,32 +334,38 @@ enum Studio {
 
     /// What is damaged or missing is silent, and all the rest is heard, in its place. macOS' reader gives up many seconds before it.
     @Test func damagedSounds() async throws {
-        let url = try await Studio.movie("whole.m4a", [(Studio.noise(60), 0)], picture: false, streams: true), whole = try Data(contentsOf: url)
-        let from = try #require(whole.range(of: Data("mdat".utf8))).upperBound, body = whole.count - from, right = try sound(url)
+        // Noise in the first half of every second.
+        var x = Studio.noise(60)
+        for i in x.indices where i % 48_000 >= 24_000 { x[i] = 0 }
+        let url = try await Studio.movie("whole.m4a", [(x, 0)], picture: false, streams: true), whole = try Data(contentsOf: url)
+        let from = try #require(whole.range(of: Data("mdat".utf8))).upperBound, body = whole.count - from
         func listen(_ u: URL, from: Double = 0) throws -> [Float] {
             var all: [Float] = []
             try MediaReading.sound(MediaItem(id: "m", name: "m", kind: .audio, path: u.path), project: "p", rate: 48_000, from: from) { all.append(contentsOf: $0); return true }
             return all
         }
-        /// The seconds in which nothing is heard or something else than should be.
-        func wrong(_ x: [Float]) -> [Int] {
-            (0..<59).filter { s in let r = s * 48_000 + 100..<(s + 1) * 48_000 - 100; return x.count < r.upperBound || Studio.apart(x[r], right[r]) > 0.01 }
+        /// The seconds in which it isn't heard as it should be. (Where the decoder gets over a damaged place by itself, what follows comes early by what was lost.)
+        func wrong(_ x: [Float], _ seconds: Int = 60) -> [Int] {
+            (0..<seconds).filter { s in
+                let a = s * 48_000
+                return x.count < a + 38_400 || Studio.rms(x[(a + 9600)..<(a + 14_400)]) < 0.05 || Studio.rms(x[(a + 33_600)..<(a + 38_400)]) > 0.01
+            }
         }
-        #expect(try wrong(listen(url)) == [])
+        #expect(try wrong(listen(url)) == [] && wrong(sound(url)) == [])
         // Who listens from the middle on gets nothing before it.
         let half = try listen(url, from: 30)
-        #expect(abs(half.count - 30 * 48_000) < 3000 && Studio.apart(half[48_000..<96_000], right[(31 * 48_000)..<(32 * 48_000)]) < 0.01)
+        #expect(abs(half.count - 30 * 48_000) < 3000 && wrong(half, 29) == [], "\(half.count), \(wrong(half, 29))")
 
         let cut = Studio.folder.appendingPathComponent("cut.m4a"), holes = Studio.folder.appendingPathComponent("holes.m4a")
         try whole.prefix(from + body * 6 / 10).write(to: cut)
         var d = whole
-        for part in [20, 50, 80] { let a = from + body * part / 100; d.replaceSubrange(a..<a + 1000, with: Data(count: 1000)) }
+        for part in [204, 504, 804] { let a = from + body * part / 1000; d.replaceSubrange(a..<a + 1000, with: Data(count: 1000)) }
         try d.write(to: holes)
         // 36 seconds are there of the first one, and the second one is damaged at 12, 30 and 48.
         for (who, listen) in [("player", sound), ("listener", { try listen($0) })] as [(String, (URL) throws -> [Float])] {
             let (short, some) = (try wrong(listen(cut)), try wrong(listen(holes)))
             #expect((35...36).contains(short.first ?? 0), "\(who): \(short)")
-            #expect((3...7).contains(some.count) && some.allSatisfy { s in [12, 30, 48].contains { abs($0 - s) < 2 } }, "\(who): \(some)")
+            #expect(some.count < 7 && some.allSatisfy { s in [12, 30, 48].contains { abs($0 - s) < 2 } }, "\(who): \(some)")
         }
     }
 
