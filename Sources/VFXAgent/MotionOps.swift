@@ -254,8 +254,15 @@ enum Motion {
                 let whole = title.isEmpty ? [] : names.filter { Carrier.moves($0, title, named[0]) }, own = names.filter { !whole.contains($0) }
                 if !own.isEmpty { for k in named { done.append((k.id, [try move(own, k, in: &p)])) } }
                 if whole.isEmpty { continue }
-                let said = try Carrier.change(title, seen: named.count == 1 && !namesSpot(call) ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try move(whole, k, in: &p) }
-                done += all(title, named).map { ($0, [said]) }
+                // One keyframe of its opacity belongs to those that are there already.
+                func lone(_ n: String) -> JSON? {
+                    guard Carrier.fades(n, title), !(call.has("from") && call.has("to")), let all = call["keyframes"].flatMap({ try? points($0, n, all: names.count == 1, note: { _ in }) }), all.count == 1 else { return nil }
+                    return all[0].time
+                }
+                var said = try whole.compactMap { n in try lone(n).map { t in try Carrier.moment(title, f.comp.id, call, in: &p, at: { try time(t, "time", $0, f, note: { _ in }) }) { k, p in try move([n], k, in: &p) } } }
+                let rest = whole.filter { lone($0) == nil }
+                if !rest.isEmpty { said.append(try Carrier.change(title, seen: named.count == 1 && !namesSpot(call) ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try move(rest, k, in: &p) }) }
+                done += all(title, named).map { ($0, [said.joined(separator: "; ")]) }
                 Titles.tell(title, named.map(\.id), "moves", call)
             }
             return ((done, keys, f.comp.id, p), "Animate \(names.joined(separator: ", ")) of \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
@@ -349,8 +356,8 @@ enum Motion {
             }
             // An end and a length say when it starts, too.
             var a = starts ? t[0] : long.flatMap { l in z.map { max(0, $0 - l) } } ?? 0, b = z ?? long.map { a + $0 } ?? k.duration
-            // What is gone after its first moments is seen no more: a fade to nothing is how a clip leaves, so it belongs to its end. (A white flash is another matter.)
-            if let long, !starts, z == nil, !call.has("loop"), long < k.duration * 0.6, ["opacity", "volume", "reveal"].contains(s.name), [.text, .video, .image, .comp, .audio].contains(k.kind), let goal, try value(goal, at: long).number == 0 {
+            // What is gone after its first moments is seen no more: a fade to nothing is how a clip leaves, so it belongs to its end. (A white flash is another matter. What stands for a title is a shape with a link.)
+            if let long, !starts, z == nil, !call.has("loop"), long < k.duration * 0.6, ["opacity", "volume", "reveal"].contains(s.name), [.text, .video, .image, .comp, .audio].contains(k.kind) || k.kind == .shape && k.link != nil, let goal, try value(goal, at: long).number == 0 {
                 (a, b) = (k.duration - long, k.duration)
                 call.warn("Without a “start” \(s.name == "reveal" ? "the letters of \(k.id) go" : "\(k.id) fades") at its end, from \(Show.seconds(a)) to \(Show.seconds(b)). Gone right after its beginning, it would be missing for the rest of its time; \"start\": 0 does that.")
             }
@@ -447,10 +454,12 @@ enum Motion {
             let whole = title.isEmpty ? [] : list.filter { Carrier.moves($0.name, title, named[0]) }, own = list.filter { x in !whole.contains { $0.name == x.name } }
             if !own.isEmpty { done += try key(own, at: j, each: named, f, call, in: &p) }
             if whole.isEmpty { continue }
-            let spots = whole.contains { $0.value.text.flatMap(ParamSpec.namedSpot) != nil }
-            let said = try Carrier.change(title, seen: named.count == 1 && !spots ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try key(whole, at: j, each: [k], f, call, in: &p) }
+            let spots = whole.contains { $0.value.text.flatMap(ParamSpec.namedSpot) != nil }, fades = whole.filter { Carrier.fades($0.name, title) }, rest = whole.filter { !Carrier.fades($0.name, title) }
+            var said: [String] = []
+            if !fades.isEmpty { said += try Carrier.moment(title, f.comp.id, call, in: &p, at: { try time(j, "at", $0, f, note: { _ in }) }) { k, p in try key(fades, at: j, each: [k], f, call, in: &p) }.first?.changes ?? [] }
+            if !rest.isEmpty { said += try Carrier.change(title, seen: named.count == 1 && !spots ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try key(rest, at: j, each: [k], f, call, in: &p) }.first?.changes ?? [] }
             if said.isEmpty { continue }
-            done += all(title, named).map { ($0, said[0].changes) }
+            done += all(title, named).map { ($0, said) }
             Titles.tell(title, named.map(\.id), "moves", call)
         }
         return done

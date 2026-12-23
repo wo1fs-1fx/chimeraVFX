@@ -374,10 +374,7 @@ public final class CommandEngine: @unchecked Sendable {
         let done = list.count - failed
         // (A later step can have taken away what an earlier one offers a call for.)
         if let known = draft.known(project) {
-            func live(_ s: String) -> String {
-                let all = CommandEngine.sentences(s), left = all.filter { $0.range(of: "[a-z] \\{\"", options: .regularExpression) == nil || Call.strange($0, to: known).isEmpty }
-                return left.count == all.count ? s : left.joined().trimmingCharacters(in: .whitespacesAndNewlines)
-            }
+            func live(_ s: String) -> String { CommandEngine.without(s) { $0.range(of: "[a-z] \\{\"", options: .regularExpression) != nil && !Call.strange($0, to: known).isEmpty } }
             said = said.map { ($0.step, live($0.text)) }
             warnings = warnings.map(live).filter { $0.range(of: "^(step \\d+:)?$", options: .regularExpression) == nil }
         }
@@ -433,7 +430,7 @@ public final class CommandEngine: @unchecked Sendable {
         guard r.ok, r.changed == false, op.use == .changes, !["undo", "redo"].contains(op.name) else { return }
         r.warnings = r.warnings.map(withoutUndo).filter { !$0.isEmpty }
         // (What it says is so, and was so before. Read as done just now, undo took back something else.)
-        if !["Nothing", "No ", "There is nothing", "That is done"].contains(where: r.message.hasPrefix), !["analyze_media", "versions", "import_media", "relink_media"].contains(op.name) { r.message = still + r.message }
+        if !["Nothing", "No ", "There is nothing", "That is done"].contains(where: r.message.hasPrefix), !["analyze_media", "versions", "import_media", "relink_media"].contains(op.name) { r.message = still + (r.message.hasPrefix("The title ") ? "t" + r.message.dropFirst() : r.message) }
     }
 
     static let still = "Nothing to change, it is like that already: "
@@ -441,7 +438,13 @@ public final class CommandEngine: @unchecked Sendable {
     /// Without “If only c3 was meant: undo, then set {…}.”
     private static func withoutUndo(_ s: String) -> String {
         guard s.contains("undo") else { return s }
-        return sentences(s).filter { x in !["undo, then", "undo, and"].contains(where: x.contains) }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        return without(s) { x in ["undo, then", "undo, and"].contains(where: x.contains) }
+    }
+
+    /// Without some of its sentences. Which step it is about stays.
+    private static func without(_ s: String, _ isGone: (String) -> Bool) -> String {
+        let step = s.range(of: #"^step \d+: "#, options: .regularExpression).map { String(s[$0]) } ?? "", all = sentences(String(s.dropFirst(step.count))), left = all.filter { !isGone($0) }
+        return left.count == all.count ? s : (step + left.joined()).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

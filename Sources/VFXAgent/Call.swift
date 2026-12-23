@@ -475,9 +475,9 @@ final class Call {
         }.map(\.element)
     }
 
-    /// The ids of clips, files and effects in a text that are none of these. What stands in “ ” is a name, or what was asked for.
+    /// The ids of clips, files and effects in a text that are none of these. What stands in “ ” is a name, or what was asked for, and a folder can be called “m4”.
     static func strange(_ s: String, to known: Set<ID>) -> Set<ID> {
-        let bare = s.replacingOccurrences(of: "“[^”]*”", with: "“”", options: .regularExpression)
+        let bare = s.replacingOccurrences(of: #"“[^”]*”|"[^"]*/[^"]*""#, with: "“”", options: .regularExpression)
         return Set(bare.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { w in w.first.map { "cem".contains($0) } ?? false && w.count > 1 && w.dropFirst().allSatisfy(\.isNumber) }).subtracting(known)
     }
 
