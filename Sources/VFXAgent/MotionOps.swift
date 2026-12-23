@@ -823,12 +823,9 @@ enum Motion {
         if let duration, !m.timed, abs(duration - k.duration) > c.frame { call.warn("“\(m.name)” always takes as long as its clip (\(Show.seconds(k.duration))). A shorter move: \(Show.call("animate", ["clip": .string(k.id), "property": "scale", "to": 110, "duration": .number(duration)])).") }
         if let duration, !m.whole, duration > long + 1e-6 { call.warn("“\(m.name)” takes \(Show.seconds(long)) instead of \(Show.seconds(duration)): \(k.id) is only \(Show.seconds(k.duration)) long.") }
         let size = Sizing.natural(k, p, c), t = at ?? max(0, k.duration / 2 - long / 2)
-        // There is one way to arrive, one to leave and one move of the camera. (A clip can have two at once: its own, and the fade of its title.)
-        var n = k, old: [String] = []
-        while [.enter, .leave, .camera].contains(m.group), let o = MotionPreset.applied(m.group, to: n, comp: c, size: size)?.preset.name, o != m.name, !old.contains(o) {
-            old.append(o)
-            if m.group != .camera { MotionPreset.remove(m.group, from: &n, comp: c, size: size) }
-        }
+        // (There is one way to arrive, one to leave and one move of the camera.)
+        var n = k, old = [.enter, .leave].contains(m.group) ? free(m.group, &n, c, size, but: [m.name]) : []
+        if m.group == .camera, let o = MotionPreset.applied(m.group, to: k, comp: c, size: size)?.preset.name, o != m.name { old = [o] }
         let instead = old.isEmpty ? "" : " instead of \(Read.list(old))"
         m.apply(&n, MotionPreset.Context(comp: c, size: size, duration: max(c.frame, long), amount: amount.clamped(0, 10), at: min(t, max(0, k.duration - c.frame))))
         Edits.change(id, comp, in: &p) { $0 = n }
@@ -898,15 +895,25 @@ enum Motion {
         return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip)))
     }
 
+    /// Takes the ready-made ways in, or out, off a clip, and says which. It can have two at once: its own, and the fade of its title.
+    private static func free(_ g: MotionPreset.Group, _ k: inout Clip, _ c: Comp, _ size: Vec2, but keep: [String]) -> [String] {
+        var gone: [String] = []
+        while let o = MotionPreset.applied(g, to: k, comp: c, size: size)?.preset.name, !keep.contains(o), !gone.contains(o) {
+            gone.append(o)
+            MotionPreset.remove(g, from: &k, comp: c, size: size)
+        }
+        return gone
+    }
+
     /// A design comes and goes in its own way, and another one takes the place of that: under its flight out of the depth nobody saw a title bounce.
     /// What comes later or goes sooner than the rest stays as it is, and so do letters that are typed: that is the design. Says what gave way.
     private static func yield(_ g: MotionPreset.Group, _ title: [Clip], _ c: Comp, in p: inout Project) -> String? {
         let rest = title.filter { !Carrier.isOne($0) }, from = rest.map(\.start).min() ?? 0, to = rest.map(\.end).max() ?? 0
         var gone: [String] = []
         for k in rest where !k.locked && !c.lane(k.lane).locked && abs(g == .enter ? k.start - from : to - k.end) < 0.12 {
-            guard let now = p.comp(c.id)?.clip(k.id), case let size = Sizing.natural(now, p, c), let m = MotionPreset.applied(g, to: now, comp: c, size: size), m.preset.name != "Typewriter", m.preset.name != "Delete Text" else { continue }
-            Edits.change(k.id, c.id, in: &p) { MotionPreset.remove(g, from: &$0, comp: c, size: size) }
-            if !gone.contains(m.preset.name) { gone.append(m.preset.name) }
+            guard var now = p.comp(c.id)?.clip(k.id), case let l = free(g, &now, c, Sizing.natural(now, p, c), but: ["Typewriter", "Delete Text"]), !l.isEmpty else { continue }
+            Edits.change(k.id, c.id, in: &p) { $0 = now }
+            gone += l.filter { !gone.contains($0) }
         }
         return gone.isEmpty ? nil : Read.list(gone)
     }
