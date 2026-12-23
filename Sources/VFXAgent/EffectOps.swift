@@ -139,7 +139,7 @@ public enum Effects {
     static func known(_ kinds: Set<EffectDef.Kind>?) -> [EffectDef] { EffectRegistry.shared.all.filter { kinds?.contains($0.kind) ?? true } }
 
     /// Tools that change nothing until something is set.
-    static let idle: Set<String> = ["colorAdjust", "colorWheels", "curves", "levels", "hueSaturation", "channelMixer", "lut"]
+    static let idle: Set<String> = ["colorAdjust", "colorWheels", "curves", "levels", "hueSaturation", "channelMixer", "lut", "equalizer"]
     /// What these draw lies around a picture.
     private static let around: Set<String> = ["dropShadow", "longShadow", "outline"]
 
@@ -150,7 +150,7 @@ public enum Effects {
         let own = !cuts && (Words.known(name, [.generator]) != nil || ["lowerthird", "lowerthirds", "caption", "title", "headline", "words", "label", "countdown", "fade", "intro"].contains(key))
         // (Who asks for something cinematic wants to see it, and not a tool for it.)
         func tagged(_ kinds: Set<EffectDef.Kind>?, note: ((String) -> Void)? = nil) -> EffectDef? {
-            let hits = own ? [] : known(kinds).filter { !idle.contains($0.id) && $0.tags.contains { Easing.key($0) == key } }
+            let hits = own ? [] : known(kinds).filter { ($0.kind == .audio || !idle.contains($0.id)) && $0.tags.contains { Easing.key($0) == key } }
             if let d = hits.first { note?("There is no \(what) called “\(name)”, so “\(d.name)” was taken, which has to do with it.\(hits.count > 1 ? " Others that do: \(hits.dropFirst().prefix(4).map(\.id).joined(separator: ", "))." : "")") }
             return hits.first
         }
@@ -280,6 +280,8 @@ public enum Effects {
         }
         // Nothing but how much of it is about its main setting: "strong" of what is usual, "stronger" of what is there.
         let by = Read.change(name) ?? Read.degree(name)?.times ?? 1
+        // (A tool that changes nothing yet has nothing to be more or less of.)
+        if by != 1, idle.contains(d.id), now == nil, given.isEmpty { return nil }
         if by != 1, !idle.contains(d.id), Finder.pick(name, d.allParams) == nil, let s = (by < 1 ? Settings.whole(d) : nil) ?? Settings.main(d) { return read([s.id: .string(name)], "") }
         if Settings.isColor(.string(name)), case let colors = d.params.filter({ $0.kind == .color }), colors.count == 1 { return read([colors[0].id: .string(name)], "“\(d.name)” has no preset “\(name)”, so it was read as its color, “\(colors[0].id)”.") }
         if let r = much(name, d).flatMap({ read($0) }) ?? counted(name, d).flatMap({ read($0) }) { return r }
@@ -289,8 +291,16 @@ public enum Effects {
         }
         // "large radius"
         if let s = d.params.first(where: { $0.kind == .number && [Easing.key($0.id), Easing.key($0.name)].contains(w.last ?? "") }), case let how = w.dropLast().joined(separator: " "), Read.degree(how) != nil || Read.change(how) != nil { return read([s.id: .string(how)]) }
-        guard !Op.words(name).contains(where: { ["no", "without", "less", "not", "never", "un", "non"].contains($0) }), let p = like(name, d) else { return nil }
-        return (p.name, [:], "“\(d.name)” has no preset “\(name)”, so “\(p.name)” was taken.")
+        if !Op.words(name).contains(where: { ["no", "without", "less", "not", "never", "un", "non"].contains($0) }), let p = like(name, d) { return (p.name, [:], "“\(d.name)” has no preset “\(name)”, so “\(p.name)” was taken.") }
+        guard let v = grade(name, d) else { return nil }
+        if now == nil { return read(v.mapValues { .number($0) }) }
+        return (nil, v.mapValues { .string("\($0 < 0 ? "-" : "+")=\(abs($0).short)") }, "“\(name)” is no preset of \(d.name), so \(Read.list(v.sorted { $0.key < $1.key }.map { "“\($0.key)” was changed by \($0.value.short)" })).")
+    }
+
+    /// “Warmer” and “more contrast”, as settings of a tool for colors. (A look counts 50 for one stop.)
+    private static func grade(_ words: String, _ d: EffectDef) -> [String: Double]? {
+        guard idle.contains(d.id), let all = values(in: words), !all.isEmpty, all.allSatisfy({ d.param($0.key)?.kind == .number && $0.value.double != nil }) else { return nil }
+        return all.reduce(into: [:]) { $0[$1.key] = ($1.value.double ?? 0) / ($1.key == "exposure" ? 50 : 1) }
     }
 
     /// Only how much of it: "strong", "subtle". That goes to the setting that makes it more or less.
@@ -414,7 +424,7 @@ public enum Effects {
         var one: [String: JSON] = ["type": .string(w.name), "settings": .object(w.settings.merging(settings.merging(call.rest) { a, _ in a }) { a, _ in a })]
         if let n = w.preset ?? preset { one["preset"] = .string(n) }
         for n in call.rest.keys { _ = call.takeRest { $0 == n } }
-        call.forget("settings"); call.forget("preset"); call.forget("effect")
+        for n in ["settings", "preset", "effect", "except"] { call.forget(n) }
         var more: [String: JSON] = ["effect": .object(one), "at": .number(a.tidy), "duration": .number((b - a).tidy)]
         if let lane { more["lane"] = .num(lane) }
         return call.handed(to: "add_adjustment", without: "clip", more, note)
@@ -473,7 +483,7 @@ public enum Effects {
         isTaken(e.name, e.id, now, call)
         if e.name == nil, let first = k.effects.first(where: { $0.type == d.id }) { call.warn("\(id) already had \(d.name); this is a second one, called “\(now.called(e))”. The first is changed by set_effect with \"effect\": \"\(first.id)\".") }
         if idle.contains(d.id), e.params.keys.allSatisfy({ $0 == "mix" }) {
-            let some = Words.about(name, d).flatMap { d.param($0.setting) }.map { ", like {\"\($0.id)\": \($0.unit == .percent ? "20" : $0.unit == .degrees ? "90" : "0.5")}" } ?? ""
+            let some = Words.about(name, d).flatMap { d.param($0.setting) }.map { ", like {\"\($0.id)\": \($0.unit == .percent ? "20" : $0.unit == .degrees ? "90" : $0.unit == .decibels ? "4" : "0.5")}" } ?? ""
             call.warn("\(d.name) changes nothing until something is set\(some): with set_effect, or a preset.")
         }
         if hasNoRoom(e, on: k, p, c) { call.warn("\(k.id) fills the frame, so there is no room for \(d.name) around it. It shows on a smaller picture (set “scale”), a text, or somebody cut out (add_effect “cutout”).") }
@@ -503,7 +513,9 @@ public enum Effects {
         func take(_ key: String) -> JSON? { settings.keys.first { Easing.key($0) == key }.flatMap { settings.removeValue(forKey: $0) } }
         let ready = implied.removeValue(forKey: "preset")
         var word = (take("preset") ?? ready)?.text
-        if let w = word, let m = meant(w, d, settings, on: clip, call) {
+        // “Low” beside “contrast” is about the contrast, and no preset of the tool.
+        if let w = word, idle.contains(d.id), called(w, d) == nil, let s = Words.about(name, d).flatMap({ d.param($0.setting) }), Read.isAmount(w, s), !settings.contains(where: { Settings.named($0.key, $0.value, d, about: s.id)?.id == s.id }) { (settings[s.id], word) = (.string(w), nil) }
+        if let w = word, let m = meant(w, d, settings.merging(implied) { a, _ in a }, on: clip, call) {
             if !m.said.isEmpty { call.warn(m.said) }
             word = m.preset
             settings.merge(m.settings) { a, _ in a }
@@ -522,7 +534,8 @@ public enum Effects {
             said.append((s.id, "\(s.id) \(Show.value(v, s))\(way.map { " = \($0)" } ?? "")"))
         }
         for f in Settings.read(implied, d, note: { _ in }) + given {
-            var new = try Read.value(f.value, f.spec, old: f.spec.def, name: "\(d.id).\(f.spec.id)", scene, note: call.warn)
+            // (“More” beside a preset is more than that has.)
+            var new = try Read.value(f.value, f.spec, old: e.params[f.spec.id]?.value ?? f.spec.def, name: "\(d.id).\(f.spec.id)", scene, note: call.warn)
             // Alone it isn't a list of all settings with one that stays as it is.
             if f.spec.id == "saturation", given.count == 1, new.number == 0, f.spec.def.number == 0, let least = f.spec.range?.lowerBound, least < 0 {
                 new = .number(least)
@@ -1477,8 +1490,14 @@ public enum Effects {
             let key = ["brightness": "exposure", "warmth": "temperature", "temp": "temperature"][Easing.key(k)] ?? Easing.key(k)
             guard let r = ChimeraFX.ingredients.first(where: { Easing.key($0.key) == key })?.range, v != .bool(true) else { continue }
             if Easing.key(v.text ?? "") == "none" { out[k] = 0; continue }
-            if let w = v.text, Read.degrees[Easing.key(w)] != nil {
-                out[k] = .number(try Read.value(v, ParamSpec(id: key, name: k, kind: .number, def: .number(0), range: r, unit: .percent), old: .number(0), name: k, Read.Scene(frame: .zero), note: note).number)
+            let s = ParamSpec(id: key, name: k, kind: .number, def: .number(0), range: r, unit: .percent)
+            if let w = v.text, let by = Read.step(w, s) {
+                out[k] = .string("\(by < 0 ? "-" : "+")=\(abs(by).short)")
+                note("“\(k)”: “\(w)” was read as \(abs(by).short) \(by < 0 ? "less" : "more").")
+                continue
+            }
+            if let w = v.text, Read.isAmount(w, s) {
+                out[k] = .number(try Read.value(v, s, old: .number(0), name: k, Read.Scene(frame: .zero), note: note).number)
                 continue
             }
             guard let n = Read.number(v), n.value != 0 else { continue }

@@ -67,7 +67,14 @@ final class Call {
         leaveOutZeros()
         // "all", "except": "c2". With that ignored c2 went as well.
         // (An empty list leaves out nothing, and "skip": 2 doesn't say which.)
-        for (k, v) in rest where op.spares(k) && v.flag == nil && !(Easing.key(k) == "skip" && Read.number(v) != nil) { (given["except"], rest[k]) = (v == .array([]) || v == [:] ? given["except"] : Call.unpacked(v), nil) }
+        if let a = op.sparing {
+            for (k, v) in rest.sorted(by: { $0.key < $1.key }) where op.spares(k, v) && v.flag == nil && !(Easing.key(k) == "skip" && Read.number(v) != nil) {
+                rest[k] = nil
+                // (Two of them leave out both.)
+                let more = Call.unpacked(v)
+                if more != .array([]), more != [:] { given[a] = given[a].map { .array(($0.array ?? [$0]) + (more.array ?? [more])) } ?? more }
+            }
+        }
         // {"text_id": "c5"}, {"layer": "c2"}: what has the id of a clip is one. (The example that asked for “clip” had another one in it.)
         let own = op.arg("clip").flatMap { [.clip, .clips].contains($0.kind) && given[$0.name] == nil ? $0.name : nil }
         let named = own == nil ? [] : rest.keys.sorted().filter { k in
@@ -93,6 +100,8 @@ final class Call {
             try take(a, k, u?.value ?? v)
             warn("“\(k)” was taken as “\(a.name)”.")
         }
+        // What is left out is left out of everything, when no clip is named. (Of the sounds `duck` finds its own.)
+        if let but = given["except"], given["clip"] == nil, op.sparing == "except", op.name != "duck" { given["clip"] = "all"; warn("No “clip” was named, so this was read as all clips but \(Read.quoted(but)).") }
         let missing = op.args.filter { $0.required && given[$0.name] == nil }
         if !missing.isEmpty {
             // (What `set` is to change lies there until it runs.)
@@ -351,7 +360,7 @@ final class Call {
             if op.name == "set", said["set"] == nil, !rest.isEmpty, wrong.isEmpty { said["set"] = .object(rest) }
             let f = op.use == .none ? nil : try finder(try project()), e = try Missing.example(op, said, f)
             // Which clip is meant only the one who asks can know.
-            let choice = f.flatMap { f in op.arg("clip")?.required ?? false && given["clip"] == nil && f.comp.clips.count > 1 ? "Clips: \(Finder.some(f.comp.clips.sorted { $0.start < $1.start })). " : nil } ?? ""
+            let choice = f.flatMap { f in op.arg("clip")?.required ?? false && given["clip"] == nil && f.comp.clips.count > 1 ? "Clips: \(Finder.some(f.comp.clips.filter { !Carrier.isOne($0) }.sorted { $0.start < $1.start })). " : nil } ?? ""
             return "\(choice)Example: \(e)"
         } catch { return Show.error(error) }
     }
@@ -414,12 +423,12 @@ final class Call {
             let old = p, r = try change(&p)
             if case let l = limits, !l.isEmpty {
                 // "keep": true
-                if let k = l.first(where: op.spares), rest[k]?.flag == true { throw CommandError("Nothing was changed: “\(k)” takes the clips that are to stay, like \"c2\" or \"music\".") }
+                if let k = l.first(where: { op.spares($0) }), rest[k]?.flag == true { throw CommandError("Nothing was changed: “\(k)” takes the clips that are to stay, like \"c2\" or \"music\".") }
                 // ("sauf": "c2" is what is to stay, in whatever language.)
-                let v = rest[l[0]] ?? .null, told = warnings, isName = l.count == 1 && given["clip"] != nil && given["except"] == nil && op.spares("except") && v.string().contains(where: \.isLetter) && v.flag == nil
+                let v = rest[l[0]] ?? .null, told = warnings, isName = l.count == 1 && given["clip"] != nil && given["except"] == nil && op.sparing == "except" && v.string().contains(where: \.isLetter) && v.flag == nil
                 let other = isName ? (try? finder(old).clips(v)) ?? [] : []
                 hush(to: told)
-                let way = other.isEmpty ? "\(op.name == "delete_clips" && given["clip"].map(Editing.isAll) ?? false ? "To empty the whole timeline" : "To do it all the same"): \(again([:]))." : "If \(Finder.some(other, 4)) \(other.count == 1 ? "is" : "are") to stay: \(again(["except": v])). If all of it is to go: \(again([:]))."
+                let way = other.isEmpty ? "\(op.name == "delete_clips" && given["except"] == nil && given["clip"].map(Editing.isAll) ?? false ? "To empty the whole timeline" : "To do it all the same"): \(again([:]))." : "If \(Finder.some(other, 4)) \(other.count == 1 ? "is" : "are") to stay: \(again(["except": v])). If all of it is to go: \(again([:]))."
                 throw CommandError("Nothing was changed: \(op.name) doesn't take \(Read.list(l.map { "“\($0)”" }, "or")), and without \(l.count == 1 ? "it" : "them") more could go than was meant. \(way)")
             }
             // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out. What was cut away leaves the rest as it is.)
@@ -434,6 +443,7 @@ final class Call {
                 let over = Check.crossed(p, since: old)
                 over.forEach(warn)
                 crossed = !over.isEmpty
+                Check.buried(p, since: old).forEach(warn)
                 outlasting = Check.outlasting(p, since: old)
                 outlasting.forEach(warn)
             }
@@ -565,7 +575,7 @@ final class Draft {
     var waiting: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in e.base == e.now ? [] : Effects.waiting(e.now, since: e.base).map { $0.item(e.now).line } } }
 
     /// Words that all of it together put over others, and what goes on after the last picture now.
-    var left: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in (e.base.map { Check.crossed(e.now, since: $0) } ?? []) + Check.outlasting(e.now, since: e.base) } }
+    var left: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in (e.base.map { Check.crossed(e.now, since: $0) + Check.buried(e.now, since: $0) } ?? []) + Check.outlasting(e.now, since: e.base) } }
 
     func has(_ id: ID) -> Bool { entries[id] != nil }
     /// A project as it was before the first step.

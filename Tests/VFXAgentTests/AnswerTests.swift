@@ -150,6 +150,32 @@ import VFXRender
         #expect(try b.clip("c2").effects[0].params["amount"]?.value.number == 150 && b.clip("c2").effects[0].params["tint"] != nil)
     }
 
+    /// A tool that changes nothing yet has nothing to be more or less of. “Low” beside “contrast” is about the contrast, and “warmer” is a setting.
+    @Test func howMuchOfAColorTool() throws {
+        let b = try Bench.colors()
+        for (e, w, want) in [("contrast", "low", ["contrast": -30]), ("contrast", "strong", ["contrast": 70]), ("saturation", "less", ["saturation": -35]), ("temperature", "warm", ["temperature": 30]), ("colorAdjust", "warmer", ["temperature": 35]),
+                             ("colorAdjust", "low contrast", ["contrast": -30]), ("colorAdjust", "more contrast, less saturation", ["contrast": 35, "saturation": -40]), ("colorAdjust", "strong", [:])] as [(String, String, [String: Double])] {
+            let r = b.ok(["op": "add_effect", "clip": "c1", "effect": .string(e), "preset": .string(w), "called": .string("\(e) \(w)")])
+            let has = try b.clip("c1").effects.last?.params.compactMapValues { $0.value.number }
+            #expect(has == want, "\(e) \(w): \(r.all)")
+        }
+        // Where there is one already, “warmer” starts from what it has.
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "colorAdjust", "settings": ["contrast": 30, "temperature": 10]])
+        b.ok(["op": "set_effect", "clip": "c2", "effect": "colorAdjust", "preset": "a bit warmer"])
+        b.ok(["op": "set_effect", "clip": "c2", "effect": "colorAdjust", "preset": "less contrast"])
+        #expect(try b.clip("c2").effects[0].params.compactMapValues { $0.value.number } == ["contrast": -5, "temperature": 27.5])
+    }
+
+    /// “Bass” and “treble” are the lows and the highs of the equalizer, which changes nothing by itself either.
+    @Test func howMuchBass() throws {
+        let b = try Bench.full()
+        for (e, more, id, v) in [("bass", ["preset": "more"], "low", 4.2), ("bass", ["preset": "less"], "low", -4.2), ("treble", ["preset": "high"], "high", 8.4), ("bass", ["settings": ["amount": 6]], "low", 6), ("bass", ["settings": ["amount": "more"]], "low", 11.2), ("bass", [:], "low", 7)] as [(String, [String: JSON], String, Double)] {
+            let r = b.ok(.object(more.merging(["op": "add_effect", "clip": "c6", "effect": .string(e), "called": .string("\(e) \(more.count) \(v)")]) { a, _ in a }))
+            #expect(b.k("c6").effects.last?.params[id]?.value.number == v, "\(e): \(r.all)")
+        }
+        #expect(b.ok(["op": "add_effect", "clip": "c6", "effect": "treble", "called": "t"]).warnings.contains(#"Equalizer changes nothing until something is set, like {"high": 4}: with set_effect, or a preset."#))
+    }
+
     /// The name of our look tool as the name of an effect or of a look, and the name of an effect as a look with values of its own.
     @Test func looksAndEffectsMixedUp() throws {
         let b = try Bench.colors()
@@ -319,6 +345,11 @@ import VFXRender
         // What is no file is told.
         #expect(b.ok(["op": "add_clip", "media": "m1 “beach” (the first 2 s), m2"]).warnings.contains { $0.contains("“(the first 2 s)” behind m1 “beach”") })
         b.ok(["op": "undo"])
+        // Only what is used is called so, and the rest can go.
+        let on = b.ok(["op": "add_clip", "media": "m1"]).clip
+        b.no(["op": "remove_media", "media": "all"], "m1 “beach” is used by \(on) “beach”. Delete", #"To take out only what no clip uses: remove_media {"project": "trip", "media": "m2, m3"}."#)
+        b.no(["op": "remove_media", "media": "fog.mov"], "The file “fog.mov” isn't in this project. Media: ")
+        b.ok(["op": "undo"])
         #expect(b.ok(["op": "remove_media", "media": "m1 “beach” and m3 “tower”"]).message.contains("Took m1 “beach” and m3 “tower” out"))
     }
 
@@ -401,6 +432,19 @@ import VFXRender
         let steps = try b.project.log.count, none = b.ok(["op": "delete_range", "from": 0, "to": 1, "keep": "all"])
         #expect(try none.message.hasPrefix("Nothing was taken out: from 0:00.00 to 0:01.00 there is only") && none.message.contains("delete_clips {") && b.project.log.count == steps, "\(none.all)")
         #expect(b.ok(["op": "delete_range", "from": "end-2", "to": "end"]).message.contains("0:08.00–0:10.00"))
+        // A clip of the main lane keeps its time, and what lies over it.
+        b.ok(["op": "undo"])
+        let part = b.ok(["op": "delete_range", "from": 1, "to": 3, "keep": "c1"])
+        #expect(try part.message.hasPrefix("Took out 0:02.00–0:03.00 (1 s). c1 “Solid” stayed whole, so the rest of 0:01.00–0:03.00 is still there.") && b.clip("c6").end == 2 && b.row().hasPrefix("c1 0-2, c2 2-3, c3 3-5"), "\(part.all)")
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "delete_range", "from": 0.5, "to": 1, "keep": "c1"]).message.contains("c1 “Solid” is on the main lane, and “keep” says that it stays"))
+        // (The music ends where the video ends then.)
+        let soft = b.ok(["op": "delete_range", "from": 5, "to": "end", "keep": "c4", "fadeOut": 1]), sounds = try b.comp.clips.filter { $0.kind == .audio }
+        #expect(sounds.map(\.end) == [5, 7] && sounds.map { $0.prop("fadeOut").value.number } == [0, 1], "\(soft.all)")
+        b.no(["op": "delete_range", "from": 2.26, "to": 2.27], "is less than a frame, so there is nothing to take out")
+        // Where the song is all there is, “keep” would leave nothing to take out.
+        let alone = try Bench.trip(), only = alone.ok(["op": "add_clip", "media": .string(Material.song.path)]).clip, r = alone.ok(["op": "delete_range", "from": 2, "to": 4])
+        #expect(r.warnings == ["\(only) “song” jumps at 0:02.00 now."], "\(r.all)")
     }
 
     /// "Take the music out" was sent to remove_silence, and a video in which nobody talks was cut to pieces.
@@ -588,7 +632,7 @@ import VFXRender
         b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end", "fadeOut": 2])
         let c = try b.comp, blue = c.clips[0].id, song = try #require(c.clips.first { $0.kind == .audio }), hello = try #require(c.clips.first { $0.says == "Hello" }?.id)
         b.ok(["op": "group", "clip": "all", "name": "Everything"])
-        let g = try b.comp.clips[0].label
+        let k = try b.comp.clips[0], g = k.label
         var r = b.ok(["op": "check", "quick": true]).message
         for w in ["- Pictures: \(g) 6 s (with \(blue) “Blue” in it).", "“Hello” (\(hello) in \(g)) 0:01.00–0:03.00", "“Late”", "\(song.label) in \(g) 0:00.00–0:06.00 (fading out in its last 2 s)."] { #expect(r.contains(w), "\(w): \(r)") }
         #expect(try b.ok(["op": "read_project"]).data["lacks"]?.array?.isEmpty ?? false)
@@ -596,8 +640,13 @@ import VFXRender
         b.ok(["op": "trim", "clip": "all", "duration": 4]); b.ok(["op": "move", "clip": "all", "to": 1, "lane": 1]); b.ok(["op": "add_solid", "color": "green", "duration": 6, "at": 0, "lane": 0])
         r = b.ok(["op": "check", "quick": true]).message
         #expect(r.contains("“Hello” (\(hello) in \(g)) 0:02.00–0:04.00.") && !r.contains("“Late”") && r.contains("\(song.label) in \(g) 0:01.00–0:05.00."), "\(r)")
-        b.ok(["op": "set", "clip": "Everything", "set": ["volume": 0]])
-        #expect(b.ok(["op": "check", "quick": true]).message.contains("- Music and other sounds: none."))
+        // Backwards the end comes first: “Late” from 5 to 6 s is seen in the first second.
+        b.ok(["op": "trim", "clip": .string(k.id), "duration": 6]); b.ok(["op": "reverse", "clip": .string(k.id)])
+        r = b.ok(["op": "check", "quick": true]).message
+        for w in ["“Hello” (\(hello) in \(g)) 0:04.00–0:06.00 (reversed)", " in \(g)) 0:01.00–0:02.00 (reversed)", "\(song.label) in \(g) 0:01.00–0:07.00."] { #expect(r.contains(w), "\(w): \(r)") }
+        b.ok(["op": "trim", "clip": .string(k.id), "end": 6]); b.ok(["op": "set", "clip": .string(k.id), "set": ["volume": 0, "opacity": 0]])
+        r = b.ok(["op": "check", "quick": true]).message
+        for w in ["- Music and other sounds: none.", "- Words: none.", "- There, but not seen: \(g) (at 0% opacity)."] { #expect(r.contains(w), "\(w): \(r)") }
     }
 
     /// Twelve of fourteen files stood in the call that was offered, and nobody missed the others.
@@ -626,6 +675,12 @@ import VFXRender
         let alone = b.ok(["op": "check", "quick": true]).message
         #expect(alone.contains("- There, but not heard: \(song) “song” (muted)."), "\(alone)")
         #expect(alone.contains("- Pictures on other lanes: \(over) “Solid”") && alone.contains(" (only \(over) is seen, because of “solo”)"), "\(alone)")
+        // Clips that aren't seen have no cuts between them.
+        b.ok(["op": "set", "clip": .string(over), "set": ["solo": false]])
+        #expect(b.ok(["op": "check", "quick": true]).message.contains("All 4 cuts are plain ones.") && !alone.contains("plain"), "\(alone)")
+        b.ok(["op": "set_lane", "lane": 0, "hidden": true])
+        let dark = b.ok(["op": "check", "quick": true]).message
+        #expect(!dark.contains("plain") && dark.contains("(the main lane is hidden)"), "\(dark)")
     }
 
     /// All looks were “ChimeraFX Look”, whichever had been asked for.
