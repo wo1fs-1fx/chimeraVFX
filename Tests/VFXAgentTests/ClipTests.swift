@@ -137,22 +137,12 @@ import VFXCore
         #expect(try b.comp == once)
     }
 
-    /// Where there is no more of the file nothing moves, and that is what comes back.
-    @Test func whatCantSlip() throws {
-        let b = try Bench.trip(), k = JSON.string(b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip)
-        for (more, said) in [(["by": 1], "Nothing was changed: c2 “beach” shows 0:00.00–0:06.00 of its file, and there is nothing after that."), (["by": -1], "and there is nothing before that."),
-                             (["in": 0], "Nothing to change: c2 “beach” shows 0:00.00–0:06.00 of its file already.")] as [([String: JSON], String)] {
-            #expect(b.ok(.object(more.merging(["op": "slip", "clip": k]) { a, _ in a })).message.hasSuffix(said), "\(more)")
-        }
-        b.ok(["op": "trim", "clip": k, "in": 1, "out": 5])
-        #expect(b.ok(["op": "slip", "clip": k, "by": 3]).all.contains("There is no more of the file, so it moved by 1 s instead of 3 s."))
-    }
-
     /// Where there is no more of the file nothing is told as done, and the length that is offered is one that makes the clip shorter.
     @Test func aFileHasItsEnds() throws {
         let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
         func slip(_ s: Double) -> CommandResult { b.ok(["op": "slip", "clip": .string(k), "by": .number(s)]) }
         #expect(slip(1).message == "Nothing was changed: \(k) “beach” shows 0:00.00–0:06.00 of its file, and there is nothing after that.")
+        #expect(b.ok(["op": "slip", "clip": .string(k), "in": 0]).message == "Nothing to change: \(k) “beach” shows 0:00.00–0:06.00 of its file already.")
         b.ok(["op": "trim", "clip": .string(k), "in": 2, "out": 4])
         let far = slip(5)
         #expect(far.message.contains("shows 0:04.00–0:06.00 of its file now") && far.warnings.contains { $0.contains("so it moved by 2 s instead of 5 s") }, "\(far.all)")

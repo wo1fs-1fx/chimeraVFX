@@ -655,7 +655,7 @@ enum Editing {
                     call.warn("There is no more of its source, so \(k.id) ends where that does. Slow it down (speed) or freeze its last frame to fill the time.")
                     b = k.end + room
                 }
-                guard b > a else { throw CommandError("\(k.label) would be empty: it is at \(Show.span(k)), so its end can't be \(Show.time(b)) with a start of \(Show.time(a)).\(k.duration < f.comp.frame * 1.5 ? "" : " To make it shorter say how long it should be: \(Show.call("trim", ["clip": .string(k.id), "duration": .number(k.duration < 1 ? f.comp.snapToFrame(k.duration / 2 - 1e-6).tidy : (k.duration * 0.75 * 10).rounded() / 10)])).")") }
+                guard b > a else { throw CommandError("\(k.label) would be empty: it is at \(Show.span(k)), so its end can't be \(Show.time(b)) with a start of \(Show.time(a)).\(k.duration < f.comp.frame * 1.5 ? "" : " To make it shorter say how long it should be: \(Show.call("trim", ["clip": .string(k.id), "duration": .number(k.duration < 1 ? (k.duration / 2).tidy : (k.duration * 0.75 * 10).rounded() / 10)])).")") }
                 middle = clips.count == 1 && a > k.start + 0.05 && b < k.end - 0.05 ? (a, b) : nil
                 var said: [String] = [], along: Set<ID> = []
                 // Another place altogether: each end alone would stop at the clip that lies between, so it goes to a lane that is free all the way.
