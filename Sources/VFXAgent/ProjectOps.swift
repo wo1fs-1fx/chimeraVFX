@@ -269,7 +269,9 @@ extension Op {
         guard a.clips.isEmpty else {
             let size = call.has("format") || call.has("width") || call.has("height")
             if size, a.size != b.size { call.warn("It is \(a.width)×\(a.height), not \(b.width)×\(b.height). To change that: \(Show.call("update_project", ["project": .string(old.id), "format": .string("\(b.width)x\(b.height)")])).") }
-            return CommandResult("The project “\(old.name)” is there: you made it \(Show.ago(old.created)), so nothing new was made. Go on with it: project \(old.id), \(Show.frame(a)), \(Show.time(a.duration)) long, with \(Finder.some(a.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, 8)). For another one use another name.", project: old.id, data: data)
+            // (Small models that begin all over again would import and add everything once more.)
+            let clips = Finder.some(a.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, 8), one = a.clips.count == 1
+            return CommandResult("The project “\(old.name)” is there: you made it \(Show.ago(old.created)), so nothing new was made. It is project \(old.id), \(Show.frame(a)), \(Show.time(a.duration)) long. On its timeline \(one ? "is" : "are") \(clips) already, so don't add \(one ? "that" : "them") again: go on with what is to be done, by \(one ? "this id" : "these ids"). For another project use another name.", project: old.id, data: data)
         }
         if (a.width, a.height, a.fps, a.background) != (b.width, b.height, b.fps, b.background) {
             // (Its id is the only thing it needs to be found.)
