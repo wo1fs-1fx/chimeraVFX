@@ -50,6 +50,7 @@ struct StyleTests {
         #expect(set("VHS with noise at 80%") == ["noise": 80] && set("VHS with 20% noise") == ["noise": 20] && set("VHS with bleeding colors") == ["bleed": 71])
         // How much of all of it. (Half of a shaken picture over one that isn't would show everything twice.)
         #expect(set("strong glow") == ["amount": 170] && set("soft glow") == ["amount": 40] && set("glow at 50%") == ["mix": 50] && set("glow 200%") == ["amount": 200])
+        #expect(set("soft shadow") == ["soft": 48] && set("a very soft shadow") == ["soft": 64] && set("subtle shadow") == ["opacity": 29] && set("soft vignette") == ["amount": 29])
         #expect(set("a really old VHS tape") == ["wear": 85] && set("subtle camera shake") == ["amount": 40] && set("camera shake at 50%") == ["amount": 50] && set("glitch, really heavy") == ["amount": 94])
         #expect(ops("20% brighter")[0]["exposure"] == 20 && ops("darker by 20%")[0]["exposure"] == -20)
         #expect(ops("worn out CRT screen")[0]["preset"] == "Worn Out")
