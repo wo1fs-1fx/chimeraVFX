@@ -38,6 +38,8 @@ extension Op {
                 rest[k] = nil
                 given["at"] = .array((1..<Int(n)).map { i -> JSON in .string("\(100 * Double(i) / Double(Int(n)))%") })
             }
+            // "start": 2, "end": 3.5, and "at": 2, "end": 3.5
+            if let s = Stretch(given["at"].map { at in rest.merging(["from": at]) { a, _ in a } } ?? rest), given["at"] == nil || s.from != nil && s.to != nil, let e = Editing.either(s, given["clip"]) { throw e }
         }, run: Editing.split),
         Op("trim", .clips, .changes, "Makes a clip shorter or longer: what is between its new start and end stays. A piece out of the middle: delete_range", [
             Arg("clip", .clips, "Ids or names. Without it “end” is about the whole video", aliases: Arg.clips.aliases), Arg("start", .time, "New start, as a time on the timeline", aliases: ["from", "new_start"]), Arg("end", .time, "New end, as a time on the timeline; -2 takes its last two seconds off", aliases: ["to", "new_end", "until"]),
@@ -109,7 +111,7 @@ extension Op {
         Op("delete_range", .clips, .changes, "Cuts a piece out of the middle of the video, on all lanes; what comes after closes up. Whole clips: delete_clips", [
             .need("from", .time, "Start of the stretch; \"end-2\" is two seconds before the end", aliases: ["start", "a"]), .need("to", .time, "End of the stretch", aliases: ["end", "b", "until"]),
             Arg("keep", .clips, "Clips that aren't cut, like the music; without it all goes", aliases: ["except"]), .comp,
-        ], aliases: ["cut_out", "remove_range", "extract"], order: ["from", "to"], example: ["from": 12, "to": 15.5], run: Editing.deleteRange),
+        ], aliases: ["cut_out", "remove_range"], order: ["from", "to"], example: ["from": 12, "to": 15.5], run: Editing.deleteRange),
         Op("duplicate", .clips, .changes, "Copies clips with everything on them", [
             .clips, Arg("to", .time, "Start of the copy. Without it right after the original, or over it on another lane", aliases: ["at", "start", "time"]), Arg("count", .integer, "How many copies", aliases: ["times", "copies", "n"]), .lane, .comp,
         ], aliases: ["duplicate_clip", "duplicate_clips", "copy_clip", "copy_clips", "clone"], order: ["clip", "to"], example: ["clip": "c4", "to": 12], run: Editing.duplicate),
@@ -182,6 +184,19 @@ enum Editing {
     static func keeping(_ a: JSON, _ b: JSON) -> String {
         let tail = Easing.key(b.text ?? "") == "end" ? "" : Show.call("delete_range", ["from": b, "to": "end"]) + ", then "
         return "To keep only \(a.text ?? "that") to \(b.text ?? "that") of the video: \(tail)\(Show.call("delete_range", ["from": 0, "to": a]))."
+    }
+
+    /// A cut with a start and an end: what is between them goes, or it is all that stays. One of the two destroys most of a clip.
+    static func either(_ s: Stretch, _ clip: JSON?) -> CommandError? {
+        let one: JSON? = clip.map(isAll) ?? true ? Optional<JSON>.none : clip
+        // (A 0 is filled in by some for what they don't mean.)
+        if let a = s.from.flatMap(Read.number)?.value, let b = s.to.flatMap(Read.number)?.value, b <= a { return nil }
+        guard let a = s.from, let b = s.to else {
+            guard let t = s.from ?? s.to, let name = s.names.first else { return nil }
+            let way = one.map { Show.call("trim", ["clip": $0, s.to == nil ? "start" : "end": t]) } ?? (s.to == nil ? Show.call("delete_range", ["from": 0, "to": t]) : Show.call("trim", ["end": t]))
+            return CommandError("“\(name)” can mean two things here. To cut in two at that time: \(Show.call("split", one.map { ["clip": $0, "at": t] } ?? ["at": t])). To let \(one?.text ?? "the video") \(s.to == nil ? "begin" : "end") there: \(way).")
+        }
+        return CommandError("A cut from \(a.text ?? "") to \(b.text ?? "") can mean two things. To take that part out: \(Show.call("delete_range", one.map { ["clip": $0, "from": a, "to": b] } ?? ["from": a, "to": b])). \(one.map { "To keep only that part: \(Show.call("trim", ["clip": $0, "start": a, "end": b]))." } ?? keeping(a, b))")
     }
 
     /// "c3 “beach.mov”: scale 100% → 120%". Clips that changed in the same way share a line.

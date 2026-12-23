@@ -180,6 +180,26 @@ import VFXCore
         b.no(["op": "split"], "at")
     }
 
+    /// What is between the two goes, or it is all that stays: one of the two destroys most of the clip.
+    @Test func aCutWithAStartAndAnEnd() throws {
+        let b = try Bench.colors(), before = try b.row()
+        for name in ["cut", "split_clip", "cut_video", "slice_clip", "cut_segment", "extract", "extract_clip"] {
+            b.no(["op": .string(name), "clip": "c2", "start": 2.5, "end": 3], #"take that part out: delete_range {"from": 2.5, "to": 3, "clip": "c2"}"#, #"keep only that part: trim {"clip": "c2", "start": 2.5, "end": 3}"#)
+        }
+        b.no(["op": "cut", "clip": "all", "from": 2.5, "duration": 0.5], #"take that part out: delete_range {"from": 2.5, "to": 3}"#, #"delete_range {"from": 3, "to": "end"}, then delete_range {"from": 0, "to": 2.5}"#)
+        b.no(["op": "cut", "clip": "c2", "start": 3], #"split {"at": 3, "clip": "c2"}"#, #"trim {"clip": "c2", "start": 3}"#)
+        #expect(try b.row() == before)
+        b.ok(["op": "delete_range", "from": 2.5, "to": 3, "clip": "c2"])
+        #expect(try b.comp.duration == 9.5 && b.clip("c2").duration == 0.5)
+        b.ok(["op": "undo"])
+        b.ok(["op": "trim", "clip": "c2", "start": 2.5, "end": 3])
+        #expect(try b.comp.duration == 8.5 && b.clip("c2").duration == 0.5)
+        // “Cut out” and “remove” say what is meant, and a 0 is only filled in.
+        for name in ["cut_out", "remove_segment"] { b.ok(["op": .string(name), "from": 1, "to": 1.5]) }
+        b.ok(["op": "split", "clip": "c1", "at": 0.5, "end": 0])
+        #expect(try b.comp.duration == 7.5 && b.clip("c1").duration == 0.5)
+    }
+
     @Test func trims() throws {
         let b = try Bench.trip()
         b.ok(["op": "add_clip", "media": .string(Material.beach.path), "in": 1, "out": 5])
