@@ -124,6 +124,8 @@ passes: [
 ]
 ```
 
+With no steps at all (`passes: []`, as “Controls” has it) an effect only holds values for expressions: the renderer goes past it.
+
 At most 8. `fx.prev` is the step before (or `input:`; -1 is the picture), `fx.pass(i, uv)` any earlier one. `scale` never matters inside a shader:
 coordinates stay the same. Steps can carry any numbers in their four channels, not only colors (16-bit floats). Wide blurs belong in `.blur`, not in loops.
 Reading is always smooth; for the exact numbers of a cell use `fx.passT[i].sample(smpNearest, fx.map(uv))`. Reading steps, echoes or assets with an index that differs from

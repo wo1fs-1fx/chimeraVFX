@@ -46,7 +46,8 @@ Sources/ChimeraVFXApp/
   `when`) says how to show it. `model.value(ref)` is its value at the playhead, with keyframes and expressions worked out. Keyframes
   are `KeyRef(prop, t)`, `t` in seconds of the clip.
 - Keyframes that are added, moved, copied or separated keep the movement around them: `VFXCore/KeyframeShapes.swift` does that (`insertKey`, `moving`,
-  `setHandle`, `setCurve` for single dimensions, `setSplit` for a position's x and y). `timeline.curves` holds the properties the curve editor
+  `setHandle`, `setCurve` for single dimensions, `setSplit` for a position's x and y). `VFXCore/Rove.swift` spreads those of a path so that the
+  movement runs through them evenly. `timeline.curves` holds the properties the curve editor
   shows; empty, it shows what moves in the clip that is worked on. `HeardPart` tells VoiceOver about things that are only drawn.
 - Where an edge of a clip is dragged (`Timeline.trim`, `roll`, `slide`), what the clip does as it arrives keeps to its start and what it does as it
   leaves to its end (`Clip.keepEnds`); cutting (`trimmed`, `blade`) leaves keyframes at their moment. All of a ready-made title gets longer or

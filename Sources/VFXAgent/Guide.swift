@@ -11,6 +11,7 @@ enum Guide {
         Topic(id: "recipes", about: "whole edits to copy: beat montage, vertical short with captions, interview, retro VHS intro, speed ramp, picture in picture, text behind a person, video inside letters") { recipes },
         Topic(id: "style", about: "what makes a video good: rhythm, titles, movement, color, sound") { style },
         Topic(id: "commands", about: "every command, and how values, times and clips are written") { values + "\n\n" + Op.Group.allCases.map { Op.overview($0) }.joined(separator: "\n\n") },
+        Topic(id: "expressions", about: "set_expression: movement worked out by a line of code, following other clips, sliders, sound and markers") { expressions },
         Topic(id: "shaders", about: "effects, generators and transitions of your own with create_effect") { shaders },
     ]
 
@@ -237,7 +238,7 @@ enum Guide {
     - Directions: "direction": "left" (or up, "from the top", horizontal…), or in the name: "wipe up", "slide in left", "fade to white".
     - Animation: animate moves one property from … to … between two times of the clip (0 is its start). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
       A title moves, turns, grows and fades as a whole, whichever of its clips is named. Words, letters, colors and effects are those of the clip that is named.
-    - Something that moves in a video: track follows it, and titles, stickers, the center of an effect or a mask go along: {"op": "track", "project": "trip", "clip": "c1", "box": "40, 25, 52, 48", "at": 2, "attach": "c5"}. The box is left, top, right, bottom in percent, as the render_frame of that moment shows it; "follow": "face" finds a face by itself, and "effect": "censor" moves the center of that effect of the video.
+    - Titles and stickers stick to what moves in a video: {"op": "track", "project": "trip", "clip": "c1", "box": "40, 25, 52, 48", "at": 2, "attach": "c5"}. The box: left, top, right, bottom in percent of the render_frame at that moment. Or "follow": "face". "effect": "censor" moves its center.
     - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
     - Colors: names (gold, hot pink) or "#RRGGBB", with two more digits for how opaque.
     - Places: "center", "top left", "bottom", "x, y" in pixels from the middle (y goes down), or "50%, 80%" from the top left corner.

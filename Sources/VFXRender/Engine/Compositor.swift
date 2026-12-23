@@ -181,7 +181,7 @@ extension FrameContext {
                 if EffectRegistry.shared[fx.type] == nil { problems[fx.id] = "There is no effect “\(fx.type)” in this version." }
                 return nil
             }
-            return (fx, def, e.values(fx, def, clip: clip, at: t))
+            return def.onlyHolds ? nil : (fx, def, e.values(fx, def, clip: clip, at: t))
         }
         guard let content = try content(of: clip, comp, at: t, scale: scale, hasEffects: !effects.isEmpty) else { return nil }
 
@@ -637,7 +637,7 @@ extension FrameContext {
     private func adjusted(_ clip: Clip, _ below: Picture, _ comp: Comp, at time: Double, scale: Double) throws -> Picture? {
         let e = evaluator(comp), t = time - clip.start
         let k = e.value(clip, "opacity", at: t).number / 100
-        let list = clip.effects.enumerated().filter { $0.element.enabled }
+        let list = clip.effects.enumerated().filter { $0.element.enabled && EffectRegistry.shared[$0.element.type]?.onlyHolds != true }
         guard k > 0.001, !list.isEmpty else { return nil }
         func run(_ input: Picture, at t: Double, upTo n: Int) throws -> Picture {
             var p = input

@@ -287,7 +287,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 - Directions: "direction": "left" (or up, "from the top", horizontal…), or in the name: "wipe up", "slide in left", "fade to white".
 - Animation: animate moves one property from … to … between two times of the clip (0 is its start). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
   A title moves, turns, grows and fades as a whole, whichever of its clips is named. Words, letters, colors and effects are those of the clip that is named.
-- Something that moves in a video: track follows it, and titles, stickers, the center of an effect or a mask go along: {"op": "track", "project": "trip", "clip": "c1", "box": "40, 25, 52, 48", "at": 2, "attach": "c5"}. The box is left, top, right, bottom in percent, as the render_frame of that moment shows it; "follow": "face" finds a face by itself, and "effect": "censor" moves the center of that effect of the video.
+- Titles and stickers stick to what moves in a video: {"op": "track", "project": "trip", "clip": "c1", "box": "40, 25, 52, 48", "at": 2, "attach": "c5"}. The box: left, top, right, bottom in percent of the render_frame at that moment. Or "follow": "face". "effect": "censor" moves its center.
 - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
 - Colors: names (gold, hot pink) or "#RRGGBB", with two more digits for how opaque.
 - Places: "center", "top left", "bottom", "x, y" in pixels from the middle (y goes down), or "50%, 80%" from the top left corner.
@@ -361,12 +361,14 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 |---|---|---|
 | `animate` | `clip`, `property`, `from?`, `to?`, `start?`, `end?`, `duration?`, `ease?`, `keyframes?`, `loop?` | Moves a property from one value to another with keyframes: position, scale, opacity, rotation, volume, reveal, any effect setting |
 | `ease` | `clip`, `property?`, `ease?`, `influence?`, `speed?`, `keyframe?`, `side?` | Changes how existing keyframes speed up and slow down |
+| `rove` | `clip`, `keyframes?` | Spreads the middle keyframes of a position in time, so that the movement runs through them at an even speed, as in one single move. Where they are stays |
 | `clear_animation` | `clip`, `property?` | Removes keyframes and expressions; the clip stays as it is in its middle |
 | `apply_motion` | `clip`, `motion`, `duration?`, `amount?`, `at?` | Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_motions) |
 | `list_motions` | `query?` | The ready-made movements |
-| `set_expression` | `clip`, `property`, `expression` | Lets JavaScript work out a property, as in After Effects: wiggle(2, 30), time * 90, loopOut("cycle"), 100 + audio() * 40, beat(). Turning along a path: value + pathAngle() on rotation |
+| `set_expression` | `clip`, `property`, `expression` | Lets JavaScript work out a property, as in After Effects: wiggle(2, 30), time * 90, loopOut("cycle"), value + pathAngle(), 100 + audio() * 40, thisComp.layer("Card").effect("Controls")("Slider"). All words: guide with topic expressions |
+| `bake_expression` | `clip`, `property?` | Turns expressions into keyframes that do the same, to change them one by one or to make the movement independent of what it read |
 | `list_easings` |  | The named curves between keyframes, and what they feel like |
-| `track` | `clip?`, `box?`, `point?`, `follow?`, `at?`, `attach?`, `place?`, `effect?`, `scale?`, `rotation?`, `from?`, `to?`, `null?` | Follows something that moves in a video, so that titles, stickers, pictures or an effect stick to it. An invisible clip goes along with it, and they hang on that |
+| `track` | `clip?`, `box?`, `point?`, `follow?`, `at?`, `attach?`, `place?`, `effect?`, `scale?`, `rotation?`, `from?`, `to?`, `null?` | Makes titles, stickers or an effect stick to something that moves in a video |
 
 ### Effects and looks
 
