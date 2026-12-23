@@ -733,6 +733,11 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
             #expect(try ChimeraFX.describe(ChimeraFX.build(from: ["blackAndWhite": given])).contains(about), "\(given.string())")
         }
         #expect(try !ChimeraFX.describe(ChimeraFX.build(from: ["base": "Silver", "blackAndWhite": false])).contains("Black & White"))
+        // Shadows and highlights are one curve, which is found again. One that was drawn stays under it.
+        let low = try ChimeraFX.build(from: ["shadows": -30, "highlights": 12.5]), base = try JSON.parse(low), drawn = try JSON.parse(look([("curves", ["curve": ["master": [[0, 0], [0.5, 0.6], [1, 1]]]])]))
+        #expect(ChimeraFX.amount(of: "shadows", in: base) == -30 && ChimeraFX.amount(of: "highlights", in: base) == 12.5 && ChimeraFX.amount(of: "shadows", in: drawn) == 0)
+        #expect(try ChimeraFX.build(from: ["base": base, "shadows": -30]) == low && ChimeraFX.describe(ChimeraFX.build(from: ["base": base, "shadows": 0, "highlights": 0])) == "no change")
+        #expect(try ChimeraFX.describe(ChimeraFX.build(from: ["base": drawn, "shadows": 10])) == "Curves (RGB), Curves (RGB)")
         // What the line about a look says can be sent as it is.
         for (key, type, setting) in [("film", "filmStock", "stock"), ("print", "filmPrint", "print")] {
             let tool = try #require(ChimeraFX.tools().array?.first { $0["type"]?.text == type }), names = tool["settings"]?.array?.first { $0["key"]?.text == setting }?["names"]?.array?.compactMap(\.text) ?? []
