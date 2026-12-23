@@ -927,6 +927,20 @@ import VFXCore
         #expect(g.message.contains("opacity: 0:00.00 100%") && g.message.contains("0:02.00 0%"))
     }
 
+    /// “Center” alone is the middle, with a side only that side of it, and with a place it says where the middle of the clip goes: “top left” did nothing.
+    @Test func centerWithAPlace() throws {
+        let b = try Bench.colors()
+        func at(_ v: JSON) throws -> [Double] { b.ok(["op": "set", "clip": "c6", "set": ["center": v]]); return try b.clip("c6").prop("position").value.components ?? [] }
+        b.ok(["op": "set", "clip": "c6", "set": ["position": [100, 60]]])
+        #expect(try at("horizontal") == [0, 60])
+        b.ok(["op": "set", "clip": "c6", "set": ["position": [100, 60]]])
+        #expect(try at("y") == [100, 0])
+        #expect(try at(true) == [0, 0])
+        #expect(try at("75%, 25%") == [160, -90])
+        let corner = try at("top left")
+        #expect(corner[0] < -100 && corner[1] < -50, "\(corner)")
+    }
+
     /// Mirrored, a clip with a zoom lost it, and was wider than high.
     @Test func aMirroredClipKeepsItsZoom() throws {
         let b = try Bench.colors()

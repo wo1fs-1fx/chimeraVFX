@@ -546,7 +546,11 @@ struct Setter {
             return try set(k.id, "opacity", .string("\(100 - part)%"), in: &p) ?? ""
         case "center", "centered", "centre":
             guard k.spec("position") != nil, v.bool != false else { return nil }
-            return try set(k.id, "position", "center", in: &p) ?? ""
+            // {"center": "horizontal"} is one side only; "top left" and "50%, 20%" say where its middle goes.
+            let w = Easing.key(v.text ?? "")
+            if let side = ["horizontal": "x", "horizontally": "x", "x": "x", "h": "x", "vertical": "y", "vertically": "y", "y": "y", "v": "y"][w] { return try set(k.id, "position.\(side)", 0, in: &p) ?? "" }
+            let isHere = v.bool == true || v.double == 1 || ["", "both", "center", "centre", "middle", "frame", "screen", "canvas", "video", "picture"].contains(w)
+            return try set(k.id, "position", isHere ? "center" : v, in: &p) ?? ""
         case "bold" where k.kind == .text: return try set(k.id, "weight", v, in: &p) ?? ""
         // A text has a soft shadow of its own; one with a color or a place is an effect. "true" and 1 only say that there should be one.
         case _ where ["shadow", "textshadow"].contains(key) && k.kind == .text && v.object == nil && Read.color(v) == nil && !k.effects.contains { $0.type == "dropShadow" }:
