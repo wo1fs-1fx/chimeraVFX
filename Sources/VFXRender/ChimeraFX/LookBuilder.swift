@@ -132,9 +132,12 @@ extension ChimeraFX {
             guard let w = words[key] else { continue }
             if type == "blackWhite", let v = w.bool.map({ $0 ? 100 : 0 }) ?? number(w) { add(type, ["amount": n(v.clamped(0, 100) / 100)]); continue }
             if w.bool == false { continue }
-            let known = try options(type, setting), wanted = Easing.key(w.text ?? "")
-            guard let o = known.first(where: { Easing.key($0) == wanted }) else { throw CommandError("“\(key)” is one of \(known.filter { $0 != "custom" }.joined(separator: ", ")), not \(w.string()).") }
+            // Also as the line about a look calls it: “Fine Daylight 50D 60%”.
+            let said = w.text ?? "", part = said.range(of: #"\d+(\.\d+)?\s*%$"#, options: .regularExpression), share = part.flatMap { number(.string(String(said[$0]))) }
+            let known = try options(type, setting), names = try options(type, setting, "names"), wanted = Easing.key(String(said[..<(part?.lowerBound ?? said.endIndex)]))
+            guard let o = known.first(where: { Easing.key($0) == wanted }) ?? zip(known, names).first(where: { Easing.key($1) == wanted })?.0 else { throw CommandError("“\(key)” is one of \(known.filter { $0 != "custom" }.joined(separator: ", ")), not \(w.string()).") }
             add(type, .object([setting: .string(o)]))
+            if let share { add(type, .object([type == "blackWhite" ? "amount" : "strength": n(share.clamped(0, 100) / 100)])) }
         }
         if let w = words["lut"] {
             let known = try options("lut", "lut"), wanted = Easing.key(w.text ?? "")
@@ -192,9 +195,9 @@ extension ChimeraFX {
         return (h * 60 + 360).truncatingRemainder(dividingBy: 360)
     }
 
-    /// The words a tool's setting can have.
-    private static func options(_ type: String, _ setting: String) throws -> [String] {
+    /// The words a tool's setting can have, or with "names" what they are called where a look is described.
+    private static func options(_ type: String, _ setting: String, _ list: String = "options") throws -> [String] {
         let tool = try tools().array?.first { $0["type"]?.text == type }
-        return (tool?["settings"]?.array?.first { $0["key"]?.text == setting }?["options"]?.array ?? []).compactMap(\.text)
+        return (tool?["settings"]?.array?.first { $0["key"]?.text == setting }?[list]?.array ?? []).compactMap(\.text)
     }
 }

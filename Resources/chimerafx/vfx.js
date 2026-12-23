@@ -102,7 +102,7 @@
       return {
         type: d.type, name: d.name, group: d.group, kind: d.kind, about: d.description, stages: d.stages,
         settings: d.params.map(function (s) {
-          return { key: s.key, name: s.label, kind: s.type, min: s.min, max: s.max, def: s.default, options: s.type === 'lut' ? ownTables() : s.options && s.options.map(function (o) { return o.value; }), help: s.hint };
+          return { key: s.key, name: s.label, kind: s.type, min: s.min, max: s.max, def: s.default, options: s.type === 'lut' ? ownTables() : s.options && s.options.map(function (o) { return o.value; }), names: s.options && s.options.map(function (o) { return o.label; }), help: s.hint };
         })
       };
     }));

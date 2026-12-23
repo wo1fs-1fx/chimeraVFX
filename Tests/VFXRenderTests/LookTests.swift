@@ -733,6 +733,12 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
             #expect(try ChimeraFX.describe(ChimeraFX.build(from: ["blackAndWhite": given])).contains(about), "\(given.string())")
         }
         #expect(try !ChimeraFX.describe(ChimeraFX.build(from: ["base": "Silver", "blackAndWhite": false])).contains("Black & White"))
+        // What the line about a look says can be sent as it is.
+        for (key, type, setting) in [("film", "filmStock", "stock"), ("print", "filmPrint", "print")] {
+            let tool = try #require(ChimeraFX.tools().array?.first { $0["type"]?.text == type }), names = tool["settings"]?.array?.first { $0["key"]?.text == setting }?["names"]?.array?.compactMap(\.text) ?? []
+            #expect(names.count > 5)
+            for s in names.flatMap({ [$0, $0 + " 60%"] }) { #expect(try ChimeraFX.describe(ChimeraFX.build(from: .object([key: .string(s)]))).contains("(\(s))"), "\(s)") }
+        }
     }
 
     @Test func descriptionsAndChecks() throws {
