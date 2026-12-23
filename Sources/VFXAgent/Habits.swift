@@ -457,8 +457,10 @@ enum Habits {
                 let it = named.count == 1 ? "it" : "them", can = named.count == 1 ? try tried(named) != nil : ((try? tried(named)) ?? nil) != nil
                 throw CommandError("Nothing was changed: \(named.count == 1 ? "\(named[0].label) runs from \(Show.time(start)) to \(Show.time(end)), and nothing of it" : "none of \(Finder.some(named, 6))") is in \(Show.span(from, to)).\(isOpen || !can ? "" : " For all of \(it): \(whole(named, what)).")")
             }
-            // (Of several, those that can have it.)
-            let new = there.count == 1 ? try tried(there) : nil, able = there.count == 1 ? (new == nil ? [] : there) : there.filter { ((try? tried([$0])) ?? nil) != nil }
+            // (Of several, those that can have it. How long a fade gets is only told further down, so one that is there already says nothing.)
+            let isLong = isFade && what.keys.contains { ["fadein", "fadeout"].contains(Easing.key($0)) }
+            func can(_ k: Clip) -> Bool { do { return try tried([k]) != nil || isLong } catch { return false } }
+            let new = there.count == 1 ? try tried(there) : nil, able = there.count == 1 ? (new == nil && !isLong ? [] : there) : there.filter(can)
             if able.isEmpty { call.put(ids(there), as: "clip"); return try Editing.set(call) }
             // (Twice as fast it lasts 3 seconds: that says what comes of it.)
             if t.part == nil, let l = t.long, let k = new?.comp(c.id)?.clip(there[0].id), abs(k.duration - l) < 2 * e { (from, to) = (start, end) }
@@ -471,7 +473,7 @@ enum Habits {
                 return try Editing.set(call)
             }
             let each = Titles.each(able, c).map(\.named), needs = "“\(word)” needs “clip”: which one is meant."
-            if isFade, what.keys.contains(where: { ["fadein", "fadeout"].contains(Easing.key($0)) }) {
+            if isLong {
                 let ways = each.prefix(3).map { fading($0[0], from, to, what, word, t.part, e) }
                 if ways.count == 1, let now = ways[0].now { return try run(each[0], now) }
                 throw CommandError((ways.count == 1 ? "" : needs + " ") + zip(each, ways).map { k, x in x.now.map { "For \(k[0].label): \(whole(k, $0))." } ?? x.say }.joined(separator: " "))

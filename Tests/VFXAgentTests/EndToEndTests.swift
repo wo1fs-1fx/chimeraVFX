@@ -84,6 +84,23 @@ import VFXRender
         b.ok(["op": "delete_project"])
     }
 
+    /// Named by its project or its file an export is stopped, and never that of another project.
+    @Test func whoseExportIsStopped() throws {
+        let b = try Bench.full(), other = b.ok(["op": "create_project", "name": "Other"]).data["project"]?.text ?? ""
+        b.ok(["op": "add_solid", "project": .string(other), "color": "red", "duration": 4])
+        let ids = [("trip", "a.mp4"), (other, "b.mp4")].map { p, f in b.ok(["op": "export_video", "project": .string(p), "file": .string(b.folder.appendingPathComponent(f).path), "size": "4k", "wait": 0]).data["export"]?.text ?? "" }
+        func over() -> [Bool] { ids.map { b.engine.exports[$0]?.isOver ?? true } }
+        for (name, w) in [("project", "nowhere"), ("export", "zzzz"), ("file", "c.mp4"), ("project", "b.mp4")] {
+            b.no(["op": "cancel_export", .init(stringLiteral: name): .string(w)], "Nothing was stopped: no export of “\(w)” is running. To stop “Trip” (a.mp4): cancel_export {\"export\": \"\(ids[0])\"}. To stop “Other” (b.mp4): cancel_export {\"export\": \"\(ids[1])\"}.")
+        }
+        #expect(over() == [false, false])
+        b.ok(["op": "cancel_export", "file": "b.mp4"])
+        #expect(over() == [false, true] && b.ok(["op": "cancel_export", "project": .string(other)]).message.hasPrefix("Nothing to stop. ") && over() == [false, true])
+        b.ok(["op": "cancel_export", "name": "Trip"])
+        #expect(over() == [true, true])
+        b.no(["op": "cancel_export"], "No export is running.")
+    }
+
     /// Sizes, parts, sound alone, moving pictures: what people ask for.
     @Test func otherKindsOfFiles() throws {
         let b = try Bench.full()

@@ -401,6 +401,8 @@ final class Finder {
         return many && !w.hasSuffix("s") ? w + "s" : w
     }
 
+    static let newest: Set<String> = ["last", "newest", "latest", "lastclip", "it", "that"]
+
     /// What a word stands for. `group` is true when it means several clips by itself.
     private func find(_ word: String) throws -> (clips: [Clip], group: Bool) {
         if let c = try byID(word) { return ([c], false) }
@@ -413,7 +415,7 @@ final class Finder {
             guard !o.selection.isEmpty else { throw CommandError("Nothing is selected in the app. \(roster())") }
             if let c = project.comp(o.comp) { try enter(c) }
             return (o.selection.compactMap { comp.clip($0) }, true)
-        case "last", "newest", "latest", "lastclip", "it", "that":
+        case _ where Finder.newest.contains(k):
             let list = project.comps.flatMap(\.clips), real = list.filter { !Timeline.isGap($0) && !Carrier.isOne($0) }
             guard let c = (real.isEmpty ? list : real).max(by: { number($0.id) < number($1.id) }) else { return ([], false) }
             // The one that was made last needn't be the last one of the video, and only one of them is to go.
@@ -449,10 +451,12 @@ final class Finder {
             }
         }
         // One title is one thing, whatever it is made of. Captions aren't meant by the word.
-        if ["title", "titles", "thetitle", "maintitle"].contains(k) {
-            let all = clips.filter { $0.kind == .text && $0.notes != Structure.note }, made = all.filter { !Titles.parts($0.id, comp).isEmpty }, m = made.isEmpty ? all : made
-            if !m.isEmpty { return (m, k == "titles" || Titles.each(m, comp).count == 1) }
+        func titles(_ clips: [Clip], _ c: Comp) -> (clips: [Clip], group: Bool)? {
+            guard ["title", "titles", "thetitle", "maintitle"].contains(k) else { return nil }
+            let all = clips.filter { $0.kind == .text && $0.notes != Structure.note }, made = all.filter { !Titles.parts($0.id, c).isEmpty }, m = made.isEmpty ? all : made
+            return m.isEmpty ? nil : (m, k == "titles" || Titles.each(m, c).count == 1)
         }
+        if let t = titles(clips, comp) { return t }
         if ["generator", "generators"].contains(k), case let m = clips.filter({ $0.what == "generator" }), !m.isEmpty { return (m, k == "generators" || m.count == 1) }
         // The sound of a video on a lane of its own is no music, and neither is a voice, where there is some.
         if ["music", "musics", "song", "songs"].contains(k), case let m = clips.filter({ $0.kind == .audio && project.item($0.media)?.isMusic ?? false }), !m.isEmpty { return (m, k != "song" || m.count == 1) }
@@ -479,6 +483,7 @@ final class Finder {
         if !m.isEmpty { return (m, false) }
         for c in project.comps where c.id != comp.id && !settled {
             let m = named(k, c.clips)
+            if m.allSatisfy({ !Titles.parts($0.id, c).isEmpty }), let t = titles(c.clips, c) { try enter(c); return t }
             if !m.isEmpty { try enter(c); return (m, false) }
         }
         // "the coast", "my song", "background music"
@@ -1116,6 +1121,17 @@ enum Sizing {
         r = r.offsetBy(dx: -n.x / 2, dy: -n.y / 2)
         let q = [Vec2(r.minX, r.minY), Vec2(r.maxX, r.minY), Vec2(r.maxX, r.maxY), Vec2(r.minX, r.maxY)].compactMap { place.project($0) }
         return q.count == 4 ? q : nil
+    }
+
+    /// Whether it leaves nothing of the frame empty. One that is turned a little doesn't reach the corners, though the box around it does.
+    static func fills(_ c: Clip, _ p: Project, _ comp: Comp, at time: Double, _ known: Evaluator? = nil) -> Bool {
+        guard let q = corners(c, p, comp, at: time, known) else { return false }
+        let w = comp.size.x / 2 - 2, h = comp.size.y / 2 - 2, sides = zip(q, q.dropFirst() + q.prefix(1))
+        // (Each corner of the frame is on the same side of all four edges, whichever way round they go.)
+        return [Vec2(-w, -h), Vec2(w, -h), Vec2(w, h), Vec2(-w, h)].allSatisfy { x in
+            let s = sides.map { (a: Vec2, b: Vec2) -> Double in (b.x - a.x) * (x.y - a.y) - (b.y - a.y) * (x.x - a.x) }
+            return s.allSatisfy { $0 > 0 } || s.allSatisfy { $0 < 0 }
+        }
     }
 }
 

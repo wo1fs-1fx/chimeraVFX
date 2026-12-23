@@ -459,6 +459,23 @@ enum Structure {
     /// Fills the frame by being cropped, and would have bars without that.
     private static func isCropped(_ k: Clip, _ p: Project, _ c: Comp) -> Bool { var x = k; x.fit = .fit; return k.fit == .fill && hasBars(x, p, c) }
 
+    /// Whether a picture fills the frame from its start to its end, turned and large as it is.
+    private static func isFull(_ k: Clip, _ p: Project, _ c: Comp) -> Bool {
+        let e = Evaluator(project: p, comp: c)
+        return [k.start, k.start + k.duration / 2, k.end - c.frame].allSatisfy { Sizing.fills(k, p, c, at: $0, e) }
+    }
+
+    /// Makes a picture just as large as it has to be to fill the frame, turned as it is: what is larger would lose more than it has to.
+    private static func crop(_ k: inout Clip, _ p: Project, _ c: Comp) {
+        let turn = turn(k, p, c), s = k.prop("scale")
+        if turn == nil { k.fit = .fill }
+        // (What grows out of nothing is as large as it is afterwards.)
+        let sizes: [Vec2] = s.keys.isEmpty ? [s.value.point] : s.keys.map(\.v.point), least = sizes.map { min(abs($0.x), abs($0.y)) }.filter { $0 > 1 }.min() ?? 100, goal = turn?.scale ?? 100
+        if abs(least - goal) > 0.01 { k.props["scale"] = s.grown(goal / least) }
+        // Off the middle it would leave a side of the frame empty.
+        if let q = k.props["position"], !q.isAnimated, !isFull(k, p, c) { k.props["position"] = nil }
+    }
+
     /// Where the eye goes first in some clips, by their media. One that can't be looked at isn't in it.
     static func focus(_ clips: [Clip], _ p: Project, _ tools: Tools) -> [ID: [Double]] {
         let until = Date().addingTimeInterval(10), id = p.id
@@ -481,6 +498,21 @@ enum Structure {
         if shift != .zero { k.props["position"] = k.prop("position").grown(1, shift) }
     }
 
+    /// What was cropped, and how large it is for that. One that is turned keeps its middle, so there nobody has looked where the eye goes.
+    private static func cropped(_ list: [Clip], _ p: Project, _ c: Comp, was: Comp?, _ call: Call) -> String {
+        func size(_ k: Clip) -> String? { was?.clip(k.id).flatMap { o in o.prop("scale") == k.prop("scale") ? nil : "\(k.id): its scale is \(Show.prop(k.prop("scale"), ClipProps.scale)) now (it was \(Show.prop(o.prop("scale"), ClipProps.scale)))" } }
+        let moved = list.filter { k in was?.clip(k.id)?.props["position"].map { !$0.isAnimated && $0 != k.prop("position") } ?? false }, open = list.filter { !isFull($0, p, c) }
+        if !moved.isEmpty { call.warn("\(Finder.some(moved)) \(moved.count == 1 ? "was" : "were") moved for that: where \(moved.count == 1 ? "it was, it" : "they were, they") left a side of the frame empty.") }
+        if !open.isEmpty { call.warn("\(Finder.some(open)) \(open.count == 1 ? "moves" : "move"), so at times a part of the frame is still empty.") }
+        let turned = list.filter { turn($0, p, c) != nil }, plain = list.filter { turn($0, p, c) == nil }, sizes = plain.compactMap(size)
+        var out = plain.isEmpty ? [] : ["\(Finder.some(plain)) fill\(plain.count == 1 ? "s" : "") the frame now; what sticks out is cut off, far from what the eye goes to. Shift the picture with “position” if something important is missing.\(sizes.isEmpty ? "" : " \(sizes.joined(separator: "; ")).")"]
+        for k in turned {
+            let whole = Sizing.box(k, p, c, at: k.start + k.duration / 2).map { $0.max.x - $0.min.x < c.size.x * 1.01 && $0.max.y - $0.min.y < c.size.y * 1.01 } ?? false
+            out.append("\(k.label) fills the frame now, turned by \((turn(k, p, c)?.by ?? 0).tidy.short)° as it is, and \(whole ? "nothing of it is cut off" : "what sticks out is cut off").\(size(k).map { " \($0)." } ?? "")")
+        }
+        return out.joined(separator: " ")
+    }
+
     static func fit(_ call: Call) throws -> CommandResult {
         let style = try call.choice("style", ["blur", "crop"], also: ["fill": "crop", "cover": "crop", "blurred": "blur", "background": "blur", "zoom": "crop"]) ?? "blur", blur = try call.number("blur")
         func wanted(_ f: Finder) throws -> (all: [Clip], list: [Clip]) {
@@ -490,7 +522,7 @@ enum Structure {
             if let named, !named.isEmpty, named.allSatisfy({ [.audio, .text, .shape, .null].contains($0.kind) }), case let seen = named.filter({ $0.kind != .audio }) {
                 throw CommandError("fit_media is for pictures that leave a part of the frame black, and \(Finder.some(seen)) \(seen.count == 1 ? "is" : "are") none. To make \(seen.count == 1 ? "it" : "them") bigger or smaller: \(Show.call("set", ["clip": .string(seen.map(\.id).joined(separator: ", ")), "set": ["scale": "<percent>"]])).")
             }
-            return (all, all.filter { hasBars($0, f.project, c) || style == "crop" && isCropped($0, f.project, c) && $0.props["position"] == nil })
+            return (all, all.filter { style == "crop" ? hasBars($0, f.project, c) && !isFull($0, f.project, c) || isCropped($0, f.project, c) && $0.props["position"] == nil : hasBars($0, f.project, c) })
         }
         // What is cropped is looked at first: changes may run on the main thread, which has no time for that.
         let before = try call.project(), focus = style == "crop" ? try self.focus(wanted(call.finder(before)).list, before, call.engine.tools) : [:]
@@ -509,7 +541,8 @@ enum Structure {
             if !other.isEmpty { call.warn("\(Finder.some(other)) \(other.count == 1 ? "is no picture, so it" : "are no pictures, so they") stayed as \(other.count == 1 ? "it was" : "they were").") }
             // (A picture that was made smaller has the shape of the frame, and doesn't fill it all the same.)
             let pics = all.filter { [.video, .image, .comp].contains($0.kind) && !Timeline.isGap($0) }, one = pics.count == 1, small = pics.filter { k in
-                Sizing.box(k, p, c, at: k.start + k.duration / 2).map { b in max(b.min.x, -b.max.x) > c.size.x * -0.48 || max(b.min.y, -b.max.y) > c.size.y * -0.48 } ?? false
+                let t = k.start + k.duration / 2
+                return Sizing.box(k, p, c, at: t).map { b in max(b.min.x, -b.max.x) > c.size.x * -0.48 || max(b.min.y, -b.max.y) > c.size.y * -0.48 || turn(k, p, c) != nil && !Sizing.fills(k, p, c, at: t) } ?? false
             }
             let less = small.filter { turn($0, p, c) == nil }, turned = small.compactMap { k in turn(k, p, c).map { "\(k.label) is turned by \($0.by.tidy.short)°, and so it doesn't fill the frame. To let it fill it: \(Show.call("set", ["clip": .string(k.id), "set": ["scale": .number($0.scale), "position": "center"]]))." } }
             let blurs = style == "blur" ? " To blur the picture itself use add_effect: “backgroundBlur” is for what is behind a person, “gaussianBlur” for all of it." : ""
@@ -522,7 +555,11 @@ enum Structure {
                 if style == "crop" {
                     let q = p
                     done.append(k.id)
-                    Edits.change(k.id, c.id, in: &p) { $0.fit = .fill; $0.blurBars(false); if let at = focus[k.id], $0.props["position"] == nil { aim(&$0, at: at, q, c) } }
+                    Edits.change(k.id, c.id, in: &p) { x in
+                        if !isFull(k, q, c) { crop(&x, q, c) }
+                        x.blurBars(false)
+                        if let at = focus[k.id], x.props["position"] == nil { aim(&x, at: at, q, c) }
+                    }
                     continue
                 }
                 // Once is enough.
@@ -535,6 +572,7 @@ enum Structure {
         }
         let c = new.comp(comp), k = done.compactMap { c?.clip($0) }
         if k.isEmpty { return CommandResult(idle) }
-        return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off, far from what the eye goes to. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now: the effect “fillBars” (\(Show.made(k.map { x in (x.id, x.effects.filter { $0.type == "fillBars" }.map(\.id)) }))), with the settings blur, light, color and zoom.", data: ["clip": .str(done.first), "clips": .list(done)])
+        if style == "crop", let c { return CommandResult(cropped(k, new, c, was: before.comp(comp), call), data: ["clip": .str(done.first), "clips": .list(done)]) }
+        return CommandResult("\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now: the effect “fillBars” (\(Show.made(k.map { x in (x.id, x.effects.filter { $0.type == "fillBars" }.map(\.id)) }))), with the settings blur, light, color and zoom.", data: ["clip": .str(done.first), "clips": .list(done)])
     }
 }

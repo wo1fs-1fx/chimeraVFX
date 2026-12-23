@@ -773,6 +773,12 @@ import VFXCore
         try fades(["op": "fade_music", "start": 17, "end": 19], 0, 2)
         // (What is told beside it is no other length.)
         #expect(b.ok(["op": "fade_out_audio", "clip": "c6", "start": 17, "end": 19]).all.contains("“fade_out_audio” is called set here.") && b.ok(["op": "undo"]).ok)
+        // A fade of a second that is there already is another one, too.
+        b.ok(["op": "set", "clip": "c6", "set": ["fadeIn": 1, "fadeOut": 1]])
+        try fades(["op": "fade_out_audio", "clip": "c6", "start": 16, "end": 19], 1, 3)
+        try fades(["op": "fade_in_audio", "clip": "c6", "from": 0, "to": 3], 3, 1)
+        b.no(["op": "fade_out_audio", "clip": "c6", "start": 5, "end": 7], "goes on after 0:07.00, so nothing was changed.")
+        b.ok(["op": "undo"])
         let was = try b.project
         b.no(["op": "fade_out_audio", "clip": "c6", "start": 5, "end": 7], #"trim {"clip": "c6", "end": 7, "fadeOut": 2}"#, #"animate {"clip": "c6", "property": "volume", "from": 100, "to": 0, "start": 5, "end": 7}"#)
         b.no(["op": "fade_in_audio", "clip": "c6", "start": 5, "end": 7], #"trim {"clip": "c6", "start": 5, "fadeIn": 2}"#)

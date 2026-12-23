@@ -196,8 +196,29 @@ enum Montage {
 
     // MARK: The command
 
+    /// It is made on the main lane of the video. Who has another place in mind would lose what is there, or look for it where it isn't.
+    private static func placed(_ call: Call, _ p: Project) throws {
+        let main = Timeline.lane(0, of: p.mainComp), over = try call.flag("replace") ?? false, groups = ["comp", "composition", "compid", "compname", "group", "groupid", "groupname"]
+        func said(_ names: [String]) -> JSON? { call.rest.first { names.contains(Easing.key($0.key)) }?.value }
+        var place: String?
+        if let w = said(groups)?.text {
+            if [p.main, p.mainComp.name, "main", "video", "timeline"].contains(where: { Easing.key($0) == Easing.key(w) }) { _ = call.takeRest { groups.contains(Easing.key($0)) } } else {
+                place = "inside of “\((p.comp(w) ?? p.comps.flatMap(\.clips).first { $0.id == w }.flatMap { p.comp($0.comp) })?.name ?? w)”"
+            }
+        }
+        if place == nil, over {
+            if let v = said(["clip", "clipid", "clipname", "target"]), case let named = try call.finder(p).clips(v).filter({ $0.kind != .audio }), !named.isEmpty {
+                if !main.allSatisfy({ k in named.contains { $0.id == k.id } }) { place = "in place of only \(Finder.some(named, 4))" }
+            } else if let n = said(["lane", "track"]).flatMap(Read.number)?.value, n != 0 { place = "on lane \(n.short)" } else if let v = said(["at", "start", "starttime"]), let t = TimeText.read(v, rate: p.mainComp.rate, length: p.mainComp.duration), t > 0 { place = "at \(Show.time(t))" }
+        }
+        guard let place else { return }
+        let ways = main.isEmpty ? "On the main lane: \(call.again([:]))." : "After all that is on the main lane: \(call.again(["replace": false])). In place of all of it (\(Finder.some(main, 5))): \(call.again(["replace": true]))."
+        throw CommandError("Nothing was changed: cut_to_beat can't make a montage \(place). \(ways)")
+    }
+
     static func make(_ call: Call) throws -> CommandResult {
         let before = try call.project(), f = try call.finder(before), tools = call.engine.tools
+        try placed(call, before)
         // The music.
         var song = try call["music"].map { j -> MediaItem in
             // A clip on the timeline stands for its file.
@@ -269,27 +290,29 @@ enum Montage {
         }
         let grid = every == nil ? Montage.grid(beats, bars: bars) : beats
         if bars.isEmpty, let g = grid.first { bars = stride(from: 0, to: grid.count, by: 4).map { grid[$0] }; if bars.isEmpty { bars = [g] } }
-        var from = 0.0
+        var start: Double?
         if let j = call["music_start"], !["best", "auto"].contains(Easing.key(j.text ?? "")) {
             guard let t = TimeText.read(j, rate: before.mainComp.rate, length: total), t >= 0, t < total - 1 else { throw CommandError("“music_start” is a second of the song (\(Show.time(total)) long), not \(Read.quoted(j)).") }
             // A hair beside the beat would be off all the way.
-            from = grid.min { abs($0 - t) < abs($1 - t) }.flatMap { abs($0 - t) < 0.3 ? $0 : nil } ?? t
-            length = min(length, total - from)
-        } else if !grid.isEmpty { from = window(length, of: total, starts: bars, energy: energy) }
-        var to = min(total, from + length)
-        // It ends on a beat as well, unless the song ends there.
-        if let e = grid.min(by: { abs($0 - to) < abs($1 - to) }), abs(e - to) < 1.2, e - from > 2, to < total - 0.3 { to = e }
-
+            start = grid.min { abs($0 - t) < abs($1 - t) }.flatMap { abs($0 - t) < 0.3 ? $0 : nil } ?? t
+        }
         // Fewer cuts when there is little to show.
         func room(_ m: MediaItem) -> Double { m.kind == .image ? 1.6 : max(1, m.duration / 1.6) }
         let enough = max(2, items.reduce(0) { $0 + room($1) } * 1.35)
-        var shots: [Shot] = []
-        // Without a song a beat is half a second, and every file has its turn if there is that much for each.
-        let evenly = every.map { Double($0) / 2 } ?? 2.1, turns = every == nil ? min(items.count, Int((to - from) * 2)) : 1
-        for slow in 0...3 {
-            shots = grid.isEmpty ? even(to - from, max(1, turns, Int(((to - from) / evenly).rounded()))) : self.shots(grid: grid, bars: bars, from: from, to: to, every: every, energy: energy, slow: slow)
-            if every != nil || grid.isEmpty || Double(shots.count) <= enough { break }
+        func cuts(_ length: Double, _ every: Int?) -> (from: Double, to: Double, shots: [Shot]) {
+            let grid = every == nil ? grid : beats, from = start ?? (grid.isEmpty ? 0 : window(length, of: total, starts: bars, energy: energy))
+            var to = min(total, from + length), shots: [Shot] = []
+            // It ends on a beat as well, unless the song ends there.
+            if let e = grid.min(by: { abs($0 - to) < abs($1 - to) }), abs(e - to) < 1.2, e - from > 2, to < total - 0.3 { to = e }
+            // Without a song a beat is half a second, and every file has its turn if there is that much for each.
+            let evenly = every.map { Double($0) / 2 } ?? 2.1, turns = every == nil ? min(items.count, Int((to - from) * 2)) : 1
+            for slow in 0...3 {
+                shots = grid.isEmpty ? even(to - from, max(1, turns, Int(((to - from) / evenly).rounded()))) : self.shots(grid: grid, bars: bars, from: from, to: to, every: every, energy: energy, slow: slow)
+                if every != nil || grid.isEmpty || Double(shots.count) <= enough { break }
+            }
+            return (from, to, shots)
         }
+        let (from, _, shots) = cuts(length, every)
 
         // Which part of each video.
         let videos = items.filter { $0.kind == .video && $0.duration > 0 }, until = Date().addingTimeInterval(min(40, 8 + Double(videos.count) * 2))
@@ -353,6 +376,25 @@ enum Montage {
                 return k.realEffects.isEmpty && k.masks.isEmpty && Set(k.props.keys).isSubset(of: ["scale", "position", "rotation", "opacity"])
             }
         }
+        /// Where the cuts are, in whole frames counted from the start, so rounding never adds up.
+        func marks(_ shots: [Shot]) -> [Double] { shots.map { before.mainComp.snapToFrame($0.start) } + [before.mainComp.snapToFrame(shots.last?.end ?? 0)] }
+        /// Which file each shot shows. Too short for its shot: another one that is long enough, if there is, and first of all one that wasn't seen yet.
+        /// But each is shown once, if half its speed is enough for that.
+        func picks(_ shots: [Shot]) -> [Int] {
+            let at = marks(shots), order = Montage.order(items.count, shots.count, said: said)
+            var had: Set<Int> = [], last = -1
+            return shots.indices.map { i in
+                let need = (at[i + 1] - at[i]) * speed, n = order[i], m = items[n]
+                let isShort = m.kind == .video && m.duration < need + 0.1 && (had.contains(n) || m.duration < need * 0.5 + before.mainComp.frame)
+                if isShort || had.contains(n) {
+                    let others = (1..<max(1, items.count)).map { (n + $0) % items.count }.filter { items[$0].kind == .image || items[$0].duration >= need + 0.1 }
+                    let new = others.first { !had.contains($0) }, other = others.first { $0 != last }
+                    last = new ?? (isShort || n == last ? other : nil) ?? (isShort ? others.first : nil) ?? n
+                } else { last = n }
+                had.insert(last)
+                return last
+            }
+        }
         call.progress(0.95, "Putting it together")
         // Another song makes room for this one. What somebody says doesn't.
         let tunes = song == nil ? [] : Set(before.mainComp.clips.filter { $0.kind == .audio }.compactMap { before.item($0.media) }.filter { m in isSong(m) || !Analysis.isSpoken(m, project: before.id) }.map(\.path))
@@ -405,16 +447,10 @@ enum Montage {
             if base > 0 { call.warn("The main lane had \(Read.count(main.count, "clip")) already; the montage comes after them, at \(Show.time(base)). With \"replace\": true it takes their place.") }
             let stock = items.map { Edits.media($0, in: &p) }
             var used: [ID: [ClosedRange<Double>]] = [:], times: [ID: Int] = [:], ids: [ID] = [], row: [Clip] = []
-            // Whole frames, counted from the start, so rounding never adds up.
-            let marks = shots.map { c.snapToFrame($0.start) } + [c.snapToFrame(shots.last?.end ?? 0)]
-            let order = Montage.order(stock.count, shots.count, said: said)
+            let at = marks(shots), show = picks(shots)
             for (i, s) in shots.enumerated() {
-                let d = marks[i + 1] - marks[i], need = d * speed
+                let d = at[i + 1] - at[i], need = d * speed, m = stock[show[i]]
                 guard d > c.frame * 0.5 else { continue }
-                let next = order[i]
-                var m = stock[next]
-                // Too short for this shot: another one that is long enough, if there is. But each is shown once, if half its speed is enough for that.
-                if m.kind == .video, m.duration < need + 0.1, times[m.id] != nil || m.duration < need * 0.5 + c.frame, let k = (1..<max(1, stock.count)).first(where: { let x = stock[(next + $0) % stock.count]; return x.kind == .image || x.duration >= need + 0.1 }) { m = stock[(next + k) % stock.count] }
                 var k = Edits.clip(m, id: p.newID("c"), c)
                 k.duration = d
                 k.muted = !sound
@@ -515,6 +551,28 @@ enum Montage {
         let again = clips.count > files * 2 ? " Each file is shown about \(Int((Double(clips.count) / Double(files)).rounded())) times; more material makes it livelier." : ""
         let copies = clips.filter(\.blursBars).count, blurred = copies == 0 ? "" : " A blurred copy fills the bars around \(copies == clips.count ? "them" : "\(copies) of them"); to crop them instead: \(Show.call("fit_media", ["project": .string(r.project.id), "style": "crop"]))."
         notes.forEach(call.warn)
+        // What is not in it is told, with the length that shows all of it. Where the song or a file is too short for that, shorter shots do.
+        let paths = Set(items.map(\.path)), left = paths.subtracting(picks(shots).map { items[$0].path })
+        if !left.isEmpty {
+            func isAll(_ length: Double, _ every: Int?, whole: Bool = false) -> Bool {
+                let s = cuts(length, every).shots
+                return Set(picks(s).map { items[$0].path }) == paths && (!whole || (s.last?.length ?? 0) > 0.9 * (s.last?.end ?? 0) / Double(max(1, s.count)))
+            }
+            // (Second by second at first: a long song has too many of them.)
+            let most = (total - (start ?? 0)).rounded(.down), lengths = Array(sequence(first: length.rounded(.up)) { $0 + max(1, (($0 - length) / 10).rounded()) }.prefix { $0 <= most }), fewer: [Int?] = Array(stride(from: (every ?? 9) - 1, to: 0, by: -1))
+            var way: [String: JSON]?
+            // (Best where the last shot is no leftover.)
+            search: for whole in [true, false] {
+                for e in [every] + fewer {
+                    let pace: [String: JSON] = e.map { e == every ? [:] : ["beats": .num($0)] } ?? [:]
+                    if e != every, isAll(length, e, whole: whole) { way = pace; break search }
+                    if isAll(most, e), let n = lengths.first(where: { isAll($0, e, whole: whole) }) { way = pace.merging(["duration": .number(n)]) { $1 }; break search }
+                }
+            }
+            let names = r.project.media.filter { left.contains($0.path) }.map(\.label), one = names.count == 1, all = paths.count == 2 ? "both" : "all \(paths.count)"
+            let then = way.map { w in r.base == 0 ? " To show \(all): \(call.again(w.merging(["replace": true]) { $1 }))." : call.otherwise("To show \(all)", call.again(w), made: r.ids + [r.music].compactMap { $0 }) } ?? ""
+            call.warn("\(names.count > 8 ? "\(names.prefix(7).joined(separator: ", ")) and \(names.count - 7) more" : Read.list(names)) had no room in it, so \(one ? "it isn't" : "they aren't") shown.\(then)")
+        }
         // One that was asked for and had room nowhere isn't left out in silence.
         if let cut, r.joins == 0, clips.count > 1 {
             call.warn("No cut has \(cut.name): " + (clips.count > nth ? "shots of \(Show.seconds(clips[0].duration)) are too short for it. More “beats” make them longer." : "there \(clips.count == 2 ? "is only 1 cut" : "are only \(clips.count - 1) cuts")."))

@@ -31,7 +31,7 @@ struct Setter {
         let before = p.comp(comp)
         // (“The title” is all of it, with its boxes and lines.)
         let isTitle = ["title", "thetitle"].contains { Easing.key(call["clip"]?.text ?? "").hasPrefix($0) }
-        func isCommon(_ n: String, _ title: [Clip]) -> Bool { Titles.isCommon(n) || before.map { Titles.isSize(n, of: title, ids, isNamed: isTitle || vague, $0) } ?? false }
+        func isCommon(_ n: String, _ title: [Clip]) -> Bool { Titles.isCommon(n) || before.map { Titles.isSize(n, of: title, Titles.isMeant(title, call) ? title.map(\.id) : ids, isNamed: isTitle || vague, $0) } ?? false }
         // Several go to a lane together. One by one the main lane would close up behind each that leaves it and take along what is above it by then, and
         // each would go in front of the one before it, every time anew.
         func isLane(_ s: (name: String, value: JSON)) -> Bool { ["lane", "track", "layer"].contains(Easing.key(s.name)) }
@@ -74,7 +74,8 @@ struct Setter {
                     if !done.isEmpty, let c = p.comp(comp), case let new = title.compactMap({ c.clip($0.id) }), case let free = Titles.free(new, c) {
                         out += free.map { ($0.id, done) }
                         try spare(new, c, p)
-                        if !lenient, free.contains(where: { !named.contains($0.id) }) { Titles.tell(title, named, free.count == title.count ? "changed" : "changed except what is locked", call) }
+                        // (A size of all of it was meant for all of it.)
+                        if !lenient, all.contains(where: { Titles.isCommon($0.name) }), free.contains(where: { !named.contains($0.id) }) { Titles.tell(title, named, free.count == title.count ? "changed" : "changed except what is locked", call) }
                     }
                 } catch { if ids.count == title.count || ids.count == 1 { throw error }; failures.append((id, error)) }
             }

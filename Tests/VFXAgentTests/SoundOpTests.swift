@@ -242,6 +242,19 @@ import VFXRender
         #expect(try b.clip(voice).effects.map(\.type) == ["ducking"])
     }
 
+    /// A sound that is named alone is what is to be heard: other music makes room for it, whatever is in its file. The only music there is goes down itself.
+    @Test func whoIsNamedIsHeard() throws {
+        let b = try Bench.trip(), song = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -1, spoken: false), wind = try add(b, Self.tone("wind", -20, 500), at: 2, lane: -2, spoken: false), file = try #require(b.clip(wind).media)
+        for (word, name) in [("voice", wind), ("under", "wind"), ("under", "lane -2"), ("under", file)] {
+            let r = b.ok(["op": "duck_music", .init(stringLiteral: word): .string(name)])
+            #expect(try r.data["over"]?.strings == [wind] && b.clip(wind).effects.isEmpty && b.clip(song).effects.map(\.type) == ["ducking"], "\(word) \(name): \(r.all)")
+            #expect(r.warnings.contains { $0.hasPrefix("\(wind) “wind” is who the others make room for, so it stayed as loud as before.") && $0.contains("If it is to go down instead: undo, then duck_music {\"project\": \"trip\", \"clip\": \"\(wind)\"}.") == (word == "under") }, "\(r.all)")
+            b.ok(["op": "undo"])
+        }
+        b.ok(["op": "delete_clips", "clip": .string(wind)])
+        #expect(try b.ok(["op": "duck_music", "voice": .string(song)]).all.contains("the music itself") && b.clip(song).effects[0].params["by"] == nil)
+    }
+
     /// Two videos are no voices.
     @Test func thereIsNoMusic() throws {
         let b = try Bench.trip()
@@ -378,6 +391,9 @@ import VFXRender
         let v = try Bench.trip(), film = try add(v, Material.talk, at: 0, lane: 0, spoken: true)
         v.ok(["op": "speed_ramp", "clip": .string(film), "points": [["at": 0, "speed": 1], ["at": 3, "speed": 2]]])
         for j in [["op": "remove_silence"], ["op": "remove_silence", "clip": .string(film)], ["op": "add_captions"]] as [JSON] { v.no(j, "\(film) “talk” has a speed ramp.", #"set {"project": "trip", "clip": "\#(film)", "set": {"speed": 1}}"#, "That takes the ramp away.") }
+        let deep = v.ok(["op": "group", "clip": .string(film), "name": "Film"]).clip
+        for j in [["op": "remove_silence"], ["op": "remove_silence", "clip": .string(deep)], ["op": "add_captions"]] as [JSON] { v.no(j, "\(film) “talk” in the group \(deep) “Film” has a speed ramp.", #"set {"project": "trip", "clip": "\#(film)", "set": {"speed": 1}}, then "#, #" {"project": "trip", "clip": "\#(film)"}. That takes the ramp away."#) }
+        v.ok(["op": "ungroup", "clip": .string(deep)])
         // Beside somebody else who talks it is only told that nothing was done to them.
         _ = try add(v, Material.voice, at: 20, lane: -1, spoken: true)
         let inside = try add(v, Material.voice, at: 30, lane: -1, spoken: true), talk = v.ok(["op": "group", "clip": .string(inside), "name": "Talk"]).clip

@@ -64,6 +64,40 @@ struct MontageTests {
         #expect(Set(long.compactMap(\.media)).count == 4 && long.contains { $0.kind == .video && $0.speed < 1 && $0.speed > 0.5 })
     }
 
+    /// What has no room is named with the call that shows all of it: a longer montage, or shorter shots where a file is too short for its shot.
+    @Test func whatHasNoRoomIsNamed() throws {
+        func call(_ r: CommandResult, _ name: String) throws -> String {
+            let w = try #require(r.warnings.first { $0.contains("“\(name)” had no room in it, so it isn't shown. To show all 3: ") }, "\(r.all)")
+            return try String(#require(w.components(separatedBy: "To show all 3: ").last).dropLast())
+        }
+        let b = try Bench.trip(), files: JSON = [.string(Material.beach.path), .string(Material.sunset.path), .string(Material.tower.path)]
+        let longer = try call(b.ok(["op": "cut_to_beat", "music": .string(Material.song.path), "media": files, "beats": 8]), "tower")
+        #expect(longer.contains("\"duration\": 12, \"beats\": 8, \"replace\": true"), "\(longer)")
+        let all = b.ok(.string(longer)), c = try b.comp
+        #expect(Set(c.clips.filter { $0.lane == 0 }.compactMap(\.media)).count == 3 && !all.all.contains("no room"), "\(all.all)")
+        // One of three seconds is too short for eight, whatever comes after it.
+        let d = try Bench.trip(), short: JSON = [.string(Material.street.path), .string(Material.sunset.path), .string(Material.tower.path)]
+        let r = d.ok(["op": "cut_to_beat", "music": .string(Material.song.path), "media": short, "beats": 16, "duration": 16]), fewer = try call(r, "street")
+        #expect(r.data["files"] == 2, "\(r.all)")
+        d.ok(.string(fewer))
+        #expect(try Set(d.comp.clips.filter { $0.lane == 0 }.compactMap(\.media)).count == 3, "\(fewer)")
+        // Behind others only this montage is taken back.
+        d.ok(["op": "add_text", "text": "Hi", "at": 0, "duration": 1])
+        #expect(d.ok(["op": "cut_to_beat", "beats": 16, "duration": 8, "replace": false]).warnings.contains { $0.contains(" had no room in it, so they aren't shown. To show all 3: undo, then cut_to_beat {") })
+    }
+
+    /// Made on the main lane, a montage doesn't throw that away for one who named a group, a clip, a lane or a time.
+    @Test func anotherPlaceThanTheMainLane() throws {
+        let b = try Bench.colors(), files: JSON = [.string(Material.beach.path), .string(Material.sunset.path)], group = b.ok(["op": "group", "clip": "c2", "name": "One"]).clip, before = try b.project
+        for (name, value, place) in [("comp", "One", "inside of “One”"), ("group", JSON.string(group), "inside of “One”"), ("clip", "c2", "in place of only c2 “Solid”"), ("clip", .string(group), "in place of only \(group) “One”"), ("lane", 1, "on lane 1"), ("at", 4, "at 0:04.00")] {
+            b.no(["op": "cut_to_beat", "media": files, "duration": 4, "replace": true, .init(stringLiteral: name): value], "Nothing was changed: cut_to_beat can't make a montage \(place). After all that is on the main lane: cut_to_beat {", "\"replace\": false}. In place of all of it (", "\"replace\": true}.")
+            #expect(try b.project.isSaved(as: before), "\(name)")
+        }
+        // The main composition, all of its clips and its start are no other place.
+        let r = b.ok(["op": "cut_to_beat", "media": files, "duration": 4, "replace": true, "comp": "main", "clip": "all", "at": 0])
+        #expect(try !r.all.contains("“comp”") && b.comp.clip(group) == nil && b.comp.clip("c6") != nil, "\(r.all)")
+    }
+
     // MARK: Pictures of other shapes
 
     /// Gray, with something red at the right that the eye goes to.

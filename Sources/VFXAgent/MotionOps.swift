@@ -403,6 +403,7 @@ enum Motion {
         let usual = try curve(of: call) ?? curve("easyEase"), loop = try call.choice("loop", ["no", "cycle", "pingpong"], also: ["true": "cycle", "yes": "cycle", "repeat": "cycle", "yoyo": "pingpong", "alternate": "pingpong", "false": "no", "none": "no"]) ?? "no"
         let (done, keys, comp, p): ([(clip: ID, changes: [String])], [JSON], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = having(names, try f.editable(), f, call)
+            if names.count == 1, let d = Titles.scaled(names[0], clips, f, call) { throw d }
             var done: [(clip: ID, changes: [String])] = [], keys: [JSON] = []
             func move(_ list: [String], _ k: Clip, in p: inout Project) throws -> String {
                 keys = []

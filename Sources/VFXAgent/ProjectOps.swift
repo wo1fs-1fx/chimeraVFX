@@ -178,8 +178,10 @@ extension Op {
             }
             // Somebody who sits in front of it means the one on the screen, most of the time, and would look for the changes there in vain.
             if call.draft == nil, let o = same.first(where: { $0.id == call.engine.host.open?.project }) {
-                let other = (o.width, o.height) != (size.w, size.h) && (size.w, size.h) != (1920, 1080), change = Show.call("update_project", ["project": .string(o.id), "format": .string("\(size.w)x\(size.h)")])
-                throw CommandError("“\(o.name)” is open in the app, so nothing new was made. It is project \(o.id), \(o.width)×\(o.height), \(Show.time(o.duration)) long, with \(Read.count(o.clips, "clip")). To change that one: \(other ? change : "go on with \"project\": \"\(o.id)\""). For a new video use another name: \(call.again(["name": .string("\(name) 2")])).")
+                var change: [String: JSON] = [:]
+                if (o.width, o.height) != (size.w, size.h), (size.w, size.h) != (1920, 1080) { change["format"] = .string("\(size.w)x\(size.h)") }
+                if let rate, rate != 30, (try? call.engine.host.load(o.id))?.mainComp.fps != p.mainComp.fps { change["fps"] = .number(p.mainComp.fps) }
+                throw CommandError("“\(o.name)” is open in the app, so nothing new was made. It is project \(o.id), \(o.width)×\(o.height), \(Show.time(o.duration)) long, with \(Read.count(o.clips, "clip")). To change that one: \(change.isEmpty ? "go on with \"project\": \"\(o.id)\"" : Show.call("update_project", .object(change.merging(["project": .string(o.id)]) { $1 }))). For a new video use another name: \(call.again(["name": .string("\(name) 2")])).")
             }
             kept(filled, call)
             let store = call.engine.host.store
@@ -362,13 +364,17 @@ extension Op {
         }
         var data = frame(old.id, a.clips.isEmpty ? b : a).object ?? [:]
         guard a.clips.isEmpty else {
-            let size = said.size && a.size != b.size, change = Show.call("update_project", ["project": .string(old.id), "format": .string("\(b.width)x\(b.height)")])
-            // "Make it vertical" began like this, and as a note it was passed over. (1920×1080 is what many write without being asked.)
-            if size, (b.width, b.height) != (1920, 1080) { throw CommandError("The project “\(old.name)” is there already, so nothing new was made. It is \(a.width)×\(a.height). To make it \(b.width)×\(b.height): \(change). For another project use another name.") }
-            if size { call.warn("It is \(a.width)×\(a.height), not \(b.width)×\(b.height). To change that: \(change).") }
             // (30 is what many write without being asked.)
-            if said.rate, b.fps != a.fps, b.fps != 30 { call.warn("It has \(a.rate.name) fps, not \(b.rate.name). To change that: \(Show.call("update_project", ["project": .string(old.id), "fps": .number(b.fps)])).") }
-            if let g = call["background"], b.background != a.background { call.warn("It has the background \(a.background.hex), not \(g.text ?? b.background.hex). To change that: \(Show.call("update_project", ["project": .string(old.id), "background": g])).") }
+            let size = said.size && a.size != b.size, change = Show.call("update_project", ["project": .string(old.id), "format": .string("\(b.width)x\(b.height)")]), rate = said.rate && b.fps != a.fps && b.fps != 30, color = b.background == a.background ? nil : call["background"]
+            // "Make it vertical" began like this, and as a note it was passed over. (1920×1080 is what many write without being asked.)
+            if size, (b.width, b.height) != (1920, 1080) {
+                let all: [String: JSON?] = ["project": .string(old.id), "format": .string("\(b.width)x\(b.height)"), "fps": rate ? .number(b.fps) : nil, "background": color]
+                func with(_ c: Comp, _ ground: String) -> String { let l = [rate ? "\(c.rate.name) fps" : nil, color == nil ? nil : "the background \(ground)"].compactMap { $0 }; return "\(c.width)×\(c.height)\(l.isEmpty ? "" : " with \(Read.list(l))")" }
+                throw CommandError("The project “\(old.name)” is there already, so nothing new was made. It is \(with(a, a.background.hex)). To make it \(with(b, color?.text ?? b.background.hex)): \(Show.call("update_project", .object(all.compactMapValues { $0 }))). For another project use another name.")
+            }
+            if size { call.warn("It is \(a.width)×\(a.height), not \(b.width)×\(b.height). To change that: \(change).") }
+            if rate { call.warn("It has \(a.rate.name) fps, not \(b.rate.name). To change that: \(Show.call("update_project", ["project": .string(old.id), "fps": .number(b.fps)])).") }
+            if let g = color { call.warn("It has the background \(a.background.hex), not \(g.text ?? b.background.hex). To change that: \(Show.call("update_project", ["project": .string(old.id), "background": g])).") }
             call.engine.tell(call.who, of: old)
             // (Small models that begin all over again would import and add everything once more.)
             let clips = Finder.some(a.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, 8), one = a.clips.count == 1
