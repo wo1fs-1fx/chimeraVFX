@@ -110,6 +110,10 @@ import VFXRender
         #expect(try r.clips.allSatisfy { try b.clip($0).props["size"]?.value == .number(44) } && b.clip("c6").props["size"]?.value != .number(44))
         b.ok(["op": "delete_clips", "clip": "captions"])
         #expect(try b.comp.clips.map(\.id) == ["c1", "c2", "c3", "c4", "c5", "c6"])
+        // Those in boxes get smaller with their boxes.
+        b.ok(["op": "add_captions", "style": "Boxed", "captions": [["start": 0.5, "end": 1.5, "text": "bread"], ["start": 1.5, "end": 3, "text": "at home"]]])
+        #expect(b.ok(["op": "set", "clip": "captions", "set": ["size": 20]]).warnings.contains { $0.hasSuffix("“at home” are 20 px large now. All of the title was scaled, so the rest keeps its proportions.") })
+        b.ok(["op": "delete_clips", "clip": "captions"])
         b.no(["op": "set", "clip": "captions", "set": ["size": 44]], "captions")
     }
 

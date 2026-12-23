@@ -462,7 +462,7 @@ import simd
         let b = try bench(design), first = boxes(b, 3), name = try #require(Titles.main(Titles.parts("c1", b.c))), was = name.prop("size").value.number
         func large(_ by: Double) -> Bool { let now = boxes(b, 3); return !first.isEmpty && first.allSatisfy { id, x in now[id].map { near($0.max - $0.min, (x.max - x.min) * by, 2) } ?? false } }
         let r = b.ok(["op": "set", "clip": "title", "set": ["size": .number(was * 1.5)]])
-        #expect(large(1.5) && r.message.contains("scale 100% → 150%") && r.warnings.contains("All of the title was scaled, so its main line \(name.label) is \((was * 1.5).short) px large now, and the rest keeps its proportions."), "\(r)")
+        #expect(large(1.5) && r.message.contains("scale 100% → 150%") && r.warnings.contains("\(name.label) is \((was * 1.5).short) px large now. All of the title was scaled, so the rest keeps its proportions."), "\(r)")
         // Sent twice it changes nothing, and other words for it do the same.
         #expect(b.ok(["op": "set", "clip": "title", "set": ["size": .number(was * 1.5)]]).message.hasPrefix("Nothing to change"))
         b.ok(["op": "undo"])
@@ -474,6 +474,10 @@ import simd
         // One line by its id gets its size alone.
         b.ok(["op": "set", "clip": .string(name.id), "size": 30])
         #expect(b.k(name.id).prop("size").value.number == 30 && b.k(name.id).prop("scale") == name.prop("scale"))
+        // Shapes without words have a width and a height.
+        let bar = try bench("progress bar")
+        bar.ok(["op": "set", "clip": "shapes", "set": ["size": [80, 30]]])
+        #expect(bar.c.clips.filter { $0.kind == .shape }.allSatisfy { $0.prop("shapeSize").value.point == Vec2(80, 30) })
     }
 
     /// In a frame of another shape it stands where it would stand without its movement, and moves as far as before, as a part of the frame.

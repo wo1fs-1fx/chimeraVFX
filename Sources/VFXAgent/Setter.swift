@@ -933,8 +933,10 @@ struct Setter {
         if case let shut = more.filter({ c.clip($0).map(isIn) ?? false }), !shut.isEmpty {
             let same = Edits.source(k, c).compactMap(c.clip).filter { !own.contains($0.id) && (atStart ? $0.start > k.start - e : $0.end < k.end + e) }, gone = same.filter(isIn)
             more = more.subtracting(shut).union(same.filter { !isIn($0) && $0.start < t - e && $0.end > t + e }.map(\.id))
-            Timeline.remove(Set(gone.map(\.id)), comp: comp, in: &p)
-            if !gone.isEmpty { call.warn("\(Finder.some(gone)) \(gone.count == 1 ? "belongs" : "belong") to \(k.id) and lay wholly in what was cut off, so \(gone.count == 1 ? "it was" : "they were") deleted with it.") }
+            if !gone.isEmpty {
+                Timeline.remove(Set(gone.map(\.id)), comp: comp, in: &p)
+                call.warn("\(Finder.some(gone)) \(gone.count == 1 ? "belongs" : "belong") to \(k.id) and lay wholly in what was cut off, so \(gone.count == 1 ? "it was" : "they were") deleted with it.")
+            }
             let other = shut.subtracting(gone.map(\.id)).compactMap(c.clip)
             if !other.isEmpty { call.warn("\(Finder.some(other)) \(other.count == 1 ? "is" : "are") linked to \(k.id) and lay wholly in what was cut off. \(other.count == 1 ? "It wasn't" : "They weren't") cut.") }
         }
