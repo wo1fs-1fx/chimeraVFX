@@ -69,10 +69,11 @@ extension Clip {
 
 extension Timeline {
     /// `layer("Card")` with what it is asked of, `comp("Main").layer("Card")`, and the effect of it that is read: `.effect("Controls")`. Or an effect of
-    /// the clip itself. Or something a composition has as a whole.
+    /// the clip itself. Or something a composition has as a whole, and the markers of it that a clip calls its own.
     private static let references = try! NSRegularExpression(pattern: #"(?:\bthisComp\s*\.\s*|\bcomp\(\s*(["'`])((?:\\.|[^\\])*?)\1\s*\)\s*\.\s*)?\blayer\(\s*(["'`])((?:\\.|[^\\])*?)\3"#
         + #"(?:\s*\)\s*\.\s*effect\(\s*(["'`])((?:\\.|[^\\])*?)\5)?|(?<![\w$.])(?<!\.\s)(?:thisLayer\s*\.\s*)?effect\(\s*(["'`])((?:\\.|[^\\])*?)\7"#
-        + #"|(?:\bthisComp|\bcomp\(\s*(["'`])((?:\\.|[^\\])*?)\9\s*\))\s*\.\s*(?=(?:marker|duration|time)\b)"#)
+        + #"|(?:\bthisComp|\bcomp\(\s*(["'`])((?:\\.|[^\\])*?)\9\s*\))\s*\.\s*(?=(?:marker|duration|time)\b)"#
+        + #"|(?<![\w$.])(?<!\.\s)((?:thisLayer\s*\.\s*)?marker\s*\.\s*)(?=(?:key|nearestKey|numKeys)\b)"#)
     /// An effect of a clip that a word stands for: `parent.effect("Controls")`, and `c.effect("Controls")` after `var c = thisComp.layer("Card")`.
     private static let held = try! NSRegularExpression(pattern: #"(?<![\w$.])([\w$]+)\s*\.\s*effect\(\s*(["'`])((?:\\.|[^\\])*?)\2"#)
 
@@ -95,7 +96,7 @@ extension Timeline {
                 // (What is new was written, or copied, for how things are now.)
                 let id = now.p.comps[i].clips[j].id
                 guard only?.contains(id) ?? true, let from = was.place(id, near: now.p.comps[i].id) else { continue }
-                p.comps[i].clips[j].eachProp { _, q in q.expression = q.expression.map { followHeld(follow($0, was, from, now, (i, j)), was, now, (i, j)) } }
+                p.comps[i].clips[j].eachProp { _, q in q.expression = q.expression.map { followHeld(follow($0, was, from, now, (i, j), q.ahead), was, now, (i, j)) } }
             }
         }
     }
@@ -124,7 +125,7 @@ extension Timeline {
     }
 
     private static func matches(_ code: String) -> [NSTextCheckingResult] {
-        ["layer(", "effect(", "omp"].contains(where: code.contains) ? references.matches(in: code, range: NSRange(location: 0, length: (code as NSString).length)) : []
+        ["layer(", "effect(", "omp", "marker"].contains(where: code.contains) ? references.matches(in: code, range: NSRange(location: 0, length: (code as NSString).length)) : []
     }
     /// A name with its quotes, as expressions have it. nil for one that can't stand there: they refuse __, and a text in quotes has one line.
     public static func quoted(_ name: String, _ mark: String = "\"") -> String? {
@@ -161,7 +162,7 @@ extension Timeline {
         return r.location == NSNotFound ? nil : (code as NSString).substring(with: r).replacingOccurrences(of: #"\\(.)"#, with: "$1", options: .regularExpression)
     }
 
-    private static func follow(_ code: String, _ was: Names, _ from: Names.Place, _ now: Names, _ to: Names.Place) -> String {
+    private static func follow(_ code: String, _ was: Names, _ from: Names.Place, _ now: Names, _ to: Names.Place, _ ahead: Double) -> String {
         let out = NSMutableString(string: code)
         for m in matches(code).reversed() {
             /// Puts another name into the quotes, or an id where that name can't be used.
@@ -175,8 +176,15 @@ extension Timeline {
             }
             // The markers of the composition it was in, and how long that is. (The time is the same everywhere.)
             if part(4, m, code) == nil, part(8, m, code) == nil {
-                guard !(code as NSString).substring(from: NSMaxRange(m.range)).hasPrefix("time"), let c = part(10, m, code).map({ was.comp($0) }) ?? from.comp, let here = now.p.comps.firstIndex(where: { $0.id == was.p.comps[c].id }), part(10, m, code).map({ now.comp($0) }) ?? to.comp != here else { continue }
-                out.replaceCharacters(in: m.range, with: here == to.comp ? "thisComp." : name(here))
+                let next = (code as NSString).substring(from: NSMaxRange(m.range)), own = part(11, m, code) != nil
+                guard !next.hasPrefix("time"), let c = part(10, m, code).map({ was.comp($0) }) ?? from.comp, let here = now.p.comps.firstIndex(where: { $0.id == was.p.comps[c].id }), part(10, m, code).map({ now.comp($0) }) ?? to.comp != here else { continue }
+                if own {
+                    // (Its own are those from where it begins on: with one before that, the numbers would be other ones. Where it had none, it asks here.)
+                    let a = was.p.comps[from.comp].clips[from.clip].start, all = was.p.comps[c].markers.filter { $0.kind != .beat }, before = all.filter { $0.t <= a - ahead - .sameTime }
+                    let key = next.range(of: #"^key\(\s*(["'`])(?:\\.|[^\\])*?\1"#, options: .regularExpression).map { Easing.key(String(next[$0].dropFirst(4))) }
+                    guard a == now.p.comps[to.comp].clips[to.clip].start, before.count < all.count, before.allSatisfy({ m in key.map { $0 != Easing.key(m.name) } ?? false }), code.range(of: #"\bmarker\s*=(?!=)"#, options: .regularExpression) == nil else { continue }
+                }
+                out.replaceCharacters(in: m.range, with: (here == to.comp ? "thisComp." : name(here)) + (own ? "marker." : ""))
                 continue
             }
             /// The clip it is about, before and now.

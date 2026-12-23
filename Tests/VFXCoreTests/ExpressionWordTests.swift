@@ -354,6 +354,32 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         #expect(values() == was && code("b") == #"thisComp.layer("Card").rotation + thisComp.layer("a").rotation"#)
     }
 
+    /// The markers of a clip are those of the timeline it is on, from where it begins on. In a composition of its own it goes on reading them.
+    @Test func markersFollow() {
+        let ways = [#"marker.key("Drop").time * 100"#, #"thisLayer.marker.key('Drop').time * 100"#, "marker . nearestKey(time).time * 100", "marker.numKeys", "time > marker.key(2).time ? 1 : marker.key(1).index"]
+        for (first, same) in [(4.0, [0, 1, 2, 3, 4]), (1, [0, 1])] {
+            var p = Project(id: "p", name: "P")
+            p.comps[0].name = "Main"
+            p.comps[0].clips = ways.enumerated().map { i, code in clip("r\(i)", "R\(i)", ["rotation": Prop(0, expression: code)], start: 2) }
+            p.comps[0].markers = [Marker(id: "m1", t: first, name: "Intro"), Marker(id: "m2", t: 5, name: "Drop"), Marker(id: "m3", t: 3, kind: .beat)]
+            p.comps.append(Comp(id: "k2", name: "Nest", width: 1920, height: 1080, fps: 30))
+            let main = p.comps[0].id, ids = Set(p.comps[0].clips.map(\.id)), start = p
+            func values() -> [Double] { p.comps.flatMap { c in c.clips.map { ($0.id, Evaluator(project: p, comp: c).value($0, "rotation", at: 0).number) } }.sorted { $0.0 < $1.0 }.map(\.1) }
+            let was = values()
+            for id in ids { #expect(Timeline.needClock([id], in: main, p)) }
+            p.comps[1].clips = p.comps[0].clips; p.comps[0].clips = []
+            Timeline.namesFollow(from: start, to: &p)
+            let codes = p.comps[1].clips.map { $0.props["rotation"]?.expression ?? "" }, now = values()
+            for i in same { #expect(now[i] == was[i] && codes[i].contains(#"comp("Main").marker."#), "\(codes[i]): \(now[i]), before \(was[i])") }
+            // (Where the numbers would be other ones, it says what it said.)
+            for i in ways.indices where !same.contains(i) { #expect(codes[i] == ways[i]) }
+            let nested = p
+            p.comps[0].clips = p.comps[1].clips; p.comps[1].clips = []
+            Timeline.namesFollow(from: nested, to: &p)
+            #expect(values() == was)
+        }
+    }
+
     /// Clips that are cut, and clips that are copied together, have effects with other ids. What is read by its id is read of the copy then.
     @Test func copiesReadThemselves() throws {
         func reads(_ id: ID, _ code: String) -> Clip { var q = Prop(0); q.expression = code; return clip(id, "Card", ["rotation": q], effects: [effect("e\(id)", "wordHolder", ["knob": 30])]) }
