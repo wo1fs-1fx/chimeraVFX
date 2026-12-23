@@ -449,6 +449,43 @@ import VFXRender
             #expect(!t.call(name, args).bad)
             for _ in 0..<3 { let r = t.call(name, args); #expect(!r.bad && r.text.hasPrefix("That is done: the same call took it away before.") && !r.text.contains("Next:"), "\(r.text)") }
         }
+        // With nothing left the next step would put back what was deleted.
+        for (name, args) in [("delete_clips", ["project": "trip", "clip": "all"]), ("batch", ["project": "trip", "ops": [["op": "delete_clips", "clip": "c2"]]])] as [(String, JSON)] {
+            let b = try Bench.trip(), t = Talk(b)
+            _ = t.call("add_clip", ["project": "trip", "media": .string(Material.beach.path)])
+            #expect(!t.call(name, args).bad)
+            for _ in 0..<3 { let r = t.call(name, args); #expect(!r.bad && r.text.hasPrefix("That is done: the same call ") && r.text.contains("empty timeline") && !r.text.contains("Next:") && !r.text.contains("export_video"), "\(r.text)") }
+        }
+        // Where nothing was before either, it is still to be filled.
+        let c = try Bench.trip(), v = Talk(c), one: JSON = ["project": "trip", "ops": [["op": "remove_media", "media": "m1"]]]
+        _ = v.call("import_media", ["project": "trip", "files": [.string(Material.beach.path), .string(Material.street.path)]]); _ = v.call("batch", one)
+        for _ in 0..<2 { let r = v.call("batch", one); #expect(!r.bad && r.text.hasPrefix("That is done: the same call did it before. ") && r.text.contains("Next: add_clip"), "\(r.text)") }
+        // Nothing was taken away by a call that never had anything to delete.
+        let e = try Bench.trip(), u = Talk(e)
+        for _ in 0..<3 { #expect(!u.call("delete_clips", ["project": "trip", "clip": "all"]).text.contains("took it away")) }
+        _ = u.call("delete_clips", ["project": "trip", "clip": "c9"]); e.ok(["op": "add_text", "text": "Hi"])
+        #expect(u.call("delete_clips", ["project": "trip", "clip": "c9"]).text.hasPrefix("Error: There is no clip “c9”"))
+    }
+
+    /// The end is there already, or nothing is left after it: that isn't a mistake to put right.
+    @Test func doneAndNotPossibleOnceMore() throws {
+        let trim: JSON = ["project": "trip", "clip": "c2", "start_offset": 0.5, "end_offset": 0.5]
+        for (name, args) in [("trim", trim), ("trim", ["project": "trip", "clip": "all", "end": 7]), ("delete_clips", ["project": "trip", "clip": "all", "except": "c2"]),
+                             ("batch", ["project": "trip", "ops": [["op": "trim", "clip": "all", "end": 7], ["op": "set", "clip": "c1", "opacity": 50]]])] as [(String, JSON)] {
+            let b = try Bench.colors(), t = Talk(b)
+            #expect(!t.call(name, args).bad)
+            let row = try b.row(), two = t.call(name, args), three = t.call(name, args)
+            #expect(!two.bad && two.text.hasPrefix("That is done: the same call did it before.\nThe video has no "), "\(two.text)")
+            #expect(!three.bad && three.text.hasPrefix("Nothing changed, and this was the 3rd time."), "\(three.text)")
+            #expect(try b.row() == row)
+        }
+        // After something else it is a mistake, by whomever that was.
+        for mine in [true, false] {
+            let b = try Bench.colors(), t = Talk(b), other: JSON = ["project": "trip", "clip": "c4", "opacity": 50]
+            _ = t.call("trim", trim)
+            if mine { _ = t.call("set", other) } else { b.ok(["op": "set", "clip": "c4", "opacity": 50]) }
+            #expect(t.call("trim", trim).text.hasPrefix("Error: c2 “Solid” would be empty"))
+        }
     }
 
     /// "You are finished" was the answer to a file that was imported again and again, and lay there unused all the time.
