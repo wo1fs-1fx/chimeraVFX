@@ -1549,14 +1549,14 @@ public enum Effects {
             guard !list.isEmpty || props else { throw CommandError("\(from.label) has no effects to copy.\(from.props.isEmpty ? "" : " With \"properties\": true its scale, opacity and so on are copied.")") }
             var done: [Clip] = [], made: [(clip: ID, ids: [ID])] = [], had: [Clip] = [], old: [(clip: Clip, effects: [Effect])] = [], used: Set<ID> = [], odd: [(clip: Clip, effect: String)] = []
             // What add_effect and apply_look leave out where pictures and texts are named together stays out here, too.
-            let seen = to.contains { $0.kind.isVisual && ![.text, .shape, .null].contains($0.kind) }, all = isAll(call["to"])
+            let all = isAll(call["to"]), seen = (all ? to + [from] : to).contains { $0.kind.isVisual && ![.text, .shape, .null].contains($0.kind) }
             let named: Set<String> = Set((call["to"]?.string() ?? "").components(separatedBy: CharacterSet.alphanumerics.inverted))
-            func can(_ k: Clip, _ e: Effect) -> Bool {
+            func can(_ k: Clip, _ e: Effect, alone: Bool = false) -> Bool {
                 let d = EffectRegistry.shared[e.type]
                 if d?.kind == .audio { return k.kind.hasAudio }
                 guard k.kind.isVisual, let d else { return k.kind.isVisual }
                 if d.stage == .shaky { return k.kind == .video }
-                guard seen, [.text, .shape].contains(k.kind) else { return true }
+                guard seen, !alone, [.text, .shape].contains(k.kind) else { return true }
                 return !isFrame(d) && (d.id != ChimeraFX.effect || named.contains(k.id))
             }
             for k in to {
@@ -1593,6 +1593,7 @@ public enum Effects {
             }
             let names = list.filter { e in had.contains { can($0, e) } }.map(from.called).joined(separator: ", "), copied = list.filter { used.contains($0.id) }
             if done.isEmpty, !had.isEmpty { leftOut(odd, call); return (("Nothing was copied: \(Finder.some(had)) \(had.count == 1 ? "has" : "have") \(names) already, with the same settings as \(from.label).", had.map(\.id)), "Copy effects of “\(from.name)”") }
+            if done.isEmpty, let k = to.first(where: { k in list.contains { can(k, $0, alone: true) } }) { throw CommandError("\(list.map(from.called).joined(separator: ", ")) of \(from.label) \(list.count == 1 ? "is" : "are") for footage, and there is no other footage here. To put \(list.count == 1 ? "it" : "them") on \(k.label) all the same: \(call.again(["from": .string(from.id), "to": .string(k.id)])).") }
             if done.isEmpty { throw CommandError("None of these clips can have the effects of \(from.label).") }
             leftOut(odd, call)
             if !had.isEmpty { call.warn("What \(Finder.some(had)) had already, with the same settings, \(had.count == 1 ? "it" : "they") didn't get a second time.") }

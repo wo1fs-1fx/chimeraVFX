@@ -228,6 +228,10 @@ import VFXRender
         // Who is named with its id gets the look.
         b.ok(["op": "undo"]); _ = copy("c2, c4")
         #expect(on("c4") == ["glow", ChimeraFX.effect] && on("c3").isEmpty)
+        // Where only texts are left beside the clip that they come from, “all” still means footage.
+        b.ok(["op": "undo"]); b.ok(["op": "delete_clips", "clip": "c2, c3, c5, c7"])
+        b.no(["op": "copy_effects", "from": "c1", "effects": "chimeraFX", "to": "all"], "is for footage, and there is no other footage here", #""from": "c1", "to": "c4", "effects": "chimeraFX"}"#)
+        #expect(on("c4").isEmpty)
     }
 
     /// Sent once more, a stack or a copy would show twice, and of two Steadys one does nothing.
