@@ -76,8 +76,8 @@ struct FollowTests {
         v.layoutSubtreeIfNeeded()
         return (v, w)
     }
-    private func key(_ code: UInt16, _ w: NSWindow) throws -> NSEvent {
-        try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: code))
+    private func key(_ code: UInt16, _ w: NSWindow, again: Bool = false) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: again, keyCode: code))
     }
 
     @Test func aTitleSticksToWhatIsInTheBox() async throws {
@@ -109,14 +109,54 @@ struct FollowTests {
         #expect(w.firstResponder === v)
         w.makeFirstResponder(nil)
         #expect(Shortcuts.handle(try key(36, w), m) && m.viewer.tool == .select && m.viewer.following == nil)
+        // Held a little longer it doesn't rename the clip as well.
+        #expect(Shortcuts.handle(try key(36, w, again: true), m))
         #expect(await ModelBench.until { m.helper.doing == nil })
         let null = try #require(m.comp.clips.first { $0.kind == .null })
         #expect(m.comp.clip("words")?.parent == null.id && null.name == "Spot in FILM" && m.done.count == 1 && m.done.last?.name == "Follow Something in the Video" && m.selection == ["words"])
         #expect((place("words", m, 1) - before).length < 0.05)
         // Three pixels a picture, twice as large.
         for t in [0.6, 1.2] { let q = place("words", m, t) - before; #expect(abs(q.x - 180 * (t - 1)) < 1.5 && abs(q.y) < 1.5, "\(t): \(q)") }
-        m.undo()
+        // Without the null it stays where it is at this moment.
+        m.player.seek(1.2)
+        #expect(await ModelBench.until { abs(StageScene.shown(m) - 1.2) < 0.01 })
+        let there = place("words", m, 1.2)
+        m.select(null.id)
+        m.deleteSelection()
+        let left = m.comp.clip("words")?.parent == nil && m.comp.clips.count == 2
+        #expect(left && (place("words", m, 1.2) - there).length < 0.05 && (place("words", m, 0.6) - there).length < 0.05)
+        m.undo(); m.undo()
         #expect(m.comp.clips.count == 2 && m.comp.clip("words")?.parent == nil && m.done.isEmpty)
+    }
+
+    /// While it follows one thing the box for the next one waits, and what is being done can still be stopped.
+    @Test func oneAfterTheOther() async throws {
+        let m = try model(), box = StageBox(Vec2(-204, -54), Vec2(-76, 54))
+        m.player.seek(1)
+        m.follow(Following(clip: "film", box: box))
+        #expect(m.helper.doing != nil && m.viewer.tool == .select)
+        m.viewer.follow(Following(clip: "film", hung: ["words"], box: box))
+        m.follow(try #require(m.viewer.following))
+        #expect(m.viewer.tool == .follow && m.toast?.busy == true && m.toast?.buttons.first?.title == "Stop" && m.toast?.text.hasPrefix("One moment") == true, "\(m.toast?.text ?? "")")
+        #expect(await ModelBench.until { m.helper.doing == nil })
+        #expect(m.viewer.tool == .follow && m.toast?.busy != true && m.done.count == 1)
+    }
+
+    /// In another project the same ids are other things: no box goes along, and nothing is said there about the first one.
+    @Test func itStaysInItsProject() async throws {
+        let m = try model(), other = try ModelBench.saved("Another", m.store) { p in p.mainComp.clips = [.plain("film", 0, 2)] }, first = try #require(m.project?.id)
+        m.player.seek(1)
+        m.openFollowing()
+        m.open(other.id)
+        #expect(m.project?.id == other.id && m.viewer.tool == .select && m.viewer.following == nil)
+        m.open(first)
+        m.player.seek(1)
+        m.follow(Following(clip: "film", box: StageBox(Vec2(-204, -54), Vec2(-76, 54))))
+        m.open(other.id)
+        #expect(await ModelBench.until { m.helper.doing == nil })
+        #expect(m.project?.id == other.id && m.selection.isEmpty && m.done.isEmpty && m.toast?.text.contains("Spot in") != true, "\(m.toast?.text ?? "")")
+        // The work is done all the same.
+        #expect(try ModelBench.file(first).comps[0].clips.contains { $0.kind == .null })
     }
 
     @Test func whereItIsLostItCanGoOn() async throws {
@@ -166,6 +206,17 @@ struct FollowTests {
         #expect(m.canFollow(spot, at) && m.canFollow(PropRef("film", "center", .mask("k1")), middle))
         #expect(!m.canFollow(PropRef("film", "size", .mask("k1")), size) && !m.canFollow(PropRef("words", "at", .effect("e1")), at))
         m.player.seek(1)
+        // The menu means what is picked: with the effect that is its center, else it is a null for others, and the message says how the effect gets there.
+        m.select("film"); m.effect = "e1"
+        m.openFollowing()
+        #expect(m.viewer.following?.spot?.ref == spot)
+        m.effect = nil; m.mask = "k1"
+        m.openFollowing()
+        #expect(m.viewer.following?.spot?.name == "Hole")
+        m.mask = nil
+        m.openFollowing()
+        let plain = m.viewer.tool == .follow && m.viewer.following?.spot == nil
+        #expect(plain)
         m.openFollowing(spot, at)
         // The box begins where the center is.
         #expect(m.viewer.tool == .follow && (m.viewer.following?.box.middle.length ?? 99) < 0.5 && m.viewer.following?.spot?.name == "Censor")

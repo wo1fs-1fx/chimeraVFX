@@ -119,13 +119,21 @@ extension AppModel {
         let all = c.clips.filter { $0.kind == .video && $0.enabled && !c.lane($0.lane).hidden }, near = mine.isEmpty ? all.filter { $0.contains(t) } : all.filter { v in mine.contains { $0.start < v.end && $0.end > v.start } }
         return near.max { ($0.contains(t) ? 1 : 0, $0.lane) < ($1.contains(t) ? 1 : 0, $1.lane) }
     }
-    var canFollowInVideo: Bool { filmed != nil }
+    /// A nested clip in its place: the videos are inside.
+    private var nested: Clip? { let t = StageScene.shown(self); return (clips.isEmpty ? comp.clips.filter { $0.contains(t) } : clips).first { k in k.kind == .comp && project.map { k.playsVideo(in: $0) } ?? false } }
+    var canFollowInVideo: Bool { filmed != nil || nested != nil }
 
     /// Lays a box over the picture for what is to be followed. What else is selected goes along with it.
     func openFollowing() {
-        guard let k = filmed else { say("Select a video, or a title that lies over one."); return }
+        guard let k = filmed else {
+            guard let n = nested, let inside = n.comp else { say("Select a video, or a title that lies over one."); return }
+            say("The video is inside “\(n.title)”. It can be followed in there, and what sticks to it has to be in there, too.", [.init(title: "Open It", fits: { [weak self] in self?.comp.clip(n.id) != nil }) { [weak self] in self?.enter(inside) }])
+            return
+        }
         let rest = clips.filter { $0.id != k.id && $0.kind != .audio && $0.spec("position") != nil }, hung = rest.isEmpty ? [] : unlocked(rest)
         guard rest.isEmpty || !hung.isEmpty else { return }
+        // An effect or a mask of the video that is picked is what should go along.
+        if rest.isEmpty, let c = center(in: k, picked: true) { openFollowing(c.ref, c.spec); return }
         let from = max(k.start, hung.map(\.start).min() ?? k.start), to = min(k.end, hung.map(\.end).max() ?? k.end), t = StageScene.shown(self)
         guard to - from > comp.frame / 2 else { say("“\(hung[0].title)” and “\(k.title)” are never there at the same time."); return }
         if t < from - 1e-6 || t > to - comp.frame / 2 { player.seek(t < from ? from : to - comp.frame) }
@@ -145,6 +153,18 @@ extension AppModel {
         case .effect, .mask: return true
         case .clip, .transitionIn, .transitionOut: return false
         }
+    }
+    /// The center of a mask or an effect of a video that can go along with something: of the one that is picked, or of the first.
+    private func center(in k: Clip, picked: Bool) -> (ref: PropRef, spec: ParamSpec)? {
+        let t = StageScene.shown(self) - k.start
+        func first(_ o: PropRef.Owner, _ all: [ParamSpec]) -> (ref: PropRef, spec: ParamSpec)? {
+            // (Only of settings that count now: a censor that finds the person by itself has no center.)
+            let l = all.filter { s in canFollow(PropRef(k.id, s.id, o), s) && s.condition.map { $0.holds(value(PropRef(k.id, $0.param, o), at: t)) } ?? true }
+            return (l.first { ["center", "position", "source"].contains($0.id) } ?? l.first).map { (PropRef(k.id, $0.id, o), $0) }
+        }
+        for m in k.masks where !picked || m.id == mask { if let c = first(.mask(m.id), ClipProps.mask) { return c } }
+        for e in k.effects where e.enabled && (!picked || e.id == effect) { if let c = first(.effect(e.id), EffectRegistry.shared[e.type]?.params ?? []) { return c } }
+        return nil
     }
     /// The same box for the center of an effect or a mask. It begins where that is now.
     func openFollowing(_ r: PropRef, _ s: ParamSpec) {
@@ -178,22 +198,24 @@ extension AppModel {
             }
             if f.goesOn { c["from"] = .number(at) }
         }
-        viewer.tool = .select
-        helper.run("Follow Something in the Video", "Following it through “\(k.title)”", .object(c), stops: true) { [weak self] in self?.followed($0, f) }
+        // (While something else is going on the box waits.)
+        if helper.run("Follow Something in the Video", "Following it through “\(k.title)”", .object(c), stops: true, then: { [weak self] in self?.followed($0, f, at) }) { viewer.tool = .select }
     }
 
-    private func followed(_ r: CommandResult, _ f: Following) {
+    private func followed(_ r: CommandResult, _ f: Following, _ at: Double) {
         let id = r.data["null"]?.text, null = id.flatMap { comp.clip($0) }
         guard r.ok, null != nil || f.spot != nil else {
             say(r.message, bad: true)
-            // The box again, to be put right.
-            if comp.clip(f.clip) != nil, viewer.tool == .select { viewer.follow(f) }
+            // The box again, at the moment it was made for, to be put right.
+            if comp.clip(f.clip) != nil, viewer.tool == .select { player.pause(); player.seek(at); viewer.follow(f) }
             return
         }
         if f.hung.isEmpty, !f.goesOn, let id { select([id]) }
-        let what: String
+        var what: String
         if let k = f.hung.first.flatMap({ comp.clip($0) }) { what = "“\(k.title)” sticks to it now." } else {
             what = "“\(f.spot?.name ?? null?.title ?? "")” " + (f.goesOn ? "goes on with it." : f.spot != nil ? "goes along with it now." : "goes along with it. What should stick to it: choose that under Follows.")
+            // An effect can't be chosen there.
+            if f.spot == nil, !f.goesOn, let k = comp.clip(f.clip), let c = center(in: k, picked: false) { what += " For “\(title(of: c.ref.owner, in: k))” right-click its \(c.spec.name)." }
         }
         func time(_ name: String) -> String? { r.data[name]?.double.map { Times.show($0, comp.rate) } }
         let ends = ["left": "it leaves the picture", "cut": "another shot begins", "hidden": "it is covered or looks different"][r.data["why"]?.text ?? ""]
