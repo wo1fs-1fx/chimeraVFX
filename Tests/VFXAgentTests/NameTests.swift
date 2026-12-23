@@ -535,7 +535,7 @@ import VFXRender
         b.ok(["op": "add_text", "text": "Rome", "at": 2, "duration": 2, "color": "gold"])
         func frame() -> Data? { b.ok(["op": "render_frame", "at": 3, "size": 240, "format": "png"]).picture }
         let plain = try #require(frame())
-        for id in Effects.idle.sorted() {
+        for id in Effects.idle.sorted() where EffectRegistry.shared[id]?.kind == .filter {
             let e = b.ok(["op": "add_effect", "clip": "c2", "effect": .string(id)])
             #expect(e.all.contains("changes nothing until"), "\(e.all)")
             #expect(frame() == plain, "\(id) changes the picture")

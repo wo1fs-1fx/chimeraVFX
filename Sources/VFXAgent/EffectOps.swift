@@ -139,7 +139,7 @@ public enum Effects {
     static func known(_ kinds: Set<EffectDef.Kind>?) -> [EffectDef] { EffectRegistry.shared.all.filter { kinds?.contains($0.kind) ?? true } }
 
     /// Tools that change nothing until something is set.
-    static let idle: Set<String> = ["colorAdjust", "colorWheels", "curves", "levels", "hueSaturation", "channelMixer", "lut"]
+    static let idle: Set<String> = ["colorAdjust", "colorWheels", "curves", "levels", "hueSaturation", "channelMixer", "lut", "equalizer"]
     /// What these draw lies around a picture.
     private static let around: Set<String> = ["dropShadow", "longShadow", "outline"]
 
@@ -150,7 +150,7 @@ public enum Effects {
         let own = !cuts && (Words.known(name, [.generator]) != nil || ["lowerthird", "lowerthirds", "caption", "title", "headline", "words", "label", "countdown", "fade", "intro"].contains(key))
         // (Who asks for something cinematic wants to see it, and not a tool for it.)
         func tagged(_ kinds: Set<EffectDef.Kind>?, note: ((String) -> Void)? = nil) -> EffectDef? {
-            let hits = own ? [] : known(kinds).filter { !idle.contains($0.id) && $0.tags.contains { Easing.key($0) == key } }
+            let hits = own ? [] : known(kinds).filter { ($0.kind == .audio || !idle.contains($0.id)) && $0.tags.contains { Easing.key($0) == key } }
             if let d = hits.first { note?("There is no \(what) called “\(name)”, so “\(d.name)” was taken, which has to do with it.\(hits.count > 1 ? " Others that do: \(hits.dropFirst().prefix(4).map(\.id).joined(separator: ", "))." : "")") }
             return hits.first
         }
@@ -483,7 +483,7 @@ public enum Effects {
         isTaken(e.name, e.id, now, call)
         if e.name == nil, let first = k.effects.first(where: { $0.type == d.id }) { call.warn("\(id) already had \(d.name); this is a second one, called “\(now.called(e))”. The first is changed by set_effect with \"effect\": \"\(first.id)\".") }
         if idle.contains(d.id), e.params.keys.allSatisfy({ $0 == "mix" }) {
-            let some = Words.about(name, d).flatMap { d.param($0.setting) }.map { ", like {\"\($0.id)\": \($0.unit == .percent ? "20" : $0.unit == .degrees ? "90" : "0.5")}" } ?? ""
+            let some = Words.about(name, d).flatMap { d.param($0.setting) }.map { ", like {\"\($0.id)\": \($0.unit == .percent ? "20" : $0.unit == .degrees ? "90" : $0.unit == .decibels ? "4" : "0.5")}" } ?? ""
             call.warn("\(d.name) changes nothing until something is set\(some): with set_effect, or a preset.")
         }
         if hasNoRoom(e, on: k, p, c) { call.warn("\(k.id) fills the frame, so there is no room for \(d.name) around it. It shows on a smaller picture (set “scale”), a text, or somebody cut out (add_effect “cutout”).") }
@@ -534,7 +534,8 @@ public enum Effects {
             said.append((s.id, "\(s.id) \(Show.value(v, s))\(way.map { " = \($0)" } ?? "")"))
         }
         for f in Settings.read(implied, d, note: { _ in }) + given {
-            var new = try Read.value(f.value, f.spec, old: f.spec.def, name: "\(d.id).\(f.spec.id)", scene, note: call.warn)
+            // (“More” beside a preset is more than that has.)
+            var new = try Read.value(f.value, f.spec, old: e.params[f.spec.id]?.value ?? f.spec.def, name: "\(d.id).\(f.spec.id)", scene, note: call.warn)
             // Alone it isn't a list of all settings with one that stays as it is.
             if f.spec.id == "saturation", given.count == 1, new.number == 0, f.spec.def.number == 0, let least = f.spec.range?.lowerBound, least < 0 {
                 new = .number(least)

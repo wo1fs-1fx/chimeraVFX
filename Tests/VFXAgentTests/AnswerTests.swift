@@ -166,6 +166,16 @@ import VFXRender
         #expect(try b.clip("c2").effects[0].params.compactMapValues { $0.value.number } == ["contrast": -5, "temperature": 27.5])
     }
 
+    /// “Bass” and “treble” are the lows and the highs of the equalizer, which changes nothing by itself either.
+    @Test func howMuchBass() throws {
+        let b = try Bench.full()
+        for (e, more, id, v) in [("bass", ["preset": "more"], "low", 4.2), ("bass", ["preset": "less"], "low", -4.2), ("treble", ["preset": "high"], "high", 8.4), ("bass", ["settings": ["amount": 6]], "low", 6), ("bass", ["settings": ["amount": "more"]], "low", 11.2), ("bass", [:], "low", 7)] as [(String, [String: JSON], String, Double)] {
+            let r = b.ok(.object(more.merging(["op": "add_effect", "clip": "c6", "effect": .string(e), "called": .string("\(e) \(more.count) \(v)")]) { a, _ in a }))
+            #expect(b.k("c6").effects.last?.params[id]?.value.number == v, "\(e): \(r.all)")
+        }
+        #expect(b.ok(["op": "add_effect", "clip": "c6", "effect": "treble", "called": "t"]).warnings.contains(#"Equalizer changes nothing until something is set, like {"high": 4}: with set_effect, or a preset."#))
+    }
+
     /// The name of our look tool as the name of an effect or of a look, and the name of an effect as a look with values of its own.
     @Test func looksAndEffectsMixedUp() throws {
         let b = try Bench.colors()
