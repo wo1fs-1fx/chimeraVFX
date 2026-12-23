@@ -1014,7 +1014,14 @@ public enum Effects {
             }
             return Op.find("batch").map { Detour(op: $0, args: ["project": .str(call.found), "ops": .array(steps)], note: note) }
         }
-        if let l = call["effect"].map(Call.unpacked), case let all = l.array?.compactMap(\.text) ?? l.strings ?? [], all.count > 1, l.array != nil || all.contains(where: { n in clips.contains { Finder.effect(n, $0) != nil } }), let d = apart(all.map { ($0, settings) }, "Each of these effects was set by itself.") { throw d }
+        if let l = call["effect"].map(Call.unpacked), case let all = l.array?.compactMap(\.text) ?? l.strings ?? [], all.count > 1, l.array != nil || all.contains(where: { n in clips.contains { Finder.effect(n, $0) != nil } }) && !clips.contains(where: { Finder.effect(call["effect"]?.text ?? "", $0) != nil }) {
+            // (What is to go off has to be there. With settings it would be added.)
+            if try call.flag("enabled") == false, let none = all.first(where: { n in clips.allSatisfy { Finder.effect(n, $0) == nil } }) {
+                if clips.count == 1 { _ = try one(none, clips[0]) }
+                throw CommandError("None of these clips has an effect “\(none)”: \(Finder.some(clips)).")
+            }
+            if let d = apart(all.map { ($0, settings) }, "Each of these effects was set by itself.") { throw d }
+        }
         let few = call["effect"].map(Call.unpacked)?.array
         var name = few?.count == 1 ? few?[0].text : try call.text("effect")
         // "look": "vhs" and "settings": {"effect": "vhs"} name it as well, where nothing on the clip has such a setting.

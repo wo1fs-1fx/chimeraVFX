@@ -283,6 +283,7 @@ struct Setter {
             guard let s = v.text?.lowercased(), let n = Palette.names.first(where: { $0 == s }) ?? ["red": "brick", "purple": "violet", "blue": "ice", "yellow": "amber", "orange": "amber", "pink": "rose", "gray": "slate", "grey": "slate"][s] else {
                 throw CommandError("“\(name)” is the color of the clip on the timeline: \(Read.list(Palette.names, "or")). To color the picture use an effect or a look (apply_look).")
             }
+            if Easing.key(name) == "color" { call.warn("This is the color of the clip on the timeline, and the picture looks as before. To color the picture use an effect or a look (apply_look).") }
             return change("label", k.color ?? "none", n) { $0.color = n }
         case "enabled", "visible", "shown", "active", "show": return try toggle("enabled", k.enabled) { $0.enabled = $1 }
         case "hidden", "disabled", "hide": return try toggle("enabled", k.enabled, inverted: true) { $0.enabled = $1 }

@@ -68,6 +68,13 @@ final class Call {
         // "all", "except": "c2". With that ignored c2 went as well.
         // (An empty list leaves out nothing, and "skip": 2 doesn't say which.)
         for (k, v) in rest where op.spares(k) && v.flag == nil && !(Easing.key(k) == "skip" && Read.number(v) != nil) { (given["except"], rest[k]) = (v == .array([]) || v == [:] ? given["except"] : Call.unpacked(v), nil) }
+        // {"text_id": "c5"}, {"layer": "c2"}: what has the id of a clip is one. (The example that asked for “clip” had another one in it.)
+        let own = op.arg("clip").flatMap { [.clip, .clips].contains($0.kind) && given[$0.name] == nil ? $0.name : nil }
+        let named = own == nil ? [] : rest.keys.sorted().filter { k in
+            let w = Op.words(k).filter { !["id", "ids", "the"].contains($0) }
+            return w.count == 1 && (Habits.things.contains(w[0]) || Habits.sounds.contains(w[0]) || ["element", "elements", "item", "items", "object", "objects", "segment", "segments"].contains(w[0])) && Finder.ids(rest[k]) != nil
+        }
+        if let own, named.count == 1, let v = rest.removeValue(forKey: named[0]) { given[own] = v; warn("“\(named[0])” was taken as “\(own)”.") }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
         lengthOfPart()
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
@@ -207,7 +214,8 @@ final class Call {
 
     func text(_ name: String) throws -> String? {
         guard let j = self[name] else { return nil }
-        guard let s = j.text else { throw CommandError("“\(name)” should be text. \(example(without: name))") }
+        // (["glow"] is "glow".)
+        guard let s = j.text ?? j.array.flatMap({ $0.count == 1 ? $0[0].text : nil }) else { throw CommandError("“\(name)” should be text. \(example(without: name))") }
         return s
     }
 

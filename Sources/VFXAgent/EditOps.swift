@@ -16,7 +16,7 @@ extension Op {
             // (The values in it change nothing: small models send an example as it is, and had two videos blended and see-through that way.)
             Arg("set", .object, "What to change, like {\"scale\": 100, \"opacity\": 100, \"blend\": \"normal\"}. \"+=10\" adds. Effect settings: \"glow.amount\"", aliases: ["props", "properties", "values", "changes", "settings", "property_values"]),
             Arg("at", .time, "Sets keyframes at this second of the clip instead of one value for all of it", aliases: ["keyframe_at", "at_time"]), .comp,
-        ], aliases: ["set_property", "set_properties", "update_clip", "edit_clip", "modify_clip", "change_clip", "set_clip", "set_text", "update_text", "set_speed", "set_volume", "set_opacity", "set_position", "set_scale"], order: ["clip"], example: ["clip": "c3", "set": ["scale": 120, "opacity": 80]], reading: { given, rest in
+        ], aliases: ["set_property", "set_properties", "update_clip", "edit_clip", "modify_clip", "change_clip", "set_clip"], order: ["clip"], example: ["clip": "c3", "set": ["scale": 120, "opacity": 80]], reading: { given, rest in
             // [{"property": "scale", "value": 120}]
             if let j = given["set"], Call.unpacked(j).object == nil, let o = Spoken.pairs(j) { given["set"] = o }
             // {"property": "scale", "value": 120}, {"property": "scale", "from": 80, "to": 120}
@@ -46,7 +46,7 @@ extension Op {
             Arg("clip", .clips, "Ids or names. Without it “end” is about the whole video", aliases: Arg.clips.aliases), Arg("start", .time, "New start, as a time on the timeline", aliases: ["from", "new_start"]), Arg("end", .time, "New end, as a time on the timeline; -2 takes its last two seconds off", aliases: ["to", "new_end", "until"]),
             Arg("duration", .time, "New length in seconds; the start stays", aliases: ["length"]), Arg("in", .time, "New first second of the file", aliases: ["source_in", "source_start", "in_point"]), Arg("out", .time, "New last second of the file", aliases: ["source_out", "source_end", "out_point"]),
             Arg("ripple", .flag, "Also lets later clips on other lanes follow"), .comp,
-        ], aliases: ["trim_clip", "resize_clip", "set_duration", "shorten", "extend"], order: ["clip"], example: ["clip": "c2", "duration": 3], reading: { given, rest in
+        ], aliases: ["trim_clip", "shorten", "extend"], order: ["clip"], example: ["clip": "c2", "duration": 3], reading: { given, rest in
             // "start_offset": 1, "from_end": 0.5: how much goes at a side.
             let sides: [(arg: String, sign: String, words: Set<String>)] = [
                 ("start", "+", ["startoffset", "fromstart", "left", "starttrim", "trimfromstart", "cutstart", "cutfromstart", "head", "removestart", "offsetstart"]),
@@ -81,8 +81,9 @@ extension Op {
                 (rest[k], rest["neworder"]) = (nil, u)
                 given["clip"] = given["clip"] ?? u
             }
-            // "to": "front" is a lane, not a time.
-            if given["lane"] == nil, let w = given["to"]?.text, let l = ["front": "front", "top": "front", "forward": "front", "above": "front", "back": "back", "bottom": "back", "backward": "back", "behind": "back", "below": "back"][Easing.key(w)] { (given["lane"], given["to"]) = (.string(l), nil) }
+            // "to": "front" is a lane, not a time. (For “top” and “bottom” see `placed`.)
+            if given["lane"] == nil, let w = given["to"]?.text, let l = ["front": "front", "forward": "front", "above": "front", "back": "back", "backward": "back", "behind": "back", "below": "back"][Easing.key(w)] { (given["lane"], given["to"]) = (.string(l), nil) }
+            if given["lane"] == nil, let w = given["to"]?.text, w.range(of: #"^\s*(lane|track|layer)\s*-?\d+\s*$"#, options: [.regularExpression, .caseInsensitive]) != nil { (given["lane"], given["to"]) = (.string(w), nil) }
         }, run: Editing.move),
         Op("delete_clips", .clips, .changes, "Removes clips: videos, texts, music. The main lane closes the gap", [
             .clips, Arg("ripple", .flag, "true: later clips on their lanes close up too. false: the main lane keeps a gap", aliases: ["close_gap"]), .comp,
@@ -793,10 +794,37 @@ enum Editing {
         return CommandResult("Changed places: \(now.map { "\($0.label) \(Show.span($0))" }.joined(separator: ", ")).", data: Editing.data(now.map(\.id)))
     }
 
+    /// "to": "top right" and {"x": 100, "y": 50} are places in the picture, not times.
+    private static func placed(_ call: Call) throws -> Detour? {
+        let to = call["to"].map(Call.unpacked), xy = call.takeRest { ["x", "y"].contains(Easing.key($0)) }, word = Easing.key(to?.text ?? "")
+        func isSide(_ j: JSON) -> Bool { Read.number(j) != nil || j.text.flatMap(ParamSpec.namedSpot) != nil }
+        let isPlace = to?.object?.keys.contains { ["x", "y"].contains(Easing.key($0)) } ?? to?.array.map { $0.count == 2 && $0.allSatisfy(isSide) } ?? (to?.text.flatMap(ParamSpec.namedSpot) != nil)
+        guard isPlace || !xy.isEmpty else { return nil }
+        // (What fills the frame has its place in the row: “top” is a lane then, and “middle” a time.)
+        if xy.isEmpty, !call.has("lane"), ["top", "bottom", "middle", "center", "centre"].contains(word), try call.finder(call.project()).editable().contains(where: { $0.lane == 0 && $0.kind != .text }) {
+            if word == "top" || word == "bottom" { call.forget("to"); call.put(.string(word), as: "lane") }
+            return nil
+        }
+        let what: [String: JSON] = isPlace ? ["position": to ?? .null] : Dictionary(xy.map { ($0.name, $0.value) }, uniquingKeysWith: { a, _ in a })
+        let said = isPlace ? "\(Read.quoted(to ?? .null)) is a place" : xy.count == 1 ? "“\(xy[0].name)” is a place" : "“x” and “y” are places"
+        // With a time or a lane beside it that is done, and the place is a call of its own.
+        if ["lane", "by", "after", "before"].contains(where: call.has) || !isPlace && to != nil {
+            if isPlace { call.forget("to") }
+            let there: [String: JSON] = what.merging(["clip": call["clip"] ?? .null]) { a, _ in a }
+            call.warn("\(said) in the picture, and move is about time and lanes, so \(isPlace || xy.count == 1 ? "it was" : "they were") left out. To put \(call["clip"]?.text ?? "it") there: \(Show.call("set", .object(there))).")
+            return nil
+        }
+        // From one place to another it moves while it plays.
+        if isPlace, let from = call.takeRest({ ["from", "start"].contains(Easing.key($0)) }).first { return call.handed(to: "animate", without: "to", ["property": "position", "from": from.value, "to": to ?? .null], "\(Read.quoted(to ?? .null)) is a place in the picture, so animate was used.") }
+        let lane = ["top": "front", "bottom": "back"][word].map { l in call.otherwise("If \(l == "front" ? "over" : "under") the other clips was meant", Show.call("move", ["clip": call["clip"] ?? .null, "lane": .string(l)])) } ?? ""
+        return call.handed(to: "set", without: "to", ["set": .object(what)], "\(said) in the picture, so set was used. move is about time and lanes.\(lane)")
+    }
+
     static func move(_ call: Call) throws -> CommandResult {
         if let other = call.takeRest({ ["swap", "swapwith", "exchange", "exchangewith"].contains(Easing.key($0)) }).first { return try swap(call, with: other.value) }
         if let r = try reorder(call, call.takeRest { $0 == "neworder" }.first?.value) { return r }
-        guard ["to", "by", "after", "before", "lane"].contains(where: call.has) else { throw CommandError("Say where: “to” (a time), “by” (seconds), “after” or “before” (another clip), or “lane”.") }
+        if let d = try placed(call) { throw d }
+        guard ["to", "by", "after", "before", "lane"].contains(where: call.has) else { throw CommandError("Say where: “to” (a time), “by” (seconds), “after” or “before” (another clip), or “lane”. For its place in the picture: \(Show.call("set", ["clip": call["clip"] ?? "c1", "position": "top right"])).") }
         let (ids, along, comp, was, p): ([ID], Set<ID>, ID, Comp, Project) = try call.edit { p in
             // A title is one thing, whichever of its clips is named. What else is linked goes along.
             let f = try call.finder(p), named = try f.editable(), c = f.comp, clips = try f.unlocked(Titles.whole(named, c)).sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
