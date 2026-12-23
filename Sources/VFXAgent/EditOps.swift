@@ -44,7 +44,11 @@ extension Op {
                 given["at"] = .array((1..<Int(n)).map { i -> JSON in .string("\(100 * Double(i) / Double(Int(n)))%") })
             }
             // "start": 2, "end": 3.5, and "at": 2, "end": 3.5
-            if let s = Stretch(given["at"].map { at in rest.merging(["from": at]) { a, _ in a } } ?? rest), given["at"] == nil || s.from != nil && s.to != nil, let e = Editing.either(s, given["clip"]) { throw e }
+            let ends = given["at"].map { at in rest.merging(["from": at]) { a, _ in a } } ?? rest
+            if let s = Stretch(ends), given["at"] == nil || s.from != nil && s.to != nil, !s.isBackwards {
+                for n in s.names { rest[n] = nil }
+                given["at"] = .object(ends.filter { s.names.contains($0.key) })
+            }
         }, run: Editing.split),
         Op("trim", .clips, .changes, "Makes a clip shorter or longer: what is between its new start and end stays. A piece out of the middle: delete_range", [
             Arg("clip", .clips, "Ids or names. Without it “end” is about the whole video", aliases: Arg.clips.aliases), Arg("start", .time, "New start, as a time on the timeline", aliases: ["from", "new_start"]), Arg("end", .time, "New end, as a time on the timeline; -2 takes its last two seconds off", aliases: ["to", "new_end", "until"]),
@@ -126,7 +130,7 @@ extension Op {
         Op("set_lane", .clips, .changes, "Names, hides, mutes or locks a whole lane", [
             .need("lane", .integer, "0 is the main lane, 1, 2… above it, -1, -2… below", aliases: ["track", "layer", "index"]), Arg("name", .text, "What it is called", aliases: ["title"]), Arg("hidden", .flag, "Its pictures don't show", aliases: ["hide", "invisible"]),
             Arg("muted", .flag, "Its sound is off", aliases: ["mute"]), Arg("locked", .flag, "Nothing on it can be changed", aliases: ["lock"]), .comp,
-        ], aliases: ["lane", "set_track", "rename_lane", "mute_lane", "hide_lane", "lock_lane"], order: ["lane"], example: ["lane": 1, "name": "Titles"], run: Editing.lane),
+        ], aliases: ["lane", "set_track", "rename_lane"], order: ["lane"], example: ["lane": 1, "name": "Titles"], run: Editing.lane),
         Op("group", .clips, .changes, "Puts clips into one clip (a nested composition), to move, animate or grade them together", [
             .clips, Arg("name", .text, "What the group is called", aliases: ["title"]), .comp,
         ], aliases: ["nest", "precompose", "group_clips", "compound", "make_composition"], order: ["clip"], example: ["clip": "c2, c3", "name": "Intro"], run: Editing.group),
@@ -180,6 +184,9 @@ struct Stretch {
         (from, to, names) = (a?.value ?? span?.from, b?.value ?? span?.to, [a?.key, b?.key, span == nil ? nil : whole?.key].compactMap { $0 })
         if names.isEmpty || [from, to].allSatisfy({ $0.map { Read.number($0)?.value == 0 } ?? true }) { return nil }
     }
+
+    /// (A 0 is filled in by some for what they don't mean.)
+    var isBackwards: Bool { from.flatMap(Read.number).flatMap { a in to.flatMap(Read.number).map { $0.value <= a.value } } ?? false }
 }
 
 /// Commands that change clips that are there.
@@ -195,16 +202,25 @@ enum Editing {
     }
 
     /// A cut with a start and an end: what is between them goes, or it is all that stays. One of the two destroys most of a clip.
-    static func either(_ s: Stretch, _ clip: JSON?) -> CommandError? {
-        let one: JSON? = clip.map(isAll) ?? true ? Optional<JSON>.none : clip
-        // (A 0 is filled in by some for what they don't mean.)
-        if let a = s.from.flatMap(Read.number)?.value, let b = s.to.flatMap(Read.number)?.value, b <= a { return nil }
+    private static func either(_ s: Stretch, _ call: Call) throws -> CommandError {
+        let f = try call.finder(try call.project()), named = try call["clip"].map { isAll($0) ? [] : try f.clips($0) } ?? []
+        if f.comp.clips.isEmpty { return CommandError(f.roster()) }
         guard let a = s.from, let b = s.to else {
-            guard let t = s.from ?? s.to, let name = s.names.first else { return nil }
-            let way = one.map { Show.call("trim", ["clip": $0, s.to == nil ? "start" : "end": t]) } ?? (s.to == nil ? Show.call("delete_range", ["from": 0, "to": t]) : Show.call("trim", ["end": t]))
-            return CommandError("“\(name)” can mean two things here. To cut in two at that time: \(Show.call("split", one.map { ["clip": $0, "at": t] } ?? ["at": t])). To let \(one?.text ?? "the video") \(s.to == nil ? "begin" : "end") there: \(way).")
+            let t = s.from ?? s.to ?? 0, end = s.to == nil ? "start" : "end", ways = named.prefix(3).map { Show.call("trim", ["clip": .string($0.id), end: t]) }
+            let way = ways.isEmpty ? s.to == nil ? Show.call("delete_range", ["from": 0, "to": t]) : Show.call("trim", ["end": t]) : ways.joined(separator: ", then ")
+            return CommandError("“\(s.names.first ?? end)” can mean two things here. To cut in two at that time: \(call.again(["at": t])). To let \(named.isEmpty ? "the video" : Finder.some(Array(named.prefix(3)))) \(s.to == nil ? "begin" : "end") there: \(way).")
         }
-        return CommandError("A cut from \(a.text ?? "") to \(b.text ?? "") can mean two things. To take that part out: \(Show.call("delete_range", one.map { ["clip": $0, "from": a, "to": b] } ?? ["from": a, "to": b])). \(one.map { "To keep only that part: \(Show.call("trim", ["clip": $0, "start": a, "end": b]))." } ?? keeping(a, b))")
+        let two = "A cut from \(a.text ?? "") to \(b.text ?? "") can mean two things. "
+        guard named.count == 1 else { return CommandError("\(two)To take that part out\(named.isEmpty ? "" : " of the whole video"): \(Show.call("delete_range", ["from": a, "to": b])). \(keeping(a, b))") }
+        let id = JSON.string(named[0].id), from = try f.time(a, "from"), to = try f.time(b, "to")
+        do {
+            let part = try stretch(of: id, from, to, f, call), x = JSON.number(part.from.tidy), y = JSON.number(part.to.tidy)
+            return CommandError("\(two)To take that part out: \(Show.call("delete_range", ["clip": id, "from": x, "to": y])). To keep only that part: \(Show.call("trim", ["clip": id, "start": x, "end": y])).")
+        } catch {
+            // (Of a clip on another lane it says how that goes, and of one that doesn't run then which part of the video it is.)
+            let said = Show.error(error), lanes = "delete_range cuts all lanes. "
+            return CommandError(said.hasPrefix(lanes) ? "\(two)\(said.dropFirst(lanes.count)) To keep only that part: \(Show.call("trim", ["clip": id, "start": a, "end": b]))." : said)
+        }
     }
 
     /// The call that takes only something of a clip away and leaves the clip, by what a call names beside it.
@@ -415,15 +431,21 @@ enum Editing {
     /// Words for the lines of a title: {"texts": ["Ben", "Chef"]}, as add_title takes them, or {"name": "Ben", "role": "Chef"}, as its design calls them.
     /// Of a text that stands alone “texts” are its lines.
     private static func rows(_ list: inout [(name: String, value: JSON)], _ call: Call) throws -> [(who: JSON, what: [(name: String, value: JSON)])] {
+        // {"texts": {"name": "Ben", "role": "Chef"}} says of each which line it is, [{"text": "Ben"}, {"text": "Chef"}] only the order.
+        if let i = list.firstIndex(where: { ["texts", "lines", "fields"].contains(Easing.key($0.name)) }), case let v = Call.unpacked(list[i].value), case let boxes = v.object.map({ [$0] }) ?? (v.array ?? []).compactMap({ Call.unpacked($0).object }), !boxes.isEmpty {
+            if let l = Read.lines(v) { list[i].value = .list(l) } else if boxes.count == v.array?.count ?? 1, case let o = boxes.flatMap({ $0.sorted { $0.key < $1.key } }), o.allSatisfy({ (Adding.lineNames.contains(Easing.key($0.key)) || Easing.key($0.key) == "title") && $0.value.text != nil }) { list.replaceSubrange(i...i, with: o.map { ($0.key, $0.value) }) }
+        }
         let all = list.firstIndex { ["texts", "lines", "fields"].contains(Easing.key($0.name)) }, some = list.filter { Adding.lineNames.contains(Easing.key($0.name)) && $0.value.text != nil }
         guard all != nil || !some.isEmpty else { return [] }
         let f = try call.finder(call.project()), named = try f.clips(), title = Titles.parts(named.first?.id ?? "", f.comp)
         let main = named.allSatisfy { k in title.contains { $0.id == k.id } } ? Titles.main(title) : nil, use = main.flatMap { TitleUse.find($0.id, in: f.comp) }, fields = use?.preset.fields ?? []
         /// (The number of a countdown has keyframes, all made from the first one.)
         func clip(_ i: Int) -> ID? { use?.clip(of: i) ?? (i == 0 ? use?.clips.first { use?.counts($0) ?? false } : nil) }
-        if let i = all, case let v = Call.unpacked(list[i].value), let words = v.array.map({ $0.compactMap(\.text) }) ?? v.text.map({ [$0] }), !words.isEmpty {
-            guard words.count > 1, let main else { list[i] = ("text", words.count == 1 ? .string(words[0]) : v); return [] }
+        if let i = all, case let v = Call.unpacked(list[i].value), var words = v.array.map({ $0.compactMap(\.text) }) ?? v.text.map({ [$0] }), !words.isEmpty {
             let lines = fields.indices.compactMap(clip)
+            // "Ben | Chef", as add_title reads it.
+            if words.count == 1, case let parts = words[0].split(whereSeparator: { $0 == "|" || $0.isNewline }).map({ $0.trimmingCharacters(in: .whitespaces) }), parts.count > 1, parts.count == lines.count { words = parts }
+            guard words.count > 1, let main else { list[i] = ("text", words.count == 1 ? .string(words[0]) : v); return [] }
             guard lines.count == words.count else {
                 throw CommandError("The words of this title are in \(Finder.some(title.filter { $0.kind == .text })). Each is changed by itself, like \(Show.call("set", ["clip": .string(main.id), "text": .string(words[0])])).")
             }
@@ -433,9 +455,11 @@ enum Editing {
         var out: [(who: JSON, what: [(name: String, value: JSON)])] = []
         for s in some {
             let k = Easing.key(s.name)
+            // (Beside a name a “title” is what somebody does.)
+            let isNamed = some.contains { $0.name != s.name && Easing.key($0.name) == Easing.key(fields.first?.name ?? "") }
             // (“title” alone is for the text that is named.)
             if Read.wording.contains(k), some.count == 1, named.contains(where: { $0.kind == .text }) { continue }
-            guard let i = fields.firstIndex(where: { Easing.key($0.name) == k }) ?? (Adding.second.contains(k) && fields.count > 1 ? 1 : ["title", "headline"].contains(k) && some.count > 1 ? 0 : nil), let id = clip(i) else { continue }
+            guard let i = fields.firstIndex(where: { Easing.key($0.name) == k }) ?? (Adding.second.contains(k) && fields.count > 1 ? 1 : ["title", "headline"].contains(k) && some.count > 1 ? isNamed && fields.count > 1 ? 1 : 0 : nil), let id = clip(i) else { continue }
             list.removeAll { $0.name == s.name }
             out.append((.string(id), [("text", s.value)]))
             // (Clips have a name as well, which nobody sees in the picture.)
@@ -476,7 +500,7 @@ enum Editing {
         let rest = own.filter { k.props[$0.id] == nil }.map { s in "\(s.id) \(s.kind == .color && s.def.color.a == 0 ? "none" : (s.describe(s.def).isEmpty ? "none" : s.describe(s.def)))" }
         if !rest.isEmpty { out.append("not changed: \(rest.joined(separator: ", "))") }
         let flags = ["blend \(k.blend.rawValue)", [.video, .image, .comp].contains(k.kind) ? "fit \(k.fit.rawValue)" : "", k.playsVideo(in: p) ? "slowMotion \(k.slowMotion.rawValue)" : "", k.motionBlur ? "motion blur" : "", k.muted ? "muted" : "", k.enabled ? "" : "switched off", k.locked ? "locked" : "", k.solo ? "solo" : "",
-                     k.parent.map { "follows \($0)" } ?? "", k.matte.map { "shows \($0.inverted ? "outside" : "inside") \($0.clip)" } ?? "", k.color.map { "label \($0)" } ?? ""].filter { !$0.isEmpty }
+                     k.parent.map { "follows \($0)" } ?? "", k.matte.map { "shows \($0.inverted ? "outside" : "inside") \($0.clip)" } ?? "", k.color.map { "label \($0)" } ?? "", k.effects.isEmpty ? "no effects" : ""].filter { !$0.isEmpty }
         out.append(flags.joined(separator: ", "))
         for e in k.effects {
             let d = EffectRegistry.shared[e.type]
@@ -494,6 +518,8 @@ enum Editing {
 
     static func split(_ call: Call) throws -> CommandResult {
         guard let j = call["at"] else { throw CommandError("Say where to cut.") }
+        // (Times of a start and an end, see `reading`.)
+        if let s = j.object.flatMap(Stretch.init) { throw try either(s, call) }
         let word = Easing.key(j.text ?? ""), scenes = ["scenes", "scene", "shots", "scenecuts"].contains(word)
         // Shots are looked for before the change, because it can take a while.
         var found: [ID: [Double]] = [:]
@@ -1403,6 +1429,12 @@ enum Editing {
     // MARK: Lanes and groups
 
     static func lane(_ call: Call) throws -> CommandResult {
+        // {"layer": "c5"} is a clip and not lane 5.
+        if let ids = Finder.ids(call["lane"]), let set = Op.find("set") {
+            var to = ["name", "muted", "locked"].reduce(into: [String: JSON]()) { $0[$1] = call[$1] }
+            if let b = try call.flag("hidden") { to["enabled"] = .bool(!b) }
+            throw Detour(op: set, args: ["clip": .string(ids.joined(separator: ", ")), "set": .object(to), "comp": call["comp"] ?? .null], note: "\(Read.list(ids)) \(ids.count == 1 ? "is a clip" : "are clips") and no lane, so set was used.").about(try call.projectID())
+        }
         let (said, n): ([String], Int) = try call.edit { p in
             let f = try call.finder(p)
             guard let n = try call.lane(f.comp) else { throw CommandError("Say which “lane”: 0 is the main one.") }

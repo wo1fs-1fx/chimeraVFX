@@ -39,6 +39,15 @@ import VFXCore
         #expect(try b.clip("c2").sourceIn == 2)
     }
 
+    /// Who puts a clip over others is told what those lost. (One that only lost its beginning hasn't moved.)
+    @Test func whatIsWrittenOverIsTold() throws {
+        for (at, length, says) in [(2.5, 1, "1 s of c2 “Solid”, which goes on after it as c8."), (3, 2, "the last 1 s of c2 “Solid” and the first 1 s of c3 “Solid”."), (2, 3, "c2 “Solid” and the first 1 s of c3 “Solid”."),
+                                   (1, 4, "c2 “Solid”, the last 1 s of c1 “Solid” and the first 1 s of c3 “Solid”.")] as [(Double, Double, String)] {
+            let b = try Bench.colors(), r = b.ok(["op": "add_solid", "color": "navy", "at": .number(at), "duration": .number(length), "how": "overwrite"])
+            #expect(r.clip == "c7" && r.warnings.contains("c7 replaced \(says)") && !r.all.contains("others moved"), "\(r.all)")
+        }
+    }
+
     /// Where in its file a clip starts is worth a word when it isn't the beginning.
     @Test func anOutlineSaysWhereInTheFile() throws {
         let b = try Bench.trip(), file = Material.beach.path
@@ -334,7 +343,7 @@ import VFXCore
             b.no(["op": .string(name), "clip": "c2", "start": 2.5, "end": 3], #"take that part out: delete_range {"from": 2.5, "to": 3, "clip": "c2"}"#, #"keep only that part: trim {"clip": "c2", "start": 2.5, "end": 3}"#)
         }
         b.no(["op": "cut", "clip": "all", "from": 2.5, "duration": 0.5], #"take that part out: delete_range {"from": 2.5, "to": 3}"#, #"delete_range {"from": 3, "to": "end"}, then delete_range {"from": 0, "to": 2.5}"#)
-        b.no(["op": "cut", "clip": "c2", "start": 3], #"split {"at": 3, "clip": "c2"}"#, #"trim {"clip": "c2", "start": 3}"#)
+        b.no(["op": "cut", "clip": "c2", "start": 3], #""at": 3, "clip": "c2"}"#, #"trim {"clip": "c2", "start": 3}"#)
         #expect(try b.row() == before)
         b.ok(["op": "delete_range", "from": 2.5, "to": 3, "clip": "c2"])
         #expect(try b.comp.duration == 9.5 && b.clip("c2").duration == 0.5)
@@ -345,6 +354,13 @@ import VFXCore
         for name in ["cut_out", "remove_segment"] { b.ok(["op": .string(name), "from": 1, "to": 1.5]) }
         b.ok(["op": "split", "clip": "c1", "at": 0.5, "end": 0])
         #expect(try b.comp.duration == 7.5 && b.clip("c1").duration == 0.5)
+        // What lies over the video has no part that delete_range could take out of it alone, and a part that isn't in the clip can't be kept.
+        let c = try Bench.colors(), was = try c.project
+        #expect(!c.no(["op": "cut", "clip": "c6", "start": 0.5, "end": 1], #"trim {"clip": "c6", "start": 0.5, "end": 1}"#).message.contains("undo"))
+        #expect(!c.no(["op": "cut", "clip": "c2", "start": 7, "end": 8], "c2").message.contains("trim {"))
+        c.no(["op": "batch", "ops": [["op": "cut", "clip": "c2", "start": 2.5, "end": 3]]], "can mean two things")
+        c.no(["op": "cut", "clip": "c99", "start": 2, "end": 3], "no clip “c99”")
+        #expect(try c.project == was)
     }
 
     @Test func trims() throws {
@@ -911,6 +927,20 @@ import VFXCore
         #expect(g.message.contains("opacity: 0:00.00 100%") && g.message.contains("0:02.00 0%"))
     }
 
+    /// “Center” alone is the middle, with a side only that side of it, and with a place it says where the middle of the clip goes: “top left” did nothing.
+    @Test func centerWithAPlace() throws {
+        let b = try Bench.colors()
+        func at(_ v: JSON) throws -> [Double] { b.ok(["op": "set", "clip": "c6", "set": ["center": v]]); return try b.clip("c6").prop("position").value.components ?? [] }
+        b.ok(["op": "set", "clip": "c6", "set": ["position": [100, 60]]])
+        #expect(try at("horizontal") == [0, 60])
+        b.ok(["op": "set", "clip": "c6", "set": ["position": [100, 60]]])
+        #expect(try at("y") == [100, 0])
+        #expect(try at(true) == [0, 0])
+        #expect(try at("75%, 25%") == [160, -90])
+        let corner = try at("top left")
+        #expect(corner[0] < -100 && corner[1] < -50, "\(corner)")
+    }
+
     /// Mirrored, a clip with a zoom lost it, and was wider than high.
     @Test func aMirroredClipKeepsItsZoom() throws {
         let b = try Bench.colors()
@@ -942,6 +972,15 @@ import VFXCore
         b.ok(["op": "set", "clip": "c1", "set": ["flip": true]])
         b.ok(["op": "set", "clip": "c1, c3", "set": ["mirrored": true]])
         #expect(try wide() == [true, true] && b.ok(["op": "set", "clip": "c1, c3", "set": ["mirrored": true]]).message.hasPrefix("Nothing to change"))
+        // Each side has its own word, a size beside it stays as it is meant, and what is no side is refused.
+        func scale() throws -> Vec2 { try b.clip("c5").prop("scale").value.point }
+        for (call, x, y) in [(["direction": "horizontal"], -100, 100), (["direction": "horizontal", "vertical": false], 100, 100), (["vertical": true, "horizontal": false], 100, -100), (["direction": "none"], 100, 100), (["direction": "both"], -100, -100), ([:], 100, -100)] as [(JSON, Double, Double)] {
+            let r = b.ok(.object((call.object ?? [:]).merging(["op": "flip_clip", "clip": "c5"]) { a, _ in a }))
+            #expect(try scale() == Vec2(x, y), "\(call.string()): \(r.all)")
+        }
+        b.ok(["op": "set", "clip": "c5", "set": ["flip": ["horizontal": true, "vertical": false], "scale": 150]])
+        #expect(try scale() == Vec2(-150, 150))
+        b.no(["op": "flip", "clip": "c5", "direction": "diagonal"], "horizontal, vertical, both or none, not “diagonal”")
     }
 
     @Test func fadesAreForPicturesToo() throws {

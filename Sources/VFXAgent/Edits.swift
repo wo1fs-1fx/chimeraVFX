@@ -70,13 +70,29 @@ enum Edits {
     static func tellMoved(_ was: Comp?, _ now: Comp?, but ids: Set<ID> = [], _ call: Call) {
         // (In a batch the next step is fixed already.)
         guard call.draft == nil, let was, let c = now, case let own = ids.union(partners(ids, was)) else { return }
-        let pushed = was.clips.filter { o in !own.contains(o.id) && c.clip(o.id).map { abs($0.start - o.start) > c.frame / 2 } ?? false }.compactMap { c.clip($0.id) }
+        // (What only lost its beginning stayed where it is.)
+        let pushed = was.clips.filter { o in !own.contains(o.id) && c.clip(o.id).map { min(abs($0.start - o.start), abs($0.end - o.end)) > c.frame / 2 } ?? false }.compactMap { c.clip($0.id) }
         // A title is one thing.
         let all = Titles.each(pushed, c).flatMap { title, some -> [(lane: Int, start: Double, name: String)] in
             guard let main = Titles.main(title), let from = title.map(\.start).min(), some.count == title.count else { return some.map { ($0.lane, $0.start, $0.label) } }
             return [(main.lane, from, "the title \(Titles.ids(title)) “\(main.says)”")]
         }.sorted { ($0.lane == 0 ? 0 : 1, $0.start) < ($1.lane == 0 ? 0 : 1, $1.start) }
         if !all.isEmpty { call.warn("Because of that others moved as well: \(all.prefix(3).map { "\($0.name) to \(Show.time($0.start))" }.joined(separator: ", "))\(all.count > 3 ? " and \(all.count - 3) more" : "").") }
+    }
+
+    /// Says what a clip that was put over others took from them.
+    static func tellReplaced(_ was: Comp, _ now: Comp?, by k: Clip, _ call: Call) {
+        guard let now, case let e = now.frame / 2 else { return }
+        let row = was.clips.filter { $0.lane == k.lane }.sorted { $0.start < $1.start }, gone = row.filter { now.clip($0.id) == nil }.map(\.label)
+        let cut: [String] = row.compactMap { o in
+            guard let n = now.clip(o.id), case let head = n.start - o.start, case let tail = o.end - n.end else { return nil }
+            // (Of one that was cut in the middle the second part is a new clip.)
+            if let x = now.clips.first(where: { $0.id != k.id && $0.lane == k.lane && was.clip($0.id) == nil && $0.start > n.end && abs($0.end - o.end) < e }) { return "\(Show.seconds(tail - x.duration)) of \(o.label), which goes on after it as \(x.id)" }
+            return tail > e ? "the last \(Show.seconds(tail)) of \(o.label)" : head > e ? "the first \(Show.seconds(head)) of \(o.label)" : nil
+        }
+        // (What is gone comes first: “the last 1 s of c2, c4” could be of both.)
+        let all = (gone.count > 4 ? Array(gone.prefix(3)) + ["\(gone.count - 3) more clips"] : gone) + cut
+        if !all.isEmpty { call.warn("\(k.id) replaced \(Read.list(all)).") }
     }
 
     /// Says what plays at once now, or lies in front of another: of two that came one after the other the first stayed whole, and the second closed up.

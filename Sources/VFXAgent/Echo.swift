@@ -164,7 +164,7 @@ struct Echo {
         }
     }
 
-    private static func key(_ op: Op, _ args: [String: JSON]) -> String { op.name + JSON.object(args.filter { $0.key != "op" }).string() }
+    private static func key(_ op: Op, _ args: [String: JSON]) -> String { op.name + (args.keys.contains { op.arg($0)?.name == "clip" } ? "" : op.said) + JSON.object(args.filter { $0.key != "op" }).string() }
 
     /// The project in which this same call did something just before. Whether somebody else has changed it since is only to be seen before it is sent.
     func again(_ op: Op, _ args: [String: JSON]) -> ID? { past[Echo.key(op, args)].flatMap { $0.done > 0 && $0.at == changes(in: $0.project) ? $0.project : nil } }
