@@ -111,7 +111,7 @@ enum Habits {
             guard let k = given.keys.sorted().first(where: { ["by", "to", "volume", "level", "amount", "percent", "value"].contains(Easing.key($0)) }), let v = given[k].flatMap(Read.number) else { return ("duck_music", [:]) }
             given[k] = nil
             return ("set", ["clip": "music", "volume": Easing.key(k) == "by" || Easing.key(k) == "amount" ? .string("-\(abs(v.value).tidy.short)\(v.unit == "db" ? " dB" : "%")") : .string("\(v.value.tidy.short)\(v.unit == "db" ? " dB" : "%")")])
-        case "setaspectratio", "changeaspectratio", "setaspect", "changeaspect", "aspectratio", "setframerate", "changeframerate", "setfps", "changefps", "setprojectname", "changeprojectname", "renameproject":
+        case "setaspectratio", "changeaspectratio", "setaspect", "changeaspect", "aspectratio", "setfps", "changefps", "setprojectname", "changeprojectname", "renameproject":
             // {"value": "9:16"}, {"to": "Holiday"}
             let what = key.contains("aspect") ? "aspect" : key.contains("name") ? "name" : "fps"
             if !has(what), let k = given.keys.sorted().first(where: { ["value", "to", "new", "newname", "ratio", "rate", "title", "target"].contains(Easing.key($0)) }) { given[what] = given.removeValue(forKey: k) }

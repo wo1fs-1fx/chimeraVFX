@@ -694,7 +694,7 @@ enum Style {
             return ("“\(words)” is no style. For another font: \(Show.call("set", ["clip": .string(inUse.map(\.id).joined(separator: ", ")), "set": ["font": .string(font)]])).", false)
         }
         if !goes, said.contains("letter spac") || said.contains("letterspac"), let k = inUse.first {
-            return ("“\(words)” is no style. The space between the letters: \(Show.call("set", ["clip": .string(inUse.map(\.id).joined(separator: ", ")), "set": ["tracking": .number((k.prop("tracking").value.number ?? 0) + (w.contains(where: below.contains) ? -5 : 10))]])).", false)
+            return ("“\(words)” is no style. The space between the letters: \(Show.call("set", ["clip": .string(inUse.map(\.id).joined(separator: ", ")), "set": ["tracking": .number(k.prop("tracking").value.number + (w.contains(where: below.contains) ? -5 : 10))]])).", false)
         }
         // “Bold text” is no effect that makes letters of the picture.
         let texts: Set<String> = ["text", "texts", "title", "titles", "lettering", "letters", "headline", "words"], written = all?.contains { $0.kind == .text } ?? false
@@ -923,7 +923,9 @@ enum Style {
             var found: [(at: Range<Int>, name: String, set: String, value: JSON)] = [], odd: [Int] = [], airs: [Int] = [], i = 0, large: String?
             let aligns = low.contains { ["align", "aligned", "alignment"].contains($0) }, isBox = low.contains(where: boxes.contains)
             // “Arial”, “Helvetica Neue Bold”
-            let font = low.indices.lazy.flatMap { i in (1...4).reversed().filter { i + $0 <= low.count }.map { i..<i + $0 } }.first { r in named(low[r].joined()) == nil && Read.hasFont(low[r].joined()) }
+            func isFont(_ r: Range<Int>) -> Bool { let s = low[r].joined(); return named(s) == nil && Read.hasFont(s) }
+            var font: Range<Int>?
+            for i in low.indices where font == nil { font = [4, 3, 2, 1].map { i..<i + $0 }.first { $0.upperBound <= low.count && isFont($0) } }
             while i < low.count {
                 if let font, font.lowerBound == i { found.append((font, "font \(w[font].joined(separator: " "))", "font", .string(w[font].joined(separator: " ")))); i = font.upperBound; continue }
                 let two = i + 1 < low.count ? low[i] + low[i + 1] : "", before = i > 0 ? low[i - 1] : "", next = i + 1 < low.count ? low[i + 1] : "", number = Read.number(.string(low[i]))

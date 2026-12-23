@@ -532,7 +532,8 @@ enum Montage {
         if let grade, let k = c.clips.last(where: { $0.kind == .adjustment && $0.name == grade.name && abs($0.start - r.base) < 1e-6 }) { joined += "\n\(k.label) lies over all of it." }
         // How long a shot is, in what was asked for: “2” had been taken for beats where every second cut was meant, and nothing in the answer said so.
         let lens = clips.map(\.duration), short = lens.min() ?? 0, long = lens.max() ?? 0
-        let time = long - short < 0.15 ? Show.seconds(((lens.reduce(0, +) / Double(max(1, lens.count))) * 10).rounded() / 10) : "\(Show.seconds((short * 10).rounded() / 10)) to \(Show.seconds((long * 10).rounded() / 10))"
+        func tenths(_ s: Double) -> String { Show.seconds((s * 10).rounded() / 10) }
+        let time = long - short < 0.15 ? tenths(lens.reduce(0, +) / Double(max(1, lens.count))) : "\(tenths(short)) to \(tenths(long))"
         var each = " of \(time)"
         if !beats.isEmpty, let bpm = song?.bpm, bpm > 0 {
             let n = lens.map { max(1, Int(($0 * bpm / 60).rounded())) }, a = n.min() ?? 1, b = n.max() ?? 1

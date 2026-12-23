@@ -444,11 +444,14 @@ enum Transitions {
         let (text, ids): (String, [ID]) = try call.edit { p in
             let f = try call.finder(p), clips = Titles.whole(try f.editable(), f.comp), c = f.comp
             struct Found { let clip: ID, start: Bool, type: String, at: Double, name: String, joins: Bool, lane: Int }
-            var found: [Found] = [], stays = false
+            var found: [Found] = [], left: [ID] = []
             /// One end of a clip, and that of the clip it touches there: either can keep the transition of a cut.
             func look(_ k: Clip, start: Bool) {
                 let o = Timeline.neighbor(k, after: !start, in: c), title = Titles.parts(k.id, c)
-                if f.omitted.contains(k.id) || o.map({ f.omitted.contains($0.id) }) ?? false { return stays = stays || (start ? k.transitionIn ?? o?.transitionOut : k.transitionOut ?? o?.transitionIn) != nil }
+                if f.omitted.contains(k.id) || o.map({ f.omitted.contains($0.id) }) ?? false {
+                    if (start ? k.transitionIn ?? o?.transitionOut : k.transitionOut ?? o?.transitionIn) != nil { left.append(k.id) }
+                    return
+                }
                 let name = o.map { "\(start ? $0.id : k.id) → \(start ? k.id : $0.id) at \(Show.time(start ? k.start : k.end))" } ?? "the \(start ? "start" : "end") of \(title.isEmpty ? k.id : "the title \(Titles.ids(title))")"
                 for (x, s) in [(k, start)] + (o.map { [($0, !start)] } ?? []) {
                     guard let t = s ? x.transitionIn : x.transitionOut, !c.isLocked(x), !found.contains(where: { $0.clip == x.id && $0.start == s }) else { continue }
@@ -462,7 +465,7 @@ enum Transitions {
                 if found.isEmpty, !others.isEmpty { throw CommandError("Nothing was taken off: \(clips.count == 1 ? "\(clips[0].label) has" : "these \(clips.count) clips have") \(Read.list(others)) and no \(only.name). To take that off: \(call.again([:])).") }
             }
             if found.isEmpty, case let shut = Titles.whole(try f.clips(), c).filter({ c.isLocked($0) && ($0.transitionIn ?? $0.transitionOut) != nil }), !shut.isEmpty { _ = try f.unlocked(shut) }
-            if found.isEmpty { throw CommandError(stays ? "Nothing was changed: there are no transitions but those of what is left out." : "\(clips.count == 1 ? "\(clips[0].label) has no transition" : "None of these \(clips.count) clips has a transition")\(side == "both" ? "" : " at the \(side)").") }
+            if found.isEmpty { throw CommandError(!left.isEmpty ? "Nothing was changed: there are no transitions but those of what is left out." : "\(clips.count == 1 ? "\(clips[0].label) has no transition" : "None of these \(clips.count) clips has a transition")\(side == "both" ? "" : " at the \(side)").") }
             func names(_ l: [Found]) -> [String] { l.reduce(into: []) { if !$0.contains($1.name) { $0.append($1.name) } } }
             var more = ""
             if let when {

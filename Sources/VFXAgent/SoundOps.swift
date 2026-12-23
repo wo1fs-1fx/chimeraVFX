@@ -234,7 +234,7 @@ enum Loud {
             let c = try call.finder(p).comp, end = Timeline.pictureEnd(c), done = Timeline.endWithPicture(comp: c.id, in: &p).compactMap { p.comp(c.id)?.clip($0) }
             guard end > 0 else { throw CommandError("There is no picture on the timeline yet.") }
             // (Who wants it to fade out isn't told that nothing is to do while it breaks off.)
-            return ((done, end, c.clips.filter { $0.kind == .audio && p.isHeard($0, in: c) && abs($0.end - end) < 0.1 && !$0.prop("volume").isAnimated && ($0.prop("fadeOut").value.number ?? 0) == 0 }), "End with the picture")
+            return ((done, end, c.clips.filter { $0.kind == .audio && p.isHeard($0, in: c) && abs($0.end - end) < 0.1 && !$0.prop("volume").isAnimated && $0.prop("fadeOut").value.number == 0 }), "End with the picture")
         }
         guard !list.isEmpty else { return CommandResult("There is nothing to do: no sound goes on after the last picture, which ends at \(Show.time(at)).\(hard.isEmpty ? "" : " \(Finder.some(hard)) \(hard.count == 1 ? "ends" : "end") there without a fade. To let \(hard.count == 1 ? "it" : "them") fade out: \(Show.call("set", ["clip": .string(hard.map(\.id).joined(separator: ", ")), "set": ["fadeOut": 2]])).")", data: ["clips": .array([]), "end": .number(at.tidy)]) }
         return CommandResult("\(Finder.some(list)) \(list.count == 1 ? "ends" : "end") with the last picture at \(Show.time(at)) now, fading out over \(Read.list(Set(list.map { $0.prop("fadeOut").value.number }).sorted().map(Show.seconds))).", data: ["clips": .array(list.map { .string($0.id) }), "end": .number(at.tidy)])

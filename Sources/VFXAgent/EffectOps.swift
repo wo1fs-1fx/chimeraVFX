@@ -760,7 +760,7 @@ public enum Effects {
             throw Detour(op: batch, args: ["project": .string(try call.projectID()), "ops": .array(steps)], note: "Not all of these are effects, so each was put on by itself.")
         }
         // (Times beside a setting that moves are those of its movement.)
-        if list.count == 1, case let own = list[0].settings.merging(settings) { a, _ in a }, own["from"] != nil || own.merging(call.rest) { a, _ in a }.contains(where: { $1.object != nil }), case let on = try call.finder(call.project()).editable(), let d = try? def(list[0].name, kinds, "effect", over: on.first { $0.kind.isVisual } ?? on.first) {
+        if list.count == 1, case let own = list[0].settings.merging(settings, uniquingKeysWith: { a, _ in a }), own["from"] != nil || own.merging(call.rest, uniquingKeysWith: { a, _ in a }).contains(where: { $1.object != nil }), case let on = try call.finder(call.project()).editable(), let d = try? def(list[0].name, kinds, "effect", over: on.first { $0.kind.isVisual } ?? on.first) {
             let beside = Dictionary(call.rest.map { (["from": "start", "at": "start", "to": "end"][$0.key] ?? $0.key, $0.value) }) { a, _ in a }
             if let x = moved(d, as: d.id, named: list[0].name, own.merging(beside) { a, _ in a }, list[0].preset ?? preset, on: on, call) { throw x }
         }
@@ -1046,8 +1046,13 @@ public enum Effects {
         // A zoom by 20 is one to 120%, and no picture of a fifth of its size. “Quieter” by 20 is a fifth less than now, and “slower” by 2 half as fast. So is a value that goes the other way than the word.
         let up = word.map { $0.by > 1 } ?? (zoom == "in" ? true : k == "slowmotion" ? false : nil), times = ["factor", "multiplier", "times", "ratio", "by"]
         func gain(_ v: JSON) -> Double {
-            if isRate { return ((try? Setter.speed(v, note: { _ in })) ?? 1) - (clips.first?.speed ?? 1) }
-            return clips.lazy.compactMap { read(v, $0) }.first.map { ($0.new.components?.first ?? 0) - ($0.now.components?.first ?? 0) } ?? 0
+            if isRate {
+                let new: Double = (try? Setter.speed(v, note: { _ in })) ?? 1, now: Double = clips.first?.speed ?? 1
+                return new - now
+            }
+            guard let x = clips.lazy.compactMap({ read(v, $0) }).first else { return 0 }
+            let new: Double = x.new.components?.first ?? 0, now: Double = x.now.components?.first ?? 0
+            return new - now
         }
         if zoom == "in", goal == nil, from == nil, let t = to, gain(t) < 0 { (goal, to) = (("to", t), nil) }
         if let g = goal, let n = Read.number(g.value), case let key = Easing.key(g.name), case let isOdd = up.map({ gain(g.value) * ($0 ? 1 : -1) < 0 }) ?? false {
