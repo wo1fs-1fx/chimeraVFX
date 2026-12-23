@@ -207,7 +207,7 @@ struct Spot {
     /// Where it went all the same is told. `k` is how it was, `lane` the one that was asked for.
     static func settle(_ k: Clip, on lane: Int? = nil, way: Edits.Way = .on, _ call: Call, _ comp: ID, in p: inout Project) {
         guard case let from = lane ?? k.lane, let c = p.comp(comp), let n = c.clip(k.id), n.lane != from else { return }
-        if from >= 0, n.lane > from, Check.hides(n, at: n.start + n.duration / 2, p, c) { slideUnder([k.id], from: max(1, from), way, call, comp, in: &p) }
+        if from >= 0, n.lane > from, covers(n, p, c) { slideUnder([k.id], from: max(1, from), way, call, comp, in: &p) }
         if lane == nil, let now = p.comp(comp)?.clip(k.id)?.lane, now != from { call.warn("Another clip is in the way on \(Show.lane(from)), so \(k.id) went to \(Show.lane(now)).") }
     }
 
@@ -215,7 +215,7 @@ struct Spot {
     static func settle(_ clips: [Clip], up: Int, way: Edits.Way = .on, _ call: Call, _ comp: ID, in p: inout Project) {
         for (lane, was) in Dictionary(grouping: clips.filter { $0.lane + up >= 0 }, by: { $0.lane + up }).sorted(by: { $0.key < $1.key }) {
             guard let c = p.comp(comp), case let e = c.frame / 2, case let row = was.compactMap({ c.clip($0.id) }).filter({ Titles.parts($0.id, c).isEmpty }) else { return }
-            var high = row.filter { $0.lane > lane && Check.hides($0, at: $0.start + $0.duration / 2, p, c) }
+            var high = row.filter { $0.lane > lane && covers($0, p, c) }
             while !high.isEmpty {
                 // (Copies can play at the same time, so each of those needs a lane.)
                 let next = high.reduce(into: [Clip]()) { all, k in if all.allSatisfy({ $0.end < k.start + e || $0.start > k.end - e }) { all.append(k) } }
@@ -228,6 +228,12 @@ struct Spot {
             }
         }
     }
+
+    /// Why an adjustment clip isn't on lane 0.
+    static let overMain = "An adjustment clip changes what is below it, so it goes above the main lane. On the main lane the picture would be black while it lasts."
+
+    /// It hides words that are below it, or changes them.
+    private static func covers(_ k: Clip, _ p: Project, _ c: Comp) -> Bool { k.kind == .adjustment || Check.hides(k, at: k.start + k.duration / 2, p, c) }
 
     /// `isOne`: only one clip was named, so “it” says which.
     static func slideUnder(_ ids: [ID], from lane: Int, _ way: Edits.Way, isOne: Bool = true, _ call: Call, _ comp: ID, in p: inout Project) {
@@ -1022,9 +1028,17 @@ public enum Adding {
             let was = p, told = call.warnings, f = try call.finder(p), c = f.comp, start = try f.moment("at") ?? 0
             guard !c.clips.isEmpty else { throw CommandError("The timeline is empty, so there is nothing to adjust. Add clips first.") }
             let long = max(c.frame, c.duration - start)
-            var k = Clip(id: p.newID("c"), kind: .adjustment, name: "Adjustment", lane: Edits.top(c), start: start, duration: try length(call, f, usual: long, start: start, clip: false))
-            if let l = try call.lane(c) { k.lane = l }
+            let lane = try call.lane(c).map { $0 == 0 ? 1 : $0 }, isNamed = call["lane"].map { Read.number($0) != nil } ?? false
+            if let lane, isNamed { try Finder.open(lane, c, p, else: " Without “lane” a free one is taken.") }
+            if try call.lane(c) == 0 { call.warn(Spot.overMain) }
+            var k = Clip(id: p.newID("c"), kind: .adjustment, name: "Adjustment", lane: lane ?? Edits.top(c), start: start, duration: try length(call, f, usual: long, start: start, clip: false))
             k = p.edit(c.id) { Timeline.place(k, .free, in: &$0) } ?? k
+            // What is on the lane that was asked for, or above it, stays as it is.
+            if let lane, k.lane != lane {
+                Spot.slideUnder([k.id], from: lane, .on, call, c.id, in: &p)
+                k = p.comp(c.id)?.clip(k.id) ?? k
+                if isNamed, k.lane != lane { call.warn(Setter.missed(lane, k)) }
+            }
             // Settings are for the effect that comes with it.
             let own = more.filter { k.spec($0.name) != nil || ["name", "blend", "opacity"].contains(Easing.key($0.name)) }, rest = more.filter { m in !own.contains { $0.name == m.name } }
             // A look is an effect that is known by its own name, also when it is asked for as one.
@@ -1041,7 +1055,7 @@ public enum Adding {
             if !own.isEmpty || (names.isEmpty && !rest.isEmpty) { try Setter(call: call, comp: c.id).apply(names.isEmpty ? more : own, to: [k.id], lenient: true, in: &p) }
             if !names.isEmpty { Edits.change(k.id, c.id, in: &p) { x in if x.name == "Adjustment", let e = x.effects.first { x.name = graded ?? EffectRegistry.shared[e.type]?.name ?? x.name } } }
             // The same once more on top of itself is twice as much of it.
-            if let n = p.comp(c.id)?.clip(k.id), case let l = try call.lane(c), let o = c.clips.first(where: { same($0, n) && (l == nil || l == $0.lane) }) { p = was; call.hush(to: told); return ((o.id, c.id, p, o), "Add an adjustment clip") }
+            if let n = p.comp(c.id)?.clip(k.id), let o = c.clips.first(where: { same($0, n) && (lane == nil || lane == $0.lane) }) { p = was; call.hush(to: told); return ((o.id, c.id, p, o), "Add an adjustment clip") }
             return ((k.id, c.id, p, nil), "Add an adjustment clip")
         }
         if let o = old { return CommandResult("Nothing was added: \(o.label) is there already, at \(Show.span(o)), with the same effects.\(new.comp(comp).map { unseen(o, $0) } ?? "") For more of it change that one: \(Show.call("read_project", ["clip": .string(o.id)])) shows its settings.", data: ["clip": .string(o.id), "clips": .list([o.id])]) }

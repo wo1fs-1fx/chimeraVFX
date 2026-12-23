@@ -1005,6 +1005,7 @@ enum Editing {
             // One lane further can be the row of the main lane, or beyond it. (A title goes past it as a whole.)
             if let up, c.magnetic, case let near = clips.filter({ $0.kind != .audio && $0.lane == -up && Titles.parts($0.id, c).isEmpty }), !near.isEmpty {
                 let who = Titles.grouped(near, c).map(\.name), it = who.count == 1 ? "it" : "them"
+                if up < 0, near.allSatisfy({ $0.kind == .adjustment }) { throw CommandError("Nothing moved: \(Read.list(who)) \(who.count == 1 ? "is" : "are") on lane 1, right above the main lane. \(Spot.overMain)") }
                 throw CommandError("Nothing moved: \(Read.list(who)) \(who.count == 1 ? "is" : "are") on lane \(-up), right \(up < 0 ? "above" : "below") the main lane. To put \(it) between the clips of the main lane, which make room for \(it): \(call.again(["lane": 0])). To put \(it) \(up < 0 ? "behind" : "in front of") the pictures: \(call.again(["lane": up < 0 ? "back" : "front"])).")
             }
             // The lane of several clips, like those of a title, is their lowest one.

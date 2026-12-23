@@ -120,6 +120,7 @@ enum Titles {
             call.warn("The main lane shows one clip at a time, and a title has several at once, so it lies above the main lane.")
             return (low, 1)
         }
+        if lane == 0, low != 0, clips.allSatisfy({ $0.kind == .adjustment }) { call.warn(Spot.overMain); return (low, 1) }
         return (lane ?? 0 < 0 ? high : low, lane)
     }
 

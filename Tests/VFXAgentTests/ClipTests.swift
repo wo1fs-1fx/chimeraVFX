@@ -558,6 +558,51 @@ import VFXCore
         #expect(try two.clips.allSatisfy { try b.clip($0).lane == b.clip(two.clip).lane } && b.clip(late).lane > b.clip(two.clip).lane && !two.all.contains("“Late” can't be seen"), "\(two.all)")
     }
 
+    /// “Blur the video while the title is on”: the title stays sharp, and so does a small picture.
+    @Test func anAdjustmentClipStaysUnderTheWords() throws {
+        let b = try Bench.trip(), file = JSON.string(Material.beach.path)
+        let main = b.ok(["op": "add_clip", "media": file]).clip, title = b.ok(["op": "add_title", "title": "lower third", "texts": ["Ada", "Poet"], "at": 1, "duration": 2]).clips
+        let logo = b.ok(["op": "add_clip", "media": .string(Material.street.path), "at": 0, "duration": 4, "lane": 8, "set": ["scale": 20]]).clip, row = try b.clip(main)
+        func isBelow(_ k: Clip) throws -> Bool { try (title + [logo]).allSatisfy { try b.clip($0).lane > k.lane } && b.clip(main) == row }
+        for j in [["op": "add_effect", "clip": .string(main), "effect": "blur"], ["op": "apply_look", "clip": .string(main), "look": "Silver"], ["op": "add_adjustment", "effect": "blur", "lane": 1], ["op": "add_adjustment", "effect": "blur", "lane": 0]] as [[String: JSON]] {
+            let call = JSON.object(j.merging(["at": 1, "duration": 2]) { a, _ in a }), r = b.ok(call), k = try b.clip(r.clip)
+            #expect(try k.kind == .adjustment && k.lane == 1 && isBelow(k) && r.all.contains("“Ada” stays in front of it.") && r.all.contains("On the main lane the picture would be black") == (j["lane"] == 0), "\(r.all)")
+            #expect(b.ok(call).message.hasPrefix("Nothing was added: \(k.id)"))
+            // One more of them comes after it, and still under the words.
+            let m = b.ok(["op": "add_effect", "clip": .string(main), "effect": "vhs", "at": 1.5, "duration": 1]), more = try b.clip(m.clip)
+            #expect(try more.lane == 2 && isBelow(more) && !m.all.contains("no room"), "\(m.all)")
+            b.ok(["op": "undo", "steps": 2])
+        }
+        // The same when it starts elsewhere, is copied, or comes back from the front.
+        let over = b.ok(["op": "add_adjustment", "effect": "blur", "at": 0, "duration": 0.8, "lane": 1]).clip
+        for (j, lane) in [(["op": "set", "set": ["start": 1.5]], 1), (["op": "duplicate", "to": 2], 2), (["op": "move", "lane": "front"], nil), (["op": "move", "lane": 1], 1), (["op": "move", "lane": "front"], nil), (["op": "set", "set": ["lane": 0]], 1), (["op": "duplicate", "to": 0.5, "lane": 0], 1)] as [([String: JSON], Int?)] {
+            let r = b.ok(.object(j.merging(["clip": .string(over)]) { a, _ in a })), k = try b.clip(r.clip)
+            #expect(try lane == nil ? !isBelow(k) : k.lane == lane && isBelow(k), "\(r.all)")
+        }
+        b.no(["op": "move", "clip": .string(over), "lane": "down"], "On the main lane the picture would be black")
+        // A picture beside another one of them stays as it is, too.
+        let near = b.ok(["op": "add_clip", "media": file, "at": 4.5, "duration": 1, "lane": 1]).clip
+        b.ok(["op": "add_adjustment", "effect": "vhs", "at": 5.5, "duration": 0.5, "lane": 1])
+        #expect(try b.clip(b.ok(["op": "add_adjustment", "effect": "grain", "at": 5, "duration": 1, "lane": 1]).clip).lane == 1 && b.clip(near).lane == 2)
+        b.ok(["op": "set_lane", "lane": 1, "locked": true])
+        b.no(["op": "add_adjustment", "effect": "blur", "lane": 1], "Lane 1 is locked")
+    }
+
+    /// Answers say what lies in front of what, so a lane is asked for like that, too. “In front of c7” isn't lane 7.
+    @Test func aLaneCanBeSaidByAClip() throws {
+        let b = try Bench.colors(), word = b.ok(["op": "add_text", "text": "Low", "at": 2, "duration": 2, "lane": 1]).clip
+        let title = b.ok(["op": "add_title", "title": "lower third", "texts": ["Ada", "Poet"], "at": 4, "duration": 2]).clips
+        for (said, lane) in [("above \(word)", 2), ("same as \(word)", 1), ("in front of \(title[0])", 5), ("lane of \(word)", 1), ("4 (above \(word))", 4)] {
+            for op in [["op": "move", "clip": "c6", "lane": .string(said)], ["op": "set", "clip": "c6", "set": ["lane": .string(said)]], ["op": "add_text", "text": "New", "at": 8, "lane": .string(said)]] as [JSON] {
+                let r = b.ok(op)
+                #expect(try b.clip(r.clip).lane == lane, "\(said): \(r.all)")
+            }
+            b.ok(["op": "undo"])
+        }
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path)]).clip
+        for said in ["below \(word)", "behind \(word)", word, "above \(song)", "above c99"] { b.no(["op": "move", "clip": "c6", "lane": .string(said)], "“lane” is a number") }
+    }
+
     /// Where a copy can't be at the time or on the lane that was asked for, it says so, as a move does.
     @Test func aCopyWhereThereIsNoRoom() throws {
         let b = try Bench.colors(), r = b.ok(["op": "duplicate", "clip": "c1", "to": 5])

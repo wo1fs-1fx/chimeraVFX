@@ -315,7 +315,8 @@ struct Setter {
             throw CommandError("“\(name)” can be \(Read.list(all, "or")), not \(Read.quoted(v)).\(Words.meant(s, all))")
         }
         func lane(_ j: JSON) throws -> Int {
-            guard let n = Setter.lane(j, c, own: Edits.partners([k.id], c).union([k.id])) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            guard var n = Setter.lane(j, c, own: Edits.partners([k.id], c).union([k.id])) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            if n == 0, k.lane != 0, k.kind == .adjustment { call.warn(Spot.overMain); n = 1 }
             if n != k.lane { try Finder.open(n, c, p) }
             return n
         }
@@ -692,7 +693,15 @@ struct Setter {
         case _ where k.range(of: #"^(v|video|videotrack|a|audio|audiotrack)[1-9]\d?$"#, options: .regularExpression) != nil:
             let n = Int(k.drop { !$0.isNumber }) ?? 1
             return k.hasPrefix("v") ? n - 1 : -n
-        default: return (j.text ?? "").split(whereSeparator: { !$0.isNumber && $0 != "-" }).first.flatMap { Int($0) }?.clamped(-99, 99)
+        default:
+            // "above c6" is right over that clip, or over all of its title, and "same as c6" is its lane. (To go below it that one would have to make room.)
+            let t = j.text ?? ""
+            if let r = t.range(of: #"\b[cC]\d+\b"#, options: .regularExpression), case let w = t[..<r.lowerBound].lowercased(), !w.contains(where: \.isNumber) {
+                guard let o = c.clip(t[r].lowercased()), !["below", "under", "behind", "beneath"].contains(where: w.contains) else { return nil }
+                if ["above", "over", "top", "front"].contains(where: w.contains) { return o.lane < 0 ? nil : 1 + (Titles.parts(o.id, c) + [o]).reduce(0) { max($0, $1.lane) } }
+                return ["same", "lane"].contains(where: t.lowercased().contains) ? o.lane : nil
+            }
+            return t.split(whereSeparator: { !$0.isNumber && $0 != "-" }).first.flatMap { Int($0) }?.clamped(-99, 99)
         }
     }
 
