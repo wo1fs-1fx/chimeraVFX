@@ -1000,6 +1000,29 @@ import VFXRender
         #expect(try b.ok(["op": "cut_to_beat", "music": "m3", "duration": 4, "replace": true]).ok && b.comp.duration < 4.2)
     }
 
+    /// “In their place” is about the clips on the main lane. What was put over them or said under them, and the markers, went with them, without a word.
+    @Test func aMontageInTheirPlace() throws {
+        let b = try Bench.trip(), other = b.folder.appendingPathComponent("other.wav")
+        try FileManager.default.copyItem(at: Material.song, to: other)
+        b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]])
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"]).clip, voice = b.ok(["op": "add_clip", "media": .string(Material.voice.path), "at": 1, "duration": 2, "lane": -2]).clip
+        let text = b.ok(["op": "add_text", "text": "Rome", "at": 1, "duration": 2]).clip, kept = try [voice, text].map(b.clip), main = try Timeline.lane(0, of: b.comp)
+        b.ok(["op": "add_marker", "at": 1, "name": "Intro"])
+        // Other music makes room for this one, and the offer says so.
+        let offer = b.no(["op": "cut_to_beat", "music": .string(other.path), "duration": 6, "look": "Golden Reel"], "would be seen twice")
+        #expect(offer.message.contains("It takes the place of \(song) “song”, too."), "\(offer.message)")
+        b.ok(["op": "set", "clip": .string(main[0].id), "locked": true])
+        b.no(["op": "cut_to_beat", "duration": 6, "replace": true], "\(main[0].id) “beach” is locked")
+        b.ok(["op": "set", "clip": .string(main[0].id), "locked": false])
+        let r = b.ok(["op": "cut_to_beat", "music": .string(other.path), "duration": 6, "look": "Golden Reel", "replace": true])
+        #expect(r.warnings.contains("This montage took the place of \(main[0].id) “beach”, \(main[1].id) “street” and \(song) “song”; \(voice) “voice” and \(text) “Rome” stayed."), "\(r.all)")
+        #expect(try kept == [voice, text].map(b.clip) && b.comp.markers.contains { $0.name == "Intro" } && b.comp.clips.filter { $0.kind == .audio }.count == 2)
+        // A look over all of it stays over all of it, and is no longer than that.
+        b.ok(["op": "cut_to_beat", "duration": 4])
+        let c = try b.comp, look = c.clips.first { $0.kind == .adjustment }
+        #expect(c.duration < 4.5 && look?.end == Timeline.lane(0, of: c).last?.end && c.clip(text) == kept[1], "\(c.clips.map(\.id)) \(c.duration)")
+    }
+
     /// "Make the project Trip vertical" began with create_project in three of three runs. The note about its size was passed over, and it stayed as it was.
     @Test func aProjectThatIsThere() throws {
         let b = try Bench.colors()
