@@ -332,6 +332,11 @@ import VFXRender
         let b = try Bench.colors(), cuts: (Bench) throws -> [ID] = { try $0.comp.clips.filter { $0.transitionIn != nil }.map(\.id) }
         let r = b.ok(["op": "add_transition", "project": "Trip", "at": "0", "clip": "c1, c2, c3, c4", "side": "start", "transition": "crossfade"])
         #expect(try cuts(b) == ["c2", "c3", "c4"] && r.warnings.contains { $0.contains("3 cuts between them") }, "\(r.all)")
+        for j in [["clip": "all", "at": 0, "side": "both"], ["clip": "c1, c2", "at": 0, "side": "both"]] as [[String: JSON]] {
+            let b = try Bench.colors()
+            b.ok(.object(j.merging(["op": "add_transition", "transition": "glitch"]) { a, _ in a }))
+            #expect(try cuts(b) == (j["clip"] == "all" ? ["c2", "c3", "c4", "c5"] : ["c2"]) && b.comp.clips.allSatisfy { $0.transitionOut == nil }, "\(j)")
+        }
         // A fade by its name stays where it was put, and so does one of what begins there together.
         let c = try Bench.colors()
         c.ok(["op": "add_transition", "at": "0", "clip": "c1, c2", "transition": "fade in"])
@@ -349,7 +354,7 @@ import VFXRender
             #expect(r.message.contains("no clips are joined") && r.message.contains(all), "\(j): \(r.message)")
             b.ok(["op": "undo"])
         }
-        #expect(!b.ok(["op": "add_transition", "transition": "fade to black", "at": "end"]).message.contains("joined"))
+        for n in ["fade to black", "dipToColor"] { #expect(!b.ok(["op": "add_transition", "transition": .string(n), "at": "end"]).message.contains("joined")) }
         // The start of a title is no cut, and most often its end was meant.
         let r = b.ok(["op": "add_effect", "project": "Trip", "clip": "c6", "effect": "dipToColor"])
         #expect(r.message.contains(#""side": "end""#) && !r.message.contains("every second cut"), "\(r.message)")
@@ -387,6 +392,9 @@ import VFXRender
         b.ok(["op": "clear_animation", "clip": "c6", "property": "opacity"])
         b.ok(.object(fade.merging(["start": 0]) { a, _ in a }))
         #expect(try keys("opacity") == [0, 0.5])
+        // Something that blinks isn't leaving.
+        b.ok(.object(fade.merging(["clip": "c6", "loop": "pingpong"]) { a, _ in a }))
+        #expect(try keys("opacity").first == 0)
         // Behind its end nothing can move.
         b.no(["op": "animate", "clip": "c6", "property": "reveal", "from": "100", "to": "0", "start": "0:04", "end": "0:05"], "is over by then", #""start": 1, "end": 2"#)
     }
@@ -399,6 +407,10 @@ import VFXRender
         }
         let b = try Bench.colors()
         b.no(["op": "set_effect", "clip": "c6", "settings": ["dropouts": 40]], "has no effects")
+        // An effect that has such a setting keeps it, and other effects don't matter.
+        b.ok(["op": "add_effect", "clip": "c6", "effect": "glow"])
+        b.ok(["op": "set_effect", "clip": "c6", "effect": "all", "settings": ["opacity": 40]])
+        #expect(try b.clip("c6").prop("opacity").value.number == 40)
     }
 
     /// The same text once more over itself: nothing is added, and nobody is sent to delete the older one, which was somebody's work.
@@ -410,6 +422,9 @@ import VFXRender
             #expect(!r.parts.contains { $0["text"]?.text?.contains("done twice") ?? false })
         }
         #expect(try b.comp.clips.count == 6)
+        // (What it doesn't know is no reason to refuse it.)
+        #expect(b.ok(["op": "add_text", "text": "Hello", "at": 0, "duration": 2, "mood": "happy"]).warnings.contains { $0.contains("mood") })
+        b.ok(["op": "undo"])
         let red = t.call("add_text", ["project": "Trip", "text": "Hello", "at": "0:00", "color": "red", "duration": "2"]), all = red.parts.compactMap { $0["text"]?.text }.joined()
         #expect(try b.comp.clips.count == 7 && all.contains("says the same already") && !all.contains("delete_clips"), "\(all)")
     }
@@ -473,7 +488,7 @@ import VFXRender
         let b = try Bench.colors()
         for (file, named) in [("a name \(UUID().uuidString).gif", true), (b.folder.path + "/a.gif", false)] {
             let r = b.ok(["op": "export_video", "file": .string(file), "size": "80x45", "to": 0.2, "wait": 60])
-            #expect(r.warnings.contains { $0.contains("“file” was only a name") } == named, "\(r.all)")
+            #expect(r.warnings.contains { $0.contains("“file” is no full path") } == named, "\(r.all)")
             if named, let p = r.data["file"]?.text { try? FileManager.default.removeItem(atPath: p) }
         }
     }

@@ -548,7 +548,7 @@ public enum Adding {
         let long = try length(call, f, usual: 4, start: at)
         let same = f.comp.clips.first { $0.kind == .text && $0.prop("text").value.text == words && abs($0.start - at) < f.comp.frame / 2 && abs($0.duration - long) < 0.05 && Titles.parts($0.id, f.comp).isEmpty }
         // (What changes nothing on it is how it looks already.)
-        guard let k = same, try more.allSatisfy({ try s.set(k.id, $0.name, $0.value, in: &p) == nil }) else { return nil }
+        guard let k = same, more.allSatisfy({ x in do { return try s.set(k.id, x.name, x.value, in: &p) == nil } catch { return false } }) else { return nil }
         return k
     }
 

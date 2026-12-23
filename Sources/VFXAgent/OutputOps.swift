@@ -260,7 +260,7 @@ enum Output {
             if isEnding { call.warn("The file ends in .\(end) instead of .\(own), to fit what is in it.") }
         }
         url = try free(url, named: path != nil, call)
-        if let path, !["/", "~", "file:"].contains(where: path.hasPrefix) { call.warn("“file” was only a name, so it is in the usual folder. If you were told another place, export it again with the full path.") }
+        if let path, !["/", "~", "file:"].contains(where: path.hasPrefix) { call.warn("“file” is no full path, so it is in the usual folder. If you were told another place, export it again with the full path.") }
         let bad = Check.structure(p).filter { $0.level == .problem }
         bad.prefix(4).forEach { call.warn($0.line) }
         if bad.count > 4 { call.warn("There are \(bad.count - 4) more problems; check lists them all.") }
