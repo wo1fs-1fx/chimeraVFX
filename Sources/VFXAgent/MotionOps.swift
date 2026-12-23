@@ -789,6 +789,16 @@ enum Motion {
                         return moving(k).allSatisfy { s in s.prop(x) == s.prop(k) || list.contains { $0.name == s.name } } ? x : k
                     }
                 }
+                /// Whether it fills the frame the whole time, also when a property stays at one value.
+                func fills(_ k: Clip, _ s: Slot? = nil, _ v: Value? = nil) -> Bool {
+                    var x = k
+                    if let s, let v { s.set(Prop(v), in: &x) }
+                    let w = f.comp.size.x / 2 - 1, h = f.comp.size.y / 2 - 1
+                    return (0...10).allSatisfy { i in
+                        guard let b = Sizing.box(x, p, f.comp, at: x.start + x.duration * Double(i) / 10.01) else { return false }
+                        return b.min.x <= -w && b.max.x >= w && b.min.y <= -h && b.max.y >= h
+                    }
+                }
                 var still = free(k), calm = k
                 // (A pulse on top of it hides how large it is.)
                 for s in list where s.prop(still).isAnimated { s.set(Prop(rest(s, still)), in: &calm) }
@@ -806,9 +816,12 @@ enum Motion {
                         said.append("plays \(back ? "backwards " : "")at normal speed again\(Edits.with(twins))")
                         continue
                     }
-                    let v = rest(s, still)
+                    var v = rest(s, still), why = ""
+                    // (Ken Burns without its zoom still moves to the side: at its first size it would show an edge on the way.)
+                    if s.owner == .clip, s.spec.id == "scale", !list.contains(where: { $0.name == "position" }), k.prop("position").isAnimated,
+                       let top = s.prop(k).keys.map(\.v).max(by: { $0.point.x < $1.point.x }), fills(k), !fills(k, s, v), fills(k, s, top) { (v, why) = (top, ", so that it fills the frame while it moves") }
                     Edits.change(k.id, f.comp.id, in: &p) { s.set(Prop(v), in: &$0) }
-                    said.append("\(s.name) stays at \(s.show(v))")
+                    said.append("\(s.name) stays at \(s.show(v))\(why)")
                 }
                 for s in k.specs.map({ Slot(owner: .clip, spec: $0, name: $0.id) }) where k.props[s.spec.id] != still.props[s.spec.id] && !list.contains(where: { $0.name == s.name }) {
                     Edits.change(k.id, f.comp.id, in: &p) { $0.props[s.spec.id] = still.props[s.spec.id] }
