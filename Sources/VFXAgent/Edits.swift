@@ -23,6 +23,26 @@ enum Edits {
         let all = partners([k.id], c)
         return c.clips.filter { all.contains($0.id) && $0.kind.hasSourceTime && $0.media == k.media && $0.comp == k.comp }.map(\.id)
     }
+    /// The seconds of its file that a clip shows. A still has a curve for its time that stays where it is.
+    static func shown(_ k: Clip) -> (from: Double, to: Double, isStill: Bool) {
+        let s = k.sourceSeen
+        return (s.lowerBound, s.upperBound, k.hasTimeCurve && s.upperBound - s.lowerBound < 0.001)
+    }
+    static func ramp(_ k: Clip) -> String { "\(k.label) has a speed ramp and shows only \(Show.span(shown(k).from, shown(k).to)) of its file" }
+    static func begins(_ was: (from: Double, to: Double, isStill: Bool), _ now: Double) -> String {
+        was.isStill ? "shows \(Show.time(now)) of its file instead of \(Show.time(was.from))" : "source from \(Show.time(was.from)) → \(Show.time(now))"
+    }
+    /// Why a still has no part of its file to choose.
+    static func noPart(_ k: Clip, _ s: Double) -> CommandError {
+        CommandError("\(k.label) shows one picture of its file, the one at \(Show.time(shown(k).from)), so “in” and “out” have no part of it to choose. To show another one: \(Show.call("set", ["clip": .string(k.id), "set": ["in": .number(s.tidy)]])). For another length use “duration”.")
+    }
+    /// When on the timeline a clip shows a second of its file; the nearest end of the clip when it never does.
+    static func moment(of s: Double, in k: Clip) -> Double {
+        guard k.hasTimeCurve else { return k.start + (s - k.sourceIn) / k.speed }
+        var a = 0.0, b = k.duration
+        for _ in 0..<40 { let m = (a + b) / 2; if (k.sourceTime(at: m) < s) != k.playsBackwards { a = m } else { b = m } }
+        return k.start + a
+    }
     /// And the same stretch of it, at the same time: they can have the same time curve.
     static func twins(_ k: Clip, _ c: Comp) -> [Clip] {
         let all = source(k, c), e = c.frame * 0.51
@@ -33,6 +53,19 @@ enum Edits {
     static func with(_ ids: some Sequence<ID>) -> String {
         let l = ids.sorted { ($0.count, $0) < ($1.count, $1) }
         return l.isEmpty ? "" : ", \(Read.list(Array(l.prefix(12))))\(l.count > 12 ? "…" : "") with it"
+    }
+
+    /// Says who else had to make room, or closed up. (In the outline all of them had other times, and nobody knew why.)
+    static func tellMoved(_ was: Comp?, _ now: Comp?, but ids: Set<ID> = [], _ call: Call) {
+        // (In a batch the next step is fixed already.)
+        guard call.draft == nil, let was, let c = now, case let own = ids.union(partners(ids, was)) else { return }
+        let pushed = was.clips.filter { o in !own.contains(o.id) && c.clip(o.id).map { abs($0.start - o.start) > c.frame / 2 } ?? false }.compactMap { c.clip($0.id) }
+        // A title is one thing.
+        let all = Titles.each(pushed, c).flatMap { title, some -> [(lane: Int, start: Double, name: String)] in
+            guard let main = Titles.main(title), let from = title.map(\.start).min(), some.count == title.count else { return some.map { ($0.lane, $0.start, $0.label) } }
+            return [(main.lane, from, "the title \(Titles.ids(title)) “\(main.says)”")]
+        }.sorted { ($0.lane == 0 ? 0 : 1, $0.start) < ($1.lane == 0 ? 0 : 1, $1.start) }
+        if !all.isEmpty { call.warn("Because of that others moved as well: \(all.prefix(3).map { "\($0.name) to \(Show.time($0.start))" }.joined(separator: ", "))\(all.count > 3 ? " and \(all.count - 3) more" : "").") }
     }
 
     static func change(_ id: ID, _ comp: ID, in p: inout Project, _ f: (inout Clip) throws -> Void) rethrows {
@@ -90,6 +123,12 @@ enum Edits {
             for id in ids { if let i = c.index(id) { c.clips[i].lane = low } }
         }
         return front
+    }
+
+    /// The lane above what fills the frame between two moments: on a lower one nothing is seen.
+    static func front(_ from: Double, _ to: Double, _ p: Project, _ c: Comp) -> Int {
+        let e = c.frame / 2
+        return 1 + (c.clips.filter { $0.lane > 0 && $0.start < to - e && $0.end > from + e && Check.hides($0, at: (max($0.start, from) + min($0.end, to)) / 2, p, c) }.map(\.lane).max() ?? 0)
     }
 
     /// A lane no clip uses, above everything.

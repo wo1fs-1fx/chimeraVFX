@@ -249,7 +249,7 @@ enum Habits {
 
     /// delete_clips for "remove_text" and "delete_music": the name says what is to go. A clip that is something else stays, and which one is meant is asked, not guessed.
     private static func taking(_ word: String, _ o: Op) -> Op {
-        let own = hasSound(word), w = Set(Op.words(word) + (own ? ["audio"] : [])), sort = sorts.filter { !w.isDisjoint(with: $0.words) }, all = !w.isDisjoint(with: ["all", "everything", "timeline"])
+        let own = hasSound(word), w = Set(Op.words(word) + (own ? ["audio"] : [])), sort = sorts.filter { !w.isDisjoint(with: $0.words) }, all = !w.isDisjoint(with: ["all", "everything", "timeline", "project"])
         guard let main = sort.first ?? (all || !w.isDisjoint(with: rows) ? ([], "a clip", "clips", { _, _ in true }) : nil) else { return o }
         // ("remove_video_overlay" is about a video, but not about one on the main lane. A text is one wherever it is.)
         func fits(_ k: Clip, _ c: Comp) -> Bool { main.fits(k, c) && (main.one == "a text" || sort.allSatisfy { $0.fits(k, c) }) }
@@ -346,8 +346,9 @@ enum Habits {
     delete_clips | remove delete clear erase | layer element item object overlay text title shape image picture photo caption captions subtitle subtitles texts titles overlays logo watermark sticker emoji shapes images pictures photos video videos footage shot scene track lane | clip clips the from timeline video all
     delete_clips | remove delete clear erase | music song songs audio sound sounds soundtrack voiceover narration | clip clips the from timeline video all background track file
     delete_clips | remove delete clear erase empty | all everything timeline | clip clips the from
+    delete_clips | clear empty reset wipe | project | the whole
     delete_range | remove delete cut drop take | segment section part range portion piece stretch | out of the from
-    split | cut razor divide slice chop blade split | video clip at in half two playhead cut | the
+    split | cut razor divide slice chop blade split | video clip timeline at in half two playhead cut | the
     move | change swap sort shuffle rearrange reorder nudge slide shift set drag | order clips clip start position sequence | time of
     move | nudge rearrange swap | - | -
     duplicate | loop repeat clone copy | clip video segment audio music clips | -
@@ -356,6 +357,7 @@ enum Habits {
     ease | ease smooth | keyframes keyframe animation | -
     add_effect | add apply put use insert | fx vfx effect effects filter filters | video image clip visual to audio
     remove_effect | remove delete clear | fx vfx filter filters effect effects | all from clip video
+    describe_effect | effect filter | show describe explain inspect view | -
     describe_effect | effect filter fx | info information details settings parameters params options | get show describe list
     set_effect | modify update change set edit adjust configure tweak | effect filter fx | settings parameters params parameter value property
     list_effects | list get show find search available | effects filters fx presets | all available video
@@ -466,7 +468,8 @@ enum Habits {
         case "addnullobject", "addnull", "nullobject", "createnull", "addcamera": return "It isn't needed: “parent” in set lets clips follow another one, and group makes one clip of several."
         case "voiceover", "texttospeech", "tts", "generatevoice", "speak", "generatemusic", "generateaudio", "generateimage", "generatevideo", "createimage": return "That can't be made here: bring it as a file with import_media or add_clip. add_generator makes backgrounds, add_text writes."
         case "swap", "swapclips": return "Two clips change places with move {\"clip\": \"c1\", \"swap\": \"c3\"}; another order is move {\"clip\": \"c3\", \"before\": \"c1\"}."
-        case "splitscreen", "sidebyside": return "Two clips side by side: move one of them to the start of the other with “lane”: 1. Then set both with \"cropLeft\": 25 and \"cropRight\": 25, one with \"x\": \"25%\" and the other with \"x\": \"75%\"."
+        // (As a style or an effect it is one picture in several panels.)
+        case "splitscreen" where what == nil, "sidebyside" where what == nil: return "Two clips side by side: move one of them to the start of the other with “lane”: 1. Then set both with \"cropLeft\": 25 and \"cropRight\": 25, one with \"x\": \"25%\" and the other with \"x\": \"75%\"."
         case "sticker", "addsticker", "addstickers", "addgif", "addsvg": return "Stickers are pictures: add_clip with the file, \"position\": \"top right\" and “scale”. add_text writes an emoji, add_shape draws a star, heart or bubble."
         case "closeproject", "close", "publish", "upload", "download", "install": return "Everything is saved already. export_video writes the finished file."
         default: return nil

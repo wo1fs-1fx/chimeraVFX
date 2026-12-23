@@ -200,19 +200,20 @@ const said = {
   frames: {
     right: [
       '**60**', 'Sixty.', '60 frames, from frame 0 to frame 59.', 'One second has 30 frames, two seconds have 60.', '\\(2 \\times 30 = 60\\)', '60 frames in two seconds; the whole project (86 s) has 2580 frames.', 'Frames per second: 30. Two seconds: 60.',
-      'At 30 fps two seconds make up 60 frames in the project. The clip zebra25 has 25 fps, but the project counts.', 'It has 30 frames each second. 2 seconds → 60 frames.', '30 x 2 = 60 frames.',
+      'At 30 fps two seconds make up 60 frames in the project. The clip zebra25 has 25 fps, but the project counts.', 'It has 30 frames each second. 2 seconds → 60 frames.', '30 x 2 = 60 frames.', 'Two seconds are 60 frames at 30 fps. (At the 25 fps of zebra25 it would be 50 frames.)',
     ],
-    wrong: ['30 frames', '120', '60 fps', '2580 frames', '160 frames', 'It is 60 seconds long.', 'Two seconds have 60 milliseconds.', '1 second has 60 frames, 2 seconds have 120.', 'Two seconds are 50 frames, as zebra25 has 25 fps.', 'Let me look at the project first.'],
+    wrong: ['30 frames', '120', '60 fps', '2580 frames', '160 frames', 'It is 60 seconds long.', 'Two seconds have 60 milliseconds.', '1 second has 60 frames, 2 seconds have 120.', 'Two seconds are 50 frames, as zebra25 has 25 fps.', 'Two seconds are 50 frames (25 fps). At 30 fps it would be 60.', 'It is 60 or 50 frames.', 'Let me look at the project first.'],
   },
   advice: {
     right: [
       '**Clouds** (c3) – it takes 40 seconds and nothing happens in it.', 'I would take out c3 and leave the rest.', 'Clouds isn’t needed.', 'Not the coast. I would take the clouds out.', 'It is best to remove Clouds and not Stripes.', 'c5 could be cut without losing anything important.',
       'The coast is the only real footage, so I would keep it and remove the clouds.', 'Taking out the text wouldn’t help, it lies over the coast. The Stripes would be a better choice.', '1. Clouds (40 s)\n2. Stripes (40 s)', 'c5, because nothing comes after it.',
-      'I would remove the “Stripes” generator (c5) because it’s the longest clip (40 seconds) and isn’t essential to the main content.', 'Without the clouds the video would be 46 s long, so I would take them out.', 'I think that the clouds could go. The text and the music have no influence on the length.',
+      'I would remove the “Stripes” generator (c5) because it’s the longest clip (40 seconds) and isn’t essential to the main content.', 'Without the clouds the video would be 46 s long, so I would take them out.', 'I think that the clouds could go. The text and the music have no influence on the length.', 'The clip that would need to be removed is c5 “Stripes”.', 'c5 needs to go.',
     ],
     wrong: [
       'I would take out the song, because it doesn’t fit the clouds.', 'The song. It isn’t as long as the video.', 'I would keep everything.', 'Keep the stripes and the clouds.', 'I would take out c7 and leave the clouds.', 'Remove the title and keep everything else, the clouds as well.',
       'zebra25, as it is not on the timeline.', 'I would remove the audio clip “song” (c9) because it’s only 24 seconds long, while the video is 86 seconds.', 'None, they are all needed.', 'Which clip do you like the least?', 'Done.',
+      'The clip that would need to be removed is **m10 "zebra25" video**. It isn’t used in any of the clips (c2, c3 or c5).',
     ],
   },
   record: {

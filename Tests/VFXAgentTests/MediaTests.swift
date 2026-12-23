@@ -62,6 +62,14 @@ import VFXRender
         #expect(r.message.contains("No beat was found") && !r.message.contains("markers"), "\(r.message)")
         let m = try #require(try b.project.media.last)
         #expect(m.name.hasPrefix("hum") && m.bpm == nil && m.beats?.isEmpty == true)
+        // Over the music, it takes nothing of the music's away. The same beats once more are no step.
+        let c = try Bench.trip()
+        for u in [Material.song, hum] { c.ok(["op": "add_clip", "media": .string(u.path), "at": 0]) }
+        for _ in 0..<2 {
+            let all = c.ok(["op": "analyze_media", "media": "all", "find": "beats", "markers": true])
+            #expect(try c.comp.markers.count == 48 && all.message.contains("48 beat markers are on the timeline") && all.warnings.isEmpty, "\(all.all)")
+        }
+        #expect(c.ok(["op": "undo"]).message.hasPrefix("Undid: Mark the beats of “song”") && c.ok(["op": "undo"]).message.hasPrefix("Undid: Add “hum”"))
     }
 
     // MARK: Speech
@@ -133,7 +141,8 @@ import VFXRender
             for (op, name) in [("export_video", "film.mp4"), ("render_frame", "still.png")] { b.ok(["op": .string(op), "file": place(name)]); b.ok(["op": "add_clip", "media": place(name), "duration": 0.2]) }
             let film = try Data(contentsOf: folder.appendingPathComponent("film.mp4")), still = try Data(contentsOf: folder.appendingPathComponent("still.png"))
             for name in ["film.mp4", "film.avi", "FILM.MP4", "film"] {
-                b.no(["op": "export_video", "file": place(name), "overwrite": true], "is used in this project, so nothing is written over it. Take another name: export_video {\"project\": \"trip\", \"file\": \"\(folder.path)/")
+                let r = b.no(["op": "export_video", "file": place(name), "overwrite": true], "is used in this project, so nothing is written over it. Take another name: export_video {\"project\": \"trip\", \"file\": \"\(folder.path)/")
+                #expect(r.warnings.isEmpty, "\(r.all)")
                 b.no(["op": "export_video", "project": "other", "file": place(name), "overwrite": true], "is used in the project “Trip”")
             }
             #expect(throws: CommandError.self) { try Exporter.export(b.project, to: folder.appendingPathComponent("Film.mp4"), ExportSettings(), media: MediaPool(), sound: Mixer(), subjects: nil) }
@@ -247,6 +256,13 @@ import VFXRender
         #expect(b.ok(swap).all == "Nothing to change: \(shot.label) plays asset:shot 2.png already.")
         try fm.removeItem(at: #require(b.project.item(shot.id).flatMap { try Places.file($0, project: b.project.id) }))
         #expect(b.ok(swap).all == "\(shot.label) plays asset:shot 2.png again.")
+        // The folder is enough when a file of its name is in it, and a name is looked for beside the others.
+        func relink(_ file: JSON) -> JSON { ["op": "relink_media", "media": .string(shot.id), "file": file] }
+        #expect(b.ok(relink(place("a"))).message == "\(shot.label) now plays asset:shot.png.")
+        #expect(b.ok(relink("talk.png")).message == "\(shot.label) now plays asset:talk.png.")
+        b.ok(["op": "undo"])
+        b.no(relink(place("empty")), "/empty is a folder, and there is no “shot.png” in it. Send the full path of the file.")
+        b.no(relink("nothing.png"), "“nothing.png” is a name and not a place")
         try fm.removeItem(at: there)
         let gone = b.ok(["op": "add_clip", "media": place("talk.png")])
         #expect(try gone.warnings.contains("There is no file at \(there.path)/talk.png, so m1 “talk” of this project was taken.") && b.clip(gone.clip).media == "m1", "\(gone.all)")

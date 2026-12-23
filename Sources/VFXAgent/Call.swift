@@ -67,7 +67,14 @@ final class Call {
         leaveOutZeros()
         // "all", "except": "c2". With that ignored c2 went as well.
         // (An empty list leaves out nothing, and "skip": 2 doesn't say which.)
-        for (k, v) in rest where op.spares(k) && v.flag == nil && !(Easing.key(k) == "skip" && Read.number(v) != nil) { (given["except"], rest[k]) = (v == .array([]) || v == [:] ? given["except"] : Call.unpacked(v), nil) }
+        if let a = op.sparing {
+            for (k, v) in rest.sorted(by: { $0.key < $1.key }) where op.spares(k, v) && v.flag == nil && !(Easing.key(k) == "skip" && Read.number(v) != nil) {
+                rest[k] = nil
+                // (Two of them leave out both.)
+                let more = Call.unpacked(v)
+                if more != .array([]), more != [:] { given[a] = given[a].map { .array(($0.array ?? [$0]) + (more.array ?? [more])) } ?? more }
+            }
+        }
         // {"text_id": "c5"}, {"layer": "c2"}: what has the id of a clip is one. (The example that asked for “clip” had another one in it.)
         let own = op.arg("clip").flatMap { [.clip, .clips].contains($0.kind) && given[$0.name] == nil ? $0.name : nil }
         let named = own == nil ? [] : rest.keys.sorted().filter { k in
@@ -93,6 +100,8 @@ final class Call {
             try take(a, k, u?.value ?? v)
             warn("“\(k)” was taken as “\(a.name)”.")
         }
+        // What is left out is left out of everything, when no clip is named. (Of the sounds `duck` finds its own.)
+        if let but = given["except"], given["clip"] == nil, op.sparing == "except", op.name != "duck" { given["clip"] = "all"; warn("No “clip” was named, so this was read as all clips but \(Read.quoted(but)).") }
         let missing = op.args.filter { $0.required && given[$0.name] == nil }
         if !missing.isEmpty {
             // (What `set` is to change lies there until it runs.)
@@ -351,7 +360,7 @@ final class Call {
             if op.name == "set", said["set"] == nil, !rest.isEmpty, wrong.isEmpty { said["set"] = .object(rest) }
             let f = op.use == .none ? nil : try finder(try project()), e = try Missing.example(op, said, f)
             // Which clip is meant only the one who asks can know.
-            let choice = f.flatMap { f in op.arg("clip")?.required ?? false && given["clip"] == nil && f.comp.clips.count > 1 ? "Clips: \(Finder.some(f.comp.clips.sorted { $0.start < $1.start })). " : nil } ?? ""
+            let choice = f.flatMap { f in op.arg("clip")?.required ?? false && given["clip"] == nil && f.comp.clips.count > 1 ? "Clips: \(Finder.some(f.comp.clips.filter { !Carrier.isOne($0) }.sorted { $0.start < $1.start })). " : nil } ?? ""
             return "\(choice)Example: \(e)"
         } catch { return Show.error(error) }
     }
@@ -363,6 +372,9 @@ final class Call {
         args["project"] = ref.map { .string($0) }
         return try Call(op, args, engine: engine, who: who, draft: draft, copies: copies, progress: progress)
     }
+
+    /// What a call that did a part of this one has used and changed.
+    func join(_ one: Call, changed: Bool?) { used.formUnion(one.used); didChange = didChange || changed ?? one.didChange }
 
     /// This call as text to send, with something added or changed.
     func again(_ more: [String: JSON]) -> String { Show.call(op.name, .object(given.merging(ref.map { ["project": .string($0)] } ?? [:]) { $1 }.merging(more) { $1 })) }
@@ -414,12 +426,12 @@ final class Call {
             let old = p, r = try change(&p)
             if case let l = limits, !l.isEmpty {
                 // "keep": true
-                if let k = l.first(where: op.spares), rest[k]?.flag == true { throw CommandError("Nothing was changed: “\(k)” takes the clips that are to stay, like \"c2\" or \"music\".") }
+                if let k = l.first(where: { op.spares($0) }), rest[k]?.flag == true { throw CommandError("Nothing was changed: “\(k)” takes the clips that are to stay, like \"c2\" or \"music\".") }
                 // ("sauf": "c2" is what is to stay, in whatever language.)
-                let v = rest[l[0]] ?? .null, told = warnings, isName = l.count == 1 && given["clip"] != nil && given["except"] == nil && op.spares("except") && v.string().contains(where: \.isLetter) && v.flag == nil
+                let v = rest[l[0]] ?? .null, told = warnings, isName = l.count == 1 && given["clip"] != nil && given["except"] == nil && op.sparing == "except" && v.string().contains(where: \.isLetter) && v.flag == nil
                 let other = isName ? (try? finder(old).clips(v)) ?? [] : []
                 hush(to: told)
-                let way = other.isEmpty ? "\(op.name == "delete_clips" && given["clip"].map(Editing.isAll) ?? false ? "To empty the whole timeline" : "To do it all the same"): \(again([:]))." : "If \(Finder.some(other, 4)) \(other.count == 1 ? "is" : "are") to stay: \(again(["except": v])). If all of it is to go: \(again([:]))."
+                let way = other.isEmpty ? "\(op.name == "delete_clips" && given["except"] == nil && given["clip"].map(Editing.isAll) ?? false ? "To empty the whole timeline" : "To do it all the same"): \(again([:]))." : "If \(Finder.some(other, 4)) \(other.count == 1 ? "is" : "are") to stay: \(again(["except": v])). If all of it is to go: \(again([:]))."
                 throw CommandError("Nothing was changed: \(op.name) doesn't take \(Read.list(l.map { "“\($0)”" }, "or")), and without \(l.count == 1 ? "it" : "them") more could go than was meant. \(way)")
             }
             // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out. What was cut away leaves the rest as it is.)
@@ -427,13 +439,14 @@ final class Call {
             Timeline.namesFollow(from: old, to: &p)
             Timeline.beatsFollow(from: old, to: &p)
             isOther = !p.isSaved(as: old)
-            edited = p
+            (base, edited) = (old, p)
             // (A batch looks at the end: what is missing may still come.)
             if draft == nil {
                 Effects.waiting(p, since: old).forEach { warn($0.item(p).line) }
                 let over = Check.crossed(p, since: old)
                 over.forEach(warn)
                 crossed = !over.isEmpty
+                Check.buried(p, since: old).forEach(warn)
                 outlasting = Check.outlasting(p, since: old)
                 outlasting.forEach(warn)
             }
@@ -470,8 +483,9 @@ final class Call {
 
     static func ids(_ p: Project) -> Set<ID> { Set(p.media.map(\.id) + p.comps.flatMap(\.clips).flatMap { [$0.id] + $0.effects.map(\.id) } + p.comps.flatMap(\.markers).map(\.id)) }
 
-    /// The project as the last change left it.
+    /// The project as the last change left it, and as it was before that.
     private(set) var edited: Project?
+    private(set) var base: Project?
     /// Whether that put words over others.
     private(set) var crossed = false
     /// What was said about clips that go on after the last picture now.
@@ -564,8 +578,8 @@ final class Draft {
     /// What was put in and waits for beats or sound that no step brought.
     var waiting: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in e.base == e.now ? [] : Effects.waiting(e.now, since: e.base).map { $0.item(e.now).line } } }
 
-    /// Words that all of it together put over others, and what goes on after the last picture now.
-    var left: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in (e.base.map { Check.crossed(e.now, since: $0) } ?? []) + Check.outlasting(e.now, since: e.base) } }
+    /// Words that all of it together put over others, what it hides, and what goes on after the last picture now.
+    var left: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in (e.base.map { Check.crossed(e.now, since: $0) } ?? []) + Check.buried(e.now, since: e.base) + Check.outlasting(e.now, since: e.base) } }
 
     func has(_ id: ID) -> Bool { entries[id] != nil }
     /// A project as it was before the first step.
@@ -604,7 +618,9 @@ final class Draft {
         for (id, e) in changed { if let base = e.base, try !host.load(id).same(as: base) { throw Stale() } }
         var kept: [ID] = []
         for (id, e) in changed {
-            let label = name ?? (e.what.count == 1 ? e.what[0] : "\(e.what.count) changes: " + e.what.prefix(4).joined(separator: ", ") + (e.what.count > 4 ? "…" : ""))
+            // (What was only found out undo passes by, whatever the batch is called.)
+            let found = e.what.allSatisfy { $0.hasPrefix(Media.looked) } ? e.what.first : nil
+            let label = found ?? name ?? (e.what.count == 1 ? e.what[0] : "\(e.what.count) changes: " + e.what.prefix(4).joined(separator: ", ") + (e.what.count > 4 ? "…" : ""))
             func save(over base: Project?) throws {
                 try host.edit(id, who: who) { p in
                     if let base, !p.same(as: base) { throw Stale() }

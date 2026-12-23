@@ -205,6 +205,15 @@ import simd
             let r = b.run(c)
             #expect(!r.ok && !r.all.contains("Whole title") && r.all.range(of: "\\b\(h)\\b", options: .regularExpression) == nil, "\(r)")
         }
+        // Neither where one is asked to choose, nor where a title is cut or gone. It is one thing there, too.
+        for r in [b.no(["op": "get_clip", "clip": "c99"], "Clips: c5"), b.no(["op": "set", "set": ["opacity": 50]], "Clips: c5")] { #expect(!r.all.contains("Whole title") && !r.all.contains(h), "\(r)") }
+        let cut = b.ok(["op": "split", "clip": "all", "at": 2]).message
+        #expect(cut.hasPrefix("Cut 2 times: c5 “Solid” 0:00.00–0:02.00, ") && cut.contains(", the title c1–c4 “Ada Lovelace” 0:01.00–0:02.00, the title c"), "\(cut)")
+        b.ok(["op": "undo"])
+        let part = b.ok(["op": "delete_range", "from": 2, "to": 3]).message
+        #expect(part.contains("New, because it was cut in two: the title c") && !part.contains("Whole title"), "\(part)")
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "delete_range", "from": 0, "to": 6]).message.contains(" The title c1–c4 “Ada Lovelace” was all in there, so it is gone."))
     }
 
     @Test func keyframesOneByOne() throws {

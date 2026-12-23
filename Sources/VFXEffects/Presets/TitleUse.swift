@@ -424,8 +424,8 @@ private struct Plan: Sendable {
     var fields: [String: Int] = [:]
     /// The field whose words are cut into pieces, each a clip that is called what it says.
     var pieces: Int?
-    /// The type its texts are set in, by name; pieces under an empty one.
-    var faces: [String: [String: Prop]] = [:]
+    /// The type its texts are set in, by name; pieces under an empty one. Words in capitals can have another one.
+    var faces: [String: [[String: Prop]]] = [:]
 
     /// The names of parts that are pieces of a text: only their order counts.
     static func piece(_ n: Int) -> String { "\n\(n)" }
@@ -433,16 +433,19 @@ private struct Plan: Sendable {
 
     init(_ preset: TitlePreset) {
         let marks = preset.fields.indices.map { "Mark\($0)" }, type = ["font", "weight", "width", "italic", "case", "align", "leading"]
-        for k in preset.build(marks, .init(comp: Comp(id: "", name: "", width: 1920, height: 1080), start: 0, duration: preset.duration)) {
+        func build(_ words: [String]) -> [Clip] { preset.build(words, .init(comp: Comp(id: "", name: "", width: 1920, height: 1080), start: 0, duration: preset.duration)) }
+        func face(_ k: Clip) -> [String: Prop] { Dictionary(uniqueKeysWithValues: type.map { ($0, k.prop($0)) }) }
+        for k in build(marks) {
             var name = k.name
             if k.kind == .text {
                 // One that shows something made from a field is called like the field.
                 let f = marks.firstIndex(of: k.says) ?? preset.fields.firstIndex { $0.name == k.name }
                 if let f, k.name == k.says { pieces = f; name = "" } else { fields[k.name] = f }
-                faces[name] = Dictionary(uniqueKeysWithValues: type.map { ($0, k.prop($0)) })
+                faces[name] = [face(k)]
             }
             if !name.isEmpty { names.insert(name) }
         }
+        for k in build(marks.map { $0.uppercased() }) where k.kind == .text { faces[k.name == k.says ? "" : k.name]?.append(face(k)) }
         // The credits have their left column only when a line has a colon.
         faces["Roles"] = faces["Names"]
     }
@@ -465,7 +468,7 @@ private struct Plan: Sendable {
             if !piece { found.insert(k.name) }
             guard k.kind == .text else { continue }
             texts += 1
-            if let f = faces[piece ? "" : k.name], f.filter({ !k.prop($0.key).isLike($0.value) }).count < 3 { alike += 1 }
+            if let f = faces[piece ? "" : k.name], f.contains(where: { $0.filter { !k.prop($0.key).isLike($0.value) }.count < 3 }) { alike += 1 }
         }
         return alike * 2 > texts ? names.symmetricDifference(found).count : nil
     }

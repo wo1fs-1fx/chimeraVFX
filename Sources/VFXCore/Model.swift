@@ -329,6 +329,12 @@ public struct Clip: Hashable, Sendable, Identifiable {
 
     /// Seconds of source the clip uses.
     public var sourceDuration: Double { duration * speed }
+    /// The seconds of source that are seen, from the earliest to the latest: a time remap says that, as far as the clip reaches.
+    public var sourceSeen: ClosedRange<Double> {
+        guard hasTimeCurve else { return sourceIn...(sourceIn + max(0, sourceDuration)) }
+        let t = [0, duration] + (props["timeRemap"]?.keys.map(\.t).filter { $0 > 0 && $0 < duration } ?? []), s = t.map(sourceTime)
+        return (s.min() ?? 0)...(s.max() ?? 0)
+    }
 
     /// Plays it backwards, or forwards again: every frame shows what the one as far from the other end showed. With a time remap, its
     /// keyframes are turned round.

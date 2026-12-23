@@ -190,14 +190,16 @@ enum Loud {
             }
             return (list.map { k in (k.id, p.comp(c.id)?.clip(k.id)?.effects.filter { $0.type == "ducking" }.map(\.id) ?? []) }, "Duck \(list.count == 1 ? "“\(list[0].name)”" : "\(list.count) clips")")
         }
-        if over.isEmpty { call.warn(by == "voice" ? "Nobody speaks on the timeline yet. As soon as there is a voice, it makes room for it. (If somebody does: call the clip or its lane “Voice”, or say who in “under”.)" : "Nothing called “\(by)” can be heard yet.")
+        let one = list.count == 1, down = list.map { "\((depth[$0.id] ?? behind).short) dB" }
+        if over.isEmpty { call.warn(by == "voice" ? "Nobody speaks on the timeline yet. As soon as there is a voice, \(one ? "it makes" : "they make") room for it. (If somebody does: call the clip or its lane “Voice”, or say who in “under”.)" : "Nothing called “\(by)” can be heard yet.")
             // (Half as loud all the time is another thing, and small models take this for it.)
-            call.warn("Until then it is as loud as before. To make it quieter all the time: \(Show.call("set", ["clip": .string(list[0].id), "set": ["volume": .number(max(1, (loudest(list[0]) / 2).rounded()))]])).")
+            let half = list.map { max(1, (loudest($0) / 2).rounded()) }
+            call.warn("Until then \(one ? "it is" : "they are") as loud as before.\(Set(half).count == 1 ? " To make \(one ? "it" : "them") quieter all the time: \(Show.call("set", ["clip": .string(list.map(\.id).joined(separator: ", ")), "set": ["volume": .number(half[0])]]))." : "")")
         }
         if !lost.isEmpty {
             call.warn("It no longer makes room for \(Read.list(lost.map { $0 == "voice" ? "a voice" : "“\($0)”" })). For \(lost.count + who.count == 2 ? "both" : "all of them"): \(call.again(["under": .string((lost + each(by)).joined(separator: ", "))])).")
         }
-        return CommandResult("\(list.count == 1 ? "\(list[0].label) goes" : "\(list.count) clips go") down by \(list.prefix(8).map { "\((depth[$0.id] ?? behind).short) dB" }.joined(separator: ", ")) while \(over.isEmpty ? "somebody speaks" : "\(Finder.some(over, 6)) can be heard"), and \(list.count == 1 ? "is" : "are") back in the pauses: the effect “ducking” (\(Show.made(made))).",
+        return CommandResult("\(one ? "\(list[0].label) goes" : "\(list.count) clips go") down by \(Set(down).count == 1 ? down[0] : down.prefix(8).joined(separator: ", ")) while \(over.isEmpty ? "somebody speaks" : "\(Finder.some(over, 6)) can be heard"), and \(list.count == 1 ? "is" : "are") back in the pauses: the effect “ducking” (\(Show.made(made))).",
                              data: ["clips": .array(list.map { ["clip": .string($0.id), "amount": .number(depth[$0.id] ?? behind)] }), "over": .array(over.map { .string($0.id) })])
     }
 

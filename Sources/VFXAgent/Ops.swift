@@ -158,11 +158,20 @@ public struct Op: @unchecked Sendable {
     /// Whether it takes away what somebody made.
     var takesAway: Bool { ["delete_", "remove_", "clear_"].contains(where: name.hasPrefix) && name != "remove_silence" }
 
-    /// What says beside the clips which of them are left out.
-    func spares(_ name: String) -> Bool {
-        let k = Easing.key(name)
-        return arg("keep") == nil && args.contains { $0.name == "clip" && $0.kind == .clips }
-            && (["except", "exceptfor", "exclude", "excluding", "excluded", "butnot", "skip", "omit", "leaveout"].contains(k) || takesAway && ["keep", "spare", "retain", "but", "not", "without"].contains(k))
+    /// The argument that takes what is left out: “keep” where a command has one, else “except” beside its clips.
+    var sparing: String? { arg("keep").map { $0.kind == .clips ? "keep" : nil } ?? (args.contains { $0.name == "clip" && $0.kind == .clips } ? "except" : nil) }
+
+    /// What says beside the clips which of them are left out. Some of the words can be about something else ("without": "grain" of a style, what an effect
+    /// is to “keep”), so where nothing is taken away they need ids.
+    func spares(_ name: String, _ value: JSON? = nil) -> Bool {
+        // ("exclude_clips", "except_ids")
+        let k = Easing.key(name).replacingOccurrences(of: "(clip)?(clips?|ids?|names?)$", with: "", options: .regularExpression)
+        return sparing != nil
+            && (["except", "exceptfor", "exception", "exceptions", "allexcept", "everythingexcept", "allbut", "everythingbut", "exclude", "excluding", "excluded", "butnot", "skip", "omit", "leaveout"].contains(k)
+                || ["keep", "spare", "retain", "but", "not", "without", "ignore", "preserve", "leave", "leavealone"].contains(k) && (takesAway || value.map { v in
+                    let w = (v.strings ?? v.text.map { [$0] } ?? []).flatMap { $0.split { " ,&+;".contains($0) } }.map(String.init).filter { $0 != "and" }
+                    return !w.isEmpty && w.allSatisfy(Stretch.isID)
+                } ?? false))
     }
 
     func meant(_ name: String, given: [String: JSON]) -> Arg? {
@@ -182,7 +191,8 @@ public struct Op: @unchecked Sendable {
 
     // MARK: Describing it
 
-    static let projectHelp = "Id or name"
+    /// (By its name nothing is deleted: the next one may be called the same.)
+    var projectHelp: String { name == "delete_project" ? "Its id" : "Id or name" }
 
     /// The input of the tool with this name.
     public var schema: JSON { schema(args) }
@@ -191,7 +201,7 @@ public struct Op: @unchecked Sendable {
     func schema(_ args: [Arg]) -> JSON {
         var props: [String: JSON] = [:], need: [String] = []
         if use != .none {
-            props["project"] = ["type": "string", "description": .string(use == .changes ? Op.projectHelp : "\(Op.projectHelp); else the open or newest one")]
+            props["project"] = ["type": "string", "description": .string(use == .changes ? projectHelp : "\(projectHelp); else the open or newest one")]
             if use == .changes { need.append("project") }
         }
         for a in args {
@@ -233,7 +243,7 @@ public struct Op: @unchecked Sendable {
     /// All about it, for `help <command>`. In an answer to a mistake there is only an example that works, if there is one, and no other names.
     public func help(line: Bool = false, mistake: Bool = false, example real: String? = nil) -> String {
         var out = ["\(name): \(about)"]
-        let all = (use == .none ? [] : [Arg("project", .text, Op.projectHelp + (use == .changes ? "" : "; else the open or newest one"), required: use == .changes)]) + args
+        let all = (use == .none ? [] : [Arg("project", .text, projectHelp + (use == .changes ? "" : "; else the open or newest one"), required: use == .changes)]) + args
         let w = all.map(\.name.count).max() ?? 0
         for a in all {
             var h = a.help
