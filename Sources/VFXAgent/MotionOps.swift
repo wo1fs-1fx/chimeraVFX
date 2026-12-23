@@ -923,8 +923,8 @@ enum Motion {
     static func give(_ names: [String], _ clips: [Clip], _ c: Comp, _ call: Call, in p: inout Project, _ move: ([String], Clip, inout Project) throws -> [String]) throws -> (done: [(clip: ID, changes: [String])], odd: [Clip]) {
         var done: [(clip: ID, changes: [String])] = [], odd: [Clip] = []
         for (title, named) in Titles.each(clips, c) {
-            // (Letters that come one by one are the text's own business.)
-            let whole = title.isEmpty ? [] : try names.filter { let m = try preset($0); return m.kinds != [.text] && m.kinds.contains(.shape) }, own = names.filter { !whole.contains($0) }
+            // (Letters that come one by one are the text's own business, and an outline that draws itself is the shape's.)
+            let whole = title.isEmpty ? [] : try names.filter { let m = try preset($0); return m.kinds != [.text] && m.kinds != [.shape] && m.kinds.contains(.shape) }, own = names.filter { !whole.contains($0) }
             for k in named where !own.isEmpty {
                 let list = clips.count > 1 ? try own.filter { try preset($0).kinds.contains(k.kind) } : own
                 if list.count < own.count { odd.append(k) }
