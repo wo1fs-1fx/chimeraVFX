@@ -3,13 +3,14 @@ import CoreGraphics
 import Foundation
 import Testing
 @testable import VFXCore
+@testable import VFXEffects
 @testable import VFXRender
 import VideoToolbox
 
 /// Small films in which something moves in a way that is known. It has to be found where it is, and the end of it has to be noticed.
 @Suite(.serialized) final class TrackingTests {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tracking-\(UUID().uuidString)")
-    init() throws { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    init() throws { EffectLibrary.install(); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     deinit { try? FileManager.default.removeItem(at: folder) }
 
     // MARK: Films
@@ -29,8 +30,8 @@ import VideoToolbox
     }
 
     /// A thing 70 pixels wide and 60 high with a pattern and a bright green dot in its middle goes its way over a room full of boxes. From `cut` on it
-    /// is another room; `over` draws what is in front.
-    func film(_ frames: Int, cut: Int? = nil, over: (Int, CGContext) -> Void = { _, _ in }, _ way: (Int) -> Spot?) throws -> MediaItem {
+    /// is another room; `over` draws what is in front, and `shake` is how far the camera pushes all of it.
+    func film(_ frames: Int, cut: Int? = nil, shake: ((Int) -> Vec2)? = nil, over: (Int, CGContext) -> Void = { _, _ in }, _ way: (Int) -> Spot?) throws -> MediaItem {
         let u = folder.appendingPathComponent("\(UUID().uuidString).mov"), w = try AVAssetWriter(url: u, fileType: .mov), all = CGRect(x: 0, y: 0, width: Self.wide, height: Self.high)
         // Without the video hardware, which breaks down now and then when many programs want it.
         let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Self.wide, AVVideoHeightKey: Self.high, AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 6_000_000],
@@ -48,9 +49,11 @@ import VideoToolbox
             let g = try #require(CGContext(data: CVPixelBufferGetBaseAddress(b), width: Self.wide, height: Self.high, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
             // From the upper left corner, like everything here.
             g.translateBy(x: 0, y: all.height); g.scaleBy(x: 1, y: -1)
-            let isOther = cut.map { i >= $0 } ?? false
-            g.setFillColor(CGColor(gray: isOther ? 0.8 : 0.3, alpha: 1)); g.fill(all)
-            Self.pattern(g, isOther ? 77 : 3, all, 60, 20...90)
+            let isOther = cut.map { i >= $0 } ?? false, push = shake?(i) ?? .zero, room = shake == nil ? all : all.insetBy(dx: -30, dy: -30)
+            g.saveGState()
+            g.translateBy(x: push.x, y: push.y)
+            g.setFillColor(CGColor(gray: isOther ? 0.8 : 0.3, alpha: 1)); g.fill(room)
+            Self.pattern(g, isOther ? 77 : 3, room, 60, 20...90)
             if let s = way(i) {
                 g.saveGState()
                 g.translateBy(x: s.x, y: s.y); g.rotate(by: s.turn * .pi / 180); g.scaleBy(x: s.size, y: s.size)
@@ -61,6 +64,7 @@ import VideoToolbox
                 g.setFillColor(CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)); g.fillEllipse(in: CGRect(x: -7, y: -7, width: 14, height: 14))
                 g.restoreGState()
             }
+            g.restoreGState()
             over(i, g)
             CVPixelBufferUnlockBaseAddress(b, [])
             while !v.isReadyForMoreMediaData, w.status == .writing { usleep(500) }
@@ -136,9 +140,11 @@ import VideoToolbox
 
     /// The dot in the thing's middle is looked for in the finished picture: that is where what follows has to be.
     @Test func itIsRightWhateverIsDoneToTheClip() throws {
-        let film = try film(60) { Spot(x: 250 + 3 * Double($0), y: 160 + 30 * sin(Double($0) / 9)) }, engine = RenderEngine(media: MediaPool())
-        func check(_ what: String, _ change: (inout Clip, inout Comp) -> Void) throws {
-            let (p, c) = try project(film, width: 800, height: 450, change), k = c.clips.first { $0.id == "c1" }!, mid = c.snapToFrame(k.start + k.duration / 2)
+        func way(_ n: Int) -> Spot { Spot(x: 250 + 3 * Double(n), y: 160 + 30 * sin(Double(n) / 9)) }
+        let still = try film(60, way), engine = RenderEngine(media: MediaPool())
+        engine.patience = 60
+        @discardableResult func check(_ what: String, _ film: MediaItem? = nil, _ change: (inout Clip, inout Comp) -> Void) throws -> [Vec2] {
+            let (p, c) = try project(film ?? still, width: 800, height: 450, change), k = c.clips.first { $0.id == "c1" }!, mid = c.snapToFrame(k.start + k.duration / 2)
             func dot(_ t: Double) throws -> Vec2? {
                 let i = try #require(RenderEngine.image(try engine.render(p, comp: c.id, at: t, scale: 1).texture)), w = i.width, h = i.height
                 var b = [UInt8](repeating: 0, count: w * h * 4), x = 0.0, y = 0.0, n = 0.0
@@ -148,13 +154,14 @@ import VideoToolbox
                 return n > 40 ? Vec2(x / n - Double(w) / 2, y / n - Double(h) / 2) : nil
             }
             let start = try #require(try dot(mid), "\(what): no dot"), found = try follow(p, start, at: mid, size: Vec2(90, 80))
-            var seen = 0
+            var seen: [Vec2] = []
             for t in stride(from: k.start, to: k.end - 0.01, by: k.duration / 9).map({ c.snapToFrame($0) }) {
                 guard let d = try dot(t), let q = found.places.first(where: { abs($0.t - t) < 0.005 }) else { continue }
-                seen += 1
+                seen.append(d)
                 #expect((q.position - d).length < 1.2, "\(what), \(t): \(q.position) instead of \(d)")
             }
-            #expect(seen >= 7, "\(what): \(seen)")
+            #expect(seen.count >= 7, "\(what): \(seen.count)")
+            return seen
         }
         try check("larger, turned and moving") { k, _ in
             k.start = 0.5
@@ -165,6 +172,11 @@ import VideoToolbox
         }
         try check("at half speed") { k, _ in k.speed = 0.5; k.duration = 4 }
         try check("slowly, with new pictures in between") { k, _ in k.speed = 0.25; k.duration = 8; k.slowMotion = .opticalFlow }
+        // By hand: the camera trembles by up to nine pixels, and Steady takes that out, picture by picture.
+        let shaky = try self.film(60, shake: { let t = Double($0); return Vec2(6 * sin(t * 0.9) + 3 * sin(t * 1.9 + 1), 5 * sin(t * 1.1 + 2) + 3 * sin(t * 2.3)) }, way), steady = [Effect(id: "s", type: "steady")]
+        let raw = try check("filmed by hand", shaky) { _, _ in }, calm = try check("steadied", shaky) { k, _ in k.effects = steady }
+        #expect(raw.count == calm.count && zip(raw, calm).contains { ($0 - $1).length > 5 }, "It wasn't steadied.")
+        try check("steadied and slow, with new pictures in between", shaky) { k, _ in k.effects = steady; k.speed = 0.5; k.duration = 4; k.slowMotion = .opticalFlow }
         try check("backwards, and cropped") { k, _ in k.reversed = true; k.props["cropLeft"] = Prop(.number(10)) }
         try check("following something itself") { k, c in
             var n = Clip(id: "n", kind: .null, name: "Null", lane: 1, duration: 2), r = Prop(.number(0))

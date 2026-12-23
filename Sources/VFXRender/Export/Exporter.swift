@@ -111,10 +111,12 @@ public final class Exporter: @unchecked Sendable {
         do {
             guard progress(0) else { throw stopped }
             let engine = RenderEngine(media: media, sound: sound, subjects: subjects)
+            engine.patience = .infinity
             let stop = plan.frames > 0 ? ChimeraFX.workAhead(project, plan.comp.id, from: plan.start) : {}
             defer { stop() }
             // The last bit is for closing the file.
             func tick(_ x: Double) throws { guard progress(min(x, 0.99)) else { throw stopped } }
+            try Steadying.shared.finish(project, plan.comp.id) { try tick(0) }
             var broken = 0
             func rest() throws { for _ in 0..<10 { try tick(0); Thread.sleep(forTimeInterval: 0.1) } }
             // Frames that need the one before them can't be drawn again alone, so after a loss the whole file is. (Movies go back to that frame.)

@@ -36,8 +36,8 @@ public enum Tracking {
 
     /// The box around a part of a clip's picture, as it lies on the frame at a moment. The part is given from 0 to 1, from the upper left corner.
     public static func mark(around b: CGRect, in k: Clip, _ e: Evaluator, at t: Double) -> Mark? {
-        let eye = Eye(clip: k, e: e, size: Vec2(1, 1))
-        guard let m = eye.seen(Vec2(b.midX, b.midY), t), let x = eye.seen(Vec2(b.maxX, b.midY), t), let y = eye.seen(Vec2(b.midX, b.maxY), t) else { return nil }
+        let eye = Eye(clip: k, e: e, size: Vec2(1, 1), calm: Steadying.shared.places(of: k, e))
+        guard let m = eye.seen(Vec2(b.midX, b.midY), nil, t), let x = eye.seen(Vec2(b.maxX, b.midY), nil, t), let y = eye.seen(Vec2(b.midX, b.maxY), nil, t) else { return nil }
         return Mark(middle: m, size: Vec2((x - m).length * 2, (y - m).length * 2), at: t)
     }
 
@@ -57,7 +57,7 @@ public enum Tracking {
         // The largest that is worth it: what is a tenth of a pixel off there, nobody sees.
         let shown = Vec2(Double(max(2, m.width)), Double(max(2, m.height))), small = min(1, 1920 / max(shown.x, shown.y))
         let w = max(8, Int((shown.x * small / 2).rounded()) * 2), h = max(8, Int((shown.y * small / 2).rounded()) * 2), size = Vec2(Double(w), Double(h))
-        let eye = Eye(clip: k, e: e, size: size)
+        let eye = Eye(clip: k, e: e, size: size, calm: Steadying.shared.places(of: k, e, stop: stop))
 
         // The box as the file's picture sees it.
         let now = c.rate.time(ofFrame: at)
@@ -89,7 +89,7 @@ public enum Tracking {
             guard let q = poses[n] else { return nil }
             let c0 = cos(turn), s0 = sin(turn), a = q.a * c0 + q.b * s0, b = q.b * c0 - q.a * s0
             func moved(_ v: Vec2) -> Vec2 { Vec2(q.x + a * v.x - b * v.y, q.y + b * v.x + a * v.y) }
-            guard let o = eye.seen(moved(.zero), t), let r = eye.seen(moved(x), t), let d = eye.seen(moved(y), t) else { return nil }
+            guard let o = eye.seen(moved(.zero), n, t), let r = eye.seen(moved(x), n, t), let d = eye.seen(moved(y), n, t) else { return nil }
             return [o, r, d]
         }
         for (i, f) in (first...last).enumerated() {
@@ -141,10 +141,21 @@ public enum Tracking {
     /// From the picture of a file to the composition and back.
     private struct Eye {
         let clip: Clip, e: Evaluator, size: Vec2
+        /// Where each picture is put when the clip is steadied.
+        let calm: ((Int?, Double) -> Moved?)?
         private func plane(_ t: Double) -> Placement3D? { Stage.placement(clip, e, time: t) }
-        /// A point of the file's picture, from its upper left corner, on the frame.
-        func seen(_ q: Vec2, _ t: Double) -> Vec2? { plane(t).flatMap { p in p.project(Vec2((q.x / size.x - 0.5) * p.size.x, (q.y / size.y - 0.5) * p.size.y)) } }
-        func under(_ q: Vec2, _ t: Double) -> Vec2? { plane(t).flatMap { p in p.unproject(q).map { Vec2(($0.x / p.size.x + 0.5) * size.x, ($0.y / p.size.y + 0.5) * size.y) } } }
+        /// A point of one of the file's pictures, from its upper left corner, on the frame. Without a number: of the one that shows then.
+        func seen(_ q: Vec2, _ n: Int?, _ t: Double) -> Vec2? {
+            var u = Vec2(q.x / size.x, q.y / size.y)
+            if let m = calm?(n, t - clip.start) { u = m(u) }
+            return plane(t).flatMap { p in p.project(Vec2((u.x - 0.5) * p.size.x, (u.y - 0.5) * p.size.y)) }
+        }
+        func under(_ q: Vec2, _ t: Double) -> Vec2? {
+            guard let p = plane(t), let on = p.unproject(q) else { return nil }
+            var u = Vec2(on.x / p.size.x + 0.5, on.y / p.size.y + 0.5)
+            if let m = calm?(nil, t - clip.start) { u = m.filmed(u) }
+            return Vec2(u.x * size.x, u.y * size.y)
+        }
     }
 
     /// Where it went from the first picture on: for each picture it was seen in, or must have been.

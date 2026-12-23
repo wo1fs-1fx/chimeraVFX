@@ -71,9 +71,10 @@ public enum ChimeraFX {
     static let background = DispatchQueue(label: "ChimeraFX", qos: .utility)
     private static let calls = OSAllocatedUnfairLock(initialState: 0)
 
-    /// Gets the looks and the shaders of a project ready in the background, and the list of looks to choose from, so that neither playback
+    /// Gets the looks and the shaders of a project ready in the background, what is known of shaky footage, and the list of looks to choose from, so that neither playback
     /// nor a menu has to wait for them. For when a project was opened or changed; what is ready already costs nothing. What shows near `t` comes first.
     public static func prepare(_ project: Project, at t: Double = 0) {
+        Steadying.shared.prepare(project)
         let call = calls.withLock { n in n += 1; return n }
         background.async {
             // (In the middle of a drag the next call is there already.)

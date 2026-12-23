@@ -159,6 +159,11 @@ to agents tell what is missing. `.sound` and `.subject` among the assets are kno
 `follows: { $0["pulse"] > 0 ? [.beats] : [] }`. `[.beats, .sound]` means that either will do; for a setting with the id `beat` that is `EffectNeed.whenBeat()`.
 Leave out what only adds a little by default. A test (`NeedsTests`) compares this with what the picture really follows.
 
+What has to know more frames than the one it is on finds that out ahead, away from the frames. Steady does: `Steadying` looks through what clips show of their footage as soon
+as a project has the effect, in pieces of 240 frames that stay on the disk, and stops when nothing needs them any more. Until all of a shot is known the picture stays as it is, a note
+of the effect (`ctx.notes`) says how far it is, and the frame counts as `unfinished`: it is drawn again after `ChimeraFX.ready`. Exports wait. The effect draws nothing itself. The
+footage is moved where it is read (`SourceFrame.moved`), so it is sampled once, and whatever is found in a frame (somebody to cut out, faces) has to be moved the same way.
+
 ## Room around the picture
 
 Shadows, outlines and glows need space on clips that don't fill the frame (titles, cutouts): `margin: { $0["radius"] * 2 }`, in reference pixels.
@@ -174,8 +179,8 @@ when the closure gives 0, which can make an effect jump when a slider leaves 0: 
 - `stage:` what it is shown on: `.picture` (a harbor city with someone looking at it), `.moments` (the same, several moments side by side, for what flashes or goes dark),
   `.walking` (always that scene and never the person's own clip, for what only shows on things that move by themselves),
   `.cutout` (only the person, in front of something light), `.dark` (the person in the dark, for effects made of light), `.title` (a word), `.upright` (an upright clip with room at its sides). For tools that take something
-  away: `.greenScreen`, `.edge` (a cutout up close), `.close` (a close-up, a little soft), `.face`, `.noisy` (one full of specks), `.flickering` (light that jumps); these
-  always show before and after. For effects with a memory the person walks from side to side.
+  away: `.greenScreen`, `.edge` (a cutout up close), `.close` (a close-up, a little soft), `.face`, `.noisy` (one full of specks), `.flickering` (light that jumps),
+  `.shaky` (a camera that trembles); these always show before and after. For effects with a memory the person walks from side to side.
 - `poster:` the second that shows best (1 unless told otherwise). For transitions, how far through: 0.3.
 - `showcase: ["amount": 80]` settings for this picture only, when the default ones change little. Corrections (color, keying, sharpness) then show before
   and after.

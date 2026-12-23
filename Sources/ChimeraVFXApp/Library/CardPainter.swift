@@ -33,7 +33,7 @@ enum CardManner {
             guard let def = EffectRegistry.shared[id], def.kind != .audio else { return .compares }
             if calm, def.stage == .moments { return .stands }
             if calm, def.stage == .flickering { return .compares }
-            if def.plays { return .plays }
+            if def.plays || def.stage == .shaky { return .plays }
             if def.stage.compares { return .compares }
             // Where the picture itself is moved around, half and half would only look broken.
             if [.distort, .blur, .trippy, .frame].contains(def.category), let main = def.main { return .sweeps(main) }
@@ -103,6 +103,7 @@ final class CardPainter: @unchecked Sendable {
 
     init() {
         engine = RenderEngine(media: easel, subjects: CardPainter.subjects)
+        engine.patience = 0
         scene = EffectPreview(engine: engine)
         scene.draft = true
     }
@@ -198,6 +199,8 @@ final class CardPainter: @unchecked Sendable {
             }
             // Light that jumps is only seen next to light that doesn't.
             if def.stage == .flickering { return try scene.halves(def, values: values, width: CardPainter.width, height: CardPainter.height, at: def.poster + t) }
+            // So is a camera that trembles.
+            if def.stage == .shaky { return try preview(b, for: def).halves(def, values: values, width: CardPainter.width, height: CardPainter.height, at: def.poster + t) }
             return try preview(b, for: def).image(def, values: values.merging(over) { $1 }, width: CardPainter.width, height: CardPainter.height, at: def.poster + t, progress: progress)
         case .stack(let id): return try stack(id, on: b, at: CardPainter.moment + t)
         case .title(let id):

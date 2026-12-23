@@ -61,6 +61,7 @@ enum Guide {
     - Titles have at most six words, are big, stay inside the frame, and stay for a second plus 0.3 for each word.
     - Movement speeds up and slows down (an ease). Only slow zooms over a whole clip are linear.
     - One look for all of it, one kind of transition, one or two strong effects where they matter. Most cuts need nothing.
+    - Nothing shakes that shouldn't: add_effect with "effect": "steady" calms what was filmed by hand, and pans stay.
     - No black bars: fit_media. Music under a voice at 25 to 35 percent, or with the effect ducking.
     - It ends on purpose: with the music, a last title or a fade (add_transition with "at": "end").
     """
