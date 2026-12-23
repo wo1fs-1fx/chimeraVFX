@@ -181,6 +181,10 @@ import VFXRender
         #expect(b.engine.run(["op": "add_markers", "project": "trip", "at": 1], who: "x").project == "trip")
         #expect(b.engine.run(["op": "add_markers", "project": "current", "at": 1], who: "x").message.contains("No project is open"))
         #expect(Bench().engine.run(["op": "read_project"], who: "x").message.contains("no projects yet"))
+        // A file can be looked at all the same.
+        let seen = Bench().engine.run(["op": "look_at_media", "media": .string(Material.beach.path)], who: "x")
+        #expect(seen.ok && seen.picture != nil, "\(seen.message)")
+        #expect(Bench().engine.run(["op": "look_at_media", "media": "beach.mov"], who: "x").message.contains("no projects yet"))
     }
 
     @Test func nothingIsDroppedInSilence() throws {
@@ -229,6 +233,10 @@ import VFXRender
         #expect(try c("apply_motion trip c1 pop out")["motion"] == "pop out")
         #expect(try c("import-media nope /a.mov")["project"] == "nope")
         #expect(try c("undo") == ["op": "undo"])
+        // A path is a file and never the project, even where a project has to be named.
+        #expect(try c("analyze_media /a/b.mov") == ["op": "analyze_media", "media": "/a/b.mov"])
+        #expect(try c("look_at_media clips/b.mov 2") == ["op": "look_at_media", "media": "clips/b.mov", "time": "2"])
+        #expect(try c("import_media ~/a.mov /b.mov") == ["op": "import_media", "files": ["~/a.mov", "/b.mov"]])
         #expect(try c("remove_silence trip --keep c1 --padding=0.2") == ["op": "remove_silence", "project": "trip", "keep": "c1", "padding": "0.2"])
         #expect(try c("import_media trip a.mov --describe") == ["op": "import_media", "project": "trip", "files": ["a.mov"], "describe": true])
         #expect(throws: CommandError.self) { try c("add_txt trip x") }

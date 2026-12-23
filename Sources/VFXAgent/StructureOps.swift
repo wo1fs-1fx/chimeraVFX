@@ -34,7 +34,7 @@ extension Op {
             Arg("threshold", .number, "What counts as silence, in dB, like -38 (-30 cuts more); what suits each recording without it", aliases: ["level", "db"]), Arg("minimum", .time, "Shortest pause to cut; 0.5 seconds without it", aliases: ["min", "min_duration", "min_silence"]),
             Arg("padding", .time, "Quiet that stays around the words; 0.12 seconds without it", aliases: ["margin", "pad"]), Arg("keep", .clips, "Clips that stay whole, like the music"), .comp,
         ], aliases: ["cut_silence", "jump_cut", "jump_cuts", "delete_silence", "tighten"], order: ["clip"], example: ["clip": "c1"], run: Structure.silence),
-        Op("cut_to_beat", .structure, .changes, "Makes a whole montage in one go: photos and videos cut to the beat of a song, with their best moments and gentle movement", [
+        Op("cut_to_beat", .structure, .changes, "Makes a whole montage in one go: photos and videos cut to the beat of a song, with their best moments", [
             Arg("media", .media, "What it shows, in this order; all videos and pictures of the project without it", aliases: ["clips", "files", "videos", "images", "items", "sources"]),
             Arg("music", .media, "The song: media id, name or path; the one in the project without it", aliases: ["song", "audio", "track", "soundtrack"]),
             Arg("duration", .time, "Seconds; fitting the material without it", aliases: ["length"]), Arg("every", .text, "\"energy\" (default), or cut every so many beats, like 2; without a song a beat is half a second", aliases: ["beats", "beats_per_cut", "rhythm", "cuts", "cut_every", "cut_on", "beats_per_shot", "beat_interval", "interval", "pace"]),

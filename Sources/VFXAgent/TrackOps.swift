@@ -14,7 +14,7 @@ extension Op {
             Arg("point", .value, "Or only its middle: \"46%, 36%\"", aliases: ["position", "center", "spot", "xy", "location"]),
             Arg("follow", .choice(["face", "person"]), "Finds it by itself, without a box: the largest face, or the main person, animal or thing", aliases: ["what", "subject", "find", "object", "target"]),
             Arg("at", .time, "The moment of the timeline at which the box is right: the one of the render_frame it was measured in", aliases: ["time", "moment", "t"]),
-            Arg("attach", .clips, "The clips that go with it from now on: they hang on an invisible clip that follows it. They keep the place beside it that they have at that moment", aliases: ["clips", "attached", "followers", "children", "stick", "with", "title", "sticker", "attach_to"]),
+            Arg("attach", .clips, "The clips that go with it from now on. They keep the place beside it that they have at that moment", aliases: ["clips", "attached", "followers", "children", "stick", "with", "title", "sticker", "attach_to"]),
             Arg("place", .choice(["on", "above", "below", "left", "right"]), "Puts them on it or beside it; they stay where they are without it", aliases: ["side", "where"]),
             Arg("effect", .text, "An effect or mask of the video whose center goes with it: \"censor\", \"mask\"", aliases: ["effects", "mask", "property"]),
             Arg("scale", .flag, "They also get larger and smaller with it", aliases: ["grow", "resize"]), Arg("rotation", .flag, "They also turn with it", aliases: ["rotate", "turn"]),

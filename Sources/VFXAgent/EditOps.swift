@@ -10,7 +10,7 @@ extension Arg {
 extension Op {
     static let editOps: [Op] = [
         // (What people ask for goes first: “half as loud” and “half speed” went to tools with such words in their names.)
-        Op("set", .clips, .changes, "Changes clips that are there. How loud: volume 50 is half as loud. How fast: speed 0.5 is half speed, slow motion. What a text says: text. And position, scale, rotation, opacity, crop…, text and shape properties, name, blend, fit, start, duration, lane, muted, enabled, parent…", [
+        Op("set", .clips, .changes, "Changes clips. How loud: volume 50 is half as loud. How fast: speed 0.5 is half speed, slow motion. What a text says: text. And position, scale, rotation, opacity, crop, blend, fit, start, duration, lane, muted, enabled, all text and shape properties", [
             .clips,
             // (The values in it change nothing: small models send an example as it is, and had two videos blended and see-through that way.)
             Arg("set", .object, "What to change, like {\"scale\": 100, \"opacity\": 100, \"blend\": \"normal\"}. \"+=10\" adds. Effect settings: \"glow.amount\"", aliases: ["props", "properties", "values", "changes", "settings", "property_values"]),
@@ -81,7 +81,7 @@ extension Op {
             // "to": "front" is a lane, not a time.
             if given["lane"] == nil, let w = given["to"]?.text, let l = ["front": "front", "top": "front", "forward": "front", "above": "front", "back": "back", "bottom": "back", "backward": "back", "behind": "back", "below": "back"][Easing.key(w)] { (given["lane"], given["to"]) = (.string(l), nil) }
         }, run: Editing.move),
-        Op("delete_clips", .clips, .changes, "Takes clips out of the video: pictures, texts, the music. The main lane closes the gap", [
+        Op("delete_clips", .clips, .changes, "Removes clips: videos, texts, music. The main lane closes the gap", [
             .clips, Arg("ripple", .flag, "true: later clips on their lanes close up too. false: the main lane keeps a gap", aliases: ["close_gap"]), .comp,
         ], aliases: ["delete_clip", "remove_clip", "remove_clips", "delete", "remove", "clear_clips"], order: ["clip"], example: ["clip": "c2, c5"], run: Editing.delete),
         Op("delete_range", .clips, .changes, "Cuts a piece out of the middle of the video, on all lanes. What comes after closes up", [
@@ -109,7 +109,7 @@ extension Op {
         ], aliases: ["freeze", "hold_frame", "still"], order: ["clip", "at", "duration"], example: ["clip": "c1", "at": 3, "duration": 1.5], run: Editing.freeze),
         Op("reverse", .clips, .changes, "Plays clips backwards, or forwards again", [.clips, Arg("on", .flag, "true is backwards, false forwards; the other way round without it", aliases: ["reversed", "backwards"]), .comp],
            aliases: ["reverse_clip", "play_backwards"], order: ["clip"], example: ["clip": "c2"], run: Editing.reverse),
-        Op("speed_ramp", .clips, .changes, "Lets the speed of a video change while it plays, like fast, slow, fast again. The same speed all through, like half speed, is set with \"speed\": 0.5", [
+        Op("speed_ramp", .clips, .changes, "Lets the speed of a video change while it plays: fast, slow, fast again. One speed all through, like half speed, is set with \"speed\": 0.5", [
             .clip, Arg("style", .choice(["hero", "fast_to_slow", "slow_to_fast", "pulse"]), "hero: fast, slow in the middle, fast", aliases: ["preset", "type"]),
             Arg("points", .list, "Instead of a style: speeds at seconds of the clip, like {\"time\": 0, \"speed\": 2}, or at parts of its footage: {\"time\": \"50%\", \"speed\": 0.4}", aliases: ["keyframes", "ramp", "speeds", "keys"]),
             Arg("smooth", .flag, "true (default): glides from one speed to the next. false: jumps"),

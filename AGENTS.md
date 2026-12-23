@@ -327,7 +327,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `import_media` | `files`, `describe?`, `convert?` | Brings videos, pictures, sound or whole folders into a project, and says what is in them. add_clip then puts them on the timeline |
 | `list_media` | `query?` | The media of a project with sizes, lengths and what they show |
 | `look_at_media` | `media?`, `time?`, `count?` | A picture of a media file: frames from all of a video side by side, or one moment; of several files ("all") a row each. Look before you cut |
-| `analyze_media` | `media?`, `find?`, `language?`, `markers?`, `bpm?` | Finds the beats and loud parts of music; the shots of a video, what they show and its best moments; pauses, speech and what is said |
+| `analyze_media` | `media?`, `find?`, `language?`, `markers?`, `bpm?` | Finds the beats of music, the shots and best moments of a video, pauses, speech and what is said |
 | `remove_media` | `media`, `clips?` | Takes media out of the project. The files themselves stay on the disk |
 | `relink_media` | `media`, `file` | Connects media to its file again after the file was moved, or swaps it for another file |
 
@@ -336,19 +336,19 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | command | arguments | what it does |
 |---|---|---|
 | `add_clip` | `media`, `at?`, `after?`, `before?`, `lane?`, `how?`, `in?`, `out?`, `duration?`, `end?`, `speed?`, `volume?`, `fit?`, `motion?`, `effect?` | Puts media on the timeline: at the end of the main lane, or where you say. Several files follow each other. Sound goes below, from the start. Properties like scale or opacity can be given too |
-| `add_text` | `text`, `at?`, `duration?`, `end?`, `position?`, `size?`, `color?`, `font?`, `motion?`, `lane?`, `effect?` | Puts a new text over the video; what one says that is there is changed with set. Any text property can be given: size, font, weight, color, position, strokeWidth, boxColor… |
+| `add_text` | `text`, `at?`, `duration?`, `end?`, `position?`, `size?`, `color?`, `font?`, `motion?`, `lane?`, `effect?` | Puts a new text over the video (set changes one that is there). Any text property can be given: weight, strokeWidth, boxColor… |
 | `add_title` | `title?`, `texts?`, `at?`, `duration?`, `end?`, `position?`, `scale?`, `color?`, `lane?` | Puts a designed, animated title on the video: lower thirds, openers, captions, credits |
 | `list_titles` | `query?` | The title designs with their fields |
 | `add_shape` | `shape?`, `at?`, `duration?`, `end?`, `position?`, `size?`, `from?`, `to?`, `fill?`, `stroke?`, `strokeWidth?`, `motion?`, `lane?` | Puts a shape over the video: rectangle, ellipse, line, arrow, star, heart, bubble… Any shape property can be given |
 | `add_solid` | `color?`, `duration?`, `at?`, `after?`, `before?`, `lane?`, `how?`, `end?` | Puts a full frame of one color on the timeline, for backgrounds and pauses |
 | `add_adjustment` | `effect?`, `look?`, `at?`, `duration?`, `end?`, `lane?` | Puts an adjustment clip on top: its effects change everything below it |
 | `add_generator` | `generator`, `settings?`, `preset?`, `at?`, `duration?`, `end?`, `after?`, `before?`, `lane?`, `how?` | Puts a moving picture on the timeline that needs no file: gradient, clouds, aurora, starfield, synthHorizon, neonTunnel, confetti, audioBars, countdown… (list_effects, kind generator) |
-| `set` | `clip`, `set?`, `at?` | Changes clips that are there. How loud: volume 50 is half as loud. How fast: speed 0.5 is half speed, slow motion. What a text says: text. And position, scale, rotation, opacity, crop…, text and shape properties, name, blend, fit, start, duration, lane, muted, enabled, parent… |
+| `set` | `clip`, `set?`, `at?` | Changes clips. How loud: volume 50 is half as loud. How fast: speed 0.5 is half speed, slow motion. What a text says: text. And position, scale, rotation, opacity, crop, blend, fit, start, duration, lane, muted, enabled, all text and shape properties |
 | `get_clip` | `clip` | Everything about a clip: times, source, all properties with units, keyframes, effects with their settings |
 | `split` | `at`, `clip?` | Cuts clips in two at one or more times. The left part keeps its id |
 | `trim` | `clip`, `start?`, `end?`, `duration?`, `in?`, `out?`, `ripple?` | Makes a clip shorter or longer: what is between its new start and end stays. To take a piece out of the middle use delete_range |
 | `move` | `clip`, `to?`, `by?`, `after?`, `before?`, `lane?` | Moves clips to another time, place in the row or lane |
-| `delete_clips` | `clip`, `ripple?` | Takes clips out of the video: pictures, texts, the music. The main lane closes the gap |
+| `delete_clips` | `clip`, `ripple?` | Removes clips: videos, texts, music. The main lane closes the gap |
 | `delete_range` | `from`, `to`, `keep?` | Cuts a piece out of the middle of the video, on all lanes. What comes after closes up |
 | `duplicate` | `clip`, `to?`, `count?`, `lane?` | Copies clips with everything on them |
 | `slip` | `clip`, `by?`, `in?` | Shows an earlier or later part of the file without moving the clip |
@@ -358,7 +358,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `detach_audio` | `clip` | Puts the sound of videos on a lane of its own, where it can be cut or moved alone. Edits of the picture take it along |
 | `freeze_frame` | `clip`, `at`, `duration?` | Holds one frame of a video for a while; the rest plays on after it |
 | `reverse` | `clip`, `on?` | Plays clips backwards, or forwards again |
-| `speed_ramp` | `clip`, `style?`, `points?`, `smooth?`, `slowMotion?` | Lets the speed of a video change while it plays, like fast, slow, fast again. The same speed all through, like half speed, is set with "speed": 0.5 |
+| `speed_ramp` | `clip`, `style?`, `points?`, `smooth?`, `slowMotion?` | Lets the speed of a video change while it plays: fast, slow, fast again. One speed all through, like half speed, is set with "speed": 0.5 |
 | `replace_media` | `clip`, `media`, `in?` | Puts another file into a clip; its place, movement and effects stay |
 
 ### Motion
@@ -412,10 +412,10 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `remove_markers` | `markers` | Takes markers off the timeline |
 | `add_captions` | `captions?`, `style?`, `words?`, `clip?`, `language?`, `offset?`, `replace?` | Puts subtitles on the video, from an SRT or VTT file, its text, a list, or from what is said in it. Text properties can be given |
 | `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?` | Cuts the pauses out of speech (jump cuts), on all lanes. Music under it and pictures put over it stay whole |
-| `cut_to_beat` | `media?`, `music?`, `duration?`, `every?`, `music_start?`, `transition?`, `motion?`, `look?`, `fit?`, `speed?`, `keep_sound?`, `replace?` | Makes a whole montage in one go: photos and videos cut to the beat of a song, with their best moments and gentle movement |
+| `cut_to_beat` | `media?`, `music?`, `duration?`, `every?`, `music_start?`, `transition?`, `motion?`, `look?`, `fit?`, `speed?`, `keep_sound?`, `replace?` | Makes a whole montage in one go: photos and videos cut to the beat of a song, with their best moments |
 | `fit_media` | `clip?`, `style?`, `blur?` | Fills the bars around clips of another shape: with a blurred copy, or by cropping |
-| `match_loudness` | `clip?`, `loudness?` | Makes clips equally loud, as loud as videos on the web. Louder or quieter than now is set with "volume" |
-| `duck_music` | `clip?`, `under?`, `amount?` | Turns music down only while somebody speaks, and up again in the pauses. Quieter all through is set with "volume" |
+| `match_loudness` | `clip?`, `loudness?` | Makes clips equally loud, as loud as videos on the web. Louder or quieter than now: set "volume" |
+| `duck_music` | `clip?`, `under?`, `amount?` | Turns music down while somebody speaks, and up again in the pauses. Quieter all through: set "volume" |
 | `fit_cuts_to_beats` | `clip?` | Moves the cuts of the main lane to the nearest beats of the music |
 | `end_with_picture` |  | Ends music with the last picture, fading out over two seconds |
 

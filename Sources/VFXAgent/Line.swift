@@ -51,7 +51,9 @@ public enum Line {
             let open = op.order.filter { o[$0] == nil }, many = open.last.flatMap(op.arg).map { $0.kind == .files || $0.kind == .clips } ?? false
             // A word too many can only be the project, even one that isn't there: then the answer says which are. Where a project has to be
             // named it comes first, unless the only word is something the command can't do without.
-            let extra = project == nil && op.use == .changes ? free.count > 1 || !(open.first.flatMap(op.arg)?.required ?? false) : !many && free.count > open.count
+            // (A path is a file: no project is named like that.)
+            let path = free.first.map { ($0.contains("/") || $0.hasPrefix("~")) && !$0.hasSuffix(".json") } ?? false
+            let extra = path ? false : project == nil && op.use == .changes ? free.count > 1 || !(open.first.flatMap(op.arg)?.required ?? false) : !many && free.count > open.count
             if !free.isEmpty, isProject(free[0]) || extra { o["project"] = .string(free.removeFirst()) } else if let project { o["project"] = .string(project) }
         }
         for a in op.order where o[a] == nil && !free.isEmpty {

@@ -24,7 +24,7 @@ extension Op {
             Arg("time", .time, "One moment of a video, in its own seconds", aliases: ["at", "second"]),
             Arg("count", .integer, "How many frames of a video side by side; 12 without it", aliases: ["frames", "n"]),
         ], aliases: ["view_media", "preview_media", "inspect_media", "see_media"], order: ["media", "time"], example: ["media": "beach.mov"], run: Media.look),
-        Op("analyze_media", .media, .changes, "Finds the beats and loud parts of music; the shots of a video, what they show and its best moments; pauses, speech and what is said", [
+        Op("analyze_media", .media, .changes, "Finds the beats of music, the shots and best moments of a video, pauses, speech and what is said", [
             .media(orElse: "Not needed when there is only one song"),
             Arg("find", .text, "beats, energy (calm and loud parts), scenes (cuts), content (what shots show, best moments), silence, sounds (speech, music…), words (what is said) or all; what fits the file without it", aliases: ["what", "type", "analysis", "kind"]),
             Arg("language", .text, "Of the words, like \"en-US\" or \"de\"; that of the Mac without it", aliases: ["lang", "locale"]),
@@ -276,7 +276,9 @@ enum Media {
     }
 
     static func look(_ call: Call) throws -> CommandResult {
-        let p = try call.project()
+        // A file can be looked at before there is any project.
+        let alone = try call["project"] == nil && call["media"]?.text?.contains("/") ?? false && call.draft == nil && call.engine.host.projects().isEmpty
+        let p = try alone ? Project(id: "none", name: "None") : call.project()
         if let all = try several(call, p) { return try rows(all, p, call) }
         let m = try one(call, p, looks: true), tools = call.engine.tools
         if m.kind == .audio {
