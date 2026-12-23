@@ -1,3 +1,4 @@
+import Foundation
 import VFXCore
 
 /// Movements by the words people, style sheets and other editors have for them: "bounceIn", "fadeInUp", "slide in from left", "slow zoom out",
@@ -103,6 +104,27 @@ enum MotionWords {
 
     /// "fade", "Fade effect": without a word about which of the two.
     static func isBareFade(_ s: String) -> Bool { let w = words(Op.words(s)).filter { !["effect", "animation", "motion", "a", "the", "smooth", "soft"].contains($0) }; return w == ["fade"] }
+
+    private static let length = #"(?i)\s*\(?\b((for|over|in|within|lasting|during)\s+)?\d+(\.\d+)?\s*(s|sec|secs|seconds?|ms|milliseconds?)\b\)?"#
+
+    /// Movements with how long each takes: "fade in 1s, fade out 2s", "slide in over 0.5 seconds and fade out for 1s".
+    static func timed(_ s: String) -> [(name: String, long: Double?)] {
+        s.components(separatedBy: CharacterSet(charactersIn: ",;")).flatMap { part -> [String] in
+            // (“Fade in and out 1s” is one length for both.)
+            let twice = part.range(of: length + ".*?" + length.dropFirst(4), options: .regularExpression) != nil
+            return twice ? part.replacingOccurrences(of: #"(?i)\s+(and|then|&)\s+"#, with: ",", options: .regularExpression).components(separatedBy: ",") : [part]
+        }.map(alone)
+    }
+
+    /// One movement without how long it takes.
+    private static func alone(_ s: String) -> (name: String, long: Double?) {
+        guard let r = s.range(of: length, options: .regularExpression), let n = s[r].range(of: #"\d+(\.\d+)?"#, options: .regularExpression), let x = Double(s[r][n]), x > 0 else { return (s.trimmingCharacters(in: .whitespaces), nil) }
+        // (The “in” of “fade in 1 s” belongs to the fade, that of “spin 360 in 2 s” to the time.)
+        let before = s[..<r.lowerBound], last = words(Op.words(String(before))).last ?? ""
+        let isIn = s[r].range(of: #"(?i)\bin\s"#, options: .regularExpression) != nil && ways.contains { $0.words.contains(last) }
+        let name = (before + (isIn ? " in" : "") + s[r.upperBound...]).trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? (s, nil) : (name, s[r].range(of: "(?i)m(illi)?s", options: .regularExpression) == nil ? x : x / 1000)
+    }
 
     /// Whether somebody says that nothing should move.
     static func isNone(_ s: String) -> Bool { ["", "none", "no", "nothing", "static", "still", "off", "false"].contains(Easing.key(s)) }
