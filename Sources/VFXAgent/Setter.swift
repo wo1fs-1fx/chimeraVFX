@@ -268,7 +268,7 @@ struct Setter {
             throw CommandError("“\(name)” can be \(Read.list(all, "or")), not \(Read.quoted(v)).\(Words.meant(s, all))")
         }
         func lane(_ j: JSON) throws -> Int {
-            guard let n = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            guard let n = Setter.lane(j, c, own: Edits.partners([k.id], c).union([k.id])) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
             if n != k.lane { try Finder.open(n, c, p) }
             return n
         }
@@ -595,13 +595,14 @@ struct Setter {
 
     // MARK: Shared with other commands
 
-    static func lane(_ j: JSON, _ c: Comp) -> Int? {
+    /// `own`: what goes there. In front of all others it stays where it is, or each time it would lie one lane higher.
+    static func lane(_ j: JSON, _ c: Comp, own: Set<ID> = []) -> Int? {
         if let i = j.int { return i.clamped(-99, 99) }
-        let k = Easing.key(j.text ?? "")
+        let k = Easing.key(j.text ?? ""), mine = c.clips.filter { own.contains($0.id) && $0.kind != .audio }.map(\.lane), rest = c.clips.filter { !own.contains($0.id) }.map(\.lane) + [0]
         switch k {
         case "main", "mainlane", "primary", "video", "base": return 0
-        case "top", "front", "above", "new", "newlane", "overlay", "overlays", "text", "titles", "graphics": return Edits.top(c)
-        case "bottom", "back", "behind", "below": return min(0, c.clips.map(\.lane).min() ?? 0) - 1
+        case "top", "front", "above", "new", "newlane", "overlay", "overlays", "text", "titles", "graphics": return mine.min().flatMap { $0 > rest.max() ?? 0 ? $0 : nil } ?? Edits.top(c)
+        case "bottom", "back", "behind", "below": return mine.max().flatMap { $0 < rest.min() ?? 0 ? $0 : nil } ?? min(0, c.clips.map(\.lane).min() ?? 0) - 1
         case "audio", "sound", "music", "voice", "voiceover", "sfx": return -1
         // V1 is the main lane in other programs, V2 the first above it, A1 the first sound.
         case _ where k.range(of: #"^(v|video|videotrack|a|audio|audiotrack)[1-9]\d?$"#, options: .regularExpression) != nil:

@@ -236,7 +236,7 @@ enum Titles {
             guard case let d = try f.time(v, name), d > 0 else { throw CommandError("“\(name)” has to be more than 0 seconds.") }
             return try trim(parts, start: from, end: from + d, s.call, s.comp, in: &p)
         case .lane:
-            guard let n = Setter.lane(v, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            guard let n = Setter.lane(v, c, own: Set(parts.map(\.id))) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
             // (`lay` keeps their order where they have to give way.)
             let go = aim(parts, n, c, s.call), goal = go.to ?? n
             Timeline.move(Set(parts.map(\.id)), by: 0, lanes: goal - go.from, comp: s.comp, in: &p)
