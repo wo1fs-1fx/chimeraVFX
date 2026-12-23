@@ -240,7 +240,11 @@ struct Echo {
         if !did, let id, let b = back, b.clips, op.name == "read_project" || op.name == "import_media" || op.name == "create_project" || !r.ok && ["There is no clip", "There is no media", "is empty"].contains(where: r.message.contains), case let now = read(id).data, now["clips"]?.double == 0, now["modified"]?.double ?? 0 <= b.when {
             let one = b.steps == 1, call = Show.call("redo", ["project": .string(id), "steps": .num(min(b.steps, 30))])
             if op.name == "create_project" {
-                r.message = "The project \(id) is there, but empty: you took \(one ? "a step" : "\(b.steps) steps") back with undo. To have \(one ? "it" : "all of that") back: \(call).\n\(r.message)"
+                past[key] = Past(answer: r, project: id, times: 1, sent: 1, done: 0, at: changes(in: id), call: calls, when: moment, step: still ? old?.step : nil)
+                r.message = still
+                    ? "Creating the project is finished: \(id) is ready, and empty. The next step is to have \(one ? "the step" : "the \(b.steps) steps") back that you took back with undo: \(call). Or put something new on it: add_clip for files, add_generator for a background, add_title for words."
+                    : "The project \(id) is there, but empty: you took \(one ? "a step" : "\(b.steps) steps") back with undo. To have \(one ? "it" : "all of that") back: \(call).\n\(r.message)"
+                if still { r.warnings = [] }
                 return r
             }
             redo = "The timeline is empty, and \(one ? "one step was" : "\(b.steps) steps were") taken back with undo. To have \(one ? "it" : "them") back: \(call)."

@@ -771,12 +771,18 @@ import VFXRender
         for s in ["One", "Two"] { _ = t.call("add_text", ["project": "dreams", "text": .string(s)]) }
         _ = t.call("undo", ["project": "dreams", "steps": 10])
         let back = #"The project dreams is there, but empty: you took 2 steps back with undo. To have all of that back: redo {"project": "dreams", "steps": 2}."#
-        for _ in 0..<2 { let r = t.call("create_project", dreams).text; #expect(r.hasPrefix(back), "\(r)") }
+        #expect(t.call("create_project", dreams).text.hasPrefix(back))
+        // Said in the same words each time, and with “created” in them, it was created 29 times. From the second time on there is one step to take.
+        for _ in 0..<3 {
+            let r = t.call("create_project", dreams).text
+            #expect(r == #"Creating the project is finished: dreams is ready, and empty. The next step is to have the 2 steps back that you took back with undo: redo {"project": "dreams", "steps": 2}. Or put something new on it: add_clip for files, add_generator for a background, add_title for words."#, "\(r)")
+        }
         #expect(!t.call("redo", ["project": "dreams", "steps": 2]).bad)
         #expect(try clips() == 2)
         // One by one is as good, and what was brought back again doesn't count.
         for _ in 0..<2 { _ = t.call("undo", ["project": "dreams"]) }
         #expect(t.call("create_project", dreams).text.hasPrefix(back))
+        #expect(t.call("create_project", dreams).text.hasPrefix("Creating the project is finished"))
         _ = t.call("redo", ["project": "dreams"]); _ = t.call("undo", ["project": "dreams"])
         #expect(t.call("create_project", dreams).text.hasPrefix(back))
         // With another frame it is changed, so there is nothing to bring back any more; and one that was made anew by somebody else is another story.
