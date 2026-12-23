@@ -456,6 +456,12 @@ import VFXRender
         }
     }
 
+    /// Every project numbers its files anew. A sound shows in the one that is opened next too, although one with the same number was only just asked for.
+    @Test func soundsShowInEveryProject() async throws {
+        let file = try ModelBench.sound("Song", 0.5) { sin($0 * 900) }, song = MediaItem(id: "m1", name: "Song", kind: .audio, path: file.path, duration: 0.5, hasAudio: true), strips = Strips()
+        for project in ["one", "two"] { #expect(await ModelBench.until(3) { strips.wave(song, project)?.peaks.isEmpty == false }, "\(project)") }
+    }
+
     /// Small words in capitals can be told apart, on the timeline and in the inspector.
     @Test func capitalsDontRunTogether() throws {
         Fonts.register(Places.resources)
