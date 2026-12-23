@@ -158,7 +158,7 @@ struct StyleTests {
             return ["contrast", "saturation", "exposure"].map { ChimeraFX.amount(of: $0, in: l).tidy }
         }
         let first = style("contrast 20, saturation 150%")
-        #expect(first.message.hasPrefix("c1 “Solid”: contrast 20 → contrast +20; saturation 150% → saturation +50.") && first.warnings.contains("“saturation” counts from 0, where nothing changes: 150% was read as 50."), "\(first.all)")
+        #expect(first.message.hasPrefix("c1 “Solid”: contrast +20; saturation 150% → saturation +50.") && first.warnings.contains("“saturation” counts from 0, where nothing changes: 150% was read as 50."), "\(first.all)")
         #expect(try has() == [20, 50, 0] && style("contrast 20, saturation 150%").message.hasPrefix("Nothing was changed: "))
         _ = style("increase the contrast by 10%, dim")
         #expect(try has() == [30, 50, -30])

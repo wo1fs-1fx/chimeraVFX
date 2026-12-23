@@ -442,13 +442,14 @@ final class AppModel {
         guard let before = project else { return nil }
         var p = before
         let (r, name) = try change(&p)
-        guard !p.same(as: before) else { return r }
+        // (Beats that an agent has looked for once more are the same ones, with other ids.)
+        guard !p.isSaved(as: before) else { return r }
         if let who { p.note(who, name); glow(from: before, to: p) }
         if let start = base, var own = done.last {
             var b = start
             // Both times it gives out the same ids.
             b.counter = before.counter
-            if (try? change(&b)) != nil, !b.same(as: start) {
+            if (try? change(&b)) != nil, !b.isSaved(as: start) {
                 if let who { b.note(who, name) }
                 own.name = name; own.who = who
                 done[done.count - 1].before = b
