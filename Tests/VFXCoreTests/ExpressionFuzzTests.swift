@@ -128,7 +128,7 @@ import Testing
         }
     }
 
-    /// + - * / on lists give what After Effects gives.
+    /// + - * / on lists give what After Effects gives, as far as a position goes.
     @Test func listsCalculate() {
         var d = Dice(2), p = Project(id: "p", name: "P")
         var a = Clip(id: "a", kind: .solid, name: "A", duration: 9), b = Clip(id: "b", kind: .solid, name: "B", duration: 9)
@@ -138,7 +138,8 @@ import Testing
             a.props["position"] = Prop(.point(Vec2(10, 20)), expression: code)
             p.comps[0].clips = [a, b]
             let e = Evaluator(project: p, comp: p.mainComp), v = e.value(a, "position", at: 1.25).point, size = max(1, abs(x.value[0]), abs(x.value[1]))
-            #expect(e.errors.isEmpty && abs(v.x - x.value[0]) < 1e-9 * size && abs(v.y - x.value[1]) < 1e-9 * size, "\(code) gave \(v), not \(x.value) \(e.errors)")
+            let far = a.spec("position")?.range ?? -1e5...1e5, want = x.value.map { $0.clamped(far.lowerBound, far.upperBound) }
+            #expect(e.errors.isEmpty && abs(v.x - want[0]) < 1e-9 * size && abs(v.y - want[1]) < 1e-9 * size, "\(code) gave \(v), not \(want) \(e.errors)")
         }
     }
 }

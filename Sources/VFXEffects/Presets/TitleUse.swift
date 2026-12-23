@@ -267,10 +267,12 @@ public struct TitleUse: Sendable {
             if !n.sameSpan(b) { to.start = n.start; to.duration = n.duration }
             return (k, to, k.sameSpan(b))
         }
+        // (A locked word stays also when there are fewer of them now.)
+        let stays = Set(was.compactMap { part, old in next[part] == nil && c.clip(old.id).map(c.isLocked) ?? false ? old.id : nil })
         let timed = moves.allSatisfy { k, to, alike in
             if to.lane == k.lane, to.sameSpan(k) { return true }
             return alike && !c.isLocked(k) && !c.isLocked(to) && !(c.magnetic && (k.lane == 0 || to.lane == 0)) && c.lane(to.lane).hidden == c.lane(k.lane).hidden
-                && Timeline.isFree(to.lane, to.start, to.end, in: c, except: mine)
+                && Timeline.isFree(to.lane, to.start, to.end, in: c, except: mine.subtracting(stays))
         } && TitleUse.isSound(moves.map(\.to))
         var gone: Set<ID> = [], edits: [(Int, Clip)] = []
         for (part, old) in was {

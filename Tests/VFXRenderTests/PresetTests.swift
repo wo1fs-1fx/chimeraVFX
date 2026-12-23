@@ -899,6 +899,24 @@ private let library: Void = EffectLibrary.install()
         }
     }
 
+    /// Where words take turns and one of them is locked, the others don't spread over it when there are fewer or more of them.
+    @Test(arguments: cut) func aLockedWordIsInTheWay(_ id: String) throws {
+        let t = try #require(PresetRegistry.shared.title(id))
+        for (locked, typed) in [(2, 1), (3, 0), (0, 2), (1, 3)] {
+            for text in [" ", "", "five six"] {
+                var p = try Self.add(t, ["One two three four"])
+                let words = Self.title(p).filter { $0.kind == .text }.sorted { ($0.start, -$0.lane) < ($1.start, -$1.lane) }
+                guard words.indices.contains(max(locked, typed)) else { continue }
+                p.comps[0].clips[try #require(p.comps[0].index(words[locked].id))].locked = true
+                let was = p.comps[0].clip(words[locked].id)
+                try Self.type(text, words[typed], &p)
+                let all = Self.title(p)
+                #expect(p.comps[0].clip(words[locked].id) == was, "\(id): word \(locked) is locked, \(typed) became “\(text)”")
+                for k in all { #expect(Timeline.isFree(k.lane, k.start, k.end, in: p.comps[0], except: [k.id]), "\(id): word \(locked) is locked, \(typed) became “\(text)”: \(k.name) lies over another") }
+            }
+        }
+    }
+
     /// A line that comes back takes its place among the other parts, around what somebody put between them. If a part is locked, it goes on top.
     @Test(arguments: [false, true]) func bringsLinesBackAroundOtherClips(_ locked: Bool) throws {
         let t = try #require(PresetRegistry.shared.title("splitLine"))
