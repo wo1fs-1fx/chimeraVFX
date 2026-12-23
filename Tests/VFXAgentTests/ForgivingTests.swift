@@ -20,6 +20,10 @@ import VFXCore
         // Instagram shows more than one shape: a word beside it says which, and how fine it is says nothing about that.
         for (s, w, h) in [("Instagram Reels", 1080, 1920), ("instagram story", 1080, 1920), ("Instagram Reels 9:16", 1080, 1920), ("Reels 4K (Instagram)", 2160, 3840), ("instagram square", 1080, 1080), ("post 1:1", 1080, 1080), ("instagram landscape", 1920, 1080),
                           ("Instagram", 1080, 1350), ("Instagram post", 1080, 1350), ("instagram portrait", 1080, 1350), ("instagram film 1080p", 1080, 1350), ("Instagram 4k", 2160, 2700)] { #expect(Format.size(s).map { [$0.w, $0.h] } == [w, h], "\(s)") }
+        // An upright video is right for it as it is.
+        let tall = Comp(id: "main", name: "Main", width: 1080, height: 1920)
+        for (s, w, h) in [("Instagram Reels", 1080, 1920), ("instagram", 1080, 1920), ("instagram story 720p", 720, 1280), ("Instagram post 4K", 2160, 3840)] { #expect(try Output.size(s, tall) == (w, h), "\(s)") }
+        #expect(throws: CommandError.self) { try Output.size("instagram square", tall) }
     }
 
     // MARK: Nothing, and the wrong kind of thing
