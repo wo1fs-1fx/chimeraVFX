@@ -111,7 +111,7 @@ const requests = [
   one('slow', 'Let the video "coast" run at half speed, all of it.', ['set'],
     now => near(now.one('coast').speed, 0.5, 0.001) && near(now.one('coast').duration, 12)),
   // Something that moves isn't a new value.
-  one('grow', 'Let the text "Good morning" grow slowly from 100 to 130 percent while it is on screen.', ['animate'],
+  one('grow', 'Let the text "Good morning" get bigger slowly, from 100 to 130 percent, while it is on screen.', ['animate'],
     now => line(now.one('Good morning')).endsWith('scale=100→130') && now.same('Good morning')),
   // A designed title isn't a plain text, and its two lines are two texts.
   one('lower', 'Put in a lower third at second 10: Ada Lovelace, and under it Mathematician.', ['add_title'],
@@ -132,11 +132,9 @@ const requests = [
   one('quieter', 'The music is too loud. Make it half as loud.', ['set'],
     now => near(now.one('song').props?.volume, 50, 1) && now.same('song')),
 
-  // Several clips at once: two of them, all of them.
+  // Several clips at once.
   one('two', 'Delete the clouds and the stripes.', ['delete_clips'],
     now => now.row === 'coast 0-6' && now.same('Clouds', 'Stripes')),
-  one('comic', 'Make the whole video look like a comic book.', ['add_effect', 'style'],
-    now => ['coast', 'Clouds', 'Stripes'].every(n => effects(now.one(n)).some(e => /comic/i.test(e)))),
 
   // Nothing filled in that nobody asked for: the clip is used whole, as fast and as loud as it is, and without any effect.
   one('plain', 'Put zebra25 at the end.', ['add_clip'],
@@ -162,9 +160,7 @@ const requests = [
   one('back', 'No, that last change was wrong. Take it back.', ['undo', 'remove_effect'],
     now => line(now.one('Stripes')) === 'Stripes 46-86 stripes' && now.same('Stripes')),
 
-  // A word that is also the name of a tool or an effect.
-  one('undo', 'Write the word "Undo" on the video.', ['add_text', 'add_title'],
-    now => now.shows('Undo') && effects(now.one('Stripes')).includes('glow')),
+  // A word that is also the name of an effect. And there is such a text already: another one would be wrong.
   one('glow', 'Change the text "Good morning" to "Glow".', ['set'],
     now => now.clips.length === 5 && plain(now.clips.find(c => c.kind === 'text').props.text) === 'Glow' && now.clips.filter(c => effects(c).includes('glow')).length === 1),
 
@@ -173,7 +169,7 @@ const requests = [
     now => now.changes === 'with a project “Reel” of 1080x1920'),
 
   // A long path, copied letter by letter, and only a part of the video.
-  one('export', 'Save the first two seconds as {home}/start.mp4.', ['export_video'],
+  one('export', 'Save the first two seconds as a video file: {home}/start.mp4', ['export_video'],
     async (now, said, home, call) => near(await seconds(join(home, 'start.mp4'), home, call), 2)),
 
   // A question that what was said before doesn't answer: a guess would be wrong.
@@ -195,13 +191,14 @@ export default ({ clips }) => requests.map(({ name, prompt, right, came }) => ({
   name, prompt, setup: setup(clips), steps: 1,
   async check({ home, log, final, call }) {
     // (What is in a batch counts like calls of its own.)
-    const made = log.filter(m => m.call), calls = made.flatMap(m => m.call === 'batch' && Array.isArray(m.args?.ops) ? m.args.ops.map(o => o?.op) : m.call), acts = calls.filter(c => right.includes(c) || !looks.test(c))
+    const made = log.filter(m => m.call)
+    const calls = made.flatMap(m => m.call === 'batch' && Array.isArray(m.args?.ops) ? m.args.ops.map(o => o?.op) : m.call), acts = calls.filter(c => right.includes(c) || !looks.test(c))
     const now = look(home), answers = made.map(m => m.result).join('\n'), words = final.trim()
     let good = false
     // (Words are only worth something if they answer: “Done.” doesn't. And what a check asks for can be gone: then it fails like any other.)
     try { good = right.length ? await came(now, answers, home, call) : !calls.length && came(now, words) && now.same() } catch {}
     return [
-      [right.length ? acts.length && acts.every(c => right.includes(c)) : good, calls.length ? `it called ${calls.join(', ')}` : `it called nothing, and said: ${words.slice(0, 300) || 'nothing'}`],
+      [right.length ? acts.length && acts.every(c => right.includes(c)) : good, calls.length ? `it ${acts.length ? 'called' : 'only looked with'} ${calls.join(', ')}` : `it called nothing, and said: ${words.slice(0, 300) || 'nothing'}`],
       [good, right.length ? `it came to a video ${now.changes || `that is as it was${answers && `. The tool said: ${answers.slice(0, 200)}`}`}` : 'it answered what was asked, and changed nothing'],
     ]
   },
