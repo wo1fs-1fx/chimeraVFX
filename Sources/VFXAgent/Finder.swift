@@ -71,6 +71,8 @@ final class Finder {
     private var isBut = false
     /// What “except” and “all but …” left out.
     private(set) var spared: Set<ID> = []
+    /// Those of them that had been named.
+    private(set) var omitted: Set<ID> = []
 
     init(project: Project, comp: Comp, open: OpenState?, call: Call) { self.project = project; self.comp = comp; self.open = open; self.call = call }
 
@@ -94,6 +96,7 @@ final class Finder {
         if left.isEmpty { throw CommandError("Nothing was changed: \(Finder.some(all)) \(all.count == 1 ? "is" : "are") all that was named, and \(all.count == 1 ? "it is" : "they are") to be left out.") }
         if !along.isEmpty { call.warn("\(Finder.some(along)) \(along.count == 1 ? "is" : "are") linked to what is left out, so \(along.count == 1 ? "it was" : "they were") left out, too.") }
         spared.formUnion(stay)
+        omitted.formUnion(stay.intersection(all.map(\.id)))
         return left
     }
 
@@ -157,13 +160,12 @@ final class Finder {
         return out
     }
 
-    /// The clips that are to stay as they are, if any: with all of their title, and the sound that is linked to them.
+    /// The clips that are to stay as they are, if any. (All of their title and the sound that is linked to them stay with them: see `Timeline.kept`.)
     func kept() throws -> Set<ID> {
         guard let j = call["keep"], j != .array([]) else { return [] }
         isBut = true
         defer { isBut = false }
-        let some = Titles.whole(try clips(j), comp), links = Set(some.compactMap(\.link))
-        return Set((some + comp.clips.filter { $0.link.map(links.contains) ?? false }).map(\.id))
+        return Set(try clips(j).map(\.id))
     }
 
     /// Clips that can be changed: people lock what is finished.
@@ -430,7 +432,7 @@ final class Finder {
 
     func roster() -> String {
         // (What the steps of a batch made is gone when one of them fails.)
-        let all = comp.clips.sorted { $0.start < $1.start }, lasting = call.draft?.lasting(project.id), old = all.filter { lasting?.contains($0.id) ?? true }, new = all.filter { !(lasting?.contains($0.id) ?? true) }
+        let all = comp.clips.filter { !Carrier.isOne($0) }.sorted { $0.start < $1.start }, lasting = call.draft?.lasting(project.id), old = all.filter { lasting?.contains($0.id) ?? true }, new = all.filter { !(lasting?.contains($0.id) ?? true) }
         if all.isEmpty { return "The timeline is empty: add something with add_clip or add_text." }
         return "\(old.isEmpty ? "" : "Clips: \(Finder.some(old)). ")\(new.isEmpty ? "" : "\(Finder.some(new)) \(new.count == 1 ? "is" : "are") only there once the whole batch works. ")Lanes (\"lane 1\"), kinds (\"texts\") and \"all\" work too."
     }

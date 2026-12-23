@@ -360,17 +360,25 @@ enum Structure {
         // Pictures between the talk aren't cut to pieces because they are quiet.
         var still = Speech.voices(usual, before).filter { k in !talk.isEmpty && !talk.contains { $0.id == k.id } }
         if !named, found.values.contains(where: { $0.talk == true }) { still += list.filter(silent); list.removeAll(where: silent) }
-        // Music beds go on under the cuts instead of jumping with them.
-        let kept = try f.kept(), voices = list
+        // Music beds go on under the cuts instead of jumping with them. Not so what is listened to, and the sound of a picture: it stays in step with that.
+        let voices = list, own = Timeline.together(Set(voices.map(\.id)), in: f.comp), asked = try f.kept(), kept = asked.subtracting(own)
         let beds = f.comp.clips.filter { k in
-            kept.contains(k.id) || k.kind == .audio && !voices.contains { $0.lane == k.lane } && (k.link == nil || !voices.contains { $0.link == k.link }) && k.duration > min(10, f.comp.duration * 0.5)
+            kept.contains(k.id) || k.kind == .audio && !own.contains(k.id) && !voices.contains { $0.lane == k.lane } && (k.link == nil || !f.comp.clips.contains { $0.link == k.link && $0.kind != .audio }) && k.duration > min(10, f.comp.duration * 0.5)
         }
+        if case let l = f.comp.clips.filter({ asked.contains($0.id) && own.contains($0.id) }), !l.isEmpty { notes.append(" “keep” was read without \(Finder.some(l)), which \(l.count == 1 ? "belongs" : "belong") to what is listened to.") }
+        // A clip that is a pause from its start to its end has none in it: it would only be gone.
+        func isMute(_ k: Clip) -> Bool { quiet([(clip: k, silent: found[k.media ?? ""]?.silent ?? [])], padding: padding, minimum: minimum, f.comp).contains { $0.1 - $0.0 > k.duration - f.comp.frame * 1.5 } }
         let keep = Set(beds.map(\.id)), spoken = Set(talk.map(\.id)), music = f.comp.clips.filter { $0.kind == .audio && before.item($0.media)?.isMusic ?? false && !spoken.contains($0.id) }
         // Nobody talks anywhere, and no clip was named: the quiet places of a landscape are no pauses. Of six seconds two were left, in two pieces.
         if !named, talk.isEmpty, threshold == nil, voices.allSatisfy(silent) {
-            let quiets = voices.map { k in (clip: k, spans: quiet([(clip: k, silent: found[k.media ?? ""]?.silent ?? [])], padding: padding, minimum: minimum, f.comp)) }.filter { !$0.spans.isEmpty }
+            let quiets = voices.filter { !isMute($0) }.map { k in (clip: k, spans: quiet([(clip: k, silent: found[k.media ?? ""]?.silent ?? [])], padding: padding, minimum: minimum, f.comp)) }.filter { !$0.spans.isEmpty }
             let tell = quiets.first.map { q in " \(q.clip.label) has \(Read.count(q.spans.count, "quiet place")), \(Show.seconds(q.spans.reduce(0) { $0 + $1.1 - $1.0 })) in all. To cut \(q.spans.count == 1 ? "it" : "them") out anyway: \(Show.call("remove_silence", ["clip": .string(quiets.map(\.clip.id).joined(separator: ", "))]))." } ?? ""
             return CommandResult("Nothing was cut: nobody talks in this video.\(tell)\(music.first.map { " To take the music out: \(Show.call("delete_clips", ["clip": .string($0.id)]))." } ?? "")", data: ["cuts": 0])
+        }
+        if !voices.isEmpty, voices.allSatisfy(isMute) {
+            let one = voices.count == 1, all = Finder.some(voices)
+            return CommandResult(threshold.map { "Nothing was cut: all of \(all) is below \(Int($0)) dB. Try “threshold” \(Int($0) - 10), or leave it out." }
+                ?? "Nothing was cut: \(all) \(one ? "is" : "are") a pause from start to end. To take \(one ? "it" : "them") out of the video: \(Show.call("delete_clips", ["clip": .string(voices.map(\.id).joined(separator: ", "))])).", data: ["cuts": 0])
         }
         func pauses(_ c: Comp) -> [(Double, Double)] {
             quiet(voices.compactMap { k in c.clip(k.id).map { (clip: $0, silent: found[$0.media ?? ""]?.silent ?? []) } }, padding: padding, minimum: minimum, c)
@@ -382,7 +390,8 @@ enum Structure {
             // With nothing to cut nothing else changes, either: the music keeps its length.
             guard !out.isEmpty else { return ((0, 0, c.duration, c.id, p), "Cut out no pauses") }
             Speech.remember(known, in: &p)
-            if let shut = c.clips.first(where: { k in (k.locked || c.lane(k.lane).locked) && !keep.contains(k.id) && out.contains { $0.1 > k.start && $0.0 < k.end } }) { throw CommandError("\(shut.label) is locked and lies over pauses that would be cut. Unlock it, or name it in “keep”.") }
+            let safe = Timeline.together(keep, in: c)
+            if let shut = c.clips.first(where: { k in (k.locked || c.lane(k.lane).locked) && !safe.contains(k.id) && out.contains { $0.1 > k.start && $0.0 < k.end } }) { throw CommandError("\(shut.label) is locked and lies over pauses that would be cut. Unlock it, or name it in “keep”.") }
             for r in out.reversed() { Timeline.cutOut(r.0, r.1, keep: keep, whole: whole, comp: c.id, in: &p) }
             let now = p.comp(c.id) ?? c, seen = Edits.pictureEnd(now), end = seen > 0 ? seen : now.clips.filter { !keep.contains($0.id) }.map(\.end).max() ?? 0
             for k in beds where k.start < end && k.end > end + c.frame && k.end <= c.duration + c.frame { Timeline.trim(k.id, atStart: false, to: end, ripple: false, comp: c.id, in: &p) }
@@ -392,7 +401,8 @@ enum Structure {
         }
         let c = new.comp(comp), less = f.comp.clips.filter { k in c?.clip(k.id).map { $0.duration < k.duration - f.comp.frame / 2 } ?? true }.map(\.id)
         let rest = still.filter { !keep.contains($0.id) && !less.contains($0.id) }, over = f.comp.clips.filter { whole.contains($0.id) && less.contains($0.id) }
-        let shorter = over.filter { c?.clip($0.id) != nil }, lost = over.filter { c?.clip($0.id) == nil }
+        let away = f.comp.clips.filter { c?.clip($0.id) == nil && !Timeline.isGap($0) }, mute = away.filter { own.contains($0.id) }
+        let shorter = over.filter { c?.clip($0.id) != nil }, lost = away.filter { !own.contains($0.id) }
         // (Music that went on after the last picture ends with it now.)
         let ends = beds.filter { less.contains($0.id) }, long = beds.filter { !less.contains($0.id) }
         if !ends.isEmpty { notes.insert(" \(Finder.some(ends)) \(ends.count == 1 ? "goes on under the cuts and ends" : "go on under the cuts and end") with the picture.", at: 0) }
@@ -400,6 +410,7 @@ enum Structure {
         if !rest.isEmpty { notes.append(" \(Finder.some(rest)) stayed whole: nobody talks in \(rest.count == 1 ? "it" : "them").") }
         if !shorter.isEmpty { notes.append(" \(Finder.some(shorter)) \(shorter.count == 1 ? "was" : "were") put over it and got shorter, in one piece.") }
         if !lost.isEmpty { notes.append(" \(Finder.some(lost)) lay over a pause and went with it.") }
+        if !mute.isEmpty { notes.append(" \(Finder.some(mute)) \(mute.count == 1 ? "was" : "were") a pause from start to end, so \(mute.count == 1 ? "it is" : "they are") gone.") }
         if cuts == 0, named, !voices.isEmpty, voices.allSatisfy({ k in silent(k) && music.contains { $0.id == k.id } }) {
             return CommandResult("Nothing was cut: nobody talks in \(Finder.some(voices)). To take \(voices.count == 1 ? "it" : "them") out of the video: \(Show.call("delete_clips", ["clip": .string(voices.map(\.id).joined(separator: ", "))])).", data: ["cuts": 0])
         }
@@ -450,6 +461,9 @@ enum Structure {
             // (The clips first: those inside a group are found there.)
             let named = try call.has("clip") ? f.editable() : nil, c = f.comp, all = named ?? c.clips.filter { $0.lane == 0 && !$0.locked && !c.lane(0).locked }
             if let named, !named.isEmpty, named.allSatisfy({ $0.kind == .audio }) { throw CommandError("\(Finder.some(named)) \(named.count == 1 ? "is" : "are") only heard, so there is no picture to fit.") }
+            if let named, !named.isEmpty, named.allSatisfy({ [.audio, .text, .shape, .null].contains($0.kind) }), case let seen = named.filter({ $0.kind != .audio }) {
+                throw CommandError("fit_media is for pictures that leave a part of the frame black, and \(Finder.some(seen)) \(seen.count == 1 ? "is" : "are") none. To make \(seen.count == 1 ? "it" : "them") bigger or smaller: \(Show.call("set", ["clip": .string(seen.map(\.id).joined(separator: ", ")), "set": ["scale": "<percent>"]])).")
+            }
             return (all, all.filter { hasBars($0, f.project, c) || style == "crop" && isCropped($0, f.project, c) && $0.props["position"] == nil })
         }
         // What is cropped is looked at first: changes may run on the main thread, which has no time for that.
@@ -463,7 +477,15 @@ enum Structure {
                 list = all.filter { isCropped($0, p, c) }
                 for i in list.indices { list[i].fit = .fit; Edits.change(list[i].id, c.id, in: &p) { $0.fit = .fit } }
             }
-            idle = list.isEmpty ? "\(asked ? "\(Finder.some(all)) \(all.count == 1 ? "fills" : "fill")" : "all clips on the main lane fill") the frame" : "all of these clips have a background"
+            // (A picture that was made smaller has the shape of the frame, and doesn't fill it all the same.)
+            let pics = all.filter { [.video, .image, .comp].contains($0.kind) && !Timeline.isGap($0) }, one = pics.count == 1, small = pics.filter { k in
+                Sizing.box(k, p, c, at: k.start + k.duration / 2).map { b in max(b.min.x, -b.max.x) > c.size.x * -0.48 || max(b.min.y, -b.max.y) > c.size.y * -0.48 } ?? false
+            }
+            let blurs = style == "blur" ? " To blur the picture itself use add_effect: “backgroundBlur” is for what is behind a person, “gaussianBlur” for all of it." : ""
+            idle = all.isEmpty ? "Nothing to do: \(c.clips.contains { $0.lane == 0 } ? "what lies on the main lane is locked" : "there is no clip on the main lane")."
+                : !list.isEmpty ? "Nothing to do: all of these clips have a background already.\(blurs)"
+                : small.isEmpty ? "Nothing to do: \(asked && !pics.isEmpty ? "\(Finder.some(pics)) \(one ? "fills" : "fill")" : "all clips on the main lane fill") the frame already.\(blurs)"
+                : "Nothing was changed: \(Finder.some(small)) \(small.count == 1 ? "was" : "were") made smaller or moved, and so \(small.count == 1 ? "it doesn't" : "they don't") fill the frame. To let \(small.count == 1 ? "it" : "them") fill it: \(Show.call("set", ["clip": .string(small.map(\.id).joined(separator: ", ")), "set": ["scale": 100, "position": "center"]]))."
             var done: [ID] = []
             for k in list {
                 if style == "crop" {
@@ -481,7 +503,7 @@ enum Structure {
             return ((done, c.id, p), style == "crop" ? "Fill the frame" : "Blurred background")
         }
         let c = new.comp(comp), k = done.compactMap { c?.clip($0) }
-        if k.isEmpty { return CommandResult("Nothing to do: \(idle) already.\(style == "blur" ? " To blur the picture itself use add_effect: “backgroundBlur” is for what is behind a person, “gaussianBlur” for all of it." : "")") }
+        if k.isEmpty { return CommandResult(idle) }
         return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off, far from what the eye goes to. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now: the effect “fillBars” (\(Show.made(k.map { x in (x.id, x.effects.filter { $0.type == "fillBars" }.map(\.id)) }))), with the settings blur, light, color and zoom.", data: ["clip": .str(done.first), "clips": .list(done)])
     }
 }

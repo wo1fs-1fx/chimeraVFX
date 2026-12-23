@@ -464,6 +464,7 @@ enum Words {
 
     /// The setting an effect was named by ("contrast", "warm"), with what it has to be for that.
     static func about(_ name: String, _ d: EffectDef) -> (setting: String, value: String?)? {
+        if d.id == "equalizer", let s = ["bass": "low", "morebass": "low", "treble": "high"][Easing.key(name)] { return (s, nil) }
         guard let e = entry(name, [d.kind]), e.def.id == d.id, e.more.hasPrefix("."), case let p = e.more.dropFirst().split(separator: "=").map(String.init), let s = p.first else { return nil }
         return (s, p.count > 1 ? p[1] : nil)
     }

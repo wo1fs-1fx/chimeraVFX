@@ -453,7 +453,7 @@ enum Output {
         // "640 wide" keeps the shape.
         func most(_ n: Double) throws { if n > 8192 { throw CommandError("“\(s)” is too large for a picture: 8192 pixels are the most.") } }
         for (word, full) in [("wide", c.width), ("high", c.height)] { if k.hasSuffix(word), let n = Double(k.dropLast(4)) { try most(n); if n >= 16 { return by(n / Double(full)) } } }
-        if k.hasSuffix("p"), let n = Double(k.dropLast()), n >= 100, n <= 8192 { return by(n / short) }
+        if k.hasSuffix("p"), let n = Double(k.dropLast()), n >= 100, n <= 8192 || t.allSatisfy({ $0.isNumber || "pP".contains($0) }) { try most(n); return by(n / short) }
         /// Whether that is the shape the video has. nil when it says none.
         func isOwn(_ t: String) -> Bool? {
             guard let f = Format.size(t) else { return nil }
