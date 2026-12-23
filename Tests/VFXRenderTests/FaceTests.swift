@@ -214,6 +214,26 @@ import Vision
         #expect(throws: (any Error).self) { try FaceFinder().faces(of: frames[9], film: { frames[$0] }, quick: true) { _ in (eyes.pixels[0], small) } }
     }
 
+    /// Several clips can show the same film, each at another place in it. What one of them needs next isn't thrown away for the others: no frame is looked at twice.
+    @Test func severalPlacesInOneFilm() throws {
+        final class Looks: @unchecked Sendable {
+            let pixels: CVPixelBuffer, lock = NSLock()
+            var times: [Int: Int] = [:]
+            init(_ b: CVPixelBuffer) { pixels = b }
+        }
+        let finder = FaceFinder(), looks = Looks(try Self.scene(at: nil)), small = SmallPicture(width: 48, height: 27, gray: [UInt8](repeating: 90, count: 48 * 27), points: [UInt8](repeating: 90, count: 300)), one = try Self.frame(0, at: nil)
+        @Sendable func frame(_ n: Int) -> SourceFrame { var f = one; f.place = .init(film: 1, number: n, count: 900, rate: 30); return f }
+        for n in 0..<4 { for start in [100, 300, 500, 700] {
+            let r = try finder.faces(of: frame(start + n), film: { frame($0) }, quick: false) { f in
+                looks.lock.withLock { looks.times[f.place!.number, default: 0] += 1 }
+                return (looks.pixels, small)
+            }
+            #expect(r.isSure)
+        } }
+        let twice = looks.lock.withLock { looks.times.filter { $0.value > 1 }.count }
+        #expect(twice == 0, "\(twice) frames were looked at again")
+    }
+
     /// A camera that shakes in front of leaves still shows the same shot: who isn't found for a moment stays hidden there, too.
     @Test func shakesInFrontOfLeaves() throws {
         // (A cut comes with the 8th.)

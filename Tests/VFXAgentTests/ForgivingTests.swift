@@ -549,6 +549,13 @@ import VFXCore
         // At the same place it is the clip that is there, with all that was done to it.
         let same = b.ok(["op": "add_clip", "media": "beach", "at": 0, "lane": 0, "duration": 10, "motion": "none"])
         #expect(try same.message.hasPrefix("Nothing was added") && same.clip == one && b.comp.clips.count == 2, "\(same.message)")
+        // Named by its file, too: one in a temporary folder is a copy in the project.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("tower \(UUID().uuidString).png")
+        try FileManager.default.copyItem(at: Material.tower, to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let call: JSON = ["op": "add_clip", "media": .string(file.path), "at": 1, "lane": 2], first = b.ok(call), second = b.ok(call)
+        #expect(second.clip == first.clip && second.data["media"] == first.data["media"] && second.message.hasPrefix("Nothing was added"), "\(second.message)")
+        b.ok(["op": "delete_clips", "clip": .string(first.clip)])
         // At the end it may be meant.
         let again = b.ok(["op": "add_clip", "media": "beach"])
         #expect(try again.warnings.contains { $0.contains(one) && $0.contains("undo") } && b.comp.clips.count == 3, "\(again.warnings)")
@@ -649,6 +656,28 @@ import VFXCore
         // Before there is a picture a song is as long as it is.
         let c = try Bench.trip()
         #expect(try c.clip(c.ok(["op": "add_clip", "media": .string(Material.song.path), "duration": "end"]).clip).duration == 24)
+    }
+
+    /// What small models write into every call, or in the wrong one.
+    @Test func inTheWrongPlace() throws {
+        let b = try Bench.colors(), beach = JSON.string(Material.beach.path)
+        // Everything runs at its own pace, a text as well.
+        let t = b.ok(["op": "add_text", "text": "Hi", "at": 0, "duration": 2]).clip
+        b.ok(["op": "set", "clip": .string(t), "set": ["speed": 1, "opacity": 40]])
+        #expect(try b.clip(t).props["opacity"]?.value.number == 40)
+        b.no(["op": "set", "clip": .string(t), "speed": 2], "duration")
+        // Slow motion is no movement but a speed, and smooth.
+        for (motion, speed, now) in [("slowMotion", 0.25, 0.25), ("slow", 0.5, 0.5), ("slow motion", nil, 0.5)] as [(JSON, JSON?, Double)] {
+            var call: [String: JSON] = ["op": "add_clip", "media": beach, "motion": motion]
+            call["speed"] = speed
+            let k = try b.clip(b.ok(.object(call)).clip)
+            #expect(k.speed == now && k.slowMotion == .opticalFlow && !k.props.values.contains(where: \.isAnimated), "\(motion)")
+        }
+        // A color is no file, and a mask no effect.
+        let black = b.ok(["op": "add_clip", "media": "solid black", "fit": "fill", "duration": 2])
+        #expect(try b.clip(black.clip).kind == .solid && b.clip(black.clip).duration == 2)
+        b.no(["op": "add_effect", "clip": "c1", "effect": "solid"], "add_solid")
+        #expect(try b.clip(b.ok(["op": "add_effect", "clip": "c1", "effect": "mask", "settings": ["shape": "ellipse"]]).clip).masks.count == 1)
     }
 
     /// A background by what it has to do with, when there is nothing yet that an effect of that name could be put on.

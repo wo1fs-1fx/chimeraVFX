@@ -111,7 +111,7 @@ enum CommandWords {
         Muted: silent off quiet silence
         Solo: only
         Locked: protect unlock
-        Follow Something in the Video…: motion tracking, motion track, track motion, tracking, tracker, track object, object tracking, point track; track stick pin attach sticker title moving face person null
+        Follow Something in the Video…: motion tracking, motion track, track motion, tracking, tracker, track object, object tracking, point track; track stick pin attach sticker title text name tag moving object face person null
         Follow a New Null: parent parenting group controller rig camera pick whip
         Turn Along Its Path: auto-orient auto orient orientation direction rotate face
         Move to Lane Above: bring forward front up arrange order

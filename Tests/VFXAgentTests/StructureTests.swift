@@ -88,6 +88,15 @@ import VFXRender
             #expect(c.message.hasPrefix("No problems"), "\(r.message) \(c.message)")
             b.ok(["op": "undo"])
         }
+        // The path in a list, in brackets or in quotes. "remove_captions" takes out all of them, and nothing else.
+        for path in [[.string(Material.srt.path)], .string("[\"\(Material.srt.path)\"]"), .string("[\(Material.srt.path)]"), .string("\"\(Material.srt.path)\"")] as [JSON] {
+            let n = b.c.clips.count, r = b.ok(["op": "add_captions", "captions": path])
+            #expect(r.clips.count == 2, "\(path)")
+            b.ok(["op": "remove_captions"])
+            #expect(b.c.clips.count == n && !b.c.clips.contains { $0.notes == "caption" }, "\(path)")
+            b.ok(["op": "undo"])
+            b.ok(["op": "undo"])
+        }
         // But one that can't be read in its time doesn't.
         b.ok(["op": "add_text", "text": "There is far too much to read here for a moment as short as this one", "at": 0, "duration": 1])
         #expect(b.ok(["op": "check"]).message.contains("too short to read"))

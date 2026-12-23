@@ -12,10 +12,10 @@ extension Op {
             Arg("clip", .clip, "The video; without it the one that lies there at that moment", aliases: ["id", "video", "clip_id", "in", "footage"]),
             Arg("box", .value, "What to follow, tight around it: left, top, right, bottom in percent of the frame, as render_frame shows it, like \"40, 25, 52, 48\"", aliases: ["region", "rect", "bbox", "bounding_box", "area", "rectangle", "roi"]),
             Arg("point", .value, "Or only its middle: \"46%, 36%\"", aliases: ["position", "center", "spot", "xy", "location"]),
-            Arg("follow", .choice(["face", "person"]), "Or it is found: the largest face, or the main person, animal or thing", aliases: ["what", "subject", "find", "object", "target"]),
+            Arg("follow", .choice(["face", "person"]), "Finds it by itself, without a box: the largest face, or the main person, animal or thing", aliases: ["what", "subject", "find", "object", "target"]),
             Arg("at", .time, "The moment of the timeline at which the box is right: the one of the render_frame it was measured in", aliases: ["time", "moment", "t"]),
             Arg("attach", .clips, "The clips that go with it from now on: they hang on an invisible clip that follows it. They keep the place beside it that they have at that moment", aliases: ["clips", "attached", "followers", "children", "stick", "with", "title", "sticker", "attach_to"]),
-            Arg("place", .choice(["on", "above", "below", "left", "right"]), "Puts them there first", aliases: ["side", "where"]),
+            Arg("place", .choice(["on", "above", "below", "left", "right"]), "Puts them on it or beside it; they stay where they are without it", aliases: ["side", "where"]),
             Arg("effect", .text, "An effect or mask of the video whose center goes with it: \"censor\", \"mask\"", aliases: ["effects", "mask", "property"]),
             Arg("scale", .flag, "They also get larger and smaller with it", aliases: ["grow", "resize"]), Arg("rotation", .flag, "They also turn with it", aliases: ["rotate", "turn"]),
             Arg("from", .time, "Only from here on; the clip's start, or that of what is attached, without it. An effect keeps what it did before"), Arg("to", .time, "Only up to here"),
@@ -83,14 +83,21 @@ enum Track {
         if let given, !k.contains(given) { throw CommandError("\(k.label) is on screen from \(Show.time(k.start)) to \(Show.time(k.end)), not at \(Show.time(given)).") }
         if hung.contains(where: { $0.id == k.id }) { throw CommandError("\(k.label) is the video itself. “attach” names the clips that go with what moves in it.") }
         if let odd = hung.first(where: { $0.spec("position") == nil }) { throw CommandError("\(odd.label) is \(odd.article) and has no place of its own, so it can't go along.\(odd.kind == .adjustment ? " Put its effect on the video and name it in “effect”." : "")") }
-        let spots = try call.text("effect").map { try places(of: $0, k, f) } ?? []
+        var spots: [Slot] = []
+        do { spots = try call.text("effect").map { try places(of: $0, k, f) } ?? [] } catch let e as CommandError where !hung.isEmpty {
+            // What is attached goes along all the same.
+            call.warn("“effect” was left out: \(e.message)")
+        }
         // (To be followed a video may be locked, but not to be changed.)
         if !spots.isEmpty { _ = try f.unlocked([k]) }
 
         // What, where and when.
         call.progress(0.02, "Looking at \(k.name)")
-        let e = Evaluator(project: p, comp: c), wanted = try call.text("follow"), isShown = call.has("box") || call.has("point"), what = isShown ? "spot" : wanted ?? "spot", mark: Tracking.Mark
-        if let wanted, !isShown { mark = try look(for: wanted, k, given, near: hung, e, call) } else {
+        let e = Evaluator(project: p, comp: c), wanted = try call.text("follow"), box = ["box", "point"].first(where: call.has), isShown = box != nil && (given != nil || wanted == nil), what = isShown ? "spot" : wanted ?? "spot", mark: Tracking.Mark
+        if let wanted, !isShown {
+            if let box { call.warn("“\(box)” was left out: without “at” nobody knows to which moment it belongs. “follow” finds the \(wanted) by itself.") }
+            mark = try look(for: wanted, k, given, near: hung, e, call)
+        } else {
             let m = try self.mark(call, f, at: given ?? k.start)
             guard given != nil || k.duration < c.frame * 1.5 else { throw CommandError("“at” is missing: at which moment is it there? It is the “time” of the render_frame in which you saw it.") }
             mark = m
@@ -159,10 +166,25 @@ enum Track {
         if found.places.count > 2 { s += " Look at render_frame with “at” \"\(times.joined(separator: ", "))\": its middle should be at \(Read.list(there)) percent of the frame there." }
         let far = found.places.map { ($0.position - mark.middle).length }.max() ?? 0
         if last - first > 0.5, far < c.size.x * 0.004 { call.warn("It hardly moves, by \(Read.count(Int(far.rounded(.up)), "pixel")) at most. If it does in the video, the box was beside it.") }
+        // (Over a head there isn't always room.)
+        for k in hung { if let (t, long) = outside(k, first, last, c, call) { call.warn("\(k.label) is outside the frame for about \(Show.seconds(long)), at \(Show.time(t)) for example. Bring it nearer with set: its position counts from what it goes along with.") } }
         func time(_ t: Double?) -> JSON { t.map { .number($0.tidyTime) } ?? .null }
         return CommandResult(s, data: ["null": null.map { .string($0.id) } ?? .null, "clip": .string(k.id), "from": time(first), "to": time(last), "at": time(mark.at), "box": spot(mark, c), "lost_after": time(found.lostAfter), "lost_before": time(found.lostBefore),
                                        "why": all ? .null : .string(found.wasStopped ? "stopped" : found.why.rawValue), "keyframes": .number(Double(keys)), "attached": .list(hung.map(\.id)),
                                        "last_place": found.places.last.map { ["x": .number(($0.position.x / c.size.x * 100 + 50).tidy), "y": .number(($0.position.y / c.size.y * 100 + 50).tidy)] } ?? .null])
+    }
+    /// Whether something that goes along can hardly be seen now and then: a moment in the middle of that, and for how long it is so.
+    private static func outside(_ k: Clip, _ first: Double, _ last: Double, _ c: Comp, _ call: Call) -> (at: Double, long: Double)? {
+        guard let p = try? call.project(), let c = p.comp(c.id), let k = c.clip(k.id) else { return nil }
+        let a = max(k.start, first), b = min(k.end, last), step = max(c.frame, (b - a) / 30)
+        /// How much of a stretch lies within the frame.
+        func seen(_ from: Double, _ to: Double, _ size: Double) -> Double { max(0, min(to, size / 2) - max(from, -size / 2)) / max(1, to - from) }
+        func isOut(_ t: Double) -> Bool {
+            guard let x = Sizing.box(k, p, c, at: t) else { return false }
+            return seen(x.min.x, x.max.x, c.size.x) * seen(x.min.y, x.max.y, c.size.y) < 0.5
+        }
+        let out = Array(stride(from: a, to: b, by: step)).filter(isOut)
+        return out.isEmpty ? nil : (out[out.count / 2], Double(out.count) * step)
     }
     private static func spot(_ m: Tracking.Mark, _ c: Comp) -> JSON {
         let a = m.middle - m.size * 0.5, b = m.middle + m.size * 0.5
@@ -285,6 +307,10 @@ enum Track {
         if !name.contains("."), !mask, let e = Finder.effect(name, k) {
             guard let s = center(e) else { throw CommandError("\(e.type) has no center that could go along: it works on the whole picture. With “mask” it can be kept to a part, and the mask goes along.") }
             return [s]
+        }
+        if !name.contains("."), mask ? k.masks.isEmpty : Finder.slot(name, k, note: { _ in }) == nil {
+            let first = mask ? Show.call("add_mask", ["clip": .string(k.id), "shape": "ellipse"]) : Show.call("add_effect", ["clip": .string(k.id), "effect": .string(Words.known(name, [.filter])?.id ?? name)])
+            throw CommandError("\(k.label) has no \(mask ? "mask" : "effect “\(name)”") that could go along. To put one on it: \(first).")
         }
         let s = try f.slot(mask && !name.contains(".") ? "mask.center" : name, k)
         guard s.spec.kind == .point, s.spec.unit == .percent, s.part == nil else { throw CommandError("“\(name)” is no place in the picture. Name an effect with a center, or \"mask\".") }

@@ -131,7 +131,7 @@ extension AppModel {
     /// ⌥P, ⌥R, ⌥T, ⌥A: a keyframe of one setting at the playhead for all selected clips. Where each of them has one there already, it goes.
     func toggleKeys(_ id: String) {
         let all = keyable(), list = all.filter { $0.spec(id) != nil }, there = hasKeys(id), near = tolerance
-        guard !list.isEmpty else { if let k = all.first { say("\(all.count == 1 ? "“\(k.title)” has" : "These clips have") no \(ClipProps.transform.first { $0.id == id }?.name.lowercased() ?? id).") }; return }
+        guard !list.isEmpty else { if !all.isEmpty { sayMissing(id, all) }; return }
         editComp(there ? "Remove Keyframe" : "Add Keyframe") { c in
             for k in list {
                 guard let i = c.index(k.id) else { continue }
@@ -144,6 +144,11 @@ extension AppModel {
         timeline.opened.formUnion(list.map(\.id))
         // (While only some rows show, its row comes to them.)
         timeline.shown?.insert(id)
+    }
+
+    /// These clips have no such setting: a null isn't seen, a sound lies nowhere.
+    func sayMissing(_ id: String, _ all: [Clip]) {
+        say("\(all.count == 1 ? "“\(all[0].title)” has" : "These clips have") no \(ClipProps.transform.first { $0.id == id }?.name.lowercased() ?? id).")
     }
 
     /// True when all selected clips under the playhead have a keyframe of a setting there.
@@ -598,6 +603,17 @@ extension AppModel {
     func setSpeed(_ s: Double, gesture: String? = nil) {
         let ids = Set(unlocked(clips.filter { $0.kind.hasSourceTime }).map(\.id)), id = compID
         edit("Change Speed", gesture: gesture) { p in Timeline.setSpeed(ids, s, comp: id, in: &p) }
+        // Slow motion shows frames several times at first, and nothing else says that it can be smooth.
+        let rough = { [weak self] () -> [Clip] in
+            guard let p = self?.project, let c = p.comp(id) else { return [] }
+            return c.clips.filter { ids.contains($0.id) && SlowMotionWords.stutters($0, p, c) }
+        }
+        let list = rough()
+        guard let k = list.first else { return }
+        say("\(list.count == 1 ? "“\(k.title)”" : "These clips") can stutter at this speed.", [.init(title: "Make It Smooth", fits: { !rough().isEmpty }) { [weak self] in
+            let ids = Set(rough().map(\.id))
+            self?.edit("Slow Motion") { p in p.edit(id) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].slowMotion = .opticalFlow } } }
+        }])
     }
 
     /// Makes the speed keyframable: the clip keeps playing as it did until its time curve is changed.

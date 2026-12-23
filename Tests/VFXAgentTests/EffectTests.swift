@@ -164,6 +164,7 @@ import VFXRender
         b.no(["op": "remove_effect", "clip": "c1", "effect": "glow"], "no effect “glow”")
         b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "enabled": false], "has no effect")
         b.no(["op": "add_effect", "clip": "c1", "effect": "sparkledust"], "There is no effect “sparkledust”")
+        b.no(["op": "set", "clip": "c1", "set": ["scale": 120, "effect": "sparkledust"]], "There is no effect “sparkledust”")
         b.no(["op": "add_effect", "clip": "c1"], "effect")
     }
 

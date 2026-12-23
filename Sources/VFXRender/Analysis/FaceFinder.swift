@@ -49,8 +49,7 @@ final class FaceFinder: @unchecked Sendable {
         guard let p = frame.place, let picture else { return try alone(frame, look) }
         let film = tracks(p, frame)
         lock.lock()
-        let done = film.settled[p.number], before = film.last
-        film.last = p.number
+        let done = film.settled[p.number], before = film.ask(p.number)
         lock.unlock()
         if let done { expect(film, after: p.number, before, picture, look); return (done, true) }
         let (own, trouble) = sight(film, p.number, { frame }, look)
@@ -74,7 +73,7 @@ final class FaceFinder: @unchecked Sendable {
 
     /// When frames are asked for in a row, those that will count next are looked at meanwhile.
     private func expect(_ film: FaceTracks, after n: Int, _ before: Int?, _ picture: @escaping FilmPictures, _ look: @escaping @Sendable (SourceFrame) throws -> (CVPixelBuffer, SmallPicture)) {
-        guard let before, n != before, abs(n - before) <= 6 * film.step else { return }
+        guard let before, n != before else { return }
         // (With more than 30 pictures in a second also those between, which don't count for others.)
         let far = film.reach + 6, way = n > before ? 1 : -1, between = film.step > 1 ? (1...8).map { n + way * $0 }.filter { $0 >= 0 && $0 < film.count } : []
         let next = between + film.numbers(from: n, way, far).filter { !between.contains($0) }
@@ -85,7 +84,7 @@ final class FaceFinder: @unchecked Sendable {
             helpers.addOperation { [self] in
                 // (Nobody waits for it any more after a jump.)
                 lock.lock()
-                let isWanted = film.last.map { abs($0 - m) <= (far + 6) * film.step } ?? false
+                let isWanted = film.isWanted(m, within: (far + 6) * film.step)
                 lock.unlock()
                 if isWanted { _ = sight(film, m, { picture(m) }, look) }
             }

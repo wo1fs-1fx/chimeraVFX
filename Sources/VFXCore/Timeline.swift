@@ -949,10 +949,11 @@ public enum Timeline {
         let by = (k.sourceIn - was.sourceIn) / k.speed * (k.reversed ? 1 : -1)
         for i in c.clips.indices where c.clips[i].tracks(k) && k.contains(c.clips[i].start) {
             let whole = k.duration - c.frame - 2 * (c.clips[i].start - k.start)
-            c.clips[i].eachProp { id, p in
-                guard let a = p.keys.first?.t, let b = p.keys.last?.t else { return }
-                if k.reversed != was.reversed { p.reverseKeys(path: id.hasSuffix(".position")); p.shiftKeys(by: whole - a - b) }
+            for (id, var p) in c.clips[i].props {
+                guard let a = p.keys.first?.t, let b = p.keys.last?.t else { continue }
+                if k.reversed != was.reversed { p.reverseKeys(path: p.followsPath(c.clips[i].spec(id))); p.shiftKeys(by: whole - a - b) }
                 p.shiftKeys(by: by)
+                c.clips[i].props[id] = p
             }
         }
     }

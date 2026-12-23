@@ -132,8 +132,16 @@ enum Structure {
     /// Whoever has the words, but not when they are said.
     private static let untimed = " When they are said: without “captions” they are written down with their times, and analyze_media with “find”: “silence” tells where the pauses are."
 
+    /// ["/…/words.srt"], [/…/words.srt] and "\"/…/words.srt\"" are all that one file.
+    private static func unwrapped(_ j: JSON) -> JSON {
+        guard let s = j.text ?? j.array.flatMap({ $0.count == 1 ? $0[0].text : nil }), !s.contains("-->") else { return j }
+        let path = s.trimmingCharacters(in: CharacterSet(charactersIn: " \n\"'[]"))
+        return path.hasPrefix("/") || path.hasPrefix("~") ? .string(path) : j
+    }
+
     /// Captions from a file, its text, or a list.
-    private static func read(_ j: JSON, _ f: Finder) throws -> [Captions.Cue] {
+    private static func read(_ given: JSON, _ f: Finder) throws -> [Captions.Cue] {
+        let j = unwrapped(given)
         if let a = j.array {
             return try a.enumerated().map { i, c in
                 let t = (c.field("text", "caption", "content", "line", "sentence", "word")?.text ?? c.array?.last?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines), stamp = c.field("timestamp", "timestamps", "time", "times")?.array

@@ -576,15 +576,16 @@ final class Finder {
 
 /// How large clips are.
 enum Sizing {
-    /// A clip's picture at 100 %, in composition pixels.
-    static func natural(_ c: Clip, _ p: Project, _ comp: Comp, at t: Double = 0) -> Vec2 {
+    /// A clip's picture at 100 %, in composition pixels. `e`: who goes through many clips has one evaluator for all of them, which knows what
+    /// each of a row of clips that follow each other gave.
+    static func natural(_ c: Clip, _ p: Project, _ comp: Comp, at t: Double = 0, _ e: Evaluator? = nil) -> Vec2 {
         switch c.kind {
         case .video, .image:
             guard let m = p.item(c.media), m.width > 0 else { return comp.size }
             return Geometry.fitted(Double(m.width), Double(m.height), c.fit, in: comp.size)
         case .comp: return p.comp(c.comp).map { Geometry.fitted(Double($0.width), Double($0.height), c.fit, in: comp.size) } ?? comp.size
-        case .text: return TextDrawing.size(Evaluator(project: p, comp: comp).values(c, at: t))
-        case .shape: return ShapeDrawing.size(Evaluator(project: p, comp: comp).values(c, at: t))
+        case .text: return TextDrawing.size((e ?? Evaluator(project: p, comp: comp)).values(c, at: t))
+        case .shape: return ShapeDrawing.size((e ?? Evaluator(project: p, comp: comp)).values(c, at: t))
         case .solid, .adjustment: return comp.size
         case .audio, .null: return .zero
         }
@@ -614,8 +615,8 @@ enum Sizing {
 
     /// The box around a clip in the frame (left, top, right, bottom from the frame's middle), with parents and turns. nil when it isn't there.
     /// Around the letters of a text: the block they are in can be a lot wider.
-    static func box(_ c: Clip, _ p: Project, _ comp: Comp, at time: Double) -> (min: Vec2, max: Vec2)? {
-        let e = Evaluator(project: p, comp: comp), t = time - c.start, n = natural(c, p, comp, at: t), place = Geometry.placement(c, size: n, e, time: time)
+    static func box(_ c: Clip, _ p: Project, _ comp: Comp, at time: Double, _ known: Evaluator? = nil) -> (min: Vec2, max: Vec2)? {
+        let e = known ?? Evaluator(project: p, comp: comp), t = time - c.start, n = natural(c, p, comp, at: t, e), place = Geometry.placement(c, size: n, e, time: time)
         let part = left(c, e, at: t)
         var r = CGRect(x: n.x * part.minX, y: n.y * part.minY, width: n.x * part.width, height: n.y * part.height)
         if c.kind == .text {

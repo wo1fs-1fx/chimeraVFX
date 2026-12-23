@@ -1,7 +1,7 @@
 import VFXCore
 
 /// What a video shows between its frames, as agents say it: “slowMotion”: “opticalFlow”, and what other programs call that.
-enum SlowMotionWords {
+public enum SlowMotionWords {
     /// Names of the setting, in small letters, and what each means when it is only switched on.
     static let names: [String: SlowMotion] = {
         var all: [String: SlowMotion] = ["repeatframes": .repeatFrames]
@@ -37,9 +37,14 @@ enum SlowMotionWords {
         return pace < 0.5 || abs(pace - pace.rounded()) > 0.01
     }
 
-    /// What makes a clip smooth that got slow and repeats its frames, or those of the videos in it.
+    /// Whether a clip got slow and repeats its frames, or those of the videos in it.
+    public static func stutters(_ k: Clip, _ p: Project, _ c: Comp) -> Bool {
+        k.speed < 1 && k.slowMotion == .repeatFrames && k.playsVideo(in: p) && isBetween(k, p, c)
+    }
+
+    /// What makes such a clip smooth.
     static func tip(_ k: Clip, _ p: Project, _ c: Comp) -> String? {
-        guard k.speed < 1, k.slowMotion == .repeatFrames, k.playsVideo(in: p), isBetween(k, p, c) else { return nil }
+        guard stutters(k, p, c) else { return nil }
         return "“slowMotion”: “opticalFlow” makes new frames where \(k.kind == .comp ? "the videos in it show each of theirs" : "it shows each of its own") several times"
     }
 }

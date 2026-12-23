@@ -417,19 +417,24 @@ import Testing
     /// A title follows an invisible clip whose keyframes go along with something in the video under it. Whatever is done to that video, they fit
     /// the same pictures afterwards.
     @Test func whatGoesAlongWithAVideoStaysInStep() {
-        /// c2 shows its file from 5 to 9 s between 4 and 8 s. What moves in it is at 100 times the time of the file.
+        /// c2 shows its file from 5 to 9 s between 4 and 8 s. What moves in it is at 100 times the time of the file, and swings up and down.
+        func height(_ t: Double) -> Double { 60 * sin(2 * t) }
         func film() -> Project {
             var p = project()
             p.edit("main") { c in
                 var n = Clip(id: "n1", kind: .null, name: "Spot", lane: 2, start: 4.5, duration: 3.5)
-                n.props["position"] = Prop(.point(Vec2(550, 0)), keys: [Keyframe(0, .point(Vec2(550, 0))), Keyframe(3.5, .point(Vec2(900, 0)))])
+                n.props["position"] = Prop(.point(.zero), keys: stride(from: 5.5, through: 9, by: 0.5).map { t in
+                    let e = [Ease(speed: 100, influence: 100 / 3), Ease(speed: 120 * cos(2 * t), influence: 100 / 3)]
+                    return Keyframe(t - 5.5, .point(Vec2(100 * t, height(t))), into: .bezier, out: .bezier, intoEase: e, outEase: e)
+                })
+                n.props["position"]?.split = true
                 n.notes = Clip.track(in: c.clip("c2")!)
                 c.clips.append(n)
                 c.clips[c.index("t1")!].parent = "n1"
             }
             return p
         }
-        /// How far titles are from it at most, and for how long they go along with it.
+        /// How far titles are from it at most, in frames, and for how long they go along with it.
         func off(_ p: Project) -> (far: Double, long: Double) {
             let c = p.comps[0]
             var far = 0.0, long = 0.0
@@ -437,7 +442,8 @@ import Testing
                 for i in 0..<Int((t.duration * 30).rounded()) {
                     let at = t.start + Double(i) / 30
                     guard let v = c.clips.first(where: { $0.lane == 0 && $0.contains(at) }), v.name == "Take 2", let n = c.clip(t.parent), n.contains(at) else { continue }
-                    far = max(far, abs(n.prop("position").keyed(at: at - n.start, path: false).point.x - 100 * v.pictureTime(at: at - v.start, frame: 1 / 30))); long += 1 / 30
+                    let s = v.pictureTime(at: at - v.start, frame: 1 / 30)
+                    far = max(far, (n.prop("position").keyed(at: at - n.start, path: false).point - Vec2(100 * s, height(s))).length / (Vec2(100, 120).length * v.speed / 30)); long += 1 / 30
                 }
             }
             return (far, long)
@@ -446,8 +452,8 @@ import Testing
             var p = film()
             change(&p)
             let r = off(p)
-            // (Half a frame at double speed is three and a half.)
-            #expect(r.far < 3.5 && abs(r.long - long) < 0.05, "\(what): \(r)")
+            // (The clips begin with whole frames.)
+            #expect(r.far < 0.55 && abs(r.long - long) < 0.05, "\(what): \(r)")
         }
         check("nothing", 2) { _ in }
         for t in [3, 4.3, 5, 6.5] { check("its start goes to \(t)", t == 6.5 ? 1.5 : 2) { p in Timeline.trim("c2", atStart: true, to: t, comp: "main", in: &p) } }

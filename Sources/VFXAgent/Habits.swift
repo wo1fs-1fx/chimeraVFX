@@ -198,6 +198,7 @@ enum Habits {
         switch l.op {
         case "export_video": return (l.op, all.contains("gif") ? ["format": "gif"] : all.contains("prores") ? ["format": "prores"] : [:])
         case "analyze_media": return (l.op, all.contains { $0.hasPrefix("beat") || ["tempo", "bpm"].contains($0) } ? ["find": "beats"] : all.contains { $0.hasPrefix("scene") || $0 == "shots" } ? ["find": "scenes"] : all.contains { $0.hasPrefix("silence") } ? ["find": "silence"] : [:])
+        case "delete_clips": return (l.op, all.isDisjoint(with: ["captions", "subtitles"]) ? [:] : ["clip": "captions"])
         case "delete_range": return (has("clip", "clips", "clipid", "id") && !has("from", "start", "starttime") ? "delete_clips" : l.op, [:])
         case "split": return (has("start", "from", "starttime") && has("end", "to", "endtime") ? "trim" : l.op, all.contains("playhead") ? ["at": "playhead"] : [:])
         case "animate": return (!has("property", "properties", "keyframes", "from", "to", "values") && has("animation", "motion", "preset", "style", "effect", "type", "name") ? "apply_motion" : l.op, [:])
@@ -250,6 +251,7 @@ enum Habits {
         case "fliphorizontal", "flipvertical", "fliph", "flipv", "hflip", "vflip", "horizontalflip", "verticalflip", "mirrorhorizontal", "mirrorvertical": return "Flipping is a property of a clip: set with “flip”: “horizontal” or “vertical”."
         case "zoom", "zoomeffect", "slowzoom", "zoomin", "zoomout": return what.map { _ in "A slow zoom is a movement: apply_motion with “motion”: “Slow Push In” or “Slow Pull Out”. Any other is animate with “property”: “scale”." }
         case "opacity", "transparency", "scale", "position", "rotation", "rotate", "resize", "volume", "blendmode": return what.map { _ in "“\(word)” is a property of a clip: set changes it, animate moves it." }
+        case "solid", "solidcolor", "plaincolor", "blackscreen": return what.map { _ in "A plain color is a clip of its own: add_solid with “color”: “black”." }
         case "speed", "slowmotion", "slowmo", "fastforward", "timelapse", "timeremap", "timeremapping": return what.map { _ in "Speed is a property of a clip: set with “speed”: 0.5 for half as fast. speed_ramp changes it on the way." }
         case "stretchclip", "stretchclips", "stretchvideo", "stretchlayer", "timestretch", "ratestretch": return "A clip gets longer or shorter in time by its speed: set with “speed”: 0.5 makes it twice as long, 2 half as long."
         case "crop", "cropclip", "cropvideo": return "Cropping is a property of a clip: set with cropLeft, cropRight, cropTop and cropBottom in percent."
