@@ -168,6 +168,45 @@ import simd
         #expect(boxes(g, 5.97).values.allSatisfy { $0.max.x < -900 }, "\(boxes(g, 5.97))")
     }
 
+    /// The same movement a second time adds nothing more, and another one takes the place of all that the one before had brought along.
+    @Test func aMotionTwiceIsOne() throws {
+        _ = Bench()
+        for m in PresetRegistry.shared.motions where m.kinds != [.text] && m.kinds.contains(.shape) {
+            let b = try bench("two boxes")
+            b.ok(["op": "apply_motion", "clip": "title", "motion": .string(m.id)])
+            let once = b.c
+            b.ok(["op": "apply_motion", "clip": "c1", "motion": .string(m.id)])
+            #expect(b.c == once, "\(m.id)")
+        }
+        let b = try bench()
+        for name in ["blur in", "blur out", "slow push in"] { b.ok(["op": "apply_motion", "clip": "title", "motion": .string(name)]) }
+        #expect(title(b).map { $0.effects.map(\.type) }.filter { !$0.isEmpty } == [["gaussianBlur"], ["gaussianBlur"], ["gaussianBlur"]], "\(title(b))")
+        b.ok(["op": "apply_motion", "clip": "title", "motion": "rise"])
+        #expect(title(b).flatMap(\.effects).allSatisfy { $0.params["radius"]?.keys.map(\.v.number) == [0, 60] }, "\(title(b))")
+        b.ok(["op": "clear_animation", "clip": "c3", "property": "exit"])
+        #expect(title(b).flatMap(\.effects).isEmpty, "\(title(b))")
+        // What somebody gave one of its clips stays there, and there alone.
+        b.ok(["op": "add_effect", "clip": "c3", "effect": "glow"])
+        b.ok(["op": "animate", "clip": "c3", "property": "glow.amount", "from": 0, "to": 80])
+        for name in ["flash", "flash", "blur in", "drop"] { b.ok(["op": "apply_motion", "clip": "title", "motion": .string(name)]) }
+        #expect(b.k("c3").effects.map(\.type) == ["glow", "glow"] && b.k("c4").effects.map(\.type) == ["glow"] && b.k("c3").effects[0].params["amount"]?.keys.map(\.v.number) == [0, 80], "\(title(b))")
+    }
+
+    /// Nobody knows the clip that moves a title. What is said is said of the title, and the calls name the clip that was asked for.
+    @Test func theTitleIsWhatIsToldAbout() throws {
+        let b = try bench()
+        b.no(["op": "animate", "clip": "c4", "property": "scale", "from": 100, "to": 120, "start": 7], "The title c1–c4 is over by then: it is 5 s long", "\"clip\": \"c4\"")
+        #expect(b.ok(["op": "apply_motion", "clip": "c3", "motion": "flash", "duration": 20]).warnings.contains { $0.hasSuffix("the title c1–c4 is only 5 s long.") })
+        let r = b.ok(["op": "batch", "commands": [["op": "animate", "clip": "c3", "property": "scale", "from": 100, "to": 120, "end": 9], ["op": "animate", "clip": "c3", "property": "rotation", "keyframes": [["time": 1, "value": 20]]]]])
+        #expect(r.warnings.contains { $0.contains("The title c1–c4 is only 5 s long") } && r.warnings.contains { $0.contains("rotation of the title c1–c4 is 20° all the time") }, "\(r)")
+        b.ok(["op": "animate", "clip": "c3", "property": "position", "from": "left", "to": "right"])
+        let h = try #require(carrier(b)).id
+        for c: JSON in [["op": "ease", "clip": "c3", "property": "scale", "ease": "snappy", "keyframe": 9], ["op": "rove", "clip": "c3"], ["op": "expression", "clip": "c3", "property": "scale", "expression": "thisLayer.foo"], ["op": "clear_animation", "clip": "c3", "property": "exit"]] {
+            let r = b.run(c)
+            #expect(!r.ok && !r.all.contains("Whole title") && r.all.range(of: "\\b\(h)\\b", options: .regularExpression) == nil, "\(r)")
+        }
+    }
+
     @Test func keyframesOneByOne() throws {
         let b = try bench()
         let r = b.ok(["op": "set", "clip": "c3", "scale": 100, "at": 1])

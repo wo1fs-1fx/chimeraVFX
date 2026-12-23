@@ -84,6 +84,22 @@ import VFXCore
         #expect(try cuts() == ["c1"])
     }
 
+    /// Of clips in a row the cuts between them are meant. Where one stands apart from the others, each of them comes in with the transition.
+    @Test func listsWithoutASide() throws {
+        for (list, those) in [("c2, c3, c4", ["c3", "c4"]), ("c2, c4, c5", ["c2", "c4", "c5"]), ("c1, c3, c5", ["c2", "c3", "c5"]), ("c1, c4", ["c2", "c4"]), ("c3, c5, c6", ["c3", "c5", "c6"])] as [(String, [ID])] {
+            let b = try Bench.colors(), r = b.ok(["op": "add_transition", "clip": .string(list), "transition": "slide"])
+            #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() == those, "\(list) \(r.all)")
+            #expect(r.warnings.contains { $0.contains("No clip comes before c1, so the transition is where c2 follows it.") } == list.hasPrefix("c1"), "\(r.all)")
+        }
+        // Two cuts in a row that were forgotten: what the check offers is for both.
+        let b = try Bench.trip()
+        for _ in 0..<8 { b.ok(["op": "add_solid", "color": "navy", "duration": 2]) }
+        b.ok(["op": "add_transition", "clip": "all", "transition": "slide"])
+        b.ok(["op": "remove_transition", "clip": "c4, c5", "side": "start"])
+        let told = Check.plainCut(try b.project, try b.comp) ?? ""
+        #expect(told.contains(#"add_transition {"project": "trip", "transition": "slide", "clip": "c4, c5", "side": "start"}"#), "\(told)")
+    }
+
     @Test func theWholeVideoFades() throws {
         let b = try Bench.colors()
         b.ok(["op": "add_text", "text": "The End", "at": 8, "duration": 2])

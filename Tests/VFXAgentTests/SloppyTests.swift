@@ -269,6 +269,31 @@ import VFXCore
         b.no(["op": "speed_ramp", "clip": "c1", "points": [["time": "50%"]]], "speed")
     }
 
+    /// 0 and "0%" are the same place, and so are "end" and "100%". No two keyframes are at one time.
+    @Test func rampsAtParts() throws {
+        let b = try Bench.full()
+        func ramp(_ times: [JSON], _ speeds: [Double] = [2, 0.4, 2]) throws -> (at: [Double], notes: [String]) {
+            let r = b.ok(["op": "speed_ramp", "clip": "c1", "points": .array(zip(times, speeds).map { ["time": $0, "speed": .number($1)] })]), keys = try b.clip("c1").prop("timeRemap").keys
+            b.ok(["op": "undo"])
+            #expect(zip(keys, keys.dropFirst()).allSatisfy { $1.t - $0.t > 0.01 }, "\(times): \(keys.map(\.t))")
+            return (keys.map { ($0.t * 100).rounded() / 100 }, r.warnings.filter { $0.contains("beside percents") })
+        }
+        let whole = try ramp(["0%", "50%", "100%"])
+        #expect(whole.at == [0, 2.08, 4.17] && whole.notes.isEmpty)
+        for times in [[0, "50%", "100%"], ["start", "50%", "end"], [0, "50%", 5], ["0", "50%", "0:05"]] as [[JSON]] {
+            let r = try ramp(times)
+            #expect(r.at == whole.at && r.notes.isEmpty, "\(times): \(r)")
+        }
+        #expect(try ramp(["0%", "middle", "100%"]).at == whole.at)
+        // Another second among percents is what shows then.
+        let mixed = try ramp([0, "50%", 4])
+        #expect(try mixed.at.dropLast() == ramp(["0%", "50%", "80%"]).at.dropLast() && mixed.notes == ["“time”: “4” stands beside percents, so it was read as 80%: what c1 showed at 4 s."], "\(mixed)")
+        // "0%" beside seconds is 0.
+        #expect(try ramp(["0%", 1, 2]).at == ramp([0, 1, 2]).at)
+        _ = try ramp([0, 2, 4], [1, 4, 1])
+        _ = try ramp([0, 1, 1], [1, 1, 0.5])
+    }
+
     @Test func transitionsBetweenTwoClips() throws {
         let b = try bench()
         b.ok(["op": "add_transition", "from_clip": "c1", "to_clip": "c2", "type": "crossfade", "duration": 0.5])

@@ -1087,7 +1087,7 @@ public enum Effects {
                     // (One that isn't there takes nothing back.)
                     if plain.contains(Easing.key(n)) || Effects.called(n, d) != nil {
                         Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].params = v.values.compactMapValues { Prop($0) }.filter { a, q in d.param(a).map { Prop($0.def) != q } ?? false } } }
-                        said.append("preset \(v.name)")
+                        if JSON.from(p.comp(f.comp.id)?.clip(k.id)?.effects.first { $0.id == e.id }?.params) != JSON.from(e.params) { said.append("preset \(v.name)") }
                     }
                 }
                 if let called, case let new = ownName(called, d), new != e.name {
@@ -1095,12 +1095,12 @@ public enum Effects {
                     said.append("it was called “\(k.called(e))”")
                     if let x = p.comp(f.comp.id)?.clip(k.id) { isTaken(new, e.id, x, call) }
                 }
-                if let on = flips ? !e.enabled : on { Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].enabled = on } }; said.append(on ? "on" : "off") }
+                if let on = flips ? !e.enabled : on, on != e.enabled { Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].enabled = on } }; said.append(on ? "on" : "off") }
                 if let mask {
                     let none = ["none", "", "off", "all"].contains(mask.lowercased()), m = k.masks.first { $0.id == mask || Easing.key($0.name) == Easing.key(mask) }
                     guard none || m != nil else { throw CommandError("\(k.label) has no mask “\(mask)”.\(k.masks.isEmpty ? " Add one with add_mask." : " It has: \(k.masks.map(\.id).joined(separator: ", ")).")") }
                     Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].mask = m?.id } }
-                    said.append(m.map { "only inside mask \($0.id)" } ?? "everywhere")
+                    if m?.id != e.mask { said.append(m.map { "only inside mask \($0.id)" } ?? "everywhere") }
                 }
                 var known: [(name: String, value: JSON)] = [], rest = settings
                 // (One of the two leaves the other as it is.)

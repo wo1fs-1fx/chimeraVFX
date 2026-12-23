@@ -5,7 +5,7 @@ import VFXCore
 /// They get another answer then, one that leads on.
 struct Echo {
     /// `project` it was about. `times` it was answered the same, `sent` with nothing changed in between, whatever the answer, and `done` something each time.
-    private struct Past { var answer: CommandResult, project: ID?, times: Int, sent: Int, done: Int, at: Int, call: Int, when: Date, undone = false }
+    private struct Past { var answer: CommandResult, project: ID?, times: Int, sent: Int, done: Int, at: Int, call: Int, when: Date, undone = false, alone = false }
     private var past: [String: Past] = [:]
     /// All calls so far. Only the last ones of the last minutes count: what was asked before them may be forgotten, and is a new question. (Several
     /// conversations can share one server. The next one has seen nothing yet of what the one before it got.)
@@ -164,7 +164,7 @@ struct Echo {
                 let undo = op.name == "undo"
                 // (Somebody else may have done something last. Then that is gone, and the calls of this one still stand.)
                 if undo, !r.message.contains(" (by ") {
-                    if let l = m.latest { past[l]?.undone = true; m.latest = nil }
+                    if let l = m.latest { past[l]?.undone = true; past[l]?.alone = n == 1; m.latest = nil }
                     if n == 1, let next = m.next, next.at == m.changes { r.message += "\nNext: \(next.call)" }
                 }
                 if !undo { for k in past.keys where past[k]?.project == id { past[k]?.undone = false } }
@@ -225,7 +225,8 @@ struct Echo {
         }
         guard let old, same || !reads else { return r }
         var out = r
-        if r.ok, old.undone { out.warnings.insert("You did exactly this before and took it back.\(same ? " It came out the same this time." : "")", at: 0); return out }
+        // (The same words can stand for another video. Only when nothing but that one step was taken back is it the same.)
+        if r.ok, old.undone { out.warnings.insert("You did exactly this before and took it back.\(same && old.alone && changes(in: id) == old.at + (did ? 2 : 1) ? " It came out the same this time." : "")", at: 0); return out }
         // Deleting twice: that it is gone was the wish. (What could go on the empty timeline now is what was deleted.)
         if !r.ok, old.answer.ok, op.name.hasPrefix("delete_") || op.name.hasPrefix("remove_"), r.message.contains(" no ") {
             past[key]?.answer = old.answer

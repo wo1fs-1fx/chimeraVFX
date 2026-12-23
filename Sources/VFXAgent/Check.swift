@@ -68,6 +68,8 @@ enum Check {
         // (Two clips that follow each other would be the cut between them.)
         if at.count > 1 { call["side"] = "start" }
         if others.allSatisfy({ abs($0.duration - t.duration) < 0.01 }), abs(usual - t.duration) > 0.01 { call["duration"] = .number(t.duration.tidy) }
+        // (Two clips that follow each other would be the cut between them.)
+        if at.count > 1 { call["side"] = "start" }
         if !t.params.isEmpty, others.allSatisfy({ $0.params == t.params }) { call["settings"] = .object(t.params.mapValues { JSON.from($0.value) }) }
         return "The \(at.count == 1 ? "cut" : "cuts") at \(Read.list(at.prefix(8).map { Show.time($0.start) })) \(at.count == 1 ? "is" : "are") plain, and the others have \(EffectRegistry.shared[t.type]?.name ?? t.type): \(Show.call("add_transition", .object(call))) puts it there."
     }
@@ -170,7 +172,7 @@ enum Check {
             if let i = found.firstIndex(where: { $0.sides == sides && abs($0.share - share) < 0.08 }) { found[i].clips.append(k) } else { found.append((share, sides, [k])) }
         }
         return found.prefix(4).map { share, sides, list in
-            let own = list.filter { Structure.showsBars($0, p, c) && $0.lane == 0 }, fix: JSON? = own.isEmpty ? nil : ["op": "fit_media", "project": .string(p.id), "clip": .list(own.map(\.id))]
+            let own = list.filter { Structure.showsBars($0, p, c) && $0.lane == 0 && !c.isLocked($0) }, fix: JSON? = own.isEmpty ? nil : ["op": "fit_media", "project": .string(p.id), "clip": .list(own.map(\.id))]
             let text = "\(Finder.some(list, 5)) \(list.count == 1 ? "leaves" : "leave") the frame black \(sides): only \(Int((share * 100).rounded())) % of it is picture."
             return Item(level: own.isEmpty || share > 0.7 ? .hint : .problem, text: text + (own.isEmpty ? "" : " Fill it with a blurred copy behind, or crop with \"style\": \"crop\":"), clips: list.map(\.id), time: settled(list[0]), fix: fix)
         }
@@ -414,14 +416,24 @@ enum Check {
             if let i = found.firstIndex(where: { $0.over.id == m.id }) { found[i].words.append(k) } else { found.append((m, [k])) }
         }
         let gone = Set(found.flatMap { $0.words.map(\.id) })
+        func front(_ words: [Clip]) -> JSON? {
+            let open = words.filter { !c.isLocked($0) }
+            if open.isEmpty { return nil }
+            return ["op": "move", "project": .string(p.id), "clip": .string(open.map(\.id).joined(separator: ", ")), "lane": "front"]
+        }
+        /// A picture goes below words that have their lanes to themselves. From everywhere else the words come to the front.
+        func way(_ m: Clip, _ words: [Clip]) -> JSON? {
+            let low = words.map(\.lane).min() ?? 0, between = c.clips.filter { $0.lane >= low && $0.lane < m.lane && $0.start < m.end && $0.end > m.start }
+            guard low > 0, !c.isLocked(m), Timeline.isOpen(low, in: c), hides(m, at: settled(m), p, c), words.allSatisfy({ $0.link == nil }), between.allSatisfy({ [.text, .shape].contains($0.kind) }) else { return front(words) }
+            return ["op": "move", "project": .string(p.id), "clip": .string(m.id), "lane": .num(low)]
+        }
         return found.map { m, list in
-            Item(text: "\(Finder.some(list, 4)) can't be seen: \(m.label) lies in front of \(list.count == 1 ? "it" : "them") and fills the frame.", clips: list.map(\.id) + [m.id], time: settled(list[0]),
-                 fix: ["op": "move", "project": .string(p.id), "clip": .string(m.id), "lane": .num(max(1, list.map(\.lane).min() ?? 1))])
+            Item(text: "\(Finder.some(list, 4)) can't be seen: \(m.label) lies in front of \(list.count == 1 ? "it" : "them") and fills the frame.", clips: list.map(\.id) + [m.id], time: settled(list[0]), fix: way(m, list))
         } + c.clips.filter { isText($0, c) && !gone.contains($0.id) }.prefix(400).compactMap { k in
             // A box or a picture that is smaller than the frame can lie on the words as well.
             let t = settled(k)
             guard let m = c.clips.filter({ $0.lane > k.lane && ($0.link == nil || $0.link != k.link) && min($0.end, k.end) - max($0.start, k.start) > k.duration * 0.4 && isSolid($0, at: t, p, c) }).max(by: { covered(k, by: $0, p, c) < covered(k, by: $1, p, c) }), case let part = covered(k, by: m, p, c), part > 0.12 else { return nil }
-            return Item(level: part > 0.6 ? .problem : .hint, text: "\(m.label) lies in front of \(k.label) and covers \(part > 0.9 ? "all" : part > 0.6 ? "most" : "a part") of it.", clips: [k.id, m.id], time: t, fix: ["op": "move", "project": .string(p.id), "clip": .string(k.id), "lane": "front"])
+            return Item(level: part > 0.6 ? .problem : .hint, text: "\(m.label) lies in front of \(k.label) and covers \(part > 0.9 ? "all" : part > 0.6 ? "most" : "a part") of it.", clips: [k.id, m.id], time: t, fix: front([k]))
         }
     }
 
