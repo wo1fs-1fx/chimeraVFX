@@ -6,7 +6,11 @@ enum Contents {
     private static let most = 8
 
     static func lines(_ p: Project, _ c: Comp) -> String {
-        let places = places(p, c), on = places[0].seen, parts = Set(Titles.all(c).joined().map(\.id)), ends = ends(c, main: true)
+        let places = places(p, c), on = places[0].seen, parts = Set(Titles.all(c).joined().map(\.id))
+        // (Between clips that nobody sees there is no cut, and what they fade from isn't the video.)
+        var row = c
+        row.clips.removeAll { places[0].unseen[$0.id] != nil }
+        let ends = ends(row, main: true)
         func isPicture(_ k: Clip) -> Bool { k.kind.isVisual && ![.text, .null, .adjustment].contains(k.kind) }
         func picture(_ k: Clip) -> String {
             let inside = places.first { $0.group?.id == k.id }?.seen.filter(isPicture) ?? []
@@ -19,7 +23,7 @@ enum Contents {
             out.append("\(name): \(some(list, picture))")
         }
         if pictures.isEmpty { out.append("Pictures: none") }
-        if let s = Output.cuts(c) { out.append(String(s.hasSuffix(".") ? s.dropLast() : s[...])) }
+        if let s = Output.cuts(row) { out.append(String(s.hasSuffix(".") ? s.dropLast() : s[...])) }
         out += ends.video
         let all = on.filter { $0.kind == .adjustment }
         if !all.isEmpty { out.append("Over everything: \(some(all) { "\($0.label) \(Show.span($0))\(done($0, c, ends.clips[$0.id] ?? []))" })") }
