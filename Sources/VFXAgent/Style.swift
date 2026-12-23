@@ -1495,6 +1495,7 @@ enum Style {
         if !plan.ops.isEmpty { try call.engine.together(plan.ops, call, label: "Style: \((read + without).map(\.name).joined(separator: ", "))") }
         let now = (try? call.project())?.comp(f.comp.id) ?? f.comp
         Edits.tellMoved(f.comp, now, but: Set(all.map(\.id)), call)
+        if let p = try? call.project() { Effects.noise(read.map(\.words), all.compactMap { now.clip($0.id) }, p, call) }
         return plan.answer(now, data)
     }
 

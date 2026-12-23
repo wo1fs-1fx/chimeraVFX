@@ -341,6 +341,33 @@ import VFXRender
         #expect(try b.clip("c1").effects.map(\.type) == ["colorAdjust"])
     }
 
+    /// Who names one color gets a border in that color all round.
+    @Test func aBorderInOneColor() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "white border"]); b.ok(["op": "add_border", "clip": "c2", "color": "white", "width": 10]); b.ok(["op": "style", "clip": "c3", "style": "white border"])
+        b.ok(["op": "add_effect", "clip": "c4", "effect": "border", "settings": ["width": 8]]); b.ok(["op": "set_effect", "clip": "c4", "effect": "border", "settings": ["color": "white"]])
+        for id in ["c1", "c2", "c3", "c4"] { let e = try b.clip(id).effects.last; #expect(e?.params["color"]?.value == .color(.white) && e?.params["style"]?.value.text == "solid", "\(id)") }
+        // Two colors, and a preset that has two, stay.
+        for more in [["settings": ["color": "white", "second": "navy"]], ["preset": "Candy", "settings": ["color": "white"]]] as [[String: JSON]] {
+            b.ok(.object(["op": "add_effect", "clip": "c5", "effect": "border", "called": .string("b\(more.count)")].merging(more) { a, _ in a }))
+            #expect(try b.clip("c5").effects.last?.params["style"] == nil, "\(more)")
+        }
+    }
+
+    /// What comes and goes by chance is there all the time where it has no time for that.
+    @Test func aShortGlitchIsSeen() throws {
+        let b = try Bench.colors()
+        func often(_ call: JSON) throws -> (Double?, CommandResult) { let r = b.ok(call); return (try b.clip(r.clip).effects.last?.params["often"]?.value.number, r) }
+        let (much, r) = try often(["op": "add_effect", "clip": "c1", "effect": "glitch", "start": 0.5, "duration": 0.3])
+        #expect(much == 100 && r.warnings.contains { $0.hasSuffix("So “often” was set to 100%.") }, "\(r.all)")
+        #expect(try often(["op": "add_adjustment", "effect": "glitch", "preset": "Small Twitches", "at": 3, "duration": 0.5]).0 == 100 && often(["op": "add_adjustment", "effect": "stutter", "at": 4, "duration": 0.5]).0 == 100)
+        // What was asked for stays, and a longer one comes and goes.
+        #expect(try often(["op": "add_adjustment", "effect": "glitch", "at": 5, "duration": 0.5, "settings": ["often": 40]]).0 == 40 && often(["op": "add_adjustment", "effect": "glitch", "at": 6, "duration": 2]).0 == nil)
+        let n = try b.comp.clips.count
+        #expect(b.ok(["op": "add_adjustment", "effect": "glitch", "at": 0.5, "duration": 0.3]).message.hasPrefix("Nothing was added"))
+        #expect(try b.comp.clips.count == n)
+    }
+
     /// Texts have a soft shadow of their own. One with a color or a place is the effect.
     @Test func shadowsOfTexts() throws {
         let b = try Bench.colors()

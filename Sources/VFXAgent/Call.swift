@@ -372,9 +372,9 @@ final class Call {
     func detour(_ arg: String, _ x: Words.Place) -> Detour? {
         var more = [x.arg: JSON.string(x.said)]
         // An end of a clip is meant when no other clip was named; and a title without words would say those of its design.
-        if x.command == "add_transition", given["side"] == nil, op.name == "apply_motion" { more["side"] = Op.words(x.said).contains { ["out", "exit"].contains($0) } || ["toblack", "towhite"].contains(where: Easing.key(x.said).contains) ? "end" : "start" }
+        if x.command == "add_transition", given["side"] == nil, op.name == "apply_motion" { more["side"] = Op.words(x.said).contains { ["out", "exit"].contains($0) } || Words.colors.contains { Easing.key(x.said).contains("to\($0)") } ? "end" : "start" }
         if x.command == "add_title", let texts = Op.find(x.command)?.arg("texts"), !(Array(given.keys) + rest.keys).contains(where: { texts.answers(to: Easing.key($0)) }) { return nil }
-        var note = "“\(x.name)” is \(x.what), so \(x.command) was used."
+        var note = "“\(x.command == "add_transition" ? x.said : x.name)” is \(x.what), so \(x.command) was used."
         if x.command == "apply_motion", op.name != "apply_motion" {
             let own = given["settings"].map(Call.unpacked)?.object ?? [:]
             // {"effect": "slide out", "direction": "right"}: the way is said beside it, so it is looked for with the words that were given.

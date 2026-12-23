@@ -416,8 +416,8 @@ enum Transitions {
     private static func side(of name: String?, _ d: EffectDef, last: Bool) -> String? {
         let k = Easing.key(name ?? "")
         guard ["crossfade", "dipToColor"].contains(d.id), !k.hasPrefix("dip") else { return nil }
-        if k.hasSuffix("out") || last && (k.contains("toblack") || k.contains("towhite")) { return "end" }
-        return k.hasSuffix("in") || k.contains("fromblack") || k.contains("fromwhite") ? "start" : nil
+        if k.hasSuffix("out") || k.contains("fadeoutto") || last && Words.colors.contains(where: { k.contains("to\($0)") }) { return "end" }
+        return k.hasSuffix("in") || Words.colors.contains { k.contains("from\($0)") } ? "start" : nil
     }
 
     /// What lies over a picture without hiding it: words, effects, snow, a small picture in the picture.

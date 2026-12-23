@@ -229,10 +229,28 @@ public enum Effects {
         return things.first { $0.names.contains(k) }
     }
 
+    /// “Black background”, “white box” and “background #202020”: the color that is to lie behind. (Such words are tags of effects that take one away.)
+    private static func backing(_ name: String) -> String? {
+        func cut(_ s: String, _ words: String) -> String { s.replacingOccurrences(of: "(?i)(?<!\\w)(\(words))(?!\\w)", with: " ", options: .regularExpression) }
+        let bare = cut(name, "background|backdrop|box|bg"), clear = cut(bare, "semi|semi-?transparent|transparent|translucent")
+        let c = cut(clear, "an?|the|solid|plain|colou?r|coloured|colored|with|behind|in|of|text|words?").split(separator: " ").joined(separator: " ")
+        guard bare != name, Settings.isColor(.string(c)), let color = Read.color(.string(c)) else { return nil }
+        return clear == bare || color.a < 1 ? c : color.hex + "A6"
+    }
+
     /// The call that brings such a thing to a clip.
     private static func thing(_ name: String, _ k: Clip?) -> String? {
         if k?.kind == .text, kind(name)?.command == "add_text", let k { return "What \(k.label) says is changed by \(Show.call("set", ["clip": .string(k.id), "text": "<the new words>"])). Effects for it: \(Show.call("list_effects", ["query": "glow"]))." }
         let clip = JSON.string(k?.id ?? "<the clip>"), time: [String: JSON] = k.map { ["at": .number($0.start), "duration": .number($0.duration)] } ?? [:]
+        if let c = backing(name), let k {
+            if k.kind == .text { return "To put a color behind the words: \(Show.call("set", ["clip": clip, "set": ["boxColor": .string(c)]]))." }
+            if k.kind == .adjustment { return "The color behind all clips: \(Show.call("update_project", ["background": .string(c)]))." }
+            // (Of a picture it can be said that it has one, or that it is to get one.)
+            if k.kind.isVisual, ["black", "white"].contains(c), !Op.words(name).contains("box") {
+                let key = c == "black" ? Show.call("add_effect", ["clip": clip, "effect": "removeBlack"]) : Show.call("add_effect", ["clip": clip, "effect": "colorKey", "preset": "White Paper"])
+                return "To take \(c) out of the picture: \(key).\(k.lane > 0 ? "" : " To put \(c) behind the clip: \(Show.call("add_solid", .object(["color": .string(c), "lane": .num(k.lane - 1)].merging(time) { a, _ in a }))).")"
+            }
+        }
         if ["background", "backdrop"].contains(Easing.key(name)) {
             if k?.kind == .audio { return "A sound in the background is a quiet one: \(Show.call("set", ["clip": clip, "volume": 25]))." }
             if k?.kind == .text { return "To put a color behind the words: \(Show.call("set", ["clip": clip, "set": ["boxColor": "navy"]]))." }
@@ -557,12 +575,17 @@ public enum Effects {
         var e = Effect(id: p.newID("e"), type: d.id, mask: mask)
         e.name = called.flatMap { ownName($0, d) }
         if let wanted { settings["preset"] = .string(wanted) }
-        let f = Finder(project: p, comp: c, open: call.open, call: call), said = try fill(&e, d, settings, f.scene(k), name: name, on: id, second: second || k.effects.contains { $0.type == d.id }, call)
+        let f = Finder(project: p, comp: c, open: call.open, call: call)
+        var said = try fill(&e, d, settings, f.scene(k), name: name, on: id, second: second || k.effects.contains { $0.type == d.id }, call)
+        // (By chance it does something or not, about three times a second: in a short clip that can be never.)
+        let isRare = k.duration < 1.01 && !said.contains { $0.id == "often" } && d.param("often").map { $0.kind == .number && (e.params["often"]?.value ?? $0.def).number < 100 } ?? false
+        if isRare { e.params["often"] = Prop(.number(100)); said.append(("often", "often 100%")) }
         // (Controls do nothing by themselves: they hold values for expressions, and several of them are usual.)
         if once, d.id != "controls", let o = k.effects.first(where: { $0.type == e.type && $0.enabled && $0.mask == e.mask && $0.params == e.params && (e.name == nil || $0.name == e.name) }) {
             call.hush(to: call.warnings.map { $0.replacingOccurrences(of: "\"effect\": \"\(e.id)\"", with: "\"effect\": \"\(o.id)\"") })
             return (o.id, "", [])
         }
+        if isRare { call.warn("\(d.name) comes and goes by chance, and in so short a time it may never come. So “often” was set to 100%.") }
         if d.stage == .shaky, let o = k.effects.first(where: { $0.type == e.type && $0.enabled }), case let new = o.params.merging(e.params, uniquingKeysWith: { $1 }) {
             if new == o.params { return (o.id, "", []) }
             Edits.change(id, comp, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == o.id }) { x.effects[i].params = new } }
@@ -653,10 +676,14 @@ public enum Effects {
             put(f.spec, new, f.said)
         }
         if wanted == nil, let n = Settings.counted(said.map(\.id), d) { put(n.spec, n.value) }
+        if wanted == nil, isPlain(d, said.map(\.id)), let s = d.param("style") { put(s, .text("solid")) }
         for x in Settings.wake(&e.params, for: said.map(\.id), d, note: call.warn) { put(x.spec, x.value) }
         e.params = e.params.filter { k, q in d.param(k).map { Prop($0.def) != q } ?? false }
         return said
     }
+
+    /// A border runs from its color to a second one. Who names one color wants a border in that.
+    private static func isPlain(_ d: EffectDef, _ set: [String]) -> Bool { d.id == "border" && set.contains("color") && !set.contains { ["style", "second", "speed", "dash"].contains($0) } }
 
     /// Nothing of an effect can be seen: it draws around the picture, and this one fills the frame.
     public static func hasNoRoom(_ e: Effect, on k: Clip, _ p: Project, _ c: Comp) -> Bool {
@@ -742,6 +769,9 @@ public enum Effects {
             // (A “screen” can be one with lines and dots, too.)
             if own, kind(list[0].name)?.arg == "blend", Easing.key(list[0].name) != "screen", let d = try property("blend", given.merging(["value": .string(list[0].name)]) { $1 }, for: list[0].name, call) { throw d }
             if let p = Words.portion(list[0].name, { _, of in ["volume", "opacity", "transparency"].contains(Easing.key(of)) }), let d = try property(p.of, ["value": .string(p.how)], call) { throw d }
+            // “Black background” on a text is the box behind its words.
+            if own, given.isEmpty, list[0].preset ?? preset == nil, !call.has("mask"), let c = backing(list[0].name), let on = try? call.finder(call.project()).editable(), !on.isEmpty, on.allSatisfy({ $0.kind == .text }),
+                let d = call.handed(to: "set", without: "effect", ["set": ["boxColor": .string(c)], "called": .null], "“\(list[0].name)” is no effect: a text has a “boxColor” behind its words, so set was used.") { throw d }
             // “Slight zoom in” is the slow one, and how much of it.
             if own, let p = Words.portion(list[0].name, { _, of in ["zoom", "zoomin", "zoomout"].contains(Easing.key(of)) }), case let w = Easing.key(p.of) == "zoomout" ? "zoom out" : "zoom in", let d = try property(w, given, call) ?? habit(w, given.merging(["amount": .string(p.how)]) { a, _ in a }, call) { throw d }
             let all = given.merging((list[0].preset ?? preset).map { ["preset": .string($0)] } ?? [:]) { a, _ in a }
@@ -841,6 +871,7 @@ public enum Effects {
         // Where one of them had something already, each is told with what it got.
         let same = Set(k.map { k in k.effects.filter { ids.contains($0.id) }.map(\.type) }).count < 2
         let got = same ? "\(what) to \(Finder.some(k))" : Read.list(k.compactMap { k in done.first { $0.clip == k.id }.map { "\($0.changes.joined(separator: ", ")) to \(k.label)" } })
+        noise(list.map(\.name), k, p, call)
         look(for: ids, p, comp, call)
         if let k = k.first(where: { k in k.effects.contains { ids.contains($0.id) && $0.type == "reverb" } }), let s = Timeline.slowedSpeed(k) {
             call.warn("It is deeper, but as fast as before. For the slowed sound: \(Show.call("set", ["project": .string(p.id), "clip": .string(k.id), "speed": .number(s)])).")
@@ -854,6 +885,13 @@ public enum Effects {
         let presets = d.count == 1 && !given.contains("preset") ? d[0].presets.prefix(6).map(\.name) : []
         return CommandResult("Added \(got).\(more.isEmpty ? "" : " \(given.isEmpty ? "Settings" : "Other settings") now: \(more.joined(separator: ", ")).")\(presets.isEmpty ? "" : " Presets: \(presets.joined(separator: ", ")).")",
                              data: Editing.data(done.map(\.clip), ["effect": .str(ids.first), "effects": .list(ids)]))
+    }
+
+    /// “Noise reduction” is said of a picture and of a voice. The picture was cleaned, so where something is heard the other one is told.
+    static func noise(_ names: [String], _ clips: [Clip], _ p: Project, _ call: Call) {
+        guard names.contains(where: { n in !["reduceNoise", "Reduce Noise"].contains(n) && Words.known(n, [.filter])?.id == "reduceNoise" && Words.known(n, [.audio])?.id == "voiceIsolation" }) else { return }
+        let on = clips.filter { k in k.effects.contains { $0.type == "reduceNoise" } && !k.effects.contains { $0.type == "voiceIsolation" } && p.comps.contains { $0.clip(k.id) != nil && p.isHeard(k, in: $0) } }
+        if !on.isEmpty { call.warn("It cleans the picture. For noise behind a voice: \(Show.call("add_effect", ["project": .string(p.id), "clip": .string(on.map(\.id).joined(separator: ", ")), "effect": "voiceIsolation"])).") }
     }
 
     /// What these effects of clips are, each once.
@@ -1639,6 +1677,7 @@ public enum Effects {
                 Edits.change(k.id, f.comp.id, in: &p) { x in
                     guard let i = x.effects.firstIndex(where: { $0.id == e.id }) else { return }
                     said += Settings.wake(&x.effects[i].params, for: given.map(\.spec.id), d, note: call.warn).map { "\($0.spec.id) \($0.spec.describe($0.value))" }
+                    if call["at"] == nil, isPlain(d, given.map(\.spec.id) + x.effects[i].params.keys) { x.effects[i].params["style"] = Prop(.text("solid")); said.append("style Solid") }
                 }
                 let now = p.comp(f.comp.id)?.clip(k.id) ?? k
                 // (A preset and what was changed of it, sent again, end where they were.)

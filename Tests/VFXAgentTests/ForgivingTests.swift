@@ -307,6 +307,23 @@ import VFXCore
         #expect(try b.clip("c2").transitionIn?.duration == 0.6 && long.warnings.contains("“Cross Dissolve” has no settings, so “amount” was ignored."), "\(long.all)")
     }
 
+    /// A fade to a color is the same one, whether it is asked for as a movement, as an effect or as a transition.
+    @Test func fadesToAColorFromEverywhere() throws {
+        for (name, clip, place, color) in [("fade out to black", "c5", "end of c5", "#000000"), ("fade out to black", "c2", "start of c3", "#000000"), ("fade in from black", "c2", "start of c2", "#000000"), ("fade to red", "c5", "end of c5", "#FF0000"), ("fade out to white", "c5", "end of c5", "#FFFFFF")] {
+            for (op, arg) in [("apply_motion", "motion"), ("add_effect", "effect"), ("add_transition", "transition")] {
+                let b = try Bench.colors()
+                b.ok(.object(["op": .string(op), "clip": .string(clip), arg: .string(name)]))
+                let on = try b.comp.clips.flatMap { k in [k.transitionIn.map { ("start of \(k.id)", $0) }, k.transitionOut.map { ("end of \(k.id)", $0) }].compactMap { $0 } }
+                #expect(on.map(\.0) == [place] && on.allSatisfy { $0.1.type == "dipToColor" && ($0.1.params["color"]?.value.color.hex ?? "#000000") == color }, "\(op) \(name) on \(clip): \(on)")
+            }
+        }
+        // Words over a picture just go. The call that is offered for one of several still knows the color.
+        let b = try Bench.colors()
+        #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": "fade out to black"]).warnings == ["“fade out to black” is a transition for a cut, so add_transition was used."])
+        #expect(try b.clip("c6").transitionOut?.type == "crossfade" && b.clip("c6").transitionIn == nil)
+        b.no(["op": "apply_motion", "clip": "c2", "motion": "fade in from white, pop"], #"add_transition {"transition": "fade in from white", "#)
+    }
+
     /// “End” beside a clip is its own end, and a color is no clip.
     @Test func fadesAtTheEndOfAClip() throws {
         let b = try Bench.colors()
