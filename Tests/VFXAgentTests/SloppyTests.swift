@@ -434,6 +434,14 @@ import VFXCore
             #expect(b.ok(j).message.hasPrefix("Deleted c4 “Hello”"), "\(j.string())")
             b.ok(["op": "undo"])
         }
+        // The sound of a video is muted. Without a clip it can be both, and so it can when both are named.
+        for w in ["remove_audio", "removeAudio", "stripaudio", "delete_sound"] {
+            #expect(b.ok(["op": .string(w), "clip": "c1"]).message == "c1 “beach”: muted off → on.")
+            b.ok(["op": "undo"])
+            #expect(b.ok(["op": .string(w), "clip": "c6"]).message.hasPrefix("Deleted c6 “song”"))
+            b.ok(["op": "undo"])
+            for j: JSON in [["op": .string(w)], ["op": .string(w), "clip": "c1, c2, c6"]] { b.no(j, song, #"set {"clip": "c1, c2", "set": {"muted": true}}"#) }
+        }
         #expect(b.ok(["op": "delete_song", "clip": "c6"]).message.hasPrefix("Deleted c6 “song”"))
         b.no(["op": "delete_song"], #"set {"clip": "c1, c2", "set": {"muted": true}}"#)
         for n in 1...3 { b.ok(["op": "add_text", "text": .string("Text \(n)"), "at": .num(n * 5), "duration": 1]) }
