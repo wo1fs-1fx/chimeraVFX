@@ -93,7 +93,12 @@ import VFXRender
         b.ok(fix)
         let k = try b.clip(id)
         #expect(abs(k.end - 10) < 1e-6 && k.prop("fadeOut").value.number == 2 && k.sourceIn == 0)
-        #expect(b.ok(["op": "end_with_picture"]).message.contains("nothing to do"))
+        #expect(b.ok(["op": "end_with_picture"]).message.hasSuffix("which ends at 0:10.00."))
+        // It ends in time, but breaks off: that is told with the call for it.
+        b.ok(["op": "set", "clip": .string(id), "fadeOut": 0])
+        #expect(b.ok(["op": "fade_out_music"]).message.contains(#"ends there without a fade. To let it fade out: set {"clip": "\#(id)", "set": {"fadeOut": 2}}."#))
+        b.ok(["op": "fade_out_music", "clip": .string(id)])
+        #expect(try b.clip(id).prop("fadeOut").value.number == 1)
         #expect(!b.ok(["op": "check"]).message.contains("black at the end"))
     }
 
@@ -153,6 +158,15 @@ import VFXRender
     // MARK: How much, and for whom
 
     /// “volume” is percent, here as everywhere: 50 was read as -50 LUFS, and the music was gone.
+    /// Longer than its clip a fade would never come to its end.
+    @Test func aFadeIsNoLongerThanItsClip() throws {
+        let b = try Bench.colors(), song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "duration": 6]).clip
+        for (n, way) in [("fadeIn", "in"), ("fadeOut", "out")] {
+            let r = b.ok(["op": "set", "clip": .string(song), "set": [n: 100]])
+            #expect(try b.clip(song).prop(n).value.number == 6 && r.message.contains("\(n) 0 s → 6 s") && r.warnings == ["\(song) is only 6 s long, so its sound fades \(way) over all of it."], "\(r.all)")
+        }
+    }
+
     @Test func volumeIsNoLoudness() throws {
         let b = try Bench.trip(), song = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -1, spoken: false), clip = JSON.string(song)
         let r = b.ok(["op": "match_loudness", "clip": clip, "volume": 50])

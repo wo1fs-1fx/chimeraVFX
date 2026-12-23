@@ -270,10 +270,29 @@ import VFXCore
         b.no(["op": "add_shape", "shape": "blob"], "blob")
         #expect(try b.clip(b.ok(["op": "add_adjustment", "effect": "vhs"]).clip).effects.first?.type == "vhs")
         // One grade over everything is one call, also when a look is asked for like an effect.
-        for call: JSON in [["op": "add_adjustment", "look": "Teal Punch", "strength": 70], ["op": "add_adjustment", "effect": "teal punch", "strength": 70]] {
+        for call: JSON in [["op": "add_adjustment", "look": "Teal Punch", "strength": 70], ["op": "add_adjustment", "effect": "teal punch", "strength": 70], ["op": "add_adjustment", "effect": ["type": "Teal Punch", "settings": ["strength": 70]]]] {
             let k = try b.clip(b.ok(call).clip), look = try #require(k.effects.first)
             #expect(k.name == "Teal Punch" && look.type == "chimeraFX" && look.params["strength"]?.value.number == 70 && look.params["look"]?.value.text.contains("Teal Punch") == true, "\(k)")
         }
+        // What the clip doesn't have itself is for the effect beside it.
+        for call: JSON in [["op": "add_text", "text": "Hi", "at": 6, "size": 40], ["op": "add_shape", "shape": "heart", "opacity": 60], ["op": "add_adjustment"]] {
+            let r = b.ok(.object(call.object?.merging(["effect": "glow", "settings": ["amount": 60]]) { a, _ in a } ?? [:])), k = try b.clip(r.clip)
+            #expect(k.effects.map(\.type) == ["glow"] && k.effects[0].params["amount"]?.value.number == 60 && !r.all.contains("ignored") && r.message.contains("It has Glow (\(k.effects[0].id)) with amount 60%"), "\(r.all)")
+        }
+        // What is called an effect and is a movement is one, and the other way round.
+        for (call, type, said) in [(["op": "add_text", "text": "Yo", "at": 8, "effect": "typewriter"], nil, "“Typewriter” is a motion, so “effect” was read as “motion”."), (["op": "add_text", "text": "Yo", "at": 8, "motion": "glow"], "glow", "“Glow” is an effect, so “motion” was read as “effect”."),
+                                   (["op": "add_shape", "shape": "star", "effect": "vhs"], "vhs", nil), (["op": "add_shape", "shape": "star", "effect": "teal punch"], "chimeraFX", nil), (["op": "add_shape", "shape": "star", "effect": "bounce"], nil, "“effect” was taken as “motion”.")] as [(JSON, String?, String?)] {
+            let r = b.ok(call), k = try b.clip(r.clip)
+            #expect(k.effects.first { $0.type != "typewriter" }?.type == type && r.warnings.filter { $0.contains("“effect”") } == [said].compactMap { $0 } && (type != nil || r.message.contains("It arrives with ")), "\(r.all) \(k.effects)")
+            b.ok(["op": "undo"])
+        }
+        // A new clip takes one as well, and a song goes without it.
+        let file = JSON.string(Material.beach.path)
+        for call: JSON in [["op": "add_clip", "media": file, "look": "Teal Punch"], ["op": "add_clip", "media": file, "effect": "Teal Punch"], ["op": "add_clip", "media": [file, .string(Material.song.path)], "look": "Teal Punch"]] {
+            let r = b.ok(call)
+            #expect(try b.clip(r.clip).effects.compactMap(Show.look) == ["Teal Punch"] && !r.all.contains("ignored"), "\(r.all)")
+        }
+        #expect(b.ok(["op": "add_clip", "media": .string(Material.voice.path), "look": "Teal Punch"]).warnings.contains { $0.contains("“look” isn't a property of an audio clip, so it was ignored") })
         let g = b.ok(["op": "add_generator", "generator": "audio visualizer", "duration": 3])
         #expect(try b.clip(g.clip).effects.first?.type == "audioBars")
         // An effect needs a picture, so it lies over all of them.
@@ -518,6 +537,35 @@ import VFXCore
         #expect(b.ok(["op": "duplicate", "clip": "c3", "lane": 2]).warnings.isEmpty)
         let later = b.ok(["op": "duplicate", "clip": "c1", "lane": 3, "to": 10])
         #expect(try b.clip(later.clip).start == 10 && !b.clip(later.clip).muted)
+    }
+
+    /// Several clips go to a lane side by side, and what is said of each is so at the end, when the others have moved it once more.
+    @Test func severalAtOnce() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "delete_clips", "clip": "c6"])
+        for way in ["front", 1] as [JSON] {
+            let up = b.ok(["op": "set", "clip": "c3, c2", "set": ["lane": way]])
+            #expect(up.message.hasPrefix("c3 “Solid”: moved to 0:04.00–0:06.00 on lane 1\nc2 “Solid”: moved to 0:02.00–0:04.00 on lane 1."), "\(up.message)")
+            #expect(try b.row(1) == "c2 2-4, c3 4-6" && b.row() == "c1 0-2, c4 2-4, c5 4-6")
+            // In front they are already.
+            #expect(b.ok(["op": "set", "clip": "c2, c3", "set": ["lane": way]]).message == "Nothing to change: c2 “Solid” and c3 “Solid” are like that already.")
+            b.ok(["op": "undo"])
+        }
+        // Words keep their order, and stay in front.
+        let a = b.ok(["op": "add_text", "text": "Low", "at": 2, "duration": 2]).clip, z = b.ok(["op": "add_shape", "shape": "star", "at": 2, "duration": 2, "lane": 2]).clip
+        b.ok(["op": "set", "clip": "c1, c2", "set": ["lane": 1]])
+        #expect(try b.row(1) == "c1 0-2, c2 2-4" && b.clip(a).lane == 2 && b.clip(z).lane == 3)
+        b.ok(["op": "set", "clip": .string("\(z), \(a)"), "set": ["lane": "back"]])
+        #expect(try b.clip(a).lane == -2 && b.clip(z).lane == -1)
+        b.ok(["op": "undo"]); b.ok(["op": "undo"])
+        for op in ["set", "trim"] as [JSON] {
+            let r = b.ok(["op": op, "clip": "c3, c2", "duration": 1])
+            #expect(r.message.hasPrefix("c3 “Solid”: 2 s → 1 s long (0:03.00–0:04.00)\nc2 “Solid”: 2 s → 1 s long (0:02.00–0:03.00)."), "\(r.message)")
+            b.ok(["op": "undo"])
+        }
+        let late = b.ok(["op": "set", "clip": "c1, c4", "set": ["start": 6]])
+        #expect(try late.message.hasPrefix("c1 “Solid”: moved to 0:04.00–0:06.00 on the main lane") && b.row() == "c2 0-2, c3 2-4, c1 4-6, c4 6-8, c5 8-10", "\(late.message)")
+        #expect(late.warnings.contains { $0.hasPrefix("The main lane has no gaps: c1 took its place in the row and starts at 0:04.00, not 0:06.00.") }, "\(late.all)")
     }
 
     @Test func locksAreRespected() throws {
@@ -899,8 +947,12 @@ import VFXCore
         #expect(try b.clip("c6").props["opacity"]?.value == .number(70))
         b.ok(["op": "set", "clip": "c6", "set": "{\"opacity\": 0.4}"])
         #expect(try b.clip("c6").props["opacity"]?.value == .number(40))
-        b.ok(["op": "set", "clip": "c6", "transparency": 30])
-        #expect(try b.clip("c6").props["opacity"]?.value == .number(70))
+        // (1 is all of it, as with “opacity”, and “true” doesn't say how much.)
+        for (said, left) in [(30, 70), (1, 0), ("1%", 99), (0.3, 70)] as [(JSON, Double)] {
+            let r = b.ok(["op": "set", "clip": "c6", "transparency": said])
+            #expect(try b.clip("c6").props["opacity"]?.value == .number(left) && r.all.contains("“transparency” is in percent") == (said == 1 || said == 0.3), "\(r.all)")
+        }
+        b.no(["op": "set", "clip": "c6", "transparent": true], #"half transparent: set {"clip": "c6", "set": {"transparency": 50}}. To hide it: set {"clip": "c6", "set": {"enabled": false}}."#)
         b.ok(["op": "set", "clip": "c1", "set": ["flip": true, "crop": ["left": 10], "round": 8]])
         #expect(try b.clip("c1").props["scale"]?.value == .point(Vec2(-100, 100)) && b.clip("c1").props["cropLeft"]?.value == .number(10))
         #expect(b.ok(["op": "set", "clip": "c6", "opacity": 70]).message.contains("like that already"))
@@ -939,6 +991,10 @@ import VFXCore
         #expect(try at("75%, 25%") == [160, -90])
         let corner = try at("top left")
         #expect(corner[0] < -100 && corner[1] < -50, "\(corner)")
+        // The corner is where it is with the new size, whichever comes first.
+        b.ok(["op": "set", "clip": "c1", "set": ["center": "top left", "scale": 50]])
+        b.ok(["op": "set", "clip": "c2", "set": ["position": "top left", "scale": 50]])
+        #expect(try b.clip("c1").prop("position") == b.clip("c2").prop("position") && b.clip("c1").prop("position").value.point.x < -50)
     }
 
     /// Mirrored, a clip with a zoom lost it, and was wider than high.

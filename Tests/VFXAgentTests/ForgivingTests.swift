@@ -133,6 +133,63 @@ import VFXCore
         #expect(c.no(["op": "add_transition", "clip": "all", "transition": "dipToColor"]).message.contains("add_transition {\"project\": \"trip\", \"transition\": \"dipToColor\", \"clip\": \"all\", \"side\": \"end\"}"))
     }
 
+    /// Words that led nowhere, and “40 percent”, which was lost where “40%” wasn't.
+    @Test func percentsAndShapesInWords() throws {
+        let b = try Bench.colors()
+        for w in ["golden hour 40 percent", "golden hour at 40 percent", "golden hour at 40%", "golden hour (40 pct)"] {
+            let r = b.ok(["op": "apply_look", "clip": "c1", "look": .string(w)])
+            #expect(r.message.contains("has the look “Honey Hour” at 40%"), "\(w): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        #expect(b.ok(["op": "add_effect", "clip": "c1", "effect": "glow at 40 percent"]).message.contains("amount 40%"))
+        b.ok(["op": "undo"])
+        for (word, more, size) in [("reframe", ["aspect": "9:16"], [1080, 1920]), ("crop_to_square", [:], [1080, 1080]), ("crop", ["aspect_ratio": "1:1"], [1080, 1080]), ("convert_to_landscape", [:], [1920, 1080]), ("resize_canvas", ["width": 1280, "height": 720], [1280, 720])] as [(String, JSON, [Int])] {
+            let r = b.ok(.object(["op": .string(word)].merging(more.object ?? [:]) { $1 }))
+            #expect([b.c.width, b.c.height] == size && r.all.contains("called update_project here"), "\(word): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        b.no(["op": "crop_to_square", "clip": "c2"], "There is no command “crop_to_square”")
+        #expect(b.ok(["op": "add_effect", "clip": "c1", "effect": "dream diary at 50 percent"]).message.contains("has the look “Dream Diary” at 50%"))
+        b.ok(["op": "undo"])
+        let c = try Bench.trip()
+        c.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        c.ok(["op": "time_lapse", "clip": "all"])
+        let speed = try c.comp.clips.first { $0.lane == 0 }?.speed
+        #expect(speed == 8)
+        for w in ["in and out", "both", "in, out"] {
+            b.ok(["op": "apply_motion", "clip": "c6", "motion": "fade in, fade out"])
+            let r = b.ok(["op": "clear_animation", "clip": "c6", "property": .string(w)])
+            #expect(b.k("c6").props["opacity"]?.keys.isEmpty ?? true, "\(w): \(r.all)")
+        }
+    }
+
+    /// "fade" was the crossfade of two clips, whatever stood beside it.
+    @Test func aFadeKnowsItsEnds() throws {
+        let b = try Bench.colors()
+        func of(_ id: String) throws -> [String] {
+            let k = try b.clip(id), size = Sizing.natural(k, b.p, b.c)
+            return [MotionPreset.Group.enter, .leave].compactMap { MotionPreset.applied($0, to: k, comp: b.c, size: size) }.map { "\($0.preset.name) \(Show.seconds($0.duration))" }
+        }
+        for (call, both) in [(["op": "fade", "clip": "c6", "in": 0.4, "out": 0.6], ["Fade In 0.4 s", "Fade Out 0.6 s"]), (["op": "fade", "clip": "c6", "type": "in and out", "duration": 0.3], ["Fade In 0.3 s", "Fade Out 0.3 s"]),
+                             (["op": "fade", "clip": "c6", "direction": "out", "duration": 0.4], ["Fade Out 0.4 s"]), (["op": "fade", "clip": "c6", "from": 0, "to": 100], ["Fade In 0.5 s"]), (["op": "fade_in_out", "clip": "c6"], ["Fade In 0.5 s", "Fade Out 0.5 s"]),
+                             (["op": "fade", "clip": "c6", "in": true, "out": false], ["Fade In 0.5 s"]), (["op": "apply_motion", "clip": "c6", "motion": "fade", "in": 0.4, "out": 0.6], ["Fade In 0.4 s", "Fade Out 0.6 s"]),
+                             (["op": "apply_motion", "clip": "c6", "motion": "fade in 0.4s, fade out 0.6 seconds"], ["Fade In 0.4 s", "Fade Out 0.6 s"]), (["op": "apply_motion", "clip": "c6", "motion": "slide in over 0.4s and fade out for 0.6s"], ["Slide from Left 0.4 s", "Fade Out 0.6 s"]),
+                             (["op": "apply_motion", "clip": "c6", "motion": "fade in and out 0.3s"], ["Fade In 0.3 s", "Fade Out 0.3 s"])] as [(JSON, [String])] {
+            let r = b.ok(call), now = try of("c6")
+            #expect(now == both && !r.all.contains("ignored"), "\(call.string()): \(now) \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // Without a clip it is the whole video.
+        #expect(b.ok(["op": "fade", "in": 1, "out": 1]).message.contains("fades in from black in its first 1 s") && b.c.clips.filter { $0.lane == 0 }.map { [$0.transitionIn != nil, $0.transitionOut != nil] }.joined().filter { $0 }.count == 2)
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "fade", "type": "out", "duration": 0.5]).message.contains("The whole video fades to black in its last 0.5 s"))
+        b.ok(["op": "undo"])
+        // And alone it joins two clips, as it did.
+        #expect(b.ok(["op": "fade", "clip": "c2"]).message.contains("on c1 → c2"))
+        #expect(MotionWords.timed("spin 360 in 2 s").map(\.name) == ["spin 360"] && MotionWords.timed("fade in 1 s").map(\.name) == ["fade in"] && MotionWords.timed("fade 500ms").map(\.long) == [0.5])
+        #expect(MotionWords.timed("Spin 360").map(\.long) == [nil] && MotionWords.timed("slide in").map(\.name) == ["slide in"])
+    }
+
     /// The name of a fade says at which end of a clip it is.
     @Test func fadesAreAtTheEndTheyAreNamedFor() throws {
         func got(_ name: String, _ clip: ID) throws -> String {

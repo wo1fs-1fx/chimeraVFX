@@ -45,6 +45,10 @@ extension Op {
             Arg("speed", .value, "How fast the videos play, like 0.5 for slow motion", aliases: ["rate"]),
             Arg("keep_sound", .flag, "Keeps the sound of the videos under the music", aliases: ["original_audio", "keep_audio"]), Arg("replace", .flag, "Clears the main lane", aliases: ["clear", "overwrite"]),
         ], aliases: ["montage", "beat_montage", "make_montage", "beat_sync", "sync_to_beat", "beat_cut"], order: ["music"], example: ["music": "song.mp3", "duration": 30], reading: { given, rest in
+            // “Style”, “mood” and “effect” are what lies over all of it when they have the name of a look or an effect.
+            if given["look"] == nil, let k = rest.keys.sorted().first(where: { ["style", "mood", "vibe", "theme", "effect", "filter"].contains(Easing.key($0)) }), let w = rest[k]?.text, MotionWords.meant(w).isEmpty, Words.look(w, asked: true) != nil || Effects.effect(for: w) != nil {
+                given["look"] = rest.removeValue(forKey: k)
+            }
             // Alone it is what “beats” was called before. Beside that it can only be meant as in add_transition: at every second cut.
             guard let k = rest.keys.first(where: { Easing.key($0) == "every" }), let v = rest[k] else { return }
             if given["beats"] == nil { given["beats"] = v; rest[k] = nil } else if given["transition"] != nil || given["beats"] == v {
@@ -478,6 +482,10 @@ enum Structure {
                 list = all.filter { isCropped($0, p, c) }
                 for i in list.indices { list[i].fit = .fit; Edits.change(list[i].id, c.id, in: &p) { $0.fit = .fit } }
             }
+            // (Who says “all” doesn't mean the words.)
+            let names = asked ? (try? call.names("clip")) ?? [] : [], given = names.compactMap { try? f.clips(.string($0)) }.filter { l in !l.contains { [.video, .image, .comp].contains($0.kind) } }.joined().map(\.id)
+            let other = all.filter { [.audio, .text, .shape].contains($0.kind) && given.contains($0.id) }
+            if !other.isEmpty { call.warn("\(Finder.some(other)) \(other.count == 1 ? "is no picture, so it" : "are no pictures, so they") stayed as \(other.count == 1 ? "it was" : "they were").") }
             // (A picture that was made smaller has the shape of the frame, and doesn't fill it all the same.)
             let pics = all.filter { [.video, .image, .comp].contains($0.kind) && !Timeline.isGap($0) }, one = pics.count == 1, small = pics.filter { k in
                 Sizing.box(k, p, c, at: k.start + k.duration / 2).map { b in max(b.min.x, -b.max.x) > c.size.x * -0.48 || max(b.min.y, -b.max.y) > c.size.y * -0.48 } ?? false

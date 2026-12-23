@@ -15,6 +15,35 @@ enum Habits {
         return (name == "delete_clips" ? taking(word, op) : about(word, op), "“\(word)” is called \(name) here\(with.isEmpty ? "" : ", with \(with)").")
     }
 
+    /// "fade" joins two clips, or all of them, unless it says which end is meant: {"in": 1, "out": 2}, {"type": "out"}. Then the clip fades there, or the
+    /// whole video when none is named.
+    static func fade(_ word: String, _ given: inout [String: JSON]) -> (op: Op, note: String)? {
+        let key = Easing.key(word), both = ["fadeinout", "fadeinandout", "addfadeinout", "fadeinfadeout"].contains(key)
+        guard both || ["fade", "addfade", "applyfade", "fadeclip", "fadevideo"].contains(key) else { return nil }
+        var o = given
+        for box in ["arguments", "args", "input", "parameters", "params", "settings"] { if let inner = o[box].map({ Call.unpacked($0) })?.object { o[box] = nil; o.merge(inner) { a, _ in a } } }
+        var ends = Motion.fades(&o)
+        if ends.isEmpty, both { ends = [(false, nil), (true, nil)] }
+        guard !ends.isEmpty else { return nil }
+        if o.keys.contains(where: { ["clip", "clips", "clipid", "clipids", "id", "ids", "target"].contains(Easing.key($0)) }) {
+            o["motion"] = ends.count == 2 ? "fade" : ends[0].out ? "fade out" : "fade in"
+            if ends.count == 2 { for e in ends { o[e.out ? "out" : "in"] = e.long ?? true } } else if let l = ends[0].long { o["duration"] = o["duration"] ?? l }
+            given = o
+            return Op.find("apply_motion").map { ($0, "“\(word)” is called apply_motion here, with \"motion\": \"fade in\" or \"fade out\".") }
+        }
+        func at(_ out: Bool) -> JSON { out ? "end" : 0 }
+        let note = "“\(word)” is called add_transition here, with \"at\": 0 for the start of the video and \"end\" for its end."
+        if ends.count == 2, ends[0].long != ends[1].long, o["duration"] == nil {
+            let steps = ends.map { e in JSON.object(o.merging(["op": "add_transition", "at": at(e.out), "duration": e.long ?? .null]) { $1 }) }
+            given = ["ops": .array(steps)]
+            return Op.find("batch").map { ($0, note) }
+        }
+        o["at"] = ends.count == 2 ? "0, end" : at(ends[0].out)
+        if let l = ends[0].long { o["duration"] = o["duration"] ?? l }
+        given = o
+        return Op.find("add_transition").map { ($0, note) }
+    }
+
     /// Only which command it would be.
     static func op(_ word: String) -> Op? { var none: [String: JSON] = [:]; return command(word, &none)?.op }
 
@@ -34,10 +63,10 @@ enum Habits {
             if way == nil || sides.values.allSatisfy({ $0.bool == false }) { for k in sides.keys { given[k] = nil } }
             return ("set", ["flip": way ?? (sides.isEmpty ? "horizontal" : .object(sides))])
         case "flipvertical": return ("set", ["flip": "vertical"])
-        case "slowmotion", "slowmo", "slowdown", "slowdownclip", "slowdownvideo", "slowclip", "speedup", "fastforward", "speedupclip", "speedupvideo":
+        case "slowmotion", "slowmo", "slowdown", "slowdownclip", "slowdownvideo", "slowclip", "speedup", "fastforward", "speedupclip", "speedupvideo", "timelapse", "hyperlapse":
             // "factor": 2 is twice as slow for the one and twice as fast for the other.
             let slow = key.hasPrefix("slow"), much = given.keys.first { ["factor", "rate", "multiplier", "amount", "times", "by", "value", "ratio"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) }.flatMap(Read.number)
-            let k = much.map { $0.unit == "%" ? $0.value / 100 : $0.value }.flatMap { $0 > 0 ? $0 : nil } ?? 2
+            let k = much.map { $0.unit == "%" ? $0.value / 100 : $0.value }.flatMap { $0 > 0 ? $0 : nil } ?? (key.hasSuffix("lapse") ? 8 : 2)
             // (Slow motion is smooth: see `Setter.slowMotion`.)
             if slow, let own = given.keys.first(where: { Easing.key($0) == "speed" }) { given["slowMotion"] = given.removeValue(forKey: own) }
             return ("set", [slow ? "slowMotion" : "speed": .number(((k > 1) == slow ? 1 / k : k).tidy)])
@@ -60,6 +89,8 @@ enum Habits {
         case "rename", "renameclip": return valued("name", &given)
         case "center", "centerclip": return ("set", ["position": "center"])
         case "setportrait", "makeportrait", "setvertical", "makevertical", "converttovertical", "setsquare", "makesquare", "setlandscape", "makelandscape": return ("update_project", ["format": .string(["portrait", "vertical", "square"].first(where: key.hasSuffix) ?? "landscape")])
+        case _ where ["croptosquare", "cropsquare", "converttosquare", "converttoportrait", "converttolandscape", "resizecanvas", "canvassize", "reframe", "reframevideo", "autoreframe"].contains(key) && !has("clip", "clips", "clipid", "clipids", "id", "target"):
+            return ("update_project", ["square", "portrait", "landscape"].first(where: key.hasSuffix).map { ["format": .string($0)] } ?? [:])
         case "setframerate", "setvideoframerate", "changeframerate": return ("update_project", given.keys.first { ["value", "rate", "to"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) }.map { ["fps": $0] } ?? [:])
         // (“Remove noise” is about the picture of a video.)
         case "denoiseaudio", "cleanaudio", "cleanupaudio", "removebackgroundnoise", "reducebackgroundnoise": return ("add_effect", ["effect": "voiceIsolation"])
@@ -68,8 +99,8 @@ enum Habits {
         // Without a clip the whole video is meant.
         case _ where ["fadeout", "fadetoblack", "addfadeout", "endfade"].contains(key) && !has("clip", "clips", "clipid", "clipids", "id", "target"): return ("add_transition", ["clip": "all", "side": "end"])
         case _ where ["fadein", "fadefromblack", "addfadein"].contains(key) && !has("clip", "clips", "clipid", "clipids", "id", "target"): return ("add_transition", ["at": 0])
-        // Music that is only to end does so with the picture. "trim_music" {"end": 5} says where.
-        case _ where ["trimmusic", "cutmusic", "fadeoutmusic"].contains(key) && given.keys.allSatisfy { ["project", "projectid", "comp"].contains(Easing.key($0)) }: return ("end_with_picture", [:])
+        // Music that is only to end does so with the picture. "trim_music" {"end": 5} says where, and a clip that is to fade out does.
+        case _ where ["trimmusic", "cutmusic", "fadeoutmusic"].contains(key) && given.keys.allSatisfy { ["project", "projectid", "comp"].contains(Easing.key($0)) || key != "fadeoutmusic" && (Easing.key($0) == "clips" || Finder.isClip($0)) }: return ("end_with_picture", [:])
         case _ where ["setcaptions", "setsubtitles"].contains(key) && has("captions", "subtitles", "lines", "segments", "srt"): return ("add_captions", [:])
         case "audiofadein", "fadeinaudio", "fadeinmusic", "musicfadein", "audiofadeout", "fadeoutaudio", "fadeoutmusic", "musicfadeout", "fadeaudio", "fademusic":
             let time = given.keys.first { ["duration", "seconds", "length", "time", "value"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) } ?? 1
@@ -77,6 +108,8 @@ enum Habits {
         case "crop", "cropclip", "cropvideo":
             // {"left": 10, "right": 10}: how much goes at each side.
             let sides = given.filter { ["left", "right", "top", "bottom"].contains(Easing.key($0.key)) }
+            // {"aspect": "1:1"} without a clip is about the whole video.
+            if sides.isEmpty, has("aspect", "aspectratio", "ratio", "format"), !has("clip", "clips", "clipid", "clipids", "id", "target") { return ("update_project", [:]) }
             guard !sides.isEmpty else { return nil }
             for k in sides.keys { given[k] = nil }
             return ("set", ["crop": .object(Dictionary(sides.map { (Easing.key($0.key), $0.value) }, uniquingKeysWith: { a, _ in a }))])
@@ -212,8 +245,9 @@ enum Habits {
         func key(_ names: String...) -> String? { given.keys.sorted().first { names.contains(Easing.key($0)) } }
         guard key(Easing.key(name)) == nil else { return ("set", [:]) }
         // "resize_video" {"width": 1280, "height": 720} without a clip is about all of it.
-        if name == "scale", key("width") != nil, key("height") != nil, !given.contains(where: { Op.find("get_clip")?.arg($0.key)?.name == "clip" || Finder.isClip($0.key) || Finder.ids($0.value) != nil }) { return ("update_project", [:]) }
+        if ["scale", "size"].contains(name), key("width") != nil, key("height") != nil, !given.contains(where: { Op.find("get_clip")?.arg($0.key)?.name == "clip" || Finder.isClip($0.key) || Finder.ids($0.value) != nil }) { return ("update_project", [:]) }
         if !["name", "text"].contains(name), key("from") != nil, key("to") != nil { return ("animate", ["property": .string(name)]) }
+        if name == "crop", let r = known(name, &given) { return r }
         if name == "rotation", let k = key("by"), let v = given.removeValue(forKey: k)?.text { return ("set", [name: .string("+=" + v)]) }
         // (150 is no factor but percent. A text of 1.5 times its size is a scale as well.)
         if ["scale", "size"].contains(name), let k = key("factor", "multiplier", "ratio"), let n = given[k].flatMap(Read.number) { given[k] = nil; return ("set", ["scale": .string("\((n.unit == "%" || abs(n.value) > 10 ? n.value : n.value * 100).tidy.short)%")]) }
@@ -255,19 +289,33 @@ enum Habits {
         return !w.isDisjoint(with: ["audio", "sound", "sounds", "removeaudio", "removesound", "deleteaudio", "stripaudio"]) && !w.contains("background")
     }
 
+    /// The first clip of the kind that such a name says, for its example.
+    static func one(_ word: String, _ c: Comp) -> ID? {
+        let w = Op.words(word)
+        return sorts.first { !$0.words.isDisjoint(with: w) }.flatMap { s in c.clips.filter { s.fits($0, c) }.min { $0.start < $1.start }?.id }
+    }
+
     /// "move_text" and "mute_music" without a clip are about the only one there is, "hide_captions" about all of them. Else it is asked which one is meant:
     /// the usual example has any clip in it, and sent as it stood it moved the video. {"old": "morning", "new": "evening"} is found by its words.
     private static func about(_ word: String, _ o: Op) -> Op {
-        let w = Op.words(word), last = w.last ?? "", isNew = ["set", "change", "update", "edit", "modify", "replace"].contains(w.first ?? "")
+        // ("set_text_position" is about a text as well, but what is new isn't its words.)
+        let w = Op.words(word), last = ([w.last ?? ""] + w.dropFirst()).first { k in sorts.contains { $0.words.contains(k) } } ?? "", isWhole = last == w.last || w.last == "content"
+        let isNew = isWhole && ["set", "change", "update", "edit", "modify", "replace"].contains(w.first ?? "")
         // (A new name can be for the project as well.)
-        guard w.count > 1, w[0] != "rename", let sort = sorts.first(where: { $0.words.contains(last) }), ["set", "move", "trim", "split", "duplicate", "reverse", "animate", "apply_motion", "freeze_frame", "add_effect", "set_effect", "remove_effect"].contains(o.name), !["split", "trim"].contains(o.name) || sort.one != "a video" else { return o }
+        guard w.count > 1, w[0] != "rename", let sort = sorts.first(where: { $0.words.contains(last) }), ["set", "move", "trim", "split", "duplicate", "reverse", "animate", "apply_motion", "freeze_frame", "add_effect", "set_effect", "remove_effect", "style"].contains(o.name), !["split", "trim"].contains(o.name) || sort.one != "a video" else { return o }
         let isText = sort.one == "a text", isCaption = last.hasPrefix("caption") || last.hasPrefix("subtitle"), isLoud = hasSound(word) && ["set", "add_effect"].contains(o.name)
         let kind = isCaption ? "caption" : isLoud ? "clip with sound" : sort.many.hasPrefix("clips") ? "clip over the main lane" : String(sort.many.dropLast()), many = kind.replacingOccurrences(of: "clip ", with: "clips ") + (kind.contains(" ") ? "" : "s")
         var out = Op(o.name, o.group, o.use, o.about, o.args, aliases: o.aliases, order: o.order, example: o.example, reading: { given, rest in
             func ask() { if given["clip"] == nil, !rest.keys.contains(where: { o.meant($0, given: given)?.name == "clip" }) { given["clip"] = "?" } }
             // ("trim" without a clip is about the whole video, and what `set` is given can be about the project.)
             if o.name != "set" { ask() }
-            try o.reading?(&given, &rest)
+            do { try o.reading?(&given, &rest) } catch let d as Detour {
+                // (Another command has to look for the clip as well.)
+                var args = d.args
+                if args["clip"] == "?" { args["clip"] = nil }
+                if let steps = args["ops"]?.array { args["ops"] = .array(steps.map { $0["clip"] == "?" ? .object(($0.object ?? [:]).filter { $0.key != "clip" }.merging(["op": .string(word)]) { $1 }) : $0 }) }
+                throw Detour(op: about(word, d.op), args: args, note: d.note)
+            }
             ask()
             guard isText, isNew, o.name == "set" else { return }
             // (Numbers beside a “text” are times.)
@@ -294,7 +342,7 @@ enum Habits {
                 throw d
             }
             // {"text": "Hello", "to": 3}: which one it is, unless new words are what is sent.
-            if !(isNew && isText), let x = call.takeRest({ k in let n = Set(Op.words(k)); return !n.isEmpty && n.isSubset(of: sort.words.union(["name", "content", "label", "words"])) }).first, let d = way(try f.clips(x.value), [:], "“\(x.name)” was taken as “clip”.") { throw d }
+            if !(isNew && isText), let x = call.takeRest({ k in let n = Set(Op.words(k)); return !n.isEmpty && n.isSubset(of: sort.words.union(["name", "content", "label", "words"])) && (isWhole || !n.isSubset(of: [w.last ?? ""])) }).first, let d = way(try f.clips(x.value), [:], "“\(x.name)” was taken as “clip”.") { throw d }
             // (New words are for one line of a title, not for each of them.)
             let isLine = isNew && isText && call.rest.contains { ["text", "title", "content", "words", "headline"].contains(Easing.key($0.key)) && $0.value.array == nil }, titles = Titles.each(all, c), each = titles.map { t in isLine ? Titles.main(t.title).map { m in t.named.filter { $0.id == m.id } } ?? t.named : t.named }
             let note = each.count == 1 ? "No “clip” was named, so \(titles[0].title.isEmpty ? Finder.some(all) : Titles.grouped(titles[0].title, c).map(\.name).joined()) was taken: there is no other \(kind)." : "No “clip” was named, so this is about \(each.count == 2 ? "both" : "all \(each.count)") \(many)."
@@ -366,6 +414,11 @@ enum Habits {
                 if let d = call.handed(to: o.name, without: x.name, ["clip": x.value], "“\(x.name)” was taken as “clip”.") { throw Detour(op: taking(word, o), args: d.args, note: d.note) }
             }
             if open, sort.isEmpty { throw CommandError(all ? "To take everything off the timeline: \(Show.call(o.name, ["clip": "all"])). The files stay in the project." : "delete_clips needs “clip”: which one is to go. \(f.roster())") }
+            // ("reset_all" with a clip: what is reset is still there, and what is cleared can be the clip or what is on it.)
+            if !open, sort.isEmpty, all, let clip = call["clip"], w.contains("reset") || !w.isDisjoint(with: ["clear", "empty", "wipe"]) && !Editing.isAll(clip) {
+                let k = try f.clips(clip), has = [("effects", k.contains { !$0.effects.isEmpty }), ("movement", k.contains { $0.props.values.contains(where: \.isAnimated) }), ("masks", k.contains { !$0.masks.isEmpty })], ways = has.compactMap { $0.1 ? Editing.only($0.0, nil, clip, f) : nil }
+                throw CommandError("Nothing was deleted: “\(word)” can mean \(names(k, f.comp)) or only what was put on \(k.count == 1 ? "it" : "them").\(ways.map { " " + $0 }.joined()) To delete \(k.count == 1 ? "the clip" : "the clips"): \(Show.call(o.name, ["clip": clip])).")
+            }
             if sort.isEmpty || !open && call["clip"]?.text.flatMap(f.none) != nil { return try o.run(call) }
             let named = open ? [] : try f.clips(call["clip"] ?? "?").filter { !stay.contains($0.id) }, c = f.comp, odd = named.filter { !fits($0, c) }
             if !open, odd.isEmpty { return try o.run(call) }
@@ -383,7 +436,7 @@ enum Habits {
                 }
                 throw CommandError("delete_clips needs “clip”: which one is to go. \(each.count < 3 ? each.map { way($0, c) }.joined(separator: " ") : "There are \(each.count) \(main.many): \(names(right, c)). \(way(right, c, "all of them"))")\(loud.isEmpty ? "" : " " + mute(loud))")
             }
-            let what = main.one == "something over the main lane" ? "on the main lane" : odd.count == 1 ? odd[0].article : ""
+            let what = main.one == "something over the main lane" ? "on \(Set(odd.map(\.lane)).count == 1 ? Show.lane(odd[0].lane) : "other lanes")" : odd.count == 1 ? odd[0].article : ""
             let heard = main.one == "a sound" ? odd.filter(sounds) : []
             throw CommandError("“\(word)” is about \(main.one), and \(Finder.some(odd, 4)) \(odd.count == 1 ? "is \(what)" : what.isEmpty ? "are something else" : "are \(what)"), so nothing was deleted. \(right.isEmpty ? none : good.isEmpty && over.isEmpty && each.count > 1 ? "The \(main.many) are \(names(right, c))." : way(right, c)) \(heard.isEmpty ? way(odd, c) : mute(heard))")
         })
@@ -423,6 +476,7 @@ enum Habits {
     add_clip | add insert append place put attach drop use | video videos image images photo photos picture pictures audio music song sound clip clips segment timeline sequence | to on the at file layer
     trim | trim shorten lengthen extend | video clip duration length segment | clip of start end
     trim | change adjust | duration length | video clip of start end
+    trim | set change adjust update modify edit | end | clip video text title caption image music audio song sound time of the
     delete_clips | remove delete clear erase | layer element item object overlay text title shape image picture photo caption captions subtitle subtitles texts titles overlays logo watermark sticker emoji shapes images pictures photos video videos footage shot scene track lane | clip clips the from timeline video all
     delete_clips | remove delete clear erase | music song songs audio sound sounds soundtrack voiceover narration | clip clips the from timeline video all background track file
     delete_clips | remove delete clear erase empty reset wipe | all everything timeline | clip clips the from
@@ -434,6 +488,7 @@ enum Habits {
     duplicate | loop repeat clone copy | clip video segment audio music clips | -
     animate | set create add make insert animate value | keyframe keyframes | clip text layer property at time value position scale opacity rotation video audio volume
     animate | animate | clip text title layer image photo video property position scale opacity rotation | value over time
+    animate | animation animations motion | - | set add apply change create make use clip text title caption layer image photo video to preset
     ease | ease smooth | keyframes keyframe animation | -
     add_effect | add apply put use insert | fx vfx effect effects filter filters | video image clip visual to audio
     remove_effect | remove delete clear | fx vfx filter filters effect effects | all from clip video
@@ -470,8 +525,9 @@ enum Habits {
     private static func built(_ word: String, _ given: inout [String: JSON]) -> (String, [String: JSON])? {
         let w = Op.words(word), all = Set(w)
         func has(_ names: String...) -> Bool { given.keys.contains { names.contains(Easing.key($0)) } }
-        // "set_rotation", "adjust_brightness": the rest is the property.
-        if w.count > 1, ["set", "change", "adjust", "update", "modify", "edit", "replace"].contains(w[0]), case let name = w.dropFirst().filter({ !["clip", "video", "layer", "the"].contains($0) }).joined(separator: "_"), Setter.known.contains(Easing.key(name)), w[0] != "replace" || name == "text" {
+        // "set_rotation", "adjust_brightness", "set_text_position": the rest is the property.
+        let left = w.dropFirst().filter { !["clip", "video", "layer", "the"].contains($0) }, bare = left.dropLast().filter { k in !sorts.contains { $0.words.contains(k) } } + left.suffix(1)
+        if w.count > 1, ["set", "change", "adjust", "update", "modify", "edit", "replace"].contains(w[0]), let name = [left, bare].map({ $0.joined(separator: "_") }).first(where: { Setter.known.contains(Easing.key($0)) || $0 == "content" }), w[0] != "replace" || name == "text" {
             return valued(name, &given)
         }
         guard !w.isEmpty, let l = lines.first(where: { l in

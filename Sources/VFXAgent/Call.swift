@@ -39,7 +39,7 @@ final class Call {
             if ["args", "arguments", "params", "parameters", "input", "kwargs", "actioninput", "toolinput"].contains(Easing.key(k)), op.arg(k) == nil, let o = Call.unpacked(v).object { flat.merge(o) { a, _ in a } } else { flat[k] = v }
         }
         func take(_ a: Arg, _ k: String, _ v: JSON) throws {
-            let loose = [.list, .lines, .object, .files, .clips, .value, .media].contains(a.kind), value = loose ? Call.unpacked(v) : v
+            let loose = [.list, .lines, .object, .files, .clips, .value, .media].contains(a.kind), value = ["effect", "look", "preset", "motion", "transition"].contains(a.name) ? Call.percents(loose ? Call.unpacked(v) : v) : loose ? Call.unpacked(v) : v
             // A page of text isn't the name of anything, and looking for what it could mean takes very long.
             if !loose, let n = v.text?.utf8.count, n > 4000, !["text", "expression", "notes", "name", "label", "markers"].contains(a.name) { throw CommandError("“\(a.name)” is far too long: \(n) letters.") }
             guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { (given[a.name], written[a.name]) = (value, Easing.key(k)); return }
@@ -82,6 +82,8 @@ final class Call {
             return w.count == 1 && (Habits.things.contains(w[0]) || Habits.sounds.contains(w[0]) || ["element", "elements", "item", "items", "object", "objects", "segment", "segments"].contains(w[0])) && Finder.ids(rest[k]) != nil
         }
         if let own, named.count == 1, let v = rest.removeValue(forKey: named[0]) { given[own] = v; warn("“\(named[0])” was taken as “\(own)”.") }
+        // ("layer" is the lane for some commands.)
+        if let own, given[own] == nil, Finder.ids(given["lane"]) != nil, let v = given.removeValue(forKey: "lane") { given[own] = v; warn("“\(v.text ?? "")” is no lane, so it was taken as “\(own)”.") }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref, warnings) }
         lengthOfPart()
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
@@ -98,10 +100,12 @@ final class Call {
             if a.name == "clip", (op.takesAway ? ["to", "on", "onto", "source"] : ["to"]).contains(Easing.key(k)), Read.number(v) != nil { continue }
             rest[k] = nil
             try take(a, k, u?.value ?? v)
+            // (What was called an effect and is one goes on as that.)
+            if a.name == "motion", Easing.key(k) == "effect", let l = Call.unpacked(v).strings, !l.isEmpty, l.allSatisfy({ Adding.effect($0, self) != nil }) { continue }
             warn("“\(k)” was taken as “\(a.name)”.")
         }
         // What is left out is left out of everything, when no clip is named. (Of the sounds `duck` finds its own.)
-        if let but = given["except"], given["clip"] == nil, op.sparing == "except", op.name != "duck" { given["clip"] = "all"; warn("No “clip” was named, so this was read as all clips but \(Read.quoted(but)).") }
+        if let but = given["except"], given["clip"] == nil, op.sparing == "except", op.name != "duck" { given["clip"] = "all"; warn("No “clip” was named, so this was read as all clips but \(Read.list((but.array ?? [but]).map(Read.quoted))).") }
         // ("from": "end-2" are its last two seconds.)
         if op.name == "delete_range", given["to"] == nil, given["from"]?.text?.lowercased().hasPrefix("end-") ?? false { given["to"] = "end"; warn("No “to” was given, so it was read as the end of the video.") }
         let missing = op.args.filter { $0.required && given[$0.name] == nil }
@@ -111,6 +115,14 @@ final class Call {
             let odd = rest.isEmpty || op.name == "set" ? "" : " It got \(Read.list(rest.keys.sorted().map { "“\($0)”" })) instead."
             throw CommandError("\(op.name) needs \(missing.map { "“\($0.name)” (\($0.help))" }.joined(separator: " and ")).\(odd) \(example())")
         }
+    }
+
+    /// “Golden hour at 40 percent” in the place of a name is “Golden hour 40%”.
+    private static func percents(_ j: JSON) -> JSON {
+        if let a = j.array { return .array(a.map(percents)) }
+        guard case .string(let s) = j, s.range(of: #"(?i)\d\s*(%|percent|per cent|pct)"#, options: .regularExpression) != nil else { return j }
+        return .string(s.replacingOccurrences(of: #"(?i)(\d)\s*(percent|per cent|pct)\b"#, with: "$1%", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)\s+(at|with|by)\s+(\d+(\.\d+)?\s*%)"#, with: " $2", options: .regularExpression))
     }
 
     /// "from": 2, "duration": 3 is from 2 to 5, where a command only knows the two ends.
@@ -207,6 +219,8 @@ final class Call {
     func hush(to list: [String]) { warnings = list }
     /// Whether something couldn't become as long as it was to be. (Told by a note then, and never by “it is that long already”.)
     var limited = false
+    /// When clips were to start that went into the row of the main lane, where nothing starts when it likes.
+    var due: [ID: Double] = [:]
     /// The effects and movements that a new clip got in the same call, for the answer.
     var got: [String] = []
 
@@ -393,6 +407,7 @@ final class Call {
             // (With other values in it than those that were asked for it was sent as it stood.)
             let f = op.use == .none ? nil : try finder(try project())
             if op.name == "set", let o = said["set"].map(Call.unpacked)?.object ?? (said["set"] == nil && wrong.isEmpty ? rest : nil), case let real = o.filter({ n, v in f.map { fits(n, v, $0) } ?? true }) { said["set"] = real.isEmpty ? nil : .object(real) }
+            if said["clip"] == "?" { said["clip"] = f.flatMap { Habits.one(op.said, $0.comp) }.map(JSON.string) }
             let e = try Missing.example(op, said, f)
             // Which clip is meant only the one who asks can know.
             let choice = f.flatMap { f in op.arg("clip")?.required ?? false && given["clip"] == nil && f.comp.clips.count > 1 ? "Clips: \(Finder.some(f.comp.clips.filter { !Carrier.isOne($0) }.sorted { $0.start < $1.start })). " : nil } ?? ""
@@ -639,9 +654,9 @@ final class Draft {
 
     func add(_ p: Project) { entries[p.id] = Entry(base: nil, now: p, empty: p); made.append(p.id) }
 
-    /// Whether it makes or changes a project, and whether undo finds something to take back then.
+    /// Whether it makes or changes a project, and in which ones undo finds something to take back then.
     var isChanged: Bool { entries.values.contains { e in e.base.map { !e.now.isSaved(as: $0) } ?? true } }
-    var isUndoable: Bool { entries.values.contains { e in !e.now.isSaved(as: e.base ?? e.empty ?? e.now) } }
+    var undoable: [ID] { entries.filter { _, e in !e.now.isSaved(as: e.base ?? e.empty ?? e.now) }.keys.sorted() }
     /// The project it was sent for, or when only others were changed, one of them: that is where undo takes it back.
     func about(_ id: ID?) -> ID? { let l = entries.filter { $0.value.base != $0.value.now }.keys.sorted(); return l.isEmpty || l.contains(id ?? "") ? id : l[0] }
 

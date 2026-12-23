@@ -97,7 +97,7 @@ struct StyleTests {
         let b = try Bench.full()
         b.ok(["op": "style", "clip": "c2", "style": "slow push in, warm"])
         for (id, words, call) in [("c1", "freeze frame", #"freeze_frame {"project": "trip", "clip": "c1", "at": 3, "#), ("c1", "freeze the last frame", #""clip": "c1", "at": 5, "#), ("c1", "no effects", #"remove_effect {"clip": "c1", "effect": "all"}"#), ("c2", "stop the movement", #"clear_animation {"clip": "c2"}"#),
-                                  ("c2", "take the look off", #"remove_effect {"clip": "c2", "effect": "look"}"#), ("c1", "turn off the sound", #"set {"clip": "c1", "set": {"muted": true}}"#), ("c1", "captions", "add_captions"), ("c1", "bold text", "add_title {"), ("c4", "bold text", "changed by set"),
+                                  ("c2", "take the look off", #"remove_effect {"clip": "c2", "effect": "look"}"#), ("c1", "turn off the sound", #"set {"clip": "c1", "set": {"muted": true}}"#), ("c1", "captions", "add_captions"), ("c1", "bold text", "add_title {"), ("c4, c1", "bold text", #"set {"clip": "c4", "set": {"weight": "bold"}}"#),
                                   ("c1, c6", "reverb", #"add_effect {"clip": "c1, c6", "effect": "Reverb"}"#), ("c1", "cube", "add_transition {"), ("c1", "follow button", "add_title {"), ("c1", "aurora", #"add_generator {"generator": "Aurora"}"#), ("c1", "clouds", "add_effect {"), ("c1", "clear voice", "list_effects {"),
                                   ("c1", "hue", #"style {"style": "hue shift 90", "clip": "c1"}"#), ("c1", "coarse burlap", #"add_effect {"clip": "c1", "effect": "canvas", "preset": "Coarse Burlap"}"#), ("c1", "white background", #"update_project {"background": "white"}"#), ("c1", "more speed", "“speed”: 0.5"),
                                   ("c1", "4:3", #""settings": {"ratio": "43"}}. The shape of the whole project: update_project {"format": "4:3"}."#), ("c1", "24 fps", #"update_project {"fps": 24}"#), ("c6", "cathedral", #"add_effect {"clip": "c6", "effect": "Reverb", "preset": "Cathedral"}"#)] { b.no(["op": "style", "clip": .string(id), "style": .string(words)], "“\(words)” ", call) }
@@ -105,6 +105,9 @@ struct StyleTests {
             let was = try b.comp, r = Talk(b, tools: .all).call("style", ["project": "trip", "clip": .string(id), "style": .string(words)])
             #expect(try b.comp == was && r.text.contains("” has no \(none)."), "\(r.text)")
         }
+        // What only says how much is told with something that it can be said of.
+        for (words, way) in [("more subtle", "less"), ("too much", "less"), ("tone it down", "less"), ("much stronger", "more")] { b.no(["op": "style", "clip": "c2", "style": .string(words)], "“\(words)” says how much, but not of what. For the ", #"style {"style": "\#(way) "#) }
+        b.no(["op": "style", "clip": "c1", "style": "top left"], #"set {"clip": "c1", "set": {"position": "top left", "scale": 40}}"#); b.no(["op": "style", "clip": "c1", "style": "center"], "c1 “beach” is in the middle already")
         // Beside a style only what was there before is meant.
         #expect(b.ok(["op": "style", "clip": "c1", "style": "crt, no other effects"]).all.contains(#"To take off what was there: remove_effect {"clip": "c1", "effect": ["e4", "e5"]}"#))
         #expect(b.ok(["op": "style", "clip": "c2", "style": "noir, no look, no text"]).warnings.filter { $0.contains("look") }.isEmpty)
@@ -166,6 +169,62 @@ struct StyleTests {
         _ = style("too dark"); _ = style("less dark")
         #expect(try has() == [30, 50, 0])
         #expect(style("vhs, brightness").warnings.contains("“brightness” doesn't say how much: style {\"style\": \"brighter\", \"clip\": \"c1\"} or style {\"style\": \"darker\", \"clip\": \"c1\"}."))
+        // A small one is read once: 0.05 of a stop is no 2.5 stops, and 2% isn't twice as much.
+        _ = style("brightness 0.05, contrast 2%")
+        #expect(try has() == [2, 50, 2.5])
+        #expect(b.ok(["op": "apply_look", "clip": "c1", "look": "contrast 20%"]).warnings == ["“contrast 20%” is no look, so “contrast” was set to 20."])
+        #expect(try has() == [20, 50, 2.5])
+    }
+
+    /// Lists of names with their values: as JSON, as pages of the web have it, and in words.
+    @Test func listsWithNamesAreRead() throws {
+        let b = try Bench.full()
+        func put(_ words: String) throws -> [String: [ID: JSON]] {
+            b.ok(["op": "style", "clip": "c5", "style": .string(words), "replace": true])
+            return try b.clip("c5").effects.reduce(into: [:]) { $0[$1.type] = $1.params.mapValues(\.value.json) }
+        }
+        let web = try put("filter: brightness(1.2) blur(4px) hue-rotate(20deg) sepia(80%)")
+        #expect(Set(web.keys) == [ChimeraFX.effect, "gaussianBlur", "hueSaturation", "oldPhoto"] && web["gaussianBlur"]?["radius"] == 4 && web["hueSaturation"]?["hue"] == 20 && web["oldPhoto"]?["mix"] == 80, "\(web)")
+        #expect(try put("{\"effect\": \"vhs\", \"noise\": 50}") == ["vhs": ["noise": 50]])
+        // “Subtle” is no look here, and “mood” no effect.
+        let list = try put("vignette: strong, grain: subtle"), mood = try put("mood: vhs, lighting: glow")
+        #expect(Set(list.keys) == ["vignette", "filmGrain"] && list["filmGrain"]?["amount"] == 18 && Set(mood.keys) == ["vhs", "glow"], "\(list) \(mood)")
+        #expect(try put("glow, subtle") == ["glow": ["amount": 40]] && put("subtle, glow") == ["glow": ["amount": 40]])
+        #expect(try Set(put("contrast: high, saturation: low").keys) == [ChimeraFX.effect])
+    }
+
+    /// On a text “bold red” is about its letters: an effect that colors the picture changes nothing on white ones.
+    @Test func wordsAboutLettersSetTheText() throws {
+        let b = try Bench.trip(), t = b.ok(["op": "add_text", "text": "Hello", "size": 40]).clip
+        func style(_ words: String) throws -> (r: CommandResult, k: Clip) { (b.ok(["op": "style", "clip": .string(t), "style": .string(words)]), try b.clip(t)) }
+        func has(_ k: Clip, _ n: String) -> JSON { k.prop(n).value.json }
+        var (r, k) = try style("bold red")
+        #expect(has(k, "color") == "#FF0000" && has(k, "weight") == 700 && k.effects.isEmpty && r.message.contains("red → color #FF0000"), "\(r.all)")
+        #expect(try style("bold red").r.message.hasPrefix("Nothing was changed: "))
+        (r, k) = try style("font: Helvetica; font-size: 72px; color: #00ff00; text-transform: uppercase; text-align: left")
+        #expect(has(k, "font") == "Helvetica" && has(k, "size") == 72 && has(k, "color") == "#00FF00" && has(k, "case") == "upper" && has(k, "align") == "left" && k.effects.isEmpty && r.warnings.isEmpty, "\(r.all)")
+        (r, k) = try style("big yellow text with a black outline")
+        #expect(has(k, "color") == "#FFFF00" && has(k, "size") == 72 && k.effects.map(\.type) == ["outline"] && k.effects[0].params["color"]?.value.json == "#000000" && k.effects[0].params["secondColor"] == nil, "\(r.all)")
+        #expect(r.warnings == ["“big” doesn't say how big, so the size stayed. To make the letters bigger: set {\"clip\": \"\(t)\", \"set\": {\"size\": \"bigger\"}}."])
+        #expect(try has(style("make the text bold and red").k, "color") == "#FF0000" && has(style("blue to purple gradient").k, "fill2") == "#8000FF")
+        // What stands behind them, where they stand, and a color that has no name of its own.
+        (r, k) = try style("clean light blue sans-serif caption on a semi-transparent black box, centered, bottom left, letter spacing 5")
+        #expect(has(k, "color") == "#8080FF" && has(k, "boxColor") == "#000000A6" && has(k, "align") == "center" && has(k, "tracking") == 5 && k.prop("position").value.point.y > 0 && k.effects.map(\.type) == ["outline"], "\(r.all)")
+        #expect(r.warnings.contains("“clean”, “sans” and “serif” were left out: nothing here can be set by these words."), "\(r.all)")
+        #expect(try has(style("Arial Bold, 48, black on white").k, "font") == "Arial" && has(b.clip(t), "size") == 48 && has(b.clip(t), "color") == "#000000" && has(b.clip(t), "boxColor") == "#FFFFFF")
+        // What is about something else stays that: a red glow, a black and white picture.
+        k = try style("red glow, black and white").k
+        #expect(has(k, "color") == "#000000" && k.effects.map(\.type) == ["outline", "glow", "blackWhite"], "\(k.effects.map(\.type))")
+        #expect(try has(style("not bold").k, "weight") == 400 && has(style("bold, no italics").k, "weight") == 700)
+        // The commands for texts have no “style”, but they know that this is one.
+        let css = "font: Helvetica; color: #ff0000", n = b.ok(["op": "add_text", "text": "Two", "at": 1, "style": .string(css)])
+        #expect(n.warnings.contains { $0.contains("To give it that look: style {\"style\": \"\(css)\", \"clip\": \"\(n.clip)\"}") }, "\(n.all)")
+        b.ok(["op": "set", "clip": .string(n.clip), "set": ["style": .string(css)]])
+        #expect(try has(b.clip(n.clip), "font") == "Helvetica" && has(b.clip(n.clip), "color") == "#FF0000")
+        // A white circle is no more red by an effect than white letters are.
+        let s = b.ok(["op": "add_shape", "shape": "circle"]).clip
+        b.ok(["op": "style", "clip": .string(s), "style": "red, glow"])
+        #expect(try has(b.clip(s), "fill") == "#FF0000" && b.clip(s).effects.map(\.type) == ["glow"])
     }
 
     /// Many names say how an effect is to be: in what color, in what direction, or which preset it is.
@@ -302,11 +361,28 @@ struct StyleTests {
 
     @Test func theSameStyleTwiceIsOnce() throws {
         let b = try Bench.full()
-        for s in ["mirrored", "cinematic", "a not too strong glow, noir", "slow push in, VHS, snow", "upside down", "fade to black", "cinematic without grain"] {
+        for s in ["mirrored", "cinematic", "a not too strong glow, noir", "slow push in, VHS, snow", "upside down", "fade to black", "cinematic without grain", "cinematic look, warm, high contrast, lifted shadows", "dark, desaturated", "shadows 15, highlights -20"] {
             b.ok(["op": "style", "clip": "c1, c5", "style": .string(s)])
             let was = try b.comp, r = b.ok(["op": "style", "clip": "c1, c5", "style": .string(s)])
             #expect(try r.message.hasPrefix("Nothing was changed: ") && b.comp == was, "\(s): \(r.message)")
         }
+    }
+
+    /// “Warm” and “dark” say how it is to be, “warmer” and “darker” change how it is.
+    @Test func howItIsToBeIsDoneOnce() throws {
+        let b = try Bench.colors()
+        func style(_ words: String) -> CommandResult { b.ok(["op": "style", "clip": "c1", "style": .string(words)]) }
+        func warmth() throws -> Double { try ChimeraFX.amount(of: "temperature", in: JSON.parse(b.clip("c1").effects.last { $0.type == ChimeraFX.effect }?.params["look"]?.value.text ?? "{}")).tidy }
+        b.ok(["op": "apply_look", "clip": "c1", "look": "Golden Reel"])
+        for (words, then) in [("warm", 35), ("warm", 35), ("slightly warm", 35), ("cold", -35), ("warm", 35), ("very warm", 59.5), ("warmer", 94.5), ("a bit warmer", 100), ("too warm", 82.5), ("less warm", 47.5)] as [(String, Double)] {
+            let r = style(words)
+            #expect(try warmth() == then, "\(words): \(r.all)")
+        }
+        #expect(style("warm, high contrast").message == "c1 “Solid”: high contrast → more contrast. Already on c1 “Solid”: warm.")
+        // Two names for the same are both told.
+        #expect(style("bright, high key").message == "c1 “Solid”: bright and high key → brighter.")
+        let r = style("vintage, old postcard")
+        #expect(r.message.hasPrefix("c1 “Solid”: vintage and old postcard → the look Old Postcard + Film Grain") && r.warnings.isEmpty, "\(r.all)")
     }
 
     @Test func puttingItOnClips() throws {
