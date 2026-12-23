@@ -767,8 +767,9 @@ final class Finder {
     func slot(_ name: String, _ c: Clip, value: JSON? = nil) throws -> Slot {
         if let s = Finder.slot(name, c, value: value, note: call.warn) { return s }
         // What comes from an effect moves as soon as that is there.
-        let head = name.split(separator: ".").first.map(String.init) ?? name
-        if ["animate", "set_expression"].contains(call.op.name), c.kind.isVisual, Finder.effect(head, c) == nil, let id = Setter.effect(for: head)?.id ?? (head == name ? nil : EffectRegistry.shared[head]?.id) {
+        let head = name.split(separator: ".").first.map(String.init) ?? name, own = head == name ? nil : String(name.dropFirst(head.count + 1))
+        if ["animate", "set_expression"].contains(call.op.name), c.kind.isVisual, Finder.effect(head, c) == nil, let id = Setter.effect(for: head)?.id ?? (own == nil ? nil : EffectRegistry.shared[head]?.id),
+           own.map({ Finder.of(Effect(id: "", type: id), $0, note: { _ in }) != nil }) ?? true {
             throw UnknownProperty(clip: c, name: name, near: nil, all: [], way: "it comes from an effect. First \(Show.call("add_effect", ["clip": call["clip"] ?? .string(c.id), "effect": .string(id)])), then \(call.again([:])).")
         }
         var words = c.specs.map(\.id)

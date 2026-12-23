@@ -347,6 +347,9 @@ import VFXRender
         b.ok(["op": "add_effect", "clip": "c1", "effect": "white border"]); b.ok(["op": "add_border", "clip": "c2", "color": "white", "width": 10]); b.ok(["op": "style", "clip": "c3", "style": "white border"])
         b.ok(["op": "add_effect", "clip": "c4", "effect": "border", "settings": ["width": 8]]); b.ok(["op": "set_effect", "clip": "c4", "effect": "border", "settings": ["color": "white"]])
         for id in ["c1", "c2", "c3", "c4"] { let e = try b.clip(id).effects.last; #expect(e?.params["color"]?.value == .color(.white) && e?.params["style"]?.value.text == "solid", "\(id)") }
+        // Another width is no other color.
+        b.ok(["op": "add_effect", "clip": "c6", "effect": "border", "settings": ["color": "red", "style": "gradient"]]); b.ok(["op": "set_effect", "clip": "c6", "effect": "border", "settings": ["width": 9]])
+        #expect(try b.clip("c6").effects.last?.params["style"] == nil && b.clip("c6").effects.last?.params["width"]?.value.number == 9)
         // Two colors, and a preset that has two, stay.
         for more in [["settings": ["color": "white", "second": "navy"]], ["preset": "Candy", "settings": ["color": "white"]]] as [[String: JSON]] {
             b.ok(.object(["op": "add_effect", "clip": "c5", "effect": "border", "called": .string("b\(more.count)")].merging(more) { a, _ in a }))

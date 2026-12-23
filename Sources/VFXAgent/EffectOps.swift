@@ -1677,7 +1677,7 @@ public enum Effects {
                 Edits.change(k.id, f.comp.id, in: &p) { x in
                     guard let i = x.effects.firstIndex(where: { $0.id == e.id }) else { return }
                     said += Settings.wake(&x.effects[i].params, for: given.map(\.spec.id), d, note: call.warn).map { "\($0.spec.id) \($0.spec.describe($0.value))" }
-                    if call["at"] == nil, isPlain(d, given.map(\.spec.id) + x.effects[i].params.keys) { x.effects[i].params["style"] = Prop(.text("solid")); said.append("style Solid") }
+                    if call["at"] == nil, given.contains(where: { $0.spec.id == "color" }), isPlain(d, given.map(\.spec.id) + x.effects[i].params.keys) { x.effects[i].params["style"] = Prop(.text("solid")); said.append("style Solid") }
                 }
                 let now = p.comp(f.comp.id)?.clip(k.id) ?? k
                 // (A preset and what was changed of it, sent again, end where they were.)

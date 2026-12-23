@@ -551,10 +551,10 @@ enum Read {
         // (“+0.5” is so much more than now.)
         func plain(_ j: JSON) -> Double? { number(j).flatMap { $0.unit.isEmpty ? j.text?.contains("+") ?? false ? .infinity : $0.value : nil } }
         let flat = all.map(sides), n = flat.joined().compactMap(plain), own = sides(j)
-        guard n.contains(where: { $0 != $0.rounded() }), n.allSatisfy((0...1).contains), !flat.joined().contains(where: { number($0)?.unit == "px" }), own.count < 3 else { return j }
+        guard n.contains(where: { $0 != $0.rounded() }), n.allSatisfy((0...1).contains), !flat.joined().contains(where: { number($0)?.unit == "px" }), own.count == 2 || own.count == 1 && j.object == nil && !Setter.isPoint(name) else { return j }
         if let one = flat.first(where: { $0.contains { plain($0).map { $0 != $0.rounded() } ?? false } }), case let v = one.compactMap(plain) {
             let k = Easing.key(name), from = one.count > 1 ? "top left corner" : k.contains("y") || k == "top" ? "top edge" : "left edge"
-            note("“\(name)” counts in pixels from the middle of the frame, so \(all.count > 1 ? "places like " : "")\(v.map(\.short).joined(separator: ", ")) \(all.count > 1 ? "were" : "was") read as part of the frame, from its \(from): \(v.map { ($0 * 100).tidy.short }.joined(separator: ", "))%.")
+            note("“\(name)” counts in pixels from the middle of the frame. Parts of 1 were read as parts of the frame, from its \(from): \(v.map(\.short).joined(separator: ", ")) is \(v.map { ($0 * 100).tidy.short }.joined(separator: ", "))%.")
         }
         let new = own.map { x in plain(x).map { .string("\(($0 * 100).tidy.short)%") } ?? x }
         return new.count == 1 ? new[0] : .array(new)
