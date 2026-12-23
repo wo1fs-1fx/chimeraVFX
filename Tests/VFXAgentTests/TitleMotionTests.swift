@@ -214,6 +214,11 @@ import simd
         #expect(part.contains("New, because it was cut in two: the title c") && !part.contains("Whole title"), "\(part)")
         b.ok(["op": "undo"])
         #expect(b.ok(["op": "delete_range", "from": 0, "to": 6]).message.contains(" The title c1–c4 “Ada Lovelace” was all in there, so it is gone."))
+        // Nor where nothing is new.
+        b.ok(["op": "undo"])
+        let all: JSON = ["op": "set", "clip": "all", "set": ["enabled": false]]
+        b.ok(all)
+        #expect(Set(b.ok(all).message.components(separatedBy: " and ").flatMap { $0.components(separatedBy: ": ") }) == ["Nothing to change", "c5 “Solid”", "the title c1–c4 “Ada Lovelace” are like that already."])
     }
 
     @Test func keyframesOneByOne() throws {

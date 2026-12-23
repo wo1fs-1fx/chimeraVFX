@@ -322,7 +322,7 @@ enum Transitions {
                 return (("Nothing changed: \(one ? said.first ?? along.first ?? "it" : "all \(edges.count) \(joined == edges.count ? "cuts" : "places")") \(one ? "has" : "have") \(d.name) already.", edges, c.id), "Add \(d.name)")
             }
             if !short.isEmpty { call.warn("Shorter than \(Show.seconds(long)) at \(short.joined(separator: ", ")): a transition can't be longer than the clips it joins.") }
-            if !tight.isEmpty { call.warn("The files have no more footage beyond the cut at \(tight.prefix(8).joined(separator: ", "))\(tight.count > 8 ? "…" : ""), so the pictures run slower during the transition. That is fine as it is; clips cut \(Show.seconds(lack)) shorter there would keep their speed.") }
+            if !tight.isEmpty { call.warn("The files have no more footage beyond the \(tight.count == 1 ? "cut" : "cuts") at \(tight.count > 8 ? tight.prefix(8).joined(separator: ", ") + "…" : Read.list(tight)), so the pictures run slower during the transition. That is fine as it is; clips cut \(Show.seconds(lack)) shorter there would keep their speed.") }
             if !others.isEmpty {
                 let plain = edges.compactMap { e in e.start && !others.contains { $0.id == e.clip } ? e.clip : nil }, kinds = others.reduce(into: [String]()) { if !$0.contains($1.name) { $0.append($1.name) } }
                 call.warn("\(d.name) took the place of \(Read.list(kinds)) at \(Read.list(others.prefix(6).map(\.id)))\(others.count > 6 ? "…" : "").\(plain.isEmpty ? "" : call.otherwise("If only the plain cuts were meant", Show.call("add_transition", again(plain, d, p.id, long: given, like: made))))")
