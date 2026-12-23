@@ -159,11 +159,19 @@ import VFXCore
 
     /// Whoever takes the table elsewhere looks the tools up in full.json. What isn't there is named.
     @Test func toolsThatAreNotShown() {
-        let shown = Set(ToolLists.full.map(\.op.name)), projects = (Self.table["projects"]?.object ?? [:]).values.flatMap { $0["calls"]?.array ?? [] }
-        let means = Self.list("calls").compactMap { $0["means"] } + Self.list("talks").flatMap { $0["means"]?.array ?? [] } + projects
-        let used = means.flatMap { m in [m["name"]?.text ?? "?"] + (m["arguments"]?["ops"]?.array ?? []).compactMap { $0["op"]?.text } }
-        let hidden = Set(used).subtracting(shown).sorted(), said = Self.table["about"]?["docs"]?.text ?? ""
+        let shown = Dictionary(uniqueKeysWithValues: ToolLists.full.map { ($0.op.name, Set(($0.op.schema($0.args)["properties"]?.object ?? [:]).keys)) })
+        let projects = (Self.table["projects"]?.object ?? [:]).values.flatMap { $0["calls"]?.array ?? [] }, talks = Self.list("talks")
+        let means = Self.list("calls").compactMap { $0["means"] } + talks.flatMap { $0["means"]?.array ?? [] } + projects
+        // (In a talk much is sent as it should be. Its names have to be found as well.)
+        let sent = talks.flatMap { $0["calls"]?.array ?? [] }.compactMap { $0["sent"]?["name"]?.text }.filter { Op.find($0)?.name == $0 }
+        var used: [String: Set<String>] = Dictionary(sent.map { ($0, []) }, uniquingKeysWith: { a, _ in a })
+        for m in means {
+            used[m["name"]?.text ?? "?", default: []].formUnion((m["arguments"]?.object ?? [:]).keys)
+            for o in m["arguments"]?["ops"]?.array ?? [] { used[o["op"]?.text ?? "?", default: []].formUnion((o.object ?? [:]).keys.filter { $0 != "op" }) }
+        }
+        let hidden = used.keys.filter { shown[$0] == nil }.sorted(), said = Self.table["about"]?["docs"]?.text ?? ""
         #expect(said.contains(Read.list(hidden, "and") + " aren't in it"), "\(hidden)")
+        for (tool, args) in used { for a in args.subtracting(shown[tool] ?? args) { #expect(said.contains("“\(a)” of \(tool)"), "\(tool) isn't shown with “\(a)”") } }
     }
 
     @Test func toolsOfOtherPrograms() {
