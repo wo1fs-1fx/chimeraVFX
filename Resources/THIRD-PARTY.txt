@@ -213,6 +213,7 @@ Formulas, ideas, and code that is in the public domain. None of them asks for a 
   Interleaved gradient noise              Jorge Jimenez, 2014
   The R2 sequence                         Martin Roberts, 2018
   Anisotropic Kuwahara filter             Jan Eric Kyprianidis, Amir Semmo, Henry Kang, Jürgen Döllner, 2010
+  A cubic B-spline from four samples      Christian Sigg and Markus Hadwiger, 2005
   How a head shades a sound               C. Phillip Brown and Richard O. Duda, 1998
   Audio filters                           Robert Bristow-Johnson's Audio EQ Cookbook
   Loudness                                Recommendation ITU-R BS.1770

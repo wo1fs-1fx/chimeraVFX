@@ -511,7 +511,7 @@ final class InkPainter: @unchecked Sendable {
       return sum / (foot * foot);
     }
 
-    /// A soft picture between its pixels, without corners in the slopes (a cubic B-spline from four samples).
+    /// A soft picture between its pixels, without corners in the slopes (a cubic B-spline from four samples, Sigg and Hadwiger's way, 2005).
     static float4 softly(texture2d<float> t, float2 p, float4 at, float4 cell) {
       float2 one = 1.0 / float2(t.get_width(), t.get_height()), u = p * at.z + at.xy - 0.5, i = floor(u), f = u - i, g = 1.0 - f;
       float2 a = g * g * g / 6.0, b = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0, d = f * f * f / 6.0, c = 1.0 - a - b - d;
