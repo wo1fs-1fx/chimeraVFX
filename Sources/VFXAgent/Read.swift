@@ -221,7 +221,10 @@ enum Read {
         // (From 0 it comes to the same. Stops and decibels are often written with a plus.)
         let up = more && t.hasPrefix("+") && [.percent, .degrees].contains(s.unit) && was.contains { $0 != 0 }
         let own = ["+=", "-=", "*=", "/="].first { t.hasPrefix($0) }, bare = own == nil && s.id != "position" && (s.id == "scale" || up || s.range?.lowerBound ?? -1 >= 0)
-        guard let sign = own ?? (bare ? ["+": "+=", "-": "-="][String(t.prefix(1))] : nil) else { return nil }
+        guard let sign = own ?? (bare ? ["+": "+=", "-": "-="][String(t.prefix(1))] : nil) else {
+            if more, t.hasPrefix("+"), was.contains(where: { $0 != 0 }), let n = number(j) { note("“\(name)”: \(quoted(j)) was read as the value \(n.value.short)\(n.unit). For so much more than there was write “+=\(n.value.short)\(n.unit)”.") }
+            return nil
+        }
         guard let by = numbers(.string(String(t.dropFirst(own == nil ? 1 : 2)))) else {
             if own == nil { return nil }
             throw CommandError("“\(name)”: after \(sign) comes a number, not \(quoted(j)).")

@@ -236,11 +236,11 @@ import VFXRender
         for n in ["cinematic look", "noir look", "teal punch look"] { #expect(put(n, on: b, is: ChimeraFX.effect)["look"] != nil, "\(n)") }
         // The list shows both, and first what is really called that.
         func found(_ q: String) -> String { b.ok(["op": "list_effects", "query": .string(q)]).message }
-        for (q, first, look) in [("colorPop", "colorPop", "apply_look"), ("film tone", "filmTone", "Golden Reel"), ("night vision look", "nightVision", "Midnight Blue"), ("glow look", "glow", "Sodium Glow")] {
+        for (q, first, look) in [("colorPop", "colorPop", "apply_look"), ("film tone", "filmTone", "Golden Reel"), ("night vision look", "nightVision", "Midnight Blue"), ("glow look", "glow", "Sodium Glow"), ("old tv look", "crt", "Old Postcard")] {
             let lines = found(q).components(separatedBy: "\n")
             #expect(lines.count > 1 && lines[1].contains("\(first): ") && found(q).contains(look), "\(q): \(lines.prefix(3))")
         }
-        #expect(found("old tv look").contains("crt: ") && found("warm cinematic color grade").contains("filmTone: "))
+        #expect(found("warm cinematic color grade").contains("filmTone: ") && found("cinematic look").components(separatedBy: "\n")[1].contains("Golden Reel"))
     }
 
     /// A look is known by its name, by a word for it, and by whole words of what is told about it. Letters inside other words say nothing, and nor do “on” or “light”.
@@ -382,6 +382,7 @@ import VFXRender
         #expect(b.ok(["op": "set", "clip": "c2", "contrast": "low"]).message.contains("contrast -30%") && b.ok(["op": "set", "clip": "c2", "temperature": "warm"]).warnings.contains("“temperature” takes a number here, so “warm” was ignored."))
         func now(_ v: String, _ id: String = "contrast") -> Double? { b.ok(["op": "set_effect", "clip": "c2", "effect": "colorAdjust", "settings": [id: .string(v)]]); return b.k("c2").effects.last?.params[id]?.value.number }
         #expect(now("30") == 30 && now("+10") == 40 && now("+2") == 42 && now("-10") == -10 && now("1", "exposure") == 1 && now("+0.5", "exposure") == 0.5)
+        #expect(b.ok(["op": "set", "clip": "c2", "exposure": "+1"]).warnings == ["“colorAdjust.exposure”: “+1” was read as the value 1. For so much more than there was write “+=1”."])
         #expect(b.ok(["op": "set", "clip": "c2", "contrast": "+20"]).warnings == ["“colorAdjust.contrast”: “+20” was read as a change, -10% + 20% = 10%. To set it to 20% write “20%”."])
         b.ok(["op": "animate", "clip": "c2", "property": "contrast", "from": "+20", "to": "+40"])
         let moves = b.k("c2").effects.last?.params["contrast"]?.keys ?? []
