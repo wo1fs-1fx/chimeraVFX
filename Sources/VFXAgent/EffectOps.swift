@@ -430,14 +430,6 @@ public enum Effects {
         return call.handed(to: "add_adjustment", without: "clip", more, note)
     }
 
-    /// Something to change about an effect, for an example: a setting that it has, with another value than now.
-    private static func example(_ e: Effect?) -> JSON {
-        guard let e, let d = EffectRegistry.shared[e.type], let s = d.param("mix") ?? Settings.main(d) ?? d.params.first(where: { $0.kind == .number }), let r = s.slider ?? s.range else { return ["enabled": false] }
-        let now = (e.params[s.id]?.value ?? s.def).number, all = r.upperBound - r.lowerBound
-        let ways = [0.6, 0.3].map { (part: Double) -> Double in let v = r.lowerBound + all * part; return all > 10 || s.integer ? v.rounded() : (v * 10).rounded() / 10 }
-        return .object([s.id: .number(abs(ways[0] - now) > all * 0.05 ? ways[0] : ways[1])])
-    }
-
     /// "all" are the clips themselves: through an adjustment clip over them the same effect would show a second time.
     private static func once(_ clips: [Clip], _ call: Call) -> [Clip] {
         let under = clips.filter { $0.kind != .adjustment }
@@ -582,7 +574,7 @@ public enum Effects {
         }
         // "e4" is one that is on a clip already.
         if let w = list.first?.name, w.range(of: #"^[eE]\d+$"#, options: .regularExpression) != nil, let p = try? call.project(), let (k, e) = p.comps.flatMap(\.clips).lazy.compactMap({ k in k.effects.first { $0.id == w.lowercased() }.map { (k, $0) } }).first {
-            throw CommandError("\(e.id) is the \(EffectRegistry.shared[e.type]?.name ?? e.type) that \(k.label) has already. To change it: \(Show.call("set_effect", ["project": .string(p.id), "clip": .string(k.id), "effect": .string(e.id), "settings": example(e)])). To give it to other clips as well use its name, \"\(e.type)\".")
+            throw CommandError("\(e.id) is the \(EffectRegistry.shared[e.type]?.name ?? e.type) that \(k.label) has already. To change it: \(Show.call("set_effect", ["project": .string(p.id), "clip": .string(k.id), "effect": .string(e.id), "settings": Settings.other(e)])). To give it to other clips as well use its name, \"\(e.type)\".")
         }
         if list.count == 1 {
             if Words.known(list[0].name, kinds) == nil, let d = try Track.meant(by: "effect", list[0].name, call) ?? brought(list[0].name, list[0].settings.merging(settings.merging(call.rest) { a, _ in a }) { a, _ in a }, call) { throw d }
@@ -668,7 +660,7 @@ public enum Effects {
         do { (done, ids, comp, p) = try call.edit(change) } catch let t as There {
             // Sent once more. Nobody means to see it twice, and a small model had five of them on a clip in the end.
             let a = t.had[0], clips = each(t.had), one = clips.count == 1
-            return CommandResult("Nothing was added: \(Finder.some(clips)) \(one ? "has" : "have") \(list.count == 1 ? "\(t.name)\(one ? " (\(a.effect))" : "")" : "these effects") already, with just these settings. To change \(list.count == 1 ? "it" : t.name): \(Show.call("set_effect", ["project": .string(try call.projectID()), "clip": .string(one ? a.clip.id : clips.map(\.id).joined(separator: ", ")), "effect": .string(one ? a.effect : t.name), "settings": example(a.clip.effects.first { $0.id == a.effect })])). For a second one on top of it give that \(called == nil ? "a" : "another") name, with “called”.",
+            return CommandResult("Nothing was added: \(Finder.some(clips)) \(one ? "has" : "have") \(list.count == 1 ? "\(t.name)\(one ? " (\(a.effect))" : "")" : "these effects") already, with just these settings. To change it: \(Show.call("set_effect", ["project": .string(try call.projectID()), "clip": .string(one ? a.clip.id : clips.map(\.id).joined(separator: ", ")), "effect": .string(one ? a.effect : t.name), "settings": Settings.other(a.clip.effects.first { $0.id == a.effect })])). For a second one on top of it give that \(called == nil ? "a" : "another") name, with “called”.",
                                  data: Editing.data(clips.map(\.id), ["effect": .string(a.effect), "effects": .list(t.had.map(\.effect))]))
         }
         let c = p.comp(comp), k = done.compactMap { c?.clip($0.clip) }, d = used(ids, c)
@@ -1414,7 +1406,7 @@ public enum Effects {
             }
             let there = had.map(\.clip), on = clips.filter { k in !there.contains { $0.id == k.id } }
             if on.isEmpty, let e = had.first?.effects.first {
-                let one = had.count == 1, way = Show.call("set_effect", ["project": .string(p.id), "clip": .string(there.map(\.id).joined(separator: ", ")), "effect": .string(one ? e.id : e.type), "settings": example(e)])
+                let one = had.count == 1, way = Show.call("set_effect", ["project": .string(p.id), "clip": .string(there.map(\.id).joined(separator: ", ")), "effect": .string(one ? e.id : e.type), "settings": Settings.other(e)])
                 return (("Nothing was added: \(Finder.some(there)) \(one ? "has" : "have") “\(s.name)” already\(one ? ": \(had[0].effects.map { Show.effect($0, had[0].clip) }.joined(separator: ", "))" : ""). To change one of its effects: \(way).", there.map(\.id), [], f.comp.id, p), "Apply “\(s.name)”")
             }
             if !had.isEmpty { call.warn("\(Finder.some(there)) had it already and didn't get it a second time.") }
