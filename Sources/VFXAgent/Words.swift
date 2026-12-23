@@ -440,8 +440,9 @@ enum Words {
         if let p = entry(others.subtracting(cuts)) ?? other(r.motions.first { same($0.id, $0.name) }?.name, "a motion", "apply_motion") ?? (onto ? nil : other(r.titles.first { same($0.id, $0.name) }?.name, "a title", "add_title")) { return p }
         if let p = other(r.stacks.first { same($0.id, $0.name) }?.name, "a stack of effects", "apply_stack") ?? other(LookStore.shared.all.first { same($0.id, $0.name) }?.name, "a look", "apply_look") ?? entry(others.intersection(cuts)) { return p }
         if let p = found(known(name, others.subtracting(cuts))) ?? other(looksByWord[key], "a look", "apply_look") ?? other(stacksByWord[key], "a stack of effects", "apply_stack") { return p }
-        let head = parts(name).rest.joined(separator: " ")
-        var meant = other(MotionWords.meant(name).first, "a motion", "apply_motion") ?? other(titlesByWord[key], "a title", "add_title") ?? other(look(name)?.name, "a look", "apply_look") ?? found(effect(name, others) ?? known(head, others))
+        let head = parts(name).rest.joined(separator: " "), moves = MotionWords.meant(name)
+        // (“Fade in and out” is two of them, and apply_motion knows it.)
+        var meant = other(moves.count > 1 ? name : moves.first, "a motion", "apply_motion") ?? other(titlesByWord[key], "a title", "add_title") ?? other(look(name)?.name, "a look", "apply_look") ?? found(effect(name, others) ?? known(head, others))
         meant?.sure = false
         return meant
     }

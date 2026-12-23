@@ -257,11 +257,21 @@ import VFXCore
             }
         }
         #expect(try t.clip(k).effects.isEmpty && !t.ok(["op": "add_effect", "clip": .string(k), "effect": "slowmo", "settings": ["speed": 0.25]]).all.contains("0.5"))
-        // Beside an effect each goes its own way.
-        t.ok(["op": "add_effect", "clip": .string(k), "effect": "reverse, vhs, fade in"])
-        #expect(try t.clip(k).reversed && t.clip(k).effects.map(\.type) == ["vhs"] && t.clip(k).prop("opacity").keys.count == 2)
         t.ok(["op": "set", "clip": .string(k), "muted": true]); t.ok(["op": "set_effect", "clip": .string(k), "effect": "mute", "enabled": false])
         #expect(try !t.clip(k).muted)
+    }
+
+    /// Several names in one text are several things, and each goes its own way: effects, movements, properties.
+    @Test func severalNamesInOne() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        for (names, effects, opacity) in [("vhs and glow", ["vhs", "glow"], []), ("film grain and vignette", ["filmGrain", "vignette"], []), ("black and white", ["blackWhite"], []), ("reverse, vhs + fade in", ["vhs"], [0, 100]), ("fade, vhs", ["vhs"], [0, 100]),
+                                          ("fade in and out", [], [0, 100, 100, 0]), ("vhs, vhs", ["vhs"], []), ("brightness, contrast", ["colorAdjust"], [])] as [(String, [String], [Double])] {
+            let r = b.ok(["op": "add_effect", "clip": .string(k), "effect": .string(names), "settings": names == "brightness, contrast" ? ["brightness": 20, "contrast": 10] : [:]]), c = try b.clip(k)
+            #expect(c.effects.map(\.type) == effects && c.prop("opacity").keys.map(\.v.number) == opacity && c.reversed == names.hasPrefix("reverse"), "\(names): \(r.all)")
+            #expect(!r.all.contains("already") && r.all.contains("was put on once") == (names == "vhs, vhs"), "\(r.all)")
+            if names == "fade in and out" { b.ok(["op": "remove_effect", "clip": .string(k), "effect": .string(names)]); #expect(try b.clip(k).prop("opacity").keys.isEmpty); b.ok(["op": "undo"]) }
+            b.ok(["op": "undo"])
+        }
     }
 
     /// What add_effect made a movement or a property of comes off with remove_effect as well.
