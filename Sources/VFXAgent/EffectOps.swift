@@ -2090,9 +2090,13 @@ public enum Effects {
             if !other.isEmpty { throw CommandError("There is no stack “\(name)”.\(other)") }
             throw CommandError(all.isEmpty ? "There are no effect stacks in this version. Add effects one by one with add_effect." : "There is no stack “\(name)”.\(Words.meant(name, all.map(\.name))) Stacks: \(all.map(\.name).joined(separator: ", ")).")
         }
+        // (Beside times, too, what else was said is no setting of its effects.)
+        let odd = call.rest.keys.contains { times[Easing.key($0)] != nil } ? call.takeRest { times[Easing.key($0)] == nil }.map(\.name) : [], idle = odd.isEmpty ? [] : ["apply_stack doesn't take \(Read.list(odd.map { "“\($0)”" }, "or")), so \(odd.count == 1 ? "it was" : "they were") ignored."]
         if let x = try part([["stack": .string(s.name)]], call) {
-            throw Detour(op: x.op, args: x.args.filter { !["stack", "replace"].contains($0.key) }.merging(["name": .string(s.name)]) { a, _ in a }, note: x.note + (replace ? " The effects that the clip has stay under it." : "")).about(try call.projectID())
+            let note = [x.note] + idle + (replace ? ["The effects that the clip has stay under it."] : [])
+            throw Detour(op: x.op, args: x.args.filter { !["stack", "replace"].contains($0.key) }.merging(["name": .string(s.name)]) { a, _ in a }, note: note.joined(separator: " ")).about(try call.projectID())
         }
+        idle.forEach(call.warn)
         let (text, ids, fx, comp, new): (String, [ID], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), all = try f.editable(), clips = once(all.filter(\.kind.isVisual), call)
             guard !clips.isEmpty else { throw CommandError("“\(s.name)” changes pictures, and \(Finder.some(all)) \(all.count == 1 ? "is" : "are") sound.") }

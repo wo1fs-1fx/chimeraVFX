@@ -515,6 +515,9 @@ import VFXRender
         #expect(b.ok(["op": "style", "clip": "c2", "style": "vhs", "start": 0, "end": 4]).warnings == ["c2 is 4 s long, so all of it has the effect."] && b.k("c2").effects.map(\.type) == ["vhs"])
         b.ok(["op": "style", "clip": "c2", "style": "snow", "start": 1, "end": 3])
         #expect(new() == "solid “Snow” snow 6–8")
+        // What is to be taken off is only taken off of a whole clip, and what a stack doesn't take is no setting of its effects.
+        for w in ["crt", "snow", "pulse"] { #expect(b.ok(["op": "style", "clip": "c2", "style": .string("\(w), no vhs"), "start": 1, "end": 3]).all.contains("Nothing was taken off. That is only possible for a whole clip: style {") && b.k("c2").effects.map(\.type) == ["vhs"], "\(w)") }
+        #expect(b.ok(["op": "apply_stack", "clip": "c2", "stack": "Matinee", "strength": 40, "start": 1, "end": 3]).all.components(separatedBy: "“strength”").count == 2)
         // Several clips have only the time of the video in common.
         for (j, says) in [(["op": "style", "style": "warmer, vhs"], "“Grade” chimeraFX vhs"), (["op": "apply_stack", "stack": "Matinee"], "“Teal & Orange” \(stack)")] as [(JSON, String)] {
             let way = b.no(.object((j.object ?? [:]).merging(["clip": "c2, c3", "start": 1, "end": 3]) { a, _ in a }), "For a part of the video: add_adjustment {").message.components(separatedBy: "add_adjustment ").last ?? ""
