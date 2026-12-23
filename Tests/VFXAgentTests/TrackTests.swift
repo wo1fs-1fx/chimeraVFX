@@ -137,6 +137,12 @@ import simd
         #expect(times[0] < 0.4 && times[2] > 1.5 && r.warnings.isEmpty, "\(r.warnings)")
         b.ok(["op": "undo"])
 
+        // What goes along with it to the right doesn't stay in the picture.
+        b.ok(["op": "set", "clip": "c3", "set": ["position": "300, -100"]])
+        let leaves = b.ok(["op": "track", "clip": "c2", "box": box(1), "at": 1, "attach": "c3"])
+        #expect(leaves.warnings.contains { $0.contains("“This one” is outside the frame for about") }, "\(leaves.warnings)")
+        b.ok(["op": "undo"])
+
         // Beside it nothing moves.
         let still = b.ok(["op": "track", "clip": "c2", "box": "70, 20, 82, 40", "at": 1, "to": 1.9])
         #expect(still.warnings.contains { $0.contains("hardly moves") }, "\(still.message) \(still.warnings)")

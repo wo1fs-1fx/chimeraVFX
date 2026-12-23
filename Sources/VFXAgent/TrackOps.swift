@@ -120,10 +120,25 @@ enum Track {
         if found.places.count > 2 { s += " Look at render_frame with “at” \"\(times.joined(separator: ", "))\": its middle should be at \(Read.list(there)) percent of the frame there." }
         let far = found.places.map { ($0.position - mark.middle).length }.max() ?? 0
         if last - first > 0.5, far < c.size.x * 0.004 { call.warn("It hardly moves, by \(Read.count(Int(far.rounded(.up)), "pixel")) at most. If it does in the video, the box was beside it.") }
+        // (Over a head there isn't always room.)
+        for k in hung { if let (t, long) = outside(k, first, last, c, call) { call.warn("\(k.label) is outside the frame for about \(Show.seconds(long)), at \(Show.time(t)) for example. Bring it nearer with set: its position counts from what it goes along with.") } }
         func time(_ t: Double?) -> JSON { t.map { .number($0.tidyTime) } ?? .null }
         return CommandResult(s, data: ["null": null.map { .string($0.id) } ?? .null, "clip": .string(k.id), "from": time(first), "to": time(last), "at": time(mark.at), "box": spot(mark, c), "lost_after": time(found.lostAfter), "lost_before": time(found.lostBefore),
                                        "why": all ? .null : .string(found.wasStopped ? "stopped" : found.why.rawValue), "keyframes": .number(Double(keys)), "attached": .list(hung.map(\.id)),
                                        "last_place": found.places.last.map { ["x": .number(($0.position.x / c.size.x * 100 + 50).tidy), "y": .number(($0.position.y / c.size.y * 100 + 50).tidy)] } ?? .null])
+    }
+    /// Whether something that goes along can hardly be seen now and then: a moment in the middle of that, and for how long it is so.
+    private static func outside(_ k: Clip, _ first: Double, _ last: Double, _ c: Comp, _ call: Call) -> (at: Double, long: Double)? {
+        guard let p = try? call.project(), let c = p.comp(c.id), let k = c.clip(k.id) else { return nil }
+        let a = max(k.start, first), b = min(k.end, last), step = max(c.frame, (b - a) / 30)
+        /// How much of a stretch lies within the frame.
+        func seen(_ from: Double, _ to: Double, _ size: Double) -> Double { max(0, min(to, size / 2) - max(from, -size / 2)) / max(1, to - from) }
+        func isOut(_ t: Double) -> Bool {
+            guard let x = Sizing.box(k, p, c, at: t) else { return false }
+            return seen(x.min.x, x.max.x, c.size.x) * seen(x.min.y, x.max.y, c.size.y) < 0.5
+        }
+        let out = Array(stride(from: a, to: b, by: step)).filter(isOut)
+        return out.isEmpty ? nil : (out[out.count / 2], Double(out.count) * step)
     }
     private static func spot(_ m: Tracking.Mark, _ c: Comp) -> JSON {
         let a = m.middle - m.size * 0.5, b = m.middle + m.size * 0.5
