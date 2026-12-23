@@ -56,6 +56,7 @@ final class Call {
             if a.isUsual(v), !["text", "expression", "notes"].contains(a.name) { continue }
             try take(a, k, v)
         }
+        leaveOutZeros()
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
             // "range": [2, 6] is a start and an end.
@@ -76,6 +77,21 @@ final class Call {
             let odd = rest.isEmpty ? "" : " It got \(Read.list(rest.keys.sorted().map { "“\($0)”" })) instead."
             throw CommandError("\(op.name) needs \(missing.map { "“\($0.name)” (\($0.help))" }.joined(separator: " and ")).\(odd) \(example())")
         }
+    }
+
+    /// A 0 that can't be meant counts as not given, unless it is all there is to go by.
+    private func leaveOutZeros() {
+        var none: [String] = []
+        for a in op.args {
+            guard let v = given[a.name], Missing.isNone(v, a, of: op) else { continue }
+            // "from": 100, "end": 0 of an animation is its goal.
+            if op.name == "animate", a.name == "end", given["to"] == nil, given["keyframes"] == nil { continue }
+            none.append(a.name)
+        }
+        if op.name == "trim", !["start", "end", "in", "out", "duration"].contains(where: { given[$0] != nil && !none.contains($0) }) { return }
+        guard !none.isEmpty else { return }
+        for n in none { given[n] = nil }
+        warn("\(Read.list(none.map { "“\($0)”" })) \(none.count == 1 ? "was" : "were") 0, which can't be, so \(none.count == 1 ? "it was" : "they were") left out.")
     }
 
     /// The beats of the music in each composition, for times like "beat 8" when nobody has marked them.

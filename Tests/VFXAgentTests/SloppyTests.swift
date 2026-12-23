@@ -380,6 +380,30 @@ import VFXCore
 
     // MARK: What single choices of small models showed
 
+    /// Some models send 0 where they have nothing to say. Where a 0 can't be meant it is left out, and that is said.
+    @Test func zerosThatSayNothing() throws {
+        let b = try Bench.colors(), t = Talk(b)
+        let text = t.call("add_text", ["project": "trip", "text": "Hi", "at": 1, "duration": "0:00", "end": 0, "size": 0])
+        #expect(!text.bad && text.text.contains("“duration”, “end” and “size” were 0, which can't be, so they were left out."), "\(text.text)")
+        let k = try #require(try b.comp.clips.last { $0.prop("text").value.text == "Hi" })
+        #expect(k.start == 1 && k.duration > 1)
+        // What else was said counts.
+        let cut = t.call("trim", ["project": "trip", "clip": "c1", "duration": "0", "end": 1.5])
+        #expect(!cut.bad && cut.text.contains("“duration” was 0"), "\(cut.text)")
+        #expect(try b.clip("c1").duration == 1.5)
+        // A length of 0 and nothing else is a mistake.
+        #expect(t.call("trim", ["project": "trip", "clip": "c2", "duration": 0]).bad)
+        // Where nothing would come of it: a word a caption, a picture of no size, a movement that takes no time.
+        #expect(t.call("add_captions", ["project": "trip", "captions": [["start": 0, "end": 2, "text": "One two three"]], "words": 0]).text.contains("Added 1 caption"))
+        #expect(!t.call("animate", ["project": "trip", "clip": "c3", "property": "scale", "from": 100, "to": 120, "start": 0, "end": 0, "duration": 0]).bad)
+        #expect(try b.clip("c3").props["scale"]?.keys.last?.t == 2)
+        #expect(!t.call("create_project", ["name": "Tall", "format": "vertical", "width": 0, "height": 0, "fps": 0]).bad)
+        // And where a 0 is a place or a goal, it is one.
+        #expect(!t.call("move", ["project": "trip", "clip": "c6", "to": 0]).bad)
+        #expect(try b.clip("c6").start == 0)
+        #expect(t.call("animate", ["project": "trip", "clip": "c4", "property": "opacity", "from": 100, "end": 0]).text.contains("opacity 100% → 0%"))
+    }
+
     @Test func wordsInAList() throws {
         #expect(Read.lines(#"["Half time"]"#) == ["Half time"] && Read.lines(["Milk", "Eggs"]) == ["Milk", "Eggs"] && Read.lines(#"[{"text": "Glow"}]"#) == ["Glow"] && Read.lines([3, 2, 1]) == ["3", "2", "1"])
         // What somebody may want to read just so.

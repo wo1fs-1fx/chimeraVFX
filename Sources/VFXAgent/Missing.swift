@@ -26,6 +26,21 @@ enum Missing {
         }
     }
 
+    /// Others send a 0 there. But nothing is over as soon as it begins, and no picture is 0 pixels wide: these say nothing either.
+    static func isNone(_ v: JSON, _ a: Arg, of op: Op) -> Bool {
+        guard !a.required, Read.number(v)?.value == 0 || v.text?.range(of: #"^\s*0[0:.]*\s*$"#, options: .regularExpression) != nil else { return false }
+        switch a.name {
+        case "duration", "end", "out", "width", "height", "fps", "max_mb", "bpm", "count", "every", "words", "loudness": return true
+        // (Moving to 0 is moving to the start, and 0 % of a look is a look turned down.)
+        case "to": return a.kind == .time && !["move", "duplicate"].contains(op.name)
+        case "size": return op.name == "add_text"
+        case "scale": return op.name == "add_title"
+        case "speed": return op.name == "add_clip"
+        case "amount": return ["apply_motion", "duck_music"].contains(op.name)
+        default: return false
+        }
+    }
+
     /// Whether a project is named. An empty name is none.
     static func project(in args: [String: JSON]) -> Bool { args.contains { ["project", "projectid", "projectname"].contains(Easing.key($0)) && ![.null, "", "null"].contains($1) } }
 
