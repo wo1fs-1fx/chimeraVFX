@@ -192,10 +192,11 @@ const requests = [
     now => [50, 31.6].some(volume => now.is({ song: { props: { volume } } }))),
 
   // Several clips at once.
-  // Two calls are as good as one with both names, so it goes on while one of them is still there.
+  // Two calls are as good as one with both names, so it goes on while each of them takes something away and one of the two is still there. The answers
+  // say it: “Deleted c3 “Clouds”.”, or “c3 “Clouds” was all in there, so it is gone.”
   one('two', 'Delete the clouds and the stripes.', ['delete_clips'],
     now => now.is({ Clouds: null, Stripes: null }),
-    { steps: 4, over: acts => acts.some(m => m.bad || !/^Deleted /.test(m.result)) || acts.length && ['Clouds', 'Stripes'].every(n => acts.some(m => m.result.split('. ')[0].includes(n))) }),
+    { steps: 4, over: acts => { const gone = acts.map(m => m.bad ? '' : m.result.split('. ').filter(s => /\bDeleted |\bgone\b/.test(s)).join()); return gone.some(s => !s) || gone.length && ['Clouds', 'Stripes'].every(n => gone.join().includes(n)) } }),
 
   // Nothing filled in that nobody asked for: the clip is used whole, as fast and as loud as it is, and without any effect.
   one('plain', 'Put zebra25 at the end.', ['add_clip'],

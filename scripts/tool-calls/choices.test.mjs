@@ -96,9 +96,10 @@ const answers = {
     right: [
       ['delete_clips', { clip: 'c3, c5' }], [['delete_clips', { clip: 'Clouds' }], ['delete_clips', { clip: 'Stripes' }]], { turns: [['delete_clips', { clip: 'c3' }], ['delete_clips', { clip: 'c5' }]] }, { turns: [['delete_clip', { clip: 'c3' }], ['delete_clip', { clip: 'c5' }]] },
       { turns: [['read_project', {}], ['get_clip', { clip: 'c3, c5' }], ['delete_clips', { clip: 'c3' }], ['delete_clips', { clip: 'c5' }]] }, ['delete_range', { from: 6, to: 86, keep: 'song' }],
+      { turns: [['delete_range', { from: 46, to: 86 }], ['delete_range', { from: 6, to: 46, keep: 'song' }]] }, { turns: [['batch', { ops: [{ op: 'delete_clips', clip: 'c3' }] }], ['batch', { ops: [{ op: 'delete_clips', clip: 'c5' }] }]] },
     ],
     // (What is only switched off takes its time as before, and that is black then.)
-    wrong: [{ turns: [['delete_clips', { clip: 'c3' }], ['delete_clips', { clip: 'c2' }]] }, { turns: [['delete_clips', { clip: 'c3' }]] }, ['delete_clips', { clip: 'all' }], ['remove_effect', { clip: 'c3, c5', effect: 'all' }], ['set', { clip: 'c3, c5', set: { enabled: false } }]],
+    wrong: [{ turns: [['delete_clips', { clip: 'c3' }], ['delete_clips', { clip: 'c2' }]] }, { turns: [['delete_clips', { clip: 'c3' }]] }, { turns: [['set', { clip: 'c3, c5', set: { opacity: 0 } }], ['delete_clips', { clip: 'c3, c5' }]] }, ['delete_clips', { clip: 'all' }], ['remove_effect', { clip: 'c3, c5', effect: 'all' }], ['set', { clip: 'c3, c5', set: { enabled: false } }]],
   },
   plain: {
     right: [['add_clip', { media: 'm10' }], [['add_clip', { media: 'zebra25', after: 'c5' }], ['render_frame', { at: '87' }]], ['add_clip', { media: 'm10', volume: 100, fit: 'fit', in: '0', duration: '4' }]],
