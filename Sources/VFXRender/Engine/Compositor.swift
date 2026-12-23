@@ -392,7 +392,8 @@ extension FrameContext {
             let crop = cropValues(clip, e, t)
             let now = e.pictureTime(clip, at: t), last = max(0, inner.duration - inner.frame), own = inner.rate.frame(at: now.clamped(0, last))
             // It shows its own frames. Slowed down it is drawn in between them: each of them several times would stutter.
-            let slow = abs(e.pictureTime(clip, at: t + comp.frame) - now) < comp.frame * 0.999
+            // (Also when that is because the composition it is in plays slowly.)
+            let slow = abs(e.pictureTime(clip, at: t + (stride ?? comp.frame)) - now) < comp.frame * 0.999
             let time = slow && abs(inner.rate.time(ofFrame: own) - now) > .sameTime ? now.clamped(0, last) : inner.rate.time(ofFrame: own)
             // Then the videos in it are between their pictures, too.
             let step = slow ? strides(of: clip, comp, at: t).min() : nil
