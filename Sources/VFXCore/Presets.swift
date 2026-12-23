@@ -118,7 +118,12 @@ public struct EffectStack: Sendable, Identifiable {
     public let about: String
     public let tags: [String]
     public let effects: [(type: String, params: [String: Value])]
-    public init(_ id: String, _ name: String, about: String, tags: [String] = [], _ effects: [(type: String, params: [String: Value])]) { self.id = id; self.name = name; self.about = about; self.tags = tags; self.effects = effects }
+    /// What each of them is called, where the person who saved them gave it a name.
+    public let names: [String?]
+    public init(_ id: String, _ name: String, about: String, tags: [String] = [], _ effects: [(type: String, params: [String: Value])], names: [String?] = []) {
+        self.id = id; self.name = name; self.about = about; self.tags = tags; self.effects = effects
+        self.names = effects.indices.map { names.indices.contains($0) ? names[$0] : nil }
+    }
     /// What it is made of: "VHS Tape · Vignette · CRT Screen".
     public var parts: String { effects.compactMap { EffectRegistry.shared[$0.type]?.name }.joined(separator: " · ") }
 }

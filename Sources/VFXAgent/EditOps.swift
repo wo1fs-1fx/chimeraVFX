@@ -665,6 +665,7 @@ enum Editing {
                     if own.contains(k.id) { new.append(x.id) } else { along.append(x.id) }
                     copies.append(x)
                 }
+                Timeline.readCopies(&copies, of: clips)
                 let put = p.edit(c.id) { Timeline.place(copies, in: &$0) } ?? copies
                 // The next one comes right after this one.
                 start = put.last { $0.lane == 0 && c.magnetic }?.end ?? start + span

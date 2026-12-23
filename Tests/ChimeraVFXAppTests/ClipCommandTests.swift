@@ -158,6 +158,26 @@ struct ClipCommandTests {
         #expect(desk.naming == "e2")
     }
 
+    /// Copies read their own effects and each other, also where these are meant by their ids. The menu writes a name only where expressions can have it.
+    @Test func copiesReadThemselves() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 4) { $0.name = "rig__01"; $0.effects = [Effect(id: "e1", type: "controls", params: ["slider": Prop(30)])]; $0.props["rotation"] = Prop(0, expression: #"effect("e1")("Slider")"#) }, .plain("b", 0, 4, .text, lane: 1)]
+        }
+        func turned() -> [Double] { m.comp.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }.map { m.evaluator.value($0, "rotation", at: 0).number } }
+        let desk = Desk(m), r = PropRef("b", "rotation")
+        m.select("b")
+        let spec = try #require(m.clip?.spec("rotation")), list = desk.recipes(r, spec)
+        try #require(list.first { $0.title == "rig__01: Controls, Slider" }?.run)()
+        #expect(turned() == [30, 30], "\(m.comp.clips.map { $0.props["rotation"]?.expression ?? "" })")
+        try #require(list.first { $0.title == "Follow the Rotation of" }?.inside?.first?.run)()
+        #expect(turned() == [30, 30], "\(m.comp.clips.map { $0.props["rotation"]?.expression ?? "" })")
+        m.select(["a", "b"]); m.duplicate()
+        #expect(turned() == [30, 30, 30, 30], "\(m.comp.clips.map { $0.props["rotation"]?.expression ?? "" })")
+        // They belong together: the first ones can go.
+        m.select(["a", "b"]); m.deleteSelection()
+        #expect(turned() == [30, 30] && m.evaluator.errors.isEmpty, "\(m.comp.clips.map { $0.props["rotation"]?.expression ?? "" })")
+    }
+
     /// What lay outside of the part that was shown is gone. Nothing follows it any more, and what wasn't to be seen because of it still isn't.
     @Test func unnestingAPart() throws {
         let m = try ModelBench.open { p in

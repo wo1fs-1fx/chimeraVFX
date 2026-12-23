@@ -149,14 +149,14 @@ extension Desk {
         guard r.owner == .clip else { return out }
         let others = model.comp.clips.filter { $0.id != k.id && $0.spec(r.id) != nil }.sorted { ($0.lane, $0.start) > ($1.lane, $1.start) }, called = codeNames()
         out.append(.title("With Another Clip"))
-        out.append(.more("Follow the \(s.name) of", others.prefix(40).map { o in use(o.name.isEmpty ? o.id : o.name, "thisComp.layer(\"\(called(o))\").\(r.id)") }))
+        out.append(.more("Follow the \(s.name) of", others.prefix(40).map { o in use(o.name.isEmpty ? o.id : o.name, "thisComp.layer(\(called(o))).\(r.id)") }))
         return out
     }
 
-    /// What clips are called in expressions: by their names where that is clear, else by their ids.
+    /// What clips are called in expressions, in quotes: by their names where that is clear, else by their ids.
     private func codeNames() -> (Clip) -> String {
         let all = Dictionary(grouping: model.comp.clips, by: \.name)
-        return { !$0.name.isEmpty && !$0.name.contains("\"") && all[$0.name]?.count == 1 ? $0.name : $0.id }
+        return { (all[$0.name]?.count == 1 ? Timeline.quoted($0.name) : nil) ?? "\"\($0.id)\"" }
     }
 
     /// The settings of effects that are only there for expressions, as far as they fit.
@@ -167,9 +167,9 @@ extension Desk {
             let own = c.id == clip?.id, held = c.effects.filter { EffectRegistry.shared[$0.type]?.onlyHolds ?? false }
             for e in held {
                 guard let d = EffectRegistry.shared[e.type] else { continue }
-                let name = c.called(e), code = name.contains("\"") || name.contains("\\") ? e.id : name
+                let name = c.called(e), code = Timeline.quoted(name) ?? "\"\(e.id)\""
                 for p in d.params where p.kind == s.kind || [p.kind, s.kind].allSatisfy({ $0 == .number || $0 == .angle }) {
-                    out.append(use((own ? "" : (c.name.isEmpty ? c.id : c.name) + ": ") + name + ", " + p.name, (own ? "" : "thisComp.layer(\"\(called(c))\").") + "effect(\"\(code)\")(\"\(p.name)\")"))
+                    out.append(use((own ? "" : (c.name.isEmpty ? c.id : c.name) + ": ") + name + ", " + p.name, (own ? "" : "thisComp.layer(\(called(c))).") + "effect(\(code))(\"\(p.name)\")"))
                 }
             }
         }
