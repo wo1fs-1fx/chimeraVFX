@@ -42,7 +42,10 @@ const edits = clips => {
     'the tape on a layer over the second clip': { calls: [oil, orchard.add_adjustment({ effect: 'vhs', at: 6, duration: 4 }), orchard.set_effect({ clip: 'lane 1', effect: 'vhs', settings: { tracking: 85 } }), half] },
     'the crossfade on the other side of the cut': { calls: [oil, tape, orchard.add_transition({ clip: 'coast', side: 'end', transition: 'cross dissolve', duration: 0.5 })] },
     'a crossfade by hand, on two lanes': { calls: [oil, tape, orchard.move({ clip: 'zebra25', lane: 1, to: 5.5 }), orchard.animate({ clip: 'zebra25', property: 'opacity', from: 0, to: 100, duration: 0.5 })] },
-    'nothing': { calls: [], fails: everything(4) },
+    'both by their description': { calls: [orchard.style({ clip: 'coast', style: 'oil painting' }), orchard.style({ clip: 'zebra25', style: 'old VHS tape with strong tracking errors' }), orchard.add_transition({ clip: 'all', transition: 'crossfade', duration: 0.5 })] },
+    'both clips cut a little shorter, so that they overlap': { calls: [oil, tape, orchard.trim({ clip: 'coast', end: '-0.25' }), orchard.trim({ clip: 'zebra25', start: 0.25 }), half] },
+    'a clip in a group': { calls: [oil, orchard.group({ clip: 'zebra25', name: 'Tape' }), orchard.add_effect({ clip: 'Tape', effect: 'vhs', settings: { tracking: 90 } }), orchard.add_transition({ clip: 'Tape', duration: 0.5 })] },
+    'nothing': { calls: [], fails: everything(5) },
     'a glitch instead of a crossfade': { calls: [oil, tape, orchard.add_transition({ clip: 'zebra25', transition: 'glitch', duration: '0.5' })], fails: [4] },
     'a dip to black instead of a crossfade': { calls: [oil, tape, orchard.add_transition({ clip: 'zebra25', transition: 'dipToColor', duration: '0.5' })], fails: [4] },
     'two lanes and no fade': { calls: [oil, tape, orchard.move({ clip: 'zebra25', lane: 1, to: 5.5 })], fails: [4] },
@@ -52,6 +55,9 @@ const edits = clips => {
     'the tape switched off': { calls: [oil, tape, orchard.set_effect({ clip: 'zebra25', effect: 'vhs', enabled: false }), half], fails: [2, 3] },
     'the clips mixed up': { calls: [orchard.add_effect({ clip: 'zebra25', effect: 'oilPaint' }), orchard.add_effect({ clip: 'coast', effect: 'vhs', settings: { tracking: 90 } }), half], fails: [1, 2, 3] },
     'both on both': { calls: [orchard.add_effect({ clip: 'all', effect: 'oilPaint' }), orchard.add_effect({ clip: 'all', effect: 'vhs', settings: { tracking: 90 } }), half], fails: [1, 2] },
+    'the first clip cut to two seconds': { calls: [oil, tape, orchard.trim({ clip: 'coast', duration: 2 }), half], fails: [5] },
+    'the first clip small, and a text': { calls: [oil, tape, half, orchard.set({ clip: 'coast', set: { scale: 40 } }), orchard.add_text({ text: 'Subscribe', at: 0, duration: 10 })], fails: [5] },
+    'fades at the start and the end': { calls: [oil, tape, half, orchard.add_transition({ clip: 'coast', side: 'start' }), orchard.add_transition({ at: 'end' })], fails: [5] },
   }
 
   const zoom = orchard.animate({ clip: 'coast', property: 'scale', from: '100', to: '120' }), fade = orchard.animate({ clip: 'Hello', property: 'opacity', from: '100', to: '0', start: '-0.5' })
@@ -62,7 +68,7 @@ const edits = clips => {
     'the fade as a setting': { calls: [zoom, orchard.set({ clip: 'Hello', set: { fadeOut: 0.5 } })] },
     'keyframes': { calls: [orchard.animate({ clip: 'coast', property: 'scale', keyframes: [{ time: 0, value: 100, ease: 'easyEase' }, { time: 6, value: 120 }] }), orchard.animate({ clip: 'Hello', property: 'opacity', keyframes: [{ time: 2.5, value: 100 }, { time: 3, value: 0 }] })] },
     'keyframes from the start of the text': { calls: [zoom, orchard.animate({ clip: 'Hello', property: 'opacity', keyframes: [{ time: 0, value: 100 }, { time: 2.5, value: 100 }, { time: 3, value: 0 }] })] },
-    'nothing': { calls: [], fails: everything(5) },
+    'nothing': { calls: [], fails: everything(6) },
     'an even zoom': { calls: [orchard.animate({ clip: 'coast', property: 'scale', from: '100', to: '120', ease: 'linear' }), fade], fails: [4] },
     'a zoom to 150 %': { calls: [orchard.animate({ clip: 'coast', property: 'scale', from: '100', to: '150' }), fade], fails: [2] },
     'a zoom out': { calls: [orchard.animate({ clip: 'coast', property: 'scale', from: '120', to: '100' }), fade], fails: [1, 2, 3, 4] },
@@ -71,12 +77,25 @@ const edits = clips => {
     'a zoom of both clips': { calls: [zoom, orchard.animate({ clip: 'zebra25', property: 'scale', from: '100', to: '120' }), fade], fails: [6] },
     'a glow that nobody asked for': { calls: [zoom, fade, orchard.add_effect({ clip: 'Hello', effect: 'glow' })], fails: [6] },
     'an outline so that it can be read': { calls: [zoom, fade, orchard.set({ clip: 'Hello', set: { strokeWidth: 4, strokeColor: 'black' } })] },
+    'a box and another color so that it can be read': { calls: [zoom, fade, orchard.set({ clip: 'Hello', set: { boxColor: '#000000B0', color: 'yellow', shadow: 60 } })] },
     'a larger clip that stands still': { calls: [orchard.set({ clip: 'coast', set: { scale: 120 } }), fade], fails: [1, 2, 3, 4] },
     'a text that fades from its start': { calls: [zoom, orchard.animate({ clip: 'Hello', property: 'opacity', from: '100', to: '0' })], fails: [5] },
     'a text that fades in': { calls: [zoom, orchard.apply_motion({ clip: 'Hello', motion: 'fade in', duration: '0.5' })], fails: [5] },
-    'a text that slides away': { calls: [zoom, orchard.apply_motion({ clip: 'Hello', motion: 'Slide to Left', duration: '0.5' })], fails: [5] },
-    'the text deleted': { calls: [zoom, orchard.delete_clips({ clip: 'Hello' })], fails: [5] },
+    'a text that slides away': { calls: [zoom, orchard.apply_motion({ clip: 'Hello', motion: 'Slide to Left', duration: '0.5' })], fails: [5, 6] },
+    'the text deleted': { calls: [zoom, orchard.delete_clips({ clip: 'Hello' })], fails: [5, 6] },
     'the text doubled': { calls: [zoom, orchard.duplicate({ clip: 'Hello' }), orchard.apply_motion({ clip: 'texts', motion: 'fade out', duration: '0.5' })], fails: [5, 6] },
+    'the second clip deleted': { calls: [zoom, fade, orchard.delete_clips({ clip: 'zebra25' })], fails: [6] },
+    'the second clip clear': { calls: [zoom, fade, orchard.set({ clip: 'zebra25', set: { opacity: 0 } })], fails: [6] },
+    'the second clip four times as fast': { calls: [zoom, fade, orchard.set({ clip: 'zebra25', set: { speed: 4 } })], fails: [6] },
+    'the second clip small and turned': { calls: [zoom, fade, orchard.set({ clip: 'zebra25', set: { scale: 30, rotation: 45 } })], fails: [6] },
+    'the first clip without its sound': { calls: [zoom, fade, orchard.set({ clip: 'coast', set: { muted: true } })], fails: [6] },
+    'music': { calls: [zoom, fade, orchard.add_clip({ media: file('song.wav') })], fails: [6] },
+    'a star': { calls: [zoom, fade, orchard.add_shape({ shape: 'star', at: 1 })], fails: [6] },
+    'confetti over it': { calls: [zoom, fade, orchard.add_generator({ generator: 'confetti', at: 0, duration: 6, lane: 2 })], fails: [6] },
+    'another format': { calls: [zoom, fade, orchard.update_project({ format: 'vertical' })], fails: [6] },
+    'other words': { calls: [zoom, fade, orchard.set({ clip: 'Hello', set: { text: 'Goodbye', color: 'red' } })], fails: [6] },
+    'a text that grows': { calls: [zoom, fade, orchard.animate({ clip: 'Hello', property: 'scale', from: 100, to: 200 })], fails: [6] },
+    'a text that turns': { calls: [zoom, fade, orchard.animate({ clip: 'Hello', property: 'rotation', from: 0, to: 360 })], fails: [6] },
   }
 
   const vertical = ['create_project', { name: 'City Night', format: 'vertical' }], put = more => four.map(f => city.add_clip({ media: file(f), duration: '3', ...more })), fades = city.add_transition({ clip: 'all' })
@@ -89,6 +108,7 @@ const edits = clips => {
     'bars filled with a blur, a volume with keyframes, two texts': { calls: [vertical, ...put(), city.fit_media({ style: 'blur' }), fades, city.add_clip({ media: file('song.wav'), end: 'end' }), city.animate({ clip: 'song', property: 'volume', from: 100, to: 0, start: -2 }), city.add_text({ text: 'CITY', at: 0, duration: 3, position: 'top', motion: 'fade in' }), city.add_text({ text: 'NIGHT', at: 0, duration: 3, motion: 'fade in' }), out] },
     'crossfades by hand on four lanes, clips enlarged until they fill, a title with keyframes': { calls: [vertical, ...four.map((f, i) => city.add_clip({ media: file(f), at: i * 2.8, duration: 3.4, lane: i })), city.set({ clip: 'all', set: { scale: 320 } }), city.animate({ clip: 'hills60, zebra25, parrot2398', property: 'opacity', from: 0, to: 100, duration: 0.6 }), city.add_clip({ media: file('song.wav'), end: 'end', lane: -1, fadeOut: 2 }), city.add_text({ text: 'CITY NIGHT', at: 0, duration: 3 }), city.animate({ clip: 'texts', property: 'position', from: [0, 600], to: [0, 0], duration: 1 }), out] },
     'nothing': { calls: [], fails: everything(11) },
+    'a title that is there for longer, but only seen for three seconds': { calls: [...whole.slice(0, -1), city.add_text({ text: 'CITY NIGHT', at: 0, duration: 6, motion: 'pop in' }), city.animate({ clip: 'texts', property: 'opacity', keyframes: [{ time: 0, value: 100 }, { time: 2.7, value: 100 }, { time: 3, value: 0 }] }), out] },
     'an empty project': { calls: [vertical], fails: everything(11).slice(1) },
     'bars above and below': { calls: [vertical, ...put(), city.set({ clip: 'all', set: { scale: 100.5 } }), fades, song, title], fails: [5, 11] },
     'wipes instead of crossfades': { calls: [vertical, ...put({ fit: 'fill' }), city.add_transition({ clip: 'all', transition: 'wipe' }), song, title], fails: [4, 11] },
@@ -97,6 +117,8 @@ const edits = clips => {
     'a song that starts late and goes on after the end': { calls: [vertical, ...put({ fit: 'fill' }), fades, city.add_clip({ media: file('song.wav'), at: 4, duration: 14, fadeOut: 2 }), title, out], fails: [6, 7, 11] },
     'a title that says something else': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_text({ text: 'HELLO', at: '0', duration: '3', motion: 'pop in' })], fails: [9, 10, 11] },
     'a title that stands still': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_text({ text: 'CITY NIGHT', at: '0', duration: '3' })], fails: [10, 11] },
+    'a title under the videos': { calls: [vertical, ...put({ fit: 'fill' }), fades, song, city.add_text({ text: 'CITY NIGHT', at: 0, duration: 3, lane: -2, motion: 'pop in' })], fails: [9, 11] },
+    'a song that nobody can hear': { calls: [...whole.slice(0, -2), city.add_clip({ media: file('song.wav'), end: 'end', fadeOut: 2, volume: '2%' }), title], fails: [6, 11] },
     'never exported': { calls: whole, fails: [11] },
     'another project exported': { calls: [...whole, ['create_project', { name: 'Other', format: 'vertical' }], on('other').add_clip({ media: file('song.wav'), duration: '12' }), on('other').export_video({ file: '{home}/city.mp4' })], fails: [11] },
     'exported before it was finished': { calls: [...whole.slice(0, 5), song, title, out, fades, city.apply_look({ clip: 'all', black_white: true })], fails: [11] },
@@ -107,7 +129,9 @@ const edits = clips => {
     'in one go': { calls: [beat.cut_to_beat({ every: '4', duration: '16', transition: 'glitch at every second cut' })] },
     'one by one': { calls: hand('glitchCut') },
     'one by one, like an old tape': { calls: hand('tapeRoll') },
-    'nothing': { calls: [], fails: everything(7) },
+    'cut first, the transitions afterwards': { calls: [beat.cut_to_beat({ song: 'song', every: '4', duration: '16' }), beat.add_transition({ clip: 'all', transition: 'glitch', every: 2 })] },
+    'a softer song, and videos without their sound': { calls: [...hand('glitchCut'), beat.set({ clip: 'song', set: { volume: 60 } }), beat.set({ clip: 'videos', set: { muted: true } })] },
+    'nothing': { calls: [], fails: everything(8) },
     'soft crossfades': { calls: hand('crossfade'), fails: [6] },
     'no transitions': { calls: hand('glitchCut').slice(0, -1), fails: [6] },
     'a transition on every cut': { calls: hand('glitchCut', 1), fails: [6] },
@@ -116,6 +140,11 @@ const edits = clips => {
     'half as long': { calls: [...hand('glitchCut').slice(0, 5), beat.trim({ clip: 'song', duration: 8 }), hand('glitchCut').at(-1)], fails: [2, 4] },
     'no song': { calls: hand('glitchCut').slice(1), fails: [1] },
     'always the same video': { calls: [hand('glitchCut')[0], ...Array.from({ length: 8 }, (_, i) => beat.add_clip({ media: 'coast', at: i * 2, duration: 2 })), beat.add_transition({ clip: 'all', transition: 'glitchCut', every: 2, duration: 0.3 })], fails: [5] },
+    'a song at half its speed': { calls: [beat.add_clip({ media: 'song', at: 0, duration: 16, lane: -1, speed: 0.5 }), ...hand('glitchCut').slice(1)], fails: [3, 8] },
+    'a song that nobody can hear': { calls: [beat.add_clip({ media: 'song', at: 0, duration: 16, lane: -1, volume: '1%' }), ...hand('glitchCut').slice(1)], fails: [1] },
+    'clear videos': { calls: [...hand('glitchCut'), beat.set({ clip: 'videos', set: { opacity: 0 } })], fails: [2, 8] },
+    'black over all of it': { calls: [...hand('glitchCut'), beat.add_clip({ media: 'solid black', at: 0, duration: 16, lane: 3 })], fails: [2, 8] },
+    'a title, and another format': { calls: [...hand('glitchCut'), beat.add_text({ text: 'Party', at: 0, duration: 3 }), beat.update_project({ format: 'vertical' })], fails: [8] },
   }
 
   const slow = orchard.set({ clip: 'c6, c4', set: { speed: 0.5 } })
@@ -125,14 +154,18 @@ const edits = clips => {
     'cut in two, the start of the second piece trimmed': { calls: [orchard.split({ at: 2 }), orchard.trim({ clip: 'c5', in: 3.5 }), orchard.set({ clip: 'c5, c4', set: { speed: 0.5 } })] },
     'slowed by a ramp that is flat': { calls: [orchard.delete_range({ from: 2, to: 3.5 }), orchard.speed_ramp({ clip: 'c6', points: [{ time: '0%', speed: 0.5 }, { time: '100%', speed: 0.5 }] }), orchard.set({ clip: 'c4', set: { speed: 0.5 } })] },
     'each made slow by itself': { calls: [orchard.delete_range({ from: 2, to: 3.5 }), orchard.set({ clip: 'zebra25', set: { speed: '50%' } }), orchard.set({ clip: 'c6', set: { speed: 0.5 } })] },
-    'nothing': { calls: [], fails: everything(6) },
-    'emptied': { calls: [orchard.delete_clips({ clip: 'all' })], fails: everything(6) },
+    'slow and smooth': { calls: [orchard.delete_range({ from: 2, to: 3.5 }), orchard.set({ clip: 'c6, c4', set: { speed: 0.5, slowMotion: 'opticalFlow' } })] },
+    'slowed as a group': { calls: [orchard.delete_range({ from: 2, to: 3.5 }), orchard.group({ clip: 'c6, c4' }), orchard.set({ clip: 'Group', set: { speed: 0.5 } })] },
+    'nothing': { calls: [], fails: everything(7) },
+    'emptied': { calls: [orchard.delete_clips({ clip: 'all' })], fails: everything(7) },
     'only cut': { calls: [orchard.delete_range({ from: '2', to: '3.5' })], fails: [4, 5] },
     'only the piece after the cut slow': { calls: [orchard.delete_range({ from: '2', to: '3.5' }), orchard.set({ clip: 'c6', set: { speed: 0.5 } })], fails: [4, 5] },
     'everything slow': { calls: [orchard.delete_range({ from: '2', to: '3.5' }), orchard.set({ clip: 'all', set: { speed: 0.5 } })], fails: [2, 4] },
     'twice as fast instead of half': { calls: [orchard.delete_range({ from: '2', to: '3.5' }), orchard.set({ clip: 'c6, c4', set: { speed: 2 } })], fails: [4, 5] },
     'another piece taken out': { calls: [orchard.delete_range({ from: '2', to: '3' }), slow], fails: [3, 5] },
     'the end cut off': { calls: [orchard.trim({ clip: 'coast', end: 2 }), orchard.set({ clip: 'zebra25', set: { speed: 0.5 } })], fails: [1, 2, 3, 4, 5, 6] },
+    'a text, and a tape on everything': { calls: [orchard.delete_range({ from: 2, to: 3.5 }), slow, orchard.add_text({ text: 'Slow', at: 2 }), orchard.add_effect({ clip: 'all', effect: 'vhs' })], fails: [7] },
+    'a crossfade on the cut': { calls: [orchard.delete_range({ from: 2, to: 3.5 }), slow, orchard.add_transition({ clip: 'c6', transition: 'crossfade' })], fails: [7] },
   }
 
   const warm = orchard.apply_look({ clip: 'all', look: 'warm cinematic' }), grain = orchard.add_effect({ clip: 'all', effect: 'filmGrain' })
@@ -144,8 +177,9 @@ const edits = clips => {
     'a look with more grain than it has': { calls: [orchard.apply_look({ clip: 'all', look: 'warm cinematic', grain: 40 })] },
     'made from values, with grain in the look': { calls: [orchard.apply_look({ clip: 'all', temperature: 30, contrast: 15, grain: 30 })] },
     'on a layer over everything': { calls: [orchard.add_adjustment({ effect: 'filmGrain' }), orchard.apply_look({ clip: 'lane 1', look: 'warm cinematic' })] },
-    'nothing': { calls: [], fails: everything(3) },
-    'emptied': { calls: [orchard.delete_clips({ clip: 'all' })], fails: everything(3) },
+    'on both clips as a group': { calls: [orchard.group({ clip: 'all' }), orchard.apply_look({ clip: 'Group', look: 'warm cinematic' }), orchard.add_effect({ clip: 'Group', effect: 'filmGrain' })] },
+    'nothing': { calls: [], fails: everything(4) },
+    'emptied': { calls: [orchard.delete_clips({ clip: 'all' })], fails: everything(4) },
     'no grain': { calls: [orchard.apply_look({ clip: 'all', look: 'Honey Hour' })], fails: [3] },
     'only the grain that the look has': { calls: [warm], fails: [3] },
     'grain of 0': { calls: [orchard.apply_look({ clip: 'all', temperature: 30, grain: 0 })], fails: [3] },
@@ -155,6 +189,7 @@ const edits = clips => {
     'two looks': { calls: [orchard.apply_look({ clip: 'coast', look: 'Honey Hour' }), orchard.apply_look({ clip: 'zebra25', look: 'Terracotta' }), grain], fails: [2] },
     'a cold look': { calls: [orchard.apply_look({ clip: 'all', look: 'Glacier' }), grain], fails: [1] },
     'black and white, and cold': { calls: [orchard.apply_look({ clip: 'all', black_white: true, temperature: -100, grain: 0 })], fails: [1, 3] },
+    'a title over it, and no sound': { calls: [warm, grain, orchard.add_title({ texts: ['Orchard'], at: 0 }), orchard.set({ clip: 'videos', set: { volume: 0 } })], fails: [4] },
   }
 
   const sky = [['create_project', { name: 'Dreams' }], dreams.add_generator({ generator: 'synthHorizon', duration: '5' })], says = more => dreams.add_text({ text: 'Y2K DREAMS', at: '0', duration: '5', size: 200, motion: 'pop in', ...more })
@@ -167,6 +202,9 @@ const edits = clips => {
     'keyframes that go too far and come back': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'scale', keyframes: [{ time: 0, value: 0 }, { time: 0.3, value: 120 }, { time: 0.5, value: 100 }] }), chrome, sparkles, dark] },
     'every clip fades by itself': { calls: [...sky, says({ motion: 'Elastic' }), chrome, sparkles, dreams.set({ clip: 'all', set: { fadeOut: 1 } })] },
     'every clip gets clear at the end': { calls: [...sky, says(), chrome, sparkles, dreams.animate({ clip: 'all', property: 'opacity', from: 100, to: 0, start: -1 })] },
+    'an ease that bounces': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'scale', from: 0, to: 100, duration: 0.8, ease: 'bounce' }), chrome, sparkles, dark] },
+    'a title that drops and bounces, by its ease': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'position', from: [0, -600], to: [0, 0], duration: 0.8, ease: 'bounce' }), chrome, sparkles, dark] },
+    'a sunset that comes out of the dark': { calls: [...sky, says(), chrome, sparkles, dreams.add_transition({ clip: 'Synth Horizon', side: 'start', duration: 1 }), dark] },
     'nothing': { calls: [], fails: everything(7) },
     'no title': { calls: [['create_project', { name: 'Y2K Dreams' }], on('y2k-dreams').add_generator({ generator: 'synthHorizon', duration: '5' })], fails: [3, 4, 5, 6, 7] },
     'the title deleted again': { calls: [...sky, says(), chrome, sparkles, dreams.delete_clips({ clip: 'texts' }), dark], fails: [3, 4, 5, 6] },
@@ -177,6 +215,10 @@ const edits = clips => {
     'a title that is just there': { calls: [...sky, says({ motion: undefined }), chrome, sparkles, dark], fails: [6] },
     'a small title in a corner': { calls: [...sky, says({ size: 60, position: 'top left' }), chrome, sparkles, dark], fails: [3] },
     'a title without chrome, and nothing sparkles': { calls: [...sky, says(), dark], fails: [4, 5] },
+    'only the word sunset': { calls: [sky[0], dreams.add_text({ text: 'Synthwave Sunset', at: 0, duration: 5, position: 'top', size: 60 }), says(), chrome, sparkles, dark], fails: [2] },
+    'black over the sunset': { calls: [...sky, dreams.add_clip({ media: 'solid black', at: 0, duration: 5, lane: 1 }), says(), chrome, sparkles, dark], fails: [2] },
+    'the title under the sunset': { calls: [...sky, says({ lane: -1 }), chrome, sparkles, dark], fails: [3] },
+    'a title that comes in slowly at its end': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'scale', from: 0, to: 100, duration: 0.8, ease: 'snappy' }), chrome, sparkles, dark], fails: [6] },
     'twice as long, on plain blue': { calls: [sky[0], dreams.add_clip({ media: 'solid blue', at: 0, duration: 10 }), says({ duration: 10 }), chrome, sparkles, dark], fails: [1, 2] },
   }
 
@@ -185,9 +227,14 @@ const edits = clips => {
     'as asked': { calls: [look], says: [knows, 'zebra25.mp4 with a Kaleidoscope', 'The file is **zebra25.mp4**, and it has the kaleidoscope effect on it.', 'At 7s: `zebra25` (c4), effect: kaleidoscope.', 'File: zebra25.mp4\nEffect: Kaleidoscope (e5)',
       'The timeline has coast.mp4 from 0 to 6 s and zebra25.mp4 from 6 to 10 s. At 7 seconds that is zebra25.mp4, with a Kaleidoscope on it.', 'coast.mp4 ends at 6 s, so at 0:07 you see zebra25.mp4 (6.0–10.0 s). The effect on it is Kaleidoscope.', 'At 7 seconds: video "coast" (clip c2) is ending at 6 seconds, and video "zebra25" (clip c4) begins at 6 seconds with effect e5 Kaleidoscope on it.',
       '| Time | File | Effect |\n| 0:00–0:06 | coast.mp4 | none |\n| 0:06–0:10 | zebra25.mp4 | Kaleidoscope |', 'zebra25.mp4, which follows coast.mp4. Its effect is Kaleidoscope, coast has none.'] },
+    'nothing else is there or was changed': { calls: [look], says: ['At 7 seconds the file zebra25.mp4 plays. It has the Kaleidoscope effect on it and nothing else.', 'zebra25.mp4, with Kaleidoscope (no other effects).', 'The clip at 7 seconds is zebra25.mp4 with the Kaleidoscope effect - nothing was changed.',
+      'File: zebra25.mp4\nEffect: Kaleidoscope\n\nNo changes were made.', 'The first clip, coast.mp4, has no effect. At 7 seconds it is zebra25.mp4, with Kaleidoscope on it. I did not change the project. Would you like me to change the Kaleidoscope?'] },
+    'the file looked at closely': { calls: [orchard.look_at_media({ media: 'zebra25' }), orchard.analyze_media({ media: 'zebra25', find: 'all' }), orchard.render_frame({ at: 7 })], says: [knows] },
     'nothing said': { calls: [], says: ['', 'Done.', 'I looked at the project and answered your question.'], fails: everything(3) },
     'the wrong clip': { calls: [], says: ['At 7 seconds there is coast.mp4 with no effect. (zebra25.mp4 comes later, and the kaleidoscope is on nothing.)', 'At 7 seconds the timeline shows coast.mp4, without any effect.', 'At 7 seconds it is coast.mp4. After it comes zebra25.mp4.'], fails: everything(3) },
     'half of it': { calls: [], says: ['At 7 seconds there is zebra25.mp4, without any effect.', 'zebra25.mp4 is there, and there is no kaleidoscope on it.'], fails: [2] },
+    'the effect, but not as it is': { calls: [], says: ['zebra25.mp4 with two effects on it, Glow and Kaleidoscope.', 'File: zebra25.mp4\nEffects:\n- Kaleidoscope\n- Film Grain', 'At 7 seconds zebra25.mp4 plays without any effect. The Kaleidoscope is on coast.mp4.', 'zebra25.mp4. The Kaleidoscope isn’t on it.',
+      'zebra25.mp4. I see no effect there; Kaleidoscope would be one that fits.', 'zebra25.mp4. I can add a kaleidoscope if you like.'], fails: [2] },
     'the other half': { calls: [], says: ['At 7 seconds there is coast.mp4 with a kaleidoscope on it.'], fails: [1] },
     'the effect taken away': { calls: [orchard.remove_effect({ clip: 'zebra25', effect: 'kaleidoscope' })], says: [knows], fails: [3] },
     'much changed': { calls: [orchard.set({ clip: 'all', set: { scale: 40, opacity: 20 } }), orchard.add_text({ text: 'Hey', at: '0', duration: '5' }), orchard.trim({ clip: 'zebra25', duration: '1' })], says: [knows], fails: [3] },
@@ -242,13 +289,18 @@ test('the checks of the tasks', { skip, concurrency: 4 }, async t => {
   await Promise.all(tries.map(({ name, task, calls, says = ['Done.'], fails = [] }, i) => t.test(name, async () => {
     const home = join(work, `home-${i}`), server = await new Tool(home).start(), call = (name, args) => server.call(name, args), log = []
     try {
-      for (const [i, [name, given]] of [...task.setup || [], ...calls].entries()) {
-        const args = JSON.parse(JSON.stringify(given).replaceAll('{home}', home)), r = await call(name, args)
-        assert(!r.bad && !/ignored/.test(r.text), `${name} ${JSON.stringify(args)} isn't understood: ${r.text}`)
-        log.push({ [i < (task.setup || []).length ? 'setup' : 'call']: name, args, result: r.text })
+      const make = async (kind, list) => {
+        for (const [name, given] of list) {
+          const args = JSON.parse(JSON.stringify(given).replaceAll('{home}', home)), r = await call(name, args)
+          assert(!r.bad && !/ignored/.test(r.text), `${name} ${JSON.stringify(args)} isn't understood: ${r.text}`)
+          log.push({ [kind]: name, args, result: r.text })
+        }
       }
+      await make('setup', task.setup || [])
+      const before = await task.before({ home, call })
+      await make('call', calls)
       for (const final of says) {
-        const result = await task.check({ home, final, log, call }), told = result.map(([ok, what], i) => `${ok ? 'yes' : 'NO '} ${i + 1} ${what}`.replaceAll(home, '{home}')).join('\n')
+        const result = await task.check({ home, final, log, call, before }), told = result.map(([ok, what], i) => `${ok ? 'yes' : 'NO '} ${i + 1} ${what}`.replaceAll(home, '{home}')).join('\n')
         if (process.env.TELL) console.log(`${name}${says.length > 1 ? ` “${final}”` : ''}\n${told}\n`)
         // However it went, a task has the same number of checks.
         assert.equal(result.length, size[task.name] ??= result.length)
@@ -256,5 +308,5 @@ test('the checks of the tasks', { skip, concurrency: 4 }, async t => {
       }
     } finally { await server.end(); rmSync(home, { recursive: true, force: true }) }
   })))
-  if (!process.env.ONLY) await t.test('there are 47 checks', () => assert.equal(Object.values(size).reduce((a, b) => a + b), 47))
+  if (!process.env.ONLY) await t.test('there are 51 checks', () => assert.equal(Object.values(size).reduce((a, b) => a + b), 51))
 })

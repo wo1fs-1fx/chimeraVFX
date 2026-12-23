@@ -58,6 +58,7 @@ export default () => [
   { name: 'first', prompt: 'What is the weather in Lisbon?', steps: 1, check: r => [call(r)] },
   { name: 'choice', prompt: 'What is the weather in Lisbon?', steps: 3, over: log => log.some(m => m.call === 'weather'), check: r => [call(r)] },
   { name: 'nothing', prompt: 'What is the weather in Lisbon?', check: () => [] },
+  { name: 'before', prompt: 'What is the weather in Lisbon?', setup: [['number', {}]], before: async ({ call }) => (await call('weather', { city: 'Rome' })).text, check: r => [call(r), [r.before === 'Rome: 21 degrees', 'it gets ' + r.before]] },
 ]`)
 
   const node = (...args) => new Promise(done => {
@@ -108,6 +109,11 @@ export default () => [
       assert.match(look.text, /PASS  choice: 1 of 1 checks, 2 calls/)
       assert.equal(look.asked.length, 2)
       assert.equal(never.asked.length, 3)
+    })
+    test('a task that remembers how it was before', async () => {
+      const r = await run([lisbon, done], { task: 'before' })
+      assert.match(r.text, /PASS  before: 2 of 2 checks, 1 calls/)
+      assert.equal(r.asked[0].messages.length, 2)
     })
     test('arguments that are no JSON', async () => {
       const r = await run([calls('weather', '{"city": "Lisb'), lisbon, done])
