@@ -452,6 +452,29 @@ import VFXRender
         b.no(["op": "set_effect", "clip": "c1", "effect": "colorAdjust", "settings": ["tint": "more"]], "“colorAdjust.tint” is a number from -100 to 100%, not “more”")
     }
 
+    /// “Dreamy glow” is a glow and one of its presets, however the two are put together. What the answers call an effect of a clip is that effect.
+    @Test func aPresetBesideTheNameOfItsEffect() throws {
+        let b = try Bench.colors(), voice = b.ok(["op": "add_clip", "media": .string(Material.voice.path), "lane": -1]).clip
+        for (name, clip, has) in [("dreamy glow", "c1", "Glow “Dreamy”"), ("Glow “Dreamy”", "c2", "Glow “Dreamy”"), ("CRT: Arcade", "c3", "CRT Screen “Arcade”"), ("old photo vignette", "c3", "Vignette “Old Photo”"), ("sepia black and white", "c3", "Black & White “Sepia”"), ("hall reverb", voice, "Reverb “Hall”")] {
+            let r = b.ok(["op": "add_effect", "clip": .string(clip), "effect": .string(name)])
+            #expect(r.message.hasPrefix("Added \(has) (e"), "\(name): \(r.all)")
+        }
+        #expect(b.ok(["op": "apply_look", "clip": "c4", "look": "arcade crt"]).message.hasPrefix("Added CRT Screen “Arcade”"))
+        // (There is a shadow with a preset “Hard”, but a look is really called that.)
+        #expect(b.ok(["op": "add_effect", "clip": "c4", "effect": "hard shadow"]).message.contains("the look “Hard Shadow”"))
+        #expect(try b.clip(b.ok(["op": "add_generator", "generator": "haunted fog"]).clip).effects.first?.params.isEmpty == false)
+        b.ok(["op": "add_transition", "clip": "c2", "transition": "star iris"])
+        #expect(b.k("c2").transitionIn?.params["shape"]?.value.text == "star")
+        let e = b.k("c1").effects[0].id
+        for (i, n) in ["Glow “Dreamy”", "Glow (\(e))", "\(e) Glow", "Glow “Dreamy” (\(e))", "dreamy glow"].enumerated() {
+            b.ok(["op": "set_effect", "clip": "c1", "effect": .string(n), "settings": ["amount": .number(Double(50 + i))]])
+            #expect(b.k("c1").effects[0].params["amount"]?.value.number == Double(50 + i), "\(n)")
+        }
+        // Another one isn't meant, and is no reason to take this one off.
+        b.no(["op": "remove_effect", "clip": "c1", "effect": .string("Vignette (\(e))")], "has no effect “Vignette (\(e))”. It has: \(e) Glow")
+        b.no(["op": "set_effect", "clip": "c1", "effect": "golden glow", "settings": ["amount": 20]], "has no effect “golden glow”. It has: \(e) Glow")
+    }
+
     /// An amount before or after the name of an effect is one for that effect. What is really called like that stays what it is.
     @Test func howMuchOfWhat() throws {
         let b = try Bench.colors()

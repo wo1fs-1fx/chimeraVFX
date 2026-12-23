@@ -379,6 +379,10 @@ public enum Effects {
 
     /// “Strong vignette” is “vignette” with the preset “strong”, where none is given.
     static func parted(_ name: String, _ preset: String?, _ kinds: Set<EffectDef.Kind>, _ call: Call) -> (name: String, preset: String?) {
+        if let r = Words.ready(name, kinds) {
+            if let preset, Easing.key(preset) != Easing.key(r.preset) { call.warn("“\(r.preset)” in “\(name)” was left out, as “preset” is “\(preset)”.") }
+            return (r.def.id, preset ?? r.preset)
+        }
         guard let p = Words.portion(name, kinds) else { return (name, preset) }
         if Read.degree(p.how)?.times == 1 { return (p.of, preset) }
         if let preset { call.warn("“\(p.how)” in “\(name)” was left out, as “preset” is “\(preset)”.") }
@@ -1719,9 +1723,11 @@ public enum Effects {
 
     /// The effect that is meant where the name of a look should stand: “vhs”, and “film grain”, although a look is described with these words.
     static func effect(for look: String) -> EffectDef? {
-        guard Words.look(look, asked: true) == nil, !Words.noLook(look), values(in: look) == nil, let d = Words.known(look, [.filter]) ?? Words.portion(look, [.filter]).flatMap({ Words.known($0.of, [.filter]) }) else { return nil }
+        guard Words.look(look, asked: true) == nil, !Words.noLook(look), values(in: look) == nil, let d = Words.known(look, [.filter]) ?? named(in: look) else { return nil }
         return isCalled(d, look) || Words.anyLook(look) == nil ? d : nil
     }
+    /// The effect in “subtle vhs” and “arcade crt”.
+    private static func named(in look: String) -> EffectDef? { Words.ready(look, [.filter])?.def ?? Words.portion(look, [.filter]).flatMap { Words.known($0.of, [.filter]) } }
     static func isCalled(_ d: EffectDef, _ name: String) -> Bool { [d.id, d.name].contains { Easing.key($0) == Easing.key(name) } }
 
     /// What lies over several clips by the name of a look, and what the clip with it is called: the look, as strong as was said, or the effect if it is one.
@@ -1876,7 +1882,7 @@ public enum Effects {
                 call.forget("look")
                 call.warn("“\(n)” is no look, so \(Read.list(v.of.sorted { $0.key < $1.key }.map { "“\($0.key)” was \(v.whole.contains($0.key) ? "set to" : "changed by") \($0.value.string())" })).")
                 asked = self.asked(v)
-            } else if let e = Words.portion(n, [.filter]).flatMap({ Words.known($0.of, [.filter]) }), !amounts.contains(where: call.has), let x = call.handed(to: "add_effect", without: "look", ["effect": .string(n)], "“\(e.name)” is an effect, so add_effect was used.") {
+            } else if let e = named(in: n), !amounts.contains(where: call.has), let x = call.handed(to: "add_effect", without: "look", ["effect": .string(n)], "“\(e.name)” is an effect, so add_effect was used.") {
                 throw x
             } else if !isEffect, let d = Words.within(n, [.filter]), Words.anyLook(d.name) == nil, !amounts.contains(where: call.has), let x = call.handed(to: "add_effect", without: "look", ["effect": .string(d.id)], "“\(n)” has “\(d.name)” in it, which is an effect, so add_effect was used.") {
                 // (“Old VHS tape” was a postcard. In “high contrast black and white” there is an effect as well, but that is what a look is called, too.)

@@ -47,7 +47,7 @@ enum Library {
                                              (.generator, "Generators", "add_generator", "generators"), (.audio, "Sound effects", "add_effect", "sounds")] {
             var hits: [Hit] = EffectRegistry.shared.ranked(query, kinds: [kind]).map { ($0.def.id, $0.def.name, $0.def.about, $0.score) }
             // What the word usually means comes first.
-            if let d = Words.known(query, [kind]) ?? Words.within(query, [kind]) { hits = [(d.id, d.name, d.about, max(14, hits.first?.score ?? 0))] + hits.filter { $0.id != d.id } }
+            if let d = Words.known(query, [kind]) ?? Words.ready(query, [kind])?.def ?? Words.within(query, [kind]) { hits = [(d.id, d.name, d.about, max(14, hits.first?.score ?? 0))] + hits.filter { $0.id != d.id } }
             groups.append((title, command, list, hits))
         }
         func rank<T>(_ all: [T], _ words: (T) -> (name: String, about: String, text: SearchText)) -> [Hit] {
