@@ -421,7 +421,7 @@ import VFXCore
         #expect(try Data(contentsOf: film) == Data("a video".utf8))
         b.ok(["op": "add_clip", "media": .string(own.path)])
         let was = try Data(contentsOf: own)
-        b.no(["op": "render_frame", "file": .string(own.path)], "is used in this project")
+        #expect(b.ok(["op": "render_frame", "file": .string(own.path)]).all.contains("There already is a “own.png”, so this one is “own 2.png”."))
         #expect(try Data(contentsOf: own) == was)
     }
 

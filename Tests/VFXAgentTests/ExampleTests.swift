@@ -116,6 +116,17 @@ import VFXCore
         #expect(words == ["import_media.files", "relink_media.file", "remove_media.media", "delete_clips.clip"], "\(words)")
     }
 
+    /// “From second 2, for 4 seconds” doesn't go with a file that is three seconds long, nor with a picture.
+    @Test func examplesFitTheFile() throws {
+        for (file, part, long) in [(Material.sunset, false, 5.0), (Material.street, false, 3), (Material.beach, true, 4)] {
+            let b = try Bench.trip()
+            b.ok(["op": "import_media", "files": .string(file.path)])
+            let r = b.no(["op": "add_clip"], "add_clip needs “media”"), e = try #require(try shown(r.message))
+            #expect(e["media"] == "m1" && (e["in"] != nil) == part && (e["duration"] != nil) == part, "\(r.message)")
+            #expect(try b.clip(b.ok(e).clip).duration == long)
+        }
+    }
+
     /// Some commands can do without each of their arguments, but not without all of them. Their examples are made in the same way.
     @Test func examplesFitWhatWasGiven() throws {
         for j: JSON in [
