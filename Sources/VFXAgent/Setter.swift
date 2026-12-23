@@ -563,8 +563,8 @@ struct Setter {
         // "shadow": 1 only says that there should be one.
         let plain = v == .bool(true) || v.text == "true" || (number?.value == 1 && number?.unit == "" && e.id != "colorAdjust")
         if v.object == nil, !plain {
-            // (Also "low" and "strong".)
-            if number != nil || v.text.map({ Read.degrees[Easing.key($0)] != nil }) ?? false { settings[key == "brightness" ? key : e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
+            // (Also "low", "strong" and "warm".)
+            if number != nil || v.text.flatMap({ w in d.param(e.amount).map { Read.isAmount(w, $0) } }) ?? false { settings[key == "brightness" ? key : e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
             else if let w = v.text, !w.isEmpty, v.bool == nil { call.warn("“\(key)” takes a number here, so “\(w)” was ignored.") }
         }
         if let old { return try Settings.read(settings, d, note: call.warn).compactMap { try set(k.id, "\(old.id).\($0.spec.id)", $0.value, in: &p) }.joined(separator: ", ") }

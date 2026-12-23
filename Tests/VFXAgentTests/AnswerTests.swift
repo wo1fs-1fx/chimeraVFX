@@ -141,6 +141,22 @@ import VFXRender
         #expect(try b.clip("c2").effects[0].params["amount"]?.value.number == 150 && b.clip("c2").effects[0].params["tint"] != nil)
     }
 
+    /// A tool that changes nothing yet has nothing to be more or less of. “Low” beside “contrast” is about the contrast, and “warmer” is a setting.
+    @Test func howMuchOfAColorTool() throws {
+        let b = try Bench.colors()
+        for (e, w, want) in [("contrast", "low", ["contrast": -30]), ("contrast", "strong", ["contrast": 70]), ("saturation", "less", ["saturation": -35]), ("temperature", "warm", ["temperature": 30]), ("colorAdjust", "warmer", ["temperature": 35]),
+                             ("colorAdjust", "low contrast", ["contrast": -30]), ("colorAdjust", "more contrast, less saturation", ["contrast": 35, "saturation": -40]), ("colorAdjust", "strong", [:])] as [(String, String, [String: Double])] {
+            let r = b.ok(["op": "add_effect", "clip": "c1", "effect": .string(e), "preset": .string(w), "called": .string("\(e) \(w)")])
+            let has = try b.clip("c1").effects.last?.params.compactMapValues { $0.value.number }
+            #expect(has == want, "\(e) \(w): \(r.all)")
+        }
+        // Where there is one already, “warmer” starts from what it has.
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "colorAdjust", "settings": ["contrast": 30, "temperature": 10]])
+        b.ok(["op": "set_effect", "clip": "c2", "effect": "colorAdjust", "preset": "a bit warmer"])
+        b.ok(["op": "set_effect", "clip": "c2", "effect": "colorAdjust", "preset": "less contrast"])
+        #expect(try b.clip("c2").effects[0].params.compactMapValues { $0.value.number } == ["contrast": -5, "temperature": 27.5])
+    }
+
     /// The name of our look tool as the name of an effect or of a look, and the name of an effect as a look with values of its own.
     @Test func looksAndEffectsMixedUp() throws {
         let b = try Bench.colors()
