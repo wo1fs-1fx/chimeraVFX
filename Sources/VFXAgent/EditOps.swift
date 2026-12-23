@@ -1156,10 +1156,15 @@ enum Editing {
         let e = f.comp.frame
         var from = try part.from.map { try f.time($0, "from") } ?? start, to = try part.to.map { try f.time($0, "to") } ?? end
         // (Counted from the start of the one clip there is.)
-        if named.count == 1, to <= start + e || from >= end - e, to <= end - start + e { (from, to) = (from + start, to + start) }
+        let isOwn = part.to == nil ? from > e && from < min(start, end - start) - e : (to <= start + e || part.from != nil && from >= end - e) && to <= end - start + e
+        if named.count == 1, isOwn { (from, to) = (part.from == nil ? from : from + start, part.to == nil ? to : to + start) }
         let inside = named.filter { $0.start > from - e && $0.end < to + e }
         if inside.count == named.count { return }
-        guard to > from else { throw CommandError("“to” has to be after “from”.") }
+        guard to > from else {
+            // (One end alone can lie beyond the clip.)
+            let isBoth = part.from != nil && part.to != nil, it = named.count == 1 ? "it" : "them"
+            throw CommandError("\(isBoth ? "“to” has to be after “from”." : "\(named.count == 1 ? "\(named[0].label) runs" : "These clips run") from \(Show.time(start)) to \(Show.time(end)), so nothing of \(it) is \(part.to == nil ? "after \(Show.time(from))" : "before \(Show.time(to))").") To delete all of \(it): \(Show.call("delete_clips", ["clip": .string(named.map(\.id).joined(separator: ", "))])).")
+        }
         let main = named.allSatisfy { $0.lane == 0 }, ids = named.map(\.id).joined(separator: ", "), cuts = [from, to].filter { $0 > start + e && $0 < end - e }.map(\.tidy.short)
         let piece = main || named.count > 1 ? "To take only \(Show.span(from, to)) out of the video: \(Show.call("delete_range", ["from": .number(from.tidy), "to": .number(to.tidy), "keep": stay]))."
             : cuts.isEmpty ? "Nothing of it is in \(Show.span(from, to))." : "To take only \(Show.span(from, to)) out of it: \(Show.call("split", ["clip": .string(ids), "at": .string(cuts.joined(separator: ", "))])), then delete_clips with that part."

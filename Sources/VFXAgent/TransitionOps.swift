@@ -168,7 +168,7 @@ enum Transitions {
             // “start” is the usual side: said with all clips, or with every second one, it means their cuts and not the start of the video.
             // So does “both”, when it isn't a fade: each clip goes over into the next.
             let sides = all && asked == "both" && !call.has("at") && !cuts(c).isEmpty && d.id != "dipToColor" && Transitions.side(of: name, d, last: true) == nil
-            if sides { call.warn("“both” was read as every cut. To let the video fade in at its start and out at its end: \(Show.call("add_transition", ["project": .string(p.id), "transition": "dipToColor", "side": "both"])).") }
+            if sides { call.warn("“both” was read as every cut. To let the video fade in at its start and out at its end: \(Show.call("add_transition", ["project": .string(p.id), "except": call["except"] ?? .null, "transition": "dipToColor", "side": "both"])).") }
             // The cuts of what is left out stay as they are, the one that leads to it and the one behind it, unless a side says whose they are.
             let owned = asked == "start" || asked == "end"
             func touches(_ k: Clip) -> Bool { f.omitted.contains(k.id) || !owned && Timeline.neighbor(k, after: false, in: c).map { f.omitted.contains($0.id) } ?? false }
@@ -359,7 +359,7 @@ enum Transitions {
                 // (Nobody said which side, and a fade is wanted at the end more often.)
                 : joined == 0 && !whole && asked == nil && side != "end" && Transitions.side(of: name, d, last: false) == nil ? " \(edges.count == 1 ? "It comes in that way. To let it go out so" : "They come in that way. To let them go out so"): \"side\": \"end\"; for the end of the whole video: \"at\": \"end\"."
                 // ("Fade to black" with all clips: dips between them, or the end of the video.)
-                : joined > 1 && !call.has("every") && !whole && Transitions.side(of: name, d, last: true) != nil ? "\nIt is at \(joined == joints.count ? "all " : "")\(joined) cuts, between the clips.\(call.otherwise("If only the \(Transitions.side(of: name, d, last: true) == "start" ? "start" : "end") of the whole video was meant", Show.call("add_transition", ["project": .string(p.id), "transition": .string(name ?? d.id), "at": Transitions.side(of: name, d, last: true) == "start" ? 0 : "end"])))"
+                : joined > 1 && !call.has("every") && !whole && Transitions.side(of: name, d, last: true) != nil ? "\nIt is at \(joined == joints.count ? "all " : "")\(joined) cuts, between the clips.\(call.otherwise("If only the \(Transitions.side(of: name, d, last: true) == "start" ? "start" : "end") of the whole video was meant", Show.call("add_transition", ["project": .string(p.id), "transition": .string(name ?? d.id), "at": Transitions.side(of: name, d, last: true) == "start" ? 0 : "end", "except": call["except"] ?? .null])))"
                 // (Beside plain cuts nothing would be taken off any more.)
                 : joined > 2 && joined == joints.count && !call.has("every") ? "\nIt is at all \(joined) cuts. If only every second one was to have it: the same with \"every\": 2." : along.isEmpty ? "" : " \(Show.big(Read.list(along))) \(along.count == 1 ? "dissolves" : "dissolve") with it."
             return (("\(what) on \(said.count == 1 ? said[0] : "\(said.count) places: \(said.prefix(16).joined(separator: ", "))\(said.count > 16 ? "…" : "")").\(rest)", edges, c.id), "Add \(d.name)")
