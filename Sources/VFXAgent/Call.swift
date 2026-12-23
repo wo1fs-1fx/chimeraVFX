@@ -79,7 +79,7 @@ final class Call {
             let u = Call.unit(k, v)
             guard let a = op.meant(u?.name ?? k, given: given) else { continue }
             // ("to": 4 is a time. As the number of a clip it had the wrong one deleted.)
-            if a.name == "clip", ["to", "on", "onto", "source"].contains(Easing.key(k)), Read.number(v) != nil { continue }
+            if a.name == "clip", (op.takesAway ? ["to", "on", "onto", "source"] : ["to"]).contains(Easing.key(k)), Read.number(v) != nil { continue }
             rest[k] = nil
             try take(a, k, u?.value ?? v)
             warn("“\(k)” was taken as “\(a.name)”.")
@@ -403,7 +403,12 @@ final class Call {
             if case let l = limits, !l.isEmpty {
                 // "keep": true
                 if let k = l.first(where: op.spares), rest[k]?.flag == true { throw CommandError("Nothing was changed: “\(k)” takes the clips that are to stay, like \"c2\" or \"music\".") }
-                throw CommandError("Nothing was changed: \(op.name) doesn't take \(Read.list(l.map { "“\($0)”" }, "or")), and without \(l.count == 1 ? "it" : "them") more could go than was meant. To do it all the same: \(again([:])).")
+                // ("sauf": "c2" is what is to stay, in whatever language.)
+                let v = rest[l[0]] ?? .null, told = warnings, isName = l.count == 1 && given["clip"] != nil && given["except"] == nil && op.spares("except") && v.string().contains(where: \.isLetter) && v.flag == nil
+                let other = isName ? (try? finder(old).clips(v)) ?? [] : []
+                hush(to: told)
+                let way = other.isEmpty ? "\(op.name == "delete_clips" && given["clip"].map(Editing.isAll) ?? false ? "To empty the whole timeline" : "To do it all the same"): \(again([:]))." : "If \(Finder.some(other, 4)) \(other.count == 1 ? "is" : "are") to stay: \(again(["except": v])). If all of it is to go: \(again([:]))."
+                throw CommandError("Nothing was changed: \(op.name) doesn't take \(Read.list(l.map { "“\($0)”" }, "or")), and without \(l.count == 1 ? "it" : "them") more could go than was meant. \(way)")
             }
             // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out.)
             if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { Carrier.attach(TitleUse.follow(from: old, to: &p), in: &p) }
@@ -417,7 +422,8 @@ final class Call {
                 let over = Check.crossed(p, since: old)
                 over.forEach(warn)
                 crossed = !over.isEmpty
-                Check.outlasting(p, since: old).forEach(warn)
+                outlasting = Check.outlasting(p, since: old)
+                outlasting.forEach(warn)
             }
             return r
         }
@@ -434,6 +440,8 @@ final class Call {
     private(set) var edited: Project?
     /// Whether that put words over others.
     private(set) var crossed = false
+    /// What was said about clips that go on after the last picture now.
+    private(set) var outlasting: [String] = []
 
     /// What is on screen in the app.
     private(set) lazy var open: OpenState? = engine.host.open

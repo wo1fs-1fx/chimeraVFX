@@ -102,7 +102,7 @@ extension Op {
             (set["center"], set["size"]) = (b.center, b.size)
             given["set"] = .object(set)
         }, run: Effects.setMask),
-        Op("remove_mask", .effects, .changes, "Takes a mask off clips", [.clips, Arg("mask", .text, "Its id or name; all without it", aliases: ["name", "mask_id"]), .comp],
+        Op("remove_mask", .effects, .changes, "Takes a mask off clips", [.clips, Arg("mask", .text, "Its id or name; all without it", aliases: ["name", "mask_id", "shape", "type"]), .comp],
            aliases: ["delete_mask", "clear_masks", "remove_masks"], order: ["clip", "mask"], example: ["clip": "c1"], run: Effects.removeMask),
         Op("set_matte", .effects, .changes, "Shows a clip only where another one is, like video inside letters. The other clip isn't drawn itself", [
             .clip, .need("by", .text, "The clip that gives the shape; \"none\" removes it", aliases: ["matte", "source", "with", "shape", "through", "matte_clip"]),
@@ -1364,6 +1364,9 @@ public enum Effects {
         guard let first = k.masks.first else { throw CommandError("\(k.label) has no masks. Add one with add_mask.") }
         guard let name else { return first }
         if let m = k.masks.first(where: { $0.id == name || Easing.key($0.name) == Easing.key(name) }) { return m }
+        // “ellipse” is the one of that shape, when there is only one.
+        let shape = ["circle": "ellipse", "oval": "ellipse", "rect": "rectangle", "box": "rectangle", "square": "rectangle"][Easing.key(name)] ?? Easing.key(name)
+        if case let same = k.masks.filter({ $0.shape.rawValue == shape }), same.count == 1 { return same[0] }
         throw CommandError("\(k.label) has no mask “\(name)”. It has: \(k.masks.map { "\($0.id) “\($0.name)”" }.joined(separator: ", ")).")
     }
 

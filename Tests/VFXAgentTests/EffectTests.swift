@@ -349,6 +349,9 @@ import VFXRender
         b.ok(["op": "add_effect", "clip": "c2", "effect": "blur"])
         b.ok(["op": "add_mask", "clip": "c2", "effect": "blur"])
         #expect(try b.clip("c2").effects.first?.mask == b.clip("c2").masks.first?.id)
+        // The only one of its shape needs no number.
+        b.ok(["op": "remove_mask", "clip": "c1", "shape": "circle"])
+        #expect(try b.clip("c1").masks.map(\.shape) == [.path])
         b.ok(["op": "remove_mask", "clip": "c1"])
         #expect(try b.clip("c1").masks.isEmpty)
         b.no(["op": "set_mask", "clip": "c1", "feather": 2], "no mask")
