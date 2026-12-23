@@ -430,8 +430,9 @@ final class Call {
                 // ("sauf": "c2" is what is to stay, in whatever language.)
                 let v = rest[l[0]] ?? .null, told = warnings, isName = l.count == 1 && given["clip"] != nil && given["except"] == nil && op.sparing == "except" && v.string().contains(where: \.isLetter) && v.flag == nil
                 let other = isName ? (try? finder(old).clips(v)) ?? [] : []
+                let f = try finder(old), part = op.name == "delete_clips" ? given["clip"].flatMap { k in l.lazy.compactMap { Editing.only($0, self.rest[$0], k, f) }.first } : nil
                 hush(to: told)
-                let way = other.isEmpty ? "\(op.name == "delete_clips" && given["except"] == nil && given["clip"].map(Editing.isAll) ?? false ? "To empty the whole timeline" : "To do it all the same"): \(again([:]))." : "If \(Finder.some(other, 4)) \(other.count == 1 ? "is" : "are") to stay: \(again(["except": v])). If all of it is to go: \(again([:]))."
+                let way = other.isEmpty || part != nil ? "\(part.map { $0 + " " } ?? "")\(op.name == "delete_clips" && given["except"] == nil && given["clip"].map(Editing.isAll) ?? false ? "To empty the whole timeline" : "To do it all the same"): \(again([:]))." : "If \(Finder.some(other, 4)) \(other.count == 1 ? "is" : "are") to stay: \(again(["except": v])). If all of it is to go: \(again([:]))."
                 throw CommandError("Nothing was changed: \(op.name) doesn't take \(Read.list(l.map { "“\($0)”" }, "or")), and without \(l.count == 1 ? "it" : "them") more could go than was meant. \(way)")
             }
             // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out. What was cut away leaves the rest as it is.)
@@ -475,9 +476,9 @@ final class Call {
         }.map(\.element)
     }
 
-    /// The ids of clips, files and effects in a text that are none of these. What stands in “ ” is a name, or what was asked for.
+    /// The ids of clips, files and effects in a text that are none of these. What stands in “ ” is a name, or what was asked for, and a folder can be called “m4”.
     static func strange(_ s: String, to known: Set<ID>) -> Set<ID> {
-        let bare = s.replacingOccurrences(of: "“[^”]*”", with: "“”", options: .regularExpression)
+        let bare = s.replacingOccurrences(of: #"“[^”]*”|"[^"]*/[^"]*""#, with: "“”", options: .regularExpression)
         return Set(bare.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { w in w.first.map { "cem".contains($0) } ?? false && w.count > 1 && w.dropFirst().allSatisfy(\.isNumber) }).subtracting(known)
     }
 

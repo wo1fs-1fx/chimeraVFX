@@ -148,7 +148,7 @@ import VFXCore
         #expect(far.message.contains("shows 0:04.00–0:06.00 of its file now") && far.warnings.contains { $0.contains("so it moved by 2 s instead of 5 s") }, "\(far.all)")
         #expect(slip(-9).message.contains("shows 0:00.00–0:02.00") && slip(-1).message.hasSuffix("there is nothing before that."))
         let text = b.ok(["op": "add_text", "text": "Hi", "at": 5, "duration": 0.1]).clip
-        b.no(["op": "trim", "clip": .string(text), "end": 2], #"would be empty"#, #"trim {"clip": "\#(text)", "duration": 0.05}"#)
+        b.no(["op": "trim", "clip": .string(text), "end": 2], "would be empty", #"trim {"clip": "\#(text)", "duration": 0.033333}"#)
     }
 
     /// “in” and a length are one part of the file. A clip that had all of it began with its first second all the same.
@@ -433,6 +433,12 @@ import VFXCore
             #expect(c.clips.allSatisfy { $0.id == word || $0.lane < front || $0.end <= 3 || $0.start >= 6 } && c.clip(word)?.start == 3 && c.clips.count { $0.lane == 0 } == 2 && r.all.contains("\(word) “Rome” stays in front of ") && !r.all.contains("can't be seen"), "\(j.string()): \(r.all)")
             b.ok(["op": "undo"])
         }
+        // So does one of the main lane that is put on theirs.
+        for j in [["op": "move", "clip": "c2", "to": 3, "lane": 1], ["op": "set", "clip": "c2", "start": 3, "lane": 1], ["op": "duplicate", "clip": "c2", "to": 3, "lane": 1]] as [JSON] {
+            let r = b.ok(j), n = try b.clip(r.clip)
+            #expect(try n.lane == 1 && n.start == 3 && b.clip(word).lane == 2 && r.warnings.contains("\(word) “Rome” stays in front of it."), "\(j.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
         // A copy for a lane of its own, above them, is meant to cover them. A small one is in nobody's way: it goes where there is room, and that is told.
         #expect(b.ok(["op": "duplicate", "clip": .string(k), "to": 3.5, "lane": 2]).warnings.contains { $0.contains("\(word) “Rome” can't be seen from 0:03.50 to 0:05.50") })
         b.ok(["op": "undo"])
@@ -494,6 +500,9 @@ import VFXCore
         // Clips inside are found by id all the same.
         b.ok(["op": "set", "clip": "c3", "set": ["opacity": 30]])
         #expect(try b.project.comps.count == 2)
+        // They are cut there too, by the time of the group.
+        #expect(b.ok(["op": "split", "clip": "c3", "at": 3]).message.hasPrefix("Cut once: c3 “Solid” 0:02.00–0:03.00, "))
+        b.ok(["op": "undo"])
         b.no(["op": "group", "clip": "c1, c5"], "between them")
         b.ok(["op": "ungroup", "clip": "Middle"])
         #expect(try b.row() == "c1 0-2, c2 2-4, c3 4-6, c4 6-8, c5 8-10")
