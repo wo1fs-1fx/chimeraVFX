@@ -16,6 +16,8 @@ final class Call {
     let progress: @Sendable (Double, String) -> Void
 
     private var given: [String: JSON] = [:]
+    /// What its arguments were called: "to" for “end”.
+    private(set) var written: [String: String] = [:]
     private var used: Set<String> = []
     /// What no argument is called: properties of the clip for some commands, mistakes for others.
     private(set) var rest: [String: JSON] = [:]
@@ -36,7 +38,7 @@ final class Call {
             let loose = [.list, .lines, .object, .files, .clips, .value, .media].contains(a.kind), value = loose ? Call.unpacked(v) : v
             // A page of text isn't the name of anything, and looking for what it could mean takes very long.
             if !loose, let n = v.text?.utf8.count, n > 4000, !["text", "expression", "notes", "name", "label", "markers"].contains(a.name) { throw CommandError("“\(a.name)” is far too long: \(n) letters.") }
-            guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { given[a.name] = value; return }
+            guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { (given[a.name], written[a.name]) = (value, Easing.key(k)); return }
             // "generator": "stars", "name": "Sky" is what it is and what the new clip is called.
             let isName = Easing.key(k) == "name"
             if isName, op.arg("called") != nil { given["called"] = given["called"] ?? v } else if isName, op.name.hasPrefix("add_"), op.group == .clips { rest["name"] = v } else { warn("“\(k)” means the same as “\(a.name)”, which was given too, so it was ignored.") }
@@ -60,10 +62,11 @@ final class Call {
         // "all", "except": "c2". With that ignored c2 went as well.
         for (k, v) in rest where op.spares(k) && v.flag == nil && v != .array([]) { (given["except"], rest[k]) = (Call.unpacked(v), nil) }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
+        lengthOfPart()
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
             // "range": [2, 6] is a start and an end.
             if ["range", "timerange", "interval", "span", "timing", "timeframe", "window"].contains(Easing.key(k)), let from = op.arg("from") ?? op.arg("start"), let to = op.arg("to") ?? op.arg("end"), given[from.name] == nil, given[to.name] == nil, let s = Call.span(v) {
-                (given[from.name], given[to.name], rest[k]) = (s.from, s.to, nil)
+                (given[from.name], given[to.name], rest[k], written[to.name]) = (s.from, s.to, nil, "to")
                 continue
             }
             // "frame": 45 is a moment.
@@ -82,6 +85,18 @@ final class Call {
             let odd = rest.isEmpty || op.name == "set" ? "" : " It got \(Read.list(rest.keys.sorted().map { "“\($0)”" })) instead."
             throw CommandError("\(op.name) needs \(missing.map { "“\($0.name)” (\($0.help))" }.joined(separator: " and ")).\(odd) \(example())")
         }
+    }
+
+    /// "from": 2, "duration": 3 is from 2 to 5, where a command only knows the two ends.
+    private func lengthOfPart() {
+        guard let from = op.arg("from"), let to = op.arg("to"), from.kind == .time, to.kind == .time, let k = rest.keys.first(where: { ["duration", "length", "seconds", "dur"].contains(Easing.key($0)) && op.arg($0) == nil }),
+              let v = rest[k], let long = TimeText.read(v, rate: FrameRate(30), length: 1), long > 0 else { return }
+        if given[from.name] == nil, let at = rest.keys.first(where: { ["at", "time", "starttime", "begin"].contains(Easing.key($0)) }) { given[from.name] = rest.removeValue(forKey: at) }
+        let isEnd = given[to.name] == nil
+        guard given[from.name] == nil ? !isEnd || !from.required : isEnd else { return }
+        let base = given[isEnd ? from.name : to.name] ?? 0
+        rest[k] = nil
+        given[isEnd ? to.name : from.name] = base.double.flatMap { b in v.double.map { .number((isEnd ? b + $0 : b - $0).tidy) } } ?? .string("\(base.text ?? "0")\(isEnd ? "+" : "-")\(v.text ?? "0")")
     }
 
     /// A 0 that can't be meant counts as not given, unless it is all there is to go by.
@@ -254,6 +269,8 @@ final class Call {
 
     /// Goes on as if an argument hadn't been given.
     func forget(_ name: String) { given[name] = nil }
+    /// One argument turned out to be another.
+    func take(_ name: String, as other: String) { given[other] = given.removeValue(forKey: name) }
     /// All that was given for its arguments, but not for which project.
     var asked: [String: JSON] { given.filter { $0.key != "project" } }
 

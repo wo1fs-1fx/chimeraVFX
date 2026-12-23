@@ -147,7 +147,7 @@ public final class CommandEngine: @unchecked Sendable {
             o[k] = nil
             // "list_stacks" is list_effects with a kind. (Its own name says nothing: it looks everywhere.)
             if op.name == "list_effects", !o.keys.contains(where: { op.arg($0)?.name == "kind" }), let kind = Library.kinds.dropFirst().first(where: { Easing.key("list_" + $0) == Easing.key(name) }) { o["kind"] = .string(kind) }
-            return (op.name == "delete_clips" ? Habits.taking(&o, op) : op, o, nil)
+            return (op.name == "delete_clips" ? Habits.taking(o, op) : op, o, nil)
         }
         // {"add_text": {…}}
         let bare = o.filter { Easing.key($0.key) != "project" }
