@@ -626,4 +626,39 @@ import VFXCore
         let out = b.ok(["op": "export_video", "file": .string(b.folder.path + "/words.mp4"), "size": "160x90"])
         #expect(out.warnings.filter { $0.contains("shows none of the files") && $0.contains("→ add_clip {") }.count == 1, "\(out.all)")
     }
+
+    /// Descriptions say what comes without an argument, and small models send just these words.
+    @Test func theWordsOfADescriptionAreNoValue() throws {
+        let style = Arg("style", .text, "A caption design (list_titles with captions); a plain box without it"), clip = Arg("clip", .clip, "The video; without it the one that lies there at that moment")
+        #expect(style.isUsual("plain box") && style.isUsual("A plain box.") == false && style.isUsual("a plain box") && clip.isUsual("the one that lies there at that moment"))
+        #expect(!style.isUsual("box") && !style.isUsual("neon box") && !style.isUsual("") && !clip.isUsual("c2") && !Arg("title", .text, "Which design; Clean Title without it").isUsual("Clean Title"))
+        #expect(!Arg.need("text", .text, "What it says; a plain box without it").isUsual("plain box"))
+        let b = try Bench.colors(), r = b.ok(["op": "add_captions", "style": "plain box", "captions": [["start": 3, "end": 4, "text": "One"]]])
+        #expect(r.warnings.isEmpty, "\(r.all)")
+        let m = b.ok(["op": "cut_to_beat", "media": [.string(Material.beach.path), .string(Material.sunset.path)], "music": .string(Material.song.path), "duration": 6, "replace": true, "motion": "slow zooms and small hits", "transition": "plain cuts on the beat"])
+        #expect(!m.warnings.contains { $0.contains("zooms") }, "\(m.all)")
+    }
+
+    /// "duration": "end" is up to the end, "full" all there is.
+    @Test func untilTheEnd() throws {
+        let b = try Bench.colors()
+        #expect(try b.clip(b.ok(["op": "add_text", "text": "Hi", "at": 4, "duration": "end"]).clip).end == 10)
+        #expect(try b.clip(b.ok(["op": "add_clip", "media": .string(Material.song.path), "duration": "end"]).clip).end == 10)
+        #expect(try b.clip(b.ok(["op": "add_clip", "media": .string(Material.beach.path), "duration": "full"]).clip).duration == 6)
+        #expect(try b.clip(b.ok(["op": "add_clip", "media": .string(Material.sunset.path), "duration": "full"]).clip).duration == 5)
+        // Before there is a picture a song is as long as it is.
+        let c = try Bench.trip()
+        #expect(try c.clip(c.ok(["op": "add_clip", "media": .string(Material.song.path), "duration": "end"]).clip).duration == 24)
+    }
+
+    /// A background by what it has to do with, when there is nothing yet that an effect of that name could be put on.
+    @Test func aBackgroundByAWord() throws {
+        let b = try Bench.trip()
+        #expect(try b.clip(b.ok(["op": "add_generator", "generator": "y2k", "duration": 2]).clip).effects.map(\.type) == ["bubblesY2K"])
+        #expect(try b.clip(b.ok(["op": "add_generator", "generator": "y2k"]).clip).kind == .adjustment)
+        #expect(try b.clip(b.ok(["op": "add_generator", "generator": "bubbles", "duration": 2]).clip).effects.map(\.type) == ["bubblesY2K"])
+        // Who only looks has changed nothing.
+        #expect(b.ok(["op": "batch", "ops": [["op": "read_project"], ["op": "check", "quick": true]]]).message.hasPrefix("2 steps done:"))
+        #expect(b.ok(["op": "batch", "ops": [["op": "read_project"], ["op": "add_text", "text": "Hi"]]]).message.hasPrefix("2 steps done, saved as one change:"))
+    }
 }

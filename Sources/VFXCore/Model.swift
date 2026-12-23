@@ -496,6 +496,9 @@ public struct MediaItem: Codable, Hashable, Sendable, Identifiable {
         self.hasAudio = hasAudio; hdr = false
     }
 
+    /// The path as people read it: only the name for a file in the project's own folder.
+    public var place: String { path.hasPrefix("asset:") ? String(path.dropFirst(6)) : path }
+
     /// A sound file in which nobody is known to talk.
     public var isMusic: Bool { kind == .audio && spoken != true }
 

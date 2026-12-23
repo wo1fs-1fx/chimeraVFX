@@ -117,7 +117,7 @@ struct TimelineMenus {
         let m = m, pane = pane, keys = m.comp.clip(r.clip)?.stored(r)?.keys ?? []
         var list: [NSMenuItem] = []
         if let k = m.keys.first(where: { $0.prop == r }), m.keys.count == 1, let c = m.comp.clip(r.clip) { list.append(ActionItem("Go to Keyframe") { m.player.seek(c.start + k.t) }) }
-        list += [ActionItem("Select Its Keyframes", if: { !keys.isEmpty }) { m.keys = Set(keys.map { KeyRef(r, $0.t) }) },
+        list += [ActionItem("Select Its Keyframes", if: { !keys.isEmpty && !(m.comp.clip(r.clip).map(m.isLocked) ?? true) }) { m.keys = Set(keys.map { KeyRef(r, $0.t) }) },
                  ActionItem("Show in Curve Editor") { pane.heads.showCurve(r) }]
         return list
     }

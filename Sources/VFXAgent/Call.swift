@@ -51,8 +51,8 @@ final class Call {
                 if let u = Call.unit(k, v), let a = op.arg(u.name) { try take(a, k, u.value) } else { rest[k] = v }
                 continue
             }
-            // Many models fill in every argument, empty where they have nothing to say.
-            if v == .string(""), !["text", "expression", "notes"].contains(a.name) { continue }
+            // Many models fill in every argument, empty where they have nothing to say, or with what its description says about that.
+            if v == .string("") || a.isUsual(v), !["text", "expression", "notes"].contains(a.name) { continue }
             try take(a, k, v)
         }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
@@ -284,6 +284,7 @@ final class Call {
             let old = p, r = try change(&p)
             // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out.)
             if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { Carrier.attach(TitleUse.follow(from: old, to: &p), in: &p) }
+            Timeline.namesFollow(from: old, to: &p)
             Timeline.beatsFollow(from: old, to: &p)
             edited = p
             // (A batch looks at the end: what is missing may still come.)

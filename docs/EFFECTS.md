@@ -32,7 +32,7 @@ static let wave = EffectDef(
 ```
 
 What an effect doesn't need is left out. What it has comes in this order: `kind`, `about`, `tags`, `params`, `presets`, `passes`, `assets`, `memory`, `animated`,
-`still`, `margin`, `stage`, `poster`, `length`, `curve`, `showcase`, `follows`, `shader`.
+`slows`, `still`, `margin`, `stage`, `poster`, `length`, `curve`, `showcase`, `follows`, `shader`.
 
 ## Settings
 
@@ -137,6 +137,7 @@ pixel to pixel is very slow: pack them into one step first.
 - `.held { $0["rate"] }`: the picture itself stands still, so many times a second (0: never). For what is printed or drawn picture by picture; new paper or new lines
   come with it when they depend on `floor(fx.time * p.rate + 0.001)`. A new print over a picture that runs on looks like boiling water.
 - `.frames { p, fps, time in [-0.1, -0.2] }`: `fx.echo(i, uv)`, the picture at up to 8 other moments, in seconds from now (`time` is now, to hold frames).
+  `slows: true` is for an effect that plays the clip itself at another pace, like Velocity: moments between two frames are then what the clip's Slow Motion makes of them.
 - `.feedback(warmup: { p in 30 })`: `fx.last(uv)`, the effect's own last result (and `before`), for trails. After a jump the engine runs that many frames first,
   so give enough for older ones to have faded.
 

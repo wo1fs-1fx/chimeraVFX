@@ -26,7 +26,7 @@ extension TimeEffects {
         tags: ["speed up", "speed change", "speed ramp", "ramp", "slow motion", "slow-mo", "fast forward", "time warp", "rhythm", "beat", "dance", "edit", "fan edit", "bullet time", "snap", "motion", "slowmo", "slow", "speed", "fast", "ramping", "montage", "hype"],
         params: [
             .number("length", "Ramp Length", 1, 0.1...20, .seconds, "Time from one snap to the next; at 120 beats a minute 1 second is two beats", slider: 0.25...4),
-            .percent("amount", "Slow Down", 85, 0...98, "How slow the slow part gets; at 98 it almost stands still"),
+            .percent("amount", "Slow Down", 85, 0...98, "How slow the slow part gets; at 98 it almost stands still. It is smooth when the clip's Slow Motion is Optical Flow"),
             .choice("order", "Order", "slowFirst", [("slowFirst", "Slow, Then Snap"), ("snapFirst", "Snap, Then Slow"), ("middle", "Slow in the Middle")], "Where in each ramp the slow part is"),
             .number("start", "Move Ramps", 0, -10...10, .seconds, "Shifts all ramps in time, so that the snap lands on the beat", slider: -1...1),
             .percent("blur", "Motion Blur", 60, 0...200, "Smears fast parts, as a camera does", slider: 0...100),
@@ -38,14 +38,14 @@ extension TimeEffects {
             EffectPreset("Bullet Time", ["length": 3, "amount": 97, "order": "middle", "punch": 0, "blur": 80]),
             EffectPreset("Hit and Hang", ["length": 1, "amount": 90, "order": "snapFirst", "punch": 18]),
         ],
-        // While it races, 8 moments that lie around this one make the blur. While it is slow they are all the same, and in steps of a quarter of a frame it is drawn only once.
+        // While it races, 8 moments that lie around this one make the blur. While it is slow they are nearly the same, and in steps of a sixteenth of a frame hardly more than one is drawn.
         memory: .frames { p, fps, time in
-            let open = 0.5 * p["blur"] / 100 / fps, grid = 4 * fps
+            let open = 0.5 * p["blur"] / 100 / fps, grid = 16 * fps
             return (0..<8).map { i in
                 let t = time + open * (Double(i) / 7 * 2 - 1), ago = warp(p, t) + t - time
                 return (ago * grid).rounded() / grid
             }
-        },
+        }, slows: true,
         margin: { p in 4 + 6 * p["punch"] }, poster: 0.95,
         shader: """
         float4 effect(FX fx, P p) {
