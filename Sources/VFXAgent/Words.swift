@@ -28,7 +28,7 @@ enum Words {
         dayForNight: night, horror, scary, spooky
         liquidChrome: chrome, metallic, metal, liquid metal
         tealOrange: teal and orange, orange teal, orange and teal, blockbuster
-        invert: negative, inverted
+        invert: negative, inverted, invert colors, inverted colors
         autoEnhance: enhance, auto color, auto colour, auto levels, auto contrast, auto tone, auto correct
         colorMatch: match color, match colour, match colors, shot match
         dehaze: defog, remove haze, haze removal
@@ -43,7 +43,7 @@ enum Words {
         softFocus: diffusion, pro mist, promist, dreamy, dream, romantic
         smoothSkin: skin, beauty, retouch, skin smoothing, skin smoother
         reduceNoise: denoise, denoiser, noise reduction, remove noise, noise removal, remove grain
-        sharpen: sharp, sharpness, unsharp mask
+        sharpen: sharp, sharper, sharpness, unsharp mask
         neonEdges: neon, neon glow, glowing edges
         portraitLight: relight, relighting, face light, studio light
         lightRays: god rays, rays, volumetric light, sunbeams, sun rays
@@ -59,7 +59,7 @@ enum Words {
         cornerPin: perspective
         shake: camera shake, earthquake, handheld, shaky, shaky cam, shaky camera
         steady: stabilize, stabilise, stabilizer, stabiliser, stabilization, stabilisation, warp stabilizer, warp stabiliser, video stabilization, deshake, anti shake, remove shake
-        beatPulse: pulse
+        beatPulse: pulse, beat
         heatHaze: heat, heatwave, heat wave
         motionTile: tile, tiles
         cartoon: anime, toon, cel shading
@@ -235,9 +235,9 @@ enum Words {
         Honey Hour: golden hour, golden, sunset, sunny, summer
         North Light: cold, blue, winter, icy
         Quiet Natural: neutral, natural, subtle, documentary, desaturated, muted
-        Clear Morning: bright, fresh, airy, instagram
+        Clear Morning: bright, fresh, airy, instagram, high key
         Neon Alley: neon, cyberpunk, city night, 80s, 1980s, synthwave
-        Midnight Blue: dark, moody, horror, scary, thriller, night, day for night
+        Midnight Blue: dark, moody, horror, scary, thriller, night, day for night, low key
         Terracotta: autumn, fall, earthy, desert
         Office Green: matrix, green, toxic
         Old Postcard: retro, old, old photo, 70s, nostalgic
@@ -328,11 +328,48 @@ enum Words {
     static func find(_ name: String, kinds: Set<EffectDef.Kind>? = nil, note: ((String) -> Void)? = nil) -> EffectDef? {
         guard !Easing.key(name).isEmpty else { return nil }
         if let d = known(name, kinds) ?? turned(name, kinds, note: note) { return d }
-        if let d = preset(name, kinds) { return d }
-        guard let d = EffectRegistry.shared.find(name, kinds: kinds) else { return nil }
+        if !Effects.common.contains(Easing.key(name)), let d = preset(name, kinds) { return d }
+        if let d = within(name, kinds) { note?("“\(name)” has “\(d.name)” in it, so that was taken."); return d }
+        // (“Hard” is in Shards, and what fits anything says nothing.)
+        guard !Effects.common.contains(Easing.key(name)), let d = EffectRegistry.shared.find(name, kinds: kinds).flatMap({ stands(name, in: $0) ? $0 : EffectRegistry.shared.all.first { kinds?.contains($0.kind) ?? true && stands(name, in: $0) } }) else { return nil }
         let others = EffectRegistry.shared.search(name, kinds: kinds).filter { $0.id != d.id }.prefix(5)
         if !others.isEmpty { note?("“\(name)” fits several, and \(d.id) was used. Others: \(others.map(\.id).joined(separator: ", ")).") }
         return d
+    }
+
+    /// The one whose whole name of several words is in what was said: “cinematic teal and orange”. (Not in “remove film grain”.)
+    static func within(_ name: String, _ kinds: Set<EffectDef.Kind>?) -> EffectDef? {
+        func words(_ s: String) -> [String] { Op.words(s).filter { $0 != "and" } }
+        let w = name.utf8.count < 200 ? words(name) : []
+        guard w.count > 2, !denies(name), Set(w).isDisjoint(with: ["remove", "delete", "reduce", "stop", "fix", "undo", "off", "anti"]) else { return nil }
+        let hits = EffectRegistry.shared.all.filter { d in
+            let n = words(d.name)
+            return kinds?.contains(d.kind) ?? true && n.count > 1 && n.count < w.count && w.indices.contains { w[$0...].starts(with: n) }
+        }
+        return hits.count == 1 ? hits[0] : nil
+    }
+
+    /// Whether the name or a tag of an entry has this in it as whole words, or a word that begins with enough of it: “pixel” is in Pixelate.
+    private static func stands(_ name: String, in d: EffectDef) -> Bool {
+        let k = Easing.key(name)
+        return d.tags.contains { Easing.key($0) == k } || [d.name, d.id].map(Op.words).contains { w in w.indices.contains { i in (i..<w.count).contains { w[i...$0].joined() == k } || k.count > 3 && w[i...].joined().hasPrefix(k) } }
+    }
+
+    /// “Strong vignette”, “more contrast” and “grain, a little”: how much, and of what. What is really called like that is no part of something: “Light Leak”.
+    /// (“Less grain” is about some that is there. Only of what counts both ways from 0 there can be less.)
+    static func portion(_ name: String, _ kinds: Set<EffectDef.Kind>) -> (how: String, of: String)? {
+        portion(name) { how, of in
+            guard !["edge", "edges", "key"].contains(of), let d = known(of, kinds), case let a = about(of, d), a?.value == nil, d.kind != .generator || Settings.main(d)?.id != "mix" else { return false }
+            return Read.degree(how) != nil || Read.change(how) ?? 0 > 1 || a.flatMap { d.param($0.setting) }.flatMap { Read.step(how, $0) } != nil
+        }.flatMap { p in known(name, kinds) == nil && preset(name, kinds) == nil && !(place(name, except: "")?.sure ?? false) ? p : nil }
+    }
+
+    /// The same of anything that `fits`.
+    static func portion(_ name: String, _ fits: (_ how: String, _ of: String) -> Bool) -> (how: String, of: String)? {
+        let w = name.utf8.count < 200 ? Op.words(name) : []
+        guard w.count > 1, w.count < 9 else { return nil }
+        let all = (1..<w.count).flatMap { n in [(w[..<n].joined(separator: " "), w[n...].drop { $0 == "of" }.joined(separator: " ")), (w[n...].joined(separator: " "), w[..<n].joined(separator: " "))] }
+        return all.first { how, of in (Read.degree(how) != nil || Read.change(how) != nil) && fits(how, of) }
     }
 
     /// The entry that has a preset of this name, when it is just one: "creepy fog", "chipmunk".
@@ -439,9 +476,12 @@ enum Words {
         func other(_ n: String?, _ what: String, _ c: String) -> Place? { c == command ? nil : n.map { Place(name: $0, what: what, command: c, said: $0) } }
         if let p = entry(others.subtracting(cuts)) ?? other(r.motions.first { same($0.id, $0.name) }?.name, "a motion", "apply_motion") ?? (onto ? nil : other(r.titles.first { same($0.id, $0.name) }?.name, "a title", "add_title")) { return p }
         if let p = other(r.stacks.first { same($0.id, $0.name) }?.name, "a stack of effects", "apply_stack") ?? other(LookStore.shared.all.first { same($0.id, $0.name) }?.name, "a look", "apply_look") ?? entry(others.intersection(cuts)) { return p }
-        if let p = found(known(name, others.subtracting(cuts))) ?? other(looksByWord[key], "a look", "apply_look") ?? other(stacksByWord[key], "a stack of effects", "apply_stack") { return p }
+        // (On a clip, “soft” and “simple” fit anything: they are no look, title or cut.)
+        if onto, Read.degree(name) != nil { return nil }
+        let common = onto && Effects.common.contains(key)
+        if let p = found(known(name, others.subtracting(cuts))) ?? other(looksByWord[key], "a look", "apply_look") ?? other(stacksByWord[key] ?? styled(name).map(Easing.key).flatMap { looksByWord[$0] == nil ? stacksByWord[$0] : nil }, "a stack of effects", "apply_stack") { return p }
         let head = parts(name).rest.joined(separator: " ")
-        var meant = other(MotionWords.meant(name).first, "a motion", "apply_motion") ?? other(titlesByWord[key], "a title", "add_title") ?? other(look(name)?.name, "a look", "apply_look") ?? found(effect(name, others) ?? known(head, others))
+        var meant = other(MotionWords.meant(name).first, "a motion", "apply_motion") ?? (common ? nil : other(titlesByWord[key], "a title", "add_title")) ?? look(name).flatMap { l in other(l.name, "a look", "apply_look").map { Place(name: $0.name, what: $0.what, command: $0.command, said: Effects.dosed(name) == nil ? $0.said : name) } } ?? (common ? nil : found(effect(name, others) ?? known(head, others)))
         meant?.sure = false
         return meant
     }
@@ -485,7 +525,8 @@ enum Words {
     private static let looksByWord = read(looks)
 
     /// The look that is usually meant by a word like "cinematic". One that is really called that goes first, and the user's own before ours.
-    static func look(_ word: String) -> Look? {
+    /// - Parameter asked: Somebody wants a look, and not an effect that this may be, too.
+    static func look(_ word: String, asked: Bool = false) -> Look? {
         let k = Easing.key(word), list = LookStore.shared.all, all = list.filter { $0.origin == .mine } + list.filter { $0.origin == .builtIn }
         for w in [k, k.hasSuffix("look") ? String(k.dropLast(4)) : k] {
             if let l = all.first(where: { Easing.key($0.name) == w || Easing.key($0.id) == w }) ?? looksByWord[w].flatMap({ n in all.first { $0.name == n } }) { return l }
@@ -495,7 +536,16 @@ enum Words {
         let parts = Op.words(word), said = styled(word) ?? word
         if let l = all.first(where: { l in let n = Op.words(l.name); return n.count > 1 && parts.indices.contains { parts[$0...].starts(with: n) } }) { return l }
         // "dark and moody", "warm vintage": the first word that says something. (Not in the name of an effect: “Night Vision” is one.)
-        return parts.count > 1 && parts.count < 5 && !EffectRegistry.shared.all.contains(where: { $0.kind == .filter && isCalled($0, said) }) ? parts.lazy.compactMap { looksByWord[$0] }.first.flatMap { n in all.first { $0.name == n } } : nil
+        guard parts.count > 1, parts.count < (asked ? 9 : 5), !EffectRegistry.shared.all.contains(where: { $0.kind == .filter && isCalled($0, said) }) else { return nil }
+        // (One word is not enough when others say something else: “subtle vignette” and “cinematic zoom” are none, unless somebody calls them a look.)
+        let some = parts.filter { !["a", "an", "the", "and", "very", "more", "with", "of", "effect"].contains($0) }
+        let named = some.filter { !["look", "looks", "style", "grade", "grading", "filter", "vibe", "mood", "feel", "tone", "tones", "colors", "colours", "aesthetic", "atmosphere"].contains($0) }
+        let own = named.filter { $0 == "light" || Read.degree($0) == nil }, telling = own.isEmpty ? named : own
+        // (Several words that are one: “high contrast black and white”.)
+        let long = stride(from: telling.count, to: 1, by: -1).lazy.compactMap { n in (0...(telling.count - n)).lazy.compactMap { looksByWord[telling[$0..<($0 + n)].joined()] }.first.map { (name: $0, words: n) } }.first
+        let hits = long.map { [$0.name] } ?? telling.compactMap { looksByWord[$0] }
+        guard let n = hits.first, asked || named.count < some.count || long?.words ?? hits.count == telling.count || Set(hits).count < hits.count else { return nil }
+        return all.first { $0.name == n }
     }
 
     /// “Not too dark” and “less saturated” want the opposite of the word that says something in them.
@@ -504,10 +554,12 @@ enum Words {
     /// The same, or a look that has these words in it, one of the category, or one that is spelled nearly like that. (“Off” isn't in Office Green.)
     static func anyLook(_ word: String) -> Look? {
         guard word.utf8.count < 400 else { return nil }
-        if let l = look(word) { return l }
+        // (“Night to day” wants the day.)
+        if let to = word.range(of: " to ", options: [.caseInsensitive, .backwards]), look(String(word[..<to.lowerBound])) != nil { return anyLook(String(word[to.upperBound...])) }
+        if let l = look(word, asked: true) { return l }
         let all = Op.words(word), some = all.filter { !["look", "grade", "grading", "color", "colors", "colour", "colours", "tone", "tones", "mood", "feel", "vibe", "style"].contains($0) }, said = some.joined(separator: " ")
         guard !denies(word), !noLook(word), some.contains(where: { $0.count > 2 && !Effects.vague.contains($0) }) else { return nil }
-        if some.count < all.count, let l = look(said) { return l }
+        if some.count < all.count, let l = look(said, asked: true) { return l }
         return LookStore.shared.find(said).flatMap { Easing.key($0.name).contains(Easing.key(said)) ? nil : $0 } ?? Library.looks(fitting: said).first
     }
 

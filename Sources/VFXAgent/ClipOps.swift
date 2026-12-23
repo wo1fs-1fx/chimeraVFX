@@ -906,7 +906,11 @@ public enum Adding {
             let own = more.filter { k.spec($0.name) != nil || ["name", "blend", "opacity"].contains(Easing.key($0.name)) }, rest = more.filter { m in !own.contains { $0.name == m.name } }
             // A look is an effect that is known by its own name, also when it is asked for as one.
             var graded: String?
-            func look(_ j: JSON) throws -> Effects.Wanted { let l = try Effects.look(named: j, call); graded = l.name; return Effects.Wanted(name: ChimeraFX.effect, settings: ["look": .string(l.json)]) }
+            func look(_ j: JSON) throws -> Effects.Wanted {
+                let part = j.text.flatMap(Effects.dosed), l = try Effects.look(named: part.map { .string($0.look) } ?? j, call)
+                graded = l.name
+                return Effects.Wanted(name: ChimeraFX.effect, settings: part.map { ["look": .string(l.json), "strength": .string($0.strength)] } ?? ["look": .string(l.json)])
+            }
             let list = try (call["look"].map { [try look($0)] } ?? []) + Effects.wanted(call).map { w in Words.known(w.name, [.filter, .audio]) == nil && Words.look(w.name) != nil ? try look(.string(w.name)) : w }, names = list.map(\.name)
             let fx = try list.enumerated().map { i, w in try Effects.add(w.name, i == 0 ? w.settings.merging(rest.map { ($0.name, $0.value) }) { a, _ in a } : w.settings, preset: w.preset, to: k.id, c.id, call, in: &p).text }
             call.got = fx.isEmpty ? [] : ["has \(Read.list(fx))"]
@@ -946,7 +950,8 @@ public enum Adding {
     }
 
     static func generator(_ call: Call) throws -> CommandResult {
-        let asked = try call.text("generator") ?? "", mix = Words.known(asked, [.generator]) == nil ? mixed(asked) : nil, name = try mix != nil ? "gradient" : Words.known(asked, [.generator]) == nil ? named(asked, first: call.finder(call.project()).comp.clips.isEmpty) ?? asked : asked
+        // (“Heavy rain” is rain, and a lot of it.)
+        let part = Effects.parted(try call.text("generator") ?? "", try call.text("preset"), [.generator], call), asked = part.name, mix = Words.known(asked, [.generator]) == nil ? mixed(asked) : nil, name = try mix != nil ? "gradient" : Words.known(asked, [.generator]) == nil ? named(asked, first: call.finder(call.project()).comp.clips.isEmpty) ?? asked : asked
         if Words.known(name, [.generator]) == nil {
             if ["solid", "color", "solidcolor", "plaincolor", "plain", "colorsolid", "solidbackground"].contains(Easing.key(name)), let d = call.handed(to: "add_solid", without: "generator", [:], "A plain color is add_solid.") { throw d }
             // "black": a picture of that color. It went to the transition of that name, four and a half seconds of it between two clips.
@@ -975,7 +980,7 @@ public enum Adding {
             let clips = Setter.flags.contains(Easing.key(r.name)) || !Settings.isColor(r.value) && Finder.slot(r.name, plain, note: { _ in }) != nil
             if Finder.pick(r.name, def.allParams) != nil || !clips && !Settings.read([r.name: r.value], def, note: { _ in }).isEmpty { settings[r.name] = r.value } else { own.append(r) }
         }
-        let preset = try call.text("preset")
+        let preset = part.preset
         let faint = Settings.read(settings, def, note: { _ in }).contains { $0.spec.id == "mix" && (Read.number($0.value).map { $0.value > 0 && $0.value < ($0.unit != "%" && $0.value <= 1 ? 1 : 100) } ?? false) }
         let clear = faint || settings.values.contains { ["clear", "none", "transparent"].contains(Easing.key($0.text ?? "")) } || own.contains { ["opacity", "blend", "scale", "size"].contains(Easing.key($0.name)) }
         // One that would hide the video follows it, unless it is told where to go.
