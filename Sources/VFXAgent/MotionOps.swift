@@ -692,7 +692,11 @@ enum Motion {
                 guard let c = p.comp(f.comp.id), let n = c.clip(k.id) else { return "" }
                 // Tried out at once, so a mistake is found here and not in the export.
                 let e = Evaluator(project: p, comp: c), v = tried(s, n, e, [0, k.duration / 2, max(0, k.duration - c.frame)])
-                if let bad = e.errors[s.key(k.id)] ?? e.errors.first?.value { throw CommandError("The expression doesn't work: \(bad)\(bad.hasSuffix("?") ? "" : ".") It knows After Effects' words (time, value, wiggle, loopOut, linear, ease, valueAtTime, key, thisComp.layer(\"name\"), effect(\"name\")(\"setting\"), parent, toComp, marker…), audio(), beat(), and all of JavaScript's Math: \(Show.call("guide", ["topic": "expressions"])) explains them.") }
+                if let bad = e.errors[s.key(k.id)] ?? e.errors.first?.value {
+                    // JavaScript only says that it doesn't know a word. The messages of our own tell what is there instead.
+                    let own = !bad.contains("Error: ")
+                    throw CommandError("The expression doesn't work: \(bad)\(bad.hasSuffix("?") ? "" : ".")\(own ? "" : " It knows After Effects' words (time, value, wiggle, loopOut, linear, ease, valueAtTime, key, thisComp.layer(\"name\"), effect(\"name\")(\"setting\"), parent, toComp, marker…), audio(), beat(), and all of JavaScript's Math: \(Show.call("guide", ["topic": "expressions"])) explains them.")")
+                }
                 if abs(q.ahead) > 1e-6, code.contains("time") {
                     call.warn("“time” begins at \(Show.seconds(q.ahead)) on \(k.id): it was cut off a longer clip, and expressions run on through a cut. time - inPoint begins at 0.")
                 }
