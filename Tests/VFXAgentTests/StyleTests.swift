@@ -22,7 +22,8 @@ struct StyleTests {
         for l in Style.all where !l.line.contains("normal speed") {
             let words = l.line.components(separatedBy: ": ")[1].components(separatedBy: ", ")[0], was = try b.comp
             let r = b.ok(["op": "style", "clip": "c1", "style": .string(words)])
-            #expect(try b.comp != was && r.message.hasPrefix("c1 “beach”: \(words) → "), "\(words): \(r.message)")
+            // (“warmer” only means itself.)
+            #expect(try b.comp != was && [" → ", "."].contains { r.message.hasPrefix("c1 “beach”: \(words)\($0)") }, "\(words): \(r.message)")
             b.ok(["op": "undo"])
             #expect(try b.comp == was, "\(words)")
         }
