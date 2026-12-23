@@ -185,6 +185,8 @@ import simd
         #expect(title(b).flatMap(\.effects).allSatisfy { $0.params["radius"]?.keys.map(\.v.number) == [0, 60] }, "\(title(b))")
         b.ok(["op": "clear_animation", "clip": "c3", "property": "exit"])
         #expect(title(b).flatMap(\.effects).isEmpty, "\(title(b))")
+        let c = try bench(), t = Talk(c), blur: JSON = ["project": "trip", "clip": "title", "motion": "blur in"], said = [t.call("apply_motion", blur).text, t.call("apply_motion", blur).text]
+        #expect(said[0].hasPrefix("The title c1–c4") && said[1].hasPrefix("The same again changed nothing more. The title c1–c4"), "\(said)")
         // What somebody gave one of its clips stays there, and there alone.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "glow"])
         b.ok(["op": "animate", "clip": "c3", "property": "glow.amount", "from": 0, "to": 80])
@@ -278,6 +280,13 @@ import simd
         // By name what the design does can be stopped, too.
         b.ok(["op": "clear_animation", "clip": "c3", "property": "position"])
         #expect(!b.k("c3").prop("position").isAnimated && b.k("c4").prop("position").isAnimated)
+        // Where nothing moves it as one thing it stands still with all of its clips, as it is for most of its time.
+        let c = try bench()
+        c.ok(["op": "apply_motion", "clip": "c3", "motion": "flash"])
+        let clear = c.ok(["op": "clear_animation", "clip": "c3"]), was = boxes(try bench(), 4), now = boxes(c, 5.5)
+        #expect(title(c).allSatisfy { Motion.moving($0).isEmpty && $0.effects.allSatisfy { $0.params["amount"]?.value.number == 0 } } && ["c1", "c3", "c4"].allSatisfy { near(was[$0]?.min ?? Vec2(9, 9), now[$0]?.min ?? .zero) }, "\(was) \(now) \(clear.all)")
+        #expect(clear.warnings.contains { $0.hasPrefix("c1–c4 are one title, so all of it stands still. To change c3 alone, ") }, "\(clear.all)")
+        #expect(c.ok(["op": "clear_animation", "clip": "c3"]).all.hasPrefix("Nothing moves there"))
     }
 
     @Test func expressionsMoveAllOfIt() throws {
