@@ -778,8 +778,8 @@ public enum Adding {
         let all = PresetRegistry.shared.titles, name = try call.text("title") ?? "Clean Title"
         guard let t = Words.title(name) else {
             if let d = call.detour("title", name) { throw d }
-            let other = Words.elsewhere(name, except: "add_title")
-            if !other.isEmpty { throw CommandError("There is no title “\(name)”.\(other)") }
+            // (A mere likeness to something else would only lead away from titles.)
+            if let o = Words.place(name, except: "add_title"), o.sure { throw CommandError("There is no title “\(name)”. \(o.hint)") }
             throw CommandError(all.isEmpty ? "There are no title designs in this version. Use add_text with a motion instead." : "There is no title “\(name)”.\(Words.meant(name, all.map(\.name))) Titles: \(all.map(\.name).joined(separator: ", ")).")
         }
         let own = Set(t.fields.map { Easing.key($0.name) }), given = call.takeRest { Titles.isCommon($0) && !own.contains(Easing.key($0)) } + ["position", "scale"].compactMap { n in call[n].map { (n, $0) } }
