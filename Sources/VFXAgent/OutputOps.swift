@@ -318,9 +318,7 @@ enum Output {
             }
             most = most ?? m
         }
-        // "1080p60", "4K @ 30 fps"
-        if let z = asked, let r = z.range(of: #"(?<=\dp)[\s@/]*\d{2,3}(\.\d+)?(\s*fps\b|(?![\d.]*\s*[\w%×*]))|[\s@/]*\b\d{1,3}(\.\d+)?\s*fps\b"#, options: [.regularExpression, .caseInsensitive]), let n = Double(z[r].filter { $0.isNumber || $0 == "." }) {
-            let rest = z.replacingCharacters(in: r, with: "").trimmingCharacters(in: .whitespaces)
+        if let z = asked, let (n, rest) = Format.rate(z) {
             if rate != n { call.warn(rate.map { "“fps” is \($0.short), so the \(n.short) in “\(z)” was left out." } ?? "“\(z)” was read as \(rest.isEmpty ? "" : "“\(rest)” with ")\(n.short) frames per second.") }
             (rate, asked) = (rate ?? n, rest.isEmpty ? nil : rest)
         }
