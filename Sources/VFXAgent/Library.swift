@@ -297,7 +297,7 @@ enum Library {
     }
 
     static func looks(_ call: Call) throws -> CommandResult {
-        try pick(call, LookStore.shared.all, "look", group: { ($0.origin == .mine ? ["mine", "saved"] : []) + [$0.category] }, name: \.name, words: text, usual: { Words.look($0)?.name }, use: { ("apply_look", ["clip": one, "look": .string($0)]) },
+        try pick(call, LookStore.shared.all, "look", group: { ($0.origin == .mine ? ["mine", "saved"] : []) + [$0.category] }, name: \.name, words: text, usual: { Words.look($0, asked: true)?.name }, use: { ("apply_look", ["clip": one, "look": .string($0)]) },
                  line: { "\($0.name) (\($0.category)\($0.origin == .mine ? ", saved by the user" : "")): \($0.about.isEmpty ? "" : $0.about + " ")\(ChimeraFX.describe($0))" })
     }
 

@@ -415,6 +415,63 @@ import VFXRender
         b.no(["op": "set_effect", "clip": "c1", "effect": "colorAdjust", "settings": ["tint": "more"]], "“colorAdjust.tint” is a number from -100 to 100%, not “more”")
     }
 
+    /// An amount before or after the name of an effect is one for that effect. What is really called like that stays what it is.
+    @Test func howMuchOfWhat() throws {
+        let b = try Bench.colors()
+        for (name, type, id, v) in [("strong glow", "glow", "amount", 150), ("heavy film grain", "filmGrain", "amount", 81), ("a bit of blur", "gaussianBlur", "radius", 14), ("vignette (strong)", "vignette", "amount", 100), ("more contrast", "colorAdjust", "contrast", 35), ("less contrast", "colorAdjust", "contrast", -35),
+                                    ("low saturation", "colorAdjust", "saturation", -30), ("a bit warmer", "colorAdjust", "temperature", 17.5), ("blur 20", "gaussianBlur", "radius", 20), ("glow 50%", "glow", "amount", 50), ("contrast +20", "colorAdjust", "contrast", 20)] {
+            let r = b.ok(["op": "add_effect", "clip": "c1", "effect": .string(name), "called": .string(name)]), e = b.k("c1").effects.last
+            #expect(e?.type == type && e?.params[id]?.value.number == v, "\(name): \(r.all)")
+        }
+        for (name, type) in [("light leak", "lightLeak"), ("soft focus", "softFocus"), ("low poly", "lowPoly"), ("super 8", "homeMovie")] {
+            b.ok(["op": "add_effect", "clip": "c2", "effect": .string(name)])
+            #expect(b.k("c2").effects.last?.type == type, "\(name)")
+        }
+        b.ok(["op": "add_effect", "clip": "c3", "effect": ["strong vignette", "vhs", "subtle"]])
+        #expect(b.k("c3").effects.map(\.type) == ["vignette", "vhs"] && b.k("c3").effects.last?.params["wear"]?.value.number == 30)
+        // There is none that could be less, and an opacity is no effect.
+        b.no(["op": "add_effect", "clip": "c4", "effect": "less vignette"], "There is no effect “less vignette”")
+        b.ok(["op": "add_effect", "clip": "c4", "effect": "lower opacity"])
+        #expect(b.k("c4").effects.isEmpty && b.k("c4").prop("opacity").value.number == 67)
+        let rain = b.ok(["op": "add_generator", "generator": "heavy rain"]).clip
+        #expect(b.k(rain).effects.last?.type == "rain" && b.k(rain).effects.last?.params["amount"]?.value.number == 100)
+        #expect(b.ok(["op": "add_effect", "clip": "c5", "effect": "strong vignette", "preset": "Tunnel Vision"]).warnings == ["“strong” in “strong vignette” was left out, as “preset” is “Tunnel Vision”."])
+    }
+
+    /// “Subtle” beside the name of a look is how much of it, and so is “50%”. Other words say what it is like.
+    @Test func howMuchOfALook() throws {
+        let b = try Bench.colors()
+        for (look, name, v) in [("subtle cinematic", "Golden Reel", 60), ("Golden Reel 50%", "Golden Reel", 50), ("a touch of sepia", "Tea Stain", 60), ("golden reel (subtle)", "Golden Reel", 60), ("strong teal and orange", "Teal Punch", 100), ("soft pastel tones", "Cloud Nine", 100), ("high contrast black and white", "Silver", 100), ("portra 400", "Soft Negative", 100)] {
+            let r = b.ok(["op": "apply_look", "clip": "c1", "look": .string(look)]), e = b.k("c1").effects.last
+            #expect(e.flatMap(Show.look) == name && e?.params["strength"]?.value.number ?? 100 == Double(v), "\(look): \(r.all)")
+        }
+        #expect(b.ok(["op": "apply_look", "clip": "c1", "strength": "low"]).warnings.contains("“strength”: “low” was read as 60%."))
+        #expect(b.ok(["op": "apply_look", "clip": "c1", "look": "subtle cinematic", "strength": 30]).message.contains("“Golden Reel” at 30%"))
+        #expect(b.ok(["op": "add_effect", "clip": "c2", "effect": "subtle cinematic look"]).message.contains("“Golden Reel” at 60%"))
+        // An effect stays one, and the opposite is never put on.
+        b.ok(["op": "apply_look", "clip": "c3", "look": "heavy film grain"])
+        #expect(b.k("c3").effects.map(\.type) == ["filmGrain"] && b.k("c3").effects.last?.params["amount"]?.value.number == 81)
+        b.no(["op": "apply_look", "clip": "c3", "look": "less vivid"], "There is no look called “less vivid”")
+    }
+
+    /// One word that fits anything says nothing beside others, and neither do letters inside another word.
+    @Test func oneCommonWordIsNoEvidence() throws {
+        let b = try Bench.colors()
+        for w in ["new", "day", "hard", "modern", "small", "simple", "soft", "bold", "night to day", "cinematic zoom", "soft edges"] { b.no(["op": "add_effect", "clip": "c1", "effect": .string(w)], "There is no effect “\(w)”") }
+        #expect(b.k("c1").effects.isEmpty)
+        func look(_ w: String, _ op: String = "add_effect", _ arg: String = "effect") -> String? { b.ok(["op": .string(op), "clip": "c2", arg: .string(w)]); return b.k("c2").effects.last.flatMap(Show.look) }
+        #expect(look("dark and moody") == "Midnight Blue" && look("more vivid") == "Carnival" && look("instagram filter") == "Clear Morning" && look("night to day", "apply_look", "look") == "Daylight Studio" && look("cinematic teal and orange", "apply_look", "look") == "Teal Punch")
+        for (w, type, name) in [("cinematic teal and orange", "tealOrange", "Teal & Orange"), ("retro vhs tape effect", "vhs", "VHS Tape")] {
+            #expect(b.ok(["op": "add_effect", "clip": "c3", "effect": .string(w)]).warnings.contains("“\(w)” has “\(name)” in it, so that was taken.") && b.k("c3").effects.last?.type == type, "\(w)")
+        }
+        b.no(["op": "add_effect", "clip": "c3", "effect": "remove film grain"], "There is no effect “remove film grain”")
+        #expect(b.ok(["op": "add_effect", "clip": "c4", "effect": "trippy look"]).message.contains("“Acid Garden”"))
+        // Holding a frame is a cut, a picture is flipped by its clip, and who finds nothing sees all names.
+        b.no(["op": "add_effect", "clip": "c4", "effect": "flip"], #"set {"clip": "c4", "flip": "horizontal"}"#, #"add_transition {"transition": "Flip", "clip": "c4"}"#)
+        b.no(["op": "add_effect", "clip": "c4", "effect": "freeze frame"], #"freeze_frame {"clip": "c4", "at": 7, "duration": 1.5}"#)
+        b.no(["op": "add_effect", "clip": "c4", "effect": "blorp"], "Look for others: list_effects {}.")
+    }
+
     /// The values of a look go from -100 to 100, and 0 changes nothing. What is counted in another way is read so or refused, and what goes too far is told.
     @Test func valuesOfALook() throws {
         let b = try Bench.colors()

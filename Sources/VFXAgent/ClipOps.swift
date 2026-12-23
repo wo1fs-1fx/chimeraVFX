@@ -910,7 +910,8 @@ public enum Adding {
     }
 
     static func generator(_ call: Call) throws -> CommandResult {
-        let asked = try call.text("generator") ?? "", mix = Words.known(asked, [.generator]) == nil ? mixed(asked) : nil, name = try mix != nil ? "gradient" : Words.known(asked, [.generator]) == nil ? named(asked, first: call.finder(call.project()).comp.clips.isEmpty) ?? asked : asked
+        // (“Heavy rain” is rain, and a lot of it.)
+        let part = Effects.parted(try call.text("generator") ?? "", try call.text("preset"), [.generator], call), asked = part.name, mix = Words.known(asked, [.generator]) == nil ? mixed(asked) : nil, name = try mix != nil ? "gradient" : Words.known(asked, [.generator]) == nil ? named(asked, first: call.finder(call.project()).comp.clips.isEmpty) ?? asked : asked
         if Words.known(name, [.generator]) == nil {
             if ["solid", "color", "solidcolor", "plaincolor", "plain", "colorsolid", "solidbackground"].contains(Easing.key(name)), let d = call.handed(to: "add_solid", without: "generator", [:], "A plain color is add_solid.") { throw d }
             // "black": a picture of that color. It went to the transition of that name, four and a half seconds of it between two clips.
@@ -939,7 +940,7 @@ public enum Adding {
             let clips = Setter.flags.contains(Easing.key(r.name)) || !Settings.isColor(r.value) && Finder.slot(r.name, plain, note: { _ in }) != nil
             if Finder.pick(r.name, def.allParams) != nil || !clips && !Settings.read([r.name: r.value], def, note: { _ in }).isEmpty { settings[r.name] = r.value } else { own.append(r) }
         }
-        let preset = try call.text("preset")
+        let preset = part.preset
         let faint = Settings.read(settings, def, note: { _ in }).contains { $0.spec.id == "mix" && (Read.number($0.value).map { $0.value > 0 && $0.value < ($0.unit != "%" && $0.value <= 1 ? 1 : 100) } ?? false) }
         let clear = faint || settings.values.contains { ["clear", "none", "transparent"].contains(Easing.key($0.text ?? "")) } || own.contains { ["opacity", "blend", "scale", "size"].contains(Easing.key($0.name)) }
         // One that would hide the video follows it, unless it is told where to go.
