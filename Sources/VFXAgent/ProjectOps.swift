@@ -198,7 +198,7 @@ extension Op {
             Arg("detail", .choice(["normal", "full"]), "full adds every setting, keyframe and file path", aliases: ["format", "level", "verbose"]),
             Arg("from", .time, "Only clips after this time"), Arg("to", .time, "Only clips before this time"),
         ], aliases: ["show_project", "get_project", "outline", "timeline", "read", "read_timeline", "get_timeline"], example: ["project": "trip"]) { call in
-            let p = try call.project(), f = try call.finder(p)
+            let p = try call.project(), f = try call.finder(p).here()
             let full = try call.choice("detail", ["normal", "full"], also: ["true": "full", "high": "full", "all": "full", "brief": "normal", "false": "normal", "json": "full", "outline": "normal"]) == "full"
             let o = Summary(full: full, from: try call["from"].map { try f.time($0, "from") }, to: try call["to"].map { try f.time($0, "to") }, limit: full ? 40 : 60)
             let bad = Check.structure(p).filter { $0.level == .problem }.prefix(6).map(\.line)
@@ -257,7 +257,7 @@ extension Op {
                 if let m = try call.flag("magnetic"), m != c.magnetic { c.magnetic = m; Timeline.pack(&c); said.append("magnetic main lane \(m ? "on" : "off")") }
                 if let s = try call.number("shutter")?.clamped(0, 720), s != c.shutter { c.shutter = s; said.append("shutter \(c.shutter.short)°") }
                 if let r = try call.text("range") {
-                    if ["all", "none", "off", "everything", ""].contains(r.lowercased()) { if c.rangeIn != nil || c.rangeOut != nil { c.rangeIn = nil; c.rangeOut = nil; said.append("range: everything") } } else if case let (a, b) = try range(r, f), a != c.rangeIn || b != c.rangeOut {
+                    if ["all", "none", "off", "everything", ""].contains(r.lowercased()) { if c.rangeIn != nil || c.rangeOut != nil { c.rangeIn = nil; c.rangeOut = nil; said.append("range: everything") } } else if case let (a, b) = try range(r, f.here()), a != c.rangeIn || b != c.rangeOut {
                         c.rangeIn = a; c.rangeOut = b
                         said.append("range \(Show.span(a, b))")
                         if !c.clips.isEmpty, a > c.duration - c.frame { call.warn("The video ends at \(Show.time(c.duration)), so there is nothing in that part yet.") }

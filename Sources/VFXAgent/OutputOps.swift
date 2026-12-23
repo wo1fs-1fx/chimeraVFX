@@ -147,7 +147,7 @@ enum Output {
     }
 
     static func frame(_ call: Call) throws -> CommandResult {
-        let p = try call.project(), f = try call.finder(p), c = f.comp
+        let p = try call.project(), f = try call.finder(p).here(), c = f.comp
         guard !c.clips.isEmpty else { throw CommandError("“\(p.name)” is empty: there is nothing to see yet. Add something with add_clip or add_text.") }
         let times = call["at"].map(Read.several) ?? []
         if times.count > 1 {
@@ -197,7 +197,7 @@ enum Output {
     }
 
     static func sheet(_ call: Call) throws -> CommandResult {
-        let p = try call.project(), f = try call.finder(p), c = f.comp
+        let p = try call.project(), f = try call.finder(p).here(), c = f.comp
         guard !c.clips.isEmpty else { throw CommandError("“\(p.name)” is empty: there is nothing to see yet.") }
         let a = try f.moment("from") ?? 0, b = min(try f.moment("to") ?? c.duration, c.duration)
         guard b > a else { throw CommandError("“to” has to be after “from”, and the video is \(Show.time(c.duration)) long.") }
@@ -307,7 +307,7 @@ enum Output {
         let shape = call["format"]?.text.flatMap { s in formats[s.lowercased()] == nil && words[Easing.key(s)] == nil && !captions.contains(s.lowercased()) && Format.size(s) != nil ? s : nil }
         if let shape { _ = try size(shape, c, p, again: { call.again(["format": .null, "size": .string($0)]) }) }
         let named = try shape != nil ? nil : call.choice("format", (formats.keys + captions).sorted(), also: words)
-        if captions.contains(named ?? ending) { return try subtitles(call, f, path, named ?? ending) }
+        if captions.contains(named ?? ending) { return try subtitles(call, call.has("clip") ? f : f.here(), path, named ?? ending) }
         // The ending of the file says it as well.
         let byFile = formats[ending] != nil ? ending : words[ending]
         let format = named ?? byFile ?? "mp4"
@@ -347,7 +347,7 @@ enum Output {
             }
         }
         if let r = rate { guard r >= 1, r <= 240 else { throw CommandError("“fps” can be 1 to 240.") }; s.fps = FrameRate(r).value }
-        s.from = try f.moment("from")
+        s.from = try f.here().moment("from")
         s.to = try f.moment("to")
         if let a = s.from, a >= c.duration { throw CommandError("“from” is after the end: the video is \(Show.time(c.duration)) long.") }
         if let b = s.to, b <= s.from ?? 0 { throw CommandError("“to” has to be after “from”.") }

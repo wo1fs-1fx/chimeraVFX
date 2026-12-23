@@ -574,7 +574,7 @@ enum Editing {
         let (parts, along, cuts, comp, p): ([ID], [ID], Int, ID, Project) = try call.edit { p in
             for (id, s) in found { if let i = p.media.firstIndex(where: { $0.id == id }) { p.media[i].scenes = s } }
             // (What is in a group is cut there.)
-            let f = try call.finder(p), named = try call.has("clip") ? f.editable() : nil, c = f.comp, all = c.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
+            let f = try call.finder(p), named = try call.has("clip") ? f.editable() : nil, c = f.here().comp, all = c.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
             var times: [Double] = [], shares: [JSON] = []
             switch word {
             case _ where scenes: break
@@ -666,6 +666,10 @@ enum Editing {
             if cuts == 0 {
                 if scenes { throw CommandError("\(Finder.some(clips)) \(clips.count == 1 ? "is" : "are") one shot from start to end: there is nothing to cut.") }
                 throw CommandError("\(Finder.some(clips)) \(clips.count == 1 ? "isn't" : "aren't") running at \(times.prefix(6).map(Show.time).joined(separator: ", ")): \(clips.prefix(6).map { "\($0.id) \(Show.span($0))" }.joined(separator: ", ")).")
+            }
+            // (What a time names in a group is not what one sees there: that is the group.)
+            if named == nil, let (k, all) = f.inside.first, let g = clips.first(where: { g in all.contains { $0.id == g.id } }) {
+                call.onceDone("\(k.label) is in \(g.label), so that was cut and \(k.id) stayed whole.\(times.count == 1 ? call.otherwise("If \(k.id) was meant", call.again(["clip": .string(k.id)])) : "")")
             }
             // (What shows through one of them, or hangs on it, was cut with it.)
             let hit = clips.indices.filter { parts[$0].count > 1 }, made = hit.flatMap { parts[$0] }, along = p.comp(c.id)?.clips.map(\.id).filter { !old.contains($0) && !made.contains($0) } ?? []
@@ -1375,7 +1379,7 @@ enum Editing {
         // "fadeOut": 2 beside a new end of the video is for the music that ends there.
         let fades = call.takeRest { ["fadeout", "fade"].contains(Easing.key($0)) }.map { (name: "fadeOut", value: $0.value) }
         let (a, b, old, p): (Double, Double, Comp, Project) = try call.edit { p in
-            let f = try call.finder(p), named = try f.kept(), was = p
+            let f = own == nil ? try call.finder(p).here() : try call.finder(p), named = try f.kept(), was = p
             guard var a = try f.moment("from"), var b = try f.moment("to") else { throw CommandError("Say “from” and “to”.") }
             if let own, b > a { (a, b) = try stretch(of: own, a, b, f, call) }
             guard a < f.comp.duration - f.comp.frame * 0.51 else {

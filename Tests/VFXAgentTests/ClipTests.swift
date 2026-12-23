@@ -931,6 +931,38 @@ import VFXCore
         #expect(more.warnings.contains("\(g) “Middle” is still 3 s long, so \(more.clip) isn't seen yet. To make it longer: set {\"clip\": \"\(g)\", \"set\": {\"duration\": 12}}."), "\(more.all)")
     }
 
+    /// A moment of a clip in a group is the one at which the group shows it, for all that is about the video or about a clip outside of the group.
+    @Test func momentsInGroupsAreThoseOfTheVideo() throws {
+        let b = try Bench.colors(), g = b.ok(["op": "group", "clip": "c3, c4", "name": "Middle"]).clip
+        func at(_ w: String) -> Double? { let r = b.ok(["op": "render_frame", "at": .string(w)]); #expect(!r.all.contains("count from its own start"), "\(r.all)"); return r.data["time"]?.double }
+        #expect(at("start of c3") == 4 && at("middle of c4") == 7 && at("start of c4") == 6 && b.ok(["op": "render_frame", "clip": "c3"]).data["time"] == 5)
+        let cut = b.ok(["op": "split", "at": "middle of c4"])
+        #expect(try b.row() == "c1 0-2, c2 2-4, \(g) 4-7, \(cut.clip) 7-8, c5 8-10" && cut.all.contains("c4 “Solid” is in \(g) “Middle”, so that was cut and c4 stayed whole. If c4 was meant: undo, then split {") && cut.all.contains("\"clip\": \"c4\"}."), "\(cut.all)")
+        // Its next part goes on with it.
+        #expect(at("start of c4") == 6 && at("middle of c4") == 7 && at("end of c3") == 6)
+        b.ok(["op": "undo"])
+        for (j, row) in [(["op": "set", "clip": "c2", "set": ["end": "middle of c4"]], "c1 0-2, c2 2-7, \(g) 7-11, c5 11-13"), (["op": "trim", "clip": "c2", "end": "end of c3"], "c1 0-2, c2 2-6, \(g) 6-10, c5 10-12"),
+                         (["op": "batch", "ops": [["op": "set", "clip": "c1", "set": ["end": "start of c4"]]]], "c1 0-6, c2 6-8, \(g) 8-12, c5 12-14"), (["op": "trim", "end": "middle of c4"], "c1 0-2, c2 2-4, \(g) 4-7"),
+                         (["op": "delete_range", "from": 1, "to": 5, "keep": "c4"], "c1 0-1, \(g) 1-5, c5 5-7"), (["op": "delete_range", "from": "start of c4", "to": "end of c4"], "c1 0-2, c2 2-4, \(g) 4-6, c5 6-8")] as [(JSON, String)] {
+            let r = b.ok(j)
+            #expect(try b.row() == row && b.project.comps.last?.clips.count == 2, "\(j.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        b.ok(["op": "update_project", "range": "start of c4, end of c4"]); b.ok(["op": "add_markers", "at": "start of c4", "name": "Four"]); b.ok(["op": "add_transition", "at": "start of c3"])
+        #expect(try b.comp.rangeIn == 6 && b.comp.rangeOut == 8 && b.comp.markers.first?.t == 6 && b.clip(g).transitionIn != nil)
+        #expect(b.ok(["op": "contact_sheet", "from": "start of c4", "to": "end of c4"]).data["times"]?.array?.compactMap(\.double).allSatisfy { $0 > 6 && $0 < 8 } == true)
+        // Twice as fast, backwards, in another group, and there twice.
+        b.ok(["op": "set", "clip": .string(g), "set": ["speed": 2]])
+        #expect(at("start of c4") == 5 && at("end of c3") == 5)
+        b.ok(["op": "reverse", "clip": .string(g)])
+        #expect(at("start of c4") == 4 && at("start of c3") == 5)
+        let outer = b.ok(["op": "group", "clip": .string("c2, \(g)"), "name": "Outer"]).clip
+        #expect(at("start of c4") == 4 && at("start of c2") == 2)
+        b.ok(["op": "duplicate", "clip": .string(outer)])
+        b.no(["op": "split", "at": "start of c4"], "c4 “Solid” is seen 2 times, so “start of c4” can be 0:04.00 or 0:08.00.")
+        b.no(["op": "trim", "clip": "c4", "end": "end of c1"], "c1 “Solid” isn't in “Middle”, so “end of c1” is no time there. Give it in seconds, counted from the start of “Middle”.")
+    }
+
     /// The clip that plays a group stays as long as it was when the group gets shorter or longer: a picture stands still for seconds, or a new clip is never seen.
     @Test func aGroupThatNoLongerFitsItsClip() throws {
         let b = try Bench.colors(), g = b.ok(["op": "group", "clip": "c2, c3, c4", "name": "Middle"]).clip, inside = JSON.string(try #require(b.project.comps.last).id)

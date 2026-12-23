@@ -84,7 +84,7 @@ enum Structure {
         }
         guard call.has("at") || call.has("markers") else { throw CommandError("Say when: “at”, or a list in “markers”. \(call.example())") }
         let made: [Marker] = try call.edit { p in
-            let f = try call.finder(p)
+            let f = try call.finder(p).here()
             var out: [Marker] = []
             func add(_ j: JSON, _ n: String, _ k: Marker.Kind) throws {
                 let t = try f.time(j, "at")
