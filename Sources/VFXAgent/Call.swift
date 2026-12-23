@@ -446,7 +446,7 @@ final class Call {
                 let over = Check.crossed(p, since: old)
                 over.forEach(warn)
                 crossed = !over.isEmpty
-                Check.buried(p, since: old).forEach(warn)
+                (Check.buried(p, since: old) + Check.leftBehind(p, since: old)).forEach(warn)
                 outlasting = Check.outlasting(p, since: old)
                 outlasting.forEach(warn)
             }
@@ -582,7 +582,7 @@ final class Draft {
     var waiting: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in e.base == e.now ? [] : Effects.waiting(e.now, since: e.base).map { $0.item(e.now).line } } }
 
     /// Words that all of it together put over others, what it hides, and what goes on after the last picture now.
-    var left: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in (e.base.map { Check.crossed(e.now, since: $0) } ?? []) + Check.buried(e.now, since: e.base) + Check.outlasting(e.now, since: e.base) } }
+    var left: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in (e.base.map { Check.crossed(e.now, since: $0) + Check.leftBehind(e.now, since: $0) } ?? []) + Check.buried(e.now, since: e.base) + Check.outlasting(e.now, since: e.base) } }
 
     func has(_ id: ID) -> Bool { entries[id] != nil }
     /// A project as it was before the first step.

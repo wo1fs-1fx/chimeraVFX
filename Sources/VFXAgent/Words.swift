@@ -480,8 +480,9 @@ enum Words {
         if onto, Read.degree(name) != nil { return nil }
         let common = onto && Effects.common.contains(key)
         if let p = found(known(name, others.subtracting(cuts))) ?? other(looksByWord[key], "a look", "apply_look") ?? other(stacksByWord[key] ?? styled(name).map(Easing.key).flatMap { looksByWord[$0] == nil ? stacksByWord[$0] : nil }, "a stack of effects", "apply_stack") { return p }
-        let head = parts(name).rest.joined(separator: " ")
-        var meant = other(MotionWords.meant(name).first, "a motion", "apply_motion") ?? (common ? nil : other(titlesByWord[key], "a title", "add_title")) ?? look(name).flatMap { l in other(l.name, "a look", "apply_look").map { Place(name: $0.name, what: $0.what, command: $0.command, said: Effects.dosed(name) == nil ? $0.said : name) } } ?? (common ? nil : found(effect(name, others) ?? known(head, others)))
+        let head = parts(name).rest.joined(separator: " "), moves = MotionWords.meant(name)
+        // (“Fade in and out” is two of them, and apply_motion knows it.)
+        var meant = other(moves.count > 1 ? name : moves.first, "a motion", "apply_motion") ?? (common ? nil : other(titlesByWord[key], "a title", "add_title")) ?? look(name).flatMap { l in other(l.name, "a look", "apply_look").map { Place(name: $0.name, what: $0.what, command: $0.command, said: Effects.dosed(name) == nil ? $0.said : name) } } ?? (common ? nil : found(effect(name, others) ?? known(head, others)))
         meant?.sure = false
         return meant
     }

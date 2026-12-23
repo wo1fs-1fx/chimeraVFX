@@ -456,6 +456,20 @@ enum Check {
             : item(", and its file isn't longer. Shorten the pictures, or add something for the rest.", nil)
     }
 
+    /// Sound that is locked and stayed as it was while its picture was moved, cut or got another speed.
+    static func leftBehind(_ p: Project, since old: Project) -> [String] {
+        p.comps.flatMap { c -> [String] in
+            guard let was = old.comp(c.id), was.clips != c.clips else { return [] }
+            func isSame(_ k: Clip) -> Bool {
+                guard let o = was.clip(k.id) else { return true }
+                return o.start == k.start && o.duration == k.duration && o.sourceIn == k.sourceIn && o.speed == k.speed && o.reversed == k.reversed && o.props["timeRemap"] == k.props["timeRemap"]
+            }
+            return c.clips.filter { $0.kind == .audio && $0.link != nil && c.isLocked($0) && isSame($0) }.compactMap { k in
+                c.clips.first { $0.link == k.link && $0.media == k.media && $0.kind != .audio && !isSame($0) }.map { "\(k.label) belongs to \($0.label) and is locked, so it stayed as it was." }
+            }
+        }
+    }
+
     /// Words that a picture in front of them hides, and how they come out again.
     private static func hidden(_ p: Project, _ c: Comp) -> [Item] {
         var found: [(over: Clip, words: [Clip])] = []
