@@ -172,9 +172,10 @@ enum Settings {
     /// Takes apart what is one thing elsewhere: a list of colors, and how far to the side and down a shadow falls.
     private static func spread(_ given: inout [String: JSON], _ d: EffectDef, note: (String) -> Void) {
         let colors = d.params.filter { $0.kind == .color }
-        if !colors.isEmpty, let k = given.keys.first(where: { ["colors", "colours", "palette", "gradient", "stops", "colorstops", "gradientcolors"].contains(Easing.key($0)) }), let list = colorList(given[k]) {
+        if !colors.isEmpty, let k = given.keys.first(where: { ["colors", "colours", "palette", "gradient", "stops", "colorstops", "gradientcolors"].contains(Easing.key($0)) }), let (list, angle) = blend(given[k]) {
             given[k] = nil
             for (s, c) in zip(colors, list) where given[s.id] == nil { given[s.id] = c }
+            if let angle, let turn = d.param("angle"), turn.kind == .angle, given[turn.id] == nil { given[turn.id] = .number(angle) }
             if list.count > colors.count { note("“\(d.name)” has \(Read.count(colors.count, "color")): \(colors.map(\.id).joined(separator: ", ")). The others were left out.") }
         }
         func number(_ names: Set<String>) -> (key: String, value: Double)? { given.lazy.compactMap { k, v in names.contains(Easing.key(k)) ? Read.number(v).map { (k, $0.value) } : nil }.first }
@@ -192,12 +193,43 @@ enum Settings {
         }
     }
 
-    /// ["blue", "#FF8800"], "blue, orange" or [{"color": "blue", "position": 0}].
-    private static func colorList(_ j: JSON?) -> [JSON]? {
-        var list: [JSON] = []
-        if let a = j?.array { list = a.map { $0.object?["color"] ?? $0 } }
-        else if let s = j?.text { list = s.split(whereSeparator: { ",;>→".contains($0) }).map { JSON.string($0.trimmingCharacters(in: .whitespaces)) } }
-        return list.count > 1 && list.allSatisfy(isColor) ? list : nil
+    /// A blend of colors as other tools write it: ["blue", "#FF8800"], "blue to orange", [{"color": "blue", "position": 0}, …],
+    /// {"from": "blue", "to": "orange", "angle": 90}, or as web pages do it, "linear-gradient(to right, blue, orange)". The angle counts as it does
+    /// here: 0 runs left to right, 90 top to bottom.
+    static func blend(_ j: JSON?) -> (colors: [JSON], angle: Double?)? {
+        guard let j = j.map(Call.unpacked) else { return nil }
+        /// "to right", "vertical", "from the top"
+        func turn(_ s: String) -> Double? {
+            guard let w = Way.read(s) else { return nil }
+            guard let v = w.side else { return w.level.map { $0 ? 0 : 90 } }
+            return atan2(w.lead == .from ? -v.y : v.y, w.lead == .from ? -v.x : v.x) * 180 / .pi
+        }
+        if let o = j.object {
+            func field(_ names: Set<String>) -> JSON? { o.first { names.contains(Easing.key($0.key)) }?.value }
+            let angle = field(["angle", "direction", "rotation", "orientation"]).flatMap { Read.number($0)?.value ?? turn($0.text ?? "") }
+            if let l = blend(field(["colors", "colours", "stops", "colorstops", "palette"])) { return (l.colors, angle ?? l.angle) }
+            guard let a = field(["from", "start", "first", "color1", "startcolor", "fromcolor"]), let b = field(["to", "end", "second", "color2", "endcolor", "tocolor"]), isColor(a), isColor(b) else { return nil }
+            return ([a, b], angle)
+        }
+        var list: [JSON] = [], angle: Double?
+        if let a = j.array { list = a.map { $0.object?["color"] ?? $0 } } else if var s = j.text?.trimmingCharacters(in: .whitespaces) {
+            let web = s.range(of: #"^[a-z-]*gradient\("#, options: [.regularExpression, .caseInsensitive])
+            if let web, s.hasSuffix(")") { s = String(s[web.upperBound...].dropLast()) } else if s.lowercased().hasPrefix("from ") { s = String(s.dropFirst(5)) }
+            var parts = [""], deep = 0
+            for c in s {
+                deep += c == "(" ? 1 : c == ")" ? -1 : 0
+                if deep == 0, ",;>→".contains(c) { parts.append("") } else { parts[parts.count - 1].append(c) }
+            }
+            if parts.count == 1, web == nil { parts = s.components(separatedBy: " to ") }
+            // ("blue 40%")
+            parts = parts.map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"(\s+[\d.]+(%|px)?)+$"#, with: "", options: .regularExpression) }
+            if web != nil, let first = parts.first, !isColor(.string(first)) {
+                angle = first.lowercased().hasSuffix("deg") ? Double(first.dropLast(3)).map { $0 - 90 } : turn(first)
+                parts.removeFirst()
+            } else if web != nil { angle = 90 }
+            list = parts.map { .string($0) }
+        }
+        return list.count > 1 && list.allSatisfy(isColor) ? (list, angle) : nil
     }
 
     private static let bright: Set<String> = ["brightness", "lightness", "luminance", "gain", "light"]

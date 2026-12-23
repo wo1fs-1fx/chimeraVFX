@@ -446,6 +446,29 @@ import VFXCore
         #expect(b.no(["op": "add_title", "title": "Quarterly Synergy", "texts": ["Hello"]]).message.contains("no title"))
     }
 
+    /// Two colors that blend, in all the ways they are written elsewhere, for letters, shapes and generated pictures.
+    @Test func gradients() throws {
+        let b = try Bench.trip()
+        let text = b.ok(["op": "add_text", "text": "Hi", "gradient": ["#FF5FA2", "#7B5CFF"]]).clip, shape = b.ok(["op": "add_shape", "shape": "rectangle"]).clip, made = b.ok(["op": "add_generator", "generator": "gradient", "duration": 5]).clip
+        #expect(try b.clip(text).prop("color").value.color.hex == "#FF5FA2" && b.clip(text).prop("fill2").value.color.hex == "#7B5CFF")
+        for (v, turn) in [(["#FF0000", "#0000FF"], nil), ("#FF0000 to #0000FF", nil), (["from": "red", "to": "#0000FF", "angle": 30], 30), (["colors": ["red", "blue"], "direction": "vertical"], 90), ("linear-gradient(to right, red 0%, rgb(0, 0, 255) 100%)", 0), ("linear-gradient(135deg, red, blue)", 45),
+                          (["start_color": "red", "end_color": "blue"], nil)] as [(JSON, Double?)] {
+            for (k, one, two, angle) in [(text, "color", "fill2", "fillAngle"), (shape, "fill", "fill2", "fillAngle"), (made, "color1", "color2", "angle")] {
+                b.ok(["op": "set", "clip": .string(k), "set": k == made ? ["color1": "white", "color2": "white", "color3": "white", "count": 3] : ["gradient": "none", one: "white"]])
+                let r = b.ok(["op": "set", "clip": .string(k), "set": v["start_color"] == nil ? ["gradient": v] : v])
+                func now(_ n: String) throws -> Value? { let c = try b.clip(k); return k == made ? c.effects[0].params[n]?.value : c.prop(n).value }
+                #expect(try now(one)?.color.hex == "#FF0000" && now(two)?.color.hex == "#0000FF" && (turn == nil || now(angle)?.number.rounded() == turn), "\(k) \(v) \(r.message)")
+                #expect(try k != made || now("count")?.text == "2")
+            }
+        }
+        // A color is still a color, and that of a generated picture is the one that shows.
+        b.ok(["op": "set", "clip": .string(text), "color": "teal"])
+        b.ok(["op": "set", "clip": .string(made), "color": "teal"])
+        #expect(try b.clip(text).prop("color").value.color.hex == "#008080" && b.clip(made).effects[0].params["color1"]?.value.color.hex == "#008080" && b.clip(made).prop("color").value.color.a == 0)
+        #expect(b.no(["op": "set", "clip": .string(text), "gradient": "sideways"]).message.contains("two colors"))
+        #expect(b.no(["op": "set", "clip": .string(made), "gradient": "none"]).message.contains("gradient"))
+    }
+
     /// "after": "end", "after": "end of c2", and a neighbour that isn't there because nothing is.
     @Test func afterAnything() throws {
         let b = try Bench.trip()

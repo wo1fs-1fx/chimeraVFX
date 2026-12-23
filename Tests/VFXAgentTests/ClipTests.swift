@@ -347,6 +347,56 @@ import VFXCore
         for said in [0, -2, "quick"] as [JSON] { b.no(["op": "set", "clip": "c2", "speed": said], "speed") }
     }
 
+    /// What shows between the frames of a slow video, by all its names. Ramps and "slow motion" are smooth by themselves, a speed says how to get there.
+    @Test func smoothSlowMotion() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        func way() throws -> SlowMotion { try b.clip("c2").slowMotion }
+        let slow = b.ok(["op": "set", "clip": "c2", "speed": 0.4])
+        #expect(try way() == .repeatFrames && slow.message.contains("“slowMotion”: “opticalFlow”"), "\(slow)")
+        for (name, value, meant) in [("slowMotion", "opticalFlow", .opticalFlow), ("frame_blending", true, .blendFrames), ("optical_flow", true, .opticalFlow), ("frameBlending", "off", .repeatFrames), ("frame blending", "pixel motion", .opticalFlow),
+                                     ("frame_interpolation", "nearest", .repeatFrames), ("slow_motion", "smooth", .opticalFlow), ("frame_blending", "Frame Mix", .blendFrames), ("interpolate", true, .opticalFlow), ("slowMotion", false, .repeatFrames)] as [(String, JSON, SlowMotion)] {
+            let r = b.ok(["op": "set", "clip": "c2", "set": .object([name: value])])
+            #expect(try way() == meant && r.warnings.isEmpty && r.message.contains(meant.rawValue), "\(name), \(value): \(r)")
+        }
+        b.no(["op": "set", "clip": "c2", "slowMotion": "magic"], "opticalFlow")
+        b.ok(["op": "add_text", "text": "Rome", "at": 1, "as": "word"])
+        b.no(["op": "set", "clip": "texts", "slowMotion": "opticalFlow"], "for videos")
+        #expect(b.ok(["op": "set", "clip": "all", "slowMotion": "opticalFlow"]).warnings.isEmpty)
+        #expect(b.ok(["op": "read_project"]).message.contains("slowMotion opticalFlow") && b.ok(["op": "get_clip", "clip": "c2"]).message.contains("slowMotion opticalFlow"))
+        // One step back takes it all back; a speed under this name is meant to look smooth.
+        b.ok(["op": "set", "clip": "c2", "set": ["speed": 1, "slowMotion": "repeatFrames"]])
+        #expect(b.ok(["op": "set", "clip": "c2", "slow_motion": "50%"]).message.contains("opticalFlow"))
+        #expect(try b.clip("c2").speed == 0.5 && way() == .opticalFlow)
+        b.ok(["op": "undo"])
+        #expect(try b.clip("c2").speed == 1 && way() == .repeatFrames)
+        // Where every frame shows once there is nothing to do, and that is said.
+        #expect(b.ok(["op": "set", "clip": "c2", "slowMotion": "opticalFlow"]).warnings.contains { $0.contains("nothing to put in between") })
+        #expect(b.ok(["op": "set", "clip": "c2", "set": ["speed": 0.5, "slowMotion": "blendFrames"]]).warnings.isEmpty)
+        // A ramp keeps what was chosen, and otherwise makes new frames.
+        b.ok(["op": "speed_ramp", "clip": "c2", "style": "slow_down"])
+        #expect(try way() == .blendFrames)
+        b.ok(["op": "speed_ramp", "clip": "c2", "style": "hero", "slowMotion": "repeatFrames"])
+        #expect(try way() == .repeatFrames)
+        #expect(b.ok(["op": "speed_ramp", "clip": "c2", "style": "hero"]).message.contains("opticalFlow"))
+        #expect(try way() == .opticalFlow)
+        b.ok(["op": "speed_ramp", "clip": "c2", "style": "hero", "frame_blending": true])
+        #expect(try way() == .blendFrames)
+        b.no(["op": "speed_ramp", "clip": "c2", "style": "hero", "slowMotion": "magic"], "opticalFlow")
+        // As it is put on the timeline.
+        let new = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "speed": 0.5, "slowMotion": "opticalFlow"])
+        #expect(try b.clip(#require(new.data["clip"]?.text)).slowMotion == .opticalFlow && !new.message.contains("“slowMotion”"), "\(new)")
+        #expect(b.ok(["op": "add_clip", "media": .string(Material.beach.path), "speed": 0.5]).message.contains("“slowMotion”"))
+        // Videos in a nested composition that is slowed down need it themselves, and the answers say so.
+        b.ok(["op": "set", "clip": "c2", "set": ["speed": 1, "slowMotion": "repeatFrames"]])
+        let nest = try #require(b.ok(["op": "group_clips", "clip": "c2", "name": "Day"]).data["clip"]?.text), inner = try #require(b.clip(nest).comp)
+        #expect(b.ok(["op": "set", "clip": .string(nest), "speed": 0.5]).message.contains(#""slowMotion": "opticalFlow""#))
+        b.no(["op": "set", "clip": .string(nest), "slowMotion": "opticalFlow"], #""comp": "\#(inner)""#)
+        let set = b.ok(["op": "set", "clip": "videos", "comp": .string(inner), "slowMotion": "opticalFlow"])
+        #expect(try set.warnings.isEmpty && #require(b.project.comp(inner)).clips.allSatisfy { $0.slowMotion == .opticalFlow }, "\(set)")
+        b.no(["op": "set", "clip": .string(nest), "slowMotion": "opticalFlow"], "smooth however slow")
+    }
+
     @Test func speedAndFreeze() throws {
         let b = try Bench.trip()
         b.ok(["op": "add_clip", "media": .string(Material.beach.path)])

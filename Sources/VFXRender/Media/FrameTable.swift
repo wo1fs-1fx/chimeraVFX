@@ -58,6 +58,14 @@ struct FrameTable: Sendable {
         return max(0, lo - 1)
     }
 
+    /// Where a time is between two pictures: when the next one appears, and how far on the way to it the time is. nil when there is none, and
+    /// where one stays for much longer than the others, as in recordings of a screen: nothing moves then until the next one is there.
+    func way(at time: Double) -> (next: Double, part: Double)? {
+        let p = picture(at: time)
+        guard time.isFinite, p + 1 < count, times[p + 1] - times[p] < 3.5 / rate else { return nil }
+        return (times[p + 1], ((time - times[p]) / (times[p + 1] - times[p])).clamped(0, 1))
+    }
+
     /// The sample to begin with so that this one comes out right. Usually the last start before it; the one before that for pictures
     /// that are stored after a start but shown before it, as they can be made from the group before.
     func start(for sample: Int, except bad: Set<Int> = []) -> Int {

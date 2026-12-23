@@ -98,8 +98,11 @@ extension Op {
         Op("speed_ramp", .clips, .changes, "Changes the speed of a video while it plays: fast, slow motion, fast again. (One speed all through is set with \"speed\": 0.5)", [
             .clip, Arg("style", .choice(["hero", "slow_down", "speed_up", "pulse"]), "hero: fast, slow in the middle, fast", aliases: ["preset", "type"]),
             Arg("points", .list, "Instead of a style: speeds at seconds of the clip, like {\"time\": 0, \"speed\": 2}, or at parts of its footage: {\"time\": \"50%\", \"speed\": 0.4}", aliases: ["keyframes", "ramp", "speeds", "keys"]),
-            Arg("smooth", .flag, "true (default): glides from one speed to the next. false: jumps"), .comp,
+            Arg("smooth", .flag, "true (default): glides from one speed to the next. false: jumps"),
+            Arg("slowMotion", .choice(SlowMotion.allCases.map(\.rawValue)), "What shows between the frames of a video: opticalFlow (default) makes new ones, blendFrames mixes two, repeatFrames shows each longer"), .comp,
         ], aliases: ["ramp", "time_remap", "speed_curve", "velocity"], order: ["clip", "style"], example: ["clip": "c1", "style": "hero"], reading: { given, rest in
+            // "frame_blending": true
+            if given["slowMotion"] == nil, let k = rest.keys.first(where: { SlowMotionWords.names[Easing.key($0)] != nil }), let v = rest.removeValue(forKey: k) { given["slowMotion"] = SlowMotionWords.read(v, on: SlowMotionWords.names[Easing.key(k)] ?? .opticalFlow).map { .string($0.rawValue) } ?? v }
             // "start_speed" and "end_speed" are a ramp from one end of the clip to the other.
             func take(_ names: Set<String>) -> JSON? { rest.keys.first { names.contains(Easing.key($0)) }.flatMap { rest.removeValue(forKey: $0) } }
             guard given["points"] == nil, let a = take(["startspeed", "fromspeed", "from", "speedstart"]), let b = take(["endspeed", "tospeed", "to", "speedend"]) else { return }
@@ -192,6 +195,7 @@ enum Editing {
     private static let moving = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.filter { $0.animatable && [.number, .angle, .point, .color].contains($0.kind) && $0.id != "timeRemap" }.map { Easing.key($0.id) } + ["x", "y"])
 
     /// {"scaleStart": 100, "scaleEnd": 120}, {"scale": {"from": 100, "to": 120}}, {"scale": 120, "ease": "easyEase"}: takes them out, as a call of animate.
+    /// (A start and an end color are the two of a gradient.)
     private static func movement(_ all: inout [String: JSON]) -> [String: JSON]? {
         let from: Set<String> = ["start", "from", "begin", "initial", "starting"], to: Set<String> = ["end", "to", "final", "target", "ending"]
         var ways: [String: [String: JSON]] = [:]
@@ -200,7 +204,7 @@ enum Editing {
             guard w.count > 1 else { continue }
             for (side, rest) in [(w[w.count - 1], w.dropLast()), (w[0], w.dropFirst())] where from.contains(side) || to.contains(side) {
                 let p = rest.joined()
-                guard let name = ClipKind.allCases.lazy.flatMap({ ClipProps.specs(for: $0) }).first(where: { Easing.key($0.id) == p })?.id ?? (["x", "y"].contains(p) ? p : nil), moving.contains(p) else { continue }
+                guard let name = ClipKind.allCases.lazy.flatMap({ ClipProps.specs(for: $0) }).first(where: { Easing.key($0.id) == p })?.id ?? (["x", "y"].contains(p) ? p : nil), moving.contains(p), !p.hasSuffix("color"), !p.hasPrefix("fill") else { continue }
                 ways[name, default: [:]][to.contains(side) ? "to" : "from"] = v
                 all[k] = nil
                 break
@@ -292,7 +296,7 @@ enum Editing {
         for s in own { if let q = k.props[s.id] { out.append("\(s.id): \(Show.prop(q, s, full: true))") } }
         let rest = own.filter { k.props[$0.id] == nil }.map { s in "\(s.id) \(s.kind == .color && s.def.color.a == 0 ? "none" : (s.describe(s.def).isEmpty ? "none" : s.describe(s.def)))" }
         if !rest.isEmpty { out.append("not changed: \(rest.joined(separator: ", "))") }
-        let flags = ["blend \(k.blend.rawValue)", [.video, .image, .comp].contains(k.kind) ? "fit \(k.fit.rawValue)" : "", k.motionBlur ? "motion blur" : "", k.muted ? "muted" : "", k.enabled ? "" : "switched off", k.locked ? "locked" : "", k.solo ? "solo" : "",
+        let flags = ["blend \(k.blend.rawValue)", [.video, .image, .comp].contains(k.kind) ? "fit \(k.fit.rawValue)" : "", k.kind == .video ? "slowMotion \(k.slowMotion.rawValue)" : "", k.motionBlur ? "motion blur" : "", k.muted ? "muted" : "", k.enabled ? "" : "switched off", k.locked ? "locked" : "", k.solo ? "solo" : "",
                      k.parent.map { "follows \($0)" } ?? "", k.matte.map { "shows \($0.inverted ? "outside" : "inside") \($0.clip)" } ?? "", k.color.map { "label \($0)" } ?? ""].filter { !$0.isEmpty }
         out.append(flags.joined(separator: ", "))
         for e in k.effects {
@@ -798,10 +802,13 @@ enum Editing {
 
     static func ramp(_ call: Call) throws -> CommandResult {
         let style = try call.choice("style", ["hero", "slow_down", "speed_up", "pulse"], also: ["fastslowfast": "hero", "slowmo": "hero", "rampdown": "slow_down", "slow": "slow_down", "fasttoslow": "slow_down", "rampup": "speed_up", "fast": "speed_up", "slowtofast": "speed_up"])
-        let smooth = try call.flag("smooth") ?? true
+        let smooth = try call.flag("smooth") ?? true, way = try call["slowMotion"].map { v in
+            guard let w = SlowMotionWords.read(v) else { throw CommandError("“slowMotion” can be \(SlowMotionWords.all), not \(Read.quoted(v)).") }
+            return w
+        }
         // One speed all the way is no ramp.
         let points = call["points"].map(Read.several) ?? [], given = points.compactMap { ($0.field("speed", "v", "value", "rate", "factor") ?? $0.array?.last).flatMap { try? Setter.speed($0, note: { _ in }) } }
-        if let v = given.first, given.count == points.count, given.allSatisfy({ $0 == v }), let x = call.handed(to: "set", without: "points", ["set": ["speed": .number(v)], "style": .null, "smooth": .null], "All points have the same speed, so it is the speed of the whole clip.") { throw x }
+        if let v = given.first, given.count == points.count, given.allSatisfy({ $0 == v }), let x = call.handed(to: "set", without: "points", ["set": [v < 1 && way == nil ? "slowMotion" : "speed": .number(v)], "style": .null, "smooth": .null], "All points have the same speed, so it is the speed of the whole clip.") { throw x }
         let (id, comp, was, speeds, p): (ID, ID, Double, String, Project) = try call.edit { p in
             let f = try call.finder(p), k = try f.editable(one: "clip"), c = f.comp
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only videos, sound and groups have a speed.") }
@@ -878,6 +885,8 @@ enum Editing {
                     x.sourceIn = from
                     x.speed = 1
                     x.reversed = false
+                    // Measured on moving shots, new frames in between are much nearer to what a faster camera takes than anything else.
+                    if x.kind == .video, way != nil || x.slowMotion == .repeatFrames { x.slowMotion = way ?? .opticalFlow }
                 }
                 // Its new length pushes or pulls what follows.
                 Timeline.setLength(i, end, comp: c.id, in: &p)
@@ -889,7 +898,8 @@ enum Editing {
         let k = p.comp(comp)?.clip(id)
         let heard = k.map { x in !x.muted && (x.prop("volume").isAnimated || x.prop("volume").value.number > 0) } ?? false
         if k?.kind != .audio, heard, p.item(k?.media)?.hasAudio ?? false { call.warn("Its sound changes speed too. Mute it with set (\"muted\": true) if music plays.") }
-        return CommandResult("\(k?.label ?? id) now runs at \(speeds). It is \(Show.seconds(k?.duration ?? 0)) long (was \(Show.seconds(was))).\(style == "slow_down" ? " For the same slow motion all through: \(Show.call("set", ["clip": .string(id), "set": ["speed": 0.5]]))." : "")", data: data([id], ["duration": .number((k?.duration ?? 0).tidy)]))
+        let filled = k?.slowMotion == .opticalFlow ? " Between its frames new ones are made, so it moves smoothly where it is slow (“slowMotion”: “opticalFlow”)." : ""
+        return CommandResult("\(k?.label ?? id) now runs at \(speeds). It is \(Show.seconds(k?.duration ?? 0)) long (was \(Show.seconds(was))).\(filled)\(style == "slow_down" ? " For the same slow motion all through: \(Show.call("set", ["clip": .string(id), "set": ["speed": 0.5]]))." : "")", data: data([id], ["duration": .number((k?.duration ?? 0).tidy)]))
     }
 
     static func replace(_ call: Call) throws -> CommandResult {

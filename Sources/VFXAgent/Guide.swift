@@ -86,12 +86,14 @@ enum Guide {
     - Room at the edges. In vertical videos keep the lowest quarter and the right edge free: the apps put their buttons there.
     - Never on top of each other. A text or title without a "position" goes below what can be read there at that time, or above it.
     - One font, two weights. add_title has finished designs (list_titles) that beat most of what can be built by hand.
+    - "gradient": ["#FF5FA2", "#7B5CFF"] lets letters fade from one color to another, shapes too. With a direction: {"from": "#FF5FA2", "to": "#7B5CFF", "angle": 0}; 0 runs left to right, 90 top to bottom.
 
     ## Movement
     - Things that move ease: "easyEase", "easeOut" for arriving, "easeIn" for leaving, "overshoot" for playful things. "linear" is for slow zooms, turning wheels and scrolling credits.
     - Little is enough: photos want 4 to 10 percent of zoom over the whole clip (motion "Slow Push In" or "Ken Burns").
     - Arriving takes 0.3 to 0.7 seconds. Several things arrive one after another, 0.1 seconds apart.
     - Fast movements need "motionBlur": true (apply_motion sets it by itself).
+    - A slowed video stutters until it has "slowMotion": "opticalFlow", which makes new frames between its own (speed_ramp sets it by itself); for water and smoke "blendFrames" is as good.
 
     ## Effects, color, transitions
     - Decide on one world (clean, film, tape, neon) and stay in it. apply_stack puts a whole one on.
@@ -233,7 +235,7 @@ enum Guide {
     - Times: 3.5, "0:03.5", "12f" (frames), "50%", "end", "end-2", "beat 8", "bar 3", "start of c3", "end of c3", the name of a marker.
     - Clips: an id (c3), a name, several with commas, a title (c2–c5, or one of its clips), or "all", "main lane", "lane 1", "videos", "images", "texts", "music", "captions", "first", "last", "selected" (in the app).
     - Properties: set takes many at once, for one or many clips: {"op": "set", "project": "trip", "clip": "c1, c2", "set": {"scale": 120, "opacity": "50%", "blend": "screen"}}. get_clip lists what a clip has.
-      All pictures: position, scale, rotation, opacity, anchor, rotationX, rotationY, depth, skew, cropLeft…, blend, fit, motionBlur. Sound: volume, pan, fadeIn, fadeOut, muted. Text: text, font, size, weight, color, tracking, align, wrap, strokeWidth, strokeColor, boxColor, reveal… Shapes: shape, shapeSize, fill, stroke, strokeWidth, corner, trimEnd… Any clip: name, start, duration, speed, lane, enabled.
+      All pictures: position, scale, rotation, opacity, anchor, rotationX, rotationY, depth, skew, cropLeft…, blend, fit, motionBlur. Videos: slowMotion. Sound: volume, pan, fadeIn, fadeOut, muted. Text: text, font, size, weight, color, gradient, tracking, align, wrap, strokeWidth, strokeColor, boxColor, reveal… Shapes: shape, shapeSize, fill, gradient, stroke, strokeWidth, corner, trimEnd… Any clip: name, start, duration, speed, lane, enabled.
     - Effect settings: "glow.amount" or "e5.amount" wherever a property is asked for.
     - Directions: "direction": "left" (or up, "from the top", horizontal…), or in the name: "wipe up", "slide in left", "fade to white".
     - Animation: animate moves one property from … to … between two times of the clip (0 is its start). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].

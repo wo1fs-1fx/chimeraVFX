@@ -49,8 +49,11 @@ public enum Tracking {
         guard let u = Places.file(m, project: p.id), let file = VideoFile(u) else { throw CommandError("The file of “\(m.name)” can't be read, so nothing in it can be followed.") }
         let e = Evaluator(project: p, comp: c), first = c.rate.frame(at: max(k.start, from ?? k.start) + 1e-6), last = max(first, c.rate.frame(at: min(k.end, to ?? k.end) - c.frame / 2))
         let at = min(last, max(first, c.rate.frame(at: mark.at + 1e-6))), table = file.table
-        /// The picture of the file that shows in a frame of the composition.
-        func number(_ f: Int) -> Int { table.picture(at: e.pictureTime(k, at: c.rate.time(ofFrame: f) - k.start)) }
+        /// The picture of the file that shows in a frame of the composition. Where new ones are made between two, also how far on the way to the next one it is.
+        func look(_ f: Int) -> (n: Int, part: Double) {
+            let m = e.moment(of: k, at: c.rate.time(ofFrame: f) - k.start, frame: c.frame) { t in table.way(at: t).map { ($0.next, $0.part, table.steady ? table.rate : 0) } }
+            return (table.picture(at: m.now), m.next == nil ? 0 : m.part)
+        }
         // The largest that is worth it: what is a tenth of a pixel off there, nobody sees.
         let shown = Vec2(Double(max(2, m.width)), Double(max(2, m.height))), small = min(1, 1920 / max(shown.x, shown.y))
         let w = max(8, Int((shown.x * small / 2).rounded()) * 2), h = max(8, Int((shown.y * small / 2).rounded()) * 2), size = Vec2(Double(w), Double(h))
@@ -64,7 +67,8 @@ public enum Tracking {
         let box = Vec2((mark.size.x * x.length).clamped(12, size.x), (mark.size.y * y.length).clamped(12, size.y))
         let start = Pose(x: middle.x, y: middle.y, a: cos(turn), b: sin(turn))
 
-        let numbers = (first...last).map(number), n0 = number(at), low = numbers.min() ?? n0, high = numbers.max() ?? n0
+        let row: [(n: Int, part: Double)] = (first...last).map { look($0) }, numbers = row.map { $0.n }, n0 = row[at - first].n
+        let low = numbers.min() ?? n0, high = row.map { $0.n + ($0.part > 0 ? 1 : 0) }.max() ?? n0
         let film = Film(item: m, project: p.id, file: file, width: w, height: h), all = Double(max(1, high - low)), lock = NSLock()
         var done = 0, ways: [Way?] = [nil, nil], failed: Error?
         // On and back at the same time.
@@ -80,14 +84,22 @@ public enum Tracking {
         // From the file's pictures to the composition's frames.
         var out = Found(), poses = back.poses.merging(on.poses) { $1 }
         poses[n0] = start
-        for (i, f) in (first...last).enumerated() {
-            guard let q = poses[numbers[i]] else { continue }
-            let t = c.rate.time(ofFrame: f)
-            // How a pixel to the right and one down at the start lie now.
+        /// Where it lies at a moment that shows a picture of the file, and there a pixel to the right of it and one down at the start.
+        func lies(_ n: Int, _ t: Double) -> [Vec2]? {
+            guard let q = poses[n] else { return nil }
             let c0 = cos(turn), s0 = sin(turn), a = q.a * c0 + q.b * s0, b = q.b * c0 - q.a * s0
-            func moved(_ v: Vec2) -> Vec2 { Vec2(a * v.x - b * v.y, b * v.x + a * v.y) }
-            guard let o = eye.seen(Vec2(q.x, q.y), t), let r = eye.seen(Vec2(q.x, q.y) + moved(x), t), let d = eye.seen(Vec2(q.x, q.y) + moved(y), t) else { continue }
-            let right = r - o, under = d - o, was = out.places.last?.turn ?? 0, now = atan2(right.y, right.x) * 180 / .pi
+            func moved(_ v: Vec2) -> Vec2 { Vec2(q.x + a * v.x - b * v.y, q.y + b * v.x + a * v.y) }
+            guard let o = eye.seen(moved(.zero), t), let r = eye.seen(moved(x), t), let d = eye.seen(moved(y), t) else { return nil }
+            return [o, r, d]
+        }
+        for (i, f) in (first...last).enumerated() {
+            let t = c.rate.time(ofFrame: f), part = row[i].part
+            guard var p = lies(row[i].n, t) else { continue }
+            if part > 0 {
+                guard let next = lies(row[i].n + 1, t) else { continue }
+                for j in p.indices { p[j] = p[j] + (next[j] - p[j]) * part }
+            }
+            let o = p[0], right = p[1] - o, under = p[2] - o, was = out.places.last?.turn ?? 0, now = atan2(right.y, right.x) * 180 / .pi
             out.places.append(Place(t: t, position: o, scale: abs(right.x * under.y - right.y * under.x).squareRoot(), turn: was + (now - was).remainder(dividingBy: 360)))
         }
         // The first turn counted is the one at the mark.

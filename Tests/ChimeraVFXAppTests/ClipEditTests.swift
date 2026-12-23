@@ -142,6 +142,35 @@ struct ClipEditTests {
         #expect(m.comp.clips.filter { $0.lane == 1 }.map(\.end).max() == 6)
     }
 
+    /// What shows between the frames of a video: a row of its own in the inspector, one step to undo, and a time remap turns it on.
+    @Test func slowMotion() throws {
+        let m = try ModelBench.open { p in
+            p.media = [MediaItem(id: "m1", name: "Sea", kind: .video, path: "/nowhere/sea.mov", duration: 9)]
+            p.mainComp.clips = [.plain("v", 0, 2, .video) { $0.media = "m1" }, .plain("s", 2, 4), .plain("w", 4, 6, .video) { $0.media = "m1" }]
+        }
+        let desk = Desk(m), row = PanelLine.extra(.slowMotion)
+        func ways() -> [SlowMotion] { m.comp.clips.map(\.slowMotion) }
+        func lines() throws -> [PanelLine] { desk.fold("time", true); return desk.lines(try #require(m.clip)) }
+        m.select("s")
+        #expect(try !lines().contains(row))
+        m.select(["v", "s"], lead: "v")
+        #expect(try lines().contains(row))
+        m.setSlowMotion(.blendFrames)
+        #expect(ways() == [.blendFrames, .repeatFrames, .repeatFrames] && m.done.count == 1)
+        // Copied with the way it moves, not with its effects alone.
+        m.select("v"); m.copy()
+        m.select("w"); m.pasteAttributes(motion: true)
+        #expect(ways() == [.blendFrames, .repeatFrames, .blendFrames])
+        // Ramps look smooth right away.
+        m.remapTime("w")
+        #expect(ways()[2] == .opticalFlow && m.comp.clips[2].hasTimeCurve && m.done.count == 3)
+        #expect(try lines().filter { [row, .extra(.remap), .setting(.clip, "timeRemap")].contains($0) } == [.extra(.remap), .setting(.clip, "timeRemap"), row])
+        m.undo()
+        #expect(ways()[2] == .blendFrames && !m.comp.clips[2].hasTimeCurve)
+        desk.reset(.time, try #require(m.clip))
+        #expect(ways() == [.blendFrames, .repeatFrames, .repeatFrames])
+    }
+
     @Test func framesByKeys() throws {
         let m = try film(), f = m.comp.frame
         // A clip between two others moves, and those give way.

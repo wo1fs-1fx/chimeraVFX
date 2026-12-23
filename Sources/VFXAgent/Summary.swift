@@ -165,6 +165,7 @@ enum Show {
         flags += moving
         if c.speed != 1 { flags.append("speed \(c.speed.short)×") }
         if c.reversed { flags.append("reversed") }
+        if c.slowMotion != .repeatFrames { flags.append("slowMotion \(c.slowMotion.rawValue)") }
         if c.blend != .normal { flags.append("blend \(c.blend.rawValue)") }
         if c.fit != .fit, c.kind == .video || c.kind == .image { flags.append("fit \(c.fit.rawValue)") }
         if let p = c.parent { flags.append("follows \(p)") }

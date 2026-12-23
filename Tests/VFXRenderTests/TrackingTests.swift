@@ -164,6 +164,7 @@ import VideoToolbox
             k.props["position"] = p
         }
         try check("at half speed") { k, _ in k.speed = 0.5; k.duration = 4 }
+        try check("slowly, with new pictures in between") { k, _ in k.speed = 0.25; k.duration = 8; k.slowMotion = .opticalFlow }
         try check("backwards, and cropped") { k, _ in k.reversed = true; k.props["cropLeft"] = Prop(.number(10)) }
         try check("following something itself") { k, c in
             var n = Clip(id: "n", kind: .null, name: "Null", lane: 1, duration: 2), r = Prop(.number(0))

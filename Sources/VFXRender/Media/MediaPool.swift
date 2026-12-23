@@ -61,6 +61,11 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
         return f.ready(at: time)
     }
 
+    public func way(_ item: MediaItem, project: ID, at time: Double) -> (next: Double, part: Double, rate: Double)? {
+        guard item.kind == .video, case .footage(let f)? = OpenFiles.shared.open(item, project: project) else { return nil }
+        return f.table.way(at: time).map { ($0.next, $0.part, f.table.steady ? f.table.rate : 0) }
+    }
+
     public func frame(_ item: MediaItem, project: ID, number: Int, viewer: ID) -> SourceFrame? {
         guard item.kind == .video, case .footage(let f)? = OpenFiles.shared.open(item, project: project), f.table.times.indices.contains(number) else { return nil }
         return f.frame(at: f.table.times[number], viewer: viewer)

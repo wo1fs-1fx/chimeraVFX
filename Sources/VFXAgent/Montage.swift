@@ -375,6 +375,7 @@ enum Montage {
                     k.speed = m.duration < need ? min(speed, max(0.2, (m.duration - c.frame) / d)) : speed
                     k.sourceIn = pick(d * k.speed, in: m.duration, info?.moments ?? [], cuts: info?.cuts ?? m.scenes ?? [], used: had, level: s.level, spare: cut == nil && accent == nil ? 0 : 0.35)
                     used[m.id] = had + [k.sourceIn...(k.sourceIn + d * k.speed)]
+                    if k.speed < 1 { k.slowMotion = .opticalFlow }
                 }
                 if crops(m, c) { k.fit = .fill }
                 if motions.isEmpty, !still { move(&k, s, turn: turn + i, c) }
