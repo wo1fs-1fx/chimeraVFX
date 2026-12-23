@@ -379,6 +379,9 @@ final class Finder {
 
     private func number(_ id: ID) -> Int { Int(id.drop { !$0.isNumber }) ?? -1 }
 
+    /// "c5", "c5, c6", ["c5", "c6"]: clips by their ids, and nothing else.
+    static func ids(_ j: JSON?) -> [ID]? { (j.map(Call.unpacked)?.strings).flatMap { l in !l.isEmpty && l.allSatisfy { $0.range(of: #"^[cC]\d+$"#, options: .regularExpression) != nil } ? l : nil } }
+
     /// Whether an argument that a command doesn't have names a clip, for what is put over it.
     static func isClip(_ arg: String) -> Bool { ["clip", "over", "on", "clipid", "above", "ontopof", "during", "target", "targetclip", "overclip", "onclip"].contains(Easing.key(arg)) }
 

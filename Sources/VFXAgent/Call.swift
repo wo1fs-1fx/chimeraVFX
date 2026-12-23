@@ -68,6 +68,12 @@ final class Call {
         // "all", "except": "c2". With that ignored c2 went as well.
         // (An empty list leaves out nothing, and "skip": 2 doesn't say which.)
         for (k, v) in rest where op.spares(k) && v.flag == nil && !(Easing.key(k) == "skip" && Read.number(v) != nil) { (given["except"], rest[k]) = (v == .array([]) || v == [:] ? given["except"] : Call.unpacked(v), nil) }
+        // {"text_id": "c5"}, {"layer": "c2"}: what has the id of a clip is one. (The example that asked for “clip” had another one in it.)
+        let named = given["clip"] != nil || ![.clip, .clips].contains(op.arg("clip")?.kind) ? [] : rest.keys.sorted().filter { k in
+            let w = Op.words(k).filter { !["id", "ids", "the"].contains($0) }
+            return w.count == 1 && (Habits.things.contains(w[0]) || Habits.sounds.contains(w[0]) || ["element", "elements", "item", "items", "object", "objects", "segment", "segments"].contains(w[0])) && Finder.ids(rest[k]) != nil
+        }
+        if named.count == 1, let v = rest.removeValue(forKey: named[0]) { given["clip"] = v; warn("“\(named[0])” was taken as “clip”.") }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
         lengthOfPart()
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
