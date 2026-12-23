@@ -257,6 +257,9 @@ import VFXCore
         b.ok(["op": "set", "clip": .string(clear), "color": "black"])
         let group = b.ok(["op": "group", "clip": .string(clear)])
         #expect(lines(b).contains("“Low” can't be seen: \(group.clip) “Group” lies in front of it") && !group.all.contains("can't be seen"), "\(lines(b)) \(group.all)")
+        // What was hidden for half of its time is told again when nothing of it is left. The moment between two pictures helps nobody.
+        let half = b.ok(["op": "add_text", "text": "Half", "at": 3, "duration": 2, "lane": 1]), rest = b.ok(["op": "add_solid", "color": "black", "at": 3, "duration": 0.9, "lane": 3])
+        #expect(half.all.contains("“Half” can't be seen from 0:04.00 to 0:05.00") && rest.warnings.contains { $0.contains("“Half” can't be seen: \(rest.clip) “Solid” and \(group.clip) “Group” lie in front of it") }, "\(half.all) \(rest.all)")
     }
 
     /// Music and a grade for all of it, when the video got longer since.

@@ -571,7 +571,9 @@ public enum Effects {
             if let (h, s) = left.first, case let n = list[0].name, case let k = try call.finder(call.project()).editable().first(where: { Finder.effect(h, $0) != nil }) {
                 let mine = settings.merging(s.filter { own[0]?.param($0.key) != nil }) { a, _ in a }
                 let its = k.map { Show.call("set_effect", ["project": .str(call.found), "clip": .string($0.id), "effect": .str(Finder.effect(h, $0)?.id), "settings": .object(s)]) } ?? call.again(["effect": .string(h), "settings": .object(s)])
-                throw CommandError("“\(odd)” is an effect of its own, and “effect” says \(Read.quoted(call["effect"] ?? .null)). For \(h): \(its). For \(n): \(call.again(["effect": .string(n), "settings": mine.isEmpty ? .null : .object(mine)])).")
+                // (“Speed” alone doesn't say how fast.)
+                let isOpen = mine.isEmpty && (said[Easing.key(n)] != nil || properties[Easing.key(n)].map { $0 != true } ?? false)
+                throw CommandError("“\(odd)” is an effect of its own, and “effect” says \(Read.quoted(call["effect"] ?? .null)). For \(h): \(its).\(own[0] == nil && (isOpen || !isElse(n)) ? "" : " For \(n): \(call.again(["effect": .string(n), "settings": mine.isEmpty ? .null : .object(mine)])).")")
             }
         }
         // "e4" is one that is on a clip already.
@@ -598,8 +600,18 @@ public enum Effects {
             }
             if ["mask", "masks", "masking"].contains(Easing.key(list[0].name)), let d = call.handed(to: "add_mask", without: "effect", [:], "A mask is no effect, so add_mask was used.") { throw d }
             // What every clip has needs no effect.
-            if let e = try said(list[0].name, call) { throw e }
-            if Words.known(list[0].name, kinds) == nil, let d = try property(list[0].name, list[0].settings.merging(settings.merging(call.rest) { a, _ in a }) { a, _ in a }.merging((list[0].preset ?? preset).map { ["preset": .string($0)] } ?? [:]) { a, _ in a }, call) { throw d }
+            let own = Words.known(list[0].name, kinds) == nil, given = list[0].settings.merging(settings.merging(call.rest) { a, _ in a }) { a, _ in a }
+            if own || said[Easing.key(list[0].name)] != nil, let d = try property(list[0].name, given.merging((list[0].preset ?? preset).map { ["preset": .string($0)] } ?? [:]) { a, _ in a }, call) { throw d }
+            if own, let d = habit(list[0].name, given, call) { throw d }
+        } else if list.contains(where: { isElse($0.name) }), let batch = Op.find("batch") {
+            // “Fade in, vhs” is a movement and an effect: each goes its own way.
+            let steps: [JSON] = list.map { w in
+                var a = call.asked, s = w.settings
+                s.merge(settings.merging(call.rest) { a, _ in a }) { a, _ in a }
+                (a["op"], a["effect"], a["settings"], a["preset"]) = ("add_effect", .string(w.name), s.isEmpty ? nil : .object(s), .str(w.preset ?? preset))
+                return .object(a.filter { $0.value != .null })
+            }
+            throw Detour(op: batch, args: ["project": .str(call.found), "ops": .array(steps)], note: "Not all of these are effects, so each was put on by itself.")
         }
         if let d = try part(list, settings, preset, call) ?? whole(list, settings, preset, call) { throw d }
         let on = try call.finder(try call.project()).editable(), mask = try call.text("mask"), called = try call.text("called")
@@ -766,23 +778,23 @@ public enum Effects {
     private static let properties: [String: JSON] = ["fit": "fill", "scale": 120, "size": 120, "zoom": 120, "opacity": 50, "transparency": 50, "speed": 0.5, "slowmotion": 0.5, "volume": 50, "position": "center", "rotation": 10, "rotate": 10, "anchor": "0, 0",
                                                      "blend": "screen", "blendmode": "screen", "mute": true, "muted": true, "reverse": true, "reversed": true, "backwards": true, "duration": 2]
 
+    private static let zooms = ["zoomin": "in", "zoomout": "out", "slowzoom": "in", "zoomeffect": "in"]
     private static let proper = ["zoom": "scale", "transparency": "opacity", "slowmotion": "slowMotion", "rotate": "rotation", "backwards": "reversed"]
 
     /// "louder" and "slower" are said of a clip, and mean its volume and its speed: how many times what it is now.
     private static let said: [String: (name: String, by: Double)] = [
         "louder": ("volume", 1.5), "quieter": ("volume", 0.5), "softer": ("volume", 0.5), "slower": ("speed", 0.5), "slowed": ("speed", 0.5), "sloweddown": ("speed", 0.5), "slowdown": ("speed", 0.5),
-        "faster": ("speed", 2), "spedup": ("speed", 2), "speedup": ("speed", 2), "bigger": ("scale", 1.2), "larger": ("scale", 1.2), "smaller": ("scale", 0.8)]
+        "faster": ("speed", 2), "spedup": ("speed", 2), "speedup": ("speed", 2), "timelapse": ("speed", 8), "bigger": ("scale", 1.2), "larger": ("scale", 1.2), "smaller": ("scale", 0.8)]
 
-    /// Of a voice "louder" is an effect, and of a song "slowed": these go on.
-    private static func said(_ w: String, _ call: Call) throws -> CommandError? {
+    /// Of a voice "louder" is an effect, and of a song "slowed": these go on. `usual` is what to say when nobody said how much.
+    private static func said(_ w: String, _ call: Call) throws -> (name: String, by: Double, usual: CommandError)? {
         let k = Easing.key(w), p = try call.project(), f = try call.finder(p)
         guard let (name, by) = said[k], let on = try? f.editable(), !on.isEmpty else { return nil }
         let sound = on.allSatisfy { $0.kind == .audio }
         if k == "louder" && on.allSatisfy({ Voices.isVoice($0, f.comp, p) }) || k == "slowed" && sound { return nil }
         let one = on.count == 1 ? on[0] : nil, now: Double = name == "speed" ? one?.speed ?? 1 : (one.map { $0.prop(name) }).flatMap { $0.isAnimated ? nil : $0.value.components?.first } ?? 100
         let new = now * (sound && by == 2 ? 1.25 : by), most = name == "volume" ? 400.0 : .infinity
-        if let e = lacks(name, .number(new), f, on, call) { return e }
-        return CommandError("“\(w)” is no effect: every clip has a \(name). \(Show.call("set", ["project": .string(p.id), "clip": call["clip"] ?? "all", "set": [name: .number((min(most, new) * 100).rounded() / 100)]]))")
+        return (name, by, lacks(name, .number(new), f, on, call) ?? CommandError("“\(w)” is no effect: every clip has a \(name). \(Show.call("set", ["project": .string(p.id), "clip": call["clip"] ?? "all", "set": [name: .number((min(most, new) * 100).rounded() / 100)]]))"))
     }
 
     /// What `set` says when none of these clips has such a property: a text has no volume, and a sound no size. (Tried on a copy.)
@@ -801,14 +813,17 @@ public enum Effects {
     /// An effect called like a property of the clip: that is set, or moved when a second value, a time or an ease is there. All that was given goes
     /// along, each by its name and in the same order every time: values are values, times are times, and what is missing is what the clip has now.
     private static func property(_ w: String, _ settings: [String: JSON], on: Bool? = nil, _ call: Call) throws -> Detour? {
-        let fits = ["fill": "fill", "cover": "fill", "fillframe": "fill", "contain": "fit", "stretch": "stretch"], way = fits[Easing.key(w)], k = way == nil ? Easing.key(w) : "fit", w = way == nil ? w : "fit"
+        let fits = ["fill": "fill", "cover": "fill", "fillframe": "fill", "contain": "fit", "stretch": "stretch"], way = fits[Easing.key(w)], w = way == nil ? w : "fit"
+        // “Louder” and “zoom in” are said of a property as well, and which way it goes.
+        let word = on == nil ? try said(w, call) : nil, zoom = zooms[Easing.key(w)], k = word?.name ?? (zoom == nil ? Easing.key(w) : "zoom")
         guard let usual = properties[k], let animate = Op.find("animate") else { return nil }
-        let f = try call.finder(try call.project()), clips = try f.editable(), long = clips.map(\.duration).max() ?? 0, what = "“\(w)” is no effect: every clip has it"
-        var name = proper[k] ?? w, note = "", left: [String] = []
+        let f = try call.finder(try call.project()), clips = try f.editable(), long = clips.map(\.duration).max() ?? 0
+        var name = proper[k] ?? word?.name ?? w, note = "", left: [String] = []
+        let what = "“\(w)” is no effect: every clip has \(word == nil && zoom == nil ? "it" : "a \(name)")"
         // (Another value than the one that a clip has anyway, for the example.)
         let others: [String: JSON] = ["position": [100, 50], "anchor": [50, 0], "duration": 3], other = others[k]
         if let e = lacks(name, other ?? usual, f, clips, call) { throw e }
-        let id = Easing.key(name), own = [k, id] + (goals[id] ?? []), vague = ["amount", "strength", "intensity"], isRate = ["speed", "slowmotion"].contains(k), moves = usual.double != nil && !isRate && k != "duration" || ["position", "anchor"].contains(k)
+        let id = Easing.key(name), own = [k, id] + (goals[id] ?? []), vague = ["amount", "strength", "intensity"] + (word == nil ? [] : ["by", "percent", "percentage"]), isRate = ["speed", "slowmotion"].contains(k), moves = usual.double != nil && !isRate && k != "duration" || ["position", "anchor"].contains(k)
         var from: JSON?, to: JSON?, when: [String: JSON] = [:], rest: [(name: String, value: JSON)] = way.map { [("fit", .string($0))] } ?? []
         // "start_scale" is a value, “start” a time.
         let sides = ["start": "from", "from": "from", "begin": "from", "initial": "from", "min": "from", "end": "to", "to": "to", "final": "to", "target": "to", "max": "to"]
@@ -861,21 +876,38 @@ public enum Effects {
             // "scale": 120, "from": 1, "to": 3
             (when["start"], when["end"], from, to) = (x, y, nil, nil)
         }
-        // A zoom by 20 is one to 120%, and no picture of a fifth of its size.
-        if id == "scale", let g = goal, vague.contains(Easing.key(g.name)), let n = Read.number(g.value), ["", "%"].contains(n.unit), case let more = n.unit.isEmpty && abs(n.value) < 1 ? n.value * 100 : n.value, abs(more) >= 5, abs(more) < 100 {
-            let whole = clips.allSatisfy { c in read("100%", c).map { [$0.new, .point(Vec2(100 + more, 100 + more))].contains($0.now) } ?? true }
-            goal = (g.name, .string(whole ? "\((100 + more).tidy)%" : "*=\((1 + more / 100).tidy)"))
-            note += " “\(g.name)” \(g.value.text ?? "") was read as \(abs(more).tidy.short)% \(more < 0 ? "smaller" : "larger")."
+        // A zoom by 20 is one to 120%, and no picture of a fifth of its size. “Quieter” by 20 is a fifth less than now, and “slower” by 2 half as fast. So is a value that goes the other way than the word.
+        let up = word.map { $0.by > 1 } ?? (zoom == "in" ? true : k == "slowmotion" ? false : nil), times = ["factor", "multiplier", "times", "ratio", "by"]
+        func gain(_ v: JSON) -> Double {
+            if isRate { return ((try? Setter.speed(v, note: { _ in })) ?? 1) - (clips.first?.speed ?? 1) }
+            return clips.lazy.compactMap { read(v, $0) }.first.map { ($0.new.components?.first ?? 0) - ($0.now.components?.first ?? 0) } ?? 0
         }
+        if zoom == "in", goal == nil, from == nil, let t = to, gain(t) < 0 { (goal, to) = (("to", t), nil) }
+        if let g = goal, let n = Read.number(g.value), case let key = Easing.key(g.name), case let isOdd = up.map({ gain(g.value) * ($0 ? 1 : -1) < 0 }) ?? false {
+            let much = n.unit.isEmpty && abs(n.value) < 1 ? n.value * 100 : n.value, more = up == false ? -abs(much) : much, isPlain = ["", "x"].contains(n.unit)
+            let ways = ["volume": ("louder", "quieter"), "speed": ("faster", "slower"), "slowmotion": ("faster", "slower")][id] ?? ("larger", "smaller"), was = " “\(g.name)” \(g.value.text ?? "") was read as "
+            if id == "scale" || word != nil, vague.contains(key) || isOdd, ["", "%"].contains(n.unit), abs(more) >= (isRate ? 10 : 5), abs(more) < 100 {
+                let there = isRate ? clips.allSatisfy { [1, 1 + more / 100].contains($0.speed) } : clips.allSatisfy { c in read("100%", c).map { [$0.new, id == "scale" ? .point(Vec2(100 + more, 100 + more)) : .number(100 + more)].contains($0.now) } ?? true }
+                goal = (g.name, .string(there ? "\((100 + more).tidy)%" : "*=\((1 + more / 100).tidy)"))
+                note += was + "\(abs(more).tidy.short)% \(more < 0 ? ways.1 : ways.0)."
+            } else if up == false, isPlain, n.value > 1, n.value <= 16 || n.unit == "x", isOdd || times.contains(key) {
+                goal = (g.name, k == "slowmotion" ? .number((1 / n.value).tidy) : .string("*=\((1 / n.value).tidy)"))
+                note += was + "\(n.value.short) times \(ways.1)."
+            } else if word != nil, isPlain, n.value > 0, times.contains(key) { goal = (g.name, .string("*=\(n.value.tidy)")) }
+        }
+        // (“Strong” is said of the movement that comes ready-made, and “a bit louder” is as much as is usual.)
+        if word != nil || zoom != nil, let t = goal?.value.text, Read.degree(t) != nil || Read.change(t) != nil { if zoom != nil, when.isEmpty, from == nil, to == nil { return nil }; goal = nil }
         // A zoom out begins large and ends as the clip is now.
         var sample: [String: JSON] = [:]
         func isWay(_ v: JSON) -> Bool { ["in", "out", "zoomin", "zoomout"].contains(Easing.key(v.text ?? "")) }
-        if k == "zoom", let side = goal.flatMap({ isWay($0.value) ? $0 : nil }) ?? take(["direction"]) ?? take(["type"]) ?? take(["mode"]) {
+        if k == "zoom", let side = goal.flatMap({ isWay($0.value) ? $0 : nil }) ?? take(["direction"]) ?? take(["type"]) ?? take(["mode"]) ?? zoom.map({ (name: "", value: .string($0)) }) {
             if side.name == goal?.name { goal = nil }
             let seen = clips.compactMap { read("100%", $0)?.now }, now = seen.first.flatMap { n in seen.allSatisfy { $0 == n } ? n.point.x == n.point.y ? .number(n.point.x) : n.json : nil }
-            if from != nil || to != nil || !isWay(side.value) { left.append(side.name) } else if Easing.key(side.value.text ?? "").hasSuffix("out"), let now {
+            if from != nil || to != nil || !isWay(side.value) { if !side.name.isEmpty { left.append(side.name) } } else if Easing.key(side.value.text ?? "").hasSuffix("out"), let now {
                 if let g = goal, let big = Read.number(g.value), big.value > (big.value < 10 ? 1 : 100) { (from, to, goal) = (g.value, now, nil) } else if goal == nil { sample = ["from": usual, "to": now] }
             }
+            // (Whichever way it goes, it goes: that is a movement.)
+            if zoom != nil, let g = goal { (to, goal) = (g.value, nil) }
         }
         if let g = goal, let t = to { if from == nil, !vague.contains(Easing.key(g.name)) { from = g.value } else if !isSame(g.value, t) { left.append(g.name) } }
         to = to ?? goal?.value
@@ -892,6 +924,8 @@ public enum Effects {
         // (Of "all" only those that have it can move.)
         if go, isAll(call), case let some = clips.filter({ Finder.slot(name, $0, note: { _ in }) != nil }), !some.isEmpty, some.count < clips.count { (who["clip"], who["except"]) = (.string(some.map(\.id).joined(separator: ", ")), nil) }
         if from == nil, when["keyframes"] == nil, to == nil && (go || more.isEmpty) || go && to.map(isNow) ?? true {
+            // (As much as is usual then. A zoom is a movement that comes ready-made.)
+            if when.isEmpty, more.isEmpty, to == nil { if let word { throw word.usual }; if zoom != nil { return nil } }
             // (An example that is what the clip has already would change nothing either.)
             let first = clips.lazy.compactMap { c in Finder.slot(name, c, note: { _ in }) }.first, isSo = k == "duration" ? clips.allSatisfy { abs($0.duration - 2) < f.comp.frame / 2 } : isNow(usual), some = !isSo ? usual : other ?? first?.spec.def.json ?? usual, moving = go || !sample.isEmpty
             let args = who.merging(["project": .string(try call.projectID())]) { $1 }.merging(moving ? when.merging(["property": .string(name), "to": some]) { $1 }.merging(sample) { $1 } : ["set": .object([name: some])]) { $1 }
@@ -908,6 +942,20 @@ public enum Effects {
         guard !more.isEmpty, let batch = Op.find("batch") else { return call.handed(to: "animate", without: "effect", none.merging(who) { $1 }.merging(when) { $1 }, note) }
         let steps: [JSON] = [.object(who.merging(when) { $1 }.merging(["op": "animate"]) { $1 }), .object(who.merging(["op": "set", "set": .object(more)]) { $1 })]
         return Detour(op: batch, args: ["project": .string(try call.projectID()), "ops": .array(steps)], note: note)
+    }
+
+    /// “Crop”, “flip horizontal” and “fast forward” work as commands: sent as an effect they do the same.
+    private static func habit(_ w: String, _ settings: [String: JSON], _ call: Call) -> Detour? {
+        var given = settings
+        guard Habits.advice(w, instead: "effect") != nil, let h = Habits.command(w, &given), ["set", "apply_motion"].contains(h.op.name) else { return nil }
+        _ = call.takeRest()
+        return call.handed(to: h.op.name, without: "effect", given.merging(["settings": .null]) { $1 }, h.note.replacingOccurrences(of: "“\(w)” is called \(h.op.name) here", with: "“\(w)” is no effect, so \(h.op.name) was used"))
+    }
+
+    /// Whether a name stands for something that is no effect: what every clip has, a movement, a transition.
+    private static func isElse(_ n: String) -> Bool {
+        let k = Easing.key(n)
+        return Words.known(n, [.filter, .audio]) == nil && (properties[k] != nil || said[k] != nil || Habits.advice(n, instead: "effect") != nil || Words.place(n, except: "add_effect", onto: true)?.sure ?? false)
     }
 
     /// "effect": "all", "settings": {"fadeOut": 0.5} for clips without effects: no effect is named, and it is the clip that has these.
@@ -1146,6 +1194,7 @@ public enum Effects {
             }) { throw e }
             if on != false, mask == nil, Words.known(name, [.filter, .audio]) == nil, let l = Words.look(name),
                let x = call.handed(to: "apply_look", without: "effect", settings.merging(["look": .string(l.name), "settings": .null, "enabled": .null]) { $1 }, "“\(l.name)” is a look, and \(Finder.some(clips, 4)) had none yet, so apply_look was used.") { throw x }
+            if on != false, Words.known(name, [.filter, .audio]) == nil, let x = habit(name, settings, call) { throw x }
             if on != false, Words.known(name, [.filter, .audio]) == nil, let to = Words.place(name, except: "set_effect", onto: true), ["add_transition", "apply_motion", "apply_look"].contains(to.command) {
                 if to.command == "add_transition", let d = Words.known(to.said, [.transition]), let x = try changed(d, clips, settings, presetName, call) { throw x }
                 call.forget("enabled")
@@ -1238,10 +1287,11 @@ public enum Effects {
         }
         // A transition, and what add_effect made a movement or a property of the clip of, are no effects.
         if !all, names.count == 1, case let f = try call.finder(call.project()), case let clips = try f.editable(), clips.allSatisfy({ Finder.effect(names[0], $0) == nil }) {
-            let k = Easing.key(names[0]), n = proper[k] ?? k
-            if properties[k] == nil, Words.place(names[0], except: "remove_effect")?.command == "add_transition", let d = call.handed(to: "remove_transition", without: "effect", ["transition": .string(names[0])], "“\(names[0])” is a transition, so remove_transition was used.") { throw d }
+            let w = Easing.key(names[0]), k = said[w]?.name ?? (zooms[w] == nil ? w : "zoom"), n = proper[k] ?? k
+            let isFlip = w.hasPrefix("flip") && clips.contains { $0.prop("scale").value.components?.contains { $0 < 0 } ?? false } && !f.comp.clips.contains { $0.transitionIn?.type == "flip" }
+            if properties[k] == nil, !isFlip, let t = Words.place(names[0], except: "remove_effect"), t.command == "add_transition", let d = call.handed(to: "remove_transition", without: "effect", ["transition": .string(names[0])], "“\(t.sure ? names[0] : t.name)” is a transition, so remove_transition was used.") { throw d }
             // A movement comes off where a clip arrives or leaves with it.
-            let moves = properties[k] == nil ? MotionWords.meant(names[0]).compactMap { PresetRegistry.shared.motion($0)?.id } : []
+            let moves = properties[w] == nil && said[w] == nil ? MotionWords.meant(names[0]).compactMap { PresetRegistry.shared.motion($0)?.id } : []
             for (g, side) in moves.isEmpty ? [] : [(MotionPreset.Group.enter, "in"), (.leave, "out")] {
                 let on = clips.filter { c in MotionPreset.applied(g, to: c, comp: f.comp, size: Sizing.natural(c, f.project, f.comp)).map { moves.contains($0.preset.id) } ?? false }
                 if !on.isEmpty, let d = call.handed(to: "clear_animation", without: "effect", ["clip": .string(on.map(\.id).joined(separator: ", ")), "property": .string(side)], "“\(names[0])” is a motion, so clear_animation was used.") { throw d }
@@ -1252,8 +1302,10 @@ public enum Effects {
                 let told = call.warnings, isOther = { var p = f.project; return (try? Setter(call: call, comp: f.comp.id).set(c.id, n, v, in: &p)) != nil }()
                 call.hush(to: told)
                 let way = isOther ? Show.call("set", ["project": .str(call.found), "clip": .string(c.id), "set": .object([n: v])]) : Show.call("clear_animation", ["project": .str(call.found), "clip": .string(c.id), "property": .string(n)])
-                return CommandError("“\(names[0])” is no effect: every clip has it. To set it back: \(way).")
+                return CommandError("“\(names[0])” is no effect: every clip has \(k == w ? "it" : "a \(n)"). To set it back: \(way).")
             }
+            if w == "crop", let c = clips.first(where: { $0.props.keys.contains { $0.hasPrefix("crop") } }) { throw back(c, "crop", 0) }
+            if isFlip, let c = clips.first(where: { $0.prop("scale").value.components?.contains { $0 < 0 } ?? false }) { throw CommandError("“\(names[0])” is no effect: \(c.label) itself is mirrored. To set it back: \(Show.call("set", ["project": .str(call.found), "clip": .string(c.id), "set": ["flip": "none"]])).") }
             if ["speed", "slowmotion"].contains(k), let c = clips.first(where: { $0.speed != 1 }) { throw back(c, "speed", 1) }
             if ["blend", "blendmode"].contains(k), let c = clips.first(where: { $0.blend != .normal }) { throw back(c, "blend", "normal") }
             if k == "fit", let c = clips.first(where: { $0.fit != .fit }) { throw back(c, "fit", "fit") }

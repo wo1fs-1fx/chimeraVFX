@@ -207,8 +207,8 @@ struct Spot {
     /// Where it went all the same is told. `k` is how it was, `lane` the one that was asked for.
     static func settle(_ k: Clip, on lane: Int? = nil, _ call: Call, _ comp: ID, in p: inout Project) {
         guard case let from = lane ?? k.lane, let c = p.comp(comp), let n = c.clip(k.id), n.lane != from else { return }
-        if from > 0, n.lane > from, Check.hides(n, at: n.start + n.duration / 2, p, c) { slideUnder([k.id], from: from, call, comp, in: &p) }
-        if lane == nil, let now = p.comp(comp)?.clip(k.id)?.lane, now != from { call.warn("Another clip is in the way on lane \(from), so \(k.id) went to lane \(now).") }
+        if from >= 0, n.lane > from, Check.hides(n, at: n.start + n.duration / 2, p, c) { slideUnder([k.id], from: max(1, from), call, comp, in: &p) }
+        if lane == nil, let now = p.comp(comp)?.clip(k.id)?.lane, now != from { call.warn("Another clip is in the way on \(Show.lane(from)), so \(k.id) went to \(Show.lane(now)).") }
     }
 
     static func slideUnder(_ ids: [ID], from lane: Int, _ call: Call, _ comp: ID, in p: inout Project) {
@@ -543,7 +543,7 @@ public enum Adding {
                 if k.sourceIn > 0, !call.has("in") { call.warn("“out” and “duration” were read as the \(Show.seconds(k.sourceDuration)) before \(Show.time(out)) of the file.") }
                 continue
             }
-            let other = call.again(Dictionary(more.map { ($0.name, $0.value) }) { a, _ in a }.merging([name: .null]) { $1 })
+            let other = call.again(Dictionary(more.map { ($0.name, $0.value) }) { a, _ in a }.merging(["duration": .null, "end": .null]) { $1 })
             return call.warn("“\(name)” and “out” say different things, so “out” was left out\(plays).\(ids.count == 1 && out > k.sourceIn ? call.otherwise("For \(Show.span(k.sourceIn, out)) of it", other, made: ids) : "")")
         }
     }

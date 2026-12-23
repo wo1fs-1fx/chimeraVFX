@@ -238,6 +238,8 @@ enum Output {
         q.main = c.id
         var list = Check.structure(q, dropped: call.engine.dropped(of: q.id))
         if !quick { list += Check.senses(q, c, call.engine.tools, progress: call.progress) }
+        // (The part that is set for the export stays where it is when the video gets shorter.)
+        if c.id == p.main, let a = c.rangeIn, a > c.duration - c.frame { list.insert(Check.Item(text: "Nothing of it can be exported: the “range” of the project begins at \(Show.time(a)), and the video ends at \(Show.time(c.duration)).", fix: ["op": "update_project", "project": .string(p.id), "range": "all"]), at: 0) }
         // What may be missing is asked for at the end, where it is answered before anything else.
         let bad = list.filter { $0.level == .problem }, idle = bad.isEmpty ? Check.unused(q, call.engine.dropped(of: q.id)) : nil, hints = list.filter { $0.level == .hint && $0.text != idle?.text }
         func lines(_ l: [Check.Item]) -> String { l.prefix(20).map { "- \($0.line)" }.joined(separator: "\n") + (l.count > 20 ? "\n- and \(l.count - 20) more" : "") }
@@ -251,7 +253,9 @@ enum Output {
         // (Small models that were asked put a forgotten crossfade in eight times out of eight, and those that were told “if something is missing, add it” twice.
         // What was finished they exported as often as before.)
         let file = "\(Show.call("export_video", ["project": .string(p.id)])) writes the file."
-        let end = asked.isEmpty ? "Is it as it was asked for: \(Show.long(c.duration)) long, with these pictures, cuts, words and sounds? Then it is done: \(file) If not, change that first."
+        // (Of a part that is set for the export the file has only that.)
+        let long = c.id == p.main ? min(c.rangeOut ?? c.duration, c.duration) - (c.rangeIn ?? 0) : c.duration
+        let end = asked.isEmpty ? "Is it as it was asked for: \(Show.long(long)) long, with these pictures, cuts, words and sounds? Then it is done: \(file) If not, change that first."
                                 : "Is something missing that was asked for?\n\(asked.joined(separator: "\n"))\nWhen nothing is missing any more, the video is done: \(file)"
         let tail = bad.isEmpty ? "\nThis is in it:\n\(Contents.lines(p, c))\n\(end)" : cuts(c).map { "\n\($0)" } ?? ""
         return CommandResult(head + (hints.isEmpty ? "" : "\nWorth a look:\n\(lines(hints))") + tail, project: p.id, data: ["problems": .num(bad.count), "items": .array(list.prefix(40).map(\.json))])
@@ -337,6 +341,16 @@ enum Output {
         s.to = try f.moment("to")
         if let a = s.from, a >= c.duration { throw CommandError("“from” is after the end: the video is \(Show.time(c.duration)) long.") }
         if let b = s.to, b <= s.from ?? 0 { throw CommandError("“to” has to be after “from”.") }
+        // The part that is set in the project holds where the call names none. (That of a group can't be seen or changed from here.)
+        if c.id != p.main { (s.from, s.to) = (s.from ?? 0, s.to ?? c.duration) }
+        if s.from == nil && c.rangeIn != nil || s.to == nil && c.rangeOut != nil {
+            let a = s.from ?? c.rangeIn ?? 0, b = min(s.to ?? c.rangeOut ?? c.duration, c.duration), set = "the “range” of the project is \(Show.span(c.rangeIn ?? 0, c.rangeOut ?? c.duration))"
+            guard b - a > c.frame / 2 else {
+                let other = s.from != nil ? "“from” is \(Show.time(a))" : s.to != nil ? "“to” is \(Show.time(b))" : "the video ends at \(Show.time(c.duration))"
+                throw CommandError("There is nothing to export: \(set), and \(other). To take the range away: \(Show.call("update_project", ["project": .string(p.id), "range": "all"])). Then export it again.")
+            }
+            if b - a < c.duration - c.frame { call.onceDone("Only \(Show.span(a, b)) of it is in the file, because \(set).") }
+        }
         s.audio = try call.flag("audio") ?? true
         if let m = most {
             guard [.h264, .hevc].contains(s.format) else { throw CommandError("“max_mb” works for mp4 and hevc, not for \(format).") }
