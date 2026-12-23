@@ -40,6 +40,8 @@ extension Op {
             }
             if given["size"] == nil, let w = rest.keys.first(where: { Easing.key($0) == "width" }), let h = rest.keys.first(where: { Easing.key($0) == "height" }), let x = rest[w]?.text, let y = rest[h]?.text { (given["size"], rest[w], rest[h]) = (.string("\(x)x\(y)"), nil, nil) }
             else if given["size"] == nil, let one = rest.keys.first(where: { ["width", "height"].contains(Easing.key($0)) }), let x = rest[one].flatMap(Read.number) { (given["size"], rest[one]) = (.string("\(x.value.whole) \(Easing.key(one) == "width" ? "wide" : "high")"), nil) }
+            // "video/mp4"
+            if let s = given["format"]?.text, let i = s.lastIndex(of: "/") { given["format"] = .string(String(s[s.index(after: i)...])) }
             // "quality": "1080p" is a size.
             if given["size"] == nil, let q = given["quality"]?.text, q.contains(where: \.isNumber), Format.size(q) != nil || q.lowercased().hasSuffix("p") { (given["size"], given["quality"]) = (.string(q), nil) }
         }, run: Output.export),
@@ -157,7 +159,7 @@ enum Output {
         // (Many videos are called like their title, which “City Night” at 0:06 was taken for.)
         var text = "The project “\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(there)\(seen)"
         var data: [String: JSON] = ["time": .number(t.tidy)]
-        if let url = try save(call, { try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear).image }) {
+        if let url = try save(call, at: call.has("at") ? t : nil, { try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear).image }) {
             text += " Saved in full size to \(url.path)."
             data["file"] = .string(url.path)
         }
@@ -165,10 +167,10 @@ enum Output {
     }
 
     /// Writes a picture to where “file” says, if it does.
-    private static func save(_ call: Call, _ picture: () throws -> CGImage) throws -> URL? {
-        guard var path = try call.text("file"), !["false", "no", "none"].contains(path.lowercased()) else { return nil }
+    private static func save(_ call: Call, at t: Double? = nil, _ picture: () throws -> CGImage) throws -> URL? {
+        guard var path = try call.text("file").map(Tools.plain), !["false", "no", "none"].contains(path.lowercased()) else { return nil }
         // "file": true wants one, wherever.
-        if ["true", "yes"].contains(path.lowercased()) { path = "\(Slug.make(try call.project().name))\(call["at"].flatMap(Read.number).map { "-\($0.value.short)s" } ?? "").png" }
+        if ["true", "yes"].contains(path.lowercased()) { path = "\(Slug.make(try call.project().name))\(t.map { "-\((($0 * 100).rounded() / 100).short)s" } ?? "").png" }
         // "file": "trip.mp4" means the video, and this would be written over it.
         guard ["", "png", "jpg", "jpeg", "heic", "tif", "tiff"].contains((path as NSString).pathExtension.lowercased()) else {
             call.warn("“file” is where this one picture is saved, so it ends in .png or .jpg. Nothing was written to “\((path as NSString).lastPathComponent)”; export_video makes the video.")
@@ -247,8 +249,8 @@ enum Output {
 
     /// Where a file goes: a full path, or a name in the usual folder.
     private static func file(_ path: String, _ ending: String, _ call: Call) throws -> URL {
-        // "file:///Users/me/trip.mp4"
-        let path = path.hasPrefix("file://") ? URL(string: path)?.path ?? path : path, s = Tools.own(path)
+        // "file:///Users/me/trip.mp4", or in quotation marks
+        let path = Tools.plain(path), s = Tools.own(path)
         if s != (path as NSString).expandingTildeInPath { call.warn("There is no “\((path as NSString).pathComponents[2])” on this Mac, so it went to the folder of its user, \(NSHomeDirectory()).") }
         guard !s.trimmingCharacters(in: .whitespaces).isEmpty else { throw CommandError("“file” is empty.") }
         var u = s.hasPrefix("/") ? URL(fileURLWithPath: s).standardizedFileURL : Exports.folder.appendingPathComponent(s).standardizedFileURL
@@ -272,23 +274,25 @@ enum Output {
         let p = try call.project(), f = try call.finder(p), c = f.comp
         guard !c.clips.isEmpty else { throw CommandError("“\(p.name)” is empty: there is nothing to export yet.") }
         var s = ExportSettings()
-        let path = try call.text("file"), ending = ((path ?? "") as NSString).pathExtension.lowercased()
-        // "video/mp4"
-        if let s = call["format"]?.text, let i = s.lastIndex(of: "/") { return try export(call.but("format", .string(String(s[s.index(after: i)...])))) }
+        let path = try call.text("file").map(Tools.plain), ending = ((path ?? "") as NSString).pathExtension.lowercased()
         // "format": "vertical", as create_project has it: that is about the frame.
-        if let s = call["format"]?.text, formats[s.lowercased()] == nil, words[Easing.key(s)] == nil, !captions.contains(s.lowercased()), Format.size(s) != nil {
-            _ = try size(s, c, p)
-            return try export(call.has("size") ? call.but("format", .null) : call.but("format", .null).but("size", .string(s)))
-        }
-        let named = try call.choice("format", (formats.keys + captions).sorted(), also: words)
+        let shape = call["format"]?.text.flatMap { s in formats[s.lowercased()] == nil && words[Easing.key(s)] == nil && !captions.contains(s.lowercased()) && Format.size(s) != nil ? s : nil }
+        if let shape { _ = try size(shape, c, p) }
+        let named = try shape != nil ? nil : call.choice("format", (formats.keys + captions).sorted(), also: words)
         if captions.contains(named ?? ending) { return try subtitles(call, f, path, named ?? ending) }
         // The ending of the file says it as well.
         let byFile = formats[ending] != nil ? ending : words[ending]
         let format = named ?? byFile ?? "mp4"
         s.format = formats[format] ?? .h264
         s.quality = try call.choice("quality", ExportSettings.Quality.allCases.map(\.rawValue), also: ["low": "small", "medium": "good", "draft": "small", "normal": "good", "max": "best", "maximum": "best", "highest": "best", "lossless": "best"]).flatMap(ExportSettings.Quality.init) ?? .high
-        if let z = try call.text("size") {
-            let r = try size(z, c, p), shape = Double(r.w) / Double(r.h), own = Double(c.width) / Double(c.height)
+        var most = try call.text("max_mb").flatMap(megabytes) ?? call.number("max_mb"), asked = try call.text("size") ?? shape
+        // "size": "20MB" is about the file and not about the picture.
+        if let z = asked, let m = megabytes(z) {
+            call.warn(most == nil ? "“\(z)” says how large the file may be, so it was read as \"max_mb\": \(m.short)." : "“size” is about the picture and “\(z)” about the file. For that “max_mb” was sent too, so “size” was left out.")
+            (most, asked) = (most ?? m, nil)
+        }
+        if let z = asked {
+            let r = try size(z, c, p, note: call.warn), shape = Double(r.w) / Double(r.h), own = Double(c.width) / Double(c.height)
             s.width = r.w; s.height = r.h
             // Another shape is made with bars. Who sends one wants the video in it, and nobody looks at a file.
             if abs(shape / own - 1) > 0.02 {
@@ -301,7 +305,7 @@ enum Output {
         if let a = s.from, a >= c.duration { throw CommandError("“from” is after the end: the video is \(Show.time(c.duration)) long.") }
         if let b = s.to, b <= s.from ?? 0 { throw CommandError("“to” has to be after “from”.") }
         s.audio = try call.flag("audio") ?? true
-        if let m = try call.number("max_mb") {
+        if let m = most {
             guard [.h264, .hevc].contains(s.format) else { throw CommandError("“max_mb” works for mp4 and hevc, not for \(format).") }
             guard m > 0, m < 1e6 else { throw CommandError("“max_mb” is how many megabytes the file may have, like 25.") }
             s.most = Int(m * 1_000_000)
@@ -377,8 +381,14 @@ enum Output {
         return CommandResult(ok: j.state != .failed, j.isOver ? j.text : j.text + ". Ask again: \(Show.call("export_status", ["export": .string(j.id), "wait": .number(((j.left ?? 20) / 5).rounded().clamped(4, 9) * 5)]))", project: project ?? j.project, data: j.json)
     }
 
+    /// "25 MB", "500 kB", "1 GB" in megabytes. nil when that isn't in it.
+    private static func megabytes(_ s: String) -> Double? {
+        guard let r = s.range(of: #"\d[\d.]*\s*[kmg](i?b|ilobytes?|egabytes?|igabytes?)\b"#, options: [.regularExpression, .caseInsensitive]), let n = Double(s[r].prefix { $0.isNumber || $0 == "." }) else { return nil }
+        return n * (["k": 0.001, "g": 1000][s[r].first(where: \.isLetter)?.lowercased() ?? ""] ?? 1)
+    }
+
     /// "4k", "1080p", "50%", "1280x720"
-    static func size(_ s: String, _ c: Comp, _ p: Project? = nil) throws -> (w: Int, h: Int) {
+    static func size(_ s: String, _ c: Comp, _ p: Project? = nil, note: (String) -> Void = { _ in }) throws -> (w: Int, h: Int) {
         let k = Easing.key(s), short = Double(min(c.width, c.height)), long = Double(max(c.width, c.height))
         func by(_ f: Double) -> (Int, Int) { (max(2, (Double(c.width) * f / 2).whole * 2), max(2, (Double(c.height) * f / 2).whole * 2)) }
         if ["original", "full", "same", "project"].contains(k) { return by(1) }
@@ -392,15 +402,21 @@ enum Output {
         if k.hasSuffix("p"), let n = Double(k.dropLast()), n >= 100 { return by(n / short) }
         if let n = Read.numbers(.string(s)), let a = n.first {
             if n.count == 1, a.unit == "%" { return by((a.value / 100).clamped(0.05, 4)) }
-            if n.count == 1, a.value >= 16 { return by(a.value / Double(c.width)) }
+            if n.count == 1, a.value > 0, a.unit == "x" || a.unit == "" && a.value <= 1 { return by(a.value.clamped(0.05, 4)) }
+            // 1080 is said for 1080p, and 1920 for the longer side. (20 or 50 is none of them.)
+            if n.count == 1, ["", "px"].contains(a.unit), a.value >= 100, a.value <= 8192 {
+                let lines = [480, 540, 720, 1080, 1440, 2160].contains(a.value), r = by(a.value / (lines ? short : [1280, 1920, 2560, 3840].contains(a.value) ? long : Double(c.width)))
+                if r != by(1) { note("“\(s)” was read as \(lines ? "\(a.value.whole)p" : "\(a.value.whole) pixels wide"), which is \(r.0)×\(r.1) here.") }
+                return r
+            }
             if n.count == 2, a.value >= 16, n[1].value >= 16, a.value <= 8192, n[1].value <= 8192 { return (Int(a.value / 2) * 2, Int(n[1].value / 2) * 2) }
         }
         // "vertical (1080x1920)", "4k vertical", "9:16": a shape, and only sometimes a size as well.
         if let f = Format.size(s) {
             guard abs(Double(f.w) / Double(f.h) / (Double(c.width) / Double(c.height)) - 1) < 0.02 else {
-                throw CommandError("\(p.map { "“\($0.name)”" } ?? "The project") is \(c.width)×\(c.height), so its file can't be “\(s)”. Change the project first: \(Show.call("update_project", ["project": .str(p?.id), "format": .string("\(f.w)x\(f.h)")])). Then export it without “size”.")
+                throw CommandError("\(p.map { "“\($0.name)”" } ?? "The project") is \(c.width)×\(c.height), so its file can't be “\(s)”. Change the project first: \(Show.call("update_project", ["project": .str(p?.id), "format": .string("\(f.w)x\(f.h)")])). Then export it again.")
             }
-            return s.contains(where: \.isNumber) && k != "916" && k != "169" && k != "11" && k != "45" ? f : by(1)
+            return s.range(of: #"\d{3}|\d\s*k\b"#, options: [.regularExpression, .caseInsensitive]) != nil ? f : by(1)
         }
         throw CommandError("“size” can be 4k, 1080p, 720p, 50% or a size like 1280x720, not “\(s)”.")
     }

@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import VFXAgent
 import VFXCore
+import VFXRender
 
 /// What an answer has to say. Every failed job of small models was read call by call: which words sent them somewhere else, what was taken for done, and
 /// what nobody had told them. The comments say what had happened.
@@ -379,5 +380,34 @@ import VFXCore
         #expect(r.warnings.contains { $0.contains("360×640 has another shape than the video (640×360), so the file has bars at the top and the bottom") }, "\(r.all)")
         #expect(b.ok(["op": "export_video", "file": .string(out), "size": "320x180", "to": 0.2, "overwrite": true]).warnings.allSatisfy { !$0.contains("bars") })
         #expect(b.ok(["op": "export_video", "file": .string(out), "format": "landscape", "to": 0.2, "overwrite": true]).ok)
+    }
+
+    /// "1080" came out as 1080×608, "20MB" as 20×12 pixels, and "4:3" made the picture larger.
+    @Test func howLargeAFileIs() throws {
+        let wide = Comp(id: "a", name: "a", width: 1920, height: 1080, fps: 30), tall = Comp(id: "b", name: "b", width: 1080, height: 1920, fps: 30), old = Comp(id: "c", name: "c", width: 640, height: 480, fps: 30)
+        for (s, c, w, h) in [("1080", wide, 1920, 1080), ("720", wide, 1280, 720), ("900", wide, 900, 506), ("0.5", wide, 960, 540), ("1080", tall, 1080, 1920), ("1920", tall, 1080, 1920), ("720p", tall, 720, 1280), ("2x", old, 1280, 960), ("4:3", old, 640, 480), ("classic", old, 640, 480),
+                             ("1920x1080 landscape", wide, 1920, 1080), ("4k 16:9", wide, 3840, 2160)] as [(String, Comp, Int, Int)] {
+            let r = try Output.size(s, c)
+            #expect(r.w == w && r.h == h, "\(s) of \(c.width)×\(c.height): \(r)")
+        }
+        for s in ["50", "20", "8mbps", "20mbps"] { #expect(throws: CommandError.self) { try Output.size(s, wide) } }
+        let b = try Bench.colors(), u = b.folder.appendingPathComponent("a.mp4")
+        let r = b.ok(["op": "export_video", "file": .string("\"\(b.folder.path)/a.avi\""), "format": "video/mp4", "size": "20MB", "quality": "best", "to": 0.2])
+        #expect(r.warnings == ["“20MB” says how large the file may be, so it was read as \"max_mb\": 20.", "The file ends in .mp4 instead of .avi, to fit what is in it."], "\(r.all)")
+        #expect(try MediaProbe.inspect(u).width == 640)
+        #expect(b.ok(["op": "export_video", "file": .string(u.path), "size": 720, "to": 0.2, "overwrite": true]).warnings == ["“720” was read as 720p, which is 1280×720 here."])
+        b.no(["op": "export_video", "file": .string(u.path), "max_mb": "1 KB"], "don't fit into a file")
+        // What is said beside a shape counts as well.
+        #expect(b.ok(["op": "export_video", "file": .string(u.path), "format": "landscape", "quality": "small", "max_mb": 3, "to": 0.2, "overwrite": true]).warnings.isEmpty)
+    }
+
+    /// The picture at "50%" was called trip-50s.png, and frames that got a folder of their own were somewhere else than the answer said.
+    @Test func filesAreWhereTheAnswerSays() throws {
+        let b = try Bench.colors(), folder = b.folder.appendingPathComponent("keep"), notes = folder.appendingPathComponent("notes.txt")
+        #expect(b.ok(["op": "render_frame", "at": "50%", "file": true, "width": 64]).message.contains("/trip-5s"))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("Mine".utf8).write(to: notes)
+        let r = b.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.1, "overwrite": true]), place = try #require(r.data["file"]?.text)
+        #expect(try r.message.contains(" to \(place) (") && FileManager.default.contentsOfDirectory(atPath: place).count == 3 && String(contentsOf: notes, encoding: .utf8) == "Mine", "\(r.all)")
     }
 }
