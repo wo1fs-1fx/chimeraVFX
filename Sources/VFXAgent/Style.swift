@@ -144,6 +144,9 @@ enum Style {
         /// The movement, when it is one of the library.
         var move: MotionPreset? { kind == .motion ? ops.lazy.compactMap { $0["motion"]?.text.flatMap { PresetRegistry.shared.motion($0) } }.first : nil }
 
+        /// A transition. It has no strength.
+        fileprivate var isCut: Bool { kind == .motion && move == nil }
+
         /// “A slow fade in”, “a fast glitch”. Gives whether it has a speed or a length of its own.
         mutating func take(fast: Bool) -> Bool {
             // (“Half speed” says itself how slow.)
@@ -185,6 +188,7 @@ enum Style {
             if let v = pace, v < 1, percent < 100, words.hasSuffix("down"), !link.contains("to"), !link.contains("at") { take(100 - percent) }
             else if ["Slow Push In", "Slow Pull Out", "Punch Zoom"].contains(move?.name), !link.contains("strength"), !link.contains("intensity"), percent != 100 || link.contains("by") {
                 goal = (percent, link.contains("to") || percent > 100)
+                said.removeAll { $0.id == "mix" }
                 said.append(("mix", "a zoom \(goal?.isTo ?? false ? "to" : "of") \(percent.short)%"))
             } else { take(percent) }
         }
@@ -195,6 +199,7 @@ enum Style {
 
         /// Less of what bends or moves the picture is a smaller move: mixed with the picture as it was, everything would be there twice.
         private mutating func mix(_ percent: Double, _ how: Dose? = nil) {
+            if goal != nil || isCut { return }
             // A fade or a turn is there or not: a softer one takes longer, and a stronger turn is a faster one.
             if let m = move, !Style.isGraded(m) { _ = take(fast: m.whole && percent > 100); return }
             if let d = def, [.distort, .blur, .time].contains(d.category), let s = Settings.whole(d) { return set(s, s.def.number * percent / 100, how) }
@@ -203,6 +208,7 @@ enum Style {
             ops = ops.map { Style.scaled($0, percent / 100) }
             if kind == .stack { share = percent }
             than["mix"] = def == nil ? nil : how.flatMap { $0.isThan ? $0 : nil }
+            said.removeAll { $0.id == "mix" }
             if kind != .turn { said.append(("mix", "\(kind == .look ? "strength" : kind == .motion ? "amount" : "mix") \(percent.short)%")) }
         }
 
@@ -425,6 +431,8 @@ enum Style {
     private static let paces = ["slow": false, "slowly": false, "fast": true, "quick": true, "quickly": true, "rapid": true, "rapidly": true]
     /// Whether a word is about how much.
     private static func isMuch(_ w: String) -> Bool { times[w] != nil || [not, nots, more, fewer, above, below].contains { $0.contains(w) } }
+    /// What comes behind “zoom in slightly” when that is all about the zoom. (“Fade in a little later” is about later.)
+    private static let joins: Set<String> = ["by", "to", "at", "with", "without", "and", "but", "then", "plus", "for", "on", "in", "from", "into", "over", "during", "while", "until", "around", "about"]
     /// Between “not” and how much: not too strong, not such a heavy one.
     private static let links: Set<String> = ["too", "so", "that", "such", "as", "quite", "all", "a", "an", "the", "of", "any", "way", "just", "only", "be", "is", "it", "its", "them", "make", "made", "look", "looking", "get", "have", "visible", "clear", "clearly"]
     /// Behind a style these belong to it: a Wes Anderson movie, a pop art poster.
@@ -559,15 +567,20 @@ enum Style {
     private static let readies = Set(EffectRegistry.shared.all.filter { $0.kind == .filter }.flatMap { $0.presets.map { Easing.key($0.name) } })
 
     private static let ends: Set<String> = ["start", "end", "beginning", "ending"]
+    /// Where “up” and “down” are no direction.
+    private static let ownPairs: Set<String> = ["slowdown", "speedup", "closeup"]
+    /// (That is how something was filmed.)
+    private static func isClose(_ words: String) -> Bool { words.range(of: #"^((extreme|tight) )?close[- ]?ups?\b"#, options: .regularExpression) != nil }
 
     /// What comes, goes, slides and fades is a movement, whatever effect has such a word among its tags: “slide in from the left”, “fades”.
     private static func movement(_ w: [String]) -> Part? {
-        guard let a = w.first, let z = w.last, w != ["dissolve"], !filler.contains(a), !ends.contains(a), paces[z] == nil, !zip(w, w.dropFirst()).contains(where: { paces[$0] != nil && ["motion", "mo"].contains($1) }), !["and", "the", "a", "an", "with", "of", "to", "from", "by", "it"].contains(z) else { return nil }
-        // (“Zoom in slightly” is a zoom, and little of it.)
-        if w.count > 1, few.contains(z) || many.contains(z) { return nil }
-        let all = w, w = w.filter { paces[$0] == nil && !(few.contains($0) && $0.hasSuffix("ly")) }, s = w.joined(separator: " ")
-        if w.count < all.count, let p = table[w.joined()], p.kind == .motion { return p }
-        let sure = MotionWords.sure(s) ?? MotionWords.unclear(s)?.from, names = sure.map { [$0] } ?? MotionWords.meant(s)
+        guard let a = w.first, let z = w.last, w != ["dissolve"], !filler.contains(a), !ends.contains(a), paces[z] == nil, !zip(w, w.dropFirst()).contains(where: { ownPairs.contains($0 + $1) || paces[$0] != nil && ["motion", "mo"].contains($1) }), !["and", "the", "a", "an", "with", "of", "to", "from", "by", "it"].contains(z) else { return nil }
+        // (“Zoom in slightly” is a zoom, and little of it. What scales up slightly doesn't pop in.)
+        if w.count > 1, few.contains(z) || many.contains(z) { return a == "scale" && !w.contains("down") && z.hasSuffix("ly") ? table["zoomin"] : nil }
+        let main = w.filter { paces[$0] == nil && !(few.contains($0) && $0.hasSuffix("ly")) }, bare = main.joined(separator: " ")
+        if main.count < w.count, let p = table[main.joined()], p.kind == .motion { return p }
+        let w = w.filter { paces[$0] == nil }, s = w.joined(separator: " ")
+        let sure = MotionWords.sure(bare) ?? MotionWords.unclear(bare)?.from, names = sure.map { [$0] } ?? MotionWords.meant(s)
         let ways: Set<String> = ["in", "out", "off", "up", "down", "away", "from", "to", "left", "right"], goes: Set<String> = ["Fade In", "Fade Out", "Slide from Left", "Slide to Left", "Rise", "Rise Out", "Drop", "Drop Out", "Bounce Drop", "Pop Out"]
         // (“Focus”, “lines” and “stretch” are effects, too: alone only a word for coming and going is sure.)
         // “Glow pulse” are two things.
@@ -626,7 +639,7 @@ enum Style {
         if w.count == 1, said.hasSuffix("k") || said.hasSuffix("kelvin"), Double(said.prefix { $0.isNumber || $0 == "." }) ?? 0 >= 1000 { return (unseen ?? "“\(words)” is no style: colors are only made warmer or colder than they are, with \(Show.call("style", ["clip": clip, "style": "warmer"])) or \(Show.call("style", ["clip": clip, "style": "cooler"])).", false) }
         if ["transition", "transitions"].contains(said), !isSound(all ?? []) { return ("“\(words)” is no style. For the cuts between clips: \(Show.call("add_transition", ["clip": "all"])).", false) }
         // “Bigger” and “top left” are about the clip in the frame.
-        if let n = ["bigger", "larger", "smaller"].first(where: { said == $0 }) ?? (said.range(of: #"^((extreme|tight) )?close ?ups?\b"#, options: .regularExpression) != nil ? "bigger" : nil) { return (unseen ?? "“\(words)” is no style. The size in the frame: \(Show.call("set", ["clip": clip, "set": ["scale": .string(n == "smaller" ? n : "bigger")]])).", false) }
+        if let n = ["bigger", "larger", "smaller"].first(where: { said == $0 }) ?? (isClose(said) ? "bigger" : nil) { return (unseen ?? "“\(words)” is no style. The size in the frame: \(Show.call("set", ["clip": clip, "set": ["scale": .string(n == "smaller" ? n : "bigger")]])).", false) }
         let isLower = said.hasSuffix("lower third") || said.hasSuffix("lower thirds"), place = isLower ? "lower third" : said
         if let spot = ParamSpec.namedSpot(place), named(said) == nil, !isLower || !(all ?? []).isEmpty && (all ?? []).allSatisfy({ $0.kind == .text }) {
             let isMiddle = spot == Vec2(50, 50), some = (all ?? []).filter(\.kind.isVisual)
@@ -1018,8 +1031,8 @@ enum Style {
         unknown += found(cuts) + found(#"\b((?:(?:minimal|minimalist|simple|clean|modern|animated|elegant|professional|sleek) )*lower thirds?)\b"#) + found(#"\b((?:[a-z]+ )?letter[- ]?spac(?:ing|ed))\b"#)
         // “Remove all effects and make it warm” are two things.
         unknown += found(#"\b((?:no|without|remove|delete|clear|drop|strip|take off|get rid of)(?: all| any| of| the| its| other| old| existing)* (?:effects|filters)|(?:take|turn|switch)(?: all| of| the| its| other| old)* (?:effects|filters) (?:off|away|out))\b"#)
-        // (That is how something was filmed. The LCD Close-Up is an effect.)
-        unknown += found(#"(?<!lcd )\b((?:(?:extreme|tight) )?close[- ]?ups?(?: (?:shot )?(?:of|on) (?:(?:the|a|his|her|my|their) )?[a-z]+)?)\b"#)
+        // (The LCD Close-Up is an effect, and a CRT has a preset of that name.)
+        if !text.contains("crt") { unknown += found(#"(?<!lcd )\b((?:(?:extreme|tight) )?close[- ]?ups?(?: (?:shot )?(?:of|on) (?:(?:the|a|his|her|my|their) )?[a-z]+)?)\b"#) }
         // “Cinematic color grading” is about the look that is named.
         unknown += found(#"\b((?:no|without|less|more|remove)(?: the| any)? (?:colou?r[- ]?)?(?:grade[sd]?|grading))\b"#)
         let grading = found(#"\b((?:colou?r[- ]?)?(?:grade[sd]?|grading))\b"#)
@@ -1090,7 +1103,9 @@ enum Style {
             // “Freeze frame” isn't about frames. (But “no silent movie” is about a silent movie.)
             let whole = w.drop { $0 == "add" || and.contains($0) }.joined(separator: " ")
             func isName(_ k: String) -> Bool { table[k] != nil || named(k).map { Easing.key($0.name) == k } ?? false }
-            if !exact, elsewhere(whole, nil, nil) != nil, means(0..<w.count) == nil, !w.indices.contains(where: { i in !not.contains(w[i]) && (2...6).contains { i + $0 <= w.count && isName(w[i..<i + $0].joined()) } }) { unknown.append(whole); continue }
+            // (“Slide in gently” is “slide in”.)
+            let core = w.count - w.reversed().prefix { few.contains($0) || many.contains($0) || $0 == "a" }.count
+            if !exact, elsewhere(whole, nil, nil) != nil, means(0..<w.count) == nil, core == 0 || means(0..<core) == nil, !w.indices.contains(where: { i in !not.contains(w[i]) && (2...6).contains { i + $0 <= w.count && isName(w[i..<i + $0].joined()) } }) { unknown.append(whole); continue }
             while i < w.count {
                 if let v = values[w[i]] {
                     // “Duotone with contrast 80%” is about the duotone.
@@ -1144,8 +1159,14 @@ enum Style {
                 used.formUnion(i..<i + n)
                 var end = i + n
                 if no { p.less = how.flatMap { $0.much == .none ? nil : Dose(much: $0.much == .half ? .half : .less, bit: $0.bit) }; without.append(p); also = how ?? Dose(much: .none, no: "off") } else {
+                    // Words for how much right behind a movement are about that, and a number says it better: “zoom in slightly by 10%”, “zoom in a little with a vignette”.
+                    if !exact, p.kind == .motion || p.pace != nil, let l = (end..<w.count).first(where: { !few.contains(w[$0]) && !many.contains(w[$0]) && paces[w[$0]] == nil && !["a", "just", "only"].contains(w[$0]) }), l > end, joins.contains(w[l]) || Double(w[l]) != nil, !(end..<l).contains(where: starts) {
+                        let j = (end..<l).first { paces[w[$0]] != nil }
+                        if let j, let fast = paces[w[j]], !p.take(fast: fast) { spare.append(w[j]) }
+                        if j != nil || share(w, i, l) != nil || p.take(bare: Array(w[end..<l]), plain: false) { used.formUnion(end..<l); end = l }
+                    }
                     if !exact, let s = p.def.flatMap({ Settings.main($0) }), [.number, .angle].contains(s.kind), s.unit != .percent, let (v, last) = size(w, end, s) { p.set(s, v); used.formUnion(end..<last); end = last }
-                    else if let (share, last) = share(w, i, end, plain: !exact && ![.motion, .turn].contains(p.kind)) { p.take(share, Array(w[end..<last])); used.formUnion(last > end ? end..<last : i - 2..<i); end = last }
+                    else if !p.isCut, let (share, last) = share(w, i, end, plain: !exact && ![.motion, .turn].contains(p.kind)) { p.take(share, Array(w[end..<last])); used.formUnion(last > end ? end..<last : i - 2..<i); end = last }
                     else if let how, how.much == .more { p.want(how) }
                     else if let how, how.much == .twice || how.isThan && p.kind != .grade { p.take(how) }
                     else if lead.contains("soft"), let s = p.def.flatMap({ Settings.softness($0) }), let v = try? Read.value(.string(lead.contains("very") ? "very soft" : "soft"), s, old: s.def, Read.Scene(frame: .zero), note: { _ in }) { p.set(s, v.number) }
@@ -1172,7 +1193,7 @@ enum Style {
                 let took = details(&p, w, 0, isStyle: { _ in false }, exact)
                 var bare = took.isEmpty && p.take(bare: w, plain: exact)
                 // “VHS, 50%”
-                if !bare, took.isEmpty, let (v, _) = share(w, 0, 0, plain: !exact) { p.take(v, w); bare = true }
+                if !bare, took.isEmpty, !p.isCut, let (v, _) = share(w, 0, 0, plain: !exact) { p.take(v, w); bare = true }
                 // “Glitch, really fast”; what isn't to be too fast is slow, and nothing comes too slow.
                 if !exact, !bare, took.isEmpty, let t = w.first(where: { paces[$0] != nil }), let fast = paces[t], w.allSatisfy({ filler.contains($0) || isMuch($0) || links.contains($0) }) {
                     let not = dose(among: w)?.no != nil
@@ -1239,7 +1260,7 @@ enum Style {
 
     /// What a preset is called says nothing about its effect, so it is offered and not put on.
     private static func ready(_ words: String, _ call: Call, _ all: [Clip]) -> String? {
-        guard let d = Words.preset(words, [.filter]), let s = d.presets.first(where: { Easing.key($0.name) == Easing.key(words) }) else { return nil }
+        guard !isClose(words), let d = Words.preset(words, [.filter]), let s = d.presets.first(where: { Easing.key($0.name) == Easing.key(words) }) else { return nil }
         return isSound(all) ? seen(words, all) : "“\(words)” is a preset of the effect \(d.name): \(Show.call("add_effect", ["clip": call["clip"] ?? "all", "effect": .string(d.id), "preset": .string(s.name)]))."
     }
 
@@ -1258,7 +1279,8 @@ enum Style {
                 (#"\b(slow|speed|cool|warm|light|lighten|brighten|dim)(?:s|ing|ed)? (?:it|this|that|them|things|everything|(?:the |this |my |whole |entire )+(?:video|clip|footage|scene|shot|movie|film|picture|image|photo|colou?rs?|thing)) (up|down)\b"#, "$1 $2"),
                 (#"\bslow down (?:the |its |this )?(?=(?:zoom|fade|pan|slide|push|pull|spin)\b)"#, "slow "), (#"\bspeed up (?:the |its |this )?(?=(?:zoom|fade|pan|slide|push|pull|spin)\b)"#, "fast "),
                 (#"\bslow down (?:(?:by|to) (?:a )?half\b(?! (?:the |of |its |normal |original )*speed)|(?:by )?(?:2 ?x|(?:2|two) times)\b)"#, "half speed"), (#"\bslow down (?:by )?(?:4 ?x|(?:4|four) times)\b"#, "slow motion at 25 percent"),
-                (#"(?<=percent) +(?:of )?(?:the |its )?(?:normal |original |usual |regular )?speed\b"#, " speed"), (#"\b(half|twice|double) (?:of )?(?:the |its )?(?:normal |original |usual |regular )speed\b"#, "$1 the speed"), (#"\b(?:slow down|speed up) to (?:a |one )?(?=(?:half|double|twice|quarter)\b|\d+ +percent speed\b)"#, ""), (#"\b(?:a |one )?quarter (?:of )?(?:the |its )?(?:normal |original )?speed\b"#, "slow motion at 25 percent"),
+                (#"(?<=percent) +(?:of )?(?:the |its )?(?:normal |original |usual |regular )?speed\b"#, " speed"), (#"\b(half|twice|double) (?:of )?(?:the |its )?(?:normal |original |usual |regular )speed\b"#, "$1 the speed"), (#"\b(?:slow down|speed up) to (?:a |one )?(?=(?:half|double|twice|quarter|three[- ]quarters?|[13]/[24])\b|\d+ +percent speed\b)"#, ""),
+                (#"\b(?:three[- ]quarters?|3/4)[- ](?:of )?(?:the |its )?(?:normal |original )?speed\b"#, "slow motion at 75 percent"), (#"\b(?:(?:a |one )?quarter|1/4)[- ](?:of )?(?:the |its )?(?:normal |original )?speed\b"#, "slow motion at 25 percent"), (#"\b1/2 (?:of )?(?:the |its )?(?:normal |original )?speed\b"#, "half speed"),
                 (#"\bspeed up (?:by |to )?(\d+(?:\.\d+)?) ?(?:x|times)\b|\bslow down (?:by |to )?(0?\.\d+)(?: ?x|\b)"#, "speed $1$2x"),
                 (#"\bcrush(?:ing)? (?:the |its )?(blacks|shadows)\b"#, "deeper $1"), (#"\b(?:brighten|lighten)(?: up)? (?:the |its )?shadows\b"#, "lighter shadows"),
                 (#"\b(increase|raise|boost|reduce|decrease|lower) (?:the|its) "#, "$1 "), (#"\b(?:tone|dial) (?:it |this |that |them )?(?:down|back)\b(?: the| its)?"#, "less"), (#"\b(?:dial|crank|turn) (?:it|this|that|them) up\b"#, "more"),
@@ -1716,7 +1738,7 @@ enum Style {
                     return note(i, q, k, new: true)
                 }
             default:
-                if let goal = p.goal, let m = p.move {
+                if let goal = p.goal, let m = p.move, fit.contains(where: { m.kinds.contains($0.kind) }) {
                     // (It usually goes further the longer the clip is.)
                     var steps: [(times: Double, clips: [Clip])] = [], odd: [(from: Double, to: Double, clips: [Clip])] = []
                     for k in fit {
@@ -1728,12 +1750,15 @@ enum Style {
                         if let j = steps.firstIndex(where: { abs($0.times - times) < 1e-6 }) { steps[j].clips.append(k) } else { steps.append((times, [k])) }
                         note(i, q, k, new: true)
                     }
-                    for x in odd { call.warn("\(m.name) can't go to \(x.to.short)% on \(Finder.some(x.clips)). For that: \(Show.call("animate", ["clip": Plan.ids(x.clips), "property": "scale", "from": .number(x.from), "to": .number(x.to)])).") }
+                    for x in odd { call.warn("\(m.name) can't go to \(x.to.short)% on \(Finder.some(x.clips)). For that: \(Show.call("animate", ["clip": Plan.ids(x.clips), "property": "scale", "from": .number((x.from * 10).rounded() / 10), "to": .number(x.to)])).") }
                     let others = ops
                     ops = []
                     steps.forEach { send(op, $0.clips, o.merging(["amount": .number(min(10, $0.times))]) { $1 }) }
                     // (First of all: another speed gives the clip another length, and stretches the movement with it.)
-                    ops += others
+                    // But movements stay in their order, for the last one is the one that counts.
+                    let i = others.firstIndex { ($0["set"]?["slowMotion"] ?? $0["set"]?["speed"]) != nil } ?? others.count
+                    let isBefore = { (n: Int) in n < i || others[n]["motion"]?.text.flatMap { PresetRegistry.shared.motion($0) }?.whole == true }
+                    ops = others.indices.filter(isBefore).map { others[$0] } + ops + others.indices.filter { !isBefore($0) }.map { others[$0] }
                     return
                 }
                 // “More zoom” is more than the zoom that is there.
@@ -2058,7 +2083,7 @@ enum Style {
             one.props["scale"] = nil
             m.apply(&one, MotionPreset.Context(comp: f.comp, size: size, duration: one.duration))
             let ends = (one.props["scale"]?.keys ?? []).map(\.v.point.x)
-            return (scale.keys.isEmpty ? abs(scale.value.point.x) : 100, (ends.max() ?? 100) / (ends.min() ?? 100) - 1)
+            return (scale.keys.isEmpty ? max(1, abs(scale.value.point.x)) : 100, (ends.max() ?? 100) / (ends.min() ?? 100) - 1)
         }
 
         /// How strong this movement is on a clip that has it: 1 is as it comes. nil when the clip moves in another way or not at all.

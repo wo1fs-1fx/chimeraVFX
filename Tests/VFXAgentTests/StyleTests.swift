@@ -97,18 +97,19 @@ struct StyleTests {
     /// “Speed up” came in from below, “slow down” was a pan down and “light it up” an LCD close-up: they had only the small word in common.
     @Test func smallWordsAreNoMovement() throws {
         let b = try Bench.full()
-        for (words, speed) in [("speed up the video", 2), ("slow down", 0.5), ("slow the clip down to half speed", 0.5), ("speed it up by 50%", 1.5), ("slow down by 20%", 0.8), ("slow down to 25% of the original speed", 0.25), ("slow down 2x", 0.5), ("slow down to a quarter of the speed", 0.25), ("half of the original speed", 0.5), ("slowly slowed down", 0.25)] {
+        for (words, speed) in [("speed up the video", 2), ("slow down", 0.5), ("slow the clip down to half speed", 0.5), ("speed it up by 50%", 1.5), ("slow down by 20%", 0.8), ("slow down to 25% of the original speed", 0.25), ("slow down 2x", 0.5), ("slow down to a quarter of the speed", 0.25), ("half of the original speed", 0.5), ("three quarters of the speed", 0.75), ("slowly slowed down", 0.25)] {
             b.ok(["op": "set", "clip": "c1", "set": ["speed": 1]])
             let was = try b.clip("c1").props
             b.ok(["op": "style", "clip": "c1", "style": .string(words)])
             let k = try b.clip("c1")
             #expect(abs(k.speed - speed) < 1e-9 && k.props == was, "\(words): \(k.speed)")
         }
-        for (words, same) in [("cool it down", "cooler"), ("warm up the colors", "warmer"), ("light it up", "brighter"), ("crush the blacks", "deeper blacks"), ("slow down the zoom", "slow zoom")] {
+        for (words, same) in [("cool it down", "cooler"), ("warm up the colors", "warmer"), ("light it up", "brighter"), ("crush the blacks", "deeper blacks"), ("slow down the zoom", "slow zoom"), ("warm it up a bit", "a bit warmer"), ("cool it down slightly", "slightly cooler"), ("zoom in and slow down", "zoom in, slow motion")] {
             #expect(Style.read(words).parts.map(\.ops) == Style.read(same).parts.map(\.ops) && !names(words).isEmpty, "\(words)")
         }
         for words in ["spice it up", "close in", "up", "close up", "a close-up of the face"] { #expect(names(words).isEmpty, "\(words): \(names(words))") }
         b.no(["op": "style", "clip": "c1", "style": "close up"], #"“close up” is no style. The size in the frame: set {"clip": "c1", "set": {"scale": "bigger"}}."#)
+        #expect(Style.read("CRT, extreme close-up").parts.first?.ops.first?["preset"] == "Extreme Close-up")
         #expect(names("LCD close-up") == ["LCD Close-Up"] && names("slide up") == ["Slide from Bottom"] && names("pan down") == ["Pan Down"])
     }
 
@@ -116,7 +117,7 @@ struct StyleTests {
     @Test func aZoomGoesAsFarAsIsSaid() throws {
         let b = try Bench.full()
         func ends(_ id: ID) throws -> [Double] { try b.clip(id).props["scale"]?.keys.map { ($0.v.point.x * 100).rounded() / 100 } ?? [] }
-        for (words, a, z) in [("zoom in by 20%", 100.0, 120.0), ("slow zoom in to 130%", 100, 130), ("zoom 120%", 100, 120), ("zoom in, 5%", 100, 105), ("zoom out by 10%", 110, 100), ("slow motion, zoom in by 20%", 100, 120)] {
+        for (words, a, z) in [("zoom in by 20%", 100.0, 120.0), ("slow zoom in to 130%", 100, 130), ("zoom 120%", 100, 120), ("zoom in, 5%", 100, 105), ("zoom out by 10%", 110, 100), ("slow motion, zoom in by 20%", 100, 120), ("speed up, pan right, zoom in by 20%", 100, 120), ("zoom in slightly by 10%", 100, 110), ("zoom in slowly to 110%, subtle", 100, 110)] {
             #expect(b.ok(["op": "style", "clip": "c1, c5", "style": .string(words)]).message.contains("with a zoom from \(a.short)% to \(z.short)%"), "\(words)")
             let there = try [ends("c1"), ends("c5")]
             #expect(there == [[a, z], [a, z]], "\(words): \(there)")
@@ -125,14 +126,21 @@ struct StyleTests {
         b.ok(["op": "set", "clip": "c3", "set": ["scale": 50]])
         let small = b.ok(["op": "style", "clip": "c3", "style": "zoom in to 60%"]).warnings, grown = try ends("c3")
         #expect(small.isEmpty && grown == [50, 60], "\(small) \(grown)")
+        b.ok(["op": "add_title", "title": "Clean Line", "texts": ["Ada"], "at": 5, "duration": 3])
+        let word = try b.comp.clips.last { $0.kind == .text }?.id ?? "", whole = b.ok(["op": "style", "clip": .string(word), "style": "zoom in by 20%"]).message
+        let one = try b.comp.clips.first { $0.kind == .null }?.id ?? "", all = try ends(one)
+        #expect(all == [100, 120] && whole.contains("with a zoom from 100% to 120%"), "\(all) \(whole)")
         #expect(b.ok(["op": "style", "clip": "c5", "style": "zoom out to 80%"]).warnings == [#"Slow Pull Out can't go to 80% on c5 “tower”. For that: animate {"clip": "c5", "property": "scale", "from": 100, "to": 80}."#])
         // More than the most stays the most.
         b.ok(["op": "style", "clip": "c5", "style": "zoom in by 80%"])
         for _ in 0..<3 { _ = b.run(["op": "style", "clip": "c5", "style": "more zoom"]) }
         let most = try ends("c5").last ?? 0
         #expect(most > 180, "\(most)")
-        for (words, same) in [("zoom in slightly", "slightly zoom in"), ("pan slightly right", "slightly pan right"), ("slides in gently from the right", "gently slides in from the right")] { #expect(Style.read(words).parts.map(\.ops) == Style.read(same).parts.map(\.ops) && !names(words).isEmpty, "\(words)") }
+        for (words, same) in [("zoom in slightly", "slightly zoom in"), ("pan slightly right", "slightly pan right"), ("slides in gently from the right", "gently slides in from the right"), ("slide in gently", "slide in slowly"), ("zoom in slightly with a vignette", "slightly zoom in, vignette"), ("zoom in a light leak", "zoom in, light leak")] { #expect(Style.read(words).parts.map(\.ops) == Style.read(same).parts.map(\.ops) && !names(words).isEmpty, "\(words)") }
         #expect(Style.read("zoom in at 50% strength").parts.first?.goal == nil && names("soft pop in") == ["Soft Pop"])
+        // A transition has no strength, and a sound no size.
+        #expect(Style.read("crossfade gently").parts.first?.details == [] && Style.read("crossfade, 50%").spare == ["50"])
+        #expect(b.run(["op": "style", "clip": "c6", "style": "zoom in by 20%"]).warnings == [])
     }
 
     /// What is no style is told with the call that does it, and taking off is offered only where there is something.
