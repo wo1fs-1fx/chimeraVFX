@@ -377,7 +377,8 @@ public enum Adding {
         for w in call.op.arg("effect") != nil ? try Effects.wanted(call) : [] {
             if w.settings.isEmpty, w.preset == nil, call.op.arg("motion") != nil {
                 do { _ = try Effects.def(w.name, [.filter, .audio], "effect", over: p.comp(comp)?.clip(ids[0])) } catch {
-                    let place = (error as? Elsewhere)?.place, ready = place == nil ? try? Motion.preset(w.name) : nil
+                    // (What comes with a call for this clip is that, and no movement: “flip” mirrors the picture.)
+                    let place = (error as? Elsewhere)?.place, ready = place == nil && !"\(error)".contains("\"\(ids[0])\"") ? try? Motion.preset(w.name) : nil
                     if place?.command == "apply_motion" || ready != nil || SlowMotionWords.names[Easing.key(w.name)] == .opticalFlow {
                         moves.append(w.name)
                         if let n = place?.name ?? ready?.name { call.warn("“\(n)” is a motion, so “effect” was read as “motion”.") }
@@ -488,7 +489,9 @@ public enum Adding {
         let twice = clips.filter { $0.kind == .audio }.flatMap { Check.doubles(of: $0, c) }.filter { !ids.contains($0.id) }
         if !twice.isEmpty { call.warn("\(Finder.some(twice, 4)) \(twice.count == 1 ? "is" : "are") the same sound at the same time, so it is heard \(twice.count == 1 ? "twice" : "\(twice.count + 1) times") now. To keep only the new one: \(Show.call("delete_clips", ["clip": .string(twice.map(\.id).joined(separator: ", "))])).") }
         let pictures = Edits.pictureEnd(c)
-        if title == nil, !call.got.isEmpty { text += " \(clips.count == 1 ? "It" : "Each") \(Read.list(call.got))." }
+        // (A song in the same call has nothing of what the pictures got.)
+        let seen = clips.filter { $0.kind != .audio }, who = clips.count == 1 ? "It" : seen.isEmpty || seen.count == clips.count ? "Each" : seen.count == 1 ? seen[0].id : "Each picture"
+        if title == nil, !call.got.isEmpty { text += " \(who) \(Read.list(call.got))." }
         text += " The timeline is \(Show.time(c.duration)) long."
         if call.draft == nil {
             let music = clips.filter { $0.kind == .audio }

@@ -32,7 +32,7 @@ import VFXCore
             for c in todo { b.ok(c) }
             #expect(try zip(of, was).allSatisfy { try b.clip($0) != $1 }, "\(r.all)")
         }
-        for (name, word, op) in [("transition", "wipe left", "add_transition"), ("effect", "crossfade", "add_transition"), ("motion", "whip pan", "add_transition"), ("effect", "freeze", "freeze_frame"), ("effect", "slow", "set")] {
+        for (name, word, op) in [("transition", "wipe left", "add_transition"), ("effect", "crossfade", "add_transition"), ("motion", "whip pan", "add_transition"), ("effect", "freeze", "freeze_frame"), ("effect", "slow", "set"), ("effect", "flip", "set")] {
             let r = b.ok(.object(["op": "add_clip", "media": beach, name: .string(word)]))
             try does(r, op, [r.clip])
         }

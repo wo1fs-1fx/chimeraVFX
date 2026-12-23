@@ -290,7 +290,7 @@ import VFXCore
         let file = JSON.string(Material.beach.path)
         for call: JSON in [["op": "add_clip", "media": file, "look": "Teal Punch"], ["op": "add_clip", "media": file, "effect": "Teal Punch"], ["op": "add_clip", "media": [file, .string(Material.song.path)], "look": "Teal Punch"]] {
             let r = b.ok(call)
-            #expect(try b.clip(r.clip).effects.compactMap(Show.look) == ["Teal Punch"] && !r.all.contains("ignored"), "\(r.all)")
+            #expect(try b.clip(r.clip).effects.compactMap(Show.look) == ["Teal Punch"] && !r.all.contains("ignored") && !r.message.contains("Each has"), "\(r.all)")
         }
         #expect(b.ok(["op": "add_clip", "media": .string(Material.voice.path), "look": "Teal Punch"]).warnings.contains { $0.contains("“look” isn't a property of an audio clip, so it was ignored") })
         let g = b.ok(["op": "add_generator", "generator": "audio visualizer", "duration": 3])

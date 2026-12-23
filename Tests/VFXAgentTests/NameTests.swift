@@ -224,6 +224,8 @@ import VFXRender
                            ("transition", "add_transition {\"transition\": \"crossfade\", \"clip\": \"c2\"}"), ("animation", "apply_motion {\"clip\": \"c2\", \"motion\": \"fade in\"}"), ("speed up", "only video, sound and nested compositions have a speed"),
                            ("background", "add_effect {\"clip\": \"c2\", \"effect\": \"backgroundBlur\"}"), ("background", "\"lane\": -1")] { b.no(["op": "add_effect", "clip": "c2", "effect": .string(n)], words) }
         b.no(["op": "add_effect", "clip": "c6", "effect": "text", "settings": ["text": "Bye"]], "set {\"clip\": \"c6\"")
+        // (A solid under lane 1 went between the clips of the main lane.)
+        b.no(["op": "add_effect", "clip": "c6", "effect": "background"], "To put a color behind the words: set {\"clip\": \"c6\", \"set\": {\"boxColor\": \"navy\"}}.")
         #expect(b.k("c2").effects.isEmpty && b.k("c6").prop("text").value.text == "Hello")
         // With what it needs beside it, it is done.
         let t = b.k(b.ok(["op": "add_effect", "clip": "c2", "effect": "text", "settings": ["text": "Hi", "position": "top"]]).clip)
