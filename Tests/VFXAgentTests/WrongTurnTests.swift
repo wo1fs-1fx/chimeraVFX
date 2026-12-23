@@ -721,6 +721,24 @@ import VFXRender
         #expect(try joined().isEmpty && b.clip("c5").transitionOut != nil)
     }
 
+    /// "end": 12 behind clips that go until 10 is two seconds. It was counted from the start of the video, and five seconds were added. "end": "end"
+    /// got the advice to add the clip once more, and that was done.
+    @Test func anEndBehindTheOthers() throws {
+        let b = try Bench.colors(), beach = JSON.string(Material.beach.path)
+        let r = b.ok(["op": "add_clip", "media": beach, "end": "12"])
+        #expect(try b.clip(r.clip).start == 10 && b.clip(r.clip).duration == 2, "\(r.all)")
+        let all = b.ok(["op": "add_clip", "media": beach, "end": "end", "out": "end", "in": 1])
+        #expect(try b.clip(all.clip).duration == 5 && all.warnings.isEmpty, "\(all.all)")
+        #expect(try b.clip(b.ok(["op": "add_clip", "media": .string(Material.sunset.path), "end": 20]).clip).duration == 3)
+        #expect(try b.clip(b.ok(["op": "add_generator", "generator": "gradient", "end": 21]).clip).duration == 1)
+        #expect(try b.clip(b.ok(["op": "add_text", "text": "Hi", "after": "c2", "end": 5]).clip).duration == 1)
+        // What ends before it would begin is as long as that; and where a place was named, that is a mistake.
+        let short = b.ok(["op": "add_clip", "media": beach, "end": 3])
+        #expect(try b.clip(short.clip).duration == 3 && short.warnings.contains { $0.contains("“end” 0:03.00 was read as its length") }, "\(short.all)")
+        b.no(["op": "add_text", "text": "Hi", "at": 4, "end": 3], "has to be after the start")
+        #expect(b.ok(["op": "add_clip", "media": beach, "at": 0, "lane": 3, "end": "end"]).warnings.filter { $0.contains("has only 6 s from there") }.count == 1)
+    }
+
     /// "out": "end-2" was refused four times in one run. In a file it is what it is on the timeline.
     @Test func beforeTheEndOfAFile() throws {
         let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "in": "0", "out": "end-2"]).clip
