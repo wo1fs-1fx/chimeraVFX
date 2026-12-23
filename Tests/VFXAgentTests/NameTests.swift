@@ -324,6 +324,7 @@ import VFXRender
         let was = b.k("c1").effects, id = was[0].id
         b.no(["op": "set_effect", "clip": "c1", "effect": "Golden Reel", "settings": ["strength": 40]], "has the look “Honey Hour” (\(id)), not “Golden Reel”", "set_effect {\"clip\": \"c1\", \"effect\": \"\(id)\", \"settings\": {\"strength\": 40}}", #"apply_look {"clip": "c1", "look": "Golden Reel", "strength": 40}"#)
         b.no(["op": "remove_effect", "clip": "c1", "effect": "Golden Reel"], "not “Golden Reel”", "remove_effect {\"clip\": \"c1\", \"effect\": \"\(id)\"}")
+        #expect(b.no(["op": "set_effect", "clip": "c1", "effect": "Golden Reel", "enabled": false], "To switch that off: set_effect {\"clip\": \"c1\", \"effect\": \"\(id)\", \"enabled\": false}").message.contains("apply_look") == false)
         #expect(b.k("c1").effects == was)
         #expect(b.ok(["op": "set_effect", "clip": "c1", "effect": "honey hour look", "settings": ["strength": 40]]).message.contains("strength 100% → 40%"))
         // “Warm” alone would be a color.
@@ -347,6 +348,30 @@ import VFXRender
         let r = b.ok(["op": "apply_look", "clip": "c2", "look": "Silver", "at": 2.5, "duration": 1]), k = b.k(r.clip)
         #expect(k.kind == .adjustment && k.start == 2.5 && k.duration == 1 && k.effects.compactMap { Show.look($0) } == ["Silver"] && r.warnings.contains { $0.contains("it is an adjustment clip over c2") }, "\(r.all)")
         b.no(["op": "apply_look", "clip": "all", "look": "Silver", "at": 1, "duration": 1], #"add_adjustment {"#, #""look": "Silver""#)
+    }
+
+    /// “Warm” is one setting of a tool, and the others that were set in it stay when it goes.
+    @Test func whatIsOneSettingOfATool() throws {
+        let b = try Bench.colors()
+        func tool(_ c: String) -> [String: Prop]? { b.k(c).effects.first { $0.type == "colorAdjust" }?.params }
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "colorAdjust", "settings": ["exposure": 0.5, "saturation": 20, "contrast": 10]])
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "colorAdjust", "settings": ["temperature": 25, "contrast": 10]])
+        let was = tool("c1"), id = b.k("c1").effects[0].id
+        for w in ["warm", "warm look", "temperature", "darker"] { b.no(["op": "remove_effect", "clip": "c1", "effect": .string(w)], "with exposure 0.5, contrast 10% and saturation 20%. “\(w)” isn't set in it.", "remove_effect {\"clip\": \"c1\", \"effect\": \"\(id)\"}") }
+        b.no(["op": "set_effect", "clip": "c1", "effect": "warm", "enabled": false], "“warm” isn't set in it. To switch all of it off: set_effect {\"clip\": \"c1\", \"effect\": \"\(id)\", \"enabled\": false}")
+        #expect(b.ok(["op": "set_effect", "clip": "c1, c2", "effect": "warm", "enabled": false]).warnings.contains { $0.contains("switched off contrast 10% of c2") && $0.contains(#""settings": {"temperature": 0}"#) } && b.k("c1").effects[0].enabled)
+        b.ok(["op": "remove_effect", "clip": "all", "effect": "warm"])
+        #expect(tool("c1") == was && tool("c2")?.keys.sorted() == ["contrast"])
+        let r = b.ok(["op": "remove_effect", "clip": "c1", "effect": "brightness"])
+        #expect(r.message.contains("exposure 0.5 → 0") && r.warnings.contains { $0.contains("keeps Color Adjust (\(id)) with contrast 10% and saturation 20%") } && tool("c1")?.keys.sorted() == ["contrast", "saturation"], "\(r.all)")
+        b.ok(["op": "remove_effect", "clip": "c1", "effect": .string("\(id).contrast")])
+        #expect(tool("c1")?.keys.sorted() == ["saturation"])
+        // The last one takes the tool with it, and so do all of them at once and its own name.
+        b.ok(["op": "remove_effect", "clip": "all", "effect": ["saturation", "contrast"]])
+        #expect(tool("c1") == nil && tool("c2") == nil)
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "colorAdjust", "called": "Warm", "settings": ["exposure": 0.5, "saturation": 20]])
+        b.ok(["op": "remove_effect", "clip": "c1", "effect": "warm"])
+        #expect(b.k("c1").effects.isEmpty)
     }
 
     /// Names with a color, a preset or a style in them.
