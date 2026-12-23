@@ -1,18 +1,72 @@
 #!/usr/bin/env node
-// A model that says what a file tells it to: OpenAI's chat API with prepared answers. For testing what an app does with calls, without a model.
-//   node fake-model.mjs script.json [port]
-// script.json: [{"calls": [{"name": "get_weather", "arguments": "{…}" or {…}}], "says": "text"}, …], one entry for each turn of the model.
-// (Which turn it is, is counted from the assistant's messages in the request, so several conversations can go on at once.)
+// A model that says what a file tells it to. For testing what an app does with calls, good and broken ones, without a model and in no time.
+//
+//   node scripts/tool-calls/fake-model.mjs turns.json 18440
+//
+// It speaks OpenAI's chat API (http://127.0.0.1:18440/v1) and Ollama's (http://127.0.0.1:18440), in one piece or streamed, as it is asked to.
+// turns.json is a list with one entry for each turn of the model; the last one is said again and again. An entry can have:
+//
+//   "calls": [{"name": "get_weather", "arguments": {"city": "Lisbon"}}]    arguments that are a string are sent as they are, broken or not
+//   "says": "It is 21 degrees."      "thinks": "I have to look that up."
+//   "cut": true                      it ran out of tokens there
+//   "fails": 500                     no answer, but this error of the server
+//   "waits": 5                       seconds before it answers
+//
+// (Which turn it is, is counted from the model's messages in the request. So several chats can go on at once, as long as nothing fails.)
+
+import { readFileSync, realpathSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { readFileSync } from 'node:fs'
-const [file, port = 18440] = process.argv.slice(2), turns = JSON.parse(readFileSync(file))
-createServer((q, r) => {
-  const send = j => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(j)) }
-  if (q.method === 'GET') return send({ object: 'list', data: [{ id: 'fake', object: 'model' }] })
-  let body = ''
-  q.on('data', d => body += d).on('end', () => {
-    const n = JSON.parse(body).messages.filter(m => m.role === 'assistant').length, t = turns[Math.min(n, turns.length - 1)]
-    const tool_calls = t.calls?.map((c, i) => ({ id: `call_${n}_${i}`, type: 'function', function: { name: c.name, arguments: typeof c.arguments === 'string' ? c.arguments : JSON.stringify(c.arguments) } }))
-    send({ id: 'x', object: 'chat.completion', model: 'fake', choices: [{ index: 0, finish_reason: tool_calls ? 'tool_calls' : 'stop', message: { role: 'assistant', content: t.says ?? '', ...(tool_calls && { tool_calls }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } })
+import { setTimeout as pause } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+
+/// Starts it. The server that comes back has an `address`, and in `asked` every request it got: what an app sends is worth a test, too.
+export async function fakeModel(turns, port = 0) {
+  let failed = 0
+  const asked = [], model = 'fake', pieces = s => String(s || '').match(/[^]{1,12}/gu) || []
+  const server = createServer(async (q, r) => {
+    let text = ''
+    for await (const d of q.setEncoding('utf8')) text += d
+    const ollama = q.url.startsWith('/api/'), send = (j, status = 200) => r.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(j))
+    if (/version/.test(q.url)) return send({ version: '0.0.0' })
+    if (/show/.test(q.url)) return send({ capabilities: ['completion', 'tools', 'thinking'] })
+    if (q.method === 'GET') return send(ollama ? { models: [{ name: model, model }] } : { object: 'list', data: [{ id: model, object: 'model' }] })
+    const body = JSON.parse(text), n = body.messages.filter(m => m.role === 'assistant').length + failed, turn = turns[Math.min(n, turns.length - 1)]
+    asked.push(body)
+    const fail = (status, why) => send({ error: ollama ? why : { message: why } }, status)
+    if (turn.waits) await pause(turn.waits * 1000)
+    if (turn.fails) { failed++; return fail(turn.fails, 'It fails, as it was told to.') }
+    const calls = (turn.calls || []).map((c, i) => ({ id: `call_${n}_${i}`, type: 'function', function: { name: c.name, arguments: typeof c.arguments === 'string' ? c.arguments : JSON.stringify(c.arguments ?? {}) } }))
+    const says = turn.says || '', thinks = turn.thinks, usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }
+    if (ollama) {
+      // Arguments are no string here, so broken ones can't be sent.
+      let tool_calls
+      try { tool_calls = calls.map(c => ({ function: { name: c.function.name, arguments: JSON.parse(c.function.arguments) } })) } catch (e) { return fail(500, `The call can't be read: ${e.message}`) }
+      const line = (message, end) => ({ model, created_at: new Date().toISOString(), message: { role: 'assistant', content: '', ...message }, done: !!end, ...end })
+      const end = { done_reason: turn.cut ? 'length' : 'stop', prompt_eval_count: 1, eval_count: 1 }, last = calls.length ? { tool_calls } : {}
+      if (body.stream === false) return send(line({ content: says, ...(thinks && { thinking: thinks }), ...last }, end))
+      r.writeHead(200, { 'content-type': 'application/x-ndjson' })
+      for (const l of [...pieces(thinks).map(thinking => line({ thinking })), ...pieces(says).map(content => line({ content })), ...(calls.length ? [line(last)] : []), line({}, end)]) r.write(JSON.stringify(l) + '\n')
+      return r.end()
+    }
+    const finish_reason = turn.cut ? 'length' : calls.length ? 'tool_calls' : 'stop'
+    if (!body.stream) return send({ id: 'fake', object: 'chat.completion', created: 0, model, usage, choices: [{ index: 0, finish_reason, message: { role: 'assistant', content: says, ...(thinks && { reasoning_content: thinks }), ...(calls.length && { tool_calls: calls }) } }] })
+    // The arguments of a call come in pieces, and the pieces are no JSON.
+    const deltas = [{ role: 'assistant', content: '' }, ...pieces(thinks).map(reasoning_content => ({ reasoning_content })), ...pieces(says).map(content => ({ content })), ...calls.flatMap((c, index) => [
+      { tool_calls: [{ ...c, index, function: { name: c.function.name, arguments: '' } }] }, ...pieces(c.function.arguments).map(p => ({ tool_calls: [{ index, function: { arguments: p } }] }))])]
+    r.writeHead(200, { 'content-type': 'text/event-stream' })
+    const chunk = more => r.write(`data: ${JSON.stringify({ id: 'fake', object: 'chat.completion.chunk', created: 0, model, ...more })}\n\n`)
+    for (const delta of deltas) chunk({ choices: [{ index: 0, delta, finish_reason: null }] })
+    chunk({ choices: [{ index: 0, delta: {}, finish_reason }] })
+    if (body.stream_options?.include_usage) chunk({ choices: [], usage })
+    r.end('data: [DONE]\n\n')
   })
-}).listen(Number(port), '127.0.0.1', () => console.error(`A model that isn't one: http://127.0.0.1:${port}/v1`))
+  await new Promise((done, fail) => server.on('error', fail).listen(port, '127.0.0.1', done))
+  return Object.assign(server, { asked, address: `http://127.0.0.1:${server.address().port}` })
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [file, port = 18440] = process.argv.slice(2)
+  if (!file) { console.error('node fake-model.mjs turns.json [port]'); process.exit(2) }
+  const { address } = await fakeModel(JSON.parse(readFileSync(file)), Number(port))
+  console.log(`A model that says what ${file} tells it to: ${address}/v1 as OpenAI's chat API, ${address} as Ollama. It is called “fake”.`)
+}
