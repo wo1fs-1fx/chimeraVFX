@@ -107,7 +107,13 @@ enum Settings {
         }
     }
 
-    static func isColor(_ v: JSON) -> Bool { Read.number(v) == nil && Read.color(v) != nil }
+    /// Letters that would do as the number of a color are a word first: fade, face, cafe, dead. (“fff” and “aabbcc” are none.)
+    static func isColor(_ v: JSON) -> Bool {
+        guard Read.number(v) == nil, Read.color(v) != nil else { return false }
+        guard let w = v.text?.lowercased(), w.allSatisfy({ ("a"..."f").contains($0) }), Set(w).count > 1 else { return true }
+        let l = Array(w)
+        return l.count == 6 && stride(from: 0, to: 6, by: 2).allSatisfy { l[$0] == l[$0 + 1] }
+    }
 
     private static func fits(_ s: ParamSpec, _ v: JSON) -> Bool {
         switch s.kind {
