@@ -163,8 +163,9 @@ import VFXRender
         b.ok(["op": "analyze_media", "media": "m1", "find": "scenes"])
         #expect(try !b.ok(["op": "undo"]).message.contains("Analyze") && b.clip(k).prop("opacity").value.number == 100)
         #expect(try !b.ok(["op": "redo"]).message.contains("Analyze") && b.clip(k).prop("opacity").value.number == 50)
-        // A file that came in for it is one.
-        b.ok(["op": "analyze_media", "media": .string(Material.song.path), "find": "beats"])
+        // A file that came in for it is one, and it is named by its id in the call that cuts to it.
+        let song = b.ok(["op": "analyze_media", "media": .string(Material.song.path), "find": "beats"]), id = try #require(b.project.media.last).id
+        #expect(song.message.contains(#"cut_to_beat {"project": "trip", "music": "\#(id)", "beats": 4, "replace": true}"#), "\(song.message)")
         #expect(try b.project.media.count == 2 && b.ok(["op": "undo"]).message.contains("Import “song”") && b.project.media.count == 1)
     }
 

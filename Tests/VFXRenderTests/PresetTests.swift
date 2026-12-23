@@ -746,6 +746,16 @@ private let library: Void = EffectLibrary.install()
             try put("12", at: time, &p)
             #expect(Self.off(p, t, ["12", "Go!"]).isEmpty)
         }
+        // They share the time that it has now: one that got too short for all of them, and one that got another number with its length.
+        for (says, long) in [(nil, 0.8), ("5", 2), ("12", 7)] as [(String?, Double)] {
+            var p = try Self.add(t, ["8", "Go!"])
+            let old = p, use = try #require(TitleUse.find(try Self.clip("Number", p).id, in: p.comps[0]))
+            use.setLength(long, in: &p, comp: "main")
+            if let says { let i = try #require(p.comps[0].index(try Self.clip("Number", p).id)); p.comps[0].clips[i].props["text"] = Prop(.text(says)) }
+            TitleUse.follow(from: old, to: &p)
+            let off = Self.off(p, t, [says ?? "8", "Go!"], duration: long)
+            #expect(off.isEmpty, "\(says ?? "-") \(long): \(off.prefix(4))")
+        }
         // Later numbers are changed one by one.
         var p = try Self.add(t, [])
         try put("Two", at: 1.5, &p)

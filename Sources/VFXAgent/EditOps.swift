@@ -417,9 +417,11 @@ enum Editing {
         guard all != nil || !some.isEmpty else { return [] }
         let f = try call.finder(call.project()), named = try f.clips(), title = Titles.parts(named.first?.id ?? "", f.comp)
         let main = named.allSatisfy { k in title.contains { $0.id == k.id } } ? Titles.main(title) : nil, use = main.flatMap { TitleUse.find($0.id, in: f.comp) }, fields = use?.preset.fields ?? []
+        /// (The number of a countdown has keyframes, all made from the first one.)
+        func clip(_ i: Int) -> ID? { use?.clip(of: i) ?? (i == 0 ? use?.clips.first { use?.counts($0) ?? false } : nil) }
         if let i = all, case let v = Call.unpacked(list[i].value), let words = v.array.map({ $0.compactMap(\.text) }) ?? v.text.map({ [$0] }), !words.isEmpty {
             guard words.count > 1, let main else { list[i] = ("text", words.count == 1 ? .string(words[0]) : v); return [] }
-            let lines = fields.indices.compactMap { use?.clip(of: $0) }
+            let lines = fields.indices.compactMap(clip)
             guard lines.count == words.count else {
                 throw CommandError("The words of this title are in \(Finder.some(title.filter { $0.kind == .text })). Each is changed by itself, like \(Show.call("set", ["clip": .string(main.id), "text": .string(words[0])])).")
             }
@@ -431,7 +433,7 @@ enum Editing {
             let k = Easing.key(s.name)
             // (“title” alone is for the text that is named.)
             if Read.wording.contains(k), some.count == 1, named.contains(where: { $0.kind == .text }) { continue }
-            guard let i = fields.firstIndex(where: { Easing.key($0.name) == k }) ?? (Adding.second.contains(k) && fields.count > 1 ? 1 : ["title", "headline"].contains(k) && some.count > 1 ? 0 : nil), let id = use?.clip(of: i) else { continue }
+            guard let i = fields.firstIndex(where: { Easing.key($0.name) == k }) ?? (Adding.second.contains(k) && fields.count > 1 ? 1 : ["title", "headline"].contains(k) && some.count > 1 ? 0 : nil), let id = clip(i) else { continue }
             list.removeAll { $0.name == s.name }
             out.append((.string(id), [("text", s.value)]))
             // (Clips have a name as well, which nobody sees in the picture.)
@@ -1210,6 +1212,7 @@ enum Editing {
     /// What a cut can mean that lacks its start or its end. (An example with times that nobody named is sent as it stands, and deletes something.)
     static func ways(_ call: Call, of clip: JSON?) -> String {
         let f = try? call.finder(call.project()), a = (try? f?.moment("from")).flatMap { $0 }, b = (try? f?.moment("to")).flatMap { $0 }, end = f?.comp.duration ?? 0, e = (f?.comp.frame ?? 0) / 2
+        if f?.comp.clips.isEmpty == true { return "There are no clips yet, so there is nothing to take out." }
         // (What can't be read, or isn't there, isn't offered once more.)
         let isKept = call["keep"] == nil || (try? f?.kept()).flatMap { $0 } != nil
         var out: [String] = [], part: [String: JSON] = ["from": a == nil ? "<start>" : call["from"] ?? .null, "to": b == nil ? "<end>" : call["to"] ?? .null]
