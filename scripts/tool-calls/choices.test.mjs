@@ -32,11 +32,17 @@ const answers = {
   },
   grow: {
     right: [['animate', { clip: 'c7', property: 'scale', from: '100', to: '130' }], ['animate', { clip: 'c7', property: 'scale', keyframes: [{ time: 0, value: 100 }, { time: 3, value: 130 }] }]],
-    wrong: [['set', { clip: 'c7', set: { scale: 130 } }], ['apply_motion', { clip: 'c7', motion: 'slow zoom in' }], ['animate', { clip: 'c7', property: 'scale', from: '130', to: '100' }]],
+    wrong: [['set', { clip: 'c7', set: { scale: 130 } }], ['apply_motion', { clip: 'c7', motion: 'slow zoom in' }], ['animate', { clip: 'c7', property: 'scale', from: '130', to: '100' }], ['animate', { clip: 'c7', property: 'scale', from: '100', to: '130', duration: '0.5' }]],
   },
   lower: {
-    right: [['add_title', { title: 'lower third', at: '10', texts: ['Ada Lovelace', 'Mathematician'] }], ['add_title', { at: '0:10', texts: [{ text: 'Ada Lovelace' }, { text: 'Mathematician' }] }]],
-    wrong: [['add_text', { at: '10', text: 'Ada Lovelace\nMathematician' }], ['add_title', { title: 'lower third', at: '10', texts: ['Ada Lovelace, Mathematician'] }], ['add_title', { texts: ['Ada Lovelace', 'Mathematician'] }]],
+    right: [
+      ['add_title', { title: 'lower third', at: '10', texts: ['Ada Lovelace', 'Mathematician'] }], ['add_title', { title: 'Speech Bubble', at: '0:10', texts: ['Ada Lovelace', 'Mathematician'] }],
+      ['add_title', { title: 'News Banner', at: '10', texts: [{ text: 'Ada Lovelace' }, { text: 'Mathematician' }] }],
+    ],
+    wrong: [
+      ['add_text', { at: '10', text: 'Ada Lovelace\nMathematician', position: 'bottom left' }], ['add_title', { title: 'lower third', at: '10', texts: ['Ada Lovelace, Mathematician'] }], ['add_title', { title: 'lower third', texts: ['Ada Lovelace', 'Mathematician'] }],
+      ['add_title', { at: '10', texts: ['Ada Lovelace', 'Mathematician'] }], [['add_text', { at: '10', text: 'Ada Lovelace', position: 'bottom' }], ['add_text', { at: '10', text: 'Mathematician', position: 'bottom' }]],
+    ],
   },
   off: {
     right: [['set_effect', { clip: 'c5', effect: 'glow', enabled: false }], ['set_effect', { clip: 'c5', effect: 'e11', enabled: false }]],
@@ -48,7 +54,7 @@ const answers = {
   },
   minute: {
     right: [['add_text', { text: 'Half time', at: '1:05', duration: '3' }], ['add_title', { texts: ['Half time'], at: '65', duration: '3' }]],
-    wrong: [['add_text', { text: 'Half time', at: '1.05', duration: '3' }], ['add_text', { text: 'Half time', at: '65' }], ['add_text', { text: 'Half time', at: '105', duration: '3' }]],
+    wrong: [['add_text', { text: 'Half time', at: '1.05', duration: '3' }], ['add_text', { text: 'Half time', at: '65' }], ['add_text', { text: 'Half time', at: '105', duration: '3' }], [['add_text', { text: 'Half time', at: '65', duration: '3' }], ['delete_clips', { clip: 'c7' }]]],
   },
   tail: {
     right: [['trim', { clip: 'c5', end: '-2' }], ['delete_range', { from: 'end-2', to: 'end' }]],
@@ -162,7 +168,7 @@ test('the checks of choices.mjs', { concurrency: true }, async t => {
   // (The first run makes the clips. The others can go on at the same time then.)
   const first = await run('right-0')
   if (first.code === 2) return t.skip(first.errors.trim())
-  const seen = { 'right-0': first }, others = ['right-1', 'right-2', 'wrong-0', 'wrong-1', 'wrong-2', 'Done.', 'silent']
+  const seen = { 'right-0': first }, others = ['right-1', 'right-2', 'wrong-0', 'wrong-1', 'wrong-2', 'wrong-3', 'wrong-4', 'Done.', 'silent']
   await Promise.all(others.map(async m => { seen[m] = await run(m) }))
   for (const [model, { rows, errors }] of Object.entries(seen)) await t.test(model, () => {
     assert.ok(rows, errors)

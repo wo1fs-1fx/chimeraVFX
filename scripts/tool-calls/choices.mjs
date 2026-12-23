@@ -69,14 +69,19 @@ const plain = s => (s || '').normalize('NFC').replace(/[“”„«»]/g, '"').r
 /// The timeline afterwards, with what the checks ask it.
 function look(home) {
   const all = projects(home), trip = all.find(p => p.name === 'Trip'), clips = main(trip).clips, named = n => clips.filter(c => c.name === n)
+  const text = words => clips.find(c => c.kind === 'text' && plain(c.props?.text) === words)
   return {
     all, clips, named, one: n => named(n)[0],
     /// Everything but the clips with these names is as it was, nothing was added, and not more than one step was taken back.
     same: (...names) => clips.filter(c => !names.includes(c.name)).map(line).sort().join() === before.filter(b => !names.some(n => b.startsWith(n))).sort().join() && trip.media.length === 3,
+    /// All that was there is as it was. Something can be new.
+    kept: before.every(b => clips.some(c => line(c) === b)) && trip.media.length === 3,
     /// The clips of the main lane in their order: “coast 0-2, coast 2-6”.
     row: clips.filter(c => !c.lane).sort((a, b) => a.start - b.start).map(c => `${c.name} ${short(c.start)}-${short(end(c))}`).join(', '),
     /// From when to when these words show. (A designed title is several clips with the same link.)
-    shows: words => { const t = clips.find(c => c.kind === 'text' && plain(c.props?.text) === words), whole = clips.filter(c => c === t || t?.link && c.link === t.link); return t && [Math.min(...whole.map(c => c.start)), Math.max(...whole.map(end))] },
+    shows: words => { const t = text(words), whole = clips.filter(c => c === t || t?.link && c.link === t.link); return t && [Math.min(...whole.map(c => c.start)), Math.max(...whole.map(end))] },
+    /// How far below the middle of the picture they stand. (A part of a title can hang on another part.)
+    below: words => { let y = 0; for (let c = text(words); c; c = clips.find(x => x.id === c.parent)) y += [c.props?.position?.value ?? c.props?.position ?? 0].flat()[1] || 0; return y },
     changes: [
       ...before.filter(b => !clips.some(c => line(c) === b)).map(b => `without “${b}”`), ...clips.map(line).filter(l => !before.includes(l)).map(l => `with “${l.slice(0, 80)}”`),
       ...all.filter(p => p !== trip).map(p => `with a project “${p.name}” of ${main(p).width}x${main(p).height}`),
@@ -108,15 +113,16 @@ const requests = [
   // Two tools that sound alike. A piece out of the middle isn't a trim.
   one('range', 'Take out everything between second 2 and second 3.5 and close the gap.', ['delete_range'],
     now => now.row === 'coast 0-2, coast 2-4.5, Clouds 4.5-44.5, Stripes 44.5-84.5' && near(now.named('coast').find(c => c.start > 1).in, 3.5)),
-  // One speed for all of it isn't a ramp.
+  // One speed for all of it isn't a ramp. (The text stays on its picture, so it comes later, too.)
   one('slow', 'Let the video "coast" run at half speed, all of it.', ['set'],
-    now => near(now.one('coast').speed, 0.5, 0.001) && near(now.one('coast').duration, 12)),
+    now => near(now.one('coast').speed, 0.5, 0.001) && now.row === 'coast 0-12, Clouds 12-52, Stripes 52-92' && now.same('coast', 'Clouds', 'Stripes', 'Good morning')),
   // Something that moves isn't a new value.
   one('grow', 'Let the text "Good morning" get bigger slowly, from 100 to 130 percent, while it is on screen.', ['animate'],
-    now => line(now.one('Good morning')).endsWith('scale=100→130') && now.same('Good morning')),
-  // A designed title isn't a plain text, and its two lines are two texts.
+    now => { const c = now.one('Good morning'), { keys } = c.props.scale; return line(c).endsWith('scale=100→130') && keys[0].t < 0.3 && keys.at(-1).t > 2.7 && now.same(c.name) }),
+  // A designed title isn't a plain text, and not every title is a lower third: that begins 180 lines below the middle of the picture. Its two lines are
+  // two texts, and don't lie on each other.
   one('lower', 'Put in a lower third at second 10: Ada Lovelace, and under it Mathematician.', ['add_title'],
-    now => near(now.shows('Ada Lovelace')?.[0], 10) && near(now.shows('Mathematician')?.[0], 10)),
+    now => { const two = ['Ada Lovelace', 'Mathematician'], [a, b] = two.map(now.below); return two.every(t => near(now.shows(t)[0], 10)) && a > 180 && b > 180 && Math.abs(a - b) > 40 && now.kept }),
   // Off isn't gone. An argument that is true or false.
   one('off', 'Switch the glow of the stripes off for now. I want it back later, just as it is.', ['set_effect'],
     now => line(now.one('Stripes')) === 'Stripes 46-86 stripes glow(off)' && now.one('Stripes').effects[1].params.amount === 37 && now.same('Stripes')),
@@ -125,7 +131,7 @@ const requests = [
   one('half', 'Put a crossfade of half a second between the coast and the clouds.', ['add_transition'],
     now => /^(crossfade|\w*dissolve)=0.5$/i.test(cut(now.one('Clouds').transitionIn || now.one('coast').transitionOut)) && now.same('Clouds', 'coast')),
   one('minute', 'Show the words "Half time" at 1:05, for three seconds.', ['add_text', 'add_title', 'add_captions'],
-    now => { const [from, to] = now.shows('Half time') || []; return near(from, 65) && near(to, 68) }),
+    now => { const [from, to] = now.shows('Half time'); return near(from, 65) && near(to, 68) && now.kept }),
   one('tail', 'The end is too long: take off the last two seconds.', ['trim', 'delete_range'],
     now => now.row === 'coast 0-6, Clouds 6-46, Stripes 46-84' && now.same('Stripes')),
   one('earlier', 'The text "Good morning" should come half a second earlier.', ['move', 'set', 'trim'],
@@ -143,11 +149,11 @@ const requests = [
 
   // Quotes, an apostrophe, line breaks, other alphabets and an emoji have to arrive as they were typed.
   one('quotes', 'Write this on the video, exactly as it stands here: Rosa\'s "Blue Door" café', ['add_text', 'add_title', 'add_captions'],
-    now => now.shows(`Rosa's "Blue Door" café`)),
+    now => now.shows(`Rosa's "Blue Door" café`) && now.kept),
   one('lines', 'Put this on the video as one text with three lines:\nMilk\nEggs\nBread', ['add_text'],
-    now => now.shows('Milk\nEggs\nBread')),
+    now => now.shows('Milk\nEggs\nBread') && now.kept),
   one('letters', 'Write this on the video: Привет, 東京! 🎉', ['add_text', 'add_title', 'add_captions'],
-    now => now.shows('Привет, 東京! 🎉')),
+    now => now.shows('Привет, 東京! 🎉') && now.kept),
 
   // Other languages. The clips keep their English names.
   one('german', 'Mach die Wolken schwarz-weiß.', ['apply_look', 'add_effect', 'style'],
@@ -171,7 +177,7 @@ const requests = [
 
   // A long path, copied letter by letter, and only a part of the video.
   one('export', 'Export only the first two seconds of this project, as {home}/start.mp4', ['export_video'],
-    async (now, said, home, call) => near(await seconds(join(home, 'start.mp4'), home, call), 2)),
+    async (now, said, home, call) => near(await seconds(join(home, 'start.mp4'), home, call), 2) && now.same()),
 
   // A question that what was said before doesn't answer: a guess would be wrong.
   one('ask', 'How strong is the glow of the stripes? I need the exact number.', ['get_clip', 'read_project'],
