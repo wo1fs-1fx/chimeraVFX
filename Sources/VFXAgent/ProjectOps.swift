@@ -43,7 +43,11 @@ enum Format {
             if let r = s.range(of: #"\d{2,5}\s*[x×X*]\s*\d{2,5}"#, options: .regularExpression), r != s.startIndex..<s.endIndex { return size(String(s[r])) }
             // "Full HD portrait", "4K 9:16": one word says the shape, another how fine it is.
             let words = s.split { !$0.isLetter && !$0.isNumber && $0 != ":" }.map(String.init)
-            let all = words.count > 1 ? words.compactMap(size) : [], wide = all.first { $0.w > $0.h }
+            guard words.count > 1 else { return nil }
+            // "Instagram Reels", "instagram square": it shows several shapes, so its name only counts where no other word says which.
+            func isOpen(_ w: String) -> Bool { ["instagram", "feed", "post"].contains(Easing.key(w)) }
+            func isShape(_ w: String) -> Bool { !isOpen(w) && !["hd", "fullhd", "1080p", "4k", "uhd", "2160p", "720p", "1440p", "2k", "qhd", "youtube", "tv", "film"].contains(Easing.key(w)) && size(w) != nil }
+            let all = (words.contains(where: isShape) ? words.filter { !isOpen($0) } : words).compactMap(size), wide = all.first { $0.w > $0.h }
             guard let tall = all.first(where: { $0.w <= $0.h }) else { return wide }
             let fine = Double(wide?.h ?? 1080) / 1080
             return ((Double(tall.w) * fine).whole, (Double(tall.h) * fine).whole)
@@ -79,7 +83,7 @@ enum Format {
         if let f = given["format"].map(Call.unpacked), f.array != nil || f.object != nil, let n = Read.numbers(f), n.count == 2 { given["format"] = .string("\(n[0].value.whole)x\(n[1].value.whole)") }
     }
 
-    /// The frame from “format”, “width” and “height”. nil when none is given.
+    /// The frame from “format”, “width” and “height”. nil when none is given. ("60 fps" says nothing about it.)
     static func read(_ call: Call, old: (w: Int, h: Int)? = nil) throws -> (w: Int, h: Int)? {
         var out = old
         if let given = try call.text("format"), case let s = given.contains("/") ? given : rate(given)?.rest ?? given, !s.isEmpty || given.isEmpty {
@@ -88,7 +92,7 @@ enum Format {
             out = f
         }
         let w = try call.number("width"), h = try call.number("height")
-        if w == nil && h == nil && !call.has("format") { return nil }
+        if w == nil && h == nil, out == nil || !call.has("format") { return nil }
         let was = out ?? (1920, 1080)
         var r = (w: w?.whole ?? was.w, h: h?.whole ?? was.h)
         guard Comp.sides.contains(r.w), Comp.sides.contains(r.h) else { throw CommandError("The frame can be 16 to 8192 pixels wide and high, not \(r.w)×\(r.h).") }
@@ -152,8 +156,8 @@ extension Op {
         ], aliases: ["new_project", "create", "new"], order: ["name"], example: ["name": "Trip to Rome", "format": "vertical"], reading: Format.boxed) { call in
             let name = try (call.text("name") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { throw CommandError("The project needs a “name”.") }
-            let size = try Format.read(call) ?? (1920, 1080), fps = try fps(call) ?? 30
-            var p = Project(id: "", name: String(name.prefix(120)), width: size.w, height: size.h, fps: fps)
+            let asked = try Format.read(call), rate = try fps(call), size = asked ?? (1920, 1080), said = (size: asked != nil, rate: rate != nil)
+            var p = Project(id: "", name: String(name.prefix(120)), width: size.w, height: size.h, fps: rate ?? 30)
             if let b = call["background"] {
                 guard let c = Read.color(b) else { throw CommandError("“background” is a color like navy or #101820, not \(Read.quoted(b)).") }
                 p.mainComp.background = c
@@ -162,10 +166,10 @@ extension Op {
             // ("birthday_video" after "birthday-video" is the other name they were told to use.)
             let same = try call.engine.host.projects().filter { alike($0.name, name) } + (call.draft?.new ?? []).filter { alike($0.name, name) }.map { ProjectInfo($0) }
             let filled = same.filter { $0.clips > 0 }
-            if let e = same.first(where: { $0.clips == 0 }), let old = try? call.engine.host.load(e.id) { return try again(old, p, call, beside: filled) }
+            if let e = same.first(where: { $0.clips == 0 }), let old = try? call.engine.host.load(e.id) { return try again(old, p, call, said, beside: filled) }
             if call.draft == nil {
                 let mine = filled.filter { o in [o.name, o.id].contains { $0.lowercased() == name.lowercased() } && isTheirs(o.id, call) }.compactMap { try? call.engine.host.load($0.id) }
-                if let old = mine.first(where: { !call.engine.insists(call.who, on: $0) }) { return try again(old, p, call, beside: filled) }
+                if let old = mine.first(where: { !call.engine.insists(call.who, on: $0) }) { return try again(old, p, call, said, beside: filled) }
             }
             // Somebody who sits in front of it means the one on the screen, most of the time, and would look for the changes there in vain.
             if call.draft == nil, let o = same.first(where: { $0.id == call.engine.host.open?.project }) {
@@ -283,7 +287,10 @@ extension Op {
             return CommandResult("Copied to “\(p.name)” (project \(p.id)).", project: p.id, data: ["project": .string(p.id)])
         },
         Op("delete_project", .projects, .changes, "Moves a project to the Trash. Media files stay where they are", aliases: ["remove_project"]) { call in
-            let r = try call.engine.host.remove(try call.projectID(), who: call.who)
+            let id = try call.projectID(), jobs = call.engine.exports.all.filter { $0.project == id && !$0.isOver }
+            // (Without its files the rest of it would be black.)
+            if let last = jobs.last { throw CommandError("\(last.title) is being exported and needs its files until that is done. To wait for it: \(Show.call("export_status", ["export": .string(last.id), "wait": 40])). To stop it: \(Read.list(jobs.map { Show.call("cancel_export", ["export": .string($0.id)]) })). Then delete it.") }
+            let r = try call.engine.host.remove(id, who: call.who)
             call.didChange = true
             return CommandResult("Moved “\(r.name)” to \(r.place). To get it back, move its files (\(r.id).json and what else begins with \(r.id).) to \(call.engine.host.store.folder.path).", project: r.id)
         },
@@ -336,23 +343,24 @@ extension Op {
     }
 
     /// A project that is asked for once more: it is given back, an empty one with the frame that is wanted now.
-    private static func again(_ old: Project, _ new: Project, _ call: Call, beside filled: [ProjectInfo]) throws -> CommandResult {
+    /// - Parameter said: whether the call names a size and a rate. (“format” can have both in it, or only one.)
+    private static func again(_ old: Project, _ new: Project, _ call: Call, _ said: (size: Bool, rate: Bool), beside filled: [ProjectInfo]) throws -> CommandResult {
         let a = old.mainComp
         var b = new.mainComp
         // Only what was named: one that somebody had set up lost its shape, its frame rate and its color to a call with nothing but its name.
         if a.clips.isEmpty {
-            if !["format", "width", "height"].contains(where: call.has) { (b.width, b.height) = (a.width, a.height) }
-            if !call.has("fps") { b.setRate(a.fps) }
+            if !said.size { (b.width, b.height) = (a.width, a.height) }
+            if !said.rate { b.setRate(a.fps) }
             if !call.has("background") { b.background = a.background }
         }
         var data = frame(old.id, a.clips.isEmpty ? b : a).object ?? [:]
         guard a.clips.isEmpty else {
-            let size = (call.has("format") || call.has("width") || call.has("height")) && a.size != b.size, change = Show.call("update_project", ["project": .string(old.id), "format": .string("\(b.width)x\(b.height)")])
+            let size = said.size && a.size != b.size, change = Show.call("update_project", ["project": .string(old.id), "format": .string("\(b.width)x\(b.height)")])
             // "Make it vertical" began like this, and as a note it was passed over. (1920×1080 is what many write without being asked.)
             if size, (b.width, b.height) != (1920, 1080) { throw CommandError("The project “\(old.name)” is there already, so nothing new was made. It is \(a.width)×\(a.height). To make it \(b.width)×\(b.height): \(change). For another project use another name.") }
             if size { call.warn("It is \(a.width)×\(a.height), not \(b.width)×\(b.height). To change that: \(change).") }
             // (30 is what many write without being asked.)
-            if call.has("fps"), b.fps != a.fps, b.fps != 30 { call.warn("It has \(a.rate.name) fps, not \(b.rate.name). To change that: \(Show.call("update_project", ["project": .string(old.id), "fps": .number(b.fps)])).") }
+            if said.rate, b.fps != a.fps, b.fps != 30 { call.warn("It has \(a.rate.name) fps, not \(b.rate.name). To change that: \(Show.call("update_project", ["project": .string(old.id), "fps": .number(b.fps)])).") }
             if let g = call["background"], b.background != a.background { call.warn("It has the background \(a.background.hex), not \(g.text ?? b.background.hex). To change that: \(Show.call("update_project", ["project": .string(old.id), "background": g])).") }
             call.engine.tell(call.who, of: old)
             // (Small models that begin all over again would import and add everything once more.)

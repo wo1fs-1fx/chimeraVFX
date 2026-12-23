@@ -22,6 +22,27 @@ enum Speech {
         Loud.listen(all, in: c, &p, call)
         return all.filter { p.item($0.media)?.spoken ?? false }
     }
+    /// Clips that are heard but can't be listened to from here, with the calls that can: a group is listened to inside, and where the speed changes no time fits. nil when it isn't that.
+    /// - Parameters:
+    ///   - named: they were asked for. If not, only those count in which somebody talks.
+    ///   - work: what was to be done, like "cut the pauses".
+    static func elsewhere(_ clips: [Clip], in c: Comp, _ p: inout Project, _ call: Call, named: Bool, _ work: String) -> String? {
+        var groups: [Clip] = [], calls: [String] = [], seen: Set<ID> = [], open: [(clip: Clip, comp: Comp, of: Clip)] = clips.filter { $0.kind == .comp }.map { ($0, c, $0) }
+        while let (k, around, group) = open.popLast() {
+            guard p.isHeard(k, in: around), let i = p.comp(k.comp), seen.insert(i.id).inserted else { continue }
+            let own = voices(i.clips, p), talk = speakers(own, in: i, &p, call), list = talk.isEmpty && named ? own : talk
+            if !list.isEmpty {
+                if !groups.contains(where: { $0.id == group.id }) { groups.append(group) }
+                calls.append(call.again(["clip": .string(list.map(\.id).joined(separator: ", "))]))
+            }
+            open += i.clips.filter { $0.kind == .comp }.map { ($0, i, group) }
+        }
+        if !groups.isEmpty { return "\(named ? "\(Finder.some(groups)) \(groups.count == 1 ? "is a group" : "are groups")" : "The talk is inside \(groups.count == 1 ? "the group" : "the groups") \(Finder.some(groups))"). To \(work) in \(groups.count == 1 ? "it" : "them"): \(Read.list(calls))." }
+        let ramps = clips.filter { !($0.props["timeRemap"]?.keys.isEmpty ?? true) && !Edits.shown($0).isStill && p.isHeard($0, in: c) }, fast = named ? ramps : speakers(ramps, in: c, &p, call)
+        guard !fast.isEmpty else { return nil }
+        let one = fast.count == 1, even = Show.call("set", ["project": .string(p.id), "clip": .string(fast.map(\.id).joined(separator: ", ")), "set": ["speed": 1]])
+        return "\(Finder.some(fast)) \(one ? "has a speed ramp" : "have speed ramps"). To \(work) in \(one ? "it, it has" : "them, they have") to play at one speed: \(even), then \(call.again([:])). That takes the \(one ? "ramp" : "ramps") away."
+    }
     /// It needn't be found out again.
     static func remember(_ known: Project, in p: inout Project) { for i in p.media.indices { p.media[i].spoken = known.item(p.media[i].id)?.spoken ?? p.media[i].spoken } }
 
