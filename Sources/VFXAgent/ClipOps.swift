@@ -229,8 +229,13 @@ struct Spot {
         }
     }
 
-    /// Why an adjustment clip isn't on lane 0.
-    static let overMain = "An adjustment clip changes what is below it, so it goes above the main lane. On the main lane the picture would be black while it lasts."
+    /// The lane for adjustment clips that were to go to that one. In the main lane, or where no picture is below them, they would change nothing.
+    static func layer(_ lane: Int?, _ clips: [Clip], _ c: Comp, _ call: Call) -> Int? {
+        guard let lane, lane <= 0, !clips.isEmpty, clips.allSatisfy({ $0.kind == .adjustment && $0.lane != lane }) else { return lane }
+        if lane < 0, c.clips.contains(where: { $0.lane < lane && $0.kind.isVisual && ![.adjustment, .null].contains($0.kind) }) { return lane }
+        call.warn("An adjustment clip changes what is below it, so it goes above the main lane.\(lane == 0 ? " On the main lane the picture would be black while it lasts." : "")")
+        return 1
+    }
 
     /// It hides words that are below it, or changes them.
     private static func covers(_ k: Clip, _ p: Project, _ c: Comp) -> Bool { k.kind == .adjustment || Check.hides(k, at: k.start + k.duration / 2, p, c) }
@@ -1036,10 +1041,10 @@ public enum Adding {
             let was = p, told = call.warnings, f = try call.finder(p), c = f.comp, start = try f.moment("at") ?? 0
             guard !c.clips.isEmpty else { throw CommandError("The timeline is empty, so there is nothing to adjust. Add clips first.") }
             let long = max(c.frame, c.duration - start)
-            let lane = try call.lane(c).map { $0 == 0 ? 1 : $0 }, isNamed = call["lane"].map { Read.number($0) != nil } ?? false
+            var k = Clip(id: p.newID("c"), kind: .adjustment, name: "Adjustment", lane: Edits.top(c), start: start, duration: try length(call, f, usual: long, start: start, clip: false))
+            let lane = Spot.layer(try call.lane(c), [k], c, call), isNamed = call["lane"].map { Read.number($0) != nil } ?? false
             if let lane, isNamed { try Finder.open(lane, c, p, else: " Without “lane” a free one is taken.") }
-            if try call.lane(c) == 0 { call.warn(Spot.overMain) }
-            var k = Clip(id: p.newID("c"), kind: .adjustment, name: "Adjustment", lane: lane ?? Edits.top(c), start: start, duration: try length(call, f, usual: long, start: start, clip: false))
+            k.lane = lane ?? k.lane
             k = p.edit(c.id) { Timeline.place(k, .free, in: &$0) } ?? k
             // What is on the lane that was asked for, or above it, stays as it is.
             if let lane, k.lane != lane {

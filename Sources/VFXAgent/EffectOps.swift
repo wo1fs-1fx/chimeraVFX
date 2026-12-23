@@ -499,8 +499,10 @@ public enum Effects {
         func time(_ w: String) throws -> Double? { try own.first { words[Easing.key($0.key)] == w }.map { try w == "duration" ? f.time($0.value, $0.key, in: k) : Motion.time($0.value, $0.key, k, f, note: call.warn) } }
         let a = try time("at") ?? 0, b = min(k.duration, try time("duration").map { a + $0 } ?? time("end") ?? k.duration)
         guard b > a, a > f.comp.frame || b < k.duration - f.comp.frame else { return nil }
-        // Right over the clip, so that titles above it stay as they are.
-        return over(list[0], settings, preset, k.start + a, k.start + b, above: k.lane < 0 ? nil : k.id, call, "An effect lasts as long as its clip. For \(Show.span(k.start + a, k.start + b)) it is an adjustment clip over \(k.id).")
+        // Right over the clip, so that titles above it stay as they are. (Around words and small pictures the others show.)
+        let (from, to) = (k.start + a, k.start + b), isAll = Check.hides(k, at: (from + to) / 2, f.project, f.comp)
+        let under = isAll ? nil : f.comp.clips.first { $0.lane < k.lane && $0.start < to && $0.end > from && $0.enabled && $0.kind.isVisual && $0.kind != .adjustment }
+        return over(list[0], settings, preset, from, to, above: k.lane < 0 ? nil : k.id, call, "An effect lasts as long as its clip. For \(Show.span(from, to)) it is an adjustment clip over \(k.id).\(under == nil ? "" : " It changes everything that is below it, not only \(k.id).")")
     }
 
     /// Bars and the display of a camera belong to the whole picture: on every clip they would move along with it, and cut off its texts.

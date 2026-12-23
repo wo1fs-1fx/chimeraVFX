@@ -579,11 +579,17 @@ import VFXCore
         }
         // The same when it starts elsewhere, is copied, or comes back from the front.
         let over = b.ok(["op": "add_adjustment", "effect": "blur", "at": 0, "duration": 0.8, "lane": 1]).clip
-        for (j, lane) in [(["op": "set", "set": ["start": 1.5]], 1), (["op": "duplicate", "to": 2], 2), (["op": "move", "lane": "front"], nil), (["op": "move", "lane": 1], 1), (["op": "move", "lane": "front"], nil), (["op": "set", "set": ["lane": 0]], 1), (["op": "duplicate", "to": 0.5, "lane": 0], 1)] as [([String: JSON], Int?)] {
+        for (j, lane) in [(["op": "set", "set": ["start": 1.5]], 1), (["op": "duplicate", "to": 2], 2), (["op": "move", "lane": "front"], nil), (["op": "move", "lane": 1], 1), (["op": "move", "lane": "front"], nil), (["op": "set", "set": ["lane": 0]], 1), (["op": "duplicate", "to": 0.5, "lane": 0], 1), (["op": "move", "lane": "front"], nil), (["op": "move", "lane": "back"], 1)] as [([String: JSON], Int?)] {
             let r = b.ok(.object(j.merging(["clip": .string(over)]) { a, _ in a })), k = try b.clip(r.clip)
             #expect(try lane == nil ? !isBelow(k) : k.lane == lane && isBelow(k), "\(r.all)")
         }
-        b.no(["op": "move", "clip": .string(over), "lane": "down"], "On the main lane the picture would be black")
+        b.no(["op": "move", "clip": .string(over), "lane": "down"], "An adjustment clip changes only what is below it.")
+        // Over words it changes the picture around them, too, and that is told.
+        for (id, isPart) in [(title[2], true), (main, false)] {
+            let r = b.ok(["op": "add_effect", "clip": .string(id), "effect": "glow", "at": 0.5, "duration": 0.5])
+            #expect(r.all.contains("not only \(id).") == isPart, "\(r.all)")
+            b.ok(["op": "undo"])
+        }
         // A picture beside another one of them stays as it is, too.
         let near = b.ok(["op": "add_clip", "media": file, "at": 4.5, "duration": 1, "lane": 1]).clip
         b.ok(["op": "add_adjustment", "effect": "vhs", "at": 5.5, "duration": 0.5, "lane": 1])

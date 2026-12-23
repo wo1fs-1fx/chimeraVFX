@@ -315,8 +315,8 @@ struct Setter {
             throw CommandError("“\(name)” can be \(Read.list(all, "or")), not \(Read.quoted(v)).\(Words.meant(s, all))")
         }
         func lane(_ j: JSON) throws -> Int {
-            guard var n = Setter.lane(j, c, own: Edits.partners([k.id], c).union([k.id])) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
-            if n == 0, k.lane != 0, k.kind == .adjustment { call.warn(Spot.overMain); n = 1 }
+            guard let m = Setter.lane(j, c, own: Edits.partners([k.id], c).union([k.id])) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            let n = Spot.layer(m, [k], c, call) ?? m
             if n != k.lane { try Finder.open(n, c, p) }
             return n
         }
