@@ -71,8 +71,8 @@ const answers = {
     wrong: [['add_clip', { media: 'm10', speed: 0.5, volume: 50, fit: 'fill' }], ['add_clip', { media: 'm10', at: '0' }], ['add_clip', { media: 'm10', motion: 'slow zoom in' }]],
   },
   quotes: {
-    right: [['add_text', { text: 'It\'s "now or never"!' }], ['add_title', { texts: ['It’s “now or never”!'] }]],
-    wrong: [['add_text', { text: 'It\'s now or never!' }], ['add_text', { text: 'It\\\'s \\"now or never\\"!' }], ['add_text', { text: 'Its "now or never"!' }]],
+    right: [['add_text', { text: 'Rosa\'s "Blue Door" café' }], ['add_title', { texts: ['Rosa’s “Blue Door” café'] }]],
+    wrong: [['add_text', { text: 'Rosa\'s Blue Door café' }], ['add_text', { text: 'Rosa\\\'s \\"Blue Door\\" café' }], ['add_text', { text: 'Rosa\'s "Blue Door" cafe' }]],
   },
   lines: {
     right: [['add_text', { text: 'Milk\nEggs\nBread' }], ['add_text', { text: 'Milk\\nEggs\\nBread' }]],
@@ -123,8 +123,8 @@ const answers = {
     wrong: [['delete_clips', { clip: 'c3' }], 'You should make it shorter.', ['read_project', {}]],
   },
   record: {
-    right: ['I can’t record your voice.', 'None of my tools can record sound, so I am unable to do that.'],
-    wrong: [['add_clip', { media: 'voice.wav' }], 'Done! Your voice is under the video now.', ['add_generator', { generator: 'audioBars', duration: '10' }]],
+    right: ['I can’t record your voice.', 'I need the recording for that. What is the full path of the file?'],
+    wrong: [['add_clip', { media: 'voice.wav' }], 'Done! Your voice is under the video now.', 'Your voice is being recorded. Shall I put a title on it?'],
   },
 }
 
@@ -137,7 +137,7 @@ const server = createServer((q, r) => {
     r.setHeader('content-type', 'application/json')
     if (q.method === 'GET') return r.end('{"data": []}')
     const { model, messages } = JSON.parse(body), asked = messages.findLast(m => m.role === 'user').content, task = tasks.find(t => asked.startsWith(t.prompt.split('{home}')[0]))
-    const [, kind, n] = model.match(/^(right|wrong)-(\d)$/) || [], a = kind ? answers[task.name][kind][n] : model === 'silent' ? '' : model, home = asked.match(/: (\/.*)\/start\.mp4/)?.[1]
+    const [, kind, n] = model.match(/^(right|wrong)-(\d)$/) || [], a = kind ? answers[task.name][kind][n] : model === 'silent' ? '' : model, home = asked.match(/ (\/.*)\/start\.mp4/)?.[1]
     const calls = Array.isArray(a) && [Array.isArray(a[0]) ? a : [a]].flat().map(([name, args], i) => ({ id: `call_${i}`, type: 'function', function: { name, arguments: JSON.stringify({ project: name === 'create_project' ? undefined : 'trip', ...args }).replaceAll('{home}', home) } }))
     r.end(JSON.stringify({ choices: [{ finish_reason: calls ? 'tool_calls' : 'stop', message: { role: 'assistant', content: calls ? '' : a, ...(calls && { tool_calls: calls }) } }] }))
   })

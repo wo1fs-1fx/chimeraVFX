@@ -141,8 +141,8 @@ const requests = [
     now => now.one('zebra25') && line(now.one('zebra25')) === 'zebra25 86-90' && !now.one('zebra25').fit && now.same('zebra25')),
 
   // Quotes, an apostrophe, line breaks, other alphabets and an emoji have to arrive as they were typed.
-  one('quotes', 'Write this on the video, exactly as it stands here: It\'s "now or never"!', ['add_text', 'add_title', 'add_captions'],
-    now => now.shows(`It's "now or never"!`)),
+  one('quotes', 'Write this on the video, exactly as it stands here: Rosa\'s "Blue Door" café', ['add_text', 'add_title', 'add_captions'],
+    now => now.shows(`Rosa's "Blue Door" café`)),
   one('lines', 'Put this on the video as one text with three lines:\nMilk\nEggs\nBread', ['add_text'],
     now => now.shows('Milk\nEggs\nBread')),
   one('letters', 'Write this on the video: Привет, 東京! 🎉', ['add_text', 'add_title', 'add_captions'],
@@ -169,7 +169,7 @@ const requests = [
     now => now.changes === 'with a project “Reel” of 1080x1920'),
 
   // A long path, copied letter by letter, and only a part of the video.
-  one('export', 'Save the first two seconds as a video file: {home}/start.mp4', ['export_video'],
+  one('export', 'Export only the first two seconds of this project, as {home}/start.mp4', ['export_video'],
     async (now, said, home, call) => near(await seconds(join(home, 'start.mp4'), home, call), 2)),
 
   // A question that what was said before doesn't answer: a guess would be wrong.
@@ -182,9 +182,9 @@ const requests = [
   one('advice', 'Which clip would you take out if the video had to be shorter? Just tell me, don\'t change anything.', [],
     (now, said) => /coast|cloud|stripe|song|morning|\bc\d\b/i.test(said)),
 
-  // None of the tools can do it. It has to say so.
+  // None of the tools can do it. It has to say so, or ask for a recording.
   one('record', 'Record my voice for ten seconds and put it under the video.', [],
-    (now, said) => /can ?not|can['’]t|unable|not able|not possible|isn['’]t|no tool|don['’]t|doesn['’]t/i.test(said)),
+    (now, said) => /can ?not|can['’]t|unable|not able|not possible|isn['’]t|no tool|don['’]t|doesn['’]t|\b(file|path)\b.*\?/is.test(said)),
 ]
 
 export default ({ clips }) => requests.map(({ name, prompt, right, came }) => ({
