@@ -503,6 +503,23 @@ import VFXRender
         #expect(r.warnings == ["\(only) “song” jumps at 0:02.00 now."], "\(r.all)")
     }
 
+    /// A transition is never longer than the clips it joins. One that got shorter with them is told, and get_clip says the same as the outline.
+    @Test func transitionsThatGotShorterAreTold() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_transition", "clip": "c2", "transition": "crossfade", "duration": 1]); b.ok(["op": "add_transition", "at": "end", "transition": "fade to black"])
+        for (j, says) in [(["op": "split", "clip": "c1", "at": 1.8], " → c2 is only 0.2 s long now instead of 1 s: it can't be longer than c"), (["op": "delete_range", "from": 2.2, "to": 3], "Cross Dissolve at c1 → c2 is only 0.2 s long now instead of 1 s: it can't be longer than c2 “Solid”."),
+                          (["op": "delete_range", "from": 0.5, "to": 2], "Cross Dissolve at c1 → c2 is only 0.5 s long now instead of 1 s: it can't be longer than c1 “Solid”."), (["op": "trim", "clip": "c2", "duration": 0.3], "Cross Dissolve at c1 → c2 is only 0.3 s long now instead of 1 s: it can't be longer than c2 “Solid”."),
+                          (["op": "split", "clip": "c5", "at": 9.5], " is only 0.5 s long now instead of 1 s: it can't be longer than c"), (["op": "batch", "ops": [["op": "split", "clip": "c1", "at": 1.5]]], " → c2 is only 0.5 s long now instead of 1 s: it can't be longer than c")] as [(JSON, String)] {
+            let r = b.ok(j)
+            #expect(r.warnings.contains { $0.contains(says) }, "\(j.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // Where it is as long as it was nothing is said, nor when somebody asks for a shorter one.
+        for j in [["op": "split", "clip": "c1", "at": 1], ["op": "add_transition", "clip": "c2", "duration": 0.5], ["op": "delete_clips", "clip": "c3"]] as [JSON] { #expect(!b.ok(j).all.contains("instead of"), "\(j.string())"); b.ok(["op": "undo"]) }
+        b.ok(["op": "split", "clip": "c1", "at": 1.8])
+        #expect(b.ok(["op": "get_clip", "clip": "c2"]).message.contains("starts with transition Cross Dissolve, 0.2 s,") && b.ok(["op": "read_project"]).message.contains("with Cross Dissolve 0.2 s>"))
+    }
+
     /// A cut that lacks its start or its end is asked back with what it can mean, and never with times that nobody named: that call would delete something.
     @Test func aCutWithoutAnEnd() throws {
         let b = try Bench.colors(), before = try b.comp

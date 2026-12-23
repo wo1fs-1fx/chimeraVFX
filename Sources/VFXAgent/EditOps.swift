@@ -300,6 +300,30 @@ enum Editing {
         }
     }
 
+    /// A transition is never longer than the clips it joins. Where one of them got shorter so did it, and nothing but its length in the outline said so.
+    static func shortened(_ p: Project, since old: Project) -> [String] {
+        let all = p.comps.flatMap { c -> [(what: String, place: String, now: Double, was: Double, by: Clip)] in
+            guard let was = old.comp(c.id), was.clips != c.clips else { return [] }
+            let before = Timeline.transitions(was), e = c.frame / 2
+            return Timeline.transitions(c).compactMap { w in
+                let long = w.end - w.start
+                // (Somebody can have asked for a shorter one.)
+                guard let k = [w.from, w.to].compactMap(c.clip).min(by: { $0.duration < $1.duration }), k.duration < long + e else { return nil }
+                let v = before.first { v in
+                    guard v.transition.type == w.transition.type else { return false }
+                    if v.owner == w.owner && v.atStart == w.atStart || v.to != nil && v.to == w.to { return true }
+                    // (The end of a clip that was cut in two is a new clip.)
+                    return was.clip(w.owner) == nil && v.atStart == w.atStart && v.transition == w.transition && c.clip(v.owner).map { (v.atStart ? $0.transitionIn : $0.transitionOut) == nil } ?? true
+                }
+                guard let v, v.end - v.start > long + e else { return nil }
+                let place = w.from.flatMap { a in w.to.map { "\(a) → \($0)" } } ?? (w.to.map { "the start of \($0)" } ?? "the end of \(w.from ?? "")")
+                return (EffectRegistry.shared[w.transition.type]?.name ?? w.transition.type, place, long, v.end - v.start, k)
+            }
+        }
+        if all.count < 3 { return all.map { "\($0.what) at \($0.place) is only \(Show.seconds($0.now)) long now instead of \(Show.seconds($0.was)): it can't be longer than \($0.by.label)." } }
+        return ["\(all.count) transitions are shorter now, because none can be longer than the clips it joins: \(all.prefix(6).map { "\($0.place) \(Show.seconds($0.now)) instead of \(Show.seconds($0.was))" }.joined(separator: ", "))\(all.count > 6 ? "…" : "")."]
+    }
+
     // MARK: set, get_clip
 
     /// What other commands do to a clip, named as if it were one of its properties: {"effect": "vhs", "preset": "Clean Playback"}, {"scale": 120, "look": "Noir"},
@@ -549,7 +573,9 @@ enum Editing {
             out.append("effect \(Show.effect(e, k))\(d.map { " (\($0.id))" } ?? " (unknown)")\(e.enabled ? "" : ", off")\(e.mask.map { ", inside mask \($0)" } ?? ""): \(set.joined(separator: ", "))")
         }
         for m in k.masks { out.append("mask \(m.id) “\(m.name)” \(m.shape.rawValue), \(m.mode.rawValue)\(m.inverted ? ", inverted" : "")\(m.enabled ? "" : ", off"): \(ClipProps.mask.filter { m.props[$0.id] != nil || ["center", "size"].contains($0.id) }.map { "\($0.id) \(Show.prop(m.props[$0.id] ?? Prop($0.def), $0, full: true))" }.joined(separator: ", "))") }
-        for (t, w) in [(k.transitionIn, "starts"), (k.transitionOut, "ends")] { if let t { out.append("\(w) with transition \(EffectRegistry.shared[t.type]?.name ?? t.type), \(Show.seconds(t.duration)), \(t.ease)") } }
+        // (As long as it is with these clips, which can be shorter than it was made.)
+        let long = Timeline.transitions(c).filter { $0.owner == k.id }.reduce(into: [Bool: Double]()) { $0[$1.atStart] = $1.end - $1.start }
+        for (t, w, isIn) in [(k.transitionIn, "starts", true), (k.transitionOut, "ends", false)] { if let t { out.append("\(w) with transition \(EffectRegistry.shared[t.type]?.name ?? t.type), \(Show.seconds(long[isIn] ?? t.duration)), \(t.ease)") } }
         if let h = Carrier.of(Titles.parts(k.id, c)), h.id != k.id { out.append("all of its title moves with \(h.id): \(h.specs.compactMap { s in h.props[s.id].map { "\(s.id) \(Show.prop($0, s, full: true))" } }.joined(separator: ", "))") }
         if let n = k.notes { out.append("notes: \(n)") }
         return out.joined(separator: "\n")
