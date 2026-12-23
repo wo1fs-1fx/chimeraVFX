@@ -16,6 +16,7 @@ enum Words {
         colorAdjust.temperature: temperature, color temperature, warmth
         colorAdjust.temperature=30: warm, warmer, warm tone, warm filter, warming, summer, sunny, autumn
         colorAdjust.temperature=-30: cool, cooler, cold, colder, cool tone, cooling, winter, wintry, icy
+        colorAdjust Punchy: punchy
         colorWheels: wheels, three way, lift gamma gain, color balance
         levels: levels adjust
         levels.middle: gamma, gamma correction
