@@ -101,7 +101,7 @@ import VFXCore
         let k = try keys(b, id, "scale")
         #expect(k.count == 2 && k[0] > k[1] && k[1] == 100, "\(k)")
         // One camera move after the other needs no word.
-        #expect(!b.ok(["op": "apply_motion", "clip": clip, "motion": "slow push in"]).warnings.contains { $0.contains("of its own") })
+        #expect(!b.ok(["op": "apply_motion", "clip": clip, "motion": "slow push in"]).warnings.contains { $0.contains("for the scale already") })
     }
 
     // MARK: Values
