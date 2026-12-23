@@ -448,6 +448,8 @@ final class Finder {
             if let m = c.masks.first(where: { $0.id == head || Easing.key($0.name) == Easing.key(head) }) { return of(m, last) }
             return nil
         }
+        // The angle of a generated picture is the one in it: turned as a whole its corners would be empty.
+        if c.kind == .solid, Easing.key(last) == "angle", let g = c.effects.first, EffectRegistry.shared[g.type]?.kind == .generator, let s = of(g, last, note: note) { return s }
         if let s = own(last, c, value: value) { return s }
         // "glow amount", or just "threshold" when only one effect has such a setting.
         let k = Easing.key(last)

@@ -362,6 +362,7 @@ struct Setter {
                 return try set(k.id, "fill2", v, in: &p) ?? ""
             }
             if b.colors.count > 2 { call.warn("It fades between two colors here, so the first and the last of \(b.colors.count) were used.") }
+            if Settings.isRound(v) { call.warn("Letters and shapes fade along a straight line, not from the middle outwards. A round gradient is a picture of its own: add_generator with “generator”: “gradient” and “settings”: {\"shape\": \"radial\"}.") }
             return try each([(k.kind == .text ? "color" : "fill", b.colors[0]), ("fill2", b.colors[b.colors.count - 1])] + (b.angle.map { [("fillAngle", .number($0.tidy))] } ?? []))
         case "color2" where k.spec("fill2") != nil: return try set(k.id, "fill2", v, in: &p) ?? ""
         case "fadein", "fadeout":

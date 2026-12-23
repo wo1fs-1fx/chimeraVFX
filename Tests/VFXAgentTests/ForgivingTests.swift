@@ -498,6 +498,10 @@ import VFXCore
         #expect(try !b.clip(shape).prop("fill").isAnimated && b.clip(shape).prop("fillAngle").value.number == 30, "\(turned.message)")
         #expect(b.ok(["op": "set", "clip": .string(text), "gradient": ["color1": "red", "color2": "white", "color3": "blue"]]).warnings.contains { $0.contains("3") })
         #expect(b.ok(["op": "set", "clip": .string(made), "gradient": ["red", "white", "blue", "black", "teal"]]).warnings.contains { $0.contains("left out") })
+        // A round one is round where that is possible, and its angle isn't that of the whole picture.
+        b.ok(["op": "set", "clip": .string(made), "gradient": "radial-gradient(circle at center, red, blue)", "angle": 10])
+        #expect(try b.clip(made).effects[0].params["shape"]?.value.text == "radial" && b.clip(made).effects[0].params["angle"]?.value.number == 10 && b.clip(made).prop("rotation").value.number == 0)
+        #expect(b.ok(["op": "set", "clip": .string(text), "gradient": ["type": "radial", "colors": ["red", "blue"]]]).warnings.contains { $0.contains("straight") })
         // A color is still a color, and that of a generated picture is the one that shows.
         b.ok(["op": "set", "clip": .string(text), "color": "teal"])
         b.ok(["op": "set", "clip": .string(made), "color": "teal"])

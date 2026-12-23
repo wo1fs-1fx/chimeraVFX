@@ -173,7 +173,7 @@ enum Settings {
     private static func spread(_ given: inout [String: JSON], _ d: EffectDef, note: (String) -> Void) {
         let colors = d.params.filter { $0.kind == .color }
         if !colors.isEmpty, let k = given.keys.first(where: { ["colors", "colours", "palette", "gradient", "stops", "colorstops", "gradientcolors"].contains(Easing.key($0)) }), let (list, angle) = blend(given[k]) {
-            given[k] = nil
+            if isRound(given.removeValue(forKey: k)), let s = d.param("shape"), given[s.id] == nil, let v = s.coerce(.text("radial")) { given[s.id] = v.json }
             for (s, c) in zip(colors, list) where given[s.id] == nil { given[s.id] = c }
             if let angle, let turn = d.param("angle"), turn.kind == .angle, given[turn.id] == nil { given[turn.id] = .number(angle) }
             if list.count > colors.count { note("“\(d.name)” has \(Read.count(colors.count, "color")): \(colors.map(\.id).joined(separator: ", ")). The others were left out.") }
@@ -238,6 +238,9 @@ enum Settings {
         }
         return list.count > 1 && list.allSatisfy(isColor) ? (list, angle) : nil
     }
+
+    /// "radial-gradient(…)", {"type": "radial", …}: from the middle outwards.
+    static func isRound(_ j: JSON?) -> Bool { j.map(Call.unpacked).map { $0.text ?? $0.field("type", "shape", "style")?.text ?? "" }?.lowercased().contains("radial") ?? false }
 
     private static let bright: Set<String> = ["brightness", "lightness", "luminance", "gain", "light"]
 
