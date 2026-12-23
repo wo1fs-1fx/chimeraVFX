@@ -219,6 +219,30 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         #expect(ask("/(\\d{1,3})+x/.test('1') ? 1 : 0").error?.contains("for ever") == true && ask("/(\\d+)+x/.test('1') ? 1 : 0").error?.contains("for ever") == true)
     }
 
+    /// What is read stays the clip it was, whatever it is called now.
+    @Test func namesFollow() {
+        func reads(_ id: ID, _ code: String) -> Clip { var q = Prop(0); q.expression = code; return clip(id, id, ["rotation": q]) }
+        var p = Project(id: "p", name: "P"), other = Comp(id: "k2", name: "Other", width: 1920, height: 1080, fps: 30)
+        p.comps[0].name = "Main"
+        p.comps[0].clips = [reads("a", #"thisComp.layer("Card").rotation + thisComp.layer( 'Card' ).rotation + thisComp.layer("Card 2").rotation + comp("Other").layer("Card").rotation"#),
+                            clip("c1", "Card", ["rotation": Prop(1)]), clip("c2", "Card 2", ["rotation": Prop(10)]), clip("c3", "Card", ["rotation": Prop(500)])]
+        other.clips = [reads("b", #"comp("Main").layer("Card").rotation + thisComp.layer("Card").rotation"#), clip("d1", "Card", ["rotation": Prop(100)])]
+        p.comps.append(other)
+        /// What both read, after a clip got another name.
+        func after(_ name: String, _ id: ID = "c1") -> (values: [Double], code: String) {
+            let old = p
+            p.edit(old.comps[0].id) { c in if let i = c.index(id) { c.clips[i].name = name } }
+            Timeline.namesFollow(from: old, to: &p)
+            return (p.comps.map { c in Evaluator(project: p, comp: c).value(c.clips[0], "rotation", at: 0).number }, p.comps[0].clips[0].props["rotation"]?.expression ?? "")
+        }
+        #expect(after("Rig") == ([112, 101], #"thisComp.layer("Rig").rotation + thisComp.layer( 'Rig' ).rotation + thisComp.layer("Card 2").rotation + comp("Other").layer("Card").rotation"#))
+        // With all kinds of quotes, and by its id where another one has that name already.
+        for n in [#"The "big" one's \ here"#, "Card 2", "", "Card"] { let r = after(n); #expect(r.values == [112, 101], "\(n): \(r)") }
+        // One that nobody means can be called what it likes.
+        let was = p.comps[0].clips[0]
+        #expect(after("Something", "c3").values == [112, 101] && p.comps[0].clips[0] == was)
+    }
+
     /// Hundreds of clips that all read one slider stay quick.
     @Test func oneSliderForMany() {
         var clips = [clip("c0", "Rig", effects: [effect("e1", "wordHolder", ["knob": Prop(5, expression: "value + Math.sin(time) * 3")])])]
