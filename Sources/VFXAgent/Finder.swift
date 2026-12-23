@@ -95,12 +95,13 @@ final class Finder {
     private func less(_ all: [Clip], _ but: JSON, of j: JSON) throws -> [Clip] {
         isBut = true
         defer { isBut = false }
-        let edge = self.edge(but, of: all), some = Titles.whole(try edge.map { [$0] } ?? clips(but), comp), links = Set(some.compactMap(\.link)), said = Set(j.string().components(separatedBy: CharacterSet.alphanumerics.inverted))
+        let list = try parts(but), edges = list.compactMap { w in edge(w, of: all).map { (word: w, clip: $0) } }, rest = list.filter { w in !edges.contains { $0.word == w } }
+        let some = Titles.whole(try edges.map(\.clip) + (edges.isEmpty ? clips(but) : rest.isEmpty ? [] : clips(.list(rest))), comp), links = Set(some.compactMap(\.link)), said = Set(j.string().components(separatedBy: CharacterSet.alphanumerics.inverted))
         let along = all.filter { k in k.link.map(links.contains) ?? false && !some.contains { $0.id == k.id } && !said.contains(k.id) }
         let stay = Set((some + along).map(\.id)), left = all.filter { !stay.contains($0.id) }
         if left.isEmpty { throw CommandError("Nothing was changed: \(Finder.some(all)) \(all.count == 1 ? "is" : "are") all that was named, and \(all.count == 1 ? "it is" : "they are") to be left out.") }
         if !along.isEmpty { call.warn("\(Finder.some(along)) \(along.count == 1 ? "is" : "are") linked to what is left out, so \(along.count == 1 ? "it was" : "they were") left out, too.") }
-        if let edge, let w = but.text, look(w).clips.map(\.id) != [edge.id] { call.warn("“\(w)” was read as \(Titles.some(some, comp, 4).text), the \(w.lowercased().contains("first") ? "first" : "last") one of these clips.") }
+        for (w, k) in edges where look(w).clips.map(\.id) != [k.id] { call.warn("“\(w)” was read as \(Titles.some(Titles.whole([k], comp), comp, 4).text), the \(w.lowercased().contains("first") ? "first" : "last") one of these clips.") }
         if left.count == all.count { call.warn("\(Finder.some(some, 4)) \(some.count == 1 ? "isn't" : "aren't") among the clips that were named, so nothing was left out.") }
         spared.formUnion(stay)
         omitted.formUnion(stay.intersection(all.map(\.id)))
@@ -109,10 +110,16 @@ final class Finder {
 
     /// "last" beside clips that are named is the last one of those: on the main lane, else the one that starts last. Alone it is the clip that was made
     /// last, which can be a song. (Where clips are deleted that is asked.)
-    private func edge(_ but: JSON, of all: [Clip]) -> Clip? {
-        guard call.op.name != "delete_clips", let w = but.text, w.range(of: #"^\s*(the\s+)?(very\s+)?(last|first)([\s_-]*(one|clip))?\s*$"#, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+    private func edge(_ w: String, of all: [Clip]) -> Clip? {
+        guard call.op.name != "delete_clips", Finder.isEdge(w) else { return nil }
         let main = all.filter { $0.lane == 0 && !Timeline.isGap($0) }, row = (main.isEmpty ? all : main).sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
         return w.lowercased().contains("first") ? row.first : row.last
+    }
+
+    private static func isEdge(_ w: String) -> Bool { w.range(of: #"^\s*(the\s+)?(very\s+)?(last|first)([\s_-]*(one|clip))?\s*$"#, options: [.regularExpression, .caseInsensitive]) != nil }
+    /// What is named, one by one. (“The first one and the last one” are two.)
+    private func parts(_ j: JSON) throws -> [String] {
+        try words(j).flatMap { s -> [String] in let l = Finder.apart(s); return l.count > 1 && l.allSatisfy(Finder.isEdge) && look(s).clips.isEmpty ? l : [s] }
     }
 
     /// "all but c2", "everything except the music": what is named, and what of it is left out. Something is only left out of several clips: a title can
@@ -151,7 +158,7 @@ final class Finder {
     func clips(_ j: JSON, strict: Bool = false) throws -> [Clip] {
         var out: [Clip] = [], seen: Set<ID> = []
         if let w = parted(j) { return try less(clips(.string(w.all), strict: strict), .string(w.but), of: .string(w.all)) }
-        var named = try words(j)
+        var named = try parts(j)
         // Who has found nothing to change doesn't mean everything.
         guard !named.isEmpty else { throw CommandError("\(Read.quoted(j)) names no clip. \(roster())") }
         // "all, lane 1": more than all there isn't. (But what isn't there may have been what is to stay.)
@@ -159,8 +166,12 @@ final class Finder {
             if let odd = named.first(where: { "-!".contains($0.prefix(1)) || look($0).clips.isEmpty }) { throw CommandError(missing(odd)) }
             named = [all]
         }
+        // Beside others “last” is the last one of the video, or beside sounds the last of those, and not a song that was made after it.
+        let ends = named.count > 1 ? named.filter(Finder.isEdge) : [], others = ends.isEmpty ? [] : named.filter { !ends.contains($0) }.flatMap { look($0).clips }, isHeard = !others.isEmpty && others.allSatisfy { $0.kind == .audio }
         for w in named {
-            let r = try find(w)
+            let isLast = w.lowercased().contains("last"), end = ends.contains(w) ? edge(w, of: comp.clips.filter { !Carrier.isOne($0) && (!isHeard || !isLast || $0.kind == .audio) }) : nil
+            if isLast, let end, let new = look(w).clips.first, new.id != end.id { call.warn("“\(w)” was read as \(end.label), \(isHeard ? "the last sound" : end.lane == 0 ? "the last one on the main lane" : "which starts last"). \(new.label) was made last.") }
+            let r = try end.map { (clips: [$0], group: false) } ?? find(w)
             if r.clips.isEmpty { throw CommandError(missing(w)) }
             if r.clips.count == 1 { try behind(w, r.clips[0]) }
             // Whatever is named next is in the same place, or it isn't what was meant.

@@ -349,7 +349,7 @@ public enum Adding {
         }
         // (“The video” is all of it, and “on lane 2” is no time.)
         let isPlace = ["on", "above", "ontopof"].contains(Easing.key(k)) && ["lane", "track", "layer"].contains(Op.words(v.text ?? "").first ?? "")
-        if let s = v.text, try isPlace || (try? call.finder(p).time(.string("start of \(s)"))) != nil { call.hush(to: told); return put(s, s) }
+        if let s = v.text, isPlace || (try? call.finder(p).time(.string("start of \(s)"))) != nil { call.hush(to: told); return put(s, s) }
         call.hush(to: told)
         let f = try call.finder(p), found = try f.clips(v), c = f.comp, named = Set(Titles.whole(found, c).map(\.id)), all = found.map { Titles.asOne($0, c) }.sorted { ($0.start, $1.end) < ($1.start, $0.end) }
         var parts: [(from: Clip, to: Clip)] = [], odd: [Clip] = []

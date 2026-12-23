@@ -496,6 +496,37 @@ import VFXRender
         #expect(looks("c3") == ["Golden Reel 100.0 true -"] && !r.all.contains("remove_effect") && r.warnings.contains { $0.hasPrefix("The new look took the place of “Silver” (") && $0.hasSuffix(" on c3 “sunset”: a clip has one look.") } && r.warnings.contains { $0.hasPrefix("A clip has one look, so of those on c2 only “Golden Reel” (") }, "\(r.all)")
     }
 
+    /// The same for what a style puts on, and for a stack.
+    @Test func stylesAndStacksForAPart() throws {
+        let b = try Bench.full(), beach = b.k("c2"), stack = "tealOrange halation filmGrain vignette cinemaBars"
+        /// The clip that was made last.
+        func new() -> String { b.c.clips.max { Int($0.id.dropFirst()) ?? 0 < Int($1.id.dropFirst()) ?? 0 }.map { k in "\(k.kind) “\(k.name)” \(k.effects.map(\.type).joined(separator: " ")) \(k.start.short)–\(k.end.short)" } ?? "" }
+        for (j, says) in [(["op": "style", "style": "black and white"], "“Black & White” blackWhite"), (["op": "style", "style": "moody, vhs"], "“Midnight Blue + Vignette + VHS Tape” chimeraFX vignette vhs"), (["op": "apply_stack", "stack": "Matinee"], "“Matinee” \(stack)")] as [(JSON, String)] {
+            let j = JSON.object((j.object ?? [:]).merging(["clip": "c2", "start": 1, "end": 3]) { a, _ in a }), n = b.c.clips.count, r = b.ok(j)
+            #expect(new() == "adjustment \(says) 6–8" && r.warnings.contains("An effect lasts as long as its clip. For 0:06.00–0:08.00 it is an adjustment clip over c2.") && !r.all.contains("does nothing") && b.k("c2") == beach, "\(new()): \(r.all)")
+            // Sent once more it is there, and all of it is one step.
+            #expect(b.ok(j).message.hasPrefix("Nothing was ") && b.c.clips.count == n + 1)
+            b.ok(["op": "undo"])
+            #expect(b.c.clips.count == n)
+            b.ok(["op": "batch", "ops": [j]])
+            #expect(new() == "adjustment \(says) 6–8")
+            b.ok(["op": "undo"])
+        }
+        #expect(b.ok(["op": "style", "clip": "c2", "style": "vhs", "start": 0, "end": 4]).warnings == ["c2 is 4 s long, so all of it has the effect."] && b.k("c2").effects.map(\.type) == ["vhs"])
+        b.ok(["op": "style", "clip": "c2", "style": "snow", "start": 1, "end": 3])
+        #expect(new() == "solid “Snow” snow 6–8")
+        // Several clips have only the time of the video in common.
+        for (j, says) in [(["op": "style", "style": "warmer, vhs"], "“Grade” chimeraFX vhs"), (["op": "apply_stack", "stack": "Matinee"], "“Teal & Orange” \(stack)")] as [(JSON, String)] {
+            let way = b.no(.object((j.object ?? [:]).merging(["clip": "c2, c3", "start": 1, "end": 3]) { a, _ in a }), "For a part of the video: add_adjustment {").message.components(separatedBy: "add_adjustment ").last ?? ""
+            b.ok(.object((try JSON.parse(String(way.dropLast())).object ?? [:]).merging(["op": "add_adjustment"]) { a, _ in a }))
+            #expect(new() == "adjustment \(says) 1–3", "\(way)")
+        }
+        // A movement has times of its own.
+        #expect(b.ok(["op": "style", "clip": "c5", "style": "pulse", "start": 1, "end": 2]).message.contains("Pulse (1 s at 0:01.00)"))
+        let both = try calls(b.no(["op": "style", "clip": "c5", "style": "pulse, crt", "start": 0.5, "end": 1], "is a call of its own: style {").message)
+        #expect(both.count == 2 && both.map { b.ok($0).message.contains("CRT") } == [true, false])
+    }
+
     /// An effect lasts as long as its clip. With times it is an adjustment clip over that part, or the answer says what does it.
     @Test func timesBesideEffects() throws {
         let b = try Bench.full()

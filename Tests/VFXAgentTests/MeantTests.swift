@@ -136,6 +136,29 @@ import VFXCore
         #expect(b.ok(["op": "set", "clip": "last", "opacity": 50]).message.contains("“Math”"))
     }
 
+    /// “First, last” are the two ends of the video, or of the sounds, and not the song that was made after them.
+    @Test func theFirstAndTheLast() throws {
+        let b = try film(song: false), c = { (n: String) in (try? self.id(n, b)) ?? "" }
+        b.ok(["op": "add_solid", "color": "navy", "duration": 2, "name": "wall"]); b.ok(["op": "add_clip", "media": .string(Material.song.path), "name": "song", "end": "end"])
+        let ends: Set = [c("beach"), c("wall")], main = ends.union([c("street")])
+        func dim(_ j: JSON) -> (dimmed: Set<ID>, r: CommandResult) {
+            let r = b.ok(.object((j.object ?? [:]).merging(["op": "set", "opacity": 40]) { a, _ in a })), l = Set(b.c.clips.filter { $0.prop("opacity").value.number == 40 }.map(\.id))
+            b.ok(["op": "undo"])
+            return (l, r)
+        }
+        for but: JSON in ["first, last", ["first", "last"], .string("\(c("beach")), last"), "the first one and the last one"] { let x = dim(["clip": "main lane", "except": but]); #expect(x.dimmed == main.subtracting(ends), "\(x.r)") }
+        #expect(dim(["clip": "main lane except the first and the last"]).dimmed == main.subtracting(ends))
+        let one = dim(["clip": "all", "except": ["last"]])
+        #expect(!one.dimmed.contains(c("wall")) && one.dimmed.count == 4 && one.r.warnings == ["“last” was read as \(b.k(c("wall")).label), the last one of these clips."], "\(one.r)")
+        for clip: JSON in ["first and last", ["first", "last"], .string("\(c("beach")), last")] { let x = dim(["clip": clip]); #expect(x.dimmed == ends && x.r.warnings == ["“last” was read as \(b.k(c("wall")).label), the last one on the main lane. \(b.k(c("song")).label) was made last."], "\(x.r)") }
+        b.no(["op": "delete_clips", "clip": "first, last"], "“last” can be")
+        b.ok(["op": "add_text", "text": "First and Last", "at": 0, "duration": 1])
+        #expect(dim(["clip": "First and Last"]).dimmed == [c("First and Last")])
+        // Alone it is the one that was made last.
+        b.ok(["op": "add_clip", "media": .string(Material.song.path), "name": "end", "at": 5, "duration": 2]); b.ok(["op": "add_text", "text": "Bye", "at": 0, "duration": 1])
+        #expect(dim(["clip": "last"]).dimmed == [c("Bye")] && b.ok(["op": "set", "clip": .string("\(c("song")), last"), "volume": 50]).data["clips"]?.strings == [c("song"), c("end")])
+    }
+
     /// A name that several clips have, and “last”, can mean one clip or another.
     @Test func whichOneGoes() throws {
         let b = try film(), song = try #require(try b.comp.clips.first { $0.kind == .audio }).id, street = try id("street", b), all = Set(try left(b))

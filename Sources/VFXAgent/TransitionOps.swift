@@ -193,7 +193,7 @@ enum Transitions {
             let ways = (call["at"].map(Read.several) ?? []).map { Motion.end(of: $0) ?? "" }, away = moment.flatMap { t in t < c.frame && !list.contains { $0.start < c.frame } ? "in" : t > late - c.frame && !list.contains { $0.end > late - c.frame } ? "out" : nil }
             let each = all || filled || isRow || titles.count < 2 ? nil : (ways.isEmpty || ways.contains("") ? away : ways.joined(separator: " ")).map { w in w.contains("in") ? w.contains("out") ? "both" : "start" : "end" }
             if let each, let t = moment, ways == [""] { call.warn("\(Show.time(t)) is at neither end of these clips, so the transition is at the \(each) of each of them.") }
-            if let each, let asked, ![each, "both"].contains(asked) { call.warn("“at” and “side” say different things: the transition is at the \(each) of each clip.") }
+            if let each, let asked, ![each, "both"].contains(asked) { call.warn("“at” and “side” say different things: the transition is at \(each == "both" ? "both ends" : "the \(each)") of each clip.") }
             let sided = asked == "both" ? asked : each ?? asked
             // “start” is the usual side: said with all clips, or with every second one, it means their cuts and not the start of the video.
             // So does “both”, when it isn't a fade: each clip goes over into the next.

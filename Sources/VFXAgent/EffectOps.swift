@@ -509,7 +509,7 @@ public enum Effects {
     private static func isNoMask(_ s: String) -> Bool { ["", "none", "no", "off", "all", "false"].contains(Easing.key(s)) }
 
     /// How a stretch of time is called, as the arguments of an adjustment clip.
-    private static let times = ["start": "at", "starttime": "at", "at": "at", "from": "at", "begin": "at", "time": "at", "attime": "at", "end": "end", "endtime": "end", "until": "end", "to": "end", "duration": "duration", "length": "duration", "seconds": "duration", "dur": "duration"]
+    static let times = ["start": "at", "starttime": "at", "at": "at", "from": "at", "begin": "at", "time": "at", "attime": "at", "end": "end", "endtime": "end", "until": "end", "to": "end", "duration": "duration", "length": "duration", "seconds": "duration", "dur": "duration"]
     /// The times among what was said beside effects. Some have such a setting themselves, and “duration” is another word for the delay of an echo, but not beside a start.
     private static func when(_ given: [String: JSON], _ defs: [EffectDef], _ k: Clip, _ f: Finder) -> [String: JSON] {
         // (“Beat 8” and “end”. A clip alone can be something to take colors from.)
@@ -521,7 +521,7 @@ public enum Effects {
         return all.contains { n, _ in defs.allSatisfy { Settings.named(n, nil, $0) == nil } } ? all.filter { n, _ in defs.allSatisfy { Finder.pick(n, $0.allParams) == nil } } : [:]
     }
     /// From when to when it is to be there, by what was said beside it: in seconds from the start of that clip.
-    private static func stretch(_ own: [String: JSON], of k: Clip, _ f: Finder, _ call: Call) throws -> (from: Double, to: Double) {
+    static func stretch(_ own: [String: JSON], of k: Clip, _ f: Finder, _ call: Call) throws -> (from: Double, to: Double) {
         func given(_ w: String) -> (name: String, value: JSON)? { own.sorted { $0.key < $1.key }.first { times[Easing.key($0.key)] == w }.map { ($0.key, $0.value) } }
         let at = given("at"), end = given("end").map { (name: "end", value: $0.value) }, long = try given("duration").map { try f.time($0.value, $0.name, in: k) }
         let t = try Motion.times([at, end].compactMap { $0 }, k, f, note: call.warn), last = end == nil ? nil : t.last
@@ -578,6 +578,19 @@ public enum Effects {
         let isAll = Check.hides(k, at: (start + stop) / 2, f.project, f.comp)
         let under = isAll ? nil : f.comp.clips.first { $0.lane < k.lane && $0.start < stop && $0.end > start && $0.enabled && $0.kind.isVisual && $0.kind != .adjustment }
         return over(list, settings, preset, start, stop, above: k.lane < 0 ? nil : k.id, f, call, "An effect lasts as long as its clip. For \(Show.span(start, stop)) it is an adjustment clip over \(k.id).\(under == nil ? "" : " It changes everything that is below it, not only \(k.id).")")
+    }
+    /// The same for what commands put on: effects, looks, values of a look and stacks.
+    static func part(_ ops: [[String: JSON]], _ call: Call) throws -> Detour? {
+        var list: [Wanted] = [], none: [String: JSON] = [:], values: [String: JSON] = [:]
+        for o in ops {
+            if let s = o["stack"]?.text.flatMap({ PresetRegistry.shared.stack($0) }) { list += s.effects.filter { EffectRegistry.shared[$0.type] != nil }.map { Wanted(name: $0.type, settings: $0.params.mapValues(\.json)) } }
+            else if let n = (o["effect"] ?? o["look"])?.text { list.append(Wanted(name: n, settings: o["settings"]?.object ?? o["strength"].map { ["strength": $0] } ?? [:], preset: o["preset"]?.text)) }
+            else if [nil, "apply_look"].contains(o["op"]?.text) { values.merge(o.filter { $0.key != "op" }) { $1 } }
+        }
+        if values.isEmpty { return list.isEmpty ? nil : try part(&list, &none, nil, inside: false, call) }
+        let fx = listed(list, [:], nil).map { $0.object?.count == 1 ? $0["type"] ?? $0 : $0 }, look: [String: JSON] = ["look": .object(values)]
+        list.append(Wanted(name: ChimeraFX.effect))
+        return try part(&list, &none, nil, look: fx.isEmpty ? look : look.merging(["effect": .array(fx)]) { $1 }, inside: false, call)
     }
     /// The same for a time of the video, as a call.
     private static func meanwhile(_ what: [String: JSON], _ when: [String: JSON], _ f: Finder) -> String {
@@ -2076,6 +2089,9 @@ public enum Effects {
             let other = Words.elsewhere(name, except: "apply_stack")
             if !other.isEmpty { throw CommandError("There is no stack “\(name)”.\(other)") }
             throw CommandError(all.isEmpty ? "There are no effect stacks in this version. Add effects one by one with add_effect." : "There is no stack “\(name)”.\(Words.meant(name, all.map(\.name))) Stacks: \(all.map(\.name).joined(separator: ", ")).")
+        }
+        if let x = try part([["stack": .string(s.name)]], call) {
+            throw Detour(op: x.op, args: x.args.filter { !["stack", "replace"].contains($0.key) }.merging(["name": .string(s.name)]) { a, _ in a }, note: x.note + (replace ? " The effects that the clip has stay under it." : "")).about(try call.projectID())
         }
         let (text, ids, fx, comp, new): (String, [ID], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), all = try f.editable(), clips = once(all.filter(\.kind.isVisual), call)
