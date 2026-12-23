@@ -30,7 +30,7 @@ final class Call {
         var flat: [String: JSON] = [:]
         for (k, v) in command {
             // Some models put the arguments in a box of their own.
-            if ["args", "arguments", "params", "parameters", "input", "kwargs"].contains(Easing.key(k)), op.arg(k) == nil, let o = Call.unpacked(v).object { flat.merge(o) { a, _ in a } } else { flat[k] = v }
+            if ["args", "arguments", "params", "parameters", "input", "kwargs", "actioninput", "toolinput"].contains(Easing.key(k)), op.arg(k) == nil, let o = Call.unpacked(v).object { flat.merge(o) { a, _ in a } } else { flat[k] = v }
         }
         func take(_ a: Arg, _ k: String, _ v: JSON) throws {
             let loose = [.list, .object, .files, .clips, .value, .media].contains(a.kind), value = loose ? Call.unpacked(v) : v

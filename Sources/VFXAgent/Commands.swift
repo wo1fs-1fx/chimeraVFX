@@ -102,8 +102,17 @@ public final class CommandEngine: @unchecked Sendable {
         guard var o = u.object else { throw CommandError("A command is a JSON object like \(Op.find("add_text")?.exampleJSON ?? "{\"op\": …}").") }
         // {"jsonrpc": "2.0", "method": "tools/call", "params": {"name": …, "arguments": {…}}}
         if o["method"]?.text?.hasPrefix("tools/") == true, let inner = o["params"], inner.object != nil { return try understand(inner) }
+        // Whole calls, as the APIs of models have them: {"type": "tool_use", "id": "toolu_1", "name": …, "input": {…}}, {"id": "call_1", "function": {"index": 0, "name": …, "arguments": {…}}}.
+        // The number and the kind of the call are no arguments: “id” would be a clip.
+        let ofTheCall = ["id", "call_id", "index", "type", "status"]
+        if let t = o["type"]?.text, ["function", "functioncall", "tooluse", "toolcall"].contains(Easing.key(t)) { for k in ofTheCall { o[k] = nil } }
         // {"command": {"op": …}}: a command in a box.
-        for k in ["function", "command", "op", "tool", "call"] { if let inner = o[k].map({ Call.unpacked($0) })?.object { o[k] = nil; return try understand(.object(inner.merging(o) { a, _ in a })) } }
+        for k in ["function", "command", "op", "tool", "call", "function_call", "functionCall", "tool_call"] {
+            guard var inner = o[k].map({ Call.unpacked($0) })?.object else { continue }
+            o[k] = nil
+            if inner["name"] != nil, (inner["arguments"] ?? inner["args"]) != nil { for k in ofTheCall { o[k] = nil; inner[k] = nil } }
+            return try understand(.object(inner.merging(o) { a, _ in a }))
+        }
         for k in ["op", "command", "tool", "action", "cmd", "method", "function", "tool_name", "operation", "name"] {
             guard let name = o[k]?.text, k != "name" || o["arguments"] != nil || o["args"] != nil || o["input"] != nil || o["parameters"] != nil else { continue }
             guard let op = Op.find(name) else {
@@ -111,7 +120,7 @@ public final class CommandEngine: @unchecked Sendable {
                 let line = Line.split(name)
                 o[k] = nil
                 if line.count > 1, Op.find(line[0]) != nil { return try understand(.object(try Line.command(line).merging(o) { a, _ in a })) }
-                for box in ["arguments", "args", "input", "parameters", "params"] { if let inner = o[box].map({ Call.unpacked($0) })?.object { o[box] = nil; o.merge(inner) { a, _ in a } } }
+                for box in ["arguments", "args", "input", "parameters", "params", "action_input", "tool_input"] { if let inner = o[box].map({ Call.unpacked($0) })?.object { o[box] = nil; o.merge(inner) { a, _ in a } } }
                 guard name.utf8.count < 400, let h = Habits.command(name, &o) else { throw CommandError(unknown(name)) }
                 return (h.op, o, h.note)
             }
