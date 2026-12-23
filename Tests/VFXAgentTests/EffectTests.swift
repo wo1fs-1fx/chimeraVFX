@@ -516,6 +516,26 @@ import VFXRender
 
     // MARK: Movement
 
+    /// What `set` takes for an effect moves by the same word. Where it isn't there yet both calls of the answer work as they stand.
+    @Test func effectsMoveByTheWordsForThem() throws {
+        let b = try Bench.colors()
+        for (word, type, id, to, end) in [("blur", "gaussianBlur", "radius", 40, 40), ("glow", "glow", "amount", 80, 80), ("vignette.amount", "vignette", "amount", 60, 60), ("grain", "filmGrain", "amount", 60, 60), ("brightness", "colorAdjust", "exposure", 40, 0.8)] as [(String, String, String, Double, Double)] {
+            let r = b.no(["op": "animate", "clip": "c1", "property": .string(word), "from": 0, "to": .number(to), "duration": 1], "has no “\(word)” yet: it comes from an effect. First add_effect {")
+            for c in try calls(r.message) { b.ok(c) }
+            let e = b.k("c1").effects.last
+            #expect(e?.type == type && e?.params[id]?.keys.map(\.v.number) == [0, end], "\(word): \(String(describing: e))")
+            b.ok(["op": "clear_animation", "clip": "c1", "property": .string(word)])
+            #expect(b.k("c1").effects.last?.params[id]?.keys.isEmpty ?? true)
+        }
+        b.ok(["op": "set", "clip": "c1", "at": 1, "set": ["blur": 10, "saturation": -100]]); b.ok(["op": "animate", "clip": "c1", "property": "Film Grain", "to": 10])
+        #expect(b.k("c1").effects.map { $0.params.values.filter { $0.keys.count == 2 }.count } == [1, 0, 0, 1, 1])
+        // No effect is put on to take its movement off, or on a sound.
+        let full = try Bench.full()
+        for r in [b.no(["op": "clear_animation", "clip": "c2", "property": "glow"], "has no “glow”"), full.no(["op": "animate", "clip": "c6", "property": "blur", "from": 9, "to": 0], "has no “blur”")] { #expect(!r.message.contains("add_effect"), "\(r)") }
+        for c in try calls(full.no(["op": "animate", "clip": "all", "property": "grain", "from": 0, "to": 50], "First add_effect {\"clip\": \"all\"").message) { full.ok(c) }
+        #expect(try full.comp.clips.allSatisfy { $0.kind == .audio || $0.effects.last?.params["amount"]?.keys.count == 2 })
+    }
+
     @Test func animates() throws {
         let b = try Bench.colors()
         b.ok(["op": "animate", "clip": "c1", "property": "scale", "from": "80%", "to": 120, "ease": "snappy"])

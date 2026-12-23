@@ -766,6 +766,11 @@ final class Finder {
     /// `value` helps where a word means two things: an outline of 4 is its width, an outline of "red" its color.
     func slot(_ name: String, _ c: Clip, value: JSON? = nil) throws -> Slot {
         if let s = Finder.slot(name, c, value: value, note: call.warn) { return s }
+        // What comes from an effect moves as soon as that is there.
+        let head = name.split(separator: ".").first.map(String.init) ?? name
+        if ["animate", "set_expression"].contains(call.op.name), c.kind.isVisual, Finder.effect(head, c) == nil, let id = Setter.effect(for: head)?.id ?? (head == name ? nil : EffectRegistry.shared[head]?.id) {
+            throw UnknownProperty(clip: c, name: name, near: nil, all: [], way: "it comes from an effect. First \(Show.call("add_effect", ["clip": call["clip"] ?? .string(c.id), "effect": .string(id)])), then \(call.again([:])).")
+        }
         var words = c.specs.map(\.id)
         for e in c.effects { if let d = EffectRegistry.shared[e.type] { words += d.allParams.map { "\(e.type).\($0.id)" } } }
         if let m = c.masks.first { words += ClipProps.mask.map { "\(m.id).\($0.id)" } }
@@ -795,13 +800,14 @@ final class Finder {
             if parts.count > 2, let i = side(last), let whole = Finder.slot(parts.dropLast().joined(separator: "."), c, note: note), whole.spec.kind == .point, whole.part == nil {
                 return Slot(owner: whole.owner, spec: whole.spec, part: i, name: whole.name + (i == 0 ? ".x" : ".y"))
             }
-            if let e = effect(head, c) { return of(e, last, note: note) }
+            if let e = effect(head, c) ?? Setter.effect(for: head).flatMap({ m in c.effects.last { $0.type == m.id } }) { return of(e, last, note: note) }
             if let m = c.masks.first(where: { $0.id == head || Easing.key($0.name) == Easing.key(head) }) { return of(m, last) }
             return nil
         }
         // The angle of a generated picture is the one in it: turned as a whole its corners would be empty.
         if c.kind == .solid, Easing.key(last) == "angle", let g = c.effects.first, EffectRegistry.shared[g.type]?.kind == .generator, let s = of(g, last, note: note) { return s }
         if let s = own(last, c, value: value) { return s }
+        if let m = Setter.effect(for: last), let e = c.effects.last(where: { $0.type == m.id }), let s = of(e, m.amount, note: note) { return s }
         // "glow amount", or just "threshold" when only one effect has such a setting.
         let k = Easing.key(last)
         for e in c.effects where k.hasPrefix(Easing.key(e.type)) && k.count > Easing.key(e.type).count {
@@ -1028,7 +1034,9 @@ struct UnknownProperty: Error, CustomStringConvertible {
     let clip: Clip, name: String, near: String?, all: [String]
     /// "style": "chrome", which is no style of letters.
     var style: String?
-    var description: String { "\(clip.label) is \(clip.article) clip and has no “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "") It has: \(all.joined(separator: ", "))." }
+    /// How it gets that.
+    var way: String?
+    var description: String { way.map { "\(clip.label) has no “\(name)” yet: \($0)" } ?? "\(clip.label) is \(clip.article) clip and has no “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "") It has: \(all.joined(separator: ", "))." }
     var short: String {
         if let style, Editing.isStyle(.string(style)) { return "“style” isn't a property of \(clip.article) clip, so “\(style)” was left out. To give it that look: \(Show.call("style", ["clip": .string(clip.id), "style": .string(style)]))." }
         return "“\(name)” isn't a property of \(clip.article) clip, so it was ignored.\(near.map { " Did you mean “\($0)”?" } ?? "") get_clip shows them all."

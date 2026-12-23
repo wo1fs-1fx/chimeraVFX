@@ -135,6 +135,29 @@ import VFXCore
         #expect(b.ok(["op": "apply_motion", "clip": .string(text), "motion": "fade in", "amount": 2]).warnings.contains("“Fade In” has only one strength, so “amount” was left out."))
     }
 
+    /// What belongs to an end of the clip, or to all of it, isn't where “at” says. What the call in the answer makes is.
+    @Test func aTimeForWhatHasItsOwn() throws {
+        let (b, id) = try film(), text = b.ok(["op": "add_text", "text": "Hello", "at": 1, "duration": 3]).clip, song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "at": 0, "duration": 4]).clip
+        func apply(_ clip: ID, _ motion: String, _ at: Double) -> [String] {
+            let r = b.ok(["op": "apply_motion", "clip": .string(clip), "motion": .string(motion), "at": .number(at)])
+            b.ok(["op": "undo"])
+            return r.warnings
+        }
+        for (clip, motion, at, name, ends) in [(id, "zoom in", 3, "scale", [100, 120]), (id, "slow pull out", 3, "scale", [120, 100]), (text, "fade out", 2, "opacity", [100, 0]), (text, "pop", 2, "scale", [100, 100]), (song, "fade out", 1, "volume", [100, 0])] as [(ID, String, Double, String, [Double])] {
+            let said = apply(clip, motion, at)
+            #expect(said.count == 1 && said[0].hasPrefix("“at” was left out: "), "\(motion): \(said)")
+            for c in try calls(said[0]) { b.ok(c) }
+            let k = try keys(b, clip, name)
+            #expect(try b.clip(clip).prop(name).keys.first?.t == at && [k.first, k.last] == ends, "\(motion): \(k)")
+            b.ok(["op": "undo"])
+        }
+        // Two clocks: the text is there from 1 to 4. Where it is anyway nothing is said, and a time is only read for what uses it.
+        for (motion, at) in [("zoom in", 1), ("pop", 0), ("fade out", 2.5), ("fade out", 3.6), ("fade in, fade out", 1), ("fade in, pulse", 2)] as [(String, Double)] { #expect(!apply(text, motion, at).contains { $0.contains("“at”") }, "\(motion) \(at)") }
+        #expect(apply(text, "slide in", 3.4) == ["“at” was left out: Slide from Left is how a clip arrives, so it is at its start."])
+        let r = b.ok(["op": "batch", "commands": [["op": "apply_motion", "clip": .string(id), "motion": "zoom in", "at": 3]]])
+        #expect(r.warnings.contains { $0.hasSuffix("“at” was left out: Zoom In is how a clip arrives, so it is at its start.") }, "\(r.all)")
+    }
+
     // MARK: Arriving
 
     /// A fade that is asked for beside a movement took its place: there is one way to arrive.

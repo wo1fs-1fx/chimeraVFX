@@ -541,6 +541,25 @@ enum Read {
         return v
     }
 
+    /// A place on the frame in parts of 1, as many tools count it, in percent: 0.5, 0.85 is in the middle, near the bottom. Half a pixel is never meant. (0 and 1
+    /// alone can be pixels.) `all` are the places that belong together, as those of one movement.
+    static func parts(_ j: JSON, of all: [JSON], _ name: String, note: (String) -> Void) -> JSON {
+        func sides(_ j: JSON) -> [JSON] {
+            if j.text != nil, j.double == nil { return numbers(j)?.map { $0.unit.isEmpty ? .number($0.value) : .string("\($0.value.short)\($0.unit)") } ?? [j] }
+            return j.array ?? (j.object == nil ? [j] : [j.first("x"), j.first("y")].compactMap { $0 })
+        }
+        // (“+0.5” is so much more than now.)
+        func plain(_ j: JSON) -> Double? { number(j).flatMap { $0.unit.isEmpty ? j.text?.contains("+") ?? false ? .infinity : $0.value : nil } }
+        let flat = all.map(sides), n = flat.joined().compactMap(plain), own = sides(j)
+        guard n.contains(where: { $0 != $0.rounded() }), n.allSatisfy((0...1).contains), !flat.joined().contains(where: { number($0)?.unit == "px" }), own.count < 3 else { return j }
+        if let one = flat.first(where: { $0.contains { plain($0).map { $0 != $0.rounded() } ?? false } }), case let v = one.compactMap(plain) {
+            let k = Easing.key(name), from = one.count > 1 ? "top left corner" : k.contains("y") || k == "top" ? "top edge" : "left edge"
+            note("“\(name)” counts in pixels from the middle of the frame, so \(all.count > 1 ? "places like " : "")\(v.map(\.short).joined(separator: ", ")) \(all.count > 1 ? "were" : "was") read as part of the frame, from its \(from): \(v.map { ($0 * 100).tidy.short }.joined(separator: ", "))%.")
+        }
+        let new = own.map { x in plain(x).map { .string("\(($0 * 100).tidy.short)%") } ?? x }
+        return new.count == 1 ? new[0] : .array(new)
+    }
+
     /// What players and phone apps leave free of their own buttons begins this far from the edges.
     static func margins(_ frame: Vec2) -> (side: Double, top: Double, bottom: Double) {
         let tall = frame.y > frame.x * 1.3

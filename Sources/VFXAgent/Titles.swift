@@ -245,7 +245,7 @@ enum Titles {
     }
 
     private static func set(_ what: Common, _ name: String, _ v: JSON, _ title: [Clip], named: [ID], _ s: Setter, _ f: Finder, in p: inout Project) throws -> String? {
-        let c = f.comp, parts = free(title, c), from = parts.map(\.start).min() ?? 0, to = parts.map(\.end).max() ?? 0
+        let c = f.comp, parts = free(title, c), from = parts.map(\.start).min() ?? 0, to = parts.map(\.end).max() ?? 0, v = what == .place ? Read.parts(v, of: [v], name, note: s.call.warn) : v
         guard let first = parts.first else { return nil }
         let carrier = Carrier.of(parts)
         if what == .turn || what == .place && carrier != nil || what == .scale && carrier?.prop("scale").isAnimated ?? false {

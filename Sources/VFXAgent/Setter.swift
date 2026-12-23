@@ -251,7 +251,8 @@ struct Setter {
         if slot.spec.id == "timeRemap" { throw CommandError("“timeRemap” only works with keyframes. For slow motion set “speed”; for ramps and freezes use speed_ramp and freeze_frame.") }
         var prop = slot.prop(k)
         let old = prop.keys.isEmpty ? prop.value : prop.keyed(at: 0, path: false)
-        let value = slot.spec.id == "position" && slot.part == nil && slot.owner == .clip ? corner(value, size: f.scene(k).size, letters: k.kind == .text, c) ?? value : value
+        let isPlace = slot.spec.id == "position" && slot.owner == .clip, place = isPlace ? Read.parts(value, of: [value], name, note: call.warn) : value
+        let value = isPlace && slot.part == nil ? corner(place, size: f.scene(k).size, letters: k.kind == .text, c) ?? place : place
         let read = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), more: true, note: call.warn), over: old), new = flips ? read : Setter.facing(read, value, slot, k, note: call.warn)
         if slot.spec.id == "text", slot.owner == .clip, !prop.keys.isEmpty, let r = try Titles.recount(k, new.text, c, call, in: &p) { return r.isEmpty ? nil : r }
         if !prop.keys.isEmpty {
@@ -702,6 +703,12 @@ struct Setter {
         "vignette": ("vignette", "amount"), "grain": ("filmGrain", "amount"), "sharpen": ("sharpen", "amount"), "exposure": ("colorAdjust", "exposure"), "brightness": ("colorAdjust", "exposure"), "contrast": ("colorAdjust", "contrast"),
         "saturation": ("colorAdjust", "saturation"), "temperature": ("colorAdjust", "temperature"), "highlights": ("colorAdjust", "highlights"), "shadows": ("colorAdjust", "shadows"), "vibrance": ("colorAdjust", "vibrance"),
     ]
+
+    /// The same for all who ask for a property: "blur" and "Gaussian Blur" are the radius of one.
+    static func effect(for name: String) -> (id: String, amount: String)? {
+        let k = Easing.key(name)
+        return effects[k] ?? effects.values.first { $0.id != "colorAdjust" && Easing.key($0.id) == k }
+    }
 
     /// Names that `set` has a use for, whatever kind of clip it is, in small letters.
     static let known = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.map { Easing.key($0.id) } + effects.keys + ["speed", "playbackspeed", "start", "starttime", "duration", "length", "name", "blend", "blendmode", "fit", "lane", "track", "muted", "locked", "enabled",
