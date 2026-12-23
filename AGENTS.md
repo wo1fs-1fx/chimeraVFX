@@ -46,10 +46,10 @@ Other clients (`mcpServers` JSON):
 { "mcpServers": { "chimeravfx": { "command": "/Applications/chimeraVFX.app/Contents/Helpers/chimeravfx", "args": ["mcp"] } } }
 ```
 
-Tools: `guide`, `help`, `list_projects`, `create_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `analyze_media`, `cut_to_beat`, `add_clip`, `add_title`, `add_text`, `add_shape`, `add_generator`, `get_clip`, `set`, `trim`, `split`, `move`, `duplicate`, `delete_clips`, `delete_range`, `fit_media`, `speed_ramp`, `freeze_frame`, `animate`, `apply_motion`, `track`, `list_effects`, `describe_effect`, `add_effect`, `set_effect`, `remove_effect`, `style`, `apply_look`, `add_transition`, `add_captions`, `remove_silence`, `match_loudness`, `duck_music`, `render_frame`, `contact_sheet`, `check`, `export_video`, `export_status`, `batch`.
+Tools: `guide`, `help`, `list_projects`, `create_project`, `update_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `analyze_media`, `cut_to_beat`, `add_clip`, `add_title`, `add_text`, `add_shape`, `add_generator`, `get_clip`, `set`, `trim`, `split`, `move`, `duplicate`, `delete_clips`, `delete_range`, `fit_media`, `speed_ramp`, `freeze_frame`, `animate`, `apply_motion`, `track`, `list_effects`, `describe_effect`, `add_effect`, `set_effect`, `remove_effect`, `style`, `apply_look`, `add_transition`, `add_captions`, `remove_silence`, `match_loudness`, `duck_music`, `render_frame`, `contact_sheet`, `check`, `export_video`, `export_status`, `batch`.
 
 Every other command can be called by its name too, or inside `batch`. For small models `"args": ["mcp", "--tools", "basic"]` shows
-only `guide`, `list_projects`, `create_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `cut_to_beat`, `add_clip`, `add_title`, `add_text`, `add_generator`, `set`, `trim`, `split`, `move`, `delete_clips`, `delete_range`, `fit_media`, `animate`, `apply_motion`, `list_effects`, `add_effect`, `style`, `apply_look`, `add_transition`, `render_frame`, `contact_sheet`, `check`, `export_video`, `batch`. `--tools all` shows every command, `--tools add_clip,set,render_frame` just these. Pictures come back as images. The
+only `guide`, `list_projects`, `create_project`, `update_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `cut_to_beat`, `add_clip`, `add_title`, `add_text`, `add_generator`, `set`, `trim`, `split`, `move`, `delete_clips`, `delete_range`, `fit_media`, `animate`, `apply_motion`, `list_effects`, `add_effect`, `style`, `apply_look`, `add_transition`, `render_frame`, `contact_sheet`, `check`, `export_video`, `batch`. `--tools all` shows every command, `--tools add_clip,set,render_frame` just these. Pictures come back as images. The
 name of the client is the author of its changes.
 
 **HTTP.** While the app is open it listens on `127.0.0.1:47830`, or the next free port; `chimeravfx serve` does the same without the
@@ -309,8 +309,8 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `help` | `command?` | All commands, or everything about one |
 | `list_projects` | `query?` | All projects, the newest first |
 | `create_project` | `name`, `format?`, `width?`, `height?`, `fps?`, `background?` | Makes a project: a video with an empty timeline |
-| `read_project` | `detail?`, `from?`, `to?` | The timeline as text: lanes from top to bottom with their clips, effects, animation, markers, media and problems |
-| `update_project` | `name?`, `format?`, `width?`, `height?`, `fps?`, `background?`, `range?`, `notes?`, `magnetic?`, `shutter?` | Changes the name, frame size, frame rate, background, export range or notes of a project |
+| `read_project` | `detail?`, `from?`, `to?` | The timeline as text: lanes from top to bottom with clips, effects, animation, media and problems |
+| `update_project` | `name?`, `format?`, `width?`, `height?`, `fps?`, `background?`, `range?`, `notes?`, `magnetic?`, `shutter?` | Changes a project: frame size, name, frame rate, background… |
 | `duplicate_project` | `name?` | Copies a project, to try something without touching the original |
 | `delete_project` |  | Moves a project to the Trash. Media files stay where they are |
 | `save` |  | Not needed: every change is saved at once and can be undone |
@@ -324,7 +324,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 
 | command | arguments | what it does |
 |---|---|---|
-| `import_media` | `files`, `describe?`, `convert?` | Brings videos, pictures, sound files or whole folders into a project, and says what is in them. add_clip then puts them on the timeline |
+| `import_media` | `files`, `describe?`, `convert?` | Brings videos, pictures, sound or whole folders into a project, and says what is in them. add_clip then puts them on the timeline |
 | `list_media` | `query?` | The media of a project with sizes, lengths and what they show |
 | `look_at_media` | `media?`, `time?`, `count?` | A picture of a media file: frames from all of a video side by side, or one moment; of several files ("all") a row each. Look before you cut |
 | `analyze_media` | `media?`, `find?`, `language?`, `markers?`, `bpm?` | Finds the beats and loud parts of music; the shots of a video, what they show and its best moments; pauses, speech and what is said |
@@ -337,19 +337,19 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 |---|---|---|
 | `add_clip` | `media`, `at?`, `after?`, `before?`, `lane?`, `how?`, `in?`, `out?`, `duration?`, `end?`, `speed?`, `volume?`, `fit?`, `motion?`, `effect?` | Puts media on the timeline: at the end of the main lane, or where you say. Several files follow each other. Sound goes below, from the start. Properties like scale or opacity can be given too |
 | `add_text` | `text`, `at?`, `duration?`, `end?`, `position?`, `size?`, `color?`, `font?`, `motion?`, `lane?`, `effect?` | Puts text over the video. Any text property can be given: size, font, weight, color, position, strokeWidth, boxColor… |
-| `add_title` | `title?`, `texts?`, `at?`, `duration?`, `end?`, `position?`, `scale?`, `color?`, `lane?` | Puts a designed, animated title on the video: lower thirds, openers, captions, credits (list_titles) |
+| `add_title` | `title?`, `texts?`, `at?`, `duration?`, `end?`, `position?`, `scale?`, `color?`, `lane?` | Puts a designed, animated title on the video: lower thirds, openers, captions, credits |
 | `list_titles` | `query?` | The title designs with their fields |
 | `add_shape` | `shape?`, `at?`, `duration?`, `end?`, `position?`, `size?`, `from?`, `to?`, `fill?`, `stroke?`, `strokeWidth?`, `motion?`, `lane?` | Puts a shape over the video: rectangle, ellipse, line, arrow, star, heart, bubble… Any shape property can be given |
 | `add_solid` | `color?`, `duration?`, `at?`, `after?`, `before?`, `lane?`, `how?`, `end?` | Puts a full frame of one color on the timeline, for backgrounds and pauses |
 | `add_adjustment` | `effect?`, `look?`, `at?`, `duration?`, `end?`, `lane?` | Puts an adjustment clip on top: its effects change everything below it |
 | `add_generator` | `generator`, `settings?`, `preset?`, `at?`, `duration?`, `end?`, `after?`, `before?`, `lane?`, `how?` | Puts a moving picture on the timeline that needs no file: gradient, clouds, aurora, starfield, synthHorizon, neonTunnel, confetti, audioBars, countdown… (list_effects, kind generator) |
-| `set` | `clip`, `set?`, `at?` | Changes properties of one or many clips: position, scale, rotation, opacity, volume, crop…, text and shape properties, name, blend, fit, speed (0.5: slow motion), start, duration, lane, muted, enabled, parent… |
+| `set` | `clip`, `set?`, `at?` | How loud: volume 50 is half as loud. How fast: speed 0.5 is half speed, slow motion. And position, scale, rotation, opacity, crop…, text and shape properties, name, blend, fit, start, duration, lane, muted, enabled, parent… of clips |
 | `get_clip` | `clip` | Everything about a clip: times, source, all properties with units, keyframes, effects with their settings |
 | `split` | `at`, `clip?` | Cuts clips in two at one or more times. The left part keeps its id |
 | `trim` | `clip`, `start?`, `end?`, `duration?`, `in?`, `out?`, `ripple?` | Makes a clip shorter or longer: what is between its new start and end stays. To take a piece out of the middle use delete_range |
 | `move` | `clip`, `to?`, `by?`, `after?`, `before?`, `lane?` | Moves clips to another time, place in the row or lane |
 | `delete_clips` | `clip`, `ripple?` | Removes clips. The main lane closes the gap |
-| `delete_range` | `from`, `to`, `keep?` | Cuts a piece out of the video, like a mistake in the middle: from one time to another, on all lanes. What comes after closes up |
+| `delete_range` | `from`, `to`, `keep?` | Cuts a piece out of the middle of the video, on all lanes. What comes after closes up |
 | `duplicate` | `clip`, `to?`, `count?`, `lane?` | Copies clips with everything on them |
 | `slip` | `clip`, `by?`, `in?` | Shows an earlier or later part of the file without moving the clip |
 | `set_lane` | `lane`, `name?`, `hidden?`, `muted?`, `locked?` | Names, hides, mutes or locks a whole lane |
@@ -365,7 +365,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 
 | command | arguments | what it does |
 |---|---|---|
-| `animate` | `clip`, `property`, `from?`, `to?`, `start?`, `end?`, `duration?`, `ease?`, `keyframes?`, `loop?` | Moves a property from one value to another with keyframes: position, scale, opacity, rotation, volume, reveal, any effect setting |
+| `animate` | `clip`, `property`, `from?`, `to?`, `start?`, `end?`, `duration?`, `ease?`, `keyframes?`, `loop?` | Moves a property from one value to another with keyframes |
 | `ease` | `clip`, `property?`, `ease?`, `influence?`, `speed?`, `keyframe?`, `side?` | Changes how existing keyframes speed up and slow down |
 | `rove` | `clip`, `keyframes?` | Spreads the middle keyframes of a position in time, so that the movement runs through them at an even speed, as in one single move. Where they are stays |
 | `clear_animation` | `clip`, `property?` | Removes keyframes and expressions; the clip stays as it is in its middle |
@@ -380,7 +380,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 
 | command | arguments | what it does |
 |---|---|---|
-| `list_effects` | `query?`, `kind?`, `category?` | Searches the library: effects, generators, transitions, sound effects, motions, titles, looks, stacks. Without a query it lists the names by category |
+| `list_effects` | `query?`, `kind?`, `category?` | Searches the library of effects, transitions, motions, titles, looks… Without a query it lists the names by category |
 | `describe_effect` | `effect` | All settings of an effect, generator or transition with their ranges, its presets, and an example |
 | `add_effect` | `clip`, `effect`, `settings?`, `preset?`, `mask?`, `called?` | Puts a filter on clips: vhs, crt, filmGrain, oilPaint, comicBook, halftone, dither, digitalGlitch, glow, gaussianBlur, vignette, kaleidoscope and 260 more (list_effects). Colors: apply_look |
 | `set_effect` | `clip`, `effect?`, `settings?`, `preset?`, `enabled?`, `mask?`, `at?`, `called?` | Changes an effect that is on a clip, or switches it off and on |
@@ -390,7 +390,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `apply_stack` | `clip`, `stack`, `replace?` | Puts several effects that make one look together on clips (list_effects with kind stacks) |
 | `style` | `style`, `clip?`, `replace?`, `exact?` | Gives clips a look or a movement in plain words: puts on what fits in the library |
 | `list_looks` | `query?` | The color grades (ChimeraFX looks): ours and the ones the user saved |
-| `apply_look` | `clip`, `look?`, `strength?`, `exposure?`, `contrast?`, `saturation?`, `temperature?`, `teal_orange?`, `fade?`, `grain?`, `vignette?`, `glow?`, `black_white?` | Changes the colors of clips with a ChimeraFX look: by name, as JSON, or made from simple values. Filters like VHS: add_effect |
+| `apply_look` | `clip`, `look?`, `strength?`, `exposure?`, `contrast?`, `saturation?`, `temperature?`, `teal_orange?`, `fade?`, `grain?`, `vignette?`, `glow?`, `black_white?` | Changes the colors of clips, with a look or by simple values. Filters like VHS: add_effect |
 | `add_mask` | `clip`, `shape?`, `center?`, `size?`, `feather?`, `rotation?`, `round?`, `inverted?`, `mode?`, `effect?`, `path?` | Shows only a part of a clip, or limits an effect to it. Sizes and places are in percent of the clip's picture |
 | `set_mask` | `clip`, `mask?`, `set?` | Changes a mask: center, size, feather, rotation, round, expansion, opacity, inverted, mode, enabled |
 | `remove_mask` | `clip`, `mask?` | Takes a mask off clips |
@@ -425,7 +425,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 |---|---|---|
 | `render_frame` | `at?`, `width?`, `file?`, `transparent?` | A picture of the video at a moment, and in words what is on screen. Look at your work with it |
 | `contact_sheet` | `count?`, `from?`, `to?` | The whole video at a glance: one small picture for each shot, with times |
-| `check` | `quick?` | Looks for problems people would notice: black gaps, unreadable text, missing files, broken effects, distorted sound. Do this before exporting |
+| `check` | `quick?` | Looks for problems people would notice: black gaps, unreadable text, missing files, distorted sound. Do this before exporting |
 | `export_video` | `file?`, `format?`, `quality?`, `size?`, `fps?`, `max_mb?`, `from?`, `to?`, `audio?`, `transparent?`, `overwrite?`, `wait?`, `clip?` | Writes the video to a file, in ~/Movies/chimeraVFX without a path. Long ones go on in the background: export_status |
 | `export_status` | `export?`, `wait?` | How far exports are |
 | `cancel_export` | `export?` | Stops an export |

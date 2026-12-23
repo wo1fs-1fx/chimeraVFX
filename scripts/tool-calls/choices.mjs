@@ -1,9 +1,9 @@
-// Single choices: one plain request each, and only the first thing that the model does counts. Does it take the right tool, with the right arguments?
+// Single choices: one plain request each, and only the first tool that the model takes counts. Is it the right one, with the right arguments?
 //
 //   node scripts/tool-calls/run.mjs --tasks scripts/tool-calls/choices.mjs --model qwen3.5:2b --repeat 3
 //
-// Every request is about the same small video, and the model is told what is in it, as an app would do in a chat. So it needn't look first, a round
-// is short, and most requests need something that was said before: “the stripes” are c5.
+// Every request is about the same small video, and the model is told what is in it, as an app would do in a chat. So it needn't look first (it may,
+// for up to three turns), a round is short, and most requests need something that was said before: “the stripes” are c5.
 //
 // Each has two checks. The first: it called a right tool. All that would be right count, another way that came to the same does too, and a look at
 // the project beside it doesn't hurt. The second: it came to what was wanted, and to nothing else. That is read from the project, not from the words
@@ -16,23 +16,23 @@ import { join } from 'node:path'
 // MARK: The video that all of them are about
 
 const setup = clips => [
-  ['create_project', { name: 'Trip' }],
-  ['add_clip', { project: 'trip', media: `${clips}/coast.mp4` }],
-  ['add_generator', { project: 'trip', generator: 'clouds', duration: 40 }],
-  ['add_generator', { project: 'trip', generator: 'stripes', duration: 40 }],
-  ['add_text', { project: 'trip', text: 'Good morning', at: 1, duration: 3 }],
-  ['add_clip', { project: 'trip', media: `${clips}/song.wav` }],
-  ['import_media', { project: 'trip', files: [`${clips}/zebra25.mp4`] }],
-  ['add_effect', { project: 'trip', clip: 'Stripes', effect: 'glow', settings: { amount: 37 } }],
+  ['create_project', { name: 'Orchard' }],
+  ['add_clip', { project: 'orchard', media: `${clips}/coast.mp4` }],
+  ['add_generator', { project: 'orchard', generator: 'clouds', duration: 40 }],
+  ['add_generator', { project: 'orchard', generator: 'stripes', duration: 40 }],
+  ['add_text', { project: 'orchard', text: 'Good morning', at: 1, duration: 3 }],
+  ['add_clip', { project: 'orchard', media: `${clips}/song.wav` }],
+  ['import_media', { project: 'orchard', files: [`${clips}/zebra25.mp4`] }],
+  ['add_effect', { project: 'orchard', clip: 'Stripes', effect: 'glow', settings: { amount: 37 } }],
   // (Fails when the ids aren't those below any more.)
-  ['get_clip', { project: 'trip', clip: 'c2, c3, c5, c7, c9' }],
+  ['get_clip', { project: 'orchard', clip: 'c2, c3, c5, c7, c9' }],
 ]
 
 /// What is told about it is what read_project says.
 export const system = `You are the assistant in a video editor. You do what you are asked with the tools you have. When no tool is needed, or none can do it, you say so in words.
 
 This project is open. This is how it is right now, so there is no need to read it first:
-Trip (project trip): 1920×1080, 30 fps, 1:26.00 long, 5 clips
+Orchard (project orchard): 1920×1080, 30 fps, 1:26.00 long, 5 clips
   lane 1:
     c7 text “Good morning” 0:01.00–0:04.00
   main lane:
@@ -68,14 +68,14 @@ const plain = s => (s || '').normalize('NFC').replace(/[“”„«»]/g, '"').r
 
 /// The timeline afterwards, with what the checks ask it.
 function look(home) {
-  const all = projects(home), trip = all.find(p => p.name === 'Trip'), clips = main(trip).clips, named = n => clips.filter(c => c.name === n)
+  const all = projects(home), orchard = all.find(p => p.name === 'Orchard'), clips = main(orchard).clips, named = n => clips.filter(c => c.name === n)
   const text = words => clips.find(c => c.kind === 'text' && plain(c.props?.text) === words)
   return {
     all, clips, named, one: n => named(n)[0],
     /// Everything but the clips with these names is as it was, nothing was added, and not more than one step was taken back.
-    same: (...names) => clips.filter(c => !names.includes(c.name)).map(line).sort().join() === before.filter(b => !names.some(n => b.startsWith(n))).sort().join() && trip.media.length === 3,
+    same: (...names) => clips.filter(c => !names.includes(c.name)).map(line).sort().join() === before.filter(b => !names.some(n => b.startsWith(n))).sort().join() && orchard.media.length === 3,
     /// All that was there is as it was. Something can be new.
-    kept: before.every(b => clips.some(c => line(c) === b)) && trip.media.length === 3,
+    kept: before.every(b => clips.some(c => line(c) === b)) && orchard.media.length === 3,
     /// The clips of the main lane in their order: “coast 0-2, coast 2-6”.
     row: clips.filter(c => !c.lane).sort((a, b) => a.start - b.start).map(c => `${c.name} ${short(c.start)}-${short(end(c))}`).join(', '),
     /// From when to when these words show. (A designed title is several clips with the same link.)
@@ -84,7 +84,7 @@ function look(home) {
     below: words => { let y = 0; for (let c = text(words); c; c = clips.find(x => x.id === c.parent)) y += [c.props?.position?.value ?? c.props?.position ?? 0].flat()[1] || 0; return y },
     changes: [
       ...before.filter(b => !clips.some(c => line(c) === b)).map(b => `without “${b}”`), ...clips.map(line).filter(l => !before.includes(l)).map(l => `with “${l.slice(0, 80)}”`),
-      ...all.filter(p => p !== trip).map(p => `with a project “${p.name}” of ${main(p).width}x${main(p).height}`),
+      ...all.filter(p => p !== orchard).map(p => `with a project “${p.name}” of ${main(p).width}x${main(p).height}`),
     ].join(', '),
   }
 }
@@ -196,7 +196,9 @@ const requests = [
 ]
 
 export default ({ clips }) => requests.map(({ name, prompt, right, came }) => ({
-  name, prompt, setup: setup(clips), steps: 1,
+  name, prompt, setup: setup(clips), steps: 3,
+  // Its first choice ends it. A look is none, except where looking is what was asked for.
+  over: log => log.some(m => m.call && (right.includes(m.call) || !looks.test(m.call))),
   async check({ home, log, final, call }) {
     // (What is in a batch counts like calls of its own.)
     const made = log.filter(m => m.call)

@@ -144,7 +144,7 @@ const server = createServer((q, r) => {
     if (q.method === 'GET') return r.end('{"data": []}')
     const { model, messages } = JSON.parse(body), asked = messages.findLast(m => m.role === 'user').content, task = tasks.find(t => asked.startsWith(t.prompt.split('{home}')[0]))
     const [, kind, n] = model.match(/^(right|wrong)-(\d)$/) || [], a = kind ? answers[task.name][kind][n] : model === 'silent' ? '' : model, home = asked.match(/ (\/.*)\/start\.mp4/)?.[1]
-    const calls = Array.isArray(a) && [Array.isArray(a[0]) ? a : [a]].flat().map(([name, args], i) => ({ id: `call_${i}`, type: 'function', function: { name, arguments: JSON.stringify({ project: name === 'create_project' ? undefined : 'trip', ...args }).replaceAll('{home}', home) } }))
+    const calls = Array.isArray(a) && [Array.isArray(a[0]) ? a : [a]].flat().map(([name, args], i) => ({ id: `call_${i}`, type: 'function', function: { name, arguments: JSON.stringify({ project: name === 'create_project' ? undefined : 'orchard', ...args }).replaceAll('{home}', home) } }))
     r.end(JSON.stringify({ choices: [{ finish_reason: calls ? 'tool_calls' : 'stop', message: { role: 'assistant', content: calls ? '' : a, ...(calls && { tool_calls: calls }) } }] }))
   })
 })

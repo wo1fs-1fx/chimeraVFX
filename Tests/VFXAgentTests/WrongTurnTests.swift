@@ -697,6 +697,41 @@ import VFXRender
         #expect(other.ok && other.warnings == ["The one from before is kept as trip, with 6 clips."], "\(other.message)")
     }
 
+    /// "Slow the video down to half speed": update_project with "speed", and the answer began with "it is like that already".
+    @Test func whatClipsHaveForTheProject() throws {
+        let b = try Bench.trip()
+        b.no(["op": "update_project", "project": "Trip", "speed": 0.5], "no clip on the main lane yet")
+        b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path), .string(Material.song.path)]])
+        func clips(_ kind: ClipKind) throws -> [Clip] { try b.comp.clips.filter { $0.kind == kind } }
+        let r = b.ok(["op": "update_project", "project": "Trip", "speed": 0.5])
+        #expect(try clips(.video).map(\.speed) == [0.5, 0.5] && clips(.audio).map(\.speed) == [1] && r.warnings.contains { $0.contains("A project has no “speed”") }, "\(r.all)")
+        let both = b.ok(["op": "update_project", "project": "Trip", "format": "vertical", "fit": "fill"])
+        #expect(try b.comp.height == 1920 && clips(.video).allSatisfy { $0.fit == .fill } && !both.all.contains("fit_media"), "\(both.all)")
+        b.no(["op": "update_project", "project": "Trip", "mood": "happy"], "Nothing was changed: a project has no “mood”")
+        #expect(b.ok(["op": "update_project", "project": "Trip", "format": "vertical"]).message.contains("like that already"))
+    }
+
+    /// "Make it vertical, so that the pictures fill the frame": that they don't was passed over in five of five runs, as long as it wasn't a call.
+    @Test func barsAfterAnotherFrame() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        let r = b.ok(["op": "update_project", "project": "Trip", "format": "1080x1920"])
+        #expect(r.warnings.contains { $0.contains(#"Next: fit_media {"project": "trip", "style": "crop"}"#) }, "\(r.all)")
+        b.ok(["op": "fit_media", "project": "trip", "style": "crop"])
+        #expect(try b.comp.clips.allSatisfy { $0.fit == .fill })
+    }
+
+    /// A list without its brackets, and one that was written as if it stood in a text: refused nine times in three runs.
+    @Test func listsWithoutBrackets() throws {
+        let list = #"{"start":0,"end":2,"text":"We drove all night"},{"start":2,"end":5,"text":"The \"sea\" was waiting"},{"start":6,"end":9,"text":"And then the stripes"}"#
+        let plain = #"[{\"start\":0,\"end\":2,\"text\":\"We drove all night\"},{\"start\":2,\"end\":5,\"text\":\"The sea was waiting\"},{\"start\":6,\"end\":9,\"text\":\"And then the stripes\"}]"#
+        for s in [list, plain, String(plain.dropFirst().dropLast())] {
+            let b = try Bench.colors()
+            b.ok(["op": "add_captions", "project": "trip", "captions": .string(s), "style": "plain box"])
+            #expect(try b.comp.clips.filter { $0.kind == .text && $0.lane > 1 }.map(\.start) == [0, 2, 6], "\(s)")
+        }
+    }
+
     /// The last bracket of the list is missing. As it was sent, twice.
     @Test func aLostBracket() throws {
         let b = try Bench.colors(), list = #"[{"start":0,"end":2,"text":"We drove [all] night"},{"start":2,"end":5,"text":"The sea was waiting"},{"start":6,"end":9,"text":"And then the stripes"}"#
@@ -719,6 +754,21 @@ import VFXRender
         b.ok(["op": "undo"])
         b.ok(["op": "add_transition", "at": "end", "clip": "c1,c2,c3,c4,c5", "transition": "crossfade"])
         #expect(try joined().isEmpty && b.clip("c5").transitionOut != nil)
+    }
+
+    /// "Play everything after it at half speed": animate with "property": "speed", and the answer was that a video clip has no speed.
+    @Test func animatingTheSpeed() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]])
+        let ids = try b.comp.clips.map(\.id).joined(separator: ",")
+        func no(_ more: [String: JSON]) -> String { b.no(.object(more.merging(["op": "animate", "project": "Trip", "clip": .string(ids), "property": "speed"]) { a, _ in a }), "has no keyframes").message }
+        let half = "set {\"clip\": \"\(ids)\", \"set\": {\"speed\": 0.5}}"
+        #expect(no(["start": "0", "end": "8.5", "to": "0.5"]).contains(half) && no(["from": "0:02.00", "to": "0:04.50", "ease": "linear"]).contains(half) && no(["to": "50%"]).contains(half))
+        #expect(no(["from": "0.5", "to": "0.25"]).contains(#""points": [{"speed": 0.5, "time": 0}, {"speed": 0.25, "time":"#))
+        b.ok(["op": "set", "clip": .string(ids), "set": ["speed": 0.5]])
+        // A generator has one that can move.
+        let g = b.ok(["op": "add_generator", "generator": "starfield", "duration": 3])
+        b.ok(["op": "animate", "clip": .string(g.clip), "property": "speed", "from": 10, "to": 40])
     }
 
     /// "Fade the text “Hello” out" began with adding it once more, in three of three runs, and there were up to four of it.

@@ -10,6 +10,7 @@ enum ToolLists {
     guide: topic
     list_projects:
     create_project: name format
+    update_project: format
     read_project:
     undo:
     import_media: files
@@ -46,6 +47,7 @@ enum ToolLists {
     help:
     list_projects:
     create_project: width height
+    update_project: name width height fps background range notes magnetic shutter
     read_project:
     undo:
     import_media: describe

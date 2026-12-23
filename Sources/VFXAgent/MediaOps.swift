@@ -11,7 +11,7 @@ extension Arg {
 
 extension Op {
     static let mediaOps: [Op] = [
-        Op("import_media", .media, .changes, "Brings videos, pictures, sound files or whole folders into a project, and says what is in them. add_clip then puts them on the timeline", [
+        Op("import_media", .media, .changes, "Brings videos, pictures, sound or whole folders into a project, and says what is in them. add_clip then puts them on the timeline", [
             .need("files", .files, "Full paths of files or folders", aliases: ["file", "path", "paths", "media", "folder", "folders", "source", "sources"]),
             Arg("describe", .flag, "true (default): also looks at the pictures and says what they show"),
             Arg("convert", .flag, "true: also makes copies of files macOS can't open (WebM, MKV…) that work. It can take minutes", aliases: ["transcode"]),

@@ -9,7 +9,8 @@ extension Arg {
 
 extension Op {
     static let editOps: [Op] = [
-        Op("set", .clips, .changes, "Changes properties of one or many clips: position, scale, rotation, opacity, volume, crop…, text and shape properties, name, blend, fit, speed (0.5: slow motion), start, duration, lane, muted, enabled, parent…", [
+        // (What people ask for goes first: “half as loud” and “half speed” went to tools with such words in their names.)
+        Op("set", .clips, .changes, "How loud: volume 50 is half as loud. How fast: speed 0.5 is half speed, slow motion. And position, scale, rotation, opacity, crop…, text and shape properties, name, blend, fit, start, duration, lane, muted, enabled, parent… of clips", [
             .clips,
             // (The values in it change nothing: small models send an example as it is, and had two videos blended and see-through that way.)
             Arg("set", .object, "What to change, like {\"scale\": 100, \"opacity\": 100, \"blend\": \"normal\"}. \"+=10\" adds. Effect settings: \"glow.amount\"", aliases: ["props", "properties", "values", "changes", "settings", "property_values"]),
@@ -78,7 +79,7 @@ extension Op {
         Op("delete_clips", .clips, .changes, "Removes clips. The main lane closes the gap", [
             .clips, Arg("ripple", .flag, "true: later clips on their lanes close up too. false: the main lane keeps a gap", aliases: ["close_gap"]), .comp,
         ], aliases: ["delete_clip", "remove_clip", "remove_clips", "delete", "remove", "clear_clips"], order: ["clip"], example: ["clip": "c2, c5"], run: Editing.delete),
-        Op("delete_range", .clips, .changes, "Cuts a piece out of the video, like a mistake in the middle: from one time to another, on all lanes. What comes after closes up", [
+        Op("delete_range", .clips, .changes, "Cuts a piece out of the middle of the video, on all lanes. What comes after closes up", [
             .need("from", .time, "Start of the stretch", aliases: ["start", "a"]), .need("to", .time, "End of the stretch", aliases: ["end", "b", "until"]),
             Arg("keep", .clips, "Clips that stay as they are, like the music", aliases: ["except"]), .comp,
         ], aliases: ["cut_out", "remove_range", "extract"], order: ["from", "to"], example: ["from": 12, "to": 15.5], run: Editing.deleteRange),

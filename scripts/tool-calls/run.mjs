@@ -14,7 +14,7 @@
 //   --repeat 3                        each task that often: one run says little about a small model
 //   --tools basic                     the tools of chimeravfx it is shown: basic, full (as usual), all, or names with commas
 //   --tool path/to/chimeravfx         another build of it; without this the newest one that was built here
-//   --tasks my-tasks.mjs              other tasks
+//   --tasks my-tasks.mjs              other tasks: scripts/tool-calls/choices.mjs has 27 single choices, two or three minutes a round
 //   --server "node my-server.mjs"     another MCP server on standard input and output
 //   --offline                         on a Mac: that server reaches neither the network nor other apps
 //   --steps 40  --temperature 0.3  --no-think
@@ -222,7 +222,8 @@ async function run(task, turn) {
     const tools = server.tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }))
     const messages = [{ role: 'system', content: `${system || 'You do what you are asked with the tools you have. Work until the job is finished, check your work, then say briefly what you did.'}\n\n${server.instructions}`.trim() }, { role: 'user', content: filled(task.prompt) }]
     for (let step = 1; ; step++) {
-      // (A task can have `steps` of its own: 1 is for looking at nothing but the first thing a model does.)
+      // (A task can have `steps` of its own: 1 is for looking at nothing but the first thing a model does. With `over` it says itself when it is at its end.)
+      if (task.over?.(log)) break
       if (step > (task.steps || options.steps)) { if (!task.steps) trouble = `not finished after ${options.steps} turns`; break }
       const j = await chat(messages, tools), { message, finish_reason } = j.choices[0], wanted = (message.tool_calls || []).map((c, i) => understood(c, `call_${step}_${i}`)), said = message.content?.trim() || ''
       context = Math.max(context, j.usage?.prompt_tokens || 0); written += j.usage?.completion_tokens || 0
@@ -324,8 +325,9 @@ console.log(`\n${options.model}${options['no-think'] ? ', without thinking' : ''
 for (const t of tasks) console.log(line(t.name, good.filter(r => r.task === t.name)))
 if (tasks.length > 1) console.log(line('all', good))
 if (options.repeat > 1) console.log(`\nChecks in each round: ${Array.from({ length: options.repeat }, (_, i) => sum(good.filter(r => r.turn === i + 1), r => r.passed)).join(', ')}.`)
-const mute = good.filter(r => r.silent).length, early = good.filter(r => !r.whole && !r.trouble && !r.silent).length
-console.log(`Of ${good.length} runs ${early} ended as if all was done, though it wasn't, and ${mute} without a word.`)
+// (Those with `steps` of their own were ended by the harness: how they ended says nothing about the model.)
+const own = good.filter(r => !tasks.find(t => t.name === r.task).steps), mute = own.filter(r => r.silent).length, early = own.filter(r => !r.whole && !r.trouble && !r.silent).length
+if (own.length) console.log(`Of ${own.length} runs ${early} ended as if all was done, though it wasn't, and ${mute} without a word.`)
 if (good.length < rows.length) { console.log(`${rows.length - good.length} more have no result, because the setup, the MCP server or the model server failed. They aren't counted.`); process.exitCode = 1 }
 if (out !== place && !options.keep) rmSync(place, { recursive: true, force: true })
 console.log(`\nWhat it did, call by call: node scripts/tool-calls/run.mjs --read ${join(out, `${plain(tasks[0].name)}-1.json`)}`)

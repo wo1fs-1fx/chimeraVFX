@@ -4,7 +4,7 @@ import VFXRender
 
 extension Op {
     static let motionOps: [Op] = [
-        Op("animate", .motion, .changes, "Moves a property from one value to another with keyframes: position, scale, opacity, rotation, volume, reveal, any effect setting", [
+        Op("animate", .motion, .changes, "Moves a property from one value to another with keyframes", [
             .clips,
             .need("property", .text, "What moves: opacity, scale, position, x, y, rotation, volume, reveal (text), \"glow.amount\" (effect setting)…", aliases: ["prop", "param", "attribute", "what", "properties"]),
             Arg("from", .value, "Value at the start; what it is now without it", aliases: ["start_value", "from_value"]),
@@ -221,7 +221,8 @@ enum Motion {
                 keys = []
                 return try list.compactMap { n -> String? in
                     guard let now = p.comp(f.comp.id)?.clip(k.id) else { return nil }
-                    let r = try track(n, alone: names.count == 1, now, f, call, usual: usual, loop: loop, in: &p)
+                    let r: (text: String, keys: JSON)
+                    do { r = try track(n, alone: names.count == 1, now, f, call, usual: usual, loop: loop, in: &p) } catch let e as UnknownProperty where Easing.key(e.name) == "speed" && k.kind.hasSourceTime { throw pace(k, call) }
                     keys.append(["property": .string(n), "keyframes": r.keys])
                     return r.text
                 }.joined(separator: "; ")
@@ -237,6 +238,14 @@ enum Motion {
             return ((done, keys, f.comp.id, p), "Animate \(names.joined(separator: ", ")) of \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
         }
         return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip), names.count == 1 ? keys.first?.object ?? [:] : ["properties": .array(keys)]))
+    }
+
+    /// A clip has one speed all through, or a ramp. For both animate was tried, and the answer was that a clip has no speed.
+    private static func pace(_ k: Clip, _ call: Call) -> CommandError {
+        func rate(_ name: String) -> Double? { call[name].flatMap(Read.number).map { $0.unit == "%" ? $0.value / 100 : $0.value }.flatMap { (0.05...20).contains($0) ? $0 : nil } }
+        let clip = call["clip"] ?? .string(k.id), a = rate("from"), b = rate("to")
+        if let a, let b, a != b { return CommandError("“speed” has no keyframes. One that changes while the clip plays: \(Show.call("speed_ramp", ["clip": clip, "points": [["time": 0, "speed": .number(a)], ["time": .number(k.duration.tidy), "speed": .number(b)]]])).") }
+        return CommandError("“speed” has no keyframes. The same speed all through: \(Show.call("set", ["clip": clip, "set": ["speed": .number(b ?? a ?? 0.5)]])). One that changes is made by speed_ramp.")
     }
 
     /// The clips of a title for an answer: first those that were named.

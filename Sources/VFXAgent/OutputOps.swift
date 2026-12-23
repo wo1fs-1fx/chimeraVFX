@@ -19,7 +19,7 @@ extension Op {
         Op("contact_sheet", .output, .reads, "The whole video at a glance: one small picture for each shot, with times", [
             Arg("count", .integer, "How many pictures, evenly spread, instead of one for each shot", aliases: ["frames", "n"]), Arg("from", .time, "Only after this time"), Arg("to", .time, "Only before this time"), .comp,
         ], aliases: ["storyboard", "overview", "sheet", "filmstrip"], order: ["count"], example: ["project": "trip"], run: Output.sheet),
-        Op("check", .output, .reads, "Looks for problems people would notice: black gaps, unreadable text, missing files, broken effects, distorted sound. Do this before exporting", [
+        Op("check", .output, .reads, "Looks for problems people would notice: black gaps, unreadable text, missing files, distorted sound. Do this before exporting", [
             Arg("quick", .flag, "Only what can be told without drawing the video"), .comp,
         ], aliases: ["validate", "lint", "review", "check_project"], example: ["project": "trip"], run: Output.check),
         Op("export_video", .output, .reads, "Writes the video to a file, in ~/Movies/chimeraVFX without a path. Long ones go on in the background: export_status", [
