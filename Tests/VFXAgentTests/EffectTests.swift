@@ -262,6 +262,10 @@ import VFXRender
         #expect(had.message.hasPrefix("Added “Basement Tape”") && more.message.hasPrefix("Nothing was added: c3 “Solid” has “Basement Tape” already") && on("c3").count == n, "\(more.all)")
         let next = b.ok(["op": "apply_stack", "clip": "c3, c4", "stack": "Basement Tape"])
         #expect(next.message.contains("to c4") && next.warnings.contains { $0.hasPrefix("c3 “Solid” had it already") } && on("c4") == on("c3") && on("c3").count == n, "\(next.all)")
+        // What a clip had of its own isn't counted among what the stack has.
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "vignette", "settings": ["amount": 20]]); b.ok(["op": "apply_stack", "clip": "c1", "stack": "Basement Tape"])
+        let own = b.k("c1").effects[0].id, again = b.ok(["op": "apply_stack", "clip": "c1", "stack": "Basement Tape"]).message
+        #expect(again.hasPrefix("Nothing was added: ") && !again.contains(own + " ") && on("c1").count == n + 1, "\(again)")
         // Copies. What was there with other settings is told, with the call that takes it out.
         b.ok(["op": "add_effect", "clip": "c5", "effect": "glow", "settings": ["amount": 40]])
         let copy: JSON = ["op": "copy_effects", "from": "c5", "to": "c4"]
