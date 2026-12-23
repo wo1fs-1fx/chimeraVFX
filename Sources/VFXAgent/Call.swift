@@ -285,9 +285,9 @@ final class Call {
     }
 
     /// The lane that is meant, if one was named.
-    func lane(_ c: Comp) throws -> Int? {
+    func lane(_ c: Comp, own: Set<ID> = []) throws -> Int? {
         guard let j = self["lane"] else { return nil }
-        guard let l = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+        guard let l = Setter.lane(j, c, own: own) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
         return l
     }
 
@@ -372,6 +372,9 @@ final class Call {
         args["project"] = ref.map { .string($0) }
         return try Call(op, args, engine: engine, who: who, draft: draft, copies: copies, progress: progress)
     }
+
+    /// What a call that did a part of this one has used and changed.
+    func join(_ one: Call, changed: Bool?) { used.formUnion(one.used); didChange = didChange || changed ?? one.didChange }
 
     /// This call as text to send, with something added or changed.
     func again(_ more: [String: JSON]) -> String { Show.call(op.name, .object(given.merging(ref.map { ["project": .string($0)] } ?? [:]) { $1 }.merging(more) { $1 })) }
@@ -535,6 +538,9 @@ final class Draft {
     /// The ids of all that is there whatever becomes of the batch. nil when nothing goes with a step that fails.
     func lasting(_ id: ID?) -> Set<ID>? { isLoose ? nil : id.flatMap { entries[$0] }.map { $0.base.map(Call.ids) ?? [] } }
 
+    /// The ids of all that is there by now. nil when the steps are about several projects.
+    func known(_ id: ID?) -> Set<ID>? { entries.count == 1 ? id.flatMap { entries[$0] }.map { Call.ids($0.now) } : nil }
+
     func afterwards(_ work: @escaping () -> String?) { after.append(work) }
 
     /// The same for work that throws.
@@ -590,6 +596,8 @@ final class Draft {
     /// Whether it makes or changes a project, and whether undo finds something to take back then.
     var isChanged: Bool { entries.values.contains { e in e.base.map { !e.now.isSaved(as: $0) } ?? true } }
     var isUndoable: Bool { entries.values.contains { e in !e.now.isSaved(as: e.base ?? e.empty ?? e.now) } }
+    /// The project it was sent for, or when only others were changed, one of them: that is where undo takes it back.
+    func about(_ id: ID?) -> ID? { let l = entries.filter { $0.value.base != $0.value.now }.keys.sorted(); return l.isEmpty || l.contains(id ?? "") ? id : l[0] }
 
     func project(_ id: ID, _ host: CommandHost) throws -> Project {
         if let e = entries[id] { return e.now }
@@ -615,7 +623,9 @@ final class Draft {
         for (id, e) in changed { if let base = e.base, try !host.load(id).same(as: base) { throw Stale() } }
         var kept: [ID] = []
         for (id, e) in changed {
-            let label = name ?? (e.what.count == 1 ? e.what[0] : "\(e.what.count) changes: " + e.what.prefix(4).joined(separator: ", ") + (e.what.count > 4 ? "…" : ""))
+            // (What was only found out undo passes by, whatever the batch is called.)
+            let found = e.what.allSatisfy { $0.hasPrefix(Media.looked) } ? e.what.first : nil
+            let label = found ?? name ?? (e.what.count == 1 ? e.what[0] : "\(e.what.count) changes: " + e.what.prefix(4).joined(separator: ", ") + (e.what.count > 4 ? "…" : ""))
             func save(over base: Project?) throws {
                 try host.edit(id, who: who) { p in
                     if let base, !p.same(as: base) { throw Stale() }

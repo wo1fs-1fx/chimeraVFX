@@ -166,6 +166,12 @@ import VFXRender
         let text = b.no(["op": "add_text", "text": "Hi", "motion": "Draw On"], "“Draw On” is for shape clips; “Hi” is a text clip.")
         #expect(text.warnings.isEmpty && !b.ok(["op": "add_text", "text": "Hi"]).warnings.isEmpty, "\(text)")
         #expect(b.no(["op": "move", "clip": "Solid", "after": "c1"], "next to itself").warnings.contains { $0.contains("“Solid” fits 5 clips") })
+        // No call is offered for what a later step took away.
+        let twice: JSON = ["op": "add_text", "text": "Hello", "at": 5, "duration": 2, "as": "x"], kept = b.ok(["op": "batch", "ops": [twice, ["op": "set", "clip": "$x.clip", "set": ["color": "gold"]]]])
+        #expect(kept.warnings.contains { $0.contains("c6 “Hello” says the same already") && $0.contains("If that one was meant: delete_clips {\"clip\": ") }, "\(kept)")
+        b.ok(["op": "undo"])
+        let gone = b.ok(["op": "batch", "ops": [twice, ["op": "delete_clips", "clip": "$x.clip"]]])
+        #expect(gone.warnings.contains { $0.contains("c6 “Hello” says the same already") && $0.contains("Other words: set {\"clip\": \"c6\"") } && !gone.all.contains("delete_clips {"), "\(gone)")
     }
 
     /// Folders and songs are called “A$AP” and “$1 party”, and people write about “$100 bills”.

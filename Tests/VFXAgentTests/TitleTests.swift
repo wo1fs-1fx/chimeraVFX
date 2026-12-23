@@ -217,6 +217,44 @@ import VFXEffects
         #expect(small > 0 && bar() > small * 2, "\(small) \(bar())")
     }
 
+    /// Some show a word twice, like the tube and the core of Neon Sign, one over the other. That one bends capitals from other letters.
+    @Test func everyDesignFollowsItsWords() throws {
+        for t in try designs() where t.id != "countdownNumber" {
+            let b = try Bench.trip(), words = t.fields.indices.map { ["ALPHA", "BRAVO", "CHARLIE"][$0 % 3] }
+            b.ok(["op": "add_title", "title": .string(t.id), "texts": .array(words.map(JSON.string)), "at": 0, "duration": 4])
+            let k = try #require(b.c.clips.first { $0.kind == .text && $0.says == words[0] }, "\(t.id)")
+            #expect(TitleUse.find(k.id, in: b.c)?.preset.id == t.id, "\(t.id)")
+            b.ok(["op": "set", "clip": .string(k.id), "text": "GOLF"])
+            #expect(!b.c.clips.contains { $0.kind == .text && $0.says == words[0] }, "\(t.id)")
+        }
+        // All that shows the word is told as changed, and only what stays as staying.
+        let b = try Bench.trip()
+        b.ok(["op": "add_title", "title": "glitch title", "texts": ["ERROR", "Try again"], "at": 0])
+        let r = b.ok(["op": "set", "clip": "title", "text": "FIXED"])
+        #expect(r.warnings.filter { $0.contains("as before") } == ["The new words are those of the main line. c4 “Try again” stays as before; name c4 to change it."] && r.message.contains("c1") && r.message.contains("c3"), "\(r.all)")
+    }
+
+    /// add_title takes its words in “texts”, so set does for a title that is there.
+    @Test func newWordsForEachLine() throws {
+        for (design, more) in [("clean line", [:]), ("two boxes", ["lane": 3])] as [(String, JSON)] {
+            let b = try Bench.trip()
+            b.ok(both(["op": "add_title", "title": .string(design), "texts": ["Ada", "Poet"], "at": 0], more))
+            let name = try #require(b.c.clips.first { $0.says == "Ada" }).id, role = try #require(b.c.clips.first { $0.says == "Poet" }).id, box = try #require(b.c.clips.first { $0.kind == .shape }).id
+            b.ok(["op": "set", "clip": .string(box), "texts": ["Ben", "Chef"]])
+            #expect(b.k(name).says == "Ben" && b.k(role).says == "Chef", "\(design)")
+            b.ok(["op": "set", "clip": "title", "texts": ["Cy", "Cook"], "enabled": false])
+            #expect(b.k(name).says == "Cy" && b.k(role).says == "Cook" && !b.k(role).enabled, "\(design)")
+            // One of them is for the clip that is named, and three have no place.
+            b.ok(["op": "set", "clip": .string(role), "texts": ["Baker"]])
+            #expect(b.k(name).says == "Cy" && b.k(role).says == "Baker", "\(design)")
+            b.no(["op": "set", "clip": .string(box), "texts": ["Di", "Judge", "Rome"]], "like set {\"clip\": \"\(name)\", \"text\": \"Di\"}.")
+        }
+        // A text that stands alone has them as its lines.
+        let b = try Bench.colors()
+        b.ok(["op": "set", "clip": "c6", "texts": ["Milk", "Eggs"]])
+        #expect(b.k("c6").prop("text").value.text == "Milk\nEggs")
+    }
+
     // MARK: Adding
 
     @Test func titlesGetAPlaceAtOnce() throws {

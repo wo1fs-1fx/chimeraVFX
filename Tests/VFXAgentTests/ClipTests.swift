@@ -82,6 +82,9 @@ import VFXCore
         }
         let r = b.ok(["op": "add_clip", "media": file, "in": 1, "out": 3, "duration": 4])
         #expect(r.all.contains("\(r.clip) plays 0:01.00–0:05.00 of the file. For 0:01.00–0:03.00 of it: undo, then add_clip {") && r.all.contains(#", "in": 1, "out": 3}."#), "\(r.all)")
+        // An “end” that had no effect either would only be in the way of it.
+        let s = b.ok(["op": "add_clip", "media": file, "at": 7, "lane": 1, "end": 4, "out": 3, "duration": 1])
+        #expect(s.all.contains(#""at": 7, "lane": 1, "out": 3}."#), "\(s.all)")
     }
 
     /// A time between two frames is the frame next to it, also when the same call comes again.
@@ -115,6 +118,39 @@ import VFXCore
         let moved = try shown()
         #expect(near(moved, [0.5, 2.5]), "\(moved)")
         b.no(["op": "trim", "clip": "c2", "in": 4], "has a speed ramp and shows only 0:00.50–0:02.4", #"set {"clip": "c2", "set": {"in": 4}}"#)
+        // Backwards one picture is the same, and the same ramp once more is the same ramp.
+        let still2 = b.ok(["op": "set", "clip": .string(still), "set": ["reversed": true]])
+        #expect(still2.message.hasPrefix("Nothing to change") && still2.all.contains("shows one frame all the time, so “reversed” does nothing there"), "\(still2.all)")
+        let third2 = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "lane": 1, "at": 8]).clip, ramp: JSON = ["op": "speed_ramp", "clip": .string(third2), "style": "slow_to_fast"]
+        b.ok(["op": "trim", "clip": .string(third2), "start": 9.266666667])
+        b.ok(ramp)
+        let once = try b.comp
+        b.ok(ramp)
+        #expect(try b.comp == once)
+    }
+
+    /// Where there is no more of the file nothing moves, and that is what comes back.
+    @Test func whatCantSlip() throws {
+        let b = try Bench.trip(), k = JSON.string(b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip)
+        for (more, said) in [(["by": 1], "Nothing was changed: c2 “beach” shows 0:00.00–0:06.00 of its file, and there is nothing after that."), (["by": -1], "and there is nothing before that."),
+                             (["in": 0], "Nothing to change: c2 “beach” shows 0:00.00–0:06.00 of its file already.")] as [([String: JSON], String)] {
+            #expect(b.ok(.object(more.merging(["op": "slip", "clip": k]) { a, _ in a })).message.hasSuffix(said), "\(more)")
+        }
+        b.ok(["op": "trim", "clip": k, "in": 1, "out": 5])
+        #expect(b.ok(["op": "slip", "clip": k, "by": 3]).all.contains("There is no more of the file, so it moved by 1 s instead of 3 s."))
+    }
+
+    /// Where there is no more of the file nothing is told as done, and the length that is offered is one that makes the clip shorter.
+    @Test func aFileHasItsEnds() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        func slip(_ s: Double) -> CommandResult { b.ok(["op": "slip", "clip": .string(k), "by": .number(s)]) }
+        #expect(slip(1).message == "Nothing was changed: \(k) “beach” shows 0:00.00–0:06.00 of its file, and there is nothing after that.")
+        b.ok(["op": "trim", "clip": .string(k), "in": 2, "out": 4])
+        let far = slip(5)
+        #expect(far.message.contains("shows 0:04.00–0:06.00 of its file now") && far.warnings.contains { $0.contains("so it moved by 2 s instead of 5 s") }, "\(far.all)")
+        #expect(slip(-9).message.contains("shows 0:00.00–0:02.00") && slip(-1).message.hasSuffix("there is nothing before that."))
+        let text = b.ok(["op": "add_text", "text": "Hi", "at": 5, "duration": 0.1]).clip
+        b.no(["op": "trim", "clip": .string(text), "end": 2], #"would be empty"#, #"trim {"clip": "\#(text)", "duration": 0.05}"#)
     }
 
     /// “in” and a length are one part of the file. A clip that had all of it began with its first second all the same.
@@ -130,6 +166,21 @@ import VFXCore
             }
         }
         b.no(["op": "set", "clip": .string(k), "set": ["in": 3, "out": 2]], "“out” (0:02.00) has to be after “in” (0:03.00)")
+        // A place on the timeline says how long it is, too. Alone it can't begin later, and the call that makes it shorter is said.
+        let up = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "lane": 1, "at": 1]).clip, alone = b.ok(["op": "set", "clip": .string(up), "set": ["in": 1]])
+        #expect(alone.message.hasPrefix("Nothing was changed") && alone.all.contains(#"To let it start at 0:01.00 and get shorter: trim {"clip": "\#(up)", "in": 1}."#), "\(alone.all)")
+        for _ in 0..<2 {
+            let r = b.ok(["op": "set", "clip": .string(up), "set": ["in": 1, "start": 2, "end": 5]]), n = try b.clip(up)
+            #expect(n.start == 2 && n.duration == 3 && n.sourceIn == 1, "\(r.all)")
+        }
+        let r = b.ok(["op": "trim", "clip": .string(up), "in": 2, "start": 6])
+        #expect(try b.clip(up).start == 3 && r.warnings.contains { $0.hasPrefix("“in” and “start” say different things, so “start” was left out. To play it from 0:02.00 of its file at 0:06.00–0:08.00: set {") }, "\(r.all)")
+        // On the main lane the start is no choice, but both times say how long it is to be.
+        b.ok(["op": "set", "clip": .string(k), "set": ["in": 0, "duration": 6, "reversed": false]])
+        let row = b.ok(["op": "trim", "clip": .string(k), "in": 1, "start": 0, "end": 3])
+        #expect(row.all.contains(#"“in” and “start” say different things, so “start” was left out. To play 3 s of it from 0:01.00 on: set {"clip": "\#(k)", "set": {"duration": 3, "in": 1}}."#), "\(row.all)")
+        #expect(b.ok(["op": "trim", "clip": .string(k), "in": 0, "out": 2, "end": 5]).all.contains("“out” and “end” say different things, so “end” was left out."))
+        #expect(!b.ok(["op": "trim", "clip": .string(k), "in": 1, "out": 2, "start": 0, "end": 1]).all.contains("left out"))
     }
 
     @Test func addingSaysWhatIsWrong() throws {
@@ -248,6 +299,10 @@ import VFXCore
     @Test func aCutThatIsThereAlready() throws {
         let b = try Bench.colors(), two: JSON = ["op": "split", "clip": "c6", "at": "0.5, 1.5"], all: JSON = ["op": "split", "clip": "all", "at": 5], marks: JSON = ["op": "split", "clip": "c4", "at": "markers"]
         #expect(b.ok(["op": "split", "clip": "c2", "at": 4]).message == "Nothing was cut: c2 “Solid” and c3 “Solid” meet at 0:04.00 already.")
+        // Where it begins, so many seconds of it can be meant as well.
+        let long = try Bench.trip()
+        for n in [2, 5] { long.ok(["op": "add_solid", "color": "red", "duration": .num(n)]) }
+        #expect(long.ok(["op": "split", "clip": "c2", "at": 2]).message == #"Nothing was cut: c1 “Solid” and c2 “Solid” meet at 0:02.00 already. For 2 s after the start of c2: split {"project": "trip", "at": 4, "clip": "c2"}."#)
         b.ok(two)
         #expect(b.ok(two).message == "Nothing was cut: clips begin or end at 0:00.50 and 0:01.50 already.")
         // Not counted from the start of the long one either.

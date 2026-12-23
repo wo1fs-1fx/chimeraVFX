@@ -391,7 +391,7 @@ final class Finder {
     func none(_ w: String) -> String? {
         let k = Easing.key(w), one = k.hasSuffix("s") ? String(k.dropLast()) : k, made = ["generator", "caption", "subtitle"].contains(one)
         guard made || Finder.kinds[one] != nil, (try? find(w))?.clips.isEmpty ?? true else { return nil }
-        return Finder.kinds[one] == .audio ? "There is no sound on the timeline." : "There are no \(one == "adjustmentlayer" ? "adjustment layer" : one == "null" ? "null object" : one)s on the timeline."
+        return Finder.kinds[one] == .audio ? "There is no clip on the timeline that is only a sound." : "There are no \(one == "adjustmentlayer" ? "adjustment layer" : one == "null" ? "null object" : one)s on the timeline."
     }
 
     /// A file of the project that no clip shows, by its name.

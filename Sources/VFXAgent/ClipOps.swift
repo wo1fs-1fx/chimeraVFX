@@ -52,6 +52,10 @@ extension Op {
             Adding.placed(&given, &rest)
             // "anchor": "bottom": a place
             if given["position"] == nil, let k = rest.keys.first(where: { ["anchor", "placement", "gravity", "verticalalign", "valign", "verticalposition", "screenposition"].contains(Easing.key($0)) && rest[$0]?.text.flatMap(ParamSpec.namedSpot) != nil }) { given["position"] = rest.removeValue(forKey: k) }
+            // {"set": {"text": "Hello", "size": 40}}, as set takes it
+            if given["text"] == nil, let k = rest.keys.sorted().first(where: { rest[$0].map(Call.unpacked)?.object?.keys.contains("text") ?? false }), let o = rest.removeValue(forKey: k).map(Call.unpacked)?.object {
+                for (n, v) in o { if let a = Op.find("add_text")?.arg(n) { given[a.name] = given[a.name] ?? v } else { rest[n] = rest[n] ?? v } }
+            }
             guard let j = given["text"], case let u = Call.unpacked(j) else { return }
             if let d = Adding.several("add_text", u, given, rest) { throw d }
             // ["Milk", "Eggs"], or a list that was written into the text: its parts are lines.
@@ -539,7 +543,7 @@ public enum Adding {
                 if k.sourceIn > 0, !call.has("in") { call.warn("“out” and “duration” were read as the \(Show.seconds(k.sourceDuration)) before \(Show.time(out)) of the file.") }
                 continue
             }
-            let other = call.again(Dictionary(more.map { ($0.name, $0.value) }) { a, _ in a }.merging([name: .null]) { $1 })
+            let other = call.again(Dictionary(more.map { ($0.name, $0.value) }) { a, _ in a }.merging(["duration": .null, "end": .null]) { $1 })
             return call.warn("“\(name)” and “out” say different things, so “out” was left out\(plays).\(ids.count == 1 && out > k.sourceIn ? call.otherwise("For \(Show.span(k.sourceIn, out)) of it", other, made: ids) : "")")
         }
     }
@@ -721,7 +725,7 @@ public enum Adding {
             if more.isEmpty, twin == nil, under == nil, !["motion", "lane", "effect"].contains(where: call.has), case let there = c.clips.filter({ $0.id != id && Check.isText($0, c) && min($0.end, k.end) - max($0.start, k.start) > max($0.duration, k.duration) * 0.9 && !Check.isBehind($0, new, c, except: id) }), there.count == 1, Titles.parts(there[0].id, c).isEmpty {
                 call.warn("\(there[0].label) is there at the same time.\(call.otherwise("If the new words were to take its place", Show.call("set", ["clip": .string(there[0].id), "set": ["text": .string(words)]]), made: [id]))")
             }
-            Check.overlaps(k, new, c, except: own).forEach { s in call.warn(s + (under.map { call.otherwise("If it was to take the place of \($0.id)", Show.call("set", ["clip": .string($0.id), "set": ["text": .string(words)]]), made: [id]) } ?? "")) }
+            Check.overlaps(k, new, c, except: own).forEach { s in call.warn(s + (under.map { $0.says == words ? "" : call.otherwise("If it was to take the place of \($0.id)", Show.call("set", ["clip": .string($0.id), "set": ["text": .string(words)]]), made: [id]) } ?? "")) }
         }
         return report([id], call, comp, new)
     }

@@ -461,7 +461,7 @@ enum Motion {
         for k in clips {
             let t = try time(j, "at", k, f, note: call.warn)
             var said: [String] = []
-            for x in list {
+            for x in k.kind.hasSourceTime ? Setter.parted(list) : list {
                 guard let now = p.comp(f.comp.id)?.clip(k.id) else { continue }
                 guard let s = Finder.slot(x.name, now, value: x.value, note: call.warn), s.spec.animatable else {
                     // Names, times and flags have no keyframes.
@@ -770,7 +770,7 @@ enum Motion {
         }
         // Keyframes that somebody made stay, and the move comes on top of them: a slow pull out of a growing picture still grows.
         if m.group == .camera, old == nil, let own = k.props["scale"]?.keys, let a = own.first, let z = own.last, z.t - a.t > k.duration / 2, let new = n.props["scale"]?.keys, let x = new.first?.v.point.x, let y = new.last?.v.point.x {
-            call.warn("\(seen) has keyframes of its own for its scale (\(a.v.point.x.short)% to \(z.v.point.x.short)%), and both work together: it goes from \(x.short)% to \(y.short)% now. For \(m.name) alone: \(Show.call("set", ["clip": .string(seen), "set": ["scale": 100]])), then \(other(name)).")
+            call.warn("\(seen) has keyframes for the scale already (\(a.v.point.x.short)% to \(z.v.point.x.short)%), and both work together: it goes from \(x.short)% to \(y.short)% now. For \(m.name) alone: \(Show.call("set", ["clip": .string(seen), "set": ["scale": 100]])), then \(other(name)).")
         }
         if case let lacks = p.missing(m.needs, in: c), !lacks.isEmpty { call.warn("“\(m.name)” stands still for now. \(EffectNeed.tell(lacks))") }
         switch m.group {
