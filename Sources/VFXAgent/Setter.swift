@@ -217,10 +217,10 @@ struct Setter {
         case "reversed", "reverse", "backwards":
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only video, sound and nested compositions can play backwards.") }
             // (A speed ramp has its own direction.)
-            let t = try toggle("reversed", k.playsBackwards) { x, _ in x.reverse() }
+            let t = try toggle("reversed", k.playsBackwards) { _, _ in }
             guard !t.isEmpty, let on = v.bool else { return t }
             let along = Edits.source(k, c).filter { !own.contains($0) }
-            for i in along { Edits.change(i, comp, in: &p) { if $0.playsBackwards != on { $0.reverse() } } }
+            p.edit(comp) { c in for i in [k.id] + along where c.clip(i)?.playsBackwards == !on { Timeline.reverse(i, in: &c) } }
             return (k.hasTimeCurve ? "speed ramp turned round" : t) + Edits.with(along)
         case "keeppitch", "preservepitch", "pitch": return try toggle("keep pitch", k.keepPitch) { $0.keepPitch = $1 }
         case "notes", "note", "comment":

@@ -408,6 +408,7 @@ import Testing
             p.edit("main") { c in
                 var n = Clip(id: "n1", kind: .null, name: "Spot", lane: 2, start: 4.5, duration: 3.5)
                 n.props["position"] = Prop(.point(Vec2(550, 0)), keys: [Keyframe(0, .point(Vec2(550, 0))), Keyframe(3.5, .point(Vec2(900, 0)))])
+                n.notes = Clip.track(in: c.clip("c2")!)
                 c.clips.append(n)
                 c.clips[c.index("t1")!].parent = "n1"
             }
@@ -419,9 +420,9 @@ import Testing
             var far = 0.0, long = 0.0
             for t in c.clips where t.name == "Title" {
                 for i in 0..<Int((t.duration * 30).rounded()) {
-                    let at = t.start + (Double(i) + 0.5) / 30
+                    let at = t.start + Double(i) / 30
                     guard let v = c.clips.first(where: { $0.lane == 0 && $0.contains(at) }), v.name == "Take 2", let n = c.clip(t.parent), n.contains(at) else { continue }
-                    far = max(far, abs(n.prop("position").keyed(at: at - n.start, path: false).point.x - 100 * (v.sourceIn + (at - v.start) * v.speed))); long += 1 / 30
+                    far = max(far, abs(n.prop("position").keyed(at: at - n.start, path: false).point.x - 100 * v.pictureTime(at: at - v.start, frame: 1 / 30))); long += 1 / 30
                 }
             }
             return (far, long)
@@ -448,7 +449,23 @@ import Testing
                 Timeline.remove(Set(p.comps[0].clips.filter { $0.start > 5.5 && $0.end < 6.3 }.map(\.id)), comp: "main", in: &p)
             }
         }
+        func back(_ p: inout Project) { p.edit("main") { Timeline.reverse("c2", in: &$0) } }
+        check("backwards", 2) { p in back(&p) }
+        check("backwards and forwards again", 2) { p in back(&p); back(&p) }
+        check("slipped", 2) { p in Timeline.slip("c2", by: 0.6, comp: "main", in: &p) }
+        check("slipped backwards", 2) { p in back(&p); Timeline.slip("c2", by: 0.4, comp: "main", in: &p) }
         for s in [0.5, 1.6, 2] { for keeps in [false, true] { check("\(s) times as fast\(keeps ? ", as long" : "")", min(2, keeps ? 4 / s - 1 : 3 / s)) { p in Timeline.setSpeed("c2", s, keepLength: keeps, comp: "main", in: &p) } } }
+
+        // One with a movement of its own, or that of another video, isn't cut: it waits with all of it.
+        for other in [nil, "Goes along with something in the video m9."] {
+            var p = film()
+            p.edit("main") { $0.clips[$0.index("n1")!].notes = other }
+            let was = p.comps[0].clip("n1")?.props
+            p.edit("main") { Timeline.reverse("c2", in: &$0) }
+            Timeline.trim("c2", atStart: true, to: 6.5, comp: "main", in: &p)
+            Timeline.setSpeed("c2", 2, comp: "main", in: &p)
+            #expect(p.comps[0].clip("n1")?.props == was && p.comps[0].clip("n1")?.duration == 3.5)
+        }
     }
 
     @Test func liftLeavesAGap() {

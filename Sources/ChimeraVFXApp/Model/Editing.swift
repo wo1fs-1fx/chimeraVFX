@@ -587,7 +587,7 @@ extension AppModel {
     func reverse(_ on: Bool? = nil) {
         let list = unlocked(clips).filter { $0.kind.hasSourceTime }, ids = Set(list.map(\.id)), on = on ?? !list.allSatisfy(\.playsBackwards)
         guard !list.isEmpty else { return }
-        editComp("Reverse") { c in for i in c.clips.indices where ids.contains(c.clips[i].id) && c.clips[i].playsBackwards != on { c.clips[i].reverse() } }
+        editComp("Reverse") { c in for i in ids where c.clip(i)?.playsBackwards == !on { Timeline.reverse(i, in: &c) } }
     }
 
     func setSpeed(_ s: Double, gesture: String? = nil) {

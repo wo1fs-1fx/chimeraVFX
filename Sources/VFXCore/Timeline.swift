@@ -828,8 +828,8 @@ public enum Timeline {
             if main {
                 layOut(&c)
                 follow(old, in: &c, except: others) { m, x, t in atStart && m.id == id ? there(t, tied: groups.isTied(x, to: m)) : t }
-                // (A path that waited at the start would be late, and all that hangs on it: it loses what the pictures lost.)
-                for x in old.clips where atStart && x.isPath && !others.contains(x.id) && row.owner(x)?.id == id {
+                // (What goes along with something in the pictures would be late if it waited: it loses what they lost.)
+                for x in old.clips where atStart && x.tracks(k) && !others.contains(x.id) && row.owner(x)?.id == id {
                     let late = k.start - x.start - longer
                     guard late > c.frame * 0.51, late < x.duration - c.frame * 0.51, let i = c.index(x.id), case let n = c.clips[i] else { continue }
                     c.clips[i] = trimmed(n, start: n.start + late, end: n.end)
@@ -919,11 +919,33 @@ public enum Timeline {
         }
         p.edit(comp) { c in
             for i in c.clips.indices where ids.contains(c.clips[i].id) && c.clips[i].kind.hasSourceTime {
-                let d = by * c.clips[i].speed
-                guard var r = c.clips[i].props["timeRemap"], !r.keys.isEmpty else { c.clips[i].sourceIn = max(0, c.clips[i].sourceIn + d); continue }
+                let was = c.clips[i], d = by * was.speed
+                guard var r = was.props["timeRemap"], !r.keys.isEmpty else { c.clips[i].sourceIn = max(0, was.sourceIn + d); keepUp(with: was, in: &c); continue }
                 // Its keyframes say what plays when, so they move through the source.
                 for n in r.keys.indices { r.keys[n].v = .number(r.keys[n].v.number + d) }
                 c.clips[i].props["timeRemap"] = r
+            }
+        }
+    }
+
+    /// Plays a clip backwards, or forwards again.
+    public static func reverse(_ id: ID, in c: inout Comp) {
+        guard let i = c.index(id), case let was = c.clips[i] else { return }
+        c.clips[i].reverse()
+        keepUp(with: was, in: &c)
+    }
+
+    /// A clip shows its pictures at other moments than before: what goes along with something in them does so then. (With a time curve there is
+    /// no telling when.)
+    private static func keepUp(with was: Clip, in c: inout Comp) {
+        guard let k = c.clip(was.id), !k.hasTimeCurve else { return }
+        let by = (k.sourceIn - was.sourceIn) / k.speed * (k.reversed ? 1 : -1)
+        for i in c.clips.indices where c.clips[i].tracks(k) && k.contains(c.clips[i].start) {
+            let whole = k.duration - c.frame - 2 * (c.clips[i].start - k.start)
+            c.clips[i].eachProp { id, p in
+                guard let a = p.keys.first?.t, let b = p.keys.last?.t else { return }
+                if k.reversed != was.reversed { p.reverseKeys(path: id.hasSuffix(".position")); p.shiftKeys(by: whole - a - b) }
+                p.shiftKeys(by: by)
             }
         }
     }
@@ -1241,14 +1263,14 @@ public enum Timeline {
         }
         if k.reversed, !remapped, source.isFinite { n.sourceIn = max(0, source - n.sourceDuration) }
         p.edit(comp) { c in
-            // The pictures go at another pace, and so does a path that was made from them.
+            // The pictures go at another pace, and so does what goes along with something in them.
             let row = Row(c.clips, magnetic: c.magnetic)
-            for i in c.clips.indices where c.magnetic && c.clips[i].isPath && row.owner(c.clips[i])?.id == id {
+            for i in c.clips.indices where c.magnetic && c.clips[i].tracks(k) && row.owner(c.clips[i])?.id == id {
                 c.clips[i].duration = max(c.frame, c.snapToFrame(c.clips[i].duration * k.speed / s))
                 c.clips[i].eachProp { $1.stretchKeys(by: k.speed / s) }
             }
             replace(k, by: n, in: &c) { x, t in
-                if keepLength, !x.isPath { return t }
+                if keepLength, !x.tracks(k) { return t }
                 // (What begins before or after the clip keeps that distance, unless it's a partner that gets the same speed.)
                 if t >= 0 && t < k.duration || ids.contains(x.id) { return t * k.speed / s }
                 return t < 0 ? t : t + n.duration - k.duration
@@ -1363,9 +1385,12 @@ public enum Timeline {
     }
 }
 
+public extension Clip {
+    /// The note on an invisible clip that goes along with something in a video. Its keyframes fit the pictures of that one, and no others.
+    static func track(in video: Clip) -> String { "Goes along with something in the video \(video.media ?? video.id)." }
+}
 private extension Clip {
-    /// An invisible clip that moves by keyframes, like one that goes along with something in a video: they fit the pictures under it, and no others.
-    var isPath: Bool { kind == .null && !(props["position"]?.keys.isEmpty ?? true) }
+    func tracks(_ video: Clip) -> Bool { kind == .null && notes == Clip.track(in: video) }
 }
 
 /// Which stretches of the lanes are taken: for placing many clips without going through all the others for each of them.

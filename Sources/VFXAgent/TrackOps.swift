@@ -79,6 +79,7 @@ enum Track {
                 }
                 guard var n = null, let i = c.index(n.id) else { throw CommandError("The invisible clip isn't there any more.") }
                 found.write(on: &n, c, size: size, turn: turn)
+                n.notes = n.notes ?? Clip.track(in: k)
                 c.clips[i] = n
                 null = n
                 keys = n.prop("position").keys.count
