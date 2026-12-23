@@ -320,8 +320,8 @@ extension AppModel {
     // MARK: Files
 
     /// Adds files, and those in folders, to the project in the background, then hands over their ids. What is already in it isn't added twice.
-    /// What `also` does with them belongs to the same undo step, which can have a name of its own.
-    func importFiles(_ all: [URL], step: String? = nil, then done: (([ID]) -> Void)? = nil, also: ((inout Project, [ID]) -> Void)? = nil) {
+    /// What `also` does with them, which is to put them on the timeline, belongs to the same undo step.
+    func importFiles(_ all: [URL], then done: (([ID]) -> Void)? = nil, also: ((inout Project, [ID]) -> Void)? = nil) {
         // Subtitles know their own times.
         if let c = Intake.captions(in: all) { writeCaptions(from: c) }
         let urls = all.filter { !Intake.isCaptions($0) }
@@ -344,23 +344,20 @@ extension AppModel {
                         return n.id
                     }
                     also?(&p, ids)
-                    return (ids, step ?? (items.count == 1 ? "Import \(items[0].name)" : "Import \(items.count) Files"))
+                    return (ids, "\(also == nil ? "Import" : "Add") \(items.count == 1 ? items[0].name : "\(items.count) \(also == nil ? "Files" : "Clips")")")
                 } ?? []
                 if !ids.isEmpty { done?(ids) }
                 self.tell(looked)
-                if !looked.foreign.isEmpty { self.offerToConvert(looked.foreign) { [weak self] in self?.importFiles($0, step: also == nil ? nil : AppModel.adding($0), then: done, also: also) } }
+                if !looked.foreign.isEmpty { self.offerToConvert(looked.foreign) { [weak self] in self?.importFiles($0, then: done, also: also) } }
             } }
         }
     }
-
-    /// What the step is called that puts files on the timeline.
-    private static func adding(_ files: [URL]) -> String { files.count == 1 ? "Add \(files[0].deletingPathExtension().lastPathComponent)" : "Add \(files.count) Clips" }
 
     /// Files dropped on the timeline or the picture: imported and placed, as one step.
     func place(files: [URL], at place: Place) {
         let there = compID
         var made: [ID] = []
-        importFiles(files, step: AppModel.adding(files)) { [weak self] _ in
+        importFiles(files) { [weak self] _ in
             guard let self else { return }
             if made.isEmpty { self.say("The files are in the library now, but not on the timeline: another one is open.") }
             // (Someone who is dragging or typing goes on with that.)
