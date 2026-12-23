@@ -250,7 +250,8 @@ enum Structure {
         let (ids, comp, new, gone): ([ID], ID, Project, Int) = try call.edit { p in
             Speech.remember(known, in: &p)
             // (Their times can be those of a clip in a group.)
-            let at = before.comp.id, old = replace ? Set(p.comp(at)?.clips.filter { $0.notes == note }.map(\.id) ?? []) : [], gone = old.count
+            let at = before.comp.id, had = replace ? p.comp(at)?.clips.filter { $0.notes == note } ?? [] : [], old = Set(had.map(\.id)), gone = old.count
+            if let c = p.comp(at), case let shut = had.filter(c.isLocked), !shut.isEmpty { _ = try Finder(project: p, comp: c, open: call.open, call: call).unlocked(shut) }
             if gone > 0 { Timeline.remove(old, comp: at, in: &p) }
             guard let c = p.comp(at), let first = list.first, let last = list.last else { return (([], at, p, gone), "") }
             let tall = c.height > c.width, unit = min(c.size.x, c.size.y) / 1080

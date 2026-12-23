@@ -595,8 +595,8 @@ enum Media {
 
     static func remove(_ call: Call) throws -> CommandResult {
         let withClips = try call.flag("clips") ?? false
-        let (names, gone): ([String], Int) = try call.edit { p in
-            let f = try call.finder(p), items = try f.media(call["media"] ?? .null), ids = Set(items.map(\.id))
+        let (names, gone, old, new): ([String], [Clip], Project, Project) = try call.edit { p in
+            let f = try call.finder(p), items = try f.media(call["media"] ?? .null), ids = Set(items.map(\.id)), old = p
             let users = p.comps.flatMap { c in c.clips.filter { $0.media.map(ids.contains) ?? false } }
             if !users.isEmpty, !withClips {
                 let used = items.filter { m in users.contains { $0.media == m.id } }, idle = items.filter { m in !used.contains { $0.id == m.id } }.map(\.id).joined(separator: ", ")
@@ -604,9 +604,10 @@ enum Media {
             }
             for c in p.comps { Timeline.remove(Set(users.map(\.id)), comp: c.id, in: &p) }
             p.media.removeAll { ids.contains($0.id) }
-            return ((items.map(\.label), users.count), "Remove \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) media items")")
+            return ((items.map(\.label), users, old, p), "Remove \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) media items")")
         }
-        return CommandResult("Took \(Read.list(names)) out of the project\(gone > 0 ? ", with \(Read.count(gone, "clip"))" : ""). The files are still on the disk.")
+        for c in old.comps { Edits.tellMoved(c, new.comp(c.id), call) }
+        return CommandResult("Took \(Read.list(names)) out of the project\(gone.isEmpty ? "" : ", with \(Finder.some(gone))"). The files are still on the disk.")
     }
 
     static func relink(_ call: Call) throws -> CommandResult {
@@ -620,6 +621,8 @@ enum Media {
             let old = p.media[i]
             guard old.kind == new.kind else { throw CommandError("\(old.label) is \(old.kind == .image ? "an image" : "\(old.kind.rawValue)"), and \(new.name) is \(new.kind.rawValue). It can only be swapped for the same kind of file.") }
             var m = old.playing(new)
+            // (What is locked stays, and with it its file.)
+            for c in p.comps { if case let shut = c.clips.filter({ k in c.isLocked(k) && users.contains { $0.id == k.id } }), !shut.isEmpty { _ = try Finder(project: p, comp: c, open: call.open, call: call).unlocked(shut) } }
             // (The number that a copy got behind its name is nobody's concern, and two of one name can't be told apart.)
             m.name = given.name == old.name || p.media.contains { $0.id != old.id && $0.path == new.path } ? old.name : new.name
             // (A file that is there again is a change, though the project says the same.)

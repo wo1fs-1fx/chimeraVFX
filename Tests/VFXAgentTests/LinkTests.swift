@@ -298,7 +298,12 @@ import VFXCore
         let b = try film { p in p.comps[0].clips[4].parent = "a"; p.comps[0].clips[5].matte = Matte(clip: "c") }
         b.ok(["op": "group", "clip": "b, s", "name": "Inside"])
         #expect(try b.no(["op": "remove_media", "media": "m1"]).message.contains("clips") && b.project.media.count == 1)
-        b.ok(["op": "remove_media", "media": "m1", "clips": true])
+        // What is locked stays, wherever it is, and its file with it.
+        b.ok(["op": "set", "clip": "b", "locked": true])
+        #expect(try b.no(["op": "remove_media", "media": "m1", "clips": true], "b “Clip b” is locked", "\"locked\": false").changed == false && b.project.media.count == 1 && b.project.comps.contains { $0.clip("b")?.locked ?? false })
+        b.ok(["op": "set", "clip": "b", "locked": false])
+        let r = b.ok(["op": "remove_media", "media": "m1", "clips": true])
+        #expect(r.message.contains("b “Clip b”") && r.warnings.contains { $0.contains("others moved as well") }, "\(r.all)")
         let p = try b.project
         #expect(p.media.isEmpty && p.comps.allSatisfy { c in c.clips.allSatisfy { $0.media == nil } } && b.store.remarks(b.id) == [])
         // (The group closes up to the start, and its title with it.)

@@ -63,6 +63,14 @@ import VFXRender
         #expect(try list.clips.map { try b.clip($0).start } == [0.5, 2.5, 4.5])
         #expect(try b.clip(list.clips[0]).end <= 2.5)
         #expect(b.ok(["op": "add_captions", "captions": [["start": 6, "end": 7, "text": "More"]]]).warnings.isEmpty)
+        // One that is locked stays, so nothing takes its place.
+        let one: JSON = .string(list.clips[1]), before = try b.comp.clips.count
+        for (on, off, word) in [(["op": "set", "clip": one, "locked": true], ["op": "set", "clip": one, "locked": false], "“Two” is locked"), (["op": "set_lane", "lane": 2, "locked": true], ["op": "set_lane", "lane": 2, "locked": false], "on a locked lane")] as [(JSON, JSON, String)] {
+            b.ok(on)
+            b.no(["op": "add_captions", "captions": .string(Material.srt.path), "replace": true], word)
+            #expect(try b.comp.clips.count == before)
+            b.ok(off)
+        }
     }
 
     /// The same captions sent again lay over the first ones.
