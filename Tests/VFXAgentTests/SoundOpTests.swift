@@ -331,6 +331,25 @@ import VFXRender
         #expect(two.start < one.end - 1 && r.warnings.contains { $0.hasPrefix("\(song) “song” and \(next) “song” play at the same time now, from \(Show.time(two.start)) to \(Show.time(min(one.end, two.end))).") }, "\(one.start)–\(one.end), \(two.start)–\(two.end): \(r.all)")
     }
 
+    /// Where two clips still meet they keep the transition between them, and the first and the last picture keep how they begin and end.
+    @Test func transitionsStayWherePausesGo() throws {
+        // Words at 0–1, 2–3 and so on: each begins and ends with a pause.
+        let b = try Bench.trip(), talk = JSON.string(Material.talk.path), one = b.ok(["op": "add_clip", "media": talk, "in": 1, "out": 6]).clip, two = b.ok(["op": "add_clip", "media": talk, "in": 5, "out": 10]).clip
+        for (clip, name, at) in [(one, "fade to black", "start"), (two, "crossfade", "start"), (two, "fade to black", "end")] { b.ok(["op": "add_transition", "clip": .string(clip), "transition": .string(name), "at": .string(at), "duration": 0.4]) }
+        let was = try Timeline.transitions(b.comp).sorted { $0.start < $1.start }.map(\.transition)
+        func rest() throws -> [Transition] { try Timeline.transitions(b.comp).sorted { $0.start < $1.start }.map(\.transition) }
+        for call: JSON in [["op": "remove_silence", "clip": .string("\(one), \(two)")], ["op": "remove_silence", "clip": .string(two)], ["op": "delete_range", "from": 0, "to": 1], ["op": "delete_range", "from": 9, "to": 10], ["op": "delete_range", "from": 4, "to": 6]] {
+            let r = b.ok(call), c = try b.comp, cut = try #require(Timeline.transitions(c).first { $0.transition.type == "crossfade" })
+            #expect(try rest() == was && cut.to == two && c.duration < 9.5, "\(call.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        #expect(b.ok(["op": "remove_silence", "clip": .string(two)]).message.contains(": the timeline went from 0:10.00 to 0:0"))
+        b.ok(["op": "undo"])
+        // In a group it is the inside of that.
+        b.ok(["op": "group", "clip": .string(two), "name": "Talk"])
+        #expect(b.ok(["op": "remove_silence", "clip": .string(two)]).message.contains(": “Talk” went from 0:05.00 to 0:0"))
+    }
+
     /// A clip that is a pause from its start to its end has none in it. Beside others it goes with their pauses, and that is said.
     @Test func aClipThatIsOnePause() throws {
         // Words at 0–1, 2–3 and so on.
@@ -415,6 +434,9 @@ import VFXRender
         #expect(zip(was, now).allSatisfy { old, new in abs(old - new) < 0.27 && beats.contains { abs($0 - new) < 0.02 } }, "\(was) \(now)")
         #expect(try b.clip(song).start.tidy == 0.8)
         #expect(b.ok(["op": "fit_cuts_to_beats"]).message.hasPrefix("No cut had to move."))
+        b.ok(["op": "group", "clip": "lane 0", "name": "One"])
+        let inside = b.ok(["op": "fit_cuts_to_beats", "comp": "One"]).message
+        #expect(inside.contains(" “One” is 0:0") && !inside.contains("The timeline"), "\(inside)")
     }
 
     /// Beats show wherever the song plays, also inside groups, and new ones take the place of old ones.

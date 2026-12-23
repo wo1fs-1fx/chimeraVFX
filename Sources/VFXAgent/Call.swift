@@ -121,7 +121,7 @@ final class Call {
         if let but = given["except"], given["clip"] == nil, op.sparing == "except", op.name != "duck" { given["clip"] = "all"; warn("No “clip” was named, so this was read as all clips but \(Read.list((but.array ?? [but]).map(Read.quoted))).") }
         stretches()
         // ("from": "end-2" are its last two seconds.)
-        if op.name == "delete_range", given["to"] == nil, given["from"]?.text?.lowercased().hasPrefix("end-") ?? false { given["to"] = "end"; warn("No “to” was given, so it was read as the end of the video.") }
+        if op.name == "delete_range", given["to"] == nil, given["from"]?.text?.lowercased().hasPrefix("end-") ?? false { given["to"] = "end"; warn("No “to” was given, so it was read as the end of \(given["comp"]?.text.map { "“\($0)”" } ?? "the video").") }
         let missing = op.args.filter { $0.required && given[$0.name] == nil }
         if !missing.isEmpty, op.name == "delete_range" { throw CommandError("delete_range needs \(missing.map { "“\($0.name)” (\($0.help))" }.joined(separator: " and ")). \(Editing.ways(self, of: rest.first { Arg.clips.answers(to: Easing.key($0.key)) }?.value))") }
         if !missing.isEmpty {
@@ -766,10 +766,13 @@ final class Draft {
     /// What was put in and waits for beats or sound that no step brought.
     var waiting: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in e.base == e.now ? [] : Effects.waiting(e.now, since: e.base).map { $0.item(e.now).line } } }
 
+    /// How long the groups were that a step made, by project and composition.
+    var groups: [ID: [ID: Double]] = [:]
+
     /// Words that all of it together put over others, what it hides, and what goes on after the last picture now.
     var left: [String] {
-        entries.sorted { $0.key < $1.key }.flatMap { _, e -> [String] in
-            let grown: [String] = e.base.map { Editing.outgrown(e.now, since: $0).map(\.line) + Editing.shortened(e.now, since: $0) } ?? []
+        entries.sorted { $0.key < $1.key }.flatMap { id, e -> [String] in
+            let grown: [String] = Editing.outgrown(e.now, since: e.base, made: groups[id] ?? [:]).map(\.line) + (e.base.map { Editing.shortened(e.now, since: $0) } ?? [])
             return (e.base.map { Check.crossed(e.now, since: $0) + Check.leftBehind(e.now, since: $0) } ?? []) + Check.buried(e.now, since: e.base) + Check.outlasting(e.now, since: e.base) + grown
         }
     }

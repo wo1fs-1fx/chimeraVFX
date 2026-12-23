@@ -327,6 +327,7 @@ enum Titles {
             guard let k = parts.first(where: { $0.lane == go.from }), let c = p.comp(s.comp), let now = c.clip(k.id)?.lane, now != go.from else { return nil }
             let new = parts.compactMap { c.clip($0.id) }, all = lanes(new), start = new.map(\.start).min() ?? from
             if now != goal { s.call.warn("Lane \(goal) has no room there, so the title is \(all).") }
+            Spot.tellUnseen(new.map(\.id), since: nil, s.call, s.comp, in: p)
             return "moved to \(abs(start - from) > c.frame / 2 ? "\(Show.span(start, new.map(\.end).max() ?? to)) \(all)" : String(all.dropFirst(3)))"
         case .place:
             guard let b = box(parts, p, c) else { return nil }

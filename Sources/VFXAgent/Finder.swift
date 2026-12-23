@@ -226,6 +226,13 @@ final class Finder {
         Show.call("set_lane", .object((["lane": .num(lane), "locked": false, "comp": c.id == p.main ? nil : .string(c.id)] as [String: JSON?]).compactMapValues { $0 }))
     }
 
+    /// A call about times of the composition that the clips are in. Without “comp” those of a group would be taken for times of the whole video, and that
+    /// would be cut in its place.
+    func offer(_ op: String, _ args: [String: JSON]) -> String { Self.offer(op, args, comp, project) }
+    static func offer(_ op: String, _ args: [String: JSON], _ c: Comp, _ p: Project) -> String { Show.call(op, .object(args.merging(["comp": c.id == p.main ? .null : .string(c.id)]) { a, _ in a })) }
+    /// What such a call is about.
+    func whole(_ video: String = "the video") -> String { comp.id == project.main ? video : "“\(comp.name)”" }
+
     /// A lane that is locked takes nothing new.
     static func open(_ lane: Int, _ c: Comp, _ p: Project, else other: String = "") throws {
         if c.lane(lane).locked { throw CommandError("\(Show.big(Show.lane(lane))) is locked, so nothing can be put there. To unlock it: \(unlock(lane, c, p)).\(other)") }

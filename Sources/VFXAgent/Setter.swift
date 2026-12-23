@@ -107,6 +107,7 @@ struct Setter {
             changes += try one.seen(id, list, in: &p)
             if gone.contains(id), !changes.contains(where: { $0.hasPrefix("moved to ") || $0.contains(", moved to ") }), let c = p.comp(comp), let now = c.clip(id) {
                 if now.lane != went { call.warn(Setter.missed(went, now)) }
+                Spot.tellUnseen([id], since: before, call, comp, in: p)
                 changes.insert("moved to \(Show.span(now)) on \(Show.lane(now.lane))\(Edits.with(Edits.partners([id], c).subtracting(ids)))", at: 0)
             }
             if list.contains(where: { SlowMotionWords.names[Easing.key($0.name)] != nil }), let c = p.comp(comp), let k = c.clip(id), k.playsVideo(in: p), k.slowMotion != .repeatFrames, !SlowMotionWords.isBetween(k, p, c) {
@@ -1020,6 +1021,7 @@ struct Setter {
         if let lane, n.lane != lane { call.warn(Setter.missed(lane, n)); if n.lane == k.lane { call.limited = true } }
         if c.magnetic, n.lane == 0, k.lane != 0 || at != k.start { call.due[k.id] = at }
         if n.start == k.start && n.lane == k.lane { return nil }
+        Spot.tellUnseen([k.id] + along, since: c, call, comp, in: p)
         return "moved to \(Show.span(n)) on \(Show.lane(n.lane))\(Edits.with(along))"
     }
 }

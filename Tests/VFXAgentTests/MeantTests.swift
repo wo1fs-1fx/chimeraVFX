@@ -76,12 +76,17 @@ import VFXCore
     /// "to": 4 was read as clip c4, and with "all" beside it the whole timeline went.
     @Test func aStretchOfTime() throws {
         let b = try film(song: false), all = try left(b)
-        for call: JSON in [["from": 2, "to": 4], ["clip": "all", "start": 2, "end": 4], ["range": [2, 4]], ["at": 2, "duration": 2]] {
+        for call: JSON in [["from": 2, "to": 4], ["clip": "all", "start": 2, "end": 4], ["range": [2, 4]], ["at": 2, "duration": 2], ["from": 2, "seconds": 2], ["to": 4, "length": 2]] {
             let r = b.ok(.object((call.object ?? [:]).merging(["op": "delete_clips"]) { a, _ in a }))
             #expect(try b.comp.duration == 7 && r.warnings.contains { $0.contains("delete_range") }, "\(call.string()) → \(r.all)")
             b.ok(["op": "undo"])
         }
         b.no(["op": "delete_clips", "clip": "beach", "from": 2, "to": 4], "takes whole clips", #"delete_range {"from": 2, "to": 4}"#)
+        // One end and a length are a stretch, too. Without the length all from there to the end of the clip was offered.
+        for (call, way) in [(["from": 1, "duration": 2], #"{"from": 1, "to": 3}"#), (["start": "0:01", "length": "2s"], #"{"from": 1, "to": 3}"#), (["at": 1, "for": 2], #"{"from": 1, "to": 3}"#), (["to": 5, "seconds": 2], #"{"from": 3, "to": 5}"#), (["from": "end-5", "dur": 2], #"{"from": 4, "to": 6}"#)] as [([String: JSON], String)] {
+            for name in ["delete_clips", "remove_video"] { b.no(.object(call.merging(["op": .string(name), "clip": "beach"]) { $1 }), "delete_range \(way)") }
+        }
+        b.no(["op": "remove_text", "clip": "Hello", "from": 1, "duration": 1], #"split {"at": "2", "clip": "#)
         // Seconds beside a clip are the clip's.
         b.ok(["op": "delete_range", "clip": "street", "from": 1, "to": 2])
         #expect(try b.clip(id("beach", b)).duration == 6 && b.comp.clips.filter { $0.lane == 0 }.map(\.duration).reduce(0, +) == 8)
@@ -601,6 +606,13 @@ import VFXCore
             let r = b.ok(call)
             #expect(r.message.hasPrefix("Nothing ") && r.warnings.contains { $0.contains("Sounds stay on the lanes below the pictures") }, "\(r.all)")
         }
+        // Beside a picture it goes there all the same.
+        let bell = b.ok(["op": "add_clip", "media": .string(Material.voice.path), "at": 0, "duration": 2]).clip, street = try id("street", b)
+        for (side, lane, start) in [("after", 0, 9), ("before", "main", 4)] as [(String, JSON, Double)] {
+            let r = b.ok(["op": "move", "clip": .string(bell), .init(side): .string(street), "lane": lane])
+            #expect(try b.clip(bell).start == start && row() == [0, 6] && r.warnings.contains { $0.contains("Sounds stay on the lanes below the pictures, so \(bell) is on lane ") }, "\(r.all)")
+        }
+        b.ok(["op": "delete_clips", "clip": .string(bell)])
         b.ok(["op": "add_title", "title": "Lower Third", "texts": ["Ada", "Host"], "at": 2, "duration": 3])
         let ada = try id("Ada", b), title = try Titles.parts(ada, b.comp).map(\.id)
         for call: JSON in [["op": "move", "clip": "Ada", "lane": "back"], ["op": "set", "clip": "Ada", "set": ["lane": -1]]] {

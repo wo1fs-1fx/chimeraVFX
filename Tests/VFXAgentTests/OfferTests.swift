@@ -87,7 +87,8 @@ import VFXCore
 
     /// Sends a call and then, each on a project as it was after it, all that the answer offers. Returns how many that were.
     /// - Parameter seen: What was tried already, by command.
-    @discardableResult private func follow(_ op: String, _ args: [String: JSON], on p: Project, mark: String = "", _ seen: inout Set<String>) throws -> Int {
+    /// - Parameter rest: What none of them is about.
+    @discardableResult private func follow(_ op: String, _ args: [String: JSON], on p: Project, mark: String = "", _ seen: inout Set<String>, rest: (Project) -> [Clip] = { _ in [] }) throws -> Int {
         let b = try bench(p), sent = "\(op) \(JSON.object(args).string())", r = Talk(b, tools: .all).call(op, .object(args))
         var before: [(String, JSON)] = [], tried = 0
         for o in offers(r.text) {
@@ -109,6 +110,7 @@ import VFXCore
                 if q.bad, s.0 == o.name, same.contains(where: { q.text.contains("“\($0)”") || q.text.contains(".\($0)”") }) { second = true; break }
                 #expect(!q.bad, "REFUSED \(mark) \(sent) offers \(s.0) \(s.1.string()) → \(q.text)\n   in: \(r.text)")
             }
+            #expect(try rest(c.project) == rest(p), "ELSEWHERE \(mark) \(sent) offers \(steps.map { "\($0.0) \($0.1.string())" }.joined(separator: ", then ")), and that is about something else.\n   in: \(r.text)")
             // (An effect can stand already where such a call puts it.)
             guard !second, Op.find(o.name)?.use == .changes, o.name != "reorder_effects" else { continue }
             #expect(try state(c) != was, "NOTHING \(mark) \(sent) offers \(o.name) \(o.args.string()), and that changes nothing.\n   in: \(r.text)")
@@ -153,6 +155,35 @@ import VFXCore
         }
         for op in ["mute", "hide_text", "remove_text", "remove_music", "remove_sound", "remove_overlay", "mute_music", "fade_music", "slow_motion"] { tried += try follow(op, ["project": "trip", "from": 1.5, "to": 6], on: Self.film, &seen) }
         #expect(tried > 150, "Only \(tried) calls were offered")
+    }
+
+    /// What is offered for something in a group is about that group. Without its place the call would cut the video in its stead.
+    @Test func offersInAGroup() throws {
+        let b = try Bench.trip(), row = b.ok(["op": "add_clip", "media": .list([Material.beach, Material.street, Material.talk].map(\.path))]).clips, two = JSON.string("\(row[1]), \(row[2])"), film = JSON.string(row[2])
+        let text = b.ok(["op": "add_text", "text": "Hello", "at": 1, "duration": 6]).clip, song = b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"]).clip
+        for (name, clip) in [("One", two), ("Words", .string(text)), ("Music", .string(song))] as [(JSON, JSON)] { b.ok(["op": "group", "clip": clip, "name": name]) }
+        let sound = b.ok(["op": "detach_audio", "clip": film]).clip, p = try b.project
+        // (The clip of the group may be offered to be as long as the group.)
+        func rest(_ p: Project) -> [Clip] { p.mainComp.clips.filter { $0.kind != .comp } }
+        let calls: [(op: String, args: [String: JSON])] = [
+            ("cut", ["comp": "One", "to": 4]), ("cut", ["comp": "One", "from": 4]), ("extract", ["comp": "One", "from": 1, "to": 5]), ("extract", ["clip": two, "from": 1, "to": 5]), ("trim", ["comp": "One", "start": 1, "end": 5]), ("trim", ["comp": "One", "duration": 2]),
+            ("trim", ["clip": two, "start": 1, "end": 5]), ("trim", ["clip": two, "end": 2]), ("trim", ["clip": film, "start": 5, "end": 8]), ("trim", ["clip": .string(text), "start": 1, "end": 3]), ("trim", ["clip": .string(song), "start": 1, "end": 3]),
+            ("delete_clips", ["clip": two, "from": 1, "to": 5]), ("delete_clips", ["clip": film, "from": 5, "to": 8]), ("remove_text", ["comp": "Words", "from": 1, "to": 3]), ("delete_song", ["clip": .string(song), "from": 1, "to": 3]),
+            ("delete_range", ["comp": "One", "from": 5, "to": 1]), ("delete_range", ["comp": "One", "from": "end-2", "to": 4]), ("delete_range", ["comp": "One", "from": "end", "to": 2]), ("delete_range", ["clip": .string(row[1]), "from": 5, "to": 8]),
+            ("delete_range", ["comp": "One", "from": 5, "to": 8, "keep": .string(sound)])]
+        for c in calls { var seen: Set<String> = []; #expect(try follow(c.op, c.args.merging(["project": "trip"]) { a, _ in a }, on: p, &seen, rest: rest) > 0, "\(c.op) \(JSON.object(c.args).string())") }
+        // A sound is cut on its lane, as it is outside of a group.
+        #expect(b.no(["op": "delete_clips", "clip": .string(song), "from": 1, "to": 3]).message.contains(#"To take only 0:01.00–0:03.00 out of it: split {"at": "1, 3", "clip": "\#(song)"}, then delete_clips with that part."#))
+        // Around what is locked in there.
+        b.ok(["op": "set", "clip": .string(sound), "set": ["locked": true]])
+        var seen: Set<String> = []
+        #expect(try follow("delete_range", ["project": "trip", "comp": "One", "from": 1, "to": 5], on: b.project, &seen, rest: rest) > 0)
+        // How a call was read is said of the group, too.
+        b.ok(["op": "set", "clip": .string(sound), "set": ["locked": false]])
+        for (call, says) in [(["op": "trim", "comp": "One", "end": 6], "so this is about all of “One”."), (["op": "trim", "comp": "One", "clip": "all", "end": 5], "read as the end of “One”."), (["op": "delete_range", "comp": "One", "from": "end-1"], "read as the end of “One”.")] as [(JSON, String)] {
+            let r = b.ok(call)
+            #expect(r.all.contains(says), "\(r.all)")
+        }
     }
 
     /// Mistakes whose answers offered what couldn't work: times in the wrong order or outside of the video, all of it, a title too short for its words.

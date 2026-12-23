@@ -126,7 +126,8 @@ struct Spot {
 
     /// Puts a clip where the arguments say, or where its kind usually goes. Explains what turned out differently from what was asked.
     /// - Parameter hides: It fills the frame, so words that are there have to stay in front of it.
-    static func place(_ clip: Clip, _ usual: Usual, hides: Bool = false, _ call: Call, _ f: Finder, in p: inout Project) throws -> Clip {
+    /// - Parameter long: How long it is with those that follow it: before another clip they end together.
+    static func place(_ clip: Clip, _ usual: Usual, hides: Bool = false, long: Double? = nil, _ call: Call, _ f: Finder, in p: inout Project) throws -> Clip {
         guard let c = p.comp(home(call, f).id) else { return clip }
         let given = try way(call), row = Edits.pictureEnd(c)
         var k = clip
@@ -149,7 +150,7 @@ struct Spot {
             k.lane = lane ?? (isBelow ? -1 : isOver ? 1 : a.lane)
             how = how ?? (k.lane == a.lane ? "insert" : "connect")
             // (Only what goes in between the two moves that clip on. All else ends where it begins.)
-            k.start = call.has("after") ? a.end : how == "append" || how == "insert" && k.lane == a.lane ? a.start : a.start - k.duration
+            k.start = call.has("after") ? a.end : how == "append" || how == "insert" && k.lane == a.lane ? a.start : a.start - (long ?? k.duration)
             if k.start < -1e-6 { call.warn("Nothing can start before 0, so it starts at 0."); k.start = 0 }
         } else if let t {
             k.start = t
@@ -212,11 +213,17 @@ struct Spot {
     }
 
     /// Why nobody sees or hears what is put on a lane that was named, or beside a clip that is there.
-    private static func unseen(_ k: Clip, _ c: Comp, _ p: Project) -> String? {
+    static func unseen(_ k: Clip, _ c: Comp, _ p: Project) -> String? {
         let lane = c.lane(k.lane), isSound = k.kind == .audio
         guard isSound ? lane.muted : lane.hidden else { return nil }
         let show: [String: JSON] = ["lane": .num(k.lane), isSound ? "muted" : "hidden": false, "comp": c.id == p.main ? .null : .string(c.id)]
         return "\(Show.big(Show.lane(k.lane))) is \(isSound ? "muted, so nobody hears" : "hidden, so nobody sees") it. To \(isSound ? "hear" : "show") it: \(Show.call("set_lane", .object(show)))."
+    }
+
+    /// The same for those that came to such a lane from another one, or are new there.
+    static func tellUnseen(_ ids: [ID], since old: Comp?, _ call: Call, _ comp: ID, in p: Project) {
+        guard let c = p.comp(comp) else { return }
+        for k in ids.compactMap(c.clip) where old?.clip(k.id)?.lane != k.lane { unseen(k, c, p).map(call.warn) }
     }
 
     /// "at": 0 on the main lane: the clips that were there go on after the new ones, and take along what lies over them.
@@ -651,6 +658,21 @@ public enum Adding {
             // A small picture, one that shows what is below, or somebody cut out may well be meant to lie over the words.
             let hides = try !more.contains { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) } && !Effects.wanted(call).contains { Words.known($0.name, [.filter])?.category == .key }
             let isPlaced = more.contains { ["scale", "size", "position", "pos", "x", "y", "width", "height"].contains(Easing.key($0.name)) }
+            // Before a clip all of them end together, or it makes room for each. (Each can have a length of its own.)
+            var long: Double?, next: ID?
+            if call.has("before"), others.count > 1 {
+                var q = p
+                let told = call.warnings, asked = call["duration"], each = asked.map(Read.several) ?? []
+                defer { if let asked { call.put(asked, as: "duration") }; call.hush(to: told) }
+                next = try ["insert", nil].contains(Spot.way(call)) ? call["before"].flatMap { try? f.clip($0).id } : nil
+                for (i, x) in items.enumerated() where others.contains(where: { $0.id == x.id && $0.path == x.path }) {
+                    if each.count == items.count { call.put(each[i], as: "duration") }
+                    let m = Edits.media(x, in: &q)
+                    var k = Edits.clip(m, id: "", f.comp)
+                    try source(&k, m, call, f)
+                    long = (long ?? 0) + f.comp.snapToFrame(k.duration)
+                }
+            }
             // It fills the frame as it was done with the others that were there, or the bars are told.
             func frame(_ k: Clip, _ m: MediaItem, in p: inout Project) {
                 var k = k
@@ -686,12 +708,13 @@ public enum Adding {
                     // The next ones follow the first, wherever that went.
                     k.lane = was.lane; k.start = was.end
                     let replaces = try Spot.way(call) == "overwrite" && !Spot.isBelow(m.kind == .audio ? .sound : .main, call.lane(f.comp), (call["after"] ?? call["before"]).flatMap { try? f.clip($0) })
-                    if k.lane > 0, !call.has("lane"), !replaces, let c = p.comp(comp) { k.lane = max(k.lane, Edits.front(k.start, k.start + k.duration, p, c)) }
+                    let goesIn = next.flatMap { f.comp.clip($0) }.map { Titles.asOne($0, f.comp) }.map { $0.lane == k.lane && abs($0.start - k.start) < f.comp.frame / 2 } ?? false
+                    if k.lane > 0, !call.has("lane"), !replaces, !goesIn, let c = p.comp(comp) { k.lane = max(k.lane, Edits.front(k.start, k.start + k.duration, p, c)) }
                     // (On other lanes than the main one nothing gives way, unless that was asked for: captions stay with their pictures.)
-                    let free = try k.lane != 0 && ["connect", nil].contains(Spot.way(call)) || k.lane != 0 && Timeline.isFree(k.lane, k.start, k.end, in: p.comp(comp) ?? f.comp)
+                    let free = try !goesIn && k.lane != 0 && (["connect", nil].contains(Spot.way(call)) || Timeline.isFree(k.lane, k.start, k.end, in: p.comp(comp) ?? f.comp))
                     placed = try replaces ? Spot.overwrite(k, call, f, in: &p) : p.edit(comp) { Timeline.place(k, free ? .free : .insert, in: &$0) } ?? k
                     if hides, m.kind != .audio, placed.lane != was.lane || !call.has("lane") { Spot.slideUnder(ids + [placed.id], from: call.has("lane") ? was.lane : 1, call.has("lane") ? .on : .front, call, comp, in: &p); placed = p.comp(comp)?.clip(placed.id) ?? placed }
-                } else { placed = try Spot.place(k, m.kind == .audio ? .sound : .main, hides: hides && m.kind != .audio, call, f, in: &p) }
+                } else { placed = try Spot.place(k, m.kind == .audio ? .sound : .main, hides: hides && m.kind != .audio, long: long, call, f, in: &p) }
                 last = placed.id
                 ids.append(placed.id)
                 if !isPlaced { frame(placed, m, in: &p) }
@@ -803,7 +826,7 @@ public enum Adding {
             // (One that is left out is in the project all the same, and has an id to add it by.)
             let m = Edits.media(x, in: &p)
             guard at < end - f.comp.frame else {
-                call.warn("\(m.label) was left out, because the pictures end before it would begin. To hear both together: \(Show.call("add_clip", ["media": .string(m.id), "at": .number(first.tidy)])).")
+                call.warn("\(m.label) was left out, because the pictures end before it would begin. To hear both together: \(f.offer("add_clip", ["media": .string(m.id), "at": .number(first.tidy)])).")
                 continue
             }
             var k = Edits.clip(m, id: p.newID("c"), f.comp)
@@ -950,8 +973,8 @@ public enum Adding {
             call.warn("Tags like <b> aren't shown: a text has one look all through.\(all ? " All of it is bold." : " For bold letters: “weight”: 800.")")
         }
         if let (k, same) = try there(words, more, call) {
-            let c = try call.finder(call.project()).comp
-            return CommandResult("Nothing was added: \(k.label) \(same ? "is there already, at \(Show.span(k)), and looks like that." : "says that already, at \(Show.span(k)). For a second one say where or when, with “position” or “at”.")\(unseen(k, c))\n\(changes(k))", data: ["clip": .string(k.id), "clips": .list([k.id])])
+            let p = try call.project(), c = try call.finder(p).comp
+            return CommandResult("Nothing was added: \(k.label) \(same ? "is there already, at \(Show.span(k)), and looks like that." : "says that already, at \(Show.span(k)). For a second one say where or when, with “position” or “at”.")\(unseen(k, c, p))\n\(changes(k))", data: ["clip": .string(k.id), "clips": .list([k.id])])
         }
         let (id, comp, new): (ID, ID, Project) = try call.edit { p in
             let f = try call.finder(p)
@@ -1026,9 +1049,9 @@ public enum Adding {
     }
 
     /// What is there already isn't always seen, and who adds it once more misses it.
-    private static func unseen(_ k: Clip, _ c: Comp) -> String {
+    private static func unseen(_ k: Clip, _ c: Comp, _ p: Project) -> String {
         if !k.enabled { return " It is switched off, so nobody sees it. To show it: \(Show.call("set", ["clip": .string(k.id), "set": ["enabled": true]]))." }
-        return c.lane(k.lane).hidden ? " \(Show.big(Show.lane(k.lane))) is hidden, so nobody sees it. To show it: \(Show.call("set_lane", ["lane": .num(k.lane), "hidden": false]))." : ""
+        return Spot.unseen(k, c, p).map { " " + $0 } ?? ""
     }
 
     /// Who writes what is there already may have meant that one.
@@ -1109,7 +1132,7 @@ public enum Adding {
             Spot.room(since: f.comp, call, in: p)
             return ((k.id, f.comp.id, p, nil), "Add \(k.name.lowercased())")
         }
-        if let o = old { return CommandResult("Nothing was added: \(o.label) is there already, at \(Show.span(o)), and looks like that.\(new.comp(comp).map { unseen(o, $0) } ?? "") For a second one say where, with “position”. Another place for this one: \(Show.call("set", ["clip": .string(o.id), "set": ["position": "<x, y>"]])).", data: ["clip": .string(o.id), "clips": .list([o.id])]) }
+        if let o = old { return CommandResult("Nothing was added: \(o.label) is there already, at \(Show.span(o)), and looks like that.\(new.comp(comp).map { unseen(o, $0, new) } ?? "") For a second one say where, with “position”. Another place for this one: \(Show.call("set", ["clip": .string(o.id), "set": ["position": "<x, y>"]])).", data: ["clip": .string(o.id), "clips": .list([o.id])]) }
         // In the middle, where nobody said anything about a place, it lies over the words.
         if !isPlaced, let c = new.comp(comp), let k = c.clip(id), let t = c.clips.first(where: { Check.isText($0, c) && $0.lane < k.lane && min($0.end, k.end) - max($0.start, k.start) > 0.2 && Check.shared(k, $0, new, c) > 0.1 && !Check.isBehind($0, new, c, except: id) }), k.prop("fill").value.color.a > 0.5 {
             // (Mostly it was meant to be behind them.)
@@ -1155,7 +1178,7 @@ public enum Adding {
             if let c = p.comp(f.comp.id), let n = c.clip(placed.id), Check.hides(n, at: n.start + n.duration / 2, p, c) { covers(n, "It", c, both: false, call) }
             return ((placed.id, f.comp.id, p, nil), "Add a solid")
         }
-        if let o = old { return CommandResult("Nothing was added: \(o.label) is there already, at \(Show.span(o)), and looks like that.\(new.comp(comp).map { unseen(o, $0) } ?? "") For a second one say when, with “at”.", data: ["clip": .string(o.id), "clips": .list([o.id])]) }
+        if let o = old { return CommandResult("Nothing was added: \(o.label) is there already, at \(Show.span(o)), and looks like that.\(new.comp(comp).map { unseen(o, $0, new) } ?? "") For a second one say when, with “at”.", data: ["clip": .string(o.id), "clips": .list([o.id])]) }
         return report([id], call, comp, new)
     }
 
@@ -1195,7 +1218,8 @@ public enum Adding {
             if let n = p.comp(c.id)?.clip(k.id), let o = c.clips.first(where: { same($0, n) && (lane == nil || lane == $0.lane) }) { p = was; call.hush(to: told); return ((o.id, c.id, p, o), "Add an adjustment clip") }
             return ((k.id, c.id, p, nil), "Add an adjustment clip")
         }
-        if let o = old { return CommandResult("Nothing was added: \(o.label) is there already, at \(Show.span(o)), with the same effects.\(new.comp(comp).map { unseen(o, $0) } ?? "") For more of it change that one: \(Show.call("read_project", ["clip": .string(o.id)])) shows its settings.", data: ["clip": .string(o.id), "clips": .list([o.id])]) }
+        if let o = old { return CommandResult("Nothing was added: \(o.label) is there already, at \(Show.span(o)), with the same effects.\(new.comp(comp).map { unseen(o, $0, new) } ?? "") For more of it change that one: \(Show.call("read_project", ["clip": .string(o.id)])) shows its settings.", data: ["clip": .string(o.id), "clips": .list([o.id])]) }
+        Spot.tellUnseen([id], since: nil, call, comp, in: new)
         return report([id], call, comp, new, extra: ["effect": .str(new.comp(comp)?.clip(id)?.effects.last?.id)])
     }
 
@@ -1282,7 +1306,7 @@ public enum Adding {
             if let n = p.comp(c.id)?.clip(k.id), case let l = try call.lane(c), let o = c.clips.first(where: { same($0, n) && (l == nil || l == $0.lane) && old.contains($0.id) }) { p = was; call.hush(to: told); return ((o.id, "", c.id, p, o), "Add \(def.name)") }
             return ((k.id, made.text, c.id, p, nil), "Add \(def.name)")
         }
-        if let o = old { return CommandResult("Nothing was added: \(o.label) is there already, at \(Show.span(o)), and looks like that.\(new.comp(comp).map { unseen(o, $0) } ?? "") For a second one say when, with “at”, or give it other “settings”.", data: ["clip": .string(o.id), "clips": .list([o.id])]) }
+        if let o = old { return CommandResult("Nothing was added: \(o.label) is there already, at \(Show.span(o)), and looks like that.\(new.comp(comp).map { unseen(o, $0, new) } ?? "") For a second one say when, with “at”, or give it other “settings”.", data: ["clip": .string(o.id), "clips": .list([o.id])]) }
         if call.draft == nil, let c = new.comp(comp), let k = c.clip(id), let e = k.effects.first, let o = c.clips.first(where: { $0.id != id && $0.kind == .solid && $0.effects.first?.type == e.type && $0.effects.first?.params == e.params && $0.lane == k.lane }) {
             call.warn("\(o.label) looks the same and was there before, at \(Show.span(o)); this one plays \(k.start < o.start ? "before" : "after") it. If one of them is enough: undo, and go on with \(o.id).")
         }
@@ -1398,7 +1422,7 @@ public enum Adding {
         }
         if !twin.isEmpty {
             let from = twin.map(\.start).min() ?? 0, to = twin.map(\.end).max() ?? 0
-            return CommandResult("Nothing was added: the title \(Titles.ids(twin)) “\(Titles.main(twin)?.says ?? t.name)” is there already, at \(Show.span(from, to)), in the design \(t.name).\(new.comp(comp).map { c in twin.lazy.map { unseen($0, c) }.first { !$0.isEmpty } ?? "" } ?? "") For a second one say when, with “at”.", data: ["clip": .string(Titles.main(twin)?.id ?? twin[0].id), "clips": .list(twin.map(\.id))])
+            return CommandResult("Nothing was added: the title \(Titles.ids(twin)) “\(Titles.main(twin)?.says ?? t.name)” is there already, at \(Show.span(from, to)), in the design \(t.name).\(new.comp(comp).map { c in twin.lazy.map { unseen($0, c, new) }.first { !$0.isEmpty } ?? "" } ?? "") For a second one say when, with “at”.", data: ["clip": .string(Titles.main(twin)?.id ?? twin[0].id), "clips": .list(twin.map(\.id))])
         }
         if let c = new.comp(comp) {
             let s = texts.first { !$0.isEmpty } ?? "", first = ids.compactMap { c.clip($0) }.first { $0.kind == .text && $0.prop("text").value.text == s }
