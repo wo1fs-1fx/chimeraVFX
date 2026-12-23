@@ -204,16 +204,15 @@ struct Spot {
     }
 
     /// After a clip got another time or length, for which its lane may have no room: a picture goes under the words there, like one that is put there.
-    /// One that goes up is meant to cover those of that lane, but nothing that lies higher. Where it went all the same is told. `k` is how it was, `lane`
-    /// the one that was asked for.
-    static func settle(_ k: Clip, on lane: Int? = nil, _ call: Call, _ comp: ID, in p: inout Project) {
+    /// Where it went all the same is told. `k` is how it was, `lane` the one that was asked for.
+    static func settle(_ k: Clip, on lane: Int? = nil, way: Edits.Way = .on, _ call: Call, _ comp: ID, in p: inout Project) {
         guard case let from = lane ?? k.lane, let c = p.comp(comp), let n = c.clip(k.id), n.lane != from else { return }
-        if from >= 0, n.lane > from, Check.hides(n, at: n.start + n.duration / 2, p, c) { slideUnder([k.id], from: max(1, from), k.lane > 0 && from > k.lane ? .over : .on, call, comp, in: &p) }
+        if from >= 0, n.lane > from, Check.hides(n, at: n.start + n.duration / 2, p, c) { slideUnder([k.id], from: max(1, from), way, call, comp, in: &p) }
         if lane == nil, let now = p.comp(comp)?.clip(k.id)?.lane, now != from { call.warn("Another clip is in the way on \(Show.lane(from)), so \(k.id) went to \(Show.lane(now)).") }
     }
 
     /// The same for several that keep their arrangement, each `up` lanes above where it was. (The clips of a title stay together, so they are left out.)
-    static func settle(_ clips: [Clip], up: Int, _ way: Edits.Way, _ call: Call, _ comp: ID, in p: inout Project) {
+    static func settle(_ clips: [Clip], up: Int, way: Edits.Way = .on, _ call: Call, _ comp: ID, in p: inout Project) {
         for (lane, was) in Dictionary(grouping: clips.filter { $0.lane + up >= 0 }, by: { $0.lane + up }).sorted(by: { $0.key < $1.key }) {
             guard let c = p.comp(comp), case let e = c.frame / 2, case let row = was.compactMap({ c.clip($0.id) }).filter({ Titles.parts($0.id, c).isEmpty }) else { return }
             var high = row.filter { $0.lane > lane && Check.hides($0, at: $0.start + $0.duration / 2, p, c) }
@@ -224,7 +223,7 @@ struct Spot {
                 slideUnder(next.map(\.id), from: max(1, lane), way, isOne: clips.count == 1, call, comp, in: &p)
                 // (Those that had room there stay beside them.)
                 p.edit(comp) { c in
-                    for k in row where k.lane == lane { if let i = c.index(k.id), c.clips[i].lane == lane + 1, Timeline.isFree(lane, k.start, k.end, in: c, except: [k.id]) { c.clips[i].lane = lane } }
+                    for k in row where k.lane == lane { if let i = c.index(k.id), c.clips[i].lane > lane, Timeline.isFree(lane, k.start, k.end, in: c, except: [k.id]) { c.clips[i].lane = lane } }
                 }
             }
         }

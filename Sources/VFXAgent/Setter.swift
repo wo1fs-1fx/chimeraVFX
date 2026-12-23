@@ -41,7 +41,7 @@ struct Setter {
                 (gone, went) = (Set(row.map(\.id)), n)
                 Timeline.move(gone.union(Edits.partners(gone, c).subtracting(ids)), by: 0, lanes: n, comp: comp, in: &p)
                 // (Pictures go under the words of that lane, like one alone. In front of all others they are meant to lie over the words, too.)
-                if n < Edits.top(c) { Spot.settle(row, up: n, .on, call, comp, in: &p) }
+                if n < Edits.top(c) { Spot.settle(row, up: n, call, comp, in: &p) }
             }
             // (What lay in front of another one still does.)
             func height(_ id: ID) -> Int { (c.clip(id)?.lane ?? 0) * (n < 0 ? -1 : 1) }

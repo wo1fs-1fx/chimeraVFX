@@ -528,9 +528,29 @@ import VFXCore
         }
         #expect(b.ok(["op": "set", "clip": .string(k), "speed": 0.4]).warnings.contains { $0.hasPrefix("The title \(title[0])–\(title[3]) “Ada” ") && $0.hasSuffix(" in front of it.") })
         b.ok(["op": "undo"])
-        // One that goes up is meant to cover what is on that lane, a title as a whole, but nothing above that.
-        let r = b.ok(["op": "move", "clip": .string(k), "to": 3.5, "lane": 2]), top = try title.map { try b.clip($0).lane }.max() ?? 0
-        #expect(try b.clip(k).lane == top + 1 && b.clip(logo).lane > top + 1 && r.warnings.contains { $0.hasPrefix("The title ") && $0.contains("can't be seen") }, "\(r.all)")
+        // On the lane of a title it is where it was sent, and all of the title in front of it.
+        for op in ["move", "set", "duplicate"] as [JSON] {
+            let r = b.ok(["op": op, "clip": .string(k), op == "set" ? "start" : "to": 3.5, "lane": 2]), low = try title.map { try b.clip($0).lane }.min() ?? 0
+            #expect(try b.clip(r.clip).lane == 2 && low > 2 && b.clip(logo).lane > low + 3 && !r.all.contains("Ada” can't be seen"), "\(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // Of two only one has the title over it, and both are on that lane.
+        let far = b.ok(["op": "add_clip", "media": file, "at": 7, "duration": 1, "lane": 0]).clip
+        for op in ["move", "set"] as [JSON] {
+            let r = b.ok(["op": op, "clip": .string("c2, \(far)"), "lane": 2])
+            #expect(try b.clip("c2").lane == 2 && b.clip(far).lane == 2 && title.allSatisfy { try b.clip($0).lane > 2 }, "\(r.all)")
+            b.ok(["op": "undo"])
+        }
+        b.ok(["op": "undo"])
+        // “Up” is meant to cover what is on the next lane, a title as a whole, but nothing above that. (Out of the main lane it goes to a lane, as with its number.)
+        let next = b.ok(["op": "add_text", "text": "Next", "at": 3, "duration": 2, "lane": 3]).clip
+        b.ok(["op": "move", "clip": .string(k), "to": 3.5, "lane": 1])
+        let r = b.ok(["op": "move", "clip": .string(k), "lane": "up"]), top = try title.map { try b.clip($0).lane }.max() ?? 0
+        #expect(try b.clip(k).lane == top + 1 && b.clip(next).lane > top + 1 && b.clip(logo).lane > top + 1 && r.warnings.contains { $0.hasPrefix("The title ") && $0.contains("can't be seen") }, "\(r.all)")
+        b.ok(["op": "undo"]); b.ok(["op": "undo"])
+        b.ok(["op": "move", "clip": "c2", "lane": "up"])
+        #expect(try b.clip("c2").lane < title.map { try b.clip($0).lane }.min() ?? 0)
+        b.ok(["op": "undo"])
         // Words that another picture covers already don't come out from under it.
         b.ok(["op": "undo"])
         let word = b.ok(["op": "add_text", "text": "Under", "at": 0.5, "duration": 1, "lane": 1]).clip, was = try b.clip(word).lane
