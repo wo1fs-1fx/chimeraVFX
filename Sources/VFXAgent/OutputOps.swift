@@ -159,7 +159,7 @@ enum Output {
         // (Many videos are called like their title, which “City Night” at 0:06 was taken for.)
         var text = "The project “\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(there)\(seen)"
         var data: [String: JSON] = ["time": .number(t.tidy)]
-        if let url = try save(call, at: call.has("at") ? t : nil, { try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear).image }) {
+        if let url = try save(call, at: call.has("at") ? [t] : [], { try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear).image }) {
             text += " Saved in full size to \(url.path)."
             data["file"] = .string(url.path)
         }
@@ -167,16 +167,18 @@ enum Output {
     }
 
     /// Writes a picture to where “file” says, if it does.
-    private static func save(_ call: Call, at t: Double? = nil, _ picture: () throws -> CGImage) throws -> URL? {
+    private static func save(_ call: Call, at t: [Double], _ picture: () throws -> CGImage) throws -> URL? {
         guard var path = try call.text("file").map(Tools.plain), !["false", "no", "none"].contains(path.lowercased()) else { return nil }
+        // (In a folder the next moment was written over the one before it.)
+        let name = "\(Slug.make(try call.project().name))\((t.count > 4 ? [t[0], t[t.count - 1]] : t).map { "-\((($0 * 100).rounded() / 100).short)s" }.joined()).png"
         // "file": true wants one, wherever.
-        if ["true", "yes"].contains(path.lowercased()) { path = "\(Slug.make(try call.project().name))\(t.map { "-\((($0 * 100).rounded() / 100).short)s" } ?? "").png" }
+        if ["true", "yes"].contains(path.lowercased()) { path = name }
         // "file": "trip.mp4" means the video, and this would be written over it.
         guard ["", "png", "jpg", "jpeg", "heic", "tif", "tiff"].contains((path as NSString).pathExtension.lowercased()) else {
             call.warn("“file” is where this one picture is saved, so it ends in .png or .jpg. Nothing was written to “\((path as NSString).lastPathComponent)”; export_video makes the video.")
             return nil
         }
-        var url = try file(path, "png", call)
+        var url = try file(path, "png", call, name: name)
         if !["png", "jpg", "jpeg"].contains(url.pathExtension.lowercased()) { url.appendPathExtension("png") }
         let i = try picture(), wanted = url.lastPathComponent
         url = try Exporter.picture(url, keep: { (try? used($0, call)) != nil }) { try RenderEngine.write(i, to: $0) }
@@ -220,7 +222,7 @@ enum Output {
         for (n, t) in times.enumerated() { let s = seen(t); if let l = what.last, l.what == s { what[what.count - 1].to = n } else { what.append((n, n, s)) } }
         let lines = what.map { w -> String in "\(w.from + 1)\(w.to > w.from ? "–\(w.to + 1)" : ""). \(Show.time(times[w.from]))\(w.to > w.from ? "–\(Show.time(times[w.to]))" : "") \(w.what.isEmpty ? "nothing" : w.what)" }
         var data: [String: JSON] = ["times": .array(times.map { .number($0.tidy) })], text = "“\(p.name)” (\(Show.time(c.duration))) in \(times.count) pictures, from left to right and top to bottom:\n\(lines.joined(separator: "\n"))\(cuts(c).map { "\n\($0)" } ?? "")"
-        if saves, let url = try save(call, { i }) {
+        if saves, let url = try save(call, at: times, { i }) {
             text += "\nSaved side by side as one picture: \(url.path). For one in full size name one moment."
             data["file"] = .string(url.path)
         }
@@ -236,6 +238,8 @@ enum Output {
         q.main = c.id
         var list = Check.structure(q, dropped: call.engine.dropped(of: q.id))
         if !quick { list += Check.senses(q, c, call.engine.tools, progress: call.progress) }
+        // (The part that is set for the export stays where it is when the video gets shorter.)
+        if c.id == p.main, let a = c.rangeIn, a > c.duration - c.frame { list.insert(Check.Item(text: "Nothing of it can be exported: the “range” of the project begins at \(Show.time(a)), and the video ends at \(Show.time(c.duration)).", fix: ["op": "update_project", "project": .string(p.id), "range": "all"]), at: 0) }
         // What may be missing is asked for at the end, where it is answered before anything else.
         let bad = list.filter { $0.level == .problem }, idle = bad.isEmpty ? Check.unused(q, call.engine.dropped(of: q.id)) : nil, hints = list.filter { $0.level == .hint && $0.text != idle?.text }
         func lines(_ l: [Check.Item]) -> String { l.prefix(20).map { "- \($0.line)" }.joined(separator: "\n") + (l.count > 20 ? "\n- and \(l.count - 20) more" : "") }
@@ -249,7 +253,9 @@ enum Output {
         // (Small models that were asked put a forgotten crossfade in eight times out of eight, and those that were told “if something is missing, add it” twice.
         // What was finished they exported as often as before.)
         let file = "\(Show.call("export_video", ["project": .string(p.id)])) writes the file."
-        let end = asked.isEmpty ? "Is it as it was asked for: \(Show.long(c.duration)) long, with these pictures, cuts, words and sounds? Then it is done: \(file) If not, change that first."
+        // (Of a part that is set for the export the file has only that.)
+        let long = c.id == p.main ? min(c.rangeOut ?? c.duration, c.duration) - (c.rangeIn ?? 0) : c.duration
+        let end = asked.isEmpty ? "Is it as it was asked for: \(Show.long(long)) long, with these pictures, cuts, words and sounds? Then it is done: \(file) If not, change that first."
                                 : "Is something missing that was asked for?\n\(asked.joined(separator: "\n"))\nWhen nothing is missing any more, the video is done: \(file)"
         let tail = bad.isEmpty ? "\nThis is in it:\n\(Contents.lines(p, c))\n\(end)" : cuts(c).map { "\n\($0)" } ?? ""
         return CommandResult(head + (hints.isEmpty ? "" : "\nWorth a look:\n\(lines(hints))") + tail, project: p.id, data: ["problems": .num(bad.count), "items": .array(list.prefix(40).map(\.json))])
@@ -258,14 +264,14 @@ enum Output {
     // MARK: Export
 
     /// Where a file goes: a full path, or a name in the usual folder.
-    private static func file(_ path: String, _ ending: String, _ call: Call) throws -> URL {
+    private static func file(_ path: String, _ ending: String, _ call: Call, name: String? = nil) throws -> URL {
         // "file:///Users/me/trip.mp4", or in quotation marks
         let path = Tools.plain(path), s = Tools.own(path)
         if s != (path as NSString).expandingTildeInPath { call.warn("There is no “\((path as NSString).pathComponents[2])” on this Mac, so it went to the folder of its user, \(NSHomeDirectory()).") }
         guard !s.trimmingCharacters(in: .whitespaces).isEmpty else { throw CommandError("“file” is empty.") }
         var u = s.hasPrefix("/") ? URL(fileURLWithPath: s).standardizedFileURL : Exports.folder.appendingPathComponent(s).standardizedFileURL
         var folder: ObjCBool = false
-        if path.hasSuffix("/") || FileManager.default.fileExists(atPath: u.path, isDirectory: &folder) && folder.boolValue && ending != "" { u = u.appendingPathComponent(Slug.make(try call.project().name)) }
+        if path.hasSuffix("/") || FileManager.default.fileExists(atPath: u.path, isDirectory: &folder) && folder.boolValue && ending != "" { u = u.appendingPathComponent(try name ?? Slug.make(call.project().name)) }
         if u.pathExtension.isEmpty, !ending.isEmpty { u = u.appendingPathExtension(ending) }
         return u
     }
@@ -294,6 +300,7 @@ enum Output {
         let byFile = formats[ending] != nil ? ending : words[ending]
         let format = named ?? byFile ?? "mp4"
         s.format = formats[format] ?? .h264
+        if let w = call["format"]?.text, ["mp3", "jpg", "jpeg"].contains(Easing.key(w)) { call.onceDone("“\(w)” can't be written here, so it is \(format).") }
         s.quality = try call.choice("quality", ExportSettings.Quality.allCases.map(\.rawValue), also: ["low": "small", "medium": "good", "draft": "small", "normal": "good", "max": "best", "maximum": "best", "highest": "best", "lossless": "best"]).flatMap(ExportSettings.Quality.init) ?? .high
         // [1280, 720] or {"width": 1280, "height": 720}
         let sides = call["size"].flatMap { $0.text == nil ? Read.numbers($0) : nil } ?? []
@@ -334,6 +341,16 @@ enum Output {
         s.to = try f.moment("to")
         if let a = s.from, a >= c.duration { throw CommandError("“from” is after the end: the video is \(Show.time(c.duration)) long.") }
         if let b = s.to, b <= s.from ?? 0 { throw CommandError("“to” has to be after “from”.") }
+        // The part that is set in the project holds where the call names none. (That of a group can't be seen or changed from here.)
+        if c.id != p.main { (s.from, s.to) = (s.from ?? 0, s.to ?? c.duration) }
+        if s.from == nil && c.rangeIn != nil || s.to == nil && c.rangeOut != nil {
+            let a = s.from ?? c.rangeIn ?? 0, b = min(s.to ?? c.rangeOut ?? c.duration, c.duration), set = "the “range” of the project is \(Show.span(c.rangeIn ?? 0, c.rangeOut ?? c.duration))"
+            guard b - a > c.frame / 2 else {
+                let other = s.from != nil ? "“from” is \(Show.time(a))" : s.to != nil ? "“to” is \(Show.time(b))" : "the video ends at \(Show.time(c.duration))"
+                throw CommandError("There is nothing to export: \(set), and \(other). To take the range away: \(Show.call("update_project", ["project": .string(p.id), "range": "all"])). Then export it again.")
+            }
+            if b - a < c.duration - c.frame { call.onceDone("Only \(Show.span(a, b)) of it is in the file, because \(set).") }
+        }
         s.audio = try call.flag("audio") ?? true
         if let m = most {
             guard [.h264, .hevc].contains(s.format) else { throw CommandError("“max_mb” works for mp4 and hevc, not for \(format).") }

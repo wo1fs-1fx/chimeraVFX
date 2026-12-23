@@ -362,13 +362,13 @@ public enum Timeline {
     }
 
     /// Clips that go into the magnetic main lane together, from the start of the first one on. That has to be a cut.
-    private static func insert(_ new: [Clip], in c: inout Comp) -> [Clip] {
+    private static func insert(_ new: [Clip], in c: inout Comp, except: Set<ID> = []) -> [Clip] {
         let old = c, e = c.frame * 0.51, t = new.first?.start ?? 0, long = new.reduce(0) { $0 + $1.duration }
         for i in c.clips.indices where c.clips[i].lane == 0 && c.clips[i].start >= t - e { c.clips[i].start += long }
         var at = t
         for k in new { var n = k; n.start = at; at += k.duration; c.clips.append(n) }
         layOut(&c)
-        follow(old, in: &c)
+        follow(old, in: &c, except: except)
         untangle(&c)
         return new.map { c.clip($0.id) ?? $0 }
     }
@@ -523,7 +523,8 @@ public enum Timeline {
             return (x.start, x.id) < (y.start, y.id) ? x : y
         }
 
-        /// The main clip another one belongs to: the one of its group, or else the one it starts over.
+        /// The main clip another one belongs to: the one of its group, or else the one it starts over. Words that begin a moment before
+        /// another one, and lie over that for the most part, belong to that. (Not those from the very start: they open the video.)
         func owner(_ k: Clip) -> Clip? {
             guard k.lane != 0 else { return nil }
             // (A matte goes with its picture, whatever else that is linked to.)
@@ -535,6 +536,7 @@ public enum Timeline {
             if let l = groups[k], let m = mains[l]?.max(by: { rank($0) < rank($1) }) { return m }
             var lo = 0, hi = clips.count
             while lo < hi { let m = (lo + hi) / 2; if clips[m].start <= t + 1e-6 { lo = m + 1 } else { hi = m } }
+            if t > 1e-6, [.text, .shape].contains(h.kind) || h.kind == .null && h.link != nil, let next = clips[lo...].prefix(while: { $0.start - t < 2 }).first(where: { min(h.end, $0.end) - $0.start > h.duration * 0.5 }) { return next }
             return lo > 0 && t < clips[lo - 1].end - 1e-6 ? clips[lo - 1] : nil
         }
 
@@ -602,16 +604,19 @@ public enum Timeline {
     }
 
     /// Moves what comes after some times on some lanes. A linked clip goes along with the one it played together with (`old` is how it was),
-    /// by the most any of the two has to, but not to before the start of the timeline; and a matte with its picture. The clips of the magnetic
-    /// main lane stay, and so does what is of a group with one of them.
+    /// by the most any of the two has to, but not to before the start of the timeline; a title as a whole; and a matte with its picture. The
+    /// clips of the magnetic main lane stay, and so does what is of a group with one of them.
     private static func push(_ old: Comp, _ rows: [(lane: Int, after: Double, by: Double)], except: Set<ID> = [], in c: inout Comp) {
         let e = c.frame * 0.51, row = Row(old.clips, magnetic: old.magnetic)
-        func own(_ k: Clip) -> Double { except.contains(k.id) ? 0 : rows.reduce(0) { $0 + ($1.lane == k.lane && k.start >= $1.after - e ? $1.by : 0) } }
+        // (A title that has clips on both sides of such a time stays.)
+        func own(_ k: Clip, of title: [Clip]) -> Double { except.contains(k.id) ? 0 : rows.reduce(0) { d, r in d + (r.lane == k.lane && k.start >= r.after - e && !title.contains { $0.lane == r.lane && $0.start < r.after - e } ? r.by : 0) } }
         for i in c.clips.indices where !except.contains(c.clips[i].id) {
             let k = c.clips[i], lead = row.groups.line(k).last ?? k, group = lead.link.flatMap { row.families[$0] } ?? [lead]
             if c.magnetic, row.holds(k) { continue }
-            let x = partner(lead, in: group), d = [own(lead), x.map(own) ?? 0].max { abs($0) < abs($1) } ?? 0
-            c.clips[i] = moved(k, to: k.start + max(d, -min(lead.start, x?.start ?? lead.start)), cut: k.id != lead.id, c)
+            // (Words and boxes that are linked are one title, unless one of them is what is edited.)
+            let isTitle = group.allSatisfy { [.text, .shape, .null].contains($0.kind) && !except.contains($0.id) }, with = isTitle ? group : [lead, partner(lead, in: group)].compactMap { $0 }
+            let d = with.map { own($0, of: isTitle ? group : []) }.max { abs($0) < abs($1) } ?? 0
+            c.clips[i] = moved(k, to: k.start + max(d, -(with.map(\.start).min() ?? 0)), cut: k.id != lead.id, c)
         }
     }
 
@@ -802,8 +807,10 @@ public enum Timeline {
         var n = still(picture)
         let shape = matte.map(still)
         if let s = shape { n.matte?.clip = s.id }
+        // What began before that moment stays with it, also words that lie over the part after it for longer.
+        let row = Row(c.clips, magnetic: c.magnetic), began = c.clips.filter { x in x.lane != 0 && (row.groups[x] == nil || row.groups[x] != row.groups[k]) && row.head(x).start < at - e && row.owner(x)?.id == id }
         p.edit(comp) { c in
-            _ = place(n, .insert, in: &c)
+            _ = c.magnetic && n.lane == 0 ? insert([n], in: &c, except: Set(began.map(\.id)))[0] : place(n, .insert, in: &c)
             if let s = shape { _ = place(s, .free, in: &c) }
         }
         return (n.id, rest)

@@ -345,6 +345,11 @@ import VFXRender
         // What is no file is told.
         #expect(b.ok(["op": "add_clip", "media": "m1 “beach” (the first 2 s), m2"]).warnings.contains { $0.contains("“(the first 2 s)” behind m1 “beach”") })
         b.ok(["op": "undo"])
+        // Only what is used is called so, and the rest can go.
+        let on = b.ok(["op": "add_clip", "media": "m1"]).clip
+        b.no(["op": "remove_media", "media": "all"], "m1 “beach” is used by \(on) “beach”. Delete", #"To take out only what no clip uses: remove_media {"project": "trip", "media": "m2, m3"}."#)
+        b.no(["op": "remove_media", "media": "fog.mov"], "The file “fog.mov” isn't in this project. Media: ")
+        b.ok(["op": "undo"])
         #expect(b.ok(["op": "remove_media", "media": "m1 “beach” and m3 “tower”"]).message.contains("Took m1 “beach” and m3 “tower” out"))
     }
 
@@ -457,6 +462,49 @@ import VFXRender
         #expect(try b.row() == "c4 0-2, c1 2-4, c2 4-6, c3 6-8, c5 8-10" && r.warnings.contains { $0.contains("Because of that others moved as well: c1 “Solid” to 0:02.00, c2 “Solid” to 0:04.00") }, "\(r.all)")
     }
 
+    /// The same for whatever else pushes others on or closes up: who isn't in the call is told, wherever it lies.
+    @Test func whateverMovesOthersSaysSo() throws {
+        let b = try Bench.trip(), row = b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]]).clips, (one, two) = (row[0], row[1])
+        let over = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "at": 0, "duration": 3, "lane": 1]).clip, word = b.ok(["op": "add_text", "text": "Rome", "at": 4, "duration": 1, "lane": 1]).clip
+        let calls: [(op: String, id: ID, more: [String: JSON], says: String)] = [
+            ("freeze_frame", over, ["at": 2, "duration": 3], "\(word) “Rome” to 0:07.00"), ("freeze_frame", one, ["at": 5, "duration": 1], "\(two) “street” to 0:07.00"),
+            ("add_solid", "", ["color": "black", "after": .string(over), "duration": 2], "\(word) “Rome” to 0:06.00"), ("add_clip", "", ["media": .string(Material.sunset.path), "before": .string(two), "duration": 2], "\(two) “street” to 0:08.00"),
+            ("duplicate", one, [:], "\(two) “street” to 0:12.00"), ("set", one, ["duration": 5], "\(two) “street” to 0:05.00"), ("set", one, ["speed": 2], "\(two) “street” to 0:03.00, \(word) “Rome” to 0:02.00"),
+            ("trim", one, ["end": 5], "\(two) “street” to 0:05.00"), ("speed_ramp", one, ["points": [["at": 0, "speed": 1], ["at": 6, "speed": 2]]], "\(two) “street” to 0:04."),
+            ("delete_clips", over, ["ripple": true], "\(word) “Rome” to 0:01.00"), ("swap", one, ["with": .string(two)], "\(over) “beach” to 0:03.00, \(word) “Rome” to 0:07.00"), ("replace_media", one, ["media": .string(Material.street.path)], "\(two) “street” to 0:03.00")]
+        for x in calls {
+            var j = x.more
+            j["op"] = .string(x.op)
+            if !x.id.isEmpty { j["clip"] = .string(x.id) }
+            let r = b.ok(.object(j))
+            #expect(r.warnings.contains { $0.hasPrefix("Because of that others moved as well: ") && $0.contains(x.says) }, "\(j): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // Where nobody else moved there is nothing to say; and in a batch the next step is written already.
+        for j in [["op": "set", "clip": .string(two), "duration": 2], ["op": "duplicate", "clip": .string(word), "to": 7], ["op": "delete_clips", "clip": .string(word)], ["op": "batch", "commands": [["op": "duplicate", "clip": .string(one)]]]] as [JSON] {
+            #expect(!b.ok(j).all.contains("others moved"), "\(j.string())")
+            b.ok(["op": "undo"])
+        }
+        // A group is as long as what is in it, and a main lane that closes its gaps from now on does so at once.
+        let long = b.ok(["op": "add_text", "text": "Long", "at": 5, "duration": 3, "lane": 2]).clip, group = b.ok(["op": "group", "clip": .string("\(one), \(long)")])
+        #expect(group.warnings.contains("Because of that others moved as well: \(two) “street” to 0:08.00."), "\(group.all)")
+        b.ok(["op": "undo"]); b.ok(["op": "update_project", "magnetic": false]); b.ok(["op": "move", "clip": .string(two), "to": 8])
+        let closed = b.ok(["op": "update_project", "magnetic": true])
+        #expect(closed.warnings.contains("Because of that others moved as well: \(two) “street” to 0:06.00."), "\(closed.all)")
+    }
+
+    /// Words that begin a moment before their picture go along when the one before it is deleted. Those over the deleted one stay, and that is told.
+    @Test func wordsOfADeletedPicture() throws {
+        let b = try Bench.colors(), hill = b.ok(["op": "add_text", "text": "Hill", "at": 1.8, "duration": 2, "lane": 2]).clip, r = b.ok(["op": "delete_clips", "clip": "c1"])
+        #expect(try b.clip(hill).start == 0 && b.clip("c6").start == 0 && b.row().hasPrefix("c2 0-2, c3 2-4"), "\(r.all)")
+        #expect(r.warnings.contains("c6 “Hello” lay over what was deleted and is still there.") && r.warnings.contains { $0.contains("others moved as well: c2 “Solid” to 0:00.00") }, "\(r.all)")
+        b.ok(["op": "undo"])
+        for j in [["op": "delete_clips", "clip": "c1, c6"], ["op": "batch", "commands": [["op": "delete_clips", "clip": "c1"], ["op": "delete_clips", "clip": "c6"]]], ["op": "delete_clips", "clip": "c5"]] as [JSON] {
+            #expect(!b.ok(j).all.contains("still there"), "\(j.string())")
+            b.ok(["op": "undo"])
+        }
+    }
+
     /// "Play everything after second 6 at half speed" was sent as a ramp for no clip. Which one is meant is said and not guessed.
     @Test func aRampForNoClip() throws {
         let b = try Bench.trip()
@@ -543,6 +591,15 @@ import VFXRender
         let again = b.ok(["op": "set", "clip": "all", "set": ["opacity": 80]])
         #expect(again.message.hasPrefix("Nothing to change: ") && !again.message.contains(song), "\(again.all)")
         b.no(["op": "set", "clip": "c2, \(song)", "set": ["opacity": 80]], "\(song) “song” is an audio clip and has no “opacity”")
+        // Whatever the command is, what it says is told as something that was so before.
+        for call: JSON in [["op": "set_mask", "clip": "c2", "set": ["feather": 20]], ["op": "apply_motion", "clip": "c6", "motion": "Fade In"], ["op": "animate", "clip": "c3", "property": "scale", "from": 100, "to": 120],
+                           ["op": "set_lane", "lane": 1, "name": "Words"], ["op": "duck_music"], ["op": "apply_look", "clip": "c4", "look": "warm"]] {
+            let first = b.ok(call).message
+            b.ok(["op": "add_markers", "at": 1])
+            let n = try b.project.log.count, r = b.ok(call)
+            #expect(try !first.contains("Nothing") && r.message == "Nothing to change, it is like that already: \(first)" && b.project.log.count == n, "\(call.string()) \(r.all)")
+        }
+        #expect(!b.ok(["op": "batch", "commands": [["op": "delete_clips", "clip": .string(song)], ["op": "set_lane", "lane": 1, "name": "Words"]]]).message.hasPrefix("Nothing"))
     }
 
     /// “It is like that already” was the answer to a call that didn't say like what.
@@ -554,8 +611,21 @@ import VFXRender
         b.ok(["op": "add_solid", "color": "red", "duration": 4])
         b.ok(["op": "update_project", "range": "1-2", "notes": "About Rome"])
         for j: JSON in [["shutter": 180], ["range": "0:01-0:02"], ["notes": "About Rome"]] { #expect(b.ok(.object(["op": "update_project"].merging(j.object ?? [:]) { $1 })).message.hasPrefix("Nothing to change"), "\(j)") }
-        #expect(b.ok(["op": "check", "quick": true]).message.contains("- Only 0:01.00–0:02.00 of it is written to a file"))
+        let some = b.ok(["op": "check", "quick": true]).message, out = b.ok(["op": "export_video", "file": .string(b.folder.path + "/part"), "size": "64x36"])
+        #expect(some.contains("- Only 0:01.00–0:02.00 of it is written to a file") && some.contains("Is it as it was asked for: 1 s long,"), "\(some)")
+        #expect(out.message.contains("(1 s, ") && out.warnings == ["Only 0:01.00–0:02.00 of it is in the file, because the “range” of the project is 0:01.00–0:02.00."], "\(out.all)")
+        #expect(b.ok(["op": "export_video", "file": .string(b.folder.path + "/part 2"), "size": "64x36", "from": 0, "to": 0.5]).warnings.isEmpty)
+        // A part that lies behind the end leaves nothing to export.
+        #expect(b.ok(["op": "update_project", "range": "5-6"]).warnings == ["The video ends at 0:04.00, so there is nothing in that part yet."])
+        let none = b.ok(["op": "check", "quick": true]).message
+        #expect(none == "1 problem in “Trip”:\n- Nothing of it can be exported: the “range” of the project begins at 0:05.00, and the video ends at 0:04.00. → update_project {\"range\": \"all\"}", "\(none)")
+        b.no(["op": "export_video", "file": .string(b.folder.path + "/part 3")], "There is nothing to export: the “range” of the project is 0:05.00–0:06.00, and the video ends at 0:04.00.", #"update_project {"project": "trip", "range": "all"}"#)
         #expect(b.ok(["op": "update_project", "range": "all"]).message == "Changed range: everything." && b.ok(["op": "update_project", "range": "all"]).message.hasPrefix("Nothing to change"))
+        // The one of a group can't be seen or changed from here, so it holds nothing back.
+        b.ok(["op": "group_clips", "clips": "all", "name": "Intro"])
+        let group = try #require(try b.project.comps.first { $0.name == "Intro" }?.id)
+        try b.engine.host.edit("trip", who: "t") { p in (p.edit(group) { ($0.rangeIn, $0.rangeOut) = (5, 6) }, "Range") }
+        #expect(b.ok(["op": "export_video", "comp": .string(group), "file": .string(b.folder.path + "/part 4"), "size": "64x36"]).all.contains("(4 s, "))
         // Two projects of one name can only be told apart by their ids.
         b.ok(["op": "create_project", "name": "Beta"])
         #expect(b.ok(["op": "update_project", "project": "beta", "name": "Trip"]).warnings == ["Another project is called “Trip” as well: trip. For this one say its id, beta."])
@@ -730,6 +800,9 @@ import VFXRender
     @Test func filesAreWhereTheAnswerSays() throws {
         let b = try Bench.colors(), folder = b.folder.appendingPathComponent("keep"), notes = folder.appendingPathComponent("notes.txt")
         #expect(b.ok(["op": "render_frame", "at": "50%", "file": true, "width": 64]).message.contains("/trip-5s"))
+        // In a folder every moment is a file of its own.
+        for (at, name) in [(1, "trip-1s.png"), (2.5, "trip-2.5s.png"), ("1, 2.5", "trip-1s-2.5s.png")] as [(JSON, String)] { #expect(b.ok(["op": "render_frame", "at": at, "file": .string(b.folder.path + "/stills/"), "width": 64]).message.contains("/stills/\(name).")) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: b.folder.path + "/stills").count == 3)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("Mine".utf8).write(to: notes)
         let r = b.ok(["op": "export_video", "file": .string(folder.path), "format": "png", "to": 0.1, "overwrite": true]), place = try #require(r.data["file"]?.text)

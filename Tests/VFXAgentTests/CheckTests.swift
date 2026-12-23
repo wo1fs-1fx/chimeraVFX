@@ -207,6 +207,61 @@ import VFXCore
         }
     }
 
+    /// What is put on without a lane is put on to be seen: in front of a picture that fills the frame at that time.
+    @Test func whatIsPutOnIsSeen() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path), "at": 4, "duration": 4, "lane": 2])
+        for j in [["op": "add_text", "text": "Rome"], ["op": "add_shape", "shape": "star"], ["op": "add_generator", "generator": "snow"], ["op": "add_title", "title": "clean title", "texts": ["Rome"]],
+                  ["op": "add_title", "title": "clean line", "texts": ["Ada", "Poet"]], ["op": "add_text", "text": "Rome", "how": "connect"], ["op": "batch", "commands": [["op": "add_text", "text": "Rome", "at": 5, "duration": 2]]]] as [JSON] {
+            let old = try b.comp, r = b.ok(j["op"] == "batch" ? j : .object((j.object ?? [:]).merging(["at": 5, "duration": 2]) { a, _ in a })), new = try b.comp.clips.filter { old.clip($0.id) == nil }
+            #expect(!new.isEmpty && new.allSatisfy { $0.lane > 2 } && !r.all.contains("can't be seen"), "\(r.all)")
+            b.ok(["op": "undo"])
+        }
+        let words = b.ok(["op": "add_captions", "captions": [["start": 1, "end": 2, "text": "One"], ["start": 5, "end": 6, "text": "Two"]]])
+        #expect(try words.clips.allSatisfy { try b.clip($0).lane == 3 } && !lines(b).contains("can't be seen"), "\(words.all)")
+        // Before it and after it the lowest free lane will do.
+        #expect(try b.clip(b.ok(["op": "add_text", "text": "Early", "at": 2, "duration": 2]).clip).lane == 1 && b.clip(b.ok(["op": "add_text", "text": "Late", "at": 8, "duration": 1]).clip).lane == 1)
+    }
+
+    /// Whatever hides something says so, with the call that brings it to the front.
+    @Test func whatGetsHiddenIsTold() throws {
+        let b = try Bench.colors(), over = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "at": 4, "duration": 4, "lane": 2]).clip
+        func note(_ id: ID, _ more: String = "") throws -> String { "\(try b.clip(id).label) can't be seen\(more): \(over) “beach” lies in front of it and fills the frame. To bring it to the front: move {\"clip\": \"\(id)\", \"lane\": \"front\"}." }
+        for j in [["op": "move", "clip": "c6", "to": 5], ["op": "set", "clip": "c6", "start": 5], ["op": "duplicate", "clip": "c6", "to": 5], ["op": "add_text", "text": "Low", "at": 5, "duration": 2, "lane": 1], ["op": "add_shape", "shape": "star", "at": 5, "duration": 2, "lane": 1]] as [JSON] {
+            let r = b.ok(j)
+            #expect(try r.warnings.contains(note(r.clip)), "\(r.all)")
+            b.ok(["op": "move", "clip": .string(r.clip), "lane": "front"])
+            #expect(!lines(b).contains("can't be seen"), "\(lines(b))")
+            b.ok(["op": "undo"]); b.ok(["op": "undo"])
+        }
+        // For a part of its time, and by two pictures that join on to each other. At its edge nobody misses it.
+        let long = b.ok(["op": "add_text", "text": "Long", "at": 3, "duration": 6, "lane": 1])
+        #expect(try long.warnings == [note(long.clip, " from 0:04.00 to 0:08.00")], "\(long.all)")
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "add_text", "text": "Edge", "at": 7, "duration": 3, "lane": 1]).warnings.isEmpty)
+        b.ok(["op": "undo"])
+        let next = b.ok(["op": "add_solid", "color": "black", "at": 8, "duration": 2, "lane": 2]).clip, both = b.ok(["op": "add_text", "text": "Both", "at": 5, "duration": 5, "lane": 1])
+        #expect(both.warnings.contains { $0.contains("“Both” can't be seen: \(over) “beach” and \(next) “Solid” lie in front of it and fill the frame.") }, "\(both.all)")
+        b.ok(["op": "delete_clips", "clip": .string(both.clip)])
+        // Once is enough: the next edit says nothing about it. In a batch it is told at the end, when it is still so then.
+        #expect(!b.ok(["op": "set", "clip": "c1", "color": "navy"]).all.contains("can't be seen"))
+        let low: JSON = ["op": "add_text", "text": "Low", "at": 5, "duration": 1, "lane": 1]
+        #expect(b.ok(["op": "batch", "commands": [low, ["op": "set", "clip": "c1", "color": "red"]]]).all.components(separatedBy: "“Low” can't be seen").count == 2)
+        b.ok(["op": "undo"])
+        #expect(!b.ok(["op": "batch", "commands": [low, ["op": "move", "clip": "$1.clip", "lane": "front"]]]).all.contains("can't be seen"))
+        b.ok(["op": "undo"])
+        // A group hides as much as what is in it, a half-clear color doesn't.
+        b.ok(["op": "delete_clips", "clip": .string("\(over), \(next)")])
+        let clear = b.ok(["op": "add_solid", "color": "#00000080", "at": 4, "duration": 4, "lane": 2]).clip
+        #expect(!b.ok(low).all.contains("can't be seen"))
+        b.ok(["op": "set", "clip": .string(clear), "color": "black"])
+        let group = b.ok(["op": "group", "clip": .string(clear)])
+        #expect(lines(b).contains("“Low” can't be seen: \(group.clip) “Group” lies in front of it") && !group.all.contains("can't be seen"), "\(lines(b)) \(group.all)")
+        // What was hidden for half of its time is told again when nothing of it is left. The moment between two pictures helps nobody.
+        let half = b.ok(["op": "add_text", "text": "Half", "at": 3, "duration": 2, "lane": 1]), rest = b.ok(["op": "add_solid", "color": "black", "at": 3, "duration": 0.9, "lane": 3])
+        #expect(half.all.contains("“Half” can't be seen from 0:04.00 to 0:05.00") && rest.warnings.contains { $0.contains("“Half” can't be seen: \(rest.clip) “Solid” and \(group.clip) “Group” lie in front of it") }, "\(half.all) \(rest.all)")
+    }
+
     /// Music and a grade for all of it, when the video got longer since.
     @Test func whatEndsBeforeThePicture() throws {
         let b = try Bench.colors()

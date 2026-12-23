@@ -169,7 +169,7 @@ enum Structure {
         // Several lines are what the captions say. When, only who wrote them can tell.
         let lines = s.replacingOccurrences(of: "\\n", with: "\n").split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if lines.count > 1, !s.contains("{") { throw CommandError("These are \(lines.count) lines without their times. Send a list with an entry for each of them and the seconds it is shown from and to, like {\"start\": 0, \"end\": 2, \"text\": \"\(lines[0])\"}.") }
-        let path = (s as NSString).expandingTildeInPath
+        let path = (Tools.plain(s) as NSString).expandingTildeInPath
         guard path.hasPrefix("/") else { throw CommandError("“captions” can be the full path of a .srt or .vtt file, its text, or a list of {\"start\", \"end\", \"text\"}. “\(s.prefix(60))” is none of these.\(untimed)") }
         return try Files.patiently("“\((path as NSString).lastPathComponent)”") { try Captions(contentsOf: URL(fileURLWithPath: path)).cues }
     }
@@ -210,7 +210,17 @@ enum Structure {
         let count = list.count
         list = list.filter { $0.end > 0 }
         if list.count < count { call.warn("\(Read.count(count - list.count, "caption")) would end before the start of the video and \(count - list.count == 1 ? "was" : "were") left out.") }
-        for i in list.indices { list[i].start = max(0, list[i].start); if i + 1 < list.count { list[i].end = min(list[i].end, max(list[i].start + 0.05, list[i + 1].start)) } }
+        for i in list.indices { list[i].start = max(0, list[i].start) }
+        // Of those that begin together all but the last would be gone after a frame.
+        let single = list.count
+        list = list.reduce(into: []) { all, t in
+            guard let i = all.indices.last, abs(t.start - all[i].start) < before.comp.frame else { all.append(t); return }
+            if !all[i].text.components(separatedBy: "\n").contains(t.text) { all[i].text += "\n" + t.text }
+            all[i].end = max(all[i].end, t.end)
+        }
+        if list.count < single { call.warn("Captions that begin at the same moment are the lines of one caption, and the same words are there once.") }
+        if zip(list, list.dropFirst()).contains(where: { $0.end - $1.start > 0.2 }) { call.warn("Captions are shown one at a time: one that was to stay longer ends where the next one begins.") }
+        for i in list.indices.dropLast() { list[i].end = min(list[i].end, max(list[i].start + 0.05, list[i + 1].start)) }
         // Sent once more, or with some more at the end: each of them is on screen once.
         let shown = replace ? [] : before.comp.clips.filter { $0.kind == .text && $0.notes == note && $0.enabled && !before.comp.lane($0.lane).hidden }, frame = before.comp.frame
         func there(_ t: Captions.Cue) -> Clip? { shown.first { abs($0.start - t.start) < frame && abs($0.end - max(t.end, t.start + frame)) < frame * 1.5 && Easing.key($0.prop("text").value.text) == Easing.key(t.text) } }
@@ -218,7 +228,7 @@ enum Structure {
         if !twice.isEmpty {
             if twice.count == list.count {
                 let look = Dictionary(call.takeRest { Finder.slot($0, twice[0], note: { _ in }) != nil }.map { ($0.name, $0.value) }, uniquingKeysWith: { a, _ in a })
-                let set = look.isEmpty ? "" : " To change how they look: \(Show.call("set", ["project": .string(project.id), "clip": .string(twice.map(\.id).joined(separator: ", ")), "set": .object(look)]))."
+                let set = look.isEmpty ? "" : " To change how \(twice.count == 1 ? "it looks" : "they look"): \(Show.call("set", ["project": .string(project.id), "clip": .string(twice.map(\.id).joined(separator: ", ")), "set": .object(look)]))."
                 return CommandResult("Nothing was added: \(twice.count == 1 ? "this caption is" : "these captions are") there already, \(Show.ids(twice.map(\.id))).\(set)\(style == nil ? "" : " For another design send this call again with \"replace\": true.")", data: ["clip": .str(twice.first?.id), "clips": .list(twice.map(\.id)), "captions": 0])
             }
             list = list.filter { there($0) == nil }
@@ -239,7 +249,7 @@ enum Structure {
             if gone > 0 { Timeline.remove(old, comp: f.comp.id, in: &p) }
             guard let c = p.comp(f.comp.id), let first = list.first, let last = list.last else { return (([], f.comp.id, p, gone), "") }
             let tall = c.height > c.width, unit = min(c.size.x, c.size.y) / 1080
-            var lane = 1
+            var lane = Edits.front(first.start, last.end, p, c)
             while !Timeline.isFree(lane, first.start, last.end, in: c) || c.lane(lane).locked || c.lane(lane).hidden { lane += 1 }
             var ids: [ID] = [], each: [[ID]] = []
             for t in list {

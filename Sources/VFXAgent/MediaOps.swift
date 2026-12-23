@@ -343,7 +343,7 @@ enum Media {
             return ((all, p.media.count - n), "Import \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) files")")
         }
         let lines = all.prefix(60).map { m in "  " + Summary.line(m, uses: 1, gone: false) + (old[m.path] == nil ? "" : isKnown(m) ? " (was there already)" : " (was there already; the file was changed since, so it was read again)") }
-        return CommandResult("\(new > 0 ? "Imported \(Read.count(new, "file"))" : changed > 0 ? "Read \(Read.count(changed, "changed file")) again" : "Nothing new: all of it was in the project already"):\n" + lines.joined(separator: "\n") + (all.count > 60 ? "\n  … and \(all.count - 60) more" : "") + (Show.next(try call.project(), idle: true).map { "\n\($0)" } ?? ""),
+        return CommandResult("\(new > 0 ? "Imported \(Read.count(new, "file"))" : changed > 0 ? "Read \(Read.count(changed, "changed file")) again" : "Nothing new: \(all.count == 1 ? "this file is" : "these files are") in the project already"):\n" + lines.joined(separator: "\n") + (all.count > 60 ? "\n  … and \(all.count - 60) more" : "") + (Show.next(try call.project(), idle: true).map { "\n\($0)" } ?? ""),
                              data: ["media": .list(all.map(\.id)), "items": .array(all.prefix(60).map { ["id": .string($0.id), "name": .string($0.name), "kind": .string($0.kind.rawValue), "duration": .number($0.duration.tidy), "width": .num($0.width), "height": .num($0.height), "sound": .bool($0.kind == .audio || $0.hasAudio)] })])
     }
 
@@ -489,6 +489,7 @@ enum Media {
             for m in list {
                 do {
                     let one = try call.but("media", .string(m.id)), r = try analyze(one)
+                    call.join(one, changed: r.changed)
                     one.warnings.forEach(call.warn)
                     said.append(r.message); data.append(r.data)
                 } catch let e as CommandError where list.count > 1 { said.append("\(m.label): \(e.message)") }
@@ -567,21 +568,26 @@ enum Media {
             else { lists.append("What is said:\n" + lines.prefix(60).map { "  \(Show.span($0.start, $0.end)) \($0.text.replacingOccurrences(of: "\n", with: " "))" }.joined(separator: "\n") + (lines.count > 60 ? "\n  … and \(lines.count - 60) more lines" : "") + "\nadd_captions without “captions” puts it on the video.") }
             data["words"] = .array(w.prefix(400).map { [.number($0.start.tidy), .number($0.end.tidy), .string($0.text)] })
         }
-        let (marks, name): (Int, String) = try call.edit { p in
+        let (marks, name, isNew): (Int, String, Bool) = try call.edit { p in
             // Media that isn't in the project yet comes in, so what was found is kept.
             let had = p.media.count, known = Edits.media(m, in: &p)
             if let i = p.media.firstIndex(where: { $0.id == known.id }) {
-                if new.beats != nil { p.media[i].beats = new.beats; p.media[i].bars = new.bars; p.media[i].bpm = new.bpm }
+                // (Measured once more they are not quite the same numbers.)
+                if let b = new.beats, !(p.media[i].beats.map { old in old.count == b.count && zip(old, b).allSatisfy { abs($0 - $1) < 0.001 } } ?? false) { p.media[i].beats = b; p.media[i].bars = new.bars; p.media[i].bpm = new.bpm }
                 p.media[i].scenes = new.scenes ?? p.media[i].scenes
                 p.media[i].labels = new.labels ?? p.media[i].labels
             }
             data["media"] = .string(known.id)
             var n = 0
-            if wantMarkers, let b = new.beats { n = Timeline.markBeats(b, bars: new.bars ?? [], of: known.id, in: &p) }
-            return ((n, known.label), n > 0 ? "Mark the beats of “\(m.name)”" : p.media.count > had ? "Import “\(m.name)”" : "\(looked)\(m.name)”")
+            // (Wind over the music has no beat, and takes nothing of the music's away.)
+            if wantMarkers, let b = new.beats, !b.isEmpty { n = Timeline.markBeats(b, bars: new.bars ?? [], of: known.id, in: &p) }
+            return ((n, known.label, p.media.count > had), n > 0 ? "Mark the beats of “\(m.name)”" : p.media.count > had ? "Import “\(m.name)”" : "\(looked)\(m.name)”")
         }
         if wantMarkers, new.beats?.isEmpty == false { said.append(marks > 0 ? "\(marks) beat markers are on the timeline: use times like \"beat 8\" or \"bar 3\"" : "No markers were set: “\(m.name)” isn't on the timeline yet") }
-        return CommandResult(([said.isEmpty ? "\(name):" : "\(name): \(said.joined(separator: ". "))."] + lists).joined(separator: "\n"), data: .object(data))
+        var r = CommandResult(([said.isEmpty ? "\(name):" : "\(name): \(said.joined(separator: ". "))."] + lists).joined(separator: "\n"), data: .object(data))
+        // (What was found out is no change of the video, and undo passes it by.)
+        if marks == 0, !isNew { r.changed = false }
+        return r
     }
 
     // MARK: Taking out, connecting again
@@ -591,7 +597,10 @@ enum Media {
         let (names, gone): ([String], Int) = try call.edit { p in
             let f = try call.finder(p), items = try f.media(call["media"] ?? .null), ids = Set(items.map(\.id))
             let users = p.comps.flatMap { c in c.clips.filter { $0.media.map(ids.contains) ?? false } }
-            guard users.isEmpty || withClips else { throw CommandError("\(Read.list(items.map(\.label))) \(items.count == 1 ? "is" : "are") used by \(Finder.some(users)). Delete those clips first, or send \"clips\": true to remove them too.") }
+            if !users.isEmpty, !withClips {
+                let used = items.filter { m in users.contains { $0.media == m.id } }, idle = items.filter { m in !used.contains { $0.id == m.id } }.map(\.id).joined(separator: ", ")
+                throw CommandError("\(Read.list(used.map(\.label))) \(used.count == 1 ? "is" : "are") used by \(Finder.some(users)). Delete those clips first, or send \"clips\": true to remove them too.\(idle.isEmpty ? "" : " To take out only what no clip uses: \(Show.call("remove_media", ["project": .string(p.id), "media": .string(idle)])).")")
+            }
             for c in p.comps { Timeline.remove(Set(users.map(\.id)), comp: c.id, in: &p) }
             p.media.removeAll { ids.contains($0.id) }
             return ((items.map(\.label), users.count), "Remove \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) media items")")
@@ -601,17 +610,17 @@ enum Media {
 
     static func relink(_ call: Call) throws -> CommandResult {
         guard let path = try call.text("file") else { throw CommandError("“file” is the full path of the file.") }
-        let given = try call.engine.tools.probe(path), there = try call.project()
+        let there = try call.project(), named = (try? call.finder(there).media(call["media"] ?? .null)) ?? [], given = try call.engine.tools.probe(file(path, for: named, there, call))
         // (Asked before the file is copied: a copy can take the place of the one that was lost.)
-        let gone = ((try? call.finder(there).media(call["media"] ?? .null)) ?? []).contains { Places.file($0, project: there.id) == nil }, new = try kept([given], call, replaces: true)[0]
+        let gone = named.contains { Places.file($0, project: there.id) == nil }, new = try kept([given], call, replaces: true)[0]
         let text: String = try call.edit { p in
             let f = try call.finder(p), items = try f.media(call["media"] ?? .null)
             guard items.count == 1, let i = p.media.firstIndex(where: { $0.id == items[0].id }) else { throw CommandError("Relink one media item at a time.") }
             let old = p.media[i]
             guard old.kind == new.kind else { throw CommandError("\(old.label) is \(old.kind == .image ? "an image" : "\(old.kind.rawValue)"), and \(new.name) is \(new.kind.rawValue). It can only be swapped for the same kind of file.") }
             var m = old.playing(new)
-            // (The number that a copy got behind its name is nobody's concern.)
-            m.name = given.name == old.name ? old.name : new.name
+            // (The number that a copy got behind its name is nobody's concern, and two of one name can't be told apart.)
+            m.name = given.name == old.name || p.media.contains { $0.id != old.id && $0.path == new.path } ? old.name : new.name
             if m == old { return (gone ? "\(old.label) plays \(m.path) again." : "Nothing to change: \(old.label) plays \(m.path) already.", "Relink “\(old.name)”") }
             p.media[i] = m
             let short = p.comps.flatMap(\.clips).filter { $0.media == m.id && m.duration > 0 && $0.sourceIn + $0.sourceDuration > m.duration + 0.05 }
@@ -619,6 +628,22 @@ enum Media {
             return ("\(old.label) now plays \(m.path)\(m.name == old.name ? "" : " and is called “\(m.name)”").", "Relink “\(old.name)”")
         }
         return CommandResult(text)
+    }
+
+    /// Of a folder the file that is called like the old one, and of a name the one beside the other files or in the project. (Looked for in whatever
+    /// folder this program was started from, the answer spoke of files that have nothing to do with it.)
+    private static func file(_ w: String, for old: [MediaItem], _ p: Project, _ call: Call) throws -> String {
+        let u = Tools.place(w)
+        if let isFolder = (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory {
+            guard isFolder else { return w }
+            let names = old.count == 1 ? [(old[0].place as NSString).lastPathComponent, "\(old[0].name).\((old[0].place as NSString).pathExtension)"] : []
+            if let f = names.map(u.appendingPathComponent).first(where: { FileManager.default.fileExists(atPath: $0.path) }) { return f.path }
+            throw CommandError("\(u.path) is a folder\(names.isEmpty ? "" : ", and there is no “\(names[0])” in it"). Send the full path of the file.")
+        }
+        guard !w.contains("/") else { return w }
+        if let f = try beside(w, p, call) { return f }
+        if case let m = try call.finder(p).item(w), m.count == 1, let f = Places.file(m[0], project: p.id) { return f.path }
+        throw CommandError("“\(w)” is a name and not a place: send its full path, from the first / on, as you were given it.")
     }
 }
 
