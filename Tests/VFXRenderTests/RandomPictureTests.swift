@@ -59,6 +59,10 @@ import Testing
             f.hasAlpha = item.path.hasSuffix(".png")
             return f
         }
+        func way(_ item: MediaItem, project: ID, at time: Double) -> (next: Double, part: Double, rate: Double)? {
+            let x = time * 30 + 1e-3, n = x.rounded(.down)
+            return ((n + 1) / 30, x - n, 30)
+        }
     }
 
     // MARK: Projects
@@ -166,6 +170,9 @@ import Testing
         let main = comp("main", &d, inner: ["n"], all: all, size: size, few: few)
         p.comps = [main, inner]
         p.main = "main"
+        // (With chance of its own: the projects that went wrong once stay as they were in everything else.)
+        var other = d
+        for c in p.comps.indices { for k in p.comps[c].clips.indices where [.video, .comp].contains(p.comps[c].clips[k].kind) { p.comps[c].clips[k].slowMotion = other.pick(SlowMotion.allCases) } }
         return p
     }
 
@@ -278,6 +285,33 @@ import Testing
                 break
             }
         }
+    }
+
+    /// The graphics processor can run out of memory at any point of a frame. That one is given up with words, and as soon as there is some again
+    /// everything is as it was.
+    @Test func withoutMemoryAFrameIsGivenUp() throws {
+        let reel = Reel(), rounds = RandomPictureTests.more
+        var failed = 0
+        for seed in 0..<max(12, rounds * 8) {
+            var d = Dice(seed + 9000)
+            let p = RandomPictureTests.project(&d, all: rounds > 0), t = Double(d.upTo(20)) / 30, engine = RenderEngine(media: reel)
+            // Counts the pictures it asks for. Some of them can't be had.
+            var asked = 0, gone = 0..<0
+            engine.pool.isFull = { w, h in asked += 1; return w * h > 1 && gone.contains(asked) }
+            let right = Shot(try engine.render(p, at: t).texture), all = asked
+            for _ in 0..<6 {
+                engine.forget()
+                let n = 1 + d.upTo(all)
+                asked = 0; gone = n..<(d.chance(0.3) ? .max : n + 2)
+                do { #expect(try RandomPictureTests.apart(Shot(engine.render(p, at: t).texture), right) <= 3, "\(seed): wrong without \(gone) of \(all)") } catch {
+                    failed += 1
+                    #expect("\(error)".contains("not enough memory"), "\(seed): \(error)")
+                }
+                gone = 0..<0
+                #expect(try RandomPictureTests.apart(Shot(engine.render(p, at: t).texture), right) <= 3, "\(seed): wrong after \(n) of \(all)")
+            }
+        }
+        #expect(failed > 20)
     }
 
     /// Looks for a random project that a change should not matter for, but does.
@@ -398,7 +432,7 @@ import Testing
 
     @Test func whatIsOffIsNotThere() throws {
         try compare("off", { p, d in
-            for c in p.comps.indices { for i in p.comps[c].clips.indices {
+            for c in p.comps.indices { p.comps[c].fixedDuration = p.comps[c].duration; for i in p.comps[c].clips.indices {
                 for e in p.comps[c].clips[i].effects.indices where d.chance(0.5) { p.comps[c].clips[i].effects[e].enabled = false }
                 for m in p.comps[c].clips[i].masks.indices where d.chance(0.5) { p.comps[c].clips[i].masks[m].enabled = false }
                 if d.chance(0.3) { p.comps[c].clips[i].enabled = false }

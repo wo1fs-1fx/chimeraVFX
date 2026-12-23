@@ -119,8 +119,10 @@ extension FrameContext {
         let step = WaySteps(encoder: e)
         var u = WayUniforms(size: SIMD2(Float(w), Float(h2)))
         func size(_ level: Int) -> (w: Int, h: Int) { (max(1, w >> level), max(1, h2 >> level)) }
-        func small(_ t: Tex) -> Tex {
+        func small(_ t: Tex) -> Tex? {
             let s = pool.take(w, h2, .rgba8Unorm, mips: true)
+            // (Without memory it is a single pixel. The frame is given up at its end, and Metal ends the app over a level that isn't there.)
+            guard s.mtl.mipmapLevelCount > 4 else { return nil }
             func level(_ l: Int) -> MTLTexture { s.mtl.makeTextureView(pixelFormat: .rgba8Unorm, textureType: .type2D, levels: l..<(l + 1), slices: 0..<1) ?? s.mtl }
             step("reduce", [t.mtl, level(0)], u, size(0))
             for l in 1...4 { step("halve", [level(l - 1), level(l)], u, size(l)) }
@@ -142,7 +144,8 @@ extension FrameContext {
             }
             return v
         }
-        let sa = small(a), sb = small(b), f = find(sa, sb, 0), g = find(sb, sa, 32), s = size(0)
+        guard let sa = small(a), let sb = small(b) else { return nil }
+        let f = find(sa, sb, 0), g = find(sb, sa, 32), s = size(0)
         func sure(_ way: Tex, _ other: Tex) -> Tex { let o = pool.take(s.w, s.h); step("agree", [way.mtl, other.mtl, o.mtl], u, s); return o }
         func filled(_ way: Tex, _ picture: Tex) -> Tex { let o = pool.take(s.w, s.h); step("fill", [way.mtl, picture.mtl, o.mtl], u, s); return o }
         let there = sure(f, g), back = sure(g, f)
@@ -182,8 +185,10 @@ extension FrameContext {
 
     /// The mask that belongs to the picture between two, from their masks. nil where the nearer one has none.
     func between(_ a: Tex?, _ b: Tex?, _ way: Between) throws -> Tex? {
-        guard (way.part < 0.5 ? a : b) != nil else { return nil }
-        let a = a ?? Tex(engine.clear), b = b ?? Tex(engine.clear)
+        guard let near = way.part < 0.5 ? a : b else { return nil }
+        /// Where nobody is. (As large as the other one: what is blended gets its size from the first.)
+        func nobody() -> Tex { let t = pool.take(near.width, near.height, .r8Unorm); clear(t.mtl); return t }
+        let a = a ?? nobody(), b = b ?? nobody()
         if let f = way.found { return between(a, b, part: way.part, along: f.ways, guide: f.pictures) }
         func picture(_ t: Tex) -> Picture { Picture(tex: t, width: t.width, height: t.height) }
         return try blend(picture(b), over: picture(a), mix: way.part, mask: nil).tex
