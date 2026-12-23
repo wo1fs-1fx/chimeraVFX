@@ -14,7 +14,7 @@ extension Op {
         ], aliases: ["delete_markers", "remove_marker", "delete_marker", "clear_markers"], order: ["markers"], example: ["markers": "beats"], run: Structure.unmark),
         Op("add_captions", .structure, .changes, "Puts subtitles on the video, from an SRT or VTT file, its text, a list, or from what is said in it. Text properties can be given", [
             Arg("captions", .value, "Path of a .srt or .vtt file, its content, or a list of {\"start\": 0, \"end\": 1.8, \"text\": \"…\"}. Without it what is said is written down, on this Mac", aliases: ["file", "srt", "vtt", "text", "subtitles", "path", "items", "lines", "list"]),
-            Arg("style", .text, "A caption design (list_titles with captions); a plain box without it", aliases: ["title", "preset", "design", "template"]),
+            Arg("style", .text, "A caption design: Word Pop, Boxed Captions, Karaoke or Plain Subtitle; a plain box without it", aliases: ["title", "preset", "design", "template"]),
             Arg("words", .integer, "At most so many words at a time: 3 or 4 for shorts", aliases: ["max_words", "words_per_caption"]),
             Arg("clip", .clips, "Whose words are written down; all on the main lane without it", aliases: ["clips", "ids", "target", "voice"]),
             Arg("language", .text, "That is spoken, like \"en-US\" or \"de\"; that of the Mac without it", aliases: ["lang", "locale"]),
@@ -40,7 +40,7 @@ extension Op {
             Arg("duration", .time, "Seconds; fitting the material without it", aliases: ["length"]), Arg("beats", .text, "How many beats each shot lasts; without it that follows the energy of the song", aliases: ["beats_per_cut", "rhythm", "cuts", "cut_every", "cut_on", "beats_per_shot", "beat_interval", "interval", "pace"]),
             Arg("music_start", .text, "Second of the song to start at; the best part without it", aliases: ["from", "music_from", "music_in"]), Arg("transition", .text, "At every cut, like \"glitch\"; plain cuts on the beat without it", aliases: ["transitions"]),
             Arg("transition_every", .text, "2: only at every second cut", aliases: ["transition_at", "transition_cuts", "transition_interval", "transition_step", "every_nth_cut", "transition_each"]),
-            Arg("motion", .text, "Movement of every shot (list_motions); slow zooms and small hits without it, \"none\" for still", aliases: ["animation"]), Arg("look", .value, "A ChimeraFX look over all of it", aliases: ["grade"]),
+            Arg("motion", .text, "Movement of every shot (list_effects: motions); slow zooms and small hits without it, \"none\" for still", aliases: ["animation"]), Arg("look", .value, "A ChimeraFX look over all of it", aliases: ["grade"]),
             Arg("fit", .choice(["crop", "blur"]), "Shots of another shape than the frame: crop fills it, blur shows all of the shot over a blurred copy. Without it they are cropped when little is lost", aliases: ["fill"]),
             Arg("speed", .value, "How fast the videos play, like 0.5 for slow motion", aliases: ["rate"]),
             Arg("keep_sound", .flag, "Keeps the sound of the videos under the music", aliases: ["original_audio", "keep_audio"]), Arg("replace", .flag, "Clears the timeline first", aliases: ["clear", "overwrite"]),

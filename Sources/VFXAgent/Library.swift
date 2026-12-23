@@ -135,7 +135,7 @@ enum Library {
                 let l = all.filter { $0.category == c }
                 return l.isEmpty ? nil : "\(c.name): \(l.map(\.id).joined(separator: ", "))"
             }
-            let text = "\(all.count) \(what)s. Ask with “query” (\"old tape\", \"neon\") or a category to read what they do; describe_effect tells everything about one.\n" + groups.joined(separator: "\n")
+            let text = "\(all.count) \(what)s. Ask with “query” (\"old tape\", \"neon\") or a category to read what they do.\n" + groups.joined(separator: "\n")
             return of?.count == 1 ? using(use(of?.first ?? .filter, "<one of these ids>"), text, []) : CommandResult(text, data: .null)
         }
         let ranked = EffectRegistry.shared.ranked(query, kinds: of, category: category)
