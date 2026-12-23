@@ -52,6 +52,18 @@ import VFXCore
         }
     }
 
+    /// Models send what is declared. The lines of a title were declared as objects once, and came back as objects with names that were made up.
+    @Test func listsHoldWhatIsDeclared() {
+        for o in Op.all {
+            for a in o.args {
+                guard let kind = a.schema["items"]?["type"]?.text else { continue }
+                #expect(kind == ([.files, .lines].contains(a.kind) ? "string" : "object"), "\(o.name): \(a.name)")
+                for v in o.example[a.name]?.array ?? [] { #expect((v.object == nil) == (kind == "string"), "\(o.name): the example for “\(a.name)” is something else than what is declared") }
+            }
+        }
+        #expect(Op.find("add_title")?.arg("texts")?.schema["items"]?["type"] == "string")
+    }
+
     /// What a model has in its head with every step: small models have room for few words.
     @Test func toolListsAreShort() {
         func size(_ c: MCPServer.Choice) -> Int { c.tools.reduce(0) { $0 + $1.op.name.count + $1.op.about.count + $1.op.schema($1.args).string().count } }

@@ -12,6 +12,8 @@ public struct Arg: Sendable {
         case value
         /// A list of objects; the help says what is in them.
         case list
+        /// A list of plain words, like the lines of a title. Models send what is declared here: as a list of objects they made up names for them.
+        case lines
         case object
         case file, files
         case choice([String])
@@ -54,7 +56,7 @@ public struct Arg: Sendable {
         case .integer: s["type"] = "integer"
         case .flag: s["type"] = "boolean"
         case .list: s["type"] = "array"; s["items"] = ["type": "object"]
-        case .files: s["type"] = "array"; s["items"] = ["type": "string"]
+        case .files, .lines: s["type"] = "array"; s["items"] = ["type": "string"]
         case .object: s["type"] = "object"
         case .choice(let c): s["type"] = "string"; s["enum"] = .list(c)
         case .text, .time, .clip, .clips, .media, .value, .file: s["type"] = "string"

@@ -61,7 +61,7 @@ extension Op {
         }, run: Adding.text),
         Op("add_title", .clips, .changes, "Puts a designed, animated title on the video: lower thirds, openers, captions, credits (list_titles)", [
             Arg("title", .text, "Which design (list_titles); Clean Title without it"),
-            Arg("texts", .list, "What it says: a list of lines, the main one first", aliases: ["text", "fields", "lines", "content"]),
+            Arg("texts", .lines, "What it says: a list of lines, the main one first", aliases: ["text", "fields", "lines", "content"]),
             .at, .duration, .end, Arg("position", .value, "Where, like \"top\" or \"0, -600\" (from the middle); where the design has it without it", aliases: ["pos", "xy"]),
             Arg("scale", .number, "How large, in percent of the design", aliases: ["zoom"]), Arg("color", .value, "Main color, instead of the design's own; where it has none, that of the words"), .lane, .comp,
         ], aliases: ["apply_title", "title"], order: ["title", "texts", "at"], example: ["title": "lower third", "texts": ["Ada Lovelace", "Mathematician"], "at": 2], reading: { given, rest in
@@ -781,7 +781,8 @@ public enum Adding {
             }
             for k in o.keys.sorted() where !named.isEmpty && named[k] == nil { call.warn("“\(t.name)” has no field “\(k)”. Its fields: \(t.fields.map(\.name).joined(separator: ", ")).") }
         }
-        if let o = j?.object { put(o, nil) } else if let a = j?.array {
+        // (Some send each line as an object that was written as text.)
+        if let o = j?.object { put(o, nil) } else if let a = j?.array?.map({ x in Call.unpacked(x).object.map(JSON.object) ?? x }) {
             // What is too much goes on in the last field, as it does with the lines of one text.
             if a.count > out.count, !a.contains(where: { $0.object != nil }) { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the texts after that are further lines of \(out.count == 1 ? "it" : "the last one").") }
             for (i, v) in a.enumerated() { if let o = v.object { put(o, i) } else if i < out.count { out[i] = v.text ?? "" } else if let s = v.text, !out.isEmpty { out[out.count - 1] += "\n" + s } }
