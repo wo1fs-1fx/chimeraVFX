@@ -345,6 +345,8 @@ public enum Adding {
         let pictures = Edits.pictureEnd(c)
         text += " The timeline is \(Show.time(c.duration)) long."
         if call.draft == nil, let s = clips.lazy.filter({ $0.kind == .audio }).compactMap({ Check.short($0, p, c) }).first { call.warn(s.line) }
+        // "volume": 0 was meant to be a fade at the end, and the song was there without being heard.
+        if call.has("volume"), let k = clips.first(where: { $0.kind == .audio && $0.prop("volume").value.number == 0 }) { call.warn("\(k.id) can't be heard at “volume” 0. To hear it: \(Show.call("set", ["clip": .string(k.id), "set": ["volume": 100]])). It fades out at its end with \"fadeOut\": 2.") }
         Effects.look(for: clips.flatMap(\.effects).map(\.id), p, comp, call)
         if pictures > 0, first.lane != 0, end > pictures + c.frame, end > c.duration - c.frame { call.warn("\(clips.count == 1 ? "It goes" : "They go") on \(Show.seconds(end - pictures)) after the last picture on the main lane; the background is \(c.background == .black ? "black" : "empty") there. \(first.kind == .audio && start > pictures - c.frame ? "To have it under the pictures: \(Show.call("move", ["clip": .string(first.id), "to": 0]))." : first.kind == .audio ? "To end with the picture: \(Show.call("trim", ["clip": .string(first.id), "end": .number(pictures.tidy)]))." : start > pictures - c.frame ? "To lay it over the last picture: \(Show.call("move", ["clip": .string(first.id), "to": .number(max(0, pictures - (end - start)).tidy)]))." : "")".trimmingCharacters(in: .whitespaces)) }
         var d: [String: JSON] = ["clip": .string(first.id), "clips": .list(clips.map(\.id)), "start": .number(start.tidy), "end": .number(end.tidy), "lane": .num(first.lane)]

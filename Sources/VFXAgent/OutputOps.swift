@@ -23,7 +23,7 @@ extension Op {
             Arg("quick", .flag, "Only what can be told without drawing the video"), .comp,
         ], aliases: ["validate", "lint", "review", "check_project"], example: ["project": "trip"], run: Output.check),
         Op("export_video", .output, .reads, "Writes the video to a file, in ~/Movies/chimeraVFX without a path. Long ones go on in the background: export_status", [
-            Arg("file", .file, "Where to: the full path if you were told one, else just a name", aliases: ["path", "output", "out", "name", "filename", "to_file"]),
+            Arg("file", .file, "Where to: the whole path you were given, from the first /. Else a name", aliases: ["path", "output", "out", "name", "filename", "to_file"]),
             Arg("format", .choice(["mp4", "hevc", "prores", "prores4444", "gif", "png", "m4a", "wav", "srt", "vtt"]), "mp4 plays everywhere; png is a folder of frames; m4a and wav are sound only, srt and vtt the captions", aliases: ["codec", "type", "container"]),
             quality, Arg("size", .text, "4k, 1080p, 720p, 50% or 1280x720; the project's without it", aliases: ["resolution", "scale", "dimensions"]), Arg("fps", .number, "Frames per second; the project's without it", aliases: ["frame_rate"]),
             Arg("max_mb", .number, "The most megabytes an mp4 or hevc may have: it gets as good as fits, and smaller when that looks better", aliases: ["max_size", "limit", "megabytes", "mb", "max_megabytes"]),
