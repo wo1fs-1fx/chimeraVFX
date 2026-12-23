@@ -117,7 +117,8 @@ enum Output {
         tell(r.notes, c, call)
         for w in Effects.waiting(p, where: { $0.contains(t) }) where w.comp.id == c.id { call.warn(w.item(p, clips: true).line) }
         let there = scene(p, c, at: t), seen = there.contains("nothing is on screen") ? "" : " What can be made out in it: \(Media.words(Analysis.see(r.image)))."
-        var text = "“\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(there)\(seen)"
+        // (Many videos are called like their title, which “City Night” at 0:06 was taken for.)
+        var text = "The project “\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(there)\(seen)"
         var data: [String: JSON] = ["time": .number(t.tidy)]
         if let url = try save(call, { try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear).image }) {
             text += " Saved in full size to \(url.path)."

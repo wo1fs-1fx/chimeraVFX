@@ -361,6 +361,12 @@ final class Finder {
         throw CommandError("“\(name)” is a time, and \(Read.quoted(j)) isn't one. Use seconds (3.5), \"0:03.5\", \"12f\" for frames, \"50%\", \"start\", \"end\", \"end-1\", \"beat 8\", the name of a marker or \"end of c3\".")
     }
 
+    /// A second of a file. "end-2" is two before its end, as it is on the timeline.
+    static func second(_ j: JSON, rate: FrameRate, length: Double) -> Double? {
+        let s = j.text ?? "", less = s.range(of: #"^\s*end\s*[-–−]"#, options: [.regularExpression, .caseInsensitive]).map { JSON.string(String(s[$0.upperBound...])) }
+        return TimeText.read(less ?? j, rate: rate, length: length).map { less == nil ? $0 : length - $0 }
+    }
+
     private func word(_ s: String) throws -> Double? {
         let k = Easing.key(s)
         if k.isEmpty { return nil }

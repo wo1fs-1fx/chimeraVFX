@@ -620,4 +620,88 @@ import VFXRender
         #expect(again.hasPrefix("You added exactly this before and deleted it (\(first.id)). You are finished when") && again.contains("\nAdded "), "\(again)")
         #expect(!t.call("add_text", ["project": "Trip", "text": "Bye", "at": 1]).text.contains("before"))
     }
+
+    /// "m1, m2, m3, m4" with a song among them: it came after the pictures, on the main lane, and was heard over a black frame. With "duration": 3
+    /// it was three seconds long.
+    @Test func picturesAndASong() throws {
+        let b = try Bench.trip(), files: [JSON] = [.string(Material.beach.path), .string(Material.street.path), .string(Material.song.path)]
+        // What is offered is both of them, or the montage instead.
+        let next = b.ok(["op": "import_media", "project": "trip", "files": .array(files)]).message
+        #expect(next.contains(#"add_clip {"project": "trip", "media": "m1, m2, m3"} puts them on the timeline, one after the other, with the song under them. Or instead of that cut_to_beat"#), "\(next)")
+        func clips(_ kind: ClipKind) throws -> [Clip] { try b.comp.clips.filter { $0.kind == kind }.sorted { $0.start < $1.start } }
+        for media: JSON in ["m1, m2, m3", ["m3", "m1", "m2"], "all"] {
+            let r = b.ok(["op": "add_clip", "project": "trip", "media": media, "duration": "3", "lane": 0]), song = try #require(try clips(.audio).first)
+            #expect(try clips(.video).map(\.start) == [0, 3] && clips(.audio).count == 1 && song.lane < 0 && song.start == 0 && song.duration == 6, "\(r.all)")
+            #expect(r.message.contains("on the main lane; \(song.label) 0:00.00–0:06.00 on lane -1") && r.warnings.contains { $0.contains("ends with the pictures; the file goes on for 18 s") }, "\(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // Under what comes later it begins with that, and a second sound follows the first one. For one that doesn't fit any more there is a call.
+        b.ok(["op": "add_clip", "media": .string(Material.sunset.path), "duration": 2])
+        let r = b.ok(["op": "add_clip", "media": [files[0], .string(Material.voice.path), files[2]], "volume": 50])
+        #expect(try clips(.audio).map(\.start) == [2] && clips(.audio)[0].duration == 6 && clips(.audio)[0].prop("volume").value.number == 50, "\(r.all)")
+        #expect(r.warnings.contains { $0.contains("“song” was left out") && $0.contains(#""at": 2"#) }, "\(r.all)")
+        // Sound alone is as long as it is.
+        #expect(try b.clip(b.ok(["op": "add_clip", "media": files[2]]).clip).duration == 24)
+    }
+
+    /// Three clips of three seconds, and then a montage of the same three files behind them: "a birthday video, three seconds of each" had all of it twice.
+    @Test func aMontageOfWhatIsThere() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.street.path), .string(Material.song.path)]])
+        b.ok(["op": "add_clip", "media": "m1, m2", "duration": "3", "lane": 0])
+        let before = try b.comp, r = b.no(["op": "cut_to_beat", "transition": "glitch", "motion": "slow zoom", "look": "dreamy", "project": "trip", "music": "m3", "every": "2"], "would be seen twice")
+        #expect(try b.comp == before && r.message.contains(#"add_clip {"project": "trip", "media": "m3"}"#) && r.message.contains(#"cut_to_beat {"project": "trip", "music": "m3", "every": "2", "transition": "glitch", "motion": "slow zoom", "look": "dreamy", "replace": true}"#), "\(r.message)")
+        #expect(b.ok(["op": "cut_to_beat", "music": "m3", "duration": 4, "replace": false]).warnings.contains { $0.contains("comes after them, at 0:06.00") })
+        // With the song under them there are two ways left.
+        b.ok(["op": "undo"])
+        b.ok(["op": "add_clip", "media": "m3", "end": "end"])
+        #expect(!b.no(["op": "cut_to_beat", "music": "m3"], "would be seen twice").message.contains("only the music"))
+        #expect(try b.ok(["op": "cut_to_beat", "music": "m3", "duration": 4, "replace": true]).ok && b.comp.duration < 4.2)
+    }
+
+    /// "Make the project Trip vertical" began with create_project in three of three runs. The note about its size was passed over, and it stayed as it was.
+    @Test func aProjectThatIsThere() throws {
+        let b = try Bench.colors()
+        let r = b.no(["op": "create_project", "format": "vertical", "fps": 30, "background": "black", "name": "Trip"], "is there already")
+        #expect(r.message.contains(#"It is 640×360. To make it 1080×1920: update_project {"project": "trip", "format": "1080x1920"}"#), "\(r.message)")
+        // The usual frame is written without being asked for.
+        #expect(b.ok(["op": "create_project", "format": "1920x1080", "name": "Trip"]).message.contains("nothing new was made"))
+        b.ok(["op": "update_project", "project": "trip", "format": "1080x1920"])
+        #expect(b.ok(["op": "create_project", "format": "1920x1080", "name": "Trip"]).warnings.contains { $0.contains("It is 1080×1920, not 1920×1080") })
+    }
+
+    /// The last bracket of the list is missing. As it was sent, twice.
+    @Test func aLostBracket() throws {
+        let b = try Bench.colors(), list = #"[{"start":0,"end":2,"text":"We drove [all] night"},{"start":2,"end":5,"text":"The sea was waiting"},{"start":6,"end":9,"text":"And then the stripes"}"#
+        b.ok(["op": "add_captions", "captions": .string(list), "project": "trip", "style": "plain box"])
+        #expect(try b.comp.clips.filter { $0.kind == .text && $0.start == 6 }.map { $0.prop("text").value.text } == ["And then the stripes"])
+        // Cut off in the middle of a word nobody knows what is missing.
+        b.no(["op": "add_captions", "captions": .string(String(list.dropLast(6)))], "is none of these")
+    }
+
+    /// "at": "end-2" stands in the definitions as an example of a time, and was sent beside four clips: one of three cuts got the transition.
+    @Test func aMomentWithoutACut() throws {
+        let b = try Bench.colors()
+        func joined() throws -> [Double] { try b.comp.clips.filter { $0.lane == 0 && $0.transitionIn != nil }.map(\.start).sorted() }
+        let r = b.ok(["op": "add_transition", "project": "trip", "at": "end-1", "clip": "c1,c2,c3,c4,c5", "transition": "crossfade", "side": "both"])
+        #expect(try joined() == [2, 4, 6, 8] && r.warnings.contains { $0.contains("“at” is 0:09.00, where no cut is") }, "\(r.all)")
+        b.ok(["op": "undo"])
+        // Where there is one, it is meant; and the end of the video is its end.
+        b.ok(["op": "add_transition", "at": 5.9, "clip": "c1,c2,c3,c4,c5", "transition": "crossfade"])
+        #expect(try joined() == [6])
+        b.ok(["op": "undo"])
+        b.ok(["op": "add_transition", "at": "end", "clip": "c1,c2,c3,c4,c5", "transition": "crossfade"])
+        #expect(try joined().isEmpty && b.clip("c5").transitionOut != nil)
+    }
+
+    /// "out": "end-2" was refused four times in one run. In a file it is what it is on the timeline.
+    @Test func beforeTheEndOfAFile() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "in": "0", "out": "end-2"]).clip
+        #expect(try b.clip(k).duration == 4 && b.clip(k).sourceIn == 0)
+        b.ok(["op": "add_text", "text": "Hi", "at": 0, "duration": 20])
+        b.ok(["op": "trim", "clip": .string(k), "in": "0", "out": "end-3"])
+        #expect(try b.clip(k).duration == 3)
+        b.ok(["op": "trim", "clip": .string(k), "in": "50%", "out": "end"])
+        #expect(try b.clip(k).sourceIn == 3 && b.clip(k).duration == 3)
+    }
 }

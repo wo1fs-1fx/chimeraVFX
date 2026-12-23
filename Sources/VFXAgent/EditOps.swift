@@ -484,8 +484,15 @@ enum Editing {
             if let last { b = last }
         }
         if k.kind.hasSourceTime {
-            let i = try shifted("in", k.sourceIn) ?? call["in"].map { try f.time($0, "in") }, o = try shifted("out", k.sourceIn + k.sourceDuration) ?? call["out"].map { try f.time($0, "out") }
-            if let i, let long = Timeline.sourceLength(k, in: f.project), i > long - f.comp.frame { throw CommandError("“in” is a second of its file, which is \(Show.seconds(long)) long, so it can't be \(Show.time(i)). Times on the timeline are “start” and “end”, and a new length is “duration”.") }
+            let long = Timeline.sourceLength(k, in: f.project)
+            /// ("end-2" and "50%" are those of the file, too.)
+            func second(_ name: String) throws -> Double? {
+                guard let j = call[name] else { return nil }
+                if let long, let s = j.text?.lowercased(), s.hasPrefix("end") || s.hasSuffix("%"), let t = Finder.second(j, rate: f.comp.rate, length: long) { return t }
+                return try f.time(j, name)
+            }
+            let i = try shifted("in", k.sourceIn) ?? second("in"), o = try shifted("out", k.sourceIn + k.sourceDuration) ?? second("out")
+            if let i, let long, i > long - f.comp.frame { throw CommandError("“in” is a second of its file, which is \(Show.seconds(long)) long, so it can't be \(Show.time(i)). Times on the timeline are “start” and “end”, and a new length is “duration”.") }
             if let i { if k.reversed { b = k.end - (i - k.sourceIn) / k.speed } else { a = source(i) } }
             if let o { if k.reversed { a = k.end - (o - k.sourceIn) / k.speed } else { b = source(o) } }
         } else if call.has("in") || call.has("out") {

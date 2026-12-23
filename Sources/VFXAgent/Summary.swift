@@ -105,7 +105,9 @@ enum Show {
         let song = p.media.first { $0.kind == .audio }
         var montage: [String: JSON] = ["project": id]
         if let s = song { montage["music"] = .string(s.id) }
-        return "Next: \(call("add_clip", ["project": id, "media": .string(seen.prefix(12).map(\.id).joined(separator: ", "))])) puts \(seen.count == 1 ? "it on the timeline" : "them on the timeline, one after the other")\(seen.count > 1 || song != nil ? "; \(call("cut_to_beat", .object(montage))) makes a whole montage\(song == nil ? "" : " to the music")" : "")."
+        // (Two offers side by side are both taken up, and everything is there twice. So it says that it is one or the other.)
+        let list = seen.prefix(12) + [song].compactMap { $0 }, one = seen.count == 1
+        return "Next: \(call("add_clip", ["project": id, "media": .string(list.map(\.id).joined(separator: ", "))])) puts \(one ? "it" : "them") on the timeline\(one ? "" : ", one after the other")\(song == nil ? "" : ", with the song under \(one ? "it" : "them")").\(seen.count > 1 || song != nil ? " Or instead of that \(call("cut_to_beat", .object(montage))) makes a whole montage\(song == nil ? "" : " with cuts on the beat")." : "")"
     }
 
     /// JSON with the spaces people put in.

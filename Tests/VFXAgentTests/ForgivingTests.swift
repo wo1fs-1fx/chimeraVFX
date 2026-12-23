@@ -264,9 +264,10 @@ import VFXCore
         // Once more takes the place of the first try; the title over it stays.
         let title = b.ok(["op": "add_title", "texts": "Rome"]).clip, again = b.ok(["op": "cut_to_beat", "duration": 6]), d = try b.comp
         #expect(d.duration < 6.2 && d.clip(title) != nil && d.clips.filter { $0.kind == .audio }.count == 1 && again.warnings.contains { $0.contains("took their place") }, "\(again.all)")
-        // What somebody worked on stays.
+        // What somebody worked on stays, and whether all of it is to be seen twice is asked.
         b.ok(["op": "add_effect", "clip": .string(Timeline.lane(0, of: d)[0].id), "effect": "vhs"])
-        #expect(b.ok(["op": "cut_to_beat", "duration": 8]).warnings.contains { $0.contains("comes after them") })
+        b.no(["op": "cut_to_beat", "duration": 8], "would be seen twice")
+        #expect(b.ok(["op": "cut_to_beat", "duration": 8, "replace": false]).warnings.contains { $0.contains("comes after them") })
     }
 
     /// Whole videos under a song that was cut to their length were never edited. A transition can say how often it comes.

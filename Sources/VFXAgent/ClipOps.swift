@@ -334,12 +334,15 @@ public enum Adding {
         let clips = ids.compactMap { c.clip($0) }
         // What a title says stands for it: it is what gets another color or other words.
         guard let first = (title != nil ? Titles.main(clips) : nil) ?? clips.first, let end = clips.map(\.end).max(), let start = clips.map(\.start).min() else { return CommandResult("Nothing was added.") }
-        let list = clips.prefix(30).map { "\($0.label) \(Show.span($0))" }.joined(separator: ", ") + (clips.count > 30 ? "…" : "")
+        let lanes = clips.reduce(into: [Int]()) { if !$0.contains($1.lane) { $0.append($1.lane) } }, list = lanes.map { l in
+            let row = clips.filter { $0.lane == l }
+            return "\(row.prefix(30).map { "\($0.label) \(Show.span($0))" }.joined(separator: ", "))\(row.count > 30 ? "…" : "") on \(Show.lane(l))"
+        }.joined(separator: "; ")
         var text: String
         if let title, clips.count > 1 {
             let parts = Titles.parts(first.id, c)
             text = "Added the title “\(title)” at \(Show.span(parts.map(\.start).min() ?? 0, end)). It is one title, made of \(Titles.ids(parts)) \(Titles.lanes(parts)): \(Titles.contents(parts)). Any of these ids places, animates, trims or deletes all of it."
-        } else if let title { text = "Added the title “\(title)”: \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." } else { text = clips.count == 1 ? "Added \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." : "Added \(Read.count(clips.count, "clip")): \(list) on \(Show.lane(first.lane))." }
+        } else if let title { text = "Added the title “\(title)”: \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." } else { text = clips.count == 1 ? "Added \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." : "Added \(Read.count(clips.count, "clip")): \(list)." }
         let twice = clips.filter { $0.kind == .audio }.flatMap { Check.doubles(of: $0, c) }.filter { !ids.contains($0.id) }
         if !twice.isEmpty { call.warn("\(Finder.some(twice, 4)) \(twice.count == 1 ? "is" : "are") the same sound at the same time, so it is heard \(twice.count == 1 ? "twice" : "\(twice.count + 1) times") now. To keep only the new one: \(Show.call("delete_clips", ["clip": .string(twice.map(\.id).joined(separator: ", "))])).") }
         let pictures = Edits.pictureEnd(c)
@@ -370,19 +373,19 @@ public enum Adding {
             return CommandResult("Nothing was added: \(k.label) is there already, at \(Show.span(k)) on \(Show.lane(k.lane)). Go on with \(k.id).",
                                  data: ["clip": .string(k.id), "clips": .list([k.id]), "start": .number(k.start.tidy), "end": .number(k.end.tidy), "lane": .num(k.lane), "media": .str(k.media)])
         }
+        // Pictures and a song in one call: one after the other are the pictures, and the song is under them.
+        let sounds = items.contains { $0.kind != .audio } ? items.filter { $0.kind == .audio } : [], others = sounds.isEmpty ? items : items.filter { $0.kind != .audio }
         let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
             var f = try call.finder(p)
             let comp = f.comp.id
             // A small picture, one that shows what is below, or somebody cut out may well be meant to lie over the words.
             let hides = try !more.contains { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) } && !Effects.wanted(call).contains { Words.known($0.name, [.filter])?.category == .key }
             var ids: [ID] = [], last: ID?
-            for x in items {
+            for x in others {
                 let m = Edits.media(x, in: &p)
                 var k = Edits.clip(m, id: p.newID("c"), f.comp)
                 try source(&k, m, call, f)
-                if let v = try call.percent("volume", fractions: 4) {
-                    if k.kind.hasAudio { k.props["volume"] = Prop(try Read.value(.string("\(v)%"), ClipProps.audio[0], old: 100, f.scene(k), note: call.warn)) } else { call.warn("\(m.label) is a picture: “volume” does nothing there.") }
-                }
+                try volume(&k, m, call, f)
                 if let s = try call.choice("fit", FitMode.allCases.map(\.rawValue) + ["blur"], also: ["cover": "fill", "crop": "fill", "contain": "fit", "blurred": "blur", "background": "blur"]) {
                     k.fit = FitMode(rawValue: s) ?? .fit
                     if s == "blur", m.kind != .audio { k.blurBars(true, p.newID("e")) }
@@ -414,6 +417,7 @@ public enum Adding {
                 placed = p.comp(comp)?.clip(placed.id) ?? placed
             }
             try finish(ids, more, call, comp, in: &p)
+            if !sounds.isEmpty { ids += try lay(sounds, under: ids, more, call, comp, in: &p) }
             return ((ids, comp, p), items.count == 1 ? "Add “\(items[0].name)”" : "Add \(items.count) clips")
         }
         let used = ids.compactMap { new.comp(comp)?.clip($0)?.media }
@@ -425,6 +429,37 @@ public enum Adding {
         var r = report(ids, call, comp, new, extra: ["media": .string(used.first ?? "")])
         if let c = new.comp(comp), let s = ids.lazy.compactMap({ c.clip($0) }).compactMap({ SlowMotionWords.tip($0, new, c) }).first { r.message += " \(s)." }
         return r
+    }
+
+    private static func volume(_ k: inout Clip, _ m: MediaItem, _ call: Call, _ f: Finder) throws {
+        guard let v = try call.percent("volume", fractions: 4) else { return }
+        guard k.kind.hasAudio else { return call.warn("\(m.label) is a picture: “volume” does nothing there.") }
+        k.props["volume"] = Prop(try Read.value(.string("\(v)%"), ClipProps.audio[0], old: 100, f.scene(k), note: call.warn))
+    }
+
+    /// Sound that comes in one call with pictures: from where they begin to where they end at most, several one after the other. What was said about
+    /// places and lengths is about the pictures.
+    private static func lay(_ sounds: [MediaItem], under row: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ comp: ID, in p: inout Project) throws -> [ID] {
+        let f = try call.finder(p), clips = row.compactMap { f.comp.clip($0) }, own = more.filter { ["fadein", "fadeout", "pan", "muted"].contains(Easing.key($0.name)) }
+        guard var at = clips.map(\.start).min(), let end = clips.map(\.end).max() else { return [] }
+        var ids: [ID] = []
+        for x in sounds {
+            guard at < end - f.comp.frame else {
+                call.warn("\(x.label) was left out, because the pictures end before it would begin. To hear it from their start: \(Show.call("add_clip", ["media": .string(x.path), "at": .number((clips.map(\.start).min() ?? 0).tidy)])).")
+                continue
+            }
+            let m = Edits.media(x, in: &p)
+            var k = Edits.clip(m, id: p.newID("c"), f.comp)
+            try volume(&k, m, call, f)
+            k.start = at
+            let over = k.end - end
+            if over > f.comp.frame { k.duration = f.comp.snapToFrame(end - at); call.warn("\(m.label) ends with the pictures; the file goes on for \(Show.seconds(over)).") }
+            let placed = p.edit(comp) { Timeline.place(k, .free, in: &$0) } ?? k
+            if !own.isEmpty { try Setter(call: call, comp: comp).apply(own, to: [placed.id], lenient: true, in: &p) }
+            ids.append(placed.id)
+            at = placed.end
+        }
+        return ids
     }
 
     /// The clip that is there already when the same part of the same file is to go to the same place once more: a call that was repeated, or somebody
@@ -452,7 +487,7 @@ public enum Adding {
         }
         func at(_ arg: String) throws -> Double? {
             guard let j = call[arg] else { return nil }
-            guard let t = TimeText.read(j, rate: m.fps > 0 ? FrameRate(m.fps) : c.rate, length: m.duration) else { throw CommandError("“\(arg)” is a time in the file (\(Show.time(m.duration)) long), not \(Read.quoted(j)).") }
+            guard let t = Finder.second(j, rate: m.fps > 0 ? FrameRate(m.fps) : c.rate, length: m.duration) else { throw CommandError("“\(arg)” is a time in the file (\(Show.time(m.duration)) long), not \(Read.quoted(j)).") }
             guard t >= 0 else { throw CommandError("“\(arg)” counts from the start of the file, so it can't be less than 0.") }
             return t
         }

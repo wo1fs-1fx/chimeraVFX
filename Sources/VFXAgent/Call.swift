@@ -119,8 +119,19 @@ final class Call {
     static func unpacked(_ j: JSON) -> JSON {
         guard case .string(let s) = j else { return j }
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (t.hasPrefix("{") && t.hasSuffix("}")) || (t.hasPrefix("[") && t.hasSuffix("]")), let v = try? JSON.parse(t) else { return j }
-        return v
+        guard let a = t.first, let z = t.last, "{[".contains(a), "}]".contains(z) else { return j }
+        return (try? JSON.parse(t)) ?? closed(t).flatMap { try? JSON.parse($0) } ?? j
+    }
+
+    /// Small models lose count of the brackets: [{"text": "Hello"} is a list whose last one is missing.
+    private static func closed(_ t: String) -> String? {
+        var open: [Character] = [], quoted = false, escaped = false
+        for c in t {
+            if quoted { if escaped { escaped = false } else if c == "\\" { escaped = true } else if c == "\"" { quoted = false } } else if c == "\"" { quoted = true } else if c == "{" { open.append("}") } else if c == "[" { open.append("]") } else if c == "}" || c == "]" {
+                guard open.popLast() == c else { return nil }
+            }
+        }
+        return quoted || open.isEmpty ? nil : t + String(open.reversed())
     }
 
     func warn(_ s: String) { if !warnings.contains(s) { warnings.append(s) } }
@@ -240,6 +251,9 @@ final class Call {
         args["project"] = ref.map { .string($0) }
         return try Call(op, args, engine: engine, who: who, draft: draft, copies: copies, progress: progress)
     }
+
+    /// This call as text to send, with something added or changed.
+    func again(_ more: [String: JSON]) -> String { Show.call(op.name, .object(given.merging(ref.map { ["project": .string($0)] } ?? [:]) { $1 }.merging(more) { $1 })) }
 
     /// This call for another command, with something else in place of one argument.
     func handed(to name: String, without arg: String, _ more: [String: JSON], _ note: String) -> Detour? {
