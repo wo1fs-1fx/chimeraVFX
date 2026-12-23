@@ -216,8 +216,11 @@ enum Structure {
         func there(_ t: Captions.Cue) -> Clip? { shown.first { abs($0.start - t.start) < frame && abs($0.end - max(t.end, t.start + frame)) < frame * 1.5 && Easing.key($0.prop("text").value.text) == Easing.key(t.text) } }
         let twice = list.compactMap(there)
         if !twice.isEmpty {
-            let restyle = " To change how they look, send this call again with \"replace\": true."
-            if twice.count == list.count { return CommandResult("Nothing was added: \(twice.count == 1 ? "this caption is" : "these captions are") there already, \(Show.ids(twice.map(\.id))).\(style != nil || !call.rest.isEmpty ? restyle : "")", data: ["clip": .str(twice.first?.id), "clips": .list(twice.map(\.id)), "captions": 0]) }
+            if twice.count == list.count {
+                let look = Dictionary(call.takeRest { Finder.slot($0, twice[0], note: { _ in }) != nil }.map { ($0.name, $0.value) }, uniquingKeysWith: { a, _ in a })
+                let set = look.isEmpty ? "" : " To change how they look: \(Show.call("set", ["project": .string(project.id), "clip": .string(twice.map(\.id).joined(separator: ", ")), "set": .object(look)]))."
+                return CommandResult("Nothing was added: \(twice.count == 1 ? "this caption is" : "these captions are") there already, \(Show.ids(twice.map(\.id))).\(set)\(style == nil ? "" : " For another design send this call again with \"replace\": true.")", data: ["clip": .str(twice.first?.id), "clips": .list(twice.map(\.id)), "captions": 0])
+            }
             list = list.filter { there($0) == nil }
             call.warn("\(Show.ids(twice.map(\.id))) \(twice.count == 1 ? "is" : "are") there already, with the same words at the same time, so only the rest was added.")
         }
@@ -271,7 +274,9 @@ enum Structure {
         if let c, let k = ids.first.flatMap({ c.clip($0) }) { Check.place(k, new, c).forEach(call.warn) }
         guard let a = list.first, let z = list.last else { return CommandResult("There was nothing to add.") }
         let lane = c?.clip(ids.first ?? "").map { Show.lane($0.lane) } ?? ""
-        if gone == 0, twice.isEmpty, let c, ids.count < c.clips.filter({ $0.notes == note }).count { call.warn("There were captions before, and they are still there. \"replace\": true takes them out.") }
+        // At the same time as others: the words were corrected, or they are in a second language.
+        let old = shown.filter { k in !twice.contains { abs($0.start - k.start) < frame && abs($0.end - k.end) < frame } && list.contains { $0.start < k.end - frame && $0.end > k.start + frame } }
+        if !old.isEmpty { call.warn("\(Finder.some(old)) \(old.count == 1 ? "is an earlier caption" : "are earlier captions") at the same time. To take \(old.count == 1 ? "it" : "them") out: \(Show.call("delete_clips", ["project": .string(project.id), "clip": .string(old.map(\.id).joined(separator: ", "))])).") }
         return CommandResult("\(gone > 0 ? "Took \(Read.count(gone, "earlier caption")) out and added" : "Added") \(Read.count(list.count, "caption")) from \(Show.time(a.start)) to \(Show.time(z.end)) on \(lane): \(Show.ids(ids)). Restyle all of them at once with set (\"clip\": \"captions\").", data: ["clip": .str(ids.first), "clips": .list(ids), "captions": .num(list.count)])
     }
 
