@@ -1627,13 +1627,75 @@ enum Style {
         }
         if !other.isEmpty { call.warn(other) }
         read.compactMap(\.note).forEach { call.warn($0) }
-        let plan = try Plan(call, f, read, without)
+        let part = try timed(read, without, text, replace: replace, f, call), plan = try Plan(call, part?.on ?? f, read, part == nil ? without : [], first: part?.make)
         plan.make(replace: replace)
         if !plan.ops.isEmpty { try call.engine.together(plan.ops, call, label: "Style: \((read + without).map(\.name).joined(separator: ", "))") }
         let p = try? call.project(), now = p?.comp(f.comp.id) ?? f.comp
         Edits.tellMoved(f.comp, now, but: Set(all.map(\.id)), call)
         if let p { Effects.noise(read.map(\.words), all.compactMap { now.clip($0.id) }, p, call) }
         return plan.answer(now, data, p.map { Editing.length(f.comp.duration, now, $0) } ?? "")
+    }
+
+    /// For a part of its clip what changes the picture is on an adjustment clip over that part, as with add_effect, and a movement starts and ends with it.
+    /// Gives that clip among the others, and the command that makes it.
+    private static func timed(_ read: [Part], _ without: [Part], _ text: String, replace: Bool, _ f: Finder, _ call: Call) throws -> (on: Finder, make: JSON?)? {
+        guard !read.isEmpty, call.rest.keys.contains(where: { Effects.times[Easing.key($0)] != nil }), case let on = try f.clips(), let k = on.first else { return nil }
+        // (From 0 to 20 of a blur can only be its value.)
+        let reach = try Effects.reach(call), when = call.rest.filter { Effects.times[Easing.key($0.key)] != nil && reach[$0.key] == nil }, odd = call.rest.keys.filter { when[$0] == nil }.sorted()
+        if when.isEmpty { return nil }
+        func isOwn(_ p: Part) -> Bool { [.motion, .turn].contains(p.kind) }
+        let off = without.isEmpty ? [] : ["Nothing was taken off. That is only possible for a whole clip: \(call.again(["style": .string(without.map { "\($0.less == nil ? "no" : "less") \($0.words)" }.joined(separator: ", "))]))."]
+        func note() -> String { (call.warnings + read.map { "\(what($0))." } + off).joined(separator: " ") }
+        let own = read.filter(isOwn), looks = read.filter { !isOwn($0) }
+        // (What takes the shake out of footage does nothing over it.)
+        if looks.contains(where: { $0.def?.stage == .shaky }) { return nil }
+        if looks.isEmpty {
+            // (What a clip is all the time, like mirrored, has no times. And how far a zoom goes, apply_motion can't be told.)
+            guard own.allSatisfy({ $0.move != nil && $0.goal == nil }), when.allSatisfy({ (try? f.time($1, $0, in: k)) != nil }) else { return nil }
+            let (a, b) = try Effects.stretch(when, of: k, f, call), ops = own.flatMap(\.ops), said = Set(when.keys.compactMap { Effects.times[Easing.key($0)] })
+            var more: [String: JSON] = ["motion": .string(ops.compactMap { $0["motion"]?.text }.joined(separator: ", "))]
+            more["amount"] = ops[0]["amount"]
+            if said != ["duration"] { more["at"] = .number(a.tidy) }
+            if said != ["at"] { more["duration"] = .number((b - a).tidy) }
+            _ = call.takeRest { when[$0] != nil }
+            if let x = call.handed(to: "apply_motion", without: "style", more, note()) { throw x }
+        }
+        // (An echo of a sound is another effect than that of a picture.)
+        let ops = isSound(on) ? looks.map { ["effect": .string($0.words)] } : looks.flatMap(\.ops)
+        if !own.isEmpty {
+            var (moves, rest): ([String], [String]) = ([], [])
+            for s in text.components(separatedBy: CharacterSet(charactersIn: ",;+")).map({ $0.trimmingCharacters(in: .whitespaces) }) {
+                let p = Style.read(s).parts, w = p.filter(isOwn).map(\.words)
+                if w.isEmpty { rest.append(s) } else if p.allSatisfy(isOwn) { moves.append(s) } else {
+                    moves += w
+                    rest.append(w.reduce(s) { $0.replacingOccurrences(of: $1, with: "", options: .caseInsensitive) }.replacingOccurrences(of: #"(?i)^\s*(and|with)\b|\b(and|with)\s*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces))
+                }
+            }
+            if moves.isEmpty { (moves, rest) = (own.map(\.words), looks.map(\.words)) }
+            func again(_ s: [String], _ more: [String: JSON]) -> String { call.again(["style": .string(s.filter { !$0.isEmpty }.joined(separator: ", "))].merging(more) { a, _ in a }) }
+            // (How long alone is said of the movement.)
+            if when.keys.allSatisfy({ Effects.times[Easing.key($0)] == "duration" }), own.allSatisfy({ $0.move != nil }) { throw CommandError("How long it lasts can be said of the movement, in a call of its own: \(again(moves, when)). Then the rest: \(again(rest, [:])).") }
+            // (Only an accent can be anywhere in a clip.)
+            let isAccent = own.allSatisfy { $0.move?.group == .emphasis }, then = " Then\(isAccent ? "" : ", for \(on.count == 1 ? "the whole clip" : "all of these clips")"): \(again(moves, isAccent ? when : [:]))."
+            do { if case let fx = ops.filter({ $0["generator"] == nil }), !fx.isEmpty, try Effects.part(fx, call) == nil { return nil } } catch let e as CommandError { throw CommandError(e.message + then) }
+            throw CommandError("An effect for a part of a clip is a call of its own: \(again(rest, when)).\(then)")
+        }
+        if read.allSatisfy({ $0.kind == .overlay }) {
+            let fx = read.flatMap(\.ops).map { o in JSON.object(["type": o["generator"], "settings": o["settings"], "preset": o["preset"]].compactMapValues { $0 }) }
+            if let x = call.handed(to: "add_effect", without: "style", ["effect": fx.count == 1 ? fx[0] : .array(fx)], note()) { throw x }
+        }
+        guard let x = try Effects.part(ops, call) else { return nil }
+        var p = f.project, new = Clip(id: p.newID("c"), kind: .adjustment, name: (read.count > 2 ? [read[0].name] : read.map(\.name)).joined(separator: " + "), lane: k.lane + 1, start: x.args["at"]?.double ?? 0, duration: x.args["duration"]?.double ?? 0)
+        // (Sent once more it is there.)
+        let old = f.comp.clips.first { $0.kind == .adjustment && $0.lane > k.lane && $0.name == new.name && abs($0.start - new.start) < f.comp.frame && abs($0.duration - new.duration) < f.comp.frame }
+        new = old ?? new
+        if old == nil { p.edit(f.comp.id) { $0.clips.append(new) } }
+        ([x.note] + off).forEach(call.warn)
+        if replace, k.effects.contains(where: { EffectRegistry.shared[$0.type]?.kind != .generator }) { call.warn("The effects that \(k.id) has stay under it.") }
+        if !odd.isEmpty { call.warn("style doesn't take \(Read.list(odd.map { "“\($0)”" }, "or")), so \(odd.count == 1 ? "it was" : "they were") ignored.") }
+        call.put(.string(new.id), as: "clip")
+        let make: [String: JSON] = x.args.filter { ["at", "duration", "lane", "comp"].contains($0.key) }.merging(["op": "add_adjustment", "name": .string(new.name)]) { $1 }
+        return (try call.finder(p), old.map { _ in Optional<JSON>.none } ?? .some(.object(make)))
     }
 
     /// The file whose colors are wanted: “match the colors of c4”, “color match with hills60”.
@@ -1676,11 +1738,14 @@ enum Style {
         /// Where there was to be more of a part, and whether there is more of it to have.
         private var much: [(part: Int, clip: Clip, got: Bool)] = []
 
-        init(_ call: Call, _ f: Finder, _ parts: [Part], _ without: [Part]) throws {
+        /// The command that makes the clip which all of this is for, when it isn't there yet.
+        private let first: JSON?
+
+        init(_ call: Call, _ f: Finder, _ parts: [Part], _ without: [Part], first: JSON? = nil) throws {
             // What lies over clips doesn't change them, so a lock doesn't keep it away.
             let named = try f.clips(), over = !parts.isEmpty && without.isEmpty && parts.allSatisfy { $0.kind == .overlay }
             guard let from = named.map(\.start).min(), let to = named.map(\.end).max() else { throw CommandError("There are no clips to change.") }
-            (self.call, self.f, self.from, self.to, self.without) = (call, f, from, to, without)
+            (self.call, self.f, self.from, self.to, self.without, self.first) = (call, f, from, to, without, first)
             clips = try over ? named : f.unlocked(named)
             all = Effects.isAll(call)
             let out = Set(without.filter { $0.kind == .effect && $0.less == nil }.compactMap { $0.def?.id })
@@ -1715,6 +1780,7 @@ enum Style {
                 if !full.isEmpty { call.warn("“\(p.words)” is at full strength\(some ? " on \(Finder.some(full))" : "")\(p.def.map { ". Its other settings: \(Show.call("describe_effect", ["effect": .string($0.id)]))" } ?? ", so it can't get any stronger\(some ? " there" : "")").") }
             }
             without.forEach(leave)
+            if let first, !ops.isEmpty { ops.insert(first, at: 0) }
         }
 
         // MARK: Clips
@@ -2314,6 +2380,8 @@ enum Style {
         func answer(_ now: Comp, _ data: [String: JSON], _ long: String) -> CommandResult {
             // Clips that got the same are one sentence.
             let same = now.clips == f.comp.clips
+            // (The new clip had no effect when it was made.)
+            if first != nil { call.hush(to: call.warnings.filter { !$0.hasPrefix("An adjustment clip does nothing until") }) }
             var lines: [(clips: [Clip], new: Bool, text: [String])] = []
             /// Whether a clip is beside a cut with a transition.
             func isCut(_ k: Clip) -> Bool { now.clip(k.id).map { n in n.transitionIn != nil || n.transitionOut != nil || now.clips.contains { $0.lane == n.lane && $0.transitionIn != nil && abs($0.start - n.end) < now.frame } } ?? false }

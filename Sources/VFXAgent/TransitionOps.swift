@@ -194,23 +194,30 @@ enum Transitions {
             let astray = inner.count > 1 && moment.map { t in t < (c.clips.filter(\.kind.isVisual).map(\.end).max() ?? 0) - c.frame && !list.contains { abs($0.start - t) < 0.3 || abs($0.end - t) < 0.3 } } ?? false
             let filled = (first || astray) && titles.count > 1 && !inner.isEmpty && Transitions.side(of: name, d, last: true) == nil
             if filled { call.warn("“at” is \(first ? "the start of the video, where nothing is joined" : "\(Show.time(moment ?? 0)), where no cut is"). The clips that were named have \(Read.count(inner.count, "cut")) between them, so the transition is there.") }
+            // “End” beside several clips is that of each of them, as beside one, and not the one of the video where none of them may be. (All of the row are the video.)
+            let late = c.clips.filter(\.kind.isVisual).map(\.end).max() ?? 0, isRow = !main.isEmpty && (list.allSatisfy { $0.lane == 0 } ? main : c.clips.filter(\.kind.isVisual)).allSatisfy { k in Timeline.isGap(k) || list.contains { $0.id == k.id } }
+            let ways = (call["at"].map(Read.several) ?? []).map { Motion.end(of: $0) ?? "" }, away = moment.flatMap { t in t < c.frame && !list.contains { $0.start < c.frame } ? "in" : t > late - c.frame && !list.contains { $0.end > late - c.frame } ? "out" : nil }
+            let each = all || filled || isRow || titles.count < 2 ? nil : (ways.isEmpty || ways.contains("") ? away : ways.joined(separator: " ")).map { w in w.contains("in") ? w.contains("out") ? "both" : "start" : "end" }
+            if let each, let t = moment, ways == [""] { call.warn("\(Show.time(t)) is at neither end of these clips, so the transition is at the \(each) of each of them.") }
+            if let each, let asked, ![each, "both"].contains(asked) { call.warn("“at” and “side” say different things: the transition is at \(each == "both" ? "both ends" : "the \(each)") of each clip.") }
+            let sided = asked == "both" ? asked : each ?? asked
             // “start” is the usual side: said with all clips, or with every second one, it means their cuts and not the start of the video.
             // So does “both”, when it isn't a fade: each clip goes over into the next.
             let sides = all && asked == "both" && !call.has("at") && !cuts(c).isEmpty && d.id != "dipToColor" && Transitions.side(of: name, d, last: true) == nil
             if sides { call.warn("“both” was read as every cut. To let the video fade in at its start and out at its end: \(Show.call("add_transition", ["project": .string(p.id), "except": call["except"] ?? .null, "transition": "dipToColor", "side": "both"])).") }
             // The cuts of what is left out stay as they are, the one that leads to it and the one behind it, unless a side says whose they are.
-            let owned = asked == "start" || asked == "end"
+            let owned = sided == "start" || sided == "end"
             func touches(_ k: Clip) -> Bool { f.omitted.contains(k.id) || !owned && Timeline.neighbor(k, after: false, in: c).map { f.omitted.contains($0.id) } ?? false }
             func nothing(_ cut: [Clip]) -> CommandError {
                 let free = cut.filter { !f.omitted.contains($0.id) }.map(\.id)
                 return CommandError("Nothing was changed: \(Read.list(cut.prefix(6).map { joint($0, c) })) \(cut.count == 1 ? "belongs" : "belong") to what is left out.\(free.isEmpty ? "" : " To put it where \(Read.list(free)) \(free.count == 1 ? "begins" : "begin") all the same: \(call.again(["clip": .string(free.joined(separator: ", ")), "except": .null, "at": .null, "every": .null, "side": free.count > 1 ? "start" : .null])).")")
             }
-            let asked = filled || sides || all && asked == "start" && (call.has("clip") || call.has("every")) && !cuts(c).isEmpty ? nil : asked
+            let asked = filled || sides || all && asked == "start" && (call.has("clip") || call.has("every")) && !cuts(c).isEmpty ? nil : sided
             side = asked
             // Several clips and a moment: the cut there is meant. So it is with several moments, whatever clip is named beside them.
             let times = call["at"].map(Read.several) ?? []
             if times.count > 1, titles.count == 1 { call.warn("“at” has \(times.count) times, so the transition is at those cuts, and not only at \(list[0].id).") }
-            if !times.isEmpty, !filled, list.isEmpty || titles.count > 1 || times.count > 1 {
+            if !times.isEmpty, !filled, each == nil, list.isEmpty || titles.count > 1 || times.count > 1 {
                 // (“all” is every cut of the main lane. The song ended at 0:03, too, and got the transition of the first cut.)
                 let near = list.isEmpty || all && !main.isEmpty ? c.clips.filter { $0.lane == 0 || main.isEmpty } : titles.count == 1 ? c.clips.filter { $0.lane == list[0].lane } : list, end = c.clips.filter(\.kind.isVisual).map(\.end).max() ?? 0
                 let ends = near.flatMap { [(Edge(clip: $0.id, start: true), $0.start), (Edge(clip: $0.id, start: false), $0.end)] }
@@ -278,7 +285,7 @@ enum Transitions {
                     // Of several clips the cuts are meant, and not the start of the first one in the video.
                     func joins(_ e: Edge) -> Bool { c.clip(e.clip).flatMap { Timeline.neighbor($0, after: !e.start, in: c) } != nil }
                     let row = list.allSatisfy { $0.lane == 0 }, inner = edges.filter { e in joins(e) || !row && c.clip(e.clip)?.lane != 0 }
-                    if list.count > 1, row || many, !inner.isEmpty {
+                    if each == nil, list.count > 1, row || many, !inner.isEmpty {
                         edges = inner
                         // (Nothing comes before the first clip, here as well.)
                         if asked == nil, let first = alone.first(where: { Timeline.neighbor($0, after: false, in: c) == nil }), let next = Timeline.neighbor(first, after: true, in: c), !touches(next) {
