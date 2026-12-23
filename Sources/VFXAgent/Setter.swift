@@ -252,7 +252,7 @@ struct Setter {
         var prop = slot.prop(k)
         let old = prop.keys.isEmpty ? prop.value : prop.keyed(at: 0, path: false)
         let value = slot.spec.id == "position" && slot.part == nil && slot.owner == .clip ? corner(value, size: f.scene(k).size, letters: k.kind == .text, c) ?? value : value
-        let read = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), more: true, note: call.warn), over: old), new = flips ? read : Setter.facing(read, value, slot, k, note: call.warn)
+        let read = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), more: true, note: call.warn), over: old), new = flips || old.point.x < 0 && old.point.y < 0 ? read : Setter.facing(read, value, slot, k, note: call.warn)
         if slot.spec.id == "text", slot.owner == .clip, !prop.keys.isEmpty, let r = try Titles.recount(k, new.text, c, call, in: &p) { return r.isEmpty ? nil : r }
         if !prop.keys.isEmpty {
             if Setter.rests(prop, at: new, k) { call.warn("\(slot.name) of \(id) is \(slot.show(new)) already when its movement is over, so that stays. clear_animation removes it."); return nil }
@@ -667,7 +667,8 @@ struct Setter {
         return across || up ? [across ? true : nil, up ? true : nil] : word.isEmpty || v.bool == true ? [true, nil] : nil
     }
 
-    /// One number says how large a clip gets, so what is mirrored stays that. (Two numbers say it of each side, and one below 0 turns it itself.)
+    /// One number says how large a clip gets, so what is mirrored stays that. (Two numbers say it of each side, and one below 0 turns it itself. By that
+    /// both sides are below 0, and for the whole clip the next number turns it back.)
     static func facing(_ v: Value, _ j: JSON, _ s: Slot, _ k: Clip, note: (String) -> Void) -> Value {
         guard s.owner == .clip, s.spec.id == "scale", s.part == nil, Read.number(j) != nil, v.point.x > 0, v.point.y > 0 else { return v }
         let q = k.prop("scale"), now = (q.keys.isEmpty ? [q.value] : q.keys.map(\.v)).map(\.point), isBack = [now.reduce(0) { $0 + $1.x } < 0, now.reduce(0) { $0 + $1.y } < 0]

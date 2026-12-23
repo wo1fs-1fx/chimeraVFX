@@ -189,6 +189,10 @@ import VFXCore
             let r = b.ok(call)
             #expect(try b.clip(id).prop("rotation").isAnimated && b.clip(other).prop("rotation").isAnimated && r.warnings == ["\(b.clip(song).label) has no “rotation” and stayed as it was."], "\(r)")
         }
+        // A title is told by its own clips, not by the one that moves it.
+        b.ok(["op": "add_title", "title": "Clean Line", "texts": ["Ada", "Math"], "at": 1]); b.ok(["op": "apply_motion", "clip": "title", "motion": "slide in"]); b.ok(["op": "animate", "clip": "all", "property": "blur", "from": 20, "to": 0, "duration": 0.5])
+        #expect(b.ok(["op": "ease", "clip": "all", "property": "blur", "ease": "snappy"]).warnings == ["\(b.k(song).label) has no keyframes there and stayed as before."])
+        #expect(b.ok(["op": "clear_animation", "clip": "all", "property": "blur"]).warnings == ["\(b.k(song).label) has no such movement and stayed as it was."])
         // A mistake in what is asked for is still one for all of them.
         b.no(["op": "set_expression", "clip": "all", "property": "rotation", "expression": "wigle(2, 3)"], "wigle")
         b.no(["op": "clear_animation", "clip": "all", "property": "scael"], "scael")
