@@ -1264,6 +1264,7 @@ enum Editing {
                 : exact ? call.otherwise("If only \(Finder.some(whole, 4)) \(whole.count == 1 ? "was" : "were") to go", Show.call("delete_clips", ["clip": .string(whole.map(\.id).joined(separator: ", "))])) : ""
             call.warn("\(k.label) \(jumps ? "\(alone ? "" : "was cut as well and ")jumps at \(Show.time(x))\(alone ? " now" : "")" : "ends at \(Show.time(n.end)) now; it went on to \(Show.time(k.end))").\(way)")
         }
+        Edits.tellMet(old, c, call)
         // A video that has to be shorter is often meant to keep all of its clips.
         if next.isEmpty, !whole.isEmpty, a > 1, main.count > 1, call.draft == nil, !call.has("keep") { call.warn("For a video of \(Show.seconds(a)) with all of its clips, take this back with undo, then: \(Show.call("trim", ["clip": .string(main.map(\.id).joined(separator: ", ")), "duration": .number((a / Double(main.count)).tidy)])).") }
         if !soft.isEmpty { said += " \(soft.joined(separator: "; "))." }
