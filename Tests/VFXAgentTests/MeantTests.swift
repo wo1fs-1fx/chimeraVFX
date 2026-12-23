@@ -154,6 +154,8 @@ import VFXCore
         b.no(["op": "delete_clips", "clip": "first, last"], "“last” can be")
         b.ok(["op": "add_text", "text": "First and Last", "at": 0, "duration": 1])
         #expect(dim(["clip": "First and Last"]).dimmed == [c("First and Last")])
+        b.ok(["op": "add_text", "text": "The Last One", "at": 1, "duration": 1])
+        #expect(dim(["clip": .string("\(c("beach")), The Last One")]).dimmed == [c("beach"), c("The Last One")])
         // Alone it is the one that was made last.
         b.ok(["op": "add_clip", "media": .string(Material.song.path), "name": "end", "at": 5, "duration": 2]); b.ok(["op": "add_text", "text": "Bye", "at": 0, "duration": 1])
         #expect(dim(["clip": "last"]).dimmed == [c("Bye")] && b.ok(["op": "set", "clip": .string("\(c("song")), last"), "volume": 50]).data["clips"]?.strings == [c("song"), c("end")])

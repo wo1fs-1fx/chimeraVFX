@@ -525,6 +525,8 @@ import VFXRender
         #expect(b.ok(["op": "style", "clip": "c5", "style": "pulse", "start": 1, "end": 2]).message.contains("Pulse (1 s at 0:01.00)"))
         let both = try calls(b.no(["op": "style", "clip": "c5", "style": "pulse, crt", "start": 0.5, "end": 1], "is a call of its own: style {").message)
         #expect(both.count == 2 && both.map { b.ok($0).message.contains("CRT") } == [true, false])
+        b.no(["op": "style", "clip": "c5", "style": "fade in, crt", "duration": 1], #""style": "fade in", "clip": "c5", "duration": 1}"#)
+        #expect(b.ok(["op": "style", "clip": "c5", "style": "blur", "from": 0, "to": 20]).warnings.contains { $0.hasPrefix("style doesn't take “from” or “to”") })
     }
 
     /// An effect lasts as long as its clip. With times it is an adjustment clip over that part, or the answer says what does it.

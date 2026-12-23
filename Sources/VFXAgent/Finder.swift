@@ -111,7 +111,9 @@ final class Finder {
     /// "last" beside clips that are named is the last one of those: on the main lane, else the one that starts last. Alone it is the clip that was made
     /// last, which can be a song. (Where clips are deleted that is asked.)
     private func edge(_ w: String, of all: [Clip]) -> Clip? {
-        guard call.op.name != "delete_clips", Finder.isEdge(w) else { return nil }
+        // (A text can be called “The Last One”.)
+        let k = Easing.key(w), isName = !["first", "last"].contains(k) && comp.clips.contains { [$0.name, $0.says].map(Easing.key).contains(k) }
+        guard call.op.name != "delete_clips", Finder.isEdge(w), !isName else { return nil }
         let main = all.filter { $0.lane == 0 && !Timeline.isGap($0) }, row = (main.isEmpty ? all : main).sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
         return w.lowercased().contains("first") ? row.first : row.last
     }

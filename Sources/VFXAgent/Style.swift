@@ -1554,8 +1554,10 @@ enum Style {
     /// For a part of its clip what changes the picture is on an adjustment clip over that part, as with add_effect, and a movement starts and ends with it.
     /// Gives that clip among the others, and the command that makes it. (`changed`: whether something was to be taken off as well.)
     private static func timed(_ read: [Part], _ text: String, replace changed: Bool, _ f: Finder, _ call: Call) throws -> (on: Finder, make: JSON?)? {
-        let when = call.rest.filter { Effects.times[Easing.key($0.key)] != nil }, odd = call.rest.keys.filter { when[$0] == nil }.sorted()
-        guard !when.isEmpty, !read.isEmpty, case let on = try f.clips(), let k = on.first else { return nil }
+        guard !read.isEmpty, call.rest.keys.contains(where: { Effects.times[Easing.key($0)] != nil }), case let on = try f.clips(), let k = on.first else { return nil }
+        // (From 0 to 20 of a blur can only be its value.)
+        let reach = try Effects.reach(call), when = call.rest.filter { Effects.times[Easing.key($0.key)] != nil && reach[$0.key] == nil }, odd = call.rest.keys.filter { when[$0] == nil }.sorted()
+        if when.isEmpty { return nil }
         func isOwn(_ p: Part) -> Bool { [.motion, .turn].contains(p.kind) }
         func note() -> String { (call.warnings + read.map { "\(what($0))." }).joined(separator: " ") }
         let own = read.filter(isOwn), looks = read.filter { !isOwn($0) }
@@ -1583,6 +1585,8 @@ enum Style {
             }
             if moves.isEmpty { (moves, rest) = (own.map(\.words), looks.map(\.words)) }
             func again(_ s: [String], _ more: [String: JSON]) -> String { call.again(["style": .string(s.filter { !$0.isEmpty }.joined(separator: ", "))].merging(more) { a, _ in a }) }
+            // (How long alone is said of the movement.)
+            if when.keys.allSatisfy({ Effects.times[Easing.key($0)] == "duration" }), own.allSatisfy({ $0.move != nil }) { throw CommandError("How long it lasts can be said of the movement, in a call of its own: \(again(moves, when)). Then the rest: \(again(rest, [:])).") }
             // (Only an accent can be anywhere in a clip.)
             let isAccent = own.allSatisfy { $0.move?.group == .emphasis }, then = " Then\(isAccent ? "" : ", for \(on.count == 1 ? "the whole clip" : "all of these clips")"): \(again(moves, isAccent ? when : [:]))."
             do { if case let fx = ops.filter({ $0["generator"] == nil }), !fx.isEmpty, try Effects.part(fx, call) == nil { return nil } } catch let e as CommandError { throw CommandError(e.message + then) }

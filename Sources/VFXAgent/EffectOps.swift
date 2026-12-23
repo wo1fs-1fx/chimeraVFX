@@ -605,7 +605,7 @@ public enum Effects {
         return ((a.value, a.unit), (b.value, b.unit))
     }
     /// Beside an effect they are times, unless they can't be: then its value goes from one to the other.
-    private static func reach(_ call: Call) throws -> [String: JSON] {
+    static func reach(_ call: Call) throws -> [String: JSON] {
         guard let x = ends(call.rest), case let f = try call.finder(try call.project()), case let on = try f.editable() else { return [:] }
         let isTime = [x.from.unit, x.to.unit].allSatisfy { ["", "s", "sec", "secs", "second", "seconds"].contains($0) } && x.to.value >= x.from.value && x.to.value <= max(f.comp.duration, on.map(\.end).max() ?? 0) + f.comp.frame
         return isTime && !call.rest.keys.contains { !["from", "to"].contains($0) && times[Easing.key($0)] != nil } ? [:] : call.rest.filter { ["from", "to"].contains($0.key) }
