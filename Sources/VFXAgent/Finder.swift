@@ -581,6 +581,8 @@ final class Finder {
         // The one added last is the one people talk about. (One with a name of its own is meant by its type when there is no other.)
         let same = c.effects.filter { Easing.key($0.type) == k || Easing.key(EffectRegistry.shared[$0.type]?.name ?? "") == k }
         if let e = same.last(where: { $0.name == nil }) ?? same.last { return e }
+        // A look is known by its own name, and by the word it was found with.
+        if let e = c.effects.last(where: { e in Show.look(e).map { Easing.key($0) == k || $0 == Words.look(s)?.name } ?? false }) { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }
         if let d = Words.find(s, kinds: [.filter, .audio]), let e = c.effects.last(where: { $0.type == d.id }) { return e }
         return k.count > 2 ? c.effects.last { Easing.key(EffectRegistry.shared[$0.type]?.name ?? $0.type).contains(k) } : nil

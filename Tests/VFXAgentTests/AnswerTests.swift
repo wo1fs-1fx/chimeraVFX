@@ -372,6 +372,66 @@ import VFXRender
         #expect(try Bench.trip().ok(["op": "read_project"]).data["lacks"]?.array?.compactMap { $0["what"]?.text } ?? [] == ["music", "words"])
     }
 
+    /// “It fades out in its last 1 s” was said where only a small picture did, and a video at volume 0 was heard.
+    @Test func aCheckNamesWhatFadesAndSounds() throws {
+        let b = try Bench.trip()
+        for _ in 0..<2 { b.ok(["op": "add_clip", "media": .string(Material.beach.path)]) }
+        b.ok(["op": "add_text", "text": "Hello", "at": 0, "duration": 2])
+        let c = try b.comp, all = Timeline.lane(0, of: c), end = c.duration, small = b.ok(["op": "add_solid", "color": "red", "at": .number(end - 1), "duration": 1, "width": 90, "height": 90, "lane": 3]).clip, word = try #require(c.clips.first { $0.kind == .text }?.id)
+        b.ok(["op": "add_transition", "clip": .string(word), "side": "start", "transition": "crossfade"])
+        b.ok(["op": "add_transition", "clip": .string(small), "side": "end", "transition": "crossfade"])
+        b.ok(["op": "set", "clip": .string(all[0].id), "set": ["volume": 0]])
+        let r = b.ok(["op": "check", "quick": true]).message
+        #expect(!r.contains("It fades") && r.contains("“Hello” (\(word)) 0:00.00–0:02.00 (fades in)") && r.contains("- Pictures on other lanes: \(small) “") && r.contains(" (fades out).") && r.contains("- Music and other sounds: none, only what \(all[1].id) recorded."), "\(r)")
+        b.ok(["op": "add_transition", "transition": "fade to black", "at": "end"])
+        #expect(b.ok(["op": "check", "quick": true]).message.contains("- It fades to black in its last 1 s."))
+    }
+
+    /// In a group the song and the words were gone from the list, and the call that was offered instead put the song on once more.
+    @Test func aCheckLooksIntoGroups() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_solid", "color": "blue", "duration": 6, "name": "Blue"])
+        b.ok(["op": "add_text", "text": "Hello", "at": 1, "duration": 2])
+        b.ok(["op": "add_text", "text": "Late", "at": 5, "duration": 1])
+        b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end", "fadeOut": 2])
+        let c = try b.comp, blue = c.clips[0].id, song = try #require(c.clips.first { $0.kind == .audio }), hello = try #require(c.clips.first { $0.says == "Hello" }?.id)
+        b.ok(["op": "group", "clip": "all", "name": "Everything"])
+        let g = try b.comp.clips[0].label
+        var r = b.ok(["op": "check", "quick": true]).message
+        for w in ["- Pictures: \(g) 6 s (with \(blue) “Blue” in it).", "“Hello” (\(hello) in \(g)) 0:01.00–0:03.00", "“Late”", "\(song.label) in \(g) 0:00.00–0:06.00 (fading out in its last 2 s)."] { #expect(r.contains(w), "\(w): \(r)") }
+        #expect(try b.ok(["op": "read_project"]).data["lacks"]?.array?.isEmpty ?? false)
+        // Only what is shown of the group counts, and not what is heard of a silent one.
+        b.ok(["op": "trim", "clip": "all", "duration": 4]); b.ok(["op": "move", "clip": "all", "to": 1, "lane": 1]); b.ok(["op": "add_solid", "color": "green", "duration": 6, "at": 0, "lane": 0])
+        r = b.ok(["op": "check", "quick": true]).message
+        #expect(r.contains("“Hello” (\(hello) in \(g)) 0:02.00–0:04.00.") && !r.contains("“Late”") && r.contains("\(song.label) in \(g) 0:01.00–0:05.00."), "\(r)")
+        b.ok(["op": "set", "clip": "Everything", "set": ["volume": 0]])
+        #expect(b.ok(["op": "check", "quick": true]).message.contains("- Music and other sounds: none."))
+    }
+
+    /// Twelve of fourteen files stood in the call that was offered, and nobody missed the others.
+    @Test func manyFilesAreAllInTheNextCall() throws {
+        let b = try Bench.trip(), t = b.engine.tools
+        var p = try b.project
+        for i in 1...15 { var m = try t.probe((i == 15 ? Material.song : Material.sunset).path); m.id = "m\(i)"; m.name = "file\(i)"; p.media.append(m) }
+        #expect(Show.next(p)?.hasPrefix(#"Next: add_clip {"project": "trip", "media": "m1–m14, m15"} puts them on the timeline, one after the other, with the song under them."#) ?? false, "\(Show.next(p) ?? "")")
+        try b.store.save(p)
+        #expect(b.ok(["op": "add_clip", "media": "m1–m14, m15", "duration": 1]).clips.count == 15)
+        #expect(try b.comp.duration == 14)
+        // Of two sounds only one can be the song.
+        p.media[1] = p.media[14]; p.media[1].id = "m2"; p.media[1].name = "wind"; p.media.removeSubrange(3..<14)
+        #expect(Show.next(p)?.contains(#""media": "m1, m3, m2"} puts them on the timeline, one after the other, with m2 “wind” under them. Not in it: m15 “file15”."#) ?? false, "\(Show.next(p) ?? "")")
+    }
+
+    /// All looks were “ChimeraFX Look”, whichever had been asked for.
+    @Test func looksByTheirNames() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_solid", "color": "blue", "duration": 2])
+        let look = try #require(b.ok(["op": "apply_look", "clip": "c1", "look": "noir"]).message.split(separator: "“").last?.prefix { $0 != "”" }).description
+        #expect(b.ok(["op": "check", "quick": true]).message.contains("2 s (the look “\(look)”)"))
+        #expect(b.ok(["op": "read_project"]).message.contains("“\(look)” (ChimeraFX Look)"))
+        for name in [look, "noir", "ChimeraFX Look"] { b.ok(["op": "set_effect", "clip": "c1", "effect": .string(name), "settings": ["strength": .num(name.count)]]) }
+    }
+
     /// "format": "vertical" for a video that isn't: the file came out as it was, or with bars.
     @Test func theShapeOfAFile() throws {
         let b = try Bench.colors(), out = b.folder.appendingPathComponent("a.mp4").path
