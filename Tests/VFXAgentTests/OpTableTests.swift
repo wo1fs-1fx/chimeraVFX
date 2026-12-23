@@ -76,6 +76,18 @@ import VFXCore
         for (op, args) in ToolLists.basic + ToolLists.full { for a in op.args where a.required { #expect(args.contains { $0.name == a.name }, "\(op.name) needs \(a.name)") } }
     }
 
+    /// An app that only lets a model call what it was shown can do nothing with a hint to something else.
+    @Test func listsNameOnlyWhatTheyHave() {
+        for c in [MCPServer.Choice.basic, .full] {
+            let have = Set(c.tools.map(\.op.name)), others = Set(Op.all.map(\.name).filter { $0.contains("_") && !have.contains($0) })
+            for t in c.tools {
+                let named = others.intersection("\(t.op.about) \(t.op.schema(t.args).string())".split { !$0.isLetter && $0 != "_" }.map(String.init))
+                #expect(named.isEmpty, "\(t.op.name) speaks of \(named.sorted())")
+            }
+        }
+        for k in ["motions", "titles", "looks", "easings"] { #expect(Library.kinds.contains(k)) }
+    }
+
     @Test func helpNamesEverything() {
         for o in Op.all {
             let h = o.help()

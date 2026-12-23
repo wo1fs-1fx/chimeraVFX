@@ -296,7 +296,7 @@ import VFXRender
         b.ok(["op": "copy_effects", "from": "c1", "to": "c2", "effects": "chimeraFX"])
         #expect(try b.clip("c2").effects.map(\.type).suffix(2) == ["chimeraFX", "cinemaBars"] && b.clip("c2").effects.filter { $0.type == ChimeraFX.effect }.map { $0.params["look"] } == [e.params["look"]])
         b.no(["op": "apply_look", "clip": "c1", "look": "Neverland"], "There are: ")
-        b.no(["op": "apply_look", "clip": "c1"], "list_looks")
+        b.no(["op": "apply_look", "clip": "c1"], #"list_effects {"kind": "looks"}"#)
         b.no(["op": "apply_look", "clip": "c6", "look": "Silver"], "sound")
         // Named alone, a title is graded too.
         b.ok(["op": "apply_look", "clip": "c4", "look": ["exposure": 10, "grain": 20]])
@@ -349,6 +349,9 @@ import VFXRender
         b.ok(["op": "add_effect", "clip": "c2", "effect": "blur"])
         b.ok(["op": "add_mask", "clip": "c2", "effect": "blur"])
         #expect(try b.clip("c2").effects.first?.mask == b.clip("c2").masks.first?.id)
+        // The only one of its shape needs no number.
+        b.ok(["op": "remove_mask", "clip": "c1", "shape": "circle"])
+        #expect(try b.clip("c1").masks.map(\.shape) == [.path])
         b.ok(["op": "remove_mask", "clip": "c1"])
         #expect(try b.clip("c1").masks.isEmpty)
         b.no(["op": "set_mask", "clip": "c1", "feather": 2], "no mask")

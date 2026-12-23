@@ -61,12 +61,15 @@ import VFXRender
         #expect(try b.clip("c1").effects[0].params["tracking"]?.value.number ?? 0 > 60 && strong.warnings.contains { $0.contains("is no preset of VHS Tape, so it was read as tracking ") }, "\(strong.all)")
         let gray = b.ok(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"])
         #expect(try b.clip("c2").effects[0].params["saturation"]?.value.number == 0 && gray.warnings.contains { $0.contains(#"undo, then add_effect {"clip": "c2", "effect": "blackWhite"}"#) }, "\(gray.all)")
+        // In a batch “undo” would take back all of it.
+        let some = b.ok(["op": "batch", "commands": [["op": "set", "clip": "c2", "opacity": 90], ["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "black_white"]]])
+        #expect(some.all.contains("so its “saturation” is") && !some.all.contains("undo, then"), "\(some.all)")
         // One telling word of its name is enough, when it isn't in another.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "vhs", "preset": "tracking"])
         #expect(try (b.clip("c3").effects[0].params["tracking"]?.value.number ?? 0) > 50)
         // “More” and “less” are meant from what it has: after 5% “less noise” had been 14%. “Not too much” is less than usual, and every value counts.
-        let some = b.ok(["op": "add_effect", "clip": "c5", "effect": "vhs", "preset": "noise 80%, tracking 90"]), first = try b.clip("c5").effects[0].params
-        #expect(first["noise"]?.value == .number(80) && first["tracking"]?.value == .number(90) && some.warnings.contains { $0.contains("so it was read as noise 80% and tracking 90%.") }, "\(some.all)")
+        let both = b.ok(["op": "add_effect", "clip": "c5", "effect": "vhs", "preset": "noise 80%, tracking 90"]), first = try b.clip("c5").effects[0].params
+        #expect(first["noise"]?.value == .number(80) && first["tracking"]?.value == .number(90) && both.warnings.contains { $0.contains("so it was read as noise 80% and tracking 90%.") }, "\(both.all)")
         for (words, noise) in [("less noise", 32.0), ("half the noise", 16), ("not too much noise", 16)] {
             b.ok(["op": "set_effect", "clip": "c5", "effect": "vhs", "preset": .string(words)])
             #expect(try b.clip("c5").effects[0].params["noise"]?.value == .number(noise), "\(words)")
@@ -454,6 +457,8 @@ import VFXRender
     @Test func namesOfSignsAreNamesToo() throws {
         let b = Bench(), ids = ["!!!", "???", "C++", "C", "Rome!"].map { b.ok(["op": "create_project", "name": .string($0)]).project ?? "" }
         #expect(Set(ids).count == 5, "\(ids)")
+        // An id that isn't all of the name doesn't stand for it.
+        #expect(b.ok(["op": "list_projects"]).message.contains("\(ids[2]) “C++” ") && b.no(["op": "read_project", "project": "Paris"], "Projects: ").message.contains("\(ids[2]) (“C++”)"))
         for (name, i) in [("???", 1), ("c++", 2), ("c", 3), ("rome", 4)] { #expect(b.ok(["op": "create_project", "name": .string(name)]).project == ids[i], "\(name)") }
     }
 

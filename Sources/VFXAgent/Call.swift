@@ -43,6 +43,8 @@ final class Call {
             // A page of text isn't the name of anything, and looking for what it could mean takes very long.
             if !loose, let n = v.text?.utf8.count, n > 4000, !["text", "expression", "notes", "name", "label", "markers"].contains(a.name) { throw CommandError("“\(a.name)” is far too long: \(n) letters.") }
             guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { (given[a.name], written[a.name]) = (value, Easing.key(k)); return }
+            // The id of an effect is no second name of its clip.
+            if a.name == "clip", op.arg("effect") != nil, op.name != "add_effect", Effects.ids(value) != nil { rest[k] = v; return }
             // "generator": "stars", "name": "Sky" is what it is and what the new clip is called.
             let isName = Easing.key(k) == "name"
             if isName, op.arg("called") != nil { given["called"] = given["called"] ?? v } else if isName, op.name.hasPrefix("add_"), op.group == .clips { rest["name"] = v } else { warn("“\(k)” means the same as “\(a.name)”, which was given too, so it was ignored.") }
@@ -79,7 +81,7 @@ final class Call {
             let u = Call.unit(k, v)
             guard let a = op.meant(u?.name ?? k, given: given) else { continue }
             // ("to": 4 is a time. As the number of a clip it had the wrong one deleted.)
-            if a.name == "clip", ["to", "on", "onto", "source"].contains(Easing.key(k)), Read.number(v) != nil { continue }
+            if a.name == "clip", (op.takesAway ? ["to", "on", "onto", "source"] : ["to"]).contains(Easing.key(k)), Read.number(v) != nil { continue }
             rest[k] = nil
             try take(a, k, u?.value ?? v)
             warn("“\(k)” was taken as “\(a.name)”.")
@@ -274,6 +276,7 @@ final class Call {
 
     /// Goes on as if an argument hadn't been given.
     func forget(_ name: String) { given[name] = nil }
+    func put(_ v: JSON, as name: String) { given[name] = v }
     /// One argument turned out to be another.
     func take(_ name: String, as other: String) { given[other] = given.removeValue(forKey: name) }
     /// All that was given for its arguments, but not for which project.
@@ -287,7 +290,7 @@ final class Call {
     }
 
     /// What was said to a command that takes something away and that it doesn't know. It can be what is to stay, or what exactly is to go.
-    private var limits: [String] {
+    var limits: [String] {
         guard op.takesAway else { return [] }
         let remarks: Set = ["reason", "reasoning", "rationale", "justification", "comment", "comments", "note", "notes", "why", "explanation", "description", "message", "thought", "thoughts", "intent", "purpose", "goal", "summary", "confirm", "confirmed", "confirmation", "force", "sure"]
         // ("effects": true beside a clip can mean that only those are to go.)
@@ -403,7 +406,12 @@ final class Call {
             if case let l = limits, !l.isEmpty {
                 // "keep": true
                 if let k = l.first(where: op.spares), rest[k]?.flag == true { throw CommandError("Nothing was changed: “\(k)” takes the clips that are to stay, like \"c2\" or \"music\".") }
-                throw CommandError("Nothing was changed: \(op.name) doesn't take \(Read.list(l.map { "“\($0)”" }, "or")), and without \(l.count == 1 ? "it" : "them") more could go than was meant. To do it all the same: \(again([:])).")
+                // ("sauf": "c2" is what is to stay, in whatever language.)
+                let v = rest[l[0]] ?? .null, told = warnings, isName = l.count == 1 && given["clip"] != nil && given["except"] == nil && op.spares("except") && v.string().contains(where: \.isLetter) && v.flag == nil
+                let other = isName ? (try? finder(old).clips(v)) ?? [] : []
+                hush(to: told)
+                let way = other.isEmpty ? "\(op.name == "delete_clips" && given["clip"].map(Editing.isAll) ?? false ? "To empty the whole timeline" : "To do it all the same"): \(again([:]))." : "If \(Finder.some(other, 4)) \(other.count == 1 ? "is" : "are") to stay: \(again(["except": v])). If all of it is to go: \(again([:]))."
+                throw CommandError("Nothing was changed: \(op.name) doesn't take \(Read.list(l.map { "“\($0)”" }, "or")), and without \(l.count == 1 ? "it" : "them") more could go than was meant. \(way)")
             }
             // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out.)
             if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { Carrier.attach(TitleUse.follow(from: old, to: &p), in: &p) }
@@ -417,7 +425,8 @@ final class Call {
                 let over = Check.crossed(p, since: old)
                 over.forEach(warn)
                 crossed = !over.isEmpty
-                Check.outlasting(p, since: old).forEach(warn)
+                outlasting = Check.outlasting(p, since: old)
+                outlasting.forEach(warn)
             }
             return r
         }
@@ -434,6 +443,8 @@ final class Call {
     private(set) var edited: Project?
     /// Whether that put words over others.
     private(set) var crossed = false
+    /// What was said about clips that go on after the last picture now.
+    private(set) var outlasting: [String] = []
 
     /// What is on screen in the app.
     private(set) lazy var open: OpenState? = engine.host.open

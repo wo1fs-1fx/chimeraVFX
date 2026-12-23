@@ -185,6 +185,7 @@ public final class MCPServer: @unchecked Sendable {
             if echo.names[word] != p { r.warnings.insert("“\(word)” was taken as \(p), the one you worked on last. \(Read.list(ids.filter { $0 != p })) \(ids.count == 2 ? "is" : "are") called that too.", at: 0) }
         }
         if let op {
+            echo.who = CommandEngine.author(who)
             r = echo.hear(op, said, r) { id in self.run(["op": "read_project", "project": .string(id)], who, { _, _ in }) }
             r.message = echo.home(r.message)
             if undone { r.warnings.insert("The trim before was taken back first: it had kept only this part.", at: 0) }

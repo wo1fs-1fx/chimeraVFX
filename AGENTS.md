@@ -147,7 +147,7 @@ batch runs commands as one step: all of them, or none when one fails. "as" gives
 - Readable: over a calm part of the picture, or with "boxColor": "#000000B0" or "shadow": 60.
 - Room at the edges. In vertical videos keep the lowest quarter and the right edge free: the apps put their buttons there.
 - Never on top of each other. A text or title without a "position" goes below what can be read there at that time, or above it.
-- One font, two weights. add_title has finished designs (list_titles) that beat most of what can be built by hand.
+- One font, two weights. add_title has finished designs (list_effects with "kind": "titles") that beat most of what can be built by hand.
 - "gradient": ["#FF5FA2", "#7B5CFF"] lets letters fade from one color to another, shapes too. With a direction: {"from": "#FF5FA2", "to": "#7B5CFF", "angle": 0}; 0 runs left to right, 90 top to bottom.
 
 ### Movement
@@ -295,7 +295,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 - Animation: animate moves one property from … to … between two times of the clip (0 is its start). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
   A title moves, turns, grows and fades as a whole, whichever of its clips is named. Words, letters, colors and effects are those of the clip that is named.
 - Titles and stickers stick to what moves in a video: {"op": "track", "project": "trip", "clip": "c1", "box": "40, 25, 52, 48", "at": 2, "attach": "c5"}. The box: left, top, right, bottom in percent of the render_frame at that moment. Or "follow": "face".
-- Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
+- Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_effects with "kind": "easings"), or a bezier like "0.2, 0.9, 0.1, 1".
 - Colors: names (gold, hot pink) or "#RRGGBB", with two more digits for how opaque.
 - Places: "center", "top left", "bottom", "x, y" in pixels from the middle (y goes down), or "50%, 80%" from the top left corner.
 - Groups: "comp" is the id of a group to work inside of.
@@ -370,7 +370,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `ease` | `clip`, `property?`, `ease?`, `influence?`, `speed?`, `keyframe?`, `side?` | Changes how existing keyframes speed up and slow down |
 | `rove` | `clip`, `keyframes?` | Spreads the middle keyframes of a position in time, so that the movement runs through them at an even speed, as in one single move. Where they are stays |
 | `clear_animation` | `clip`, `property?` | Removes keyframes and expressions; the clip stays as it is in its middle |
-| `apply_motion` | `clip`, `motion`, `duration?`, `amount?`, `at?` | Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_motions) |
+| `apply_motion` | `clip`, `motion`, `duration?`, `amount?`, `at?` | Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_effects: motions) |
 | `list_motions` | `query?` | The ready-made movements |
 | `set_expression` | `clip`, `property`, `expression` | Lets JavaScript work out a property, as in After Effects: wiggle(2, 30), time * 90, loopOut("cycle"), value + pathAngle(), 100 + audio() * 40, thisComp.layer("Card").effect("Controls")("Slider"). All words: guide with topic expressions |
 | `bake_expression` | `clip`, `property?` | Turns expressions into keyframes that do the same, to change them one by one or to make the movement independent of what it read |
@@ -381,7 +381,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 
 | command | arguments | what it does |
 |---|---|---|
-| `list_effects` | `query?`, `kind?`, `category?` | Searches the library of effects, transitions, motions, titles, looks… Without a query it lists the names by category |
+| `list_effects` | `query?`, `kind?`, `category?` | Searches the library: effects, transitions, motions, titles, looks… Without a query it lists the names by category |
 | `describe_effect` | `effect` | All settings of an effect, generator or transition with their ranges, its presets, and an example |
 | `add_effect` | `clip`, `effect`, `settings?`, `preset?`, `mask?`, `called?` | Puts a filter on clips: vhs, crt, filmGrain, oilPaint, comicBook, halftone, dither, digitalGlitch, glow, gaussianBlur, vignette, kaleidoscope and 260 more (list_effects). Colors: apply_look |
 | `set_effect` | `clip`, `effect?`, `settings?`, `preset?`, `enabled?`, `mask?`, `at?`, `called?` | Changes an effect that is on a clip, or switches it off and on |
@@ -427,7 +427,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, as are 
 | `render_frame` | `at?`, `width?`, `file?`, `transparent?` | A picture of the video at a moment, and in words what is on screen. Look at your work with it |
 | `contact_sheet` | `count?`, `from?`, `to?` | The whole video at a glance: one small picture for each shot, with times |
 | `check` | `quick?` | Looks for problems (black gaps, unreadable text, missing files, distorted sound) and says what is in the video. Do this before exporting |
-| `export_video` | `file?`, `format?`, `quality?`, `size?`, `fps?`, `max_mb?`, `from?`, `to?`, `audio?`, `transparent?`, `overwrite?`, `wait?`, `clip?` | Writes the video to a file, in ~/Movies/chimeraVFX without a path. Long ones go on in the background: export_status |
+| `export_video` | `file?`, `format?`, `quality?`, `size?`, `fps?`, `max_mb?`, `from?`, `to?`, `audio?`, `transparent?`, `overwrite?`, `wait?`, `clip?` | Writes the video to a file, in ~/Movies/chimeraVFX without a path. Long ones go on in the background |
 | `export_status` | `export?`, `wait?` | How far exports are |
 | `cancel_export` | `export?` | Stops an export |
 | `create_effect` | `definition` | Makes an effect, generator or transition of your own from a Metal function. It is checked and then works like the built-in ones (guide with topic shaders) |
