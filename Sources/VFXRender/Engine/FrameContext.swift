@@ -28,6 +28,8 @@ public final class FrameContext {
     var stride: Double?
     /// What its videos show between their pictures then, those that have nothing of their own.
     var filling = SlowMotion.repeatFrames
+    /// An effect that slows the clip down (`EffectDef.slows`) asks for a moment between two frames: what plays at its own pace is between its pictures there.
+    var aside = false
     /// How often something had to do that isn't quite right: a frame near the one asked for, a file that can't be read now. What was
     /// made with it isn't kept.
     var guesses = 0
