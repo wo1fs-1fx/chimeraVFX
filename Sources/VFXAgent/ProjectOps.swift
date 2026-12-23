@@ -194,6 +194,7 @@ extension Op {
             Arg("magnetic", .flag, "true (default): the main lane closes its gaps by itself"),
             Arg("shutter", .number, "Shutter angle of motion blur in degrees; 180 looks like film"),
         ], aliases: ["set_project", "rename_project", "project_settings", "edit_project"], example: ["format": "vertical"]) { call in
+            if let d = try forClips(call) { throw d }
             let changes: [String] = try call.edit { p in
                 var said: [String] = []
                 let f = try call.finder(p)
@@ -205,7 +206,7 @@ extension Op {
                     Titles.settle(from: before, p.main, call, in: &p)
                     said.append("frame \(Int(old.x))×\(Int(old.y)) → \(s.w)×\(s.h)")
                     let bars = p.mainComp.clips.filter { k in p.item(k.media).map { m in m.width > 0 && k.fit == .fit && !k.blursBars && Swift.abs(Double(m.width) / Double(m.height) - old.x / old.y) < 0.05 } ?? false }
-                    if !bars.isEmpty, Swift.abs(old.x / old.y - Double(s.w) / Double(s.h)) > 0.05 { call.warn("\(Read.count(bars.count, "clip")) no longer fill\(bars.count == 1 ? "s" : "") the frame. Use fit_media for a blurred background, or set \"fit\": \"fill\" to crop.") }
+                    if !bars.isEmpty, Swift.abs(old.x / old.y - Double(s.w) / Double(s.h)) > 0.05 { call.warn("\(Read.count(bars.count, "clip")) no longer fill\(bars.count == 1 ? "s" : "") the frame. Next: \(Show.call("fit_media", ["project": .string(p.id), "style": "crop"])) crops \(bars.count == 1 ? "it, so that it does" : "them, so that they do"). Without “style” a blurred copy goes behind.") }
                 }
                 var c = p.mainComp
                 if let r = try fps(call), Swift.abs(r - c.fps) > 1e-6 {
@@ -228,7 +229,13 @@ extension Op {
                 p.mainComp = c
                 return (said, said.isEmpty ? "Project settings" : "Change " + said.map { String($0.prefix { $0 != " " }) }.joined(separator: ", "))
             }
-            return CommandResult(changes.isEmpty ? "Nothing to change: it is like that already." : "Changed \(changes.joined(separator: "; ")).")
+            // "It is like that already" was read as "at half speed already".
+            if changes.isEmpty {
+                let odd: [String] = call.takeRest().map { "“" + $0.name + "”" }
+                if !odd.isEmpty { throw CommandError("Nothing was changed: a project has no \(Read.list(odd, "or")). What clips have is changed with set.") }
+                return CommandResult("Nothing to change: it is like that already.")
+            }
+            return CommandResult("Changed \(changes.joined(separator: "; ")).")
         },
         Op("duplicate_project", .projects, .changes, "Copies a project, to try something without touching the original", [Arg("name", .text, "Name of the copy", aliases: ["title", "new_name"])], aliases: ["copy_project"], order: ["name"], example: ["name": "Trip, short version"]) { call in
             if call.draft != nil { throw CommandError("duplicate_project can't be part of a batch. Send it on its own.") }
@@ -267,6 +274,21 @@ extension Op {
         },
         batch,
     ]
+
+    /// "Slow the video in this project down": a speed, a fit, a look or an effect for the project is meant for what is on its main lane.
+    private static func forClips(_ call: Call) throws -> Detour? {
+        let own = call.takeRest { ["speed", "fit", "look", "effect"].contains(Easing.key($0)) }
+        guard !own.isEmpty, let one = Op.find("set") else { return nil }
+        let p = try call.project(), row = Timeline.lane(0, of: try call.finder(p).comp).filter { $0.kind.isVisual && !Timeline.isGap($0) }
+        guard !row.isEmpty else { throw CommandError("“\(own[0].name)” is for clips, and there is no clip on the main lane yet.") }
+        var set: [String: JSON] = ["clip": .string(row.map(\.id).joined(separator: ", "))], first = call.asked
+        for o in own { set[o.name] = o.value }
+        let note = "A project has no “\(own[0].name)”, so it went to \(Finder.some(row)), with set."
+        guard !first.isEmpty else { return Detour(op: one, args: set.merging(["project": .string(p.id)]) { $1 }, note: note) }
+        first["op"] = "update_project"; set["op"] = "set"
+        // (The clips first: those that fill any frame need no word about bars.)
+        return Detour(op: batch, args: ["project": .string(p.id), "ops": [.object(set), .object(first)]], note: note)
+    }
 
     /// It was made in the last hours by who is asking now.
     private static func isTheirs(_ id: ID, _ call: Call) -> Bool {

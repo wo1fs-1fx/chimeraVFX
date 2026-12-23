@@ -120,7 +120,13 @@ final class Call {
         guard case .string(let s) = j else { return j }
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let a = t.first, let z = t.last, "{[".contains(a), "}]".contains(z) else { return j }
-        return (try? JSON.parse(t)) ?? closed(t).flatMap { try? JSON.parse($0) } ?? j
+        return (try? JSON.parse(t)) ?? closed(t).flatMap { try? JSON.parse($0) } ?? (a == "{" ? try? JSON.parse("[\(t)]") : nil) ?? bare(t) ?? j
+    }
+
+    /// [{\"start\": 0}]: written as if it stood in a text once more.
+    private static func bare(_ t: String) -> JSON? {
+        guard t.contains("\\\""), let inner = (try? JSON.parse("\"\(t)\""))?.text, inner != t, case let j = unpacked(.string(inner)), j.text == nil else { return nil }
+        return j
     }
 
     /// Small models lose count of the brackets: [{"text": "Hello"} is a list whose last one is missing.
@@ -214,6 +220,8 @@ final class Call {
 
     /// Goes on as if an argument hadn't been given.
     func forget(_ name: String) { given[name] = nil }
+    /// All that was given for its arguments, but not for which project.
+    var asked: [String: JSON] { given.filter { $0.key != "project" } }
 
     /// What was given beyond the arguments, or only some of it; the caller deals with it.
     func takeRest(_ which: (String) -> Bool = { _ in true }) -> [(name: String, value: JSON)] {
