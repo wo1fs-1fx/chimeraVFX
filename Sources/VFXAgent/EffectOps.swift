@@ -535,6 +535,8 @@ public enum Effects {
 
     /// Frames, windows and displays are drawn around a whole picture. Around a word they are too small to be made out.
     private static func isFrame(_ d: EffectDef) -> Bool { d.category == .frame && !["dropShadow", "outline", "longShadow", "floorReflection"].contains(d.id) || ["cyberHud", "mediaPlayer", "desktopWindow", "downloadedVideo"].contains(d.id) }
+    /// A text or a shape beside whole pictures, which goes without them.
+    static func isSmall(_ k: Clip, for d: EffectDef?, beside clips: [Clip]) -> Bool { [.text, .shape].contains(k.kind) && d.map(isFrame) == true && clips.contains { $0.kind.isVisual && ![.text, .shape, .null].contains($0.kind) } }
 
     /// Adds an effect to a clip. Says what was set.
     @discardableResult
@@ -799,7 +801,7 @@ public enum Effects {
                     let settings = w.settings.merging(settings.filter { list.count == 1 || isFor($0.key, w.name, of: list.map(\.name)) }) { a, _ in a }, name = Words.fitting(w.name, settings), d = try def(name, kinds, "effect", over: first ?? k)
                     // With "all" the ones it can't work on are left out.
                     if clips.count > 1, d.kind == .audio ? !k.kind.hasAudio : !k.kind.isVisual || d.stage == .shaky && k.kind != .video { odd.append((k, d.name)); continue }
-                    if [.text, .shape].contains(k.kind), isFrame(d), clips.contains(where: { $0.kind.isVisual && ![.text, .shape, .null].contains($0.kind) }) { small.append((k, d.name)); continue }
+                    if isSmall(k, for: d, beside: clips) { small.append((k, d.name)); continue }
                     let m = try mask.map { m -> ID in
                         guard let x = k.masks.first(where: { $0.id == m || Easing.key($0.name) == Easing.key(m) }) else { throw CommandError("\(k.label) has no mask “\(m)”.\(k.masks.isEmpty ? " Add one with add_mask." : " It has: \(k.masks.map(\.id).joined(separator: ", ")).")") }
                         return x.id
@@ -1343,8 +1345,8 @@ public enum Effects {
         for (n, v) in settings {
             if let o = v.object, isEffect(n) { out[n, default: [:]].merge(o) { a, _ in a } }
             else if let i = n.firstIndex(of: "."), case let h = String(n[..<i]), isEffect(h, dotted: true) { out[h, default: [:]][String(n[n.index(after: i)...])] = v }
-            // {"glow": 60} is how much of it, where that is the effect.
-            else if v.object == nil, v.flag == nil, !own.contains(where: { $0.param(n) != nil }), let d = Words.known(n, [.filter, .audio]), own.contains(where: { $0.id == d.id }), let s = Settings.whole(d), Settings.named("amount", v, d)?.id == s.id { out[n, default: [:]][s.id] = v }
+            // {"glow": 60} is how much of it, where that is the effect. (The “delay” of an echo is its time.)
+            else if v.object == nil, v.flag == nil, !own.contains(where: { $0.param(n) != nil }), let d = Words.known(n, [.filter, .audio]), own.contains(where: { $0.id == d.id }), let s = Settings.whole(d), Settings.named("amount", v, d)?.id == s.id, Settings.named(n, v, d).map({ $0.id == s.id }) ?? true { out[n, default: [:]][s.id] = v }
             else { out["", default: [:]][n] = v }
         }
         return out
@@ -1866,7 +1868,7 @@ public enum Effects {
     }
 
     /// Says what some clips didn't get, once for all it goes for.
-    private static func leftOut(_ odd: [(clip: Clip, effect: String)], _ call: Call) {
+    static func leftOut(_ odd: [(clip: Clip, effect: String)], _ call: Call) {
         var groups: [(what: [String], clips: [Clip])] = []
         for n in odd.map(\.effect) where !groups.contains(where: { $0.what.contains(n) }) {
             let some = odd.filter { $0.effect == n }.map(\.clip)
@@ -1902,14 +1904,16 @@ public enum Effects {
         let (text, ids, fx, comp, new): (String, [ID], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), all = try f.editable(), clips = once(all.filter(\.kind.isVisual), call)
             guard !clips.isEmpty else { throw CommandError("“\(s.name)” changes pictures, and \(Finder.some(all)) \(all.count == 1 ? "is" : "are") sound.") }
-            var fx: [ID] = [], each: [(clip: ID, ids: [ID])] = [], names = "", had: [(clip: Clip, effects: [Effect])] = [], old: [(clip: Clip, effects: [Effect])] = []
+            var fx: [ID] = [], each: [(clip: ID, ids: [ID])] = [], names = "", had: [(clip: Clip, effects: [Effect])] = [], old: [(clip: Clip, effects: [Effect])] = [], odd: [(clip: Clip, effect: String)] = [], bare: [ID] = []
             for k in clips {
                 let new = zip(s.effects, s.names).compactMap { e, name -> Effect? in
                     guard let d = EffectRegistry.shared[e.type] else { call.warn("“\(e.type)” isn't in this version, so “\(s.name)” goes without it."); return nil }
+                    if isSmall(k, for: d, beside: clips) { odd.append((k, d.name)); return nil }
                     var x = Effect(id: p.newID("e"), type: d.id, params: e.params.filter { d.param($0.key) != nil }.mapValues { Prop($0) })
                     x.name = name
                     return x
                 }
+                if new.isEmpty, odd.contains(where: { $0.clip.id == k.id }) { bare.append(k.id); continue }
                 // Sent once more, all of it would show twice.
                 if replace ? inOrder(k, new) : new.allSatisfy({ n in has(k, n) }) { had.append((k, k.effects.filter { e in new.contains { same($0, e) } })); continue }
                 if !replace { old.append((k, alike(k, new))) }
@@ -1918,7 +1922,8 @@ public enum Effects {
                 names = clips.count == 1 ? new.map { Show.effect($0, k) }.joined(separator: ", ") : ""
                 Edits.change(k.id, f.comp.id, in: &p) { x in if replace { x.effects = [] }; x.add(new) }
             }
-            let there = had.map(\.clip), on = clips.filter { k in !there.contains { $0.id == k.id } }
+            let there = had.map(\.clip), on = clips.filter { k in !there.contains { $0.id == k.id } && !bare.contains(k.id) }
+            leftOut(odd, call)
             if on.isEmpty, let e = had.first?.effects.first {
                 let one = had.count == 1, way = Show.call("set_effect", ["project": .string(p.id), "clip": .string(there.map(\.id).joined(separator: ", ")), "effect": .string(one ? e.id : e.type), "settings": Settings.other(e)])
                 return (("Nothing was added: \(Finder.some(there)) \(one ? "has" : "have") “\(s.name)” already\(one ? ": \(had[0].effects.map { Show.effect($0, had[0].clip) }.joined(separator: ", "))" : ""). To change one of its effects: \(way).", there.map(\.id), [], f.comp.id, p), "Apply “\(s.name)”")
