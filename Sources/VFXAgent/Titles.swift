@@ -94,6 +94,12 @@ enum Titles {
         }
     }
 
+    /// The same as a list: "c2 “beach”, the title c7–c10 “Ada Lovelace” and 3 more", and how many that are.
+    static func some(_ clips: [Clip], _ c: Comp, _ limit: Int) -> (text: String, count: Int) {
+        let n = grouped(clips, c).map(\.name)
+        return (n.count > limit ? n.prefix(limit - 1).joined(separator: ", ") + " and \(n.count - limit + 1) more" : Read.list(n), n.count)
+    }
+
     static func lanes(_ parts: [Clip]) -> String {
         let parts = parts.filter { !Carrier.isOne($0) }
         guard let a = parts.map(\.lane).min(), let b = parts.map(\.lane).max(), a < b else { return "on " + Show.lane(parts.first?.lane ?? 0) }

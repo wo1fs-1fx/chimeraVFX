@@ -433,7 +433,7 @@ final class Finder {
 
     func roster() -> String {
         // (What the steps of a batch made is gone when one of them fails.)
-        let all = comp.clips.sorted { $0.start < $1.start }, lasting = call.draft?.lasting(project.id), old = all.filter { lasting?.contains($0.id) ?? true }, new = all.filter { !(lasting?.contains($0.id) ?? true) }
+        let all = comp.clips.filter { !Carrier.isOne($0) }.sorted { $0.start < $1.start }, lasting = call.draft?.lasting(project.id), old = all.filter { lasting?.contains($0.id) ?? true }, new = all.filter { !(lasting?.contains($0.id) ?? true) }
         if all.isEmpty { return "The timeline is empty: add something with add_clip or add_text." }
         return "\(old.isEmpty ? "" : "Clips: \(Finder.some(old)). ")\(new.isEmpty ? "" : "\(Finder.some(new)) \(new.count == 1 ? "is" : "are") only there once the whole batch works. ")Lanes (\"lane 1\"), kinds (\"texts\") and \"all\" work too."
     }

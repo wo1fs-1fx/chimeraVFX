@@ -173,6 +173,12 @@ import VFXRender
         // Quieter than it is, not half as loud as in its file.
         b.ok(["op": "set", "clip": clip, "volume": 20])
         #expect(b.ok(["op": "duck_music", "clip": clip]).warnings.contains { $0.contains(#""volume": 10}"#) })
+        // Of two songs both are told about, and both get quieter with the call that says so.
+        let more = try add(b, Self.tone("rain", -10, 700), at: 0, lane: -2, spoken: false)
+        #expect(!b.ok(["op": "duck_music"]).all.contains("quieter all the time"))
+        b.ok(["op": "set", "clip": .string(more), "volume": 20])
+        let both = b.ok(["op": "duck_music"])
+        #expect(both.message.hasPrefix("2 clips go down by 14 dB while somebody speaks") && both.warnings.contains { $0.hasSuffix("Until then they are as loud as before. To make them quieter all the time: set {\"clip\": \"\(song), \(more)\", \"set\": {\"volume\": 10}}.") }, "\(both.all)")
     }
 
     /// Who the others make room for doesn't make room itself, and whoever they made room for before is named.
