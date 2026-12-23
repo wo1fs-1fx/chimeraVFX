@@ -740,6 +740,8 @@ enum Editing {
                 if first { _ = try Setter.trim(k, atStart: true, to: a, ripple: ripple, except: own, along: &along, call, f.comp.id, in: &p).map { said.append($0) } }
                 if abs(b - k.end) > 1e-6, let n = p.comp(f.comp.id)?.clip(k.id) { _ = try Setter.trim(n, atStart: false, to: first ? n.start + b - a : b, ripple: ripple, except: own, along: &along, call, f.comp.id, in: &p).map { said.append($0) } }
                 if !first, abs(a - k.start) > 1e-6, let n = p.comp(f.comp.id)?.clip(k.id) { _ = try Setter.trim(n, atStart: true, to: n.start + a - k.start, ripple: ripple, except: own, along: &along, call, f.comp.id, in: &p).map { said.append($0) } }
+                // (The other lane was for the way. Where the clip is now its own one can be free.)
+                if k.lane != one.lane, let c = p.comp(f.comp.id), let n = c.clip(k.id), n.lane == k.lane, Timeline.isFree(one.lane, n.start, n.end, in: c, except: [k.id]) { Edits.change(k.id, c.id, in: &p) { $0.lane = one.lane } }
                 Spot.settle(one, call, f.comp.id, in: &p)
                 guard let n = p.comp(f.comp.id)?.clip(k.id), !said.isEmpty else { continue }
                 let seen = Edits.shown(n), src = (n.kind.hasSourceTime && !seen.isStill ? ", plays \(Show.span(seen.from, seen.to)) of the file" : "") + (said.contains { $0.hasSuffix("along") } ? ", its movement goes along" : "")
