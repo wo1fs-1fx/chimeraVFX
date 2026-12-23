@@ -207,6 +207,8 @@ final class Call {
     func hush(to list: [String]) { warnings = list }
     /// Whether something couldn't become as long as it was to be. (Told by a note then, and never by “it is that long already”.)
     var limited = false
+    /// When clips were to start that went into the row of the main lane, where nothing starts when it likes.
+    var due: [ID: Double] = [:]
     /// The effects and movements that a new clip got in the same call, for the answer.
     var got: [String] = []
 
