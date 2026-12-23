@@ -99,6 +99,18 @@ struct SoundCommandTests {
         #expect(m.comp.clip("song")?.end == 16 && m.outlasts)
     }
 
+    /// It is said how much of the talk went, not how much less music goes on after it.
+    @Test func pausesGo() async throws {
+        let m = try film()
+        m.cutPauses()
+        #expect(await rests(m))
+        let end = m.comp.clips.filter { $0.id != "song" }.map(\.end).max() ?? 0
+        #expect(end < 9 && m.comp.clip("song")?.start == 0 && abs((m.comp.clip("song")?.end ?? 0) - end) < 0.05)
+        #expect(m.toast?.text.contains("cut out: \(shortText(12 - end)) less. “SONG” ends with the picture now.") ?? false, "\(m.toast?.text ?? ""), \(end)")
+        try press(m, "Undo")
+        #expect(m.comp.clip("song")?.end == 16 && m.comp.clips.count == 4 && m.done.isEmpty)
+    }
+
     /// The talk is selected and comes first, but only the song has a beat. How it is counted can be changed afterwards.
     @Test func beatsAreFoundInTheMusic() async throws {
         let m = try film(), beats = { m.comp.markers.filter { $0.kind == .beat }.map(\.t) }
