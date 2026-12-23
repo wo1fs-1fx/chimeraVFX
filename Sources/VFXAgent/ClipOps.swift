@@ -546,11 +546,13 @@ public enum Adding {
     private static func there(_ words: String, _ more: [(name: String, value: JSON)], _ call: Call) throws -> Clip? {
         var p = try call.project()
         let f = try call.finder(p), s = Setter(call: call, comp: f.comp.id)
-        guard let at = try f.moment("at"), !["lane", "effect", "motion"].contains(where: call.has) else { return nil }
+        guard let at = try f.moment("at"), !["lane", "effect"].contains(where: call.has) else { return nil }
         let long = try length(call, f, usual: 4, start: at)
         let same = f.comp.clips.first { $0.kind == .text && $0.prop("text").value.text == words && abs($0.start - at) < f.comp.frame / 2 && abs($0.duration - long) < 0.05 && Titles.parts($0.id, f.comp).isEmpty }
         // (What changes nothing on it is how it looks already.)
         guard let k = same, more.allSatisfy({ x in do { return try s.set(k.id, x.name, x.value, in: &p) == nil } catch { return false } }) else { return nil }
+        // (A movement it has already changes nothing either. As they are saved: times are rounded then.)
+        for n in Motion.named(try call.names("motion")) { guard (try? Motion.apply(n, to: k.id, f.comp.id, call, in: &p)) != nil, let now = p.comp(f.comp.id)?.clip(k.id), JSON.from(now) == JSON.from(k) else { return nil } }
         return k
     }
 
@@ -680,6 +682,11 @@ public enum Adding {
         let follows = filling.contains(def.id) && !clear && !call.has("at") && !call.has("lane") && !call.has("how")
         let (id, said, comp, new): (ID, String, ID, Project) = try call.edit { p in
             let f = try call.finder(p), c = f.comp, end = Edits.pictureEnd(c), empty = c.clips.isEmpty || end == 0, at = try f.moment("at")
+            // "lane": 0 is filled in without a thought. What can be seen through belongs over the picture that is there at that time, not after the last one.
+            if !empty, !filling.contains(def.id), let at, at < end - c.frame, try call.lane(c) == 0, !["after", "before", "how"].contains(where: call.has) {
+                call.forget("lane")
+                call.warn("On the main lane it would play after the clips there. \(def.name) can be seen through, so it lies over them.")
+            }
             // Over the video it lasts as long as the video, in the row with the others only a while.
             let row = try empty || follows || call.has("after") || call.has("before") || call.lane(c) == 0 || (at ?? 0) >= end - c.frame
             var k = Clip(id: p.newID("c"), kind: .solid, name: def.name, duration: try length(call, f, usual: row ? 5 : max(c.frame, end - (at ?? 0)), start: at ?? 0, clip: false))
@@ -730,13 +737,14 @@ public enum Adding {
             throw CommandError(all.isEmpty ? "There are no title designs in this version. Use add_text with a motion instead." : "There is no title “\(name)”.\(Words.meant(name, all.map(\.name))) Titles: \(all.map(\.name).joined(separator: ", ")).")
         }
         let own = Set(t.fields.map { Easing.key($0.name) }), given = call.takeRest { Titles.isCommon($0) && !own.contains(Easing.key($0)) } + ["position", "scale"].compactMap { n in call[n].map { (n, $0) } }
-        var more: [(name: String, value: JSON)] = []
-        let texts = try lines(call["texts"], t, call, &more), place = given + more.filter { m in Titles.isCommon(m.name) && !given.contains { $0.name == m.name } }
+        var more = call.takeRest { isMotion($0) && !own.contains(Easing.key($0)) }
+        let texts = try lines(call["texts"], t, call, &more), ways = Motion.named(more.filter { isMotion($0.name) }.flatMap { Call.unpacked($0.value).strings ?? [] }), place = given + more.filter { m in Titles.isCommon(m.name) && !given.contains { $0.name == m.name } }
         guard texts.allSatisfy({ $0.utf8.count <= 5000 }) else { throw CommandError("That is too much text for a title: at most 5000 letters. add_text takes more.") }
         let color = try (call["color"] ?? more.first { Easing.key($0.name) == "color" }?.value).map { j -> RGBA in
             guard let c = Read.color(j) else { throw CommandError("“color” is a color like gold or #FFCC00, not \(Read.quoted(j)).") }
             return c
         }
+        var moves: [String] = []
         let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), start = f.comp.snapToFrame(try f.moment("at") ?? 0), long = try length(call, f, usual: t.id == "progressBar" ? max(t.duration, f.comp.duration - start) : t.duration, start: start)
             let ids = try build(t, texts, start: start, duration: max(f.comp.frame, f.comp.snapToFrame(long)), color: color, lane: call.lane(f.comp), f.comp.id, in: &p)
@@ -754,12 +762,25 @@ public enum Adding {
             }
             try set.apply(place.filter { $0.name != "scale" }, to: ids, in: &p)
             if !place.contains(where: { Titles.isPlace($0.name) }) { Titles.dodge(ids, f.comp.id, call, in: &p) }
+            // A movement as add_text has it comes to the design's own. (One that isn't known costs nobody the title.)
+            moves = []
+            for w in ways {
+                guard let c = p.comp(f.comp.id) else { break }
+                do {
+                    let done = try Motion.give([w], ids.compactMap(c.clip), c, call, in: &p) { list, k, p in try list.map { try Motion.apply($0, to: k.id, c.id, call, in: &p) } }.done
+                    if let d = done.first { moves += d.changes } else { call.warn("“\(w)” is nothing for this title, so it was left out.") }
+                } catch { call.warn("\(error)") }
+            }
             return ((ids, f.comp.id, p), "Add title “\(texts.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? t.name)”")
         }
         if let c = new.comp(comp) { for k in ids.compactMap({ c.clip($0) }) where k.kind == .text { Check.overlaps(k, new, c, except: Set(ids)).forEach(call.warn); if let s = texts.first(where: { !$0.isEmpty }), k.prop("text").value.text == s { again(k, s, c, call, except: Set(ids)) } } }
         if !call.has("title") { call.warn("No design was named, so it is \(t.name). list_titles shows the others.") }
-        return report(ids, call, comp, new, title: t.name)
+        var r = report(ids, call, comp, new, title: t.name)
+        if !moves.isEmpty { r.message += " It \(Read.list(moves))." }
+        return r
     }
+
+    private static func isMotion(_ name: String) -> Bool { ["motion", "motions", "animation", "animations", "anim"].contains(Easing.key(name)) }
 
     /// The texts of a title, by the order or the names of its fields.
     /// `more` gets what else is said there, like {"text": "HELLO", "position": "top"}.
@@ -776,7 +797,7 @@ public enum Adding {
                 guard let s = words ?? said.first(where: { $0.key != place?.key }), let i = place.flatMap({ field($0.text) }) ?? i ?? out.firstIndex(of: ""), out.indices.contains(i) else { return }
                 add(s.text, i)
                 for (k, v) in o.sorted(by: { $0.key < $1.key }) where k != s.key && k != place?.key {
-                    if Titles.isCommon(k) || Easing.key(k) == "color" { if !more.contains(where: { $0.name == k }) { more.append((k, v)) } } else if !["index", "order", "line", "id", "type", "field"].contains(Easing.key(k)) { call.warn("“\(k)” of a text is up to the design “\(t.name)”, so it was ignored.") }
+                    if Titles.isCommon(k) || isMotion(k) || Easing.key(k) == "color" { if !more.contains(where: { $0.name == k }) { more.append((k, v)) } } else if !["index", "order", "line", "id", "type", "field"].contains(Easing.key(k)) { call.warn("“\(k)” of a text is up to the design “\(t.name)”, so it was ignored.") }
                 }
             }
             for k in o.keys.sorted() where !named.isEmpty && named[k] == nil { call.warn("“\(t.name)” has no field “\(k)”. Its fields: \(t.fields.map(\.name).joined(separator: ", ")).") }
@@ -793,12 +814,14 @@ public enum Adding {
         }
         // Named directly: "Name": "Ada".
         let first: Set<String> = ["headline", "heading", "header", "maintext", "main", "name", "line1", "toptext"], second: Set<String> = ["subtitle", "subtext", "subheading", "subheadline", "tagline", "role", "jobtitle", "description", "line2", "secondarytext", "bottomtext", "secondline"]
+        var odd: [String] = []
         for r in call.takeRest().sorted(by: { first.contains(Easing.key($0.name)) && !first.contains(Easing.key($1.name)) }) {
             let k = Easing.key(r.name)
             // "headline" and "subtitle" go to the first and the second line, whatever they are called in this design.
             if !t.fields.contains(where: { Easing.key($0.name) == k }), let i = first.contains(k) ? 0 : second.contains(k) ? 1 : nil, out.indices.contains(i), out[i].isEmpty, let s = r.value.text { out[i] = s; continue }
-            if let i = t.fields.firstIndex(where: { Easing.key($0.name) == Easing.key(r.name) }) { out[i] = r.value.text ?? "" } else { call.warn("add_title doesn't take “\(r.name)”, so it was ignored. The fields of “\(t.name)”: \(t.fields.map(\.name).joined(separator: ", ")).") }
+            if let i = t.fields.firstIndex(where: { Easing.key($0.name) == Easing.key(r.name) }) { out[i] = r.value.text ?? "" } else { odd.append("“\(r.name)”") }
         }
+        if !odd.isEmpty { call.warn("add_title doesn't take \(Read.list(odd, "or")), so \(odd.count == 1 ? "it was" : "they were") ignored. The fields of “\(t.name)”: \(t.fields.map(\.name).joined(separator: ", ")).") }
         // Some say something sensible without being told: 3, 2, 1, Go! A bar needs no words.
         if out.allSatisfy(\.isEmpty), let own = ["countdownNumber": t.fields.map(\.example), "followButton": t.fields.map(\.example), "progressBar": [" "]][t.id] { return own }
         if out.allSatisfy(\.isEmpty) { throw CommandError("What should it say? “\(t.name)” has the \(t.fields.count == 1 ? "field" : "fields") \(Read.list(t.fields.map(\.name))). Put your own words in this order: \(Show.call("add_title", ["project": call.found.map { .string($0) } ?? .null, "title": .string(t.name), "texts": .list(t.fields.map { "<\($0.name)>" }), "at": call["at"] ?? .null])).") }

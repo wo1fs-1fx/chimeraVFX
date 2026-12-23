@@ -380,6 +380,10 @@ import VFXRender
         b.ok(["op": "clear_animation", "clip": "c6"])
         #expect(b.ok(["op": "set", "duration": "0:10.00", "project": "trip", "clip": "c6", "scale": 120, "ease": "easyEase"]).warnings.contains { $0.contains("ends with the clip") })
         #expect(try keys("scale") == [0, 2])
+        // "duration" is how long the clip is, once more: the start and the end say it all.
+        b.ok(["op": "clear_animation", "clip": "c6"])
+        #expect(b.ok(["op": "animate", "clip": "c6", "property": "opacity", "from": "100", "to": "0", "start": "0:01.50", "end": "0:02.00", "duration": "0:02.00", "ease": "easyEase"]).warnings.contains { $0.contains("“duration” was left out") })
+        #expect(try keys("opacity") == [1.5, 2])
         // Gone after half a second was not what "fade out" means.
         let fade: [String: JSON] = ["op": "animate", "clip": "c6", "property": "opacity", "from": "100", "to": "0", "duration": "0.5"]
         #expect(b.ok(.object(fade)).warnings.contains { $0.contains("fades at its end") })
@@ -559,5 +563,61 @@ import VFXRender
         // A song that is in the project is another matter.
         b.ok(["op": "import_media", "files": .string(Material.song.path)])
         #expect(b.ok(["op": "check"]).message.contains("add_clip puts it under the video"))
+    }
+
+    /// One of five long paths with a figure too many: "8889884446687" for "888984446687". The video was made without that file, or not at all.
+    @Test func aSlipInALongPath() throws {
+        let b = try Bench.trip(), odd = Material.sunset.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("materiial/sunset.jpg").path
+        let r = b.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(odd), .string(Material.song.path)]])
+        #expect(try b.project.media.map(\.path) == [Material.beach.path, Material.sunset.path, Material.song.path])
+        #expect(r.warnings.contains { $0.contains(odd) && $0.contains(Material.sunset.path) }, "\(r.all)")
+        // Alone it could be any file.
+        try Bench.trip().no(["op": "import_media", "files": .string(odd)], "no file or folder")
+    }
+
+    /// A title takes a movement as a text does: "pops in with a bounce" was sent with add_title in four of six runs, and got lost.
+    @Test func aTitleThatBounces() throws {
+        let b = try Bench.colors()
+        func title(_ more: JSON) -> CommandResult { b.ok(.object(["op": "add_title", "project": "trip", "at": 0, "duration": "3", "texts": ["Y2K DREAMS"]].merging(more.object ?? [:]) { $1 })) }
+        let r = title(["title": "Clean Title", "motion": "bounce", "fade": 0, "opacity": 100])
+        #expect(r.message.contains("It arrives with Bounce Drop") && r.warnings.contains { $0.contains("doesn't take “fade” or “opacity”, so they were") }, "\(r.all)")
+        #expect(try b.clip(r.clip).props["position"]?.isAnimated ?? false || b.clip(r.clip).props["scale"]?.isAnimated ?? false)
+        #expect(title(["title": "Clean Title", "texts": [["text": "Hello", "motion": "fade in, fade out"]]]).message.contains("Fade In (its first 0.5 s) and leaves with Fade Out"))
+        // Made of several clips, it moves as one.
+        let y = title(["title": "chrome", "motion": "bounce"])
+        #expect(try y.message.contains("moves all of it") && b.comp.clips.filter { $0.props["position"]?.isAnimated ?? false && $0.start == 0 && $0.duration == 3 }.count <= 3, "\(y.message)")
+        // "none" is none, and one that nobody knows costs nobody the title.
+        #expect(title(["motion": "none"]).ok && !title(["motion": "none"]).message.contains("arrives"))
+        #expect(title(["motion": "sparkling"]).warnings.contains { $0.contains("no motion “sparkling”") })
+    }
+
+    /// "lane": 0 is filled in without a thought: confetti came after the background instead of over it, and five seconds became ten.
+    @Test func confettiOverThePicture() throws {
+        let b = try Bench.colors(), long = try b.comp.duration
+        let r = b.ok(["op": "add_generator", "at": 0, "duration": "5", "generator": "confetti", "lane": 0, "project": "trip", "settings": ["color": "#FFFFFF", "speed": 1]]), k = try b.clip(r.clip)
+        #expect(try k.lane > 0 && k.start == 0 && b.comp.duration == long && r.warnings.contains { $0.contains("lies over them") }, "\(r.all)")
+        // What fills the frame can stand in the row, and so can anything behind the last clip.
+        #expect(try b.clip(b.ok(["op": "add_generator", "at": .number(long), "duration": 2, "generator": "confetti", "lane": 0]).clip).lane == 0)
+    }
+
+    /// Points of its own are no ramp from fast to slow, and the answer said they were.
+    @Test func aRampByPoints() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        let k = try #require(try b.comp.clips.first?.id), r = b.ok(["op": "speed_ramp", "clip": .string(k), "style": "slow_down", "points": [["speed": 0.5, "time": "0"], ["speed": 1, "time": "0:04.50"], ["speed": 0.5, "time": "0:08.50"]]])
+        #expect(!r.message.contains("starts fast") && r.message.contains(#""speed": 0.5"#), "\(r.message)")
+    }
+
+    /// Added, deleted, added, deleted, eighteen times.
+    @Test func addingAndDeleting() throws {
+        let b = try Bench.colors(), t = Talk(b), add: JSON = ["project": "Trip", "text": "Hello", "at": "0:06.00", "duration": "0.5", "color": "white", "size": 96, "font": "Archivo", "motion": "fade out"]
+        _ = t.call("add_text", add)
+        let first = try #require(try b.comp.clips.first { $0.prop("text").value.text == "Hello" && $0.start == 6 })
+        // With the same movement at the same time it is the same text.
+        #expect(t.call("add_text", add).text.hasPrefix("Nothing was added: \(first.label) is there already"))
+        _ = t.call("delete_clips", ["clip": .string(first.id)])
+        let again = t.call("add_text", add).text
+        #expect(again.hasPrefix("You added exactly this before and deleted it (\(first.id)). You are finished when") && again.contains("\nAdded "), "\(again)")
+        #expect(!t.call("add_text", ["project": "Trip", "text": "Bye", "at": 1]).text.contains("before"))
     }
 }

@@ -17,7 +17,8 @@ struct Echo {
     var told = false
 
     /// Commands that do something once more each time.
-    private static let adding: Set<String> = ["add_clip", "add_text", "add_title", "add_shape", "add_solid", "add_adjustment", "add_generator", "add_effect", "add_mask", "apply_stack", "copy_effects", "style", "duplicate", "delete_range", "insert_time", "freeze_frame", "cut_to_beat", "reverse", "slip"]
+    private static let making: Set<String> = ["add_clip", "add_text", "add_title", "add_shape", "add_solid", "add_adjustment", "add_generator"]
+    private static let adding = making.union(["add_effect", "add_mask", "apply_stack", "copy_effects", "style", "duplicate", "delete_range", "insert_time", "freeze_frame", "cut_to_beat", "reverse", "slip"])
     /// Commands that are asked again and again for good reasons.
     private static let waiting: Set<String> = ["status", "export_status", "undo", "redo", "show", "save", "export_video"]
 
@@ -84,6 +85,9 @@ struct Echo {
             let home = op.use == .none ? nil : r.project ?? project
             out.message += "\nThis is the call you sent before, so it fails the same way. Change it, or do something else.\n\(op.help(project: home ?? "trip"))"
             if let h = home { out.message += "\n\(read(h).message)" }
+        } else if r.ok, Echo.making.contains(op.name), let id = old.answer.data["clip"]?.text, r.data["clip"]?.text != id, past.values.contains(where: { $0.answer.ok && !$0.undone && $0.answer.data["deleted"]?.strings?.contains(id) == true }) {
+            // Adding, deleting, adding the same once more: that could go on for ever.
+            out.message = "You added exactly this before and deleted it (\(id)). \(Echo.end)\n\(r.message)"
         } else if still, !idle, Echo.adding.contains(op.name), old.answer.ok, !same || !op.name.hasPrefix("add_") {
             // (What is new has a new id. The same answer to an “add” means that a movement or a fade took its own place.)
             out.warnings.insert("You sent exactly this just before, so it was done twice. If once was meant, take this one back with undo.", at: 0)
