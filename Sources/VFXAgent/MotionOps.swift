@@ -848,8 +848,8 @@ enum Motion {
             let how = back ? " If it was to disappear softly at its end: undo, then \(other("fade out"))." : leaves(n) ? "" : " To let \(many ? "them disappear softly at their" : "it disappear softly at its") end as well: \(Show.call("apply_motion", ["clip": clip, "motion": "fade out"]))."
             call.warn("“\(name)” was read as Fade In: \(who) \(many ? "appear" : "appears") softly.\(how)")
         }
-        // Keyframes that somebody made stay, and the move comes on top of them: a slow pull out of a growing picture still grows.
-        if m.group == .camera, old.isEmpty, let own = k.props["scale"]?.keys, let a = own.first, let z = own.last, z.t - a.t > k.duration / 2, let new = n.props["scale"]?.keys, let x = new.first?.v.point.x, let y = new.last?.v.point.x {
+        // Keyframes that somebody made stay, and the move comes on top of them: a slow pull out of a growing picture still grows. (Not those of the same move from before.)
+        if m.group == .camera, MotionPreset.applied(.camera, to: k, comp: c, size: size) == nil, let own = k.props["scale"]?.keys, let a = own.first, let z = own.last, z.t - a.t > k.duration / 2, let new = n.props["scale"]?.keys, let x = new.first?.v.point.x, let y = new.last?.v.point.x {
             call.warn("\(seen) has keyframes for the scale already (\(a.v.point.x.short)% to \(z.v.point.x.short)%), and both work together: it goes from \(x.short)% to \(y.short)% now. For \(m.name) alone: \(Show.call("set", ["clip": .string(seen), "set": ["scale": 100]])), then \(other(name)).")
         }
         if case let lacks = p.missing(m.needs, in: c), !lacks.isEmpty { call.warn("“\(m.name)” stands still for now. \(EffectNeed.tell(lacks))") }
