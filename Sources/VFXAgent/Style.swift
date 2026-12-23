@@ -219,8 +219,8 @@ enum Style {
         case .look: return Words.look(w[1]).map(look)
         case .motion: return PresetRegistry.shared.motion(w[1]).map(motion)
         case .turn:
-            let ways: [String: JSON] = ["mirrored": ["flip": true], "upside down": ["rotation": 180], "backwards": ["reversed": true]]
-            return Part(words: "", kind: .turn, name: w[1], ops: [["op": "set", "set": ways[w[1]] ?? ["speed": w[1].hasPrefix("half") ? 0.5 : 2]]])
+            let ways: [String: JSON] = ["mirrored": ["flip": true], "upside down": ["rotation": 180], "backwards": ["reversed": true], "half the speed and twice as long": ["slowMotion": 0.5]]
+            return Part(words: "", kind: .turn, name: w[1], ops: [["op": "set", "set": ways[w[1]] ?? ["speed": 2]]])
         case .grade:
             let v = w[1].split(separator: " ").map(String.init)
             guard v.count == 2, let n = Double(v[1]) else { return nil }

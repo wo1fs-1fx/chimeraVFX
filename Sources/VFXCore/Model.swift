@@ -57,6 +57,24 @@ public enum FitMode: String, Codable, Sendable, CaseIterable {
     case none
 }
 
+/// What a video shows between two of its pictures: slowed down, on a speed ramp, or with fewer pictures a second than the composition.
+public enum SlowMotion: String, Codable, Sendable, CaseIterable {
+    /// The one before, until the next one is there.
+    case repeatFrames
+    /// Both, one over the other.
+    case blendFrames
+    /// A new one, in which everything has moved on by its part of the way.
+    case opticalFlow
+
+    public var name: String {
+        switch self {
+        case .repeatFrames: return "Repeat Frames"
+        case .blendFrames: return "Blend Frames"
+        case .opticalFlow: return "Optical Flow"
+        }
+    }
+}
+
 /// Another clip whose picture decides where this one shows.
 public struct Matte: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable, CaseIterable { case alpha, luma }
@@ -223,6 +241,8 @@ public struct Clip: Hashable, Sendable, Identifiable {
     public static let speeds = 0.01...100.0
     /// Keeps voices at their pitch when the speed changes.
     public var keepPitch: Bool
+    /// Videos only.
+    public var slowMotion: SlowMotion
     public var enabled: Bool
     public var locked: Bool
     public var muted: Bool
@@ -252,7 +272,7 @@ public struct Clip: Hashable, Sendable, Identifiable {
         self.lane = lane
         self.start = start
         self.duration = duration
-        sourceIn = 0; speed = 1; reversed = false; keepPitch = true
+        sourceIn = 0; speed = 1; reversed = false; keepPitch = true; slowMotion = .repeatFrames
         enabled = true; locked = false; muted = false; solo = false
         blend = .normal; fit = .fit; motionBlur = false
         props = [:]; masks = []; effects = []
@@ -346,7 +366,7 @@ extension Clip: Codable {
     static let longest = 360_000.0
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, name, kind, media, comp, lane, start, duration, `in`, speed, reversed, keepPitch, enabled, locked, muted, solo, color, parent, blend, fit, matte, motionBlur
+        case id, name, kind, media, comp, lane, start, duration, `in`, speed, reversed, keepPitch, slowMotion, enabled, locked, muted, solo, color, parent, blend, fit, matte, motionBlur
         case props, masks, effects, transitionIn, transitionOut, link, notes
     }
 
@@ -366,6 +386,7 @@ extension Clip: Codable {
         if speed != abs(pace) { f.notes?.add(decoder.codingPath, "it can't play \(pace.short) times as fast, so it is \(speed.short) times now") }
         reversed = opt(Bool.self, .reversed) ?? false || pace < 0
         keepPitch = opt(Bool.self, .keepPitch) ?? true
+        slowMotion = opt(SlowMotion.self, .slowMotion) ?? .repeatFrames
         enabled = opt(Bool.self, .enabled) ?? true
         locked = opt(Bool.self, .locked) ?? false
         muted = opt(Bool.self, .muted) ?? false
@@ -399,6 +420,7 @@ extension Clip: Codable {
         if speed != 1 { try c.encode(speed.tidy, forKey: .speed) }
         if reversed { try c.encode(true, forKey: .reversed) }
         if !keepPitch { try c.encode(false, forKey: .keepPitch) }
+        if slowMotion != .repeatFrames { try c.encode(slowMotion, forKey: .slowMotion) }
         if !enabled { try c.encode(false, forKey: .enabled) }
         if locked { try c.encode(true, forKey: .locked) }
         if muted { try c.encode(true, forKey: .muted) }

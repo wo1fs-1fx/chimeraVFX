@@ -327,8 +327,12 @@ extension FrameContext {
         guard step != 0, abs(step) < 0.2 else { return }
         for k in 1...3 {
             let t = m.t + Double(k) * step
-            guard t >= 0, t < m.clip.duration, let f = media.ready(item, project: project.id, at: evaluator(m.comp).pictureTime(m.clip, at: t)) else { return }
-            finder.expect(f, device: engine.gpu.device)
+            guard t >= 0, t < m.clip.duration else { return }
+            let shown = moment(of: m.clip, item, m.comp, at: t)
+            for at in [shown.now, shown.next].compactMap({ $0 }) {
+                guard let f = media.ready(item, project: project.id, at: at) else { return }
+                finder.expect(f, device: engine.gpu.device)
+            }
         }
     }
 
@@ -367,9 +371,12 @@ extension FrameContext {
             if let s = samples?.subject { return s }
             guard let source, let finder = engine.subjects else { return nil }
             expectSubjects(moment, finder)
-            return try seen { try finder.subject(of: source, device: engine.gpu.device) }.map { moved($0, with: source) }
+            func mask(_ f: SourceFrame) throws -> Tex? { try seen { try finder.subject(of: f, device: engine.gpu.device) }.map { moved($0, with: f) } }
+            guard let b = source.between else { return try mask(source) }
+            return try between(mask(source), mask(b.next), b)
         case .faces:
-            let list = try samples?.faces ?? source.map { try faces($0, moment) } ?? []
+            var list = try samples?.faces ?? source.map { try faces($0, moment) } ?? []
+            if samples == nil, let f = source, let b = f.between { list = try FrameContext.between(list, faces(b.next, moment), part: b.part, aspect: Double(f.uprightWidth) / Double(max(1, f.uprightHeight))) }
             guard !list.isEmpty else { return nil }
             var data = [Float16](repeating: 0, count: FaceFinder.most * 8)
             for (i, f) in list.prefix(FaceFinder.most).enumerated() {

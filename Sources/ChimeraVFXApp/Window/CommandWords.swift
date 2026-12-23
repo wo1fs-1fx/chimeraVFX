@@ -21,10 +21,7 @@ enum CommandWords {
         if has("motion track", "track motion", "track camera", "camera track", "tracker", "planar track", "point track") {
             return "What moves in a video can’t be followed by itself. Set keyframes for Position by hand: at the start, at the end, and where it strays in between."
         }
-        if has("frame blend", "optical flow", "frame interpol", "interpolate frame", "in between frame") {
-            return "Frames in between can’t be made here: slow motion shows each frame longer. It looks smoother from a video with 60 fps or more."
-        }
-        if has("pixel motion", "force motion blur") { return "The effect Real Motion Blur finds what moves inside a video and blurs it along its way." }
+        if has("pixel motion blur", "force motion blur") { return "The effect Real Motion Blur finds what moves inside a video and blurs it along its way." }
         if has("expression") { return "⌥-click the diamond of a setting to write its expression, in the inspector or on the timeline." }
         if has("track matte", "alpha matte", "luma matte", "clipping mask") { return "Matte, under Blending in the inspector, shows a clip only inside another one: a video in big letters." }
         if has("trim path") { return "An outline draws itself with Trim and Dash, in the inspector of a shape." }
@@ -103,6 +100,9 @@ enum CommandWords {
         Reverse: rewind, backwards, backward;
         Freeze Frame: freeze, still; hold pause
         Time Remap: speed ramp velocity
+        Repeat Frames: frame sampling duplicate nearest between slow motion
+        Blend Frames: frame blending, frame mix; between slow motion interpolation
+        Optical Flow: pixel motion, smooth slow motion, frame interpolation, interpolate frames, interpolation, in between frames; frames between slowmo morph
         Blend Mode: blending composite
         Label Color: tag
         Motion Blur: shutter

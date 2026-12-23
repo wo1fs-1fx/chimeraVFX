@@ -334,7 +334,7 @@ extension FrameContext {
             // Sizes come from the project, so a smaller stand-in for the file changes nothing. Images are read as large as they are drawn.
             let known = item.width > 0 && item.height > 0 ? layout(Double(item.width), Double(item.height)) : nil
             let wanted = known.map { max($0.px.0, $0.px.1) } ?? Int(Double(max(comp.width, comp.height)) * need) + 1
-            let at = clip.kind == .image ? 0 : e.pictureTime(clip, at: t)
+            let shown = clip.kind == .image ? (now: 0, next: nil, part: 0) : moment(of: clip, item, comp, at: t), at = shown.now
             func frame(_ at: Double) -> SourceFrame? { engine.media?.frame(item, project: project.id, at: at, viewer: "\(comp.id).\(clip.id)", longSide: wanted) }
             guard var f = frame(at) else {
                 problems[clip.id] = "“\(item.name)” can't be read: \(item.path)"
@@ -348,15 +348,37 @@ extension FrameContext {
             let crop = cropValues(clip, e, t)
             f.moved = steadied(clip, comp, item, f, at: t)
             h.combine(f.identity); h.combine(crop); h.combine(f.moved)
-            // Where it slows down in a transition it is drawn in between its pictures: each of them several times would stutter.
-            var next: (frame: SourceFrame, part: Double)?
-            if item.fps > 0, e.spread(clip, at: t) != nil {
-                let x = at * item.fps + 1e-3, part = x - x.rounded(.down)
-                if part > 0.02, var g = frame((x.rounded(.down) + 1.5) / item.fps), g.identity != f.identity { g.moved = steadied(clip, comp, item, g, at: t); next = (g, part); hold(g); h.combine(g.identity); h.combine(part); h.combine(g.moved) }
-            }
             let first = f
-            return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), frame: f, draw: { mask in
-                let m = mask(0), p = try self.sourcePicture(first, width: w, height: h2, scale: d, crop: crop, mask: m)
+            /// Another picture of it, put where it belongs like the first one.
+            func other(_ at: Double) -> SourceFrame? {
+                guard var g = frame(at), g.identity != first.identity else { return nil }
+                g.moved = steadied(clip, comp, item, g, at: t)
+                return g
+            }
+            // Between two pictures. (While scrubbing there is only one near by, which is drawn again when the right one has come.)
+            var next: (frame: SourceFrame, part: Double)?, before = f
+            if let later = shown.next, !f.isStandIn, let g = other(later) {
+                if g.isStandIn { guesses += 1 } else { next = (g, shown.part); before.between = Between(g, shown.part); h.combine(clip.slowMotion) }
+            }
+            // Where it slows down in a transition it is drawn in between its pictures: each of them several times would stutter.
+            if clip.slowMotion == .repeatFrames, item.fps > 0, e.spread(clip, at: t) != nil {
+                let x = at * item.fps + 1e-3, part = x - x.rounded(.down)
+                if part > 0.02, let g = other((x.rounded(.down) + 1.5) / item.fps) { next = (g, part) }
+            }
+            if let next { hold(next.frame); h.combine(next.frame.identity); h.combine(next.part); h.combine(next.frame.moved) }
+            return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), frame: before, draw: { mask in
+                let m = mask(0)
+                if clip.slowMotion == .opticalFlow, let next {
+                    let a = try self.sourcePicture(first, width: w, height: h2, scale: d, crop: nil, mask: nil).tex, b = try self.sourcePicture(next.frame, width: w, height: h2, scale: d, crop: nil, mask: nil).tex
+                    // (Where a steadied picture is put belongs to it: the same two can lie otherwise the next time.)
+                    var pair = Hasher()
+                    pair.combine(first.identity); pair.combine(first.moved); pair.combine(next.frame.identity); pair.combine(next.frame.moved)
+                    if let ways = self.ways(a, b, pair: pair.finalize()) {
+                        before.between?.found = (ways, (a, b))
+                        return try self.finished(self.between(a, b, part: next.part, along: ways), width: w, height: h2, scale: d, crop: crop, mask: m)
+                    }
+                }
+                let p = try self.sourcePicture(first, width: w, height: h2, scale: d, crop: crop, mask: m)
                 guard let next else { return p }
                 return try self.blend(self.sourcePicture(next.frame, width: w, height: h2, scale: d, crop: crop, mask: m), over: p, mix: next.part, mask: nil)
             })
@@ -372,11 +394,13 @@ extension FrameContext {
             // It shows its own frames. Slowed down it is drawn in between them: each of them several times would stutter.
             let slow = abs(e.pictureTime(clip, at: t + comp.frame) - now) < comp.frame * 0.999
             let time = slow && abs(inner.rate.time(ofFrame: own) - now) > .sameTime ? now.clamped(0, last) : inner.rate.time(ofFrame: own)
-            h.combine(time); h.combine(crop); h.combine(fingerprint)
+            // Then the videos in it are between their pictures, too.
+            let step = slow ? strides(of: clip, comp, at: t).min() : nil
+            h.combine(time); h.combine(crop); h.combine(fingerprint); h.combine(step)
             return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), draw: { mask in
-                let outside = self.depth
-                self.nest.append((clip.id, comp.id)); self.depth = 0
-                defer { self.nest.removeLast(); self.depth = outside }
+                let outside = (self.depth, self.stride)
+                self.nest.append((clip.id, comp.id)); self.depth = 0; self.stride = step
+                defer { self.nest.removeLast(); (self.depth, self.stride) = outside }
                 let p = try self.compose(inner, at: time, scale: Double(w) / Double(inner.width))
                 for (k, m) in self.evaluator(inner).errors { self.problems[k] = "expression: \(m)" }
                 return try self.finished(p.tex, width: w, height: h2, scale: d, crop: crop, mask: mask(0))

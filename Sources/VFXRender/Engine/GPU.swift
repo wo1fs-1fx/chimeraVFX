@@ -92,6 +92,7 @@ public final class GPU: @unchecked Sendable {
         let used = Set(project.comps.flatMap(\.clips).flatMap { c in c.effects.map(\.type) + [c.transitionIn, c.transitionOut].compactMap { $0?.type } })
         let new = used.compactMap { EffectRegistry.shared[$0] }.filter { !$0.custom && $0.kind != .audio && !isReady($0) }
         if !new.isEmpty { ahead.async { for d in new { _ = try? self.program(d) } } }
+        if project.comps.contains(where: { $0.clips.contains { $0.slowMotion == .opticalFlow } }) { ahead.async { _ = WayTools.shared } }
     }
 
     func isReady(_ def: EffectDef) -> Bool { lock.lock(); defer { lock.unlock() }; return programs[def.id]?.version == def.version }

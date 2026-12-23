@@ -165,7 +165,9 @@ import VideoToolbox
     @Test func onATripodThePicturesStandStill() throws {
         // Somebody walks through, a third of the picture wide.
         let m = try film(60, over: { i, c in c.setFillColor(CGColor(srgbRed: 0.1, green: 0.1, blue: 0.12, alpha: 1)); c.fill(CGRect(x: -200 + i * 14, y: 0, width: 200, height: 300)) }) { Self.trembling($0) }
-        let e = engine(), still = project(m, ["smoothness": 100]), plain = project(m) { $0.effects = [] }
+        // Slowed down, with new pictures between the frames, they do so too.
+        func slow(_ k: inout Clip) { k.speed = 0.4; k.duration = 6; k.slowMotion = .opticalFlow }
+        let e = engine(), still = project(m, ["smoothness": 100]), plain = project(m) { $0.effects = [] }, slowStill = project(m, ["smoothness": 100]) { slow(&$0) }, slowPlain = project(m) { slow(&$0); $0.effects = [] }
         func apart(_ p: Project, _ a: Int, _ b: Int) throws -> Double {
             let x = Shot(try e.render(p, at: Double(a) / Double(Self.fps)).texture), y = Shot(try e.render(p, at: Double(b) / Double(Self.fps)).texture)
             // Fields of 8 × 8 points above the head of whoever walks there: how fine edges fall on the points doesn't count.
@@ -177,7 +179,7 @@ import VideoToolbox
             } } }
             return Double(sum) / Double(n)
         }
-        for (a, b) in [(20, 24), (15, 40)] {
+        for (plain, still, a, b) in [(plain, still, 20, 24), (plain, still, 15, 40), (slowPlain, slowStill, 51, 63)] {
             let before = try apart(plain, a, b), after = try apart(still, a, b)
             #expect(before > 3 && after < before / 4, "frames \(a) and \(b) differ by \(before) before and \(after) after")
         }

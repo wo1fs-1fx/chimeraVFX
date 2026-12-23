@@ -51,6 +51,9 @@ struct Setter {
                 }
             }
             changes += try one.seen(id, list, in: &p)
+            if list.contains(where: { SlowMotionWords.names[Easing.key($0.name)] != nil }), let c = p.comp(comp), let k = c.clip(id), k.kind == .video, k.slowMotion != .repeatFrames, !SlowMotionWords.isBetween(k, p, c) {
+                call.warn("\(k.label) shows a frame of its own every time at \(k.speed.short)× speed, so there is nothing to put in between. “slowMotion” works when it plays slower.")
+            }
             if let i = out.firstIndex(where: { $0.0 == id }) { out[i].1 += changes } else if !changes.isEmpty { out.append((id, changes)) }
         }
         if out.isEmpty, let e = failures.first?.error ?? unfit { throw e }
@@ -72,6 +75,12 @@ struct Setter {
         if let w = flat.firstIndex(where: { ["width", "w"].contains(Easing.key($0.name)) }), let h = flat.firstIndex(where: { ["height", "h"].contains(Easing.key($0.name)) }) {
             flat[w] = ("widthheight", .array([flat[w].value, flat[h].value]))
             flat.remove(at: h)
+        }
+        // A start and an end color are one blend.
+        func color(_ side: [String]) -> Int? { flat.firstIndex { let k = Easing.key($0.name); return side.contains { [$0 + "color", "color" + $0, "gradient" + $0].contains(k) } } }
+        if let a = color(["start", "from"]), let b = color(["end", "to"]) {
+            flat[a] = ("gradient", .array([flat[a].value, flat[b].value]))
+            flat.remove(at: b)
         }
         // x and y together are a place.
         if let x = flat.firstIndex(where: { ["x", "positionx"].contains(Easing.key($0.name)) }), let y = flat.firstIndex(where: { ["y", "positiony"].contains(Easing.key($0.name)) }), Read.number(flat[x].value) != nil, Read.number(flat[y].value) != nil {
@@ -105,6 +114,7 @@ struct Setter {
         do { slot = try f.slot(name, k, value: value) } catch let e as UnknownProperty {
             // "volume_db": -12, "new_text", "clip_name"
             if let u = Call.unit(name, value) { return try set(id, u.name, u.value, in: &p) }
+            if Settings.blend(value) != nil || !Easing.key(name).contains("gradient"), let r = try picture(k, name, value, in: &p) { return r.isEmpty ? nil : r }
             let w = Op.words(name)
             guard w.count > 1, ["new", "clip", "the", "target", "value"].contains(w[0]) else { throw e }
             return try set(id, w.dropFirst().joined(separator: "_"), value, in: &p)
@@ -147,8 +157,8 @@ struct Setter {
     // MARK: Flags and places in time
 
     /// Names that are about the clip and not about its picture.
-    static let flags: Set<String> = ["name", "blend", "blendmode", "blending", "fit", "enabled", "visible", "hidden", "disabled", "locked", "lock", "muted", "mute", "solo", "motionblur", "reversed", "notes", "parent", "link",
-                                     "in", "out", "sourcein", "sourceout", "duration", "length", "end", "start", "at", "starttime", "lane", "track", "layer"]
+    static let flags = Set(["name", "blend", "blendmode", "blending", "fit", "enabled", "visible", "hidden", "disabled", "locked", "lock", "muted", "mute", "solo", "motionblur", "reversed", "notes", "parent", "link",
+                                     "in", "out", "sourcein", "sourceout", "duration", "length", "end", "start", "at", "starttime", "lane", "track", "layer"] + SlowMotionWords.names.keys)
 
     /// Things of a clip that aren't properties. nil when the name isn't one of them, "" when nothing changed.
     private func flag(_ k: Clip, _ name: String, _ v: JSON, _ c: Comp, in p: inout Project) throws -> String? {
@@ -230,6 +240,7 @@ struct Setter {
             }
         case "speed", "playbackspeed", "rate":
             return try speed(k, try Setter.speed(v, note: call.warn), in: &p)
+        case _ where SlowMotionWords.names[key] != nil: return try slowMotion(k, name, v, in: &p)
         case "in", "sourcein", "inpoint", "sourcestart",
              "trimstart" where k.spec("trimStart") == nil:
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: it has no source to start later in.") }
@@ -255,6 +266,15 @@ struct Setter {
             return Setter.move(k, to: k.start, lane: n, except: own, call, comp, in: &p) ?? ""
         default: return nil
         }
+    }
+
+    /// Clouds, a gradient and other generated pictures have their settings in their effect, also by the names these have elsewhere, as when they are
+    /// made: "end_color", "gradient". nil when it is none, or has nothing like that.
+    private func picture(_ k: Clip, _ name: String, _ v: JSON, in p: inout Project) throws -> String? {
+        guard let g = k.effects.first, let d = EffectRegistry.shared[g.type], d.kind == .generator, case let some = Settings.read([name: v], d, note: { _ in }), !some.isEmpty else { return nil }
+        var list = some.map { ($0.spec.id, $0.value) }
+        if Settings.blend(v) != nil, let n = Settings.counted(list.map(\.0), d) { list.append((n.spec.id, n.value.json)) }
+        return try list.compactMap { try set(k.id, "\(g.id).\($0.0)", $0.1, in: &p) }.joined(separator: ", ")
     }
 
     /// Who gives an outline a color wants to see it: it gets a width if it has none. A box behind text needs a color.
@@ -328,6 +348,20 @@ struct Setter {
         case "uppercase", "allcaps", "caps", "lowercase":
             guard k.spec("case") != nil, let on = v.bool else { return nil }
             return try set(k.id, "case", .string(!on ? "asTyped" : key == "lowercase" ? "lower" : "upper"), in: &p) ?? ""
+        case "gradient", "gradientcolors", "colorgradient", "textgradient", "fillgradient", "gradientfill", "colors", "color", "colour", "fill", "textcolor", "fontcolor":
+            let list = key.contains("gradient") || key == "colors"
+            // The own color of a generated picture would lie behind it.
+            guard k.spec("fill2") != nil else { return try Settings.blend(v) != nil ? picture(k, "gradient", v, in: &p) : !list && Settings.isColor(v) ? picture(k, "color", v, in: &p) : nil }
+            // Letters and shapes fade from one color to another. (One color is set as always.)
+            guard let b = Settings.blend(v) else {
+                guard list else { return nil }
+                if v.bool == false || ["none", "off", "no"].contains(v.text?.lowercased() ?? "") { return try set(k.id, "fill2", "#FFFFFF00", in: &p) ?? "" }
+                guard Settings.isColor(v) else { throw CommandError("“\(key == "colors" ? key : "gradient")” takes two colors, like [\"#FF5FA2\", \"#7B5CFF\"], and maybe an angle: {\"from\": \"#FF5FA2\", \"to\": \"#7B5CFF\", \"angle\": 0}. 0 runs left to right, 90 top to bottom.") }
+                return try set(k.id, "fill2", v, in: &p) ?? ""
+            }
+            if b.colors.count > 2 { call.warn("It fades between two colors here, so the first and the last of \(b.colors.count) were used.") }
+            return try each([(k.kind == .text ? "color" : "fill", b.colors[0]), ("fill2", b.colors[b.colors.count - 1])] + (b.angle.map { [("fillAngle", .number($0.tidy))] } ?? []))
+        case "color2" where k.spec("fill2") != nil: return try set(k.id, "fill2", v, in: &p) ?? ""
         case "fadein", "fadeout":
             // Sound has these as settings; pictures fade by their opacity.
             guard k.spec("fadeIn") == nil, k.spec("opacity") != nil else {
@@ -375,7 +409,7 @@ struct Setter {
 
     /// Names that `set` has a use for, whatever kind of clip it is, in small letters.
     static let known = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.map { Easing.key($0.id) } + effects.keys + ["speed", "playbackspeed", "start", "starttime", "duration", "length", "name", "blend", "blendmode", "fit", "lane", "track", "muted", "locked", "enabled",
-                                   "visible", "parent", "crop", "flip", "width", "height", "color", "font", "fontsize", "size", "text", "textcolor", "fontfamily", "fadein", "fadeout", "gain", "motionblur", "transparency"])
+                                   "visible", "parent", "crop", "flip", "width", "height", "color", "font", "fontsize", "size", "text", "textcolor", "fontfamily", "fadein", "fadeout", "gain", "motionblur", "transparency"] + SlowMotionWords.names.keys)
 
     /// "shadow": true, "blur": 20, "saturation": -30: puts the effect on, or changes the one that is there.
     private func effect(_ k: Clip, _ key: String, _ v: JSON, _ f: Finder, in p: inout Project) throws -> String? {
@@ -443,7 +477,8 @@ struct Setter {
         let along = (p.comp(comp).map { Edits.source(k, $0) } ?? []).filter { !own.contains($0) }
         Timeline.setSpeed(Set(along + [k.id]), s, comp: comp, in: &p)
         let now = p.comp(comp)?.clip(k.id) ?? k
-        return "speed \(k.speed.short)× → \(s.short)× (now \(Show.seconds(now.duration)) long)\(Edits.with(along))"
+        let tip = p.comp(comp).flatMap { SlowMotionWords.tip(now, p, $0) }.map { "; \($0)" } ?? ""
+        return "speed \(k.speed.short)× → \(s.short)× (now \(Show.seconds(now.duration)) long)\(Edits.with(along))\(tip)"
     }
 
     /// Moves one edge of a clip as far as its source and neighbors let it. nil when nothing changed. What is linked to it and has the same edge
