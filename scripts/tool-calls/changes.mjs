@@ -63,7 +63,11 @@ function scene(p, comp, t, leave, outer) {
   return on.filter(c => !['null', 'adjustment'].includes(c.kind) && !leave(c)).flatMap(c => {
     const since = t - c.start, lane = c.lane || 0, media = p.media.find(m => m.id === c.media), about = { ...outer?.about }
     const add = (k, is, say = text(is)) => { if (!asUsual(k, is)) about[k] = k in about ? { is: `${text(about[k].is)} and ${text(is)}`, say: `${about[k].say} and ${say}` } : { is, say } }
-    const setting = (k, x, t) => add(k, at(x, t), told(x, t))
+    const setting = (k, x, t) => {
+      const is = at(x, t), turned = k === 'scale' && [is].flat().some(v => v < 0)
+      if (turned) add('mirrored', 'true')
+      add(k, turned ? short([is].flat().map(Math.abs)) : is, told(x, t))
+    }
     for (const [k, x] of Object.entries(c.props || {})) if (!['text', 'timeRemap'].includes(k)) setting(k, x, since)
     for (const [k, x] of Object.entries(c)) if (!apart.includes(k)) add(k, text(x))
     for (const k of ['transitionIn', 'transitionOut']) if (c[k]) add(k, `${c[k].type} ${c[k].duration} s`)

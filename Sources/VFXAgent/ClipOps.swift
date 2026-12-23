@@ -138,7 +138,7 @@ struct Spot {
             if lane == 0 { call.warn("Sound goes below the pictures, so it is on lane -1. On the main lane the picture would be black while it plays.") }
             (lane, how) = (-1, "connect")
         }
-        if let lane, c.lane(lane).locked { throw CommandError("\(Show.lane(lane).prefix(1).uppercased() + Show.lane(lane).dropFirst()) is locked. Use another one, or unlock it with set_lane.") }
+        if let lane { try Finder.open(lane, c, p, else: lane == 0 ? "" : " Without “lane” a free one is taken.") }
         if let a = next {
             k.lane = lane ?? a.lane
             k.start = call.has("after") ? a.end : a.start
@@ -159,6 +159,8 @@ struct Spot {
             case .sound: k.lane = lane ?? -1; how = how ?? "connect"; k.start = 0
             }
         }
+        // (Above and below it a free lane is taken.)
+        if k.lane == 0 { try Finder.open(0, c, p, else: " To lay it over the pictures instead add \"how\": \"connect\".") }
         let want = k
         var placed: Clip
         if how == "overwrite" { placed = Edits.overwrite(k, c.id, in: &p) } else {
@@ -805,7 +807,7 @@ public enum Adding {
         if !isPlaced, let c = new.comp(comp), let k = c.clip(id), let t = c.clips.first(where: { Check.isText($0, c) && $0.lane < k.lane && min($0.end, k.end) - max($0.start, k.start) > 0.2 && Check.shared(k, $0, new, c) > 0.1 }), k.prop("fill").value.color.a > 0.5 {
             // (Mostly it was meant to be behind them.)
             let way = beside(k, new, c).map { " To put it elsewhere: \(Show.call("set", ["clip": .string(id), "set": ["position": .string("\(Int($0.x)), \(Int($0.y))")]]))." } ?? ""
-            call.warn("It covers a part of \(t.label). To have the words in front of it: \(Show.call("move", ["clip": .string(t.id), "lane": "front"])).\(way)")
+            call.warn("It lies in front of \(t.label). To have the words in front of it: \(Show.call("move", ["clip": .string(t.id), "lane": "front"])).\(way)")
         }
         return report([id], call, comp, new)
     }
@@ -918,8 +920,9 @@ public enum Adding {
             }
         }
         var settings = try call.settings(), own: [(name: String, value: JSON)] = []
-        if let mix, !settings.keys.contains(where: { Easing.key($0).contains("color") }) {
-            for (i, c) in mix.prefix(3).enumerated() { settings["color\(i + 1)"] = c }
+        // (A color that has a number is one of them, and the others stay as the words say.)
+        if let mix, !settings.keys.contains(where: { Easing.key($0).contains("color") && $0.last?.isNumber != true }) {
+            for (i, c) in mix.prefix(3).enumerated() where !settings.keys.contains(where: { Easing.key($0) == "color\(i + 1)" }) { settings["color\(i + 1)"] = c }
             call.warn("“\(asked)” was read as the generator gradient in these colors.")
         }
         // Its own settings go first, then what any clip has ("scale"), then what a setting is called elsewhere.

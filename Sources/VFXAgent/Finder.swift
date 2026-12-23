@@ -67,6 +67,10 @@ final class Finder {
     private var settled = false
     /// Whether a part of a name has to be one of its words.
     private var isWhole = false
+    /// Whether what is looked for is what is to be left out.
+    private var isBut = false
+    /// What “except” and “all but …” left out.
+    private(set) var spared: Set<ID> = []
 
     init(project: Project, comp: Comp, open: OpenState?, call: Call) { self.project = project; self.comp = comp; self.open = open; self.call = call }
 
@@ -76,13 +80,20 @@ final class Finder {
     func clips(_ arg: String = "clip", strict: Bool = false) throws -> [Clip] {
         guard let j = call[arg] else { throw CommandError("Say which clip. \(roster())") }
         let all = try clips(j, strict: strict)
-        return try arg == "clip" ? call["except"].map { try less(all, clips($0)) } ?? all : all
+        return try arg == "clip" ? call["except"].map { try less(all, $0, of: j) } ?? all : all
     }
 
-    /// Clips without some of them. A title of which one part is to stay stays whole.
-    private func less(_ all: [Clip], _ some: [Clip]) throws -> [Clip] {
-        let stay = Set(Titles.whole(some, comp).map(\.id)), left = all.filter { !stay.contains($0.id) }
+    /// Clips without some of them. A title of which one part is to stay stays whole, and a picture keeps the sound that is linked to it, unless that was
+    /// named itself.
+    private func less(_ all: [Clip], _ but: JSON, of j: JSON) throws -> [Clip] {
+        isBut = true
+        defer { isBut = false }
+        let some = Titles.whole(try clips(but), comp), links = Set(some.compactMap(\.link)), said = Set(j.string().components(separatedBy: CharacterSet.alphanumerics.inverted))
+        let along = all.filter { k in k.link.map(links.contains) ?? false && !some.contains { $0.id == k.id } && !said.contains(k.id) }
+        let stay = Set((some + along).map(\.id)), left = all.filter { !stay.contains($0.id) }
         if left.isEmpty { throw CommandError("Nothing was changed: \(Finder.some(all)) \(all.count == 1 ? "is" : "are") all that was named, and \(all.count == 1 ? "it is" : "they are") to be left out.") }
+        if !along.isEmpty { call.warn("\(Finder.some(along)) \(along.count == 1 ? "is" : "are") linked to what is left out, so \(along.count == 1 ? "it was" : "they were") left out, too.") }
+        spared.formUnion(stay)
         return left
     }
 
@@ -121,7 +132,7 @@ final class Finder {
 
     func clips(_ j: JSON, strict: Bool = false) throws -> [Clip] {
         var out: [Clip] = [], seen: Set<ID> = []
-        if let w = parted(j) { return try less(clips(.string(w.all), strict: strict), clips(.string(w.but))) }
+        if let w = parted(j) { return try less(clips(.string(w.all), strict: strict), .string(w.but), of: .string(w.all)) }
         var named = try words(j)
         // Who has found nothing to change doesn't mean everything.
         guard !named.isEmpty else { throw CommandError("\(Read.quoted(j)) names no clip. \(roster())") }
@@ -139,28 +150,48 @@ final class Finder {
                 let list = r.clips.prefix(12).map { "\($0.id) at \(TimeText.clock($0.start))" }.joined(separator: ", ")
                 let all = call.op.name == "delete_clips" ? " For all of them: \(call.again(["clip": .string(r.clips.map(\.id).joined(separator: ", "))]))." : ""
                 if strict { throw CommandError("“\(w)” fits \(r.clips.count) clips: \(list). Use the id of the one you mean.\(all)") }
-                call.warn("“\(w)” fits \(r.clips.count) clips (\(list)); all of them were used. Use ids to pick.")
+                call.warn("“\(w)” fits \(r.clips.count) clips (\(list)); all of them \(isBut ? "stayed as they were" : "were used"). Use ids to pick.")
             }
             for c in r.clips where seen.insert(c.id).inserted { out.append(c) }
         }
         return out
     }
 
-    /// The clips that are to stay as they are, if any.
-    func kept() throws -> Set<ID> { Set(try call["keep"].map { $0 == .array([]) ? [] : try clips($0).map(\.id) } ?? []) }
+    /// The clips that are to stay as they are, if any: with all of their title, and the sound that is linked to them.
+    func kept() throws -> Set<ID> {
+        guard let j = call["keep"], j != .array([]) else { return [] }
+        isBut = true
+        defer { isBut = false }
+        let some = Titles.whole(try clips(j), comp), links = Set(some.compactMap(\.link))
+        return Set((some + comp.clips.filter { $0.link.map(links.contains) ?? false }).map(\.id))
+    }
 
     /// Clips that can be changed: people lock what is finished.
     func editable(_ arg: String = "clip", strict: Bool = false) throws -> [Clip] { try unlocked(try clips(arg, strict: strict)) }
     func editable(one arg: String) throws -> Clip { try unlocked([try clip(arg)])[0] }
 
     func unlocked(_ list: [Clip]) throws -> [Clip] {
-        let free = list.filter { !$0.locked && !comp.lane($0.lane).locked }
+        let free = list.filter { !comp.isLocked($0) }
         if free.count == list.count { return list }
         let shut = list.filter { c in !free.contains { $0.id == c.id } }
-        let what = shut.allSatisfy(\.locked) ? "locked" : "on a locked lane"
-        if free.isEmpty { throw CommandError("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what), to keep \(shut.count == 1 ? "it" : "them") from being changed. Unlock with \(Show.call("set", ["clip": .string(shut[0].id), "set": ["locked": false]])) or set_lane, if that is wanted.") }
+        let what = shut.allSatisfy { comp.lane($0.lane).locked } ? "on a locked lane" : "locked"
+        if free.isEmpty { throw CommandError("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what), to keep \(shut.count == 1 ? "it" : "them") from being changed. Unlock with \(unlock(shut)), if that is wanted.") }
         call.warn("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") \(what) and stayed as \(shut.count == 1 ? "it was" : "they were").")
         return free
+    }
+
+    /// The calls that unlock clips. On a locked lane it is the lane.
+    func unlock(_ shut: [Clip]) -> String {
+        let own = shut.filter(\.locked), lanes = Set(shut.map(\.lane).filter { comp.lane($0).locked }).sorted()
+        return ((own.isEmpty ? [] : [Show.call("set", ["clip": .string(own.map(\.id).joined(separator: ", ")), "set": ["locked": false]])]) + lanes.map { Finder.unlock($0, comp, project) }).joined(separator: " and ")
+    }
+    static func unlock(_ lane: Int, _ c: Comp, _ p: Project) -> String {
+        Show.call("set_lane", .object((["lane": .num(lane), "locked": false, "comp": c.id == p.main ? nil : .string(c.id)] as [String: JSON?]).compactMapValues { $0 }))
+    }
+
+    /// A lane that is locked takes nothing new.
+    static func open(_ lane: Int, _ c: Comp, _ p: Project, else other: String = "") throws {
+        if c.lane(lane).locked { throw CommandError("\(Show.big(Show.lane(lane))) is locked, so nothing can be put there. To unlock it: \(unlock(lane, c, p)).\(other)") }
     }
 
     private func words(_ j: JSON) throws -> [String] {
@@ -792,6 +823,13 @@ enum Sizing {
     /// The box around a clip in the frame (left, top, right, bottom from the frame's middle), with parents and turns. nil when it isn't there.
     /// Around the letters of a text: the block they are in can be a lot wider.
     static func box(_ c: Clip, _ p: Project, _ comp: Comp, at time: Double, _ known: Evaluator? = nil) -> (min: Vec2, max: Vec2)? {
+        guard let q = corners(c, p, comp, at: time, known) else { return nil }
+        let x = q.map(\.x), y = q.map(\.y)
+        return (Vec2(x.min() ?? 0, y.min() ?? 0), Vec2(x.max() ?? 0, y.max() ?? 0))
+    }
+
+    /// The four corners of it, from the top left one on.
+    static func corners(_ c: Clip, _ p: Project, _ comp: Comp, at time: Double, _ known: Evaluator? = nil) -> [Vec2]? {
         let e = known ?? Evaluator(project: p, comp: comp), t = time - c.start, n = natural(c, p, comp, at: t, e), place = Geometry.placement(c, size: n, e, time: time)
         let part = left(c, e, at: t)
         var r = CGRect(x: n.x * part.minX, y: n.y * part.minY, width: n.x * part.width, height: n.y * part.height)
@@ -801,9 +839,7 @@ enum Sizing {
         }
         r = r.offsetBy(dx: -n.x / 2, dy: -n.y / 2)
         let q = [Vec2(r.minX, r.minY), Vec2(r.maxX, r.minY), Vec2(r.maxX, r.maxY), Vec2(r.minX, r.maxY)].compactMap { place.project($0) }
-        guard q.count == 4 else { return nil }
-        let x = q.map(\.x), y = q.map(\.y)
-        return (Vec2(x.min() ?? 0, y.min() ?? 0), Vec2(x.max() ?? 0, y.max() ?? 0))
+        return q.count == 4 ? q : nil
     }
 }
 

@@ -426,9 +426,11 @@ enum Output {
         if ["2k", "1440p", "qhd"].contains(k) { return by(1440 / short) }
         if k == "half" { return by(0.5) }
         // "640 wide" keeps the shape.
-        for (word, full) in [("wide", c.width), ("high", c.height)] { if k.hasSuffix(word), let n = Double(k.dropLast(4)), n >= 16, n <= 8192 { return by(n / Double(full)) } }
+        func most(_ n: Double) throws { if n > 8192 { throw CommandError("“\(s)” is too large for a picture: 8192 pixels are the most.") } }
+        for (word, full) in [("wide", c.width), ("high", c.height)] { if k.hasSuffix(word), let n = Double(k.dropLast(4)) { try most(n); if n >= 16 { return by(n / Double(full)) } } }
         if k.hasSuffix("p"), let n = Double(k.dropLast()), n >= 100 { return by(n / short) }
         if let n = Read.numbers(.string(s)), let a = n.first {
+            if ["", "px"].contains(a.unit) { for x in n.prefix(2) { try most(x.value) } }
             if n.count == 1, a.unit == "%" { return by((a.value / 100).clamped(0.05, 4)) }
             if n.count == 1, a.value > 0, a.unit == "x" || a.unit == "" && a.value <= 1 { return by(a.value.clamped(0.05, 4)) }
             // 1080 is said for 1080p, and 1920 for the longer side. (20 or 50 is none of them.)

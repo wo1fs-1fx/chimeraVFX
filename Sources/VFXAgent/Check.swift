@@ -46,7 +46,7 @@ enum Check {
     static func unused(_ p: Project, _ dropped: Set<ID> = []) -> Item? {
         let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), idle = p.media.filter { !used.contains($0.id) && !dropped.contains($0.id) }
         // A video that shows nothing of all that was brought in for it: its clips were forgotten.
-        let seen = p.media.filter { $0.kind != .audio && !dropped.contains($0.id) }
+        let seen = p.media.filter { $0.kind != .audio && (used.contains($0.id) || !dropped.contains($0.id)) }
         if !seen.isEmpty, !p.mainComp.clips.isEmpty, !seen.contains(where: { used.contains($0.id) }) {
             return Item(text: "The video shows none of the files that were brought in: \(Read.list(seen.prefix(12).map(\.label))).", fix: ["op": "add_clip", "project": .string(p.id), "media": .string(seen.prefix(12).map(\.id).joined(separator: ", "))])
         }
@@ -271,14 +271,18 @@ enum Check {
         p.comps.flatMap { c -> [String] in
             guard let was = old.comp(c.id), was.clips != c.clips else { return [] }
             let before = Dictionary(was.clips.map { ($0.id, $0) }) { a, _ in a }, list = c.clips.filter { before[$0.id] != nil && isText($0, c) }.sorted { $0.start < $1.start }
-            var out: [String] = [], more = 0
+            // (Two titles of several clips are told about once.)
+            func title(_ k: Clip) -> (id: ID, start: Double, end: Double) { let t = Titles.parts(k.id, c); return (t.first?.id ?? k.id, t.map(\.start).min() ?? k.start, t.map(\.end).max() ?? k.end) }
+            var out: [String] = [], more = 0, told: Set<[ID]> = []
             for (i, k) in list.enumerated() {
                 for o in list[(i + 1)...] {
                     if o.start > k.end - 0.15 { break }
                     guard let a = before[k.id], let b = before[o.id], min(a.end, b.end) - max(a.start, b.start) <= 0.15, o.link == nil || o.link != k.link, shared(k, o, p, c) > 0.12, !apart(k, o, p, c) else { continue }
+                    let first = title(k), next = title(o)
+                    guard told.insert([first.id, next.id]).inserted else { continue }
                     if out.count == 2 { more += 1; continue }
-                    let fits = k.end + o.duration < Edits.pictureEnd(c) + c.frame
-                    out.append("\(k.label) and \(o.label) lie over each other now, from \(Show.time(max(k.start, o.start))) to \(Show.time(min(k.end, o.end))). \(fits ? "To let \(o.id) come after \(k.id): \(Show.call("move", ["clip": .string(o.id), "to": .number(k.end.tidy)]))." : "Give one of them another “position” or time.")")
+                    let fits = first.end + next.end - next.start < Edits.pictureEnd(c) + c.frame
+                    out.append("\(k.label) and \(o.label) lie over each other now, from \(Show.time(max(k.start, o.start))) to \(Show.time(min(k.end, o.end))). \(fits ? "To let \(o.id) come after \(k.id): \(Show.call("move", ["clip": .string(o.id), "to": .number(first.end.tidy)]))." : "Give one of them another “position” or time.")")
                 }
             }
             return more == 0 ? out : out + ["So do \(more) more."]
@@ -288,8 +292,19 @@ enum Check {
     /// Words and sound that go on after the last picture, over nothing, and how they end with it: those that are new, and those that didn't, or
     /// not that long, before the last change.
     static func outlasting(_ p: Project, since old: Project?) -> [String] {
-        p.comps.compactMap { c -> String? in
-            let was = old?.comp(c.id), pictures = Edits.pictureEnd(c), before = was.map(Edits.pictureEnd) ?? 0, e = c.frame
+        // (A picture above the main lane is one, too, when it is as wide or as high as the frame. What a group shows nobody knows without looking.)
+        func seen(_ c: Comp, _ p: Project) -> Double {
+            let main = Edits.pictureEnd(c)
+            return max(main, c.clips.filter { k in
+                guard k.lane > 0, k.enabled, k.end > main else { return false }
+                let at = k.start + k.duration / 2
+                if k.kind == .comp || hides(k, at: at, p, c) { return true }
+                guard [.video, .image].contains(k.kind), !isGlassy(k, p), let r = Sizing.box(k, p, c, at: at) else { return false }
+                return r.max.x - r.min.x > c.size.x - 2 || r.max.y - r.min.y > c.size.y - 2
+            }.map(\.end).max() ?? 0)
+        }
+        return p.comps.compactMap { c -> String? in
+            let was = old?.comp(c.id), pictures = seen(c, p), before = was.map { seen($0, old ?? p) } ?? 0, e = c.frame
             guard pictures > e, was?.clips != c.clips else { return nil }
             let late = c.clips.filter { k in
                 guard k.lane != 0, k.enabled, ![.adjustment, .null].contains(k.kind), k.end > pictures + e else { return false }
@@ -318,7 +333,7 @@ enum Check {
             else if all.count == 1 { way = " To lay it over the last picture: \(Show.call("move", ["clip": .string(first.clip.id), "to": .number(max(0, pictures - (first.end - first.start)).tidy)]))." }
             else if all.allSatisfy({ $0.clip.kind == .audio }) { way = " To let the sound end with the picture: \(ends)\(under.isEmpty ? "" : ", then ")\(Show.call("delete_clips", ["clip": .string(after.map(\.clip.id).joined(separator: ", "))]))." }
             let place = c.id == p.main ? "" : " in “\(c.name)”"
-            return "\(Show.big(Read.list(all.prefix(4).map(\.name))))\(all.count > 4 ? " and \(all.count - 4) more" : "") \(all.count == 1 ? "goes" : "go") on \(Show.seconds(end - pictures)) after the last picture on the main lane\(place), which ends at \(Show.time(pictures)); the background is \(c.background == .black ? "black" : "empty") there.\(way)"
+            return "\(Show.big(Read.list(all.prefix(4).map(\.name))))\(all.count > 4 ? " and \(all.count - 4) more" : "") \(all.count == 1 ? "goes" : "go") on \(Show.seconds(end - pictures)) after the last picture\(pictures > Edits.pictureEnd(c) + e ? "" : " on the main lane")\(place), which ends at \(Show.time(pictures)); the background is \(c.background == .black ? "black" : "empty") there.\(way)"
         }
     }
 
@@ -402,11 +417,19 @@ enum Check {
         return m.kind == .solid ? m.prop("color").value.color.a > 0.95 : [.video, .image].contains(m.kind) && !isGlassy(m, p)
     }
 
-    /// How much of some words lies under another clip, 0…1.
+    /// How much of some words lies under another clip, 0…1. (What is turned or round leaves the corners of the box around it free.)
     private static func covered(_ k: Clip, by m: Clip, _ p: Project, _ c: Comp) -> Double {
-        guard let x = Sizing.box(k, p, c, at: settled(k)), let y = Sizing.box(m, p, c, at: settled(k)) else { return 0 }
-        let wide = min(x.max.x, y.max.x) - max(x.min.x, y.min.x), high = min(x.max.y, y.max.y) - max(x.min.y, y.min.y), all = (x.max.x - x.min.x) * (x.max.y - x.min.y)
-        return wide > 0 && high > 0 && all > 0 ? wide * high / all : 0
+        guard let x = Sizing.box(k, p, c, at: settled(k)), let q = Sizing.corners(m, p, c, at: settled(k)) else { return 0 }
+        let a = q[1] - q[0], b = q[3] - q[0], area = a.x * b.y - a.y * b.x, size = x.max - x.min
+        guard abs(area) > 1e-6, size.x > 0, size.y > 0 else { return 0 }
+        // Stars, hearts and their like fill the middle of their box for sure.
+        let shape = m.kind == .shape ? m.prop("shape").value.text : "rectangle", round = shape == "rectangle" ? nil : shape == "ellipse" ? 0.5 : 0.3
+        let row = (0..<20).map { (Double($0) + 0.5) / 20 }
+        let under = row.flatMap { i in row.map { Vec2(i, $0) } }.filter { i in
+            let d = Vec2(x.min.x + size.x * i.x, x.min.y + size.y * i.y) - q[0], u = (d.x * b.y - d.y * b.x) / area - 0.5, v = (a.x * d.y - a.y * d.x) / area - 0.5
+            return round.map { (u * u + v * v).squareRoot() <= $0 } ?? (abs(u) <= 0.5 && abs(v) <= 0.5)
+        }
+        return Double(under.count) / 400
     }
 
     /// How much of the smaller of two clips the other one covers, 0…1, in the middle of the time they have in common.
