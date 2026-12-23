@@ -83,14 +83,21 @@ enum Track {
         if let given, !k.contains(given) { throw CommandError("\(k.label) is on screen from \(Show.time(k.start)) to \(Show.time(k.end)), not at \(Show.time(given)).") }
         if hung.contains(where: { $0.id == k.id }) { throw CommandError("\(k.label) is the video itself. “attach” names the clips that go with what moves in it.") }
         if let odd = hung.first(where: { $0.spec("position") == nil }) { throw CommandError("\(odd.label) is \(odd.article) and has no place of its own, so it can't go along.\(odd.kind == .adjustment ? " Put its effect on the video and name it in “effect”." : "")") }
-        let spots = try call.text("effect").map { try places(of: $0, k, f) } ?? []
+        var spots: [Slot] = []
+        do { spots = try call.text("effect").map { try places(of: $0, k, f) } ?? [] } catch let e as CommandError where !hung.isEmpty {
+            // What is attached goes along all the same.
+            call.warn("“effect” was left out: \(e.message)")
+        }
         // (To be followed a video may be locked, but not to be changed.)
         if !spots.isEmpty { _ = try f.unlocked([k]) }
 
         // What, where and when.
         call.progress(0.02, "Looking at \(k.name)")
-        let e = Evaluator(project: p, comp: c), wanted = try call.text("follow"), isShown = call.has("box") || call.has("point"), what = isShown ? "spot" : wanted ?? "spot", mark: Tracking.Mark
-        if let wanted, !isShown { mark = try look(for: wanted, k, given, near: hung, e, call) } else {
+        let e = Evaluator(project: p, comp: c), wanted = try call.text("follow"), box = ["box", "point"].first(where: call.has), isShown = box != nil && (given != nil || wanted == nil), what = isShown ? "spot" : wanted ?? "spot", mark: Tracking.Mark
+        if let wanted, !isShown {
+            if let box { call.warn("“\(box)” was left out: without “at” nobody knows to which moment it belongs. “follow” finds the \(wanted) by itself.") }
+            mark = try look(for: wanted, k, given, near: hung, e, call)
+        } else {
             let m = try self.mark(call, f, at: given ?? k.start)
             guard given != nil || k.duration < c.frame * 1.5 else { throw CommandError("“at” is missing: at which moment is it there? It is the “time” of the render_frame in which you saw it.") }
             mark = m
@@ -274,6 +281,10 @@ enum Track {
         if !name.contains("."), !mask, let e = Finder.effect(name, k) {
             guard let s = center(e) else { throw CommandError("\(e.type) has no center that could go along: it works on the whole picture. With “mask” it can be kept to a part, and the mask goes along.") }
             return [s]
+        }
+        if !name.contains("."), mask ? k.masks.isEmpty : Finder.slot(name, k, note: { _ in }) == nil {
+            let first = mask ? Show.call("add_mask", ["clip": .string(k.id), "shape": "ellipse"]) : Show.call("add_effect", ["clip": .string(k.id), "effect": .string(Words.known(name, [.filter])?.id ?? name)])
+            throw CommandError("\(k.label) has no \(mask ? "mask" : "effect “\(name)”") that could go along. To put one on it: \(first).")
         }
         let s = try f.slot(mask && !name.contains(".") ? "mask.center" : name, k)
         guard s.spec.kind == .point, s.spec.unit == .percent, s.part == nil else { throw CommandError("“\(name)” is no place in the picture. Name an effect with a center, or \"mask\".") }

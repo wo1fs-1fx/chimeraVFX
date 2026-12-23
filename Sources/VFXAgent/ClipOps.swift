@@ -35,6 +35,12 @@ extension Op {
             // "from": 2, "to": 6 is a part of the file.
             if given["in"] != nil, given["at"] == nil, given["out"] == nil, given["duration"] == nil, let b = given["end"], Easing.key(b.text ?? "") != "end" { (given["out"], given["end"]) = (b, nil) }
             if let d = Adding.several(given, rest) { throw d }
+            // "solid black" is no file.
+            if let w = given["media"]?.text.map(Op.words), w.contains("solid"), let op = Op.find("add_solid"), case let color = w.filter({ !["solid", "color", "background", "clip"].contains($0) }).joined(separator: " "), Read.color(.string(color)) != nil {
+                var args = given.merging(rest) { a, _ in a }
+                (args["media"], args["fit"], args["color"]) = (nil, nil, .string(color))
+                throw Detour(op: op, args: args, note: "A plain color is add_solid.")
+            }
         }, run: Adding.media),
         Op("add_text", .clips, .changes, "Puts text over the video. Any text property can be given: size, font, weight, color, position, strokeWidth, boxColor…", [
             .need("text", .text, "What it says; \\n starts a new line", aliases: ["content", "caption", "title", "string", "message"]),
@@ -305,6 +311,11 @@ public enum Adding {
         if call.op.arg("motion") != nil {
             for n in Motion.named(try call.names("motion")) {
                 if Track.isMeant(n), let id = ids.first { call.warn(Track.tip(n, id)); continue }
+                // "slow motion" is no movement but how a video plays: at the speed that was given, or at half.
+                if SlowMotionWords.names[Easing.key(n)] == .opticalFlow || Easing.key(n) == "slow" && call.has("speed") {
+                    try Setter(call: call, comp: comp).apply([("slowMotion", call.has("speed") ? true : 0.5)], to: ids, lenient: true, in: &p)
+                    continue
+                }
                 for id in ids { _ = try Motion.apply(n, to: id, comp, call, in: &p) }
             }
         }

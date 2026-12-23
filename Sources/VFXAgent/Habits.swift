@@ -250,6 +250,7 @@ enum Habits {
         case "fliphorizontal", "flipvertical", "fliph", "flipv", "hflip", "vflip", "horizontalflip", "verticalflip", "mirrorhorizontal", "mirrorvertical": return "Flipping is a property of a clip: set with “flip”: “horizontal” or “vertical”."
         case "zoom", "zoomeffect", "slowzoom", "zoomin", "zoomout": return what.map { _ in "A slow zoom is a movement: apply_motion with “motion”: “Slow Push In” or “Slow Pull Out”. Any other is animate with “property”: “scale”." }
         case "opacity", "transparency", "scale", "position", "rotation", "rotate", "resize", "volume", "blendmode": return what.map { _ in "“\(word)” is a property of a clip: set changes it, animate moves it." }
+        case "solid", "solidcolor", "plaincolor", "blackscreen": return what.map { _ in "A plain color is a clip of its own: add_solid with “color”: “black”." }
         case "speed", "slowmotion", "slowmo", "fastforward", "timelapse", "timeremap", "timeremapping": return what.map { _ in "Speed is a property of a clip: set with “speed”: 0.5 for half as fast. speed_ramp changes it on the way." }
         case "stretchclip", "stretchclips", "stretchvideo", "stretchlayer", "timestretch", "ratestretch": return "A clip gets longer or shorter in time by its speed: set with “speed”: 0.5 makes it twice as long, 2 half as long."
         case "crop", "cropclip", "cropvideo": return "Cropping is a property of a clip: set with cropLeft, cropRight, cropTop and cropBottom in percent."

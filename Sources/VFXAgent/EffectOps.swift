@@ -314,6 +314,7 @@ public enum Effects {
                 settings[hit.key] = nil
                 list[0] = Wanted(name: hit.value.text ?? "", settings: list[0].settings, preset: list[0].preset)
             }
+            if ["mask", "masks", "masking"].contains(Easing.key(list[0].name)), let d = call.handed(to: "add_mask", without: "effect", [:], "A mask is no effect, so add_mask was used.") { throw d }
             // What every clip has needs no effect.
             if Words.known(list[0].name, kinds) == nil, let d = try property(list[0].name, list[0].settings.merging(settings.merging(call.rest) { a, _ in a }) { a, _ in a }, call) { throw d }
         }
