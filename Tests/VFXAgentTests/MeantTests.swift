@@ -596,6 +596,6 @@ import VFXCore
         let r = b.ok(["op": "reverse", "clip": "all"])
         #expect(try b.clip(song).playsBackwards && r.warnings.contains { $0.contains("are text clips") }, "\(r.all)")
         #expect(b.ok(["op": "set", "clip": "all", "set": ["speed": 2]]).warnings.contains { $0.contains("Change their “duration” instead") })
-        #expect(b.ok(["op": "set", "clip": "beach", "set": ["color": "blue"]]).warnings.contains { $0.contains("nobody sees it in the video") })
+        #expect(b.ok(["op": "set", "clip": "beach", "set": ["color": "blue"]]).warnings.contains { $0.contains("the picture looks as before") })
     }
 }

@@ -160,13 +160,12 @@ final class Finder {
         return out
     }
 
-    /// The clips that are to stay as they are, if any: with all of their title, and the sound that is linked to them.
+    /// The clips that are to stay as they are, if any. (All of their title and the sound that is linked to them stay with them: see `Timeline.kept`.)
     func kept() throws -> Set<ID> {
         guard let j = call["keep"], j != .array([]) else { return [] }
         isBut = true
         defer { isBut = false }
-        let some = Titles.whole(try clips(j), comp), links = Set(some.compactMap(\.link))
-        return Set((some + comp.clips.filter { $0.link.map(links.contains) ?? false }).map(\.id))
+        return Set(try clips(j).map(\.id))
     }
 
     /// Clips that can be changed: people lock what is finished.
