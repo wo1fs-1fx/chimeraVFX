@@ -821,6 +821,11 @@ import VFXRender
         b.no(["op": "apply_look", "clip": "c5", "effects": ["Golden Reel", "Honey Hour", "vhs"]], "A clip has one look", #"apply_look {"clip": "c5", "look": "Golden Reel"} or apply_look {"clip": "c5", "look": "Honey Hour"}"#)
         b.no(["op": "apply_look", "clip": "c5", "look": "Silver", "effect": "blorp"], "There is no effect “blorp”")
         #expect(b.k("c5").effects.compactMap { Show.look($0) } == ["Honey Hour"])
+        // The same in one name. (Words that only say what a look is like stay with it.)
+        b.ok(["op": "apply_look", "clip": "c5", "look": "Golden Reel and glow", "strength": 50])
+        #expect(b.k("c5").effects.map(\.type) == ["chimeraFX", "vhs", "glow"] && b.k("c5").effects[0].params["strength"]?.value.number == 50 && b.k("c5").effects[2].params.isEmpty)
+        b.no(["op": "apply_look", "clip": "c5", "look": "Silver and Honey Hour"], "A clip has one look")
+        #expect(b.ok(["op": "apply_look", "clip": "c5", "look": "cinematic and grain"]).all.contains("so “Golden Reel” was taken"))
         b.no(["op": "apply_look", "clip": "c5", "effect": "chimeraFX"], "which “look”")
     }
 

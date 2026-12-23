@@ -1956,6 +1956,10 @@ public enum Effects {
     /// The way add_effect takes it: {"effect": "Honey Hour"}, {"effect": "chimeraFX", "settings": {"strength": 70}}. Refused, it came 35 times in a row.
     /// An effect beside a look is none of the look's values: both are put on.
     static func beside(_ given: inout [String: JSON], _ rest: inout [String: JSON]) throws {
+        // (“Golden Reel and vhs” names them in one.)
+        if let n = given["look"]?.text, !rest.keys.contains(where: { Easing.key($0).hasPrefix("effect") }), case let all = apart(Wanted(name: n)).map(\.name), all.count > 1, all.contains(where: { Words.isLook(dosed($0)?.look ?? $0) }) || Words.anyLook(n) == nil {
+            (given["look"], rest["effect"]) = (nil, .array(all.map(JSON.string)))
+        }
         guard let key = rest.keys.first(where: { ["effect", "effectname", "effects"].contains(Easing.key($0)) }), let v = rest.removeValue(forKey: key).map({ Call.unpacked($0) }), let put = Op.find("add_effect"), let batch = Op.find("batch") else { return }
         if let n = given["look"]?.text, behind(n) == "" { given["look"] = nil }
         var looks = given["look"]?.text.map { Words.noLook($0) ? [] : [$0] } ?? [], fx: [JSON] = []
