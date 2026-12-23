@@ -444,6 +444,9 @@ import VFXRender
         #expect(try part.message.hasPrefix("Took out 0:02.00–0:03.00 (1 s). c1 “Solid” stayed whole, so the rest of 0:01.00–0:03.00 is still there.") && b.clip("c6").end == 2 && b.row().hasPrefix("c1 0-2, c2 2-3, c3 3-5"), "\(part.all)")
         b.ok(["op": "undo"])
         #expect(b.ok(["op": "delete_range", "from": 0.5, "to": 1, "keep": "c1"]).message.contains("c1 “Solid” is on the main lane, and “keep” says that it stays"))
+        // Around a clip that stays the music jumps twice.
+        #expect(b.ok(["op": "delete_range", "from": 1, "to": 5, "keep": "c2"]).all.contains("was cut as well and jumps at 0:01.00 and 0:03.00."))
+        b.ok(["op": "undo"])
         // (The music ends where the video ends then.)
         let soft = b.ok(["op": "delete_range", "from": 5, "to": "end", "keep": "c4", "fadeOut": 1]), sounds = try b.comp.clips.filter { $0.kind == .audio }
         #expect(sounds.map(\.end) == [5, 7] && sounds.map { $0.prop("fadeOut").value.number } == [0, 1], "\(soft.all)")
@@ -451,6 +454,20 @@ import VFXRender
         // Where the song is all there is, “keep” would leave nothing to take out.
         let alone = try Bench.trip(), only = alone.ok(["op": "add_clip", "media": .string(Material.song.path)]).clip, r = alone.ok(["op": "delete_range", "from": 2, "to": 4])
         #expect(r.warnings == ["\(only) “song” jumps at 0:02.00 now."], "\(r.all)")
+    }
+
+    /// A cut that lacks its start or its end is asked back with what it can mean, and never with times that nobody named: that call would delete something.
+    @Test func aCutWithoutAnEnd() throws {
+        let b = try Bench.colors(), before = try b.comp
+        b.no(["op": "delete_range", "from": 3, "keep": "texts"], #"To take out all from 0:03.00 on: delete_range {"project": "trip", "from": 3, "to": "end", "keep": "texts"}. To take out a part: delete_range {"project": "trip", "from": 3, "to": "<end>", "keep": "texts"}."#)
+        b.no(["op": "delete_range", "to": 3], #"To take out all before 0:03.00: delete_range {"project": "trip", "from": 0, "to": 3}. To take out a part: delete_range {"project": "trip", "from": "<start>", "to": 3}."#)
+        b.no(["op": "delete_range", "clip": "c2"], #"To delete all of c2 “Solid”: delete_clips {"clip": "c2"}. To take out a part: delete_range {"#, #""clip": "c2""#)
+        for call in [["to": 0], ["from": 0], ["to": "end"], ["from": 3, "clip": "c2"], [:], ["from": 99], ["from": "beat 4"], ["from": 3, "keep": 1000]] as [[String: JSON]] {
+            let r = b.no(.object(call.merging(["op": "delete_range"]) { a, _ in a })).message
+            #expect(!r.contains("Example") && r.components(separatedBy: "delete_range {").count == 2 && r.contains("<"), "\(r)")
+        }
+        #expect(try b.comp == before)
+        #expect(try b.ok(["op": "delete_range", "from": "end-2"]).all.contains("read as the end of the video") && b.comp.duration == 8)
     }
 
     /// What closes up can run into what stayed whole on its lane: then both play at once, or one lies in front of the other.
