@@ -142,6 +142,8 @@ import VFXRender
     /// Of "undo, then delete_range" only the second half comes: the trim is taken back all the same, but only when it was the last thing.
     @Test func theUndoIsForgotten() throws {
         let b = try Bench.colors(), t = Talk(b), range: JSON = ["project": "trip", "from": "2.5", "to": 3.5]
+        // (A name isn't who did it.)
+        b.ok(["op": "set", "clip": "c2", "name": "Yesterday (by The Beatles)"])
         _ = t.call("trim", ["project": "trip", "clip": "c2", "start": 2.5, "end": 3.5])
         let r = t.call("delete_range", range)
         #expect(!r.bad && r.text.contains("taken back first"), "\(r.text)")

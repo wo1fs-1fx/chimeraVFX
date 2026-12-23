@@ -202,7 +202,7 @@ public final class MCPServer: @unchecked Sendable {
     private func takeBack(_ what: String, _ project: JSON, _ who: String) -> Bool {
         func send(_ op: JSON) -> CommandResult { run(["op": op, "project": project], who) { _, _ in } }
         let r = send("undo")
-        if r.ok, !r.message.hasPrefix("Undid: \(what)") || r.message.contains(" (by ") { _ = send("redo"); return false }
+        if r.ok, !r.message.hasPrefix("Undid: \(what)") || Echo.others(r.message) { _ = send("redo"); return false }
         return r.ok
     }
 
