@@ -193,6 +193,38 @@ import VFXCore
         }
     }
 
+    /// A property sent as an effect takes everything along: values as values, times as times, and what isn't said is what the clip has now.
+    @Test func propertiesSentAsEffects() throws {
+        let b = try Bench.colors()
+        func keys(_ effect: String, _ settings: JSON, _ prop: String = "scale", on clip: ID = "c1") throws -> [[Double]] {
+            let r = b.ok(["op": "add_effect", "clip": .string(clip), "effect": .string(effect), "settings": settings]), q = try b.clip(clip).prop(prop)
+            #expect(r.warnings.first?.contains("“\(effect)” is no effect") == true, "\(r.all)")
+            b.ok(["op": "undo"])
+            func n(_ v: Value) -> Double { prop == "scale" || prop == "position" ? v.point.x : v.number }
+            return q.keys.isEmpty ? [[n(q.value)]] : q.keys.map { [$0.t, n($0.v)] }
+        }
+        // (In a new order in each process: a duration was the goal of every other one.)
+        #expect(try keys("zoom", ["scale": 1.5, "duration": 1, "ease": "easeInOut"]) == [[0, 100], [1, 150]] && keys("zoom", ["to": 120, "duration": 1, "ease": "linear"]) == [[0, 100], [1, 120]])
+        #expect(try keys("rotate", ["angle": 90, "duration": 1, "ease": "linear"], "rotation") == [[0, 0], [1, 90]] && keys("position", ["x": 100, "y": 50, "duration": 1], "position") == [[0, 0], [1, 100]])
+        #expect(try keys("zoom", ["scale": 120, "start": 0, "end": 1]) == [[0, 100], [1, 120]] && keys("zoom", ["from": 100, "to": 120, "start": 0.5, "duration": 1]) == [[0.5, 100], [1.5, 120]])
+        #expect(try keys("zoom", ["scale": 120, "from": 1, "to": 2]) == [[1, 100], [2, 120]] && keys("zoom", ["start_scale": 1, "end_scale": 1.2]) == [[0, 100], [2, 120]] && keys("zoom", ["scale": 120, "direction": "out"]) == [[0, 120], [2, 100]])
+        #expect(try keys("zoom", ["amount": 20]) == [[120]] && keys("zoom", ["amount": 20, "ease": "easeInOut"]) == [[0, 100], [2, 120]] && keys("transparency", ["transparency": 100, "start": 0, "duration": 1], "opacity") == [[0, 100], [1, 0]])
+        b.ok(["op": "set", "clip": "c2", "scale": 40])
+        #expect(try keys("scale", ["scale": 50, "ease": "linear"], on: "c2") == [[0, 40], [2, 50]] && keys("zoom", ["amount": 20], on: "c2") == [[48]])
+        // Without a value it is asked for, and the times stay in the call.
+        b.no(["op": "add_effect", "clip": "c1", "effect": "zoom", "settings": ["duration": 1, "ease": "linear"]], "\"property\": \"scale\", \"to\": 120, \"duration\": 1, \"ease\": \"linear\"}")
+        b.no(["op": "add_effect", "clip": "c1", "effect": "opacity", "settings": ["start": 0.5, "end": 1.5]], "\"to\": 50, \"start\": 0.5, \"end\": 1.5}")
+        // What else was given goes along, for the clips that were named.
+        b.ok(["op": "add_effect", "clip": "all", "except": "c2", "effect": "opacity", "settings": ["opacity": 30, "blend": "screen"]])
+        let r = b.ok(["op": "add_effect", "clip": "c3", "effect": "zoom", "settings": ["scale": 120, "duration": 1, "blend": "add", "sparkle": 3]])
+        #expect(try b.comp.clips.filter { $0.prop("opacity").value.number == 30 }.count == 5 && b.clip("c2").blend == .normal && b.clip("c1").blend == .screen && b.clip("c3").blend == .add && b.clip("c3").prop("scale").keys.count == 2 && r.warnings[0].contains("“sparkle” was ignored"), "\(r.all)")
+        let t = try Bench.trip(), k = t.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        t.ok(["op": "add_effect", "clip": .string(k), "effect": "speed", "settings": ["factor": 2, "ease": "linear"]])
+        #expect(try t.clip(k).speed == 2)
+        t.ok(["op": "set", "clip": .string(k), "muted": true]); t.ok(["op": "set_effect", "clip": .string(k), "effect": "mute", "enabled": false])
+        #expect(try !t.clip(k).muted)
+    }
+
     /// Settings for an effect that isn't there yet put it there; one that is somewhere else is told.
     @Test func settingsBringTheirEffect() throws {
         let b = try Bench.colors(), r = b.ok(["op": "set_effect", "clip": "c2", "effect": "vhs", "settings": ["tracking": 80]])
