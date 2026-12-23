@@ -71,6 +71,13 @@ import VFXCore
         _ = try play(["media": song, "before": "c3"], "-1: x 3-4")
         #expect(try play(["media": song, "before": "c1"], "-1: x 0-1").contains("Nothing can start before 0, so it starts at 0."))
         _ = try play(["before": "c3", "how": "overwrite"], "0: c1 0-2, c2 2-3, x 3-4, c3 4-6, c4 6-8, c5 8-10")
+        // Several end there together, one after the other.
+        let films = JSON.array([beach, .string(Material.sunset.path)]), sounds = JSON.array([song, .string(Material.voice.path)])
+        for (call, lane, at) in [(["media": films, "lane": 1], 1, 3), (["media": films, "how": "connect"], 1, 3), (["media": films, "how": "overwrite"], 0, 3), (["media": sounds], -1, 3), (["media": .array([beach, song, .string(Material.sunset.path)]), "lane": 1], 1, 3), (["media": films], 0, 4)] as [([String: JSON], Int, Double)] {
+            let r = b.ok(.object(["op": "add_clip", "duration": 0.5, "before": "c3"].merging(call) { $1 })), new = try r.clips.prefix(2).map(b.clip), c3 = try b.clip("c3")
+            #expect(new.map(\.start) == [at, at + 0.5] && new.allSatisfy { $0.lane == lane } && c3.start == (at == 4 ? 5 : 4) && c3.duration == 2, "\(call): \(r.all)")
+            b.ok(["op": "undo"])
+        }
         _ = try play(["op": "add_generator", "media": .null, "generator": "aurora", "at": 4, "how": "insert"], "0: c1 0-2, c2 2-4, x 4-5, c3 5-7, c4 7-9, c5 9-11")
         // Why it is somewhere else is what it says, and the call puts it there.
         #expect(try play(["at": 3, "how": "append"], "0: \(row), x 10-11").contains("“append” puts it at the end, so it starts at 0:10.00. To have it over the others at 0:03.00: move {"))
@@ -1046,8 +1053,9 @@ import VFXCore
         ] as [(JSON, Int, String)] {
             let r = b.ok(j).all, way = #"trim {"clip": "\#(g)", "duration": \#(long)}"#
             #expect(r.contains("\(g) “Middle” runs 6 s, but the group it plays is ") && r.contains("\(what) → \(way)") && r.contains("“Middle” is 0:0\(long).00 long") && !r.contains("The timeline is"), "\(r)")
-            #expect(b.ok(["op": "check"]).message.contains(way) == (long < 6))
-            #expect(b.run(.string(way)).ok)
+            let check = b.ok(["op": "check"]).message
+            #expect(check.contains(way) == (long < 6) && check.contains(" in \(g) “Middle” (\(g) plays only 0:00.00–0:06.00 of that group)") == (long > 6), "\(check)")
+            #expect(b.run(.string(way)).ok && !b.ok(["op": "check"]).message.contains("plays only"))
             #expect(try Editing.outgrown(b.project).isEmpty && b.clip(g).duration == Double(long) && b.comp.duration == Double(4 + long), "\(j.string())")
             b.ok(["op": "undo", "steps": 2])
         }
@@ -1069,6 +1077,16 @@ import VFXCore
             #expect(try says.hasSuffix("s.") || Editing.outgrown(b.project).isEmpty)
             while try b.comp.duration != 10 || b.clip(g).duration != 6 || b.clip(g).reversed || b.clip(g).locked || b.project.comps.last?.clips.count != 3 { b.ok(["op": "undo"]) }
         }
+        #expect(b.ok(["op": "add_markers", "comp": inside, "at": 20]).all.contains("“Middle” ends at 0:06.00, so 0:20.00 is after its end."))
+        // A batch that makes the group tells it, too, also in a project that it makes. Not where its clip is given another length there.
+        let red: JSON = ["op": "add_solid", "color": "red", "duration": 3], more = JSON.object((red.object ?? [:]).merging(["comp": "Two"]) { $1 }), two: JSON = ["op": "group", "clip": "all", "name": "Two"], says = #"“Two” runs 3 s, but the group it plays is 6 s long now, so what comes after 0:03.00 in it is never seen. → trim {"clip": "c"#
+        for (steps, told) in [([["op": "create_project", "name": "New"], red, two, more], true), ([["op": "create_project", "name": "Next"], red, two, more, ["op": "trim", "clip": "Two", "duration": 6]], false), ([["op": "create_project", "name": "Last"], red, two, ["op": "trim", "clip": "Two", "duration": 1]], false)] as [([JSON], Bool)] {
+            let r = b.engine.run(["op": "batch", "ops": .array(steps)], who: "tester")
+            #expect(r.ok && r.all.contains(says) == told && r.all.contains("the group it plays") == told, "\(r.all)")
+        }
+        let own = try Bench.trip()
+        own.ok(red)
+        #expect(own.ok(["op": "batch", "ops": .array([two, more])]).all.contains(says))
         let f = try Bench.full(), s = f.ok(["op": "group", "clip": .string(f.ok(["op": "split", "clip": "c6", "at": 10]).data["clips"]?.strings?.joined(separator: ", ") ?? ""), "name": "Sounds"]).clip
         let half = try #require(f.project.comps.first { $0.name == "Sounds" }?.clips.last?.id)
         #expect(f.ok(["op": "delete_clips", "clip": .string(half)]).all.contains(#"“Sounds” runs 19 s, but the group it plays is only 10 s long, so nothing is heard in its last 9 s. → trim {"clip": "\#(s)", "duration": 10}"#))

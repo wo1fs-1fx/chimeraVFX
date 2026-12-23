@@ -690,10 +690,13 @@ final class Draft {
     /// What was put in and waits for beats or sound that no step brought.
     var waiting: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in e.base == e.now ? [] : Effects.waiting(e.now, since: e.base).map { $0.item(e.now).line } } }
 
+    /// How long the groups were that a step made, by project and composition.
+    var groups: [ID: [ID: Double]] = [:]
+
     /// Words that all of it together put over others, what it hides, and what goes on after the last picture now.
     var left: [String] {
-        entries.sorted { $0.key < $1.key }.flatMap { _, e -> [String] in
-            let grown: [String] = e.base.map { Editing.outgrown(e.now, since: $0).map(\.line) + Editing.shortened(e.now, since: $0) } ?? []
+        entries.sorted { $0.key < $1.key }.flatMap { id, e -> [String] in
+            let grown: [String] = Editing.outgrown(e.now, since: e.base, made: groups[id] ?? [:]).map(\.line) + (e.base.map { Editing.shortened(e.now, since: $0) } ?? [])
             return (e.base.map { Check.crossed(e.now, since: $0) + Check.leftBehind(e.now, since: $0) } ?? []) + Check.buried(e.now, since: e.base) + Check.outlasting(e.now, since: e.base) + grown
         }
     }

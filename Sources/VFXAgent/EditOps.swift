@@ -292,10 +292,10 @@ enum Editing {
     static func called(_ c: Comp, _ p: Project) -> String { c.id == p.main ? "The timeline" : "“\(c.name)”" }
 
     /// The clip that plays a group stays as long as it is when the group gets longer or shorter: what is new at the end is never seen then, or the last
-    /// picture stands still. With `old` only what has changed since.
-    static func outgrown(_ p: Project, since old: Project? = nil) -> [Check.Item] {
+    /// picture stands still. With `old` only what has changed since. `made`: how long groups were that didn't exist then.
+    static func outgrown(_ p: Project, since old: Project? = nil, made: [ID: Double] = [:]) -> [Check.Item] {
         p.comps.filter { $0.id != p.main }.flatMap { c -> [Check.Item] in
-            let was = old?.comp(c.id)?.duration, e = c.frame, isSound = !c.clips.contains { $0.kind != .audio }
+            let was = old?.comp(c.id)?.duration ?? made[c.id], e = c.frame, isSound = !c.clips.contains { $0.kind != .audio }
             if let was, abs(was - c.duration) < e / 2 { return [] }
             return p.comps.flatMap { o in o.clips.filter { $0.kind == .comp && $0.comp == c.id && $0.enabled && !$0.hasTimeCurve }.compactMap { k -> Check.Item? in
                 let end = k.sourceIn + k.sourceDuration, long = (c.duration - k.sourceIn) / k.speed, isLong = end > c.duration + e, rest = Show.seconds(k.duration - max(0, long)), side = k.reversed ? "first" : "last"
@@ -1439,6 +1439,7 @@ enum Editing {
                 throw CommandError("\(Finder.some(locked)) \(one ? "is" : "are") locked and in that stretch. \(isWay ? "To cut around \(one ? "it" : "them"): \(f.offer("delete_range", ["from": .number(a.tidy), "to": .number(end.tidy), "keep": .string(stay)])). Or unlock" : "Unlock") \(one ? "it" : "them"): \(f.unlock(locked)).")
             }
             gone = Timeline.deleteRange(a, end, keep: keep, comp: f.comp.id, in: &p).map { "the transition between \($0.left) and \($0.right)" }
+            Structure.mend(Timeline.transitions(f.comp), f.comp.id, in: &p)
             held = f.comp.clips.filter { $0.lane == 0 && keep.contains($0.id) && $0.start < end && $0.end > a }
             kept = keep.intersection(named).sorted { (Int($0.dropFirst()) ?? 0) < (Int($1.dropFirst()) ?? 0) }
             spare = f.comp.clips.filter { keep.contains($0.id) && $0.start < end - f.comp.frame / 2 && $0.end > a + f.comp.frame / 2 }
@@ -1668,6 +1669,7 @@ enum Editing {
             return ((k.id, n.id, list.count, c.id, p), list.count == 1 ? "Group “\(list[0].name)”" : "Group \(list.count) clips")
         }
         let k = p.comp(comp)?.clip(id)
+        call.draft?.groups[p.id, default: [:]][inner] = p.comp(inner)?.duration
         Edits.tellMoved(call.base?.comp(comp), p.comp(comp), call)
         // (A transition goes on beyond the cut. There a group has nothing, where its clips had more of their files.)
         if let k, let c = p.comp(comp), let old = call.base, let was = old.comp(comp), case let all = Timeline.transitions(c).filter({ $0.from != nil && $0.to != nil }) {

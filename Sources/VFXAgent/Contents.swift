@@ -36,7 +36,7 @@ enum Contents {
             let list = q.comp.clips.filter { why[$0.id] != nil }, reasons = list.compactMap { why[$0.id] }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
             return reasons.map { w in "\(Finder.some(list.filter { why[$0.id] == w }, 5))\(q.name) (\(w))" }
         }
-        for (how, list) in [("seen", places.flatMap { lost($0, $0.unseen) }), ("heard", places.flatMap { lost($0, $0.unheard) })] where !list.isEmpty { out.append("There, but not \(how): \(some(list) { $0 })") }
+        for (how, list) in [("seen", places.flatMap { lost($0, $0.unseen) } + outside(places, sound: false)), ("heard", places.flatMap { lost($0, $0.unheard) } + outside(places, sound: true))] where !list.isEmpty { out.append("There, but not \(how): \(some(list) { $0 })") }
         return out.map { "- \($0)." }.joined(separator: "\n")
     }
 
@@ -88,6 +88,17 @@ enum Contents {
             i += 1
         }
         return out
+    }
+
+    /// What is in a group at a time that no clip plays of it.
+    private static func outside(_ places: [Place], sound: Bool) -> [String] {
+        var told: Set<ID> = []
+        return places.count >= 200 ? [] : places.compactMap { q in
+            guard let k = q.group, told.insert(q.comp.id).inserted else { return nil }
+            let there = Set(places.filter { $0.comp.id == q.comp.id }.flatMap(\.on).map(\.id)), mattes = Set(q.comp.clips.compactMap { $0.matte?.clip }), off = sound ? q.unheard : q.unseen
+            let list = q.comp.clips.filter { ($0.kind == .audio) == sound && $0.enabled && $0.kind != .null && !Timeline.isGap($0) && !there.contains($0.id) && !mattes.contains($0.id) && off[$0.id] == nil }.sorted { $0.start < $1.start }
+            return list.isEmpty ? nil : "\(Titles.some(list, q.comp, 5).text)\(q.name) (\(k.id) plays only \(Show.span(k.sourceIn, k.sourceIn + k.sourceDuration)) of that group)"
+        }
     }
 
     /// What is written in one of them. A title counts once, with all of its words.

@@ -101,7 +101,7 @@ enum Structure {
                 for (i, x) in list.enumerated() { try add(x, list.count > 1 && !name.isEmpty ? "\(name) \(i + 1)" : name, kind) }
             }
             guard !out.isEmpty else { throw CommandError("There is no time in \(Read.quoted(call["markers"] ?? call["at"] ?? .null)), so nothing was marked. \(call.example(without: "at", "markers"))") }
-            if let t = out.map(\.t).max(), t > f.comp.duration + f.comp.frame { call.warn("The timeline ends at \(Show.time(f.comp.duration)), so \(Show.time(t)) is after its end.") }
+            if let t = out.map(\.t).max(), t > f.comp.duration + f.comp.frame { call.warn("\(Editing.called(f.comp, p)) ends at \(Show.time(f.comp.duration)), so \(Show.time(t)) is after its end.") }
             p.edit(f.comp.id) { c in c.markers += out; c.markers.sort { $0.t < $1.t } }
             return (out, out.count == 1 ? "Add a marker" : "Add \(out.count) markers")
         }
@@ -346,6 +346,17 @@ enum Structure {
         }.map(\.id))
     }
 
+    /// Where a stretch of time was taken out: two clips that still meet keep the transition between them, and so does an end that is still one.
+    static func mend(_ had: [TransitionWindow], _ comp: ID, in p: inout Project) {
+        for w in had {
+            let starts = w.to != nil
+            guard let c = p.comp(comp), let k = c.clip(w.to ?? w.from), (starts ? k.transitionIn : k.transitionOut) == nil, case let o = Timeline.neighbor(k, after: !starts, in: c), o?.id == (starts ? w.from : nil), o?.transitionOut == nil else { continue }
+            var t = w.transition
+            t.duration = min(t.duration, k.duration, o?.duration ?? .infinity)
+            Edits.change(k.id, comp, in: &p) { if starts { $0.transitionIn = t } else { $0.transitionOut = t } }
+        }
+    }
+
     static func silence(_ call: Call) throws -> CommandResult {
         let before = try call.project(), f = try call.finder(before), named = call.has("clip")
         // Whoever speaks is meant, wherever that lies. When nobody does, it is the sound of the main lane, or what a podcast has: nothing else.
@@ -410,7 +421,11 @@ enum Structure {
             Speech.remember(known, in: &p)
             let safe = Timeline.together(keep, in: c)
             if let shut = c.clips.first(where: { k in (k.locked || c.lane(k.lane).locked) && !safe.contains(k.id) && out.contains { $0.1 > k.start && $0.0 < k.end } }) { throw CommandError("\(shut.label) is locked and lies over pauses that would be cut. Unlock it, or name it in “keep”.") }
-            for r in out.reversed() { Timeline.cutOut(r.0, r.1, keep: keep, whole: whole, comp: c.id, in: &p) }
+            for r in out.reversed() {
+                let had = p.comp(c.id).map { Timeline.transitions($0) } ?? []
+                Timeline.cutOut(r.0, r.1, keep: keep, whole: whole, comp: c.id, in: &p)
+                mend(had, c.id, in: &p)
+            }
             let now = p.comp(c.id) ?? c, seen = Edits.pictureEnd(now), end = seen > 0 ? seen : now.clips.filter { !keep.contains($0.id) }.map(\.end).max() ?? 0
             for k in beds where k.start < end && k.end > end + c.frame && k.end <= c.duration + c.frame { Timeline.trim(k.id, atStart: false, to: end, ripple: false, comp: c.id, in: &p) }
             // A picture that lay over little more than a pause would only flash now.
@@ -434,7 +449,7 @@ enum Structure {
         }
         if cuts == 0 { return CommandResult("No pause of \(Show.seconds(minimum)) or more was found in \(Finder.some(voices))\(voices.allSatisfy(silent) ? ": nobody talks in \(voices.count == 1 ? "it" : "them")." : (below.isEmpty ? ". “threshold” -30 finds more, “minimum” 0.3 shorter ones." : "."))\(notes.joined())", data: ["cuts": 0]) }
         if let c { Edits.tellMet(f.comp, c, call) }
-        return CommandResult("Cut \(Read.count(cuts, "pause")) out (\(Show.seconds(gone))): the timeline went from \(Show.time(old)) to \(Show.time(c?.duration ?? 0)).\(notes.joined())", data: ["cuts": .num(cuts), "seconds": .number(gone.tidy), "ends": .list(ends.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
+        return CommandResult("Cut \(Read.count(cuts, "pause")) out (\(Show.seconds(gone))): \(f.whole("the timeline")) went from \(Show.time(old)) to \(Show.time(c?.duration ?? 0)).\(notes.joined())", data: ["cuts": .num(cuts), "seconds": .number(gone.tidy), "ends": .list(ends.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
     }
 
     // MARK: Other shapes

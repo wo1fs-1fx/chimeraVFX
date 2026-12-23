@@ -817,16 +817,16 @@ import VFXRender
         b.ok(["op": "add_text", "text": "Hello", "at": 1, "duration": 2])
         b.ok(["op": "add_text", "text": "Late", "at": 5, "duration": 1])
         b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end", "fadeOut": 2])
-        let c = try b.comp, blue = c.clips[0].id, song = try #require(c.clips.first { $0.kind == .audio }), hello = try #require(c.clips.first { $0.says == "Hello" }?.id)
+        let c = try b.comp, blue = c.clips[0].id, song = try #require(c.clips.first { $0.kind == .audio }), hello = try #require(c.clips.first { $0.says == "Hello" }?.id), late = try #require(c.clips.first { $0.says == "Late" }?.label)
         b.ok(["op": "group", "clip": "all", "name": "Everything"])
         let k = try b.comp.clips[0], g = k.label
         var r = b.ok(["op": "check", "quick": true]).message
         for w in ["- Pictures: \(g) 6 s (with \(blue) “Blue” in it).", "“Hello” (\(hello) in \(g)) 0:01.00–0:03.00", "“Late”", "\(song.label) in \(g) 0:00.00–0:06.00 (fading out in its last 2 s)."] { #expect(r.contains(w), "\(w): \(r)") }
         #expect(try b.ok(["op": "read_project"]).data["lacks"]?.array?.isEmpty ?? false)
-        // Only what is shown of the group counts, and not what is heard of a silent one.
+        // Only what is shown of the group counts, and what isn't is named. Nor counts what is heard of a silent one.
         b.ok(["op": "trim", "clip": "all", "duration": 4]); b.ok(["op": "move", "clip": "all", "to": 1, "lane": 1]); b.ok(["op": "add_solid", "color": "green", "duration": 6, "at": 0, "lane": 0])
         r = b.ok(["op": "check", "quick": true]).message
-        #expect(r.contains("“Hello” (\(hello) in \(g)) 0:02.00–0:04.00.") && !r.contains("“Late”") && r.contains("\(song.label) in \(g) 0:01.00–0:05.00."), "\(r)")
+        #expect(r.contains("“Hello” (\(hello) in \(g)) 0:02.00–0:04.00.") && r.contains("- There, but not seen: \(late) in \(g) (\(k.id) plays only 0:00.00–0:04.00 of that group).") && r.contains("\(song.label) in \(g) 0:01.00–0:05.00."), "\(r)")
         // Backwards the end comes first: “Late” from 5 to 6 s is seen in the first second.
         b.ok(["op": "trim", "clip": .string(k.id), "duration": 6]); b.ok(["op": "reverse", "clip": .string(k.id)])
         r = b.ok(["op": "check", "quick": true]).message

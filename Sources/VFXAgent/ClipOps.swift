@@ -126,7 +126,8 @@ struct Spot {
 
     /// Puts a clip where the arguments say, or where its kind usually goes. Explains what turned out differently from what was asked.
     /// - Parameter hides: It fills the frame, so words that are there have to stay in front of it.
-    static func place(_ clip: Clip, _ usual: Usual, hides: Bool = false, _ call: Call, _ f: Finder, in p: inout Project) throws -> Clip {
+    /// - Parameter long: How long it is with those that follow it: before another clip they end together.
+    static func place(_ clip: Clip, _ usual: Usual, hides: Bool = false, long: Double? = nil, _ call: Call, _ f: Finder, in p: inout Project) throws -> Clip {
         guard let c = p.comp(home(call, f).id) else { return clip }
         let given = try way(call), row = Edits.pictureEnd(c)
         var k = clip
@@ -149,7 +150,7 @@ struct Spot {
             k.lane = lane ?? (isBelow ? -1 : isOver ? 1 : a.lane)
             how = how ?? (k.lane == a.lane ? "insert" : "connect")
             // (Only what goes in between the two moves that clip on. All else ends where it begins.)
-            k.start = call.has("after") ? a.end : how == "append" || how == "insert" && k.lane == a.lane ? a.start : a.start - k.duration
+            k.start = call.has("after") ? a.end : how == "append" || how == "insert" && k.lane == a.lane ? a.start : a.start - (long ?? k.duration)
             if k.start < -1e-6 { call.warn("Nothing can start before 0, so it starts at 0."); k.start = 0 }
         } else if let t {
             k.start = t
@@ -639,6 +640,20 @@ public enum Adding {
             // A small picture, one that shows what is below, or somebody cut out may well be meant to lie over the words.
             let hides = try !more.contains { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) } && !Effects.wanted(call).contains { Words.known($0.name, [.filter])?.category == .key }
             let isPlaced = more.contains { ["scale", "size", "position", "pos", "x", "y", "width", "height"].contains(Easing.key($0.name)) }
+            // Before a clip all of them end together. (Each can have a length of its own.)
+            var long: Double?
+            if call.has("before"), others.count > 1 {
+                var q = p
+                let told = call.warnings, asked = call["duration"], each = asked.map(Read.several) ?? []
+                defer { if let asked { call.put(asked, as: "duration") }; call.hush(to: told) }
+                for (i, x) in items.enumerated() where others.contains(where: { $0.id == x.id && $0.path == x.path }) {
+                    if each.count == items.count { call.put(each[i], as: "duration") }
+                    let m = Edits.media(x, in: &q)
+                    var k = Edits.clip(m, id: "", f.comp)
+                    try source(&k, m, call, f)
+                    long = (long ?? 0) + f.comp.snapToFrame(k.duration)
+                }
+            }
             // It fills the frame as it was done with the others that were there, or the bars are told.
             func frame(_ k: Clip, _ m: MediaItem, in p: inout Project) {
                 var k = k
@@ -675,7 +690,7 @@ public enum Adding {
                     let free = try k.lane != 0 && ["connect", nil].contains(Spot.way(call)) || k.lane != 0 && Timeline.isFree(k.lane, k.start, k.end, in: p.comp(comp) ?? f.comp)
                     placed = try replaces ? Spot.overwrite(k, call, f, in: &p) : p.edit(comp) { Timeline.place(k, free ? .free : .insert, in: &$0) } ?? k
                     if hides, m.kind != .audio, placed.lane != was.lane || !call.has("lane") { Spot.slideUnder(ids + [placed.id], from: call.has("lane") ? was.lane : 1, call.has("lane") ? .on : .front, call, comp, in: &p); placed = p.comp(comp)?.clip(placed.id) ?? placed }
-                } else { placed = try Spot.place(k, m.kind == .audio ? .sound : .main, hides: hides && m.kind != .audio, call, f, in: &p) }
+                } else { placed = try Spot.place(k, m.kind == .audio ? .sound : .main, hides: hides && m.kind != .audio, long: long, call, f, in: &p) }
                 last = placed.id
                 ids.append(placed.id)
                 if !isPlaced { frame(placed, m, in: &p) }

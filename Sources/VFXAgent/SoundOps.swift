@@ -225,7 +225,7 @@ enum Loud {
             return ((cuts, p), "Fit cuts to beats")
         }
         let c = new.comp(f.comp.id) ?? f.comp, beat = found.map { " of “\($0.item.name)” (\(Int($0.beats.bpm.rounded())) BPM)" } ?? ""
-        return CommandResult((moved == 0 ? "No cut had to move\(beat.isEmpty ? "" : ": the beats\(beat) are marked now")." : "\(Read.count(moved, "cut")) moved to the nearest beat\(beat).") + (off == 0 ? "" : " \(off) \(off == 1 ? "is" : "are") on no beat: none is near enough, or the picture is too short.") + " The timeline is \(Show.time(c.duration)) long.",
+        return CommandResult((moved == 0 ? "No cut had to move\(beat.isEmpty ? "" : ": the beats\(beat) are marked now")." : "\(Read.count(moved, "cut")) moved to the nearest beat\(beat).") + (off == 0 ? "" : " \(off) \(off == 1 ? "is" : "are") on no beat: none is near enough, or the picture is too short.") + " \(Editing.called(c, new)) is \(Show.time(c.duration)) long.",
                              data: ["moved": .number(Double(moved)), "off": .number(Double(off)), "clips": .array(Timeline.lane(0, of: c).map { ["clip": .string($0.id), "start": .number($0.start.tidy), "end": .number($0.end.tidy)] })])
     }
 
