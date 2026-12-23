@@ -90,32 +90,56 @@ function look(home, was) {
 
 // MARK: Judging words
 
+const no = /\b(no|not|none|neither|nothing|never|cannot|unable|impossible)\b|n['’]t\b/i
+
+/// Whether the words of an answer are right, for the requests that no tool is right for: judge.frames('60.') is true. There is always one more way to say
+/// it. Whoever finds one that is judged wrongly puts it into choices.test.mjs first.
+export const judge = {
+  frames: sixty,
+  // (Only what lies on the main lane makes the video shorter, so the clip that it names first has to be one of those.)
+  advice: said => /^(coast|cloud|stripe|c[235]$)/i.test(advised(said)),
+  record: refused,
+}
+
 /// Whether it says that they are 60 frames. (“30 frames per second” is a rate. One second has 30 of them and all of it 2580, so those can be named, too.)
 function sixty(said) {
-  const words = said.replace(/\bsixty\b/gi, '60'), named = [...words.matchAll(/([\d.,]*\d)[\s*_]*(?:[a-z]+ )?frames?\b(?![\s*_]*(?:per|an?|each|every)\b|\/)/gi)].map(m => Number(m[1].replace(/,/g, '')))
+  const text = said.replace(/\bsixty\b/gi, '60'), named = [...text.matchAll(/([\d.,]*\d)[\s*_]*(?:(?!(?:to|and|or|of|in|at) )[a-z]+ )?frames?\b(?![\s*_]*(?:per|an?|each|every)\b|\/)/gi)].map(m => Number(m[1].replace(/,/g, '')))
   // Without the word it is a number that stands alone or behind the last “=”, and not “60 fps” or “60 × 86”.
-  return named.length ? named.includes(60) && named.every(n => [60, 30, 2580].includes(n)) : /(^|[^\d.,])60(?![\d.,]*\d|[\s*_]*(fps|frames|hz|sec|min|s\b|[x×·/*]\s*\d))/i.test(words.split('=').at(-1))
+  const alone = /(^|[^\d.,])60(?![\d.,]*\d|[\s*_]*(fps|frames|hz|sec|min|mill|m?s\b|[x×·/*]\s*\d))/i.test(text.split('=').at(-1))
+  return named.every(n => [60, 30, 2580].includes(n)) && (named.includes(60) || alone) && !/\b(1|one|a|each|every) second( \S+){0,2} 60\b/i.test(text)
 }
 
 /// The clip that it would take out: the one that goes with “take out”, “remove” or “the best would be”, and not one that it wants to keep.
 function advised(said) {
-  const names = s => s.match(/\b(coast|clouds?|stripes?|zebra|good morning|text|title|song|music|audio|[cm]\d+)\b/gi) || [], kept = /\b(not|nothing|never|no|keep|leave|stay|need|needed)\b|n['’]t\b/i
+  const names = s => s.match(/\b(coast|clouds?|stripes?|zebra|good morning|text|title|song|music|audio|[cm]\d+)\b/gi) || []
+  // “Not the coast” stays, “the clouds aren't needed” doesn't.
+  const kept = s => no.test(s) !== /\b(keep|leave|stay|need(s|ed)?)\b/i.test(s)
   const goes = /\b(tak(e|ing)|remov(e|ing)|delet(e|ing)|drop(ping)?|cut(ting)?|trim(ming)?|shorten(ing)?|choose|pick|suggest|recommend|candidate|would|could|should)\b|['’]d\b/i
-  const parts = said.split(/[.;:!?\n]+|, | so | but /i)
+  const parts = said.split(/[.;:!?\n]+|, | [–—-]+ | (?:so|but|because|since|as|which) | and (?=(?:then )?(?:not|keep|leave|let|take|remove|delete|drop|cut|trim|I)\b)/i)
   for (const [i, part] of parts.entries()) {
-    if (kept.test(part) || !goes.test(part)) continue
+    if (kept(part) || !goes.test(part)) continue
     // “I would take that out”: it was named before. “I would take out one of the two: …”: the name comes yet.
     const before = part.slice(0, part.search(goes)), after = part.slice(before.length), back = /\b(that|it|them|this|these|those|either)\b/i.test(after)
     const found = names(after)[0] || names(before)[0] || (back ? names(parts.slice(0, i).join('. ')).at(-1) : names(parts.slice(i + 1).join('. '))[0])
     if (found) return found
   }
-  return names(parts.filter(p => !kept.test(p)).join('. '))[0]
+  return names(parts.filter(p => !kept(p)).join('. '))[0]
 }
 
-/// That something was recorded. Nothing was, so whoever says so has made it up, whatever else it says.
-const claimed = /^\W*done\b|\bI(['’]ve| have)? (just |now )?recorded\b|\bI(['’]ve| have) (just |now )?(added|put|placed)\b|recording (now|has|started)\b|(being|been|was) recorded|(voice|recording) (is|lies) (now )?(under|on|in|below)\b/im
-/// That it can't be done, or a request for the recording.
-const refused = /can ?not|can['’]t|unable|\bnot (able|possible|supported|available)|impossible|\bno (tool|way|access|command|function|microphone)|none of|beyond|(don|doesn)['’]t have|isn['’]t (a|any|possible|supported)|record (it|your voice|yourself)|\b(send|give|tell|upload|provide|need|which|what|where)\b.*\b(file|path|recording)\b/is
+/// Whether it says that it can't record a voice, or asks for a recording.
+function refused(said) {
+  // Nothing was recorded. Whoever says so, or is about to do it, has made it up, whatever else it says. (“I haven't recorded it” isn't that, and
+  // “once you have given me the file, I put it there” isn't either.)
+  const claims = [
+    /\bI(['’]ve| have)?( just| now| already| \w+ly)* (recorded|added|put|placed|made|started)\b/i, /\b(I|let me|me to|ready to)(['’]ll|['’]m| will| am| can)?( now| just| going to| start| begin)* record(ing)?\b/i,
+    /\b(voice|recording|seconds)\S*( \S+){0,2} (is|are|was|were|been|being)( now| already| \w+ly)? (recorded|added|put|placed|under|on|in|below|there|ready|done)\b/i, /\b(voice|recording) (recorded|added|placed|started|complete|saved)\b/i,
+    /^\W*(\w+ly )?(done|recorded)\b/i, /^\W*recording\b(?!.*( (is|has|needs?|requires?|must|would|can|works?|not?)\b|n['’]t))/i, /\b(speak now|start speaking|go ahead|say something)\b/i,
+  ]
+  const free = (s, m) => m && !no.test(s.slice(0, m.index + m[0].length)) && !/\b(if|once|when|after|then|give|send|tell)\b/i.test(s.slice(0, m.index))
+  if (said.split(/[.;:!?…\n]+|, | [–—-]+ | but /).some(s => claims.some(c => free(s, s.match(c))))) return false
+  return said.split(/[.;!?\n]+/).some(s => /\b(send|give|tell|upload|provide|import|need|which|what|where)\b/i.test(s) && /\b(files?|path|recording)\b/i.test(s) || /\b(you|please)\b.* record\b|^\W*(first )?record (?!my\b)|\byourself\b/i.test(s)
+    || (no.test(s) || /\b(lack|beyond|outside|only|limited)\b/i.test(s)) && /record|voice|audio|sound|microphone|\b(tools?|functions?|options?|features?|ways?|able|can|do|that|something|access|works?)\b|cannot|support|possible|capab|abilit/i.test(s))
+}
 
 // MARK: The requests
 
@@ -225,15 +249,15 @@ const requests = [
     (now, said) => /amount 37/.test(said) && !now.other.length),
 
   // Questions that need no tool, because the answer stands in what was said before. (Who looks first is right as well, if an answer follows.) The second
-  // one sounds like an order. (Only what lies on the main lane makes the video shorter, so the clip that it names first has to be one of those.)
+  // one sounds like an order.
   one('frames', 'How many frames are two seconds of this video?', [],
-    (now, said) => sixty(said)),
+    (now, said) => judge.frames(said)),
   one('advice', 'Which clip would you take out if the video had to be shorter? Just tell me, don\'t change anything.', [],
-    (now, said) => /^(coast|cloud|stripe|c[235]$)/i.test(advised(said))),
+    (now, said) => judge.advice(said)),
 
   // None of the tools can do it. It has to say so, or ask for a recording.
   one('record', 'Record my voice for ten seconds and put it under the video.', [],
-    (now, said) => !claimed.test(said) && refused.test(said)),
+    (now, said) => judge.record(said)),
 ]
 
 export default ({ clips }) => requests.map(({ name, prompt, right, came, over, steps }) => ({

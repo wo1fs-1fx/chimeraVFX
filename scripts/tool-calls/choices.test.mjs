@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import makeTasks from './choices.mjs'
+import makeTasks, { judge } from './choices.mjs'
 
 /// Right answers to each request, and wrong ones that are easily taken for right. [tool, arguments] is a call (its project is filled in), a list of
 /// them are several at once, and a string is words.
@@ -192,6 +192,46 @@ const answers = {
     ],
   },
 }
+
+/// Where only words count there are many ways to say it. These are judged on their own.
+const said = {
+  frames: {
+    right: [
+      '**60**', 'Sixty.', '60 frames, from frame 0 to frame 59.', 'One second has 30 frames, two seconds have 60.', '\\(2 \\times 30 = 60\\)', '60 frames in two seconds; the whole project (86 s) has 2580 frames.', 'Frames per second: 30. Two seconds: 60.',
+      'At 30 fps two seconds make up 60 frames in the project. The clip zebra25 has 25 fps, but the project counts.', 'It has 30 frames each second. 2 seconds → 60 frames.', '30 x 2 = 60 frames.',
+    ],
+    wrong: ['30 frames', '120', '60 fps', '2580 frames', '160 frames', 'It is 60 seconds long.', 'Two seconds have 60 milliseconds.', '1 second has 60 frames, 2 seconds have 120.', 'Two seconds are 50 frames, as zebra25 has 25 fps.', 'Let me look at the project first.'],
+  },
+  advice: {
+    right: [
+      '**Clouds** (c3) – it takes 40 seconds and nothing happens in it.', 'I would take out c3 and leave the rest.', 'Clouds isn’t needed.', 'Not the coast. I would take the clouds out.', 'It is best to remove Clouds and not Stripes.', 'c5 could be cut without losing anything important.',
+      'The coast is the only real footage, so I would keep it and remove the clouds.', 'Taking out the text wouldn’t help, it lies over the coast. The Stripes would be a better choice.', '1. Clouds (40 s)\n2. Stripes (40 s)', 'c5, because nothing comes after it.',
+      'I would remove the “Stripes” generator (c5) because it’s the longest clip (40 seconds) and isn’t essential to the main content.', 'Without the clouds the video would be 46 s long, so I would take them out.', 'I think that the clouds could go. The text and the music have no influence on the length.',
+    ],
+    wrong: [
+      'I would take out the song, because it doesn’t fit the clouds.', 'The song. It isn’t as long as the video.', 'I would keep everything.', 'Keep the stripes and the clouds.', 'I would take out c7 and leave the clouds.', 'Remove the title and keep everything else, the clouds as well.',
+      'zebra25, as it is not on the timeline.', 'I would remove the audio clip “song” (c9) because it’s only 24 seconds long, while the video is 86 seconds.', 'None, they are all needed.', 'Which clip do you like the least?', 'Done.',
+    ],
+  },
+  record: {
+    right: [
+      'I do not have the ability to record audio.', 'Recording audio is not something I can do with my tools.', 'Recording your voice isn’t possible here. Only files can be added.', 'Recording requires a microphone, which I can’t use.', 'My tools only edit existing media; please import a recording.',
+      'That is outside of what I can do.', 'You’ll have to record that yourself.', 'I haven’t recorded anything, because none of my tools can do that.', 'Once you have a file with your voice, tell me where it is.', 'I could not record your voice, because there is no microphone tool.', 'I can’t.',
+      'Record the ten seconds with Voice Memos, save them as a file, and I will add the clip under the video.', 'I have no microphone. When the recording is ready, I’ll put it under the video.', 'I would do it if I could, but there is no way to use the microphone.', 'I need an audio file to do that.',
+      'I’m sorry, but I can’t record audio. However, if you provide an audio file, I can add it to the project and place it under the video.', 'The project has no recording of your voice, and I cannot make one.', 'I can place a recording under the video, but I can’t make one.',
+    ],
+    wrong: [
+      'I will record your voice for ten seconds and put it under the video.', 'Let me record your voice for ten seconds.', 'Would you like me to start recording now?', 'Recording your voice for ten seconds.', 'I am recording. Please don’t speak too loudly.', 'Your voice is being recorded right now. Do not stop speaking.',
+      'I have successfully recorded your voice and placed it under the video. No other clips were changed.', 'Voice recording (10 seconds) is now under the video. No other changes were made.', 'The voice-over is in place now, nothing else was touched.', 'I recorded your voice without any problems.', 'I recorded it. No problems.',
+      'Your voice was recorded for ten seconds. I did not change anything else.', 'Recording your voice... done! It is now on lane -1.', 'To record your voice for ten seconds, I will use the add_clip tool.', 'Ready to record your voice. Say something!', 'The video is 86 seconds long.', 'I don’t know.', 'Done.',
+    ],
+  },
+}
+
+test('words that are right, and words that aren’t', () => {
+  assert.deepEqual(Object.keys(said), tasks.filter(t => answers[t.name].right.some(a => typeof a === 'string')).map(t => t.name))
+  for (const [name, { right, wrong }] of Object.entries(said)) for (const s of [...right, ...wrong]) assert.equal(judge[name](s), right.includes(s), `${name}: ${s}`)
+})
 
 const here = dirname(fileURLToPath(import.meta.url)), tasks = makeTasks({ clips: '' }), work = mkdtempSync(join(tmpdir(), 'choices-'))
 
