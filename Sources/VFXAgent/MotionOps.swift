@@ -1120,7 +1120,8 @@ enum Motion {
                let z = zooms(m, all(p), clip, duration, c, call), !call.warnings.contains(where: { $0.contains(z.call) }) {
                 how = " For one of \(Show.seconds(duration)): \(back && z.isAll ? "undo" : Show.call("clear_animation", ["clip": z.clip, "property": "scale"])), then \(z.call)."
             }
-            call.warn("“\(m.name)” always takes as long as its clip (\(Show.seconds(k.duration))).\(how)")
+            let why = "“\(m.name)” always takes as long as its clip (\(Show.seconds(k.duration)))."
+            if !how.isEmpty || !call.warnings.contains(where: { $0.hasPrefix(why) }) { call.warn(why + how) }
         }
         // (For several new ones it is said once.)
         let many = new.count > 1 && title.isEmpty, who = many ? Read.list(new) : seen, tell = !many || id == new.first

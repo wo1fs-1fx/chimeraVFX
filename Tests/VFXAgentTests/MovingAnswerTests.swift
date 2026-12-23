@@ -128,6 +128,9 @@ import VFXCore
         // One that grows already has none, and the others leave it as it is.
         b.ok(["op": "undo"]); b.ok(["op": "animate", "clip": .string(last), "property": "scale", "from": 100, "to": 110])
         #expect(b.ok(["op": "apply_motion", "clip": .string("\(id), \(last)"), "motion": "slow push in", "duration": 2]).warnings.contains { $0.contains("For one of 2 s: clear_animation {\"clip\": \"\(id)\", \"property\": \"scale\"}, then animate {\"clip\": \"\(id)\", ") })
+        // It is said once for those that are of the same length.
+        let two = b.ok(["op": "add_clip", "media": [.string(Material.sunset.path), .string(Material.beach.path)], "lane": 3, "duration": 4, "motion": "slow push in 2s"]).warnings
+        #expect(two.filter { $0.contains("always takes as long as its clip (4 s)") }.count == 1, "\(two)")
     }
 
     /// The time, the length and the strength in an answer are those that an accent has.
