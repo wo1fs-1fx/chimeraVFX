@@ -221,6 +221,14 @@ import simd
         #expect(Set(b.ok(all).message.components(separatedBy: " and ").flatMap { $0.components(separatedBy: ": ") }) == ["Nothing to change", "c5 “Solid”", "the title c1–c4 “Ada Lovelace” are like that already."])
     }
 
+    /// A fade to nothing with only a length is how a title leaves, like any other clip. At its beginning it would be gone for the rest of its time.
+    @Test func aTitleFadesAtItsEnd() throws {
+        let b = try bench(), r = b.ok(["op": "animate", "clip": "c3", "property": "opacity", "to": 0, "duration": 1])
+        let seen = [2.5, 4.9, 5.9].map { value("c3", "opacity", b, $0) }
+        #expect(near(seen[0], 100) && near(seen[1], 100) && seen[2] < 5, "\(seen)")
+        #expect(r.warnings.contains { $0.hasPrefix("Without a “start” the title c1–c4 fades at its end, from 4 s to 5 s.") }, "\(r)")
+    }
+
     @Test func keyframesOneByOne() throws {
         let b = try bench()
         let r = b.ok(["op": "set", "clip": "c3", "scale": 100, "at": 1])

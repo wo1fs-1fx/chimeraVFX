@@ -349,8 +349,8 @@ enum Motion {
             }
             // An end and a length say when it starts, too.
             var a = starts ? t[0] : long.flatMap { l in z.map { max(0, $0 - l) } } ?? 0, b = z ?? long.map { a + $0 } ?? k.duration
-            // What is gone after its first moments is seen no more: a fade to nothing is how a clip leaves, so it belongs to its end. (A white flash is another matter.)
-            if let long, !starts, z == nil, !call.has("loop"), long < k.duration * 0.6, ["opacity", "volume", "reveal"].contains(s.name), [.text, .video, .image, .comp, .audio].contains(k.kind), let goal, try value(goal, at: long).number == 0 {
+            // What is gone after its first moments is seen no more: a fade to nothing is how a clip leaves, so it belongs to its end. (A white flash is another matter. What stands for a title is a shape with a link.)
+            if let long, !starts, z == nil, !call.has("loop"), long < k.duration * 0.6, ["opacity", "volume", "reveal"].contains(s.name), [.text, .video, .image, .comp, .audio].contains(k.kind) || k.kind == .shape && k.link != nil, let goal, try value(goal, at: long).number == 0 {
                 (a, b) = (k.duration - long, k.duration)
                 call.warn("Without a “start” \(s.name == "reveal" ? "the letters of \(k.id) go" : "\(k.id) fades") at its end, from \(Show.seconds(a)) to \(Show.seconds(b)). Gone right after its beginning, it would be missing for the rest of its time; \"start\": 0 does that.")
             }
