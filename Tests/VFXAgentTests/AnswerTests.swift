@@ -68,8 +68,8 @@ import VFXRender
         b.ok(["op": "add_effect", "clip": "c3", "effect": "vhs", "preset": "tracking"])
         #expect(try (b.clip("c3").effects[0].params["tracking"]?.value.number ?? 0) > 50)
         // “More” and “less” are meant from what it has: after 5% “less noise” had been 14%. “Not too much” is less than usual, and every value counts.
-        let some = b.ok(["op": "add_effect", "clip": "c5", "effect": "vhs", "preset": "noise 80%, tracking 90"]), first = try b.clip("c5").effects[0].params
-        #expect(first["noise"]?.value == .number(80) && first["tracking"]?.value == .number(90) && some.warnings.contains { $0.contains("so it was read as noise 80% and tracking 90%.") }, "\(some.all)")
+        let both = b.ok(["op": "add_effect", "clip": "c5", "effect": "vhs", "preset": "noise 80%, tracking 90"]), first = try b.clip("c5").effects[0].params
+        #expect(first["noise"]?.value == .number(80) && first["tracking"]?.value == .number(90) && both.warnings.contains { $0.contains("so it was read as noise 80% and tracking 90%.") }, "\(both.all)")
         for (words, noise) in [("less noise", 32.0), ("half the noise", 16), ("not too much noise", 16)] {
             b.ok(["op": "set_effect", "clip": "c5", "effect": "vhs", "preset": .string(words)])
             #expect(try b.clip("c5").effects[0].params["noise"]?.value == .number(noise), "\(words)")
