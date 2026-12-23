@@ -68,8 +68,6 @@ enum Check {
         // (Two clips that follow each other would be the cut between them.)
         if at.count > 1 { call["side"] = "start" }
         if others.allSatisfy({ abs($0.duration - t.duration) < 0.01 }), abs(usual - t.duration) > 0.01 { call["duration"] = .number(t.duration.tidy) }
-        // (Two clips that follow each other would be the cut between them.)
-        if at.count > 1 { call["side"] = "start" }
         if !t.params.isEmpty, others.allSatisfy({ $0.params == t.params }) { call["settings"] = .object(t.params.mapValues { JSON.from($0.value) }) }
         return "The \(at.count == 1 ? "cut" : "cuts") at \(Read.list(at.prefix(8).map { Show.time($0.start) })) \(at.count == 1 ? "is" : "are") plain, and the others have \(EffectRegistry.shared[t.type]?.name ?? t.type): \(Show.call("add_transition", .object(call))) puts it there."
     }

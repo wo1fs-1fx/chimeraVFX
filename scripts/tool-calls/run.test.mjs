@@ -183,8 +183,8 @@ export default () => [
       assert.match(r.text, /needs --tasks/)
     })
     test('reading a run', async () => {
-      const r = await run([{ thinks: 'I look it up.', ...lisbon }, done]), told = await node(join(here, 'run.mjs'), '--read', join(r.folder, 'weather-1.json'))
-      assert.match(told.text, /\(thinks: I look it up\.\)\n→ weather \{"city":"Lisbon"\}\n    Lisbon: 21 degrees\n“It is 21 degrees\.”\n\n✓ a call worked\n✓ it says 21/)
+      const r = await run([{ thinks: 'I look it up.', says: 'One moment.', ...lisbon }, done]), told = await node(join(here, 'run.mjs'), '--read', join(r.folder, 'weather-1.json'))
+      assert.match(told.text, /\(thinks: I look it up\.\)\n“One moment\.”\n→ weather \{"city":"Lisbon"\}\n    Lisbon: 21 degrees\n“It is 21 degrees\.”\n\n✓ a call worked\n✓ it says 21/)
     })
   })
 
@@ -199,8 +199,34 @@ export default () => [
     assert.equal(all(d => d.reasoning_content), 'Let me look.')
     assert.equal(parts.at(-1).finish_reason, 'tool_calls')
     const lines = (await ask('/api/chat', [{ role: 'assistant', content: '' }])).trim().split('\n').map(l => JSON.parse(l))
-    assert.deepEqual(lines.find(l => l.message.tool_calls).message.tool_calls, [{ function: { name: 'weather', arguments: { city: 'Lisbon' } } }])
+    assert.deepEqual(lines.find(l => l.message.tool_calls).message.tool_calls, [{ id: 'call_1_0', function: { index: 0, name: 'weather', arguments: { city: 'Lisbon' } } }])
     assert.equal(lines.at(-1).done, true)
+    model.close()
+  })
+
+  test('the model that is a script, chat after chat', async () => {
+    const kept = [], model = await fakeModel([calls('weather', '{"city": "Lisb'), { says: '' }, { fails: 500 }, done], 0, b => kept.push(b))
+    const send = (path, body, method = 'POST') => fetch(model.address + path, { method, body: body && JSON.stringify(body) }), user = { role: 'user', content: 'Lisbon?' }, answer = { role: 'assistant', content: '' }
+    // How each turn is answered: with a call, with words, or with an error. An app goes on when it got an answer, and tries again when it didn't.
+    const chat = async (path, first) => {
+      const talk = [user], got = []
+      for (let i = 0; i < 4; i++) {
+        const r = await send(path, { messages: talk, stream: false }), j = await r.json(), m = j.message || j.choices?.[0].message
+        got.push(m ? m.tool_calls ? 'call' : m.content : r.status)
+        if (m) talk.push(answer, user)
+      }
+      assert.deepEqual(got, [first, '', 500, 'It is 21 degrees.'], path)
+    }
+    for (let i = 0; i < 3; i++) await chat('/v1/chat/completions', 'call')
+    // Over Ollama's API the arguments are read before they are sent, so it fails there.
+    for (let i = 0; i < 2; i++) await chat('/api/chat', 500)
+    // A call that nobody can read must not come back.
+    const back = sent => send('/v1/chat/completions', { messages: [user, { ...answer, tool_calls: [{ id: '1', type: 'function', function: { name: 'weather', arguments: sent } }] }] })
+    assert.deepEqual([(await back('{"city": "Lisb')).status, (await back('{}')).status], [400, 200])
+    // Whatever else it is asked, it goes on.
+    const others = [['/api/generate', { model: 'fake', keep_alive: -1 }, 'POST', 200], ['/api/delete', { model: 'fake' }, 'DELETE', 404], ['/v1/chat/completions', null, 'POST', 400], ['/', null, 'HEAD', 400], ['/v1/chat/completions', null, 'OPTIONS', 204], ['/v1/models', null, 'GET', 200]]
+    for (const [path, body, method, status] of others) assert.equal((await send(path, body, method)).status, status, `${method} ${path}`)
+    assert.deepEqual(kept, model.asked)
     model.close()
   })
 }

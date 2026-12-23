@@ -24,7 +24,7 @@ import makeTasks from './tasks.mjs'
 const repo = resolve(fileURLToPath(import.meta.url), '../../..')
 const age = f => existsSync(f) ? statSync(f).mtimeMs : 0
 const tool = process.env.CHIMERAVFX_TOOL || [...['.build/release/chimeravfx', '.build/debug/chimeravfx', 'dist/chimeraVFX.app/Contents/Helpers/chimeravfx'].map(f => join(repo, f)).sort((a, b) => age(b) - age(a)), '/Applications/chimeraVFX.app/Contents/Helpers/chimeravfx'].find(age)
-const skip = !tool || !age(tool) ? `There is no chimeravfx${tool ? ` at ${tool}` : ' yet. Build it with: swift build --product chimeravfx'}` : false
+const skip = !tool || !age(tool) ? `There is no chimeravfx${tool ? ` at ${tool}` : ` yet. ${process.platform === 'darwin' ? 'Build it: swift build --product chimeravfx' : 'It can only be built on a Mac.'}`}` : false
 
 // MARK: The edits
 

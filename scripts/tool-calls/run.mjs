@@ -232,6 +232,7 @@ async function run(task, turn) {
       messages.push({ role: 'assistant', content: message.content || '', ...(wanted.length && { tool_calls: wanted.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.sent } })) }) })
       const thoughts = message.reasoning || message.reasoning_content
       if (thoughts) log.push({ thinks: thoughts })
+      if (wanted.length && said) log.push({ says: said })
       // Models that think often have the answer in their thoughts and send nothing. Without a word that would count as finished.
       if (!wanted.length && !said && finish_reason !== 'length' && !reminded) {
         reminded = true
