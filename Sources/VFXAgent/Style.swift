@@ -413,7 +413,7 @@ enum Style {
             let out = w.contains("to")
             return Part(words: "", kind: .motion, name: "Fade \(out ? "to" : "from") \(w[w.count - 1].capitalized)", ops: [["op": "add_transition", "transition": .string("fade \(out ? "to" : "from") \(w[w.count - 1])"), "side": .string(out ? "end" : "start")]])
         }
-        // (“Split screen” and “stretch” are effects first. A transition is meant by its whole name, and by words for nothing else.)
+        // (“Split panels” and “stretch” are effects first. A transition is meant by its whole name, and by words for nothing else.)
         let d = Words.known(s, [.transition]), sure = ["cross", "wipe"].contains { a.hasPrefix($0) } || s == "dissolve" || w.contains("transition")
         return (sure ? d ?? Words.turned(s, [.transition]) : d.flatMap { w.count > 1 && Easing.key($0.name) == Easing.key(s) ? $0 : nil }).map { Part(words: "", kind: .motion, name: $0.name, ops: [["op": "add_transition", "transition": .string(s)]]) }
     }

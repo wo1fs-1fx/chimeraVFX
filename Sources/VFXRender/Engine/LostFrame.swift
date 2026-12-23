@@ -12,6 +12,9 @@ struct LostFrame: Error {
     let isElsewhere: Bool
     /// There was no memory left for it. Mostly other programs have it, and give it back in a few seconds.
     let isShort: Bool
+    /// Memory was read or written that isn't there. Nothing comes to a halt by that, so it is tried again more often, with pictures that are
+    /// decoded anew: a texture that looks at memory which is gone would fail every time.
+    let isFault: Bool
 
     /// - Parameter ran: how many seconds it had been at work on it.
     init(_ why: Error, _ what: String = "this frame", ran: Double = 0) {
@@ -19,6 +22,7 @@ struct LostFrame: Error {
         // macOS puts most of them down to another program, also when it was this one. Then it had been drawing for long.
         isElsewhere = why.localizedDescription.contains("InnocentVictim") && ran < 0.05
         isShort = (why as? MTLCommandBufferError)?.code == .outOfMemory
+        isFault = (why as? MTLCommandBufferError)?.code == .pageFault
     }
 
     /// What went wrong with something that was sent, once the graphics processor is done with it.
@@ -47,7 +51,7 @@ struct LostFrame: Error {
         /// screen to a halt each time.
         mutating func wait(_ l: LostFrame) throws {
             tries += 1
-            guard tries < (l.isElsewhere || l.isShort ? 6 : 3) else { throw GaveUp(last: l) }
+            guard tries < (l.isElsewhere || l.isShort ? 6 : l.isFault ? 5 : 3) else { throw GaveUp(last: l) }
             Thread.sleep(forTimeInterval: pause)
             pause *= 2
         }

@@ -269,6 +269,31 @@ import VFXCore
         b.no(["op": "speed_ramp", "clip": "c1", "points": [["time": "50%"]]], "speed")
     }
 
+    /// 0 and "0%" are the same place, and so are "end" and "100%". No two keyframes are at one time.
+    @Test func rampsAtParts() throws {
+        let b = try Bench.full()
+        func ramp(_ times: [JSON], _ speeds: [Double] = [2, 0.4, 2]) throws -> (at: [Double], notes: [String]) {
+            let r = b.ok(["op": "speed_ramp", "clip": "c1", "points": .array(zip(times, speeds).map { ["time": $0, "speed": .number($1)] })]), keys = try b.clip("c1").prop("timeRemap").keys
+            b.ok(["op": "undo"])
+            #expect(zip(keys, keys.dropFirst()).allSatisfy { $1.t - $0.t > 0.01 }, "\(times): \(keys.map(\.t))")
+            return (keys.map { ($0.t * 100).rounded() / 100 }, r.warnings.filter { $0.contains("beside percents") })
+        }
+        let whole = try ramp(["0%", "50%", "100%"])
+        #expect(whole.at == [0, 2.08, 4.17] && whole.notes.isEmpty)
+        for times in [[0, "50%", "100%"], ["start", "50%", "end"], [0, "50%", 5], ["0", "50%", "0:05"]] as [[JSON]] {
+            let r = try ramp(times)
+            #expect(r.at == whole.at && r.notes.isEmpty, "\(times): \(r)")
+        }
+        #expect(try ramp(["0%", "middle", "100%"]).at == whole.at)
+        // Another second among percents is what shows then.
+        let mixed = try ramp([0, "50%", 4])
+        #expect(try mixed.at.dropLast() == ramp(["0%", "50%", "80%"]).at.dropLast() && mixed.notes == ["“time”: “4” stands beside percents, so it was read as 80%: what c1 showed at 4 s."], "\(mixed)")
+        // "0%" beside seconds is 0.
+        #expect(try ramp(["0%", 1, 2]).at == ramp([0, 1, 2]).at)
+        _ = try ramp([0, 2, 4], [1, 4, 1])
+        _ = try ramp([0, 1, 1], [1, 1, 0.5])
+    }
+
     @Test func transitionsBetweenTwoClips() throws {
         let b = try bench()
         b.ok(["op": "add_transition", "from_clip": "c1", "to_clip": "c2", "type": "crossfade", "duration": 0.5])
@@ -412,6 +437,86 @@ import VFXCore
         for w in ["mute", "unmute", "hide", "enable", "lock", "unlock", "flip", "flip_vertical", "slow_motion", "speed_up", "change_speed", "zoom_in", "zoom_out", "join", "concat", "overlay", "pip", "text_overlay", "set_resolution", "remove_background",
                   "get_clips", "bring_to_front", "send_backward", "z_index", "crossfade", "vhs", "neon_sign_title", "ken_burns", "gradient_generator"] { #expect(Habits.op(w) != nil, "\(w)") }
         #expect(Habits.op("blorp") == nil && Habits.op("") == nil)
+    }
+
+    /// What is done to a clip is done to it, whatever it shows, and no transition or movement of that name is put on.
+    @Test func clipsByWhatTheyShow() throws {
+        let b = try bench()
+        b.ok(["op": "split_video", "clip": "c5", "at": 9])
+        #expect(try b.clip("c5").duration == 1)
+        b.ok(["op": "rotate_image", "clip": "c1", "degrees": 90]); b.ok(["op": "flip_video", "clip": "c2", "direction": "vertical"]); b.ok(["op": "scale_video", "clip": "c3", "value": 50]); b.ok(["op": "pan_video", "clip": "c4", "direction": "left"])
+        #expect(try number(b, "c1", "rotation") == 90 && point(b, "c2", "scale") == Vec2(100, -100) && point(b, "c3", "scale") == Vec2(50, 50) && b.clip("c4").prop("position").isAnimated)
+        b.ok(["op": "zoom_video", "clip": "c1", "scale": 150])
+        #expect(try b.clip("c1").prop("scale").keys.last?.v.point == Vec2(150, 150))
+        b.ok(["op": "move_text", "clip": "c6", "to": 3]); b.ok(["op": "edit_title", "clip": "c6", "text": "Bye"]); b.ok(["op": "color_text", "clip": "c6", "color": "red"]); b.ok(["op": "rename_text", "clip": "c6", "to": "End"])
+        let t = try b.clip("c6")
+        #expect(t.start == 3 && t.prop("text").value.text == "Bye" && t.prop("color").value.color == RGBA(1, 0, 0) && t.name == "End")
+        b.ok(["op": "change_caption", "clip": "c6", "text": "example.com"])
+        #expect(try b.clip("c6").prop("text").value.text == "example.com")
+        b.ok(["op": "hide_text", "clip": "c6"])
+        #expect(try !b.clip("c6").enabled && b.comp.clips.allSatisfy { $0.transitionIn == nil && $0.transitionOut == nil && $0.effects.isEmpty })
+        // What makes one, shows it, takes it away or puts another file in its place has words of its own.
+        for (w, op) in ["set_portrait": "update_project", "list_videos": "list_media", "check_video": "check", "get_errors": "check", "unnest_sequence": "ungroup", "denoise_audio": "add_effect", "split_screen_transition": "add_transition", "insert_text": "add_text", "get_texts": "get_clip", "get_captions": "get_clip", "delete_title": "delete_clips", "replace_image": "replace_media", "mute_layer": "set_lane", "crossfade_clip": "add_transition", "blur_clip": "add_effect"] { #expect(Habits.op(w)?.name == op, "\(w)") }
+        #expect(Habits.op("split_audio") == nil && Habits.op("align_audio") == nil)
+        // Two pictures beside each other are no transition of that name.
+        b.no(["op": "split_screen", "clips": ["c1", "c2"]], "with “lane”: 1")
+        b.ok(["op": "set_frame_rate", "value": 25])
+        #expect(try b.comp.fps == 25 && b.ok(["op": "color_layer", "clip": "c6", "color": "blue"]).changed != false && b.clip("c6").prop("color").value.color == RGBA(0, 0, 1))
+        b.ok(["op": "blur_image", "clip": "c1"])
+        #expect(try b.clip("c1").effects.map(\.type) == ["gaussianBlur"])
+    }
+
+    /// "set_volume" {"value": 50}: the verb says what the value is of.
+    @Test func valuesOfAVerb() throws {
+        let b = try Bench.full()
+        b.ok(["op": "set_volume", "clip": "c1", "value": 60]); b.ok(["op": "set_opacity", "clip": "c1", "value": 40]); b.ok(["op": "set_scale", "clip": "c1", "factor": 0.5]); b.ok(["op": "set_position", "clip": "c1", "to": "10, 20"])
+        #expect(try number(b, "c1", "volume") == 60 && number(b, "c1", "opacity") == 40 && point(b, "c1", "scale") == Vec2(50, 50) && point(b, "c1", "position") == Vec2(10, 20))
+        b.ok(["op": "rotate", "clip": "c1", "by": 45]); b.ok(["op": "rotate_clip", "clip": "c1", "by": 30]); b.ok(["op": "set_volume", "clip": "c1", "db": -6]); b.ok(["op": "set_speed", "clip": "c1", "factor": 2])
+        #expect(try number(b, "c1", "rotation") == 75 && abs(number(b, "c1", "volume") - 50.1) < 0.1 && b.clip("c1").speed == 2)
+        // Its size, and how long it is.
+        b.ok(["op": "resize_clip", "clip": "c4", "scale": 60]); b.ok(["op": "resize_clip", "clip": "c4", "duration": 2]); b.ok(["op": "set_duration", "clip": "c4", "seconds": 1.5])
+        #expect(try point(b, "c4", "scale") == Vec2(60, 60) && b.clip("c4").duration == 1.5)
+        b.ok(["op": "opacity", "clip": "c4", "from": 0, "to": 100, "duration": 1])
+        #expect(try b.clip("c4").prop("opacity").isAnimated)
+        b.ok(["op": "resize_video", "width": 1280, "height": 720])
+        #expect(try b.comp.size == Vec2(1280, 720))
+    }
+
+    /// A place in the picture is no time and no lane: a text that was sent to the bottom lay under the video.
+    @Test func placesAreNoTimes() throws {
+        let b = try bench(), r = b.ok(["op": "move", "clip": "c6", "to": "bottom"]), t = try b.clip("c6")
+        #expect(t.lane == 1 && t.start == 0 && t.prop("position").value.point.y > 90 && r.warnings.contains { $0.contains("“bottom” is a place in the picture") && $0.contains("\"lane\": \"back\"") }, "\(r.all)")
+        b.ok(["op": "move_text", "clip": "c6", "x": 40, "y": -30])
+        #expect(try point(b, "c6", "position") == Vec2(40, -30))
+        b.ok(["op": "move", "clip": "c6", "to": [10, 20]])
+        #expect(try point(b, "c6", "position") == Vec2(10, 20))
+        b.ok(["op": "move_to_center", "clip": "c6"])
+        #expect(try point(b, "c6", "position") == .zero && b.clip("c6").start == 0)
+        b.ok(["op": "move", "clip": "c6", "from": "left", "to": "right"])
+        #expect(try b.clip("c6").prop("position").isAnimated)
+        b.ok(["op": "move", "clip": "c6", "to": "lane 3"])
+        #expect(try b.clip("c6").lane == 3)
+        // With a time or a lane beside it that is done, and the place isn't lost.
+        #expect(b.ok(["op": "move", "clip": "c6", "to": 3, "x": 40]).all.contains("To put c6 there: set {\"clip\": \"c6\", \"x\": 40}."))
+        #expect(b.ok(["op": "move", "clip": "c6", "to": "top right", "lane": 2]).all.contains("To put c6 there: set {\"clip\": \"c6\", \"position\": \"top right\"}."))
+        #expect(try b.clip("c6").start == 3 && b.clip("c6").lane == 2)
+        // What fills the frame has its place in the row and in the lanes.
+        b.ok(["op": "move", "clip": "c2", "to": "top"])
+        #expect(try b.clip("c2").lane > 0 && point(b, "c2", "position") == .zero)
+        b.no(["op": "move", "clip": "c6"], "For its place in the picture: set {\"clip\": \"c6\", \"position\": \"top right\"}")
+    }
+
+    @Test func whatHasTheIdOfAClipIsOne() throws {
+        let b = try bench()
+        b.ok(["op": "set", "text_id": "c6", "opacity": 50]); b.ok(["op": "set", "layer": "c2", "opacity": 40]); b.ok(["op": "trim", "video_id": "c5", "end": 9])
+        #expect(try number(b, "c6", "opacity") == 50 && number(b, "c2", "opacity") == 40 && b.clip("c5").duration == 1)
+        #expect(b.ok(["op": "delete_clips", "element_id": "c4"]).warnings.contains("“element_id” was taken as “clip”."))
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "glow"]); b.ok(["op": "copy_effects", "video_id": "c1", "to": "c2"])
+        #expect(try b.clip("c2").effects.map(\.type) == ["glow"])
+        // Two of them don't say which, and a number is a lane.
+        b.no(["op": "set", "text_id": "c6", "video_id": "c2", "opacity": 10], "“text_id”")
+        b.no(["op": "set", "layer": 1, "opacity": 10], "set needs “clip”")
+        #expect(try number(b, "c2", "opacity") == 40)
     }
 
     /// An effect goes off and on as a clip does, and stays where it is.

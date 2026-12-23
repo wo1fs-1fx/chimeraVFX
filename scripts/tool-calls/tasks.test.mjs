@@ -184,6 +184,7 @@ const edits = clips => {
     'another warm look, one clip at a time': { calls: [orchard.apply_look({ clip: 'coast', look: 'Honey Hour' }), orchard.apply_look({ clip: 'zebra25', look: 'Honey Hour' }), grain] },
     'a look with more grain than it has': { calls: [orchard.apply_look({ clip: 'all', look: 'warm cinematic', grain: 40 })] },
     'made from values, with grain in the look': { calls: [orchard.apply_look({ clip: 'all', temperature: 30, contrast: 15, grain: 30 })] },
+    'with the grain of an old film': { calls: [warm, orchard.add_effect({ clip: 'all', effect: 'oldFilm' })] },
     'on a layer over everything': { calls: [orchard.add_adjustment({ effect: 'filmGrain' }), orchard.apply_look({ clip: 'lane 1', look: 'warm cinematic' })] },
     'on both clips as a group': { calls: [orchard.group({ clip: 'all' }), orchard.apply_look({ clip: 'Group', look: 'warm cinematic' }), orchard.add_effect({ clip: 'Group', effect: 'filmGrain' })] },
     'nothing': { calls: [], fails: everything(4) },
@@ -192,11 +193,14 @@ const edits = clips => {
     'only the grain that the look has': { calls: [warm], fails: [3] },
     'grain of 0': { calls: [orchard.apply_look({ clip: 'all', temperature: 30, grain: 0 })], fails: [3] },
     'grain on one clip': { calls: [orchard.apply_look({ clip: 'all', look: 'Honey Hour' }), orchard.add_effect({ clip: 'coast', effect: 'filmGrain' })], fails: [3] },
+    'more grain on the first half': { calls: [warm, orchard.add_adjustment({ effect: 'filmGrain', at: 0, duration: 5 })], fails: [3] },
     'only grain': { calls: [grain], fails: [1, 2] },
     'a look on one clip': { calls: [orchard.apply_look({ clip: 'coast', look: 'warm cinematic' }), grain], fails: [1, 2] },
     'two looks': { calls: [orchard.apply_look({ clip: 'coast', look: 'Honey Hour' }), orchard.apply_look({ clip: 'zebra25', look: 'Terracotta' }), grain], fails: [2] },
     'a cold look': { calls: [orchard.apply_look({ clip: 'all', look: 'Glacier' }), grain], fails: [1] },
     'black and white, and cold': { calls: [orchard.apply_look({ clip: 'all', black_white: true, temperature: -100, grain: 0 })], fails: [1, 3] },
+    'a grade that comes slowly': { calls: [warm, grain, orchard.animate({ clip: 'all', property: 'chimeraFX.mix', from: 0, to: 100 })], fails: [2] },
+    'a layer that makes two seconds dark': { calls: [warm, grain, orchard.add_adjustment({ effect: 'exposure', at: 0.5, duration: 2, exposure: -100 })], fails: [2] },
     'a title over it, and no sound': { calls: [warm, grain, orchard.add_title({ texts: ['Orchard'], at: 0 }), orchard.set({ clip: 'videos', set: { volume: 0 } })], fails: [4] },
   }
 

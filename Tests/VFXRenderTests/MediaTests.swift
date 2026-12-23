@@ -457,6 +457,10 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         store.relieve(0)
         #expect(store.bytes < 2 << 20)
         #expect(numbers(m, [2]) == [60])
+        // After a fault of the graphics processor all of them are decoded anew.
+        store.renew()
+        #expect(store.bytes == 0)
+        #expect(numbers(m, [2, 1]) == [60, 30])
     }
 
     /// A decoder that doesn't answer with the video hardware until `works` says so, and always answers without it.
