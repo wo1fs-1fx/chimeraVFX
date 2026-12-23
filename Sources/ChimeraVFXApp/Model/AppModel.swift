@@ -714,4 +714,11 @@ final class AppModel {
         guard let k = comp.clip(r.clip), let s = k.spec(r) else { return .number(0) }
         return evaluator.value(k.stored(r), s, clip: k, at: t ?? localTime(k), key: k.key(r))
     }
+
+    /// What a property is like on this clip: which moment of the source shows goes from its start to its end, not over all the hours one could be long.
+    func spec(_ r: PropRef, of k: Clip) -> ParamSpec? {
+        guard let s = k.spec(r) else { return nil }
+        guard r == PropRef(k.id, ClipProps.timeRemap.id), let p = project, let long = Timeline.sourceLength(k, in: p), long > 0 else { return s }
+        return ParamSpec(id: s.id, name: s.name, kind: s.kind, def: s.def, range: s.range, slider: 0...long, unit: s.unit, help: s.help, group: s.group)
+    }
 }

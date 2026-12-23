@@ -165,6 +165,8 @@ struct ClipEditTests {
         m.remapTime("w")
         #expect(ways()[2] == .opticalFlow && m.comp.clips[2].hasTimeCurve && m.done.count == 3)
         #expect(try lines().filter { [row, .extra(.remap), .setting(.clip, "timeRemap")].contains($0) } == [.extra(.remap), .setting(.clip, "timeRemap"), row])
+        // Its slider goes over the nine seconds there are, not over a hundred hours.
+        #expect(desk.spec("timeRemap", .clip)?.slider == 0...9 && desk.spec("volume", .clip)?.slider == m.clip?.spec("volume")?.slider)
         m.undo()
         #expect(ways()[2] == .blendFrames && !m.comp.clips[2].hasTimeCurve)
         desk.reset(.time, try #require(m.clip))

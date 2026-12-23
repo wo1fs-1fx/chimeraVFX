@@ -298,8 +298,8 @@ struct ChoiceField: View {
 }
 
 extension ParamSpec {
-    /// Its name in the panel, where the part's title says already that it is about 3D.
-    var label: String { name.hasSuffix(" (3D)") ? String(name.dropLast(5)) : name }
+    /// Its name in the panel, where the part's title says already that it is about 3D, and the row above that time is remapped.
+    var label: String { id == ClipProps.timeRemap.id ? "Source Time" : (name.hasSuffix(" (3D)") ? String(name.dropLast(5)) : name) }
     /// How wide its control is, when that is less than the column for it.
     var small: CGFloat? {
         switch kind {
