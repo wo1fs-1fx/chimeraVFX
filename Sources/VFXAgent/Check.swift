@@ -39,7 +39,7 @@ enum Check {
     /// - Parameter dropped: files whose clips were deleted on purpose.
     static func structure(_ p: Project, dropped: Set<ID> = []) -> [Item] {
         let c = p.mainComp
-        return files(p) + gaps(p, c) + bars(p, c) + clips(p, c) + hidden(p, c) + texts(p, c) + twice(c) + Effects.waiting(p).map { $0.item(p, clips: true) } + [unused(p, dropped)].compactMap { $0 }
+        return files(p) + gaps(p, c) + bars(p, c) + clips(p, c) + hidden(p, c) + texts(p, c) + twice(c) + Effects.waiting(p).map { $0.item(p, clips: true) } + [unused(p, dropped)].compactMap { $0 } + Editing.outgrown(p)
     }
 
     /// A few files that nobody sees were forgotten; of many somebody chose.

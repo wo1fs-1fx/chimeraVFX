@@ -266,7 +266,9 @@ struct Echo {
         if r.ok, old.undone { out.warnings.insert("You did exactly this before and took it back.\(same && old.alone && changes(in: id) == old.at + (did ? 2 : 1) ? " It came out the same this time." : "")", at: 0); return out }
         // Deleting twice: that it is gone was the wish. (What could go on the empty timeline now is what was deleted.)
         let isEmpty = !reads && (idle || !r.ok) && id.map { read($0).data["clips"]?.double == 0 } ?? false
-        let isGone = !r.ok && (op.name.hasPrefix("delete_") || op.name.hasPrefix("remove_")) && r.message.contains(" no ")
+        // (“last” is another clip now, and where it can be two of them that is asked. No answer from before fits that.)
+        let asks = !r.ok && [" can be c", " can mean ", "which one is "].contains(where: r.message.contains)
+        let isGone = !r.ok && !asks && (op.name.hasPrefix("delete_") || op.name.hasPrefix("remove_")) && r.message.contains(" no ")
         // (Of several only the first that is missing is named. One of the others may be there again.)
         let isPart = isGone && op.name != "delete_project" && r.message.contains("There is no ") && id.map { id in
             let there = read(id).message.lowercased()
@@ -278,7 +280,7 @@ struct Echo {
             return CommandResult("That is done: the same call took it away before.\(rest ?? "")", project: r.project)
         }
         // The end is there already, or nothing is left after it: once more it can't be done, but it is. (Read as a failure, it was done in another way as well.)
-        if !r.ok, old.answer.ok, still, old.done > 0, own(1), let id, old.step?.stands(read(id).data["modified"]?.double) ?? true {
+        if !r.ok, !asks, old.answer.ok, still, old.done > 0, own(1), let id, old.step?.stands(read(id).data["modified"]?.double) ?? true {
             past[key]?.answer = old.answer
             let now = read(id), done = "That is done: the same call did it before."
             return isEmpty ? CommandResult("\(done) \(now.data["next"]?.text ?? "")", project: r.project) : Echo.onwards(CommandResult(done, project: r.project), true, sent, id, now)

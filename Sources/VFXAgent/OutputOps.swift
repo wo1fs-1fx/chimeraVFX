@@ -577,7 +577,8 @@ enum Output {
 
     static func delete(_ call: Call) throws -> CommandResult {
         let name = try call.text("effect") ?? ""
-        guard let d = EffectRegistry.shared.find(name) else { throw CommandError("There is no effect “\(name)”.") }
+        // (One's own first: it can be called like one of ours.)
+        guard let d = EffectRegistry.shared.all.first(where: { CustomEffects.isMine($0.id) && Easing.key($0.id) == Easing.key(name) }) ?? EffectRegistry.shared.find(name) else { throw CommandError("There is no effect “\(name)”.") }
         guard CustomEffects.isMine(d.id) else { throw CommandError("“\(d.name)” is built in and can't be deleted. To take it off a clip use remove_effect.") }
         try CustomEffects.delete(d.id)
         return CommandResult("Deleted “\(d.name)”. Clips that use it go without it from the next start on.")

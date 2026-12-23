@@ -579,10 +579,10 @@ public enum Adding {
         // (A song in the same call has nothing of what the pictures got.)
         let seen = clips.filter { $0.kind != .audio }, who = clips.count == 1 ? "It" : seen.isEmpty || seen.count == clips.count ? "Each" : seen.count == 1 ? seen[0].id : "Each picture"
         if title == nil, !call.got.isEmpty { text += " \(who) \(Read.list(call.got))." }
-        text += " \(comp == p.main ? "The timeline" : "“\(c.name)”") is \(Show.time(c.duration)) long."
-        // (The clip of a group stays as long as it was, whatever comes into it.)
+        text += " \(Editing.called(c, p)) is \(Show.time(c.duration)) long."
+        // (The clip that plays a group stays as long as it was. Where it plays only a part of it, that is on purpose, but what is new may be meant to be seen.)
         if comp != p.main, case let uses = p.comps.flatMap(\.clips).filter({ $0.comp == comp }), uses.count == 1, case let g = uses[0], !g.reversed, !g.hasTimeCurve,
-           case let shown = g.sourceIn + g.sourceDuration, case let late = clips.filter({ $0.end > shown + c.frame }), !late.isEmpty {
+           case let shown = g.sourceIn + g.sourceDuration, shown < (c.clips.filter { k in !clips.contains { $0.id == k.id } }.map(\.end).max() ?? 0) - c.frame, case let late = clips.filter({ $0.end > shown + c.frame }), !late.isEmpty {
             call.warn("\(g.label) is still \(Show.seconds(g.duration)) long, so \(Show.ids(late.map(\.id))) \(late.count == 1 ? "isn't" : "aren't") \(late.allSatisfy { $0.kind == .audio } ? "heard" : "seen") \(late.allSatisfy { $0.start > shown - c.frame } ? "yet" : "to the end"). To make it longer: \(Show.call("set", ["clip": .string(g.id), "set": ["duration": .number(((c.duration - g.sourceIn) / g.speed).tidy)]])).")
         }
         if call.draft == nil {
@@ -1392,7 +1392,7 @@ public enum Adding {
     }
 
     /// Names for the first and the second line, whatever they are called in a design.
-    private static let first: Set<String> = ["headline", "heading", "header", "maintext", "main", "name", "line1", "toptext"]
+    static let first: Set<String> = ["headline", "heading", "header", "maintext", "main", "name", "line1", "toptext"]
     static let second: Set<String> = ["subtitle", "subtext", "sub", "subheading", "subheadline", "tagline", "role", "jobtitle", "description", "line2", "secondary", "secondarytext", "bottomtext", "secondline"]
     /// Everything that a line of a title is called, except for what a clip has itself.
     static let lineNames = Set(PresetRegistry.shared.titles.flatMap { $0.fields.map { Easing.key($0.name) } }).union(second).subtracting(["start", "place"])

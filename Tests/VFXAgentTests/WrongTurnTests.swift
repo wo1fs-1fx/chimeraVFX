@@ -406,6 +406,19 @@ import VFXRender
         }
     }
 
+    /// “last” is another clip once the last one is gone. Where it can be two of them the same call asks which, and that something was done before is no answer.
+    @Test func aQuestionIsNotDone() throws {
+        for args in [["project": "trip", "clip": "last"], ["project": "trip", "ops": [["op": "delete_clips", "clip": "last"]]]] as [[String: JSON]] {
+            let b = try Bench.colors(), t = Talk(b), name = args["ops"] == nil ? "delete_clips" : "batch"
+            // (Words like those that say that something is gone.)
+            b.ok(["op": "set", "clip": "c6", "text": "There is no end"])
+            b.ok(["op": "add_solid", "color": "teal", "duration": 1])
+            #expect(t.call(name, .object(args)).text.contains("Deleted c7"))
+            for _ in 0..<2 { let r = t.call(name, .object(args)); #expect(r.bad && r.text.contains(#"“last” can be c6 “There is no end”, which was made last, or c5 “Solid”, the last one on the main lane. Send delete_clips {"project": "trip", "clip": "c6"} or"#), "\(r.text)") }
+            #expect(try b.comp.clips.count == 6)
+        }
+    }
+
     /// The person took it back, deleted it or changed it by hand, and asked for it once more. “Done twice: take this one back with undo” took it away again.
     @Test func whatSomebodyElseChangedIsDoneAnew() throws {
         let hi: JSON = ["project": "trip", "text": "Hi", "at": 5, "duration": 1], half: JSON = ["project": "trip", "clip": "c1", "opacity": 50], end: JSON = ["project": "trip", "clip": "c5", "start_offset": 0.5, "end_offset": 0.5]

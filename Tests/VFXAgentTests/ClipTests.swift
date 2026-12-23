@@ -922,9 +922,52 @@ import VFXCore
         #expect(b.ok(calls[0]).warnings.contains { $0.contains("lies over c5 “tower” in the group “Middle”.") })
         // Behind the others the clip of the group is too short for it.
         let r = b.ok(["op": "add_clip", "media": "m1", "after": "c5", "duration": 3])
-        #expect(try b.comp.clips == main && r.message.hasSuffix("“Middle” is 0:11.00 long.") && r.warnings.contains("\(g) “Middle” is still 8 s long, so \(r.clip) isn't seen yet. To make it longer: set {\"clip\": \"\(g)\", \"set\": {\"duration\": 11}}."), "\(r.all)")
+        #expect(try b.comp.clips == main && r.message.hasSuffix("“Middle” is 0:11.00 long.") && r.all.contains("\(g) “Middle” runs 8 s, but the group it plays is 11 s long now, so what comes after 0:08.00 in it is never seen. → trim {\"clip\": \"\(g)\", \"duration\": 11}"), "\(r.all)")
         b.ok(["op": "set", "clip": .string(g), "set": ["duration": 11]])
         #expect(try b.clip(g).duration == 11)
+        // Who shows only a part of a group does so on purpose, but what is new there may be meant to be seen.
+        b.ok(["op": "set", "clip": .string(g), "set": ["duration": 3]])
+        let more = b.ok(["op": "add_solid", "color": "red", "after": .string(r.clip), "duration": 1])
+        #expect(more.warnings.contains("\(g) “Middle” is still 3 s long, so \(more.clip) isn't seen yet. To make it longer: set {\"clip\": \"\(g)\", \"set\": {\"duration\": 12}}."), "\(more.all)")
+    }
+
+    /// The clip that plays a group stays as long as it was when the group gets shorter or longer: a picture stands still for seconds, or a new clip is never seen.
+    @Test func aGroupThatNoLongerFitsItsClip() throws {
+        let b = try Bench.colors(), g = b.ok(["op": "group", "clip": "c2, c3, c4", "name": "Middle"]).clip, inside = JSON.string(try #require(b.project.comps.last).id)
+        func still(_ s: Int) -> String { "so its last picture stands still for \(s) s." }
+        for (j, long, what) in [
+            (["op": "delete_clips", "clip": "c4"], 4, still(2)), (["op": "delete_range", "comp": inside, "from": 1, "to": 2], 5, still(1)), (["op": "trim", "clip": "c4", "duration": 1], 5, still(1)),
+            (["op": "batch", "ops": [["op": "delete_clips", "clip": "c4"], ["op": "set", "clip": "c1", "opacity": 50]]], 4, still(2)),
+            (["op": "add_solid", "color": "red", "comp": inside, "duration": 3], 9, "so what comes after 0:06.00 in it is never seen."), (["op": "duplicate", "clip": "c4"], 8, "so what comes after 0:06.00 in it is never seen."),
+        ] as [(JSON, Int, String)] {
+            let r = b.ok(j).all, way = #"trim {"clip": "\#(g)", "duration": \#(long)}"#
+            #expect(r.contains("\(g) “Middle” runs 6 s, but the group it plays is ") && r.contains("\(what) → \(way)") && r.contains("“Middle” is 0:0\(long).00 long") && !r.contains("The timeline is"), "\(r)")
+            #expect(b.ok(["op": "check"]).message.contains(way) == (long < 6))
+            #expect(b.run(.string(way)).ok)
+            #expect(try Editing.outgrown(b.project).isEmpty && b.clip(g).duration == Double(long) && b.comp.duration == Double(4 + long), "\(j.string())")
+            b.ok(["op": "undo", "steps": 2])
+        }
+        #expect(b.ok(["op": "delete_clips", "clip": "c2, c3, c4"]).all.contains("“Middle” is empty now; undo brings it all back.\n\(g) “Middle” runs 6 s, but the group it plays is empty. → delete_clips {\"clip\": \"\(g)\"}"))
+        b.ok(["op": "undo"])
+        // Twice as fast it needs half as long. Who shows only a part of it wants no more.
+        b.ok(["op": "set", "clip": .string(g), "speed": 2])
+        #expect(b.ok(["op": "delete_clips", "clip": "c4"]).all.contains(#"runs 3 s at 2× speed, but the group it plays is only 4 s long, so its last picture stands still for 1 s. → trim {"clip": "\#(g)", "duration": 2}"#))
+        b.ok(["op": "undo", "steps": 2])
+        b.ok(["op": "trim", "clip": .string(g), "duration": 3])
+        #expect(!b.ok(["op": "delete_clips", "clip": "c4"]).all.contains("the group it plays"))
+        b.ok(["op": "undo", "steps": 2])
+        // Backwards it is the beginning that stands still. A part that has nothing of the group any more can go, and what is locked stays.
+        for (first, says) in [(["op": "reverse", "clip": .string(g)], #"so its first picture stands still for 2 s. → trim {"clip": "\#(g)", "out": 4}"#), (["op": "split", "clip": .string(g), "at": 6.5], #"runs 1.5 s from 0:04.50 of its group on, but the group it plays is only 4 s long, so its last picture stands still for 1.5 s. → delete_clips {"clip": "c"#), (["op": "set", "clip": .string(g), "locked": true], "so its last picture stands still for 2 s.")] as [(JSON, String)] {
+            b.ok(first)
+            let r = b.ok(["op": "delete_clips", "clip": "c4"])
+            #expect(r.all.contains(says) && r.all.contains("→") == says.contains("→"), "\(r.all)")
+            for w in r.warnings.compactMap({ $0.components(separatedBy: " → ").dropFirst().first }).reversed() { #expect(b.run(.string(w)).ok, "\(w)") }
+            #expect(try says.hasSuffix("s.") || Editing.outgrown(b.project).isEmpty)
+            while try b.comp.duration != 10 || b.clip(g).duration != 6 || b.clip(g).reversed || b.clip(g).locked || b.project.comps.last?.clips.count != 3 { b.ok(["op": "undo"]) }
+        }
+        let f = try Bench.full(), s = f.ok(["op": "group", "clip": .string(f.ok(["op": "split", "clip": "c6", "at": 10]).data["clips"]?.strings?.joined(separator: ", ") ?? ""), "name": "Sounds"]).clip
+        let half = try #require(f.project.comps.first { $0.name == "Sounds" }?.clips.last?.id)
+        #expect(f.ok(["op": "delete_clips", "clip": .string(half)]).all.contains(#"“Sounds” runs 19 s, but the group it plays is only 10 s long, so nothing is heard in its last 9 s. → trim {"clip": "\#(s)", "duration": 10}"#))
     }
 
     /// What follows a clip that stays outside can't do so in the group, and the other way round. It stays where it was, and follows what that one
