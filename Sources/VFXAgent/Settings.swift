@@ -75,6 +75,14 @@ enum Settings {
         return d.param("mix")
     }
 
+    /// A setting with another value than it has, for a call that shows how to change an effect. (A reverb has no “mix”.)
+    static func other(_ e: Effect?) -> JSON {
+        guard let e, let d = EffectRegistry.shared[e.type], d.param("mix") == nil, let s = main(d) ?? d.params.first(where: { $0.kind == .number }) else { return ["mix": e?.params["mix"]?.value.number == 60 ? 40 : 60] }
+        let now = e.params[s.id]?.value.number ?? s.def.number, top = s.slider?.upperBound ?? 100, half = now == 0 ? top / 2 : now / 2, new = s.integer ? half.rounded(.down) : half
+        let v = new.clamped(s.range?.lowerBound ?? new, s.range?.upperBound ?? new)
+        return .object([s.id: .number((v == now ? top : v).tidy)])
+    }
+
     /// The setting that all of an effect goes with, so that less of it is less of everything: the amount of a shake, the wear of a tape, the radius of a blur.
     static func whole(_ d: EffectDef) -> ParamSpec? {
         d.id == "steady" ? d.param("smoothness") : d.params.first { s in s.kind == .number && (much.contains(Easing.key(s.id)) || s.id == d.params[0].id && ["wear", "radius", "blur", "height", "distance", "shift", "fade", "age"].contains(s.id)) }

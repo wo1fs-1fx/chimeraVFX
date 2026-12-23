@@ -709,6 +709,14 @@ import VFXRender
         #expect(try b.clip("c1").effects.count == 1 && b.clip("c2").effects.count == 3)
         b.ok(["op": "set_effect", "clip": "c1", "effect": "oil paint", "enabled": false])
         #expect(b.ok(["op": "add_effect", "clip": "c1", "effect": "oil paint", "settings": ["size": 8]]).message.hasPrefix("Added "))
+        // What it is changed with is a setting that it has.
+        let song = b.ok(["op": "add_clip", "media": .string(Material.song.path)]).clip
+        for e in ["reverb", "pitch", "glow"] {
+            let add: JSON = ["op": "add_effect", "clip": e == "glow" ? "c4" : .string(song), "effect": .string(e)]
+            b.ok(add)
+            let twice = b.ok(add).message, call = try #require(twice.range(of: "To change it: set_effect ").map { String(twice[$0.upperBound...].prefix(through: twice.range(of: "}}")!.lowerBound)) + "}" }, "\(twice)")
+            #expect(try !b.ok(.object(["op": "set_effect"].merging(JSON.parse(call).object ?? [:]) { $1 })).message.hasPrefix("Nothing"), "\(call)")
+        }
         // Sent the third time in a row, it is time to do something else.
         let t = Talk(b), glow: JSON = ["project": "trip", "clip": "c3", "effect": "glow"]
         #expect(t.call("add_effect", glow).text.hasPrefix("Added Glow") && t.call("add_effect", glow).text.hasPrefix("Nothing was added") && t.call("add_effect", glow).text.hasPrefix("Nothing changed, and this was the 3rd time."))
