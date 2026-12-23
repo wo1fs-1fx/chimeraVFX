@@ -577,7 +577,7 @@ public enum Effects {
         if e.name == nil, let first = k.effects.first(where: { $0.type == d.id }) { call.warn("\(id) already had \(d.name); this is a second one, called “\(now.called(e))”. The first is changed by set_effect with \"effect\": \"\(first.id)\".") }
         if idle.contains(d.id), e.params.keys.allSatisfy({ $0 == "mix" }) {
             let some = Words.about(name, d).flatMap { d.param($0.setting) }.map { ", like {\"\($0.id)\": \(seen($0).short)}" } ?? ""
-            call.warn("\(d.name) changes nothing until something is set\(some): with set_effect, or a preset.")
+            call.warn("\(d.name) changes nothing until something is set\(some): with set_effect\(d.presets.isEmpty ? "" : ", or a preset").")
         }
         if e.type == "colorMatch", isIdle(e) {
             let way = model(for: k, p, c).map { ", like \($0.label): \(Show.call("set_effect", ["clip": .string(id), "effect": .string(e.id), "settings": ["from": .string($0.id)]]))." }
