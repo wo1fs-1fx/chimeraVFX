@@ -269,6 +269,21 @@ import VFXCore
         #expect(b.k("c2").transitionIn == was)
     }
 
+    /// true is no 1%, and “2x” is no 200% where that isn't twice of what it was.
+    @Test func onOffAndTimes() throws {
+        let b = try Bench.colors(), id = JSON.string(b.ok(["op": "add_effect", "clip": "c1", "effect": "vhs", "settings": ["noise": 30]]).data["effect"]?.text ?? "")
+        for (say, v) in [(true, 40), ("on", 40), (false, 0), ("off", 0), ("0.5x", 15), ("2x", 60), (1, 1), ("1", 1)] as [(JSON, Double)] {
+            let r = b.ok(["op": "set_effect", "clip": "c1", "effect": id, "settings": ["noise": say]])
+            #expect((b.k("c1").effects[0].params["noise"]?.value.number ?? 40) == v && (v == 1 || r.warnings.contains { $0.contains("was read as") }), "\(say): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // Of the thing itself it is a share.
+        b.ok(["op": "set_effect", "clip": "c1", "effect": id, "settings": ["mix": 80]]); b.ok(["op": "set_effect", "clip": "c1", "effect": id, "settings": ["mix": "0.5x"]])
+        #expect(b.k("c1").effects[0].params["mix"]?.value.number == 50)
+        // Nothing is usual where nothing changes.
+        b.no(["op": "add_effect", "clip": "c2", "effect": "colorAdjust", "settings": ["saturation": true]], "is a number from -100 to 200%")
+    }
+
     /// c1 has VHS (its id comes back) and Glow, c2 has CRT.
     private func withEffects() throws -> (b: Bench, vhs: ID, glow: ID, crt: ID) {
         let b = try Bench.colors()
