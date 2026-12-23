@@ -534,12 +534,14 @@ struct Setter {
         case "fadein", "fadeout":
             // Sound has these as settings; pictures fade by their opacity.
             guard k.spec("fadeIn") == nil, k.spec("opacity") != nil else {
-                let into = key == "fadein"
-                if k.kind == .video || k.kind == .comp {
+                let into = key == "fadein", isNo = v == .bool(false) || ["none", "no", "off", "false"].contains(Easing.key(v.text ?? "")), o = k.prop("opacity").keys
+                if isNo || Read.number(v)?.value == 0 {
+                    if o.count > 1, let end = into ? o.first : o.last, end.v.number < 0.5 { call.warn("“\(into ? "fadeIn" : "fadeOut")” is about the sound of \(k.id), and its picture still fades \(into ? "in" : "out"). To take that off: \(Show.call("clear_animation", ["clip": .string(k.id), "property": "opacity"])).") }
+                } else if k.kind == .video || k.kind == .comp {
                     let silent = p.item(k.media).map { !$0.hasAudio } ?? false
                     call.warn("“\(into ? "fadeIn" : "fadeOut")” \(silent ? "is for sound, and \(k.label) is a video without any" : "fades the sound of \(k.id)"). For its picture: \(Show.call("apply_motion", ["clip": .string(k.id), "motion": .string(into ? "fade in" : "fade out")])).")
                 }
-                return nil
+                return isNo ? try set(k.id, into ? "fadeIn" : "fadeOut", 0, in: &p) ?? "" : nil
             }
             guard let d = v == .bool(false) || ["none", "no", "off", "false"].contains(Easing.key(v.text ?? "")) ? 0 : TimeText.read(v, rate: f.comp.rate, length: k.duration), d >= 0 else { throw CommandError("“\(key == "fadein" ? "fadeIn" : "fadeOut")” is a number of seconds, not \(Read.quoted(v)).") }
             let long = min(d, k.duration / 2), full = Value.number(k.prop("opacity").keys.map(\.v.number).max() ?? k.prop("opacity").value.number), ease = Easing.named("easyEase") ?? Easing.all[2]
