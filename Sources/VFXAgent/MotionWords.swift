@@ -116,8 +116,18 @@ enum MotionWords {
         }.map(alone)
     }
 
+    private static let begin = #"(?i)\s*\(?\b(at|after)\s+(\d+:)?\d+(\.\d+)?(\s*(s|sec|secs|seconds?))?\)?(?=\s*$|\s+(and|then|for|over|with|lasting)\b)"#
+
+    /// “Pulse at 2s”: when it begins.
+    static func moment(_ s: String) -> (name: String, at: JSON?) {
+        guard let r = s.range(of: begin, options: .regularExpression), let n = s[r].range(of: #"[\d:.]*\d"#, options: .regularExpression), case let name = s.replacingCharacters(in: r, with: "").trimmingCharacters(in: .whitespaces), !name.isEmpty else { return (s, nil) }
+        return (name, Double(s[r][n]).map(JSON.number) ?? .string(String(s[r][n])))
+    }
+
     /// One movement without how long it takes.
     private static func alone(_ s: String) -> (name: String, long: Double?) {
+        // (When it begins is no length.)
+        if let r = s.range(of: begin, options: .regularExpression) { let x = alone(s.replacingCharacters(in: r, with: "")); return (x.name + s[r], x.long) }
         guard let r = s.range(of: length, options: .regularExpression), let n = s[r].range(of: #"\d+(\.\d+)?"#, options: .regularExpression), let x = Double(s[r][n]), x > 0 else { return (s.trimmingCharacters(in: .whitespaces), nil) }
         // (The “in” of “fade in 1 s” belongs to the fade, that of “spin 360 in 2 s” to the time.)
         let before = s[..<r.lowerBound], last = words(Op.words(String(before))).last ?? ""

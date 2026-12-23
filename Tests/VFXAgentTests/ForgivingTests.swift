@@ -308,6 +308,29 @@ import VFXCore
             b.ok(["op": "undo"])
         }
         #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": ["name": "Pulse", "at": 1.2]]).message.hasSuffix("Pulse (0.5 s at 0:01.20)."))
+        b.ok(["op": "undo"])
+    }
+
+    /// A word means the same beside the name of a movement, in an object, in a list and beside “motion”. What has no use is told.
+    @Test func wordsBesideAMovement() throws {
+        let b = try Bench.colors(), pulse = "Pulse (0.5 s at 0:01.00)", slide = "arrives with Slide from Right (its first 1 s)"
+        for (motion, said) in [([["name": "Pulse", "at": 1]], [pulse]), ([["name": "pop"], ["name": "pulse", "at": 1], ["name": "fade out", "duration": 0.4]], ["Pop (its first", pulse, "Fade Out (its last 0.4 s)"]), ("pop, pulse at 1s, fade out 0.4s", ["Pop (its first", pulse, "Fade Out (its last 0.4 s)"]),
+                               ([["name": "pulse", "at": 1], ["name": "pulse", "at": 0.2]], [pulse, "Pulse (0.5 s at 0:00.20)"]), ("pulse at 1s", [pulse]), ("pulse at 0:01 for 0.5s", [pulse]), (["name": "pulse", "time": 1], [pulse]), (["name": "pulse", "start": 1, "duration": 0.4], ["Pulse (0.4 s at 0:01.00)"]), (["name": "pulse", "at": 1, "strength": 2], ["Pulse (0.5 s at 0:01.00, at 200%"]),
+                               (["in": "fade", "out": "fade", "inDuration": 0.4, "outDuration": 0.6], ["Fade In (its first 0.4 s)", "Fade Out (its last 0.6 s)"]), (["name": "fade", "inDuration": 0.4, "outDuration": 0.6], ["Fade In (its first 0.4 s)", "Fade Out (its last 0.6 s)"]),
+                               (["name": "slide in", "from": "right", "duration": 1], [slide]), ([["name": "slide in", "from": "right", "duration": 1]], [slide]), (["in": ["name": "slide", "from": "right", "duration": 1]], [slide]), (["in": ["name": "slide", "direction": "right"], "out": ["name": "slide", "to": "top"]], ["Slide from Right (", "Slide to Top ("]),
+                               (["name": "slide in", "from": "bottom"], ["Slide from Bottom ("]), ([["name": "slide in", "from": "top"], ["name": "shake"]], ["Slide from Top (", "Shake ("])] as [(JSON, [String])] {
+            let r = b.ok(["op": "apply_motion", "clip": "c6", "motion": motion])
+            #expect(said.allSatisfy(r.message.contains) && !r.all.contains("ignored"), "\(motion.string()): \(r)")
+            b.ok(["op": "undo"])
+            // A new clip has them, too.
+            let new = b.ok(["op": "add_text", "text": "New", "at": 4, "duration": 2, "motion": motion])
+            #expect(said.allSatisfy { new.message.contains($0.replacingOccurrences(of: "arrives with ", with: "")) || motion.array?.count == 2 && motion.array?[0]["name"] == motion.array?[1]["name"] }, "\(motion.string()): \(new)")
+            b.ok(["op": "undo"])
+        }
+        let odd: JSON = ["name": "pop", "direction": "sideways", "easing": "easeOut"]
+        #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": odd]).warnings.contains { $0.contains("doesn't take “direction” or “easing”, so they were ignored") })
+        #expect(b.ok(["op": "add_text", "text": "Odd", "at": 4, "duration": 2, "motion": odd]).warnings.contains("A movement takes “duration”, “at” and “amount”, so “direction” and “easing” of “pop” were left out."))
+        #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": ["name": "zoom", "from": 100, "to": 120]]).message.contains("scale 100% → 120%"))
     }
 
     /// The name of a fade says at which end of a clip it is.

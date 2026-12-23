@@ -24,8 +24,8 @@ final class Call {
     private(set) var warnings: [String] = []
     /// Arguments that said what is usual without them, and count as not given.
     private(set) var usual: Set<String> = []
-    /// How long the movements of a new clip take, as far as that is said: "fade in 1s".
-    var pace: [String: Double] = [:]
+    /// What was said of the movements of a new clip: "fade in 1s".
+    var pace = Motion.Pace()
     /// The project as it was named, and the one that turned out to be.
     private(set) var ref: String?
     private(set) var found: ID?
@@ -85,7 +85,13 @@ final class Call {
         if let own, named.count == 1, let v = rest.removeValue(forKey: named[0]) { given[own] = v; warn("“\(named[0])” was taken as “\(own)”.") }
         // ("layer" is the lane for some commands.)
         if let own, given[own] == nil, Finder.ids(given["lane"]) != nil, let v = given.removeValue(forKey: "lane") { given[own] = v; warn("“\(v.text ?? "")” is no lane, so it was taken as “\(own)”.") }
-        if op.name != "apply_motion", op.arg("motion") != nil { pace = Motion.paced(&given, &rest) }
+        if op.name != "apply_motion", op.arg("motion") != nil {
+            pace = Motion.paced(&given, &rest)
+            for x in pace.list {
+                let odd = x.own.keys.filter { !["at", "amount"].contains($0) }.sorted()
+                if !odd.isEmpty { warn("A movement takes “duration”, “at” and “amount”, so \(Read.list(odd.map { "“\($0)”" })) of “\(x.name)” \(odd.count == 1 ? "was" : "were") left out.") }
+            }
+        }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref, warnings) }
         lengthOfPart()
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {

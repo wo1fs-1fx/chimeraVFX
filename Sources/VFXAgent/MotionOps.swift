@@ -141,30 +141,17 @@ enum Motion {
     /// Which way it goes and how strongly, in words of their own: "motion": "slide", "direction": "left", "intensity": "high"; and "in": "fade", "out": "fade".
     @Sendable static func ways(_ given: inout [String: JSON], _ rest: inout [String: JSON]) throws {
         func take(_ words: Set<String>) -> String? { rest.keys.first { words.contains(Easing.key($0)) }.flatMap { rest.removeValue(forKey: $0)?.text } }
-        // {"name": "Pulse", "at": 2} has its time beside its name. ("at": "end" says that it leaves.)
-        if given["at"] == nil, var o = given["motion"].map(Call.unpacked)?.object, let k = o.keys.first(where: { Easing.key($0) == "at" }), let t = o[k], Motion.end(of: t) == nil {
-            o[k] = nil
-            (given["at"], given["motion"]) = (t, .object(o))
-        }
-        // {"motion": "fade", "in": 0.5, "out": 1}, "fade in 1s, fade out 2s", {"in": "fade", "out": "slide"}: how long each of them takes.
-        let pace = paced(&given, &rest)
-        if !pace.isEmpty, let names = given["motion"]?.strings { try each(names.map { ($0, pace[Easing.key($0)].map(JSON.number)) }, &given) }
-        if let m = given["motion"]?.text, let k = rest.keys.first(where: { ["direction", "side", "from", "way"].contains(Easing.key($0)) }), let d = rest[k]?.text {
-            let one = Easing.key(k) == "from" ? "\(m) from \(d)" : "\(m) \(d)"
-            // (Beside “slide in and fade out” it doesn't say which of them.)
-            if MotionWords.meant(m).count < 2, !MotionWords.meant(one).isEmpty { (given["motion"], rest[k]) = (.string(one), nil) }
-        }
+        // {"motion": "fade", "in": 0.5, "out": 1}, "fade in 1s, fade out 2s", {"in": "fade", "out": "slide"}, {"name": "Pulse", "at": 2}: what is said of each of them.
+        let said = paced(&given, &rest).list
+        if said.contains(where: { $0.long != nil || !$0.own.isEmpty }) { try each(said, &given, &rest) }
+        if let m = given["motion"]?.text { given["motion"] = .string(going(m, &rest)) }
         // {"motion": "fade out", "to": "black"} is a “fade to black”.
         if let m = given["motion"]?.text, ["fade", "fade out"].contains(MotionWords.core(m)), let k = ["from", "to"].first(where: { ["black", "white"].contains(Easing.key(rest[$0]?.text ?? "")) }), let color = rest.removeValue(forKey: k)?.text { given["motion"] = .string("fade \(k) \(color)") }
         func end(_ j: JSON?) -> String? { j?.text.flatMap { ends[Easing.key($0)] } }
         let k = rest.keys.first { ["when", "where", "on", "phase", "timing", "position", "mode", "kind"].contains(Easing.key($0)) && end(rest[$0]) != nil }
-        if let m = given["motion"]?.text, let s = end(given["at"]) ?? k.flatMap({ end(rest[$0]) }) {
-            let said = Op.words(m).filter { ["in", "out"].contains($0) }, all = MotionWords.meant(said.isEmpty ? "\(m) \(s)" : m), groups = all.compactMap { PresetRegistry.shared.motion($0)?.group }
-            // (A shake at the end is one there.)
-            if !all.isEmpty, groups == s.split(separator: " ").map({ $0 == "in" ? .enter : .leave }) {
-                given["motion"] = .list(all)
-                if end(given["at"]) != nil { given["at"] = nil } else if let k { rest[k] = nil }
-            }
+        if let m = given["motion"]?.text, let s = end(given["at"]) ?? k.flatMap({ end(rest[$0]) }), let all = ways(m, s) {
+            given["motion"] = .list(all)
+            if end(given["at"]) != nil { given["at"] = nil } else if let k { rest[k] = nil }
         }
         if given["motion"] == nil {
             let a = take(["in", "entrance", "animationin", "enter"]), b = take(["out", "exit", "animationout", "leave"])
@@ -172,6 +159,24 @@ enum Motion {
             if !both.isEmpty { given["motion"] = .list(both) }
         }
         if let w = given["amount"]?.text.map(Easing.key), let n = Read.degrees[w]?.times { given["amount"] = .number(n) }
+    }
+
+    /// What a movement is called at this end, or at both: “fade” that is there when it leaves is Fade Out. nil when it is for no end. (A shake at the end is one there.)
+    private static func ways(_ m: String, _ end: String) -> [String]? {
+        let all = MotionWords.meant(Set(Op.words(m)).isDisjoint(with: ["in", "out"]) ? "\(m) \(end)" : m), groups = all.compactMap { PresetRegistry.shared.motion($0)?.group }
+        return !all.isEmpty && groups == end.split(separator: " ").map({ $0 == "in" ? .enter : .leave }) ? all : nil
+    }
+
+    /// A movement with the words beside it that say which way it goes: {"name": "slide in", "from": "right"}. What says nothing of that stays there.
+    private static func going(_ name: String, _ beside: inout [String: JSON]) -> String {
+        var m = name
+        for word in ["direction", "side", "way", "from", "to"] {
+            guard let k = beside.keys.first(where: { Easing.key($0) == word }), let d = beside[k]?.text else { continue }
+            let one = ["from", "to"].contains(word) ? "\(m) \(word) \(d)" : "\(m) \(d)"
+            // (Beside “slide in and fade out” it doesn't say which of them.)
+            if MotionWords.meant(m).count < 2, !MotionWords.meant(one).isEmpty { (m, beside[k]) = (one, nil) }
+        }
+        return m
     }
 
     /// Which ends a fade is for, and how long each takes, as far as that is said: {"in": 1, "out": 2}, {"type": "out"}, {"from": 0, "to": 100}. What says so is
@@ -202,30 +207,50 @@ enum Motion {
         return said.sorted { !$0.key && $1.key }.map { ($0.key, $0.value.first) }
     }
 
-    /// The movements by their names alone, and how long each takes: "fade in 1s, fade out 0.5s", {"in": "fade", "out": "slide"}, {"type": "fade",
-    /// "duration": 1}, "fade": true.
-    static func paced(_ given: inout [String: JSON], _ rest: inout [String: JSON]) -> [String: Double] {
-        var names: [String] = [], pace: [String: Double] = [:], isOdd = false
-        func add(_ s: String, _ long: Double? = nil) {
-            for (n, l) in MotionWords.timed(s) where !n.isEmpty {
-                let all = called(n) ? [] : MotionWords.meant(n)
-                for x in all.count > 1 ? all : [n] { names.append(x); if let l = l ?? long { pace[Easing.key(x)] = l } }
+    /// The movements by their names alone, and what is said of each: "fade in 1s, fade out 0.5s", {"in": "fade", "out": "slide"}, {"type": "fade",
+    /// "duration": 1}, {"name": "pulse", "at": 2}, "fade": true.
+    static func paced(_ given: inout [String: JSON], _ rest: inout [String: JSON]) -> Pace {
+        var pace = Pace(), isOdd = false
+        func add(_ s: String, _ long: Double? = nil, _ own: [String: JSON] = [:]) {
+            for (said, l) in MotionWords.timed(s) where !said.isEmpty {
+                let (n, at) = called(said) ? (said, nil) : MotionWords.moment(said), all = called(n) ? [] : MotionWords.meant(n)
+                for x in all.count > 1 ? all : [n] { pace.list.append((x, l ?? long, own.merging(at.map { ["at": $0] } ?? [:]) { $1 })) }
             }
         }
         func seconds(_ j: JSON?) -> Double? { j.flatMap { TimeText.read($0, rate: FrameRate(30), length: 0) }.flatMap { $0 > 0 ? $0 : nil } }
-        // (A length beside “in” and “out” is one for both, unless a side has its own.)
-        func read(_ j: JSON, _ way: String = "", _ both: Double? = nil) {
-            if let a = j.array { return a.forEach { read($0, way, both) } }
-            if let s = j.text { return MotionWords.isNone(s) ? () : add(way.isEmpty || !Set(Op.words(s)).isDisjoint(with: ["in", "out"]) ? s : "\(s) \(way)", both) }
-            guard let o = j.object else { isOdd = true; return }
-            let long = seconds(o.first { ["duration", "length", "seconds"].contains(Easing.key($0.key)) }?.value) ?? both
-            let sides = o.compactMap { k, v in ends[Easing.key(k)].flatMap { ["in", "out"].contains($0) && !["at", "duration"].contains(k) ? (way: $0, value: v) : nil } }.sorted { $0.way < $1.way }
-            let name = o.first { ["type", "name", "motion", "preset", "animation", "effect", "style"].contains(Easing.key($0.key)) }?.value.text
-            // ({"type": "fade", "in": 1, "out": 1}: there it is how long each side takes.)
-            if !sides.isEmpty { for s in sides where s.value.flag != false && (name == nil || Read.number(s.value)?.value != 0) { if let name, s.value.flag == true || seconds(s.value) != nil { add("\(name) \(s.way)", s.value.flag == nil ? seconds(s.value) : long) } else { read(s.value, s.way, long) } }; return }
-            guard let n = name else { isOdd = true; return }
-            let side = o.first { ["direction", "side", "when", "at", "way"].contains(Easing.key($0.key)) }?.value.text, end = side.flatMap { ends[Easing.key($0)] } ?? way
-            add([n, end.isEmpty ? side ?? "" : Set(Op.words(n)).isDisjoint(with: ["in", "out"]) ? end : ""].filter { !$0.isEmpty }.joined(separator: " "), long)
+        func named(_ s: String, _ way: String) -> String { way.isEmpty || !Set(Op.words(s)).isDisjoint(with: ["in", "out"]) ? s : "\(s) \(way)" }
+        // (What stands beside “in” and “out”, like a length, is for both, unless a side has its own.)
+        func read(_ j: JSON, _ way: String = "", _ both: Double? = nil, _ more: [String: JSON] = [:]) {
+            if let a = j.array { return a.forEach { read($0, way, both, more) } }
+            if let s = j.text { return MotionWords.isNone(s) ? () : add(named(s, way), both, more) }
+            guard var o = j.object else { isOdd = true; return }
+            func take(_ words: [String], _ fits: (JSON) -> Bool) -> JSON? { o.keys.sorted().first { words.contains(Easing.key($0)) && o[$0].map(fits) ?? false }.flatMap { o.removeValue(forKey: $0) } }
+            func length(_ words: String...) -> Double? { seconds(take(words) { seconds($0) != nil }) }
+            /// What is left was said of the movement, by the names that apply_motion has for it.
+            func own() -> [String: JSON] { Dictionary(o.map { k, v in (Op.find("apply_motion")?.arg(k)?.name ?? k, v) }) { a, _ in a }.merging(more) { a, _ in a } }
+            let long = length("duration", "length", "seconds") ?? both, words = ["name", "type", "motion", "preset", "animation", "effect", "style"]
+            let name = (take(words) { $0.text.map { called($0) || !MotionWords.meant($0).isEmpty } ?? false } ?? take(words) { $0.text != nil })?.text
+            if let name, way.isEmpty, MotionWords.isBareFade(name), case let both = fades(&o), !both.isEmpty { for e in both { add(e.out ? "Fade Out" : "Fade In", seconds(e.long) ?? long, own()) }; return }
+            let lengths = ["in": length("induration", "durationin", "inlength"), "out": length("outduration", "durationout", "outlength")].compactMapValues { $0 }
+            // ({"type": "fade", "in": 1, "out": 1}: there it is how long each side takes. Beside a name “start” is a moment.)
+            var sides = o.filter { k, v in ["in", "out"].contains(ends[Easing.key(k)] ?? "") && (name == nil || v.flag != nil || !["start", "beginning", "end", "ending"].contains(Easing.key(k))) }.map { (way: ends[Easing.key($0)] ?? "", key: $0, value: $1) }.sorted { $0.way < $1.way }
+            for s in sides { o[s.key] = nil }
+            if name != nil, sides.isEmpty { sides = lengths.keys.sorted().map { ($0, "", true) } }
+            if !sides.isEmpty {
+                for s in sides where s.value.flag != false && (name == nil || Read.number(s.value)?.value != 0) {
+                    let long = lengths[s.way] ?? long
+                    if let name, s.value.flag == true || seconds(s.value) != nil { add(named(name, s.way), s.value.flag == nil ? seconds(s.value) : long, own()) } else if sides.count == 1, let t = s.value.text { let t = going(named(t, s.way), &o); add(t, long, own()) } else { read(s.value, s.way, long, own()) }
+                }
+                return
+            }
+            guard let name else { isOdd = true; return }
+            // {"name": "fade", "when": "out"}
+            if way.isEmpty, let k = o.keys.sorted().first(where: { k in ["direction", "side", "when", "at", "way", "type", "mode", "kind", "phase"].contains(Easing.key(k)) && end(of: o[k]).flatMap { ways(name, $0) } != nil }), let all = end(of: o.removeValue(forKey: k)).flatMap({ ways(name, $0) }) {
+                for n in all { let n = all.count == 1 ? going(n, &o) : n; add(n, long, own()) }
+                return
+            }
+            let n = going(named(name, way), &o)
+            add(n, long, own())
         }
         if given["motion"] == nil, let k = rest.keys.first(where: { Easing.key($0) == "fade" }), let way = fade(rest[k]) {
             rest[k] = nil
@@ -234,8 +259,22 @@ enum Motion {
             // {"motion": "fade", "in": 1, "out": 1}
             if let s = m.text, MotionWords.isBareFade(s) || ["fadeinout", "fadeinandout"].contains(Easing.key(s)), case let both = fades(&rest), !both.isEmpty { for e in both { add(e.out ? "Fade Out" : "Fade In", seconds(e.long)) } } else { read(m) }
         }
-        if !isOdd, !names.isEmpty { given["motion"] = names.count == 1 ? .string(names[0]) : .list(names) } else if !isOdd, given["motion"].map(Call.unpacked)?.object != nil { given["motion"] = "none" }
+        if isOdd { return Pace() }
+        let names = pace.list.map(\.name)
+        if !names.isEmpty { given["motion"] = names.count == 1 ? .string(names[0]) : .list(names) } else if given["motion"].map(Call.unpacked)?.object != nil { given["motion"] = "none" }
         return pace
+    }
+
+    /// What was said of single movements beside their names.
+    struct Pace {
+        typealias One = (name: String, long: Double?, own: [String: JSON])
+        /// Each with how long it takes, and what else there was: “at”, “amount”.
+        var list: [One] = []
+        /// How long the one takes whose name `Easing.key` writes like this.
+        subscript(_ key: String) -> Double? {
+            get { list.first { $0.long != nil && Easing.key($0.name) == key }?.long }
+            set { if let newValue { list.append((key, newValue, [:])) } }
+        }
     }
 
     /// {"fade": true} and {"fade": "in"}, as a movement. (A number is how well a clip can be seen.)
@@ -244,20 +283,32 @@ enum Motion {
         return v?.text.flatMap { ends[Easing.key($0)] }.map { $0 == "in out" ? "fade in and out" : "fade \($0)" }
     }
 
-    /// Movements, each with the length that was said for it. One apply_motion takes one length: those that differ are one each.
-    private static func each(_ list: [(name: String, long: JSON?)], _ given: inout [String: JSON]) throws {
+    /// Movements, each with what was said of it. One apply_motion takes one length and one moment: those that differ are one each.
+    private static func each(_ list: [Pace.One], _ given: inout [String: JSON], _ rest: inout [String: JSON]) throws {
         given["motion"] = list.count == 1 ? .string(list[0].name) : .list(list.map(\.name))
-        guard given["duration"] == nil, let first = list.first(where: { $0.long != nil })?.long else { return }
-        if list.allSatisfy({ $0.long == first }) { given["duration"] = first; return }
-        // (A fade goes along with another way in or out. One call after the other, the second took the place of the first.)
-        let ways = list.map { try? preset($0.name) }
-        if ways.contains(where: { m in m.map(isFade) ?? false && ways.contains { $0?.group == m?.group && $0?.name != m?.name } }) {
-            given["motion"] = .list(list.map { m in m.long?.double.map { "\(m.name) \($0.tidy.short)s" } ?? m.name })
+        let long = list.first { $0.long != nil }?.long, isPlain = list.allSatisfy(\.own.isEmpty)
+        if list.allSatisfy({ $0.own == list[0].own }), given["duration"] != nil || list.allSatisfy({ $0.long == long }) {
+            // {"name": "pulse", "at": 2}: the same words beside the name mean the same.
+            for (k, v) in list[0].own { if given[k] == nil, Op.find("apply_motion")?.arg(k) != nil { given[k] = v } else if given[k] != v { rest[k] = v } }
+            if given["duration"] == nil, let long { given["duration"] = .number(long) }
             return
         }
+        // (A fade goes along with another way in or out. One call after the other, the second took the place of the first.)
+        var steps: [[Pace.One]] = []
+        for x in list {
+            let m = try? preset(x.name)
+            func goes(_ y: Pace.One) -> Bool { (try? preset(y.name)).map { o in m.map { ($0.name != o.name) && $0.group == o.group && (isFade($0) || isFade(o)) } ?? false } ?? false }
+            if let i = steps.firstIndex(where: { $0.contains(where: goes) }) { steps[i].append(x) } else { steps.append([x]) }
+        }
+        func names(_ l: [Pace.One]) -> JSON { .list(l.map { m in m.long.map { "\(m.name) \($0.tidy.short)s" } ?? m.name }) }
+        if isPlain, steps.count < list.count { given["motion"] = names(list); return }
         guard let batch = Op.find("batch") else { return }
-        let steps = list.map { m in JSON.object(given.merging(["op": "apply_motion", "motion": .string(m.name)].merging(m.long.map { ["duration": $0] } ?? [:]) { $1 }) { $1 }) }
-        throw Detour(op: batch, args: ["ops": .array(steps)], note: "They have lengths of their own, so each got an apply_motion.")
+        let ops = steps.map { l -> JSON in
+            let own = l.reduce(into: [String: JSON]()) { $0.merge($1.own) { a, _ in a } }, more: [String: JSON] = l.count == 1 ? ["motion": .string(l[0].name)].merging(l[0].long.map { ["duration": .number($0)] } ?? [:]) { $1 } : ["motion": names(l)]
+            return .object(given.merging(own) { $1 }.merging(more) { $1 }.merging(["op": "apply_motion"]) { $1 })
+        }
+        let odd = rest.keys.sorted().map { "“\($0)”" }
+        throw Detour(op: batch, args: ["ops": .array(ops)], note: "They have \(isPlain ? "lengths" : "settings") of their own, so each got an apply_motion.\(odd.isEmpty ? "" : " \(Read.list(odd)) beside them \(odd.count == 1 ? "was" : "were") left out.")")
     }
 
     /// Words in a keyframe that don't name a property.
@@ -1002,6 +1053,9 @@ enum Motion {
     static func apply(_ name: String, to id: ID, _ comp: ID, duration: Double? = nil, amount: Double = 1, at: Double? = nil, new: [ID] = [], _ call: Call, in p: inout Project) throws -> String {
         var m = try preset(name, note: call.warn)
         guard let c = p.comp(comp), let k = c.clip(id) else { return "" }
+        // (A new clip gets what was said of each of its movements: {"name": "pulse", "at": 2}.)
+        let own = call.pace.list.first { Easing.key($0.name) == Easing.key(name) }?.own ?? [:]
+        let at = try at ?? own["at"].map { try time($0, "at", k, call.finder(p), note: call.warn) }, amount = try own["amount"].map { try Motion.much($0, call) } ?? amount
         // “Zoom In” is a way to arrive. One that goes on while the clip plays is a move of the camera.
         let slow = m.group == .enter && m.name.hasPrefix("Zoom") && k.kind != .text && k.duration > 2.5 ? ["Zoom In": "Slow Push In", "Zoom Out": "Slow Pull Out"][m.name] : nil
         if let slow, let duration, duration > k.duration * 0.55, let push = PresetRegistry.shared.motion(slow) {
@@ -1106,9 +1160,10 @@ enum Motion {
     }
 
     /// How strong: 1 is as it was made. 50 times as strong is more than there is, so that is in percent.
-    private static func much(_ call: Call) throws -> Double {
-        guard let n = try call.number("amount") else { return 1 }
-        if Read.number(call["amount"] ?? .null)?.unit == "%" { return n / 100 }
+    private static func much(_ call: Call) throws -> Double { try call.number("amount") == nil ? 1 : much(call["amount"] ?? 1, call) }
+    private static func much(_ j: JSON, _ call: Call) throws -> Double {
+        guard let (n, unit) = Read.number(j) ?? Read.degrees[Easing.key(j.text ?? "")].map({ ($0.times, "") }) else { throw CommandError("“amount” is how strong a movement is: 1 is as strong as usual, 2 twice as strong. Not \(Read.quoted(j)).") }
+        if unit == "%" { return n / 100 }
         if n > 10 { call.warn("“amount” 1 is as strong as usual and 10 is the most, so \(n.short) was read as \(n.short)%.") }
         return n > 10 ? n / 100 : n
     }
