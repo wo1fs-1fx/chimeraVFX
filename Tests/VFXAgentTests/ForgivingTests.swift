@@ -679,6 +679,22 @@ import VFXCore
         b.no(["op": "set_effect", "clip": "c1", "effect": "vhs", "settings": ["noise": ["from": 0, "to": "loud"]]], "is a number from 0 to 100%, not “loud”")
     }
 
+    /// What an effect does moves in `set` as what the clip has itself does, and no effect is left behind for words that none of its settings is called.
+    @Test func whatAnEffectDoesMovesInSet() throws {
+        let b = try Bench.full()
+        for (word, type, id, to) in [("contrast", "colorAdjust", "contrast", 50), ("blur", "gaussianBlur", "radius", 20), ("temperature", "colorAdjust", "temperature", 30), ("glow", "glow", "amount", 80)] as [(String, String, String, Double)] {
+            for inBatch in [false, true] {
+                let call: JSON = ["op": "set", "clip": "c2", "set": .object([word: ["from": 0, "to": .number(to)]])], r = b.ok(inBatch ? ["op": "batch", "steps": [call]] : call), on = b.k("c2").effects
+                #expect(on.map(\.type) == [type] && on.last?.params[id]?.keys.map(\.v.number) == [0, to] && !r.all.contains("ignored"), "\(word): \(r.all)")
+                b.ok(["op": "undo"])
+            }
+        }
+        b.ok(["op": "set", "clip": "c2", "set": ["scale": 110, "blur": ["from": 0, "to": 20]]])
+        #expect(b.k("c2").prop("scale").value.point.x == 110 && b.k("c2").effects.last?.params["radius"]?.keys.count == 2)
+        b.no(["op": "set", "clip": "c4", "set": ["scale": 120, "glow": ["wideness": 3]]], "“wideness”")
+        #expect(b.k("c4").effects.isEmpty && b.k("c4").prop("scale").value.point.x == 100)
+    }
+
     /// What stands beside the name goes along to the command that such a thing is for.
     @Test func whatStandsBesideTheEffect() throws {
         for op in ["add_effect", "set_effect"] {

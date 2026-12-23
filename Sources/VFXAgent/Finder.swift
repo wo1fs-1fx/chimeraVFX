@@ -837,8 +837,9 @@ final class Finder {
         let head = name.split(separator: ".").first.map(String.init) ?? name, own = head == name ? nil : String(name.dropFirst(head.count + 1))
         if ["animate", "set_expression"].contains(call.op.name), c.kind.isVisual, Finder.effect(head, c) == nil, let id = Setter.effect(for: head)?.id ?? (own == nil ? nil : EffectRegistry.shared[head]?.id),
            case let to = Finder.of(Effect(id: "", type: id), own ?? Setter.effect(for: head)?.amount ?? "amount", note: { _ in }), own == nil || to != nil {
-            // ("from": "center" for a number would be refused then, too.)
-            let bad = to.flatMap { s in ["from", "to"].first { n in call[n].map { (try? Read.value($0, s.reading, old: s.spec.def, name: s.name, scene(c), note: { _ in })) == nil } ?? false } }
+            // ("from": "center" for a number would be refused then, too. Of {"scale": 100, "blur.radius": 0} it is what is about this one.)
+            func mine(_ j: JSON) -> JSON { Call.unpacked(j).object?.first { Easing.key($0.key) == Easing.key(name) }?.value ?? j }
+            let bad = to.flatMap { s in ["from", "to"].first { n in call[n].map { (try? Read.value(mine($0), s.reading, old: s.spec.def, name: s.name, scene(c), note: { _ in })) == nil } ?? false } }
             let isEmpty = call["keyframes"].map { (try? Motion.points($0, name, all: true, note: { _ in })) == nil } ?? false
             throw UnknownProperty(clip: c, name: name, near: nil, all: [], way: "it comes from an effect. First \(Show.call("add_effect", ["clip": call["clip"] ?? .string(c.id), "effect": .string(id)])), then \(bad.map { "animate with \(to?.spec.kind == .color ? "a color" : to?.spec.kind == .number ? "a number" : "another value") as “\($0)”, instead of \(Read.quoted(call[$0] ?? .null))" } ?? (isEmpty ? "animate with a “time” and a “value” in each of the “keyframes”" : call.again([:]))).")
         }
@@ -871,14 +872,18 @@ final class Finder {
             if parts.count > 2, let i = side(last), let whole = Finder.slot(parts.dropLast().joined(separator: "."), c, note: note), whole.spec.kind == .point, whole.part == nil {
                 return Slot(owner: whole.owner, spec: whole.spec, part: i, name: whole.name + (i == 0 ? ".x" : ".y"))
             }
-            if let e = effect(head, c) ?? Setter.effect(for: head).flatMap({ m in c.effects.last { $0.type == m.id } }) { return of(e, last, note: note) }
+            if let e = effect(head, c) ?? Setter.effect(for: head).flatMap({ m in c.effects.last { $0.type == m.id } }) {
+                let s = of(e, last, note: note)
+                if let s, isKind(head, e, c), let o = holder(s.spec.id, e.type, c, named: e), o.id != e.id { return of(o, last, note: { _ in }) }
+                return s
+            }
             if let m = c.masks.first(where: { $0.id == head || Easing.key($0.name) == Easing.key(head) }) { return of(m, last) }
             return nil
         }
         // The angle of a generated picture is the one in it: turned as a whole its corners would be empty.
         if c.kind == .solid, Easing.key(last) == "angle", let g = c.effects.first, EffectRegistry.shared[g.type]?.kind == .generator, let s = of(g, last, note: note) { return s }
         if let s = own(last, c, value: value) { return s }
-        if let m = Setter.effect(for: last), let e = c.effects.last(where: { $0.type == m.id }), let s = of(e, m.amount, note: note) { return s }
+        if let m = Setter.effect(for: last), let e = holder(m.amount, m.id, c), let s = of(e, m.amount, note: note) { return s }
         // "glow amount", or just "threshold" when only one effect has such a setting.
         let k = Easing.key(last)
         for e in c.effects where k.hasPrefix(Easing.key(e.type)) && k.count > Easing.key(e.type).count {
@@ -937,8 +942,9 @@ final class Finder {
     static func effect(_ s: String, _ c: Clip) -> Effect? {
         let k = Easing.key(s)
         if let e = c.effects.first(where: { $0.id == s || $0.id == s.lowercased() }) { return e }
-        // "Bounce", which somebody called it, and "Glow 2".
+        // "Bounce", which somebody called it, and "Glow 2". (“Glow”, written as the answers show it, is the one that they show by that name.)
         let names = c.effectNames
+        if let e = c.effects.first(where: { names[$0.id] == s }) { return e }
         if let e = c.effects.first(where: { e in names[e.id].map { Easing.key($0) == k && (e.name != nil || $0 != e.title) } ?? false }) { return e }
         // “e5 Glow” and “Glow (e5)”, as the answers write it. (With the name of something else it isn't clear which one is meant.)
         if let r = s.range(of: #"\b[eE]\d+\b"#, options: .regularExpression), let e = c.effects.first(where: { $0.id == s[r].lowercased() }) {
@@ -969,6 +975,20 @@ final class Finder {
         // Whole words of its name: “rain” isn't in Film Grain.
         let w = Set(Op.words(s)).subtracting(["effect", "filter", "the"])
         return w.isEmpty ? nil : c.effects.last { w.isSubset(of: Op.words(EffectRegistry.shared[$0.type]?.name ?? $0.type)) }
+    }
+
+    /// Whether a name is only that of its kind, so that another of them can be meant. (“Glow 2”, e5 and a name of its own are one of them.)
+    static func isKind(_ s: String, _ e: Effect, _ c: Clip) -> Bool {
+        let k = Easing.key(s)
+        if [e.type, EffectRegistry.shared[e.type]?.name ?? ""].contains(where: { Easing.key($0) == k }) { return true }
+        return Easing.key(c.called(e)) != k && Words.known(s, [.filter, .audio]).map { $0.id == e.type && Words.about(s, $0) == nil } ?? false
+    }
+
+    /// Of several effects of one kind the one in which a setting is set: in another it would come on top of that. `named`: the one that its name led to.
+    static func holder(_ setting: String, _ type: String, _ c: Clip, named: Effect? = nil) -> Effect? {
+        let all = c.effects.filter { $0.type == type }, on = all.filter(\.enabled)
+        if let named, named.params[setting] != nil { return named }
+        return on.last { $0.params[setting] != nil } ?? named ?? on.last ?? all.last
     }
 
     static func of(_ e: Effect, _ name: String, note: (String) -> Void) -> Slot? {

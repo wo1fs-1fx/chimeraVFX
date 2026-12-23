@@ -752,7 +752,7 @@ struct Setter {
     /// "shadow": true, "blur": 20, "saturation": -30: puts the effect on, or changes the one that is there.
     private func effect(_ k: Clip, _ key: String, _ v: JSON, _ f: Finder, in p: inout Project) throws -> String? {
         guard let e = Setter.effects[key], let d = EffectRegistry.shared[e.id] else { return nil }
-        let old = k.effects.last { $0.type == d.id }, step = Settings.step(v)
+        let old = Finder.holder(e.amount, d.id, k), step = Settings.step(v)
         // (“+=20” of what isn't there yet is 20, and less of it is nothing.)
         if old == nil, step?.sign == "-=", d.param(e.amount)?.range?.lowerBound == 0 { return "" }
         let v = old == nil ? step.map { .string(($0.sign == "-=" ? "-" : "") + $0.by) } ?? v : v, number = Read.number(v)
@@ -769,6 +769,8 @@ struct Setter {
             if number != nil || step != nil || v.text.flatMap({ w in d.param(e.amount).map { Read.isAmount(w, $0) } }) ?? false { settings[key == "brightness" ? key : e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
             else if let w = v.text, !w.isEmpty, v.bool == nil { call.warn("“\(key)” takes a number here, so “\(w)” was ignored.") }
         }
+        // (What none of its settings is called changes nothing, and is no reason to put it on.)
+        if !settings.isEmpty, !settings.keys.contains(where: { ["preset", "enabled", "on"].contains(Easing.key($0)) }), Settings.read(settings, d, note: { _ in }).isEmpty { throw CommandError(Settings.unknown(settings.keys.sorted(), d)) }
         if let old { return try Settings.read(settings, d, note: call.warn).compactMap { try set(k.id, "\(old.id).\($0.spec.id)", $0.value, in: &p) }.joined(separator: ", ") }
         if settings.isEmpty, !plain, Effects.idle.contains(d.id) { return "" }
         return "with the effect " + (try Effects.add(d.id, settings, preset: nil, to: k.id, comp, call, in: &p).text)
@@ -777,9 +779,12 @@ struct Setter {
     /// The setting that a word like “blur” stands for, where it can have keyframes. (Brightness is counted in another way there.)
     static func inEffect(_ name: String) -> (id: String, amount: String)? { let k = Easing.key(name); return k == "brightness" ? nil : effects[k] }
 
+    /// Whether its effect is put on when such a word is to move. (Its ends are read as `set` reads them, brightness too.)
+    static func comes(_ name: String) -> Bool { effects[Easing.key(name)] != nil }
+
     /// “Blur” on a clip that has such an effect.
     static func slot(_ name: String, _ k: Clip) -> Slot? {
-        inEffect(name).flatMap { e in k.effects.last { $0.type == e.id }.flatMap { Finder.slot("\($0.id).\(e.amount)", k, note: { _ in }) } }
+        inEffect(name).flatMap { e in Finder.holder(e.amount, e.id, k).flatMap { Finder.slot("\($0.id).\(e.amount)", k, note: { _ in }) } }
     }
 
     /// “Blur” at a time is the radius of an effect, which the clip gets for it, at nothing until it moves, and “width” is the scale: the property that has
@@ -792,9 +797,11 @@ struct Setter {
         if let o = x.value.object, o.count != 1 || !["amount", "value", "strength", Easing.key(e?.amount ?? "")].contains(Easing.key(o.first?.key ?? "")) { return nil }
         // It is set as always on a copy where nothing moves, and what comes out is the value for that moment.
         var still = p
+        let old = e.flatMap { Finder.holder($0.amount, $0.id, k) }
         Edits.change(id, comp, in: &still) { c in
             c.props["scale"]?.keys = []
-            if let e { for i in c.effects.indices where c.effects[i].type == e.id { c.effects[i].params[e.amount]?.keys = [] } }
+            // (Of several of a kind only the one that is meant.)
+            if let e { c.effects.removeAll { $0.type == e.id && $0.id != old?.id }; for i in c.effects.indices where c.effects[i].type == e.id { c.effects[i].params[e.amount]?.keys = [] } }
         }
         guard let was = still.comp(comp)?.clip(id) else { return nil }
         _ = try apply([x], to: [id], in: &still)
@@ -806,7 +813,7 @@ struct Setter {
             let a = Sizing.natural(n, p, c), b = Sizing.natural(was, p, c), v = n.prop("scale").value.point
             return rest == was && b.x * b.y > 0 ? ("scale", .array([.number((v.x * a.x / b.x).tidy), .number((v.y * a.y / b.y).tidy)])) : nil
         }
-        let old = k.effects.last { $0.type == d.id }, new = n.effects.last { $0.type == d.id }
+        let new = n.effects.last { $0.type == d.id }
         guard var one = old ?? new else { return nil }
         if old == nil {
             let told = call.warnings.count

@@ -633,7 +633,7 @@ import VFXRender
         let b = try Bench.colors()
         for (word, type, id, to, end) in [("blur", "gaussianBlur", "radius", 40, 40), ("glow", "glow", "amount", 80, 80), ("vignette.amount", "vignette", "amount", 60, 60), ("grain", "filmGrain", "amount", 60, 60), ("brightness", "colorAdjust", "exposure", 40, 0.8)] as [(String, String, String, Double, Double)] {
             let call: JSON = ["op": "animate", "clip": "c1", "property": .string(word), "from": 0, "to": .number(to), "duration": 1]
-            if ["blur", "glow", "grain"].contains(word) { b.ok(call) } else {
+            if !word.contains(".") { b.ok(call) } else {
                 for c in try calls(b.no(call, "has no “\(word)” yet: it comes from an effect. First add_effect {").message) { b.ok(c) }
             }
             let e = b.k("c1").effects.last
@@ -657,8 +657,60 @@ import VFXRender
         for r in [b.no(["op": "clear_animation", "clip": "c2", "property": "glow"], "has no “glow”"), full.no(["op": "animate", "clip": "c6", "property": "blur", "from": 9, "to": 0], "has no “blur”")] { #expect(!r.message.contains("add_effect"), "\(r)") }
         full.ok(["op": "animate", "clip": "all", "property": "grain", "from": 0, "to": 50])
         #expect(try full.comp.clips.allSatisfy { $0.kind == .audio || $0.effects.last?.params["amount"]?.keys.count == 2 })
-        for c in try calls(full.no(["op": "animate", "clip": "all", "property": "brightness", "from": 0, "to": 50], "First add_effect {\"clip\": \"all\"").message) { full.ok(c) }
-        #expect(try full.comp.clips.allSatisfy { $0.kind == .audio || $0.effects.last?.params["exposure"]?.keys.count == 2 })
+        for c in try calls(full.no(["op": "animate", "clip": "all", "property": "blackWhite.mix", "from": 0, "to": 50], "First add_effect {\"clip\": \"all\"").message) { full.ok(c) }
+        #expect(try full.comp.clips.allSatisfy { $0.kind == .audio || $0.effects.last?.params["mix"]?.keys.count == 2 })
+        // (Where the ends stand beside each name, it is the one of this name.)
+        full.no(["op": "set", "clip": "c3", "set": ["gaussianBlur.radius": ["from": 0, "to": 12]]], "\"property\": [\"gaussianBlur.radius\"], \"from\": {\"gaussianBlur.radius\": 0}, \"to\": {\"gaussianBlur.radius\": 12}}.")
+        full.ok(["op": "add_effect", "clip": "c3", "effect": "gaussianBlur"]); full.ok(["op": "animate", "clip": "c3", "property": ["gaussianBlur.radius"], "from": ["gaussianBlur.radius": 0], "to": ["gaussianBlur.radius": 12]])
+        #expect(try full.clip("c3").effects.last?.params["radius"]?.keys.map(\.v.number) == [0, 12])
+    }
+
+    /// Colors that drain away go from 100 to 0, and 0 is no color at all, as `set` reads it: every command that moves them has to read it so.
+    @Test func colorsDrainAway() throws {
+        let b = try Bench.full()
+        func saturation(_ id: ID, _ e: String = "colorAdjust") throws -> [Double?] { try b.clip(id).effects.last { $0.type == e }?.params["saturation"]?.keys.map(\.v.number) ?? [] }
+        func points(_ v: Double...) -> JSON { .array(v.enumerated().map { ["time": .number(Double($0.offset)), "value": .number($0.element)] }) }
+        let move: JSON = ["op": "animate", "clip": "c1", "property": "saturation", "from": 100, "to": 0]
+        for (call, keys) in [(move, [0, -100]), (["op": "animate", "clip": "c1", "property": "saturation", "from": 0, "to": 100], [-100, 0]), (["op": "animate", "clip": "c1", "property": "saturation", "to": 0], [0, -100]), (["op": "animate", "clip": "c1", "property": "saturation", "from": 1, "to": 0], [0, -100]),
+                             (["op": "add_effect", "clip": "c1", "effect": "saturation", "from": 100, "to": 0], [0, -100]), (["op": "set", "clip": "c1", "set": ["saturation": ["from": "100%", "to": "0%"]]], [0, -100]),
+                             (["op": "add_keyframes", "clip": "c1", "property": "saturation", "keyframes": points(100, 50, 0)], [0, -50, -100]), (["op": "set_keyframes", "clip": "c1", "property": "saturation", "keyframes": points(100, 0)], [0, -100]),
+                             (["op": "animate", "clip": "c4", "property": "saturation", "from": 100, "to": 0], [0, -100])] as [(JSON, [Double])] {
+            let r = b.ok(call)
+            #expect(try saturation(call["clip"]?.text ?? "") == keys && r.all.contains("“saturation” counts from 0, where nothing changes: ") && r.all.contains("0 "), "\(call.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // Sent twice it stays, and what is meant as it counts here is taken so.
+        for _ in 1...2 { b.ok(move); #expect(try saturation("c1") == [0, -100]) }
+        b.ok(["op": "undo"])
+        for (from, to) in [(0, -100), (-100, 0), (0, 60)] as [(Double, Double)] {
+            let r = b.ok(["op": "animate", "clip": "c1", "property": "saturation", "from": .number(from), "to": .number(to)])
+            #expect(try saturation("c1") == [from, to] && !r.all.contains("counts from 0"), "\(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // Brightness, which `set` counts in percent, moves as it counts there; and other scales have no colors at 0.
+        b.ok(["op": "animate", "clip": "c1", "property": "brightness", "from": 0, "to": 50])
+        #expect(b.k("c1").effects.last?.params["exposure"]?.keys.map(\.v.number) == [0, 1])
+        b.ok(["op": "add_effect", "clip": "c4", "effect": "vhs"]); b.ok(["op": "animate", "clip": "c4", "property": "vhs.saturation", "from": 100, "to": 0])
+        #expect(try saturation("c4", "vhs") == [100, 0])
+    }
+
+    /// Two tools of one kind: a setting is looked for where it is set, and a name is that of the one which is shown by it.
+    @Test func aSettingIsLookedForWhereItIsSet() throws {
+        func two() throws -> Bench { let b = try Bench.full(); b.ok(["op": "add_effect", "clip": "c2", "effect": "warm"]); b.ok(["op": "add_effect", "clip": "c2", "effect": "more contrast"]); return b }
+        func now(_ b: Bench) -> [String] { b.k("c2").effects.map { e in ["temperature", "contrast"].map { (e.params[$0]?.value.number ?? 0).short }.joined(separator: " ") } }
+        #expect(now(try two()) == ["30 0", "0 35"])
+        for (call, after) in [(["op": "set_effect", "effect": "Color Adjust", "settings": ["temperature": 0]], ["0 0", "0 35"]), (["op": "set", "set": ["temperature": 50]], ["50 0", "0 35"]), (["op": "set_effect", "effect": "Color Adjust", "settings": ["temperature": 10, "contrast": 20]], ["10 0", "0 20"]),
+                              (["op": "set", "set": ["temperature": 0, "contrast": 0]], ["0 0", "0 0"]), (["op": "set_effect", "effect": "Color Adjust 2", "settings": ["temperature": 50]], ["30 0", "50 35"]), (["op": "set_effect", "settings": ["temperature": 5]], ["5 0", "0 35"]),
+                              (["op": "remove_effect", "effect": ["Color Adjust", "Color Adjust 2"]], []), (["op": "remove_effect", "effect": "color adjust, color adjust 2"], [])] as [([String: JSON], [String])] {
+            let b = try two(), r = b.ok(.object(call.merging(["clip": "c2"]) { $1 }))
+            #expect(now(b) == after, "\(call): \(r.all)")
+        }
+        let b = try two()
+        b.ok(["op": "animate", "clip": "c2", "property": "temperature", "from": 0, "to": 60])
+        #expect(b.k("c2").effects.map { $0.params["temperature"]?.keys.map(\.v.number) ?? [] } == [[0, 60], []])
+        // Of two the one that stays is told.
+        let r = b.ok(["op": "remove_effect", "clip": "c2", "effect": "Color Adjust"])
+        #expect(now(b) == ["0 35"] && r.all.contains("still has Color Adjust 2 (e"), "\(r.all)")
     }
 
     @Test func animates() throws {
