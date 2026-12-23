@@ -249,6 +249,23 @@ struct Shot {
         for props in [[:], ["scale": 50], turned, ["cropBottom": 40], ["cropTop": 30, "cropLeft": 45], turned.merging(["cropRight": 40]) { $1 }] { #expect(try corners(props).allSatisfy { abs($0 - 128) < 6 }, "\(props.keys)") }
     }
 
+    /// Bars are filled to the last corner, too, when a mask leaves only a part of the picture, even a small one far from the middle.
+    @Test func theBarsOfAMaskedClip() throws {
+        // A picture that is wide and flat: its copy is far wider than the frame.
+        var k = Clip(id: "k", kind: .comp, duration: 2), wide = Comp(id: "wide", name: "Wide", width: 400, height: 60, fps: 30)
+        k.comp = "wide"
+        k.props["scale"] = 50
+        k.effects = [Effect(id: "e", type: "fillBars", params: ["light": 100, "color": 100])]
+        wide.clips = [solid("a", "#FF8000")]
+        for (middle, size) in [(Vec2(50, 50), Vec2(50, 80)), (Vec2(12, 70), Vec2(6, 40)), (Vec2(97, 50), Vec2(4, 30))] {
+            k.masks = [Mask(id: "m", shape: .ellipse, props: ["center": Prop(.point(middle)), "size": Prop(.point(size))])]
+            var p = project([k])
+            p.comps.append(wide)
+            let s = try shot(p)
+            for (x, y) in [(1, 1), (198, 1), (1, 98), (198, 98), (100, 2), (2, 50)] { #expect(s.near(x, y, [255, 128, 0, 255], 8), "mask at \(middle.x), \(x) \(y): \(s.at(x, y))") }
+        }
+    }
+
     @Test func missingThingsAreReported() throws {
         var v = Clip(id: "v", kind: .video, duration: 2)
         v.media = "gone"

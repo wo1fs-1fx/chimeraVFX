@@ -236,8 +236,8 @@ extension AppModel {
         }
     }
 
-    func deleteKeys() {
-        editKeys("Delete Keyframes") { p, list, _ in for i in list.reversed() { p.removeKey(i) } }
+    func deleteKeys(named name: String = "Delete Keyframes") {
+        editKeys(name) { p, list, _ in for i in list.reversed() { p.removeKey(i) } }
         keys = []
     }
 
@@ -426,15 +426,15 @@ extension AppModel {
     }
 
     /// The Delete key: whatever is selected goes. `ripple` closes the gap on lanes that don't do it by themselves.
-    func deleteSelection(ripple: Bool = false) {
-        if !keys.isEmpty { deleteKeys(); return }
+    func deleteSelection(ripple: Bool = false, named name: String? = nil) {
+        if !keys.isEmpty { deleteKeys(named: name ?? "Delete Keyframes"); return }
         if let t = transition { removeTransition(t); return }
         if let m = marker { editComp("Delete Marker") { $0.markers.removeAll { $0.id == m } }; marker = nil; return }
         if let e = effect, let k = lead { removeEffect(e, on: k); return }
         if let m = mask, let k = lead { removeMask(m, on: k); return }
         let ids = Set(unlocked(clips).map(\.id)), id = compID
         guard !ids.isEmpty else { return }
-        edit(ids.count == 1 ? "Delete Clip" : "Delete Clips") { p in letGo(of: ids, in: &p); Timeline.remove(ids, ripple: ripple, comp: id, in: &p) }
+        edit(name ?? (ids.count == 1 ? "Delete Clip" : "Delete Clips")) { p in letGo(of: ids, in: &p); Timeline.remove(ids, ripple: ripple, comp: id, in: &p) }
     }
 
     /// Takes the selected clips out and leaves everything else where it is.
