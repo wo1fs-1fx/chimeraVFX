@@ -44,7 +44,8 @@ enum Edits {
     }
     /// Why a still has no part of its file to choose.
     static func noPart(_ k: Clip, _ s: Double) -> CommandError {
-        CommandError("\(k.label) shows one picture of its file, the one at \(Show.time(shown(k).from)), so “in” and “out” have no part of it to choose. To show another one: \(Show.call("set", ["clip": .string(k.id), "set": ["in": .number(s.tidy)]])). For another length use “duration”.")
+        let now = shown(k).from, other = abs(now - s) < 0.02 ? "" : " To show another one: \(Show.call("set", ["clip": .string(k.id), "set": ["in": .number(s.tidy)]]))."
+        return CommandError("\(k.label) shows one picture of its file, the one at \(Show.time(now)), so “in” and “out” have no part of it to choose.\(other) For another length use “duration”.")
     }
     /// When on the timeline a clip shows a second of its file; the nearest end of the clip when it never does.
     static func moment(of s: Double, in k: Clip) -> Double {

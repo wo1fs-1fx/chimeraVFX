@@ -97,6 +97,12 @@ import VFXCore
             let once = try b.comp, r = b.ok(j)
             #expect(try b.comp == once && r.message.hasPrefix("Nothing to trim"), "\(j.string()): \(r.all)")
         }
+        // The first second lies in the middle between two frames when the clip began half a frame off.
+        let half = b.ok(["op": "add_clip", "media": beach, "lane": 2, "at": 1, "in": .number(1 + 0.5 / 30)]).clip
+        for second in [2, 2.5] as [JSON] {
+            b.ok(["op": "trim", "clip": .string(half), "in": second])
+            #expect(b.ok(["op": "trim", "clip": .string(half), "in": second]).message.hasPrefix("Nothing to trim"), "\(second.string())")
+        }
     }
 
     /// A still, and a clip with a speed ramp, show what their keyframes for time say: that is what “in” moves, once, and what the answers tell.
@@ -107,6 +113,8 @@ import VFXCore
         #expect(b.ok(third).message.contains("shows 0:03.00 of its file instead of 0:04.00") && b.ok(third).message.hasPrefix("Nothing to change"))
         #expect(try b.clip(still).sourceTime(at: 1) == 3)
         b.no(["op": "trim", "clip": .string(still), "in": 1, "out": 2], "shows one picture of its file, the one at 0:03.00", #"set {"clip": "\#(still)", "set": {"in": 1}}"#)
+        // The one it shows already is no other one.
+        #expect(!b.no(["op": "set", "clip": .string(still), "set": ["out": 3]], "shows one picture of its file").message.contains("To show another one"))
         #expect(!b.ok(["op": "trim", "clip": .string(still), "duration": 1]).message.contains("plays"))
         func shown() throws -> [Double] { let k = try b.clip("c2"); return [k.sourceTime(at: 0), k.sourceTime(at: k.duration)] }
         func near(_ a: [Double], _ b: [Double]) -> Bool { zip(a, b).allSatisfy { abs($0 - $1) < 0.05 } }

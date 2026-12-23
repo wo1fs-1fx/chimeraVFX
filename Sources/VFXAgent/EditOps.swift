@@ -755,6 +755,8 @@ enum Editing {
             }
             if let i { if k.reversed { b = k.end - (i - k.sourceIn) / k.speed } else { a = source(i) } }
             if let o { if k.reversed { a = k.end - (o - k.sourceIn) / k.speed } else { b = source(o) } }
+            // (Half a frame is no change: the same second again would go one on.)
+            if i != nil || o != nil { if abs(a - k.start) < e { a = k.start }; if abs(b - k.end) < e { b = k.end } }
             // A second of the file and a time on the timeline can be two places. (The same number twice is one of the file. In the row of the main lane the
             // start is no choice, so there both times say how long it is to be.)
             func differ(_ s: Double?, _ t: Double?, _ now: Double) -> Bool { s.flatMap { s in t.map { abs($0 - now) > e && abs($0 - s) > e } } ?? false }
@@ -855,7 +857,10 @@ enum Editing {
         if let other = call.takeRest({ ["swap", "swapwith", "exchange", "exchangewith"].contains(Easing.key($0)) }).first { return try swap(call, with: other.value) }
         if let r = try reorder(call, call.takeRest { $0 == "neworder" }.first?.value) { return r }
         if let d = try placed(call) { throw d }
-        guard ["to", "by", "after", "before", "lane"].contains(where: call.has) else { throw CommandError("Say where: “to” (a time), “by” (seconds), “after” or “before” (another clip), or “lane”. For its place in the picture: \(Show.call("set", ["clip": call["clip"] ?? "c1", "position": "top right"])).") }
+        guard ["to", "by", "after", "before", "lane"].contains(where: call.has) else {
+            let isSeen = (try? call.finder(call.project()).clips())?.contains(where: \.kind.isVisual) ?? true
+            throw CommandError("Say where: “to” (a time), “by” (seconds), “after” or “before” (another clip), or “lane”.\(isSeen ? " For its place in the picture: \(Show.call("set", ["clip": call["clip"] ?? "c1", "position": "top right"]))." : "")")
+        }
         let (ids, along, comp, was, p): ([ID], Set<ID>, ID, Comp, Project) = try call.edit { p in
             // A title is one thing, whichever of its clips is named. What else is linked goes along.
             let f = try call.finder(p), named = try f.editable(), c = f.comp, clips = try f.unlocked(Titles.whole(named, c)).sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
@@ -1083,15 +1088,21 @@ enum Editing {
         func isIn(_ k: Clip) -> Bool { k.start < b - e && k.end > a + e }
         // (A title is one thing, whichever of its clips is named.)
         let more = c.clips.filter { keep.contains($0.id) && !named.contains($0.id) && isIn($0) && Titles.parts($0.id, c).isEmpty }
-        guard let m = more.first(where: { $0.lane == 0 }), case let both = Timeline.together([m.id], in: c), let s = c.clips.first(where: { both.contains($0.id) && named.contains($0.id) }) else {
+        let pairs = more.filter { $0.lane == 0 }.compactMap { m -> (main: Clip, own: Clip, all: Set<ID>)? in
+            let all = Timeline.together([m.id], in: c)
+            return c.clips.first { all.contains($0.id) && named.contains($0.id) }.map { (m, $0, all) }
+        }
+        guard !pairs.isEmpty else {
             if !more.isEmpty { call.onceDone("\(Finder.some(more)) \(more.count == 1 ? "belongs" : "belong") to what “keep” names and stayed whole, too.") }
             return keep
         }
+        let both = pairs.reduce(into: Set<ID>()) { $0.formUnion($1.all) }, own = c.clips.filter { k in pairs.contains { $0.own.id == k.id } }, one = own.count == 1
         let rest = c.clips.filter { named.contains($0.id) && !both.contains($0.id) && isIn($0) }.map(\.id)
         var again: [String: JSON] = ["from": .number(a.tidy), "to": .number(b.tidy)]
         if !rest.isEmpty { again["keep"] = .string(rest.joined(separator: ", ")) }
-        let alone = s.link == nil || s.link != m.link ? "" : " To let \(s.id) go on by itself: \(Show.call("set", ["clip": .string(s.id), "set": ["link": "none"]])), then this call again."
-        throw CommandError("\(s.label) belongs to \(m.label) on the main lane, which would be cut there, so it can't stay whole. To cut both: \(Show.call("delete_range", .object(again))).\(alone)")
+        let alone = pairs.contains { $0.own.link == nil || $0.own.link != $0.main.link } ? ""
+            : " To let \(Read.list(own.map(\.id))) go on by \(one ? "itself" : "themselves"): \(Show.call("set", ["clip": .string(own.map(\.id).joined(separator: ", ")), "set": ["link": "none"]])), then this call again."
+        throw CommandError("\(Finder.some(own)) \(one ? "belongs" : "belong") to \(Finder.some(pairs.map(\.main))) on the main lane, which would be cut there, so \(one ? "it" : "they") can't stay whole. To cut \(own.count + pairs.count == 2 ? "both" : "all of them"): \(Show.call("delete_range", .object(again))).\(alone)")
     }
 
     static func deleteRange(_ call: Call) throws -> CommandResult {

@@ -182,6 +182,11 @@ import VFXCore
         b.ok(["op": "set", "clip": "s", "set": ["link": "none"]])
         b.ok(["op": "delete_range", "from": 6, "to": 7, "keep": "s, t"])
         #expect(try b.row(-1) == "s 4-8" && b.row().hasPrefix("a 0-4, b 4-6, ") && b.comp.duration == 11)
+        // Two sounds that belong to two pictures are named together, and both calls lead somewhere.
+        let w = try film(), own = w.ok(["op": "detach_audio", "clip": "a"]).clip, all: JSON = ["op": "delete_range", "from": 3.5, "to": 4.5, "keep": "audio"]
+        w.no(all, "\(own) “Clip a”", "s “Clip s”", "belong to a “Clip a” and b “Clip b” on the main lane, which would be cut there, so they can't stay whole.", #"To cut all of them: delete_range {"from": 3.5, "to": 4.5}."#)
+        for id in ["s", own] { w.ok(["op": "set", "clip": .string(id), "set": ["link": "none"]]) }
+        w.ok(all)
         // Over the main lane the picture can stay with its sound, and that is said.
         let v = try film()
         v.ok(["op": "move", "clip": "b", "lane": 3, "to": 4])
