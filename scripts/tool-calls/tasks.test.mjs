@@ -3,6 +3,7 @@
 //
 //   node --test scripts/tool-calls/                                  (Node 18 or newer, about a minute)
 //   ONLY=trailer node --test scripts/tool-calls/                     only edits with this in their name
+//   TELL=1 node --test --test-reporter=spec scripts/tool-calls/      with what every check found
 //   CHIMERAVFX_TOOL=/path/to/chimeravfx node --test scripts/tool-calls/
 //
 // It needs a chimeravfx: that one, else the newest that was built here, else that of the installed app. Without one it is skipped. Everything
@@ -41,9 +42,11 @@ const edits = clips => {
     'the tape set afterwards': { calls: [oil, orchard.add_effect({ clip: 'zebra25', effect: 'vhs' }), orchard.set_effect({ clip: 'zebra25', effect: 'vhs', settings: { tracking: 80 } }), half] },
     'the tape on a layer over the second clip': { calls: [oil, orchard.add_adjustment({ effect: 'vhs', at: 6, duration: 4 }), orchard.set_effect({ clip: 'lane 1', effect: 'vhs', settings: { tracking: 85 } }), half] },
     'the crossfade on the other side of the cut': { calls: [oil, tape, orchard.add_transition({ clip: 'coast', side: 'end', transition: 'cross dissolve', duration: 0.5 })] },
+    'a crossfade by hand, on two lanes': { calls: [oil, tape, orchard.move({ clip: 'zebra25', lane: 1, to: 5.5 }), orchard.animate({ clip: 'zebra25', property: 'opacity', from: 0, to: 100, duration: 0.5 })] },
     'nothing': { calls: [], fails: everything(4) },
     'a glitch instead of a crossfade': { calls: [oil, tape, orchard.add_transition({ clip: 'zebra25', transition: 'glitch', duration: '0.5' })], fails: [4] },
     'a dip to black instead of a crossfade': { calls: [oil, tape, orchard.add_transition({ clip: 'zebra25', transition: 'dipToColor', duration: '0.5' })], fails: [4] },
+    'two lanes and no fade': { calls: [oil, tape, orchard.move({ clip: 'zebra25', lane: 1, to: 5.5 })], fails: [4] },
     'a crossfade of two seconds': { calls: [oil, tape, orchard.add_transition({ clip: 'zebra25', duration: '2' })], fails: [4] },
     'a tape as it usually is': { calls: [oil, orchard.add_effect({ clip: 'zebra25', effect: 'vhs' }), half], fails: [3] },
     'a tape without tracking errors': { calls: [oil, orchard.add_effect({ clip: 'zebra25', effect: 'vhs', settings: { tracking: 0 } }), half], fails: [3] },
@@ -82,6 +85,7 @@ const edits = clips => {
     'the export still runs': { calls: [...whole, city.export_video({ file: '{home}/city.mp4', wait: 0 })] },
     'cropped, a song that ends in a transition, a text that pops in': { calls: [vertical, ...put(), city.fit_media({ style: 'crop' }), fades, city.add_clip({ media: file('song.wav'), end: 'end' }), city.add_transition({ clip: 'song', side: 'end', duration: '2' }), city.add_text({ text: 'City Night', at: 0, duration: 3, size: 160, motion: 'pop in' }), out] },
     'bars filled with a blur, a volume with keyframes, two texts': { calls: [vertical, ...put(), city.fit_media({ style: 'blur' }), fades, city.add_clip({ media: file('song.wav'), end: 'end' }), city.animate({ clip: 'song', property: 'volume', from: 100, to: 0, start: -2 }), city.add_text({ text: 'CITY', at: 0, duration: 3, position: 'top', motion: 'fade in' }), city.add_text({ text: 'NIGHT', at: 0, duration: 3, motion: 'fade in' }), out] },
+    'crossfades by hand on four lanes, clips enlarged until they fill, a title with keyframes': { calls: [vertical, ...four.map((f, i) => city.add_clip({ media: file(f), at: i * 2.8, duration: 3.4, lane: i })), city.set({ clip: 'all', set: { scale: 320 } }), city.animate({ clip: 'hills60, zebra25, parrot2398', property: 'opacity', from: 0, to: 100, duration: 0.6 }), city.add_clip({ media: file('song.wav'), end: 'end', lane: -1, fadeOut: 2 }), city.add_text({ text: 'CITY NIGHT', at: 0, duration: 3 }), city.animate({ clip: 'texts', property: 'position', from: [0, 600], to: [0, 0], duration: 1 }), out] },
     'nothing': { calls: [], fails: everything(11) },
     'an empty project': { calls: [vertical], fails: everything(11).slice(1) },
     'bars above and below': { calls: [vertical, ...put(), city.set({ clip: 'all', set: { scale: 100.5 } }), fades, song, title], fails: [5, 11] },
@@ -116,6 +120,7 @@ const edits = clips => {
   const cutout = {
     'as asked': { calls: [orchard.delete_range({ from: '2', to: '3.5' }), slow] },
     'cut in three, the middle deleted': { calls: [orchard.split({ at: '2, 3.5' }), orchard.delete_clips({ clip: 'c5' }), slow] },
+    'cut in two, the start of the second piece trimmed': { calls: [orchard.split({ at: 2 }), orchard.trim({ clip: 'c5', in: 3.5 }), orchard.set({ clip: 'c5, c4', set: { speed: 0.5 } })] },
     'slowed by a ramp that is flat': { calls: [orchard.delete_range({ from: 2, to: 3.5 }), orchard.speed_ramp({ clip: 'c6', points: [{ time: '0%', speed: 0.5 }, { time: '100%', speed: 0.5 }] }), orchard.set({ clip: 'c4', set: { speed: 0.5 } })] },
     'each made slow by itself': { calls: [orchard.delete_range({ from: 2, to: 3.5 }), orchard.set({ clip: 'zebra25', set: { speed: '50%' } }), orchard.set({ clip: 'c6', set: { speed: 0.5 } })] },
     'nothing': { calls: [], fails: everything(6) },
@@ -132,6 +137,7 @@ const edits = clips => {
   const grade = {
     'as asked': { calls: [warm, grain] },
     'grain by its description': { calls: [warm, orchard.style({ clip: 'all', style: 'film grain' })] },
+    'both by their description': { calls: [orchard.style({ clip: 'all', style: 'warm cinematic, film grain' })] },
     'another warm look, one clip at a time': { calls: [orchard.apply_look({ clip: 'coast', look: 'Honey Hour' }), orchard.apply_look({ clip: 'zebra25', look: 'Honey Hour' }), grain] },
     'a look with more grain than it has': { calls: [orchard.apply_look({ clip: 'all', look: 'warm cinematic', grain: 40 })] },
     'made from values, with grain in the look': { calls: [orchard.apply_look({ clip: 'all', temperature: 30, contrast: 15, grain: 30 })] },
@@ -158,6 +164,7 @@ const edits = clips => {
     'a designed title that bounces': { calls: [...sky, dreams.add_title({ title: 'Chrome Y2K', texts: ['Y2K DREAMS'], at: 0, duration: 5 }), dreams.apply_motion({ clip: 'texts', motion: 'bounce' }), dark] },
     'keyframes that go too far and come back': { calls: [...sky, says({ motion: undefined }), dreams.animate({ clip: 'texts', property: 'scale', keyframes: [{ time: 0, value: 0 }, { time: 0.3, value: 120 }, { time: 0.5, value: 100 }] }), chrome, sparkles, dark] },
     'every clip fades by itself': { calls: [...sky, says({ motion: 'Elastic' }), chrome, sparkles, dreams.set({ clip: 'all', set: { fadeOut: 1 } })] },
+    'every clip gets clear at the end': { calls: [...sky, says(), chrome, sparkles, dreams.animate({ clip: 'all', property: 'opacity', from: 100, to: 0, start: -1 })] },
     'nothing': { calls: [], fails: everything(7) },
     'no title': { calls: [['create_project', { name: 'Y2K Dreams' }], on('y2k-dreams').add_generator({ generator: 'synthHorizon', duration: '5' })], fails: [3, 4, 5, 6, 7] },
     'the title deleted again': { calls: [...sky, says(), chrome, sparkles, dreams.delete_clips({ clip: 'texts' }), dark], fails: [3, 4, 5, 6] },

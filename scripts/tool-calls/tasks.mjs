@@ -183,7 +183,7 @@ export default ({ clips }) => {
         ({ p, l }) => [l.length === 4 && new Set(l.map(c => source(p, c))).size === 4 && l.every(c => near(c.duration, 3, 1)), `the clips: ${list(l.map(c => `${source(p, c)} ${say(c.duration)} s`))}`],
         ({ length }) => [length > 10.5 && length < 13.6, `the pictures last ${say(length)} s`],
         ({ l, fades }) => [l.length > 1 && l.slice(1).every(c => fades.some(f => f.from < c.start + 0.3 && f.to > c.start - 0.3)), l.length > 1 ? `cuts at ${say(l.slice(1).map(c => c.start))} s, crossfades ${list(fades.map(f => `from ${say(f.from)} to ${say(f.to)}`), 'nowhere')}` : 'there are no cuts'],
-        ({ l, bars }) => [l.length && !bars.length && l.every(c => c.fit !== 'stretch'), bars.length ? `bars around ${bars}` : l.some(c => c.fit === 'stretch') ? 'the pictures are distorted' : l.length ? 'the clips fill the frame' : 'no clip fills the frame'],
+        ({ l, bars }) => [l.length && !bars.length && l.every(c => c.fit !== 'stretch'), bars.length ? `bars around ${list(bars)}` : l.some(c => c.fit === 'stretch') ? 'the pictures are distorted' : l.length ? 'the clips fill the frame' : 'no clip fills the frame'],
         ({ song, heard, loud = heard(0, 1) }) => [loud > 0.003, song.length ? `the song starts at ${say(first(song))} s, and the first second of the video is ${loud > 0.003 ? `at ${say(loud * 100)} %` : 'silent'}` : 'the song isn’t on the timeline'],
         ({ song, length }) => [song.length && near(last(song), length, 0.5), song.length ? `the song ends at ${say(last(song))} s, the pictures at ${say(length)}` : 'there is no song that could end with the video'],
         // Its last tenth of a second beside the same moment of the beat before, and it is still loud in the middle.
@@ -204,7 +204,7 @@ export default ({ clips }) => {
       checks: [
         ({ a, b }) => [a.includes('oilPaint') && !b.includes('oilPaint'), `on the first clip: ${list(a, 'no effect')}`],
         ({ a, b }) => [b.includes('vhs') && !a.includes('vhs'), `on the second clip: ${list(b, 'no effect')}`],
-        ({ tape }) => [tape && (number(tape.params?.tracking) ?? 25) >= 50, tape ? `the tape's tracking errors are at ${say(number(tape.params?.tracking) ?? 25)} %, as usual is 25` : 'there is no tape with tracking errors'],
+        ({ tape }) => [tape && (number(tape.params?.tracking) ?? 25) >= 50, tape ? `the tape's tracking errors are at ${say(number(tape.params?.tracking) ?? 25)} % (25 is usual)` : 'there is no tape with tracking errors'],
         // (Its first and last pictures can't be told from plain ones.)
         ({ l, fades, seconds = fades.map(f => f.to - f.from + 1 / 15) }) => [l.length === 2 && fades.length === 1 && near(seconds[0], 0.5, 0.12), fades.length ? `a crossfade of about ${say(seconds)} s` : 'there is no crossfade'],
       ],
@@ -285,7 +285,7 @@ export default ({ clips }) => {
         }
       },
       checks: [
-        ({ p, l, whole, looks, tint }) => [whole && looks.every(Boolean) && tint.every(([r, , b]) => r - b > 8), looks.some(Boolean) ? `ChimeraFX looks on ${list(l.filter((_, i) => looks[i]).map(c => source(p, c)))}, and gray becomes ${tint.map(([r, , b]) => r - b > 8 ? 'warm' : r - b < -8 ? 'cold' : 'neither warm nor cold')}` : 'there is no ChimeraFX look'],
+        ({ p, l, whole, looks, tint }) => [whole && looks.every(Boolean) && tint.every(([r, , b]) => r - b > 8), looks.some(Boolean) ? `ChimeraFX looks on ${list(l.filter((_, i) => looks[i]).map(c => source(p, c)))}, and gray becomes ${list(tint.map(([r, , b]) => r - b > 8 ? 'warm' : r - b < -8 ? 'cold' : 'neither warm nor cold'))}` : 'there is no ChimeraFX look'],
         ({ whole, looks, tint: [a, b] }) => [whole && looks.every(Boolean) && a.every((v, k) => near(v, b[k], 2)), looks.length === 2 && looks.every(Boolean) ? `the same gray becomes ${say(a)} in the first clip and ${say(b)} in the second` : 'not every clip has a look'],
         // Many looks bring a little grain along. Then somebody has to have asked for it.
         ({ p, l, whole, grain, asked, added = l.every(c => effects(p, c).some(e => /grain|oldFilm|homeMovie/i.test(e.type) || asked && /grain/i.test(text(e.params)))) }) => [whole && Math.min(...grain) > 0.15 && added, `grain at seconds 0.5, 2, 4, 5.5, 6.5, 8 and 9.5: ${say(grain)}${added ? '' : ', but nobody added any'}`],
@@ -298,14 +298,14 @@ export default ({ clips }) => {
         const p = fullest(x.home), c = clipsOf(p), t = title(p, 'Y2K', 'DREAMS'), length = last(c), ending = await film(x, p, { from: Math.max(0, length - 2.5) })
         // The letters of the title on their own while they arrive, plain white and a fifth as large.
         const letters = t.clips.length ? (await film(x, p, { change: k => t.clips.includes(k) && k.kind !== 'shape' ? [{ ...k, effects: [], props: { ...k.props, fill: '#FFFFFF', fill2: '#FFFFFF' } }] : [], frame: gray, from: t.start, to: Math.min(t.end, t.start + 2.2), size: '20%' })).map(box) : []
-        return { p, c, t, length, ending: ending.map(f => ({ left: length - f.t, light: average(f), most: f.rgb.reduce((a, b) => Math.max(a, b), 0) })), letters: letters.filter(Boolean), used: [...c, ...p.comps.flatMap(k => k.clips)].flatMap(k => (k.effects || []).filter(e => e.enabled !== false).map(e => e.type)) }
+        return { p, c, t, length, ending: ending.map(f => ({ left: length - f.t, light: average(f), most: f.rgb.reduce((a, b) => Math.max(a, b), 0) })), letters: letters.filter(Boolean), used: [...new Set(c.flatMap(k => effects(p, k)).map(e => e.type))] }
       },
       checks: [
         ({ p, c, length }) => [near(length, 5, 0.3) && main(p).width === 1920 && main(p).height === 1080 && /dreams/i.test(p.name), c.length ? `“${p.name}” is ${main(p).width}x${main(p).height} and lasts ${say(length)} s` : 'there is no video'],
         ({ p, c, length, sun = c.filter(k => /\bsun(set)?\b/i.test(k.name) || effects(p, k).some(e => /synthHorizon|sunset/i.test(e.type))) }) => [sun.length && first(sun) < 0.2 && last(sun) > length - 0.6, sun.length ? `the synthwave sunset shows from second ${say(first(sun))} to ${say(last(sun))}` : `there is no synthwave sunset, only ${list(c.map(k => k.name))}`],
         ({ t, letters, b = letters.at(-1) }) => [b?.wide > 34 && near(b.x, 50, 8) && near(b.y, 50, 12), b ? `${t.found} is ${say(b.wide)} % as wide as the frame, and its middle is at ${say(b.x, b.y)} %` : t.found],
         ({ p, t, on = t.clips.flatMap(k => effects(p, k)).map(e => e.type) }) => [on.some(e => /chrome/i.test(e)), t.clips.length ? `on the title: ${list(on, 'no effect')}` : 'there is no title that could be of chrome'],
-        ({ c, used }) => [used.some(e => /bling|glint|glitter|sparkle|sparks|pixelStars/i.test(e)) || c.some(k => k.props?.shape === 'star' || /[✨✦✧⭐]/u.test(text(k.props?.text))), `no sparkles are among ${list(used)}`],
+        ({ c, used }) => [used.some(e => /bling|glint|glitter|sparkle|sparks|pixelStars/i.test(e)) || c.some(k => k.props?.shape === 'star' || /[✨✦✧⭐]/u.test(text(k.props?.text))), `the effects: ${list(used)}`],
         // It starts small, or far away, comes to its size or place, and leaves it once more. (Letters that are typed start narrow, but as high as they stay.)
         ({ t, letters, a = letters[0], z = letters.at(-1) }) => [z && (a.wide < z.wide * 0.97 && (a.wide > z.wide / 2 || a.high < z.high * 0.9) && comesBack(letters.map(b => b.wide / z.wide * 100), 1.2) || ['x', 'y'].some(k => comesBack(letters.map(b => b[k]), 2.5))),
           z ? `how wide the title is, every tenth of a second, in % of how it stays: ${say(letters.filter((_, i) => i % 3 === 0 && i < 31).map(b => b.wide / z.wide * 100))}` : 'there is no title that could pop in'],
