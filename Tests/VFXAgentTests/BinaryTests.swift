@@ -21,8 +21,9 @@ import VFXRender
         let p = Process(), into = Pipe()
         private let from = Pipe(), errors = Pipe(), over = DispatchGroup(), lock = NSLock()
         private var out = Data(), bad = Data()
-        init(_ words: [String], home: URL, _ more: [String: String] = [:]) throws {
-            p.executableURL = Bundle(for: Bench.self).bundleURL.deletingLastPathComponent().appendingPathComponent("chimeravfx")
+        static let tool = Bundle(for: Bench.self).bundleURL.deletingLastPathComponent().appendingPathComponent("chimeravfx")
+        init(_ words: [String], home: URL, _ more: [String: String] = [:], start: URL = tool) throws {
+            p.executableURL = start
             p.arguments = words
             var e = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CHIMERAVFX") }
             e["CHIMERAVFX_HOME"] = home.path
@@ -61,6 +62,17 @@ import VFXRender
         let r = try Run(words, home: home, more)
         if let input { r.write(input) }
         return r.end()
+    }
+
+    /// As the installer leaves it: in the app, and called by its name through a link somewhere else.
+    @Test func whenItIsInstalled() throws {
+        let app = home.appendingPathComponent("Some.app/Contents"), bin = home.appendingPathComponent("bin"), inside = app.appendingPathComponent("Helpers/chimeravfx")
+        for f in [inside.deletingLastPathComponent(), bin] { try FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
+        try FileManager.default.copyItem(at: Run.tool, to: inside)
+        try FileManager.default.createSymbolicLink(at: bin.appendingPathComponent("chimeravfx"), withDestinationURL: inside)
+        try (["CFBundleShortVersionString": "7.8.9"] as NSDictionary).write(to: app.appendingPathComponent("Info.plist"))
+        let r = try Run(["chimeravfx", "--version"], home: home, ["PATH": bin.path], start: URL(fileURLWithPath: "/usr/bin/env"))
+        #expect(r.end().out == "chimeravfx 7.8.9\n")
     }
 
     // MARK: Words
