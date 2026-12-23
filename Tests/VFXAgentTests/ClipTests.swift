@@ -270,10 +270,17 @@ import VFXCore
         b.no(["op": "add_shape", "shape": "blob"], "blob")
         #expect(try b.clip(b.ok(["op": "add_adjustment", "effect": "vhs"]).clip).effects.first?.type == "vhs")
         // One grade over everything is one call, also when a look is asked for like an effect.
-        for call: JSON in [["op": "add_adjustment", "look": "Teal Punch", "strength": 70], ["op": "add_adjustment", "effect": "teal punch", "strength": 70]] {
+        for call: JSON in [["op": "add_adjustment", "look": "Teal Punch", "strength": 70], ["op": "add_adjustment", "effect": "teal punch", "strength": 70], ["op": "add_adjustment", "effect": ["type": "Teal Punch", "settings": ["strength": 70]]]] {
             let k = try b.clip(b.ok(call).clip), look = try #require(k.effects.first)
             #expect(k.name == "Teal Punch" && look.type == "chimeraFX" && look.params["strength"]?.value.number == 70 && look.params["look"]?.value.text.contains("Teal Punch") == true, "\(k)")
         }
+        // A new clip takes one as well, and a song goes without it.
+        let file = JSON.string(Material.beach.path)
+        for call: JSON in [["op": "add_clip", "media": file, "look": "Teal Punch"], ["op": "add_clip", "media": file, "effect": "Teal Punch"], ["op": "add_clip", "media": [file, .string(Material.song.path)], "look": "Teal Punch"]] {
+            let r = b.ok(call)
+            #expect(try b.clip(r.clip).effects.compactMap(Show.look) == ["Teal Punch"] && !r.all.contains("ignored"), "\(r.all)")
+        }
+        #expect(b.ok(["op": "add_clip", "media": .string(Material.voice.path), "look": "Teal Punch"]).warnings.contains { $0.contains("“look” isn't a property of an audio clip, so it was ignored") })
         let g = b.ok(["op": "add_generator", "generator": "audio visualizer", "duration": 3])
         #expect(try b.clip(g.clip).effects.first?.type == "audioBars")
         // An effect needs a picture, so it lies over all of them.

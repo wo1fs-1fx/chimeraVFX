@@ -366,10 +366,14 @@ public enum Adding {
     static func finish(_ ids: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ comp: ID, in p: inout Project) throws {
         var more = more
         if let id = ids.first, let s = Track.taken(from: &more, try call.finder(p)) { call.warn(Track.tip(s, id)) }
+        // A look is put on like an effect, and is known by its own name when it is asked for as one.
+        let seen = ids.filter { p.comp(comp)?.clip($0)?.kind.isVisual ?? false }, look = call.op.arg("effect") == nil || seen.isEmpty ? nil : more.firstIndex { ["look", "grade", "colorgrade", "lut"].contains(Easing.key($0.name)) }.map { more.remove(at: $0).value }
         if !more.isEmpty { try Setter(call: call, comp: comp).apply(more, to: ids, lenient: true, in: &p) }
         call.got = []
         if call.op.arg("effect") != nil {
-            let fx = try Effects.wanted(call).map { w in try ids.map { try Effects.add(w.name, w.settings, preset: w.preset, to: $0, comp, call, in: &p) } }.compactMap(\.first)
+            var list = try Effects.wanted(call).map { w in Words.known(w.name, [.filter, .audio]) == nil && Words.look(w.name) != nil ? try Effects.over(.string(w.name), own: w.settings, call).put : w }
+            if let look, !Words.noLook(look.text ?? "") { list.insert(try Effects.over(look, call).put, at: 0) }
+            let fx = try list.map { w in try (w.name == ChimeraFX.effect && !seen.isEmpty ? seen : ids).map { try Effects.add(w.name, w.settings, preset: w.preset, to: $0, comp, call, in: &p) } }.compactMap(\.first)
             // (On several clips each has an id of its own.)
             if !fx.isEmpty { call.got.append("has \(Read.list(fx.map { ids.count == 1 ? $0.text : $0.text.replacingOccurrences(of: " (\($0.id))", with: "").replacingOccurrences(of: "(\($0.id), ", with: "(") }))") }
         }
@@ -911,12 +915,12 @@ public enum Adding {
             let own = more.filter { k.spec($0.name) != nil || ["name", "blend", "opacity"].contains(Easing.key($0.name)) }, rest = more.filter { m in !own.contains { $0.name == m.name } }
             // A look is an effect that is known by its own name, also when it is asked for as one.
             var graded: String?
-            func look(_ j: JSON) throws -> Effects.Wanted {
-                let o = try Effects.over(j, call)
+            func look(_ j: JSON, _ own: [String: JSON] = [:]) throws -> Effects.Wanted {
+                let o = try Effects.over(j, own: own, call)
                 graded = o.name
                 return o.put
             }
-            let list = try (call["look"].map { [try look($0)] } ?? []) + Effects.wanted(call).map { w in Words.known(w.name, [.filter, .audio]) == nil && Words.look(w.name) != nil ? try look(.string(w.name)) : w }, names = list.map(\.name)
+            let list = try (call["look"].map { [try look($0)] } ?? []) + Effects.wanted(call).map { w in Words.known(w.name, [.filter, .audio]) == nil && Words.look(w.name) != nil ? try look(.string(w.name), w.settings) : w }, names = list.map(\.name)
             let fx = try list.enumerated().map { i, w in try Effects.add(w.name, i == 0 ? w.settings.merging(rest.map { ($0.name, $0.value) }) { a, _ in a } : w.settings, preset: w.preset, to: k.id, c.id, call, in: &p).text }
             call.got = fx.isEmpty ? [] : ["has \(Read.list(fx))"]
             if names.isEmpty { call.warn("An adjustment clip does nothing until it has an effect: add_effect or apply_look on \(k.id).") }
