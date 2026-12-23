@@ -423,7 +423,8 @@ enum Editing {
                 break
             }
         }
-        for (k, v) in all where moving.contains(Easing.key(k)) {
+        // (“Blur” and “glow.amount” come from an effect.)
+        for (k, v) in all where moving.contains(Easing.key(k)) || k.contains(".") || Setter.effect(for: k) != nil {
             let v = Call.unpacked(v)
             if let n = ways.keys.first(where: { Easing.key($0) == Easing.key(k) }) {
                 // {"opacityStart": 0, "opacity": 60}: that is the end which wasn't named.

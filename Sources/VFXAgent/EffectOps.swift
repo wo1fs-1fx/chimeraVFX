@@ -1590,6 +1590,14 @@ public enum Effects {
         throw CommandError("\(k.label) has no effect “\(name)”. It has: \(k.effects.map { Show.effect($0, k) }.joined(separator: ", ")).")
     }
 
+    /// Each setting with the effect that it is for: of several of a kind the one in which it is set, unless the name is that of just one.
+    private static func holders(_ e: Effect, _ name: String?, _ settings: [String: JSON], _ k: Clip) -> [(effect: Effect, settings: [String: JSON])] {
+        guard let d = EffectRegistry.shared[e.type], k.effects.filter({ $0.type == e.type }).count > 1, name.map({ Finder.isKind($0, e, k) }) ?? true else { return [(e, settings)] }
+        var each: [ID: [String: JSON]] = [:]
+        for (n, v) in settings { each[Settings.named(n, v, d).flatMap { Finder.holder($0.id, d.id, k, named: e)?.id } ?? e.id, default: [:]][n] = v }
+        return k.effects.compactMap { x in each[x.id].map { (x, $0) } }
+    }
+
     /// {"noise": {"from": 0, "to": 85, "duration": 2}} lets a setting move: animate does that, once the effect is there with the others.
     private static func moved(_ d: EffectDef, as head: String, named name: String?, _ settings: [String: JSON], _ preset: String?, on clips: [Clip] = [], _ call: Call) -> Detour? {
         let about = name.flatMap { Words.about($0, d) }
@@ -1780,7 +1788,12 @@ public enum Effects {
             }
             if clips.count == 1 { _ = try one(name, clips[0]) }
         }
-        if settings.contains(where: { $1.object != nil || $0 == "from" }), let e = try clips.lazy.compactMap({ k in k.effects.isEmpty ? nil : try name == nil ? fitting(settings, presetName, k, call) : Finder.effect(name ?? "", k) }).first, let d = EffectRegistry.shared[e.type], let x = moved(d, as: clips.count == 1 && clips[0].effects.filter({ $0.type == d.id }).count > 1 ? e.id : d.id, named: name, settings, presetName, call) { throw x }
+        /// What animate finds it by. (By the name of its kind it is the one in which the setting is.)
+        func head(_ e: Effect, _ d: EffectDef) -> String {
+            guard clips.count == 1, clips[0].effects.filter({ $0.type == d.id }).count > 1 else { return d.id }
+            return name.map { Finder.isKind($0, e, clips[0]) } ?? true ? clips[0].called(e) == d.name ? d.name : d.id : e.id
+        }
+        if settings.contains(where: { $1.object != nil || $0 == "from" }), let e = try clips.lazy.compactMap({ k in k.effects.isEmpty ? nil : try name == nil ? fitting(settings, presetName, k, call) : Finder.effect(name ?? "", k) }).first, let d = EffectRegistry.shared[e.type], let x = moved(d, as: head(e, d), named: name, settings, presetName, call) { throw x }
         guard !settings.isEmpty || presetName != nil || on != nil || mask != nil || called != nil else {
             guard let e = clips.lazy.compactMap({ k in name.map { Finder.effect($0, k) } ?? k.effects.last }).first else { throw CommandError("\(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") no effects. Add one with add_effect.") }
             // (After “contrast” an example with that.)
@@ -1790,9 +1803,14 @@ public enum Effects {
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), s = Setter(call: call, comp: f.comp.id)
             var done: [(clip: ID, changes: [String])] = [], ids: [ID] = [], without: [Clip] = [], odd: String?, held: [String] = [], some = false
-            for (k, name) in clips.flatMap({ (k: Clip) -> [(Clip, String?)] in every ? k.effects.map { (k, $0.id) } : [(k, name)] }) {
+            func each(_ k: Clip) throws -> [(Clip, String?, Effect?, [String: JSON])] {
+                if every { return k.effects.map { (k, $0.id, nil, settings) } }
+                guard !settings.isEmpty, presetName == nil, on == nil, mask == nil, called == nil, clips.count == 1 || (try? one(name, k)) != nil else { return [(k, name, nil, settings)] }
+                return holders(try name == nil ? fitting(settings, nil, k, call) : one(name, k), name, settings, k).map { (k, name, $0.effect, $0.settings) }
+            }
+            for (k, name, which, settings) in try clips.flatMap(each) {
                 if clips.count > 1, (try? one(name, k)) == nil { without.append(k); continue }
-                let e = name == nil ? try fitting(settings, presetName, k, call) : try one(name, k)
+                let e = try which ?? (name == nil ? fitting(settings, presetName, k, call) : one(name, k))
                 guard let d = EffectRegistry.shared[e.type] else { throw CommandError("The effect “\(e.type)” isn't in this version, so it can't be changed. remove_effect takes it off.") }
                 var said: [String] = [], settings = settings, word = presetName
                 // (Its presets are looks, and there are more of those. The usual one is all of the look that is there, and not none.)
@@ -1962,6 +1980,9 @@ public enum Effects {
             for k in clips where !k.effects.isEmpty {
                 if names.isEmpty, k.effects.count > 1 { throw CommandError("\(k.label) has \(k.effects.count) effects: \(k.effects.map { Show.effect($0, k) }.joined(separator: ", ")). Say which, or \"all\".") }
                 var gone = (all || names.isEmpty ? k.effects : clips.count > 1 ? names.compactMap { Finder.effect($0, k) } : try names.map { try one($0, k) }).reduce(into: [Effect]()) { l, e in if !l.contains(where: { $0.id == e.id }) { l.append(e) } }, back: [String] = []
+                // (“Glow” beside “Glow 2” is the other one.)
+                if !all, let e = gone.first(where: { e in names.contains { Finder.isKind($0, e, k) && Finder.effect($0, k)?.id == e.id } && names.contains { Easing.key($0) == Easing.key(k.called(e)) && !Finder.isKind($0, e, k) } }), let o = k.effects.last(where: { x in x.type == e.type && !gone.contains { $0.id == x.id } }) { gone.append(o) }
+                if !all, let e = gone.first(where: { e in names.contains { Finder.isKind($0, e, k) } }), case let left = k.effects.filter({ x in x.type == e.type && !gone.contains { $0.id == x.id } }), !left.isEmpty { call.warn("\(k.label) still has \(Read.list(left.map { Show.named($0, k) })).") }
                 for e in all ? [] : gone {
                     guard let x = parts(names.filter { Finder.effect($0, k)?.id == e.id }, e, k) else { continue }
                     // (All that is set in it was named, so the tool goes.)

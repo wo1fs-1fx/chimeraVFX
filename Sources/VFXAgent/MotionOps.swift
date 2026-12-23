@@ -128,6 +128,22 @@ enum Motion {
         return .string("\((100 - (n.unit.isEmpty && n.value <= 1 ? n.value * 100 : n.value)).tidy.short)%")
     }
 
+    /// Colors that drain away go “from 100 to 0”, and 0 is no color at all, as `set` reads it. Here nothing changes at 0, and none is left at the least it can be.
+    private static func drained(_ all: [JSON], _ s: Slot, _ k: Clip, begins: Bool, note: (String) -> Void) -> ((JSON) -> JSON)? {
+        guard case .effect = s.owner, s.spec.id == "saturation", s.spec.def.number == 0, let least = s.spec.range?.lowerBound, least < 0 else { return nil }
+        let given = all.compactMap(Read.number), ends = given.map(\.value), one = ends.count == 1, q = s.prop(k)
+        guard let top = ends.max(), ends.min() == 0, given.count == all.count, given.allSatisfy({ $0.unit.isEmpty || $0.unit == "%" }), one || top == 100 || top == 1 && given.allSatisfy(\.unit.isEmpty) else { return nil }
+        // (Who made it 100 before counts as it does here.)
+        if top != 1, (q.keys.map(\.v) + [q.value]).contains(where: { $0.number == 100 }) {
+            note("“saturation” was 100% before, so \(one ? "0 was taken as it stands" : "both ends were taken as they stand"): at 0 nothing changes, and no color at all is \(least.short)%.")
+            return nil
+        }
+        // (Alone it is where the colors go to, or come from, when they are the usual ones at the other end.)
+        if one, now(s, k, at: begins ? k.duration : 0).number != 0 { return nil }
+        note("“saturation” counts from 0, where nothing changes: \(one ? "0 was read as no color at all" : "\(top.short) was read as the usual colors, 0%, and 0 as no color at all"), \(least.short)%.")
+        return { j in Read.number(j).map { .number(one ? least : (least - $0.value / top * least).tidy) } ?? j }
+    }
+
     private static func now(_ s: Slot, _ k: Clip, at t: Double) -> Value { let q = s.prop(k); return q.keyed(at: t, path: q.followsPath(s.spec)) }
 
     // MARK: animate
@@ -484,12 +500,18 @@ enum Motion {
         let goal = mine(call["to"]) ?? late
         // (“Blur” is a setting of an effect, which has to be there.)
         var k = k, f = f, real = name
-        if Setter.inEffect(name) != nil, Finder.slot(name, k, note: { _ in }) ?? Setter.slot(name, k) == nil, let x = try Setter(call: call, comp: f.comp.id).moving((name, 1), k.id, in: &p), let c = p.comp(f.comp.id), let n = c.clip(k.id) { (real, k, f) = (x.name, n, Finder(project: p, comp: c, open: call.open, call: call).here()) }
+        let told = call.warnings
+        if Setter.comes(name), Finder.slot(name, k, note: { _ in }) ?? Setter.slot(name, k) == nil, let x = try Setter(call: call, comp: f.comp.id).moving((name, 1), k.id, in: &p), let c = p.comp(f.comp.id), let n = c.clip(k.id) {
+            (real, k, f) = (x.name, n, Finder(project: p, comp: c, open: call.open, call: call).here())
+            // (It was tried with a value that nobody gave, so only that it was put on is news.)
+            call.hush(to: told + call.warnings.dropFirst(told.count).filter { $0.hasSuffix("which was put on for it.") })
+        }
         let s = try slot(real, k, f, value: goal ?? start), scene = f.scene(k)
         // Where one loudness is below 0 all of them are in decibels: from -20 to 0 is from faint to as recorded, not to silence.
         let loud = [start, goal].compactMap { $0 } + (call["keyframes"].flatMap { try? points($0, name, all: alone, note: { _ in }) } ?? []).map(\.value)
         let decibels = s.spec.id == "volume" && s.owner == .clip && loud.contains { Read.number($0).map { $0.unit == "db" || $0.unit.isEmpty && $0.value < 0 } ?? false }
-        func unit(_ j: JSON) -> JSON { decibels ? Read.number(j).flatMap { $0.unit.isEmpty && (0...24).contains($0.value) ? .string("\($0.value.tidy.short)dB") : nil } ?? j : j }
+        let gray = drained(loud, s, k, begins: start != nil, note: call.warn)
+        func unit(_ j: JSON) -> JSON { gray?(j) ?? (decibels ? Read.number(j).flatMap { $0.unit.isEmpty && (0...24).contains($0.value) ? .string("\($0.value.tidy.short)dB") : nil } ?? j : j) }
         let turns = loud.contains { Read.numbers($0)?.contains { $0.value < 0 } ?? false }
         // (x and y of one movement are one place.)
         let beside = ["x": "y", "y": "x"][Easing.key(name)].map { o in [call["from"], call["to"]].compactMap { $0.map(Call.unpacked)?.object?.first { Easing.key($0.key) == o }?.value } + (call["keyframes"].flatMap { try? points($0, o, all: false, note: { _ in }) } ?? []).map(\.value) } ?? []
@@ -776,7 +798,7 @@ enum Motion {
 
     /// Who says "all" means those that have it: with a song among them nothing moved. Those that haven't are told.
     private static func having(_ names: [String], _ named: [Clip], _ f: Finder, _ call: Call) -> [Clip] {
-        func has(_ k: Clip) -> Bool { names.contains { n in (try? f.slot(n, k)) != nil || (k.kind.hasSourceTime && Easing.key(n) == "speed") || k.kind.isVisual && Setter.inEffect(n) != nil } || Titles.parts(k.id, f.comp).count > 1 && names.contains(where: Titles.isCommon) }
+        func has(_ k: Clip) -> Bool { names.contains { n in (try? f.slot(n, k)) != nil || (k.kind.hasSourceTime && Easing.key(n) == "speed") || k.kind.isVisual && Setter.comes(n) } || Titles.parts(k.id, f.comp).count > 1 && names.contains(where: Titles.isCommon) }
         let fit = named.count > 1 ? named.filter(has) : [], clips = fit.isEmpty ? named.filter(\.kind.isVisual) + named.filter { !$0.kind.isVisual } : fit, not = named.filter { k in !clips.contains { $0.id == k.id } && !Carrier.isOne(k) }
         if !not.isEmpty { call.warn("\(Finder.some(not)) \(not.count == 1 ? "has" : "have") no \(Read.list(names.map { "“\($0)”" }, "or")) and \(not.count == 1 ? "stayed as it was" : "stayed as they were").") }
         return clips
