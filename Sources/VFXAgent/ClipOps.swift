@@ -415,23 +415,22 @@ public enum Adding {
         }
         list = try list.map { Words.known($0.name, [.filter, .audio]) == nil && Words.look($0.name) != nil ? try Effects.over(.string($0.name), own: $0.settings, call).put : $0 }
         moves = Motion.named(moves, note: call.warn)
-        var theirs: Set<String> = []
-        if list.count == 1, let d = Words.known(list[0].name, [.filter, .audio]) {
-            let told = call.warnings, s = Setter(call: call, comp: comp)
-            for x in more {
-                var q = p
-                do { _ = try s.set(ids[0], x.name, x.value, in: &q) } catch where error is UnknownProperty && Settings.named(x.name, x.value, d) != nil {
-                    theirs.insert(x.name)
-                    if list[0].settings[x.name] == nil { list[0].settings[x.name] = x.value }
-                } catch {}
-            }
-            call.hush(to: told)
+        var theirs = Set([look?.name].compactMap { $0 }), grade = try look.flatMap { l in Words.noLook(l.value.text ?? "") ? nil : try Effects.over(Call.percents(l.value), call).put }
+        let told = call.warnings, s = Setter(call: call, comp: comp), k = seen(ids, comp, p).first ?? ids[0]
+        func take(_ x: (name: String, value: JSON), for w: inout Effects.Wanted) -> Bool {
+            guard let d = Words.known(w.name, [.filter, .audio]), Settings.named(x.name, x.value, d) != nil else { return false }
+            if w.settings[x.name] == nil { w.settings[x.name] = x.value }
+            theirs.insert(x.name)
+            return true
         }
-        if let look {
-            theirs.insert(look.name)
-            if !Words.noLook(look.value.text ?? "") { list.insert(try Effects.over(look.value, call).put, at: 0) }
+        for x in more where grade != nil || list.count == 1 {
+            var q = p
+            do { _ = try s.set(k, x.name, x.value, in: &q); continue } catch { if !(error is UnknownProperty) { continue } }
+            // (Beside a look and an effect “strength” is how much of the look.)
+            if var g = grade, list.isEmpty || Easing.key(x.name) == "strength", take(x, for: &g) { grade = g } else if list.count == 1 { _ = take(x, for: &list[0]) }
         }
-        return (list, moves, theirs)
+        call.hush(to: told)
+        return ((grade.map { [$0] } ?? []) + list, moves, theirs)
     }
 
     /// What was asked of new clips and another command does, with the call for them.
@@ -870,7 +869,10 @@ public enum Adding {
             return (try? Effects.add(w.name, w.settings, preset: w.preset, once: true, to: k.id, f.comp.id, call, in: &p))?.text == ""
         }
         for k in near.filter(same) + near.filter({ !same($0) }) {
-            let x = try extras(more, [k.id], call, f.comp.id, now), own = more.filter { !x.theirs.contains($0.name) && !Easing.key($0.name).hasPrefix("transition") }
+            // (“Strength” beside a look is said of the one that comes with it, as it was the first time.)
+            var bare = now
+            Edits.change(k.id, f.comp.id, in: &bare) { $0.effects.removeAll { $0.type == ChimeraFX.effect } }
+            let x = try extras(more, [k.id], call, f.comp.id, bare), own = more.filter { !x.theirs.contains($0.name) && !Easing.key($0.name).hasPrefix("transition") }
             guard lane == nil || lane == k.lane, k.blend == .normal || more.contains(where: { ["blend", "blendmode"].contains(Easing.key($0.name)) }), fits(k, own, x.moves, bare: false) || !x.moves.isEmpty && fits(k, own, x.moves, bare: true), x.effects.allSatisfy({ has($0, k) }) else { continue }
             call.hush(to: told)
             var cut = more

@@ -275,7 +275,8 @@ import VFXRender
         for call: JSON in [["op": "add_title", "title": "Big Headline", "texts": ["CITY NIGHT"], "at": 2, "duration": 2], ["op": "add_shape", "shape": "star", "at": 5, "duration": 1], ["op": "add_generator", "generator": "confetti", "at": 0, "duration": 2, "lane": 3],
                            // (What these are given is in the keyframes of the movement, too.)
                            ["op": "add_text", "text": "Rome", "at": 3, "duration": 3, "position": "0, -100", "motion": "Shake"], ["op": "add_text", "text": "Paris", "at": 3, "duration": 3, "scale": 120, "motion": "slow push in"], ["op": "add_text", "text": "Oslo", "at": 3, "duration": 3, "style": ["color": "gold", "size": 40], "stroke": "2px black", "effect": "glow", "settings": ["amount": 60]],
-                           ["op": "add_text", "text": "Bern", "at": 3, "duration": 3, "effect": "fade in, glow 50%"], ["op": "add_text", "text": "Kiel", "at": 3, "duration": 3, "fadeIn": 0.5, "fadeOut": 1, "look": "Teal Punch"], ["op": "add_shape", "shape": "heart", "at": 3, "duration": 3, "position": "0, 90", "motion": "Rise"]] {
+                           ["op": "add_text", "text": "Bern", "at": 3, "duration": 3, "effect": "fade in, glow 50%"], ["op": "add_text", "text": "Kiel", "at": 3, "duration": 3, "fadeIn": 0.5, "fadeOut": 1, "look": "Teal Punch"],
+                           ["op": "add_text", "text": "Ulm", "at": 3, "duration": 3, "look": "Teal Punch", "strength": 50], ["op": "add_shape", "shape": "heart", "at": 3, "duration": 3, "position": "0, 90", "motion": "Rise"]] {
             b.ok(call)
             let n = try (b.comp.clips.count, b.project.log.count), r = b.ok(call)
             #expect(try r.message.hasPrefix("Nothing was added: ") && b.comp.clips.count == n.0 && b.project.log.count == n.1, "\(r.all)")
