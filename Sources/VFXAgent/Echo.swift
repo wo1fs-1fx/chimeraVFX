@@ -275,7 +275,9 @@ struct Echo {
             if Echo.making.contains(op.name), let c = old.answer.data["clip"]?.text, r.data["clip"]?.text != c, deleted(c) != nil {
                 // Adding, deleting, adding the same once more: that could go on for ever. (What is wrong is only said with the call that puts it right.)
                 out.message = "You added exactly this before and deleted it (\(c)). \(id.flatMap { Echo.wrong(read($0).warnings.filter { $0.contains(" → ") }) } ?? Echo.end)\n\(r.message)"
-            } else if done > 1, !["create_project", "import_media"].contains(op.name), !r.warnings.contains(where: { $0.contains("took their place") }) {
+            } else if done > 1, r.warnings.contains(where: { $0.contains("took their place") }) || args.contains(where: { op.arg($0.key)?.name == "replace" && $0.value.bool == true }) {
+                out.warnings.insert("You sent exactly this just before. This took the place of that, so it is there once. Go on with something else.", at: 0)
+            } else if done > 1, !["create_project", "import_media"].contains(op.name) {
                 // The last clip, deleted twice, was two clips. (One way to put it right. With another one beside it both are taken, and nothing is left.)
                 out.warnings.removeAll { $0.contains(" twice now") || $0.contains(" times now") }
                 let more = min(done - 1, 30)

@@ -389,11 +389,13 @@ import VFXRender
         _ = t.call("duplicate_project", ["project": "trip"])
         let r = t.call("duplicate_project", ["project": "trip"]).text
         #expect(r.contains("one copy more now. One is enough: go on with trip-copy-2.") && !r.contains("undo"), "\(r)")
-        // A montage that takes the place of the one before is there once.
-        let c = try Bench.trip(), u = Talk(c), cuts: JSON = ["project": "trip", "beats": 4, "duration": 4]
+        // A montage that takes the place of the one before is there once, and so are effects.
+        let c = try Bench.trip(), u = Talk(c)
         c.ok(["op": "import_media", "files": [.string(Material.beach.path), .string(Material.street.path), .string(Material.song.path)]])
-        _ = u.call("cut_to_beat", cuts)
-        #expect(!u.call("cut_to_beat", cuts).text.contains("done twice"))
+        for (name, args) in [("cut_to_beat", ["project": "trip", "beats": 4, "duration": 4]), ("style", ["project": "trip", "clip": "main lane", "style": "dreamy", "replace": true])] as [(String, JSON)] {
+            _ = u.call(name, args)
+            for _ in 0..<2 { let r = u.call(name, args).text; #expect(r.contains("This took the place of that, so it is there once.") && !r.contains("twice") && !r.contains("undo"), "\(r)") }
+        }
     }
 
     /// The person took it back, deleted it or changed it by hand, and asked for it once more. “Done twice: take this one back with undo” took it away again.
