@@ -23,22 +23,24 @@ extension AppModel {
         }
         // Sound goes to the first lane below that is open.
         let below = (1...).lazy.map { -$0 }.first { !self.comp.lane($0).locked } ?? -1, e = comp.frame / 2
+        // Pictures close up with what is there, and sound that comes with them begins with them.
+        let row = list.filter { $0.kind != .audio } + list.filter { $0.kind == .audio }, start = row[0].kind != .audio && comp.magnetic ? Timeline.joining(now, in: comp) : now
         // What is locked isn't cut, and nothing is put over it.
         let hit = how == .append ? [] : comp.clips.filter { k in
-            guard k.locked, k.lane == 0 || k.lane == below, k.end > now + e else { return false }
+            guard k.locked, k.lane == 0 || k.lane == below, k.end > start + e else { return false }
             let long = list.reduce(0) { $0 + (($1.kind == .audio) == (k.lane == below) ? $1.duration : 0) }
-            return long > 0 && k.start < (how == .overwrite ? now + long : now) - e
+            return long > 0 && k.start < (how == .overwrite ? start + long : start) - e
         }
         if !hit.isEmpty { _ = unlocked(hit); return }
         var made: Set<ID> = []
         edit(name) { p in
             // Where the next one goes, on each of the two lanes.
             var next: [Int: Double] = [:]
-            for k in list {
+            for k in row {
                 var n = k
                 n.id = p.newID("c")
                 n.lane = k.kind == .audio ? below : 0
-                n.start = next[n.lane] ?? now
+                n.start = next[n.lane] ?? start
                 // Right at the playhead, also in the middle of a clip: that one is cut in two, with what is linked to it and not locked.
                 if how == .insert { Timeline.part(n.lane, at: n.start, comp: compID, in: &p) }
                 // One that goes on after what is written over it is cut there first: then its other half has all it needs.

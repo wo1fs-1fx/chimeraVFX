@@ -264,6 +264,7 @@ public enum Timeline {
             k.lane = freeLane(from: k.lane, k.start, k.end, in: c, down: k.lane < 0 || k.kind == .audio)
             c.clips.append(k)
         case .overwrite:
+            if magnetic { k.start = joining(k.start, in: c) }
             clear(k.lane, k.start, k.end, in: &c)
             c.clips.append(k)
         case .insert, .free:
@@ -276,6 +277,10 @@ public enum Timeline {
         if magnetic { pack(&c) }
         return c.clip(k.id) ?? k
     }
+
+    /// Where a clip begins that is written over the magnetic main lane: beyond its end it joins the last clip. (Put down where it was to begin and closed
+    /// up afterwards, it took along all that lay there by itself.)
+    public static func joining(_ t: Double, in c: Comp) -> Double { min(t, c.snapToFrame(lane(0, of: c).last?.end ?? 0)) }
 
     /// Puts several clips on the timeline as they lie to each other, like copies of some that belong together, and returns them as they
     /// lie then. On the magnetic main lane theirs go in at one cut, end to end, and the others keep their place over them.

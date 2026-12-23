@@ -381,6 +381,25 @@ struct ClipCommandTests {
         #expect(try remarks(m) == [])
     }
 
+    /// A picture and its song put in where the playhead stands beyond the end: both begin where the picture joins the others. Nothing else moves, or all by as much. (The
+    /// song began at the playhead, and a locked one that had moved along lost what lay under it.)
+    @Test(arguments: [Timeline.Placement.overwrite, .insert]) func picturesWithASongBeyondTheEnd(_ how: Timeline.Placement) throws {
+        let m = try ModelBench.open { p in
+            p.media = [MediaItem(id: "m1", name: "Walk", kind: .video, path: "/nowhere/walk.mov", duration: 2), MediaItem(id: "m2", name: "Song", kind: .audio, path: "/nowhere/song.wav", duration: 3)]
+            p.mainComp.clips = [.plain("a", 0, 4), .plain("t", 9, 11, .text, lane: 1), .plain("s", 12, 15, .audio, lane: -1) { $0.media = "m2"; $0.locked = true }]
+        }
+        // (Inserting makes room: what comes later begins later then, but is as long as it was.)
+        func others() -> [String] { m.comp.clips.filter { !m.selection.contains($0.id) }.map { "\($0.id) \(how == .insert ? 0 : $0.start) \($0.duration)" } }
+        m.select([])
+        let was = others()
+        m.player.seek(8)
+        m.place(media: ["m2", "m1"], how)
+        let new = m.comp.clips.filter { m.selection.contains($0.id) }
+        #expect(new.count == 2 && new.allSatisfy { $0.start == 4 }, "\(new.map { "\($0.kind) \($0.start)" })")
+        #expect(others() == was)
+        #expect(try remarks(m) == [])
+    }
+
     /// Keyframes less than a frame apart come along as they are, and all of them are selected.
     @Test func keyframesThatAreCloseTogether() throws {
         let m = try ModelBench.open { p in

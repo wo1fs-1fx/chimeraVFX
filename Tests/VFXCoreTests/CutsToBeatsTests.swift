@@ -92,4 +92,31 @@ import Testing
         #expect(cuts(p) == [1.5, 2.5, 5] && c.clip("song")?.start == 1.6 && c.clip("song")?.lane == -1)
         #expect(abs((c.clip("hit")?.start ?? 0) - 2.5) < 0.01 && abs((c.clip("title")?.start ?? 0) - 1.7) < 0.01)
     }
+
+    /// Sound between the pictures, on the main lane, closes up like them. (It went back to where it had been, and there were gaps.)
+    @Test func soundOnTheMainLaneClosesUp() {
+        var p = project([1.4, 4, 1.3])
+        p.media.append(MediaItem(id: "m2", name: "Talk", kind: .audio, path: "/x.m4a", duration: 30))
+        var k = Clip(id: "c2", kind: .audio, name: "Talk", lane: 0, start: 1.4, duration: 4)
+        k.media = "m2"
+        p.comps[0].clips[1] = k
+        Timeline.fitCuts(comp: "main", in: &p)
+        let row = Timeline.lane(0, of: p.comps[0])
+        #expect(row.map(\.id) == ["c1", "c2", "c3"] && zip(row, row.dropFirst()).allSatisfy { abs($0.end - $1.start) < 1e-6 } && cuts(p) == [1.5, 5.5, 6.5], "\(cuts(p))")
+    }
+
+    /// The sound of a picture ends with it, unless it is locked: then nothing changes about it.
+    @Test(arguments: [false, true]) func aLockedSoundStaysAsItIs(_ onItsLane: Bool) {
+        for locked in [false, true] {
+            var p = project([1.4, 1.3])
+            p.media.append(MediaItem(id: "m2", name: "Talk", kind: .audio, path: "/x.m4a", duration: 30))
+            var s = Clip(id: "s", kind: .audio, name: "Talk", lane: -1, start: 0, duration: 1.4)
+            s.media = "m2"; s.link = "l1"; s.locked = locked && !onItsLane
+            p.comps[0].clips.append(s)
+            p.comps[0].clips[0].link = "l1"
+            if locked, onItsLane { p.comps[0].lanes[-1] = Lane(locked: true) }
+            Timeline.fitCuts(comp: "main", in: &p)
+            #expect(cuts(p) == [1.5, 2.5] && abs((p.comps[0].clip("s")?.duration ?? 0) - (locked ? 1.4 : 1.5)) < 1e-6, "locked \(locked): \(p.comps[0].clip("s")?.duration ?? 0)")
+        }
+    }
 }

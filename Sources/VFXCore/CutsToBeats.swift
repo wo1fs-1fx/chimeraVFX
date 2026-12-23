@@ -24,13 +24,13 @@ extension Timeline {
                 continue
             }
             guard abs(to - k.end) > e else { continue }
-            let along = c.clips.filter { linked($0, k) && abs($0.end - k.end) < e }.map(\.id)
+            let along = c.clips.filter { linked($0, k) && abs($0.end - k.end) < e && !$0.locked && !c.lane($0.lane).locked }.map(\.id)
             trim(Set(along + [k.id]), atStart: false, to: to, ripple: true, comp: comp, in: &p)
             moved += 1
         }
         _ = p.edit(comp) { c in
-            // (What belongs to a picture goes along with it, and so does a short sound that was put on a cut.)
-            for k in old.clips where k.kind == .audio && k.link == nil && k.duration > 3 { if let i = c.index(k.id) { c.clips[i].start = k.start } }
+            // (What belongs to a picture goes along with it, and so does a short sound that was put on a cut, and one on the main lane closes up like all there.)
+            for k in old.clips where k.kind == .audio && k.lane != 0 && k.link == nil && k.duration > 3 { if let i = c.index(k.id) { c.clips[i].start = k.start } }
             untangle(&c)
         }
         return (moved, off)

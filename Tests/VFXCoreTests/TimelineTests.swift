@@ -262,6 +262,15 @@ import Testing
         p.comps[0] = c
     }
 
+    /// Beyond the end of the magnetic main lane a clip joins the last one, and what lies there by itself stays where it is, locked or not.
+    @Test func overwritingBeyondTheEndJoins() {
+        var c = project().comps[0]
+        let end = Timeline.lane(0, of: c).last?.end ?? 0
+        c.clips.append(Clip(id: "t", kind: .text, lane: 1, start: end + 3, duration: 1))
+        let k = Timeline.place(Clip(id: "n1", kind: .solid, lane: 0, start: end + 2, duration: 5), .overwrite, in: &c)
+        #expect(k.start == end && c.clip("t")?.start == end + 3, "\(k.start), \(c.clip("t")?.start ?? -1)")
+    }
+
     @Test func speedChangesLength() {
         var p = project()
         p.comps[0].clips[1].props["opacity"] = Prop(0, keys: [Keyframe(0, 0), Keyframe(4, 100)])

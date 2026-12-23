@@ -45,6 +45,7 @@ enum Edits {
         var k = clip
         k.start = max(0, c.snapToFrame(k.start))
         k.duration = max(c.frame, c.snapToFrame(k.duration))
+        if c.magnetic, k.lane == 0 { k.start = Timeline.joining(k.start, in: c) }
         Timeline.clear(k.lane, k.start, k.end, keep: [], comp: comp, in: &p)
         p.edit(comp) { c in
             c.clips.append(k)

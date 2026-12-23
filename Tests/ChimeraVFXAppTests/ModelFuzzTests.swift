@@ -262,7 +262,8 @@ struct ModelFuzzTests {
     }
 
     /// Locked clips that aren't what they were. (They can go along when others close up, what they followed can go, they are linked to the half
-    /// that is above them when that is cut, and they are cut along with what they show through: that can't be seen.)
+    /// that is above them when that is cut, and they are cut along with what they show through: that can't be seen. Whose parent goes stays where it is
+    /// seen, and what gave its shape to a clip that goes stays unseen.)
     private static func unlocked(_ a: Project, _ b: Project) -> [String] {
         let now = Dictionary(b.comps.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { x, _ in x }), file = JSONEncoder()
         file.outputFormatting = .sortedKeys
@@ -278,11 +279,19 @@ struct ModelFuzzTests {
                 k.start = at; k.duration = n.duration
                 if abs(k.sourceIn - n.sourceIn) < 1e-6 { k.sourceIn = n.sourceIn }
             }
+            if n.parent != k.parent { for s in ["position", "scale", "rotation", "rotationX", "rotationY", "skew"] { n.props[s] = k.props[s] } }
+            if let shaped = a.comps.lazy.flatMap(\.clips).first(where: { $0.matte?.clip == k.id }), now[shaped.id] == nil { n.enabled = k.enabled; n.props["opacity"] = k.props["opacity"] }
             n.start = k.start; n.lane = k.lane; n.parent = k.parent; n.matte = k.matte; n.link = k.link
             if let m = k.matte?.clip, let old = a.comps.lazy.compactMap({ $0.clip(m) }).first, now[m]?.duration != old.duration { return nil }
             // (As the file says it: what goes along in two steps can have times that are others in their last digits.)
-            return n == k || (try? file.encode(n) == file.encode(k)) ?? false ? nil : "\(k.id) was locked and has changed"
+            return n == k || (try? file.encode(n) == file.encode(k)) ?? false ? nil : "\(k.id) was locked and has changed: \(difference(k, n))"
         }
+    }
+
+    /// What two clips differ in, as the file says it.
+    private static func difference(_ a: Clip, _ b: Clip) -> String {
+        let x = JSON.from(a).object ?? [:], y = JSON.from(b).object ?? [:]
+        return Set(x.keys).union(y.keys).sorted().filter { x[$0] != y[$0] }.map { "\($0): \(x[$0]?.string() ?? "nothing") → \(y[$0]?.string() ?? "nothing")" }.joined(separator: ", ")
     }
 
     /// What the model remembers and isn't there.
