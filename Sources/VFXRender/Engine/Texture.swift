@@ -65,6 +65,13 @@ final class TexturePool: @unchecked Sendable {
         return device.makeTexture(descriptor: d)
     }
 
+    /// Memory for numbers. nil when there is none: the frame is given up then, too.
+    func numbers(_ length: Int, _ options: MTLResourceOptions) -> MTLBuffer? {
+        if !(isFull?(length, 1) ?? false), let b = device.makeBuffer(length: length, options: options) { return b }
+        lock.lock(); short = true; lock.unlock()
+        return nil
+    }
+
     fileprivate func give(_ t: MTLTexture, _ key: Int, _ size: Int) {
         lock.lock(); defer { lock.unlock() }
         free.append(Free(texture: t, key: key, bytes: size, frame: frame))
