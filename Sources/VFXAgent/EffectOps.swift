@@ -414,7 +414,7 @@ public enum Effects {
         var one: [String: JSON] = ["type": .string(w.name), "settings": .object(w.settings.merging(settings.merging(call.rest) { a, _ in a }) { a, _ in a })]
         if let n = w.preset ?? preset { one["preset"] = .string(n) }
         for n in call.rest.keys { _ = call.takeRest { $0 == n } }
-        call.forget("settings"); call.forget("preset"); call.forget("effect")
+        for n in ["settings", "preset", "effect", "except"] { call.forget(n) }
         var more: [String: JSON] = ["effect": .object(one), "at": .number(a.tidy), "duration": .number((b - a).tidy)]
         if let lane { more["lane"] = .num(lane) }
         return call.handed(to: "add_adjustment", without: "clip", more, note)
