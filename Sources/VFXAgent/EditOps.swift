@@ -99,7 +99,7 @@ extension Op {
         Op("reverse", .clips, .changes, "Plays clips backwards, or forwards again", [.clips, Arg("on", .flag, "true is backwards, false forwards; the other way round without it", aliases: ["reversed", "backwards"]), .comp],
            aliases: ["reverse_clip", "play_backwards"], order: ["clip"], example: ["clip": "c2"], run: Editing.reverse),
         Op("speed_ramp", .clips, .changes, "Changes the speed of a video while it plays: fast, slow motion, fast again. (One speed all through is set with \"speed\": 0.5)", [
-            .clip, Arg("style", .choice(["hero", "slow_down", "speed_up", "pulse"]), "hero: fast, slow in the middle, fast", aliases: ["preset", "type"]),
+            .clip, Arg("style", .choice(["hero", "slow_down", "speed_up", "pulse"]), "hero: fast, slow in the middle, fast; slow_down: from fast to slow", aliases: ["preset", "type"]),
             Arg("points", .list, "Instead of a style: speeds at seconds of the clip, like {\"time\": 0, \"speed\": 2}, or at parts of its footage: {\"time\": \"50%\", \"speed\": 0.4}", aliases: ["keyframes", "ramp", "speeds", "keys"]),
             Arg("smooth", .flag, "true (default): glides from one speed to the next. false: jumps"),
             Arg("slowMotion", .choice(SlowMotion.allCases.map(\.rawValue)), "What shows between the frames of a video: opticalFlow (default) makes new ones, blendFrames mixes two, repeatFrames shows each longer"), .comp,
@@ -487,7 +487,13 @@ enum Editing {
             if let i, let long = Timeline.sourceLength(k, in: f.project), i > long - f.comp.frame { throw CommandError("“in” is a second of its file, which is \(Show.seconds(long)) long, so it can't be \(Show.time(i)). Times on the timeline are “start” and “end”, and a new length is “duration”.") }
             if let i { if k.reversed { b = k.end - (i - k.sourceIn) / k.speed } else { a = source(i) } }
             if let o { if k.reversed { a = k.end - (o - k.sourceIn) / k.speed } else { b = source(o) } }
-        } else if call.has("in") || call.has("out") { throw CommandError("\(k.label) is \(k.article) clip: it has no file to trim in time. Use “duration”.") }
+        } else if call.has("in") || call.has("out") {
+            // Without a file it is the clip's own time that counts: from 0 to “out” is how long it gets.
+            let from = try call["in"].map { try f.time($0, "in", in: k) } ?? 0
+            guard let to = try call["out"].map({ try f.time($0, "out", in: k) }), from < f.comp.frame, to > f.comp.frame else { throw CommandError("\(k.label) is \(k.article) clip: it has no file to trim in time. Use “duration”.") }
+            b = a + to
+            if !call.has("duration") { call.warn("\(k.id) has no file, so “out” was read as its length.") }
+        }
         if let d = try f.length("duration") { b = a + d }
         return (a, b)
     }
@@ -830,6 +836,11 @@ enum Editing {
         // One speed all the way is no ramp.
         let points = call["points"].map(Read.several) ?? [], given = points.compactMap { ($0.field("speed", "v", "value", "rate", "factor") ?? $0.array?.last).flatMap { try? Setter.speed($0, note: { _ in }) } }
         if let v = given.first, given.count == points.count, given.allSatisfy({ $0 == v }), let x = call.handed(to: "set", without: "points", ["set": [v < 1 && way == nil ? "slowMotion" : "speed": .number(v)], "style": .null, "smooth": .null], "All points have the same speed, so it is the speed of the whole clip.") { throw x }
+        // Several clips: each gets it, or each picture when there is music among them.
+        if let all = try? call.finder(call.project()).editable(), all.count > 1, let batch = Op.find("batch"), let one = call.handed(to: call.op.name, without: "", [:], "")?.args {
+            let moving = all.filter(\.kind.hasSourceTime), seen = moving.filter(\.kind.isVisual), list = seen.isEmpty ? moving : seen, rest = all.filter { k in !list.contains { $0.id == k.id } }
+            if list.count > 1 { throw Detour(op: batch, args: ["project": one["project"] ?? .null, "ops": .array(list.map { .object(one.merging(["op": "speed_ramp", "clip": .string($0.id)]) { $1 }) })], note: "Each of \(Finder.some(list)) gets the ramp by itself.\(rest.isEmpty ? "" : " \(Finder.some(rest)) stayed as \(rest.count == 1 ? "it was" : "they were").")") }
+        }
         let (id, comp, was, speeds, p): (ID, ID, Double, String, Project) = try call.edit { p in
             let f = try call.finder(p), k = try f.editable(one: "clip"), c = f.comp
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.article) clip: only videos, sound and groups have a speed.") }
@@ -920,7 +931,9 @@ enum Editing {
         let heard = k.map { x in !x.muted && (x.prop("volume").isAnimated || x.prop("volume").value.number > 0) } ?? false
         if k?.kind != .audio, heard, p.item(k?.media)?.hasAudio ?? false { call.warn("Its sound changes speed too. Mute it with set (\"muted\": true) if music plays.") }
         let filled = k?.slowMotion == .opticalFlow ? " Between its frames new ones are made, so it moves smoothly where it is slow (“slowMotion”: “opticalFlow”)." : ""
-        return CommandResult("\(k?.label ?? id) now runs at \(speeds). It is \(Show.seconds(k?.duration ?? 0)) long (was \(Show.seconds(was))).\(filled)\(style == "slow_down" ? " For the same slow motion all through: \(Show.call("set", ["clip": .string(id), "set": ["speed": 0.5]]))." : "")", data: data([id], ["duration": .number((k?.duration ?? 0).tidy)]))
+        // (First, because "slow_down" is often taken for one slow speed.)
+        let tip = style == "slow_down" ? "This is a ramp: \(id) starts fast and ends slow. For slow motion all through instead: \(Show.call("set", ["clip": .string(id), "set": ["speed": 0.5]])).\n" : ""
+        return CommandResult("\(tip)\(k?.label ?? id) now runs at \(speeds). It is \(Show.seconds(k?.duration ?? 0)) long (was \(Show.seconds(was))).\(filled)", data: data([id], ["duration": .number((k?.duration ?? 0).tidy)]))
     }
 
     static func replace(_ call: Call) throws -> CommandResult {

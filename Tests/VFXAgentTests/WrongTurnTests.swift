@@ -285,10 +285,10 @@ import VFXRender
         #expect(t.call("render_frame", look).parts.count == 2)
         b.ok(["op": "set", "clip": "c1", "opacity": 20])
         #expect(t.call("render_frame", look).parts.count == 2)
-        let text: JSON = ["project": "trip", "text": "Twice", "at": 3]
-        #expect(!t.call("add_text", text).text.contains("done twice") && t.call("add_text", text).text.contains("done twice"))
+        let star: JSON = ["project": "trip", "shape": "star", "at": 3]
+        #expect(!t.call("add_shape", star).text.contains("done twice") && t.call("add_shape", star).text.contains("done twice"))
         _ = t.call("undo", ["project": "trip"])
-        #expect(t.call("add_text", text).text.contains("took it back"))
+        #expect(t.call("add_shape", star).text.contains("took it back"))
         // What is deleted already is no mistake.
         #expect(!t.call("delete_clips", ["project": "trip", "clip": "c5"]).bad)
         let gone = t.call("delete_clips", ["project": "trip", "clip": "c5"])
@@ -323,5 +323,155 @@ import VFXRender
         #expect(!one.bad && one.text.contains("goes on with “trip”") && !two.bad && !two.text.contains("goes on"), "\(one.text) \(two.text)")
         #expect(!t.call("batch", ["ops": [["op": "set", "clip": "c1", "opacity": 70]]]).bad)
         #expect(try b.clip("c1").prop("opacity").value.number == 70)
+    }
+
+    // MARK: What two small models sent, again and again
+
+    /// They fill in every argument: "at": "0" and "side": "start" say nothing next to a list of clips. Before, the first of them faded in and no cut had anything.
+    @Test func filledInPlacesOfTransitions() throws {
+        let b = try Bench.colors(), cuts: (Bench) throws -> [ID] = { try $0.comp.clips.filter { $0.transitionIn != nil }.map(\.id) }
+        let r = b.ok(["op": "add_transition", "project": "Trip", "at": "0", "clip": "c1, c2, c3, c4", "side": "start", "transition": "crossfade"])
+        #expect(try cuts(b) == ["c2", "c3", "c4"] && r.warnings.contains { $0.contains("3 cuts between them") }, "\(r.all)")
+        // A fade by its name stays where it was put, and so does one of what begins there together.
+        let c = try Bench.colors()
+        c.ok(["op": "add_transition", "at": "0", "clip": "c1, c2", "transition": "fade in"])
+        #expect(try !cuts(c).contains("c2") && cuts(c).contains("c1"))
+        c.ok(["op": "undo"])
+        c.ok(["op": "add_transition", "at": "0", "clip": "c1, c6", "transition": "crossfade"])
+        #expect(try Set(cuts(c)) == ["c1", "c6"])
+    }
+
+    /// A dissolve at an end of the video joins nothing. Who wanted the clips joined was told that it is done.
+    @Test func aFadeSaysThatItJoinsNothing() throws {
+        let b = try Bench.colors(), all = #"undo, then add_transition {"project": "trip", "transition": "crossfade", "clip": "all"}"#
+        for j in [["at": "end", "side": "both"], ["at": "c1", "side": "start"], ["clip": "c1", "side": "start"]] as [[String: JSON]] {
+            let r = b.ok(.object(j.merging(["op": "add_transition", "transition": "crossfade"]) { a, _ in a }))
+            #expect(r.message.contains("no clips are joined") && r.message.contains(all), "\(j): \(r.message)")
+            b.ok(["op": "undo"])
+        }
+        #expect(!b.ok(["op": "add_transition", "transition": "fade to black", "at": "end"]).message.contains("joined"))
+        // The start of a title is no cut, and most often its end was meant.
+        let r = b.ok(["op": "add_effect", "project": "Trip", "clip": "c6", "effect": "dipToColor"])
+        #expect(r.message.contains(#""side": "end""#) && !r.message.contains("every second cut"), "\(r.message)")
+    }
+
+    /// "in" and "out" are seconds of the file. One is refused past its end, and a place on the timeline was meant.
+    @Test func placesInsteadOfSecondsOfTheFile() throws {
+        for more in [[:], ["duration": "2"]] as [[String: JSON]] {
+            let b = try Bench.trip()
+            b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+            let m = try #require(try b.project.media.first?.id)
+            let r = b.ok(.object(more.merging(["op": "add_clip", "project": "trip", "media": .string(m), "in": "12", "out": "end"]) { a, _ in a })), k = try b.clip(r.clip)
+            #expect(k.sourceIn == 0 && abs(k.duration - (more.isEmpty ? 6 : 2)) < 0.05 && r.warnings.contains { $0.contains("seconds of the file") }, "\(r.all)")
+        }
+    }
+
+    @Test func movementsUntilTheEnd() throws {
+        let b = try Bench.colors()
+        func keys(_ p: String) throws -> [Double] { try b.clip("c6").prop(p).keys.map { ($0.t * 100).rounded() / 100 } }
+        // As long as the clip, and not as the video.
+        b.ok(["op": "animate", "project": "Trip", "clip": "c6", "property": "scale", "from": "100", "to": "120", "duration": "end", "ease": "easyEase"])
+        #expect(try keys("scale") == [0, 2])
+        // Gone after half a second was not what "fade out" means.
+        let fade: [String: JSON] = ["op": "animate", "clip": "c6", "property": "opacity", "from": "100", "to": "0", "duration": "0.5"]
+        #expect(b.ok(.object(fade)).warnings.contains { $0.contains("fades at its end") })
+        #expect(try keys("opacity") == [1.5, 2])
+        for (name, at) in [("end", "end"), ("end", "2"), ("start", "end-0.5")] {
+            b.ok(["op": "clear_animation", "clip": "c6", "property": "opacity"])
+            b.ok(.object(fade.merging([name: .string(at)]) { a, _ in a }))
+            #expect(try keys("opacity") == [1.5, 2], "\(name) \(at)")
+        }
+        b.ok(["op": "clear_animation", "clip": "c6", "property": "opacity"])
+        b.ok(.object(fade.merging(["start": 0]) { a, _ in a }))
+        #expect(try keys("opacity") == [0, 0.5])
+        // Behind its end nothing can move.
+        b.no(["op": "animate", "clip": "c6", "property": "reveal", "from": "100", "to": "0", "start": "0:04", "end": "0:05"], "is over by then", #""start": 1, "end": 2"#)
+    }
+
+    /// What belongs to the clip isn't looked for among its effects.
+    @Test func settingsOfTheClipItself() throws {
+        for j in [["clip": "texts", "effect": "all"], ["clip": "texts", "effect": "text"], ["clip": "c6"]] as [[String: JSON]] {
+            let b = try Bench.colors(), r = b.ok(.object(j.merging(["op": "set_effect", "project": "Trip", "settings": ["fadeOut": 0.5]]) { a, _ in a }))
+            #expect(try b.clip("c6").prop("opacity").isAnimated && r.warnings.contains { $0.contains("set was used") }, "\(r.all)")
+        }
+        let b = try Bench.colors()
+        b.no(["op": "set_effect", "clip": "c6", "settings": ["dropouts": 40]], "has no effects")
+    }
+
+    /// The same text once more over itself: nothing is added, and nobody is sent to delete the older one, which was somebody's work.
+    @Test func textThatIsThereAlready() throws {
+        let b = try Bench.colors(), t = Talk(b), hello: JSON = ["project": "Trip", "text": "Hello", "at": "0:00", "color": "white", "duration": "2"]
+        for _ in 0..<2 {
+            let r = t.call("add_text", hello)
+            #expect(r.text.contains("Nothing was added: c6 “Hello” is there already") && r.text.contains(#"set {"clip": "c6""#), "\(r.text)")
+            #expect(!r.parts.contains { $0["text"]?.text?.contains("done twice") ?? false })
+        }
+        #expect(try b.comp.clips.count == 6)
+        let red = t.call("add_text", ["project": "Trip", "text": "Hello", "at": "0:00", "color": "red", "duration": "2"]), all = red.parts.compactMap { $0["text"]?.text }.joined()
+        #expect(try b.comp.clips.count == 7 && all.contains("says the same already") && !all.contains("delete_clips"), "\(all)")
+    }
+
+    /// The same for a file: "take this one back with undo" took away the only one.
+    @Test func whatWasNotAddedIsNotTakenBack() throws {
+        let b = try Bench.trip(), t = Talk(b), beach: JSON = ["project": "trip", "media": .string(Material.beach.path), "at": 0]
+        _ = t.call("add_clip", beach)
+        let r = t.call("add_clip", beach), all = r.parts.compactMap { $0["text"]?.text }.joined()
+        #expect(try all.contains("Nothing was added") && !all.contains("undo") && b.comp.clips.count == 1, "\(all)")
+    }
+
+    @Test func aDeletedClipIsRemembered() throws {
+        let b = try Bench.colors(), t = Talk(b), fade: JSON = ["project": "trip", "clip": "c6", "set": ["fadeOut": 0.5]]
+        _ = t.call("delete_clips", ["project": "trip", "clip": "c6"])
+        #expect(t.call("set", fade).text.contains("You deleted c6 before. To have it back: undo."))
+        _ = t.call("add_text", ["project": "trip", "text": "Bye", "at": 3])
+        let r = t.call("set", ["project": "trip", "clip": "c6", "set": ["fadeOut": 0.6]])
+        #expect(r.bad && r.text.contains("has a new id") && !r.text.contains("undo"), "\(r.text)")
+        #expect(!t.call("set", ["project": "trip", "clip": "c99", "opacity": 5]).text.contains("deleted"))
+    }
+
+    /// "preset": "default" hid which presets there are.
+    @Test func defaultIsNoPreset() throws {
+        let b = try Bench.colors(), r = b.ok(["op": "add_effect", "project": "Trip", "clip": "c4", "effect": "vhs", "preset": "default"])
+        #expect(r.message.contains("Presets: ") && r.message.contains("tracking 25%"), "\(r.message)")
+        #expect(!b.ok(["op": "add_effect", "clip": "c5", "effect": "vhs", "preset": "Tracking Trouble"]).message.contains("Presets: "))
+    }
+
+    /// Looked for twelve times in a row: the answers named effects like Faded Film, and never how a video fades out.
+    @Test func howAVideoFadesOut() throws {
+        let b = try Bench.colors(), call = #"add_transition {"transition": "fade to black", "at": "end"}"#
+        for q in ["fade", "fade out", "fade to black"] { for kind in ["effects", "transitions", nil] as [String?] {
+            let r = b.ok(["op": "list_effects", "query": .string(q), "kind": .str(kind)])
+            #expect(r.message.hasPrefix("To fade the whole video to black at its end: \(call)"), "\(q) \(kind ?? ""): \(r.message.prefix(200))")
+        } }
+        #expect(!b.ok(["op": "list_effects", "query": "faded colors"]).message.contains(call))
+        b.ok(["op": "add_transition", "transition": "fade to black", "at": "end"])
+        #expect(try b.clip("c5").transitionOut?.type == "dipToColor")
+    }
+
+    /// "slow_down" is a ramp, and was taken for half speed. Two clips are two ramps.
+    @Test func rampsAreNoSlowMotion() throws {
+        let b = try Bench.trip()
+        for m in [Material.beach, Material.street] { b.ok(["op": "add_clip", "media": .string(m.path)]) }
+        let ids = try b.comp.clips.map(\.id)
+        let r = b.ok(["op": "speed_ramp", "project": "trip", "clip": .string(ids.joined(separator: ",")), "style": "slow_down"])
+        #expect(try ids.allSatisfy { try b.clip($0).prop("timeRemap").isAnimated } && r.message.contains("This is a ramp") && r.message.contains(#""speed": 0.5"#), "\(r.all)")
+        b.no(["op": "speed_ramp", "clip": "c99, c98", "style": "hero"], "There is no clip")
+    }
+
+    /// A generator has no file, so “in” 0 and “out” 4.5 are its length: refused eight times in one run.
+    @Test func theLengthOfWhatHasNoFile() throws {
+        let b = try Bench.colors(), r = b.ok(["op": "trim", "project": "Trip", "clip": "c1", "in": "0", "out": "1.5"])
+        #expect(try b.clip("c1").duration == 1.5 && b.row().hasPrefix("c1 0-1.5, c2 1.5-3.5") && r.warnings.contains { $0.contains("has no file") }, "\(r.all)")
+        b.no(["op": "trim", "clip": "c1", "in": "0.5", "out": "1"], "no file")
+    }
+
+    /// Where a file went that was only named: a full path was asked for in the end, and two of three runs left it out.
+    @Test func aNameIsNoPlace() throws {
+        let b = try Bench.colors()
+        for (file, named) in [("a name \(UUID().uuidString).gif", true), (b.folder.path + "/a.gif", false)] {
+            let r = b.ok(["op": "export_video", "file": .string(file), "size": "80x45", "to": 0.2, "wait": 60])
+            #expect(r.warnings.contains { $0.contains("“file” was only a name") } == named, "\(r.all)")
+            if named, let p = r.data["file"]?.text { try? FileManager.default.removeItem(atPath: p) }
+        }
     }
 }
