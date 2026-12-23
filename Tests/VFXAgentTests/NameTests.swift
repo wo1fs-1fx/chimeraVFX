@@ -445,7 +445,7 @@ import VFXRender
         #expect(value("colorAdjust", ["contrast": "normal", "tint": "low"], "contrast") == nil && value("motionTile", ["speed": "low"], "speed") == 40 && value("hueSaturation", ["brightness": "low"], "brightness") == -30 && value("lensDistortion", ["corners": "low"], "corners") == 20)
         #expect(b.ok(["op": "set", "clip": "c2", "contrast": "low"]).message.contains("contrast -30%") && b.ok(["op": "set", "clip": "c2", "saturation": "vivid"]).warnings.contains("“saturation” takes a number here, so “vivid” was ignored."))
         func now(_ v: String, _ id: String = "contrast") -> Double? { b.ok(["op": "set_effect", "clip": "c2", "effect": "colorAdjust", "settings": [id: .string(v)]]); return b.k("c2").effects.last?.params[id]?.value.number }
-        #expect(now("30") == 30 && now("+10") == 40 && now("+2") == 42 && now("-10") == -10 && now("1", "exposure") == 1 && now("+0.5", "exposure") == 0.5)
+        #expect(now("30") == 30 && now("+10") == 40 && now("+2") == 42 && now("-10") == -10 && now("1", "exposure") == 1 && now("+0.5", "exposure") == 0.5 && now("+20%", "exposure") == 0.9)
         #expect(b.ok(["op": "set", "clip": "c2", "exposure": "+1"]).warnings == ["“colorAdjust.exposure”: “+1” was read as the value 1. For so much more than there was write “+=1”."])
         #expect(b.ok(["op": "set", "clip": "c2", "contrast": "+20"]).warnings == ["“colorAdjust.contrast”: “+20” was read as a change, -10% + 20% = 10%. To set it to 20% write “20%”."])
         b.ok(["op": "animate", "clip": "c2", "property": "contrast", "from": "+20", "to": "+40"])
