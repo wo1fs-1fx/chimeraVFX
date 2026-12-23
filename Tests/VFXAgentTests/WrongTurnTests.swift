@@ -967,6 +967,34 @@ import VFXRender
         #expect(try b.clip("c5").transitionOut?.type == "dipToColor")
     }
 
+    /// A cross fade, a fade in and the end of a song all got the call that fades the video to black at its end.
+    @Test func everyFadeHasItsOwnCall() throws {
+        let b = try Bench.full(), t = Talk(b, tools: .all)
+        _ = t.call("read_project", ["project": "trip"])
+        for (q, kind, call) in [("cross fade", "transitions", #"add_transition {"project": "trip", "transition": "crossfade", "clip": "<the clip after the cut>"}"#), ("fade between clips", "transitions", #"add_transition {"project": "trip", "transition": "crossfade", "clip": "<the clip after the cut>"}"#),
+                                ("fade in", "transitions", #"add_transition {"project": "trip", "transition": "fade from black", "at": "start"}"#), ("fade from white", "transitions", #"add_transition {"project": "trip", "transition": "fade from white", "at": "start"}"#),
+                                ("fade to white", "transitions", #"add_transition {"project": "trip", "transition": "fade to white", "at": "end"}"#), ("fade out music", "sounds", #"set {"project": "trip", "clip": "music", "set": {"fadeOut": 2}}"#), ("fade in", "sounds", #"set {"project": "trip", "clip": "music", "set": {"fadeIn": 2}}"#)] {
+            let text = t.call("list_effects", ["query": .string(q), "kind": .string(kind)]).text
+            #expect(text.hasSuffix("Use one: \(call)"), "\(q): \(text.suffix(200))")
+            if !call.contains("<") { let i = call.firstIndex(of: "{") ?? call.startIndex; #expect(!t.call(call[..<i].trimmingCharacters(in: .whitespaces), try JSON.parse(String(call[i...]))).bad, "\(call)") }
+        }
+        for (q, start) in [("cross fade", "Transitions (add_transition"), ("fade in from black", "To fade the whole video in from black at its start: "), ("fade out the music", "To let the sound fade out at its end: "), ("fade in and out", "To fade the whole video to black at its end: ")] {
+            #expect(b.ok(["op": "list_effects", "query": .string(q)]).message.hasPrefix(start), "\(q)")
+        }
+    }
+
+    /// “Slide to Left” got the call for Slide from Left, and “sharpen” began with a blur: what is called exactly that comes first.
+    @Test func anExactNameComesFirst() throws {
+        let b = try Bench.colors(), r = PresetRegistry.shared
+        var all: [(kind: String, name: String, id: String)] = r.motions.map { ("motions", $0.name, $0.name) } + r.titles.map { ("titles", $0.name, $0.name) } + r.stacks.map { ("stacks", $0.name, $0.name) } + LookStore.shared.all.map { ("looks", $0.name, $0.name) }
+        all += EffectRegistry.shared.all.map { ([.filter: "effects", .transition: "transitions", .generator: "generators", .audio: "sounds"][$0.kind] ?? "", $0.name, $0.id) }
+        for x in all {
+            let m = b.ok(["op": "list_effects", "query": .string(x.name), "kind": .string(x.kind)]), use = m.message.split(separator: "\n").last ?? ""
+            #expect(m.data["results"]?.strings?.first == x.id && use.contains("\"\(x.id)\""), "\(x): \(use)")
+        }
+        #expect(b.ok(["op": "list_effects", "query": "Slide to Left"]).data["results"]?.strings?.first == "Slide to Left" && b.ok(["op": "list_effects", "query": "grunge"]).data["results"]?.strings?.first == "grunge")
+    }
+
     /// "slow_down" is a ramp, and was taken for half speed. Two clips are two ramps.
     @Test func rampsAreNoSlowMotion() throws {
         let b = try Bench.trip()
