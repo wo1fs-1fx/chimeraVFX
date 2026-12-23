@@ -111,7 +111,7 @@ final class HeadsView: NSView {
     }
 
     private func read(_ r: LaneLayout.Row) -> Reading? {
-        guard let ref = ref(r), let k = scene.blocks[ref.clip]?.clip, let s = k.spec(ref) else { return nil }
+        guard let ref = ref(r), let k = scene.blocks[ref.clip]?.clip, let s = model.spec(ref, of: k) else { return nil }
         let keys = k.stored(ref)?.keys ?? [], t = model.localTime(k), e = model.tolerance
         return Reading(ref: ref, title: s.name, owner: k.owner(ref), texts: texts(model.value(ref), s), keyed: !keys.isEmpty, here: model.key(ref) != nil,
                        before: keys.first.map { $0.t < t - e } ?? false, after: keys.last.map { $0.t > t + e } ?? false)
@@ -399,7 +399,7 @@ final class HeadsView: NSView {
     }
 
     override func mouseDragged(with e: NSEvent) {
-        guard var d = down, case .value(_, _, let n) = d.part, let r = d.ref, let s = scene.blocks[r.clip]?.clip.spec(r) else { return }
+        guard var d = down, case .value(_, _, let n) = d.part, let r = d.ref, let k = scene.blocks[r.clip]?.clip, let s = model.spec(r, of: k) else { return }
         let p = convert(e.locationInWindow, from: nil)
         guard d.moved || abs(p.x - d.at.x) >= 2, s.kind == .number || s.kind == .angle || s.kind == .point else { return }
         guard d.moved || model.isFree(r) else { down = nil; return }

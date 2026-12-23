@@ -128,9 +128,25 @@ import Testing
         #expect(new.slowMotion == .opticalFlow && more.isEmpty)
         #expect(try JSONDecoder().decode(Clip.self, from: JSONEncoder().encode(new)) == new)
         let (odd, why) = try read(Clip.self, j + #","slowMotion":"magic"}"#)
-        #expect(odd.slowMotion == .repeatFrames && why.count == 1 && why[0].contains("slowMotion"), "\(why)")
+        #expect(odd.slowMotion == .repeatFrames && why == ["slowMotion: “magic” means nothing here, so it was left out"], "\(why)")
         let parts = try #require(Timeline.split(new, at: 1, id: "c2"))
         #expect(parts.0.slowMotion == .opticalFlow && parts.1.slowMotion == .opticalFlow)
+    }
+
+    /// Forty compositions, each with the next one twice: they are looked into once each, not in all the ways that lead to them.
+    @Test func videosAreFoundInWhatIsNestedOften() {
+        func film(_ last: ClipKind) -> Project {
+            var p = Project(id: "p", name: "P")
+            p.comps += (0..<40).map { n in
+                var c = Comp(id: "n\(n)", name: "N\(n)", width: 640, height: 360, fps: 30)
+                c.clips = (0..<2).map { i in var k = Clip(id: "k\(n)-\(i)", kind: n == 39 ? last : .comp, duration: 5); k.comp = n == 39 ? nil : "n\(n + 1)"; return k }
+                return c
+            }
+            return p
+        }
+        var k = Clip(id: "k", kind: .comp, duration: 5)
+        k.comp = "n0"
+        #expect(!k.playsVideo(in: film(.text)) && k.playsVideo(in: film(.video)))
     }
 
     /// What means nothing for a setting is left out, and said. (The curve from a color to a number ended the app.)

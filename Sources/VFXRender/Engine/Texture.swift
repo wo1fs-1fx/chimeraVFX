@@ -28,6 +28,8 @@ final class TexturePool: @unchecked Sendable {
     private var frame = 0
     private var watched = false
     private var short = false
+    /// For tests: there is no memory for pictures of a size it says yes to.
+    var isFull: ((_ width: Int, _ height: Int) -> Bool)?
     /// How much may lie around besides what the last frames used.
     private let limit = max(128, min(768, Int(ProcessInfo.processInfo.physicalMemory / 1_048_576 / 48))) * 1_048_576
 
@@ -56,6 +58,7 @@ final class TexturePool: @unchecked Sendable {
     }
 
     private func make(_ w: Int, _ h: Int, _ format: MTLPixelFormat, _ mips: Bool) -> MTLTexture? {
+        if isFull?(w, h) ?? false { return nil }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: w, height: h, mipmapped: mips)
         d.usage = [.renderTarget, .shaderRead, .shaderWrite]
         d.storageMode = .shared

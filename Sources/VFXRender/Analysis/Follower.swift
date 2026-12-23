@@ -31,15 +31,15 @@ final class GreyStack {
         let w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b)
         guard CVPixelBufferGetPlaneCount(b) > 0, let base = CVPixelBufferGetBaseAddressOfPlane(b, 0), (turns % 2 == 0 ? w == width && h == height : w == height && h == width) else { return }
         var from = vImage_Buffer(data: base, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: CVPixelBufferGetBytesPerRowOfPlane(b, 0))
-        if turns != 0 || mirrored {
+        if turns % 4 != 0 {
             var up = vImage_Buffer(data: grey, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width)
             // (vImage counts them the other way round.)
             vImageRotate90_Planar8(&from, &up, UInt8((4 - turns % 4) % 4), 0, vImage_Flags(kvImageNoFlags))
-            if mirrored { vImageHorizontalReflect_Planar8(&up, &up, vImage_Flags(kvImageNoFlags)) }
             from = up
         }
         var to = buffer(0)
         vImageConvert_Planar8toPlanarF(&from, &to, 255, 0, vImage_Flags(kvImageNoFlags))
+        if mirrored { for y in 0..<height { vDSP_vrvrs(levels[0].pixels + y * width, 1, vDSP_Length(width)) } }
         for i in 1..<max(1, levels.count) { var a = buffer(i - 1), b = buffer(i); vImageScale_PlanarF(&a, &b, nil, vImage_Flags(kvImageNoFlags)) }
     }
     private func buffer(_ i: Int) -> vImage_Buffer { let l = levels[i]; return vImage_Buffer(data: l.pixels, height: vImagePixelCount(l.height), width: vImagePixelCount(l.width), rowBytes: l.width * 4) }

@@ -378,7 +378,7 @@ struct Reading: Equatable {
 
 extension Desk {
     func isLocked(_ k: Clip) -> Bool { comp.isLocked(k) }
-    func spec(_ id: String, _ owner: PropRef.Owner) -> ParamSpec? { clip.flatMap { $0.spec(PropRef($0.id, id, owner)) } }
+    func spec(_ id: String, _ owner: PropRef.Owner) -> ParamSpec? { clip.flatMap { model.spec(PropRef($0.id, id, owner), of: $0) } }
 
     /// Shows a value in the viewer without setting it, on all clips it would be set on; nil takes it away.
     func tryOut(_ r: PropRef, _ v: Value?) {

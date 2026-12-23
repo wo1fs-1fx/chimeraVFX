@@ -45,6 +45,8 @@ enum Track {
         if hung.contains(where: { $0.id == k.id }) { throw CommandError("\(k.label) is the video itself. “attach” names the clips that go with what moves in it.") }
         if let odd = hung.first(where: { $0.spec("position") == nil }) { throw CommandError("\(odd.label) is \(odd.article) and has no place of its own, so it can't go along.\(odd.kind == .adjustment ? " Put its effect on the video and name it in “effect”." : "")") }
         let spots = try call.text("effect").map { try places(of: $0, k, f) } ?? []
+        // (To be followed a video may be locked, but not to be changed.)
+        if !spots.isEmpty { _ = try f.unlocked([k]) }
 
         // What, where and when.
         call.progress(0.02, "Looking at \(k.name)")

@@ -198,6 +198,14 @@ import VideoToolbox
         #expect(shots([]) == [0..<20] && shots([0]) == [0..<20] && shots([8]) == [0..<8, 8..<20] && shots([8, 9]) == [0..<20] && shots([19]) == [0..<19, 19..<20])
     }
 
+    /// Darkness goes on like what is before and after it. A long one doesn't take long: whoever draws waits for the way.
+    @Test func darknessTakesNoTime() {
+        let pan = CameraMove(x: -0.004, trust: 0.9), n = 20_000, began = Date()
+        func way(_ dark: Range<Int>, _ n: Int) -> SteadyPath { SteadyPath((0..<n).map { dark.contains($0) ? CameraMove(trust: 0) : pan }, times: (0..<n).map { Double($0) / 25 }, used: 0..<n, smoothness: 0.5, zoom: nil, height: 0.5625) }
+        #expect(way(30..<70, 100).zoom == 1)
+        #expect(way(100..<n - 100, n).places.count == n && Date().timeIntervalSince(began) < 5)
+    }
+
     // MARK: How it behaves
 
     /// The preview shows the picture as it is until the movement is found, says so, and is told when to look again. From then on it shows what exports

@@ -70,6 +70,7 @@ enum ToolLists {
     freeze_frame:
     animate: loop
     apply_motion: at
+    track: point rotation from to null
     list_effects:
     describe_effect:
     add_effect: mask

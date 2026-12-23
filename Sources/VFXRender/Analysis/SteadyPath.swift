@@ -80,10 +80,14 @@ struct SteadyPath: Sendable {
         let border = 2 * Double.pi * max(0.012, 0.45 * pow((1 - s) / s, 0.8)) * step, rest = ((s - 0.6) / 0.4).clamped(0, 1)
         let line = Line(bend: 1 / pow(border, 4), slide: rest * rest / (border * border), long: long)
         // A frame that nothing is known of goes on as those around it.
-        var known = m
-        for i in 1..<n where m[i].trust < unknown {
-            guard let a = m[1..<i].last(where: { $0.trust >= unknown }), let b = m[(i + 1)...].first(where: { $0.trust >= unknown }) else { known[i] = CameraMove(); continue }
-            known[i] = CameraMove(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, turn: (a.turn + b.turn) / 2, grow: (a.grow + b.grow) / 2)
+        var known = m, before: CameraMove?, i = 1
+        while i < n {
+            if m[i].trust >= unknown { before = m[i]; i += 1; continue }
+            let end = m[i...].firstIndex { $0.trust >= unknown }
+            var between = CameraMove()
+            if let a = before, let b = end.map({ m[$0] }) { between = CameraMove(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, turn: (a.turn + b.turn) / 2, grow: (a.grow + b.grow) / 2) }
+            for k in i..<(end ?? n) { known[k] = between }
+            i = end ?? n
         }
         // Turning and size first. They take a part of the room.
         let turn = line.calm(known.map(\.turn), most: (most - 1) * 0.5 / max(h, 1 / h)), grow = line.calm(known.map(\.grow), most: (most - 1) * 0.3)
