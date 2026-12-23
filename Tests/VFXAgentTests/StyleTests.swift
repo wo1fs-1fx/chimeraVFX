@@ -255,6 +255,26 @@ struct StyleTests {
         #expect(try has(b.clip(s), "fill") == "#FF0000" && b.clip(s).effects.map(\.type) == ["glow"])
     }
 
+    /// Without a picture to take them from a color match changes nothing, and it had been told as done.
+    @Test func colorsAreTakenFromAnotherPicture() throws {
+        let b = try Bench.full()
+        func from() throws -> String? { try b.clip("c5").effects.last { $0.type == "colorMatch" }?.params["from"]?.value.text }
+        for (words, m) in [("match the colors of c1", "m1"), ("color match with street, vignette", "m3"), ("make it look like c3", "m4"), ("match the look of m8", "m8")] {
+            let r = b.ok(["op": "style", "clip": "c5", "style": .string(words), "replace": true])
+            #expect(try from() == m && r.message.contains("the effect Color Match with the colors of \(m) “") && r.warnings.isEmpty, "\(words): \(r.all)")
+        }
+        #expect(b.ok(["op": "style", "clip": "c5", "style": "match m8"]).message.hasPrefix("Nothing was changed: "))
+        b.no(["op": "style", "clip": "c5", "style": "color match", "replace": true], "another picture whose colors are taken, like that of c1 “beach”: ", #"style {"style": "match the colors of c1", "clip": "c5"}"#); b.no(["op": "style", "clip": "c5", "style": "match c4"], "another picture")
+        // The effect by itself says so too, and takes a clip or a path for the file.
+        #expect(b.ok(["op": "add_effect", "clip": "c3", "effect": "color match"]).warnings.contains { $0.contains("changes nothing until it has a picture whose colors it takes, like m1 “beach.mov”: set_effect {") })
+        #expect(b.ok(["op": "add_effect", "clip": "c3", "effect": "color match"]).message.contains(#""settings": {"from": "m1"}}"#) && b.ok(["op": "set_effect", "clip": "c3", "effect": "color match", "settings": ["from": "c1"]]).warnings.contains("c1 is a clip, so the file that it shows was taken: m1 “beach.mov”."))
+        b.ok(["op": "set_effect", "clip": "c3", "effect": "color match", "settings": ["from": .string(Material.street.path)]]); b.no(["op": "set_effect", "clip": "c3", "effect": "color match", "settings": ["from": "/nowhere/x.png"]], "import_media {")
+        #expect(try b.clip("c3").effects.last?.params["from"]?.value.text == "m3")
+        // Less of what changes nothing yet is no change.
+        b.ok(["op": "add_effect", "clip": "c3", "effect": "color adjust"])
+        #expect(b.ok(["op": "add_effect", "clip": "c3", "effect": "color adjust"]).message.contains(#""preset": "Punchy"}"#))
+    }
+
     /// Many names say how an effect is to be: in what color, in what direction, or which preset it is.
     @Test func aNameSaysHowItIs() throws {
         let b = try Bench.full()

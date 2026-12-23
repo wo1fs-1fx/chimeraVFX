@@ -145,6 +145,20 @@ public enum Effects {
 
     /// Tools that change nothing until something is set.
     static let idle: Set<String> = ["colorAdjust", "colorWheels", "curves", "levels", "hueSaturation", "channelMixer", "lut", "equalizer"]
+    /// Nothing was set in it, or it has no picture whose colors it could take.
+    private static func isIdle(_ e: Effect) -> Bool { e.type == "colorMatch" ? e.params["from"]?.value.text.isEmpty ?? true : idle.contains(e.type) && e.params.keys.allSatisfy { $0 == "mix" } }
+    /// Another picture of the project, for an effect that takes something from one.
+    static func model(for k: Clip, _ p: Project, _ c: Comp) -> MediaItem? {
+        let own = c.clips.lazy.compactMap { o in o.media == k.media ? nil : p.item(o.media) }.first { $0.kind != .audio }
+        return own ?? p.media.first { $0.id != k.media && $0.kind != .audio }
+    }
+    /// What makes an effect do something that changes nothing yet. nil for all others.
+    private static func start(_ e: Effect?, on k: Clip, _ p: Project, _ c: Comp) -> [String: JSON]? {
+        guard let e, isIdle(e) else { return nil }
+        if e.type == "colorMatch" { return ["settings": ["from": model(for: k, p, c).map { .string($0.id) } ?? "<another file>"]] }
+        if e.type == "lut" { return ["settings": ["file": "<full path of a .cube file>"]] }
+        return EffectRegistry.shared[e.type]?.presets.first.map { ["preset": .string($0.name)] }
+    }
     /// What these draw lies around a picture.
     private static let around: Set<String> = ["dropShadow", "longShadow", "outline"]
 
@@ -558,6 +572,10 @@ public enum Effects {
             let some = Words.about(name, d).flatMap { d.param($0.setting) }.map { ", like {\"\($0.id)\": \(seen($0).short)}" } ?? ""
             call.warn("\(d.name) changes nothing until something is set\(some): with set_effect, or a preset.")
         }
+        if e.type == "colorMatch", isIdle(e) {
+            let way = model(for: k, p, c).map { ", like \($0.label): \(Show.call("set_effect", ["clip": .string(id), "effect": .string(e.id), "settings": ["from": .string($0.id)]]))." }
+            call.warn("\(d.name) changes nothing until it has a picture whose colors it takes\(way ?? ", and the project has no other one. Bring one in with import_media, then give its id as “from”.")")
+        }
         if hasNoRoom(e, on: k, p, c) { call.warn("\(k.id) fills the frame, so there is no room for \(d.name) around it. It shows on a smaller picture (set “scale”), a text, or somebody cut out (add_effect “cutout”).") }
         // Somebody relies on it, so what it can't do is said.
         if d.id == "hideFaces" { call.warn("A face that is half hidden, turned away or far off can be missed. Look at some frames before it goes out; “censor” covers what is left.") }
@@ -773,8 +791,9 @@ public enum Effects {
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project)
         do { (done, ids, comp, p) = try call.edit(change) } catch let t as There {
             // Sent once more. Nobody means to see it twice, and a small model had five of them on a clip in the end.
-            let a = t.had[0], clips = each(t.had), one = clips.count == 1
-            return CommandResult("Nothing was added: \(Finder.some(clips)) \(one ? "has" : "have") \(list.count == 1 ? "\(t.name)\(one ? " (\(a.effect))" : "")" : "these effects") already, with just these settings. To change it: \(Show.call("set_effect", ["project": .string(try call.projectID()), "clip": .string(one ? a.clip.id : clips.map(\.id).joined(separator: ", ")), "effect": .string(one ? a.effect : t.name), "settings": Settings.other(a.clip.effects.first { $0.id == a.effect })])). For a second one on top of it give that \(called == nil ? "a" : "another") name, with “called”.",
+            let a = t.had[0], clips = each(t.had), one = clips.count == 1, e = a.clip.effects.first { $0.id == a.effect }, f = try call.finder(try call.project())
+            let way: [String: JSON] = start(e, on: a.clip, f.project, f.comp) ?? ["settings": Settings.other(e)], who: [String: JSON] = ["project": .string(f.project.id), "clip": .string(one ? a.clip.id : clips.map(\.id).joined(separator: ", ")), "effect": .string(one ? a.effect : t.name)]
+            return CommandResult("Nothing was added: \(Finder.some(clips)) \(one ? "has" : "have") \(list.count == 1 ? "\(t.name)\(one ? " (\(a.effect))" : "")" : "these effects") already, with just these settings. To change it: \(Show.call("set_effect", .object(who.merging(way) { $1 }))). For a second one on top of it give that \(called == nil ? "a" : "another") name, with “called”.",
                                  data: Editing.data(clips.map(\.id), ["effect": .string(a.effect), "effects": .list(t.had.map(\.effect))]))
         }
         let c = p.comp(comp), k = done.compactMap { c?.clip($0.clip) }, d = used(ids, c)
