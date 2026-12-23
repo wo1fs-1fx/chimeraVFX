@@ -101,6 +101,8 @@ import VFXRender
         let r = b.ok(["op": "batch", "atomic": false, "ops": [["op": "add_text", "text": "A"], ["op": "style", "clip": "c1", "style": "vhs, backwards"]]])
         #expect(r.message.contains("1 failed and changed nothing"), "\(r.message)")
         #expect(try b.comp.clips.count == 7 && b.clip("c1").effects.isEmpty)
+        // By itself it is no batch that could be sent again.
+        #expect(try !Bench.full().no(["op": "style", "clip": "c6", "style": "warm"], "c6 “song” is sound").message.contains("batch"))
     }
 
     /// Folders and songs are called “A$AP” and “$1 party”, and people write about “$100 bills”.

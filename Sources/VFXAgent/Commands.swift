@@ -266,7 +266,7 @@ public final class CommandEngine: @unchecked Sendable {
             let r = try batch(Call(Op.batch, ["project": .string(try call.projectID()), "ops": .array(ops), "label": .string(label)], engine: self, who: call.who, progress: call.progress))
             // (The steps are nobody's concern.)
             r.warnings.map { $0.replacingOccurrences(of: "^step \\d+: ", with: "", options: .regularExpression) }.forEach(call.warn)
-            if !r.ok { throw CommandError(r.message.replacingOccurrences(of: "^Step \\d+ \\(\\w+\\) failed: ", with: "", options: .regularExpression)) }
+            if !r.ok { throw CommandError(r.message.replacingOccurrences(of: "^Step \\d+ \\(\\w+\\) failed: |\nNothing was changed\\. Correct that step and send the whole batch again\\.$", with: "", options: .regularExpression)) }
         }
     }
 

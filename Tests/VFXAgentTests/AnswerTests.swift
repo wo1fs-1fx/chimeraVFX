@@ -63,6 +63,15 @@ import VFXCore
         // One word of its name is enough, when it isn't in another.
         b.ok(["op": "add_effect", "clip": "c3", "effect": "vhs", "preset": "tracking"])
         #expect(try (b.clip("c3").effects[0].params["tracking"]?.value.number ?? 0) > 50)
+        // “More” and “less” are meant from what it has: after 5% “less noise” had been 14%. “Not too much” is less than usual, and every value counts.
+        let some = b.ok(["op": "add_effect", "clip": "c5", "effect": "vhs", "preset": "noise 80%, tracking 90"]), first = try b.clip("c5").effects[0].params
+        #expect(first["noise"]?.value == .number(80) && first["tracking"]?.value == .number(90) && some.warnings.contains { $0.contains("so it was read as noise 80% and tracking error 90%.") }, "\(some.all)")
+        for (words, noise) in [("less noise", 32.0), ("half the noise", 16), ("not too much noise", 16)] {
+            b.ok(["op": "set_effect", "clip": "c5", "effect": "vhs", "preset": .string(words)])
+            #expect(try b.clip("c5").effects[0].params["noise"]?.value == .number(noise), "\(words)")
+        }
+        b.ok(["op": "set_effect", "clip": "c5", "effect": "vhs", "settings": ["tracking": 100]])
+        #expect(b.ok(["op": "set_effect", "clip": "c5", "effect": "vhs", "preset": "more tracking errors"]).message.hasPrefix("Nothing to change"))
         // What fits nothing is said, with all there are.
         let odd = b.ok(["op": "add_effect", "clip": "c4", "effect": "vhs", "preset": "Blue Moon"])
         #expect(odd.warnings.contains { $0.contains("so none is on. It has: ") && $0.contains("Tracking Trouble") }, "\(odd.all)")

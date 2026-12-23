@@ -152,8 +152,9 @@ public enum Effects {
 
     /// Words in “preset” that are no preset but say how the effect should be: "strong tracking errors", "trackingError" where there is a “Tracking Trouble”,
     /// "black_white". All of that was dropped, and the tape was as it comes; nine of nine that wanted strong errors on it ended there.
+    /// - Parameter now: What an effect that is there has: “more” and “less” are meant from that.
     /// - Returns: The preset that is meant, or settings.
-    static func meant(_ name: String, _ d: EffectDef, on clip: JSON, note: (String) -> Void) -> (preset: String?, settings: [String: JSON])? {
+    static func meant(_ name: String, _ d: EffectDef, on clip: JSON, now: [String: Prop]? = nil, note: (String) -> Void) -> (preset: String?, settings: [String: JSON])? {
         let k = Easing.key(name), w = Op.words(name)
         guard called(name, d) == nil, k.count > 1 else { return nil }
         if ["blackwhite", "blackandwhite", "bw", "bandw", "mono", "monochrome", "grayscale", "greyscale", "gray", "grey", "colorless", "nocolor"].contains(k), let s = d.param("saturation"), s.kind == .number {
@@ -161,8 +162,8 @@ public enum Effects {
             note("“\(d.name)” has no preset “\(name)”, so its “saturation” is \(none.short)%: it has no colors. For black and white and nothing else: undo, then \(Show.call("add_effect", ["clip": clip, "effect": "blackWhite"])).")
             return (nil, ["saturation": .number(none)])
         }
-        if let s = Style.settings(name, of: d) {
-            note("“\(name)” is no preset of \(d.name), so it was read as \(s.said).")
+        if let s = Style.settings(name, of: d, now: now) {
+            note("“\(name)” is no preset of \(d.name), so it was read as \(s.said).\(s.left.isEmpty ? "" : " \(Read.list(s.left.map { "“\($0)”" })) \(s.left.count == 1 ? "was" : "were") left out.")")
             return (nil, s.values)
         }
         // One word of a preset's name, when it is in no other. What the effect itself is called says nothing.
@@ -281,7 +282,7 @@ public enum Effects {
     }
     /// The clips in it, each of them once.
     private static func each(_ had: [(clip: Clip, effect: ID)]) -> [Clip] { had.map(\.clip).reduce(into: []) { l, k in if !l.contains(where: { $0.id == k.id }) { l.append(k) } } }
-    private static func isAll(_ call: Call) -> Bool { ["all", "everything", "allclips", "every"].contains(Easing.key(call["clip"]?.text ?? "")) }
+    static func isAll(_ call: Call) -> Bool { ["all", "everything", "allclips", "every"].contains(Easing.key(call["clip"]?.text ?? "")) }
 
     /// Frames, windows and displays are drawn around a whole picture. Around a word they are too small to be made out.
     private static func isFrame(_ d: EffectDef) -> Bool { d.category == .frame && !["dropShadow", "outline", "longShadow", "floorReflection"].contains(d.id) || ["cyberHud", "mediaPlayer", "desktopWindow", "downloadedVideo"].contains(d.id) }
@@ -650,7 +651,7 @@ public enum Effects {
                 let e = try one(name, k)
                 guard let d = EffectRegistry.shared[e.type] else { throw CommandError("The effect “\(e.type)” isn't in this version, so it can't be changed. remove_effect takes it off.") }
                 var said: [String] = [], settings = settings, word = presetName
-                if let w = word, let m = meant(w, d, on: .string(k.id), note: call.warn) { word = m.preset; settings.merge(m.settings) { a, _ in a } }
+                if let w = word, let m = meant(w, d, on: .string(k.id), now: e.params, note: call.warn) { word = m.preset; settings.merge(m.settings) { a, _ in a } }
                 if let n = word {
                     let v = try preset(n, d, on: .string(k.id), note: call.warn)
                     Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].params = v.values.compactMapValues { Prop($0) }.filter { a, q in d.param(a).map { Prop($0.def) != q } ?? false } } }
@@ -831,7 +832,7 @@ public enum Effects {
         var v = values, kept: [String] = []
         for (k, j) in values {
             let now = base.map { ChimeraFX.amount(of: k, in: $0) } ?? 0, isGray = k == "blackAndWhite"
-            if let t = j.text, ["+=", "-="].contains(t.prefix(2)), let n = Double(t.dropFirst(2)) { v[k] = .number(now + (t.hasPrefix("-") ? -n : n)) }
+            if let t = j.text, ["+=", "-="].contains(t.prefix(2)), let n = Read.number(.string(String(t.dropFirst(2))))?.value { v[k] = .number(now + (t.hasPrefix("-") ? -n : n)) }
             // Many send every value there is, with a 0 for those they say nothing about.
             else if isNone(j), isGray ? some || !gray : some && base != nil { v[k] = nil; if isGray ? gray : now != 0 { kept.append(isGray ? "black_white" : k) } }
         }
