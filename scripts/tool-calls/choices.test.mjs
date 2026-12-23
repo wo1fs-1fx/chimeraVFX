@@ -1,7 +1,7 @@
 // Tries the checks of choices.mjs on answers of which it is known whether they are right. No model takes part: a stand-in for one, a small server in
 // this file, sends the calls that stand here, and run.mjs does everything else as always.
 //
-//   node --test scripts/tool-calls/choices.test.mjs        (about a minute)
+//   node --test scripts/tool-calls/choices.test.mjs        (one to three minutes)
 //
 // It needs a chimeravfx: CHIMERAVFX_TOOL=/path/to/chimeravfx, or the one that run.mjs finds. Without one it is skipped.
 
