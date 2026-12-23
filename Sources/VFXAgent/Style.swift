@@ -1452,7 +1452,7 @@ enum Style {
         var o = o
         switch o["op"]?.text {
         case "apply_look": if o["look"] != nil { o["strength"] = .number(100 * k) } else { for (n, v) in o { if let d = v.double { o[n] = .number(d * k) } } }
-        case "apply_motion": o["amount"] = .number(k > 5 ? min(10, k) * 100 : k)
+        case "apply_motion": o["amount"] = .number(min(10, k))
         case "add_effect", "add_generator": o["settings"] = .object((o["settings"]?.object ?? [:]).merging(["mix": .number(100 * k)]) { $1 })
         default: break
         }
@@ -1728,7 +1728,7 @@ enum Style {
                     for x in odd { call.warn("\(m.name) can't go to \(x.to.short)% on \(Finder.some(x.clips)). For that: \(Show.call("animate", ["clip": Plan.ids(x.clips), "property": "scale", "from": .number(x.from), "to": .number(x.to)])).") }
                     let others = ops
                     ops = []
-                    steps.forEach { send(op, $0.clips, o.merging(["amount": .number($0.times > 0.05 ? $0.times * 100 : $0.times)]) { $1 }) }
+                    steps.forEach { send(op, $0.clips, o.merging(["amount": .number(min(10, $0.times))]) { $1 }) }
                     // (First of all: another speed gives the clip another length, and stretches the movement with it.)
                     ops += others
                     return
