@@ -370,7 +370,8 @@ enum Read {
     private static func much(_ j: JSON, _ s: ParamSpec, _ scene: Scene) -> Double? {
         if isShare(s), let t = j.text, let part = sides[s.id]?[Easing.key(t)], let r = s.slider ?? s.range { return ((part < 0 ? -r.lowerBound : r.upperBound) * part * 100).rounded() / 100 }
         guard let t = j.text, let d = degree(t), let top = most(s) else { return nil }
-        let share = isShare(s), less: Double = ["low": 0.3, "weak": 0.3, "verylow": 0.6, "veryweak": 0.6, "minimal": 0.6][Easing.key(t)] ?? 0
+        // (Soft contrast is less, and soft warmth is some.)
+        let share = isShare(s), soft = ["contrast", "saturation"].contains(s.id) ? 0.3 : 0, less: Double = ["low": 0.3, "weak": 0.3, "little": 0.3, "soft": soft, "verylow": 0.6, "veryweak": 0.6, "verylittle": 0.6, "verysoft": soft * 2, "minimal": 0.6][Easing.key(t)] ?? 0
         if share || s.unit == .degrees && s.def.number == 0, ["normal", "default", "regular", "standard", "average"].contains(Easing.key(t)) { return 0 }
         if share, less > 0, let v = (s.slider ?? s.range).map({ $0.lowerBound * less }) { return abs(v) >= 10 ? v.rounded() : (v * 100).rounded() / 100 }
         // Low is quiet, not a little less than full.
