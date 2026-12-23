@@ -352,7 +352,7 @@ import VFXCore
         b.ok(["op": "move", "clip": ["c4", "c2"], "after": "c5"])
         #expect(try b.row() == "c1 0-2, c3 2-4, c5 4-6, c4 6-8, c2 8-10")
         let r = b.ok(["op": "reorder_clips", "order": ["c5", "c4", "c3", "c2", "c1"]])
-        #expect(try b.row() == "c5 0-2, c4 2-4, c3 4-6, c2 6-8, c1 8-10" && r.warnings.isEmpty, "\(r.all)")
+        #expect(try b.row() == "c5 0-2, c4 2-4, c3 4-6, c2 6-8, c1 8-10" && r.warnings == ["Because of that others moved as well: c6 “Hello” to 0:08.00."], "\(r.all)")
         #expect(b.ok(["op": "move", "clips": ["c5", "c4", "c3", "c2", "c1"], "to": 0]).message.contains("Nothing moved"))
         // What is locked keeps its place, and a place in a list that nobody knows is asked for.
         b.ok(["op": "set", "clip": "c4", "set": ["locked": true]])

@@ -456,7 +456,7 @@ enum Check {
     }
 
     /// A logo or a frame from a file: it has clear parts.
-    private static func isGlassy(_ k: Clip, _ p: Project) -> Bool {
+    static func isGlassy(_ k: Clip, _ p: Project) -> Bool {
         guard k.kind == .image, let m = p.item(k.media), let u = Places.file(m, project: p.id), let s = CGImageSourceCreateWithURL(u as CFURL, nil) else { return false }
         return (CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any])?[kCGImagePropertyHasAlpha] as? Bool ?? false
     }
