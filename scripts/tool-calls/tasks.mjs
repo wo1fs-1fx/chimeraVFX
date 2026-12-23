@@ -149,13 +149,15 @@ async function barred(x, p) {
 /// An exported file in a project of its own: size, length, sound, and whether it shows and plays the same as the project it was made from.
 async function opened(x, file, p) {
   if (!existsSync(file)) return null
-  await x.call('create_project', { name: 'Exported file' })
-  await x.call('add_clip', { project: 'exported-file', media: file })
-  const q = named(x.home, 'exported-file'), m = q.media[0]
-  if (!m) return { broken: true }
-  const [a, b] = [await film(x, p, { fps: 2 }), await film(x, q, { fps: 2, frame: { width: m.width, height: m.height } })], [was, is] = [await sound(x, p), await sound(x, q)]
-  const odd = [...b.filter((f, i) => !a[i] || a[i].rgb.length !== f.rgb.length || unlike(f, a[i]) > 8).map(f => `what it shows at ${say(f.t)} s`), ...b.filter(({ t }) => !near(is(t, t + 0.5), was(t, t + 0.5), 0.02 + was(t, t + 0.5) * 0.3)).map(f => `how it sounds at ${say(f.t)} s`)]
-  return { width: m.width, height: m.height, seconds: m.duration, sound: m.hasAudio && is(0, m.duration) > 0.001, same: b.length > 0 && !odd.length, odd: odd[0] }
+  try {
+    await x.call('create_project', { name: 'Exported file' })
+    await x.call('add_clip', { project: 'exported-file', media: file })
+    const q = named(x.home, 'exported-file'), m = q.media[0]
+    if (!m) return { broken: true }
+    const [a, b] = [await film(x, p, { fps: 2 }), await film(x, q, { fps: 2, frame: { width: m.width, height: m.height } })], [was, is] = [await sound(x, p), await sound(x, q)]
+    const odd = [...b.filter((f, i) => !a[i] || a[i].rgb.length !== f.rgb.length || unlike(f, a[i]) > 8).map(f => `what it shows at ${say(f.t)} s`), ...b.filter(({ t }) => !near(is(t, t + 0.5), was(t, t + 0.5), 0.02 + was(t, t + 0.5) * 0.3)).map(f => `how it sounds at ${say(f.t)} s`)]
+    return { width: m.width, height: m.height, seconds: m.duration, sound: m.hasAudio && is(0, m.duration) > 0.001, same: b.length > 0 && !odd.length, odd: odd[0] }
+  } finally { for (const f of ['json', 'assets', 'history']) rmSync(join(x.home, 'Projects', `exported-file.${f}`), { recursive: true, force: true }) }
 }
 
 // MARK: The tasks
