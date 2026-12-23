@@ -165,6 +165,12 @@ public enum Voices {
         return file?.spoken ?? says(file?.name)
     }
 
+    /// Whether nobody has listened to a clip yet, so that somebody may be speaking in it. A group is as what is heard in it.
+    static func isUnheard(_ k: Clip, _ p: Project, depth: Int = 0) -> Bool {
+        guard let inside = p.comp(k.comp) else { return p.item(k.media)?.spoken == nil }
+        return depth < 12 && inside.clips.contains { p.isHeard($0, in: inside) && isUnheard($0, p, depth: depth + 1) }
+    }
+
     /// Who a sound gets quieter for when it makes room for `by`: "voice", a lane, or the name of a clip.
     public static func over(_ k: Clip, by: String = "voice", _ c: Comp, _ p: Project) -> [Clip] {
         let plan = SoundPlan(p, c)
@@ -258,7 +264,7 @@ final class DuckingUnit: SoundUnit {
         if word.isEmpty || word == "voice" || word == "voices" {
             let spoken = all.filter { Voices.isVoice($0.clip, plan.comp, plan.project) }
             // Nobody knows which one it is: whatever else can be heard, but not other music that makes room itself.
-            return spoken.isEmpty ? all.filter { v in v.clip.lane != voice.clip.lane && plan.project.item(v.clip.media)?.spoken == nil && !v.clip.effects.contains { $0.type == "ducking" } } : spoken
+            return spoken.isEmpty ? all.filter { v in v.clip.lane != voice.clip.lane && Voices.isUnheard(v.clip, plan.project) && !v.clip.effects.contains { $0.type == "ducking" } } : spoken
         }
         if let lane = Int(word.replacingOccurrences(of: "lane", with: "").trimmingCharacters(in: .whitespaces)) { return all.filter { $0.clip.lane == lane } }
         let same = all.filter { names($0).contains(word) }

@@ -396,7 +396,13 @@ import VFXRender
         b.ok(["op": "set", "clip": "c1", "set": ["scale": 40, "position": "top right"]])
         let small = b.ok(["op": "fit_media", "clip": "all"]).message
         #expect(small == #"Nothing was changed: c1 “beach” was made smaller or moved, and so it doesn't fill the frame. To let it fill it: set {"clip": "c1", "set": {"position": "center", "scale": 100}}."#)
-        b.ok(["op": "set", "clip": "c1", "set": ["position": "center", "scale": 100]])
+        // One on its side has to be larger for that.
+        b.ok(["op": "set", "clip": "c1", "set": ["position": "center", "scale": 100, "rotation": 90]])
+        let turned = b.ok(["op": "fit_media", "clip": "c1", "style": "crop"]).message
+        #expect(turned == #"Nothing was changed: c1 “beach” is turned by 90°, and so it doesn't fill the frame. To let it fill it: set {"clip": "c1", "set": {"position": "center", "scale": 178}}."#)
+        b.ok(.string(#"set {"clip": "c1", "set": {"position": "center", "scale": 178}}"#))
+        #expect(b.ok(["op": "fit_media", "clip": "c1"]).message.contains("c1 “beach” fills the frame already"))
+        b.ok(["op": "set", "clip": "c1", "set": ["position": "center", "scale": 100, "rotation": 0]])
         let every = b.ok(["op": "fit_media", "clip": "all"]), all = every.message
         #expect(all.contains("c1 “beach”") && all.contains(" fill the frame already.") && !every.all.contains(song) && !every.all.contains(text), "\(every.all)")
         // Who names them beside a picture hears that nothing was done with them.

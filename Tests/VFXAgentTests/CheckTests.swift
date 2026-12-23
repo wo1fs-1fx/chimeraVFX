@@ -237,6 +237,21 @@ import VFXCore
         for j in [["op": "contact_sheet"], ["op": "render_frame", "at": "1, 2"]] as [JSON] { let r = b.ok(j); #expect(r.warnings.contains { $0.contains("can't be read") && $0.contains("sea.mov") }, "\(r.all)") }
     }
 
+    /// Credits and tickers are longer than the frame, or gone in the middle of their clip. That is what they are for. What stands outside is a mistake.
+    @Test func whatPassesThroughTheFrame() throws {
+        let b = try Bench.trip(width: 1920, height: 1080)
+        b.ok(["op": "add_solid", "color": "black", "duration": 12])
+        b.ok(["op": "add_title", "title": "Rolling Credits", "texts": ["Directed by Anna", .string((1...16).map { "Part \($0): Name \($0)" }.joined(separator: "\n"))], "at": 0, "duration": 12])
+        let news = b.ok(["op": "add_text", "text": "Breaking news from the coast today", "position": "bottom", "duration": 6, "motion": "ticker"])
+        let said = b.ok(["op": "check"]).message
+        #expect(!said.contains("the frame at") && !news.all.contains("the frame at"), "\(said)\n\(news.all)")
+        for (more, words) in [(["x": 3000], "is outside the frame at"), (["x": 3000, "motion": "slide in"], "is outside the frame at"), (["x": 900, "motion": "slow push in"], "sticks out of the frame at the right")] as [([String: JSON], String)] {
+            b.ok(.object(["op": "add_text", "text": "Far away", "at": 8, "duration": 3].merging(more) { $1 }))
+            #expect(b.ok(["op": "check"]).message.contains("“Far away” \(words)"))
+            b.ok(["op": "undo"])
+        }
+    }
+
     /// Several in a row stay on one lane, and captions that come later stay on their moment.
     @Test func aRowOfPicturesUnderCaptions() throws {
         let b = try Bench.colors()

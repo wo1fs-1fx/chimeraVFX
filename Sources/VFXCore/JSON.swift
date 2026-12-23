@@ -108,12 +108,14 @@ public enum JSON: Codable, Equatable, Sendable {
 
     // MARK: Converting
 
-    public static func parse(_ data: Data) throws -> JSON {
-        guard depth(data) <= 64 else { throw CommandError("it is nested more than 64 levels deep") }
+    /// - Parameter levels: how many lists and objects may lie in each other.
+    public static func parse(_ data: Data, levels: Int = 32) throws -> JSON {
+        guard depth(data) <= levels else { throw CommandError("it is nested more than \(levels) levels deep") }
         return try JSONDecoder().decode(JSON.self, from: data)
     }
 
-    /// How many lists and objects lie in each other at most. Nothing real has many, and a few hundred would take more stack than a thread has.
+    /// How many lists and objects lie in each other at most. Nothing real has many, and what goes through them level by level would need more stack than
+    /// a thread has.
     private static func depth(_ data: Data) -> Int {
         data.withUnsafeBytes { bytes in
             var now = 0, most = 0, quoted = false, skip = false
@@ -128,6 +130,15 @@ public enum JSON: Codable, Equatable, Sendable {
                 }
             }
             return most
+        }
+    }
+
+    /// Whether lists and objects lie in each other at most so many levels deep.
+    public func fits(_ levels: Int) -> Bool {
+        switch self {
+        case .array(let a): return levels > 0 && a.allSatisfy { $0.fits(levels - 1) }
+        case .object(let o): return levels > 0 && o.values.allSatisfy { $0.fits(levels - 1) }
+        default: return true
         }
     }
 

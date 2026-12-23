@@ -830,6 +830,10 @@ import VFXCore
         #expect(b.ok(["op": "split", "clip": "c3", "at": 3]).message.hasPrefix("Cut once: c3 “Solid” 0:02.00–0:03.00, "))
         b.ok(["op": "undo"])
         b.no(["op": "group", "clip": "c1, c5"], "between them")
+        // (A start and a length can add up to a hair more than the start of the next one.)
+        let row = try Bench.trip()
+        for i in 1...30 { row.ok(["op": "add_solid", "color": "red", "duration": .number(0.3 + Double(i) * 0.137)]) }
+        for k in try row.comp.clips.map(\.id) where row.ok(["op": "group", "clip": .string(k)]).ok { row.ok(["op": "undo"]) }
         b.ok(["op": "ungroup", "clip": "Middle"])
         #expect(try b.row() == "c1 0-2, c2 2-4, c3 4-6, c4 6-8, c5 8-10")
         #expect(try b.clip("c3").props["opacity"]?.value == .number(30))

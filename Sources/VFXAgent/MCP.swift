@@ -62,7 +62,10 @@ public final class MCPServer: @unchecked Sendable {
     public func take(_ line: Data) {
         guard line.contains(where: { $0 > 32 }) else { return }
         let j: JSON
-        do { j = try JSON.parse(line) } catch { return send(["jsonrpc": "2.0", "id": .null, "error": ["code": -32700, "message": .string("That isn't JSON: \(Show.error(error))")]]) }
+        do { j = try JSON.parse(line, levels: 64) } catch {
+            // (Somebody waits for the answer to it, if its number can be read.)
+            return send(fail(MCPServer.id(in: line), -32700, "That isn't JSON: \(Show.error(error))"))
+        }
         // Several at once, as the protocol allowed for a while.
         if case .array(let list) = j {
             guard !list.isEmpty else { return send(fail(.null, -32600, "The list is empty.")) }
@@ -73,6 +76,35 @@ public final class MCPServer: @unchecked Sendable {
             return
         }
         handle(j) { if let r = $0 { self.send(r) } }
+    }
+
+    /// The “id” of a message that can't be read as a whole, or null.
+    static func id(in line: Data) -> JSON {
+        let b = [UInt8](line)
+        var depth = 0, i = 0
+        while i < b.count {
+            switch b[i] {
+            case UInt8(ascii: "{"), UInt8(ascii: "["): depth += 1
+            case UInt8(ascii: "}"), UInt8(ascii: "]"): depth -= 1
+            case UInt8(ascii: "\""):
+                let start = i + 1
+                i = start
+                while i < b.count, b[i] != UInt8(ascii: "\"") { i += b[i] == UInt8(ascii: "\\") ? 2 : 1 }
+                guard depth == 1, i < b.count, b[start..<i].elementsEqual("id".utf8) else { break }
+                let rest = b[(i + 1)...].drop { $0 <= 32 }
+                guard rest.first == UInt8(ascii: ":") else { break }
+                let value = rest.dropFirst().drop { $0 <= 32 }
+                // A name in quotes, or a number.
+                if value.first == UInt8(ascii: "\"") {
+                    guard let end = value.dropFirst().firstIndex(of: UInt8(ascii: "\"")) else { return .null }
+                    return .string(String(decoding: value[(value.startIndex + 1)..<end], as: UTF8.self))
+                }
+                return Double(String(decoding: value.prefix { "+-.0123456789eE".utf8.contains($0) }, as: UTF8.self)).map(JSON.number) ?? .null
+            default: break
+            }
+            i += 1
+        }
+        return .null
     }
 
     /// Waits until everything that was asked for is done.

@@ -78,6 +78,18 @@ import VFXCore
         #expect(t.say("{\"jsonrpc\": \"2.0\", \"id\": 9, \"result\": {}}").isEmpty)
         #expect(t.ask("tools/call", ["arguments": [:]])["error"]?["code"] == -32602)
         #expect(t.ask("tools/call", ["name": "set", "arguments": [1, 2]])["error"]?["code"] == -32602)
+        // What is nested without an end is answered under its own number, and the server goes on.
+        for (n, id) in [(30, "\"deep\""), (70, "\"deeper\""), (5000, "12")] {
+            let list = String(repeating: "[", count: n) + "\"c1\"" + String(repeating: "]", count: n)
+            let r = t.say("{\"jsonrpc\": \"2.0\", \"id\": \(id), \"method\": \"tools/call\", \"params\": {\"name\": \"set\", \"arguments\": {\"clip\": \(list), \"set\": {\"opacity\": 50}}}}")
+            let said = r.first?["error"]?["message"]?.text ?? r.first?["result"]?["content"]?.array?.first?["text"]?.text ?? ""
+            #expect(r.count == 1 && r[0]["id"]?.string() == id && (said.contains("levels deep") || said.contains("24 deep")), "\(n): \(r)")
+        }
+        // The same for what breaks off, or has a word without quotes.
+        for (line, id) in [(#"{"jsonrpc": "2.0", "params": {"id": 3, "a": "id"}, "id" : "b 7", "method": ping}"#, #""b 7""#), (#"{"id": 8, "method": "tools/call", "params": {"name": "set", "arg"#, "8"), (#"{"method": "ping", "params": {"id": 9}, "x": "id"#, "null"), (#"{"id": "#, "null"), (#"{"id": "half"#, "null"), (#"["id": 5]"#, "5")] {
+            let r = t.say(line)
+            #expect(r.count == 1 && r[0]["error"]?["code"] == -32700 && r[0]["id"]?.string() == id, "\(line): \(r)")
+        }
         // Several in one line come back as one.
         let many = t.say("[{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"ping\"}, {\"jsonrpc\": \"2.0\", \"method\": \"notifications/x\"}, {\"jsonrpc\": \"2.0\", \"id\": 2, \"method\": \"tools/call\", \"params\": {\"name\": \"status\"}}]")
         #expect(many.count == 1 && many[0].array?.count == 2)

@@ -281,7 +281,11 @@ enum Check {
         guard k.enabled, [.text, .shape, .video, .image, .comp].contains(k.kind), k.duration > 0, let b = Sizing.box(k, p, c, at: settled(k)) else { return [] }
         if Evaluator(project: p, comp: c).value(k, "opacity", at: settled(k) - k.start).number < 5 { return [] }
         let w = c.size.x / 2, h = c.size.y / 2
-        if b.max.x <= -w || b.min.x >= w || b.max.y <= -h || b.min.y >= h {
+        func isOut(_ b: (min: Vec2, max: Vec2)) -> Bool { b.max.x <= -w || b.min.x >= w || b.max.y <= -h || b.min.y >= h }
+        // (Credits and tickers pass through the frame. They are longer than it is, or gone again in their middle.)
+        let way = [0.35, 0.65].compactMap { Sizing.box(k, p, c, at: k.start + k.duration * $0)?.min }
+        if way.count == 2, abs(way[0].x - way[1].x) > w * 0.08 || abs(way[0].y - way[1].y) > h * 0.08, stride(from: 0.02, to: 1, by: 0.06).contains(where: { t in Sizing.box(k, p, c, at: k.start + k.duration * t).map { !isOut(($0.min, $0.max)) } ?? false }) { return [] }
+        if isOut((b.min, b.max)) {
             return ["\(k.label) is outside the frame at \(Show.time(settled(k))): positions count from the middle, so x goes from \(Int(-w)) to \(Int(w)) and y from \(Int(-h)) to \(Int(h))."]
         }
         guard k.kind == .text else { return [] }

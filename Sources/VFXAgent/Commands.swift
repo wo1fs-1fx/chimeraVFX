@@ -99,6 +99,7 @@ public final class CommandEngine: @unchecked Sendable {
     public func run(_ command: JSON, who: String, progress: @escaping Progress) -> CommandResult {
         var r: CommandResult
         do {
+            guard command.fits(24) else { throw CommandError("Lists and objects lie in each other more than 24 deep here, and no command needs that. Several clips are written as \"clip\": \"c1, c2\".") }
             let (op, args, note) = try CommandEngine.understand(command)
             r = perform(op, args, who: CommandEngine.author(who), draft: nil, progress: progress)
             if let note { r.warnings.insert(note, at: 0) }

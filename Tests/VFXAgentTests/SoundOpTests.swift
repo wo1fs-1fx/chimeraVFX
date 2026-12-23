@@ -66,6 +66,21 @@ import VFXRender
         #expect(b.ok(["op": "match_loudness"]).data["left"]?.strings == [])
     }
 
+    /// Who was listened to and says nothing doesn't turn the music down from within a group either.
+    @Test func aGroupSpeaksAsWhatIsInIt() throws {
+        let b = try Bench.trip(), other = try add(b, Self.tone("crowd", -20, 500), at: 0, lane: -3, spoken: false), m = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -2, spoken: false)
+        b.ok(["op": "duck_music", "clip": .string(m)])
+        func over() throws -> [ID] { try Voices.over(b.clip(m), b.comp, b.project).map(\.id) }
+        #expect(try over().isEmpty)
+        let g = b.ok(["op": "group", "clip": .string(other)]).clip
+        #expect(try over().isEmpty)
+        // As long as nobody has listened to it, it may be a voice.
+        var p = try b.project
+        for i in p.media.indices { p.media[i].spoken = nil }
+        try b.store.save(p)
+        #expect(try over() == [g])
+    }
+
     @Test func musicGoesDownAsFarAsTheVoiceNeedsIt() throws {
         for (voice, down) in [(-20.0, 24.0), (-30, 34), (-6, 10)] {
             let b = try Bench.trip()

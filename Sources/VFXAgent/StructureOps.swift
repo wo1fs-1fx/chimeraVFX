@@ -449,6 +449,13 @@ enum Structure {
     /// The same, unless a soft copy of it fills them.
     static func showsBars(_ k: Clip, _ p: Project, _ c: Comp) -> Bool { !k.blursBars && hasBars(k, p, c) }
 
+    /// By how much a picture is turned, and how large it has to be to fill the frame like that, in percent. nil when it stands upright, or on its head.
+    private static func turn(_ k: Clip, _ p: Project, _ c: Comp) -> (by: Double, scale: Double)? {
+        let by = Evaluator(project: p, comp: c).value(k, "rotation", at: k.duration / 2).number, n = Sizing.natural(k, p, c), s = abs(sin(by * .pi / 180)), o = abs(cos(by * .pi / 180))
+        guard s > 0.01, n.x * n.y > 0 else { return nil }
+        return (by, (max((c.size.x * o + c.size.y * s) / n.x, (c.size.x * s + c.size.y * o) / n.y) * 100 - 0.001).rounded(.up))
+    }
+
     /// Fills the frame by being cropped, and would have bars without that.
     private static func isCropped(_ k: Clip, _ p: Project, _ c: Comp) -> Bool { var x = k; x.fit = .fit; return k.fit == .fill && hasBars(x, p, c) }
 
@@ -504,11 +511,12 @@ enum Structure {
             let pics = all.filter { [.video, .image, .comp].contains($0.kind) && !Timeline.isGap($0) }, one = pics.count == 1, small = pics.filter { k in
                 Sizing.box(k, p, c, at: k.start + k.duration / 2).map { b in max(b.min.x, -b.max.x) > c.size.x * -0.48 || max(b.min.y, -b.max.y) > c.size.y * -0.48 } ?? false
             }
+            let less = small.filter { turn($0, p, c) == nil }, turned = small.compactMap { k in turn(k, p, c).map { "\(k.label) is turned by \($0.by.tidy.short)°, and so it doesn't fill the frame. To let it fill it: \(Show.call("set", ["clip": .string(k.id), "set": ["scale": .number($0.scale), "position": "center"]]))." } }
             let blurs = style == "blur" ? " To blur the picture itself use add_effect: “backgroundBlur” is for what is behind a person, “gaussianBlur” for all of it." : ""
             idle = all.isEmpty ? "Nothing to do: \(c.clips.contains { $0.lane == 0 } ? "what lies on the main lane is locked" : "there is no clip on the main lane")."
                 : !list.isEmpty ? "Nothing to do: all of these clips have a background already.\(blurs)"
                 : small.isEmpty ? "Nothing to do: \(asked && !pics.isEmpty ? "\(Finder.some(pics)) \(one ? "fills" : "fill")" : "all clips on the main lane fill") the frame already.\(blurs)"
-                : "Nothing was changed: \(Finder.some(small)) \(small.count == 1 ? "was" : "were") made smaller or moved, and so \(small.count == 1 ? "it doesn't" : "they don't") fill the frame. To let \(small.count == 1 ? "it" : "them") fill it: \(Show.call("set", ["clip": .string(small.map(\.id).joined(separator: ", ")), "set": ["scale": 100, "position": "center"]]))."
+                : "Nothing was changed: " + (turned + (less.isEmpty ? [] : ["\(Finder.some(less)) \(less.count == 1 ? "was" : "were") made smaller or moved, and so \(less.count == 1 ? "it doesn't" : "they don't") fill the frame. To let \(less.count == 1 ? "it" : "them") fill it: \(Show.call("set", ["clip": .string(less.map(\.id).joined(separator: ", ")), "set": ["scale": 100, "position": "center"]]))."])).joined(separator: " ")
             var done: [ID] = []
             for k in list {
                 if style == "crop" {

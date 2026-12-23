@@ -1573,7 +1573,7 @@ enum Editing {
             let f = try call.finder(p), named = try f.editable(), c = f.comp, list = try f.unlocked(Titles.whole(named, c)).sorted { $0.start < $1.start }, ids = Set(list.map(\.id)), name = try call.text("name") ?? "Group"
             guard let a = list.map(\.start).min(), let b = list.map(\.end).max(), let low = list.map(\.lane).min(), let high = list.map(\.lane).max() else { throw CommandError("Say which clips.") }
             let main = list.filter { $0.lane == 0 }
-            if let x = main.first?.start, let y = main.last?.end, case let between = Timeline.lane(0, of: c).filter({ $0.start > x && $0.start < y && !ids.contains($0.id) }), !between.isEmpty {
+            if let x = main.first?.start, let y = main.last?.end, case let between = Timeline.lane(0, of: c).filter({ $0.start > x && $0.start < y - c.frame / 2 && !ids.contains($0.id) }), !between.isEmpty {
                 throw CommandError("\(Finder.some(between)) lie\(between.count == 1 ? "s" : "") between them on the main lane. Group \(between.count == 1 ? "it" : "them") too, or only clips that follow each other.")
             }
             var n = Comp(id: p.newID("comp"), name: name, width: c.width, height: c.height, fps: c.fps)
