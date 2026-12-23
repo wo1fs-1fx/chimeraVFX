@@ -45,6 +45,10 @@ extension Op {
             Arg("speed", .value, "How fast the videos play, like 0.5 for slow motion", aliases: ["rate"]),
             Arg("keep_sound", .flag, "Keeps the sound of the videos under the music", aliases: ["original_audio", "keep_audio"]), Arg("replace", .flag, "Clears the main lane", aliases: ["clear", "overwrite"]),
         ], aliases: ["montage", "beat_montage", "make_montage", "beat_sync", "sync_to_beat", "beat_cut"], order: ["music"], example: ["music": "song.mp3", "duration": 30], reading: { given, rest in
+            // “Style”, “mood” and “effect” are what lies over all of it when they have the name of a look or an effect.
+            if given["look"] == nil, let k = rest.keys.sorted().first(where: { ["style", "mood", "vibe", "theme", "effect", "filter"].contains(Easing.key($0)) }), let w = rest[k]?.text, MotionWords.meant(w).isEmpty, Words.look(w, asked: true) != nil || Effects.effect(for: w) != nil {
+                given["look"] = rest.removeValue(forKey: k)
+            }
             // Alone it is what “beats” was called before. Beside that it can only be meant as in add_transition: at every second cut.
             guard let k = rest.keys.first(where: { Easing.key($0) == "every" }), let v = rest[k] else { return }
             if given["beats"] == nil { given["beats"] = v; rest[k] = nil } else if given["transition"] != nil || given["beats"] == v {

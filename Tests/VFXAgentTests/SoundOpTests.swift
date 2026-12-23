@@ -93,7 +93,12 @@ import VFXRender
         b.ok(fix)
         let k = try b.clip(id)
         #expect(abs(k.end - 10) < 1e-6 && k.prop("fadeOut").value.number == 2 && k.sourceIn == 0)
-        #expect(b.ok(["op": "end_with_picture"]).message.contains("nothing to do"))
+        #expect(b.ok(["op": "end_with_picture"]).message.hasSuffix("which ends at 0:10.00."))
+        // It ends in time, but breaks off: that is told with the call for it.
+        b.ok(["op": "set", "clip": .string(id), "fadeOut": 0])
+        #expect(b.ok(["op": "fade_out_music"]).message.contains(#"ends there without a fade. To let it fade out: set {"clip": "\#(id)", "set": {"fadeOut": 2}}."#))
+        b.ok(["op": "fade_out_music", "clip": .string(id)])
+        #expect(try b.clip(id).prop("fadeOut").value.number == 1)
         #expect(!b.ok(["op": "check"]).message.contains("black at the end"))
     }
 

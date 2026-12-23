@@ -369,12 +369,6 @@ public enum Adding {
         do { _ = try Motion.preset(w.name); return nil } catch { return (error as? Elsewhere).flatMap { ["add_effect", "apply_look"].contains($0.place.command) ? ($0.place, w) : nil } }
     }
 
-    /// A look is an effect that is known by its own name, also when it is asked for as one.
-    private static func look(_ j: JSON, _ call: Call) throws -> (name: String, effect: Effects.Wanted) {
-        let part = j.text.flatMap(Effects.dosed), l = try Effects.look(named: part.map { .string($0.look) } ?? j, call)
-        return (l.name, Effects.Wanted(name: ChimeraFX.effect, settings: part.map { ["look": .string(l.json), "strength": .string($0.strength)] } ?? ["look": .string(l.json)]))
-    }
-
     /// The effects and movements for a new clip. What is called an effect and is a movement is one, and the other way round. `theirs` are the settings beside
     /// the only effect that the clip doesn't have itself, as in {"effect": "glow", "settings": {"amount": 60}}.
     private static func extras(_ more: [(name: String, value: JSON)], _ id: ID, _ call: Call, _ comp: ID, _ p: Project) throws -> (effects: [Effects.Wanted], moves: [String], theirs: Set<String>) {
@@ -396,7 +390,7 @@ public enum Adding {
                 if call.written["motion"] != "effect" { call.warn("“\(e.place.name)” is \(e.place.what), so “motion” was read as “effect”.") }
             }
         }
-        list = try list.map { Words.known($0.name, [.filter, .audio]) == nil && Words.look($0.name) != nil ? try look(.string($0.name), call).effect : $0 }
+        list = try list.map { Words.known($0.name, [.filter, .audio]) == nil && Words.look($0.name) != nil ? try Effects.over(.string($0.name), call).put : $0 }
         moves = Motion.named(moves, note: call.warn)
         guard list.count == 1, let d = Words.known(list[0].name, [.filter, .audio]) else { return (list, moves, []) }
         let told = call.warnings, s = Setter(call: call, comp: comp)
@@ -961,11 +955,12 @@ public enum Adding {
             k = p.edit(c.id) { Timeline.place(k, .free, in: &$0) } ?? k
             // Settings are for the effect that comes with it.
             let own = more.filter { k.spec($0.name) != nil || ["name", "blend", "opacity"].contains(Easing.key($0.name)) }, rest = more.filter { m in !own.contains { $0.name == m.name } }
+            // A look is an effect that is known by its own name, also when it is asked for as one.
             var graded: String?
             func look(_ j: JSON) throws -> Effects.Wanted {
-                let l = try self.look(j, call)
-                graded = l.name
-                return l.effect
+                let o = try Effects.over(j, call)
+                graded = o.name
+                return o.put
             }
             let list = try (call["look"].map { [try look($0)] } ?? []) + Effects.wanted(call).map { w in Words.known(w.name, [.filter, .audio]) == nil && Words.look(w.name) != nil ? try look(.string(w.name)) : w }, names = list.map(\.name)
             let fx = try list.enumerated().map { i, w in try Effects.add(w.name, i == 0 ? w.settings.merging(rest.map { ($0.name, $0.value) }) { a, _ in a } : w.settings, preset: w.preset, to: k.id, c.id, call, in: &p).text }

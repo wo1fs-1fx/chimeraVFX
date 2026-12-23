@@ -215,7 +215,8 @@ public final class CommandEngine: @unchecked Sendable {
             tidy(false)
             // (A clip that this command made isn't there any more.)
             let known = call.flatMap { c in c.found == nil ? nil : try? c.project() }.map(Call.ids), text = Show.error(error)
-            let said = (known.map { Call.strange(text, to: $0) } ?? []).reduce(text) { $0.replacingOccurrences(of: "\\b\($1) (?=“)", with: "", options: .regularExpression) }
+            var said = (known.map { Call.strange(text, to: $0) } ?? []).reduce(text) { $0.replacingOccurrences(of: "\\b\($1) (?=“)", with: "", options: .regularExpression) }
+            if let k = call?["clip"] { said = said.replacingOccurrences(of: "\"<the clip>\"", with: k.string()) }
             // (Who makes the same mistake again gets to see a call that works here.)
             let example = draft != nil || op.use == .none ? nil : call.flatMap { c in try? Missing.example(op, [:], try c.finder(try c.project())) }
             return CommandResult(ok: false, said, project: call?.found, data: (error as? SameName).map { ["projects": .list($0.projects), "called": .string($0.name)] } ?? example.map { ["example": .string($0)] } ?? .null, warnings: Read.joined(call?.notes(known: known) ?? []))
@@ -385,11 +386,13 @@ public final class CommandEngine: @unchecked Sendable {
             said = said.map { ($0.step, CommandEngine.withoutUndo($0.text)) }
             warnings = warnings.map(CommandEngine.withoutUndo).filter { $0.range(of: "^(step \\d+:)?$", options: .regularExpression) == nil }
         }
-        let saved = changed > 0 && (call.draft != nil || draft.isUndoable)
+        let places = changed > 0 && call.draft == nil ? draft.undoable : [], saved = changed > 0 && (call.draft != nil || !places.isEmpty)
         // (The person watching reads the first line of it.)
         let head = (try call.text("label").map { "“\($0)”: " } ?? "") + (failed > 0 ? "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:"
-            : changes && changed == 0 ? "Nothing was changed by \(list.count == 1 ? "this step" : "these \(list.count) steps"):" : "\(Read.count(list.count, "step")) done\(saved ? ", saved as one change" : ""):")
-        var r = CommandResult(ok: done > 0, head + "\n" + said.map { $0.step + $0.text }.joined(separator: "\n"), project: call.draft == nil ? draft.about(project) : project, data: ["steps": .array(data)], warnings: warnings, picture: picture)
+            : changes && changed == 0 ? "Nothing was changed by \(list.count == 1 ? "this step" : "these \(list.count) steps"):" : "\(Read.count(list.count, "step")) done\(saved ? ", saved as one change\(places.count > 1 ? " in each project (\(places.joined(separator: ", ")))" : "")" : ""):")
+        // (A step that turned out to be several is still one.)
+        if call.draft != nil { warnings = warnings.map { $0.replacingOccurrences(of: "^step \\d+: ", with: "", options: .regularExpression) } }
+        var r = CommandResult(ok: done > 0, call.draft != nil ? said.map(\.text).joined(separator: " ") : head + "\n" + said.map { $0.step + $0.text }.joined(separator: "\n"), project: call.draft == nil ? draft.about(project) : project, data: .object(["steps": .array(data)].merging(places.count > 1 ? ["undo": .list(places)] : [:]) { a, _ in a }), warnings: warnings, picture: picture)
         r.changed = changed > 0 && (call.draft != nil || draft.isChanged)
         return r
     }
@@ -431,8 +434,8 @@ public final class CommandEngine: @unchecked Sendable {
     private static func settle(_ r: inout CommandResult, _ op: Op) {
         guard r.ok, r.changed == false, op.use == .changes, !["undo", "redo"].contains(op.name) else { return }
         r.warnings = r.warnings.map(withoutUndo).filter { !$0.isEmpty }
-        // (What it says is so, and was so before. Read as done just now, undo took back something else.)
-        if !["Nothing", "No ", "There is nothing", "That is done"].contains(where: r.message.hasPrefix), !["analyze_media", "versions", "import_media", "relink_media"].contains(op.name) { r.message = still + (r.message.hasPrefix("The title ") ? "t" + r.message.dropFirst() : r.message) }
+        // (What it says is so, and was so before. Read as done just now, undo took back something else. A `style` without a clip only tells what fits.)
+        if !["Nothing", "No ", "There is nothing", "That is done"].contains(where: r.message.hasPrefix), !r.message.contains("Nothing was changed"), !["analyze_media", "versions", "import_media", "relink_media"].contains(op.name) { r.message = still + (r.message.hasPrefix("The title ") ? "t" + r.message.dropFirst() : r.message) }
     }
 
     static let still = "Nothing to change, it is like that already: "
