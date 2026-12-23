@@ -43,6 +43,8 @@ final class Call {
             // A page of text isn't the name of anything, and looking for what it could mean takes very long.
             if !loose, let n = v.text?.utf8.count, n > 4000, !["text", "expression", "notes", "name", "label", "markers"].contains(a.name) { throw CommandError("“\(a.name)” is far too long: \(n) letters.") }
             guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { (given[a.name], written[a.name]) = (value, Easing.key(k)); return }
+            // The id of an effect is no second name of its clip.
+            if a.name == "clip", op.arg("effect") != nil, op.name != "add_effect", Effects.ids(value) != nil { rest[k] = v; return }
             // "generator": "stars", "name": "Sky" is what it is and what the new clip is called.
             let isName = Easing.key(k) == "name"
             if isName, op.arg("called") != nil { given["called"] = given["called"] ?? v } else if isName, op.name.hasPrefix("add_"), op.group == .clips { rest["name"] = v } else { warn("“\(k)” means the same as “\(a.name)”, which was given too, so it was ignored.") }
@@ -271,6 +273,7 @@ final class Call {
 
     /// Goes on as if an argument hadn't been given.
     func forget(_ name: String) { given[name] = nil }
+    func put(_ v: JSON, as name: String) { given[name] = v }
     /// One argument turned out to be another.
     func take(_ name: String, as other: String) { given[other] = given.removeValue(forKey: name) }
     /// All that was given for its arguments, but not for which project.
@@ -284,7 +287,7 @@ final class Call {
     }
 
     /// What was said to a command that takes something away and that it doesn't know. It can be what is to stay, or what exactly is to go.
-    private var limits: [String] {
+    var limits: [String] {
         guard op.takesAway else { return [] }
         let remarks: Set = ["reason", "comment", "comments", "note", "notes", "why", "explanation", "description", "message", "thought", "thoughts", "intent", "purpose", "goal", "summary"]
         return rest.filter { k, v in
