@@ -63,10 +63,10 @@ enum Habits {
             if way == nil || sides.values.allSatisfy({ $0.bool == false }) { for k in sides.keys { given[k] = nil } }
             return ("set", ["flip": way ?? (sides.isEmpty ? "horizontal" : .object(sides))])
         case "flipvertical": return ("set", ["flip": "vertical"])
-        case "slowmotion", "slowmo", "slowdown", "slowdownclip", "slowdownvideo", "slowclip", "speedup", "fastforward", "speedupclip", "speedupvideo":
+        case "slowmotion", "slowmo", "slowdown", "slowdownclip", "slowdownvideo", "slowclip", "speedup", "fastforward", "speedupclip", "speedupvideo", "timelapse", "hyperlapse":
             // "factor": 2 is twice as slow for the one and twice as fast for the other.
             let slow = key.hasPrefix("slow"), much = given.keys.first { ["factor", "rate", "multiplier", "amount", "times", "by", "value", "ratio"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) }.flatMap(Read.number)
-            let k = much.map { $0.unit == "%" ? $0.value / 100 : $0.value }.flatMap { $0 > 0 ? $0 : nil } ?? 2
+            let k = much.map { $0.unit == "%" ? $0.value / 100 : $0.value }.flatMap { $0 > 0 ? $0 : nil } ?? (key.hasSuffix("lapse") ? 8 : 2)
             // (Slow motion is smooth: see `Setter.slowMotion`.)
             if slow, let own = given.keys.first(where: { Easing.key($0) == "speed" }) { given["slowMotion"] = given.removeValue(forKey: own) }
             return ("set", [slow ? "slowMotion" : "speed": .number(((k > 1) == slow ? 1 / k : k).tidy)])
@@ -89,6 +89,8 @@ enum Habits {
         case "rename", "renameclip": return valued("name", &given)
         case "center", "centerclip": return ("set", ["position": "center"])
         case "setportrait", "makeportrait", "setvertical", "makevertical", "converttovertical", "setsquare", "makesquare", "setlandscape", "makelandscape": return ("update_project", ["format": .string(["portrait", "vertical", "square"].first(where: key.hasSuffix) ?? "landscape")])
+        case _ where ["croptosquare", "cropsquare", "converttosquare", "converttoportrait", "converttolandscape", "resizecanvas", "canvassize", "reframe", "reframevideo", "autoreframe"].contains(key) && !has("clip", "clips", "clipid", "clipids", "id", "target"):
+            return ("update_project", ["square", "portrait", "landscape"].first(where: key.hasSuffix).map { ["format": .string($0)] } ?? [:])
         case "setframerate", "setvideoframerate", "changeframerate": return ("update_project", given.keys.first { ["value", "rate", "to"].contains(Easing.key($0)) }.flatMap { given.removeValue(forKey: $0) }.map { ["fps": $0] } ?? [:])
         // (“Remove noise” is about the picture of a video.)
         case "denoiseaudio", "cleanaudio", "cleanupaudio", "removebackgroundnoise", "reducebackgroundnoise": return ("add_effect", ["effect": "voiceIsolation"])
@@ -106,6 +108,8 @@ enum Habits {
         case "crop", "cropclip", "cropvideo":
             // {"left": 10, "right": 10}: how much goes at each side.
             let sides = given.filter { ["left", "right", "top", "bottom"].contains(Easing.key($0.key)) }
+            // {"aspect": "1:1"} without a clip is about the whole video.
+            if sides.isEmpty, has("aspect", "aspectratio", "ratio", "format"), !has("clip", "clips", "clipid", "clipids", "id", "target") { return ("update_project", [:]) }
             guard !sides.isEmpty else { return nil }
             for k in sides.keys { given[k] = nil }
             return ("set", ["crop": .object(Dictionary(sides.map { (Easing.key($0.key), $0.value) }, uniquingKeysWith: { a, _ in a }))])

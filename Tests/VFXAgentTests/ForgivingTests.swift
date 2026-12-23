@@ -133,6 +133,66 @@ import VFXCore
         #expect(c.no(["op": "add_transition", "clip": "all", "transition": "dipToColor"]).message.contains("add_transition {\"project\": \"trip\", \"transition\": \"dipToColor\", \"clip\": \"all\", \"side\": \"end\"}"))
     }
 
+    /// The movements of a new clip had no length of their own, and “fade in 1s” cost the whole clip.
+    @Test func howLongANewClipTakesToCome() throws {
+        let b = try Bench.colors()
+        func of(_ k: Clip) -> [String] {
+            let size = Sizing.natural(k, b.p, b.c)
+            return [MotionPreset.Group.enter, .leave].compactMap { MotionPreset.applied($0, to: k, comp: b.c, size: size) }.map { "\($0.preset.name) \(Show.seconds($0.duration))" }
+        }
+        for (more, both) in [(["motion": "fade in 1s, fade out 0.4s"], ["Fade In 1 s", "Fade Out 0.4 s"]), (["motion": "fade", "in": 0.4, "out": 0.6], ["Fade In 0.4 s", "Fade Out 0.6 s"]), (["motion": "slide in over 0.4s"], ["Slide from Left 0.4 s"]),
+                             (["animation": ["in": "fade", "out": "slide"]], ["Fade In 0.5 s", "Slide to Left 0.7 s"]), (["animation": ["in": ["type": "fade", "duration": 0.3], "out": "none"]], ["Fade In 0.3 s"]),
+                             (["animation": ["type": "fade", "duration": 0.8]], ["Fade In 0.8 s"]), (["animation": ["type": "slide", "direction": "right"]], ["Slide from Right 0.9 s"]), (["fade": true], ["Fade In 0.5 s", "Fade Out 0.5 s"]), (["fade": "out"], ["Fade Out 0.5 s"]),
+                             (["motion": "fade in and out 0.3s"], ["Fade In 0.3 s", "Fade Out 0.3 s"]), (["motion": ["fade in", "slide out"]], ["Fade In 0.5 s", "Slide to Left 0.7 s"])] as [(JSON, [String])] {
+            let r = b.ok(.object(["op": "add_text", "text": "Hi there", "at": 4, "duration": 3].merging(more.object ?? [:]) { $1 })), k = try b.clip(r.clip)
+            #expect(of(k) == both && !r.all.contains("ignored"), "\(more.string()): \(of(k)) \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // A look keeps its share there, too, and a number is how well a clip can be seen.
+        let r = b.ok(["op": "add_solid", "color": "teal", "duration": 2, "look": "golden hour at 40 percent"])
+        #expect(try b.clip(r.clip).effects.isEmpty || !r.all.contains("“golden hour at 40 percent”"), "\(r.all)")
+        let faint = b.ok(["op": "add_text", "text": "Hi", "at": 0, "fade": 50])
+        #expect(b.k(faint.clip).prop("opacity").value.number == 50)
+        let c = try Bench.trip()
+        let shot = c.ok(["op": "add_clip", "media": .string(Material.beach.path), "look": "golden hour at 40 percent", "motion": "fade in 0.4s"])
+        #expect(shot.message.contains("Honey Hour") && shot.message.contains("40%") && shot.message.contains("Fade In (its first 0.4 s)"), "\(shot.all)")
+    }
+
+    /// Words that led nowhere, and “40 percent”, which was lost where “40%” wasn't.
+    @Test func percentsAndShapesInWords() throws {
+        let b = try Bench.colors()
+        for w in ["golden hour 40 percent", "golden hour at 40 percent", "golden hour at 40%", "golden hour (40 pct)"] {
+            let r = b.ok(["op": "apply_look", "clip": "c1", "look": .string(w)])
+            #expect(r.message.contains("has the look “Honey Hour” at 40%"), "\(w): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        #expect(b.ok(["op": "add_effect", "clip": "c1", "effect": "glow at 40 percent"]).message.contains("amount 40%"))
+        b.ok(["op": "undo"])
+        for (word, more, size) in [("reframe", ["aspect": "9:16"], [1080, 1920]), ("crop_to_square", [:], [1080, 1080]), ("crop", ["aspect_ratio": "1:1"], [1080, 1080]), ("convert_to_landscape", [:], [1920, 1080]), ("resize_canvas", ["width": 1280, "height": 720], [1280, 720])] as [(String, JSON, [Int])] {
+            let r = b.ok(.object(["op": .string(word)].merging(more.object ?? [:]) { $1 }))
+            #expect([b.c.width, b.c.height] == size && r.all.contains("called update_project here"), "\(word): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        b.no(["op": "crop_to_square", "clip": "c2"], "There is no command “crop_to_square”")
+        // Behind a look, a stack, an effect by another name, and a property, and in front of them.
+        for (op, word, says) in [("add_effect", "honey hour at 50 percent", "has the look “Honey Hour” at 50%"), ("add_effect", "dream diary at 50 percent", "the effects Dream Diary with mix 50%"), ("apply_stack", "Dream Diary 50%", "the effects Dream Diary with mix 50%"),
+                                 ("add_effect", "cinematic 50%", "Added Film Tone (e"), ("add_effect", "50% glow", "with amount 50%"), ("add_effect", "opacity 50%", "opacity is 50% now"), ("add_effect", "saturation 50%", "with saturation 50%")] {
+            let r = b.ok(["op": .string(op), "clip": "c1", op == "add_effect" ? "effect" : "stack": .string(word)])
+            #expect(r.message.contains(says), "\(word): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        let c = try Bench.trip()
+        c.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        c.ok(["op": "time_lapse", "clip": "all"])
+        let speed = try c.comp.clips.first { $0.lane == 0 }?.speed
+        #expect(speed == 8)
+        for w in ["in and out", "both", "in, out"] {
+            b.ok(["op": "apply_motion", "clip": "c6", "motion": "fade in, fade out"])
+            let r = b.ok(["op": "clear_animation", "clip": "c6", "property": .string(w)])
+            #expect(b.k("c6").props["opacity"]?.keys.isEmpty ?? true, "\(w): \(r.all)")
+        }
+    }
+
     /// "fade" was the crossfade of two clips, whatever stood beside it.
     @Test func aFadeKnowsItsEnds() throws {
         let b = try Bench.colors()
@@ -304,12 +364,13 @@ import VFXCore
     @Test func severalNamesInOne() throws {
         let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
         for (names, effects, opacity) in [("vhs and glow", ["vhs", "glow"], []), ("film grain and vignette", ["filmGrain", "vignette"], []), ("black and white", ["blackWhite"], []), ("reverse, vhs + fade in", ["vhs"], [0, 100]), ("fade, vhs", ["vhs"], [0, 100]),
-                                          ("fade in and out", [], [0, 100, 100, 0]), ("vhs, vhs", ["vhs"], []), ("brightness, contrast", ["colorAdjust"], []), ("black and white and grain", ["blackWhite", "filmGrain"], []), ("slide in and fade out", [], [100, 0])] as [(String, [String], [Double])] {
+                                          ("fade in and out", [], [0, 100, 100, 0]), ("vhs, vhs", ["vhs"], []), ("brightness, contrast", ["colorAdjust"], []), ("black and white and grain", ["blackWhite", "filmGrain"], []), ("slide in and fade out", [], [100, 0]),
+                                          ("fade in and blur", ["gaussianBlur"], [0, 100]), ("glow with fade in", ["glow"], [0, 100]), ("fade in and zoom in", [], [0, 100])] as [(String, [String], [Double])] {
             let r = b.ok(["op": "add_effect", "clip": .string(k), "effect": .string(names), "settings": names == "brightness, contrast" ? ["brightness": 20, "contrast": 10] : [:]]), c = try b.clip(k)
             #expect(c.effects.map(\.type) == effects && c.prop("opacity").keys.map(\.v.number) == opacity && c.reversed == names.hasPrefix("reverse"), "\(names): \(r.all)")
             #expect(!r.all.contains("already") && r.all.contains("was put on once") == (names == "vhs, vhs"), "\(r.all)")
             // What went on in one call comes off in one.
-            if !["vhs, vhs", "brightness, contrast"].contains(names) { b.ok(["op": "remove_effect", "clip": .string(k), "effect": .string(names)]); #expect(try b.clip(k).effects.isEmpty && !b.clip(k).reversed && b.clip(k).props.values.allSatisfy(\.keys.isEmpty), "\(names)"); b.ok(["op": "undo"]) }
+            if !["vhs, vhs", "brightness, contrast", "fade in and zoom in"].contains(names) { b.ok(["op": "remove_effect", "clip": .string(k), "effect": .string(names)]); #expect(try b.clip(k).effects.isEmpty && !b.clip(k).reversed && b.clip(k).props.values.allSatisfy(\.keys.isEmpty), "\(names)"); b.ok(["op": "undo"]) }
             b.ok(["op": "undo"])
         }
         // Each gets what is said of it, also inside a batch where only that names the project.
@@ -321,6 +382,33 @@ import VFXCore
         b.no(["op": "add_effect", "project": "trip", "clip": .string(k), "effect": "vhs and louder"], "None of it was done: “louder” is no effect", "\"volume\": 150}}")
         b.no(["op": "remove_effect", "project": "trip", "clip": .string(k), "effect": "glow, fade out"], "None of it was done: ", "has no effect “fade out”. It has: \(c.effects[0].id) Glow.")
         #expect(try b.clip(k) == c)
+    }
+
+    /// Settings beside several effects go to the one that has them, and how much of it to each.
+    @Test func whatIsSaidOfSeveral() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip, clip = JSON.string(k)
+        func now() throws -> [[String: Double]] { try b.clip(k).effects.map { $0.params.mapValues(\.value.number) } }
+        for (op, notes) in [("add_effect", 0), ("set_effect", 1)] {
+            let r = b.ok(["op": .string(op), "clip": clip, "effect": "vhs and glow", "settings": ["noise": 90, "radius": 20, "mix": 40]])
+            #expect(try now() == [["noise": 90, "mix": 40], ["radius": 20, "mix": 40]], "\(r.all)")
+            #expect(r.warnings.count == notes && r.warnings.allSatisfy { $0.contains("had no VHS Tape or Glow yet, so add_effect was used") }, "\(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // {"glow": 60} is how much of the glow.
+        b.ok(["op": "add_effect", "clip": clip, "effect": "vhs, glow", "settings": ["vhs": 40, "glow": 60]])
+        #expect(try now() == [["wear": 40], ["amount": 60]])
+        b.ok(["op": "set_effect", "clip": clip, "effect": "vhs, glow, fade in", "settings": ["vhs": 30, "glow": 50, "noise": 80, "duration": 2]])
+        #expect(try now() == [["wear": 30, "noise": 80], ["amount": 50]] && b.clip(k).prop("opacity").keys.map(\.t) == [0, 2])
+        b.ok(["op": "set_effect", "clip": clip, "settings": ["glow": 70]])
+        #expect(try now() == [["wear": 30, "noise": 80], ["amount": 70]])
+        #expect(b.ok(["op": "set_effect", "clip": clip, "settings": ["glow": 20, "noise": 60]]).all.contains("These settings are not all of one effect"))
+        #expect(try now() == [["wear": 30, "noise": 60], ["amount": 20]])
+        // Each with its own beside it, as add_effect takes them.
+        b.ok(["op": "set_effect", "clip": clip, "effects": [["effect": "vhs", "settings": ["noise": 10]], ["type": "glow", "radius": 30]]])
+        #expect(try now() == [["wear": 30, "noise": 10], ["amount": 20, "radius": 30]])
+        // What isn't there can't go off, and a name is for one.
+        b.no(["op": "set_effect", "clip": clip, "effect": "vhs and blur", "enabled": false], "has no effect “blur”")
+        #expect(b.ok(["op": "add_effect", "clip": clip, "effect": "blur, grain", "called": "soft"]).all.contains("so “soft” was ignored"))
     }
 
     /// What add_effect made a movement or a property of comes off with remove_effect as well.
@@ -341,6 +429,10 @@ import VFXCore
         // All the clips that were named and have it are in the call.
         let more = b.ok(["op": "duplicate_clips", "clip": clip]).clip, still = b.ok(["op": "add_solid", "color": "red", "duration": 2]).clip
         for e in ["zoom", "slow motion", "blend", "crop", "flip horizontal"] { b.no(["op": "remove_effect", "clip": .string("\(k), \(still), \(more)"), "effect": .string(e)], "\"clip\": \"\(k), \(more)\"") }
+        // A motion that goes on all the while is only keyframes: what moves is named. (A fade that isn't there is no reason to take the other one off.)
+        b.ok(["op": "add_effect", "clip": .string(still), "effect": "slow push in"])
+        b.no(["op": "remove_effect", "clip": .string(still), "effect": "slow push in"], "has no effect “slow push in”. If the motion is meant: on \(still)", "scale moves. To stop that: clear_animation {\"project\": \"trip\", \"clip\": \"\(still)\", \"property\": \"scale\"}.")
+        b.no(["op": "remove_effect", "clip": .string(still), "effect": "fade out"], "has no effect “fade out” to remove.")
         // What holds all the time goes on before the fade, so that comes to it.
         b.ok(["op": "add_effect", "clip": .string(still), "effect": "fade in, vhs, opacity", "settings": ["opacity": 50]])
         #expect(try b.clip(still).prop("opacity").keys.map(\.v.number) == [0, 50])

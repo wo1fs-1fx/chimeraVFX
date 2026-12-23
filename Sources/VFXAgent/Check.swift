@@ -149,13 +149,19 @@ enum Check {
                 let ops = ways.map { w -> [String: JSON] in w.args.merging(["op": .string(w.name)]) { a, _ in a } }
                 return ops.count == 1 ? .object(ops[0].merging(["project": .string(p.id)]) { a, _ in a }) : ["op": "batch", "project": .string(p.id), "ops": .array(ops.map(JSON.object))]
             }
+            /// Earlier, over the pictures. (In the row of the main lane it would go between them.)
+            func move(_ l: [Clip], to t: Double) -> JSON {
+                var o: [String: JSON] = ["op": "move", "project": .string(p.id), "clip": .string(l.map(\.id).joined(separator: ", ")), "to": .number(max(0, t).tidy)]
+                if c.magnetic, l.contains(where: { $0.lane == 0 }) { o["lane"] = 1 }
+                return .object(o)
+            }
             let fix: JSON? = late.contains { $0.kind == .audio } && late.allSatisfy { $0.kind == .audio && $0.start < last - c.frame } ? late.count == 1 ? .object((Tune.fit(late[0], until: last).object ?? [:]).merging(["op": "set", "project": .string(p.id)]) { a, _ in a }) : ["op": "end_with_picture", "project": .string(p.id), "comp": .string(c.id)] : late.count != 1 ? late.isEmpty || late.contains { $0.kind == .audio } ? .none
                 // Words that hang over the end go back together, as far as they do. (From the start there is no way back: they end with the picture.)
-                : (late.map(\.start).min() ?? 0) >= end - last - c.frame ? ["op": "move", "project": .string(p.id), "clip": .string(late.sorted { $0.start < $1.start }.map(\.id).joined(separator: ", ")), "to": .number(max(0, (late.map(\.start).min() ?? 0) - (end - last)).tidy)]
+                : (late.map(\.start).min() ?? 0) >= end - last - c.frame ? move(late.sorted { $0.start < $1.start }, to: (late.map(\.start).min() ?? 0) - (end - last))
                 : late.allSatisfy { $0.start < last - c.frame } ? ended(late) : .none
                 // (What begins after the last picture has nothing to be trimmed to: it goes under the pictures, or over the last one.)
                 : late[0].start < last - c.frame ? ended(late)
-                : ["op": "move", "project": .string(p.id), "clip": .string(late[0].id), "to": .number(late[0].kind == .audio ? 0 : max(0, last - late[0].duration).tidy)]
+                : move([late[0]], to: late[0].kind == .audio ? 0 : last - late[0].duration)
             if seen(last, end).card { return out + [Item(level: .hint, text: "The last picture ends at \(Show.time(last)); after it \(Finder.some(late, 4)) \(late.count == 1 ? "is" : "are") on black until \(Show.time(end)).", clips: late.map(\.id), time: last)] }
             out.append(Item(text: "The picture ends at \(Show.time(last)), but \(late.isEmpty ? "the video" : Finder.some(late, 4)) \(late.count > 1 ? "go" : "goes") on until \(Show.time(end)): black at the end.", clips: late.map(\.id), time: last, fix: fix))
         }

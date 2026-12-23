@@ -196,6 +196,39 @@ enum Motion {
         return said.sorted { !$0.key && $1.key }.map { ($0.key, $0.value.first) }
     }
 
+    /// The movements for a new clip by their names alone, and how long each takes: "fade in 1s, fade out 0.5s", {"in": "fade", "out": "slide"}, {"type": "fade",
+    /// "duration": 1}, "fade": true.
+    static func paced(_ given: inout [String: JSON], _ rest: inout [String: JSON]) -> [String: Double] {
+        var names: [String] = [], pace: [String: Double] = [:], isOdd = false
+        func add(_ s: String, _ long: Double? = nil) {
+            for (n, l) in MotionWords.timed(s) where !n.isEmpty {
+                let all = called(n) ? [] : MotionWords.meant(n)
+                for x in all.count > 1 ? all : [n] { names.append(x); if let l = l ?? long { pace[Easing.key(x)] = l } }
+            }
+        }
+        func seconds(_ j: JSON?) -> Double? { j.flatMap { TimeText.read($0, rate: FrameRate(30), length: 0) }.flatMap { $0 > 0 ? $0 : nil } }
+        func read(_ j: JSON, _ way: String = "") {
+            if let a = j.array { return a.forEach { read($0, way) } }
+            if let s = j.text { return MotionWords.isNone(s) ? () : add(way.isEmpty || !Set(Op.words(s)).isDisjoint(with: ["in", "out"]) ? s : "\(s) \(way)") }
+            guard let o = j.object else { isOdd = true; return }
+            let sides = o.compactMap { k, v in ends[Easing.key(k)].flatMap { ["in", "out"].contains($0) && !["at", "duration"].contains(k) ? (way: $0, value: v) : nil } }.sorted { $0.way < $1.way }
+            if !sides.isEmpty { for s in sides where s.value.flag != false { read(s.value, s.way) }; return }
+            guard let n = o.first(where: { ["type", "name", "motion", "preset", "animation", "effect", "style"].contains(Easing.key($0.key)) })?.value.text else { isOdd = true; return }
+            let side = o.first { ["direction", "side", "when", "at", "way"].contains(Easing.key($0.key)) }?.value.text, end = side.flatMap { ends[Easing.key($0)] } ?? way
+            add([n, end.isEmpty ? side ?? "" : Set(Op.words(n)).isDisjoint(with: ["in", "out"]) ? end : ""].filter { !$0.isEmpty }.joined(separator: " "), seconds(o.first { ["duration", "length", "seconds"].contains(Easing.key($0.key)) }?.value))
+        }
+        // {"fade": true}, {"fade": "in"}. (A number is how well it can be seen.)
+        if given["motion"] == nil, let k = rest.keys.first(where: { Easing.key($0) == "fade" }), let v = rest[k], let way = v.flag == true ? "in and out" : v.text.flatMap({ ends[Easing.key($0)] }) {
+            rest[k] = nil
+            add("fade \(way == "in out" ? "in and out" : way)")
+        } else if let m = given["motion"].map(Call.unpacked) {
+            // {"motion": "fade", "in": 1, "out": 1}
+            if let s = m.text, MotionWords.isBareFade(s), case let both = fades(&rest), !both.isEmpty { for e in both { add(e.out ? "Fade Out" : "Fade In", seconds(e.long)) } } else { read(m) }
+        }
+        if !isOdd, !names.isEmpty { given["motion"] = names.count == 1 ? .string(names[0]) : .list(names) } else if !isOdd, given["motion"].map(Call.unpacked)?.object != nil { given["motion"] = "none" }
+        return pace
+    }
+
     /// Movements, each with the length that was said for it. One apply_motion takes one length: those that differ are one each.
     private static func each(_ list: [(name: String, long: JSON?)], _ given: inout [String: JSON]) throws {
         given["motion"] = list.count == 1 ? .string(list[0].name) : .list(list.map(\.name))
@@ -746,7 +779,31 @@ enum Motion {
                     Edits.change(k.id, f.comp.id, in: &p) { MotionPreset.remove(g, from: &$0, comp: f.comp, size: size) }
                     said.append("\(g == .enter ? "arrives" : "leaves") without \(m.preset.name) now")
                 }
-                for s in try ways.isEmpty || !others.isEmpty ? chosen(k, others, f) : [] {
+                let list = try ways.isEmpty || !others.isEmpty ? chosen(k, others, f) : []
+                /// Without the moves of the camera and those that go on, where they only move what is named. What they brought along goes with them: a pan makes the
+                /// picture larger, so that no edge is seen on the way.
+                func free(_ k: Clip) -> Clip {
+                    [MotionPreset.Group.camera, .loop].reduce(k) { k, g in
+                        var x = k
+                        MotionPreset.remove(g, from: &x, comp: f.comp, size: Sizing.natural(k, p, f.comp))
+                        return moving(k).allSatisfy { s in s.prop(x) == s.prop(k) || list.contains { $0.name == s.name } } ? x : k
+                    }
+                }
+                /// Whether it fills the frame the whole time, also when a property stays at one value.
+                func fills(_ k: Clip, _ s: Slot? = nil, _ v: Value? = nil) -> Bool {
+                    var x = k
+                    if let s, let v { s.set(Prop(v), in: &x) }
+                    let w = f.comp.size.x / 2 - 1, h = f.comp.size.y / 2 - 1
+                    return (0...10).allSatisfy { i in
+                        guard let b = Sizing.box(x, p, f.comp, at: x.start + x.duration * Double(i) / 10.01) else { return false }
+                        return b.min.x <= -w && b.max.x >= w && b.min.y <= -h && b.max.y >= h
+                    }
+                }
+                var still = free(k), calm = k
+                // (A pulse on top of it hides how large it is.)
+                for s in list where s.prop(still).isAnimated { s.set(Prop(rest(s, still)), in: &calm) }
+                still = free(calm)
+                for s in list {
                     if s.spec.id == "timeRemap", s.owner == .clip {
                         // Without its ramp the clip plays on from where it starts, the same way round, as long as there is footage.
                         let from = k.sourceTime(at: 0), back = k.playsBackwards, room = back ? from : (Timeline.sourceLength(k, in: p) ?? .infinity) - from
@@ -759,14 +816,22 @@ enum Motion {
                         said.append("plays \(back ? "backwards " : "")at normal speed again\(Edits.with(twins))")
                         continue
                     }
-                    let v = rest(s, k)
+                    var v = rest(s, still), why = ""
+                    // (Ken Burns without its zoom still moves to the side: at its first size it would show an edge on the way.)
+                    if s.owner == .clip, s.spec.id == "scale", !list.contains(where: { $0.name == "position" }), k.prop("position").isAnimated,
+                       let top = s.prop(k).keys.map(\.v).max(by: { $0.point.x < $1.point.x }), fills(k), !fills(k, s, v), fills(k, s, top) { (v, why) = (top, ", so that it fills the frame while it moves") }
                     Edits.change(k.id, f.comp.id, in: &p) { s.set(Prop(v), in: &$0) }
-                    said.append("\(s.name) stays at \(s.show(v))")
+                    said.append("\(s.name) stays at \(s.show(v))\(why)")
+                }
+                for s in k.specs.map({ Slot(owner: .clip, spec: $0, name: $0.id) }) where k.props[s.spec.id] != still.props[s.spec.id] && !list.contains(where: { $0.name == s.name }) {
+                    Edits.change(k.id, f.comp.id, in: &p) { $0.props[s.spec.id] = still.props[s.spec.id] }
+                    said.append("\(s.name) is \(s.show(s.prop(still).value)) again")
                 }
                 return said
             }
             var done: [(clip: ID, changes: [String])] = []
-            let asked = try call.names("property"), all = isAll(asked)
+            // (“In and out” are both ends.)
+            let asked = try call.names("property").flatMap { ends[Easing.key($0)] == "in out" || Easing.key($0) == "inandout" ? ["in", "out"] : [$0] }, all = isAll(asked)
             var shut: [Clip] = []
             for (k, names) in meant(clips, asked, f.comp, whole: p) {
                 if !Carrier.isOne(k), k.locked || f.comp.lane(k.lane).locked { if !moving(k).isEmpty { shut.append(k) }; continue }
@@ -1075,7 +1140,8 @@ enum Motion {
                 if abs(q.ahead) > 1e-6, code.contains("time") {
                     call.warn("“time” begins at \(Show.seconds(q.ahead)) on \(k.id): it was cut off a longer clip, and expressions run on through a cut. time - inPoint begins at 0.")
                 }
-                return "\(s.name) is \(v.map(s.show).joined(separator: ", ")) at start, middle and end"
+                let when = ["at the start", "in the middle", "at the end"]
+                return "\(s.name) is \(Set(v).count == 1 ? "\(s.show(v[0])) \(Read.list(when))" : Read.list(zip(v, when).map { "\(s.show($0)) \($1)" }))"
             }
             var done: [(clip: ID, changes: [String])] = []
             for (title, named) in Titles.each(clips, f.comp) {

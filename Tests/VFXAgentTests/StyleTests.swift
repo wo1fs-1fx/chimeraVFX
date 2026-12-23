@@ -194,6 +194,9 @@ struct StyleTests {
         #expect(try has() == [2, 50, 2.5])
         #expect(b.ok(["op": "apply_look", "clip": "c1", "look": "contrast 20%"]).warnings == ["“contrast 20%” is no look, so “contrast” was set to 20."])
         #expect(try has() == [20, 50, 2.5])
+        // “A little contrast” is some, and “little contrast” is less.
+        #expect(["a little contrast", "a touch of warmth", "little contrast", "soft warmth"].map { Style.read($0).parts.first?.name } == ["more contrast", "warmer", "less contrast", "warmer"])
+        #expect(b.ok(["op": "apply_look", "clip": "c2", "look": "a little contrast"]).message.contains("Contrast (+"))
     }
 
     /// Lists of names with their values: as JSON, as pages of the web have it, and in words.

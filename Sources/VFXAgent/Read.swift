@@ -188,8 +188,16 @@ enum Read {
         switch s.kind {
         case .number, .angle:
             if s.id == "weight", let w = weight(j) { return .number(w) }
+            func rated(_ v: Double) -> Value {
+                note("“\(name)”: \(quoted(j)) was read as \(v.short)\(s.unit == .none ? "" : [.percent, .degrees, .times].contains(s.unit) ? s.unit.rawValue : " " + s.unit.rawValue).")
+                return .number(v)
+            }
             if s.unit == .seconds {
-                guard let t = TimeText.read(j, rate: scene.rate, length: scene.length) else { throw fail("is a time in seconds, like 0.5 or \"0:02.5\"") }
+                guard let t = TimeText.read(j, rate: scene.rate, length: scene.length) else {
+                    // (Strong trails are long ones.)
+                    if let v = much(j, s, scene) { return rated(v) }
+                    throw fail("is a time in seconds, like 0.5 or \"0:02.5\"")
+                }
                 return limited(t, s, name, note: note)
             }
             // "x": "center", "y": "bottom"
@@ -197,10 +205,7 @@ enum Read {
             // "angle": "left", for angles that are a direction.
             let way = Way(side: Vec2(-1, 0)).value(s) != nil
             if way, let d = j.text.flatMap(Way.read)?.value(s)?.double { return .number(d) }
-            if !way, let v = much(j, s, scene) {
-                note("“\(name)”: \(quoted(j)) was read as \(v.short)\(s.unit == .none ? "" : [.percent, .degrees, .times].contains(s.unit) ? s.unit.rawValue : " " + s.unit.rawValue).")
-                return .number(v)
-            }
+            if !way, let v = much(j, s, scene) { return rated(v) }
             // "noise": true is as much of it as is usual, and not 1 %.
             let on = j.text.flatMap { Easing.key($0).isEmpty || Double($0) != nil ? nil : j.bool }
             if !way, let on, !on || s.def.number != 0 {
@@ -353,7 +358,7 @@ enum Read {
     /// What its two sides are called, as parts of the most it can be.
     private static let sides: [String: [String: Double]] = [
         "temperature": ["warm": 0.3, "hot": 0.6, "verywarm": 0.6, "cool": -0.3, "cold": -0.3, "icy": -0.6, "verycold": -0.6, "verycool": -0.6],
-        "exposure": ["bright": 0.2, "verybright": 0.4, "dark": -0.2, "dim": -0.2, "verydark": -0.4]]
+        "exposure": ["bright": 0.2, "verybright": 0.4, "dark": -0.2, "dim": -0.2, "verydark": -0.4], "semitones": ["high": 1.0 / 3, "veryhigh": 2.0 / 3, "low": -1.0 / 3, "verylow": -2.0 / 3]]
 
     /// "more", "a bit less" and "warmer" where 0 is as much as there was: so far from what it is now.
     static func step(_ text: String, _ s: ParamSpec) -> Double? {
@@ -368,9 +373,10 @@ enum Read {
     static func isAmount(_ text: String, _ s: ParamSpec) -> Bool { degree(text) != nil || change(text) != nil || step(text, s) != nil || sides[s.id]?[Easing.key(text)] != nil }
 
     private static func much(_ j: JSON, _ s: ParamSpec, _ scene: Scene) -> Double? {
-        if isShare(s), let t = j.text, let part = sides[s.id]?[Easing.key(t)], let r = s.slider ?? s.range { return ((part < 0 ? -r.lowerBound : r.upperBound) * part * 100).rounded() / 100 }
+        if isShare(s) || s.id == "semitones", let t = j.text, let part = sides[s.id]?[Easing.key(t)], let r = s.slider ?? s.range { return ((part < 0 ? -r.lowerBound : r.upperBound) * part * 100).rounded() / 100 }
         guard let t = j.text, let d = degree(t), let top = most(s) else { return nil }
-        let share = isShare(s), less: Double = ["low": 0.3, "weak": 0.3, "verylow": 0.6, "veryweak": 0.6, "minimal": 0.6][Easing.key(t)] ?? 0
+        // (Soft contrast is less, and soft warmth is some.)
+        let share = isShare(s), soft = ["contrast", "saturation"].contains(s.id) ? 0.3 : 0, less: Double = ["low": 0.3, "weak": 0.3, "little": 0.3, "soft": soft, "verylow": 0.6, "veryweak": 0.6, "verylittle": 0.6, "verysoft": soft * 2, "minimal": 0.6][Easing.key(t)] ?? 0
         if share || s.unit == .degrees && s.def.number == 0, ["normal", "default", "regular", "standard", "average"].contains(Easing.key(t)) { return 0 }
         if share, less > 0, let v = (s.slider ?? s.range).map({ $0.lowerBound * less }) { return abs(v) >= 10 ? v.rounded() : (v * 100).rounded() / 100 }
         // Low is quiet, not a little less than full.
@@ -378,7 +384,8 @@ enum Read {
         // The letters of a text count in the frame's own pixels. (An effect is as large in every frame.)
         // (Half as much again of a quarter isn't strong yet: a share of the whole is one at 70 %.)
         if s.unit == .percent, top == 100, s.range?.lowerBound == 0, d.times > 1 { return max(min(top, s.def.number * d.times), top * d.part).rounded() }
-        let usual = s.def.number, v = usual == 0 ? top * d.part : min(top, usual * d.times) * (s.id == "size" && s.group == "Text" && scene.frame != .zero ? min(scene.frame.x, scene.frame.y) / 1080 : 1)
+        // (A high threshold is near 0 dB, and that is a strong gate.)
+        let usual = s.def.number, times = s.id == "threshold" && usual < 0 ? 1 / d.times : d.times, v = usual == 0 ? top * d.part : max(s.range?.lowerBound ?? -.infinity, min(s.kind == .angle ? .infinity : max(top, usual), usual * times)) * (s.id == "size" && s.group == "Text" && scene.frame != .zero ? min(scene.frame.x, scene.frame.y) / 1080 : 1)
         return s.integer || abs(v) >= 10 ? v.rounded() : (v * 100).rounded() / 100
     }
 

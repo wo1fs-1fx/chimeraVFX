@@ -438,7 +438,8 @@ enum Style {
         for t in tuned {
             for (list, to) in [(["more", "high", "higher", "strong", "stronger", "extra", "much", "hard", "harder", "rich", "richer", "increase", "raise", "boost"], t.up), (["less", "low", "lower", "weak", "weaker", "little", "soft", "softer", "reduce", "decrease", "no", "without"], t.down)] {
                 guard let to, let p = out[Easing.key(to)] else { continue }
-                for w in list { for n in t.names where out[Easing.key(w + n)] == nil { out[Easing.key(w + n)] = p } }
+                // (Soft warmth is some.)
+                for w in list where !w.hasPrefix("soft") || !["temperature", "exposure"].contains(t.id) { for n in t.names where out[Easing.key(w + n)] == nil { out[Easing.key(w + n)] = p } }
                 if t.id == "saturation" { for w in ["increase", "raise", "boost", "stronger", "richer", "reduce", "decrease", "weaker"] where list.contains(w) { for n in ["color", "colors", "colour", "colours"] { out[w + n] = p } } }
             }
         }
@@ -1222,7 +1223,7 @@ enum Style {
                 (#"\b(increase|raise|boost|reduce|decrease|lower) (?:the|its) "#, "$1 "), (#"\b(?:tone|dial) (?:it |this |that |them )?(?:down|back)\b(?: the| its)?"#, "less"), (#"\b(?:dial|crank|turn) (?:it|this|that|them) up\b"#, "more"),
                 (#"\b(?:turn|bring|pump|crank) up (?:the |its )?(?=\#(names)\b)"#, "more "), (#"\b(?:turn|bring) down (?:the |its )?(?=\#(names)\b)"#, "less "),
                 (#"\b(?:(?:turn|bring|pump|crank) )?(?:the |its )?\#(names) up\b"#, "more $1"), (#"\b(?:(?:turn|bring) )?(?:the |its )?\#(names) down\b"#, "less $1"),
-                (#"\b(?:lots|a lot|plenty|tons) of (?=\#(names)\b)"#, "much "), (#"\b(more|less|higher|lower|high|low|increase|raise|boost|reduce|decrease) \#(names) (?:and|&) (?=\#(names)\b)"#, "$1 $2 and $1 "), (#"\btinted\b"#, "tint"),
+                (#"\b(?:lots|a lot|plenty|tons) of (?=\#(names)\b)"#, "much "), (#"\ba (?:little|(?:little )?bit of|touch of|hint of) (?=\#(names)\b)|\b(?:soft|subtle|gentle|slight|mild) (?=warmth\b)"#, "a little more "), (#"\b(more|less|higher|lower|high|low|increase|raise|boost|reduce|decrease) \#(names) (?:and|&) (?=\#(names)\b)"#, "$1 $2 and $1 "), (#"\btinted\b"#, "tint"),
                 (#"\b(?:twice|double) the (brightness|exposure|contrast|saturation)\b"#, "$1 200 percent"), (#"\bhalf (?:the )?(brightness|exposure|contrast|saturation)\b"#, "$1 -50"),
                 // “Black and white except red”, “black and white with red accents” and “only the red stays” keep one color.
                 (#"\b(?:everything |all )?(?:is |in )?\#(gray)(?: picture| image| video| footage)?,? ?(?:(?:except|but|apart from|other than)(?: for)?|(?:and |with )?only)(?: the| a| some| only)* \#(hue)\b(?: (?:parts?|things?|objects?|details?|colou?rs?|accents?|stays?|remains?|left|kept|visible|in colou?r))*"#, "color pop $1"),

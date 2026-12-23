@@ -137,7 +137,9 @@ import VFXRender
         let b = try Bench.colors()
         for (e, w, id, v) in [("glow", "strong", "amount", 150), ("glow", "strong glow", "amount", 150), ("glow", "subtle", "amount", 60), ("filmGrain", "heavy grain", "amount", 81), ("vignette", "light", "amount", 43), ("gaussianBlur", "light blur", "radius", 8),
                               ("gaussianBlur", "radius 20", "radius", 20), ("kaleidoscope", "8 segments", "segments", 8), ("vhs", "no colors", "saturation", 0),
-                              ("vhs", "strong colors", "saturation", 173), ("vhs", "soft colors", "saturation", 69), ("colorAdjust", "strong colors", "saturation", 70), ("halftone", "small dots", "size", 7.2), ("filmGrain", "large grain", "size", 3.9)] as [(String, String, String, Double)] {
+                              ("vhs", "strong colors", "saturation", 173), ("vhs", "soft colors", "saturation", 69), ("colorAdjust", "strong colors", "saturation", 70), ("halftone", "small dots", "size", 7.2), ("filmGrain", "large grain", "size", 3.9),
+                              // Strong trails are long ones, and the fewer steps are left, the stronger it is.
+                              ("trails", "strong", "length", 1.5), ("twirl", "strong", "angle", 315), ("twirl", "a bit weaker", "angle", 168), ("posterize", "strong", "steps", 5), ("posterize", "subtle", "steps", 12)] as [(String, String, String, Double)] {
             let r = b.ok(["op": "add_effect", "clip": "c1", "effect": .string(e), "preset": .string(w), "called": .string("\(e) \(w)")])
             #expect(try b.clip("c1").effects.last?.params == [id: Prop(.number(v))], "\(e) \(w): \(r.all)")
         }
@@ -177,6 +179,11 @@ import VFXRender
         let b = try Bench.full()
         for (e, more, id, v) in [("bass", ["preset": "more"], "low", 4.2), ("bass", ["preset": "less"], "low", -4.2), ("treble", ["preset": "high"], "high", 8.4), ("bass", ["settings": ["amount": 6]], "low", 6), ("bass", ["settings": ["amount": "more"]], "low", 11.2), ("bass", [:], "low", 7)] as [(String, [String: JSON], String, Double)] {
             let r = b.ok(.object(more.merging(["op": "add_effect", "clip": "c6", "effect": .string(e), "called": .string("\(e) \(more.count) \(v)")]) { a, _ in a }))
+            #expect(b.k("c6").effects.last?.params[id]?.value.number == v, "\(e): \(r.all)")
+        }
+        // A high voice goes up, a strong gate closes early, and what a picture has as a color is something else for a song.
+        for (e, id, v) in [("more treble", "high", 4.2), ("high pitch", "semitones", 4), ("pitch up", "semitones", 4), ("strong noise gate", "threshold", -28), ("a little warmth", "drive", 18)] as [(String, String, Double)] {
+            let r = b.ok(["op": "add_effect", "clip": "c6", "effect": .string(e), "called": .string(e)])
             #expect(b.k("c6").effects.last?.params[id]?.value.number == v, "\(e): \(r.all)")
         }
         #expect(b.ok(["op": "add_effect", "clip": "c6", "effect": "treble", "called": "t"]).warnings.contains(#"Equalizer changes nothing until something is set, like {"high": 4}: with set_effect, or a preset."#))
@@ -274,14 +281,16 @@ import VFXRender
         let b = try Bench.colors()
         for call: JSON in [["op": "add_title", "title": "Big Headline", "texts": ["CITY NIGHT"], "at": 2, "duration": 2], ["op": "add_shape", "shape": "star", "at": 5, "duration": 1], ["op": "add_generator", "generator": "confetti", "at": 0, "duration": 2, "lane": 3],
                            // (What these are given is in the keyframes of the movement, too.)
-                           ["op": "add_text", "text": "Rome", "at": 3, "duration": 3, "position": "0, -100", "motion": "Shake"], ["op": "add_text", "text": "Paris", "at": 3, "duration": 3, "scale": 120, "motion": "slow push in"], ["op": "add_shape", "shape": "heart", "at": 3, "duration": 3, "position": "0, 90", "motion": "Rise"]] {
+                           ["op": "add_text", "text": "Rome", "at": 3, "duration": 3, "position": "0, -100", "motion": "Shake"], ["op": "add_text", "text": "Paris", "at": 3, "duration": 3, "scale": 120, "motion": "slow push in"], ["op": "add_text", "text": "Oslo", "at": 3, "duration": 3, "style": ["color": "gold", "size": 40], "stroke": "2px black", "effect": "glow", "settings": ["amount": 60]],
+                           ["op": "add_text", "text": "Bern", "at": 3, "duration": 3, "effect": "fade in, glow 50%"], ["op": "add_text", "text": "Kiel", "at": 3, "duration": 3, "fadeIn": 0.5, "fadeOut": 1, "look": "Teal Punch"], ["op": "add_shape", "shape": "heart", "at": 3, "duration": 3, "position": "0, 90", "motion": "Rise"]] {
             b.ok(call)
             let n = try (b.comp.clips.count, b.project.log.count), r = b.ok(call)
             #expect(try r.message.hasPrefix("Nothing was added: ") && b.comp.clips.count == n.0 && b.project.log.count == n.1, "\(r.all)")
         }
         let still = b.ok(["op": "add_text", "text": "Rome", "at": 3, "duration": 3, "position": "0, -100", "motion": "Rise"]), lower = b.ok(["op": "add_text", "text": "Paris", "at": 3, "duration": 3, "position": "0, 120"])
         #expect(!still.all.contains("in another place") && still.all.contains("says the same, at the same time") && lower.all.contains("in another place"), "\(still.all) \(lower.all)")
-        // Another place, time or color is another one.
+        // Another place, time or color is another one, and so is another effect.
+        #expect(b.ok(["op": "add_text", "text": "Bern", "at": 3, "duration": 3, "effect": "fade in, glow 70%"]).message.hasPrefix("Added "))
         #expect(b.ok(["op": "add_shape", "shape": "star", "at": 5, "duration": 1, "position": "top left"]).message.hasPrefix("Added "))
         #expect(b.ok(["op": "add_title", "title": "Big Headline", "texts": ["CITY NIGHT"], "at": 6, "duration": 2]).message.hasPrefix("Added "))
     }
