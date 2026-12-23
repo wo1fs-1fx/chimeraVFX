@@ -201,7 +201,7 @@ enum Read {
             guard let t = j.text else { throw fail("is a media item: its id or name") }
             return .text(t.isEmpty ? "" : try scene.media?(t) ?? t)
         case .look:
-            return .text(j.text ?? j.string())
+            return .text(try Effects.look(named: j, note: note).json)
         case .curve:
             if let v = try? Call.unpacked(j).decode(Value.self), let c = s.coerce(v), case .curve(let p) = c, p.count > 1 { return c }
             throw fail("is a list of points from [0, 0] to [1, 1], like [[0, 0], [0.5, 0.6], [1, 1]]")

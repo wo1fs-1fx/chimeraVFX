@@ -243,6 +243,57 @@ import VFXRender
         #expect(found("old tv look").contains("crt: ") && found("warm cinematic color grade").contains("filmTone: "))
     }
 
+    /// A look is known by its name, by a word for it, and by whole words of what is told about it. Letters inside other words say nothing, and nor do “on” or “light”.
+    @Test func looksByOtherWords() throws {
+        let b = try Bench.colors()
+        func on(_ k: ID) -> [String] { b.k(k).effects.compactMap(Effects.lookName) }
+        for (w, n) in ["cinematic": "Golden Reel", "the Golden Reel look, please": "Golden Reel", "goldn reel": "Golden Reel", "teal/orange": "Teal Punch", "warm colors": "Honey Hour", "film noir look": "Hard Shadow", "day": "Daylight Studio", "postcard": "Old Postcard", "chimeraFX: Honey Hour": "Honey Hour", "Look - Silver": "Silver"] {
+            b.ok(["op": "add_effect", "clip": "c1", "effect": "chimeraFX", "preset": .string(w)])
+            #expect(on("c1") == [n], "\(w): \(on("c1"))")
+        }
+        for w in ["on", "a", "ice", "art", "light", "not too dark", "no vignette", "lofi", "blorp"] { b.no(["op": "apply_look", "clip": "c1", "look": .string(w)], "There is no look called “\(w)”. There are: Clear Morning") }
+        // As a setting it is one of them too, or none, and then what is there stays.
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "chimeraFX", "settings": ["look": "noir"]])
+        b.no(["op": "set", "clip": "c1", "chimeraFX.look": "blorp"], "There is no look called “blorp”")
+        b.no(["op": "set_effect", "clip": "c1", "effect": "chimeraFX", "preset": "vhs"], "“VHS Tape” is an effect: use add_effect")
+        #expect(on("c1") == ["Hard Shadow"])
+        // What an effect is really called is that effect, and words for values change the look that is there.
+        #expect(b.ok(["op": "apply_look", "clip": "c2", "look": "film grain"]).message.contains("Added Film Grain"))
+        b.ok(["op": "apply_look", "clip": "c3", "look": "Honey Hour"])
+        let r = b.ok(["op": "apply_look", "clip": "c3", "look": "a bit warmer"])
+        #expect(r.message.contains("the look “Honey Hour” with your changes: Warm / Cool (Warmer 39.5") && r.warnings == ["“a bit warmer” is no look, so “temperature” was changed by 17.5."], "\(r.all)")
+        #expect(b.ok(["op": "apply_look", "clip": "c3", "look": "less saturated"]).message.contains("(Sat 60%"))
+        b.no(["op": "add_adjustment", "at": 0, "duration": 1, "look": "more contrast"], #"{"look":{"contrast":35}}"#, #"apply_look {"clip": "<the clip>", "contrast": "+=35"}"#)
+    }
+
+    /// A clip has one look. Another one isn't meant by its name, “none” takes it off, and with a mask or for a part of the clip there is one more.
+    @Test func whichLookIsMeant() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "apply_look", "clip": "c1", "look": "Honey Hour"])
+        let was = b.k("c1").effects, id = was[0].id
+        b.no(["op": "set_effect", "clip": "c1", "effect": "Golden Reel", "settings": ["strength": 40]], "has the look “Honey Hour” (\(id)), not “Golden Reel”", "set_effect {\"clip\": \"c1\", \"effect\": \"\(id)\", \"settings\": {\"strength\": 40}}", #"apply_look {"clip": "c1", "look": "Golden Reel", "strength": 40}"#)
+        b.no(["op": "remove_effect", "clip": "c1", "effect": "Golden Reel"], "not “Golden Reel”", "remove_effect {\"clip\": \"c1\", \"effect\": \"\(id)\"}")
+        #expect(b.k("c1").effects == was)
+        #expect(b.ok(["op": "set_effect", "clip": "c1", "effect": "honey hour look", "settings": ["strength": 40]]).message.contains("strength 100% → 40%"))
+        #expect(b.ok(["op": "set_effect", "clip": "c2", "effect": "Golden Reel", "settings": ["strength": 40]]).message.contains("has the look “Golden Reel” at 40%"))
+        for j in [["op": "apply_look", "look": "none"], ["op": "apply_look", "look": "original colors"], ["op": "set_effect", "effect": "chimeraFX", "preset": "none"], ["op": "set_effect", "effect": "chimeraFX", "settings": ["look": "off"]]] as [[String: JSON]] {
+            b.ok(["op": "apply_look", "clip": "c1", "look": "Honey Hour"])
+            let j = JSON.object(j.merging(["clip": "c1"]) { $1 })
+            #expect(b.ok(j).message.hasSuffix("ChimeraFX Look removed.") && b.k("c1").effects.isEmpty)
+            #expect(b.ok(j).message.hasPrefix("Nothing to take off: c1"))
+        }
+        // The name it was given stays with it.
+        #expect(b.ok(["op": "add_effect", "clip": "c1", "effect": "chimeraFX", "preset": "cinematic", "called": "My grade"]).message.contains("called “My grade”"))
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "Hard Shadow", "called": "Darker"])
+        #expect(b.k("c1").effects.map(\.name) == ["Darker"] && b.k("c1").effects.compactMap(Effects.lookName) == ["Hard Shadow"])
+        let m = b.ok(["op": "add_mask", "clip": "c1", "shape": "circle"]).data["mask"]?.text ?? ""
+        b.ok(["op": "apply_look", "clip": "c1", "look": "Silver", "mask": .string(m), "called": "Face"])
+        #expect(b.k("c1").effects.map(\.name) == ["Darker", "Face"] && b.k("c1").effects.map(\.mask) == [nil, m])
+        let r = b.ok(["op": "apply_look", "clip": "c2", "look": "Silver", "at": 2.5, "duration": 1]), k = b.k(r.clip)
+        #expect(k.kind == .adjustment && k.start == 2.5 && k.duration == 1 && k.effects.compactMap(Effects.lookName) == ["Silver"] && r.warnings.contains { $0.contains("it is an adjustment clip over c2") }, "\(r.all)")
+        b.no(["op": "apply_look", "clip": "all", "look": "Silver", "at": 1, "duration": 1], #"add_adjustment {"#, #""look": "Silver""#)
+    }
+
     /// Names with a color, a preset or a style in them.
     @Test func namesSayMoreThanTheEffect() throws {
         let b = try Bench.colors()

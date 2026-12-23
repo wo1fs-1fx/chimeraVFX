@@ -616,8 +616,16 @@ final class Finder {
         let same = c.effects.filter { Easing.key($0.type) == k || Easing.key(EffectRegistry.shared[$0.type]?.name ?? "") == k }
         if let e = same.last(where: { $0.name == nil }) ?? same.last { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }
-        if let d = Words.find(s, kinds: [.filter, .audio]), let e = c.effects.last(where: { $0.type == d.id }) { return e }
-        return k.count > 2 ? c.effects.last { Easing.key(EffectRegistry.shared[$0.type]?.name ?? $0.type).contains(k) } : nil
+        if let d = Words.known(s, [.filter, .audio]) ?? Words.preset(s, [.filter, .audio]), d.id != ChimeraFX.effect, let e = c.effects.last(where: { $0.type == d.id }) { return e }
+        // A look has a name of its own, and another look isn't meant by it.
+        if let e = c.effects.last(where: { $0.type == ChimeraFX.effect }) {
+            let on = Effects.lookName(e).map(Easing.key), l = Words.look(s)
+            if k == on || k == on.map({ $0 + "look" }) || l.map({ Easing.key($0.name) == on }) ?? (Effects.behind(s) == "" || ["lut", "filter", "colorgrading", "colorcorrection"].contains(k)) { return e }
+            if l != nil { return nil }
+        }
+        // Whole words of its name: “rain” isn't in Film Grain.
+        let w = Set(Op.words(s)).subtracting(["effect", "filter", "the"])
+        return w.isEmpty ? nil : c.effects.last { w.isSubset(of: Op.words(EffectRegistry.shared[$0.type]?.name ?? $0.type)) }
     }
 
     static func of(_ e: Effect, _ name: String, note: (String) -> Void) -> Slot? {

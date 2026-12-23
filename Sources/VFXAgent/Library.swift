@@ -306,7 +306,14 @@ enum Library {
     /// The look that all of these words fit, like "warm vintage", and others that fit as well.
     static func looks(fitting words: String) -> [Look] {
         let q = SearchWords(words)
-        return q.isEmpty ? [] : SearchText.ranked(LookStore.shared.all.map { ($0, text($0)) }, q).filter { $0.fit.found == q.count }.map(\.item)
+        guard !q.isEmpty, !Words.denies(words) else { return [] }
+        // By whole words, and by how those of a name or longer ones begin: “art” isn't in Party Flash, and “on” is in half of what is told about them.
+        func has(_ l: Look, _ w: String) -> Bool {
+            let said = [w] + (SearchWords.other(w).map { [$0] } ?? [])
+            func among(_ s: String, _ least: Int) -> Bool { Op.words(s).contains { x in said.contains { x == $0 || x == $0 + "s" || $0.count >= least && x.hasPrefix($0) } } }
+            return w.count > 2 && (among(l.name, 3) || among("\(l.category) \(l.about)", 4))
+        }
+        return SearchText.ranked(LookStore.shared.all.map { ($0, text($0)) }, q).filter { l, fit in fit.found == q.count && q.list.allSatisfy { has(l, $0) } }.map(\.item)
     }
 
     static func easings() -> CommandResult {
