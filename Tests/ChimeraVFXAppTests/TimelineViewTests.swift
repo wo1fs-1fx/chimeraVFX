@@ -327,6 +327,36 @@ import VFXRender
         #expect(m.timeline.opened.isEmpty)
     }
 
+    /// The name of a setting stays whole beside long numbers, and small numbers are dragged in steps as small as in the inspector.
+    @Test func rowsHaveRoomAndFineSteps() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 3) {
+                $0.props["position"] = Prop(.point(.zero), keys: [Keyframe(0, .point(Vec2(-1668, -1257)))])
+                $0.effects = [Effect(id: "e", type: "compressor", params: ["attack": Prop(0.008, keys: [Keyframe(0, 0.008)])])]
+            }]
+        }
+        let h = Hand(m), heads = h.pane.heads
+        defer { h.close() }
+        m.timeline.opened = ["a"]
+        h.pane.sync()
+        while h.pane.scene.advance() {}
+        #expect(heads.place(of: .value(0, 0, 0)).minX > 12 + Ink.line("Position", Theme.font(10.5, 500), Theme.text).width)
+        #expect("\(heads.words(.value(0, 1, 0)))".contains("0.008"))
+        let q = heads.place(of: .value(0, 1, 0)), at = CGPoint(x: q.midX, y: q.midY)
+        try h.send(.leftMouseDown, at, on: heads)
+        try h.send(.leftMouseDragged, CGPoint(x: at.x + 4, y: at.y), on: heads)
+        try h.send(.leftMouseUp, CGPoint(x: at.x + 4, y: at.y), on: heads)
+        #expect(m.comp.clip("a")?.effects[0].params["attack"]?.keys.map(\.v.number) == [0.009])
+    }
+
+    /// An hour that fits has its time written at its end.
+    @Test func theLastTimeFits() {
+        let s = TimelineState()
+        s.width = 1352
+        s.fit(0, 3600)
+        #expect(s.x(3600) + 4 + Double(Ink.line("1:00:00", Theme.digits(9.5), Theme.text).width) <= s.width)
+    }
+
     /// Option on a row's diamond asks for the expression, as it does in the inspector, which opens it. Without Option it is a keyframe.
     @Test func diamondsOpenExpressions() throws {
         let m = try ModelBench.open { p in

@@ -106,8 +106,7 @@ extension Desk {
         var p = k.prop(r)
         p.expression = code
         // One of its own, so that a half-typed expression leaves no errors behind.
-        let sound = model.mixer, id = model.compID
-        let e = Evaluator(project: project, comp: model.comp, loudness: { sound.loudness(project, comp: id, at: $0) }), key = k.key(r)
+        let sound = model.mixer, e = Evaluator(project: project, comp: model.comp, sound: { sound.loudness(project, comp: $0, at: $1) }), key = k.key(r)
         let v = e.value(p, s, clip: k, at: model.localTime(k), key: key)
         if let m = e.errors[key] { return .failure(Trouble(text: Trouble.words(m))) }
         return .success(v)
@@ -119,7 +118,7 @@ extension Desk {
         let keys = k.prop(r).keys.count, size = s.stir
         let pair = s.kind == .point, number = s.kind == .number || s.kind == .angle
         func use(_ title: String, _ code: String, enabled: Bool = true) -> Menus.Item { .act(title, enabled: enabled) { [model] in self.expressions.insert(r); model.setExpression(r, code) } }
-        guard pair || number else { return s.kind == .text ? counters(k.prop(r).value.text, use) : [use("Keep the Value", "value")] }
+        guard pair || number else { return (s.kind == .text ? counters(k.prop(r).value.text, use) : [use("Keep the Value", "value")]) + controls(s) { use($0, $1) } }
         let more = keys > 1, last = "key(numKeys).time"
         // What a movement adds: to a number as it is, to a place in one direction.
         let place = pair && !s.isLinked
@@ -143,17 +142,35 @@ extension Desk {
         out.append(.title("With the Sound"))
         out.append(use("Follow the Loudness", up("audio() * \(size * 2)")))
         out.append(use("Jump on Every Beat Marker", up("beat() * \(size)")))
+        out += controls(s) { use($0, $1) }
         guard r.owner == .clip else { return out }
-        // Clips are called by their names where that is clear, else by their ids.
-        let all = model.comp.clips, names = Dictionary(grouping: all, by: \.name)
-        let others = all.filter { $0.id != k.id && $0.spec(r.id) != nil }.sorted { ($0.lane, $0.start) > ($1.lane, $1.start) }
-        let follow: [Menus.Item] = others.prefix(40).map { o in
-            let clear = !o.name.isEmpty && !o.name.contains("\"") && names[o.name]?.count == 1
-            return use(o.name.isEmpty ? o.id : o.name, "thisComp.layer(\"\(clear ? o.name : o.id)\").\(r.id)")
-        }
+        let others = model.comp.clips.filter { $0.id != k.id && $0.spec(r.id) != nil }.sorted { ($0.lane, $0.start) > ($1.lane, $1.start) }, called = codeNames()
         out.append(.title("With Another Clip"))
-        out.append(.more("Follow the \(s.name) of", follow))
+        out.append(.more("Follow the \(s.name) of", others.prefix(40).map { o in use(o.name.isEmpty ? o.id : o.name, "thisComp.layer(\"\(called(o))\").\(r.id)") }))
         return out
+    }
+
+    /// What clips are called in expressions: by their names where that is clear, else by their ids.
+    private func codeNames() -> (Clip) -> String {
+        let all = Dictionary(grouping: model.comp.clips, by: \.name)
+        return { !$0.name.isEmpty && !$0.name.contains("\"") && all[$0.name]?.count == 1 ? $0.name : $0.id }
+    }
+
+    /// The settings of effects that are only there for expressions, as far as they fit.
+    private func controls(_ s: ParamSpec, _ use: (String, String) -> Menus.Item) -> [Menus.Item] {
+        let called = codeNames()
+        var out: [Menus.Item] = []
+        for c in model.comp.clips {
+            let own = c.id == clip?.id, held = c.effects.filter { EffectRegistry.shared[$0.type]?.onlyHolds ?? false }
+            for (i, e) in held.enumerated() {
+                guard let d = EffectRegistry.shared[e.type] else { continue }
+                let name = d.name + (i > 0 ? " \(i + 1)" : "")
+                for p in d.params where p.kind == s.kind || [p.kind, s.kind].allSatisfy({ $0 == .number || $0 == .angle }) {
+                    out.append(use((own ? "" : (c.name.isEmpty ? c.id : c.name) + ": ") + name + ", " + p.name, (own ? "" : "thisComp.layer(\"\(called(c))\").") + "effect(\"\(name)\")(\"\(p.name)\")"))
+                }
+            }
+        }
+        return out.isEmpty ? [] : [.title("From Controls")] + out.prefix(40)
     }
 
     /// Numbers that run, in a text: up to the first number it has, with the words around it left as they are.
@@ -174,7 +191,8 @@ extension Desk {
 extension Desk.Trouble {
     private static let known = ["time", "value", "numKeys", "index", "inPoint", "outPoint", "thisComp", "thisLayer", "thisProperty", "transform", "wiggle", "loopOut", "loopIn", "valueAtTime", "velocityAtTime", "speedAtTime", "key", "nearestKey", "linear",
                                 "ease", "easeIn", "easeOut", "clamp", "random", "seedRandom", "noise", "audio", "sinceBeat", "beat", "beats", "add", "sub", "mul", "div", "length", "timeToFrames", "framesToTime",
-                                "degreesToRadians", "radiansToDegrees", "mix", "Math", "posterizeTime", "pathAngle", "position", "anchorPoint", "scale", "rotation", "opacity", "velocity", "speed"]
+                                "degreesToRadians", "radiansToDegrees", "mix", "Math", "posterizeTime", "pathAngle", "position", "anchorPoint", "scale", "rotation", "opacity", "velocity", "speed", "effect", "parent", "hasParent", "marker", "comp",
+                                "toComp", "fromComp", "toWorld", "fromWorld", "lookAt", "loopOutDuration", "loopInDuration", "smooth", "temporalWiggle", "gaussRandom", "audioLevel", "normalize", "dot", "cross", "rgbToHsl", "hslToRgb", "hexToRgb", "timeToTimecode", "timeToCurrentFormat"]
     private static let math = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "exp", "log", "sign", "PI"]
 
     /// The word that was probably meant.

@@ -360,10 +360,12 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 |---|---|---|
 | `animate` | `clip`, `property`, `from?`, `to?`, `start?`, `end?`, `duration?`, `ease?`, `keyframes?`, `loop?` | Moves a property from one value to another with keyframes: position, scale, opacity, rotation, volume, reveal, any effect setting |
 | `ease` | `clip`, `property?`, `ease?`, `influence?`, `speed?`, `keyframe?`, `side?` | Changes how existing keyframes speed up and slow down |
+| `rove` | `clip`, `keyframes?` | Spreads the middle keyframes of a position in time, so that the movement runs through them at an even speed, as in one single move. Where they are stays |
 | `clear_animation` | `clip`, `property?` | Removes keyframes and expressions; the clip stays as it is in its middle |
 | `apply_motion` | `clip`, `motion`, `duration?`, `amount?`, `at?` | Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_motions) |
 | `list_motions` | `query?` | The ready-made movements |
-| `set_expression` | `clip`, `property`, `expression` | Lets JavaScript work out a property, as in After Effects: wiggle(2, 30), time * 90, loopOut("cycle"), 100 + audio() * 40, beat(). Turning along a path: value + pathAngle() on rotation |
+| `set_expression` | `clip`, `property`, `expression` | Lets JavaScript work out a property, as in After Effects: wiggle(2, 30), time * 90, loopOut("cycle"), value + pathAngle(), 100 + audio() * 40, thisComp.layer("Card").effect("Controls")("Slider"). All words: guide with topic expressions |
+| `bake_expression` | `clip`, `property?` | Turns expressions into keyframes that do the same, to change them one by one or to make the movement independent of what it read |
 | `list_easings` |  | The named curves between keyframes, and what they feel like |
 
 ### Effects and looks

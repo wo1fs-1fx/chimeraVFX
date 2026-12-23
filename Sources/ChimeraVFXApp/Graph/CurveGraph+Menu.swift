@@ -55,7 +55,7 @@ extension CurveGraph {
                 ActionItem("Copy Ease", if: { !moves.isEmpty }) { state.copyEase() },
                 ActionItem("Paste Ease", if: { !moves.isEmpty && m.copiedEase != nil }) { if let c = m.copiedEase { m.setEase(c, moves, pasting: true) } },
                 ActionItem("Flatten Speed") { state.flatten() },
-                ActionItem("Reverse Keyframes") { m.reverseKeys() }, .separator())
+                ActionItem("Reverse Keyframes") { m.reverseKeys() }, ActionItem("Rove Across Time", if: { m.canRove }) { m.rove() }, .separator())
         }
         if let here { add(ActionItem("Add Keyframe Here") { [weak self] in self?.add(here.line, here.t) }) }
         if m.keys.isEmpty {

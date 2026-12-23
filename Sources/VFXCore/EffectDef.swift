@@ -196,6 +196,8 @@ public struct EffectDef: Sendable, Identifiable {
     public let follows: (@Sendable (ParamValues) -> Set<EffectNeed>)?
     /// Its shader listens to how loud the sound is. (Mixing it takes a moment, so nobody else asks.)
     public let hears: Bool
+    /// It draws nothing: its settings are only there for expressions to read, so the picture goes past it.
+    public var onlyHolds: Bool { kind == .filter && passes.isEmpty && !custom }
     /// It didn't come with the app: its shader is kept on a leash.
     public let foreign: Bool
     /// Another number for every definition that is made. Shaders and pictures kept from an effect are only good for the same version of
@@ -251,7 +253,7 @@ public struct EffectDef: Sendable, Identifiable {
     public func param(_ id: String) -> ParamSpec? { params.first { $0.id == id } ?? (id == "mix" && hasMix ? ClipProps.mix : nil) }
     /// Its settings and, for effects and generators, how much of it shows.
     public var allParams: [ParamSpec] { hasMix ? params + [ClipProps.mix] : params }
-    private var hasMix: Bool { kind == .filter || kind == .generator }
+    private var hasMix: Bool { kind == .generator || kind == .filter && !onlyHolds }
 
     /// Its default settings, with some replaced.
     public func values(_ over: [String: Value] = [:]) -> ParamValues {

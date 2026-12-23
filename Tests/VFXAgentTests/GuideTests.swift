@@ -54,9 +54,35 @@ import VFXCore
         b.ok(["op": "delete_custom_effect", "effect": "softWave"])
     }
 
+    /// Every line of code in the topic about expressions does something, and its example draws a picture.
+    @Test func theExpressionsWork() throws {
+        let b = Bench()
+        b.id = b.ok(["op": "create_project", "name": "Lines", "format": "landscape"]).project ?? ""
+        let card = b.ok(["op": "add_shape", "shape": "rectangle", "name": "Card", "size": "300, 200", "position": "-300, 0", "duration": 4]).clip
+        b.ok(["op": "add_effect", "clip": .string(card), "effect": "Slider Control", "settings": ["slider": 12, "point": "40, 50", "color": "#FF8000", "checkbox": true]])
+        let own = b.ok(["op": "add_shape", "shape": "ellipse", "name": "Ball", "position": "200, 100", "duration": 4]).clip
+        b.ok(["op": "animate", "clip": .string(own), "property": "position", "from": "200, 100", "to": "300, 200", "start": 0.5, "end": 2])
+        b.ok(["op": "animate", "clip": .string(card), "property": "position", "from": "-300, 0", "to": "0, 100", "start": 0, "end": 3])
+        b.ok(["op": "set", "clip": .string(own), "parent": .string(card)])
+        b.ok(["op": "add_marker", "at": 1.5, "name": "hit"])
+        var tried = 0
+        for l in Guide.expressions.components(separatedBy: "\n") where l.hasPrefix("- ") && l.contains("`") {
+            let property = String(l.dropFirst(2).prefix { $0 != ":" }), code = l.components(separatedBy: "`")[1]
+            let r = b.ok(["op": "set_expression", "clip": .string(own), "property": .string(property), "expression": .string(code)])
+            #expect(r.warnings.allSatisfy { $0.contains("Nothing can be heard") || $0.contains("waits for beats") }, "\(code): \(r.warnings)")
+            b.ok(["op": "set_expression", "clip": .string(own), "property": .string(property), "expression": ""])
+            tried += 1
+        }
+        #expect(tried == 23, "\(tried)")
+        for j in try examples(Guide.expressions) {
+            let r = Bench().engine.run(j, who: "tester")
+            #expect(r.ok && r.picture != nil && r.warnings.isEmpty, "\(r.message) \(r.warnings)")
+        }
+    }
+
     @Test func namesInTheTextsExist() {
         _ = CommandEngine.library
-        let text = [Guide.start, Guide.style, Guide.recipes, Guide.values, Guide.shaders].joined(separator: "\n"), known = Set(Op.all.flatMap { o in [o.name] + o.args.map(\.name) })
+        let text = [Guide.start, Guide.style, Guide.recipes, Guide.values, Guide.expressions, Guide.shaders].joined(separator: "\n"), known = Set(Op.all.flatMap { o in [o.name] + o.args.map(\.name) })
         // Words with an underscore are commands or arguments.
         let words = Set(text.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "_" }).map(String.init).filter { $0.contains("_") })
         #expect(words.count > 25)
