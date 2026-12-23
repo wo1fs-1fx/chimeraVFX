@@ -522,7 +522,8 @@ final class Finder {
         // "hills60.mp4" is a file, and where it is nobody said.
         if !w.hasPrefix("/"), !w.hasPrefix("~"), MediaProbe.kind(ending: (w as NSString).pathExtension) != nil {
             let stem = Easing.key((w as NSString).deletingPathExtension), other = project.media.first { Easing.key((($0.place as NSString).lastPathComponent as NSString).deletingPathExtension) == stem }
-            return "The file “\(w)” isn't in this project yet\(other.map { " (\($0.label) is \(($0.place as NSString).lastPathComponent))" } ?? ""), and its name alone doesn't say where it is. Send its full path, from the first / on. \(stock())"
+            let near = other.map { " (\($0.label) is \(($0.place as NSString).lastPathComponent))" } ?? ""
+            return "The file “\(w)” isn't in this project\(call.op.takesAway ? "\(near)." : " yet\(near), and its name alone doesn't say where it is. Send its full path, from the first / on.") \(stock())"
         }
         return "There is no media “\(w)” in this project.\(Words.meant(w, project.media.map(\.name))) \(stock())"
     }

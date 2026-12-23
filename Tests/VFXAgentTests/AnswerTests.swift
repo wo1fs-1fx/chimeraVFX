@@ -319,6 +319,11 @@ import VFXRender
         // What is no file is told.
         #expect(b.ok(["op": "add_clip", "media": "m1 “beach” (the first 2 s), m2"]).warnings.contains { $0.contains("“(the first 2 s)” behind m1 “beach”") })
         b.ok(["op": "undo"])
+        // Only what is used is called so, and the rest can go.
+        let on = b.ok(["op": "add_clip", "media": "m1"]).clip
+        b.no(["op": "remove_media", "media": "all"], "m1 “beach” is used by \(on) “beach”. Delete", #"To take out only what no clip uses: remove_media {"project": "trip", "media": "m2, m3"}."#)
+        b.no(["op": "remove_media", "media": "fog.mov"], "The file “fog.mov” isn't in this project. Media: ")
+        b.ok(["op": "undo"])
         #expect(b.ok(["op": "remove_media", "media": "m1 “beach” and m3 “tower”"]).message.contains("Took m1 “beach” and m3 “tower” out"))
     }
 
