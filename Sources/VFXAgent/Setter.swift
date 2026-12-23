@@ -165,7 +165,8 @@ struct Setter {
         let was = prop
         prop.keys = []
         prop.value = new
-        if prop == was { return nil }
+        // (As they are saved: 80% of the height is 108.00000000000001 before that.)
+        if prop == was || JSON.from(prop) == JSON.from(was) { return nil }
         Edits.change(id, comp, in: &p) { x in
             slot.set(prop, in: &x)
             if slot.spec.id == "text", slot.owner == .clip { x.says(new.text, before: old.text) }
