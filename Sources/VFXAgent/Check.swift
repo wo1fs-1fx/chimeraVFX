@@ -374,8 +374,8 @@ enum Check {
         }
     }
 
-    /// Words and sound that go on after the last picture, over nothing, and how they end with it: those that are new, and those that didn't, or
-    /// not that long, before the last change.
+    /// Words, sound and grades that go on after the last picture, over nothing, and how they end with it: those that are new, and those that didn't,
+    /// or not that long, before the last change.
     static func outlasting(_ p: Project, since old: Project?) -> [String] {
         // (A picture above the main lane is one, too, when it is as wide or as high as the frame. What a group shows nobody knows without looking.)
         func seen(_ c: Comp, _ p: Project) -> Double {
@@ -392,7 +392,7 @@ enum Check {
             let was = old?.comp(c.id), pictures = seen(c, p), before = was.map { seen($0, old ?? p) } ?? 0, e = c.frame
             guard pictures > e, was?.clips != c.clips else { return nil }
             let late = c.clips.filter { k in
-                guard k.lane != 0, k.enabled, ![.adjustment, .null].contains(k.kind), k.end > pictures + e else { return false }
+                guard k.lane != 0, k.enabled, k.kind != .null, k.end > pictures + e else { return false }
                 // (A song that was there first waits for its pictures.)
                 return was?.clip(k.id).map { before > 0 && k.end - pictures > max(0, $0.end - before) + e } ?? true
             }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }

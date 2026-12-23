@@ -128,8 +128,9 @@ struct Spot {
     /// - Parameter hides: It fills the frame, so words that are there have to stay in front of it.
     static func place(_ clip: Clip, _ usual: Usual, hides: Bool = false, _ call: Call, _ f: Finder, in p: inout Project) throws -> Clip {
         guard let c = p.comp(home(call, f).id) else { return clip }
+        let given = try way(call), row = Edits.pictureEnd(c)
         var k = clip
-        var how = try way(call)
+        var how = given
         var lane = try call.lane(c)
         let t = try f.moment("at")
         var next: Clip?
@@ -137,22 +138,26 @@ struct Spot {
             // The first clip has nothing beside it, whatever was expected there. (A clip by its number was somewhere, so that is told.)
             if c.clips.isEmpty, j.text?.range(of: #"^\s*c\d+\s*$"#, options: .regularExpression) == nil { call.warn("The timeline was empty, so there was no \(Read.quoted(j)) to go \(call.has("after") ? "after" : "before").") } else { next = try f.clip(j) }
         }
-        // On the main lane there would be no picture for as long as it plays.
-        if usual == .sound, how == nil, lane == 0 || (lane == nil && next.map { $0.lane >= 0 } == true) {
-            if lane == 0 { call.warn("Sound goes below the pictures, so it is on lane -1. On the main lane the picture would be black while it plays.") }
-            (lane, how) = (-1, "connect")
-        }
+        let isBelow = Self.isBelow(usual, lane, next), wasMain = lane == 0
+        if isBelow { (lane, how) = (nil, how == "append" && t == nil && next == nil ? "append" : "connect") }
+        // “connect” moves nothing, and in the row of the main lane all that comes after it would have to make room.
+        let beside = next.map { Titles.asOne($0, c) }, start = beside.map { call.has("after") ? $0.end : $0.start } ?? t ?? 0
+        let isOver = !isBelow && how == "connect" && c.magnetic && (lane ?? beside?.lane) == 0 && (start < row - c.frame || c.lane(0).locked)
+        if isOver { lane = nil }
         if let lane { try Finder.open(lane, c, p, else: lane == 0 ? "" : " Without “lane” a free one is taken.") }
-        if let a = next.map({ Titles.asOne($0, c) }) {
-            k.lane = lane ?? a.lane
-            k.start = call.has("after") ? a.end : a.start
+        if let a = beside {
+            k.lane = lane ?? (isBelow ? -1 : isOver ? 1 : a.lane)
             how = how ?? (k.lane == a.lane ? "insert" : "connect")
+            // (Only what goes in between the two moves that clip on. All else ends where it begins.)
+            k.start = call.has("after") ? a.end : how == "append" || how == "insert" && k.lane == a.lane ? a.start : a.start - k.duration
+            if k.start < -1e-6 { call.warn("Nothing can start before 0, so it starts at 0."); k.start = 0 }
         } else if let t {
             k.start = t
             switch usual {
             case .main:
-                let end = Edits.pictureEnd(c)
-                if lane == nil, how == nil { how = t >= end - c.frame ? "append" : "connect"; k.lane = t >= end - c.frame ? 0 : 1 } else { k.lane = lane ?? (how == "connect" ? 1 : 0); how = how ?? "connect" }
+                let isLast = t >= row - c.frame
+                // (Where the main lane has gaps it starts at that time. The “end” is that of the pictures.)
+                if lane == nil, how == nil { how = isLast && (c.magnetic || Easing.key(call["at"]?.text ?? "").hasPrefix("end")) ? "append" : "connect"; k.lane = isLast ? 0 : 1; if isLast { k.start = max(t, row) } } else { k.lane = lane ?? (how == "connect" ? 1 : 0); how = how ?? "connect" }
             case .above: k.lane = lane ?? 1; how = how ?? "connect"
             case .sound: k.lane = lane ?? -1; how = how ?? "connect"
             }
@@ -165,21 +170,53 @@ struct Spot {
         }
         // (Above and below it a free lane is taken.)
         if k.lane == 0 { try Finder.open(0, c, p, else: " To lay it over the pictures instead add \"how\": \"connect\".") }
+        // (None that is hidden or muted: there it would be gone. Beside a clip it stays with that one.)
+        if lane == nil, k.lane != 0, k.lane != beside?.lane { while !Timeline.isOpen(k.lane, in: c) { k.lane += k.lane < 0 ? -1 : 1 } }
         // It is put there to be seen: where no lane was named it goes in front of what fills the frame at that time.
         if lane == nil, k.lane > 0, try [nil, "connect"].contains(way(call)), case let front = Edits.front(k.start, k.start + k.duration, p, c), front > k.lane + (how == "insert" ? 1 : 0) { (k.lane, how) = (front, "connect") }
         let want = k
         var placed: Clip
-        if how == "overwrite" { placed = Edits.overwrite(k, c.id, in: &p); Edits.tellReplaced(c, p.comp(c.id), by: placed, call) } else {
+        if how == "overwrite" { placed = try overwrite(k, call, f, in: &p) } else {
             let way = Timeline.Placement(rawValue: ["append": "append", "insert": "insert"][how ?? ""] ?? "free") ?? .free
             placed = p.edit(c.id) { Timeline.place(k, way, in: &$0) } ?? k
         }
+        if isBelow, wasMain || given != nil && given != "connect" { call.warn("Sound goes below the pictures, so it is on \(Show.lane(placed.lane)). On the main lane the picture would be black while it plays.") }
+        if isOver, wasMain { call.warn("Lane 0 is taken there, so it went to lane \(placed.lane).") }
         if t != nil || next != nil, abs(placed.start - c.snapToFrame(want.start)) > c.frame * 0.6 {
-            if placed.lane == 0, c.magnetic, want.start > placed.start { call.warn("The main lane has no gaps, so it starts right after the clip before it, at \(Show.time(placed.start)), not at \(Show.time(want.start)).") }
-            else { call.warn("\(Show.time(want.start)) is inside another clip, so it went in at the nearest cut, \(Show.time(placed.start)). Use split first to cut there, or how=connect to lay it on top.") }
+            if given == "append", placed.lane != 0 || !c.magnetic || want.start < placed.start {
+                let side = call.has("after") ? "after" : "before", time = Show.time(want.start)
+                let there: (name: String, args: [String: JSON]) = next.map { ("right \(side) \($0.id)", [side: .string($0.id)]) } ?? (placed.lane == 0 ? "over the others at \(time)" : "at \(time)", ["to": .number(want.start.tidy), "lane": placed.lane == 0 ? 1 : .null])
+                call.warn("“append” puts it at the end, so it starts at \(Show.time(placed.start)). To have it \(there.name): \(Show.call("move", .object(there.args.merging(["clip": .string(placed.id)]) { $1 }))).")
+            } else if c.clips.contains(where: { $0.lane == placed.lane && $0.start < want.start - 1e-6 && $0.end > want.start + 1e-6 }) {
+                call.warn("\(Show.time(want.start)) is inside another clip, so it went in at the nearest cut, \(Show.time(placed.start)). Use split first to cut there, or \(call.op.arg("how") == nil ? "leave out “lane”" : "how=connect") to lay it on top.")
+            } else if placed.lane == 0, c.magnetic { call.warn("The main lane has no gaps, so it starts right after the clip before it, at \(Show.time(placed.start)), not at \(Show.time(want.start)).") }
         }
         if hides { slideUnder([placed.id], from: lane ?? 1, lane == nil ? .front : .on, call, c.id, in: &p); placed = p.comp(c.id)?.clip(placed.id) ?? placed }
         if let lane, placed.lane != lane, call["lane"].map({ Read.number($0) != nil }) ?? false { call.warn("Lane \(lane) is taken there, so it went to lane \(placed.lane).") }
+        // (As the lanes are now: a clip that goes under words can get a lane of its own.)
+        if let s = unseen(placed, p.comp(c.id) ?? c, p) { call.warn(s) }
         return placed
+    }
+
+    /// Sound that was to go to the main lane, or beside a picture, goes below: there would be no picture for as long as it plays.
+    static func isBelow(_ usual: Usual, _ lane: Int?, _ next: Clip?) -> Bool { usual == .sound && (lane == 0 || lane == nil && next.map { $0.lane >= 0 } ?? false) }
+
+    /// Puts a clip over what its lane shows there. What is locked can't give way.
+    static func overwrite(_ k: Clip, _ call: Call, _ f: Finder, in p: inout Project) throws -> Clip {
+        guard let c = p.comp(f.comp.id), case let e = c.frame / 2, case let from = c.magnetic && k.lane == 0 ? Timeline.joining(k.start, in: c) : k.start else { return k }
+        let shut = c.clips.filter { $0.lane == k.lane && c.isLocked($0) && $0.start < from + k.duration - e && $0.end > from + e }
+        if !shut.isEmpty { do { _ = try f.unlocked(shut) } catch { throw CommandError("\(error) To \(k.kind == .audio ? "hear both" : "lay it over the pictures instead") use \"how\": \"connect\".") } }
+        let placed = Edits.overwrite(k, c.id, in: &p)
+        Edits.tellReplaced(c, p.comp(c.id), by: [placed], call)
+        return placed
+    }
+
+    /// Why nobody sees or hears what is put on a lane that was named, or beside a clip that is there.
+    private static func unseen(_ k: Clip, _ c: Comp, _ p: Project) -> String? {
+        let lane = c.lane(k.lane), isSound = k.kind == .audio
+        guard isSound ? lane.muted : lane.hidden else { return nil }
+        let show: [String: JSON] = ["lane": .num(k.lane), isSound ? "muted" : "hidden": false, "comp": c.id == p.main ? .null : .string(c.id)]
+        return "\(Show.big(Show.lane(k.lane))) is \(isSound ? "muted, so nobody hears" : "hidden, so nobody sees") it. To \(isSound ? "hear" : "show") it: \(Show.call("set_lane", .object(show)))."
     }
 
     /// "at": 0 on the main lane: the clips that were there go on after the new ones, and take along what lies over them.
@@ -521,6 +558,8 @@ public enum Adding {
 
     /// Where the new clips are and what that did to the video.
     static func report(_ ids: [ID], _ call: Call, _ comp: ID, _ p: Project, title: String? = nil, extra: [String: JSON] = [:]) -> CommandResult {
+        // (They are where they are, whichever composition was asked for.)
+        let comp = p.comps.first { c in ids.contains { c.clip($0) != nil } }?.id ?? comp
         guard let c = p.comp(comp) else { return CommandResult("Done.") }
         let clips = ids.compactMap { c.clip($0) }
         // What a title says stands for it: it is what gets another color or other words.
@@ -597,10 +636,11 @@ public enum Adding {
                 if let l = last, let was = p.comp(comp)?.clip(l) {
                     // The next ones follow the first, wherever that went.
                     k.lane = was.lane; k.start = was.end
-                    if k.lane > 0, !call.has("lane"), let c = p.comp(comp) { k.lane = max(k.lane, Edits.front(k.start, k.start + k.duration, p, c)) }
+                    let replaces = try Spot.way(call) == "overwrite" && !Spot.isBelow(m.kind == .audio ? .sound : .main, call.lane(f.comp), (call["after"] ?? call["before"]).flatMap { try? f.clip($0) })
+                    if k.lane > 0, !call.has("lane"), !replaces, let c = p.comp(comp) { k.lane = max(k.lane, Edits.front(k.start, k.start + k.duration, p, c)) }
                     // (On other lanes than the main one nothing gives way, unless that was asked for: captions stay with their pictures.)
                     let free = try k.lane != 0 && ["connect", nil].contains(Spot.way(call)) || k.lane != 0 && Timeline.isFree(k.lane, k.start, k.end, in: p.comp(comp) ?? f.comp)
-                    placed = p.edit(comp) { Timeline.place(k, free ? .free : .insert, in: &$0) } ?? k
+                    placed = try replaces ? Spot.overwrite(k, call, f, in: &p) : p.edit(comp) { Timeline.place(k, free ? .free : .insert, in: &$0) } ?? k
                     if hides, m.kind != .audio, placed.lane != was.lane || !call.has("lane") { Spot.slideUnder(ids + [placed.id], from: call.has("lane") ? was.lane : 1, call.has("lane") ? .on : .front, call, comp, in: &p); placed = p.comp(comp)?.clip(placed.id) ?? placed }
                 } else { placed = try Spot.place(k, m.kind == .audio ? .sound : .main, hides: hides && m.kind != .audio, call, f, in: &p) }
                 last = placed.id
@@ -614,11 +654,16 @@ public enum Adding {
                 }
                 bars(placed, m, before.comp(comp) ?? f.comp, p, call)
                 // What is laid on top hides what is below; people mean that less often than it happens.
-                if placed.lane > 0, m.kind != .audio, hides, Timeline.lane(0, of: f.comp).contains(where: { $0.start < placed.end - 1e-6 && $0.end > placed.start + 1e-6 }) {
+                if placed.lane > 0, m.kind != .audio, hides, p.comp(comp)?.lane(placed.lane).hidden != true, Timeline.lane(0, of: f.comp).contains(where: { $0.start < placed.end - 1e-6 && $0.end > placed.start + 1e-6 }) {
                     call.warn("\(placed.label) lies on top and hides the main lane from \(Show.time(placed.start)) to \(Show.time(placed.end)). For a small picture in the picture set “scale” and “position”; to put it between the other clips use \"how\": \"insert\".")
                 }
                 f = Finder(project: p, comp: p.comp(comp) ?? f.comp, open: call.open, call: call)
                 placed = p.comp(comp)?.clip(placed.id) ?? placed
+            }
+            // (Several that were put over others took together what they did.)
+            if ids.count > 1, try Spot.way(call) == "overwrite", let old = was.comp(comp) {
+                call.hush(to: call.warnings.filter { w in !ids.contains { w.hasPrefix("\($0) replaced ") } })
+                Edits.tellReplaced(old, p.comp(comp), by: ids.compactMap { p.comp(comp)?.clip($0) }, call)
             }
             try finish(ids, more, call, comp, in: &p)
             // The same once more on top of itself: nobody sees it, and a song is only louder. (On another lane it is meant, unless its lane was taken.)
@@ -712,6 +757,7 @@ public enum Adding {
             var k = Edits.clip(m, id: p.newID("c"), f.comp)
             try volume(&k, m, call, f)
             k.start = at
+            while !Timeline.isOpen(k.lane, in: f.comp) { k.lane -= 1 }
             let over = k.end - end
             if over > f.comp.frame { k.duration = f.comp.snapToFrame(end - at); call.warn("\(m.label) ends with the pictures; the file goes on for \(Show.seconds(over)).") }
             let placed = p.edit(comp) { Timeline.place(k, .free, in: &$0) } ?? k
@@ -1021,7 +1067,7 @@ public enum Adding {
 
     /// Something that fills the frame above the main lane hides what plays there.
     private static func covers(_ k: Clip, _ name: String, _ c: Comp, both: Bool, _ call: Call) {
-        guard k.lane > 0, Timeline.lane(0, of: c).contains(where: { !Timeline.isGap($0) && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 }) else { return }
+        guard k.lane > 0, !c.lane(k.lane).hidden, Timeline.lane(0, of: c).contains(where: { !Timeline.isGap($0) && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 }) else { return }
         let way = both ? " To see both: \(Show.call("set", ["clip": .string(k.id), "set": ["blend": "screen", "opacity": 60]]))." : ""
         call.warn("\(name) fills the frame, so it hides the main lane from \(Show.time(k.start)) to \(Show.time(min(k.end, Edits.pictureEnd(c)))).\(way)\(call.otherwise("To show it between the clips instead", "\(call.op.name) with “after” and a clip of the main lane", made: [k.id]))")
     }
@@ -1149,7 +1195,7 @@ public enum Adding {
         let faint = Settings.read(settings, def, note: { _ in }).contains { $0.spec.id == "mix" && (Read.number($0.value).map { $0.value > 0 && $0.value < ($0.unit != "%" && $0.value <= 1 ? 1 : 100) } ?? false) }
         let clear = faint || settings.values.contains { ["clear", "none", "transparent"].contains(Easing.key($0.text ?? "")) } || own.contains { ["opacity", "blend", "scale", "size"].contains(Easing.key($0.name)) }
         // One that would hide the video follows it, unless it is told where to go.
-        let follows = filling.contains(def.id) && !clear && !call.has("at") && !call.has("lane") && !call.has("how")
+        let follows = try filling.contains(def.id) && !clear && !call.has("lane") && (Spot.way(call).map { $0 != "connect" } ?? !call.has("at"))
         let (id, said, comp, new, old): (ID, String, ID, Project, Clip?) = try call.edit { p in
             let was = p, told = call.warnings, f = try call.finder(p), c = Spot.home(call, f), end = Edits.pictureEnd(c), empty = c.clips.isEmpty || end == 0, at = try f.moment("at")
             // "lane": 0 is filled in without a thought. What can be seen through belongs over the picture that is there at that time, not after the last one.

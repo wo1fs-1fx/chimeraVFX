@@ -88,19 +88,19 @@ enum Edits {
         if !all.isEmpty { call.warn("Because of that others moved as well: \(all.prefix(3).map { "\($0.name) to \(Show.time($0.start))" }.joined(separator: ", "))\(all.count > 3 ? " and \(all.count - 3) more" : "").") }
     }
 
-    /// Says what a clip that was put over others took from them.
-    static func tellReplaced(_ was: Comp, _ now: Comp?, by k: Clip, _ call: Call) {
-        guard let now, case let e = now.frame / 2 else { return }
-        let row = was.clips.filter { $0.lane == k.lane }.sorted { $0.start < $1.start }, gone = row.filter { now.clip($0.id) == nil }.map(\.label)
+    /// Says what clips that were put over others took from them.
+    static func tellReplaced(_ was: Comp, _ now: Comp?, by new: [Clip], _ call: Call) {
+        guard let now, case let e = now.frame / 2, let lane = new.first?.lane else { return }
+        let row = was.clips.filter { $0.lane == lane }.sorted { $0.start < $1.start }, gone = row.filter { now.clip($0.id) == nil }.map(\.label)
         let cut: [String] = row.compactMap { o in
             guard let n = now.clip(o.id), case let head = n.start - o.start, case let tail = o.end - n.end else { return nil }
             // (Of one that was cut in the middle the second part is a new clip.)
-            if let x = now.clips.first(where: { $0.id != k.id && $0.lane == k.lane && was.clip($0.id) == nil && $0.start > n.end && abs($0.end - o.end) < e }) { return "\(Show.seconds(tail - x.duration)) of \(o.label), which goes on after it as \(x.id)" }
+            if let x = now.clips.first(where: { x in !new.contains { $0.id == x.id } && x.lane == lane && was.clip(x.id) == nil && x.start > n.end && abs(x.end - o.end) < e }) { return "\(Show.seconds(tail - x.duration)) of \(o.label), which goes on after \(new.count == 1 ? "it" : "them") as \(x.id)" }
             return tail > e ? "the last \(Show.seconds(tail)) of \(o.label)" : head > e ? "the first \(Show.seconds(head)) of \(o.label)" : nil
         }
         // (What is gone comes first: “the last 1 s of c2, c4” could be of both.)
         let all = (gone.count > 4 ? Array(gone.prefix(3)) + ["\(gone.count - 3) more clips"] : gone) + cut
-        if !all.isEmpty { call.warn("\(k.id) replaced \(Read.list(all)).") }
+        if !all.isEmpty { call.warn("\(Show.ids(new.map(\.id))) replaced \(Read.list(all)).") }
     }
 
     /// Says what plays at once now, or lies in front of another: of two that came one after the other the first stayed whole, and the second closed up.
