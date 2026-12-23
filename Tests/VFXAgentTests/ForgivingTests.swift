@@ -9,6 +9,13 @@ import VFXCore
     @Test func framesInWords() throws {
         #expect(Format.size("vertical (1080x1920)")! == (1080, 1920) && Format.size("landscape (1920×1080)")! == (1920, 1080))
         #expect(Format.size("4K 9:16")! == (2160, 3840) && Format.size("Full HD portrait")! == (1080, 1350) && Format.size("720p vertical")! == (720, 1280))
+        for (s, w, h) in [("9x16", 1080, 1920), ("16 x 9", 1920, 1080), ("9 by 16", 1080, 1920), ("4x5", 1080, 1350), ("1x1", 1080, 1080), ("21x9", 2560, 1080), ("3:2", 1620, 1080), ("2.39:1", 2582, 1080)] { #expect(Format.size(s).map { [$0.w, $0.h] } == [w, h], "\(s)") }
+        #expect(Format.size("10x10") == nil && Format.size("9/10") == nil && Format.size("1:30") == nil)
+        for (s, fps, rest) in [("1080p60", 60, "1080p"), ("1080p60fps", 60, "1080p"), ("1080p24p", 24, "1080p"), ("1080p at 60 fps", 60, "1080p"), ("4K @ 30", 30, "4K"), ("1920x1080@24", 24, "1920x1080"), ("vertical, 60 fps", 60, "vertical"), ("16:9 23.976 fps", 23.976, "16:9"), ("60 fps", 60, "")] { #expect(Format.rate(s).map { $0 == (fps, rest) } == true, "\(s)") }
+        for s in ["1080p", "1080p 16:9", "1080p 10-bit", "1080p 25%", "1080p 24 MB", "1920x1080", "30"] { #expect(Format.rate(s) == nil, "\(s)") }
+        let b = Bench(), r = b.ok(["op": "create_project", "name": "Fast", "format": "1080p60"])
+        #expect(r.message.contains("1920×1080, 60 fps") && b.ok(["op": "update_project", "project": "fast", "format": "vertical, 25 fps"]).message == "Changed frame 1920×1080 → 1080×1920; 60 → 25 fps.")
+        #expect(b.ok(["op": "create_project", "name": "Slow", "format": "1080p60", "fps": 24]).warnings == ["“fps” is 24, so the 60 in “1080p60” was left out."])
         #expect(Format.size("youtube shorts")! == (1080, 1920) && Format.size("very big") == nil && Format.size("big wide one")! == (1920, 1080))
     }
 
@@ -257,11 +264,21 @@ import VFXCore
             }
         }
         #expect(try t.clip(k).effects.isEmpty && !t.ok(["op": "add_effect", "clip": .string(k), "effect": "slowmo", "settings": ["speed": 0.25]]).all.contains("0.5"))
-        // Beside an effect each goes its own way.
-        t.ok(["op": "add_effect", "clip": .string(k), "effect": "reverse, vhs, fade in"])
-        #expect(try t.clip(k).reversed && t.clip(k).effects.map(\.type) == ["vhs"] && t.clip(k).prop("opacity").keys.count == 2)
         t.ok(["op": "set", "clip": .string(k), "muted": true]); t.ok(["op": "set_effect", "clip": .string(k), "effect": "mute", "enabled": false])
         #expect(try !t.clip(k).muted)
+    }
+
+    /// Several names in one text are several things, and each goes its own way: effects, movements, properties.
+    @Test func severalNamesInOne() throws {
+        let b = try Bench.trip(), k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        for (names, effects, opacity) in [("vhs and glow", ["vhs", "glow"], []), ("film grain and vignette", ["filmGrain", "vignette"], []), ("black and white", ["blackWhite"], []), ("reverse, vhs + fade in", ["vhs"], [0, 100]), ("fade, vhs", ["vhs"], [0, 100]),
+                                          ("fade in and out", [], [0, 100, 100, 0]), ("vhs, vhs", ["vhs"], []), ("brightness, contrast", ["colorAdjust"], [])] as [(String, [String], [Double])] {
+            let r = b.ok(["op": "add_effect", "clip": .string(k), "effect": .string(names), "settings": names == "brightness, contrast" ? ["brightness": 20, "contrast": 10] : [:]]), c = try b.clip(k)
+            #expect(c.effects.map(\.type) == effects && c.prop("opacity").keys.map(\.v.number) == opacity && c.reversed == names.hasPrefix("reverse"), "\(names): \(r.all)")
+            #expect(!r.all.contains("already") && r.all.contains("was put on once") == (names == "vhs, vhs"), "\(r.all)")
+            if names == "fade in and out" { b.ok(["op": "remove_effect", "clip": .string(k), "effect": .string(names)]); #expect(try b.clip(k).prop("opacity").keys.isEmpty); b.ok(["op": "undo"]) }
+            b.ok(["op": "undo"])
+        }
     }
 
     /// What add_effect made a movement or a property of comes off with remove_effect as well.

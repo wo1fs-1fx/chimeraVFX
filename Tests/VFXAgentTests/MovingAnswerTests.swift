@@ -126,6 +126,18 @@ import VFXCore
     }
 
     /// Words that appear one letter after the other are no keyframes for the words.
+    @Test func transparencyIsTheOtherWayRound() throws {
+        let b = try Bench.colors()
+        func keys(_ call: [String: JSON]) throws -> [[Double]] {
+            defer { b.ok(["op": "undo"]) }
+            b.ok(.object(call.merging(["clip": "c1"]) { a, _ in a }))
+            return try b.clip("c1").prop("opacity").keys.map { [$0.t, $0.v.number] }
+        }
+        let all = try [keys(["op": "animate", "property": "transparency", "from": 0, "to": 100, "start": 0, "end": 1]), keys(["op": "animate", "property": "transparency", "from": 0, "to": 1, "start": 0, "end": 1]),
+                       keys(["op": "animate", "property": "transparency", "keyframes": [["time": 0, "value": "30%"], ["time": 1, "value": 0.5]]]), keys(["op": "set", "at": 1, "set": ["transparency": 70]])]
+        #expect(all == [[[0, 100], [1, 0]], [[0, 100], [1, 0]], [[0, 70], [1, 50]], [[0, 100], [1, 30]]])
+    }
+
     @Test func wordsThatAppear() throws {
         let (b, _) = try film(), id = b.ok(["op": "add_text", "text": "Hello world", "at": 1, "duration": 3]).clip, clip = JSON.string(id)
         #expect(b.ok(["op": "animate", "clip": clip, "property": "text", "from": "", "to": "Hello world", "duration": 1]).warnings.contains { $0.contains("“reveal”") })

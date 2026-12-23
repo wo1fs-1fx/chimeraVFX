@@ -116,6 +116,18 @@ import VFXCore
         #expect(!b.ok(["op": "delete_clips", "clip": "a"]).warnings.contains { $0.contains("what was deleted") })
     }
 
+    /// The video is muted then, and what is set on it isn't heard.
+    @Test func soundIsSetWhereItIs() throws {
+        let b = try film()
+        func notes(_ clip: String, _ set: JSON) -> [String] { let r = b.ok(["op": "set", "clip": .string(clip), "set": set]); b.ok(["op": "undo"]); return r.warnings.filter { $0.contains("heard") || $0.contains("is muted") } }
+        #expect(notes("b", ["volume": 50]) == [#"b “Clip b” is muted, and its sound is s “Clip s”. To set that: set {"clip": "s", "set": {"volume": 50}}."#])
+        #expect(notes("b", ["muted": false]) == [#"s “Clip s” is the sound of b, too, so it is heard twice now. To hear it once: set {"clip": "b", "set": {"muted": true}}."#])
+        for (clip, set) in [("b, s", ["volume": 50]), ("all", ["volume": 50]), ("s", ["volume": 50]), ("a", ["volume": 50]), ("a", ["muted": true]), ("b", ["opacity": 50])] as [(String, JSON)] { #expect(notes(clip, set).isEmpty, "\(clip) \(set.string())") }
+        #expect(b.ok(["op": "set", "clip": "b", "set": ["muted": true]]).all.contains(#"set {"clip": "s", "set": {"muted": true}}"#))
+        b.ok(["op": "set", "clip": "a", "set": ["muted": true]])
+        #expect(notes("a", ["volume": 50]) == [#"a “Clip a” is muted, so nothing of that is heard. To switch the sound on: set {"clip": "a", "set": {"muted": false}}."#])
+    }
+
     @Test func titlesStayWhole() throws {
         let b = try film()
         // Times are those of the whole title, whichever part is named: an outline shows only those.
@@ -182,12 +194,34 @@ import VFXCore
         b.ok(["op": "set", "clip": "s", "set": ["link": "none"]])
         b.ok(["op": "delete_range", "from": 6, "to": 7, "keep": "s, t"])
         #expect(try b.row(-1) == "s 4-8" && b.row().hasPrefix("a 0-4, b 4-6, ") && b.comp.duration == 11)
+        // Two sounds that belong to two pictures are named together, and both calls lead somewhere.
+        let w = try film(), own = w.ok(["op": "detach_audio", "clip": "a"]).clip, all: JSON = ["op": "delete_range", "from": 3.5, "to": 4.5, "keep": "audio"]
+        w.no(all, "\(own) “Clip a”", "s “Clip s”", "belong to a “Clip a” and b “Clip b” on the main lane, which would be cut there, so they can't stay whole.", #"To cut all of them: delete_range {"from": 3.5, "to": 4.5}."#)
+        for id in ["s", own] { w.ok(["op": "set", "clip": .string(id), "set": ["link": "none"]]) }
+        w.ok(all)
         // Over the main lane the picture can stay with its sound, and that is said.
         let v = try film()
         v.ok(["op": "move", "clip": "b", "lane": 3, "to": 4])
         let both = v.ok(["op": "delete_range", "from": 6, "to": 6.5, "keep": "audio"])
         try check(v, pairs: 1, "kept with its sound")
         #expect(try v.row(3) == "b 4-8" && both.warnings.contains("b “Clip b” belongs to what “keep” names and stayed whole, too."), "\(both.all)")
+    }
+
+    /// A sound that is locked stays when its picture is changed, and that is said, also at the end of a batch. Where it would have to be cut it is
+    /// unlocked first.
+    @Test func aLockedSoundStays() throws {
+        let b = try film(), said = "s “Clip s” belongs to b “Clip b” and is locked, so it stayed as it was."
+        b.ok(["op": "set", "clip": "s", "set": ["locked": true]])
+        let s = try b.clip("s")
+        for json in [["op": "trim", "clip": "b", "duration": 2], ["op": "set", "clip": "b", "set": ["speed": 2]], ["op": "set", "clip": "b", "set": ["in": 1, "duration": 2]], ["op": "batch", "ops": [["op": "trim", "clip": "b", "duration": 2]]]] as [JSON] {
+            let r = b.ok(json)
+            #expect(try b.clip("s") == s && r.warnings.contains(said), "\(json.string()): \(r.all)")
+            b.ok(["op": "undo"])
+        }
+        #expect(!b.ok(["op": "set", "clip": "b", "set": ["opacity": 50]]).warnings.contains(said))
+        b.no(["op": "delete_range", "from": 6, "to": 7, "keep": "s"], #"To cut both: set {"clip": "s", "set": {"locked": false}}, then delete_range {"from": 6, "to": 7}."#)
+        #expect(!b.ok(["op": "delete_range", "from": 1, "to": 2]).warnings.contains(said))
+        try check(b, pairs: 1, "cut before them")
     }
 
     /// Sound is taken off once: a second time it would be twice as loud.

@@ -151,8 +151,14 @@ struct Echo {
         }
     }
 
-    /// Looks at an answer before it goes out. `read` tells what there is in a project, `from` when the call came in.
-    mutating func hear(_ op: Op, _ args: [String: JSON], _ heard: CommandResult, from: Date? = nil, at moment: Date = Date(), read: (ID) -> CommandResult) -> CommandResult {
+    private static func key(_ op: Op, _ args: [String: JSON]) -> String { op.name + JSON.object(args.filter { $0.key != "op" }).string() }
+
+    /// The project in which this same call did something just before. Whether somebody else has changed it since is only to be seen before it is sent.
+    func again(_ op: Op, _ args: [String: JSON]) -> ID? { past[Echo.key(op, args)].flatMap { $0.done > 0 && $0.at == changes(in: $0.project) ? $0.project : nil } }
+
+    /// Looks at an answer before it goes out. `read` tells what there is in a project, `from` when the call came in, and `left` when the project it did
+    /// something in before was changed last then.
+    mutating func hear(_ op: Op, _ args: [String: JSON], _ heard: CommandResult, from: Date? = nil, left: Double? = nil, at moment: Date = Date(), read: (ID) -> CommandResult) -> CommandResult {
         var r = heard
         calls += 1
         past = past.filter { calls - $0.value.call <= Echo.recent && moment.timeIntervalSince($0.value.when) < Echo.fresh }
@@ -187,7 +193,7 @@ struct Echo {
             brought = (id, had + paths.filter { !had.contains($0) })
         }
         // (A batch that makes a project makes another one each time.)
-        let key = op.name + JSON.object(args.filter { $0.key != "op" }).string(), makes = op.name == "batch" && isNew, old = past[key].flatMap { r.project == nil || makes || [nil, id].contains($0.project) ? $0 : nil }
+        let key = Echo.key(op, args), makes = op.name == "batch" && isNew, old = past[key].flatMap { r.project == nil || makes || [nil, id].contains($0.project) ? $0 : nil }
         let reads = op.use != .changes && op.name != "batch", idle = r.ok && r.message.hasPrefix("Nothing ") && !r.message.hasPrefix(CommandEngine.still)
         let same = old.map { $0.answer.message == r.message && $0.answer.picture == r.picture && $0.answer.ok == r.ok } ?? false, still = old.map { $0.at == changes(in: $0.project) } ?? false
         // The words don't tell it: of two changes that take turns each is answered the same every time. (An app from before may not say what changed.)
@@ -220,13 +226,11 @@ struct Echo {
         }
         // (With another frame it was changed again, and redo has nothing any more.)
         if op.name == "create_project", did, let id, let v = r.data["version"], let b = back, b.clips { r.warnings.append("What you took back before is kept as an earlier version. To have it back: \(Show.call("versions", ["project": .string(id), "restore": v])).") }
-        /// Whether what an earlier call did is still in the log. (The person at the app, or another agent, can have taken it back. The times there are whole seconds.)
-        func stands(_ p: Past) -> Bool {
-            guard let s = p.step, let l = p.project.flatMap({ read($0).data["times"]?.array })?.compactMap(\.double).dropLast(did && p.project == id ? 1 : 0) else { return true }
-            return l.count > 28 && l.first ?? 0 > s.from - 1.01 || l.contains { $0 > s.from - 1.01 && $0 < s.to + 0.01 }
-        }
-        let taken = did && still && old.map { $0.done > 0 && !stands($0) } ?? false
-        let times = same && !did ? (old?.times ?? 0) + 1 : 1, sent = still && !taken ? (old?.sent ?? 0) + 1 : 1, done = (still && !taken ? old?.done ?? 0 : 0) + (did ? 1 : 0)
+        /// Whether the project was as that call left it, by the time of its last change. (The person at the app, or another agent, can have taken it back or
+        /// made something else of it. In the file there are whole seconds.)
+        func stands(_ p: Past, _ time: Double?) -> Bool { time.flatMap { t in p.step.map { t > $0.from - 1.01 && t < $0.to + 0.01 } } ?? true }
+        let anew = did && still && old.map { $0.done > 0 && !stands($0, left) } ?? false
+        let times = same && !did ? (old?.times ?? 0) + 1 : 1, sent = still && !anew ? (old?.sent ?? 0) + 1 : 1, done = (still && !anew ? old?.done ?? 0 : 0) + (did ? 1 : 0)
         past[key] = Past(answer: r, project: id, times: times, sent: sent, done: done, at: changes(in: id), call: calls, when: moment, step: did ? ((from ?? moment).timeIntervalSince1970, moment.timeIntervalSince1970) : still ? old?.step : nil)
         /// Whether the last changes of it are all by the one who asks. (Undo takes back what others did as well.)
         func own(_ n: Int) -> Bool { id.flatMap { read($0).data["authors"]?.strings }?.suffix(n).allSatisfy { $0 == who } ?? false }
@@ -234,12 +238,11 @@ struct Echo {
         func deleted(_ clip: ID) -> Past? { past.values.first { $0.project == id && $0.answer.ok && !$0.undone && $0.answer.data["deleted"]?.strings?.contains(clip) == true } }
         // Whoever deletes a clip and goes on with it is told where it went.
         if !r.ok, let c = r.message.range(of: #"(?<=There is no clip “)c\d+(?=”)"#, options: [.regularExpression, .caseInsensitive]).map({ r.message[$0].lowercased() }), let x = deleted(c) {
-            r.message += "\nYou deleted \(c) before.\(x.at == changes(in: id) && own(1) && stands(x) ? " To have it back: undo." : " What is added new has a new id.")"
+            r.message += "\nYou deleted \(c) before.\(x.at == changes(in: id) && own(1) && stands(x, id.flatMap { read($0).data["modified"]?.double }) ? " To have it back: undo." : " What is added new has a new id.")"
             return r
         }
-        guard let old, same || !reads else { return r }
+        guard let old, !anew, same || !reads else { return r }
         var out = r
-        if taken { out.warnings.insert("You did exactly this before, and it was taken back since.", at: 0); return out }
         // (The same words can stand for another video. Only when nothing but that one step was taken back is it the same.)
         if r.ok, old.undone { out.warnings.insert("You did exactly this before and took it back.\(same && old.alone && changes(in: id) == old.at + (did ? 2 : 1) ? " It came out the same this time." : "")", at: 0); return out }
         // Deleting twice: that it is gone was the wish. (What could go on the empty timeline now is what was deleted.)
@@ -256,7 +259,7 @@ struct Echo {
             return CommandResult("That is done: the same call took it away before.\(rest ?? "")", project: r.project)
         }
         // The end is there already, or nothing is left after it: once more it can't be done, but it is. (Read as a failure, it was done in another way as well.)
-        if !r.ok, old.answer.ok, still, old.done > 0, own(1), stands(old), let id {
+        if !r.ok, old.answer.ok, still, old.done > 0, own(1), let id, stands(old, read(id).data["modified"]?.double) {
             past[key]?.answer = old.answer
             let now = read(id), done = "That is done: the same call did it before."
             return isEmpty ? CommandResult("\(done) \(now.data["next"]?.text ?? "")", project: r.project) : Echo.onwards(CommandResult(done, project: r.project), true, sent, id, now)
@@ -272,7 +275,9 @@ struct Echo {
             if Echo.making.contains(op.name), let c = old.answer.data["clip"]?.text, r.data["clip"]?.text != c, deleted(c) != nil {
                 // Adding, deleting, adding the same once more: that could go on for ever. (What is wrong is only said with the call that puts it right.)
                 out.message = "You added exactly this before and deleted it (\(c)). \(id.flatMap { Echo.wrong(read($0).warnings.filter { $0.contains(" → ") }) } ?? Echo.end)\n\(r.message)"
-            } else if done > 1, !["create_project", "import_media"].contains(op.name), !r.warnings.contains(where: { $0.contains("took their place") }) {
+            } else if done > 1, op.name == "cut_to_beat" && r.warnings.contains(where: { $0.contains("took their place") }) || args.contains(where: { op.arg($0.key)?.name == "replace" && $0.value.bool == true }) {
+                out.warnings.insert("You sent exactly this just before. This took the place of that, so it is there once. Go on with something else.", at: 0)
+            } else if done > 1, !["create_project", "import_media"].contains(op.name) {
                 // The last clip, deleted twice, was two clips. (One way to put it right. With another one beside it both are taken, and nothing is left.)
                 out.warnings.removeAll { $0.contains(" twice now") || $0.contains(" times now") }
                 let more = min(done - 1, 30)

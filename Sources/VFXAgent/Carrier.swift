@@ -25,6 +25,8 @@ public enum Carrier {
         return Finder.slot(name, k, note: { _ in }).map { $0.owner == .clip && (places + ["opacity"]).contains($0.spec.id) } ?? false
     }
 
+    static func fades(_ name: String, _ title: [Clip]) -> Bool { Titles.main(title).flatMap { Finder.slot(name, $0, note: { _ in }) }.map { $0.owner == .clip && $0.spec.id == "opacity" } ?? false }
+
     /// `f` gets a clip that stands for the title; what it does to that is done to all of it. With `seen` numbers for its place and size are meant as
     /// those of that clip of the title, the way get_clip shows them. Else its place is the title's middle.
     static func change<R>(_ title: [Clip], seen named: Clip? = nil, _ comp: ID, _ call: Call, in p: inout Project, _ f: (Clip, inout Project) throws -> R) throws -> R {
@@ -114,6 +116,37 @@ public enum Carrier {
         return r
     }
 
+    /// The opacity of a title at one moment. Each of its clips has its own: all that can be seen are as strong then, and before and after that each goes on
+    /// as it did. `f` sets it on the one that says most, which has the time of the title for that.
+    static func moment<R>(_ title: [Clip], _ comp: ID, _ call: Call, in p: inout Project, at time: (Clip) throws -> Double, _ f: (Clip, inout Project) throws -> R) throws -> R {
+        guard let c = p.comp(comp), case let rest = title.filter({ !isOne($0) }), let main = Titles.main(rest) ?? rest.first,
+              let from = rest.map(\.start).min(), let to = rest.map(\.end).max() else { throw CommandError("That title isn't there any more.") }
+        let shut = Titles.seen(rest, c).filter { $0.locked || c.lane($0.lane).locked }, strong = full(main.prop("opacity"))
+        if !shut.isEmpty { call.warn("\(Finder.some(shut)) \(shut.count == 1 ? "is" : "are") locked and stayed as \(shut.count == 1 ? "it was" : "they were").") }
+        var s = main, tried = p
+        // (Where it begins and ends the title does.)
+        if var q = s.props["opacity"] {
+            for i in q.keys.indices { let t = q.keys[i].t; q.keys[i].t = t < 0.001 ? 0 : t > main.duration - 0.001 ? to - from : t + main.start - from }
+            s.props["opacity"] = q
+        }
+        s.start = from; s.duration = to - from
+        Edits.change(main.id, comp, in: &tried) { $0 = s }
+        let t = try time(s), ease = try Motion.curve("easyEase"), r = try f(s, &tried)
+        guard let new = tried.comp(comp)?.clip(main.id)?.prop("opacity") else { return r }
+        for k in Titles.seen(rest, c) where !shut.contains(where: { $0.id == k.id }) {
+            var q = k.prop("opacity")
+            let own = full(q), at = (from + t - k.start).clamped(0, k.duration), v = new.keyed(at: t, path: false).number * own / strong
+            // One that comes later than the main words, or goes sooner, does that in its own way.
+            if q.keys.count > 1, from + t < k.start && k.start > main.start + 0.05 && q.keys[0].t < 0.05 || from + t > k.end && k.end < main.end - 0.05 && q.keys[q.keys.count - 1].t > k.duration - 0.05 { continue }
+            q.value = .number(own)
+            if q.keys.isEmpty, at > 0.001, new.keys.count > 1 { q.setKey(0, q.value, path: false) }
+            let had = q.keyIndex(at: at) != nil, i = q.setKey(at, .number(min(100, v)), path: false)
+            if !had, i > 0 { q.setCurve(i - 1, ease, path: false) }
+            Edits.change(k.id, comp, in: &p) { $0.props["opacity"] = q }
+        }
+        return r
+    }
+
     private static func shifted(_ e: Effect, _ by: Double) -> Effect { var e = e; for id in e.params.keys { e.params[id]?.shiftKeys(by: by) }; return e }
 
     /// The animated effects that all of these clips have alike, in the time of the title, with the id that each has on every clip. They are called as a
@@ -192,6 +225,9 @@ public enum Carrier {
         }
     }
 
+    /// How strong a clip is where it doesn't fade.
+    private static func full(_ q: Prop) -> Double { let n = q.keys.map(\.v.number).max() ?? 0; return n > 0 ? n : q.value.number > 0 ? q.value.number : 100 }
+
     /// The title fades. What a clip of it does in that time gives way; before and after, it goes on as far as the title can be seen then. A clip that
     /// comes later or goes sooner fades in the time it has.
     private static func faded(_ own: Prop, by q: Prop, late: Double, long: Double, seed: ID) -> Prop {
@@ -210,8 +246,7 @@ public enum Carrier {
                 out.keys = own.keys.map { scaled($0, f) }
                 out.value = .number(own.value.number * f)
             } else {
-                let full = (own.keys.map(\.v.number).max() ?? own.value.number) / 100
-                var new = q.keys.map { k in var k = scaled(k, full); k.t -= late; return k }
+                var new = q.keys.map { k in var k = scaled(k, full(own) / 100); k.t -= late; return k }
                 new[0].t = a; new[new.count - 1].t = b
                 new = new.enumerated().filter { $0.offset == 0 || $0.offset == new.count - 1 || $0.element.t > a + 0.001 && $0.element.t < b - 0.001 }.map(\.element)
                 out.keys = own.keys.filter { $0.t < a - 0.001 }.map { scaled($0, start) } + new + own.keys.filter { $0.t > b + 0.001 }.map { scaled($0, end) }
