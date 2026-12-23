@@ -862,6 +862,18 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(s.kind == .audio && s.hasAudio && abs(s.duration - 1) < 1e-3 && s.width == 0 && s.codec == "uncompressed sound")
         #expect(pool.frame(s, project: "p", at: 0, viewer: "v", longSide: 0) == nil)
 
+        // A copy is known without being opened: that could take seconds. If it is of another size after all, it is looked at.
+        try FileManager.default.createDirectory(at: stage.file("copies"), withIntermediateDirectories: true)
+        for (old, other, u) in [(m, s, stage.file("copies/Copy.v3.mp4")), (s, m, stage.file("copies/sound 2.wav"))] {
+            try FileManager.default.copyItem(atPath: old.path, toPath: u.path)
+            var seen = try MediaProbe.inspect(u), told = try MediaProbe.copy(u, of: old), odd = old
+            #expect(seen.bookmark != nil && told.bookmark != nil)
+            (seen.bookmark, told.bookmark, odd.duration) = (nil, nil, 99)
+            #expect(told == seen && told.id.isEmpty && told.name == u.deletingPathExtension().lastPathComponent)
+            #expect(try MediaProbe.copy(u, of: odd).duration == 99)
+            #expect(try MediaProbe.copy(u, of: other).kind == old.kind)
+        }
+
         func problem(_ url: URL) -> String { do { _ = try MediaProbe.inspect(url); return "" } catch { return "\(error)" } }
         #expect(problem(stage.file("nothing.mp4")).contains("There is no file at"))
         #expect(problem(stage.folder).contains("is a folder"))
