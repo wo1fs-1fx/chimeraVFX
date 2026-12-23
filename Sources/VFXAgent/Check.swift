@@ -281,7 +281,8 @@ enum Check {
     private static func hidden(_ p: Project, _ c: Comp) -> [Item] {
         var found: [(over: Clip, words: [Clip])] = []
         for k in c.clips.filter({ isText($0, c) }).prefix(400) {
-            guard let m = c.clips.first(where: { $0.lane > k.lane && hides($0, at: settled(k), p, c) }) else { continue }
+            // (A flash is over before anybody misses a word.)
+            guard let m = c.clips.first(where: { $0.lane > k.lane && min($0.end, k.end) - max($0.start, k.start) > k.duration * 0.4 && hides($0, at: settled(k), p, c) }) else { continue }
             if let i = found.firstIndex(where: { $0.over.id == m.id }) { found[i].words.append(k) } else { found.append((m, [k])) }
         }
         return found.map { m, list in

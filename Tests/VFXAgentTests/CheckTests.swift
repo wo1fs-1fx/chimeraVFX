@@ -152,6 +152,9 @@ import VFXCore
         #expect(sheet.contains("1. 0:01.00 \(id) “beach”\n"), "\(sheet)")
         b.ok(["op": "move", "clip": .string(id), "lane": 2])
         #expect(try b.clip(id).lane == 2 && b.clip("c6").lane == 3 && !lines(b).contains("can't be seen"))
+        // A flash in the middle of the word is over before anybody misses it.
+        b.ok(["op": "add_solid", "color": "white", "at": 0.95, "duration": 0.1, "lane": 9])
+        #expect(!lines(b).contains("can't be seen"), "\(lines(b))")
         // At another time it goes under the words there, too; and what stays where it is hasn't moved.
         b.ok(["op": "add_text", "text": "Later", "at": 5, "duration": 1, "lane": 2])
         b.ok(["op": "move", "clip": .string(id), "to": 5])
