@@ -261,7 +261,7 @@ public final class CommandEngine: @unchecked Sendable {
     }
 
     private func steps(_ list: [JSON], _ call: Call, _ draft: Draft, all: Bool) throws -> CommandResult {
-        var refs = References(), lines: [String] = [], warnings: [String] = [], data: [JSON] = [], picture: Data?, failed = 0
+        var refs = References(), lines: [String] = [], warnings: [String] = [], data: [JSON] = [], picture: Data?, failed = 0, changes = false
         var project = try call.text("project").map { try projectID($0, for: call.op, draft: draft) }
         for (i, j) in list.enumerated() {
             let n = i + 1
@@ -269,6 +269,7 @@ public final class CommandEngine: @unchecked Sendable {
             do {
                 var (op, args, note) = try CommandEngine.understand(j)
                 name = op.name
+                changes = changes || op.use == .changes || op.name == "create_project"
                 if let note { warnings.append("step \(n): \(note)") }
                 if ["batch", "undo", "redo", "delete_project"].contains(name) { throw CommandError("\(name) can't be part of a batch. Send it on its own.") }
                 tag = args["as"]?.text
@@ -291,7 +292,7 @@ public final class CommandEngine: @unchecked Sendable {
         warnings += Read.joined(draft.barsLeft(project)) + draft.waiting + draft.loneLeft(project)
         let done = list.count - failed
         // (The person watching reads the first line of it.)
-        let head = (try call.text("label").map { "“\($0)”: " } ?? "") + (failed == 0 ? "\(Read.count(list.count, "step")) done, saved as one change:" : "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:")
+        let head = (try call.text("label").map { "“\($0)”: " } ?? "") + (failed == 0 ? "\(Read.count(list.count, "step")) done\(changes ? ", saved as one change" : ""):" : "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:")
         return CommandResult(ok: done > 0, head + "\n" + lines.joined(separator: "\n"), project: project, data: ["steps": .array(data)], warnings: warnings, picture: picture)
     }
 }

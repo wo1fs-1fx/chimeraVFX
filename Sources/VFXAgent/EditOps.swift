@@ -539,12 +539,12 @@ enum Editing {
                 }
                 if t < 0 { call.warn("Nothing can start before 0, so it starts at 0."); t = 0 }
                 Timeline.move(set, by: t - first.start, lanes: (lane ?? first.lane) - first.lane, comp: c.id, in: &p)
+                // A picture that comes down, or only to another time, goes under the words there. One that goes up is meant to cover them.
+                if clips.count == 1, first.lane > 0, lane ?? first.lane <= first.lane, Check.hides(first, at: first.start + first.duration / 2, p, c) { Spot.slideUnder([first.id], from: lane ?? first.lane, call, c.id, in: &p) }
                 if clips.count == 1 || clips.count > named.count, let k = p.comp(c.id)?.clip(clips.count == 1 ? first.id : clips.first { $0.lane == first.lane }?.id ?? first.id) {
                     if k.lane == 0, c.magnetic, abs(k.start - t) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(k.start)), not \(Show.time(t)). Clips on other lanes can be anywhere.") }
                     if let lane, k.lane != lane { call.warn("Lane \(lane) has no room there, so \(k.id) went to lane \(k.lane).") }
                 }
-                // A picture that comes down, or only to another time, goes under the words there. One that goes up is meant to cover them.
-                if clips.count == 1, first.lane > 0, lane ?? first.lane <= first.lane, Check.hides(first, at: first.start + first.duration / 2, p, c) { Spot.slideUnder([first.id], from: lane ?? first.lane, call, c.id, in: &p) }
             }
             return ((clips.map(\.id), along, c.id, c, p), clips.count == 1 ? "Move “\(first.name)”" : "Move \(clips.count) clips")
         }

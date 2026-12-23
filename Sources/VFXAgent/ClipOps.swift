@@ -280,6 +280,7 @@ public enum Adding {
 
     /// “duration”, or the time until “end”. A length that isn't given is the usual one, cut short where the video ends.
     static func length(_ call: Call, _ f: Finder, usual: Double, start: Double, clip: Bool = true) throws -> Double {
+        if isAll(call), case let end = Edits.pictureEnd(f.comp) { return end > start + f.comp.frame ? end - start : usual }
         if let d = try f.length("duration") { return d }
         // "end": "end" on an empty timeline is all of it.
         if let e = try f.moment("end"), e > start || Easing.key(call["end"]?.text ?? "") != "end" {
@@ -290,8 +291,15 @@ public enum Adding {
         return clip && end - start > 0.7 ? min(usual, end - start) : usual
     }
 
+    /// "duration": "end" or "full": for as long as there is something.
+    private static func isAll(_ call: Call) -> Bool {
+        ["end", "theend", "totheend", "untiltheend", "untilend", "tillend", "rest", "therest", "remaining", "full", "fulllength", "all", "whole", "entire", "max"].contains(Easing.key(call["duration"]?.text ?? ""))
+    }
+
     /// Settings beyond the arguments go to the new clip, then movement and effects.
     static func finish(_ ids: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ comp: ID, in p: inout Project) throws {
+        var more = more
+        if let id = ids.first, let s = Track.taken(from: &more, try call.finder(p)) { call.warn(Track.tip(s, id)) }
         if !more.isEmpty { try Setter(call: call, comp: comp).apply(more, to: ids, lenient: true, in: &p) }
         if call.op.arg("effect") != nil { for w in try Effects.wanted(call) { for id in ids { try Effects.add(w.name, w.settings, preset: w.preset, to: id, comp, call, in: &p) } } }
         if call.op.arg("motion") != nil {
@@ -303,8 +311,6 @@ public enum Adding {
     }
 
     /// Where the new clips are and what that did to the video.
-        var more = more
-        if let id = ids.first, let s = Track.taken(from: &more, try call.finder(p)) { call.warn(Track.tip(s, id)) }
     static func report(_ ids: [ID], _ call: Call, _ comp: ID, _ p: Project, title: String? = nil, extra: [String: JSON] = [:]) -> CommandResult {
         guard let c = p.comp(comp) else { return CommandResult("Done.") }
         let clips = ids.compactMap { c.clip($0) }
@@ -320,6 +326,7 @@ public enum Adding {
         if !twice.isEmpty { call.warn("\(Finder.some(twice, 4)) \(twice.count == 1 ? "is" : "are") the same sound at the same time, so it is heard \(twice.count == 1 ? "twice" : "\(twice.count + 1) times") now. To keep only the new one: \(Show.call("delete_clips", ["clip": .string(twice.map(\.id).joined(separator: ", "))])).") }
         let pictures = Edits.pictureEnd(c)
         text += " The timeline is \(Show.time(c.duration)) long."
+        if call.draft == nil, let s = clips.lazy.filter({ $0.kind == .audio }).compactMap({ Check.short($0, p, c) }).first { call.warn(s.line) }
         Effects.look(for: clips.flatMap(\.effects).map(\.id), p, comp, call)
         if pictures > 0, first.lane != 0, end > pictures + c.frame, end > c.duration - c.frame { call.warn("\(clips.count == 1 ? "It goes" : "They go") on \(Show.seconds(end - pictures)) after the last picture on the main lane; the background is \(c.background == .black ? "black" : "empty") there. \(first.kind == .audio ? "To end with the picture: \(Show.call("trim", ["clip": .string(first.id), "end": .number(pictures.tidy)]))." : start > pictures - c.frame ? "To lay it over the last picture: \(Show.call("move", ["clip": .string(first.id), "to": .number(max(0, pictures - (end - start)).tidy)]))." : "")".trimmingCharacters(in: .whitespaces)) }
         var d: [String: JSON] = ["clip": .string(first.id), "clips": .list(clips.map(\.id)), "start": .number(start.tidy), "end": .number(end.tidy), "lane": .num(first.lane)]
@@ -333,7 +340,6 @@ public enum Adding {
         let before = try call.project(), more = call.takeRest(), row = try call.finder(before)
         var items = try Media.sources(call["media"] ?? .null, call, row)
         if items.isEmpty { throw CommandError("There is nothing to add.") }
-        if call.draft == nil, let s = clips.lazy.filter({ $0.kind == .audio }).compactMap({ Check.short($0, p, c) }).first { call.warn(s.line) }
         // All of them are those that aren't there yet: nobody means to see everything twice.
         if ["all", "everything"].contains(Easing.key(call["media"]?.text ?? "")), case let used = Set(row.comp.clips.compactMap(\.media)), case let rest = items.filter({ !used.contains($0.id) }), rest.count < items.count {
             guard !rest.isEmpty else { return CommandResult("Nothing to add: all files of the project are on the timeline already\(Timeline.lane(0, of: row.comp).count > 1 ? ", and what is on the main lane plays one after the other" : ""). To have one of them a second time, name it. \(Show.call("export_video", ["project": .string(before.id)])) writes the video.") }
@@ -347,6 +353,8 @@ public enum Adding {
         let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
             var f = try call.finder(p)
             let comp = f.comp.id
+            // A small picture, one that shows what is below, or somebody cut out may well be meant to lie over the words.
+            let hides = try !more.contains { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) } && !Effects.wanted(call).contains { Words.known($0.name, [.filter])?.category == .key }
             var ids: [ID] = [], last: ID?
             for x in items {
                 let m = Edits.media(x, in: &p)
@@ -360,8 +368,6 @@ public enum Adding {
                     if s == "blur", m.kind != .audio { k.blurBars(true, p.newID("e")) }
                 }
                 var placed: Clip
-            // A small picture, one that shows what is below, or somebody cut out may well be meant to lie over the words.
-            let hides = try !more.contains { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) } && !Effects.wanted(call).contains { Words.known($0.name, [.filter])?.category == .key }
                 if let l = last, let was = p.comp(comp)?.clip(l) {
                     // The next ones follow the first, wherever that went.
                     k.lane = was.lane; k.start = was.end
@@ -417,7 +423,8 @@ public enum Adding {
     private static func source(_ k: inout Clip, _ m: MediaItem, _ call: Call, _ f: Finder) throws {
         let c = f.comp
         guard m.kind != .image, m.duration > 0 else {
-            k.duration = try length(call, f, usual: 5, start: try f.moment("at") ?? 0, clip: false)
+            // (Without a place it comes after the others, where nothing ends yet.)
+            k.duration = try isAll(call) && !call.has("at") ? 5 : length(call, f, usual: 5, start: try f.moment("at") ?? 0, clip: false)
             if call.has("in") || call.has("out") || call.has("speed") { _ = (call["in"], call["out"], call["speed"]); call.warn("\(m.label) is a picture: “in”, “out” and “speed” do nothing there; use “duration”.") }
             return
         }
@@ -441,8 +448,9 @@ public enum Adding {
         guard out > k.sourceIn else { throw CommandError("“out” (\(Show.time(out))) has to be after “in” (\(Show.time(k.sourceIn))).") }
         k.duration = (out - k.sourceIn) / k.speed
         if call.has("duration") || call.has("end") {
-            let video = ["video", "picture", "timeline"].contains(Easing.key(call["duration"]?.text ?? ""))
-            let want = video ? max(c.frame, Edits.pictureEnd(c) - (try f.moment("at") ?? 0)) : try length(call, f, usual: k.duration, start: try f.moment("at") ?? 0)
+            // Sound ends with the picture, a film with itself.
+            let start = try f.moment("at") ?? 0, video = ["video", "picture", "timeline"].contains(Easing.key(call["duration"]?.text ?? "")) || isAll(call) && m.kind == .audio && Edits.pictureEnd(c) > start
+            let want = video ? min(isAll(call) ? k.duration : .infinity, max(c.frame, Edits.pictureEnd(c) - start)) : isAll(call) ? k.duration : try length(call, f, usual: k.duration, start: try f.moment("at") ?? 0)
             let room = (m.duration - k.sourceIn) / k.speed
             if want > room + c.frame * 0.6 {
                 let slow = room * k.speed / want, more = slow < 0.4 ? "Add it once more, or something else, to fill the rest." : m.kind == .audio ? "" : "Slower it would fill all of it: set with “speed”: \(((slow * 100).rounded(.down) / 100).short)."
@@ -603,8 +611,17 @@ public enum Adding {
     public static let filling: Set<String> = ["aurora", "blobs", "bubblesY2K", "checkerboard", "clouds", "countdown", "dotGrid", "gradient", "gridLines", "lavaLamp", "meshGradient", "neonTunnel", "network", "ninetiesShapes", "paperTexture",
                                        "plasma", "poolWater", "sampleCity", "silk", "smokeBackdrop", "starfield", "stripes", "synthHorizon", "tvStatic"]
 
+    /// The generator with these words in its name; before anything is there also one that has to do with them. “y2k” is an effect as well, but
+    /// that needs a picture, and here one of its own was asked for.
+    private static func named(_ said: String, first: Bool) -> ID? {
+        let w = Set(Op.words(said)), all = EffectRegistry.shared.all.filter { $0.kind == .generator }
+        guard !w.isEmpty else { return nil }
+        if let d = all.filter({ w.isSubset(of: Op.words($0.name)) }).min(by: { $0.name.count < $1.name.count }) { return d.id }
+        return first ? all.compactMap { d in d.tags.firstIndex { Easing.key($0) == Easing.key(said) }.map { (id: d.id, place: $0) } }.min { $0.place < $1.place }?.id : nil
+    }
+
     static func generator(_ call: Call) throws -> CommandResult {
-        let name = try call.text("generator") ?? ""
+        let asked = try call.text("generator") ?? "", name = try Words.known(asked, [.generator]) == nil ? named(asked, first: call.finder(call.project()).comp.clips.isEmpty) ?? asked : asked
         if Words.known(name, [.generator]) == nil {
             if ["solid", "color", "solidcolor", "plaincolor", "plain", "colorsolid", "solidbackground"].contains(Easing.key(name)), let d = call.handed(to: "add_solid", without: "generator", [:], "A plain color is add_solid.") { throw d }
             // An effect needs a picture: without a clip it lies over all of them.
