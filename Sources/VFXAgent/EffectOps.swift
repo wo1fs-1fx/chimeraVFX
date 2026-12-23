@@ -45,7 +45,7 @@ extension Op {
             else if case let names = Effects.heads(s.merging(rest) { a, _ in a }).keys.filter({ !$0.isEmpty }).sorted(), !names.isEmpty { given["effect"] = .array(names.map(JSON.string)) }
         }, run: Effects.add),
         Op("set_effect", .effects, .changes, "Changes an effect that is on a clip, or switches it off and on", [
-            .clips, Arg("effect", .text, "Its id (e5), type or name; the last one on the clip without it", aliases: ["name", "type", "effect_id", "filter", "filter_name", "fx"]), Arg("settings", .object, "\(Arg.settings.help); describe_effect lists them", aliases: Arg.settings.aliases), .preset,
+            .clips, Arg("effect", .text, "Its id (e5), type or name; the last one on the clip without it", aliases: ["name", "type", "effect_id", "effects", "filter", "filter_name", "filters", "fx"]), Arg("settings", .object, "\(Arg.settings.help); describe_effect lists them", aliases: Arg.settings.aliases), .preset,
             Arg("enabled", .flag, "false switches it off without removing it", aliases: ["on", "visible", "active"]), Arg("mask", .text, "Only inside this mask; \"none\" for everywhere"),
             Arg("at", .time, "Sets keyframes at this second of the clip instead"), .called, .comp,
         ], aliases: ["rename_effect", "update_effect", "edit_effect", "change_effect", "set_effect_params", "set_effect_settings"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow", "settings": ["amount": 30]], reading: { given, _ in Effects.clip(of: &given) }, run: Effects.set),
@@ -592,7 +592,7 @@ public enum Effects {
         // Where one works a second one finds nothing left to do, so it is the first that is changed.
         if list.count == 1, let d = try? def(list[0].name, kinds, "effect", over: first), d.stage == .shaky, case let had = on.compactMap({ k in k.effects.first { $0.type == d.id && $0.enabled }.map { (clip: k, effect: $0.id) } }), !had.isEmpty, had.count == on.filter(\.kind.isVisual).count {
             let s = list[0].settings.merging(all) { a, _ in a }, ready = list[0].preset ?? preset, who = "\(Finder.some(had.map(\.clip), 4)) \(had.count == 1 ? "has" : "have") \(d.name)\(had.count == 1 ? " (\(had[0].effect))" : "") already, and a second one would do nothing"
-            if !s.isEmpty || ready != nil, let x = call.handed(to: "set_effect", without: "effect", ["effect": .string(d.id), "settings": .object(s), "preset": .str(ready)], "\(who), so \(had.count == 1 ? "that one was" : "those were") changed.") { throw x }
+            if !s.isEmpty || ready != nil || mask != nil || called != nil, let x = call.handed(to: "set_effect", without: "effect", ["effect": .string(d.id), "settings": .object(s), "preset": .str(ready)], "\(who), so \(had.count == 1 ? "that one was" : "those were") changed.") { throw x }
             return CommandResult("Nothing was added: \(who). To change it: \(Show.call("set_effect", ["project": .string(try call.projectID()), "clip": .string(had.map(\.clip.id).joined(separator: ", ")), "effect": .string(had.count == 1 ? had[0].effect : d.id), "settings": ["smoothness": 80]])).", data: Editing.data(had.map(\.clip.id), ["effect": .string(had[0].effect)]))
         }
         var given: Set<String> = []
@@ -1001,7 +1001,7 @@ public enum Effects {
             }
             return Op.find("batch").map { Detour(op: $0, args: ["project": .str(call.found), "ops": .array(steps)], note: note) }
         }
-        if let l = call["effect"].map(Call.unpacked), case let all = l.array?.compactMap(\.text) ?? l.strings ?? [], all.count > 1, l.array != nil || all.allSatisfy({ n in clips.contains { Finder.effect(n, $0) != nil } }), let d = apart(all.map { ($0, settings) }, "Each of these effects was set by itself.") { throw d }
+        if let l = call["effect"].map(Call.unpacked), case let all = l.array?.compactMap(\.text) ?? l.strings ?? [], all.count > 1, l.array != nil || all.contains(where: { n in clips.contains { Finder.effect(n, $0) != nil } }), let d = apart(all.map { ($0, settings) }, "Each of these effects was set by itself.") { throw d }
         var name = try call.text("effect")
         // "look": "vhs" and "settings": {"effect": "vhs"} name it as well, where nothing on the clip has such a setting.
         if name == nil, let n = settings.keys.sorted().first(where: { n in (namers.contains(Easing.key(n)) && settings[n]?.text != nil || Effects.ids(settings[n]) != nil) && !clips.contains { $0.effects.contains { EffectRegistry.shared[$0.type]?.param(n) != nil } } }) { name = settings.removeValue(forKey: n)?.text }
