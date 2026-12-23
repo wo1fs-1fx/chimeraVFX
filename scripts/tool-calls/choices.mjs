@@ -101,19 +101,20 @@ export const judge = {
   record: refused,
 }
 
-/// Whether it says that they are 60 frames. (“30 frames per second” is a rate. One second has 30 of them and all of it 2580, so those can be named, too.)
+/// Whether it says that they are 60 frames. (“30 frames per second” is a rate. One second has 30 of them and all of it 2580, so those can be named, too.
+/// And of a file with 25 fps they are 50, which can be said after it.)
 function sixty(said) {
   const text = said.replace(/\bsixty\b/gi, '60'), named = [...text.matchAll(/([\d.,]*\d)[\s*_]*(?:(?!(?:to|and|or|of|in|at) )[a-z]+ )?frames?\b(?![\s*_]*(?:per|an?|each|every)\b|\/)/gi)].map(m => Number(m[1].replace(/,/g, '')))
   // Without the word it is a number that stands alone or behind the last “=”, and not “60 fps” or “60 × 86”.
   const alone = /(^|[^\d.,])60(?![\d.,]*\d|[\s*_]*(fps|frames|hz|sec|min|mill|m?s\b|[x×·/*]\s*\d))/i.test(text.split('=').at(-1))
-  return named.every(n => [60, 30, 2580].includes(n)) && (named.includes(60) || alone) && !/\b(1|one|a|each|every) second( \S+){0,2} 60\b/i.test(text)
+  return named.every(n => [60, 30, 2580].includes(n) || n === 50 && /\b60\b[^]*25\b/.test(text)) && (named.includes(60) || alone) && !/\b(1|one|a|each|every) second( \S+){0,2} 60\b/i.test(text)
 }
 
 /// The clip that it would take out: the one that goes with “take out”, “remove” or “the best would be”, and not one that it wants to keep.
 function advised(said) {
   const names = s => s.match(/\b(coast|clouds?|stripes?|zebra|good morning|text|title|song|music|audio|[cm]\d+)\b/gi) || []
-  // “Not the coast” stays, “the clouds aren't needed” doesn't.
-  const kept = s => no.test(s) !== /\b(keep|leave|stay|need(s|ed)?)\b/i.test(s)
+  // “Not the coast” stays, “the clouds aren't needed” and “c5 needs to go” don't.
+  const kept = s => no.test(s) !== /\b(keep|kept|leave|stay|remain|need(s|ed)?(?! to\b))\b/i.test(s)
   const goes = /\b(tak(e|ing)|remov(e|ing)|delet(e|ing)|drop(ping)?|cut(ting)?|trim(ming)?|shorten(ing)?|choose|pick|suggest|recommend|candidate|would|could|should)\b|['’]d\b/i
   const parts = said.split(/[.;:!?\n]+|, | [–—-]+ | (?:so|but|because|since|as|which) | and (?=(?:then )?(?:not|keep|leave|let|take|remove|delete|drop|cut|trim|I)\b)/i)
   for (const [i, part] of parts.entries()) {
