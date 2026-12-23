@@ -75,7 +75,7 @@ enum Words {
         vhs: vcr, tape, old tape, video tape, old video tape, videotape, retro tape, retro, vaporwave, 90s, nineties
         broadcast80s: 80s, eighties
         bling: sparkle, sparkles, sparkling
-        crt: tv, old tv, retro tv, television, monitor, scan lines, scanlines, tv scanlines, tv lines
+        crt: tv, old tv, old television, retro tv, television, monitor, scan lines, scanlines, tv scanlines, tv lines
         securityCam: cctv, security camera, surveillance
         filmGrain: grain, grainy, noise, film noise
         dustScratches: dust, scratches, scratch
@@ -374,11 +374,12 @@ enum Words {
     static func portion(_ name: String, _ kinds: Set<EffectDef.Kind>) -> (how: String, of: String)? {
         // (“Strong colors” are a lot of color. What soft ones are is another question.)
         func thing(_ how: String, _ of: String) -> String { hue.contains(of) && Set(Op.words(how)).isDisjoint(with: ["soft", "light", "subtle", "gentle", "mild", "small"]) ? "saturation" : of }
+        // (“Soft Vignette” is also a preset of the tool that takes a background away, which nobody means by it.)
         return portion(name) { how, of in
             let of = thing(how, of)
             guard !["edge", "edges", "key"].contains(of), let d = known(of, kinds), case let a = about(of, d), a?.value == nil, a != nil || !Effects.idle.contains(d.id), d.kind != .generator || Settings.main(d)?.id != "mix" else { return false }
             return Read.degree(how) != nil || Read.change(how) ?? 0 > 1 || a.flatMap { d.param($0.setting) }.flatMap { Read.step(how, $0) } != nil
-        }.flatMap { p in known(name, kinds) == nil && preset(name, kinds) == nil && !(place(name, except: "")?.sure ?? false) ? (p.how, thing(p.how, p.of)) : nil }
+        }.flatMap { p in known(name, kinds) == nil && preset(name, kinds).map({ $0.id != known(p.of, kinds)?.id }) ?? true && !(place(name, except: "")?.sure ?? false) ? (p.how, thing(p.how, p.of)) : nil }
     }
 
     static let hue: Set<String> = ["color", "colors", "colour", "colours"]
