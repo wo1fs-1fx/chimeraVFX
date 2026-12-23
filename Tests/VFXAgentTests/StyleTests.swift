@@ -361,11 +361,28 @@ struct StyleTests {
 
     @Test func theSameStyleTwiceIsOnce() throws {
         let b = try Bench.full()
-        for s in ["mirrored", "cinematic", "a not too strong glow, noir", "slow push in, VHS, snow", "upside down", "fade to black", "cinematic without grain"] {
+        for s in ["mirrored", "cinematic", "a not too strong glow, noir", "slow push in, VHS, snow", "upside down", "fade to black", "cinematic without grain", "cinematic look, warm, high contrast, lifted shadows", "dark, desaturated", "shadows 15, highlights -20"] {
             b.ok(["op": "style", "clip": "c1, c5", "style": .string(s)])
             let was = try b.comp, r = b.ok(["op": "style", "clip": "c1, c5", "style": .string(s)])
             #expect(try r.message.hasPrefix("Nothing was changed: ") && b.comp == was, "\(s): \(r.message)")
         }
+    }
+
+    /// “Warm” and “dark” say how it is to be, “warmer” and “darker” change how it is.
+    @Test func howItIsToBeIsDoneOnce() throws {
+        let b = try Bench.colors()
+        func style(_ words: String) -> CommandResult { b.ok(["op": "style", "clip": "c1", "style": .string(words)]) }
+        func warmth() throws -> Double { try ChimeraFX.amount(of: "temperature", in: JSON.parse(b.clip("c1").effects.last { $0.type == ChimeraFX.effect }?.params["look"]?.value.text ?? "{}")).tidy }
+        b.ok(["op": "apply_look", "clip": "c1", "look": "Golden Reel"])
+        for (words, then) in [("warm", 35), ("warm", 35), ("slightly warm", 35), ("cold", -35), ("warm", 35), ("very warm", 59.5), ("warmer", 94.5), ("a bit warmer", 100), ("too warm", 82.5), ("less warm", 47.5)] as [(String, Double)] {
+            let r = style(words)
+            #expect(try warmth() == then, "\(words): \(r.all)")
+        }
+        #expect(style("warm, high contrast").message == "c1 “Solid”: high contrast → more contrast. Already on c1 “Solid”: warm.")
+        // Two names for the same are both told.
+        #expect(style("bright, high key").message == "c1 “Solid”: bright and high key → brighter.")
+        let r = style("vintage, old postcard")
+        #expect(r.message.hasPrefix("c1 “Solid”: vintage and old postcard → the look Old Postcard + Film Grain") && r.warnings.isEmpty, "\(r.all)")
     }
 
     @Test func puttingItOnClips() throws {

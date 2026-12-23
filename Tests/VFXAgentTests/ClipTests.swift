@@ -978,7 +978,7 @@ import VFXCore
         // The corner is where it is with the new size, whichever comes first.
         b.ok(["op": "set", "clip": "c1", "set": ["center": "top left", "scale": 50]])
         b.ok(["op": "set", "clip": "c2", "set": ["position": "top left", "scale": 50]])
-        #expect(try b.clip("c1").prop("position") == b.clip("c2").prop("position") && (b.clip("c1").prop("position").value.point?.x ?? 0) < -50)
+        #expect(try b.clip("c1").prop("position") == b.clip("c2").prop("position") && b.clip("c1").prop("position").value.point.x < -50)
     }
 
     /// Mirrored, a clip with a zoom lost it, and was wider than high.

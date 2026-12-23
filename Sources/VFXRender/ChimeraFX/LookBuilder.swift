@@ -79,6 +79,7 @@ extension ChimeraFX {
     /// How much of an amount a look has, as `build(from:)` counts it when it changes that look.
     public static func amount(of name: String, in look: JSON) -> Double {
         let k = word(name)
+        if k == "shadows" || k == "highlights" { return (look["passes"]?.array?.first?["tools"]?.array?.lazy.compactMap(lifted).first).map { (k == "shadows" ? $0.shadows : $0.highlights) * 100 } ?? 0 }
         guard let i = ingredients.first(where: { Easing.key($0.key) == k || $0.also.contains { Easing.key($0) == k } }), let (type, most) = i.make(1).first,
               let (setting, top) = (most.object ?? [:]).first(where: { $0.value.double != nil }), let tool = look["passes"]?.array?.first?["tools"]?.array?.first(where: { $0["type"]?.text == type && $0["enabled"]?.bool != false }) else { return 0 }
         let none = i.make(0).first?.1[setting]?.double ?? 0, now = tool["params"]?[setting]?.double ?? none, all = (top.double ?? 0) - none
@@ -165,8 +166,13 @@ extension ChimeraFX {
         if let b = words["base"] { look = try JSON.parse(b.object != nil ? validate(b.string()) : LookStore.shared.get(b.text ?? "").json) }
         guard var top = look.object, var passes = top["passes"]?.array, var first = passes.first?.object else { throw CommandError("The look to start from has no passes.") }
         var list = first["tools"]?.array ?? []
+        // The curve that shadows and highlights made before is made anew for both of them.
+        if amount("shadows") != nil || amount("highlights") != nil, let i = list.firstIndex(where: { lifted($0) != nil }), let was = lifted(list[i]), var old = list[i].object {
+            tools.removeAll { $0.type == "curves" }
+            if let c = tones(shadows: amount("shadows") ?? was.shadows, highlights: amount("highlights") ?? was.highlights) { old["params"] = ["curve": ["master": c]]; list[i] = .object(old) } else { list.remove(at: i) }
+        }
         for t in tools {
-            // On a base, what is said here replaces what the base says about it. A curve is a shape, not an amount: it comes on top.
+            // On a base, what is said here replaces what the base says about it. A curve that was drawn is a shape, not an amount: this one comes on top.
             if t.type != "curves", let i = list.firstIndex(where: { $0["type"]?.text == t.type }), var old = list[i].object {
                 old["params"] = .object((old["params"]?.object ?? [:]).merging(t.params) { $1 })
                 old["enabled"] = true
@@ -193,6 +199,16 @@ extension ChimeraFX {
             let low = x * u * u * u, high = x * x * x * u
             return .array([n(x), n(x + (shadows * low + highlights * high) / 0.1055 * 0.1)])
         })
+    }
+
+    /// What `tones` was asked for when it made this curve; nil for one that was drawn.
+    private static func lifted(_ tool: JSON) -> (shadows: Double, highlights: Double)? {
+        guard tool["type"]?.text == "curves", tool["enabled"]?.bool != false, let curve = tool["params"]?["curve"]?.object, let p = curve["master"]?.array, p.count == 9, curve.allSatisfy({ $0.key == "master" || $0.value.array?.allSatisfy { $0.array?[0] == $0.array?[1] } ?? true }) else { return nil }
+        // At a quarter and at three quarters one bump has nine times the height of the other.
+        func rise(_ i: Int) -> Double { ((p[i].array?.last?.double ?? 0) - Double(i) / 8) * 1.055 }
+        let a = 0.10546875, b = a / 9, k = (a * a - b * b) / 1e4, s = ((a * rise(2) - b * rise(6)) / k).rounded() / 1e4, h = ((a * rise(6) - b * rise(2)) / k).rounded() / 1e4
+        guard let made = tones(shadows: s, highlights: h)?.array else { return nil }
+        return zip(made, p).allSatisfy { m, q in zip(m.array ?? [], q.array ?? []).allSatisfy { abs(($0.double ?? 9) - ($1.double ?? -9)) < 1e-4 } } ? (s, h) : nil
     }
 
     /// The direction of a color on a color wheel, or nil for grays.
