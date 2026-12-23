@@ -949,19 +949,37 @@ enum Motion {
         }
         // Coming and going together take at most the whole clip.
         let long = m.whole ? duration ?? m.duration : min(duration ?? m.duration, k.duration * (m.group == .emphasis ? 1 : 0.5))
-        if let duration, !m.timed, abs(duration - k.duration) > c.frame { call.warn("“\(m.name)” always takes as long as its clip (\(Show.seconds(k.duration))). A shorter move: \(Show.call("animate", ["clip": .string(k.id), "property": "scale", "to": 110, "duration": .number(duration)])).") }
         if let duration, !m.whole, duration > long + 1e-6 { call.warn("“\(m.name)” takes \(Show.seconds(long)) instead of \(Show.seconds(duration)): \(k.id) is only \(Show.seconds(k.duration)) long.") }
-        let size = Sizing.natural(k, p, c), t = at ?? max(0, k.duration / 2 - long / 2)
+        // (An accent lies inside of its clip: near the end it gets shorter, and one that would begin too late for that is the last thing in it.)
+        let size = Sizing.natural(k, p, c), isAccent = m.group == .emphasis, late = isAccent && (at ?? 0) > k.duration - long * 0.4 + 1e-6, t = late ? max(0, k.duration - long) : at ?? max(0, k.duration / 2 - long / 2), real = isAccent ? min(long, k.duration - t) : long
         // (There is one way to arrive, one to leave and one move of the camera.)
         var n = k, old = [.enter, .leave].contains(m.group) ? free(m.group, &n, c, size, but: [m.name]) : []
         if m.group == .camera, let o = MotionPreset.applied(m.group, to: k, comp: c, size: size)?.preset.name, o != m.name { old = [o] }
         let instead = old.isEmpty ? "" : " instead of \(Read.list(old))"
-        m.apply(&n, MotionPreset.Context(comp: c, size: size, duration: max(c.frame, long), amount: amount.clamped(0, 10), at: min(t, max(0, k.duration - c.frame))))
+        let much = amount.clamped(0, 10)
+        var usual = n, strength = ""
+        func put(_ much: Double, on n: inout Clip) { m.apply(&n, MotionPreset.Context(comp: c, size: size, duration: max(c.frame, long), amount: much, at: min(t, max(0, k.duration - c.frame)))) }
+        put(much, on: &n)
+        if much != 1 {
+            put(1, on: &usual)
+            if JSON.from(usual) == JSON.from(n) { call.warn("“\(m.name)” has only one strength, so “amount” was left out.") } else { strength = ", at \((much * 100).tidy.short)% of its usual strength" }
+        }
         Edits.change(id, comp, in: &p) { $0 = n }
         // What else the word can mean, as a call that does it. Undo stands before it only where this command did nothing else that undo would take back.
         // (What stands for a whole title while that is moved is a rectangle that nobody knows by its number.)
         let title = k.kind == .shape ? Titles.parts(k.id, c) : [], seen = Titles.main(title)?.id ?? k.id, back = new.isEmpty && call.draft == nil && JSON.from(n) != JSON.from(k)
         let clip = new.isEmpty ? call["clip"] ?? .string(seen) : .string(title.isEmpty ? new.joined(separator: ", ") : seen)
+        if late, let at { call.warn("\(seen) is only \(Show.seconds(k.duration)) long, so \(m.name) is in its last \(Show.seconds(real)) and not at \(Show.time(at)).") }
+        if let duration, !m.timed, abs(duration - k.duration) > c.frame {
+            // (Under a move that goes on another size would show the edge of the picture, so only a push has a shorter one.)
+            let s = k.prop("scale"), own = s.value.point, near = (abs(own.x) * 1.15).tidy, far = abs(own.x).tidy, push = m.name == "Slow Push In"
+            var how = ""
+            if push || m.name == "Slow Pull Out", duration < k.duration, names.count < 2, !s.isAnimated, abs(own.x) == abs(own.y) {
+                let zoom = Show.call("animate", ["clip": clip, "property": "scale", "from": .number(push ? far : near), "to": .number(push ? near : far), "duration": .number(duration.tidy)])
+                if !call.warnings.contains(where: { $0.contains(zoom) }) { how = " For one of \(Show.seconds(duration)): \(back ? "undo" : Show.call("clear_animation", ["clip": clip, "property": "scale"])), then \(zoom)." }
+            }
+            call.warn("“\(m.name)” always takes as long as its clip (\(Show.seconds(k.duration))).\(how)")
+        }
         // (For several new ones it is said once.)
         let many = new.count > 1 && title.isEmpty, who = many ? Read.list(new) : seen, tell = !many || id == new.first
         func other(_ m: String) -> String { Show.call("apply_motion", ["clip": clip, "motion": .string(names.count > 1 ? names.map { $0 == name ? m : $0 }.joined(separator: ", ") : m)]) }
@@ -980,10 +998,10 @@ enum Motion {
         }
         if case let lacks = p.missing(m.needs, in: c), !lacks.isEmpty { call.warn("“\(m.name)” stands still for now. \(EffectNeed.tell(lacks))") }
         switch m.group {
-        case .enter: return "arrives with \(m.name) (its first \(Show.seconds(long)))\(instead)"
-        case .leave: return "leaves with \(m.name) (its last \(Show.seconds(long)))\(instead)"
-        case .emphasis: return "\(m.name) (\(Show.seconds(long)) at \(Show.time(t)))"
-        case .camera, .loop: return "\(m.name) over the whole clip\(m.timed ? " (\(Show.seconds(long)) a round)" : "")\(instead)"
+        case .enter: return "arrives with \(m.name) (its first \(Show.seconds(long))\(strength))\(instead)"
+        case .leave: return "leaves with \(m.name) (its last \(Show.seconds(long))\(strength))\(instead)"
+        case .emphasis: return "\(m.name) (\(Show.seconds(real)) at \(Show.time(t))\(strength))"
+        case .camera, .loop: return "\(m.name) over the whole clip\(m.timed ? " (\(Show.seconds(long)) a round)" : "")\(strength)\(instead)"
         }
     }
 
@@ -1005,8 +1023,16 @@ enum Motion {
         return call.handed(to: "animate", without: "motion", ["property": .string(way.1)], "With “from” and “to” it is a movement of your own, so animate was used.")
     }
 
+    /// How strong: 1 is as it was made. 50 times as strong is more than there is, so that is in percent.
+    private static func much(_ call: Call) throws -> Double {
+        guard let n = try call.number("amount") else { return 1 }
+        if Read.number(call["amount"] ?? .null)?.unit == "%" { return n / 100 }
+        if n > 10 { call.warn("“amount” 1 is as strong as usual and 10 is the most, so \(n.short) was read as \(n.short)%.") }
+        return n > 10 ? n / 100 : n
+    }
+
     static func apply(_ call: Call) throws -> CommandResult {
-        let given = try call.names("motion"), names = named(given, note: call.warn), amount = try call.number("amount") ?? 1
+        let given = try call.names("motion"), names = named(given, note: call.warn), amount = try much(call)
         if given.count == 1, let d = try Track.meant(by: "motion", given[0], call) { throw d }
         guard !names.isEmpty else { throw CommandError(given.isEmpty ? "Say which motion. All of them: \(Show.call("list_effects", ["kind": "motions"]))." : "Nothing was changed. clear_animation takes the movement off a clip.") }
         if names.count == 1, let d = own(names[0], call) { throw d }
@@ -1015,7 +1041,7 @@ enum Motion {
             let f = try call.finder(p), clips = try f.editable(), long = try f.length("duration")
             let (done, odd) = try give(names, clips, f.comp, call, in: &p) { list, k, p in
                 let at = try call["at"].map { try time($0, "at", k, f, note: call.warn) }
-                return try list.map { try apply($0, to: k.id, f.comp.id, duration: long, amount: amount > 5 ? amount / 100 : amount, at: at, call, in: &p) }
+                return try list.map { try apply($0, to: k.id, f.comp.id, duration: long, amount: amount, at: at, call, in: &p) }
             }
             if !odd.isEmpty { call.warn("\(Finder.some(odd)) can't move like that and stayed as \(odd.count == 1 ? "it was" : "they were").") }
             if done.isEmpty { throw CommandError("None of these clips can move like that. \(try preset(names[0]).name) is for \(Read.list(try preset(names[0]).kinds.map(\.rawValue).sorted(), "or")) clips.") }

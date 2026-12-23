@@ -56,7 +56,7 @@ struct Setter {
         }
         for id in order {
             var changes: [String] = []
-            let all = one.placeFirst(gone.contains(id) ? all.filter { !isLane($0) } : all, id, p)
+            let all = one.placeFirst(one.ended(gone.contains(id) ? all.filter { !isLane($0) } : all, id, p), id, p)
             let title = some ? p.comp(comp).map { Titles.parts(id, $0) } ?? [] : [], list = title.isEmpty ? all : all.filter { !Titles.isCommon($0.name) }
             if !title.isEmpty, titles.isDisjoint(with: title.map(\.id)) {
                 titles.formUnion(title.map(\.id))
@@ -191,6 +191,30 @@ struct Setter {
             return k.contains("size") || k.contains("scale") || k == "wrap" || k == "fit" ? 2 : 1
         }
         return flat.sorted { (rank($0.name), $0.name) < (rank($1.name), $1.name) }
+    }
+
+    /// An end and a length say when a clip starts. One after the other the end made it as long again as it was not to be. Where it can't start at that time,
+    /// as in the row of the main lane, the length is what counts, as for `trim`.
+    private func ended(_ all: [(name: String, value: JSON)], _ id: ID, _ p: Project) -> [(name: String, value: JSON)] {
+        func at(_ names: [String]) -> Int? { all.firstIndex { names.contains(Easing.key($0.name)) } }
+        guard let l = at(["duration", "length"]), let c = p.comp(comp), let k = c.clip(id).map({ Titles.asOne($0, c) }) else { return all }
+        let f = Finder(project: p, comp: c, open: call.open, call: call), place = at(["start", "at", "starttime"]), own = at(["end", "endtime"]), row = at(["lane", "track", "layer"])
+        func time(_ name: String, _ v: JSON) -> Double? { try? f.time(shifted(k, name, v, c), name) }
+        guard let i = place ?? own, let v = place.map({ all[$0].value["end"] }) ?? all[i].value, let long = time("duration", all[l].value), long > 0, let end = time("end", v) else { return all }
+        var all = all
+        let from = place.map { time("start", all[$0].value["time"] ?? .null) } ?? k.start, free = place == nil && (row.flatMap { Setter.lane(all[$0].value, c) } ?? k.lane != 0 || !c.magnetic) && end - long > -c.frame / 2
+        if !free, let from, abs(end - from - long) > c.frame {
+            call.warn("“duration” and “end” say different things, so “end” was left out: \(place == nil ? "the start stays, and " : "")the length is \(Show.seconds(long)).")
+            if let place { all[place].value = all[place].value["time"] ?? .null } else { all.remove(at: i) }
+            return all
+        }
+        if free {
+            all[i] = ("start", .object(["time": .number(max(0, end - long)), "end": .number(end)].merging(row.map { ["lane": all[$0].value] } ?? [:]) { a, _ in a }))
+            if let row { all[row].name = "" }
+        }
+        // (What both say is said once.)
+        all[free || place != nil ? l : i].name = ""
+        return all.filter { !$0.name.isEmpty }
     }
 
     /// A clip that gets longer and goes elsewhere needs the room there and not where it was, so it goes first.
@@ -437,7 +461,8 @@ struct Setter {
             if k.lane == 0, c.magnetic, row ?? 0 == 0, t > k.start - c.frame / 2, end < k.end + c.frame / 2 {
                 if let s = try Setter.trim(k, atStart: false, to: end, except: own, along: &along, call, comp, in: &p) { said.append(s) }
                 if let n = p.comp(comp)?.clip(k.id), let s = try Setter.trim(n, atStart: true, to: n.start + t - k.start, except: own, along: &along, call, comp, in: &p) { said.append(s) }
-                return said.last.map { $0 + Edits.with(along) } ?? ""
+                guard !said.isEmpty, let n = p.comp(comp)?.clip(k.id), case let seen = Edits.shown(n) else { return "" }
+                return "\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long (\(Show.span(n)))\(n.kind.hasSourceTime && !seen.isStill ? ", plays \(Show.span(seen.from, seen.to)) of the file" : "")\(said.contains { $0.hasSuffix("along") } ? ", its movement goes along" : "")\(Edits.with(along))"
             }
             // (The shorter one of both goes: where it is long there may be no room.)
             for step in end - t < k.duration ? ["length", "place"] : ["place", "length"] {
