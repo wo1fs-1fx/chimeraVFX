@@ -229,7 +229,9 @@ enum Titles {
     /// Whether a setting is the size of all of a title: when that is what was named, as a title or with all of its clips. The same size for each of
     /// its lines would lay them over each other, and let them stick out of their boxes. One line by its name gets its size alone.
     static func isSize(_ name: String, of title: [Clip], _ ids: [ID], isNamed: Bool, _ c: Comp) -> Bool {
-        guard ["size", "fontsize", "textsize"].contains(Easing.key(name)), case let seen = seen(title, c), seen.count > 1 else { return false }
+        guard ["size", "fontsize", "textsize"].contains(Easing.key(name)), case let seen = seen(title, c).compactMap({ c.clip($0.id) }), seen.count > 1, main(seen) != nil else { return false }
+        // (Words that are there twice, like those that a karaoke fills with color, lie on each other with any size.)
+        if seen.allSatisfy({ k in k.kind == .text && ["text", "size", "position", "scale"].allSatisfy { k.prop($0) == seen[0].prop($0) } }) { return false }
         return (isNamed ? seen.filter { $0.kind == .text } : seen).allSatisfy { ids.contains($0.id) }
     }
 
@@ -323,7 +325,7 @@ enum Titles {
             let new = try Read.value(v, slot.reading, old: old, name: slot.name, f.scene(k), note: s.call.warn)
             guard old.number > 0.01, new.number > 0.01, abs(new.number - old.number) > 0.05 else { return nil }
             grow(parts, new.number / old.number, from: b, c, in: &p)
-            s.call.warn("All of the title was scaled, so its main line \(k.label) is \(slot.show(new)) large now, and the rest keeps its proportions.")
+            s.call.warn("\(k.label) is \(slot.show(new)) large now. All of the title was scaled, so the rest keeps its proportions.")
             let scales = try f.slot("scale", k), now = scale * new.number / old.number
             return "scale \(scales.show(.point(Vec2(scale, scale) * 100))) → \(scales.show(.point(Vec2(now, now) * 100)))"
         }

@@ -432,8 +432,7 @@ enum Editing {
             let sounds = done.compactMap { c.clip($0.clip) }.filter { $0.kind == .audio }
             if says(["volume"]), let s = sounds.lazy.compactMap(Tune.unheard).first { call.warn(s) }
             if says(["duration", "end", "length"]), !says(["fadeout"]), let s = sounds.lazy.compactMap({ outlasts($0, call) ? nil : Tune.end($0, now, c) }).first { call.warn(s) }
-            // (Each of them was put at that time.)
-            // (Another speed makes the row shorter, and takes along what lies over it, also when that was named and has no speed.)
+            // (Each of them was put at that time. Another speed makes the row shorter, and texts that were named but have none go along untold.)
             let sent = says(["start", "at", "starttime", "end", "endtime", "lane", "track", "layer"]) ? all : done.map(\.clip)
             Edits.tellMoved(was, c, but: Set(sent.flatMap { Titles.parts($0, was).map(\.id) + [$0] }), call)
             if all.count > 1, call.crossed, !(c.magnetic && all.contains { c.clip($0)?.lane == 0 }), let to = every.first(where: { ["start", "at", "starttime"].contains(Easing.key($0.name)) }), case let s = call.otherwise("To move them together, as far from each other as they were", Show.call("move", same(call, ["to": to.value]))), !s.isEmpty { call.warn("Each of them starts at that time now.\(s)") }
@@ -984,7 +983,7 @@ enum Editing {
         }
         let now = [b, a].compactMap { p.comp(comp)?.clip($0) }
         Edits.tellMoved(call.base?.comp(comp), p.comp(comp), but: Set(now.map(\.id)).union(along), call)
-        return CommandResult("Changed places: \(now.map { "\($0.label) \(Show.span($0))" }.joined(separator: ", "))\(along.isEmpty ? "" : ", their sound with them (\(Show.ids(along.sorted { ($0.count, $0) < ($1.count, $1) })))").", data: Editing.data(now.map(\.id)))
+        return CommandResult("Changed places: \(now.map { "\($0.label) \(Show.span($0))" }.joined(separator: ", "))\(along.isEmpty ? "" : ", \(along.allSatisfy { p.comp(comp)?.clip($0)?.kind == .audio } ? "their sound" : "what is linked to them") with them (\(Show.ids(along.sorted { ($0.count, $0) < ($1.count, $1) })))").", data: Editing.data(now.map(\.id)))
     }
 
     /// "to": "top right" and {"x": 100, "y": 50} are places in the picture, not times.
