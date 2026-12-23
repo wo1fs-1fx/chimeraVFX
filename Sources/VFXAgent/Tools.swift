@@ -208,6 +208,13 @@ final class Tools: @unchecked Sendable {
                 guard FileManager.default.fileExists(atPath: u.path, isDirectory: &folder) else {
                     // "~/Movies/*.mov"
                     let star = u.lastPathComponent
+                    // A slip in one of several long paths: the file lies beside the others.
+                    let others = Set(paths.map { place($0).path })
+                    if let v = others.map({ ($0 as NSString).deletingLastPathComponent + "/" + star }).sorted().first(where: { !others.contains($0) && FileManager.default.fileExists(atPath: $0, isDirectory: &folder) && !folder.boolValue }) {
+                        out.append(v)
+                        missing.append("There is nothing at \(u.path). “\(star)” lies beside the other files, so that one was taken: \(v)")
+                        continue
+                    }
                     if let to = try? FileManager.default.destinationOfSymbolicLink(atPath: u.path) { missing.append("“\(star)” is a link to \(to), and there is nothing."); continue }
                     guard star.contains("*"), let all = try? FileManager.default.contentsOfDirectory(atPath: u.deletingLastPathComponent().path) else { missing.append("There is no file or folder at \(u.path).\(near(u))"); continue }
                     let hits = all.filter { fnmatch(star, $0, FNM_CASEFOLD) == 0 && !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }

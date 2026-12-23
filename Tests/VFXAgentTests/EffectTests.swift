@@ -398,6 +398,13 @@ import VFXRender
             #expect(r.message.contains("“\(name)”") && r.warnings.contains { $0.contains("is called “Speed”, so this one is “\(name)”") } == (name != "Tempo"), "\(r.message) \(r.warnings)")
         }
         #expect(try b.clip("c3").effects.map(b.clip("c3").called) == ["Speed 3", "Speed", "Tempo"])
+        // Copied to another clip they go on reading each other, also by their ids, which are other ones there.
+        let ids = try b.clip("c3").effects.map(\.id)
+        b.ok(["op": "set_expression", "clip": "c3", "property": "Speed.slider", "expression": .string("effect(\"\(ids[0])\")(\"Slider\") + 1")])
+        b.ok(["op": "set_expression", "clip": "c3", "property": "rotation", "expression": .string("effect(\"\(ids[1])\")(\"Slider\")")])
+        b.ok(["op": "copy_effects", "from": "c3", "to": "c2", "replace": true, "properties": true])
+        b.ok(["op": "delete", "clip": "c3"])
+        #expect(try turned() == 7)
     }
 
     /// Expressions become keyframes that do the same at every frame, as one step.

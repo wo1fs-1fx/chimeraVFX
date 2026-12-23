@@ -485,8 +485,15 @@ enum Editing {
             if let last { b = last }
         }
         if k.kind.hasSourceTime {
-            let i = try shifted("in", k.sourceIn) ?? call["in"].map { try f.time($0, "in") }, o = try shifted("out", k.sourceIn + k.sourceDuration) ?? call["out"].map { try f.time($0, "out") }
-            if let i, let long = Timeline.sourceLength(k, in: f.project), i > long - f.comp.frame { throw CommandError("“in” is a second of its file, which is \(Show.seconds(long)) long, so it can't be \(Show.time(i)). Times on the timeline are “start” and “end”, and a new length is “duration”.") }
+            let long = Timeline.sourceLength(k, in: f.project)
+            /// ("end-2" and "50%" are those of the file, too.)
+            func second(_ name: String) throws -> Double? {
+                guard let j = call[name] else { return nil }
+                if let long, let s = j.text?.lowercased(), s.hasPrefix("end") || s.hasSuffix("%"), let t = Finder.second(j, rate: f.comp.rate, length: long) { return t }
+                return try f.time(j, name)
+            }
+            let i = try shifted("in", k.sourceIn) ?? second("in"), o = try shifted("out", k.sourceIn + k.sourceDuration) ?? second("out")
+            if let i, let long, i > long - f.comp.frame { throw CommandError("“in” is a second of its file, which is \(Show.seconds(long)) long, so it can't be \(Show.time(i)). Times on the timeline are “start” and “end”, and a new length is “duration”.") }
             if let i { if k.reversed { b = k.end - (i - k.sourceIn) / k.speed } else { a = source(i) } }
             if let o { if k.reversed { a = k.end - (o - k.sourceIn) / k.speed } else { b = source(o) } }
         } else if call.has("in") || call.has("out") {
@@ -940,7 +947,7 @@ enum Editing {
         if k?.kind != .audio, heard, p.item(k?.media)?.hasAudio ?? false { call.warn("Its sound changes speed too. Mute it with set (\"muted\": true) if music plays.") }
         let filled = k?.slowMotion == .opticalFlow ? " Between its frames new ones are made, so it moves smoothly where it is slow (“slowMotion”: “opticalFlow”)." : ""
         // (First, because "slow_down" is often taken for one slow speed.)
-        let tip = style == "slow_down" ? "This is a ramp: \(id) starts fast and ends slow. For slow motion all through instead: \(Show.call("set", ["clip": .string(id), "set": ["speed": 0.5]])).\n" : ""
+        let tip = style == "slow_down" ? "This is a ramp: \(points.isEmpty ? "\(id) starts fast and ends slow" : "the speed of \(id) changes, as “points” says"). For slow motion all through instead: \(Show.call("set", ["clip": .string(id), "set": ["speed": 0.5]])).\n" : ""
         return CommandResult("\(tip)\(k?.label ?? id) now runs at \(speeds). It is \(Show.seconds(k?.duration ?? 0)) long (was \(Show.seconds(was))).\(filled)", data: data([id], ["duration": .number((k?.duration ?? 0).tidy)]))
     }
 

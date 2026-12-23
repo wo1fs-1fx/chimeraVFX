@@ -289,6 +289,26 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         #expect((try? JSONDecoder().decode(Project.self, from: JSONEncoder().encode(p)))?.comps[0].clips[0].effects.map(\.name) == ["Speed", nil, "Word Holder 2"])
     }
 
+    /// As tutorials write it: a word stands for the clip, or it is the one that this one follows.
+    @Test func effectsOfWordsFollow() {
+        let ways = [#"var c = thisComp.layer("Card"); c.effect("Speed")("Knob") + c . effect('Speed')(1)"#, "ctrl = thisComp.layer('Card')\nctrl.effect(\"Speed\")(\"Knob\") * 2", #"const a = 1, $b = comp("Main").layer("Card"), d = 2; $b.effect(`Speed`)("Knob") * d"#, #"parent.effect("Speed")("Knob") * 2"#,
+                    // It could be either: these stay as they are, and so does what isn't an effect's name.
+                    #"var c = thisComp.layer("Card"); c = thisComp.layer("Other"); c.effect("Speed")("Knob") * 6"#, #"var c = thisComp.layer("Other"); c.effect("Speed")("Knob") * 6"#, #"thisComp.layer(index - 1).effect("Speed")("Knob") * 6"#]
+        var card = clip("c", "Card", effects: [effect("e1", "wordHolder", ["knob": 30])]), other = clip("o", "Other", effects: [effect("e2", "wordHolder", ["knob": 10])]), p = Project(id: "p", name: "P")
+        card.effects[0].name = "Speed"; other.effects[0].name = "Speed"
+        p.comps[0].name = "Main"
+        p.comps[0].clips = [card] + ways.enumerated().flatMap { i, code in [Clip(id: "g\(i)", kind: .null), clip("r\(i)", "R\(i)", ["rotation": Prop(0, expression: code)], parent: "c")] }
+        p.comps[0].clips[13] = other
+        func values() -> [Double] { p.comps[0].clips.filter { $0.id.hasPrefix("r") }.map { Evaluator(project: p, comp: p.comps[0]).value($0, "rotation", at: 0).number } }
+        #expect(values() == [60, 60, 60, 60, 60, 60, 60])
+        for n in ["Pace", "a__b", #"The "big" `one`"#, "Speed"] {
+            let old = p
+            p.comps[0].clips[0].effects[0].name = n; p.comps[0].clips[0].name = "Rig \(n)"
+            Timeline.namesFollow(from: old, to: &p)
+            #expect(values() == [60, 60, 60, 60, 60, 60, 60], "\(n): \(values()) \(p.comps[0].clips.compactMap { $0.props["rotation"]?.expression })")
+        }
+    }
+
     /// Clips that go into another composition, and come out of it.
     @Test func placesFollow() {
         func reads(_ id: ID, _ code: String) -> Clip { var q = Prop(0); q.expression = code; return clip(id, id, ["rotation": q]) }
@@ -332,6 +352,32 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         }
         move(["c1"], 1, 0)
         #expect(values() == was && code("b") == #"thisComp.layer("Card").rotation + thisComp.layer("a").rotation"#)
+    }
+
+    /// The markers of a clip are those of the timeline it is on, from where it begins on. In a composition of its own it goes on reading them.
+    @Test func markersFollow() {
+        let ways = [#"marker.key("Drop").time * 100"#, #"thisLayer.marker.key('Drop').time * 100"#, "marker . nearestKey(time).time * 100", "marker.numKeys", "time > marker.key(2).time ? 1 : marker.key(1).index"]
+        for (first, same) in [(4.0, [0, 1, 2, 3, 4]), (1, [0, 1])] {
+            var p = Project(id: "p", name: "P")
+            p.comps[0].name = "Main"
+            p.comps[0].clips = ways.enumerated().map { i, code in clip("r\(i)", "R\(i)", ["rotation": Prop(0, expression: code)], start: 2) }
+            p.comps[0].markers = [Marker(id: "m1", t: first, name: "Intro"), Marker(id: "m2", t: 5, name: "Drop"), Marker(id: "m3", t: 3, kind: .beat)]
+            p.comps.append(Comp(id: "k2", name: "Nest", width: 1920, height: 1080, fps: 30))
+            let main = p.comps[0].id, ids = Set(p.comps[0].clips.map(\.id)), start = p
+            func values() -> [Double] { p.comps.flatMap { c in c.clips.map { ($0.id, Evaluator(project: p, comp: c).value($0, "rotation", at: 0).number) } }.sorted { $0.0 < $1.0 }.map(\.1) }
+            let was = values()
+            for id in ids { #expect(Timeline.needClock([id], in: main, p)) }
+            p.comps[1].clips = p.comps[0].clips; p.comps[0].clips = []
+            Timeline.namesFollow(from: start, to: &p)
+            let codes = p.comps[1].clips.map { $0.props["rotation"]?.expression ?? "" }, now = values()
+            for i in same { #expect(now[i] == was[i] && codes[i].contains(#"comp("Main").marker."#), "\(codes[i]): \(now[i]), before \(was[i])") }
+            // (Where the numbers would be other ones, it says what it said.)
+            for i in ways.indices where !same.contains(i) { #expect(codes[i] == ways[i]) }
+            let nested = p
+            p.comps[0].clips = p.comps[1].clips; p.comps[1].clips = []
+            Timeline.namesFollow(from: nested, to: &p)
+            #expect(values() == was)
+        }
     }
 
     /// Clips that are cut, and clips that are copied together, have effects with other ids. What is read by its id is read of the copy then.
