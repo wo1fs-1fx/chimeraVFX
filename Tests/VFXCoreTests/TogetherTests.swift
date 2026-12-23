@@ -45,6 +45,63 @@ import Testing
         #expect(starts(p)["t1"] == 5.5)
     }
 
+    /// Words that begin a moment before a picture belong to it, when they lie over it for the most part.
+    @Test func wordsBelongToWhatTheyMostlyLieOver() throws {
+        /// Three pictures of four seconds, and words from `a` to `z`.
+        func film(_ a: Double, _ z: Double) -> Project { var p = project(); p.comps[0].clips[3].start = a; p.comps[0].clips[3].duration = z - a; return p }
+        var p = film(7.5, 10.5)
+        Timeline.remove(["c2"], comp: "main", in: &p)
+        #expect(starts(p) == ["c1": 0, "c3": 4, "t1": 3.5])
+        p = film(7.5, 10.5)
+        Timeline.move(["c3"], by: -8, lanes: 0, comp: "main", in: &p)
+        #expect(starts(p) == ["c3": 0, "c1": 4, "c2": 8, "t1": 0])
+        p = film(7.5, 10.5)
+        Timeline.place(Clip(id: "n", kind: .solid, start: 8, duration: 2), .insert, in: &p.comps[0])
+        #expect(starts(p) == ["c1": 0, "c2": 4, "n": 8, "c3": 10, "t1": 9.5])
+        // Those that lie over both for as long, begin long before, or open the video stay with what they begin over. So do pictures.
+        for (a, z) in [(7.0, 9), (5.5, 11.5)] {
+            p = film(a, z)
+            Timeline.remove(["c2"], comp: "main", in: &p)
+            #expect(starts(p)["t1"] == a)
+        }
+        p = film(0, 3); p.comps[0].clips[0].duration = 1; Timeline.pack(&p.comps[0])
+        Timeline.move(["c2"], by: 5, lanes: 0, comp: "main", in: &p)
+        #expect(starts(p) == ["c1": 0, "c3": 1, "c2": 5, "t1": 0])
+        p = film(7.5, 10.5); p.comps[0].clips[3].kind = .solid
+        Timeline.remove(["c2"], comp: "main", in: &p)
+        #expect(starts(p)["t1"] == 7.5)
+        // Where a picture is held, words that began before that moment stay with it, and those of the next one go along with that.
+        p = film(5, 7.9)
+        _ = try #require(Timeline.freeze("c2", at: 5.3, for: 1, comp: "main", in: &p))
+        #expect(starts(p)["t1"] == 5 && starts(p)["c3"] == 9)
+        p = film(7.5, 10.5)
+        _ = try #require(Timeline.freeze("c2", at: 7.7, for: 1, comp: "main", in: &p))
+        #expect(starts(p)["t1"] == 8.5 && starts(p)["c3"] == 9)
+    }
+
+    /// A title of several clips makes room as a whole, whichever of its lanes something is put on, by as much as the one that has to go furthest.
+    @Test func aTitleIsPushedAsAWhole() {
+        func film(_ list: [(ID, Int, Double, Double)]) -> Project {
+            var p = project()
+            p.comps[0].clips[3] = Clip(id: "t1", kind: .solid, lane: 1, start: 0, duration: 1)
+            p.comps[0].clips += list.map { var k = Clip(id: $0.0, kind: .text, lane: $0.1, start: $0.2, duration: $0.3); k.link = "l1"; return k }
+            return p
+        }
+        let title: [(ID, Int, Double, Double)] = [("a", 1, 5, 3), ("b", 2, 5.2, 2.6), ("d", 3, 5.4, 1)]
+        for lane in 1...3 {
+            var p = film(title)
+            Timeline.place(Clip(id: "n", kind: .solid, lane: lane, start: 4.5, duration: 2), .insert, in: &p.comps[0])
+            #expect(starts(p).filter { !$0.key.hasPrefix("c") } == ["t1": 0, "n": 4.5, "a": 7, "b": 7.2, "d": 7.4], "lane \(lane)")
+            // And closes up as one, but not to before the start.
+            Timeline.remove(["n"], ripple: true, comp: "main", in: &p)
+            #expect(starts(p).filter { !$0.key.hasPrefix("c") } == ["t1": 0, "a": 5, "b": 5.2, "d": 5.4], "lane \(lane)")
+        }
+        // Words one after the other are one title, too: what goes in between them doesn't tear it apart.
+        var p = film([("a", 1, 5, 1), ("b", 1, 6, 1), ("d", 2, 6, 1)])
+        Timeline.place(Clip(id: "n", kind: .solid, lane: 1, start: 6, duration: 2), .insert, in: &p.comps[0])
+        #expect(starts(p).filter { !$0.key.hasPrefix("c") } == ["t1": 0, "n": 6, "a": 5, "b": 6, "d": 6] && Invariants.faults(p) == [])
+    }
+
     @Test func clipsGoToTheVeryFront() {
         var p = project()
         Timeline.move(["c2"], by: -4, lanes: 0, comp: "main", in: &p)
@@ -264,13 +321,14 @@ import Testing
         p = project(); p.comps[0].clips[3].matte = Matte(clip: "c2"); p.comps[0].clips[3].start = 7.5
         Timeline.move(["c2"], by: 5, lanes: 0, comp: "main", in: &p)
         #expect(seen(p, "t1") == 11.5...12)
-        // Two through one: it stays where it is, and whole.
+        // Two through one: it belongs to neither of them, so it stays whole, and goes with the main clip that it lies over for the most part.
         var w = Clip(id: "w", kind: .solid, lane: 1, start: 5, duration: 3)
         w.matte = Matte(clip: "m")
         p = layers([w])
         Timeline.blade("v", at: 6, comp: "main", in: &p)
-        Timeline.move(["c2"], by: 5, lanes: 0, comp: "main", in: &p)
         #expect(p.comps[0].clip("m").map { [$0.start, $0.end] } == [3, 8])
+        Timeline.move(["c2"], by: 5, lanes: 0, comp: "main", in: &p)
+        #expect(p.comps[0].clip("m").map { [$0.start, $0.end] } == [7, 12] && seen(p, "w") == 9...12)
     }
 
     /// What comes after an edge that is trimmed goes along with it, but nothing leaves what it belongs to for that.
