@@ -166,6 +166,8 @@ final class Call {
     func hush(to list: [String]) { warnings = list }
     /// Whether something couldn't become as long as it was to be. (Told by a note then, and never by “it is that long already”.)
     var limited = false
+    /// The effects and movements that a new clip got in the same call, for the answer.
+    var got: [String] = []
 
     /// A sentence for who meant it differently: “ If only c3 was meant: undo, then set {…}.” In a batch undo would take back all of its steps, so there
     /// the clips that were `made` go instead. Where nothing was made nothing is said.
@@ -296,7 +298,7 @@ final class Call {
         if x.command == "apply_motion", op.name != "apply_motion", MotionWords.isBareFade(given[arg]?.text ?? x.said) {
             let said = ((given["settings"].map(Call.unpacked)?.object ?? [:]).merging(rest) { a, _ in a }).map { (Easing.key($0.key), $0.value.text.map(Easing.key) ?? "") }
             let ends = said.contains { k, w in ["out", "fadeout", "atend"].contains(k) && !["false", "0", "no"].contains(w) || ["direction", "type", "mode", "way", "side", "kind", "style"].contains(k) && ["out", "fadeout", "end", "toblack", "leave"].contains(w) }
-            if ends { more[x.arg] = "Fade Out"; more["settings"] = .null; note = "“Fade Out” is a motion, so apply_motion was used." } else { note += Motion.fadesOut(given["clip"] ?? "all", self) }
+            if ends { more[x.arg] = "Fade Out"; more["settings"] = .null; note = "“Fade Out” is a motion, so apply_motion was used." } else { more[x.arg] = "fade" }
         }
         return handed(to: x.command, without: arg, more, note)
     }

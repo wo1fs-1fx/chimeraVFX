@@ -668,7 +668,7 @@ final class Finder {
     /// What values of a clip can refer to. Its size is the one in the middle of its time: at the start many titles are still tiny.
     func scene(_ c: Clip) -> Read.Scene {
         let t = c.duration / 2, letters = Sizing.letters(c, project, comp, at: t), all = Sizing.shown(c, project, comp, at: t), left = Sizing.left(c, Evaluator(project: project, comp: comp), at: t)
-        return Read.Scene(frame: comp.size, size: letters.map { Vec2($0.wide, all.y) } ?? Vec2(all.x * left.width, all.y * left.height), off: letters.map { Vec2($0.off, 0) } ?? Vec2(all.x * (left.midX - 0.5), all.y * (left.midY - 0.5)), rate: comp.rate, length: c.duration, media: { [self] w in
+        return Read.Scene(frame: comp.size, size: letters.map { Vec2($0.wide, all.y) } ?? Vec2(all.x * left.width, all.y * left.height), off: letters.map { Vec2($0.off, 0) } ?? Vec2(all.x * (left.midX - 0.5), all.y * (left.midY - 0.5)), own: Sizing.natural(c, project, comp, at: t), rate: comp.rate, length: c.duration, media: { [self] w in
             let m = item(w)
             guard m.count == 1 else { throw CommandError(m.isEmpty ? noMedia(w) : "“\(w)” fits \(m.count) media items: \(m.prefix(8).map(\.label).joined(separator: ", ")).") }
             return m[0].id

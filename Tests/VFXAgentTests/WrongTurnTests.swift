@@ -736,7 +736,8 @@ import VFXRender
         let r = title(["title": "Clean Title", "motion": "bounce", "fade": 0, "opacity": 100])
         #expect(r.message.contains("It arrives with Bounce Drop") && r.warnings.contains { $0.contains("doesn't take “fade” or “opacity”, so they were") }, "\(r.all)")
         #expect(try b.clip(r.clip).props["position"]?.isAnimated ?? false || b.clip(r.clip).props["scale"]?.isAnimated ?? false)
-        #expect(title(["title": "Clean Title", "texts": [["text": "Hello", "motion": "fade in, fade out"]]]).message.contains("Fade In (its first 0.5 s) and leaves with Fade Out"))
+        let fades = title(["title": "Clean Title", "texts": [["text": "Hello", "motion": "fade in, fade out"]]]).message
+        #expect(fades.contains("arrives with Fade In (its first 0.5 s)") && fades.contains(" and leaves with Fade Out"), "\(fades)")
         // Made of several clips, it moves as one.
         let y = title(["title": "chrome", "motion": "bounce"])
         #expect(try y.message.contains("moves all of it") && b.comp.clips.filter { $0.props["position"]?.isAnimated ?? false && $0.start == 0 && $0.duration == 3 }.count <= 3, "\(y.message)")
@@ -944,9 +945,9 @@ import VFXRender
         #expect(b.ok(["op": "remove_effect", "project": "trip", "clip": .string(g), "effect": .string(e)]).warnings.contains { $0.contains("only a plain area of one color now") && $0.contains(#"delete_clips {"clip": "\#(g)"}"#) })
         // The words of a text don't grow from 100 to 130, and don't appear from 0 to 100.
         let t = b.ok(["op": "add_text", "text": "Good morning", "at": 1, "duration": 3]).clip
-        for (from, to, what) in [("100", "130", "scale"), ("0", "100", "reveal")] {
+        for (from, to, what) in [("100", "130", #""property": "scale", "from": "100", "to": "130""#), ("0", "100", #""property": "reveal", "from": 0, "to": 100"#)] {
             let r = b.no(["op": "animate", "project": "trip", "clip": .string(t), "property": "text", "from": .string(from), "to": .string(to)], "instead of “Good morning”")
-            #expect(r.message.contains(#"animate {"clip": "\#(t)", "property": "\#(what)", "from": "\#(from)", "to": "\#(to)"}"#), "\(r.message)")
+            #expect(r.message.contains(#""clip": "\#(t)", \#(what)}"#), "\(r.message)")
         }
         b.ok(["op": "animate", "clip": .string(t), "property": "text", "keyframes": [["time": 0, "value": "3"], ["time": 1, "value": "2"]]])
         b.ok(["op": "undo"])
