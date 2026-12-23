@@ -230,7 +230,7 @@ import VFXRender
         #expect(on("c4") == ["glow", ChimeraFX.effect] && on("c3").isEmpty)
         // Where only texts are left beside the clip that they come from, “all” still means footage.
         b.ok(["op": "undo"]); b.ok(["op": "delete_clips", "clip": "c2, c3, c5, c7"])
-        b.no(["op": "copy_effects", "from": "c1", "effects": "chimeraFX", "to": "all"], "is for footage, and there is no other footage here", #""from": "c1", "to": "c4"}"#)
+        b.no(["op": "copy_effects", "from": "c1", "effects": "chimeraFX", "to": "all"], "is for footage, and there is no other footage here", #""from": "c1", "to": "c4", "effects": "chimeraFX"}"#)
         #expect(on("c4").isEmpty)
     }
 
@@ -249,6 +249,10 @@ import VFXRender
         // Only footage shakes: on a text or a photo it would be there and do nothing.
         b.no(["op": "stabilize_clip", "clip": "c4"], "“Steady” takes the shake out of footage, and c4 “", "is a text clip."); b.no(["op": "add_effect", "clip": "c3", "effect": "steady"], "is an image clip.")
         #expect(b.ok(["op": "stabilize_clip", "clip": "c2, c3", "smoothness": 60]).warnings.contains { $0.hasSuffix("so that one was changed. \(b.k("c3").label) can't have it.") } && calm("c2") == [60] && calm("c3").isEmpty && calm("c4").isEmpty)
+        // What a copy can't have it isn't said to have.
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "glow"]); b.ok(["op": "copy_effects", "from": "c2", "to": "c4"])
+        let twice = b.ok(["op": "copy_effects", "from": "c2", "to": "c4"])
+        #expect(twice.message.hasPrefix("Nothing was copied: c4 ") && twice.message.contains(" has Glow already") && twice.warnings.contains { $0.hasPrefix("Steady isn't for c4 ") }, "\(twice.all)")
         b = try Bench.colors()
         // A stack
         let stack: JSON = ["op": "apply_stack", "clip": "c3", "stack": "Basement Tape"], had = b.ok(stack), n = on("c3").count, more = b.ok(stack)

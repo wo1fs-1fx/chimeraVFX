@@ -478,7 +478,12 @@ private extension Move {
         if let s = letters?(stage) {
             // These all sweep over the text the same way; what tells them apart is what the letters do.
             let t = group == .enter ? -1e6 : 1e6
-            out.off += Double(s.filter { clip.prop($0.key).keyed(at: t, path: false) != $0.value }.count)
+            out.off += Double(s.filter { id, want in
+                let v = clip.prop(id).keyed(at: t, path: false)
+                // (15.438 from a file isn't to the last bit 0.3 times a size of 51.46.)
+                if let a = v.components, let b = want.components, a.count == b.count { return zip(a, b).contains { abs($0 - $1) > 1e-4 } }
+                return v != want
+            }.count)
         }
         return (out, score)
     }

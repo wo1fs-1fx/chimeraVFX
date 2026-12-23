@@ -39,6 +39,15 @@ import VFXCore
         #expect(try b.clip("c2").sourceIn == 2)
     }
 
+    /// Who puts a clip over others is told what those lost. (One that only lost its beginning hasn't moved.)
+    @Test func whatIsWrittenOverIsTold() throws {
+        for (at, length, says) in [(2.5, 1, "1 s of c2 “Solid”, which goes on after it as c8."), (3, 2, "the last 1 s of c2 “Solid” and the first 1 s of c3 “Solid”."), (2, 3, "c2 “Solid” and the first 1 s of c3 “Solid”."),
+                                   (1, 4, "c2 “Solid”, the last 1 s of c1 “Solid” and the first 1 s of c3 “Solid”.")] as [(Double, Double, String)] {
+            let b = try Bench.colors(), r = b.ok(["op": "add_solid", "color": "navy", "at": .number(at), "duration": .number(length), "how": "overwrite"])
+            #expect(r.clip == "c7" && r.warnings.contains("c7 replaced \(says)") && !r.all.contains("others moved"), "\(r.all)")
+        }
+    }
+
     /// Where in its file a clip starts is worth a word when it isn't the beginning.
     @Test func anOutlineSaysWhereInTheFile() throws {
         let b = try Bench.trip(), file = Material.beach.path
@@ -763,6 +772,9 @@ import VFXCore
         #expect(d.message.contains(sound.id) && sound.lane == -1)
         #expect(try b.clip("c2").muted)
         b.no(["op": "speed_ramp", "clip": "c2", "style": "wavy"], "wavy")
+        // The style by the words of its description, and under the name of the points.
+        b.ok(["op": "speed_ramp", "clip": "c2", "style": "hero"])
+        for j in [["style": "slow in the middle"], ["ramp": "hero"], ["ramp": "slow middle"]] as [JSON] { #expect(b.ok(.object((j.object ?? [:]).merging(["op": "speed_ramp", "clip": "c2"]) { a, _ in a })).message.hasPrefix("Nothing to change"), "\(j)") }
     }
 
     /// Another speed, another ramp or none leave a clip the part of its file that it plays now, and the way round. What was cut off doesn't come back.
@@ -913,6 +925,20 @@ import VFXCore
         #expect(try b.clip("c3").props["opacity"]?.keys.count == 2)
         let g = b.ok(["op": "get_clip", "clip": "c3"])
         #expect(g.message.contains("opacity: 0:00.00 100%") && g.message.contains("0:02.00 0%"))
+    }
+
+    /// “Center” alone is the middle, with a side only that side of it, and with a place it says where the middle of the clip goes: “top left” did nothing.
+    @Test func centerWithAPlace() throws {
+        let b = try Bench.colors()
+        func at(_ v: JSON) throws -> [Double] { b.ok(["op": "set", "clip": "c6", "set": ["center": v]]); return try b.clip("c6").prop("position").value.components ?? [] }
+        b.ok(["op": "set", "clip": "c6", "set": ["position": [100, 60]]])
+        #expect(try at("horizontal") == [0, 60])
+        b.ok(["op": "set", "clip": "c6", "set": ["position": [100, 60]]])
+        #expect(try at("y") == [100, 0])
+        #expect(try at(true) == [0, 0])
+        #expect(try at("75%, 25%") == [160, -90])
+        let corner = try at("top left")
+        #expect(corner[0] < -100 && corner[1] < -50, "\(corner)")
     }
 
     /// Mirrored, a clip with a zoom lost it, and was wider than high.
