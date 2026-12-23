@@ -844,6 +844,26 @@ import VFXCore
         #expect(try b.row() == "c1 0-2, c3 4-6, c4 6-8, c5 8-10" && b.row(1) == "\(long.clip) 2-6" && long.warnings.contains("Another clip is in the way on the main lane, so \(long.clip) went to lane 1."), "\(long.all)")
     }
 
+    /// A transition goes on beyond the cut, where a group has nothing. What its clips showed and played there is gone, and that is told.
+    @Test func groupsBesideATransitionAreTold() throws {
+        let b = try Bench.trip(), v = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "duration": 3]).clip, w = b.ok(["op": "add_clip", "media": .string(Material.beach.path), "in": 1, "duration": 3]).clip
+        for (align, first, second) in [("start", "stands still", nil), ("center", "runs slower", "runs slower"), ("end", nil, "stands still")] as [(String, String?, String?)] {
+            b.ok(["op": "add_transition", "clip": .string(w), "transition": "crossfade", "align": .string(align)])
+            for (k, o, says, cut) in [(v, w, first, ("after the cut to", "stops")), (w, v, second, ("before the cut from", "starts"))] {
+                let g = b.ok(["op": "group", "clip": .string(k)])
+                let all = says.map { ["\(g.clip) “Group” has nothing \(cut.0) \(o), so its picture \($0) during Cross Dissolve and its sound \(cut.1) at the cut. To keep it as it was, group \(o) with it: undo, then group {\"project\": \"trip\", \"clip\": \"\(v), \(w)\"}."] } ?? []
+                #expect(g.warnings == all, "\(align): \(g.all)")
+                b.ok(["op": "undo"])
+            }
+        }
+        #expect(b.ok(["op": "group", "clip": .string("\(v), \(w)")]).warnings.isEmpty)
+        b.ok(["op": "undo"])
+        // A still stood still before.
+        let still = b.ok(["op": "freeze_frame", "clip": .string(v), "at": 3, "duration": 2]).clip
+        b.ok(["op": "add_transition", "clip": .string(w), "transition": "crossfade", "align": "center"])
+        #expect(b.ok(["op": "group", "clip": .string(still)]).warnings.isEmpty)
+    }
+
     /// Expressions read the same of each other when some of the clips are in a group, and when it is taken apart.
     @Test func groupsKeepWhatExpressionsRead() throws {
         let b = try Bench.colors()
