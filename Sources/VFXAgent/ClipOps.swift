@@ -519,11 +519,12 @@ public enum Adding {
         let first = at
         var ids: [ID] = []
         for x in sounds {
+            // (One that is left out is in the project all the same, and has an id to add it by.)
+            let m = Edits.media(x, in: &p)
             guard at < end - f.comp.frame else {
-                call.warn("\(x.label) was left out, because the pictures end before it would begin. To hear both together: \(Show.call("add_clip", ["media": .string(x.id.isEmpty ? x.path : x.id), "at": .number(first.tidy)])).")
+                call.warn("\(m.label) was left out, because the pictures end before it would begin. To hear both together: \(Show.call("add_clip", ["media": .string(m.id), "at": .number(first.tidy)])).")
                 continue
             }
-            let m = Edits.media(x, in: &p)
             var k = Edits.clip(m, id: p.newID("c"), f.comp)
             try volume(&k, m, call, f)
             k.start = at

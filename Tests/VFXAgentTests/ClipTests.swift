@@ -86,6 +86,14 @@ import VFXCore
         #expect(odd.warnings.contains { $0.contains("sparkle") })
     }
 
+    /// The song takes all the time the picture has. What the answer offers for the other sound works as it stands.
+    @Test func aSoundThatIsLeftOut() throws {
+        let b = try Bench.trip(), r = b.ok(["op": "add_clip", "media": .list([Material.sunset.path, Material.song.path, Material.voice.path])])
+        let m = try #require(try b.project.media.last)
+        #expect(r.clips.count == 2 && r.warnings.contains { $0.contains("was left out") && $0.hasSuffix(#"To hear both together: add_clip {"media": "\#(m.id)", "at": 0}."#) }, "\(r.warnings)")
+        #expect(try b.clip(b.ok(["op": "add_clip", "media": .string(m.id), "at": 0]).clip).name == "voice")
+    }
+
     @Test func picturesAndSound() throws {
         let b = try Bench.trip()
         let two = b.ok(["op": "add_clip", "media": .list([Material.sunset.path, Material.tower.path]), "duration": 2])
