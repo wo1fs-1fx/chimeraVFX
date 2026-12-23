@@ -144,6 +144,11 @@ public final class MCPServer: @unchecked Sendable {
                 "annotations": ["title": .string(o.name.replacingOccurrences(of: "_", with: " ").capitalized), "readOnlyHint": .bool(o.onlyLooks), "destructiveHint": .bool(away), "openWorldHint": false]]
     }
 
+    /// What a client is shown before it calls anything, a line for each tool. docs/tools has it for those who can't run this.
+    public static func definitions(_ c: Choice) -> String {
+        "{\"instructions\": \(JSON.string(instructions).string()),\n\"tools\": [\n\(c.tools.map { tool($0).string() }.joined(separator: ",\n"))\n]}"
+    }
+
     private func call(_ tool: String, _ args: [String: JSON], _ token: JSON?) -> JSON {
         var command = args
         // "command" and "run" are what models try for commands that aren't in the list.
