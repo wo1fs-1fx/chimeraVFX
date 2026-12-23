@@ -618,6 +618,20 @@ import VFXCore
         #expect(b.ok(["op": "set", "clip": "c1", "set": ["scale.x": 50]]).warnings.contains { $0.contains("scale of c1 had 3 keyframes; they were removed so that 50, 100% holds") })
     }
 
+    /// To flip turns a clip round. “Mirrored” is how it should be, so said again it stays so.
+    @Test func mirroredIsHowItShouldBe() throws {
+        let b = try Bench.full()
+        func wide() throws -> [Bool] { try ["c1", "c3"].map { let s = try b.clip($0).prop("scale"); return (s.keys.first?.v ?? s.value).point.x < 0 } }
+        for (set, mirrored) in [(["mirrored": true], true), (["mirrored": true], true), (["isFlipped": true], true), (["flip": true], false), (["flip": "horizontal"], true), (["mirrored": false], false), (["mirrored": false], false)] as [(JSON, Bool)] {
+            b.ok(["op": "set", "clip": "c1, c3", "set": set])
+            #expect(try wide() == [mirrored, mirrored], "\(set.string())")
+        }
+        // One of them is so already.
+        b.ok(["op": "set", "clip": "c1", "set": ["flip": true]])
+        b.ok(["op": "set", "clip": "c1, c3", "set": ["mirrored": true]])
+        #expect(try wide() == [true, true] && b.ok(["op": "set", "clip": "c1, c3", "set": ["mirrored": true]]).message.hasPrefix("Nothing to change"))
+    }
+
     @Test func fadesAreForPicturesToo() throws {
         let b = try Bench.colors()
         b.ok(["op": "set", "clip": "c1", "set": ["fadeIn": 0.5, "fade_out": 0.5]])

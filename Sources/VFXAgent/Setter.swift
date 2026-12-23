@@ -395,13 +395,20 @@ struct Setter {
             let known: Set<String> = ["color", "colour", "fill", "background", "opacity", "alpha", "padding", "margin", "radius", "round", "corner", "corners", "cornerradius", "borderradius", "enabled"]
             for n in o.keys.sorted() where !known.contains(Easing.key(n)) { call.warn("The box behind a text has no “\(n)”, so it was ignored. It has: color, opacity, padding, radius.") }
             return try each([("boxColor", .string(color.hex))] + [("boxPadding", part("padding", "margin")), ("boxRound", part("radius", "round", "corner", "corners", "cornerradius", "borderradius"))].compactMap { n, x in x.map { (n, $0) } })
-        case "flip", "mirror", "fliphorizontal", "flipvertical", "fliph", "flipv":
+        case "flip", "mirror", "mirrored", "fliphorizontal", "flipvertical", "fliph", "flipv":
             guard k.spec("scale") != nil else { return nil }
-            let s = k.prop("scale").value.point, word = Easing.key(v.text ?? "")
+            let q = k.prop("scale"), s = q.value.point, word = Easing.key(v.text ?? "")
             let up = key.hasSuffix("v") || key.hasSuffix("vertical") || word.hasPrefix("v") || word == "y", both = word == "both"
-            if !k.prop("scale").keys.isEmpty { return turned(k, v.bool == false ? nil : both ? [true, true] : [!up, up], in: &p) }
+            var sides = [!up, up || both]
+            // To flip is to turn round what is there. “Mirrored” says how it should be, so said twice it stays mirrored.
+            if key == "mirrored", v.bool != false {
+                let now = (q.keys.isEmpty ? [q.value] : q.keys.map(\.v)).map(\.point)
+                sides = [sides[0] && now.reduce(0) { $0 + $1.x } >= 0, sides[1] && now.reduce(0) { $0 + $1.y } >= 0]
+                if !sides.contains(true) { return "" }
+            }
+            if !q.keys.isEmpty { return turned(k, v.bool == false ? nil : sides, in: &p) }
             if v.bool == false { return try each([("scale.x", .number(abs(s.x))), ("scale.y", .number(abs(s.y)))]) }
-            return try each((up ? [] : [("scale.x", .string("\(-s.x)%"))]) + (up || both ? [("scale.y", .string("\(-s.y)%"))] : []))
+            return try each((sides[0] ? [("scale.x", .string("\(-s.x)%"))] : []) + (sides[1] ? [("scale.y", .string("\(-s.y)%"))] : []))
         case "width", "height", "w", "h":
             // Pictures are sized by their scale; an agent that thinks in pixels gets what it asks for.
             guard k.spec("width") == nil, k.spec("scale") != nil, k.spec("shapeSize") == nil, let n = Read.number(v), n.value > 0 else { return nil }
@@ -518,7 +525,7 @@ struct Setter {
 
     /// Names that `set` has a use for, whatever kind of clip it is, in small letters.
     static let known = Set(ClipKind.allCases.flatMap { ClipProps.specs(for: $0) }.map { Easing.key($0.id) } + effects.keys + ["speed", "playbackspeed", "start", "starttime", "duration", "length", "name", "blend", "blendmode", "fit", "lane", "track", "muted", "locked", "enabled",
-                                   "visible", "parent", "crop", "flip", "width", "height", "color", "font", "fontsize", "size", "text", "textcolor", "fontfamily", "fadein", "fadeout", "gain", "motionblur", "transparency"] + SlowMotionWords.names.keys)
+                                   "visible", "parent", "crop", "flip", "mirrored", "width", "height", "color", "font", "fontsize", "size", "text", "textcolor", "fontfamily", "fadein", "fadeout", "gain", "motionblur", "transparency"] + SlowMotionWords.names.keys)
 
     /// "shadow": true, "blur": 20, "saturation": -30: puts the effect on, or changes the one that is there.
     private func effect(_ k: Clip, _ key: String, _ v: JSON, _ f: Finder, in p: inout Project) throws -> String? {
